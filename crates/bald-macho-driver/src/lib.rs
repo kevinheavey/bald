@@ -219,17 +219,8 @@ fn link_inner<'scope, 'link: 'scope>(
             verdict => verdict,
         };
         let retained_map = map_file.and_then(|_| bald_relink_artifact::load(par, input_context.cache_read()));
-        let verdict = match verdict {
-            ForeignVerdict::Null(plan) if map_file.is_some() && (retained_map.is_none() || plan.rename.is_some()) => {
-                ForeignVerdict::Full(bald_fast_relink_plan::FastRelinkMiss::MapNeedsRebuild)
-            }
-            ForeignVerdict::Changed(changes)
-                if map_file.is_some() && (retained_map.is_none() || changes.cache.rename.is_some()) =>
-            {
-                ForeignVerdict::Full(bald_fast_relink_plan::FastRelinkMiss::MapNeedsRebuild)
-            }
-            verdict => verdict,
-        };
+        let map = map_file.map(|_| retained_map.is_some());
+        let verdict = bald_relink_artifact::judge_renames(input_context.cache_read(), verdict, map);
         if !matches!(verdict, ForeignVerdict::Full(_)) {
             timer.phase("relink-check");
         }
@@ -290,6 +281,8 @@ fn link_inner<'scope, 'link: 'scope>(
                     .chain(macho_args.literal_export_names().filter_map(|name| std::str::from_utf8(name).ok()))
                     .chain(macho_args.aliases.iter().map(|(real, _)| real.as_str()))
                     .collect();
+                let map = map_file.is_some();
+                let plain = || plain(par, input_context, cache_commit, output, output_transaction, &changes, map);
                 let patched = if let Some(why) = diagnostics_change(&changes, macho_args) {
                     Err(bald_relink_reason::Decline::proof(why))
                 } else if incremental
@@ -303,7 +296,7 @@ fn link_inner<'scope, 'link: 'scope>(
                         // A link not tried is still patched in place where the plain proof
                         // takes its edit, as a resting one is: rust-analyzer's waited.
                         Err(why) => {
-                            let plain = plain(par, input_context, cache_commit, output, output_transaction, &changes);
+                            let plain = plain();
                             timer.phase("patch-resting");
                             plain.map_err(|_| {
                                 bald_relink_reason::Decline::new(bald_relink_reason::Kind::Performance, why)
@@ -381,8 +374,7 @@ fn link_inner<'scope, 'link: 'scope>(
                         }
                     }
                 } else {
-                    plain(par, input_context, cache_commit, output, output_transaction, &changes)
-                        .map_err(bald_relink_reason::Decline::proof)
+                    plain().map_err(bald_relink_reason::Decline::proof)
                 };
                 if patched.as_ref().is_err_and(|r| r.kind == bald_relink_reason::Kind::Performance) {
                     bald_input_cache_state::veto_replan(input_context.cache_read());
@@ -712,7 +704,8 @@ fn link_inner<'scope, 'link: 'scope>(
         || macho_args.oso_prefix.is_some()
         || !macho_args.why_live.is_empty() && macho_args.dead_strip;
     let order_file = bald_macho_driver_ld64::order_file(macho_args, target_cputype);
-    if order_file.as_deref().is_some_and(bald_macho_order_file::names_inputs) {
+    // -sub_library finds a dylib by its file's name.
+    if order_file.as_deref().is_some_and(bald_macho_order_file::names_inputs) || !macho_args.sub_reexports.is_empty() {
         bald_input_cache_state::veto_rename(input_context.cache_recorder());
     }
     if macho_args.objc_stubs_small && target_cputype == bald_macho_types::CPU_TYPE_X86_64 {
@@ -965,8 +958,9 @@ fn plain(
     output: &std::path::Path,
     transaction: &bald_output_io::OutputTransaction,
     changes: &bald_fast_relink_plan::ForeignChanges,
+    map: bool,
 ) -> Result<(), String> {
-    let request = bald_macho_patch::patch::PatchRequest { context, cache, output, transaction };
+    let request = bald_macho_patch::patch::PatchRequest { context, cache, output, transaction, map };
     bald_macho_patch::incremental::keeping_state(par, &request, changes)
 }
 

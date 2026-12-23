@@ -4,6 +4,7 @@
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_cache_output_identity::OUTPUT_DIGEST_LEN;
+use bald_fast_relink_plan::{FastRelinkMiss, ForeignVerdict};
 use bald_input_cache_state::CacheRead;
 use rayon::prelude::*;
 use std::path::{Path, PathBuf};
@@ -100,6 +101,41 @@ pub fn load(par: &bald_par::Par, cache: CacheRead<'_>) -> Option<Vec<u8>> {
         return None;
     }
     Some(bytes.get(44..)?.to_vec())
+}
+
+/// Links in full where a renamed input leaves something the old link made
+/// stale. `map` is whether the link map asked for, if any, was retained: it
+/// names each input. And an input renamed to the path of another that `-l`
+/// or an autolink option found is that input again, which some options and
+/// archives load once.
+pub fn judge_renames(cache: CacheRead<'_>, verdict: ForeignVerdict, map: Option<bool>) -> ForeignVerdict {
+    let rename = match &verdict {
+        ForeignVerdict::Null(plan) => plan.rename.as_ref(),
+        ForeignVerdict::Changed(changes) => changes.cache.rename.as_ref(),
+        ForeignVerdict::Full(_) => return verdict,
+    };
+    if map == Some(false) || map.is_some() && rename.is_some() {
+        return ForeignVerdict::Full(FastRelinkMiss::MapNeedsRebuild);
+    }
+    if rename.is_some_and(|rename| joins_another(cache, &rename.renamed).unwrap_or(true)) {
+        return ForeignVerdict::Full(FastRelinkMiss::InputProofFailed);
+    }
+    verdict
+}
+
+/// Whether an input took the path of one that keeps it.
+fn joins_another(cache: CacheRead<'_>, renamed: &[(String, String)]) -> Option<bool> {
+    let mut taken: std::collections::HashSet<&str> = renamed.iter().map(|(_, new)| new.as_str()).collect();
+    for (old, _) in renamed {
+        taken.remove(old.as_str());
+    }
+    let mut notes = cache.loaded()?.decode_notes()?;
+    for _ in 0..notes.counts.notes {
+        if taken.contains(notes.cursor.next_note()?.path) {
+            return Some(true);
+        }
+    }
+    Some(false)
 }
 
 /// Retain a bounded artifact payload, sealed to image and input generation.

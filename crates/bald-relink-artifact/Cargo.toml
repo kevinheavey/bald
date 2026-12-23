@@ -14,6 +14,7 @@ bald-par.workspace = true
 rayon.workspace = true
 anyhow.workspace = true
 bald-binary-read.workspace = true
+bald-fast-relink-plan.workspace = true
 bald-input-load.workspace = true
 bald-input-cache-notes.workspace = true
 bald-input-cache-state.workspace = true
