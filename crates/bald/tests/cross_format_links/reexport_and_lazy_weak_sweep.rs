@@ -111,3 +111,49 @@ fn flat_namespace_reexport_names_its_dylib_ordinal() {
          (ld64.lld 23: `(from libdep)`); bald: {failures:?}"
     );
 }
+
+/// Public libraries that re-export one another: each is read once, not once
+/// per library that leads to it, which would take minutes here. An import
+/// still binds to the library that defines it.
+#[test]
+fn densely_reexported_public_libraries_link_quickly() {
+    const LIBRARIES: usize = 250;
+    let Some(dir) = setup(Flavor::Ld64Lld) else { return };
+    let dir = dir.path();
+    let sdk = dir.join("sdk");
+    let install = |index: usize| format!("/usr/lib/libz{index}.dylib");
+    for index in 0..LIBRARIES {
+        let others: Vec<String> = (0..LIBRARIES).filter(|&other| other != index).map(install).collect();
+        Tbd::new(&install(index), &format!("_z{index}"))
+            .head(&format!(
+                "reexported-libraries:\n  - targets: [ arm64-macos, x86_64-macos ]\n    libraries: [ {} ]\n",
+                others.join(", ")
+            ))
+            .write(sdk.join(format!("usr/lib/libz{index}.tbd")));
+    }
+    let object = compile(dir, "arm64-apple-macos13", "dense", "int z249(void);\nint run(void) { return z249(); }\n");
+    let args = [
+        OsStr::new("-arch"),
+        OsStr::new("arm64"),
+        OsStr::new("-platform_version"),
+        OsStr::new("macos"),
+        OsStr::new("13.0"),
+        OsStr::new("13.0"),
+        OsStr::new("-syslibroot"),
+        sdk.as_os_str(),
+        OsStr::new("-dylib"),
+        OsStr::new("-install_name"),
+        OsStr::new("/usr/lib/libdense.dylib"),
+        object.as_os_str(),
+        OsStr::new("-lz0"),
+    ];
+    let binds = |linker: &Path, output: &Path| {
+        let run = run_program(linker, &args, output);
+        assert!(run.status.success(), "{}: {}", linker.display(), String::from_utf8_lossy(&run.stderr));
+        let dump = Command::new("llvm-objdump").args(["--macho", "--dyld-info"]).arg(output).output().unwrap();
+        let dump = String::from_utf8_lossy(&dump.stdout).into_owned();
+        dump.lines().filter(|line| line.contains("_z249")).map(|line| line.contains(" libz249 ")).collect::<Vec<_>>()
+    };
+    assert_eq!(binds(&reference_lld_path(Flavor::Ld64Lld), &dir.join("reference.dylib")), [true]);
+    assert_eq!(binds(&bald_executable(), &dir.join("bald.dylib")), [true]);
+}
