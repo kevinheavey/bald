@@ -4535,6 +4535,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-elf-replace-pointers"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-replace",
+ "bald-elf-replace-arch",
+ "bald-elf-replace-elf",
+ "bald-elf-replace-image",
+ "bald-elf-replace-inputs",
+ "bald-elf-replace-object",
+ "bald-elf-replace-old",
+ "bald-elf-replace-plan",
+ "bald-elf-replace-records",
+ "bald-elf-replace-refused",
+ "bald-elf-replace-reloc",
+ "bald-elf-replace-relr",
+ "bald-elf-replace-spans",
+ "bald-elf-replace-state",
+ "bald-elf-types",
+ "bald-input-cache-format",
+ "bald-input-name",
+ "bald-par",
+ "bald-rayon",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-elf-replace-population"
 version = "1.0.0"
 dependencies = [
@@ -4614,6 +4640,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-elf-replace-records"
+version = "1.0.0"
+dependencies = [
+ "bald-binary-read",
+ "bald-elf-types",
+ "bald-input-cache-fingerprint",
+ "bald-input-cache-types",
+ "bald-input-fingerprint",
+ "bald-input-types",
+]
+
+[[package]]
 name = "bald-elf-replace-refused"
 version = "18.0.0"
 dependencies = [
@@ -4670,6 +4708,7 @@ dependencies = [
  "bald-elf-replace-object",
  "bald-elf-replace-old",
  "bald-elf-replace-plan",
+ "bald-elf-replace-pointers",
  "bald-elf-replace-population",
  "bald-elf-replace-properties",
  "bald-elf-replace-reach",

@@ -19,6 +19,7 @@ pub fn resolve<'a>(
     objects: &[(&Object<'_>, &Old)],
     areas: &mut Areas,
     options: &Options<'a>,
+    pointed: &FxHashMap<Vec<u8>, u64>,
     plan: &mut Plan,
 ) -> Result<(Option<bald_elf_replace_state::calls::Changes<'a>>, Context), String> {
     let machine = image.machine.ok_or("the image's machine is not re-placed")?;
@@ -181,6 +182,9 @@ pub fn resolve<'a>(
                 if !bodies.is_empty() && target.import.is_none() && object.symbols[index].binding() != STB_LOCAL {
                     target.body = own().and_then(|pinned| bodies.get(&pinned.address)).copied();
                 }
+                if target.function && target.import.is_none() && !pointed.is_empty() {
+                    target.pointer = pointed.get(name).copied();
+                }
                 *targets.get_mut(index).ok_or("a relocation names no symbol")? = Some(target);
             }
         }
@@ -318,13 +322,21 @@ pub fn resolve<'a>(
                     continue;
                 }
                 if target.got.is_none()
-                    && machine.needs_got(rela.kind, bytes, rela.offset, rela.addend, target, executable, &context)
+                    && machine.needs_got(
+                        rela.kind,
+                        bytes,
+                        rela.offset,
+                        rela.addend,
+                        &target.referred(|| machine.only_calls(rela.kind, executable, bytes, rela.offset)),
+                        executable,
+                        &context,
+                    )
                 {
                     let value = match import {
                         Some(import) => Slot::Import(import.index()),
                         None if target.weak_undefined => Slot::Absolute(0),
                         None if target.absolute => Slot::Absolute(target.address),
-                        None => Slot::Address(target.address),
+                        None => Slot::Address(target.pointer.unwrap_or(target.address)),
                     };
                     let key = if object.symbols[index].binding() == STB_LOCAL {
                         format!("{k}:{index}").into_bytes()

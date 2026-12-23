@@ -140,13 +140,17 @@ pub fn apply(
                 put(writes, address, &vec![0; size])?;
                 continue;
             }
-            let mut bytes = (object.elf.bytes(i)).ok_or("a section is malformed")?.to_vec();
+            let original = (object.elf.bytes(i)).ok_or("a section is malformed")?;
+            let mut bytes = original.to_vec();
             let executable = section.flags & SHF_EXECINSTR != 0;
             written.push((address, section.size));
             let relocated = dynamics.len();
             let relocations = object.applied_relocations_of(par, i, image.tls_calls);
             let resolve = |rela: &Rela| {
-                rela.resolve(&laid.targets).ok_or_else(|| "a relocation's symbol was not resolved".to_owned())
+                let (fields, target) =
+                    rela.resolve(&laid.targets).ok_or_else(|| "a relocation's symbol was not resolved".to_owned())?;
+                let calls = || machine.only_calls(rela.kind, executable, original, rela.offset);
+                Ok((fields, target.referred(calls)))
             };
             let arch = match machine {
                 Machine::X86_64 => bald_elf_types::Arch::X86_64,

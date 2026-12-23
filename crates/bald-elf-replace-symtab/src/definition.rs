@@ -64,9 +64,9 @@ impl Span<JumpSize> {
 }
 
 impl Definition<'_> {
-    /// A moved function keeps its exported address. Only the forwarding
-    /// jump occupies that entry. The ordinary symbol describes the full
-    /// implementation at its new address, where a debugger should stop.
+    /// The ordinary symbol of a moved function, which describes the full
+    /// implementation at its new address, where a debugger should stop, and
+    /// what its old address holds: only the forwarding jump.
     pub(super) fn rows(
         &self,
         offset: u32,

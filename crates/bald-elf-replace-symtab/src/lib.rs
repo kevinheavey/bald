@@ -14,7 +14,7 @@ use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
 use bald_elf_replace_plan::{Old, Plan, replaced};
 use bald_elf_replace_state::State;
-use bald_elf_types::{STB_LOCAL, STT_FILE, STT_SECTION, STT_TLS};
+use bald_elf_types::{STB_LOCAL, STT_FILE, STT_FUNC, STT_SECTION, STT_TLS};
 use rayon::prelude::{IndexedParallelIterator as _, ParallelIterator as _};
 
 /// What a patch changes in how the image binds names beyond its objects'
@@ -354,9 +354,14 @@ pub fn rewrite(
                 continue;
             }
             let offset = output.name(name)?;
-            let (mut entry, exported) = definition.rows(offset, thunk_size, &section_of, tls_location)?;
+            let (mut entry, mut exported) = definition.rows(offset, thunk_size, &section_of, tls_location)?;
             let jump = jumps::entry(&entry, &exported).filter(|_| !bindings.discard_locals);
             let (body, were) = (entry.value, globals.len());
+            // What finds a moved function by its name may read its code: it
+            // gets the function, as every pointer does, not the jump.
+            if symbol.kind() == STT_FUNC {
+                (exported.value, exported.size, exported.shndx) = (entry.value, entry.size, entry.shndx);
+            }
             // A hidden global as the image's link writes one. A protected
             // one stays global, and exported where the link exports.
             let form = match () {

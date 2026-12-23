@@ -3,6 +3,7 @@
 mod replace_copies;
 mod replace_imports;
 mod replace_leftovers;
+mod replace_pointers;
 mod replace_tls;
 mod replace_tools;
 

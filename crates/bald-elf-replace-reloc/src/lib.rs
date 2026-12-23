@@ -40,6 +40,38 @@ pub struct Target {
     /// RISC-V's far jump needs a register, which a caller in the function's
     /// own object may know the function to leave alone.
     pub body: Option<u64>,
+    /// For a function that moved: its body, which every reference but a
+    /// call is to ([`Pointers`]).
+    pub pointer: Option<u64>,
+}
+
+impl Target {
+    /// The target of a reference that is a call or jump, if `calls`.
+    #[inline]
+    #[must_use]
+    pub fn referred(self, calls: impl FnOnce() -> bool) -> Self {
+        match self.pointer.filter(|_| !calls()) {
+            Some(address) => Self { address, ..self },
+            None => self,
+        }
+    }
+}
+
+/// Where the program points to the functions patches moved. A moved
+/// function leaves a jump at its entry for the calls the patch does not
+/// change. A pointer to it is to the function: a program may read the code
+/// through one. So all pointers change with each move, those of the
+/// objects the patch leaves alone where they are.
+#[derive(Default)]
+pub struct Pointers {
+    /// What a pointer to each function with a jump at its entry holds.
+    pub bodies: rustc_hash::FxHashMap<Vec<u8>, u64>,
+    /// The fields that change in what the patch leaves alone, by their
+    /// places in the file.
+    pub fields: Vec<(u64, Vec<u8>)>,
+    /// The words the loader relocates among them, by their addresses, and
+    /// what each points to.
+    pub words: Vec<(u64, u64)>,
 }
 
 /// A relocation (its type, offset and addend) with what its symbol

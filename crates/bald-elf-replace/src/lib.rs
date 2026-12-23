@@ -6,6 +6,7 @@ use bald_elf_replace_headers as headers;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
 use bald_elf_replace_plan::{Areas, Old};
+use bald_elf_replace_reloc::{Dynamic, Pointers};
 use bald_elf_replace_spans::cursor::{Area, Cursor};
 use bald_elf_replace_state::State;
 pub struct Changed<'a> {
@@ -17,6 +18,10 @@ pub struct Changed<'a> {
     pub object: Object<'a>,
     pub old: Old,
 }
+/// Finds what points to the functions a plan moves, to be pointed to where
+/// they go; refuses with the names whose users must be laid out again.
+pub type Pointed<'a> = &'a dyn Fn(&bald_elf_replace_plan::Plan) -> Result<Pointers, Refused>;
+
 pub struct Options<'a> {
     pub rebound: Option<&'a rustc_hash::FxHashMap<&'a [u8], bald_elf_replace_plan::WeakBinding>>,
     pub name_keys: &'a bald_input_name::NameHashKeys,
@@ -49,6 +54,7 @@ pub struct Options<'a> {
     /// The data names the patch may move: every object that names one is
     /// among the changed ones.
     pub movable: &'a rustc_hash::FxHashSet<Vec<u8>>,
+    pub pointed: Pointed<'a>,
     /// Closed function names whose original weak provider is being superseded.
     pub order: &'a rustc_hash::FxHashMap<String, usize>,
     /// Each object's place in the full link's order, as the cache records
@@ -324,7 +330,10 @@ pub fn patch(
         }
         return Err(refused);
     }
-    let (calls, context) = bald_elf_replace_resolve::resolve(par, image, &objects, &mut areas, &planning, &mut plan)?;
+    let pointers = (options.pointed)(&plan)?;
+    let bodies = &pointers.bodies;
+    let (calls, context) =
+        bald_elf_replace_resolve::resolve(par, image, &objects, &mut areas, &planning, bodies, &mut plan)?;
     let loads =
         options.export_stands.map(|stands| bald_elf_replace_riscv::exports(par, image, &objects, &plan, stands));
     let loads = loads.transpose()?.unwrap_or_default();
@@ -338,8 +347,15 @@ pub fn patch(
     check_moves(&plan)?;
     state.shared_ownership |= plan.shared_ownership;
     let mut writes = Writes::default();
-    let applied =
+    let mut applied =
         apply::apply(par, image, &state, &objects, &plan, &areas, &context, options.size_relocations, &mut writes)?;
+    for (at, field) in pointers.fields {
+        writes.put(at, field);
+    }
+    let repointed = Old { ranges: pointers.words.iter().map(|&(at, _)| (at, 8, false)).collect(), ..Old::default() };
+    applied
+        .dynamic
+        .extend(pointers.words.iter().map(|&(at, to)| apply::dynamic(machine, at, Dynamic::Relative(to as i64))));
     // A definition that is no longer what its folded address holds moves:
     // the caller lays out what names it, and asks again.
     if !applied.unfolded.is_empty() {
@@ -406,7 +422,7 @@ pub fn patch(
         first,
         &objects,
         &plan,
-        &applied.dynamic,
+        (&applied.dynamic, &repointed),
         exported.as_ref(),
         options.packs_relative,
         &mut writes,

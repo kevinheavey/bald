@@ -368,6 +368,20 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
         };
         self.tables_of(par, &self.mapped(par, &keep))
     }
+    /// The link's objects with one of the stable names `keys`, and no
+    /// others read: each one's stable name and bytes.
+    pub fn keyed(&self, par: &bald_par::Par, keys: &FxHashSet<String>) -> Vec<(String, &[u8])> {
+        let archives: FxHashSet<&str> =
+            keys.iter().filter_map(|key| key.strip_suffix(')')?.rsplit_once('(')).map(|(archive, _)| archive).collect();
+        let keep = |key: &str, _: &bald_input_cache_format::EntryView<'_>| {
+            let key = bald_elf_replace_old::stable(key);
+            keys.contains(&key) || archives.contains(key.as_str())
+        };
+        let (objects, _) = self.objects(par, &self.mapped(par, &keep));
+        let keyed = |member: &Member<'_>| Some(bald_elf_replace_old::stable(member.recorded.as_deref()?));
+        let objects = objects.into_iter().filter_map(|member| Some((keyed(&member)?, member.data)));
+        objects.filter(|(key, _)| keys.contains(key)).collect()
+    }
     /// The tables to ask about `names`: all if read, else the namers', in `narrowed`.
     pub fn asked<'t, 's: 't>(
         &'s self,

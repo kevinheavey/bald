@@ -936,10 +936,28 @@ An ELF patch moves a function that outgrew its place and leaves a jump
 there. A jump serves only references to the entry, so a full link that
 finds one to `function+offset`, or a load from a function, records it, and
 such an image's patches lay out again what refers to a function they move.
-The first such reference an edit adds links in full. A program that reads a
-function's bytes through a pointer (to copy or hash its code; at `-fPIE`
-every such read is one) shows no relocation that says so: after a patch it
-finds the jump. Link such a program with `--no-incremental`.
+The first such reference an edit adds links in full.
+
+A program may read a function's bytes through a pointer (to copy or hash its
+code; at `-fPIE` every such read is one), and no relocation tells that
+pointer from a callback or a vtable's entry. So a function that left a jump
+has two addresses: calls keep the jump's, and everything else that names it
+holds its body's: words of data, code that forms the address or loads it
+from a GOT slot, the slot itself (also where a call reads it) and the
+dynamic symbol. Each patch that moves the function writes the new address
+over all of these (`bald-elf-replace-pointers`), in the objects it leaves
+alone too, which are not laid out again. It finds them by the relocations
+the cache keeps, and reads the object where those do not suffice. Each
+field must hold the address the last link wrote, in a form known there. If
+one does not, none of the function's pointers is written over: what names it
+is laid out again, or the link runs in full if that is more than a patch
+lays out. So pointers to a function are always equal.
+
+What stays the jump's: the personality routine that unwind records name,
+`DT_INIT`, `DT_FINI` and the entry point, which are called, and an address
+in the debug information of an object left alone that names a function by a
+template argument. A program that finds code by the displacement of a call
+instruction still meets a jump: link it with `--no-incremental`.
 
 Unchanged callers still call the jump, and a debugger's `step` goes over a
 call to code without lines. So `.symtab` names the jump to `f` as a compiler

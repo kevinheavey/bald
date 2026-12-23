@@ -600,7 +600,7 @@ Nothing in the inputs leads to what an old link may have left in a file, so
 ### Moved functions
 
 When an incremental link gives a function a new place, it leaves a jump at the old
-address. Pointers and the dynamic symbol keep the old address, so that nothing else has to change.
+address for calls. Pointers, GOT slots and the dynamic symbol are changed to the new one.
 [The comparison](../verification/SystemLinkCompareMoved.lean) needs only the current
 inputs for this, not the earlier links:
 

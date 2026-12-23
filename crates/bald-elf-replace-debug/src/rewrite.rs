@@ -128,7 +128,9 @@ fn resolve_symbol(
         }
     }
     Ok(match laid.targets.get(s).copied().flatten() {
-        Some(target) if symbol.binding() != STB_LOCAL && !target.weak_undefined => Resolved::Address(target.address),
+        Some(target) if symbol.binding() != STB_LOCAL && !target.weak_undefined => {
+            Resolved::Address(target.pointer.unwrap_or(target.address))
+        }
         _ => Resolved::Discarded,
     })
 }

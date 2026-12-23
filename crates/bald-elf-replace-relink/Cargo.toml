@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-elf-replace-pointers.workspace = true
 bald-elf-replace-winners.workspace = true
 bald-elf-replace-verified.workspace = true
 bald-elf-replace-budget.workspace = true

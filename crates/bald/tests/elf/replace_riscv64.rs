@@ -751,3 +751,50 @@ fn a64_objects_that_read_a_librarys_variable_directly_are_re_placed() {
         std::fs::remove_file(t.path("out")).unwrap();
     }
 }
+
+/// What the objects an edit leaves alone hold of a moved function's
+/// address finds the function, not the jump their calls go through: in the
+/// forms compilers write, which the link may have made shorter.
+#[test]
+fn pointers_to_a_moved_function_find_it_on_each_machine() {
+    let main = "#include <stdio.h>\nint moving(int);\nvoid *own(void);\nint (*table[])(int) = {moving, 0};\n\
+        int (*const fixed[])(int) = {moving, 0};\nint caller(int);\nint main(void) {\n\
+        \x20 int (*volatile here)(int) = moving;\n  int (*volatile there)(int) = moving;\n\
+        \x20 printf(\"%x %x %x\\n\", *(unsigned *)here, *(unsigned *)table[0], *(unsigned *)fixed[0]);\n\
+        \x20 printf(\"%d %d %d %d\\n\", here == there, here == table[0], here == fixed[0], (void *)here == own());\n\
+        \x20 printf(\"%d\\n\", here(3) + moving(4) + caller(5));\n  return 0;\n}\n";
+    let caller = "int moving(int);\nint caller(int x) { return moving(x) + 1; }\n";
+    let moving = |statements| {
+        let body = "x = x * 7 + (x >> 3) + calls++;\n".repeat(statements);
+        format!("static int calls;\nint moving(int x) {{ {body} return x; }}\nvoid *own(void) {{ return moving; }}\n")
+    };
+    let pie: (&[&str], &[&str]) = (&["-fPIE"], &["-pie"]);
+    let packed: (&[&str], &[&str]) = (&["-fPIE"], &["-pie", "-Wl,-z,pack-relative-relocs"]);
+    let kept: (&[&str], &[&str]) = (&["-fPIE"], &["-pie", "-Wl,--no-relax"]);
+    let fixed: (&[&str], &[&str]) = (&["-fno-pie"], &["-no-pie"]);
+    let fixed_kept: (&[&str], &[&str]) = (&["-fno-pie"], &["-no-pie", "-Wl,--no-relax"]);
+    let model = |model: &'static [&str]| -> (&[&str], &[&str]) { (model, &["-no-pie"]) };
+    let all = [pie, kept, fixed, fixed_kept];
+    // (RISC-V has no packed records.)
+    let of_a64 = [packed, model(&["-fno-pie", "-mcmodel=tiny"])];
+    let of_rv = [model(&["-fno-pie", "-mcmodel=medany"])];
+    for (target, more) in [(&A64, &of_a64[..]), (&RV, &of_rv)] {
+        if !target.cross() {
+            continue;
+        }
+        for (compile, link) in all.iter().chain(more) {
+            let t = TestDir::new();
+            let flags = [&["-O0", "-ffunction-sections", "-fdata-sections"][..], compile].concat();
+            target.compile(&t, "moving.c", &moving(1), &flags);
+            let main = target.compile(&t, "main.c", main, &flags);
+            let inputs = [main, t.path("moving.o"), target.compile(&t, "caller.c", caller, &flags)];
+            target.link(&t, false, "out", link, &inputs);
+            for statements in [60, 150, 1, 300] {
+                target.compile(&t, "moving.c", &moving(statements), &flags);
+                let (status, out) = target.relink(&t, false, link, &inputs);
+                assert_eq!(status, Some(0), "{compile:?} {link:?}");
+                assert!(out.contains("\n1 1 1 1\n"), "{compile:?} {link:?}: {out}");
+            }
+        }
+    }
+}

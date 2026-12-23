@@ -107,6 +107,8 @@ pub struct Attempt<'a> {
     property_options: bald_elf_replace_properties::Options,
     provided: rustc_hash::FxHashSet<Vec<u8>>,
     required: rustc_hash::FxHashSet<Vec<u8>>,
+    /// The names `--defsym` gives another name to.
+    aliased: rustc_hash::FxHashSet<Vec<u8>>,
     inputs: &'a [bald_args_common::Input<'a>],
     exports: Option<std::sync::Arc<exports::Policy>>,
     /// The link's version script, which makes the names it does not keep
@@ -229,6 +231,7 @@ pub fn prepare<'cmd>(
             bald_args_elf::SectionOrder::Shuffle(_) | bald_args_elf::SectionOrder::ShuffleMatching(_)
         ),
         required,
+        aliased: elf.dynamic.defsym_aliases.iter().map(|(_, name)| name.as_bytes().to_vec()).collect(),
         inputs: &args.common.inputs,
         exports,
         script,
@@ -510,7 +513,7 @@ fn place(
         }
     }
     let moved = |name: &bald_elf_replace_state::Name| {
-        (name.body.0 != name.address.0).then(|| (name.name.clone(), name.address.0))
+        (name.body.0 != name.address.0).then(|| (name.name.clone(), (name.address.0, name.body.0)))
     };
     parsed.pinned =
         state.iter().flat_map(|state| &state.objects).flat_map(|o| o.names.iter().filter_map(moved)).collect();
@@ -709,6 +712,10 @@ fn place(
                 unimported: &unimported,
                 size_relocations: loaded.size_relocations,
                 movable: closure.names(),
+                pointed: &|plan| {
+                    let held = (closure.names(), &attempt.aliased);
+                    bald_elf_replace_pointers::pointers(par, &parsed, &shelf, changed, plan, held)
+                },
                 promotions: closure.promotions(),
                 order: shelf.order,
                 recorded_order: &|par, key| bald_elf_replace_old::order(par, loaded, key),
