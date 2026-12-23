@@ -12,6 +12,9 @@ bald-eh-frame-policy.workspace = true
 bald-layout-script-types.workspace = true
 bald-layout-merge-types.workspace = true
 bald-elf-types.workspace = true
+bald-input-types.workspace = true
+bald-layout-placement.workspace = true
+anyhow.workspace = true
 bald-resolve-types.workspace = true
 [lints]
 workspace = true

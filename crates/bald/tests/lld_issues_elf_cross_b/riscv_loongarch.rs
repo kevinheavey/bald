@@ -1,6 +1,6 @@
 //! RISC-V and LoongArch issues: e_flags, relaxation and emitted relocations.
 
-use crate::support::{Case, disassemble, section, stderr, symbol_value, view};
+use crate::support::{Case, disassemble, section, section_bytes, stderr, symbol_value, view};
 
 /// LLD #143023: RISC-V float ABIs are checked for relocatable inputs only.
 /// GNU ld also rejects a soft-float shared library linked into a
@@ -199,7 +199,7 @@ fn loongarch_except_table_label_differences_into_a_losing_comdat_copy() {
     let Some(winner) = c.mc("loongarch64", "a.s", &format!("{start}{comdat}"), &[]) else { return };
     let Some(loser) = c.mc("loongarch64", "b.s", &format!("{comdat}{table}"), &[]) else { return };
     let out = c.link_ok("out", &[], &[&winner, &loser]);
-    assert_eq!(crate::support::section_bytes(&out, ".gcc_except_table"), [0]);
+    assert_eq!(section_bytes(&out, ".gcc_except_table"), [0]);
     let data = ".section .data.ref,\"aw\",@progbits\n.Ly:\n  .byte 0\n\
                 .reloc .Ly, R_LARCH_ADD_ULEB128, .Le\n.reloc .Ly, R_LARCH_SUB_ULEB128, .Lb\n";
     let Some(reader) = c.mc("loongarch64", "c.s", &format!("{comdat}{data}"), &[]) else { return };
@@ -283,4 +283,19 @@ Symbols:
     let out = c.link_ok("out.o", &["-r"], &[&object]);
     let groups = view("llvm-readelf", &["-gW"], &out);
     assert!(groups.contains(".text.f"), "{groups}");
+}
+
+/// A label in an `.eh_frame` without records read as 0 where code takes its
+/// address, to register the table.
+#[test]
+fn a_label_in_an_empty_eh_frame_has_an_address() {
+    let Some(c) = Case::new(&["llvm-mc", "llvm-readelf"]) else { return };
+    let source = "nop\n.data\n.quad begin\n.section .eh_frame,\"a\",@progbits\nbegin:\n";
+    for triple in ["riscv64", "x86_64", "aarch64"] {
+        let Some(object) = c.mc(triple, "a.s", source, &[]) else { continue };
+        let out = c.link_ok("out", &["-e", "0"], &[&object]);
+        let table = section(&out, ".eh_frame").unwrap();
+        assert_ne!(table.addr, 0);
+        assert_eq!(section_bytes(&out, ".data"), table.addr.to_le_bytes(), "{triple}");
+    }
 }

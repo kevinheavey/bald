@@ -3386,6 +3386,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-arithmetic",
+ "bald-elf-abi",
  "bald-elf-types",
  "bald-input-types",
  "bald-layout-bin-types",
@@ -10320,9 +10321,12 @@ dependencies = [
 name = "bald-layout-unwind"
 version = "17.0.0"
 dependencies = [
+ "anyhow",
  "bald-eh-frame-policy",
  "bald-elf-types",
+ "bald-input-types",
  "bald-layout-merge-types",
+ "bald-layout-placement",
  "bald-layout-script-types",
  "bald-resolve-types",
 ]

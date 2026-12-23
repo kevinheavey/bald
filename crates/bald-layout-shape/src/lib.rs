@@ -161,6 +161,9 @@ pub fn prepare_tail<'link>(
         resolution,
         eh_count,
     );
+    if shape.eh_sec.is_none() && bald_layout_unwind::referenced(files, &bin.placements)? {
+        shape.eh_sec = Some(bin.outsecs.get_default_sec(b".eh_frame", SHF_ALLOC, bald_elf_types::SHT_PROGBITS));
+    }
     // LLD creates the synthetic before INSERT resolution, even without frames.
     // Retain only its empty position: no search table or program header exists.
     if options.assign.sections.lld
