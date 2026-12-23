@@ -18,8 +18,8 @@ const TARGETS: [&str; 11] = [
 /// is staged once, and both of its names come from LLVM's task ID.
 #[test]
 fn assembly_follows_callback_ids_across_holes() {
-    for b in 0..TARGETS.len() {
-        for a in 0..b {
+    for (b, &last) in TARGETS.iter().enumerate() {
+        for (a, &earlier) in TARGETS[..b].iter().enumerate() {
             let tasks = [(TaskId(a as u32), vec![0, 17]), (TaskId(b as u32), vec![0, 23])];
             let (mut files, mut written) = (Vec::new(), Vec::new());
             super::stage_assembly(
@@ -34,7 +34,7 @@ fn assembly_follows_callback_ids_across_holes() {
             )
             .unwrap();
             let (first, second) = (PathBuf::from(a.to_string()), PathBuf::from(b.to_string()));
-            assert_eq!(files, [(first.clone(), TARGETS[a].into()), (second.clone(), TARGETS[b].into())]);
+            assert_eq!(files, [(first.clone(), earlier.into()), (second.clone(), last.into())]);
             assert_eq!(written, [(first, vec![17]), (second, vec![23])]);
         }
     }

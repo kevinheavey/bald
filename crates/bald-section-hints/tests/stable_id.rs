@@ -30,7 +30,8 @@ fn substrings_and_foreign_names_cannot_select_another_slot() {
             }
         }
         // The same bytes at another address name no slot.
-        assert!(HintedName::from_output(&bytes.to_vec()).is_none());
+        let copy = bytes.to_vec();
+        assert!(HintedName::from_output(&copy).is_none());
     }
     assert!(HintedName::from_output(&[0; 16]).is_none());
     assert!(HintedName::from_output(&[]).is_none());

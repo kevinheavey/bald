@@ -141,7 +141,7 @@ fn enter_unique<D: AsRef<[usize]>>(providers: &mut [usize], members: &[D]) -> Cl
     for (member, definitions) in members.iter().enumerate() {
         match claim_free(providers, definitions.as_ref(), member) {
             Claimed::Once => {}
-            refused => return refused,
+            refused @ (Claimed::Outside | Claimed::Twice) => return refused,
         }
     }
     Claimed::Once
