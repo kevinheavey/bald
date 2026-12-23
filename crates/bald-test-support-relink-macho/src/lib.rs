@@ -296,11 +296,16 @@ impl Format for Macho {
         };
         let (symbols, code) = (b.symbol_view(), b.code_view());
         let (exports, unwind) = (b.export_view(), b.unwind_view());
+        // A patch keeps a slot nothing loads any more. While the image defines
+        // the name dyld is to look up, that does no harm.
+        let fixups = b.fixup_view();
+        let mut patched_fixups = a.fixup_view();
+        patched_fixups.retain(|line| fixups.contains(line) || !a.binds_own_slot(line));
         for (what, x, y) in [
             ("symbols", kept(a.symbol_view(), &symbols), symbols),
             ("code", kept(a.code_view(), &code), code),
             ("data", a.data_view(spec), b.data_view(spec)),
-            ("fixups", a.fixup_view(), b.fixup_view()),
+            ("fixups", patched_fixups, fixups),
             ("exports", kept(a.export_view(), &exports), exports),
             ("unwind", kept(a.unwind_view(), &unwind), unwind),
         ] {
@@ -515,7 +520,11 @@ impl Image {
         if let Some(size) = section.name.strip_prefix("__literal").and_then(|n| n.parse().ok()) {
             return format!("literal {:02x?}", self.bytes(section, address, size));
         }
-        if section.name == "__cstring" {
+        // A selector's reference, too, by the name it holds.
+        if section.name == "__objc_selrefs" {
+            return format!("selector {}", self.name(self.pointer(section, address)));
+        }
+        if ["__cstring", "__objc_methname"].contains(&section.name.as_str()) {
             let text = self.bytes(section, address, 64);
             let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
             return format!("{:?}", String::from_utf8_lossy(&text[..end]));
@@ -530,6 +539,18 @@ impl Image {
             Some((start, name)) => format!("{name}+{:#x}", address - start),
             None => format!("{}+{:#x}", section.name, address - section.address),
         }
+    }
+
+    /// The address the pointer to this image at `address` holds.
+    fn pointer(&self, section: &MachoSection, address: u64) -> u64 {
+        let raw = u64::from_le_bytes(self.bytes(section, address, 8).try_into().unwrap());
+        // Classic images hold the address; chained ones (64-bit offset
+        // format) its offset in the low 36 bits.
+        if !self.chained {
+            return raw;
+        }
+        let (target, base) = (raw & 0xf_ffff_ffff, self.base());
+        if target >= base { target } else { base + target }
     }
 
     fn symbol_view(&self) -> Vec<String> {
@@ -560,7 +581,8 @@ impl Image {
         }
         // By function name: a patch may have moved functions.
         let mut functions: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        let texts = self.sections.iter().filter(|s| s.name == "__text");
+        // A patch puts new selector stubs in the room of `__text`.
+        let texts = self.sections.iter().filter(|s| ["__text", "__objc_stubs"].contains(&s.name.as_str()));
         for text in texts {
             let starts: Vec<(&u64, &String)> = self.symbols.range(text.address..text.address + text.size).collect();
             for (index, &(&start, name)) in starts.iter().enumerate() {
@@ -711,21 +733,13 @@ impl Image {
             && let Some(section) = section
         {
             let raw = u64::from_le_bytes(self.bytes(section, from, 8).try_into().unwrap());
-            // Classic images hold the address; chained ones (64-bit
-            // offset format) its offset in the low 36 bits.
             // A weak definition's own slot may be bound: it holds an
             // import's number, which is a layout choice.
             if self.chained && raw >> 63 != 0 {
                 state.set(rt, None, None);
                 return Some(format!("{kind} r{rt} {}", self.name(from)));
             }
-            let to = if self.chained {
-                let (target, base) = (raw & 0xf_ffff_ffff, self.base());
-                if target >= base { target } else { base + target }
-            } else {
-                raw
-            };
-            state.set(rt, None, Some(to));
+            state.set(rt, None, Some(self.pointer(section, from)));
             return None;
         }
         if kind != "vector" {
@@ -740,14 +754,20 @@ impl Image {
         let mut view = Vec::new();
         for unit in &spec.program.units {
             for global in &unit.globals {
-                let name = match global.kind {
-                    Kind::Tls => format!("_{}$tlv$init", global.name),
-                    Kind::Data | Kind::Rodata | Kind::Bss | Kind::Custom => format!("_{}", global.name),
-                };
-                let Some(&address) = by_name.get(name.as_str()) else {
+                let name = format!("_{}", global.name);
+                let Some(&(mut address)) = by_name.get(name.as_str()) else {
                     continue;
                 };
-                let section = self.section_of(address).unwrap();
+                let mut section = self.section_of(address).unwrap();
+                if global.kind == Kind::Tls {
+                    // A losing weak definition's values have the same name as
+                    // the winner's: the descriptor tells which are used.
+                    let template = |s: &&MachoSection| ["__thread_data", "__thread_bss"].contains(&s.name.as_str());
+                    let start = self.sections.iter().filter(template).map(|s| s.address).min();
+                    let offset = u64::from_le_bytes(self.bytes(section, address + 16, 8).try_into().unwrap());
+                    address = start.unwrap() + offset;
+                    section = self.section_of(address).unwrap();
+                }
                 let bytes = self.bytes(section, address, global.values.len() * 4);
                 view.push(format!("{name}: {bytes:02x?}"));
             }
@@ -788,6 +808,14 @@ impl Image {
         view.sort();
         view.dedup();
         view
+    }
+
+    /// Whether a line of the fixup view binds a GOT slot to a name this
+    /// image defines.
+    fn binds_own_slot(&self, line: &str) -> bool {
+        let words: Vec<&str> = line.split(' ').collect();
+        let name = words.get(2).and_then(|slot| slot.strip_prefix('[')?.strip_suffix(']'));
+        words.get(1) == Some(&"__got") && name.is_some_and(|name| name != "LOCAL" && self.local(name))
     }
 
     fn export_view(&self) -> Vec<String> {
