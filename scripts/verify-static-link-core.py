@@ -132,7 +132,7 @@ def check_corruptions(path, spec, validator, order):
     corruptions = (
         (text["offset"] + 1, None, "link-reference: "),
         (data["offset"] + 8, None, "link-reference: "),
-        (ph + 4, None, "unmapped or writable"),
+        (ph + 4, None, "a segment is writable and executable"),
         (ph + 40, original[ph + 32:ph + 40], "missing zero-filled storage"),
         # Only a debugger reads this one.
         (local_value, None, None),
