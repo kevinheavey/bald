@@ -27,21 +27,6 @@ def read (b : ByteArray) (h : Header) : Result (List Nat) :=
     require ((List.range (stop-p)).all fun i => b.get! (p+i) == 0) "data after the function starts"
     return out
 
-def increasing : List Nat → Bool
-  | a :: b :: rest => a < b && increasing (b :: rest)
-  | _ => true
-
-theorem increasing_pairwise : ∀ xs, increasing xs = true → xs.Pairwise (· < ·)
-  | [], _ => .nil
-  | [_], _ => List.pairwise_singleton _ _
-  | a :: b :: rest, h => by
-    simp only [increasing,Bool.and_eq_true,decide_eq_true_eq] at h
-    have tail := increasing_pairwise (b :: rest) h.2
-    refine List.pairwise_cons.mpr ⟨fun c mem => ?_,tail⟩
-    rcases List.mem_cons.mp mem with rfl | mem
-    · exact h.1
-    · exact Nat.lt_trans h.1 ((List.pairwise_cons.mp tail).1 c mem)
-
 structure Valid (b : ByteArray) (h : Header) (starts : List Nat) : Prop where
   read : read b h = .ok starts
   order : starts.Pairwise (· < ·)

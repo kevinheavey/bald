@@ -74,13 +74,14 @@ private theorem Tables.alone {t : Tables} (compact : t.compact = none) (d : Fram
 private def Tables.compactRows (t : Tables) (x : Compact.Index) (compact : t.compact = some x)
     (d : Frames.Disjoint t.frames) : Result (List {r : Row // t.Finds r}) := do
   let ⟨o⟩ ← x.check
+  let finder ← Frames.Finder.new t.frames
   x.all.attach.mapM fun
     | ⟨none,_⟩ => throw "a row of __unwind_info names a missing encoding, personality or exception table"
     | ⟨some r,mem⟩ =>
       if defers : mode r.found.encoding = t.dwarf then
-        match hit : Frames.lookup t.frames (r.found.encoding%2^24) r.found.start with
-        | none => throw s!"no frame in __eh_frame for the function at {r.found.start}"
-        | some g => do
+        match finder.lookup d (r.found.encoding%2^24) r.found.start with
+        | ⟨none,_⟩ => throw s!"no frame in __eh_frame for the function at {r.found.start}"
+        | ⟨some g,hit⟩ => do
           let ⟨start⟩ ← need (g.start = r.found.start) s!"another function's frame for the one at {r.found.start}"
           return ⟨_,Tables.deferred compact o d mem defers hit start⟩
       else return ⟨r,Tables.direct compact o mem defers⟩

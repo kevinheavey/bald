@@ -303,4 +303,62 @@ theorem disjoint {rs : List Record} (h : apart (sorted rs) = true) : Disjoint rs
   · rfl
   · have := order j i hj hi gt; omega
 
+private theorem dropWhile_at {hint : Nat} : ∀ (rs : List Record) (i : Nat) (lt : i < rs.length),
+    (rs.map (·.offset)).Pairwise (· < ·) → rs[i].offset = hint →
+    rs.dropWhile (fun r => decide (r.offset < hint)) = rs[i] :: rs.drop (i+1)
+  | r :: rs, 0, _, _, eq => by
+    simp only [List.getElem_cons_zero] at eq
+    simp [eq]
+  | r :: rs, i+1, lt, order, eq => by
+    have lt : i < rs.length := by simpa using lt
+    simp only [List.map_cons,List.pairwise_cons] at order
+    simp only [List.getElem_cons_succ] at eq
+    have before := order.1 rs[i].offset (List.mem_map.mpr ⟨_,List.getElem_mem _,rfl⟩)
+    rw [eq] at before
+    simp only [List.dropWhile_cons,before,decide_true,↓reduceIte,List.getElem_cons_succ,List.drop_succ_cons]
+    exact dropWhile_at rs i lt order.2 eq
+
+/-- The records as arrays, for bisection. `lookup` reads the list from its
+start, which takes too long to do for each function of a large program. -/
+structure Finder (rs : List Record) where
+  records : Array Record
+  same : records.toList = rs
+  order : (rs.map (·.offset)).Pairwise (· < ·)
+  frames : Array Frame
+  inside : ∀ f ∈ frames, some f ∈ rs.map (·.frame)
+
+def Finder.new (rs : List Record) : Result (Finder rs) := do
+  let ⟨order⟩ ← CoreLink.need (increasing (rs.map (·.offset)) = true) "records of __eh_frame are out of order"
+  return ⟨rs.toArray,rfl,increasing_pairwise _ order,(sorted rs).toArray,
+    fun _ mem => sorted_mem (List.mem_toArray.mp mem)⟩
+
+/-- `lookup`, by bisection where that finds the frame. -/
+def Finder.lookup {rs : List Record} (x : Finder rs) (d : Disjoint rs) (hint pc : Nat) :
+    {o : Option Frame // Frames.lookup rs hint pc = o} :=
+  if zero : hint = 0 then
+    let n := x.frames.size
+    let i := bisect (fun i => x.frames[i]!.start) pc (n-1) n 0 n
+    if lt : i < n then
+      if hit : x.frames[i].covers pc = true then
+        ⟨some x.frames[i],by
+          rw [Frames.lookup,ite_eq_left zero,d.scan (x.inside _ (Array.getElem_mem lt)) hit]⟩
+      else ⟨_,rfl⟩
+    else ⟨_,rfl⟩
+  else match exact_ (fun i => x.records[i]!.offset) hint x.records.size 0 x.records.size with
+  | none => ⟨_,rfl⟩
+  | some i =>
+    if found : ∃ lt : i < x.records.size, x.records[i].offset = hint then
+      match eq : (x.records[i]'found.1).frame with
+      | none => ⟨_,rfl⟩
+      | some f =>
+        if hit : f.covers pc = true then ⟨some f,by
+          obtain ⟨records,rfl,order,_,_⟩ := x
+          obtain ⟨lt,here⟩ := found
+          have first := dropWhile_at records.toList i (by simpa using lt) order (by simpa using here)
+          simp only [Array.getElem_toList] at first
+          rw [Frames.lookup,ite_eq_right zero,first]
+          simp [here,scan,Record.covers,eq,hit]⟩
+        else ⟨_,rfl⟩
+    else ⟨_,rfl⟩
+
 end MachoLink.Runtime.Frames
