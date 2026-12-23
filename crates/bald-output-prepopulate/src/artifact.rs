@@ -48,12 +48,14 @@ pub fn write_contents(
 }
 
 /// Pieces in memory, and where each one starts.
+#[cfg(target_os = "linux")]
 struct Pieces<'a> {
     parts: &'a [&'a [u8]],
     starts: Vec<usize>,
     size: usize,
 }
 
+#[cfg(target_os = "linux")]
 impl<'a> Pieces<'a> {
     fn new(parts: &'a [&'a [u8]]) -> Self {
         let mut size = 0;
@@ -68,6 +70,7 @@ impl<'a> Pieces<'a> {
     }
 }
 
+#[cfg(target_os = "linux")]
 impl Contents for Pieces<'_> {
     fn size(&self) -> usize {
         self.size
