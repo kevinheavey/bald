@@ -723,10 +723,9 @@ does this for x64 only, and also reads the PDB.
 Nothing here affects a running program, so a failure must say which part of the file is wrong.
 
 **Now:** [`SystemLinkCompareDebugMain`](link-debug-check.md) checks build IDs, notes, debug information, symbols,
-separate debug files and maps of programs from Bald, GNU ld and LLD, and the objects from `-r`.
+separate debug files, maps and the records of `--emit-relocs` of programs from Bald, GNU ld and LLD, and the objects from `-r`.
 
 **Next**
-- Check the relocations of `--emit-relocs`.
 - Take a compiled LTO link's native objects through `LinkReferenceCompare`. The check of LLVM's
   resolution choices in `bald-validate-lto` can stay in Rust.
 

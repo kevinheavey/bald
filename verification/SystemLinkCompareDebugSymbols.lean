@@ -101,7 +101,7 @@ def Context.table (c : Context) (at_ : Std.HashMap Key Nat) (own : Array Symbol)
     if s.kind == 4 then
       -- A nameless file stands in front of the names that the linker itself makes local.
       let rest := (c.symbols.toList.drop (n+1)).takeWhile (·.isLocal)
-      let last := s.name.isEmpty && !rest.isEmpty && rest.all fun t => t.kind != 4 && !locals.contains t.name
+      let last := s.name.isEmpty && !rest.isEmpty && rest.all fun t => t.kind != 4 && (t.kind == 3 || !locals.contains t.name)
       must (files.contains s.name || last) part s!"no input has the file name `{text s.name}'"
       continue
     if s.sect == 0 then

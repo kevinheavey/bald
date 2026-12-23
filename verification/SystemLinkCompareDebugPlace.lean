@@ -111,6 +111,22 @@ def Context.origin (c : Context) (k : Key) (value inside : Nat) : Option Nat := 
 
 def alike (s t : Symbol) : Bool := s.kind == t.kind && s.size == t.size
 
+/-- The inputs in the order of their code. One without code of its own stays behind its neighbour. -/
+def Context.sorted (c : Context) (e : Evidence) : Array Input := Id.run do
+  let special := [".text.unlikely",".text.startup",".text.exit",".text.hot"]
+  let mut rows := #[]
+  let mut last := 0
+  for h : i in [:c.units.size] do
+    let u := c.units[i]
+    let own := u.object.sections.toList.zipIdx.findSome? fun (s,j) =>
+      if s.size == 0 || !(s.name == ascii ".text" || hasPrefix s.name ".text.") || special.any (hasPrefix s.name ·) then none
+      else match e.getD (i,j) [] with
+        | [(a,_)] => some a
+        | _ => none
+    last := own.getD last
+    rows := rows.push (last,i)
+  return (rows.toList.mergeSort fun s t => s.1 < t.1 || s.1 == t.1 && s.2 ≤ t.2).toArray.filterMap fun (_,i) => c.units[i]?
+
 /-- If the code at `a` jumps to what some resolver returns, that resolver. A
 program that takes the address of such a function needs one fixed address for it. -/
 def File.resolver (f : File) (a : Nat) : Option Nat := do
@@ -221,6 +237,9 @@ def Context.settle (c : Context) (e : Evidence) : Check (Std.HashMap Key Nat) :=
       let free := (c.rows.getD s.name #[]).toList.filterMap fun t =>
         if !t.isLocal || !alike s t then none else
           (c.origin k t.value s.value).filter fun a => !taken.contains a && decide (c.file.Has d a)
+      -- If all of the contents are relocated, the inside of another section can look right too.
+      let free := if free.length < 2 then free else free.filter fun a => at_.toList.all fun (k',a') =>
+        (c.section? k').all fun d' => (d'.kind == 8 && d'.flags &&& 0x400 != 0) || a+d.size ≤ a' || a'+d'.size ≤ a
       if let some a := free.head? then
         at_ := at_.insert k a
         taken := taken.insert a
