@@ -6,7 +6,9 @@ use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
 use bald_elf_replace_plan::{Areas, Old, Options, Plan, Slot};
 use bald_elf_replace_reloc::{Context, Target, ThreadUse};
-use bald_elf_types::{SHF_EXECINSTR, SHN_ABS, SHN_COMMON, SHN_UNDEF, STB_LOCAL, STB_WEAK, STT_FUNC, STT_GNU_IFUNC, STT_SECTION};
+use bald_elf_types::{
+    SHF_EXECINSTR, SHN_ABS, SHN_COMMON, SHN_UNDEF, STB_LOCAL, STB_WEAK, STT_FUNC, STT_GNU_IFUNC, STT_SECTION, STT_TLS,
+};
 use rustc_hash::{FxHashMap, FxHashSet};
 use slots::{ImportNames as _, LinkedImports, LinkedSlot, UnverifiedSlot, slot_for, slots_held};
 /// A successful resolution proposes call changes. Only the completed patch
@@ -71,6 +73,11 @@ pub fn resolve<'a>(
     for (name, pinned) in plan.defined.iter().flatten() {
         defined.entry(name.clone()).or_insert(*pinned);
     }
+    let thread_local: FxHashSet<&[u8]> = (objects.iter())
+        .flat_map(|(object, _)| (0..object.symbols.len()).map(move |i| (object, i)))
+        .filter(|(object, i)| object.symbols[*i].kind() == STT_TLS && object.symbols[*i].in_section())
+        .map(|(object, i)| object.symbol_name(i))
+        .collect();
     // Where the jump at a moved function's old address goes.
     let bodies: FxHashMap<u64, u64> =
         if machine.calls_bodies() { plan.thunks.iter().copied().collect() } else { FxHashMap::default() };
@@ -151,6 +158,18 @@ pub fn resolve<'a>(
                 let symbol = *object.symbols.get(index).ok_or("a relocation names no symbol")?;
                 let names = Bindings { changed: &defined, globals: image_globals, imports: &imports };
                 let name = object.symbol_name(index);
+                // A full link reports a thread-local name used as an ordinary
+                // one, or an ordinary one used as thread-local.
+                let provider = match defined.contains_key(name) {
+                    true => Some(thread_local.contains(name)),
+                    false => image_globals.get(name).map(|global| global.kind() == STT_TLS),
+                };
+                if symbol.binding() != STB_LOCAL
+                    && provider.is_some_and(|thread_local| thread_local != (symbol.kind() == STT_TLS))
+                {
+                    let name = String::from_utf8_lossy(name);
+                    return Err(format!("{name} is thread-local in its definition or its use, not in both"));
+                }
                 let mut target = names
                     .target(symbol, name, &laid.address, &|| {
                         *escaped_data.get_or_init(|| bounds::escaped(image, objects, plan))

@@ -82,3 +82,14 @@ fn a_symbol_of_an_empty_section_goes_with_its_definition() {
         );
     }
 }
+
+#[test]
+fn an_ordinary_use_of_a_thread_local_is_reported() {
+    let provider = "__thread int v = 7; int g(void) { return v; }";
+    compare(
+        (&["-O1"], &[]),
+        &[("main.c", MAIN), ("f.c", "int f(int x) { return x; }"), ("g.c", provider)],
+        &[("f.c", "extern int v; int f(int x) { return x + v; }"), ("f.c", "int f(int x) { return x + 1; }")],
+        |_, output| String::from_utf8_lossy(&output.stderr).contains("mismatches non-TLS"),
+    );
+}
