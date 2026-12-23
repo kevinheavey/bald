@@ -1220,6 +1220,7 @@ run_cmd do
     ``Dynamic.Place.Script.stable,
     ``Dynamic.Place.Script.reserve,
     ``Dynamic.Place.Script.two_cycle,
+    ``Dynamic.Place.Script.Reserve.covered,
     ``Dynamic.Place.Script.read_order,
     ``Dynamic.Place.Script.lazy_branch,
     ``Dynamic.Place.Script.division,
