@@ -313,7 +313,10 @@ pub fn parse_options<'arg>(
             state.pe.lld_link |= arg.starts_with('/');
             continue;
         }
-        if arg.eq_ignore_ascii_case("-lldmingw") || arg.eq_ignore_ascii_case("/lldmingw") {
+        // GNU ld looks for a library called `ldmingw`.
+        if driver != Driver::Gnu
+            && (arg.eq_ignore_ascii_case("-lldmingw") || arg.eq_ignore_ascii_case("/lldmingw"))
+        {
             state.pe.use_lld_mingw();
             continue;
         }
