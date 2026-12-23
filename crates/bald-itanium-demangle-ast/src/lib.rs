@@ -128,6 +128,8 @@ pub enum Kind {
     XobjMemberFunction,
     /// `left` with requires-clause `right`.
     Constraints,
+    /// `left` with the conditions `right` of an `enable_if` attribute.
+    EnableIf,
     /// A generic lambda's template parameters: `left` the first, each
     /// chained through `right`; the head's own `right` is the lambda's
     /// parameter list.

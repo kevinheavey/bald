@@ -1,4 +1,4 @@
-//! LLVM template levels, synthetic parameters, and constraint identities.
+//! LLVM template levels, synthetic parameters, constraint identities, and what names mean.
 use bald_itanium_demangle_ast::{Id, Kind, Numbered, StaticName, Text, Tree};
 #[derive(Default)]
 pub struct Context {
@@ -108,12 +108,57 @@ pub fn number(input: &[u8], pos: &mut usize) -> Option<i64> {
     }
     Some(if negative { -value } else { value })
 }
-/// A local-name discriminator; LLVM also accepts the old bare digit form.
-pub fn discriminator(input: &[u8], pos: &mut usize, llvm: bool) -> Option<()> {
-    if llvm && input.get(*pos).is_some_and(u8::is_ascii_digit) {
-        while input.get(*pos).is_some_and(u8::is_ascii_digit) {
-            *pos += 1;
+/// Whether the encoding of a function with this name starts with a return type.
+#[expect(clippy::wildcard_enum_match_arm)]
+pub fn has_return_type(tree: &Tree<'_>, id: Id, llvm: bool) -> bool {
+    match tree.kind(id) {
+        Kind::LocalName => tree.right(id).is_some_and(|r| has_return_type(tree, r, llvm)),
+        Kind::Template => tree.left(id).is_some_and(|l| !is_ctor_dtor_or_conversion(tree, l, llvm)),
+        kind if kind.is_function_qualifier() => tree.left(id).is_some_and(|l| has_return_type(tree, l, llvm)),
+        _ => false,
+    }
+}
+#[expect(clippy::wildcard_enum_match_arm)]
+fn is_ctor_dtor_or_conversion(tree: &Tree<'_>, id: Id, llvm: bool) -> bool {
+    let named = |n: Option<Id>| n.is_some_and(|n| is_ctor_dtor_or_conversion(tree, n, llvm));
+    match tree.kind(id) {
+        Kind::QualName | Kind::LocalName => named(tree.right(id)),
+        Kind::TaggedName | Kind::ModuleEntity if llvm => named(tree.left(id)),
+        kind => matches!(kind, Kind::Ctor | Kind::Dtor | Kind::Conversion),
+    }
+}
+/// What LLVM calls a constructor in the scope `id`.
+#[expect(clippy::wildcard_enum_match_arm)]
+pub fn base_name(tree: &mut Tree<'_>, mut id: Id) -> Option<Id> {
+    loop {
+        match tree.kind(id) {
+            Kind::QualName => id = tree.right(id)?,
+            Kind::Template | Kind::TaggedName | Kind::ModuleEntity | Kind::Friend => id = tree.left(id)?,
+            Kind::Name => return Some(id),
+            Kind::SubStd => {
+                let Text::Static(text) = tree.node(id).text else { return None };
+                return Some(tree.static_name(StaticName::Name, text.rsplit("::").next()?));
+            }
+            _ => return None,
         }
+    }
+}
+/// The length of a discriminator as LLVM reads it: `_<digit>`, `__<digits>_`,
+/// or digits up to the end of the name. Anything else is no discriminator,
+/// such as the `_` that ends the name of a reference temporary.
+fn llvm_discriminator(rest: &[u8]) -> usize {
+    let digits = |from: usize| rest[from..].iter().take_while(|c| c.is_ascii_digit()).count();
+    match rest {
+        [b'_', b'0'..=b'9', ..] => 2,
+        [b'_', b'_', ..] if rest.get(2 + digits(2)) == Some(&b'_') => 3 + digits(2),
+        _ if digits(0) == rest.len() => rest.len(),
+        _ => 0,
+    }
+}
+/// A local-name discriminator.
+pub fn discriminator(input: &[u8], pos: &mut usize, llvm: bool) -> Option<()> {
+    if llvm {
+        *pos += input.get(*pos..).map_or(0, llvm_discriminator);
         return Some(());
     }
     if input.get(*pos) != Some(&b'_') {
@@ -122,32 +167,15 @@ pub fn discriminator(input: &[u8], pos: &mut usize, llvm: bool) -> Option<()> {
     *pos += 1;
     let double = input.get(*pos) == Some(&b'_');
     *pos += usize::from(double);
-    if llvm {
-        if !input.get(*pos).is_some_and(u8::is_ascii_digit) {
-            return None;
-        }
-        *pos += 1;
-        if !double {
-            return Some(());
-        }
-        while input.get(*pos).is_some_and(u8::is_ascii_digit) {
-            *pos += 1;
-        }
+    let value = number(input, pos)?;
+    if value < 0 {
+        return None;
+    }
+    if double && value >= 10 {
         if input.get(*pos) != Some(&b'_') {
             return None;
         }
         *pos += 1;
-    } else {
-        let value = number(input, pos)?;
-        if value < 0 {
-            return None;
-        }
-        if double && value >= 10 {
-            if input.get(*pos) != Some(&b'_') {
-                return None;
-            }
-            *pos += 1;
-        }
     }
     Some(())
 }
