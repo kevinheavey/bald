@@ -92,12 +92,21 @@ fn gp_owner(layout: &RelaxLayout<'_, '_>, gp: u64) -> Option<usize> {
     }
     // Without .sdata and .data GNU's anchor is __SDATA_BEGIN__, the end of
     // file-backed data: the section that starts there (.sbss, .bss) owns gp.
-    owner.or_else(|| {
+    let owner = owner.or_else(|| {
         let begin = gp.wrapping_sub(0x800);
         let starts =
             |s: &OutputSection| s.flags & SHF_ALLOC != 0 && s.flags & SHF_TLS == 0 && s.size != 0 && s.addr == begin;
         layout.outsecs.iter().position(starts)
-    })
+    })?;
+    // GNU's anchor is the least or greatest of these, and one near enough to
+    // the first takes over as they drift apart. .sdata stays past .data, so
+    // only the end's place among them can change.
+    let [sdata, data, end] = candidates;
+    let ends = end.is_some_and(|(candidate, value)| candidate == owner && value == gp);
+    let rivals = if ends { [sdata, data] } else { [end, None] };
+    let drifts =
+        |(rival, value): (usize, u64)| rival != owner && value.abs_diff(gp) < layout.drift_between(owner, rival);
+    (!rivals.into_iter().flatten().any(drifts)).then_some(owner)
 }
 impl GpWindow {
     /// Where a gp-relative access may point, and how much of the ±2 KB reach
@@ -126,7 +135,6 @@ impl GpWindow {
         };
         let outsecs = layout.outsecs;
         let owner = gp_owner(layout, gp);
-        let anchor = owner.map_or(gp, |index| outsecs[index].addr);
         let mut near: Vec<usize> = (0..outsecs.len())
             .filter(|&i| {
                 let s = &outsecs[i];
@@ -149,7 +157,6 @@ impl GpWindow {
             layout.pcrel_gp && s.name.as_ref() == b".bss" && s.addr + s.size == gp + 0x800
         });
         let drift = layout.drift;
-        let segment = anchor_pos.and_then(|k| drift.segment_of(near[k]));
         let secs = near
             .iter()
             .enumerate()
@@ -166,15 +173,16 @@ impl GpWindow {
                     // Only the anchor itself follows gp wherever it is put.
                     _ if drift.pinned() => return None,
                     Some(a) => {
-                        let crosses_relro = layout.relro_end.is_some_and(|end| (s.addr < end) != (anchor < end));
-                        if segment.is_none() || drift.segment_of(i) != segment || crosses_relro {
+                        if layout.page_between(i, near[a]) {
                             return None;
                         }
                         let (lo, hi) = (k.min(a), k.max(a));
                         near[lo..=hi].iter().skip(1).map(|&j| outsecs[j].align).max().unwrap_or(0)
                     }
-                    // gp names no section start: hold back every boundary
-                    // the segment has.
+                    // gp names no section start, or any near it: hold back
+                    // every boundary the segment has, unless one of a page
+                    // is among them.
+                    None if near.iter().any(|&other| layout.page_between(i, other)) => return None,
                     None => drift.segment_of(i).map(|seg| drift.segment_align(seg))?,
                 };
                 Some((s.addr, s.addr + s.size, margin as i64))
@@ -243,6 +251,24 @@ pub struct RelaxLayout<'a, 'link> {
     /// Each file's `$x<isa>` mapping symbols, built on its first compressible
     /// call: where `.option norvc` turned compression off (see `IsaMap`).
     isa: &'a [bald_par::Once<IsaMap>],
+}
+
+impl RelaxLayout<'_, '_> {
+    /// Whether a page boundary keeps sections `a` and `b` apart: another
+    /// segment, or the end of RELRO.
+    fn page_between(&self, a: usize, b: usize) -> bool {
+        let segment = self.drift.segment_of(a);
+        let relro = |index: usize| self.relro_end.is_some_and(|end| self.outsecs[index].addr < end);
+        segment.is_none() || segment != self.drift.segment_of(b) || relro(a) != relro(b)
+    }
+
+    /// By less than what the distance between sections `a` and `b` can change.
+    fn drift_between(&self, a: usize, b: usize) -> u64 {
+        match self.drift.segment_of(a).filter(|_| !self.page_between(a, b)) {
+            Some(segment) => self.drift.segment_align(segment),
+            None => self.drift.across(),
+        }
+    }
 }
 
 /// An object's ISA mapping symbols as (section, offset, has C), sorted;

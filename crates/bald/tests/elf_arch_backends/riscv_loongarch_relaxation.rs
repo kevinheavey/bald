@@ -260,6 +260,27 @@ fn riscv_gp_leaves_a_label_in_an_empty_section_before_its_anchor_alone() {
     }
 }
 
+/// Two of the places GNU ld may put gp at agree before relaxation, 2 KiB past
+/// `.sdata` and 2 KiB before the end of `.sbss`, or nearly so. Here `.sdata`
+/// is read-only, so a page boundary between them lets either one win.
+#[test]
+fn riscv_gp_holds_back_where_its_anchor_can_change() {
+    let dir = &scratch_dir();
+    for small in (1920..=2176).step_by(64) {
+        // One of these sizes ends `.sdata` on a page.
+        for data in (0..4096).step_by(128) {
+            let source = format!(
+                ".globl _start\n_start: lla a0, first\n lla a1, last\n lla a2, zero\n lla a3, zeroes\n\
+                 .rept 40\n call f\n.endr\n ret\nf: ret\n.data\n.space {data}\n\
+                 .section .srodata,\"a\"\n.p2align 7\nfirst: .space 2040\nlast: .space 8\n\
+                 .section .sbss,\"aw\",@nobits\n.p2align 7\nzero: .space {small} - 8\nzeroes: .space 8\n"
+            );
+            let object = assemble(dir, "riscv64", "+relax", &format!("either{small}-{data}"), &source);
+            linked(dir, "ld", &["-z", "norelro", object.to_str().unwrap(), "-o", "either"]);
+        }
+    }
+}
+
 /// `. = ALIGN(64)` between the small data's parts pads by where the section
 /// starts, which moves as code shrinks: `last` can end up out of gp's reach.
 #[test]

@@ -146,6 +146,11 @@ impl<'a> Drift<'a> {
         self.segment_align[segment as usize]
     }
 
+    /// The largest drift across segments: the page size or any alignment.
+    pub fn across(&self) -> u64 {
+        self.across
+    }
+
     pub fn pinned(&self) -> bool {
         self.pinned
     }
