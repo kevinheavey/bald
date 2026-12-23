@@ -88,7 +88,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 106 Kani harnesses:
+The suite replaced 108 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -216,6 +216,9 @@ The suite replaced 106 Kani harnesses:
 - [Got32Forms](../verification/aeneas/Got32Forms.lean): which i386 instructions
   stop using their GOT slot, and the relocation kept for the rewritten field, for
   a section of any size (Kani checked eight bytes).
+- [ScalarEdits](../verification/aeneas/ScalarEdits.lean): the edits deferred by an
+  incremental link name exactly the RELA records which differ, and replaying them
+  gives the new records, for tables of any size (Kani checked two records).
 - [FilteeErrors](../verification/aeneas/FilteeErrors.lean): `-F` and `-f` without
   `-shared` are reported in the order and up to the limit of each driver.
 - [RepairRows](../verification/aeneas/RepairRows.lean): code and name repairs are

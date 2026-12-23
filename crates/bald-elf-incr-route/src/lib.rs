@@ -50,6 +50,17 @@ pub struct ScalarChange {
     pub words: [u32; 4],
     pub mask: u8,
 }
+
+/// Whether both types write the same field in the same way.
+#[inline(always)]
+fn same_field(old: u32, new: u32) -> bool {
+    match old {
+        R_X86_64_PC32 | R_X86_64_PLT32 => matches!(new, R_X86_64_PC32 | R_X86_64_PLT32),
+        R_X86_64_64 | R_X86_64_32 | R_X86_64_32S | R_X86_64_PC64 => new == old,
+        _ => false,
+    }
+}
+
 pub fn scalar_changes(arch: Arch, old: &[u8], new: &[u8]) -> Option<Vec<ScalarChange>> {
     if arch != Arch::X86_64 || old.len() != new.len() || !old.len().is_multiple_of(24) {
         return None;
@@ -66,12 +77,7 @@ pub fn scalar_changes(arch: Arch, old: &[u8], new: &[u8]) -> Option<Vec<ScalarCh
         if old == new {
             continue;
         }
-        if old[..8] != new[..8]
-            || !((matches!(kind(old), R_X86_64_PC32 | R_X86_64_PLT32)
-                && matches!(kind(new), R_X86_64_PC32 | R_X86_64_PLT32))
-                || (kind(old) == kind(new)
-                    && matches!(kind(old), R_X86_64_64 | R_X86_64_32 | R_X86_64_32S | R_X86_64_PC64)))
-        {
+        if old[..8] != new[..8] || !same_field(kind(old), kind(new)) {
             return None;
         }
         let words =

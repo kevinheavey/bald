@@ -183,3 +183,7 @@ X88	elf-i386	src/lib.rs	offset - u64::from(suffix)	offset - u64::from(!suffix)	t
 Got32Fixed	elf-i386	src/lib.rs	if opcode == 0xff && pic && !moves {	if opcode == 0xff && !pic && !moves {	true	false	Got32Forms	use_exact
 Got32Index	elf-i386	src/lib.rs	modrm & 0xc0 == 0x80 && modrm & 7 != 4;	modrm & 0xc0 == 0x80;	true	false	Got32Forms	use_exact
 Got32Base	elf-i386	src/lib.rs	modrm & 0xc7 != 0x05	modrm & 0x07 != 0x05	true	false	Got32Forms	base_exact
+EditMask	elf-incr-route	src/lib.rs	mask |= 1 << i;	mask |= 1 << (i ^ 1);	true	false	ScalarEdits	changes_exact
+EditPlt	elf-incr-route	src/lib.rs	R_X86_64_PC32 | R_X86_64_PLT32 => matches!(new, R_X86_64_PC32 | R_X86_64_PLT32),	R_X86_64_PC32 | R_X86_64_PLT32 => new == old,	true	false	ScalarEdits	changes_exact
+EditWidth	elf-incr-route	src/lib.rs	R_X86_64_64 | R_X86_64_32 | R_X86_64_32S | R_X86_64_PC64 => new == old,	R_X86_64_64 | R_X86_64_32 | R_X86_64_32S | R_X86_64_PC64 => new > 0,	true	false	ScalarEdits	changes_exact
+EditPlace	elf-incr-route	src/lib.rs	if old[..8] != new[..8] || !same_field(kind(old), kind(new)) {	if !same_field(kind(old), kind(new)) {	true	false	ScalarEdits	changes_exact

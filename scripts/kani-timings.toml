@@ -142,7 +142,6 @@ bald-section-hints = 50
 bald-validate-slots = 10
 
 # Avoid assigning half a minute to each of the shortest suites.
-bald-elf-incr-route = 8
 bald-elf-replace-copies = 8
 bald-elf-replace-first = 8
 bald-elf-replace-reloc-aarch64 = 8

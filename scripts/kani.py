@@ -79,8 +79,7 @@ def mutation_groups(cases):
 # Keep heavy suites and crates with custom verifier flags isolated.
 SHARED_RUN = {
     "bald-aarch64-got-relax", "bald-args-output-mode",
-    "bald-codeview-reindex", "bald-elf-error-policy",
-    "bald-elf-incr-route", "bald-elf-replace-first",
+    "bald-codeview-reindex", "bald-elf-replace-first",
     "bald-elf-replace-reloc-aarch64", "bald-elf-replace-reloc-riscv64", "bald-gc-edges",
     "bald-input-cache-check", "bald-input-cache-format",
     "bald-input-cache-merge-scan", "bald-input-dedup", "bald-input-facts", "bald-input-file-name",
