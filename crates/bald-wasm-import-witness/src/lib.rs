@@ -106,33 +106,44 @@ impl Search<'_, '_> {
         }
     }
 
-    /// A member's constructors and retained data, live once it is.
-    fn member_roots(&self, oi: usize, live_data: &dyn Fn(usize, usize) -> bool) -> Vec<(usize, Root)> {
+    /// A member's constructors and what it retains, live once it is.
+    fn member_roots(
+        &self,
+        oi: usize,
+        resolve: &dyn Fn(Ref) -> Ref,
+        live_data: &dyn Fn(usize, usize) -> bool,
+    ) -> Vec<(usize, Root)> {
         let object = &self.objects[oi];
         let constructors = object.constructors.iter().map(|&(_, si)| (si, Root::Constructor));
-        constructors.chain(retained(object, oi, live_data).map(|si| (si, Root::Retained))).collect()
+        constructors.chain(retained(object, oi, resolve, live_data).map(|si| (si, Root::Retained))).collect()
     }
 }
 
-/// Whether `s` is a local symbol marked `NO_STRIP`, which Bald retains with
-/// the live file that has it.
-fn used(s: &Symbol<'_>) -> bool {
-    s.local() && s.flags & 0x80 != 0
-}
-
-/// The symbols that name `object`'s retained live data.
+/// The symbols that name `object`'s retained live data, and the functions
+/// and data marked `used`, of those that prevail.
 fn retained<'o>(
     object: &'o Object<'_>,
     oi: usize,
+    resolve: &'o dyn Fn(Ref) -> Ref,
     live: &'o dyn Fn(usize, usize) -> bool,
 ) -> impl Iterator<Item = usize> {
     (object.symbols.iter().enumerate())
-        .filter(move |(_, s)| s.kind == 1 && !s.undefined() && !s.name.is_empty())
-        .filter(move |(_, s)| {
+        .filter(|(_, s)| !s.undefined() && !s.name.is_empty())
+        .filter(move |&(si, s)| {
+            let used = || no_strip(s) && !object.discarded(s) && (s.local() || resolve((oi, si)) == (oi, si));
             let di = s.index as usize;
-            object.data.get(di).is_some_and(|d| (d.retain || used(s)) && !d.discarded) && live(oi, di)
+            match s.kind {
+                0 => used(),
+                1 => object.data.get(di).is_some_and(|d| !d.discarded && (d.retain || used())) && live(oi, di),
+                _ => false,
+            }
         })
         .map(|(si, _)| si)
+}
+
+/// WASM_SYM_NO_STRIP: `used`.
+fn no_strip(s: &Symbol<'_>) -> bool {
+    s.flags & 0x80 != 0
 }
 
 /// The chunk symbol `si` of `object` defines, if a function or data.
@@ -181,7 +192,7 @@ fn explore<'s, 'a>(
         search.reach(r, 0, false, From::Root(Root::Constructor));
     }
     for (oi, object) in objects.iter().enumerate().filter(|&(oi, o)| active[oi] && !o.lazy) {
-        for si in retained(object, oi, live_data) {
+        for si in retained(object, oi, resolve, live_data) {
             search.reach((oi, si), 0, false, From::Root(Root::Retained));
         }
     }
@@ -204,7 +215,7 @@ fn explore<'s, 'a>(
             continue;
         }
         if object.lazy && promoted.insert(r.0, r).is_none() {
-            for (si, _) in search.member_roots(r.0, live_data) {
+            for (si, _) in search.member_roots(r.0, resolve, live_data) {
                 search.reach(resolve((r.0, si)), cost, true, From::Ref(r, usize::MAX));
             }
         }
@@ -292,10 +303,11 @@ pub fn find<'a>(
     // only stay selected, which a live definition also proves.
     let kept = constructors.iter().map(|&(_, r)| r.0).filter(|&oi| objects[oi].lazy);
     let kept: HashSet<usize> = kept
-        .chain(
-            (0..objects.len())
-                .filter(|&oi| active[oi] && objects[oi].lazy && retained(&objects[oi], oi, live_data).next().is_some()),
-        )
+        .chain((0..objects.len()).filter(|&oi| {
+            let data = |s: &Symbol<'_>| s.kind == 1 && (objects[oi].data[s.index as usize].retain || s.local());
+            let mut retained = retained(&objects[oi], oi, resolve, live_data);
+            active[oi] && objects[oi].lazy && retained.any(|si| data(&objects[oi].symbols[si]))
+        }))
         .collect();
     if kept.iter().any(|oi| !promoted.contains_key(oi)) {
         return None;
@@ -435,7 +447,8 @@ fn root_holds(root: Root, object: &Object<'_>, si: usize) -> bool {
             s.flags & 0x20 != 0 || (s.kind == 0 && named())
         }
         Root::Constructor => object.constructors.iter().any(|&(_, c)| c == si),
-        Root::Retained => s.kind == 1 && object.data.get(s.index as usize).is_some_and(|d| d.retain || used(s)),
+        Root::Retained if s.kind <= 1 && no_strip(s) => true,
+        Root::Retained => s.kind == 1 && object.data.get(s.index as usize).is_some_and(|d| d.retain),
     }
 }
 

@@ -2205,6 +2205,32 @@ fn constructors_run_in_the_order_members_load() {
     }
 }
 
+/// A function kept only by `used` is a root like an export: an edit that
+/// makes it one no more, or drops its way to an import, drops the import.
+#[test]
+fn imports_only_a_used_function_reaches_go_with_it() {
+    let main = "__attribute__((export_name(\"t_run\"))) int t_run(void) { return 1; }\n";
+    let unit = |attribute: &str, body: &str| {
+        format!(
+            "__attribute__((import_module(\"env\"), import_name(\"host\"))) extern int host(int);\n\
+             __attribute__((noinline)) int inner(int x) {{ return host(x) + 1; }}\n\
+             {attribute} int kept(int x) {{ return {body}; }}\n"
+        )
+    };
+    let (used, calls) = ("__attribute__((used))", "inner(x) * 3");
+    for (before, after) in [
+        (unit(used, calls), unit("", calls)),
+        (unit(used, calls), unit(used, "x * 3")),
+        (unit("__attribute__((used)) static", calls), unit("__attribute__((used)) static", "x * 3")),
+    ] {
+        relinks_as_scratch(&["--no-entry"], &[("main", main, main), ("unit", &before, &after)], &[]);
+    }
+    let data = |attribute: &str| {
+        unit("", &format!("x; }}\n{attribute} int (*way)(int) = inner;\nint other(void) {{ return 0"))
+    };
+    relinks_as_scratch(&["--no-entry"], &[("main", main, main), ("unit", &data(used), &data(""))], &[]);
+}
+
 /// The module's custom sections, but for debug information, names and
 /// the incremental image's own.
 fn custom_section_bytes(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {

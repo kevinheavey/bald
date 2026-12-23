@@ -52,6 +52,9 @@ pub fn plan<'a>(
             want: (vec![true; code], vec![true; data]),
         });
     }
+    if state.witnesses.is_none() && image.import_count != 0 && opts.module.gc.enabled() {
+        return Err("what keeps the image's imports is not known".into());
+    }
     // The entry is exported too, and must be defined.
     let named = opts.exports.iter().chain(&opts.export_if_defined).map(String::as_str);
     let named: Vec<&str> = named.chain(opts.module.entry.as_deref()).collect();
