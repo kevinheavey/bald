@@ -482,13 +482,21 @@ fn place_thunks(
             break layout;
         }
     };
-    // What `.text` holds itself stays ahead of the thunks, empty or not.
+    // What `.text` holds itself stays ahead of the thunks, empty or not. The
+    // section reaches an empty x64 contribution on the page after that.
+    let mut size = layout.size;
     for (object, placements) in objects.iter().zip(&mut prepared.placements) {
         for (si, placement) in placements.iter_mut().enumerate() {
             let own = || bald_pe_write_plan::canonical(object.section_name_at(si)) == b".text";
             let range = Range::of_section(object, si);
-            if !placement.dropped() && placement.out == text && !(range == Range::Arm64Ec && own()) {
+            if placement.dropped() || placement.out != text {
+                continue;
+            }
+            if !(range == Range::Arm64Ec && own()) {
                 placement.off = layout.moved(placement.off, range);
+            }
+            if !placement.folded {
+                size = size.max(placement.off);
             }
         }
     }
@@ -501,7 +509,7 @@ fn place_thunks(
         }
     }
     let section = &mut prepared.outsecs[text.index()];
-    section.size = layout.size;
+    section.size = size;
     section.align = section.align.max(4);
     section.has_raw = true;
     section.initialized_size = None;

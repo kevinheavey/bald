@@ -749,3 +749,24 @@ fn delay_load_tables_merged_into_code_stay_apart_from_thunks() {
         assert!(code.contains(&thunk), "{thunk}\n{code}");
     }
 }
+
+/// The section holds an empty x64 contribution on the page after the
+/// ARM64EC code, which a PDB records.
+#[test]
+fn empty_x64_code_is_inside_the_section_of_a_debug_link() {
+    let Some(mut test) = delay_import_inputs() else { return };
+    let source = ".section .test,\"r\"\n.rva \"#func\"\n.text\n.section .wowthk$aa,\"xr\",discard,exit\n\
+                  .globl exit\nexit:\n ret\n.section .test,\"r\"\n.rva exit\n\
+                  .text\n.globl __icall_helper_arm64ec\n__icall_helper_arm64ec:\n ret\n";
+    std::fs::write(test.path("user.s"), source).unwrap();
+    let source = ".text\n.section .text,\"xr\",discard,unused\n.globl unused\nunused:\n retq\n";
+    std::fs::write(test.path("x64.s"), source).unwrap();
+    test.assemble("-triple=arm64ec-windows", "user.s", "user.obj");
+    test.assemble("-triple=x86_64-windows", "x64.s", "x64.obj");
+    let inputs = ["user.obj", "helper.obj", "x64.obj", "test.lib", "-debug", "-pdb:out.pdb", "-opt:ref"];
+    test.link(&[&EC_DLL[..], &inputs].concat());
+    let headers = normalized(&mut test, &["llvm-readobj", "--sections", "out.dll"]);
+    let text = headers.lines().skip_while(|line| !line.starts_with("Name: .text")).nth(1).unwrap();
+    let size = u32::from_str_radix(text.strip_prefix("VirtualSize: 0x").unwrap(), 16).unwrap();
+    assert!(size >= 0x1000, "{headers}");
+}
