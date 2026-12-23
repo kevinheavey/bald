@@ -216,6 +216,29 @@ fn riscv_gp_pairs_hold_back_a_low_addend_out_of_reach() {
     }
 }
 
+/// `end` closes `.data` where, before relaxation, the 64-aligned `.sdata`
+/// starts at gp's very reach. Shrinking the text moves `.data` down and not
+/// `.sdata`, which crtbegin's `__TMC_LIST__` met in ordinary static links.
+#[test]
+fn riscv_gp_leaves_the_end_of_the_section_before_its_anchor_alone() {
+    let dir = &scratch_dir();
+    // One of these sizes ends `.data` on `.sdata`'s alignment.
+    for size in (0..64).step_by(4) {
+        for (kind, load) in [("pcrel", "lla a0, end"), ("abs", "lui a0, %hi(end)\n addi a0, a0, %lo(end)")] {
+            let source = format!(
+                ".globl _start, f\n_start: {load}\n lla a1, d\n call f\n ret\n\
+                 .section .text.f,\"ax\"\nf: ret\n.data\n.space {size} + 4\nend:\n\
+                 .section .sdata,\"aw\"\n.p2align 6\nd: .space 64\n.bss\n.space 8192\n"
+            );
+            let object = assemble(dir, "riscv64", "+relax", &format!("end{size}{kind}"), &source);
+            linked(dir, "ld", &[object.to_str().unwrap(), "-o", "end"]);
+            // The anchor's own first byte, which moves with gp, still relaxes.
+            let code = disassemble(&dir.join("end"));
+            assert!(code.contains("a1, gp, -0x800"), "{size} {kind}: {code}");
+        }
+    }
+}
+
 /// Merging places a section's constants one by one: an offset from the
 /// section's symbol says nothing of how far from gp that constant is.
 #[test]
