@@ -701,12 +701,6 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
         if let Some(message) = eval_error {
             return Err(invalid(format!("linker script: {message}")));
         }
-        if let Some((_, from, to)) = output.moved_back.filter(|_| inputs.previous_symbols.is_some()) {
-            return Err(invalid(format!(
-                "linker script: {}: `.` moved backwards, from {from:#x} to {to:#x}",
-                String::from_utf8_lossy(&self.outsecs[section].name)
-            )));
-        }
         let tail = inputs.injected_tails.get(section.index()).copied().unwrap_or(0);
         inputs.update_output_size(plan, self.outsecs, &output, tail);
         self.absorbed.extend(output.synthetic.iter().map(|&(id, offset)| (id, section.index(), offset)));

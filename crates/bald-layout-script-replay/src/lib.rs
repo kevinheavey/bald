@@ -8,6 +8,19 @@ use bald_layout_script_types::{
 };
 use bald_script_expr::AssignId;
 
+/// Refuse a counter that still moves backwards, `(output, from, to)`, in the
+/// settled pass.
+pub fn refuse_moved_back(
+    moved: Option<(bald_layout_merge_types::OutputSectionId, u64, u64)>,
+    outsecs: &[bald_layout_merge_types::OutputSection],
+) -> Result<()> {
+    let Some((section, from, to)) = moved else { return Ok(()) };
+    Err(bald_error::invalid_invocation(format!(
+        "linker script: {}: `.` moved backwards, from {from:#x} to {to:#x}",
+        String::from_utf8_lossy(&outsecs[section.index()].name)
+    )))
+}
+
 /// Replay one script output section's body at the address it was given.
 /// `. = ALIGN(n)` inside a body aligns an address, so the same body produces
 /// different offsets at different addresses — which is why this is a
@@ -146,12 +159,14 @@ pub fn replay_script_section(
                 };
                 let to = target.saturating_sub(sec_addr);
                 if target < sec_addr || to < rel {
-                    out.moved_back = Some((id, add(sec_addr, rel)?, target));
+                    out.moved_back = Some((plan.out_sec, add(sec_addr, rel)?, target));
+                    out.counters.push(rel);
                     continue;
                 }
                 pad(rel, to, &fill, &mut out);
                 statement_end(rel, to, &fill, &mut out);
                 rel = to;
+                out.counters.push(rel);
             }
             ScriptItem::Data { id, size } => {
                 out.data.push(ScriptDataSite::new(id, plan.out_sec, rel, size));
