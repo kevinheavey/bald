@@ -19251,6 +19251,7 @@ dependencies = [
  "bald-pe-write-headers",
  "bald-rayon",
  "bald-relink-reason",
+ "bald-rustc-unit-name",
  "rustc-hash",
  "twox-hash",
 ]
@@ -19373,6 +19374,7 @@ dependencies = [
  "bald-pe-write-plan",
  "bald-rayon",
  "bald-relink-reason",
+ "bald-rustc-unit-name",
  "rustc-hash",
 ]
 
@@ -19717,6 +19719,7 @@ dependencies = [
  "bald-pe-incr-state",
  "bald-pe-write-plan",
  "bald-rayon",
+ "bald-rustc-unit-name",
  "bald-test-support-par",
 ]
 
@@ -19761,6 +19764,7 @@ dependencies = [
  "bald-relink-reason",
  "bald-relink-reuse",
  "bald-relink-state-map",
+ "bald-rustc-unit-name",
  "tempfile",
 ]
 

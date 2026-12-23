@@ -40,13 +40,30 @@ struct Target {
     run: bool,
     /// The emulation of a GNU command line; none for lld-link's.
     gnu: Option<&'static str>,
+    /// The objects' suffix. Links admit and remove rustc's codegen units,
+    /// `.rcgu.o`, where a change of other objects changes the arguments.
+    suffix: &'static str,
 }
 
-const X64: Target =
-    Target { name: "pe x64", triple: "x86_64-pc-windows-msvc", dlltool: "i386:x86-64", run: true, gnu: None };
-const I386: Target = Target { name: "pe i386", triple: "i686-pc-windows-msvc", dlltool: "i386", run: true, gnu: None };
-const ARM64: Target =
-    Target { name: "pe arm64", triple: "aarch64-pc-windows-msvc", dlltool: "arm64", run: false, gnu: None };
+const X64: Target = Target {
+    name: "pe x64",
+    triple: "x86_64-pc-windows-msvc",
+    dlltool: "i386:x86-64",
+    run: true,
+    gnu: None,
+    suffix: "obj",
+};
+const I386: Target =
+    Target { name: "pe i386", triple: "i686-pc-windows-msvc", dlltool: "i386", run: true, gnu: None, suffix: "obj" };
+const ARM64: Target = Target {
+    name: "pe arm64",
+    triple: "aarch64-pc-windows-msvc",
+    dlltool: "arm64",
+    run: false,
+    gnu: None,
+    suffix: "obj",
+};
+const X64_UNITS: Target = Target { name: "pe x64 units", suffix: "rcgu.o", ..X64 };
 
 const GNU_X64: Target = Target {
     name: "pe mingw x64",
@@ -54,9 +71,16 @@ const GNU_X64: Target = Target {
     dlltool: "i386:x86-64",
     run: true,
     gnu: Some("i386pep"),
+    suffix: "obj",
 };
-const GNU_I386: Target =
-    Target { name: "pe mingw i386", triple: "i686-w64-windows-gnu", dlltool: "i386", run: true, gnu: Some("i386pe") };
+const GNU_I386: Target = Target {
+    name: "pe mingw i386",
+    triple: "i686-w64-windows-gnu",
+    dlltool: "i386",
+    run: true,
+    gnu: Some("i386pe"),
+    suffix: "obj",
+};
 
 struct Pe {
     target: &'static Target,
@@ -259,7 +283,7 @@ impl Format for Pe {
     }
 
     fn object_suffix(&self) -> &'static str {
-        "obj"
+        self.target.suffix
     }
 
     fn archive_name(&self) -> &'static str {
@@ -506,6 +530,11 @@ fn check(target: &'static Target) {
 #[test]
 fn pe_relinks_match_scratch_links() {
     check(&X64);
+}
+
+#[test]
+fn pe_codegen_unit_relinks_match_scratch_links() {
+    check(&X64_UNITS);
 }
 
 #[test]

@@ -149,8 +149,8 @@ fn has_order(state: &State<'_>) -> bool {
     state.roots.as_ref().and_then(|r| r.selection_order.as_ref()).is_some_and(|o| o.owners.is_some())
 }
 /// The state's objects in selection order. Before a patch removes the codegen
-/// units that left their rebuilt archives (`bald_pe_incr_selection_order::begin`
-/// drops them from the order), the order has fewer owners than the state has
+/// units that left the link (`bald_pe_incr_selection_order::begin` drops them
+/// from the order), the order has fewer owners than the state has
 /// semantic objects: exactly those units, which stand for no selected object.
 #[inline(never)]
 fn ordered_indices(state: &State<'_>) -> Option<Vec<usize>> {
@@ -165,7 +165,7 @@ fn ordered_indices(state: &State<'_>) -> Option<Vec<usize>> {
         // Slots earlier patches removed stand for no object either.
         let removed = |name: &str| bald_coff_types::SyntheticObject::Removed.is(name);
         if semantic_count != owners.len() + departing.len()
-            || departing.iter().any(|name| !name.ends_with(".rcgu.o)") && !removed(name))
+            || departing.iter().any(|name| !bald_rustc_unit_name::is_unit(name) && !removed(name))
         {
             return None;
         }

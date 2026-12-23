@@ -210,7 +210,7 @@ pub fn project(
         let detail = state.objects[*oi].detail.as_ref().ok_or("ordered source has no placement record")?;
         let old: FxHashMap<&[u8], &SectionState> = detail.sections.iter().map(|s| (s.key.as_slice(), s)).collect();
         let own: FxHashSet<_> = detail.pinned.iter().map(|p| p.key).collect();
-        let born = state.objects[*oi].is_unrecorded() && object.name.ends_with(".rcgu.o)");
+        let born = state.objects[*oi].is_unrecorded() && bald_rustc_unit_name::is_unit(&object.name);
         let keep = bald_pe_incr_select::selection(par, (object, born), &roles, &keys, &old, &own, state, None)?;
         let shape = geometry(*oi, object, &keys, &state.groups);
         let recorded = groups.owner(*oi as u32).ok_or("ordered owner is unreadable")?;
