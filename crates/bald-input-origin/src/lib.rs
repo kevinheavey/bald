@@ -33,6 +33,16 @@ impl Origin {
         }
         Some(Self { extraction_order: order as u32 | if extracted { 0x8000_0000 } else { 0 }, ..self })
     }
+    /// Loaded because something asked for a name it defines.
+    #[inline]
+    pub fn extracted(self) -> bool {
+        self.extraction_order & 0x8000_0000 != 0
+    }
+    /// Extracted, where the link keeps no load order: `extraction_order` stays 0.
+    #[inline]
+    pub fn with_extracted(self) -> Self {
+        Self { extraction_order: self.extraction_order | 0x8000_0000, ..self }
+    }
     pub fn loaded_before(self, other: Self) -> bool {
         self.load_order() != 0 && other.load_order() != 0 && self.load_order() < other.load_order()
     }
@@ -233,6 +243,10 @@ mod tests {
         assert_eq!(extracted.extraction_order(), 2);
         assert!(eager.loaded_before(extracted));
         assert!(!extracted.loaded_before(eager));
+        assert!(extracted.extracted() && !eager.extracted());
+        let unordered = super::Origin::default().with_extracted();
+        assert!(unordered.extracted());
+        assert_eq!((unordered.extraction_order(), unordered.load_order()), (0, 0));
     }
     #[test]
     fn source_splits_by_encoded_byte_length() {

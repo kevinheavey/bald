@@ -2,7 +2,7 @@ pub mod fallback;
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE, IMAGE_SYM_CLASS_EXTERNAL, Symbol};
 use bald_par::ParIteratorExt;
-use bald_pe_incr_model::{ObjectDetail, ObjectState, OutputState, Pinned, Resolved, SectionState};
+use bald_pe_incr_model::{ObjectDetail, ObjectOrigin, ObjectState, OutputState, Pinned, Resolved, SectionState};
 use bald_pe_incr_record_types::Inputs;
 use bald_pe_incr_referenced::fx;
 use bald_pe_incr_state::state::{State, name_key};
@@ -83,7 +83,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
             && (inputs.import_thunks.get::<[u8]>(name) != Some(&def.rva))
     };
     let member = |def: &Def| {
-        (def.source_object()).is_some_and(|o| inputs.objects.get(o).is_some_and(|o| o.origin.archive_name_len() != 0))
+        (def.source_object()).is_some_and(|o| inputs.objects.get(o).is_some_and(|o| ObjectOrigin::of(o).on_demand()))
     };
     // The last field's bits: 1 an ANY COMDAT leader, 2 inert, 4 offered by no archive.
     type Named = (u128, Resolved, Users, Option<u32>, u8);
@@ -282,7 +282,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
         .map_par(|par, (oi, (object, ranges))| {
             let invariants = &invariants[oi];
             ObjectState {
-                origin: bald_pe_incr_model::ObjectOrigin::of(object),
+                origin: ObjectOrigin::of(object),
                 name: object.name.clone(),
                 digest: inputs.digests[oi],
                 invariants: invariants.digest,
@@ -527,7 +527,7 @@ fn kept_aliases(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Vec<(u32, u128)
                 object.weak_fallback_index(bald_coff_types::SymbolId::from_usize_unchecked(index))?;
                 let name = object.symbol_name(&object.symbols[index]);
                 let loaded = match inputs.definitions.get(name).and_then(|def| def.source_object()) {
-                    Some(definer) => definer != oi && inputs.objects.get(definer)?.origin.archive_name_len() != 0,
+                    Some(definer) => definer != oi && ObjectOrigin::of(inputs.objects.get(definer)?).on_demand(),
                     None => {
                         inputs.import_thunks.contains_key(name)
                             || name.strip_prefix(b"__imp_").is_some_and(|name| inputs.import_slots.contains_key(name))
@@ -626,7 +626,7 @@ fn chain_bits<'o>(object: &'o CoffObject<'_>, names: &FxHashSet<&[u8]>) -> impl 
     bits.into_iter()
 }
 
-/// Each archive member that exports names (`all` do, or by directive), what it
+/// Each object loaded on demand that exports names (`all` do, or by directive), what it
 /// defines, and the other objects that refer to that but `weak`ly, which loads none.
 fn exporters(
     par: &bald_par::Par,
@@ -640,7 +640,7 @@ fn exporters(
     };
     par.iter(inputs.objects)
         .enumerate()
-        .filter(|(_, object)| object.origin.archive_name_len() != 0 && exports(object))
+        .filter(|(_, object)| ObjectOrigin::of(object).on_demand() && exports(object))
         .map(|(oi, object)| {
             let defined = |s: &&Symbol| s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.section_number > 0;
             let (mut users, mut keys) = (Vec::new(), Vec::new());

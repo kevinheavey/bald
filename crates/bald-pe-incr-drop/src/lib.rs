@@ -1,11 +1,12 @@
-//! Archive members a full link would no longer pull in. A patch keeps
+//! Archive members, and objects between `/start-lib` and `/end-lib`, that
+//! a full link would no longer pull in. A patch keeps
 //! every member the image holds, which is harmless for code and data
 //! nothing reaches; but a full link without the member also lacks its
 //! exports and other directives, its static initializers and its TLS
 //! callbacks, so a patch must not keep one that has them.
 use bald_coff::CoffObject;
 use bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL;
-use bald_pe_incr_model::{FIXED_RUN, Resolved};
+use bald_pe_incr_model::{FIXED_RUN, ObjectOrigin, Resolved};
 use bald_pe_incr_refs::policy::refers;
 use bald_pe_incr_state::state::{PATCHED, State, name_key};
 use rustc_hash::FxHashSet;
@@ -103,8 +104,10 @@ pub fn dropped(
         return Ok(retiring);
     }
     let member = |index: usize| {
-        if !state.objects[index].is_member() {
-            return false;
+        match state.objects[index].origin {
+            ObjectOrigin::Loose => return false,
+            ObjectOrigin::LazyObject => return true,
+            ObjectOrigin::ArchiveMember => {}
         }
         let name = &state.objects[index].name;
         state.archives.iter().any(|(path, _)| {
