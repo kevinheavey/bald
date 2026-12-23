@@ -179,7 +179,7 @@ theorem Opened.reads {f : ObjectFile} {name : String} {hide : Bool} {b : ByteArr
 /-- The inputs of a planned image, unless identical code folding has rewritten them. -/
 theorem plan_inputs {j : Command.Job} {disk : Files} {x : SystemLink.Image} {stage : LinkFinish.Stage} {notes : Command.Notes}
     (ok : (plan j : Snapshot _).run disk = .ok (x,stage,notes)) (whole : j.finish.icf = none) :
-    ∃ o inputs, SystemLink.prepare o inputs = .ok x ∧ ∀ f ∈ inputs.flatMap Input.objects, Opened disk ⟨j.finish,o⟩ f := by
+    ∃ o own inputs, SystemLink.prepare own inputs = .ok x ∧ ∀ f ∈ inputs.flatMap Input.objects, Opened disk ⟨j.finish,o⟩ f := by
   unfold plan at ok
   obtain ⟨_,_,ok⟩ := snap_ok.mp ok
   obtain ⟨⟨src,text⟩,_,ok⟩ := snap_ok.mp ok
@@ -195,17 +195,19 @@ theorem plan_inputs {j : Command.Job} {disk : Files} {x : SystemLink.Image} {sta
     simp only [whole] at ok
     obtain ⟨⟨_,_⟩,same,ok⟩ := CoreLink.bind_ok.mp ok
     cases same
-    obtain ⟨y,made,ok⟩ := CoreLink.bind_ok.mp ok
-    have : y = x := by
-      dsimp only at ok
-      split at ok
-      · obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
-        cases ok; rfl
-      · obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
-        cases ok; rfl
-    subst this
-    refine ⟨o,inputs,made,fun f hf => ?_⟩
-    exact inputs_opened opened f (go_objects inputs ▸ hf)
+    -- Whether an object asks for an executable stack changes only an option.
+    split at ok
+    all_goals
+      obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
+      obtain ⟨y,made,ok⟩ := CoreLink.bind_ok.mp ok
+      have : y = x := by
+        dsimp only at ok
+        split at ok
+        all_goals
+          obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
+          cases ok; rfl
+      subst this
+      exact ⟨o,_,inputs,made,fun f hf => inputs_opened opened f (go_objects inputs ▸ hf)⟩
 
 /-- A relocation of a section as the disk has it: a row of a relocation table in an object. -/
 structure Relocation (disk : Files) (r : Reader) (q : SystemLink.Reloc) where
@@ -233,7 +235,7 @@ theorem uses_disk {j : Command.Job} {disk : Files} {x : SystemLink.Image} {stage
     (ok : (plan j : Snapshot _).run disk = .ok (x,stage,notes)) (whole : j.finish.icf = none)
     (machine : x.plan.options.machine = .x86) (dynamic : x.plan.options.alone = false) :
     x.plan.Traced x.plan ∧ ∃ o, ∀ {i r rule k}, x.plan.Uses i r rule k → ∃ q : SystemLink.Reloc, q.Moved r ∧ Nonempty (Relocation disk ⟨j.finish,o⟩ q) := by
-  obtain ⟨o,inputs,made,opened⟩ := plan_inputs ok whole
+  obtain ⟨o,_,inputs,made,opened⟩ := plan_inputs ok whole
   refine ⟨SystemLink.prepare_traced made,o,fun {i r rule k} uses => ?_⟩
   obtain ⟨a,at_,mem,_⟩ := uses.listed
   obtain ⟨h⟩ := SystemLink.prepare_rooted made machine dynamic a (Array.mem_of_getElem? at_)

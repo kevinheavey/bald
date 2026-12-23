@@ -1054,7 +1054,6 @@ In the linker, compared with GNU ld or LLD:
 - GNU ld extracts an archive member that defines a tentative name. We do not.
 - Archive members and libraries with versions, where `gap` in [`link_dynamic_archives.py`](../verification/link_dynamic_archives.py) lists each case.
 - GNU ld copies the whole variable for a larger alias at the same address, and does not export an alias that an earlier library defines.
-- A shared object or PIE with a request for an executable stack gets an ordinary one without a message.
 - GNU ld refuses some inputs that we and LLD take: a wrong archive index, an odd section group, an address of an indirect function
   plus an offset, `.preinit_array` in a shared object, and TLS code whose sequence is damaged.
 
