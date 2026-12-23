@@ -403,7 +403,7 @@ class Mutations(unittest.TestCase):
             "MAC1": "crates", "MAC4": "crates", "MAC6": "crates",
             "MEM10": "dense",
             "PDB1": "crates", "PE1": "crates", "PE3": "crates", "PE5": "crates", "PE7": "crates", "PE8": "crates",
-            "PUB1": "crates", "PUB4": "crates",
+            "PUB1": "crates", "PUB4": "crates", "PUB5": "crates",
             "WAS1": "wasm-reuse", "WAS4": "wasm-reuse", "WAS6": "wasm", "WAS7": "wasm-reuse",
         })
         for key, theorem in (

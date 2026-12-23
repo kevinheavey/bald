@@ -317,6 +317,9 @@ The suite replaced 377 Kani harnesses:
   reads back, and the reader rejects a field with any one byte changed.
   [CommandStamp](../verification/aeneas/CommandStamp.lean): a cache is certified only for
   the command whose hash is both hashes of the link.
+  [CacheStage](../verification/aeneas/CacheStage.lean): what was written to a cache reads
+  back, and damage that a checksum covers is noticed. [What this
+  assumes](cache-wire.md#what-a-link-gets-from-a-cache).
 - [ExactRead](../verification/aeneas/ExactRead.lean): a cache candidate is used only if
   exactly the expected bytes were read, for any number of short reads and interruptions
   (Kani checked three). It takes from rustix that a read appends the bytes it counts.

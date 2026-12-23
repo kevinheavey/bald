@@ -70,3 +70,18 @@ MemberRetired	elf-replace-population	src/selection/membership.rs	(true, false) =
 MemberUnbound	elf-replace-population	src/selection/membership.rs	Change::Retire => Some(WeakBinding::Undefined),	Change::Retire => None,	some true	some false	ArchiveEdits	weak_history
 MemberPlaces	elf-replace-population	elf-replace-reach:src/archive.rs	count += usize::from(live);	count += 1;	[some 0, none, some 1]	[some 0, none, some 2]	SelectedMembers	positions_exact
 MemberWeak	elf-replace-population	elf-replace-reach:src/input.rs	(0, Binding::Weak) => External::WeakReference,	(0, Binding::Weak) => External::Demand,	some 1	some 0	SymbolDemand	external_exact
+RevisionWhole	input-cache-check	src/lib.rs	&(!value).to_le_bytes());	&value.to_le_bytes());	some (some 5)	none	RevisionStamp	revision_reads_back
+RevisionDamaged	input-cache-check	src/lib.rs	to_le_bytes() == inverse	to_le_bytes() != inverse	none	some (some 5)	RevisionStamp	damaged_byte_is_rejected
+StampChurn	input-cache-format	src/recorded.rs	strict.get() == churn	strict.get() != churn	none	some 5	CommandStamp	stamp_belongs_to_recorded_command
+StampCommand	input-cache-format	src/recorded.rs	Some(hash) == strict	Some(hash) == strict || strict.is_some()	none	some 5	CommandStamp	stamp_belongs_to_recorded_command
+PUB5	input-cache-format	src/lib.rs	stamp: rd_u32(entry, ENTRY_STAMP)?,	stamp: rd_u32(entry, ENTRY_NSYMS)?,	some (some (some (3, 5)))	some (some (some (4, 5)))	CacheRows	entry_read
+EntryStamp	input-cache-format	src/lib.rs	(entry, ENTRY_STAMP, self.stamp)	(entry, ENTRY_STAMP, self.first_global)	some (some (some (3, 5)))	some (some (some (5, 5)))	CacheEncode	entry_written
+EntryPatch	input-cache-format	src/lib.rs	(entry, ENTRY_PATCH_CHECK, patch)	(entry, ENTRY_PATCH_CHECK, patch & names)	some (some (some (3, 5)))	some (some (some (3, 0)))	CacheSeal	seal_exact
+EntryPath	input-cache-format	src/lib.rs	if entry_key_check(data, offset, path)? != rd_u32(data, offset + ENTRY_KEY_CHECK)? {	if entry_key_check(data, offset, path)? != entry_key_check(data, offset, path)? {	some (some none)	some (some (some (3, 5)))	CacheFound	row_exact
+PatchDamaged	input-cache-format	src/lib.rs	self.patch_check == blob_check(self.patch)	self.patch_check != blob_check(self.patch)	some false	some true	CacheStage	opened
+NotesDamaged	input-cache-format	src/lib.rs	(Some(notes), Some(check)) if check == blob_check(notes) => notes,	(Some(notes), Some(check)) if check == blob_check(notes) || check == 0 => notes,	some []	some [0, 3]	CacheStage	notes_exact
+TablesKeys	input-cache-format	input-cache-check:src/lib.rs	chain(names ^ keys, tables)	chain(names & keys, tables)	some 3072	some 0	CacheChecks	tables_exact
+HeaderKind	input-cache-format	src/lib.rs	build_id_kind: data[HEADER_BUILD_ID_KIND],	build_id_kind: data[HEADER_INCREMENTAL],	some (some (0, 2))	some (some (0, 0))	CacheHead	header_read
+HeaderKeys	input-cache-format	src/lib.rs	&data[HEADER_LEN..ENTRIES_OFFSET]	&data[HEADER_LEN..HEADER_LEN + 8]	some none	some (some (0, 2))	CacheChecks	header_exact
+KeysWritten	input-cache-format	src/lib.rs	HEADER_LEN + i * 8, *key	HEADER_LEN + i * 4, *key	some 8	some 0	CacheKeys	keys_exact
+DigestKind	input-cache-format	cache-output-identity:src/lib.rs	(Self::encode(digest) == *field).then_some(digest)	Some(digest)	some none	some (some false)	CacheDigest	digest_read

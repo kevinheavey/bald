@@ -250,16 +250,6 @@ roots = ["crate::leb128::read_uleb128", "crate::leb128::read_sleb128", "crate::l
 cases = "BinaryReadCases"
 modules = { Straight = [], LebDigits = [], LebRead = [], LebUnsigned = ["read_uleb128_decodes"], LebSigned = ["read_sleb128_decodes"], LebShort = ["uleb128_2_or_3_agrees"], ForwardCursor = ["new_is_ready", "find_is_first"] }
 
-[input-cache-check]
-roots = ["crate::revision_bytes", "crate::read_revision"]
-cases = "RevisionStampCases"
-modules = { Straight = [], RevisionStamp = ["revision_reads_back", "damaged_byte_is_rejected"] }
-
-[input-cache-format]
-roots = ["crate::recorded::StrictChurn::from_hashes", "crate::recorded::StrictChurn::for_command"]
-cases = "CommandStampCases"
-modules = { CommandStamp = ["stamp_belongs_to_recorded_command"] }
-
 [input-cache-io]
 roots = ["crate::read_candidate::read_with"]
 cases = "ExactReadCases"

@@ -530,6 +530,9 @@ class Mode:
         self.run(cwd, self.tools["aeneas"], "-backend", "lean", "-all-computable", "-no-progress-bar",
                  "-sequential", "-abort-on-error", "-strict-joins", "-filter-trait-methods", "-dest", ".", f"{stem}.llbc")
         module = generated_name(name)
+        # Aeneas leaves a short axiom on the line of its attribute.
+        path = cwd / f"{module}.lean"
+        path.write_text(re.sub(r"^(@\[.*\]) axiom ", r"\1\naxiom ", path.read_text(), flags=re.M))
         if crate.get("parallel"):
             bind_parallel(cwd / f"{module}.lean")
         if crate.get("zeroed"):
