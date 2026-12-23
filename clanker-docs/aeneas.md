@@ -95,7 +95,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 185 Kani harnesses:
+The suite replaced 186 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -347,6 +347,10 @@ The suite replaced 185 Kani harnesses:
   same words in the same order. A delimiter that an option owns starts no literal tail. The
   number of words an option owns is a parameter of the theorem: `CliArityRefines` covers the
   driver tables, and plain tests check the output and search options of each driver.
+- [SectionStep](../verification/aeneas/SectionStep.lean): `place_label` gives an
+  output section the address and file offset of the [placement model](dyn-place.md),
+  and refuses exactly what overflows. The words reserved in a lazy GOT end on the
+  first protection boundary, for any header size (Kani assumed whole words).
 - [JobSchedule](../verification/aeneas/JobSchedule.lean): every copy into the output gets
   the slot that a serial walk over the output sections and then the files gives it, for
   any files, sections and chunks (Kani checked two files with two copies each).

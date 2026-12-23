@@ -7,13 +7,13 @@ namespace LinkReference.Order
 open LinkObjects LinkPlan Relr.Elf
 
 /-- Command-line objects and the sections of one file keep their order.
-Linkers extract archive members in different orders. -/
-def before (regular : Nat) (p q : Part) : Prop :=
+Linkers put extracted archive members in different places. -/
+def before (named : List Nat) (p q : Part) : Prop :=
   let f := p.block.id / LinkIndex.stride
   let g := q.block.id / LinkIndex.stride
-  if f = g then p.block.id < q.block.id else f < g ∧ g < regular
+  if f = g then p.block.id < q.block.id else f < g ∧ f ∈ named ∧ g ∈ named
 
-instance (n p q) : Decidable (before n p q) := by unfold before; infer_instance
+instance (named p q) : Decidable (before named p q) := by unfold before; infer_instance
 
 /-- An empty section has no contents to order. -/
 def precedes (l : Layout) (p q : Part) : Prop :=
@@ -22,13 +22,13 @@ def precedes (l : Layout) (p q : Part) : Prop :=
 instance (l p q) : Decidable (precedes l p q) := by unfold precedes; infer_instance
 
 /-- Lower priorities come first, then the input order. -/
-def Arrays (regular : Nat) (j : Job) (l : Layout) : Prop :=
+def Arrays (named : List Nat) (j : Job) (l : Layout) : Prop :=
   ∀ p ∈ j.parts, (LinkArrays.family p.name).isSome →
     ∀ q ∈ j.parts, LinkArrays.family q.name = LinkArrays.family p.name →
       LinkArrays.order p.name < LinkArrays.order q.name ∨
-        (LinkArrays.order p.name = LinkArrays.order q.name ∧ before regular p q) → precedes l p q
+        (LinkArrays.order p.name = LinkArrays.order q.name ∧ before named p q) → precedes l p q
 
-instance (n j l) : Decidable (Arrays n j l) := by unfold Arrays; infer_instance
+instance (named j l) : Decidable (Arrays named j l) := by unfold Arrays; infer_instance
 
 /-- A SHF_LINK_ORDER table follows the order of the sections it describes. -/
 def Linked (j : Job) (l : Layout) : Prop :=
@@ -47,14 +47,14 @@ def Falls (l : Layout) (b : ByteArray) (p q : Part) : Prop :=
 
 instance (l b p q) : Decidable (Falls l b p q) := by unfold Falls; infer_instance
 
-def Routine (regular : Nat) (l : Layout) (b : ByteArray) (ps : List Part) : Prop :=
-  ∃ qs : List Part, qs.Perm (ps.filter (0 < ·.size)) ∧ qs.Pairwise (fun p q => ¬before regular q p) ∧
+def Routine (named : List Nat) (l : Layout) (b : ByteArray) (ps : List Part) : Prop :=
+  ∃ qs : List Part, qs.Perm (ps.filter (0 < ·.size)) ∧ qs.Pairwise (fun p q => ¬before named q p) ∧
     ∀ x ∈ qs.zip qs.tail, Falls l b x.1 x.2
 
-structure Kept (regular : Nat) (j : Job) (l : Layout) (b : ByteArray) : Prop where
-  arrays : Arrays regular j l
+structure Kept (named : List Nat) (j : Job) (l : Layout) (b : ByteArray) : Prop where
+  arrays : Arrays named j l
   linked : Linked j l
-  routines : ∀ name ∈ [".init",".fini"].map LinkReserved.ascii, Routine regular l b
+  routines : ∀ name ∈ [".init",".fini"].map LinkReserved.ascii, Routine named l b
     (j.parts.filter fun p => startup p.name p.flags && p.name == name)
 
 end LinkReference.Order

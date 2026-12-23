@@ -87,8 +87,36 @@ def nested(ref, producers):
         require(not Path("nest-bad").exists(), text)
 
 
+def resumed(ref, producers):
+    """GNU ld goes on through an archive after the member that it loads.
+
+    The first definition of `value` stands, so the order of loading shows."""
+    start = assemble("resume-start", """
+        .weak value
+        .globl _start
+        _start: call middle; mov value(%rip),%edi; mov $60,%eax; syscall
+    """)
+    members = [assemble("resume-"+name, f"""
+        .globl {name}
+        {name}: ret
+        .weak value
+        .data
+        value: .long {i}
+    """) for i, name in [(1, "before"), (3, "after")]]
+    middle = assemble("resume-middle", ".globl middle\nmiddle: call before; call after; ret\n")
+    run("ar", "rcs", "libresume.a", members[0], middle, members[1])
+    for i, (command, options, expected) in enumerate([
+        ([ref], [], 1), ([ref], ["--archive-mode=gnu"], 3), (["ld.bfd"], ["-static"], 3),
+        *(([tool, "--flavor", "ld.bfd"], ["-static"], 3) for tool in producers if tool != "ld.bfd"),
+    ]):
+        out = Path(f"resume-{i}")
+        run(*command, "-o", out, *options, start, "libresume.a")
+        execute(out, expected)
+
+
 def check_mixed(ref, producers):
     nested(ref, producers)
+    resumed(ref, producers)
     use = assemble("mixed-use", """
         .globl _start
         _start: call answer; mov %eax,%edi; mov $60,%eax; syscall

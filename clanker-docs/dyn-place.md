@@ -93,6 +93,16 @@ the environment. There is no assumption that every program converges.
 
 ## Production comparisons
 
+[SectionStep](../verification/aeneas/SectionStep.lean) is about the shipped
+`place_label`, for any section, cursors and power-of-two page, in both overflow
+modes. `placed_exactly`: the call succeeds exactly when `checked` holds, then writes
+the address, load address and file offset of `row` and the cursors of `advanceState`.
+Nothing else changes, and nothing at all on overflow. `placed_safely` applies
+`placed` and `progress` to a call: `Coherent` cursors stay coherent, so alignment,
+order and the file mapping hold along a segment. `lazy_got_boundary` covers the
+words reserved before the first writable GOT slot. The loop that calls these,
+`bald-layout-builtin-segments::layout`, has no such theorem.
+
 Aeneas extracts the production page arithmetic and script operators.
 [Segment starts](../verification/aeneas/DynPlaceRefines.lean) agree with
 the model for every pair of cursors, permission masks and valid page
@@ -105,10 +115,10 @@ diagnostic text.
 The [placement](../verification/aeneas/control/Placement.lean) and
 [script](../verification/aeneas/control/PlacementScript.lean) checks
 read the surrounding decisions, operands and loop boundaries from
-[16 bodies](../verification/aeneas/control/placement.txt). They compare
+[15 bodies](../verification/aeneas/control/placement.txt). They compare
 against [DynPlaceMir](../verification/DynPlaceMir.lean) and
 [DynPlaceScriptMir](../verification/DynPlaceScriptMir.lean), and detect
-28 placement and 30 script branch reversals. On a script restart the
+seven placement and 30 script branch reversals. On a script restart the
 checker follows the replacement of the section snapshot. It checks both
 arguments of `keep_allocated` and all four combinations of linker mode
 and region-list emptiness. Only a GNU script with a nonempty MEMORY

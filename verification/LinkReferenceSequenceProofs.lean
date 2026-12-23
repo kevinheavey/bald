@@ -100,9 +100,9 @@ theorem partition {mode live pool os} (trace : Trace mode live pool os) :
   induction trace with
   | @stop live pool _ => exact ⟨pool,.refl _⟩
   | @step live pool o result pull _ ih =>
-    obtain ⟨unused,rest⟩ := ih
-    refine ⟨unused,(List.Perm.append_left live (List.perm_cons_erase pull.member)).trans ?_⟩
-    simpa using rest
+    obtain ⟨unused,perm⟩ := ih
+    have split := (List.perm_cons_erase pull.member).trans ((remainder_perm mode pool o).symm.cons o)
+    exact ⟨unused,(split.append_left live).trans (by simpa using perm)⟩
 
 theorem once {os : List Object} (src : Sources reg files opt i)
     (trace : i.extraction os) : (os.map Object.fileSlot).Nodup := by
@@ -129,7 +129,7 @@ theorem suffix {mode live pool os} (trace : Trace mode live pool os) :
     intro a h
     rcases List.mem_cons.mp h with rfl | tail
     · exact pull.member
-    exact List.mem_of_mem_erase (m a tail)
+    exact List.mem_of_mem_erase ((remainder_perm ..).mem_iff.mp (m a tail))
 
 /-- Every selected identifier can be materialized. The two range
 checks in `member` cannot reject a legal trace. -/

@@ -86,6 +86,9 @@ ones work on aligned 32-bit words of memory 0, without an offset. -/
 inductive Op where
   | call (index : Nat)
   | localGet (index : Nat)
+  | localSet (index : Nat)
+  /-- Set a local and keep the value on the stack. -/
+  | localTee (index : Nat)
   | drop | unreachable
   | block | «end»
   | br (depth : Nat)
@@ -131,6 +134,8 @@ def op? : Bytes → Option (Op × Bytes)
   | 0x10 :: b => (uleb 5 b).map fun (n, b) => (.call n, b)
   | 0x1a :: b => some (.drop, b)
   | 0x20 :: b => (uleb 5 b).map fun (n, b) => (.localGet n, b)
+  | 0x21 :: b => (uleb 5 b).map fun (n, b) => (.localSet n, b)
+  | 0x22 :: b => (uleb 5 b).map fun (n, b) => (.localTee n, b)
   | 0x23 :: b => (uleb 5 b).map fun (n, b) => (.globalGet n, b)
   | 0x24 :: b => (uleb 5 b).map fun (n, b) => (.globalSet n, b)
   | 0x36 :: b => (memoryOffset b).map fun (n, b) => (.store false n, b)
@@ -186,6 +191,8 @@ inductive Base where
   | table
   /-- What the loader puts in an imported global. -/
   | given (global : Nat)
+  /-- The argument of `__wasm_init_tls`, which is where a thread wants its own data. -/
+  | argument
   deriving DecidableEq, Hashable, Repr, Inhabited
 
 structure Address where

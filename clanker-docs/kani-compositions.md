@@ -12,7 +12,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 31 harnesses with 157 goals. Native
+goals. The current Kani catalog covers 30 harnesses with 151 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -781,13 +781,11 @@ does not unwind the entire linker over an unbounded input.
   the symbol resolver and the result passed to import selection. The resolver may
   redirect to an arbitrary symbol.
 
-* [X109](../crates/bald-layout-builtin-step/src/proofs.rs) starts with an eligible
-  lazy GOT, a nonempty header of whole words and two supplied power-of-two page
-  sizes from eight bytes through 2^63, with the protection page no larger than the
-  LOAD page. It solves for the minimum file padding using the low address bits,
-  checks address and offset overflow separately and follows the header through
-  ordinary section placement. It checks both final cursors, LOAD congruence and the
-  boundary of the writable slots.
+* X109, now the [SectionStep](../verification/aeneas/SectionStep.lean) proof, starts
+  with any address, file offset and header size and any power-of-two protection
+  page. `lazy_got_boundary` gives the minimum padding and both overflow exits, and
+  `lands_at_cursors` follows the header through ordinary section placement. Both
+  cursors move by the same amount, so LOAD congruence is preserved.
 
 * X110 runs `checked` with one
   regular predecessor and an absent working name. Acceptance requires the
@@ -1426,7 +1424,7 @@ harnesses require 47 named witnesses. Run X120 through Aeneas and the rest with
 Kani 0.68.0 from a committed revision.
 
 ```sh
-python3 scripts/kani-mutations.py --exact X106 X107 X109 X113 X114
+python3 scripts/kani-mutations.py --exact X106 X107 X113 X114
 python3 scripts/kani-mutations.py --exact X118 X122 X124
 scripts/check-wasm-width-aeneas.sh /path/to/aeneas
 ```

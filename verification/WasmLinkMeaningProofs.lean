@@ -121,12 +121,12 @@ theorem pointer_exact {l : Link} {out im t p} (h : Preserves l out im)
 
 /-- The first instruction of code that uses an address through a global gets the address
 of the definition that was chosen, or the global that the loader fills in with it. A thread-local in shared
-memory has an address in each thread instead. -/
+memory has an address in each thread instead, and a loader supplies the bounds of a section with nothing in it (`vacated`). -/
 theorem global_exact {l : Link} {out im f i n t s offset} {fx : Fixup} (h : Preserves l out im)
     (hn : im.at (.func f i) = some n) (hk : field? fx.kind = some (format, .global))
     (hs : fx.target = .symbol s) (hd : (l.symbol? (f, s)).any (·.kind != .global) = true)
     (ht : l.address f s = .ok (.thing t offset)) (own : t.isLoaderAddress = false)
-    (common : ¬ (l.options.shared = true ∧ l.threadLocal t = true)) :
+    (kept : l.vacated im t = t) (common : ¬ (l.options.shared = true ∧ l.threadLocal t = true)) :
     ∃ input fixups type k body values, Same true 0 input fixups body values ∧
       Runs out type n k ∧ functionAt out k = some (type, body) ∧
       ∀ value, (fx, value) ∈ values →
@@ -138,7 +138,7 @@ theorem global_exact {l : Link} {out im f i n t s offset} {fx : Fixup} (h : Pres
   obtain ⟨rfl, rfl⟩ := hf
   obtain ⟨sym, hy, hd⟩ := (Option.any_eq_true _ _).mp hd
   simp only [bne_iff_ne, ne_eq] at hd
-  simp only [Link.claim, hk, must, hs, hy, hd, ht, own, common, bind, Except.bind, ite_false, Bool.false_eq_true] at hc
+  simp only [Link.claim, hk, must, hs, hy, hd, ht, kept, own, common, bind, Except.bind, ite_false, Bool.false_eq_true] at hc
   cases hc
   exact hh
 
