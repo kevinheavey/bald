@@ -461,7 +461,7 @@ if [ "$MODE" = "--full" ] || [ "$MODE" = "--deep-tests" ]; then
     for f in fuzz fuzz-semantic fuzz-relocatable fuzz-archive \
              fuzz-dso fuzz-text fuzz-text-semantic fuzz-symbol-options \
              fuzz-gc-semantic fuzz-icf-semantic fuzz-comdat-semantic \
-             fuzz-resolution-semantic fuzz-resolution-wasm fuzz-dynamic-semantic \
+             fuzz-resolution-semantic fuzz-resolution-wasm fuzz-options-wasm fuzz-dynamic-semantic \
              fuzz-lto-resolution fuzz-incremental fuzz-incremental-dynamic fuzz-tls-semantic \
              fuzz-script-sections fuzz-script-replace fuzz-script-lma \
              fuzz-emit-relocs fuzz-unwind-semantic \

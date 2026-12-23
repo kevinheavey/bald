@@ -783,6 +783,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - *setup
+      # fuzz-options-wasm needs 64-bit memories and standard exceptions.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.19.0'
       - *install_sccache
       - name: Restore fuzz runner compiler cache
         id: compiler-cache

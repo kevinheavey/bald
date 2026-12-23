@@ -216,6 +216,9 @@ The fuzz sweep in `scripts/test-all.sh` and the nightly run include it. A
 failing case is kept with its sources, `manifest.json` (the link line) and
 both modules.
 
+[`fuzz-options-wasm`](../../clanker-docs/wasm-option-fuzzing.md) links random programs
+with random options, and compares the modules themselves too.
+
 ## WASI Rust application
 
 ```sh

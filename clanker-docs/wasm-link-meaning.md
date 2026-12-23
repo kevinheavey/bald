@@ -70,7 +70,11 @@ so stripped output is no different.
 
 - A file that only takes a function's address declares it as `void()`, whatever
   its type. wasm-ld compares types only in files that also call the function, and replaces a call
-  of the wrong type with one that traps. So does `Link.address`.
+  of the wrong type with one that traps. So does `Link.address`. A weak reference with the wrong type finds null.
+- When several files define a function with different types, wasm-ld and Bald keep the first type, even if a later
+  definition is strong. Calls with another type trap. The checker expects the strong definition and refuses such modules.
+- `--wrap=f` makes every reference to `f` one to `__wrap_f`, also in the file that defines `f`. If nothing defines
+  `__wrap_f`, it is an import, even for weak references.
 - wasm-ld runs the constructors of every object named on the command line and of
   `--whole-archive` members. Those of a member that was loaded to supply a symbol run only if
   something in it is live after garbage collection. `Image.live` is that set of files.
@@ -103,5 +107,5 @@ so stripped output is no different.
 - Debug sections are not compared.
 
 Shared modules, `-r` and shared memory are errors. A module with shared memory
-fills it from a start function, so `byteAt` would have to describe what that
+fills it from a start function, as does one that imports its memory and has zeroed data, so `byteAt` would have to describe what that
 does. [Streams 42 and 43](lean-linker-roadmap.md#streams-35-to-47-features) can extend it.
