@@ -6949,6 +6949,31 @@ Bald showed two things the script hides:
   follows. Preparing only where the other unit's cache had been used
   saves 0.13 s.
 
+### The grouped string merge past 128 MB (2026-12-23)
+
+typst's plain full links spent 108 ms in layout where an incremental
+link's full link spent 73 ms. The cause was the string merge's route, not
+the incremental layout: without a relink cache the grouped merge ran up to
+512 MB of merge input, and typst's commits have a little under that. The
+bound came from ClickHouse alone (3.8 GB lost, 127 MB level). Between
+them, on 16 threads, `--no-incremental --cache=0`, medians over a fresh
+and over an existing output:
+
+| merge input | grouped | per section |
+|---|---:|---:|
+| ruff, 52 MB | 80 / 71 ms | 88 / 76 ms |
+| part of typst, 177 MB | 144 / 127 ms | 135 / 116 ms |
+| rust-analyzer, 232 MB | 188 / 172 ms | 189 / 171 ms |
+| part of typst, 279 MB | 200 / 163 ms | 182 / 147 ms |
+| part of typst, 303 MB | 232 / 195 ms | 210 / 172 ms |
+| part of typst, 391 MB | 275 / 229 ms | 245 / 203 ms |
+| part of typst, 458 MB | 313 / 260 ms | 275 / 227 ms |
+| typst, 520 MB | 342 / 282 ms | 298 / 244 ms |
+
+ClickHouse release (121 MB) is level. On 2, 4 and 8 threads typst gains
+10-13% too. The bound is now 128 MB with and without a cache. Outputs are
+identical.
+
 ## Cargo commit series on macOS: ruff (Apple M4, 10 cores, 2026-12-15)
 
 The same series on macOS 26.1, the measured link at c83b2984a0. The arms'

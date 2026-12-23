@@ -197,8 +197,7 @@ fn prescan_merge_inputs<'link>(
     pre: &PreClass,
     merge_inputs: Vec<InputSectionId>,
 ) -> Result<Prescanned<'link>> {
-    let cached = cache_session.is_enabled() || cache_session.read().is_enabled();
-    if let Some(dedup) = prescan_grouped(par, storage, cached, files, &merge_inputs, pre.naming)? {
+    if let Some(dedup) = prescan_grouped(par, storage, files, &merge_inputs, pre.naming)? {
         return Ok(Prescanned { merge_inputs, dedup, scans: None });
     }
     let scanned =
@@ -267,26 +266,23 @@ pub fn prescan_merge_with<'link>(
     }
 }
 
-/// The most merge input the grouped scan takes.
-const GROUPED_MAX_BYTES: u64 = 512 << 20;
-/// The most it takes where the relink cache would keep each section's
-/// fragment hashes for the next link to reuse. Below this the grouped scan
-/// from scratch beats the reuse (ruff, 55 MB: a full relink's layout 25 ->
-/// 17 ms); rust-analyzer's 244 MB came out even and typst's ~500 MB lost
-/// (layout +27 ms a full relink).
-const CACHED_GROUPED_MAX_BYTES: u64 = 128 << 20;
+/// The most merge input the grouped scan takes. Its 32-byte record per
+/// fragment costs more than it saves past this: level with the per-section
+/// route on rust-analyzer (232 MB), 13% slower on typst's whole link (520
+/// MB) and 6-12% on parts of it from 177 MB up; 7-9% faster on ruff (52
+/// MB). With the relink cache on, the per-section route also reuses each
+/// section's fragment hashes, and this bound came out the same.
+const GROUPED_MAX_BYTES: u64 = 128 << 20;
 
 /// The grouped route (`bald_layout_bin_merge_grouped`) for a giant link the
 /// per-section route would dedup by 128-bit hash: the same output, scanned
 /// and deduplicated a group of sections at a time. `None` where the
 /// per-section route runs instead.
 ///
-/// With the relink cache on, only below [`CACHED_GROUPED_MAX_BYTES`]; the
-/// cache then keeps no merge scans of the link.
+/// The relink cache keeps no merge scans of such a link.
 fn prescan_grouped<'link>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,
-    cached: bool,
     files: &[FileRef<'link>],
     merge_inputs: &[InputSectionId],
     naming: OrphanNaming,
@@ -296,8 +292,7 @@ fn prescan_grouped<'link>(
         return Ok(None);
     }
     let bytes: u64 = merge_inputs.iter().map(|s| files[s.file().index()].sections[s.section().index()].sh_size).sum();
-    // Per-fragment records cost 32 bytes each; past this they cost more than they save.
-    if bytes >= if cached { CACHED_GROUPED_MAX_BYTES } else { GROUPED_MAX_BYTES } {
+    if bytes >= GROUPED_MAX_BYTES {
         return Ok(None);
     }
     let mbind = files.iter().any(|file| file.section_features.has_gnu_mbind());
