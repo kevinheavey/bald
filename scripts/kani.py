@@ -6,7 +6,8 @@ A crate is checked when a Rust file under its src/ or tests/ contains a
 Stubbing is enabled because some harnesses replace production lookups.
 With --parallel, Kani runs harnesses on its worker pool with terse output
 and shares an invocation across selected small suites in the same shard.
-Both modes enforce witness counts from kani-compositions.tsv and kani-covers.toml.
+Both modes require every harness to finish and to satisfy its covers. See
+kani-compositions.tsv and kani-covers.toml for exact counts and exceptions.
 --shard INDEX COUNT distributes crates across CI jobs by estimated verification time.
 
 Install the pinned verifier first:
