@@ -100,7 +100,7 @@ pub fn select_slice<'a>(
     let found = choose(data, format, nfat, want).map_err(|why| match why {
         Refused::Table => anyhow::anyhow!("{name}: truncated universal architecture table"),
         Refused::Overlap => anyhow::anyhow!("{name}: universal slice overlaps its index or is empty"),
-        Refused::Slice => anyhow::anyhow!("truncated universal slice"),
+        Refused::Slice => anyhow::anyhow!("{name}: truncated universal slice"),
     })?;
     if let Some((start, end)) = found {
         return Ok(Ok(&data[start..end]));
@@ -191,6 +191,24 @@ fn coordinate(data: &[u8], format: IndexFormat, at: usize) -> std::result::Resul
             usize::try_from(value).map_err(|_| Refused::Slice)
         }
     }
+}
+
+/// A dylib's (or, for a bundle loader, an executable's) image for the
+/// target, out of a universal file if it is in one.
+pub fn dylib_slice<'a, const EXECUTABLE: bool>(
+    name: &str,
+    whole: &'a [u8],
+    cputype: i32,
+    subtype: Option<i32>,
+) -> Result<&'a [u8]> {
+    let data = if is_fat(whole) { fat_slice_for(name, whole, cputype, subtype)? } else { whole };
+    let kind = bald_macho_read::filetype(data);
+    if !matches!(kind, bald_macho_types::MH_DYLIB | bald_macho_types::MH_DYLIB_STUB)
+        && !(EXECUTABLE && matches!(kind, bald_macho_types::MH_EXECUTE | bald_macho_types::MH_BUNDLE))
+    {
+        bail!("{name}: not a Mach-O {}", if EXECUTABLE { "executable" } else { "dylib" });
+    }
+    Ok(data)
 }
 
 #[cfg(test)]

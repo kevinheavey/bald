@@ -3797,6 +3797,7 @@ version = "1.0.1"
 dependencies = [
  "anyhow",
  "bald-binary-read",
+ "bald-macho-read",
  "bald-macho-types",
 ]
 
@@ -3863,6 +3864,7 @@ version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-macho-tbd-syntax",
+ "memchr",
  "serde_json",
 ]
 

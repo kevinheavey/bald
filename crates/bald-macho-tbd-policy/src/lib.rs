@@ -134,3 +134,25 @@ pub fn property_json(text: &str, arch: Option<&str>, implicit: bool) -> anyhow::
         arch.is_some_and(|arch| target(arch, candidate, name, implicit || index > 0))
     })
 }
+
+/// A list or quoted string nothing closes, which would otherwise take in
+/// the records after it and drop them.
+pub fn unterminated(value: &str) -> Option<&'static str> {
+    let value = value.trim_ascii();
+    let open = |quote| value.starts_with(quote) && (value.len() < 2 || !value.ends_with(quote));
+    if value.starts_with('[') && !value.ends_with(']') {
+        Some("unterminated list")
+    } else if open('\'') || open('"') {
+        Some("unterminated quoted string")
+    } else {
+        None
+    }
+}
+
+/// The line of `text` that a record borrowed from it at `address` starts on;
+/// None for a record put together from several lines, which is not in it.
+#[cold]
+pub fn line_at(text: &str, address: usize) -> Option<usize> {
+    let before = text.as_bytes().get(..address.checked_sub(text.as_ptr().addr())?)?;
+    Some(before.iter().filter(|&&byte| byte == b'\n').count() + 1)
+}
