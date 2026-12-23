@@ -118,6 +118,10 @@ relinked for MSVC and MinGW. These edits link in full, and should until what the
 | Pulls in an import of a GNU import library | Its `.idata$N` parts must stay between the library's head and tail members, and several members share a DLL's terminator. A patch that reordered such parts once crashed programs at their first import (`7381fddbe`). |
 | Changes an object whose DWARF a MinGW image keeps | A patch would leave holes in `.debug_*`. Such links keep no room by default; `-S` and `--pdb` links do patch. |
 | Adds a weak symbol, export or other directive, or, with `--export-all-symbols`, a global | The full link decides what these bind and export, and writes the import library. |
+| Any edit of a MinGW link through LLD's driver whose inputs have `.ctors` or `.dtors` sections | No patch state is recorded. LLD lays the list out between generated end marks, and only an empty list is known to stay as it was. A patch would need each entry's place and the marks' bounds. |
+| Changes the shape of a `.CRT$`, `.rdata$` or other `$` table in a GNU link | The linker script's `___crt_xc_start__` and such mark the bounds of `.CRT$`, and code in unchanged objects uses them. The refusal covers the other tables too. Narrowing it to `.CRT$` was tried: GCC and Clang programs patched no more edits, as they then met one of the next two refusals or a change of archive members. |
+| Adds or drops an inline function or vtable in a GCC program | Another contribution lies between the entries of `.xdata$`, so the table cannot be laid out alone. |
+| Changes an object with GCC's inline or template data | GCC marks its COMDATs as selected by size or contents, and the state has no contents to compare. |
 | Adds a Cargo dependency | The command line names another library, which may define anything. |
 
 Release builds, `/opt:ref` and `--gc-sections` leave no room for patches, or little. That is their purpose.
