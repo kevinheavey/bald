@@ -152,6 +152,42 @@ fn an_image_whose_inputs_name_no_machine_warns() {
     }
 }
 
+#[test]
+fn a_debug_section_without_room_for_its_signature_is_an_error() {
+    let Some(t) = P::with_tools() else { return };
+    msvc(&t, "short.obj", &format!("{MAIN}.section .debug$S,\"dr\"\n.byte 4, 0\n"));
+    msvc(&t, "none.obj", &format!("{MAIN}.section .debug$S,\"dr\"\n"));
+    for (object, succeeds) in [("short.obj", false), ("none.obj", true)] {
+        for command in both(&t, Flavor::LldLink) {
+            let (result, text) = output(&t, command, &[&MSVC[..], &["/debug", object]].concat());
+            assert_eq!(result.status.success(), succeeds, "{object}: {text}");
+            assert_eq!(text.contains("the section is too short: .debug$S"), !succeeds, "{object}: {text}");
+        }
+    }
+}
+
+/// A relink patches the PDB in place. The patch dropped what reading the
+/// changed object's records warned about.
+#[test]
+fn a_relink_repeats_the_warnings_of_a_changed_objects_debug_records() {
+    let Some(t) = P::with_tools() else { return };
+    msvc(&t, "a.obj", MAIN);
+    let link = || {
+        let (result, text) =
+            output(&t, bald(&t, "lld-link"), &[&MSVC[..], &["/debug", "/incremental", "a.obj", "b.obj"]].concat());
+        assert!(result.status.success(), "{text}");
+        text
+    };
+    let object = |signature: u32| format!(".text\n.globl f\nf: ret\n.section .debug$S,\"dr\"\n.long {signature}\n");
+    msvc(&t, "b.obj", &object(4));
+    assert!(!link().contains("unknown signature"));
+    msvc(&t, "b.obj", &object(5));
+    for _ in 0..2 {
+        let text = link();
+        assert!(text.contains("b.obj: ignoring a .debug$S section of unknown signature 0x5"), "{text}");
+    }
+}
+
 /// Only a local symbol of a section the link leaves out may be referred to:
 /// a global one is undefined, unless another object defines it.
 #[test]

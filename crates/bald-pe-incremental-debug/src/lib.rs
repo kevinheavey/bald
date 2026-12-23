@@ -915,7 +915,7 @@ impl Change {
             },
         )
         .ok()?;
-        let mut input = modules.pop()?;
+        let mut input = modules.pop().filter(|module| module.warnings.is_empty())?; // Only a full link warns.
         let base = (!c.source_path.is_empty()).then_some(c.source_path.as_str());
         bald_pe_write_types::absolute_sources(&mut input, base);
         Some(incremental::Change {
