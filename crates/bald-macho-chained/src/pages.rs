@@ -12,8 +12,8 @@ pub enum ChainError {
     Pages(u64),
     Start(u64),
     Stride { at: u64, following: u64, stride: u64 },
+    Straddles(u64),
     Far { next: u64, limit: u64 },
-    Absolute,
     Record,
     Outside(u64),
     Target(Unfit),
@@ -22,7 +22,7 @@ pub enum ChainError {
 impl ChainError {
     /// Whether the input is at fault rather than the layout.
     pub fn unsupported(self) -> bool {
-        matches!(self, Self::Pages(_) | Self::Start(_) | Self::Far { .. } | Self::Absolute | Self::Target(_))
+        matches!(self, Self::Pages(_) | Self::Start(_) | Self::Straddles(_) | Self::Far { .. } | Self::Target(_))
     }
 }
 
@@ -35,12 +35,16 @@ impl fmt::Display for ChainError {
             }
             Self::Stride { at, following, stride } => write!(
                 f,
-                "chained fixups at {at:#x} and {following:#x} are not separated by a nonzero {stride}-byte stride"
+                "chained fixups at {at:#x} and {following:#x} overlap or are not a multiple of {stride} bytes apart"
+            ),
+            Self::Straddles(offset) => write!(
+                f,
+                "chained fixup at {offset:#x} straddles a page boundary; \
+                 stop packing structs containing pointers or link with -no_fixup_chains"
             ),
             Self::Far { next, limit } => {
                 write!(f, "chained-fixup stride {next} exceeds the `next` field (limit {limit:#x})")
             }
-            Self::Absolute => f.write_str("absolute chained rebase target overflows u64"),
             Self::Record => f.write_str("missing prepared chained-import record"),
             Self::Outside(offset) => write!(f, "fixup at {offset:#x} lies outside the image"),
             Self::Target(unfit) => unfit.fmt(f),
@@ -118,6 +122,11 @@ fn chain_page<const ABSOLUTE: bool>(
 /// the last one in a page terminates the chain with 0.
 #[inline]
 fn strides(offset: u64, following: Option<&Fixup>, start: u64, left: u64, arm64e: bool) -> Result<u64, ChainError> {
+    // The kernel applies the fixups of a page without the next one, and
+    // kills a process whose chain reaches past it.
+    if offset - start + 8 > left {
+        return Err(ChainError::Straddles(offset));
+    }
     let Some(following) = following else { return Ok(0) };
     if following.offset - start >= left {
         return Ok(0);
@@ -126,7 +135,7 @@ fn strides(offset: u64, following: Option<&Fixup>, start: u64, left: u64, arm64e
     // arm64e, where it is also a bit narrower to make room for the auth flag.
     let stride = if arm64e { 8 } else { 4 };
     let delta = following.offset - offset;
-    if delta == 0 || !delta.is_multiple_of(stride) {
+    if delta < 8 || !delta.is_multiple_of(stride) {
         return Err(ChainError::Stride { at: offset, following: following.offset, stride });
     }
     Ok(delta / stride)
@@ -162,10 +171,8 @@ fn word<const ABSOLUTE: bool>(
     let prepared = match fixup.kind {
         FixupKind::Rebase { target } => {
             let target = if ABSOLUTE && (!arm64e || fixup.auth.is_none()) {
-                match (target & 0x00ff_ffff_ffff_ffff).checked_add(base) {
-                    Some(low) => (target & 0xff00_0000_0000_0000) | low,
-                    None => return Err(ChainError::Absolute),
-                }
+                // An offset below the image's base has wrapped around.
+                target.wrapping_add(base)
             } else {
                 target
             };
