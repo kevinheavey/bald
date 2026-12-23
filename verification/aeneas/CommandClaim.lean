@@ -1,4 +1,4 @@
-import CommandOpens
+import CommandGathered
 import BaldStages
 import LibraryDirs
 
@@ -55,8 +55,6 @@ structure Handled (d : Driver σ) (files : Files) (args : List String) : Prop wh
     (∃ words, CommandSpelled.Spelled raw words ∧ words.length ≤ U32.max) ∧ ∃ rust : Slice Str, List.Forall₂ Text rust.val raw
   /-- Names of libraries are usual, and Bald's small reader accepts each library script. -/
   inputs : ∀ b dirs, Took d files args b dirs → ∀ i ∈ b.input.inputs.val, Usual i ∧ Readable (d.look files dirs) i
-  /-- The files between --start-lib and --end-lib are objects. -/
-  objects : ∀ b dirs gs, Took d files args b dirs → Found d files b dirs gs → ∃ ts, tree (b.input.inputs.val.zip gs) = .ok ts
 
 /-! ## The driver has no choice -/
 
@@ -113,7 +111,7 @@ theorem Runs.unique {d : Driver σ} {files : Files} {args : List String} {p q : 
 theorem runs (d : Driver σ) {files : Files} {args : List String} {x : LinkReference.Equivalence.Demand} (asks : LinkReference.Equivalence.Asks files args x)
     (handled : Handled d files args) : ∃ p, Runs d files args p ∧ BaldStage.Arguments files args p.1 p.2 := by
   cases asks with
-  | @intro raw s src script p r mode expanded _ accepted _ _ read flat _ _ _ _ =>
+  | @intro raw s src script p r mode expanded _ accepted _ _ read flat prepared static _ _ =>
   obtain ⟨⟨words,spelled,short⟩,rust,texts⟩ := handled.words raw expanded
   obtain ⟨_,_,_,_,_,_,_,_,places⟩ := BaldStageCommand.options expanded spelled texts accepted short d.start
   have opened := fun S => opened_arguments expanded spelled texts accepted short d.start (S : Search files s.job.searchDirs) read flat
@@ -121,8 +119,8 @@ theorem runs (d : Driver σ) {files : Files} {args : List String} {x : LinkRefer
   obtain ⟨b,run,dirs,opened⟩ := opened (d.look files s.job.dirs)
   have took : Took d files args b s.job.dirs := ⟨⟨raw,rust,expanded,texts,run⟩,dirs⟩
   have all := handled.inputs b _ took
-  obtain ⟨⟨gs,found⟩,same⟩ := opened (fun i m => (all i m).1) (fun i m => (all i m).2)
-  obtain ⟨ts,made⟩ := handled.objects b _ gs took found
+  obtain ⟨⟨gs,found,exists_⟩,same⟩ := opened (fun i m => (all i m).1) (fun i m => (all i m).2)
+  obtain ⟨ts,made⟩ := exists_ (CommandGathered.prepared read prepared static)
   exact ⟨(settings b args,ts),⟨b,_,gs,took,found,made,rfl⟩,same gs ts found made⟩
 
 /-- **`ArgumentsClaim` for the commands of `Handled`.** The next stages get the files and options

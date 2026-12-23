@@ -1006,9 +1006,6 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
   and `--build-id=`, then `--defsym` and `--no-dynamic-linker`. Add each to `bald_args_plain::words`, whose
   first unknown word sends the rest of the line to handlers without proofs. For more keywords of
   `-z`, extend `keywords` and `Switches` in `CommandOptions`. Each one makes `Handled` hold for more commands.
-- `Handled.objects` assumes that `LinkEdit.Archives.collect` takes the files between `--start-lib` and `--end-lib`. The reference
-  calls it after its edits. An option such as `--strip-debug` can bring files below its limit of 4 GB, so a link that the reference
-  makes does not imply this. Give `Opens.lib` a definition without that limit first.
 
 ### Open parts of stream 85
 

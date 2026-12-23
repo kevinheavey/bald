@@ -55,6 +55,19 @@ private def readItem [Disk m] (o : Option LinkFinish.Options) (name : String) (w
     let a ← o.elim (pure a) fun o => edit (o.archive name a)
     return if whole then .required (.archive a) else .library a
 
+/-- Refuse a run of objects between --start-lib and --end-lib that does not fit into an archive.
+Bald's inputs are defined by this archive, so the finishing stage must not be what makes it fit. -/
+def gathered [Disk m] : List Argument → m Unit
+  | [] => pure ()
+  | .lib xs :: rest => do
+    let members ← (ScriptSource.filesOf xs).mapM fun (name,_) => do
+      match ← openInput (m := m) name false with
+      | .object b => return (name,b)
+      | _ => Disk.fail (m := m) s!"{name}: expected only objects between --start-lib and --end-lib"
+    let _ ← Disk.lift (m := m) (LinkEdit.Archives.collect members)
+    gathered rest
+  | _ :: rest => gathered rest
+
 /-- The objects between --start-lib and --end-lib. -/
 private def readLibrary [Disk m] (o : Option LinkFinish.Options) (xs : List Argument) : Reading m Archive := do
   let members ← (ScriptSource.filesOf xs).mapM fun (name,_) => do
@@ -294,6 +307,7 @@ def plan [Disk m] (job : Command.Job) (view : View := {}) : m Plan := do
   if let some d := job.loading.definitions.find? (·.target.isSome) then
     Disk.fail s!"--defsym {d.name} needs a number for {job.kind.describe}"
   let (src,source) ← job.read
+  gathered src.files
   let finishing := if view.finish then some job.finish else none
   if source.isSome && (finishing.bind (·.icf)).isSome then Disk.fail "linker scripts are unsupported with --icf"
   let (roots,source) ← Disk.lift (ScriptRoots.parse symbol source)

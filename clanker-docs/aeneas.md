@@ -2455,8 +2455,9 @@ calls it before its own loop, which then has nothing left to do for a covered li
   it, it names only libraries and absolute paths, none of its files is a script, and it is not inside `--whole-archive`.
   A script with a GROUP inside `--start-group` is left out (`Flat`).
 - [CommandClaim](../verification/aeneas/CommandClaim.lean): `arguments` is stage 90 of Bald as one function, and `claim` is
-  `ArgumentsClaim` for the commands that `Handled` allows: covered words, library scripts that are `Readable`, and objects between
-  `--start-lib` and `--end-lib`. `whole` gives the claim itself once `Handled` holds for every command that both linkers know.
+  `ArgumentsClaim` for the commands that `Handled` allows: covered words and library scripts that are `Readable`. The reference puts
+  the objects between `--start-lib` and `--end-lib` into an archive before it edits them (`StaticLink.gathered`), so a command that
+  it links has the tree of inputs that the claim needs ([CommandGathered](../verification/aeneas/CommandGathered.lean)). `whole` gives the claim itself once `Handled` holds for every command that both linkers know.
 - `read` in the crate `bald-library-script`, proved in the entry `library-script`, reads such scripts for the driver that follows GNU ld,
   and `parse_with_memory_and_dirs` sends all others to the general parser. For every text that it accepts,
   [ScriptLists](../verification/aeneas/ScriptLists.lean) gives the commands, and [ScriptResolve](../verification/aeneas/ScriptResolve.lean) shows that
