@@ -63,16 +63,16 @@ private def expose (t : Table) : Bool := Id.run do
 
 /-- The region that the walk fills is the one that `finish` exposes. -/
 private def caller (t : Table) := writes t [
-  (11,"_42",.other "&(*(*_1)._3)"),(11,"_41",.other "&(*_42)"),(11,"_44",.other "&mut _21"),
-  (11,"_43",.other "&two-phase-mut (*_44)"),(11,"_45",.other "&two-phase-mut (*_7) with_metadata(read _7.metadata)"),
-  (11,"_47",.other "&mut _28"),(11,"_46",.other "&two-phase-mut (*_47)"),(11,"_49",.other "&mut _29"),
-  (11,"_48",.other "&two-phase-mut (*_49)"),
-  (11,"_40",.call "bald_resolve_walk::walk_shard" [
-    .move "_41" .other,.move "_43" .other,.move "_45" .other,.move "_46" .other,.move "_48" .other]),
-  (12,"_54",.use (.move "_21" .other)),
-  (12,"_53",.call "bald_resolve_walk::region::{bald_resolve_walk::region::Region<'a, 'link, EXCLUDE>}::finish"
-    [.move "_54" .other]),
-  (22,"_75",.use (.move "_29.errors" .other))]
+  (11,"_41",.other "&(*(*_1)._3)"),(11,"_40",.other "&(*_41)"),(11,"_43",.other "&mut _21"),
+  (11,"_42",.other "&two-phase-mut (*_43)"),(11,"_44",.other "&two-phase-mut (*_7) with_metadata(read _7.metadata)"),
+  (11,"_46",.other "&mut _28"),(11,"_45",.other "&two-phase-mut (*_46)"),(11,"_48",.other "&mut _29"),
+  (11,"_47",.other "&two-phase-mut (*_48)"),
+  (11,"_39",.call "bald_resolve_walk::walk_shard" [
+    .move "_40" .other,.move "_42" .other,.move "_44" .other,.move "_45" .other,.move "_47" .other]),
+  (12,"_53",.use (.move "_21" .other)),
+  (12,"_52",.call "bald_resolve_walk::region::{bald_resolve_walk::region::Region<'a, 'link, EXCLUDE>}::finish"
+    [.move "_53" .other]),
+  (22,"_74",.use (.move "_29.errors" .other))]
 
 open Control_bald_resolve_walk Control_bald_resolve_shards in
 def checkFlow : IO Unit := do
@@ -101,8 +101,8 @@ def checkInputs : IO Unit := do
     (2,"_7",.other "&_9"),(3,"_13",.binary .ne (.move "_14" .usize) (.move "_15" .usize)),
     (6,"_29",.use (.copy "_9" .usize)),(7,"_25",.other "&two-phase-mut (*_1.globals)")]
   rejectChanges data_fn_publish caller [
-    (11,"_44",.other "&mut _28"),(11,"_45",.other "&two-phase-mut (*_6) with_metadata(read _6.metadata)"),
-    (11,"_49",.other "&mut _28"),(12,"_54",.use (.move "_28" .other))]
+    (11,"_43",.other "&mut _28"),(11,"_44",.other "&two-phase-mut (*_6) with_metadata(read _6.metadata)"),
+    (11,"_48",.other "&mut _28"),(12,"_53",.use (.move "_28" .other))]
 
 end ShardInit
 
