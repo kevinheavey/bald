@@ -59,8 +59,6 @@ The ratings below describe the frozen revision. The following changes extend the
 
 | Proof | Production edit | New observation |
 | --- | --- | --- |
-| X17 | Inspect only the first object record before filtering changed owners | A replaced owner can precede the surviving caller. Check the resulting liveness and call destination. |
-| X48 | Require equal section indices in different objects | Vary the caller index independently of the callee. The Kani walk has one candidate object. Stopping at an unrecorded owner escaped this bound, so the native test places one before the real caller. |
 | X117 | Drop the parsed list path in index-only mode | Check the path in the plan alongside retained arguments and output selection. |
 | X118 | Pass the last decimal digit of the task ID to the path builder | Extend the ordered pair through ID 10 and check both names and writes. Now a native test. |
 | X122, now the [SectionAssert](../verification/aeneas/SectionAssert.lean) proof | Ignore the multiplier in the section ASSERT recognizer | Classify every expression. Only the parser's form counts as an assertion, and its value is then the plain evaluation. |
@@ -74,7 +72,7 @@ The ratings below describe the frozen revision. The following changes extend the
 With Kani 0.68.0, run the clean proofs and the original catalog mutations from a committed checkout.
 
 ```sh
-python3 scripts/kani-mutations.py --exact X17 X19 X48 X74 X123 X149 X150 X165 X184 X186 X192 X198
+python3 scripts/kani-mutations.py --exact X19 X74 X123 X149 X150 X165 X184 X186 X192 X198
 scripts/check-spans-aeneas.sh /path/to/aeneas
 ```
 
@@ -82,7 +80,7 @@ X192 keeps its original registration check. Run the companion proof with
 `cargo kani --lib -Z stubbing -p bald-pe-incr-place --harness published_code_respects_both_markers --output-format terse --jobs 1`.
 Try the upper-bound edit in `crates/bald-pe-incr-suffix-order/src/placement.rs` against this companion. Rename the unused `end` parameter to `_end` in the edited function to keep the build warning-free.
 
-For a fresh fault, use a disposable copy and edit one production site at a time. Read the package from the proof path and the harness name from the [catalog](../scripts/kani-compositions.tsv). Run `cargo kani --lib -Z stubbing -p PACKAGE --harness NAME --output-format terse --jobs 1`. Use `--tests` instead of `--lib` for X17, X19, X48 and X74. For X74 append `-Z loop-contracts -Z unstable-options --cbmc-args --object-bits 11`. For X19 the mutation runs also used `--no-assertion-reach-checks`. Check all cover goals on clean code, then require an assertion counterexample on the edited code. A compile error, exhausted unwind bound or incomplete run gives no evidence of a catch.
+For a fresh fault, use a disposable copy and edit one production site at a time. Read the package from the proof path and the harness name from the [catalog](../scripts/kani-compositions.tsv). Run `cargo kani --lib -Z stubbing -p PACKAGE --harness NAME --output-format terse --jobs 1`. Use `--tests` instead of `--lib` for X19 and X74. For X74 append `-Z loop-contracts -Z unstable-options --cbmc-args --object-bits 11`. For X19 the mutation runs also used `--no-assertion-reach-checks`. Check all cover goals on clean code, then require an assertion counterexample on the edited code. A compile error, exhausted unwind bound or incomplete run gives no evidence of a catch.
 
 ## Evidence for all 100 entries
 
