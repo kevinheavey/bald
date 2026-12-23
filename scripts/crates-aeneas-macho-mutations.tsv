@@ -32,3 +32,6 @@ UnwindFoldLsda	macho-unwind-table	src/lib.rs	&& next.lsda_off.is_none()	&& true	
 UnwindRepeat	macho-unwind-write	src/lib.rs	is_empty(entry) && is_empty(&last)	is_empty(entry)	some 2	some 1	UnwindFinish	compacted
 UnwindNumber	macho-unwind-write	src/lib.rs	(personality << UNWIND_PERSONALITY_SHIFT)	(personality << 29)	some 268435456	some 536870912	UnwindEncoding	linked_loads
 UnwindFarFrame	macho-unwind-write	src/lib.rs	{ offset } else { 0 }	{ offset } else { offset }	some 50331648	some 50331649	UnwindEncoding	deferred_finds
+PadVersion	macho-unwind	src/lib.rs	.copy_from_slice(&[1, 0, 1, 0x78, 16])	.copy_from_slice(&[2, 0, 1, 0x78, 16])	some 1	some 2	UnwindPad	padded
+PadGrow	macho-unwind	src/lib.rs	length.checked_add(gap)	length.checked_add(gap - 1)	some 8	some 7	UnwindPad	padded
+PadLength	macho-unwind	src/lib.rs	gap.len().checked_sub(4)	gap.len().checked_sub(5)	some 10	some 9	UnwindPad	padded

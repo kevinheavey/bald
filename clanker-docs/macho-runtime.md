@@ -15,6 +15,11 @@ way to accept an image without one.
 
 ## Unwinding
 
+`Frames.read` ends at a zero length, so zeros between two objects' parts of
+`__eh_frame` would hide the later ones. `MachoLinkRuntimePadding` proves that a CIE
+without functions, or a longer last record, can cover them without changing any
+frame but for added `DW_CFA_nop`s.
+
 `Tables.find` is the specification. It follows
 `UnwindCursor::setInfoBasedOnIPRegister` in LLVM's libunwind. It bisects the
 pages of `__unwind_info`, then the rows of one page. A row can defer to a frame

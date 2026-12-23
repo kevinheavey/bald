@@ -242,26 +242,51 @@ pub fn padding_cie(gap: &mut [u8]) -> bool {
 /// are DW_CFA_nop. The last contribution's gap runs to the end of the
 /// section, where a terminator is right.
 pub fn pad_contribution_gaps(section: &mut [u8], starts: &[usize]) {
-    for pair in starts.windows(2) {
-        let (mut at, end) = (pair[0], pair[1].min(section.len()));
-        let mut last = None;
-        while let Some(length) = section.get(at..at + 4).map(|word| u32::from_le_bytes(word.try_into().unwrap())) {
-            let next = at.saturating_add(4).saturating_add(length as usize);
-            if length == 0 || length == u32::MAX || next > end {
-                break;
-            }
-            last = Some((at, length));
-            at = next;
+    let mut next = 1;
+    while next < starts.len() {
+        let end = starts[next].min(section.len());
+        pad_gap(section, starts[next - 1], end);
+        next += 1;
+    }
+}
+
+/// Pad what the contribution at `start` leaves before `end`, if it is zero.
+fn pad_gap(section: &mut [u8], start: usize, end: usize) {
+    let (at, last) = records_end(section, start, end);
+    if at >= end || !is_zero(&section[at..end]) || padding_cie(&mut section[at..end]) {
+        return;
+    }
+    if let Some((record, length)) = last
+        && let Ok(gap) = u32::try_from(end - at)
+        && let Some(length) = length.checked_add(gap)
+        && length != u32::MAX
+    {
+        section[record..record + 4].copy_from_slice(&length.to_le_bytes());
+    }
+}
+
+/// Where the records from `at` stop: at `end`, or at a word that no record
+/// before it starts with. Also the last record and its length.
+fn records_end(section: &[u8], mut at: usize, end: usize) -> (usize, Option<(usize, u32)>) {
+    let mut last = None;
+    while let Some(length) = bald_binary_read::read_u32_le(section, at) {
+        let next = at.saturating_add(4).saturating_add(length as usize);
+        if length == 0 || length == u32::MAX || next > end {
+            break;
         }
-        if at < end && section[at..end].iter().all(|&byte| byte == 0) && !padding_cie(&mut section[at..end]) {
-            let grown = last.and_then(|(record, length)| {
-                Some((record, length.checked_add(u32::try_from(end - at).ok()?).filter(|&n| n != u32::MAX)?))
-            });
-            if let Some((record, length)) = grown {
-                section[record..record + 4].copy_from_slice(&length.to_le_bytes());
-            }
+        last = Some((at, length));
+        at = next;
+    }
+    (at, last)
+}
+
+fn is_zero(bytes: &[u8]) -> bool {
+    for &byte in bytes {
+        if byte != 0 {
+            return false;
         }
     }
+    true
 }
 
 #[cfg(test)]

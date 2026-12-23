@@ -42,3 +42,9 @@ Straight = []
 UnwindMerge = ["keep_run", "prefix_run", "complete", "ordered", "winner"]
 UnwindFinish = ["compacted"]
 UnwindEncoding = ["linked_loads", "deferred_finds"]
+
+[macho-unwind]
+roots = ["crate::pad_contribution_gaps"]
+include = ["bald_binary_read::_"]
+cases = "UnwindPadCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], UnwindPad = ["padded"] }

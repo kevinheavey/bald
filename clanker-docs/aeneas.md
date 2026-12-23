@@ -377,6 +377,13 @@ The entries themselves, from `bald-macho-unwind-write`:
   encoding, and its `lookup` in `__eh_frame` starts at the given record, or reads
   them all if the offset needs more than 24 bits.
 
+The gaps between the objects' parts of `__eh_frame`, from `bald-macho-unwind`:
+
+- [UnwindPad](../verification/aeneas/UnwindPad.lean): if the reference reads each
+  part, then after the padding it reads the whole section, and every address
+  finds the frame that it had, up to added `DW_CFA_nop`s. A part without a
+  record must fill its space or leave room for a CIE, 13 bytes.
+
 ### WebAssembly inline operands
 
 `scripts/check-wasm-spelling-aeneas.sh` extracts `flag_only` and `with_value`
