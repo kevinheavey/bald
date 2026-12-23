@@ -251,6 +251,7 @@ fn compile_thin(
             "libLTO's ThinLTO C API cannot enforce a library thread limit; use a matching LLVM helper",
         ));
     }
+    modules.iter().try_for_each(|module| bald_llvm_irsymtab_check::check(module))?;
     let pruning = cache_policy.map(pruning).transpose()?.unwrap_or_default();
     let set_pic = symbol!(handle, "thinlto_codegen_set_pic_model", SetPic);
     let add = symbol!(handle, "thinlto_codegen_add_module", ThinAdd);

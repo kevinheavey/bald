@@ -194,3 +194,34 @@ define i32 @main() !dbg !3 { ret i32 0 }
 !4 = !DISubroutineType(types: !5)
 !5 = !{null}
 "#;
+
+/// LLVM reads the symbol table its own producer wrote without checking it.
+#[test]
+fn thin_link_rejects_a_corrupt_symbol_table() {
+    const CHILD: &str = "BALD_TEST_CORRUPT_SYMBOL_TABLE_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        let Some((lib, tools)) = sdk() else {
+            std::process::exit(77);
+        };
+        let directory = tempfile::tempdir().unwrap();
+        let mut bytes = bitcode(directory.path(), &tools, "bad", "define i32 @main() { ret i32 0 }", true);
+        let table = bald_llvm_irsymtab::bitstream::extract(&bytes).unwrap().symbols;
+        // The offset of the first symbol's name.
+        let name = bald_llvm_irsymtab::word(table, 28).unwrap() + table.as_ptr() as usize - bytes.as_ptr() as usize;
+        bytes[name..][..4].copy_from_slice(&0x7fff_0000u32.to_le_bytes());
+        let error = compile(&lib, &[&bytes], &[b"_main"], options(), None).unwrap_err();
+        assert!(format!("{error:#}").contains("malformed LLVM symbol table"), "{error:#}");
+        std::process::exit(42);
+    }
+    // In its own process: reading a bad table can end it.
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "thin_link_rejects_a_corrupt_symbol_table", "--nocapture"])
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
+    if output.status.code() == Some(77) {
+        eprintln!("skip: LLVM SDK unavailable");
+        return;
+    }
+    assert_eq!(output.status.code(), Some(42), "{:?}: {}", output.status, String::from_utf8_lossy(&output.stderr));
+}
