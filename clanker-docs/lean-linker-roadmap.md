@@ -886,7 +886,7 @@ the same library for a name.
 cells of the reference's encoder, under the [assumptions about unwind records](#stream-10-rust-equivalence).
 [FrameIndexed](../verification/aeneas/FrameIndexed.lean) derives `Frames.Audit.Indexed` from these cells, the main part of
 `sound`. [FrameCovers](../verification/aeneas/FrameCovers.lean) proves `covers`. Left: show that the loads of the plan hold
-both sections and that the displacements reach, show that Bald keeps one CIE, prove the
+both sections and that the displacements reach, prove the
 rest of the claim (`touches`, `sizes` and `complete`), and replace the assumptions with proofs, starting
 with `write_run` and `parse_records`. Bald only rewrites absolute encodings (`bald-eh-frame-rewrite`) in position-independent output, so static links don't need that crate.
 
