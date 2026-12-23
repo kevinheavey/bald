@@ -227,6 +227,12 @@ impl Machine {
         }
     }
 
+    /// Whether a shared library's code cannot reach what the loader binds by
+    /// `kind`, even to call it.
+    pub fn binds_directly(self, kind: u32) -> bool {
+        self == Machine::X86_64 && kind == R_X86_64_PC32
+    }
+
     /// Whether `kind` reads a thread-local's offset from a GOT slot.
     pub fn initial_exec(self, kind: u32) -> bool {
         match self {
