@@ -267,6 +267,9 @@ cannot prove these about Rust:
   lock, `Once` cell or raw pointer, so a proof about such a closure must say what it does there.
 - `install_in` and the size of a pool change who does the work, never the result. A closure that
   asks for the number of threads or its own index is outside the model.
+- The index over the fragments of a merged section (`FragMap::map_offset`, `bald-merge-radix`) finds
+  the fragment that holds an offset, and the getters of `FragMap` describe one table. The table is
+  filled in lazily through `Once` cells, which Aeneas cannot translate. `SymbolValues.Table` states this.
 - rustc and LLVM keep the meaning of the Rust that Aeneas translated, on every thread.
 
 **Assumptions about command lines.** The [theorems](aeneas.md#command-lines-of-an-ordinary-elf-link)
@@ -859,7 +862,7 @@ For nested borrows, recursion, `dyn`, function pointers and pointers used as num
 | 82 | Live sections. [What is proved and what is missing](link-reference.md#live-sections) | Rewrite `scan_section` in `bald-gc-section-scan` for Aeneas, then `prepare_gc` in `bald-gc-mark` |
 | 83 | Output sections and the order of inputs in them | Proved ([list](aeneas.md#small-crates-from-one-catalog)): one input at the end of its section, a file's runs, the class table, GNU mode's sort of constructors, and the offsets after any sort. Next `pack_section` in `bald-layout-bin-classify` (its closure that returns a name needs stream 75), `ChunkLookup` with its `HashMap`, then the loops of `bald-layout-bin-serial` and `bald-layout-bin-core`, and `ArrangeClaim.whole` from these |
 | 84 | Merged strings and constants | `bald-merge-starts`, `bald-layout-bin-merge-core`, then `bald-layout-bin-merge-dedup` |
-| 85 | Addresses, segments and symbol values | [Proved](aeneas.md): the LOADs and addresses of a default layout (`bald-layout-segments`, `bald-layout-builtin-step::plain`), also in the terms of `Addressed` (`LoadStage`). Next: `bald-layout-assign-values` |
+| 85 | Addresses, segments and symbol values | [Proved](aeneas.md): the LOADs and addresses of a default layout (`bald-layout-segments`, `bald-layout-builtin-step::plain`), also in the terms of `Addressed` (`LoadStage`); the values of symbols in copied and merged sections (`bald-layout-assign-symbols`). Left: the [open parts](#open-parts-of-stream-85) |
 | 86 | Relocation scan: GOT, PLT and TLS slots | `bald-reloc-scan-x86-64-classes`, then `bald-reloc-scan-x86-64` |
 | 87 | Relocated section contents. [What is proved and what is missing](link-reference.md#relocated-contents) | What `Lookups` in `bald-output-apply-x86-64-section` returns for merged symbols (`MergeState::resolve`), then the fields of rewritten GOT and TLS code, and that the jobs of `run_fresh` in `bald-output-content` do not overlap |
 | 88 | Unwind records and `.eh_frame_hdr` | `bald-eh-frame-rewrite`, then `bald-eh-frame-plan` |
@@ -908,6 +911,27 @@ the same library for a name.
 - Cover the other options of `LinkReferenceOptions`, 106 of its 148 long names: first other values of `-m`, `-z`
   and `--build-id=`, then `-O1`, `--defsym`, `--no-dynamic-linker` and GCC's `-plugin`. For more keywords of
   `-z`, extend `keywords` and `Switches` in `CommandOptions`. Then state `ArgumentsClaim` for all.
+
+### Open parts of stream 85
+
+The stream is not finished. No theorem gives `BaldStage.Addressed` for the shipped code.
+These parts of it have no proof about Rust yet:
+
+- **Glue.** `LoadStage` composes the calls in Lean. The driver around them, in
+  `bald-layout-builtin-segments` and `bald-layout-assign`, is not translated.
+- **Order.** That the shipped order of output sections meets `Usual`. This depends on stream 83.
+- **Other layouts.** The general loop: scripts, chosen addresses, `-z noseparate-code`, a writable
+  first LOAD, and large-model data after `.bss`.
+- **Definitions.** `resolve_general` in `bald-layout-assign-values` chooses the values of COMMON,
+  linker-defined and weak undefined symbols. Aeneas runs out of memory on it, so it must be split first.
+  Only its control flow is checked. `Plan.address` must then be derived from `SymbolValues.placed`
+  and `merged` for each `Defn` (`values`, `missing`).
+- **The thread-local block.** `DynTlsRefines` proves `tls_layout_in`, which computes its header.
+  `template` still has to be derived from that and the places of the thread-local parts.
+- **LOADs without file bytes.** `LoadStage` gives the offset that the header states for one, and
+  its agreement with the address. That this offset lies inside the file or meets `Wide` (`extent`) has no proof.
+- **Fields of `Addressed` without a theorem.** `linked`, `entry` (`bald-layout-assign-finish`),
+  `placed` and `compact`.
 
 ### Parts of an incremental link
 

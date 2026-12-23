@@ -1,6 +1,7 @@
 import LayoutAssignSymbols
 
-/-! Four records in chunks of two positions, listed as 3, 1, 0, 2. Record 1 was skipped, and 0 and 3 are local. -/
+/-! Four records in chunks of two positions, listed as 3, 1, 0, 2. Record 1 was skipped, and 0 and 3 are local.
+Then two merged fragments, at 0 and 5. -/
 open Aeneas Aeneas.Std Result
 open bald_layout_assign_symbols
 namespace SymbolRunsCases
@@ -30,5 +31,19 @@ def RunCount : Option (List Nat) :=
 /-- Where the runs of two chunks start. -/
 def RunStarts : Option (List Nat) :=
   value (symbol_starts (Array.make 2#usize [(1#usize,1#usize),(2#usize,1#usize)]).to_slice) (·.val.map UScalar.val)
+
+private def fragment (start len out : Std.U32) : bald_layout_merge_types.MergeFrag :=
+  { in_off := start, out_off := out, len, owned := true, shard := 0#u8 }
+
+/-- The output offset of the fragment that holds a value, and how far into it the value lies. -/
+private def walk (value : Std.U64) : Option (Nat × Nat) :=
+  match (last_fragment (.from [fragment 0#u32 5#u32 40#u32,fragment 5#u32 3#u32 7#u32] (by scalar_tac)) value).match with
+  | .ok (some (f,d)) => some (f.out_off.val,d.val)
+  | _ => none
+
+/-- The second fragment starts at this value. -/
+def ValueStart := walk 5#u64
+/-- This value lies inside the second fragment. -/
+def ValueInside := walk 6#u64
 
 end SymbolRunsCases

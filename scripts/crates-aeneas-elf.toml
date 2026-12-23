@@ -6,6 +6,8 @@
 "bald_layout_script_input_order.tree_order" = "fail"
 "alloc.slice.Slice.sort_by" = "fun s f => bald_par.sort.stable (fun a b => do let (o, _) ← coreopsfunctionFnMutFPairShared0TSharedTOrderingInst.call_mut f (a, b); ok o) s"
 "core.char.methods.Char.is_digit" = "fun c r => do let d ← core.char.methods.Char.to_digit c r; ok d.isSome"
+# The index of a merged section, which no theorem reads.
+"bald_parallel_write.SeededOnce" = "Option T"
 "core.slice.Slice.last" = "fun s => ok s.val.getLast?"
 "Shared0U64.Insts.CoreOpsBitBitAndU64U64.bitand" = "fun x y => ok (x &&& y)"
 "core.slice.SliceArray.as_flattened" = "fun s => if h : (s.val.flatMap (·.val)).length ≤ Std.Usize.max then ok (.from _ h) else fail .panic"
@@ -462,6 +464,15 @@ cases = "SectionStepCases"
 uses = ["layout-segments", "output-apply-types"]
 modules = { Straight = [], LoopRun = [], DynPlaceBits = [], SectionStep = ["placed_exactly", "placed_safely", "lazy_got_boundary", "lands_at_cursors"], LoadStart = ["opened"], LoadPlace = ["put"], LoadBody = ["section_run"], LoadLayout = ["laid"], LoadStage = ["layout"] }
 
+[layout-assign-symbols]
+roots = ["crate::section_sym_value", "crate::last_fragment", "crate::symbol_starts", "crate::_::count", "crate::_::take", "crate::_::of"]
+include = ["bald_input_types::_", "bald_elf_abi::_", "bald_elf_types::_", "bald_id::_", "bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::MergeFrag", "bald_layout_merge_types::MergeMapId", "bald_layout_merge_types::_::index", "bald_layout_merge_types::_::from_usize_unchecked", "bald_layout_merge_types::_::from_u32", "bald_layout_merge_types::FragMap", "bald_layout_placement::_", "bald_address_domains::_", "bald_performance_policy::_"]
+opaque = ["crate::discarded_section", "crate::unsupported_section_index", "bald_layout_placement::_::remap"]
+types = ["anyhow.Error", "bald_input_decompress.sections.Overrides", "bald_input_facts.section_sizes.SectionSizes", "bald_input_facts.symbol_features.SymbolFeatures", "bald_input_origin.Origin", "bald_input_relocations.lazy.LazyRelocations", "bald_input_relocations.RelaTables", "bald_input_storage.LinkStorage", "bald_section_class.SectionClass", "bald_section_class.features.NameFlags", "bald_section_class.features.SectionFeatures", "bald_layout_merge_types.SectionOrigin", "bald_output_section_bits.ScriptInputPolicy", "bald_output_section_bits.BackendMetadata", "bald_output_section_bits.HostedInputs", "bald_layout_merge_types.LazyFrags", "bald_merge_radix.PreparedOffsetMap"]
+functions = ["bald_layout_merge_types.FragMap.fragment_count", "bald_layout_merge_types.FragMap.first_fragment", "bald_layout_merge_types.FragMap.fragments", "bald_layout_merge_types.FragMap.map_offset", "bald_layout_placement.Deletions.remap", "unsupported_section_index", "discarded_section"]
+cases = "SymbolRunsCases"
+modules = { Straight = [], LoopRun = [], LoopRounds = [], SymbolValues = ["last_exact", "absolute", "placed", "merged"], SymbolRuns = ["count_exact", "starts_exact", "run_exact", "take_exact", "taken_in_order", "all_chunks"] }
+
 [input-cache-index]
 roots = ["crate::collect_rows", "crate::fill_rows", "crate::index_row", "crate::replace"]
 opaque = ["crate::find_place", "crate::add_place"]
@@ -602,11 +613,6 @@ roots = ["crate::keeps_seed"]
 include = ["bald_resolve_extract_queue::QueueEntry", "bald_resolve_extract_queue::_::definition_state", "bald_resolve_extract_queue::_::settled", "bald_resolve_extract_queue::_::target", "bald_resolve_lazy_table::EntryRef", "bald_resolve_lazy_table::Definition", "bald_resolve_lazy_table::LazyTable", "bald_resolve_lazy_table::LazyEntry", "bald_resolve_lazy_table::_::definition_state", "bald_resolve_lazy_table::_::regular_state", "bald_resolve_lazy_table::_::needs_provider", "bald_resolve_lazy_table::_::is_defined", "bald_resolve_lazy_table::_::load", "bald_resolve_lazy_table::_::decode", "bald_resolve_lazy_table::_::cmp", "bald_resolve_lazy_table::_::eq", "bald_resolve_lazy_table::_::ne", "bald_resolve_lazy_table::_::partial_cmp", "bald_resolve_lazy_table::_::order", "bald_resolve_scan_order::ScanOrder", "bald_resolve_scan_order::_::is_lld", "bald_resolve_lazy_providers::MemberIndex", "bald_resolve_lazy_providers::Metadata", "bald_resolve_lazy_providers::Provider", "bald_resolve_lazy_providers::_::clone", "bald_resolve_lazy_buffers::StatePair", "bald_resolve_lazy_buffers::NameOrdinal", "bald_resolve_lazy_buffers::Slots", "bald_resolve_lazy_buffers::_::index", "bald_resolve_lazy_buffers::_::key", "bald_resolve_lazy_buffers::_::state"]
 cases = "SeedNeedsCases"
 modules = { Straight = [], SeedNeeds = ["keeps_exact"] }
-
-[layout-assign-symbols]
-roots = ["crate::symbol_starts", "crate::_::count", "crate::_::take", "crate::_::of"]
-cases = "SymbolRunsCases"
-modules = { Straight = [], LoopRounds = [], SymbolRuns = ["count_exact", "starts_exact", "run_exact", "take_exact", "taken_in_order", "all_chunks"] }
 
 [dso-gnu-hash]
 roots = ["crate::_::find_hashed"]

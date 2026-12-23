@@ -569,7 +569,15 @@ The suite replaced 377 Kani harnesses:
   comes before `.bss`, nothing but `.bss` and other NOBITS sections follows `.bss`, and no
   section is both writable and executable. It is not proved that the order has these
   properties. The large-model sections `.lrodata` and `.ldata` come after `.bss`, so such
-  links are not covered. The theorem composes the calls; it does not translate the code between them.
+  links are not covered. Neither is a `.bss` input that is empty but aligned beyond its page. The theorem composes the calls; it does not translate the code between them.
+- [SymbolValues](../verification/aeneas/SymbolValues.lean): `section_sym_value` for 64-bit
+  files. An absolute symbol keeps its value. A symbol in a section that is copied whole moves
+  with that section, if no symbol of the link moves with deleted `.eh_frame` bytes. A symbol in a
+  merged section keeps its distance from the start of the entry that holds it, also if it
+  labels the end of the last entry. The fragment table is a parameter that meets
+  `Table`: its getters agree, and `map_offset` finds the right fragment through its index.
+  That is an [assumption](lean-linker-roadmap.md#stream-10-rust-equivalence) about Rust.
+  Not covered: weak undefined, COMMON and linker-defined symbols.
 - [LoadGroups](../verification/aeneas/LoadGroups.lean): without a script or placed
   sections, every allocated section is in exactly one LOAD. The LOADs keep the order of the
   sections, and their permissions are the union of what the sections need. File contents
