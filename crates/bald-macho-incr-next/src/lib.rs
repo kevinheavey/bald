@@ -190,6 +190,7 @@ pub fn next_state(
         .collect();
     IncrState {
         optional_dylibs: state.optional_dylibs().collect(),
+        left_out_dylibs: state.left_out_dylibs().map(str::to_owned).collect(),
         has_weak_exports: state.has_weak_exports,
         has_weak_dylib_exports: state.has_weak_dylib_exports,
         has_weak_rust_dylib_exports: state.has_weak_rust_dylib_exports,

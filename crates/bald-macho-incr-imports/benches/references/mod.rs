@@ -64,6 +64,7 @@ pub fn run() {
         let state = bald_test_support_par::par(|par| {
             IncrState {
                 optional_dylibs: vec![],
+                left_out_dylibs: Vec::new(),
                 uuid: [0; 16],
                 strings_used: 0,
                 object_bytes: 0,

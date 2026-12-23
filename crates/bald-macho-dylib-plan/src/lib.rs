@@ -302,6 +302,17 @@ pub fn fulfil_previous<'a>(
     }
 }
 
+/// The install names of `dylibs`, but for those linked only as another's
+/// public re-exports: such a one may have no file of its own, and the
+/// library that re-exports it answers for its names.
+pub fn named(dylibs: &[MachoDylib], uses: &[DylibUse]) -> Vec<String> {
+    let implicit = |dylib_use: &DylibUse| dylib_use.autolinked && dylib_use.reexport_parent.is_some();
+    (dylibs.iter().enumerate())
+        .filter(|&(index, _)| !uses.get(index).is_some_and(implicit))
+        .map(|(_, dylib)| dylib.install_name.clone())
+        .collect()
+}
+
 /// Drop the `unused` dylibs that are neither needed nor re-exported, of
 /// all of them (`-dead_strip_dylibs`) or else just the auto-linked ones,
 /// renumbering the ordinals of the rest. Apple `ld` keeps libSystem

@@ -31,6 +31,8 @@ pub struct IncrementalSource<'link> {
     pub has_weak_exports: bool,
     pub dead_strip: bool,
     pub optional_dylibs: Vec<u32>,
+    /// The install names of the dylibs dropped as unused.
+    pub left_out_dylibs: Vec<String>,
     pub has_weak_dylib_exports: bool,
     pub has_weak_rust_dylib_exports: bool,
     pub names: bald_macho_names::NameTable<'link>,

@@ -340,6 +340,8 @@ pub fn link<'link>(
         (unused.iter()).filter(|_| args.warn_unused_dylibs).map(|&index| dylibs[index].install_name.clone()).collect();
     bald_macho_dylib_plan::weaken_optional(&mut dylib_uses, dylib_imports(), &import_ordinal, &weak_imports);
     bald_macho_dylib_plan::fulfil_previous(&previous_dylibs, dylib_imports(), &import_ordinal, &names, &mut dylib_uses);
+    let planned: Vec<String> =
+        if opts.header.incremental { bald_macho_dylib_plan::named(&dylibs, &dylib_uses) } else { Vec::new() };
     let removed_weak = bald_macho_dylib_plan::strip(
         &unused,
         args.dead_strip_dylibs,
@@ -347,6 +349,8 @@ pub fn link<'link>(
         &mut dylib_uses,
         &mut import_ordinal,
     );
+    let left_out_dylibs =
+        (planned.into_iter()).filter(|name| dylibs.iter().all(|dylib| dylib.install_name != *name)).collect();
     // Preserve native overrides through a stripped public reexport. ld64.lld
     // does not announce newly generated LTO definitions through this path.
     let native_weak_overrides: FxHashSet<&[u8]> = removed_weak
@@ -744,6 +748,7 @@ pub fn link<'link>(
             weak_dylib_imports: imported_weak_defs,
             dead_strip: args.dead_strip,
             optional_dylibs,
+            left_out_dylibs,
             has_weak_dylib_exports,
             has_weak_rust_dylib_exports,
             names: std::mem::take(&mut names),

@@ -8,6 +8,7 @@ use bald_macho_incr_state::{
 fn states_round_trip_and_reject_truncation() {
     let mut state = IncrState {
         optional_dylibs: vec![1, 3],
+        left_out_dylibs: Vec::new(),
         uuid: [3; 16],
         strings_used: 0,
         object_bytes: 0,

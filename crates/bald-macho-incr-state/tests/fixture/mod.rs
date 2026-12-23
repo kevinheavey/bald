@@ -17,6 +17,7 @@ pub fn state(uuid: [u8; 16]) -> IncrState {
     IncrState {
         uuid,
         optional_dylibs: Vec::new(),
+        left_out_dylibs: Vec::new(),
         strings_used: 0,
         object_bytes: 0,
         has_weak_exports: false,

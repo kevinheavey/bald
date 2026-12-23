@@ -549,6 +549,42 @@ fn weak_copies_dead_in_the_image_follow_link_order() {
     }
 }
 
+/// A dylib dropped as unused (`-dead_strip_dylibs`) is still searched in
+/// command-line order by a fresh link. A patch knew only the loaded ones:
+/// it bound a new import to a later library that exports the name too.
+#[test]
+fn new_imports_prefer_an_earlier_dylib_the_link_left_out() {
+    let Some(t) = have_arm64_clang().then(Project::new) else { return };
+    t.compile("first", "arm64", ".text\n.globl _value\n_value: ret\n");
+    t.compile("second", "arm64", ".text\n.globl _value,_keep\n_value: ret\n_keep: ret\n");
+    for name in ["first", "second"] {
+        t.dylib(&format!("{name}.o"), &format!("lib{name}.dylib"), &format!("/test/{name}.dylib"));
+    }
+    for call in ["nop", "bl _value"] {
+        t.compile("anchor", "arm64", &format!(".text\n.globl _anchor\n_anchor: bl _keep\n{call}\nret\n"));
+        t.agrees(&["anchor.o", "-dead_strip_dylibs", "libfirst.dylib", "libsecond.dylib"], true);
+    }
+}
+
+/// A strong definition overriding a weak one of a dylib dropped as unused
+/// marks the image MH_WEAK_DEFINES, without which dyld does not coalesce the
+/// two. A patch asked only the loaded dylibs.
+#[test]
+fn definitions_can_override_a_weak_export_of_a_dylib_the_link_left_out() {
+    let Some(t) = have_arm64_clang().then(Project::new) else { return };
+    t.compile("weak", "arm64", ".text\n.globl _value\n.weak_definition _value\n_value: ret\n");
+    t.dylib("weak.o", "libweak.dylib", "/test/weak.dylib");
+    let args = ["anchor.o", "-dead_strip_dylibs", "libweak.dylib"];
+    for extra in ["", ".globl _value\n_value: ret\n", ".globl _value\n_value: ret\n.globl _more\n_more: ret\n"] {
+        t.compile("anchor", "arm64", &format!(".text\n.globl _anchor\n_anchor: ret\n{extra}"));
+        let log = success(t.link(&args, true, false)).stderr;
+        success(t.link(&args, true, true));
+        let weak_defines = |name: &str| std::fs::read(t.path().join(name)).unwrap()[25] & 0x80 != 0;
+        assert_eq!(weak_defines("fresh/out"), !extra.is_empty());
+        assert_eq!(weak_defines("out"), !extra.is_empty(), "{extra}: {}", String::from_utf8_lossy(&log));
+    }
+}
+
 /// A member whose last demanded definition moved elsewhere is no longer
 /// loaded, though it also declares a common some loose object declares: the
 /// proof that members stay loaded took the common for the member's own.

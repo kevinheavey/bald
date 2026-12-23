@@ -10,6 +10,9 @@ pub struct IncrState {
     /// Dylib ordinals made optional by their imports, rather than explicit
     /// weak-library options: a patch can make these required again.
     pub optional_dylibs: Vec<u32>,
+    /// The install names of the dylibs the full link dropped as unused
+    /// (`-dead_strip_dylibs`, auto-linked): a new reference may load one.
+    pub left_out_dylibs: Vec<String>,
     pub uuid: [u8; 16],
     /// How much of the string table holds names, before the zero padding
     /// a patch appends to; 0 when unknown.
@@ -156,7 +159,7 @@ pub struct AtomState {
     pub shared: bool,
 }
 
-const MAGIC: &[u8; 8] = b"BMOINCS4";
+const MAGIC: &[u8; 8] = b"BMOINCS5";
 /// A reference only dead-stripped atoms make, in an object's global refs.
 const DEAD_REF: u32 = 1 << 31;
 /// The XXH3-128 of everything before it ends the file.
@@ -172,7 +175,7 @@ const REF: usize = 4;
 const DEF: usize = 4;
 const IMPORT_REF: usize = 8;
 const WEAK_COPY: usize = 4;
-const TABLES: usize = 13;
+const TABLES: usize = 14;
 const LOCAL_SYMBOL_SLOT: usize = local_slots::WIDTH;
 const TABLE_WIDTHS: [usize; TABLES] = [
     SECTION,
@@ -187,6 +190,7 @@ const TABLE_WIDTHS: [usize; TABLES] = [
     WEAK_COPY,
     4,
     LOCAL_SYMBOL_SLOT,
+    8,
     selector_refs::WIDTH,
 ];
 /// A weak copy's entry: its global's index, with this bit if it is hidden.
@@ -366,6 +370,7 @@ impl IncrState {
             }
         }
         let local_symbols = self.local_symbol_slots.encoded();
+        let left_out: Vec<u8> = self.left_out_dylibs.iter().flat_map(|install| name(install)).collect();
         let optional: Vec<u8> = self.optional_dylibs.iter().flat_map(|ordinal| ordinal.to_le_bytes()).collect();
         let tables: [(&[u8], usize); TABLES] = [
             (&sections, self.sections.len()),
@@ -380,6 +385,7 @@ impl IncrState {
             (&weak_copies, weak_copies.len() / WEAK_COPY),
             (&optional, self.optional_dylibs.len()),
             (local_symbols, self.local_symbol_slots.len()),
+            (&left_out, self.left_out_dylibs.len()),
             (&selectors, selectors.len() / selector_refs::WIDTH),
         ];
         let mut out = Vec::with_capacity(
@@ -860,6 +866,11 @@ impl<'a> StateView<'a> {
     /// Dylibs automatically made optional by the full link.
     pub fn optional_dylibs(&self) -> impl Iterator<Item = u32> + '_ {
         (0..self.tables[10].1).map(|index| u32_at(self.record::<10>(index), 0))
+    }
+
+    /// The install names of the dylibs the full link dropped as unused.
+    pub fn left_out_dylibs(&self) -> impl Iterator<Item = &'a str> + '_ {
+        (0..self.tables[12].1).map(|index| self.name(self.record::<12>(index)))
     }
 
     /// Every import, sorted by name.
