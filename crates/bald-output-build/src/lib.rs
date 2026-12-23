@@ -68,9 +68,10 @@ pub struct JobLayout<'a, 'link> {
     /// `SectionLayout::linker_contents`: bytes the linker's own writers
     /// fill in sections that hold inputs too.
     pub linker_contents: &'a [(OutputSectionId, u64, u64)],
-    /// Script data that restarts GNU padding. LLD fills whole input gaps
-    /// before the late auxiliary writer overlays script bytes.
+    /// Script data that restarts no-op padding. LLD fills whole input gaps
+    /// with traps before the late auxiliary writer overlays script bytes.
     pub script_writes: &'a [bald_layout_script_types::ScriptWrite],
+    pub lld: bool,
     /// Build only these output sections' jobs (all when `None`).
     pub only: Option<&'a [bool]>,
 }
@@ -83,7 +84,8 @@ impl<'a, 'link> JobLayout<'a, 'link> {
             icf_folded: &layout.sections.icf_folded,
             deletions: &layout.relocations.deletions,
             linker_contents: &layout.sections.linker_contents,
-            script_writes: if layout.target.lld { &[] } else { &layout.script.script_writes },
+            script_writes: &layout.script.script_writes,
+            lld: layout.target.lld,
             only: None,
         }
     }

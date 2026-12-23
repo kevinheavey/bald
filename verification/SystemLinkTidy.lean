@@ -1,5 +1,6 @@
 import SystemLinkInput
 import SystemLinkRules
+import SystemLinkArmIndex
 
 /-! Assemblers for RISC-V and LoongArch leave work to the linker, because
 it may shorten code. This pass does that work for an object on its own,
@@ -184,6 +185,33 @@ def trim (c : Contribution) (cs : List (Cut × List Nat)) : Contribution :=
 
 def run (file : ObjectFile) : Result ObjectFile := label file.path do
   let m := file.machine
+  if m == .i386 then
+    -- An access to the GOT can name a register that holds the table or not.
+    let mark := fun (c : Contribution) (r : Reloc) =>
+      if (r.code == 3 || r.code == 43) && I386.absolute c.data r.offset then {r with code := r.code+I386.bare} else r
+    return {file with sections := file.sections.map fun c => {c with relocs := c.relocs.map (mark c)}}
+  if m == .arm then return Arm.close file
+  if m == .s390 then
+    let mark := fun (c : Contribution) (r : Reloc) =>
+      if r.code == 20 && S390.address c.data r.offset then {r with code := 19} else r
+    return {file with sections := file.sections.map fun c => {c with relocs := c.relocs.map (mark c)}}
+  if m == .m68k || m == .ppc32 || m == .sparc then
+    let caller := file.symbols.findIdx fun s => s.name == "__tls_get_addr"
+    let relocs ← file.sections.mapM fun c => c.relocs.mapM fun r => do
+      if m == .m68k && 7 ≤ r.code && r.code < 10 && file.symbols[r.symbol]!.name == "_GLOBAL_OFFSET_TABLE_" then
+        return {r with code := r.code+M68k.table}
+      if m == .ppc32 && Ppc32.longCall r.code && r.addend ≥ 0x8000 then
+        let own := file.symbols.findIdx fun s => s.kind == 3 && match s.location with
+          | .inside n => file.sections[n]!.name == ".got2"
+          | _ => false
+        require (own < file.symbols.size) s!"relocation type {r.code} in {c.name} counts from .got2, which has no symbol"
+        return {r with code := r.code+0x20000, less := some own}
+      if m == .ppc32 && Ppc32.pointed r.code then return {r with addend := 0}
+      if m == .sparc && Sparc.calls r.code then
+        require (caller < file.symbols.size) "a thread-local access calls __tls_get_addr, which is not a symbol of the file"
+        return {r with code := Sparc.call, symbol := caller, addend := 0}
+      return r
+    return {file with sections := file.sections.mapIdx fun i c => {c with relocs := relocs[i]!}}
   if m != .riscv && m != .loongarch then return file
   let work ← file.sections.mapM (cuts m)
   let mut sections := #[]

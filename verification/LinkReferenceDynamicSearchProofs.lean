@@ -1,11 +1,9 @@
 import LinkReferenceDynamicSearch
-import LinkReferenceDynamicCatchCompare
 import LinkReferenceDynamicCatchProofs
-import LinkReferenceDynamicRuntimeHandlerProofs
+import LinkReferenceDynamicSourceProofs
 
 namespace LinkReference.Dynamic.RuntimeCompare.Unwind.Search
 open Exceptions (Walk Actions Table)
-open Relr.Dynamic.Runtime (Call)
 
 theorem follows {b : ByteArray} {start last p fuel : Nat} {h : Actions} {fs : List Nat}
     (path : Walk b start last h p fs) (bound : fs.length ≤ fuel) :
@@ -72,7 +70,7 @@ theorem chain {a : Source} {t : Table} {root : Nat} (valid : a.Valid t)
   obtain ⟨h,fs,read,bound,path,good⟩ := actionChain valid live
   exact ⟨h,fs,read,follows path bound,path,good⟩
 
-variable {x : Subject} {b : ByteArray} {a : Source} {m : Correspondence}
+variable {a : Source}
 
 /-- A selected handler has a positive index, an in-bounds pad and
 a chain with no earlier match. If it has no type indirection, the
@@ -161,32 +159,5 @@ theorem userMatch {ds : List Rtti.Entry} {src dst : Name}
     cases value with
     | none => simp [matchesType,user,eq] at ok
     | some c => exact ⟨c,rfl,Rtti.converted eq⟩
-
-theorem placement (p : Agreement x b) (src : Name) (data : List Nat) (off : Nat) :
-    dispatch a data p.referenceTypes.nodes src off = dispatch a data p.otherTypes.nodes src off := by
-  have present := congrArg Option.isSome (sameConversion p src src)
-  simp only [Option.isSome_map] at present
-  have eq : matchesType p.referenceTypes.nodes src = matchesType p.otherTypes.nodes src := by
-    funext dst
-    have h := congrArg (Option.map Option.isSome) (sameConversion p src dst)
-    simp only [Option.map_map,Function.comp_def,Option.isSome_map] at h
-    unfold matchesType
-    rw [h]
-  unfold dispatch
-  rw [present,eq]
-
-/-- Independent loader histories and addresses lead to the same
-handler index and relative landing pad, or the same non-handler
-result. The shared input type indices have separately checked
-indirections in each image. -/
-theorem loaded (p : Agreement x b) (live : m ∈ p.ranges.hits) (input : sourceFor x m = some a)
-    (l : Schedule p.left) (r : Schedule p.right) (lc rc : List Call) (src : Name) (off : Nat) :
-    dispatch a (a.loaded m.first.frame.lsda (l.mem lc)) p.referenceTypes.nodes src off =
-    dispatch a (a.loaded m.second.frame.lsda (r.mem rc)) p.otherTypes.nodes src off := by
-  have same := p.same m live
-  simp only [Same,input] at same
-  obtain ⟨⟨t,_,valid⟩,left,right,_⟩ := same
-  rw [attachedData left valid l lc,attachedData right valid r rc]
-  exact placement p src a.data off
 
 end LinkReference.Dynamic.RuntimeCompare.Unwind.Search

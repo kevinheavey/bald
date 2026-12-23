@@ -151,7 +151,7 @@ open Control_bald_layout_assign_values
 /-- Identify the numeric constructor tags in the typed operands
 by the names printed in the corresponding control instructions. -/
 def constructors : Bool :=
-  ((Observe.read blocks 440).join.bind fun b => b.ops.head?) ==
+  ((Observe.read blocks 445).join.bind fun b => b.ops.head?) ==
     some (.assign "_292" "bald_resolve_types::Definition::LinkerDefined {  }") &&
   (fn_x32[0]?.join.bind fun b => b.ops.head?) ==
     some (.assign "_1" "bald_elf_types::Arch::X32 {  }")

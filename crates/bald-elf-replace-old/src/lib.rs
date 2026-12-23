@@ -1,5 +1,5 @@
 pub mod archive_answer;
-use bald_elf_archive_patch::{archive_blob, member_unchanged, regular_members};
+use bald_elf_archive_patch::{archive_blob, is_archive, is_thin, member_unchanged, regular_members};
 use bald_elf_archive_units::AllRecordedKeys;
 use bald_elf_replace_budget::{fewer, loose, rustc, sooner};
 use bald_elf_replace_elf::{SYMBOL_SIZE, Symbol, span, string, symbol_tables};
@@ -606,7 +606,7 @@ pub fn changed_objects<'a, 'l>(
     let loose_object =
         |par: &bald_par::Par, input: &ChangedInput, added: &[String]| -> Option<Result<Input<'a>, String>> {
             let bytes: &'static [u8] = input.data;
-            let key = (!bytes.starts_with(b"!<arch>\n")).then(|| stable(&input.cache_path))?;
+            let key = (!is_archive(bytes)).then(|| stable(&input.cache_path))?;
             let old = match state.and_then(|s| from_state(s, &key)) {
                 Some(old) => changed(par, old, image, loaded, &key),
                 None if added.contains(&input.cache_path) => Ok(Old::default()),
@@ -619,7 +619,7 @@ pub fn changed_objects<'a, 'l>(
     // Use the same admission bounds and recover its old placement on this thread.
     if let [input] = changes.files.as_slice()
         && changes.churn.is_none()
-        && !input.data.starts_with(b"!<arch>\n")
+        && !is_archive(input.data)
     {
         sooner(input.data.len(), image.elf.data.len(), || rustc(loaded))?;
         fewer(1, image.elf.data.len(), loaded)?;
@@ -700,7 +700,7 @@ pub fn changed_objects<'a, 'l>(
     let placed: Vec<usize> = par.iter(&told).filter(placed).map(|&(_, _, member)| member.len()).collect();
     sooner(loose(changes) + differing + placed.iter().sum::<usize>(), image.elf.data.len(), rustc)?;
     // Or more of them: before where each was is found.
-    let objects = changes.files.iter().filter(|input| !input.data.starts_with(b"!<arch>\n")).count();
+    let objects = changes.files.iter().filter(|input| !is_archive(input.data)).count();
     let members = proved.values().filter(|&&same| !same).count() + placed.len();
     fewer(objects + members, image.elf.data.len(), loaded)?;
     // A codegen unit rustc stopped making defines nothing now; one it
@@ -728,6 +728,16 @@ pub fn changed_objects<'a, 'l>(
         let bytes: &'static [u8] = input.data;
         if let Some(placed) = placed {
             found.push(placed?);
+            continue;
+        }
+        // A thin archive's members are files of their own, each told of here
+        // if it changed: rebuilding the archive changes nothing else while
+        // it names the same ones.
+        if is_thin(bytes) {
+            let recorded = loaded.index.get(input.cache_path.as_bytes()).map(|entry| entry.patch);
+            if recorded.is_none() || archive_blob(&input.cache_path, bytes, |_| true).as_deref() != recorded {
+                return Err("a thin archive's membership changed".into());
+            }
             continue;
         }
         // A membership-changing patch records a later population than the

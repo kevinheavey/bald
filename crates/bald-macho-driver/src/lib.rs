@@ -129,7 +129,7 @@ fn link_inner<'scope, 'link: 'scope>(
     let static_executable = macho_args.static_executable;
     let strip_debug = common.strip_debug || common.strip_all;
     let discard_locals = common.discard_locals || common.strip_all;
-    bald_macho_driver_ld64::validate_namespace(macho_args, shared)?;
+    bald_macho_driver_ld64::validate_namespace(macho_args)?;
     bald_macho_driver_ld64::validate_renames(macho_args, diagnostics)?;
     let rpaths = &bald_macho_driver_ld64::rpaths(diagnostics, macho_args, &common.rpath)[..];
     let executable = kind == OutputKind::Executable;
@@ -218,18 +218,10 @@ fn link_inner<'scope, 'link: 'scope>(
             }
             verdict => verdict,
         };
-        let retained_map = map_file.and_then(|_| bald_relink_artifact::load(par, input_context.cache_read()));
-        let verdict = match verdict {
-            ForeignVerdict::Null(plan) if map_file.is_some() && (retained_map.is_none() || plan.rename.is_some()) => {
-                ForeignVerdict::Full(bald_fast_relink_plan::FastRelinkMiss::MapNeedsRebuild)
-            }
-            ForeignVerdict::Changed(changes)
-                if map_file.is_some() && (retained_map.is_none() || changes.cache.rename.is_some()) =>
-            {
-                ForeignVerdict::Full(bald_fast_relink_plan::FastRelinkMiss::MapNeedsRebuild)
-            }
-            verdict => verdict,
-        };
+        let retained_map =
+            map_file.and_then(|map| bald_relink_artifact::map::load(par, input_context.cache_read(), map));
+        let map = map_file.map(|_| retained_map.is_some());
+        let verdict = bald_relink_artifact::judge_renames(input_context.cache_read(), verdict, map);
         if !matches!(verdict, ForeignVerdict::Full(_)) {
             timer.phase("relink-check");
         }
@@ -260,13 +252,9 @@ fn link_inner<'scope, 'link: 'scope>(
                     let (output, cache) = (output.to_owned(), cache.to_owned());
                     input_context.defer(move |par, _| bald_output_retain::retain(par, &output, &cache));
                 }
-                if let Some((map, bytes)) = map_file.zip(retained_map.as_deref()) {
-                    if plan.rename.is_none() {
-                        bald_relink_artifact::replay_unchanged(par, map, bytes, output_transaction)?;
-                    } else {
-                        let cache = input_context.cache_read();
-                        bald_relink_artifact::replay(par, cache, output, map, bytes, output_transaction)?;
-                    }
+                if let Some((map, retained)) = map_file.zip(retained_map) {
+                    let files = (output, map);
+                    bald_relink_artifact::map::replay(par, input_context, files, retained, true, output_transaction)?;
                 }
                 timer.phase("null-link");
                 settle(true);
@@ -274,6 +262,7 @@ fn link_inner<'scope, 'link: 'scope>(
             }
             #[cfg(unix)]
             ForeignVerdict::Changed(changes) if !macho_args.app_extension_safe => {
+                bald_relink_artifact::map::before_patch(input_context.cache_read());
                 let hidden_archives = if incremental && !macho_args.hidden_inputs.is_empty() {
                     bald_macho_driver_load::hidden_archives(input_context, &load_request)?
                 } else {
@@ -290,6 +279,8 @@ fn link_inner<'scope, 'link: 'scope>(
                     .chain(macho_args.literal_export_names().filter_map(|name| std::str::from_utf8(name).ok()))
                     .chain(macho_args.aliases.iter().map(|(real, _)| real.as_str()))
                     .collect();
+                let map = map_file.is_some();
+                let plain = || plain(par, input_context, cache_commit, output, output_transaction, &changes, map);
                 let patched = if let Some(why) = diagnostics_change(&changes, macho_args) {
                     Err(bald_relink_reason::Decline::proof(why))
                 } else if incremental
@@ -303,7 +294,7 @@ fn link_inner<'scope, 'link: 'scope>(
                         // A link not tried is still patched in place where the plain proof
                         // takes its edit, as a resting one is: rust-analyzer's waited.
                         Err(why) => {
-                            let plain = plain(par, input_context, cache_commit, output, output_transaction, &changes);
+                            let plain = plain();
                             timer.phase("patch-resting");
                             plain.map_err(|_| {
                                 bald_relink_reason::Decline::new(bald_relink_reason::Kind::Performance, why)
@@ -325,6 +316,7 @@ fn link_inner<'scope, 'link: 'scope>(
                                             keep_all_globals: !executable || macho_args.export_dynamic,
                                             weak_exports: false,
                                             binds_to_weak: false,
+                                            separate_literals: macho_args.separate_cstring_literals,
                                             data_const: false,
                                         },
                                         symbols: bald_macho_incr_linkedit::linkedit::SymbolOptions {
@@ -381,8 +373,7 @@ fn link_inner<'scope, 'link: 'scope>(
                         }
                     }
                 } else {
-                    plain(par, input_context, cache_commit, output, output_transaction, &changes)
-                        .map_err(bald_relink_reason::Decline::proof)
+                    plain().map_err(bald_relink_reason::Decline::proof)
                 };
                 if patched.as_ref().is_err_and(|r| r.kind == bald_relink_reason::Kind::Performance) {
                     bald_input_cache_state::veto_replan(input_context.cache_read());
@@ -402,15 +393,9 @@ fn link_inner<'scope, 'link: 'scope>(
                         if !relocatable {
                             ensure_executable(output)?;
                         }
-                        if let Some((map, bytes)) = map_file.zip(retained_map.as_deref()) {
-                            bald_relink_artifact::replay(
-                                par,
-                                input_context.cache_read(),
-                                output,
-                                map,
-                                bytes,
-                                output_transaction,
-                            )?;
+                        if let Some((map, retained)) = map_file.zip(retained_map) {
+                            let (files, transaction) = ((output, map), output_transaction);
+                            bald_relink_artifact::map::replay(par, input_context, files, retained, false, transaction)?;
                         }
                         for warning in &changes.cache.warnings {
                             diagnostics.replay_warning(warning);
@@ -465,7 +450,9 @@ fn link_inner<'scope, 'link: 'scope>(
         }
     })?;
     let output_subtype = macho_args.arch.map(|arch| arch.macho().1).or(target_subtype);
-    bald_macho_driver_ld64::check_x86_64_subtypes(&objects, target_cputype, output_subtype)?;
+    if !macho_args.allow_sub_type_mismatches {
+        bald_macho_driver_ld64::check_subtypes(&objects, target_cputype, output_subtype, relocatable)?;
+    }
     for (path, bytes) in &lto_objects {
         // Refuse an input alias before opening the side output for writing.
         if let Ok(existing) = std::fs::canonicalize(path) {
@@ -710,7 +697,8 @@ fn link_inner<'scope, 'link: 'scope>(
         || macho_args.oso_prefix.is_some()
         || !macho_args.why_live.is_empty() && macho_args.dead_strip;
     let order_file = bald_macho_driver_ld64::order_file(macho_args, target_cputype);
-    if order_file.as_deref().is_some_and(bald_macho_order_file::names_inputs) {
+    // -sub_library finds a dylib by its file's name.
+    if order_file.as_deref().is_some_and(bald_macho_order_file::names_inputs) || !macho_args.sub_reexports.is_empty() {
         bald_input_cache_state::veto_rename(input_context.cache_recorder());
     }
     if macho_args.objc_stubs_small && target_cputype == bald_macho_types::CPU_TYPE_X86_64 {
@@ -927,7 +915,7 @@ fn link_inner<'scope, 'link: 'scope>(
         patch.as_mut().map(|source| &mut source.unsigned_hashes),
     )?;
     if let Some(map) = map_file {
-        bald_relink_artifact::after_publish(par, input_context.cache_read(), output, map, output_transaction);
+        bald_relink_artifact::map::after_link(input_context, output, map, output_transaction);
     }
     if let Some(source) = patch {
         let direct =
@@ -963,8 +951,9 @@ fn plain(
     output: &std::path::Path,
     transaction: &bald_output_io::OutputTransaction,
     changes: &bald_fast_relink_plan::ForeignChanges,
+    map: bool,
 ) -> Result<(), String> {
-    let request = bald_macho_patch::patch::PatchRequest { context, cache, output, transaction };
+    let request = bald_macho_patch::patch::PatchRequest { context, cache, output, transaction, map };
     bald_macho_patch::incremental::keeping_state(par, &request, changes)
 }
 

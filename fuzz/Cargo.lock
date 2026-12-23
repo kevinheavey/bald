@@ -52,7 +52,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-aarch64-memtag"
-version = "17.0.0"
+version = "18.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -140,7 +140,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-args-build-elf",
@@ -192,7 +192,7 @@ version = "2.3.0"
 
 [[package]]
 name = "bald-args-build-elf"
-version = "32.0.0"
+version = "33.0.0"
 dependencies = [
  "anyhow",
  "bald-args-elf",
@@ -211,7 +211,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-coff-error-limit"
-version = "23.0.0"
+version = "24.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -237,7 +237,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-defsym-order"
-version = "31.0.0"
+version = "32.0.0"
 dependencies = [
  "anyhow",
  "bald-args-defsym-lex",
@@ -258,7 +258,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-diagnostics"
-version = "6.0.0"
+version = "6.1.0"
 dependencies = [
  "bald-demangle",
  "bald-env",
@@ -325,7 +325,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-incremental"
-version = "32.0.0"
+version = "33.0.0"
 dependencies = [
  "bald-args-common",
  "bald-args-state",
@@ -344,7 +344,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-lto"
-version = "31.0.0"
+version = "32.0.0"
 dependencies = [
  "anyhow",
  "bald-args-pe-compat",
@@ -357,7 +357,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-macho"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "anyhow",
  "bald-macho-types",
@@ -367,7 +367,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-native"
-version = "17.0.0"
+version = "18.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -393,6 +393,7 @@ dependencies = [
  "bald-script-decls",
  "bald-script-sections",
  "bald-script-sort-kind",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -412,18 +413,17 @@ dependencies = [
 
 [[package]]
 name = "bald-args-parse-a"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
- "bald-args-brackets",
  "bald-args-build-id",
  "bald-args-common",
  "bald-args-diagnostics",
  "bald-args-elf",
  "bald-args-macho",
- "bald-args-output-mode",
  "bald-args-parse-macho",
  "bald-args-pe-values",
+ "bald-args-plain",
  "bald-args-script",
  "bald-args-spelling",
  "bald-args-state",
@@ -433,17 +433,17 @@ dependencies = [
  "bald-args-values",
  "bald-driver-options",
  "bald-env",
+ "bald-error",
  "bald-layout-control",
  "bald-pool-policy",
 ]
 
 [[package]]
 name = "bald-args-parse-b"
-version = "21.0.0"
+version = "22.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-errata-types",
- "bald-args-brackets",
  "bald-args-common",
  "bald-args-diagnostics",
  "bald-args-elf",
@@ -469,7 +469,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-parse-c"
-version = "25.0.0"
+version = "26.0.0"
 dependencies = [
  "anyhow",
  "bald-args-build-id",
@@ -495,7 +495,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-parse-macho"
-version = "18.0.0"
+version = "19.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -516,7 +516,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-parse-pe"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-args-pe",
@@ -528,7 +528,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-parser"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-args-coff-error-limit",
@@ -577,7 +577,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe-compat"
-version = "33.0.0"
+version = "34.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -593,7 +593,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe-conflicts"
-version = "26.0.0"
+version = "27.0.0"
 dependencies = [
  "anyhow",
  "bald-args-state",
@@ -601,7 +601,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe-defaults"
-version = "32.0.0"
+version = "33.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -626,7 +626,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe-lld"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-args-coff-error-limit",
@@ -642,19 +642,21 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe-mingw"
-version = "32.0.0"
+version = "33.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-pe",
  "bald-args-state",
 ]
 
 [[package]]
 name = "bald-args-pe-options"
-version = "22.0.0"
+version = "23.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
  "bald-args-diagnostics",
+ "bald-args-output-mode",
  "bald-args-parse-c",
  "bald-args-pe",
  "bald-args-pe-compat",
@@ -686,6 +688,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-args-plain"
+version = "1.0.0"
+dependencies = [
+ "bald-args-brackets",
+ "bald-args-common",
+ "bald-args-elf",
+ "bald-args-macho",
+ "bald-args-output-mode",
+ "bald-args-spelling",
+ "bald-args-state",
+ "bald-args-threads",
+ "bald-args-values",
+]
+
+[[package]]
 name = "bald-args-remap"
 version = "14.0.0"
 dependencies = [
@@ -698,7 +715,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-script"
-version = "29.0.0"
+version = "30.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -749,7 +766,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-script-command"
-version = "26.0.0"
+version = "27.0.0"
 dependencies = [
  "anyhow",
  "bald-args-defsym-order",
@@ -787,7 +804,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-startup"
-version = "31.0.0"
+version = "32.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -798,7 +815,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-state"
-version = "34.0.0"
+version = "35.0.0"
 dependencies = [
  "anyhow",
  "bald-args-brackets",
@@ -839,7 +856,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-types"
-version = "32.0.0"
+version = "33.0.0"
 dependencies = [
  "bald-args-common",
  "bald-args-elf",
@@ -857,7 +874,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-values"
-version = "32.0.0"
+version = "33.0.0"
 dependencies = [
  "anyhow",
  "bald-args-defsym-lex",
@@ -1013,7 +1030,7 @@ dependencies = [
 
 [[package]]
 name = "bald-cache-path-policy"
-version = "21.0.0"
+version = "22.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -1062,7 +1079,7 @@ dependencies = [
 
 [[package]]
 name = "bald-call-graph-types"
-version = "1.0.0"
+version = "1.1.0"
 
 [[package]]
 name = "bald-chroot"
@@ -1104,7 +1121,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-ar",
@@ -1441,7 +1458,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-elf-archive-patch"
-version = "10.0.0"
+version = "10.1.0"
 dependencies = [
  "bald-ar",
  "bald-elf-archive-units",
@@ -1481,7 +1498,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-arm"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -1625,7 +1642,7 @@ version = "2.0.0"
 
 [[package]]
 name = "bald-elf-reloc-names"
-version = "3.1.0"
+version = "3.2.0"
 dependencies = [
  "bald-aarch64-pauth",
  "bald-elf-amdgpu",
@@ -1804,6 +1821,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-fast-relink-absent"
+version = "1.0.0"
+dependencies = [
+ "bald-input-file-name",
+ "bald-par",
+ "bald-rayon",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-fast-relink-cache"
 version = "8.0.0"
 dependencies = [
@@ -1811,6 +1838,7 @@ dependencies = [
  "bald-chroot",
  "bald-elf-archive-patch",
  "bald-elf-replace-spaced",
+ "bald-fast-relink-absent",
  "bald-fast-relink-inspect",
  "bald-fast-relink-plan",
  "bald-input-cache-format",
@@ -2207,7 +2235,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-merge-scan"
-version = "13.0.0"
+version = "13.1.0"
 dependencies = [
  "bald-input-cache-format",
 ]
@@ -3071,7 +3099,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-bin-names"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-pauth",
@@ -3170,7 +3198,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-empty"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-layout-merge-types",
@@ -3183,7 +3211,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-input-order"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -3216,7 +3244,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-types"
-version = "17.0.0"
+version = "18.0.0"
 dependencies = [
  "bald-eh-frame-policy",
  "bald-eh-frame-rewrite",
@@ -3264,7 +3292,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-types"
-version = "19.0.0"
+version = "20.0.0"
 dependencies = [
  "bald-aarch64-auth-relr",
  "bald-aarch64-errata-types",
@@ -3817,6 +3845,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-output-compare-policy"
+version = "2.0.0"
+dependencies = [
+ "bald-last-level-cache",
+ "bald-pool-topology",
+ "bald-rayon",
+]
+
+[[package]]
 name = "bald-output-digest"
 version = "3.1.0"
 dependencies = [
@@ -3881,6 +3918,51 @@ dependencies = [
 name = "bald-output-policy"
 version = "3.0.0"
 dependencies = [
+ "nix",
+]
+
+[[package]]
+name = "bald-output-populate"
+version = "4.0.0"
+dependencies = [
+ "bald-execution",
+ "bald-output-policy",
+ "bald-output-populate-write",
+ "bald-par",
+ "libc",
+ "loom",
+ "memmap2",
+ "nix",
+]
+
+[[package]]
+name = "bald-output-populate-write"
+version = "1.0.0"
+dependencies = [
+ "bald-memory-advice",
+ "libc",
+ "memmap2",
+ "windows-sys",
+]
+
+[[package]]
+name = "bald-output-prepopulate"
+version = "8.1.0"
+dependencies = [
+ "anyhow",
+ "bald-error",
+ "bald-execution",
+ "bald-large-folio-output",
+ "bald-memory-advice",
+ "bald-output-compare-policy",
+ "bald-output-io",
+ "bald-output-populate",
+ "bald-output-stage",
+ "bald-par",
+ "bald-pool-topology",
+ "bald-rayon",
+ "libc",
+ "memmap2",
  "nix",
 ]
 
@@ -4266,7 +4348,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-definition"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -4284,7 +4366,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-pe-definition-types"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "bald-pe-export-request",
  "bstr",
@@ -4292,7 +4374,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-export-request"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -4468,14 +4550,16 @@ dependencies = [
  "bald-atomic-write",
  "bald-binary-read",
  "bald-cache-output-identity",
+ "bald-fast-relink-plan",
+ "bald-input-cache-format",
  "bald-input-cache-io",
  "bald-input-cache-notes",
  "bald-input-cache-state",
  "bald-input-fingerprint",
  "bald-input-load",
  "bald-input-name",
- "bald-input-note",
  "bald-output-io",
+ "bald-output-stat",
  "bald-par",
  "bald-rayon",
 ]
@@ -4567,11 +4651,21 @@ dependencies = [
  "bald-input-file-name",
  "bald-native-argv",
  "bald-output-io",
+ "bald-output-prepopulate",
  "bald-par",
  "bald-rayon",
+ "bald-reproduce-archive",
  "bald-response",
  "bald-response-bytes",
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-reproduce-archive"
+version = "1.0.0"
+dependencies = [
+ "bald-output-prepopulate",
+ "bald-par",
 ]
 
 [[package]]
@@ -5027,8 +5121,9 @@ version = "2.0.0"
 
 [[package]]
 name = "bald-script-sections"
-version = "16.0.0"
+version = "16.1.0"
 dependencies = [
+ "bald-elf-types",
  "bald-id",
  "bald-input-origin",
  "bald-layout-script-loadaddr",
@@ -5161,7 +5256,7 @@ dependencies = [
 
 [[package]]
 name = "bald-section-hints"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
@@ -5404,7 +5499,7 @@ dependencies = [
 
 [[package]]
 name = "bald-version-script"
-version = "9.0.0"
+version = "9.1.0"
 dependencies = [
  "bald-byte-search",
  "bald-demangle",
@@ -5476,7 +5571,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-version-wildcards"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "bald-par",
  "bald-symbol-pattern",
@@ -5627,7 +5722,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-binary"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -5642,7 +5737,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-code-relocs"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-instructions",
@@ -5652,7 +5747,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-compress"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",
@@ -5664,7 +5759,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-const-expr"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",
@@ -5675,7 +5770,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-data-order"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "bald-wasm-binary",
  "hashbrown 0.15.5",
@@ -5683,7 +5778,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-definitions"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "bald-rayon",
  "bald-wasm-binary",
@@ -5693,7 +5788,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-dso"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-binary",
@@ -5784,6 +5879,7 @@ dependencies = [
  "bald-fast-relink-cache",
  "bald-fast-relink-commit",
  "bald-fast-relink-plan",
+ "bald-input-cache-format",
  "bald-input-cache-state",
  "bald-input-cache-store",
  "bald-input-load",
@@ -5913,7 +6009,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-global-order"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "bald-graph-components",
@@ -6044,7 +6140,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-import-identities"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "bald-wasm-binary",
  "bald-wasm-values",
@@ -6203,7 +6299,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-index-sections"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-binary-write",
  "bald-wasm-binary",
@@ -6214,7 +6310,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-input-relocs"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-binary",
@@ -6246,7 +6342,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-instructions"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-binary",
@@ -6407,7 +6503,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-object"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "bald-par",
@@ -6631,7 +6727,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-rec-types"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",
@@ -6774,7 +6870,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-replace-selection"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-input-name",
  "bald-wasm-object",
@@ -6971,7 +7067,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-stubs"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-wasm-object",
  "bald-wasm-values",
@@ -6994,7 +7090,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-type-check"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-rec-types",
@@ -7003,7 +7099,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-types"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",
@@ -7033,7 +7129,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-value-types"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",
@@ -7042,7 +7138,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-values"
-version = "7.1.0"
+version = "8.0.0"
 dependencies = [
  "bald-par",
  "bald-ragged-table",
@@ -7299,6 +7395,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
+name = "generator"
+version = "0.8.17"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9fea034181078c31c063a33da129bf8e36b8f9fbcf1441f5136e9c627a4c99a4"
+dependencies = [
+ "libc",
+ "log",
+ "windows-link 0.101.0",
+]
+
+[[package]]
 name = "getrandom"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7365,6 +7472,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "lazy_static"
+version = "1.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
+
+[[package]]
 name = "leb128fmt"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7391,6 +7504,34 @@ name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
+
+[[package]]
+name = "log"
+version = "0.4.35"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
+name = "loom"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f1611ddbf89dc6ae42cfbd51fc207836140130257646eab8d6d2fb16577db2d2"
+dependencies = [
+ "cfg-if",
+ "generator",
+ "scoped-tls",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "matchers"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d1525a2a28c7f4fa0fc98bb91ae755d1e2d1505079e05539e35bc876b5d65ae9"
+dependencies = [
+ "regex-automata",
+]
 
 [[package]]
 name = "memchr"
@@ -7429,10 +7570,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "nu-ansi-term"
+version = "0.50.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
+dependencies = [
+ "windows-sys",
+]
+
+[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
+
+[[package]]
+name = "pin-project-lite"
+version = "0.2.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "proc-macro2"
@@ -7457,6 +7613,23 @@ name = "r-efi"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
+
+[[package]]
+name = "regex-automata"
+version = "0.4.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "41d60ef07df457506a0a1a2073112eb4aae5733dbd2813c3da77d1b0fd441158"
+dependencies = [
+ "aho-corasick",
+ "memchr",
+ "regex-syntax",
+]
+
+[[package]]
+name = "regex-syntax"
+version = "0.8.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "rustc-demangle"
@@ -7491,6 +7664,12 @@ checksum = "a7c1c839d570d835527c9a5e4db7cb2198683a988cb9d7293fc8674e6bd58fc8"
 dependencies = [
  "twox-hash",
 ]
+
+[[package]]
+name = "scoped-tls"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1cf6437eb19a8f4a6cc0f7dca544973b0b78843adbfeb3683d1a94a0024a294"
 
 [[package]]
 name = "serde"
@@ -7546,10 +7725,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "sharded-slab"
+version = "0.1.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f40ca3c46823713e0d4209592e8d6e826aa57e928f09752619fc696c499637f6"
+dependencies = [
+ "lazy_static",
+]
+
+[[package]]
 name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
+
+[[package]]
+name = "smallvec"
+version = "1.16.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
 
 [[package]]
 name = "syn"
@@ -7576,6 +7770,63 @@ dependencies = [
 ]
 
 [[package]]
+name = "thread_local"
+version = "1.1.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1ad99c4c6d32803332c548b1af0540b357b3f5fc0be8f6c6bfe8b2e6ae784070"
+dependencies = [
+ "cfg-if",
+]
+
+[[package]]
+name = "tracing"
+version = "0.1.45"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9261c4c33832b1ab2d4467efefbcb48b616461db0bc85dbbb398ef8058d71e77"
+dependencies = [
+ "pin-project-lite",
+ "tracing-core",
+]
+
+[[package]]
+name = "tracing-core"
+version = "0.1.37"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
+dependencies = [
+ "valuable",
+]
+
+[[package]]
+name = "tracing-log"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ee855f1f400bd0e5c02d150ae5de3840039a3f54b025156404e34c23c03f47c3"
+dependencies = [
+ "log",
+ "once_cell",
+ "tracing-core",
+]
+
+[[package]]
+name = "tracing-subscriber"
+version = "0.3.24"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9e98ad6ef3fc67ef03a0d0907ced80cb96de58862a9bcca4cb7b97405178c213"
+dependencies = [
+ "matchers",
+ "nu-ansi-term",
+ "once_cell",
+ "regex-automata",
+ "sharded-slab",
+ "smallvec",
+ "thread_local",
+ "tracing",
+ "tracing-core",
+ "tracing-log",
+]
+
+[[package]]
 name = "twox-hash"
 version = "2.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7592,6 +7843,12 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
+
+[[package]]
+name = "valuable"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
 name = "wasm-encoder"
@@ -7619,12 +7876,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
 
 [[package]]
+name = "windows-link"
+version = "0.101.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4"
+
+[[package]]
 name = "windows-sys"
 version = "0.61.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
 dependencies = [
- "windows-link",
+ "windows-link 0.2.1",
 ]
 
 [[package]]

@@ -55,20 +55,57 @@ def locate (os : List Dso) (s : Relr.Dynamic.Symbol) :
 
 def fields (j : Job) := (j.fixups.indirect.map Access.offset) ++ j.calls.map Reference.offset
 
-variable {j : Job} {b : ByteArray}
+/-- The program's own code: where it is, and the calls and loads through the PLT and GOT that
+its inputs ask for. It says nothing about how the files were made. -/
+class Caller (src : Source) (files : List Source) where
+  Op : Type
+  operands : List Op
+  locate : Dso → Fetch → Except String Nat
+  decode : Dso → Fetch → (base : Nat) → Op → Except String Binding
+  /-- The code's size and the position where it starts running. -/
+  entry : Except String (Nat × Nat)
+  /-- Whether the operand belongs to a call instruction of this position and size. -/
+  calls : (pc size : Nat) → Op → Bool
 
-def check (g : Group j b) (base : Nat) (op : Operand) : Except String Function := do
-  let e ← decode j g.main (fetch g.main g.main.mem) base op
+def atCall (pc size : Nat) : Operand → Bool
+  | .inl a => match a.operand with
+    | .call => size == 6 && a.offset == pc+2
+    | _ => false
+  | .inr r => size == 5 && r.offset == pc+1
+
+instance (j : Job) (b : ByteArray) : Caller (j.root b) j.libraries where
+  Op := Operand
+  operands := Compare.operands j
+  locate o code := callerAt j o code (fields j)
+  decode o code base op := Compare.decode j o code base op
+  entry := do
+    let some (_,start) := j.startup | throw "expected a PIE entry point"
+    let some p := j.pieces.find? (·.label == ".text") | throw "missing caller"
+    return (p.content.length,start)
+  calls := atCall
+
+variable {src : Source} {files : List Source} [c : Caller src files]
+
+def check (g : Loaded src files) (base : Nat) (op : c.Op) : Except String Function := do
+  let e ← c.decode g.main (fetch g.main g.main.mem) base op
   let scope := scopeOf g.objects
   let some s := search false scope e.sym | throw "missing function definition"
   need (decide (e.request ∈ g.main.rs ∧ resolve scope e.sym = some s.addr))
     "binding does not select this function"
   return (← locate g.objects s).val
 
-def observe (g : Group j b) : Except String (List Function) := do
-  need (!(operands j).isEmpty) "expected at least one imported function operand"
-  let base ← callerAt j g.main (fetch g.main g.main.mem) (fields j)
-  (operands j).mapM (check g base)
+def observe (g : Loaded src files) : Except String (List Function) := do
+  need (!c.operands.isEmpty) "expected at least one imported function operand"
+  let base ← c.locate g.main (fetch g.main g.main.mem)
+  c.operands.mapM (check g base)
+
+/-- Two programs, each with its own libraries and layout, whose calls and loads reach the same
+functions, with the same code. -/
+structure Twin {src dst : Source} {files others : List Source} [Caller src files] [Caller dst others]
+    (left : Loaded src files) (right : Loaded dst others) where
+  values : List Function
+  first : observe left = .ok values
+  second : observe right = .ok values
 
 structure Agreement (j : Job) (b : ByteArray) (libs : List InputFile)
     extends Independent j b libs where

@@ -1572,13 +1572,15 @@ fn common_placement_honors_input_section_flags() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
     let object = t.object("filtered-common.s", ".text\n.globl _start\n_start: ret\n.comm datum,8,8\n");
     for flags in ["SHF_WRITE", "SHF_ALLOC", "SHF_EXECINSTR", "!SHF_WRITE", "!SHF_ALLOC"] {
-        for args in [&[][..], &["-r", "-d"][..]] {
+        // Without a pattern that takes them, commons go to the flagged one.
+        let fallback = ".fallback : { BYTE(2); *(COMMON) }";
+        for (args, fallback) in [(&[][..], fallback), (&["-r", "-d"][..], fallback), (&[][..], "")] {
             let script = t.write(
                 "filtered-common.ld",
                 format!(
                     "SECTIONS {{ . = 0x400000; .text : {{ *(.text) }}\n\
                      .filtered : {{ BYTE(1); INPUT_SECTION_FLAGS({flags}) *(COMMON) }}\n\
-                     .fallback : {{ BYTE(2); *(COMMON) }} }}"
+                     {fallback} }}"
                 ),
             );
             let [expected, observed] = script_snapshots(ld, &script, &object, args, |output| {
@@ -1586,7 +1588,7 @@ fn common_placement_honors_input_section_flags() {
                     section_table(&output).into_iter().filter(|s| s.0 == ".filtered" || s.0 == ".fallback").collect();
                 observed
             });
-            assert_eq!(observed, expected, "{flags} {args:?}");
+            assert_eq!(observed, expected, "{flags} {args:?} {fallback}");
         }
     }
 }

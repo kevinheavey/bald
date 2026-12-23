@@ -274,6 +274,31 @@ fn map_substitutes_only_first_percent_and_empty_sysroot_preserves_absolute_paths
     }
 }
 
+/// Configure scripts search `ld --help` for an option before they use it, as
+/// Limine does for `--fix-cortex-a53-843419`.
+#[test]
+fn help_lists_further_options_that_both_drivers_accept() {
+    let help = printed("ld.lld", &["--help"]);
+    let (_, listed) = help.split_once("Other supported options:\n").unwrap();
+    let (listed, _) = listed.split_once("\n\n").unwrap();
+    let options: Vec<&str> = listed.split_whitespace().collect();
+    for wanted in ["--fix-cortex-a53-843419", "--orphan-handling=<value>", "--start-group"] {
+        assert!(options.contains(&wanted), "{wanted}");
+    }
+    for option in options {
+        let name = option.trim_end_matches("[=<value>]").trim_end_matches("=<value>");
+        let word = if option.contains('=') { format!("{name}=1") } else { name.to_string() };
+        for program in ["ld.lld", "ld.bfd"] {
+            // `1` is not a valid value of every option; only its name matters.
+            let Err(error) = crate::support::driver(program, [word.as_str(), "a.o"]) else { continue };
+            let error = error.to_string();
+            for refusal in ["unknown argument", "unknown flag", "unknown option", "unrecognized", "not implemented"] {
+                assert!(!error.contains(refusal), "{program} {word}: {error}");
+            }
+        }
+    }
+}
+
 #[test]
 fn lld_reports_active_output_conflicts_in_driver_order_with_the_winning_limit() {
     for program in ["ld.lld", "bald"] {

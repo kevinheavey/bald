@@ -58,7 +58,7 @@ pub fn preflight<'s>(
     let roots = changes
         .files
         .iter()
-        .filter(|input| !input.data.starts_with(b"!<arch>\n"))
+        .filter(|input| !bald_elf_archive_patch::is_archive(input.data))
         .map(|input| {
             Ok(Changed {
                 key: stable(&input.cache_path),

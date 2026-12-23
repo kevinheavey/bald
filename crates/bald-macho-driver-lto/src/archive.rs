@@ -1,4 +1,5 @@
-//! Only interleaved native/IR links replay eager reads beside lazy registration.
+//! Members native and IR inputs select together, as eager reads replay
+//! beside lazy registration.
 use anyhow::Result;
 use bald_llvm_lto::Session;
 use bald_macho_driver_archive::{lto::Symbols, ordered};
@@ -39,6 +40,8 @@ pub fn eager(state: &LoadedState<'_>, names: &mut NameTable<'_>, lto: &Session) 
     Ok(eager)
 }
 
+/// For each member that loads, the index of the name that asked for it, or
+/// `usize::MAX` for a forced one.
 pub fn select(
     symbols: &[Symbols],
     positions: &[((usize, usize), usize)],
@@ -47,7 +50,7 @@ pub fn select(
     eager: &[Eager],
     roots: &[NameId],
     count: usize,
-) -> Result<Vec<bool>> {
+) -> Result<Vec<Option<usize>>> {
     let objects: Vec<_> = eager
         .iter()
         .map(|(_, symbols)| {
@@ -81,11 +84,11 @@ pub fn select(
     order.sort_by_key(|&((position, lazy), _)| (position.0, lazy, position.1));
     let order: Vec<_> = order.into_iter().map(|(_, index)| index).collect();
     let roots: Vec<_> = roots.iter().map(|name| name.index()).collect();
-    let mut selected = vec![false; symbols.len()];
+    let mut selected = vec![None; symbols.len()];
     ordered::extract(
         ordered::Inputs { objects: &objects, members: &members, order: &order, definers: &definers, forced: &forced },
         &roots,
-        |member, _| selected[member] = true,
+        |member, reason| selected[member] = Some(reason),
     )?;
     Ok(selected)
 }

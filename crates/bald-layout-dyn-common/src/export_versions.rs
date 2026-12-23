@@ -49,9 +49,7 @@ pub fn lookup_export(
         let (version, false) = version? else { return None };
         // The cheap tests first: most library keys name a version the script
         // does not declare, or a base nothing defines.
-        if !script.nodes().iter().any(|node| node.name().is_some_and(|bound| bound == version)) {
-            return None;
-        }
+        script.node_named(version)?;
         let id = resolution.lookup_idx(base)?;
         if !dsos.iter().any(|dso| dso.definition(name).is_some()) {
             return None;

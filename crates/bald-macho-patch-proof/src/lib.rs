@@ -63,6 +63,8 @@ pub struct Patch<'input> {
     /// Inputs renamed by path, and archive members as `archive(member)`:
     /// incremental state also records their names.
     pub renamed: (NamePairs, NamePairs),
+    /// Whether a literal nothing live uses changed: a link map lists it.
+    pub literals: bool,
 }
 
 /// Prove a patch that uses the old output coordinates directly.
@@ -145,13 +147,22 @@ fn prove_with<'link, T>(
     // Debug-map object names to rewrite: archive members rustc renamed,
     // as `archive(member)` under the archive's old path.
     let mut member_renames = Vec::new();
+    let mut literals = false;
     for changed in &changes.files {
         let original = previous.get(changed.path.as_str()).copied().unwrap_or(&changed.path);
         let index = (saved.snapshot().files.iter())
             .position(|file| file.path == original)
             .ok_or_else(|| String::from("a changed input is not an object or archive the snapshot recorded"))?;
         let record = saved.edit(index);
-        patch_file(par, context, record, changed, &mut pages, &mut member_renames, retain_member_hashes)?;
+        patch_file(
+            par,
+            context,
+            record,
+            changed,
+            &mut pages,
+            (&mut member_renames, &mut literals),
+            retain_member_hashes,
+        )?;
     }
     let snapshot = trial.take().expect("proof still recoverable").pass();
     if !renamed.is_empty() || !member_renames.is_empty() {
@@ -180,6 +191,7 @@ fn prove_with<'link, T>(
         code_limit: image.code_limit,
         zeros,
         renamed: (renamed, member_renames),
+        literals,
     };
     Ok(Plan { patch, prepared })
 }
@@ -189,7 +201,7 @@ fn patch_file<'link>(
     mut record: Edit<'_, FileRecord>,
     changed: &ChangedInput,
     pages: &mut Pages<'_, 'link>,
-    member_renames: &mut Vec<(String, String)>,
+    (member_renames, literals): (&mut Vec<(String, String)>, &mut bool),
     retain_member_hashes: bool,
 ) -> Result<(), String> {
     if !record.archive {
@@ -198,7 +210,7 @@ fn patch_file<'link>(
             return Err("a changed object has no record".into());
         }
         let member = members.next().expect("one member");
-        return patch_member(member, &changed.path, changed.data, changed.content_hash, pages);
+        return patch_member(member, &changed.path, changed.data, changed.content_hash, pages, literals);
     }
     if !changed.data.starts_with(bald_ar::ARCHIVE_MAGIC) {
         return Err("a changed archive is no longer an archive".into());
@@ -240,7 +252,7 @@ fn patch_file<'link>(
             member_renames.push((format!("{path}({})", recorded.name), format!("{path}({now})")));
             recorded.rename(now);
         }
-        patch_member(recorded, member.name, member.data, content, pages)?;
+        patch_member(recorded, member.name, member.data, content, pages, literals)?;
     }
     Ok(())
 }
@@ -251,6 +263,7 @@ fn patch_member<'input>(
     data: &'input [u8],
     content: u64,
     pages: &mut Pages<'_, 'input>,
+    literals: &mut bool,
 ) -> Result<(), String> {
     // Zero is unknown, never an equality proof, including two successive
     // ordinary archive patches whose large members were not hashed.
@@ -270,7 +283,7 @@ fn patch_member<'input>(
         Ok(object) => {
             let parsed = bald_macho_input::parse_bytes(name.to_owned(), data)
                 .map_err(|_| String::from("a changed object does not parse"))?;
-            patch_object(object, &parsed, pages)?;
+            patch_object(object, &parsed, pages, literals)?;
         }
     }
     record.set_content(content);
@@ -281,6 +294,7 @@ fn patch_object<'input>(
     mut record: Edit<'_, ObjectRecord>,
     object: &MachoObject<'input>,
     pages: &mut Pages<'_, 'input>,
+    literals: &mut bool,
 ) -> Result<(), String> {
     let Some(recorded) = record.structure.filter(|_| supported(object)) else {
         return Err("a changed object is of a kind a patch cannot rewrite".into());
@@ -295,6 +309,7 @@ fn patch_object<'input>(
         if now != 0 && now == recorded.content {
             continue;
         }
+        *literals |= matches!(section.sect_type(), 2..=5 | 0xe);
         // These inputs feed generated tables even when they have no placed
         // atoms: compact unwind is consumed, frames may be pruned, and all
         // but the first Objective-C image-info record are coalesced away.

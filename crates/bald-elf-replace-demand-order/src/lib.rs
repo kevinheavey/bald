@@ -152,12 +152,27 @@ pub fn unchanged(
         return Err("the edit changes what it asks of an input a patch has placed".into());
     }
     let ordered = ordered(image, |section| section.offset);
-    if differing.is_empty() || ordered.is_empty() {
-        return Ok(());
-    }
     let defines = |entry: &bald_input_cache_format::EntryView<'_>| {
         entry.meta.iter().any(|m| m.flags & 1 << 20 != 0 && differing.contains(&(m.len, m.h, m.c)))
     };
+    // `--warn-backrefs` names the object whose reference extracts an input,
+    // which can now be another, or one after the archive.
+    if !differing.is_empty() && shelf.context.diagnostics.is_some_and(|diagnostics| diagnostics.warns_backrefs()) {
+        let on_demand = |path: &[u8]| std::str::from_utf8(path).is_ok_and(|path| !eager.contains_key(&stable(path)));
+        let defines_now = |c: &Changed<'_>| {
+            let globals = c.object.symbols.iter().enumerate();
+            let mut defined = globals.filter(|(_, symbol)| symbol.binding() != STB_LOCAL && symbol.in_section());
+            defined.any(|(i, _)| differing.contains(&key(c.object.symbol_name(i))))
+        };
+        if par.iter(&recorded).any(|&(path, entry)| defines(entry) && on_demand(path))
+            || changed.iter().any(|c| on_demand(c.key.as_bytes()) && defines_now(c))
+        {
+            return Err("the edit changes what it asks of an input --warn-backrefs reports on".into());
+        }
+    }
+    if differing.is_empty() || ordered.is_empty() {
+        return Ok(());
+    }
     // An input whose record does not say where it is may be anywhere. One
     // the command line names outright loads where it is named, whatever
     // asks for what it defines.

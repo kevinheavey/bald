@@ -3311,3 +3311,77 @@ fn debug_only_edits_leave_an_incremental_link_null() {
     assert!(std::fs::read(&out).unwrap() == before, "{stats}");
     check_stdout(&out, "122\n");
 }
+
+/// `-l` finding an archive that is also given by path names it again, and
+/// `-all_load` loads it once. Renamed, the direct one is an archive of its
+/// own, and one renamed to it is not.
+#[test]
+fn renames_that_join_or_part_archives_do_not_null_link() {
+    let Some(p) = Project::new() else { return };
+    let main = p.object("main.c", "int n; int main(void) { return n; }\n");
+    let init = p.object("i.c", "extern int n; __attribute__((constructor)) static void once(void) { n++; }\n");
+    let (z, q) = (p.archive("libz.a", &[&init]), p.t.path("libq.a"));
+    std::fs::copy(&z, &q).unwrap();
+    let search = os(format!("-L{}", z.parent().unwrap().display()).as_ref());
+    let args = [search.as_os_str(), "-lz".as_ref(), "-all_load".as_ref()];
+    for (first, second) in [(&z, &q), (&q, &z)] {
+        cached_agrees(&p, &args, &[&main, first]);
+        assert!(cached_agrees(&p, &args, &[&main, first]).contains("null-link"));
+        assert!(!cached_agrees(&p, &args, &[&main, second]).contains("null-link"));
+    }
+}
+
+/// `-sub_library` re-exports the dylib whose file has its name.
+#[test]
+fn renamed_sub_libraries_do_not_null_link() {
+    let Some(Moved { p, main, f1, other, .. }) = Moved::new() else { return };
+    let dir = |name: &str| p.t.path(name);
+    let [one, two] = ["a/libe.dylib", "a/libx.dylib"].map(dir);
+    search_dylib(&p, &one, "/z/one.dylib", &[&f1], &[]);
+    search_dylib(&p, &two, "/z/two.dylib", &[&other], &[]);
+    let swapped = ["b/libx.dylib", "b/libe.dylib"].map(dir);
+    std::fs::create_dir_all(dir("b")).unwrap();
+    std::fs::copy(&one, &swapped[0]).unwrap();
+    std::fs::copy(&two, &swapped[1]).unwrap();
+    let args = ["-dylib", "-install_name", "/z/all.dylib", "-sub_library", "libe"].map(std::ffi::OsStr::new);
+    cached_agrees(&p, &args, &[&main, &one, &two]);
+    assert!(cached_agrees(&p, &args, &[&main, &one, &two]).contains("null-link"));
+    assert!(!cached_agrees(&p, &args, &[&main, &swapped[0], &swapped[1]]).contains("null-link"));
+}
+
+/// A patched link writes the last link's map again, so it takes no edit the
+/// map would show: a member rustc renamed, or a dead literal's new text.
+#[test]
+fn patches_leave_no_stale_names_in_the_link_map() {
+    let Some(p) = Project::new() else { return };
+    let main = p.object("main.c", CALL_F);
+    let map = p.t.path("app.map");
+    let args = ["-dead_strip".as_ref(), "-map".as_ref(), map.as_os_str()];
+    let step = |unit: &str, by: u32, text: &str| {
+        let name = format!("foo-1f2e.02d829b2u57j508eutiwnebzm.{unit}.rcgu.o");
+        let source = format!(
+            "int f(int x) {{ return x + {by}; }}\nint puts(const char *);\nvoid dead(void) {{ puts(\"{text}\"); }}\n"
+        );
+        let member = renamed_object(&p, &name, "f.c", &source);
+        let lib = p.archive("libf.rlib", &[&member]);
+        let stats = cached_agrees(&p, &args, &[&main, &lib]);
+        // The scratch link wrote the map last: link once more from the cache.
+        let fresh = std::fs::read_to_string(&map).unwrap();
+        assert!(cached_agrees_map(&p, &args, &[&main, &lib]) == fresh, "a stale map:\n{stats}");
+        assert!(fresh.contains(unit) && fresh.contains(text), "{fresh}");
+        stats
+    };
+    step("0ei4v51", 3, "hello");
+    assert!(step("0ei4v51", 4, "hello").contains("patch-link"));
+    assert!(!step("0ei4v51", 4, "world").contains("patch-link"));
+    assert!(!step("1ab4v52", 5, "world").contains("patch-link"));
+}
+
+/// The map a link through the cache leaves, its output's own path aside.
+fn cached_agrees_map(p: &Project, extra: &[&std::ffi::OsStr], inputs: &[&Path]) -> String {
+    let out = p.t.path("cached").join("app");
+    let mut command = p.app_command(&["--no-fork", "--stats"], None, &out, inputs);
+    link_stats(command.args(extra), Some(p.t.path("relink-cache")), "bald");
+    let map = std::fs::read_to_string(extra.last().unwrap()).unwrap();
+    map.replace(&*out.to_string_lossy(), &p.t.path("scratch").join("app").to_string_lossy())
+}

@@ -107,14 +107,14 @@ impl ScheduledMembers {
         let member = (archive, offset);
         if !self.pulled.insert(member) {
             if !state.is_defined(name) {
-                self.claim_or_retry(state, name, member, &mut retry, schedule);
+                self.claim_or_retry(state, name, member, (event, pass), &mut retry, schedule);
             }
             return Ok(true);
         }
         let symbols = load(member, &name, &state.frontier(&self.pending, event).with_pass(pass))?;
         state.add_definitions(symbols.defined().iter().copied())?;
         if !state.is_defined(name) {
-            self.claim_or_retry(state, name, member, &mut retry, schedule);
+            self.claim_or_retry(state, name, member, (event, pass), &mut retry, schedule);
         }
         for &id in symbols.undefined() {
             if state.reference(id)?
@@ -137,11 +137,15 @@ impl ScheduledMembers {
         state: &mut IdState,
         name: usize,
         member: Member,
+        (event, pass): (u64, usize),
         retry: &mut impl FnMut(usize, Member) -> Option<Member>,
         schedule: &mut impl FnMut(Member, usize) -> u64,
     ) {
         if let Some(next) = retry(name, member) {
-            self.queue.push(Reverse(((schedule(next, name), 0, next.0, next.1, name), false)));
+            let next_event = schedule(next, name);
+            let next_pass =
+                if next_event == event && next.0 == member.0 { pass + usize::from(next.1 < member.1) } else { 0 };
+            self.queue.push(Reverse(((next_event, next_pass, next.0, next.1, name), false)));
         } else {
             state.claim(name);
         }

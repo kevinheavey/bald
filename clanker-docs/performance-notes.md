@@ -8950,9 +8950,39 @@ than a full link:
 No other Mach-O, PE or Wasm shape grew faster than about four times for four
 times the input, and none lost to LLD.
 
-Left alone: with `--no-fork` the cache omits the hashes of inputs over a
-size limit, so a link with a map and such an input never reuses its output.
-Maps over 64 MB are never reused either.
+### Reusing a link with a large map
+
+A link whose map was over 64 MB was never reused, nor one whose cache left
+out the hash of an input (with `--no-fork`, and always for Wasm, inputs over
+4 MB). ELF, Mach-O and Wasm links now share one record
+(`bald_relink_artifact::map`). It names the recording's generation instead
+of a hash of every input, and a map over the limit by its file's identity
+instead of a copy. Such a map is reused where it is, with a new time, if
+nothing has touched it; if something has, the link is a full one.
+
+| Unchanged relink with a map | Map | Before (ms) | After (ms) |
+|---|---:|---:|---:|
+| Clang release | 113 MB | 176 | 13 |
+| Firefox release | 210 MB | 322 | 16 |
+| Godot debug | 224 MB | 765 | 51 |
+| Godot debug, `--no-fork` | 224 MB | 1,310 | 51 |
+| Clang debug | 788 MB | 3,150 | 170 |
+| Mach-O, 200,000 functions | 87 MB | 609 | 9 |
+| Wasm, 100,000 functions | 89 MB | 431 | 7 |
+| Wasm, 10,000 functions | 8 MB | 43 | 11 |
+
+A one-instruction edit of the Mach-O link is now patched: 622 to 45 ms.
+First links are level. What is left is hashing the output, which the record
+also names: a patch that dies before it records its map must not leave the
+old map standing for the new output.
+
+PE links already proved large maps in place with their other side outputs
+(90 MB: 17 ms). With `--no-fork` they still save the payload again each
+time (167 ms), and an unchanged relink does not renew the times of a PE
+link's map or PDB, only the image's.
+
+To test reuse, build the reference link in another directory: moving the
+output aside and back changes its times, and every relink is then full.
 
 ## Options that still ran on one thread (i9-14900K, 2026-12-23)
 
@@ -9102,6 +9132,50 @@ used to rebuild the image twice on one thread. Medians in ms, ext4:
 **Benchmark.** `scripts/bench-elf-options.py` now times options, `-r` and GNU
 mode, which is how these had gone unnoticed. Its first run found the
 `--gdb-index` combination above.
+
+## A search for losses against Mold (i9-14900K, 2026-12-23)
+
+Bald in both modes and Mold 3.0 over the README programs: about 60 options,
+partial links, 1 to 8 threads, small links, relinking over an old output, and
+tmpfs. What lost, medians in ms:
+
+| link | before | now | Mold 3.0 |
+|---|---:|---:|---:|
+| ClickHouse release, `-r` | 54,163 | 2,125 | 7,247 |
+| Godot debug, `--repro` | 3,881 | 900 | 2,449 |
+| Clang release, `--repro` | 405 | 144 | 345 |
+
+Chrome x86-64 release with `-r` did not lose, but went from 2,281 to 1,879
+(Mold 3,053).
+
+- **Ordering `SHF_LINK_ORDER` sections** was quadratic in the number of their
+  outputs. A partial link has one for each section described, ClickHouse
+  hundreds of thousands: finding the distinct ones, a vector of counters for
+  each file and a pass over all files for each output took 52 s.
+- **`--repro`** read all inputs into memory, joined them on one thread and
+  wrote the result. The archive is now laid out from the files' sizes and each
+  input is read into its place (`bald-reproduce-archive`). A file that shrinks
+  meanwhile is reported and filled up with zeros.
+- **Compact relocations (CREL)** kept partial links' relocation rewrite on one
+  thread; they are decoded first now.
+
+**`--unique` on AArch64 did not finish.** Mold has no such option, but the
+sweep found Bald at it for 37 minutes on Firefox debug before it was stopped;
+now it takes 12 s, most of it five layout passes. The veneer planner had been
+written for a few outputs, and `--unique` gives every input its own: it
+searched a list of outputs for each branch, read all inputs for each output
+(for the boundary index, for each boundary query and to move the inputs), and
+compared each veneer group's output with all others. More than 16 outputs now
+get a sorted list of their inputs' starts from one pass. Ordinary links are
+byte-identical, as are 150 random ARM and AArch64 links of 20 to 60 outputs.
+
+**Left: GNU mode with many shared libraries.** Blender 360 against Mold's 266,
+libmergedlo 293 against 246, ClickHouse 806 against 776. Default mode takes 166,
+158 and 548. Of Blender's difference, 140 ms is archive selection: GNU ld's
+order is replayed once in full for each round of `--as-needed` libraries that
+activate, five walks of about 20 ms. Skipping a replay was unsound when tried
+(2026-12-22); starting it from the first input whose state changed has not been
+tried.
 
 ## Many ELF links at once (Ryzen 9 7950X3D, 2026-12-22)
 

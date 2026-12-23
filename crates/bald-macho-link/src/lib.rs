@@ -342,12 +342,14 @@ pub fn link<'link>(
     bald_macho_dylib_plan::fulfil_previous(&previous_dylibs, dylib_imports(), &import_ordinal, &names, &mut dylib_uses);
     let planned: Vec<String> =
         if opts.header.incremental { bald_macho_dylib_plan::named(&dylibs, &dylib_uses) } else { Vec::new() };
+    let mut left_out_exports = FxHashSet::default();
     let removed_weak = bald_macho_dylib_plan::strip(
         &unused,
         args.dead_strip_dylibs,
         &mut dylibs,
         &mut dylib_uses,
         &mut import_ordinal,
+        &mut left_out_exports,
     );
     let left_out_dylibs =
         (planned.into_iter()).filter(|name| dylibs.iter().all(|dylib| dylib.install_name != *name)).collect();
@@ -474,8 +476,12 @@ pub fn link<'link>(
         |out_secs: &mut [bald_macho_core::OutSec], placements: &bald_macho_core::MachoPlacements| -> Result<()> {
             let Some((section, reserve, arch)) = unwind_reserve else { return Ok(()) };
             // No entry lies further from the first than the whole image,
-            // aligned.
-            let span = (out_secs.iter()).map(|section| section.extent.allocated().saturating_add(1 << 16)).sum();
+            // aligned, by -sectalign too.
+            let sectalign = args.sectalign.iter().map(|&(.., align)| align).max().unwrap_or(0);
+            let span = (out_secs.iter()).fold(0u64, |span, section| {
+                let align = 1u64.checked_shl(section.align_pow2.max(sectalign).max(16)).unwrap_or(u64::MAX);
+                span.saturating_add(section.extent.allocated()).saturating_add(align)
+            });
             let inputs = bald_macho_unwind_bound::Inputs {
                 arch,
                 objects: &objects,
@@ -748,6 +754,7 @@ pub fn link<'link>(
             dead_strip: args.dead_strip,
             optional_dylibs,
             left_out_dylibs,
+            left_out_exports,
             has_weak_dylib_exports,
             has_weak_rust_dylib_exports,
             names: std::mem::take(&mut names),

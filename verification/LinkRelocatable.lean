@@ -161,6 +161,7 @@ def reserved (sect : Nat) : Bool := sect == 0 || sect ≥ 0x100000000
 def combine (names : Array String) (os : Array Object) : ResultOf Output := do
   let flags ← targetFlags os
   let some first := os[0]? | throw "no input files"
+  need (os.all (·.format == {})) "-r supports little-endian ELF64 only"
   let mut j : Joined := {}
   for (o,i) in os.toList.zipIdx do
     for (s,k) in o.sections.toList.zipIdx do
@@ -209,7 +210,7 @@ def combine (names : Array String) (os : Array Object) : ResultOf Output := do
         pure (w,(maps.getD i #[]).getD sig 0,ms)
       starts := starts.insert (i,k) (sections.getD x.out default).relocs.size
       sections := sections.modify x.out fun t => {t with relocs := t.relocs ++ relocs, order, group}
-  return ⟨⟨first.machine,flags,first.ident,sections ++ notes.toArray,symbols⟩,slots,maps,starts⟩
+  return ⟨⟨first.machine,flags,first.ident,sections ++ notes.toArray,symbols,{},false⟩,slots,maps,starts⟩
 
 /-! ## Meaning -/
 

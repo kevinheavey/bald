@@ -206,7 +206,7 @@ def select (l : Linkage) (gc lld : Bool) (kept : List Key) (pinned : Nat → Con
     for c in file.sections do
       if !candidate f c then continue
       if Frames.named c then
-        rows := rows.push (c.index,← (Frames.records c).mapError fun e => s!"{file.path}: {e}")
+        rows := rows.push (c.index,← (Frames.records c l.source.machine).mapError fun e => s!"{file.path}: {e}")
       else
         let x := base+c.index
         if implicit c || pinned f c then roots := x :: roots
@@ -243,7 +243,7 @@ def select (l : Linkage) (gc lld : Bool) (kept : List Key) (pinned : Nat → Con
         | _ => pure ()
       -- An empty section carries the label for the start of the table.
       let used := c.size == 0
-      let c := Frames.rebuild c rs fun x => alive.contains x.start
+      let c := Frames.rebuild c rs (fun x => alive.contains x.start) l.source.machine
       if used || c.size != 0 then out := out.push ⟨f,c⟩
   return out
 

@@ -1425,7 +1425,7 @@ cli() {
     local name
     local -a base=(CliGroups CliInfo CliQuote CliMode CliPolicy CliArgs CliHistory CliDriver CliChoice CliOffers CliSource CliDeferred CliSlots CliResponse
         CliMultiple CliBracketState)
-    local -a rust=(CliScan ElfMode CliWords CliFlavor CliHead CliInputs CliErrors CliUnresolved CliTable CliCommon CliQuoting CliInitial DriverOptionsTrie CliIndex
+    local -a rust=(CliScan ElfMode CliWords CliFlavor CliHead CliInputs CliErrors CliUnresolved CliCommon CliQuoting CliInitial DriverOptionsTrie CliIndex
         CliPrefix/{Types,FunsExternal,Funs} CliGnu/{Types,FunsExternal,Funs}
         CliArity/{TypesExternal,Types,FunsExternal,Funs} CliParser/{TypesExternal,Types,FunsExternal,Funs}
         CliGuard/{TypesExternal,Types,FunsExternal,Funs} CliConflict
@@ -1434,7 +1434,7 @@ cli() {
         CliTail/{TypesExternal,Types,FunsExternal,Funs} CliWorkers/{TypesExternal,Types,FunsExternal,Funs})
     local -a proofs=(CliScanRefines CliModeRefines CliInputsRefines CliText CliSlotRefines CliDeferredRefines
         CliDiagnostics CliSlotGrammar CliSwitchRefines
-        CliParserRefines CliPolicyRefines CliTableRefines CliBytesRefines CliWriterRefines
+        CliParserRefines CliPolicyRefines
         CliCursorRefines CliEmulationRefines CliByteBoundary CliNumericRefines CliCommonRefines
         CliPrefixRefines CliChoiceRefines CliReaderRefines CliGateRefines CliReservedRefines CliNamesRefines CliOfferRefines
         CliFilterRefines CliResolveRefines CliQuoteRefines
@@ -1618,7 +1618,7 @@ cli() {
     translate cli_quoting args-spelling --no-code-duplication \
         --start-from crate::scan::ResponseQuoting::parse --start-from crate::scan::ResponseQuoting::update
     translate cli_initial response --no-code-duplication --start-from crate::Quoting::initial
-    translate elf_mode args-parse-a --no-code-duplication --include bald_args_elf \
+    translate elf_mode args-plain --no-code-duplication --include bald_args_elf \
         --include bald_args_output_mode --include bald_args_spelling::link_mode \
         --include bald_args_state::operand --start-from crate::link_mode::route \
         --start-from bald_args_output_mode::OutputMode::resolve \
@@ -1672,10 +1672,6 @@ cli() {
         --start-from crate::ResolvedPolicy::no_undefined --dest-file "$out/cli_unresolved.llbc" \
         -- --locked -p bald-args-unresolved --lib --no-default-features
     extract cli_unresolved -impl-namespace
-    translate cli_table response-bytes --no-code-duplication --include core::mem::take \
-        --start-from crate::quoting::windows_step --start-from crate::quoting::WindowsWriter::byte \
-        --start-from crate::quoting::WindowsWriter::close --start-from crate::quoting::posix_byte \
-        --start-from crate::response_whitespace --start-from crate::quoting::posix_step
 
     # The translator leaves external declarations for values crossing this boundary.
     # Make them arbitrary parameters. Leave every translated function body untouched.

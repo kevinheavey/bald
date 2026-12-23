@@ -7,7 +7,7 @@ resolved lazy calls or changed application data. -/
 namespace LinkReference.Dynamic.Compare.Chain.Startup
 open Relr.Dynamic Relr.Elf
 
-variable {j : Job} {b : ByteArray} {g : Group j b} {o : Member g}
+variable {src : Source} {files : List Source} {g : Loaded src files} {o : Member g}
 
 /-- A static pointer or an address supplied by symbol resolution.
 Never interpret a lazy resolver trampoline as a constructor. -/

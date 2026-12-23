@@ -98,7 +98,7 @@ theorem admits (q : Tests) (exit : Exit) (ok : accepts exit) :
       exact ⟨j,by simp [successor,h]⟩
     | some d => simp only [successor]; cases arms.lookup (q.ask t) <;> exact ⟨_,rfl⟩
 
-theorem forward : (List.range 613).all (progress blocks data_fn_general accepts) = true := by
+theorem forward : (List.range 618).all (progress blocks data_fn_general accepts) = true := by
   decide +kernel
 
 theorem exists_trace (q : Tests) : ∃ xs, Trace compiled q.ask 0 xs := by

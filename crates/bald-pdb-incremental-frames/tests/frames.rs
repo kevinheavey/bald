@@ -53,7 +53,21 @@ fn a_modules_frames_change_and_the_others_stay() {
     let expected = [old[0], frame(0x1150, 3, 5), old[3]].concat();
     assert_eq!(run(&dbi(9), std::slice::from_ref(&new)).unwrap(), Some((9, expected)));
     assert!(run(&dbi(9), &[(new.0, "unknown".to_owned())]).is_err());
+    // Another module's code.
+    assert!(run(&dbi(9), &[(frame(0x1010, 3, 99), "program".to_owned())]).is_err());
     // Without the stream, there must be nothing to write.
     assert_eq!(run(&dbi(u16::MAX), &[]).unwrap(), None);
     assert!(run(&dbi(u16::MAX), std::slice::from_ref(&new)).is_err());
+}
+
+#[test]
+fn code_with_the_frames_of_two_functions_is_not_patched() {
+    let old = [frame(0x1100, 8, 1), frame(0x1100, 9, 1)].concat();
+    let mut headers = vec![0; 40];
+    headers[12..16].copy_from_slice(&0x1000u32.to_le_bytes());
+    let stream = |index| Ok(if index == 7 { headers.clone() } else { old.clone() });
+    let module = Module { frame_data: vec![(frame(0x1100, 7, 1), "program".to_owned())], ..Module::default() };
+    let names = FxHashMap::from_iter([("program", 5)]);
+    assert!(replace(&dbi(9), &[(1, &module)], &names, stream).is_err());
+    assert!(replace(&dbi(9), &[(0, &Module::default())], &names, stream).is_ok());
 }

@@ -1,3 +1,5 @@
+mod info;
+
 use anyhow::{Result, bail};
 use bald_args_build_elf::{ElfBuildStates, build_elf_args};
 use bald_args_diagnostics::Diagnostics;
@@ -122,7 +124,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
     // (LLD semantics unless invoked as `ld.bfd`) does not claim to be GNU ld.
     let elf_lld = lld && !matches!(driver, Driver::Mingw);
     let version = || {
-        bald_driver_options::info::version(program).unwrap_or_else(|| {
+        info::version(program).unwrap_or_else(|| {
             if program.is_some_and(names_lld_link_or_ld64) {
                 bald_args_gnu_defaults::lld_version::<false>()
             } else {
@@ -143,8 +145,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             return version();
         }
         if matches!(request, PrintRequest::Help | PrintRequest::DetailedHelp)
-            && let Some(help) =
-                bald_driver_options::info::help(program, selected_driver, matches!(request, PrintRequest::DetailedHelp))
+            && let Some(help) = info::help(program, selected_driver, matches!(request, PrintRequest::DetailedHelp))
         {
             return help;
         }

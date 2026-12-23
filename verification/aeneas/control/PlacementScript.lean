@@ -29,47 +29,50 @@ def reserve (method : String) (args : List Arg) := Rhs.call
   args
 
 /-- _125 and _126 are the reserves of the LOADs and of the other headers.
-A pass offers each its own request (_107, _95) and count (_306, _338),
-and a retry requests what that reserve returns. -/
+A pass offers each its own request (_107, _95) and count (_307, _339),
+and a retry requests what that reserve returns. The comparison with the last
+snapshot gets this pass's counters and the number of the round. -/
 def tests (t : Table) := writes t [
   (44,"_136",.construct "core::ops::range::Range<i32>" none [.int .i32 0,.int .i32 Mir.passes]),
-  (172,"_383",.binary .eq (.move "_384" .u64) (.move "_385" .u64)),
-  (177,"_393",.other "&_126"),
-  (177,"_394",.use (.copy "_95" .u64)),
-  (177,"_395",.use (.copy "_338" .u64)),
-  (177,"_392",reserve "covers" [.move "_393" .other,.move "_394" .u64,.move "_395" .u64]),
-  (185,"_407",.other "&_125"),
-  (185,"_408",.use (.copy "_107" .u64)),
-  (185,"_410",.use (.copy "_306" .usize)),
-  (185,"_409",.cast .u64 (.move "_410" .usize)),
-  (185,"_381",reserve "covers" [.move "_407" .other,.move "_408" .u64,.move "_409" .u64]),
-  (84,"_197",.use (.copy "_163" .u64)),
-  (85,"_200",.binary (.mul .panic) (.copy "_197" .u64) (.copy "_198" .u64)),
-  (85,"_196",.use (.move "_200" .u64)),
-  (85,"_201",.binary (.add .panic) (.copy "_194" .u64) (.copy "_196" .u64)),
-  (85,"_193",.use (.move "_201" .u64)),
-  (369,"_607",.use (.copy "_157" .u64)),
-  (369,"_608",.use (.copy "_163" .u64)),
-  (369,"_606",.call "core::cmp::impls::{impl core::cmp::Ord for u64}::min"
-    [.move "_607" .u64,.move "_608" .u64]),
-  (370,"_603",.call "core::option::{core::option::Option<T>}::map_or"
-    [.move "_604" .other,.move "_606" .u64,.move "_609" .other]),
-  (371,"_610",.use (.copy "_193" .u64)),
-  (371,"_601",.construct "bald_layout_script_order::Plan" none [
-    .move "_602" .other,.move "_603" .u64,.move "_610" .u64,.move "_611" .u64,.move "_612" .u64,
-    .move "_613" .other,.move "_614" .other,.move "_615" .other,.move "_616" .other,
-    .move "_617" .other,.move "_618" .other,.move "_619" .other,.move "_620" .other]),
-  (451,"_630",.other "&two-phase-mut _126"),
-  (451,"_631",.use (.copy "_95" .u64)),
-  (451,"_632",.use (.copy "_338" .u64)),
-  (451,"_629",reserve "next" [.move "_630" .other,.move "_631" .u64,.move "_632" .u64]),
-  (452,"_95",.use (.move "_629" .u64)),
-  (452,"_634",.other "&two-phase-mut _125"),
-  (452,"_635",.use (.copy "_107" .u64)),
-  (452,"_637",.use (.copy "_306" .usize)),
-  (452,"_636",.cast .u64 (.move "_637" .usize)),
-  (452,"_633",reserve "next" [.move "_634" .other,.move "_635" .u64,.move "_636" .u64]),
-  (453,"_107",.use (.move "_633" .u64))]
+  (172,"_384",.binary .eq (.move "_385" .u64) (.move "_386" .u64)),
+  (177,"_394",.other "&_126"),
+  (177,"_395",.use (.copy "_95" .u64)),
+  (177,"_396",.use (.copy "_339" .u64)),
+  (177,"_393",reserve "covers" [.move "_394" .other,.move "_395" .u64,.move "_396" .u64]),
+  (180,"_405",.other "&_223.replayed.counters"),
+  (180,"_407",.other "&_141"),
+  (185,"_410",.other "&_125"),
+  (185,"_411",.use (.copy "_107" .u64)),
+  (185,"_413",.use (.copy "_307" .usize)),
+  (185,"_412",.cast .u64 (.move "_413" .usize)),
+  (185,"_382",reserve "covers" [.move "_410" .other,.move "_411" .u64,.move "_412" .u64]),
+  (84,"_198",.use (.copy "_164" .u64)),
+  (85,"_201",.binary (.mul .panic) (.copy "_198" .u64) (.copy "_199" .u64)),
+  (85,"_197",.use (.move "_201" .u64)),
+  (85,"_202",.binary (.add .panic) (.copy "_195" .u64) (.copy "_197" .u64)),
+  (85,"_194",.use (.move "_202" .u64)),
+  (373,"_617",.use (.copy "_158" .u64)),
+  (373,"_618",.use (.copy "_164" .u64)),
+  (373,"_616",.call "core::cmp::impls::{impl core::cmp::Ord for u64}::min"
+    [.move "_617" .u64,.move "_618" .u64]),
+  (374,"_613",.call "core::option::{core::option::Option<T>}::map_or"
+    [.move "_614" .other,.move "_616" .u64,.move "_619" .other]),
+  (375,"_620",.use (.copy "_194" .u64)),
+  (375,"_611",.construct "bald_layout_script_order::Plan" none [
+    .move "_612" .other,.move "_613" .u64,.move "_620" .u64,.move "_621" .u64,.move "_622" .u64,
+    .move "_623" .other,.move "_624" .other,.move "_625" .other,.move "_626" .other,
+    .move "_627" .other,.move "_628" .other,.move "_629" .other,.move "_630" .other]),
+  (468,"_640",.other "&two-phase-mut _126"),
+  (468,"_641",.use (.copy "_95" .u64)),
+  (468,"_642",.use (.copy "_339" .u64)),
+  (468,"_639",reserve "next" [.move "_640" .other,.move "_641" .u64,.move "_642" .u64]),
+  (469,"_95",.use (.move "_639" .u64)),
+  (469,"_644",.other "&two-phase-mut _125"),
+  (469,"_645",.use (.copy "_107" .u64)),
+  (469,"_647",.use (.copy "_307" .usize)),
+  (469,"_646",.cast .u64 (.move "_647" .usize)),
+  (469,"_643",reserve "next" [.move "_644" .other,.move "_645" .u64,.move "_646" .u64]),
+  (470,"_107",.use (.move "_643" .u64))]
 
 def covers (t : Table) := writes t [
   (0,"_5",.use (.copy "_3" .u64)),(0,"_6",.use (.copy "_2" .u64)),
@@ -102,19 +105,19 @@ theorem comparisons : tests data_fn_assign ∧ covers data_fn_covers ∧ next da
 
 /-- Evaluate the default passed to Option.map_or when PHDRS is absent. -/
 def headerCount (t : Table) (requested reserved : Nat) : Option Nat := do
-  let some (.use x) := at? t 369 "_607" | none
-  let some (.use y) := at? t 369 "_608" | none
-  let env := [("_157",requested),("_163",reserved)]
+  let some (.use x) := at? t 373 "_617" | none
+  let some (.use y) := at? t 373 "_618" | none
+  let env := [("_158",requested),("_164",reserved)]
   let some (.u64,n) := argValue env x | none
   let some (.u64,m) := argValue env y | none
   let some (.call "core::cmp::impls::{impl core::cmp::Ord for u64}::min" [a,b]) :=
-    at? t 369 "_606" | none
-  let args := [("_607",n),("_608",m)]
+    at? t 373 "_616" | none
+  let args := [("_617",n),("_618",m)]
   let some (.u64,left) := argValue args a | none
   let some (.u64,right) := argValue args b | none
   let some (.call "core::option::{core::option::Option<T>}::map_or" [_,defaultCount,_]) :=
-    at? t 370 "_603" | none
-  let some (.u64,count) := argValue [("_606",min left right)] defaultCount | none
+    at? t 374 "_613" | none
+  let some (.u64,count) := argValue [("_616",min left right)] defaultCount | none
   return count
 
 theorem fitsTable (requested reserved : Nat) :
@@ -127,59 +130,62 @@ Only GNU scripts with MEMORY regions carry allocation status from
 the old map into the new one. The contents of the maps are inputs. -/
 def snapshot (t : Table) := writes t [
   (0,"_20",.use (.copy "_1.lld" .bool)),
-  (453,"_641",.other "&mut _115"),
-  (453,"_640",.other "&two-phase-mut (*_641)"),
-  (453,"_643",.other "&(*_2) with_metadata(read _2.metadata)"),
-  (453,"_642",.call "bald_layout_script_empty::snapshots" [.move "_643" .other]),
-  (454,"_639",.call "core::mem::replace" [.move "_640" .other,.move "_642" .other]),
-  (455,"_644",.use (.copy "_20" .bool)),
-  (456,"_648",.other "&(*_9)"),
-  (456,"_647",.call "bald_script_sections::{bald_script_sections::Sections}::regions"
-    [.move "_648" .other]),
-  (457,"_646",.other "&(*_647) with_metadata(read _647.metadata)"),
-  (457,"_645",.call "core::slice::{[T]}::is_empty" [.move "_646" .other]),
-  (460,"_651",.other "&mut _115"),
-  (460,"_650",.other "&two-phase-mut (*_651)"),
-  (460,"_653",.other "&_639"),
-  (460,"_652",.other "&(*_653)"),
-  (460,"_649",.call "bald_layout_script_empty::keep_allocated"
-    [.move "_650" .other,.move "_652" .other])]
+  (470,"_651",.other "&mut _115"),
+  (470,"_650",.other "&two-phase-mut (*_651)"),
+  (470,"_653",.other "&(*_2) with_metadata(read _2.metadata)"),
+  (470,"_652",.call "bald_layout_script_empty::snapshots" [.move "_653" .other]),
+  (471,"_649",.call "core::mem::replace" [.move "_650" .other,.move "_652" .other]),
+  (472,"_654",.use (.copy "_20" .bool)),
+  (473,"_658",.other "&(*_9)"),
+  (473,"_657",.call "bald_script_sections::{bald_script_sections::Sections}::regions"
+    [.move "_658" .other]),
+  (474,"_656",.other "&(*_657) with_metadata(read _657.metadata)"),
+  (474,"_655",.call "core::slice::{[T]}::is_empty" [.move "_656" .other]),
+  (477,"_661",.other "&mut _115"),
+  (477,"_660",.other "&two-phase-mut (*_661)"),
+  (477,"_663",.other "&_649"),
+  (477,"_662",.other "&(*_663)"),
+  (477,"_659",.call "bald_layout_script_empty::keep_allocated"
+    [.move "_660" .other,.move "_662" .other])]
 
 theorem snapshot_args : snapshot data_fn_assign ∧
-    bool_fn_assign.edge? 455 = some (.branch (.move "_644" .bool) 462 456) ∧
-    bool_fn_assign.edge? 458 = some (.branch (.move "_645" .bool) 459 460) := by decide +kernel
+    bool_fn_assign.edge? 472 = some (.branch (.move "_654" .bool) 479 473) ∧
+    bool_fn_assign.edge? 475 = some (.branch (.move "_655" .bool) 476 477) := by decide +kernel
 
 def allocation : IO Unit := do
-  sequences "script MEMORY snapshot" fn_assign 2 (fun b => [(455,bit (b 0)),(458,bit (b 1))])
+  sequences "script MEMORY snapshot" fn_assign 2 (fun b => [(472,bit (b 0)),(475,bit (b 1))])
     (fun b => ["snapshot","replace"] ++
       if b 0 then [] else ["regions","empty"] ++ if b 1 then [] else ["keep"])
-    [(453,"::snapshots","snapshot"),(454,"::replace","replace"),(456,"::regions","regions"),
-     (457,"::is_empty","empty"),(460,"::keep_allocated","keep")]
-    {entry := 453, stop := [462]} [455,458]
+    [(470,"::snapshots","snapshot"),(471,"::replace","replace"),(473,"::regions","regions"),
+     (474,"::is_empty","empty"),(477,"::keep_allocated","keep")]
+    {entry := 470, stop := [479]} [472,475]
   rejectChanges data_fn_assign snapshot [
-    (454,"_639",.call "core::mem::replace" [.move "_640" .other,.move "_639" .other]),
-    (455,"_644",.use (.bool false)),
-    (457,"_645",.use (.bool true)),
-    (460,"_653",.other "&_115"),
-    (460,"_649",.call "bald_layout_script_empty::keep_allocated"
-      [.move "_652" .other,.move "_650" .other])]
+    (471,"_649",.call "core::mem::replace" [.move "_650" .other,.move "_649" .other]),
+    (472,"_654",.use (.bool false)),
+    (474,"_655",.use (.bool true)),
+    (477,"_663",.other "&_115"),
+    (477,"_659",.call "bald_layout_script_empty::keep_allocated"
+      [.move "_662" .other,.move "_660" .other])]
 
 def restarts : IO Unit := do
   require fn_assign [(173,"::eq"),(175,"::eq"),(180,"::is_some_and"),(182,"::is_some")]
   reverseBranches bool_fn_assign HeaderFloor.deficit [164,166]
-  reverseBranches bool_fn_assign HeaderFloor.update [448]
+  reverseBranches bool_fn_assign HeaderFloor.update [465]
   rejectChanges data_fn_assign HeaderFloor.operands [
-    (82,"_163",HeaderFloor.minimum "_164" "_192"),
-    (167,"_378",maximum "_379" "_380"),
-    (168,"_373",.binary .le (.move "_377" .u64) (.move "_378" .u64)),
-    (171,"_382",.use (.bool false)),
-    (449,"_624",maximum "_625" "_626"),
-    (450,"_131",.use (.copy "_368" .u64))]
-  let same := [0,2,4,6]
-  decisions "script snapshot" fn_same 4
+    (82,"_164",HeaderFloor.minimum "_165" "_193"),
+    (167,"_379",maximum "_380" "_381"),
+    (168,"_374",.binary .le (.move "_378" .u64) (.move "_379" .u64)),
+    (171,"_383",.use (.bool false)),
+    (466,"_634",maximum "_635" "_636"),
+    (467,"_131",.use (.copy "_369" .u64))]
+  let same := [0,2,4,6,8,10]
+  decisions "script snapshot" fn_same 6
     (fun b => same.zipIdx.map fun (pc,i) => (pc,bit (b i)))
-    (fun b => Mir.same (b 0) (b 1) (b 2) (b 3) true)
-    [(7,"::eq",true),(14,"const false",false)] {} same
+    (fun b =>
+      let answer := Mir.same (b 0) (b 1) (b 2) (b 3) (b 4) (b 5)
+      (answer false, answer true))
+    [(11,"const true",(true,true)),(12,s!"== const {Mir.passes-1}i32",(false,true)),
+     (20,"const false",(false,false))] {} same
   let gates := [171,172,174,176,178,181,183]
   decisions "settled" fn_assign 7
     (fun b => gates.zipIdx.map fun (pc,i) => (pc,bit (b i)))
@@ -202,14 +208,15 @@ def restarts : IO Unit := do
     {} [1,2]
   rejectChanges data_fn_assign tests [
     (44,"_136",.construct "core::ops::range::Range<i32>" none [.int .i32 0,.int .i32 7]),
-    (177,"_393",.other "&_125"),
-    (185,"_408",.use (.copy "_95" .u64)),
-    (451,"_632",.use (.copy "_95" .u64)),
-    (452,"_634",.other "&two-phase-mut _126"),
-    (453,"_107",.use (.copy "_107" .u64)),
-    (369,"_606",maximum "_607" "_608"),
-    (370,"_603",.call "core::option::{core::option::Option<T>}::map_or"
-      [.move "_604" .other,.move "_607" .u64,.move "_609" .other])]
+    (177,"_394",.other "&_125"),
+    (180,"_407",.other "&_123"),
+    (185,"_411",.use (.copy "_95" .u64)),
+    (468,"_642",.use (.copy "_95" .u64)),
+    (469,"_644",.other "&two-phase-mut _126"),
+    (470,"_107",.use (.copy "_107" .u64)),
+    (373,"_616",maximum "_617" "_618"),
+    (374,"_613",.call "core::option::{core::option::Option<T>}::map_or"
+      [.move "_614" .other,.move "_617" .u64,.move "_619" .other])]
   rejectChanges data_fn_covers covers [
     (0,"_6",.use (.copy "_3" .u64)),
     (3,"_0",.binary .lt (.move "_9" .u64) (.move "_10" .u64))]
@@ -246,4 +253,4 @@ def main : IO Unit := do
   ScriptPass.allocation
   ScriptPass.restarts
   ScriptPass.arithmetic
-  IO.println "Checked script convergence, header capacity, both reserves, MEMORY snapshots and 30 reversed branches."
+  IO.println "Checked script convergence, header capacity, both reserves, MEMORY snapshots and 32 reversed branches."

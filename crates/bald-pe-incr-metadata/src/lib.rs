@@ -61,7 +61,13 @@ pub fn rewrite(
     let pe32 = state.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
     let tls_name = if pe32 { b"__tls_used".as_slice() } else { b"_tls_used" };
     let tls = definition(state, tls_name);
-    if tls.is_some() || !state.tls_alignments.is_empty() {
+    // GNU ld's rules leave the alignment to the runtime's own directory.
+    let aligns = state.symtab_policy.first().copied().unwrap_or(0) & 8 == 0;
+    let template = state.outputs.iter().any(|out| out.name == b".tls" && out.rva != 0);
+    if aligns && tls.is_some() && template && state.tls_alignments.is_empty() {
+        return Err("the full link had no TLS directory to record alignments for".into());
+    }
+    if aligns && (tls.is_some() || !state.tls_alignments.is_empty()) {
         state.tls_alignments.retain(|&(object, _)| !state.in_patch.contains(&(object as usize)));
         for ((oi, object), layout) in objects.iter().zip(layouts) {
             let alignment = layout
@@ -86,7 +92,7 @@ pub fn rewrite(
         contribution_bound(state, objects, layouts, rva, len)?;
         let at = state.file_offset(rva, len).ok_or("the TLS directory is outside the image")?;
         image.read(at, len as usize).ok_or("the TLS directory is truncated")?;
-        if state.outputs.iter().any(|out| out.name == b".tls" && out.rva != 0) {
+        if aligns && template {
             let alignment = state.tls_alignments.iter().map(|&(_, a)| a).max().unwrap_or(0);
             let bits = if alignment == 0 { 0 } else { (alignment.trailing_zeros() + 1) << 20 };
             let field = at + if pe32 { 20 } else { 36 };

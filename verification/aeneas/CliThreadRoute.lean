@@ -4,8 +4,8 @@ import CliPrefixRefines
 /-! Compose the production entry points used in the driver handler.
 The mandatory LLVM count is taken first, before the optional GNU claim. -/
 open Aeneas Aeneas.Std Result core.iter.traits.iterator IteratorStream
-open bald_args_threads bald_args_spelling bald_args_parse_a.link_mode
-open bald_args_parse_a.bald_args_output_mode
+open bald_args_threads bald_args_spelling bald_args_plain.link_mode
+open bald_args_plain.bald_args_output_mode
 open CliText CliRoute CliOperand CliWords.Extracted CliMode CliMode.Extracted
 namespace CliThreads
 

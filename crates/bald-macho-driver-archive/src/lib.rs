@@ -52,7 +52,8 @@ pub fn extract_archive_members_in<'link>(
         return Ok(members);
     }
     let eager = objects.len();
-    let read_order = order.map(|order| {
+    // The place of each input on the command line, and the order to read them in.
+    let orders = order.map(|order| {
         let mut nodes: Vec<_> = objects
             .iter()
             .map(|object| object.data)
@@ -64,7 +65,16 @@ pub fn extract_archive_members_in<'link>(
             .map(|(index, data)| (order.get(&(data.as_ptr() as usize)).copied().unwrap_or((usize::MAX, index)), index))
             .collect();
         nodes.sort_unstable();
-        nodes.into_iter().map(|(_, index)| index).collect::<Vec<_>>()
+        let places: Vec<usize> = nodes.into_iter().map(|(_, index)| index).collect();
+        // An earlier pass read the objects that have a place, in the order
+        // they stand in: a member it loaded late must not come back before
+        // the object that asked for it.
+        let (read, unread): (Vec<usize>, Vec<usize>) =
+            places.iter().partition(|&&index| objects.get(index).is_some_and(|object| object.layout_order != 0));
+        let mut reading = read;
+        reading.sort_unstable();
+        reading.extend(unread);
+        (places, reading)
     });
     enum Selection {
         Suffix(Vec<selection::Selected>),
@@ -148,7 +158,7 @@ pub fn extract_archive_members_in<'link>(
                 .collect();
             let mut roots: Vec<usize> =
                 (link_roots.iter()).filter_map(|&root| demand_id(&ArchiveName::new(root))).collect();
-            if read_order.is_none() {
+            if orders.is_none() {
                 roots.extend(object_ids.iter().flat_map(|(_, undefined)| undefined.iter().copied()));
             }
             (names, definers, member_ids, object_ids, roots)
@@ -166,20 +176,20 @@ pub fn extract_archive_members_in<'link>(
             });
         }
         let mut causes = Vec::new();
-        let pulled = if let Some(order) = read_order {
+        let pulled = if let Some((places, reading)) = orders {
             Selection::Interleaved(
                 ordered::extract(
                     ordered::Inputs {
                         objects: &object_ids,
                         members: &member_ids,
-                        order: &order,
+                        order: &reading,
                         definers: &definers,
                         forced: &[],
                     },
                     &roots,
                     |member, id| causes.push((member, id)),
                 )?,
-                order,
+                places,
             )
         } else {
             Selection::Suffix(selection::extract(
@@ -233,15 +243,15 @@ pub fn extract_archive_members_in<'link>(
             let selected = handles.into_iter().map(|handle| handle.take(&mut members)).collect();
             (selected, None)
         }
-        Selection::Interleaved(order, read_order) => {
+        Selection::Interleaved(order, places) => {
             let (selected, nodes) = order.take(&mut members);
-            (selected, Some((read_order, nodes)))
+            (selected, Some((places, nodes)))
         }
     };
     let remaining: Vec<_> = members.into_iter().flatten().collect();
-    if let Some((read_order, load_order)) = interleaved {
+    if let Some((places, load_order)) = interleaved {
         let mut ordinals = vec![0; eager + selected.len() + remaining.len()];
-        for (rank, &node) in read_order.iter().enumerate() {
+        for (rank, &node) in places.iter().enumerate() {
             ordinals[node] = u32::try_from(rank + 1)?;
         }
         let mut original: Vec<_> = std::mem::take(objects).into_iter().map(Some).collect();

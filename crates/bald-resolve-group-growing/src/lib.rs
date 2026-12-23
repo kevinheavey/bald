@@ -245,8 +245,10 @@ impl<'link> GrowingPasses<'link> {
         // calling us. These states only increase until replay, which creates a
         // fresh tracker. Ordinary references therefore need no duplicate flag;
         // COMMON references bypass that state check and still need the flag.
+        // A released library has no metadata, and raises only shared states.
         debug_assert!(
-            !lazy.filters_definitions()
+            metadata.is_empty()
+                || !lazy.filters_definitions()
                 || symbols.iter().zip(entries).enumerate().all(|(i, (s, e))| {
                     !matches!(s, LazySym::Def(_) | LazySym::StrongDef(_))
                         || e.is_some_and(|e| e.regular_state(lazy).is_defined())

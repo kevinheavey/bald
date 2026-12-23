@@ -191,12 +191,7 @@ impl ModuleDefinition {
     /// extension.
     pub fn output_name(&self) -> Option<BString> {
         let name = self.name.as_ref()?;
-        let base = name.rsplit(|&b| b == b'/' || cfg!(windows) && b == b'\\').next()?;
-        let mut result = name.clone();
-        if !base.contains(&b'.') {
-            result.extend_from_slice(if self.library { b".dll" } else { b".exe" });
-        }
-        Some(result)
+        Some(module_name(name, true, cfg!(windows), self.library).into())
     }
     /// The DLL name `name` gives the import library, without its
     /// directory. lld-link's takes `.dll` (for a DLL) or `.exe` without an
@@ -207,13 +202,27 @@ impl ModuleDefinition {
     /// (def_image_name).
     pub fn image_name(&self, gnu: bool, dll: bool) -> Option<BString> {
         let name = self.name.as_ref()?;
-        let base = name.rsplit(|&b| b == b'/' || (gnu || cfg!(windows)) && b == b'\\').next()?;
-        let mut result = BString::from(base);
-        if !base.contains(&b'.') {
-            result.extend_from_slice(if if gnu { self.library } else { dll } { b".dll" } else { b".exe" });
-        }
-        Some(result)
+        Some(module_name(name, false, gnu || cfg!(windows), if gnu { self.library } else { dll }).into())
     }
+}
+
+/// Where the file name of `name` starts: after its last separator.
+fn file_name_start(name: &[u8], backslash: bool) -> usize {
+    name.iter().rposition(|&b| b == b'/' || backslash && b == b'\\').map_or(0, |at| at + 1)
+}
+
+/// `name`, or only its file name, with `.dll` or `.exe` unless the file name has an extension.
+fn module_name(name: &[u8], directory: bool, backslash: bool, dll: bool) -> Vec<u8> {
+    let start = file_name_start(name, backslash);
+    let mut result = name[if directory { 0 } else { start }..].to_vec();
+    if !name[start..].contains(&b'.') {
+        if dll {
+            result.extend_from_slice(b".dll");
+        } else {
+            result.extend_from_slice(b".exe");
+        }
+    }
+    result
 }
 
 /// GNU applies each present DEF size, including zero. LLVM applies only nonzero components.

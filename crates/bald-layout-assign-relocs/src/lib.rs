@@ -109,7 +109,7 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
     // not name either and no record points at.
     let named_sec = |section: OutputSectionId| {
         let osec = &outsecs[section];
-        (!lld || osec.inputs.any() || merged_sections[section.index()])
+        (!lld || osec.inputs.any() || merged_sections[section.index()] || eh.0 == Some(section))
             && (osec.sh_type != SHT_RELA || osec.flags & SHF_ALLOC != 0)
     };
     let section_syms: Vec<(Sym, &'link [u8])> = order
@@ -545,8 +545,7 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                                         Some(deletions),
                                     ) as i64,
                                 )
-                            } else if !lld
-                                && target.is_some_and(|tp| tp.out_sec == bald_layout_placement::EH_FRAME_SEC)
+                            } else if target.is_some_and(|tp| tp.out_sec == bald_layout_placement::EH_FRAME_SEC)
                                 && let Some(section) = eh.0
                             {
                                 // Value assignment already translated the label,

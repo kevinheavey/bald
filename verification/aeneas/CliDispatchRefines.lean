@@ -5,8 +5,8 @@ are extracted. A value is an instruction for the driver to execute and a
 nonmember is an explicit handoff, never silently skipped. Iteration models
 the path where preceding value instructions succeed. -/
 open Aeneas Aeneas.Std Result core.iter.traits.iterator IteratorStream
-open bald_args_parse_a.link_mode bald_args_parse_a.bald_args_output_mode
-open bald_args_parse_a.bald_args_state.operand bald_args_spelling
+open bald_args_plain.link_mode bald_args_plain.bald_args_output_mode
+open bald_args_plain.bald_args_state.operand bald_args_spelling
 open CliMode CliMode.Extracted CliOperand CliWords.Extracted CliVisibleModes
 open CliHead.Extracted
 

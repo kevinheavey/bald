@@ -152,9 +152,9 @@ def checkFollows (space : Bool) (a : Nat) : (ps : List (Member × Nat)) → Resu
 
 private def checkChain (name : String) : (ps : List (Member × Nat)) → Result (PLift (match ps with
     | [] => True
-    | (m,a) :: rest => l.Follows x (spaced name) (a+m.section_.size) rest))
+    | (m,a) :: rest => l.Follows x (l.spaced name) (a+m.section_.size) rest))
   | [] => .ok ⟨trivial⟩
-  | (m,a) :: rest => l.checkFollows x (spaced name) (a+m.section_.size) rest
+  | (m,a) :: rest => l.checkFollows x (l.spaced name) (a+m.section_.size) rest
 
 def checkListed (name : String) (ms : List Member) (ps : List (Member × Nat)) : Result (PLift (l.Listed x im name ms ps)) := do
   let known ← rule (∀ p ∈ ps, im.at (.part p.1.file p.1.number) = some p.2) "wrong address"
@@ -163,7 +163,7 @@ def checkListed (name : String) (ms : List Member) (ps : List (Member × Nat)) :
     let at_ ← rule (im.at (.part m.file m.number) = some p.2) "wrong address"
     have h := List.find?_some hp
     return ⟨p,List.mem_of_find?_eq_some hp,by simp at h; exact h.1,by simp at h; exact h.2,at_.down⟩) ms
-  let ordered ← rule ((ps.map (·.1)).Pairwise fun p q => p.before q = true) "out of order"
+  let ordered ← rule ((ps.map (·.1)).Pairwise fun p q => l.before name p q = true) "out of order"
   let follows ← l.checkChain x name ps
   return ⟨known.down,all.down,ordered.down,follows.down⟩
 
@@ -204,8 +204,9 @@ def check (describe : Thing → String) : Result (PLift (Preserves l x im)) := d
       ∃ places, l.Listed x im t.1 t.2 places) (fun t => label s!"table {t.1}" do
     if h : ∃ m ∈ t.2, (im.at (.part m.file m.number)).isSome = true then
       let places := (t.2.filterMap fun m => (im.at (.part m.file m.number)).map (m,·)).mergeSort fun p q =>
-        decide (p.1.section_.name < q.1.section_.name) || p.1.section_.name == q.1.section_.name &&
-          (decide (p.1.file < q.1.file) || p.1.file == q.1.file && decide (p.2 ≤ q.2))
+        if l.loose t.1 then decide (p.2 ≤ q.2) else
+          decide (p.1.section_.name < q.1.section_.name) || p.1.section_.name == q.1.section_.name &&
+            (decide (p.1.file < q.1.file) || p.1.file == q.1.file && decide (p.2 ≤ q.2))
       let ok ← l.checkListed x im t.1 t.2 places
       return ⟨fun _ => ⟨places,ok.down⟩⟩
     else return ⟨fun k => absurd k h⟩) (l.tables im).toList

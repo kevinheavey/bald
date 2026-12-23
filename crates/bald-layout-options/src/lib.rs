@@ -101,7 +101,7 @@ pub struct SectionOptions<'a> {
     pub balanced_order: &'a bald_balanced_order_types::BalancedOrder,
     pub call_graph_profile_sort: bald_call_graph_types::CallGraphProfileSort,
     pub call_graph_order: &'a [bald_call_graph_types::NamedCallGraphEdge],
-    pub print_symbol_order: Option<&'a std::path::Path>,
+    pub print_symbol_order: Option<bald_call_graph_types::SymbolOrderReport<'a>>,
     pub compress_debug: bald_args_elf::DebugCompress,
     pub compress_sections: Vec<(bald_symbol_pattern::Pattern, bald_args_elf::DebugCompress)>,
     pub strip_debug: bool,

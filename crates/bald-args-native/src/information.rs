@@ -39,21 +39,39 @@ pub fn short_version(
     version: impl FnOnce() -> String,
     pending: Option<&mut Option<String>>,
 ) -> ControlFlow<String> {
-    match ShortVersion::select(state.common.print_version, state.macho.ld64_syntax, elf_lld, &state.input.inputs) {
+    let choice =
+        ShortVersion::select(state.common.print_version, state.macho.ld64_syntax, elf_lld, &state.input.inputs);
+    settle(choice, version, pending)
+}
+
+fn settle(
+    choice: ShortVersion,
+    version: impl FnOnce() -> String,
+    pending: Option<&mut Option<String>>,
+) -> ControlFlow<String> {
+    match choice {
         ShortVersion::Silent => {}
-        ShortVersion::Stderr => {
-            let _ = write!(std::io::stderr(), "{}", version());
-        }
+        ShortVersion::Stderr => print_error(&version()),
         ShortVersion::Stop => return ControlFlow::Break(version()),
-        ShortVersion::Continue => {
-            if let Some(slot) = pending {
-                *slot = Some(version());
-            } else {
-                let _ = write!(std::io::stdout(), "{}", version());
-            }
-        }
+        ShortVersion::Continue => keep(version(), pending),
     }
     ControlFlow::Continue(())
+}
+
+/// Leave the banner to the caller, or print it if there is no slot for it.
+fn keep(version: String, pending: Option<&mut Option<String>>) {
+    match pending {
+        Some(slot) => *slot = Some(version),
+        None => print_output(&version),
+    }
+}
+
+fn print_output(text: &str) {
+    let _ = std::io::stdout().write_all(text.as_bytes());
+}
+
+fn print_error(text: &str) {
+    let _ = std::io::stderr().write_all(text.as_bytes());
 }
 
 pub fn address_error_banner(
@@ -61,11 +79,11 @@ pub fn address_error_banner(
     version: impl FnOnce() -> String,
     pending: Option<&mut Option<String>>,
 ) {
-    if state.common.print_version || matches!(state.common.deferred_print, Some(PrintRequest::Version)) {
-        if let Some(slot) = pending {
-            *slot = Some(version());
-        } else {
-            let _ = write!(std::io::stdout(), "{}", version());
-        }
+    if asks_version(state.common.print_version, state.common.deferred_print.as_ref()) {
+        keep(version(), pending);
     }
+}
+
+fn asks_version(short: bool, deferred: Option<&PrintRequest>) -> bool {
+    short || matches!(deferred, Some(PrintRequest::Version))
 }

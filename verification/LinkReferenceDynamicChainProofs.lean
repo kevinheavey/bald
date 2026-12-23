@@ -8,16 +8,16 @@ history, code address, PLT position or dynamic symbol index. -/
 namespace LinkReference.Dynamic.Compare.Chain
 open Relr.Dynamic Relr.Elf
 
-variable {j : Job} {b : ByteArray} {g : Group j b}
+variable {src : Source} {files : List Source} {g : Loaded src files}
 
-abbrev History (g : Group j b) := Member g → List Request
+abbrev History (g : Loaded src files) := Member g → List Request
 
-def live (g : Group j b) (h : History g) : View g :=
+def live (g : Loaded src files) (h : History g) : View g :=
   ⟨fun o => fetch o.val (g.after o.val (h o)).mem,
    fun o e _ _ _ => e.readAt g o.val (h o),
    fun o p n _ => peek n (g.after o.val (h o)).mem p⟩
 
-theorem dataAfter (g : Group j b) (o : Member g) (calls : List Request)
+theorem dataAfter (g : Loaded src files) (o : Member g) (calls : List Request)
     {p n : Nat} (clean : Clean o.val p n) :
     peek n (g.after o.val calls).mem p = peek n o.val.mem p := by
   have valid := (((Lazy.group_sound g).2.2 o.val o.property).2.2.2.2 calls).1
@@ -32,7 +32,7 @@ theorem dataAfter (g : Group j b) (o : Member g) (calls : List Request)
 
 /-- A jump observes dispatch, a GOT load observes the actual word,
 and instruction fetch and scalar reads recover their original bytes. -/
-theorem loadedView (g : Group j b) (h : History g) : live g h = initial g := by
+theorem loadedView (g : Loaded src files) (h : History g) : live g h = initial g := by
   unfold live initial
   congr 1
   · funext o
@@ -42,7 +42,7 @@ theorem loadedView (g : Group j b) (h : History g) : live g h = initial g := by
   · funext o p n clean
     exact dataAfter g o (h o) clean
 
-inductive Run (g : Group j b) : Cpu g → List Event → Nat → Prop where
+inductive Run (g : Loaded src files) : Cpu g → List Event → Nat → Prop where
   | halt {c n} (endOfRun : ∀ h, step (live g h) c = .ok (.halt n)) : Run g c [] n
   | next {c es t rest n} (one : ∀ h, step (live g h) c = .ok (.more es t))
       (later : Run g t rest n) : Run g c (es++rest) n
@@ -68,10 +68,10 @@ theorem sound {fuel : Nat} {c : Cpu g} {es n}
   obtain ⟨xs,eq,ran⟩ := walkSound ok
   simpa [eq] using ran
 
-def Exits (g : Group j b) (es : List Event) (status : Nat) :=
+def Exits [Program src files] (g : Loaded src files) (es : List Event) (status : Nat) :=
   ∃ c, (∀ h, start g (live g h) = .ok c) ∧ Run g c es status
 
-theorem exits {fuel es n} (ok : observe g fuel = .ok (es,n)) : Exits g es n := by
+theorem exits [Program src files] {fuel es n} (ok : observe g fuel = .ok (es,n)) : Exits g es n := by
   unfold observe at ok
   obtain ⟨c,entry,exec⟩ := Dir.bound ok
   exact ⟨c,fun h => by rw [loadedView]; exact entry,sound exec⟩
@@ -95,7 +95,7 @@ theorem duration {c : Cpu g} {es n} (h : Run g c es n) :
     refine ⟨k+1,fun fuel rev => ?_⟩
     cases fuel <;> simp [walk,refresh_eq,one,hk]
 
-theorem timing {es n} (h : Exits g es n) :
+theorem timing [Program src files] {es n} (h : Exits g es n) :
     ∃ limit, ∀ fuel, observe g fuel =
       if limit ≤ fuel then .ok (es,n) else .error exhausted := by
   obtain ⟨c,entry,ran⟩ := h
@@ -104,12 +104,12 @@ theorem timing {es n} (h : Exits g es n) :
   obtain ⟨k,hk⟩ := duration ran
   exact ⟨k,fun fuel => by simp [observe,beginAt,run,bind,Except.bind,hk]⟩
 
-theorem complete {es n} (h : Exits g es n) :
+theorem complete [Program src files] {es n} (h : Exits g es n) :
     ∃ limit, ∀ fuel ≥ limit, observe g fuel = .ok (es,n) := by
   obtain ⟨k,hk⟩ := timing h
   exact ⟨k,fun fuel ok => by rw [hk,ite_eq_left ok]⟩
 
-theorem terminating {es n} : Exits g es n ↔ ∃ fuel, observe g fuel = .ok (es,n) := by
+theorem terminating [Program src files] {es n} : Exits g es n ↔ ∃ fuel, observe g fuel = .ok (es,n) := by
   constructor
   · intro h
     obtain ⟨k,hk⟩ := complete h
@@ -117,18 +117,21 @@ theorem terminating {es n} : Exits g es n ↔ ∃ fuel, observe g fuel = .ok (es
   · rintro ⟨_,ok⟩
     exact exits ok
 
-theorem unique {es n xs m} (a : Exits g es n) (b : Exits g xs m) : es = xs ∧ n = m := by
+theorem unique [Program src files] {es n xs m} (a : Exits g es n) (b : Exits g xs m) : es = xs ∧ n = m := by
   obtain ⟨i,hi⟩ := complete a
   obtain ⟨k,hk⟩ := complete b
   exact Prod.mk.inj (Except.ok.inj ((hi (max i k) (Nat.le_max_left ..)).symm.trans
     (hk (max i k) (Nat.le_max_right ..))))
 
-private theorem matched {libs es n fuel} (a : Scope.Agreement j b libs)
-    (called : es.any Event.called) (l : observe a.left fuel = .ok (es,n))
-    (r : observe a.right fuel = .ok (es,n)) :
-    ∃ cert, certify a n fuel = .ok cert ∧ cert.trace = es := by
-  refine ⟨⟨a,es,called,l,r⟩,?_,rfl⟩
-  unfold certify
+section Twin
+variable {dst : Source} {others : List Source} [Program src files] [Program dst others]
+  {left : Loaded src files} {right : Loaded dst others}
+
+private theorem matched {es n fuel} (called : es.any Event.called) (l : observe left fuel = .ok (es,n))
+    (r : observe right fuel = .ok (es,n)) :
+    ∃ cert, certifyTwin left right n fuel = .ok cert ∧ cert.trace = es := by
+  refine ⟨⟨es,called,l,r⟩,?_,rfl⟩
+  unfold certifyTwin
   split <;> try grind
   rename_i xs u ys v hx hy
   obtain ⟨rfl,rfl⟩ := Prod.mk.inj (Except.ok.inj (hx.symm.trans l))
@@ -138,12 +141,11 @@ private theorem matched {libs es n fuel} (a : Scope.Agreement j b libs)
 
 /-- The executions can have different instruction counts. A common
 budget can always be found when the terminating traces agree. -/
-theorem certifyComplete {libs es n} (a : Scope.Agreement j b libs)
-    (called : es.any Event.called) (left : Exits a.left es n) (right : Exits a.right es n) :
-    ∃ limit, ∀ fuel ≥ limit, ∃ cert, certify a n fuel = .ok cert ∧ cert.trace = es := by
-  obtain ⟨i,hi⟩ := complete left
-  obtain ⟨k,hk⟩ := complete right
-  exact ⟨max i k,fun fuel ok => matched a called (hi fuel (by omega)) (hk fuel (by omega))⟩
+theorem Twin.found {es n} (called : es.any Event.called) (one : Exits left es n) (two : Exits right es n) :
+    ∃ limit, ∀ fuel ≥ limit, ∃ cert, certifyTwin left right n fuel = .ok cert ∧ cert.trace = es := by
+  obtain ⟨i,hi⟩ := complete one
+  obtain ⟨k,hk⟩ := complete two
+  exact ⟨max i k,fun fuel ok => matched called (hi fuel (by omega)) (hk fuel (by omega))⟩
 
 private theorem firstBudget (n : Nat) :
     ∃ i, n ≤ budget i ∧ ∀ k < i, budget k < n := by
@@ -159,27 +161,49 @@ private theorem firstBudget (n : Nat) :
 
 /-- The unbounded driver's first sufficient attempt succeeds. Every
 earlier attempt reports just the retryable budget error. -/
-theorem searchComplete {libs es n} (a : Scope.Agreement j b libs)
-    (called : es.any Event.called) (left : Exits a.left es n) (right : Exits a.right es n) :
-    ∃ i, (∀ k < i, certify a n (budget k) = .error exhausted) ∧
-      ∃ cert, certify a n (budget i) = .ok cert ∧ cert.trace = es := by
-  obtain ⟨x,hx⟩ := timing left
-  obtain ⟨y,hy⟩ := timing right
+theorem Twin.search {es n} (called : es.any Event.called) (one : Exits left es n) (two : Exits right es n) :
+    ∃ i, (∀ k < i, certifyTwin left right n (budget k) = .error exhausted) ∧
+      ∃ cert, certifyTwin left right n (budget i) = .ok cert ∧ cert.trace = es := by
+  obtain ⟨x,hx⟩ := timing one
+  obtain ⟨y,hy⟩ := timing two
   obtain ⟨i,sufficient,short⟩ := firstBudget (max x y)
-  refine ⟨i,?_,matched a called (by rw [hx,ite_eq_left (by omega)])
+  refine ⟨i,?_,matched called (by rw [hx,ite_eq_left (by omega)])
     (by rw [hy,ite_eq_left (by omega)])⟩
   intro k lt
   have less := short k lt
   have l := hx (budget k)
   have r := hy (budget k)
-  unfold certify
+  unfold certifyTwin
   split <;> split at l <;> split at r <;> try grind
   all_goals change Except.error _ = Except.error exhausted
   all_goals grind
 
+theorem Twin.exits {n fuel} (a : Twin left right n fuel) :
+    a.trace.any Event.called ∧ Exits left a.trace n ∧ Exits right a.trace n :=
+  ⟨a.called,Chain.exits a.first,Chain.exits a.second⟩
+
+end Twin
+
+variable {j : Job} {b : ByteArray}
+
+theorem certifyComplete {libs es n} (a : Scope.Agreement j b libs)
+    (called : es.any Event.called) (left : Exits a.left es n) (right : Exits a.right es n) :
+    ∃ limit, ∀ fuel ≥ limit, ∃ cert, certify a n fuel = .ok cert ∧ cert.trace = es := by
+  obtain ⟨limit,all⟩ := Twin.found called left right
+  refine ⟨limit,fun fuel ok => ?_⟩
+  obtain ⟨cert,run,eq⟩ := all fuel ok
+  exact ⟨⟨a,cert⟩,by simp only [certify,run]; rfl,eq⟩
+
+theorem searchComplete {libs es n} (a : Scope.Agreement j b libs)
+    (called : es.any Event.called) (left : Exits a.left es n) (right : Exits a.right es n) :
+    ∃ i, (∀ k < i, certify a n (budget k) = .error exhausted) ∧
+      ∃ cert, certify a n (budget i) = .ok cert ∧ cert.trace = es := by
+  obtain ⟨i,short,cert,run,eq⟩ := Twin.search called left right
+  exact ⟨i,fun k lt => by simp only [certify,short k lt]; rfl,⟨a,cert⟩,by simp only [certify,run]; rfl,eq⟩
+
 theorem sameExitAt {libs n fuel} (a : AgreementAt j b libs n fuel) :
     a.trace.any Event.called ∧ Exits a.left a.trace n ∧ Exits a.right a.trace n :=
-  ⟨a.called,exits a.first,exits a.second⟩
+  a.toTwin.exits
 
 theorem sameExit {libs n} (a : Agreement j b libs n) :
     a.trace.any Event.called ∧ Exits a.left a.trace n ∧ Exits a.right a.trace n :=

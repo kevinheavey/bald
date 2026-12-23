@@ -60,11 +60,7 @@ pub fn handle(
     let pe = &mut state.pe;
     match lower.as_str() {
         "tsaware" => pe.terminal_server_aware = Some(flag()?),
-        "highentropyva" => pe.header.high_entropy_va = flag()?,
-        "allowbind" => pe.header.allow_bind = flag()?,
-        "allowisolation" => pe.header.allow_isolation = flag()?,
-        "appcontainer" => pe.header.app_container = flag()?,
-        "integritycheck" => pe.header.integrity_check = flag()?,
+        _ if let Some(choice) = pe.header.choice(&lower) => *choice = flag()?,
         "swaprun" => {
             let list = value.ok_or_else(|| msg(format!("{arg} requires a value")))?;
             for kind in list.split(',') {

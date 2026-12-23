@@ -50,6 +50,20 @@ pub fn boolean(value: Option<&str>) -> Result<bool> {
     }
 }
 
+/// Take a `/NAME[:YES|:NO]` switch, which replaces one choice.
+pub fn switch(name: &str, value: Option<&str>, pe: &mut PeArgs) -> Result<bool> {
+    match name {
+        "largeaddressaware" => pe.large_address_aware = Some(boolean(value)?),
+        "cetcompat" => pe.cet_compat = boolean(value)?,
+        "fixed" => pe.fixed = boolean(value)?,
+        "safeseh" => pe.safe_seh = Some(boolean(value)?),
+        "nxcompat" => pe.header.nx_compat = boolean(value)?,
+        "dynamicbase" => pe.dynamic_base = Some(boolean(value)?),
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
 /// A number as lld-link reads one (LLVM's `getAsInteger(0)`): `0x` hex,
 /// `0b` binary, `0o` or a leading `0` octal, else decimal.
 pub fn number(value: &str) -> Result<u64> {
@@ -149,6 +163,3 @@ pub fn set_function_padding<'a>(
     };
     Ok(())
 }
-
-#[cfg(kani)]
-mod padding_proofs;

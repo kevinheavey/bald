@@ -102,7 +102,7 @@ pub fn place(p: &mut Prepared<'_>, objects: &[CoffObject<'_>], opts: &PeOptions)
                                     && !pl.dropped()
                                     && pl.out == id
                                     && pattern.matches(object.section_name_at(si))
-                                    && spec.matches(object.name.as_str().into(), object.section_name_at(si), 0)
+                                    && spec.matches(object.origin.source(&object.name), object.section_name_at(si), 0)
                                 {
                                     inputs.push((pl.off, oi, si, h));
                                 }

@@ -12,6 +12,8 @@ pub struct PatchRequest<'a, 'link, 'cache> {
     pub cache: CacheCommit<'cache>,
     pub output: &'a Path,
     pub transaction: &'a OutputTransaction,
+    /// Whether the link also writes a map, replayed from the last link's.
+    pub map: bool,
 }
 
 /// Patch the output for `changes` and commit the cache, or say why the
@@ -62,6 +64,9 @@ pub(crate) fn commit(
     changes: &ForeignChanges,
     plan: bald_macho_patch_proof::Plan<'_, Artifact>,
 ) -> Result<(), String> {
+    if request.map && (plan.patch().literals || !plan.patch().renamed.1.is_empty()) {
+        return Err("the link map names an archive member or a literal that changed".into());
+    }
     let snapshot_path = path_beside(request.cache.cache_path().ok_or("no relink cache")?);
     #[cfg(not(target_os = "macos"))]
     let (patch, adopted) = plan.adopt::<String>(|never| match never {})?;

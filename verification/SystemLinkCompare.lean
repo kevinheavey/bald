@@ -73,17 +73,10 @@ def whole {d : Contribution} (loose : Array (Loose d)) (base : Nat) (w : Nat × 
   anyNear loose (·.reloc.offset) (w.1-base) fun f => base+f.reloc.offset == w.1 && f.reloc.offset+w.2 ≤ f.first+f.count
 
 /-- Whether the loader binds all functions at once. -/
-def eager (v : View) : Bool :=
-  (v.tags.lookup 24).isSome || (v.tags.lookup 30).getD 0 &&& 8 == 8 || (v.tags.lookup 0x6ffffffb).getD 0 &&& 1 == 1
+abbrev eager (v : View) : Bool := v.eager
 
-/-- What the loader writes, as addresses and sizes. For lazy binding, this
-includes its own words after the start of the GOT and the address of its code
-for descriptors, which older versions of glibc use. -/
-def writes (v : View) (b : ByteArray) : List (Nat × Nat) :=
-  v.entries.map (fun e => (e.site,v.written b e)) ++
-    if eager v then [] else
-      ((v.tags.lookup 23).bind fun _ => v.tags.lookup 3).toList.map (fun t => (t+8,16)) ++
-        (v.tags.lookup 0x6ffffef7).toList.map fun a => (a,8)
+/-- What the loader writes, as addresses and sizes. -/
+abbrev writes (v : View) (b : ByteArray) : List (Nat × Nat) := v.writes b
 
 def Contribution.needs (d : Contribution) : Nat :=
   4 ||| (if d.writes then 2 else 0) ||| (if d.code then 1 else 0)
@@ -1382,7 +1375,7 @@ the same value as a word of ours that stands for the same symbol. -/
 theorem same_value {x : Image} {own b : ByteArray} {w v : View} (facts : Facts x own w) (r : Reference x v b)
     (address : r.use = .address)
     {site : Nat} (ours : x.denotes (w.word own site) r.key r.addend) (dynamic : x.plan.dynamic r.key = true)
-    (loaded : x.symbol r.key = 0) (c d : View.Choice) (agree : Agree w v own b c d) :
+    (loaded : x.symbol r.key = 0) (wide : x.machine.space = 2^64) (c d : View.Choice) (agree : Agree w v own b c d) :
     ∃ g e, w.word own site = some g ∧ v.word b r.site = some e ∧ g.eval c = e.eval d := by
   obtain ⟨row,hrow,s,hs,name,version⟩ := r.bound
   simp only [rowAt,address,reduceCtorEq,ite_false,Option.mem_def,Option.bind_eq_some_iff] at hrow
@@ -1395,7 +1388,8 @@ theorem same_value {x : Image} {own b : ByteArray} {w v : View} (facts : Facts x
       cases e <;> simp_all [Use.row]
     subst shape
     have := (agree i row _ s mine hs name.symm version.symm).1
-    simp only [Image.target,dynamic,ite_true,hi,Option.getD_some,View.Word.eval,this]
+    simp only [Image.target,dynamic,ite_true,hi,Option.getD_some,View.Word.eval,this,wide]
+    rfl
   · exact absurd loaded nonzero
 
 /-- Two files that both compare equal to the plan agree in every reference to
@@ -1422,9 +1416,9 @@ theorem slot_denotes {x : Image} {own : ByteArray} {w : View} (facts : Facts x o
 
 /-- So is a pointer in the inputs. -/
 theorem pointer_denotes {x : Image} {own : ByteArray} {w : View} (facts : Facts x own w) {f : Image.Field}
-    (field : f ∈ x.fields.toList) (value : f.rule.value = .address) (width : f.rule.width = 8) (present : ¬x.absent f) :
+    (field : f ∈ x.fields.toList) (whole : f.rule.pointer x.machine.word = true) (present : ¬x.absent f) :
     x.denotes (w.word own f.addr) (x.fieldKey f) f.reloc.addend :=
-  (facts.words f field value width).resolve_right fun h => present h.1
+  (facts.words f field whole).resolve_right fun h => present h.1
 
 /-- Two compared sections do not share memory, unless identical code folding
 has put them at one address. -/

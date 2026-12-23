@@ -138,15 +138,15 @@ private def sizes : IO Unit := do
     (187,"::globals"),(188,"::new"),(189,"::call"),(190,"::into_iter"),
     (192,"::next"),(194,"::is_empty"),(200,"Movement::Addresses"),
     (201,"Refused::Moves"),(229,"&_287"),(284,"&_287"),(290,"&_287")]
-  require fn_applyFields [(487,"apply::apply::{promoted_const}"),(487,"::eq"),
-    (494,"Result::Err"),(497,"&(*_269)")]
-  let some (some block) := fn_applyFields[489]? | throw (IO.userError "missing SIZE arms")
-  unless block.exit == .switch (.value "copy (*_269).kind") [("32u32",490),("33u32",490)] (some 491) do
+  require fn_applyFields [(490,"apply::apply::{promoted_const}"),(490,"::eq"),
+    (497,"Result::Err"),(500,"&(*_274)")]
+  let some (some block) := fn_applyFields[492]? | throw (IO.userError "missing SIZE arms")
+  unless block.exit == .switch (.value "copy (*_274).kind") [("32u32",493),("33u32",493)] (some 494) do
     throw (IO.userError "SIZE relocation switch changed")
   decisions "first SIZE" fn_applyFields 2
-    (fun b => [(486,bit (b 0)),(488,"true"),(489,arm (b 1) "32u32" "*"),
-      (492,bit (b 1))]) (fun b => !b 0 && b 1)
-    [(494,"Result::Err",true),(497,"::call",false)] {entry := 486,stop := [494,497]} [486,488,492]
+    (fun b => [(489,bit (b 0)),(491,"true"),(492,arm (b 1) "32u32" "*"),
+      (495,bit (b 1))]) (fun b => !b 0 && b 1)
+    [(497,"Result::Err",true),(500,"::call",false)] {entry := 489,stop := [497,500]} [489,491,495]
   sequences "resize loop" fn_planPatch 2
     (fun b => [(193,arm (b 0) "Some" "None"),(214,bit (b 1))])
     (fun b => if b 0 then (if b 1 then [1] else []) else [2])

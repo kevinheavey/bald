@@ -40,7 +40,8 @@ pub fn copy(
     let mut code: Vec<(usize, u64, u64)> = Vec::new();
     let mut contents = Vec::new();
     let mut unwind = Vec::new();
-    let mut pending = (out.len() >= 64 << 20 && rayon::current_num_threads() > 1).then(Vec::new);
+    let mut pending = (out.len() >= 64 << 20 && rayon::current_num_threads() > 1)
+        .then(|| Vec::with_capacity(bin.placements.iter().map(|rows| rows.len()).sum::<usize>() / 2));
     // GNU mode, and any link that deleted records, folds every byte after an
     // input's last record into that record. An LLD-mode link otherwise keeps
     // its inputs' bytes and only covers alignment gaps between inputs: four
@@ -109,7 +110,8 @@ pub fn copy(
                 let destination_offset = add(section_offset, placement.offset, "input-section output offset")?;
                 let destination = output_range(out.len(), destination_offset, bytes.len(), "input-section contents")?;
                 if output_section.flags & SHF_EXECINSTR != 0 {
-                    code.push((output_index, placement.offset, content_end));
+                    // A NOBITS input has no bytes, but its space is no padding.
+                    code.push((output_index, placement.offset, content_end.max(placement.offset + size)));
                 }
                 if out.sparse {
                     contents.push((output_index, destination.clone()));
@@ -219,6 +221,19 @@ pub fn copy(
     copy_spans(par, out, merged);
     unwind_tails(&mut unwind, bin);
     bald_output_rel_metadata::unwind::bridge(unwind, offsets, out, !bridge_unwind)?;
+    // No-ops end where script data begins, or they would swallow it.
+    let data = bin.script_data.iter().map(|site| (site.section, site.offset, u64::from(site.size)));
+    let fills = (bin.script_fills.iter())
+        .filter(|write| !write.pattern.is_empty() || write.len == 0)
+        .map(|write| (write.out_sec, write.offset, write.len));
+    code.extend(
+        data.chain(fills)
+            .filter(|(section, ..)| {
+                let section = &outsecs[section.index()];
+                section.flags & SHF_EXECINSTR != 0 && !section.is_nobits()
+            })
+            .map(|(section, offset, len)| (section.index(), offset, offset + len)),
+    );
     // Ordinary partial links end at their final input span. Only script
     // location-counter/data statements can leave an unrepresented tail.
     if !bin.script_plans.is_empty() {

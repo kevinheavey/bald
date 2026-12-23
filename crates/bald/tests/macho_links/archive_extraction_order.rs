@@ -1,7 +1,8 @@
 #![cfg(any(target_os = "linux", windows))]
 use std::path::{Path, PathBuf};
 
-use crate::support::{link_with_puts, target};
+use crate::support::{link_with_puts, macho_tools, target};
+use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_macho::image::{read_at_vmaddr, symbol_table};
 use bald_test_support_macho::macho::Md;
 /// ld64 and ld64.lld 23 resolve the undefined names of the loaded objects
@@ -155,4 +156,96 @@ fn weak_copies_follow_load_order_when_archives_come_first() {
             assert_eq!(value, expected, "{arch} {tag}: the wrong weak copy of f_val was kept");
         }
     }
+}
+
+const ARM64: [&str; 6] = ["-arch", "arm64", "-platform_version", "macos", "11.0", "11.0"];
+
+/// A member `b.o` asks for auto-links an archive, so members are chosen
+/// again. The first member is still read after `b.o`, whose weak copy wins
+/// and whose definition makes a second member unneeded. Choosing again, bald
+/// read it at its archive's place, before `b.o`.
+#[test]
+fn choosing_members_again_keeps_the_order_they_were_read_in() {
+    let Some(t) = macho_tools().then(AsmLinks::new) else { return };
+    let object = |name: &str, source: &str| {
+        t.obj_for(name, "arm64-apple-macos11", &[], &format!("{source}.subsections_via_symbols\n"))
+    };
+    let weak = |value: u32| format!(".globl _w\n.weak_definition _w\n_w: .long {value}\n");
+    let main = object("main", ".text\n.globl _main\n_main: ret\n");
+    let b =
+        object("b", &format!(".data\n.globl _keep\n_keep: .quad _m\n.globl _r\n_r: .long 11\n.p2align 2\n{}", weak(2)));
+    let m = object(
+        "m",
+        &format!(".linker_option \"-lauto\"\n.data\n.globl _m\n_m: .quad _r\n.quad _auto\n.p2align 2\n{}", weak(1)),
+    );
+    let n = object("n", ".data\n.globl _n\n_n:\n.globl _r\n_r: .long 12\n");
+    let auto = object("auto", ".data\n.globl _auto\n_auto: .long 7\n");
+    t.tool("llvm-ar", &["rcs", "--format=darwin", "libm.a", &m, &n]);
+    t.tool("llvm-ar", &["rcs", "--format=darwin", "libauto.a", &auto]);
+    t.link_ok(&t.bald("bald"), &[&ARM64[..], &["-dylib", "-L.", &main, "libm.a", &b]].concat());
+    let image = std::fs::read(t.path("out")).unwrap();
+    let symbols = symbol_table(&image);
+    assert!(!symbols.iter().any(|symbol| symbol.name == "_n"), "the second member is not needed");
+    let kept = symbols.iter().find(|symbol| symbol.name == "_w").expect("_w").n_value;
+    assert_eq!(read_at_vmaddr(&image, kept, 4).unwrap(), 2u32.to_le_bytes(), "b.o is read first");
+}
+
+/// With bitcode in the link too, members load in the order references ask
+/// for them, so the same weak copies win and the same members load as when
+/// every input is native.
+#[test]
+fn bitcode_does_not_change_which_members_and_weak_copies_a_link_takes() {
+    let Some(t) = macho_tools().then(AsmLinks::new) else { return };
+    let object = |name: &str, source: &str| {
+        t.obj_for(name, "arm64-apple-macos11", &[], &format!(".data\n.p2align 3\n{source}.subsections_via_symbols\n"))
+    };
+    let weak = |name: &str, value: u32| {
+        format!(".globl _{name}\n.weak_definition _{name}\n.p2align 2\n_{name}: .long {value}\n")
+    };
+    // The last member loads first, then the first for _c, then the second for _f.
+    let m1 = object("m1", &format!("{}{}.globl _m1\n.p2align 3\n_m1: .quad _f\n", weak("b", 11), weak("c", 12)));
+    let m2 = object("m2", &(weak("c", 22) + &weak("f", 23)));
+    let m3 = object("m3", &format!("{}{}.globl _m3\n.p2align 3\n_m3: .quad _c\n", weak("a", 30), weak("b", 31)));
+    t.tool("llvm-ar", &["rcs", "--format=darwin", "libm.a", &m1, &m2, &m3]);
+    // _x's member loads the one with _y before _z's, whose own _y it then
+    // needs no other member for.
+    let x = object("x", ".globl _x\n_x: .quad _y\n");
+    let y = object("y", &(weak("y", 41) + ".globl _only\n_only: .long 1\n"));
+    let z = object("z", &(weak("y", 42) + ".globl _z\n.p2align 3\n_z: .quad _x\n"));
+    t.tool("llvm-ar", &["rcs", "--format=darwin", "libx.a", &y, &z, &x]);
+    t.write("main.c", "extern int a; extern void *x, *z;\nint main(void) { return a + (x == z); }\n");
+    let bald = t.bald("bald");
+    let mut taken = Vec::new();
+    for flags in [&[][..], &["-flto"][..]] {
+        let compile = ["-target", "arm64-apple-macos11", "-O1", "-c", "main.c", "-o", "main.o"];
+        t.tool("clang", &[&compile[..], flags].concat());
+        t.link_ok(&bald, &[&ARM64[..], &["main.o", "libm.a", "libx.a", "-dylib"]].concat());
+        let image = std::fs::read(t.path("out")).unwrap();
+        let mut values: Vec<_> = (symbol_table(&image).into_iter())
+            .filter(|symbol| ["_a", "_b", "_c", "_f", "_y", "_only"].contains(&symbol.name.as_str()))
+            .map(|symbol| (symbol.name, read_at_vmaddr(&image, symbol.n_value, 4).unwrap()[0]))
+            .collect();
+        values.sort_unstable();
+        taken.push(values);
+    }
+    let weak: Vec<_> = taken[0].iter().take(4).map(|(name, value)| (name.as_str(), *value)).collect();
+    assert_eq!(weak, [("_a", 30), ("_b", 31), ("_c", 12), ("_f", 23)]);
+    assert_eq!(taken[0], taken[1]);
+}
+
+/// Only an exported list keeps an unused auto-hidden function: an unexported
+/// one says nothing of it, and `-dead_strip` drops it with what it refers to.
+#[test]
+fn an_unexported_list_does_not_keep_unused_auto_hidden_functions() {
+    let Some(t) = macho_tools().then(AsmLinks::new) else { return };
+    let source = ".text\n.globl _used\n.p2align 2\n_used: ret\n.globl _hidden\n.weak_def_can_be_hidden _hidden\n\
+                  .p2align 2\n_hidden: b _missing\n.subsections_via_symbols\n";
+    let object = t.obj_for("hidden", "arm64-apple-macos11", &[], source);
+    let bald = t.bald("bald");
+    let args = [&ARM64[..], &["-dylib", "-dead_strip", &object]].concat();
+    for flags in [&[][..], &["-unexported_symbol", "_other"][..]] {
+        t.link_ok(&bald, &[&args[..], flags].concat());
+        assert!(!t.tool("llvm-nm", &["out"]).contains("_hidden"), "{flags:?}");
+    }
+    t.link_fails(&bald, &[&args[..], &["-exported_symbol", "_hidden"]].concat(), "_missing");
 }

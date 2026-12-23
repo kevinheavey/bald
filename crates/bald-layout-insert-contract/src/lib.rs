@@ -402,6 +402,11 @@ pub fn lld_synthetic(arch: Arch, anchor: &[u8]) -> bool {
     )
 }
 
+/// LLD looks for an anchor only to move the outputs of its INSERT.
+pub fn moves_nothing(sc: &Sections, commands: std::ops::Range<usize>) -> bool {
+    sc.lld && !sc.commands()[commands].iter().any(|command| matches!(command, Command::Output(_) | Command::Discard(_)))
+}
+
 pub fn permits_absent(sc: &Sections, arch: Arch, anchor: &[u8]) -> bool {
     ((!sc.lld && default_anchor(arch, anchor)) || (sc.lld && lld_synthetic(arch, anchor)))
         || sc.commands().iter().enumerate().any(|(ci, command)| {

@@ -4,7 +4,7 @@ use anyhow::Result;
 use bald_address_domains::FileOffset;
 use bald_elf_types::SHF_ALLOC;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_script_output::congruent;
+use bald_layout_script_output::{congruent, is_tbss};
 use bald_layout_script_phdr_members::file_members_with_anchors;
 
 #[inline(always)]
@@ -37,8 +37,8 @@ pub(super) fn offsets(
         }
         let members = membership.owners[i].map_or(&[][..], |g| membership.members[g].as_slice());
         let first = members.first().copied();
-        // An empty section loads nothing, so its AT places no other bytes.
-        let loaded = members.iter().copied().find(|&member| outputs[member].size != 0);
+        // An empty section or `.tbss` loads nothing, so its AT places no other bytes.
+        let loaded = members.iter().copied().find(|&member| outputs[member].size != 0 && !is_tbss(&outputs[member]));
         let pos = if outputs[i].is_nobits() && first != Some(i) && tls_first != Some(i) {
             // Only the first section of a LOAD/TLS needs an aligned offset.
             // Later NOBITS sections consume no file padding, even when their

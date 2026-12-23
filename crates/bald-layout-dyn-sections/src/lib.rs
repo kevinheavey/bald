@@ -2,8 +2,8 @@
 //! relocation tables, interpreter, init/fini and PLT relocation entries.
 use bald_elf_abi::layout::ElfClass;
 use bald_elf_types::{
-    Arch, DF_TEXTREL, SHF_ALLOC, SHT_ANDROID_RELR, SHT_DYNSYM, SHT_GNU_HASH, SHT_GNU_VERDEF, SHT_GNU_VERNEED,
-    SHT_GNU_VERSYM, SHT_HASH, SHT_REL, SHT_RELA, SHT_RELR, SHT_STRTAB,
+    Arch, DF_TEXTREL, SHF_ALLOC, SHF_EXECINSTR, SHT_ANDROID_RELR, SHT_DYNSYM, SHT_GNU_HASH, SHT_GNU_VERDEF,
+    SHT_GNU_VERNEED, SHT_GNU_VERSYM, SHT_HASH, SHT_REL, SHT_RELA, SHT_RELR, SHT_STRTAB,
 };
 use bald_got_key::GotTarget;
 use bald_got_types::GotTable;
@@ -138,6 +138,9 @@ pub fn configure_dynamic_sections(
             android_packed_relocs: policy.android_packed_relocs,
         },
     );
+    // Half the reach of a `bl`, which leaves room for veneers and the PLT.
+    let near = opts.arch.is_aarch64()
+        && outsecs.secs.iter().filter(|s| s.flags & SHF_EXECINSTR != 0).map(|s| s.size).sum::<u64>() < 1 << 26;
     let plt = configure_plt_relocations(
         &metadata,
         outsecs,
@@ -146,7 +149,7 @@ pub fn configure_dynamic_sections(
         opts.arch,
         PltProtection {
             pads: opts.ibt_plt,
-            aarch64_shared: (opts.shared || opts.pie) && !lld,
+            aarch64_near: opts.shared && !lld && plan.script.is_none() && !opts.sections_placed && near,
             pac: opts.pac_plt,
             arm_long: opts.arm_long_plt,
             arm_thumb: opts.arm_thumb,

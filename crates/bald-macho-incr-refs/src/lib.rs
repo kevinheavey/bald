@@ -214,7 +214,7 @@ pub fn globals(source: &PatchSource<'_>, link: &IncrementalSource<'_>) -> Vec<Gl
     };
     let (seen_outside, weak_definitions) =
         global_constraints(&source.objects, &link.object_names, &link.globals, definer);
-    let commons: FxHashSet<NameId> = source
+    let tentative: FxHashSet<NameId> = source
         .objects
         .iter()
         .enumerate()
@@ -226,8 +226,11 @@ pub fn globals(source: &PatchSource<'_>, link: &IncrementalSource<'_>) -> Vec<Gl
                 .filter(|(_, s)| s.is_common())
                 .map(move |(si, _)| link.object_names.get(InputSymbolId::from_indices_unchecked(oi, si)))
         })
-        .filter(|name| matches!(link.globals.get(name), Some(Def::Common { .. })))
         .collect();
+    let member = |object: u32| {
+        let name = &source.objects[object as usize].name;
+        name.ends_with(')') && name.contains('(')
+    };
     let interior = displaced(&source.objects, &link.object_names, |oi, si| {
         let atom = AtomId::from_indices_unchecked(oi, si);
         source.placements.get(atom).is_some() && !source.folds.contains_key(&atom)
@@ -250,16 +253,45 @@ pub fn globals(source: &PatchSource<'_>, link: &IncrementalSource<'_>) -> Vec<Gl
                 flags: if seen_outside.contains(&name) { GlobalState::SEEN_OUTSIDE } else { 0 }
                     | if weak { GlobalState::WEAK } else { 0 }
                     | if interior.contains(&name) { GlobalState::INTERIOR } else { 0 }
-                    | if commons.contains(&name) { GlobalState::COMMON } else { 0 }
+                    | if matches!(def, Def::Common { .. }) && tentative.contains(&name) {
+                        GlobalState::COMMON
+                    } else {
+                        0
+                    }
                     | if definer.is_some_and(|d| private.contains(&(name, d.get()))) {
                         GlobalState::PRIVATE
                     } else {
                         0
                     }
-                    | if matches!(def, Def::Absolute { .. }) { GlobalState::ABSOLUTE } else { 0 },
+                    | if matches!(def, Def::Absolute { .. }) { GlobalState::ABSOLUTE } else { 0 }
+                    | if definer.is_some_and(|d| member(d.get()))
+                        && (link.import_ordinal.contains_key(&name)
+                            || link.left_out_exports.contains(&name)
+                            || tentative.contains(&name))
+                    {
+                        GlobalState::SUPPLIED
+                    } else {
+                        0
+                    },
             }
         })
         .collect();
+    // `-dead_strip` leaves out the absolute and tentative definitions nothing
+    // live uses, but an edit may use one, or define the name again. Like any
+    // dead definition's, their address is 0; a tentative one has no definer.
+    if link.dead_strip {
+        let absolute_names = &absolute;
+        let tentative = tentative.iter().filter(|name| !absolute_names.contains_key(name)).map(|&name| (name, None));
+        let absolute = absolute.iter().map(|(&name, &object)| (name, NonMaxU32::new(object)));
+        globals.extend(absolute.chain(tentative).filter(|(name, _)| !link.globals.contains_key(name)).map(
+            |(name, definer)| GlobalState {
+                name: bald_macho_names::lossy_string(link.names.get(name)),
+                addr: 0,
+                definer,
+                flags: GlobalState::SEEN_OUTSIDE,
+            },
+        ));
+    }
     globals.sort_unstable_by(|left, right| left.name.cmp(&right.name));
     globals
 }

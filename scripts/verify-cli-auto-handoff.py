@@ -75,17 +75,19 @@ def input_version_diagnostics(linker, work):
             ref = failure([reference], ["-arch", "arm64", "macho", *version], reference=True)
             if ref[-2:] != ("must specify -platform_version", "missing or unsupported -arch arm64"):
                 raise ValueError((version, ref))
+            # As Apple's ld, Bald only checks the numbers of another output's versions.
+            wanted = tuple(line.replace(": only valid with -dylib", ": malformed version") for line in ref[:-1])
             for inputs in (["macho"], ["macho", "elf"], ["opaque", "macho"], ["empty.a", "macho.a"],
                            ["--remap-inputs=elf=macho", "elf"], ["--remap-inputs=wasm=macho", "wasm"],
                            ["macho", "wasm"], ["-framework", "Unavailable"]):
                 for args in ([*inputs, *version], [*version, *inputs]) if len(version) > 1 else ([*inputs, *version],):
                     actual = failure(bald, args)
-                    if actual != ref[:-1]:
-                        raise ValueError((args, actual, ref))
+                    if actual != wanted:
+                        raise ValueError((args, actual, wanted))
                     comparisons += 1
-        # Bald's partial linker infers its architecture; the version flag still belongs to dylibs.
+        # Bald's partial linker infers its architecture and still checks the version.
         args = ["-r", "macho.a", flag, "bad"]
-        if failure(bald, args) != (f"{flag} bad: only valid with -dylib",):
+        if failure(bald, args) != (f"{flag} bad: malformed version",):
             raise ValueError(args)
         controls += 1
         for inputs in ([], ["elf"], ["coff"], ["elf.a"], ["elf", "macho"], ["missing"], ["opaque"],

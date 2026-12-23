@@ -5,7 +5,8 @@ mod support;
 use bald_args_common::{InputKind, finish_library_search};
 use bald_args_elf::OutputKind;
 use bald_args_output_mode::OutputMode;
-use bald_args_state::{InputScope, ParseState};
+use bald_args_state::ParseState;
+use bald_args_state::scope::ScopeOption;
 use support::dispatch;
 
 #[derive(Clone, Copy, Debug, PartialEq, kani::Arbitrary)]
@@ -152,7 +153,7 @@ fn scoped_partial_library_search() {
     let (lld, outside, cancel, reset_search): (bool, bool, bool, bool) = kani::any();
     s.common.mode = OutputMode::new(lld);
     s.input.link_static = outside;
-    InputScope::new(&mut s.input, &mut s.input_stack).push_state();
+    s.input.change_scope(&mut s.input_stack, ScopeOption::Push).unwrap();
     assert!(dispatch(s, "-r") == Ok(true));
     if cancel {
         assert!(dispatch(s, "-no-pie") == Ok(true));
@@ -161,7 +162,7 @@ fn scoped_partial_library_search() {
         assert!(dispatch(s, "-Bdynamic") == Ok(true));
     }
     let inner = s.input.input::<false>(InputKind::Lib(String::new()));
-    assert!(InputScope::new(&mut s.input, &mut s.input_stack).pop_state());
+    assert!(s.input.change_scope(&mut s.input_stack, ScopeOption::Pop).is_ok());
     let mut libs = [inner, s.input.input::<false>(InputKind::Lib(String::new()))];
     finish_library_search(&mut libs, s.common.mode.relocatable());
     let partial = lld || !cancel;

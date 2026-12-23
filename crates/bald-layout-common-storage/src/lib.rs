@@ -448,7 +448,7 @@ pub fn constrained_inputs(
         for (index, command) in script.commands().iter().enumerate() {
             match command {
                 Command::Discard(specs) if specs.iter().any(|spec| spec.common && spec.matches_common_file(file.origin.source(file.name))) => break,
-                Command::Output(output) if output.body.iter().any(|item| matches!(item, SecCommand::Input(spec) if spec.common && spec.matches_common_file(file.origin.source(file.name)) && spec.matches_flags(0))) => {
+                Command::Output(output) if output.body.iter().any(|item| matches!(item, SecCommand::Input(spec) if spec.common && spec.matches_common_file(file.origin.source(file.name)) && spec.matches_flags(script.common_flags()))) => {
                     if output.only_if_write.is_none() { break; }
                     descriptions.push(index as u32);
                 }

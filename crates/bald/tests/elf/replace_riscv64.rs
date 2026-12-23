@@ -373,22 +373,53 @@ fn riscv64_data_that_grows_moves_with_the_code_that_reads_it() {
 #[test]
 fn riscv64_code_that_runs_on_stays_next_to_what_it_runs_into() {
     skip_unless!(RV.cross());
-    let split = |head: usize, tail: usize| {
+    let split = |head: usize, last: &str, tail: usize| {
         format!(
-            ".section .text.g,\"ax\"\n.globl g\ng: li a0, 1\n{}.section .text.rest,\"ax\"\n{}ret\n",
+            ".section .text.g,\"ax\"\n.globl g\ng: li a0, 1\n{}{last}\n.section .text.rest,\"ax\"\n{}ret\n",
             "addi a0, a0, 1\n".repeat(head),
             "addi a0, a0, 9\n".repeat(tail),
         )
     };
     let main = "#include <stdio.h>\nint g(void);\nint main(void) { printf(\"%d\\n\", g()); return 0; }\n";
-    for (lld, flags) in [(false, &[][..]), (true, &[]), (true, &["-Wl,--no-eh-frame-hdr"])] {
+    for (lld, flags, last) in [
+        (false, &[][..], ""),
+        (true, &[], ""),
+        (true, &["-Wl,--no-eh-frame-hdr"], ""),
+        // `gettid`, which returns; upper halves that look like `c.nop`, `c.unimp`; filler.
+        (false, &[], "mv t0, a0\nli a7, 178\necall\n.section .text.back,\"ax\"\nmv a0, t0"),
+        (true, &[], "lbu a1, 0(sp)"),
+        (false, &[], ".option norvc\nli a1, 0"),
+        (true, &[], "nop"),
+    ] {
         let t = TestDir::new();
         let inputs = [RV.compile(&t, "main.c", main, &["-O1"]), t.path("g.o")];
         for (head, tail) in [(1, 1), (40, 1), (1, 40)] {
-            RV.compile(&t, "g.s", &split(head, tail), &[]);
+            RV.compile(&t, "g.s", &split(head, last, tail), &[]);
             RV.link(&t, lld, "out", flags, &inputs);
             let sum = 1 + head + 9 * tail;
-            assert_eq!(RV.run(&t, "out"), (Some(0), format!("{sum}\n")), "lld: {lld}, {flags:?}");
+            assert_eq!(RV.run(&t, "out"), (Some(0), format!("{sum}\n")), "lld: {lld}, {flags:?}, {last}");
+        }
+    }
+}
+
+/// A thread-local that changes places with its neighbour in the section still
+/// has its old address, which says nothing of where the section goes.
+#[test]
+fn riscv64_swapped_thread_locals_stay_off_another_objects() {
+    skip_unless!(RV.cross());
+    let main = "#include <stdio.h>\nextern __thread int a;\nlong other(void);\n\
+                int main(void) { printf(\"%lx %d\\n\", other(), a); return 0; }\n";
+    let other = "__thread long first = 7;\nlong other(void) { return first; }\n";
+    let word = |name: &str, value: u32| format!(".type {name}, @object\n{name}: .word {value}\n.size {name}, 4\n");
+    let start = ".globl a\n.section .tdata,\"awT\"\n.p2align 2\n";
+    for lld in [false, true] {
+        let t = TestDir::new();
+        let inputs =
+            [RV.compile(&t, "main.c", main, &["-O1"]), RV.compile(&t, "other.c", other, &["-O1"]), t.path("d.o")];
+        for data in [[word("a", 1), word("b", 9)], [word("b", 9), word("a", 1)]] {
+            RV.compile(&t, "d.s", &format!("{start}{}", data.concat()), &[]);
+            RV.link(&t, lld, "out", &[], &inputs);
+            assert_eq!(RV.run(&t, "out"), (Some(0), "7 1\n".to_owned()), "lld: {lld}");
         }
     }
 }

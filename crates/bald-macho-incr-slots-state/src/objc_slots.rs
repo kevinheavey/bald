@@ -42,14 +42,19 @@ impl Table {
 }
 impl Slots {
     pub fn ordered(stride: std::num::NonZeroU64, slots: impl ExactSizeIterator<Item = ObjcSlot>) -> Self {
-        let mut table: Option<Table> = None;
-        let count = slots.len();
-        for slot in slots {
-            let t = table.get_or_insert_with(|| Table { slots: Vec::with_capacity(count), base: slot.stub, stride });
-            assert_eq!(slot.stub, t.base + t.slots.len() as u64 * t.stride.get());
-            t.slots.push(slot);
+        Self::table(stride, slots.collect())
+    }
+    fn table(stride: std::num::NonZeroU64, slots: Vec<ObjcSlot>) -> Self {
+        let Some(first) = slots.first() else {
+            return Self(None);
+        };
+        let base = first.stub;
+        let mut index = 0;
+        while index < slots.len() {
+            assert!(slots[index].stub == base + index as u64 * stride.get());
+            index += 1;
         }
-        Self(table)
+        Self(Some(Table { slots, base, stride }))
     }
     pub fn get(&self, stub: u64) -> Option<ObjcSlot> {
         let table = self.0.as_ref()?;

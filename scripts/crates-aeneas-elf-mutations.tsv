@@ -117,3 +117,26 @@ LoadEnd	layout-segments	src/lib.rs	*off = (*off).min(file_end);	*off = (*off).ma
 HeaderNumber	layout-segments	src/lib.rs	u32::try_from(index)	u32::try_from(position)	some [2, 0, 1]	some [1, 0, 0]	SectionPlaces	numbered
 OverlapTouch	layout-segments	src/lib.rs	before.size > distance	before.size >= distance	some none	some (some 1)	SectionPlaces	scanned
 ExecuteOnly	layout-segments	src/lib.rs	PF_X && !(segment.offset == 0 && segment.filesz >= headers_size)	PF_X && !(segment.offset == 0 || segment.filesz >= headers_size)	some [1, 5]	some [5, 5]	SectionPlaces	code_only
+RowInvalid	input-cache-index	src/lib.rs	*valid = false;	*valid = true;	some ([some 0, none, some 2], [7, 0, 7], false)	some ([some 0, none, some 2], [7, 0, 7], true)	DecodedRows	keep_exact
+RowHash	input-cache-index	src/lib.rs	Decision::Skip => (None, 0)	Decision::Skip => (None, 1)	some [7, 0, 7]	some [7, 1, 7]	DecodedRows	keep_exact
+RowWorker	input-cache-index	src/lib.rs	decode(first + at)	decode(first - at)	some [some 2, some 3]	some [some 2, none]	DecodedRows	fill_exact
+RowSame	input-cache-index	src/lib.rs	**a == **b	**a != **b	some true	some false	RepeatedPaths	same_exact
+PUB4	input-cache-index	src/lib.rs	*slot = place;	*slot = 0;	some ([1, 2], [(0, 2)])	some ([1, 0], [(0, 2)])	RepeatedPaths	index_exact
+RowReplace	input-cache-index	src/lib.rs	entries[earlier] = None;	entries[later] = entries[earlier].take();	some [none, some 20, some 31]	some [none, some 20, some 11]	RepeatedPaths	replace_exact
+PublishWrite	atomic-write	src/lib.rs	write(&mut file)?;	let _ = write(&mut file);	some (some 1)	some none	PublishOnce	unwritten
+PublishRename	atomic-write	src/lib.rs	rename(&self)?;	let _ = rename(&self);	some (some 4)	some none	PublishOnce	ordinary
+PublishDisarm	atomic-write	src/lib.rs	self.disarm();	if false { self.disarm(); }	none	some none	PublishOnce	ordinary
+PublishRegular	atomic-write	src/lib.rs	matches!(regular(), Ok(true))	regular().is_ok()	some (some 4)	some none	PublishOnce	irregular
+PublishFallback	atomic-write	src/lib.rs	exchange(&file).is_ok()	{ exchange(&file)?; true }	some none	some (some 3)	PublishOnce	fallback
+ProviderCount	archive-providers	src/lib.rs	counts.iter().all(|&count| count <= 1)	counts.iter().all(|&count| count <= 2)	some (some [[some 1], [some 0, some 2]])	some (some [[some 1], [some 2]])	ProviderLists	group_exact
+ProviderDomain	archive-providers	src/lib.rs	if id >= counts.len() {	if id > counts.len() {	some none	none	ProviderLists	group_exact
+ProviderOutside	archive-providers	src/lib.rs	if id >= providers.len() {	if id > providers.len() {	some (1, [none, some 0])	none	ProviderLists	unique_exact
+ProviderTwice	archive-providers	src/lib.rs	if providers[id] != usize::MAX {	if providers[id] != usize::MAX && member == 0 {	some (2, [some 1, some 0])	some (0, [some 1, some 2])	ProviderLists	unique_exact
+ProviderSingle	archive-providers	src/lib.rs	(index != usize::MAX && !self.selected[index])	(index != usize::MAX)	some none	some (some 2)	ProviderChoice	choose_exact
+ProviderOrder	archive-providers	src/lib.rs	copied().find(|&index| !self.selected[index])	copied().find(|&index| self.selected[index])	some (some 0)	some none	ProviderChoice	choose_exact
+ProviderSelect	archive-providers	src/lib.rs	!std::mem::replace(&mut self.selected[index], true)	std::mem::replace(&mut self.selected[index], true)	some (true, [false, true, false])	some (false, [false, true, false])	ProviderChoice	select_exact
+ProviderRelease	archive-providers	src/lib.rs	self.selected[index] = false;	self.selected[index] = true;	some [true, false, true]	some [true, true, true]	ProviderChoice	release_exact
+LookupBytes	input-name	src/lib.rs	(name, route, confirm)	(rest, route, confirm)	some [120]	some [120, 0, 121, 122]	NameLookup	lookup_exact
+LookupPast	input-name	src/lib.rs	let empty = &strtab[..0];	let empty = &strtab[..1];	some []	some [0]	NameLookup	lookup_exact
+LookupHash	input-name	src/lib.rs	let (_, route, confirm) = name_key(keys, name);	let (_, route, confirm) = name_key(keys, rest);	some true	some false	NameLookup	lookup_exact
+LookupLength	input-name	src/lib.rs	(len as u32, name_route_hash(name), confirm)	(len as u32 + 1, name_route_hash(name), confirm)	some 5	some 6	NameLookup	short_exact

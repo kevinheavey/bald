@@ -19,6 +19,7 @@ bald-script-early.workspace = true
 bald-layout-script-pass.workspace = true
 bald-layout-placement.workspace = true
 bald-layout-script-flags.workspace = true
+bald-layout-script-replay.workspace = true
 bald-layout-script-types.workspace = true
 bald-elf-types.workspace = true
 bald-layout-bin-script.workspace = true

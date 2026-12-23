@@ -33,7 +33,8 @@ structure Row where
   deriving Inhabited, Repr
 
 /-- The version that this output gives to a definition: the one in the
-symbol's own name, or else the choice of the version script. -/
+symbol's own name, or else the choice of the version script. The spelling `name@` hides a
+definition without giving it a version, which is written as an empty name here. -/
 def ownVersion (p : Plan) (k : Key) : Option (String × Bool) := do
   let name := match p.link.definition k with
     | some (_,s) => s.name
@@ -126,11 +127,15 @@ private def requirements (p : Plan) (rows : Array Row) : List (Nat × List (Stri
 The first names the file itself. An executable can define a version
 without a script. -/
 private def definitions (p : Plan) (rows : Array Row) : Result (List (String × List String × Nat)) := do
-  let listed := p.options.versions.nodes.map fun n => (ofLetters n.name,n.parents.map ofLetters,if n.weak then 2 else 0)
+  -- A version that a symbol has is not weak, even if the script gives it no names.
+  let used := rows.toList.filterMap fun r => r.tag.map (·.1)
+  let listed := p.options.versions.nodes.map fun n =>
+    let name := ofLetters n.name
+    (name,n.parents.map ofLetters,if n.weak && !used.contains name then 2 else 0)
   let mut extra := []
   for r in rows do
     if let some (v,_) := r.tag then
-      if !(listed ++ extra).any (·.1 == v) then
+      if !v.isEmpty && !(listed ++ extra).any (·.1 == v) then
         require (!p.shared) s!"version {v} of {r.name} is not in a version script"
         extra := extra ++ [(v,[],0)]
   if (listed ++ extra).isEmpty then return []
@@ -197,6 +202,7 @@ def tables (p : Plan) : Result Tables := do
       strings := strings ++ plain s |>.push 0
   let mut number : HashMap (Nat × String) Nat := {}
   let mut next := nodes.length+1
+  let le := p.machine.store
   let mut defs : ByteArray := .empty
   for n in [:nodes.length] do
     let (name,parents,flags) := nodes[n]!
@@ -222,6 +228,7 @@ def tables (p : Plan) : Result Tables := do
     le 2 (if i == 0 then 0 else match row.version with
       | some v => number.getD v 1
       | none => match row.tag with
+        | some ("",_) => 0x8001
         | some (v,hidden) => (nodes.findIdx fun d => d.1 == v) + 1 + if hidden then 0x8000 else 0
         | none => 1))
   return ⟨rows,rowOf,first,buckets,strings,stringAt,if needs.isEmpty && nodes.isEmpty then .empty else versions,
@@ -231,12 +238,15 @@ namespace Tables
 variable (t : Tables)
 
 /-- Two bits per name in a filter with one word for every few names. -/
-def gnu : ByteArray := Id.run do
+def gnu (m : Machine) : ByteArray := Id.run do
+  let bits := 8*m.word
   let hashes := (t.rows.extract t.hashed t.rows.size).map fun r => gnuHash r.name
-  let filters := 2^(hashes.size/8).log2
+  let filters := 2^(hashes.size*8/bits).log2
+  -- The second bit must not depend on the first.
+  let shift := bits.log2
   let mut bloom := Array.replicate filters 0
   for h in hashes do
-    bloom := bloom.modify (h/64%filters) fun w => w ||| (1 <<< (h%64)) ||| (1 <<< ((h >>> 6)%64))
+    bloom := bloom.modify (h/bits%filters) fun w => w ||| (1 <<< (h%bits)) ||| (1 <<< ((h >>> shift)%bits))
   let mut heads := Array.replicate t.buckets 0
   let mut chain := ByteArray.empty
   for i in [:hashes.size] do
@@ -244,11 +254,11 @@ def gnu : ByteArray := Id.run do
     let b := h % t.buckets
     if heads[b]! == 0 then heads := heads.set! b (t.hashed+i)
     let last := i+1 == hashes.size || hashes[i+1]! % t.buckets != b
-    chain := chain ++ le 4 (h/2*2 + if last then 1 else 0)
-  return join ([le 4 t.buckets,le 4 t.hashed,le 4 filters,le 4 6] ++ bloom.toList.map (le 8) ++
-    heads.toList.map (le 4)) ++ chain
+    chain := chain ++ m.store 4 (h/2*2 + if last then 1 else 0)
+  return join ([t.buckets,t.hashed,filters,shift].map (m.store 4) ++ bloom.toList.map (m.store m.word) ++
+    heads.toList.map (m.store 4)) ++ chain
 
-def sysv : ByteArray := Id.run do
+def sysv (m : Machine) : ByteArray := Id.run do
   let n := t.rows.size
   let mut heads := Array.replicate t.buckets 0
   let mut chain := Array.replicate n 0
@@ -256,7 +266,7 @@ def sysv : ByteArray := Id.run do
     let b := sysvHash t.rows[i]!.name % t.buckets
     chain := chain.set! i heads[b]!
     heads := heads.set! b i
-  return join ([le 4 t.buckets,le 4 n] ++ (heads ++ chain).toList.map (le 4))
+  return join (([t.buckets,n] ++ (heads ++ chain).toList).map (m.store m.hashWord))
 
 end Tables
 end SystemLink

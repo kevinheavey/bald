@@ -597,7 +597,15 @@ fn layout_retained(
             // offset stays congruent modulo the page, so the image loads).
             align: natural_alignment,
         };
-        let mut lma_end = load_cursor(&mut segment, o.addr, policy.script.lld, &group_physical, group_index);
+        if declared
+            && policy.script.lld
+            && let Some(base) =
+                bald_layout_script_phdr_members::base_after_tbss(outsecs, group.iter().map(|m| m.1), vaddr)
+        {
+            segment.paddr = base;
+        }
+        let mut lma_end =
+            load_cursor(&mut segment, outsecs[lead].addr, policy.script.lld, &group_physical, group_index);
         // A declared LOAD holds the zeros of a NOBITS section ahead of a
         // loaded one in the file, where ld puts the section too.
         let last_loaded = (group.iter()).rposition(|&(_, s)| !outsecs[s].is_nobits());

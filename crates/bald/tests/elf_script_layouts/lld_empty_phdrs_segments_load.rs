@@ -93,3 +93,18 @@ fn an_empty_segment_leaves_its_neighbours_page_alone() {
         . = ALIGN(16); .end : { __end = .; *(.absent) } :ro }";
     assert_eq!(exit_code_of_library(&mut t, source, script), Some(42));
 }
+
+/// The last LOAD names only a section no input fills. Left at address zero
+/// it followed the other LOADs, and glibc mapped a library of no length.
+#[test]
+fn a_library_whose_last_segment_lost_its_section_loads() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let source = ".text\n.globl f\n.type f,@function\nf: mov value(%rip), %eax\nret\n\
+         .data\nvalue: .long 42\n.section .note.GNU-stack,\"\",@progbits\n";
+    let script = "PHDRS { text PT_LOAD FILEHDR PHDRS; data PT_LOAD; absent PT_LOAD; dynamic PT_DYNAMIC; }\n\
+        SECTIONS { . = SIZEOF_HEADERS; .hash : { *(.hash) } :text .gnu.hash : { *(.gnu.hash) }\n\
+        .dynsym : { *(.dynsym) } .dynstr : { *(.dynstr) } .text : { *(.text) }\n\
+        . = ALIGN(0x1000); .dynamic : { *(.dynamic) } :data :dynamic .data : { *(.data) } :data\n\
+        .absent : { *(.absent) } :absent }";
+    assert_eq!(exit_code_of_library(&mut t, source, script), Some(42));
+}

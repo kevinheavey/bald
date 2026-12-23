@@ -67,7 +67,11 @@ pub fn stale_name(
             if stale {
                 for &si in &symbols_by_atom[oi][ai] {
                     let symbol = &object.symbols[si];
-                    if symbol.is_ext() && !symbol.is_private_ext() && symbol.is_defined_sect() {
+                    // A visible weak copy elsewhere exports a hidden one that won.
+                    let hidden = symbol.is_private_ext()
+                        && !(symbol.is_weak_def()
+                            && resolved(oi, si).is_some_and(|global| state.weak_copy_counts(global).1 != 0));
+                    if symbol.is_ext() && !hidden && symbol.is_defined_sect() {
                         return Some(Stale::Name(String::from_utf8_lossy(object.sym_name(symbol)).into_owned()));
                     }
                 }
@@ -167,7 +171,8 @@ pub fn stale_name(
             continue;
         }
         let import = std::str::from_utf8(name).ok().and_then(|name| state.import_index(name));
-        if import.is_some_and(|index| state.import_users(index) <= old_import_users.get(&index).copied().unwrap_or(0)) {
+        // One the image lacks would come in for code nothing reaches.
+        if import.is_none_or(|index| state.import_users(index) <= old_import_users.get(&index).copied().unwrap_or(0)) {
             first = Some(name);
             break;
         }

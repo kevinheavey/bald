@@ -7,15 +7,13 @@ namespace LinkReference.Dynamic.Compare.Chain
 open Relr.Dynamic Relr.Elf
 open Relr.Dynamic.Machine (Registers)
 
-variable {j : Job} {b : ByteArray} {g : Group j b}
+variable {src : Source} {files : List Source} {g : Loaded src files}
 
-def start (g : Group j b) (m : View g) : Except String (Cpu g) := do
-  let some (_,pc) := j.startup | throw "expected a PIE entry point"
-  let some p := j.pieces.find? (·.label == ".text") | throw "missing caller"
+def start [p : Program src files] (g : Loaded src files) (m : View g) : Except String (Cpu g) := do
   let root : Member g := ⟨g.main,rootInScope g⟩
-  let base ← callerAt j g.main (m.code root) (Code.fields j)
-  need (number b 24 8 == base+pc && base+p.content.length < 2^47) "incorrect entry address"
-  let area : Region g := ⟨root,base,p.content.length,true⟩
+  let (base,size,pc) ← p.locate g.main (m.code root)
+  need (number src.bytes 24 8 == base+pc && base+size < 2^47) "incorrect entry address"
+  let area : Region g := ⟨root,base,size,some (p.check g.main (m.code root) base)⟩
   let pending ← Startup.plan area
   return {frame := ⟨area,pc,0⟩,pending}
 
@@ -63,33 +61,43 @@ def walk (m : View g) : Nat → Cpu g → List Event → Except String Result
 
 def run (m : View g) (fuel : Nat) (c : Cpu g) := walk m fuel c []
 
-def observe (g : Group j b) (fuel := defaultFuel) : Except String Result := do
+def observe [Program src files] (g : Loaded src files) (fuel := defaultFuel) : Except String Result := do
   let m := initial g
   run m fuel (← start g m)
 
-structure AgreementAt (j : Job) (b : ByteArray) (libs : List InputFile) (status fuel : Nat)
-    extends Scope.Agreement j b libs where
+/-- Two programs, each with its own libraries and layout, call the same functions, read and
+write the same values and stop with the same status. -/
+structure Twin {src dst : Source} {files others : List Source} [Program src files] [Program dst others]
+    (left : Loaded src files) (right : Loaded dst others) (status fuel : Nat) where
   trace : List Event
   called : trace.any Event.called
   first : observe left fuel = .ok (trace,status)
   second : observe right fuel = .ok (trace,status)
 
-abbrev Agreement (j : Job) (b : ByteArray) (libs : List InputFile) (status : Nat) :=
-  AgreementAt j b libs status defaultFuel
-
-def certify {libs : List InputFile} (a : Scope.Agreement j b libs) (status fuel : Nat) :
-    Except String (AgreementAt j b libs status fuel) := do
-  match l : observe a.left fuel, r : observe a.right fuel with
+def certifyTwin {src dst : Source} {files others : List Source} [Program src files] [Program dst others]
+    (left : Loaded src files) (right : Loaded dst others) (status fuel : Nat) :
+    Except String (Twin left right status fuel) := do
+  match l : observe left fuel, r : observe right fuel with
   | .error e,.error f => throw (if e == exhausted then f else e)
   | .error e,_ | _,.error e => throw e
   | .ok (xs,m),.ok (ys,n) =>
     if calls : xs.any Event.called then
       if same : xs = ys then
         if ok : m = status ∧ n = status then
-          return ⟨a,xs,calls,ok.1 ▸ l,by rw [r,same,ok.2]⟩
+          return ⟨xs,calls,ok.1 ▸ l,by rw [r,same,ok.2]⟩
       else throw (difference same)
       throw "different call trace or exit status"
     throw "expected an executed imported call"
+
+structure AgreementAt (j : Job) (b : ByteArray) (libs : List InputFile) (status fuel : Nat)
+    extends Scope.Agreement j b libs, Twin left right status fuel
+
+abbrev Agreement (j : Job) (b : ByteArray) (libs : List InputFile) (status : Nat) :=
+  AgreementAt j b libs status defaultFuel
+
+def certify {j : Job} {b : ByteArray} {libs : List InputFile} (a : Scope.Agreement j b libs) (status fuel : Nat) :
+    Except String (AgreementAt j b libs status fuel) :=
+  return ⟨a,← certifyTwin a.left a.right status fuel⟩
 
 def compare (j : Job) (other : ByteArray) (libs : List InputFile) (status : Nat) :
     Except String (Agreement j other libs status) := do

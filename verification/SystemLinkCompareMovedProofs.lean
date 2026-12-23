@@ -13,6 +13,10 @@ inductive Goes (memory : Nat → Nat) : Nat → Nat → Prop where
       Goes memory (a+4) c → Goes memory a c
   | jump {a c} : memory a = 0xe9 →
       Goes memory (jumpTarget a (value (Store.read memory (a+1) 4))) c → Goes memory a c
+  /-- A jump through a word, as in a PLT entry. The displacement counts from the end of
+  the instruction. -/
+  | through {a c} : memory a = 0xff → memory (a+1) = 0x25 →
+      Goes memory (value (Store.read memory (jumpTarget (a+1) (value (Store.read memory (a+2) 4))) 8)) c → Goes memory a c
 
 /-- The loader does not write to these bytes, so they are the ones of the file. -/
 theorem Relay.loaded {v : View} {b : ByteArray} (r : Relay v b (writes v b)) {bias : Nat} {memory : Nat → Nat}

@@ -139,8 +139,16 @@ fn code_that_runs_on_stays_next_to_what_it_runs_into() {
             "add $9, %eax;".repeat(tail),
         )
     };
-    let (small, long_head, long_tail) = (split(1, 1), split(40, 1), split(1, 40));
-    for link in [&[][..], &["-Wl,--no-eh-frame-hdr"]] {
+    // `gettid` returns too.
+    let gettid = |head, tail| {
+        let last = "mov %eax, %r8d; mov $186, %eax; syscall\\n.section .text.back,\\\"ax\\\"\\nmov %r8d, %eax\\n\\\n";
+        split(head, tail)
+            .replace("             .section .text.rest", &format!("{last}             .section .text.rest"))
+    };
+    let edits = |code: &dyn Fn(usize, usize) -> String| (code(1, 1), code(40, 1), code(1, 40));
+    for (link, (small, long_head, long_tail)) in
+        [(&[][..], edits(&split)), (&["-Wl,--no-eh-frame-hdr"], edits(&split)), (&[], edits(&gettid))]
+    {
         compare(
             (&["-O1"], link),
             &[("main.c", MAIN), ("g.c", &small), ("f.c", "int f(int x) { return x; }")],
@@ -197,4 +205,124 @@ fn a_weak_reference_loads_no_member_when_its_definition_goes() {
             );
         }
     }
+}
+
+/// The edited object uses a function of an archive member the link had not
+/// loaded, and that member uses the symbol the warning is about.
+#[test]
+fn an_archive_member_an_edit_loads_can_be_the_first_use_that_warns() {
+    let warned = "__asm__(\".section .gnu.warning.risky\\n.asciz \\\"risky is risky\\\"\\n.previous\"); \
+        int risky(void) { return 2; } int g(void) { return 1; }";
+    let plain = "int f(int x) { return x; }";
+    let member = "int risky(void); int lazy(void) { return risky(); }";
+    let files = [("main.c", MAIN), ("f.c", plain), ("g.c", warned), ("lazy.c", member)];
+    let loads = "int lazy(void); int f(int x) { return x + lazy(); }";
+    for link in [&[][..], &["-Wl,--gc-sections"]] {
+        compare((&["-O1"], link), &files, &[("f.c", loads), ("f.c", plain)], warnings);
+    }
+}
+
+/// `--defsym` gives a thread-local another name, which unchanged objects
+/// read through. A patch that laid the template out again left that name
+/// out of the symbol table and its readers at the old offset.
+#[test]
+fn another_name_for_a_thread_local_follows_it() {
+    let main = "#include <stdio.h>\nextern __thread int alias; int f(int);\n\
+        int main(void) { printf(\"%d %d\\n\", alias, f(3)); return 0; }";
+    let alone = "__thread int own = 7; int f(int x) { return own + x; }";
+    let after = "__thread long before = 9; long peek(void) { return before; } \
+        __thread int own = 7; int f(int x) { return own + x; }";
+    let link = ["-Wl,--defsym=alias=own"];
+    let files = [("main.c", main), ("f.c", alone)];
+    compare((&["-O1"], &link), &files, &[("f.c", after), ("f.c", alone)], |image, _| {
+        (printed(image), told("nm", &[], image).contains(" alias\n"))
+    });
+}
+
+/// GNU ld applies a version script only to an image with a dynamic section.
+#[test]
+fn a_static_images_symbols_stay_global_under_a_version_script() {
+    let script = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(script.path(), "{ global: main; local: *; };").unwrap();
+    let script = format!("-Wl,--version-script={}", script.path().display());
+    let files = [("main.c", MAIN), ("f.c", "int f(int x) { return x; }"), ("g.c", "int g(void) { return 1; }")];
+    let edits = [("f.c", "int more = 4; int f(int x) { return x + more; }")];
+    for kind in ["-static", "-static-pie", "-pie"] {
+        compare((&["-O1", "-fPIE"], &[kind, &script]), &files, &edits, |image, _| {
+            let symbols = told("nm", &[], image);
+            let kind = |line: &str| line.split_once(' ').map(|(_, rest)| rest.to_owned());
+            let named = |line: &String| [" f", " g", " more"].iter().any(|name| line.ends_with(name));
+            symbols.lines().filter_map(kind).filter(named).collect::<Vec<_>>()
+        });
+    }
+}
+
+/// The dynamic table names the `-init` and `-fini` functions only while they
+/// exist: a patch left one an edit adds uncalled, and the tag of one it
+/// drops in place, with the address that function had.
+#[test]
+fn the_dynamic_table_follows_an_initializer_an_edit_adds_or_drops() {
+    let none = "int f(int x) { return x; }";
+    let both = "#include <unistd.h>\nint f(int x) { return x; }\n\
+        void begin(void) { write(1, \"begin\\n\", 6); } void end(void) { write(1, \"end\\n\", 4); }";
+    let files =
+        [("main.c", MAIN), ("f.c", none), ("g.c", "#include <unistd.h>\nint g(void) { return write(1, \"\", 0); }")];
+    let link = ["-Wl,-init,begin,-fini,end"];
+    let edits = [("f.c", both), ("f.c", none)];
+    compare((&["-O1", "-fPIE"], &link), &files, &edits, |image, _| {
+        let tags = told("readelf", &["-dW"], image);
+        (printed(image), ["(INIT)", "(FINI)"].map(|tag| tags.contains(tag)))
+    });
+}
+
+/// `--warn-backrefs` names the reference that extracts a member from an
+/// archive before it: an edit can make that another object's.
+#[test]
+fn an_edit_can_leave_a_backward_reference_to_warn_of() {
+    let uses = "int lazy(void); int g(void) { return lazy(); }";
+    let plain = "int g(void) { return 1; }";
+    let member = "int lazy(void) { return 0; }";
+    let late = "int lazy(void); int f(int x) { return x + lazy(); }";
+    let files = [("main.c", MAIN), ("g.c", uses), ("lazy.c", member), ("f.c", late)];
+    let edits = [("g.c", plain), ("f.c", "int f(int x) { return x; }"), ("f.c", late)];
+    compare((&["-O1"], &["-Wl,--warn-backrefs"]), &files, &edits, warnings);
+}
+
+/// A program that reads a function's first bytes must find the function's,
+/// not the jump a patch leaves where the function was.
+#[test]
+fn a_program_that_reads_a_moved_functions_bytes_finds_them() {
+    let main = "#include <stdio.h>\nint f(int);\n\
+        int main(void) { printf(\"%x %d\\n\", READ, f(1)); return 0; }";
+    let small = "int f(int x) { return x * 5; }";
+    let large = "int f(int x) { volatile int y = x; y *= 3; y ^= 5; y *= 7; y ^= 9; y *= 11; y ^= 13; return y; }";
+    let larger = "int f(int x) { volatile int y = x; y *= 3; y ^= 5; y *= 7; y ^= 9; y *= 11; y ^= 13; \
+        y *= 3; y ^= 5; y *= 7; y ^= 9; y *= 11; y ^= 13; y *= 3; y ^= 5; y *= 7; y ^= 9; y *= 11; return y; }";
+    let [plain, whole] = ["0", "*(volatile unsigned *)f"].map(|read| main.replace("READ", read));
+    let compile = ["-O1", "-fno-pie", "-fno-pic", "-fcf-protection=none"];
+    let edits = [("f.c", large), ("f.c", larger), ("f.c", small)];
+    compare((&compile, &["-no-pie"]), &[("main.c", &whole), ("f.c", small)], &edits, |image, _| printed(image));
+    // An edit adds the first such read.
+    let edits = [("main.c", whole.as_str()), ("f.c", large), ("f.c", larger)];
+    compare((&compile, &["-no-pie"]), &[("main.c", &plain), ("f.c", small)], &edits, |image, _| printed(image));
+}
+
+/// Two objects define a template's function and the link keeps the first's:
+/// GNU ld has the second's debug information describe that one, which is
+/// all there is to tell its lines when the first was compiled without.
+#[test]
+fn debug_information_of_a_dropped_copy_describes_the_kept_one() {
+    let template =
+        "template<int K> struct T { __attribute__((noinline)) static int f(int x) { return x * 31 + K; } };\n";
+    let first = format!("{template} int f(int x) {{ return T<3>::f(x); }}");
+    let second = format!("{template} int g() {{ return T<3>::f(4); }}");
+    let grown = format!("{second} int more(int x) {{ for (int i = 0; i < x; i++) x ^= i * 3; return x; }}");
+    let main = "#include <stdio.h>\nint f(int), g();\nint main() { printf(\"%d %d\\n\", f(3), g()); return 0; }";
+    let files = [("main.cc", main), ("f.cc", &first), ("g.cc", &second)];
+    compare((&["-O1", "-g"], &[]), &files, &[("g.cc", &grown)], |image, _| {
+        let symbols = told("nm", &[], image);
+        let kept = symbols.lines().find_map(|line| line.strip_suffix(" W _ZN1TILi3EE1fEi")).expect("the kept copy");
+        let starts = format!("DW_AT_low_pc      : {:#x}", u64::from_str_radix(kept, 16).unwrap());
+        told("readelf", &["-wi"], image).matches(&starts).count()
+    });
 }

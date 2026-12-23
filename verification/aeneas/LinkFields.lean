@@ -24,7 +24,7 @@ theorem bytes_extract (l : List Std.U8) (p n : Nat) : (bytes l).extract p (p+n) 
     · rw [ite_eq_right (by omega),ite_eq_left h,List.getElem?_eq_none (by omega)]; rfl
   · rw [ite_eq_right (by omega),ite_eq_right h]; rfl
 
-private theorem number_unsigned (l : List Std.U8) (p n : Nat) (fits : p+n ≤ l.length) :
+theorem number_unsigned (l : List Std.U8) (p n : Nat) (fits : p+n ≤ l.length) :
     Relr.Elf.number (bytes l) p n = Stub.unsigned (Stub.field l p n) := by
   have byteAt (k : Nat) (h : k < l.length) : Relr.Elf.bytes (bytes l) k = l[k].val := by
     have h' : k < (bytes l).size := by simpa using h

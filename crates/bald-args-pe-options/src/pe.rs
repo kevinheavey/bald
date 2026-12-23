@@ -1,5 +1,6 @@
 use anyhow::Result;
 use bald_args_diagnostics::Diagnostics;
+use bald_args_output_mode::OutputMode;
 use bald_args_pe_values::{boolean, number, version_pair};
 use bald_args_state::ParseState;
 use bald_error::implementation::message as msg;
@@ -57,7 +58,8 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, 
         }
         Ok(())
     };
-    match key.to_ascii_lowercase().as_str() {
+    let lower = key.to_ascii_lowercase();
+    match lower.as_str() {
         // Only a first `/lib` selects librarian mode, which the argument
         // loader refuses; lld-link warns about and ignores any later one.
         "lib" if syntax != Syntax::Native && value.is_none() => {
@@ -75,8 +77,7 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, 
         }
         "dll" => {
             no_value()?;
-            state.common.args.pe_dll_option = Some("/dll");
-            state.common.mode.set_platform_shared::<true>();
+            select_dll(&mut state.common.args.pe_dll_option, &mut state.common.mode);
         }
         "libpath" => state.input.lib_dirs.push(required()?.into()),
         "implib" => state.pe.out_implib = Some(required()?.into()),
@@ -138,9 +139,7 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, 
         }
         "osversion" => state.pe.header.os_version = version_pair(required()?)?,
         "version" => state.pe.header.image_version = version_pair(required()?)?,
-        "base" => {
-            state.common.args.image_base = Some(bald_args_pe_values::numbers::<false>(required()?)?.0);
-        }
+        "base" => state.common.args.image_base = Some(bald_args_pe_values::numbers::<false>(required()?)?.0),
         "stack" | "heap" => {
             use bald_args_state::pe_sizes::SizeField;
             let field = if key.eq_ignore_ascii_case("stack") { SizeField::Stack } else { SizeField::Heap };
@@ -169,8 +168,6 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, 
             bald_args_pe_values::debug(&mut state.pe, value, |message| diagnostics.warn(format_args!("{message}")))?
         }
         "wx" => state.common.args.fatal_warnings = boolean(value)?,
-        "largeaddressaware" => state.pe.large_address_aware = Some(boolean(value)?),
-        "cetcompat" => state.pe.cet_compat = boolean(value)?,
         "guard" => {
             // As lld-link (`args.getLastArg(OPT_guard)`), only the last
             // /guard: counts: each one starts again from guard off.
@@ -260,14 +257,10 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, 
             state.pe.profile = true;
         }
         "incremental" => state.elf_link.set_incremental(boolean(value)?),
-        "fixed" => state.pe.fixed = boolean(value)?,
-        "safeseh" => state.pe.safe_seh = Some(boolean(value)?),
         "noseh" => {
             no_value()?;
             state.pe.no_seh = true;
         }
-        "nxcompat" => state.pe.header.nx_compat = boolean(value)?,
-        "dynamicbase" => state.pe.dynamic_base = Some(boolean(value)?),
         "align" => {
             state.pe.note_section_alignment();
             state.pe.header.section_alignment = u32::try_from(bald_args_pe_values::numbers::<false>(required()?)?.0)?
@@ -290,7 +283,13 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, 
                 state.pe.ignore_warning(warning);
             }
         }
-        _ => return Ok(false),
+        _ => return bald_args_pe_values::switch(&lower, value, &mut state.pe),
     }
     Ok(true)
+}
+
+/// Select a DLL and remember the switch for diagnostics.
+fn select_dll(option: &mut Option<&'static str>, mode: &mut OutputMode) {
+    *option = Some("/dll");
+    mode.set_platform_shared::<true>();
 }

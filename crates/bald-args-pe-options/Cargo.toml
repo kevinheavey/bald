@@ -4,7 +4,7 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "22.0.0"
+version = "23.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -20,6 +20,7 @@ bald-call-graph-types.workspace = true
 anyhow.workspace = true
 bald-args-common.workspace = true
 bald-args-diagnostics.workspace = true
+bald-args-output-mode.workspace = true
 bald-args-pe.workspace = true
 bald-args-pe-compat.workspace = true
 bald-args-pe-defaults.workspace = true

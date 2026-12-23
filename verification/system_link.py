@@ -534,7 +534,7 @@ def refusals(bench, where):
         ('__attribute__((section(".got"))) int x = 1;', [], "reserved"),
         ("int x; int *f(void){return &x;}", ["-fno-pie"], "recompile with -fPI"),
         ("int g(void){return 1;}", ["-flto"], "LTO"),
-        ("int g(void){return 1;}", ["-m32"], "ELF"),
+        ("int g(void){return 1;}", ["-m32"], "expected a file for x86-64"),
     )):
         d = where/str(i)
         d.mkdir()
