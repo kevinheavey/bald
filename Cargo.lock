@@ -11398,6 +11398,7 @@ dependencies = [
  "bald-llvm-lto-types",
  "bald-lto-runtime-symbols",
  "bald-test-support-bitcode",
+ "hashbrown 0.15.5",
 ]
 
 [[package]]

@@ -4,6 +4,7 @@ use bald_error::implementation::anyhow_context_message as context_error;
 use bald_input_archive::display_name as member;
 use bald_input_archive::lto::{EncodedName, encoded_llvm_name};
 use bald_llvm_lto::Session;
+use bald_llvm_wasm_metadata::symbol_index::SymbolIndex;
 use bald_llvm_wasm_metadata::wasm_metadata::Metadata;
 use bald_wasm_output_kind::OutputKind;
 use hashbrown::HashSet;
@@ -113,6 +114,7 @@ pub struct Lto<'a> {
     opened: Option<Opened>,
     memory64: Option<bool>,
     inputs: Vec<(&'a [u8], Metadata<'a>)>,
+    symbol_index: SymbolIndex,
     names: Vec<String>,
     extraction_symbols: bald_archive_extract::IdState,
     extraction_pending: HashSet<usize>,
@@ -360,6 +362,7 @@ impl<'a> Lto<'a> {
             self.extraction_processed -= 1;
         }
         self.dirty = true;
+        self.symbol_index = Default::default();
         self.inputs.remove(index).1
     }
     pub fn dirty(&self) -> bool {
@@ -385,15 +388,10 @@ impl<'a> Lto<'a> {
         Ok(&self.opened.as_ref().context("LTO compiles only after libLTO reads an input")?.compiler)
     }
     pub fn has_symbol(&self, name: &str) -> bool {
-        self.inputs.iter().any(|(_, m)| m.symbols.iter().any(|(n, _)| n.as_ref() == name.as_bytes()))
+        self.symbol_index.find(&self.inputs, name.as_bytes()).is_some()
     }
     pub fn has_definition(&self, name: &str) -> bool {
-        self.inputs.iter().any(|(_, metadata)| {
-            metadata
-                .symbols
-                .iter()
-                .any(|(symbol, flags)| symbol.as_ref() == name.as_bytes() && !matches!(flags & 0x700, 0x400 | 0x500))
-        })
+        self.symbol_index.find(&self.inputs, name.as_bytes()) == Some(true)
     }
     /// Each LTO input's symbols in libLTO's order, with their flags.
     pub fn input_symbols(&self) -> impl Iterator<Item = &[(Cow<'a, [u8]>, u32)]> {
