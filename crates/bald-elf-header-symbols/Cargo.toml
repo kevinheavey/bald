@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-layout-control.workspace = true
+bald-layout-options.workspace = true
 bald-layout-placement.workspace = true
 bald-par.workspace = true
 bald-dso-selection-policy.workspace = true

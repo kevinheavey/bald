@@ -2989,6 +2989,8 @@ dependencies = [
  "bald-layout",
  "bald-layout-bin-names",
  "bald-layout-bin-types",
+ "bald-layout-control",
+ "bald-layout-options",
  "bald-layout-placement",
  "bald-layout-types",
  "bald-par",

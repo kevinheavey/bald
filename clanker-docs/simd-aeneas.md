@@ -7,8 +7,9 @@ Python 3.11 or newer, the Rust nightly from Charon and Lean 4.36. The build
 commands for the fork are in `.github/workflows/simd-aeneas.yml`. For local archives,
 set `FEARLESS_SIMD_ARCHIVE` and/or `RUSTC_HASH_ARCHIVE` to the crate files.
 
-The workflow runs for pull requests and main pushes touching the SIMD
-crates, extracted helpers, dependency pins or proof inputs. Rust extraction,
+The workflow runs nightly on main and for pull requests touching the SIMD
+crates, extracted helpers, dependency pins or proof inputs. Pushes to main
+do not run it; dispatch it to check main sooner. Rust extraction,
 generated Lean and compiled modules live in a temporary directory. The
 check rejects unresolved externals, proof placeholders, Lean warnings and
 unexpected proof axioms.
@@ -136,6 +137,7 @@ runtime performance or support for other SIMD instruction families.
 
 The streaming copies, XXH3, GC rank loops, SHA-256 and build-ID digest
 kernels have code generation checks in `.github/workflows/simd-codegen.yml`.
+They run nightly on main and for pull requests, not on pushes to main.
 On x86-64 Linux with the release LLVM SDK, run
 
 ```sh

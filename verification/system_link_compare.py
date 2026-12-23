@@ -202,7 +202,30 @@ def threads(bench, check, clang, where):
                 check(out, args)
                 if "-fno-plt" not in options:
                     broken(check, out, args, folder/"bad")
-    return [(model, n, cc, options) for n, (cc, options) in enumerate(flags)]
+    def lazy():
+        """A library without storage of its own, which GNU ld gives lazy descriptors."""
+        folder = where/"lazy"
+        folder.mkdir()
+        source = "extern __thread int errno_like; int *outside(void) { return &errno_like; }"
+        [obj] = compile_all("gcc", [source], ["-O2", "-fPIC", "-mtls-dialect=gnu2"], folder)
+        args = ["-shared", "-z", "lazy", "--eh-frame-hdr", obj, str(library)]
+        for who, linker in bench.linkers.items():
+            out = folder/who
+            run(linker, *args, "-o", str(out))
+            check(out, args)
+        data = (folder/"gnu").read_bytes()
+        table = sections(data)
+        at, size = table[".dynamic"]
+        tags = {struct.unpack_from("<Q", data, p)[0]: p for p in range(at, at+size, 16)}
+        code, word = tags[0x6ffffef6], tags[0x6ffffef7]
+        start, _ = table[".plt"]
+        # Its address, either tag, and its two instructions after ENDBR64.
+        for spot in (code, code+8, word, word+8, start+16, start+22, start+28):
+            bad = bytearray(data)
+            bad[spot] ^= 1
+            (folder/"bad").write_bytes(bad)
+            check(folder/"bad", args, failure="link-reference: ")
+    return [(lazy,)] + [(model, n, cc, options) for n, (cc, options) in enumerate(flags)]
 
 
 def broken(check, out, args, bad):
@@ -225,6 +248,12 @@ def broken(check, out, args, bad):
     ph = [p for p in segments(good) if struct.unpack_from("<I", good, p)[0] == 7]
     require(len(ph) == 1, (out, "missing TLS segment"))
     spots += [ph[0]+16, table[".tdata"][0]+4]
+    if out.name.endswith("-shared"):
+        # What the loader reads to find a definition: its type and size, and
+        # the end of the hash table.
+        at, length = table[".dynsym"]
+        row = next(p for p in range(at, at+length, 24) if struct.unpack_from("<H", good, p+6)[0])
+        spots += [row+4, row+16, sum(table[".gnu.hash"])-1]
     for spot in spots:
         data = bytearray(good)
         data[spot] ^= 0x80 if spot == ph[0]+16 else 1
@@ -265,7 +294,7 @@ def main():
                  for name, cc, sources, flags, ld, _ in programs(options.clang) if "static" not in name]
         for job in [*jobs, *models]:
             job.result()
-    print(f"compared {len(jobs)-2} programs, {12*len(models)} files with thread-local accesses and 6 libraries from four linkers, and rejected damaged files")
+    print(f"compared {len(jobs)-2} programs, {12*(len(models)-1)} files with thread-local accesses and 6 libraries from four linkers, and rejected damaged files")
 
 
 if __name__ == "__main__":

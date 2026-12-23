@@ -2,7 +2,7 @@ name: SIMD code generation
 
 on:
   pull_request:
-    paths: &paths
+    paths:
       - '.github/workflows/simd-codegen.yml'
       - '.github/workflows/npm-release.yml'
       - '.github/actions/pinned-ubuntu/**'
@@ -22,9 +22,9 @@ on:
       - 'crates/bald-sha256/**'
       - 'crates/bald-x86-features/**'
       - 'crates/bald-npm-build/**'
-  push:
-    branches: [main]
-    paths: *paths
+  # Pushes to main are too frequent to check one by one.
+  schedule:
+    - cron: '47 3 * * *' # 07:47 in Asia/Dubai
   workflow_dispatch:
 
 permissions:

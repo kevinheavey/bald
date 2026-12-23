@@ -18,6 +18,10 @@ setup scripts. Only main saves them. Each job still checks the Charon
 pin and runs Lake to validate the library. When running locally, also run
 `lake build Aeneas.Control.Boolean Aeneas.Control.Branches` in the fork's `backends/lean` directory.
 
+The workflow runs nightly on main and for pull requests that touch its inputs.
+Pushes to main do not run it, because main is pushed to often; dispatch it to
+check main sooner.
+
 The runner creates fresh Lean modules in a temporary directory. Set
 `AENEAS_CARGO_TARGET_DIR` to an absolute directory dedicated to this
 nightly build to reuse Cargo dependencies. Target dependencies need
