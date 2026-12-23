@@ -2,7 +2,8 @@
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SCN_LNK_COMDAT, IMAGE_SCN_LNK_REMOVE, IMAGE_SYM_CLASS_EXTERNAL};
 
-pub fn rewrite(data: &[u8], names: &[String]) -> Option<Vec<u8>> {
+/// `member`: whether the object comes from an archive.
+pub fn rewrite(data: &[u8], names: &[String], member: bool) -> Option<Vec<u8>> {
     if names.is_empty() {
         return None;
     }
@@ -38,10 +39,12 @@ pub fn rewrite(data: &[u8], names: &[String]) -> Option<Vec<u8>> {
             && dropped.get(symbol.section_number as usize - 1) == Some(&true)
         {
             let at = object.header.pointer_to_symbol_table as usize + index * size;
-            // A definition that nothing here uses leaves no undefined symbol.
-            // lld-link agrees for COMDATs and archive members, but refuses
-            // an object that has another one.
-            if !referenced[index] {
+            // As in lld-link, a definition that nothing here uses leaves no
+            // undefined symbol in a COMDAT or an archive member. One of
+            // another object does.
+            let comdat =
+                object.sections[symbol.section_number as usize - 1].characteristics & IMAGE_SCN_LNK_COMDAT != 0;
+            if !referenced[index] && (comdat || member) {
                 *out.get_mut(at + if big { 18 } else { 16 })? = 0;
             }
             out.get_mut(at + 8..at + 12)?.fill(0);

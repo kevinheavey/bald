@@ -39,9 +39,24 @@ It does not run anything, read PDB files or cover ARM64EC and LTO.
 [`pe_link_programs.py --vary`](pe-link-programs.md) links real C and C++ programs with
 random options, GNU-style too, and runs them under Wine.
 
+## What was run
+
+On 23 December 2026, on four cores:
+
+| Run | Links | Found |
+| --- | ---: | --- |
+| `fuzz-options-pe`, short runs while it was written | about 20,000 | The first four bugs below |
+| Again, 40 minutes on two cores, with more options | 39,282 | `/discard-section` |
+| Again, 40 minutes on four cores | 80,402 | A wrong copy of an exported symbol |
+| Again, 45 minutes on four cores | 98,063 | `/includeoptional` |
+| Again, 40 minutes on four cores | about 70,000 | The order of archive members |
+| The nine other generators that take `--checker`, 5 minutes each | 11,884 | Nothing |
+| `pe_link_programs.py --vary`, programs run under Wine | 1,760 | Nothing. One program hung once, but not in 400 more runs |
+
 ## Bugs found in Bald
 
-Each has a test in [`coff_regressions.rs`](../crates/bald-pe/tests/coff_regressions.rs).
+The first four have tests in [`coff_regressions.rs`](../crates/bald-pe/tests/coff_regressions.rs), the
+others in [`lld_link_options.rs`](../crates/bald/tests/pe/lld_link_options.rs).
 
 - A section aligned to 8192 bytes left a gap between output sections. Windows does not
   load such an image. The image's section alignment now rises to match.
@@ -52,9 +67,12 @@ Each has a test in [`coff_regressions.rs`](../crates/bald-pe/tests/coff_regressi
 - With `/merge:.x=.new /merge:.rdata=.new`, the new section was read-only even if `.x`
   was writable, so the program would fault.
 - `/discard-section` refused a link if an archive member had a global symbol in the discarded
-  section, even if nothing used it ([test](../crates/bald/tests/pe/lld_link_options.rs)).
-- If a `/alternatename` fallback and an export both name a symbol with copies in several libraries,
-  Bald could keep another copy than lld-link. Exports now load first, in their order.
+  section, even if nothing used it.
+- Archive members could load in another order than with lld-link if they were loaded for an export, a
+  `/alternatename` fallback or `/includeoptional`. The order decides which copy of a symbol wins and
+  the order of initializers.
+  Of 16 combinations tried by hand, 12 were wrong.
+- `/includeoptional:x` did not keep `x` in the image if `x`'s archive member was loaded for an export.
 
 ## Where the two differ
 
@@ -65,9 +83,9 @@ The generator allows for these, and Bald is meant to behave as it does.
 - Sections merged into one can follow each other in another order, because Bald merges
   the tables it makes last.
 - With `/largeaddressaware:no`, only Bald picks an image base below 2 GiB.
-- LLD refuses an object with an unused global symbol in a section that `/discard-section` drops,
-  though not an archive member. Bald accepts both. If the archive member's symbol is used by an
-  `/include` or by a section that `/opt:ref` drops, only Bald refuses.
+- With `/discard-section`, LLD forgets a dropped global symbol of an archive member even if an
+  `/include` or a section that `/opt:ref` drops uses it. Bald reports it as undefined. Both do for
+  other objects.
 - LLD leaves thunks that load an import by ordinal out of the Control Flow Guard table.
 - LLD loads the members of a `/start-lib` group depth first.
 - Only Bald writes unwind records for the ARM64 code that loads delayed DLLs.

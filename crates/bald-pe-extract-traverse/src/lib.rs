@@ -160,12 +160,12 @@ pub fn extract<'a>(
     // `.drectve` export. Forwarders name another DLL and therefore pull no
     // local member.
     *pending_export_mangles = false;
-    let mut command_exports: Option<Vec<(usize, Cow<'_, [u8]>)>> = Some(
+    let mut command_exports: Option<Vec<export_roots::Root<'_>>> = Some(
         exports
             .requests
             .iter()
             .filter_map(bald_pe_extract_types::explicit_local_export_target)
-            .map(|name| (names.intern(name), Cow::Borrowed(name)))
+            .map(|name| (names.intern(name), Cow::Borrowed(name), None))
             .collect(),
     );
     let mut export_roots = if exports.gnu { command_exports.take().unwrap() } else { Vec::new() };
@@ -180,6 +180,7 @@ pub fn extract<'a>(
     let mut optional: Vec<usize> = Vec::new();
     let mut export_scanned = 0;
     let mut decorated_roots = export_roots::Ordered::default();
+    let mut late_exports = Default::default();
     // A corrupt archive index can claim a name a member does not define:
     // remember location and claim across rounds, or it is appended again.
     let mut loaded_archive_members: rustc_hash::FxHashSet<(usize, u64)> = imports
@@ -545,6 +546,7 @@ pub fn extract<'a>(
                     // so the last round alone decides, with fallbacks in place.
                     fallbacks: true,
                     banned: &banned,
+                    late_exports: &late_exports,
                 };
                 let archives = &*archives;
                 let lookups = (|slot| library_indexes.get(&slot), |slot, at: usize| archives[&slot].index[at].0);
@@ -587,6 +589,11 @@ pub fn extract<'a>(
                         .map_or(Checkpoint::Empty, Checkpoint::Lld);
                 }
                 missing_definers.extend(outcome.missed);
+                for id in outcome.optional {
+                    if let Some(name) = names.name(id) {
+                        optional_gc_roots.insert(name.to_vec());
+                    }
+                }
                 // Where lld-link would report a duplicate (LLD #31950), leave the
                 // member out and run the pass again: links it accepts never do.
                 let eager = (&objects[..eager_count], &summaries[..eager_count]);
@@ -624,12 +631,16 @@ pub fn extract<'a>(
             }
         }
         // Exports are resolved only after the inputs and their references.
-        for (object, symbols) in objects.iter().zip(&summaries).skip(export_scanned) {
+        for ((object, symbols), loc) in objects.iter().zip(&summaries).zip(&object_locs).skip(export_scanned) {
             if symbols.exports {
                 for target in
                     object.export_directives_in::<false>().filter_map(bald_pe_symbol_plan::coff_local_export_target)
                 {
-                    export_roots.push((names.intern(target), Cow::Owned(target.to_vec())));
+                    export_roots.push((
+                        names.intern(target),
+                        Cow::Owned(target.to_vec()),
+                        loc.map(|loc| loc.location()),
+                    ));
                 }
             }
         }
@@ -659,9 +670,10 @@ pub fn extract<'a>(
         if !exports.gnu {
             alternate_names.sort_unstable_by(|a, b| a.0.cmp(b.0));
         }
+        let entry_member = names.lookup(entry.as_bytes()).and_then(|id| ar_index.get(id).copied().flatten());
         // LLD queues all native export roots before applying alternates,
         // in the same task-queue round (including decorated exports).
-        let mut added = if !exports.gnu {
+        let mut added = if let Some((order, stage_one)) = &selection {
             export_roots::activate(
                 &export_roots,
                 exports,
@@ -672,13 +684,11 @@ pub fn extract<'a>(
                     claims: &archive_claims,
                     weak: coff_weak,
                     aliases: &alternate_names,
-                    early: selection
-                        .as_ref()
-                        .filter(|_| !alternate_names.is_empty() || !optional.is_empty())
-                        .map(|(order, stage_one)| order[..*stage_one].iter().copied().collect()),
+                    early: &order[..*stage_one].iter().copied().collect(),
+                    entry: entry_member,
                 },
                 missing_definers,
-                &mut decorated_roots,
+                (&mut decorated_roots, &mut late_exports),
                 pending_export_mangles,
             )?
         } else {

@@ -2,8 +2,10 @@ use anyhow::Result;
 use bald_archive_extract::IdState;
 use bald_pe_extract_types::{ArchiveSymbols, ExportRoots, ParsedCoff, names::ArchiveNames};
 use bald_pe_write_types::{find_mangle_bytes as find_mangle, lld_decorated};
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::{borrow::Cow, sync::Arc};
+
+type Member = (usize, u64);
 
 #[derive(Default)]
 pub(super) struct Ordered {
@@ -27,10 +29,13 @@ pub(super) struct Candidates<'a, 'data> {
     pub claims: &'a FxHashSet<usize>,
     pub weak: &'a FxHashSet<usize>,
     pub aliases: &'a [(&'a [u8], &'a [u8])],
-    /// The members loaded before the late roots, if fallbacks or optional
-    /// roots may have loaded others.
-    pub early: Option<FxHashSet<(usize, u64)>>,
+    /// The members loaded before the late roots, and the entry point's.
+    pub early: &'a FxHashSet<Member>,
+    pub entry: Option<Member>,
 }
+
+/// An export's name and, unless a command-line input declares it, the member that does.
+pub(super) type Root<'a> = (usize, Cow<'a, [u8]>, Option<Member>);
 fn native(
     (root, target): (usize, &[u8]),
     options: ExportRoots<'_>,
@@ -70,19 +75,19 @@ fn native(
 }
 
 pub(super) fn activate(
-    roots: &[(usize, Cow<'_, [u8]>)],
+    roots: &[Root<'_>],
     options: ExportRoots<'_>,
     candidates: Candidates<'_, '_>,
     missing: &mut FxHashSet<usize>,
-    active: &mut Ordered,
+    (active, late): (&mut Ordered, &mut FxHashMap<Member, Vec<usize>>),
     pending: &mut bool,
 ) -> Result<bool> {
-    let Candidates { names, index, state, claims, weak, aliases, early } = candidates;
+    let Candidates { names, index, state, claims, weak, aliases, early, entry } = candidates;
     let aliases: FxHashSet<_> = aliases.iter().map(|&(from, _)| names.intern(from)).collect();
     *pending = false;
     let mut added = false;
     let mut symbol = Vec::new();
-    for &(root, ref target) in roots {
+    for &(root, ref target, by) in roots {
         let id = native(
             (root, target),
             options,
@@ -98,19 +103,31 @@ pub(super) fn activate(
             pending,
             &mut symbol,
         );
-        if state.is_defined(id) || claims.contains(&id) || weak.contains(&id) {
-            // A fallback may have loaded this one. Exports go first, so in
-            // the next pass it must load at its place among them.
-            if let (Some(early), Some(Some(member))) = (&early, index.get(id))
-                && !early.contains(member)
-                && !weak.contains(&id)
-            {
-                added |= active.insert(id);
-            }
+        if weak.contains(&id) {
             continue;
         }
-        if index.get(id).is_some_and(Option::is_some) {
-            added |= active.insert(id);
+        let provider = index.get(id).copied().flatten();
+        let late_by = by.filter(|by| !early.contains(by));
+        if state.is_defined(id) || claims.contains(&id) {
+            // Another late root may have loaded this one. The next pass must
+            // load it at its place, unless that is where it did.
+            let in_place = |member| early.contains(&member) || Some(member) == late_by || Some(member) == entry;
+            if provider.is_none_or(in_place) {
+                continue;
+            }
+        }
+        if provider.is_some() {
+            added |= match late_by {
+                None => active.insert(id),
+                Some(by) => {
+                    let ids = late.entry(by).or_default();
+                    let new = !ids.contains(&id);
+                    if new {
+                        ids.push(id);
+                    }
+                    new
+                }
+            };
         } else {
             // No lazy provider: let an export activate a directive alias in
             // this same round, after every export's native root was queued.
@@ -124,7 +141,7 @@ pub(super) fn activate(
 /// Resolve GNU export spellings before its input-event walk, so even an
 /// i386 decorated reference keeps the DEF file's original arrival position.
 pub(super) fn gnu(
-    roots: &[(usize, Cow<'_, [u8]>)],
+    roots: &[Root<'_>],
     options: ExportRoots<'_>,
     names: &mut ArchiveNames<'_>,
     index: &[Option<(usize, u64)>],
@@ -142,7 +159,7 @@ pub(super) fn gnu(
     let mut symbol = Vec::new();
     roots
         .iter()
-        .map(|(root, target)| {
+        .map(|(root, target, _)| {
             native(
                 (*root, target),
                 options,

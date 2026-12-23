@@ -327,8 +327,9 @@ def main():
     if not work:
         sys.exit("no matching case")
     if args.vary:
-        # GNU ld lacks some of the options.
-        work = [replace(case, name=f"{case.name}-{seed}", seed=seed, linkers=tuple(l for l in case.linkers if l != "gnu"))
+        # GNU ld lacks some of the options. Some change header fields that a program prints.
+        work = [replace(case, name=f"{case.name}-{seed}", seed=seed, expect=(),
+                        linkers=tuple(linker for linker in case.linkers if linker != "gnu"))
                 for seed in range(args.seed, args.seed + args.vary) for case in [random.Random(-seed).choice(work)]]
     later = {name for names in LATER.values() for name in names}
     if unknown := later - {c.name for c in cases()}:
