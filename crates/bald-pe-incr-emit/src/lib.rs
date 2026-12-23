@@ -217,6 +217,23 @@ fn entry_addend(machine: u16, kind: u16, bytes: &[u8], at: usize) -> Option<(u64
     }
 }
 
+/// Whether a relocation is measured from its own field in data. Its
+/// addend then also holds the field's place (a switch's `.long case - table`),
+/// so it never says which address the program will form.
+fn measured_from_data(machine: u16, kind: u16, characteristics: u32) -> bool {
+    use bald_coff_types::{
+        IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_I386, IMAGE_REL_AMD64_REL32,
+        IMAGE_REL_AMD64_REL32_5, IMAGE_REL_ARM64_REL32, IMAGE_REL_I386_REL32,
+    };
+    characteristics & bald_coff_types::IMAGE_SCN_CNT_CODE == 0
+        && matches!(
+            (machine, kind),
+            (IMAGE_FILE_MACHINE_AMD64, IMAGE_REL_AMD64_REL32..=IMAGE_REL_AMD64_REL32_5)
+                | (IMAGE_FILE_MACHINE_ARM64, IMAGE_REL_ARM64_REL32)
+                | (IMAGE_FILE_MACHINE_I386, IMAGE_REL_I386_REL32)
+        )
+}
+
 /// Section `si`'s bytes with its relocations applied for address `rva`.
 #[expect(clippy::too_many_arguments)]
 fn relocate(
@@ -256,6 +273,7 @@ fn relocate(
         if !layout.thunks.is_empty()
             && !unwind
             && object.symbols[index].storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
+            && !measured_from_data(state.machine, r.rtype, header.characteristics)
             && let Some((addend, inline)) = entry_addend(state.machine, r.rtype, &bytes, r.virtual_address as usize)
         {
             let address = target.rva.wrapping_add(addend);

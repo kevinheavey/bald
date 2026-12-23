@@ -9,6 +9,7 @@ mod common_archives;
 mod common_import;
 mod common_providers;
 mod default_merges;
+mod displaced_entries;
 mod dropped_uses;
 mod export_directives;
 mod fixed_section_members;
