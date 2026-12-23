@@ -84,6 +84,31 @@ pub fn export_name(opts: &Options, name: &str) -> String {
     if opts.wrap.contains(name) { format!("__wrap_{name}") } else { output_name(opts, name).into() }
 }
 
+/// Where an export of `name` looks and what it is called. wasm-ld moves the
+/// names' symbols one --wrap at a time, so where one wrap names another's
+/// alias (--wrap=f --wrap=__wrap_f), the export follows the moves in order,
+/// although references each move only once (see [`apply`]).
+pub fn exported(opts: &Options, name: &str) -> (String, String) {
+    let wraps = &opts.wrap;
+    let chained = wraps.contains(name)
+        && (wraps.contains(&format!("__wrap_{name}"))
+            || (name.strip_prefix("__wrap_").or_else(|| name.strip_prefix("__real_")))
+                .is_some_and(|inner| wraps.contains(inner)));
+    if !chained {
+        return (name.to_owned(), export_name(opts, name));
+    }
+    let mut found = name.to_owned();
+    for wrapped in wraps.names().iter().rev() {
+        if found == *wrapped {
+            found = format!("__wrap_{wrapped}");
+        } else if found.strip_prefix("__real_") == Some(wrapped) {
+            found.clone_from(wrapped);
+        }
+    }
+    // What a wrapped name defined itself is now under its __real_ name.
+    (if wraps.contains(&found) { format!("__real_{found}") } else { found.clone() }, found)
+}
+
 fn find_global(objects: &[Object], active: &[bool], name: &str) -> Option<Ref> {
     objects
         .iter()
@@ -154,7 +179,8 @@ pub fn apply<'a>(
     // As in wasm-ld, every --wrap maps the symbols as they were before any
     // wrapping: with --wrap=foo --wrap=__wrap_foo, foo still reaches the
     // __wrap_foo definition, and only __wrap_foo's own references move on.
-    let mut wrapped = Vec::new();
+    let mut wrapped: Vec<(&String, Ref, String, _, _, _)> = Vec::new();
+    let mut only_wrappers = Vec::new();
     for name in wraps.names() {
         // When the variant holding the name loses to another signature, only
         // the references bound to that variant move; the `kept` ones stay.
@@ -179,9 +205,22 @@ pub fn apply<'a>(
         });
         // As in wasm-ld, __real_ of an undefined name is that symbol, bound
         // as every reference to it before wrapping merges: weak only if all
-        // are. The __real_ references' own binding plays no part.
-        let weak = defined.is_none().then(|| primary.clone().all(|(_, _, s)| !s.undefined() || s.weak()));
+        // are. The __real_ references' own binding plays no part. A wrapper
+        // that another --wrap adds is strong (see below).
+        let wrapper_of = |inner| wraps.names().iter().any(|other| other == inner);
+        let weak = defined.is_none().then(|| {
+            !name.strip_prefix("__wrap_").is_some_and(wrapper_of)
+                && primary.clone().all(|(_, _, s)| !s.undefined() || s.weak())
+        });
         let Some(original) = original else {
+            // An earlier --wrap alone names this missing wrapper: __real_ of
+            // it is that wrapper.
+            if let Some(inner) = name.strip_prefix("__wrap_")
+                && wrapped.iter().any(|(earlier, ..)| *earlier == inner)
+            {
+                only_wrappers.push(name);
+                continue;
+            }
             // Only an archive member nothing extracted has the wrapped
             // symbol. wasm-ld then resolves __real_ to that lazy symbol and
             // calls an arbitrary function; a call to it traps here instead,
@@ -219,6 +258,11 @@ pub fn apply<'a>(
     let mut renames = hashbrown::HashMap::new();
     let mut actions = hashbrown::HashMap::new();
     let mut targets = Vec::new();
+    let mut aliases = hashbrown::HashMap::new();
+    for name in only_wrappers {
+        let real = storage.retain(format!("__real_{name}")).as_str();
+        actions.insert(real, (Some((storage.retain(name.clone()).as_str(), 0)), usize::MAX));
+    }
     for (name, original, wrapper, target, weak, split) in wrapped {
         let target = if let Some(target) = target {
             target
@@ -261,7 +305,7 @@ pub fn apply<'a>(
             let hidden = objects[original.0].symbols[original.1].flags & 4;
             actions.insert(real, (Some((storage.retain(name.clone()).as_str(), hidden)), original_rank));
             renames.insert(name.as_str(), wrapper);
-            targets.push((wrapper, target));
+            targets.push((name.as_str(), wrapper, target));
             let rank = objects[target.0].symbol_ranks.get(target.1).copied().unwrap_or(usize::MAX);
             actions.insert(name.as_str(), (Some((wrapper, visibility)), rank));
             continue;
@@ -289,6 +333,7 @@ pub fn apply<'a>(
                 objects[original.0].symbol_ranks.push(rank);
             }
             defs.insert(real, alias_ref);
+            aliases.insert(name.as_str(), alias_ref);
         }
         actions.insert(
             name.as_str(),
@@ -298,11 +343,21 @@ pub fn apply<'a>(
         if !split {
             defs.insert(storage.retain(name.clone()), target);
         }
-        targets.push((wrapper, target));
+        targets.push((name.as_str(), wrapper, target));
+    }
+    // A wrapper that is wrapped itself keeps only its alias under its own
+    // name: --wrap moves the other symbols of that name on.
+    for (name, wrapper, target) in &mut targets {
+        if let Some(&alias) = aliases.get(*wrapper) {
+            if defs.get(name) == Some(&*target) {
+                defs.insert(storage.retain((*name).to_owned()), alias);
+            }
+            *target = alias;
+        }
     }
     // The references a wrapper's name keys are those renamed from the
     // wrapped name, so that key wins over a lookup of the wrapper itself.
-    for (wrapper, target) in targets {
+    for (_, wrapper, target) in targets {
         defs.insert(wrapper, target);
     }
     for (i, object) in objects.iter_mut().enumerate() {

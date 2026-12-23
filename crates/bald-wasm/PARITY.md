@@ -532,6 +532,10 @@ as well as numeric diagnostics and information requests.
   `--unresolved-symbols=ignore-all` imports it in Bald. In wasm-ld 23, calls to it trap.
   With `--no-gc-sections`, wasm-ld counts the debug sections that describe `NAME` as references to
   the wrapper, and reports it as undefined. Bald counts only code and data.
+- **`__real_` functions in archives.** wasm-ld 23's `--wrap=NAME` loads an archive member that
+  defines `__real_NAME`, although `--wrap` replaces that definition with `NAME`. Bald does not
+  load it. If only an unloaded member defines `NAME`, a call to `__real_NAME` runs an arbitrary
+  function in wasm-ld's output and traps in Bald's.
 - **Undefined exception tags as warnings.** With `--warn-unresolved-symbols`
   and no definition of `__cpp_exception`, wasm-ld 23 writes a module that no
   engine accepts. Bald still reports the error, since nothing can stand in for a tag.

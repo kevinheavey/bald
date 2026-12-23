@@ -349,7 +349,8 @@ pub fn prepare<'ctx, 'a>(
     {
         exports.insert(entry.to_owned(), r);
         entry_exported = true;
-        wrapped_entry = defs.get(entry).copied().filter(|&r| defined(r));
+        let (key, _) = bald_wasm_wrap::wrap::exported(opts, entry);
+        wrapped_entry = defs.get(key.as_str()).copied().filter(|&r| defined(r));
     }
     let mut export_errors = Vec::new();
     for name in roots {
@@ -367,7 +368,8 @@ pub fn prepare<'ctx, 'a>(
         {
             continue;
         }
-        let Some(&r) = defs.get(name.as_str()).filter(|&&r| defined(r)) else {
+        let (key, export) = bald_wasm_wrap::wrap::exported(opts, &name);
+        let Some(&r) = defs.get(key.as_str()).filter(|&&r| defined(r)) else {
             if shared(&name) {
                 continue;
             }
@@ -409,7 +411,7 @@ pub fn prepare<'ctx, 'a>(
         if let Some(body_name) = renamed(r) {
             add_function_export(&mut exports, &objects, body_name.to_owned(), r)?;
         } else {
-            exports.insert(bald_wasm_wrap::wrap::export_name(opts, &name), r);
+            exports.insert(export, r);
         }
     }
     let features =
@@ -418,13 +420,14 @@ pub fn prepare<'ctx, 'a>(
         if synthesized(name) {
             continue;
         }
-        if let Some(&r) = defs.get(name.as_str())
+        let (key, export) = bald_wasm_wrap::wrap::exported(opts, name);
+        if let Some(&r) = defs.get(key.as_str())
             && defined(r)
         {
             if let Some(body_name) = renamed(r) {
                 add_function_export(&mut exports, &objects, body_name.to_owned(), r)?;
             } else {
-                add_export(&mut exports, bald_wasm_wrap::wrap::export_name(opts, name), r)?;
+                add_export(&mut exports, export, r)?;
             }
         }
     }
