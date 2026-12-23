@@ -3680,6 +3680,27 @@ fn rlib_steps_with(main: &str, steps: &[&[(&str, &str)]], after: &[&str]) -> Opt
     Some(verdicts)
 }
 
+/// Members of a rebuilt rlib that change places run their constructors in
+/// the new order, which no re-place gives them.
+#[test]
+fn reordered_rlib_members_with_constructors_link_in_full() {
+    let main = "int seen; int a(int); int b(int); int c(int);\n\
+                __attribute__((export_name(\"t_a\"))) int t_a(void) { return a(1) + b(1) + c(1) + seen; }\n";
+    let unit = |name: &str, digit: i32, k: i32| {
+        format!(
+            "extern int seen;\n__attribute__((constructor)) static void start_{name}(void) {{ seen = seen * 10 + {digit}; }}\n\
+             int {name}(int x) {{ return x * {k}; }}\n"
+        )
+    };
+    let (a, b) = (unit("a", 1, 1000), unit("b", 2, 3000));
+    let (c1, c2) = ("int c(int x) { return x; }\n", "int more(int x) { return x; }\nint c(int x) { return x + 7; }\n");
+    let names = ["1kq0wd8hd5c3dsdg5nb81w3ce", "2kq0wd8hd5c3dsdg5nb81w3ce", "3kq0wd8hd5c3dsdg5nb81w3ce"];
+    let first: &[(&str, &str)] = &[(names[0], &a), (names[1], &b), (names[2], c1)];
+    let swapped: &[(&str, &str)] = &[(names[1], &b), (names[0], &a), (names[2], c2)];
+    let Some(verdicts) = rlib_steps(main, &[first, swapped]) else { return };
+    assert_eq!(verdicts, [Verdict::Full, Verdict::Full]);
+}
+
 /// A rebuilt rlib's members have new unit suffixes, which the map shows: a
 /// patch keeps the map's names, so such a relink writes a new map in full.
 #[test]
