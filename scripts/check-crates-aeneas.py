@@ -6,7 +6,7 @@ Usage: scripts/check-crates-aeneas.py [--format F] PATH_TO_BUILT_AENEAS_FORK [CR
 scripts/crates-aeneas.toml lists each crate's extraction roots and Lean
 modules. Charon reads the crates through Cargo, so the source is the shipped
 one, in two builds: with overflow checks and debug assertions, and with
-neither. Each edit in scripts/crates-aeneas-mutations.tsv is applied to a
+neither. Where both translate to the same Lean code, Lean checks it once. Each edit in scripts/crates-aeneas-mutations.tsv is applied to a
 copy of its crate, must change the named observation as predicted and must
 leave the named theorem without a proof. With --format, the catalog is
 scripts/crates-aeneas-F.toml and the edits are in its own mutation file.
@@ -19,7 +19,7 @@ functions. The script only translates them and lists what Aeneas rejects:
 """
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 import csv
 import os
 from pathlib import Path
@@ -28,6 +28,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -212,11 +213,32 @@ def bind_parallel(path):
     path.write_text(text.replace("public import Aeneas\n", "public import Aeneas\npublic import ParModel\n", 1))
 
 
+class Shared:
+    """Lean's verdicts, by the code that it read."""
+
+    def __init__(self):
+        self.lock, self.verdicts = threading.Lock(), {}
+
+    def verdict(self, code, check):
+        """The future verdict on `code`, and whether this call ran `check` to get it."""
+        with self.lock:
+            if found := self.verdicts.get(code):
+                return found, False
+            future = self.verdicts[code] = Future()
+        try:
+            future.set_result(check())
+        except BaseException as error:
+            future.set_exception(error)
+        return future, True
+
+
 class Mode:
     """One overflow setting, with its own view of the workspace and Cargo cache."""
 
-    def __init__(self, checks, tools, out, reference):
+    def __init__(self, checks, tools, out, reference, shared=None):
         self.checks, self.tools, self.reference = checks, tools, reference
+        # The code of each translated crate, once its proofs are checked.
+        self.shared, self.clean = shared or Shared(), {}
         self.out = out / ("checked" if checks else "unchecked")
         self.tree = self.out / "tree"
         (self.tree / "crates").mkdir(parents=True)
@@ -277,7 +299,8 @@ class Mode:
             bind_models(cwd / f"{module}.lean", crate["models"])
         if FORBIDDEN.search((cwd / f"{module}.lean").read_text()):
             raise ValueError(f"unexpected external definition in {module}")
-        self.lean(cwd, crate, module)
+        # Lean also reads this checkout's proofs, and the translations of the crates that this one uses.
+        return (cwd / f"{module}.lean").read_text(), tuple(self.clean[used].result() for used in crate["uses"])
 
     def lean(self, cwd, crate, module, output=True):
         extra = ["-o", f"{module}.olean"] if output else []
@@ -299,10 +322,29 @@ class Mode:
         (cwd / "Observe.lean").write_text(f"{text}\nopen {crate['cases']}\n{guards}")
         self.lean(cwd, crate, "Observe", output=False)
 
-    def baseline(self, name, crate, rows):
+    def baseline(self, name, crate, rows, pool):
+        """Translate a crate as shipped. The returned job checks its proofs."""
         cwd = self.out / name / "clean"
         self.extract(name, crate, cwd)
-        self.translate(name, crate, cwd)
+        # Jobs wait only for ones that were submitted, and so started, before them.
+        self.clean[name] = pool.submit(self.settle, name, crate, rows, cwd)
+        return self.clean[name]
+
+    def settle(self, name, crate, rows, cwd):
+        code = self.translate(name, crate, cwd)
+        verdict, ran = self.shared.verdict((name, None, code), lambda: self.accept(name, crate, rows, cwd))
+        proved = verdict.result()
+        if not ran:
+            # Crates that use this one import its modules from here.
+            for path in proved.iterdir():
+                if not (cwd / path.name).exists():
+                    os.link(path, cwd / path.name)
+        print(f"Proved {name} (overflow checks {self.checks}{'' if ran else ', same code'})", flush=True)
+        return code
+
+    def accept(self, name, crate, rows, cwd):
+        """Check the proofs of a crate as shipped. Return the directory of its compiled modules."""
+        self.lean(cwd, crate, generated_name(name))
         self.observe(cwd, crate, "".join(f"#guard {row['case']} == {row['clean']}\n" for row in rows))
         report = self.prove(cwd, crate, crate["modules"])
         for module, theorems in crate["modules"].items():
@@ -311,10 +353,10 @@ class Mode:
                 lines = re.findall(rf"^'(?:[\w.]+\.)?{re.escape(theorem)}' (.*)$", report, re.M)
                 if len(lines) != 1 or not AXIOMS.fullmatch(lines[0]):
                     raise ValueError(f"missing or unexpected axiom report for {module}.{theorem}: {lines}")
-        print(f"Proved {name} (overflow checks {self.checks})", flush=True)
+        return cwd
 
     def mutate(self, name, crate, row, pool):
-        """Translate an edited crate. The returned job checks its proofs."""
+        """Translate an edited crate. The returned job gives the future verdict on its proofs."""
         cwd = self.out / name / row["case"]
         copy = self.tree / "crates" / source_crate(row)
         if copy.is_symlink():
@@ -328,10 +370,23 @@ class Mode:
         finally:
             # A new timestamp makes Cargo rebuild this crate for its next user.
             path.write_text(original)
-        return pool.submit(self.reject, name, crate, row, cwd)
+        return pool.submit(self.judge, name, crate, row, cwd)
+
+    def judge(self, name, crate, row, cwd):
+        code = self.translate(name, crate, cwd)
+        verdict, ran = self.shared.verdict((name, row["case"], code), lambda: self.reject(name, crate, row, cwd))
+
+        def show(verdict):
+            if not verdict.exception():
+                print(f"Rejected {row['case']} in {row['module']}.{row['theorem']} "
+                      f"(overflow checks {self.checks}{'' if ran else ', same code'})", flush=True)
+        verdict.add_done_callback(show)
+        # The other mode may still be checking this code. Leave this worker free until then.
+        return verdict
 
     def reject(self, name, crate, row, cwd):
-        self.translate(name, crate, cwd)
+        """Check that an edit breaks its theorem."""
+        self.lean(cwd, crate, generated_name(name))
         case, module, theorem = row["case"], row["module"], row["theorem"]
         self.observe(cwd, crate, f"#guard {case} == {row['mutant']} && {case} != {row['clean']}\n")
         self.prove(cwd, crate, dependencies(module, list(crate["modules"])))
@@ -346,7 +401,6 @@ class Mode:
         lost = report and set(re.split(r",\s*", report[1])) - {"propext", "Classical.choice", "Quot.sound"}
         if done.returncode <= 0 or not lost:
             raise ValueError(f"expected {case} to invalidate {module}.{theorem}\n{done.stdout}")
-        print(f"Rejected {case} in {module}.{theorem} (overflow checks {self.checks})", flush=True)
 
 
 def attempt(found, out, name, roots, include):
@@ -448,19 +502,25 @@ def main():
         if any(crate.get("parallel") for crate in selected.values()):
             Mode(True, found, out / "parallel", reference).prove(reference, {"uses": []}, PARALLEL)
 
-        def check(checks):
-            mode = Mode(checks, found, out, reference)
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                jobs = []
-                for name, crate in selected.items():
-                    cases = [row for row in rows if row["crate"] == name]
-                    mode.baseline(name, crate, cases)
-                    if not args.clean_only and name in wanted:
-                        jobs += [mode.mutate(name, crate, row, pool) for row in cases]
-                for job in jobs:
-                    job.result()
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            jobs = [pool.submit(check, checks) for checks in (True, False)]
+        shared = Shared()
+
+        def check(checks, workers):
+            mode, proofs, edits = Mode(checks, found, out, reference, shared), [], []
+            for name, crate in selected.items():
+                cases = [row for row in rows if row["crate"] == name]
+                proofs.append(mode.baseline(name, crate, cases, workers))
+                if not args.clean_only and name in wanted:
+                    edits += [mode.mutate(name, crate, row, workers) for row in cases]
+                # Stop early after a failure.
+                for job in proofs + edits:
+                    if job.done():
+                        job.result()
+            for job in proofs:
+                job.result()
+            for job in edits:
+                job.result().result()
+        with ThreadPoolExecutor(max_workers=4) as workers, ThreadPoolExecutor(max_workers=2) as pool:
+            jobs = [pool.submit(check, checks, workers) for checks in (True, False)]
         for error in filter(None, (job.exception() for job in jobs)):
             if not isinstance(error, ValueError):
                 raise error
