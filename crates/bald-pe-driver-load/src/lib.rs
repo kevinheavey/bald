@@ -506,22 +506,20 @@ pub fn load<'link>(
     let mut gnu_export_slots = Vec::new();
     if !definition_ranges.is_empty() {
         gnu_export_slots.resize(explicit_exports.len(), 0);
-        let mut positions = rustc_hash::FxHashMap::default();
-        for (i, path) in paths.iter().enumerate() {
-            if definition_inputs.contains(path) {
-                positions.entry(path).or_insert(i);
-            }
-        }
+        let inputs = paths.iter().enumerate().filter(|(_, path)| definition_inputs.contains(*path));
+        let positions: rustc_hash::FxHashMap<_, _> = inputs.rev().map(|(i, path)| (path, i)).collect();
         for (path, range) in definition_ranges {
             let slot = *positions.get(&path).context("DEF input event disappeared")?;
             gnu_export_slots[command_export_count + range.start..command_export_count + range.end].fill(slot);
         }
     }
-    for import in &mut whole_imports {
-        import.member.0 = paths
-            .iter()
-            .position(|path| bald_input_file_name::of_path(path) == import.library)
-            .context("whole import archive disappeared from inputs")?;
+    if !whole_imports.is_empty() {
+        let inputs = paths.iter().enumerate().rev().map(|(i, path)| (bald_input_file_name::of_path(path), i));
+        let positions: rustc_hash::FxHashMap<_, _> = inputs.collect();
+        for import in &mut whole_imports {
+            let position = positions.get(import.library.as_str());
+            import.member.0 = *position.context("whole import archive disappeared from inputs")?;
+        }
     }
     let mut extraction_cache = ExtractionCache::default();
     extraction_cache.scan_groups = scan_groups;
