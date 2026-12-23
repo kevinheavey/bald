@@ -730,7 +730,7 @@ bald-macho-aliases = { path = "crates/bald-macho-aliases", version = "7.0.0" }
 bald-macho-atoms = { path = "crates/bald-macho-atoms", version = "9.0.0" }
 bald-macho-chain-encoding = { path = "crates/bald-macho-chain-encoding", version = "3.1.0" }
 bald-macho-chained = { path = "crates/bald-macho-chained", version = "3.0.0" }
-bald-macho-coalesce = { path = "crates/bald-macho-coalesce", version = "7.0.0" }
+bald-macho-coalesce = { path = "crates/bald-macho-coalesce", version = "8.0.0" }
 bald-macho-commands = { path = "crates/bald-macho-commands", version = "8.0.0" }
 bald-macho-copy-shape = { path = "crates/bald-macho-copy-shape", version = "1.0.0" }
 bald-macho-core = { path = "crates/bald-macho-core", version = "9.0.0" }
@@ -856,7 +856,7 @@ bald-macho-sign = { path = "crates/bald-macho-sign", version = "3.1.0" }
 bald-macho-strtab = { path = "crates/bald-macho-strtab", version = "7.0.0" }
 bald-macho-stubs = { path = "crates/bald-macho-stubs", version = "8.0.0" }
 bald-macho-symbol-plan = { path = "crates/bald-macho-symbol-plan", version = "5.0.0" }
-bald-macho-symtab-events = { path = "crates/bald-macho-symtab-events", version = "9.0.0" }
+bald-macho-symtab-events = { path = "crates/bald-macho-symtab-events", version = "10.0.0" }
 bald-macho-tbd-cache = { path = "crates/bald-macho-tbd-cache", version = "12.0.0" }
 bald-macho-tbd-json-schema = { path = "crates/bald-macho-tbd-json-schema", version = "2.0.0" }
 bald-macho-tbd-policy = { path = "crates/bald-macho-tbd-policy", version = "2.0.0" }
