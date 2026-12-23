@@ -12,7 +12,7 @@ set_option maxRecDepth 8192
 set_option maxHeartbeats 4000000
 
 def allocated (base size : Std.U64) : Target :=
-  ⟨base,size,false,none,none,false,false,false,false,none⟩
+  ⟨base,size,false,none,none,false,false,false,false,false,none⟩
 
 def pick (p : Inputs) (i : Std.Usize) (s : Sections) (ds : List Defn)
     (lookup : InputSymbolId → Target) (weak : Bool) (base : Std.U64) : Result (Resolution Target) := do
