@@ -135,6 +135,15 @@ inductive Selects (d : Demand) : Target → Prop
       Selects d ⟨x.job,some x,fun _ _ => True⟩
 
 def Target.tls (t : Target) : List Part := (t.runtime.map (·.tls)).getD []
+
+/-- The program with its thread-local parts, before a layout decides where they go. -/
+def Target.all (t : Target) : LinkObjects.Job :=
+  match t.runtime with
+  | none => t.job
+  | some x => {t.job with
+      parts := t.job.parts ++ x.tls
+      source := {t.job.source with blocks := (t.job.parts ++ x.tls).map Part.block, gc := false}}
+
 def Target.records (t : Target) : List Frames.Record := (t.runtime.map (·.records)).getD []
 
 /-- Stages 80 to 82 describe this program. -/
@@ -153,12 +162,13 @@ IDs, which is all that decides whether each field has a target. -/
 def blank (j : LinkObjects.Job) (parts : List Part) : Layout :=
   parts.map (fun p => ⟨p.block.id,0,0⟩) ++ j.absoluteBases
 
-/-- Stage 86. Each live field has a target in the program. Bald can still
+/-- Stage 86. Each live field has a target in the program, also in
+thread-local data. Bald can still
 reserve entries of tables, such as the GOT. No field of the reference
 refers to those, so nothing is claimed about them. -/
 structure Scanned (t : Target) : Prop where
   sound : LinkResolve.Sound t.job.source.input
-  covered : covers t.job.source (blank t.job (t.job.parts ++ t.tls)) (oracle t.job.source.input) = true
+  covered : covers t.all.source (blank t.job (t.job.parts ++ t.tls)) (oracle t.job.source.input) = true
   /-- Fields of thread-local data lie inside their parts. -/
   contained : ∀ x, t.runtime = some x → ∀ block, Contained (Tls.Audit.withParts x.job x.tls block)
 

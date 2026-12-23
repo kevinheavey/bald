@@ -128,8 +128,9 @@ The first version asked for more, and Bald, GNU ld and LLD all broke it:
 * Acceptance cannot be equal. The reference refuses some working programs, for
   example without an entry point. Bald can also refuse where the reference
   succeeds, if a 16-bit field reaches its target only in the reference's order of
-  sections (`Crowded`). Like LLD, it refuses writable mergeable sections,
-  strings without a terminator and uses past the end (`Unmergeable`).
+  sections (`Crowded`). It also refuses uses past the end of a mergeable section and
+  merged strings next to gigabytes of other data. LLD refuses writable ones and
+  strings without a terminator, too (`Unmergeable`).
 * With `--gc-sections`, GNU ld and Bald also keep what the relocations of an unloaded
   note refer to, `_init` and `_fini`, and the names under `KEEP` in GNU ld's script,
   such as `.jcr`. The reference drops these unless something else needs them, so it links a
@@ -143,6 +144,8 @@ The first version asked for more, and Bald, GNU ld and LLD all broke it:
 * Only GNU ld and the reference define `__etext`, so `Asks` leaves out its users.
   It also leaves out `--icf`, where each linker picks its own folds, and options
   that only one of the two knows (`unshared`).
+* GNU ld and Bald pool a mergeable section `x` also between `__start_x` and `__stop_x`,
+  so the range is shorter than in the reference. `Asks` leaves such names out (`Unpooled`).
 * Without `--eh-frame-hdr`, no program header leads to the unwind records. The
   other linkers still join equal headers of the records, so already two ordinary
   C files broke the claim. A layout can now leave the records out
@@ -239,6 +242,14 @@ versions were wrong, and the same cases can come up in the proofs:
   of two with its lowest set bit, and turns large COMMON symbols into ordinary ones. It also reads CREL
   tables, which the reference first expands into RELA records, so `Reads` compares the rows after that.
 * Every writer can write behind the loaded part, for example debug information.
+* `Merged` allowed a plan without entries, for which 83 cannot give a place to a merged section.
+  It now says that every section with a table is divided (`tabled`).
+* `Scanned` left out the fields of thread-local data. `Crowded` and 84 need them.
+
+[merged_of_tables](../verification/aeneas/BaldStageEntries.lean) proves `Merged` for every target
+from two assumptions. `MergeTables` says what Bald's tables contain: rows that cut each merged section
+into its strings or constants, equal places only for equal bytes, and room in the output section.
+`Sited` says that the parts of the reference keep the form in which it reads them.
 
 ## Static links and audits
 
@@ -975,9 +986,10 @@ including section indices and symbol rows.
 [rule](../verification/LinkReferenceSharing.lean) pools a read-only section
 with literal bytes, a positive `sh_entsize` that divides its size and,
 for strings, a zero final character. Every other section is copied whole.
-This covers writable, executable, zero-filled and thread-local sections,
+This covers writable, zero-filled, ordered and thread-local sections,
 strings that contain pointers, and unterminated strings. GNU ld accepts
-all of these. LLD and Bald reject writable ones and unterminated strings.
+all of these, and so does Bald in GNU mode. LLD rejects writable ones and
+unterminated strings, as does the LLD mode of Bald.
 Executable `.rodata` is still an error.
 
 An ELF section can carry `SHF_STRINGS` on its own. GNU assembler's
@@ -1008,12 +1020,11 @@ A placement script controls the position of each contribution.
 Scripted links and runtime images, including TLS and compacted unwind
 data, keep separate copies.
 
-Bald sometimes gives an empty string and a zero constant the same
-address. Both audits accept this when the only differing flag is
-`SHF_STRINGS` and the two entries occupy the same single unit of
-1, 2, 4 or 8 bytes in the file and in memory. The
-[sharing proof](../verification/LinkReferenceSharingProofs.lean)
-checks that every byte reads back as zero. The
+Bald compares only the bytes within an output section, so the string `"abc"`
+and the constant `0x636261` get one address, as do equal strings
+of `.lrodata.one` and `.lrodata.two`. Both audits accept this for two whole
+contributions of equal size and bytes at the same place in the file and in memory
+(`SameBytes` in the [sharing check](../verification/LinkReferenceSharing.lean)). The
 [Lean producer](../verification/LinkReferenceMergeProofs.lean)
 continues to require equal flags and entry widths for every alias.
 

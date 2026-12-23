@@ -87,6 +87,12 @@ def Unread (i : LinkResolve.Input) (ps : List Part) : Prop :=
   ∀ p ∈ ps, p.block.unwind = false → ∀ a ∈ p.block.sites, ∀ t, a.key.bind (LinkPlan.oracle i) = some t →
     ∀ q ∈ ps, q.block.unwind = true → t.sectionId ≠ q.block.id
 
+/-- No name such as __start_x stands for the bounds of a mergeable section.
+GNU ld and Bald store equal entries once, so such a range has fewer entries
+than the inputs. The reference keeps them all. -/
+def Unpooled (opt : LinkOptions) (i : LinkResolve.Input) (ps : List Part) : Prop :=
+  ∀ e ∈ SectionBounds.requests opt i ps, ∀ p ∈ ps, p.block.id ∈ e.ids → p.flags &&& 16 = 0
+
 /-- No group contains another. Bald rejects `--start-group` inside a group.
 It joins a library script's GROUP to the group around the script, which can
 select another member than GNU ld and the reference do. -/
@@ -123,7 +129,8 @@ inductive Asks (files : Files) (args : List String) : Demand → Prop
       (s.job.prepare : Snapshot Planned).run files = .ok p →
       p.image = .static (.image (.regular r mode)) → r.options.script = none →
       (∀ ms rm i ps a, decodeWith r.regular ms r.options rm = .ok (i,ps,a) →
-        (∀ o ∈ LinkResolve.select i, ∀ x ∈ o.refs, x.key ≠ etext) ∧ Separate ps ∧ Unread i ps) →
+        (∀ o ∈ LinkResolve.select i, ∀ x ∈ o.refs, x.key ≠ etext) ∧ Separate ps ∧ Unread i ps ∧
+          Unpooled r.options i ps) →
       Asks files args ⟨mode,r,s.job.frameHeader,p.notes.named⟩
 
 /-- The last stage can move the section headers, add symbols and debug
@@ -168,16 +175,23 @@ def Crowded (d : Demand) : Prop :=
     ∃ f ∈ LinkPlan.plan j.source l (LinkPlan.oracle j.source.input),
       f.kind.form.admit f.expression = false
 
-/-- Mergeable sections that Bald and LLD refuse and the reference keeps in
+/-- The room that a part can take next to merged entries. Each entry can
+need padding of its own. -/
+def spread (p : Part) : Nat :=
+  if p.flags &&& 16 = 0 then p.size + max 1 p.alignment else 2 * p.size * max 1 p.alignment
+
+/-- Mergeable sections that Bald or LLD refuse and the reference keeps in
 one piece: writable ones, strings without a terminator, and uses of a byte
-outside the section. -/
+outside the section. Offsets of merged entries have 32 bits in Bald, so it
+also refuses them next to gigabytes of other data. -/
 def Unmergeable (d : Demand) : Prop :=
   ∃ rm ms i ps a, archiveGroup d.request.regular.length d.request.archives rm = .ok ms ∧
     decodeWith d.request.regular ms d.request.options rm = .ok (i,ps,a) ∧
     ∃ p ∈ ps, p.flags &&& 16 ≠ 0 ∧
       (p.flags &&& 1 ≠ 0 ∨ (p.flags &&& 32 ≠ 0 ∧ Sharing.terminated p = false) ∨
-        ∃ q ∈ ps, ∃ x ∈ q.block.sites, ∃ t, x.key.bind (LinkPlan.oracle i) = some t ∧
-          t.sectionId = p.block.id ∧ (Entities.offset x t).all (· ≤ p.size) = false)
+        (∃ q ∈ ps, ∃ x ∈ q.block.sites, ∃ t, x.key.bind (LinkPlan.oracle i) = some t ∧
+          t.sectionId = p.block.id ∧ (Entities.offset x t).all (· ≤ p.size) = false) ∨
+        2^31 ≤ ((ps.filter (!·.zeroFill)).map spread).sum)
 
 /-- Bald is equivalent to the reference on static x86-64 links. Files are
 fixed during a link, so files and arguments determine both outputs. Other
