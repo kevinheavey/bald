@@ -97,26 +97,34 @@ def compile_references(crates, out):
 
 
 def shard(crates, rows, index, parts):
-    """Part `index` of the crates. `parts` has the seconds of each part and the modules of
-    verification/ that it compiles first. Later catalogs of the same job continue from there."""
+    """Part `index` of the crates. `parts` has the seconds of each part, from which later
+    catalogs of the same job continue."""
     def size(path):
         return path.stat().st_size / 1_000_000
-    needs = {name: {module: size(REFERENCE / f"{module}.lean") for module in references([crate])}
+    # Fitted to a run of 135 crates. Edits read the modules of verification/, which CI keeps compiled.
+    proofs = {name: 550 * sum(size(SRC / f"{module}.lean") for module in crate["modules"])
+              for name, crate in crates.items()}
+    edits = {name: sum(row["crate"] == name for row in rows)
+             * (7 + 10 * sum(size(REFERENCE / f"{module}.lean") for module in references([crate])))
              for name, crate in crates.items()}
+    # A few have slow proofs, and an entry gives the time of all.
+    edits |= {name: max(crate["seconds"] - proofs[name], 0) for name, crate in crates.items() if "seconds" in crate}
+    linked = {used for crate in crates.values() for used in crate["uses"]}
+    chosen, proved = set(), [set() for _ in parts]
 
-    def seconds(name, crate):
-        # Fitted to a run of 135 crates. A few have slow proofs, and an entry gives their time.
-        edits = sum(row["crate"] == name for row in rows)
-        proofs = sum(size(SRC / f"{module}.lean") for module in crate["modules"])
-        return crate.get("seconds") or edits * (7 + 10 * sum(needs[name].values())) + 550 * proofs
-    weights = {name: seconds(name, crate) for name, crate in crates.items()}
-    chosen = set()
+    def needs(i, name):
+        # A part also proves the crates that its own ones use.
+        return sum(proofs[used] for used in {name, *crates[name]["uses"]} - proved[i])
 
-    def extra(i, name):
-        return sum(20 * size for module, size in needs[name].items() if module not in parts[i][1])
-    for name in sorted(crates, key=weights.get, reverse=True):
-        i = min(range(len(parts)), key=lambda i: parts[i][0] + extra(i, name))
-        parts[i] = parts[i][0] + weights[name] + extra(i, name), parts[i][1] | set(needs[name])
+    def rank(name):
+        uses = max((proofs[used] for used in crates[name]["uses"]), default=proofs[name] if name in linked else 0)
+        return -uses, -proofs[name] - edits[name]
+    # Crates that use the same large one come first, and stay together unless the parts get
+    # very uneven. The others then even out the parts, largest first.
+    for name in sorted(crates, key=rank):
+        i = min(range(len(parts)), key=lambda i: parts[i] + 6 * needs(i, name))
+        parts[i] += needs(i, name) + edits[name]
+        proved[i] |= {name, *crates[name]["uses"]}
         if i == index - 1:
             chosen.add(name)
     return chosen
@@ -864,7 +872,7 @@ def main():
     if unknown := set(args.crates) - set(catalogs[0][0]):
         parser.error(f"unknown crates {sorted(unknown)}")
     found = tools(args.fork)
-    parts = [(0, set())] * args.shard[1] if args.shard else []
+    parts = [0] * args.shard[1] if args.shard else []
 
     def run_all(home):
         failed = False
