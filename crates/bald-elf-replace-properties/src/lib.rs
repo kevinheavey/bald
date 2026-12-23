@@ -136,9 +136,11 @@ fn verify_sources<const SELECTED: bool>(
         }
         files.push(file);
     }
+    // A full link names the inputs it reports, and this proof may be thrown away.
+    let diagnostics = bald_args_diagnostics::Diagnostics::default().held();
     let mut merged = bald_gnu_properties::merge(
         par,
-        &bald_args_diagnostics::Diagnostics::default(),
+        &diagnostics,
         &files,
         &inputs,
         &options.donors,
@@ -146,6 +148,9 @@ fn verify_sources<const SELECTED: bool>(
         bald_gnu_properties::Target::new(bald_elf_types::Arch::X86_64, lld),
     )
     .map_err(|e| e.to_string())?;
+    if !diagnostics.take_retained_diagnostics().is_empty() {
+        return Err("the inputs' properties are reported by a full link".into());
+    }
     if !lld {
         if let Some(seal) = options.seal {
             bald_layout_bin_attrs::memory_seal(&mut merged, seal);

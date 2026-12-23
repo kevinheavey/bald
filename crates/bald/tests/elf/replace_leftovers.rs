@@ -351,3 +351,29 @@ fn an_edit_that_drops_a_name_the_version_script_lists_fails() {
         });
     }
 }
+
+/// `-z cet-report` names each input that lacks a feature, once.
+#[test]
+fn an_object_that_loses_its_features_is_reported_once() {
+    let marked = |source: &str| {
+        format!(
+            "__asm__(\".section .note.gnu.property,\\\"a\\\",@note\\n.p2align 3\\n.long 4, 16, 5\\n.asciz \\\"GNU\\\"\\n\\
+             .long 0xc0000002, 4, 3, 0\\n.previous\");\n{source}"
+        )
+    };
+    let (main, f) = (marked(MAIN), "int f(int x) { return x; }");
+    let (g, marked_f) = (marked("int g(void) { return 1; }"), marked(f));
+    let files = [("main.c", main.as_str()), ("f.c", &marked_f), ("g.c", &g)];
+    let edits = [("f.c", f), ("f.c", &marked_f), ("f.c", f)];
+    for report in ["cet-report=warning", "cet-report=warning,-z,ibt,-z,shstk"] {
+        compare(
+            (&["-O1", "-fcf-protection=none"], &[&format!("-Wl,-z,{report}")]),
+            &files,
+            &edits,
+            |_, output: &Output| {
+                let log = String::from_utf8_lossy(&output.stderr).into_owned();
+                log.lines().filter(|line| line.contains("cet-report")).map(str::to_owned).collect::<Vec<_>>()
+            },
+        );
+    }
+}
