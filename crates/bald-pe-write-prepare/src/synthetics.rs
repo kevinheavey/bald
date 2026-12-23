@@ -29,12 +29,12 @@ pub(super) struct SyntheticPlan<'a> {
     pub arm64_range_thunks: RangeThunks,
     pub islands: bald_pe_range_thunks::Islands<'a>,
     pub order: Vec<OutputSectionId>,
-    pub moved_zeros: Vec<zeros::Moved>,
+    pub moved_zeros: zeros::Moves<'a>,
 }
 #[expect(clippy::too_many_arguments, reason = "the link's parallelism and the synthetic sections' inputs")]
 pub(super) fn plan<'a>(
     par: &bald_par::Par,
-    objects: &[CoffObject<'_>],
+    objects: &'a [CoffObject<'_>],
     source_imports: &[ShortImport],
     opts: SyntheticOptions<'a>,
     thunk_layout: (u64, bool),
@@ -93,7 +93,7 @@ pub(super) fn plan<'a>(
         } else {
             FxHashMap::default()
         };
-    let mut moved_zeros = Vec::new();
+    let mut moved_zeros = zeros::Moves::new(objects);
     let delay_layout = if imports.delay.size == 0 {
         None
     } else {
@@ -382,7 +382,7 @@ pub fn output_order_with_text(outsecs: &[OutSec], text: Option<OutputSectionId>)
 
 fn reserve<const CHARS: u32>(
     sections: &mut SectionPlan<'_>,
-    moved: &mut Vec<zeros::Moved>,
+    zeros: &mut zeros::Moves<'_>,
     name: &'static [u8],
     align: u64,
     size: u64,
@@ -393,8 +393,7 @@ fn reserve<const CHARS: u32>(
         .get(name)
         .copied()
         .unwrap_or_else(|| add_output_section::<true>(sections, name, chars, align, 0));
-    let (offset, zeros) = zeros::append(sections, index, align, size);
-    moved.extend(zeros);
+    let offset = zeros.append(sections, index, align, size);
     let section = &mut sections.outsecs[index.index()];
     // An ordinary /MERGE can already have redirected this name. Reserving
     // synthetic storage must keep the destination's explicit permissions,
