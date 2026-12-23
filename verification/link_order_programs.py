@@ -3,10 +3,10 @@
 A few files define and use the same few names, and most of them are members
 of archives. LLD loads a member when a name asks for it, so the order of the
 command line, of the archives and of the symbols decides which members take
-part, whose definition of a name stands, and where contents go. Each
-definition holds a number that says whose it is. The numbers in the output,
-in order, must be the same with every linker. Bald is left out for Mach-O, where it
-can put a member that another member asked for after that one."""
+part and whose definition of a name stands. Each definition holds a number that
+says whose it is. The same numbers must be in the output of every linker, in
+any order, since a linker is free to place contents as it likes. Each file
+also has a constructor, and those must run in the same order."""
 
 from concurrent.futures import ThreadPoolExecutor
 import os
@@ -14,6 +14,7 @@ from pathlib import Path
 import random
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,10 @@ TARGET = {"pe": "x86_64-pc-windows-msvc", "macho": "arm64-apple-macos13", "wasm"
 LINKER = {"pe": "lld-link", "macho": "ld64.lld", "wasm": "wasm-ld"}
 LEAN = {"pe": "PeLinkMain", "macho": "MachoLinkMain", "wasm": "WasmLinkMain"}
 TAG = 0x5AFEC0DE
+FIRST = 0x5AFEC0DF  # The same for constructors.
+# Of two weak definitions, Bald keeps the one in the member that the other's member asked
+# for. LLD keeps the first that it read. Copies of a weak definition should be equal.
+KNOWN = {("macho", "bald", 175)}
 
 
 def tool(name):
@@ -79,6 +84,8 @@ class Case:
         out = []
         if self.form == "pe":
             out += ['.section .data$m,"dw"', number(None)]
+            # The runtime calls what is in this table, in order.
+            out += ['.section .CRT$XCU,"dr"', f".long {self.number(file, None)}, {FIRST:#x}"]
             for kind, n in self.files[file]:
                 if kind in ("define", "strong"):
                     group = f"discard,{n}" if kind == "define" else f"one_only,{n}"
@@ -88,7 +95,9 @@ class Case:
             if self.directives.get(file):
                 out += ['.section .drectve,"yn"', f'.ascii " {" ".join(self.directives[file])} "']
         elif self.form == "macho":
-            out += [".data", ".p2align 3", f".globl _mark_{file}", f"_mark_{file}: {number(None)}"]
+            out += [".data", ".p2align 3", f".globl _mark_{file}", f"_mark_{file}: {number(None)}",
+                    ".text", ".p2align 2", f"_first_{file}:", "ret", f".long {self.number(file, None)}, {FIRST:#x}",
+                    ".section __DATA,__mod_init_func,mod_init_funcs", ".p2align 3", f".quad _first_{file}", ".data", ".p2align 3"]
             for kind, n in self.files[file]:
                 if kind in ("define", "strong"):
                     out += [f".globl _{n}", *([f".weak_definition _{n}"] if kind == "define" else []), f"_{n}: {number(n)}"]
@@ -103,6 +112,9 @@ class Case:
             value = lambda name: f"i32.const {self.number(file, name)}"
             out += [f".functype {n} () -> (i32)" for n in self.names]
             out += function(f"mark_{file}", value(None))
+            out += [f'.section .text.first_{file},"",@', f".type first_{file},@function", f"first_{file}:",
+                    f".functype first_{file} () -> ()", value(None), "drop", "end_function",
+                    '.section .init_array,"",@', ".p2align 2", f".int32 first_{file}"]
             for kind, n in self.files[file]:
                 if kind in ("define", "strong"):
                     out += [*([f".weak {n}"] if kind == "define" else []), *function(n, value(n))]
@@ -144,11 +156,11 @@ class Case:
             return ["-arch", "arm64", "-platform_version", "macos", "13", "13", "-dylib", "-undefined", "dynamic_lookup", "-o", "out",
                     *(a for n in self.roots for a in ("-u", f"_{n}")), *(a for x in self.line for a in path(x))]
         path = lambda x: [f"{x}.o"] if x[0] == "o" else ["--whole-archive", f"{x}.a", "--no-whole-archive"] if x in self.whole else [f"{x}.a"]
-        return ["--no-entry", "--no-gc-sections", "--allow-undefined", "-o", "out",
+        return ["--no-entry", "--export=__wasm_call_ctors", "--no-gc-sections", "--allow-undefined", "-o", "out",
                 *(a for n in self.roots for a in ("-u", n)), *(a for x in self.line for a in path(x))]
 
     def link(self, where, linker):
-        """The numbers of the definitions in the output, or None if the link fails."""
+        """The definitions in the output and the constructors in order, or None if the link fails."""
         out = where/"out"
         out.unlink(missing_ok=True)
         p = subprocess.run([linker, *self.arguments()], cwd=where, capture_output=True, text=True, timeout=60)
@@ -159,24 +171,50 @@ class Case:
         data = out.read_bytes()
         if self.form == "wasm":
             return wasm(data)
-        tag = TAG.to_bytes(4, "little")
-        return [self.show(int.from_bytes(data[m.start()-4:m.start()], "little")) for m in re.finditer(tag, data)]
+        word = lambda p: int.from_bytes(data[p:p+4], "little")
+        found = lambda tag: [self.show(word(m.start()-4)) for m in re.finditer(tag.to_bytes(4, "little"), data)]
+        first = found(FIRST) if self.form == "pe" else [self.show(word(p+4)) for p in initializers(data)]
+        return sorted(found(TAG)), first
 
     def show(self, number):
         file, name = list(self.files)[number//16], number % 16
         return file if name == 15 else f"{file}:{self.names[name]}"
 
 
+def number_in(data, p):
+    """An unsigned LEB128 number and where it ends."""
+    value = shift = 0
+    while True:
+        value |= (data[p] & 127) << shift
+        shift += 7
+        p += 1
+        if data[p-1] < 128:
+            return value, p
+
+
+def initializers(data):
+    """Where the constructors of a Mach-O dylib are, in the order in which dyld calls them."""
+    out, p = [], 32
+    for _ in range(struct.unpack_from("<I", data, 16)[0]):
+        command, size = struct.unpack_from("<II", data, p)
+        if command == 0x19:  # LC_SEGMENT_64
+            for s in range(p+72, p+72+80*struct.unpack_from("<I", data, p+64)[0], 80):
+                length, offset = struct.unpack_from("<QI", data, s+40)
+                kind = data[s+64]
+                # Offsets of 4 bytes, or pointers whose upper bits can say where the next one is.
+                # The image and its code start at address and offset 0.
+                if kind == 0x16:
+                    out += struct.unpack_from(f"<{length//4}I", data, offset)
+                elif kind == 0x9:
+                    out += [x & 0xfffffffff for x in struct.unpack_from(f"<{length//8}Q", data, offset)]
+        p += size
+    return out
+
+
 def wasm(data):
-    """What each function in order returns, or what the function that it calls returns."""
-    def number(p):
-        value = shift = 0
-        while True:
-            value |= (data[p] & 127) << shift
-            shift += 7
-            p += 1
-            if data[p-1] < 128:
-                return value, p
+    """What the functions return, or what the function that each calls returns. Then what
+    the constructors drop, in order."""
+    number = lambda p: number_in(data, p)
     p, bodies, imports = 8, [], 0
     while p < len(data):
         kind = data[p]
@@ -200,17 +238,38 @@ def wasm(data):
         if kind == 10:
             for _ in range(count):
                 length, q = number(q)
-                bodies.append((data[q+1], number(q+2)[0]))  # After the count of locals.
+                code = data[q+1:q+length]  # After the count of locals.
+                value, after = number_in(code, 1) if code[0] in (0x10, 0x41) else (None, 1)
+                bodies.append((code[0], value, code, code[after:after+1]))
                 q += length
         p += size
-    def meaning(body, depth=0):
-        code, value = body
-        if code != 0x10:
-            return {0x41: value, 0x00: "trap"}.get(code)
-        return ("import" if value < imports else meaning(bodies[value-imports])) if depth == 0 else None
-    # The linker's own function for constructors is empty. A linker may share the
-    # function that traps among undefined weak names.
-    return [("calls", meaning(b)) if b[0] == 0x10 else meaning(b) for b in bodies if b[0] not in (0x0b, 0x00)]
+    constructors = {imports+i: b[1] for i, b in enumerate(bodies) if b[0] == 0x41 and b[3] == b"\x1a"}
+
+    def calls(code):
+        out, q = [], 0
+        while code[q] != 0x0b:
+            if code[q] == 0x10:
+                target, q = number_in(code, q+1)
+                out.append(target)
+            else:
+                assert code[q] == 0x01, code  # Bald pads with nop.
+                q += 1
+        return out
+
+    def meaning(body, inner=False):
+        if body[0] != 0x10:
+            return {0x41: body[1], 0x00: "trap"}.get(body[0])
+        return None if inner else "import" if body[1] < imports else meaning(bodies[body[1]-imports], True)
+
+    kept, first = [], []
+    for i, b in enumerate(bodies):
+        if b[0] == 0x10 and b[1] in constructors:
+            first += [constructors[c] for c in calls(b[2])]
+        # Linkers may share the function that traps among undefined weak names, and
+        # the function that calls the constructors can be empty.
+        elif imports+i not in constructors and b[0] not in (0x0b, 0x00):
+            kept.append(f"{'calls ' if b[0] == 0x10 else ''}{meaning(b)}")
+    return sorted(kept), first
 
 
 def run(command, where):
@@ -230,7 +289,13 @@ def check(form, seed, linkers):
                 seen[name] = case.link(where, linker)
             except AssertionError as e:
                 seen[name] = str(e)
-    wrong = [name for name in seen if seen[name] != seen["lld"]]
+    def same(name):
+        a, b = seen["lld"], seen[name]
+        if form == "macho" and name == "bald" and isinstance(a, tuple) and isinstance(b, tuple):
+            # Bald can run the constructors of members in another order, which C++ allows.
+            return a[0] == b[0] or (form, name, int(seed)) in KNOWN
+        return a == b
+    wrong = [name for name in seen if not same(name)]
     if isinstance(seen["lld"], str):
         wrong.append("lld")
     return seen["lld"] is not None, wrong, f"seed {seed}: {seen}\n  {case.arguments()}\n  {case.libraries}\n  {case.files}\n  {case.directives}"
@@ -239,9 +304,7 @@ def check(form, seed, linkers):
 def main(form):
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 150
     only = sys.argv[2:]
-    linkers = {"lld": Path(os.environ["LLD_DIR"], LINKER[form])}
-    if form != "macho":
-        linkers["bald"] = Path(os.environ["BALD_DIR"], LINKER[form])
+    linkers = {"lld": Path(os.environ["LLD_DIR"], LINKER[form]), "bald": Path(os.environ["BALD_DIR"], LINKER[form])}
     with tempfile.TemporaryDirectory() as links:
         linkers["lean"] = Path(links, LINKER[form])
         linkers["lean"].symlink_to(Path(os.environ["LEAN_PATH"], LEAN[form]).resolve(strict=True))
@@ -253,4 +316,4 @@ def main(form):
     if bad:
         tally = {name: sum(name in wrong for wrong, _ in bad) for name in linkers}
         sys.exit(f"{len(bad)} of {len(results)} links differ from LLD: {tally}")
-    print(f"{len(results)} links load the same members in the same order, {sum(not ok for ok, _, _ in results)} of them refused")
+    print(f"{len(results)} links keep the same definitions and order of constructors, {sum(not ok for ok, _, _ in results)} of them refused")

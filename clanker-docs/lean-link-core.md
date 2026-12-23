@@ -95,11 +95,13 @@ else to read while it links runs the walk again from the start with the new file
 
 [link_order_programs.py](../verification/link_order_programs.py) makes random links of
 files that define the same names. The `*_link_order.py` tests compare which definitions
-reach the output, and in which order, with LLD and Bald.
+reach the output, and the order of constructors, with LLD and Bald. Contents may
+otherwise be in any order.
 
-Bald's Mach-O linker is not compared, since it does not always follow `ld64.lld`. In 33 of 400
-such links it put members in another order when one asked for the next, and in one of
-them it also kept another weak definition (`Case("macho", 175)`).
+Bald's Mach-O linker can run constructors of archive members in another order than
+`ld64.lld`, as it did in 33 of 400 such links. C++ does not promise an order between files, so the
+test allows it. In one of them Bald also kept another weak definition, because one member
+asked for the other and both define the name. That case is listed as `KNOWN`.
 
 ### In the order of the archive
 
