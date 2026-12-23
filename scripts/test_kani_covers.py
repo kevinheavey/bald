@@ -1,7 +1,6 @@
 """Regression tests for the pinned Kani report formats. No Rust toolchain needed."""
 
 from contextlib import redirect_stderr, redirect_stdout
-from dataclasses import replace
 from io import StringIO
 import os
 from pathlib import Path
@@ -81,8 +80,7 @@ class RequiredCovers(unittest.TestCase):
     def test_memory_heavy_proofs_and_mutations_use_the_same_solver(self):
         replay = runpy.run_path(str(Path(__file__).with_name("kani-mutations.py")))
         crate = "bald-args-parse-b"
-        case = next(iter(replay["catalog"](kani.ROOT).values()))
-        case = replace(case, proof=Path("crates") / crate / "tests/proof.rs")
+        case = replay["Case"]("LAY1", Path("input.rs"), Path("crates") / crate / "tests/proof.rs", "check", "old", "new", "correct")
         with patch.object(sys, "argv", ["kani.py", "--parallel", crate]), \
                 patch.object(kani, "crates_with_proofs", return_value=[crate]), \
                 patch.object(kani, "installed_version", return_value=kani.KANI_VERSION), \

@@ -12,7 +12,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 1 harness with 6 goals. Native
+goals. Lean has taken over the last harness, so the Kani catalog is empty. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -759,11 +759,11 @@ does not unwind the entire linker over an unbounded input.
   All three 64-byte headers have independent contents. Computing the maxima from
   input sections is outside this proof.
 
-* [X113](../crates/bald-macho-commands/src/proofs.rs) decodes 32-bit ARM and
-  64-bit ARM records emitted by `write_segment_with_sects` for initialized and
-  zerofill sections in reverse order. Vary the virtual base and file offset
-  independently. For representable extents and private tails, check segment
-  spans, addresses, offsets and visible sizes. Only diagnostics are stubbed.
+* X113, now the [MachoSegmentCommand](../verification/aeneas/MachoSegmentCommand.lean)
+  proof, covers a segment with any number of sections in any order, for 32-bit and 64-bit
+  images. `segment_exact` gives every byte of the command and its records. A record's size
+  leaves out the private tail. A number that needs more than 32 bits is refused in a 32-bit
+  image. `segment_reference` shows that the 64-bit bytes are those of the reference linker.
 
 * X115, now the [FinalSections](../verification/aeneas/FinalSections.lean) and
   [SectionNumbers](../verification/aeneas/SectionNumbers.lean) proofs, checks
@@ -1332,11 +1332,10 @@ scripts/check-spans-aeneas.sh /path/to/aeneas
 scripts/check-crates-aeneas.py --format args /path/to/aeneas native-argv
 ```
 
-X108–X125 each cover one historical decision. Run X120 and X124 through Aeneas and the rest with
-Kani 0.68.0 from a committed revision.
+X108–X125 each cover one historical decision, now in Lean. For X113, X120 and X124, run
 
 ```sh
-python3 scripts/kani-mutations.py --exact X113
+scripts/check-crates-aeneas.py --format macho /path/to/aeneas macho-commands
 scripts/check-crates-aeneas.py --format args /path/to/aeneas relink-args
 scripts/check-wasm-width-aeneas.sh /path/to/aeneas
 ```

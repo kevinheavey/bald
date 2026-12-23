@@ -840,7 +840,7 @@ Counts are from 2026-12-23. Count again with
 | 99 | ELF and Mach-O option parsing | `args` | 28 | `args-macho`, `args-parse-a`, `args-parse-b`, `args-parse-macho`, `lld-lto-options`, `macho-driver-ld64` |
 | 100 | PE option parsing | `args` | 0 | Finished |
 | 101 | **Finished.** [PE, PDB and CodeView](aeneas.md#small-crates-from-one-catalog) | `pe` | 0 | `codeview-reindex`, `pdb-msf`, `pdb-msf-write`, `pe-incr-gaps`, `pe-incr-ordered-state`, `pe-write-headers` and others |
-| 102 | Mach-O and WebAssembly | `macho` or `wasm` | 7 | `macho-commands`, `macho-core`, `macho-dylib-plan`, `macho-fat`, `wasm-compress` |
+| 102 | **Finished.** [Mach-O and WebAssembly](aeneas.md#small-crates-from-one-catalog) | `macho` or `wasm` | 0 | `macho-commands`, `macho-core`, `macho-dylib-plan`, `macho-fat`, `macho-incr-chain-pages`, `macho-linkedit`, `macho-patch-saved`, `wasm-compress` and others |
 | 103 | ELF patches: relocations and unwind records | `relink` | 0 | Finished |
 | 104 | **Finished.** [ELF patches: symbols, imports and tables](aeneas.md#small-crates-from-one-catalog) | `relink` | 0 | `elf-incr-endbr`, `elf-replace-arch`, `elf-replace-elf`, `elf-replace-first`, `elf-replace-imports-kept`, `elf-replace-index`, `elf-replace-population`, `elf-replace-resolve`, `elf-replace-symtab` |
 | 105 | **Finished.** [ELF layout, scripts and dynamic tables](aeneas.md#small-crates-from-one-catalog) | `elf` | 0 | `dso-gnu-hash`, `dso-selection-policy`, `elf-map`, `elf-stack-policy`, `gc-edges`, `gc-unwind`, `icf-refine`, `input-elf32`, `layout-assign-symbols`, `layout-bin-chunks`, `layout-bin-hinted`, `layout-bin-sframe`, `layout-dyn-gnu-order`, `layout-dyn-strings`, `script-dot-offset`, `script-number` |

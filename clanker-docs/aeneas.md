@@ -997,6 +997,12 @@ and [LeFields](../verification/aeneas/LeFields.lean).
   [WasmOffsetPatch](../verification/aeneas/WasmOffsetPatch.lean): incremental links patch
   function offsets in data as the reference writes them.
   [What is left out](link-wasm-reloc.md#what-is-proved-about-bald) and why.
+- [WasmLocations](../verification/aeneas/WasmLocations.lean): where each function's body went. The
+  compact table, in which zero means that there is none, and the general one act as the same
+  map from object and index to a start and its removed bytes. This holds for `insert`, `get`,
+  `shift` and `unchanged_row`, for tables of any size, and for a start of zero.
+  [WasmRaggedRows](../verification/aeneas/WasmRaggedRows.lean) is about the table of rows below it.
+  They replace two Kani harnesses, which had checked one object with two functions.
 - [WasmTypeKeys](../verification/aeneas/WasmTypeKeys.lean): two function types
   get the same key exactly when they are the same type with the same indices.
   [WasmTypeGroups](../verification/aeneas/WasmTypeGroups.lean): `encode_group`
@@ -1134,6 +1140,21 @@ and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations
   each new byte of the image once. The code that runs the jobs is not translated. These
   replace two Kani harnesses, which had checked three pieces of at most two bytes and nine
   tables of at most 16.
+- [MachoSegmentCommand](../verification/aeneas/MachoSegmentCommand.lean), from `bald-macho-commands`: a
+  segment command and its section records, for any number of sections. The size in a record leaves
+  out the private tail. In a 32-bit image a number that needs more bits is refused. For 64 bits,
+  these are the bytes of `segmentRecords` in the reference, which has no 32-bit images. The
+  theorem assumes that the records' names were cut to 16 bytes. The writers of the other load
+  commands have no theorem. It replaces a Kani harness that had checked two sections.
+- [MachoRpath](../verification/aeneas/MachoRpath.lean), from `bald-macho-core`: the command for a run
+  path of any bytes has the reserved size and the reference's bytes. The Kani harness that it
+  replaces had checked paths of up to 16 bytes.
+- [MachoFatChoice](../verification/aeneas/MachoFatChoice.lean), from `bald-macho-fat`: which slice of a
+  universal file a link takes, for any number of slices that lie in the file. The reference reads
+  the same bytes for it. This replaces two Kani harnesses, which had checked three slices.
+- [MachoDylibKeep](../verification/aeneas/MachoDylibKeep.lean), from `bald-macho-dylib-plan`: which
+  unused libraries go, and that the rows and numbers of the others still match. The update of the
+  import map is outside the theorem. The Kani harness that it replaces had checked two libraries.
 - `bald-macho-opcodes` writes the opcodes for releases before chained fixups.
   [MachoOpcodeRebase](../verification/aeneas/MachoOpcodeRebase.lean),
   [MachoOpcodeBinds](../verification/aeneas/MachoOpcodeBinds.lean) and

@@ -11,9 +11,6 @@
 # both runs differed in the same direction by at least 40 seconds and
 # 15%, rounding the mean up to the next five seconds.
 
-# X106–X125. Rounded local Kani 0.68 estimates under concurrent load.
-# Include earlier harnesses when updating multi-proof suites.
-bald-macho-commands = 60
 # Hosted Actions runs 48637741967 and 48781625870. Adjust the five
 # refactored suites using local measurements. Mach-O
 # estimates use local Kani 0.68.0 timings. The new COFF, Wasm, SFrame
@@ -49,16 +46,8 @@ bald-macho-incr-state = 48
 # times from runs 49653928728, 49661498055 and 49670538548, rounded
 # to five seconds with a five-second minimum.
 bald-lld-lto-options = 15
-bald-macho-core = 40
-bald-macho-fat = 60
 bald-section-hints = 50
 bald-validate-slots = 10
-
-# Hosted runs 49137010382 and 49150304998, mean suite time rounded
-# to five seconds.
-# Mean of runs 49621559645, 49626612068 and 49640437227 scaled by
-# the local two-worker time ratio (348 / 644), rounded to five seconds.
-bald-wasm-compress = 50
 
 # Full runs 49557978264 and 49577038700.
 bald-args-macho = 110

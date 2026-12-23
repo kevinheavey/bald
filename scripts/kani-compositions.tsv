@@ -1,2 +1,1 @@
 case	source	proof	harness	before	after	expected assertion	covers
-X113	macho-commands	crates/bald-macho-commands/src/proofs.rs	segment_sizes_reserve_space_but_section_headers_hide_private_tails	size: os.extent.visible(),	size: os.extent.allocated(),	published == size - tail	6

@@ -100,8 +100,9 @@ def catalog(root):
             previous = number
             targets.add((proof, harness))
             add(name, location, Path(proof), harness, before, after, assertion, int(covers))
-        if len(targets) != 1:
-            raise ValueError("Incomplete composition catalog")
+        # Lean has taken over all of them so far.
+        if targets:
+            raise ValueError("Unexpected composition")
     return cases
 
 

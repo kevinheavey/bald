@@ -3,6 +3,7 @@ import MachoLinkTablesChain
 import MachoLinkTablesExport
 import MachoLinkTablesSign
 import MachoLinkTablesUnwind
+import MachoLinkWriteCommand
 import CoreLinkSha
 import CoreLinkPatch
 
@@ -17,32 +18,11 @@ open Tables (record nameBytes uleb)
 
 /-! ### Load commands -/
 
-/-- A name in a field of 16 bytes. -/
-def fixedName (s : String) : Result (List UInt8) := do
-  let b ← nameBytes s
-  require (b.length ≤ 16) s!"the name {s} is longer than 16 bytes"
-  return b ++ List.replicate (16-b.length) 0
-
-/-- A command from its number and the rest, which includes padding. -/
-def command (code : Nat) (rest : List UInt8) : Result (List UInt8) := do
-  return (← record [(4,code),(4,8+rest.length)]) ++ rest
-
-/-- A command that ends in a name, after `fields`. -/
-def namedCommand (code : Nat) (fields : List (Nat × Nat)) (name : String) : Result (List UInt8) := do
-  let fixed ← record fields
-  let at_ := 12+fixed.length
-  let name ← nameBytes name
-  let size := (at_+name.length+1+7)/8*8
-  command code ((← record [(4,at_)]) ++ fixed ++ name ++ List.replicate (size-at_-name.length) 0)
-
 def segmentCommand (s : Segment) (sections : List OutputSection) : Result (List UInt8) := do
   let r := s.region
   let protection := (if r.read then 1 else 0)+(if r.write then 2 else 0)+if r.execute then 4 else 0
-  let head ← record [(8,r.address),(8,r.size),(8,r.offset),(8,r.stored),(4,s.maximum),(4,protection),(4,sections.length),(4,s.flags)]
-  let rows ← sections.mapM fun t => do
-    return (← fixedName t.name) ++ (← fixedName t.segment) ++ (← record [(8,t.address),(8,t.size),(4,t.offset),(4,t.align.log2),
-      (4,0),(4,0),(4,t.flags),(4,t.reserved1),(4,t.reserved2),(4,0)])
-  command 0x19 ((← fixedName r.name) ++ head ++ rows.flatten)
+  segmentRecords ⟨r.name,r.address,r.size,r.offset,r.stored,s.maximum,protection,s.flags⟩ <| sections.map fun t =>
+    ⟨t.name,t.segment,t.address,t.size,t.offset,t.align.log2,t.flags,t.reserved1,t.reserved2⟩
 
 /-- LC_LOAD_DYLIB and its variants. The first number is a time stamp that nothing reads. -/
 def libraryCommand (code stamp : Nat) (d : Dependency) : Result (List UInt8) :=

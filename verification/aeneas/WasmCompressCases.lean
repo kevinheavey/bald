@@ -1,6 +1,6 @@
 import WasmCompress
 
-/-! A signed number after two bytes that stay. -/
+/-! A signed number after two bytes that stay, and an object with two functions. -/
 open Aeneas Aeneas.Std Result bald_wasm_compress
 namespace WasmCompressCases
 
@@ -17,5 +17,20 @@ def shortened : Option (List Nat) :=
 
 def ShortCopy := shortened
 def ShortSign := shortened
+
+open bald_ragged_table compress.locations
+
+/-- Neither function has a place, or the second has one. -/
+def table (second : Std.U32) : Locations :=
+  .Simple ⟨.from [0#usize,2#usize] (by simp; scalar_tac),⟨.from [0#u32,second] (by simp; scalar_tac)⟩⟩
+
+def start (l : Result Locations) (i : Std.Usize) : Option (Option Nat) :=
+  (get (do let l ← l; Locations.get l (0#usize,i))).map (·.map (·.start.val))
+
+def LocationZero := start (Locations.insert (table 0#u32) (0#usize,1#usize) ⟨0#u32,.from [] (by simp)⟩) 1#usize
+def LocationHole := start (Locations.insert (table 0#u32) (0#usize,1#usize) ⟨0#u32,.from [] (by simp)⟩) 0#usize
+def LocationShift := start (do
+  let (_,l) ← Locations.try_shift (table 5#u32) (.from [(0#usize,1#usize)] (by simp; scalar_tac)) 2#u32
+  ok l) 1#usize
 
 end WasmCompressCases
