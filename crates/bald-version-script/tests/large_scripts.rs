@@ -118,3 +118,25 @@ fn mapped_large_scripts_parse_as_owned_text_does() {
     }
     std::fs::remove_file(&path).unwrap();
 }
+
+/// Long scripts look version names up in an index; short ones are scanned.
+#[test]
+fn version_names_find_their_first_node_in_short_and_long_scripts() {
+    for count in [1, 32, 33, 200] {
+        let nodes: String = (0..count).map(|i| format!("V{i} {{ global: f{i}; }};\n")).collect();
+        let script = VersionScript::parse(&nodes).unwrap();
+        let shifted = script.clone().with_default_version("lib.so");
+        for i in 0..count {
+            let name = format!("V{i}");
+            assert_eq!(script.node_named(name.as_bytes()), Some(i), "{count}");
+            assert_eq!(shifted.node_named(name.as_bytes()), Some(i + 1), "{count}");
+            assert!(shifted.declares(name.as_bytes()));
+            let versioned = script.classify_versioned(b"other", name.as_bytes(), true);
+            assert_eq!(versioned, Some(Some(ExportVersion::Node(i))), "{count}");
+        }
+        assert_eq!(script.node_named(b"V"), None);
+        assert_eq!(shifted.node_named(b"lib.so"), Some(0));
+        assert!(!shifted.declares(b"lib.so"));
+        assert!(script.with_default_version("V0").declares(b"V0"));
+    }
+}

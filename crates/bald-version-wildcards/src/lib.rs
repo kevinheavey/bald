@@ -58,6 +58,11 @@ impl Wildcards {
         filter
     }
 
+    /// Whether the patterns had no wildcard, so that no name matches.
+    pub fn is_empty(&self) -> bool {
+        !self.other && !self.star && self.pairs == [0; 4] && self.short == [0; 4]
+    }
+
     pub fn matches(&self, patterns: &[Pattern], name: &[u8], accelerate: bool) -> (bool, bool) {
         if accelerate
             && self.can_pack

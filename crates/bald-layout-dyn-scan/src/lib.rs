@@ -298,10 +298,7 @@ pub fn scan_prepare(
                 // too, in both personalities (gold PR 18548): ld.lld 18
                 // exports them past `local: *;`.
                 let version = if matches!(g.def, Definition::Absolute { version_name: true, .. }) {
-                    vs.nodes()
-                        .iter()
-                        .position(|node| node.name().is_some_and(|name| name == g.name()))
-                        .map(bald_version_script::ExportVersion::Node)
+                    vs.node_named(g.name()).map(bald_version_script::ExportVersion::Node)
                 } else if !lld_exports && symver.is_some() && shared && export_dynamic {
                     Some(bald_version_script::ExportVersion::Base)
                 } else if !lld_exports && symver.is_some() && !shared {
