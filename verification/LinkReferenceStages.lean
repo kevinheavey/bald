@@ -1,6 +1,6 @@
 import LinkReferenceSequenceProofs
 import LinkReferenceArchives
-import LinkReferenceRenumber
+import LinkReferenceReading
 
 /-! The stages of the reference, with files that keep one number for the whole
 command. The reference reads the files of a stage again, so the number of a
@@ -8,24 +8,36 @@ file changes from one stage to the next. Here each file has a second number
 that stays. The searches of a stage are then `Passes` over these files, and those of
 a command are `Links`. -/
 namespace LinkReference.Sequence
-open LinkObjects LinkResolve Relr.Elf
+open LinkObjects LinkResolve Relr.Elf LinkReference.Targets
+
+/-- A reading of a static link: `.reference`, or `.runtime` for files with
+unwind tables or thread-local data. -/
+class Plain (mode : ReadMode) : Prop where
+  static : Targets.Static mode
+
+instance : Plain .reference := ⟨.inl rfl⟩
+instance : Plain .runtime := ⟨.inr rfl⟩
+
+variable {mode : ReadMode} [Plain mode]
+set_option linter.unusedSectionVars false
 
 /-- What the reader makes of these bytes under this number. -/
-def Reading (n : Nat) (b : ByteArray) (o : Object) : Prop := ∃ f, Objects.readInfoAs 8 1 b = .ok f ∧ IndexedDeclarations n b f o
+def Reading (mode : ReadMode) (n : Nat) (b : ByteArray) (o : Object) : Prop :=
+  ∃ f md, Objects.readInfoAs 8 1 b = .ok f ∧ catalogue n b mode f = .ok md ∧ o = md.object
 
-theorem Reading.slot {n b o} (h : Reading n b o) : o.fileSlot = some n := by
-  obtain ⟨_,_,d⟩ := h
-  exact d.fileSlot
+theorem Reading.slot {n b o} (h : Reading mode n b o) : o.fileSlot = some n := by
+  obtain ⟨_,_,read,cat,rfl⟩ := h
+  exact (catalogued Plain.static read cat).2
 
-theorem Reading.index {n b u} (ok : indexUnit n b .reference = .ok u) : Reading n b u.object := by
+theorem Reading.index {n b u} (ok : indexUnit n b mode = .ok u) : Reading mode n b u.object := by
   obtain ⟨f,read,more⟩ := bind_read ok
   obtain ⟨md,cat,e⟩ := bind_read more
   cases e
-  exact ⟨f,read,indexed_declarations cat⟩
+  exact ⟨f,md,read,cat,rfl⟩
 
 /-- Consecutive files. -/
-def Rows (base : Nat) (files : List ByteArray) (os : List Object) : Prop :=
-  files.length = os.length ∧ ∀ (k : Nat) b o, files[k]? = some b → os[k]? = some o → Reading (base+k) b o
+def Rows (mode : ReadMode) (base : Nat) (files : List ByteArray) (os : List Object) : Prop :=
+  files.length = os.length ∧ ∀ (k : Nat) b o, files[k]? = some b → os[k]? = some o → Reading mode (base+k) b o
 
 private theorem mapM_each {α β : Type} {f : α → ResultOf β} {xs : List α} {ys : List β} (ok : xs.mapM f = .ok ys) :
     xs.length = ys.length ∧ ∀ (k : Nat) x y, xs[k]? = some x → ys[k]? = some y → f x = .ok y := by
@@ -43,7 +55,7 @@ private theorem mapM_each {α β : Type} {f : α → ResultOf β} {xs : List α}
     | succ k => exact each k a b ha hb
 
 theorem declarations_rows {base : Nat} {files : List ByteArray} {os : List Object}
-    (ok : Mixed.declarations indexUnit .reference base files = .ok os) : Rows base files os := by
+    (ok : Mixed.declarations indexUnit mode base files = .ok os) : Rows mode base files os := by
   obtain ⟨len,each⟩ := mapM_each ok
   refine ⟨by simpa using len,fun k b o hb ho => ?_⟩
   have row : files.indexed[k]? = some (k,b) := by
@@ -52,13 +64,13 @@ theorem declarations_rows {base : Nat} {files : List ByteArray} {os : List Objec
     rw [List.getElem_indexed,e]
   have run := each k _ _ row ho
   dsimp only at run
-  obtain ⟨u,read,e⟩ : ∃ u, indexUnit (base+k) b .reference = .ok u ∧ u.object = o := by
-    cases h : indexUnit (base+k) b .reference with
+  obtain ⟨u,read,e⟩ : ∃ u, indexUnit (base+k) b mode = .ok u ∧ u.object = o := by
+    cases h : indexUnit (base+k) b mode with
     | error => rw [h] at run; cases run
     | ok u => rw [h] at run; cases run; exact ⟨u,rfl,rfl⟩
   exact e ▸ Reading.index read
 
-theorem Rows.slots {base : Nat} {files : List ByteArray} {os : List Object} (h : Rows base files os) :
+theorem Rows.slots {base : Nat} {files : List ByteArray} {os : List Object} (h : Rows mode base files os) :
     os.map Object.fileSlot = (List.range' base files.length).map some := by
   refine List.ext_getElem (by simp [h.1]) fun k h1 h2 => ?_
   have lt : k < os.length := by simpa using h1
@@ -69,8 +81,8 @@ private theorem some_nodup (a n : Nat) : ((List.range' a n).map some).Nodup := b
   rw [List.nodup_iff_pairwise_ne,List.pairwise_map]
   exact (List.nodup_iff_pairwise_ne.mp List.nodup_range').imp fun ne e => ne (Option.some.inj e)
 
-theorem Rows.append {base : Nat} {fs gs : List ByteArray} {os ps : List Object} (a : Rows base fs os) (b : Rows (base+fs.length) gs ps) :
-    Rows base (fs ++ gs) (os ++ ps) := by
+theorem Rows.append {base : Nat} {fs gs : List ByteArray} {os ps : List Object} (a : Rows mode base fs os) (b : Rows mode (base+fs.length) gs ps) :
+    Rows mode base (fs ++ gs) (os ++ ps) := by
   refine ⟨by simp [a.1,b.1],fun k x o hx ho => ?_⟩
   by_cases lt : k < fs.length
   · rw [List.getElem?_append_left lt] at hx
@@ -88,9 +100,9 @@ def Item.named : Item → Bool
 
 /-- The batches of a group without another group in it. -/
 theorem catalogue_rows {base : Nat} {items : List Item} {ts : List (Tree Mixed.Batch)}
-    (ok : Mixed.catalogue indexUnit .reference base (items.map .leaf) = .ok ts) :
+    (ok : Mixed.catalogue indexUnit mode base (items.map .leaf) = .ok ts) :
     ∃ bs : List Mixed.Batch, ts = bs.map .leaf ∧ Mixed.files ts = bs.flatMap Mixed.Batch.files ∧
-      Rows base (bs.flatMap Mixed.Batch.files) (bs.flatMap Mixed.Batch.rows) ∧ bs.map Mixed.Batch.required = items.map Item.named := by
+      Rows mode base (bs.flatMap Mixed.Batch.files) (bs.flatMap Mixed.Batch.rows) ∧ bs.map Mixed.Batch.required = items.map Item.named := by
   induction items generalizing base ts with
   | nil =>
     cases ok
@@ -103,7 +115,7 @@ theorem catalogue_rows {base : Nat} {items : List Item} {ts : List (Tree Mixed.B
     rw [Mixed.one] at first
     obtain ⟨b,batch,e⟩ := bind_read first
     cases e
-    obtain ⟨kind,files,rows,decl,rfl,which⟩ : ∃ kind files rows, Mixed.declarations indexUnit .reference base files = .ok rows ∧
+    obtain ⟨kind,files,rows,decl,rfl,which⟩ : ∃ kind files rows, Mixed.declarations indexUnit mode base files = .ok rows ∧
         b = ⟨kind,files,rows⟩ ∧ kind = item.named := by
       unfold Mixed.batch at batch
       cases item with
@@ -128,16 +140,16 @@ theorem catalogue_rows {base : Nat} {items : List Item} {ts : List (Tree Mixed.B
 def numbered (o : Object) (n : Nat) : Object := {o with fileSlot := some n}
 
 /-- These objects are the files, with numbers below `limit`. -/
-def Kept (limit : Nat) (files : List ByteArray) (os : List Object) : Prop :=
+def Kept (mode : ReadMode) (limit : Nat) (files : List ByteArray) (os : List Object) : Prop :=
   files.length = os.length ∧ (os.map Object.fileSlot).Nodup ∧
-    ∀ (k : Nat) b o, files[k]? = some b → os[k]? = some o → ∃ m n p, m < limit ∧ Reading n b p ∧ o = numbered p m
+    ∀ (k : Nat) b o, files[k]? = some b → os[k]? = some o → ∃ m n p, m < limit ∧ Reading mode n b p ∧ o = numbered p m
 
-private theorem Reading.sight {n m b o p} (a : Reading n b o) (c : Reading m b p) : o.sight = p.sight ∧ o.Clean ∧ p.Clean := by
-  obtain ⟨f,read,h⟩ := a
-  obtain ⟨g,read',h'⟩ := c
+private theorem Reading.sight {n m b o p} (a : Reading mode n b o) (c : Reading mode m b p) : o.sight = p.sight ∧ o.Clean ∧ p.Clean := by
+  obtain ⟨f,_,read,h,rfl⟩ := a
+  obtain ⟨g,_,read',h',rfl⟩ := c
   rw [read] at read'
   cases read'
-  exact ⟨h.sight read h',h.clean read,h'.clean read⟩
+  exact ⟨catalogue_same Plain.static read h h',catalogue_clean Plain.static read h,catalogue_clean Plain.static read h'⟩
 
 private theorem numbered_sight (o : Object) (m : Nat) : (numbered o m).sight = o.sight := rfl
 private theorem numbered_clean {o : Object} (h : o.Clean) (m : Nat) : (numbered o m).Clean := ⟨h.refs,h.commons⟩
@@ -150,28 +162,28 @@ def unit (base limit : Nat) (bs : List Mixed.Batch) : List Shelf := bs.map fun b
 
 /-- The stage in its own numbers does what `Passes` does in the lasting ones. -/
 theorem stage_passes {command : Object} (none_ : command.fileSlot = none) (clean : command.Clean) {reg : List ByteArray} {regular gs : List Object}
-    (read : Rows 0 reg regular) {limit : Nat} (kept : Kept limit reg gs) {bs : List Mixed.Batch}
-    (rows : Rows reg.length (bs.flatMap Mixed.Batch.files) (bs.flatMap Mixed.Batch.rows)) {added : List ByteArray}
+    (read : Rows mode 0 reg regular) {limit : Nat} (kept : Kept mode limit reg gs) {bs : List Mixed.Batch}
+    (rows : Rows mode reg.length (bs.flatMap Mixed.Batch.files) (bs.flatMap Mixed.Batch.rows)) {added : List ByteArray}
     {result : List Object}
     (searched : (bs.flatMap Mixed.Batch.rows).Nodup → (∀ o ∈ command :: regular, o ∉ bs.flatMap Mixed.Batch.rows) →
       Passes (bs.map Mixed.Batch.shelf) true (command :: regular) result)
     (copies : Copies reg.length (bs.flatMap Mixed.Batch.files) (result.drop (regular.length+1)) added) :
     ∃ new : List Object, Passes (unit reg.length limit bs) true (command :: gs) (command :: gs ++ new) ∧
-      Kept (limit + (bs.flatMap Mixed.Batch.files).length) (reg ++ added) (gs ++ new) := by
+      Kept mode (limit + (bs.flatMap Mixed.Batch.files).length) (reg ++ added) (gs ++ new) := by
   let φ := lasting reg.length limit
   let mark : Object → Object × Object := fun o => (o,φ o)
   let live := (command,command) :: regular.zip gs
   let all := live ++ (bs.flatMap Mixed.Batch.rows).map mark
   let bs₂ : List Shelf₂ := bs.map fun b => ⟨b.required,b.rows.map mark⟩
   have sizes : regular.length = gs.length := read.1.symm.trans kept.1
-  have regularAt {i : Nat} {o : Object} (h : regular[i]? = some o) : ∃ b, reg[i]? = some b ∧ Reading i b o := by
+  have regularAt {i : Nat} {o : Object} (h : regular[i]? = some o) : ∃ b, reg[i]? = some b ∧ Reading mode i b o := by
     have lt : i < reg.length := by rw [read.1]; exact (List.getElem?_eq_some_iff.mp h).1
     exact ⟨_,List.getElem?_eq_getElem lt,by simpa using read.2 i _ o (List.getElem?_eq_getElem lt) h⟩
-  have rowAt {o : Object} (h : o ∈ bs.flatMap Mixed.Batch.rows) : ∃ k b, (bs.flatMap Mixed.Batch.files)[k]? = some b ∧ Reading (reg.length+k) b o := by
+  have rowAt {o : Object} (h : o ∈ bs.flatMap Mixed.Batch.rows) : ∃ k b, (bs.flatMap Mixed.Batch.files)[k]? = some b ∧ Reading mode (reg.length+k) b o := by
     obtain ⟨k,hk,e⟩ := List.mem_iff_getElem.mp h
     have lt : k < (bs.flatMap Mixed.Batch.files).length := by rw [rows.1]; exact hk
     exact ⟨k,_,List.getElem?_eq_getElem lt,rows.2 k _ o (List.getElem?_eq_getElem lt) (List.getElem?_eq_some_iff.mpr ⟨hk,e⟩)⟩
-  have marked {k b o} (h : Reading (reg.length+k) b o) : φ o = numbered o (k+limit) := by
+  have marked {k b o} (h : Reading mode (reg.length+k) b o) : φ o = numbered o (k+limit) := by
     simp only [φ,lasting,h.slot,Option.getD_some,Nat.add_sub_cancel_left]
   -- No number twice, on either side.
   have firsts : live.map Prod.fst = command :: regular := by
@@ -353,19 +365,19 @@ theorem named_passes (live rows : List Object) : Passes [⟨true,rows⟩] true l
   .more (.stop rfl)
 
 /-- Bytes that the reference can read. -/
-def Readable (files : List ByteArray) : Prop := ∀ b ∈ files, ∃ n o, Reading n b o
+def Readable (mode : ReadMode) (files : List ByteArray) : Prop := ∀ b ∈ files, ∃ n o, Reading mode n b o
 
 /-- Files with lasting numbers. -/
-def Holds (files : List ByteArray) (os : List Object) : Prop :=
-  files.length = os.length ∧ ∀ (k : Nat) b o, files[k]? = some b → os[k]? = some o → ∃ m n p, Reading n b p ∧ o = numbered p m
+def Holds (mode : ReadMode) (files : List ByteArray) (os : List Object) : Prop :=
+  files.length = os.length ∧ ∀ (k : Nat) b o, files[k]? = some b → os[k]? = some o → ∃ m n p, Reading mode n b p ∧ o = numbered p m
 
-private theorem Kept.more {limit : Nat} {reg files : List ByteArray} {gs : List Object} (kept : Kept limit reg gs) (readable : Readable files) :
-    ∃ new, Holds files new ∧ Kept (limit+files.length) (reg ++ files) (gs ++ new) := by
+private theorem Kept.more {limit : Nat} {reg files : List ByteArray} {gs : List Object} (kept : Kept mode limit reg gs) (readable : Readable mode files) :
+    ∃ new, Holds mode files new ∧ Kept mode (limit+files.length) (reg ++ files) (gs ++ new) := by
   induction files generalizing limit reg gs with
   | nil => exact ⟨[],⟨rfl,by simp⟩,by simpa using kept⟩
   | cons b files ih =>
     obtain ⟨n,p,read⟩ := readable b (by simp)
-    have next : Kept (limit+1) (reg ++ [b]) (gs ++ [numbered p limit]) := by
+    have next : Kept mode (limit+1) (reg ++ [b]) (gs ++ [numbered p limit]) := by
       refine ⟨by simp [kept.1],?_,fun k c o hc ho => ?_⟩
       · rw [List.map_append]
         refine List.nodup_append.mpr ⟨kept.2.1,by simp,fun x hx y hy e => ?_⟩
@@ -395,29 +407,53 @@ private theorem Kept.more {limit : Nat} {reg files : List ByteArray} {gs : List 
       | succ k => exact holds.2 k c o hc ho
     · simpa [Nat.add_assoc,Nat.add_comm 1] using all
 
-private theorem Rows.holds {base limit : Nat} {files : List ByteArray} {os : List Object} (h : Rows base files os) :
-    Holds files (os.map (lasting base limit)) := by
+private theorem Rows.holds {base limit : Nat} {files : List ByteArray} {os : List Object} (h : Rows mode base files os) :
+    Holds mode files (os.map (lasting base limit)) := by
   refine ⟨by simp [h.1],fun k b o hb ho => ?_⟩
   rw [List.getElem?_map] at ho
   obtain ⟨p,hp,rfl⟩ := Option.map_eq_some_iff.mp ho
   exact ⟨_,_,p,h.2 k b p hb hp,rfl⟩
 
+private theorem extra_command (opt : LinkOptions) : opt.extra mode = [opt.command] := by
+  rcases (Plain.static : Targets.Static mode) with rfl | rfl <;> rfl
+
 /-- What the reader of a whole request makes of its files. -/
-theorem sources_rows {reg files : List ByteArray} {opt : LinkOptions} {i : Input} (src : Sources reg files opt i) :
-    ∃ regular, i.regular = opt.command :: regular ∧ Rows 0 reg regular ∧ Rows reg.length files i.archive := by
-  obtain ⟨os,front,back,len,each⟩ := src
-  have get {n b o} (hb : (reg ++ files)[n]? = some b) (ho : os[n]? = some o) : Reading n b o := by
-    obtain ⟨o',f,at_,read,_,decl,_⟩ := each n b hb
-    rw [ho] at at_
-    cases at_
-    exact ⟨f,read,decl⟩
-  rw [List.length_append] at len
-  refine ⟨os.take reg.length,front,⟨by simp; omega,fun k b o hb ho => ?_⟩,⟨by rw [back]; simp; omega,fun k b o hb ho => ?_⟩⟩
+theorem sources_rows {reg files : List ByteArray} {opt : LinkOptions} {i : Input} {parts absolute}
+    (decoded : decodeWith reg files opt mode = .ok (i,parts,absolute)) :
+    ∃ regular, i.regular = opt.command :: regular ∧ Rows mode 0 reg regular ∧ Rows mode reg.length files i.archive ∧ i.mode = opt.archiveMode := by
+  obtain ⟨units,loaded,more⟩ := bind_read decoded
+  obtain ⟨_,mapped,_⟩ := loaded_units loaded
+  obtain ⟨_,_,e⟩ := bind_read more
+  cases e
+  obtain ⟨len,each⟩ := mapM_each mapped
+  rw [List.indexed_length,List.length_append] at len
+  have get {n b o} (hb : (reg ++ files)[n]? = some b) (ho : (units.map UnitFile.object)[n]? = some o) : Reading mode n b o := by
+    rw [List.getElem?_map] at ho
+    obtain ⟨u,hu,rfl⟩ := Option.map_eq_some_iff.mp ho
+    have row : (reg ++ files).indexed[n]? = some (n,b) := by
+      obtain ⟨lt,e⟩ := List.getElem?_eq_some_iff.mp hb
+      exact List.getElem?_eq_some_iff.mpr ⟨by simpa using lt,by rw [List.getElem_indexed,e]⟩
+    obtain ⟨f,md,read,cat,e,_⟩ := input_facts (each n _ u row hu)
+    exact ⟨f,md,read,cat,e⟩
+  refine ⟨(units.map UnitFile.object).take reg.length,?_,⟨by simp; omega,fun k b o hb ho => ?_⟩,
+    ⟨by simp only [unitInput,List.length_drop,List.length_map]; omega,fun k b o hb ho => ?_⟩,rfl⟩
+  · simp only [unitInput,extra_command,List.singleton_append]
   · have lt := (List.getElem?_eq_some_iff.mp hb).1
     rw [List.getElem?_take_of_lt lt] at ho
     simpa using get (by rw [List.getElem?_append_left lt]; exact hb) ho
-  · rw [back,List.getElem?_drop] at ho
+  · simp only [unitInput,List.getElem?_drop] at ho
     exact get (by rw [List.getElem?_append_right (Nat.le_add_right ..),Nat.add_sub_cancel_left]; exact hb) ho
+
+/-- The members that a search picks can be found by their numbers. -/
+private theorem picked_copies {reg files : List ByteArray} {os picked : List Object} (rows : Rows mode reg.length files os) (all : ∀ o ∈ picked, o ∈ os) :
+    ∃ added, Copies reg.length files picked added := by
+  induction picked with
+  | nil => exact ⟨[],.nil⟩
+  | cons o picked ih =>
+    obtain ⟨bs,copied⟩ := ih fun x h => all x (List.mem_cons_of_mem _ h)
+    obtain ⟨n,hn,e⟩ := List.mem_iff_getElem.mp (all o List.mem_cons_self)
+    have fits : n < files.length := by rw [rows.1]; exact hn
+    exact ⟨files[n] :: bs,.cons ⟨n,(rows.2 n _ o (List.getElem?_eq_getElem fits) (List.getElem?_eq_some_iff.mpr ⟨hn,e⟩)).slot,List.getElem?_eq_getElem fits⟩ copied⟩
 
 /-- Two lists with corresponding items. -/
 inductive Each {α β : Type} (P : α → β → Prop) : List α → List β → Prop
@@ -425,11 +461,11 @@ inductive Each {α β : Type} (P : α → β → Prop) : List α → List β →
   | cons {a b as bs} : P a b → Each P as bs → Each P (a :: as) (b :: bs)
 
 /-- The unit of visits for a stage. -/
-def UnitOf : Stage → List Shelf → Prop
-  | .required xs, u => ∃ base files os, Whole.expand base xs = .ok files ∧ Holds files os ∧ u = [⟨true,os⟩]
-  | .group libs, u => ∃ base files os, archiveGroup base libs = .ok files ∧ Holds files os ∧ u = [⟨false,os⟩]
-  | .mixed items, u => ∃ base limit bs, Mixed.catalogue indexUnit .reference base items = .ok (bs.map .leaf) ∧
-      Rows base (bs.flatMap Mixed.Batch.files) (bs.flatMap Mixed.Batch.rows) ∧ u = unit base limit bs
+def UnitOf (mode : ReadMode) : Stage → List Shelf → Prop
+  | .required xs, u => ∃ base files os, Whole.expand base xs mode = .ok files ∧ Holds mode files os ∧ u = [⟨true,os⟩]
+  | .group libs, u => ∃ base files os, archiveGroup base libs mode = .ok files ∧ Holds mode files os ∧ u = [⟨false,os⟩]
+  | .mixed items, u => ∃ base limit bs, Mixed.catalogue indexUnit mode base items = .ok (bs.map .leaf) ∧
+      Rows mode base (bs.flatMap Mixed.Batch.files) (bs.flatMap Mixed.Batch.rows) ∧ u = unit base limit bs
 
 /-- The order of GNU ld, and no group in another. -/
 def Flat : Stage → Prop
@@ -437,18 +473,18 @@ def Flat : Stage → Prop
   | _ => True
 
 /-- The archives of the last stage. -/
-private theorem group_passes {command : Object} (none_ : command.fileSlot = none) (clean : command.Clean) {opt : LinkOptions} (mode : opt.archiveMode = .gnu)
-    (same : opt.command = command) {reg files added : List ByteArray} {i : Input} {picked gs : List Object} (src : Sources reg files opt i)
-    (gnu : i.mode = opt.archiveMode) (trace : i.extraction (i.regular ++ picked)) (copies : Copies reg.length files picked added) {limit : Nat}
-    (kept : Kept limit reg gs) : ∃ os new, Holds files os ∧ Passes [⟨false,os⟩] true (command :: gs) (command :: gs ++ new) ∧
-      Kept (limit + files.length) (reg ++ added) (gs ++ new) := by
-  obtain ⟨regular,front,first,rows⟩ := sources_rows src
+private theorem group_passes {command : Object} (none_ : command.fileSlot = none) (clean : command.Clean) {opt : LinkOptions} (ld : opt.archiveMode = .gnu)
+    (same : opt.command = command) {reg files added : List ByteArray} {i : Input} {picked gs : List Object} {parts absolute}
+    (decoded : decodeWith reg files opt mode = .ok (i,parts,absolute)) (trace : i.extraction (i.regular ++ picked)) (copies : Copies reg.length files picked added) {limit : Nat}
+    (kept : Kept mode limit reg gs) : ∃ os new, Holds mode files os ∧ Passes [⟨false,os⟩] true (command :: gs) (command :: gs ++ new) ∧
+      Kept mode (limit + files.length) (reg ++ added) (gs ++ new) := by
+  obtain ⟨regular,front,first,rows,gnu⟩ := sources_rows decoded
   subst same
   have result : select i = opt.command :: regular ++ picked := by rw [← front]; exact (select_exact i _).mpr trace
   have whole : i = ⟨opt.command :: regular,i.archive,.gnu⟩ := by
     obtain ⟨a,b,c⟩ := i
     simp only at front gnu
-    rw [front,gnu,mode]
+    rw [front,gnu,ld]
   obtain ⟨new,passes,all⟩ := stage_passes none_ clean first kept (bs := [⟨false,files,i.archive⟩]) (by simpa using rows) (result := select i)
     (added := added) (fun _ apart => by
       have := search_passes (live := opt.command :: regular) (rows := i.archive) (by simpa using apart)
@@ -472,45 +508,91 @@ theorem command_clean (opt : LinkOptions) : opt.command.Clean := by
     obtain ⟨d,_,rfl⟩ := List.mem_map.mp m
     cases common
 
+private theorem lower_preserves {opt : LinkOptions} {gc : Bool} {stages : List Stage} : ∀ {reg : List ByteArray} {r : Request},
+    lower opt gc reg stages mode = .ok r → ∃ tail, r.regular = reg ++ tail := by
+  induction stages with
+  | nil => intro reg r ok; cases ok; exact ⟨[],by simp⟩
+  | cons s rest ih =>
+    intro reg r ok
+    cases s with
+    | required xs | mixed xs =>
+      rw [lower] at ok
+      obtain ⟨more,_,ok⟩ := bind_read ok
+      obtain ⟨tail,e⟩ := ih ok
+      exact ⟨more ++ tail,by rw [e,List.append_assoc]⟩
+    | group libs =>
+      cases rest with
+      | nil => cases ok; exact ⟨[],by simp⟩
+      | cons next rest =>
+        rw [lower] at ok
+        obtain ⟨pulled,found,ok⟩ := bind_read ok
+        obtain ⟨tail,e⟩ := ih ok
+        obtain ⟨files,_,more⟩ := bind_read found
+        obtain ⟨⟨i,_,_⟩,_,more⟩ := bind_read more
+        obtain ⟨_,_,more⟩ := bind_read more
+        obtain ⟨added,_,e'⟩ := bind_read more
+        cases e'
+        exact ⟨added ++ tail,by rw [e,List.append_assoc]⟩
+
 /-- The stages up to the last one. The files of the request are read at the end. -/
-theorem processes_links {opt : LinkOptions} (mode : opt.archiveMode = .gnu) (clean : opt.command.Clean) {gc : Bool} {reg : List ByteArray}
-    {stages : List Stage} {r : Request} (run : Processes opt gc reg stages r) (flat : ∀ s ∈ stages, Flat s) (readable : Readable r.regular) :
-    ∀ {limit : Nat} {gs : List Object}, Kept limit reg gs → ∃ front last us limit' gs', stages = front ++ last ∧
-      Each UnitOf front us ∧ Links (opt.command :: gs) us (opt.command :: gs') ∧ Kept limit' r.regular gs' ∧
+theorem lower_links {opt : LinkOptions} (ld : opt.archiveMode = .gnu) (clean : opt.command.Clean) {gc : Bool} {stages : List Stage} :
+    ∀ {reg : List ByteArray} {r : Request}, lower opt gc reg stages mode = .ok r → (∀ s ∈ stages, Flat s) → Readable mode r.regular →
+    ∀ {limit : Nat} {gs : List Object}, Kept mode limit reg gs → ∃ front last us limit' gs', stages = front ++ last ∧
+      Each (UnitOf mode) front us ∧ Links (opt.command :: gs) us (opt.command :: gs') ∧ Kept mode limit' r.regular gs' ∧
         ((last = [] ∧ r.archives = []) ∨ last = [.group r.archives]) := by
   have none_ : opt.command.fileSlot = none := rfl
-  induction run with
-  | done => exact fun {_ _} kept => ⟨[],[],[],_,_,rfl,.nil,.done,kept,.inl ⟨rfl,rfl⟩⟩
-  | last => exact fun {_ _} kept => ⟨[],_,[],_,_,rfl,.nil,.done,kept,.inr rfl⟩
-  | @required reg xs files rest r expanded more ih =>
-    intro limit gs kept
-    obtain ⟨tail,e⟩ := more.preserves
-    obtain ⟨new,holds,kept'⟩ := kept.more (files := files) fun b m => readable b (by rw [e]; simp [m])
-    obtain ⟨front,last,us,limit',gs',split,units,links,done,which⟩ := ih (fun s m => flat s (by simp [m])) readable kept'
-    exact ⟨_ :: front,last,_ :: us,limit',gs',by rw [split]; rfl,.cons (show UnitOf (.required xs) [⟨true,new⟩] from ⟨_,files,new,expanded,holds,rfl⟩) units,
-      .unit (named_passes _ new) links,done,which⟩
-  | @mixed reg items added rest r found more ih =>
-    intro limit gs kept
-    obtain ⟨regular,ts,decl,cat,copies⟩ := found
-    obtain ⟨xs,rfl⟩ := flat (.mixed items) (by simp)
-    obtain ⟨bs,rfl,files,rows,_⟩ := catalogue_rows cat
-    have first := declarations_rows decl
-    simp only [mode,files] at copies
-    obtain ⟨new,passes,kept'⟩ := stage_passes none_ clean first kept rows (fun once apart => Mixed.finish_passes once apart)
-      (by simpa [LinkOptions.extra] using copies)
-    obtain ⟨front,last,us,limit',gs',split,units,links,done,which⟩ := ih (fun s m => flat s (by simp [m])) readable kept'
-    exact ⟨_ :: front,last,_ :: us,limit',gs',by rw [split]; rfl,.cons (show UnitOf (.mixed _) (unit reg.length limit bs) from ⟨_,limit,bs,cat,rows,rfl⟩) units,.unit passes links,done,which⟩
-  | @search reg libs picked next rest r found more ih =>
-    intro limit gs kept
-    obtain ⟨files,i,parts,absolute,chosen,added,group,_,decoded,trace,copies,rfl⟩ := found
-    have gnu : i.mode = opt.archiveMode := by
-      obtain ⟨_,_,assembled⟩ := bind_read decoded
-      obtain ⟨_,_,e⟩ := bind_read assembled
-      cases e
-      rfl
-    obtain ⟨os,new,holds,passes,kept'⟩ := group_passes none_ clean mode rfl (decode_sources decoded) gnu trace copies kept
-    obtain ⟨front,last,us,limit',gs',split,units,links,done,which⟩ := ih (fun s m => flat s (by simp [m])) readable kept'
-    exact ⟨_ :: front,last,_ :: us,limit',gs',by rw [split]; rfl,.cons (show UnitOf (.group libs) [⟨false,os⟩] from ⟨_,files,os,group,holds,rfl⟩) units,.unit passes links,done,which⟩
+  induction stages with
+  | nil =>
+    intro reg r ok _ _ limit gs kept
+    cases ok
+    exact ⟨[],[],[],_,_,rfl,.nil,.done,kept,.inl ⟨rfl,rfl⟩⟩
+  | cons s rest ih =>
+    intro reg r ok flat readable limit gs kept
+    cases s with
+    | required xs =>
+      rw [lower] at ok
+      obtain ⟨files,expanded,ok⟩ := bind_read ok
+      obtain ⟨tail,e⟩ := lower_preserves ok
+      obtain ⟨new,holds,kept'⟩ := kept.more (files := files) fun b m => readable b (by rw [e]; simp [m])
+      obtain ⟨front,last,us,limit',gs',split,units,links,done,which⟩ := ih ok (fun s m => flat s (by simp [m])) readable kept'
+      exact ⟨_ :: front,last,_ :: us,limit',gs',by rw [split]; rfl,.cons (show UnitOf mode (.required xs) [⟨true,new⟩] from ⟨_,files,new,expanded,holds,rfl⟩) units,
+        .unit (named_passes _ new) links,done,which⟩
+    | mixed items =>
+      rw [lower] at ok
+      obtain ⟨added,found,next⟩ := bind_read ok
+      obtain ⟨regular,decl,found⟩ := bind_read found
+      obtain ⟨ts,cat,found⟩ := bind_read found
+      have copies := copies_exact.mp found
+      obtain ⟨xs,rfl⟩ := flat (.mixed items) (by simp)
+      obtain ⟨bs,rfl,files,rows,_⟩ := catalogue_rows cat
+      have first := declarations_rows decl
+      simp only [ld,files,id,extra_command,List.singleton_append,List.length_cons] at copies
+      obtain ⟨new,passes,kept'⟩ := stage_passes none_ clean first kept rows (fun once apart => Mixed.finish_passes once apart) copies
+      obtain ⟨front,last,us,limit',gs',split,units,links,done,which⟩ := ih next (fun s m => flat s (by simp [m])) readable kept'
+      exact ⟨_ :: front,last,_ :: us,limit',gs',by rw [split]; rfl,.cons (show UnitOf mode (.mixed _) (unit reg.length limit bs) from ⟨_,limit,bs,cat,rows,rfl⟩) units,
+        .unit passes links,done,which⟩
+    | group libs =>
+      cases rest with
+      | nil =>
+        cases ok
+        exact ⟨[],_,[],_,_,rfl,.nil,.done,kept,.inr rfl⟩
+      | cons next rest =>
+        rw [lower] at ok
+        obtain ⟨pulled,found,ok⟩ := bind_read ok
+        obtain ⟨files,group,found⟩ := bind_read found
+        obtain ⟨⟨i,parts,absolute⟩,decoded,found⟩ := bind_read found
+        obtain ⟨_,_,found⟩ := bind_read found
+        obtain ⟨added,bytes,e⟩ := bind_read found
+        cases e
+        obtain ⟨chosen,e,_⟩ := suffix ((select_exact i _).mp rfl)
+        have copies : Copies reg.length files chosen added := by
+          refine copies_exact.mp ?_
+          rw [e,List.drop_left] at bytes
+          exact bytes
+        obtain ⟨os,new,holds,passes,kept'⟩ := group_passes none_ clean ld rfl decoded ((select_exact i _).mp e) copies kept
+        obtain ⟨front,last,us,limit',gs',split,units,links,done,which⟩ := ih ok (fun s m => flat s (by simp [m])) readable kept'
+        exact ⟨_ :: front,last,_ :: us,limit',gs',by rw [split]; rfl,.cons (show UnitOf mode (.group libs) [⟨false,os⟩] from ⟨_,files,os,group,holds,rfl⟩) units,
+          .unit passes links,done,which⟩
 
 private theorem Links.snoc {live mid result : List Object} {us : List (List Shelf)} {u : List Shelf} (a : Links live us mid) (b : Passes u true mid result) :
     Links live (us ++ [u]) result := by
@@ -526,26 +608,25 @@ private theorem Each.snoc {α β : Type} {P : α → β → Prop} {as : List α}
 
 /-- The files that a command of the reference selects are those that the
 searches of its units load, in the same order. Each unit has the files of one
-stage. The numbers of the files last for the whole command. This is for the
-`.reference` reading, not `.runtime`. -/
-theorem command_links {opt : LinkOptions} (mode : opt.archiveMode = .gnu) {gc : Bool} {stages : List Stage} {r : Request}
-    (run : Processes opt gc [] stages r) (flat : ∀ s ∈ stages, Flat s) {files : List ByteArray} (members : r.members = .ok files) {i parts absolute}
-    (decoded : decodeWith r.regular files opt .reference = .ok (i,parts,absolute)) :
-    ∃ us limit gs added picked, Each UnitOf stages us ∧ Links [opt.command] us (opt.command :: gs) ∧ select i = i.regular ++ picked ∧
-      Copies r.regular.length files picked added ∧ Kept limit (r.regular ++ added) gs := by
+stage. The numbers of the files last for the whole command. -/
+theorem command_links {opt : LinkOptions} (ld : opt.archiveMode = .gnu) {gc : Bool} {stages : List Stage} {r : Request}
+    (run : lower opt gc [] stages mode = .ok r) (flat : ∀ s ∈ stages, Flat s) {files : List ByteArray}
+    (members : archiveGroup r.regular.length r.archives mode = .ok files) {i parts absolute}
+    (decoded : decodeWith r.regular files opt mode = .ok (i,parts,absolute)) :
+    ∃ us limit gs added picked, Each (UnitOf mode) stages us ∧ Links [opt.command] us (opt.command :: gs) ∧ select i = i.regular ++ picked ∧
+      Copies r.regular.length files picked added ∧ Kept mode limit (r.regular ++ added) gs := by
   have clean := command_clean opt
-  have src := decode_sources decoded
-  obtain ⟨regular,front_,first,rows⟩ := sources_rows src
-  have readable : Readable r.regular := fun b m => by
+  obtain ⟨regular,front_,first,rows,_⟩ := sources_rows decoded
+  have readable : Readable mode r.regular := fun b m => by
     obtain ⟨k,hk,e⟩ := List.mem_iff_getElem.mp m
     have lt : k < regular.length := first.1 ▸ hk
     exact ⟨_,_,first.2 k b _ (List.getElem?_eq_some_iff.mpr ⟨hk,e⟩) (List.getElem?_eq_getElem lt)⟩
-  obtain ⟨front,last,us,limit,gs,rfl,units,links,kept,which⟩ := processes_links mode clean run flat readable (limit := 0) (gs := []) ⟨rfl,by simp,by simp⟩
+  obtain ⟨front,last,us,limit,gs,rfl,units,links,kept,which⟩ := lower_links ld clean run flat readable (limit := 0) (gs := []) ⟨rfl,by simp,by simp⟩
   obtain ⟨picked,e,all⟩ := suffix ((select_exact i _).mp rfl)
-  obtain ⟨added,copies⟩ := materialized src all
+  obtain ⟨added,copies⟩ := picked_copies rows all
   rcases which with ⟨rfl,none⟩ | rfl
   · have empty : files = [] := by
-      rw [Request.members,none] at members
+      rw [none] at members
       cases members
       rfl
     have nothing : i.archive = [] := List.eq_nil_of_length_eq_zero (by rw [← rows.1,empty]; rfl)
@@ -556,13 +637,8 @@ theorem command_links {opt : LinkOptions} (mode : opt.archiveMode = .gnu) {gc : 
     subst this
     cases copies
     exact ⟨us,limit,gs,[],[],by simpa using units,links,e,.nil,by simpa using kept⟩
-  · have gnu : i.mode = opt.archiveMode := by
-      obtain ⟨_,_,assembled⟩ := bind_read decoded
-      obtain ⟨_,_,e⟩ := bind_read assembled
-      cases e
-      rfl
-    obtain ⟨os,new,holds,passes,kept'⟩ := group_passes rfl clean mode rfl src gnu ((select_exact i _).mp e) copies kept
-    exact ⟨us ++ [[⟨false,os⟩]],_,gs ++ new,added,picked,units.snoc (show UnitOf (.group r.archives) _ from ⟨_,files,os,members,holds,rfl⟩),
+  · obtain ⟨os,new,holds,passes,kept'⟩ := group_passes rfl clean ld rfl decoded ((select_exact i _).mp e) copies kept
+    exact ⟨us ++ [[⟨false,os⟩]],_,gs ++ new,added,picked,units.snoc (show UnitOf mode (.group r.archives) _ from ⟨_,files,os,members,holds,rfl⟩),
       Links.snoc links passes,e,copies,kept'⟩
 
 #print axioms command_links

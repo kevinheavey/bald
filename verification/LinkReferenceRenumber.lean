@@ -25,9 +25,9 @@ private theorem local_private (file i : Nat) : Public (localKey file i) = false 
 attribute [local irreducible] localKey
 
 /-- What the choice of members sees of one definition. -/
-private def seen (x : Defn) : Option (Nat × Bool × Bool × Nat) := if Public x.key then some x.sight else none
+def seen (x : Defn) : Option (Nat × Bool × Bool × Nat) := if Public x.key then some x.sight else none
 
-private theorem seen_same (n m i : Nat) (sym : Symbol) (small : ∀ c ∈ sym.name, c < 256) :
+theorem seen_same (n m i : Nat) (sym : Symbol) (small : ∀ c ∈ sym.name, c < 256) :
     seen (fromSymbol n i sym) = seen (fromSymbol m i sym) := by
   -- Each side is reduced on its own, since comparing two file numbers in the kernel is slow.
   by_cases loc : sym.binding = 0
@@ -44,7 +44,7 @@ private theorem seen_same (n m i : Nat) (sym : Symbol) (small : ∀ c ∈ sym.na
       simp only [fromSymbol,Defn.weak]
     rw [some_,some_]
 
-private theorem seen_all (xs : List Defn) : (xs.filter fun x => Public x.key).map Defn.sight = xs.filterMap seen := by
+theorem seen_all (xs : List Defn) : (xs.filter fun x => Public x.key).map Defn.sight = xs.filterMap seen := by
   induction xs with
   | nil => rfl
   | cons x xs ih =>

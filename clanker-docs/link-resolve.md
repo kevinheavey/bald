@@ -69,13 +69,12 @@ assume the site's role as a call or pointer and the supplied placement.
   [finish_passes](../verification/LinkReferenceArchives.lean) says that
   `finish` makes these searches, if the group has no group in it. The
   reference reads the files again for each stage and numbers them anew.
-  [index_same](../verification/LinkReferenceRenumber.lean) says that this does
+  [catalogue_same](../verification/LinkReferenceReading.lean) says that this does
   not change which members are loaded.
   [command_links](../verification/LinkReferenceStages.lean) joins the stages:
   the files that the reference selects for a command in GNU ld's order are
-  those that `Links` loads, if no group is in another. This is for files read
-  as `.reference`. A command with unwind tables or thread-local data reads
-  them as `.runtime`, and that is not proved yet.
+  those that `Links` loads, if no group is in another. This holds for both
+  readings of a static link, `.reference` and `.runtime`.
 * [losers_exact](../verification/LinkResolveCorrect.lean) says a section is
   masked exactly when it belongs to a group preceded by another group of
   the same signature. Every member of a losing group is removed before
