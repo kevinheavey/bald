@@ -9566,6 +9566,7 @@ dependencies = [
  "bald-gnu-section-policy",
  "bald-input-origin",
  "bald-input-types",
+ "bald-layout-default-names",
  "bald-layout-merge-types",
  "bald-layout-script-types",
  "bald-output-section-bits",

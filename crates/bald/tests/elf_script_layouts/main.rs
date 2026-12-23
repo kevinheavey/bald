@@ -37,6 +37,7 @@ mod gnu_testsuite_and_script_fuzzer_findings;
 mod gnu_userland_toolchain_scripts;
 mod implicit_script_order;
 mod include_fill_and_insert_references;
+mod insert_script_arrays;
 mod kernel_and_firmware_links;
 mod kernel_style_links;
 mod large_scripts_and_output_destinations;
