@@ -309,6 +309,8 @@ Strings that share an output section with writable data become writable, as with
 and a list of what the callers of that code have to do, which is still assumed.
 [sited](../verification/aeneas/BaldStageSited.lean) proves that the parts of a target keep the form in which the
 reference reads them, for ordinary links and for those with a runtime.
+[part_bytes](../verification/aeneas/BaldStageBytes.lean) proves that a part without relocations has the bytes, flags
+and entry size of the section that Bald reads, if both read the same file and the section is not compressed.
 
 ### Live sections
 

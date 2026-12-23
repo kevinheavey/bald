@@ -953,7 +953,9 @@ Two sessions share what is left. **84a** has `rests`, `cut`, how equal sections 
 - Prove the fields of `Computed`. What is left of `rests` is the rest of `dedup_frags` and `finish_merge_dedup`: they
   give `merge_shard` empty tables and separate results, and expand these. `merge_shard_sound` and `lay_shards_sound`
   cover the loops. `dedup_frags` needs the closures of stream 75, and `FragScan` in the `include` of its entry.
-- `cut` needs that the bytes, flags and entry size of a part are those of the section that Bald reads. That is stream 79's claim.
+- What is left of `cut`: `part_bytes` in [BaldStageBytes](../verification/aeneas/BaldStageBytes.lean) covers a section that
+  `stored` in `bald-input-types` reads. Missing are that no merged section of an x86-64 link has an entry in `decompressed`, or
+  what its bytes are then, and that the reference's changes to a file (`Prepared`) keep the bytes, flags and entry size.
 - Cover the removal of dead fragments, the grouped route, and `bucket` in
   `bald-layout-bin-merge-parts`, which sorts the fragments of a parallel scan.
 - The theorems say what a function returns, if it returns. Prove that it does (`complete`).

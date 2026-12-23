@@ -448,6 +448,21 @@ pub fn is_eh_frame_section(name: &[u8]) -> bool {
     name == b".eh_frame" || name.starts_with(b".eh_frame.")
 }
 
+/// The bytes that a file has for a section (none for SHT_NOBITS).
+///
+/// No offset/size validation here: the parser's section walk already
+/// proved every non-NULL, non-NOBITS section's `sh_offset + sh_size`
+/// range lies within the file, and this runs several times per section
+/// over a link.
+#[inline(always)]
+fn stored<'link>(data: &'link [u8], shdr: &Shdr) -> &'link [u8] {
+    if matches!(shdr.sh_type, SHT_NOBITS | SHT_NULL) {
+        return &[];
+    }
+    let start = shdr.sh_offset as usize;
+    &data[start..start + shdr.sh_size as usize]
+}
+
 impl<'link> ObjectFile<'link> {
     /// Keep the archive prefix length paired with this object's own name.
     #[inline]
@@ -645,15 +660,7 @@ impl<'link> ObjectFile<'link> {
         let Some(shdr) = self.sections.get(idx) else {
             bail!("{}: section index {idx} out of range", self.name);
         };
-        if matches!(shdr.sh_type, SHT_NOBITS | SHT_NULL) {
-            return Ok(&[]);
-        }
-        // No offset/size validation here: the parser's section walk already
-        // proved every non-NULL, non-NOBITS section's `sh_offset + sh_size`
-        // range lies within the file, and this runs several times per section
-        // over a link.
-        let start = shdr.sh_offset as usize;
-        Ok(&self.data[start..start + shdr.sh_size as usize])
+        Ok(stored(self.data, shdr))
     }
 
     /// Output-relevant (size, alignment) of section `idx`: the decompressed
