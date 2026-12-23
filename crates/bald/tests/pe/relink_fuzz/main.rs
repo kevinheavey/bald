@@ -513,6 +513,46 @@ fn pe_i386_relinks_match_scratch_links() {
     check(&I386);
 }
 
+/// Exports come and go, then exported functions grow and move without a
+/// change of the exports.
+const EXPORTS: &[Edit] = &[
+    // /debug:full and /dll: only a DLL's patches write exports anew.
+    Edit::LinkFlag(0),
+    Edit::LinkFlag(4),
+    Edit::Visibility(0, 0),
+    Edit::Visibility(1, 0),
+    Edit::Visibility(0, 2),
+    Edit::Visibility(1, 2),
+    Edit::Visibility(0, 0),
+    Edit::Visibility(1, 0),
+    Edit::Wide(0),
+    Edit::Wide(1),
+    Edit::Wide(0),
+    Edit::Wide(1),
+];
+
+/// Functions take their types to other units.
+const TYPES: &[Edit] = &[
+    // /debug:full
+    Edit::LinkFlag(0),
+    Edit::MoveFunc(0, 0),
+    Edit::MoveFunc(1, 0),
+    Edit::MoveFunc(0, 1),
+    Edit::MoveFunc(1, 1),
+    Edit::Wide(0),
+];
+
+#[test]
+fn pe_export_and_type_histories_match_scratch_links() {
+    for (target, seeds, edits) in [(&ARM64, [304, 306], EXPORTS), (&X64, [305, 308], TYPES)] {
+        if let Some(pe) = Pe::new(target) {
+            for seed in seeds {
+                eprintln!("{:?}", scenario(&pe, seed, edits));
+            }
+        }
+    }
+}
+
 #[test]
 fn pe_mingw_relinks_match_scratch_links() {
     check(&GNU_X64);

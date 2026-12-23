@@ -1660,6 +1660,43 @@ fn re_placed_types_retire_their_superseded_definitions() {
     }
 }
 
+/// One edit takes a type from one object to another. The object it leaves was
+/// its last user, until the other, whose types are merged later (or earlier,
+/// on the way back), takes it up: its definition stays.
+#[test]
+fn a_type_that_moves_between_re_placed_objects_keeps_its_definition() {
+    let Some(t) = P::with_extra_tools(&["llvm-pdbutil"]) else { return };
+    let entry = cv(
+        &t,
+        "entry.c",
+        "int helper(void), other(void);static int (*volatile const p[])(void)={helper,other};\
+         int entry(void){return p[0]()+p[1]()+2;}",
+    );
+    let object = |name: &str, shaped: bool, step: usize| {
+        let body = if shaped {
+            format!(
+                "typedef struct Shape {{ int a; double b; }} Shape;\nstatic volatile Shape shape;\n\
+                 int {name}(void){{ shape.a = {step}; return 20 + shape.a - {step}; }}\n"
+            )
+        } else {
+            format!("int {name}(void){{ return 20 + {step} - {step}; }}\n")
+        };
+        cv(&t, &format!("{name}.c"), &body)
+    };
+    for step in 0..5usize {
+        let helper = object("helper", step.is_multiple_of(2), step);
+        let other = object("other", step % 2 == 1, step);
+        let extra = [other.to_str().unwrap(), entry.to_str().unwrap()];
+        if step == 0 {
+            link_replacing(&t, &helper, &extra);
+        } else {
+            check_replacing_patch(&t, &helper, &extra, 42, "a type in another object");
+        }
+        assert_pdb_matches(&t);
+        assert_eq!(shape_layouts(&t, 16), (1, 1), "step {step}");
+    }
+}
+
 /// The PDB's `Shape` definitions all have `size` bytes, as do those its
 /// forward references and global S_UDTs name, and its type hashes match
 /// its records: the counts of definitions and S_UDTs.
