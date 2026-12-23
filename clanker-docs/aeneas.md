@@ -108,9 +108,9 @@ more things keep a catalog short:
 
 - One Lean process checks a translation, its observations and its proofs in turn,
   and so loads Aeneas and Mathlib once, which takes about a second. The crate as
-  shipped passes through the same command, so an edit is not rejected for the way
-  that it is checked. The files share private names, so give those of one crate
-  different names. The command reports a proof that uses a module without importing it.
+  shipped passes through the same command first. If that fails, as when two files
+  have a private name in common or a proof picks up a name from a file that it does
+  not import, this crate and its edits get a process for each file, and the log says so.
 - A proof module that imports no translation, directly or through another module,
   is compiled once and not again for each edit. Keep general lemmas in modules
   of their own for this reason.
