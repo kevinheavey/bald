@@ -192,6 +192,12 @@ include = ["bald_x86_got_relax::_", "bald_elf_types::R_X86_64_CODE_4_GOTPCRELX",
 cases = "GotCases"
 modules = { Straight = [], GotForms = ["classify_exact"], GotRange = ["reach_exact"], GotScan = ["in_reach_exact", "scan_covers", "legacy_exact"], GotRewrite = ["classified", "rewrite_exact"] }
 
+[elf-incr-loader]
+roots = ["crate::encode", "crate::View::parse", "crate::View::get", "crate::repair", "crate::capture::RelaRun::take", "crate::capture::RelaRun::offset", "crate::capture::RelaRun::encode"]
+include = ["bald_elf_types::R_X86_64_RELATIVE", "bald_binary_read::endian::_"]
+cases = "LoaderCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], LoaderRecord = [], LoaderTable = ["parse_exact", "get_exact"], LoaderEncode = ["written"], LoaderRepair = ["repair_exact", "take_exact", "offset_exact"], LoaderRound = ["encode_round", "run_written", "run_round", "runs_join"] }
+
 [elf-incr-route]
 roots = ["crate::scalar_changes"]
 include = ["bald_elf_types::Arch", "bald_elf_types::_::eq"]

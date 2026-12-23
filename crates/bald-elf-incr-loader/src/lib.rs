@@ -63,15 +63,19 @@ fn encode_sites<Row>(mut sites: Vec<LoaderSite<Row>>, offset: impl Fn(Row) -> Op
             Some(row) => offset(row)?,
             None => u64::MAX,
         };
-        let mut record = [0; 24];
-        record[..4].copy_from_slice(&site.section.to_le_bytes());
-        record[4..8].copy_from_slice(&site.ordinal.to_le_bytes());
-        record[8..16].copy_from_slice(&site.address.to_le_bytes());
-        record[16..].copy_from_slice(&row.to_le_bytes());
-        bytes.extend_from_slice(&record);
+        bytes.extend_from_slice(&record(site.section, site.ordinal, site.address, row));
     }
     View::parse(&bytes)?;
     Some(bytes)
+}
+#[inline(always)]
+fn record(section: u32, ordinal: u32, address: u64, row: u64) -> [u8; 24] {
+    let mut record = [0; 24];
+    record[..4].copy_from_slice(&section.to_le_bytes());
+    record[4..8].copy_from_slice(&ordinal.to_le_bytes());
+    record[8..16].copy_from_slice(&address.to_le_bytes());
+    record[16..].copy_from_slice(&row.to_le_bytes());
+    record
 }
 #[derive(Clone, Copy)]
 pub struct View<'a> {
@@ -87,18 +91,29 @@ impl<'a> View<'a> {
         if rows.len() != count.checked_mul(24)? {
             return None;
         }
-        let view = Self { bytes: rows };
+        Self::ordered(rows.as_chunks::<24>().0).then_some(Self { bytes: rows })
+    }
+    /// Whether every row is valid and their keys increase.
+    fn ordered(rows: &[[u8; 24]]) -> bool {
         let mut previous = None;
-        for row in rows.as_chunks::<24>().0 {
-            let site = Self::site(row);
-            let current = (site.section, site.ordinal);
-            if previous.is_some_and(|old| old >= current) {
-                return None;
+        for row in rows {
+            previous = Self::follow(previous, row);
+            if previous.is_none() {
+                return false;
             }
-            site.checked()?;
-            previous = Some(current);
         }
-        Some(view)
+        true
+    }
+    /// The key of a valid row whose key is above the previous one.
+    #[inline(always)]
+    fn follow(previous: Option<(u32, u32)>, row: &[u8; 24]) -> Option<(u32, u32)> {
+        let site = Self::site(row);
+        let current = (site.section, site.ordinal);
+        if previous.is_some_and(|old| old >= current) {
+            return None;
+        }
+        site.checked()?;
+        Some(current)
     }
     fn site(row: &[u8; 24]) -> Site {
         Site {

@@ -88,7 +88,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 114 Kani harnesses:
+The suite replaced 121 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -227,6 +227,15 @@ The suite replaced 114 Kani harnesses:
   absolute targets that the scan passes without measuring, and the layout that
   bounds the drift. `GotWrite::decide` and `Immediate::rewrite`, which call the
   proved functions, are not extracted themselves.
+- [LoaderTable](../verification/aeneas/LoaderTable.lean): the incremental link's
+  directory of loader sites parses exactly when its rows are sound and in order,
+  and a lookup finds the one row of a key, for any number of rows (Kani checked
+  three). [LoaderEncode](../verification/aeneas/LoaderEncode.lean) and
+  [LoaderRound](../verification/aeneas/LoaderRound.lean): the writers refuse
+  exactly the sites that make no directory, and every site reads back with its
+  row in the output (Kani checked one). They trust Rust to sort by key.
+  [LoaderRepair](../verification/aeneas/LoaderRepair.lean): a repair needs the
+  exact old relocation and names only its addend, for an image of any size.
 - [ScalarEdits](../verification/aeneas/ScalarEdits.lean): the edits deferred by an
   incremental link name exactly the RELA records which differ, and replaying them
   gives the new records, for tables of any size (Kani checked two records).

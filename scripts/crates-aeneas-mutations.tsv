@@ -194,3 +194,11 @@ GotWide	got-reach	x86-got-relax:src/lib.rs	matches!(before, [.., 0x48..=0x4f])	m
 GotEdge	got-reach	x86-got-relax:src/lib.rs	value < (1i64 << 31) - MARGIN	value + 1 < (1i64 << 31) - MARGIN	true	false	GotRange	reach_exact
 GotRexB	got-reach	x86-got-relax:src/lib.rs	        (prefix & 0x48) | ((prefix >> 2) & 1)	        (prefix & 0x48) | (prefix & 1)	true	false	GotRewrite	rewrite_exact
 GotGroup	got-reach	x86-got-relax:src/lib.rs	if opcode == 0x85 { 0 } else	if opcode == 0x85 { 1 } else	true	false	GotRewrite	rewrite_exact
+LoaderKeys	elf-incr-loader	src/lib.rs	old >= current	old > current	true	false	LoaderTable	parse_exact
+LoaderAddress	elf-incr-loader	src/lib.rs	self.address.checked_add(8)?	self.address.checked_add(7)?	true	false	LoaderTable	parse_exact
+LoaderRow	elf-incr-loader	src/lib.rs	offset.checked_add(24)?	offset.checked_add(23)?	true	false	LoaderTable	parse_exact
+LoaderTail	elf-incr-loader	src/lib.rs	rows.len() != count	rows.len() < count	true	false	LoaderTable	parse_exact
+LoaderPacked	elf-incr-loader	src/lib.rs	None => u64::MAX	None => 0	true	false	LoaderEncode	written
+LoaderRun	elf-incr-loader	src/capture.rs	index.0 >= self.count	index.0 > self.count	true	false	LoaderRepair	offset_exact
+LoaderAddend	elf-incr-loader	src/lib.rs	offset: offset + 16	offset: offset + 8	true	false	LoaderRepair	repair_exact
+LoaderStale	elf-incr-loader	src/lib.rs	|| number(&row[16..]) != old	|| number(&row[16..]) == old	true	false	LoaderRepair	repair_exact
