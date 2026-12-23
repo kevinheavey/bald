@@ -1,4 +1,4 @@
-import GcUnwind
+import GcClosure
 import Straight
 import LoopRounds
 import Mathlib.Logic.Relation
@@ -7,7 +7,7 @@ import Mathlib.Data.Finset.Basic
 /-! Unwind records keep the dependents of a live function. One pass over a group's records marks and
 expands what they newly keep, and passes repeat until one changes nothing. -/
 open Aeneas Aeneas.Std Result
-open bald_gc_unwind
+open bald_gc_closure bald_gc_unwind
 open bald_input_types (InputSectionId)
 namespace UnwindPass
 variable {M : Type}

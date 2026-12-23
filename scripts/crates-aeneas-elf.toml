@@ -40,9 +40,12 @@
 "core.sync.atomic.private.Align8" = "T"
 # What one call sees of a shared word: its load, and what each read-modify-write would find.
 "core.sync.atomic.Atomic" = "T × (T → T)"
+"core.sync.atomic.AtomicU32Align4U32.store" = "fun _ _ _ => ok ()"
 "core.sync.atomic.AtomicU64Align8U64.load" = "fun word _ => ok word.1"
 "core.sync.atomic.AtomicU8Align1U8.load" = "fun word _ => ok word.1"
 "core.sync.atomic.AtomicU64Align8U64.fetch_or" = "fun word bits _ => ok (word.2 bits)"
+# A hint to the processor. It reads nothing.
+"bald_parallel_write.prefetch_read" = "fun _ => ok ()"
 "alloc.vec.Vec.split_off" = "fun v i => if i.val ≤ v.val.length then ok (.from (v.val.drop i.val) (Nat.le_trans (by simp) v.property), .from (v.val.take i.val) (Nat.le_trans (by simp) v.property)) else fail .panic"
 "lookup.same_name" = "fun a b => ok (decide (a = b))"
 "serial_with" = "fun t a b => do let (x, t) ← coreopsfunctionFnOnceT3TupleMut0TXInst.call_once a t; let (y, t) ← coreopsfunctionFnOnceT4TupleMut0TYInst.call_once b t; ok ((x, y), t)"
@@ -169,17 +172,11 @@ parallel = true
 cases = "DynSymbolsCopyCases"
 modules = { Straight = [], DynSymbolsCopy = ["copied"] }
 
-[gc-state]
-roots = ["crate::Live::get", "crate::Live::mark"]
-include = ["bald_input_types::_"]
-cases = "LiveMarkCases"
-modules = { Straight = [], LiveMark = ["get_sees", "mark_wins"] }
-
 [gc-closure]
-roots = ["crate::chase"]
-include = ["bald_input_types::_"]
-cases = "ChaseCases"
-modules = { Straight = [], Chase = ["owes_nothing"], Drain = ["closure"] }
+roots = ["crate::chase", "crate::expand_batch", "crate::activate_group", "crate::GcTarget::resolved"]
+include = ["bald_input_types::_", "bald_gc_edges::_", "bald_gc_state::_", "bald_gc_unwind::_"]
+cases = "GcClosureCases"
+modules = { Straight = [], LoopRounds = [], Chase = ["owes_nothing"], Drain = ["closure"], LiveMark = ["get_sees", "mark_wins"], GcExpand = ["resolved_section", "turn", "expand_exact", "batch_exact"], UnwindPass = ["one_pass", "fixpoint"] }
 
 [resolve-demand-state]
 roots = ["crate::focus"]
@@ -367,12 +364,6 @@ modules = { LoopRounds = [], MapDispatch = ["unrequested", "unwritten", "request
 roots = ["crate::walk::expand", "crate::walk::_::reach"]
 cases = "WalkCases"
 modules = { Straight = [], Walk = ["closure", "refused"] }
-
-[gc-unwind]
-roots = ["crate::expand_live_dependents"]
-include = ["bald_input_types::_"]
-cases = "UnwindPassCases"
-modules = { Straight = [], LoopRounds = [], UnwindPass = ["one_pass", "fixpoint"] }
 
 [dso-selection-policy]
 roots = ["crate::required::visit_missing", "crate::required::satisfied"]

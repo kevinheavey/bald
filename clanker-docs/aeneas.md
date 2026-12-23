@@ -708,7 +708,7 @@ the compiler. Proofs of these functions show how to use the model:
 | `join` | `join` in `bald-join` | [PhaseJoin](../verification/aeneas/PhaseJoin.lean) |
 | `install_in` | `on_drain_pool` in `bald-resolve-extract-speculate` | [DrainPool](../verification/aeneas/DrainPool.lean) |
 | `scope` | `chase` in `bald-gc-closure` | [Chase](../verification/aeneas/Chase.lean), [Drain](../verification/aeneas/Drain.lean) |
-| Atomic bit set | `Live::mark` and `get` in `bald-gc-state` | [LiveMark](../verification/aeneas/LiveMark.lean) |
+| Atomic bit set | `Live::mark`, `mark_from` and `get` in `bald-gc-state` | [LiveMark](../verification/aeneas/LiveMark.lean), [GcExpand](../verification/aeneas/GcExpand.lean) |
 
 The other sorts share the definitions of these two. `ParLaws` also has lemmas for `filter`,
 `filter_map`, `any`, `find_first` and `find_any`, which no translated function uses yet.
@@ -716,12 +716,19 @@ The other sorts share the definitions of these two. `ParLaws` also has lemmas fo
 
 Aeneas rejects the signatures of `scope` and `Scope::spawn`, whose lifetimes are higher-ranked.
 Keep the body of a spawned job in a function that takes what it spawns with as a closure, like
-`chase`, and prove that function. `Chase` shows that one worker of the GC drain expands or hands over
-every section it is given. `Drain` shows that such workers, in any interleaving of their steps, mark
-exactly what the roots reach. A shared word is a pair in the model: what a load sees, and
-what each read-modify-write would find. `LiveMark` proves `mark` for any values that
-[relaxed atomics](lean-linker-roadmap.md#stream-10-rust-equivalence) allow. `expand_pre`, which
-walks the edges between the two, has no proof yet.
+`chase`, and prove that function. The GC drain has these parts:
+
+- [Chase](../verification/aeneas/Chase.lean): one worker expands or hands over every section it is given.
+- [GcExpand](../verification/aeneas/GcExpand.lean): what `expand_batch` asks for a section: the targets of
+  its edges and the next member of its COMDAT group, in order. `turn` is about one edge, so it holds
+  whatever other threads mark between two edges.
+- [LiveMark](../verification/aeneas/LiveMark.lean): exactly one of the calls that mark a section wins. It
+  holds for any values that [relaxed atomics](lean-linker-roadmap.md#stream-10-rust-equivalence) allow. A
+  shared word is a pair in the model: what a load sees, and what each read-modify-write would find.
+- [Drain](../verification/aeneas/Drain.lean): such workers, in any interleaving of their steps, mark
+  exactly what the roots reach.
+
+No theorem says that the shipped `drain_pre` takes the steps of `Drain`, because `go` spawns itself through `scope`.
 
 These have no model, since no proof has needed them:
 
