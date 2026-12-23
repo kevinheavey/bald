@@ -45,6 +45,36 @@ def MergeExpanded : Option (List (Nat × Nat × Nat × Bool)) := got (do
   let (r,_) ← expand_table pick () s (slice [1#u32,2#u32,0x80000003#u32]) ()
   ok (r.val.map rows))
 
+/-- Input offsets looked up in the compact table: two in the first string, two in the long one,
+one in the last, its end, and one after that. -/
+def looked : Option (List (Option Nat)) := got (do
+  let s ← sorted
+  let t ← ordered_starts () s (slice [1#u32,2#u32,0x80000003#u32]) (Array.make 2#usize [100#u32,200#u32]) false
+  [0#u64,4#u64,5#u64,3004#u64,3006#u64,3007#u64,3008#u64].mapM fun off => do
+    let r ← t.map_offset off
+    ok (r.map (·.val)))
+def MergeLooked := looked
+def MergeEnded := looked
+def MergeMoved := looked
+
+def ids (l : List Std.Usize) : Result (List MergeInputId) := l.mapM MergeInputId.from_usize_unchecked
+
+/-- Five inputs of two classes, without the first one. -/
+def MergeKept : Option (List Nat) := got (do
+  let l ← ids [0#usize,1#usize,0#usize,1#usize,0#usize]
+  if h : l.length ≤ Std.Usize.max then do
+    let r ← first_kept (Slice.from l h) (slice [1#usize,2#usize,3#usize,4#usize])
+    r.val.mapM fun id => do let i ← MergeInputId.index id; ok (UScalar.val i)
+  else fail .panic)
+
+/-- The tables of four inputs, and how many there are. -/
+def MergeNumbered : Option (List Nat × Nat) := got (do
+  let l ← ids [0#usize,0#usize,2#usize,2#usize]
+  if h : l.length ≤ Std.Usize.max then do
+    let (t,owners) ← number_tables (Slice.from l h)
+    ok (t.val.map fun x : Std.U32 => x.val,owners.val.length)
+  else fail .panic)
+
 def MergeRebased : Option (Nat × Nat × Nat × Bool) := got (do
   let r ← rebased ⟨1#usize,0#usize,7#u32,3#u32⟩ 0x80000005#u32 (Array.make 2#usize [10#u32,20#u32])
   ok (rows r))

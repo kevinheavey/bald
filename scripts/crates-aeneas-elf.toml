@@ -895,7 +895,7 @@ roots = [
     "bald_layout_bin_merge_core::dedup_hashed", "bald_layout_bin_merge_core::dedup_exact", "bald_layout_bin_merge_core::_::serves",
     "bald_layout_bin_merge_scan::bucket_by_shard", "bald_layout_bin_merge_scan::split",
     "bald_merge_starts::_::build", "bald_merge_starts::_::map_offset",
-    "crate::expand_table", "crate::exact_fragment", "crate::rebased", "crate::first_result", "crate::ordered_starts",
+    "crate::expand_table", "crate::exact_fragment", "crate::rebased", "crate::first_result", "crate::ordered_starts", "crate::first_kept", "crate::number_tables",
 ]
 include = ["bald_layout_bin_merge_core::_", "bald_layout_bin_merge_scan::split", "bald_layout_bin_merge_scan::emit_hashed", "bald_layout_bin_merge_scan::bucket_by_shard", "bald_layout_bin_merge_scan::scan_strings", "bald_layout_bin_merge_scan::first_string", "bald_layout_bin_merge_scan::wide_strings", "bald_layout_bin_merge_scan::wide_blocks", "bald_layout_bin_merge_scan::wide_scalar", "bald_merge_starts::_", "bald_merge_radix::_", "bald_arithmetic::_", "bald_binary_read::nul_strings::_"]
 exclude = ["bald_merge_radix::_::slots", "bald_merge_radix::_::block_bases", "bald_merge_radix::_::coarse"]
@@ -904,7 +904,7 @@ types = ["bald_global_name.ShortBytes", "bald_input_storage.LinkStorage"]
 functions = ["bald_global_name.ShortBytes.len", "bald_global_name.ShortBytes.get", "bald_layout_bin_merge_core.merge_hash", "bald_layout_bin_merge_core.merge_hash2"]
 zeroed = ["bald_layout_bin_merge_core.FragScan", "bald_layout_merge_types.MergeFrag", "bald_merge_starts.FragStart"]
 cases = "MergeTableCases"
-modules = { Straight = [], PartialLoop = [], MergeBook = [], MergeLongTable = ["get_or_insert_sound"], MergeHashed = ["dedup_hashed_sound"], MergeExact = ["dedup_exact_sound"], MergeOrder = ["walk_next"], MergeBucket = ["bucket_sound"], MergeExpand = ["expand_sound", "rebased_sound", "exact_sound"], MarkHot = [], MarkLow = [], MarkPeel = [], MergeSplit = [], MergeWide = ["split_sound"], MergeLength = [], MergeRows = ["sliced", "rows_apart", "exact_rests", "hashed_rests"], MergeStage = ["merged_of_computed"] }
+modules = { Straight = [], PartialLoop = [], MergeBook = [], MergeLongTable = ["get_or_insert_sound"], MergeHashed = ["dedup_hashed_sound"], MergeExact = ["dedup_exact_sound"], MergeOrder = ["walk_next"], MergeBucket = ["bucket_sound"], MergeExpand = ["expand_sound", "rebased_sound", "exact_sound"], MergeStarts = ["map_offset_sound", "build_sound", "ordered_starts_sound"], MergeClasses = ["first_kept_sound", "firsts_fixed", "number_tables_sound", "numbered_shared"], MarkHot = [], MarkLow = [], MarkPeel = [], MergeSplit = [], MergeWide = ["split_sound"], MergeLength = [], MergeRows = ["sliced", "rows_apart", "exact_rests", "hashed_rests"], MergeStage = ["merged_of_computed"] }
 
 [layout-bin-merge-dedup.models]
 "bald_input_storage.LinkStorage.copy_slice" = "fun _ s => ok (s, fun _ => ())"
@@ -944,6 +944,13 @@ functions = ["bald_input_types.ObjectFile.section_bytes", "bald_layout_placement
 parallel = true
 cases = "ContentRangesCases"
 modules = { Straight = [], LoopRounds = [], ContentRanges = ["misplaced", "outside", "jobs_apart", "jobs_placed", "one_job"] }
+
+[layout-bin-merge-parts]
+uses = ["layout-bin-merge-dedup"]
+roots = ["crate::cut"]
+include = []
+cases = "MergePartsCases"
+modules = { MergeParts = ["cut_sound", "whole", "part_ends"] }
 
 [layout-bin-merge-finish]
 uses = ["layout-bin-merge-dedup"]

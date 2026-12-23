@@ -58,6 +58,23 @@ fn retain_scans<'link>(scanned: &ScannedSectionsAny<'link>) -> RetainedScans<'li
     }
 }
 
+/// The new position of the first kept member of each kept input's class.
+/// `classes` has the representative of each input.
+fn first_kept(classes: &[MergeInputId], keep: &[usize]) -> Vec<MergeInputId> {
+    let mut first = vec![None; classes.len()];
+    let mut kept = Vec::with_capacity(keep.len());
+    for new in 0..keep.len() {
+        let class = classes[keep[new]].index();
+        let id = match first[class] {
+            Some(id) => id,
+            None => MergeInputId::from_usize_unchecked(new),
+        };
+        first[class] = Some(id);
+        kept.push(id);
+    }
+    kept
+}
+
 /// `scanned` restricted to `keep` (ascending positions in its inputs). A
 /// whole-section alias whose representative was dropped moves to the first
 /// kept member of its class.
@@ -65,16 +82,7 @@ fn subset_scans<'link, const OFFSETS: usize>(
     scanned: ScannedSections<'link, OFFSETS>,
     keep: &[usize],
 ) -> ScannedSections<'link, OFFSETS> {
-    // The new position of each class's first kept member; a class's
-    // representative precedes its other members.
-    let mut first = vec![None; scanned.representatives.len()];
-    let representatives = MergeInputId::range(keep.len())
-        .zip(keep)
-        .map(|(new, &old)| {
-            let class = scanned.representatives[old].index();
-            *first[class].get_or_insert(new)
-        })
-        .collect();
+    let representatives = first_kept(&scanned.representatives, keep);
     ScannedSections {
         sections: keep.iter().map(|&old| scanned.sections[old]).collect(),
         representatives,
@@ -607,6 +615,26 @@ fn initialized_results<T: bytemuck::Zeroable + Send>(par: &bald_par::Par, count:
     }
 }
 
+/// One fragment table per representative, in input order: the table of each
+/// input, and the representative that owns each table.
+#[expect(clippy::needless_range_loop, reason = "the Lean proof reads the loop by index")]
+fn number_tables(representatives: &[MergeInputId]) -> (Vec<FragTableId>, Vec<MergeInputId>) {
+    let mut table_of: Vec<FragTableId> = Vec::with_capacity(representatives.len());
+    let mut owners = Vec::new();
+    for input in 0..representatives.len() {
+        let representative = representatives[input];
+        let table = if representative.index() == input {
+            let table = FragTableId(owners.len() as u32);
+            owners.push(representative);
+            table
+        } else {
+            table_of[representative.index()]
+        };
+        table_of.push(table);
+    }
+    (table_of, owners)
+}
+
 /// Phase 2 of SHF_MERGE dedup, minus anything that needs the outsec table:
 /// group merge inputs by canonical output name, then dedup fragments
 /// sharded by hash — each shard walks its pre-bucketed slice of every
@@ -623,7 +651,6 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
 ) -> Result<PreDedupN<'link, OFFSETS>> {
     const { assert!(OFFSETS == SHARDS + 1) }
     let DedupScans { sections: scanned, representatives, estimates: scan_estimates, hashed2 } = scans;
-    let nsec = merge_inputs.len();
     let MergeNames {
         sec_align,
         merge_data,
@@ -635,19 +662,7 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
         representative_bytes,
         sec_ni,
     } = merge_names(par, storage, files, merge_inputs, naming, &representatives, &|si| scanned[si].frags.len())?;
-    // Allocate one fragment table per representative, preserving input order.
-    let mut frag_table_of = Vec::with_capacity(nsec);
-    let mut frag_table_sections = Vec::new();
-    for (si, &representative) in representatives.iter().enumerate() {
-        let table = if representative.index() == si {
-            let table = FragTableId(frag_table_sections.len() as u32);
-            frag_table_sections.push(representative);
-            table
-        } else {
-            frag_table_of[representative.index()]
-        };
-        frag_table_of.push(table);
-    }
+    let (frag_table_of, frag_table_sections) = number_tables(&representatives);
     let nnames = names.len();
     let representative_frags: usize = representative_frags_by_name.iter().sum();
     // Debug-heavy links are usually about 20-30% distinct fragments, but long

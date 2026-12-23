@@ -890,15 +890,19 @@ and asks for no GOT slot. `ScanClaim` itself is open.
 **Stream 84, now:** `Merged` holds for every target (`merged_of_computed` in [MergeStage](../verification/aeneas/MergeStage.lean)),
 if Bald uses its merge functions as `Computed` says. About [the functions themselves](aeneas.md#merged-strings-and-constants) it is
 proved which sections Bald merges, that a scan cuts one exactly into its strings or constants, that the sort by shard
-keeps their order, that the shards of a name do not overlap, and that two results either do not overlap or share a place
-and have equal bytes.
+keeps their order, that the shards of a name do not overlap, that two results either do not overlap or share a place
+and have equal bytes, and that a relocation is given the place of the fragment it points into.
 
 **Next**
 - Prove the fields of `Computed`. `rests` follows from `exact_rests` and `hashed_rests` once `dedup_frags`
-  translates, which needs the closures of stream 75. The shard bases are proved (`lay_shards_sound`).
+  translates. With the coming pin of the fork two errors are left there: its `&dyn Fn` argument, which needs a
+  rewrite such as a generic parameter, and `FragScan`, which the catalog entry has to include. The shard bases are
+  proved (`lay_shards_sound`).
 - `cut` needs that the bytes, flags and entry size of a part are those of the section that Bald reads. That is stream 79's claim.
-- Cover the lookup tables (`FragStarts`, which already translates), the removal of dead fragments, whole sections that
-  are equal, the parallel scan and the grouped route.
+- Cover the removal of dead fragments, how `scan_merge_sections` finds whole sections that are equal, the grouped route, and `bucket` in
+  `bald-layout-bin-merge-parts`, which sorts the fragments of a parallel scan.
+- `planOf` leaves merged entries out of `joined`. An entry in an output section with writable data would then fail `Fits`.
+  No input is known where that happens. Exclude it or adapt `planOf`.
 - The theorems say what a function returns, if it returns. Prove that it does (`complete`).
 
 **Stream 90, now:** for [the common options](aeneas.md#command-lines-of-an-ordinary-elf-link), Bald and the

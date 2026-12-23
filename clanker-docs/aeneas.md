@@ -2116,13 +2116,16 @@ both overflow modes.
 
 ### Merged strings and constants
 
-These are in the `elf` catalog, as `merge-eligibility`, `layout-bin-merge-dedup` and `layout-bin-merge-finish`. The second translates
+These are in the `elf` catalog, as `merge-eligibility`, `layout-bin-merge-dedup`, `layout-bin-merge-parts` and `layout-bin-merge-finish`. The second translates
 functions of five crates together, since one table passes through all of them.
 
 - [MergeEligible](../verification/aeneas/MergeEligible.lean): exactly which sections Bald merges.
 - [MergeSplit](../verification/aeneas/MergeSplit.lean) and [MergeWide](../verification/aeneas/MergeWide.lean): `split`
   reports the strings or constants of a section in order, with their hashes. They cover the section, and
   each string ends at its first zero unit, for units of any size.
+- [MergeParts](../verification/aeneas/MergeParts.lean): a section of 2 MiB or more is cut only between strings, and the scans
+  of its parts together are a scan of the whole. Sorting the parts into shards (`bucket`) is not covered: it
+  keeps mutable borrows in a vector.
 - [MergeBucket](../verification/aeneas/MergeBucket.lean) and [MergeOrder](../verification/aeneas/MergeOrder.lean): the
   counting sort by shard gives every fragment its own record, and `in_order` finds them in input order again.
   [MergeLength](../verification/aeneas/MergeLength.lean): a record has its fragment's length, also above 2,046 bytes.
@@ -2131,6 +2134,11 @@ functions of five crates together, since one table passes through all of them.
   equal fragment or a new one after all others. The size of a shard is only bounded by the check that Bald
   makes afterwards, and duplicates do not count.
 - [MergeExpand](../verification/aeneas/MergeExpand.lean): a section's table has the result of each fragment in input order.
+- [MergeStarts](../verification/aeneas/MergeStarts.lean): the compact table for lookups has the same results. If a
+  lookup answers, the answer is right, whatever the radix index says. That it answers for each offset is not proved.
+- [MergeClasses](../verification/aeneas/MergeClasses.lean): sections share a table exactly if they have one representative.
+  After the garbage collector has dropped some of them, that is the first one left of the same class. That the
+  sections of a class have equal bytes is not covered.
 - [MergeRows](../verification/aeneas/MergeRows.lean) puts these together: two rows either do not overlap or
   share a place and have equal bytes.
 - [ShardRegions](../verification/aeneas/ShardRegions.lean): `lay_shards` puts the shards of a name one after another, each
