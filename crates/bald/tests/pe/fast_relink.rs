@@ -1446,6 +1446,70 @@ fn re_placed_functions_keep_their_old_address_through_a_jump() {
     check_nopdb_patch(&t, &[&entry, &small], 42, "shrunk");
 }
 
+/// A patch raised the alignment in `_tls_used` only to that of the changed
+/// objects' `.tls` sections, though others needed more: under GNU ld's rules,
+/// whose links leave the field alone, and when the patch itself brought the
+/// directory. The loader then misaligns each thread's copy.
+#[test]
+fn patches_keep_the_tls_alignment_of_a_full_link() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    for (target, gnu) in [(X64, false), ("x86_64-w64-mingw32", true)] {
+        let object = |name: &str, body: &str| {
+            t.cc_flags(target, &format!("{name}{}.c", u8::from(gnu)), body, &["-O1", "-fno-emulated-tls"])
+        };
+        let aligned =
+            object("aligned", "_Thread_local _Alignas(64) int variable = 41;int other(void){return variable;}");
+        let main = |directory: bool, value: u32| {
+            let used = "struct{void*start,*end,*index,*callbacks;unsigned zero,flags;}_tls_used={&_tls_start,&_tls_end,&_tls_index};";
+            let source = format!(
+                "unsigned _tls_index;__attribute__((section(\".tls\"))) char _tls_start;\
+                 __attribute__((section(\".tls$ZZZ\"))) char _tls_end;{}\
+                 int other(void);int entry(void){{return (&_tls_start!=&_tls_end)*0+{value}+0*other();}}",
+                if directory { used } else { "" }
+            );
+            object("main", &source)
+        };
+        let link = |name: &str, objects: &[&Path], cached: bool| {
+            let mut command = Command::new(bald_executable());
+            command.args(["--no-fork", "--stats"]);
+            if gnu {
+                command.args(["-m", "i386pep", "--incremental", "-e", "entry", "-o"]).arg(t.path(name));
+            } else {
+                command.args(["/incremental", "/entry:entry", "/subsystem:console", "/nodefaultlib"]);
+                command.path_arg("/out", &t.path(name));
+            }
+            command.args(objects);
+            if cached {
+                command.env_remove("BALD_CACHE")
+            } else {
+                command.env("BALD_CACHE", "0")
+            };
+            run_link(&mut command)
+        };
+        let flags = |name: &str| {
+            let dump = readobj(&["--coff-tls-directory"], &t.path(name));
+            dump[dump.find("Characteristics").expect("a TLS directory")..].to_owned()
+        };
+        for first in [true, false] {
+            fs::remove_file(t.path("app.exe")).ok();
+            link("app.exe", &[&aligned, &main(first, 1)], true);
+            let edited = main(true, 2);
+            let out = link("app.exe", &[&aligned, &edited], true);
+            if first {
+                assert_patched(&out, "an edit beside aligned thread-locals");
+            }
+            link("scratch.exe", &[&aligned, &edited], false);
+            assert_eq!(
+                flags("app.exe"),
+                flags("scratch.exe"),
+                "GNU: {gnu}, had a directory: {first}\n{}",
+                stderr(&out)
+            );
+            assert_eq!(flags("app.exe").contains("ALIGN_64BYTES"), !gnu);
+        }
+    }
+}
+
 fn pdbutil(args: &[&str], pdb: &Path) -> String {
     let out = Command::new("llvm-pdbutil").args(args).arg(pdb).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
