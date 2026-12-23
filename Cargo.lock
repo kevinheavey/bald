@@ -579,7 +579,6 @@ name = "bald-args-parse-a"
 version = "12.0.0"
 dependencies = [
  "anyhow",
- "bald-args-brackets",
  "bald-args-build-id",
  "bald-args-common",
  "bald-args-diagnostics",
@@ -588,6 +587,7 @@ dependencies = [
  "bald-args-output-mode",
  "bald-args-parse-macho",
  "bald-args-pe-values",
+ "bald-args-plain",
  "bald-args-script",
  "bald-args-spelling",
  "bald-args-state",
@@ -597,6 +597,7 @@ dependencies = [
  "bald-args-values",
  "bald-driver-options",
  "bald-env",
+ "bald-error",
  "bald-layout-control",
  "bald-native-argv",
  "bald-pool-policy",
@@ -608,7 +609,6 @@ version = "21.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-errata-types",
- "bald-args-brackets",
  "bald-args-build-elf",
  "bald-args-common",
  "bald-args-diagnostics",
@@ -850,6 +850,21 @@ dependencies = [
  "bald-args-diagnostics",
  "bald-args-pe",
  "bald-args-spelling",
+]
+
+[[package]]
+name = "bald-args-plain"
+version = "1.0.0"
+dependencies = [
+ "bald-args-brackets",
+ "bald-args-common",
+ "bald-args-elf",
+ "bald-args-macho",
+ "bald-args-output-mode",
+ "bald-args-spelling",
+ "bald-args-state",
+ "bald-args-threads",
+ "bald-args-values",
 ]
 
 [[package]]

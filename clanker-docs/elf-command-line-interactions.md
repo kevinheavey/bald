@@ -1126,7 +1126,7 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   ELF constructor, selector and resolver for arbitrary lists of output
   requests. It includes exact conflicts and whether shared was ever seen.
   [Visible output modes](../verification/aeneas/CliVisibleModes.lean)
-  connects the startup option iterator, [production dispatch](../crates/bald-args-parse-a/src/link_mode.rs)
+  connects the startup option iterator, [production dispatch](../crates/bald-args-plain/src/link_mode.rs)
   and resolver. For every normalized word the Rust dispatcher calls
   the selector with the specified output request or leaves the mode
   alone. It preserves the parsed tag even on a conflict. For any prefix
@@ -1172,7 +1172,7 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   LLD output name and ld64's bare `-l`.
   [Sequential dispatch](../verification/aeneas/CliDispatchRefines.lean)
   starts with a normalized ELF argument slice and runs the extracted
-  head selector, [route](../crates/bald-args-parse-a/src/link_mode.rs)
+  head selector, [route](../crates/bald-args-plain/src/link_mode.rs)
   and resolver. It gives the ordered operand instructions and the first
   mode conflict, missing operand, unhandled head or final resolution.
   No arity function is supplied. Changing only owned values preserves

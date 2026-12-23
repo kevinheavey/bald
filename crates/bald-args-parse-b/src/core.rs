@@ -1,14 +1,12 @@
 use super::{
-    CommonState, DiagnosticsState, ElfDynamicState, ElfLayoutState, ElfLinkState, InputScope, MachoArgs,
-    OptimizationState, PathBuf, PeArgs, Result, parse_package_metadata, push_defsym, read_symbol_list,
+    CommonState, DiagnosticsState, ElfDynamicState, ElfLayoutState, ElfLinkState, MachoArgs, OptimizationState,
+    PathBuf, PeArgs, Result, parse_package_metadata, push_defsym, read_symbol_list,
 };
 use anyhow::bail;
-use bald_args_brackets::Bracket;
 use bald_args_common::GcReport;
 use bald_args_state::{ParseAction, PrintRequest};
 use bald_error::implementation::{literal, message as msg};
 pub(super) struct State<'state, 'arg> {
-    pub input: InputScope<'state, 'arg>,
     pub input_position: usize,
     pub input_group: u32,
     pub common: &'state mut CommonState<'arg>,
@@ -132,18 +130,9 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "--ld-generated-unwind-info" | "--no-ld-generated-unwind-info" => {
             layout.no_ld_generated_unwind_info = arg == "--no-ld-generated-unwind-info";
         }
-        "--eh-frame-hdr" | "--no-eh-frame-hdr" => {
-            layout.eh_frame_hdr = arg == "--eh-frame-hdr";
-            state.elf_layout.eh_frame_hdr_explicit = true;
-        }
         "-nostdlib" => {
             state.pe.no_default_libraries = true;
             state.common.information.no_standard_libraries = true;
-        }
-        "--start-group" | "-(" | "--end-group" | "-)" => {
-            use Bracket::{EndGroup, StartGroup};
-            let bracket = if matches!(arg, "--start-group" | "-(") { StartGroup } else { EndGroup };
-            state.input.bracket(bracket).map_err(|error| msg(format!("{arg}: {error}")))?;
         }
         // GNU ld and lld keep one discard mode, so either undoes an earlier -x; ld64's -X does nothing.
         "-X" | "--discard-locals" | "-discard-locals" => {
@@ -166,7 +155,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         s if s.starts_with("-z") && s.len() > 2 => z_option(diagnostics, &s[2..], &mut state)?,
         "--pack-dyn-relocs" => pack_dyn_relocs(&mut state, next(arg)?)?,
         s if s.starts_with("--pack-dyn-relocs=") => pack_dyn_relocs(&mut state, &s["--pack-dyn-relocs=".len()..])?,
-        "-u" | "--undefined" => dynamic.undefined.push(next(arg)?.into()),
         "--require-defined" => {
             let name = next(arg)?.to_string();
             dynamic.require_defined.push(name.clone());
@@ -220,16 +208,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "--no-relax" => optimization.relax = false,
         "--relax-gp" => optimization.relax_gp = true,
         "--no-relax-gp" => optimization.relax_gp = false,
-        "--as-needed" => state.input.set_as_needed::<true>(),
-        "--no-as-needed" => state.input.set_as_needed::<false>(),
-        "--whole-archive" => state.input.set_whole_archive::<true>(),
-        "--no-whole-archive" => state.input.set_whole_archive::<false>(),
-        "--push-state" => state.input.push_state(),
-        "--pop-state" => {
-            if !state.input.pop_state() {
-                return Err(literal("--pop-state has no matching --push-state"));
-            }
-        }
         s if s == "--fix-cortex-a53-843419" || s.starts_with("--fix-cortex-a53-843419=") => {
             optimization.fix_cortex_a53_843419 = true;
             optimization.fix_cortex_a53_843419_adr = match s.split_once('=') {

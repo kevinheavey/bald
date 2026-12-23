@@ -1,43 +1,36 @@
-use super::{
-    CommonState, Input, InputKind, PathBuf, Result, State, bail, check_input_format,
-    link_mode::{self, Route},
-};
-use bald_args_state::{ParseAction, operand::Operand};
-use bald_args_threads::{Grammar, Request};
+use super::{CommonState, Input, InputKind, PathBuf, Result, State, bail, check_input_format};
+use bald_args_plain::{Grammar, Refusal, Step};
+use bald_args_state::ParseAction;
+use bald_args_threads::Request;
+use bald_error::implementation::{literal, message};
 pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
     arg: &str,
     argv: &mut bald_args_spelling::JoinedValues<'_, 'arg, I>,
     state: &mut State<'_, 'arg>,
 ) -> Result<ParseAction> {
-    if let Some(choice) = link_mode::route(
-        &mut state.common.mode,
+    let grammar = Grammar { llvm: state.common.llvm_grammar, gnu_pe: state.pe_gnu };
+    match bald_args_plain::step(
+        &grammar,
         arg,
         argv,
-        state.common.llvm_grammar,
-        state.macho.ld64_syntax,
-        state.macho.output_option.is_some(),
+        state.input,
+        state.input_stack,
+        state.common,
+        state.elf_layout,
+        state.elf_link,
+        state.elf_dynamic,
+        state.macho,
     ) {
-        match choice {
-            Route::Switch(mode, result) => link_mode::apply(state, mode, result).map_err(anyhow::Error::msg)?,
-            Route::Value(Operand::Missing(flag)) => return Err(bald_args_values::missing_operand(flag)),
-            Route::Value(Operand::Output { path, explicit }) => {
-                state.common.args.output = state.input.native_argv.output(path).map_err(anyhow::Error::msg)?;
-                state.common.args.output_explicit = explicit;
-            }
-            Route::Value(Operand::Entry(symbol)) => {
-                if symbol.is_empty() && state.macho.ld64_syntax {
-                    bail!("undefined entry symbol: empty -e");
-                }
-                state.common.args.entry.set_cli(symbol, state.common.mode.lld());
-            }
-            Route::Value(Operand::Directory(dir)) => {
-                let dir = state.input.native_argv.output(dir).map_err(anyhow::Error::msg)?;
-                state.input.lib_dirs.push(dir);
-            }
-            Route::Value(Operand::Library(name)) => state.input.push(InputKind::Lib(name.to_string())),
-            Route::Value(Operand::Threads(value)) => set_threads(state.common, Request::Count(value))?,
+        Ok(Step::Unrecognized) => {}
+        Ok(Step::Handled) => return Ok(ParseAction::Handled),
+        Ok(Step::Threads(request)) => {
+            set_threads(state.common, request)?;
+            return Ok(ParseAction::Handled);
         }
-        return Ok(ParseAction::Handled);
+        Err(Refusal::Missing(flag)) => return Err(bald_args_values::missing_operand(flag)),
+        Err(Refusal::Named(error)) => return Err(message(format!("{arg}: {error}"))),
+        Err(Refusal::Plain(error)) => return Err(literal(error)),
+        Err(Refusal::Native(error)) => return Err(message(error)),
     }
     // Build systems pass --threads=N through to mold and LLD. A separate
     // mandatory LLVM operand was handled by route above.
@@ -237,7 +230,7 @@ fn input_format_checked(name: &str, lld: bool) -> Result<bool> {
     check_input_format(if lld && name == "elf" { "default" } else { name })
 }
 fn set_threads(common: &mut CommonState<'_>, request: Request<'_>) -> Result<()> {
-    let grammar = Grammar::select(common.mode.lld(), common.llvm_grammar);
+    let grammar = bald_args_threads::Grammar::select(common.mode.lld(), common.llvm_grammar);
     common.threads.apply::<{ bald_pool_policy::MAX_THREADS }>(request, grammar).map_err(|value| {
         anyhow::anyhow!("--threads: expected a count in 1..={}, got {value}", bald_pool_policy::MAX_THREADS)
     })

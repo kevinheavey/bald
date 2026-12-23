@@ -7,7 +7,8 @@ use bald_args_diagnostics::{Diagnostics, warnings_block_output};
 use bald_args_elf::{OutputKind, UndefAction, Unresolved};
 use bald_args_output_mode::OutputMode;
 use bald_args_parse_a::unresolved_action;
-use bald_args_state::{InputScope, ParseState};
+use bald_args_state::ParseState;
+use bald_args_state::scope::ScopeOption;
 use bald_args_unresolved::{Preference, Severity};
 use std::mem::ManuallyDrop;
 
@@ -232,7 +233,7 @@ fn seed_positions(s: &mut ParseState<'_>, m: Contract) {
     entry(s);
     for i in 0..LIMIT {
         s.input.link_static = m.saved.flags[i];
-        InputScope::new(&mut s.input, &mut s.input_stack).push_state();
+        s.input.change_scope(&mut s.input_stack, ScopeOption::Push).unwrap();
         s.input.link_static = m.operands.flags[i];
         s.input.push(InputKind::Lib(String::new()));
     }
@@ -278,8 +279,8 @@ fn apply(s: &mut ParseState<'_>, diag: &Diagnostics, token: Token) -> bool {
             };
             return unresolved_action::apply(&mut s.common, &mut s.elf_link, diag, false, flag);
         }
-        Push => InputScope::new(&mut s.input, &mut s.input_stack).push_state(),
-        Pop => return InputScope::new(&mut s.input, &mut s.input_stack).pop_state(),
+        Push => s.input.change_scope(&mut s.input_stack, ScopeOption::Push).unwrap(),
+        Pop => return s.input.change_scope(&mut s.input_stack, ScopeOption::Pop).is_ok(),
         Library => s.input.push(InputKind::Lib(String::new())),
     }
     true
@@ -331,7 +332,7 @@ fn check_transition(lld: bool, operands: usize) {
         }
         for _ in 0..LIMIT {
             let Some(saved) = model.saved.pop() else { break };
-            assert!(InputScope::new(&mut s.input, &mut s.input_stack).pop_state());
+            assert!(s.input.change_scope(&mut s.input_stack, ScopeOption::Pop).is_ok());
             assert_eq!(s.input.link_static, saved);
         }
     }

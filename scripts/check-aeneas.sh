@@ -1618,7 +1618,7 @@ cli() {
     translate cli_quoting args-spelling --no-code-duplication \
         --start-from crate::scan::ResponseQuoting::parse --start-from crate::scan::ResponseQuoting::update
     translate cli_initial response --no-code-duplication --start-from crate::Quoting::initial
-    translate elf_mode args-parse-a --no-code-duplication --include bald_args_elf \
+    translate elf_mode args-plain --no-code-duplication --include bald_args_elf \
         --include bald_args_output_mode --include bald_args_spelling::link_mode \
         --include bald_args_state::operand --start-from crate::link_mode::route \
         --start-from bald_args_output_mode::OutputMode::resolve \

@@ -1,7 +1,8 @@
 #![cfg(kani)]
 
 use bald_args_common::{Input, InputKind};
-use bald_args_state::{InputScope, InputState, SavedInputState};
+use bald_args_state::scope::ScopeOption;
+use bald_args_state::{InputState, SavedInputState};
 
 const MAX_FRAMES: usize = 1 << 20;
 
@@ -17,17 +18,8 @@ impl Flags {
     fn select(self, input: &mut InputState<'_>, stack: &mut Vec<SavedInputState>) {
         input.link_static = self.static_search;
         input.copy_needed = self.copy_needed;
-        let mut scope = InputScope::new(input, stack);
-        if self.as_needed {
-            scope.set_as_needed::<true>();
-        } else {
-            scope.set_as_needed::<false>();
-        }
-        if self.whole_archive {
-            scope.set_whole_archive::<true>();
-        } else {
-            scope.set_whole_archive::<false>();
-        }
+        input.change_scope(stack, ScopeOption::AsNeeded(self.as_needed)).unwrap();
+        input.change_scope(stack, ScopeOption::WholeArchive(self.whole_archive)).unwrap();
     }
 
     fn check(self, operand: &Input<'_>) {
@@ -57,14 +49,14 @@ fn input_scope_empty() {
     check_live(&input, Flags::default());
     let prior: Flags = kani::any();
     prior.select(&mut input, &mut stack);
-    assert!(!InputScope::new(&mut input, &mut stack).pop_state());
+    assert!(input.change_scope(&mut stack, ScopeOption::Pop).is_err());
     assert!(stack.is_empty());
     check_live(&input, prior);
-    InputScope::new(&mut input, &mut stack).push_state();
+    input.change_scope(&mut stack, ScopeOption::Push).unwrap();
     assert_eq!(stack.len(), 1);
     let inner: Flags = kani::any();
     inner.select(&mut input, &mut stack);
-    assert!(InputScope::new(&mut input, &mut stack).pop_state());
+    assert!(input.change_scope(&mut stack, ScopeOption::Pop).is_ok());
     assert!(stack.is_empty());
     check_live(&input, prior);
 }
@@ -80,12 +72,12 @@ fn input_scope_nested() {
 
     outside.select(&mut input, &mut stack);
     input.push_file("first.o");
-    InputScope::new(&mut input, &mut stack).push_state();
+    input.change_scope(&mut stack, ScopeOption::Push).unwrap();
     assert_eq!(stack.len(), 1);
     check_live(&input, outside);
     middle.select(&mut input, &mut stack);
     input.push(InputKind::Lib("middle".into()));
-    InputScope::new(&mut input, &mut stack).push_state();
+    input.change_scope(&mut stack, ScopeOption::Push).unwrap();
     assert_eq!(stack.len(), 2);
     check_live(&input, middle);
     inside.select(&mut input, &mut stack);
@@ -99,7 +91,7 @@ fn input_scope_nested() {
     input.groups = kani::any();
     let before = (input.group(), input.groups.lazy(), input.groups.operand_group(), input.groups.lld_error());
     for (expected, remaining) in [(middle, 1), (outside, 0)] {
-        assert!(InputScope::new(&mut input, &mut stack).pop_state());
+        assert!(input.change_scope(&mut stack, ScopeOption::Pop).is_ok());
         assert_eq!(stack.len(), remaining);
         assert_eq!(input.binary_format, binary);
         assert_eq!(
@@ -131,18 +123,18 @@ fn input_scope_stack_step() {
     let live: Flags = kani::any();
     let mut sample = Vec::new();
     saved.select(&mut input, &mut sample);
-    InputScope::new(&mut input, &mut sample).push_state();
+    input.change_scope(&mut sample, ScopeOption::Push).unwrap();
     stack[top] = sample[0];
     let older: Flags = kani::any();
     older.select(&mut input, &mut sample);
-    InputScope::new(&mut input, &mut sample).push_state();
+    input.change_scope(&mut sample, ScopeOption::Push).unwrap();
     if witness < top {
         stack[witness] = sample[1];
     }
     let original = if witness == top { sample[0] } else { sample[1] };
     if kani::any() {
         live.select(&mut input, &mut stack);
-        assert!(InputScope::new(&mut input, &mut stack).pop_state());
+        assert!(input.change_scope(&mut stack, ScopeOption::Pop).is_ok());
         assert_eq!(stack.len(), top);
         check_live(&input, saved);
         if witness < top {
@@ -153,8 +145,8 @@ fn input_scope_stack_step() {
         // The saved frame is opaque; compare to the representation captured
         // for these same flags at depth zero, exercised by the nested harness.
         live.select(&mut input, &mut sample);
-        InputScope::new(&mut input, &mut sample).push_state();
-        InputScope::new(&mut input, &mut stack).push_state();
+        input.change_scope(&mut sample, ScopeOption::Push).unwrap();
+        input.change_scope(&mut stack, ScopeOption::Push).unwrap();
         assert_eq!(stack.len(), depth + 1);
         assert!(stack[depth] == sample[2]);
         assert!(stack[witness] == original);

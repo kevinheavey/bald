@@ -42,7 +42,7 @@ pub fn finish_default(state: &mut ParseState<'_>) -> Result<()> {
                 path,
                 &state.input.lib_dirs,
                 &mut state.common.aux_hash,
-                state.script.file_remap.as_ref(),
+                state.script.file_remap.as_ref().map(|remap| &remap.0),
             )
         };
         for earlier in superseded {
@@ -101,7 +101,7 @@ fn apply_now<const DEFAULT: bool>(state: &mut State<'_, '_>, path: &str) -> Resu
     apply_linker_script(
         path,
         LinkerScriptState {
-            file_remap: state.script.file_remap.as_ref(),
+            file_remap: state.script.file_remap.as_ref().map(|remap| &remap.0),
             pages: (state.elf_link.z.max_page_size, state.elf_link.z.flags.common_page_size),
             default_max_page_size: 0x1000,
             lld: state.common.mode.lld(),

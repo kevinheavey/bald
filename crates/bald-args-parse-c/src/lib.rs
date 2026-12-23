@@ -106,7 +106,6 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
             input_position: state.input.inputs.len(),
             common: &mut *state.common,
             diagnostics: &mut *state.diagnostics,
-            elf_layout: &mut *state.elf_layout,
             optimization: &mut *state.optimization,
         },
     )? {

@@ -90,7 +90,7 @@ pub fn parse_options<'arg>(
         state.elf_link.set_incremental(on);
     }
     state.common.args.chroot = chroot;
-    state.script.file_remap = script_remap;
+    state.script.file_remap = script_remap.map(bald_args_state::FileRemap);
     state.input.native_argv = native_argv;
     let directories = || selected.script_directories(words);
     let search = selected.script_search();
@@ -401,6 +401,7 @@ pub fn parse_options<'arg>(
                 bald_args_parse_a::State {
                     formats: &mut state.script.input_format_events,
                     input: &mut state.input,
+                    input_stack: &mut state.input_stack,
                     common: &mut state.common,
                     elf_layout: &mut state.elf_layout,
                     elf_link: &mut state.elf_link,
@@ -435,7 +436,6 @@ pub fn parse_options<'arg>(
                 pe_size_errors: &mut state.pe_size_errors,
                 gnu_pe_i386: selected.gnu_pe_i386(),
                 input: &mut state.input,
-                input_stack: &mut state.input_stack,
                 common: &mut state.common,
                 diagnostics: &mut state.diagnostics,
                 elf_dynamic: &mut state.elf_dynamic,
