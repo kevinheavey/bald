@@ -350,27 +350,27 @@ pub fn load<'link>(
         None
     };
     let wrapping = if late_wrapping.is_some() { None } else { wrapping };
-    let rewrite_member = if pe_args.fat_lto_objects || !pe_args.discard_sections.is_empty() {
-        let storage = input_context.storage();
+    let rewriter = |member: bool| -> Option<&'link MemberRewrite<'link>> {
+        if !pe_args.fat_lto_objects && pe_args.discard_sections.is_empty() {
+            return wrapping;
+        }
+        let (storage, fat_lto) = (input_context.storage(), pe_args.fat_lto_objects);
         let discard_sections = pe_args.discard_sections.clone();
-        let fat_lto = pe_args.fat_lto_objects;
-        let rewrite: &'link MemberRewrite<'link> = unsafe {
+        Some(unsafe {
             storage.retain_borrowed(move |data: &'link [u8]| {
                 let wrapped = wrapping.and_then(|wrap| wrap(data));
                 let data = wrapped.unwrap_or(data);
                 if fat_lto && let Some(bitcode) = bald_pe_driver_lto::fat_lto_bitcode(data) {
                     return Some(bitcode);
                 }
-                bald_pe_command_symbols::discard::rewrite(data, &discard_sections)
+                bald_pe_command_symbols::discard::rewrite(data, &discard_sections, member)
                     .map(|bytes| storage.retain(bytes).as_slice())
                     .or(wrapped)
             })
-        };
-        Some(rewrite)
-    } else {
-        wrapping
+        })
     };
-    if let Some(rewrite) = rewrite_member {
+    let rewrite_member = rewriter(true);
+    if let Some(rewrite) = rewriter(false) {
         for data in &mut datas {
             if coff::is_coff(data)
                 && let Some(renamed) = rewrite(data)

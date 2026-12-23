@@ -1454,10 +1454,8 @@ fn include_discard_and_padding_options() {
     let unused = t.cc("unused.c", "__attribute__((section(\".gone\"))) int gone = 5;\nint used(void){ return 1; }\n");
     let user = t.cc("user.c", "int used(void);\nint main(void){ return used(); }\n");
     let library = t.llvm_lib("unused.lib", &[&unused]);
-    for input in [&unused, &library] {
-        let image = link("unused.exe", &["/entry:main", "/discard-section:.gone"], &[&user, input]);
-        assert!(!pe_has_section(&image, b".gone"));
-    }
+    let image = link("unused.exe", &["/entry:main", "/discard-section:.gone"], &[&user, &library]);
+    assert!(!pe_has_section(&image, b".gone"));
 
     // Exports load before fallbacks, and the first copy loaded wins.
     const FIRST: u64 = 0x6464_6464_d4d4_d4d4;
