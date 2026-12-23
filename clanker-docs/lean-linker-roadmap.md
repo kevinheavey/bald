@@ -280,6 +280,8 @@ start at `words::read`. Stream 90 should remove all of these except the last:
   its end, it changes nothing that the theorems use.
 - Both programs expand response files to the same words, and nothing in the environment adds options.
 - `bald-args` changes nothing between `parse_options` and `build_elf_args` and copies `mode.shared()`. The driver starts at `_start`.
+- `bald-input` searches the directories in the order of `Job.searchDirs`, opens what `bald_input_selection::find` returns, and joins
+  the inputs with one number to a group, as `CommandOpens.tree` does. It skips no library for another target.
 - A path is its bytes, an `Arc` is its value, and a file exists if opening it finds one.
 
 **Assumptions about the driver.** [The theorem](aeneas.md#the-elf-driver) covers the order of the calls and the values that
@@ -906,15 +908,17 @@ Two sessions share what is left. **84a** has `rests`, `cut`, how equal sections 
 - The theorems say what a function returns, if it returns. Prove that it does (`complete`).
 
 **Stream 90, now:** for [the common options](aeneas.md#command-lines-of-an-ordinary-elf-link), Bald and the
-reference read the same inputs, directories, output and options from a line of any length, and both find
-the same library for a name.
+reference read the same inputs, directories, output and options from a line of any length, and open the same
+files if none is a linker script.
 
 Two sessions share what is left. **90a** has `Opens`, `parse_options` and the statement of `ArgumentsClaim`.
 **90b** has the other options of `LinkReferenceOptions`.
 
 **Next**
-- Prove `Opens`: `bald_input::expand_inputs` opens the named files in order. It reads files in parallel, so
-  start by moving its choice of files and groups into pure functions.
+- `Opens` is proved for commands without linker scripts. Extend it to library scripts such as glibc's `libm.a`:
+  `expand_input_script` in `bald-input` against `ScriptSource.resolve`. Then remove what `Search` and `tree` assume about
+  `bald-input` ([stream 10](#stream-10-rust-equivalence)). It reads files in parallel, so
+  move its choice of files and groups into pure functions.
 - Cover the other options of `LinkReferenceOptions`, 106 of its 148 long names: first other values of `-m`, `-z`
   and `--build-id=`, then `-O1`, `--defsym`, `--no-dynamic-linker` and GCC's `-plugin`. Add each to `bald_args_plain::words`, whose
   first unknown word sends the rest of the line to handlers without proofs. For more keywords of

@@ -2208,6 +2208,11 @@ calls it before its own loop, which then has nothing left to do for a covered li
   show that the whole commands that Clang 18 runs on Ubuntu for `clang -static main.o`, `clang main.o` and
   `rustc main.rs` are covered. GCC also passes `-plugin` and `-plugin-opt`, and `rustc -O` passes `-O1`, which are
   not.
+- [CommandOpens](../verification/aeneas/CommandOpens.lean): `opened_arguments` gives the claim's `Arguments` for these lines if no
+  input is a linker script. Bald finds a file for every input that the reference reads, and never another one
+  (`Opened.unique`). `tree` makes the groups from the numbers in Bald's list. `Search` says what the
+  theorems need to know about the caller of `find`: its directories, and that its lookup reports exactly the
+  files that exist.
 - [LibraryReference](../verification/aeneas/LibraryReference.lean) in the entry `input-selection`: `find` gives the
   library that the reference gives, for `-lNAME` and `-l:FILE`. If that is not a shared library, a search
   for archives alone gives the same file. The reference refuses a shared library in a static executable.

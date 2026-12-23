@@ -45,7 +45,7 @@ theorem starts {b : Bald σ} (d : Default b) {k : Nat} (short : k ≤ U32.max) :
   · rw [i9]; rfl
   · rw [i9]; exact ⟨rfl,rfl⟩
   · rw [i9]
-  · rw [i7]; exact ⟨[],[],0,rfl,.nil,.nil,by simp [defaults]⟩
+  · rw [i7]; exact ⟨[],[],0,rfl,.nil,.nil,by simp [defaults],by simp [defaults],nofun⟩
   · rw [z1]; nofun
   · rw [c2,toStr_str]
   · exact c3
