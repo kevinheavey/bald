@@ -11233,7 +11233,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-atoms"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-macho-ids",
@@ -11250,7 +11250,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-call-graph-order"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-call-graph-chain",
@@ -11735,7 +11735,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-eh-prune"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -11924,7 +11924,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-icf"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-macho-atoms",
  "bald-macho-icf-candidates",
@@ -11936,7 +11936,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-icf-candidates"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-macho-atoms",
@@ -11952,7 +11952,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-icf-refine"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-icf-partition",
  "bald-macho-atoms",
@@ -11964,7 +11964,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-icf-types"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-macho-ids",
@@ -12118,7 +12118,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-incr-data"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "bald-macho-input",
  "bald-macho-types",
@@ -12149,7 +12149,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-incr-gone"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-macho-incr-state",
  "rustc-hash",
@@ -12477,7 +12477,7 @@ version = "3.0.0"
 
 [[package]]
 name = "bald-macho-incr-stale"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-macho-incr-state",
  "bald-macho-input",
@@ -12487,7 +12487,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-incr-state"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-atomic-write",
  "bald-binary-read",
@@ -12581,7 +12581,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-incremental-fits"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "bald-incremental-slots",
  "bald-macho-input",
@@ -12617,7 +12617,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-input"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -12799,7 +12799,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-live"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-macho-ids",
@@ -12820,7 +12820,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-live-state"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
@@ -12907,7 +12907,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-names"
-version = "9.1.0"
+version = "10.0.0"
 dependencies = [
  "bald-demangle",
  "bald-macho-ids",
@@ -12918,7 +12918,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-names-ahead"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-execution",
  "bald-macho-ids",
@@ -12940,7 +12940,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-order-file"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
@@ -13132,7 +13132,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-profile-chain"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-macho-ids",
@@ -13557,7 +13557,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-unwind-graph"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-eh-frame-read",
@@ -13618,7 +13618,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-why-live"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
