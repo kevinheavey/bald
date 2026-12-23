@@ -233,6 +233,9 @@ structure SameFiles (x : Settings) (d : Demand) (raw : List ByteArray) (m : Matc
   /-- The files that the command names itself keep their order. -/
   ordered : (m.slots.filter (d.named.contains ·)).Pairwise (· < ·)
   note : m.note.isSome = x.finish.buildId.isSome
+  /-- The object with the note holds nothing else, and the ID is still zero. -/
+  identity : ∀ files : List ByteArray, Contents d files → ∀ n, m.note = some n → ∃ b id, files[n]? = some b ∧
+    x.finish.buildId = some id ∧ LinkFinish.noteReads b id.size = true
 
 /-- The object that the reference selects for a file of Bald. -/
 def Match.object (m : Match) (i : LinkResolve.Input) (file : Nat) : Option LinkResolve.Object :=

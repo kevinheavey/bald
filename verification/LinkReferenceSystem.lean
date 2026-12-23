@@ -178,6 +178,8 @@ def suits [Disk m] (j : Job) : m Bool := do
   let (src,text) ← j.read
   if text.isNone && j.options.orphanPolicy.any (· != .place) then return false
   if (j.refuse Command.loaderSettings).toOption.isNone || j.loading.definitions.any (·.target.isSome) then return true
+  -- The freestanding stages only place notes that end at a multiple of four bytes.
+  if j.finish.buildId.any (·.size % 4 != 0) then return true
   let foreign := text.any (!freestanding ·)
   -- The freestanding stages cannot give a GOT to PHDRS.
   let table := text.any segmented

@@ -336,14 +336,15 @@ theorem job_unique (h : ((t.job.parts ++ t.tls).map (·.block.id) ++ t.job.absol
   rw [List.map_append,List.append_assoc] at h
   exact h.sublist (List.Sublist.append_left (List.sublist_append_right _ _) _)
 
-theorem start_exists (sited : Sited t) (tables : MergeTables s m t)
+theorem start_exists (k : Nat) (sited : Sited t) (tables : MergeTables s m t)
     (scanned : covers t.all.source (blank t.job (t.job.parts ++ t.tls)) (oracle t.job.source.input) = true) :
-    ∃ n, Start s m t ids n := by
+    ∃ n, k < n ∧ Start s m t ids n := by
   have nodup := job_unique (all_unique scanned)
-  obtain ⟨n,big⟩ := below ((t.job.parts ++ t.tls).map (·.block.id) ++ (Named.store t.job ids).absoluteIds ++
+  obtain ⟨n,big⟩ := below (k :: ((t.job.parts ++ t.tls).map (·.block.id) ++ (Named.store t.job ids).absoluteIds ++
     discarded (Named.store t.job ids).source.input ++
     ((select (Named.store t.job ids).source.input).flatMap Object.defs).map Defn.key ++
-    ((t.job.parts ++ t.tls).flatMap (·.block.sites)).filterMap Site.key)
+    ((t.job.parts ++ t.tls).flatMap (·.block.sites)).filterMap Site.key))
+  obtain ⟨past,big⟩ := List.forall_mem_cons.mp big
   simp only [List.mem_append,or_imp,forall_and] at big
   obtain ⟨⟨⟨⟨low,absolute⟩,gone⟩,defs⟩,keys⟩ := big
   have small : ∀ p ∈ t.job.parts ++ t.tls, p.block.id < n := by
@@ -352,7 +353,7 @@ theorem start_exists (sited : Sited t) (tables : MergeTables s m t)
     exact low _ here
   have key_ : ∀ p ∈ t.job.parts ++ t.tls, ∀ a ∈ p.block.sites, ∀ k, a.key = some k → k < n :=
     fun p mp a ma k eq => keys k (List.mem_filterMap.mpr ⟨a,List.mem_flatMap.mpr ⟨p,mp,ma⟩,eq⟩)
-  refine ⟨n,sited,tables,scanned,⟨?_,absolute,gone,fun d md => defs _ (List.mem_map_of_mem md),?_⟩,small,key_⟩
+  refine ⟨n,past,sited,tables,scanned,⟨?_,absolute,gone,fun d md => defs _ (List.mem_map_of_mem md),?_⟩,small,key_⟩
   · rw [store_parts]
     intro q mq
     obtain ⟨p,mp,rfl⟩ := List.mem_map.mp mq
@@ -1208,7 +1209,7 @@ set_option maxHeartbeats 1000000 in
 theorem merged_of_tables (sited : Sited t) (tables : MergeTables s m t) (scanned : Scanned t) (b : Binding σ)
     (joined : List Nat) (place : Nat → Nat × Nat) : ∃ g : Plan, g.stored = ids ∧
       (∀ id, ¬g.divided id → g.place id = place id ∧ (id ∈ g.joined ↔ id ∈ joined)) ∧ Merged s m b t g := by
-  obtain ⟨n,h⟩ := start_exists (ids := ids) sited tables scanned.covered
+  obtain ⟨n,past,h⟩ := start_exists (ids := ids) (1 + LinkIndex.stride * m.note.getD 0) sited tables scanned.covered
   have k : Divided t ids (entriesOf s m t ids n) n ((planOf s m t ids n joined place).cut t) := h.divided
   have undivided {id : Nat} (no : ¬(planOf s m t ids n joined place).divided id) :
       (entriesOf s m t ids n).any (·.id == id) = false := by
@@ -1238,6 +1239,7 @@ theorem merged_of_tables (sited : Sited t) (tables : MergeTables s m t) (scanned
   refine {
     divides := .inr h.divides
     tabled := ?_
+    fresh := ?_
     follows := ?_
     spots := ?_
     fits := ?_
@@ -1271,6 +1273,11 @@ theorem merged_of_tables (sited : Sited t) (tables : MergeTables s m t) (scanned
       obtain ⟨e,me,_,eq⟩ := h.first_entry real same some_
       exact ⟨e,me,eq⟩
     · exact ⟨e,me,rfl⟩
+  · intro e me k some_
+    rw [some_] at past
+    obtain ⟨_,_,_,_,_,ge,_⟩ := h.entry me
+    simp only [Option.getD_some] at past
+    omega
   · intro x some_
     refine .inr ?_
     intro p mp a ma

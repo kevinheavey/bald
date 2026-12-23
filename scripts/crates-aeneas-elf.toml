@@ -450,7 +450,7 @@ opaque = ["crate::add_property"]
 functions = ["add_property"]
 uses = ["output-apply-types", "output-section-headers", "output-program-headers"]
 cases = "NoteCases"
-modules = { Straight = [], FileParts = [], NoteBytes = ["written"], HeaderRead = ["read_table", "read_header", "magic"], HeaderStage = ["table", "leaves", "headed"], HeaderImage = ["readable", "identified"], HeaderClaims = ["claim"] }
+modules = { Straight = [], FileParts = [], NoteBytes = ["written"], HeaderRead = ["read_table", "read_header", "magic"], HeaderStage = ["table", "leaves", "headed"], HeaderImage = ["readable", "identified"], HeaderPlan = ["gives"], HeaderNote = ["noted"], HeaderClaims = ["claim"] }
 
 [layout-segments]
 roots = ["crate::default_segments", "crate::has_load_payload", "crate::mapped_load_count", "crate::omit_empty_loads", "crate::own_indices", "crate::next_overlap", "crate::execute_only"]

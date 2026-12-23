@@ -301,7 +301,7 @@ private def synthetic (p : Plan) (t : Tables) (frames relr explicit rw ro tags :
   let guarded := if o.relro then Region.sealed else Region.data
   (o.interp.map fun s => #[generated ".interp" 1 2 1 (s.utf8ByteSize+1) 0 .headers 0]).getD #[] ++
   when (!(properties p).isEmpty) (lead propertyName 7 0 (16+((properties p).map fun r => propertySize m r.1).sum) 1) ++
-  (o.buildId.map fun n => #[generated ".note.gnu.build-id" 7 2 4 (16+alignUp n 4) 0 .headers 1]).getD #[] ++
+  (o.buildId.map fun n => #[generated ".note.gnu.build-id" 7 2 4 (16+n) 0 .headers 1]).getD #[] ++
   when (o.gnuHash && !o.static) (lead ".gnu.hash" 0x6ffffff6 0 (t.gnu m).size 2) ++
   when (o.sysvHash && !o.static) (lead ".hash" 5 m.hashWord (t.sysv m).size 2) ++
   when (!o.static) (lead ".dynsym" 11 m.format.symbol (m.format.symbol*t.rows.size) 3) ++

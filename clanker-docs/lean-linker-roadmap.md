@@ -235,7 +235,7 @@ the traversal, some input decoding and the glue between crates.
 Bald's stages [together imply](link-reference.md#the-stages-of-bald) `Equivalent`, if each meets its claim.
 [Bald's driver](aeneas.md#the-elf-driver) gives what these stages give in their order, on every route of a fresh link.
 
-It now waits for streams 79 to 90, which prove the claims. Streams 82 and 87 to 89 also have to prove one fact
+It now waits for streams 79 to 88 and 90, which prove the claims. Streams 82 and 87 to 89 also have to prove one fact
 each about the driver, `Faithful.overlap` and `Faithful.apart`, which the list of assumptions below explains.
 
 **Next**
@@ -323,6 +323,19 @@ about one relocation. Stream 86 should remove the first three:
 - `Demands::local_call` leaves the slots alone.
 - The section with the relocation is at least 32 bytes shorter than the address space, and section and
   relocation numbers are below 2^32.
+
+**Assumptions about headers.** [HeaderClaims](../verification/aeneas/HeaderClaims.lean) proves `HeaderClaim` from
+`Supplied`. Stream 85 should prove the first item, and stream 10 the second when it fills in `Stages`:
+
+- `Settled`, `Within`, `Labelled` and `Known`: the layout gives the headers the segments, sections and notes that the claims
+  speak about. The table has room for its rows, which are at most 1170, and headers and notes end inside the file.
+- `Made` and `Shaped`: the driver plans the end of the file with `bald-output-section-headers`, and writes the notes, the
+  headers, the symbol tables and the section headers from the same layout. The symbol tables stay in their place.
+  The contents of symbol tables are not covered, since the reference writes none.
+- `write_notes` copies each piece of `notes` to its place, and `write_build_id` changes only the ID.
+- `ehdr_bytes`, `phdr_bytes` and `shdr_bytes` give the bytes of the C structures. Rust tests compare them.
+- `dynamic_links`, `relations` and `add_property` return. The first two choose fields that loaders ignore, and
+  `add_property` adds as many bytes as the property has.
 
 **Assumption about names.** Bald's tables compare the length and a 64-bit hash of a name, never the
 name itself. The keys of the hash are random for each link. So the theorem is about links in which no
@@ -867,7 +880,7 @@ For nested borrows, recursion, `dyn`, function pointers and pointers used as num
 | 86 | Relocation scan: GOT, PLT and TLS slots | `bald-reloc-scan-x86-64-classes`, then `bald-reloc-scan-x86-64` |
 | 87 | Relocated section contents. [What is proved and what is missing](link-reference.md#relocated-contents) | What `Lookups` in `bald-output-apply-x86-64-section` returns for merged symbols (`MergeState::resolve`), then the fields of rewritten GOT and TLS code, and that the jobs of `run_fresh` in `bald-output-content` do not overlap |
 | 88 | Unwind records and `.eh_frame_hdr` | `bald-eh-frame-rewrite`, then `bald-eh-frame-plan` |
-| 89 | Headers, symbol tables and the written file | `bald-output-header-layout`, `bald-output-symbols64`, then `bald-output-content` |
+| 89 | Headers, symbol tables and the written file | **Finished.** [The theorem](aeneas.md#headers-of-an-ordinary-elf-file) and [what it assumes](#stream-10-rust-equivalence). Its part of `Faithful.apart` is `HeaderStage.leaves`: these writers change only `headerZone` and the end of the file |
 | 90 | From arguments to the inputs and options of a link | `bald-args-parser`, `bald-args-build-elf`, then `bald-elf-driver-inputs` |
 
 Some streams have a second statement, about how the [driver](aeneas.md#the-elf-driver) mixes the stages: `Faithful.overlap` for

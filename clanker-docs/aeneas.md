@@ -2222,10 +2222,12 @@ the theorems to a whole command.
 writers of notes, headers, section names and section headers. It covers x86-64 files without a linker script, in
 the styles of GNU ld and LLD. `Supplied` lists the assumptions:
 
-* `Ready`: what the layout has to settle, in `Settled`, `Ends`, `Wired`, `Within` and `Labelled`. For example, the
-  table has room for exactly `count` rows and the spare ones, no more than 1170 rows are needed, every header ends
-  inside the file, and one loaded section with the name `.note.gnu.build-id` starts with the build ID.
-* `noted`: the reference's own note consists of the bytes that `Note` lists.
+* `Ready`: what the layout has to settle, in `Settled`, `Within` and `Labelled`. For example, the table has room
+  for exactly `count` rows and the spare ones, no more than 1170 rows are needed, every header ends inside the
+  file, and one loaded section with the name `.note.gnu.build-id` starts with the build ID.
+* `Shaped`: Bald plans the section names and headers with `section_names`, `headers`, `count` and `file_size`, for a
+  file that is not too large. `HeaderPlan.gives` proves from it what the writers need.
+* `Known`: the note has room for an ID of the size that the options ask for, and input sections have 32-bit numbers.
 * Bald runs the functions in the order of `Made`, and `write_build_id` changes only the ID.
 
 Nothing is said about the contents of the symbol tables, which the reference does not have. The parts are:
@@ -2240,6 +2242,8 @@ Nothing is said about the contents of the symbol tables, which the reference doe
 * `SectionPlan.planned` and `sized`: the plan puts the table behind the names, and the file ends with it.
 * `NoteBytes.written`: every note goes to the start of its section, or behind the bytes of the inputs there. The header
   for a build ID comes last.
+* `HeaderNote.noted`: the note that the reference links has the same bytes. The reference checks its own object with
+  `noteReads` before it links it, for x86-64.
 * `HeaderRead` and `HeaderStage.table`: the reference reads the same headers back.
 * `HeaderStage.leaves` and `headed`: the writers succeed for any symbol tables, and leave what `Headed` asks for.
 * `HeaderImage.identified`: the reference can read the finished file, and finds the build ID in it.

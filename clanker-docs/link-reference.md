@@ -232,6 +232,7 @@ mixes the stages. [The driver](aeneas.md#the-elf-driver) gives the same result o
 | 90 | `ArgumentsClaim` | `Arguments`: the same files and options |
 
 Part of 90 [is proved](aeneas.md#command-lines-of-an-ordinary-elf-link), for the common options.
+89 [is proved](aeneas.md#headers-of-an-ordinary-elf-file) from facts about the layout.
 Of 79, [object_file_reads](../verification/aeneas/ParseReads.lean) proves `ReadsTables` for Bald's parser:
 everything in `Reads` except the relocations.
 For 86, the scan of one relocation [is proved](aeneas.md#small-crates-from-one-catalog).
@@ -286,6 +287,11 @@ versions were wrong, and the same cases can come up in the proofs:
 * `Scanned` left out the fields of thread-local data. `Crowded` and 84 need them.
 * `HeaderClaim` said nothing about the old contents of the note for a build ID. Bald writes only the header of
   the note, so the ID is zero at first because the file is new (`Blank`).
+* 89 compares the note with the one that the reference links, but no claim said what is in that object.
+  `SameFiles.identity` says it now, for 80. `Merged.fresh` says that no new entry has the number of the note.
+* The reference padded the note for an ID such as `0xabcd` to a multiple of four bytes, so 83 could not give it
+  room in Bald's section. Bald, GNU ld and LLD do not pad it, and now the reference does not either. A static
+  link with such an ID uses the stages of `SystemLink`, so the claims are not about it.
 
 [merged_of_tables](../verification/aeneas/BaldStageEntries.lean) proves `Merged` for every target
 from one assumption. `MergeTables` says what Bald's tables contain: rows that cut each merged section
