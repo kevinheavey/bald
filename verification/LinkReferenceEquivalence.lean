@@ -76,10 +76,41 @@ def levels (words : List String) : Prop :=
 /-- Only GNU ld defines __etext. -/
 def etext : Nat := key (LinkReserved.ascii "__etext")
 
-/-- Linkers give a name with both kinds of sections one segment that is
-writable and executable. The reference never makes such a segment. -/
-def Separate (ps : List Part) : Prop :=
-  ∀ p ∈ ps, ∀ q ∈ ps, p.name = q.name → p.flags &&& 1 ≠ 0 → q.flags &&& 4 = 0
+/-- An allocated input section. -/
+structure Contribution where
+  header : Relr.Elf.Objects.Section
+  name : List Nat
+  align : Nat
+
+def Contribution.output (x : Contribution) : List Nat := Named.outputName x.name
+/-- The flags that the output section gets from it. -/
+def Contribution.access (x : Contribution) : Nat := (x.header.flags ||| Named.usual x.name) &&& 5
+
+/-- It belongs to a selected file. -/
+def Contributes (files : List ByteArray) (i : LinkResolve.Input) (x : Contribution) : Prop :=
+  ∃ k b f t, some k ∈ (LinkResolve.select i).map LinkResolve.Object.fileSlot ∧ files[k]? = some b ∧
+    Relr.Elf.Objects.readInfoAs 8 1 b = .ok f ∧ x.header ∈ f.sections ∧ x.header.flags &&& 2 ≠ 0 ∧
+    f.sections[Relr.Elf.Objects.sectionNames b]? = some t ∧
+    let row := Relr.Elf.number b 40 8 + 64*x.header.index
+    Relr.Elf.Objects.nameAt b t (Relr.Elf.number b row 4) = .ok x.name ∧ x.align = Relr.Elf.number b (row+48) 8
+
+/-- Input sections that share an output section agree with each other.
+Linkers mix others in ways that the reference does not. -/
+structure Separate (files : List ByteArray) (i : LinkResolve.Input) : Prop where
+  /-- Otherwise one segment is writable and executable. -/
+  access : ∀ x y, Contributes files i x → Contributes files i y → x.output = y.output →
+    x.access &&& 1 ≠ 0 → y.access &&& 4 = 0
+  /-- Bald refuses to mix thread-local and other data. -/
+  threads : ∀ x y, Contributes files i x → Contributes files i y → x.output = y.output →
+    x.header.flags &&& 0x400 = y.header.flags &&& 0x400
+  /-- The flags of an empty section count, but it is no part of the program. -/
+  empty : ∀ x y, Contributes files i x → Contributes files i y → x.output = y.output →
+    x.header.size = 0 → y.header.size ≠ 0 → x.access &&& y.access = x.access
+  /-- Anything else in .init would lie between the pieces of the routine. -/
+  routines : ∀ x, Contributes files i x → x.name ∈ [".init",".fini"].map LinkReserved.ascii → x.header.size ≠ 0 →
+    startup x.name x.header.flags = true ∧ x.header.kind ≠ 8
+  /-- The reference aligns constructors to 8 bytes even if their section asks for less. -/
+  arrays : ∀ x, Contributes files i x → (LinkArrays.family x.name).isSome → x.header.size ≠ 0 → x.align = 8
 
 /-- No code or data refers to an unwind record. Linkers rewrite the records,
 so such an address has no fixed meaning. -/
@@ -146,7 +177,7 @@ inductive Asks (files : Files) (args : List String) : Demand → Prop
       (s.job.prepare : Snapshot Planned).run files = .ok p →
       p.image = .static (.image (.regular r mode)) → r.options.script = none →
       (∀ ms rm i ps a, decodeWith r.regular ms r.options rm = .ok (i,ps,a) →
-        (∀ o ∈ LinkResolve.select i, ∀ x ∈ o.refs, x.key ≠ etext) ∧ Separate ps ∧ Unread i ps ∧
+        (∀ o ∈ LinkResolve.select i, ∀ x ∈ o.refs, x.key ≠ etext) ∧ Separate (r.regular ++ ms) i ∧ Unread i ps ∧
           Unpooled r.options i ps ∧ ¬Passed files src.files r.options i) →
       Asks files args ⟨mode,r,s.job.frameHeader,p.notes.named⟩
 

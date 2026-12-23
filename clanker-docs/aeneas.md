@@ -476,6 +476,12 @@ The suite replaced 349 Kani harnesses:
   output section the address and file offset of the [placement model](dyn-place.md),
   and refuses exactly what overflows. The words reserved in a lazy GOT end on the
   first protection boundary, for any header size (Kani assumed whole words).
+- [SectionAppend](../verification/aeneas/SectionAppend.lean): binning puts any number of
+  inputs into an output section aligned, inside it and in order, and refuses a size that
+  does not fit in 64 bits. [RunPacking](../verification/aeneas/RunPacking.lean) shows on
+  a model that packing each file's sections first gives the same offsets.
+  [ClassWords](../verification/aeneas/ClassWords.lean): the 12-byte table between the two
+  passes gives back every class, also with an offset past 4 GiB.
 - [LoadGroups](../verification/aeneas/LoadGroups.lean): without a script or placed
   sections, every allocated section is in exactly one LOAD. The LOADs keep the order of the
   sections, and their permissions are the union of what the sections need. File contents
