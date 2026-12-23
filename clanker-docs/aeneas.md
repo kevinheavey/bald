@@ -333,8 +333,14 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
 - [ExportTables](../verification/aeneas/ExportTables.lean): a loader reads the DLL's
   name and each export's ordinal, names and address or forwarder back from
   the export table.
+- [FastRelocs](../verification/aeneas/FastRelocs.lean): the short path for
+  relocations that touch only their field writes the reference's value and
+  records its base relocation, or changes nothing and leaves the field to the full path. The short form
+  of loaded x64 fields is the one of their type. The callers choose the forms for DWARF, which
+  the theorem describes but does not cover. SECTION fields of absolute
+  symbols count `.reloc` once it exists.
 
-Both theorems assume that the plan is sound: its parts are inside the table and do not overlap,
+The theorems on imports and exports assume that the plan is sound: its parts are inside the table and do not overlap,
 strings have no zero byte, export names are sorted and distinct, and addresses fit. The
 planners fill hash maps that the fork cannot model, so their layouts are not
 proved, but an `example` in each file shows a plan that meets the conditions.

@@ -225,6 +225,11 @@ theorem minus64 (x y : Std.U64) (h : y.val ≤ x.val) : ∃ z, x - y = ok z ∧
   obtain ⟨run,v⟩ := minus x y (by exact h)
   exact ⟨_,run,rfl,v⟩
 
+theorem minus16 (x y : Std.U16) (h : y.val ≤ x.val) : ∃ z, x - y = ok z ∧
+    Std.U16.wrapping_sub x y = z ∧ z.val = x.val - y.val := by
+  obtain ⟨run,v⟩ := minus x y (by exact h)
+  exact ⟨_,run,rfl,v⟩
+
 theorem minus32 (x y : Std.U32) (h : y.val ≤ x.val) : ∃ z, x - y = ok z ∧
     Std.U32.wrapping_sub x y = z ∧ z.val = x.val - y.val := by
   obtain ⟨run,v⟩ := minus x y (by exact h)

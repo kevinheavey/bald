@@ -17626,6 +17626,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-fast-reloc"
+version = "1.0.0"
+dependencies = [
+ "bald-binary-read",
+ "bald-coff-types",
+ "bald-pe-write-plan",
+]
+
+[[package]]
 name = "bald-pe-frontend"
 version = "1.0.0"
 dependencies = [
@@ -17871,13 +17880,13 @@ name = "bald-pe-image-relocations"
 version = "1.0.0"
 dependencies = [
  "anyhow",
- "bald-binary-read",
  "bald-coff",
  "bald-coff-types",
  "bald-error",
  "bald-output-bytes",
  "bald-par",
  "bald-parallel-write",
+ "bald-pe-fast-reloc",
  "bald-pe-gnu-reach",
  "bald-pe-image-layout",
  "bald-pe-image-section-layout",
@@ -20150,6 +20159,7 @@ dependencies = [
  "bald-pe-coff-symtab",
  "bald-pe-debug-layout",
  "bald-pe-directory-merge",
+ "bald-pe-fast-reloc",
  "bald-pe-gnu-symbols",
  "bald-pe-guid",
  "bald-pe-guid-policy",

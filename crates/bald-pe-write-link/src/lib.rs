@@ -546,7 +546,7 @@ where
         rvas.sort_unstable();
         rvas
     });
-    relocations::finish_absolute_sections(&mut file, &relocated.absolute_sections, reloc_layout.directory[1] != 0);
+    bald_pe_fast_reloc::finish_absolute_sections(&mut file, &relocated.absolute_sections, reloc_layout.directory[1] != 0);
     // The SECTION sentinel counts the image's sections, which a patch that adds `.reloc` or an output section would change even in objects it
     // leaves alone: an image with any relinks in full.
     let sentinels = !relocated.absolute_sections.is_empty();
