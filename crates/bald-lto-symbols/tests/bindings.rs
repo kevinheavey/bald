@@ -44,6 +44,7 @@ fn original_strong_ir_binding_strengthens_only_existing_native_weak_uses() {
                     &storage,
                     &mut inputs,
                     &FxHashMap::default(),
+                    &[],
                     &strong,
                     native_weak_known.then_some(&weak),
                 )

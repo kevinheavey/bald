@@ -1121,6 +1121,8 @@ IR input that no plugin claims. Plugins are never ignored silently:
   another GCC IR object calls, LTO may bind or inline those calls and they
   bypass `__wrap_foo`, while address-taken uses and native callers are
   wrapped. Bald warns in that case. (GNU ld wraps none of the IR's uses.)
+- In GNU mode a wrapped IR reference gives its visibility to `__wrap_foo`,
+  and a `__real_foo` reference to `foo`, as native references do.
 - With `--wrap=foo`, an IR `__wrap_foo` that nothing references (no
   reference to `foo`, and in GNU mode none to `__real_foo`, which stands in
   for builtins such as `malloc` GCC's IR does not list) is reported IR-only,

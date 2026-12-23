@@ -10829,9 +10829,11 @@ dependencies = [
  "bald-lto-abi",
  "bald-lto-extraction-history",
  "bald-lto-index",
+ "bald-lto-resolution",
  "bald-lto-symbols",
  "bald-par",
  "bald-resolve-extract-types",
+ "bald-resolve-types",
  "bald-script-name",
  "rustc-hash",
 ]

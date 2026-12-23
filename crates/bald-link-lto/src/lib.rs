@@ -298,6 +298,7 @@ fn claim_inputs<'link: 'names, 'names>(
             }
         }
     }
+    wrapping::move_reference_visibility(&mut claimed, symbol_options.wrap, symbol_options.extraction.ld_lld);
     forget_hidden_dso_references(&mut native, &claimed, dso_only);
     bald_lto_symbols::initial_bindings::prepare_commons(&claimed, &mut native);
     let comdats = bald_lto_symbols::groups::select(
@@ -910,6 +911,7 @@ pub fn run<'link: 'options, 'options>(
         storage,
         &mut out,
         &visibility,
+        if options.symbols.extraction.ld_lld { &[] } else { options.symbols.wrap },
         &lto_undefined,
         native.weak_references.as_deref(),
     )?;
