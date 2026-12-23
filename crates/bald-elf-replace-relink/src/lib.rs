@@ -660,7 +660,7 @@ fn place(
             };
             let (hidden, localized) =
                 exports::Policy::hidden(attempt.exports.as_deref(), attempt.lld, parsed.dynsym.is_some(), changed);
-            let scripted = exports::scripted(attempt.script.as_ref(), changed);
+            let scripted = exports::scripted((&attempt.script, attempt.lld, &parsed), changed);
             // A link that collects unused sections imports a name only for a
             // section it keeps, which the patch knows once it is planned.
             let kept = |objects: &[(&Object<'_>, &bald_elf_replace_plan::Old)], plan: &bald_elf_replace_plan::Plan| {

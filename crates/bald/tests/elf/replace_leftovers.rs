@@ -230,3 +230,21 @@ fn another_name_for_a_thread_local_follows_it() {
         (printed(image), told("nm", &[], image).contains(" alias\n"))
     });
 }
+
+/// GNU ld applies a version script only to an image with a dynamic section.
+#[test]
+fn a_static_images_symbols_stay_global_under_a_version_script() {
+    let script = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(script.path(), "{ global: main; local: *; };").unwrap();
+    let script = format!("-Wl,--version-script={}", script.path().display());
+    let files = [("main.c", MAIN), ("f.c", "int f(int x) { return x; }"), ("g.c", "int g(void) { return 1; }")];
+    let edits = [("f.c", "int more = 4; int f(int x) { return x + more; }")];
+    for kind in ["-static", "-static-pie", "-pie"] {
+        compare((&["-O1", "-fPIE"], &[kind, &script]), &files, &edits, |image, _| {
+            let symbols = told("nm", &[], image);
+            let kind = |line: &str| line.split_once(' ').map(|(_, rest)| rest.to_owned());
+            let named = |line: &String| [" f", " g", " more"].iter().any(|name| line.ends_with(name));
+            symbols.lines().filter_map(kind).filter(named).collect::<Vec<_>>()
+        });
+    }
+}
