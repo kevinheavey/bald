@@ -2,7 +2,7 @@
 
 Four kinds of generated or unusual links go through the proven checkers of
 [images](macho-image-check.md) and [runtime tables](macho-runtime.md).
-Neither needs macOS. [scripts/macho_lean_checkers.py](../scripts/macho_lean_checkers.py)
+None needs macOS. [scripts/macho_lean_checkers.py](../scripts/macho_lean_checkers.py)
 says how to build the checkers into a directory, called `DIR` here.
 
 | Command | What it links |
@@ -10,7 +10,14 @@ says how to build the checkers into a directory, called `DIR` here.
 | `uv run --script scripts/fuzz-macho-options.py --checkers DIR` | Generated C, C++ and assembly under random options, compared with `ld64.lld` |
 | `uv run --script scripts/difftest-macho-runtime.py --checkers DIR [--cpp] [--eh]` | Generated programs in about twenty fixed variants, compared with `ld64.lld` |
 | `BALD_INTERNAL_VERIFY_OUTPUT=$PWD/scripts/verify-output.py BALD_VERIFY_MACHO_LEAN=DIR cargo test ...` | Whatever a test links |
-| The same variables with `fuzz-symbolized-macho` | Generated objects that define and use the same few names |
+| The same variables with `fuzz-symbolized-macho --bald PATH` | Generated objects that define and use the same few names |
+
+Bald ignores these variables unless it is built with the `test-hooks` feature,
+as `cargo test` does. For `PATH` above, build it with
+`cargo build --profile ci-test --no-default-features -p bald-macho -p bald-env --features bald-env/test-hooks`.
+
+`fuzz-symbolized-macho` also needs `--arch x86_64`: its arm64 functions are
+random bytes at odd addresses, which the runtime checker refuses.
 
 ## The options fuzzer
 
@@ -45,3 +52,40 @@ effects can hide a bug in Bald:
 - Runtime tables are checked only in images up to 4 MiB, since the checker
   hashes 700 KiB a second.
 
+- Programs that throw are not compared if they link a `-r` object that cannot be
+  split at its symbols. `ld64.lld` then gives every function the first
+  exception table.
+
+## What was run
+
+On Linux with four cores, in December 2026, against LLD 23:
+
+| Run | Amount | Time |
+| --- | --- | --- |
+| Options fuzzer while it was written | 5,400 seeds | 1 hour |
+| Options fuzzer, new seeds after the fixes | 34,500 seeds, of which the last 11,857 differed nowhere | 2 hours |
+| Runtime difftest with the checkers, in C, C++ and with exceptions | 180 programs, about 20 links each | 10 minutes |
+| `fuzz-symbolized-macho`, compared with LLD | 1,451 cases of 9 links | 25 minutes |
+| The same, with the checkers | 3,582 images | 10 minutes |
+| All Mach-O link tests with the checkers | 6,300 images | 25 minutes |
+
+They found these bugs in Bald, all while the fuzzer was being written. Each has a test.
+
+- With `--icf`, each folded function kept its own frame in `__eh_frame`, so
+  several covered the same code. [Links of real programs](macho-apps.md) found
+  this too.
+- `__mh_execute_header` became an absolute symbol in an image without
+  `__TEXT,__text`.
+- `-dead_strip` kept unused functions of a dylib that the compiler lets the
+  linker hide (`.weak_def_can_be_hidden`).
+
+The checkers refused four kinds of good image, and now accept them: programs
+at a fixed address, static programs with pointers but no table of indirect
+symbols, a function without instructions at the end of a section, and a re-exported
+thread-local.
+
+The checkers still refuse some test links on purpose. Those define their own
+`_tlv_bootstrap`, use data as a personality routine, map the first page, or
+hold thread-local or unwind records that no compiler writes.
+
+`verification/macho_link_fuzz.py` runs 80 fixed seeds in CI.

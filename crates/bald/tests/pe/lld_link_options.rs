@@ -1381,6 +1381,27 @@ fn include_discard_and_padding_options() {
             .arg(&referenced),
     );
     assert!(error.contains("undefined symbol `gone`"), "{error}");
+    let unused = t.cc("unused.c", "__attribute__((section(\".gone\"))) int gone = 5;\nint used(void){ return 1; }\n");
+    let user = t.cc("user.c", "int used(void);\nint main(void){ return used(); }\n");
+    let library = t.llvm_lib("unused.lib", &[&unused]);
+    for input in [&unused, &library] {
+        let image = link("unused.exe", &["/entry:main", "/discard-section:.gone"], &[&user, input]);
+        assert!(!pe_has_section(&image, b".gone"));
+    }
+
+    // Exports load before fallbacks, and the first copy loaded wins.
+    const FIRST: u64 = 0x6464_6464_d4d4_d4d4;
+    const SECOND: u64 = 0x6565_6565_e5e5_e5e5;
+    let copy = |name: &str, value: u64, more: &str| {
+        let source = format!("__declspec(selectany) unsigned long long copied = {value:#x}ull;\n{more}");
+        t.cc_flags("x86_64-pc-windows-msvc", name, &source, &["-fms-extensions"])
+    };
+    let first = t.llvm_lib("first.lib", &[&copy("first.c", FIRST, "")]);
+    let second = t.llvm_lib("second.lib", &[&copy("second.c", SECOND, "int other = 1;\n")]);
+    let args =
+        ["/entry:main", "/export:copied,DATA", "/export:other,DATA", "/include:absent", "/alternatename:absent=copied"];
+    let image = link("copies.exe", &args, &[&user, &unused, &first, &second]);
+    assert!(file_has_u64(&image, FIRST) && !file_has_u64(&image, SECOND));
 
     let hot = t.cc_flags(
         "x86_64-pc-windows-msvc",

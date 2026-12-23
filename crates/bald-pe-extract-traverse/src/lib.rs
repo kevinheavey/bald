@@ -672,6 +672,10 @@ pub fn extract<'a>(
                     claims: &archive_claims,
                     weak: coff_weak,
                     aliases: &alternate_names,
+                    early: selection
+                        .as_ref()
+                        .filter(|_| !alternate_names.is_empty() || !optional.is_empty())
+                        .map(|(order, stage_one)| order[..*stage_one].iter().copied().collect()),
                 },
                 missing_definers,
                 &mut decorated_roots,

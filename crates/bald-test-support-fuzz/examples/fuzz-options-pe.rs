@@ -70,6 +70,12 @@ fn exercise(c: &Case<'_>, r: &mut Rng, out: &mut Outcome) -> Result<()> {
             out.rejected = true;
             return Ok(());
         }
+        // Bald drops an unused symbol of a discarded section, and LLD forgets
+        // those of archive members even if used.
+        (Err(e), Ok(_)) | (Ok(_), Err(e)) if m.features.contains("discard") && e.contains("undefined symbol") => {
+            out.rejected = true;
+            return Ok(());
+        }
         (Err(a), Ok(_)) => bail!("only the reference refuses: {a}"),
         (Ok(_), Err(b)) => bail!("only Bald refuses: {b}"),
     };

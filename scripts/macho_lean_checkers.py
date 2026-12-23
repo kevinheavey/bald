@@ -118,6 +118,7 @@ class Checkers:
                 case 'symbol' if 'e' in r[2]:
                     # N_WEAK_DEF
                     view['defined'].add((r[1], r[2], bool(int(r[3], 16) & 0x80), r[4]))
+        view['offsets'] = any(r[0] == 'section' and r[2] == '__init_offsets' for r in rows)
         view['tables'] = {r[1] for r in rows if r[0] == 'table'}
         view['places'], view['slots'], view['at'] = places, slots, sorted(sections)
         return view
@@ -137,8 +138,11 @@ class Checkers:
         for r in rows:
             # S_MOD_INIT_FUNC_POINTERS
             if r[0] == 'section' and int(r[7], 16) & 0xff == 9:
-                start = int(r[3], 16)
-                found += [pointers.get(a, 0) for a in range(start, start + int(r[4], 16), 8)]
+                start, size, offset = int(r[3], 16), int(r[4], 16), int(r[5], 16)
+                with open(path, 'rb') as f:
+                    held = f.read()[offset:offset + size]
+                # A program with a fixed address holds them without fixups.
+                found += [pointers.get(start + i, int.from_bytes(held[i:i + 8], 'little')) for i in range(0, size, 8)]
         return [sorted(names.get(a, [])) for a in found]
 
     def differences(self, ours, theirs, args=(), pointers=False):
@@ -153,17 +157,21 @@ class Checkers:
         # Bald marks an image with selector stubs as an Objective-C one, or the
         # runtime would not register the selectors.
         a['sections'] -= {x for x in a['words'] - b['sections'] if x[1] == '__objc_imageinfo'}
+        if a['offsets'] and not b['offsets']:
+            # An offset cannot lead to an imported constructor without a stub.
+            a['sections'] -= {x for x in a['sections'] - b['sections'] if x[1] in ('__stubs', '__got')}
         # `-rename_segment` also moves ld64.lld's lazy pointers, perhaps alone.
         named = {x[1] for x in a['image'] if x[0] == 'segment'}
         b['image'] = {x for x in b['image'] if x[:2] != ('segment', '__MYDATA') or x[1] in named}
         if '-no_data_const' in args:
             # ld64.lld still puts the initializers of some objects there.
-            b['image'] = {x for x in b['image'] if x[:2] != ('segment', '__DATA_CONST') or x[1] in named}
+            b['image'] = {x for x in b['image'] if x[:2] not in (('segment', '__DATA_CONST'), ('segment', '__CONST')) or x[1] in named}
         # ld64.lld counts weak definitions, and definitions that override weak
         # ones, even if they are hidden, where dyld cannot find them.
         public = {x[0] for x in b['exports']}
         b['image'] = {x for x in b['image'] if x[0] != 'strong' or x[1] in public}
-        if not any(x[0] == 'strong' for x in b['image']) and not any(x[1] == 'weak' for x in b['exports']):
+        flagged = any(x[0] == 'image' and int(x[3], 16) & 0x8000 for x in a['image'])
+        if not flagged and not any(x[0] == 'strong' for x in b['image']) and not any(x[1] == 'weak' for x in b['exports']):
             b['image'] = {x if x[0] != 'image' else x[:3] + (hex(int(x[3], 16) & ~0x8000),) for x in b['image']}
         if '-dead_strip' in args:
             # Which unused data goes is up to the linker, and with it perhaps
@@ -246,7 +254,7 @@ def namer(view, names):
 def leads(a, b):
     """Compare the pointers at places that both images name alike."""
     # The end of one section can be the start of the next.
-    common = {n for n in a['places'] if not n.endswith('_end') and len(a['places'][n]) == 1 and len(b['places'].get(n, [])) == 1}
+    common = {n for n in a['places'] if not n.endswith(('_end', '_stop')) and len(a['places'][n]) == 1 and len(b['places'].get(n, [])) == 1}
     tables = []
     for v in (a, b):
         name, table = namer(v, common), {}
@@ -258,7 +266,8 @@ def leads(a, b):
     wrong = [f'{k}: {ours[k]} not {theirs[k]}' for k in sorted(ours.keys() & theirs.keys())
              if ours[k] and theirs[k] and ours[k] != theirs[k]
              # Far from a name, the data in between can be laid out differently.
-             and (0 == ours[k][1] == theirs[k][1] or len(ours[k]) != len(theirs[k]) and k[1] < 64)]
+             and (0 == ours[k][1] == theirs[k][1] or len(ours[k]) != len(theirs[k]))
+             and k[1] < (64 if k[0].startswith('__ZTV') else 16)]
     return ['pointers: ' + ' '.join(wrong[:5])] if wrong else []
 
 

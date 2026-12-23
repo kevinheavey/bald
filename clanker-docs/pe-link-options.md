@@ -51,6 +51,10 @@ Each has a test in [`coff_regressions.rs`](../crates/bald-pe/tests/coff_regressi
   or `/merge:X=.data`.
 - With `/merge:.x=.new /merge:.rdata=.new`, the new section was read-only even if `.x`
   was writable, so the program would fault.
+- `/discard-section` refused a link if an archive member had a global symbol in the discarded
+  section, even if nothing used it ([test](../crates/bald/tests/pe/lld_link_options.rs)).
+- If a `/alternatename` fallback and an export both name a symbol with copies in several libraries,
+  Bald could keep another copy than lld-link. Exports now load first, in their order.
 
 ## Where the two differ
 
@@ -61,6 +65,9 @@ The generator allows for these, and Bald is meant to behave as it does.
 - Sections merged into one can follow each other in another order, because Bald merges
   the tables it makes last.
 - With `/largeaddressaware:no`, only Bald picks an image base below 2 GiB.
+- LLD refuses an object with an unused global symbol in a section that `/discard-section` drops,
+  though not an archive member. Bald accepts both. If the archive member's symbol is used by an
+  `/include` or by a section that `/opt:ref` drops, only Bald refuses.
 - LLD leaves thunks that load an import by ordinal out of the Control Flow Guard table.
 - LLD loads the members of a `/start-lib` group depth first.
 - Only Bald writes unwind records for the ARM64 code that loads delayed DLLs.
