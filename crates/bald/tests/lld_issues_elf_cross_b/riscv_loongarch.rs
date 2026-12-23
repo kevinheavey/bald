@@ -241,3 +241,21 @@ fn a_relaxed_link_prints_its_symbol_order() {
         }
     }
 }
+
+/// The symbol of a PCREL_LO12 is the label of its AUIPC: `-x` keeps those
+/// that emitted relocations name, as GNU ld and LLD do.
+#[test]
+fn emitted_low_parts_name_their_labels_under_discard_all() {
+    let Some(c) = Case::new(&["llvm-mc", "llvm-readelf"]) else { return };
+    let source = ".globl _start\n_start: nop\nlla a0, x\nother: ret\n.data\n.globl x\nx: .word 1\n";
+    let Some(object) = c.mc("riscv64", "a.s", source, &["-mattr=-relax"]) else { return };
+    let keep = c.write("keep", "_start\n");
+    let retain = format!("--retain-symbols-file={}", keep.display());
+    for option in ["-x", &retain] {
+        let out = c.link_ok("out", &["-q", "--no-relax", option], &[&object]);
+        let records = view("llvm-readelf", &["-rW"], &out);
+        let low = records.lines().find(|line| line.contains("PCREL_LO12_I")).unwrap();
+        assert!(low.contains(".Lpcrel_hi0 + 0"), "{option}: {low}");
+        assert!(crate::support::symbol(&out, "other").is_none(), "{option}");
+    }
+}

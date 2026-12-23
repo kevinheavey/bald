@@ -402,7 +402,7 @@ fn visit_local<'a, 'link, const CURSOR: bool, const IFUNCS: bool, const WIDE: bo
             && object.sections.get(section.index()).is_some_and(|shdr| shdr.sh_flags & bald_elf_types::SHF_ALLOC == 0)
     };
     if !context.prep.emit_symtab
-        || context.discard_locals
+        || context.discard_locals && !anchors.contains(&index)
         || symbol_type == STT_SECTION
         || undefined
         || dropped && (matches!(context.stripped_debug, StrippedDebug::Off) || !placed.is_some_and(stripped_debug))
@@ -421,7 +421,7 @@ fn visit_local<'a, 'link, const CURSOR: bool, const IFUNCS: bool, const WIDE: bo
     {
         return None;
     }
-    if context.retain.is_some_and(|retain| !retain.contains(object.sym_name(symbol))) {
+    if context.retain.is_some_and(|retain| !anchors.contains(&index) && !retain.contains(object.sym_name(symbol))) {
         return None;
     }
     // gold drops the locals of a folded section; LLD keeps them at the
@@ -562,6 +562,9 @@ fn build_object_symbols_inner<
         }
     }
 
+    // `-x` keeps the labels too: section + offset does not name a low part's high part.
+    let discards = context.discard_locals && anchors.is_empty();
+
     if let Some((file_local, value)) = single_global::<MIXED_TLS>(context, (file_index, object), local_capacity) {
         let mut file_value = SymbolValue::ZERO;
         let mut flag = 0;
@@ -599,17 +602,16 @@ fn build_object_symbols_inner<
     // RISC-V and LoongArch assemblers retain many temporary labels (`.L`,
     // `L0^A`) that need values but never output symbol records, so start
     // the record capacity small.
-    let local_record_capacity =
-        if relaxing_machine(object.e_machine) && context.prep.emit_symtab && !context.discard_locals {
-            local_capacity.min(64)
-        } else {
-            local_capacity
-        };
+    let local_record_capacity = if relaxing_machine(object.e_machine) && context.prep.emit_symtab && !discards {
+        local_capacity.min(64)
+    } else {
+        local_capacity
+    };
     let split = !CURSOR && local_capacity >= 2 * SPLIT_LOCALS && rayon::current_num_threads() > 1;
     let (values, symbol_flags, mut local_symbols, mut local_indices) = context.storage.with_arena(|arena| {
         let values = arena.slice_zeroed::<SymbolValue>(object.symbols.len());
         let symbol_flags = arena.slice_zeroed::<u8>(object.symbols.len());
-        let local_symbols = if context.prep.emit_symtab && !context.discard_locals && !split {
+        let local_symbols = if context.prep.emit_symtab && !discards && !split {
             arena.slice_uninit::<(Sym, &'link [u8])>(local_record_capacity)
         } else {
             &mut []
@@ -623,7 +625,7 @@ fn build_object_symbols_inner<
     });
     let mut local_count = 0usize;
     let file_placements: &[Placement] = &placements[file_index][..];
-    let names = context.prep.emit_symtab && !context.discard_locals;
+    let names = context.prep.emit_symtab && !discards;
     let ahead_on = prefetch_ahead();
     let prefetch = |index: usize| {
         if ahead_on && index < local_capacity {
@@ -677,7 +679,7 @@ fn build_object_symbols_inner<
             .collect();
         local_count = parts.iter().map(Vec::len).sum();
         context.storage.with_arena(|arena| {
-            if context.prep.emit_symtab && !context.discard_locals {
+            if context.prep.emit_symtab && !discards {
                 local_symbols = arena.slice_uninit::<(Sym, &'link [u8])>(local_count);
                 let records = parts.iter().flatten();
                 for (slot, &(sym, name, _)) in local_symbols.iter_mut().zip(records) {
