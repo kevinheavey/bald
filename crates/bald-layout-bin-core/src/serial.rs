@@ -192,6 +192,8 @@ fn bin_impl<'link, const COMMON: bool, const ROUTING: bool>(
             }
             let mut name = if let Some(name) = ordered {
                 name
+            } else if COMMON && obj.common_storage.is_some() && in_name == b"COMMON" {
+                b".bss"
             } else if !relocatable {
                 scripted_orphan_name(obj, in_name, shdr, naming)
             } else if !opts.relocatable_merge_sections {

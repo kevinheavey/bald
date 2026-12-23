@@ -6,6 +6,7 @@ use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{readelf_stdout, sym_addr};
 use bald_test_support_drivers::{CheckedCommand, uncached};
+use bald_test_support_host_tools::asm_links::AsmLinks;
 use std::path::{Path, PathBuf};
 
 /// Link with `script`, as `ld.lld` when `lld`; the image's path.
@@ -51,6 +52,53 @@ fn commons_in_a_code_section_are_zero() {
             for (name, size) in [("small", 4), ("big", 64)] {
                 let start = offset + (sym_addr(&image, name) - address) as usize;
                 assert_eq!(bytes[start..start + size], vec![0; size], "{name}, fill `{fill}', lld {lld}");
+            }
+        }
+    }
+}
+
+/// A description takes the COMMON symbols of the files it names. GNU ld puts
+/// those of the other files in the first section that spells out `COMMON`;
+/// a wildcard does not count, and LLD puts them in .bss.
+#[test]
+fn commons_of_files_a_script_does_not_name_stay_out_of_its_sections() {
+    let Some(t) = AsmLinks::ready(&["clang", "readelf"], true) else { return };
+    let first = t.obj("first", ".globl _start\n_start: ret\n.comm one,64,16\n.data\n.quad 1\n");
+    let second = t.obj("second", ".comm two,8,8\n");
+    // Enough sections for a parallel layout.
+    let many: String = (0..9000).map(|i| format!(".section .text.{i},\"ax\"\nret\n")).collect();
+    let many = t.obj("many", &many);
+    let empty = t.obj("empty", "");
+    let homes = |linker: &Path, script: &str, rest: &str| {
+        t.write("t.ld", &format!("SECTIONS {{ .text : {{ *(.text .text.*) }} {script} }}"));
+        let out = t.link(linker, &["-T", "t.ld", &first, &second, rest]);
+        assert!(out.status.success(), "{script}: {}", String::from_utf8_lossy(&out.stderr));
+        let image = t.path("out");
+        let sections = readelf_stdout(&["-SW"], &image);
+        let symbols = readelf_stdout(&["-sW"], &image);
+        ["one", "two"].map(|name| {
+            let row = symbols.lines().find(|line| line.ends_with(&format!(" {name}"))).unwrap();
+            let index = format!("[{:>2}]", row.split_whitespace().nth(6).unwrap());
+            let section = sections.lines().find_map(|line| line.trim_start().strip_prefix(&index)).unwrap();
+            section.split_whitespace().next().unwrap().to_owned()
+        })
+    };
+    for [reference, bald] in t.pairs() {
+        for script in [
+            ".x : { *(.data) *first.o(COMMON) }",
+            ".x : { *(.data) *second.o(COMMON) }",
+            ".x : { *(.data) *none.o(COMMON) }",
+            ".x : { *(.data) *none.o(*) }",
+            ".x : { *(.data) *second.o(*) }",
+            ".x : { *(.data) *second.o }",
+            ".x : { *(.data) *(EXCLUDE_FILE(*first.o) COMMON) }",
+            ".x : { *(.data) *first.o(COMMON) } .y : { *none.o(COMMON) }",
+            ".x : { *(.data) *none.o(*) } .y : { *none.o(COMMON) } .z : { BYTE(1) *second.o(COMMON) }",
+            ".x : { *(.data) *first.o(COMMON) } .bss : { *(COMMON) }",
+        ] {
+            let expected = homes(&reference, script, &empty);
+            for rest in [&empty, &many] {
+                assert_eq!(homes(&bald, script, rest), expected, "{} {rest} {script}", bald.display());
             }
         }
     }

@@ -15,7 +15,7 @@ use bald_layout_bin_chunks::{ChunkId, FileMergeId};
 use bald_layout_bin_names::{
     DebugOutput, OrphanNaming, SectionDisposition, classified_name, decompressed_debug_name, incremental_pad_eligible,
     incremental_slot, is_eh_frame_section, is_gnu_property_section, is_riscv_attributes_section, scripted_orphan_name,
-    section_disposition_in,
+    section_disposition_in, unclaimed_name,
 };
 use bald_layout_bin_script::ContribRank;
 use bald_layout_placement::{Deletions, Placement};
@@ -455,7 +455,7 @@ impl<'script, 'link> Walk<'script, 'link> {
                         (retain_script_name(storage, script_names, ordered.unwrap()), ContribRank::ORPHAN)
                     }
                     _ => (
-                        scripted_orphan_name(obj, in_name, shdr, naming),
+                        unclaimed_name::<COMMON>(obj, in_name, shdr, naming),
                         gnu_text::rank(script.is_none(), naming.lld, in_name)?,
                     ),
                 };
@@ -594,7 +594,7 @@ pub fn pack_file<'link>(
                             (storage.retain(name.to_vec()).as_slice(), ContribRank::ORPHAN)
                         }
                         _ => (
-                            scripted_orphan_name(obj, in_name, &obj.sections[shndx], naming),
+                            unclaimed_name::<true>(obj, in_name, &obj.sections[shndx], naming),
                             gnu_text::rank(script.is_none(), naming.lld, in_name)?,
                         ),
                     }

@@ -449,6 +449,7 @@ impl<'a> ExprParser for Parser<'a> {
                         if name == "COMMON" {
                             common_sort = kind;
                             spec.add_common(exclusions);
+                            spec.common_default = !self.st.lld;
                         } else {
                             spec.add_pattern(
                                 bald_symbol_pattern::Pattern::parse_section_bytes(&name, self.st.lld)?,
@@ -461,6 +462,7 @@ impl<'a> ExprParser for Parser<'a> {
                 }
                 ("COMMON", _) => {
                     spec.add_common(bald_script_parse_selectors::take_exclusions(&mut exclusions, self.st.lld));
+                    spec.common_default = !self.st.lld;
                     pending_exclusion = false;
                 }
                 ("INPUT_SECTION_FLAGS", _) => {

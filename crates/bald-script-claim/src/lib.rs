@@ -77,7 +77,9 @@ impl Claim for Sections {
         }
         let candidates = self.commands().iter().enumerate().flat_map(|(ci, command)| {
             command.input_specs().filter_map(move |spec| {
-                if !spec.common || file.is_some_and(|file| !spec.matches_common_file(file)) {
+                if !spec.common
+                    || !file.map_or_else(|| spec.takes_other_commons(), |file| spec.matches_common_file(file))
+                {
                     return None;
                 }
                 let place = match command {
