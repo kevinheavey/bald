@@ -42,15 +42,44 @@ fn aarch64(instruction: u32) -> Flow {
     }
 }
 
-/// Whether `code` ends in a system call that never returns: `mov x8, #93`
-/// (`exit`), 94 (`exit_group`) or 139 (`rt_sigreturn`) shortly before the
-/// `svc`, as a `_start` in assembly has it.
-fn exits(code: &[u8]) -> bool {
-    let mut words = code.rchunks_exact(4).map(|word| u32::from_le_bytes([word[0], word[1], word[2], word[3]]));
-    words.next().is_some_and(|last| last & 0xffe0_001f == 0xd400_0001)
-        && (words.take(8))
-            .find(|word| word & 0x7fe0_001f == 0x5280_0008)
-            .is_some_and(|number| matches!((number >> 5) & 0xffff, 93 | 94 | 139))
+/// Whether `code` ends in a system call that never returns: `exit`,
+/// `exit_group` or `rt_sigreturn`, whose number is loaded shortly before it,
+/// as a `_start` in assembly has it.
+fn exits(machine: u16, code: &[u8]) -> bool {
+    let unified = |number: u32| matches!(number, 93 | 94 | 139);
+    match machine {
+        // `mov x8, #93`, then `svc`.
+        EM_AARCH64 => {
+            let mut words = code.rchunks_exact(4).map(|word| u32::from_le_bytes([word[0], word[1], word[2], word[3]]));
+            words.next().is_some_and(|last| last & 0xffe0_001f == 0xd400_0001)
+                && (words.take(8))
+                    .find(|word| word & 0x7fe0_001f == 0x5280_0008)
+                    .is_some_and(|number| unified((number >> 5) & 0xffff))
+        }
+        // `li a7, 93` (compressed for small numbers), then `ecall`.
+        EM_RISCV => {
+            let mut before = code;
+            let mut previous = || {
+                let (instruction, length) = riscv_last(before)?;
+                before = &before[..before.len() - length];
+                Some(instruction)
+            };
+            previous() == Some(ECALL)
+                && std::iter::from_fn(previous)
+                    .take(8)
+                    .find(|&i| i & 0xf_ffff == 0x893 || i < 0x1_0000 && i & 0xef83 == 0x4881)
+                    .is_some_and(|number| number >= 0x1_0000 && unified(number >> 20))
+        }
+        // `mov $60, %eax` or `mov $60, %rax`, then `syscall`.
+        EM_X86_64 => {
+            let Some(before) = code.strip_suffix(&[0x0f, 0x05]) else { return false };
+            let number = (before.windows(5).rev().take(32))
+                .find(|mov| mov[0] == 0xb8 || mov[0] == 0xc0 && mov[2..] == [0; 3])
+                .and_then(|mov| word(mov, 1).map(u32::from_le_bytes));
+            matches!(number, Some(60 | 231 | 15))
+        }
+        _ => false,
+    }
 }
 
 /// What x86-64 `code` ends in. Filler after code counts as an end.
@@ -65,9 +94,9 @@ fn x86_64(code: &[u8]) -> Flow {
                 | [.., 0x0f, 0x1f, 0x80, 0, 0, 0, 0]
                 | [.., 0x0f, 0x1f, 0x84, 0, 0, 0, 0, 0]
         );
-    // RET, IRET, HLT; UD2, SYSRET, SYSCALL, SYSENTER; INT; UD1; JMP.
+    // RET, IRET, HLT; UD2, SYSRET; INT; UD1; JMP.
     let stops = matches!(code, [.., 0xc3 | 0xcb | 0xcf | 0xf4])
-        || matches!(code, [.., 0x0f, 0x0b | 0x07 | 0x05 | 0x34] | [.., 0xcd | 0xeb, _])
+        || matches!(code, [.., 0x0f, 0x0b | 0x07] | [.., 0xcd | 0xeb, _])
         || matches!(code, [.., 0xc2 | 0xca, _, _] | [.., 0x0f, 0xb9 | 0xff, _] | [.., 0xe9, _, _, _, _]);
     if filler || stops {
         return Flow::Stops;
@@ -86,37 +115,46 @@ fn x86_64(code: &[u8]) -> Flow {
     match indirect {
         Some(4 | 5) => Flow::Stops,
         Some(_) => Flow::Calls,
-        None if matches!(code, [.., 0xe8, _, _, _, _]) => Flow::Calls,
+        // CALL; SYSCALL, SYSENTER.
+        None if matches!(code, [.., 0xe8, _, _, _, _] | [.., 0x0f, 0x05 | 0x34]) => Flow::Calls,
         None => Flow::Continues,
     }
 }
 
-/// What RISC-V `code` ends in. Filler after code counts as an end.
-fn riscv(code: &[u8]) -> Flow {
-    if let Some(&last) = code.last_chunk::<4>() {
-        let instruction = u32::from_le_bytes(last);
-        let link = (instruction >> 7) & 0x1f;
-        match instruction & 0x7f {
-            // JAL and JALR.
-            0x6f | 0x67 if link != 0 => return Flow::Calls,
-            0x6f | 0x67 => return Flow::Stops,
-            // ECALL, EBREAK and the returns from traps; NOP.
-            0x73 if instruction & 0x000f_ff80 == 0 => return Flow::Stops,
-            0x13 if instruction == 0x13 => return Flow::Stops,
-            _ => {}
-        }
+const ECALL: u32 = 0x73;
+
+/// The last instruction of RISC-V `code`, and its length. Only the first half
+/// of a 32-bit instruction must have its low bits set, so a run of halves
+/// with them set starts at an instruction.
+fn riscv_last(code: &[u8]) -> Option<(u32, usize)> {
+    let mut halves = code.rchunks_exact(2).map(|half| u16::from_le_bytes([half[0], half[1]]));
+    let last = u32::from(halves.next()?);
+    match halves.clone().take_while(|half| half & 3 == 3).count() % 2 {
+        0 => Some((last, 2)),
+        _ => halves.next().map(|first| (last << 16 | u32::from(first), 4)),
     }
-    let Some(&last) = code.last_chunk::<2>() else { return Flow::Stops };
-    let instruction = u16::from_le_bytes(last);
+}
+
+/// What RISC-V `code` ends in, before any NOPs that fill up to its end.
+fn riscv(mut code: &[u8]) -> Flow {
+    let instruction = loop {
+        match riscv_last(code) {
+            Some((1 | 0x13, length)) => code = &code[..code.len() - length],
+            Some((instruction, _)) => break instruction,
+            None => return Flow::Continues,
+        }
+    };
     match instruction {
-        // C.UNIMP, C.NOP.
-        0 | 1 => Flow::Stops,
-        // C.J.
-        _ if instruction & 0xe003 == 0xa001 => Flow::Stops,
-        // C.JR, then C.EBREAK and C.JALR.
-        _ if instruction & 0xf07f == 0x8002 && instruction != 0x8002 => Flow::Stops,
-        0x9002 => Flow::Stops,
-        _ if instruction & 0xf07f == 0x9002 => Flow::Calls,
+        // EBREAK; URET, SRET, MRET, MNRET, DRET; UNIMP.
+        0x0010_0073 | 0x0020_0073 | 0x1020_0073 | 0x3020_0073 | 0x7020_0073 | 0x7b20_0073 | 0xc000_1073 => Flow::Stops,
+        // JAL and JALR.
+        _ if matches!(instruction & 0xfff, 0x6f | 0x67) => Flow::Stops,
+        _ if instruction == ECALL || matches!(instruction & 0x7f, 0x6f | 0x67) => Flow::Calls,
+        // C.UNIMP, C.EBREAK; C.J; C.JR, then C.JALR.
+        0 | 0x9002 => Flow::Stops,
+        _ if instruction & 0xffff_e003 == 0xa001 => Flow::Stops,
+        _ if instruction & 0xffff_f07f == 0x8002 && instruction != 0x8002 => Flow::Stops,
+        _ if instruction & 0xffff_f07f == 0x9002 => Flow::Calls,
         _ => Flow::Continues,
     }
 }
@@ -125,10 +163,10 @@ fn riscv(code: &[u8]) -> Flow {
 fn flow(machine: u16, code: &[u8]) -> Flow {
     match machine {
         // Data, or what is not used.
-        _ if code.ends_with(&[0; 8]) => Flow::Stops,
+        _ if code.ends_with(&[0; 8]) || code.iter().all(|&byte| byte == 0) => Flow::Stops,
+        _ if exits(machine, code) => Flow::Stops,
         EM_X86_64 => x86_64(code),
         EM_RISCV => riscv(code),
-        _ if exits(code) => Flow::Stops,
         _ => code.last_chunk::<4>().map_or(Flow::Stops, |&last| aarch64(u32::from_le_bytes(last))),
     }
 }
@@ -142,7 +180,11 @@ pub fn known(machine: u16) -> bool {
 /// surely runs on: no call, whose return is in doubt, and no filler.
 pub fn surely(machine: u16, code: &[u8]) -> bool {
     const NOP: [u8; 4] = 0xd503_201f_u32.to_le_bytes();
-    let filler = machine == EM_AARCH64 && code.ends_with(&NOP);
+    let filler = match machine {
+        EM_AARCH64 => code.ends_with(&NOP),
+        EM_RISCV => matches!(riscv_last(code), Some((1 | 0x13, _))),
+        _ => false,
+    };
     known(machine) && !code.is_empty() && !filler && flow(machine, code) == Flow::Continues
 }
 
@@ -218,31 +260,20 @@ fn ends(data: &[u8], headers: &[[u8; 64]], index: usize, size: u64, flow: Flow) 
 
 #[cfg(test)]
 mod tests {
-    use super::{Flow, aarch64, exits, riscv, surely, x86_64};
-    use bald_elf_types::EM_AARCH64;
+    use super::{Flow, aarch64, exits, flow, riscv, surely, x86_64};
+    use bald_elf_types::{EM_AARCH64, EM_RISCV, EM_X86_64};
 
     #[test]
     fn instructions_that_end_code_are_known() {
-        for (instruction, expected) in [
-            (0x1400_0000, Flow::Stops),     // b
-            (0xd65f_03c0, Flow::Stops),     // ret
-            (0xd61f_0200, Flow::Stops),     // br x16
-            (0xd65f_0bff, Flow::Stops),     // retaa
-            (0xd71f_0a11, Flow::Stops),     // braa x16, x17
-            (0xd69f_03e0, Flow::Stops),     // eret
-            (0xd420_0020, Flow::Stops),     // brk #1
-            (0x0000_0000, Flow::Stops),     // udf #0
-            (0x9400_0000, Flow::Calls),     // bl
-            (0xd63f_0100, Flow::Calls),     // blr x8
-            (0xd73f_0a11, Flow::Calls),     // blraa x16, x17
-            (0xd400_0001, Flow::Calls),     // svc #0
-            (0x5400_0000, Flow::Continues), // b.eq
-            (0xb400_0000, Flow::Continues), // cbz x0
-            (0x5280_0500, Flow::Continues), // mov w0, #40
-            (0xd503_201f, Flow::Continues), // nop
-        ] {
-            assert_eq!(aarch64(instruction), expected, "{instruction:#x}");
-        }
+        let all =
+            |expected, words: &[u32]| words.iter().for_each(|&word| assert_eq!(aarch64(word), expected, "{word:#x}"));
+        // b, ret, br x16, retaa; braa x16, x17, eret, brk #1, udf #0.
+        all(Flow::Stops, &[0x1400_0000, 0xd65f_03c0, 0xd61f_0200, 0xd65f_0bff]);
+        all(Flow::Stops, &[0xd71f_0a11, 0xd69f_03e0, 0xd420_0020, 0]);
+        // bl, blr x8, blraa x16, x17, svc #0.
+        all(Flow::Calls, &[0x9400_0000, 0xd63f_0100, 0xd73f_0a11, 0xd400_0001]);
+        // b.eq, cbz x0, mov w0, #40, nop.
+        all(Flow::Continues, &[0x5400_0000, 0xb400_0000, 0x5280_0500, 0xd503_201f]);
         let surely = |word: u32| surely(EM_AARCH64, &word.to_le_bytes());
         assert!(!surely(0xd503_201f) && surely(0x5280_0500));
     }
@@ -253,11 +284,22 @@ mod tests {
         const SVC: u32 = 0xd400_0001;
         // mov w0, #0; mov x8, #93, mov w8, #94, mov x8, #64 (`write`).
         const ZERO: u32 = 0x5280_0000;
-        assert!(exits(&code(&[0xd280_0ba8, SVC])));
-        assert!(exits(&code(&[0x5280_0bc8, ZERO, SVC])));
-        assert!(!exits(&code(&[0xd280_0ba8, SVC, 0xd280_0808, SVC])));
-        assert!(!exits(&code(&[0xd280_0ba8, ZERO])));
-        assert!(!exits(&code(&[SVC])));
+        assert!(exits(EM_AARCH64, &code(&[0xd280_0ba8, SVC])));
+        assert!(exits(EM_AARCH64, &code(&[0x5280_0bc8, ZERO, SVC])));
+        assert!(!exits(EM_AARCH64, &code(&[0xd280_0ba8, SVC, 0xd280_0808, SVC])));
+        assert!(!exits(EM_AARCH64, &code(&[0xd280_0ba8, ZERO])));
+        assert!(!exits(EM_AARCH64, &code(&[SVC])));
+        // li a7, 93; li a7, 64; c.li a7, 1; li a0, 0; ecall.
+        let ends = |words: &[u32]| flow(EM_RISCV, &code(words)) == Flow::Stops;
+        assert!(ends(&[0x05d0_0893, 0x513, 0x73]));
+        assert!(!ends(&[0x0400_0893, 0x513, 0x73]));
+        assert!(!ends(&[0x05d0_0893, 0x73, 0x0001_4885, 0x73]));
+        assert!(!ends(&[0x73]));
+        for (number, expected) in [(60, Flow::Stops), (231, Flow::Stops), (186, Flow::Calls)] {
+            // mov $N, %eax; xor %edi, %edi; syscall, then mov $N, %rax; syscall.
+            assert_eq!(flow(EM_X86_64, &[0xb8, number, 0, 0, 0, 0x31, 0xff, 0x0f, 5]), expected);
+            assert_eq!(flow(EM_X86_64, &[0x48, 0xc7, 0xc0, number, 0, 0, 0, 0x0f, 5]), expected);
+        }
     }
 
     #[test]
@@ -288,17 +330,25 @@ mod tests {
     #[test]
     fn the_last_bytes_of_riscv_code_are_known() {
         for (code, expected) in [
-            (&[0x82, 0x80][..], Flow::Stops),          // ret
-            (&[0x67, 0x80, 0, 0], Flow::Stops),        // jalr x0, ra
-            (&[0x6f, 0, 0, 0], Flow::Stops),           // j .
-            (&[0x01, 0xa0], Flow::Stops),              // c.j .
-            (&[0x02, 0x90], Flow::Stops),              // c.ebreak
-            (&[0x73, 0, 0, 0], Flow::Stops),           // ecall
-            (&[0x13, 0, 0, 0], Flow::Stops),           // nop
-            (&[0xe7, 0x80, 0, 0], Flow::Calls),        // jalr ra
-            (&[0x82, 0x97], Flow::Calls),              // c.jalr a5
-            (&[0x15, 0x05], Flow::Continues),          // c.addi a0, 5
-            (&[0x3b, 0x05, 0xa5, 0], Flow::Continues), // addw a0, a0, a0
+            (&[0x82, 0x80][..], Flow::Stops),                     // ret
+            (&[0x67, 0x80, 0, 0], Flow::Stops),                   // jalr x0, ra
+            (&[0x6f, 0, 0, 0], Flow::Stops),                      // j .
+            (&[0x01, 0xa0], Flow::Stops),                         // c.j .
+            (&[0x02, 0x90], Flow::Stops),                         // c.ebreak
+            (&[0x73, 0, 0x20, 0x30], Flow::Stops),                // mret
+            (&[0x73, 0x10, 0, 0xc0], Flow::Stops),                // unimp
+            (&[0x82, 0x80, 1, 0, 0x13, 0, 0, 0], Flow::Stops),    // ret; c.nop; nop
+            (&[0x15, 0x05, 1, 0], Flow::Continues),               // c.addi a0, 5; c.nop
+            (&[0x73, 0, 0, 0], Flow::Calls),                      // ecall
+            (&[0x73, 0, 0x50, 0x10], Flow::Continues),            // wfi
+            (&[0x13, 0x05, 0, 0], Flow::Continues),               // li a0, 0
+            (&[0x83, 0x45, 1, 0], Flow::Continues),               // lbu a1, 0(sp)
+            (&[0x37, 0x05, 1, 0], Flow::Continues),               // lui a0, 16
+            (&[0x93, 0x05, 0xf3, 0xff, 0x82, 0x80], Flow::Stops), // addi a1, t1, -1; ret
+            (&[0xe7, 0x80, 0, 0], Flow::Calls),                   // jalr ra
+            (&[0x82, 0x97], Flow::Calls),                         // c.jalr a5
+            (&[0x15, 0x05], Flow::Continues),                     // c.addi a0, 5
+            (&[0x3b, 0x05, 0xa5, 0], Flow::Continues),            // addw a0, a0, a0
         ] {
             assert_eq!(riscv(code), expected, "{code:x?}");
         }

@@ -139,8 +139,16 @@ fn code_that_runs_on_stays_next_to_what_it_runs_into() {
             "add $9, %eax;".repeat(tail),
         )
     };
-    let (small, long_head, long_tail) = (split(1, 1), split(40, 1), split(1, 40));
-    for link in [&[][..], &["-Wl,--no-eh-frame-hdr"]] {
+    // `gettid` returns too.
+    let gettid = |head, tail| {
+        let last = "mov %eax, %r8d; mov $186, %eax; syscall\\n.section .text.back,\\\"ax\\\"\\nmov %r8d, %eax\\n\\\n";
+        split(head, tail)
+            .replace("             .section .text.rest", &format!("{last}             .section .text.rest"))
+    };
+    let edits = |code: &dyn Fn(usize, usize) -> String| (code(1, 1), code(40, 1), code(1, 40));
+    for (link, (small, long_head, long_tail)) in
+        [(&[][..], edits(&split)), (&["-Wl,--no-eh-frame-hdr"], edits(&split)), (&[], edits(&gettid))]
+    {
         compare(
             (&["-O1"], link),
             &[("main.c", MAIN), ("g.c", &small), ("f.c", "int f(int x) { return x; }")],

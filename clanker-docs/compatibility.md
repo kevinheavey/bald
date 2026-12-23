@@ -916,8 +916,9 @@ compiler output; name such a table as a C identifier, or link with
 
 Assembly may split code over sections and run on from one into the next.
 The section's last bytes show it on AArch64, x86-64 and RISC-V: not a branch,
-a trap, filler, eight zeros, or a call that ends a function with a size (on AArch64 also not
-an `exit` system call). No compiled code, nor any in glibc, musl, libstdc++ or
+a trap, filler (on RISC-V after another end), eight zeros, an `exit` system
+call, or a call that ends a function with a size. Other system calls return.
+No compiled code, nor any in glibc, musl, libstdc++ or
 libgcc, is taken for it; nine of OpenSSL's x86-64 objects, with tables at the
 end of `.text`, are, which costs only speed. x86-64 instructions cannot be read
 backwards: one in 30 has an operand that looks like an end, and code that runs
