@@ -1056,12 +1056,20 @@ dependencies = [
  "bald-args-pe-values",
  "bald-args-spelling",
  "bald-args-state",
+ "bald-args-z-switches",
  "bald-elf-types",
  "bald-error",
  "bald-input-script",
  "bald-layout-control",
  "bald-lto-control",
  "twox-hash",
+]
+
+[[package]]
+name = "bald-args-z-switches"
+version = "1.0.0"
+dependencies = [
+ "bald-args-state",
 ]
 
 [[package]]

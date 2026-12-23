@@ -474,12 +474,6 @@ On the same four logical CPUs the revised suite took 69 seconds with
 Retaining an earlier error and changing the fallback limit to 21 failed
 the saved-operand and numeric-limit assertions respectively.
 
-Keep the report-value scan after the fixed `-z` keywords. An earlier
-scan made CBMC run out of memory on `lld_z_pair_transition` in Actions
-run 49594129141. Moving the match arm left the proof and unwind bounds
-unchanged. The five argument-value proofs took 111 and 122 seconds in
-two local runs, with peak memory near 2.5 GiB.
-
 Fail on backtrace formatting in the trace-file operand proof and
 the two argument-value transition proofs. On four logical CPUs with
 TCMalloc, parse-a took 230 seconds instead of 244. The five argument-value

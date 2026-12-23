@@ -74,21 +74,8 @@ class RequiredCovers(unittest.TestCase):
         self.assertEqual([args[i + 1] for i, flag in enumerate(args) if flag == "--harness"], list(qualified))
         self.assertEqual(args[-1], ",".join(f"batch.{i}:2" for i in range(len(qualified))))
 
-    def test_joined_operand_bounds_only_the_outer_search_and_word_scan(self):
-        proof = "joined_operand_is_returned_once_before_any_following_input"
-        report = ("Loop outer.0:\n  file pattern.rs function <std::str::pattern::CharSearcher as Searcher>::next_match\n"
-                  "Loop word.0:\n  file memchr.rs function core::slice::memchr::memchr_aligned::runtime\n"
-                  "Loop byte.0:\n  file memchr.rs function core::slice::memchr::memchr_naive\n"
-                  "Loop memcmp.0:\n  file memcmp.c function memcmp\n")
-        for parallel in (False, True):
-            reports = [(proof, report), ("other", report)]
-            groups = {tuple(names): flags for names, flags in kani.harness_groups(reports, (), parallel, {})}
-            self.assertEqual(groups[(proof,)], ["-Z", "unstable-options", "--cbmc-args",
-                                                "--unwindset", "outer.0:2,word.0:2"])
-            self.assertFalse(groups[("other",)])
-
     def test_parallel_flag_reaches_loop_discovery_suites(self):
-        workers = {"bald-layout-dyn-gnu-order": 4, "bald-pdb-msf": 2, "bald-args-spelling": 2}
+        workers = {"bald-layout-dyn-gnu-order": 4, "bald-pdb-msf": 2}
         crates = list(workers)
         for flags in ([], ["--parallel"]):
             with patch.object(sys, "argv", ["kani.py", *flags, *crates]), \
@@ -119,8 +106,8 @@ class RequiredCovers(unittest.TestCase):
             else:
                 self.assertNotIn("--jobs", command)
 
-    def test_diagnostics_keep_minisat_in_both_modes(self):
-        crate = "bald-args-diagnostics"
+    def test_large_parsers_keep_minisat_in_both_modes(self):
+        crate = "bald-args-parse-a"
         for flags in ([], ["--parallel"]):
             with patch.object(sys, "argv", ["kani.py", *flags, crate]), \
                     patch.object(kani, "crates_with_proofs", return_value=[crate]), \

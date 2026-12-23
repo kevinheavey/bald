@@ -34,8 +34,7 @@ pub fn redefined(
         }
     }
     for symbol in &resolution.script_symbols {
-        if let Some(value) = result.get_mut(&symbol.global)
-        {
+        if let Some(value) = result.get_mut(&symbol.global) {
             value.0 = symbol.sym_type;
         }
     }

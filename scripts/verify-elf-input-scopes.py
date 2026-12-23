@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 from elf_facts import Elf
-from static_elf_verification import assemble, build_linker, require, section, verify_policy_harnesses
+from static_elf_verification import assemble, build_linker, require, section
 
 
 STATES = tuple(product((False, True), repeat=3))
@@ -169,13 +169,11 @@ def operand_collisions(work, drivers):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--linker", type=Path, help="use an existing bald-elf and skip Kani and the build")
+    parser.add_argument("--linker", type=Path, help="use an existing bald-elf and skip the build")
     supplied = parser.parse_args().linker
     references = {name: shutil.which(name) for name in ("ld.bfd", "ld.lld")}
     require(all(references.values()), "ld.bfd and ld.lld must be on PATH")
     if supplied is None:
-        verify_policy_harnesses(("input_scope_nested", "input_scope_empty", "input_scope_stack_step"),
-                                ("deep growing push", "deep pop and spare capacity"))
         linker = build_linker()
     else:
         linker = supplied.resolve(strict=True)

@@ -111,6 +111,7 @@ bald-args-unresolved = { path = "crates/bald-args-unresolved", version = "23.0.0
 bald-args-targets = { path = "crates/bald-args-targets", version = "3.0.0" }
 bald-args-types = { path = "crates/bald-args-types", version = "33.0.0" }
 bald-args-values = { path = "crates/bald-args-values", version = "33.0.0" }
+bald-args-z-switches = { path = "crates/bald-args-z-switches", version = "1.0.0" }
 bald-arithmetic = { path = "crates/bald-arithmetic", version = "2.0.0" }
 bald-arm-a8 = { path = "crates/bald-arm-a8", version = "3.0.0" }
 bald-arm-attributes = { path = "crates/bald-arm-attributes", version = "17.0.0" }
