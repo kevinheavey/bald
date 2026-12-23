@@ -1050,7 +1050,7 @@ dependencies = [
 
 [[package]]
 name = "bald-cache-session-config"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-cache-metadata-types",
  "bald-input-cache-format",
@@ -2249,7 +2249,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-prepare"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "bald-input-cache-fingerprint",
  "bald-input-cache-records",
@@ -2272,7 +2272,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-refresh"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-types",
@@ -2809,7 +2809,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-section-classify"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -3447,7 +3447,7 @@ dependencies = [
 
 [[package]]
 name = "bald-llvm-wasm-metadata"
-version = "7.0.0"
+version = "7.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3892,7 +3892,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-renamed"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "bald-cache-output-identity",
  "bald-input-cache-io",
@@ -5157,7 +5157,7 @@ dependencies = [
 
 [[package]]
 name = "bald-section-hints"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
@@ -6003,6 +6003,7 @@ dependencies = [
  "bald-wasm-binary",
  "bald-wasm-dso",
  "bald-wasm-image-sections",
+ "bald-wasm-index-sections",
  "bald-wasm-memory-policy",
  "bald-wasm-memory-types",
  "bald-wasm-object",
@@ -6018,11 +6019,11 @@ name = "bald-wasm-image-sections"
 version = "4.0.0"
 dependencies = [
  "anyhow",
- "bald-binary-write",
  "bald-wasm-binary",
  "bald-wasm-compress",
  "bald-wasm-const-expr",
  "bald-wasm-got-module",
+ "bald-wasm-index-sections",
  "bald-wasm-memory-types",
  "bald-wasm-object",
  "bald-wasm-options",
@@ -6060,7 +6061,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-import-witness"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-input-name",
  "bald-wasm-object",
@@ -6190,6 +6191,17 @@ dependencies = [
  "bald-wasm-object",
  "bald-wasm-segments",
  "hashbrown 0.15.5",
+]
+
+[[package]]
+name = "bald-wasm-index-sections"
+version = "1.0.0"
+dependencies = [
+ "bald-binary-write",
+ "bald-wasm-binary",
+ "bald-wasm-memory-policy",
+ "bald-wasm-types",
+ "bald-wasm-value-types",
 ]
 
 [[package]]
@@ -6488,6 +6500,7 @@ dependencies = [
  "bald-par",
  "bald-wasm-binary",
  "bald-wasm-emit",
+ "bald-wasm-index-sections",
  "bald-wasm-metadata",
  "bald-wasm-object",
  "bald-wasm-options",
@@ -6761,7 +6774,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-replace-state"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "bald-ar",
  "bald-atomic-write",

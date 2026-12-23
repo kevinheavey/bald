@@ -1555,7 +1555,7 @@ dependencies = [
 
 [[package]]
 name = "bald-cache-session-config"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-cache-metadata-types",
  "bald-input-cache-format",
@@ -4498,7 +4498,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-refused"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "bald-elf-replace-notes",
 ]
@@ -6105,7 +6105,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-prepare"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "bald-address-domains",
  "bald-binary-read",
@@ -6132,7 +6132,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-refresh"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-types",
@@ -6909,7 +6909,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-section-classify"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -7856,7 +7856,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-bin-hinted"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-layout-merge-types",
@@ -8147,7 +8147,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-bin-section-order"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-input-types",
@@ -8837,7 +8837,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-dyn-scan-noload"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -9609,7 +9609,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-order"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -9846,7 +9846,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-replay"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-arithmetic",
@@ -10739,7 +10739,7 @@ dependencies = [
 
 [[package]]
 name = "bald-llvm-wasm-metadata"
-version = "7.0.0"
+version = "7.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -15824,7 +15824,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-renamed"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "bald-cache-output-identity",
  "bald-input-cache-io",
@@ -22324,7 +22324,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-section-names"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-input-types",
@@ -23235,7 +23235,7 @@ dependencies = [
 
 [[package]]
 name = "bald-section-hints"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
@@ -25479,7 +25479,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-import-witness"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-input-name",
  "bald-wasm-object",
@@ -26228,7 +26228,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-replace-state"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "bald-ar",
  "bald-atomic-write",
