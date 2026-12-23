@@ -356,6 +356,10 @@ def main() -> int:
     work = args.work.resolve()
     work.mkdir(parents=True, exist_ok=True)
     tools = checkers(work)
+    # Lean's own Clang has no headers.
+    lean = subprocess.check_output(['lean', '--print-prefix'], cwd=ROOT / 'verification', text=True).strip()
+    os.environ['PATH'] = os.pathsep.join(d for d in os.environ['PATH'].split(os.pathsep)
+                                         if Path(d).resolve() != Path(lean, 'bin').resolve())
     flavor = work / 'bin'
     flavor.mkdir(exist_ok=True)
     bald = flavor / 'ld64.lld'

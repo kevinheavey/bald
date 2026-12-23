@@ -45,13 +45,17 @@ The script ignores these:
 
 ## Results
 
-On 2026-12-23, 31 programs were linked each way on four cores in half an
-hour, and the debug build of Bald as `plain`, `icf` and `dead`. The checkers
-accepted all 220 files from Bald, and their reports agreed with LLD's wherever
-LLD's file was accepted too. The largest is the debug build of Bald (585 MiB from
-LLD, 490 MiB from Bald). It takes two minutes and 7 GiB of memory to check.
+On 2026-12-23, all 32 programs were linked each way on four cores, twice, in
+an hour each time. The second time used Bald at `b0bf5c92d1` and found nothing new.
+The checkers accepted all 224 files from Bald, and their reports agreed with
+LLD's wherever LLD's file was accepted too. The largest is the debug build of
+Bald (585 MiB from LLD, 490 MiB from Bald). It takes two minutes and 7 GiB of
+memory to check.
 
-What the runs found before that:
+On the same day 23 of the programs ran on a Mac in every variant but `all-load`
+and `eh-frame`, in ten minutes. Each printed the same whichever linker made it.
+
+What the runs found:
 
 - **Bald:** a function folded by `--icf` kept its own frame in `__eh_frame`,
   so one address had two frames that could name different exception tables. ninja
