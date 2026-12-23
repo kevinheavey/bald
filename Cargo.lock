@@ -23233,9 +23233,7 @@ dependencies = [
 name = "bald-resolve-walk"
 version = "1.0.0"
 dependencies = [
- "anyhow",
  "bald-args-diagnostics",
- "bald-elf-error-policy",
  "bald-elf-types",
  "bald-input-types",
  "bald-resolve-binding",

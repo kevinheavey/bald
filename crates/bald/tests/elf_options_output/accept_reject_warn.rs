@@ -415,6 +415,27 @@ fn noinhibit_exec_writes_the_output_past_an_incompatible_input() {
     }
 }
 
+/// Name shards resolve in parallel; the duplicates they find under
+/// `--noinhibit-exec` are still reported in one order.
+#[test]
+fn noinhibit_exec_reports_duplicates_in_the_same_order_every_time() {
+    let dir = scratch_dir();
+    assemble(&dir, "s", START_STACK);
+    let source: String = (0..200).map(|i| format!(".globl d{i:03}\nd{i:03}: nop\n")).collect();
+    assemble(&dir, "a", &source);
+    assemble(&dir, "b", &source);
+    for flavor in ["ld", "ld.lld"] {
+        for _ in 0..8 {
+            let out = link(&dir, flavor, &["--threads=4", "s.o", "a.o", "b.o", "--noinhibit-exec", "-o", "out"]);
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert!(out.status.success(), "{flavor}: {err}");
+            let names: Vec<&str> = err.lines().filter_map(|line| line.split("duplicate symbol: ").nth(1)).collect();
+            assert_eq!(names.len(), 200, "{flavor}: {err}");
+            assert!(names.is_sorted(), "{flavor}: {names:?}");
+        }
+    }
+}
+
 /// GNU ld's `--no-warn-mismatch` ("Normally ld will give an error if you try to
 /// link together input files that are mismatched for some reason, perhaps
 /// because they have been compiled for different processors ... This option

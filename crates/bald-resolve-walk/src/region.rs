@@ -139,7 +139,6 @@ pub struct Clashes<'a, 'link> {
     pub shard: usize,
     pub real_bindings: &'a FxHashMap<Vec<u8>, bool>,
     pub demangle: bool,
-    pub warnings: Option<&'a bald_args_diagnostics::Diagnostics>,
     pub unique_sources: Option<FxHashMap<&'link [u8], &'link str>>,
     pub errors: Vec<bald_args_diagnostics::ResolveError>,
 }
@@ -180,14 +179,8 @@ impl<'link> Report<'link> for Clashes<'_, 'link> {
             prev,
             obj.name
         );
-        if self.warnings.is_some() {
-            let _ = bald_elf_error_policy::report(self.warnings, lld_duplicates, anyhow::Error::msg(report));
-        } else {
-            self.errors.push(bald_args_diagnostics::ResolveError::new(
-                bald_args_diagnostics::ResolveErrorKind::Duplicate,
-                report,
-            ));
-        }
+        self.errors
+            .push(bald_args_diagnostics::ResolveError::new(bald_args_diagnostics::ResolveErrorKind::Duplicate, report));
     }
 }
 
