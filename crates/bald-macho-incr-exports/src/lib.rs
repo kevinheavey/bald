@@ -524,6 +524,30 @@ pub fn hidden_export(
     )
 }
 
+/// An `-alias` name a changed object defines, or refers to with no record of
+/// it: the record drops an alias when its target's object is patched, so a
+/// patch would miss the duplicate, or bind the reference to a library's name.
+pub fn unrecorded_alias<'a>(
+    aliases: &'a [(String, String)],
+    state: &StateView<'_>,
+    objects: &[bald_macho_input::MachoObject<'_>],
+) -> Option<&'a str> {
+    let aliases: FxHashSet<&str> = aliases.iter().map(|(_, alias)| alias.as_str()).collect();
+    if aliases.is_empty() {
+        return None;
+    }
+    objects.iter().flat_map(|object| object.symbols.iter().map(move |symbol| (object, symbol))).find_map(
+        |(object, symbol)| {
+            if symbol.is_stab() || !symbol.is_ext() {
+                return None;
+            }
+            let &alias = aliases.get(std::str::from_utf8(object.sym_name(symbol)).ok()?)?;
+            let defined = symbol.is_defined_sect() || symbol.is_absolute() || symbol.is_common();
+            (defined || state.global(alias).is_none()).then_some(alias)
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests;
 
