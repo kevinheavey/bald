@@ -63,7 +63,7 @@ bald-arena-stock = { path = "crates/bald-arena-stock", version = "3.0.0" }
 bald-args = { path = "crates/bald-args", version = "5.0.0" }
 bald-args-brackets = { path = "crates/bald-args-brackets", version = "2.3.0" }
 bald-args-build-elf = { path = "crates/bald-args-build-elf", version = "36.0.0" }
-bald-args-build-id = { path = "crates/bald-args-build-id", version = "25.0.0" }
+bald-args-build-id = { path = "crates/bald-args-build-id", version = "25.1.0" }
 bald-args-common = { path = "crates/bald-args-common", version = "3.0.0" }
 bald-args-defsym-lex = { path = "crates/bald-args-defsym-lex", version = "13.0.0" }
 bald-args-defsym-order = { path = "crates/bald-args-defsym-order", version = "35.0.0" }
@@ -527,7 +527,7 @@ bald-input-shared-digests = { path = "crates/bald-input-shared-digests", version
 bald-input-rank = { path = "crates/bald-input-rank", version = "20.0.0" }
 bald-input-relocations = { path = "crates/bald-input-relocations", version = "15.0.0" }
 bald-input-scan = { path = "crates/bald-input-scan", version = "19.0.0" }
-bald-input-script = { path = "crates/bald-input-script", version = "16.0.0" }
+bald-input-script = { path = "crates/bald-input-script", version = "16.1.0" }
 bald-input-script-depth = { path = "crates/bald-input-script-depth", version = "1.0.0" }
 bald-input-section-classify = { path = "crates/bald-input-section-classify", version = "10.0.0" }
 bald-input-selection = { path = "crates/bald-input-selection", version = "2.1.0" }
