@@ -370,6 +370,7 @@ pub(super) fn assign(
                 headers_addr: laid.segments.iter().find(|s| s.offset == 0 && s.filesz >= headers).map(|s| s.vaddr),
                 adjusted_phnum: Some(phnum + unused_phdrs),
                 unused_phdrs,
+                order: None,
                 segments: laid.segments,
                 vaddr: laid.image_end,
                 file_data_end: off,

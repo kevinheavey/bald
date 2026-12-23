@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-layout-shared-pages.workspace = true
 bald-layout-insert-contract.workspace = true
 bald-layout-insert-projection.workspace = true
 bald-layout-script-empty.workspace = true

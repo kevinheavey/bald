@@ -7362,6 +7362,7 @@ dependencies = [
  "bald-layout-script-types",
  "bald-layout-section-init",
  "bald-layout-segments",
+ "bald-layout-shared-pages",
  "bald-layout-unloaded",
  "bald-output-patch",
  "bald-output-section-bits",
@@ -10191,6 +10192,21 @@ dependencies = [
  "bald-reloc-scan",
  "bald-resolve-types",
  "bald-undefined-references",
+]
+
+[[package]]
+name = "bald-layout-shared-pages"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-address-domains",
+ "bald-args-diagnostics",
+ "bald-arithmetic",
+ "bald-elf-types",
+ "bald-error",
+ "bald-layout-merge-types",
+ "bald-layout-placement",
+ "bald-test-support-output-section",
 ]
 
 [[package]]

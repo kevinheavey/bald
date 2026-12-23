@@ -915,6 +915,16 @@ move a function the code before it runs on into. Elsewhere the end of code
 cannot be read backwards: there, `--no-incremental` keeps such code
 together.
 
+Sections placed by `-Ttext`, `-Tdata`, `--section-start` and the like may
+share a page, which has one mapping only. Where one LOAD would map over the
+other, they become one LOAD with the permissions of both, in GNU and LLD mode
+alike, and so do the other LOADs that share a page. The section table is then
+in the order of the addresses where another section stood between them, and the
+RELRO region is left out if it shares a page with other sections. A LOAD that
+becomes writable and executable is warned of: a page of distance avoids it, or
+a smaller `-z max-page-size` (AArch64's default is 64 KiB). Sections that
+overlap are refused, as are bytes placed over the ELF and program headers.
+
 Slots and the room for patches may not fit a linker script's memory regions,
 assertions and addresses, nor those of `-Ttext`, `-Tdata`, `--section-start`
 and the like. Where the layout with room fails, the link lays the image out
