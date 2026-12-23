@@ -167,6 +167,18 @@ pub fn type_mismatch(objects: &[Object<'_>], what: &str, a: Ref, b: Ref) -> anyh
     })
 }
 
+/// The undefined symbol `r` of `refs` has another type than the first
+/// reference to its name, which chose the import.
+#[cold]
+pub fn import_mismatch(objects: &[Object<'_>], what: &str, refs: &[Ref], r: Ref) -> anyhow::Error {
+    let symbol = |r: Ref| &objects[r.0].symbols[r.1];
+    let same = |&other: &Ref| {
+        let other = symbol(other);
+        other.undefined() && other.kind == symbol(r).kind && other.name == symbol(r).name
+    };
+    type_mismatch(objects, what, refs.iter().copied().find(same).unwrap_or(r), r)
+}
+
 /// Where wasm-ld meets symbol `r`, as a key that orders symbols across
 /// objects: by the objects finished by then (see [`Object::suspensions`]),
 /// the outermost parse first, then symbol order.

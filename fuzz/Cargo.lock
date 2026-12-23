@@ -7268,6 +7268,7 @@ dependencies = [
  "bald-wasm-import-names",
  "bald-wasm-instructions",
  "bald-wasm-object",
+ "bald-wasm-resolution",
  "bald-wasm-types",
  "bald-wasm-value-types",
  "hashbrown 0.15.5",

@@ -137,6 +137,55 @@ fn a_kind_mismatch_names_both_inputs() {
     }
 }
 
+/// Assembles `body` as function `name`, which declares linker symbols its own way.
+fn uses(dir: &Path, name: &str, declarations: &str, body: &str) -> PathBuf {
+    let source = format!(
+        "{declarations}\n.globl {name}\n.section .text.{name},\"\",@\n{name}:\n.functype {name} () -> ()\n{body}\nend_function\n"
+    );
+    let path = write_fixture(dir.join(format!("{name}.s")), source);
+    let object = dir.join(format!("{name}.o"));
+    Command::new("clang")
+        .args(["--target=wasm32-unknown-unknown", "-mreference-types", "-c"])
+        .input_output(&path, &object)
+        .checked_output();
+    object
+}
+
+/// An input that declares a linker-made symbol wrongly, or two that import
+/// one name with different types, were not named.
+#[test]
+fn conflicting_import_declarations_name_their_inputs() {
+    let Some(t) = setup_with_ar() else { return };
+    let dir = t.path();
+    let read =
+        |name, declarations: &str, symbol: &str| uses(dir, name, declarations, &format!("global.get {symbol}\ndrop"));
+    let start = compile(dir, "start", "void _start(void) {}", &[]);
+    let args = ["--no-gc-sections", "--allow-undefined"];
+    let constant = read("constant", ".globaltype __stack_pointer, i32, immutable", "__stack_pointer");
+    assert_mentions(&refused(dir, &args, &[&start, &constant]), &["constant.o: stack pointer must be mutable"]);
+    let wide = read("wide", ".globaltype __stack_pointer, i64", "__stack_pointer");
+    assert_mentions(&refused(dir, &args, &[&start, &wide]), &["wide.o: invalid __stack_pointer type"]);
+    let data = compile(dir, "data", "extern int __stack_pointer; int f(void) { return __stack_pointer; }", &[]);
+    assert_mentions(&refused(dir, &args, &[&start, &data]), &["data.o: symbol kind mismatch for __stack_pointer"]);
+    let call = compile(dir, "call", "void __wasm_call_ctors(int); void f(void) { __wasm_call_ctors(1); }", &[]);
+    assert_mentions(&refused(dir, &args, &[&start, &call]), &["call.o: invalid __wasm_call_ctors signature"]);
+
+    let global = |name, ty: &str| {
+        let import = ".import_module shared, m\n.import_name shared, n";
+        read(name, &format!(".globaltype shared, {ty}\n{import}"), "shared")
+    };
+    let inputs = [&start, &global("narrow_global", "i32"), &global("wide_global", "i64")];
+    let expected = "global import type mismatch for shared\n>>> defined as var i32 in narrow_global.o\n\
+                    >>> defined as var i64 in wide_global.o";
+    assert_mentions(&refused(dir, &args, &inputs), &[expected]);
+    let table =
+        |name, ty: &str| uses(dir, name, &format!(".tabletype shared, {ty}"), "i32.const 0\ntable.get shared\ndrop");
+    let inputs = [&start, &table("function_table", "funcref"), &table("extern_table", "externref")];
+    let expected = "table import type mismatch for shared\n>>> defined in function_table.o\n\
+                    >>> defined in extern_table.o";
+    assert_mentions(&refused(dir, &args, &inputs), &[expected]);
+}
+
 /// Like wasm-ld, one failed link names every missing input or library.
 #[test]
 fn every_missing_input_is_reported_up_to_the_limit() {

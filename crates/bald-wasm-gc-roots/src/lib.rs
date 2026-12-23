@@ -95,7 +95,8 @@ pub fn prepare<'ctx, 'a>(
             if synthesized && let Some(&(oi, si)) = defs.get(name) {
                 ensure!(
                     objects[oi].symbols[si].kind == kind,
-                    "symbol type mismatch: {name} (input definition conflicts with <internal>)"
+                    "{}: symbol type mismatch: {name} (input definition conflicts with <internal>)",
+                    member(&objects[oi].name)
                 );
             }
         }
@@ -212,7 +213,7 @@ pub fn prepare<'ctx, 'a>(
                 if target.kind != 1 {
                     return Err(kind_mismatch(&objects, (i, si), (oi, ti)));
                 }
-                ensure!(!target.undefined(), "symbol kind mismatch for {}", s.name);
+                ensure!(!target.undefined(), "{}: symbol kind mismatch for {}", member(o.origin(s.name)), s.name);
             }
             if !s.local() && s.name == "__wasm_call_ctors" {
                 if !(s.undefined() || s.weak() || opts.allow_multiple_definition) {
