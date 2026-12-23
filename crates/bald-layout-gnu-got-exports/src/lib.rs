@@ -174,7 +174,12 @@ pub fn drop_unneeded_exports(
             keep
         });
     }
-    drop_unreferenced_hidden_versions(resolution, (dsos, needed, kept.as_ref()), (exports, library_exports), explicit_ver);
+    drop_unreferenced_hidden_versions(
+        resolution,
+        (dsos, needed, kept.as_ref()),
+        (exports, library_exports),
+        explicit_ver,
+    );
     if script.is_some() || !resolution.start_stop_defined.is_empty() || !resolution.original_script_defs.is_empty() {
         let libraries = kept.map_or_else(|| dsos.iter().chain(&needed.libraries).collect(), |kept| kept.libraries());
         bald_layout_dyn_common::export_versions::finish(

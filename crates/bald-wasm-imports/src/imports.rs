@@ -8,7 +8,8 @@ use bald_wasm_dso::dso::ExportType;
 use bald_wasm_got_module::GotModule;
 use bald_wasm_import_names::synthetic::synthetic_global;
 use bald_wasm_import_names::{
-    check_tls_signature, import_names_from_libraries, reached_absolutely, signature_conflicts, spelling, undefined_function_traits,
+    check_tls_signature, import_names_from_libraries, reached_absolutely, signature_conflicts, spelling,
+    undefined_function_traits,
 };
 use bald_wasm_metadata::metadata::display_name;
 use bald_wasm_object::object::Object;
@@ -589,8 +590,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     // Without PIC, only a library's symbols, or every undefined one with
     // import-dynamic, get addresses from the loader; the module gives any
     // other imported function a table slot of its own.
-    let from_loader =
-        |name: &str| opts.import_dynamic() || shared_definitions.contains_key(output_name(opts, name));
+    let from_loader = |name: &str| opts.import_dynamic() || shared_definitions.contains_key(output_name(opts, name));
     // As in wasm-ld, neither PIC output nor a symbol whose address the
     // loader supplies admits an absolute table index or memory address in a
     // live chunk, in code or in data.
@@ -951,8 +951,14 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     }
     if imports.len() > 1
         && (imports.len() != imports_before_weak || objects.iter().any(|object| !object.symbol_ranks.is_empty()))
-        && let Some(map) =
-            bald_wasm_import_names::function_order::reorder(opts, objects, active, &import_names, &mut imports, &symbols)
+        && let Some(map) = bald_wasm_import_names::function_order::reorder(
+            opts,
+            objects,
+            active,
+            &import_names,
+            &mut imports,
+            &symbols,
+        )
     {
         values.renumber(symbols.iter().filter(|r| objects[r.0].symbols[r.1].kind == 0), &map);
     }

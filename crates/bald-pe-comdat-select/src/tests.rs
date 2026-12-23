@@ -108,10 +108,8 @@ fn any_duplicates_still_allow_later_largest_promotion() {
             (vec![(any, 1), (largest, 2), (any, 3)], 2),
             (vec![(largest, 4), (any, 2), (any, 3)], 0),
         ] {
-            let bytes: Vec<_> = cases
-                .iter()
-                .map(|&(selection, size)| object_bytes(b"mixed", selection, &vec![0x90; size]))
-                .collect();
+            let bytes: Vec<_> =
+                cases.iter().map(|&(selection, size)| object_bytes(b"mixed", selection, &vec![0x90; size])).collect();
             let objects: Vec<_> = bytes
                 .iter()
                 .enumerate()
@@ -164,15 +162,9 @@ fn msvc_codegen_ties_are_distinct_from_native_lld_and_follow_the_winning_policy(
             let bytes: Vec<_> = cases.iter().map(|&(rule, n)| object_bytes(b"data", rule, &vec![1; n])).collect();
             let objects: Vec<_> = bytes.iter().map(|b| CoffObject::parse("in.obj", b).unwrap()).collect();
             let mut roles: Vec<_> = objects.iter().map(|o| comdat_info(o).unwrap()).collect();
-            let (kept, _) = select_with_displaced(
-                par,
-                &objects,
-                &mut roles,
-                false,
-                Some(MsvcCodegen::Combined(generated)),
-                None,
-            )
-            .unwrap();
+            let (kept, _) =
+                select_with_displaced(par, &objects, &mut roles, false, Some(MsvcCodegen::Combined(generated)), None)
+                    .unwrap();
             for (i, (flags, info)) in kept.iter().zip(&roles).enumerate() {
                 assert_eq!(flags[0] && matches!(info[0], Some(Comdat::Leader { .. })), i == winner, "{cases:?}");
             }
@@ -189,9 +181,7 @@ fn msvc_codegen_ties_are_distinct_from_native_lld_and_follow_the_winning_policy(
             select_with_displaced(par, &objects[..1], &mut info[..1], false, Some(MsvcCodegen::Combined(0)), None)
                 .is_ok()
         );
-        assert!(
-            select_with_displaced(par, &objects, &mut info, false, Some(MsvcCodegen::Combined(0)), None).is_err()
-        );
+        assert!(select_with_displaced(par, &objects, &mut info, false, Some(MsvcCodegen::Combined(0)), None).is_err());
         assert!(select_with_displaced(par, &objects[..1], &mut info[..1], false, None, None).is_err());
     });
 }

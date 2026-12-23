@@ -173,7 +173,17 @@ where
             let stop = segment_end.max(*head + 1).min(end);
             while *head < stop && !chosen.needs_restart() {
                 serial_step::<false, _, _, _>(
-                    lazy, chosen, members, rename, want_why, queue, causes, live, *head, on_extract, (None, None),
+                    lazy,
+                    chosen,
+                    members,
+                    rename,
+                    want_why,
+                    queue,
+                    causes,
+                    live,
+                    *head,
+                    on_extract,
+                    (None, None),
                 )?;
                 *head += 1;
             }

@@ -447,4 +447,3 @@ mod tests {
         assert_eq!(diagnostic_symbol(b"_\xff", true), "_\u{fffd}");
     }
 }
-

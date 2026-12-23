@@ -107,13 +107,8 @@ impl Parts {
 pub fn run_parts(parts: usize, helpers: usize, f: &(dyn Fn(usize) + Sync)) {
     // SAFETY: only the lifetime is erased; see `Parts::f`.
     let f: *const (dyn Fn(usize) + Sync) = unsafe { std::mem::transmute(f) };
-    let shared = Arc::new(Parts {
-        next: AtomicUsize::new(0),
-        parts,
-        f,
-        done: Mutex::new((0, false)),
-        finished: Condvar::new(),
-    });
+    let shared =
+        Arc::new(Parts { next: AtomicUsize::new(0), parts, f, done: Mutex::new((0, false)), finished: Condvar::new() });
     let mut lent = 0;
     while lent < helpers.min(parts.saturating_sub(1)) {
         let Some(slot) = take() else { break };

@@ -156,9 +156,8 @@ pub fn default_llvm_plugin<'a>(
 }
 
 fn installed_llvm_plugin(remember: bool) -> Option<String> {
-    let from_clang = ["clang", "cc"]
-        .into_iter()
-        .find_map(|driver| remembered::print_file_name(driver, "LLVMgold.so", remember));
+    let from_clang =
+        ["clang", "cc"].into_iter().find_map(|driver| remembered::print_file_name(driver, "LLVMgold.so", remember));
     from_clang.or_else(|| {
         let mut found: Vec<(u32, PathBuf)> = std::fs::read_dir("/usr/lib")
             .ok()?
@@ -228,7 +227,8 @@ mod tests {
             assert!(build.status.success(), "{}", String::from_utf8_lossy(&build.stderr));
         }
         let plugin = lib.join("LLVMgold.so").into_os_string().into_string().unwrap();
-        let select = |minimum| select_llvm_plugin(Some(plugin.clone()), std::iter::empty(), false, Some(minimum), false);
+        let select =
+            |minimum| select_llvm_plugin(Some(plugin.clone()), std::iter::empty(), false, Some(minimum), false);
         assert_eq!(select(22).unwrap(), Some(plugin.clone()));
         let error = select(23).unwrap_err().to_string();
         assert!(error.contains("LLVM 22 plugin") && error.contains("requires LLVM 23"), "{error}");

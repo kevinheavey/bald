@@ -189,8 +189,11 @@ pub fn emit<'a>(input: Prefix<'a, 'a>) -> Result<(Vec<u8>, Vec<u8>)> {
         // As in wasm-ld: the memory, then the table, the loader's bases,
         // the other imports and the GOT. Indices count each kind separately,
         // so the order of kinds is free.
-        let memory = (opts.memory_interface.import())
-            .map(|(module, name)| Import { module, name, item: Item::Memory(memory_type) });
+        let memory = (opts.memory_interface.import()).map(|(module, name)| Import {
+            module,
+            name,
+            item: Item::Memory(memory_type),
+        });
         let table_rows = tables.imports.iter().map(|(import, ty)| row(import, Item::Table(ty)));
         let bases = global_imports
             .iter()

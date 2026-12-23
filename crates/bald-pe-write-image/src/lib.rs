@@ -5,10 +5,10 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff::CoffObject;
 use bald_coff_types::IMAGE_SCN_CNT_CODE;
 use bald_error::implementation::integer_context as int_context;
+use bald_pe_fast_reloc::thunk::{write_i386, write_import_thunk};
 use bald_pe_import as import;
 use bald_pe_write_plan::{aligned_size, output_range};
 use bald_pe_write_prepare::{IdataSection, Prepared};
-use bald_pe_fast_reloc::thunk::{write_i386, write_import_thunk};
 
 use bald_pe_image_layout::symbols::ImportAddresses;
 use bald_pe_image_section_layout::ImageLayout;

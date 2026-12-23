@@ -53,7 +53,10 @@ fn rejects_kept_dependencies_on_unpublished_crates() {
 #[ignore = "requires the validation Python toolchain"]
 fn rejects_dev_dependency_cycles_and_names_their_edges() {
     let mut crates = helpers();
-    crates.push(("low", manifest("low", true, "[dev-dependencies]\nhigh = { path = \"../high\", version = \"1.0.0\" }\n")));
+    crates.push((
+        "low",
+        manifest("low", true, "[dev-dependencies]\nhigh = { path = \"../high\", version = \"1.0.0\" }\n"),
+    ));
     crates.push(("high", manifest("high", true, "[dependencies]\nlow = { path = \"../low\", version = \"1.0.0\" }\n")));
     let output = check(&crates);
     assert_eq!(output.status.code(), Some(1), "{output:?}");

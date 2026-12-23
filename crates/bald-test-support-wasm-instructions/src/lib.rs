@@ -120,8 +120,7 @@ pub fn scan(bytes: &[u8]) -> Result<Vec<Operand>> {
 pub fn unsupported_by_pinned_parser(error: &wasmparser::BinaryReaderError) -> bool {
     matches!(error.message(), "unknown 0xfc subopcode: 0x30" | "unknown 0xfc subopcode: 0x31")
         || error.message().strip_prefix("unknown 0xfd subopcode: 0x").is_some_and(|opcode| {
-            u32::from_str_radix(opcode, 16)
-                .is_ok_and(|opcode| matches!(opcode, 0x114 | 0x120..=0x122 | 0x130..=0x14f))
+            u32::from_str_radix(opcode, 16).is_ok_and(|opcode| matches!(opcode, 0x114 | 0x120..=0x122 | 0x130..=0x14f))
         })
 }
 

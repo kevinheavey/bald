@@ -81,7 +81,11 @@ pub fn report(
 /// The (file, section, offset) of the first relocation in input order that
 /// refers to `symbol` from a live allocated section.
 #[cold]
-fn first_reference(files: &[FileRef<'_>], symbol: &[u8], live: Option<&[&mut [Placement]]>) -> Option<(usize, usize, u64)> {
+fn first_reference(
+    files: &[FileRef<'_>],
+    symbol: &[u8],
+    live: Option<&[&mut [Placement]]>,
+) -> Option<(usize, usize, u64)> {
     files.iter().enumerate().find_map(|(file, object)| {
         let first = object.first_global.min(object.symbols.len());
         let wanted: Vec<usize> = (first..object.symbols.len())
@@ -100,7 +104,10 @@ fn first_reference(files: &[FileRef<'_>], symbol: &[u8], live: Option<&[&mut [Pl
                 return None;
             }
             let relas = object.relas_for(shndx).ok()?;
-            relas.into_iter().find(|rela| wanted.contains(&(rela.sym() as usize))).map(|rela| (file, shndx, rela.r_offset))
+            relas
+                .into_iter()
+                .find(|rela| wanted.contains(&(rela.sym() as usize)))
+                .map(|rela| (file, shndx, rela.r_offset))
         })
     })
 }
@@ -158,4 +165,3 @@ pub fn report_dso(dsos: &[SharedObject<'_>], resolution: &Resolution<'_>, diagno
         }
     }
 }
-

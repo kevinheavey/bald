@@ -60,13 +60,8 @@ pub fn plan<'a>(
     let named: Vec<&str> = named.chain(opts.module.entry.as_deref()).collect();
     let objects = old.roots_keep_their_slots(placings.iter().map(|p| &p.object).collect())?;
     let dynamic = opts.export_dynamic.then_some(&image.export_names);
-    let witnesses = bald_wasm_replace_check::bindings(
-        state,
-        replaced,
-        &objects,
-        (opts.export_all, &named, dynamic),
-        pull_from,
-    )?;
+    let witnesses =
+        bald_wasm_replace_check::bindings(state, replaced, &objects, (opts.export_all, &named, dynamic), pull_from)?;
     let owned: HashSet<u32> = old.owned.values().copied().chain(old.locals.values().flatten().copied()).collect();
     // Functions keep their slots by name; global data its address.
     let mut taken = HashSet::new();

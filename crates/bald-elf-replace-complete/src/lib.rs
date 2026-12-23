@@ -155,7 +155,8 @@ pub fn complete<'a>(
             };
             // A weak reference does not select an archive member.
             let demanded = || {
-                let requests = |c: &Changed<'_>| bald_elf_replace_demand::requests(&c.object).any(|asked| asked == name);
+                let requests =
+                    |c: &Changed<'_>| bald_elf_replace_demand::requests(&c.object).any(|asked| asked == name);
                 seen.demanded.contains(name) || changed.iter().any(requests)
             };
             if !held[index].selected && !demanded() {

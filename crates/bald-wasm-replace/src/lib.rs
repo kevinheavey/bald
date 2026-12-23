@@ -7,10 +7,10 @@ mod dwarf;
 pub mod pull;
 
 use bald_wasm_object::object::{Object, Reloc};
-use bald_wasm_replace_selection::BindingStrength;
 use bald_wasm_replace_check::indices::{BodyIndex, FunctionIndex, Placement, SegmentPlacement, TableSlot, TypeIndex};
 use bald_wasm_replace_image::Image;
 use bald_wasm_replace_old::Old;
+use bald_wasm_replace_selection::BindingStrength;
 use bald_wasm_replace_state::State;
 use hashbrown::HashMap;
 

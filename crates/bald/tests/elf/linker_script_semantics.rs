@@ -8607,7 +8607,10 @@ fn gnu_insert_relro_run_respects_tbss_alignment() {
 #[test]
 fn lld_insert_description_claims_linker_made_sections() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.add_source("a.s", ".globl _start\n.text\n_start: .cfi_startproc\nret\n.cfi_endproc\n.section .rodata,\"a\"\n.long 1\n");
+    t.add_source(
+        "a.s",
+        ".globl _start\n.text\n_start: .cfi_startproc\nret\n.cfi_endproc\n.section .rodata,\"a\"\n.long 1\n",
+    );
     let exe = link_ok(
         &t,
         "insert_eh",
@@ -8899,7 +8902,9 @@ fn lld_nobits_interp_links() {
         let exe = link_ok(
             &t,
             &format!("nobits_interp_{name}"),
-            &format!("SECTIONS {{ . = 0x10000 + SIZEOF_HEADERS; .interp {kind} : {{ *(.interp) }} .text : {{ *(.text) }} }}\n"),
+            &format!(
+                "SECTIONS {{ . = 0x10000 + SIZEOF_HEADERS; .interp {kind} : {{ *(.interp) }} .text : {{ *(.text) }} }}\n"
+            ),
             &["-flavor", "ld.lld", "--no-fork", "-pie", "--dynamic-linker=/lib64/ld-linux-x86-64.so.2"],
         );
         assert!(section_table(&exe).iter().any(|s| s.0 == ".interp"), "{name}");
@@ -9068,8 +9073,10 @@ fn gnu_type_leaves_linker_made_tables_their_own_type() {
     script.push_str(" . = ALIGN(4096);\n .data : { *(.data) }\n}\n");
     let lib = link_ok(&t, "lib.so", &script, &["-shared"]);
     let sections = readelf_ok(&["-SW"], &lib);
-    for (name, kind) in [(".dynsym", "DYNSYM"), (".dynstr", "STRTAB"), (".rela.dyn", "RELA"), (".got.plt", "PROGBITS")] {
-        let line = sections.lines().find(|line| line.contains(&format!("] {name} "))).unwrap_or_else(|| panic!("{name}"));
+    for (name, kind) in [(".dynsym", "DYNSYM"), (".dynstr", "STRTAB"), (".rela.dyn", "RELA"), (".got.plt", "PROGBITS")]
+    {
+        let line =
+            sections.lines().find(|line| line.contains(&format!("] {name} "))).unwrap_or_else(|| panic!("{name}"));
         assert!(line.split_whitespace().any(|word| word == kind), "{name} keeps {kind}:\n{line}");
     }
 }
@@ -9143,7 +9150,8 @@ fn lld_empty_insert_descriptions_take_their_orphans() {
     sections.retain(|s| s.0.starts_with("text.") || s.0 == ".text" || s.0 == ".data");
     sections.sort_by_key(|s| s.1);
     let names: Vec<_> = sections.iter().map(|s| s.0.as_str()).collect();
-    let want = ["text.3", "text.4", "text.5", ".text", ".data", "text.0", "text.1", "text.2", "text.6", "text.7", "text.8"];
+    let want =
+        ["text.3", "text.4", "text.5", ".text", ".data", "text.0", "text.1", "text.2", "text.6", "text.7", "text.8"];
     assert_eq!(names, want);
 }
 

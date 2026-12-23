@@ -227,8 +227,7 @@ fn addresses(ed: &Edata, rva_of: &FxHashMap<BString, u64>) -> DiagnosticResult<V
         let rva = rva_of
             .get(key.as_bstr())
             .ok_or_else(|| invariant(format!("PE export `{}` has no resolved target RVA", name.as_bstr())))?;
-        u32::try_from(*rva)
-            .map_err(|_| invariant(format!("PE export `{}` target RVA exceeds u32", name.as_bstr())))
+        u32::try_from(*rva).map_err(|_| invariant(format!("PE export `{}` target RVA exceeds u32", name.as_bstr())))
     };
     ed.functions.iter().map(address).collect()
 }

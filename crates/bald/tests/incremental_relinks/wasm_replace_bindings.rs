@@ -142,7 +142,8 @@ fn dropping_the_last_constructor_call_wraps_the_exports() {
     if !tools() {
         return;
     }
-    let ctor = "volatile int v; __attribute__((constructor)) static void c(void) { v += 42; } int get(void) { return v; }";
+    let ctor =
+        "volatile int v; __attribute__((constructor)) static void c(void) { v += 42; } int get(void) { return v; }";
     let unit = |body: &str| {
         format!(
             "extern void __wasm_call_ctors(void); int get(void);\n\
@@ -162,7 +163,8 @@ fn weak_references_keep_no_member() {
     }
     let member = "volatile int z; __attribute__((constructor)) static void c(void) { z = 1; }\n\
         __attribute__((noinline)) int N(void) { return 5 + z; }";
-    let weak = "__attribute__((weak)) int N(void); __attribute__((export_name(\"b\"))) int b(void) { return N ? N() : -1; }";
+    let weak =
+        "__attribute__((weak)) int N(void); __attribute__((export_name(\"b\"))) int b(void) { return N ? N() : -1; }";
     let before = format!("int N(void); {VAL} {{ return N(); }}");
     let args = ["--no-entry", "a.rcgu.o", "b.o", "m.a"];
     edit(&[("m", member), ("b", weak)], &["rcs m.a m.o"], &args, &before, &format!("{VAL} {{ return 9; }}"));
@@ -206,7 +208,8 @@ fn table_and_tag_definitions_that_change_link_in_full() {
         return;
     }
     let args = ["--no-entry", "a.rcgu.o", "b.o"];
-    let table = |min: u32| format!(".globl tab\n.tabletype tab, funcref, {min}\ntab:\n{}", function("x", "i32.const 1"));
+    let table =
+        |min: u32| format!(".globl tab\n.tabletype tab, funcref, {min}\ntab:\n{}", function("x", "i32.const 1"));
     let size = format!(".tabletype tab, funcref\n{}", function("val", "table.size tab"));
     edit(&[("b", &size)], &[], &args, &table(4), &table(9));
     let tag = |ty: &str| format!(".globl tg\n.tagtype tg {ty}\ntg:\n{}", function("x", "i32.const 1"));

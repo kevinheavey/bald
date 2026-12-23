@@ -37,8 +37,8 @@ pub fn missing<'a>(
         .collect();
     dropped.sort_unstable();
     dropped.dedup();
-    let dead = (reach.dead.keys().copied())
-        .filter(|name| !reach.references.contains_key(name) && !asked_dead.contains(*name));
+    let dead =
+        (reach.dead.keys().copied()).filter(|name| !reach.references.contains_key(name) && !asked_dead.contains(*name));
     let names: FxHashSet<_> = (reach.references.keys().copied())
         .chain(dead)
         .filter(|name| !defined.contains(name) && !asked.contains(*name))

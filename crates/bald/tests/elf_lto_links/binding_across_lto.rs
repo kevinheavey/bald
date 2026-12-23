@@ -325,9 +325,10 @@ fn lld_static_cxx_throw_from_a_gcc_ir_archive_member_is_caught() {
     let Some(case) = have(&["g++", "gcc-ar"]).then(Case::new) else { return };
     skip_unless!(have_gcc_lto(&case.dir));
     if !Path::new("/usr/lib/x86_64-linux-gnu/libstdc++.a").exists()
-        && !Command::new("g++").arg("-print-file-name=libstdc++.a").output().is_ok_and(|out| {
-            Path::new(String::from_utf8_lossy(&out.stdout).trim()).is_absolute()
-        })
+        && !Command::new("g++")
+            .arg("-print-file-name=libstdc++.a")
+            .output()
+            .is_ok_and(|out| Path::new(String::from_utf8_lossy(&out.stdout).trim()).is_absolute())
     {
         eprintln!("skipping: no static libstdc++");
         return;

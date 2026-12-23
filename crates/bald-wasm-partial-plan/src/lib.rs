@@ -139,7 +139,8 @@ pub fn plan<'view, 'a>(
                 // wasm-ld's wording, as in a final link: the symbol it met
                 // first, then the other.
                 use bald_wasm_resolution::link::{encounter, signature_mismatch};
-                let (a, b) = if encounter(objects, r) < encounter(objects, (oi, si)) { (r, (oi, si)) } else { ((oi, si), r) };
+                let (a, b) =
+                    if encounter(objects, r) < encounter(objects, (oi, si)) { (r, (oi, si)) } else { ((oi, si), r) };
                 bail!("{}", signature_mismatch(objects, s.name, a, b)?);
             }
             ensure!(compatible, "symbol type mismatch for {}", s.name);
@@ -242,7 +243,9 @@ pub fn plan<'view, 'a>(
     let implicit_table_at = implicit_table_at.filter(|_| tables.indirect.is_some());
     let symbol_ids = IndexedValues::from_entries(
         objects.iter().map(|o| o.symbols.len()),
-        refs.iter().enumerate().map(|(i, &r)| (r, (i + usize::from(implicit_table_at.is_some_and(|at| at <= i))) as u32)),
+        refs.iter()
+            .enumerate()
+            .map(|(i, &r)| (r, (i + usize::from(implicit_table_at.is_some_and(|at| at <= i))) as u32)),
     );
     let mut functions = vec![];
     let mut globals = vec![];

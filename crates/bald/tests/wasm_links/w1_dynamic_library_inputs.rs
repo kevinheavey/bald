@@ -66,7 +66,8 @@ fn runtime_search_path_metadata() {
     let out = t.link(&[&obj], &["--pie"], BALD);
     assert!(dependency_names(&out, 5).is_empty());
     // As in wasm-ld, the paths follow the export and import flags.
-    let source = "__attribute__((weak)) extern int maybe; __thread int own = 1; int *result(void){return &maybe + own;}";
+    let source =
+        "__attribute__((weak)) extern int maybe; __thread int own = 1; int *result(void){return &maybe + own;}";
     let obj = t.obj("flags", source, &["-fPIC", "-fvisibility=default", "-matomics", "-mbulk-memory"]);
     let out = t.link(&[&obj], &["--shared", "--shared-memory", "--export=own", "--rpath=lib"], BALD);
     assert_eq!(dylink_subsections(&out).into_iter().map(|(kind, _)| kind).collect::<Vec<_>>(), [1, 3, 4, 5]);
