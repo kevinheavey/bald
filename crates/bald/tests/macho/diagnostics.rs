@@ -881,3 +881,20 @@ fn a_thread_local_mismatch_names_the_symbol_and_the_object() {
     let error = error_text(&t.link_to("tlv_mismatch.out", &[&user, &plain], &flags).1);
     assert!(error.contains("tlv_user.o: TLV relocation requires that symbol _v be thread-local"), "{error}");
 }
+
+/// Two bitcode inputs defining a symbol are both named, which LLVM's own
+/// error does not do.
+#[test]
+fn duplicate_bitcode_symbols_name_their_inputs() {
+    let Some(t) = Md::with_tools() else { return };
+    if !cfg!(target_os = "linux") {
+        return; // The other hosts' libLTO may not read this clang's bitcode.
+    }
+    let one = t.cc_with("lto_one.c", "int twice(void) { return 1; }\nint main(void) { return 0; }\n", &["-flto"]);
+    let two = t.cc_with("lto_two.c", "int twice(void) { return 2; }\n", &["-flto"]);
+    let sdk = Sdk::stand_in();
+    let flags = sdk.with(&["-arch", "arm64", "-platform_version", "macos", "13", "13"]);
+    let error = error_text(&t.link_to("lto_dup.out", &[&one, &two], &flags).1);
+    assert!(error.contains("duplicate symbol: _twice\n>>> defined in "), "{error}");
+    assert!(error.contains("lto_one.o") && error.contains("lto_two.o"), "{error}");
+}

@@ -11895,6 +11895,7 @@ dependencies = [
  "bald-macho-input",
  "bald-macho-link",
  "bald-macho-load-types",
+ "bald-macho-lto-settings",
  "bald-macho-map",
  "bald-macho-names-ahead",
  "bald-macho-order-file",
@@ -12055,17 +12056,17 @@ dependencies = [
  "bald-llvm-assembly-symbols",
  "bald-llvm-irsymtab",
  "bald-llvm-lto",
- "bald-llvm-lto-adapter",
  "bald-llvm-lto-types",
  "bald-lto-cache-dir",
- "bald-lto-control",
  "bald-macho-driver-archive",
  "bald-macho-driver-paths",
  "bald-macho-input",
  "bald-macho-load-types",
+ "bald-macho-lto-settings",
  "bald-macho-lto-tentative",
  "bald-macho-lto-weak",
  "bald-macho-names",
+ "bald-macho-symbol-errors",
  "bald-macho-types",
  "bald-par",
  "bald-rayon",
@@ -13344,6 +13345,16 @@ dependencies = [
  "bald-parallel-write",
  "bald-rayon",
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-macho-lto-settings"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-args-macho",
+ "bald-llvm-lto-adapter",
+ "bald-lto-control",
 ]
 
 [[package]]

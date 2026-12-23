@@ -135,7 +135,7 @@ fn link_inner<'scope, 'link: 'scope>(
     let executable = kind == OutputKind::Executable;
     let static_output = static_executable && executable;
     // LLD's LTO options are checked whether or not an input is bitcode.
-    let lto = bald_macho_driver_lto::settings::settings(macho_args)?.adapter;
+    let lto = bald_macho_lto_settings::settings(macho_args)?.adapter;
     let (index_only, emit_llvm) = (lto.index_only.enabled(), lto.emit_llvm);
     // A final image reads of an object's debug sections only its source
     // path; `-r` copies them. Before any input is hashed.

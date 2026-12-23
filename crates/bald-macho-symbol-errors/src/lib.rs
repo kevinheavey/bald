@@ -198,6 +198,33 @@ pub fn duplicates(
     bald_error::resolution(messages.join("\n\n"))
 }
 
+/// The names two bitcode inputs define strongly. Each input is its name and
+/// its symbols with their libLTO attributes.
+#[cold]
+pub fn bitcode_duplicates<'a>(
+    inputs: impl IntoIterator<Item = (&'a str, &'a Vec<(Vec<u8>, u32)>)>,
+    demangle: bool,
+    error_limit: usize,
+) -> Option<anyhow::Error> {
+    let mut symbols: Vec<(&[u8], Vec<&str>)> = Vec::new();
+    let mut known: FxHashMap<&[u8], usize> = FxHashMap::default();
+    for (file, definitions) in inputs {
+        for (name, _) in definitions.iter().filter(|(_, attributes)| attributes & 0x700 == 0x100) {
+            let at = *known.entry(name).or_insert_with(|| {
+                symbols.push((name, Vec::new()));
+                symbols.len() - 1
+            });
+            symbols[at].1.push(file);
+        }
+    }
+    symbols.retain(|(_, files)| files.len() > 1);
+    let messages = limited(symbols.iter(), error_limit, |(name, files)| {
+        let name = diagnostic_symbol(name, demangle);
+        format!("duplicate symbol: {name}\n>>> defined in {}", files.join("\n>>> defined in "))
+    });
+    (!messages.is_empty()).then(|| bald_error::resolution(messages.join("\n\n")))
+}
+
 /// `message` of the first `limit` items (0 for all), and a line for the rest.
 fn limited<T>(items: impl ExactSizeIterator<Item = T>, limit: usize, message: impl FnMut(T) -> String) -> Vec<String> {
     let limit = if limit == 0 { usize::MAX } else { limit };
