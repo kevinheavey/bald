@@ -19,6 +19,7 @@ bald-script-sections.workspace = true
 bald-symbol-pattern.workspace = true
 bald-layout-orphan-diagnostics.workspace = true
 rayon.workspace = true
+rustc-hash.workspace = true
 bald-input-storage.workspace = true
 bald-elf-types.workspace = true
 bald-layout-placement.workspace = true

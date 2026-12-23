@@ -105,7 +105,7 @@ impl PadSection {
     }
 
     /// Each group, the pad bytes before it, and its own.
-    pub fn groups(&self) -> impl Iterator<Item = (&PadGroup, u64, u64)> + '_ {
+    pub fn groups(&self) -> impl ExactSizeIterator<Item = (&PadGroup, u64, u64)> + '_ {
         self.groups.iter().zip(self.prefix.windows(2)).map(|(group, pair)| (group, pair[0], pair[1] - pair[0]))
     }
 

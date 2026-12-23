@@ -8727,6 +8727,7 @@ dependencies = [
  "bald-script-class-spill-types",
  "bald-script-sections",
  "bald-symbol-pattern",
+ "rustc-hash",
 ]
 
 [[package]]

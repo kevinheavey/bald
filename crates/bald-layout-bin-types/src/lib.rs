@@ -1,6 +1,7 @@
 pub mod elements;
 pub mod flags;
 pub mod options;
+pub mod room;
 
 use bald_input_types::{GlobalId, InputSectionId};
 use bald_layout_bin_classify::PreClass;
@@ -11,6 +12,7 @@ use bald_layout_script_types::{
     OutSecs, ScriptDataSite, ScriptDot, ScriptItem, ScriptMergeBlock, ScriptSecPlan, ScriptWrite,
 };
 use bald_layout_types::{LinkWarning, MetadataLayout};
+use room::ScriptRoom;
 
 /// Cold script side tables share one optional pointer in ordinary layout state.
 #[derive(Clone, Debug, Default)]
@@ -227,32 +229,16 @@ impl<'link> Bin<'link> {
         })
     }
 
-    /// Make room for `bytes` the linker inserts at `position` of `output`,
-    /// in island-free placement offsets, in the script body that lays the
-    /// section out: replayed at its final address, the body places its
-    /// inputs afresh. The input section before `position` advances to past
-    /// the insertion, so what follows it, a script's trailing `_etext = .`
-    /// included, lands after it. At the first input section, the bytes go
-    /// right before it. Fresh bins may have different offsets before
-    /// address-sensitive ALIGN replay.
+    /// The script body that lays `output` out, for about `insertions` calls
+    /// that make room in it.
+    pub fn script_room(&mut self, output: OutputSectionId, insertions: usize) -> Option<ScriptRoom<'_, 'link>> {
+        let plan = self.script_plans.iter_mut().find(|plan| plan.out_sec == output)?;
+        Some(ScriptRoom::new(plan, &self.placements, insertions))
+    }
+
+    /// [`ScriptRoom::at_input`], once.
     pub fn insert_at_input(&mut self, output: OutputSectionId, anchor: (usize, usize, u64), bytes: u64) -> bool {
-        let (file, index, delta) = anchor;
-        let Some(plan) = self.script_plans.iter_mut().find(|p| p.out_sec == output) else {
-            return false;
-        };
-        let at = plan.items.iter().position(|item| {
-            matches!(item,
-            ScriptItem::Input { section, .. } if section.file().index() == file && section.section().index() == index)
-        });
-        let Some(at) = at else {
-            return false;
-        };
-        if delta == 0 {
-            plan.items.insert(at, ScriptItem::Advance(bytes));
-        } else if let ScriptItem::Input { advance, .. } = &mut plan.items[at] {
-            *advance = delta.max(*advance) + bytes;
-        }
-        true
+        self.script_room(output, 1).is_some_and(|mut room| room.at_input(anchor, bytes))
     }
 
     /// Whether the script body of `output` lays out input `section` of
@@ -267,53 +253,9 @@ impl<'link> Bin<'link> {
         })
     }
 
-    /// A landing pad goes right before the input it precedes: stretching the
-    /// previous input across script items (`. += N`) would replay them.
-    pub fn insert_before_input(&mut self, output: OutputSectionId, position: u64, bytes: u64) -> bool {
-        let plan = (self.script_plans.iter_mut()).find(|plan| plan.out_sec == output);
-        let Some(plan) = plan else {
-            return false;
-        };
-        let placements = &self.placements;
-        let next = plan.items.iter().position(|item| {
-            matches!(item, ScriptItem::Input { section, .. }
-                if placements[section.file().index()][section.section().index()].offset >= position)
-        });
-        match next {
-            Some(at) => {
-                plan.items.insert(at, ScriptItem::Advance(bytes));
-                true
-            }
-            None => self.insert_in_script(output, position, bytes),
-        }
-    }
-
-    #[expect(clippy::wildcard_enum_match_arm)]
+    /// [`ScriptRoom::at`], once.
     pub fn insert_in_script(&mut self, output: OutputSectionId, position: u64, bytes: u64) -> bool {
-        let plan = (self.script_plans.iter_mut()).find(|plan| plan.out_sec == output);
-        let Some(plan) = plan else {
-            return false;
-        };
-        let placements = &self.placements;
-        let preceding = (plan.items.iter_mut())
-            .filter_map(|item| match item {
-                ScriptItem::Input { section, advance, .. } => {
-                    let offset = placements[section.file().index()][section.section().index()].offset;
-                    (offset < position).then_some((offset, advance))
-                }
-                _ => None,
-            })
-            .last();
-        if let Some((offset, advance)) = preceding {
-            *advance = (position - offset).max(*advance) + bytes;
-            true
-        } else if let Some(first) = (plan.items.iter()).position(|item| matches!(item, ScriptItem::Input { .. })) {
-            // Before the first input section: a BTI pad group for it.
-            plan.items.insert(first, ScriptItem::Advance(bytes));
-            true
-        } else {
-            false
-        }
+        self.script_room(output, 1).is_some_and(|mut room| room.at(position, bytes))
     }
 }
 
