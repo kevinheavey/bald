@@ -454,3 +454,9 @@ roots = ["crate::widened", "{impl core::convert::TryFrom for bald_elf_abi::Sym32
 include = ["bald_elf_abi::_", "bald_binary_read::_"]
 cases = "SymbolRecordsCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], SymbolRecords = ["narrow_exact", "widened_exact", "read_back"] }
+
+[merge-eligibility]
+roots = ["crate::is_mergeable"]
+include = ["bald_elf_types::_"]
+cases = "MergeEligibleCases"
+modules = { Straight = [], MergeEligible = ["mergeable_exact"] }

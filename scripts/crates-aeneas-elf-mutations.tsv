@@ -215,3 +215,9 @@ OrderEnds	layout-dyn-gnu-order	src/lib.rs	next += count;	next = next.max(count);
 OrderLow	layout-dyn-gnu-order	src/lib.rs	starts[bucket] += starts[bucket - 1];	starts[bucket] += starts[0];	some [1, 0, 2]	some [2, 0, 2]	ExportOrder	fine_exact
 SymbolTls	input-elf32	elf-abi:src/lib.rs	s.st_info & 0xf == 6 && (	s.st_info & 0xf == 1 && (	(some 4294967295, none)	(none, some 4294967295)	SymbolRecords	narrow_exact
 SymbolFields	input-elf32	src/lib.rs	u16_at::<BE, 14>(e)?	u16_at::<BE, 12>(e)?	some [50462976, 117835012, 185207048, 3854]	some [50462976, 117835012, 185207048, 3340]	SymbolRecords	widened_exact
+MergeWritable	merge-eligibility	src/lib.rs	(SHF_WRITE | SHF_TLS | SHF_LINK_ORDER) != 0	(SHF_WRITE & SHF_TLS | SHF_TLS | SHF_LINK_ORDER) != 0	some false	some true	MergeEligible	mergeable_exact
+MergeOrdered	merge-eligibility	src/lib.rs	(SHF_WRITE | SHF_TLS | SHF_LINK_ORDER) != 0	(SHF_WRITE | SHF_TLS | SHF_LINK_ORDER & SHF_TLS) != 0	some false	some true	MergeEligible	mergeable_exact
+MergeRelocated	merge-eligibility	src/lib.rs	if has_relocs {	if has_relocs && data.is_empty() {	some false	some true	MergeEligible	mergeable_exact
+MergeOpen	merge-eligibility	src/lib.rs	.all(|&b| b == 0)	.all(|&b| b != 1)	some false	some true	MergeEligible	mergeable_exact
+MergeUneven	merge-eligibility	src/lib.rs	(data.len() as u64).is_multiple_of(entsize) &&	!data.is_empty() &&	some false	some true	MergeEligible	mergeable_exact
+MergePower	merge-eligibility	src/lib.rs	if !shdr.sh_addralign.max(1).is_power_of_two() {	if shdr.sh_addralign == 3 {	some false	some true	MergeEligible	mergeable_exact
