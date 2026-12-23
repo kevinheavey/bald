@@ -9,6 +9,7 @@ use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::process::Command;
 
 const ARM: &str = "armv7-linux-gnueabihf";
+const PPC64: &str = "powerpc64le-linux-gnu";
 
 /// Link `source` as LLD 23 and with bald under both names, and expect the
 /// images to exit with `code`.
@@ -46,4 +47,31 @@ fn a_branch_uses_a_thunk_at_the_far_end_of_its_reach() {
         );
         exits_with(ARM, &format!("{before:#x} {after:#x}"), &source, &["--no-incremental"], 42);
     }
+}
+
+/// Conditional branches have short reaches, so a far one brings the thunk
+/// groups closer together. Other branches deep inside a large section were
+/// then refused, though they reach their target, or a thunk where they need
+/// one (a call from code without a TOC pointer).
+#[test]
+fn a_far_conditional_branch_does_not_shorten_other_branches() {
+    let source = ".syntax unified\n.thumb\n.section .text.a,\"ax\"\n.globl f\n.type f,%function\n\
+                  f: mov r0, #42\n bx lr\n\
+                  .section .text.b,\"ax\"\n.space 0x200000\n.globl _start\n.type _start,%function\n\
+                  _start: bl f\n mov r7, #1\n svc #0\n.space 0x200000\n\
+                  .section .text.c,\"ax\"\n beq.w f\n bx lr\n";
+    exits_with(ARM, "direct", source, &["--no-incremental"], 42);
+    let source = ".abiversion 2\n.section .text.a,\"ax\"\n.globl f\n.type f,@function\n\
+                  f: addis 2, 12, .TOC.-f@ha\n addi 2, 2, .TOC.-f@l\n.localentry f, .-f\n\
+                  addis 3, 2, value@toc@ha\n lwz 3, value@toc@l(3)\n blr\n\
+                  .section .text.b,\"ax\"\n.space 0x20000\n.globl _start\n.type _start,@function\n\
+                  _start: .localentry _start, 1\n li 2, 0\n bl f@notoc\n li 0, 1\n sc\n.space 0x20000\n\
+                  .section .text.c,\"ax\"\n beq f\n blr\n.data\nvalue: .long 42\n";
+    exits_with(PPC64, "thunk", source, &["--no-incremental"], 42);
+    // The only thunk in reach of this call goes before its section.
+    let source = ".abiversion 2\n.section .text.b,\"ax\"\n.space 0x20000\n.globl _start\n.type _start,@function\n\
+                  _start: addis 2, 12, .TOC.-_start@ha\n addi 2, 2, .TOC.-_start@l\n.localentry _start, .-_start\n\
+                  bl f\n nop\n li 0, 1\n sc\n.space 0x2400000\n\
+                  .section .text.c,\"ax\"\n.globl f\n.type f,@function\nf: li 3, 42\n blr\n beq _start\n blr\n";
+    exits_with(PPC64, "before", source, &["--no-incremental"], 42);
 }

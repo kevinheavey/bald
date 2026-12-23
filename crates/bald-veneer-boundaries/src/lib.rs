@@ -242,6 +242,21 @@ pub fn group_boundary(first: u64, reach: u64, mut below: impl FnMut(u64) -> Opti
         .or_else(|| below(first.saturating_add(1)).filter(|&position| first.saturating_sub(position) < reach))
 }
 
+/// The first boundary after `first`, if it is within `reach`.
+pub fn next_boundary(first: u64, reach: u64, mut below: impl FnMut(u64) -> Option<u64>) -> Option<u64> {
+    let mut after = |limit: u64| below(limit).filter(|&position| position > first);
+    let (mut low, mut high) = (first.saturating_add(1), first.saturating_add(reach));
+    let mut found = after(high)?;
+    while low < high {
+        let middle = low + (high - low) / 2;
+        match after(middle) {
+            Some(position) => (found, high) = (position, position + 1),
+            None => low = middle + 1,
+        }
+    }
+    Some(found)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -263,6 +278,18 @@ mod tests {
             bti: false,
             lld: false,
             lazy_locals: None,
+        }
+    }
+
+    #[test]
+    fn next_boundary_is_the_first_past_a_branch_and_in_reach() {
+        let boundaries = [0, 40, 100, 101, 400];
+        let below = |limit| boundaries.into_iter().filter(|&at| at < limit).max();
+        for first in 0..410 {
+            for reach in [1, 2, 50, 300, 1000] {
+                let expected = boundaries.into_iter().find(|&at| at > first && at < first + reach);
+                assert_eq!(next_boundary(first, reach, below), expected, "{first} {reach}");
+            }
         }
     }
 

@@ -191,6 +191,10 @@ pub struct Binned {
     pub site: u64,
     pub target: u64,
     pub index: u32,
+    /// Whether it reaches its target without a thunk, islands aside.
+    pub direct: bool,
+    /// Whether it is a conditional branch, which reaches less far.
+    pub short: bool,
 }
 
 pub struct Bins {
@@ -213,6 +217,7 @@ impl Bins {
         branch_bases: &[usize],
         outputs: &[OutputSectionId],
         outsecs: &[OutputSection],
+        reach: BranchReach,
     ) -> Self {
         let mut ranks = vec![u32::MAX; outsecs.len()];
         let mut runs = Vec::with_capacity(outputs.len());
@@ -266,7 +271,13 @@ impl Bins {
                 .flat_map(|(calls, &base)| calls.iter().map(move |call| (call, base as u32)));
             for (call, base) in calls {
                 let slot = &mut cursor[bin(call)];
-                let binned = Binned { site: call.site, target: call.target, index: call.index + base };
+                let binned = Binned {
+                    site: call.site,
+                    target: call.target,
+                    index: call.index + base,
+                    direct: call.in_reach(reach),
+                    short: call.origin.conditional_range().is_some(),
+                };
                 // SAFETY: each chunk owns its cursor ranges, which
                 // partition `order`.
                 unsafe { out.write(*slot, binned) };
@@ -405,7 +416,14 @@ mod tests {
         for workers in [1, 4] {
             let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
             bald_test_support_par::install(&pool, |par| {
-                let bins = Bins::new(par, &files, &[0, FILE], &[id(1), id(0)], &sections);
+                let bins = Bins::new(
+                    par,
+                    &files,
+                    &[0, FILE],
+                    &[id(1), id(0)],
+                    &sections,
+                    BranchReach::for_target(1 << 26, false),
+                );
                 for (k, rows) in expected.iter().enumerate() {
                     let start = ((k % 2) as u64) << 20;
                     let got = bins.between(id(k / 2), start, start + (1 << 20));

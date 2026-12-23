@@ -25,6 +25,8 @@ pub struct IslandSection {
     /// as GNU ld aligns its stubs (gold PR 28314); 4 elsewhere.
     pub granule: u64,
     pub anchors: Vec<Option<InputOffset>>,
+    /// Which groups serve branches from beyond a conditional one's reach.
+    pub wide: Vec<bool>,
 }
 impl IslandSection {
     pub fn bytes(&self, position: u64, count: usize, stride: u64) -> u64 {
@@ -373,7 +375,6 @@ pub fn finalize(
     route: &Route,
     range: i64,
 ) -> anyhow::Result<()> {
-    let range = range.min(islands.range);
     if !veneer_route.is_empty() {
         return Err(bald_error::internal("aarch64 veneer redirects were finalized twice"));
     }
@@ -400,7 +401,7 @@ pub fn finalize(
     }
     let mut pad_stubs: Vec<Veneer> = Vec::with_capacity(pads.len());
     for (&target, &pad) in &pads {
-        if !in_range(pad + 4, target, range) {
+        if !in_range(pad + 4, target, range.min(islands.range)) {
             return Err(bald_error::internal(format!(
                 "aarch64 landing pad at {pad:#x} is out of range of its target {target:#x}"
             )));
@@ -428,7 +429,9 @@ fn group_routes(
     if group.targets.is_empty() {
         return Ok((Vec::new(), Vec::new()));
     }
-    let capacity = islands.sections[group.island.section].counts[group.island.group];
+    let section = &islands.sections[group.island.section];
+    let capacity = section.counts[group.island.group];
+    let range = if section.wide[group.island.group] { range } else { range.min(islands.range) };
     let base = islands.group_addr(outsecs, placements, group.island)?;
     let (offsets, used) = islands.slot_offsets(base, &group.targets, policy);
     if used > capacity {
