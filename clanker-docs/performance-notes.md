@@ -8977,9 +8977,16 @@ also names: a patch that dies before it records its map must not leave the
 old map standing for the new output.
 
 PE links already proved large maps in place with their other side outputs
-(90 MB: 17 ms). With `--no-fork` they still save the payload again each
-time (167 ms), and an unchanged relink does not renew the times of a PE
-link's map or PDB, only the image's.
+(90 MB: 17 ms). With `--no-fork` the cache left out the hashes of inputs
+over 4 MB, although the link had just taken them for the record of those
+outputs. No later link could then prove its copies of them, and each
+unchanged relink made them again. The cache now gets the hashes: 201 to
+20 ms.
+
+A PE relink also renewed only the image's time. Ninja, told that a link
+makes a PDB or a map, found it older than a touched input and linked again
+on every build. A relink now dates those too, and leaves alone an import
+library whose contents hold, as a full link does.
 
 To test reuse, build the reference link in another directory: moving the
 output aside and back changes its times, and every relink is then full.

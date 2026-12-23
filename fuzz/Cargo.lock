@@ -2323,7 +2323,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-state"
-version = "11.0.0"
+version = "11.1.0"
 dependencies = [
  "bald-args-diagnostics",
  "bald-cache-gc-codec",
@@ -4044,7 +4044,7 @@ version = "3.0.0"
 
 [[package]]
 name = "bald-output-side"
-version = "9.0.0"
+version = "9.1.0"
 dependencies = [
  "bald-atomic-write",
  "bald-binary-read",
@@ -4558,6 +4558,7 @@ dependencies = [
  "bald-input-fingerprint",
  "bald-input-load",
  "bald-input-name",
+ "bald-input-note",
  "bald-output-io",
  "bald-output-stat",
  "bald-par",
