@@ -748,15 +748,30 @@ needed a hundred or more edits, as a patch's leftovers met a later edit
 in place and then rebuilt as it was). Hunt with a few hundred steps per
 seed, `BALD_RELINK_FUZZ_STEPS=300`.
 
-The WebAssembly tests include a variant whose objects are named as rustc's
-codegen units (`*.rcgu.o`) and link `--incremental`, so edits take
-re-placing patches as well as in-place ones; re-placed modules are
-compared by what the program returns rather than byte for byte:
+WebAssembly's tests, in `crates/bald-test-support-relink-wasm`, compile the
+programs as C++ and link a static, shared, position-independent, threaded and
+wasm64 module, and one whose objects are named as rustc's codegen units
+(`*.rcgu.o`). The last takes re-placing patches as well as in-place ones.
+Re-placed modules are compared by what the program returns and exports rather
+than byte for byte.
+
+They can also hold every module against the Lean checkers: it must be valid
+and, unless it is shared, position-independent or threaded, [mean what its inputs
+say](../clanker-docs/wasm-link-meaning.md). CI runs a few edits
+(`verification/wasm_link_histories.py`). For long histories, build the checkers and the linker,
+then use the variables above:
 
 ```bash
-BALD_RELINK_FUZZ_STEPS=300 BALD_RELINK_FUZZ_SEEDS=200 BALD_RELINK_FUZZ_JOBS=4 \
-  cargo test --profile ci-test -p bald --test incremental_relinks wasm_codegen_unit -- --nocapture
+export BALD_RELINK_FUZZ_LEAN=$(mktemp -d)
+(cd verification && LEAN_PATH=$BALD_RELINK_FUZZ_LEAN python3 ../scripts/compile-lean.py \
+  --deps WasmLinkMeaningProofs --exe WasmLinkMeaningReplay --exe WasmLinkValidMain)
+cargo build --profile ci-test -p bald-wasm --no-default-features
+BALD_TEST_LINKER=$PWD/target/ci-test/bald-wasm BALD_RELINK_FUZZ_STEPS=300 BALD_RELINK_FUZZ_SECONDS=1800 \
+  cargo test --profile ci-test -p bald-test-support-relink-wasm --test checked -- --ignored --nocapture
 ```
+
+`BALD_RELINK_FUZZ_VARIANT=units` runs only that variant. Node 24 is needed to
+run wasm64 modules. Older versions only check them.
 
 A failure keeps its session directory; `REPRO.txt` holds the seed, program,
 edits with verdicts and fallback reasons, and the last commands. To inspect
