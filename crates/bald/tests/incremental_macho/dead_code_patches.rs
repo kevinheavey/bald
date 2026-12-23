@@ -306,3 +306,31 @@ fn a_new_weak_copy_loses_to_a_stripped_strong_definition() {
         }
     }
 }
+
+/// The edit that drops the last use of a hidden function also has it call
+/// a library's. A patch kept the function, and bound the new import.
+#[test]
+fn a_function_that_dies_brings_in_no_import() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    let flags = ["-dead_strip", "-exported_symbol", "_e*"];
+    let t = Md::new();
+    let system = t.path("libSystem.tbd");
+    let stub = "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\ninstall-name: '/usr/lib/libSystem.B.dylib'\n\
+                exports:\n  - targets: [ arm64-macos ]\n    symbols: [ dyld_stub_binder, _puts ]\n...\n";
+    std::fs::write(&system, stub).unwrap();
+    std::fs::create_dir(t.path("fresh")).unwrap();
+    let assemble = |name: &str, source: &str| {
+        t.cc_for("arm64-apple-macos11", name, &format!(".text\n{source}\n.subsections_via_symbols\n"))
+    };
+    for (body, hidden) in [("bl _f", "nop"), ("nop\nbl _f", "nop"), ("nop", "bl _puts")] {
+        let user = assemble("a.s", &format!(".globl _ea\n.p2align 2\n_ea: {body}\nret"));
+        let owner = format!(".globl _eb\n.p2align 2\n_eb: ret\n.private_extern _f\n.p2align 2\n_f: {hidden}\nret");
+        let owner = assemble("b.s", &owner);
+        for cold in [false, true] {
+            link(&t, &[&user, &owner, &system], &flags, cold);
+        }
+        // Code nothing reaches may stay behind, but no import for it.
+        let imported = |path: &str| names(&t, path).contains(&"_puts".to_owned());
+        assert_eq!(imported("out"), imported("fresh/out"), "{body}");
+    }
+}

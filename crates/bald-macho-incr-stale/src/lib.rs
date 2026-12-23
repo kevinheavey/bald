@@ -171,7 +171,8 @@ pub fn stale_name(
             continue;
         }
         let import = std::str::from_utf8(name).ok().and_then(|name| state.import_index(name));
-        if import.is_some_and(|index| state.import_users(index) <= old_import_users.get(&index).copied().unwrap_or(0)) {
+        // One the image lacks would come in for code nothing reaches.
+        if import.is_none_or(|index| state.import_users(index) <= old_import_users.get(&index).copied().unwrap_or(0)) {
             first = Some(name);
             break;
         }
