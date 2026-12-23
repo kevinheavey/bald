@@ -443,13 +443,17 @@ Rules for these streams, besides [the ones above](#rules-for-these-streams):
 | 50 | PE imports, exports and base relocations | `bald-pe-write-exports`, `bald-pe-import`, `bald-pe-image-relocations` | `PeLinkTables*`, `PeLinkImage*` |
 | 51 | Mach-O relocations | `bald-macho-reloc`, `bald-macho-reloc-target` | `MachoLinkReloc*` |
 | 52 | Mach-O chained fixups and export trie | `bald-macho-chain-encoding`, `bald-macho-export-trie` | `MachoLinkTablesChain*`, `MachoLinkTablesTrie`, `MachoLinkImage*` |
-| 53 | Mach-O unwind info | `bald-macho-unwind-write`, `bald-macho-unwind-table` | `MachoLinkTablesUnwind`, `MachoLinkRuntime*` |
+| 53 | **Finished.** Mach-O unwind info | `bald-macho-unwind-write`, `bald-macho-unwind-table` | `MachoLinkTablesUnwind`, `MachoLinkRuntime*` |
 | 54 | Mach-O stubs, thunks and signing | `bald-macho-stubs`, `bald-macho-thunks`, `bald-macho-sign` | `MachoLinkTablesStubs`, `MachoLinkTablesSign`, `MachoLinkRuntimeSign` |
 | 55 | Wasm relocations and number encoding | `bald-wasm-input-relocs`, `bald-wasm-code-relocs` | `WasmLinkReloc*`, `CoreLink*` |
 | 56 | Wasm types, imports and index spaces | `bald-wasm-types`, `bald-wasm-imports` | `WasmLinkTables*`, `WasmLinkMeaning*` |
 
 A stream is finished when every function of its part that writes output bytes
 has a theorem, or a recorded reason why it cannot have one yet.
+
+**Stream 53** is finished. [Its theorems](aeneas.md#mach-o-unwind-tables-and-frames) cover the encoded table, the
+compaction and encodings of its entries, and the padding of `__eh_frame`. The same section lists
+the functions without a theorem, and why.
 
 The shared setup is done. [aeneas.md](aeneas.md#crates-against-the-reference-linkers)
 lists each format's catalog, how to import the reference's definitions, and the

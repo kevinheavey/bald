@@ -346,7 +346,9 @@ stored one after another and do not overlap are all there in the end.
 To translate, a writer returns its errors as plain data, which only `Diagnostic::from`
 formats.
 
-The Mach-O table of compact unwind entries, from `bald-macho-unwind-table`, for any
+#### Mach-O unwind tables and frames
+
+The table of compact unwind entries, from `bald-macho-unwind-table`, for any
 number of entries, pages and encodings. The entries' offsets must increase and stay
 within the end of the code.
 
@@ -384,6 +386,22 @@ The gaps between the objects' parts of `__eh_frame`, from `bald-macho-unwind`:
   finds the frame that it had, up to added `DW_CFA_nop`s. The first part that takes
   any space must have a record or 13 bytes, which is room for a CIE. The proof
   found that a part with only a terminator hid all the later ones.
+
+These functions of the same part have no theorem yet. Tests cover them:
+
+- `write_unwind_info`, `object_entries`, `complete_entries`, `complete_added` and
+  `personalities` in `bald-macho-unwind-write` collect the entries and pass them to
+  the proved functions. They use `FxHashMap`, `dyn Fn`, Rayon's sort and the types of
+  the whole link, which Aeneas does not translate. No theorem says that they find
+  every entry. `UnwindFinish` assumes that its input is sorted.
+- `publish_table` in `bald-macho-incr-tables` copies the proved table into an
+  image, and `pad_frames` in `bald-macho-incr-clear` pads a patched one. Both work on an
+  `Overlay` of a mapped file. `pad_frames` writes the CIE that `UnwindPad` covers, but has its
+  own loop to grow a record.
+- `prune_eh_frame` and `resolve_cie_pointers` in `bald-macho-eh-prune` rewrite an
+  input's `__eh_frame`. The reference has no definition of that yet, because it
+  does not link DWARF frames before stream 45. They also change whole `MachoObject`s
+  through closures and iterators.
 
 ### WebAssembly inline operands
 
