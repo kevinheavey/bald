@@ -32,3 +32,17 @@ fn retained_ordinals_keep_their_sections_and_optional_fingerprints() {
         }
     });
 }
+
+/// Checked by Miri: the words of a mapped table are written while shared.
+#[test]
+fn a_mapped_target_table_takes_shared_writes() {
+    use std::sync::atomic::Ordering::{Acquire, Release};
+    let targets = super::GlobalTargets::new(1 << 16);
+    assert!(targets.mapped.is_some());
+    let last = targets.words().len() - 1;
+    std::thread::scope(|scope| {
+        scope.spawn(|| targets.words()[last].store(7, Release));
+        targets.words()[0].store(5, Release);
+    });
+    assert_eq!([0, 1, last].map(|word| targets.words()[word].load(Acquire)), [5, 0, 7]);
+}
