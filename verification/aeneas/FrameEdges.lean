@@ -55,7 +55,7 @@ theorem terminator_exact (row : Row R) {sink : Sink S} {log pins : S → Set Nat
     have past : ¬index.val < rows.val.length := by omega
     have none_ : head rs index.val (offset.val + 4) = [] := by rw [head,List.drop_eq_nil_of_le (by omega)]; rfl
     unfold terminator_edges_loop at run
-    rcases round run with ⟨x,body,rest⟩ | body
+    rcases ScanFrames.round run with ⟨x,body,rest⟩ | body
     · simp [terminator_edges_loop.body,UScalar.lt_equiv,size,past] at body
     · simp only [terminator_edges_loop.body,UScalar.lt_equiv,size,past,ite_false] at body
       obtain rfl := ControlFlow.done.inj (ok_injective body)
@@ -104,8 +104,8 @@ theorem terminator_exact (row : Row R) {sink : Sink S} {log pins : S → Set Nat
           | none => exact ⟨s,done_,(ok_injective body).symm,pinned,quiet (by rw [same,← is]; rfl)⟩
           | some edge =>
             have here : fires obj r = some (Edge.raw edge) := by rw [same,← is]; rfl
-            obtain ⟨s1,ref,body⟩ := split body
-            obtain ⟨s2,put,body⟩ := split body
+            obtain ⟨s1,ref,body⟩ := ScanFrames.split body
+            obtain ⟨s2,put,body⟩ := ScanFrames.split body
             have stays : log s1 = log s ∧ pins s1 = pins s := by
               split at ref
               · exact notes.referenced _ _ _ ref
@@ -121,7 +121,7 @@ theorem terminator_exact (row : Row R) {sink : Sink S} {log pins : S → Set Nat
               rw [grown.2,pins_,Set.union_singleton,Set.insert_eq_of_mem (pinned rfl)]
             | false =>
               simp only [Bool.false_eq_true,ite_false] at body
-              obtain ⟨s3,pin,body⟩ := split body
+              obtain ⟨s3,pin,body⟩ := ScanFrames.split body
               have last := notes.pin _ _ _ pin
               rw [grown.1,grown.2,number] at last
               refine ⟨s3,true,(ok_injective body).symm,fun _ => by rw [last.2]; exact .inl rfl,by rw [last.1,set_,Set.union_singleton],?_⟩
@@ -129,7 +129,7 @@ theorem terminator_exact (row : Row R) {sink : Sink S} {log pins : S → Set Nat
       · simp only [inside,ite_false] at body
         exact .inr ⟨inside,(ok_injective body).symm⟩
     unfold terminator_edges_loop at run
-    rcases round run with ⟨x,body,rest⟩ | body
+    rcases ScanFrames.round run with ⟨x,body,rest⟩ | body
     · rcases step _ body with ⟨inside,s1,done1,eq,pinned1,edges,marks⟩ | ⟨_,eq⟩
       · obtain rfl := ControlFlow.cont.inj eq
         obtain ⟨edges',marks'⟩ := ih up done1 s1 s' (by omega) pinned1 rest
@@ -175,16 +175,16 @@ private theorem merge_step {sink : Sink S} {log pins : S → Set Nat} (notes : N
   | none => exact quiet (ok_injective run)
   | some n =>
     simp only [bald_input_types.SectionId.index,bind_ok] at run
-    obtain ⟨c,class_,run⟩ := split run
-    obtain ⟨m,merge,run⟩ := split run
-    have class_ := indexed class_
+    obtain ⟨c,class_,run⟩ := ScanFrames.split run
+    obtain ⟨m,merge,run⟩ := ScanFrames.split run
+    have class_ := ScanFrames.indexed class_
     rw [wide] at class_
     cases m with
     | false => exact quiet (ok_injective (by simpa using run))
     | true =>
       simp only [ite_true] at run
-      obtain ⟨_,_,run⟩ := split run
-      obtain ⟨b,_,run⟩ := split run
+      obtain ⟨_,_,run⟩ := ScanFrames.split run
+      obtain ⟨b,_,run⟩ := ScanFrames.split run
       cases b with
       | false => exact quiet (ok_injective (by simpa using run))
       | true =>
@@ -225,10 +225,10 @@ theorem merge_sound (row : Row R) {sink : Sink S} {log pins : S → Set Nat} (no
     obtain ⟨next,rest,-⟩ := LoopRounds.item rows i x xs here
     cases all with
     | @cons _ r _ rs first others =>
-      rcases round run with ⟨y,body,go⟩ | body
+      rcases ScanFrames.round run with ⟨y,body,go⟩ | body
       · simp only [merge_edges_loop.body,next,bind_ok,uncurry,first] at body
-        obtain ⟨s1,step,body⟩ := split body
-        obtain ⟨m1,_,body⟩ := split body
+        obtain ⟨s1,step,body⟩ := ScanFrames.split body
+        obtain ⟨m1,_,body⟩ := ScanFrames.split body
         obtain rfl := ControlFlow.cont.inj (ok_injective body)
         obtain ⟨a,b,c⟩ := merge_step notes sound r step
         obtain ⟨a',b',c'⟩ := ih rs (i+1) s1 s' m1 m' rest others go
@@ -240,8 +240,8 @@ theorem merge_sound (row : Row R) {sink : Sink S} {log pins : S → Set Nat} (no
             exact .inr ⟨q,List.mem_cons_self,h⟩
         · exact .inr ⟨q,List.mem_cons_of_mem _ mem,h⟩
       · simp only [merge_edges_loop.body,next,bind_ok,uncurry,first] at body
-        obtain ⟨s1,step,body⟩ := split body
-        obtain ⟨m1,_,body⟩ := split body
+        obtain ⟨s1,step,body⟩ := ScanFrames.split body
+        obtain ⟨m1,_,body⟩ := ScanFrames.split body
         cases ok_injective body
 
 #print axioms terminator_exact

@@ -26,19 +26,19 @@ private theorem cie_exact (row : Row R) {sink : Sink S} {words : S → List Nat}
     have size : (Slice.len obj.symbols).val = obj.symbols.val.length := by simp
     by_cases more : index.val < stop.val
     · obtain ⟨up,plus,wrap,value⟩ := next_ index (by omega)
-      rcases round run with ⟨⟨p2,s2,i2⟩,body,rest⟩ | body
+      rcases ScanFrames.round run with ⟨⟨p2,s2,i2⟩,body,rest⟩ | body
       all_goals
         simp only [scan_cie_loop.body,UScalar.lt_equiv,more,ite_true] at body
-        obtain ⟨x,here,body⟩ := split body
-        obtain ⟨r,reads,body⟩ := split body
-        obtain ⟨r',at_,reads'⟩ := row_at row all (indexed here)
+        obtain ⟨x,here,body⟩ := ScanFrames.split body
+        obtain ⟨r,reads,body⟩ := ScanFrames.split body
+        obtain ⟨r',at_,reads'⟩ := row_at row all (ScanFrames.indexed here)
         rw [reads] at reads'
         obtain rfl := ok_injective reads'
         obtain ⟨k,sym,is⟩ := sym_exact r
         have wide : (UScalar.cast .Usize k : Std.Usize).val = symbolOf r := by rw [← is]; simp
         rw [sym,bind_ok] at body
         simp only [lift,bind_ok,size,wide] at body
-        obtain ⟨⟨p1,s1⟩,noted,body⟩ := split body
+        obtain ⟨⟨p1,s1⟩,noted,body⟩ := ScanFrames.split body
         simp only [uncurry,plus,wrap,lift,bind_ok] at body
       · obtain ⟨rfl,both⟩ := Prod.mk.inj (ControlFlow.cont.inj (ok_injective body))
         obtain ⟨rfl,rfl⟩ := Prod.mk.inj both
@@ -47,9 +47,9 @@ private theorem cie_exact (row : Row R) {sink : Sink S} {words : S → List Nat}
               find g m ++ (if symbolOf r < obj.symbols.val.length then [symbolOf r] else []) else find g m := by
           by_cases known : symbolOf r < obj.symbols.val.length
           · simp only [known,ite_true] at noted ⊢
-            obtain ⟨t1,ref,noted⟩ := split noted
-            obtain ⟨p3,add,noted⟩ := split noted
-            obtain ⟨t2,person,noted⟩ := split noted
+            obtain ⟨t1,ref,noted⟩ := ScanFrames.split noted
+            obtain ⟨p3,add,noted⟩ := ScanFrames.split noted
+            obtain ⟨t2,person,noted⟩ := ScanFrames.split noted
             simp only [ok.injEq,Prod.mk.injEq] at noted
             obtain ⟨rfl,rfl⟩ := noted
             obtain ⟨g1,holds1,later1,finds⟩ := add_exact holds offset k later (by omega) add
@@ -143,9 +143,9 @@ theorem record_exact (row : Row R) {sink : Sink S} {words : S → List Nat} (str
   have length : rs.length = rows.val.length := all.length_eq.symm
   unfold scan_record at run
   simp only [bald_eh_frame_read.Record.impl.offset,bind_ok] at run
-  obtain ⟨start,low,run⟩ := split run
-  obtain ⟨e,stop_,run⟩ := split run
-  obtain ⟨to_,high,run⟩ := split run
+  obtain ⟨start,low,run⟩ := ScanFrames.split run
+  obtain ⟨e,stop_,run⟩ := ScanFrames.split run
+  obtain ⟨to_,high,run⟩ := ScanFrames.split run
   have ends : e.val = record.offset.val + record.bytes.val.length := by
     have size : (Slice.len record.bytes).val = record.bytes.val.length := by simp
     obtain ⟨z,add,wadd,is⟩ := Straight.plusSize record.offset (Slice.len record.bytes) (by omega)
@@ -159,7 +159,7 @@ theorem record_exact (row : Row R) {sink : Sink S} {words : S → List Nat} (str
   by_cases cie : record.id.val = 0
   · have zero : record.id = 0#u64 := UScalar.eq_of_val_eq cie
     simp only [zero,decide_true,ite_true] at run
-    obtain ⟨⟨p1,s1⟩,scan,run⟩ := split run
+    obtain ⟨⟨p1,s1⟩,scan,run⟩ := ScanFrames.split run
     simp only [uncurry,ok.injEq,Prod.mk.injEq] at run
     obtain ⟨rfl,rfl,rfl⟩ := run
     obtain ⟨g',holds',later',same,longer,finds⟩ := cie_exact row stream obj _ rows rs all to_ record.offset _ start p p1 g s s1 rfl holds later
@@ -169,9 +169,9 @@ theorem record_exact (row : Row R) {sink : Sink S} {words : S → List Nat} (str
     simp only [other,decide_false,Bool.false_eq_true,ite_false,UScalar.lt_equiv] at run
     by_cases some_ : start.val < to_.val
     · simp only [some_,ite_true] at run
-      obtain ⟨⟨a,b⟩,named,run⟩ := split run
-      obtain ⟨personality,taken,run⟩ := split run
-      obtain ⟨s1,fde,run⟩ := split run
+      obtain ⟨⟨a,b⟩,named,run⟩ := ScanFrames.split run
+      obtain ⟨personality,taken,run⟩ := ScanFrames.split run
+      obtain ⟨s1,fde,run⟩ := ScanFrames.split run
       simp only [ok.injEq,Prod.mk.injEq] at run
       obtain ⟨rfl,rfl,rfl⟩ := run
       obtain ⟨le,top,is⟩ := of_exact holds record named
@@ -243,10 +243,10 @@ private theorem walk (row : Row R) {sink : Sink S} {words : S → List Nat} (str
     intro cursor p g s s' forward holds later room inside run
     obtain ⟨sorted,fits⟩ := forward
     obtain ⟨first,sorted⟩ := List.pairwise_cons.mp sorted
-    rcases round run with ⟨⟨it2,s2,c2,p2⟩,body,rest⟩ | body
+    rcases ScanFrames.round run with ⟨⟨it2,s2,c2,p2⟩,body,rest⟩ | body
     all_goals
       simp only [scan_records_loop.body,next,bind_ok,uncurry] at body
-      obtain ⟨⟨c1,p1,s1⟩,step,body⟩ := split body
+      obtain ⟨⟨c1,p1,s1⟩,step,body⟩ := ScanFrames.split body
       simp only [uncurry] at body
     · have both := ControlFlow.cont.inj (ok_injective body)
       simp only [Prod.mk.injEq] at both
@@ -265,23 +265,23 @@ private theorem walk (row : Row R) {sink : Sink S} {words : S → List Nat} (str
     · cases ok_injective body
   | @stop it it' o next =>
     intro cursor p g s s' _ _ _ _ _ run
-    rcases round run with ⟨x,body,rest⟩ | body
+    rcases ScanFrames.round run with ⟨x,body,rest⟩ | body
     all_goals
       simp only [scan_records_loop.body,next,bind_ok,uncurry] at body
-      obtain ⟨s1,step,body⟩ := split body
+      obtain ⟨s1,step,body⟩ := ScanFrames.split body
     · cases ok_injective body
     · obtain rfl := ControlFlow.done.inj (ok_injective body)
       exact ⟨[],cursor,s,.nil,by simp,step⟩
   | @bad it it' e next =>
     intro cursor p g s s' _ _ _ _ _ run
-    rcases round run with ⟨x,body,rest⟩ | body
+    rcases ScanFrames.round run with ⟨x,body,rest⟩ | body
     all_goals simp only [scan_records_loop.body,next,bind_ok,uncurry] at body
     · cases ok_injective body
     · obtain rfl := ControlFlow.done.inj (ok_injective body)
       exact ⟨[],cursor,s,.nil,by simp,rfl⟩
   | @done it it' next =>
     intro cursor p g s s' _ _ _ _ _ run
-    rcases round run with ⟨x,body,rest⟩ | body
+    rcases ScanFrames.round run with ⟨x,body,rest⟩ | body
     all_goals simp only [scan_records_loop.body,next,bind_ok,uncurry] at body
     · cases ok_injective body
     · obtain rfl := ControlFlow.done.inj (ok_injective body)
@@ -298,7 +298,7 @@ theorem records_exact (row : Row R) {sink : Sink S} {words : S → List Nat} (st
       | none => s' = s1
       | some o => terminator_edges row sink obj si o rows last s1 = ok s' := by
   unfold scan_records at run
-  obtain ⟨p,fresh,run⟩ := split run
+  obtain ⟨p,fresh,run⟩ := ScanFrames.split run
   have empty : p = ⟨alloc.vec.Vec.new _,alloc.vec.Vec.new _⟩ := by
     simp only [Personalities.Insts.CoreDefaultDefault.default,alloc.vec.Vec.Insts.CoreDefaultDefault.default,bind_ok] at fresh
     exact (ok_injective fresh).symm
