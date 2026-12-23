@@ -118,9 +118,6 @@ def proofs():
                             package="bald-elf-replace-copies")
     verify_policy_harnesses(["changing_a_public_entry_reports_its_old_address"], ["changed public address reported"],
                             package="bald-elf-replace-copies")
-    verify_policy_harnesses(["ownership_sweep_preserves_every_future_conflict"],
-                            ["single shared byte keeps ownership guard", "disjoint owners release guard"],
-                            package="bald-elf-replace-spans", target="--lib")
     verify_policy_harnesses(["arbitrary_edit_pc32", "arbitrary_edit_plt32", "arbitrary_edit_64"],
                             ["unchanged site retained verbatim", "unchanged caller repaired", "unrepresentable edit declined"],
                             package="bald-elf-replace-reloc")

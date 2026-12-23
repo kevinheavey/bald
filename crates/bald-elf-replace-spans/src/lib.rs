@@ -322,10 +322,6 @@ impl Own {
 
 #[cfg(kani)]
 mod collision_proofs;
-#[cfg(kani)]
-mod holding_proofs;
-#[cfg(kani)]
-mod membership_proofs;
 
 #[cfg(test)]
 mod tests {

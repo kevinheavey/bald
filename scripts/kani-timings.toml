@@ -89,7 +89,6 @@ bald-pe-write-headers = 140
 bald-pe-incr-gaps = 127
 bald-input-selection = 116
 bald-args-pe-defaults = 110
-bald-elf-replace-spans = 110
 bald-elf-incr-loader = 100
 bald-macho-incr-slots-state = 55
 bald-elf-replace-unwind = 100

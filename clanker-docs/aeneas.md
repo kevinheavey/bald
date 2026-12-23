@@ -88,7 +88,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 83 Kani harnesses:
+The suite replaced 97 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -229,6 +229,15 @@ The suite replaced 83 Kani harnesses:
   position, and that a lookup finds every colliding row. They hold for tables of
   any size (Kani checked two symbols and four keys). The hash function is an
   arbitrary parameter which must not panic.
+- [SpanUnion](../verification/aeneas/SpanUnion.lean) and
+  [SpanHolding](../verification/aeneas/SpanHolding.lean): a relink's sets of
+  address ranges answer membership and containment as a scan of the ranges does,
+  for any number of them in any order (Kani checked three).
+  [SpanLast](../verification/aeneas/SpanLast.lean) covers the search they share.
+- [SpanOverlap](../verification/aeneas/SpanOverlap.lean): the bounds of overlap
+  questions, and the sweep which finds a byte with two owners. Kani still checks
+  the insertion of the first range into the ordered trees of `Taken`, which use
+  operations that the fork does not model.
 
 Lean models only what the fork declares. If the caller of such a closure reads
 the captured variables afterwards, the generated Lean does not type-check.

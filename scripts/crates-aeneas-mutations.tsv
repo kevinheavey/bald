@@ -144,3 +144,13 @@ IndexKey	elf-replace-index	src/lib.rs	(u128::from(table) << 32)	(u128::from(tabl
 IndexMatch	elf-replace-index	src/lib.rs	|&row| row < start	|&row| row <= start	some (0, 0)	some (4, 5)	LinkClosureRefines	exact_matching
 FieldLast	binary-read	src/endian.rs	Some(T::from_bytes(raw, self))	Some(T::from_bytes(raw, Endian::Big))	some (some 1027)	some (some 772)	FieldAccess	read16_reference
 FieldStored	binary-read	src/endian.rs	b[at..at + T::SIZE].copy_from_slice(v	b[at + 1..at + 1 + T::SIZE].copy_from_slice(v	some [1, 6, 5, 4]	some [1, 2, 6, 5]	FieldAccess	put16_reference
+SpanJoin	elf-replace-spans	src/lib.rs	next.first.saturating_sub(1) > self.last	next.first > self.last	[(0, 2), (4, 4)]	[(0, 0), (1, 2), (4, 4)]	SpanUnion	compacted
+SpanCut	elf-replace-spans	src/lib.rs	spans.truncate(written + 1)	spans.truncate(written)	[(0, 1), (7, 7)]	[(0, 1)]	SpanUnion	compacted
+SpanEmpty	elf-replace-spans	src/lib.rs	size.checked_sub(1)?	size.saturating_sub(1)	[(9, 9)]	[(5, 5), (9, 9)]	SpanUnion	membership
+SpanSearch	elf-replace-spans	src/lib.rs	eligible(&entries[half])	eligible(&entries[half - 1])	some false	some true	SpanLast	found
+HoldEnd	elf-replace-spans	src/lib.rs	(start - at <= max_offset)	(start - at < max_offset)	some true	some false	SpanHolding	holds_exact
+HoldLonger	elf-replace-spans	src/lib.rs	holds_from(*previous, next.0, next.1)	next.0 == previous.0	some true	some false	SpanHolding	holding_exact
+SpanBound	elf-replace-spans	src/lib.rs	at < end)	at <= end)	some false	some true	SpanOverlap	bound_exact
+SpanUnited	elf-replace-spans	src/lib.rs	self.last.max(other.last)	self.last.min(other.last)	some (1, 9)	some (1, 5)	SpanOverlap	union_exact
+SpanOwner	elf-replace-spans	src/lib.rs	if *before != owner	if *before == owner	some (true, some (1, 9))	some (false, some (1, 12))	SpanOverlap	step_exact
+SpanReach	elf-replace-spans	src/lib.rs	*end = (*end).max(last);	*end = last;	some (false, some (1, 9))	some (false, some (1, 6))	SpanOverlap	step_exact

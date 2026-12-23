@@ -223,6 +223,11 @@ include = ["bald_binary_read::_", "core::convert::num::{impl core::convert::From
 cases = "EhFrameCases"
 modules = { Straight = [], StubBytes = [], EhFrameWords = [], EhFrameRecords = ["step", "contents", "final", "start"] }
 
+[elf-replace-spans]
+roots = ["crate::Spans::new", "crate::Spans::contains", "crate::before_end", "crate::Occupied::union", "crate::owner_conflict", "crate::holds_from", "crate::holding", "crate::last_eligible"]
+cases = "SpanCases"
+modules = { Straight = [], SpanLast = ["found"], SpanUnion = ["join_exact", "compacted", "membership"], SpanOverlap = ["bound_exact", "union_exact", "first_decides", "first_point", "step_exact"], SpanHolding = ["holds_exact", "kept_exact", "asked", "holding_exact"] }
+
 [elf-replace-index]
 roots = ["crate::key", "crate::matching", "crate::indexed", "crate::Global::name"]
 include = ["bald_elf_replace_elf::_", "bald_elf_types::SHN_UNDEF", "bald_elf_types::STB_LOCAL", "bald_elf_types::STB_WEAK", "rustc_hash::{impl core::hash::BuildHasher for rustc_hash::FxBuildHasher}::build_hasher"]
