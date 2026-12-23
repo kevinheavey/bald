@@ -126,11 +126,20 @@ def running(prefix, arm64=True):
         env["PATH"] = f"{wine()}{os.pathsep}{env['PATH']}"
         env["BALD_QEMU_AARCH64"] = QEMU
     quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
-    Path(prefix).mkdir()
     try:
-        # On its own the server stops when no program has run for a while, and one that starts just then fails.
-        subprocess.run(["wineserver", "-p"], env=env, check=True, timeout=60, **quiet)
-        subprocess.run(["wineboot", "-i"], env=env, check=True, timeout=300, **quiet)
+        # QEMU can deadlock while a service starts. Starting takes ten seconds otherwise.
+        for last in (False, False, True) if arm64 else (True,):
+            Path(prefix).mkdir()
+            try:
+                # On its own the server stops when no program has run for a while, and one that starts just then fails.
+                subprocess.run(["wineserver", "-p"], env=env, check=True, timeout=60, **quiet)
+                subprocess.run(["wineboot", "-i"], env=env, check=True, timeout=300 if last else 90, **quiet)
+                break
+            except subprocess.TimeoutExpired:
+                if last:
+                    raise
+                subprocess.run(["wineserver", "-k"], env=env, **quiet)
+                shutil.rmtree(prefix, ignore_errors=True)
         yield env
     finally:
         subprocess.run(["wineserver", "-k"], env=env, **quiet)
