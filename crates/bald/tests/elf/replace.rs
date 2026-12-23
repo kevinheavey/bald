@@ -1000,6 +1000,30 @@ fn numbered_local_symbols_keep_their_numbers_after_an_edit() {
     assert_eq!(helpers(&t, "out"), helpers(&t, "fresh"));
 }
 
+/// A static image exports nothing, so `--export-dynamic` keeps no unused
+/// function of an edited object either.
+#[test]
+fn a_static_link_that_exports_drops_unused_functions_after_an_edit() {
+    let Some((mut t, main)) = replacement_main() else { return };
+    let b = |body: &str| {
+        format!(
+            "int unused_one(int x) {{ return x * 3; }}\n\
+             int value(int x) {{ {body} return x * 5; }} const char *greet(void) {{ return \"hi\"; }}\n"
+        )
+    };
+    let inputs = [main, t.pie("b.c", &b(""))];
+    let kept = |t: &TestDir, image: &str| {
+        let mut command = incremental_driver(t, "cc", &["-static", "-no-pie"], "out", image);
+        command.args(["-Wl,--gc-sections", "-Wl,--export-dynamic"]).args(&inputs);
+        checked_log(command.env("BALD_INTERNAL_REPLACE_SPACING", "0"));
+        bald_test_support_base::elf_tools::readelf_stdout(&["-sW"], &t.path(image)).contains(" unused_one")
+    };
+    assert!(!kept(&t, "out"));
+    t.pie("b.c", &b("for (int i = 0; i < x; i++) __asm__ volatile(\"nop\");"));
+    assert!(!kept(&t, "out") && !kept(&t, "fresh"));
+    assert_eq!(stdout(&t.path("out"), &[]), stdout(&t.path("fresh"), &[]));
+}
+
 #[test]
 fn repeated_hidden_global_replacements_keep_one_current_definition() {
     let Some(mut t) = TestDir::x86_64() else { return };

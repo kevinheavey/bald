@@ -380,6 +380,9 @@ fn place(
         bald_elf_replace_image::Image::parse_with_rewrites(image, attempt.output.tls_calls(), |machine| {
             attempt.code.restores_pads(machine, attempt.lld)
         })?;
+    if !null_only && attempt.gc.enabled() && attempt.exports.is_some() && parsed.dynsym.is_none() {
+        return Err("a static image exports nothing, so no name keeps an unused section".into());
+    }
     let keys = cache.name_hash_keys().ok_or("no cache name keys")?;
     let mut precomputed = precomputed;
     // Only a previous selection on this exact command establishes unique
