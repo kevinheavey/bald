@@ -1195,10 +1195,13 @@ prefix and takes three bytes when replaced by a NOP.
   - armv7 movw/movt (`ARM_RELOC_HALF`) taking an in-image address is refused
     in slidable images, since no fixup can slide it; link with `-no_pie`.
     ld64 refuses it in dylibs and turns PIE off in executables with a warning.
-  - If an object follows an archive, archive members are placed by their
+  - If an object or a `-force_load`ed archive follows an archive, members are placed by their
     position on the command line and in the archive. ld64.lld places them
-    in the order it loads them, as Bald does otherwise. Their constructors
-    can then run in another order.
+    in the order it finishes loading them, as Bald does otherwise. Their constructors
+    can then run in another order. In both cases the first weak copy read
+    stays, as with ld64 and ld64.lld. LTO merges bitcode members by their place in the
+    archive and keeps the first copy in that order, as ld64 does. ld64.lld keeps the
+    first one read there too.
 - Balanced-partitioning ordering is not implemented: `--bp-compression-sort`
   other than `none`, `--bp-startup-sort=function`,
   `--bp-compression-sort-startup-functions` and their deprecated
