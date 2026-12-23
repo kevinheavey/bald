@@ -548,3 +548,17 @@ fn weak_copies_dead_in_the_image_follow_link_order() {
         t.agrees(&["first.o", "second.o", "-dead_strip", "-exported_symbol", "_main"], true);
     }
 }
+
+/// `-dead_strip` drops an absolute symbol nothing refers to any more; it has
+/// no atom, and a patch kept it.
+#[test]
+fn dead_absolute_symbols_leave_the_image() {
+    let Some(t) = have_arm64_clang().then(Project::new) else { return };
+    t.compile("holder", "arm64", ".text\n.globl _used\n_used: ret\n.globl _constant\n_constant = 42\n");
+    for word in ["_constant", "0"] {
+        let data = format!(".data\n.p2align 3\n_word: .quad {word}\n");
+        let code = ".text\n.globl _anchor\n_anchor: bl _used\nadrp x8, _word@PAGE\nldr x8, [x8, _word@PAGEOFF]\nret\n";
+        t.compile("anchor", "arm64", &format!("{code}{data}.subsections_via_symbols\n"));
+        t.agrees(&["anchor.o", "holder.o", "-dead_strip", "-exported_symbol", "_anchor"], true);
+    }
+}
