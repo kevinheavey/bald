@@ -848,6 +848,25 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
   buffers and calls the proved functions. What the resolvers' instructions do is not
   part of the theorem.
 
+Smaller PE rules, which replaced Kani proofs with fixed sizes or a few inputs:
+
+- [ExtendedBits](../verification/aeneas/ExtendedBits.lean): the extended DLL characteristics hold
+  exactly the bits asked for.
+- [AutoBase](../verification/aeneas/AutoBase.lean): the automatic image base is a 64 KiB slot
+  of GNU ld's range, chosen by the output's name. [SectionAt](../verification/aeneas/SectionAt.lean):
+  the section search finds the first that holds the address.
+- [ModuleSizes](../verification/aeneas/ModuleSizes.lean): a module-definition file's sizes override
+  only what they state. [ModuleNames](../verification/aeneas/ModuleNames.lean): the image and output
+  names for any bytes.
+- [GapPins](../verification/aeneas/GapPins.lean), [SlotReuse](../verification/aeneas/SlotReuse.lean)
+  and [CommonArena](../verification/aeneas/CommonArena.lean): incremental links refuse a gap
+  exactly when a pinned address is in it, reuse a slot exactly when it still fits, and keep common symbols
+  aligned, inside the arena and apart from each other.
+- [UnwindRows](../verification/aeneas/UnwindRows.lean): an incremental link reads back the
+  exception records of exactly the functions that start in a range, from a table of any size.
+- [IndexingOnly](../verification/aeneas/IndexingOnly.lean): only a ThinLTO link that stops
+  after indexing passes its list and side outputs to the backend.
+
 The theorems on imports, delay imports and exports assume that the plan is sound: its parts are inside the table and do not overlap,
 strings have no zero byte, export names are sorted and distinct, and addresses fit. The
 planners fill hash maps that the fork cannot model, so their layouts are not

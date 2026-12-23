@@ -886,9 +886,6 @@ pub type ImageWriter<'a> = dyn Fn(&bald_par::Par, &[u8]) -> anyhow::Result<()> +
 /// Where the image is built: given its length and room to grow, the output file's mapping.
 pub type ImageTarget<'a> = dyn Fn(&bald_par::Par, usize, usize) -> Option<bald_pe_image_buf::ImageBuf> + Sync + 'a;
 
-#[cfg(kani)]
-mod proofs;
-
 #[test]
 fn import_roles_share_a_specification_but_not_a_loader_slot() {
     assert_eq!(size_of::<ImportEntry>(), 4);
