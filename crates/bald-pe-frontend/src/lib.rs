@@ -36,6 +36,12 @@ impl NativeBackend for Backend {
                 "--export-dynamic is not supported for PE targets, did you mean --export-all-symbols?"
             ));
         }
+        if let Some(file) = args.elf.linking.just_symbols.first() {
+            return Err(bald_error::message(
+                ErrorKind::UnsupportedFeature,
+                format!("--just-symbols={file} is not supported for PE targets"),
+            ));
+        }
         let version_script = args.elf.dynamic.version_script.as_ref().filter(|_| !lld);
         let repeated;
         let (defsyms, defsym_aliases) = if args.elf.script.defsyms_only
