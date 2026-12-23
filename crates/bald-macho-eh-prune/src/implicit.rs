@@ -105,8 +105,8 @@ pub fn try_explicit_frame_pointers(par: &bald_par::Par, objects: &mut [MachoObje
     explicit_frame_pointers(par, objects).map(drop)
 }
 
-/// [`try_explicit_frame_pointers`]; returns whether the FDEs it completed all
-/// describe code in their own objects, for a caller that has not asked
+/// [`try_explicit_frame_pointers`]; returns whether every frame can be
+/// read and those it completed describe code in their own objects, for a caller that has not asked
 /// [`validate_frame_targets`].
 pub fn explicit_frame_pointers(par: &bald_par::Par, objects: &mut [MachoObject]) -> anyhow::Result<bool> {
     let inside = AtomicBool::new(true);
@@ -120,7 +120,7 @@ pub fn explicit_frame_pointers(par: &bald_par::Par, objects: &mut [MachoObject])
         if implicit.relocated_cie && resolve_cie_pointers(object, index) {
             implicit = implicit_pairs(object, index);
         }
-        if implicit.outside.is_some() {
+        if implicit.outside.is_some() || implicit.malformed.is_some() {
             inside.store(false, Relaxed);
         }
         object.sections[index].relocs.extend(implicit.pairs);
@@ -191,7 +191,9 @@ fn resolve_cie_pointers(object: &mut MachoObject, index: usize) -> bool {
     true
 }
 
-/// Reject an `__eh_frame` FDE whose relocation-free `pc_begin` lands
+/// Reject an `__eh_frame` whose records cannot be read to their end, as
+/// ld64.lld does: the output concatenates these sections, so one bad length
+/// hides the frames of every object after it. Also reject an FDE whose relocation-free `pc_begin` lands
 /// outside every section of its object. It describes no code in the link,
 /// so no `__unwind_info` entry could name it; ld64.lld asserts on it.
 pub fn validate_frame_targets(object: &MachoObject) -> anyhow::Result<()> {
@@ -200,7 +202,11 @@ pub fn validate_frame_targets(object: &MachoObject) -> anyhow::Result<()> {
         return Ok(());
     };
     check_ordinals(object.sections.len())?;
-    if let Some((offset, target)) = implicit_pairs(object, index).outside {
+    let implicit = implicit_pairs(object, index);
+    if let Some(malformed) = implicit.malformed {
+        anyhow::bail!("{}: malformed __eh_frame: {malformed}", object.name);
+    }
+    if let Some((offset, target)) = implicit.outside {
         anyhow::bail!(
             "{}: __eh_frame FDE at offset {offset:#x} has pc_begin {target:#x}, which is outside every section",
             object.name
@@ -218,6 +224,28 @@ struct Implicit {
     outside: Option<(usize, u64)>,
     /// Some FDE's CIE pointer has relocations: see [`resolve_cie_pointers`].
     relocated_cie: bool,
+    /// Why the records past some point cannot be read.
+    malformed: Option<Malformed>,
+}
+
+enum Malformed {
+    Framing(bald_eh_frame_read::Error),
+    /// A DWARF64 record, at this offset, which Mach-O unwinders do not read.
+    Dwarf64(usize),
+    /// A CIE's offset and version, neither 1 nor 3.
+    CieVersion(usize, u8),
+}
+
+impl std::fmt::Display for Malformed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Framing(error) => error.fmt(f),
+            Self::Dwarf64(offset) => write!(f, "record at offset {offset} uses the 64-bit DWARF format"),
+            Self::CieVersion(offset, version) => {
+                write!(f, "CIE at offset {offset} has version {version}, not 1 or 3")
+            }
+        }
+    }
 }
 
 /// What the FDEs of section `index` leave implicit.
@@ -269,6 +297,7 @@ fn implicit_pairs(object: &MachoObject, index: usize) -> Implicit {
         None
     };
     let mut outside = None;
+    let mut malformed = None;
     // Each CIE's encodings, by its offset, in section order.
     let mut cies: Vec<(usize, bald_macho_unwind::CieEncodings)> = Vec::new();
     for entry in bald_eh_frame_read::records(bytes, Endian::Little) {
@@ -277,10 +306,20 @@ fn implicit_pairs(object: &MachoObject, index: usize) -> Implicit {
             Ok(bald_eh_frame_read::Entry::Record(record)) if record.format() == bald_eh_frame_read::Format::Dwarf32 => {
                 record
             }
-            _ => break,
+            Ok(bald_eh_frame_read::Entry::Record(record)) => {
+                malformed = Some(Malformed::Dwarf64(record.offset()));
+                break;
+            }
+            Err(error) => {
+                malformed = Some(Malformed::Framing(error));
+                break;
+            }
         };
         relocated_cie |= relocated.contains(&(record.id_offset() as i32));
         if record.is_cie() {
+            if let Some(&version) = record.body().first().filter(|version| !matches!(version, 1 | 3)) {
+                malformed.get_or_insert(Malformed::CieVersion(record.offset(), version));
+            }
             if let Some(encodings) = bald_macho_unwind::cie_encodings(record.body()) {
                 cies.push((record.offset(), encodings));
             }
@@ -321,7 +360,7 @@ fn implicit_pairs(object: &MachoObject, index: usize) -> Implicit {
             add(at, lsda, end);
         }
     }
-    Implicit { pairs, outside, relocated_cie }
+    Implicit { pairs, outside, relocated_cie, malformed }
 }
 
 #[cfg(test)]
