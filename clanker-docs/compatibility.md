@@ -941,6 +941,15 @@ function's bytes through a pointer (to copy or hash its code; at `-fPIE`
 every such read is one) shows no relocation that says so: after a patch it
 finds the jump. Link such a program with `--no-incremental`.
 
+Unchanged callers still call the jump, and a debugger's `step` goes over a
+call to code without lines. So `.symtab` names the jump to `f` as a compiler
+names a thunk (`_ZThn0_1f`), which GDB steps through to `f`, and if its
+object has debug information the jump gets a compile unit whose lines are 0,
+which LLDB steps through. (Both were checked, GDB 15 and LLDB 18; both
+ignore `DW_AT_trampoline`.) GDB finds `f` by its name, so the jump to a C
+function that the table has as a local, with another function of that name,
+is `f@plt` instead, and GDB steps over it.
+
 Of the copies objects have of an inline function (a COMDAT group), an ELF
 patch keeps the one a full link would, the first input's. The image does not
 say whose copy it has, so the patch asks the cache's records and the

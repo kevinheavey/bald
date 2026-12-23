@@ -4,6 +4,7 @@
 //! replaced by their current ones, locals before globals.
 
 mod definition;
+mod jumps;
 mod locals;
 mod retained;
 
@@ -208,7 +209,7 @@ pub fn rewrite(
                         // Full links localize hidden globals. Retire their old
                         // entries too, rather than append a second definition.
                         // So does a jump's, which this patch names anew.
-                        locals.contains(name) || globals.contains(name) || name.ends_with(definition::JUMP)
+                        locals.contains(name) || globals.contains(name) || jumps::names(name)
                     } else {
                         globals.contains(name)
                     }
@@ -306,7 +307,7 @@ pub fn rewrite(
     let mut locals = kept(were_local.get(1..).unwrap_or_default(), false)?;
     let mut globals = kept(were_global, true)?;
     rebind(strings, &mut locals, &mut globals, bindings.called)?;
-    let mut defined = Vec::new();
+    let (mut defined, mut jumps) = (Vec::new(), Vec::new());
     let thunk_size = definition::JumpSize::for_image(image);
     for (k, (object, _)) in objects.iter().enumerate() {
         let laid = &plan.objects[k];
@@ -354,10 +355,8 @@ pub fn rewrite(
             }
             let offset = output.name(name)?;
             let (mut entry, exported) = definition.rows(offset, thunk_size, &section_of, tls_location)?;
-            if let Some(mut jump) = definition::jump(&entry, &exported).filter(|_| !bindings.discard_locals) {
-                jump.name = output.name(&[name, definition::JUMP].concat())?;
-                output.localized(jump);
-            }
+            let jump = jumps::entry(&entry, &exported).filter(|_| !bindings.discard_locals);
+            let (body, were) = (entry.value, globals.len());
             // A hidden global as the image's link writes one. A protected
             // one stays global, and exported where the link exports.
             let form = match () {
@@ -390,8 +389,11 @@ pub fn rewrite(
                 defined.push((name.to_vec(), exported));
                 globals.push(entry);
             }
+            let local = globals.len() == were;
+            jumps.extend(jump.map(|entry| jumps::Jump { entry, name, body, local }));
         }
     }
+    jumps::append(par, &jumps, (&mut locals, &globals), strings, &mut added)?;
     if bindings.hidden == Hidden::Local
         && let Some(rebound) = bindings.rebound
     {
