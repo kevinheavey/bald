@@ -145,3 +145,27 @@ fn functions_with_equal_handlers_still_fold() {
         assert_eq!((second, third), (first, first), "{}", input.display());
     }
 }
+
+/// A debugger finds the source of a static function by the object that its
+/// map names. A merged object holds two functions of one name.
+#[test]
+fn a_second_merge_keeps_the_debug_map_of_the_first() {
+    skip_unless!(have_arm64_clang());
+    let t = LldPairs::new();
+    let [first, second] = ["one", "two"].map(|name| {
+        let source =
+            format!("static __attribute__((noinline)) int same(int x) {{ return x * 3; }}\nint {name}(int x) {{ return same(x); }}\n");
+        t.cc("arm64", &source, &["-g", "-O1"], "c")
+    });
+    let once = merged(&t, "arm64", &[&first, &second], &[]);
+    let twice = merged(&t, "arm64", &[&once], &[]);
+    const N_OSO: u8 = 0x66;
+    for path in [&once, &twice] {
+        let owners: Vec<String> =
+            Image::read(path).stabs().into_iter().filter(|s| s.n_type == N_OSO).map(|s| s.name).collect();
+        assert_eq!(owners, [&first, &second].map(|input| input.to_str().unwrap()), "{}", path.display());
+    }
+    let map =
+        |path: &Path| Image::read(path).stabs().into_iter().map(|s| (s.name, s.n_type, s.n_value)).collect::<Vec<_>>();
+    assert_eq!(map(&twice), map(&once));
+}
