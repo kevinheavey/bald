@@ -5,7 +5,10 @@ can update a few records in a large table without rebuilding that table.
 [The standalone contract](../verification/RelrSparseMir.lean) follows the
 same three passes. It pairs arrivals with holes, appends any remaining
 arrivals and fills the holes that still matter by reading backwards from
-the old tail. A final contiguous write replaces the nonrelative suffix.
+the old tail. A final contiguous write replaces the nonrelative suffix. The Rust writer
+sorts that suffix so that the records which run a resolver end it. The
+sort is stable, and changes nothing in an image without an IFUNC of its
+own; the Lean contract does not model it.
 
 The [Aeneas path](relr-rust-decode.md#mixed-edits) extracts all three
 loops from the production macro and [proves their ordered writes](../verification/aeneas/RelrSparseFill.lean)

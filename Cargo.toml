@@ -354,6 +354,7 @@ bald-output-section-links = { path = "crates/bald-output-section-links", version
 bald-output-symbols64 = { path = "crates/bald-output-symbols64", version = "1.0.0" }
 bald-patch-ledger = { path = "crates/bald-patch-ledger", version = "1.0.0" }
 bald-elf-replace-spans = { path = "crates/bald-elf-replace-spans", version = "2.0.0" }
+bald-elf-replace-stage = { path = "crates/bald-elf-replace-stage", version = "1.0.0" }
 bald-elf-replace-state = { path = "crates/bald-elf-replace-state", version = "10.0.0" }
 bald-elf-replace-symtab = { path = "crates/bald-elf-replace-symtab", version = "9.0.0" }
 bald-elf-replace-tables = { path = "crates/bald-elf-replace-tables", version = "3.0.0" }

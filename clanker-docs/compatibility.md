@@ -95,6 +95,9 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   resolver's answer (`IRELATIVE`) and exports the IFUNC, so `&f` taken in two
   translation units compares unequal. Without such a reference GNU mode keeps
   GNU ld's `IRELATIVE` words and IFUNC export.
+- Dynamic relocations that bind an IFUNC the output defines come after the
+  other symbolic ones in both modes, as in GNU ld, so a resolver never reads
+  a pointer that is not relocated yet. LLD sorts them among the others.
 - A PIE or shared library refuses an absolute `.eh_frame` pointer to anything
   that moves, and a shared library a PC-relative one to a preemptible symbol
   ("recompile with -fPIC"). LLD mode refuses them even under `-z notext`; GNU

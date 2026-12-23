@@ -101,7 +101,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [110](#stream-110-thread-local-proofs) | Port its proofs about thread-local accesses | Finished |
 | [111](#stream-111-unwinding-proofs) | Port its proofs about unwinding, exceptions and class descriptors | Finished |
 | [112](#stream-112-input-selection-proofs) | Port its proofs about input selection and collection | Finished |
-| [113](#stream-113-faults-that-other-streams-found) | Fix faults that streams 9 and 73 found | Finished |
+| [113](#stream-113-faults-that-other-streams-found) | Fix faults that streams 9, 73 and 108 found | Finished |
 | [114](#stream-114-dynamic-links-like-gnu-ld-and-lld) | Make the Lean linker agree with GNU ld and LLD on dynamic links | Now |
 
 Stream 1 moves code the other streams edit, so it should land in small
@@ -1302,6 +1302,9 @@ Streams 9 and 73 reported six faults on 2026-12-23. A stream that finds another 
 - **Section headers.** [The checker](link-debug-check.md) rejects every change of a bit but those that do no harm.
 - **Mach-O seed 69.** Bald refused a GOT load of `section$end$` in front of thread-local variables. That was fixed
   before this stream began, and `tlv_got_refusal.rs` tests it.
+- **Resolvers that read too early.** Stream 108 found that a library linked by Bald as ld.lld, or patched in either mode,
+  could run its own IFUNC resolver before relocating what the resolver reads. [The order](dyn-order.md#sorting-and-publication)
+  is now GNU ld's in full links and patches. LLD still has this fault.
 
 ## Stream 114: dynamic links like GNU ld and LLD
 

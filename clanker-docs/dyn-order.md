@@ -74,16 +74,41 @@ The category priority is as follows.
 | Category | Selection |
 | --- | --- |
 | 3 | IRELATIVE or AArch64 authenticated IRELATIVE |
-| 2 | Otherwise, a defined IFUNC in GNU mode |
+| 2 | Otherwise, a symbol that this output defines as an IFUNC |
 | 0 | Otherwise, an ordinary RELATIVE |
 | 1 | All remaining records |
 
-Ascending order puts resolvers last. LLD combined relocation sorting
+Ascending order puts resolvers last. `resolver_run` proves it: in every
+mode that sorts, the records that make the loader run one of the image's
+own resolvers end the table, after every record that fills a word such a
+resolver may read. LLD combined relocation sorting
 uses symbol index and then offset as secondary keys. All other sorts
 preserve the order within each category. The model handles a joined
 GNU region, the main pool and the group policy shared by the split-host
 span and individual groups. An unselected region
 keeps its original order.
+
+Category 2 applies in LLD mode too, although LLD has no such category. It
+sorts `R_X86_64_64 chosen` among the other symbolic records by symbol
+index. glibc runs a library's own resolver when it applies such a record
+(an absolute word or a `GLOB_DAT` slot), so the resolver could read
+a pointer that no record had filled yet and choose the wrong function.
+LLD 18 and 23 link such a program wrongly, GNU ld correctly. Until
+2026-12-23 Bald followed LLD here. Nothing else in the table moves:
+
+* `DT_RELACOUNT` counts category 0 only. LLD mode under `-z nocombreloc`
+  still sorts by category and writes a count of 0.
+* RELR words name no symbol, and the loader applies them before the table.
+* Android packing starts from the sorted table and keeps its order.
+* `JUMP_SLOT` records have a table of their own, which the loader applies last.
+
+An incremental patch keeps the same order. It used to append each new
+symbolic record at the end of the table, after the resolvers' records, in
+both modes. [Stage](../crates/bald-elf-replace-stage/src/lib.rs) has the order, and the
+[replacement writer](../crates/bald-elf-replace-tables/src/lib.rs) now places new records before those whichever way it writes the table: in
+place, from the surviving rows, or whole. These proofs do not cover that
+last step of a patch. `records_that_run_a_resolver_stay_last_on_every_path`
+tests it on the three machines that patches support.
 
 [DynOrderScatter](../verification/DynOrderScatter.lean) proves the
 position of a record for **any** division into worker chunks. It adds

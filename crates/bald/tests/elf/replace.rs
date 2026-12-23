@@ -6391,3 +6391,47 @@ fn a_second_definition_of_a_collected_name_is_a_duplicate() {
     t.pie("a.c", "int was(void) { return 1; }\n");
     link(&t, &inputs, false);
 }
+
+/// The loader runs a library's own IFUNC resolver for each record that binds
+/// it, so a patch puts the records it writes before those: `pick` reads
+/// `where`, whose record an edit of the other object writes again. The second
+/// edit adds a slot and its record. The last adds a dynamic symbol, which an
+/// image with an IFUNC of its own takes only in a full link.
+#[test]
+fn a_patched_library_relocates_what_its_resolver_reads_first() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    const FLAGS: &[&str] = &["-O1", "-fPIC", "-fasynchronous-unwind-tables", "-ffunction-sections"];
+    let words = |body: &str| format!("int flag = 1;\nint *where = &flag;\nint size(int x) {{ {body} }}\n");
+    let resolver = t.obj(
+        "resolver.c",
+        "static int one(void) { return 42; }\nstatic int two(void) { return 4; }\nextern int *where;\n\
+         static void *pick(void) { return where && *where ? (void *)one : (void *)two; }\n\
+         int chosen(void) __attribute__((ifunc(\"pick\")));\nint (*volatile first)(void) = chosen;\n\
+         int answer(void) { return first(); }\n",
+        FLAGS,
+    );
+    let main = t.obj("main.c", "int answer(void);\nint main(void) { return answer(); }\n", FLAGS);
+    for (flavor, extra) in [("bfd", ""), ("lld", ""), ("lld", "-Wl,-z,nocombreloc")] {
+        let inputs = [resolver.clone(), t.obj("words.c", &words("return x + 1;"), FLAGS)];
+        let linker = format!("-fuse-ld={flavor}");
+        let image = format!("lib{flavor}{}.so", extra.len());
+        let relink = |t: &TestDir| {
+            let mut command = incremental_driver(t, "cc", &["-shared", &linker], &image, &image);
+            if !extra.is_empty() {
+                command.arg(extra);
+            }
+            let log = checked_log(command.env("BALD_INTERNAL_REPLACE_SPACING", "0").args(&inputs));
+            let program = t.path("program");
+            output_ok(Command::new("cc").arg(&main).arg(t.path(&image)).arg("-o").arg(&program), "program");
+            assert_eq!(run(&program).status.code(), Some(42), "{flavor} {extra}: {log}");
+            log
+        };
+        expect_route(relink(&t), "full");
+        t.obj("words.c", &words("return x * 5 + 3;"), FLAGS);
+        expect_route(relink(&t), "replace");
+        t.obj("words.c", &words("return x * 7 + flag;"), FLAGS);
+        expect_route(relink(&t), "replace");
+        t.obj("words.c", &(words("return x * 7 + flag;") + "int more;\nint *also = &more;\n"), FLAGS);
+        expect_route(relink(&t), "full");
+    }
+}
