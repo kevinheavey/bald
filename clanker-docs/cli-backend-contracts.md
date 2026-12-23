@@ -966,7 +966,7 @@ On x86-64 Linux, three alternating Callgrind pairs compared production commit `3
 | Rejected executable with both options | +0.013% | −3.389% |
 
 ```sh
-python3 scripts/kani.py bald-elf-error-policy bald-args-output-mode bald-layout-dyn-strings
+python3 scripts/kani.py bald-args-output-mode bald-layout-dyn-strings
 python3 scripts/verify-elf-cli-selections.py --linker target/debug/bald
 ```
 

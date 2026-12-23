@@ -180,6 +180,23 @@ roots = ["crate::candidate", "crate::Sweep::advance"]
 cases = "SweepSpanCases"
 modules = { Straight = [], StubBytes = [], SweepSpan = ["started", "advanced"] }
 
+[elf-error-policy]
+roots = ["crate::check_filtees"]
+cases = "FilteeErrorsCases"
+modules = { FilteeErrors = ["filtees_exact"] }
+
+[layout-bin-sframe]
+roots = ["crate::tables"]
+include = ["bald_input_types::_", "bald_layout_merge_types::_", "bald_layout_placement::_"]
+cases = "SframeInputsCases"
+modules = { SframeInputs = ["tables_exact"] }
+
+[macho-symtab-events]
+roots = ["crate::FunctionStabs::forward"]
+include = ["bald_macho_names::NameId"]
+cases = "DebugMapSizesCases"
+modules = { DebugMapSizes = ["stream_exact", "sizes_follow"] }
+
 [output-patch-validate]
 roots = ["crate::original_field", "crate::checked_writes"]
 include = ["bald_input_cache_patch::_::eq", "bald_input_cache_patch"]

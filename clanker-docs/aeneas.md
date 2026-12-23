@@ -88,7 +88,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 102 Kani harnesses:
+The suite replaced 105 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -207,6 +207,14 @@ The suite replaced 102 Kani harnesses:
 - [RangeGaps](../verification/aeneas/RangeGaps.lean): the ranges freed by an
   incremental Mach-O link, their gaps and both membership tests are exact for any
   number of ranges in any order (Kani checked three, already sorted).
+- [SframeInputs](../verification/aeneas/SframeInputs.lean): the inputs of a merged
+  SFrame table are the sections placed there which are not empty, in order, for
+  any number of sections (Kani checked four).
+- [DebugMapSizes](../verification/aeneas/DebugMapSizes.lean): a forwarded Mach-O
+  debug map keeps the size of a function exactly if it keeps the function, for
+  any sequence of records.
+- [FilteeErrors](../verification/aeneas/FilteeErrors.lean): `-F` and `-f` without
+  `-shared` are reported in the order and up to the limit of each driver.
 - [RepairRows](../verification/aeneas/RepairRows.lean): code and name repairs are
   admitted exactly if each has a valid width, lies within one section and, unless
   overlaps are allowed, shares no byte with a different repair. The rows are the

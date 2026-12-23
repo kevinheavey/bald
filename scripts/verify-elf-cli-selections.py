@@ -682,8 +682,6 @@ def main():
             extra_args=("-Z", "stubbing"))
         verify_policy_harnesses(("thread_selection_and_thinlto_override",),
                                 ("explicit ThinLTO jobs override the spelling",), package="bald-args-threads")
-        verify_policy_harnesses(("non_shared_filtee_diagnostics_follow_driver_order_and_limit",),
-                                ("filter && aux && !shared && lld && limit == 1",), package="bald-elf-error-policy")
         verify_policy_harnesses(("gnu_relocatable_conflicts_identify_the_active_mode_and_preserve_state",),
                                 ("a superseded shared request precedes the conflict", "the active shared request conflicts"),
                                 package="bald-args-output-mode")

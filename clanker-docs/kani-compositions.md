@@ -12,7 +12,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 39 harnesses with 202 goals. Native
+goals. The current Kani catalog covers 37 harnesses with 191 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -723,13 +723,13 @@ does not unwind the entire linker over an unbounded input.
 
 ### SFrame input selection and placement
 
-* [X98–X99](../crates/bald-layout-bin-sframe/src/proofs.rs) follow section
+* X98, now the [SframeInputs](../verification/aeneas/SframeInputs.lean) proof, and
+  [X99](../crates/bald-layout-bin-sframe/src/proofs.rs) follow section
   identifiers from the placement table into SFrame planning and back to the
-  original file. X98 checks the exact ordered list for up to four placements,
-  any 32-bit file index, all representable output targets, all special placement
-  states and 64-bit section sizes. A separate step checks any 32-bit section
-  index, including the exact number and index of header reads. Enumeration
-  beyond four placements relies on iterator contracts. X99 collects two sections
+  original file. X98 checks the exact ordered list for any number of placements,
+  any 32-bit file and section index, all representable output targets, all special
+  placement states and 64-bit section sizes. Only the headers of sections mapped to
+  the output are read. X99 collects two sections
   from each of two files, assumes planning succeeds and checks every resulting
   placement and offset. The proof models the parallel collector by concatenating
   the two iterators. It excludes scheduling, parsing and the contents of the
@@ -1090,10 +1090,9 @@ than one bucket, a later first row and the order of name lookups.
   one-byte GUID and one saved type record. Zero to three new bytes represent
   missing data, truncation, replacement or growth.
 
-* [X158](../crates/bald-macho-symtab-events/src/proofs.rs) checks the
-  `FunctionStabs::forward` transition used in `forward_debug_map` on any named
-  function or anonymous size from either suppression state. The initial state is
-  clear. Each successful step establishes the next state for another event.
+* X158, now the [DebugMapSizes](../verification/aeneas/DebugMapSizes.lean) proof,
+  checks `FunctionStabs::forward`, used in `forward_debug_map`, on any sequence of
+  named functions and anonymous sizes from either suppression state.
   Translation failure ends the stream. It varies addresses, descriptors, lengths
   and independent folding and translation outcomes through callbacks. The proof
   checks emitted records, name interning, suppression of orphan sizes and
@@ -1420,7 +1419,7 @@ to replay X145 along with X83–X85, X95–X96 and WAS6.
 ```sh
 scripts/check-wasm-aeneas.sh /path/to/aeneas
 scripts/check-spans-aeneas.sh /path/to/aeneas
-python3 scripts/kani-mutations.py --exact X144 X151 X158
+python3 scripts/kani-mutations.py --exact X144 X151
 ```
 
 X106–X125 each cover one historical decision. The nine remaining Kani
@@ -1437,7 +1436,7 @@ For X97–X99 and X101–X103, run
 
 ```sh
 python3 scripts/kani.py --parallel bald-arm-exidx bald-layout-bin-sframe bald-macho-linkedit bald-args-pe-values bald-pe-driver-lld-options
-python3 scripts/kani-mutations.py --exact X97 X98 X99 X101 X102 X103
+python3 scripts/kani-mutations.py --exact X97 X99 X101 X102 X103
 ```
 
 For X88–X93, run

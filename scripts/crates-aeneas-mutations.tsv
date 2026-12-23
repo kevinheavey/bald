@@ -173,3 +173,9 @@ RepairTouch	output-patch-validate	src/lib.rs	pair[0].output.end() > pair[1].outp
 FieldCovered	output-patch-validate	src/lib.rs	originals.get(first).is_some_and(|write| write.output.start < end)	originals.get(first).is_some_and(|write| write.output.end < end)	true	false	FieldRestore	field_exact
 FieldHead	output-patch-validate	src/lib.rs	write.bytes()[a - write.output.start..b - write.output.start]	write.bytes()[start - start..b - a]	true	false	FieldRestore	field_exact
 FieldBoth	output-patch-validate	src/lib.rs	let b = end.min(write.output.end())	let b = write.output.end()	true	false	FieldRestore	field_exact
+X158	macho-symtab-events	src/lib.rs	self.omitted = true;	self.omitted = false;	true	false	DebugMapSizes	stream_exact
+StabsResume	macho-symtab-events	src/lib.rs	self.omitted = folded();	self.omitted |= folded();	true	false	DebugMapSizes	stream_exact
+FilteeLimit	elf-error-policy	src/lib.rs	(true, true, Some(1))	(true, true, Some(0))	true	false	FilteeErrors	filtees_exact
+FilteeName	elf-error-policy	src/lib.rs	match (!filters.is_empty(), !auxiliary.is_empty(), lld_error_limit)	match (!auxiliary.is_empty(), !filters.is_empty(), lld_error_limit)	true	false	FilteeErrors	filtees_exact
+X98	layout-bin-sframe	src/lib.rs	.filter(move |&(section, _)| size(section) != 0)	.filter(move |_| { let _ = &size; true })	true	false	SframeInputs	tables_exact
+SframeFile	layout-bin-sframe	src/lib.rs	InputSectionId::from_usize_unchecked(file, section)	InputSectionId::from_usize_unchecked(section, file)	true	false	SframeInputs	tables_exact

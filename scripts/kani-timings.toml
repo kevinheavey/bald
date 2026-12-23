@@ -35,7 +35,7 @@ bald-output-apply-i386 = 30
 bald-macho-eh-prune = 15
 # Local solver costs for unwind table checks.
 bald-arm-exidx = 45
-bald-layout-bin-sframe = 30
+bald-layout-bin-sframe = 15
 # Mach-O signature sizing and the PE padding checks (local Kani 0.68).
 bald-macho-linkedit = 50
 bald-args-pe-values = 35
@@ -143,7 +143,6 @@ bald-section-hints = 50
 bald-validate-slots = 10
 
 # Avoid assigning half a minute to each of the shortest suites.
-bald-elf-error-policy = 8
 bald-elf-incr-route = 8
 bald-elf-replace-copies = 8
 bald-elf-replace-first = 8

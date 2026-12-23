@@ -39,9 +39,9 @@ still rely on the enclosing code supplying the events in order.
 | --- | --- | --- |
 | ALT3.drain, now the [SessionDrain](../verification/aeneas/SessionDrain.lean) proof | Start with success or any first claim error. Check one more frame, transport failure or EOF through the real drain loop. A separate run checks up to four complete frames. | Continue past a transport error. |
 | X97 | Start with no prior ARM unwind description or any saved description. Check which row survives and the new state, including external references. The writer still has three boundaries and a terminal. | Coalesce adjacent external references when merging is enabled. |
-| X98–X99 | The SFrame filter is stateless. Check one section at any 32-bit index and its header reads. Order beyond four entries relies on enumeration and collection. | Narrow the section index to 16 bits. |
+| X98, now the [SframeInputs](../verification/aeneas/SframeInputs.lean) proof, and X99 | The SFrame filter is stateless. Check the inputs and header reads for any number of sections at 32-bit indices. X99 still collects four sections. | Narrow the section index to 16 bits. |
 | X140 | A prior stack maximum and the current request determine the next maximum under the selected policy. A neighboring memory seal must survive. | Overwrite the maximum with the latest request. |
-| X158 | The Mach-O suppression bit starts clear. Check any named function or anonymous size from either state, including repeated sizes and terminating translation errors. | Clear suppression on the first skipped size. |
+| X158, now the [DebugMapSizes](../verification/aeneas/DebugMapSizes.lean) proof | The Mach-O suppression bit starts clear. Check any named function or anonymous size from either state, including repeated sizes and terminating translation errors. | Clear suppression on the first skipped size. |
 | X193 | An empty run or one owner's bounding interval summarizes earlier accepted placements. Success extends the interval and refusal leaves it intact. The three other runs stay fixed. | Use the latest end as the upper bound even when it shrinks the interval. |
 
 ## Other bounds that matter
@@ -157,10 +157,10 @@ cargo kani --lib -Z stubbing -p bald-eh-frame-read --harness signed_data_alignme
 cargo kani --lib -Z stubbing -p bald-eh-frame-rewrite --harness conversion_preserves_signed_data_alignment
 cargo kani --lib -Z stubbing -p bald-pe-write-plan --harness automatic_base_matches_every_final_hash
 cargo kani --tests -Z stubbing -p bald-pe-write-plan --harness automatic_bases_fit_their_field_for_any_start
-python3 scripts/kani-mutations.py --exact PE2.direct X92 X93 X97 X98 X99
+python3 scripts/kani-mutations.py --exact PE2.direct X92 X93 X97 X99
 python3 scripts/kani-mutations.py --exact X124
 scripts/check-wasm-width-aeneas.sh /path/to/aeneas
-python3 scripts/kani-mutations.py --exact X140 X142 X143 X146 X147 X148 X152 X153 X154 X156 X157 X158 X159 X160 X161
+python3 scripts/kani-mutations.py --exact X140 X142 X143 X146 X147 X148 X152 X153 X154 X156 X157 X159 X160 X161
 python3 scripts/kani-mutations.py --exact X166 X167 X168 X169 X170 X188 X189 X190 X191 X193 X194 X195 X196 X197 X213
 ```
 

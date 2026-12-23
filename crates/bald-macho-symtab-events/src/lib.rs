@@ -54,6 +54,3 @@ impl FunctionStabs {
         Ok(Some(Event::Symbol { name, n_type: symbol.n_type, n_sect, n_desc: symbol.n_desc, n_value }))
     }
 }
-
-#[cfg(kani)]
-mod proofs;
