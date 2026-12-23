@@ -19674,8 +19674,10 @@ dependencies = [
  "bald-coff",
  "bald-coff-archive",
  "bald-coff-types",
+ "bald-input-cache-format",
  "bald-par",
  "bald-pe-comdat",
+ "bald-pe-incr-export-state",
  "bald-pe-incr-live-users",
  "bald-pe-incr-model",
  "bald-pe-incr-namespace",
@@ -19686,8 +19688,10 @@ dependencies = [
  "bald-pe-incr-state",
  "bald-pe-write-plan",
  "bald-rayon",
+ "bald-test-support-par",
  "memmap2",
  "rustc-hash",
+ "tempfile",
 ]
 
 [[package]]

@@ -27,5 +27,11 @@ memmap2.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 
+[dev-dependencies]
+bald-input-cache-format.workspace = true
+bald-pe-incr-export-state.workspace = true
+bald-test-support-par.workspace = true
+tempfile.workspace = true
+
 [lints]
 workspace = true
