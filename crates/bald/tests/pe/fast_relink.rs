@@ -3756,6 +3756,34 @@ fn shared_file_inspection_limit_still_tries_the_pe_backend() {
     }
 }
 
+/// lld-link writes `app.lib` beside a program only while the program exports
+/// something. A patch that dropped the last export wrote an empty library,
+/// and a relink restored a deleted one that the last link had not written.
+#[test]
+fn a_program_without_exports_gets_no_import_library_back() {
+    let Some(t) = P::with_tools() else { return };
+    let source = |exported: &str, value: i32| {
+        format!(
+            "{exported} __attribute__((noinline)) int helper(void){{return {value};}}\n\
+             int entry(void){{return helper();}}"
+        )
+    };
+    let object = cv(&t, "entry.c", &source("__declspec(dllexport)", 42));
+    assert_full(&link_replacing(&t, &object, &[]), "cold");
+    let library = read(&t, "app.lib");
+    cv(&t, "entry.c", &source("", 42));
+    assert_full(&link_replacing(&t, &object, &[]), "the last export goes");
+    assert_eq!(read(&t, "app.lib"), library, "lld-link leaves the old library alone");
+    assert!(null(&link_replacing(&t, &object, &[])));
+    fs::remove_file(t.path("app.lib")).unwrap();
+    assert_ok(&link_replacing(&t, &object, &[]));
+    assert!(!t.path("app.lib").exists());
+    assert!(null(&link_replacing(&t, &object, &[])));
+    cv(&t, "entry.c", &source("", 43));
+    assert_ok(&link_replacing(&t, &object, &[]));
+    assert!(!t.path("app.lib").exists());
+}
+
 #[test]
 fn missing_nonmap_artifacts_replay_the_current_generation_after_pdb_patches() {
     let Some(t) = P::with_tools() else { return };
