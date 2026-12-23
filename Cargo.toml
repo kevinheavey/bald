@@ -1558,7 +1558,7 @@ bald-wasm-partial-types = { path = "crates/bald-wasm-partial-types", version = "
 bald-wasm-patch = { path = "crates/bald-wasm-patch", version = "5.0.0" }
 bald-wasm-reachability = { path = "crates/bald-wasm-reachability", version = "5.0.0" }
 bald-wasm-rec-types = { path = "crates/bald-wasm-rec-types", version = "7.0.0" }
-bald-wasm-reloc-decode = { path = "crates/bald-wasm-reloc-decode", version = "1.0.0" }
+bald-wasm-reloc-field = { path = "crates/bald-wasm-reloc-field", version = "1.0.0" }
 bald-wasm-replace = { path = "crates/bald-wasm-replace", version = "5.0.0" }
 bald-wasm-replace-check = { path = "crates/bald-wasm-replace-check", version = "11.0.0" }
 bald-wasm-replace-facts = { path = "crates/bald-wasm-replace-facts", version = "1.0.0" }

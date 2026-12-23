@@ -73,11 +73,9 @@ impl Relocations {
             Storage::Wide(v) => v.iter().enumerate().filter(|(_, r)| r.kind == 6).for_each(|(i, r)| f(i, r.index)),
         }
     }
-    /// The symbols that code or data reaches at a module-relative address:
-    /// R_WASM_{MEMORY_ADDR,TABLE_INDEX}_REL_SLEB, MEMORY_ADDR_TLS_SLEB and
-    /// their 64-bit forms, and MEMORY_ADDR_LOCREL_{I32,I64}.
+    /// The symbols that code or data reaches at a module-relative address.
     pub fn each_module_relative(&self, mut f: impl FnMut(u32)) {
-        let relative = |kind| matches!(kind, 11 | 12 | 17 | 21 | 23 | 24 | 25 | 27);
+        let relative = bald_wasm_reloc_field::module_relative;
         match &self.0 {
             Storage::Compact(v) => v.iter().filter(|r| relative(r.kind)).for_each(|r| f(r.index)),
             Storage::Wide(v) => v.iter().filter(|r| relative(r.kind)).for_each(|r| f(r.index)),
