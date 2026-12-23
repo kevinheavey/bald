@@ -293,7 +293,8 @@ fn assign(
     let mut nseg = order.iter().filter(|section| outsecs[**section].flags & SHF_ALLOC != 0).count().clamp(1, 8) as u64;
     let mut prev: FxHashMap<Vec<u8>, SectionSnapshot> = FxHashMap::default();
     let mut last: Option<SettledState> = None;
-    let mut prev_relro_len = None;
+    let unclosed = sc.leaves_data_segment_open().then_some(bald_script_relro_types::RelroAdjustment::Unclosed);
+    let mut prev_relro_len = unclosed;
     let mut relro_adjuster = relro::Adjuster::default();
     let mut common_block = None;
     let mut merge_bases = Vec::new();
@@ -408,7 +409,8 @@ fn assign(
         let has_relro = relro_phdr && live_relro.is_some();
         let actual_extras = fixed_extras + attribute_phdrs(outsecs, arch) + u64::from(has_relro);
         let sections: Vec<(u64, u64)> = outsecs.iter().map(|section| (section.addr, section.lma.get())).collect();
-        let next_relro = if lld { None } else { relro_adjuster.next(pass.relro, outsecs, order) };
+        let next_relro =
+            if lld || unclosed.is_some() { unclosed } else { relro_adjuster.next(pass.relro, outsecs, order) };
         let next_declared = declared.map(|_| phdr_count(sc, outsecs, order, arch));
         let real_headers = segment_count as u64 + actual_extras;
         let short_table = lld && declared.is_none() && header_count < real_headers.min(phnum);

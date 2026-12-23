@@ -349,7 +349,7 @@ pub fn prepare<'link>(
         .map(|_| opts.now);
     let relro_enabled = relro
         && match replacing_script {
-            Some(sc) if !sc.default_precedes => sc.marks_relro_end() || lld_relro.is_some(),
+            Some(sc) if !sc.default_precedes => sc.makes_relro() || lld_relro.is_some(),
             _ => dyn_info.is_some() || !opts.image.headerless,
         };
     let note_groups = bald_layout_segments::note_groups_for(&outsecs, &order, opts.script, opts.section_start);

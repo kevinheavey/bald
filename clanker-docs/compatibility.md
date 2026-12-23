@@ -519,6 +519,9 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
 - A script splitting RELRO into several runs gets one PT_GNU_RELRO (lld 23
   writes one per run); only the first run is protected unless only read-only
   data separates them.
+- In GNU mode a script with `DATA_SEGMENT_ALIGN` and `DATA_SEGMENT_RELRO_END`
+  but no `DATA_SEGMENT_END` gets no PT_GNU_RELRO, as from GNU ld, which drops
+  the segment when nothing closes it.
 - In LLD mode a script's sections that would open a PT_LOAD with no file
   bytes (empty or NOBITS sections, after a flag change or the RELRO end) on
   the previous PT_LOAD's page stay in that PT_LOAD. ld.lld 18 opens a new

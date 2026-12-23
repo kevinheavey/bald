@@ -727,6 +727,25 @@ impl Sections {
         })
     }
 
+    /// GNU ld makes a RELRO region only once DATA_SEGMENT_END closes the data
+    /// segment DATA_SEGMENT_ALIGN opened. LLD needs neither.
+    pub fn leaves_data_segment_open(&self) -> bool {
+        let any = |marks: fn(&Expr) -> bool| {
+            self.commands.iter().any(|cmd| match cmd {
+                Command::Assign(a) => a.expr.any(&|e| marks(e)),
+                Command::Assert(e, _) => e.any(&|e| marks(e)),
+                Command::Output(os) => os.body.iter().filter_map(SecCommand::assign).any(|a| a.expr.any(&|e| marks(e))),
+                Command::Discard(_) => false,
+            })
+        };
+        !self.lld && any(|e| matches!(e, Expr::DataSegmentAlign(..))) && !any(|e| matches!(e, Expr::DataSegmentEnd(_)))
+    }
+
+    /// Whether the script's DATA_SEGMENT commands make a PT_GNU_RELRO.
+    pub fn makes_relro(&self) -> bool {
+        self.marks_relro_end() && !self.leaves_data_segment_open()
+    }
+
     /// SIZEOF_HEADERS causes ld to load the headers.
     pub fn reads_headers_size(&self) -> bool {
         let reads = |e: &Expr, out: &mut Vec<&[u8]>| out.extend(e.reads_headers_size().then_some(b"".as_slice()));
