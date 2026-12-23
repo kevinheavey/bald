@@ -36,6 +36,8 @@ impl GotRewrite {
             Got32Use::Jump => Some(Self::Jump),
         }
     }
+    /// Rewrite the instruction whose field is at `offset`. `None` if its
+    /// new field would leave the section.
     #[inline(always)]
     fn write(
         self,
@@ -44,8 +46,7 @@ impl GotRewrite {
         target: i64,
         (base, got): (u64, u64),
         (suffix, pad): (bool, u8),
-        err: &dyn Fn(&str) -> anyhow::Error,
-    ) -> Result<()> {
+    ) -> Option<()> {
         let mut field = offset;
         let value = match self {
             GotRewrite::Lea => {
@@ -78,10 +79,8 @@ impl GotRewrite {
                 target.wrapping_sub((base + offset as u64 + 3) as i64)
             }
         } as u32;
-        dst.get_mut(field..field + 4)
-            .ok_or_else(|| err("has out-of-bounds offset"))?
-            .copy_from_slice(&value.to_le_bytes());
-        Ok(())
+        dst.get_mut(field..field + 4)?.copy_from_slice(&value.to_le_bytes());
+        Some(())
     }
 }
 
@@ -156,14 +155,15 @@ pub fn apply_site(dst: &mut [u8], site: Site<'_, '_>, err: &dyn Fn(&str) -> anyh
         bald_elf_i386::Got32Use::Slot
     };
     if let Some(form) = GotRewrite::from_use(form) {
-        return form.write(
-            dst,
-            offset,
-            site.symbol.wrapping_add(site.addend),
-            (job.addr, layout.got_base),
-            (layout.x86_call_nop.suffix, layout.x86_call_nop.byte),
-            err,
-        );
+        return form
+            .write(
+                dst,
+                offset,
+                site.symbol.wrapping_add(site.addend),
+                (job.addr, layout.got_base),
+                (layout.x86_call_nop.suffix, layout.x86_call_nop.byte),
+            )
+            .ok_or_else(|| err("has out-of-bounds offset"));
     }
     let tls_slot = |kind, policy| -> Result<u64> {
         let key = bald_reloc::got_target(obj, resolution, target)?;
@@ -371,6 +371,3 @@ fn slot_is_the_only_got_use_without_an_instruction_rewrite() {
         assert!(GotRewrite::from_use(usage) == Some(rewrite));
     }
 }
-
-#[cfg(kani)]
-mod proofs;

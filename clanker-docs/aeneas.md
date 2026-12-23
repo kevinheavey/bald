@@ -102,7 +102,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 253 Kani harnesses:
+The suite replaced 263 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -391,6 +391,21 @@ The suite replaced 253 Kani harnesses:
 - [NameLookup](../verification/aeneas/NameLookup.lean): `c_str_hash2` returns the bytes before
   the first NUL, with the key that `name_key` gives those bytes, for any table and offset (Kani
   checked one table of six bytes). A search by bytes stands for the SIMD scan `nul_len`.
+- [MovFallback](../verification/aeneas/MovFallback.lean): an x86-64 `mov` through the GOT that
+  may be out of reach becomes exactly a `lea` or is given back unchanged, and skipping
+  that slow path changes nothing. It covers the forms without an assembler's promise.
+- [Got32Write](../verification/aeneas/Got32Write.lean): the bytes of every rewritten i386 GOT32X
+  instruction, at any offset of any section. A direct branch reaches its target wherever the
+  image is loaded, and an instruction that keeps its slot addresses the slot.
+- [ArmPieces](../verification/aeneas/ArmPieces.lean): the ranges of code in a BE8 image are cut
+  out, turned around and put back, for any number of ranges (Kani checked two). No other byte
+  changes. A model stands for the `Vec` of borrowed pieces, and what each worker does to its
+  piece is a hypothesis.
+- [PackedWord](../verification/aeneas/PackedWord.lean): the scan of eight bytes of packed Android
+  relocations finds what a reader of single bytes does, for every word.
+  [PackedRows](../verification/aeneas/PackedRows.lean): the encoder writes the shortest signed
+  LEB128 differences, from which a loader rebuilds every record, for any number of records in
+  either class (Kani checked two).
 - [SectionStep](../verification/aeneas/SectionStep.lean): `place_label` gives an
   output section the address and file offset of the [placement model](dyn-place.md),
   and refuses exactly what overflows. The words reserved in a lazy GOT end on the

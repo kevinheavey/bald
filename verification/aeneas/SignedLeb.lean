@@ -39,7 +39,7 @@ private theorem nonempty (v : Int) : ∃ b bs, encode v = b :: bs := by
   rw [encode]
   split <;> exact ⟨_,_,rfl⟩
 
-private theorem decoded (v : Int) : decode (encode v) = v := by
+theorem decoded (v : Int) : decode (encode v) = v := by
   rw [encode]
   split
   · rw [decode,last_val]
@@ -52,7 +52,7 @@ private theorem decoded (v : Int) : decode (encode v) = v := by
 termination_by v.natAbs
 decreasing_by omega
 
-private theorem continued (v : Int) : Continued (encode v) := by
+theorem continued (v : Int) : Continued (encode v) := by
   rw [encode]
   split
   · intro i h

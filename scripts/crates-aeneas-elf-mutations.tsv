@@ -140,3 +140,18 @@ LookupBytes	input-name	src/lib.rs	(name, route, confirm)	(rest, route, confirm)	
 LookupPast	input-name	src/lib.rs	let empty = &strtab[..0];	let empty = &strtab[..1];	some []	some [0]	NameLookup	lookup_exact
 LookupHash	input-name	src/lib.rs	let (_, route, confirm) = name_key(keys, name);	let (_, route, confirm) = name_key(keys, rest);	some true	some false	NameLookup	lookup_exact
 LookupLength	input-name	src/lib.rs	(len as u32, name_route_hash(name), confirm)	(len as u32 + 1, name_route_hash(name), confirm)	some 5	some 6	NameLookup	short_exact
+X40	output-apply-x86-64	x86-got-relax:src/lib.rs	            R_X86_64_REX_GOTPCRELX => Some(Self(Prefix::Rex)),	            R_X86_64_GOTPCREL | R_X86_64_REX_GOTPCRELX => Some(Self(Prefix::Rex)),	some (false, [0x90, 0x48, 0x8b, 5, 0, 0, 0, 0, 0xc3])	some (true, [0x90, 0x48, 0xc7, 0xc0, 0, 0x10, 0, 0, 0xc3])	MovFallback	legacy_exact
+MovRestore	output-apply-x86-64	src/got.rs	            dst[off - 2] = 0x8b;	            dst[off - 3] = 0x8b;	some (false, [0x90, 0x48, 0x8b, 5, 0, 0, 0, 0, 0xc3])	some (false, [0x90, 0x8b, 0x8d, 5, 0, 0, 0, 0, 0xc3])	MovFallback	legacy_exact
+MovField	output-apply-x86-64	src/got.rs	            write32_at_off(dst, off, sap(s, a, p) as u32);	            write32_at_off(dst, off, sap(s, 0, p) as u32);	some (true, [0x90, 0x48, 0x8d, 5, 0, 0x10, 0, 0, 0xc3])	some (true, [0x90, 0x48, 0x8d, 5, 4, 0x10, 0, 0, 0xc3])	MovFallback	legacy_exact
+MovFast	output-apply-x86-64	src/got.rs	|| prefer_immediate && Relaxation	|| !prefer_immediate && Relaxation	some true	some false	MovFallback	check_exact
+X89	output-apply-i386	elf-i386:src/lib.rs	if opcode == 0xff && pic && !moves {	if false {	some true	some false	Got32Write	branches_reach
+Got32Jump	output-apply-i386	src/site.rs	field -= 1;	field -= 0;	[0x55, 0xe9, 0xfa, 0x0f, 0, 0, 0x90, 0xc3]	[0x55, 0xe9, 0xa3, 0xfa, 0x0f, 0, 0, 0xc3]	Got32Write	write_exact
+Got32Suffix	output-apply-i386	src/site.rs	if self == GotRewrite::Call { pad } else { 0x90 }	if self == GotRewrite::Jump { pad } else { 0x90 }	[0x55, 0xe8, 0xfa, 0x0f, 0, 0, 0x67, 0xc3]	[0x55, 0xe8, 0xfa, 0x0f, 0, 0, 0x90, 0xc3]	Got32Write	write_exact
+Got32Slot	output-apply-i386	src/lib.rs	(slot - base + addend) as u32	(slot + base + addend) as u32	some 0x10	some 0x6010	Got32Write	slot_exact
+Be8Skip	arm-be8	src/lib.rs	if start < at || end > at + rest.len() {	if start <= at || end > at + rest.len() {	some ([[1, 2], [7, 8]], [2, 1, 3, 4, 5, 6, 8, 7])	some ([[7, 8]], [1, 2, 3, 4, 5, 6, 8, 7])	ArmPieces	split_exact
+Be8Next	arm-be8	src/lib.rs	        at = end;	        at = end - 1;	some ([[1, 2], [7, 8]], [2, 1, 3, 4, 5, 6, 8, 7])	some ([[1, 2]], [2, 1, 3, 4, 5, 6, 7, 8])	ArmPieces	split_exact
+SlebSign	binary-write	src/lib.rs	(-64..64).contains(&v)	(-64..128).contains(&v)	some [192, 0]	some [64]	SignedLeb	write_sleb128_shortest
+ApsAddend	android-relocs	src/lib.rs	            addend = next;	            addend = 0;	some [65, 80, 83, 50, 2, 0, 2, 8, 9, 5, 3, 127, 6, 125]	some [65, 80, 83, 50, 2, 0, 2, 8, 9, 5, 3, 127, 6, 0]	PackedRows	encode_exact
+ApsOffset	android-relocs	src/lib.rs	        offset = next;	        offset = 0;	some [65, 80, 83, 50, 2, 0, 2, 8, 9, 5, 3, 127, 6, 125]	some [65, 80, 83, 50, 2, 0, 2, 8, 9, 5, 3, 8, 6, 125]	PackedRows	encode_exact
+ApsTenth	android-relocs	src/lib.rs	matches!(word[9 - pending], 0 | 0x7f)	matches!(word[9 - pending], 0 | 1 | 0x7f)	some none	some (some (5, 2))	PackedWord	scan_exact
+ApsTail	android-relocs	src/lib.rs	(ends.leading_zeros() / 8) as usize	(ends.leading_zeros() / 9) as usize	some (some (5, 2))	some (some (5, 1))	PackedWord	scan_exact

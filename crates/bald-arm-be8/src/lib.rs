@@ -101,7 +101,7 @@ pub fn swap_code(
 
 #[inline(always)]
 fn split_code(out: &mut [u8], ranges: Vec<(usize, usize, usize)>) -> Vec<(&mut [u8], usize)> {
-    let mut pieces = Vec::with_capacity(ranges.len());
+    let mut pieces = no_pieces(ranges.len());
     let mut rest = out;
     let mut at = 0;
     for (start, end, width) in ranges {
@@ -110,11 +110,22 @@ fn split_code(out: &mut [u8], ranges: Vec<(usize, usize, usize)>) -> Vec<(&mut [
         }
         let (_, tail) = rest.split_at_mut(start - at);
         let (piece, tail) = tail.split_at_mut(end - start);
-        pieces.push((piece, width));
+        keep_piece(&mut pieces, piece, width);
         rest = tail;
         at = end;
     }
     pieces
+}
+
+// Aeneas has no model of a `Vec` of mutable borrows, so the proof models these two.
+#[inline(always)]
+fn no_pieces<'a>(room: usize) -> Vec<(&'a mut [u8], usize)> {
+    Vec::with_capacity(room)
+}
+
+#[inline(always)]
+fn keep_piece<'a>(pieces: &mut Vec<(&'a mut [u8], usize)>, piece: &'a mut [u8], width: usize) {
+    pieces.push((piece, width));
 }
 
 #[cfg(test)]
@@ -131,6 +142,3 @@ mod tests {
         assert!(kind(b"$").is_none());
     }
 }
-
-#[cfg(kani)]
-mod proofs;

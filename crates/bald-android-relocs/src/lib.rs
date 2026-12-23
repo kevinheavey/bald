@@ -72,8 +72,7 @@ struct Format {
 }
 impl Format {
     fn stride(self) -> usize {
-        let layout = Layout::of(self.wide);
-        if self.rela { layout.rela_size } else { layout.rel_size }
+        (if self.wide { 8 } else { 4 }) * (if self.rela { 3 } else { 2 })
     }
 
     #[inline]
@@ -101,29 +100,29 @@ pub fn encode(raw: &[u8], wide: bool, rela: bool) -> Result<Vec<u8>> {
     ensure!(raw.len().is_multiple_of(stride), "partial Android relocation");
     let mut out = Vec::with_capacity(raw.len());
     out.extend_from_slice(b"APS2");
-    fields(raw, format, |x| sleb(&mut out, x));
+    fields(raw, format, &mut out);
     Ok(out)
 }
 
 #[inline(always)]
-fn fields(raw: &[u8], format: Format, mut emit: impl FnMut(i64)) {
+fn fields(raw: &[u8], format: Format, out: &mut Vec<u8>) {
     let stride = format.stride();
     let rela = format.rela;
     let count = raw.len() / stride;
-    emit(count as i64);
-    emit(0);
+    sleb(out, count as i64);
+    sleb(out, 0);
     // An ungrouped run supports arbitrary symbol/type and address order.
     // Addends are deltas, including transitions back to zero.
-    emit(count as i64);
-    emit(if rela { 8 } else { 0 });
+    sleb(out, count as i64);
+    sleb(out, if rela { 8 } else { 0 });
     let (mut offset, mut addend) = (0u64, 0i64);
     for record in raw.chunks_exact(stride) {
         let next = format.offset(record);
-        emit(next.wrapping_sub(offset) as i64);
+        sleb(out, next.wrapping_sub(offset) as i64);
         offset = next;
-        emit(format.info(record) as i64);
+        sleb(out, format.info(record) as i64);
         if let Some(next) = format.addend(record) {
-            emit(next.wrapping_sub(addend));
+            sleb(out, next.wrapping_sub(addend));
             addend = next;
         }
     }
@@ -283,14 +282,13 @@ mod tests {
     }
 }
 
-#[cfg(kani)]
-mod proofs;
-
 #[test]
 fn both_word_sizes_and_addend_modes() {
     for wide in [false, true] {
         for rela in [false, true] {
             let format = Format { wide, rela };
+            let layout = Layout::of(wide);
+            assert_eq!(format.stride(), if rela { layout.rela_size } else { layout.rel_size });
             let raw = vec![0xff; format.stride()];
             assert!(encode(&raw[1..], wide, rela).is_err());
             let encoded = encode(&raw, wide, rela).unwrap();
