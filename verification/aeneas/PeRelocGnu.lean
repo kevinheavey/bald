@@ -224,8 +224,7 @@ theorem checked (i : RelocInput) (a : Std.I64) (n : Std.Usize) (h : Width n) (re
   have four : n = 4#usize ↔ n.val = 4 := UScalar.eq_equiv n 4#usize
   have x86 : i.machine = 332#u16 ↔ i.machine.val = 0x14c := UScalar.eq_equiv i.machine 332#u16
   generalize hw : (decide (i.machine.val = 0x14c) && decide (n.val = 4)) = wraps
-  have pick : (if n = 4#usize then ok (i,decide (i.machine = 332#u16)) else ok (i,false) : Result (RelocInput × Bool)) =
-      ok (i,wraps) := by
+  have pick : (if n = 4#usize then ok (decide (i.machine = 332#u16)) else ok false : Result Bool) = ok wraps := by
     subst hw
     by_cases h4 : n.val = 4 <;> simp [four,h4,x86]
   have tail : (if n = 1#usize then

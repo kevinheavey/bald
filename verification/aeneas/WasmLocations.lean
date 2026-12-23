@@ -289,7 +289,7 @@ theorem start_exact {l : Locations} (fine : Fine l) (r c : Std.Usize) : ∃ o ba
     have is := all_ c.val
     cases o with
     | none =>
-      refine ⟨none,_,by simp only [Locations.start_mut,uncurry,run,bind_ok,core.option.Try.branch_mut,core.option.FromResidual.from_residual_mut]; rfl,?_,by simp⟩
+      refine ⟨none,_,by simp only [Locations.start_mut,uncurry,run,bind_ok,core.option.Try.branch_mut,core.option.FromResidual.from_residual]; rfl,?_,by simp⟩
       rw [view,← is]; rfl
     | some s =>
       have put := put s rfl
@@ -326,7 +326,7 @@ theorem start_exact {l : Locations} (fine : Fine l) (r c : Std.Usize) : ∃ o ba
     have is := all_ c.val
     cases o with
     | none =>
-      refine ⟨none,_,by simp only [Locations.start_mut,uncurry,run,bind_ok,core.option.Try.branch_mut,core.option.FromResidual.from_residual_mut]; rfl,?_,by simp⟩
+      refine ⟨none,_,by simp only [Locations.start_mut,uncurry,run,bind_ok,core.option.Try.branch_mut,core.option.FromResidual.from_residual]; rfl,?_,by simp⟩
       rw [view,← is]; rfl
     | some s =>
       have put := put s rfl
@@ -335,14 +335,14 @@ theorem start_exact {l : Locations} (fine : Fine l) (r c : Std.Usize) : ∃ o ba
       cases h : s.val[c.val]? with
       | none =>
         rw [h] at lends is
-        refine ⟨none,_,by simp only [Locations.start_mut,uncurry,run,bind_ok,core.option.Try.branch_mut,lends,core.option.FromResidual.from_residual_mut]; rfl,?_,by simp⟩
+        refine ⟨none,_,by simp only [Locations.start_mut,uncurry,run,bind_ok,core.option.Try.branch_mut,lends,core.option.FromResidual.from_residual]; rfl,?_,by simp⟩
         rw [view,← is]; rfl
       | some w =>
         rw [h] at lends is
         cases w with
         | none =>
           refine ⟨none,_,by simp only [Locations.start_mut,uncurry,run,bind_ok,core.option.Try.branch_mut,lends,core.option.Option.as_mut,
-            core.option.FromResidual.from_residual_mut]; rfl,?_,by simp⟩
+            core.option.FromResidual.from_residual]; rfl,?_,by simp⟩
           rw [view,← is]; rfl
         | some p =>
           refine ⟨some p.start,_,by simp only [Locations.start_mut,uncurry,run,bind_ok,core.option.Try.branch_mut,lends,core.option.Option.as_mut]; rfl,?_,?_⟩

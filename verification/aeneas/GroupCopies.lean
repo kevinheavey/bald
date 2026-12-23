@@ -525,8 +525,7 @@ theorem copies_ok {storage} {hd : bald_input_parse_tables.Headers} {lld ids} {ps
     obtain ⟨a,b⟩ := nothing placed.spaced p mem start e
     have b : x.sh_size.val/4 = 0 := by simpa [wordsIn,get] using b
     refine ⟨x,get,inside,by rw [a,b]; simp,fun i lt => by omega⟩
-  · peel h with r zeros
-    obtain ⟨blank,_⟩ := r
+  · peel h with blank zeros
     peel h with it into
     cases same into
     have size : blank.val.length = words.val := by cases same zeros; simp

@@ -434,7 +434,6 @@ theorem parts_sound {shards : Std.Usize} (n : Std.Usize) (par : bald_par.Par) (s
   have every : below (shardOf shards.val) (together parts.val) (together parts.val).length shards.val = (together parts.val).length :=
     below_every (fun f _ => shard_small shards.val f some_)
   simp only [bald_input_storage.LinkStorage.slice_zeroed,bald_input_storage.LinkStorage.boxed,bald_input_storage.LinkStorage.copy_slice,bind_ok]
-  dsimp only [uncurry]
   have all : (UScalar.cast .Usize o).val = (together parts.val).length := by rw [small_size,vo,every]
   refine Ends.step (fill_all_sound some_ most par parts _ _ counted_ follows total (by simp [all]) (by simp [all])) fun r ⟨long,size,records,len,entries⟩ => ?_
   obtain ⟨lists,frags,order⟩ := r
