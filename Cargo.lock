@@ -25200,6 +25200,7 @@ dependencies = [
  "bald-ragged-table",
  "bald-wasm-binary",
  "bald-wasm-object",
+ "bald-wasm-reloc-field",
 ]
 
 [[package]]
@@ -25500,6 +25501,7 @@ dependencies = [
  "bald-wasm-object",
  "bald-wasm-output",
  "bald-wasm-patch",
+ "bald-wasm-reloc-field",
  "bald-wasm-resolution",
  "bald-wasm-runtime",
  "bald-wasm-segments",
@@ -25771,6 +25773,7 @@ dependencies = [
  "anyhow",
  "bald-wasm-binary",
  "bald-wasm-object",
+ "bald-wasm-reloc-field",
 ]
 
 [[package]]
@@ -25991,6 +25994,7 @@ dependencies = [
  "bald-par",
  "bald-wasm-binary",
  "bald-wasm-const-expr",
+ "bald-wasm-reloc-field",
  "bald-wasm-types",
  "hashbrown 0.15.5",
 ]
@@ -26177,6 +26181,7 @@ dependencies = [
  "bald-wasm-definitions",
  "bald-wasm-object",
  "bald-wasm-options",
+ "bald-wasm-reloc-field",
  "bald-wasm-resolution",
  "bald-wasm-segments",
  "bald-wasm-strings",
@@ -26224,11 +26229,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "bald-wasm-reloc-decode"
+name = "bald-wasm-reloc-field"
 version = "1.0.0"
-dependencies = [
- "bald-wasm-object",
-]
 
 [[package]]
 name = "bald-wasm-replace"
@@ -26239,7 +26241,7 @@ dependencies = [
  "bald-wasm-options",
  "bald-wasm-parse",
  "bald-wasm-patch",
- "bald-wasm-reloc-decode",
+ "bald-wasm-reloc-field",
  "bald-wasm-replace-check",
  "bald-wasm-replace-debug",
  "bald-wasm-replace-facts",

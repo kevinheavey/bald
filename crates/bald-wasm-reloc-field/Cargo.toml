@@ -1,5 +1,5 @@
 [package]
-name = "bald-wasm-reloc-decode"
+name = "bald-wasm-reloc-field"
 include.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -7,9 +7,6 @@ description.workspace = true
 version = "1.0.0"
 edition.workspace = true
 rust-version.workspace = true
-
-[dependencies]
-bald-wasm-object.workspace = true
 
 [lints]
 workspace = true

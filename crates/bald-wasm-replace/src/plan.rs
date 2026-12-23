@@ -143,15 +143,15 @@ pub fn plan<'a>(
             }
             let mut same = true;
             for r in &relocs {
-                let Some(value) = bald_wasm_reloc_decode::decode(&old_body[r.offset..][..r.width()], r.kind) else {
-                    same = false;
-                    break;
-                };
+                let field = &old_body[r.offset..][..r.width()];
+                let value = bald_wasm_reloc_field::read_leb(r.kind, field).filter(|_| field.len() == 5);
+                same &= value.is_some();
+                let Some(value) = value else { break };
                 let symbol = placing.object.symbols.get(r.index());
                 match (r.kind, symbol) {
                     // A global weak definition's field holds the link's binding.
                     (3..=5, Some(s)) if !s.undefined() && s.kind == 1 && (s.local() || !s.weak()) => {
-                        let base = (value as u64).wrapping_sub(r.addend as u64).wrapping_sub(s.offset) & 0xffff_ffff;
+                        let base = value.bits().wrapping_sub(r.addend as u64).wrapping_sub(s.offset) & 0xffff_ffff;
                         let di = s.index as usize;
                         let segment = &mut placing.segments[di];
                         if let Some(have) = segment {
@@ -170,7 +170,7 @@ pub fn plan<'a>(
                     }
                     (0, Some(s)) if !s.undefined() && (s.local() || !s.weak()) => {
                         let Some(ci2) = (s.index as usize).checked_sub(placing.object.imports.len()) else { continue };
-                        let body = u32::try_from(value).ok().and_then(|i| image.defined(FunctionIndex(i)));
+                        let body = u32::try_from(value.bits()).ok().and_then(|i| image.defined(FunctionIndex(i)));
                         match (placing.bodies[ci2], body) {
                             (Some(have), Some(body)) => same &= have.index() == body,
                             // Only a slot the replaced inputs had: another's stays theirs.
