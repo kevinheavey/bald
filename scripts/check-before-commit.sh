@@ -2,7 +2,7 @@
 # Run the checks AGENTS.md requires before every commit, and optionally some
 # tests, stopping at the first failure:
 #
-#   scripts/check-before-commit.sh                         # the eight checks and clippy
+#   scripts/check-before-commit.sh                         # the checks and clippy
 #   scripts/check-before-commit.sh --test elf_options_output -p bald-args
 #
 # --test NAME runs `cargo test --profile ci-test -p bald --test NAME` (an
@@ -35,6 +35,13 @@ for check in check-crate-size check-wildcard-imports check-path-attributes check
     echo "check-before-commit: $check"
     python3 "scripts/$check.py" || fail "$check"
 done
+
+# Moving a function that a roadmap links to fails this.
+echo "check-before-commit: check-kani-plan"
+if ! plan=$(scripts/check-kani-plan.sh 2>&1); then
+    grep -E ' line [0-9]+ |^[\w.-]+\.md:|Error|^FAIL|FAILED' <<<"$plan" >&2 || echo "$plan" >&2
+    fail "check-kani-plan"
+fi
 
 echo "check-before-commit: cargo clippy --release --workspace --all-targets"
 clippy=$(cargo clippy --release --workspace --all-targets 2>&1)

@@ -36,32 +36,7 @@ jobs:
         with:
           fetch-depth: 1
       - name: Check roadmap, mutation catalog and change selection
-        run: |
-          plan_dir=$(mktemp -d)
-          trap 'rm -rf "$plan_dir"' EXIT
-          pids=()
-          python3 scripts/check-kani-roadmap.py --open >"$plan_dir/0.log" 2>&1 &
-          pids+=($!)
-          python3 scripts/check-cli-proof-coverage.py >"$plan_dir/1.log" 2>&1 &
-          pids+=($!)
-          python3 scripts/test_kani_changes.py >"$plan_dir/2.log" 2>&1 &
-          pids+=($!)
-          python3 scripts/test_kani_covers.py >"$plan_dir/3.log" 2>&1 &
-          pids+=($!)
-          python3 scripts/check-composition-faults.py --check >"$plan_dir/4.log" 2>&1 &
-          pids+=($!)
-          python3 scripts/test_composition_faults.py >"$plan_dir/5.log" 2>&1 &
-          pids+=($!)
-          python3 scripts/test_kani_mutations.py >"$plan_dir/6.log" 2>&1 &
-          pids+=($!)
-          failed=0
-          for i in "${!pids[@]}"; do
-            rc=0
-            wait "${pids[$i]}" || rc=$?
-            cat "$plan_dir/$i.log"
-            if [[ "$rc" != 0 ]]; then failed=$rc; fi
-          done
-          exit "$failed"
+        run: scripts/check-kani-plan.sh
       - name: Select proofs and mutations
         id: plan
         shell: bash
