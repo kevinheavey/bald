@@ -210,6 +210,7 @@ bald-eh-frame-plan = { path = "crates/bald-eh-frame-plan", version = "18.0.0" }
 bald-eh-frame-policy = { path = "crates/bald-eh-frame-policy", version = "20.0.0" }
 bald-eh-frame-read = { path = "crates/bald-eh-frame-read", version = "2.0.0" }
 bald-eh-frame-rewrite = { path = "crates/bald-eh-frame-rewrite", version = "5.0.0" }
+bald-eh-frame-runs = { path = "crates/bald-eh-frame-runs", version = "1.0.0" }
 bald-eh-personality = { path = "crates/bald-eh-personality", version = "1.0.0" }
 bald-elf-abi = { path = "crates/bald-elf-abi", version = "2.0.0" }
 bald-eh-field = { path = "crates/bald-eh-field", version = "1.0.0" }

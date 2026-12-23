@@ -1040,6 +1040,12 @@ include = ["bald_input_types::_", "bald_layout_script_types::Frag", "bald_layout
 cases = "FrameCollectCases"
 modules = { Straight = [], FrameCollect = ["cie_kept", "fde_kept", "reuse_kept"], FrameOnce = ["once"] }
 
+[eh-frame-runs]
+uses = ["eh-frame"]
+roots = ["crate::in_order", "crate::run"]
+cases = "FrameRunsCases"
+modules = { Straight = [], LoopRounds = [], FrameRuns = ["in_order_exact", "run_exact", "apart"], FrameCollect = [], FrameShared = ["accepted"] }
+
 [output-eh-reloc]
 uses = ["eh-frame-hdr", "eh-frame"]
 roots = ["crate::_::value", "crate::cie_pointer"]
