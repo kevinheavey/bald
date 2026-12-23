@@ -18114,7 +18114,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-queue"
-version = "17.0.0"
+version = "18.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -19914,7 +19914,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-library-index"
-version = "17.0.0"
+version = "18.0.0"
 dependencies = [
  "bald-coff-archive",
  "bald-par",
