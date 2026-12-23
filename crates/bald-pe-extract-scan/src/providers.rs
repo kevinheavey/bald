@@ -348,6 +348,36 @@ impl Providers {
         (self.arrival(id, loaded.0) < self.arrival(id, direct.0)).then_some(direct)
     }
 
+    /// The provider of `id` after `loaded`, which left it undefined: a member
+    /// that only defines it weakly does not end GNU ld's search. `None` if
+    /// `loaded` was not found by this name.
+    pub fn after_weak(
+        &self,
+        id: usize,
+        loaded: Member,
+        fallback: &[Option<Member>],
+        archives: &FxHashMap<usize, CachedArchive<'_>>,
+    ) -> Option<Member> {
+        let archive = archives.get(&loaded.0)?;
+        let mut listed = (archive.index.iter().zip(archive.index_ids.iter()))
+            .filter(|&(_, &listed)| listed == id)
+            .map(|(&(_, offset), _)| offset)
+            .skip_while(|&offset| offset != loaded.1);
+        listed.next()?;
+        if let Some(offset) = listed.find(|&offset| offset != loaded.1) {
+            return Some((loaded.0, offset));
+        }
+        let first = fallback.get(id).copied().flatten();
+        let passed = (self.arrival(id, loaded.0), loaded.0);
+        first
+            .into_iter()
+            .chain(self.candidates.providers(id, first))
+            .map(|member| ((self.arrival(id, member.0), member.0), member))
+            .filter(|&(at, _)| at > passed && at.0 != u64::MAX)
+            .min()
+            .map(|(_, member)| member)
+    }
+
     /// Whether `loc` was found for the bare `id` only as its auto-import's
     /// `__imp_` provider, and that slot is defined already. GNU ld then
     /// imports through the slot it has: loading `loc` would define the slot
