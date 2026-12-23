@@ -1688,7 +1688,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-elf-property-read"
-version = "2.0.0"
+version = "3.0.0"
 
 [[package]]
 name = "bald-elf-reloc-names"
@@ -2236,7 +2236,6 @@ dependencies = [
  "bald-input-name",
  "bald-input-storage",
  "bald-input-types",
- "bald-par",
  "bald-running-build-id",
  "bytemuck",
  "memmap2",
@@ -4874,6 +4873,8 @@ version = "2.1.0"
 name = "bald-running-build-id"
 version = "1.0.0"
 dependencies = [
+ "bald-input-name",
+ "bald-par",
  "libc",
 ]
 

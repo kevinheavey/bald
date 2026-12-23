@@ -317,6 +317,8 @@ jobs:
           wait "$p1" || rc1=$?
           cat "$probes/test-build.log"
           [[ "$rc0" == 0 && "$rc1" == 0 ]]
+          # The Cargo builds run offline on a fresh runner.
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
           tools=(--linker "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$BALD_INTERNAL_TEST_VALIDATOR"
                  --snapshot "$PWD/target/release/examples/link_snapshot")
           python3 scripts/verify-validator-cargo-build.py "${tools[@]}" --package bald-lto-build \
@@ -705,7 +707,6 @@ jobs:
             tar --zstd -xf lean.tar.zst --strip-components=1 -C bald-lean
             rm -f lean.tar.zst
           fi
-          echo "$RUNNER_TEMP/bald-lean/bin" >> "$GITHUB_PATH"
       - name: Check PE histories in Lean and run them under Wine
         run: |
           probes="$(mktemp -d)"
@@ -723,7 +724,8 @@ jobs:
           wine_pid=$!
           RUSTC_WRAPPER=sccache cargo build --locked --profile ci-test --no-default-features -p bald-pe -p bald-validate-pdb
           mkdir "$probes/lean"
-          (cd verification && LEAN_PATH="$probes/lean" python3 ../scripts/compile-lean.py --deps --opt 2 PeLinkMeaningCheck --exe PeLinkMeaningReplay)
+          # Lean's own clang has no Windows runtime: keep it off the PATH of the links below.
+          (cd verification && PATH="$RUNNER_TEMP/bald-lean/bin:$PATH" LEAN_PATH="$probes/lean" python3 ../scripts/compile-lean.py --deps --opt 2 PeLinkMeaningCheck --exe PeLinkMeaningReplay)
           wait "$zlib_pid"
           wait "$mingw_pid"
           wait "$wine_pid"

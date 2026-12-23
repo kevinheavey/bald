@@ -31,7 +31,7 @@ theorem ordered (words : List Std.U64) (a b : Nat) (h : a < b) (used : bit words
   simp [used]
   omega
 
-private theorem inside (words : List Std.U64) (w k : Nat) (word : Std.U64) (h : words[w]? = some word) (hk : k ≤ 64) :
+theorem inside (words : List Std.U64) (w k : Nat) (word : Std.U64) (h : words[w]? = some word) (hk : k ≤ 64) :
     before words (64 * w + k) = before words (64 * w) + ((List.range k).filter word.bv.getLsbD).length := by
   rw [before_add]
   congr 2

@@ -3633,7 +3633,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-property-read"
-version = "2.0.0"
+version = "3.0.0"
 
 [[package]]
 name = "bald-elf-provide-facts"
@@ -5664,6 +5664,7 @@ version = "5.0.0"
 dependencies = [
  "bald-args-elf",
  "bald-dynamic",
+ "bald-elf-abi",
  "bald-elf-types",
  "bald-gc-edges",
  "bald-gc-pre",
@@ -6239,7 +6240,6 @@ dependencies = [
  "bald-input-name",
  "bald-input-storage",
  "bald-input-types",
- "bald-par",
  "bald-running-build-id",
  "bytemuck",
  "memmap2",
@@ -13899,12 +13899,12 @@ dependencies = [
  "bald-binary-read",
  "bald-cache-codec",
  "bald-error-core",
- "bald-input-cache-format",
  "bald-input-cache-io",
  "bald-input-load",
  "bald-macho-dylib",
  "bald-macho-types",
  "bald-output-side",
+ "bald-running-build-id",
  "bald-sha256",
 ]
 
@@ -18114,7 +18114,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-queue"
-version = "17.0.0"
+version = "18.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -19914,7 +19914,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-library-index"
-version = "17.0.0"
+version = "18.0.0"
 dependencies = [
  "bald-coff-archive",
  "bald-par",
@@ -21568,6 +21568,7 @@ dependencies = [
  "bald-relink-cost",
  "bald-relink-null",
  "bald-relink-strategy-inputs",
+ "bald-running-build-id",
  "bald-timing",
 ]
 
@@ -23339,6 +23340,8 @@ dependencies = [
 name = "bald-running-build-id"
 version = "1.0.0"
 dependencies = [
+ "bald-input-name",
+ "bald-par",
  "libc",
 ]
 

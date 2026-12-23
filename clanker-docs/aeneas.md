@@ -317,6 +317,9 @@ The suite replaced 377 Kani harnesses:
   reads back, and the reader rejects a field with any one byte changed.
   [CommandStamp](../verification/aeneas/CommandStamp.lean): a cache is certified only for
   the command whose hash is both hashes of the link.
+  [CacheStage](../verification/aeneas/CacheStage.lean): what was written to a cache reads
+  back, and damage that a checksum covers is noticed. [What this
+  assumes](cache-wire.md#what-a-link-gets-from-a-cache).
 - [ExactRead](../verification/aeneas/ExactRead.lean): a cache candidate is used only if
   exactly the expected bytes were read, for any number of short reads and interruptions
   (Kani checked three). It takes from rustix that a read appends the bytes it counts.
@@ -450,11 +453,10 @@ The suite replaced 377 Kani harnesses:
   written, the byte of a name again records the strongest loaded one, if each write stores what
   `Definition::promotion` returns.
   [DrainRun](../verification/aeneas/DrainRun.lean): a drain that makes these decisions loads
-  the members that one search of the reference (`select`) loads, in any queue order, if they
-  [agree with GNU ld's scan](link-resolve.md#proof-structure). Its steps are written by hand
-  after `serial_step` and `append_rows`, which do not translate, and it takes the contents of
-  the table and of the live flags as given. The reference makes a search for each archive, so
-  this does not cover a link with several yet.
+  the members that the reference loads as it goes through the archives and groups, in any queue
+  order, if they [agree with GNU ld's visits](link-resolve.md#proof-structure). Its steps are
+  written by hand after `serial_step` and `append_rows`, which do not translate, and it takes
+  the contents of the table and of the live flags as given.
   [SeedRun](../verification/aeneas/SeedRun.lean) starts it from the references of the named
   files that `keeps_seed` keeps.
   [LoadRanks](../verification/aeneas/LoadRanks.lean): `bald_resolve_load_order::ranks` gives
@@ -2296,6 +2298,9 @@ runs 2 to 4% more instructions:
   a loop that pushes borrows. Give each constant parameter its own table type: with one type for both values of `CHECK_ALIGN`, rustc no longer
   inlined the probe, and the loop took 65% longer.
 - `LinkStorage` has methods for what `with_arena` closures did, and `in_order` returns a struct instead of a closure.
+
+`seconds` in a catalog entry is the time that a crate added to its CI job in a measured run. Only crates with much slower
+proofs than their size suggests need it. `--shard` estimates the others from their edits, proofs and imports.
 
 `zeroed` in a catalog entry lists structures that Rust can allocate zeroed. The script derives `Inhabited` for them, so that
 a model of the allocation can fill it.

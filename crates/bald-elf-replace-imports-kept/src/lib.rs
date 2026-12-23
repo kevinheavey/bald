@@ -70,11 +70,11 @@ fn before(
         return Some(keys);
     }
     let entry = bald_elf_replace_old::recorded(par, shelf.loaded, &c.key)?;
-    let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch).filter(|blob| blob.incremental)?;
+    let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch()).filter(|blob| blob.incremental)?;
     for &section in blob.jobs.keys() {
         for record in blob.relocation_snapshot(section)?.bytes.as_chunks::<24>().0 {
             let symbol = u32::from_le_bytes([record[12], record[13], record[14], record[15]]) as usize;
-            let meta = symbol.checked_sub(entry.first_global as usize).and_then(|global| entry.meta.get(global));
+            let meta = symbol.checked_sub(entry.first_global as usize).and_then(|global| entry.meta().get(global));
             keys.extend(meta.map(|meta| (meta.len, meta.h, meta.c)));
         }
     }
@@ -332,7 +332,7 @@ pub fn settle(
                     if keys.contains(bald_elf_replace_old::stable(path).as_str()) {
                         continue;
                     }
-                    for meta in entry.meta.iter().filter(|meta| meta.flags & 1 << 20 == 0) {
+                    for meta in entry.meta().iter().filter(|meta| meta.flags & 1 << 20 == 0) {
                         naming.entry((meta.len, meta.h, meta.c)).or_default().push(path);
                     }
                 }

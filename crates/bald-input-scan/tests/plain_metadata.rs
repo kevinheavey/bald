@@ -261,8 +261,8 @@ fn marked_and_older_unmarked_rows_round_trip_and_all_bits_are_sealed() {
         inspect(&bytes, |loaded| {
             let entry = &loaded.index[b"x.o".as_slice()];
             assert!(entry.tables_intact(loaded.key_check));
-            assert_eq!(entry.meta[0].flags, row.flags);
-            assert_eq!((entry.meta[0].len, entry.meta[0].h, entry.meta[0].c), (1, 7, 11));
+            assert_eq!(entry.meta()[0].flags, row.flags);
+            assert_eq!((entry.meta()[0].len, entry.meta()[0].h, entry.meta()[0].c), (1, 7, 11));
         });
         let mut corrupt = bytes;
         corrupt[at + 4] ^= GsymMeta::PLAIN_NATIVE_MEMBER as u8;

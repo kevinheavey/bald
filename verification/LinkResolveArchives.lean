@@ -101,7 +101,7 @@ loaded has a name that a loaded file wants, the visits reach another
 provider first. And each member was loaded for a name that no other loaded
 file has. -/
 structure Fits : Prop where
-  distinct : (start ++ bs.flatMap Shelf.rows).Nodup
+  distinct : (bs.flatMap Shelf.rows).Nodup ∧ ∀ o ∈ start, o ∉ bs.flatMap Shelf.rows
   source : ∀ x ∈ xs, ∃ b ∈ bs, b.required = false ∧ x ∈ b.rows
   /-- For a name of a member of the same archive, the search goes on behind it. -/
   own : ∀ b ∈ bs, b.required = false → ∀ p ∈ xs, p ∈ b.rows → ∀ d ∈ demands .gnu [p], d.ref.weak = false → ¬Served start d →
@@ -128,9 +128,9 @@ end
 section
 variable {start : List Object} {bs : List Shelf} {xs : List Object}
 
-private theorem same_shelf (once : (start ++ bs.flatMap Shelf.rows).Nodup) {i k : Nat} {b c : Shelf} {o : Object}
+private theorem same_shelf (once : (bs.flatMap Shelf.rows).Nodup ∧ ∀ o ∈ start, o ∉ bs.flatMap Shelf.rows) {i k : Nat} {b c : Shelf} {o : Object}
     (hb : bs[i]? = some b) (hc : bs[k]? = some c) (ob : o ∈ b.rows) (oc : o ∈ c.rows) : i = k := by
-  have flat := (List.nodup_append.mp once).2.1
+  have flat := once.1
   have apart := (List.pairwise_flatMap.mp flat).2
   obtain ⟨hi,ei⟩ := List.getElem?_eq_some_iff.mp hb
   obtain ⟨hk,ek⟩ := List.getElem?_eq_some_iff.mp hc
@@ -139,9 +139,9 @@ private theorem same_shelf (once : (start ++ bs.flatMap Shelf.rows).Nodup) {i k 
   · exact h
   · exact (List.pairwise_iff_getElem.mp apart k i hk hi h o (by rw [ek]; exact oc) o (by rw [ei]; exact ob) rfl).elim
 
-private theorem not_start (once : (start ++ bs.flatMap Shelf.rows).Nodup) {i : Nat} {b : Shelf} {o : Object}
+private theorem not_start (once : (bs.flatMap Shelf.rows).Nodup ∧ ∀ o ∈ start, o ∉ bs.flatMap Shelf.rows) {i : Nat} {b : Shelf} {o : Object}
     (hb : bs[i]? = some b) (ob : o ∈ b.rows) : o ∉ start := fun h =>
-  (List.nodup_append.mp once).2.2 o h o (List.mem_flatMap.mpr ⟨b,List.mem_of_getElem? hb,ob⟩) rfl
+  once.2 o h (List.mem_flatMap.mpr ⟨b,List.mem_of_getElem? hb,ob⟩)
 
 /-- One more shelf changes nothing for the files from before, except at that shelf. -/
 private theorem Between.back {p : Object} {k j : Nat} (h : Between start bs p k (j+1)) (other : k ≠ j) : Between start bs p k j := by
@@ -192,7 +192,7 @@ private theorem Visit.step (fits : Fits start bs xs) {j : Nat} {live : List Obje
       rw [eq]; exact (select_exact ⟨live,b.rows.filter (· ∉ live),.gnu⟩ _).mp rfl
     obtain ⟨grow,source⟩ := trace.run.keeps
     have settled := trace.run.settled
-    have nodup : b.rows.Nodup := (List.pairwise_flatMap.mp (List.nodup_append.mp fits.distinct).2.1).1 b inB
+    have nodup : b.rows.Nodup := (List.pairwise_flatMap.mp fits.distinct.1).1 b inB
     have only := within nodup (fits.own b inB kind) trace v.starts ⟨[],b.rows,rfl,by simp⟩
       (fun d ask hard open_ y my out offer => by
         obtain ⟨p,owner,one⟩ := demands_of.mp ask
@@ -404,6 +404,201 @@ theorem Passes.exact (fits : Fits start bs xs) {result} (t : Passes bs true star
   obtain ⟨q,mq,y,hy,hit⟩ := t.settled c hc rc d (demands_of.mpr ⟨p,hp,ask⟩) hard x row offer
   exact sole q (v.inside q mq) ⟨y,hy,hit⟩ ▸ mq
 
+/-- The files from before the group matter only as a set. -/
+theorem Fits.same {other : List Object} (fits : Fits start bs xs) (same : ∀ o, o ∈ start ↔ o ∈ other) : Fits other bs xs := by
+  have served {d} : Served other d ↔ Served start d :=
+    ⟨fun h => h.mono fun o m => (same o).mpr m,fun h => h.mono fun o m => (same o).mp m⟩
+  have loaded {p} : Loaded other bs xs p ↔ Loaded start bs xs p := or_congr (same p).symm .rfl
+  have between {p k j} : Between other bs p k j ↔ Between start bs p k j := or_congr (and_congr (same p).symm .rfl) .rfl
+  refine ⟨⟨fits.distinct.1,fun o m => fits.distinct.2 o ((same o).mpr m)⟩,fits.source,?_,?_,?_⟩
+  · intro b m kind p mp row d ask hard open_
+    exact fits.own b m kind p mp row d ask hard (fun h => open_ (served.mpr h))
+  · intro p hp d ask hard open_ j b hb kind out y my notIn offer
+    refine (fits.other p (loaded.mp hp) d ask hard (fun h => open_ (served.mpr h)) j b hb kind out y my notIn offer).imp ?_ id
+    exact fun ⟨k,c,hc,bet,rest⟩ => ⟨k,c,hc,between.mpr bet,rest⟩
+  · intro a x b eq
+    obtain ⟨p,owner,d,ask,hard,open_,offer,sole⟩ := fits.asked a x b eq
+    exact ⟨p,owner.imp (same p).mp id,d,ask,hard,fun h => open_ (served.mp h),offer,fun q hq => sole q (loaded.mp hq)⟩
+
+/-! ## A command
+
+Each group, and each file or archive outside of a group, is one unit. A
+linker finishes one before it starts the next. -/
+
+inductive Links : List Object → List (List Shelf) → List Object → Prop
+  | done {live} : Links live [] live
+  | unit {live u us mid result} : Passes u true live mid → Links mid us result → Links live (u :: us) result
+
+/-- What is loaded of some units: the named files, and the members `xs`. -/
+def Kept (xs : List Object) (us : List (List Shelf)) (o : Object) : Prop :=
+  ∃ u ∈ us, ∃ b ∈ u, o ∈ b.rows ∧ (b.required = true ∨ o ∈ xs)
+
+/-- One loaded member has each name that the named files leave open. -/
+def Sole (reg xs : List Object) : Prop :=
+  ∀ p ∈ reg ++ xs, ∀ d ∈ demands .gnu [p], d.ref.weak = false → ¬Served reg d →
+    ∀ o ∈ xs, (∃ x ∈ o.defs, Answers d x) → ∀ q ∈ xs, (∃ x ∈ q.defs, Answers d x) → q = o
+
+/-- The members `xs` of a command agree with the order of GNU ld's visits.
+`reg` has all named files. -/
+structure Agrees (start : List Object) (us : List (List Shelf)) (reg xs : List Object) : Prop where
+  distinct : (us.flatten.flatMap Shelf.rows).Nodup ∧ ∀ o ∈ start, o ∉ us.flatten.flatMap Shelf.rows
+  named : ∀ o, o ∈ reg ↔ o ∈ start ∨ ∃ u ∈ us, ∃ b ∈ u, b.required = true ∧ o ∈ b.rows
+  source : ∀ x ∈ xs, ∃ u ∈ us, ∃ b ∈ u, b.required = false ∧ x ∈ b.rows
+  once : Sole reg xs
+  /-- That member is not in a unit before that of the file that wants the name. -/
+  onward : ∀ done u todo, us = done ++ u :: todo → ∀ x ∈ xs, (∃ b ∈ u, x ∈ b.rows) → ∀ p ∈ reg ++ xs, ∀ d ∈ demands .gnu [p],
+    d.ref.weak = false → ¬Served reg d → Offers .gnu d x → p ∈ start ∨ Kept xs (done ++ [u]) p
+  /-- `Fits.own` and `Fits.other` for each unit, after the units before it. -/
+  visits : ∀ done u todo, us = done ++ u :: todo → ∀ live, (∀ o, o ∈ live ↔ o ∈ start ∨ Kept xs done o) →
+    (∀ b ∈ u, b.required = false → ∀ p ∈ xs, p ∈ b.rows → ∀ d ∈ demands .gnu [p], d.ref.weak = false → ¬Served live d →
+      ∀ y ∈ b.rows, y ∉ xs → Offers .gnu d y → ∃ o ∈ xs, o ∈ b.rows ∧ Offers .gnu d o ∧ [o,y].Sublist (remainder .gnu b.rows p)) ∧
+    ∀ p, Loaded live u xs p → ∀ d ∈ demands .gnu [p], d.ref.weak = false → ¬Served live d →
+      ∀ j b, u[j]? = some b → b.required = false → p ∉ b.rows → ∀ y ∈ b.rows, y ∉ xs → Offers .gnu d y →
+        (∃ k c, u[k]? = some c ∧ Between live u p k j ∧ ∃ o ∈ c.rows, Offers .gnu d o ∧ (c.required = true ∨ o ∈ xs)) ∨
+          ∃ o ∈ xs, Offers .gnu d o ∧ [o,y].Sublist b.rows
+
+open Classical in
+/-- If a linker loaded `xs` in any order, each for an open name, and they
+agree with the visits, then GNU ld loads the same. -/
+theorem Agrees.exact {us : List (List Shelf)} {reg : List Object} (agrees : Agrees start us reg xs)
+    (asked : ∀ a x b, xs = a ++ x :: b → ∃ p, (p ∈ reg ∨ p ∈ a) ∧ ∃ d ∈ demands .gnu [p],
+      d.ref.weak = false ∧ ¬Served reg d ∧ Offers .gnu d x) {result} (t : Links start us result) (o : Object) :
+    o ∈ result ↔ o ∈ reg ++ xs := by
+  have all : o ∈ reg ++ xs ↔ o ∈ start ∨ Kept xs us o := by
+    rw [List.mem_append,agrees.named]
+    constructor
+    · rintro ((h | ⟨u,m,b,n,r,h⟩) | h)
+      · exact .inl h
+      · exact .inr ⟨u,m,b,n,h,.inl r⟩
+      · obtain ⟨u,m,b,n,_,row⟩ := agrees.source o h
+        exact .inr ⟨u,m,b,n,row,.inr h⟩
+    · rintro (h | ⟨u,m,b,n,h,r | r⟩)
+      · exact .inl (.inl h)
+      · exact .inl (.inr ⟨u,m,b,n,r,h⟩)
+      · exact .inr r
+  rw [all]
+  suffices steps : ∀ todo done live, us = done ++ todo → (∀ o, o ∈ live ↔ o ∈ start ∨ Kept xs done o) →
+      Links live todo result → ∀ o, o ∈ result ↔ o ∈ start ∨ Kept xs us o from
+    steps us [] start rfl (fun o => by simp [Kept]) t o
+  intro todo
+  induction todo with
+  | nil =>
+    intro done live eq so run
+    cases run
+    simpa [eq] using so
+  | cons u todo ih =>
+    intro done live eq so run
+    cases run with
+    | @unit _ _ _ mid _ passes rest =>
+    -- The rows of this unit are apart from those before it.
+    have flat : us.flatten.flatMap Shelf.rows = (done.flatten.flatMap Shelf.rows ++ u.flatMap Shelf.rows) ++ todo.flatten.flatMap Shelf.rows := by
+      rw [eq]; simp
+    have nodup := agrees.distinct.1
+    rw [flat] at nodup
+    obtain ⟨front,_,_⟩ := List.nodup_append.mp nodup
+    obtain ⟨_,mine,apart⟩ := List.nodup_append.mp front
+    have rowIn {b : Shelf} {o : Object} (m : b ∈ u) (h : o ∈ b.rows) : o ∈ u.flatMap Shelf.rows := List.mem_flatMap.mpr ⟨b,m,h⟩
+    have before {o} (h : o ∈ start ∨ Kept xs done o) : o ∉ u.flatMap Shelf.rows := by
+      intro m
+      rcases h with h | ⟨v,mv,b,mb,row,_⟩
+      · exact agrees.distinct.2 o h (by rw [flat]; simp only [List.mem_append]; exact .inl (.inr m))
+      · exact apart o (List.mem_flatMap.mpr ⟨b,List.mem_flatten.mpr ⟨v,mv,mb⟩,row⟩) o m rfl
+    let ys := xs.filter fun o => decide (o ∈ u.flatMap Shelf.rows)
+    have ys_mem {o} : o ∈ ys ↔ o ∈ xs ∧ o ∈ u.flatMap Shelf.rows := by simp only [ys,List.mem_filter,decide_eq_true_eq]
+    have loaded {p} : Loaded live u ys p ↔ Loaded live u xs p := by
+      refine or_congr .rfl ⟨?_,?_⟩ <;> rintro ⟨i,c,hc,row,k⟩ <;> refine ⟨i,c,hc,row,k.imp id ?_⟩
+      · exact fun h => (ys_mem.mp h).1
+      · exact fun h => ys_mem.mpr ⟨h,rowIn (List.mem_of_getElem? hc) row⟩
+    have whole {p} (h : Loaded live u xs p) : p ∈ reg ++ xs := by
+      have um : u ∈ us := by rw [eq]; simp
+      rcases h with h | ⟨i,c,hc,row,k | k⟩
+      · rcases (so p).mp h with h | ⟨v,mv,b,mb,row,k | k⟩
+        · exact List.mem_append_left _ ((agrees.named p).mpr (.inl h))
+        · exact List.mem_append_left _ ((agrees.named p).mpr (.inr ⟨v,by rw [eq]; simp [mv],b,mb,k,row⟩))
+        · exact List.mem_append_right _ k
+      · exact List.mem_append_left _ ((agrees.named p).mpr (.inr ⟨u,um,c,List.mem_of_getElem? hc,k,row⟩))
+      · exact List.mem_append_right _ k
+    have one {b c : Shelf} {v : List Shelf} {o : Object} (mb : b ∈ u) (rb : o ∈ b.rows) (mv : v ∈ us) (mc : c ∈ v)
+        (rc : o ∈ c.rows) : c = b := by
+      obtain ⟨i,hi,ei⟩ := List.mem_iff_getElem.mp (List.mem_flatten.mpr ⟨u,by rw [eq]; simp,mb⟩ : b ∈ us.flatten)
+      obtain ⟨k,hk,ek⟩ := List.mem_iff_getElem.mp (List.mem_flatten.mpr ⟨v,mv,mc⟩ : c ∈ us.flatten)
+      have := same_shelf (start := start) agrees.distinct (List.getElem?_eq_some_iff.mpr ⟨hi,ei⟩) (List.getElem?_eq_some_iff.mpr ⟨hk,ek⟩) rb rc
+      subst this
+      rw [← ei,ek]
+    obtain ⟨own,other⟩ := agrees.visits done u todo eq live so
+    have fits : Fits live u ys := by
+      refine ⟨⟨mine,fun o h => before ((so o).mp h)⟩,?_,?_,?_,?_⟩
+      · intro x h
+        obtain ⟨mx,row⟩ := ys_mem.mp h
+        obtain ⟨b,mb,row⟩ := List.mem_flatMap.mp row
+        refine ⟨b,mb,?_,row⟩
+        obtain ⟨v,mv,c,mc,kind,rc⟩ := agrees.source x mx
+        exact one mb row mv mc rc ▸ kind
+      · intro b mb kind p mp row d ask hard open_ y my out offer
+        obtain ⟨o,mo,ro,offo,place⟩ := own b mb kind p (ys_mem.mp mp).1 row d ask hard open_ y my
+          (fun h => out (ys_mem.mpr ⟨h,rowIn mb my⟩)) offer
+        exact ⟨o,ys_mem.mpr ⟨mo,rowIn mb ro⟩,offo,place⟩
+      · intro p hp d ask hard open_ j b hb kind out y my notIn offer
+        rcases other p (loaded.mp hp) d ask hard open_ j b hb kind out y my
+          (fun h => notIn (ys_mem.mpr ⟨h,rowIn (List.mem_of_getElem? hb) my⟩)) offer with ⟨k,c,hc,bet,o,ro,offo,w⟩ | ⟨o,mo,offo,place⟩
+        · exact .inl ⟨k,c,hc,bet,o,ro,offo,w.imp id fun h => ys_mem.mpr ⟨h,rowIn (List.mem_of_getElem? hc) ro⟩⟩
+        · exact .inr ⟨o,ys_mem.mpr ⟨mo,rowIn (List.mem_of_getElem? hb) (place.subset (by simp))⟩,offo,place⟩
+      · intro a x b split
+        obtain ⟨l,r,e,fl,fr⟩ := List.filter_eq_append_iff.mp split
+        obtain ⟨skip,rest_,rfl,idle,keep,fr⟩ := List.filter_eq_cons_iff.mp fr
+        have mx : x ∈ xs := by rw [e]; simp
+        have row : x ∈ u.flatMap Shelf.rows := by simpa using keep
+        obtain ⟨c,mc,rx⟩ := List.mem_flatMap.mp row
+        obtain ⟨p,owner,d,ask,hard,open_,offer⟩ := asked (l ++ skip) x rest_ (by rw [e]; simp)
+        have mp : p ∈ reg ++ xs := by
+          rcases owner with h | h
+          · simp [h]
+          · rw [e]; simp only [List.mem_append] at h ⊢; rcases h with h | h <;> simp [h]
+        have sole {q} (mq : q ∈ reg ++ xs) (hit : ∃ r ∈ q.defs, Answers d r) : q = x := by
+          rcases List.mem_append.mp mq with h | h
+          · exact (open_ ⟨q,h,hit⟩).elim
+          · exact agrees.once p mp d ask hard open_ x mx offer.answers q h hit
+        refine ⟨p,?_,d,ask,hard,fun ⟨q,mq,hit⟩ => ?_,offer,fun q hq hit => sole (whole (loaded.mp hq)) hit⟩
+        · have place : p ∈ live ∨ ∃ b ∈ u, p ∈ b.rows ∧ (b.required = true ∨ p ∈ xs) := by
+            rcases agrees.onward done u todo eq x mx ⟨c,mc,rx⟩ p mp d ask hard open_ offer with h | ⟨v,mv,b,mb,rp,w⟩
+            · exact .inl ((so p).mpr (.inl h))
+            · rcases List.mem_append.mp mv with mv | mv
+              · exact .inl ((so p).mpr (.inr ⟨v,mv,b,mb,rp,w⟩))
+              · cases List.mem_singleton.mp mv; exact .inr ⟨b,mb,rp,w⟩
+          rcases place with h | ⟨b,mb,rp,w | w⟩
+          · exact .inl h
+          · exact .inr (.inl ⟨b,mb,w,rp⟩)
+          · refine .inr (.inr ?_)
+            have inU : p ∈ u.flatMap Shelf.rows := rowIn mb rp
+            rcases owner with h | h
+            · -- A named file is not a member.
+              obtain ⟨v,mv,c,mc,kind,rc⟩ := agrees.source p w
+              rcases (agrees.named p).mp h with h | ⟨v',mv',c',mc',kind',rc'⟩
+              · exact (before (.inl h) inU).elim
+              · rw [one mb rp mv mc rc] at kind
+                rw [one mb rp mv' mc' rc',kind] at kind'
+                cases kind'
+            · rcases List.mem_append.mp h with h | h
+              · rw [← fl]; exact List.mem_filter.mpr ⟨h,by simpa using inU⟩
+              · exact (idle p h (by simpa using inU)).elim
+        · have := sole (whole (.inl mq)) hit
+          subst this
+          exact before ((so q).mp mq) row
+    have next := passes.exact fits
+    refine ih (done ++ [u]) mid (by rw [eq]; simp) (fun o => ?_) rest
+    rw [next,loaded]
+    constructor
+    · rintro (h | ⟨i,c,hc,row,k⟩)
+      · exact ((so o).mp h).imp id fun ⟨v,mv,r⟩ => ⟨v,by simp [mv],r⟩
+      · exact .inr ⟨u,by simp,c,List.mem_of_getElem? hc,row,k⟩
+    · rintro (h | ⟨v,mv,c,mc,row,k⟩)
+      · exact .inl ((so o).mpr (.inl h))
+      · rcases List.mem_append.mp mv with mv | mv
+        · exact .inl ((so o).mpr (.inr ⟨v,mv,c,mc,row,k⟩))
+        · cases List.mem_singleton.mp mv
+          obtain ⟨i,hi,ei⟩ := List.mem_iff_getElem.mp mc
+          exact .inr ⟨i,c,List.getElem?_eq_some_iff.mpr ⟨hi,ei⟩,row,k⟩
+
 /-! In this group the first archive has the wanted member behind the one that
 it needs, and the second archive has the same name again. The result is that
 of GNU ld, not that of one pool (`archives_apart`). -/
@@ -457,7 +652,46 @@ theorem group_fits : Fits [main] group [wants,early] where
         (show ∀ q ∈ [main,wants,early], (∃ r ∈ q.defs, Answers ⟨wants,⟨2,false⟩,false⟩ r) → q = early by decide) q (loaded hq) hit⟩
     | _ :: _ :: a,eq => simp at eq
 
+set_option synthInstance.maxSize 1000 in
+set_option synthInstance.maxHeartbeats 200000 in
+/-- The same as a command: the named file, and then the group. -/
+theorem command_agrees : Agrees [] [[⟨true,[main]⟩],group] [main] [wants,early] where
+  distinct := by decide
+  named := fun o => by simp [group]
+  source := by decide
+  once := by unfold Sole; decide
+  onward := fun done u todo eq x mx row p mp d ask hard open_ offer => by
+    have known : p ∈ [main,wants,early] := by simpa using mp
+    match done,eq with
+    | [],eq =>
+      cases eq
+      exact (show ∀ x ∈ [wants,early], ¬∃ b ∈ [(⟨true,[main]⟩ : Shelf)], x ∈ b.rows by decide) x mx row |>.elim
+    | [_],eq =>
+      cases eq
+      right
+      rcases List.mem_cons.mp known with rfl | m
+      · exact ⟨_,by simp; exact .inl rfl,_,List.mem_singleton.mpr rfl,by simp,.inl rfl⟩
+      · exact ⟨group,by simp,⟨false,[early,wants]⟩,by simp [group],by simpa [or_comm] using m,.inr m⟩
+    | _ :: _ :: a,eq => simp at eq
+  visits := fun done u todo eq live so => by
+    match done,eq with
+    | [],eq =>
+      cases eq
+      refine ⟨by simp,fun p _ d _ _ _ j b hb kind => ?_⟩
+      match j,hb with
+      | 0,hb => cases hb; cases kind
+      | j+1,hb => simp at hb
+    | [_],eq =>
+      cases eq
+      have fits := group_fits.same (other := live) fun o => by rw [so]; simp [Kept]
+      refine ⟨fun b m kind p mp row d ask hard open_ y my out offer => ?_,fits.other⟩
+      obtain ⟨o,mo,offo,place⟩ := fits.own b m kind p mp row d ask hard open_ y my out offer
+      exact ⟨o,mo,List.mem_of_mem_erase ((remainder_perm .gnu b.rows p).subset (place.subset (by simp))),offo,place⟩
+    | _ :: _ :: a,eq => simp at eq
+
+#print axioms command_agrees
 #print axioms Passes.exact
+#print axioms Agrees.exact
 #print axioms group_fits
 end
 end LinkResolve

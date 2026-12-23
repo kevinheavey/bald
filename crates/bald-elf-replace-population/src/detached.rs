@@ -13,9 +13,9 @@ pub(super) fn objects<'a>(
 ) -> FxHashMap<&'a str, (u32, u64, u64)> {
     let mut candidates = FxHashMap::default();
     for (&key, entry) in &shelf.loaded.index {
-        if let [meta] = entry.meta
+        if let [meta] = entry.meta()
             && meta.flags & GsymMeta::STANDALONE_FUNCTION != 0
-            && entry.sig.is_empty()
+            && entry.sig().is_empty()
             && let Ok(key) = std::str::from_utf8(key)
             && shelf.order.contains_key(key)
         {
@@ -28,12 +28,12 @@ pub(super) fn objects<'a>(
     let mut counts: FxHashMap<_, u8> = candidates.values().map(|&key| (key, 0)).collect();
     // A hash collision adds a possible use and keeps the input on the scan.
     for entry in shelf.loaded.index.values() {
-        if entry.first_global.checked_add(entry.meta.len() as u32) != Some(entry.nsyms)
+        if entry.first_global.checked_add(entry.meta().len() as u32) != Some(entry.nsyms)
             || !entry.tables_intact(shelf.loaded.key_check)
         {
             return FxHashMap::default();
         }
-        for m in entry.meta.iter().chain(entry.sig) {
+        for m in entry.meta().iter().chain(entry.sig()) {
             if let Some(count) = counts.get_mut(&(m.len, m.h, m.c)) {
                 *count = count.saturating_add(1);
             }

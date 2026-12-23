@@ -3,9 +3,9 @@ import DrainRun
 /-! The start of the drain. Bald lists the strong references and tentative
 definitions of the named files, and queues those that `keeps_seed` keeps
 once every named file is in the table. From there the drain loads the
-members that one search of the reference linker loads. -/
+members that the reference linker loads. -/
 open Aeneas Aeneas.Std Result bald_resolve_extract_worklist
-open LinkResolve (Object Demand Served Offers Agreed demands demands_of)
+open LinkResolve (Object Demand Served Offers Agrees Links demands demands_of)
 namespace SeedRun
 
 open DrainRun (Archives At Built Stands Drain)
@@ -94,15 +94,15 @@ theorem kept_exact {a : Archives} {t : Table} {reg : List Object} {flags : Slice
         cases why.mpr h
       · exact all d m
 
-/-- From the named files to the loaded members, if these agree with GNU ld's scan. -/
-theorem link_exact {a : Archives} {t : Table} {reg xs : List Object} {flags : Slice Bool} (agreed : Agreed reg a.pool xs)
-    (distinct : a.pool.Nodup) (apart : ∀ o ∈ reg, o ∉ a.pool) (at_ : At a t reg flags) {qs ks : List Entry} {ds : List Demand}
+/-- From the named files to the loaded members, if these agree with GNU ld's visits. -/
+theorem link_exact {a : Archives} {t : Table} {start reg xs linked : List Object} {us : List (List LinkResolve.Shelf)}
+    {flags : Slice Bool} (agrees : Agrees start us reg xs) (reference : Links start us linked) (apart : ∀ o ∈ reg, o ∉ a.pool) (at_ : At a t reg flags) {qs ks : List Entry} {ds : List Demand}
     (seeds : List.Forall₂ (Seed a reg) qs ds)
     (every : ∀ d ∈ demands .gnu reg, d.ref.weak = false → a.entry d.ref.key ≠ none → d ∈ ds)
     (kept : Kept t qs ks) (run : Drain a reg ks (reg ++ xs)) (o : Object) :
-    o ∈ reg ++ xs ↔ o ∈ LinkResolve.select ⟨reg,a.pool,.gnu⟩ := by
+    o ∈ linked ↔ o ∈ reg ++ xs := by
   obtain ⟨es,stands,all⟩ := kept_exact at_ kept seeds
-  refine DrainRun.drain_exact agreed distinct apart run stands (fun d ask hard => ?_) o
+  refine DrainRun.drain_exact agrees reference apart run stands (fun d ask hard => ?_) o
   by_cases known : a.entry d.ref.key = none
   · refine .inr (.inr fun p mem offer => ?_)
     obtain ⟨x,row,hit⟩ := offer.answers

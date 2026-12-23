@@ -276,7 +276,7 @@ bald-elf-ppc32 = { path = "crates/bald-elf-ppc32", version = "2.1.0" }
 bald-elf-ppc64 = { path = "crates/bald-elf-ppc64", version = "5.1.0" }
 bald-elf-ppc64-abi = { path = "crates/bald-elf-ppc64-abi", version = "1.0.0" }
 bald-elf-prepare = { path = "crates/bald-elf-prepare", version = "1.0.0" }
-bald-elf-property-read = { path = "crates/bald-elf-property-read", version = "2.0.0" }
+bald-elf-property-read = { path = "crates/bald-elf-property-read", version = "3.0.0" }
 bald-elf-provide-facts = { path = "crates/bald-elf-provide-facts", version = "1.0.0" }
 bald-elf-relink = { path = "crates/bald-elf-relink", version = "1.0.0" }
 bald-elf-reloc-names = { path = "crates/bald-elf-reloc-names", version = "3.2.0" }
@@ -1098,14 +1098,14 @@ bald-pe-export = { path = "crates/bald-pe-export", version = "2.3.0" }
 bald-pe-export-request = { path = "crates/bald-pe-export-request", version = "18.0.0" }
 bald-pe-extract-load = { path = "crates/bald-pe-extract-load", version = "4.0.0" }
 bald-pe-extract-scan = { path = "crates/bald-pe-extract-scan", version = "30.0.0" }
-bald-pe-extract-queue = { path = "crates/bald-pe-extract-queue", version = "17.0.0" }
+bald-pe-extract-queue = { path = "crates/bald-pe-extract-queue", version = "18.0.0" }
 bald-pe-extract-member = { path = "crates/bald-pe-extract-member", version = "2.0.0" }
 bald-pe-extract-runtime = { path = "crates/bald-pe-extract-runtime", version = "4.0.0" }
 bald-pe-extract-resume = { path = "crates/bald-pe-extract-resume", version = "17.0.0" }
 bald-pe-extract-traverse = { path = "crates/bald-pe-extract-traverse", version = "2.0.0" }
 bald-pe-extract-types = { path = "crates/bald-pe-extract-types", version = "29.0.0" }
 bald-pe-extract-weak = { path = "crates/bald-pe-extract-weak", version = "12.0.0" }
-bald-pe-library-index = { path = "crates/bald-pe-library-index", version = "17.0.0" }
+bald-pe-library-index = { path = "crates/bald-pe-library-index", version = "18.0.0" }
 bald-pe-frontend = { path = "crates/bald-pe-frontend", version = "1.0.0" }
 bald-pe-gnu-defaults = { path = "crates/bald-pe-gnu-defaults", version = "23.0.0" }
 bald-pe-gnu-directives = { path = "crates/bald-pe-gnu-directives", version = "19.0.0" }

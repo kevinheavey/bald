@@ -250,16 +250,6 @@ roots = ["crate::leb128::read_uleb128", "crate::leb128::read_sleb128", "crate::l
 cases = "BinaryReadCases"
 modules = { Straight = [], LebDigits = [], LebRead = [], LebUnsigned = ["read_uleb128_decodes"], LebSigned = ["read_sleb128_decodes"], LebShort = ["uleb128_2_or_3_agrees"], ForwardCursor = ["new_is_ready", "find_is_first"] }
 
-[input-cache-check]
-roots = ["crate::revision_bytes", "crate::read_revision"]
-cases = "RevisionStampCases"
-modules = { Straight = [], RevisionStamp = ["revision_reads_back", "damaged_byte_is_rejected"] }
-
-[input-cache-format]
-roots = ["crate::recorded::StrictChurn::from_hashes", "crate::recorded::StrictChurn::for_command"]
-cases = "CommandStampCases"
-modules = { CommandStamp = ["stamp_belongs_to_recorded_command"] }
-
 [input-cache-io]
 roots = ["crate::read_candidate::read_with"]
 cases = "ExactReadCases"
@@ -295,12 +285,19 @@ cases = "DynSymbolsCopyCases"
 modules = { Straight = [], DynSymbolsCopy = ["copied"] }
 
 [gc-closure]
-roots = ["crate::chase", "crate::expand_batch", "crate::activate_group", "crate::GcTarget::resolved", "crate::targets::file_targets", "bald_gc_pre::rank_and_renumber_inner", "bald_gc_pre::dense_idx", "bald_gc_state::sweep_file", "bald_gc_state::definition_section", "bald_gc_section_scan::symbol_edge", "bald_gc_section_scan::EdgeFilter::new", "bald_gc_section_scan::EdgeFilter::insert", "bald_gc_section_scan::scan_rows", "bald_gc_section_scan::merge_edges", "bald_gc_section_scan::start_section", "bald_gc_section_scan::scan_records"]
+roots = ["crate::chase", "crate::expand_batch", "crate::activate_group", "crate::GcTarget::resolved", "crate::targets::file_targets", "bald_gc_pre::rank_and_renumber_inner", "bald_gc_pre::dense_idx", "bald_gc_pre::markers::marked_ranks", "bald_gc_pre::markers::referring_sections", "bald_gc_state::sweep_file", "bald_gc_state::definition_section", "bald_gc_section_scan::symbol_edge", "bald_gc_section_scan::EdgeFilter::new", "bald_gc_section_scan::EdgeFilter::insert", "bald_gc_section_scan::scan_rows", "bald_gc_section_scan::merge_edges", "bald_gc_section_scan::start_section", "bald_gc_section_scan::scan_records"]
 include = ["bald_elf_types::_", "bald_elf_abi::_", "bald_input_types::_", "bald_gc_edges::_", "bald_gc_pre::_", "bald_gc_section_scan::_", "bald_gc_state::_", "bald_gc_unwind::_", "bald_resolve_types::_", "bald_reloc_records::_", "bald_section_class::_", "bald_eh_frame_read::_", "bald_binary_read::_", "core::convert::num::{impl core::convert::From<_> for _}::{impl core::ops::function::FnOnce<_> for _}::call_once"]
 arbitrary = true
 opaque = ["crate::targets::_::get", "crate::targets::_::set"]
 cases = "GcClosureCases"
-modules = { Straight = [], LoopRounds = [], Chase = ["owes_nothing"], Drain = ["closure"], LiveMark = ["get_sees", "mark_wins"], MarkHot = [], MarkLow = [], MarkPeel = [], GcEdgeWord = [], SymbolEdge = ["home_exact", "edge_exact", "definition_exact"], EdgeFilter = ["starts_empty", "keeps_edges"], ScanRows = ["row_exact", "rows_exact", "start_exact"], ScanFrames = ["first_exact", "fde_exact"], CieSymbols = ["range_exact", "add_exact"], FrameRecord = ["record_exact", "records_exact"], DenseRank = ["index_exact", "ordered", "renumber_exact"], TargetBits = ["next_exact", "bits_exact"], TargetTable = ["slot_target_exact", "targets_exact"], GcExpand = ["resolved_section", "turn", "expand_exact", "batch_exact"], SweepFile = ["sweep_exact"], UnwindPass = ["one_pass", "fixpoint"] }
+modules = { Straight = [], LoopRounds = [], Chase = ["owes_nothing"], Drain = ["closure"], LiveMark = ["get_sees", "mark_wins"], MarkHot = [], MarkLow = [], MarkPeel = [], GcEdgeWord = [], SymbolEdge = ["home_exact", "edge_exact", "definition_exact"], EdgeFilter = ["starts_empty", "keeps_edges"], ScanRows = ["row_exact", "rows_exact", "start_exact"], ScanFrames = ["first_exact", "fde_exact"], CieSymbols = ["range_exact", "add_exact"], FrameRecord = ["record_exact", "records_exact"], FrameEdges = ["terminator_exact", "merge_sound"], DenseRank = ["index_exact", "ordered", "renumber_exact"], TargetBits = ["next_exact", "bits_exact"], TargetTable = ["slot_target_exact", "targets_exact"], MarkerRefs = ["marked_exact", "referring_exact", "name_exact"], GcExpand = ["resolved_section", "turn", "expand_exact", "batch_exact"], SweepFile = ["sweep_exact"], UnwindPass = ["one_pass", "fixpoint"] }
+
+[gc-start-stop]
+roots = ["crate::selection::_::start", "crate::selection::_::advance"]
+include = ["bald_elf_types::_", "bald_elf_abi::_", "bald_input_types::_", "bald_section_class::_"]
+arbitrary = true
+cases = "SelectionCases"
+modules = { Straight = [], LoopRounds = [], SelectedSections = ["candidate_exact", "wanted_exact", "advance_exact", "start_exact", "walk_exact", "chosen"] }
 
 [section-class]
 roots = ["crate::is_pinned", "crate::keeps_pin", "crate::pin_is_root"]
@@ -439,6 +436,7 @@ cases = "SectionHeaderCases"
 modules = { Straight = [], FileParts = [], SectionNames = ["names"], SectionRows = ["table"], SectionBytes = ["wrote"], SectionPlan = ["planned", "sized"] }
 
 [input-parse]
+seconds = 560
 uses = ["output-apply-types"]
 roots = ["crate::object_file", "bald_input_parse_groups::by_shard", "bald_input_parse_groups::read_group"]
 include = ["bald_input_parse_tables::_", "bald_input_parse_groups::_", "bald_elf64_view::section_records", "bald_elf64_view::section_name_index", "bald_elf64_view::section_name_table", "bald_elf64_view::select_symtab_companion", "bald_elf64_view::ELF64_SECTION_HEADER_SIZE", "bald_elf64_view::Elf64View", "bald_elf64_view::SectionHeader", "bald_elf64_view::Error", "bald_elf64_view::_::parse", "bald_elf64_view::_::file_range", "bald_elf64_view::_::section_type", "bald_elf64_view::_::offset", "bald_elf64_view::_::size", "bald_elf64_view::_::new", "bald_elf64_view::_::section_count", "bald_elf64_view::_::section_table_offset", "bald_elf64_view::_::section_name_table", "bald_binary_read::_", "bald_elf_string_table::_", "bald_input_decompress::section_data", "bald_elf_abi::_", "bald_elf_types::_", "bald_input_scan::normalize_section_alignments", "bald_input_scan::normalize_large_commons", "bald_input_scan::normalize_index", "bald_input_scan::validate_compact_object", "bald_input_section_classify::Summary", "bald_input_types::SectionId", "bald_input_types::ObjectFile", "bald_input_types::GsymMeta", "bald_input_types::SectionNameLength", "bald_input_types::ComdatGroup", "bald_input_types::ComdatGroupId", "bald_input_types::NAME_SHARDS", "bald_input_types::_::from_usize_unchecked", "bald_input_types::_::shard_index", "bald_input_types::aligned_slice", "bald_input_elf32::needs_transcoding", "bald_input_elf32::names_ppc64"]
@@ -494,12 +492,14 @@ cases = "NoteCases"
 modules = { Straight = [], FileParts = [], NoteBytes = ["written"], HeaderRead = ["read_table", "read_header", "magic"], HeaderStage = ["table", "leaves", "headed"], HeaderImage = ["readable", "identified"], HeaderPlan = ["gives"], HeaderNote = ["noted"], HeaderClaims = ["claim"] }
 
 [layout-segments]
+seconds = 220
 roots = ["crate::default_segments", "crate::has_load_payload", "crate::mapped_load_count", "crate::omit_empty_loads", "crate::own_indices", "crate::next_overlap", "crate::execute_only"]
 include = ["bald_arithmetic::_", "bald_address_domains::_", "bald_layout_merge_types::_", "bald_elf_types::_", "bald_output_section_bits::_", "bald_layout_placement::Segment"]
 cases = "SectionLoadCases"
 modules = { Straight = [], LoopRun = [], SectionLoads = [], LoadGroups = ["grouped"], LoadCounts = ["payload", "counted", "pruned"], SectionPlaces = ["numbered", "scanned", "disjoint", "code_only"] }
 
 [layout-builtin-step]
+seconds = 450
 roots = ["crate::place_label", "crate::_::lazy_got", "crate::plain::layout", "crate::plain::header_load"]
 include = ["bald_layout_user_placement::next_segment_start", "bald_layout_user_placement::pads_between", "bald_layout_control::SeparateCode", "bald_layout_placement::Segment", "bald_arithmetic::_", "bald_address_domains::_", "bald_layout_merge_types::_", "bald_elf_types::_", "bald_output_section_bits::_", "bald_args_elf::Magic", "bald_args_elf::_::eq"]
 cases = "SectionStepCases"
@@ -927,6 +927,7 @@ modules = { Straight = [], LoopRounds = [], ScanClasses = ["static_class"] }
 
 # The error messages, and what a symbol of another module needs, stay arbitrary.
 [reloc-scan-x86-64]
+seconds = 520
 uses = ["reloc-scan-x86-64-classes"]
 labels = true
 roots = ["crate::_::site", "crate::_::class_of", "bald_reloc_scan_loop::scan_rows"]

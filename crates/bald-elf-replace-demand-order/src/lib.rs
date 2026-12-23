@@ -86,7 +86,7 @@ pub fn unchanged(
         };
         // A name it newly defines may answer what had another input loaded.
         let recorded = entries.get(&c.key).filter(|_| placed.is_none());
-        let had = recorded.iter().flat_map(|entry| entry.meta).filter(|m| m.flags & defined & !(1 << 19) != 0);
+        let had = recorded.iter().flat_map(|entry| entry.meta()).filter(|m| m.flags & defined & !(1 << 19) != 0);
         let spare = placed.iter().flat_map(|object| &object.spare).map(|name| key(name));
         let had: FxHashSet<Key> = had.map(|m| (m.len, m.h, m.c)).chain(spare).collect();
         dropped.extend(edited.defines.iter().filter(|name| !had.contains(name) && !edited.defined.contains(name)));
@@ -94,7 +94,7 @@ pub fn unchanged(
         let was: Vec<Key> = match (placed, entries.get(&c.key)) {
             (Some(object), _) => bald_elf_replace_demand::strong_requests(object).map(&key).collect(),
             (None, Some(entry)) => {
-                (entry.meta.iter()).filter(|m| m.flags & defined == 0).map(|m| (m.len, m.h, m.c)).collect()
+                (entry.meta().iter()).filter(|m| m.flags & defined == 0).map(|m| (m.len, m.h, m.c)).collect()
             }
             (None, None) => Vec::new(),
         };
@@ -168,7 +168,7 @@ pub fn unchanged(
     }
     let ordered = ordered(image, |section| section.offset);
     let defines = |entry: &bald_input_cache_format::EntryView<'_>| {
-        entry.meta.iter().any(|m| m.flags & 1 << 20 != 0 && differing.contains(&(m.len, m.h, m.c)))
+        entry.meta().iter().any(|m| m.flags & 1 << 20 != 0 && differing.contains(&(m.len, m.h, m.c)))
     };
     // `--warn-backrefs` names the object whose reference extracts an input,
     // which can now be another, or one after the archive.
@@ -193,7 +193,7 @@ pub fn unchanged(
     // asks for what it defines.
     let named = |path: &[u8]| std::str::from_utf8(path).is_ok_and(|path| eager.contains_key(stable(path).as_str()));
     let placed_in_order = |entry: &bald_input_cache_format::EntryView<'_>| {
-        bald_input_cache_fingerprint::decode_patch_blob(entry.patch).is_none_or(|blob| {
+        bald_input_cache_fingerprint::decode_patch_blob(entry.patch()).is_none_or(|blob| {
             let within = |&(at, size): &(u64, u64)| {
                 ordered.iter().any(|&(start, length)| at < start + length && start < at + size.max(1))
             };
@@ -209,7 +209,7 @@ pub fn unchanged(
     if par.iter(&recorded).any(|&(path, entry)| !named(path) && defines(entry) && placed_in_order(entry)) {
         let asked: FxHashSet<Key> = requests.iter().flat_map(|(was, now)| was.iter().chain(now)).copied().collect();
         let defined = |entry: &bald_input_cache_format::EntryView<'_>| -> FxHashSet<Key> {
-            let keys = entry.meta.iter().filter(|m| m.flags & 1 << 20 != 0).map(|m| (m.len, m.h, m.c));
+            let keys = entry.meta().iter().filter(|m| m.flags & 1 << 20 != 0).map(|m| (m.len, m.h, m.c));
             keys.filter(|key| asked.contains(key)).collect()
         };
         let initializing: Vec<(&str, FxHashSet<Key>)> = (par.iter(&recorded))
@@ -319,7 +319,7 @@ fn asked_before(
         return false;
     };
     let defined: FxHashSet<Key> =
-        definer.meta.iter().filter(|m| m.flags & 1 << 20 != 0).map(|m| (m.len, m.h, m.c)).collect();
+        definer.meta().iter().filter(|m| m.flags & 1 << 20 != 0).map(|m| (m.len, m.h, m.c)).collect();
     let before = |path: &str| {
         let stable = stable(path);
         !path.ends_with(')')
@@ -327,7 +327,7 @@ fn asked_before(
             && !held.contains(stable.as_str())
     };
     let candidates =
-        recorded.iter().filter(|(_, entry)| entry.meta.iter().any(|m| defined.contains(&(m.len, m.h, m.c))));
+        recorded.iter().filter(|(_, entry)| entry.meta().iter().any(|m| defined.contains(&(m.len, m.h, m.c))));
     let mut paths = candidates.filter_map(|(name, _)| std::str::from_utf8(name).ok()).filter(|path| before(path));
     // Its symbols say which requests are not weak, which its record does not.
     // An input rustc renamed is where it is now.

@@ -69,7 +69,7 @@ def catalog(form):
             raise ValueError(f"{name} uses a crate without an earlier entry")
         # The proofs of a used crate import those of the crates it uses itself.
         crate["uses"] = list(dict.fromkeys(deep for used in crate["uses"] for deep in [*crates[used]["uses"], used]))
-        if set(crate) - {"include", "exclude", "types", "functions", "uses", "models", "parallel", "opaque", "labels", "arbitrary", "zeroed"} != {"roots", "cases", "modules"}:
+        if set(crate) - {"include", "exclude", "types", "functions", "uses", "models", "parallel", "opaque", "labels", "arbitrary", "zeroed", "seconds"} != {"roots", "cases", "modules"}:
             raise ValueError(f"unexpected keys for {name}")
         if not any(row["crate"] == name for row in rows):
             raise ValueError(f"no mutation for {name}")
@@ -97,26 +97,34 @@ def compile_references(crates, out):
 
 
 def shard(crates, rows, index, parts):
-    """Part `index` of the crates. `parts` has the weight of each part and the modules of
-    verification/ that it compiles first. Later catalogs of the same job continue from there."""
+    """Part `index` of the crates. `parts` has the seconds of each part, from which later
+    catalogs of the same job continue."""
     def size(path):
-        return path.stat().st_size
-    # In measured runs, an edit takes as long as about 10 KB of proofs, which Lean reads for
-    # each edit, or 100 KB of the modules that it reads once. So does translating a crate.
-    weights = {name: 10_000 * (1 + sum(row["crate"] == name for row in rows))
-               + sum(size(SRC / f"{module}.lean") for module in crate["modules"])
-               for name, crate in crates.items()}
-    needs = {name: {module: size(REFERENCE / f"{module}.lean") // 10 for module in references([crate])}
+        return path.stat().st_size / 1_000_000
+    # Fitted to a run of 135 crates. Edits read the modules of verification/, which CI keeps compiled.
+    proofs = {name: 550 * sum(size(SRC / f"{module}.lean") for module in crate["modules"])
+              for name, crate in crates.items()}
+    edits = {name: sum(row["crate"] == name for row in rows)
+             * (7 + 10 * sum(size(REFERENCE / f"{module}.lean") for module in references([crate])))
              for name, crate in crates.items()}
-    chosen = set()
+    # A few have slow proofs, and an entry gives the time of all.
+    edits |= {name: max(crate["seconds"] - proofs[name], 0) for name, crate in crates.items() if "seconds" in crate}
+    linked = {used for crate in crates.values() for used in crate["uses"]}
+    chosen, proved = set(), [set() for _ in parts]
 
-    def extra(i, name):
-        return sum(size for module, size in needs[name].items() if module not in parts[i][1])
-    # Crates that share many of these modules come first, and stay together unless the parts
-    # get very uneven. The others then even out the parts, largest first.
-    for name in sorted(crates, key=lambda name: (-(sum(needs[name].values()) // 50_000), -weights[name])):
-        i = min(range(len(parts)), key=lambda i: parts[i][0] + 10 * extra(i, name))
-        parts[i] = parts[i][0] + weights[name] + extra(i, name), parts[i][1] | set(needs[name])
+    def needs(i, name):
+        # A part also proves the crates that its own ones use.
+        return sum(proofs[used] for used in {name, *crates[name]["uses"]} - proved[i])
+
+    def rank(name):
+        uses = max((proofs[used] for used in crates[name]["uses"]), default=proofs[name] if name in linked else 0)
+        return -uses, -proofs[name] - edits[name]
+    # Crates that use the same large one come first, and stay together unless the parts get
+    # very uneven. The others then even out the parts, largest first.
+    for name in sorted(crates, key=rank):
+        i = min(range(len(parts)), key=lambda i: parts[i] + 6 * needs(i, name))
+        parts[i] += needs(i, name) + edits[name]
+        proved[i] |= {name, *crates[name]["uses"]}
         if i == index - 1:
             chosen.add(name)
     return chosen
@@ -530,6 +538,9 @@ class Mode:
         self.run(cwd, self.tools["aeneas"], "-backend", "lean", "-all-computable", "-no-progress-bar",
                  "-sequential", "-abort-on-error", "-strict-joins", "-filter-trait-methods", "-dest", ".", f"{stem}.llbc")
         module = generated_name(name)
+        # Aeneas leaves a short axiom on the line of its attribute.
+        path = cwd / f"{module}.lean"
+        path.write_text(re.sub(r"^(@\[.*\]) axiom ", r"\1\naxiom ", path.read_text(), flags=re.M))
         if crate.get("parallel"):
             bind_parallel(cwd / f"{module}.lean")
         if crate.get("zeroed"):
@@ -861,7 +872,7 @@ def main():
     if unknown := set(args.crates) - set(catalogs[0][0]):
         parser.error(f"unknown crates {sorted(unknown)}")
     found = tools(args.fork)
-    parts = [(0, set())] * args.shard[1] if args.shard else []
+    parts = [0] * args.shard[1] if args.shard else []
 
     def run_all(home):
         failed = False

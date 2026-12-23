@@ -324,31 +324,29 @@ functions of Bald have a theorem, for any input:
 | `scan_rows` | [rows_exact](../verification/aeneas/ScanRows.lean) | The scan of a relocation table notes the edge of each relocation, and no other |
 | `start_section` | [start_exact](../verification/aeneas/ScanRows.lean) | The scan notes a pin and whether GC can collect the section, from what `section_facts` says about its name |
 | `scan_records` | [records_exact](../verification/aeneas/FrameRecord.lean) | Each `.eh_frame` record gets the relocations inside it. For an FDE the scan notes its function, its other symbols and those of the CIE that it names. This assumes that the reader goes forward |
+| `terminator_edges`, `merge_edges` | [terminator_exact, merge_sound](../verification/aeneas/FrameEdges.lean) | A zero terminator pins its section if a relocation in it has an edge, and gives those edges. `merge_edges` adds only edges to merge sections |
 | `rank_and_renumber_inner` | [renumber_exact](../verification/aeneas/DenseRank.lean) | Each symbol that an edge uses has its own slot in the table of targets |
 | `group_ring` | [ring_exact](../verification/aeneas/GroupRing.lean) | The ring leads from each member of a COMDAT group to all others, if no section is in two groups |
 | `link_order_group` | [group_exact](../verification/aeneas/OwnedSections.lean) | Each section with `SHF_LINK_ORDER` hangs off the one that it describes |
 | `file_targets` | [targets_exact](../verification/aeneas/TargetTable.lean) | The table of targets has a row for each symbol that an edge refers to, with the section that its definition names. The shared cache is assumed to return only what a lookup of the same global stored |
+| `marked_ranks`, `referring_sections` | [marked_exact, referring_exact](../verification/aeneas/MarkerRefs.lean) | For each edge to a marker such as `__start_x`, the search reports the section that has the edge and the number of the marker's name. This assumes that the markers are sorted, without duplicates |
+| `Selection` | [chosen](../verification/aeneas/SelectedSections.lean) | A marker selects the loaded sections of a file with its name, without those with `SHF_LINK_ORDER` if asked. This assumes that the file's tables of name lengths and classes are right |
 | `expand_batch` | [batch_exact](../verification/aeneas/GcExpand.lean) | The drain follows every edge and ring of the sections it is given |
 | `expand_live_dependents` | [one_pass](../verification/aeneas/UnwindPass.lean) | A pass over the conditional edges reports each change |
 | `sweep_file` | [sweep_exact](../verification/aeneas/SweepFile.lean) | The sweep drops exactly the candidates without a mark |
 
 [The drain itself](aeneas.md#parallel-code) reaches the closure of these edges in any interleaving. Still missing:
 
-* `merge_edges` and `terminator_edges`. They translate. The rest of `scan_section` only fetches the data.
+* That `scan_section` runs `start_section`, `scan_rows` and `scan_records` on the data of the section, sorted by offset.
 * That `prepare_gc` calls `file_targets` for each file and `pin_is_root` for each pinned section.
 * `chase_indexed`, which finishes links with long chains of conditional edges, and the loop in `fde_fixpoint`.
-* `StartStop`, for references to `__start_x`.
+* Which globals are markers: `defined_markers` in `StartStop`.
 * That `gc_early`, `gc_drain` and `gc_finish` run these parts in this order.
-
 * The driver can start marking before all names are bound (`Faithful.overlap` in
   [LinkRoutes](../verification/LinkRoutes.lean)). [resumed_exact](../verification/aeneas/LiveTables.lean) shows that
   the late roots can be added afterwards if both markings see the same edges. Still to show is that they do:
   no name that the driver binds later leads to a section, which it tests with `versions_bind_no_sections`,
   and `gc_finish` visits the marked sections again if an alias from a script changes an edge.
-
-Aeneas rejects `StartStop`, and the version that [stream 75](lean-linker-roadmap.md) prepares does too.
-It needs a rewrite in Bald like those of `scan_section` and `file_targets`: loops that carry an index and not a borrowed item, and small functions in place
-of closures and of iterators that hold closures.
 
 ### Reading objects
 

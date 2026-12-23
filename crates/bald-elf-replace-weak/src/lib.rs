@@ -174,7 +174,7 @@ pub fn read_directly(
             },
             None => {
                 let entry = shelf.loaded.index.get(recorded.as_bytes());
-                let blob = entry.and_then(|entry| bald_input_cache_fingerprint::decode_patch_blob(entry.patch));
+                let blob = entry.and_then(|entry| bald_input_cache_fingerprint::decode_patch_blob(entry.patch()));
                 blob.iter().flat_map(|blob| blob.jobs.keys()).map(|input| input.index()).collect()
             }
         };

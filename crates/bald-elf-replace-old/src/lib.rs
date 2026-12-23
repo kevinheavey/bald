@@ -91,7 +91,7 @@ pub fn order(par: &bald_par::Par, loaded: &Loaded<'_>, key: &str) -> Option<u64>
 
 /// [`order`] of the object `entry` records.
 pub fn order_of(entry: &bald_input_cache_format::EntryView<'_>) -> Option<u64> {
-    let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch)?;
+    let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch())?;
     let locals = blob.sym_slots.iter().filter(|(input, _)| input.index() < entry.first_global as usize);
     locals.map(|(_, slot)| slot.index() as u64).min()
 }
@@ -155,10 +155,11 @@ pub fn from_cache(
     now: &[u8],
 ) -> Result<Old, String> {
     let entry = loaded.index.get(key.as_bytes()).ok_or("a changed object is not one the cache recorded")?;
-    if unchanged.is_none() && entry.meta.iter().any(|m| m.flags & bald_input_types::GsymMeta::REPLACE_FULL_LINK != 0) {
+    if unchanged.is_none() && entry.meta().iter().any(|m| m.flags & bald_input_types::GsymMeta::REPLACE_FULL_LINK != 0)
+    {
         return Err("old non-section definitions need a full link".into());
     }
-    let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch)
+    let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch())
         .ok_or("a changed object's cache record is unreadable")?;
     let mut old = Old { tls_shape: Some(blob.tls_shape), notes: Some(blob.notes), ..Old::default() };
     if image.has_gnu_hidden_calls.is_some_and(|has_calls| has_calls()) {
@@ -170,7 +171,7 @@ pub fn from_cache(
                     continue;
                 }
                 let symbol = u32::from_le_bytes(row[12..16].try_into().expect("relocation symbol"));
-                if let Some(meta) = symbol.checked_sub(entry.first_global).and_then(|i| entry.meta.get(i as usize)) {
+                if let Some(meta) = symbol.checked_sub(entry.first_global).and_then(|i| entry.meta().get(i as usize)) {
                     old.gnu_calls.push((meta.len, meta.h, meta.c));
                 }
             }
@@ -186,7 +187,7 @@ pub fn from_cache(
             for row in snapshot.bytes.as_chunks::<24>().0 {
                 let kind = u32::from_le_bytes(row[8..12].try_into().expect("relocation type"));
                 let symbol = u32::from_le_bytes(row[12..16].try_into().expect("relocation symbol"));
-                let global = symbol.checked_sub(entry.first_global).and_then(|i| entry.meta.get(i as usize));
+                let global = symbol.checked_sub(entry.first_global).and_then(|i| entry.meta().get(i as usize));
                 if let Some(meta) = global.filter(|_| machine.takes_address(kind)) {
                     old.addressed.push((meta.len, meta.h, meta.c));
                 }
@@ -236,7 +237,7 @@ pub fn from_cache(
             bald_elf_types::SHT_PREINIT_ARRAY => Some(14),
             _ => None,
         };
-        let named = entry.seclens.get(input.index()).and_then(|length| length.get());
+        let named = entry.seclens().get(input.index()).and_then(|length| length.get());
         if plain.is_some() && named != plain {
             old.prioritized.push(address);
         }
@@ -400,7 +401,7 @@ pub fn from_cache(
         });
         let shared = held.is_some() || folded(slot.index());
         // `GsymMeta::replace_flags` marks a weak section definition.
-        let meta = (input.index().checked_sub(entry.first_global as usize)).and_then(|at| entry.meta.get(at));
+        let meta = (input.index().checked_sub(entry.first_global as usize)).and_then(|at| entry.meta().get(at));
         let Some((start, size)) = own.or(held).or(shared.then_some((symbol.value, 0))) else {
             // A strong one is the object's own, in data merged with other
             // objects' (or at its section's end): no range tells that the
@@ -586,7 +587,7 @@ pub fn tried(
     for input in inputs.iter().filter(|_| threads) {
         let placed = state.is_some_and(|state| state.objects.iter().any(|object| object.key == input.key));
         let blob = recorded(par, loaded, &input.key).filter(|_| !placed);
-        let had = blob.and_then(|entry| bald_input_cache_fingerprint::decode_patch_blob(entry.patch));
+        let had = blob.and_then(|entry| bald_input_cache_fingerprint::decode_patch_blob(entry.patch()));
         let has = bald_input_fingerprint::fingerprint(input.data).map(|now| now.branch_hash);
         if had.is_none() || had.map(|had| had.branch_hash) != has {
             return Err(
@@ -745,7 +746,7 @@ pub fn changed_objects<'a, 'l>(
         // if it changed: rebuilding the archive changes nothing else while
         // it names the same ones.
         if is_thin(bytes) {
-            let recorded = loaded.index.get(input.cache_path.as_bytes()).map(|entry| entry.patch);
+            let recorded = loaded.index.get(input.cache_path.as_bytes()).map(|entry| entry.patch());
             if recorded.is_none() || archive_blob(&input.cache_path, bytes, |_| true).as_deref() != recorded {
                 return Err("a thin archive's membership changed".into());
             }
@@ -795,7 +796,7 @@ pub fn changed_objects<'a, 'l>(
         } else {
             // The members a full link would select are the ones it did.
             let recorded_blob = (loaded.index.get(input.cache_path.as_bytes()))
-                .map(|entry| entry.patch)
+                .map(|entry| entry.patch())
                 .ok_or("a changed archive is not one the cache recorded")?;
             let blob = archive_blob(&input.cache_path, bytes, |key| {
                 keys.get(key).is_some() || records.contains_key(stable(key).as_str())

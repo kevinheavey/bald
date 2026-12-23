@@ -2,9 +2,9 @@ use anyhow::Result;
 use bald_elf_abi::Shdr;
 use bald_elf_types::{EI_OSABI, EI_TRANSCODED_MSB, EI_WIDENED_ELF32, ELFCLASS32, ELFDATA2MSB, ELFOSABI_GNU};
 use bald_error::implementation::{anyhow_context_message as context_error, literal, message as msg};
-use bald_input_cache_format::Key;
+use bald_input_cache_format::{CachedTables, Key};
 use bald_input_cache_state::{CacheRead, CacheRecorder};
-use bald_input_cache_store::{CachedParseTables, ParsedFileRecord, lookup, record};
+use bald_input_cache_store::{ParsedFileRecord, lookup, record};
 use bald_input_fingerprint::probe_hash;
 use bald_input_name::{NameHashKeys, c_str};
 use bald_input_parse_groups::{Object, comdat_tables, hash_globals};
@@ -30,7 +30,7 @@ struct ParseOptions<'link> {
 }
 #[derive(Clone, Copy)]
 struct CacheLookup<'link> {
-    tables: Option<CachedParseTables<'link>>,
+    tables: Option<CachedTables<'link>>,
     probe: u64,
 }
 fn require_object<'link>(parsed: Option<&'link mut ObjectFile<'link>>) -> Result<&'link mut ObjectFile<'link>> {

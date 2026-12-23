@@ -137,7 +137,9 @@ fn resize_fits(par: &bald_par::Par, candidate: &Candidate<'_, '_>, data: &[u8], 
 }
 
 fn archive_patch(entry: &bald_input_cache_format::EntryView<'_>) -> bool {
-    entry.patch.starts_with(b"BELFA") || entry.patch.starts_with(b"BELFT")
+    // This only chooses how an input is read. The proof of the patch checks the blob.
+    let patch = entry.unchecked_patch();
+    patch.starts_with(b"BELFA") || patch.starts_with(b"BELFT")
 }
 
 /// Whether the candidate is a loose object: one the cache records, and

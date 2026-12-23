@@ -52,7 +52,7 @@ pub(super) fn before_and_limit<'k>(
                     .map(Vec::as_slice),
             );
         } else if let Some(entry) = bald_elf_replace_old::recorded(par, shelf.loaded, key) {
-            entry.meta.iter().for_each(|meta| cached.entry((meta.len, meta.h)).or_default().push(meta.c));
+            entry.meta().iter().for_each(|meta| cached.entry((meta.len, meta.h)).or_default().push(meta.c));
         }
     }
     let longest = stated

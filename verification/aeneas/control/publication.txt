@@ -16,7 +16,7 @@ elf-replace-again spawn write_and_publish::{closure}::{impl * for *::write_and_p
 elf-replace-again filter write_and_publish::{impl * for *::write_and_publish::{closure#1}*}::call_once
 
 fast-relink mode complete_fast_relink_mode
-fast-relink publish complete_fast_relink_mode::{impl * for *::complete_fast_relink_mode::{closure#1}*}::call_once
+fast-relink publish complete_fast_relink_mode::{impl * for *::complete_fast_relink_mode::{closure#2}*}::call_once
 fast-relink missing complete_fast_relink_mode::{promoted_const}
 elf-relink complete complete
 elf-relink post complete::{impl * for *::complete::{closure}*}::call_once

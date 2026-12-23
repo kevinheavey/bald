@@ -1,7 +1,7 @@
 use bald_cache_gc_codec::{GcPreEncodePlan, GcPreParts};
 use bald_cache_output_identity::{CacheOutputIdentity, OUTPUT_DIGEST_LEN, OutputDigest};
 use bald_input_cache_fingerprint::decode_patch_blob;
-use bald_input_cache_format::{CacheEntryRecord, CacheHeader, Key, MergeScanSec};
+use bald_input_cache_format::{CacheEntryRecord, CacheHeader, CachedTables, Key, MergeScanSec};
 use bald_input_cache_io::output_digest::{confirm, seal, take};
 use bald_input_cache_io::time_now;
 use bald_input_cache_io::{
@@ -156,13 +156,6 @@ pub fn settle_output_best_effort(cache: CacheCommit<'_>) {
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct CachedParseTables<'link> {
-    pub globals: &'link [GsymMeta],
-    pub comdat_signatures: &'link [GsymMeta],
-    pub section_name_lengths: &'link [SectionNameLength],
-}
-
 /// Derive the symbol count and every global name offset from the same
 /// table. A truncated iterator must never skip validation of a cached row.
 pub fn lookup<'link, T>(
@@ -173,7 +166,7 @@ pub fn lookup<'link, T>(
     first_global: usize,
     (strtab_len, st_name): (u64, impl Fn(&T) -> u32),
     symtab_hash: u64,
-) -> Option<CachedParseTables<'link>> {
+) -> Option<CachedTables<'link>> {
     // Even another racy entry cannot prove the bytes this invocation read.
     if key.racy {
         return None;
@@ -191,12 +184,12 @@ pub fn lookup<'link, T>(
         && e.first_global as usize == first_global
         && e.strtab_len == strtab_len
         && e.symtab_hash == symtab_hash
-        && names_in_bounds(e.meta, symbols.get(first_global..)?, st_name, strtab_len as usize)
+        && names_in_bounds(e.unchecked_tables().globals, symbols.get(first_global..)?, st_name, strtab_len as usize)
         // Last: hashing the tables is the one validator that costs.
         && e.tables_intact(loaded.key_check))
     .then(|| {
         e.validated.store(true, Ordering::Release);
-        CachedParseTables { globals: e.meta, comdat_signatures: e.sig, section_name_lengths: e.seclens }
+        e.unchecked_tables()
     })
 }
 

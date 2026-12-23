@@ -68,7 +68,7 @@ fn repairs(cache: CacheRead<'_>, renamed: &[(String, String)]) -> Option<Vec<Fie
         if &magic == b"!<arch>\n" {
             continue;
         }
-        let blob = bald_input_cache_fingerprint::decode_patch_blob(loaded.index.get(old.as_bytes())?.patch)?;
+        let blob = bald_input_cache_fingerprint::decode_patch_blob(loaded.index.get(old.as_bytes())?.patch())?;
         let Some(slot) = blob.sym_slots.get(&SymbolId::from_u32(0)) else {
             // An object naming its own FILE (rustc's codegen units do) keeps
             // that name. Without --incremental, a cache from before every

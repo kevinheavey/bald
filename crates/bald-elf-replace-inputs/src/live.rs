@@ -30,7 +30,7 @@ impl Shelf<'_, '_, '_> {
                 let file = key.rsplit_once('(').filter(|_| key.ends_with(')')).map_or(key, |(archive, _)| archive);
                 Some(
                     entry
-                        .meta
+                        .meta()
                         .iter()
                         .filter_map(|m| Some((*wanted.get(&(m.len, m.h, m.c))?, file)))
                         .collect::<Vec<_>>(),

@@ -56,6 +56,43 @@ These are finite tests. They do not establish checksum collision resistance,
 safe recovery from arbitrary coordinated changes, the completeness of
 dependency recording, or behavior under concurrent filesystem changes.
 
+## What a link gets from a cache
+
+[CacheClaims](../verification/aeneas/CacheClaims.lean) states what opening a cache
+file gives, for any bytes and any hash function. An `Image` is a file that holds
+what a full link kept, with every checksum in place.
+
+- `reads_back`: an `Image` gives the header, keys, notes and inputs that were
+  written.
+- `damaged`: any other bytes are refused, or give the same values. An input may be
+  skipped, notes may be withheld, and a table or patch may be known to be damaged.
+
+`damaged` assumes that no checksum fits bytes other than the ones it was computed
+for (`Unforged`). A checksum has 32 bits, so this can fail by chance. It also excludes
+the values in `Loose`, and the stamp and time of an input. Relinks rewrite these in
+place, and **no checksum covers them**: the generation, code root, command hashes,
+output identity and digest, and the hint that the last link was a relink. The revision
+of the replacement state is stored with its complement. The decoder only refuses a
+digest that Bald cannot write.
+
+[CacheStage](../verification/aeneas/CacheStage.lean) connects this to the Rust, for
+the header, the notes, and each entry with its tables and patch. `opened` shows that
+what `load` puts together meets the claim, and `written_opens` that an `Image` opens
+whole. [CacheHeadEncode](../verification/aeneas/CacheHeadEncode.lean),
+[CacheEncode](../verification/aeneas/CacheEncode.lean) and
+[CacheSeal](../verification/aeneas/CacheSeal.lean) prove what the header, an entry and
+its checksums are as written. No theorem joins them into an `Image` yet: the store puts the
+tables between them. That `load` calls these functions for each entry,
+the memory map, the casts of `bytemuck` and the hash function are assumed.
+
+The checksums of an entry's names, tables and patch are compared when they are first
+used. Until 2026-12-23, a relink that places changed objects again used patches and
+symbols without comparing them. In a trial with one flipped bit in each of the 624
+bytes of a patch, 449 were used unnoticed, and 6 of the programs crashed. Now `EntryView` only gives out
+parts that fit their checksum, and
+[such a relink](../crates/bald-elf-replace-relink/src/lib.rs) falls back to a full link
+if a part did not. `a_damaged_record_of_an_object_is_not_laid_out_again` tests this.
+
 ## Proof of the Linux copy stamp
 
 [LinkCacheWire](../verification/LinkCacheWire.lean) checks the retained

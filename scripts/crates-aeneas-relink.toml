@@ -131,3 +131,22 @@ roots = ["crate::selection::membership::weak_change", "crate::selection::members
 include = ["bald_elf_types::_", "bald_elf_replace_elf::_", "bald_elf_replace_reach::archive::SelectedOwner", "bald_elf_replace_reach::archive::_::positions", "bald_elf_replace_reach::archive::_::index", "bald_elf_replace_reach::archive::ordered::Binding", "bald_elf_replace_reach::input::External", "bald_elf_replace_reach::input::external", "bald_elf_replace_plan::WeakBinding"]
 cases = "SelectedMembersCases"
 modules = { Straight = [], ArchiveEdits = ["between_exact", "weak_history"], SelectedMembers = ["positions_exact", "compacted"], SymbolDemand = ["external_exact"] }
+
+[input-cache-check]
+roots = ["crate::revision_bytes", "crate::read_revision"]
+cases = "RevisionStampCases"
+modules = { Straight = [], RevisionStamp = ["revision_reads_back", "damaged_byte_is_rejected"] }
+
+[input-cache-format]
+uses = ["input-cache-check"]
+roots = ["crate::recorded::StrictChurn::from_hashes", "crate::recorded::StrictChurn::for_command", "crate::_::decode_prefix", "crate::_::encode_prefix", "crate::_::decode_at", "crate::_::encode_at", "crate::_::seal_at", "crate::sealed_notes", "crate::_::notes_check_patch", "crate::row_at", "crate::_::tables_intact", "crate::_::patch_intact"]
+include = ["bald_input_cache_check::_", "bald_cache_output_identity::_", "bald_binary_read::_", "bald_input_name::NH_KEY_WORDS", "bald_input_name::NH_CHUNK_WORDS", "bald_input_name::NameHashKeys", "bald_input_name::_::words"]
+arbitrary = true
+cases = "CacheStageCases"
+modules = { CommandStamp = ["stamp_belongs_to_recorded_command"], CacheImage = [], CacheClaims = ["reads_back", "damaged"], CacheFields = [], CacheWrites = [], CacheRows = ["entry_read"], CacheChecks = ["tables_exact", "header_exact"], CacheFound = ["key_exact", "row_exact"], CacheEncode = ["entry_written"], CacheDigest = ["digest_written", "digest_read"], CacheHead = ["header_read"], CacheKeys = ["output_exact", "keys_exact"], CacheHeadEncode = ["header_written"], CacheSeal = ["seal_exact"], CacheStage = ["notes_exact", "opened", "written_opens"] }
+
+[input-cache-format.models]
+"core.num.nonzero.NonZero.Insts.CoreCmpPartialEqNonZero.eq" = "fun x y => cmpPartialEqInst.eq (ZeroablePrimitiveInst.fromInner x.inner) (ZeroablePrimitiveInst.fromInner y.inner)"
+"core.num.nonzero.NonZero.Insts.CoreCmpPartialEqNonZero.ne" = "fun x y => cmpPartialEqInst.ne (ZeroablePrimitiveInst.fromInner x.inner) (ZeroablePrimitiveInst.fromInner y.inner)"
+"core.option.Option.unwrap_or_else" = "fun x f => match x with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()"
+"P.Insts.CoreOpsFunctionFnOnceTupleNonZeroT.call_once" = ": (core.num.nonzero.NonZero T Clause0_NonZeroInner → Result T) → core.num.nonzero.NonZero T Clause0_NonZeroInner → Result T := fun f x => f x"
