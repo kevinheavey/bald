@@ -66,22 +66,10 @@ fn check<'o>(
     unsupported: &mut dyn FnMut(Vec<u8>, &'o String),
 ) -> Result<()> {
     if gnu && !bald_coff_types::SyntheticObject::from_options(&object.name) {
-        // Every `.drectve` section's options, as parsed with the object:
-        // those GNU acts on, then those extraction set aside (one of the two
-        // holds every unsupported option).
-        let kept = object.directive_sources().filter(|_| object.has_non_gnu_directives());
-        let sources = kept.chain(object.non_gnu_directives());
-        for source in sources.filter(|source| !source.name().is_empty() && !source.gnu_supported()) {
-            // GNU ld quotes the option up to the next one, trailing
-            // blanks included; the section's NUL padding ends it.
-            let tail = source.raw_tail();
-            let tail = &tail[..tail.iter().position(|&b| b == 0).unwrap_or(tail.len())];
-            let end = (1..tail.len())
-                .find(|&at| tail[at] == b'-' && tail[at - 1].is_ascii_whitespace())
-                .unwrap_or(tail.len());
-            let text = &tail[..end];
+        // GNU ld quotes the option with the blanks that follow it.
+        bald_pe_gnu_directives::unrecognized(object, |text| {
             diagnostics.warn(format_args!(".drectve `{}' unrecognized", String::from_utf8_lossy(text)));
-        }
+        });
         return Ok(());
     }
     for (name, value) in object.directives() {

@@ -264,6 +264,59 @@ fn a_manifest_dependency_makes_a_manifest_in_ld_lld_too() {
 }
 
 #[test]
+fn gnu_ld_warns_about_drectve_values_it_cannot_parse() {
+    let Some(t) = P::with_tools() else { return };
+    let object = |text: &str| directives(text) + ".text\n.globl f\nf: ret\n";
+    for (index, (text, warns)) in [
+        ("-export:f", false),
+        ("-export:f,data", false),
+        ("-export:f @3 NONAME", false),
+        ("-export:\"f\"", false),
+        ("-stack:0x200000,4096 -heap:4096", false),
+        ("-aligncomm:\"x\",4", false),
+        ("-exclude-symbols:a,b -exclude-symbols:c", false),
+        ("-attr:mydata READ", false),
+        ("junk", true),
+        ("-export", true),
+        ("-export:f,@3", true),
+        ("-export:f=", true),
+        ("-export:f,,data", true),
+        ("-stack:junk", true),
+        ("-heap:5 junk", true),
+        ("-attr:.text,rwx", true),
+        ("-aligncomm:x", true),
+        ("-aligncomm:x,junk", true),
+        ("-exclude-symbols:a,,b", true),
+        ("- -export:f", true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let name = format!("{index}.o");
+        mingw(&t, &name, &object(text));
+        for command in both_gnu(&t) {
+            let (result, stderr) = output(&t, command, &[&MINGW[..], &[&name]].concat());
+            assert!(result.status.success(), "{text}: {stderr}");
+            assert_eq!(!stderr.is_empty(), warns, "{text}: {stderr}");
+            assert!(!warns || stderr.contains("unrecognized") || stderr.contains("corrupt .drectve"), "{stderr}");
+        }
+    }
+}
+
+#[test]
+fn a_gnu_def_file_has_one_comma_between_attributes() {
+    let Some(t) = P::with_tools() else { return };
+    mingw(&t, "a.o", MAIN);
+    for (export, succeeds) in [("mainCRTStartup, data, private", true), ("mainCRTStartup,, data", false)] {
+        std::fs::write(t.path("x.def"), format!("EXPORTS\n{export}\n")).unwrap();
+        for command in both_gnu(&t) {
+            let (result, text) = output(&t, command, &[&MINGW[..], &["-shared", "a.o", "x.def"]].concat());
+            assert_eq!(result.status.success(), succeeds, "{export}: {text}");
+        }
+    }
+}
+
+#[test]
 fn gnu_pe_links_check_the_options_elf_links_check() {
     let Some(t) = P::with_tools() else { return };
     mingw(&t, "a.o", MAIN);
