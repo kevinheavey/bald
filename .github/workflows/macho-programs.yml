@@ -62,11 +62,11 @@ jobs:
           mkdir "$LEAN_PATH"
           cd verification
           python3 ../scripts/compile-lean.py MachoLinkMain --deps --exe MachoLinkMain
-      - name: Link and run the C and C++ programs
+      - name: Link and run the C, C++ and Objective-C programs
         # Apple's C++ headers give the cxx-library programs DWARF unwind records,
         # which stream 45 of clanker-docs/lean-linker-roadmap.md adds.
         run: |
-          python3 verification/macho_link_programs.py --only '^c(-|xx-(?!library))' --arch arm64 \
+          python3 verification/macho_link_programs.py --only '^(c|objc|cxx)-(?!library)' --arch arm64 \
             --linker "lean=$LEAN_PATH/MachoLinkMain" --linkers lean
 
   apps:

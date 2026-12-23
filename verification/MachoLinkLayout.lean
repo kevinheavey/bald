@@ -52,7 +52,8 @@ def page : Nat := 0x4000
 
 /-- Contents that only need to change before the program starts. -/
 def constant : List String :=
-  ["__const","__cfstring","__mod_init_func","__mod_term_func","__objc_classlist"]
+  ["__const","__cfstring","__mod_init_func","__mod_term_func","__objc_classlist","__objc_nlclslist","__objc_catlist",
+    "__objc_nlcatlist","__objc_protolist","__objc_imageinfo"]
 
 /-- The output section of a piece. Older compilers gave weak definitions
 sections of their own. An input section of non-lazy pointers has fixups like any other data. -/

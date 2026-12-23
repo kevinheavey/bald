@@ -96,6 +96,8 @@ structure Resolved where
   /-- dyld may look for any missing name in every image. -/
   lookup : Bool := false
   dynamic : List String := []
+  /-- The file that `MachoLinkObjc` made, if any. -/
+  made : Option Nat := none
   deriving Inhabited
 
 namespace Resolved
@@ -197,6 +199,10 @@ inductive Home where
 def headerNames : List String := ["__mh_execute_header","__mh_dylib_header","__mh_bundle_header","___dso_handle"]
 
 namespace Resolved
+
+/-- The files that the linker did not make. -/
+def given (r : Resolved) : List ObjectFile :=
+  (r.files.toList.zipIdx.filter fun (_,i) => r.made != some i).map (·.1)
 
 def referent (r : Resolved) (file symbol : Nat) : Referent :=
   match (r.files[file]?).bind (·.symbols[symbol]?) with

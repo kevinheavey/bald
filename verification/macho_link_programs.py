@@ -164,6 +164,15 @@ def programs():
         yield Program(f"cxx-library{name}", "cxx_library", [f"cxx {options} main.cc join.cc -o out"], LIBRARY, 9,
                       linux=NOTHING, minimum=minimum)
 
+    sent = "[5 one:two:]\n12\n[5 plain]\n5\n[5 one:two:]\n[5 plain]\n[5 a third]\n12\n"
+    for name, options, minimum in [("", "", "13.0"), ("-small", "-Wl,-objc_stubs_small,-dead_strip", "13.0"),
+                                   ("-old", "", "11.0")]:
+        yield Program(f"c-selectors{name}", "c_selectors", [
+            library.format("libdispatch") + " dispatch.c",
+            f"cc -O1 main.c other.c libdispatch.dylib -Wl,-rpath,@executable_path {options} -o out"], sent,
+            libraries=["libdispatch.dylib"], minimum=minimum)
+    yield Program("c-selectors-static", "c_selectors", ["cc -O1 main.c other.c dispatch.c -o out"], sent)
+
     for name, options in [("", ""), ("-dead-strip", "-Wl,-dead_strip")]:
         yield Program(f"objc-runtime{name}", "objc_runtime", [
             "cc -c animal.m extra.m", "ar libanimal.a animal.o extra.o",

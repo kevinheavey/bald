@@ -1,4 +1,5 @@
 import MachoLinkImage
+import MachoLinkObjc
 import MachoLinkRead
 import MachoLinkResolve
 import CoreLinkArchive
@@ -204,7 +205,8 @@ def addLibrary (o : Options) (p : Platform) (want : Wanted) (x : Inputs) (positi
 /-- `optional` is for requests by objects, whose file may be missing. -/
 def add (o : Options) (p : Platform) (want : Wanted) (optional : Bool) (x : Inputs) (r : Request) : m Inputs := do
   let (whole,loading) := match r with
-    | .path _ w l | .named _ w l => (w || o.all,l)
+    | .path _ w l => (w || o.all,l)
+    | .named name w l => (w || o.all || optional && o.swift && name.startsWith "swift",l)
     | .framework _ l => (o.all,l)
   let some path ← firstPresent (requestPaths o r)
     | if optional then return x else Disk.fail s!"cannot find {Request.show r}"
@@ -220,11 +222,15 @@ def add (o : Options) (p : Platform) (want : Wanted) (optional : Bool) (x : Inpu
   | .archive data =>
     let members ← Archive.load path data
     let candidates := members.toList.map fun y =>
-      let file := do match ← readFile y.path want y.data with
+      let file : Result ObjectFile := do match ← readFile y.path want y.data with
         | .object f => return f
         | _ => throw s!"{y.path}: not an object"
-      Candidate.new y.path file whole position
-    return { x with pools := x.pools.push (path,candidates) }
+      let some := fun test => file.toOption.any test
+      -- Libraries that objects ask for are not affected by -ObjC.
+      (Candidate.new y.path file (whole || o.objc && !optional && some Objc.forced) position,some Objc.hasClass)
+    -- LLD loads classes before categories.
+    let (first,rest) := if o.objc && !whole then candidates.partition (·.2) else (candidates,[])
+    return { x with pools := x.pools.push (path,(first ++ rest).map (·.1)) }
 
 /-- The names of the program that will load a bundle. -/
 def loaderNames (want : Wanted) (path : String) : m (List (String × Offered)) := do
@@ -242,14 +248,22 @@ def offered (x : Inputs) (loader : List (String × Offered)) : HashMap String Of
       out := out.insertIfNew e.name ⟨⟨.library i,e.weak,e.threadLocal⟩,l.position⟩
   return out
 
-/-- Resolve, then add the libraries that the objects ask for, until they
-ask for nothing new. -/
+/-- The last of the files, which it read last, if there is a file made by `Objc`. -/
+def owned (r : Resolved) (needs : Objc.Needs) : Resolved :=
+  { r with made := if needs == {} then none else some (r.files.size-1) }
+
+/-- Resolve, then add the libraries that the objects ask for and the selector
+stubs that they need, until they ask for nothing new. -/
 def settle (o : Options) (p : Platform) (want : Wanted) (loader : List (String × Offered)) (roots : List String) :
-    Nat → Inputs → HashSet (List String) → m (Inputs × Resolved)
-  | 0, _, _ => Disk.fail "objects keep asking for more libraries"
-  | fuel+1, x, done => do
+    Nat → Inputs → HashSet (List String) → Objc.Needs → m (Inputs × Resolved)
+  | 0, _, _, _ => Disk.fail "objects keep asking for more libraries"
+  | fuel+1, x, done, needs => do
     let start : Resolved := { offered := x.offered loader, lookup := o.lookup, dynamic := o.dynamic }
-    let r ← Disk.lift (Resolved.run start (x.pools.toList.map (·.2)) roots)
+    let last ← if needs == {} then pure [] else do
+      let f ← Disk.lift (Objc.object want.arch o.smallStubs needs)
+      pure [[Candidate.new f.path (.ok f) true (x.pools.size+x.linked.size)]]
+    let r ← Disk.lift (Resolved.run start (x.pools.toList.map (·.2) ++ last) roots)
+    let r := owned r needs
     let mut x := x
     let mut done := done
     let mut more := false
@@ -259,7 +273,8 @@ def settle (o : Options) (p : Platform) (want : Wanted) (loader : List (String �
         done := done.insert args
         more := true
         for q in ← Disk.lift (label f.path (Options.requests_ args)) do x ← x.add o p want true q
-    if more then settle o p want loader roots fuel x done else return (x,r)
+    let next ← Disk.lift (Objc.needs r.given)
+    if more || next != needs then settle o p want loader roots fuel x done next else return (x,r)
 
 end Inputs
 
@@ -296,7 +311,7 @@ def read (o : Options) : m Job := do
   let mut inputs : Inputs := {}
   for q in o.requests do inputs ← inputs.add o platform want false q
   Disk.lift (require (!inputs.pools.isEmpty) "no object files")
-  let (x,resolved) ← inputs.settle o platform want loader (roots o) 256 {}
+  let (x,resolved) ← inputs.settle o platform want loader (roots o) 256 {} {}
   return ⟨o,arch,platform,x.linked,resolved⟩
 
 end Job

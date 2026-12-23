@@ -67,6 +67,12 @@ structure Options where
   /-- -export_dynamic: keep all that a program exports. -/
   offering : Bool := false
   dylibsFirst : Bool := false
+  /-- -ObjC: load archive members with classes, categories or Swift. -/
+  objc : Bool := false
+  /-- -force_load_swift_libs: load all of Swift's libraries that objects ask for. -/
+  swift : Bool := false
+  /-- -objc_stubs_small. -/
+  smallStubs : Bool := false
   deriving Inhabited
 
 namespace Options
@@ -97,10 +103,12 @@ for speed, or for smaller outputs. -/
 def quiet : List String := [
   "-demangle","-dynamic","-w","-no_deduplicate","-deduplicate","-search_paths_first","-adhoc_codesign","-no_eh_labels",
   "-function_starts","-data_in_code_info","-no_weak_imports_warning","-no_warn_duplicate_libraries",
-  "-noall_load","-no_implicit_dylibs","-ignore_auto_link_option_errors"]
+  "-noall_load","-no_implicit_dylibs","-ignore_auto_link_option_errors",
+  "-objc_category_merging","-no_objc_category_merging","-objc_relative_method_lists","-no_objc_relative_method_lists"]
 
-/-- The same, with one argument. Both configure LLVM, which only compiles LTO input. -/
-def quietPair : List String := ["-mllvm","-lto_library"]
+/-- The same, with one argument. Two configure LLVM, which only compiles LTO input. The
+last names a Swift module for debuggers. -/
+def quietPair : List String := ["-mllvm","-lto_library","-add_ast_path"]
 
 def request (o : Options) (r : Request) : Options := { o with requests := o.requests.push r }
 
@@ -184,6 +192,13 @@ def step (o : Options) (arg : String) (rest : List String) : Result (Options × 
   | "-stack_size" => value fun x => return { o with stack := ← hexadecimal x }
   | "-mark_dead_strippable_dylib" => flag { o with strippable := true }
   | "-export_dynamic" => flag { o with offering := true }
+  | "-ObjC" => flag { o with objc := true }
+  | "-force_load_swift_libs" => flag { o with swift := true }
+  | "-objc_stubs_small" => flag { o with smallStubs := true }
+  | "-objc_stubs_fast" => flag { o with smallStubs := false }
+  | "-objc_abi_version" => value fun x => do
+    require (x == "2") s!"unsupported version {x} of the Objective-C ABI"
+    return o
   | "-search_dylibs_first" => flag { o with dylibsFirst := true }
   | _ => throw s!"unsupported option {arg}"
 

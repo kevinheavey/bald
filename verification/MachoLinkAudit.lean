@@ -1,4 +1,5 @@
 import MachoLinkWrite
+import MachoLinkObjcAudit
 import MachoLinkImage
 import MachoLinkRuntime
 
@@ -94,7 +95,7 @@ structure Facts (b : ByteArray) (v : View) (c : Runtime.Contents) (es : List Eff
 def Sound (b : ByteArray) : Prop :=
   ∃ v c es rows, Image.read b = .ok v ∧ MachoLink.Facts b v ∧
     Runtime.Contents.Valid c b (v.pointers.toList.filter (·.stage == .start)) ∧
-    x.effects = .ok es ∧ x.unwindRows = .ok rows ∧ x.Facts b v c es rows
+    x.effects = .ok es ∧ x.unwindRows = .ok rows ∧ x.Facts b v c es rows ∧ x.Messages b v
 
 private def need (p : Prop) [Decidable p] (what : String) : Result (PLift p) :=
   CoreLink.need p s!"internal error: the output fails its {what} check"
@@ -140,6 +141,7 @@ def audit (b : ByteArray) : Result (PLift (x.Sound b)) :=
     let strong ← need _ "weak definition"
     let unwind ← need _ "unwind table"
     let starts ← need _ "function start"
+    let messages ← x.auditMessages b v
     return ⟨v,c,es,rows,(check_sound read).1,(check_sound read).2,valid,effects,unwindRows,
       { arch := arch.down, kind := kind.down, platforms := platforms.down, loader := loader.down, install := install.down
         entry := entry.down, dependencies := dependencies.down, runpaths := runpaths.down, sections := sections.down
@@ -147,7 +149,7 @@ def audit (b : ByteArray) : Result (PLift (x.Sound b)) :=
         live := live.down, placed := placed.down, apart := apart.down, inside := inside.down
         copied := copied.down, pointers := pointers.down, stored := stored.down, separate := separate.down
         stubs := stubs.down, symbols := symbols.down, exports := exports.down, strong := strong.down
-        unwind := unwind.down, starts := starts.down }⟩
+        unwind := unwind.down, starts := starts.down },messages.down⟩
 
 end Output
 
