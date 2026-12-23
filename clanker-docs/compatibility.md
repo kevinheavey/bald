@@ -1304,7 +1304,11 @@ prefix and takes three bytes when replaced by a NOP.
   output and in an executable's writable data (an i386 PIC PLT entry needs
   %ebx, so its address is useless elsewhere); only an executable's read-only
   reference gets a canonical PLT entry or copy. GNU mode's `-z nocopyreloc`
-  uses symbolic records instead.
+  uses symbolic records instead. A direct call (`R_386_PC32`) to the function
+  changes nothing: GNU ld 2.42 and 2.44 then store the PLT entry's address in
+  writable data without publishing it, so the pointer differs from the
+  library's own. Only if code takes the address by `R_386_PC32` does GNU mode
+  store the PLT entry too, to keep the two equal.
 - A PIC image's pointer to its own IFUNC is `R_386_IRELATIVE` in GNU mode (with an
   addend, the stub's address), and `R_386_GOTOFF` or PC-relative references to it are
   refused. As ld.lld, Bald makes the `.iplt` stub the address, which `@GOTOFF` code from
