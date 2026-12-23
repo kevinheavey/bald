@@ -128,3 +128,49 @@ fn objc_flag_loads_class_members_before_category_members() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// A class that no input names must be there at run time, whether it comes
+/// from an archive or from an object between `--start-lib` and `--end-lib`.
+#[test]
+fn objc_flag_loads_lazy_objects_that_define_classes_and_categories() {
+    // The variables show which objects loaded, and `used` keeps LTO from dropping them.
+    let Some(t) = Md::with_tools() else { return };
+    let root = objc_sdk(&t);
+    let root = root.to_str().unwrap();
+    for lto in ["", "-flto=full", "-flto=thin"] {
+        let compile = |name: &str, src: &str| {
+            let flags: &[&str] = if lto.is_empty() { &[] } else { &[lto] };
+            t.compile(&["clang", "-target", "arm64-apple-macos11"], &format!("{name}{lto}.m"), src, flags)
+        };
+        let base = "__attribute__((objc_root_class)) @interface Base { id isa; } @end\n";
+        let class =
+            compile("class", &format!("{base}@implementation Base @end\n__attribute__((used)) int with_class;\n"));
+        let category = compile(
+            "category",
+            &format!(
+                "{base}@interface Base (More) -(void)more; @end\n@implementation Base (More) -(void)more {{}} @end\n\
+                 __attribute__((used)) int with_category;\n"
+            ),
+        );
+        let plain = compile("plain", "__attribute__((used)) int without_either;\n");
+        let main = compile("main", "int main(void) { return 0; }\n");
+        for program in [reference_lld_path(Flavor::Ld64Lld), bald_executable()] {
+            let out = t.path("lazy");
+            let linked = Command::new(&program)
+                .args(["-arch", "arm64", "-platform_version", "macos", "11.0", "11.0", "-syslibroot", root])
+                .args(["-lSystem", "-lobjc", "-ObjC", "-o"])
+                .args([&out, &main])
+                .arg("--start-lib")
+                .args([&category, &plain, &class])
+                .arg("--end-lib")
+                .env("BALD_CACHE", "0")
+                .output()
+                .unwrap();
+            assert_success(&linked, &format!("{} {lto}", program.display()));
+            let nm = Command::new("llvm-nm").arg(&out).checked_output();
+            let names = String::from_utf8_lossy(&nm.stdout);
+            let found = ["_with_class", "_with_category", "_without_either"].map(|name| names.contains(name));
+            assert_eq!(found, [true, true, false], "{} {lto}:\n{names}", program.display());
+        }
+    }
+}

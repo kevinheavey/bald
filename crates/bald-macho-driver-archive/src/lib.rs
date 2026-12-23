@@ -442,7 +442,7 @@ fn has_objc_class(object: &macho_input::MachoObject<'_>) -> bool {
         .iter()
         .any(|symbol| symbol.is_defined_sect() && object.sym_name(symbol).starts_with(b"_OBJC_CLASS_$_"))
 }
-fn has_objc_definitions(object: &macho_input::MachoObject<'_>) -> bool {
+pub fn has_objc_definitions(object: &macho_input::MachoObject<'_>) -> bool {
     has_objc_class(object)
         || object.sections.iter().any(|section| {
             matches!(section.sectname.as_str(), "__objc_classlist" | "__objc_catlist")
