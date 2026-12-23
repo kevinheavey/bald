@@ -341,8 +341,9 @@ class CompilerProbe(unittest.TestCase):
             (root / "args.rsp").write_text("@inner.rsp")
             (root / "inner.rsp").write_text("app.o")
 
+            # An input that cannot be read says nothing about the output.
             def check(reason=None):
-                compare(validator, root, "app", "-static", "-o", "app", "@args.rsp", reason=reason, timeout=10)
+                compare(validator, root, "app", "-static", "-o", "app", "@args.rsp", reason=reason, code=2, timeout=10)
 
             check()
             original = (root / "app.o").read_bytes()
