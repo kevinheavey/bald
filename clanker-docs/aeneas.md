@@ -648,8 +648,10 @@ The suite replaced 379 Kani harnesses:
   `bald-layout-bin-core` stores the runs that each file packed in parallel, and it remembers the last section of recent names.
   The tables of names change no answer, and the runs of a section are packed in order (`gnu_runs`, `lld_runs`).
   [RunMembers](../verification/aeneas/RunMembers.lean) opens the runs: every section of a file gets the place that packing it
-  alone would give (`runs_open`). Parallel and serial binning therefore give each output section the same inputs at the same
-  offsets (`binners_agree`), if the runs of each file keep to `Runs` and to the order of the keys.
+  alone would give (`runs_open`). [FileRuns](../verification/aeneas/FileRuns.lean) shows that `ChunkLookup::place` packs each
+  file so (`file_exact`). Parallel and serial binning therefore make the same table of output sections and give each input the
+  same place (`gnu_agree`, `lld_agree`). In LLD mode this was false: with 8,192 sections or more, Bald put the notes of a file
+  behind the other inputs of their output section. Now a file, too, has one run for each name there, whatever the types are.
   [RankBands](../verification/aeneas/RankBands.lean) and [RankNames](../verification/aeneas/RankNames.lean): the rank of every
   output section, which is also the rank of the dynamic merge proofs.
   [SectionKeys](../verification/aeneas/SectionKeys.lean) and [SectionOrder](../verification/aeneas/SectionOrder.lean): the final

@@ -21,7 +21,7 @@ def ChunkMerge : Option (List Nat) :=
   | .ok ts => some ts
   | _ => none
 
-/-- Which run an array joins after a longer name, a note and a run of ordinary data. -/
+/-- LLD mode: an array joins the first run of its name, a note here, and not the ordinary data after it. -/
 def ChunkFound : Option (Option Nat) :=
   let chunks : Slice Chunk := .from [chunk 2 1#u32,chunk 1 7#u32,chunk 1 1#u32,chunk 1 14#u32] (by simp; scalar_tac)
   match ((look true).first_match chunks (text 1) 14#u32 none 2#u64).match with
@@ -59,9 +59,9 @@ def RunRoom : Option (Option Nat × Nat) :=
   | .ok (r,c) => some ((match r with | .Ok o => some o.val | .Err _ => none),c.size.val)
   | _ => none
 
-/-- The key of an input that rule `number - 1` placed, or no rule. -/
+/-- GNU mode: the key of an input that rule `number - 1` placed, or no rule. -/
 def key (number : Option bald_layout_bin_script.ContribRank) (t : Std.U32) : Option Nat :=
-  match (lookup.rank_key (number.getD none) t 0#u64 true).match with
+  match (lookup.rank_key (number.getD none) t 0#u64 false).match with
   | .ok k => some k.val
   | _ => none
 
@@ -94,5 +94,14 @@ def PlaceRun := shown [(bss,8#u32,1#u64),(bss,1#u32,64#u64),(bss,1#u32,128#u64),
 /-- The same after so many names that the file has a table. -/
 def PlaceTable := shown ([(bss,8#u32,1#u64),(bss,1#u32,64#u64)] ++ (List.range 32).map (fun n => (other n,1#u32,1#u64)) ++
   [(bss,1#u32,128#u64),(bss,8#u32,1#u64)]) 2
+
+/-- The flags of a run whose first section is writable and whose second one is not. -/
+def PlaceFlags : Option Nat :=
+  match (do
+    let (_,look,chunks) ← (⟨false,true,none⟩ : lookup.ChunkLookup).place (Slice.new Chunk) ⟨⟨bss,1#u32⟩,none,3#u64,3#u64,1#u64,1#u64⟩ 1#usize 2#usize
+    let (_,_,chunks) ← look.place chunks ⟨⟨bss,1#u32⟩,none,2#u64,2#u64,1#u64,1#u64⟩ 1#usize 2#usize
+    Slice.index_usize chunks 0#usize).match with
+  | .ok c => some c.wx.val
+  | _ => none
 
 end ChunkTypesCases

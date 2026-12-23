@@ -273,7 +273,7 @@ RES7.dead	gc-closure	gc-unwind:src/lib.rs	if marks.live(fde.func) {	if !marks.li
 RequiredOrder	dso-selection-policy	src/required.rs	for name in required.rev() {	for name in required {	some (false,[3,1])	some (false,[1,3])	RequiredNames	reports
 RequiredProvider	dso-selection-policy	src/required.rs	Some(Definition::Dynamic { .. }) => retained_provider(),	Some(Definition::Dynamic { .. }) => true || retained_provider(),	some false	some true	RequiredNames	provided
 ChunkMerge	layout-bin-chunks	src/lookup.rs	*output = bald_elf_types::SHT_PROGBITS;	*output = input;	some [1,1,14]	some [8,14,14]	ChunkTypes	merge_exact
-ChunkFound	layout-bin-chunks	src/lookup.rs	(chunk.sh_type == SHT_NOTE) == (sh_type == SHT_NOTE)	chunk.sh_type == sh_type	some (some 2)	some (some 3)	ChunkTypes	found
+ChunkFound	layout-bin-chunks	src/lookup.rs	&& (self.lld	&& (!self.lld	some (some 1)	some (some 2)	ChunkTypes	found
 ChunkFolded	layout-bin-chunks	layout-bin-names:src/lib.rs	if !fold || sh_type != bald_elf_types::SHT_PROGBITS {	if !fold {	some 7	some 14	ChunkTypes	classified
 SframeRetire	layout-bin-sframe	src/lib.rs	placements[input.file().index()].deref_mut()	placements[0].deref_mut()	some [[(9,5),(8,6)],[(0,5),(6,6)]]	some [[(0,5),(8,6)],[(7,5),(6,6)]]	SframeRetired	retire_exact
 LoaderOffsets	layout-dyn-strings	src/base.rs	    table.push(0);	    table.extend_from_slice(b"");	some ([3,6],[0,88,0,97,98,0,99,0])	some ([3,5],[0,88,0,97,98,99])	LoaderNames	each_readable
@@ -394,6 +394,7 @@ KeyRule	layout-bin-chunks	src/lookup.rs	u64::from(spec.get()) + 1)	u64::from(spe
 KeyClass	layout-bin-chunks	src/lookup.rs	(u64::from(class) << 32)	(u64::from(class) << 31)	[some 4294967296, some 2147483648]	[some 2147483648, some 2147483648]	ChunkKeys	keys_exact
 PlaceRun	layout-bin-chunks	src/lookup.rs	                && !chunk.continued	                && chunk.rank == chunk.rank	some [(0, 0), (1, 0), (2, 0), (2, 1)]	some [(0, 0), (1, 0), (2, 0), (1, 1)]	ChunkTypes	found
 PlaceTable	layout-bin-chunks	src/lookup.rs	if !chunk.continued {	if count > 0 {	some [(0, 0), (1, 0), (34, 0), (34, 1)]	some [(0, 0), (1, 0), (34, 0), (1, 1)]	ChunkTable	inserted_exact
+PlaceFlags	layout-bin-chunks	src/lookup.rs	chunk.wx |= input.wx;	chunk.wx = input.wx;	some 3	some 2	ChunkPlaces	place_exact
 ApplyCall	output-apply-x86-64-section	output-apply-x86-64:src/got.rs	(0, 1, 5, sap	(0, 1, 0, sap	some (true, [144, 144, 232, 1, 1, 0, 0, 103])	some (true, [144, 144, 232, 1, 1, 0, 0, 0])	ApplyGot	relax_call
 ApplyFar	output-apply-x86-64-section	output-apply-x86-64:src/got.rs	dst[off - 2] = 0x8b;	dst[off - 2] = 0x8d;	some (false, [144, 72, 139, 5, 0, 0, 0, 0])	some (false, [144, 72, 141, 5, 0, 0, 0, 0])	ApplyGot	keep_load
 ApplySlot	output-apply-x86-64-section	output-apply-x86-64:src/tls.rs	(0x03, 0x05)	(0x03, 0x80)	some [100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 3, 5]	some [100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 3, 128]	ApplyTls	gd_small

@@ -1,6 +1,6 @@
-use crate::{Chunk, Chunks};
+use crate::{Chunk, Chunks, choose_run};
 use bald_arithmetic::Pow2Alignment;
-use bald_elf_types::{SHF_TLS, SHT_NOTE};
+use bald_elf_types::SHF_TLS;
 use bald_layout_bin_names::FoldedSection;
 use bald_layout_bin_script::ContribRank;
 use rustc_hash::FxHashMap;
@@ -8,8 +8,8 @@ type ChunkKey<'link> = (&'link [u8], u64);
 
 #[inline]
 fn rank_key(rank: ContribRank, sh_type: u32, flags: u64, lld: bool) -> u64 {
-    let class =
-        if lld { u8::from(sh_type == SHT_NOTE) } else { bald_layout_section_init::compatibility(flags, sh_type) };
+    // LLD has one output section for each name, whatever the types of its inputs.
+    let class = if lld { 0 } else { bald_layout_section_init::compatibility(flags, sh_type) };
     rank.spec().map_or(0, |spec| u64::from(spec.get()) + 1) | (u64::from(class) << 32)
 }
 
@@ -92,17 +92,29 @@ impl<'link> ChunkLookup<'link> {
             self.inserted(chunks, index, sections_seen, total_sections);
             return Ok((index, 0));
         };
-        let index = chunks.run_for(first, align);
-        let chunk = &mut chunks.as_mut_slice()[index];
+        // Most sections go to the latest run, for which the runs are read only once.
+        let runs = chunks.as_mut_slice();
+        match choose_run(runs, first, align) {
+            (latest, None) => self.fill(&mut runs[latest], latest, input),
+            (_, Some(run)) => {
+                let index = chunks.continue_run(first, run);
+                self.fill(&mut chunks.as_mut_slice()[index], index, input)
+            }
+        }
+    }
+
+    /// Put a section at the end of the run with this index.
+    #[inline(always)]
+    fn fill(&self, chunk: &mut Chunk<'link>, index: usize, input: Input<'link>) -> Result<(usize, u64), Refused> {
         // The first contributor already supplied these bits for this file.
-        if chunk.first_flags != flags {
-            if (chunk.first_flags ^ flags) & SHF_TLS != 0 {
+        if chunk.first_flags != input.flags {
+            if (chunk.first_flags ^ input.flags) & SHF_TLS != 0 {
                 return Err(Refused::Tls(index));
             }
-            chunk.wx |= wx;
+            chunk.wx |= input.wx;
         }
-        self.merge_type(chunk, section);
-        match chunk.reserve(align, advance) {
+        self.merge_type(chunk, input.section);
+        match chunk.reserve(input.align, input.advance) {
             Ok(start) => Ok((index, start)),
             Err(reason) => Err(Refused::Overflow(reason)),
         }
@@ -169,11 +181,7 @@ impl<'link> ChunkLookup<'link> {
             same_name(chunk.name, name)
                 && !chunk.continued
                 && chunk.rank == rank
-                && if self.lld {
-                    (chunk.sh_type == SHT_NOTE) == (sh_type == SHT_NOTE)
-                } else {
-                    bald_layout_section_init::compatible(chunk.first_flags, chunk.sh_type, flags, sh_type)
-                }
+                && (self.lld || bald_layout_section_init::compatible(chunk.first_flags, chunk.sh_type, flags, sh_type))
         })
     }
     #[cold]

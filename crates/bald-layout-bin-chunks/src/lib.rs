@@ -217,15 +217,6 @@ impl<'link> Chunks<'link> {
         index
     }
 
-    /// The run for a section aligned to `align` of the name whose first run is `first`.
-    #[inline(always)]
-    pub fn run_for(&mut self, first: usize, align: bald_arithmetic::Pow2Alignment) -> usize {
-        match choose_run(self.as_slice(), first, align) {
-            (_, Some(run)) => self.continue_run(first, run),
-            (latest, None) => latest,
-        }
-    }
-
     pub fn push(&mut self, c: Chunk<'link>) -> usize {
         let index = self.0.len();
         self.0.push(c);

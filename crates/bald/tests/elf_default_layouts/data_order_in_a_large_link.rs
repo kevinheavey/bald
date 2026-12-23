@@ -11,15 +11,15 @@ fn section(name: &str, kind: &str, align: u32) -> String {
 }
 
 /// Link inputs `p1` and so on, of one byte each, alone and in a large link,
-/// with GNU ld and Bald. They stay in order, and those after the strictest
-/// one, `p3`, follow it directly.
-fn check(source: &str, count: usize) {
+/// with one pair of linkers (`AsmLinks::pairs`). They stay in order, and those
+/// after the strictest one, `p3`, follow it directly.
+fn check(pair: usize, source: &str, count: usize) {
     let Some(t) = AsmLinks::ready(&["clang", "nm"], true) else { return };
     let object = t.obj("names", source);
     let filler: String = (0..8200).map(|i| format!(".section .rodata.{i},\"a\"\n.byte 0\n")).collect();
     let filler = t.obj("filler", &filler);
     for inputs in [vec!["entry.o", &object], vec!["entry.o", &object, &filler]] {
-        for linker in &t.pairs()[0] {
+        for linker in &t.pairs()[pair] {
             t.link_ok(linker, &inputs);
             let symbols = t.symbols();
             let found: Vec<u64> = (1..=count).map(|i| symbols[&format!("p{i}")]).collect();
@@ -41,7 +41,7 @@ fn data_of_another_type_follows_the_latest_run() {
         section(".data.p4", "nobits", 1),
         section(".data.p5", "progbits", 1),
     ];
-    check(&source.concat(), 5);
+    check(0, &source.concat(), 5);
 }
 
 #[test]
@@ -52,5 +52,15 @@ fn a_run_of_another_type_does_not_stand_for_its_name() {
         section(".bss.p3", "progbits", 128),
         section(".bss.p4", "nobits", 1),
     ];
-    check(&source.concat(), 4);
+    check(0, &source.concat(), 4);
+}
+
+#[test]
+fn lld_keeps_notes_between_other_inputs_of_their_name() {
+    let source: String = ["progbits", "note", "progbits"]
+        .iter()
+        .zip(1..)
+        .map(|(kind, i)| format!(".section custom,\"aw\",@{kind},unique,{i}\n.globl p{i}\np{i}: .zero 1\n"))
+        .collect();
+    check(1, &source, 3);
 }

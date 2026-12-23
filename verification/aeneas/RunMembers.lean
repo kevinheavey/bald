@@ -5,6 +5,7 @@ the serial binner agree. -/
 open Aeneas Aeneas.Std Result
 open bald_layout_bin_serial
 open bald_layout_script_types (OutSecs)
+open bald_layout_merge_types (OutputSection OutputSectionId)
 open OutputLookup (insert' inserts_dups)
 open StoreInput StoreLink
 namespace RunMembers
@@ -27,7 +28,6 @@ structure Runs (r : Lookup) (all : List (Item × List Item)) : Prop where
   flags : ∀ p ∈ all, ∀ i, (p.1.flags.bv &&& spread.bv).getLsbD i = true →
     ∃ q ∈ all, ∃ m ∈ q.2, r.key m = r.key p.1 ∧ (m.flags.bv &&& spread.bv).getLsbD i = true
 
-/-- The files can be taken one by one. -/
 theorem runs_append {r : Lookup} {a b : List (Item × List Item)} (ha : Runs r a) (hb : Runs r b) : Runs r (a ++ b) := by
   refine ⟨fun p h => (List.mem_append.mp h).elim (ha.packs p) (hb.packs p),fun p h k => ?_,fun p h i k => ?_⟩ <;>
     rcases List.mem_append.mp h with h | h
@@ -132,7 +132,7 @@ private theorem or_bit (l : List (BitVec 64)) (a : BitVec 64) (i : Nat) :
   | nil => simp
   | cons x l ih => rw [List.foldl_cons,ih,BitVec.getLsbD_or]; simp [or_assoc]
 
-private theorem insert_run {α : Type} [DecidableEq α] (k : α) : ∀ (l : List α) (ks : List α), l ≠ [] → (∀ x ∈ l, x = k) →
+theorem insert_run {α : Type} [DecidableEq α] (k : α) : ∀ (l : List α) (ks : List α), l ≠ [] → (∀ x ∈ l, x = k) →
     l.foldl insert' ks = insert' ks k
   | [], _, h, _ => absurd rfl h
   | x :: l, ks, _, all => by
@@ -234,21 +234,133 @@ theorem runs_open {last : OutSecs} (all : List (Place × List Item)) (runs : Run
         obtain ⟨p,mp,mm⟩ := of mx
         exact ⟨_,⟨_,⟨p,mp,rfl⟩,rfl⟩,(sub p mp).gives _ mm i bit⟩
 
-/-- The parallel and the serial binner give each section the same inputs at the same offsets. The runs of a file may group its
-sections, but they keep the order of the keys, and the order of the sections of each key. -/
+private theorem insert_old {α : Type} [DecidableEq α] {ks : List α} {k : α} (h : k ∈ ks) : insert' ks k = ks := ite_eq_left h
+private theorem insert_new {α : Type} [DecidableEq α] {ks : List α} {k : α} (h : k ∉ ks) : insert' ks k = ks ++ [k] := ite_eq_right h
+
+/-- Only the first of equal keys counts. -/
+theorem inserts_from {α : Type} [DecidableEq α] (ks l : List α) : l.foldl insert' ks = l.eraseDups.foldl insert' ks := by
+  rw [← inserts_dups]
+  induction l using List.reverseRecOn with
+  | nil => rfl
+  | append_singleton l x ih =>
+    rw [List.foldl_append,List.foldl_append,List.foldl_cons,List.foldl_nil,List.foldl_cons,List.foldl_nil]
+    have among : ∀ (l ks : List α), (∀ y ∈ l, y ∈ l.foldl insert' ks) ∧ ∀ y ∈ ks, y ∈ l.foldl insert' ks := by
+      intro l
+      induction l with
+      | nil => exact fun ks => ⟨by simp,fun _ h => h⟩
+      | cons z l ih =>
+        intro ks
+        have grows : ∀ y, y ∈ ks ∨ y = z → y ∈ insert' ks z := by
+          intro y h; unfold insert'; split <;> rcases h with h | rfl <;> simp_all
+        refine ⟨fun y m => ?_,fun y m => (ih _).2 y (grows y (.inl m))⟩
+        rcases List.mem_cons.mp m with rfl | m
+        · exact (ih _).2 y (grows y (.inr rfl))
+        · exact (ih _).1 y m
+    by_cases old : x ∈ l.foldl insert' []
+    · have here : x ∈ l.foldl insert' ks := by rw [ih]; exact (among _ ks).1 x old
+      rw [insert_old old,← ih,insert_old here]
+    · rw [insert_new old,List.foldl_append,← ih]
+      rfl
+
+/-- What the runs of files keep of their inputs. The runs bring the keys in the order in which the inputs do, and the inputs of one
+key stay in order. -/
+structure Files (r : Lookup) (runs : List (Item × List Item)) (inputs : List Item) : Prop where
+  sound : Runs r runs
+  order : ∀ ks, ((runs.flatMap (·.2)).map r.key).foldl insert' ks = (inputs.map r.key).foldl insert' ks
+  items : ∀ k, (runs.flatMap (·.2)).filter (r.key · = k) = inputs.filter (r.key · = k)
+
+theorem files_empty (r : Lookup) : Files r [] [] := ⟨⟨by simp,by simp,by simp⟩,fun _ => rfl,fun _ => rfl⟩
+
+/-- The files can be taken one by one. -/
+theorem files_append {r : Lookup} {a b : List (Item × List Item)} {x y : List Item} (ha : Files r a x) (hb : Files r b y) :
+    Files r (a ++ b) (x ++ y) := by
+  refine ⟨runs_append ha.sound hb.sound,fun ks => ?_,fun k => ?_⟩
+  · simp only [List.flatMap_append,List.map_append,List.foldl_append,ha.order,hb.order]
+  · simp only [List.flatMap_append,List.filter_append,ha.items,hb.items]
+
+/-- The parallel and the serial binner give each section the same inputs at the same offsets. -/
 theorem binners_agree {last last' : OutSecs} (all : List (Place × List Item)) (serial : List Place)
-    (runs : Runs r (all.map fun p => (p.1.1,p.2))) (h : Laid r last (all.map (·.1))) (h' : Laid r last' serial)
-    (order : ((all.flatMap (·.2)).map r.key).eraseDups = (serial.map (r.key ·.1)).eraseDups)
-    (items : ∀ k, (all.flatMap (·.2)).filter (r.key · = k) = (serial.map (·.1)).filter (r.key · = k)) :
+    (files : Files r (all.map fun p => (p.1.1,p.2)) (serial.map (·.1))) (h : Laid r last (all.map (·.1))) (h' : Laid r last' serial) :
     r.keys last = r.keys last' ∧ ∀ k, (all.flatMap opened).filter (·.2.1 == k) = serial.filter (·.2.1 == k) := by
-  have members : (all.flatMap opened).map (·.1) = all.flatMap (·.2) := by
-    rw [List.map_flatMap]; congr 1; funext p; exact opened_items p
-  refine laid_unique (runs_open all runs h) h' ?_ fun k => ?_
-  · rw [← members,List.map_map] at order; exact order
-  · have := items k
+  have members : (all.flatMap opened).map (·.1) = (all.map fun p => (p.1.1,p.2)).flatMap (·.2) := by
+    rw [List.map_flatMap,List.flatMap_map]; congr 1; funext p; exact opened_items p
+  refine laid_unique (runs_open all files.sound h) h' ?_ fun k => ?_
+  · have := files.order []
+    rw [← members,inserts_dups,inserts_dups,List.map_map,List.map_map] at this; exact this
+  · have := files.items k
     rw [← members,List.filter_map,List.filter_map] at this; exact this
 
-#print axioms runs_append
+private theorem places_items : ∀ (xs : List Item) (ps : List (OutputSectionId × Std.U64)), ps.length = xs.length → (places xs ps).map (·.1) = xs := by
+  intro xs ps e
+  unfold places
+  rw [List.map_map]
+  exact List.map_fst_zip (by omega)
+
+private theorem filled_length {put : OutputSection → Item → Std.U64 → OutputSection → Prop} {out last : OutSecs} {xs : List Item}
+    {ps : List (OutputSectionId × Std.U64)} (f : Filled r put out xs ps last) : ps.length = xs.length := by
+  induction f with
+  | nil => rfl
+  | cons _ _ _ _ _ ih => simp [ih]
+
+/-- The places of the inputs of all runs. -/
+def inputs (runs : List (Item × List Item)) (ps : List (OutputSectionId × Std.U64)) : List Place :=
+  ((places (runs.map (·.1)) ps).zip (runs.map (·.2))).flatMap opened
+
+private theorem agree {runs : List (Item × List Item)} {xs : List Item} (files : Files r runs xs) {last last' : OutSecs}
+    {ps ps' : List (OutputSectionId × Std.U64)} (len : ps.length = runs.length) (len' : ps'.length = xs.length)
+    (h : Laid r last (places (runs.map (·.1)) ps)) (h' : Laid r last' (places xs ps')) :
+    r.keys last = r.keys last' ∧ ∀ k, (inputs runs ps).filter (·.2.1 == k) = (places xs ps').filter (·.2.1 == k) := by
+  have size : (places (runs.map (·.1)) ps).length = runs.length := by simp [places,len]
+  refine binners_agree _ _ ?_ ?_ h'
+  · rw [places_items _ _ len']
+    have : (((places (runs.map (·.1)) ps).zip (runs.map (·.2))).map fun p => (p.1.1,p.2)) = runs := by
+      have : (fun p : Place × List Item => (p.1.1,p.2)) = Prod.map (·.1) id := rfl
+      rw [this,← List.zip_map,places_items _ _ (by simpa using len),List.map_id]
+      exact List.zip_map'.trans (by simp)
+    rw [this]; exact files
+  · rw [List.map_fst_zip (by simp [size])]; exact h
+
+/-- GNU mode: the two binners make the same table of output sections and give each input the same place. -/
+theorem gnu_agree {σ : Type} [Foreign σ] (honest : RunLookup.Honest σ) {runs : List (Item × List Item)} {xs : List Item}
+    (files : Files StoreGnu.gnu runs xs) {recent : bald_layout_bin_serial.runs.Recent} {out out' last last' : OutSecs} {ps ps' : List (OutputSectionId × Std.U64)}
+    (new : bald_layout_bin_serial.runs.Recent.new = ok recent) (par : RunLoop.GnuRuns recent out (runs.map (·.1)) ps last)
+    (ser : Filled StoreGnu.gnu (Serial false) out' xs ps' last') (start : Start out) (start' : Start out')
+    (few : runs.length < 2^32) (room : xs.length < 2^32) (ready : ∀ q ∈ runs, StoreGnu.gnu.Fit q.1 ∧ RunLoop.Trim false q.1)
+    (fit : ∀ x ∈ xs, x.look = x.flags ∧ x.flags.val &&& 16777216 = 0) :
+    StoreGnu.gnu.keys last = StoreGnu.gnu.keys last' ∧
+      ∀ k, (inputs runs ps).filter (·.2.1 == k) = (places xs ps').filter (·.2.1 == k) := by
+  have ready' : ∀ x ∈ runs.map (·.1), StoreGnu.gnu.Fit x ∧ RunLoop.Trim false x := fun x m => by
+    obtain ⟨q,mq,rfl⟩ := List.mem_map.mp m; exact ready q mq
+  refine agree files ?_ (filled_length ser) (RunLoop.gnu_runs honest new par start (by simpa using few) (fun x m => (ready' x m).1) fun x m => (ready' x m).2)
+    (StoreGnu.gnu_laid ser start' room fit)
+  have : ∀ {recent out xs ps last}, RunLoop.GnuRuns recent out xs ps last → ps.length = xs.length := fun f => by
+    induction f with
+    | nil => rfl
+    | cons _ _ _ _ _ ih => simp [ih]
+  simpa using this par
+
+/-- LLD mode: the same. -/
+theorem lld_agree {σ : Type} [Foreign σ] (honest : RunLookup.Honest σ) {runs : List (Item × List Item)} {xs : List Item}
+    (files : Files StoreLld.lld runs xs) {recent : bald_layout_bin_serial.runs.Recent} {hinted : bald_layout_bin_hinted.HintedSections} {out out' last last' : OutSecs}
+    {ps ps' : List (OutputSectionId × Std.U64)} (new : bald_layout_bin_serial.runs.Recent.new = ok recent) (newHints : bald_layout_bin_hinted.HintedSections.new = ok hinted)
+    (par : RunLoop.LldRuns hinted recent out (runs.map (·.1)) ps last) (ser : Filled StoreLld.lld (Serial true) out' xs ps' last')
+    (start : Start out) (start' : Start out') (few : runs.length < 2^32) (room : xs.length < 2^32)
+    (ready : ∀ q ∈ runs, StoreLld.lld.Fit q.1 ∧ RunLoop.Trim true q.1) (fit : ∀ x ∈ xs, x.look = x.flags ∧ (x.seen = 8#u32 → x.kind = 8#u32)) :
+    StoreLld.lld.keys last = StoreLld.lld.keys last' ∧
+      ∀ k, (inputs runs ps).filter (·.2.1 == k) = (places xs ps').filter (·.2.1 == k) := by
+  have ready' : ∀ x ∈ runs.map (·.1), StoreLld.lld.Fit x ∧ RunLoop.Trim true x := fun x m => by
+    obtain ⟨q,mq,rfl⟩ := List.mem_map.mp m; exact ready q mq
+  refine agree files ?_ (filled_length ser)
+    (RunLoop.lld_runs honest new newHints par start (by simpa using few) (fun x m => (ready' x m).1) fun x m => (ready' x m).2)
+    (StoreLld.lld_laid ser start' room fit)
+  have : ∀ {hinted recent out xs ps last}, RunLoop.LldRuns hinted recent out xs ps last → ps.length = xs.length := fun f => by
+    induction f with
+    | nil => rfl
+    | cons _ _ _ _ _ ih => simp [ih]
+  simpa using this par
+
+#print axioms files_append
 #print axioms runs_open
-#print axioms binners_agree
+#print axioms gnu_agree
+#print axioms lld_agree
 end RunMembers

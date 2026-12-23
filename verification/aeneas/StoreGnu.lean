@@ -20,9 +20,9 @@ noncomputable def gnu : Lookup where
   keyOf := keyOf true
   kind := fun x => typed x.called x.kind
   Fit := fun x => x.look.val &&& 16777216 = 0 ∧ x.look.bv &&& spread.bv ||| x.flags.bv &&& spread.bv = x.flags.bv &&& spread.bv ∧
-    x.flags.bv &&& 2#64 ||| x.look.bv &&& 2#64 = x.look.bv &&& 2#64
+    (statement x.called = true ∨ x.flags.bv &&& 2#64 ||| x.look.bv &&& 2#64 = x.look.bv &&& 2#64)
 
-private theorem typed_empty {n : Slice Std.U8} {k : Std.U32} (h : typed n k = 8#u32) : k = 8#u32 := by
+theorem typed_empty {n : Slice Std.U8} {k : Std.U32} (h : typed n k = 8#u32) : k = 8#u32 := by
   unfold typed at h
   split at h
   · exact absurd h (by decide)
@@ -33,7 +33,7 @@ private theorem typed_empty {n : Slice Std.U8} {k : Std.U32} (h : typed n k = 8#
   · exact h
 
 private theorem took_key {old new : OutputSection} {x : Item} {offset : Std.U64} (t : Took false old new x offset)
-    (fit : x.flags.bv &&& 2#64 ||| x.look.bv &&& 2#64 = x.look.bv &&& 2#64) (same : keyOf true old = gnu.key x) : keyOf true new = keyOf true old := by
+    (fit : statement x.called = true ∨ x.flags.bv &&& 2#64 ||| x.look.bv &&& 2#64 = x.look.bv &&& 2#64) (same : keyOf true old = gnu.key x) : keyOf true new = keyOf true old := by
   unfold keyOf gnu key at same
   obtain ⟨called,classes⟩ := Prod.mk.inj same
   unfold keyOf key
@@ -42,6 +42,7 @@ private theorem took_key {old new : OutputSection} {x : Item} {offset : Std.U64}
   | true => simp
   | false =>
     rw [← show old.name = x.called from called,st] at classes
+    replace fit := fit.resolve_left (by rw [← show old.name = x.called from called,st]; simp)
     simp only [Bool.and_false,Bool.false_eq_true,↓reduceIte,Option.some.injEq] at classes ⊢
     refine congrArg (fun c => (old.name,some c)) ?_
     unfold cls at classes ⊢
@@ -104,7 +105,7 @@ theorem gnu_laid {out last : OutSecs} {xs : List Item} {ps : List (OutputSection
     (start : Start out) (room : xs.length < 2^32) (fit : ∀ x ∈ xs, x.look = x.flags ∧ x.flags.val &&& 16777216 = 0) : Laid gnu last (places xs ps) :=
   filled_laid gnu_rule f start room (fun x m => by
     obtain ⟨same,plain⟩ := fit x m
-    exact ⟨by rw [same]; exact plain,by rw [same]; simp,by rw [same]; simp⟩) fun _ _ _ _ _ => serial_puts _ _ _ _
+    exact ⟨by rw [same]; exact plain,by rw [same]; simp,.inr (by rw [same]; simp)⟩) fun _ _ _ _ _ => serial_puts _ _ _ _
 
 #print axioms gnu_rule
 #print axioms gnu_laid
