@@ -213,10 +213,10 @@ private theorem unmark (n : Std.U8) : (n &&& 127#u8).val = n.val % 128 := by
   exact Nat.and_two_pow_sub_one_eq_mod n.val 7
 
 theorem uint_bytes_put (n : Std.U32) : ∃ (field : Std.Array Std.U8 5#usize) (k : Std.Usize), binary.uint_bytes n = ok (field,k) ∧
-    bytes (field.val.take k.val) = Codec.u32.put n.val := by
+    k.val ≤ 5 ∧ bytes (field.val.take k.val) = Codec.u32.put n.val := by
   rw [show Codec.u32.put n.val = bytes (Wasm.Wire.leb n.val) from (LebPut.unsigned n.val).symm]
   by_cases one : n < 128#u32
-  · refine ⟨_,_,by simp only [binary.uint_bytes,one,ite_true,lift,bind_ok]; rfl,?_⟩
+  · refine ⟨_,_,by simp only [binary.uint_bytes,one,ite_true,lift,bind_ok]; rfl,by decide,?_⟩
     have one : n.val < 128 := one
     rw [Wasm.Wire.leb,ite_eq_left one]
     refine congrArg (fun b => bytes [b]) (UScalar.eq_of_val_eq ?_)
@@ -241,7 +241,7 @@ theorem uint_bytes_put (n : Std.U32) : ∃ (field : Std.Array Std.U8 5#usize) (k
       UScalar.cast .U8 (⟨n.bv >>> 21⟩ : Std.U32) ||| 128#u8,UScalar.cast .U8 (⟨n.bv >>> 28⟩ : Std.U32)]
     obtain ⟨last,read,at_⟩ := Straight.result (Std.Array.index_usize_spec digits j (by simpa using inside))
     obtain ⟨field,store,made⟩ := Straight.result (Std.Array.update_spec digits j (last &&& 127#u8) (by simpa using inside))
-    refine ⟨field,k,?_,?_⟩
+    refine ⟨field,k,?_,few,?_⟩
     · simp only [binary.uint_bytes,ite_eq_right one,len,bind_ok]
       straight [bind_ok]
       simp only [sub,wrap,bind_ok]

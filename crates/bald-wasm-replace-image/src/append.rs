@@ -1,7 +1,8 @@
 //! Appending to an image in the room after its sections: new function
 //! bodies with their names, and new custom sections at its end.
 use crate::Image;
-use crate::edit::{Writes, leb};
+use crate::edit::Writes;
+use bald_binary_write::write_uleb128 as leb;
 use bald_wasm_replace_check::indices::{FunctionIndex, TableSlot};
 use bald_wasm_room::uleb;
 

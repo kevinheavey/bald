@@ -92,6 +92,38 @@ Results are for the LLD in the pinned Rust toolchain.
   until `type_indices` in [`wasm_link_basic.py`](../verification/wasm_link_basic.py) tested
   it. `Request.check` still accepts both forms.
 
+## What is proved about Bald
+
+[`bald-wasm-reloc-field`](../crates/bald-wasm-reloc-field/src/lib.rs) holds what
+Bald does for each type: its encoding, operand, range and slot number, and how to write,
+read and shorten its field. The linker, `-r` and incremental links all call it.
+[Aeneas](aeneas.md#crates-against-the-reference-linkers) translates it, and the proofs
+compare it with `rule` for all 28 types.
+
+- `address_ok`: Bald accepts exactly the addresses that `Rule.fits` accepts.
+  MEMORY_ADDR_LEB64 in a 32-bit memory is the one exception, where Bald also
+  refuses addresses from 4 GiB on.
+- `store_field`: a stored number has the bytes of `Field.encode`. A type index must be below 2^31.
+- `read_leb_ok`: reading a LEB128 field gives the number of `Field.read`, or nothing.
+- `rewrite_fill`: `--compress-relocations` on a module with filled fields gives
+  the bytes that `fillFields` writes with short numbers.
+- `value_ok`: the function offsets that an incremental link patches in data have the
+  range and bytes of FUNCTION_OFFSET_I32 and FUNCTION_OFFSET_I64.
+
+These parts have no proof yet:
+
+| Function | Reason |
+| --- | --- |
+| `Patcher::patch_data`, `Patcher::apply`, `Patcher::tls_relative_debug` (`bald-wasm-patch`) | The Aeneas fork stops at a `TryFrom` between integer types that it has no model of ("Unimplemented"), and has none of the hash maps for symbols and slots. The bytes come from the proved `address`, `slot` and `store` |
+| `Patcher::patch` (`bald-wasm-partial-patch`, for `-r`) | Hash maps. The bytes come from the proved `write` |
+| `parse_relocations`, `decode_relocations` (`bald-wasm-input-relocs`) | Aeneas cannot join the contexts of the loop that resets chunk ranges through chained iterators ("Could not match the contexts"). They read input and write nothing |
+| `rewrite` before its writing loop (`bald-wasm-compress`) | The Aeneas fork gives `sort_by_key` no behavior. The proof takes the edits in order, as `read_leb` finds them |
+
+`bald-wasm-code-relocs` writes no output. Its search for relocations is covered by
+`scripts/check-wasm-lookups-aeneas.sh`, and the coordinates after compression by
+`scripts/check-wasm-compress-aeneas.sh`. Section offsets (kinds 8, 9 and 22) are not
+range-checked, because the sizes of sections already have 32 bits.
+
 ## Test
 
 ```sh

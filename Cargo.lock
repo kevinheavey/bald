@@ -26293,6 +26293,7 @@ dependencies = [
 name = "bald-wasm-replace-image"
 version = "4.0.0"
 dependencies = [
+ "bald-binary-write",
  "bald-wasm-incr-fingerprint",
  "bald-wasm-replace-check",
  "bald-wasm-room",
@@ -26304,6 +26305,7 @@ dependencies = [
 name = "bald-wasm-replace-names"
 version = "3.0.0"
 dependencies = [
+ "bald-binary-write",
  "bald-wasm-metadata",
  "bald-wasm-object",
  "bald-wasm-replace-image",

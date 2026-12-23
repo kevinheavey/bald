@@ -587,6 +587,21 @@ and [LeFields](../verification/aeneas/LeFields.lean).
   section frames, memory types and address constants are written as the
   corresponding codecs write them, and the size field before a function body
   holds the shortest encoding.
+- [WasmRoomSize](../verification/aeneas/WasmRoomSize.lean): sizes that leave room for
+  growth are written as `CoreLink.padded`.
+- [WasmFieldKinds](../verification/aeneas/WasmFieldKinds.lean),
+  [WasmFieldWrite](../verification/aeneas/WasmFieldWrite.lean),
+  [WasmFieldRange](../verification/aeneas/WasmFieldRange.lean) and
+  [WasmFieldRead](../verification/aeneas/WasmFieldRead.lean): what Bald does for each
+  relocation type agrees with the reference's `rule`, and so do the bytes
+  and the range of its field.
+- [WasmShorten](../verification/aeneas/WasmShorten.lean): `rewrite` replaces a
+  module's fields in order and records how far each has moved.
+  [WasmShortenFill](../verification/aeneas/WasmShortenFill.lean): with
+  `--compress-relocations` that gives the bytes of the reference.
+  [WasmOffsetPatch](../verification/aeneas/WasmOffsetPatch.lean): incremental links patch
+  function offsets in data as the reference writes them.
+  [What is left out](link-wasm-reloc.md#what-is-proved-about-bald) and why.
 - [WasmTypeKeys](../verification/aeneas/WasmTypeKeys.lean): two function types
   get the same key exactly when they are the same type with the same indices.
   [WasmTypeGroups](../verification/aeneas/WasmTypeGroups.lean): `encode_group`
