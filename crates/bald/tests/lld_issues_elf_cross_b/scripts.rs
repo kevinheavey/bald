@@ -162,3 +162,24 @@ fn sections_sent_to_one_load_region_keep_their_declared_segment_offset() {
         }
     }
 }
+
+/// RELRO data in two memory regions: a PT_GNU_RELRO over both would cover
+/// what nothing maps, and end past the file, which `llvm-objcopy` refuses.
+#[test]
+fn relro_stays_in_one_memory_region() {
+    let Some(c) = Case::new(&["llvm-mc", "llvm-readelf", "llvm-objcopy"]) else { return };
+    let source = "nop\n.section .init_array,\"aw\",@init_array\n.long 1\n.section .tdata,\"awT\",@progbits\n.long 2\n";
+    let Some(object) = c.mc("riscv32", "a.s", source, &[]) else { return };
+    let script = c.write(
+        "s.ld",
+        "MEMORY { FLASH (rx) : ORIGIN = 0x80000000, LENGTH = 1M\n RAM (rwx) : ORIGIN = 0x80400000, LENGTH = 1M }\n\
+         SECTIONS {\n .text : { *(.text) } >FLASH\n .init_array : { *(.init_array) } >FLASH\n\
+         .tdata : { *(.tdata) } >RAM AT>FLASH\n}\n",
+    );
+    let out = c.link_ok("out", &["-T", script.to_str().unwrap(), "-e", "0"], &[&object]);
+    let raw = out.with_extension("bin");
+    let copied =
+        std::process::Command::new("llvm-objcopy").args(["-O", "binary"]).arg(&out).arg(&raw).output().unwrap();
+    assert!(copied.status.success(), "{}", String::from_utf8_lossy(&copied.stderr));
+    assert_eq!(std::fs::read(&raw).unwrap(), [0x13, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0]);
+}

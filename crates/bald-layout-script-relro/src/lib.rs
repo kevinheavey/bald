@@ -22,7 +22,12 @@ pub fn lld_relro(o: &OutputSection, now: bool, got: bool) -> bool {
 
 /// The RELRO sections seen so far, in the order the segments take them.
 #[derive(Default)]
-pub struct Run(State, Option<(u64, u64)>);
+pub struct Run {
+    state: State,
+    last: Option<(u64, u64)>,
+    /// The next section is in another memory region than the last.
+    apart: bool,
+}
 
 #[derive(Default)]
 enum State {
@@ -38,6 +43,12 @@ enum State {
 }
 
 impl Run {
+    /// Note that the next section is in another memory region: nothing maps
+    /// what lies between the two.
+    pub fn leave_region(&mut self) {
+        self.apart = true;
+    }
+
     /// Note the next allocated section; true when it is the first past the
     /// RELRO sections. Skip `.tbss`, which has no LOAD. Coalesce runs across
     /// read-only data so the loader protects both sides with one header.
@@ -52,31 +63,36 @@ impl Run {
         // Joining runs must not protect a differently mapped image range or
         // cross an unmapped page. Header estimation has no final addresses.
         let connected = page.is_none()
-            || self.1.is_none_or(|(last, previous_delta)| {
+            || self.last.is_none_or(|(last, previous_delta)| {
                 last <= o.addr
                     && previous_delta == delta
                     && page.is_none_or(|page| last.checked_next_multiple_of(page).is_some_and(|end| o.addr <= end))
             });
-        self.1 = Some((end, delta));
-        match &mut self.0 {
+        self.last = Some((end, delta));
+        let apart = std::mem::take(&mut self.apart) && !connected;
+        match &mut self.state {
             State::Ended(_) => false,
             State::Before if !relro => false,
             State::Open(span) if !relro => {
-                self.0 = if read_only && connected { State::ReadOnlyGap(*span) } else { State::Ended(*span) };
+                self.state = if read_only && connected { State::ReadOnlyGap(*span) } else { State::Ended(*span) };
                 true
             }
             State::ReadOnlyGap(span) if !relro => {
                 if !read_only || !connected {
-                    self.0 = State::Ended(*span);
+                    self.state = State::Ended(*span);
                 }
                 false
             }
             State::ReadOnlyGap(span) if !connected => {
-                self.0 = State::Ended(*span);
+                self.state = State::Ended(*span);
+                false
+            }
+            State::Open(span) if apart => {
+                self.state = State::Ended(*span);
                 false
             }
             State::Before => {
-                self.0 = State::Open(RelroBounds {
+                self.state = State::Open(RelroBounds {
                     data_start: o.addr,
                     start: o.addr,
                     content_end: end,
@@ -89,7 +105,7 @@ impl Run {
             State::Open(span) | State::ReadOnlyGap(span) => {
                 (span.content_end, span.prefix_end, span.region_end) = (end, end, end);
                 span.align = span.align.max(o.align);
-                self.0 = State::Open(*span);
+                self.state = State::Open(*span);
                 false
             }
         }
@@ -98,7 +114,7 @@ impl Run {
     /// lld's `.relro_padding` from `from` to the page end `to`, placed after
     /// the RELRO sections: it carries a run in progress to the page.
     pub fn pad(&mut self, from: u64, to: u64) {
-        if let State::Open(span) = &mut self.0
+        if let State::Open(span) = &mut self.state
             && span.content_end <= from
         {
             // Keep the real content end so final placement can find its
@@ -110,7 +126,7 @@ impl Run {
     /// The PT_GNU_RELRO region: from the first RELRO section to the end of
     /// the last.
     pub fn bounds(self) -> Option<RelroBounds> {
-        match self.0 {
+        match self.state {
             State::Before => None,
             State::Open(span) | State::ReadOnlyGap(span) | State::Ended(span) => Some(span),
         }
@@ -223,6 +239,20 @@ mod tests {
             next.lma = Lma::new(lma + 0x10);
             run.step(&next, false, false, Some(0x1000));
             assert_eq!(run.bounds().unwrap().content_end, if merged { address + 0x20 } else { 0x1010 });
+        }
+    }
+
+    #[test]
+    fn a_run_ends_where_its_memory_region_does() {
+        let rw = SHF_ALLOC | SHF_WRITE;
+        for (address, left, end) in [(0x9000, true, 0x1010), (0x9000, false, 0x9010), (0x1010, true, 0x1020)] {
+            let mut run = Run::default();
+            run.step(&output(SHT_INIT_ARRAY, 0x1000, rw), false, false, Some(0x1000));
+            if left {
+                run.leave_region();
+            }
+            run.step(&output(SHT_INIT_ARRAY, address, rw), false, false, Some(0x1000));
+            assert_eq!(run.bounds().unwrap().content_end, end);
         }
     }
 }
