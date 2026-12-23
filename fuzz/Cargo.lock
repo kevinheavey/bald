@@ -6576,6 +6576,7 @@ dependencies = [
  "bald-input-storage",
  "bald-par",
  "bald-pool",
+ "bald-pool-topology",
  "bald-process-lifetime",
  "bald-rayon",
  "bald-wasm-archive",

@@ -23,6 +23,7 @@ bald-input-storage.workspace = true
 bald-input-archive.workspace = true
 bald-input-cache-state.workspace = true
 bald-pool.workspace = true
+bald-pool-topology.workspace = true
 bald-process-lifetime.workspace = true
 bald-env.workspace = true
 

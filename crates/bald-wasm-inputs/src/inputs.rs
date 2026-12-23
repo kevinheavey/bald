@@ -33,10 +33,17 @@ impl ArchivePool {
         } else {
             builder
         };
-        // An explicit count is not sized to the work above.
-        let requested = builder.get_num_threads();
-        let builder = if !automatic && requested > worthwhile_workers(bytes as u64) {
-            builder.num_threads(requested.min(worthwhile_workers(input_bytes(opts).max(bytes as u64))))
+        // An explicit count is not sized to the work above, nor to the machine:
+        // 1,024 workers on 4 CPUs mostly look for work in each other's queues.
+        let mut requested = builder.get_num_threads();
+        if !automatic && requested > ANY_BATCH {
+            requested = requested.min(bald_pool_topology::usable_cpus().get().max(ANY_BATCH));
+        }
+        let builder = if !automatic {
+            if requested > worthwhile_workers(bytes as u64) {
+                requested = requested.min(worthwhile_workers(input_bytes(opts).max(bytes as u64)));
+            }
+            builder.num_threads(requested)
         } else {
             builder
         };
@@ -74,8 +81,10 @@ impl ArchivePool {
 /// it does: 1,000 of them took 2 GB to read a 400 KB archive. Give each
 /// 64 KiB of input at least, but keep the eight that any batch may use.
 fn worthwhile_workers(bytes: u64) -> usize {
-    usize::try_from(bytes >> 16).unwrap_or(usize::MAX).max(8)
+    usize::try_from(bytes >> 16).unwrap_or(usize::MAX).max(ANY_BATCH)
 }
+/// The workers an explicit count may have whatever the input and the machine.
+const ANY_BATCH: usize = 8;
 
 /// The size of every input. A pool starts at the first batch that repays it,
 /// and later inputs may be larger. Of a thin archive nothing is known here.
@@ -130,8 +139,10 @@ mod archive_pool_tests {
         };
         assert_eq!(workers(&[&small], 4), 4);
         assert_eq!(workers(&[&small], 40), 8);
-        assert_eq!(workers(&[&small, &large], 40), 20);
-        assert_eq!(workers(&[&small, &thin], 40), 40);
+        // Nor by more than the CPUs there are.
+        let cpus = bald_pool_topology::usable_cpus().get().max(8);
+        assert_eq!(workers(&[&small, &large], 40), 20.min(cpus));
+        assert_eq!(workers(&[&small, &thin], 40), 40.min(cpus));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
