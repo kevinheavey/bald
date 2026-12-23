@@ -264,10 +264,12 @@ rust_job() {
             && log "rust target $target ready" \
             || log "could not add rust target $target"
     done
-    # For -Zbuild-std, which makes the standard library's bitcode or unwinding.
-    (cd "$ROOT" && rustup component add rust-src >/dev/null 2>&1) \
-        && log "rust-src ready" \
-        || log "could not add rust-src"
+    if [ "${BALD_SETUP_LLVM23:-0}" != 0 ]; then
+        # For -Zbuild-std, which makes the standard library's bitcode or unwinding.
+        (cd "$ROOT" && rustup component add rust-src >/dev/null 2>&1) \
+            && log "rust-src ready" \
+            || log "could not add rust-src"
+    fi
     [ "$BENCH" != 0 ] || return 0
     BALD_REFERENCE="$REF" "$ROOT/scripts/update-benchmark-linkers.sh"
     log "building mold (Rust $REF_TOOLCHAIN, locked)"
@@ -348,11 +350,13 @@ fi
 command -v wine >/dev/null 2>&1 || APT_PKGS+=(wine wine64)
 
 # CREL and table64 fixture producers need newer clang without changing the
-# default compiler used with the native LLVM SDK. LLVM 23 reads the bitcode of
-# the pinned Rust (`rustc -vV`), for -Clinker-plugin-lto. Register the apt
-# repos before the single apt-get update whenever curl and gpg are already
-# available.
-NEWER_LLVMS=(22 23)
+# default compiler used with the native LLVM SDK. BALD_SETUP_LLVM23=1 adds
+# LLVM 23, which reads the bitcode of the pinned Rust (`rustc -vV`), for
+# -Clinker-plugin-lto; its 130 MB would slow every setup by about 10 seconds.
+# Register the apt repos before the single apt-get update whenever curl and
+# gpg are already available.
+NEWER_LLVMS=(22)
+[ "${BALD_SETUP_LLVM23:-0}" = 0 ] || NEWER_LLVMS+=(23)
 add_llvm_repo() { # add_llvm_repo MAJOR
     . /etc/os-release
     local codename=${VERSION_CODENAME:?cannot determine LLVM apt distribution}

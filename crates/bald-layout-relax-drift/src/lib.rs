@@ -25,8 +25,14 @@
 //!   rounded down to a multiple of `A` — possibly less than `s`, never more
 //!   than the bytes deleted before it. So between two points the drift is
 //!   less than the largest alignment of a boundary between them: the
-//!   largest section alignment inside one segment, and the page size across
-//!   segments. A distance measured with that much held back stays in reach.
+//!   largest section alignment inside one segment. A distance measured with
+//!   that much held back stays in reach.
+//! * Across a page boundary (another segment, the end of RELRO, or the data
+//!   in the one segment of a `-n` image) data starts at the text's offset in
+//!   its page: when the text ends a few bytes before a boundary instead of
+//!   on it, the data moves up by a page, while a call after those bytes
+//!   moves down by up to as many. Two pages bound the sum, and a boundary
+//!   aligned to more than a page adds its alignment.
 //! * Thread-pointer offsets never move (the TLS template holds no code and
 //!   starts aligned to its whole alignment), and neither do addresses in a
 //!   data section relative to its start. A script can break either, by
@@ -68,11 +74,13 @@ pub struct Drift<'a> {
     /// Allocated, non-empty output sections in address order:
     /// (start, end, output section). `.tbss` occupies no address space.
     spans: Vec<(u64, u64, u32)>,
-    /// Each output section's segment, `NONE` outside every segment.
+    /// Each output section's segment, `NONE` outside every segment. The
+    /// writable sections after a segment's read-only ones count as another:
+    /// `-n` puts both in one, the data a page apart as ever.
     segment: Vec<u32>,
     /// Largest section alignment within each segment, empty sections included.
     segment_align: Vec<u64>,
-    /// Largest drift across segments: the page size or any alignment.
+    /// Largest drift across a page boundary (see the module comment).
     across: u64,
     /// A script or an address option fixes where some sections go.
     pinned: bool,
@@ -98,23 +106,35 @@ impl<'a> Drift<'a> {
         pinned: bool,
     ) -> Self {
         let mut segment = vec![NONE; outsecs.len()];
-        let mut segment_align = Vec::with_capacity(segments.len());
+        let mut segment_align = vec![1; segments.len()];
+        // Where a segment's data starts, and the number it goes by.
+        let mut data = vec![(u64::MAX, NONE); segments.len()];
         for (index, seg) in segments.iter().enumerate() {
-            let mut align = 1;
+            let mut read_only = false;
             for id in order.get(seg.first..=seg.last).unwrap_or_default() {
-                segment[id.index()] = index as u32;
-                align = align.max(outsecs[*id].align);
+                let section = &outsecs[*id];
+                let writable = section.flags & bald_elf_types::SHF_WRITE != 0;
+                if writable && read_only && page > 1 && data[index].1 == NONE {
+                    data[index] = (section.addr, segment_align.len() as u32);
+                    segment_align.push(1);
+                }
+                read_only |= !writable;
+                let number = if data[index].1 == NONE { index as u32 } else { data[index].1 };
+                segment[id.index()] = number;
+                let align = &mut segment_align[number as usize];
+                *align = section.align.max(*align);
             }
-            segment_align.push(align);
         }
         // An empty section dropped from the order still pads what follows it.
         for (index, dropped) in outsecs.iter().enumerate() {
             if segment[index] != NONE || dropped.flags & SHF_ALLOC == 0 || dropped.size != 0 {
                 continue;
             }
-            for (seg, align) in segments.iter().zip(&mut segment_align) {
+            for (index, seg) in segments.iter().enumerate() {
                 if (seg.vaddr..=seg.vaddr.saturating_add(seg.memsz)).contains(&dropped.addr) {
-                    *align = dropped.align.max(*align);
+                    let (start, number) = data[index];
+                    let number = if dropped.addr >= start { number as usize } else { index };
+                    segment_align[number] = dropped.align.max(segment_align[number]);
                 }
             }
         }
@@ -125,7 +145,8 @@ impl<'a> Drift<'a> {
             .map(|(i, s)| (s.addr, s.addr + s.size, i as u32))
             .collect();
         spans.sort_unstable();
-        let across = outsecs.iter().filter(|s| s.flags & SHF_ALLOC != 0).map(|s| s.align).fold(page.max(1), u64::max);
+        let aligned = outsecs.iter().filter(|s| s.flags & SHF_ALLOC != 0).map(|s| s.align);
+        let across = 2 * page.max(1) + aligned.filter(|&align| align > page).max().unwrap_or(0);
         let mut before = vec![0; outsecs.len()];
         let mut code = 0u64;
         for &id in order {
@@ -157,7 +178,7 @@ impl<'a> Drift<'a> {
         self.segment_align[segment as usize]
     }
 
-    /// The largest drift across segments: the page size or any alignment.
+    /// The largest drift across a page boundary (see the module comment).
     pub fn across(&self) -> u64 {
         self.across
     }
@@ -166,9 +187,9 @@ impl<'a> Drift<'a> {
         self.pinned
     }
 
-    /// How the script realigns the contents of `section`.
-    pub fn realigned(&self, section: &OutputSection) -> Realigned {
-        Realigned::of(self.script, section)
+    /// How the script realigns the contents of `section`, which gp goes by.
+    pub fn realigned(&self, outsecs: &[OutputSection], section: usize, gp: u64) -> Realigned {
+        Realigned::around_gp(self.script, outsecs, &outsecs[section], gp)
     }
 
     /// How much an offset from the thread pointer can change.
@@ -178,25 +199,36 @@ impl<'a> Drift<'a> {
 
     /// How much a distance measured now, from a place in output section
     /// `from` (a code section being relaxed) to the address `to`, can grow
-    /// by the time the plan is applied; `None` when it is unbounded.
+    /// by the time the plan is applied; `None` when it is unbounded. `home`
+    /// tells the output section of the symbol there, if any: a label at the
+    /// end of one moves with it, not with what starts at that address.
     #[inline]
-    pub fn margin(&self, outsecs: &[OutputSection], from: usize, to: u64) -> Option<u64> {
+    pub fn margin(
+        &self,
+        outsecs: &[OutputSection],
+        from: usize,
+        to: u64,
+        home: impl FnOnce() -> Option<usize>,
+    ) -> Option<u64> {
         let own = &outsecs[from];
-        if to >= own.addr && to < own.addr + own.size {
+        let inside = to >= own.addr && to < own.addr + own.size;
+        if self.pinned && !inside {
+            return None;
+        }
+        let target = if inside { from } else { self.section_of(to)? };
+        if to == outsecs[target].addr && home().is_some_and(|home| home != target) {
+            return (!self.pinned).then_some(self.across);
+        }
+        if inside {
             let slack = if self.pinned { PINNED_SLACK } else { 1 };
             return Some(own.align.max(slack) - 1);
         }
-        if self.pinned {
-            return None;
-        }
-        let target = self.section_of(to)?;
         match (self.segment_of(from), self.segment_of(target)) {
             (Some(a), Some(b)) if a == b => Some(self.segment_align(a) - 1),
-            (Some(_), Some(_)) => Some(self.across - 1),
             // Empty outputs can leave an allocated section outside the
             // segment index. In an unpinned layout it still follows the
             // same alignment boundaries, so the global bound is safe.
-            _ => Some(self.across - 1),
+            _ => Some(self.across),
         }
     }
 }
@@ -308,17 +340,27 @@ mod tests {
         let order: Vec<_> = (0..3).map(OutputSectionId::from_usize_unchecked).collect();
         let segments = [segment(0, 1), segment(2, 2)];
         let drift = Drift::new(&outsecs, &order, &segments, 0x1000, false);
-        assert_eq!(drift.margin(&outsecs, 0, 0x1100), Some(3));
-        assert_eq!(drift.margin(&outsecs, 0, 0x1810), Some(15));
-        assert_eq!(drift.margin(&outsecs, 0, 0x3010), Some(0xfff));
+        let margin = |drift: &Drift<'_>, to| drift.margin(&outsecs, 0, to, || None);
+        assert_eq!(margin(&drift, 0x1100), Some(3));
+        assert_eq!(margin(&drift, 0x1810), Some(15));
+        assert_eq!(margin(&drift, 0x3010), Some(0x2000));
         // Nothing is there: an absolute address does not move with code.
-        assert_eq!(drift.margin(&outsecs, 0, 0x2000), None);
-        assert_eq!(drift.margin(&outsecs, 0, 0x3100), None);
+        assert_eq!(margin(&drift, 0x2000), None);
+        assert_eq!(margin(&drift, 0x3100), None);
+        // A label where .plt starts may be .text's last.
+        assert_eq!(drift.margin(&outsecs, 0, 0x1800, || Some(1)), Some(15));
+        assert_eq!(drift.margin(&outsecs, 0, 0x1800, || Some(0)), Some(0x2000));
         let incomplete = Drift::new(&outsecs, &order, &segments[..1], 0x1000, false);
-        assert_eq!(incomplete.margin(&outsecs, 0, 0x3010), Some(0xfff));
+        assert_eq!(margin(&incomplete, 0x3010), Some(0x2000));
         let pinned = Drift::new(&outsecs, &order, &segments, 0x1000, true);
-        assert_eq!(pinned.margin(&outsecs, 0, 0x1100), Some(PINNED_SLACK - 1));
-        assert_eq!(pinned.margin(&outsecs, 0, 0x1810), None);
+        assert_eq!(margin(&pinned, 0x1100), Some(PINNED_SLACK - 1));
+        assert_eq!(margin(&pinned, 0x1810), None);
+        assert_eq!(pinned.margin(&outsecs, 0, 0x1000, || Some(2)), None);
+        // `-n` maps all of it with one segment; `-N` has no pages at all.
+        let one = Drift::new(&outsecs, &order, &[segment(0, 2)], 0x1000, false);
+        assert_eq!((margin(&one, 0x1810), margin(&one, 0x3010)), (Some(15), Some(0x2000)));
+        let packed = Drift::new(&outsecs, &order, &[segment(0, 2)], 1, false);
+        assert_eq!(margin(&packed, 0x3010), Some(15));
     }
 
     #[test]
