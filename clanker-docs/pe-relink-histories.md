@@ -39,6 +39,7 @@ runs leave them out.
 | A patch gave the thread-local template only the alignment of the changed files | Windows could misalign each thread's copy | `patches_keep_the_tls_alignment_of_a_full_link` |
 | Under GNU ld's rules, Bald did not search a library past a member that defines a name weakly | The program got another definition than with GNU ld | `members_with_weak_definitions_do_not_end_the_archive_search` |
 | A patch dropped or repeated i386 frame data that name another object's code | The PDB differed from a full link's | `i386_patches_keep_the_frame_data_of_overridden_functions` |
+| A patch moved a function that overrides a weak one, whose object's debug records also name it | The PDB gave the procedure and its lines the address of the jump left behind | `records_of_an_overridden_weak_function_follow_the_moved_one` |
 
 The checker of inputs found the alignment and the library search. The comparison with a fresh link had missed them, since
 the programs ran all the same, and a fresh link searched wrongly too. This checker also sees where a moved function's jump leads and that pointers to it stay

@@ -30,6 +30,7 @@ mod mixed_nonsection_import;
 mod moved_globals;
 mod ordered_blocks;
 mod ordered_tables;
+mod overridden_weak_records;
 mod pc_capture;
 mod permission_variants_and_pdb_globals;
 mod provider_index;
