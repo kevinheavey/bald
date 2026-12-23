@@ -95,7 +95,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 185 Kani harnesses:
+The suite replaced 196 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -347,6 +347,15 @@ The suite replaced 185 Kani harnesses:
   same words in the same order. A delimiter that an option owns starts no literal tail. The
   number of words an option owns is a parameter of the theorem: `CliArityRefines` covers the
   driver tables, and plain tests check the output and search options of each driver.
+- [FileRanges](../verification/aeneas/FileRanges.lean): the records and unwind data that an
+  incremental link keeps lie inside their section and inside the file, for any sizes. The
+  sums are those of unbounded numbers, so an overflow never passes as a small range.
+- [RecordWrites](../verification/aeneas/RecordWrites.lean): a copy that compares first leaves
+  the source bytes, for any length and chunk size. Runs of any number and length land one
+  after another and keep the bytes around them, or none is written because one has no room.
+  The queue keeps the pieces that still need a store, in file order. Iterators over the runs
+  and the thread pool are outside the theorems. Plain tests cover `write_runs` at every start
+  offset around the end of a short output, with one worker and with four.
 - [JobSchedule](../verification/aeneas/JobSchedule.lean): every copy into the output gets
   the slot that a serial walk over the output sections and then the files gives it, for
   any files, sections and chunks (Kani checked two files with two copies each).

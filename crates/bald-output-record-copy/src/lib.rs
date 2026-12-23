@@ -2,6 +2,7 @@ pub mod coverage;
 
 use bald_elf_abi::Rela;
 use rayon::prelude::*;
+use std::iter;
 
 const CHUNK_BYTES: usize = 4096;
 
@@ -18,19 +19,24 @@ pub fn write_runs<'a>(
     let len = out.len();
     let mut remaining = out.get_mut(start..)?;
     let capacity = runs.len();
-    let mut runs = runs.filter(|run| !run.is_empty());
+    let mut runs = runs.filter(|run| !run.is_empty()).map(bytemuck::cast_slice);
     let Some(first) = runs.next() else { return Some(start) };
     let first = RecordCopy::take(&mut remaining, first)?;
     if let Some(second) = runs.next() {
-        let serial_compare = compare_reused && rayon::current_num_threads() == 1;
-        let (pieces, compare) = if serial_compare {
-            reserve_batch::<true>(&mut remaining, first, second, runs, capacity)?
+        let one_worker = rayon::current_num_threads() == 1;
+        let rest = iter::once(second).chain(runs).map(|run| RecordCopy::take(&mut remaining, run));
+        let pieces = iter::once(Some(first)).chain(rest);
+        // With one worker, compare small runs while their descriptors are
+        // already in hand. Larger comparisons can use the chunked writer.
+        let (pieces, large) = if compare_reused && one_worker {
+            let pieces = queue(pieces, capacity, RecordCopy::is_pending)?;
+            let large = pieces.iter().any(RecordCopy::is_large);
+            (pieces, large)
         } else {
-            let (pieces, _) = reserve_batch::<false>(&mut remaining, first, second, runs, capacity)?;
-            (pieces, compare_reused)
+            (queue(pieces, capacity, |_| true)?, true)
         };
-        let bytes = len - remaining.len() - start;
-        write_batch(par, pieces, compare, serial_compare || bytes <= CHUNK_BYTES);
+        let serial = is_serial(one_worker, len - remaining.len() - start);
+        write_batch(par, pieces, compare_reused && large, serial);
     } else if compare_reused {
         first.copy_changed::<CHUNK_BYTES>();
     } else {
@@ -39,34 +45,23 @@ pub fn write_runs<'a>(
     Some(len - remaining.len())
 }
 
-// With one worker, compare small runs while their descriptors are already in
-// hand. Queue at most one descriptor per file and defer all stores until every
-// destination fits. Larger comparisons can still use the chunked writer.
-fn reserve_batch<'out, 'src, const COMPARE_SMALL: bool>(
-    remaining: &mut &'out mut [u8],
-    first: RecordCopy<'out, 'src>,
-    second: &'src [Rela],
-    runs: impl Iterator<Item = &'src [Rela]>,
-    capacity: usize,
-) -> Option<(Vec<RecordCopy<'out, 'src>>, bool)> {
-    let mut pieces = Vec::with_capacity(capacity);
-    let mut compare_large = false;
-    let mut reserve = |piece: RecordCopy<'out, 'src>| {
-        if COMPARE_SMALL {
-            if piece.bytes.len() > CHUNK_BYTES {
-                compare_large = true;
-            } else if piece.matches_source() {
-                return;
-            }
+/// Whether the current thread writes the whole batch. Parallel work costs more
+/// than it saves on a batch that fits in one comparison chunk.
+fn is_serial(one_worker: bool, bytes: usize) -> bool {
+    one_worker || bytes <= CHUNK_BYTES
+}
+
+/// Keep the pieces that still need a store, at most one for each file. No
+/// piece is written here, so a run without room leaves the output untouched.
+fn queue<P>(pieces: impl Iterator<Item = Option<P>>, capacity: usize, pending: impl Fn(&P) -> bool) -> Option<Vec<P>> {
+    let mut queue = Vec::with_capacity(capacity);
+    for piece in pieces {
+        let piece = piece?;
+        if pending(&piece) {
+            queue.push(piece);
         }
-        pieces.push(piece);
-    };
-    reserve(first);
-    reserve(RecordCopy::take(remaining, second)?);
-    for run in runs {
-        reserve(RecordCopy::take(remaining, run)?);
     }
-    Some((pieces, compare_large))
+    Some(queue)
 }
 
 /// Both slices cover exactly the same number of bytes.
@@ -76,13 +71,17 @@ struct RecordCopy<'out, 'src> {
 }
 
 impl<'out, 'src> RecordCopy<'out, 'src> {
-    fn take(remaining: &mut &'out mut [u8], records: &'src [Rela]) -> Option<Self> {
-        let source = bytemuck::cast_slice(records);
+    fn take(remaining: &mut &'out mut [u8], source: &'src [u8]) -> Option<Self> {
         Some(Self { bytes: remaining.split_off_mut(..source.len())?, source })
     }
 
-    fn matches_source(&self) -> bool {
-        self.bytes == self.source
+    fn is_large(&self) -> bool {
+        self.bytes.len() > CHUNK_BYTES
+    }
+
+    /// Whether a store is still needed, as far as a short comparison can tell.
+    fn is_pending(&self) -> bool {
+        self.is_large() || self.bytes != self.source
     }
 
     fn overwrite(self) {
@@ -92,9 +91,9 @@ impl<'out, 'src> RecordCopy<'out, 'src> {
     fn copy_changed<const CHUNK: usize>(self) {
         let (whole, tail) = self.bytes.as_chunks_mut::<CHUNK>();
         let (source, source_tail) = self.source.as_chunks::<CHUNK>();
-        for (old, new) in whole.iter_mut().zip(source) {
-            if old != new {
-                *old = *new;
+        for (at, new) in source.iter().enumerate() {
+            if whole[at] != *new {
+                whole[at] = *new;
             }
         }
         if tail != source_tail {
@@ -132,9 +131,6 @@ fn write_batch<'out, 'src, T: Into<RecordCopy<'out, 'src>> + Send>(
         (false, false) => par.into_iter(pieces).for_each(all),
     }
 }
-
-#[cfg(kani)]
-mod proofs;
 
 #[cfg(test)]
 mod tests {
@@ -193,6 +189,34 @@ mod tests {
             assert_eq!(&out[1..73], bytemuck::cast_slice::<_, u8>(&records));
             assert_eq!((out[0], out[73]), (0xa5, 0xa5));
             out.fill(0xa5);
+        }
+    }
+
+    #[test]
+    fn every_start_commits_all_runs_or_none() {
+        let records = [Rela { r_offset: 1, r_info: 2, r_addend: -3 }, Rela { r_offset: 4, r_info: 5, r_addend: -6 }];
+        let source: &[u8] = bytemuck::cast_slice(&records);
+        for workers in [1, 4] {
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
+            bald_test_support_par::install(&pool, |_| {
+                for count in [1, 2] {
+                    let bytes = &source[..24 * count];
+                    for start in 0..=bytes.len() + 3 {
+                        for compare in [false, true] {
+                            let original = vec![0xa5; bytes.len() + 2];
+                            let mut out = original.clone();
+                            let runs = records[..count].chunks(1);
+                            let end = bald_test_support_par::par(|par| write_runs(par, &mut out, start, runs, compare));
+                            let mut expected = original;
+                            if start <= 2 {
+                                expected[start..start + bytes.len()].copy_from_slice(bytes);
+                            }
+                            assert_eq!(end, (start <= 2).then_some(start + bytes.len()));
+                            assert_eq!(out, expected);
+                        }
+                    }
+                }
+            });
         }
     }
 

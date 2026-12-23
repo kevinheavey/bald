@@ -38,7 +38,6 @@ bald-macho-linkedit = 50
 bald-args-pe-values = 35
 bald-pe-driver-lld-options = 75
 # Local suite time with two concurrent cache decoder checks.
-bald-output-record-copy = 120
 bald-input-format = 70
 # Scale 198 seconds in run 49757028071 by the local ratio (174 / 222)
 # with four workers and no preprocessing on the two lookups.

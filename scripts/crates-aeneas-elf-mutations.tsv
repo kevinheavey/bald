@@ -80,3 +80,11 @@ GroupNext	reproduce	src/arguments.rs	rest.first().copied()	None	some (some (fals
 GroupEnd	reproduce	src/arguments.rs	.min(rest.len())	.min(rest.len() / 2)	some (some (false, 2), 0)	some (some (false, 1), 1)	ArgumentGroups	next_exact
 MachoRole	reproduce	src/arguments.rs	"-sectcreate" | "-segcreate" | "-sectorder" =>	"-sectcreate" | "-sectorder" =>	[some (some true), some (some true), some (some false), some none]	[some (some true), some none, some (some false), some none]	ArgumentGroups	option_role
 MachoFile	reproduce	src/arguments.rs	if index == 2 =>	if index == 1 =>	[some 1, some 1, some 8]	[some 1, some 8, some 1]	ArgumentGroups	replayed_word
+CopyChunk	output-record-copy	src/lib.rs	if whole[at] != *new {	if whole[at] == *new {	some [1, 2, 5, 4]	some [1, 2, 3, 4]	RecordWrites	copy_changed_exact
+CopyTail	output-record-copy	src/lib.rs	if tail != source_tail {	if tail == source_tail {	some [1, 2, 5]	some [1, 2, 3]	RecordWrites	copy_changed_exact
+TakeRun	output-record-copy	src/lib.rs	split_off_mut(..source.len())	split_off_mut(..source.len() / 2)	some (some 2, 1)	some (some 1, 2)	RecordWrites	take_exact
+PendingRun	output-record-copy	src/lib.rs	|| self.bytes != self.source	|| self.bytes == self.source	(some false, some true)	(some true, some false)	RecordWrites	pending_exact
+SerialBatch	output-record-copy	src/lib.rs	one_worker || bytes <= CHUNK_BYTES	one_worker || bytes < CHUNK_BYTES	[some true, some false, some true]	[some false, some false, some true]	RecordWrites	serial_exact
+QueueOrder	output-record-copy	src/lib.rs	if pending(&piece) {	if !pending(&piece) {	some (some [1, 2])	some (some [0])	RecordWrites	queue_exact
+KeptPrefix	output-record-copy	src/coverage.rs	|| end > file_end {	|| end >= file_end {	[some true, some false]	[some false, some false]	FileRanges	prefix_exact
+KeptUnwind	output-record-copy	src/coverage.rs	if within > self.0.size {	if within >= self.0.size {	[some true, some false]	[some false, some false]	FileRanges	unwind_exact

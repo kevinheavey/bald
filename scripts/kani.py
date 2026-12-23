@@ -393,10 +393,6 @@ def main() -> int:
             except (ValueError, subprocess.CalledProcessError) as error:
                 print(error, file=sys.stderr)
                 rc = 1
-        elif args.parallel and crate == "bald-output-record-copy":
-            # Merge decoder checks peak near 2.2 GiB and the record
-            # queue harness alone needs more than 4 GiB.
-            rc = verify([*command, "--jobs", "2", "--output-format=terse"], ROOT, env, expected)
         else:
             rc = verify([*command, *flags], ROOT, env, expected)
         results.append((label, rc, time.monotonic() - start))
