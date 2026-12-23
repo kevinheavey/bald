@@ -45,13 +45,18 @@ def Link.joins (l : Link) (strip : Strip) : Array Join := Id.run do
       found := found.insert c.name (parts.push ⟨f, i, size⟩, size+c.data.size)
   return names.map fun n => ⟨n, (found.getD n (#[], 0)).1⟩
 
+/-- Where each part of the joined sections starts, by its file and its position there. -/
+def partStarts (joins : Array Join) : Std.HashMap (Nat × Nat) Nat :=
+  joins.foldl (fun m j => j.parts.foldl (fun m x => m.insert (x.file, x.custom) x.start) m) {}
+
 /-- Where the pieces of the finished file are. -/
 structure Positions where
   /-- The functions that the output imports, which come first in the index space. -/
   imported : Nat
   /-- The start of each body in the contents of the code section. -/
   bodies : Array Nat
-  joins : Array Join
+  /-- `partStarts` of the joined sections. -/
+  parts : Std.HashMap (Nat × Nat) Nat
 
 /-- What a field of a custom section stands for. A thing without a number is
 not in the output. -/
@@ -64,8 +69,8 @@ def Positions.request (p : Positions) (l : Link) (im : Image) (f : Nat) (section
   let gone := {q with found := .dropped}
   if s.kind = .section_ then
     let .custom c := s.definition | throw "a section symbol without a section"
-    return match p.joins.findSome? fun j => j.parts.find? fun x => x.file = f ∧ x.custom = c with
-      | some x => {q with meaning.position := x.start}
+    return match p.parts[(f, c)]? with
+      | some start => {q with meaning.position := start}
       | none => gone
   match l.referent f i with
   | .ok (.number a) => return {q with meaning.address := a}
@@ -225,7 +230,7 @@ def Writer.customs (w : Writer) (m : Module) (groups : Array String) (joins : Ar
   let l := w.link
   let s := w.settings
   let bodies := bodyStarts (m.functions.map (·.body))
-  let positions : Positions := ⟨(importsOf m isFunc).size, bodies, joins⟩
+  let positions : Positions := ⟨(importsOf m isFunc).size, bodies, partStarts joins⟩
   let mut out := #[]
   if l.loads then out := out.push (← Tables.dylink.custom "dylink.0" w.dylink)
   out := out ++ (← joins.mapM (putJoin positions l w.image))

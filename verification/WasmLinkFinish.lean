@@ -154,34 +154,34 @@ theorem checkStarts_sound {s l out im} (h : checkStarts s l out im = .ok ()) : S
 
 /-! ## The finished file -/
 
-/-- `p` has the places of the function bodies in the file. -/
-def Located (b : ByteArray) (m : Module) (p : Positions) : Prop :=
-  p.imported = (importsOf m isFunc).size ∧
+/-- `p` has the places of the function bodies and of the joined sections' parts in the file. -/
+def Located (b : ByteArray) (m : Module) (joins : Array Join) (p : Positions) : Prop :=
+  p.imported = (importsOf m isFunc).size ∧ p.parts = partStarts joins ∧
   ∃ sections, readLayout b = .ok (m, sections) ∧
     (m.functions.size = 0 ∨ ∃ s ∈ sections, s.id = 10 ∧ p.bodies.size = m.functions.size ∧
       ∀ x ∈ p.bodies.toList.zip (m.functions.map (·.body)).toList, Stands s.contents x.2 x.1)
 
 def locate (m : Module) (sections : Array Section) (joins : Array Join) : Result Positions := do
   let imported := (importsOf m isFunc).size
-  if m.functions.size = 0 then return ⟨imported, #[], joins⟩
+  if m.functions.size = 0 then return ⟨imported, #[], partStarts joins⟩
   match sections.find? (·.id == 10) with
   | none => throw "no code section"
-  | some s => return ⟨imported, ← itemStarts (ending Codec.blob.get id) s.contents (m.functions.map (·.body)), joins⟩
+  | some s => return ⟨imported, ← itemStarts (ending Codec.blob.get id) s.contents (m.functions.map (·.body)), partStarts joins⟩
 
 theorem locate_sound {b m sections joins p} (read : readLayout b = .ok (m, sections))
-    (h : locate m sections joins = .ok p) : Located b m p := by
+    (h : locate m sections joins = .ok p) : Located b m joins p := by
   unfold locate at h
   split at h
   · rename_i none_
     cases h
-    exact ⟨rfl, sections, read, .inl none_⟩
+    exact ⟨rfl, rfl, sections, read, .inl none_⟩
   split at h
   · cases h
   rename_i s found
   obtain ⟨starts, hs, h⟩ := bind_ok.mp h
   cases h
   obtain ⟨size, stand⟩ := itemStarts_ok hs
-  exact ⟨rfl, sections, read, .inr ⟨s, Array.mem_of_find?_eq_some found,
+  exact ⟨rfl, rfl, sections, read, .inr ⟨s, Array.mem_of_find?_eq_some found,
     by simpa using Array.find?_some found, by simpa using size, stand⟩⟩
 
 /-- What a successful link has written. -/
@@ -190,7 +190,7 @@ structure Sound (s : Settings) (l : Link) (b : ByteArray) : Prop where
   valid : ∃ m, Tables.decode b = .ok m ∧ ∃ c, counted b = .ok c ∧ Valid m c
   /-- It does what the inputs say, and can start. Debug information and
   other joined sections describe it. -/
-  preserves : ∃ m im p, Tables.decode b = .ok m ∧ Preserves l m im ∧ Starts s l m im ∧ Located b m p ∧
+  preserves : ∃ m im p, Tables.decode b = .ok m ∧ Preserves l m im ∧ Starts s l m im ∧ Located b m (l.joins s.strip) p ∧
     ∀ j ∈ l.joins s.strip, ∃ c ∈ m.customs, c.name = j.name ∧ ∀ x ∈ j.parts, Joined p l im j.name c.data x
 
 def checkJoin (p : Positions) (l : Link) (im : Image) (m : Module) (j : Join) : Result Unit := label j.name do
