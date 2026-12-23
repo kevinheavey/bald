@@ -530,7 +530,8 @@ pub fn prepare(
             }
         }
     }
-    if split.dead_strip {
+    // Nor does a weak copy that lost bring in what it refers to.
+    if split.dead_strip || !dropped.is_empty() {
         bald_macho_incr_import_strength::retain_live(&mut imports, &objects, &names, &object_names, &live, required);
         weak_imports.retain(|name| imports.names.contains(name));
     }
