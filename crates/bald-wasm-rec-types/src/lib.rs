@@ -115,55 +115,78 @@ pub fn read_group(reader: &mut Reader<'_>) -> Result<(Vec<SubType>, bool)> {
     Ok((members, modern))
 }
 
-pub fn encode_group(group: &[SubType], remap: &mut impl FnMut(u32) -> Result<u32, String>) -> Result<Vec<u8>> {
-    fn value(out: &mut Vec<u8>, v: u32, remap: &mut impl FnMut(u32) -> Result<u32, String>) -> Result<()> {
-        if let Some(i) = concrete(v) {
-            out.push(v as u8);
-            // Shape keys deliberately use indices outside the packed-value range.
-            bald_binary_write::write_sleb128(out, i64::from(remap(i).map_err(anyhow::Error::msg)?));
-        } else {
-            write_value(out, v);
-        }
-        Ok(())
+/// Gives each type index inside a group its index in the encoding.
+pub trait Remap {
+    fn remap(&mut self, index: u32) -> Result<u32>;
+}
+
+fn value(out: &mut Vec<u8>, v: u32, remap: &mut impl Remap) -> Result<()> {
+    if let Some(i) = concrete(v) {
+        out.push(v as u8);
+        // Shape keys deliberately use indices outside the packed-value range.
+        bald_binary_write::write_sleb128(out, i64::from(remap.remap(i)?));
+    } else {
+        write_value(out, v);
     }
+    Ok(())
+}
+
+fn values(out: &mut Vec<u8>, vs: &[u32], remap: &mut impl Remap) -> Result<()> {
+    uint(out, vs.len() as u32);
+    for &v in vs {
+        value(out, v, remap)?;
+    }
+    Ok(())
+}
+
+fn write_field(out: &mut Vec<u8>, f: Field, remap: &mut impl Remap) -> Result<()> {
+    value(out, f.value, remap)?;
+    out.push(u8::from(f.mutable));
+    Ok(())
+}
+
+fn subtype_header(out: &mut Vec<u8>, ty: &SubType, remap: &mut impl Remap) -> Result<()> {
+    if !ty.final_ || ty.parent.is_some() {
+        out.push(if ty.final_ { 0x4f } else { 0x50 });
+        uint(out, u32::from(ty.parent.is_some()));
+        if let Some(i) = ty.parent {
+            uint(out, remap.remap(i)?);
+        }
+    }
+    Ok(())
+}
+
+fn composite(out: &mut Vec<u8>, ty: &Composite, remap: &mut impl Remap) -> Result<()> {
+    match ty {
+        Composite::Func(f) => {
+            out.push(0x60);
+            values(out, f.params(), remap)?;
+            values(out, f.results(), remap)
+        }
+        Composite::Struct(fields) => {
+            out.push(0x5f);
+            uint(out, fields.len() as u32);
+            for f in fields {
+                write_field(out, *f, remap)?;
+            }
+            Ok(())
+        }
+        Composite::Array(f) => {
+            out.push(0x5e);
+            write_field(out, *f, remap)
+        }
+    }
+}
+
+pub fn encode_group(group: &[SubType], remap: &mut impl Remap) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     if group.len() != 1 {
         out.push(0x4e);
         uint(&mut out, group.len() as u32);
     }
     for ty in group {
-        if !ty.final_ || ty.parent.is_some() {
-            out.push(if ty.final_ { 0x4f } else { 0x50 });
-            uint(&mut out, u32::from(ty.parent.is_some()));
-            if let Some(i) = ty.parent {
-                uint(&mut out, remap(i).map_err(anyhow::Error::msg)?);
-            }
-        }
-        let fields: &[Field] = match &ty.composite {
-            Composite::Func(f) => {
-                out.push(0x60);
-                for values in [f.params(), f.results()] {
-                    uint(&mut out, values.len() as u32);
-                    for &v in values {
-                        value(&mut out, v, remap)?;
-                    }
-                }
-                continue;
-            }
-            Composite::Struct(fields) => {
-                out.push(0x5f);
-                uint(&mut out, fields.len() as u32);
-                fields
-            }
-            Composite::Array(f) => {
-                out.push(0x5e);
-                std::slice::from_ref(f)
-            }
-        };
-        for f in fields {
-            value(&mut out, f.value, remap)?;
-            out.push(u8::from(f.mutable));
-        }
+        subtype_header(&mut out, ty, remap)?;
+        composite(&mut out, &ty.composite, remap)?;
     }
     Ok(out)
 }

@@ -1,9 +1,9 @@
 //! Recursive type groups are the unit of type identity. References inside a
 //! group use relative member indices; references to earlier groups use their
 //! already-interned output indices. Never compare object-local indices as types.
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use bald_wasm_binary::binary::{Reader, blob, uint};
-use bald_wasm_rec_types::{Composite, FuncType, SubType, encode_group, read_group};
+use bald_wasm_rec_types::{Composite, FuncType, Remap, SubType, encode_group, read_group};
 use bald_wasm_value_types::concrete;
 use hashbrown::HashSet;
 
@@ -16,7 +16,62 @@ struct Group {
     relocates: bool,
 }
 
+/// Indices for a group's shape. Members of the group get their position, and
+/// earlier types the next dependency slot.
+struct Relative {
+    start: u32,
+    members: u32,
+    dependencies: Vec<u32>,
+    relocates: bool,
+}
+
+impl Remap for Relative {
+    fn remap(&mut self, index: u32) -> Result<u32> {
+        self.relocates = true;
+        if index < self.start {
+            let slot = self.dependencies.len() as u32;
+            self.dependencies.push(index);
+            Ok(slot)
+        } else if index - self.start < self.members {
+            // A key only: never emitted as a module type index.
+            Ok(0x8000_0000 | (index - self.start))
+        } else {
+            bail!("type index {index} refers outside its recursion group")
+        }
+    }
+}
+
+/// Every index moves up by the same amount.
+struct Shifted(u32);
+
+impl Remap for Shifted {
+    fn remap(&mut self, index: u32) -> Result<u32> {
+        index.checked_add(self.0).context("type index overflow")
+    }
+}
+
+/// Output indices of a new group at `base` and of the types before it.
+struct Placed<'a> {
+    map: &'a [u32],
+    start: u32,
+    base: u32,
+}
+
+impl Remap for Placed<'_> {
+    fn remap(&mut self, index: u32) -> Result<u32> {
+        Ok(if index < self.start { self.map[index as usize] } else { self.base + (index - self.start) })
+    }
+}
+
 impl Group {
+    /// `start` is the index of the first member in its file.
+    fn new(start: u32, members: Vec<SubType>) -> Result<Self> {
+        let mut relative =
+            Relative { start, members: members.len() as u32, dependencies: Vec::new(), relocates: false };
+        let shape = encode_group(&members, &mut relative)?;
+        Ok(Self { start, members, shape, dependencies: relative.dependencies, relocates: relative.relocates })
+    }
+
     /// Canonical identity: the group's shape plus the canonical indices of
     /// the earlier types it references.
     fn key(&self, ids: &[u32]) -> Vec<u8> {
@@ -59,22 +114,7 @@ impl InputTypes {
             for i in 0..members.len() {
                 self.positions.push((self.groups.len(), i));
             }
-            let mut dependencies = Vec::new();
-            let mut relocates = false;
-            let shape = encode_group(&members, &mut |index| {
-                relocates = true;
-                if index < start {
-                    let slot = dependencies.len() as u32;
-                    dependencies.push(index);
-                    Ok(slot)
-                } else if index < start + members.len() as u32 {
-                    // A key only: never emitted as a module type index.
-                    Ok(0x8000_0000 | (index - start))
-                } else {
-                    Err(format!("type index {index} refers outside its recursion group"))
-                }
-            })?;
-            self.groups.push(Group { start, members, shape, dependencies, relocates });
+            self.groups.push(Group::new(start, members)?);
         }
         ensure!(reader.done(), "trailing bytes in type section");
         // Canonical group identity is shared with the output interner. Subtyping
@@ -138,7 +178,7 @@ impl InputTypes {
         match &self.groups[group].members[member].composite {
             Composite::Func(ty) => Ok(ty),
             Composite::Struct(_) | Composite::Array(_) => {
-                anyhow::bail!("function or tag uses a non-function type")
+                bail!("function or tag uses a non-function type")
             }
         }
     }
@@ -164,9 +204,7 @@ impl InputTypes {
                 bytes.extend_from_slice(&group.shape);
                 continue;
             }
-            bytes.extend(encode_group(&group.members, &mut |i: u32| {
-                i.checked_add(base).ok_or_else(|| "type index overflow".into())
-            })?);
+            bytes.extend(encode_group(&group.members, &mut Shifted(base))?);
         }
         Ok(bytes)
     }
@@ -289,9 +327,7 @@ impl Types {
                 let bytes = if !group.relocates {
                     group.shape.clone()
                 } else {
-                    encode_group(&group.members, &mut |i| {
-                        if i < group.start { Ok(map[i as usize]) } else { Ok(base + i - group.start) }
-                    })?
+                    encode_group(&group.members, &mut Placed { map: &map, start: group.start, base })?
                 };
                 self.values.push(bytes);
                 self.table.insert(std::mem::take(&mut key), base);

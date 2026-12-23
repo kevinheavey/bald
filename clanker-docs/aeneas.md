@@ -294,6 +294,22 @@ and [LeFields](../verification/aeneas/LeFields.lean).
   section frames, memory types and address constants are written as the
   corresponding codecs write them, and the size field before a function body
   holds the shortest encoding.
+- [WasmTypeKeys](../verification/aeneas/WasmTypeKeys.lean): two function types
+  get the same key exactly when they are the same type with the same indices.
+  [WasmTypeGroups](../verification/aeneas/WasmTypeGroups.lean): `encode_group`
+  writes a function type as `funcType` does.
+- [WasmTypeMerge](../verification/aeneas/WasmTypeMerge.lean): the output's type
+  table gives every type the index that the reference's `intern` and `mergeFile`
+  give it, and fails only past a million types.
+- [WasmTypeWriters](../verification/aeneas/WasmTypeWriters.lean): table types are
+  written as `tableType` writes them, and a file's moved type section as
+  `funcType.vec` writes the renamed types. When only used types are kept, each
+  one's bytes move to the index that the returned map gives.
+
+The reference has only function types. Recursion groups, structs and
+arrays have no theorem. The reader of type sections (`InputTypes::read`) does not
+translate: Aeneas rejects closures over a generic `Reader`. The theorems start
+from the types that it returns.
 
 For Mach-O, `--format macho` reads [crates-aeneas-macho.toml](../scripts/crates-aeneas-macho.toml)
 and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations.tsv):
