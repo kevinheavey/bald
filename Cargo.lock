@@ -12531,6 +12531,7 @@ dependencies = [
  "bald-binary-read",
  "bald-error",
  "bald-execution",
+ "bald-macho-atom-lookup",
  "bald-macho-atoms",
  "bald-macho-commands",
  "bald-macho-core",
