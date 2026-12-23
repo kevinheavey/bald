@@ -20806,6 +20806,7 @@ dependencies = [
  "bald-script-pattern-order",
  "bald-script-sections",
  "bald-script-sort-kind",
+ "bald-script-spec-index",
  "rustc-hash",
 ]
 

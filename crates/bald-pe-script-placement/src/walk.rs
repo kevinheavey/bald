@@ -4,6 +4,7 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use bald_coff::CoffObject;
+use bald_coff_types::align_of_characteristics;
 use bald_pe_image_layout::symbols::Symbols;
 use bald_pe_write_plan::PeOptions;
 use bald_pe_write_prepare::Prepared;
@@ -77,6 +78,8 @@ pub fn run<'a, const STRICT: bool>(
         references.extend(extra);
     }
     let islands = islands(p);
+    let alignment_of = |oi: usize, si: usize| align_of_characteristics(objects[oi].sections[si].characteristics);
+    let inputs = crate::statements::Inputs::new(p, objects, script);
     let mut values = FxHashMap::default();
     let limit = script.commands().len()
         + script.commands().iter().filter_map(Command::output).map(|o| o.body.len()).sum::<usize>()
@@ -112,7 +115,6 @@ pub fn run<'a, const STRICT: bool>(
         let mut dot = if script.default_precedes { 0 } else { opts.image.base + headers };
         let mut image_dot = opts.image.base + headers;
         let mut current = None;
-        let mut claimed: Vec<Vec<bool>> = objects.iter().map(|o| vec![false; o.sections.len()]).collect();
         let mut synthetic_claimed = [false; 4];
         let mut cursors = FxHashMap::default();
         for command in crate::statements::ordered(p, script) {
@@ -177,10 +179,7 @@ pub fn run<'a, const STRICT: bool>(
                     // A section the image drops as empty that has an address or
                     // assigns something still moves dot there, as in GNU ld.
                     let dropped = !live[id.index()];
-                    if dropped
-                        && output.addr.is_none()
-                        && !output.body.iter().any(|body| matches!(body, SecCommand::Assign(_)))
-                    {
+                    if dropped && !crate::statements::moves_dot(output) {
                         continue;
                     }
                     let section = &p.outsecs[id.index()];
@@ -228,7 +227,7 @@ pub fn run<'a, const STRICT: bool>(
                         },
                         |f| f.bytes.clone(),
                     );
-                    for body in &output.body {
+                    for (item, body) in output.body.iter().enumerate() {
                         let env = Environment {
                             defined: &defined,
                             dot: start + cursor,
@@ -284,38 +283,9 @@ pub fn run<'a, const STRICT: bool>(
                                 let mut end = cursor;
                                 let subalign =
                                     output.subalign.as_ref().map(|e| bald_script_expr::eval(e, &env)).transpose()?;
-                                let mut ranges = Vec::new();
-                                for (oi, object) in objects.iter().enumerate() {
-                                    for (si, header) in object.sections.iter().enumerate() {
-                                        let pl = p.placements[oi][si];
-                                        if claimed[oi][si]
-                                            || pl.dropped()
-                                            || pl.out != id
-                                            || !spec.matches(
-                                                object.origin.source(&object.name),
-                                                object.section_name_at(si),
-                                                0,
-                                            )
-                                        {
-                                            continue;
-                                        }
-                                        claimed[oi][si] = true;
-                                        ranges.push((
-                                            pl.script_sequence,
-                                            oi,
-                                            si,
-                                            u64::from(header.size_of_raw_data.max(header.virtual_size)),
-                                        ));
-                                    }
-                                }
-                                ranges.sort_unstable();
                                 let mut packed = Vec::new();
-                                for (_, oi, si, size) in ranges {
-                                    let alignment = subalign.unwrap_or_else(|| {
-                                        bald_coff_types::align_of_characteristics(
-                                            objects[oi].sections[si].characteristics,
-                                        )
-                                    });
+                                for &(_, oi, si, size) in inputs.of(Ok((command_index, item))) {
+                                    let alignment = subalign.unwrap_or_else(|| alignment_of(oi, si));
                                     // Import planning has inserted the implied descriptors and
                                     // IAT beside native .idata$N members. Their merged offsets
                                     // already include those gaps; compacting them drops imports.
@@ -406,19 +376,9 @@ pub fn run<'a, const STRICT: bool>(
                     }
                     let last = !p.script_outputs[command_index + 1..].contains(&Some(id));
                     // Inputs that no statement names follow what the script places.
-                    let mut rest = Vec::new();
-                    for (oi, object) in objects.iter().enumerate().filter(|_| last) {
-                        for (si, h) in object.sections.iter().enumerate() {
-                            let pl = p.placements[oi][si];
-                            if !claimed[oi][si] && !pl.dropped() && pl.out == id {
-                                let align = bald_coff_types::align_of_characteristics(h.characteristics);
-                                let length = u64::from(h.size_of_raw_data.max(h.virtual_size));
-                                rest.push((pl.off, oi, si, length, align));
-                            }
-                        }
-                    }
-                    rest.sort_unstable();
-                    for (off, oi, si, length, align) in rest {
+                    let rest = if last { inputs.of(Err(id)) } else { &[] };
+                    for &(off, oi, si, length) in rest {
+                        let align = alignment_of(oi, si);
                         let slots = islands.get(&(oi, si)).map(Vec::as_slice).unwrap_or_default();
                         // Merged import tables already lie among these inputs.
                         if mixed_import {
