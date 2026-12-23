@@ -428,7 +428,7 @@ The suite replaced 377 Kani harnesses:
   that slow path changes nothing. It covers the forms without an assembler's promise.
 - [ApplySection](../verification/aeneas/ApplySection.lean): the loop over the relocations of an
   x86-64 section writes what the reference's `Image.body` writes for the same fields. This holds for
-  any number of relocations and any symbols, ordinary or in merged sections, in both shapes of
+  any number of relocations and for symbols that are ordinary, merged, or weak and undefined, in both shapes of
   the loop. [ApplyImage](../verification/aeneas/ApplyImage.lean) derives the conditions from the
   linker's tables for a static executable. The parts can be used alone:
   - [ApplyRule](../verification/aeneas/ApplyRule.lean): one field of every relocation type in
@@ -438,12 +438,19 @@ The suite replaced 377 Kani harnesses:
     that a thread-local or GOT access becomes are those of the reference's `Lower`.
   - [ApplyMerged](../verification/aeneas/ApplyMerged.lean): what the loop does with a merged
     symbol, an erased relocation, a flipped branch and a call that its predecessor covers.
+  - [ApplyAbsent](../verification/aeneas/ApplyAbsent.lean): that it passes over `R_X86_64_NONE`, and that a weak symbol
+    that no input defines counts as zero.
   - [ApplyRun](../verification/aeneas/ApplyRun.lean): the loop, given what each turn stores.
 
   The tables are arbitrary foreign functions, so theorems about slots assume what a lookup returns.
   The reference has no form for the x32 rewrites and none for the instructions of codes 47, 48 and 51.
-  Not translated: the split into Rayon parts (`parts.rs`), `relas_scratch`, the caches behind
-  `Lookups`, what replaces a discarded symbol, and the loop for other architectures.
+  Not translated: the split into Rayon parts (`parts.rs`), `relas_scratch`, `MergeState`, which hands
+  a merged symbol to `MergeLookup`'s cache, what replaces a discarded symbol, and the loop for other architectures.
+- [MergeLookup](../verification/aeneas/MergeLookup.lean): the address of a symbol in a merged section. The
+  last symbol, the last section and the 32 offsets that the lookup remembers never change its answer.
+  [MergePlaces](../verification/aeneas/MergePlaces.lean): an offset in a fragment goes to the same offset in its copy, for a
+  table of any length. A wrong bucket index can only make the lookup fail.
+  `MergeStarts` proves that the compact table has the right rows. The two are separate translations, so no theorem joins them.
 - [CodeFill](../verification/aeneas/CodeFill.lean): the padding between executable sections on x86-64 is a run of
   whole no-ops, for a gap of any length.
 - [ContentRanges](../verification/aeneas/ContentRanges.lean): the copy jobs that `bald-output-content` accepts do not
@@ -1038,6 +1045,7 @@ None is applied to Bald, so check behavior and speed when you do.
 | A loop with two parameters that share one named lifetime | `walk_shard` in `bald-resolve-comdat` | Elide the lifetimes |
 | An `Option<&[T]>` matched in a loop | `file_mask` | A helper function that gets the slice and the index |
 | A `match` arm that calls a method on an element of a slice ("Nested borrows") | `resolve_symbol` in `bald-resolve-walk` | A helper function |
+| An `if` that stores a borrowed value in a struct behind `&mut`, with code after it ("Nested borrows") | `Cache::resolve` in `bald-output-apply-merge` | Return from each branch |
 
 After a rewrite, a function can still fail for the closures that stream 75 owns.
 "Cannot destructure a projected shared borrow" is the error for the two rows about loops.

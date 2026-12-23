@@ -1,5 +1,5 @@
 import ApplyRun
-import ApplyMerged
+import ApplyAbsent
 import SystemLinkMachine
 import SectionFields
 
@@ -72,19 +72,22 @@ structure Agrees (x : Known) : Prop where
   holds : x.rule.holds x.field.value = true
   room : x.offset.val + x.rule.width ≤ size
 
-/-- The symbol is an ordinary one, or in a merged section. Looking a fragment
+/-- The symbol is an ordinary one, weak and undefined, or in a merged section. Looking a fragment
 up changes the state of the lookups. -/
 inductive Reads (x : Known) : L → L → Prop
   | plain {l} (p : Plain M look l S x.rela x.type x.symbol x.offset x.value x.addend)
       (words : S.direct_words = true → x.addend = x.rela.r_addend) : Reads x l l
+  | absent {l} (p : Absent M look l S x.rela x.type x.symbol x.offset x.addend) (zero : x.value = 0#i64) : Reads x l l
   | merged {l l' w} (p : Merged M look l l' S x.rela x.type x.symbol x.offset w) (value : x.value = UScalar.hcast .I64 w)
       (none_ : x.addend = 0#i64)
       (flag : ∃ f, S.symbol_flags.val[x.symbol.val]? = some f ∧ f &&& SPECIAL ≠ 0#u8) : Reads x l l'
 
-/-- Every relocation agrees, with the lookups as the ones before it left them. -/
-inductive Follows : List Known → L → L → Prop
-  | nil {l} : Follows [] l l
-  | cons {x xs l l1 l'} (agrees : Agrees S size x) (reads : Reads M look S x l l1) (rest : Follows xs l1 l') : Follows (x :: xs) l l'
+/-- The records of the table that are not `R_X86_64_NONE` agree, with the lookups as the ones before them left them. -/
+inductive Follows : List bald_elf_abi.Rela → List Known → L → L → Prop
+  | nil {l} : Follows [] [] l l
+  | skip {r rs xs l l'} (quiet : Quiet S r size) (rest : Follows rs xs l l') : Follows (r :: rs) xs l l'
+  | cons {x rs xs l l1 l'} (agrees : Agrees S size x) (reads : Reads M look S x l l1) (rest : Follows rs xs l1 l') :
+      Follows (x.rela :: rs) (x :: xs) l l'
 
 variable {M look S size}
 
@@ -92,14 +95,23 @@ theorem stored_length (r : SystemLink.Rule) (m : SystemLink.Meaning) (a : Int) (
 
 /-- The loop writes what the reference's loop over the same fields writes. -/
 theorem fields_written (D I : Bool) (same : S.values.val.length = S.symbol_flags.val.length) (relas : bald_reloc_records.Relocations)
-    (stop : Std.Usize) {xs : List Known} {l l' : L} (all : Follows M look S size xs l l') (first : Std.Usize) (s : Slice Std.U8) (d : Bool)
-    (count : first.val + xs.length = stop.val)
-    (read : ∀ j (h : j < xs.length) (i : Std.Usize), i.val = first.val + j → bald_reloc_records.Relocations.at relas i = ok xs[j].rela)
+    (stop : Std.Usize) {rs : List bald_elf_abi.Rela} {xs : List Known} {l l' : L} (all : Follows M look S size rs xs l l') (first : Std.Usize) (s : Slice Std.U8) (d : Bool)
+    (count : first.val + rs.length = stop.val)
+    (read : ∀ j (h : j < rs.length) (i : Std.Usize), i.val = first.val + j → bald_reloc_records.Relocations.at relas i = ok rs[j])
     (long : s.val.length = size) (big : Roomy s) :
     ∃ u ps, Turns M D I look S relas stop l' d u first l d s ps ∧ (xs.map Known.field).foldlM Field.put (bytes s.val) = .ok (bytes u.val) := by
   induction all generalizing first s with
   | nil => exact ⟨s, [], .done (by simpa using count.ge), rfl⟩
-  | @cons x xs l l1 l' a reads _ ih =>
+  | @skip r rs xs l l' quiet _ ih =>
+    simp only [List.length_cons] at count
+    have top : stop.val ≤ Std.Usize.max := by scalar_tac
+    obtain ⟨m, _, _, next⟩ := Straight.plusSize first 1#usize (by simp; omega)
+    have next : m.val = first.val + 1 := next
+    obtain ⟨w, ps, rest, puts⟩ := ih m s (by omega)
+      (fun j h i at_ => by have := read (j + 1) (by simp; omega) i (by omega); simpa using this) long big
+    obtain ⟨slow, way⟩ := row_quiet (M := M) (look := look) (l := l) D I d (long ▸ quiet)
+    exact ⟨w, _, .turn (by omega) ⟨r, read 0 (by simp) first (by simp), Stores.none s, .inr ⟨false, slow, way, by simpa using next⟩⟩ rest, by simpa using puts⟩
+  | @cons x rs xs l l1 l' a reads _ ih =>
     have room := a.room
     rw [← long] at room
     have old := number_small s.val x.offset.val x.rule.width room
@@ -110,6 +122,12 @@ theorem fields_written (D I : Bool) (same : S.values.val.length = S.symbol_flags
       | plain p words =>
         obtain ⟨u, is, way⟩ := field_step D I d p same words x.meaning x.address _ a.rule (a.finds s) a.place a.holds old big room
         exact ⟨u, is, way.imp_left (⟨·, rfl⟩)⟩
+      | absent p zero =>
+        have finds := a.finds s
+        have place := a.place
+        rw [zero] at finds place
+        obtain ⟨u, is, slow, way⟩ := absent_step D I d p same x.meaning x.address _ a.rule finds place a.holds old big room
+        exact ⟨u, is, .inr ⟨slow, way⟩⟩
       | @merged _ w p value none_ flag =>
         obtain ⟨f, flag, special⟩ := flag
         have slow : row.Section.direct S s x.rela = ok (false, s) := by
@@ -144,9 +162,10 @@ theorem fields_written (D I : Bool) (same : S.values.val.length = S.symbol_flags
 
 /-- The whole loop over a section of such relocations. -/
 theorem section_written (D I : Bool) (same : S.values.val.length = S.symbol_flags.val.length) (relas : bald_reloc_records.Relocations)
-    (first stop : Std.Usize) {xs : List Known} {l l' : L} (s : Slice Std.U8) (all : Follows M look S s.val.length xs l l')
-    (count : first.val + xs.length = stop.val)
-    (read : ∀ j (h : j < xs.length) (i : Std.Usize), i.val = first.val + j → bald_reloc_records.Relocations.at relas i = ok xs[j].rela)
+    (first stop : Std.Usize) {rs : List bald_elf_abi.Rela} {xs : List Known} {l l' : L} (s : Slice Std.U8)
+    (all : Follows M look S s.val.length rs xs l l')
+    (count : first.val + rs.length = stop.val)
+    (read : ∀ j (h : j < rs.length) (i : Std.Usize), i.val = first.val + j → bald_reloc_records.Relocations.at relas i = ok rs[j])
     (big : Roomy s) :
     ∃ u : Slice Std.U8, run M D I look S l s relas first stop = ok (.Ok false, l', u) ∧
       (xs.map Known.field).foldlM Field.put (bytes s.val) = .ok (bytes u.val) := by
@@ -184,17 +203,19 @@ theorem Planned.like {start : Nat} {x : Known} {f : LinkLayout.Field} (h : Plann
     rw [← place]
     exact field_thread kind rule target addend file
 
-theorem Follows.agree {xs : List Known} {l l' : L} (h : Follows M look S size xs l l') : ∀ x ∈ xs, Agrees S size x := by
+theorem Follows.agree {rs : List bald_elf_abi.Rela} {xs : List Known} {l l' : L} (h : Follows M look S size rs xs l l') : ∀ x ∈ xs, Agrees S size x := by
   induction h with
   | nil => simp
+  | skip _ _ ih => exact ih
   | cons a _ _ ih => exact List.forall_mem_cons.mpr ⟨a, ih⟩
 
 /-- The loop stores the fields that the static reference plans for the section, and all of them fit. These are
 `run` and `holds` of `Relocated` in BaldStageFields. -/
 theorem section_planned (D I : Bool) (same : S.values.val.length = S.symbol_flags.val.length) (relas : bald_reloc_records.Relocations)
-    (first stop : Std.Usize) {xs : List Known} {l l' : L} (s : Slice Std.U8) (all : Follows M look S s.val.length xs l l')
-    (count : first.val + xs.length = stop.val)
-    (read : ∀ j (h : j < xs.length) (i : Std.Usize), i.val = first.val + j → bald_reloc_records.Relocations.at relas i = ok xs[j].rela)
+    (first stop : Std.Usize) {rs : List bald_elf_abi.Rela} {xs : List Known} {l l' : L} (s : Slice Std.U8)
+    (all : Follows M look S s.val.length rs xs l l')
+    (count : first.val + rs.length = stop.val)
+    (read : ∀ j (h : j < rs.length) (i : Std.Usize), i.val = first.val + j → bald_reloc_records.Relocations.at relas i = ok rs[j])
     (big : Roomy s) (start : Nat) {fs : List LinkLayout.Field} (plan : List.Forall₂ (Planned start) xs fs) :
     ∃ u : Slice Std.U8, run M D I look S l s relas first stop = ok (.Ok false, l', u) ∧
       (fs.map (fieldOf start)).foldlM Field.put (bytes s.val) = .ok (bytes u.val) ∧

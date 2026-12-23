@@ -842,7 +842,7 @@ functions = [
     "bald_output_apply_errors.bad_symbol",
 ]
 cases = "X86ApplyCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], ApplyStore = [], ApplyValue = [], ApplyFields = [], ApplyRule = ["written"], ApplyEdit = [], ApplyTls = ["gd_small", "gd_large", "gd_form", "general_dynamic"], ApplyTlsForms = [], ApplyTlsWritten = ["initial_exec", "descriptor", "descriptor_call"], ApplyTlsModule = ["local_dynamic"], ApplyTlsSlot = ["keeps_offset", "keeps_index", "keeps_descriptor", "general_dynamic_slot", "descriptor_slot"], ApplyGot = ["relax_load", "relax_call", "relax_jump", "relax_immediate", "relax_load_immediate", "keep_load", "keep_arithmetic", "keep_branch", "direct_written"], ApplyStatic = ["fixed_finds"], ApplyRow = ["store_written"], ApplyPlain = ["field_step"], ApplyMerged = ["general_merged", "merged_written", "row_erased", "row_flipped", "row_applied"], LinkBytes = [], LinkFields = [], ApplyRun = ["Turns.run"], SectionFields = [], ApplySection = ["section_written", "section_planned"], ApplyImage = ["new_settled", "static_known"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], ApplyStore = [], ApplyValue = [], ApplyFields = [], ApplyRule = ["written"], ApplyEdit = [], ApplyTls = ["gd_small", "gd_large", "gd_form", "general_dynamic"], ApplyTlsForms = [], ApplyTlsWritten = ["initial_exec", "descriptor", "descriptor_call"], ApplyTlsModule = ["local_dynamic"], ApplyTlsSlot = ["keeps_offset", "keeps_index", "keeps_descriptor", "general_dynamic_slot", "descriptor_slot"], ApplyGot = ["relax_load", "relax_call", "relax_jump", "relax_immediate", "relax_load_immediate", "keep_load", "keep_arithmetic", "keep_branch", "direct_written"], ApplyStatic = ["fixed_finds"], ApplyRow = ["store_written"], ApplyPlain = ["field_step"], ApplyMerged = ["general_merged", "merged_written", "row_erased", "row_flipped", "row_applied"], ApplyAbsent = ["row_quiet", "absent_step"], LinkBytes = [], LinkFields = [], ApplyRun = ["Turns.run"], SectionFields = [], ApplySection = ["section_written", "section_planned"], ApplyImage = ["new_settled", "static_known"] }
 
 [resolve-comdat]
 roots = ["crate::walk_shard", "crate::file_mask"]
@@ -965,3 +965,33 @@ include = ["bald_resolve_scan_order::Visit", "bald_resolve_scan_order::_::sweep_
 opaque = ["crate::lld_order"]
 cases = "LoadRanksCases"
 modules = { Straight = [], LoopRounds = [], LoadRanks = ["ranks_exact"] }
+
+[output-apply-merge]
+roots = ["crate::Cache::resolve", "crate::Cache::cached_symbol", "crate::Cache::new"]
+include = [
+    "bald_layout_merge_types::_::map_offset",
+    "bald_layout_merge_types::_::map_addr",
+    "bald_layout_merge_types::FragMap",
+    "bald_layout_merge_types::FragmentSource",
+    "bald_layout_merge_types::PreparedFragments",
+    "bald_layout_merge_types::Lookup",
+    "bald_layout_merge_types::MergeFrag",
+    "bald_layout_merge_types::OutputSection",
+    "bald_layout_merge_types::OutputSectionId",
+    "bald_layout_merge_types::MergeMapId",
+    "bald_merge_starts::_",
+    "bald_merge_radix::PreparedOffsetMap",
+    "bald_merge_radix::Slots",
+    "bald_merge_radix::FRAG_BUCKET_SHIFT",
+    "bald_merge_radix::BLOCK_BUCKETS",
+    "bald_elf_types::SHN_XINDEX",
+    "bald_merge_radix::_::start",
+    "bald_input_types::_",
+]
+opaque = ["crate::located", "crate::global_section_value"]
+arbitrary = true
+cases = "MergeLookupCases"
+modules = { Straight = [], PartialLoop = [], MergePlaces = ["offset_placed"], MergeLookup = ["new_true", "resolve_exact", "cached_exact", "merged_address"] }
+
+[output-apply-merge.models]
+"core.slice.Slice.split_last" = "fun s => ok (s.val.getLast?.map fun x => (x, Slice.from s.val.dropLast (by have := s.property; simp only [List.length_dropLast]; omega)))"

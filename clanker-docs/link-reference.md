@@ -372,6 +372,8 @@ These functions of Bald have a theorem, with both settings of overflow checks:
 | Function | Theorem | What it says |
 | --- | --- | --- |
 | `x86_64::run`, the loop over the relocations of a section | [section_planned](../verification/aeneas/ApplySection.lean) | It writes the fields that the reference plans for the section. These are `run` and `holds` of `Relocated` |
+| `Cache::resolve`, the address of a merged symbol | [resolve_exact](../verification/aeneas/MergeLookup.lean) | It looks the offset up in the fragment map of the symbol's own section, whatever it remembers from earlier lookups |
+| `PreparedFragments::map_offset` | [offset_placed](../verification/aeneas/MergePlaces.lean) | An offset inside a fragment goes to the same offset inside the copy, for any table and any bucket index |
 | `code_fill_for` | [decodes](../verification/aeneas/CodeFill.lean) | GNU ld's padding for x86-64 is whole no-ops, for a gap of any length |
 | `validate_jobs` | [jobs_apart](../verification/aeneas/ContentRanges.lean) | The copy jobs that it accepts go up in the file, do not overlap and end inside it. By `one_job`, no byte has two jobs |
 | `validate_spans` | [jobs_placed](../verification/aeneas/ContentRanges.lean) | Each job that it accepts lies in the output section of its span |
@@ -380,17 +382,25 @@ The last two assume that `start + len` of a job fits in a `usize`, which the onl
 They cover the planned jobs. Without a plan for ordered writing, `run_fresh` makes its own jobs from the placements. It checks
 that each lies in its output section, but not that they do not overlap.
 
-The first theorem covers fields with a plain value and offsets from the thread pointer (codes 18 and 23). For code that is rewritten, such
-as a GOT load that becomes a `lea`, [the loop's theorem](aeneas.md#small-crates-from-one-catalog) compares with
-the system reference instead, and the step to the fields of `LinkLayout` is missing. Also missing:
+The first theorem covers every relocation type that the claim needs. The claim's reference reads objects only in its
+`.reference` and `.runtime` modes, and [site_codes](../verification/LinkReferencePartSites.lean) proves that both reject every type that
+goes through the GOT and all TLS code that a linker rewrites. What is left are plain values and offsets from the
+thread pointer (codes 18 and 23). The symbol can be an ordinary one, a merged one, or a weak one that no input defines. The loop
+passes over `R_X86_64_NONE`. For rewritten code, such as a GOT load that becomes a `lea`,
+[the loop's theorem](aeneas.md#small-crates-from-one-catalog) compares with the system reference.
+
+What is missing:
 
 * The writer around the loop. `JobWriter::run` in `bald-output-content` copies a section into a shared buffer
   through raw pointers, which Aeneas cannot translate. So `Touches`, `Relocated.copied` and `Relocated.stored` are assumptions about it,
   which [stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists.
 * The tables that the loop reads. For a static executable, `Section::new` takes
   [those of the section's own file](../verification/aeneas/ApplyImage.lean) (`new_settled`), and an ordinary symbol gets its address from
-  them (`static_known`). That they hold what the earlier stages decided, and what `Lookups` returns for merged and
-  discarded symbols, is an assumption.
+  them (`static_known`). That they hold what the earlier stages decided is an assumption. A merged symbol gets the address of
+  the copy of its fragment, by [resolve_exact](../verification/aeneas/MergeLookup.lean): the caches in
+  `bald-output-apply-merge` never change an answer. This is not yet joined to the loop's theorem, which takes what `Lookups` returns
+  as an assumption: `MergeState` holds its cache by `&mut`, which Aeneas cannot translate. Also assumed are the slow path for a
+  merged global symbol (`global_section_value`) and what discarded symbols get.
 * `complete`: that the loop reports an error only if a field is out of reach.
 
 Two parts of the crate do not matter for the claim, since they are only for debug sections: the shares of one huge

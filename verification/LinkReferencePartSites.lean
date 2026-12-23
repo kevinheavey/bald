@@ -57,6 +57,52 @@ private theorem runtime_moves {idx b f s id p r} (ok : runtimeRow idx b f s id p
       split <;> simp
   · contradiction
 
+/-- The relocation types that a program of this kind can have. None goes through
+the GOT, and none is TLS code that a linker rewrites. -/
+def ordinaryCodes := [1,2,4,10,11,12,13,14,15,18,23,24,32,33]
+
+private theorem kind_code {code k} (ok : kindOf code = .ok k) : code ∈ ordinaryCodes := by
+  unfold kindOf at ok
+  split at ok <;> first | (simp [ordinaryCodes]; done) | (simp [throw,throwThe,MonadExceptOf.throw] at ok)
+
+private theorem row_code {idx b f s id p r} (ok : readRow .reference idx b f s id p = .ok r) : number b (p+8) 4 ∈ ordinaryCodes := by
+  unfold readRow at ok
+  dsimp only at ok
+  split at ok
+  · obtain ⟨_,known,_⟩ := bind_read ok
+    exact kind_code known
+  · contradiction
+
+private theorem runtime_code {idx b f s id p r} (ok : runtimeRow idx b f s id p = .ok r) : number b (p+8) 4 ∈ ordinaryCodes := by
+  unfold runtimeRow at ok
+  dsimp only at ok
+  split at ok
+  · obtain ⟨_,_,rest⟩ := bind_read ok
+    split at rest
+    · obtain ⟨_,_,rest⟩ := bind_read rest
+      exact row_code rest
+    · rename_i h
+      have : number b (p+8) 4 = 23 ∨ number b (p+8) 4 = 18 := by
+        simp only [Bool.and_eq_true,bne_iff_ne] at h; omega
+      rcases this with h | h <;> simp [h,ordinaryCodes]
+  · contradiction
+
+/-- Every relocation that writes to a section of such a program has one of these types. -/
+theorem site_codes {mode idx b f s id r} (known : mode = .reference ∨ mode = .runtime) (full : s.kind ≠ 8)
+    (ok : sitesOf mode idx b f s id = .ok r) :
+    ∀ p ∈ activeRows b s (rowOffsets f s), number b (p+8) 4 ∈ ordinaryCodes := by
+  unfold sitesOf readSites at ok
+  split at ok
+  · rename_i zero; exact absurd (by simpa using zero) full
+  obtain ⟨_,_,rest⟩ := bind_read ok
+  obtain ⟨rows,read,_⟩ := bind_read rest
+  intro p mp
+  rcases known with rfl | rfl
+  · obtain ⟨r,_,row⟩ := read_all read p mp
+    exact row_code row
+  · obtain ⟨r,_,row⟩ := read_all read p mp
+    exact runtime_code row
+
 /-- How a section becomes a list of fields. -/
 theorem sites_shape {mode idx b f s id sites} (known : mode = .reference ∨ mode = .runtime)
     (ok : sitesOf mode idx b f s id = .ok (sites,[])) :
