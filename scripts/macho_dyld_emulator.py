@@ -20,6 +20,7 @@ import sys
 
 from unicorn import Uc, UcError, UC_ARCH_ARM64, UC_ARCH_X86, UC_HOOK_CODE, UC_MODE_64, UC_MODE_ARM
 from unicorn.arm64_const import (
+    UC_CPU_ARM64_MAX,
     UC_ARM64_REG_D8, UC_ARM64_REG_LR, UC_ARM64_REG_PC, UC_ARM64_REG_SP, UC_ARM64_REG_X0, UC_ARM64_REG_X19,
     UC_ARM64_REG_X29,
 )
@@ -181,6 +182,8 @@ class Machine:
         self.arch = arch
         if arch == 'arm64':
             self.uc = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
+            # Clang's guards for statics use LDAPR, which the default model lacks.
+            self.uc.ctl_set_cpu_model(UC_CPU_ARM64_MAX)
         else:
             self.uc = Uc(UC_ARCH_X86, UC_MODE_64)
         self.images = []

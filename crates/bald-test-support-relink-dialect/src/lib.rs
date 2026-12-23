@@ -1,5 +1,6 @@
 //! What a target's C compiler and linker accept, for the relink fuzzer's
 //! generated programs.
+pub mod text;
 pub mod wasm;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -51,6 +52,8 @@ pub struct Dialect {
     pub archives: bool,
     /// What WebAssembly adds; none for other formats.
     pub wasm: Option<Wasm>,
+    /// Units are C++, with `bald-test-support-relink-cxx`'s constructs.
+    pub cxx: bool,
 }
 
 /// WebAssembly's own constructs, in units compiled as C++: inline functions

@@ -718,14 +718,38 @@ into a long run:
 | `BALD_RELINK_FUZZ_SECONDS` | Start no new seed after this long. |
 | `BALD_RELINK_FUZZ_JOBS` | Seeds run at once within each test. |
 | `BALD_RELINK_FUZZ_SKIP` | Comma-separated edit kinds (`Revert`) and link flags (`--emit-relocs`) to leave out. |
+| `BALD_RELINK_FUZZ_EMULATOR` | A Python with `unicorn`, to run Mach-O programs without a Mac. |
 | `BALD_RELINK_FUZZ_KEEP` | Keep every session directory, not just failing ones. |
 | `BALD_RELINK_FUZZ_TIMING` | Append one JSON line per step; `relink-fuzz-timing.py FILE...` groups them by verdict and lists steps where the cached link lost. |
-| `BALD_RELINK_FUZZ_CHECKER` | A command that must accept the image each cached link leaves, by its exit status. |
+| `BALD_RELINK_FUZZ_CHECKER` | Commands, separated as in `PATH`, that must accept the images each cached link leaves, by their exit status. |
 | `BALD_RELINK_FUZZ_MINIMIZE` | Shrink each failing seed's edits to the fewest that still fail the same way, replaying the session for each trial, and print them as a list for `scenario`. Takes minutes per failure. |
 
 ```bash
 BALD_RELINK_FUZZ_STEPS=40 BALD_RELINK_FUZZ_SECONDS=1800 BALD_RELINK_FUZZ_JOBS=8 \
   cargo test --profile ci-test -p bald --test elf_relink_fuzz -- --nocapture
+```
+
+The Mach-O tests cover arm64 and x86-64, plain C, C++ and units linked into
+a dylib. The C++ programs add [exceptions, weak data, initializers, jump
+tables and tables of pointers](../crates/bald-test-support-relink-cxx/src/lib.rs).
+After a patch that moves code, instructions are compared only on arm64;
+on x86-64 only running the program finds a wrong one.
+
+A checker reads one image alone, so it also sees what both links get wrong
+and what a comparison by behaviour or symbols leaves out. When one refuses
+the relinked image, the report says whether it accepts the scratch link.
+For Mach-O these are the proved checks of [images](../clanker-docs/macho-image-check.md)
+and their [runtime tables](../clanker-docs/macho-runtime.md):
+
+```bash
+export LEAN_PATH=$(mktemp -d)
+(cd verification && python3 ../scripts/compile-lean.py --deps \
+  --exe MachoLinkImageMain --exe MachoLinkRuntimeMain MachoLinkImage)
+uv venv /tmp/unicorn && uv pip install --python /tmp/unicorn/bin/python unicorn==2.1.4
+BALD_RELINK_FUZZ_CHECKER=$LEAN_PATH/MachoLinkImageMain:$LEAN_PATH/MachoLinkRuntimeMain \
+BALD_RELINK_FUZZ_EMULATOR=/tmp/unicorn/bin/python \
+BALD_RELINK_FUZZ_STEPS=300 BALD_RELINK_FUZZ_SEEDS=20 BALD_RELINK_FUZZ_JOBS=4 \
+  cargo test --profile ci-test -p bald --test macho_relink_fuzz relinks_match -- --nocapture --test-threads 1
 ```
 
 Timing samples are single unpaired `--no-fork` links of small programs: a

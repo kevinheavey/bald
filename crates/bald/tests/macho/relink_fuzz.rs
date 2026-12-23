@@ -15,8 +15,7 @@ use bald_test_support_macho::image::{
 use bald_test_support_macho::macho::{can_execute_macho, have_tools, objdump, sdk_path};
 use bald_test_support_relink::exec::checked;
 use bald_test_support_relink::session::{Format, LinkRun, Same, Spec, bytes_equal, fuzz, scenario};
-use bald_test_support_relink_dialect::Dialect;
-use bald_test_support_relink_dialect::HIDDEN_VISIBILITIES;
+use bald_test_support_relink_dialect::{DEFAULT_ONLY, Dialect, HIDDEN_VISIBILITIES};
 use bald_test_support_relink_program::edits::Edit;
 use bald_test_support_relink_program::program::Kind;
 
@@ -25,23 +24,121 @@ const MAIN: &str = "int printf(const char *, ...);\n\
 
 const FLAGS: &[&str] = &["--incremental", "-dead_strip", "-platform_version macos 14.0 14.0", "-export_dynamic"];
 
+/// For programs that link `--incremental` unless this says otherwise: the
+/// patches that move code need most of the attention.
+const PATCHED_FLAGS: &[&str] = &[
+    "--no-incremental",
+    "-dead_strip",
+    "-platform_version macos 14.0 14.0",
+    "-export_dynamic",
+    "-adhoc_codesign",
+    "-no_data_in_code_info",
+];
+
 const TBD: &str = "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\n\
     install-name: '/usr/lib/libSystem.B.dylib'\ncurrent-version: 1319\n\
     exports:\n  - targets: [ arm64-macos ]\n    \
-    symbols: [ _printf, _puts, dyld_stub_binder, __tlv_bootstrap ]\n...\n";
+    symbols: [ _printf, _puts, dyld_stub_binder, __tlv_bootstrap, ___cxa_allocate_exception, ___cxa_throw,\n\
+    ___cxa_free_exception, ___cxa_begin_catch, ___cxa_end_catch, ___cxa_guard_acquire, ___cxa_guard_release,\n\
+    ___cxa_guard_abort, ___gxx_personality_v0, __Unwind_Resume, __ZSt9terminatev, __ZdlPv, __ZTIi,\n\
+    _objc_msgSend, __objc_empty_cache, __ZTVN10__cxxabiv117__class_type_infoE, __ZTVN10__cxxabiv120__si_class_type_infoE ]\n...\n";
 
+/// The units' own image, for [`Macho::dylib`].
+const DYLIB: &str = "libfuzz.dylib";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Arch {
+    Arm64,
+    X86_64,
+}
+
+impl Arch {
+    fn name(self) -> &'static str {
+        match self {
+            Arch::Arm64 => "arm64",
+            Arch::X86_64 => "x86_64",
+        }
+    }
+}
+
+#[derive(Clone)]
 struct Macho {
+    arch: Arch,
     dialect: Dialect,
     /// The real SDK, when `xcrun` has one.
     sdk: Option<String>,
     /// Objects named as rustc's codegen units, which may come and go
     /// between links of one command line.
     units: bool,
+    /// Units are linked into a dylib, which the hub's program loads.
+    dylib: bool,
+}
+
+impl Macho {
+    /// Units in C++, with what `bald-test-support-relink-cxx` adds.
+    fn cxx(mut self) -> Macho {
+        self.dialect.cxx = true;
+        self.dialect.opt_levels = &["-O1", "-O2", "-Os", "-g", "-femit-dwarf-unwind=always"];
+        self
+    }
+
+    fn dylib(mut self) -> Macho {
+        // The program needs every name.
+        self.dialect.visibilities = DEFAULT_ONLY;
+        self.dylib = true;
+        self
+    }
+
+    fn incremental(&self, spec: &Spec) -> bool {
+        if self.patched() {
+            !spec.flags(PATCHED_FLAGS).contains(&"--no-incremental")
+        } else {
+            spec.flags(FLAGS).contains(&"--incremental")
+        }
+    }
+
+    /// Whether links are incremental unless a flag turns that off.
+    fn patched(&self) -> bool {
+        self.dialect.cxx || self.arch == Arch::X86_64
+    }
+
+    /// What every link starts with; `out` holds the cache.
+    fn command(&self, spec: &Spec, out: &Path, image: &str, cache: bool) -> Command {
+        let mut command = Command::new(bald_test_support_base::bald_executable());
+        if cache {
+            command.env("BALD_CACHE", out.join(format!("{image}.cache")));
+        } else {
+            command.env("BALD_CACHE", "0");
+        }
+        let sdk = self.sdk.clone().unwrap_or_else(|| spec.aux.join("sdk").display().to_string());
+        command
+            .args(["--no-fork", "--stats", "-arch", self.arch.name()])
+            .args(["-platform_version", "macos", "11", "11", "-syslibroot", &sdk])
+            // rustc names its libraries after its objects, which a codegen
+            // unit's coming or going needs.
+            .args(if self.units { &[] } else { self.libraries() })
+            .args(self.patched().then_some("--incremental"))
+            .args(spec.flags(self.link_flags()).iter().flat_map(|f| f.split(' ')))
+            .arg("-o")
+            .arg(out.join(image));
+        command
+    }
+
+    fn libraries(&self) -> &'static [&'static str] {
+        // The stand-in SDK's one library has everything.
+        if self.dialect.cxx && self.sdk.is_some() { &["-lc++", "-lobjc", "-lSystem"] } else { &["-lSystem"] }
+    }
 }
 
 impl Format for Macho {
     fn name(&self) -> String {
-        "macho arm64".into()
+        format!(
+            "macho {}{}{}{}",
+            self.arch.name(),
+            if self.units { " units" } else { "" },
+            if self.dialect.cxx { " c++" } else { "" },
+            if self.dylib { " dylib" } else { "" }
+        )
     }
 
     fn dialect(&self) -> &Dialect {
@@ -55,22 +152,33 @@ impl Format for Macho {
     fn setup(&self, dir: &Path) -> Result<(), String> {
         let lib = dir.join("aux/sdk/usr/lib");
         std::fs::create_dir_all(&lib).map_err(|e| e.to_string())?;
+        let stub = TBD.replace("arm64", self.arch.name());
         for name in ["libSystem.tbd", "libSystem.B.tbd"] {
-            std::fs::write(lib.join(name), TBD).map_err(|e| e.to_string())?;
+            std::fs::write(lib.join(name), &stub).map_err(|e| e.to_string())?;
         }
         Ok(())
     }
 
     fn compile(&self, source: &Path, object: &Path, flags: &[&str]) -> Result<(), String> {
-        let mut command = Command::new("clang");
-        command.args(["-target", "arm64-apple-macos11", "-c"]);
+        let mut wrapper = None;
+        if self.dialect.cxx {
+            // An Objective-C object, even one with no class, holds a
+            // record that few patches allow to change.
+            let text = std::fs::read_to_string(source).map_err(|e| e.to_string())?;
+            let path = source.with_extension(if text.contains("@interface") { "mm" } else { "cc" });
+            let name = source.file_name().unwrap().display();
+            std::fs::write(&path, format!("extern \"C\" {{\n#include \"{name}\"\n}}\n")).map_err(|e| e.to_string())?;
+            wrapper = Some(path);
+        }
+        let mut command = Command::new(if self.dialect.cxx { "clang++" } else { "clang" });
+        command.args(["-target", &format!("{}-apple-macos11", self.arch.name()), "-c"]);
         for flag in flags {
             match *flag {
                 "-g" => command.args(["-O0", "-g"]),
                 flag => command.arg(flag),
             };
         }
-        checked(command.input_output(source, object), 120).map(drop)
+        checked(command.input_output(wrapper.as_deref().unwrap_or(source), object), 120).map(drop)
     }
 
     fn archive(&self, archive: &Path, members: &[PathBuf]) -> Result<(), String> {
@@ -78,7 +186,7 @@ impl Format for Macho {
     }
 
     fn link_flags(&self) -> &[&'static str] {
-        FLAGS
+        if self.patched() { PATCHED_FLAGS } else { FLAGS }
     }
 
     fn has_order(&self) -> bool {
@@ -95,26 +203,24 @@ impl Format for Macho {
     }
 
     fn link(&self, spec: &Spec, out: &Path, cache: bool) -> LinkRun {
-        let mut command = bald_test_support_macho::macho::link_command();
-        if cache {
-            command.env("BALD_CACHE", out.join("prog.cache"));
-        } else {
-            command.env("BALD_CACHE", "0");
-        }
-        let sdk = self.sdk.clone().unwrap_or_else(|| spec.aux.join("sdk").display().to_string());
-        command
-            .args(["--no-fork", "--stats", "-arch", "arm64", "-syslibroot", &sdk])
-            // rustc names its libraries after its objects, which a codegen
-            // unit's coming or going needs.
-            .args((!self.units).then_some("-lSystem"))
-            .args(spec.flags(FLAGS).iter().flat_map(|f| f.split(' ')));
+        let mut run = LinkRun::default();
+        let libraries = if self.units { self.libraries() } else { &[] };
+        let mut command = self.command(spec, out, if self.dylib { DYLIB } else { "prog" }, cache);
         if spec.config.order.is_some() {
             command.arg("-order_file").arg(spec.aux.join("order.txt"));
         }
-        command.arg("-o").arg(out.join("prog")).arg(spec.hub).args(spec.objects).args(spec.archive);
-        command.args(self.units.then_some("-lSystem"));
-        let mut run = LinkRun::default();
-        run.run(&mut command);
+        if self.dylib {
+            // Nothing in the dylib asks for an archive's members.
+            command.args(["-dylib", "-all_load", "-install_name", &format!("@executable_path/{DYLIB}")]);
+        } else {
+            command.arg(spec.hub);
+        }
+        run.run(command.args(spec.objects).args(spec.archive).args(libraries));
+        if self.dylib {
+            let mut command = self.command(spec, out, "prog", cache);
+            run.run(command.arg(spec.hub).arg(out.join(DYLIB)).args(libraries));
+            run.outputs.push(DYLIB.into());
+        }
         run.outputs.push("prog".into());
         run
     }
@@ -128,14 +234,14 @@ impl Format for Macho {
         spec: &Spec,
     ) -> Result<Same, String> {
         let bytes = bytes_equal(live, scratch);
-        let incremental = spec.flags(FLAGS).contains(&"--incremental");
+        let incremental = self.incremental(spec);
         let patched = diverged || verdicts.contains(&Verdict::Patch);
         if bytes.is_ok() || !(incremental && patched) {
             return bytes.map(|()| Same::Bytes);
         }
         let (a, b) = (Image::read(live)?, Image::read(scratch)?);
         // A patch keeps atoms a scratch -dead_strip link drops.
-        let dead_strip = spec.flags(FLAGS).contains(&"-dead_strip");
+        let dead_strip = spec.flags(self.link_flags()).contains(&"-dead_strip");
         let kept = |x: Vec<String>, y: &[String]| {
             let first = |line: &str| line.split([' ', ':', '+']).next().unwrap_or("").to_owned();
             let names: std::collections::BTreeSet<String> = y.iter().map(|l| first(l)).collect();
@@ -164,8 +270,23 @@ impl Format for Macho {
         Ok(Same::Behaviour)
     }
 
+    fn images(&self) -> usize {
+        1 + usize::from(self.dylib)
+    }
+
     fn run(&self, out: &Path) -> Option<Result<String, String>> {
-        can_execute_macho().then(|| checked(&mut Command::new(out.join("prog")), 60))
+        if self.arch == Arch::Arm64 && can_execute_macho() {
+            return Some(checked(&mut Command::new(out.join("prog")), 60));
+        }
+        // Elsewhere, a Python that has Unicorn.
+        let python = std::env::var_os("BALD_RELINK_FUZZ_EMULATOR")?;
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/macho_dyld_emulator.py");
+        let mut command = Command::new(python);
+        command.arg(script).arg(self.arch.name()).arg(out.join("prog"));
+        command.args(self.dylib.then(|| out.join(DYLIB)));
+        // It says in its report why a program failed, and exits with zero.
+        let report = checked(&mut command, 120);
+        Some(report.and_then(|report| if report.starts_with("{\"exit\": 0, ") { Ok(report) } else { Err(report) }))
     }
 }
 
@@ -189,6 +310,7 @@ impl Decoder {
 struct Image {
     path: PathBuf,
     data: Vec<u8>,
+    arm64: bool,
     sections: Vec<MachoSection>,
     /// Defined symbols by address.
     symbols: BTreeMap<u64, String>,
@@ -251,8 +373,9 @@ impl Image {
             }
         }
         let chained = load_commands(&data).iter().any(|c| c.cmd == LC_DYLD_CHAINED_FIXUPS);
+        let arm64 = Le::get_at::<u32>(&data, 4) == 0x0100_000c;
         let mut image =
-            Image { path: path.to_owned(), chained, data, sections, symbols, indirect, moved: BTreeMap::new() };
+            Image { path: path.to_owned(), chained, data, arm64, sections, symbols, indirect, moved: BTreeMap::new() };
         // A moved body keeps a local of its name, for backtraces: the jump
         // to it alone stands for the function here.
         let bodies: Vec<u64> = (image.symbols.iter())
@@ -269,6 +392,11 @@ impl Image {
     /// Where the code at `from` goes, if it starts with a jump.
     fn jump(&self, from: u64) -> Option<u64> {
         let text = self.section_of(from).filter(|section| section.name == "__text")?;
+        if !self.arm64 {
+            let bytes = self.bytes(text, from, 5);
+            return (bytes.first() == Some(&0xe9) && bytes.len() == 5)
+                .then(|| from.wrapping_add_signed(5 + i64::from(Le::get_at::<u32>(&bytes, 1).cast_signed())));
+        }
         let word = u32::from_le_bytes(self.bytes(text, from, 4).try_into().ok()?);
         (word & 0xfc00_0000 == 0x1400_0000)
             .then(|| self.through_jumps(from.wrapping_add_signed(sign_extend(u64::from(word) & 0x3ff_ffff, 26) * 4)))
@@ -277,6 +405,10 @@ impl Image {
     /// Functions whose code is a single jump to an unnamed address in `__text`.
     fn moved_bodies(&self) -> BTreeMap<u64, String> {
         let mut moved = BTreeMap::new();
+        if !self.arm64 {
+            // An x86-64 function may itself end in such a jump, at once.
+            return moved;
+        }
         for text in self.sections.iter().filter(|s| s.name == "__text") {
             let limit = text.address + text.size;
             let starts: Vec<(&u64, &String)> = self.symbols.range(text.address..limit).collect();
@@ -371,6 +503,10 @@ impl Image {
 
     /// Every function's instructions, PC-relative operands named.
     fn code_view(&self) -> Vec<String> {
+        // Not decoded for x86-64: running the program compares it.
+        if !self.arm64 {
+            return Vec::new();
+        }
         // By function name: a patch may have moved functions.
         let mut functions: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let texts = self.sections.iter().filter(|s| s.name == "__text");
@@ -526,9 +662,15 @@ impl Image {
             let raw = u64::from_le_bytes(self.bytes(section, from, 8).try_into().unwrap());
             // Classic images hold the address; chained ones (64-bit
             // offset format) its offset in the low 36 bits.
+            // A weak definition's own slot may be bound: it holds an
+            // import's number, which is a layout choice.
+            if self.chained && raw >> 63 != 0 {
+                state.set(rt, None, None);
+                return Some(format!("{kind} r{rt} {}", self.name(from)));
+            }
             let to = if self.chained {
-                let target = raw & 0xf_ffff_ffff;
-                if target >= 0x1_0000_0000 { target } else { 0x1_0000_0000 + target }
+                let (target, base) = (raw & 0xf_ffff_ffff, self.base());
+                if target >= base { target } else { base + target }
             } else {
                 raw
             };
@@ -574,7 +716,8 @@ impl Image {
                 line.split_whitespace()
                     .filter(|t| t.len() != 18 || !t.starts_with("0x"))
                     .map(|t| match hex(t) {
-                        Some(address) if address >= 0x1_0000_0000 => self.name(address),
+                        // Eight digits or more: an address, not a number.
+                        Some(address) if t.len() >= 10 => self.name(address),
                         _ => t.to_owned(),
                     })
                     .collect::<Vec<_>>()
@@ -605,8 +748,13 @@ impl Image {
         view
     }
 
+    /// Where the image is linked: a dylib at zero.
+    fn base(&self) -> u64 {
+        self.sections.iter().find(|s| s.segment == "__TEXT").map_or(0, |s| s.address & !0xffff_ffff)
+    }
+
     fn unwind_view(&self) -> Vec<String> {
-        let base = self.sections.iter().find(|s| s.segment == "__TEXT").map_or(0, |s| s.address & !0xffff_ffff);
+        let base = self.base();
         let mut view: Vec<String> = objdump(&["--macho", "--unwind-info"], &self.path)
             .lines()
             .filter_map(|line| {
@@ -629,6 +777,7 @@ fn macho() -> Option<Macho> {
         return None;
     }
     Some(Macho {
+        arch: Arch::Arm64,
         dialect: Dialect {
             tls: true,
             weak: true,
@@ -643,16 +792,41 @@ fn macho() -> Option<Macho> {
             shapes: false,
             archives: false,
             wasm: None,
+            cxx: false,
         },
         sdk: sdk_path(),
         units: false,
+        dylib: false,
     })
+}
+
+#[test]
+fn macho_x86_64_relinks_match_scratch_links() {
+    if let Some(macho) = macho() {
+        fuzz(&Macho { arch: Arch::X86_64, ..macho }, 3, 12);
+    }
 }
 
 #[test]
 fn macho_relinks_match_scratch_links() {
     if let Some(macho) = macho() {
         fuzz(&macho, 3, 12);
+    }
+}
+
+#[test]
+fn macho_cxx_relinks_match_scratch_links() {
+    let Some(macho) = macho() else { return };
+    for arch in [Arch::Arm64, Arch::X86_64] {
+        fuzz(&Macho { arch, ..macho.clone() }.cxx(), 2, 12);
+    }
+}
+
+#[test]
+fn macho_dylib_relinks_match_scratch_links() {
+    let Some(macho) = macho() else { return };
+    for arch in [Arch::Arm64, Arch::X86_64] {
+        fuzz(&Macho { arch, ..macho.clone() }.cxx().dylib(), 2, 12);
     }
 }
 

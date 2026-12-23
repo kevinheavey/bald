@@ -142,6 +142,7 @@ impl Pe {
                 shapes: true,
                 archives: false,
                 wasm: None,
+                cxx: false,
             },
             run,
         })

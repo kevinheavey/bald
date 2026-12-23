@@ -138,6 +138,7 @@ impl Elf {
                 shapes: true,
                 archives: true,
                 wasm: None,
+                cxx: false,
             },
             flags: COMMON_FLAGS,
             lld: false,
