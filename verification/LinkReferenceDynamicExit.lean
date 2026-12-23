@@ -60,24 +60,18 @@ def leaf (code : List Nat) : Nat → Nat → Registers → Option Nat
     | some (.ret v) => some v
     | _ => none
 
-def atCall (pc size : Nat) : Operand → Bool
-  | .inl a => match a.operand with
-    | .call => size == 6 && a.offset == pc+2
-    | _ => false
-  | .inr r => size == 5 && r.offset == pc+1
-
 abbrev Result := List Code.Function × Nat
 
-def run (code : List Nat) (table : List (Operand × Code.Function)) :
+def run {α : Type} (calls : (pc size : Nat) → α → Bool) (code : List Nat) (table : List (α × Code.Function)) :
     Nat → Nat → Registers → Option Result
   | 0, _, _ => none
   | fuel+1, pc, regs =>
     match step code pc regs with
-    | some (.next p r) => run code table fuel p r
+    | some (.next p r) => run calls code table fuel p r
     | some (.call size) => do
-      let (_,f) ← table.find? (fun t => atCall pc size t.1)
+      let (_,f) ← table.find? (fun t => calls pc size t.1)
       let v ← leaf f.body fuel 0 (arguments regs)
-      let (trace,status) ← run code table fuel (pc+size) (returned v)
+      let (trace,status) ← run calls code table fuel (pc+size) (returned v)
       return (f::trace,status)
     | some (.exit status) => some ([],status)
     | _ => none
@@ -87,18 +81,26 @@ the file's entry point without also modeling constructors. -/
 def noHooks (os : List Dso) : Bool :=
   os.all fun o => [12,25,32].all fun k => (o.dir.ts.lookup k).isNone
 
-def observe {j : Job} {b : ByteArray} (g : Group j b) (targets : List Code.Function)
-    (fuel : Nat) : Except String Result := do
+def observe {src : Source} {files : List Source} [c : Code.Caller src files] (g : Loaded src files)
+    (targets : List Code.Function) (fuel : Nat) : Except String Result := do
   Relr.Elf.need (noHooks g.objects) "unsupported startup hooks"
-  let some (_,start) := j.startup | throw "expected a PIE entry point"
-  let some p := j.pieces.find? (·.label == ".text") | throw "missing caller"
+  let (size,start) ← c.entry
   let code := fetch g.main g.main.mem
-  let base ← callerAt j g.main code (Code.fields j)
-  Relr.Elf.need (Relr.Elf.number b 24 8 == base+start) "incorrect entry address"
-  let text ← code base p.content.length
-  let some result := run text ((operands j).zip targets) fuel start initial
+  let base ← c.locate g.main code
+  Relr.Elf.need (Relr.Elf.number src.bytes 24 8 == base+start) "incorrect entry address"
+  let text ← code base size
+  let some result := run c.calls text (c.operands.zip targets) fuel start initial
     | throw "unsupported or incomplete execution"
   return result
+
+/-- Two programs, each with its own libraries, call the same functions and stop with the
+same status. -/
+structure Twin {src dst : Source} {files others : List Source} [Code.Caller src files] [Code.Caller dst others]
+    (left : Loaded src files) (right : Loaded dst others) (status : Nat) extends Code.Twin left right where
+  trace : List Code.Function
+  invoked : trace ≠ []
+  one : observe left values 1024 = .ok (trace,status)
+  two : observe right values 1024 = .ok (trace,status)
 
 structure Agreement (j : Job) (b : ByteArray) (libs : List InputFile) (status : Nat)
     extends Code.Agreement j b libs where
