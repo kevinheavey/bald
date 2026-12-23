@@ -174,7 +174,8 @@ fn deferred_table_errors_still_use_the_existing_path() {
     u64_at(&mut bytes, SHOFF + 3 * 64 + 8, 0);
     u32_at(&mut bytes, SHOFF + 4 * 64 + 4, 0x40000014);
     u64_at(&mut bytes, SHOFF + 4 * 64 + 32, 2);
-    bytes[RELAS] = 8;
+    // One row with an explicit addend: other tables are decoded while parsing.
+    bytes[RELAS] = 12;
     bytes[RELAS + 1] = 128;
     let object = bald_test_support_par::par(|par| parse_object(par, &storage, "deferred.o", &bytes)).unwrap();
     assert!(!object.lazy_relas.is_empty());
