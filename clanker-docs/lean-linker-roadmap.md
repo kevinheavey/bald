@@ -56,7 +56,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [4](#stream-4-dynamic-linking) | Dynamic programs against real shared libraries | Finished |
 | [5](#stream-5-tls-and-language-runtimes) | Ordinary C++ and Rust programs | Finished |
 | [6](#stream-6-output-options) | Debug info, symbol tables, `-r` and common options | Finished |
-| [7](#stream-7-linker-scripts) | Scripts in every output mode | Static work now, the rest after 1's shared layout |
+| [7](#stream-7-linker-scripts) | Scripts in every output mode | Finished |
 | [8](#stream-8-other-64-bit-architectures) | TLS, PIE and dynamic output beyond x86-64 | TLS now, dynamic after 1 |
 | [9](#stream-9-32-bit-and-big-endian-targets) | Bald's remaining ELF targets | After 1 and 8 |
 | **Prove equivalence** | | |
@@ -170,17 +170,11 @@ work. CI fails if Bald gains an ELF option that the list does not cover.
 
 Apply one [script engine](link-reference.md#script-placement) to every kind of output.
 
-**Now:** [`-T` works](system-link.md#placement-scripts) for programs, static
+**Finished.** [`-T` works](system-link.md#placement-scripts) for programs, static
 and dynamic PIEs and shared objects on x86-64. CI links with GNU ld's default
 scripts and with the UEFI script of gnu-efi. A Linux kernel links with
-its own script and boots.
-
-**Next**
-- Allow `OVERLAY` in ROM images for AArch64 and RV64. Output with a loader
-  rejects it, since the members share addresses.
-
-**Done when** GNU ld's default scripts for static, PIE and shared output
-work, plus one real kernel or firmware script.
+its own script and boots. ROM images for x86-64, AArch64 and RV64 can use
+`OVERLAY`. Output with a loader rejects it, since the members share addresses.
 
 ## Stream 8: Other 64-bit architectures
 

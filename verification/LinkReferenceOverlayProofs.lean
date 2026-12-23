@@ -72,7 +72,7 @@ theorem member_location {spec : Spec} (valid : Valid xs j rs) (selected : spec �
   unfold length at peak ⊢
   omega
 
-theorem linked {x : Runtime.Image} (ready : prepare xs j = .ok x) (file : x.encode = some b) :
+theorem linked {machine flags : Nat} {x : Runtime.Image} (ready : prepare xs j machine flags = .ok x) (file : x.encode = some b) :
     ∃ rs, Valid xs j rs ∧ ((slots rs).map Slot.part).Perm j.parts ∧
       loads b = programs rs ∧ ValidAt j.source (placement j rs) b := by
   obtain ⟨rs,placed,ok⟩ := bind_read ready
@@ -83,7 +83,7 @@ theorem linked {x : Runtime.Image} (ready : prepare xs j = .ok x) (file : x.enco
   refine ⟨rs,shape.1,shape.2.1,?_,fields⟩
   let t := tables j rs
   apply read_programs (osabi := t.osabi) (entryPoint := target (placement j rs) j.start)
-    (off := t.shoff) (count := t.count) (machine := 62) (flags := 0)
+    (off := t.shoff) (count := t.count) (machine := machine) (flags := flags)
   intro c m
   exact disk.2 c (List.mem_append_left _ m)
 
@@ -96,21 +96,21 @@ theorem shared_byte {p : Program} {r : Region} (inside : Included p r)
   obtain ⟨lo,_,_,disk,rom,hi,_⟩ := inside
   exact ⟨r.addr-p.segment.vaddr+i,by omega,by omega,by omega,by omega⟩
 
-theorem audited {stripped : Bool} (ok : audit xs j b stripped = .ok ()) :
+theorem audited {stripped : Bool} {machine flags : Nat} (ok : audit xs j b stripped machine flags = .ok ()) :
     ∃ rs, Valid xs j rs ∧ ((slots rs).map Slot.part).Perm j.parts ∧
-      (∃ legacy, Headers legacy rs b stripped ∧
+      (∃ legacy, Headers legacy rs b stripped machine ∧
         ∀ r ∈ rs, r.file % (reported legacy r).align = r.addr % (reported legacy r).align ∧
           ∃ p ∈ loads b, p = reported legacy r ∨
             (Joined legacy p (contributors rs p) ∧ Included p r)) ∧
-      Contents j rs b stripped ∧ ValidAt j.source (placement j rs) b := by
+      Contents j rs b stripped machine flags ∧ ValidAt j.source (placement j rs) b := by
   obtain ⟨_,_,ok⟩ := bind_read ok
   obtain ⟨rs,placed,ok⟩ := bind_read ok
   obtain ⟨_,read,ok⟩ := bind_read ok
   have shape := arranged placed
-  have content : Contents j rs b stripped := of_decide_eq_true (checked read)
+  have content : Contents j rs b stripped machine flags := of_decide_eq_true (checked read)
   refine ⟨rs,shape.1,shape.2.1,?_,content,(validateAt_iff ..).mp (checked ok)⟩
-  have mode : ∃ legacy, Headers legacy rs b stripped := by
-    rcases content.2.2.2.2.2.2.1 with h | h
+  have mode : ∃ legacy, Headers legacy rs b stripped machine := by
+    rcases content.2.2.2.2.2.2.2.1 with h | h
     · exact ⟨false,h⟩
     · exact ⟨true,h⟩
   obtain ⟨legacy,headers⟩ := mode

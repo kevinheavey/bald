@@ -228,12 +228,16 @@ takes a section is an input to the theorems. Tests compare it.
 ### Linux
 
 A kernel for x86-64 links with its own `vmlinux.lds` and boots. The image has
-the same load segments as GNU ld's. This was checked with Linux 6.12.123
+the same load segments and symbol names as GNU ld's. This was checked with Linux 6.12.123
 and is not in CI, because it needs a kernel build tree and QEMU:
 
 ```sh
-make O=../build tinyconfig   # with 64BIT, printk, a serial console and an initrd
-make O=../build vmlinux
+for c in 64BIT PRINTK TTY SERIAL_8250 SERIAL_8250_CONSOLE BLK_DEV_INITRD RD_GZIP BINFMT_ELF SMP \
+         MULTIUSER FUTEX PROC_FS HYPERVISOR_GUEST PARAVIRT PVH KALLSYMS MODULES JUMP_LABEL BUG; do
+    echo CONFIG_$c=y
+done > ../config
+make O=../build KCONFIG_ALLCONFIG=../config tinyconfig
+make O=../build -j"$(nproc)" vmlinux
 python3 verification/system_link_kernel.py "$LEAN_PATH/LinkReferenceLinker" --build ../build --qemu qemu-system-x86_64
 ```
 

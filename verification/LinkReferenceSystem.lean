@@ -161,6 +161,8 @@ def suits [Disk m] (j : Job) : m Bool := do
   if src.machine.any (· != 62) || (text.isNone && j.options.orphanPolicy.any (· != .place)) then return false
   if (j.refuse Command.loaderSettings).toOption.isNone || j.loading.definitions.any (·.target.isSome) then return true
   let foreign := text.any (!freestanding ·)
+  -- The freestanding stages cannot give a GOT to PHDRS.
+  let table := text.any segmented
   for (path,_) in ScriptSource.filesOf src.files do
     let b ← Disk.read path
     let objects ←
@@ -168,7 +170,7 @@ def suits [Disk m] (j : Job) : m Bool := do
         return (← CoreLink.Archive.read b).filterMap (·.data)
       else pure [b]
     if objects.any fun b => SystemLink.isElf b && Relr.Elf.number b 18 2 != 62 then return false
-    if objects.any fun b => SystemLink.isElf b && (foreign || StaticLower.needed [b] true) then return true
+    if objects.any fun b => SystemLink.isElf b && (foreign || table && Pic.usesGot b || StaticLower.needed [b] true) then return true
   return false
 
 /-- Stages 1 to 4: everything up to the finished layout. -/

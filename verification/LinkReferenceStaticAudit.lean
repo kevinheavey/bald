@@ -94,7 +94,9 @@ def audit (job : Command.Job) (name : String) (stripped : Bool) : IO Unit := do
       return ← recognize job b stripped (do let _ ← Frames.Audit.audit r b stripped)
     | _ => pure ()
   IO.ofExcept do
-    if !p.overlays.isEmpty then return ← Overlay.audit p.overlays (← overlay p.input) b stripped
+    if !p.overlays.isEmpty then
+      let (j,machine,flags) ← overlay p.input
+      return ← Overlay.audit p.overlays j b stripped machine flags
     if let some d := p.draft then return ← declared d p.input b stripped
     match p.input with
     | .inl (_,.fixed _) =>

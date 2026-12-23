@@ -87,4 +87,7 @@ def freestanding (text : String) : Bool :=
   | .ok b => b
   | .error _ => false
 
+def segmented (text : String) : Bool :=
+  (Script.layoutTokens text).any fun ts => (ts.takeWhile (· != "SECTIONS")).contains "PHDRS"
+
 end LinkReference.System

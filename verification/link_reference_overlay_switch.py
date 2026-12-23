@@ -1,9 +1,10 @@
 """Exercise ROM-to-RAM copy and relocation with executable overlay code."""
 from pathlib import Path
 import struct
+import subprocess
 
 from link_reference_phdr import without_sections
-from link_reference_tools import assemble, execute, require, run
+from link_reference_tools import assemble, require, run
 
 
 def switch_source():
@@ -52,7 +53,7 @@ def switch_source():
     """
 
 
-def boot(image, expected):
+def boot(image, expected, *emulator):
     # Linux cannot map two payloads at one VMA. Present it with an empty
     # RAM page and contiguous read-only ROM at the physical addresses.
     # The entry code, instructions and relocated fields stay unchanged.
@@ -76,7 +77,8 @@ def boot(image, expected):
     runner = Path("overlay-runner")
     runner.write_bytes(data)
     runner.chmod(0o700)
-    execute(runner, expected)
+    p = subprocess.run([*emulator, runner.absolute()], capture_output=True, timeout=10)
+    require((p.returncode, p.stdout, p.stderr) == (expected, b"", b""), (runner, p))
     return source
 
 

@@ -127,13 +127,13 @@ instance (xs j rs) : Decidable (Valid xs j rs) := by unfold Valid; infer_instanc
 def tables (j : Job) (rs : List Region) :=
   Runtime.tables j [] (outputs rs) (slots rs) 0 ((rs.map (fun r => up r.fileStop)).max?.getD 0)
 
-def image (j : Job) (rs : List Region) : Runtime.Image :=
+def image (j : Job) (rs : List Region) (machine := 62) (flags := 0) : Runtime.Image :=
   let ps := programs rs
   let t := tables j rs
-  let hdr := elfHeader t.osabi (target (placement j rs) j.start) ps.length t.shoff t.count
+  let hdr := elfHeader t.osabi (target (placement j rs) j.start) ps.length t.shoff t.count 2 machine flags
   let ph := ps.indexed.flatMap fun (i,d) => programCells (64+i*56) d
   let dir := Directory.mk (up (headerSize rs.length)) t.start t.shoff t.count (hdr ++ ph) t.cells
-    (ScriptFill.padding (outputs rs) (slots rs))
+    (ScriptFill.padding (outputs rs) (slots rs) machine)
   ⟨j.source,placement j rs,dir,[]⟩
 
 def arrange (xs : List Spec) (j : Job) (external : Option ByteArray) : ResultOf (List Region) := do
@@ -147,10 +147,10 @@ def arrange (xs : List Spec) (j : Job) (external : Option ByteArray) : ResultOf 
   need (decide (Valid xs j rs)) "invalid overlay members, load ranges or cross references"
   return rs
 
-def prepare (xs : List Spec) (j : Job) : ResultOf Runtime.Image := do
+def prepare (xs : List Spec) (j : Job) (machine := 62) (flags := 0) : ResultOf Runtime.Image := do
   let rs ← arrange xs j none
-  need ((tables j rs).encodable && (image j rs).dir.size ≤ Relr.Mapping.limit &&
+  need ((tables j rs).encodable && (image j rs machine flags).dir.size ≤ Relr.Mapping.limit &&
     ScriptPhdr.affordable (up (headerSize rs.length)) rs) "invalid overlay file size"
-  return image j rs
+  return image j rs machine flags
 
 end LinkReference.Overlay

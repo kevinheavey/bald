@@ -49,6 +49,7 @@ from link_arch_tables import tables
 from link_arch_veneers import veneers
 from link_arch_packing import packed_archives
 from link_arch_weak import weak_calls
+from link_arch_overlay import overlays
 from link_arch_script import script_data
 from link_arch_script_relax import resized
 from link_arch_tools import (assemble, compare, damage, distant, execute, reference, reject,
@@ -405,6 +406,7 @@ CHECKS = (
     empty_loads,
     packed_archives,
     script_data,
+    overlays,
     resized,
 )
 

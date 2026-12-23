@@ -396,6 +396,55 @@ def banks(bench, where):
     require(all(0x400000 < p < 0x500000 for rows in seen.values() for _, p in rows), seen)
 
 
+TABLED = """
+int far = 40;
+int *volatile place = &far;
+void _start(void) { __asm__ volatile("syscall" : : "a"(60), "D"(far + 2 + (place != &far))); }
+"""
+
+
+def freestanding(bench, where):
+    """PHDRS for a program without a C library whose code uses the GOT."""
+    objects = compile_all("gcc", [TABLED], ["-fPIC", "-O1", "-fno-stack-protector"], where)
+    script = where/"table.ld"
+    script.write_text("""ENTRY(_start)
+PHDRS { code PT_LOAD FILEHDR PHDRS FLAGS(5); ram PT_LOAD FLAGS(6); stack PT_GNU_STACK FLAGS(6); }
+SECTIONS {
+  . = 0x400000 + SIZEOF_HEADERS;
+  .text : { *(.text) *(.rodata*) *(.eh_frame) *(.note.gnu.property) } :code
+  . = ALIGN(4096);
+  .data : { *(.data*) *(.got) *(.got.plt) } :ram
+  .bss : { *(.bss) }
+}
+""")
+
+    def make(who, out):
+        run(bench.linkers[who], "-static", "-T", str(script), *objects, "-o", str(out))
+
+    require(observe(compare(bench, where, make))[0] == 42, "wrong status")
+
+
+def repairs(bench, where):
+    """An edited program from its earlier file, in both archive orders."""
+    script = where/"pie.ld"
+    script.write_text(default("pie"))
+    code = "#include <stdio.h>\nint row[] = {%d, 2}; int main(void) { printf(\"%%d\\n\", row[0]*%d); return 0; }"
+    for flavor in ("ld.bfd", "ld.lld"):
+        previous = None
+        for step, values in enumerate(((5, 1), (6, 1), (6, 3))):
+            here = where/f"{flavor}-{step}"
+            here.mkdir()
+            objects = compile_all("gcc", [code % values], ["-fPIE"], here)
+            fresh, repaired = here/"fresh", here/"repaired"
+            link = ["gcc", "-pie", *objects, f"-Wl,-T,{script},--flavor={flavor}"]
+            bench.link("reference", fresh, *link)
+            if previous:
+                bench.link("reference", repaired, *link, f"-Wl,--repair={previous}")
+                require(repaired.read_bytes() == fresh.read_bytes(), (flavor, step))
+            require(observe(fresh)[1] == b"%d\n" % (values[0]*values[1]), (flavor, step))
+            previous = fresh
+
+
 def refusals(bench, where):
     """Each message names the cause, and a failed link leaves no output."""
     objects = compile_all("gcc", ["__attribute__((section(\"solid\"))) int full = 3; int main(void) { return full; }"], ["-fPIE"], where)
@@ -432,7 +481,7 @@ def refusals(bench, where):
 
 
 def collect(options):
-    cases = {f.__name__: f for f in (shared, segments, symbols, exports, collection, banks, refusals)}
+    cases = {f.__name__: f for f in (shared, segments, symbols, exports, collection, banks, freestanding, repairs, refusals)}
     cases.update(defaults(options.clang))
     return cases
 

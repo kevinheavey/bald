@@ -20,7 +20,7 @@ import LinkReferenceScriptProvide
 import LinkReferenceScriptPhdrBounds
 import LinkReferenceScriptPhdrRuntime
 import LinkReferenceScriptProperty
-import LinkReferenceOverlayImage
+import LinkReferenceOverlayArch
 import LinkReferenceScriptRoots
 import LinkReferenceScriptOrigins
 import LinkIdenticalFiles
@@ -190,7 +190,8 @@ private def settle (a : Command.Job) (src : ScriptSource.State) (stages : List S
       let opt ← (ScriptProvide.prepare symbol opt (ScriptProvide.architecture arch stages))
       let build := fun trial opt => do
         let (objects,opt) ← ScriptOrigins.architecture arch opt paths stages
-        let arch ← if arch.machine == 243 then
+        let arch ← if !opt.overlayMembers.isEmpty then Overlay.fixed arch objects
+        else if arch.machine == 243 then
           RiscV.choose objects (edits.relax.getD true) (edits.gp.getD false)
         else if edits.gp.isSome then throw "gp relaxation requires RISC-V"
         else if arch.machine == 258 then LoongArch.choose objects (edits.relax.getD true)
@@ -205,8 +206,8 @@ private def settle (a : Command.Job) (src : ScriptSource.State) (stages : List S
           else if arch.machine == 183 then AArch64.Interior.prepare plan
           else Arch.BranchStub.prepare plan
         let base ← prepare objects
-        view.arch.words trial base (fun b => prepare (objects ++ [b]))
-      let p ← (view.arch.resolve opt build)
+        (Overlay.target opt view.arch).words trial base (fun b => prepare (objects ++ [b]))
+      let p ← ((Overlay.target opt view.arch).resolve opt build)
       return (.inr p,← orphans opt fun _ => pure p.job)
   if edits.extendBranches then throw "--extend-branches requires AArch64, RISC-V, LoongArch64 or PowerPC64"
   if edits.gp.isSome then throw "gp relaxation requires RISC-V"
@@ -339,9 +340,11 @@ inductive Target where
   /-- The output of -r, which has no layout. -/
   | object (file : ByteArray)
 
-def overlay (input : Input) : ResultOf LinkObjects.Job := do
-  let .inl (r,.ordinary) := input | throw "OVERLAY requires the static x86-64 profile"
-  decodedJob r
+/-- The job of a ROM image, with its machine and ELF flags. -/
+def overlay : Input → ResultOf (LinkObjects.Job × Nat × Nat)
+  | .inl (r,.ordinary) => return (← decodedJob r,62,0)
+  | .inr p => return (← Overlay.finish p,p.arch.machine,p.arch.flags)
+  | .inl _ => throw "OVERLAY cannot hold a program with thread-local storage, unwind records or a GOT"
 
 private def declared (draft : ScriptPhdr.Draft) : Input → ResultOf Target
   | .inl (r,.ordinary) => do
@@ -362,7 +365,8 @@ where
 
 def Plan.target (p : Plan) : ResultOf Target := do
   if !p.overlays.isEmpty then
-    return .image (.overlay (← Overlay.prepare p.overlays (← overlay p.input)))
+    let (j,machine,flags) ← overlay p.input
+    return .image (.overlay (← Overlay.prepare p.overlays j machine flags))
   if let some draft := p.draft then return ← declared draft p.input
   match p.input with
   | .inl (r,.pic opts) => return .pic opts r

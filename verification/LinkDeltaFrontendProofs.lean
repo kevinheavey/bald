@@ -49,8 +49,8 @@ private theorem overlay_encoded {x : Runtime.Image}
 
 /-- Repair of a prepared ROM preserves the same live inputs, physical
 program rows and relocated contents as fresh emission. -/
-theorem overlay_installed {xs : List Overlay.Spec} {j : Job} {x : Runtime.Image}
-    (ready : Overlay.prepare xs j = .ok x) (ok : repair s extra (.overlay x) = .ok u) :
+theorem overlay_installed {xs : List Overlay.Spec} {j : Job} {machine flags : Nat} {x : Runtime.Image}
+    (ready : Overlay.prepare xs j machine flags = .ok x) (ok : repair s extra (.overlay x) = .ok u) :
     ∃ rs, Overlay.Valid xs j rs ∧ ((Overlay.slots rs).map Slot.part).Perm j.parts ∧
       loads u.file = Overlay.programs rs ∧ ValidAt j.source (Overlay.placement j rs) u.file :=
   Overlay.linked ready (overlay_encoded ok)

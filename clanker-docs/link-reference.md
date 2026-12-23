@@ -2126,8 +2126,8 @@ every output name, address and size under an inherited writable load.
 
 ### ROM overlays
 
-An x86-64 static script can describe code or initialized data copied
-one member at a time from ROM to a shared run address. For example,
+A static script for x86-64, AArch64 or RV64 can describe code or initialized
+data copied one member at a time from ROM to a shared run address. For example,
 a six-byte `.fast` and a sixteen-byte `.slow` need sixteen bytes of
 RAM and twenty-two bytes of ROM.
 
@@ -2197,6 +2197,14 @@ linked entry code from stripped GNU and reference images. That code
 copies and calls the fast, slow and fast members in sequence, switching
 the page between writable and executable. A changed instruction in
 the second member fails both the stripped audit and the running test.
+
+On [AArch64 and RV64](../verification/LinkReferenceOverlayArch.lean) every
+instruction keeps the size that the assembler gave it. The relaxation
+and veneers of these machines assume that sections follow one another, which
+members with one address do not. So a branch out of range is an error, and so is
+`R_RISCV_ALIGN` padding that does not fit. Programs with unwind records are
+refused. [The tests](../verification/link_arch_overlay.py) run the
+same copying program under QEMU.
 
 ### Explicit program headers
 

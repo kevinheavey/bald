@@ -71,8 +71,8 @@ instance (legacy rs b) : Decidable (Published legacy rs b) := by unfold Publishe
 
 /-- A full audit also ties each section name and its header to the
 member's own storage. All load checks are independent of this step. -/
-def directory (legacy : Bool) (rs : List Region) (b : ByteArray) : ResultOf Unit := do
-  let f ← readInfoAs 8 2 b
+def directory (legacy : Bool) (rs : List Region) (b : ByteArray) (machine := 62) : ResultOf Unit := do
+  let f ← readInfoFor 8 2 machine b
   let some strings := f.sections[sectionNames b]? | throw "missing overlay names"
   need (strings.kind == 3 && strings.start+strings.size ≤ b.size) "invalid overlay names"
   let off := fun i => number b 40 8 + 64*i
@@ -89,25 +89,27 @@ def directory (legacy : Bool) (rs : List Region) (b : ByteArray) : ResultOf Unit
       number b (atRow+48) 8 == align) "invalid overlay section header"
 
 /-- Require one convention across the whole program and section tables. -/
-def Headers (legacy : Bool) (rs : List Region) (b : ByteArray) (stripped : Bool) :=
-  Published legacy rs b ∧ (stripped = true ∨ (directory legacy rs b).toOption = some ())
+def Headers (legacy : Bool) (rs : List Region) (b : ByteArray) (stripped : Bool) (machine := 62) :=
+  Published legacy rs b ∧ (stripped = true ∨ (directory legacy rs b machine).toOption = some ())
 
-instance (legacy rs b stripped) : Decidable (Headers legacy rs b stripped) := by
+instance (legacy rs b stripped machine) : Decidable (Headers legacy rs b stripped machine) := by
   unfold Headers; infer_instance
 
-def Contents (j : Job) (rs : List Region) (b : ByteArray) (stripped : Bool) :=
+def Contents (j : Job) (rs : List Region) (b : ByteArray) (stripped : Bool)
+    (machine := 62) (flags := 0) :=
   number b 0 8 % 2^56 = 0x00010102464c457f ∧
-  number b 16 2 = 2 ∧ number b 18 2 = 62 ∧ number b 20 4 = 1 ∧ number b 52 2 = 64 ∧
+  number b 16 2 = 2 ∧ number b 18 2 = machine ∧ number b 48 4 = flags ∧ number b 20 4 = 1 ∧ number b 52 2 = 64 ∧
   number b 24 8 = target (placement j rs) j.start ∧
-  (Headers false rs b stripped ∨ Headers true rs b stripped) ∧
-  ∀ c ∈ ScriptFill.padding (outputs rs) (slots rs), number b c.pos c.width = c.val
+  (Headers false rs b stripped machine ∨ Headers true rs b stripped machine) ∧
+  ∀ c ∈ ScriptFill.padding (outputs rs) (slots rs) machine, number b c.pos c.width = c.val
 
-instance (j rs b stripped) : Decidable (Contents j rs b stripped) := by unfold Contents; infer_instance
+instance (j rs b stripped machine flags) : Decidable (Contents j rs b stripped machine flags) := by unfold Contents; infer_instance
 
-def audit (xs : List Spec) (j : Job) (b : ByteArray) (stripped : Bool) : ResultOf Unit := do
+def audit (xs : List Spec) (j : Job) (b : ByteArray) (stripped : Bool)
+    (machine := 62) (flags := 0) : ResultOf Unit := do
   need (Stripped.bounded b) "invalid overlay program table"
   let rs ← arrange xs j (some b)
-  need (decide (Contents j rs b stripped)) "invalid overlay load map or directory"
+  need (decide (Contents j rs b stripped machine flags)) "invalid overlay load map or directory"
   need (validateAt j.source (placement j rs) b) "invalid overlay payload or relocation"
 
 end LinkReference.Overlay
