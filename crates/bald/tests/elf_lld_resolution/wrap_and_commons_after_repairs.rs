@@ -112,3 +112,20 @@ fn lld_lto_excluded_member_stays_unexported_despite_an_anonymous_version_script_
     assert_eq!(bald.as_deref(), Ok(""), "bald link");
     assert_eq!(dynamic_names(&dir.join("bald.out"), "g2"), Vec::<String>::new(), "--exclude-libs hides g2");
 }
+
+/// Links with 8,192 archive members load them on another path, which forgot
+/// the symbols `--exclude-libs` hid in the bitcode members.
+#[test]
+fn lto_excluded_member_of_a_large_archive_stays_unexported() {
+    let Some(dir) = ScratchDir::with_tools(&["clang", "llvm-ar", "llvm-readelf"]) else { return };
+    compile(&dir, "a", "int g2(void) { return 2; }\n", &["-flto"]);
+    compile(&dir, "unused", "int unused(void) { return 3; }\n", &[]);
+    compile(&dir, "main", "int g2(void);\nint main(void) { return g2() - 2; }\n", &[]);
+    std::fs::write(dir.join("members"), "unused.o\n".repeat(8_192)).unwrap();
+    Command::new("llvm-ar").current_dir(&dir).args(["qcs", "liba.a", "a.o", "@members"]).checked_output();
+    let args = ["-flto", "main.o", "liba.a", "-Wl,--exclude-libs=ALL", "-Wl,-E"];
+    for (linker, out) in [(reference_lld_path(Flavor::LdLld), "ref.out"), (bald_as(&dir, "ld.lld"), "bald.out")] {
+        assert_eq!(link_and_run(&dir, &linker, &args, out).as_deref(), Ok(""), "{out}");
+        assert_eq!(dynamic_names(&dir.join(out), "g2"), Vec::<String>::new(), "--exclude-libs hides g2 in {out}");
+    }
+}

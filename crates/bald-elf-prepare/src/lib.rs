@@ -547,6 +547,7 @@ pub fn prepare_link_expanded<'link>(
             timer,
             raw,
             lto,
+            excluded_lto_symbols,
             layout_prepopulate,
         )?
     } else {
