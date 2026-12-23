@@ -25,8 +25,8 @@ use source::{DELAYED, LIBRARIES};
 
 const GNU_FLAGS: &[&str] = &["--gc-sections", "--strip-all", "--disable-dynamicbase"];
 const FLAGS: &[&str] = &["/debug:full", "/opt:ref", "/guard:cf", "/merge:.pdata=.rdata", "/dynamicbase:no"];
-/// ARM64 images may not be fixed.
-const ARM64_FLAGS: &[&str] = FLAGS.split_last().unwrap().1;
+/// ARM64 images may not be fixed. Nothing runs them here, so they may be DLLs.
+const ARM64_FLAGS: &[&str] = &["/debug:full", "/opt:ref", "/guard:cf", "/merge:.pdata=.rdata", "/dll"];
 
 struct Target {
     name: &'static str,
@@ -297,11 +297,12 @@ impl Format for Pe {
             run.outputs.push("prog.exe".into());
             return run;
         }
-        let debug = spec.flags(FLAGS).contains(&"/debug:full");
+        let flags = spec.flags(self.link_flags());
+        let debug = flags.contains(&"/debug:full");
         command
             .args(["/incremental", "/entry:entry"])
             .args(["/subsystem:console", "/nodefaultlib"])
-            .args(spec.flags(FLAGS))
+            .args(flags)
             .path_arg("/out", &out.join("prog.exe"));
         if debug {
             command.path_arg("/pdb", &out.join("prog.pdb")).arg("/pdbaltpath:prog.pdb");
@@ -323,6 +324,10 @@ impl Format for Pe {
         if debug {
             run.outputs.push("prog.pdb".into());
         }
+        // The import library of an image with exports.
+        if out.join("prog.lib").exists() {
+            run.outputs.push("prog.lib".into());
+        }
         run
     }
 
@@ -334,6 +339,9 @@ impl Format for Pe {
         diverged: bool,
         _spec: &Spec,
     ) -> Result<Same, String> {
+        if live.extension().is_some_and(|e| e == "lib") {
+            return bytes_equal(live, scratch).map(|()| Same::Bytes);
+        }
         let bytes = if live.extension().is_some_and(|e| e == "pdb") {
             pdb_equal(live, scratch)
         } else {

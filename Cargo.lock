@@ -16233,6 +16233,7 @@ dependencies = [
  "bald-par",
  "bald-pdb-globals",
  "bald-pdb-incremental-edits",
+ "bald-pdb-incremental-frames",
  "bald-pdb-incremental-fresh",
  "bald-pdb-incremental-linker",
  "bald-pdb-incremental-servers",
@@ -16266,6 +16267,17 @@ dependencies = [
  "hashbrown 0.15.5",
  "rustc-hash",
  "twox-hash",
+]
+
+[[package]]
+name = "bald-pdb-incremental-frames"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-binary-read",
+ "bald-codeview-types",
+ "bald-pdb-model",
+ "rustc-hash",
 ]
 
 [[package]]
