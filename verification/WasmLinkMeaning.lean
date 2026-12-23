@@ -240,8 +240,8 @@ def Link.referent (l : Link) (f i : Nat) : Result Referent := do
   let name := l.options.means s.name
   let missing : Result Referent :=
     if isMade s.kind name then .ok (.thing (.made name) 0)
-    -- One strong reference makes the weak ones count as strong too.
-    else match if Symbol.weak s then l.wanted[s.name]? else some (f, i) with
+    -- One strong reference makes the weak ones count as strong too. So does `--wrap`.
+    else match if Symbol.weak s && name == s.name then l.wanted[s.name]? else some (f, i) with
     | none => .ok .null
     | some r => do
       let o ← must l.files[r.1]? "no such file"
@@ -357,7 +357,9 @@ def Link.claim (l : Link) (im : Image) (f here : Nat) (fx : Fixup) : Result Clai
       | .thing t offset => .ok (.pointer t offset)
       | .number a => .ok (.fixedPointer a)
       | .null => .ok (.fixedPointer 0)
-      | .trap _ => .error "address of a function with two types"
+      | .trap _ =>
+        require (Symbol.weak s) "address of a function with two types"
+        .ok (.fixedPointer 0)
   | .table, .symbol i => named i .table
   | .tag, .symbol i => named i .tag
   | .slot, .symbol i => pointer i .func 0

@@ -173,7 +173,8 @@ def value? (s : Settings) (name : String) : Option (String → Result Settings) 
   | "table-base" => size fun n => {s with tableBase := n}
   | "initial-memory" => size fun n => {s with initialMemory := some n}
   | "initial-heap" => size fun n => {s with initialHeap := n}
-  | "max-memory" => size fun n => {s with maxMemory := some n}
+  -- As in wasm-ld, 0 means no maximum.
+  | "max-memory" => size fun n => {s with maxMemory := if n = 0 then none else some n}
   | "page-size" => some fun v => if v == "65536" then .ok s else .error "custom page sizes are not supported"
   | "keep-section" => some fun v => .ok {s with keepSections := s.keepSections ++ [named v]}
   | "features" => some fun v => .ok {s with features := some (commas (named v))}
@@ -188,8 +189,8 @@ def joined? (s : Settings) (name value : String) : Option (Result Settings) :=
   match name with
   | "export-memory" => some (.ok {s with exportMemory := some (named value)})
   | "import-memory" => some (match value.splitOn "," with
-    | [module, name] => .ok {s with importMemory := some (named module, named name)}
-    | _ => .error "--import-memory needs a module and a name")
+    | module :: name :: rest => .ok {s with importMemory := some (named module, named (",".intercalate (name :: rest)))}
+    | _ => .ok {s with importMemory := some ("env", named value)})
   | "build-id" => some (match value with
     | "none" => .ok {s with buildId := none}
     | "fast" => .ok {s with buildId := some .hash}
