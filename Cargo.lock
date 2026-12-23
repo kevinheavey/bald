@@ -3866,6 +3866,7 @@ dependencies = [
 name = "bald-elf-replace-complete"
 version = "1.0.0"
 dependencies = [
+ "bald-args-elf",
  "bald-elf-replace",
  "bald-elf-replace-admit",
  "bald-elf-replace-budget",
@@ -4141,6 +4142,7 @@ dependencies = [
 name = "bald-elf-replace-imports"
 version = "1.0.0"
 dependencies = [
+ "bald-args-elf",
  "bald-binary-read",
  "bald-elf-replace",
  "bald-elf-replace-drops",

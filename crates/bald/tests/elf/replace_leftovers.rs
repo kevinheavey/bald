@@ -326,3 +326,28 @@ fn debug_information_of_a_dropped_copy_describes_the_kept_one() {
         told("readelf", &["-wi"], image).matches(&starts).count()
     });
 }
+
+/// With `--no-undefined-version`, LLD's default, the link fails once
+/// nothing defines a name the version script spells out.
+#[test]
+fn an_edit_that_drops_a_name_the_version_script_lists_fails() {
+    let scripts = [
+        ("{ global: f; listed; local: *; };", "int f(int x) { return x; }", "int listed(void) { return 1; }"),
+        (
+            "{ global: f; extern \"C++\" { \"listed(int)\"; }; local: *; };",
+            "int f(int x) { return x; }",
+            "int listed(void) __asm__(\"_Z6listedi\"); int listed(void) { return 1; }",
+        ),
+    ];
+    for (text, f, listed) in scripts {
+        let script = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(script.path(), text).unwrap();
+        let script = format!("-Wl,--no-undefined-version,--version-script={}", script.path().display());
+        let whole = format!("{f} {listed}");
+        let edits = [("f.c", f), ("f.c", &whole)];
+        compare((&["-O1", "-fPIC"], &["-shared", &script]), &[("f.c", &whole)], &edits, |_, output| {
+            String::from_utf8_lossy(&output.stderr).contains("symbol not defined")
+                || String::from_utf8_lossy(&output.stderr).contains("undefined version")
+        });
+    }
+}
