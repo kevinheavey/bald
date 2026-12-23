@@ -2,7 +2,7 @@
 # Run the checks AGENTS.md requires before every commit, and optionally some
 # tests, stopping at the first failure:
 #
-#   scripts/check-before-commit.sh                         # the checks and clippy
+#   scripts/check-before-commit.sh                         # the checks, clippy and the Kani proofs' types
 #   scripts/check-before-commit.sh --test elf_options_output -p bald-args
 #   scripts/check-before-commit.sh --quick                 # the checks alone
 #
@@ -11,8 +11,9 @@
 # tests. Both repeat. Clippy fails on any warning, as AGENTS.md requires.
 #
 # Run it again after rebasing onto a newer main: two changes that each pass
-# can together put a crate over its size limit. --quick leaves out clippy, for
-# a rebase over changes that do not touch what the full run covered.
+# can together put a crate over its size limit. --quick leaves out clippy
+# and the Kani proofs, for a rebase over changes that do not touch what the full
+# run covered.
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
@@ -24,7 +25,7 @@ while (($#)); do
     --test) tests+=("$2"); shift 2 ;;
     -p) packages+=(-p "$2"); shift 2 ;;
     --quick) quick=true; shift ;;
-    -h | --help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "check-before-commit: unknown argument $1 (see --help)" >&2; exit 2 ;;
     esac
 done
@@ -70,6 +71,9 @@ if ! $quick; then
         grep -E '^(warning|error)' -A8 <<<"$clippy" | head -80 >&2
         fail "clippy"
     fi
+    # Clippy does not see cfg(kani).
+    echo "check-before-commit: check-kani-compile"
+    python3 scripts/check-kani-compile.py || fail "check-kani-compile"
 fi
 
 for test in ${tests[@]+"${tests[@]}"}; do
