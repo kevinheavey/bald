@@ -280,3 +280,24 @@ fn lto_object_debug_map_date_is_the_written_files() {
         std::thread::sleep(std::time::Duration::from_millis(1100));
     }
 }
+
+/// Without `-object_path_lto` no file holds the LTO object. Its debug-map
+/// path was `<lto:0>` in the directory the link ran in, so the output named
+/// that directory and changed with it.
+#[test]
+fn lto_debug_maps_do_not_name_the_working_directory() {
+    let Some(t) = crate::support::lld_pairs() else { return };
+    let object = t.cc("arm64", "int api(void) { return 1; }\n", &["-g", "-O1", "-flto"], "c");
+    let out = t.path("lto.dylib");
+    let output = std::process::Command::new(bald_test_support_base::bald_executable())
+        .args(["--no-fork", "-dylib", "-arch", "arm64", "-platform_version", "macos", "13.0", "13.0", "-o"])
+        .args([&out, &object])
+        .env("BALD_CACHE", "0")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let image = Image::read(&out);
+    let paths: Vec<String> =
+        (image.stabs().into_iter()).filter(|stab| stab.n_type == N_OSO).map(|stab| stab.name).collect();
+    assert_eq!(paths, ["/tmp/lto.tmp"], "{:?}", image.stabs());
+}

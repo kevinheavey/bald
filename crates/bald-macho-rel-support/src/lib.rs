@@ -136,7 +136,7 @@ pub fn append_debug_map(
         // ld64 uses to detect a stale object; 0 disables that check, which is
         // what keeps the output reproducible.
         let oso =
-            oso_paths.resolve(&obj.name).with_context(|| format!("cannot resolve debug object path {}", obj.name))?;
+            oso_paths.resolve_object(obj).with_context(|| format!("cannot resolve debug object path {}", obj.name))?;
         syms.push(stab::<1>(N_OSO, strtab.intern(&oso)?, obj.cpusubtype as u8, oso_paths.timestamp(&obj.name, obj)?));
 
         // One entry per defined symbol, mapping it to where it landed. A

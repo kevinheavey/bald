@@ -82,6 +82,15 @@ impl OsoPathResolver {
         Ok(metadata.modified()?.duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs())
     }
 
+    /// The `N_OSO` path of `object`. An LTO object that no file keeps
+    /// (`<lto:0>`) gets ld64.lld's fixed name, not one in this directory.
+    pub fn resolve_object(&mut self, object: &MachoObject<'_>) -> std::io::Result<Vec<u8>> {
+        if object.lto_generated && object.name.starts_with("<lto:") {
+            return Ok(b"/tmp/lto.tmp".to_vec());
+        }
+        self.resolve(&object.name)
+    }
+
     pub fn resolve(&mut self, name: &str) -> std::io::Result<Vec<u8>> {
         self.resolve_with(name, std::env::current_dir)
     }
