@@ -10086,7 +10086,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-segments"
-version = "9.0.0"
+version = "9.1.0"
 dependencies = [
  "anyhow",
  "bald-address-domains",
@@ -15915,7 +15915,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-reloc-order"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-bucket-sort",
@@ -25173,7 +25173,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-binary"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -25188,7 +25188,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-code-relocs"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-const-expr",
@@ -25199,7 +25199,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-compress"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -25212,7 +25212,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-const-expr"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",
@@ -25224,7 +25224,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-data-order"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "bald-wasm-binary",
  "hashbrown 0.15.5",
@@ -25232,7 +25232,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-definitions"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "bald-rayon",
  "bald-test-support-par",
@@ -25243,7 +25243,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-dso"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",
@@ -25471,7 +25471,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-global-order"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "bald-graph-components",
@@ -25604,7 +25604,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-import-identities"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "bald-wasm-binary",
  "bald-wasm-values",
@@ -25764,7 +25764,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-index-sections"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-binary-write",
  "bald-wasm-binary",
@@ -25775,7 +25775,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-input-relocs"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-binary",
@@ -25808,7 +25808,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-instructions"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-test-support-wasm-instructions",
@@ -25995,7 +25995,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-object"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "bald-par",
@@ -26227,7 +26227,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-rec-types"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",
@@ -26370,7 +26370,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-replace-selection"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-input-name",
  "bald-wasm-object",
@@ -26577,7 +26577,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-stubs"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-wasm-object",
  "bald-wasm-values",
@@ -26609,7 +26609,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-types"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",
@@ -26640,7 +26640,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-value-types"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",
@@ -26650,7 +26650,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-values"
-version = "7.1.0"
+version = "8.0.0"
 dependencies = [
  "bald-par",
  "bald-ragged-table",

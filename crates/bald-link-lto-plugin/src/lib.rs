@@ -179,7 +179,8 @@ fn load_plugin<'link>(
     }
     if config.lld && !gcc {
         // A SECTIONS script places LTO code as it would native code (LLD #64573); explicit options still win.
-        let split = if config.script { "=0" } else { "" };
+        // A partial link has no addresses to get wrong, and leaves its sections for the final link to choose from.
+        let split = if config.script && !config.kind.is_relocatable() { "=0" } else { "" };
         options.splice(0..0, ["-function-sections", "-data-sections"].map(|option| format!("{option}{split}")));
         options.push(Control::SectionPolicy.to_string());
     }

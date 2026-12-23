@@ -295,6 +295,10 @@ def execute(command, where, env=None, timeout=60):
         raise AssertionError(f"timed out after {timeout} s: {shlex.join(map(str, command))}") from None
 
 
+# How the error of a program that did not end begins.
+STUCK = "timed out after 60 s: wine"
+
+
 def run_windows(command, where, env):
     """Run under Wine. QEMU, which emulates ARM64, crashes in about one of ten runs
     of a program with many threads, so then try again. This hides no wrong link that a
@@ -464,6 +468,8 @@ def check(case, root, linkers, wine, libraries):
             seen[linker] = output
         except AssertionError as error:
             failures.append(f"{linker}: {error}")
+            if case.arm64 and STUCK in str(error):
+                break  # The other linkers' programs would wait too, and main tries again.
     if len(set(seen.values())) > 1:
         failures.append(f"the outputs differ: {seen}")
     if failures:
@@ -537,8 +543,19 @@ def main():
             for env in wines.values():
                 env["LC_ALL"] = "C.UTF-8"
             jobs = [(c.name, pool.submit(check, c, root, linkers, wines[c.arm64], libraries)) for c in work]
-            for name, job in jobs:
-                if error := job.exception():
+            errors = {name: error for name, job in jobs if (error := job.exception())}
+            # QEMU can deadlock while a service of the ARM64 Wine starts, and then every program
+            # there hangs. Try those in another Wine. One that hangs by itself does so again.
+            stuck = [c for c in work if c.arm64 and STUCK in str(errors.get(c.name))]
+            if stuck:
+                print(f"trying {len(stuck)} ARM64 programs again that timed out", flush=True)
+                again = started.enter_context(arm64_windows.running(Path(temporary, "wine-again"), True))
+                again["LC_ALL"] = "C.UTF-8"
+                (root / "again").mkdir()
+                jobs = [(c.name, pool.submit(check, c, root / "again", linkers, again, libraries)) for c in stuck]
+                errors |= {name: job.exception() for name, job in jobs}
+            for name, error in errors.items():
+                if error:
                     failed += 1
                     print(f"FAILED {name}: {error}", flush=True)
         if failed:
