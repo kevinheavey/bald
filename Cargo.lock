@@ -10287,6 +10287,7 @@ dependencies = [
  "bald-aarch64-auth-relr",
  "bald-aarch64-errata-types",
  "bald-aarch64-memtag",
+ "bald-args-diagnostics",
  "bald-args-elf",
  "bald-arm-attributes",
  "bald-binary-read",
