@@ -1629,7 +1629,8 @@ See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
   link of code that uses them for data or GOT slots leaves no room for patches
   after its unwind records, dynamic relocations and GOT.
 - **Short branches between sections.** Nothing extends a `tbz` (±32 KiB),
-  `cbz` or `b.cond` (±1 MiB). An incremental link whose code uses one for
+  `cbz` or `b.cond` (±1 MiB), nor the short branches of the other
+  architectures. An incremental link whose code uses one for
   another section, or tiny-model references, gives its `.text` sections no
   slots to grow in once they could put a target out of reach.
 - **GOT relaxation** (as lld and mold): `adrp`/`ldr` GOT loads of a defined,
