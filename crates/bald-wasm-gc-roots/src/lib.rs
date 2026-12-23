@@ -3,7 +3,7 @@ use anyhow::{Result, bail, ensure};
 use bald_input_archive::display_name as member;
 use bald_wasm_binary::binary::{blob, name, section, uint};
 use bald_wasm_object::object::Object;
-use hashbrown::HashMap;
+use hashbrown::{HashMap, HashSet};
 use std::collections::{BTreeMap, BTreeSet};
 
 use bald_wasm_binary::Ref;
@@ -353,6 +353,9 @@ pub fn prepare<'ctx, 'a>(
         wrapped_entry = defs.get(key.as_str()).copied().filter(|&r| defined(r));
     }
     let mut export_errors = Vec::new();
+    // Built at the first missing export: the requested exports, and whether
+    // each undefined name has only weak references to a function.
+    let mut missing: Option<(HashSet<&str>, HashMap<&str, bool>)> = None;
     for name in roots {
         if name == "__wasm_call_dtors"
             && !opts.exports.contains(&name)
@@ -373,9 +376,18 @@ pub fn prepare<'ctx, 'a>(
             if shared(&name) {
                 continue;
             }
+            let (requested, weak_functions) = missing.get_or_insert_with(|| {
+                let mut weak_functions = HashMap::new();
+                for (o, _) in objects.iter().zip(&active).filter(|(_, active)| **active) {
+                    for s in o.symbols.iter().filter(|s| s.undefined()) {
+                        *weak_functions.entry(s.name).or_insert(true) &= s.kind == 0 && s.weak();
+                    }
+                }
+                (opts.exports.iter().map(String::as_str).collect(), weak_functions)
+            });
             // The other roots are stub-library dependencies, which wasm-ld
             // requires whatever the unresolved-symbol policy.
-            if !(opts.module.entry.as_deref() == Some(name.as_str()) || opts.exports.contains(&name)) {
+            if !(opts.module.entry.as_deref() == Some(name.as_str()) || requested.contains(name.as_str())) {
                 return Err(bald_error::resolution(format!(
                     "undefined symbol: {name}. Required by a stub library symbol"
                 )));
@@ -383,18 +395,10 @@ pub fn prepare<'ctx, 'a>(
             let entry = opts.module.entry.as_deref() == Some(name.as_str()) && !entry_exported;
             // wasm-ld 18 defines a weak undefined function in a final non-PIC
             // link as a hidden stub, which --export finds but cannot export.
-            let mut references = objects
-                .iter()
-                .zip(&active)
-                .filter(|(_, active)| **active)
-                .flat_map(|(o, _)| &o.symbols)
-                .filter(|s| s.undefined() && s.name == name)
-                .peekable();
             if !entry
                 && !opts.pic()
                 && !opts.relocatable()
-                && references.peek().is_some()
-                && references.all(|s| s.kind == 0 && s.weak())
+                && weak_functions.get(name.as_str()) == Some(&true)
                 // Weak only as a call to a lazy function --wrap left unwrapped.
                 && !name.strip_prefix("__real_").is_some_and(|w| opts.wrap.contains(w) && !defs.contains_key(w))
             {
