@@ -133,12 +133,7 @@ impl Strings {
         }
         for &(oi, di) in data {
             let d = &objects[oi].data[di];
-            if objects[oi].data_strings[di]
-                && d.alignment() == 0
-                && !d.tls
-                && d.relocs.is_empty()
-                && !d.bytes.is_empty()
-            {
+            if objects[oi].mergeable(di) {
                 ensure!(d.bytes.last() == Some(&0), "unterminated mergeable string in {}", member(&objects[oi].name));
                 let name = crate::segments::name(objects[oi].data_names[di], false, opts.module.merge_data_segments);
                 groups.entry(name).or_default().push(((oi, di), d.bytes));

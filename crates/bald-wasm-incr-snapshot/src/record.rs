@@ -194,9 +194,14 @@ fn replace_symbols(
             Some(Function { name: s.name.to_owned(), local: s.local(), weak: s.weak(), body })
         })
         .collect();
+    // An absolute symbol belongs to no segment, whatever its index says.
+    let spot = |s: &bald_wasm_object::object::Symbol<'_>| match s.absolute() {
+        true => Spot::Fixed,
+        false => data(s.index as usize),
+    };
     let placed_data = defined(1)
         .filter_map(|s| {
-            let Spot::Address(at) = data(s.index as usize) else {
+            let Spot::Address(at) = spot(s) else {
                 return None;
             };
             let read_only = object.data_names.get(s.index as usize).is_some_and(|name| name.starts_with(".rodata"));
@@ -214,7 +219,7 @@ fn replace_symbols(
     let member = object.name.ends_with(')');
     let unplaced = |s: &&bald_wasm_object::object::Symbol<'_>| match s.kind {
         0 => (s.index as usize).checked_sub(object.imports.len()).is_none_or(|ci| body(ci).is_none()),
-        _ => !matches!(data(s.index as usize), Spot::Address(_)),
+        _ => !matches!(spot(s), Spot::Address(_)),
     };
     let left_out = (defined(0).chain(defined(1))).filter(|s| !s.local()).filter(unplaced).map(|s| s.name.to_owned());
     // A member's are kept (as `bound`) only where another input refers to

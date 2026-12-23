@@ -32,6 +32,7 @@ pub fn bindings(
     archives: &dyn Inputs<'_>,
 ) -> Result<(Vec<bald_wasm_replace_state::Witness>, HashSet<String>), String> {
     exported(all, named, state, replaced, inputs)?;
+    referenced(named, state, replaced, inputs)?;
     if let Some(exports) = dynamic {
         exported_dynamic(exports, state, replaced, inputs)?;
     }
@@ -298,6 +299,45 @@ fn exported(
     }
 }
 
+/// `--export` accepts a name the link only refers to, as a missing weak
+/// function's, and is an error for one it has not heard of: whether the edit
+/// neither adds nor drops a reference to such a name (of those `named`).
+fn referenced(named: &[&str], state: &State, replaced: &HashSet<&str>, inputs: &[&Object<'_>]) -> Result<(), String> {
+    if named.is_empty() {
+        return Ok(());
+    }
+    let (old, unchanged): (Vec<_>, Vec<_>) = state.objects.iter().partition(|o| replaced.contains(o.name.as_str()));
+    let after: HashSet<String> = inputs.iter().flat_map(|o| uses(o)).collect();
+    let changed = |name: &&&str| old.iter().any(|o| o.uses.iter().any(|n| n == **name)) != after.contains(**name);
+    let known = |name: &&&str| unchanged.iter().any(|o| strengths(o).any(|(n, _)| n == **name));
+    match named.iter().filter(changed).find(|name| !known(name)) {
+        Some(name) => Err(format!("the command line exports `{name}`, to which the edit adds or drops a reference")),
+        None => Ok(()),
+    }
+}
+
+/// Whether a patch can place `object`'s data.
+pub fn placeable_data(object: &Object<'_>, opts: &bald_wasm_options::Options) -> Result<(), String> {
+    if object.data_passive.iter().any(|&p| p) || object.data.iter().any(|d| d.tls) {
+        return Err(format!("{} has passive or thread-local data", object.name));
+    }
+    plain_data(object, opts)
+}
+
+/// Whether the strings `object` has for merging end in a null, which a full
+/// link requires, and its data symbols lie in its segments: absolute ones
+/// have no segment to place.
+fn plain_data(object: &Object<'_>, opts: &bald_wasm_options::Options) -> Result<(), String> {
+    let unterminated = |di: usize| object.mergeable(di) && object.data[di].bytes.last() != Some(&0);
+    if opts.module.optimize != 0 && (0..object.data.len()).any(unterminated) {
+        return Err(format!("{} has an unterminated string", object.name));
+    }
+    if object.symbols.iter().any(|s| s.kind == 1 && s.absolute()) {
+        return Err(format!("{} has an absolute symbol", object.name));
+    }
+    Ok(())
+}
+
 /// With `--export-dynamic` the link exports every global definition not
 /// hidden: whether the names the `replaced` objects defined that the image
 /// `exports` are those `inputs` define and do not hide.
@@ -358,6 +398,7 @@ pub fn pulls_chunks_alone(
     if !state.ordered.is_empty() && name.ends_with(')') {
         return Err(format!("{name} may change the order of members"));
     }
+    plain_data(object, opts)?;
     let live = |r: &bald_wasm_replace_state::Object| !r.functions.is_empty() || !r.data.is_empty();
     if record.is_some_and(|r| !r.name.ends_with(')') || live(r))
         || !adds_exports(object, opts)

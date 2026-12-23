@@ -816,3 +816,73 @@ fn custom_section(module: &[u8], name: &str) -> Option<Vec<u8>> {
     }
     None
 }
+
+/// A full link refuses a mergeable string without a null, so a re-placing
+/// patch must not write one.
+#[test]
+fn unterminated_strings_are_refused_in_relinks() {
+    if !tools() {
+        return;
+    }
+    let source = |bytes: &str| {
+        format!(
+            ".section .text.val,\"\",@\n.export_name val, val\n.globl val\n.type val,@function\nval:\n\
+             .functype val () -> (i32)\ni32.const 0\ni32.load8_u s\nend_function\n\
+             .section .rodata.s,\"S\",@\ns:\n{bytes}.size s, 3\n"
+        )
+    };
+    let (before, after) = (source(".asciz \"ab\"\n"), source(".ascii \"cde\"\n"));
+    assert!(!edit(&[], &[], &["--no-entry", "a.rcgu.o"], &before, &after));
+    // The same in an archive member the edit loads.
+    let member = after.replace("export_name val, val", "globl val").replace("val", "get");
+    let member = [("member", member.as_str()), ("start", "int start(void) { return 1; }")];
+    let args = ["--no-entry", "a.rcgu.o", "start.o", "lib.a"];
+    let (before, after) = (format!("{VAL} {{ return 1; }}"), format!("int get(void);\n{VAL} {{ return get(); }}"));
+    assert!(!edit(&member, &["rcs lib.a member.o"], &args, &before, &after));
+}
+
+/// `--export` accepts a name the inputs only refer to, but not one they have
+/// never heard of: dropping the last reference is an error in a full link.
+#[test]
+fn exports_of_names_nothing_mentions_are_refused_in_relinks() {
+    if !tools() {
+        return;
+    }
+    let refers = format!("extern int gone(void) __attribute__((weak));\n{VAL} {{ return gone ? gone() : 7; }}");
+    let drops = format!("{VAL} {{ return 7; }}");
+    let args = ["--no-entry", "--export=gone", "a.rcgu.o"];
+    assert!(!edit(&[], &[], &args, &refers, &drops));
+}
+
+/// An absolute symbol's address is its value. A re-placing patch added the
+/// address of its object's first data segment, which the symbol's unused
+/// index names; an object without data panicked while the link recorded it.
+#[test]
+fn absolute_symbols_keep_their_values() {
+    if !tools() {
+        return;
+    }
+    // `fixed` at 0x1000, after `v` in `.data.v` or alone; LLVM's assembler
+    // makes no absolute symbols.
+    let absolute = b"\x01\x80\x04\x05fixed\0\x80\x20\0";
+    let with_data = [
+        &b"\0asm\x01\0\0\0\x02\x18\x01\x03env\x0f__linear_memory\x02\0\0"[..],
+        b"\x0b\x0a\x01\0\x41\0\x0b\x04\x01\x02\x03\x04\0\x2d\x07linking\x02",
+        b"\x05\x0b\x01\x07.data.v\x02\0\x08\x15\x02\x01\0\x01v\0\0\x04",
+        absolute,
+    ];
+    let alone = [&b"\0asm\x01\0\0\0\0\x19\x07linking\x02\x08\x0e\x01"[..], absolute];
+    let source = |value: &str| format!("extern char fixed[];\n{VAL} {{ return {value}; }}");
+    for object in [with_data.concat(), alone.concat()] {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        std::fs::write(dir.join("fixed.o"), object).unwrap();
+        for value in ["5", "(int)fixed + 1", "(int)fixed"] {
+            compile(dir, "a.rcgu", &source(value));
+            let out = link(dir, "out.wasm", &["--no-entry", "a.rcgu.o", "fixed.o"]);
+            assert!(out.status.success(), "{value}: {}", String::from_utf8_lossy(&out.stderr));
+            let expected = value.replace("(int)fixed + 1", "4097").replace("(int)fixed", "4096");
+            assert_eq!(run(&dir.join("out.wasm")).trim(), format!("val={expected}"));
+        }
+    }
+}

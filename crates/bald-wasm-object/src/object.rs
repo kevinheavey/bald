@@ -289,6 +289,12 @@ impl<'a> Object<'a> {
         self.symbol_end_rank.map_or((object + 1, self.symbols.len()), |rank| (0, rank * 2))
     }
 
+    /// Whether data segment `di` holds strings a link merges, unless `-O0`.
+    pub fn mergeable(&self, di: usize) -> bool {
+        let data = &self.data[di];
+        self.data_strings[di] && data.alignment() == 0 && !data.tls && data.relocs.is_empty() && !data.bytes.is_empty()
+    }
+
     #[inline]
     pub fn relocs(&self, chunk: &Chunk<'_>) -> Relocs<'_> {
         self.relocations.slice(chunk.relocs.clone())
