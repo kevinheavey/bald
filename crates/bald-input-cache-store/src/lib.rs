@@ -138,7 +138,7 @@ fn build_id_at(cache: CacheCommit<'_>) -> Option<u64> {
 /// (~30 s) after the link, which would silently expire the recorded stat;
 /// there the dirty pages are synced first. Local filesystems stamp mtime at
 /// the write fault, and syncing a multi-GB output there cost seconds per
-/// link for nothing. Then give it a precise timestamp: the kernel's coarse
+/// link for nothing. Then set its mtime (`touch_modified`): the kernel's coarse
 /// write timestamp can otherwise survive a subsequent write within the same
 /// tick. Errors are ignored: a moved mtime just means the fast path re-arms
 /// on the next link.

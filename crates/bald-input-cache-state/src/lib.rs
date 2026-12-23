@@ -971,6 +971,7 @@ pub fn open_for_output<'link>(
         CacheMode::Path(path) => path.clone(),
         CacheMode::Default => bald_default_cache::default_cache_path(output)?,
     };
+    bald_input_cache_io::link_begins();
     // Where a default cache goes (or one named after it, beside the name a
     // build uses for a linked output), first made here.
     bald_default_cache::prepare_cache_directory(&path, output);

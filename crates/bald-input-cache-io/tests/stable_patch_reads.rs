@@ -111,23 +111,55 @@ fn loaded_cache_opens_only_while_its_path_names_it() {
     std::fs::remove_file(&path).unwrap();
 }
 
+/// A process notes when its one link began, so only one test may link.
 #[test]
 #[cfg(target_os = "linux")]
-fn output_stamp_uses_precise_time_and_detects_immediate_overwrite() {
-    let path = std::env::temp_dir().join(format!(
-        "bald-precise-output-{}-{:?}",
-        std::process::id(),
-        std::thread::current().id()
-    ));
-    std::fs::write(&path, b"good").unwrap();
-    let start = std::time::SystemTime::now();
-    touch_modified(&path).unwrap();
-    let stamped = std::fs::metadata(&path).unwrap().modified().unwrap();
-    let end = std::time::SystemTime::now();
-    assert!(stamped >= start && stamped <= end, "stamp must use precise wall time");
-    std::fs::write(&path, b"bad!").unwrap();
-    assert_ne!(std::fs::metadata(&path).unwrap().modified().unwrap(), stamped);
-    std::fs::remove_file(path).unwrap();
+fn output_stamps_are_not_ahead_and_show_later_writes() {
+    output_stamp_is_between_the_inputs_and_what_is_made_next();
+    a_short_links_stamp_shows_an_immediate_overwrite();
+}
+
+/// A stamp of the wall clock is up to a tick ahead of the clock Linux gives
+/// files: what the build's next step made was then older than its input, and
+/// Ninja and Make ran the step again.
+#[cfg(target_os = "linux")]
+fn output_stamp_is_between_the_inputs_and_what_is_made_next() {
+    let dir = tempfile::tempdir().unwrap();
+    let modified = |path: &std::path::Path| std::fs::metadata(path).unwrap().modified().unwrap();
+    for round in 0..200 {
+        let [input, output, next] = ["input", "output", "next"].map(|name| dir.path().join(format!("{name}{round}")));
+        std::fs::write(&input, b"input").unwrap();
+        bald_input_cache_io::link_begins();
+        std::fs::write(&output, b"good").unwrap();
+        // Longer than any two ticks (CONFIG_HZ is at least 100).
+        std::thread::sleep(std::time::Duration::from_millis(21));
+        touch_modified(&output).unwrap();
+        std::fs::write(&next, b"next").unwrap();
+        let stamped = modified(&output);
+        assert!(modified(&input) <= stamped, "round {round}: the output is older than its input");
+        assert!(stamped < modified(&next), "round {round}: the output is not older than what follows it");
+        std::fs::write(&output, b"bad!").unwrap();
+        assert_ne!(modified(&output), stamped, "round {round}: a write after the stamp shows");
+    }
+}
+
+/// A link shorter than a tick still ends no earlier than its inputs, and a
+/// rewrite at once still shows.
+#[cfg(target_os = "linux")]
+fn a_short_links_stamp_shows_an_immediate_overwrite() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("output");
+    for _ in 0..200 {
+        let input = dir.path().join("input");
+        std::fs::write(&input, b"input").unwrap();
+        bald_input_cache_io::link_begins();
+        std::fs::write(&path, b"good").unwrap();
+        touch_modified(&path).unwrap();
+        let stamped = std::fs::metadata(&path).unwrap().modified().unwrap();
+        assert!(std::fs::metadata(&input).unwrap().modified().unwrap() <= stamped, "older than its input");
+        std::fs::write(&path, b"bad!").unwrap();
+        assert_ne!(std::fs::metadata(&path).unwrap().modified().unwrap(), stamped);
+    }
 }
 
 #[cfg(unix)]
