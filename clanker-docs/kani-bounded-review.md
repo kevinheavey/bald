@@ -52,7 +52,7 @@ The last column describes the observation that distinguishes it.
 
 | Case | Fault to reproduce | New distinction |
 | --- | --- | --- |
-| [PE image base](../crates/bald-pe-write-plan/src/image_base.rs) | Halve the PE32 slot range by clearing bit 27. | Exact offset for any 64-bit final hash and start, plus the real hash scan for zero to three ASCII bytes. |
+| PE image base, now the [AutoBase](../verification/aeneas/AutoBase.lean) proof | Halve the PE32 slot range by clearing bit 27. | GNU ld's exact base for a name of any length and any start. |
 | [PE2.direct](../crates/bald-pe-range-thunks/src/proofs.rs) | Force both direct branches to use 16-bit reach. | Independent 16-, 21- and 28-bit routes to a shared island. |
 | X110 | Skip the identity recheck after verifying the digest. | Replacement inode at the same path must survive rollback. |
 | X111 | Allow a second move to replace an armed rollback. | Both name pairs and the first rollback's authority must survive refusal. |
@@ -155,8 +155,6 @@ goal or exhausted unwind bound does not count.
 cargo test --locked -p bald-eh-frame-read -p bald-eh-frame-rewrite
 cargo kani --lib -Z stubbing -p bald-eh-frame-read --harness signed_data_alignment_agrees_in_scan_and_replacement
 cargo kani --lib -Z stubbing -p bald-eh-frame-rewrite --harness conversion_preserves_signed_data_alignment
-cargo kani --lib -Z stubbing -p bald-pe-write-plan --harness automatic_base_matches_every_final_hash
-cargo kani --tests -Z stubbing -p bald-pe-write-plan --harness automatic_bases_fit_their_field_for_any_start
 python3 scripts/kani-mutations.py --exact PE2.direct X92 X93 X97 X99
 python3 scripts/kani-mutations.py --exact X124
 scripts/check-wasm-width-aeneas.sh /path/to/aeneas

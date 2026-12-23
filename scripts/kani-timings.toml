@@ -107,7 +107,6 @@ bald-gc-unwind = 40
 bald-lld-lto-options = 15
 bald-macho-core = 40
 bald-macho-fat = 60
-bald-pe-lto-support = 10
 bald-pe-pseudo-reloc = 45
 bald-pe-write-validate = 50
 bald-section-hints = 50
@@ -121,8 +120,6 @@ bald-elf-replace-reloc-riscv64 = 8
 bald-gc-edges = 8
 bald-layout-bin-chunks = 8
 bald-macho-chain-encoding = 8
-bald-pe-incr-place = 20
-bald-pe-write-types = 8
 
 
 # Hosted runs 49137010382 and 49150304998, mean suite time rounded

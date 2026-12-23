@@ -1,7 +1,4 @@
-use bald_args_parse_a::{
-    State,
-    link_mode::{Route, apply, route},
-};
+use bald_args_plain::link_mode::{Route, apply, route};
 use bald_args_state::ParseState;
 
 pub fn dispatch(s: &mut ParseState<'_>, flag: &str) -> Result<bool, &'static str> {
@@ -15,21 +12,6 @@ pub fn dispatch(s: &mut ParseState<'_>, flag: &str) -> Result<bool, &'static str
     ) else {
         return Ok(false);
     };
-    apply(
-        &mut State {
-            input: &mut s.input,
-            formats: &mut s.script.input_format_events,
-            common: &mut s.common,
-            elf_layout: &mut s.elf_layout,
-            elf_link: &mut s.elf_link,
-            elf_dynamic: &mut s.elf_dynamic,
-            diagnostics: &mut s.diagnostics,
-            macho: &mut s.macho,
-            dylib_versions: &mut Default::default(),
-            pe_gnu: false,
-        },
-        mode,
-        result,
-    )?;
+    apply(false, &mut s.input, &mut s.common, &mut s.elf_layout, &mut s.elf_link, &mut s.macho, mode, result)?;
     Ok(true)
 }

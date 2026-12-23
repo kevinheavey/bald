@@ -14,11 +14,7 @@ mingw_version_components_survive_a_later_subsystem_name = 2
 relocation_conflict_precedes_incompatible_ordering_requests = 2
 
 [bald-pe-incr-gaps]
-"proofs::a_pin_excludes_exactly_its_half_open_gap" = 1
 "proofs::aligned_allocation_accounts_for_padding_growth_and_remainder" = 4
-
-[bald-pe-write-plan]
-"image_base::automatic_base_matches_every_final_hash" = 2
 
 [bald-eh-frame-read]
 "proofs::signed_data_alignment_agrees_in_scan_and_replacement" = 1

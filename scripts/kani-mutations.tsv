@@ -10,7 +10,6 @@ PDB1	pdb-msf-write/write.rs	seventeen_pages_follow_free_ordinals	block_size.get(
 PDB1.small	pdb-msf-write/write.rs	sixteen_pages_follow_free_ordinals	blocks.page(*next);	blocks.page(next.saturating_add(1));	p == page(i)
 PE3	pe-pseudo-reloc	only_reserved_ordinals_authorize_wrapping_fields	binary_search_by_key(&site, |entry| entry.input)	binary_search_by_key(&site, |entry| (entry.input.0, entry.input.1, entry.offset as usize))	result == accepted
 PE3.emit	pe-pseudo-reloc	only_reserved_ordinals_authorize_wrapping_fields	base_relocations.push((input.site_rva, bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW));	base_relocations.push((input.target_rva, bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW));	relocations[1] == (rva, 3)
-PE7	pe-write-plan	earliest_numbered_section	rva - section.rva < section.size	rva - section.rva <= section.size	contains(rows[i])
 RES4	icf-refine	refinement_uses_semantic_identity	classes[left.index()] == classes[right.index()] && left_offset == right_offset	classes[left.index()] == classes[right.index()] || left_offset == right_offset	coarse == p == q
 RES4.inline	icf-types/target_record.rs	refinement_uses_semantic_identity	self.head == other.head && self.value == other.value	self.head == other.head	coarse == left == right
 RES4.pool	icf-types/target_record.rs	separate_wide_slots_compare_the_original_values	context.wide_identity(self.head >> 4)	context.wide_identity(self.head >> 5)	same == (left == right)

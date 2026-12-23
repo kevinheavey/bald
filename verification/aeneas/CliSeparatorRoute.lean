@@ -6,7 +6,7 @@ import CliRoleRefines
 can be the same spelling, in which case the next head remains visible. -/
 open Aeneas Aeneas.Std Result core.iter.traits.iterator IteratorStream
 open Aeneas.Std.alloc.vec CliWords.Extracted CliHead.Extracted CliOperand
-open bald_args_spelling bald_args_parse_a.bald_args_state.operand bald_args_parse_a.link_mode
+open bald_args_spelling bald_args_plain.bald_args_state.operand bald_args_plain.link_mode
 open bald_args_parser (next_option word_role)
 open bald_args_parser.bald_driver_options (Driver)
 

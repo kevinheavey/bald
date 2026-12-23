@@ -174,12 +174,16 @@ fn several(
     }
 }
 
-/// What selecting a member adds to the link, as the state would record it.
-fn record(member: &Object<'_>) -> bald_wasm_replace_state::Object {
+/// What selecting a rebuilt member adds to the link, as the state would
+/// record it. A name only the `old` one defined counts too: a reference the
+/// edit drops may have selected the member by it.
+fn record(member: &Object<'_>, old: &[&bald_wasm_replace_state::Object]) -> bald_wasm_replace_state::Object {
     let (interface, uses, weak_uses) = link_facts(member);
     let (features, disallowed) = bald_wasm_replace_facts::features(member);
     let name = bald_input_name::stable_input_name(&member.name).into_owned();
-    let (dead, producers) = (defined(member).map(|(name, _)| name.to_owned()).collect(), producers(member));
+    let was = old.iter().filter(|o| o.name == name).flat_map(|o| definitions(o));
+    let names: HashSet<&str> = defined(member).map(|(name, _)| name).chain(was).collect();
+    let (dead, producers) = (names.into_iter().map(str::to_owned).collect(), producers(member));
     let facts =
         bald_wasm_replace_state::Object { interface, uses, weak_uses, features, disallowed, ..Default::default() };
     bald_wasm_replace_state::Object { name, dead, producers, ..facts }
@@ -211,7 +215,7 @@ fn lost_requests(
     }
     // A replaced member goes like the others when nothing requests it.
     let (replaced, direct): (Vec<_>, Vec<_>) = inputs.iter().partition(|o| o.name.ends_with(')'));
-    let replaced: Vec<_> = replaced.into_iter().map(record).collect();
+    let replaced: Vec<_> = replaced.into_iter().map(|o| record(o, old)).collect();
     let unchanged: Vec<_> = unchanged.iter().copied().chain(&replaced).collect();
     let gone = selection::holds(&unchanged, &direct, &selection::definers(&unchanged), &lost, archives)?;
     let mut retiring = HashMap::new();

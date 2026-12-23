@@ -64,6 +64,12 @@ structure State where
   dynamicLinker : Bool := true
   warnings : List String := []
 
+/-- GNU ld's behavior where the older reference commands differ. -/
+def defaults : State :=
+  { job := {
+      options := {flavor := some .gnu, archiveMode := .gnu}
+      loading := {output := {relro := true}} } }
+
 def State.link (s : State) (f : Job → Job) : State := {s with job := f s.job}
 def State.options (s : State) (f : LinkOptions → LinkOptions) := s.link fun j => {j with options := f j.options}
 def State.relaxation (s : State) (f : Relaxation → Relaxation) :=
@@ -388,6 +394,13 @@ def shortNullary : List (String × String) :=
    ("-r","relocatable"),("-i","relocatable"),("-q","emit-relocs"),("-M","print-map"),
    ("-w","w"),("-V","V"),("-g","g")]
 
+/-- The name in `NAME=VALUE`, and the value if there is a `=`. -/
+def cut (raw : String) : String × Option String :=
+  let name := String.ofList (raw.toList.takeWhile (· != '='))
+  match raw.toList.dropWhile (· != '=') with
+  | [] => (name,none)
+  | _::value => (name,some (String.ofList value))
+
 /-- A long name can follow one dash, except where GNU ld reads the
 first letter as a short option with an attached argument. -/
 def longName (arg : String) : Option String :=
@@ -395,7 +408,7 @@ def longName (arg : String) : Option String :=
   else if !arg.startsWith "-" || arg.length < 3 then none
   else
     let raw := (arg.drop 1).toString
-    let name := (raw.splitOn "=").headD ""
+    let name := (cut raw).1
     if name.length < 2 || ["o","l"].any (name.startsWith ·) then none
     else if (nullary name).isSome || (valued name).isSome then some raw else none
 
@@ -411,11 +424,11 @@ def parse (s : State) : List String → ResultOf State
     return s.link fun j => {j with inputs := j.inputs ++ rest.map (.literal · s.flags)}
   | arg :: rest => do
     if let some raw := longName arg then
-      let name::value := raw.splitOn "=" | invalid s!"unknown option {arg}"
+      let (name,value) := cut raw
       if name.length < 2 then invalid s!"unknown option {arg}"
-      if !value.isEmpty then
+      if let some value := value then
         let some f := valued name | invalid s!"unknown option {arg}"
-        return ← parse (← apply s name (f · ("=".intercalate value))) rest
+        return ← parse (← apply s name (f · value)) rest
       if (valued name).isSome && !optionalValue.contains name then
         let some f := valued name | invalid s!"unknown option {arg}"
         let value::tail := rest | invalid s!"missing argument to {arg}"

@@ -6,7 +6,7 @@ import CliRouteRefines
 spellings below reach an operand arm without allocating a new name.
 Even an empty value or a suffix that includes '=' is consumed in place. -/
 open Aeneas Aeneas.Std Result core.iter.traits.iterator
-open bald_args_spelling bald_args_parse_a.link_mode
+open bald_args_spelling bald_args_plain.link_mode
 open CliText CliSpelling CliWords.Extracted CliMode CliMode.Extracted CliOperand
 
 namespace CliRoute
