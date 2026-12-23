@@ -620,6 +620,12 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
   thread : ∀ t ∈ v.template, x.layout.template = t.1 ∧
     x.layout.thread = x.machine.threadPointer t.1 t.2.2.1 t.2.2.2 ∧
     x.layout.block = t.1+x.machine.blockBias ∧ t.1 % t.2.2.2 = 0
+  /-- Symbols of a thread-local section count from its place in the template, whose stored part
+  has all initialized ones. -/
+  threadLocal : ∀ i ∈ List.range x.plan.atoms.size, let a := x.plan.atoms[i]!
+    a.data.tls = true → a.data.size ≠ 0 → x.layout.located[(a.file,a.data.index)]? = some x.layout.atoms[i]! ∧
+      ∀ t ∈ v.template, t.1 ≤ x.layout.atoms[i]! ∧
+        x.layout.atoms[i]!+a.data.size ≤ t.1+if a.data.zero then t.2.2.1 else t.2.1
   /-- Address words in the inputs mean the same after loading. Read-only
   storage can only say that a weak name was absent from the link. -/
   words : ∀ f ∈ x.fields.toList, f.rule.pointer x.machine.word = true →
@@ -669,6 +675,8 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
   /-- The loader looks up nothing that is bound inside the file. A copy names the variable
   that the file itself then defines. -/
   lookups : ∀ e ∈ v.entries, e.row = 0 ∨ v.machine.request e.code = some .copy ∨ x.asked.contains e.row = true
+  /-- The loader takes row zero for the file itself. -/
+  numbered : ∀ r ∈ x.tables.rowOf.toList, r.2 ≠ 0
   owners : ∀ g ∈ x.plan.link.source.globals.toList, g.honest x.plan.link.source
   needed : (v.tags.filter (·.1 == 1)).map (fun t => v.string b t.2) =
     x.plan.link.source.libraries.toList.map fun l => some (letters l.soname)
@@ -723,6 +731,7 @@ def Image.audit (x : Image) (b : ByteArray) : Result (PLift (Sound x b)) :=
     let anchors ← need _ "reference"
     let stream ← need _ "unwind record"
     let thread ← need _ "thread pointer"
+    let threadLocal ← need _ "thread-local section"
     let words ← need _ "address"
     let narrow ← need _ "short address"
     let near ← need _ "distance"
@@ -740,6 +749,7 @@ def Image.audit (x : Image) (b : ByteArray) : Result (PLift (Sound x b)) :=
     let attributes ← need _ "symbol attribute"
     let asked := x.asked
     let lookups ← need (∀ e ∈ v.entries, e.row = 0 ∨ v.machine.request e.code = some .copy ∨ asked.contains e.row = true) "symbol lookup"
+    let numbered ← need _ "dynamic symbol number"
     let owners ← need _ "definition"
     let needed ← need _ "library list"
     let hashed ← need _ "hash table"
@@ -754,8 +764,8 @@ def Image.audit (x : Image) (b : ByteArray) : Result (PLift (Sound x b)) :=
     let resolver ← need _ "lazy binding"
     let alone ← need _ "startup relocation"
     return ⟨v,seen,⟨(View.read_sound seen).2,kind.down,start.down,interp.down,apart.down,copied.down,access.down,physical.down,script.down,literal.down,relro.down,sealed.down,fields.down,inside.down,labels.down,
-      anchors.down,stream.down,thread.down,
-      words.down,narrow.down,near.down,slots.down,threads.down,descriptors.down,erratum.down,unwind.down,indexed.down,jumps.down,planned.down,once.down,writable.down,symbols.down,attributes.down,lookups.down,owners.down,
+      anchors.down,stream.down,thread.down,threadLocal.down,
+      words.down,narrow.down,near.down,slots.down,threads.down,descriptors.down,erratum.down,unwind.down,indexed.down,jumps.down,planned.down,once.down,writable.down,symbols.down,attributes.down,lookups.down,numbered.down,owners.down,
       needed.down,hashed.down,directory.down,fun s hs => (View.read_sound seen).1.beside (constant.down s hs),
       fun s hs no => (View.read_sound seen).1.beside (quiet.down s hs no),stubs.down,reach.down,resolver.down,alone.down⟩⟩
 
