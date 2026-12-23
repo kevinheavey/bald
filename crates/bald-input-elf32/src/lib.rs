@@ -51,7 +51,15 @@ use bald_par::Par;
 pub fn needs_transcoding(data: &[u8]) -> bool {
     data.len() > 5
         && data[..4] == ELF_MAGIC
-        && (data[4] == ELFCLASS32 || data[5] == ELFDATA2MSB || bald_input_ppc64_opd::needs_toc_normalization(data))
+        && (data[4] == ELFCLASS32
+            || data[5] == ELFDATA2MSB
+            || names_ppc64(data) && bald_input_ppc64_opd::needs_toc_normalization(data))
+}
+
+/// Whether a little-endian file names PowerPC64 as its machine.
+#[inline]
+fn names_ppc64(data: &[u8]) -> bool {
+    data.len() >= 20 && u16::from_le_bytes([data[18], data[19]]) == bald_elf_types::EM_PPC64
 }
 
 /// Transcode a file `needs_transcoding` accepted into the little-endian

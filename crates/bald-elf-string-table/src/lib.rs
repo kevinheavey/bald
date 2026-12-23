@@ -2,6 +2,7 @@
 //! NUL-terminated name at an offset.
 
 use anyhow::Result;
+use bald_binary_read::nul_strings::{EMPTY_NAMES, nul_bounded};
 use bald_error::implementation::message as msg;
 
 /// The name at `off`, up to its NUL byte or the end of the table. `None`
@@ -20,11 +21,11 @@ pub fn c_str(strtab: &[u8], off: u64) -> Option<&[u8]> {
 /// an empty table, where only the no-name index zero is valid.
 #[inline]
 pub fn validate_elf_string_table<'a>(name: &str, table: &'a [u8], what: &str) -> Result<&'a [u8]> {
-    if table.first() == Some(&0) && table.last() == Some(&0) {
+    if nul_bounded(table) {
         return Ok(table);
     }
     if table.is_empty() {
-        return Ok(b"\0");
+        return Ok(EMPTY_NAMES);
     }
     Err(msg(format!("{name}: {what} must begin and end with a NUL byte")))
 }

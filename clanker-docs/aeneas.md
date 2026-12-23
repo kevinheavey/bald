@@ -108,9 +108,9 @@ more things keep a catalog short:
 
 - One Lean process checks a translation, its observations and its proofs in turn,
   and so loads Aeneas and Mathlib once, which takes about a second. The crate as
-  shipped passes through the same command, so an edit is not rejected for the way
-  that it is checked. The files share private names, so give those of one crate
-  different names. The command reports a proof that uses a module without importing it.
+  shipped passes through the same command first. If that fails, as when two files
+  have a private name in common or a proof picks up a name from a file that it does
+  not import, this crate and its edits get a process for each file, and the log says so.
 - A proof module that imports no translation, directly or through another module,
   is compiled once and not again for each edit. Keep general lemmas in modules
   of their own for this reason.
@@ -404,6 +404,21 @@ The suite replaced 349 Kani harnesses:
   exchange or rename, for arbitrary operations and errors. An operation that a theorem does
   not mention can panic, so the code does not run it. Aeneas ignores destructors, so a native
   test tries all outcomes with the guard that removes the temporary file.
+- [ParseReads](../verification/aeneas/ParseReads.lean): if `object_file` accepts an x86-64 object
+  and the reference does too, both have the same section headers, section names, symbols, symbol
+  names, extended section indices and first global symbol, for any file and any options except
+  LLD's. Bald replaces an alignment that is not a power of two by its lowest set bit, and large
+  COMMON symbols by ordinary ones. The proof covers the checked header
+  ([ParseHeader](../verification/aeneas/ParseHeader.lean)), the casts to ELF records
+  ([ParseTables](../verification/aeneas/ParseTables.lean)), the walk over sections
+  ([ParseSections](../verification/aeneas/ParseSections.lean)) and the symbol table
+  ([ParseSymbols](../verification/aeneas/ParseSymbols.lean)). Relocations, COMDAT groups, section
+  classes and hashes stay arbitrary. [What this assumes](lean-linker-roadmap.md#stream-10-rust-equivalence).
+- [CrelRows](../verification/aeneas/CrelRows.lean): if `decode_into` accepts a CREL table, the
+  reference decodes it to the same rows, for any table, and no symbol is above the maximum that
+  it returns. The model of `MaybeUninit` fails on a slot that was not written.
+  [CrelCompact](../verification/aeneas/CrelCompact.lean): the same for `try_decode_compact_into`,
+  whose twelve-byte rows expand to the reference's rows.
 - [ProviderLists](../verification/aeneas/ProviderLists.lean): the archive index lists every
   member that defines a symbol, in archive order, for any members and symbols. The index with
   one provider per symbol accepts exactly distinct IDs inside its domain.
@@ -429,6 +444,24 @@ The suite replaced 349 Kani harnesses:
 - [MovFallback](../verification/aeneas/MovFallback.lean): an x86-64 `mov` through the GOT that
   may be out of reach becomes exactly a `lea` or is given back unchanged, and skipping
   that slow path changes nothing. It covers the forms without an assembler's promise.
+- [ApplySection](../verification/aeneas/ApplySection.lean): the loop over the relocations of an
+  x86-64 section writes what the reference's `Image.body` writes for the same fields. This holds for
+  any number of relocations and any symbols, ordinary or in merged sections, in both shapes of
+  the loop. [ApplyImage](../verification/aeneas/ApplyImage.lean) derives the conditions from the
+  linker's tables for a static executable. The parts can be used alone:
+  - [ApplyRule](../verification/aeneas/ApplyRule.lean): one field of every relocation type in
+    the reference's `X86.rule`, from the values that the applier looks up.
+  - [ApplyTls](../verification/aeneas/ApplyTls.lean), `ApplyTlsWritten`, `ApplyTlsModule`,
+    `ApplyTlsSlot` and [ApplyGot](../verification/aeneas/ApplyGot.lean): the instructions
+    that a thread-local or GOT access becomes are those of the reference's `Lower`.
+  - [ApplyMerged](../verification/aeneas/ApplyMerged.lean): what the loop does with a merged
+    symbol, an erased relocation, a flipped branch and a call that its predecessor covers.
+  - [ApplyRun](../verification/aeneas/ApplyRun.lean): the loop, given what each turn stores.
+
+  The tables are arbitrary foreign functions, so theorems about slots assume what a lookup returns.
+  The reference has no form for the x32 rewrites and none for the instructions of codes 47, 48 and 51.
+  Not translated: the split into Rayon parts (`parts.rs`), `relas_scratch`, the caches behind
+  `Lookups`, what replaces a discarded symbol, and the loop for other architectures.
 - [Got32Write](../verification/aeneas/Got32Write.lean): the bytes of every rewritten i386 GOT32X
   instruction, at any offset of any section. A direct branch reaches its target wherever the
   image is loaded, and an instruction that keeps its slot addresses the slot.
@@ -961,6 +994,10 @@ job, add its shards to the matrix in [aeneas.yml](../.github/workflows/aeneas.ym
   for any of them.
 - `opaque` names items of the crate itself whose bodies stay out of the translation, for
   `[models]` or `functions` to define.
+- `arbitrary = true` does this for every foreign type and function without a model, instead of a
+  list. Use it for a large function of which a theorem describes only some results: a proof that
+  [reads the run backwards](../verification/aeneas/ParseRun.lean) never has to look at the others.
+- `[NAME.models]` replaces shared models for one entry. The value `"arbitrary"` removes one.
 - A mutation can edit another crate with `crate:path` in its `file` column.
 
 [LinkBytes](../verification/aeneas/LinkBytes.lean) relates Rust's byte vectors to
@@ -2042,6 +2079,36 @@ files without a linker script. They are not joined into the claim yet.
 `dynamic_links` and `relations` choose `sh_link`, `sh_info` and `sh_entsize`, which loaders ignore. The proofs
 only assume that they return. The records are `repr(C)`, and the models of `ehdr_bytes`, `phdr_bytes`
 and `shdr_bytes` state their layout. Rust tests compare it.
+
+### The ELF driver
+
+The driver of a fresh link does not run the [stages](link-reference.md#the-stages-of-bald) one after the other. It can mark
+live sections while it binds names and scan relocations while it places sections. It lays the image out again until
+sizes settle, and several threads write the file. It also has a route with one worker pool and one with two.
+These modules prove that every route gives what the stages give in their order:
+
+- [LinkSchedule](../verification/LinkSchedule.lean): a program as a table of words of calls, and all its executions, with any
+  interleaving of parallel work. If each word keeps the contract of its function, no call starts before the calls
+  that it needs.
+- [LinkRoutes](../verification/LinkRoutes.lean): the Rust functions that do the work (`Calls`), what each needs, and the
+  stages that they make up (`Stage`). `result` proves that a run of the driver returns what `Stage.link` returns, and
+  fails only if that fails or a call outside of the stages does. `possible` proves that each value a call takes exists by then.
+- [LinkRoutesMir](../verification/LinkRoutesMir.lean): the words and the contract of each function. `starts` and `driver`
+  apply the theorems to them. `exits` lists where the driver leaves the covered links.
+- [DriverPaths](../verification/aeneas/control/DriverPaths.lean): checks that these are the words of the compiled code, and that the
+  list of exits is complete. [DriverGraph](../verification/aeneas/control/DriverGraph.lean) reads them from the control flow.
+- [BaldDriver](../verification/aeneas/BaldDriver.lean): the same functions as `BaldStage.Stages`, so the join applies to the driver.
+
+`scripts/check-aeneas.sh --control` runs the check as `driver_routes`.
+
+* The check finds a site by the name of the called function, a closure by a piece of its source
+  ([driver.manifest](../verification/aeneas/control/driver.manifest)), and a result by following it to the test that looks at it.
+  So it has no block numbers or digests, and an edit that only moves code needs no change.
+* If the driver makes its calls in another way, the check prints the words that differ. Change the table if the new order is right.
+  The proofs in `LinkRoutesMir` then say whether it still respects what each call needs.
+* Without arguments, `DriverPaths` checks everything. With arguments, it checks the functions whose names contain one of them.
+* One thread writes the input sections and also the notes that Bald makes itself, which the claims give to the
+  headers. `Content` keeps the two apart.
 
 ## What connects the proofs to Rust
 

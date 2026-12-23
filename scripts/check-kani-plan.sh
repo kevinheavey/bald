@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Check the proof roadmaps, the mutation catalog and change selection.
-# kani.yml's plan job and check-before-commit.sh both run this.
+# kani.yml's audit job and check-before-commit.sh both run this.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 

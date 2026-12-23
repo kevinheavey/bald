@@ -22,6 +22,8 @@ GroupMember	gc-closure	gc-state:src/lib.rs	(next != u32::MAX).then(	(next == u32
 PackedTarget	gc-closure	src/lib.rs	Self(((u64::from(section.file().get()) << 32)	Self(((u64::from(section.file().get()) << 31)	some (some (7,4294967295))	some (some (3,4294967295))	GcExpand	resolved_section
 DenseSlots	gc-closure	gc-pre:src/lib.rs	(bits << (63 - (symbol % 64))) << 1	(bits << (63 - (symbol % 64)))	some ([0,2,3],[7,2147483649,2147483650])	some ([0,2,3],[7,2147483650,2147483651])	DenseRank	renumber_exact
 SweptSections	gc-closure	gc-state:src/lib.rs	if live.get(InputSectionId::new(file, section)) {	if !live.get(InputSectionId::new(file, section)) {	some ((3,2),some [false,true,false,true])	some ((3,1),some [false,false,true,false])	SweepFile	sweep_exact
+SymbolEdges	gc-closure	gc-section-scan:src/lib.rs	} else if index >= obj.first_global {	} else if index > obj.first_global {	some [none,some 3,some 70000,some 2147483651,none]	some [none,some 3,some 70000,some 3,none]	SymbolEdge	edge_exact
+KeptNames	section-class	src/lib.rs	(!lld && dotted(name, b".fini_array"))	(!lld && name == b".fini_array")	some [true,true,false,true,false,true]	some [true,false,false,true,false,true]	SectionPins	keep_exact
 CollidingEdges	gc-section-scan	src/lib.rs	if *key == edge {	if key.word() % 34 == edge.word() % 34 {	some [true,false,true,true,true]	some [true,false,true,false,false]	EdgeFilter	keeps_edges
 GroupMembers	gc-state	src/lib.rs	members[(index + 1) % members.len()].get()	members[index].get()	some [none,some 3,none,some 4,some 1]	some [none,some 1,none,some 3,some 4]	GroupRing	members_exact
 OwnedRuns	gc-unwind	src/lib.rs	last.func == func	last.func != func	some ([(1,0,2),(2,2,1)],[2,3,4])	some ([(1,0,1),(1,1,2)],[2,3,4])	OwnedSections	add_exact
@@ -117,6 +119,14 @@ OPT2	input-cache-merge-scan	src/lib.rs	(section.frags.len() as u32)	(section.lon
 BlobLength	input-cache-merge-scan	src/lib.rs	if buf.len() != self.encoded_len {	if buf.len() < self.encoded_len {	some false	some true	MergeScanBlob	wrong_length
 PlacedOutput	output-apply-types	layout-placement:src/lib.rs	if self.0 > Self::MERGE.0	if self.0 >= Self::MERGE.0	[some none, some none, some (some 4294967292), some (some 0)]	[some none, some (some 4294967293), some (some 4294967292), some (some 0)]	BaldStageTables	output_exact
 PlacedMerge	output-apply-types	layout-placement:src/lib.rs	MERGE.0 && self.offset <= u32::MAX as u64 {	MERGE.0 && self.offset < u32::MAX as u64 {	[some (some 7), some (some 4294967295), some none, some none]	[some (some 7), some none, some none, some none]	BaldStageTables	merge_exact
+NamesIndex	input-parse	elf64-view:src/lib.rs	first.u32_le::<40>() as usize)	first.u32_le::<44>() as usize)	[some 5, some 7]	[some 9, some 7]	ParseHeader	names_index
+Companion	input-parse	elf64-view:src/lib.rs	Some(index) => candidate == index && current	Some(index) => candidate != index && current	[some true, some false]	[some false, some true]	ParseSections	scan_ok
+Repaired	input-parse	input-scan:src/lib.rs	header.sh_addralign &= header.sh_addralign.wrapping_neg();	header.sh_addralign &= header.sh_addralign.wrapping_sub(1);	some [4, 16, 0]	some [8, 0, 0]	ParseSections	scan_ok
+LargeCommon	input-parse	input-parse-tables:src/lib.rs	symbol.st_shndx == 0xff02 && self	symbol.st_shndx == 0xfff2 && self	[some true, some false]	[some false, some true]	ParseSymbols	tables_ok
+Rows	elf-crel	src/lib.rs	value |= u64::MAX << (shift + 7);	value |= u64::MAX << (shift + 8);	some [(1, 4294967298, -4), (17, 4294967297, -4)]	some [(1, 4294967298, -132), (17, 8589934465, -132)]	CrelLeb	leb_ok
+Longest	elf-crel	src/lib.rs	payload != 0 && payload != 0x7f }	payload != 0 && payload != 0x3f }	some (9223372036854775808, 10)	none	CrelLeb	leb_ok
+Far	elf-crel	src/lib.rs	.wrapping_shl(7 - flags)	.wrapping_shl(6 - flags)	some [(4294967296, 0, 5)]	some [(2147483648, 0, 5)]	CrelRows	decode_into_ok
+Packed	elf-crel	reloc-records:src/lib.rs	symbol >> (32 - KIND_BITS) != 0 {	symbol >> (32 - KIND_BITS) > 1 {	[some (some 4503595332407295), some none]	[some (some 4503595332407295), some (some 0)]	CrelCompact	compact_ok
 LoadZeroTail	layout-segments	src/lib.rs	(!zero_filled || section.is_nobits())	(zero_filled || section.is_nobits())	some [(0, 1, 6), (2, 2, 6)]	some [(0, 2, 6)]	LoadGroups	grouped
 LoadWritable	layout-segments	src/lib.rs	rules.scriptless	!rules.scriptless	some [(0, 1, 7)]	some [(0, 0, 6), (1, 1, 7)]	LoadGroups	grouped
 LoadSeparate	layout-segments	src/lib.rs	!rules.rosegment	rules.rosegment	some [(0, 0, 4), (1, 1, 5)]	some [(0, 1, 5)]	LoadGroups	grouped
@@ -282,3 +292,9 @@ AppendAlign	layout-bin-serial	src/lib.rs	output.align.max(align.get())	output.al
 AppendKind	layout-bin-serial	src/lib.rs	output.sh_type == SHT_NOBITS && sh_type != SHT_NOBITS	output.sh_type != SHT_NOBITS && sh_type == SHT_NOBITS	some (some 8, 11, 4, 1)	some (some 8, 11, 4, 8)	SectionAppend	append_exact
 AppendSize	layout-bin-serial	src/lib.rs	offset.checked_add(advance)	Some(offset.wrapping_add(advance))	some (none, 5, 4, 1)	some (some 8, 7, 4, 1)	SectionAppend	append_exact
 ClassHigh	layout-bin-chunks	src/lib.rs	high: (rel >> 32) as u32	high: 0	some (7, 6442450945)	some (7, 2147483649)	ClassWords	read_back
+ApplyCall	output-apply-x86-64-section	output-apply-x86-64:src/got.rs	(0, 1, 5, sap	(0, 1, 0, sap	some (true, [144, 144, 232, 1, 1, 0, 0, 103])	some (true, [144, 144, 232, 1, 1, 0, 0, 0])	ApplyGot	relax_call
+ApplyFar	output-apply-x86-64-section	output-apply-x86-64:src/got.rs	dst[off - 2] = 0x8b;	dst[off - 2] = 0x8d;	some (false, [144, 72, 139, 5, 0, 0, 0, 0])	some (false, [144, 72, 141, 5, 0, 0, 0, 0])	ApplyGot	keep_load
+ApplySlot	output-apply-x86-64-section	output-apply-x86-64:src/tls.rs	(0x03, 0x05)	(0x03, 0x80)	some [100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 3, 5]	some [100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 3, 128]	ApplyTls	gd_small
+ApplyLarge	output-apply-x86-64-section	output-apply-x86-64:src/tls.rs	dst[off + 13..off + 19]	dst[off + 12..off + 18]	some [204, 204, 204, 204, 102, 15, 31, 68, 0, 0, 204]	some [204, 204, 204, 102, 15, 31, 68, 0, 0, 204, 204]	ApplyTls	gd_large
+ApplyFits	output-apply-x86-64-section	src/row.rs	    end <= dst.len()	    end < dst.len()	some [true, false]	some [false, false]	ApplyRow	store_written
+ApplyFlip	output-apply-x86-64-section	src/row.rs	^= 1;	^= 2;	some [0x0f, 0x85, 0, 0, 0, 0]	some [0x0f, 0x86, 0, 0, 0, 0]	ApplyMerged	row_flipped

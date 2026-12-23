@@ -371,6 +371,8 @@ The theorems say what a successful comparison means:
   frame record. The record has the input's bytes outside relocated fields, or
   the same instructions if GNU ld trimmed its padding.
 
+A missing optional function has to be a null pointer, also in a file that can be anywhere.
+
 An error that starts with `unsupported` means that the comparison has no rule for something, so
 the file can still be right. [Recorded links](link-capture.md) are compared in the same way.
 
@@ -383,6 +385,9 @@ Not compared:
 
 - Which kinds of hash table there are, as long as each one is right.
 - Other sections that nothing leads to, and their frame records.
+- Which of two equal pieces of code a call leads to, unless something else shows where they are.
+- What says how a file was made: section headers and symbols, which [another checker](link-debug-check.md) reads, and
+  relaxation or protection that the options turn off.
 - Bytes that never run, such as the padding of a PLT entry, padding between
   variables, and words that the loader overwrites.
 - GNU properties other than processor features. At most, a loader refuses a file because of them.
@@ -466,8 +471,8 @@ same distances. If functions have moved, code does not count. A name that is not
 ### Program headers
 
 The kernel and startup code read these. Each header must have one place in memory and in the file,
-and the stack may be executable only if ours is or an object asks for it. GNU ld leaves out `PT_GNU_STACK`
-if an object has no `.note.GNU-stack`. The whole pages in `PT_GNU_RELRO` must be
+and the stack must be executable if ours is, as GNU ld makes it for an object that asks. If an object has no
+`.note.GNU-stack`, GNU ld can also make it executable or leave out `PT_GNU_STACK`. The whole pages in `PT_GNU_RELRO` must be
 writable memory, without any section that has to stay writable.
 
 ### Leftovers
@@ -481,7 +486,9 @@ Nothing in the inputs leads to what an old link may have left in a file, so
   command. An unused request for a library function does no harm while the library has it.
 - The loader calls the resolver of each IFUNC relocation, so each must be one of the inputs.
 - All of a section between `__start_` and `__stop_` symbols must be there, and nothing else.
-- Compared sections must be on the right side of `_etext`, `_edata`, `__bss_start` and `_end`.
+- Compared sections must be on the right side of `_etext`, `_edata`, `__bss_start` and `_end`. If the file only exports
+  these names, they must not cut through a variable.
+- GCC's startup files walk `.tm_clone_table`, `.ctors` and `.dtors`, so these have all pieces at the distances of our link.
 
 ### Moved functions
 

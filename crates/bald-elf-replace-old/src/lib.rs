@@ -89,7 +89,8 @@ pub fn order(par: &bald_par::Par, loaded: &Loaded<'_>, key: &str) -> Option<u64>
     order_of(recorded(par, loaded, key)?)
 }
 
-fn order_of(entry: &bald_input_cache_format::EntryView<'_>) -> Option<u64> {
+/// [`order`] of the object `entry` records.
+pub fn order_of(entry: &bald_input_cache_format::EntryView<'_>) -> Option<u64> {
     let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch)?;
     let locals = blob.sym_slots.iter().filter(|(input, _)| input.index() < entry.first_global as usize);
     locals.map(|(_, slot)| slot.index() as u64).min()
@@ -115,6 +116,8 @@ pub fn from_state(state: &State, key: &str) -> Option<Old> {
         tls_uses: Some(record.tls_uses),
         tls_read: Some(record.tls_read.clone()),
         notes: Some(record.notes),
+        ahead: record.ahead.clone(),
+        behind: record.behind.clone(),
         ..Old::default()
     };
     for name in &record.names {
@@ -132,6 +135,12 @@ pub fn from_state(state: &State, key: &str) -> Option<Old> {
         );
     }
     Some(old)
+}
+
+/// Whether an object that comes before `key` has the same copies of inline
+/// functions as the image has from `key`: an edit of those is not the image's.
+pub fn behind(state: &State, key: &str) -> bool {
+    state.objects.iter().any(|object| object.behind.iter().any(|behind| behind == key.as_bytes()))
 }
 
 /// Where the full link put the object the cache records as `key`. With the
@@ -397,7 +406,9 @@ pub fn from_cache(
             // objects' (or at its section's end): no range tells that the
             // object, changed, defines it elsewhere or no longer.
             let kinds = 1 << 19 | 1 << 20 | bald_input_types::GsymMeta::GROUPED_DEFINITION;
-            if unchanged.is_none() && meta.is_some_and(|meta| meta.flags & kinds == 1 << 20) {
+            // (Nor is a unique symbol, an inline variable's: one of several copies.)
+            let unique = symbol.binding() == bald_elf_types::STB_GNU_UNIQUE;
+            if unchanged.is_none() && !unique && meta.is_some_and(|meta| meta.flags & kinds == 1 << 20) {
                 let name = String::from_utf8_lossy(name);
                 return Err(format!("{name}, which a changed object defined, is in none of its sections"));
             }

@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-elf-replace-admit.workspace = true
 bald-elf-replace-budget.workspace = true
 bald-elf-replace-weak.workspace = true
+bald-elf-replace-winners.workspace = true
 bald-par.workspace = true
 bald-elf-replace-live.workspace = true
 bald-elf-replace-missing.workspace = true

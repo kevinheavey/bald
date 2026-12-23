@@ -1,4 +1,4 @@
-use crate::{ApplyInput, preemptible_plt_target};
+use crate::ApplyInput;
 use anyhow::Result;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_input_types::{InputSymbolId, SymbolId};
@@ -19,20 +19,7 @@ pub(crate) enum Kind {
 }
 #[inline(always)]
 pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>, kind: Kind) -> Result<bool> {
-    let ApplyInput {
-        job,
-        obj,
-        resolution,
-        layout,
-        shared_dyn,
-        off,
-        rtype,
-        sym_idx,
-        symbol: s,
-        addend: a,
-        place: p,
-        ..
-    } = input;
+    let ApplyInput { job, obj, resolution, layout, off, sym_idx, symbol: s, addend: a, place: p, .. } = input;
     match kind {
         Kind::Absolute64 => {
             let value = if layout.applied_symbolic_word(obj, resolution, job, sym_idx) {
@@ -45,17 +32,7 @@ pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
             write64_at_off(dst, off, value as u64);
         }
         Kind::PcRelative64 => {
-            let mut target = s;
-            if !layout.lld
-                && let Some(dynamic) = shared_dyn
-                && let Some(index) = sym_idx.checked_sub(obj.first_global)
-                && let Some(global) = resolution.file_globals[job.section.file().index()].get(index)
-                && dynamic.preemptible.contains(global)
-                && resolution.defined_ifunc(layout.files, *global)
-                && let Some(address) = dynamic.plt_addr(layout.outsecs, *global)
-            {
-                target = address as i64;
-            }
+            let target = if layout.lld { s } else { input.preemptible_ifunc_target(s) };
             write64_at_off(dst, off, target.wrapping_add(a).wrapping_sub(p) as u64);
         }
         Kind::Absolute32 => {
@@ -73,51 +50,14 @@ pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
             write32_at_off(dst, off, v as u32);
         }
         Kind::PcRelative32 => {
-            if layout.shared
-                && !layout.lld
-                && rtype == bald_elf_types::R_X86_64_PC32
-                && layout.symbolic_rela_word(obj, resolution, job, sym_idx)
-                && {
-                    let global = resolution.file_globals[job.section.file().index()][sym_idx - obj.first_global];
-                    layout.global_flags[global.index()] & bald_reloc_scan::GF_RELAXABLE == 0
-                        && !(resolution.globals[global.index()].def.section().is_some_and(|origin| {
-                            layout.files[origin.file.index()].symbols[origin.sym.index()].sym_type()
-                                == bald_elf_types::STT_GNU_IFUNC
-                        }) && shared_dyn.is_some_and(|dynamic| dynamic.plt_addr(layout.outsecs, global).is_some()))
-                }
-            {
+            if loader_fills(input) {
                 write32_at_off(dst, off, 0);
                 return Ok(false);
             }
-            let s = if s == 0 && rtype == bald_elf_types::R_X86_64_PLT32 {
-                bald_output_apply_routing::plt_address(obj, resolution, layout, job, sym_idx).unwrap_or(s)
-            } else {
-                s
-            };
-            let sv = preemptible_plt_target(
-                s,
-                sym_idx,
-                obj.first_global,
-                resolution.file_globals[job.section.file().index()],
-                shared_dyn,
-                layout.outsecs,
-            );
-            if rtype == bald_elf_types::R_X86_64_PLT32
-                && let Some(routes) = input.branch_routes
-            {
-                // The relocation addend includes the field's -4 bias, even
-                // for a named symbol. Only the complete destination can be
-                // threaded: f+5 need not execute the jump at f.
-                let target = sv.wrapping_add(a).wrapping_add(4);
-                if let Some(destination) = routes.get(target as u64)
-                    && bald_output_apply_util::x86_branch_field(input.src, input.rela.r_offset as usize)
-                {
-                    let redirected = (destination as i64).wrapping_sub(4).wrapping_sub(p);
-                    if check_i32(redirected).is_ok() {
-                        write32_at_off(dst, off, redirected as u32);
-                        return Ok(false);
-                    }
-                }
+            let sv = branch_target(input);
+            if let Some(field) = threaded_jump(input, sv) {
+                write32_at_off(dst, off, field);
+                return Ok(false);
             }
             let v = match pc32_value(sv, a, p) {
                 Ok(value) => value,
@@ -167,6 +107,60 @@ pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
         Kind::Size64 => write64_at_off(dst, off, size(input).map_or(0, |size| size.wrapping_add_signed(a))),
     }
     Ok(false)
+}
+/// Whether the dynamic record for a symbolic PC32 field supplies its value,
+/// rather than a direct reference or the ifunc's own PLT entry.
+#[inline(always)]
+fn loader_fills(input: ApplyInput<'_, '_>) -> bool {
+    let ApplyInput { job, obj, resolution, layout, sym_idx, .. } = input;
+    if !layout.shared
+        || layout.lld
+        || input.rtype != bald_elf_types::R_X86_64_PC32
+        || !layout.symbolic_rela_word(obj, resolution, job, sym_idx)
+    {
+        return false;
+    }
+    let global = resolution.file_globals[job.section.file().index()][sym_idx - obj.first_global];
+    if layout.global_flags[global.index()] & bald_reloc_scan::GF_RELAXABLE != 0 {
+        return false;
+    }
+    let Some(origin) = resolution.globals[global.index()].def.section() else {
+        return true;
+    };
+    let kind = layout.files[origin.file.index()].symbols[origin.sym.index()].sym_type();
+    if kind != bald_elf_types::STT_GNU_IFUNC {
+        return true;
+    }
+    let Some(dynamic) = input.shared_dyn else {
+        return true;
+    };
+    dynamic.plt_addr(layout.outsecs, global).is_none()
+}
+/// Where a PC32 or PLT32 field leads: the symbol, or its PLT entry.
+#[inline(always)]
+fn branch_target(input: ApplyInput<'_, '_>) -> i64 {
+    let ApplyInput { job, obj, resolution, layout, sym_idx, symbol, .. } = input;
+    if symbol != 0 || input.rtype != bald_elf_types::R_X86_64_PLT32 {
+        return input.preemptible_plt_target(symbol);
+    }
+    let plt = bald_output_apply_routing::plt_address(obj, resolution, layout, job, sym_idx);
+    input.preemptible_plt_target(plt.unwrap_or(symbol))
+}
+/// The field of a branch that can skip a jump at its target.
+#[inline(always)]
+fn threaded_jump(input: ApplyInput<'_, '_>, target: i64) -> Option<u32> {
+    if input.rtype != bald_elf_types::R_X86_64_PLT32 {
+        return None;
+    }
+    // The relocation addend includes the field's -4 bias, even for a named
+    // symbol. Only the complete destination can be threaded: f+5 need not
+    // execute the jump at f.
+    let target = target.wrapping_add(input.addend).wrapping_add(4);
+    let destination = input.branch_routes?.get(target as u64)?;
+    if !bald_output_apply_util::x86_branch_field(input.src, input.rela.r_offset as usize) {
+        return None;
+    }
+    pc32_value(destination as i64, -4, input.place).ok()
 }
 #[inline(always)]
 fn size(input: ApplyInput<'_, '_>) -> Option<u64> {

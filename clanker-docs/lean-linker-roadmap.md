@@ -232,14 +232,18 @@ reference's bytes for every initialized section. The proof covers binding,
 symbol values and sizes under stated assumptions. Lean still supplies
 the traversal, some input decoding and the glue between crates.
 Bald's stages [together imply](link-reference.md#the-stages-of-bald) `Equivalent`, if each meets its claim.
+[Bald's driver](aeneas.md#the-elf-driver) gives what these stages give in their order, on every route of a fresh link.
+
+It now waits for streams 79 to 90, which prove the claims. Streams 82 and 87 to 89 also have to prove one fact
+each about the driver, `Faithful.overlap` and `Faithful.apart`, which the list of assumptions below explains.
 
 **Next**
 - Fill in `Stages` with the translated functions as [streams 79 to 90](#streams-75-to-95-prove-an-elf-link)
   land, and prove `Correct` from their theorems. The join then gives
   [Equivalent](link-reference.md#equivalence-with-bald), which runs from
   the arguments and input files to the output file.
-- Prove that Bald's driver runs those stages in that order on each route,
-  including the two-stage and pipelined ones.
+- Give the functions of `Calls` in [LinkRoutes](../verification/LinkRoutes.lean) their translated bodies as well.
+  `driven` in [BaldDriver](../verification/aeneas/BaldDriver.lean) makes `Stages` out of them.
 - Add each remaining assumption to the list below, with the reason for it.
 - Extend the theorem to static PIE, then dynamic output, and add the streams
   that this needs.
@@ -278,9 +282,44 @@ start at the functions that read one option. Stream 90 should remove all of thes
 - `bald-args` changes nothing between `step` and `build_elf_args` and copies `mode.shared()`. The driver starts at `_start`.
 - A path is its bytes, an `Arc` is its value, and a file exists if opening it finds one.
 
+**Assumptions about the driver.** [The theorem](aeneas.md#the-elf-driver) covers the order of the calls and the values that
+pass between them. It leaves these to other streams:
+
+- If the driver marks live sections before it has bound every name, the names that it binds later change no
+  mark (`Faithful.overlap`). The driver tests for this first, for example with `versions_bind_no_sections`. Stream 82.
+- The threads that write the file write different bytes (`Faithful.apart`), and none reads what another writes. The `SAFETY`
+  comments in `write_parallel` say so, but the compiler does not check it. Streams 87 to 89.
+
+It also assumes these, which no stream proves yet:
+
+- A function in `Calls` stands for the Rust call that the table names and the smaller ones around it: `select` includes the
+  second selection for backward references (`bald_elf_gc_backrefs::replay`), `bind` the policies after `resolve_finish`, and `undefined`
+  the collection of COMMON symbols just before it.
+- A Rust function computes its function in `Calls` from the values that it gets. The ELF driver reads and changes some values in place,
+  such as `Resolution`, so this includes that a draft of the layout leaves nothing behind that a later call reads.
+- A result that the driver keeps is the one that the call would give again: objects parsed before selection has ended, sections
+  scanned while archives load, and sections placed in an earlier round.
+- Other calls that the table does not name change nothing for the links in question, for example `post_resolution::apply` without `--icf`.
+- The new file starts as zeros. If Bald reuses the old one, it clears what it does not write.
+- An ordinary link takes none of the [exits](../verification/LinkRoutesMir.lean), such as `-r`, bitcode or a repair of the last output.
+- Nothing outside of the stages fails: files, memory, thread pools, and the limit of 16 rounds for sizes to settle.
+- The check reads the calls and tests of each function, but not every argument. It relies on their types: only one call makes
+  a `ResolveMid`, for example. Where two functions test one condition, it takes them to see the same value.
+- Panics are left out, as in the other [control checks](aeneas.md#what-connects-the-proofs-to-rust).
+
 **Assumption about names.** Bald's tables compare the length and a 64-bit hash of a name, never the
 name itself. The keys of the hash are random for each link. So the theorem is about links in which no
 two names share both (`Clear` in [BaldStages](../verification/aeneas/BaldStages.lean)).
+
+**Assumptions about reading objects.** The [theorem](aeneas.md#small-crates-from-one-catalog) about
+`object_file` takes these as given:
+
+- `Layouts`: rustc gives `Ehdr`, `Shdr`, `Sym` and `u32` the layout of the C structures, and `bytemuck` casts
+  bytes to them only if they hold whole records. The host is little-endian.
+- The arena returns the slice it was asked to keep or copy. Bald's `LinkStorage` does this with unsafe code.
+- Functions left arbitrary return without changing what the parser holds. The borrow checker
+  ensures this, since they receive shared references or values that no theorem mentions.
+- `object_parse_impl` only boxes the result, and the archive and LTO routes before it pass on the bytes of the file.
 
 **Done when** one theorem covers a complete static x86-64 link and its
 assumptions concern only the compiler, OS, libraries and translation tool.
@@ -783,18 +822,21 @@ For nested borrows, recursion, `dyn`, function pointers and pointers used as num
 
 | Stream | Stage | Start with |
 | --- | --- | --- |
-| 79 | Read objects: sections, symbols, relocations and names | `bald-input-section-classify`, then `bald-input-parse::parse_object` |
+| 79 | Read objects: sections, symbols, relocations and names | `ReadsTables` [is proved](link-reference.md#the-stages-of-bald) for `object_file`: sections, symbols and names. [CREL decoding](aeneas.md#small-crates-from-one-catalog) is proved too. Next is `Reads.relocations`, from `bald-input-relocations::parse_with_mode`, which needs a newer Aeneas than the pin for its closures that return borrows. Branch `lean/stream-79-relocations` [has a start](link-reference.md#reading-relocation-tables). Then `ParseClaim.complete`, which needs an exception for malformed files that only the reference accepts |
 | 80 | Archives: indexes, and which members to load | `bald-input-archive-index`, `bald-resolve-extract-worklist`, then `bald-resolve-extract-drain`. [Loading order](link-resolve.md#proof-structure), `ScanOrder::key`, `LazyTable::pick` and `keeps_seed` are proved, but nothing yet about the drain that uses them, so `ExtractClaim` is open. `insert` in `bald-resolve-lazy-providers` waits for a newer Aeneas, since the pinned model of `Vec::insert` cannot append. Next are `QueueEntry::settled` and `bald-resolve-load-order`. Loops and closures over borrows stop the index reader, the symbol walk and `serial_step`, and a `break` to an outer loop stops `take_late_references` |
 | 81 | Names: the winning definition, COMMON and COMDAT groups | `bald-resolve-binding`, `bald-resolve-comdat`, then `bald-resolve-shards` |
-| 82 | Live sections. [What is proved and what is missing](link-reference.md#live-sections) | `scan_section` in `bald-gc-section-scan`, then `prepare_gc` in `bald-gc-mark` |
+| 82 | Live sections. [What is proved and what is missing](link-reference.md#live-sections) | Rewrite `scan_section` in `bald-gc-section-scan` for Aeneas, then `prepare_gc` in `bald-gc-mark` |
 | 83 | Output sections and the order of inputs in them | Proved: one input at the end of its section, and that packing by file first changes no offset ([SectionAppend](../verification/aeneas/SectionAppend.lean), [RunPacking](../verification/aeneas/RunPacking.lean)). Next `bald-layout-bin-chunks` (`SmallVec` and `HashMap` need models), `pack_section` in `bald-layout-bin-classify`, the constructor sort in `bald-layout-bin-ordering`, then `bald-layout-bin-serial` and `bald-layout-bin-core` |
 | 84 | Merged strings and constants | `bald-merge-starts`, `bald-layout-bin-merge-core`, then `bald-layout-bin-merge-dedup` |
 | 85 | Addresses, segments and symbol values | `bald-layout-segments`, `bald-layout-builtin-segments`, then `bald-layout-assign-values` (`bald-layout-builtin-step` is proved) |
 | 86 | Relocation scan: GOT, PLT and TLS slots | `bald-reloc-scan-x86-64-classes`, then `bald-reloc-scan-x86-64` |
-| 87 | Relocated section contents | `bald-output-apply-x86-64`, then `bald-output-apply` |
+| 87 | Relocated section contents. [What is proved and what is missing](aeneas.md#small-crates-from-one-catalog) | Proved: the loop over the relocations of one x86-64 section ([ApplySection](../verification/aeneas/ApplySection.lean)). Next, the fields of the whole image from the contents of its sections, then the driver in `bald-output-apply` that copies and splits them |
 | 88 | Unwind records and `.eh_frame_hdr` | `bald-eh-frame-rewrite`, then `bald-eh-frame-plan` |
 | 89 | Headers, symbol tables and the written file | `bald-output-header-layout`, `bald-output-symbols64`, then `bald-output-content` |
 | 90 | From arguments to the inputs and options of a link | `bald-args-parser`, `bald-args-build-elf`, then `bald-elf-driver-inputs` |
+
+Some streams have a second statement, about how the [driver](aeneas.md#the-elf-driver) mixes the stages: `Faithful.overlap` for
+82, and `Faithful.apart` for 87 to 89 together.
 
 A stage is finished when its statement is proved for the shipped code, apart from
 assumptions that stream 10 lists. Existing proofs cover parts of 80, 81, 86, 87 and 90:

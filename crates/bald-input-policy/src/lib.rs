@@ -106,6 +106,22 @@ pub fn missing_symtab(name: &str, sections: &[bald_elf_abi::Shdr]) -> Result<()>
     Ok(())
 }
 
+/// One bit per section, set for allocated SHF_MERGE sections; empty when
+/// there are none.
+pub fn merge_section_bits(sections: &[bald_elf_abi::Shdr]) -> Vec<u64> {
+    let merge = bald_elf_types::SHF_MERGE | bald_elf_types::SHF_ALLOC;
+    let mut bits = Vec::new();
+    for (index, section) in sections.iter().enumerate() {
+        if section.sh_flags & merge == merge {
+            if bits.is_empty() {
+                bits.resize(sections.len().div_ceil(64), 0);
+            }
+            bits[index / 64] |= 1 << (index % 64);
+        }
+    }
+    bits
+}
+
 /// Whether `symbol` is defined in an allocated SHF_MERGE section under a
 /// name the output keeps: neither an empty nor a `.L` local. `merge_sections`
 /// has one bit per section, set for the allocated SHF_MERGE ones.

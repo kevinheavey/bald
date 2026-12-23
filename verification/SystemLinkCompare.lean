@@ -460,8 +460,8 @@ def Context.direct (c : Context) (k : Key) (a : Nat) (addend : Int) (taken : Boo
       s!"different protection of the copy of {describe c k}"
     return .settled
   | .absolute n => require (a == n) differs; return .settled
-  -- Without a loader, a missing optional symbol is a null pointer.
-  | .missing => require (!p.options.static || a == 0) differs; return .settled
+  -- A missing optional symbol is a null pointer, unless the loader may find it.
+  | .missing => require (a == 0 || p.dynamic k && !p.options.static) differs; return .settled
   | .layout _ => return .edge (p.label k) a
 
 /-- The word at `site` holds the address of the symbol after loading. -/
@@ -474,7 +474,10 @@ def Context.word (c : Context) (field site : Nat) (k : Key) (addend : Int) : Res
       let some i := c.atoms[(f,n)]? | throw s!"{describe c k} is in a discarded section"
       return c.enter i off start false
   match c.v.word c.b site with
-  | some (.moved n) => c.direct k (less n) addend
+  | some (.moved n) =>
+    -- The start of the file is not a null pointer.
+    require (!(c.x.plan.place k matches .missing)) s!"reference to {describe c k} differs"
+    c.direct k (less n) addend
   | some (.fixed n) =>
     match c.x.plan.place k with
     | .missing =>
@@ -531,8 +534,12 @@ def Context.field (c : Context) (a file : Nat) (d : Contribution) (r : Reloc) (r
   match rule.value with
   | .address =>
     if rule.width == 8 then return (own,← c.word a a k r.addend)
-    let n := if rule.fit == .signed then displacement c.b p rule.width else (number c.b p rule.width : Int)
-    return (own,← c.direct k ((n-r.addend) % 2^64).toNat r.addend)
+    let step := fun (n : Int) => c.direct k ((n-r.addend) % 2^64).toNat r.addend
+    let signed := displacement c.b p rule.width
+    if rule.fit == .signed then return (own,← step signed)
+    match step (number c.b p rule.width) with
+    | .ok s => return (own,s)
+    | .error e => if rule.fit == .either then return (own,← step signed) else throw e
   | .relative =>
     let s := relative ()
     -- Assemblers also use this form for calls.
@@ -554,6 +561,8 @@ def Context.field (c : Context) (a file : Nat) (d : Contribution) (r : Reloc) (r
     let load := old 1 % 64/8*8+5 == old 1 && (r.code != 9 || old 3/8 == 9 && !store)
     if r.offset ≥ 2 && [9,41,42,43].contains r.code && r.addend == -4 then
       if old 2 == 0x8b && load && new 2 == 0x8d && new 1 == old 1 then
+        -- In a file that can be anywhere, no distance leads to a null pointer.
+        require (c.v.kind == 2 || !(c.x.plan.place k matches .missing)) s!"reference to {describe c k} differs"
         return ((r.offset-2,6),← c.direct k (relative ()) 0)
       if old 2 == 0xff && old 1 == 0x15 && new 2 == 0x67 && new 1 == 0xe8 then
         return ((r.offset-2,6),← c.branch a (relative ()) k)
@@ -580,7 +589,10 @@ def Context.field (c : Context) (a file : Nat) (d : Contribution) (r : Reloc) (r
     | .fromTable => return (own,← c.direct k s r.addend)
     | .branchFromTable => return (own,← c.branch a s k r.addend)
     | _ => return (own,← c.word a s k 0)
-  | .size => return (own,.settled)
+  | .size =>
+    if c.v.sites.contains a then throw s!"{noRule}size of {describe c k}, which the loader fills in"
+    require ((number c.b p rule.width : Int) == (c.x.size k+r.addend) % 2^(8*rule.width)) s!"size of {describe c k} differs"
+    return (own,.settled)
   | _ => throw s!"unsupported relocation type {r.code}"
 
 private def need (p : Prop) [Decidable p] (what : String) : Result (PLift p) := CoreLink.need p what
@@ -1268,8 +1280,8 @@ def shareable (x : Image) (folding : Option Folding) (i : Nat) : Bool :=
 and in the file, and PT_PHDR is the table itself, where LLD can leave space for headers that it
 drops. The loader makes whole pages read-only, so GNU ld can round PT_GNU_RELRO up past the end of
 its segment. Those pages are there, and hold no data that has to stay writable. The stack is
-executable if and only if ours is, but GNU ld follows notes in the objects: one can ask for an
-executable stack, and if one has no note, there may be no header. -/
+executable if and only if ours is. If an object has no note about it, GNU ld can also make it
+executable, or leave out the header. LLD ignores the notes. -/
 private def Context.headers (c : Context) (r : Report c.x c.v c.b c.table) : Result Unit := do
   for s in c.v.segments do
     if s.filesz != 0 && [2,3,4,6,7,0x6474e550,0x6474e552,0x6474e553].contains s.kind then
@@ -1288,11 +1300,12 @@ private def Context.headers (c : Context) (r : Report c.x c.v c.b c.table) : Res
           if let some base := r.sections[i]? then
             require (base+(origin c.x i).size ≤ first || stop ≤ base) "writable data in the RELRO segment"
   let files := c.x.plan.link.source.files.toList.filter (!·.path.startsWith "<")
+  let silent := fun (f : ObjectFile) => !f.sections.any (·.name == ".note.GNU-stack")
   for s in c.x.layout.segments do
     if s.kind == 0x6474e551 then
       let same := match c.v.access.find? (·.1.kind == s.kind) with
-        | some (_,f,_) => f &&& 1 == s.flags &&& 1 || f &&& 1 == 1 && files.any (·.execStack)
-        | none => files.any fun f => !f.sections.any (·.name == ".note.GNU-stack")
+        | some (_,f,_) => f &&& 1 == s.flags &&& 1 || f &&& 1 == 1 && !c.x.plan.options.lazy && files.any silent
+        | none => files.any silent
       require same "inconsistent program headers"
 
 structure Agreement (x : Image) (b : ByteArray) (folding : Option Folding) where
@@ -1393,7 +1406,7 @@ def run (x : Image) (b : ByteArray) (freedom : Freedom := {}) : Result (Agreemen
       let before := grown.edges.size
       grown ← follow c fuel (ranges x grown.edges.toArray) grown
       if grown.edges.size == before then break
-    let r := grown
+    let r ← follow c fuel (walked x grown.sections) grown
     require (!r.sections.isEmpty) "nothing to start from"
     let r : Report x v b table ← (required x).foldlM (fun r i => if r.sections.contains i then pure r else c.find fuel r i) r
     names x v b (count v b)
@@ -1409,7 +1422,9 @@ def run (x : Image) (b : ByteArray) (freedom : Freedom := {}) : Result (Agreemen
       require (r.frames.all fun f => x.plan.atoms[f.atom]!.file ≤ file || base ≤ f.at_) "the program does not register all unwind records"
     c.resolvers r
     c.copies
-    edges x r.edges (startup.getD (0,0)) (r.contents.map fun s => (s.base,origin x s.atom))
+    let spots := r.contents.map fun s => (s.base,origin x s.atom)
+    edges x r.edges (startup.getD (0,0)) spots
+    exported v b (count v b) spots
     let index : HashMap Nat Nat := r.contents.zipIdx.foldl (fun m (s,i) => m.insert s.atom i) {}
     let r : Report x v b table := {r with moved := r.moved.map fun _ m => {m with index := index.getD m.atom 0}}
     let landed ← need (∀ m ∈ r.moved.toList, m.2.lands r.contents = true) "an old address leads elsewhere"

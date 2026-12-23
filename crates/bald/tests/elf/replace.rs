@@ -1,5 +1,6 @@
 #![cfg(not(windows))]
 
+mod replace_copies;
 mod replace_leftovers;
 mod replace_tls;
 
@@ -5917,8 +5918,8 @@ fn a_personality_pointer_its_owner_drops_moves_to_a_changed_copy() {
 }
 
 /// The object that held a group's kept copy drops it while a later changed
-/// object still has one: the full link keeps the first copy left, here an
-/// unchanged object's, which the image lacks.
+/// object still has one: the first copy left takes its place, here an
+/// unchanged object's, which the image lacked.
 #[test]
 fn a_comdat_copy_its_owner_drops_goes_to_the_first_copy_left() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
@@ -5936,7 +5937,7 @@ fn a_comdat_copy_its_owner_drops_goes_to_the_first_copy_left() {
     link(&t, &inputs, false);
     compile_cxx(&t, "a.cc", "extern \"C\" long fa(long x) { return x; }\n");
     compile_cxx(&t, "c.cc", &copy(50, "fc", 1));
-    relink_and_compare(&t, &inputs, "full");
+    relink_and_compare(&t, &inputs, "replace");
 }
 
 /// LLD marks the image GNU's when any input has a unique or IFUNC symbol,

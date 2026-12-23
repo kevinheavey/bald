@@ -118,7 +118,7 @@ pub fn parse<'link>(
     name: &str,
     data: &'link [u8],
     sections: &'link [Shdr],
-    (symbol_count, symbol_table): (usize, Option<&Shdr>),
+    (symbol_count, symbol_table): (usize, Option<usize>),
     relocation_tables: usize,
 ) -> Result<Parsed<'link>> {
     parse_impl::<false>(par, storage, name, data, sections, (symbol_count, symbol_table), relocation_tables)
@@ -130,7 +130,7 @@ pub fn parse_with_mode<'link>(
     name: &str,
     data: &'link [u8],
     sections: &'link [Shdr],
-    (symbol_count, symbol_table): (usize, Option<&Shdr>),
+    (symbol_count, symbol_table): (usize, Option<usize>),
     relocation_tables: usize,
     lld: bool,
 ) -> Result<Parsed<'link>> {
@@ -146,7 +146,7 @@ fn parse_impl<'link, const LLD: bool>(
     name: &str,
     data: &'link [u8],
     sections: &'link [Shdr],
-    (symbol_count, symbol_table): (usize, Option<&Shdr>),
+    (symbol_count, symbol_table): (usize, Option<usize>),
     relocation_tables: usize,
 ) -> Result<Parsed<'link>> {
     // Map each section to its RELA section so relocation application can
@@ -209,11 +209,10 @@ fn parse_impl<'link, const LLD: bool>(
                     "{name}: multiple relocation sections for target section {target} are not supported"
                 )));
             };
-            let linked = sections.get(shdr.sh_link as usize);
+            let link = shdr.sh_link as usize;
             if !(LLD && shdr.sh_type == SHT_RELA)
-                && !linked.is_some_and(|linked| {
-                    linked.sh_type == SHT_SYMTAB && symbol_table.is_some_and(|table| std::ptr::eq(linked, table))
-                })
+                && !(symbol_table == Some(link)
+                    && sections.get(link).is_some_and(|linked| linked.sh_type == SHT_SYMTAB))
             {
                 return Err(msg(format!("{name}: relocation section does not link to the object's symbol table")));
             }

@@ -236,7 +236,9 @@ def bald_binary(argv, default):
 def mutation_settings(bald, argv):
     """Parse the byte-fuzzer budget and seed, checking the candidate exists."""
     budget = float(argv[1]) if len(argv) > 1 else 60.0
-    random.seed(int(argv[2]) if len(argv) > 2 else 0)
+    seed = int(argv[2]) if len(argv) > 2 else 0
+    random.seed(seed)
+    print(f"random seed {seed}", flush=True)
     if not os.path.exists(bald):
         raise SystemExit(f"build the release binary first ({bald} missing)")
     return budget

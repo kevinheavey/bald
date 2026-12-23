@@ -62,10 +62,12 @@ def catalog(form):
     if reader.fieldnames != FIELDS or len({row["case"] for row in rows}) != len(rows):
         raise ValueError(f"unexpected columns or duplicate cases in {mutations.name}")
     for i, (name, crate) in enumerate(crates.items()):
-        crate["models"] = models
+        # An entry can replace a shared model, or leave the item arbitrary.
+        own = models | crate.get("models", {})
+        crate["models"] = {item: body for item, body in own.items() if body != "arbitrary"}
         if not set(crate.setdefault("uses", [])) <= set(list(crates)[:i]):
             raise ValueError(f"{name} uses a crate without an earlier entry")
-        if set(crate) - {"include", "exclude", "types", "functions", "uses", "models", "parallel", "opaque", "labels"} != {"roots", "cases", "modules"}:
+        if set(crate) - {"include", "exclude", "types", "functions", "uses", "models", "parallel", "opaque", "labels", "arbitrary"} != {"roots", "cases", "modules"}:
             raise ValueError(f"unexpected keys for {name}")
         if not any(row["crate"] == name for row in rows):
             raise ValueError(f"no mutation for {name}")
@@ -157,6 +159,33 @@ def reads_code(module, generated, known):
     return known[module]
 
 
+def late_calls(text, types, functions):
+    """Give foreign functions a class of their own, before their first use, if
+    their signatures name translated types. Those follow the class for foreign types."""
+    axioms = {name: re.search(rf"\naxiom {re.escape(name)}\s*:(\s*(?:.+\n)+)", text) for name in functions}
+    declared = set(re.findall(r"^(?:structure|inductive|def) ([\w.]+)", text, re.M))
+    if not all(axioms.values()) or not any(
+            word in declared for match in axioms.values() for word in re.findall(r"[\w.]+", match[1])):
+        return None
+    for match in axioms.values():
+        # Its documentation and attributes start after a blank line.
+        start = text.rindex("\n\n", 0, text.index(match[0]) + 1)
+        text = text[:start + 1] + text[text.index(match[0]) + len(match[0]):]
+    names = "|".join(map(re.escape, functions))
+    code = re.sub(r"/--.*?-/", lambda doc: " " * len(doc[0]), text, flags=re.S)
+    use = re.search(rf"(?<![\w.])(?:{names})(?![\w.])", code)
+    if not use:
+        raise ValueError("no use of the foreign functions")
+    at = text.rindex("\n\n", 0, use.start()) + 2
+    calls = [re.sub(r"[\w.]+", lambda word: f"Foreign.type{types.index(word[0])}" if word[0] in types else word[0],
+                    match[1].rstrip()) for match in axioms.values()]
+    fields = "".join(f"  function{i} :{call}\n" for i, call in enumerate(calls))
+    bodies = "".join(f"def {name} :{call} :=\n  ForeignCalls.function{i}\n\n"
+                     for i, (name, call) in enumerate(zip(functions, calls)))
+    return (f"{text[:at]}class ForeignCalls (model : outParam Type) [Foreign model] where\n{fields}"
+            f"variable [ForeignCalls σ]\n\n{bodies}{text[at:]}")
+
+
 def bind_foreign(path, types, functions):
     """Make undeclared foreign types and functions arbitrary parameters of the translation."""
     if not types and not functions:
@@ -175,11 +204,14 @@ def bind_foreign(path, types, functions):
         for i, name in enumerate(types):
             signature = re.sub(rf"(?<![\w.]){re.escape(name)}(?![\w.])", f"type{i}", signature)
         return signature
+    calls = late_calls(text, types, functions)
+    if calls:
+        text, functions = calls, []
     for i, name in enumerate(functions):
         # A signature ends at the blank line before the next declaration.
-        text, count = re.subn(rf"\naxiom {re.escape(name)}\s*:\s*((?:.+\n)+)",
-                              lambda match: fields.append(f"  function{i} : {own(match[1])}")
-                              or f"\ndef {name} : {match[1].rstrip()} :=\n  Foreign.function{i}\n", text)
+        text, count = re.subn(rf"\naxiom {re.escape(name)}\s*:(\s*(?:.+\n)+)",
+                              lambda match: fields.append(f"  function{i} :{own(match[1])}")
+                              or f"\ndef {name} :{match[1].rstrip()} :=\n  Foreign.function{i}\n", text)
         if count != 1:
             raise ValueError(f"expected one undeclared function {name} in {path.name}")
     parameters = ("class Foreign (model : outParam Type) where\n" + "".join(fields)
@@ -190,6 +222,58 @@ def bind_foreign(path, types, functions):
         # The signatures can name the crate's own types, which come earlier.
         start = text.rfind("\n/--", 0, min(text.index(f"\ndef {name} : ") for name in functions)) + 1
     path.write_text(f"{text[:start]}{parameters}\n{text[start:]}")
+
+
+def bind_rest(path, models):
+    """Make every foreign item without a model an arbitrary parameter. The types that the
+    signatures name move to the front, so one class can hold all of the functions."""
+    text = path.read_text()
+    start = re.search(r"^namespace .*\n", text, re.M).end()
+    blocks = re.split(r"\n(?=/-- )", text[start:text.rindex("\nend ")])
+    end = text[text.rindex("\nend "):]
+    word = re.compile(r"[\w«»'][\w.«»']*")
+    declared = re.compile(r"^(axiom|def|abbrev|structure|inductive)\s+([\w.«»']+)(.*)", re.M | re.S)
+    names, words, fields, types, functions = {}, [], {}, [], []
+    for i, block in enumerate(blocks):
+        found = declared.search(block)
+        kind, name, rest = found.groups() if found else ("", "", "")
+        names[name] = i
+        # The name of a field or argument is not a use.
+        words.append(set(word.findall(re.sub(r"[\w«»']+\s*:(?!=)", ":", rest))))
+        if kind == "axiom" and name not in models:
+            rest = re.sub(r"\bType _", "Type", rest).strip()
+            item = types if re.search(r":\s+Type$", rest) else functions
+            field = f"{'type' if item is types else 'function'}{len(item)}"
+            item.append(f"  {field} {rest}\n")
+            fields[i] = name, field, item is types
+    if not fields:
+        return
+    front, todo = set(), [i for i, (_, _, is_type) in fields.items() if is_type]
+    for i, (name, _, is_type) in fields.items():
+        if not is_type:
+            todo += [names[other] for other in words[i] if other in names and other != name]
+    while todo:
+        i = todo.pop()
+        if i in front:
+            continue
+        if i in fields and not fields[i][2]:
+            raise ValueError(f"a signature in {path.name} needs {fields[i][0]}")
+        front.add(i)
+        todo += [names[other] for other in words[i] if other in names and names[other] != i]
+    # Longest names first, since a class cannot see the abbreviations for its own types.
+    own = sorted(((name, field) for name, field, is_type in fields.values() if is_type), key=lambda pair: -len(pair[0]))
+    for name, field in own:
+        types = [re.sub(rf"(?<![\w.]){re.escape(name)}(?![\w.])", field, line) for line in types]
+    for i, (name, field, is_type) in fields.items():
+        blocks[i] = (f"abbrev {name} := Foreign.{field}\n" if is_type
+                     else f"def {name} := @Calls.{field} σ _ _\n")
+    foreign = ("class Foreign (model : outParam Type) where\n" + "".join(types)
+               + "variable {σ : Type} [Foreign σ]\n")
+    calls = ("class Calls (model : outParam Type) [Foreign model] where\n" + "".join(functions)
+             + "variable [Calls σ]\n")
+    order = ([foreign] + [blocks[i] for i in sorted(front)] + [calls]
+             + [block for i, block in enumerate(blocks) if i not in front])
+    path.write_text(text[:start] + "\n".join(order) + end)
 
 
 def bind_models(path, models):
@@ -302,13 +386,18 @@ class Mode:
         )
         self.env.pop("CARGO_ENCODED_RUSTFLAGS", None)
         self.unused = {}
+        # The crates that need a Lean process for each file.
+        self.alone = {}
         # How Cargo compiled each crate, and the edited copies that are still being compiled.
         self.commands, self.compiling = {}, []
 
-    def run(self, cwd, *cmd, **env):
+    def execute(self, cwd, *cmd, **env):
         with self.shared.slots:
-            done = subprocess.run([str(part) for part in cmd], cwd=cwd, env={**self.env, **env}, text=True,
+            return subprocess.run([str(part) for part in cmd], cwd=cwd, env={**self.env, **env}, text=True,
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+    def run(self, cwd, *cmd, **env):
+        done = self.execute(cwd, *cmd, **env)
         if done.returncode:
             raise ValueError(f"{Path(cmd[0]).name} failed in {cwd}\n{done.stdout}")
         return done.stdout
@@ -358,6 +447,8 @@ class Mode:
         if crate.get("parallel"):
             bind_parallel(cwd / f"{module}.lean")
         bind_foreign(cwd / f"{module}.lean", crate.get("types", []), crate.get("functions", []))
+        if crate.get("arbitrary"):
+            bind_rest(cwd / f"{module}.lean", crate["models"])
         if crate.get("models"):
             bind_models(cwd / f"{module}.lean", crate["models"])
         if FORBIDDEN.search((cwd / f"{module}.lean").read_text()):
@@ -397,16 +488,32 @@ class Mode:
         (self.shared.modules / "AeneasChain.lean").write_text(CHAIN.read_text())
         self.lean(self.shared.modules, {"uses": []}, "AeneasChain")
 
-    def chain(self, cwd, crate, files, theorems=None):
-        """The command that checks these files of `cwd` in one process, which imports Aeneas once."""
+    def together(self, cwd, crate, files, theorems=None):
+        """Check these files of `cwd` in one process, which imports Aeneas once."""
         self.shared.verdict("AeneasChain", self.compile_chain)[0].result()
         names = [file.rstrip("?~") for file in files]
-        needed = dict.fromkeys(name for file in names for name in header(cwd / f"{file}.lean") if name not in names)
+        needed = dict.fromkeys(name for file in names if not file.endswith("!")
+                               for name in header(cwd / f"{file}.lean") if name not in names)
+        needed.update(dict.fromkeys(file[:-1] for file in names if file.endswith("!")))
         quoted = lambda words: "".join(f' "{word}"' for word in words)
         report = "" if theorems is None else f" unused{quoted(theorems)}"
         (cwd / "Chain.lean").write_text("".join(f"import {name}\n" for name in ["AeneasChain", *needed])
                                         + f"#check_files{quoted(files)}{report}\n")
-        return [self.tools["lean"], "Chain.lean"]
+        done = self.execute(cwd, self.tools["lean"], "Chain.lean", LEAN_PATH=self.path(cwd, crate))
+        return done.returncode, done.stdout
+
+    def apart(self, cwd, crate, files):
+        """The same with a process for each file, which also leaves the compiled modules."""
+        report = ""
+        for file in files:
+            name = file.rstrip("?~")
+            done = self.execute(cwd, self.tools["lean"], f"-DwarningAsError={str(not file.endswith('~')).lower()}",
+                                *([] if file.endswith("?") else ["-o", f"{name}.olean"]), f"{name}.lean",
+                                LEAN_PATH=self.path(cwd, crate))
+            report += done.stdout
+            if done.returncode:
+                return done.returncode, f"{report}error: stopped at {name}\n"
+        return 0, report
 
     def skip_unused(self, cwd, module, unused):
         """Write a proof module without the proofs of unused theorems. Return the lines of the latter."""
@@ -440,18 +547,20 @@ class Mode:
         start = time.monotonic()
         code = self.translate(name, crate, cwd)
         verdict, ran = self.shared.verdict((name, None, code), lambda: self.accept(name, crate, rows, edited, cwd))
-        proved, self.unused[name] = verdict.result()
+        proved, self.unused[name], self.alone[name] = verdict.result()
         if not ran:
             # Crates that use this one import its modules from here.
             for path in proved.iterdir():
                 if not (cwd / path.name).exists():
                     os.link(path, cwd / path.name)
-        print(f"Proved {name} {self.summary(start, ran)}", flush=True)
+        apart = ", one process for each file" if self.alone[name] else ""
+        print(f"Proved {name} {self.summary(start, ran)}{apart}", flush=True)
         return code
 
     def accept(self, name, crate, rows, edited, cwd):
         """Check the proofs of a crate as shipped. Return the directory of its compiled
-        modules and, if it is also edited, the theorems that each edited one does not use."""
+        modules, the theorems that each edited one does not use, and whether its files
+        need a Lean process each."""
         generated = generated_name(name)
         self.observe(cwd, crate, "".join(f"#guard {row['case']} == {row['clean']}\n" for row in rows))
         own = [module for module in crate["modules"] if self.shared.reads_code(module)]
@@ -459,21 +568,29 @@ class Mode:
         for module in own:
             self.copy(cwd, module)
         unused = {f"{row['module']}:{row['theorem']}": {} for row in rows if edited}
-        # An edit is judged by the same command, which must accept the crate as shipped.
-        report += self.run(cwd, *self.chain(cwd, crate, [generated, "Observe?", *own], unused), LEAN_PATH=self.path(cwd, crate))
+        files = [generated, "Observe?", *own]
+        # A few proofs fail next to files that they do not import, or need them compiled.
+        # Edits are only judged in one process if that accepts the crate as shipped.
+        code, found = self.together(cwd, crate, files, unused)
+        alone = code != 0
+        if code or name in self.shared.compiled:
+            # The proofs of another crate import these modules, or the user keeps them.
+            code, separate = self.apart(cwd, crate, files)
+            if not code and alone:
+                code, lines = self.together(cwd, crate, [f"{file}!" for file in [generated, *own]], unused)
+                found = separate + lines
+            if code:
+                raise ValueError(f"the proofs of {name} failed\n{separate}")
+        report += found
         for theorem, module, first, last in re.findall(r"^unused (\S+) (\S+) (\d+) (\d+)$", report, re.M):
             unused[theorem].setdefault(module, []).append((int(first), int(last)))
-        if name in self.shared.compiled:
-            # The proofs of another crate import these, or the user keeps them.
-            self.lean(cwd, crate, generated)
-            self.prove(cwd, crate, own)
         for module, theorems in crate["modules"].items():
             for theorem in theorems:
                 # Reports carry the namespace. Names are unique in a crate.
                 lines = re.findall(rf"^'(?:[\w.]+\.)?{re.escape(theorem)}' (.*)$", report, re.M)
                 if len(lines) != 1 or not AXIOMS.fullmatch(lines[0]):
                     raise ValueError(f"missing or unexpected axiom report for {module}.{theorem}: {lines}")
-        return cwd, unused
+        return cwd, unused, alone
 
     def finish_compiling(self, name):
         """Wait for the edited copies that read the compiled `name`, which Cargo is about to replace."""
@@ -539,19 +656,17 @@ class Mode:
         skipped = self.skip_unused(cwd, module, unused)
         # A skipped proof leaves hypotheses, tactics and `termination_by` unused. The
         # proofs of the crate as shipped were already checked without warnings.
-        command = self.chain(cwd, crate, [generated_name(name), "Observe?", *(f"{file}~" for file in [*used, module])])
-        with self.shared.slots:
-            done = subprocess.run(command, cwd=cwd, text=True, stdout=subprocess.PIPE,
-                                  stderr=subprocess.STDOUT, env={**self.env, "LEAN_PATH": self.path(cwd, crate)})
+        check = self.apart if self.alone[name] else self.together
+        code, report = check(cwd, crate, [generated_name(name), "Observe?", *(f"{file}~" for file in [*used, module])])
         # Lean fills a failed step with sorryAx and lists a lemma that it
         # gave up on by name, so this also covers a failure in a lemma that
         # the theorem rests on.
-        report = re.search(rf"^'(?:[\w.]+\.)?{re.escape(theorem)}' depends on axioms: \[([^\]]*)\]", done.stdout, re.M)
-        lost = report and set(re.split(r",\s*", report[1])) - {"propext", "Classical.choice", "Quot.sound"}
+        axioms = re.search(rf"^'(?:[\w.]+\.)?{re.escape(theorem)}' depends on axioms: \[([^\]]*)\]", report, re.M)
+        lost = axioms and set(re.split(r",\s*", axioms[1])) - {"propext", "Classical.choice", "Quot.sound"}
         # An edited proof can also find a skipped theorem, which is no failure.
-        errors = {int(line) for line in re.findall(rf"^{module}\.lean:(\d+):\d+: error", done.stdout, re.M)}
-        if done.returncode <= 0 or f"error: stopped at {module}\n" not in done.stdout or not lost or errors <= skipped:
-            raise ValueError(f"expected {case} to invalidate {module}.{theorem}\n{done.stdout}")
+        errors = {int(line) for line in re.findall(rf"^{module}\.lean:(\d+):\d+: error", report, re.M)}
+        if code <= 0 or f"error: stopped at {module}\n" not in report or not lost or errors <= skipped:
+            raise ValueError(f"expected {case} to invalidate {module}.{theorem}\n{report}")
 
 
 def attempt(found, out, name, crate):

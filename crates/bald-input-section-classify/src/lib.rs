@@ -11,6 +11,7 @@ use bald_input_name::c_str;
 use bald_input_policy::SectionHinter;
 use bald_input_relocations::RelaTables;
 use bald_input_relocations::lazy::LazyRelocations;
+use bald_input_storage::LinkStorage;
 use bald_input_types::SectionNameLength;
 use bald_section_class::SectionClass;
 use bald_section_class::features::NameFlags;
@@ -83,15 +84,15 @@ impl<'a> NameScan<'a> {
 
 /// What classification needs to know about the object.
 #[derive(Clone, Copy)]
-pub struct Inputs<'a> {
-    pub name: &'a str,
-    pub names: MeasuredNames<'a>,
-    pub e_machine: u16,
-    pub lld: bool,
-    pub gc_names: bool,
-    pub hinter: Option<&'a (bool, SectionHinter)>,
-    pub relas: RelaTables<'a>,
-    pub lazy_relas: &'a [LazyRelocations<'a>],
+struct Inputs<'a> {
+    name: &'a str,
+    names: MeasuredNames<'a>,
+    e_machine: u16,
+    lld: bool,
+    gc_names: bool,
+    hinter: Option<&'a (bool, SectionHinter)>,
+    relas: RelaTables<'a>,
+    lazy_relas: &'a [LazyRelocations<'a>],
 }
 
 /// The object-wide facts classification gathers.
@@ -103,15 +104,59 @@ pub struct Summary {
     pub unknown_alloc_type: bool,
     /// Some non-allocated section has relocations.
     pub nonalloc_relocations: bool,
-    pub link_order_sections: Vec<u32>,
+    link_order_sections: Vec<u32>,
     pub copied_bytes: u64,
     pub merge_bytes: u64,
+}
+
+/// The parts of an object that decide its classification.
+#[derive(Clone, Copy)]
+pub struct Object<'a> {
+    pub name: &'a str,
+    pub names: MeasuredNames<'a>,
+    pub e_machine: u16,
+    pub lld: bool,
+    /// Some section may hold strings of STABS records.
+    pub has_rewrites: bool,
+    pub relas: RelaTables<'a>,
+    pub lazy_relas: &'a [LazyRelocations<'a>],
+}
+
+/// Each section's class and, with a hinter in the storage, its placement hint.
+pub struct Classified<'link> {
+    pub classes: &'link [SectionClass],
+    pub hints: &'link [u32],
+    pub link_order_sections: &'link [u32],
+    pub summary: Summary,
+}
+
+/// Classify every section of an object under the storage's policies.
+#[inline]
+pub fn classify_object<'link>(
+    par: &bald_par::Par,
+    storage: &'link LinkStorage,
+    object: Object<'_>,
+) -> Result<Classified<'link>> {
+    let count = object.names.sections.len();
+    let classes = storage.slice(count, SectionClass::default());
+    let hinter = storage.section_hinter();
+    let hints: &mut [u32] = if hinter.is_some() { storage.slice(count, 0u32) } else { &mut [] };
+    let Object { name, names, e_machine, lld, has_rewrites, relas, lazy_relas } = object;
+    let gc_names = storage.gc_names_enabled();
+    let inputs = Inputs { name, names, e_machine, lld, gc_names, hinter, relas, lazy_relas };
+    let mut summary = classify(par, inputs, classes, hints)?;
+    if has_rewrites {
+        let strings = SectionClass::mark_stabstr(classes, names.sections, names.shstrtab);
+        summary.copied_bytes = summary.copied_bytes.saturating_add(strings);
+    }
+    let link_order_sections = storage.copy_slice(&summary.link_order_sections);
+    Ok(Classified { classes, hints, link_order_sections, summary })
 }
 
 /// Classify every section into `classes` and, with a hinter, its placement
 /// hint into `hints` (empty otherwise). The first invalid section in order
 /// is the error.
-pub fn classify(
+fn classify(
     par: &bald_par::Par,
     inputs: Inputs<'_>,
     classes: &mut [SectionClass],

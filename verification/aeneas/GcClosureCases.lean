@@ -108,4 +108,22 @@ def SweptSections : Option ((Nat × Nat) × Option (List Bool)) :=
   | .ok ((total,swept),table) => some ((total.val,swept.val),table.map (·.val))
   | _ => none
 
+/-! A file with four symbols: undefined, in section 3, in section 70000 and global. -/
+
+instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+
+private def symbol (section_ : Std.U16) : bald_elf_abi.Sym := ⟨0#u32,0#u8,0#u8,section_,0#u64,0#u64⟩
+
+private def file : bald_input_types.ObjectFile :=
+  ⟨toStr "",none,.new _,62#u16,false,false,0#u32,(),(),(),none,false,none,.new _,.new _,
+    .from [symbol 0#u16,symbol 3#u16,symbol 65535#u16,symbol 3#u16] (by simp; scalar_tac),.new _,
+    .from [0#u32,0#u32,70000#u32,0#u32] (by simp; scalar_tac),3#usize,(),.new _,(),0#usize,.new _,.new _,
+    Array.repeat 17#usize 0#u32,.new _,.new _,.new _,.new _,0#u64,(),0#u64,false,(),false,false,false,false,.new _,.new _,.new _,none⟩
+
+/-- The edge of a relocation against each symbol, and against one past the end. -/
+def SymbolEdges : Option (List (Option Nat)) :=
+  [0#u32,1#u32,2#u32,3#u32,4#u32].mapM fun s => match (bald_gc_section_scan.symbol_edge file s).match with
+    | .ok e => some (e.map (UScalar.val (ty := .U32)))
+    | _ => none
+
 end GcClosureCases

@@ -6,6 +6,12 @@
 "core.char.methods.Char.is_digit" = "fun c r => do let d ← core.char.methods.Char.to_digit c r; ok d.isSome"
 "core.slice.Slice.last" = "fun s => ok s.val.getLast?"
 "core.slice.SliceArray.as_flattened" = "fun s => if h : (s.val.flatMap (·.val)).length ≤ Std.Usize.max then ok (.from _ h) else fail .panic"
+"U32.Insts.CoreHashHash.hash" = "fail"
+"core.intrinsics.size_of" = "fail .undef"
+"alloc.string.String.Insts.CoreFmtDebug.fmt" = "fail"
+"anyhow.error.Error.msg" = "fail"
+"bald_par.Once" = "T"
+"bald_output_apply_merge.undefined" = "fail"
 "I64.Insts.CoreConvertFromU8.from" = "fun x => ok (IScalar.mk (x.bv.setWidth 64))"
 "core.mem.size_of" = "Result.fail .undef"
 "core.num.Usize.checked_ilog2" = "fun x => if x.val = 0 then ok none else do let i ← core.num.Usize.ilog2 x; ok (some i)"
@@ -237,10 +243,17 @@ cases = "DynSymbolsCopyCases"
 modules = { Straight = [], DynSymbolsCopy = ["copied"] }
 
 [gc-closure]
-roots = ["crate::chase", "crate::expand_batch", "crate::activate_group", "crate::GcTarget::resolved", "bald_gc_pre::rank_and_renumber_inner", "bald_gc_pre::dense_idx", "bald_gc_state::sweep_file"]
-include = ["bald_input_types::_", "bald_gc_edges::_", "bald_gc_pre::_", "bald_gc_state::_", "bald_gc_unwind::_"]
+roots = ["crate::chase", "crate::expand_batch", "crate::activate_group", "crate::GcTarget::resolved", "bald_gc_pre::rank_and_renumber_inner", "bald_gc_pre::dense_idx", "bald_gc_state::sweep_file", "bald_gc_state::definition_section", "bald_gc_section_scan::symbol_edge"]
+include = ["bald_elf_types::_", "bald_elf_abi::_", "bald_input_types::_", "bald_gc_edges::_", "bald_gc_pre::_", "bald_gc_section_scan::_", "bald_gc_state::_", "bald_gc_unwind::_", "bald_resolve_types::_"]
+types = ["bald_input_decompress.sections.Overrides", "bald_input_facts.section_sizes.SectionSizes", "bald_input_facts.symbol_features.SymbolFeatures", "bald_input_origin.Origin", "bald_input_relocations.lazy.LazyRelocations", "bald_input_relocations.RelaTables", "bald_input_storage.LinkStorage", "bald_section_class.SectionClass", "bald_section_class.features.NameFlags", "bald_section_class.features.SectionFeatures"]
 cases = "GcClosureCases"
-modules = { Straight = [], LoopRounds = [], Chase = ["owes_nothing"], Drain = ["closure"], LiveMark = ["get_sees", "mark_wins"], MarkHot = [], MarkLow = [], MarkPeel = [], GcEdgeWord = [], DenseRank = ["index_exact", "ordered", "renumber_exact"], GcExpand = ["resolved_section", "turn", "expand_exact", "batch_exact"], SweepFile = ["sweep_exact"], UnwindPass = ["one_pass", "fixpoint"] }
+modules = { Straight = [], LoopRounds = [], Chase = ["owes_nothing"], Drain = ["closure"], LiveMark = ["get_sees", "mark_wins"], MarkHot = [], MarkLow = [], MarkPeel = [], GcEdgeWord = [], SymbolEdge = ["home_exact", "edge_exact", "definition_exact"], DenseRank = ["index_exact", "ordered", "renumber_exact"], GcExpand = ["resolved_section", "turn", "expand_exact", "batch_exact"], SweepFile = ["sweep_exact"], UnwindPass = ["one_pass", "fixpoint"] }
+
+[section-class]
+roots = ["crate::is_pinned", "crate::keeps_pin"]
+include = ["bald_elf_types::_", "bald_elf_abi::_"]
+cases = "SectionClassCases"
+modules = { Straight = [], RelrOctets = [], SectionPins = ["keep_exact", "pinned_exact", "noted", "keeps_pinned", "covers_name", "within_name"] }
 
 [gc-section-scan]
 roots = ["crate::EdgeFilter::new", "crate::EdgeFilter::insert"]
@@ -366,7 +379,7 @@ opaque = ["bald_input_relocations::lazy::LazyRelocations"]
 types = ["bald_global_name.ShortBytes", "bald_input_decompress.sections.Overrides", "bald_input_facts.section_sizes.SectionSizes", "bald_input_facts.symbol_features.SymbolFeatures", "bald_input_relocations.lazy.LazyRelocations", "bald_input_storage.LinkStorage", "bald_section_class.SectionClass", "bald_section_class.features.NameFlags", "bald_section_class.features.SectionFeatures"]
 functions = ["bald_global_name.ShortBytes.get"]
 cases = "BaldStageCases"
-modules = { BaldStageTables = ["output_exact", "merge_exact"], BaldStage = [], BaldStageNames = [], BaldStageLayout = [], BaldStageOutput = [], BaldStages = [], LiveTables = ["live_of_tables", "live_of_groups"], BaldStageEntries = ["merged_of_tables"], BaldJoinInputs = [], BaldJoinLayout = [], BaldJoinImage = [], BaldJoin = ["join"] }
+modules = { BaldStageTables = ["output_exact", "merge_exact"], BaldStage = [], BaldStageNames = [], BaldStageLayout = [], BaldStageOutput = [], BaldStages = [], LiveTables = ["live_of_tables", "live_of_groups"], BaldStageEntries = ["merged_of_tables"], BaldJoinInputs = [], BaldJoinLayout = [], BaldJoinImage = [], BaldJoin = ["join"], BaldDriver = ["drives", "driver_equivalent"] }
 
 [output-section-headers]
 roots = ["crate::write", "crate::section_names", "crate::_::headers", "crate::_::file_size", "crate::_::count"]
@@ -376,6 +389,42 @@ opaque = ["crate::put_narrow", "crate::shdr_bytes", "crate::dynamic_links", "cra
 functions = ["dynamic_links", "relations"]
 cases = "SectionHeaderCases"
 modules = { Straight = [], FileParts = [], SectionNames = ["names"], SectionRows = ["table"], SectionBytes = ["wrote"], SectionPlan = ["planned", "sized"] }
+
+[input-parse]
+uses = ["output-apply-types"]
+roots = ["crate::object_file"]
+include = ["bald_input_parse_tables::_", "bald_elf64_view::section_records", "bald_elf64_view::section_name_index", "bald_elf64_view::section_name_table", "bald_elf64_view::select_symtab_companion", "bald_elf64_view::ELF64_SECTION_HEADER_SIZE", "bald_elf64_view::Elf64View", "bald_elf64_view::SectionHeader", "bald_elf64_view::Error", "bald_elf64_view::_::parse", "bald_elf64_view::_::file_range", "bald_elf64_view::_::section_type", "bald_elf64_view::_::offset", "bald_elf64_view::_::size", "bald_elf64_view::_::new", "bald_elf64_view::_::section_count", "bald_elf64_view::_::section_table_offset", "bald_elf64_view::_::section_name_table", "bald_binary_read::_", "bald_elf_string_table::_", "bald_input_decompress::section_data", "bald_elf_abi::_", "bald_elf_types::_", "bald_input_scan::normalize_section_alignments", "bald_input_scan::normalize_large_commons", "bald_input_scan::normalize_index", "bald_input_scan::validate_compact_object", "bald_input_section_classify::Summary", "bald_input_types::SectionId", "bald_input_types::ObjectFile", "bald_input_types::aligned_slice", "bald_input_elf32::needs_transcoding", "bald_input_elf32::names_ppc64"]
+opaque = ["crate::hash_globals", "crate::reject_slim_lto", "crate::lookup_cache", "crate::usable_cache_key", "crate::record_tables", "crate::section_sizes", "crate::global_symbol_metadata", "crate::version_codes", "crate::parse_comdat_tables", "bald_input_parse_tables::has_version", "bald_input_parse_tables::bad_section_header", "bald_input_parse_tables::truncated_section", "bald_input_parse_tables::_::error", "bald_input_parse_tables::advise_heap", "bald_input_parse_tables::observe_common"]
+arbitrary = true
+cases = "ObjectTableCases"
+modules = { Straight = [], LinkBytes = [], StubBytes = [], LeFields = [], LinkFields = [], ParseRun = [], ParseBytes = [], ParseHeader = ["names_index"], ParseTables = ["headers_ok"], ParseSections = ["scan_ok"], ParseSymbols = ["tables_ok"], ParseReference = [], ParseObject = [], ParseReads = ["object_file_reads"] }
+
+[input-parse.models]
+"core.mem.size_of" = "arbitrary"
+"anyhow.Error" = "Unit"
+"core.option.Option.Insts.AnyhowContextTNever.with_context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())"
+"bald_arena_core.StorageOwner.retain" = "fun _ x => ok x"
+"alloc.vec.Vec.as_slice" = "fun v => ok (alloc.vec.Vec.deref v)"
+"bald_input_storage.LinkStorage.copy_slice" = "fun _ s => ok (s, fun _ => ())"
+"bald_input_storage.LinkStorage.aligned_copy" = "fun _ s => ok s"
+
+[elf-crel]
+roots = ["crate::decode_into", "crate::try_decode_compact_into", "bald_reloc_records::_::decode"]
+include = ["bald_elf_abi::Rela", "bald_reloc_records::CompactRela", "bald_reloc_records::_::encode", "bald_reloc_records::_::decode", "bald_reloc_records::KIND_BITS"]
+cases = "CrelCases"
+modules = { Straight = [], LinkBytes = [], ParseRun = [], CrelLeb = ["leb_ok"], CrelRows = ["decode_into_ok"], CrelCompact = ["compact_ok"] }
+
+[elf-crel.models]
+"core.mem.maybe_uninit.MaybeUninit" = "Option T"
+"core.mem.maybe_uninit.MaybeUninit.write" = "fun _ x => ok (x, some)"
+"core.mem.maybe_uninit.SliceMaybeUninit.assume_init_ref" = "fun s => if s.val.all (·.isSome) then ok (.from (s.val.filterMap id) (Nat.le_trans (List.length_filterMap_le _ _) s.property)) else fail .undef"
+"core.result.Result.Ok.constructor" = "fun x => ok (.Ok x)"
+"P.Insts.CoreOpsFunctionFnOnceTupleTResult.call_once" = ": (T → Result (core.result.Result T E)) → T → Result (core.result.Result T E) := fun f x => f x"
+"P.Insts.CoreOpsFunctionFnMutTupleTResult.call_mut" = ": (T → Result (core.result.Result T E)) → T → Result ((core.result.Result T E) × (T → Result (core.result.Result T E))) := fun f x => do let r ← f x; ok (r, f)"
+"anyhow.Error" = "Unit"
+"anyhow.Error.Insts.CoreConvertFrom.from" = "fun _ => ok ()"
+"bald_error.implementation.integer_context" = "fun _ _ => ok ()"
+"core.fmt.Formatter.debug_c_like_enum_write_str" = "fail"
 
 [output-program-headers]
 roots = ["crate::write_elf_headers"]
@@ -621,3 +670,121 @@ roots = ["crate::append"]
 include = ["bald_arithmetic::_", "bald_elf_types::_", "bald_layout_merge_types::_", "bald_address_domains::_", "bald_output_section_bits::_"]
 cases = "SectionAppendCases"
 modules = { Straight = [], RunPacking = ["placeAll_exact"], SectionAppend = ["append_exact", "filled_apart"] }
+
+[output-apply-x86-64-section]
+roots = ["crate::run", "crate::_::new"]
+include = [
+    "bald_elf_types::_",
+    "bald_x86_got_relax::_",
+    "bald_output_apply_util::_",
+    "bald_arithmetic::signed_word32",
+    "bald_binary_read::endian::_",
+    "bald_input_types::_",
+    "bald_elf_abi::_",
+    "bald_reloc_scan::_",
+    "bald_output_apply_types::_",
+    "bald_output_apply_routing::got_addr_offset",
+    "bald_output_apply_routing::plt_address",
+    "bald_output_apply_routing::tls::tls_base",
+    "bald_output_apply_routing::tls::weak_dtp_base",
+    "bald_output_apply_routing::tls::absent_weak",
+    "bald_output_apply_x86_64_errors::range_error",
+    "bald_resolve_types::_",
+    "bald_reloc::got_target",
+    "bald_iplt_table::_",
+    "bald_id::_",
+    "core::mem",
+    "bald_got_key::GotTarget",
+    "bald_got_key::_::global",
+    "bald_got_key::_::local",
+    "bald_got_key::GotEntry",
+    "bald_output_apply_x86_64::_",
+    "bald_reloc_records::_",
+    "bald_output_apply_merge::symbol_value",
+]
+opaque = ["bald_output_apply_types::_::plt_addr", "bald_output_apply_types::_::size_in_place",
+    "bald_output_apply_util::discarded_field",
+    "crate::Caches",
+]
+types = [
+    "bald_aarch64_memtag.relocations.Tags",
+    "bald_address_domains.Lma",
+    "bald_address_domains.FileOffset",
+    "bald_args_diagnostics.Diagnostics",
+    "bald_comdat_twins.index.TwinIndex",
+    "bald_folded_sections.FoldedSections",
+    "bald_gc_edges.parent.ParentWord",
+    "bald_global_name.ShortBytes",
+    "bald_got_types.GotTable",
+    "bald_got_types.GotOffset",
+    "bald_input_decompress.sections.Overrides",
+    "bald_input_facts.section_sizes.SectionSizes",
+    "bald_input_facts.symbol_features.SymbolFeatures",
+    "bald_input_name.NameHashKeys",
+    "bald_input_origin.Origin",
+    "bald_input_relocations.lazy.LazyRelocations",
+    "bald_input_relocations.RelaTables",
+    "bald_input_storage.LinkStorage",
+    "bald_input_storage.ArenaAlloc",
+    "bald_section_class.SectionClass",
+    "bald_section_class.features.NameFlags",
+    "bald_section_class.features.SectionFeatures",
+    "bald_layout_merge_types.OutputSectionId",
+    "bald_layout_merge_types.SectionOrigin",
+    "bald_output_section_bits.ScriptInputPolicy",
+    "bald_output_section_bits.BackendMetadata",
+    "bald_output_section_bits.HostedInputs",
+    "bald_layout_merge_types.FragMap",
+    "bald_layout_placement.PlacementTarget",
+    "bald_layout_placement.Deletions",
+    "bald_layout_types.PltSlotId",
+    "bald_resolve_names.KeyedNames",
+    "bald_resolve_names.ShardEntry",
+    "bald_veneer_routes.VeneerRoutes",
+    "bald_veneer_routes.calls.CallRoutes",
+    "bald_reloc_recovery_records.DirectSites",
+    "bald_veneer_routes.ShardedLookup",
+    "bald_layout_placement.SectionDels",
+    "bald_output_debug_relocs.Tombstones",
+    "bald_output_apply_routing.tls.DtpRelocations",
+]
+functions = [
+    "bald_got_types.GotTable.get",
+    "bald_got_types.GotTable.offset_of",
+    "bald_got_types.GotTable.global_addr_offset",
+    "bald_layout_types.GlobalSet.contains",
+    "bald_output_apply_types.DynamicLayout.plt_addr",
+    "bald_output_apply_types.RelocationLayout.size_in_place",
+    "bald_output_apply_routing.ifunc_address_slot",
+    "bald_reloc.symbolic_word_gidx",
+    "bald_output_apply_x86_64_errors.report_range_error",
+    "bald_output_apply_x86_64_errors.located_reloc_err",
+    "bald_output_apply_x86_64_errors.reloc_err",
+    "bald_output_apply_x86_64_errors.unsupported_relocation",
+    "bald_veneer_routes.ShardedLookup.get",
+    "bald_elf_error_policy.report",
+    "bald_folded_sections.FoldedSections.is_empty",
+    "bald_layout_placement.SectionDels.erased",
+    "bald_layout_placement.SectionDels.first_edit",
+    "bald_layout_placement.Deletions.remap_addend",
+    "bald_layout_placement.Deletions.section",
+    "bald_layout_placement.Deletions.is_empty",
+    "bald_output_apply_errors.reloc_err",
+    "bald_output_apply_routing.discarded.tombstone",
+    "bald_output_apply_routing.discarded.check",
+    "bald_output_apply_routing.weak_call_plt",
+    "bald_output_apply_routing.forced_import_field",
+    "bald_output_debug_relocs.Tombstones.new",
+    "bald_output_debug_relocs.Tombstones.value",
+    "bald_output_debug_relocs.Tombstones.write",
+    "bald_reloc_recovery.preflight.none",
+    "bald_veneer_routes.VeneerRoutes.lookup",
+    "bald_output_apply_routing.tls.DtpRelocations.write_tombstone",
+    "bald_output_apply_routing.tls.DtpRelocations.new",
+    "bald_output_apply_routing.tls.absolute",
+    "bald_output_apply_util.discarded_field",
+    "bald_output_apply_errors.outside_section",
+    "bald_output_apply_errors.bad_symbol",
+]
+cases = "X86ApplyCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], ApplyStore = [], ApplyValue = [], ApplyFields = [], ApplyRule = ["written"], ApplyEdit = [], ApplyTls = ["gd_small", "gd_large", "gd_form", "general_dynamic"], ApplyTlsForms = [], ApplyTlsWritten = ["initial_exec", "descriptor", "descriptor_call"], ApplyTlsModule = ["local_dynamic"], ApplyTlsSlot = ["keeps_offset", "keeps_index", "keeps_descriptor", "general_dynamic_slot", "descriptor_slot"], ApplyGot = ["relax_load", "relax_call", "relax_jump", "relax_immediate", "relax_load_immediate", "keep_load", "keep_arithmetic", "keep_branch", "direct_written"], ApplyStatic = ["fixed_finds"], ApplyRow = ["store_written"], ApplyPlain = ["field_step"], ApplyMerged = ["general_merged", "merged_written", "row_erased", "row_flipped", "row_applied"], LinkBytes = [], LinkFields = [], ApplyRun = ["Turns.run"], ApplySection = ["section_written"], ApplyImage = ["new_settled", "static_known"] }
