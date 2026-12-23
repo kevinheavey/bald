@@ -31,8 +31,7 @@ The check also requires that:
 - a personality function's pointer leads to a function, and an exception table
   is stored data;
 - each frame lies within one row that has the same handler and table;
-- frames that overlap are equal, including their unwind programs. With
-  `--icf=all`, Bald leaves a copy of the frame for each folded function.
+- frames that overlap are equal, including their unwind programs.
 
 A function can share the row of the function before it if both unwind alike and
 neither handles exceptions.

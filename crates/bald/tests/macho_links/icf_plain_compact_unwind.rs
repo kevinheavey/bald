@@ -79,3 +79,41 @@ fn eh_frame_only_objects_keep_functions_with_different_frames_apart() {
         assert_ne!(sym_addr(&image, "_a"), sym_addr(&image, "_b"), "{mode}: different frames fold");
     }
 }
+
+/// Functions fold when their exception tables hold the same bytes. Each frame
+/// names its own table, so a folded function's frame would give the shared
+/// addresses a second, different one.
+#[test]
+fn folded_functions_leave_one_frame() {
+    bald_test_support_host_tools::skip_unless!(have_tools(), "skipping: Mach-O tools unavailable");
+    let t = Md::new();
+    let objects = [("a", "nop"), ("b", "nop"), ("other", "cld")].map(|(name, body)| {
+        let source = format!(
+            ".text\n.globl _{name}\n.private_extern _{name}\n_{name}:\n\
+             .cfi_startproc\n.cfi_personality 155, ___gxx_personality_v0\n.cfi_lsda 16, Ltable\n\
+             pushq %rbp\n.cfi_def_cfa_offset 16\n.cfi_offset %rbp, -16\n\
+             movq %rsp, %rbp\n.cfi_def_cfa_register %rbp\n\
+             {body}\npopq %rbp\nret\n.cfi_endproc\n\
+             .section __TEXT,__gcc_except_tab\n.p2align 2\nLtable: .byte 255,255,1,4,0,1,0,0\n\
+             .subsections_via_symbols\n"
+        );
+        t.compile(&["clang", "-target", "x86_64-apple-macos11"], &format!("{name}.s"), &source, &[])
+    });
+    let [a, b, other] = &objects;
+    for (mode, frames) in [("--icf=none", 3), ("--icf=all", 2)] {
+        let image = t.link_to_ok(
+            "tables.dylib",
+            &[a, b, other],
+            &["-dylib", "-arch", "x86_64", "-U", "___gxx_personality_v0", mode],
+        );
+        assert_eq!(sym_addr(&image, "_a") == sym_addr(&image, "_b"), frames == 2, "{mode}");
+        let dump = bald_test_support_macho::macho::llvm_tool("llvm-objdump")
+            .args(["--dwarf=frames"])
+            .arg(&image)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&dump.stdout);
+        let kept = text.lines().filter(|line| line.contains(" FDE ")).count();
+        assert_eq!(kept, frames, "{mode}: {text}");
+    }
+}

@@ -205,6 +205,7 @@ pub fn plan(
     {
         let _ = write!(std::io::stderr(), "{}", bald_macho_why_live::report(objects, live, opts.why_live));
     }
+    let folds_code = opts.icf.folds_code() && !folds.is_empty();
     if live.is_some() || !weak_folds.is_empty() {
         bald_macho_coalesce::rehome_folds(&mut folds, live.as_ref(), &weak_folds);
         // ICF only shares storage for live atoms. A dead function must not
@@ -215,9 +216,14 @@ pub fn plan(
         {
             folds.retain(|&atom, _| live.get(atom) != Some(false));
         }
+    }
+    // A folded function shares its representative's bytes and unwind record,
+    // so its own frame would be a second one for the same addresses.
+    if live.is_some() || !weak_folds.is_empty() || folds_code {
         bald_macho_eh_prune::prune_eh_frame(par, objects, |atom| {
             live.as_ref().is_none_or(|live| live.get(atom).unwrap_or(true))
                 && weak_folds.binary_search_by_key(&atom, |&(from, _)| from).is_err()
+                && !(folds_code && folds.contains_key(&atom))
         });
     }
     // Coalescing preserves selected bodies even when a local alias reached a loser.
