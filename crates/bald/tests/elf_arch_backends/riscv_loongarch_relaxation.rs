@@ -239,6 +239,27 @@ fn riscv_gp_leaves_the_end_of_the_section_before_its_anchor_alone() {
     }
 }
 
+/// The same for `alone`, in an empty `.data` that starts where `.sdata`
+/// does before relaxation, on an alignment of its own.
+#[test]
+fn riscv_gp_leaves_a_label_in_an_empty_section_before_its_anchor_alone() {
+    let dir = &scratch_dir();
+    for calls in 0..32 {
+        for (kind, load) in [("pcrel", "lla a0, alone"), ("abs", "lui a0, %hi(alone)\n addi a0, a0, %lo(alone)")] {
+            let source = format!(
+                ".globl _start\n_start: {load}\n lla a1, d\n.rept {calls}\n call f\n.endr\n ret\nf: ret\n\
+                 .section .data.rel.ro,\"aw\"\n.p2align 5\n.space 1000\n\
+                 .data\n.p2align 6\nalone:\n\
+                 .section .sdata,\"aw\"\n.p2align 7\nd: .space 2032\n.bss\n.space 8192\n"
+            );
+            let object = assemble(dir, "riscv64", "+relax", &format!("alone{calls}{kind}"), &source);
+            linked(dir, "ld", &["-z", "norelro", object.to_str().unwrap(), "-o", "alone"]);
+            let code = disassemble(&dir.join("alone"));
+            assert!(code.contains("a1, gp, -0x800"), "{calls} {kind}: {code}");
+        }
+    }
+}
+
 /// Merging places a section's constants one by one: an offset from the
 /// section's symbol says nothing of how far from gp that constant is.
 #[test]

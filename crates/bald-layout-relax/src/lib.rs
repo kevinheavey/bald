@@ -615,7 +615,8 @@ impl Section<'_, '_, '_> {
     }
 
     /// Whether the output section `sym` is defined in starts at `start`, or
-    /// is not told by its input section alone.
+    /// is not told by its input section alone. An empty one there is not the
+    /// section whose bytes are: its own alignment places it.
     #[cold]
     #[inline(never)]
     fn lies_in_section_at(&self, sym: usize, start: u64) -> bool {
@@ -624,7 +625,8 @@ impl Section<'_, '_, '_> {
                 let section = self.layout.files[file].sym_real_section(index)?;
                 self.layout.placements[file].get(section.index())?.out_sec.output_section()
             })
-            .is_none_or(|id| self.layout.outsecs[id.index()].addr == start)
+            .map(|id| &self.layout.outsecs[id.index()])
+            .is_none_or(|section| section.addr == start && section.size != 0)
     }
 
     /// The file and symbol table index of the section symbol `sym` names.
