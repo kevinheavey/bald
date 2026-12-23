@@ -218,19 +218,20 @@ entry:
         Path("la-align.o").write_bytes(raw)
         reject(args.ref, "ALIGN NOPs", "la-align.o", data)
     # GCC names a symbol in ALIGN. The addend then holds log2 of the
-    # alignment and a limit. Past the limit all the padding goes.
+    # alignment and a limit. Past the limit all the padding goes. Clang
+    # would add the offset of a local label to that addend.
     for power, limit in [(3, 0), (4, 0), (4, 8), (5, 12)]:
         for before in range(2**power//4):
             name = f"named-align-{power}-{limit}-{before}"
             code = obj(name, f"""
 .p2align {power}
-.globl _start, after
+.globl _start, after, pad
 _start:
   .rept {before}
   addi.d $a1, $a1, 1
   .endr
-.Lpad:
-  .reloc ., R_LARCH_ALIGN, .Lpad+{limit*256+power}
+pad:
+  .reloc ., R_LARCH_ALIGN, pad+{limit*256+power}
   .rept {2**power//4-1}
   nop
   .endr
