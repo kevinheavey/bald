@@ -28,6 +28,10 @@ def table (segments : List bald_layout_placement.Segment) (phnum : Std.U64) (h :
 def HeaderTable := table [segment 6#u32 0x402000#u64 0x2000#u64 0x10#u64 0x10#u64,segment 6#u32 0x402010#u64 0#u64 0#u64 0x100#u64,
   segment 6#u32 0x500020#u64 0#u64 0#u64 0x100#u64] 6#u64 (by simp; scalar_tac)
 
+/-- Zero-filled data that asks for more than a page, after data on an earlier page. -/
+def HeaderPage := table [segment 6#u32 0x412000#u64 0x3000#u64 0x10#u64 0x10#u64,
+  { segment 6#u32 0x418000#u64 0#u64 0#u64 0x100#u64 with align := 0x10000#u64 }] 5#u64 (by simp; scalar_tac)
+
 /-- One row more than layout left room for. -/
 def HeaderCount := table [] 2#u64 (by simp)
 

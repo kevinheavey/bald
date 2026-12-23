@@ -112,28 +112,22 @@ private theorem aligned {x y n k : Nat} (big : x % max 1 k = 0) (div : n ∣ max
     (x + y) % n = 0 :=
   Nat.mod_eq_zero_of_dvd (Nat.dvd_add (Nat.dvd_trans div (Nat.dvd_of_mod_eq_zero big)) (Nat.dvd_of_mod_eq_zero small))
 
-/-- A part of the code lies in a load with its permissions. -/
-theorem housed (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t g)
+/-- A segment that loads an output section loads each of its parts. -/
+theorem houses (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t g)
     (placed : Addressed d raw m s a t g) {p q : Part} (mem : p ∈ (g.cut t).parts)
     (size : q.size = p.size) (alignment : q.alignment = p.alignment) (zero : q.zeroFill = p.zeroFill)
-    (flags : partPermissions q = partPermissions (Named.joined (g.cut t).parts g.joined p))
-    {ps : List LinkReference.Program} (loaded : ∀ h ∈ a.loads, h ∈ ps) : Placement ps q (g.base a p) := by
-  obtain ⟨o,r⟩ := room arranged merged placed (List.mem_append_left _ mem)
-  obtain ⟨start,low⟩ := placed.aligned p mem o r.here
+    (flags : partPermissions q = partPermissions (Named.joined (g.cut t).parts g.joined p)) (live : 0 < p.size)
+    {o} (here : a.outputs[(g.place p.block.id).1]? = some o) {h} (load : h ∈ a.loads) (carries : Carries o h) :
+    Houses q (g.base a p) h := by
+  obtain ⟨o',r⟩ := room arranged merged placed (List.mem_append_left _ mem)
+  obtain rfl := Option.some.inj (here.symm.trans r.here)
+  obtain ⟨start,low⟩ := placed.aligned p mem _ r.here
   have fit := aligned start r.align r.offset
   have inside := r.inside
   rw [r.base]
-  unfold Placement
-  split
-  · rename_i empty
-    have : p.size = 0 := size ▸ empty
-    exact ⟨by simp [coordinate,this],by dsimp only; omega,by rw [alignment]; exact fit⟩
-  rename_i live
-  have live : 0 < p.size := by omega
-  obtain ⟨h,seg,carries⟩ := placed.carried p mem live o r.here
   obtain ⟨access_,kind⟩ := r.kind live
   have start := carries.start
-  refine ⟨h,loaded h seg,(List.mem_map.mp seg).elim fun _ x => x.2 ▸ rfl,?_,?_,?_,by rw [alignment]; exact fit⟩
+  refine ⟨(List.mem_map.mp load).elim fun _ x => x.2 ▸ rfl,?_,?_,?_,by rw [alignment]; exact fit⟩
   · rw [flags,access_]
     exact carries.flags
   · dsimp only
@@ -157,6 +151,26 @@ theorem housed (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t 
     · simp only [coordinate,size]
       rw [ite_eq_right (by omega),ite_eq_right (by omega)]
       omega
+
+/-- A part of the code lies in a load with its permissions. -/
+theorem housed (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t g)
+    (placed : Addressed d raw m s a t g) {p q : Part} (mem : p ∈ (g.cut t).parts)
+    (size : q.size = p.size) (alignment : q.alignment = p.alignment) (zero : q.zeroFill = p.zeroFill)
+    (flags : partPermissions q = partPermissions (Named.joined (g.cut t).parts g.joined p))
+    {ps : List LinkReference.Program} (loaded : ∀ h ∈ a.loads, h ∈ ps) : Placement ps q (g.base a p) := by
+  obtain ⟨o,r⟩ := room arranged merged placed (List.mem_append_left _ mem)
+  unfold Placement
+  split
+  · rename_i empty
+    have : p.size = 0 := size ▸ empty
+    obtain ⟨start,low⟩ := placed.aligned p mem o r.here
+    have fit := aligned start r.align r.offset
+    have inside := r.inside
+    rw [r.base]
+    exact ⟨by simp [coordinate,this],by dsimp only; omega,by rw [alignment]; exact fit⟩
+  · have live : 0 < p.size := by omega
+    obtain ⟨h,seg,carries⟩ := placed.carried p mem live o r.here
+    exact ⟨h,loaded h seg,houses arranged merged placed mem size alignment zero flags live r.here seg carries⟩
 
 /-- Parts that are clear of each other have different addresses. -/
 theorem apart (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t g)

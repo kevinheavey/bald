@@ -560,7 +560,16 @@ The suite replaced 377 Kani harnesses:
   padded `.bss` changes size. Otherwise the call names a LOAD or section that does not
   fit. Which sections RELRO protects comes from a test that the caller supplies, and the
   theorem holds for any test. Not covered: `-z noseparate-code` and a writable first LOAD, which
-  still use the general loop, and the calls around this one. A Rust test compares both paths.
+  still use the general loop. A Rust test compares both paths.
+- [LoadStage](../verification/aeneas/LoadStage.lean): LoadGroups, LoadLayout and LoadCounts
+  together, in the terms of `Addressed` (stage 85). The calls that group sections into LOADs,
+  place them and leave out empty LOADs give sections room of their own in segments that a
+  loader accepts, also when the headers have a LOAD of their own. This assumes a layout below
+  2^47 and what `Usual` says about the order: sections without memory come last, `.tbss`
+  comes before `.bss`, nothing but `.bss` and other NOBITS sections follows `.bss`, and no
+  section is both writable and executable. It is not proved that the order has these
+  properties. The large-model sections `.lrodata` and `.ldata` come after `.bss`, so such
+  links are not covered. The theorem composes the calls; it does not translate the code between them.
 - [LoadGroups](../verification/aeneas/LoadGroups.lean): without a script or placed
   sections, every allocated section is in exactly one LOAD. The LOADs keep the order of the
   sections, and their permissions are the union of what the sections need. File contents

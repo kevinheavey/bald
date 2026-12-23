@@ -212,8 +212,7 @@ structure Carries (o : bald_layout_merge_types.OutputSection) (h : LinkReference
     (h.flags = 6 ∨ h.segment.filesz = 0 ∨ up (h.segment.vaddr + h.segment.filesz) ≤ o.addr.val)
 
 /-- A segment that a loader accepts. -/
-structure Sound (finish : Nat) (h : LinkReference.Program) : Prop where
-  file : h.segment.offset + h.segment.filesz ≤ finish
+structure Sound (h : LinkReference.Program) : Prop where
   room : h.segment.filesz ≤ h.segment.memsz
   low : h.segment.vaddr + h.segment.memsz < 2^47
   page : h.segment.offset % page = h.segment.vaddr % page
@@ -222,6 +221,15 @@ structure Sound (finish : Nat) (h : LinkReference.Program) : Prop where
   align : h.segment.offset % max 1 h.align = h.segment.vaddr % max 1 h.align
   /-- Only a script can choose another load address. -/
   physical : h.physical = h.segment.vaddr
+
+/-- A LOAD without file bytes gets the lowest offset that agrees with its
+address. This lies past the end of the file only if a zero-filled part needs
+more than a page. -/
+def Wide (a : Addresses) (t : Target) (g : Plan) (h : LinkReference.Program) : Prop :=
+  h.segment.filesz = 0 ∧ page < h.align ∧ h.segment.offset < h.align ∧ h.segment.offset < 2^64 ∧
+    ∃ p ∈ (g.cut t).parts, (∀ x ∈ g.aliases, x.part.block.id ≠ p.block.id) ∧
+      p.zeroFill = true ∧ 0 < p.size ∧ p.alignment = h.align ∧
+      ∃ o, a.outputs[(g.place p.block.id).1]? = some o ∧ Carries o h
 
 /-- The address of a definition. In a divided section it lies in the
 entry that contains it, or at the end of the last one. -/
@@ -260,7 +268,8 @@ structure Addressed (d : Demand) (raw : List ByteArray) (m : Match) (s : Section
     ∀ o o', a.outputs[(g.place p.block.id).1]? = some o → a.outputs[(g.place q.block.id).1]? = some o' →
       o.addr.val + o.size.val ≤ o'.addr.val ∨ o'.addr.val + o'.size.val ≤ o.addr.val
   files : ∀ k i, Zone a k i → a.headers ≤ i ∧ i < a.finish ∧ ∀ n, n ≠ k → ¬Zone a n i
-  segments : ∀ h ∈ a.loads, Sound a.finish h
+  segments : ∀ h ∈ a.loads, Sound h
+  extent : ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish ∨ Wide a t g h
   /-- Only a script can choose another load address. -/
   thread : ∀ h ∈ a.tls, h.paddr = h.vaddr
   order : a.loads.Pairwise NextLoad

@@ -274,6 +274,9 @@ structure Laid (rules : plain.Rules) (T : Section → plain.Traits) (order : Sli
   /-- LOADs share neither pages nor bytes of the file. -/
   order : ∀ j k g h, j < k → k < n → gs'[j]? = some g → gs'[k]? = some h →
     Mir.up (g.vaddr.val + g.memsz.val) rules.pages.load.val ≤ h.vaddr.val ∧ g.offset.val + g.filesz.val ≤ h.offset.val
+  /-- Headers with a LOAD of their own keep their pages. -/
+  heads : rules.apart = true → ∀ k g, k < n → gs'[k]? = some g →
+    Mir.up c.address.val rules.pages.load.val ≤ g.vaddr.val ∧ c.offset.val ≤ g.offset.val
 
 theorem Mapped.keep {rules ss ss' g g'} (m : Mapped rules ss g g') (h : ∀ i, Within g i → ss'[i]? = ss[i]?) :
     Mapped rules ss' g g' :=
@@ -307,7 +310,7 @@ theorem Laid.next {rules T order gs gs' c c₁ c₂ ss ss₁ ss₂} {n : Nat} {g
   have a₁ := x.later
   have a₂ := y.later
   refine ⟨(x.spread.join y.spread early ⟨a₁.1,le_rfl,a₂.1⟩ ⟨a₁.2,le_rfl,a₂.2⟩).cast split,⟨?_,?_⟩,
-    ⟨by omega,by omega⟩,by simp [x.length],fun k h => by rw [old k (by omega)]; exact x.rest k (by omega),?_,?_⟩
+    ⟨by omega,by omega⟩,by simp [x.length],fun k h => by rw [old k (by omega)]; exact x.rest k (by omega),?_,?_,?_⟩
   · intro _ i s s' h f f' z
     rcases (split i).mp h with h|h
     · rw [kept i h] at f'
@@ -349,6 +352,14 @@ theorem Laid.next {rules T order gs gs' c c₁ c₂ ss ss₁ ss₂} {n : Nat} {g
       exact ⟨le_trans (up_mono (valid_pos fit.load) p) far.1,le_trans q far.2⟩
     · rw [old k e] at f'
       exact x.order j k h h' lt (by omega) f f'
+  · intro own k h lt f
+    by_cases e : k = n
+    · subst e
+      obtain rfl := Option.some.inj (new.symm.trans f)
+      have far := y.fresh (by simp [own])
+      exact ⟨le_trans (up_mono (valid_pos fit.load) a₁.1) far.1,le_trans a₁.2 far.2⟩
+    · rw [old k e] at f
+      exact x.heads own k h (by omega) f
 
 /-- Every LOAD and its sections get places, or the caller learns what does
 not fit. LOADs come in the order of their sections. -/
@@ -374,7 +385,8 @@ theorem laid {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (f 
     ⟨rfl,Nat.zero_le _,rfl,fun _ => rfl,ss,o,⟨rfl,fun _ _ => rfl⟩,
       Spread.none _ _ _ (fun i h => by obtain ⟨_,_,lt,_⟩ := h; omega) _ _ _ _,
       ⟨fun _ i _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega,fun i _ _ _ _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega⟩,
-      ⟨le_rfl,le_rfl⟩,rfl,fun _ _ => rfl,fun k _ _ lt => absurd lt (by omega),fun _ k _ _ _ lt => absurd lt (by omega)⟩
+      ⟨le_rfl,le_rfl⟩,rfl,fun _ _ => rfl,fun k _ _ lt => absurd lt (by omega),fun _ k _ _ _ lt => absurd lt (by omega),
+        fun _ k _ lt => absurd lt (by omega)⟩
   · obtain ⟨⟨r,x,y,z⟩,run,q⟩ := goal
     exact ⟨r,x,y,z,run,q⟩
   rintro n ⟨outs,segs,c₁,previous,k⟩ ⟨rfl,le,first_,same,ss',o',others,state⟩

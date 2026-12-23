@@ -107,4 +107,9 @@ def LoadStrictest := LoadGrow
 /-- Only the first LOAD maps the headers. -/
 def LoadSecond := LoadGrow
 
+/-- Headers that no section shares get a LOAD that holds nothing else. -/
+def LoadHeader : Option (List Nat) := match (plain.header_load 65536#u64 624#u64).match with
+  | .ok h => some [h.flags.val,h.first.val,h.last.val,h.vaddr.val,h.offset.val,h.filesz.val,h.memsz.val]
+  | _ => none
+
 end SectionStepCases
