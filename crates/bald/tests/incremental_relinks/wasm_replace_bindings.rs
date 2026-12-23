@@ -537,6 +537,40 @@ fn members_with_embedded_bitcode_are_re_placed() {
     assert!(edit(&others, &archive, &args, &calls("m() + f()"), &calls("m() + f() + N()")));
 }
 
+/// `--no-gc-sections` keeps all of a member an edit loads, with the imports
+/// its unused functions need.
+#[test]
+fn a_loaded_member_keeps_its_imports_without_collection() {
+    if !tools() {
+        return;
+    }
+    let imports = |path: &Path| {
+        let script = "const m = new WebAssembly.Module(require('fs').readFileSync(process.argv[1]));\
+            console.log(WebAssembly.Module.imports(m).map(i => i.module + '.' + i.name).sort().join())";
+        let out = Command::new("node").args(["-e", script]).arg(path).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8(out.stdout).unwrap()
+    };
+    for (flag, kept, placed) in [("--no-gc-sections", "env.host\n", false), ("--gc-sections", "\n", true)] {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        std::fs::create_dir(dir.join("scratch")).unwrap();
+        compile(dir, "m", "int host(void); int g = 4; int f(void) { return host(); }");
+        assert!(Command::new("llvm-ar").current_dir(dir).args(["rcs", "lib.a", "m.o"]).status().unwrap().success());
+        let args = ["--no-entry", "--allow-undefined", flag, "a.rcgu.o", "lib.a"];
+        let mut log = String::new();
+        for unit in [format!("{VAL} {{ return 1; }}"), format!("extern int g; {VAL} {{ return g; }}")] {
+            compile(dir, "a.rcgu", &unit);
+            let relink = link(dir, "out.wasm", &args);
+            log = String::from_utf8_lossy(&relink.stderr).into_owned();
+            assert!(relink.status.success() && link(dir, "scratch/out.wasm", &args).status.success(), "{log}");
+        }
+        assert_eq!(imports(&dir.join("scratch/out.wasm")), kept);
+        assert_eq!(imports(&dir.join("out.wasm")), kept, "{log}");
+        assert_eq!(log.contains("replace-link"), placed, "{log}");
+    }
+}
+
 /// A member the edit no longer requests takes the features and producers
 /// only it has away from the module's sections, even after an edit took
 /// them from a unit.

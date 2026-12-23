@@ -166,6 +166,11 @@ pub(crate) fn pull<'a>(
                 return Err(format!("`{}` has several definitions for the link to choose among", s.name));
             }
             if let Some(member) = added.pulled.as_ref().filter(|p| p.record.is_none()) {
+                // Without collection a link keeps all of a member it loads,
+                // with the imports that needs, not the chunks in use.
+                if !opts.module.gc.enabled() {
+                    return Err(format!("the link would keep all of {}, which it did not have", member.name));
+                }
                 let used = placings.iter().flat_map(|p| &p.object.symbols).filter(|s| s.undefined()).map(|s| s.name);
                 let has = |n: &str| old.functions.contains_key(n) || old.data.contains_key(n) || defs.contains_key(n);
                 let joined = |m: &String| loaded(m) || pulled.contains(m);
