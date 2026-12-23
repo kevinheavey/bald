@@ -2246,7 +2246,8 @@ the theorems to a whole command.
 
 `HeaderClaims.claim` proves `HeaderClaim`, [stage 89](link-reference.md#the-stages-of-bald), for the translated
 writers of notes, headers, section names and section headers. It covers x86-64 files without a linker script, in
-the styles of GNU ld and LLD. `Supplied` lists the assumptions:
+GNU mode only (`Described.gnu`). Links in LLD mode, which plain `bald` uses, state wider alignments and make
+the file longer for them. `Supplied` lists the assumptions:
 
 * `Ready`: what the layout has to settle, in `Settled`, `Fits` and `Labelled`. For example, the table has room
   for exactly `count` rows and the spare ones, no more than 1170 rows are needed, every header ends inside the

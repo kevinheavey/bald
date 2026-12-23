@@ -325,7 +325,7 @@ about the relocations of one section. Stream 86 should remove the first four:
   relocations and a number below 2^32.
 
 **Assumptions about headers.** [HeaderClaims](../verification/aeneas/HeaderClaims.lean) proves `HeaderClaim` from
-`Supplied`. Stream 85 should prove the first item, and stream 10 the second when it fills in `Stages`:
+`Supplied`, for GNU mode only. Stream 85 should prove the first item, and stream 10 the second when it fills in `Stages`:
 
 - `Settled`, `Fits`, `Labelled` and `Known`: the layout gives the headers the segments, sections and notes that the claims
   speak about. The table has room for its rows, which are at most 1170, and headers and notes end inside the file.
