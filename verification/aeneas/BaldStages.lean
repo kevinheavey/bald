@@ -257,8 +257,10 @@ structure HeaderClaim (s : Stages σ) : Prop where
   sound : ∀ files args d xs raw m p sizes o a t g n old new,
     Placed s files args d xs raw m p sizes o a t g → s.extent p o a = some n → old.size = n →
     s.headers p o a old = some new → Headed m o a t g old new
-  identified : ∀ files args d xs raw m p sizes o a t g old own new,
-    Placed s files args d xs raw m p sizes o a t g → Headed m o a t g old own →
+  /-- The reference has to read the section headers of the image to find the build ID. -/
+  identified : ∀ files args d xs raw m p sizes o a t g n old own new,
+    Placed s files args d xs raw m p sizes o a t g → s.extent p o a = some n → old.size = n →
+    s.headers p o a old = some own → Headed m o a t g old own →
     s.identify p.settings own = some new → LinkFinish.Extends own new
   complete : ∀ files args d xs raw m p sizes o a t g n old,
     Placed s files args d xs raw m p sizes o a t g → s.extent p o a = some n → old.size = n →

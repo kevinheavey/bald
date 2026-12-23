@@ -79,6 +79,8 @@ structure Sections where
 structure Addresses where
   outputs : List bald_layout_merge_types.OutputSection
   segments : List bald_layout_placement.Segment
+  /-- ImageLayout::load_align: the alignment that program headers state, or 1 without pages. -/
+  page : Nat
   tls : Option bald_layout_placement.Segment
   /-- The extent of .eh_frame_hdr. -/
   index : Option bald_layout_placement.Segment
