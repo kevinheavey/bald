@@ -89,6 +89,11 @@ pub fn record(par: &bald_par::Par, inputs: &Inputs<'_, '_>, observed: &[(&[u8], 
     if inputs.definitions.contains_key(inputs.entry.as_bytes()) {
         push(inputs.entry.as_bytes(), Action::Entry);
     }
+    if p.delay_layout.is_some() {
+        // The linker's delay-load thunks call the helper, and no patch
+        // rewrites them: it keeps its address.
+        push(if p.i386 { b"___delayLoadHelper2@8" } else { b"__delayLoadHelper2" }, Action::Unknown);
+    }
     let headers = Headers::parse(inputs.image);
     for export in &p.export_requests {
         push(export.name.as_slice(), Action::Selection);

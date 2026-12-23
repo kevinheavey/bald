@@ -7,8 +7,12 @@ mode=${1:-}
 if [[ $# == 1 && "$mode" == --formats ]]; then
     exec python3 scripts/check-lean-formats.py
 fi
+# Programs for other machines need their cross compilers and QEMU.
+if [[ $# == 1 && "$mode" == --machines ]]; then
+    exec python3 scripts/check-lean-machines.py
+fi
 if (( $# > 1 )) || [[ -n "$mode" && "$mode" != --images && "$mode" != --static && "$mode" != --dynamic ]]; then
-    echo "usage: $0 [--images|--static|--dynamic|--formats]" >&2
+    echo "usage: $0 [--images|--static|--dynamic|--formats|--machines]" >&2
     exit 2
 fi
 # Image checks run thousands of links. Collect orphaned linker children
@@ -106,7 +110,7 @@ compile_modules() {
         DynVariantTls DynVariantImage DynVariantPlt \
         DynShardMir DynShard DynShardPool DynProbe DynFastProbe DynProbeBits DynPhysicalProbe DynDsoPolicy \
         DynCheck DynAuditAll LinkDeltaDynamicProofs LinkHistoryDynamicProofs LinkHistoryTlsProofs LinkGuardDynamicProofs \
-        LinkHistoryClientsPublication LinkReferenceCommandProofs
+        LinkHistoryClientsPublication LinkReferenceCommandProofs SystemLinkMachineProofs
 }
 
 # The writer probes need this linker build anyway. Collect MIR while

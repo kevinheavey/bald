@@ -206,7 +206,7 @@ def action (machine kind : Nat) : Option Action :=
     | 47 => some (.add 1) | 48 => some (.add 2) | 50 => some (.add 4) | 51 => some (.add 8)
     | 52 => some (.sub 1) | 53 => some (.sub 2) | 55 => some (.sub 4) | 56 => some (.sub 8)
     | 105 => some .add6 | 106 => some .sub6 | 107 => some .setUleb | 108 => some .subUleb
-    | 99 => some (.pcrel 4) | 7 => some (.dtprel 4 0) | 8 => some (.dtprel 8 0) | 100 | 102 => some .skip | _ => none
+    | 99 => some (.pcrel 4) | 8 => some (.dtprel 4 0) | 9 => some (.dtprel 8 0) | 100 | 102 => some .skip | _ => none
   | 21 => match kind with
     | 38 => some (.set 8) | 1 => some (.set 4) | 3 => some (.set 2)
     | 44 => some (.pcrel 8) | 26 => some (.pcrel 4) | 78 => some (.dtprel 8 0x8000) | _ => none
@@ -321,7 +321,10 @@ def relocate (x : Linked) (c : Combined) (dead : Std.HashMap Key (Option Key)) (
     | .set6 => room 1; b := patch b p 1 ((number b p 1)/64*64+v%64)
     | .add6 => room 1; b := patch b p 1 ((number b p 1)/64*64+(number b p 1+v)%64)
     | .sub6 => room 1; b := patch b p 1 ((number b p 1)/64*64+(number b p 1+2^64-v)%64)
-    | .setUleb => b ← patchUleb b p (← ulebWidth b p) v
+    | .setUleb =>
+      -- An address, until the next relocation subtracts another.
+      let n ← ulebWidth b p
+      b ← patchUleb b p n (v%2^(7*n))
     | .subUleb =>
       let n ← ulebWidth b p
       b ← patchUleb b p n ((readUleb b p n+2^64-v)%2^64%2^(7*n))

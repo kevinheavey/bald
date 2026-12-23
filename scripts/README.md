@@ -38,7 +38,7 @@ Each script's `--help` (or docstring) has its options.
 | Run the `bald` package's tests fast | `cargo nextest run --release -p bald` | About 2.5 min on 96 CPUs, against over an hour for `cargo test`: nextest runs every test of every binary in one pool. `.config/nextest.toml` bounds Wine tests to 12 at a time (each slot keeps a Wine prefix in `target/tmp/bald-wine`, about 1.2 GB a slot), serializes the scale tests and retries the few that expect a patch on a loaded machine. |
 | Find copied code | `uv run --script scripts/check-duplicates.py` | First run `npm ci --prefix scripts --ignore-scripts --no-audit --no-fund`. Matches are review candidates: test oracles deliberately reimplement behaviour, and sharing code with production would weaken them. Compare `findings.json`, not the native reports (they hold timestamps and absolute paths). |
 | Find fixed and correlated parameters | `dejasu` | Run from the Bald workspace root. See [Fixed parameter audit](#fixed-parameter-audit). |
-| Prepare a Linux cloud agent | `scripts/setup.sh` | Steps run concurrently so the cloud environment cache (which needs setup to finish in about five minutes) applies. Installs the Lean pinned in `lean-toolchain` (`scripts/install-lean.sh`), but not Aeneas or mathlib. `BALD_SETUP_BENCH=1` also builds the reference linkers and benchmark workloads. |
+| Prepare a Linux cloud agent | `scripts/setup.sh` | Steps run concurrently so the cloud environment cache (which needs setup to finish in about five minutes) applies. Installs the Lean pinned in `lean-toolchain` (`scripts/install-lean.sh`), but not Aeneas or mathlib, which `scripts/setup-aeneas.sh ~/aeneas` builds in about 20 minutes. `BALD_SETUP_BENCH=1` also builds the reference linkers and benchmark workloads. |
 | Start a prepared cloud environment | `bash /workspace/bald/scripts/setup-cloud-bench.sh` | Warm the validation tools. See [cloud validation](#cloud-validation) for extended coverage. |
 | Refresh the compact cloud benchmark snapshot | `bash scripts/setup-cloud-bench.sh --bench` | Build three release linkers and validate 14 workloads at one and four threads. See [snapshot requirements](#compact-cloud-benchmark-snapshot). |
 | Prepare a Windows host | `scripts/setup-windows.ps1` | See [Native Windows bootstrap](#native-windows-bootstrap). |
@@ -714,6 +714,7 @@ into a long run:
 | `BALD_RELINK_FUZZ_SKIP` | Comma-separated edit kinds (`Revert`) and link flags (`--emit-relocs`) to leave out. |
 | `BALD_RELINK_FUZZ_KEEP` | Keep every session directory, not just failing ones. |
 | `BALD_RELINK_FUZZ_TIMING` | Append one JSON line per step; `relink-fuzz-timing.py FILE...` groups them by verdict and lists steps where the cached link lost. |
+| `BALD_RELINK_FUZZ_CHECKER` | A command that must accept the image each cached link leaves, by its exit status. |
 | `BALD_RELINK_FUZZ_MINIMIZE` | Shrink each failing seed's edits to the fewest that still fail the same way, replaying the session for each trial, and print them as a list for `scenario`. Takes minutes per failure. |
 
 ```bash
@@ -723,6 +724,18 @@ BALD_RELINK_FUZZ_STEPS=40 BALD_RELINK_FUZZ_SECONDS=1800 BALD_RELINK_FUZZ_JOBS=8 
 
 Timing samples are single unpaired `--no-fork` links of small programs: a
 screen for losing routes, not a benchmark.
+
+The [Lean checkers](../clanker-docs/link-pe-image.md) can judge every cached
+output. A run spends most of its links on patches if it leaves out what makes
+every link full:
+
+```bash
+export LEAN_PATH=$(mktemp -d)
+(cd verification && python3 ../scripts/compile-lean.py --deps PeLinkImageRuntime --exe PeLinkRuntimeReplay)
+BALD_RELINK_FUZZ_CHECKER=$LEAN_PATH/PeLinkRuntimeReplay BALD_RELINK_FUZZ_SKIP=Order,/opt:ref,--gc-sections \
+  BALD_RELINK_FUZZ_STEPS=300 BALD_RELINK_FUZZ_SEEDS=20 \
+  cargo test --profile ci-test -p bald --test pe_relink_fuzz -- --nocapture
+```
 
 Long histories find what short ones miss: of the bugs found so far, most
 needed a hundred or more edits, as a patch's leftovers met a later edit

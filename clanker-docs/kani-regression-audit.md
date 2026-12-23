@@ -74,9 +74,9 @@ outcomes.
 
 | Fix | Harness or catalog entry | Fault restored |
 | --- | --- | --- |
-| 9aae0f2051 | `StubDispatcher` in the [Lean mutations](../scripts/crates-aeneas-mutations.tsv) | Add eight to the dispatcher PC without wrapping |
+| 9aae0f2051 | `StubDispatcher` in the [Lean mutations](../scripts/crates-aeneas-macho-mutations.tsv) | Add eight to the dispatcher PC without wrapping |
 | fae925fcf2 | `DrainStop` in the [Lean mutations](../scripts/crates-aeneas-mutations.tsv) | Stop reading at the first failed claim |
-| 50faaf81b1 | `StubPages` and `StubDelta` in the [Lean mutations](../scripts/crates-aeneas-mutations.tsv) | Convert addresses to signed integers before subtracting them |
+| 50faaf81b1 | `StubPages` and `StubDelta` in the [Lean mutations](../scripts/crates-aeneas-macho-mutations.tsv) | Convert addresses to signed integers before subtracting them |
 | 9680acd6bd | `automatic_bases_fit_their_field_for_any_start` | Remove the low 32-bit mask on i386 |
 | 2564c840a7 | `BracketInnerLib` in the [Lean mutations](../scripts/crates-aeneas-mutations.tsv) | Allocate an ordinal for GNU `StartLib` inside an existing group |
 | 3cfb355188 | `X17` | Consider only the current edits when deciding whether a name is still wanted |

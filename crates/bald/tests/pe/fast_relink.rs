@@ -1,6 +1,8 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
 #[cfg(unix)]
+use bald_test_support_coarse_mount::CoarseMount;
+#[cfg(unix)]
 use bald_test_support_output_edits::coarse_times_prove_the_output;
 use bald_test_support_output_edits::flip_byte_keeping_mtime;
 use bald_test_support_pe::pe::{
@@ -8,8 +10,6 @@ use bald_test_support_pe::pe::{
     pdb_streams_without_invocation, pe_data_directory, pe_section_bytes, read_at_rva, readobj, run_arm64_pe_payload,
     stderr, tools, wait_for_teardown,
 };
-#[cfg(unix)]
-use bald_test_support_relink::coarse_mount::CoarseMount;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -2201,6 +2201,29 @@ fn re_placed_objects_may_add_imports() {
     ] {
         assert!(publics.is_empty() || publics.iter().any(|p| p == name), "{name}: {publics:?}");
     }
+}
+
+/// The delay-load helper is called by the thunks that the linker makes, which
+/// no patch rewrites: they reach it at its old address when it moves.
+#[test]
+fn a_moved_delay_load_helper_still_serves_its_thunks() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(absent) = t.import_lib("absent", &["bound"]) else { return };
+    let entry = cv(&t, "entry.c", "int bound(void);int entry(void){return bound();}");
+    let extra = [entry.to_str().unwrap(), absent.to_str().unwrap(), "/delayload:absent.dll"];
+    // What precedes the helper in its section decides where the helper is.
+    let helper = |value: i32, before: &str| {
+        let bound = format!("static int found(void){{volatile int x=0;{before}return {value}+(x&0);}}");
+        let load = "void *__delayLoadHelper2(const void *from,void **slot){return *slot=(void*)found;}";
+        cv(&t, "helper.c", &(bound + load))
+    };
+    let object = helper(42, "");
+    link_replacing(&t, &object, &extra);
+    let runs = |code| assert_exit_in_prefix(&t.path("app.exe"), &t.path("wineprefix"), code);
+    runs(42);
+    helper(43, &"x+=3;".repeat(400));
+    check_replacing_patch(&t, &object, &extra, 43, "moved delay-load helper");
+    runs(43);
 }
 
 /// Each `S_THUNK32` of a PDB, with its module's name and object, and its

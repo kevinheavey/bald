@@ -116,8 +116,9 @@ def lean_replays():
 
 def audited_names(suite):
     if suite == "crates":
-        crates = tomllib.loads((ROOT / "scripts/crates-aeneas.toml").read_text()).values()
-        return {name for crate in crates for module, theorems in crate["modules"].items() for name in (module, *theorems)}
+        return {name for path in (ROOT / "scripts").glob("crates-aeneas*.toml")
+                for crate in tomllib.loads(path.read_text()).values()
+                for module, theorems in crate.get("modules", {}).items() for name in (module, *theorems)}
     return set((ROOT / f"scripts/check-{suite}-aeneas.sh").read_text().split())
 
 

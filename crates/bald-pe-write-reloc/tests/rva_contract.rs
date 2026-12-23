@@ -43,7 +43,8 @@ fn absolute_rvas_reconstruct_the_target_with_the_signed_addend() {
             (base, 0x40001000, 0i32),
             (base, base - 1, 0),
             (base, base + (1 << 32), 0),
-            (0, u64::MAX, 1),
+            // An absolute value below zero has no RVA either.
+            (0x10000, u64::MAX, 1),
             (base, base, -1),
             (u64::MAX, 0, 0),
         ] {

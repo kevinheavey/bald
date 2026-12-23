@@ -3,8 +3,8 @@ use bald_binary_read::endian::Endian;
 use bald_eh_frame_read::{Entry, Format, Record, records};
 use bald_input_types::{FileRef, InputSectionId, ObjectFile};
 use bald_layout_placement::{Deletions, SectionDels};
+use rayon::prelude::{IndexedParallelIterator, ParallelIterator};
 use rustc_hash::FxHashMap;
-use std::cell::LazyCell;
 
 #[derive(PartialEq, Eq)]
 enum Survival {
@@ -184,13 +184,14 @@ fn additions<const GC: bool>(
 /// of a program that registers its frames without an `.eh_frame_hdr`. One that
 /// a script moves before other tables would hide them.
 pub(super) fn deletions(
+    par: &bald_par::Par,
     files: &[FileRef<'_>],
     discarded: &[Option<Vec<bool>>],
     ordered: bool,
     deletions: &mut Deletions,
 ) -> Result<()> {
     // Terminators are rare: look for the last table when one turns up.
-    let last = LazyCell::new(|| {
+    let last = bald_par::Lazy::new(|| {
         files.iter().enumerate().rev().filter(|_| ordered).find_map(|(file, object)| {
             let dead = discarded.get(file).and_then(Option::as_ref);
             object
@@ -200,17 +201,19 @@ pub(super) fn deletions(
                 .map(|section| InputSectionId::from_usize_unchecked(file, section))
         })
     });
-    for (file, object) in files.iter().enumerate() {
+    let old = &*deletions;
+    let edit = |file: usize, object: &FileRef<'_>| -> Result<Vec<(InputSectionId, SectionDels)>> {
+        let mut edits = Vec::new();
         for section in object.eh_frame_sections() {
             let id = InputSectionId::from_usize_unchecked(file, section);
-            let mut ranges = match deletions.section(id) {
+            let mut ranges = match old.section(id) {
                 Some(old) => additions::<true>(object, section, Some(old), || *last == Some(id))?,
                 None => additions::<false>(object, section, None, || *last == Some(id))?,
             };
             if ranges.is_empty() {
                 continue;
             }
-            ranges.extend_from_slice(deletions.ranges(id));
+            ranges.extend_from_slice(old.ranges(id));
             ranges.sort_unstable();
             let mut kept = 0;
             for index in 0..ranges.len() {
@@ -225,10 +228,16 @@ pub(super) fn deletions(
                 }
             }
             ranges.truncate(kept);
-            deletions.insert(
-                id,
-                SectionDels::try_with_rebase(ranges, Vec::new()).context("invalid .eh_frame deletion ranges")?,
-            );
+            let ranges = SectionDels::try_with_rebase(ranges, Vec::new());
+            edits.push((id, ranges.context("invalid .eh_frame deletion ranges")?));
+        }
+        Ok(edits)
+    };
+    let edits: Vec<_> =
+        (par.iter(files).enumerate().with_max_len(8)).map(|(file, object)| edit(file, object)).collect();
+    for edits in edits {
+        for (section, edits) in edits? {
+            deletions.insert(section, edits);
         }
     }
     Ok(())

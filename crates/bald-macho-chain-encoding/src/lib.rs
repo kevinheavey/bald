@@ -1,5 +1,7 @@
 use bald_macho_ids::DylibOrdinal;
 
+pub mod imports;
+
 pub type DiagnosticResult<T> = std::result::Result<T, bald_error::Diagnostic>;
 
 #[cold]
@@ -169,13 +171,42 @@ pub const fn join_link<const ARM: bool>(payload: u64, next: Stride<ARM>) -> u64 
     payload | (next.0 << NEXT_SHIFT)
 }
 
+/// Why a pointer record cannot hold a rebase target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unfit {
+    /// The target has bits between the format's low `bits` and its top byte.
+    Offset { target: u64, bits: u32 },
+    /// An authenticated slot has 32 bits for its target.
+    Authenticated { target: u64 },
+}
+
+impl std::fmt::Display for Unfit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Offset { target, bits } => {
+                write!(f, "chained rebase target {target:#x} does not fit the pointer format's {bits}-bit offset")
+            }
+            Self::Authenticated { target } => {
+                write!(f, "authenticated chained rebase target {target:#x} does not fit 32 bits")
+            }
+        }
+    }
+}
+
+impl From<Unfit> for bald_error::Diagnostic {
+    #[cold]
+    fn from(unfit: Unfit) -> Self {
+        unsupported(unfit.to_string())
+    }
+}
+
 /// Pack a fixup into its 64-bit slot value. `next` is a 4-byte stride.
 ///
 /// ```text
 ///   rebase: target:36  high8:8  reserved:7  next:12  bind:1 (0)
 ///   bind:   ordinal:24 addend:8 reserved:19 next:12  bind:1 (1)
 /// ```
-pub fn pack(kind: PreparedFixupKind, next: Stride<false>) -> DiagnosticResult<u64> {
+pub fn pack(kind: PreparedFixupKind, next: Stride<false>) -> Result<u64, Unfit> {
     Ok(match kind {
         // `high8` is not padding: the format splits a rebase target into 36
         // low bits and the TOP BYTE, because a pointer may carry a tag there.
@@ -200,13 +231,10 @@ pub fn pack(kind: PreparedFixupKind, next: Stride<false>) -> DiagnosticResult<u6
 /// A rebase target is a runtime offset with `BITS` low bits and, outside
 /// an authenticated slot, a top-byte tag: anything between is lost, as for
 /// a pointer below the image base, whose offset wraps.
-fn rebase_target_fits<const BITS: u32>(target: u64) -> DiagnosticResult<()> {
+fn rebase_target_fits<const BITS: u32>(target: u64) -> Result<(), Unfit> {
     let between = target & ((1 << 56) - 1);
     if between >> BITS != 0 {
-        return Err(unsupported(format!(
-            "chained rebase target {target:#x} does not fit the pointer format's \
-             {BITS}-bit offset"
-        )));
+        return Err(Unfit::Offset { target, bits: BITS });
     }
     Ok(())
 }
@@ -215,7 +243,7 @@ fn rebase_target_fits<const BITS: u32>(target: u64) -> DiagnosticResult<()> {
 /// that matters: `next` is 11 bits rather than 12, `bind` moves to bit 62 to
 /// make room for `auth` at 63, and an authenticated slot spends its upper half
 /// on the key and discriminator instead of on the target or the addend.
-pub fn pack_arm64e(kind: PreparedFixupKind, auth: Option<Auth>, next: Stride<true>) -> DiagnosticResult<u64> {
+pub fn pack_arm64e(kind: PreparedFixupKind, auth: Option<Auth>, next: Stride<true>) -> Result<u64, Unfit> {
     let tail = (next.0 << 51) | ((matches!(kind, PreparedFixupKind::Bind { .. }) as u64) << 62);
     Ok(match (kind, auth) {
         // arm64e keeps 43 low bits and the same top byte, at 43.
@@ -232,9 +260,7 @@ pub fn pack_arm64e(kind: PreparedFixupKind, auth: Option<Auth>, next: Stride<tru
         // the signature takes the bits a tag would.
         (PreparedFixupKind::Rebase { target }, Some(au)) => {
             if target >> 32 != 0 {
-                return Err(unsupported(format!(
-                    "authenticated chained rebase target {target:#x} does not fit 32 bits"
-                )));
+                return Err(Unfit::Authenticated { target });
             }
             target | auth_bits(au) | tail
         }
@@ -280,26 +306,21 @@ pub fn decode_auth(field: u64) -> (Auth, i64) {
     )
 }
 
-/// Encode a validated signed ordinal in the format's low eight bits.
-pub fn ordinal8_bits(ordinal: DylibOrdinal) -> u8 {
-    ordinal.raw().to_le_bytes()[0]
-}
-
-/// Encode a validated signed ordinal in the format's low sixteen bits.
-pub fn ordinal16_bits(ordinal: DylibOrdinal) -> u16 {
-    let bytes = ordinal.raw().to_le_bytes();
-    u16::from_le_bytes([bytes[0], bytes[1]])
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
     fn signed_ordinals_keep_their_twos_complement_bits() {
-        assert_eq!(ordinal8_bits(DylibOrdinal::from_raw(-1)), 0xff);
-        assert_eq!(ordinal8_bits(DylibOrdinal::from_raw(-15)), 0xf1);
-        assert_eq!(ordinal16_bits(DylibOrdinal::from_raw(-1)), 0xffff);
-        assert_eq!(ordinal16_bits(DylibOrdinal::from_raw(-15)), 0xfff1);
+        use super::imports::{ImportFormat, ImportRow, put_import};
+        let encoded = |format, ordinal| {
+            let mut out = Vec::new();
+            put_import(&mut out, format, ImportRow { ordinal, weak: false, name_offset: 0, addend: 0 });
+            out
+        };
+        assert_eq!(encoded(ImportFormat::Plain, -1), [0xff, 0, 0, 0]);
+        assert_eq!(encoded(ImportFormat::Addend, -15), [0xf1, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(encoded(ImportFormat::Wide, -1)[..4], [0xff, 0xff, 0, 0]);
+        assert_eq!(encoded(ImportFormat::Wide, -15)[..4], [0xf1, 0xff, 0, 0]);
     }
 
     #[test]

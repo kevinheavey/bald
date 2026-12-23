@@ -364,7 +364,7 @@ impl<'link> MergeWritePlan<'link> {
         writes: Vec<MergeWrite<'link>>,
         section_size: u64,
     ) -> Result<usize> {
-        let group = validated(outsec, writes, 0, section_size)?;
+        let group = rebased(outsec, writes, 0, section_size, 0)?;
         self.groups.push(group);
         Ok(self.groups.len() - 1)
     }
@@ -375,7 +375,7 @@ impl<'link> MergeWritePlan<'link> {
         let group = self.groups.get(index).internal_context("internal error: moved merge group is missing")?;
         let from = group.writes[0].out_off;
         let writes = group.writes.iter().map(|w| MergeWrite { out_off: w.out_off - from, ..*w }).collect();
-        self.groups[index] = validated(output, writes, first, section_size)?;
+        self.groups[index] = rebased(output, writes, first, section_size, 0)?;
         Ok(())
     }
 
@@ -396,16 +396,35 @@ impl<'link> MergeWritePlan<'link> {
     }
 }
 
-/// One stream as a group, its offsets moved by `base` and checked.
-fn validated<'link>(
+/// One stream as a group, moved by `base`; it must ascend from `previous_end`.
+fn rebased<'link>(
     outsec: OutputSectionId,
-    writes: Vec<MergeWrite<'link>>,
+    mut writes: Vec<MergeWrite<'link>>,
     base: u32,
     section_size: u64,
+    mut previous_end: u32,
 ) -> Result<MergeWriteGroup<'link>> {
-    let mut builder = MergeWritePlanBuilder::new(outsec.index() + 1);
-    builder.push_rebased(outsec, writes, base, section_size)?;
-    builder.groups.pop().internal_context("internal error: a merged block has no writes")
+    let mut written = 0u64;
+    for write in &mut writes {
+        write.out_off = write
+            .out_off
+            .checked_add(base)
+            .internal_context("internal error: retained merge write offset overflows")?;
+        let end = write
+            .out_off
+            .checked_add(write.src.len())
+            .internal_context("internal error: retained merge write range overflows")?;
+        if write.out_off < previous_end || u64::from(end) > section_size {
+            return Err(bald_error::internal(
+                "internal error: retained merge write ranges overlap or exceed their section",
+            ));
+        }
+        written += u64::from(write.src.len());
+        previous_end = end;
+    }
+    let first = writes.first().internal_context("internal error: a merged block has no writes")?;
+    let contiguous = written == u64::from(previous_end - first.out_off);
+    Ok(MergeWriteGroup { outsec, writes, contiguous })
 }
 
 /// Builds a [`MergeWritePlan`] while merge-dedup is already visiting or
@@ -426,7 +445,7 @@ impl<'link> MergeWritePlanBuilder<'link> {
     pub fn push_rebased(
         &mut self,
         outsec: OutputSectionId,
-        mut writes: Vec<MergeWrite<'link>>,
+        writes: Vec<MergeWrite<'link>>,
         base: u32,
         section_size: u64,
     ) -> Result<()> {
@@ -440,28 +459,10 @@ impl<'link> MergeWritePlanBuilder<'link> {
             .section_ends
             .get_mut(outsec.index())
             .internal_context("internal error: retained merge references missing output section")?;
-        let mut previous_end = *section_end;
-        let mut written = 0u64;
-        for write in &mut writes {
-            write.out_off = write
-                .out_off
-                .checked_add(base)
-                .internal_context("internal error: retained merge write offset overflows")?;
-            let end = write
-                .out_off
-                .checked_add(write.src.len())
-                .internal_context("internal error: retained merge write range overflows")?;
-            if write.out_off < previous_end || u64::from(end) > section_size {
-                return Err(bald_error::internal(
-                    "internal error: retained merge write ranges overlap or exceed their section",
-                ));
-            }
-            written += u64::from(write.src.len());
-            previous_end = end;
-        }
-        *section_end = previous_end;
-        let contiguous = written == u64::from(previous_end - writes[0].out_off);
-        self.groups.push(MergeWriteGroup { outsec, writes, contiguous });
+        let group = rebased(outsec, writes, base, section_size, *section_end)?;
+        let last = group.first_and_last().1;
+        *section_end = last.out_off + last.src.len();
+        self.groups.push(group);
         Ok(())
     }
 
@@ -474,7 +475,7 @@ impl<'link> MergeWritePlanBuilder<'link> {
         streams: Vec<(OutputSectionId, Vec<MergeWrite<'link>>, u32, u64)>,
     ) -> Result<()> {
         let groups: Vec<Result<MergeWriteGroup<'link>>> = (par.into_iter(streams))
-            .map(|(outsec, writes, base, section_size)| validated(outsec, writes, base, section_size))
+            .map(|(outsec, writes, base, section_size)| rebased(outsec, writes, base, section_size, 0))
             .collect();
         if self.section_ends.is_empty() {
             self.section_ends.resize(self.output_section_count, 0);

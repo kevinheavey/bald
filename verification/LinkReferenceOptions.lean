@@ -192,6 +192,8 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | "eh-frame-hdr" => flag (·.link ({· with frameHeader := true}))
   | "no-eh-frame-hdr" => flag (·.link ({· with frameHeader := false}))
   | "nostdlib" => flag (·.link ({· with systemDirs := false}))
+  | "fix-cortex-a53-843419" => flag (·.loading ({· with erratum843419 := true}))
+  | "no-fix-cortex-a53-843419" => flag (·.loading ({· with erratum843419 := false}))
   | "gc-sections" => flag (·.link ({· with gc := true}))
   | "no-gc-sections" => flag (·.link ({· with gc := false}))
   | "optimize-layout" => flag (·.relaxation ({· with optimizeLayout := true}))

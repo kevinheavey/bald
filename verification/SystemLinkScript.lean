@@ -23,6 +23,8 @@ structure Member where
   align : Nat
   size : Nat
   stride : Nat := 0
+  /-- Code that must not come at the end of a page. -/
+  fragile : List Nat := []
   deriving Inhabited
 
 def Member.writes (m : Member) := m.flags &&& 1 != 0
@@ -77,11 +79,12 @@ def membersOf (p : Plan) (made : Array OutputSection) : Array Member := Id.run d
     let (file,name) := nameOf p.link.source.files a.file c
     let first := Frames.named c && !frames
     if first then frames := true
-    out := out.push ⟨.atom i,file,name,c.kind,c.flags &&& 0x407,if first then 8 else c.align,c.size,0⟩
+    out := out.push ⟨.atom i,file,name,c.kind,c.flags &&& 0x407,if first then 8 else c.align,c.size,0,
+      if p.options.erratum && c.code then AArch64.fragiles c.data else []⟩
   let linker := p.link.source.files.size
-  if frames then out := out.push ⟨.made ".eh_frame.end",linker,".eh_frame",1,2,1,4,0⟩
+  if frames then out := out.push ⟨.made ".eh_frame.end",linker,".eh_frame",1,2,1,4,0,[]⟩
   for s in made do
-    out := out.push ⟨.made s.name,linker,s.name,s.kind,s.flags,s.align,s.size,s.stride⟩
+    out := out.push ⟨.made s.name,linker,s.name,s.kind,s.flags,s.align,s.size,s.stride,[]⟩
   return out
 
 private def mergesInto (o : Output) (name : String) : Bool :=
@@ -257,7 +260,8 @@ def Work.advance (w : Work) (dot : Nat) : Work :=
   {w with state := {w.state with env := {w.state.env with dot}}, data := w.data ++ fill}
 
 def Work.member (subalign : Option Nat) (w : Work) (m : Member) : Work :=
-  let w := w.advance (alignUp w.dot (subalign.getD m.align))
+  let align := subalign.getD m.align
+  let w := w.advance (AArch64.steer m.fragile align (alignUp w.dot align))
   let at_ := w.dot-w.start
   let w := {w with state := {w.state with env := {w.state.env with dot := w.dot+m.size}}}
   match m.piece with

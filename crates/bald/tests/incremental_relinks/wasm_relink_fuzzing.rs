@@ -66,6 +66,7 @@ impl Wasm {
                 table: None,
                 custom_section: None,
                 imports: &[],
+                shapes: false,
                 elf: false,
             },
             shared,

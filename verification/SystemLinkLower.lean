@@ -36,7 +36,7 @@ def after (p n : Nat) : List Nat := ((c.data.extract p (p+n)).toList).map UInt8.
 def Change.of (f : Form) (r : Reloc) (base : Bool) : Change :=
   let start := r.offset-f.back
   ⟨start,f.code,match f.imm with
-    | some i => if base then [] else [⟨start+i,23,r.symbol,0⟩]
+    | some i => if base then [] else [{offset := start+i, code := 23, symbol := r.symbol, addend := 0}]
     | none => []⟩
 
 /-- An access and the call to `__tls_get_addr` in the next relocation. -/

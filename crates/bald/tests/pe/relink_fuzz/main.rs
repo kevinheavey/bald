@@ -1,0 +1,445 @@
+//! In-place patches must write the scratch link's bytes; a re-placing patch
+//! matches it in behaviour only, so the PDB publics, the exports and the
+//! programs' output under Wine must agree. The long mode is in
+//! `scripts/README.md`.
+
+mod pdb;
+mod source;
+
+use bald_test_support_verdict::Verdict;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::wait_child;
+use bald_test_support_pe::pe::PeCommand;
+use bald_test_support_relink::exec::{available, checked};
+use bald_test_support_relink::session::{Format, LinkRun, Same, Spec, bytes_equal, fuzz, scenario};
+use bald_test_support_relink_dialect::Dialect;
+use bald_test_support_relink_dialect::Vis;
+use bald_test_support_relink_program::edits::Edit;
+
+use pdb::{pdb_equal, pdb_summary, same_records};
+use source::{DELAYED, LIBRARIES};
+
+const GNU_FLAGS: &[&str] = &["--gc-sections", "--strip-all", "--disable-dynamicbase"];
+const FLAGS: &[&str] = &["/debug:full", "/opt:ref", "/guard:cf", "/dynamicbase:no", "/merge:.pdata=.rdata"];
+
+struct Target {
+    name: &'static str,
+    triple: &'static str,
+    /// `llvm-dlltool`'s name for the machine.
+    dlltool: &'static str,
+    /// Whether Wine runs its programs on x86-64.
+    run: bool,
+    /// The emulation of a GNU command line; none for lld-link's.
+    gnu: Option<&'static str>,
+}
+
+const X64: Target =
+    Target { name: "pe x64", triple: "x86_64-pc-windows-msvc", dlltool: "i386:x86-64", run: true, gnu: None };
+const I386: Target = Target { name: "pe i386", triple: "i686-pc-windows-msvc", dlltool: "i386", run: true, gnu: None };
+const ARM64: Target =
+    Target { name: "pe arm64", triple: "aarch64-pc-windows-msvc", dlltool: "arm64", run: false, gnu: None };
+
+const GNU_X64: Target = Target {
+    name: "pe mingw x64",
+    triple: "x86_64-w64-windows-gnu",
+    dlltool: "i386:x86-64",
+    run: true,
+    gnu: Some("i386pep"),
+};
+const GNU_I386: Target =
+    Target { name: "pe mingw i386", triple: "i686-w64-windows-gnu", dlltool: "i386", run: true, gnu: Some("i386pe") };
+
+struct Pe {
+    target: &'static Target,
+    dialect: Dialect,
+    run: bool,
+}
+
+/// Start Wine once, so that its services do not hold a program's pipes.
+fn start_wine() {
+    static WINE_STARTUP: bald_par::OnceFlag = bald_par::OnceFlag::new();
+    if !cfg!(windows) {
+        // Keep one Wine server up between successive fixture runs.
+        WINE_STARTUP.call_once(|| {
+            let _ = Command::new("wineserver")
+                .arg("-p30")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn();
+            // Boot the prefix with detached output before capturing a fixture.
+            // Wine services can outlive their first client and inherit its pipes.
+            let mut boot = Command::new("wine")
+                .args(["cmd", "/c", "exit"])
+                .env("WINEDEBUG", "-all")
+                .env_remove("TMPDIR")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("start Wine");
+            let status = wait_child(&mut boot, Duration::from_secs(120)).expect("Wine prefix startup timed out");
+            assert!(status.success(), "Wine prefix startup failed: {status}");
+        });
+    }
+}
+
+/// The system functions the programs call, with the bytes of arguments that
+/// i386 names carry.
+const SYSTEM: [(&str, &[(&str, u32)]); 2] = [
+    (
+        "kernel32",
+        &[
+            ("GetStdHandle", 4),
+            ("WriteFile", 20),
+            ("ExitProcess", 4),
+            ("LoadLibraryA", 4),
+            ("GetProcAddress", 8),
+            ("VirtualProtect", 16),
+        ],
+    ),
+    ("ntdll", &[("RtlCaptureStackBackTrace", 16), ("RtlLookupFunctionEntry", 12)]),
+];
+
+impl Pe {
+    fn new(target: &'static Target) -> Option<Self> {
+        let probe = tempfile::tempdir().ok()?;
+        let clang = Command::new("clang")
+            .arg(format!("--target={}", target.triple))
+            .args(["-c", "-x", "c", "-", "-o"])
+            .arg(probe.path().join("probe.obj"))
+            .stdin(Stdio::null())
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if !clang || !available("llvm-lib") || !available("llvm-dlltool") {
+            eprintln!("skipping: needs clang for COFF, llvm-lib and llvm-dlltool");
+            return None;
+        }
+        let run = target.run && (cfg!(windows) || available("wine"));
+        if run {
+            start_wine();
+        }
+        Some(Pe {
+            target,
+            dialect: Dialect {
+                tls: true,
+                weak: true,
+                // Protected stands for exported: see `source::with_exports`.
+                visibilities: &[Vis::Default, Vis::Default, Vis::Protected],
+                opt_levels: &["-O1", "-O2", "-Os", "-g"],
+                hub_tail: source::RUNTIME,
+                call_hook: Some("fuzz_walk"),
+                data_hook: None,
+                table: None,
+                custom_section: Some(".fuzz"),
+                imports: &[],
+                shapes: true,
+                elf: false,
+            },
+            run,
+        })
+    }
+
+    fn clang(&self) -> Command {
+        let mut command = Command::new("clang");
+        command.arg(format!("--target={}", self.target.triple)).args([
+            "-c",
+            "-fno-builtin",
+            "-Wno-ignored-attributes",
+            "-Wno-unknown-attributes",
+        ]);
+        command
+    }
+}
+
+impl Format for Pe {
+    fn name(&self) -> String {
+        self.target.name.into()
+    }
+
+    fn dialect(&self) -> &Dialect {
+        &self.dialect
+    }
+
+    fn object_suffix(&self) -> &'static str {
+        "obj"
+    }
+
+    fn archive_name(&self) -> &'static str {
+        "fuzz.lib"
+    }
+
+    fn setup(&self, dir: &Path) -> Result<(), String> {
+        let i386 = self.target.dlltool == "i386";
+        let write = |path: &Path, text: &str| std::fs::write(path, text).map_err(|e| e.to_string());
+        for (dll, functions) in SYSTEM {
+            let names = functions
+                .iter()
+                .map(|(name, size)| if i386 { format!("{name}@{size}\n") } else { format!("{name}\n") });
+            let def = dir.join(format!("aux/{dll}.def"));
+            write(&def, &format!("LIBRARY {dll}.dll\nEXPORTS\n{}", names.collect::<String>()))?;
+            checked(
+                Command::new("llvm-dlltool")
+                    .args(["-k", "-m", self.target.dlltool, "-d"])
+                    .arg(&def)
+                    .arg("-l")
+                    .arg(dir.join(format!("aux/{dll}.lib"))),
+                60,
+            )?;
+        }
+        for dll in LIBRARIES {
+            let path = |suffix: &str| dir.join(format!("aux/{dll}.{suffix}"));
+            write(&path("c"), &source::library_source(dll))?;
+            checked(self.clang().arg("-O1").arg(path("c")).arg("-o").arg(path("obj")), 60)?;
+            let mut link = Command::new(bald_executable());
+            link.arg("--no-fork").env("BALD_CACHE", "0");
+            if let Some(emulation) = self.target.gnu {
+                link.args(["-m", emulation, "--shared", "-e", "0", "-o"]).arg(path("dll"));
+                link.arg("--out-implib").arg(path("lib"));
+            } else {
+                link.args(["/dll", "/noentry", "/nodefaultlib"]);
+                link.path_arg("/out", &path("dll")).path_arg("/implib", &path("lib"));
+            }
+            link.arg(path("obj"));
+            checked(&mut link, 60)?;
+            for out in ["live", "scratch"] {
+                std::fs::copy(path("dll"), dir.join(format!("{out}/{dll}.dll"))).map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(())
+    }
+
+    fn compile(&self, source: &Path, object: &Path, flags: &[&str]) -> Result<(), String> {
+        let mut command = self.clang();
+        for flag in flags {
+            match *flag {
+                "-g" if self.target.gnu.is_some() => command.args(["-O0", "-g"]),
+                "-g" => command.args(["-O0", "-g", "-gcodeview"]),
+                flag => command.arg(flag),
+            };
+        }
+        let text = std::fs::read_to_string(source).map_err(|e| e.to_string())?;
+        let mut source = source.to_owned();
+        if text.starts_with("/* unit") {
+            source.set_extension("pe.c");
+            let gnu = self.target.gnu.is_some();
+            let prefix = if self.target.dlltool == "i386" { "_" } else { "" };
+            let text = source::with_exports(&source::with_imports(&text, gnu), gnu, prefix);
+            std::fs::write(&source, text).map_err(|e| e.to_string())?;
+        }
+        checked(command.arg(source).arg("-o").arg(object), 120).map(drop)
+    }
+
+    fn archive(&self, archive: &Path, members: &[PathBuf]) -> Result<(), String> {
+        checked(Command::new("llvm-lib").path_arg("/out", archive).args(members), 60).map(drop)
+    }
+
+    fn link_flags(&self) -> &[&'static str] {
+        if self.target.gnu.is_some() { GNU_FLAGS } else { FLAGS }
+    }
+
+    fn has_order(&self) -> bool {
+        self.target.gnu.is_none()
+    }
+
+    fn write_aux(&self, spec: &Spec) -> Result<(), String> {
+        if let Some(names) = spec.ordered_functions() {
+            let path = spec.aux.join("order.txt");
+            let text = names.join("\n") + "\n";
+            bald_test_support_base::fs::write_if_changed(&path, &text).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    fn link(&self, spec: &Spec, out: &Path, cache: bool) -> LinkRun {
+        let mut command = Command::new(bald_executable());
+        if cache {
+            command.env_remove("BALD_CACHE");
+        } else {
+            command.env("BALD_CACHE", "0");
+        }
+        command.args(["--no-fork", "--stats"]);
+        if let Some(emulation) = self.target.gnu {
+            command
+                .args(["-m", emulation, "--incremental", "-e", if emulation == "i386pe" { "_entry" } else { "entry" }])
+                .args(["--subsystem", "console"])
+                .args(spec.flags(GNU_FLAGS))
+                .arg("-o")
+                .arg(out.join("prog.exe"))
+                .arg(spec.hub)
+                .args(spec.objects)
+                .args(spec.archive)
+                .args(["kernel32", "ntdll"].iter().chain(&LIBRARIES).map(|dll| spec.aux.join(format!("{dll}.lib"))));
+            let mut run = LinkRun::default();
+            run.run(&mut command);
+            run.outputs.push("prog.exe".into());
+            return run;
+        }
+        let debug = spec.flags(FLAGS).contains(&"/debug:full");
+        command
+            .args(["/incremental", "/entry:entry"])
+            .args(["/subsystem:console", "/nodefaultlib"])
+            .args(spec.flags(FLAGS))
+            .path_arg("/out", &out.join("prog.exe"));
+        if debug {
+            command.path_arg("/pdb", &out.join("prog.pdb")).arg("/pdbaltpath:prog.pdb");
+        }
+        if spec.config.order.is_some() {
+            command.arg(format!("/order:@{}", spec.aux.join("order.txt").display()));
+        }
+        command
+            .arg(spec.hub)
+            .args(spec.objects)
+            .args(spec.archive)
+            .arg(spec.aux.join("kernel32.lib"))
+            .arg(spec.aux.join("ntdll.lib"));
+        command.args(LIBRARIES.map(|dll| spec.aux.join(format!("{dll}.lib")))).arg(format!("/delayload:{DELAYED}.dll"));
+        let mut run = LinkRun::default();
+        run.run(&mut command);
+        run.outputs.push("prog.exe".into());
+        if debug {
+            run.outputs.push("prog.pdb".into());
+        }
+        run
+    }
+
+    fn compare(
+        &self,
+        live: &Path,
+        scratch: &Path,
+        verdicts: &[Verdict],
+        diverged: bool,
+        _spec: &Spec,
+    ) -> Result<Same, String> {
+        let bytes = if live.extension().is_some_and(|e| e == "pdb") {
+            pdb_equal(live, scratch)
+        } else {
+            bytes_equal(live, scratch)
+        };
+        let replaced = diverged || verdicts.contains(&Verdict::Replace);
+        // Tail reserves grow for objects patches touched, so a full link
+        // with a history lays sections out differently from a scratch one;
+        // within one layout, bytes must agree.
+        let relaid = bytes.is_err()
+            && section_table(&live.with_extension("exe"))? != section_table(&scratch.with_extension("exe"))?;
+        if bytes.is_ok() || !(replaced || relaid) {
+            return bytes.map(|()| Same::Bytes);
+        }
+        // The scratch link's records, and (in `run`) the same behaviour.
+        if live.extension().is_some_and(|e| e == "pdb") && available("llvm-pdbutil") {
+            let (a, b) = (pdb_summary(live)?, pdb_summary(scratch)?);
+            same_records(&a, &b).map_err(|e| format!("{}: {e}", live.display()))?;
+        }
+        if live.extension().is_some_and(|e| e == "exe") {
+            let (a, b) = (exported_names(live)?, exported_names(scratch)?);
+            if a != b {
+                return Err(format!("{} exports {a:?}, not {b:?}", live.display()));
+            }
+        }
+        Ok(Same::Behaviour)
+    }
+
+    fn run(&self, out: &Path) -> Option<Result<String, String>> {
+        if !self.run {
+            return None;
+        }
+        let exe = out.join("prog.exe");
+        let mut command = if cfg!(windows) {
+            Command::new(&exe)
+        } else {
+            let mut command = Command::new("wine");
+            // Wine 9.0 aborts at start-up when TMPDIR is set.
+            command.arg(&exe).env("WINEDEBUG", "-all").env_remove("TMPDIR");
+            command
+        };
+        Some(checked(&mut command, 120))
+    }
+}
+
+/// Each section's name, address and sizes.
+fn section_table(image: &Path) -> Result<Vec<String>, String> {
+    let text = checked(Command::new("llvm-readobj").arg("--sections").arg(image), 60)?;
+    Ok(text
+        .lines()
+        .map(str::trim)
+        .filter(|l| ["Name:", "VirtualSize:", "VirtualAddress:", "RawDataSize:"].iter().any(|k| l.starts_with(k)))
+        .map(str::to_owned)
+        .collect())
+}
+
+/// The names an image exports.
+fn exported_names(image: &Path) -> Result<Vec<String>, String> {
+    let text = checked(Command::new("llvm-readobj").arg("--coff-exports").arg(image), 60)?;
+    let mut names: Vec<String> =
+        text.lines().filter_map(|l| l.trim().strip_prefix("Name: ")).map(str::to_owned).collect();
+    names.sort();
+    Ok(names)
+}
+
+fn check(target: &'static Target) {
+    if let Some(pe) = Pe::new(target) {
+        fuzz(&pe, 2, 10);
+    }
+}
+
+#[test]
+fn pe_relinks_match_scratch_links() {
+    check(&X64);
+}
+
+#[test]
+fn pe_i386_relinks_match_scratch_links() {
+    check(&I386);
+}
+
+#[test]
+fn pe_mingw_relinks_match_scratch_links() {
+    check(&GNU_X64);
+}
+
+#[test]
+fn pe_mingw_i386_relinks_match_scratch_links() {
+    check(&GNU_I386);
+}
+
+#[test]
+fn pe_arm64_relinks_match_scratch_links() {
+    check(&ARM64);
+}
+
+const SCENARIO: &[Edit] = &[
+    Edit::BodyConstant(0, 0),
+    Edit::DataValues(0, 0),
+    Edit::BodyResize(0, 0),
+    Edit::BodyResize(1, 0),
+    Edit::AddFunc(0),
+    Edit::Rewire(0, 0),
+    Edit::RemoveFunc(1, 0),
+    Edit::AddGlobal(1),
+    Edit::GlobalResize(0, 0),
+    Edit::ToggleArchive(1),
+    Edit::BodyConstant(1, 0),
+    Edit::Touch(0),
+    Edit::Racy(0, 0),
+    Edit::ToggleSymlink(0),
+    Edit::BodyConstant(0, 0),
+    Edit::Revert(0),
+    Edit::LinkFlag(0),
+    Edit::BodyResize(0, 0),
+    Edit::Order,
+    Edit::BodyResize(0, 1),
+    Edit::AddUnit,
+    Edit::ReorderUnits,
+    Edit::RemoveUnit(0),
+];
+
+#[test]
+fn pe_scenarios_match_scratch_links() {
+    if let Some(pe) = Pe::new(&X64) {
+        eprintln!("{:?}", scenario(&pe, 301, SCENARIO));
+    }
+}

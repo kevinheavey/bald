@@ -82,23 +82,37 @@ def ignoredValue : List String :=
   ["threads", "error-limit", "color-diagnostics", "thinlto-jobs", "thinlto-cache-dir", "thinlto-cache-policy",
    "lto-partitions", "mllvm", "flavor"]
 
-def number (s : String) : Result Nat :=
-  let digits := if s.startsWith "0x" then
-      let hex := (s.drop 2).toString.toLower.toList
-      if hex.isEmpty then none else hex.foldl (fun n c => do
-        let d ← if c.isDigit then some (c.toNat-48) else if 'a' ≤ c ∧ c ≤ 'f' then some (c.toNat-87) else none
-        return 16*(← n)+d) (some 0)
-    else s.toNat?
-  match digits with
-  | some n => .ok n
-  | none => .error s!"malformed number {s}"
+/-- A number of at most 64 bits in some base. Lean's own reader would also take `1_0`. -/
+def digits (base : Nat) (s : String) : Option Nat := do
+  if s.isEmpty then none
+  let n ← s.toLower.toList.foldlM (fun n c => do
+    let d ← if c.isDigit then some (c.toNat-48) else if 'a' ≤ c ∧ c ≤ 'f' then some (c.toNat-87) else none
+    if d < base then some (base*n+d) else none) 0
+  if n < 2^64 then some n else none
+
+def expect (n : Option α) (reason : String) : Result α := n.elim (.error reason) .ok
+
+/-- The value of an ordinary option, which is always decimal. -/
+def number (s : String) : Result Nat := expect (digits 10 s) s!"number expected, but got '{s}'"
+
+/-- The value of a `-z` option. Its first characters can give another base, and a
+leading zero means octal. -/
+def anyNumber (s : String) : Result Nat :=
+  let rest := (s.drop 2).toString
+  expect (match s.toList with
+    | '0' :: 'x' :: _ | '0' :: 'X' :: _ => digits 16 rest
+    | '0' :: 'b' :: _ | '0' :: 'B' :: _ => digits 2 rest
+    | '0' :: 'o' :: _ => digits 8 rest
+    | '0' :: _ :: _ => digits 8 s
+    | _ => digits 10 s) s!"number expected, but got '{s}'"
 
 /-- The bytes of `0x` and pairs of hexadecimal digits. The last may be alone. -/
 def hexBytes (s : String) : Result (List UInt8) := do
   require (s.startsWith "0x") s!"unknown --build-id style {s}"
+  let byte (c : List Char) : Result UInt8 := return (← expect (digits 16 (.ofList c)) s!"malformed --build-id {s}").toUInt8
   let rec go : List Char → Result (List UInt8)
-    | a :: b :: rest => return (← number ("0x" ++ .ofList [a, b])).toUInt8 :: (← go rest)
-    | [a] => return [(← number ("0x" ++ .ofList [a])).toUInt8]
+    | a :: b :: rest => return (← byte [a, b]) :: (← go rest)
+    | [a] => return [← byte [a]]
     | [] => .ok []
   go (s.drop 2).toString.toList
 
@@ -139,7 +153,7 @@ def flag? (s : Settings) : String → Option Settings
 
 /-- An option whose value is joined with `=` or is the next argument. -/
 def value? (s : Settings) (name : String) : Option (String → Result Settings) :=
-  let size (f : Nat → Settings) : Option (String → Result Settings) := some fun v => return f (← number v)
+  let size (f : Nat → Settings) : Option (String → Result Settings) := some fun v => return f (← label s!"--{name}" (number v))
   let commas (v : String) := (v.splitOn ",").filter (· ≠ "")
   match name with
   | "o" => some fun v => .ok {s with output := v}
@@ -153,7 +167,7 @@ def value? (s : Settings) (name : String) : Option (String → Result Settings) 
   | "m" => some fun v => if v == "wasm32" || v == "wasm64" then .ok {s with wide := v == "wasm64"} else
       .error s!"unsupported emulation {v}"
   | "z" => some fun v => match v.splitOn "=" with
-    | ["stack-size", n] => return {s with options.stackSize := ← number n}
+    | ["stack-size", n] => return {s with options.stackSize := ← anyNumber n}
     | _ => .error s!"unsupported option -z {v}"
   | "global-base" => size fun n => {s with globalBase := some n}
   | "table-base" => size fun n => {s with tableBase := n}

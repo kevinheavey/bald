@@ -476,7 +476,7 @@ baseline, individual faults and remaining gaps.
   Thumb-to-ARM veneer through both hops. It includes missing veneers and
   out-of-range hops. Symbol resolution and veneer allocation are inputs.
   The two faults, now `ArmTail` and `ArmImport` in the
-  [Lean mutations](../scripts/crates-aeneas-mutations.tsv), reproduce routing and opcode choices from the second
+  [Lean mutations](../scripts/crates-aeneas-macho-mutations.tsv), reproduce routing and opcode choices from the second
   parent of 32c8bf9b57 before ARMv7 integration.
 * X44 compares
   automatic response expansion to a fresh expansion under the final

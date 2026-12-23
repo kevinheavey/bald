@@ -69,7 +69,7 @@ pub fn finish<'link>(
         return Err(bald_error::invalid_invocation("shared libraries cannot appear in a relocatable (-r) link"));
     }
     let mut deletions = if args.elf.layout.gc_sections || !args.elf.linking.ld_lld {
-        bald_output_rel_metadata::unwind::deletions(files, &*resolution, discarded)?
+        bald_output_rel_metadata::unwind::deletions(par, files, &*resolution, discarded)?
     } else {
         Default::default()
     };
@@ -78,7 +78,7 @@ pub fn finish<'link>(
             && args.elf.layout.section_order == bald_args_elf::SectionOrder::Input
             && args.elf.layout.section_ordering.is_empty()
             && args.elf.layout.section_ordering_script.is_none();
-        bald_eh_frame_policy::partial_deletions(files, discarded, ordered, &mut deletions)?;
+        bald_eh_frame_policy::partial_deletions(par, files, discarded, ordered, &mut deletions)?;
     }
     let mut bin = bald_layout_bin::bin_sections(
         par,
@@ -114,7 +114,7 @@ pub fn finish<'link>(
         }
         None => None,
     };
-    bald_elf_partial_align::unwind_tails(files, &mut bin, &deletions)?;
+    bald_elf_partial_align::unwind_tails(par, files, &mut bin, &deletions)?;
     bald_elf_partial_align::addresses(&mut bin, &args.elf.layout.section_start, args.elf.linking.ld_lld);
     let report = opts.image.cet.execute_only_report;
     if report != bald_args_elf::CetReport::None {

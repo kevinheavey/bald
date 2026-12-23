@@ -99,6 +99,7 @@ bald-args = { path = "../bald-args" }
 libc.workspace = true
 # Exercise embedding alongside a host's unmodified Rayon.
 rayon = "1.12.0"
+bald-test-support-coarse-mount = { path = "../bald-test-support-coarse-mount" }
 bald-test-support-relink = { path = "../bald-test-support-relink" }
 bald-test-support-relink-program = { path = "../bald-test-support-relink-program" }
 bald-test-support-relink-dialect = { path = "../bald-test-support-relink-dialect" }
@@ -421,7 +422,7 @@ path = "tests/pe/compat.rs"
 
 [[test]]
 name = "pe_relink_fuzz"
-path = "tests/pe/relink_fuzz.rs"
+path = "tests/pe/relink_fuzz/main.rs"
 
 [[test]]
 name = "pe_fast_relink"

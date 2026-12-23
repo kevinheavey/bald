@@ -14,13 +14,17 @@ inductive Fit where
   | either
   deriving DecidableEq, Repr, Inhabited
 
-def Fit.holds (f : Fit) (width : Nat) (v : Int) : Bool :=
-  let n : Int := 2^(8*width)
+/-- Whether a field of `bits` bits can hold the value. -/
+def Fit.within (f : Fit) (bits : Nat) (v : Int) : Bool :=
+  let n : Int := 2^bits
   match f with
   | .wrap => true
   | .signed => decide (-n ≤ 2*v ∧ 2*v < n)
   | .unsigned => decide (0 ≤ v ∧ v < n)
   | .either => decide (-n ≤ 2*v ∧ v < n)
+
+/-- The same for `width` bytes. -/
+def Fit.holds (f : Fit) (width : Nat) (v : Int) : Bool := f.within (8*width) v
 
 /-- The unsigned contents of a field of `width` bytes. -/
 def word (width : Nat) (v : Int) : Nat := (v % ((2^(8*width) : Nat) : Int)).toNat
@@ -30,7 +34,7 @@ check passed. -/
 theorem signed_exact {width : Nat} {v : Int} (fits : Fit.signed.holds width v = true) :
     (if 2 * (word width v : Int) < (2^(8*width) : Nat) then (word width v : Int)
       else (word width v : Int) - (2^(8*width) : Nat)) = v := by
-  simp only [Fit.holds,decide_eq_true_eq] at fits
+  simp only [Fit.holds,Fit.within,decide_eq_true_eq] at fits
   unfold word
   have cast : ((2:Int)^(8*width)) = ((2^(8*width) : Nat) : Int) := by simp
   rw [cast] at fits

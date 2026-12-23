@@ -1,0 +1,16 @@
+case	crate	file	before	after	clean	mutant	module	theorem
+AliasCut	pe-directory-merge	src/lib.rs	Some(initialized.min(source.size))	Some(initialized)	some (true, some 8)	some (true, some 60)	DirectoryAlias	placed
+AliasEnd	pe-directory-merge	src/lib.rs	let initialized = raw.saturating_sub(offset);	let initialized = raw;	some (false, some 0)	some (true, some 4)	DirectoryAlias	placed
+TailRest	coff-tail-merge	src/lib.rs	(a, b) = (a_rest, b_rest)	(a, b) = (b_rest, a_rest)	some 1	some (-1)	TailOrder	reversed
+TailFill	coff-tail-merge	src/lib.rs	word[8 - tail.len()..]	word[..tail.len()]	some 1	some (-1)	TailOrder	reversed
+TailLength	coff-tail-merge	src/lib.rs	a.len().cmp(&b.len())	b.len().cmp(&a.len())	some (-1)	some 1	TailOrder	reversed
+TailKey	coff-tail-merge	src/lib.rs	&name[name.len() - kept..]	&name[..kept]	some (650777868590383874, 3, 10, 5)	some (506097522914232577, 3, 10, 5)	TailOrder	keyed
+TailTurn	coff-tail-merge	src/lib.rs	reversed_cmp(b, a)	reversed_cmp(a, b)	some (-1)	some 1	TailOrder	compared
+TailOffset	coff-tail-merge	src/lib.rs	start + previous.len() - name.len()	start	some ([0, 0, 0, 0, 1, 9, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 9, 0], [11, 15, 4])	some ([0, 0, 0, 0, 1, 9, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 9, 0], [4, 15, 4])	TailPack	packed
+TailNul	coff-tail-merge	src/lib.rs	strings.push(0)	strings.push(1)	some ([0, 0, 0, 0, 1, 9, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 9, 0], [11, 15, 4])	some ([0, 0, 0, 0, 1, 9, 2, 3, 4, 5, 6, 7, 8, 9, 1, 1, 9, 1], [11, 15, 4])	TailPack	packed
+WeakSymbol	pe-incr-weak-frontier	src/source.rs	symbol: word(12)?	symbol: word(16)?	some (4, 5, 6)	some (4, 6, 6)	WeakRecord	restored
+WeakOrder	pe-incr-weak-frontier	src/lib.rs	u128::from(rank) << 32	u128::from(rank) << 31	some 4294967298	some 2147483650	WeakChoice	ordered
+WeakNonzero	pe-incr-weak-frontier	src/lib.rs	candidate.is_some_and(|c| !c.source.zero())	candidate.is_some()	some (3, false)	some (3, true)	WeakChoice	edited
+WeakStrong	pe-incr-weak-frontier	src/lib.rs	first.public && strong(first.fallback)?	first.public || strong(first.fallback)?	some (4, 2)	some (3, 1)	WeakChoice	elected
+WeakLast	pe-incr-weak-frontier	src/lib.rs	rows.iter().min_by_key(|row| policy.key(row.0))	rows.iter().min_by_key(|row| row.0)	some (4, 2)	some (3, 1)	WeakChoice	elected
+WeakSkip	pe-incr-weak-frontier	src/lib.rs	rows.iter().filter(|row| !row.1.source.zero())	rows.iter().filter(|row| row.1.source.zero())	some (4, 2)	some (3, 1)	WeakChoice	elected

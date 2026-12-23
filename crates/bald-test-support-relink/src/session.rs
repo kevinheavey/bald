@@ -9,6 +9,7 @@
 use bald_test_support_verdict::Verdict;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::{Duration, Instant, SystemTime};
 
 use bald_test_support_base::fs::make_file_link;
@@ -77,7 +78,7 @@ pub struct LinkRun {
 
 impl LinkRun {
     /// Run one linker command (unless an earlier one failed) and record it.
-    pub fn run(&mut self, command: &mut std::process::Command) {
+    pub fn run(&mut self, command: &mut Command) {
         if !self.ok && !self.log.is_empty() {
             return;
         }
@@ -547,6 +548,15 @@ impl<'f> Session<'f> {
             behaviour |= matches!(same, Same::Behaviour);
         }
         self.diverged |= behaviour;
+        if let (Some(checker), Some(image)) = (std::env::var_os("BALD_RELINK_FUZZ_CHECKER"), live.outputs.first()) {
+            let check = |dir: &Path| crate::exec::checked(Command::new(&checker).arg(dir.join(image)), 300);
+            if let Err(e) = check(&live_dir) {
+                // The scratch link's answer tells a patch's fault from one of
+                // every link, or of the checker.
+                let scratch = check(&scratch_dir).map_or_else(|e| format!("refused too: {e}"), |_| "accepted".to_owned());
+                return Err(format!("the checker refused the live output: {e}\nscratch output {scratch}\n{notes}"));
+            }
+        }
         match self.format.run(&live_dir) {
             Some(Err(e)) => return Err(format!("the live program failed: {e}\n{notes}")),
             Some(Ok(out)) if behaviour => match self.format.run(&scratch_dir) {
@@ -663,6 +673,8 @@ fn env_number(name: &str) -> Option<u64> {
 /// * `BALD_RELINK_FUZZ_KEEP`: keep every session's directory, to replay a
 ///   seed up to the step before a failure.
 /// * `BALD_RELINK_FUZZ_SKIP`: edit kinds and link flags never to use.
+/// * `BALD_RELINK_FUZZ_CHECKER`: a command that must accept, by its exit
+///   status, the image each cached link leaves.
 /// * `BALD_RELINK_FUZZ_MINIMIZE`: shrink each failing seed's edits to those
 ///   it needs to fail so, printed as a scenario.
 ///

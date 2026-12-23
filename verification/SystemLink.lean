@@ -1,17 +1,22 @@
 import SystemLinkAudit
-import SystemLinkLower
+import SystemLinkEdit
+import SystemLinkPowerSave
 import SystemLinkAdjust
 import SystemLinkLazy
 
 /-! The whole link of already opened inputs. -/
 namespace SystemLink
 
-private def relax (l : Linkage) (a : Atom) : Result Atom := do
+private def edit (o : Options) (l : Linkage) (a : Atom) : Result Atom := do
   let file := l.source.files[a.file]!
-  let target := fun i => (⟨file.symbols[i]!.name,match l.place (l.key a.file i) with
-    | .inside .. | .layout true => true
-    | _ => false⟩ : Lower.Target)
-  let data ← (Lower.run a.data target).mapError fun e => s!"{file.path}: {e}"
+  let plan : Plan := {options := o, link := l, atoms := #[]}
+  let target := fun i =>
+    let k := l.key a.file i
+    let near := match l.place k with
+      | .inside .. | .layout true => true
+      | _ => false
+    ({name := file.symbols[i]!.name, near, leaves := plan.dynamic k || Thunk.forgets file.symbols[i]!.other} : Edit.Target)
+  let data ← (Edit.run o.machine o.alone (o.kind == .shared) a.data target).mapError fun e => s!"{file.path}: {e}"
   return {a with data}
 
 /-- Names that the command itself refers to. -/
@@ -23,7 +28,7 @@ def roots (o : Options) : List String :=
 assignments of a script that it uses. -/
 def resolve (o : Options) (inputs : List Input) : Result (Resolved × Option Scripted.Source) :=
   let q : Request := {
-    roots := roots o, source := o.script, defined := o.definitions.map (·.name), multiple := o.multiple}
+    machine := o.machine, roots := roots o, source := o.script, defined := o.definitions.map (·.name), multiple := o.multiple}
   if o.lazy then Lazy.run q inputs else Resolved.run q inputs
 
 def select (o : Options) (inputs : List Input) : Result Resolved := (·.1) <$> resolve o inputs
@@ -70,6 +75,7 @@ private def Fate.adapt (x : Fate) (a : Atom) : Result Atom := do
   return a
 
 def prepare (o : Options) (inputs : List Input) : Result Image := do
+  let inputs := if o.machine == .power then inputs ++ [PowerSave.library] else inputs
   let (r,script) ← resolve o inputs
   let o := {o with script}
   let r ← r.adjust o
@@ -77,7 +83,7 @@ def prepare (o : Options) (inputs : List Input) : Result Image := do
   if o.alone then
     if let some lib := r.libraries[0]? then throw s!"{lib.path}: shared library in a static link"
   let r ← r.localize o
-  let fate := Fate.make o (Linkage.make r)
+  let fate := Fate.make o (Thunk.add o (Linkage.make r))
   let (o,l) := (fate.options,fate.link)
   let read := (script.map fun s => s.expressions.flatMap Scripted.references).getD []
   let index := fun (name : String) => r.index[name]?
@@ -86,7 +92,7 @@ def prepare (o : Options) (inputs : List Input) : Result Image := do
     let (file,name) := Scripted.nameOf l.source.files file c
     t.keeps file name
   let atoms ← (← Live.select l o.gc (roots ++ exported o l) pinned).mapM fate.adapt
-  let atoms ← if o.alone then atoms.mapM (relax l) else pure atoms
+  let atoms ← atoms.mapM (edit o l)
   let x ← Image.build (← Plan.scan o l atoms)
   if o.orphans == .refuse then
     if let some m := x.orphans[0]? then throw m

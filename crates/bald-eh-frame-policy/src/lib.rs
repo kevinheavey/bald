@@ -383,12 +383,13 @@ pub const fn input(records: usize, lld: bool) -> Input {
 /// GNU partial links prune empty FDEs and join tables without the terminators
 /// between them. `ordered` says that no script or sort reorders the inputs.
 pub fn partial_deletions(
+    par: &bald_par::Par,
     files: &[FileRef<'_>],
     discarded: &[Option<Vec<bool>>],
     ordered: bool,
     deletions: &mut bald_layout_placement::Deletions,
 ) -> Result<()> {
-    partial::deletions(files, discarded, ordered, deletions)
+    partial::deletions(par, files, discarded, ordered, deletions)
 }
 
 /// GNU loader-supported absolute CFI pointer encodings.

@@ -9,11 +9,12 @@ This document covers the command and static x86-64 output. For the rest, see
 
 * [system links](system-link.md) for dynamic executables, shared objects,
   static PIEs and static programs with a C library, including ordinary
-  `gcc`, `g++` and `rustc` programs
+  `gcc`, `g++` and `rustc` programs, on x86-64, AArch64, RV64, LoongArch64
+  and PowerPC64 ELFv2
 * [x86-64 PIC](link-pic.md) for GOTPCREL and relaxation in static output
 * [dynamic ELF output](link-dynamic.md) and [glibc startup](link-tls.md#glibc-startup)
   for the older dynamic command, whose proofs cover execution as well
-* [instruction relocations and audits](link-arch.md) for static AArch64, RV64,
+* [instruction relocations and audits](link-arch.md) for freestanding static AArch64, RV64,
   LoongArch64 and PowerPC64 ELFv2
 * [debug information, symbol tables and output options](link-output.md)
 * [the roadmap](lean-linker-roadmap.md) for what is missing
@@ -307,7 +308,7 @@ and reject damaged streams and changed load displacements.
 ## Objects without symbols
 
 GNU `as` can produce a data-only relocatable with no symbol table.
-[The reader](../verification/RelrObjects.lean) accepts this for x86-64
+[The reader](../verification/RelrObjects.lean) accepts this for ELF64
 when no section needs the missing table. The object must have no
 relocation tables, section groups, dynamic symbols, extended symbol
 indices or nonzero section links. A present symbol table still needs

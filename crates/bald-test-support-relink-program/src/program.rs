@@ -141,7 +141,7 @@ fn tentative(global: &Global) -> bool {
 
 fn definition(global: &Global, dialect: &Dialect) -> String {
     let attrs = attrs(global.weak, global.vis);
-    let attrs = if dialect.elf && tentative(global) { "__attribute__((common)) ".to_string() } else { attrs };
+    let attrs = if dialect.shapes && tentative(global) { "__attribute__((common)) ".to_string() } else { attrs };
     let length = global.values.len();
     let init = || {
         let values: Vec<String> = global.values.iter().map(|v| format!("{v}u")).collect();
@@ -348,15 +348,15 @@ impl Program {
         }
         for global in &unit.globals {
             text.push_str(&definition(global, dialect));
-            if dialect.elf && has_table(global) {
+            if dialect.shapes && has_table(global) {
                 let (name, length) = (&global.name, global.values.len());
                 text.push_str(&format!("const void *const fuzz_at_{name}[{length}] = {{ {name}, {name} }};\n"));
             }
         }
-        if dialect.elf {
+        if dialect.shapes {
             text.push_str("extern volatile unsigned fuzz_tiny_sink;\n");
         }
-        for func in unit.funcs.iter().filter(|func| dialect.elf && has_tiny(func)) {
+        for func in unit.funcs.iter().filter(|func| dialect.shapes && has_tiny(func)) {
             let body =
                 if func.ops.len() % 2 == 0 { String::new() } else { format!(" fuzz_tiny_sink += {}u; ", func.base) };
             let attributes = "__attribute__((noinline, nocf_check))";
@@ -416,7 +416,7 @@ impl Program {
             if import(func, 3).is_some() && func.ops.len() % 2 == 1 {
                 text.push_str(&format!("  a += {idle}() * 0u;\n"));
             }
-            if dialect.elf && has_switch(func) {
+            if dialect.shapes && has_switch(func) {
                 // Each case another kind of statement: a table of jumps,
                 // not one of values.
                 let k = func.base;
@@ -434,7 +434,7 @@ impl Program {
             }
             text.push_str("  return a;\n}\n");
             let (id, name) = (unit.id, &func.name);
-            if dialect.elf && has_address(func) {
+            if dialect.shapes && has_address(func) {
                 let kind = "unsigned (unsigned, int)";
                 text.push_str(&format!(
                     "static __typeof__({kind}) fuzz_inner_{id}_{name} __attribute__((alias(\"{name}\")));\n"
@@ -449,7 +449,7 @@ impl Program {
                     "__attribute__((noinline)) __typeof__({kind}) *fuzz_addr_{id}_{name}(void) {{ {held} }}\n"
                 ));
             }
-            if dialect.elf && has_twin(func) {
+            if dialect.shapes && has_twin(func) {
                 text.push_str(&format!(
                     "__typeof__(unsigned (unsigned, int)) fuzz_twin_{id}_{name} __attribute__((alias(\"{name}\")));\n"
                 ));
@@ -495,15 +495,15 @@ impl Program {
             text.push_str(&(bound("start") + &bound("stop")));
         }
         let tiny: Vec<&Func> =
-            (self.units.iter().flat_map(|unit| &unit.funcs)).filter(|func| dialect.elf && has_tiny(func)).collect();
-        let tables: Vec<&Global> = globals.iter().copied().filter(|global| dialect.elf && has_table(global)).collect();
+            (self.units.iter().flat_map(|unit| &unit.funcs)).filter(|func| dialect.shapes && has_tiny(func)).collect();
+        let tables: Vec<&Global> = globals.iter().copied().filter(|global| dialect.shapes && has_table(global)).collect();
         for func in &tiny {
             text.push_str(&format!("void fuzz_tiny_{}(void){};\n", func.name, weak(&func.name)));
         }
         for global in &tables {
             text.push_str(&format!("extern const void *const fuzz_at_{}[]{};\n", global.name, weak(&global.name)));
         }
-        if dialect.elf {
+        if dialect.shapes {
             text.push_str("volatile unsigned fuzz_tiny_sink;\n");
         }
         if let Some(hook) = dialect.data_hook {
@@ -512,7 +512,7 @@ impl Program {
         // Each unit's own names for its functions: told by the unit, which
         // may hold a copy another unit's overrides.
         let mut checks = String::new();
-        for unit in self.units.iter().filter(|_| dialect.elf) {
+        for unit in self.units.iter().filter(|_| dialect.shapes) {
             let (weak, id) = (if optional(&unit) { " __attribute__((weak))" } else { "" }, unit.id);
             let guard = |symbol: &str| if optional(&unit) { format!("if ({symbol}) ") } else { String::new() };
             for func in &unit.funcs {

@@ -57,8 +57,8 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [5](#stream-5-tls-and-language-runtimes) | Ordinary C++ and Rust programs | Finished |
 | [6](#stream-6-output-options) | Debug info, symbol tables, `-r` and common options | Finished |
 | [7](#stream-7-linker-scripts) | Scripts in every output mode | Finished |
-| [8](#stream-8-other-64-bit-architectures) | TLS, PIE and dynamic output beyond x86-64 | TLS now, dynamic after 1 |
-| [9](#stream-9-32-bit-and-big-endian-targets) | Bald's remaining ELF targets | After 1 and 8 |
+| [8](#stream-8-other-64-bit-architectures) | TLS, PIE and dynamic output beyond x86-64 | Finished |
+| [9](#stream-9-32-bit-and-big-endian-targets) | Bald's remaining ELF targets | After 1 |
 | **Prove equivalence** | | |
 | [10](#stream-10-rust-equivalence) | Fresh Bald links match the reference | After 1 to 3 settle |
 | [11](#stream-11-incremental-equivalence) | Incremental Bald links match the reference | After 10 |
@@ -178,29 +178,23 @@ its own script and boots. ROM images for x86-64, AArch64 and RV64 can use
 
 ## Stream 8: Other 64-bit architectures
 
-Bring [AArch64, RV64, LoongArch64 and PowerPC64 ELFv2](link-arch.md) up to
-x86-64. Finish AArch64 first, then RV64.
+Bring [AArch64, RV64, LoongArch64 and PowerPC64 ELFv2](system-link.md#other-machines) up to
+x86-64.
 
-**Now:** static executables with relaxation, range extension and frames.
-
-**Next**
-- Add local-exec, then initial-exec TLS. `__thread` fails on all four with
-  "unsupported external symbol or visibility".
-- Add static PIE. It fails with "-static-pie requires x86-64".
-- Add shared objects and dynamic executables on the shared pipeline. The
-  dynamic command fails with "expected x86 ELF". Factor the PLT, GOT
-  and dynamic relocation encodings into the architecture backend.
-- Build unwind indexes and link the cross-compiled C, C++ and Rust programs
-  used by streams 4 and 5.
-
-**Done when** those programs run under QEMU on all four architectures.
+**Finished.** [System links](system-link.md) take the commands of the
+cross compilers for static, static PIE, PIE, non-PIE and shared output. CI
+links the C, C++ and Rust programs of streams 4 and 5 for all four and runs
+them under QEMU. Stream 1 owns the older static stages for these machines, which
+programs without a C library still use.
 
 ## Stream 9: 32-bit and big-endian targets
 
 Cover the other ELF targets Bald supports: i386, x32, ARM, PowerPC,
 s390x, m68k, SPARC V9 and SH-4.
 
-**Now:** the linker reads only little-endian ELF64 with RELA relocations.
+**Now:** the linker reads only little-endian ELF64 with RELA relocations. A new
+machine is a value of `Machine` in [the system link stages](system-link.md#other-machines),
+a table of relocations and its PLT code.
 
 **Next**
 - Make the ELF reader and writer generic over word size and byte order.
@@ -459,8 +453,9 @@ has a theorem, or a recorded reason why it cannot have one yet.
 
 The shared setup is done. [aeneas.md](aeneas.md#crates-against-the-reference-linkers)
 says how to add a format's catalog and import the reference's definitions, and
-[how to build the fork](aeneas.md#building-the-tools-in-a-cloud-session-2026-12-19) in a cloud
-session. The WebAssembly catalog exists, and the others follow it.
+how `scripts/setup-aeneas.sh`
+[builds the fork](aeneas.md#building-the-tools-in-a-cloud-session) in a cloud session.
+Each format has its catalog.
 
 **Stream 48** owns the lemmas that two formats need, such as reading and writing
 little-endian fields, and changes to the fork. Kani proofs are also being moved to

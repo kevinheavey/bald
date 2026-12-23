@@ -80,6 +80,7 @@ dependencies = [
  "bald-performance-policy",
  "bald-relink-cost",
  "bald-test-support-base",
+ "bald-test-support-coarse-mount",
  "bald-test-support-cross-tools",
  "bald-test-support-drivers",
  "bald-test-support-dynamic",
@@ -2161,6 +2162,8 @@ dependencies = [
  "bald-error-core",
  "bald-input-types",
  "bald-layout-placement",
+ "bald-par",
+ "bald-rayon",
  "bald-resolve-types",
  "rustc-hash",
 ]
@@ -3362,6 +3365,8 @@ dependencies = [
  "bald-layout-script-types",
  "bald-output-rel-copy",
  "bald-output-rel-metadata",
+ "bald-par",
+ "bald-rayon",
  "rustc-hash",
 ]
 
@@ -7969,6 +7974,7 @@ dependencies = [
  "bald-layout-mbind",
  "bald-par",
  "bald-rayon",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -15588,6 +15594,7 @@ dependencies = [
  "bald-elf-sh4",
  "bald-elf-types",
  "bald-error",
+ "bald-execution",
  "bald-input-cache-state",
  "bald-input-storage",
  "bald-input-types",
@@ -15651,6 +15658,7 @@ name = "bald-output-rel-copy"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-arithmetic",
  "bald-elf-code-fill",
  "bald-elf-types",
  "bald-error",
@@ -15665,6 +15673,7 @@ dependencies = [
  "bald-output-policy",
  "bald-output-rel-metadata",
  "bald-par",
+ "bald-parallel-write",
  "bald-rayon",
  "bald-test-support-par",
  "memmap2",
@@ -15691,6 +15700,7 @@ dependencies = [
  "bald-layout-script-types",
  "bald-output-patch",
  "bald-par",
+ "bald-rayon",
  "bald-resolve-types",
  "bald-script-env",
  "bald-script-expr",
@@ -15722,6 +15732,7 @@ dependencies = [
  "bald-output-apply-routing",
  "bald-output-rel-metadata",
  "bald-output-rel-policy",
+ "bald-output-rel-symbols",
  "bald-par",
  "bald-relink-reuse",
  "bald-resolve-types",
@@ -15743,6 +15754,30 @@ dependencies = [
  "bald-layout-placement",
  "bald-output-rel-metadata",
  "bald-par",
+ "bald-parallel-write",
+ "bald-rayon",
+ "bald-resolve-types",
+ "bytemuck",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-output-rel-symbols"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-comdat-twins",
+ "bald-elf-abi",
+ "bald-elf-types",
+ "bald-input-storage",
+ "bald-input-types",
+ "bald-layout-bin-types",
+ "bald-layout-common-storage",
+ "bald-layout-placement",
+ "bald-layout-script-state",
+ "bald-output-rel-metadata",
+ "bald-par",
+ "bald-parallel-write",
  "bald-rayon",
  "bald-resolve-types",
  "bytemuck",
@@ -23414,6 +23449,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-test-support-coarse-mount"
+version = "1.0.0"
+dependencies = [
+ "bald-test-support-python",
+ "tempfile",
+]
+
+[[package]]
 name = "bald-test-support-codecs"
 version = "1.0.0"
 dependencies = [
@@ -23632,7 +23675,7 @@ dependencies = [
 name = "bald-test-support-output-edits"
 version = "1.0.0"
 dependencies = [
- "bald-test-support-relink",
+ "bald-test-support-coarse-mount",
  "bald-test-support-verdict",
 ]
 
@@ -23724,7 +23767,6 @@ version = "1.0.0"
 dependencies = [
  "bald-par",
  "bald-test-support-base",
- "bald-test-support-python",
  "bald-test-support-relink-dialect",
  "bald-test-support-relink-minimize",
  "bald-test-support-relink-program",

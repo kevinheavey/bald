@@ -9,6 +9,18 @@ use bald_layout_placement::{DROPPED, MERGE_SEC};
 use bald_output_rel_metadata::unwind::BridgeSpan;
 use bounds::{add, output_range};
 use image::Image;
+use rayon::prelude::ParallelIterator;
+use std::borrow::Cow;
+use std::ops::Range;
+
+/// Where the bytes of a copy that waits for the parallel pass are.
+enum Source<'a> {
+    Input(&'a [u8]),
+    /// Transformed, like a reversed pointer list.
+    Owned(Vec<u8>),
+    /// A span of the unwind list.
+    Unwind(usize),
+}
 
 pub fn copy(
     par: &bald_par::Par,
@@ -28,8 +40,7 @@ pub fn copy(
     let mut code: Vec<(usize, u64, u64)> = Vec::new();
     let mut contents = Vec::new();
     let mut unwind = Vec::new();
-    let mut pending =
-        (out.len() >= 64 << 20 && deletions.is_empty() && rayon::current_num_threads() > 1).then(Vec::new);
+    let mut pending = (out.len() >= 64 << 20 && rayon::current_num_threads() > 1).then(Vec::new);
     // GNU mode, and any link that deleted records, folds every byte after an
     // input's last record into that record. An LLD-mode link otherwise keeps
     // its inputs' bytes and only covers alignment gaps between inputs: four
@@ -67,6 +78,8 @@ pub fn copy(
             }
             let section = SectionId::from_usize_unchecked(section_index);
             let mut bytes = input.bytes(section, deletions)?;
+            let (size, align) = object.section_geometry(section_index);
+            let size = size - deletions.total(input.id(section));
             // GNU reverses legacy pointer lists it puts in init/fini arrays.
             let legacy = bald_layout_placement::legacy::Array::for_section(object, section, output_section, lld)?;
             if let Some(array) = &legacy {
@@ -101,20 +114,17 @@ pub fn copy(
                 if out.sparse {
                     contents.push((output_index, destination.clone()));
                 }
-                if let Some(copies) = &mut pending
-                    && let std::borrow::Cow::Borrowed(source) = &bytes
-                {
-                    if !source.is_empty() {
-                        copies.push((destination, *source));
+                match (&mut pending, &bytes) {
+                    (Some(_), _) if bytes.is_empty() => {}
+                    (Some(copies), Cow::Borrowed(source)) => copies.push((destination, Source::Input(source))),
+                    // The unwind table keeps its rewritten bytes, below.
+                    (Some(copies), Cow::Owned(_)) if is_unwind && size != 0 => {
+                        copies.push((destination, Source::Unwind(unwind.len())));
                     }
-                } else {
-                    // A transformed contribution (e.g. a reversed pointer
-                    // list) owns temporary bytes. Finish earlier copies
-                    // first and keep the remaining writes in input order.
-                    if let Some(copies) = pending.take() {
-                        copy_spans(par, out, copies);
+                    (Some(copies), Cow::Owned(bytes)) => {
+                        copies.push((destination, Source::Owned(bytes.clone())));
                     }
-                    out.copy::<false>(destination, &bytes);
+                    (None, _) => out.copy::<false>(destination, &bytes),
                 }
                 if record && deletions.total(input.id(section)) == 0 && legacy.is_none() {
                     jobs.push(bald_input_cache_types::SectionCopyRecord::new(
@@ -124,19 +134,15 @@ pub fn copy(
                     ));
                 }
             }
-            if is_unwind {
-                let (size, align) = object.section_geometry(section_index);
-                let size = size - deletions.total(input.id(section));
-                if size != 0 {
-                    unwind.push(BridgeSpan {
-                        section: output_index,
-                        start: placement.offset,
-                        size,
-                        align,
-                        big: object.big_endian,
-                        data: bytes,
-                    });
-                }
+            if is_unwind && size != 0 {
+                unwind.push(BridgeSpan {
+                    section: output_index,
+                    start: placement.offset,
+                    size,
+                    align,
+                    big: object.big_endian,
+                    data: bytes,
+                });
             }
         }
         if let Some(cache) = cache {
@@ -144,7 +150,17 @@ pub fn copy(
         }
     }
     if let Some(copies) = pending {
-        copy_spans(par, out, copies);
+        let spans = (copies.iter())
+            .map(|(range, source)| {
+                let bytes = match source {
+                    Source::Input(bytes) => bytes,
+                    Source::Owned(bytes) => &**bytes,
+                    Source::Unwind(index) => &*unwind[*index].data,
+                };
+                (range.clone(), bytes)
+            })
+            .collect();
+        copy_spans(par, out, spans);
     }
     if out.sparse {
         contents.sort_unstable_by_key(|(section, span)| (*section, span.start, span.end));
@@ -180,21 +196,27 @@ pub fn copy(
             }
         }
     }
-    for group in bin.merge_writes.groups() {
-        let base = offsets[group.outsec.index()];
-        for write in group.writes() {
-            let offset = add(base, u64::from(write.out_off), "partial merge write")?;
-            let range = output_range(out.len(), offset, write.bytes().len(), "partial merge contents")?;
-            out.copy::<false>(range, write.bytes());
-            if outsecs[group.outsec.index()].flags & SHF_EXECINSTR != 0 {
-                code.push((
-                    group.outsec.index(),
-                    u64::from(write.out_off),
-                    u64::from(write.out_off) + write.bytes().len() as u64,
-                ));
-            }
-        }
+    let (size, groups) = (out.len(), bin.merge_writes.groups());
+    let merged: Vec<Result<Vec<_>>> = (par.iter(groups))
+        .map(|group| {
+            let base = offsets[group.outsec.index()];
+            (group.writes().iter())
+                .map(|write| {
+                    let offset = add(base, u64::from(write.out_off), "partial merge write")?;
+                    let range = output_range(size, offset, write.bytes().len(), "partial merge contents")?;
+                    Ok((range, write.bytes()))
+                })
+                .collect()
+        })
+        .collect();
+    let merged = bald_parallel_write::par_flatten(par, merged.into_iter().collect::<Result<_>>()?);
+    for group in groups.iter().filter(|group| outsecs[group.outsec.index()].flags & SHF_EXECINSTR != 0) {
+        code.extend(group.writes().iter().map(|write| {
+            let start = u64::from(write.out_off);
+            (group.outsec.index(), start, start + write.bytes().len() as u64)
+        }));
     }
+    copy_spans(par, out, merged);
     unwind_tails(&mut unwind, bin);
     bald_output_rel_metadata::unwind::bridge(unwind, offsets, out, !bridge_unwind)?;
     // Ordinary partial links end at their final input span. Only script
@@ -233,31 +255,43 @@ fn unwind_tails(unwind: &mut Vec<BridgeSpan<'_>>, bin: &Bin<'_>) {
     unwind.append(&mut tails);
 }
 
+/// Give each copy of `ordered`, ascending and disjoint, its own slice.
+fn split_copies<'o, 'a>(
+    mut out: &'o mut [u8],
+    ordered: impl Iterator<Item = (Range<usize>, &'a [u8])>,
+) -> Vec<(&'o mut [u8], &'a [u8])> {
+    let mut previous = 0;
+    ordered
+        .map(|(range, data)| {
+            let prefix = out.split_off_mut(..range.end - previous).unwrap();
+            let dst = &mut prefix[range.start - previous..];
+            previous = range.end;
+            (dst, data)
+        })
+        .collect()
+}
+
+fn overlap(ordered: &[(Range<usize>, &[u8])]) -> bool {
+    ordered.windows(2).any(|p| p[0].0.end > p[1].0.start)
+}
+
 /// Placement and source validation stay in input order. For disjoint
 /// spans a destination-ordered walk can hand each copy its own slice.
-fn copy_spans(par: &bald_par::Par, out: &mut Image, copies: Vec<(std::ops::Range<usize>, &[u8])>) {
+fn copy_spans(par: &bald_par::Par, out: &mut Image, copies: Vec<(Range<usize>, &[u8])>) {
     use bald_par::ParIteratorExt as _;
-    use rayon::prelude::ParallelIterator as _;
-    let mut ordered: Vec<_> = copies.iter().collect();
-    ordered.sort_unstable_by_key(|(range, _)| range.start);
-    if ordered.windows(2).any(|p| p[0].0.end > p[1].0.start) {
+    // Merged contents come in this order already.
+    let mut ordered = Cow::Borrowed(&copies[..]);
+    if overlap(&ordered) {
+        par.sort_unstable_by_key(ordered.to_mut(), |(range, _)| range.start);
+    }
+    if overlap(&ordered) {
         for (range, bytes) in copies {
             out.copy::<false>(range, bytes);
         }
         return;
     }
     let sparse = out.sparse;
-    let mut remaining = &mut out[..];
-    let mut previous = 0;
-    let jobs: Vec<_> = ordered
-        .into_iter()
-        .map(|(range, data)| {
-            let prefix = remaining.split_off_mut(..range.end - previous).unwrap();
-            let dst = &mut prefix[range.start - previous..];
-            previous = range.end;
-            (dst, *data)
-        })
-        .collect();
+    let jobs = split_copies(out, ordered.iter().cloned());
     if sparse {
         // Compare whole contributions, as on the serial path. Gather
         // the byte counts only after all destination borrows end.
@@ -280,10 +314,28 @@ fn copy_spans(par: &bald_par::Par, out: &mut Image, copies: Vec<(std::ops::Range
     }
 }
 
+/// Write encoded tables: relocations, symbols, names and headers. Most of
+/// their time goes to faulting in the output's pages.
+pub fn copy_tables(par: &bald_par::Par, out: &mut Image, mut tables: Vec<(Range<usize>, &[u8])>) {
+    let threads = rayon::current_num_threads();
+    tables.retain(|(_, bytes)| !bytes.is_empty());
+    let small = tables.iter().map(|(_, bytes)| bytes.len()).sum::<usize>() < 1 << 20;
+    if out.sparse || small || threads == 1 {
+        for (range, bytes) in tables {
+            out.copy_relocations(par, range, bytes);
+        }
+        return;
+    }
+    par.sort_unstable_by_key(&mut tables, |(range, _)| range.start);
+    assert!(!overlap(&tables), "partial output tables overlap");
+    let writers = bald_output_policy::output::PRODUCTION.partial_writers(threads).unwrap_or(threads);
+    let jobs = split_copies(out, tables.into_iter());
+    copy_batches(par, jobs, writers);
+}
+
 // Balance bytes rather than the number of input sections. Each batch
 // is serial, including pieces of a section larger than an entire batch.
 fn copy_batches(par: &bald_par::Par, jobs: Vec<(&mut [u8], &[u8])>, writers: usize) {
-    use rayon::prelude::ParallelIterator as _;
     let size = jobs.iter().map(|(_, data)| data.len()).sum::<usize>().div_ceil(writers);
     let mut batches = Vec::with_capacity(writers);
     let mut group = Vec::new();

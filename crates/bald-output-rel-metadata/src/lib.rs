@@ -286,51 +286,61 @@ pub fn record_build_id(
 
 /// Definitions discarded by the script are absent from an unreferenced partial symtab.
 pub fn omitted_globals(
+    par: &bald_par::Par,
     files: &[bald_input_types::FileRef<'_>],
     resolution: &bald_resolve_types::Resolution<'_>,
     bin: &Bin<'_>,
 ) -> Result<Vec<bool>> {
-    use bald_layout_placement::DROPPED;
     use bald_resolve_types::Definition;
-    let mut omitted = vec![false; resolution.globals.len()];
-    for (file, object) in files.iter().enumerate() {
+    use rayon::prelude::{IndexedParallelIterator, ParallelIterator};
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+    let mut omitted: Vec<_> = (0..resolution.globals.len()).map(|_| AtomicBool::new(false)).collect();
+    // Most of these globals are omitted already: read before writing.
+    let set = |global: bald_input_types::GlobalId, value| {
+        if omitted[global.index()].load(Relaxed) != value {
+            omitted[global.index()].store(value, Relaxed);
+        }
+    };
+    par.iter(files).enumerate().with_max_len(8).for_each(|(file, object)| {
         for (local, &global) in resolution.file_globals[file].iter().enumerate() {
             let symbol = local + object.first_global;
             if let Some(section) = object.sym_real_section(symbol)
-                && bin.placements[file][section.index()].out_sec == DROPPED
+                && bin.placements[file][section.index()].out_sec == bald_layout_placement::DROPPED
             {
-                omitted[global.index()] = true;
+                set(global, true);
             }
         }
-    }
-    for (index, global) in resolution.globals.iter().enumerate() {
-        if let Definition::Section(definition) = global.def
-            && files[definition.file.index()]
+    });
+    par.iter_mut(&mut omitted).zip(par.iter(&resolution.globals)).with_min_len(1024).for_each(|(omit, global)| {
+        let omit = omit.get_mut();
+        *omit = *omit
+            && !matches!(global.def, Definition::Section(definition) if files[definition.file.index()]
                 .sym_real_section(definition.sym.index())
-                .is_none_or(|section| bin.placements[definition.file.index()][section.index()].out_sec != DROPPED)
-        {
-            omitted[index] = false;
-        }
-    }
-    if !omitted.iter().any(|&omit| omit) {
-        return Ok(omitted);
-    }
-    for (file, object) in files.iter().enumerate() {
-        for (section, placement) in bin.placements[file].iter().enumerate() {
-            if placement.out_sec == DROPPED {
-                continue;
-            }
-            for relocation in object.relas_for(section)? {
-                let symbol = relocation.sym() as usize;
-                if symbol >= object.first_global
-                    && let Some(global) = resolution.file_globals[file].get(symbol - object.first_global)
-                {
-                    omitted[global.index()] = false;
+                .is_none_or(|section| bin.placements[definition.file.index()][section.index()].out_sec != bald_layout_placement::DROPPED));
+    });
+    if omitted.iter_mut().any(|omit| *omit.get_mut()) {
+        let checked: Vec<Result<()>> = (par.iter(files).enumerate().with_max_len(8))
+            .map(|(file, object)| {
+                for (section, placement) in bin.placements[file].iter().enumerate() {
+                    if placement.out_sec == bald_layout_placement::DROPPED {
+                        continue;
+                    }
+                    for relocation in object.relas_for(section)? {
+                        let symbol = relocation.sym() as usize;
+                        if symbol >= object.first_global
+                            && let Some(global) = resolution.file_globals[file].get(symbol - object.first_global)
+                            && omitted[global.index()].load(Relaxed)
+                        {
+                            omitted[global.index()].store(false, Relaxed);
+                        }
+                    }
                 }
-            }
-        }
+                Ok(())
+            })
+            .collect();
+        checked.into_iter().collect::<Result<()>>()?;
     }
-    Ok(omitted)
+    Ok(omitted.into_iter().map(AtomicBool::into_inner).collect())
 }
 
 /// Locals named by surviving relocations must remain in a partial symbol table.

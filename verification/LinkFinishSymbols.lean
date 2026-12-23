@@ -174,6 +174,9 @@ structure Record where
   sections : List (Nat × Nat)
   /-- The object before any edit of its symbol names. -/
   original : Option Object := none
+  /-- Where an offset in a physical section went, if the linker removed
+  alignment padding. -/
+  moved : Nat → Nat → Nat := fun _ off => off
 
 /-- Physical section numbers of the edited sections. -/
 def physical (b : ByteArray) : Array Nat := Id.run do
@@ -200,8 +203,10 @@ def recorded (x : Image) (records : List Record) (extra imports : List Symbol) (
     need (numbers.size == o.sections.size) "changed section numbering"
     let live : Std.HashMap Nat Nat := .ofList r.sections
     let place := fun s off => do
-      let a ← live[← numbers[s]?]?
+      let n ← numbers[s]?
+      let a ← live[n]?
       let t ← o.sections[s]?
+      let off := r.moved n off
       return if t.flags &&& 0x400 != 0 then a+off-base else a+off
     pure (Input.mk r.name o place,r.original.getD o)
   let mut locals := #[]
@@ -212,7 +217,8 @@ def recorded (x : Image) (records : List Record) (extra imports : List Symbol) (
     guard (s.sect != 0 && s.sect < 0x100000000)
     let a ← u.place (s.sect-1) s.value
     let tls := s.kind == 6
-    return {s with value := a, sect := x.sectionAt tls (if tls then a+base else a)} : Option Symbol)
+    let stop ← u.place (s.sect-1) (s.value+s.size)
+    return {s with value := a, size := stop-a, sect := x.sectionAt tls (if tls then a+base else a)} : Option Symbol)
   for (u,_) in units do
     for s in u.object.symbols do
       if s.name.isEmpty || s.kind == 3 then continue

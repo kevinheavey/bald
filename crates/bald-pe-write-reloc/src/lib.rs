@@ -42,12 +42,13 @@ fn write_checked_i32(mut field: Field<'_, 4>, value: i128, name: fmt::Arguments)
     Ok(())
 }
 fn write_checked_u32(mut field: Field<'_, 4>, value: i128, name: fmt::Arguments) -> Result<()> {
-    // A COFF word can also encode a positive unsigned addend. When its signed interpretation stays negative, use the unsigned interpretation.
-    let value = if value < 0 { value + (1i128 << 32) } else { value };
-    let value = u32::try_from(value).map_err(|conversion_error| {
-        int_context_message(conversion_error, format!("{name} relocation value {value:#x} exceeds 32 bits"))
-    })?;
-    field.write_le(value);
+    // The program may read the word as signed or as unsigned.
+    if let Err(error) = i32::try_from(value)
+        && u32::try_from(value).is_err()
+    {
+        return Err(int_context_message(error, format!("{name} relocation value {value:#x} exceeds 32 bits")));
+    }
+    field.write_le(value as u32);
     Ok(())
 }
 /// ADDR32's signed addend can cancel at most 2 GiB. Bound the unsigned
@@ -457,7 +458,7 @@ fn write_absolute_rva32(mut field: Field<'_, 4>, target: u64, base: u64) -> Resu
         field.write_le(value);
         return Ok(());
     }
-    let value = i128::from(target) - i128::from(base) + i128::from(addend);
+    let value = i128::from(target as i64) - i128::from(base) + i128::from(addend);
     let rva = u32::try_from(value).map_err(|e| {
         int_context_message(
             e,
@@ -523,7 +524,7 @@ fn apply_absolute(file: &mut [u8], input: RelocInput) -> Result<()> {
     } else if !arm64 && (IMAGE_REL_AMD64_REL32..=IMAGE_REL_AMD64_REL32_5).contains(&input.rtype) {
         let field = output_field::<4>(file, input.field)?;
         let extra = i128::from(input.rtype - IMAGE_REL_AMD64_REL32);
-        let value = i128::from(field.read_signed_le()) + i128::from(input.target_rva)
+        let value = i128::from(field.read_signed_le()) + i128::from(input.target_rva as i64)
             - i128::from(input.image_base)
             - i128::from(input.site_rva)
             - 4
@@ -557,7 +558,7 @@ fn apply_absolute_arm64(file: &mut [u8], input: RelocInput) -> Result<()> {
             let shift = if input.rtype == IMAGE_REL_ARM64_REL21 { 0 } else { 12 };
             let mut output = output_field::<4>(file, field)?;
             let orig = output.read_le();
-            let target = i128::from(value) + i128::from(bald_aarch64_encoding::adr_immediate(orig));
+            let target = i128::from(value as i64) + i128::from(bald_aarch64_encoding::adr_immediate(orig));
             let imm = (target >> shift) - (i128::from(site) >> shift);
             if (-(1i128 << 20)..1i128 << 20).contains(&imm) {
                 output.write_le(bald_aarch64_encoding::patch_adr(orig, imm as i64));
@@ -579,7 +580,7 @@ fn apply_absolute_arm64(file: &mut [u8], input: RelocInput) -> Result<()> {
         IMAGE_REL_ARM64_BRANCH14 => apply_arm64_branch::<16, 5>(file, field, value, site, "BRANCH14")?,
         IMAGE_REL_ARM64_REL32 => {
             let output = output_field::<4>(file, field)?;
-            let value = i128::from(output.read_signed_le()) + i128::from(value) - i128::from(site) - 4;
+            let value = i128::from(output.read_signed_le()) + i128::from(value as i64) - i128::from(site) - 4;
             write_checked_i32(output, value, format_args!("absolute ARM64 REL32"))?;
         }
         other => bail!("unsupported relocation {other:#x} against an absolute PE symbol"),
@@ -599,22 +600,22 @@ fn apply_arm64_branch<const BITS: u32, const LSB: u32>(
 ) -> Result<()> {
     let mut output = output_field::<4>(file, field)?;
     let orig = output.read_le();
-    let word = branch_word::<BITS, LSB>(orig, target_rva, site_rva).map_err(|delta| match i64::try_from(delta) {
-        Err(error) => int_context_message(error, format!("ARM64 {name} relocation offset exceeds i64")),
-        Ok(d) if d & 3 != 0 => anyhow::anyhow!("ARM64 {name} relocation has misaligned offset {d:#x}"),
-        Ok(d) => anyhow::anyhow!("ARM64 {name} relocation offset {d:#x} is out of range"),
+    let word = branch_word::<BITS, LSB>(orig, target_rva, site_rva).map_err(|d| {
+        if d & 3 != 0 {
+            anyhow::anyhow!("ARM64 {name} relocation has misaligned offset {d:#x}")
+        } else {
+            anyhow::anyhow!("ARM64 {name} relocation offset {d:#x} is out of range")
+        }
     })?;
     output.write_le(word);
     Ok(())
 }
 
 #[inline(always)]
-fn branch_word<const BITS: u32, const LSB: u32>(orig: u32, target_rva: u64, site_rva: u64) -> Result<u32, i128> {
-    let effective = target_rva.wrapping_add_signed(arm64_branch_addend(orig, BITS));
-    let delta = i128::from(effective) - i128::from(site_rva);
-    let d = i64::try_from(delta).map_err(|_| delta)?;
+fn branch_word<const BITS: u32, const LSB: u32>(orig: u32, target_rva: u64, site_rva: u64) -> Result<u32, i64> {
+    let d = target_rva.wrapping_add_signed(arm64_branch_addend(orig, BITS)).wrapping_sub(site_rva) as i64;
     if !arm64_branch_offset_fits(d, BITS) {
-        return Err(delta);
+        return Err(d);
     }
     let width = BITS - 2;
     let imm = ((d >> 2) & ((1 << width) - 1)) as u32;

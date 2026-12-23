@@ -16,6 +16,11 @@ structure Reloc where
   /-- Index into the symbol table of the object. -/
   symbol : Nat
   addend : Int
+  /-- The symbol to subtract, for a distance between two labels. -/
+  less : Option Nat := none
+  /-- The instruction that the value is relative to, if it is not the one
+  at `offset`. -/
+  base : Option Nat := none
   deriving Inhabited, DecidableEq, Repr
 
 structure Contribution where
@@ -53,6 +58,8 @@ structure InputSymbol where
   location : Location
   value : Nat
   size : Nat
+  /-- The bits of st_other that belong to the machine. -/
+  other : Nat := 0
   deriving Inhabited, Repr
 
 structure Comdat where
@@ -60,25 +67,41 @@ structure Comdat where
   members : List Nat
   deriving Inhabited
 
+/-- Bytes `start` to `stop` of a section go away. -/
+structure Cut where
+  start : Nat
+  stop : Nat
+  deriving DecidableEq, Repr
+
+/-- The new position of an old one. -/
+def shift (cuts : List Cut) (p : Nat) : Nat :=
+  p - cuts.foldl (fun n c => n + (min p c.stop - min p c.start)) 0
+
 structure ObjectFile where
   path : String
+  machine : Machine
+  /-- e_flags -/
+  flags : Nat
   sections : Array Contribution
   symbols : Array InputSymbol
   /-- Groups with GRP_COMDAT compete by signature. -/
   comdats : List Comdat
   /-- Every SHT_GROUP is kept or collected as a unit. -/
   groups : List (List Nat)
-  /-- The bits of GNU_PROPERTY_X86_FEATURE_1_AND, zero when absent. -/
+  /-- The bits of the property that all inputs have to share, zero when
+  absent. -/
   features : Nat
   execStack : Bool
   /-- The whole file, for the parts of the output which are not loaded. -/
   bytes : ByteArray
+  /-- Bytes that `SystemLinkTidy` removed from each section. -/
+  cuts : Array (List Cut)
   deriving Inhabited
 
 def propertyName := ".note.gnu.property"
 
-/-- Read the x86 feature word. Properties are padded to eight bytes. -/
-private def featureBits (b : ByteArray) (start size : Nat) : Nat := Id.run do
+/-- Read the feature word. Properties are padded to eight bytes. -/
+private def featureBits (b : ByteArray) (property start size : Nat) : Nat := Id.run do
   let mut p := start
   let stop := start+size
   -- A section can hold several notes, as after `ld -r`.
@@ -92,7 +115,7 @@ private def featureBits (b : ByteArray) (start size : Nat) : Nat := Id.run do
       for _ in [:desc/8+1] do
         if q+8 > body+desc then break
         let len := number b (q+4) 4
-        if number b q 4 == 0xc0000002 && len == 4 then return number b (q+8) 4
+        if number b q 4 == property && len == 4 then return number b (q+8) 4
         q := q+8+(len+7)/8*8
     p := body+(desc+7)/8*8
   return 0
@@ -106,8 +129,8 @@ private def readRelocs (b : ByteArray) (f : FileInfo) (s : Section) : Result (Ar
     for i in [:t.size/24] do
       let p := t.start+24*i
       let raw := number b (p+16) 8
-      let r : Reloc := ⟨number b p 8,number b (p+8) 4,number b (p+12) 4,
-        if raw < 2^63 then (raw : Int) else (raw : Int)-2^64⟩
+      let r : Reloc := {offset := number b p 8, code := number b (p+8) 4, symbol := number b (p+12) 4
+                        addend := if raw < 2^63 then (raw : Int) else (raw : Int)-2^64}
       require (r.symbol < f.symbols.size || r.code == 0) "invalid relocation symbol"
       if r.code != 0 then out := out.push r
   return out
@@ -142,10 +165,11 @@ private def readSymbol' (sections : Array Contribution) (i : Nat) (s : Symbol) :
   if place == .common then
     require (s.value > 0 && 2^s.value.log2 == s.value && s.kind != 6) s!"invalid common symbol {name}"
   -- A section symbol takes the place of its section.
-  return ⟨name,s.binding,s.kind,s.other%4,place,s.value,s.size⟩
+  return ⟨name,s.binding,s.kind,s.other%4,place,s.value,s.size,s.other/4*4⟩
 
 def ObjectFile.read (path : String) (b : ByteArray) : Result ObjectFile := label path do
-  let f ← readInfoAs 8 1 b
+  let some machine := Machine.ofCode (number b 18 2) | throw "unsupported ELF machine"
+  let f ← readInfoFor 8 1 machine.code b
   let some names := f.sections[sectionNames b]? | throw "missing section names"
   let sections ← f.sections.mapM (readSection b f names)
   let symbols ← (Array.range f.symbols.size).mapM fun i => readSymbol' sections i f.symbols[i]!
@@ -170,11 +194,12 @@ def ObjectFile.read (path : String) (b : ByteArray) : Result ObjectFile := label
     require (!signature.isEmpty) "unnamed section group"
     if word == 1 then comdats := ⟨signature,members⟩ :: comdats
   let features := (sections.toList.zip f.sections.toList).foldl (init := 0) fun n (s,raw) =>
-    if s.kind == 7 && s.alloc && s.name == propertyName then n ||| featureBits b raw.start raw.size else n
+    if s.kind == 7 && s.alloc && s.name == propertyName then
+      n ||| (machine.property.elim 0 fun p => featureBits b p raw.start raw.size) else n
   let execStack := match sections.find? (·.name == ".note.GNU-stack") with
     | some s => s.code
     | none => false
-  return ⟨path,sections,symbols,comdats.reverse,groups,features,execStack,b⟩
+  return ⟨path,machine,number b 48 4,sections,symbols,comdats.reverse,groups,features,execStack,b,#[]⟩
 
 /-- A definition or reference in the dynamic symbol table of a library. -/
 structure SharedSymbol where
@@ -194,6 +219,7 @@ structure SharedSymbol where
 
 structure SharedFile where
   path : String
+  machine : Machine
   soname : String
   needed : List String
   symbols : Array SharedSymbol
@@ -233,7 +259,8 @@ private def versionNeeds (b : ByteArray) (strings s : Section) : Result (List (N
 
 /-- `name` is recorded for a library without a SONAME. -/
 def SharedFile.read (path name : String) (b : ByteArray) : Result SharedFile := label path do
-  let f ← readInfoFor 8 3 62 b 11
+  let some machine := Machine.ofCode (number b 18 2) | throw "unsupported ELF machine"
+  let f ← readInfoFor 8 3 machine.code b 11
   let find := fun kind => f.sections.toList.find? (·.kind == kind)
   let some dyn := find 6 | throw "missing dynamic section"
   let some strings := f.sections[dyn.link]? | throw "missing dynamic strings"
@@ -280,7 +307,7 @@ def SharedFile.read (path name : String) (b : ByteArray) : Result SharedFile := 
     if kind == 0x6474e552 || (kind == 1 && number b (p+4) 4 &&& 2 == 0) then
       let start := number b (p+16) 8
       readonly := (start,start+number b (p+40) 8) :: readonly
-  return ⟨path,soname.getD name,needed.reverse,symbols,defs.map (·.2),readonly⟩
+  return ⟨path,machine,soname.getD name,needed.reverse,symbols,defs.map (·.2),readonly⟩
 
 def isElf (b : ByteArray) : Bool := number b 0 4 == 0x464c457f
 

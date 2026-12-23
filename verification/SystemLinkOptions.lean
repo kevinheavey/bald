@@ -1,12 +1,10 @@
-import CoreLink
+import SystemLinkMachine
 import LinkReferenceDynamicVersionScript
 import SystemLinkScriptRead
 
 /-! The settings of a link that involves a dynamic loader or a program
 which relocates itself. LinkReferenceSystem reads them from a job. -/
 namespace SystemLink
-
-export CoreLink (Result require label named ofLetters letters spell plain le join)
 
 inductive Output where
   | exec | pie | shared
@@ -39,6 +37,7 @@ inductive Orphans where
 structure Options where
   /-- Search archives and optional libraries in LLD's order. -/
   lazy : Bool := false
+  machine : Machine := .x86
   output : String := "a.out"
   kind : Output := .exec
   interp : Option String := none
@@ -61,6 +60,8 @@ structure Options where
   /-- Bytes to reserve for the build ID. -/
   buildId : Option Nat := none
   gc : Bool := false
+  /-- Avoid erratum 843419 of the Cortex-A53. -/
+  erratum : Bool := false
   exportDynamic : Bool := false
   symbolic : Symbolic := .none
   defs : Bool := false

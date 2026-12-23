@@ -1,20 +1,17 @@
 use anyhow::{Context, Result, bail};
-use bald_elf_abi::labels::assembler_local;
 use bald_elf_abi::{Rela, Sym};
-use bald_elf_types::{
-    EM_LOONGARCH, EM_RISCV, EM_SH, R_X86_64_NONE, SHF_ALLOC, SHF_GROUP, SHN_ABS, SHN_LORESERVE, SHN_UNDEF, SHN_XINDEX,
-    SHT_GROUP, STB_GLOBAL, STB_WEAK, STT_FILE, STT_OBJECT, STT_SECTION,
-};
+use bald_elf_types::{EM_SH, R_X86_64_NONE, SHF_ALLOC, SHF_GROUP, SHN_LORESERVE, SHN_XINDEX, SHT_GROUP, STT_SECTION};
 use bald_error::implementation::integer_context as integer;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, GlobalId, InputSectionId, SectionId};
 use bald_layout_bin_types::Bin;
 use bald_layout_placement::{DROPPED, MERGE_SEC};
 use bald_layout_script_state::ScriptSymbols;
-use bald_output_rel_metadata::symbol_bounds::{add_u64, push_name, symbol_index};
+use bald_output_rel_metadata::symbol_bounds::{add_u64, symbol_index};
 use bald_output_rel_metadata::{SymbolOptions, SymbolSection as SecIdx};
+use bald_output_rel_symbols::{Inputs, Symbols};
 use bald_resolve_types::{Definition, Resolution};
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 pub struct GroupPlan {
     pub sig_sym: u32,
     pub flags: u32,
@@ -75,33 +72,13 @@ fn plan_for<'link, const LLD: bool>(
 ) -> Result<(RelPlan, Option<(u64, u8)>)> {
     let outsecs = &bin.outsecs.secs;
     let placements = &bin.placements;
-    bald_output_rel_policy::validate(files, bin, deletions)?;
+    bald_output_rel_policy::validate(par, files, bin, deletions)?;
     let mut surviving_group: Vec<Vec<SectionId>> = Vec::with_capacity(files.len());
     // Record discarded signatures during the group scan, rather than scanning
     // every section header again for each local symbol.
     let mut dead_signatures: Vec<FxHashSet<usize>> = Vec::with_capacity(files.len());
-    for (file_index, object) in files.iter().enumerate() {
-        let mut groups = Vec::new();
-        let mut dead = FxHashSet::default();
-        for (section_index, header) in object.sections.iter().enumerate() {
-            if header.sh_type != SHT_GROUP {
-                continue;
-            }
-            if options.force_group_allocation {
-                dead.insert(header.sh_info as usize);
-                continue;
-            }
-            let group_index =
-                SectionId::try_from_usize(section_index).context("input COMDAT group section index exceeds u32")?;
-            let content = object.group_content(storage, section_index)?;
-            if content.members.iter().any(|&member| {
-                placements[file_index].get(member.index()).is_some_and(|placement| placement.out_sec != DROPPED)
-            }) {
-                groups.push(group_index);
-            } else {
-                dead.insert(header.sh_info as usize);
-            }
-        }
+    for found in bald_output_rel_symbols::groups(par, storage, files, placements, options.force_group_allocation) {
+        let (groups, dead) = found?;
         surviving_group.push(groups);
         dead_signatures.push(dead);
     }
@@ -161,178 +138,21 @@ fn plan_for<'link, const LLD: bool>(
     };
     let symbol_capacity =
         (n_headers + 1).checked_next_power_of_two().context("relocatable section-symbol capacity exceeds usize")?;
-    let mut syms: Vec<Sym> = Vec::with_capacity(symbol_capacity);
-    syms.push(bytemuck::Zeroable::zeroed());
-    let mut sym_sec: Vec<SecIdx> = Vec::with_capacity(symbol_capacity);
-    sym_sec.push(SecIdx::Reserved(SHN_UNDEF));
-    let mut strtab: Vec<u8> = vec![0];
+    let mut symbols = Symbols::with_capacity(symbol_capacity);
     for shndx in first_section..first_section + n_headers as u32 {
-        sym_sec.push(SecIdx::Real(shndx));
-        syms.push(Sym {
-            st_name: 0,
-            st_info: STT_SECTION, // STB_LOCAL << 4 | STT_SECTION
-            st_other: 0,
-            st_shndx: 0, // resolved below
-            st_value: 0,
-            st_size: 0,
-        });
+        symbols.push_section(shndx);
     }
     let retained_names = options.retain.map(|names| names.iter().map(Vec::as_slice).collect::<FxHashSet<_>>());
     let survivors = bald_comdat_twins::placed::Survivors::default();
-    let mut local_map: Vec<Vec<u32>> = Vec::with_capacity(files.len());
-    let mut name_counts: FxHashMap<&[u8], u32> = FxHashMap::default();
-    for (fi, obj) in files.iter().enumerate() {
-        let mut referenced = (options.discard_locals || options.discard_temps || options.retain.is_some())
-            .then(|| bald_output_rel_metadata::referenced_locals(obj, placements[fi]))
-            .transpose()?;
-        if let Some(bits) = referenced.as_mut() {
-            for group in &surviving_group[fi] {
-                let signature = obj.sections[group.index()].sh_info as usize;
-                if signature < obj.first_global {
-                    bits[signature / 64] |= 1u64 << (signature % 64);
-                }
-            }
-        }
-        let mut file_name_needed = !LLD
-            && !options.discard_locals
-            && !obj.symbols.iter().take(obj.first_global).any(|sym| sym.sym_type() == STT_FILE);
-        let mut map = vec![0u32; obj.first_global];
-        for (i, sym) in obj.symbols.iter().take(obj.first_global).enumerate() {
-            let ty = sym.sym_type();
-            if dead_signatures[fi].contains(&i) {
-                continue;
-            }
-            if ty == STT_SECTION || sym.is_undef() {
-                continue; // section refs remap via section_sym at reloc rewrite
-            }
-            if LLD && !options.keep_merge_temps && bald_output_rel_metadata::merge_temporary(obj, i) {
-                if referenced.is_none() {
-                    referenced = Some(bald_output_rel_metadata::referenced_locals(obj, placements[fi])?);
-                }
-                if bald_output_rel_metadata::unreferenced(referenced.as_deref(), i) {
-                    continue;
-                }
-            }
-            // Group-local signatures retain only their names.
-            let in_group = obj
-                .sym_real_section(i)
-                .and_then(|section| obj.sections.get(section.index()))
-                .is_some_and(|section| section.sh_type == SHT_GROUP);
-            if !in_group
-                && retained_names.as_ref().is_some_and(|names| !names.contains(obj.sym_name(sym)))
-                && bald_output_rel_metadata::unreferenced(referenced.as_deref(), i)
-            {
-                continue;
-            }
-            if !in_group
-                && (options.discard_locals || (options.discard_temps && assembler_local(obj.sym_name_tail(sym), LLD)))
-                && bald_output_rel_metadata::unreferenced(referenced.as_deref(), i)
-            {
-                continue;
-            }
-            let (shndx, value) = if sym.is_abs() || in_group {
-                (SecIdx::Reserved(SHN_ABS), if in_group { 0 } else { sym.st_value })
-            } else {
-                let input_section = obj
-                    .sym_real_section(i)
-                    .with_context(|| format!("{}: local symbol {i} has no input section", obj.name))?;
-                let p = placements[fi].get(input_section.index()).with_context(|| {
-                    format!("{}: local symbol {i} references missing input section {}", obj.name, input_section.index())
-                })?;
-                let (output_index, offset) = if p.out_sec == DROPPED {
-                    if LLD || !matches!(obj.e_machine, EM_RISCV | EM_LOONGARCH) {
-                        continue;
-                    }
-                    // Only elected duplicates have a surviving twin. GC of
-                    // an ordinary section must not borrow a same-name target.
-                    let section = &obj.sections[input_section.index()];
-                    if section.sh_flags & SHF_GROUP == 0 && !obj.section_name(section).starts_with(b".gnu.linkonce.") {
-                        continue;
-                    }
-                    let Some((section, offset)) = survivors.find(files, placements, fi, input_section) else {
-                        continue;
-                    };
-                    (section as usize, offset)
-                } else if p.out_sec == MERGE_SEC {
-                    let map = &bin.merge[p.merge_map().index()];
-                    (map.outsec.index(), map.map_offset(sym.st_value)?)
-                } else {
-                    (p.out_sec.output_index(), p.offset)
-                };
-                (
-                    SecIdx::Real(
-                        *shndx_of
-                            .get(output_index)
-                            .with_context(|| format!("{}: missing output section {output_index}", obj.name))?,
-                    ),
-                    add_u64(
-                        offset,
-                        if p.out_sec == MERGE_SEC {
-                            0
-                        } else {
-                            let id = InputSectionId::from_usize_unchecked(fi, input_section.index());
-                            deletions.remap(id, sym.st_value.into()).get()
-                        },
-                        "local symbol value",
-                    )?,
-                )
-            };
-            if file_name_needed {
-                let (path, member) = obj.source().encoded_parts();
-                let name = member.unwrap_or(path);
-                let name = name.rsplit('/').next().unwrap_or(name);
-                syms.push(Sym {
-                    st_name: push_name(&mut strtab, name.as_bytes())?,
-                    st_info: STT_FILE,
-                    st_other: 0,
-                    st_shndx: 0,
-                    st_value: 0,
-                    st_size: 0,
-                });
-                sym_sec.push(SecIdx::Reserved(SHN_ABS));
-                file_name_needed = false;
-            }
-            map[i] = symbol_index(syms.len())?;
-            sym_sec.push(shndx);
-            let name = obj.sym_name(sym);
-            let numbered;
-            let name = if options.unique_locals && ty != STT_FILE {
-                let count = name_counts.entry(name).or_insert(0);
-                numbered = [name, format!(".{count:x}").as_bytes()].concat();
-                *count += 1;
-                &numbered[..]
-            } else {
-                name
-            };
-            syms.push(Sym {
-                st_name: push_name(&mut strtab, name)?,
-                st_info: sym.st_info,
-                st_other: sym.st_other,
-                st_shndx: 0, // resolved below
-                st_value: value,
-                st_size: sym.st_size,
-            });
-        }
-        local_map.push(map);
-    }
-    let mut first_global = symbol_index(syms.len())?;
-    let mut global_map = Vec::with_capacity(resolution.globals.len());
-    if LLD {
-        global_map.resize(resolution.globals.len(), 0);
-    }
-    let tls_bytes = if bin.tls_common_sec.is_some() {
-        bald_layout_common_storage::tls_bytes(&bin.common_offsets, resolution)
-    } else {
-        0
-    };
-    let common_offsets: FxHashMap<_, _> = bin.common_offsets.iter().copied().collect();
-    let large_commons = bald_layout_common_storage::large::ids(files, resolution);
-    let omitted = bald_output_rel_metadata::omitted_globals(files, resolution, bin)?;
-    let needed = if LLD && options.gc_sections {
-        bald_output_rel_metadata::needed_globals(files, resolution, bin, deletions)?
-    } else {
-        Vec::new()
-    };
+    let inputs = Inputs { files, resolution, bin, options, deletions, shndx_of: &shndx_of };
+    let local_map = bald_output_rel_symbols::locals::<LLD>(
+        par,
+        inputs,
+        (&surviving_group, &dead_signatures, retained_names.as_ref()),
+        &survivors,
+        &mut symbols,
+    )?;
+    let mut first_global = symbol_index(symbols.syms.len())?;
     let retained = bald_output_rel_policy::retained_globals(
         files,
         resolution,
@@ -341,265 +161,10 @@ fn plan_for<'link, const LLD: bool>(
         retained_names.as_ref(),
         &surviving_group,
     )?;
-    let mut object_references = vec![false; resolution.globals.len()];
-    // Command-line -u roots select members but do not strengthen weak ELF declarations.
-    let mut input_bindings = Vec::new();
-    if !LLD
-        && resolution.globals.iter().any(|global| {
-            global.strong_ref() == Some(bald_resolve_types::StrongReference::Forced)
-                && matches!(
-                    global.def,
-                    Definition::WeakUndef
-                        | Definition::DeferredUndef
-                        | Definition::Dynamic { source: bald_resolve_types::DynamicSource::UNRESOLVED, .. }
-                )
-        })
-    {
-        input_bindings.resize(resolution.globals.len(), 0);
-        for (fi, obj) in files.iter().enumerate() {
-            for (si, symbol) in obj.symbols.iter().enumerate().skip(obj.first_global) {
-                if symbol.is_undef() {
-                    let binding = &mut input_bindings[resolution.file_globals[fi][si - obj.first_global].index()];
-                    if symbol.binding() != STB_WEAK || *binding == 0 {
-                        *binding = symbol.binding();
-                    }
-                }
-            }
-        }
-    }
-    // LLD inserts globals as input symbol tables are read. Resolution IDs may
-    // have been assigned in parallel, so they are not an output ordering.
-    // Reuse the existing input scan and the not-yet-assigned output map.
-    let mut input_order = Vec::new();
-    if LLD {
-        input_order.reserve(resolution.globals.len());
-        for (fi, obj) in files.iter().enumerate() {
-            for (si, symbol) in obj.symbols.iter().enumerate().skip(obj.first_global) {
-                let index = resolution.file_globals[fi][si - obj.first_global].index();
-                if global_map[index] == 0 {
-                    global_map[index] = u32::MAX;
-                    input_order.push(index);
-                }
-                // Only unresolved globals consult these reference bits below.
-                // Defined inputs need no name decoding for this retention rule.
-                if symbol.is_undef()
-                    || matches!(
-                        resolution.globals[index].def,
-                        Definition::WeakUndef | Definition::DeferredUndef | Definition::Dynamic { .. }
-                    ) && (resolution.globals[index].name() != obj.sym_name(symbol)
-                        || resolution.globals[index].lost_copy != bald_resolve_types::LostCopy::None)
-                {
-                    object_references[index] = true;
-                }
-            }
-        }
-        if input_order.len() != resolution.globals.len() {
-            input_order.extend((0..resolution.globals.len()).filter(|&index| global_map[index] == 0));
-        }
-    }
-    // GNU visits globals in index order. LLD visits them in input order.
-    let mut record_global = |index: usize, symbol| {
-        if LLD {
-            global_map[index] = symbol;
-        } else {
-            global_map.push(symbol);
-        }
-    };
-    let mut script_locals = false;
-    let mut filtered_entry = None;
-    let count = if LLD { input_order.len() } else { resolution.globals.len() };
-    #[expect(
-        clippy::needless_range_loop,
-        reason = "GNU uses the index directly without allocating LLD's input-order vector"
-    )]
-    for position in 0..count {
-        let index = if LLD { input_order[position] } else { position };
-        let g = &resolution.globals[index];
-        let filtered = retained.get(index) == Some(&false);
-        if !LLD
-            && g.lost_copy == bald_resolve_types::LostCopy::Strong
-            && !matches!(g.def, Definition::Section(_) | Definition::Absolute { .. })
-            && g.strong_ref().is_none()
-            || filtered && entry.is_none_or(|id| id.index() != index)
-            || omitted[index]
-                && !(g.lost_copy != bald_resolve_types::LostCopy::None
-                    && (LLD || g.lost_copy == bald_resolve_types::LostCopy::Weak))
-            || (LLD && !object_references[index] || needed.get(index) == Some(&false))
-                && matches!(g.def, Definition::WeakUndef | Definition::DeferredUndef | Definition::Dynamic { .. })
-        {
-            record_global(index, 0);
-            continue;
-        }
-        let unresolved_binding = || {
-            input_bindings
-                .get(index)
-                .filter(|&&binding| {
-                    binding != 0
-                        && g.strong_ref() == Some(bald_resolve_types::StrongReference::Forced)
-                        && g.lost_copy == bald_resolve_types::LostCopy::None
-                })
-                .copied()
-                .unwrap_or_else(|| g.unresolved_binding())
-        };
-        let (st_info, st_other, shndx, value, size) = match g.def {
-            Definition::DiscardedCommon { .. } => {
-                record_global(index, 0);
-                continue;
-            }
-            Definition::Section(r) => {
-                let obj = files.get(r.file.index()).context("global definition references a missing input file")?;
-                let sym = obj.symbols.get(r.sym.index()).with_context(|| {
-                    format!("{}: global definition references missing symbol {}", obj.name, r.sym.index())
-                })?;
-                if sym.is_abs() {
-                    (
-                        g.defined_info(sym.st_info),
-                        (sym.st_other & !0x3) | g.visibility(),
-                        SecIdx::Reserved(SHN_ABS),
-                        sym.st_value,
-                        sym.st_size,
-                    )
-                } else {
-                    let input_section = obj.sym_real_section(r.sym.index()).with_context(|| {
-                        format!("{}: global symbol {} has no input section", obj.name, r.sym.index())
-                    })?;
-                    let p = placements
-                        .get(r.file.index())
-                        .and_then(|object_placements| object_placements.get(input_section.index()))
-                        .with_context(|| {
-                            format!(
-                                "{}: global symbol {} references missing input section {}",
-                                obj.name,
-                                r.sym.index(),
-                                input_section.index()
-                            )
-                        })?;
-                    if p.out_sec == DROPPED {
-                        // GC or `/DISCARD/` removes the definition, including its
-                        // debug references (GNU ld PR 11542); a reference from
-                        // anywhere else is refused below.
-                        record_global(index, 0);
-                        continue;
-                    } else {
-                        let (output_index, mapped_value) = if p.out_sec == MERGE_SEC {
-                            let map = &bin.merge[p.merge_map().index()];
-                            (map.outsec.index(), map.map_offset(sym.st_value)?)
-                        } else {
-                            let id = InputSectionId::new(r.file, input_section);
-                            let value = deletions.remap(id, sym.st_value.into());
-                            (p.out_sec.output_index(), add_u64(p.offset, value.get(), "global symbol value")?)
-                        };
-                        (
-                            g.defined_info(sym.st_info),
-                            (sym.st_other & !0x3) | g.visibility(),
-                            SecIdx::Real(
-                                *shndx_of
-                                    .get(output_index)
-                                    .with_context(|| format!("{}: missing output section {output_index}", obj.name))?,
-                            ),
-                            mapped_value,
-                            sym.st_size,
-                        )
-                    }
-                }
-            }
-            Definition::Common { .. } => bald_output_rel_metadata::common_symbol(
-                g,
-                bin,
-                &shndx_of,
-                common_offsets.get(&GlobalId::from_usize_unchecked(index)).copied(),
-                tls_bytes,
-                options.common_type,
-                large_commons.contains(&GlobalId::from_usize_unchecked(index)),
-            )?,
-            Definition::Absolute { value, size, sym_type, .. } => {
-                ((STB_GLOBAL << 4) | sym_type, g.visibility(), SecIdx::Reserved(SHN_ABS), value, size)
-            }
-            Definition::WeakUndef => {
-                ((unresolved_binding() << 4) | g.unresolved_type(), g.visibility(), SecIdx::Reserved(SHN_UNDEF), 0, 0)
-            }
-            Definition::Dynamic { source, weak, sym_type, .. } => {
-                let bind = if source == bald_resolve_types::DynamicSource::UNRESOLVED
-                    && g.strong_ref() == Some(bald_resolve_types::StrongReference::Forced)
-                {
-                    unresolved_binding()
-                } else if g.lost_copy == bald_resolve_types::LostCopy::Unique {
-                    bald_elf_types::STB_GNU_UNIQUE
-                } else if weak {
-                    STB_WEAK
-                } else {
-                    STB_GLOBAL
-                };
-                ((bind << 4) | sym_type, g.visibility(), SecIdx::Reserved(SHN_UNDEF), 0, 0)
-            }
-            // Script assignment: preserve typed phase offsets and frontend metadata.
-            Definition::LinkerDefined
-                if let Some(symbols) = script_symbols
-                    && let Some(&value) = symbols.values.get(g.name()) =>
-            {
-                let (record, localized) = bald_output_rel_metadata::script::symbol(
-                    bald_output_rel_metadata::script::Inputs {
-                        files,
-                        resolution,
-                        outputs: outsecs,
-                        indices: &shndx_of,
-                        symbols,
-                        options,
-                    },
-                    GlobalId::from_usize_unchecked(index),
-                    value,
-                )?;
-                script_locals |= localized;
-                record
-            }
-            // A `--defsym` alias of a COMMON `-d` placed shares its slot.
-            Definition::LinkerDefined
-                if let Some(section) = bin.common_sec
-                    && !resolution.linker_aliases.is_empty()
-                    && let Some(offset) =
-                        resolution.aliased_common(g.name()).and_then(|target| common_offsets.get(&target)) =>
-            {
-                let shndx = SecIdx::Real(shndx_of[section.index()]);
-                let info = (STB_GLOBAL << 4) | STT_OBJECT;
-                (info, g.visibility(), shndx, *offset, 0)
-            }
-            Definition::LinkerDefined
-                if let Some(visibility) = options.constructor_bounds
-                    && let Some(record) =
-                        bald_output_rel_metadata::constructor_symbol(g, bin, &shndx_of, visibility) =>
-            {
-                record
-            }
-            // Left for the final link to define: keep how it was referenced.
-            Definition::LinkerDefined | Definition::DeferredUndef => {
-                ((unresolved_binding() << 4) | g.unresolved_type(), g.visibility(), SecIdx::Reserved(SHN_UNDEF), 0, 0)
-            }
-        };
-        if filtered {
-            // The selected entry can be absent from the output symbol table.
-            filtered_entry = Some((shndx, value, st_info));
-            record_global(index, 0);
-            continue;
-        }
-        // Preserve the alias's own binding and size through partial links.
-        let (st_info, size) = if resolution.is_defsym_alias(GlobalId::from_usize_unchecked(index)) {
-            ((STB_GLOBAL << 4) | (st_info & 0xf), 0)
-        } else {
-            (st_info, size)
-        };
-        let output_index = symbol_index(syms.len())?;
-        record_global(index, output_index);
-        sym_sec.push(shndx);
-        let st_other = st_other | if g.variant_cc { 0x80 } else { 0 };
-        syms.push(Sym {
-            st_name: push_name(&mut strtab, g.name())?,
-            st_info,
-            st_other,
-            st_shndx: 0, // resolved below
-            st_value: value,
-            st_size: size,
-        });
-    }
+    let globals =
+        bald_output_rel_symbols::globals::<LLD>(par, inputs, (script_symbols, entry), &retained, &mut symbols)?;
+    let (mut global_map, script_locals, filtered_entry) = (globals.map, globals.script_locals, globals.filtered_entry);
+    let Symbols { mut syms, secs: mut sym_sec, mut strtab } = symbols;
     let entry_record = filtered_entry.or_else(|| {
         let symbol = *global_map.get(entry?.index())? as usize;
         (symbol != 0).then(|| (sym_sec[symbol], syms[symbol].st_value, syms[symbol].st_info))
@@ -746,7 +311,8 @@ fn plan_for<'link, const LLD: bool>(
         files,
         bin,
         alignment_padding,
-        deletions.is_empty() && reuse.is_none(),
+        deletions,
+        reuse.is_none(),
         |fi, shndx, got2, records, tombstones| {
             let obj = files[fi];
             let p = &placements[fi][shndx];

@@ -30,7 +30,7 @@ extra file, so that later stages only see ordinary definitions. -/
 def allocate (r : Resolved) : Resolved := Id.run do
   let id := r.files.size
   let mut sections : Array Contribution := #[⟨0,"",0,0,1,0,0,0,.empty,#[]⟩]
-  let mut symbols : Array InputSymbol := #[⟨"",0,0,0,.undefined,0,0⟩]
+  let mut symbols : Array InputSymbol := #[⟨"",0,0,0,.undefined,0,0,0⟩]
   let mut names : Array (Option Nat) := #[none]
   let mut globals := r.globals
   for k in [:r.globals.size] do
@@ -40,12 +40,12 @@ def allocate (r : Resolved) : Resolved := Id.run do
       let owner := r.files.findIdx fun f => f.symbols.any fun s =>
         s.location == .common && s.size == size && s.name == r.globals[k]!.name
       sections := sections.push ⟨n,".bss",8,3,align,size,0,owner,.empty,#[]⟩
-      symbols := symbols.push ⟨r.globals[k]!.name,1,1,0,.inside n,0,size⟩
+      symbols := symbols.push ⟨r.globals[k]!.name,1,1,0,.inside n,0,size,0⟩
       names := names.push (some k)
       globals := globals.modify k fun g => {g with owner := .regular id n}
   if sections.size == 1 then return r
   return {r with globals, names := r.names.push names, dropped := r.dropped.push {}
-                 files := r.files.push ⟨"<common>",sections,symbols,[],[],3,false,.empty⟩}
+                 files := r.files.push ⟨"<common>",r.machine,0,sections,symbols,[],[],3,false,.empty,#[]⟩}
 
 def make (r : Resolved) : Linkage := Id.run do
   let source := allocate r
@@ -147,8 +147,8 @@ private structure Graph where
   relocations of its unwind records. -/
   frames : HashMap Nat (List (Nat × Reloc))
 
-private def Graph.targets (g : Graph) (file : Nat) (r : Reloc) : List Nat :=
-  let k := g.link.key file r.symbol
+private def Graph.target (g : Graph) (file symbol : Nat) : List Nat :=
+  let k := g.link.key file symbol
   match g.link.place k with
   | .inside f n _ => [g.bases[f]!+n]
   | .layout _ =>
@@ -156,6 +156,9 @@ private def Graph.targets (g : Graph) (file : Nat) (r : Reloc) : List Nat :=
     let part := (name.dropPrefix? "__start_").or (name.dropPrefix? "__stop_")
     (part.bind fun s => g.bounded[s.toString]?).getD []
   | _ => []
+
+private def Graph.targets (g : Graph) (file : Nat) (r : Reloc) : List Nat :=
+  g.target file r.symbol ++ r.less.elim [] (g.target file)
 
 private def Graph.next (g : Graph) (x : Nat) : List Nat :=
   let (f,n) := g.origin[x]!

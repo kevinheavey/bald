@@ -1,0 +1,26 @@
+# PE/COFF crates proved by scripts/check-crates-aeneas.py --format pe.
+# See scripts/crates-aeneas.toml and scripts/crates-aeneas-wasm.toml for the keys.
+
+[pe-directory-merge]
+roots = ["crate::place_alias"]
+include = ["bald_pe_write_plan::OutSec"]
+cases = "DirectoryAliasCases"
+modules = { Straight = [], DirectoryAlias = ["placed"] }
+
+[coff-tail-merge]
+roots = ["crate::reversed_cmp", "crate::compare", "crate::pack", "crate::name_key"]
+cases = "TailPackCases"
+modules = { Straight = [], StubBytes = [], TailOrder = ["reversed", "keyed", "compared"], TailPack = ["packed", "shared"] }
+
+[pe-incr-weak-frontier]
+roots = [
+    "crate::source::Candidate::encode",
+    "crate::source::Candidate::decode",
+    "crate::Policy::index_entry",
+    "crate::Policy::choose",
+    "crate::initial_choice_with_policy",
+    "crate::order",
+]
+include = ["bald_binary_read::endian::_"]
+cases = "WeakChoiceCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], WeakRecord = ["restored"], WeakChoice = ["ordered", "edited", "elected"] }

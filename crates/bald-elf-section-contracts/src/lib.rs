@@ -240,8 +240,34 @@ impl<'a> FileContracts<'a> {
     }
 }
 
-fn merge_kinds<'a>(mut left: OutputKinds<'a>, right: OutputKinds<'a>) -> Option<OutputKinds<'a>> {
-    right.into_iter().all(|(name, kind)| add(&mut left, name, kind)).then_some(left)
+/// Whether the workers' maps agree with each other. A partial link that
+/// keeps its inputs' section names has hundreds of thousands of them, so
+/// large maps are compared shard by shard.
+fn maps_agree(par: &bald_par::Par, maps: Vec<OutputKinds<'_>>) -> bool {
+    use rayon::prelude::*;
+    use std::hash::BuildHasher;
+    const SHARDS: usize = 64;
+    fn agree<'a>(mut pairs: impl Iterator<Item = NameKind<'a>>) -> bool {
+        let mut names = OutputKinds::default();
+        pairs.all(|(name, kind)| add(&mut names, name, kind))
+    }
+    if maps.len() < 2 {
+        return true;
+    }
+    if maps.iter().map(|map| map.len()).sum::<usize>() < 1 << 13 {
+        return agree(maps.into_iter().flatten());
+    }
+    let split: Vec<_> = (par.into_iter(maps))
+        .map(|map| {
+            let mut shards = vec![Vec::<NameKind<'_>>::new(); SHARDS];
+            for (name, kind) in map {
+                let hash = rustc_hash::FxBuildHasher.hash_one(name);
+                shards[(hash >> 32) as usize % SHARDS].push((name, kind));
+            }
+            shards
+        })
+        .collect();
+    par.into_iter(0..SHARDS).all(|shard| agree(split.iter().flat_map(|shards| shards[shard].iter().copied())))
 }
 
 /// Whether every file's pairs agree across files: then `validate_lld` over
@@ -252,8 +278,8 @@ pub fn agree(par: &bald_par::Par, files: &[&[NameKind<'_>]]) -> bool {
         .try_fold(OutputKinds::default, |mut names, file| {
             file.iter().all(|&(name, kind)| add(&mut names, name, kind)).then_some(names)
         })
-        .try_reduce(OutputKinds::default, merge_kinds)
-        .is_some()
+        .collect::<Option<Vec<_>>>()
+        .is_some_and(|maps| maps_agree(par, maps))
 }
 
 /// Whether `validate_lld` finds nothing to reject, decided in parallel.
@@ -284,8 +310,8 @@ fn compatible(
             }
             Some(names)
         })
-        .try_reduce(OutputKinds::default, merge_kinds)
-        .is_some()
+        .collect::<Option<Vec<_>>>()
+        .is_some_and(|maps| maps_agree(par, maps))
 }
 
 /// A zero-length ARM code section contributes no EHABI coverage.

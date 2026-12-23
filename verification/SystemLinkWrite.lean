@@ -4,30 +4,14 @@ import SystemLinkImage
 namespace SystemLink
 open Std
 open CoreLink.Patch (put)
+open Relr.Elf (number)
 
 namespace Image
 variable (x : Image)
 
-/-- Displacement from the end of a four-byte operand. -/
-private def next (target field : Nat) : ByteArray :=
-  le 4 (((target : Int) - (field+4)) % 2^32).toNat
-
-/-- The first entry passes the module and the relocation index to the loader. -/
-private def lazyStubs : ByteArray := Id.run do
-  let start := x.layout.addr ".plt"
-  let mut out := join [⟨#[0xff,0x35]⟩,next (x.table+8) (start+2),⟨#[0xff,0x25]⟩,next (x.table+16) (start+8),
-    ⟨#[0x0f,0x1f,0x40,0x00]⟩]
-  for i in [:x.plan.calls.size] do
-    out := out ++ join [⟨#[0xf3,0x0f,0x1e,0xfa,0x68]⟩,le 4 i,⟨#[0xe9]⟩,next start (x.lazyStub i+10),⟨#[0x66,0x90]⟩]
-  return out
-
-/-- endbr64, then a jump through the slot. -/
-private def stubs : ByteArray := Id.run do
-  let mut out := ByteArray.empty
-  for i in [:x.plan.calls.size+x.plan.resolvers.size] do
-    out := out ++ join [⟨#[0xf3,0x0f,0x1e,0xfa,0xff,0x25]⟩,next (x.jumpSlot i) (x.stub i+6),
-      ⟨#[0x66,0x0f,0x1f,0x44,0x00,0x00]⟩]
-  return out
+/-- The PLT entries. -/
+private def stubs : ByteArray :=
+  join ((List.range (x.plan.calls.size+x.plan.resolvers.size)).map fun i => Plt.entry x.plt x.machine (x.stub i) (x.jumpSlot i))
 
 private def modulo (v : Int) : Nat := (v % 2^64).toNat
 
@@ -36,8 +20,8 @@ private def got : ByteArray :=
 
 /-- Until a function is bound, its slot leads back to the loader. -/
 private def slots : ByteArray :=
-  join ([le 8 (x.layout.addr ".dynamic"),le 8 0,le 8 0] ++
-    (List.range x.plan.calls.size).map (fun i => le 8 (x.lazyStub i)) ++
+  join ([le 8 (x.layout.addr ".dynamic")] ++ List.replicate (x.machine.slotHeader-1) (le 8 0) ++
+    (List.range x.plan.calls.size).map (fun i => le 8 (Plt.unbound x.plt x.machine i)) ++
     x.plan.resolvers.toList.map fun k => le 8 (x.defined k))
 
 /-- The number of the section header holding an address of this row. -/
@@ -69,7 +53,7 @@ private def rela (es : Array Entry) : ByteArray :=
   join (es.toList.map fun e => join [le 8 e.site,le 4 e.code,le 4 e.row,le 8 e.addend])
 
 private def property : ByteArray :=
-  join [le 4 4,le 4 16,le 4 5,plain "GNU",le 1 0,le 4 0xc0000002,le 4 4,le 4 (features x.plan),le 4 0]
+  join [le 4 4,le 4 16,le 4 5,plain "GNU",le 1 0,le 4 (x.machine.property.getD 0),le 4 4,le 4 (features x.plan),le 4 0]
 
 /-- Contents of the sections made by the linker. -/
 def syntheticData (name : String) : Option ByteArray :=
@@ -90,7 +74,7 @@ def syntheticData (name : String) : Option ByteArray :=
     let words := x.compact
     some (join (words.map (le 8) ++ List.replicate (x.layout.size name/8-words.length) (le 8 1)))
   | ".rela.plt" => some (rela x.jumps)
-  | ".plt" => some x.lazyStubs
+  | ".plt" => some (Plt.lazy x.plt x.machine)
   | ".plt.sec" => some x.stubs
   | ".dynamic" => some (join (x.dynamic.map fun (t,v) => le 8 t ++ le 8 v))
   | ".got" => some x.got
@@ -112,14 +96,23 @@ structure Field where
 def fieldOf (atom : Nat) (r : Reloc) (rule : Rule) : Field :=
   let a := x.plan.atoms[atom]!
   let p := x.layout.atoms[atom]! + r.offset
-  ⟨atom,r,rule,p,reduce rule.fit (rule.value.compute (x.meaning (x.plan.link.key a.file r.symbol)) r.addend p)⟩
+  let key := x.plan.link.key a.file
+  -- A call of an absent weak function continues with the next instruction. The
+  -- program tests the address first, so x86-64 linkers can store any distance.
+  let absent := rule.value == .branch && x.machine != .x86 && x.plan.place (key r.symbol) == .missing &&
+    !x.callAt.contains (key r.symbol)
+  let meaning := x.meaning (key r.symbol)
+  let meaning := if absent then {meaning with branch := p+rule.width} else meaning
+  let less := (r.less.map fun s => x.symbol (key s)).getD 0
+  ⟨atom,r,rule,p,reduce rule.fit (rule.value.compute {meaning with less} r.addend
+    (x.layout.atoms[atom]! + r.base.getD r.offset))⟩
 
 /-- Every field that input relocations write, in input order. -/
 def fields : Array Field := Id.run do
   let mut out := #[]
   for i in [:x.plan.atoms.size] do
     for r in x.plan.atoms[i]!.data.relocs do
-      if let some rule := rule r.code then out := out.push (x.fieldOf i r rule)
+      if let some rule := x.machine.rule r.code then out := out.push (x.fieldOf i r rule)
   return out
 
 private def segmentTable : ByteArray :=
@@ -153,13 +146,20 @@ private def directory : ByteArray × Nat := Id.run do
   let pad := alignUp (at_+names.size) 8 - (at_+names.size)
   return (names ++ join (List.replicate pad (le 1 0)) ++ join rows.reverse,at_+names.size+pad)
 
+def flags : Nat := x.plan.link.source.flags.getD 0
+
 private def fileHeader (sections : Nat) : ByteArray :=
   let n := x.layout.sections.size+2
   -- Unique symbols and indirect functions are GNU extensions.
   let gnu := x.tables.rows.any fun r => r.binding == 10 || r.kind == 10
   join [⟨#[0x7f,0x45,0x4c,0x46,2,1,1,if gnu || !x.plan.resolvers.isEmpty then 3 else 0]⟩,le 8 0,
-    le 2 (if x.plan.options.kind == .exec then 2 else 3),le 2 62,le 4 1,le 8 x.entryPoint,le 8 64,le 8 sections,
-    le 4 0,le 2 64,le 2 56,le 2 x.layout.segments.size,le 2 64,le 2 n,le 2 (n-1)]
+    le 2 (if x.plan.options.kind == .exec then 2 else 3),le 2 x.machine.code,le 4 1,le 8 x.entryPoint,le 8 64,le 8 sections,
+    le 4 x.flags,le 2 64,le 2 56,le 2 x.layout.segments.size,le 2 64,le 2 n,le 2 (n-1)]
+
+/-- Harmless instructions of this total length. -/
+private def gap (n : Nat) : ByteArray :=
+  let one := x.machine.nop
+  ⟨Array.ofFn (n := n) fun i => (one[i.val % one.length]?.getD 0).toUInt8⟩
 
 /-- Lay out the copied input bytes, then apply every relocation. -/
 private def body : Result ByteArray := do
@@ -169,7 +169,7 @@ private def body : Result ByteArray := do
     if s.zero then continue
     if s.flags &&& 4 != 0 && !s.pieces.isEmpty then
       -- Execution can run through a gap, as between parts of .init.
-      b ← put b s.offset ⟨Array.replicate s.size 0x90⟩
+      b ← put b s.offset (x.gap s.size)
     for (name,off,size) in s.made do
       let some data := x.syntheticData name | throw s!"missing contents of {name}"
       require (data.size == size) s!"wrong size of {name}"
@@ -180,11 +180,12 @@ private def body : Result ByteArray := do
       let data := if c.zero then ⟨Array.replicate c.size 0⟩ else c.data
       b ← put b (s.offset+off) data
   for f in x.fields do
-    require (f.rule.fit.holds f.rule.width f.value) <|
+    require (f.rule.holds f.value) <|
       let a := x.plan.atoms[f.atom]!
       s!"{x.plan.link.source.files[a.file]!.path}: relocation type {f.reloc.code} against " ++
         s!"{x.plan.label (x.plan.link.key a.file f.reloc.symbol)} is out of range"
-    b ← put b (l.offsets[f.atom]!+f.reloc.offset) (le f.rule.width (f.rule.word f.value))
+    let at_ := l.offsets[f.atom]!+f.reloc.offset
+    b ← put b at_ (le f.rule.width (f.rule.insert (number b at_ f.rule.width) f.value))
   return b
 
 /-- The search table is sorted by code address. Offsets are relative to

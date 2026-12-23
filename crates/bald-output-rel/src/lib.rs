@@ -22,7 +22,7 @@ use bald_layout_bin_types::Bin;
 use bald_layout_merge_types::OutputSection;
 use bald_layout_placement::{ehdr_size, shdr_size, sym_size};
 use bald_layout_script_state::ScriptSymbols;
-use bald_output_rel_copy::bounds::{add, output_range};
+use bald_output_rel_copy::bounds::{add, align_up, byte_size, output_range};
 use bald_output_rel_copy::image::Image;
 use bald_output_rel_copy::tombstones::write as write_tombstones;
 use bald_output_rel_metadata::finish_build_id_with_tables;
@@ -31,19 +31,6 @@ use bald_output_rel_tables::{Encoding, OptionalSections, SectionNames, build_sec
 use bald_resolve_types::Resolution;
 use bytemuck::Zeroable;
 use std::path::Path;
-fn align_up(value: u64, alignment: u64, what: &str) -> Result<u64> {
-    let alignment = alignment.max(1);
-    if !alignment.is_power_of_two() {
-        bail!("{what} alignment {alignment} is not a power of two");
-    }
-    bald_arithmetic::checked_align_up_pow2(value, alignment).with_context(|| format!("{what} alignment overflows u64"))
-}
-fn byte_size(count: usize, width: u64, what: &str) -> Result<u64> {
-    u64::try_from(count)
-        .ok()
-        .and_then(|count| count.checked_mul(width))
-        .with_context(|| format!("{what} size overflows u64"))
-}
 fn copy_output(out: &mut Image, offset: u64, bytes: &[u8], what: &str) -> Result<()> {
     let range = output_range(out.len(), offset, bytes.len(), what)?;
     out.copy::<true>(range, bytes);
@@ -313,6 +300,9 @@ fn write_payload_tables<'a>(
     defer: bool,
 ) -> Result<Vec<(usize, &'a [u8])>> {
     let mut pending = Vec::new();
+    let mut tables: Vec<(std::ops::Range<usize>, &[u8])> = Vec::new();
+    let size = out.len();
+    let range = |offset, bytes: &[u8], what| output_range(size, offset, bytes.len(), what);
     for (section_index, relocations) in plan.out_relas.iter().enumerate() {
         let offset = *layout
             .payload
@@ -320,25 +310,30 @@ fn write_payload_tables<'a>(
             .get(section_index)
             .context("relocation table layout is missing an output section")?;
         match layout.encoding(section_index, &outsecs[section_index]) {
-            Encoding::Crel(bytes) => copy_output(out, offset, bytes, "CREL relocation table")?,
-            Encoding::Fixed(RelocFormat::Rela64) if defer && relocations.len() >= DEFER_REL_COUNT => {
+            Encoding::Crel(bytes) => tables.push((range(offset, bytes, "CREL relocation table")?, bytes)),
+            Encoding::Fixed(RelocFormat::Rela64) => {
                 let bytes: &[u8] = bytemuck::cast_slice(relocations);
-                let range = output_range(out.len(), offset, bytes.len(), "relocation table")?;
-                pending.push((range.start, bytes));
+                let range = range(offset, bytes, "relocation table")?;
+                if defer && relocations.len() >= DEFER_REL_COUNT {
+                    pending.push((range.start, bytes));
+                } else {
+                    tables.push((range, bytes));
+                }
             }
             Encoding::Fixed(format) => {
                 bald_output_rel_tables::write_relocations(par, out, offset, relocations, format)?
             }
         }
     }
-    for (group, &group_offset) in plan.groups.iter().zip(&layout.payload.group_offsets) {
-        let mut offset = group_offset;
-        copy_output(out, offset, &group.flags.to_le_bytes(), "group flags")?;
-        offset = add(offset, 4, "COMDAT group member offset")?;
-        for &member in &group.members {
-            copy_output(out, offset, &member.to_le_bytes(), "COMDAT group member")?;
-            offset = add(offset, 4, "COMDAT group member offset")?;
-        }
+    let mut groups = Vec::new();
+    for group in &plan.groups {
+        groups.extend_from_slice(&group.flags.to_le_bytes());
+        groups.extend(group.members.iter().flat_map(|member| member.to_le_bytes()));
+    }
+    let mut rest = &groups[..];
+    for (group, &offset) in plan.groups.iter().zip(&layout.payload.group_offsets) {
+        let bytes = rest.split_off(..4 + 4 * group.members.len()).unwrap();
+        tables.push((range(offset, bytes, "COMDAT group")?, bytes));
     }
 
     let narrowed: Vec<Sym32>;
@@ -348,19 +343,16 @@ fn write_payload_tables<'a>(
     } else {
         bytemuck::cast_slice(&plan.syms)
     };
-    copy_output(out, layout.tables.symbols, symbols, "symbol table")?;
-    copy_output(out, layout.tables.strings, &plan.strtab, "symbol string table")?;
-    copy_output(out, layout.tables.section_names, &layout.names.table, "section-name string table")?;
-    if let Some(extended_indices) = &plan.sym_xindex {
-        for (index, &value) in extended_indices.iter().enumerate() {
-            let offset = add(
-                layout.tables.extended_indices,
-                byte_size(index, 4, "extended-index entry offset")?,
-                "extended-index entry offset",
-            )?;
-            copy_output(out, offset, &value.to_le_bytes(), "extended-index entry")?;
-        }
+    let extended_indices: &[u8] = bytemuck::cast_slice(plan.sym_xindex.as_deref().unwrap_or_default());
+    for (offset, bytes, what) in [
+        (layout.tables.symbols, symbols, "symbol table"),
+        (layout.tables.strings, &plan.strtab, "symbol string table"),
+        (layout.tables.section_names, &layout.names.table, "section-name string table"),
+        (layout.tables.extended_indices, extended_indices, "extended-index table"),
+    ] {
+        tables.push((range(offset, bytes, what)?, bytes));
     }
+    bald_output_rel_copy::copy_tables(par, out, tables);
     Ok(pending)
 }
 
@@ -562,6 +554,7 @@ fn append_table_headers(plan: &RelPlan, layout: &OutputLayout, headers: &mut Vec
 }
 
 fn write_section_headers(
+    par: &bald_par::Par,
     bin: &Bin<'_>,
     plan: &RelPlan,
     layout: &OutputLayout,
@@ -594,7 +587,9 @@ fn write_section_headers(
     } else {
         bytemuck::cast_slice(&headers)
     };
-    copy_output(out, layout.tables.section_headers, bytes, "section-header table")
+    let range = output_range(out.len(), layout.tables.section_headers, bytes.len(), "section-header table")?;
+    bald_output_rel_copy::copy_tables(par, out, vec![(range, bytes)]);
+    Ok(())
 }
 
 fn clear_alignment_gaps(out: &mut Image, bin: &Bin<'_>, plan: &RelPlan, layout: &OutputLayout) -> Result<()> {
@@ -830,7 +825,7 @@ pub fn write<'link>(
         osabi
     };
     write_elf_header(&layout, (output_machine, e_flags, osabi, abi_version), &mut output, entry)?;
-    write_section_headers(bin, &plan, &layout, options.lld, &mut output)?;
+    write_section_headers(par, bin, &plan, &layout, options.lld, &mut output)?;
     if arch.big_endian() {
         swap_tables(par, bin, &plan, &layout, &mut output)?;
     }
@@ -841,7 +836,10 @@ pub fn write<'link>(
     if stats && cached {
         output.report();
     }
-    if let Some(image) = compress
+    if compress.is_none() && !bald_execution::embedded() {
+        // The process exits next, which unmaps the view faster.
+        std::mem::forget((output, plan));
+    } else if let Some(image) = compress
         .map(|scheme| {
             bald_output_rel_compress::compact_mapped(
                 par,

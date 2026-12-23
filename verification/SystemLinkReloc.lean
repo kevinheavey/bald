@@ -1,9 +1,9 @@
 import SystemLinkOptions
 import CoreLinkPatch
 
-/-! What each x86-64 relocation means. The psABI letters are
+/-! How relocations are described for every machine. The psABI letters are
 S the symbol, A the addend, P the field, L the PLT entry, G a GOT slot
-and GOT the table. The writer and the checker share only this table. -/
+and GOT the table. The writer and the checker share the tables of rules. -/
 namespace SystemLink
 
 /-- The GOT entries that code can ask for. -/
@@ -23,6 +23,8 @@ def Slot.words : Slot → Nat
   | .address | .threadOffset => 1
   | _ => 2
 
+/-- Page addresses use pages of 4 KiB, whatever the kernel does. Some
+machines round to the nearest page, because the low part is signed. -/
 inductive Value where
   /-- S + A -/
   | address
@@ -33,7 +35,7 @@ inductive Value where
   /-- G + A - P -/
   | slotRelative (s : Slot)
   /-- G + A - GOT -/
-  | slotOffset
+  | slotOffset (s : Slot)
   /-- S + A - GOT -/
   | fromTable
   /-- L + A - GOT -/
@@ -46,57 +48,67 @@ inductive Value where
   | templateOffset
   /-- S + A from the thread pointer -/
   | threadOffset
+  /-- S + A less a second symbol -/
+  | difference
+  /-- Page(S + A) - Page(P) -/
+  | pageRelative (round : Nat)
+  /-- S + A, where only the position in a page counts -/
+  | pageOffset
+  /-- Page(G + A) - Page(P) -/
+  | slotPage (s : Slot) (round : Nat)
+  /-- G + A, where only the position in a page counts -/
+  | slotLow (s : Slot)
+  /-- G + A - Page(GOT) -/
+  | slotTable (s : Slot)
+  /-- What remains of S + A - P for a third and fourth instruction,
+  `back` bytes after the one with the page. See `beyond`. -/
+  | pageRest (back : Nat)
+  | slotRest (s : Slot) (back : Nat)
   deriving DecidableEq, Repr
 
 export CoreLink.Patch (Fit)
 
-structure Rule where
-  value : Value
-  width : Nat
-  fit : Fit
+/-- `count` bits of the value, from bit `from_`, which go to bit `to` of
+the field. A bias rounds the value for a signed part below. -/
+structure Part where
+  from_ : Nat
+  count : Nat
+  to : Nat
+  bias : Nat := 0
   deriving DecidableEq, Repr
 
-def rule : Nat → Option Rule
-  | 1 => some ⟨.address,8,.wrap⟩            -- 64
-  | 2 => some ⟨.relative,4,.signed⟩         -- PC32
-  | 3 => some ⟨.slotOffset,4,.signed⟩       -- GOT32
-  | 4 => some ⟨.branch,4,.signed⟩           -- PLT32
-  | 9 | 41 | 42 | 43 | 46 | 49 =>           -- GOTPCREL and its relaxable forms
-    some ⟨.slotRelative .address,4,.signed⟩
-  | 10 => some ⟨.address,4,.unsigned⟩       -- 32
-  | 11 => some ⟨.address,4,.signed⟩         -- 32S
-  | 12 => some ⟨.address,2,.either⟩         -- 16
-  | 13 => some ⟨.relative,2,.signed⟩        -- PC16
-  | 14 => some ⟨.address,1,.either⟩         -- 8
-  | 15 => some ⟨.relative,1,.signed⟩        -- PC8
-  | 17 => some ⟨.templateOffset,8,.wrap⟩    -- DTPOFF64
-  | 18 => some ⟨.threadOffset,8,.wrap⟩      -- TPOFF64
-  | 19 => some ⟨.slotRelative .general,4,.signed⟩       -- TLSGD
-  | 20 => some ⟨.slotRelative .module,4,.signed⟩        -- TLSLD
-  | 21 => some ⟨.templateOffset,4,.signed⟩  -- DTPOFF32
-  | 22 | 44 | 47 | 50 =>                    -- GOTTPOFF and its APX forms
-    some ⟨.slotRelative .threadOffset,4,.signed⟩
-  | 23 => some ⟨.threadOffset,4,.signed⟩    -- TPOFF32
-  | 24 => some ⟨.relative,8,.wrap⟩          -- PC64
-  | 25 => some ⟨.fromTable,8,.wrap⟩         -- GOTOFF64
-  | 26 => some ⟨.tableRelative,4,.signed⟩   -- GOTPC32
-  | 27 | 30 => some ⟨.slotOffset,8,.wrap⟩   -- GOT64, GOTPLT64
-  | 28 => some ⟨.slotRelative .address,8,.wrap⟩         -- GOTPCREL64
-  | 29 => some ⟨.tableRelative,8,.wrap⟩     -- GOTPC64
-  | 31 => some ⟨.branchFromTable,8,.wrap⟩   -- PLTOFF64
-  | 32 => some ⟨.size,4,.unsigned⟩          -- SIZE32
-  | 33 => some ⟨.size,8,.wrap⟩              -- SIZE64
-  | 34 | 45 | 48 | 51 =>                    -- GOTPC32_TLSDESC and its APX forms
-    some ⟨.slotRelative .descriptor,4,.signed⟩
-  | _ => none
+structure Rule where
+  value : Value
+  /-- Bytes in the field. -/
+  width : Nat
+  fit : Fit
+  /-- The number of bits that the value must fit in, once `bias` has been
+  added, and the number that must divide it. -/
+  bits : Nat
+  bias : Nat := 0
+  scale : Nat := 1
+  /-- Where the bits go. The rest of the field stays as it is. -/
+  parts : List Part
+  deriving DecidableEq, Repr
 
-/-- TLSDESC_CALL marks an instruction and changes no bytes. -/
-def marker (code : Nat) : Bool := code == 35
+/-- A field that holds nothing but the value. -/
+def Rule.whole (value : Value) (width : Nat) (fit : Fit) : Rule :=
+  {value, width, fit, bits := 8*width, parts := [⟨0,8*width,0,0⟩]}
 
 /-- Relocations that only make sense for a thread-local symbol. -/
 def Value.tls : Value → Bool
-  | .slotRelative .address => false
-  | .slotRelative _ | .templateOffset | .threadOffset => true
+  | .slotRelative s | .slotOffset s | .slotPage s _ | .slotLow s | .slotTable s | .slotRest s _ => s != .address
+  | .templateOffset | .threadOffset => true
+  | _ => false
+
+/-- The GOT entry that a relocation needs. -/
+def Value.slot : Value → Option Slot
+  | .slotRelative s | .slotOffset s | .slotPage s _ | .slotLow s | .slotTable s | .slotRest s _ => some s
+  | _ => none
+
+/-- Distances between the code and a symbol, which survive a move of both. -/
+def Value.distance : Value → Bool
+  | .relative | .fromTable | .pageRelative _ | .pageOffset | .pageRest _ => true
   | _ => false
 
 /-- The addresses that a relocation can mention, as seen by the program
@@ -107,21 +119,42 @@ structure Meaning where
   size : Nat
   slot : Slot → Nat
   table : Nat
+  /-- The address that offsets in the TLS block count from. -/
   template : Nat
   thread : Nat
+  /-- The symbol subtracted from the first. -/
+  less : Nat
+
+def page (n : Int) : Int := n/4096*4096
+
+/-- Reading the low `n` bits of a number as signed. -/
+def signExtend (n : Nat) (v : Int) : Int := (v+2^(n-1)) % 2^n - 2^(n-1)
+
+/-- LoongArch reaches any address with four instructions. The first adds a
+page distance of 32 bits, and the second loads a signed low part, whose
+sign fills 32 bits. This is the multiple of 2^32 still missing. -/
+def beyond (target code : Int) : Int :=
+  target - (page code + signExtend 32 (page (target+0x800) - page code)) - signExtend 12 target % 2^32
 
 def Value.compute (m : Meaning) (addend : Int) (field : Nat) : Value → Int
-  | .address => m.symbol + addend
+  | .address | .pageOffset => m.symbol + addend
   | .relative => m.symbol + addend - field
   | .branch => m.branch + addend - field
   | .slotRelative s => m.slot s + addend - field
-  | .slotOffset => m.slot .address + addend - m.table
+  | .slotOffset s => m.slot s + addend - m.table
   | .fromTable => m.symbol + addend - m.table
   | .branchFromTable => m.branch + addend - m.table
   | .tableRelative => m.table + addend - field
   | .size => m.size + addend
   | .templateOffset => m.symbol + addend - m.template
   | .threadOffset => m.symbol + addend - m.thread
+  | .difference => m.symbol + addend - m.less
+  | .pageRelative round => page (m.symbol + addend + round) - page field
+  | .slotPage s round => page (m.slot s + addend + round) - page field
+  | .slotLow s => m.slot s + addend
+  | .slotTable s => m.slot s + addend - page m.table
+  | .pageRest back => beyond (m.symbol + addend) ((field : Int) - back)
+  | .slotRest s back => beyond (m.slot s + addend) ((field : Int) - back)
 
 /-- Address arithmetic wraps at 64 bits. A sum stands for the number that
 the instruction sees: a kernel's addresses are small negative ones. -/
@@ -134,7 +167,49 @@ def reduce (f : Fit) (v : Int) : Int :=
 theorem reduce_exact (f : Fit) (v : Int) : reduce f v % 2^64 = v % 2^64 := by
   cases f <;> simp only [reduce] <;> omega
 
-/-- The unsigned contents of a field. -/
-def Rule.word (r : Rule) (v : Int) : Nat := CoreLink.Patch.word r.width v
+def Rule.holds (r : Rule) (v : Int) : Bool := r.fit.within r.bits (v+r.bias) && v % r.scale == 0
+
+/-- The bits that this part takes from a value. -/
+def Part.take (p : Part) (v : Int) : Nat := ((v+p.bias) / 2^p.from_ % 2^p.count).toNat
+
+/-- The bits that this part finds in a field. -/
+def Part.read (p : Part) (word : Nat) : Nat := word / 2^p.to % 2^p.count
+
+def Part.erase (p : Part) (word : Nat) : Nat := word - p.read word * 2^p.to
+
+/-- The field with all relocated bits cleared. -/
+def Rule.erase (r : Rule) (word : Nat) : Nat := r.parts.foldl (fun w p => p.erase w) word
+
+/-- The field with the value in place of its old bits. -/
+def Rule.insert (r : Rule) (word : Nat) (v : Int) : Nat :=
+  r.parts.foldl (fun w p => p.erase w + p.take v * 2^p.to) word
+
+/-- Every part of the field holds its bits of the value. -/
+def Rule.shows (r : Rule) (word : Nat) (v : Int) : Bool := r.parts.all fun p => p.read word == p.take v
+
+/-- A field without instruction bits holds the value itself. -/
+theorem Rule.whole_shows {value : Value} {width word : Nat} {fit : Fit} {v : Int} (small : word < 2^(8*width))
+    (ok : (Rule.whole value width fit).shows word v = true) : (word : Int) = v % 2^(8*width) := by
+  simp only [Rule.whole,Rule.shows,List.all_cons,List.all_nil,Bool.and_true,beq_iff_eq,Part.read,Part.take,
+    Nat.pow_zero,Nat.div_one,Nat.mod_eq_of_lt small] at ok
+  rw [ok]
+  have pos : (0:Int) < 2^(8*width) := Int.pow_pos (by decide)
+  rw [Int.toNat_of_nonneg (Int.emod_nonneg _ (by simpa using Int.ne_of_gt pos))]
+  simp
+
+/-- Sign extending the stored bits gives back the value that the
+instruction needs, whenever the range check passed. -/
+theorem signed_exact {bits : Nat} {v : Int} (some_ : 0 < bits) (fits : CoreLink.Patch.Fit.signed.within bits v = true) :
+    signExtend bits (v % 2^bits) = v := by
+  simp only [CoreLink.Patch.Fit.within,decide_eq_true_eq] at fits
+  unfold signExtend
+  obtain ⟨n,rfl⟩ : ∃ n, bits = n+1 := ⟨bits-1,by omega⟩
+  have double : (2:Int)^(n+1) = 2*2^n := by rw [Int.pow_succ]; omega
+  have pos : (0:Int) < 2^n := Int.pow_pos (by decide)
+  simp only [Nat.add_sub_cancel]
+  rw [double] at fits ⊢
+  generalize (2:Int)^n = k at *
+  rw [Int.emod_add_emod,Int.emod_eq_of_lt (by omega) (by omega)]
+  omega
 
 end SystemLink

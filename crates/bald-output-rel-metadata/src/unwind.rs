@@ -7,10 +7,11 @@ use bald_eh_frame_read::{Entry, Format, records};
 use bald_input_types::{FileId, FileRef, InputSectionId, SectionId};
 use bald_layout_placement::{Deletions, SectionDels};
 use bald_resolve_types::{Definition, Resolution};
+use rayon::prelude::{IndexedParallelIterator, ParallelIterator};
 use std::borrow::Cow;
 
-#[expect(clippy::wildcard_enum_match_arm)]
 pub fn deletions(
+    par: &bald_par::Par,
     files: &[FileRef<'_>],
     resolution: &Resolution<'_>,
     discarded: &[Option<Vec<bool>>],
@@ -19,72 +20,89 @@ pub fn deletions(
     if !discarded.iter().flatten().any(|mask| mask.iter().any(|&dead| dead)) {
         return Ok(result);
     }
-    for (file, object) in files.iter().enumerate() {
-        for section in object.eh_frame_sections() {
-            if discarded[file].as_ref().is_some_and(|mask| mask[section]) {
+    let edits: Vec<Result<Vec<_>>> = (par.iter(files).enumerate().with_max_len(8))
+        .map(|(file, object)| file_deletions(files, resolution, discarded, file, object))
+        .collect();
+    for edits in edits {
+        for (section, edits) in edits? {
+            result.insert(section, edits);
+        }
+    }
+    Ok(result)
+}
+
+#[expect(clippy::wildcard_enum_match_arm)]
+fn file_deletions(
+    files: &[FileRef<'_>],
+    resolution: &Resolution<'_>,
+    discarded: &[Option<Vec<bool>>],
+    file: usize,
+    object: &FileRef<'_>,
+) -> Result<Vec<(InputSectionId, SectionDels)>> {
+    let mut result = Vec::new();
+    for section in object.eh_frame_sections() {
+        if discarded[file].as_ref().is_some_and(|mask| mask[section]) {
+            continue;
+        }
+        let data = object.section_bytes(section)?;
+        let rows: rustc_hash::FxHashMap<_, _> = object
+            .relas_for(section)?
+            .iter()
+            .filter(|row| row.rtype() != 0)
+            .map(|row| (row.r_offset, row.sym()))
+            .collect();
+        let records: Vec<_> = records(data, if object.big_endian { Endian::Big } else { Endian::Little })
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let mut kept_cies = rustc_hash::FxHashSet::default();
+        let mut dead = rustc_hash::FxHashSet::default();
+        for entry in &records {
+            let Entry::Record(record) = *entry else {
+                continue;
+            };
+            if !record.is_fde() {
                 continue;
             }
-            let data = object.section_bytes(section)?;
-            let rows: rustc_hash::FxHashMap<_, _> = object
-                .relas_for(section)?
-                .iter()
-                .filter(|row| row.rtype() != 0)
-                .map(|row| (row.r_offset, row.sym()))
-                .collect();
-            let records: Vec<_> = records(data, if object.big_endian { Endian::Big } else { Endian::Little })
-                .collect::<std::result::Result<Vec<_>, _>>()?;
-            let mut kept_cies = rustc_hash::FxHashSet::default();
-            let mut dead = rustc_hash::FxHashSet::default();
-            for entry in &records {
-                let Entry::Record(record) = *entry else {
-                    continue;
-                };
-                if !record.is_fde() {
-                    continue;
-                }
-                let pc = record.end() - record.body().len();
-                let target = rows.get(&(pc as u64)).and_then(|&symbol| {
-                    let symbol = symbol as usize;
-                    if object
-                        .sym_real_section(symbol)
-                        .is_some_and(|section| discarded[file].as_ref().is_some_and(|mask| mask[section.index()]))
-                        || symbol < object.first_global
-                    {
-                        object.sym_real_section(symbol).map(|section| (file, section.index()))
-                    } else {
-                        let global = resolution.file_globals[file].get(symbol - object.first_global)?;
-                        match resolution.globals[global.index()].def {
-                            Definition::Section(reference) => files[reference.file.index()]
-                                .sym_real_section(reference.sym.index())
-                                .map(|section| (reference.file.index(), section.index())),
-                            _ => None,
-                        }
-                    }
-                });
-                if target.is_some_and(|(file, section)| discarded[file].as_ref().is_some_and(|mask| mask[section])) {
-                    dead.insert(record.offset());
+            let pc = record.end() - record.body().len();
+            let target = rows.get(&(pc as u64)).and_then(|&symbol| {
+                let symbol = symbol as usize;
+                if object
+                    .sym_real_section(symbol)
+                    .is_some_and(|section| discarded[file].as_ref().is_some_and(|mask| mask[section.index()]))
+                    || symbol < object.first_global
+                {
+                    object.sym_real_section(symbol).map(|section| (file, section.index()))
                 } else {
-                    kept_cies.insert(
-                        (record.id_offset() as u64).checked_sub(record.id()).context("invalid FDE CIE reference")?
-                            as usize,
-                    );
+                    let global = resolution.file_globals[file].get(symbol - object.first_global)?;
+                    match resolution.globals[global.index()].def {
+                        Definition::Section(reference) => files[reference.file.index()]
+                            .sym_real_section(reference.sym.index())
+                            .map(|section| (reference.file.index(), section.index())),
+                        _ => None,
+                    }
                 }
+            });
+            if target.is_some_and(|(file, section)| discarded[file].as_ref().is_some_and(|mask| mask[section])) {
+                dead.insert(record.offset());
+            } else {
+                kept_cies
+                    .insert((record.id_offset() as u64).checked_sub(record.id()).context("invalid FDE CIE reference")?
+                        as usize);
             }
-            let mut ranges = Vec::new();
-            for entry in records {
-                let Entry::Record(record) = entry else {
-                    continue;
-                };
-                if dead.contains(&record.offset()) || record.is_cie() && !kept_cies.contains(&record.offset()) {
-                    ranges.push((u32::try_from(record.offset())?, u32::try_from(record.total_len())?));
-                }
+        }
+        let mut ranges = Vec::new();
+        for entry in records {
+            let Entry::Record(record) = entry else {
+                continue;
+            };
+            if dead.contains(&record.offset()) || record.is_cie() && !kept_cies.contains(&record.offset()) {
+                ranges.push((u32::try_from(record.offset())?, u32::try_from(record.total_len())?));
             }
-            if !ranges.is_empty() {
-                result.insert(
-                    InputSectionId::from_usize_unchecked(file, section),
-                    SectionDels::try_with_rebase(ranges, Vec::new()).context("invalid .eh_frame deletion ranges")?,
-                );
-            }
+        }
+        if !ranges.is_empty() {
+            result.push((
+                InputSectionId::from_usize_unchecked(file, section),
+                SectionDels::try_with_rebase(ranges, Vec::new()).context("invalid .eh_frame deletion ranges")?,
+            ));
         }
     }
     Ok(result)

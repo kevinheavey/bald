@@ -18,6 +18,7 @@ structure Row where
   name : String
   binding : Nat
   kind : Nat
+  /-- st_other: the visibility and any bits of the machine. -/
   visibility : Nat
   size : Nat
   source : Source
@@ -77,7 +78,7 @@ private def exportRow (p : Plan) (k : Key) : Row :=
   | some (_,s) =>
     -- An indirect function is published at its PLT entry, so that every
     -- module sees the same address.
-    ⟨(splitVersion s.name).1,s.binding,if s.kind == 10 && !p.dynamic k then 2 else s.kind,p.visibility k,s.size,.key k,
+    ⟨(splitVersion s.name).1,s.binding,if s.kind == 10 && !p.dynamic k then 2 else s.kind,p.visibility k+s.other,s.size,.key k,
       none,ownVersion p k,true⟩
   | none =>
     -- A symbol that a script defines.
@@ -103,7 +104,7 @@ def sysvHash (name : String) : Nat := Relr.Dynamic.HashIndex.sysvHash (letters n
 
 /-- Whether the packed table needs a loader that understands it. -/
 def packs (p : Plan) : Bool :=
-  p.options.relr && p.actions.any fun a => a.code == 8
+  p.options.relr && p.actions.any fun a => a.request == .relative
 
 /-- Every library version in use, in library order. GNU ld marks a
 version weak when only weak references use it. -/

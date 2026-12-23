@@ -13,7 +13,7 @@ use bald_test_support_macho::macho::{
 use bald_test_support_output_edits::coarse_times_prove_the_output;
 use bald_test_support_output_edits::flip_byte_keeping_mtime;
 #[cfg(unix)]
-use bald_test_support_relink::coarse_mount::CoarseMount;
+use bald_test_support_coarse_mount::CoarseMount;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 

@@ -77,7 +77,9 @@ clean evaluations and all [fifteen mutation checks](../scripts/validator-aeneas-
 Run `scripts/check-crates-aeneas.py /path/to/aeneas [CRATE...]` for crates
 whose functions translate without a wrapper. Charon reads the shipped crate
 through Cargo, once with overflow checks and debug assertions and once with
-neither. To add a crate, list its roots and theorems in
+neither. ELF crates and those that several formats use are in this catalog, and
+the [other formats](#crates-against-the-reference-linkers) have their own. To
+add a crate, list its roots and theorems in
 [crates-aeneas.toml](../scripts/crates-aeneas.toml) and at least one edit in
 [crates-aeneas-mutations.tsv](../scripts/crates-aeneas-mutations.tsv). An edit
 must change the named observation to the predicted value and leave the named
@@ -240,13 +242,12 @@ Kani.
 
 ### Crates against the reference linkers
 
-Each output format has its own catalog and mutation file for proofs that use the
-definitions of a [reference linker](lean-linker-roadmap.md). For WebAssembly run
-`scripts/check-crates-aeneas.py --format wasm /path/to/aeneas [CRATE...]`, which
+PE/COFF, Mach-O and WebAssembly each have their own catalog, mutation file and CI
+job. Their proofs can use the definitions of a [reference linker](lean-linker-roadmap.md).
+For example, `scripts/check-crates-aeneas.py --format wasm /path/to/aeneas [CRATE...]`
 reads [crates-aeneas-wasm.toml](../scripts/crates-aeneas-wasm.toml) and
 [crates-aeneas-wasm-mutations.tsv](../scripts/crates-aeneas-wasm-mutations.tsv).
-To start a format, add its name to `FORMATS` in the script and to the `crates` job
-of the [workflow](../.github/workflows/aeneas.yml), and write the two files.
+The other formats are `pe` and `macho`.
 
 - A proof can import any module of `verification/`. The script compiles those once
   for both overflow modes. A module name must not exist in both directories.
@@ -266,6 +267,21 @@ exactly the bytes `s` if memory suffices.
 - [WasmValues](../verification/aeneas/WasmValues.lean): packed value and global
   types are written as `valType` and `globalType` write the types they stand for,
   and renumbering a type index does what `renameValue` does.
+
+For Mach-O, `--format macho` reads [crates-aeneas-macho.toml](../scripts/crates-aeneas-macho.toml)
+and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations.tsv):
+
+- [MachoChainWords](../verification/aeneas/MachoChainWords.lean): `pack` and
+  `pack_arm64e` give the reference's word for every pointer, and refuse
+  exactly the targets that it refuses.
+- [MachoChainLinks](../verification/aeneas/MachoChainLinks.lean): an addend
+  stays in the word when the reference keeps it there, a stride is accepted
+  when it fits, and a patch that takes a word apart and joins it with another
+  stride gives the reference's word for the same pointer and that stride.
+- [MachoChainImports](../verification/aeneas/MachoChainImports.lean): an import
+  record has the reference's bytes.
+  [MachoChainFormat](../verification/aeneas/MachoChainFormat.lean): the table's
+  format is the narrowest in which the reference can write every record.
 
 ### WebAssembly inline operands
 
@@ -925,26 +941,38 @@ unchanged. In `run`, the device test after commit rejoins before
 the Aeneas program and six in rustc MIR. Both readers still recover
 the same [transaction traces](link-transaction.md).
 
-## Building the tools in a cloud session (2026-12-19)
+## Building the tools in a cloud session
 
-`scripts/setup.sh` installs elan and the pinned Lean. The other tools do not
-come preinstalled, but the pinned set builds in about 25 minutes on four
-cores, following [the build steps](../.github/actions/aeneas/action.yml).
-Install `libgmp-dev`, `m4`, `opam` and `rsync` with apt, and check out the fork
-and Charon at their pins. Then run the three jobs in parallel:
+`scripts/setup.sh` installs elan and the pinned Lean, but not Aeneas, Charon or
+mathlib. Build those in the background with
 
-- `rustup toolchain install nightly-2026-11-25` with rustc-dev, llvm-tools
-  and rust-src, then build Charon's `charon` and `charon-driver`.
-- `opam switch create aeneas 5.3.0` and the fork's opam dependencies.
-- `lake exe cache get` and `lake build` in `backends/lean`.
+```
+scripts/setup-aeneas.sh ~/aeneas
+```
 
-Run `make check-charon` before `dune build`. It prepares the `charon` OCaml
-library that Aeneas links against; without it dune fails with
-`Library "charon" not found`.
+It follows [the steps of CI](../.github/actions/aeneas/action.yml) and takes about
+20 minutes on four cores. Then check one crate, or one format:
+
+```
+scripts/check-crates-aeneas.py ~/aeneas binary-read
+scripts/check-crates-aeneas.py --format macho ~/aeneas macho-stubs
+```
+
+For quick work on a proof, add `--clean-only --keep DIRECTORY`. That leaves the
+translation and the compiled modules in `DIRECTORY`. Then run Lean on the one
+module you are editing, and the whole check once it compiles.
+
+- After the pin in `scripts/check-relr-aeneas.sh` moves, run the setup again.
+- If a step fails, its log is in `~/aeneas/setup-logs`. A second run continues.
+- The session needs network access to GitHub, crates.io, static.rust-lang.org,
+  opam.ocaml.org, releases.lean-lang.org and cache.mathlib.org.
+- The script runs `make check-charon` before `dune build`. It prepares the
+  `charon` OCaml library, without which dune fails with
+  `Library "charon" not found`.
+
 The WebAssembly program checks also need the apt packages `wasi-libc`,
 `libclang-rt-18-dev-wasm32` and `libc++abi-18-dev-wasm32`, the three wasm32
 Rust targets that they name, and Node 24.
-The local digests matched CI's byte for byte.
 
 ## Digest updates and stale pins (2026-12-19)
 

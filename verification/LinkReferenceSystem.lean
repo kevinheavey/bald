@@ -36,14 +36,13 @@ private def scripts [Disk m] (l : Command.Loading) :
   return (versions,patterns)
 
 /-- `text` holds the placement scripts. -/
-def settings [Disk m] (j : Job) (text : Option String) : m Options := do
-  Disk.lift (j.refuse unsupported)
+def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option String) : m Options := do
   let movable := j.kind != .executable && j.kind != .dynamic
   let script ← match text with
     | none => pure none
     | some t => some <$> Disk.lift (readScript t movable)
-  if j.machine.any (· != 62) then Disk.fail s!"{j.kind.describe} requires x86-64"
   let l := j.loading
+  if l.erratum843419 && machine != .aarch64 then Disk.fail "--fix-cortex-a53-843419 requires AArch64"
   if text.isNone && j.options.orphanPolicy.any (· != .place) then
     Disk.fail s!"--orphan-handling is not supported for {j.kind.describe}"
   let shared := j.kind == .shared
@@ -57,6 +56,7 @@ def settings [Disk m] (j : Job) (text : Option String) : m Options := do
   let out := l.output
   let name := fun (s : LinkObjects.SymbolName) => SystemLink.ofLetters s.bytes
   return {
+    machine
     output := j.output
     lazy := j.options.flavor == some .lld
     kind := match j.kind with
@@ -82,6 +82,7 @@ def settings [Disk m] (j : Job) (text : Option String) : m Options := do
     frameHeader := j.frameHeader
     buildId := j.finish.buildId.map (·.size)
     gc := j.gc
+    erratum := l.erratum843419
     exportDynamic := l.exportDynamic
     symbolic := match l.binding with
       -- A dynamic list binds all other names.
@@ -94,7 +95,7 @@ def settings [Disk m] (j : Job) (text : Option String) : m Options := do
     versionsDefined := l.strictVersions
     loose := l.openLibraries
     execStack := l.executableStack
-    pageSize := l.pageSize
+    pageSize := if j.given.contains "-z max-page-size" then l.pageSize else machine.pageSize
     flags1 := l.flags ||| bit out.loader.origin 0x80 ||| bit out.loader.noDelete 0x8 ||| bit out.loader.noOpen 0x40
     origin := out.loader.origin
     tags := l.tags.map fun (n,s) => (n,SystemLink.named s)
@@ -149,6 +150,21 @@ private def openInputs [Disk m] (r : Reader) : List ScriptSource.Argument → m 
   | x::xs => return (← openInput r x)::(← openInputs r xs)
 end
 
+/-- The stages for each other machine lack thread-local storage, indirect
+functions and the unwind records of a C library. -/
+private def general (b : ByteArray) : Bool :=
+  Relr.Elf.number b 18 2 != 62 && match SystemLink.ObjectFile.read "" b with
+    | .error _ => false
+    | .ok f => f.symbols.any (fun s => s.kind == 6 || s.kind == 10 || s.name == "__libc_start_main") ||
+      f.sections.any fun c => c.alloc && c.tls
+
+/-- The ELF files among the bytes of an input. A thin archive only names its members. -/
+private def objects [Disk m] (path : String) : m (List ByteArray) := do
+  let b ← Disk.read path
+  if CoreLink.Archive.isRegular b then Disk.lift do
+    return ((← CoreLink.Archive.read b).filterMap (·.data)).filter SystemLink.isElf
+  else return if SystemLink.isElf b then [b] else []
+
 /-- Whether a static executable has the startup files or library of a
 real system among its inputs, or a script written for one. SystemLink handles
 their indirect functions, unwind records and weak thread-local names, and the
@@ -156,28 +172,33 @@ whole script language. Other static links keep the stages that know ROM
 overlays and every architecture, unless
 an option asks for what only SystemLink can do. -/
 def suits [Disk m] (j : Job) : m Bool := do
-  if j.finish.relocatable || (j.refuse unsupported).toOption.isNone || j.machine.any (· != 62) then return false
+  if j.finish.relocatable || (j.refuse unsupported).toOption.isNone then return false
   let (src,text) ← j.read
-  if src.machine.any (· != 62) || (text.isNone && j.options.orphanPolicy.any (· != .place)) then return false
+  if text.isNone && j.options.orphanPolicy.any (· != .place) then return false
   if (j.refuse Command.loaderSettings).toOption.isNone || j.loading.definitions.any (·.target.isSome) then return true
   let foreign := text.any (!freestanding ·)
   -- The freestanding stages cannot give a GOT to PHDRS.
   let table := text.any segmented
   for (path,_) in ScriptSource.filesOf src.files do
-    let b ← Disk.read path
-    let objects ←
-      if CoreLink.Archive.isRegular b then Disk.lift do
-        return (← CoreLink.Archive.read b).filterMap (·.data)
-      else pure [b]
-    if objects.any fun b => SystemLink.isElf b && Relr.Elf.number b 18 2 != 62 then return false
-    if objects.any fun b => SystemLink.isElf b && (foreign || table && Pic.usesGot b || StaticLower.needed [b] true) then return true
+    let files ← objects path
+    let (native,others) := files.partition fun b => Relr.Elf.number b 18 2 == 62
+    if native.any fun b => foreign || table && Pic.usesGot b || StaticLower.needed [b] true then return true
+    if others.any fun b => foreign || general b then return true
   return false
+
+/-- The machine that `-m` or a script names, or else that of the first file. -/
+private def target [Disk m] (src : ScriptSource.State) : m SystemLink.Machine := do
+  if let some n := src.machine then return (SystemLink.Machine.ofCode n).getD .x86
+  for (path,_) in ScriptSource.filesOf src.files do
+    if let some b := (← objects path).head? then
+      if let some m := SystemLink.Machine.ofCode (Relr.Elf.number b 18 2) then return m
+  return .x86
 
 /-- Stages 1 to 4: everything up to the finished layout. -/
 def plan [Disk m] (j : Job) : m (SystemLink.Image × LinkFinish.Stage × Command.Notes) := do
+  Disk.lift (j.refuse unsupported)
   let (src,text) ← j.read
-  let o ← settings j text
-  if src.machine.any (· != 62) then Disk.fail s!"{j.kind.describe} requires x86-64"
+  let o ← settings j (← target src) text
   let inputs ← openInputs ⟨j.finish,o⟩ src.files
   if inputs.isEmpty then Disk.fail ("no input files\n" ++ Command.usage)
   Disk.lift do

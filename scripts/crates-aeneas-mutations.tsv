@@ -74,9 +74,6 @@ RetpolineSlot	x86-retpoline	src/lib.rs	slot.wrapping_sub(entry + 7)	slot.wrappin
 RetpolineJump	x86-retpoline	src/lib.rs	plt.wrapping_sub(entry + 12)	plt.wrapping_sub(entry + 8)	some [233, 180, 255, 255, 255, 204, 204, 204, 204]	some [233, 184, 255, 255, 255, 204, 204, 204, 204]	RetpolineEntry	bound
 RetpolineCall	x86-retpoline	src/lib.rs	(7, 0xe8, plt + 0x20)	(7, 0xe8, plt + 0x12)	some [232, 212, 255, 255, 255, 233, 193, 255, 255, 255]	some [232, 198, 255, 255, 255, 233, 193, 255, 255, 255]	RetpolineEntry	lazy
 RetpolineLazy	x86-retpoline	src/lib.rs	{ 0 } else { entry + 17 }	{ 0 } else { entry + 12 }	some 4177	some 4172	RetpolineEntry	unbound
-UnwindTie	macho-unwind-write	src/lib.rs	entry_key(next) < entry_key(&entry)	entry_key(next) <= entry_key(&entry)	some 2	none	UnwindMerge	prefix_run
-UnwindFirst	macho-unwind-write	src/lib.rs	u64::from(is_empty(entry))	u64::from(!is_empty(entry))	some 0	none	UnwindMerge	prefix_run
-UnwindKeep	macho-unwind-write	src/lib.rs	entry.func_off < end_off ||	entry.func_off <= end_off ||	some false	some true	UnwindMerge	keep_run
 IcfTwice	icf-prefilter	src/duplicates.rs	1 | (seen << 1)	1 | (seen >> 1)	some true	some false	IcfCounters	counted
 IcfHalf	icf-prefilter	src/duplicates.rs	.all(|index|	.any(|index|	some false	some true	IcfCounters	repeated_holds
 IcfCollide	icf-prefilter	src/duplicates.rs	self.increment(hash as usize & self.mask);	self.increment(hash as usize & self.mask / 2);	some true	some false	IcfCounters	counted
@@ -85,21 +82,8 @@ DriftSkip	layout-relax-drift	src/align.rs	keep > max_skip	keep >= max_skip	(some
 DriftShort	layout-relax-drift	src/align.rs	(keep <= available)	(keep < available)	(some (some 3), some none)	(some none, some none)	DriftPadding	retained_run
 DriftNext	layout-relax-drift	src/align.rs	if start + saved < end {	if start + saved <= end {	some [(7, 3)]	some [(5, 0), (7, 3)]	DriftPadding	trim
 DriftSplit	layout-relax-drift	src/align.rs	*keep -= saved;	*keep -= saved.min(1);	some [(8, 2)]	some [(9, 1)]	DriftPadding	trim
-StubPages	macho-stubs	src/lib.rs	((Wrapping(target) & mask) - (self.0 & mask)).0 as i64 >> 12	((Wrapping(target) & mask).0 as i64).saturating_sub((self.0 & mask).0 as i64) >> 12	some (some 2952790032)	some none	MachoStubReach	arm64
-StubRange	macho-stubs	src/lib.rs	if !(-(1 << 20)..1 << 20).contains(&pages) {	if !(-(1 << 20)..1 << 21).contains(&pages) {	some none	some (some 2424307728)	MachoStubReach	arm64
-StubDelta	macho-stubs	src/lib.rs	(Wrapping(target) - self.0).0 as i64	(target as i64).saturating_sub(self.0.0 as i64)	some (some 2)	some none	MachoStubReach	x86_64
-StubPool	macho-stubs	src/lib.rs	Pc::at(stub_addr, 12)	Pc::at(stub_addr, 8)	some (some 20)	some (some 24)	MachoStubReach	arm
-StubDispatcher	macho-stubs	src/lib.rs	Pc::at(stub_addr, 8)	Pc(Wrapping(stub_addr.saturating_add(8)))	some 2415919120	some 2952790032	MachoStubReach	objc
-ArmTail	macho-arm	src/lib.rs	0x9000_0000 if target_thumb => Some(raw),	0x9000_0000 => Some((raw & !0x1000_0000) | (u32::from(target_thumb) << 28)),	some none	some (some 2147545088)	MachoBranch	retarget
-ArmHalf	macho-arm	src/lib.rs	((bits & 2) << 23)	((bits & 2) << 22)	some (some 4211081216)	some (some 4202692608)	MachoBranch	retarget
-ArmHalfRead	macho-arm	src/lib.rs	word & 0xfe00_0000 == 0xfa00_0000	word & 0xff00_0000 == 0xfa00_0000	some 2	some 0	MachoBranch	read
-ArmRound	macho-arm	src/lib.rs	if thumb && !target_thumb { biased & !3 }	if thumb && !target_thumb { biased & !1 }	some 4	some 6	MachoBranch	pc
-ArmImport	macho-arm	src/lib.rs	let tail = thumb && is_thumb_tail(raw);	let _ = (raw, thumb); let tail = false;	some (some 64, true)	some (some 32, false)	MachoBranch	imported
-ArmVeneer	macho-arm	src/lib.rs	i128::from(address) - 12	i128::from(address) - 8	some (some 5)	some (some 6)	MachoBranch	veneer
 DrainStop	lto-session-wire	src/lib.rs	let frame = frame?;	if result.is_err() { break; } let frame = frame?;	some 3	some 2	SessionDrain	rejected
 DrainClaims	lto-session-wire	src/lib.rs	if result.is_ok() {	if result.is_ok() || result.is_err() {	some 2	some 0	SessionDrain	drained
-AliasCut	pe-directory-merge	src/lib.rs	Some(initialized.min(source.size))	Some(initialized)	some (true, some 8)	some (true, some 60)	DirectoryAlias	placed
-AliasEnd	pe-directory-merge	src/lib.rs	let initialized = raw.saturating_sub(offset);	let initialized = raw;	some (false, some 0)	some (true, some 4)	DirectoryAlias	placed
 RadixEdge	merge-radix	src/lib.rs	< u64::from(in_off) {	<= u64::from(in_off) {	[some 0, some 1, some 1, some 1]	[some 0, some 0, some 1, some 1]	RadixSlots	table
 RadixLast	merge-radix	src/lib.rs	while self.next_bucket <= (in_off	while self.next_bucket < (in_off	[some 0, some 1]	[some 0, none]	RadixSlots	table
 RadixBase	merge-radix	src/lib.rs	self.base = fragment;	self.base = fragment.min(0);	[some 0, some 1, some 1, some 1]	[some 0, some 1, some 1, some 2]	RadixSlots	table
@@ -111,19 +95,6 @@ A8Prior	arm-a8	src/lib.rs	previous == Previous::Wide {	previous != Previous::Nar
 ELF6	arm-a8	src/lib.rs	at += if wide { 4 } else { 2 };	at += 2;	true	false	PageScan	scanned
 A8Short	arm-a8	src/lib.rs	is_32bit(first) && at + 4 <= end;	is_32bit(first) && at + 3 <= end;	false	true	PageScan	scanned
 ELF10	arm-a8	src/lib.rs	j1 << 13 | j2 << 11	j2 << 13 | j1 << 11	some (some 4235266)	some (some 8429570)	PageBranch	encoded
-TailRest	coff-tail-merge	src/lib.rs	(a, b) = (a_rest, b_rest)	(a, b) = (b_rest, a_rest)	some 1	some (-1)	TailOrder	reversed
-TailFill	coff-tail-merge	src/lib.rs	word[8 - tail.len()..]	word[..tail.len()]	some 1	some (-1)	TailOrder	reversed
-TailLength	coff-tail-merge	src/lib.rs	a.len().cmp(&b.len())	b.len().cmp(&a.len())	some (-1)	some 1	TailOrder	reversed
-TailKey	coff-tail-merge	src/lib.rs	&name[name.len() - kept..]	&name[..kept]	some (650777868590383874, 3, 10, 5)	some (506097522914232577, 3, 10, 5)	TailOrder	keyed
-TailTurn	coff-tail-merge	src/lib.rs	reversed_cmp(b, a)	reversed_cmp(a, b)	some (-1)	some 1	TailOrder	compared
-TailOffset	coff-tail-merge	src/lib.rs	start + previous.len() - name.len()	start	some ([0, 0, 0, 0, 1, 9, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 9, 0], [11, 15, 4])	some ([0, 0, 0, 0, 1, 9, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 9, 0], [4, 15, 4])	TailPack	packed
-TailNul	coff-tail-merge	src/lib.rs	strings.push(0)	strings.push(1)	some ([0, 0, 0, 0, 1, 9, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 9, 0], [11, 15, 4])	some ([0, 0, 0, 0, 1, 9, 2, 3, 4, 5, 6, 7, 8, 9, 1, 1, 9, 1], [11, 15, 4])	TailPack	packed
-WeakSymbol	pe-incr-weak-frontier	src/source.rs	symbol: word(12)?	symbol: word(16)?	some (4, 5, 6)	some (4, 6, 6)	WeakRecord	restored
-WeakOrder	pe-incr-weak-frontier	src/lib.rs	u128::from(rank) << 32	u128::from(rank) << 31	some 4294967298	some 2147483650	WeakChoice	ordered
-WeakNonzero	pe-incr-weak-frontier	src/lib.rs	candidate.is_some_and(|c| !c.source.zero())	candidate.is_some()	some (3, false)	some (3, true)	WeakChoice	edited
-WeakStrong	pe-incr-weak-frontier	src/lib.rs	first.public && strong(first.fallback)?	first.public || strong(first.fallback)?	some (4, 2)	some (3, 1)	WeakChoice	elected
-WeakLast	pe-incr-weak-frontier	src/lib.rs	rows.iter().min_by_key(|row| policy.key(row.0))	rows.iter().min_by_key(|row| row.0)	some (4, 2)	some (3, 1)	WeakChoice	elected
-WeakSkip	pe-incr-weak-frontier	src/lib.rs	rows.iter().filter(|row| !row.1.source.zero())	rows.iter().filter(|row| row.1.source.zero())	some (4, 2)	some (3, 1)	WeakChoice	elected
 TagShift	aarch64-memtag	src/lib.rs	value >>= 7	value >>= 8	some [128, 128, 1]	some [128, 64]	MemtagDescriptor	uleb_run
 TagStep	aarch64-memtag	src/lib.rs	/ 16) << 3	/ 16) << 4	some [9]	some [17]	MemtagDescriptor	descriptor
 ELF4	aarch64-memtag	src/lib.rs	if granules < 8	if granules < 9	some [8, 7]	some [8]	MemtagDescriptor	descriptor

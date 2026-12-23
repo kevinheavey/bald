@@ -1,0 +1,23 @@
+# Mach-O crates proved by scripts/check-crates-aeneas.py --format macho.
+# See scripts/crates-aeneas.toml and scripts/crates-aeneas-wasm.toml for the keys.
+
+[macho-unwind-write]
+roots = ["crate::merge_prefix", "crate::keep", "crate::entry_key"]
+cases = "UnwindMergeCases"
+modules = { Straight = [], UnwindMerge = ["keep_run", "prefix_run", "complete", "ordered", "winner"] }
+
+[macho-stubs]
+roots = ["crate::encode_stub", "crate::write_objc_stub"]
+include = ["bald_aarch64_encoding::_", "bald_binary_read::endian::_", "bald_macho_core::Arch"]
+cases = "MachoStubCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], MachoStubReach = ["arm64", "x86_64", "arm", "objc"] }
+
+[macho-arm]
+roots = ["crate::arm_branch_disp", "crate::arm_set_branch_disp", "crate::branch_bias", "crate::branch_opcode", "crate::branch_pc", "crate::import_entry", "crate::thumb_tail_entry"]
+cases = "MachoBranchCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], MachoBranch = ["retarget", "read", "pc", "imported", "veneer"] }
+
+[macho-chain-encoding]
+roots = ["crate::pack", "crate::pack_arm64e", "crate::split_link", "crate::join_link", "crate::Stride::checked", "crate::inline_bind_addend_fits", "crate::imports::put_import", "crate::imports::ImportFormat::widen"]
+cases = "MachoChainCases"
+modules = { Straight = [], OrFields = [], MachoOctets = [], MachoChainWords = ["plain", "arm64e"], MachoChainLinks = ["kept", "stride", "relinked"], MachoChainImports = ["put"], MachoChainFormat = ["widen"] }

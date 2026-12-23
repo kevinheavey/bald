@@ -135,6 +135,7 @@ impl Elf {
                     "getpagesize",
                     "getdtablesize",
                 ],
+                shapes: true,
                 elf: true,
             },
             flags: COMMON_FLAGS,

@@ -157,7 +157,7 @@ def readInfoFor (w kind machine : Nat) (b : ByteArray) (tableKind := 2) : Except
     guardOk (sections.toList.all fun s =>
       if s.index == 0 then s.kind == 0 else
         s.kind != 0 && (s.kind == 8 || s.start + s.size ≤ b.size)) "invalid input section extent"
-  if kind == 1 && w == 8 && machine == 62 && tableKind == 2 && sections.toList.all symbolIndependent then
+  if kind == 1 && w == 8 && tableKind == 2 && sections.toList.all symbolIndependent then
     guardOk (u (start+24) 8 == 0 && u (start+32) 8 ≤ b.size && u (start+44) 4 == 0 &&
       sections[u (start+40) 4]?.any (fun s => s.start+s.size ≤ b.size))
       "invalid null section of symbol-free object"
