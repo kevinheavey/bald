@@ -886,7 +886,8 @@ pub fn load<'link>(storage: &'link LinkStorage, path: &Path) -> Option<Loaded<'l
         ))
     };
     // An input named twice has one entry for its copies: patch none.
-    let index = bald_input_cache_index::Index::decoded(count, row, |view| view.patch = &[])?;
+    let withhold = |view: &mut EntryView<'link>| (view.patch, view.patch_check) = (&[], blob_check(&[]));
+    let index = bald_input_cache_index::Index::decoded(count, row, withhold)?;
     Some(Loaded {
         entries: data.get(ENTRIES_OFFSET..CacheHeader::data_offset(header.entry_count)?)?,
         generation: header.generation.0,

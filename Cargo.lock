@@ -6276,6 +6276,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-input-cache-lookup"
+version = "1.0.0"
+dependencies = [
+ "bald-input-cache-format",
+ "bald-input-types",
+]
+
+[[package]]
 name = "bald-input-cache-manifest"
 version = "12.0.0"
 dependencies = [
@@ -6435,6 +6443,7 @@ dependencies = [
  "bald-input-cache-fingerprint",
  "bald-input-cache-format",
  "bald-input-cache-io",
+ "bald-input-cache-lookup",
  "bald-input-cache-merge-scan",
  "bald-input-cache-notes",
  "bald-input-cache-prepare",

@@ -183,3 +183,17 @@ fn old_writer_tables_are_rejected_even_with_valid_checksums_and_old_ir_flags() {
         assert!(CacheHeader::decode(&current).is_some());
     }
 }
+
+#[test]
+fn an_input_named_twice_has_no_patch_and_no_damage() {
+    let (mut data, base) = image();
+    data[base + 256] = b'a';
+    seal_all(&mut data, 3);
+    open(&data, |loaded| {
+        let loaded = loaded.unwrap();
+        assert_eq!(loaded.index.len(), 2);
+        assert!(loaded.index[b"a.o".as_slice()].patch().is_empty());
+        assert_eq!(loaded.index[b"c.o".as_slice()].patch().len(), 8);
+        assert!(loaded.reads_intact());
+    });
+}

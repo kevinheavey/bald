@@ -71,23 +71,25 @@ where
     records_len::<PATH_RECORD_HEADER_LEN>(len, direct_inputs)
 }
 
-/// Write path-only records from `offset`; returns the offset after them.
-fn encode_path_records(
-    data: &mut [u8],
-    mut offset: usize,
-    paths: impl Iterator<Item = impl AsRef<str>>,
-) -> Option<usize> {
-    for path in paths {
-        let path = path.as_ref();
-        let path_len = u32::try_from(path.len()).ok()?;
-        let record_end = offset.checked_add(PATH_RECORD_HEADER_LEN)?;
-        data.get(offset..record_end)?;
-        Le::put_at::<u32>(data, offset, path_len);
-        let path_end = record_end.checked_add(path.len())?;
-        data.get_mut(record_end..path_end)?.copy_from_slice(path.as_bytes());
-        offset = align8(path_end)?;
-    }
-    Some(offset)
+/// Write one record: `path_len`, `HEADER` bytes in all before the path, then
+/// the path. Returns the offset of the next record.
+fn encode_record_path<const HEADER: usize>(data: &mut [u8], offset: usize, path: &str) -> Option<usize> {
+    let path_len = u32::try_from(path.len()).ok()?;
+    let record_end = offset.checked_add(HEADER)?;
+    data.get(offset..record_end)?;
+    Le::put_at::<u32>(data, offset, path_len);
+    let path_end = record_end.checked_add(path.len())?;
+    data.get_mut(record_end..path_end)?.copy_from_slice(path.as_bytes());
+    align8(path_end)
+}
+
+fn encode_note(data: &mut [u8], offset: usize, note: &CacheNoteRecord<'_>) -> Option<usize> {
+    let end = encode_record_path::<NOTE_RECORD_HEADER_LEN>(data, offset, note.path)?;
+    Le::put_at::<u32>(data, offset + 4, note.time.stamp);
+    Le::put_at::<u64>(data, offset + 8, note.size);
+    Le::put_at::<u64>(data, offset + 16, note.time.mtime_ns);
+    Le::put_at::<u64>(data, offset + 24, note.content_hash);
+    Some(end)
 }
 
 /// Encode the variable-width notes manifest. Callers size `data` with
@@ -95,45 +97,35 @@ fn encode_path_records(
 /// wire-format crate never reads input files or adds work to the link path.
 pub fn encode_cache_notes<'a, N, M, D, MP, DP>(notes: N, misses: M, direct_inputs: D, data: &mut [u8]) -> Option<()>
 where
-    N: ExactSizeIterator<Item = CacheNoteRecord<'a>>,
-    M: ExactSizeIterator<Item = MP>,
-    D: ExactSizeIterator<Item = DP>,
+    N: Iterator<Item = CacheNoteRecord<'a>>,
+    M: Iterator<Item = MP>,
+    D: Iterator<Item = DP>,
     MP: AsRef<str>,
     DP: AsRef<str>,
 {
-    let note_count = u32::try_from(notes.len()).ok()?;
-    let miss_count = u32::try_from(misses.len()).ok()?;
-    let direct_count = u32::try_from(direct_inputs.len()).ok()?;
     data.get(..NOTES_HEADER_LEN)?;
-    Le::put_at::<u32>(data, 0, note_count);
-    Le::put_at::<u32>(data, 4, miss_count);
-    Le::put_at::<u32>(data, 8, direct_count);
     let mut offset = NOTES_HEADER_LEN;
+    let mut note_count = 0u32;
     for note in notes {
-        let path_len = u32::try_from(note.path.len()).ok()?;
-        let record_end = offset.checked_add(NOTE_RECORD_HEADER_LEN)?;
-        data.get(offset..record_end)?;
-        Le::put_at::<u32>(data, offset, path_len);
-        Le::put_at::<u32>(data, offset + 4, note.time.stamp);
-        Le::put_at::<u64>(data, offset + 8, note.size);
-        Le::put_at::<u64>(data, offset + 16, note.time.mtime_ns);
-        Le::put_at::<u64>(data, offset + 24, note.content_hash);
-        let path_end = record_end.checked_add(note.path.len())?;
-        data.get_mut(record_end..path_end)?.copy_from_slice(note.path.as_bytes());
-        offset = align8(path_end)?;
+        offset = encode_note(data, offset, &note)?;
+        note_count = note_count.checked_add(1)?;
     }
-    let probes = std::cell::Cell::new(false);
-    let offset = encode_path_records(
-        data,
-        offset,
-        misses.inspect(|path| {
-            if environment::is_probe(path.as_ref()) {
-                probes.set(true);
-            }
-        }),
-    )?;
-    Le::put_at::<u32>(data, 12, u32::from(probes.get()));
-    let offset = encode_path_records(data, offset, direct_inputs)?;
+    Le::put_at::<u32>(data, 0, note_count);
+    let mut miss_count = 0u32;
+    let mut probes = false;
+    for path in misses {
+        probes |= environment::is_probe(path.as_ref());
+        offset = encode_record_path::<PATH_RECORD_HEADER_LEN>(data, offset, path.as_ref())?;
+        miss_count = miss_count.checked_add(1)?;
+    }
+    Le::put_at::<u32>(data, 4, miss_count);
+    Le::put_at::<u32>(data, 12, u32::from(probes));
+    let mut direct_count = 0u32;
+    for path in direct_inputs {
+        offset = encode_record_path::<PATH_RECORD_HEADER_LEN>(data, offset, path.as_ref())?;
+        direct_count = direct_count.checked_add(1)?;
+    }
+    Le::put_at::<u32>(data, 8, direct_count);
     (offset == data.len()).then_some(())
 }
 
