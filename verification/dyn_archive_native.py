@@ -17,7 +17,7 @@ def run(linker):
         probe = Path(__file__).with_name("dyn_archive_probe.rs").read_text()
         (work/"probe.rs").write_text(order+"\n"+probe)
         build_probe(work/"probe.rs", work/"probe",
-                    {"bald_resolve_extract_types", "bald_resolve_group_growing"})
+                    {"bald_resolve_extract_types", "bald_resolve_group_growing", "rustc_hash"})
         with (work/"records").open("w") as output:
             subprocess.run([work/"probe"], stdout=output, check=True)
         bodies = {

@@ -1,7 +1,7 @@
 import Control_bald_arithmetic
 import Control_bald_layout_segments
 import Control_bald_output_apply_x86_64
-import Control_bald_output_patch
+import Control_bald_output_program_headers
 import DynTlsLayoutMir
 import Decision
 import ElfExpr
@@ -11,7 +11,7 @@ successful x86-64 offset paths. The scan itself has an independent functional
 proof in DynTlsRefines. The weak-base lookup and symbol resolution are
 inputs to the expressions checked here. -/
 open Aeneas.Control.Data Control_bald_arithmetic Control_bald_layout_segments
-open Control_bald_output_apply_x86_64 Control_bald_output_patch Control_bald_elf_types
+open Control_bald_output_apply_x86_64 Control_bald_output_program_headers Control_bald_elf_types
 open Observe Observe.Math ElfExpr Relr Relr.Dynamic.TlsLayout.Mir
 set_option maxHeartbeats 4000000
 set_option maxRecDepth 8192
@@ -31,10 +31,10 @@ def flag (t : Table) : Option Nat := do
 
 def header (t : Table) (h : Header) : Option (List Nat) := do
   let e ← trace t [("bald_elf_types::PT_TLS",← constant data_fn_ptTls .u32),
-    ("bald_elf_types::PF_R",← flag data_fn_pfR), ("_3.offset",h.offset), ("_3.vaddr",h.vaddr),
-    ("_3.paddr",h.paddr), ("_3.filesz",h.filesz), ("_3.memsz",h.memsz), ("_3.align",h.align)]
-    [(0,[4,5,6,7,8,9])]
-  let args ← fieldArgs t 0 "_0" "bald_elf_abi::Phdr"
+    ("bald_elf_types::PF_R",← flag data_fn_pfR), ("_2.offset",h.offset), ("_2.vaddr",h.vaddr),
+    ("_2.paddr",h.paddr), ("_2.filesz",h.filesz), ("_2.memsz",h.memsz), ("_2.align",h.align)]
+    [(2,[9,10,11,12,13,14])]
+  let args ← fieldArgs t 2 "_8" "bald_elf_abi::Phdr"
   return (← args.mapM (put e)).flatten
 
 theorem bytes (h : Header) : header data_fn_phdr h = some (programHeader h) := by rfl
@@ -125,7 +125,7 @@ def main : IO Unit := do
     (18,"_87",.use (.copy "_18.memsz" .u64))]
   let h : Header := ⟨11,12,13,14,15,16⟩
   rejectChanges data_fn_phdr (fun t => Tls.header t h == some (programHeader h))
-    [(0,"_7",.use (.copy "_3.memsz" .u64))]
+    [(2,"_12",.use (.copy "_2.memsz" .u64))]
   rejectChanges data_fn_includeFile Tls.compareOps
     [(3,"_6",.binary .ne (.move "_7" .u64) (.int .u64 1))]
   rejectChanges data_fn_bias (fun t => Tls.localValue t 5 19 33 == some (relaxedLld 5 19 33))
