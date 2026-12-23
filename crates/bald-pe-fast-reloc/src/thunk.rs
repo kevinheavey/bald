@@ -103,7 +103,7 @@ pub fn write_check(code: &mut [u8], rva: u64, iat: u64, exit: u64, helper: u64) 
     }
     let reach = helper as i64 - (rva + 16) as i64;
     if code.len() == CHECK {
-        if !(-(1 << 27)..1 << 27).contains(&reach) {
+        if reach & 3 != 0 || !(-(1 << 27)..1 << 27).contains(&reach) {
             return Err(Fault::Reach);
         }
         write_loads(code, rva, iat, exit);

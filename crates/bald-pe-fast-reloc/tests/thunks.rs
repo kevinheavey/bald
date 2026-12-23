@@ -96,6 +96,7 @@ fn check_thunks_reach_their_helper() {
     for (len, iat, helper, fault) in [
         (CHECK, 0x3004, 0x2000, Fault::Slot),
         (CHECK, 0x3008, 0x1000_1010, Fault::Reach),
+        (CHECK, 0x3008, 0x2002, Fault::Reach),
         (CHECK + 4, 0x3008, 0x2000, Fault::Room),
     ] {
         let mut code = [0xcc; CHECK_EXTENDED];
