@@ -107,7 +107,8 @@ def run (args : List String) : Go Unit := do
   if let some name := r.map then
     let m ← pull (c.mapped x.sheet x.placed.at_ (← readFile (o.map.getD name) "map") (r.linker == .bald))
     IO.println s!"The map has {m.outputs} sections, {m.inputs} parts and {m.symbols} names."
-  match ← pull (f.identify f.bytes r.style (r.linker != .bald)) with
+  let style := if r.vague && (f.identity (some (.content 8))).isOk then some (.content 8) else r.style
+  match ← pull (f.identify f.bytes style (r.linker != .bald)) with
   | none => IO.println (if r.style.isSome then "Another linker's build ID, of the right form." else "No build ID.")
   | some _ => IO.println "The build ID names this file."
 

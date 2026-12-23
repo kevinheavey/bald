@@ -164,6 +164,10 @@ prepare_images() {
     if [[ $mode != --static ]]; then
         cargo build --locked -p bald-elf --features lto
         python3 verification/dyn_lto_native.py --linker "${CARGO_TARGET_DIR:-target}/debug/bald-elf"
+        # The next build replaces this linker with one without LTO.
+        python3 verification/system_link_compare_lto.py "$out/LinkReferenceLinker" \
+            --bald "${CARGO_TARGET_DIR:-target}/debug/bald-elf" \
+            --clang "${CLANG:-$(command -v clang-23 || command -v clang-22 || command -v clang)}"
     fi
     if [[ $mode != --static ]]; then
         cargo build --locked -p bald-validate-capture --example link_snapshot
