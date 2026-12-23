@@ -518,3 +518,189 @@ fn local_dynamic_code_reaches_a_page_aligned_block() {
         }
     }
 }
+
+/// A function that grows moves, and a jump where it was serves its callers.
+/// It served a call past the function's entry with cleared bytes: the program
+/// crashed. The callers must follow the function, also when an edit adds the
+/// first such call.
+#[test]
+fn moved_function_takes_references_into_it_along() {
+    skip_unless!(tools(), "skipping: tools unavailable");
+    let qemu = ["qemu-aarch64-static", "qemu-aarch64"].into_iter().find(|qemu| available(qemu));
+    let t = A::new();
+    let object = |name: &str, source: &str| clang_object(&t.path(name), source, &["-target", "aarch64-linux-gnu"]);
+    let note = ".section .note.GNU-stack,\"\",%progbits\n";
+    let function = |nops: usize| {
+        format!(
+            ".globl f\n.type f, %function\n.section .text.f,\"ax\"\nf: .cfi_startproc\n mov x0, #9\n\
+             add x0, x0, #1\n{} ret\n.cfi_endproc\n.size f, .-f\n{note}",
+            " nop\n".repeat(nops)
+        )
+    };
+    let bodies = [
+        (" bl f+4\n", ""),
+        (" adrp x9, f+4\n add x9, x9, :lo12:f+4\n blr x9\n", ""),
+        (" adrp x9, w\n ldr x9, [x9, :lo12:w]\n blr x9\n", ".data\n.balign 8\nw: .quad f+4\n"),
+    ];
+    for linker in both_linkers(&t) {
+        for (call, data) in bodies {
+            let caller = |call: &str| {
+                format!(
+                    ".text\n.globl _start\n_start: .cfi_startproc\n mov x0, #2\n{call} mov x8, #93\n svc #0\n\
+                     .cfi_endproc\n{data}{note}"
+                )
+            };
+            let exe = t.path("moved");
+            let cache = t.path("cache");
+            // The first call comes with the third link; the function moves twice more.
+            for (step, nops) in [(0, 0), (0, 40), (1, 40), (1, 90), (1, 200)] {
+                let main = object("main.s", &caller(if step == 0 { " bl f\n" } else { call }));
+                let f = object("f.s", &function(nops));
+                uncached(&linker)
+                    .env("BALD_CACHE", &cache)
+                    .args(["--no-fork", "--incremental", "--eh-frame-hdr", "-o"])
+                    .arg(&exe)
+                    .args([&main, &f])
+                    .checked_output();
+                if let Some(qemu) = qemu {
+                    let status = Command::new(qemu).arg(&exe).status().unwrap();
+                    assert_eq!(status.code(), Some(if step == 0 { 10 } else { 3 }), "{call} {nops}: {status:?}");
+                }
+            }
+            std::fs::remove_file(&exe).unwrap();
+        }
+    }
+}
+
+/// A jump table of 16-bit distances to code, and a 16-bit distance to data.
+/// Neither the slots of an incremental link nor the room it leaves may take
+/// them out of reach: from the second link on, the link failed.
+#[test]
+fn incremental_layout_keeps_sixteen_bit_distances_in_reach() {
+    skip_unless!(tools(), "skipping: tools unavailable");
+    let qemu = ["qemu-aarch64-static", "qemu-aarch64"].into_iter().find(|qemu| available(qemu));
+    let t = A::new();
+    let (exe, cache, map) = (t.path("table"), t.path("cache"), t.path("map"));
+    let map = format!("-Map={}", map.display());
+    let table = " adrp x1, table\n add x1, x1, :lo12:table\n ldrsh x2, [x1, #2]\n add x2, x2, x1\n br x2\n";
+    let distance = "1: adr x1, 1b\n movz x2, #:prel_g0:word+4\n add x1, x1, x2\n ldr w0, [x1]\n b last\n";
+    for linker in both_linkers(&t) {
+        for options in [&[map.as_str()][..], &["--emit-relocs"], &[]] {
+            for (code, filler) in [(table, 20000), (distance, 0)] {
+                for value in [5, 6] {
+                    let source = format!(
+                        ".globl _start\n.text\n_start: .cfi_startproc\n{code} brk #1\ntwo: mov w0, #{value}\n\
+                         last: mov x8, #93\n svc #0\n.cfi_endproc\n.section .text.big,\"ax\"\n.space {filler}\n\
+                         .section .rodata,\"a\"\n.p2align 2\ntable: .hword _start-table, two-table\n\
+                         .data\nword: .word {value}\n"
+                    );
+                    let object = clang_object(&t.path("table.s"), &source, &["-target", "aarch64-linux-gnu"]);
+                    uncached(&linker)
+                        .env("BALD_CACHE", &cache)
+                        .args(["--no-fork", "--incremental", "-z", "max-page-size=4096", "-o"])
+                        .arg(&exe)
+                        .args(options)
+                        .arg(&object)
+                        .checked_output();
+                    if let Some(qemu) = qemu {
+                        let status = Command::new(qemu).arg(&exe).status().unwrap();
+                        assert_eq!(status.code(), Some(value), "{options:?} {code}: {status:?}");
+                    }
+                }
+                std::fs::remove_file(&exe).unwrap();
+            }
+        }
+    }
+}
+
+/// An edit that moves a function is patched into the output. The patch left
+/// out what is not loaded: SystemTap's probe notes kept the old address, and
+/// a section an object gained or lost was not in, or still in, the output.
+#[test]
+fn patched_outputs_have_the_unloaded_sections_of_a_fresh_link() {
+    skip_unless!(tools(), "skipping: tools unavailable");
+    let t = A::new();
+    // Without the note an edit links in full.
+    let object = |name: &str, source: &str| {
+        let source = format!("{source}\n.section .note.GNU-stack,\"\",%progbits\n");
+        clang_object(&t.path(name), &source, &["-target", "aarch64-linux-gnu"])
+    };
+    let main = object("main.s", ".text\n.globl _start\n_start: .cfi_startproc\n bl f\n ret\n.cfi_endproc\n");
+    let (exe, cache) = (t.path("meta"), t.path("cache"));
+    for linker in both_linkers(&t) {
+        for (step, (meta, nops)) in
+            [("", 0), ("", 0), ("first", 60), ("longer", 60), ("longer", 200), ("", 200)].into_iter().enumerate()
+        {
+            let section = match meta {
+                "" => String::new(),
+                meta => format!(".section .meta,\"\",%progbits\n.asciz \"{meta}\"\n.balign 8\n.quad probe\n"),
+            };
+            let f = object(
+                "f.s",
+                &format!(
+                    ".section .text.f,\"ax\"\n.globl f\n.type f, %function\nf: .cfi_startproc\n{}\
+                     .globl probe\nprobe: ret\n.cfi_endproc\n.size f, .-f\n{section}",
+                    " nop\n".repeat(nops)
+                ),
+            );
+            uncached(&linker)
+                .env("BALD_CACHE", &cache)
+                .args(["--no-fork", "--incremental", "-o"])
+                .arg(&exe)
+                .args([&main, &f])
+                .checked_output();
+            let bytes = std::fs::read(&exe).unwrap();
+            let has = |text: &str| bytes.windows(text.len() + 1).position(|w| w == [text.as_bytes(), b"\0"].concat());
+            for text in ["first", "longer"] {
+                assert_eq!(has(text).is_some(), text == meta, "{step}: {text}");
+            }
+            if let Some(at) = has(meta).filter(|_| !meta.is_empty()) {
+                let probe = bald_test_support_base::elf_tools::sym_addr(&exe, "probe");
+                let words = at + meta.len() + 1..at + meta.len() + 16;
+                assert!(words.into_iter().any(|at| bytes[at..at + 8] == probe.to_le_bytes()), "{step}: {probe:#x}");
+            }
+        }
+        std::fs::remove_file(&exe).unwrap();
+    }
+}
+
+/// Objects may bound a section of their own with a first and a last entry.
+/// An object whose part of it grew was patched in elsewhere: the program
+/// read what the edit had left between the bounds, and crashed.
+#[test]
+fn table_between_two_objects_keeps_its_bounds_after_an_edit() {
+    skip_unless!(tools(), "skipping: tools unavailable");
+    let qemu = ["qemu-aarch64-static", "qemu-aarch64"].into_iter().find(|qemu| available(qemu));
+    let t = A::new();
+    // Without the note an edit links in full.
+    let object = |name: &str, source: &str| {
+        let source = format!("{source}\n.section .note.GNU-stack,\"\",%progbits\n");
+        clang_object(&t.path(name), &source, &["-target", "aarch64-linux-gnu"])
+    };
+    let part = |name: &str, body: &str| object(name, &format!(".section .cmds,\"a\"\n.balign 8\n{body}"));
+    let main = object(
+        "main.s",
+        ".text\n.globl _start\n_start: .cfi_startproc\n adrp x1, first\n add x1, x1, :lo12:first\n\
+         adrp x2, last\n add x2, x2, :lo12:last\n mov x0, #0\n1: cmp x1, x2\n b.eq 2f\n ldr x3, [x1], #8\n\
+         add x0, x0, x3\n b 1b\n2: mov x8, #93\n svc #0\n.cfi_endproc\n",
+    );
+    let first = part("first.s", ".globl first\nfirst:\n");
+    let last = part("last.s", ".globl last\nlast: .quad 0\n");
+    let (exe, cache) = (t.path("bounds"), t.path("cache"));
+    for linker in both_linkers(&t) {
+        for (entries, sum) in [(".quad 1\n", 1), (".quad 1\n", 1), (".quad 1, 2, 4\n", 7), (".quad 8\n", 8), ("", 0)] {
+            let middle = part("middle.s", entries);
+            uncached(&linker)
+                .env("BALD_CACHE", &cache)
+                .args(["--no-fork", "--incremental", "-o"])
+                .arg(&exe)
+                .args([&main, &first, &middle, &last])
+                .checked_output();
+            if let Some(qemu) = qemu {
+                let status = Command::new(qemu).arg(&exe).status().unwrap();
+                assert_eq!(status.code(), Some(sum), "{entries}: {status:?}");
+            }
+        }
+        std::fs::remove_file(&exe).unwrap();
+    }
+}

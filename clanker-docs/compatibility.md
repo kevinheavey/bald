@@ -873,6 +873,20 @@ keeps its ordinal and all data its address. It re-stamps the re-place
 state of the image it patched, and the next edit that only a re-place
 takes no longer links in full first.
 
+An ELF patch moves a function that outgrew its place and leaves a jump
+there. A jump serves only references to the entry, so a full link that
+finds one to `function+offset`, or a load from a function, records it, and
+such an image's patches lay out again what refers to a function they move.
+The first such reference an edit adds links in full. So does a changed
+object with a section no patch writes (one not loaded, other than debug
+information: SystemTap's `.note.stapsdt`), and one whose part of a section
+the program names itself (`.cmds`) changed size: a first and a last object
+may bound it. `.data.NAME` and `.rodata.NAME` look like `-fdata-sections`
+output, so a table bounded that way inside one of them is not recognized;
+name it as a C identifier, or link with `--no-incremental`. Nor may code of
+one input section run on into the next section's: incremental layouts put
+room between them.
+
 Gold's `--incremental-full` and other `--incremental-*` modes are rejected;
 they do not map to Bald's relink cache. Use `--incremental` to enable Bald's
 incremental linking.

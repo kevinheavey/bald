@@ -133,6 +133,9 @@ pub struct Options<'a> {
     /// refers to: data placed past the original ranges escapes what the
     /// library reads of them.
     pub library_bound: Option<&'a [u8]>,
+    /// Some input refers to a function other than by its entry: a function
+    /// that moves leaves no jump, and its users are laid out again.
+    pub interior: bool,
 }
 /// The names of the bounds of the data and BSS ranges; the last three are a
 /// RISC-V link's.
@@ -234,6 +237,7 @@ pub fn plan(
     // Patches recognize only exact .eh_frame, unlike full links.
     for (object, old) in objects {
         if old.present.is_none() {
+            bald_elf_replace_notes::check_uncopied(&object.elf, old.notes)?;
             if old.globals.keys().any(|n| n.contains(&b'@'))
                 || object
                     .symbols
@@ -407,7 +411,7 @@ pub fn plan(
                 || name.starts_with(b".fini")
                 || section.kind == SHT_NOTE
                 || section.flags & bald_elf_types::SHF_LINK_ORDER != 0;
-            if (ordered || identifier)
+            if (ordered || identifier || bald_elf_replace_elf::custom::is_custom(name, section.flags))
                 && old.was.is_none()
                 && slots(image, object, old, section.kind, kept).is_empty()
                 && old.replaced().iter().any(|&(at, size, _)| {
@@ -808,7 +812,8 @@ fn lay_out(
         let was = old.was.as_ref().and_then(|was| was.get(&i)).copied();
         // So does a section others were folded into: the bytes are theirs.
         let held = |at: u64| old.held.iter().any(|&(start, size)| start <= at && at - start < size.max(1));
-        if let Some(at) = was.filter(|&at| arrayed || object.ordered(i) || identifier || held(at)) {
+        let named = identifier || bald_elf_replace_elf::custom::is_custom(name, section.flags);
+        if let Some(at) = was.filter(|&at| arrayed || object.ordered(i) || named || held(at)) {
             address[i] = Some(at);
             reused.push((at, section.size));
             continue;
@@ -820,7 +825,7 @@ fn lay_out(
             continue;
         }
         // So is one that follows another section's place.
-        if object.ordered(i) || identifier || section.flags & bald_elf_types::SHF_LINK_ORDER != 0 {
+        if object.ordered(i) || named || section.flags & bald_elf_types::SHF_LINK_ORDER != 0 {
             return Err(format!(
                 "{} is ordered by its place in the image",
                 String::from_utf8_lossy(object.section_name(i))
@@ -907,7 +912,7 @@ fn lay_out(
             let apart = |&(a, v): &(u64, u64)| (a, v) == here || far(a);
             let clear = !reused.meets(pinned.address, thunk_size) && jumps.iter().all(apart);
             jumps.push((pinned.address, value));
-            (pinned.function && executable && pinned.room >= thunk_size && clear)
+            (pinned.function && !options.interior && executable && pinned.room >= thunk_size && clear)
                 && pinned.address.wrapping_sub(value) % section.align.max(1) == 0
                 && identity.prove(par, i, value).is_ok()
         };

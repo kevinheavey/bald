@@ -103,7 +103,10 @@ fn member(elf: &[u8], keys: &mut FxHashSet<Vec<u8>>) -> Option<()> {
                 .find(|prefix| stem(prefix))
         {
             Some(prefix)
-        } else if kind == SHT_NOTE && name != b".note.gnu.property" || is_c_identifier(name) {
+        } else if kind == SHT_NOTE && name != b".note.gnu.property"
+            || is_c_identifier(name)
+            || bald_elf_replace_elf::custom::is_custom(name, flags)
+        {
             Some(name)
         } else {
             None

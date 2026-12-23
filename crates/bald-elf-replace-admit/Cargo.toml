@@ -25,6 +25,8 @@ bald-incremental-slots.workspace = true
 bald-input-types.workspace = true
 bald-par.workspace = true
 rayon.workspace = true
+bald-elf-reloc-names.workspace = true
+bald-resolve-types.workspace = true
 
 [lints]
 workspace = true

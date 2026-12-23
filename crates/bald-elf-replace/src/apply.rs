@@ -146,6 +146,11 @@ pub fn apply(
             let resolve = |rela: &Rela| {
                 rela.resolve(&laid.targets).ok_or_else(|| "a relocation's symbol was not resolved".to_owned())
             };
+            let arch = match machine {
+                Machine::X86_64 => bald_elf_types::Arch::X86_64,
+                Machine::Aarch64 => bald_elf_types::Arch::Aarch64,
+                Machine::Riscv64 => bald_elf_types::Arch::Riscv64,
+            };
             let paired = machine.paired(address, &mut relocations.iter().map(resolve), context)?;
             for rela in &relocations {
                 // Only a full link can set the cache flag that makes later
@@ -157,6 +162,14 @@ pub fn apply(
                     return Err("the first SIZE relocation needs a full link".into());
                 }
                 let (fields, target) = resolve(rela)?;
+                // Nor does the image say that later edits must lay out again
+                // what refers to a function other than by its entry.
+                if !size_relocations
+                    && target.function
+                    && bald_elf_reloc_names::interior::interior(arch, executable, fields.0, fields.2)
+                {
+                    return Err("the first reference into a function needs a full link".into());
+                }
                 if image.pads.required() && !(executable && bald_elf_replace_pads::branch(machine, &bytes, fields)) {
                     taken.push(target.address);
                 }

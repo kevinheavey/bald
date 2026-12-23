@@ -6,7 +6,7 @@ use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
 use bald_elf_replace_plan::{Areas, Old, Options, Plan, Slot};
 use bald_elf_replace_reloc::{Context, Target, ThreadUse};
-use bald_elf_types::{SHF_EXECINSTR, SHN_ABS, SHN_COMMON, SHN_UNDEF, STB_LOCAL, STB_WEAK, STT_GNU_IFUNC, STT_SECTION};
+use bald_elf_types::{SHF_EXECINSTR, SHN_ABS, SHN_COMMON, SHN_UNDEF, STB_LOCAL, STB_WEAK, STT_FUNC, STT_GNU_IFUNC, STT_SECTION};
 use rustc_hash::{FxHashMap, FxHashSet};
 use slots::{ImportNames as _, LinkedImports, LinkedSlot, UnverifiedSlot, slot_for, slots_held};
 /// A successful resolution proposes call changes. Only the completed patch
@@ -527,6 +527,7 @@ impl<C: Names<bald_elf_replace_plan::Pinned>, G: Names<Symbol>, I: slots::Import
                 gnu_hidden: matches!(pinned.visibility, Some(1 | 2))
                     || self.globals.named(name).is_some_and(|symbol| matches!(symbol.visibility(), 1 | 2)),
                 gnu_localized: self.globals.named(name).is_some_and(|symbol| symbol.binding() == STB_LOCAL),
+                function: pinned.function,
                 ..defined(pinned.address, pinned.size)
             });
         }
@@ -541,6 +542,7 @@ impl<C: Names<bald_elf_replace_plan::Pinned>, G: Names<Symbol>, I: slots::Import
                 absolute: global.shndx == u32::from(SHN_ABS),
                 gnu_hidden: matches!(global.visibility(), 1 | 2),
                 gnu_localized: global.binding() == STB_LOCAL,
+                function: global.kind() == STT_FUNC,
                 ..defined(global.value, global.size)
             });
         }

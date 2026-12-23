@@ -13,6 +13,7 @@ bald-par.workspace = true
 bald-ar.workspace = true
 bald-args-common.workspace = true
 bald-elf-types.workspace = true
+bald-elf-replace-elf.workspace = true
 bald-fast-relink-cache.workspace = true
 bald-fast-relink-commit.workspace = true
 bald-fast-relink-plan.workspace = true

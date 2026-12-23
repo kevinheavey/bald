@@ -4,6 +4,7 @@ use bald_elf_types::{SHN_LORESERVE, SHN_UNDEF, SHN_XINDEX, SHT_NOBITS, SHT_SYMTA
 use bald_par::Par;
 
 pub mod copies;
+pub mod custom;
 
 /// An ELF64 little-endian file's header fields a patch uses.
 #[derive(Clone, Copy, Debug)]

@@ -36,7 +36,28 @@ pub fn notes(object: &Elf<'_>) -> u64 {
         (section.kind == bald_elf_types::SHT_NOTE && section.flags & bald_elf_types::SHF_ALLOC != 0)
             .then(|| object.bytes(i).unwrap_or_default())
     };
-    bald_input_fingerprint::notes(object.sections.iter().enumerate().filter_map(loaded))
+    bald_input_fingerprint::notes(object.sections.iter().enumerate().filter_map(loaded), uncopied(object).is_some())
+}
+
+/// The first section of `object` that no patch writes
+/// (`bald_elf64_view::uncopied`).
+pub fn uncopied<'a>(object: &Elf<'a>) -> Option<&'a [u8]> {
+    object.sections.iter().enumerate().find_map(|(i, section)| {
+        let name = object.section_name(i).unwrap_or_default();
+        bald_elf64_view::uncopied::uncopied(section.kind, section.flags, section.size, name).then_some(name)
+    })
+}
+
+/// Fail if a patch would leave out, or leave stale, what `object` has or,
+/// by the hash of its [`notes`], `had` in a section no patch writes.
+pub fn check_uncopied(object: &Elf<'_>, had: Option<u64>) -> Result<(), String> {
+    match uncopied(object) {
+        Some(name) => Err(format!("{} is written by full links only", String::from_utf8_lossy(name))),
+        None if had.is_some_and(|notes| notes & 1 != 0) => {
+            Err("the object had a section that only full links write".into())
+        }
+        None => Ok(()),
+    }
 }
 
 /// Each property type and its payload.

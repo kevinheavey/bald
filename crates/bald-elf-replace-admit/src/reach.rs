@@ -1,9 +1,10 @@
 //! Whether slots could take AArch64 targets out of a reference's reach.
 
 use bald_elf_types::{
-    R_AARCH64_ADR_PREL_LO21, R_AARCH64_CONDBR19, R_AARCH64_GOT_LD_PREL19, R_AARCH64_LD_PREL_LO19, R_AARCH64_PREL16,
+    R_AARCH64_ABS16, R_AARCH64_ADR_PREL_LO21, R_AARCH64_CONDBR19, R_AARCH64_GOT_LD_PREL19, R_AARCH64_LD_PREL_LO19,
+    R_AARCH64_MOVW_PREL_G0, R_AARCH64_MOVW_SABS_G0, R_AARCH64_MOVW_UABS_G0, R_AARCH64_PREL16,
     R_AARCH64_TLSGD_ADR_PREL21, R_AARCH64_TLSIE_LD_GOTTPREL_PREL19, R_AARCH64_TLSLD_ADR_PREL21, R_AARCH64_TSTBR14,
-    SHF_EXECINSTR,
+    SHF_ALLOC, SHF_EXECINSTR,
 };
 use bald_input_types::FileRef;
 use rayon::prelude::*;
@@ -11,10 +12,11 @@ use rayon::prelude::*;
 /// `R_AARCH64_TLSDESC_LD_PREL19` and `R_AARCH64_TLSDESC_ADR_PREL21`.
 const TLSDESC_SHORT: std::ops::RangeInclusive<u32> = 560..=561;
 
-/// Whether code of `files` names something outside its own section with a
+/// Whether code or data of `files` names something outside its own section with a
 /// field that may no longer reach it once every section has its slot. No
 /// veneer extends these. The compiler's own code has none outside the tiny
-/// model; assembly branches to other sections with `tbz` and `cbz`.
+/// model; assembly branches to other sections with `tbz` and `cbz`, and has
+/// jump tables of 16-bit distances to code.
 pub fn short_of_slots(par: &bald_par::Par, files: &[FileRef<'_>]) -> bool {
     let code = |file: &FileRef<'_>| -> u64 {
         let slot = |section: usize| bald_incremental_slots::incremental_slot_of(file.section_geometry(section).0);
@@ -36,6 +38,10 @@ pub fn short_of_slots(par: &bald_par::Par, files: &[FileRef<'_>]) -> bool {
                     R_AARCH64_CONDBR19 => 1 << 19,
                     R_AARCH64_TSTBR14
                     | R_AARCH64_PREL16
+                    | R_AARCH64_MOVW_PREL_G0
+                    | R_AARCH64_ABS16
+                    | R_AARCH64_MOVW_UABS_G0
+                    | R_AARCH64_MOVW_SABS_G0
                     | R_AARCH64_ADR_PREL_LO21
                     | R_AARCH64_LD_PREL_LO19
                     | R_AARCH64_GOT_LD_PREL19
@@ -51,6 +57,6 @@ pub fn short_of_slots(par: &bald_par::Par, files: &[FileRef<'_>]) -> bool {
     };
     par.iter(files).any(|file| {
         (0..file.sections.len())
-            .any(|section| file.sections[section].sh_flags & SHF_EXECINSTR != 0 && strays(file, section))
+            .any(|section| file.sections[section].sh_flags & SHF_ALLOC != 0 && strays(file, section))
     })
 }

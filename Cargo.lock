@@ -3613,6 +3613,7 @@ name = "bald-elf-replace"
 version = "2.0.0"
 dependencies = [
  "bald-code-rewrite",
+ "bald-elf-reloc-names",
  "bald-elf-replace-arch",
  "bald-elf-replace-copies",
  "bald-elf-replace-debug",
@@ -3652,6 +3653,7 @@ dependencies = [
  "bald-args-common",
  "bald-args-diagnostics",
  "bald-args-elf",
+ "bald-elf-reloc-names",
  "bald-elf-types",
  "bald-elf64-view",
  "bald-fast-relink-plan",
@@ -3664,6 +3666,7 @@ dependencies = [
  "bald-layout-control",
  "bald-par",
  "bald-rayon",
+ "bald-resolve-types",
  "rustc-hash",
 ]
 
@@ -3736,6 +3739,7 @@ version = "1.0.0"
 dependencies = [
  "bald-ar",
  "bald-args-common",
+ "bald-elf-replace-elf",
  "bald-elf-types",
  "bald-fast-relink-cache",
  "bald-fast-relink-commit",
@@ -4274,6 +4278,7 @@ dependencies = [
  "bald-elf-property-read",
  "bald-elf-replace-elf",
  "bald-elf-types",
+ "bald-elf64-view",
  "bald-input-fingerprint",
  "rustc-hash",
 ]
@@ -4373,6 +4378,7 @@ dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
  "bald-elf-replace-live",
+ "bald-elf-replace-notes",
  "bald-elf-replace-object",
  "bald-elf-replace-own",
  "bald-elf-replace-plan-definitions",
@@ -13908,6 +13914,7 @@ dependencies = [
  "bald-android-relocs",
  "bald-args-diagnostics",
  "bald-arithmetic",
+ "bald-elf-replace-admit",
  "bald-elf-replace-folds",
  "bald-elf-replace-state",
  "bald-elf-reuse",
@@ -14716,6 +14723,7 @@ dependencies = [
  "bald-parallel-write",
  "bald-performance-policy",
  "bald-rayon",
+ "bald-reloc",
  "bald-reloc-scan",
  "bald-resolve-types",
 ]
@@ -14723,7 +14731,6 @@ dependencies = [
 [[package]]
 name = "bald-output-content-validate"
 version = "6.0.0"
- "bald-reloc",
 dependencies = [
  "anyhow",
  "bald-address-domains",
@@ -16999,6 +17006,7 @@ dependencies = [
  "bald-pe-implib",
  "bald-pe-incr-archive",
  "bald-pe-incr-files",
+ "bald-pe-incr-reserve",
  "bald-pe-map",
  "bald-pe-option-files",
  "bald-pe-option-warnings",
@@ -17006,7 +17014,6 @@ dependencies = [
  "bald-pe-relink-warnings",
  "bald-pe-resources",
  "bald-pe-resources-read",
- "bald-pe-incr-reserve",
  "bald-pe-section-order",
  "bald-pe-verbose",
  "bald-pe-warning",

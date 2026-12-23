@@ -197,6 +197,7 @@ use bald_input_name::NameHashContext;
 fn empty_plan(par: &Par, image: &Image<'_>) -> Plan {
     let keys = NameHashContext::default();
     let options = Options {
+        interior: false,
         name_keys: keys.keys(),
         hidden_call_targets: &Proof::default().session(),
         fixed_local: &Default::default(),

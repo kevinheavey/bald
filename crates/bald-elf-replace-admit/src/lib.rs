@@ -5,6 +5,7 @@
 //! `.text` section gets a slot to grow in, which is all the in-place patch
 //! can do for an edit that changes a function's size.
 
+pub mod interior;
 mod reach;
 pub mod warnings;
 

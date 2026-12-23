@@ -25,6 +25,7 @@ bald-elf-replace-symtab.workspace = true
 bald-elf-replace-dynsym.workspace = true
 bald-elf-replace-headers.workspace = true
 bald-elf-types.workspace = true
+bald-elf-reloc-names.workspace = true
 bald-elf-replace-elf.workspace = true
 bald-elf-replace-debug.workspace = true
 bald-elf-replace-object.workspace = true

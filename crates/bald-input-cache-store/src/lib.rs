@@ -465,7 +465,7 @@ fn try_persist(
         .and_then(|l| bald_input_cache_refresh::Members::new(l, path, (eff_args, eff_rename_args)));
     let member = |r: &Record<'_>| r.path.ends_with(')') && !r.data.starts_with(b"!<");
     let unchanged = members.as_ref().map(|m| m.unchanged_archives(&notes)).unwrap_or_default();
-    let size_relocations = AtomicBool::new(false);
+    let size_relocations = AtomicBool::new(output_metadata.interior_references());
     let threads = bald_execution::parallelism().min(16);
     let prepared = parallel_map(
         threads,

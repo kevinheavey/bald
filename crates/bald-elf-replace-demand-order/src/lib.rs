@@ -29,12 +29,12 @@ type Key = (u32, u64, u64);
 
 /// Whether a section's entries are in the order their objects were loaded
 /// in: initializer arrays and their older kinds, and allocated sections
-/// named by an identifier.
+/// the program names itself.
 fn by_place(name: &[u8], section: &bald_elf_replace_elf::Section) -> bool {
-    let identifier = bald_elf_types::is_c_identifier(name);
+    let named = bald_elf_types::is_c_identifier(name) || bald_elf_replace_elf::custom::is_custom(name, section.flags);
     let array = matches!(section.kind, SHT_INIT_ARRAY | SHT_FINI_ARRAY | SHT_PREINIT_ARRAY)
         || [&b".ctors"[..], b".dtors", b".init", b".fini"].iter().any(|prefix| name.starts_with(prefix));
-    section.size != 0 && (array || identifier && section.flags & SHF_ALLOC != 0)
+    section.size != 0 && (array || named && section.flags & SHF_ALLOC != 0)
 }
 
 /// Extents of the image's ordered sections, using `coordinate` for their starts.

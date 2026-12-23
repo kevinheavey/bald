@@ -1,5 +1,7 @@
 use bald_elf_types::Arch;
 
+pub mod interior;
+
 /// `rtype`'s name on `arch`. Targets reuse the same numbers for unrelated
 /// relocations, so naming one with another target's table misleads.
 pub fn rtype_name(arch: Arch, rtype: u32) -> String {

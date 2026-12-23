@@ -156,6 +156,8 @@ pub struct CacheHeader {
     pub build_id_kind: u8,
     pub incremental: bool,
     pub recent_relink: bool,
+    /// Some input has a SIZE relocation, or refers to a function other than
+    /// by its entry: moved or resized definitions take their readers along.
     pub size_relocations: bool,
 }
 

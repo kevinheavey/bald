@@ -721,6 +721,12 @@ pub fn record_text_slots(cache: CacheRecorder<'_>) {
         session.recording.output.record_text_slots();
     }
 }
+/// Some input refers to a function other than by its entry.
+pub fn record_interior_references(cache: CacheRecorder<'_>) {
+    if let Some(session) = cache.0 {
+        session.recording.output.record_interior_references();
+    }
+}
 /// The output symtab's file offset for st_size drift repairs.
 pub fn record_symtab_base(cache: CacheRecorder<'_>, off: u64) {
     if let Some(session) = cache.0

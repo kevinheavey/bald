@@ -24,6 +24,8 @@ pub struct Target {
     pub import: Option<u32>,
     /// An undefined weak reference: zero, and never relaxed.
     pub weak_undefined: bool,
+    /// A function some object defines, which may move behind a jump.
+    pub function: bool,
     /// A defined name whose GOT loads may become direct references.
     pub relaxable: bool,
     /// Its selected definition is hidden/internal or was localized in the image.

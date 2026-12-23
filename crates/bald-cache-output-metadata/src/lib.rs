@@ -16,6 +16,7 @@ pub struct OutputMetadataSnapshot {
     build_id: Option<BuildIdRecord>,
     symbol_tables: OutputSymbolTables,
     text_slots: bool,
+    interior_references: bool,
 }
 
 impl OutputMetadataSnapshot {
@@ -30,6 +31,11 @@ impl OutputMetadataSnapshot {
     /// Whether the link gave each `.text` section an `--incremental` slot.
     pub fn text_slots(self) -> bool {
         self.text_slots
+    }
+
+    /// Whether some input refers to a function other than by its entry.
+    pub fn interior_references(self) -> bool {
+        self.interior_references
     }
 }
 
@@ -88,6 +94,12 @@ impl OutputMetadata {
     /// takes the image to have none and keeps every section's size.
     pub fn record_text_slots(&self) {
         self.state.with(|state| state.text_slots = true);
+    }
+
+    /// Some input refers to a function other than by its entry: a jump left
+    /// where the function was does not serve that reference.
+    pub fn record_interior_references(&self) {
+        self.state.with(|state| state.interior_references = true);
     }
 
     pub fn snapshot(&self) -> OutputMetadataSnapshot {

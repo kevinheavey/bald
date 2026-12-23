@@ -23,7 +23,8 @@ pub struct Options<'a> {
     pub hidden_call_targets: &'a bald_elf_replace_state::calls::Session,
     pub gc: bool,
     pub relax: bool,
-    /// The full link recorded possible x86-64 SIZE observers.
+    /// Some input reads a symbol's size, or refers to a function other than
+    /// by its entry.
     pub size_relocations: bool,
     pub lld: bool,
     /// `--discard-all`: `.symtab` lists no input's locals.
@@ -268,6 +269,7 @@ pub fn patch(
         recorded_order: &|k| recorded_order.get(k.0).copied().flatten(),
         template: options.template.map(|order| changed.iter().map(|c| order.get(&c.key).copied()).collect()),
         library_bound: options.library_bound,
+        interior: options.size_relocations,
     };
     let keys = || changed.iter().map(|c| c.key.as_str());
     let mut plan = replan.take_or(keys(), options.shared, &planning.imports, &mut areas, |areas| {

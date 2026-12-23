@@ -659,6 +659,11 @@ fn write_inner(
     let record = |par: &bald_par::Par| {
         if layout.image.incremental.uses_slots() {
             cache::record_text_slots(cache);
+        } else if layout.image.incremental.enabled()
+            && cache.is_enabled()
+            && bald_elf_replace_admit::interior::referenced(par, layout.target.arch, files, resolution)
+        {
+            cache::record_interior_references(cache);
         }
         if !(cache.is_enabled() && !strip) {
             return;
