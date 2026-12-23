@@ -443,6 +443,9 @@ FrameRelocStart	eh-frame-runs	src/relocs.rs	.wrapping_sub(start) < size	.wrappin
 FrameRelocEnd	eh-frame-runs	src/relocs.rs	.wrapping_sub(start) < size	.wrapping_sub(start) <= size	some 2	some 3	FrameRelocs	shares_exact
 FrameRelocLeft	eh-frame-runs	src/relocs.rs	let mut low = end as u64;	let mut low = end as u64 / 4;	some false	some true	FrameRelocs	shares_exact
 FrameRelocOrder	eh-frame-runs	src/relocs.rs	low = offset;	low = end as u64;	some false	some true	FrameRelocs	in_order_passes
+FrameCursorBack	eh-frame-runs	src/relocs.rs	Some(previous) if previous < start	Some(previous) if previous != start	some (0, 1)	some (3, 3)	FrameCursor	take_exact
+FrameCursorSearch	eh-frame-runs	src/relocs.rs	low = middle + 1;	low = high;	some (2, 3)	some (3, 3)	FrameCursor	take_exact
+FrameCursorEnd	eh-frame-runs	src/relocs.rs	rows.offset(next) < end	rows.offset(next) <= end	some (0, 0)	some (0, 1)	FrameCursor	take_exact
 FrameCieOwner	eh-frame-runs	src/cies.rs	pos as u64 + 4;	pos as u64 + 8;	some 24	some 28	FrameCies	owner_exact
 FrameCieLast	eh-frame-runs	src/cies.rs	self.last = Some((offset, cie));	self.last = self.first;	some 2	none	FrameCies	add_knows
 FrameCieTable	eh-frame-runs	src/cies.rs	table.find(offset)	table.find(offset / 2)	some 3	none	FrameCies	find_exact

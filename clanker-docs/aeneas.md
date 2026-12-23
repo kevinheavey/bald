@@ -1310,6 +1310,9 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   if the check passes, each record has all relocations inside it and no other, also if the table is out of order. By
   `in_order_passes`, a table in order passes. It assumes that the walk visits adjacent records from offset 0
   (`Walk`), not derived from `parse_records`, and that `RelocOffsets` gives the offsets of the table.
+- [FrameCursor](../verification/aeneas/FrameCursor.lean) proves the same of `Cursor::take`, by which `Renderer` in
+  `bald-output-apply-eh` chooses the relocations that it applies to a record, whatever records it wrote before. The
+  table must be in order; `Renderer` sorts those that `parse_records` found out of order.
 - [FrameCies](../verification/aeneas/FrameCies.lean) checks how `parse_records` finds the CIE of an FDE. By
   `owner_exact` and `find_exact`, it is the one at the offset that the FDE's pointer means, also through the shortcut
   for the first and last CIE. This takes the hash map to have each CIE at its own offset. By `keeps_owner`, an FDE

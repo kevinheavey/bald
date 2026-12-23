@@ -66,6 +66,18 @@ def FrameRelocEnd := taken [8#u64,16#u64,24#u64]
 def FrameRelocLeft := remain [4#u64,16#u64]
 def FrameRelocOrder := remain [16#u64,8#u64]
 
+/-- The rows of the second of two records. -/
+def second (a b c d : Std.U64) : Option (Nat × Nat) :=
+  match (do
+    let (_,k) ← relocs.Cursor.take rows ⟨0#usize,none⟩ [8#u64,32#u64,40#u64] a b
+    relocs.Cursor.take rows k [8#u64,32#u64,40#u64] c d).match with
+  | .ok ((i,j),_) => some (i.val,j.val)
+  | _ => none
+
+def FrameCursorBack := second 24#u64 64#u64 0#u64 24#u64
+def FrameCursorSearch := second 0#u64 8#u64 36#u64 64#u64
+def FrameCursorEnd := second 0#u64 0#u64 0#u64 8#u64
+
 /-- A table of CIEs from a list. -/
 def cies_ : cies.Table (List (Std.U32 × Nat)) Nat where
   find t o := ok ((t.find? (·.1 = o)).map (·.2))

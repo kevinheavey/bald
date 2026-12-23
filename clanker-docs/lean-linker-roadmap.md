@@ -1047,10 +1047,11 @@ that threads write are separate, and [FrameFill](../verification/aeneas/FrameFil
 its records and gaps. [FrameTouches](../verification/aeneas/FrameTouches.lean) derives `touches` from the slices that
 the writer cuts. [FrameRelocs](../verification/aeneas/FrameRelocs.lean) proves that each input record gets the
 relocations inside it, or that the table is sorted first, and [FrameCies](../verification/aeneas/FrameCies.lean) that
-each FDE keeps its CIE. Left: show that the loads of the plan hold both sections and that the displacements reach, prove
-the rest of the claim (`sizes` and `complete`), and replace the assumptions with proofs, starting with `Renderer` and
-`parse_records`. Bald only rewrites absolute encodings (`bald-eh-frame-rewrite`) in position-independent output, so
-static links don't need that crate.
+each FDE keeps its CIE. [FrameCursor](../verification/aeneas/FrameCursor.lean) proves that `Renderer` applies the
+relocations inside each record. Left: show that the loads of the plan hold both sections and that the displacements
+reach, prove the rest of the claim (`sizes` and `complete`), and replace the assumptions with proofs, starting with
+`Renderer` and `parse_records`. Bald only rewrites absolute encodings (`bald-eh-frame-rewrite`) in position-independent
+output, so static links don't need that crate.
 
 ### Parts of an incremental link
 
