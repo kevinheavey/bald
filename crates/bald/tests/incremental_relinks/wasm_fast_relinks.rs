@@ -1322,6 +1322,36 @@ fn re_places_check_units_against_the_feature_list() {
     assert!(String::from_utf8_lossy(&relinked.stderr).contains("sign-ext"));
 }
 
+/// A unit that no longer defines the entry goes to a full link, which
+/// rejects it: a re-place would leave the old entry exported.
+#[test]
+fn re_places_leave_a_lost_entry_to_a_full_link() {
+    let Some(t) = Relink::with_clang(&[]) else { return };
+    let object = t.path("a.rcgu.o");
+    let link = || {
+        Command::new(bald_test_support_base::bald_executable())
+            .args(["-flavor", "wasm", "--stats", "--incremental", "--entry=begin", "-o"])
+            .args([&t.path("out.wasm"), &object])
+            .env("BALD_CACHE", t.path("out.wasm.cache"))
+            .output()
+            .unwrap()
+    };
+    let unit = |entry: &str, k: i32| {
+        let source = format!(
+            "__attribute__((noinline)) int run(int x) {{ return x * 3 + {k}; }}\n\
+             volatile int seen;\nvoid {entry}(void) {{ seen = run({k}); }}\n"
+        );
+        t.compile("a.rcgu.c", &source, &["-O1"]);
+    };
+    unit("begin", 1);
+    assert_eq!(verdict(&link()), Verdict::Full);
+    unit("began", 1);
+    let relinked = link();
+    let stderr = String::from_utf8_lossy(&relinked.stderr);
+    assert!(!relinked.status.success(), "{stderr}");
+    assert!(stderr.contains("entry symbol not defined"), "{stderr}");
+}
+
 /// Relinks `main.rcgu.c` and `a.rcgu.c` from `a1` to `a2`; however the
 /// relink goes, `run()` must agree with a scratch link's.
 fn relinks_unit(flags: &[&str], main: &str, a1: &str, a2: &str) -> Option<Relink> {
