@@ -8,6 +8,8 @@ use bald_pe_section_gc::gc;
 use bald_pe_write_types::InputSectionRef;
 use rayon::prelude::*;
 
+mod weak;
+
 /// The section of the function that an unwind row starts at.
 ///
 /// MSVC gives a `catch` block a section of its own, but associates that
@@ -31,6 +33,7 @@ pub fn resolve<'a>(
     candidates: &mut Candidates<'a>,
     phase: &mut dyn FnMut(&str),
     command_absolute_values: &[u64],
+    imports: &[bald_coff_archive::ShortImport],
 ) -> Vec<Target<'a>> {
     let Candidates { ids, nodes, classes, .. } = candidates;
     let mut sizes = vec![0u32; nodes.len()];
@@ -213,6 +216,7 @@ pub fn resolve<'a>(
             }
         });
     };
+    weak::follow(par, objects, &definitions, imports, &mut targets);
     drop(definitions);
     phase("pe-icf-relocations");
 

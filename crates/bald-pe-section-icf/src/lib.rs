@@ -8,6 +8,7 @@ pub struct IcfOptions<'a> {
     /// Parsed exports with targets resolved to COFF spellings.
     pub exports: &'a [bald_pe_export_request::ExportRequest],
     pub export_all: bool,
+    pub imports: &'a [bald_coff_archive::ShortImport],
     pub filter: bald_pe_auto_export::filter::AutoExportFilter<'a>,
 }
 
@@ -20,6 +21,11 @@ impl IcfOptions<'_> {
         policy.extend_from_slice(&(self.command_absolute_values.len() as u64).to_le_bytes());
         for value in self.command_absolute_values {
             policy.extend_from_slice(&value.to_le_bytes());
+        }
+        // Only imported C++ names decide what a reference means to ICF.
+        for import in self.imports.iter().filter(|import| import.name.starts_with(b"?")) {
+            policy.extend_from_slice(&import.name);
+            policy.push(0);
         }
         policy
     }

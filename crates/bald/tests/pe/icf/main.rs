@@ -348,6 +348,59 @@ unwind_{name}: .byte 0x19, 4, 1, 0, 4, 0x42, 0, 0
     }
 }
 
+/// MSVC's vtables name the destructor `??_E`, a weak alias of `??_G`, so the
+/// destructors of two alike classes fold only if ICF looks behind that alias.
+/// Found by comparing Bald's and LLD's links of LLD itself.
+#[test]
+fn icf_follows_weak_destructor_aliases() {
+    let Some(t) = available().then(P::new) else { return };
+    let mut source = String::new();
+    for (class, value) in [("A", 1), ("B", 1), ("C", 2)] {
+        source += &comdat(
+            &format!("\"??_G{class}\""),
+            &format!("leaq \"??_7{class}\"(%rip), %rax\nmovl ${value}, %edx\nretq"),
+        );
+        source += &format!(
+            r#".section .rdata,"dr",discard,"??_7{class}"
+.globl "??_7{class}"
+"??_7{class}": .quad "??_E{class}"
+.weak "??_E{class}"
+.set "??_E{class}", "??_G{class}"
+"#
+        );
+    }
+    // Objects disagree about these names, or define them.
+    for (name, target) in [("direct_a", "??_GA"), ("direct_c", "??_GC"), ("split", "?split"), ("strong", "?strong")] {
+        source += &comdat(name, &format!("leaq \"{target}\"(%rip), %rax\nretq"));
+    }
+    source += ".weak \"?split\"\n.set \"?split\", \"??_GA\"\n.weak \"?strong\"\n.set \"?strong\", \"??_GA\"\n";
+    let classes = t.cc("classes.s", &source);
+    let other = t.cc(
+        "other.s",
+        ".weak \"?split\"\n.set \"?split\", \"??_GC\"\n.text\n.globl \"?strong\"\n\"?strong\": movl $9, %eax\nretq\n",
+    );
+    let start = entry(&t);
+    let names = ["??_GA", "??_GB", "??_GC", "??_7A", "??_7B", "??_7C", "direct_a", "direct_c", "split", "strong"];
+    for optimization in ["/OPT:REF,ICF", "/OPT:NOREF,ICF"] {
+        link(&t, "weak.exe", &[&start, &classes, &other], &[optimization, "/FORCE:MULTIPLE"], &names);
+        let image = t.path("weak.exe");
+        let symbols = exports(&image);
+        assert_eq!(symbols["??_GA"], symbols["??_GB"]);
+        assert_eq!(symbols["??_7A"], symbols["??_7B"]);
+        assert_ne!(symbols["??_GA"], symbols["??_GC"]);
+        assert_ne!(symbols["??_7A"], symbols["??_7C"]);
+        let target = |name: &str| {
+            let at = symbols[name];
+            (at as i64 + 7 + i64::from(Le::get_at::<i32>(&read_at_rva(&image, at, 7), 3))) as u64
+        };
+        assert_eq!(target("direct_a"), symbols["??_GA"]);
+        assert_eq!(target("direct_c"), symbols["??_GC"]);
+        // The first alias wins, as with LINK.
+        assert_eq!(target("split"), symbols["??_GA"]);
+        assert_movl_eax(&image, target("strong"), 9);
+    }
+}
+
 #[test]
 fn folded_clang_and_msvc_functions_keep_debug_aliases_and_execute() {
     bald_test_support_host_tools::skip_unless!(available() && has("llvm-pdbutil"));
