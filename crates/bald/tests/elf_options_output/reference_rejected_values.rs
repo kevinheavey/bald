@@ -2,6 +2,7 @@
 //! Option values GNU ld 2.44 or ld.lld 23 refuses or warns about, which a
 //! link must not take in silence.
 use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_drivers::llvm_mc_relative;
 
 const START: &str = ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n";
 
@@ -71,10 +72,56 @@ fn lld_refuses_bare_z_keys() {
 }
 
 #[test]
+fn gnu_warns_about_unaligned_built_in_segment_addresses() {
+    let Some(t) = start() else { return };
+    for (option, segment) in [("-Tldata-segment=3", "ldata"), ("-Trodata-segment=0x1100", "rodata")] {
+        let message = format!("address of `{segment}-segment' isn't multiple of maximum page size");
+        warns(&t, "ld.bfd", &["-shared", option], &message);
+        quiet(&t, "ld.bfd", &["-r", option]);
+    }
+    quiet(&t, "ld.bfd", &["-shared", "-Tldata-segment=0x800000"]);
+    quiet(&t, "ld.bfd", &["-shared", "-z", "noseparate-code", "-Trodata-segment=0x1100"]);
+}
+
+#[test]
 fn gnu_stub_group_sizes_are_numbers() {
     let Some(t) = start() else { return };
     for options in [&["--stub-group-size=x"][..], &["--stub-group-size=5x"], &["--stub-group-size", "x"]] {
         fails(&t, "ld.bfd", options, "invalid number");
     }
     quiet(&t, "ld.bfd", &["--stub-group-size=-0x1000"]);
+}
+
+#[test]
+fn gnu_raw_images_take_no_shared_library() {
+    let Some(mut t) = start() else { return };
+    let library = t.path("libf.so");
+    t.link_ok(&["-shared", "-o", library.to_str().unwrap()]);
+    t.objects.push(library);
+    for format in ["binary", "srec", "ihex"] {
+        fails(&t, "ld.bfd", &["--oformat", format], "libf.so: ");
+    }
+    quiet(&t, "ld.bfd", &[]);
+}
+
+#[test]
+fn aarch64_options_that_do_not_apply_are_reported() {
+    let Some(mut t) = TestDir::with_tools(&["llvm-mc"]) else { return };
+    let dir = t.path("x").parent().unwrap().to_owned();
+    let object = llvm_mc_relative(&dir, "aarch64-linux-gnu", &[], "a.s", ".globl _start\n_start: ret\n");
+    t.objects.push(dir.join(object));
+    warns(&t, "ld.bfd", &["-z", "retpolineplt"], "-z retpolineplt ignored");
+    let conflict = "--execute-only and --no-rosegment cannot be used together";
+    fails(&t, "ld.lld", &["--execute-only", "--no-rosegment"], conflict);
+}
+
+#[test]
+fn gnu_import_libraries_need_an_entry_function() {
+    let Some(mut t) = TestDir::with_tools(&["llvm-mc"]) else { return };
+    let dir = t.path("x").parent().unwrap().to_owned();
+    let object = llvm_mc_relative(&dir, "thumbv8m.main-none-eabi", &[], "a.s", ".globl _start\n_start: bx lr\n");
+    t.objects.push(dir.join(object));
+    let library = format!("--out-implib={}", t.path("lib.o").display());
+    fails(&t, "ld.bfd", &["--cmse-implib", &library], "no symbol found for import library");
+    assert!(link(&t, "ld.lld", &["--cmse-implib", &library]).0);
 }

@@ -24,6 +24,12 @@ pub fn import_library(
             _ => bald_elf_types::STB_GLOBAL,
         },
     )?;
+    if veneers.is_empty()
+        && !args.elf.linking.ld_lld
+        && let Some(path) = &args.elf.linking.out_implib
+    {
+        anyhow::bail!("{}: no symbol found for import library", path.display());
+    }
     let linked = bald_arm_cmse::Linked {
         veneers,
         section: (layout.sections.outsecs.iter())

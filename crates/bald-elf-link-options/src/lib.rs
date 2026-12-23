@@ -211,7 +211,7 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
             if rela { "REL" } else { "RELA" },
         )));
     }
-    bald_elf_target_defaults::check_apply_dynamic_relocs(args, arch)?;
+    bald_elf_target_defaults::check_combinations(args, arch, dsos, diagnostics)?;
     let recover = args.elf.linking.noinhibit_exec;
     let silent = !args.elf.linking.ld_lld && args.elf.linking.z_flags.no_warn_mismatch;
     if !args.elf.linking.z_flags.no_warn_mismatch {

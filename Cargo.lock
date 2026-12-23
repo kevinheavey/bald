@@ -5258,6 +5258,7 @@ dependencies = [
  "bald-elf-types",
  "bald-error",
  "bald-input-types",
+ "bald-layout-control",
  "bald-layout-dyn-demand",
  "bald-test-support-par",
 ]
