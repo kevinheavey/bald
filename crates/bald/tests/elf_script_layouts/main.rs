@@ -100,6 +100,7 @@ mod script_reductions;
 mod script_regions_orphans_phdrs_and_lmas;
 mod script_symbol_types;
 mod script_symbol_values;
+mod script_unwind_table_beside_data;
 mod script_walker_repair_sweep;
 mod scripts_with_dynamic_outputs;
 mod sdk_bootloader_kernel_scripts;
