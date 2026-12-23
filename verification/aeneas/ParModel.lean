@@ -580,7 +580,7 @@ def try_for_each.default {Self F R Item : Type} (inst : rayon.iter.ParallelItera
   ok ((failed[i.par.pick failed.length]? <|> failed.head?).getD (stops.from_output ()))
 
 /-- `for_each` gives a closure that writes its items back to the iterator. -/
-class ForEach (Closure Self F Item : Type) (Out : outParam Type) where
+class ForEach (Closure Self : Type) (F : outParam Type) (Item : Type) (Out : outParam Type) where
   run : Closure → rayon.iter.ParallelIterator Self Item → Self → F → Result Out
 
 instance {Self F Item : Type} : ForEach (core.ops.function.Fn F Item Unit) Self F Item Unit where

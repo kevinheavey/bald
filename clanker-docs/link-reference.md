@@ -131,6 +131,10 @@ The first version asked for more, and Bald, GNU ld and LLD all broke it:
   sections (`Crowded`). It also refuses uses past the end of a mergeable section and
   merged strings next to gigabytes of other data. LLD refuses writable ones and
   strings without a terminator, too (`Unmergeable`).
+* The reference ignores faults in tables that it does not need, and Bald refuses them
+  ([Damaged](../verification/LinkReferenceEquivalence.lean), with one reason for each case in
+  [Malformed](../verification/LinkReferenceMalformed.lean)). Examples are a table of names that does not
+  start and end with a zero byte, two relocation tables for one section, or a slim LTO object of GCC.
 * With `--gc-sections`, GNU ld and Bald also keep what the relocations of an unloaded
   note or `SHF_GNU_RETAIN` section refer to, `_init` and `_fini`, and the names under `KEEP` in GNU ld's script,
   such as `.jcr`. The reference drops these unless something else needs them, so it links a
@@ -209,7 +213,7 @@ other linkers check the same property on each input.
 into one claim for each stage of a static x86-64 link. `Stages` has a function for
 each stage and `Stages.link` runs them in order. [join](../verification/aeneas/BaldJoin.lean)
 proves that the link is `Equivalent` if every claim holds and no two names in
-its inputs share a length and a hash (`Clear`). Bald compares the 64-bit hash of a name, with
+its inputs share a length and a hash (`Clear`, which also asks that every object is `Unmarked`). Bald compares the 64-bit hash of a name, with
 random keys for each link, and never the name itself. Streams
 [79 to 90](lean-linker-roadmap.md#stages-of-a-fresh-link) prove the claims.
 
@@ -338,27 +342,28 @@ Aeneas rejects the first three, and the version that [stream 75](lean-linker-roa
 They need rewrites in Bald: loops that carry an index and not a borrowed item, and small functions in place
 of closures and of iterators that hold closures.
 
-### Reading relocation tables
+### Reading objects
 
-`Reads.relocations` is open. `parse_impl` in `bald-input-relocations` is one loop that stores
-borrowed tables, which Aeneas rejects at every version tried.
+What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-catalog). The rest of `ParseClaim`:
 
-* Branch `lean/stream-79-relocations` splits it into functions that translate with `lean-fixes`
-  commit `d4d10135`, but not with the pin. Do not merge it as it is: it collects tables into a
-  growing `Vec`, and an object with 200 small functions took three times the instructions of the old pass.
-* Instead let the arena fill a slice: a `LinkStorage` method that takes the number of tables and a
-  closure `|n| read_table(..)`, and keeps the unsafe code. That form translates at the same commit.
-  Return the few lazy tables apart from the others, so that each record stays small.
-* What each table holds is proved for CREL ([rows](../verification/aeneas/CrelRows.lean) and
-  [compact rows](../verification/aeneas/CrelCompact.lean)). RELA rows are a cast, like the symbol
-  table. A CREL table without addends still needs `decoded::addends` against `implicitWord`.
-* Bald marks the images that it converts from ELF32 or big-endian input in two padding bytes of `e_ident`,
-  and reads the tables of such an image differently. A native file with these bytes set would be misread,
-  but no reader requires them to be zero. The proof needs that condition.
-
-`ParseClaim.complete` is open too, and false as it stands. The reference accepts objects that
-Bald refuses, for example with a string table that does not start and end with a zero byte.
-It needs an exception for such files, like `Unmergeable`.
+* `relocations` is open. `parse_impl` in `bald-input-relocations` has a form that Aeneas translates at `lean-fixes` commit
+  `d4d10135`, but not at the pin, which refuses closures that return borrows. The arena fills the table of tables
+  (`LinkStorage::try_fill`), and `lazy_tables` finds the tables again that a consumer decodes later. What each table holds is proved for CREL
+  ([rows](../verification/aeneas/CrelRows.lean) and [compact rows](../verification/aeneas/CrelCompact.lean)).
+  RELA rows are a cast, like the symbol table. A CREL table without addends still needs `decoded::addends`
+  against `implicitWord`.
+* `indexed`: the rows of the global names [are proved](../verification/aeneas/ParseIndexed.lean) for a file without a relink cache or an
+  archive scan before it. The [order of the groups in each shard](../verification/aeneas/GroupShards.lean) is proved too.
+  `read_group` in `bald-input-parse-groups` is next: it translates with the pin. `comdat_tables` calls it from a closure
+  and waits for the newer Aeneas. The rows of a cache or an archive scan come from `hash_globals` as well, but
+  that they belong to the same names is not proved.
+* `origin` holds by the definition of the stage. The parser returns an empty origin, and its callers store the
+  rank and the order of loading that `extract` gives.
+* `complete` allows a file to be malformed. That `object_file` succeeds on every other object is not proved.
+  The theorems so far start from a run that succeeded.
+* `Unmarked`: Bald marks the images that it converts from ELF32 or big-endian input in two padding bytes of
+  `e_ident`. It would misread the tables of a native file with these bytes set, but no reader requires them
+  to be zero. `Stages.Clear` excludes such files.
 
 ### Relocated contents
 

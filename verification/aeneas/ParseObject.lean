@@ -1,4 +1,4 @@
-import ParseSymbols
+import ParseNames
 
 /-! The whole parser: what object_file returns about the sections, symbols
 and names of an x86-64 object. -/
@@ -39,7 +39,8 @@ theorem object_ok (layouts : Layouts σ) {par storage options} {nm : Str} {d : S
     (sections : ∀ hs, HeadersOf d hs → OneExtra hs.sections.val ∧
       ∀ x ∈ hs.sections.val, x.sh_type.val = 2 ∨ x.sh_type.val = 18 → x.sh_size.val ≤ d.val.length)
     (h : object_file (σ := σ) par storage nm d options = ok (.Ok (some u))) :
-    ∃ hs scan t, ObjectOf d hs scan t u := by
+    ∃ hs scan t, ObjectOf d hs scan t u ∧
+      ∃ keys cache hs' key lookup, lookup_cache cache hs' t key = ok lookup ∧ Metas keys t lookup options.prehashed_globals u.gsym_meta := by
   unfold object_file at h
   peel h with b _b
   skip h with _b
@@ -96,12 +97,13 @@ theorem object_ok (layouts : Layouts σ) {par storage options} {nm : Str} {d : S
     pass h with dec e
     peel h with key _k
     peel h with cr _c
-    peel h with lookup _l
+    peel h with lookup found
     peel h with on _o
     peel h with lens _l
     peel h with cached _c
-    peel h with meta_ _m
+    peel h with meta_ named
     peel h with codes _v
+    peel h with sigs _s
     peel h with r _r
     pass h with ct e
     peel h with r _r
@@ -125,6 +127,6 @@ theorem object_ok (layouts : Layouts σ) {par storage options} {nm : Str} {d : S
     peel h with t2 _t
     peel h with s4 _s
     cases same h
-    exact ⟨hs,scan,t,headers,repaired,seen,headers.data ▸ tables,headers.data,rfl,rfl,rfl,rfl,rfl⟩
+    exact ⟨hs,scan,t,⟨headers,repaired,seen,headers.data ▸ tables,headers.data,rfl,rfl,rfl,rfl,rfl⟩,_,_,_,_,_,found,metas_ok named⟩
 
 end bald_input_parse

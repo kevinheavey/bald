@@ -381,6 +381,12 @@ The suite replaced 377 Kani harnesses:
   ([ParseSections](../verification/aeneas/ParseSections.lean)) and the symbol table
   ([ParseSymbols](../verification/aeneas/ParseSymbols.lean)). Relocations, COMDAT groups, section
   classes and hashes stay arbitrary. [What this assumes](lean-linker-roadmap.md#stream-10-rust-equivalence).
+- [GroupHashes](../verification/aeneas/GroupHashes.lean): the row of each global in `hash_globals` holds the length of its name
+  and the two hashes that `c_str_hash2` gives, also when threads share the work.
+  [ParseIndexed](../verification/aeneas/ParseIndexed.lean): these are the names that the reference reads, for a file that is parsed
+  without a relink cache or an archive scan before it.
+- [GroupShards](../verification/aeneas/GroupShards.lean): `by_shard` lists the section groups of each
+  shard in the order of the file.
 - [CrelRows](../verification/aeneas/CrelRows.lean): if `decode_into` accepts a CREL table, the
   reference decodes it to the same rows, for any table, and no symbol is above the maximum that
   it returns. The model of `MaybeUninit` fails on a slot that was not written.
