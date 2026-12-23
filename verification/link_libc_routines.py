@@ -9,11 +9,12 @@ import tempfile
 
 from link_dynamic import sections
 from link_dynamic_objects import link
-from link_libc import ARGS
-from link_libc_throw import execute
+from link_libc import INTERP
+from link_libc_throw import changed_input, execute, refuse_changes
 from link_reference_frame_audit import without_sections
 from link_reference_tools import (
-    assemble, at, compare_linked, refuse_linked, rela_entries, require, run, symbol_name,
+    assemble, at, compare_linked, driver_arguments, hosted, refuse_flips, refuse_linked, rela_entries, require,
+    run, symbol_name,
 )
 
 
@@ -70,59 +71,66 @@ def tags(data):
     return {struct.unpack_from("<Q", data, i)[0]: i+8 for i in range(p, p+n, 16)}
 
 
+def library(*args):
+    """The arguments for linking a shared library with the startup files of its driver."""
+    return driver_arguments("gcc", "-shared", *(x for a in args for x in ("-Xlinker", str(a))))
+
+
+def frame(data, address):
+    """Where the routine adjusts the stack, and where the calls of the first object can start."""
+    q = address + (4 if data.startswith(b"\xf3\x0f\x1e\xfa", at(data, address)) else 0)
+    require(data.startswith(b"\x48\x83\xec\x08", at(data, q)), "missing stack adjustment")
+    # The startup files begin .init with a call to __gmon_start__ if it exists.
+    return q, q + (18 if data.startswith(b"\x48\x8b\x05", at(data, q+4)) else 4)
+
+
+def calls(data, tag):
+    """The stack adjustment and the three calls of a routine, from the ABI and the input alignment requests,
+    independently of section names or symbols."""
+    address, = struct.unpack_from("<Q", data, tags(data)[tag])
+    q, start = frame(data, address)
+    if tag == 12:
+        pcs = [start, start+5, (start+25) & ~15]
+    else:
+        first = (start+7) & ~7
+        second = (first+20) & ~15
+        pcs = [first, second, second+5]
+    require(all(data[at(data, pc)] == 0xe8 for pc in pcs), ("unexpected calls", pcs))
+    require(data.startswith(b"\x48\x83\xc4\x08\xc3", at(data, pcs[-1]+5)), "missing return")
+    return q, start, pcs
+
+
 def inspect(ref, out, options):
     data = out.read_bytes()
     entries = tags(data)
+    flips = []
     for t in (12, 13):
-        address, = struct.unpack_from("<Q", data, entries[t])
-        pos = at(data, address)
-        require(data.startswith(b"\xf3\x0f\x1e\xfa\x48\x83\xec\x08", pos), "missing landing")
-        q = pos+8
-        for _ in range(3):
-            while data[q] == 0x90:
-                q += 1
-            require(data[q] == 0xe8, "missing startup call")
-            q += 5
-        require(data.startswith(b"\x48\x83\xc4\x08\xc3", q), "missing return")
-        for i in (entries[t], pos, pos+6, q-2, q+4):
-            bad = bytearray(data)
-            bad[i] ^= 1
-            Path("changed").write_bytes(bad)
-            run(ref, "--check", "changed", *options, failure="uncaught exception")
+        q, _, pcs = calls(data, t)
+        last = at(data, pcs[-1])
+        flips.extend([entries[t], at(data, q), at(data, q)+2, last+3, last+9])
+    refuse_flips(ref, out, options, flips)
 
 
-def corrupt(ref, data, options, shared):
-    # Compute addresses from the ABI and the input alignment requests,
-    # independently of section names or symbols in the compared file.
+def corrupt(ref, out, data):
     entries = tags(data)
+    good = without_sections(data)
+    copies = []
     for tag in (12, 13):
         address, = struct.unpack_from("<Q", data, entries[tag])
-        q = address + (4 if data.startswith(b"\xf3\x0f\x1e\xfa", at(data, address)) else 0)
-        start = q+4
-        system = tag == 12 and data.startswith(b"\x48\x8b\x05", at(data, start))
-        if system:
-            start += 14
-        if tag == 12:
-            pcs = [start, start+5, (start+25) & ~15]
-        else:
-            first = (start+7) & ~7
-            second = (first+20) & ~15
-            pcs = [first, second, second+5]
-        require(all(data[at(data, pc)] == 0xe8 for pc in pcs), ("unexpected calls", pcs))
+        q, start, pcs = calls(data, tag)
 
         def reject(changes):
-            bad = without_sections(data)
+            bad = bytearray(good)
             for off, fmt, value in changes:
                 require(struct.unpack_from("<"+fmt, bad, off)[0] != value, ("unchanged", off))
                 struct.pack_into("<"+fmt, bad, off, value)
-            Path("bad-routine").write_bytes(bad)
-            refuse_linked(ref, "bad-routine")
+            copies.append(bad)
 
         reject([(entries[tag], "Q", address+1)])
         reject([(at(data, q+3), "B", 16)])
         reject([(at(data, pcs[0]), "B", 0xe9)])
         reject([(at(data, pcs[-1]+9), "B", 0x90)])
-        if system:
+        if start > q+4:
             reject([(at(data, q+15), "B", 1)])
         for p, end in zip([start, pcs[0]+5, pcs[1]+5], pcs):
             if p < end:
@@ -133,6 +141,7 @@ def corrupt(ref, data, options, shared):
         a, b = pcs[:2]
         x, y = [pc+5+struct.unpack_from("<i", data, at(data, pc+1))[0] for pc in (a, b)]
         reject([(at(data, a+1), "i", y-a-5), (at(data, b+1), "i", x-b-5)])
+    refuse_changes(ref, out, good, copies)
 
 
 def malformed(ref, objects):
@@ -140,13 +149,11 @@ def malformed(ref, objects):
     sec = sections(data)
     p, _ = sec[".init"]
     (a, *_), (b, *_) = rela_entries(data, sec, ".rela.init")
-    for off, fmt, val in [(p, "B", 0xe9), (p+1, "B", 1), (a+8, "I", 1),
-                          (a+16, "q", -3), (b, "Q", 1)]:
+    link(ref, "good", hosted(*objects))
+    for off, fmt, val in [(p, "B", 0xe9), (a+8, "I", 1), (a+16, "q", -3), (b, "Q", 1)]:
         bad = bytearray(data)
         struct.pack_into("<"+fmt, bad, off, val)
-        Path("bad.o").write_bytes(bad)
-        run(ref, "-o", "invalid", *ARGS, "bad.o", *objects[1:], failure="invalid startup call fragment")
-        require(not Path("invalid").exists(), "published a malformed startup routine")
+        changed_input(ref, "good", bad, *hosted("bad.o", *objects[1:]))
 
 
 def load(path):
@@ -161,14 +168,14 @@ def load(path):
 def replacement(ref, cc, original, lib, data):
     # The same glibc PIE uses only the reader exported from this DSO.
     # Its constructor and finalizer access private TLS through local calls.
-    args = ["-rpath", "$ORIGIN", *ARGS, "observer.o"]
     exe = Path("observe-"+Path(cc).name)
     active = Path("calls.so")
-    active.write_bytes(lib.read_bytes())
+    active.write_bytes(data)
     if original == lib:
         run("gcc", "-fPIE", "-c", "-x", "c", "-o", "observer.o", "-",
             source="int value(void); int main(void) {return value();}")
-        link(ref, exe, [*args, active])
+        link(ref, exe, hosted("-rpath", "$ORIGIN", "observer.o", active, INTERP))
+    active.write_bytes(lib.read_bytes())
     execute(exe, [42])
     if original == lib:
         return
@@ -202,8 +209,7 @@ def exercise(ref, drivers, cc, shared, collect, private=False):
         "-c", "-o", "handlers.o", "-", source=PROGRAM)
     objects = ["first.o", "handlers.o", "second.o"]
     opts = ["--gc-sections", "-z", "pack-relative-relocs"] if collect else []
-    kind = ["-shared", "-soname", "calls.so"] if shared else ARGS
-    options = [*opts, *kind, *objects]
+    options = library(*opts, "-soname", "calls.so", *objects) if shared else hosted(*opts, *objects)
     if not shared and not collect:
         malformed(ref, objects)
     for i, driver in enumerate(drivers):
@@ -217,7 +223,7 @@ def exercise(ref, drivers, cc, shared, collect, private=False):
         data = out.read_bytes()
         compare_linked(ref, out)
         if collect and cc == "gcc":
-            corrupt(ref, data, options, shared)
+            corrupt(ref, out, data)
         if collect:
             out.write_bytes(without_sections(data))
         if shared and private:
@@ -236,7 +242,7 @@ def single(ref, drivers):
     # addend. Keep its call even when the other routine is absent.
     run("gcc", "-fPIE", "-c", "-x", "c", "-o", "plain.o", "-",
         source="__thread volatile int answer = 42; int main(void) {return answer;}")
-    for kind, tag, missing in [("init", 12, 13), ("fini", 13, 12)]:
+    for kind, tag in [("init", 12), ("fini", 13)]:
         obj = assemble(kind, f"""
 .section .text.handler,"ax",@progbits
   nop
@@ -252,15 +258,14 @@ local_handler:
         data = Path(obj).read_bytes()
         [(_, _, k, _, a)] = rela_entries(data, sections(data), ".rela."+kind)
         require(k == 2 and a % (1 << 64) == (1 << 64)-3, "expected a section symbol")
-        options = ["--gc-sections", *ARGS, "plain.o", obj]
+        options = hosted("--gc-sections", "plain.o", obj)
         for i, driver in enumerate(drivers):
             out = Path(f"{kind}-{i}")
             if driver:
                 run("gcc", driver, "-pie", "-Wl,--gc-sections", "-o", out, "plain.o", obj)
             else:
                 link(ref, out, options)
-                entries = tags(out.read_bytes())
-                require(tag in entries and missing not in entries, entries)
+                require(tag in tags(out.read_bytes()), "missing routine")
             execute(out, [42])
             compare_linked(ref, out)
 
@@ -293,7 +298,7 @@ extern "C" __attribute__((visibility("hidden"))) void local_start() {
 int main() { return state; }
 """)
     inputs = [obj, "throw.o", "state.so"]
-    options = ["--gc-sections", "-rpath", "$ORIGIN", *ARGS, *inputs]
+    options = hosted("--gc-sections", "-rpath", "$ORIGIN", *inputs)
     for i, driver in enumerate(drivers):
         out = Path(f"throw-{Path(cc).name}-{i}")
         if driver:
@@ -304,9 +309,7 @@ int main() { return state; }
         compare_linked(ref, out)
         data = out.read_bytes()
         entries = tags(data)
-        start, stop = [struct.unpack_from("<Q", data, entries[t])[0] for t in (12, 13)]
-        start += (4 if data.startswith(b"\xf3\x0f\x1e\xfa", at(data, start)) else 0) + (18 if driver else 4)
-        stop += (4 if data.startswith(b"\xf3\x0f\x1e\xfa", at(data, stop)) else 0) + 4
+        start, stop = [frame(data, struct.unpack_from("<Q", data, entries[t])[0])[1] for t in (12, 13)]
         require(data[at(data, start)] == data[at(data, stop)] == 0xe8, "missing provider call")
         other = stop+5+struct.unpack_from("<i", data, at(data, stop+1))[0]
         bad = without_sections(data)

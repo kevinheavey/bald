@@ -787,15 +787,11 @@ fn finish(
     }
     bald_pe_incr_symtab::apply(overlay, &state, headers, &objects, &layouts, &debug_bindings, &mut image)?;
     phase("pe-replace-tables");
-    if state.symtab_policy.first().is_some_and(|flags| flags & 1 != 0) {
-        state.symbol_shapes.resize(state.objects.len(), [0; 16]);
-    }
+    let (policy, shapes) = (&mut state.symtab_policy, &mut state.symbol_shapes);
+    bald_pe_incr_symbol_policy::refresh(policy, shapes, state.objects.len(), &objects, name_key)?;
     for ((index, object), layout) in objects.iter().zip(&layouts) {
         state.objects[*index].digest = bald_pe_write_plan::coff_content_digest(object);
         (state.objects[*index].discarded_comdats, state.objects[*index].contents_comdats) = layout.comdats;
-        if state.symtab_policy.first().is_some_and(|flags| flags & 1 != 0) {
-            state.symbol_shapes[*index] = bald_pe_incr_symbol_policy::symbol_shape(object);
-        }
     }
     let sections = bald_pe_incr_directories::relocs::changed_sections(headers, &image);
     let pdb = pdb

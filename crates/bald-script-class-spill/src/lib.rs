@@ -172,10 +172,10 @@ pub fn relink(
     sections: &mut [OutputSection],
     plans: &mut [ScriptSecPlan],
     placements: &mut [&mut [Placement]],
-) -> Option<Vec<LinkOrderTarget>> {
+) -> anyhow::Result<Option<Vec<LinkOrderTarget>>> {
     let inputs = bald_layout_bin_ordering::link_order_inputs(files);
     if inputs.is_empty() {
-        return None;
+        return Ok(None);
     }
     let mut rank = vec![usize::MAX; sections.len()];
     order.iter().enumerate().for_each(|(at, section)| rank[section.index()] = at);
@@ -183,7 +183,7 @@ pub fn relink(
     keyed.sort_unstable();
     let mut positions = vec![0; keyed.len()];
     keyed.iter().enumerate().for_each(|(position, &(_, _, i))| positions[i] = position as u64);
-    Some(bald_layout_bin_ordering::apply_link_order(
+    bald_layout_bin_ordering::apply_link_order(
         par,
         files,
         deletions,
@@ -192,5 +192,6 @@ pub fn relink(
         placements,
         (false, true, false),
         Some(&positions),
-    ))
+    )
+    .map(Some)
 }

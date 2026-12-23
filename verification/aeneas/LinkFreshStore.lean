@@ -77,7 +77,7 @@ theorem width (k : Kind) (ordinary : k ≠ .literal) :
     reloc_width (code k) ⦃ w => w.val = k.form.width ⦄ := by
   cases k <;> first
     | contradiction
-    | simp [reloc_width,LinkRepair.Extracted.code,Kind.form,Form.width]
+    | exact (Std.WP.spec_ok _).mpr (by decide +kernel)
 
 private theorem guardWidth {w : Std.Usize} {r : Std.U32}
     (found : reloc_width r = ok w) (small : w.val ≤ 8)

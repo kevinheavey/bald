@@ -300,8 +300,10 @@ pub fn rewrite(
         requirements.keep(&versions.as_chunks::<2>().0.iter().map(|v| u16::from_le_bytes(*v) & 0x7fff).collect());
     }
     if exports.lld && !versions.is_empty() {
-        // The versions a strong import has: the loader insists on those.
+        // The versions a strong import has, or a variable the image has a
+        // copy of: the loader insists on those.
         let bound = stay.iter().map(|&i| symbols[i]).chain(imported.iter().map(|&(symbol, _)| symbol));
+        let bound = bound.chain(entries.iter().map(|entry| entry.symbol));
         let strong = (bound.zip(versions.as_chunks::<2>().0))
             .filter(|(symbol, _)| symbol.binding() != bald_elf_types::STB_WEAK)
             .map(|(_, version)| u16::from_le_bytes(*version) & 0x7fff);

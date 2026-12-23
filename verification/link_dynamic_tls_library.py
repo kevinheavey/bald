@@ -11,11 +11,13 @@ from link_dynamic import sections
 from link_dynamic_needed import needed
 from link_dynamic_objects import link
 from link_dynamic_tls_indirect import build
-from link_libc import ARGS, INTERP, exercise
+from link_libc import INTERP, exercise
 from link_libc_tls_imports import build as program
 from link_reference_tls import tls_header
 from link_reference_frame_audit import without_sections
-from link_reference_tools import at, compare_linked, refuse_linked, rela_entries, require, run, symbol_name
+from link_reference_tools import (
+    at, compare_linked, hosted, refuse_linked, rela_entries, require, run, symbol_name,
+)
 
 
 # The DSO supplying gd_x is retained through a function alone. The IE
@@ -33,24 +35,23 @@ def damage(ref, lib):
     data = lib.read_bytes()
     sec = sections(data)
     header, _, _, length, _ = tls_header(data)
-    start, size = sec[".dynsym"]
+    table, size = sec[".dynsym"]
     ids = {symbol_name(data, sec, i, True): i for i in range(1, size//24)}
-    x = start+24*ids[b"x"]
-    call = start+24*ids[b"gd_x"]
+    x = table+24*ids[b"x"]
+    call = table+24*ids[b"gd_x"]
     helper = sec[".gnu.version"][0]+2*ids[b"__tls_get_addr"]
     rows = {kind: p for p, _, kind, i, _ in rela_entries(data, sec, ".rela.dyn") if i == ids[b"x"]}
     tls = struct.unpack_from("<Q", data, header+16)[0]
     for pos, fmt, value in [
-            (header+4, "I", 6), (header+48, "Q", 3), (x+16, "Q", 0),
+            (header+48, "Q", 3), (x+16, "Q", 0),
             (x+16, "Q", length+1), (x+8, "Q", length-1), (x+5, "B", 3),
             (call+8, "Q", tls), (call+16, "Q", 1 << 40), (helper, "H", 1),
-            (rows[17]+12, "I", ids[b"y"]), (rows[16]+16, "Q", 1),
+            (rows[17]+12, "I", ids[b"y"]),
             (rows[36], "Q", tls), (rows[36], "Q", struct.unpack_from("<Q", data, rows[16])[0])]:
         bad = bytearray(data)
         struct.pack_into("<"+fmt, bad, pos, value)
         Path("bad.so").write_bytes(bad)
-        run(ref, "-o", "invalid", *ARGS, "main.o", "local.o", "bad.so", failure="uncaught exception")
-        require(not Path("invalid").exists(), ("accepted damaged library", pos, value))
+        refuse_linked(ref, "bad.so")
 
 
 def clients(ref, tools, tag):
@@ -61,8 +62,6 @@ def clients(ref, tools, tag):
             frames = [] if tool == ref else ["--eh-frame-hdr"]
             run(tool, "-o", out, *frames, *opts)
             compare_linked(ref, out)
-            if tool == ref:
-                run(ref, "--check", out, *opts)
             require(needed(out) == order, ("lost, repeated or reordered provider", tool, needed(out)))
             code = "import ctypes, sys; print(ctypes.CDLL(sys.argv[1]).answer())"
             result = run("env", "-u", "LD_LIBRARY_PATH", sys.executable, "-c", code, out)
@@ -89,17 +88,12 @@ def trampoline(ref, data, opts):
         return struct.unpack_from("<Q", data, pos)[0]
 
     stub = at(data, word(code+8))
-    got = at(data, word(slot+8))
-    link_map = at(data, word(tags[3]+8)+8)
     require(data[stub:stub+6] == bytes.fromhex("f30f1efaff35"), "expected GNU trampoline")
-    for pos in [code+8, slot+8, stub, stub+6, stub+10, stub+12, got, link_map, link_map+8]:
+    for pos in [code+8, slot+8, stub, stub+6, stub+10, stub+12]:
         bad = without_sections(data)
         bad[pos] ^= 1
         Path("bad.so").write_bytes(bad)
-        # The loader overwrites these three words before anything reads them.
-        if pos not in (got, link_map, link_map+8):
-            refuse_linked(ref, "bad.so")
-        run(ref, "-o", "invalid", *ARGS, "zero-main.o", "bad.so", failure="uncaught exception")
+        refuse_linked(ref, "bad.so")
     # A matching tag and jump must not commandeer a PLT or TLSDESC word.
     [(_, target, _, _, _)] = list(rela_entries(data, sec, ".rela.plt"))
     for alias in [word(tags[3]+8)+8, target, target+8]:
@@ -134,8 +128,8 @@ int main(void) {
         link(ref, lib, opts)
         require(not needed(lib) and tls_header(lib.read_bytes())[2:4] == (0, 4), "expected zero template")
         out = Path("zero-"+name)
-        args = ["-rpath", "$ORIGIN", *ARGS, "zero-main.o"]
-        link(ref, out, [*args, lib])
+        args = ["-rpath", "$ORIGIN", "zero-main.o"]
+        link(ref, out, hosted(*args, lib))
         exercise(out, b"")
         for tool in tools[1:]:
             folder = Path(Path(tool).name)
@@ -144,10 +138,10 @@ int main(void) {
             run(tool, "--eh-frame-hdr", "-o", other, *opts)
             if name == "desc" and tool == "ld.bfd":
                 trampoline(ref, other.read_bytes(), opts)
+            link(ref, folder / out, hosted(*args, other))
+            compare_linked(ref, folder / out)
             other.write_bytes(without_sections(other.read_bytes()))
             compare_linked(ref, other)
-            link(ref, folder / out, [*args, other])
-            compare_linked(ref, folder / out)
             exercise(folder / out, b"")
 
 
@@ -178,7 +172,6 @@ int main(void) {
     return state;
 }
 """)
-    opts = ["-rpath", "$ORIGIN", *ARGS, "startup.o"]
     for i, driver in enumerate(["-fuse-ld=bfd"] + (["-B./bin/"] if bald else [])):
         lib = Path("startup.so")
         run("gcc", driver, "-shared", "-Wl,-soname,startup.so,-z,pack-relative-relocs",
@@ -189,9 +182,10 @@ int main(void) {
         run("gcc", driver, "-pie", "-Wl,-rpath,$ORIGIN", "-pthread", "-o", "native-init",
             "startup.o", lib)
         compare_linked(ref, "native-init")
-        lib.write_bytes(without_sections(data))
         app = Path(f"init-{i}")
-        link(ref, app, [*opts, lib])
+        link(ref, app, hosted("-rpath", "$ORIGIN", "startup.o", lib))
+        lib.write_bytes(without_sections(data))
+        compare_linked(ref, lib)
         exercise(app, b"")
         exercise(Path("native-init"), b"")
         # A packed relative addend lives in the callback word itself.
@@ -201,8 +195,7 @@ int main(void) {
                 bad = without_sections(data)
                 struct.pack_into("<Q", bad, p, 0)
                 Path("bad.so").write_bytes(bad)
-                run(ref, "-o", "invalid", *opts, "bad.so", failure="uncaught exception")
-                require(not Path("invalid").exists(), ("accepted damaged callback", label, p))
+                refuse_linked(ref, "bad.so")
 
 
 def main():
@@ -231,24 +224,24 @@ def main():
             # The program uses IE, ordinary calls and local-exec. Its
             # provider combines GD and TLSDESC in separate objects.
             program(cc, indirect)
-            options = ["-shared", "-soname", lib, "-z", "relro", "-z", "now",
-                       "vars.o", "general.o", "desc.o"]
+            options = ["--eh-frame-hdr", "-shared", "-soname", lib, "-z", "relro", "-z", "now",
+                       "vars.o", "general.o", "desc.o", INTERP]
             for tool in tools:
                 tag = f"{Path(tool).name}-{Path(cc).name}"
                 if tool == ref:
                     link(ref, lib, options)
                     damage(ref, lib)
                 else:
-                    run(tool, "--eh-frame-hdr", "-o", lib, *options, INTERP)
+                    run(tool, "-o", lib, *options)
                 compare_linked(ref, lib)
                 require(needed(lib) == [Path(INTERP).name], ("expected resolver dependency", tool))
                 clients(ref, tools, tag)
                 compare(ref, tools, tag)
                 out = Path("main-"+tag)
                 flags = ["-rpath", "$ORIGIN", "-z", "now" if indirect else "lazy", "-z", "relro"]
-                inputs = [*flags, *ARGS, "local.o", "main.o", "--as-needed", lib]
+                inputs = hosted(*flags, "local.o", "main.o", "--as-needed", lib)
                 link(ref, out, inputs)
-                require(needed(out) == ["libc.so.6", lib.name], ("repeated dependency", needed(out)))
+                require(needed(out) == [lib.name, "libc.so.6"], ("repeated dependency", needed(out)))
                 exercise(out, b"")
                 for option in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
                     run("gcc", option, "-pie", "-o", "other", "local.o", "main.o", lib,

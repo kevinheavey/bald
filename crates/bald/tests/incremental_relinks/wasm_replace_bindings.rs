@@ -637,6 +637,32 @@ fn a_member_takes_its_features_and_producers_away() {
     }
 }
 
+/// Two members use a feature that no unit does, and leave one after the
+/// other: the first, already gone, does not keep the feature for the second.
+#[test]
+fn members_that_leave_in_turn_take_their_shared_feature_away() {
+    if !tools() {
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    std::fs::create_dir(dir.join("scratch")).unwrap();
+    for (stem, name) in [("m", "M"), ("n", "N")] {
+        compile(dir, stem, &format!("__attribute__((target(\"simd128\"))) int {name}(void) {{ return 5; }}"));
+    }
+    assert!(Command::new("llvm-ar").current_dir(dir).args(["rcs", "lib.a", "m.o", "n.o"]).status().unwrap().success());
+    let args = ["--no-entry", "a.rcgu.o", "lib.a"];
+    for (value, placed) in [("M() + N()", false), ("N()", true), ("5", false)] {
+        compile(dir, "a.rcgu", &format!("int M(void), N(void); {VAL} {{ return {value}; }}"));
+        let relink = link(dir, "out.wasm", &args);
+        let log = String::from_utf8_lossy(&relink.stderr);
+        assert!(relink.status.success() && link(dir, "scratch/out.wasm", &args).status.success(), "{log}");
+        let has = |path: &str| custom_section(&std::fs::read(dir.join(path)).unwrap(), "target_features");
+        assert_eq!(has("out.wasm"), has("scratch/out.wasm"), "{value}: {log}");
+        assert_eq!(log.contains("replace-link"), placed, "{value}: {log}");
+    }
+}
+
 /// An edit can rebuild a member of an rlib and drop the last request for it
 /// at once: its exports and custom sections go with it.
 #[test]

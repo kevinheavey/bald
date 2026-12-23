@@ -6,9 +6,8 @@ from pathlib import Path
 import tempfile
 
 from link_dynamic_objects import link
-from link_libc import ARGS
 from link_libc_throw import compare, execute
-from link_reference_tools import require, run, unwind_linked
+from link_reference_tools import hosted, require, run, unwind_linked
 
 
 TYPES = """
@@ -160,7 +159,7 @@ def exercise(ref, bald, clang, opt, reverse):
         run(compiler, "-std=c++17", "-O"+opt, "-fPIC", "-ffunction-sections", "-fdata-sections",
             "-x", "c++", "-c", "-", "-o", obj, source=TYPES+source)
     out = Path(f"search-{opt}-{reverse}")
-    args = [*ARGS, *objects]
+    args = hosted(*objects)
     compare(ref, bald, out, args, objects, statuses)
     result = unwind_linked(ref, "other", *("--search="+name for name in SOURCES))
     inspect(result, expected)

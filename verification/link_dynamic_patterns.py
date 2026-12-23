@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 
 from link_dynamic_script import exports
-from link_reference_tools import assemble, require, run
+from link_reference_tools import assemble, compare_file, require, run
 
 
 NAMES = [
@@ -45,7 +45,7 @@ def compare(ref, bald, flavor):
             output = f"{flavor}-{i}-{k}.so"
             run(*cmd, "-o", output, *args)
             if k == 1:
-                run(*cmd, "--check", output, *args)
+                compare_file(ref, output, "--flavor", flavor, *args)
             found = exports(output)
             if k == 0:
                 expected = found

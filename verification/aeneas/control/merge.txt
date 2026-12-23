@@ -60,6 +60,7 @@ layout-bin-serial bin bald_layout_bin_serial::bin
 layout-bin-serial +append bald_layout_bin_serial::append
 layout-bin-serial assign bin_impl::{impl * for *::{closure*}<*>}::call_mut @|= place.text_group
 layout-bin-order +place bald_layout_bin_order::lay_out
+layout-bin-order +assignAll bald_layout_bin_order::assign
 layout-bin-order +geometry bald_layout_bin_order::input_geometry
 layout-bin-order +reserved input_geometry::{impl * for *::{closure}<*>}::call_once
 layout-bin-order +advance bald_layout_bin_order::slot_advance

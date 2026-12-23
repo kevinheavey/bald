@@ -41,7 +41,7 @@ def protected_counter(ref):
         args = ["-z", mode, "-shared", "-soname", path, caller, lib]
         link(ref, path, args)
         for cache in [True, False]:
-            trace(ref, path, args, cache=cache, failure="incomplete "+("eager" if mode == "now" else mode))
+            trace(ref, args, lib, cache=cache, failure="incomplete "+("eager" if mode == "now" else mode))
 
 
 def protected_jump(ref):
@@ -64,9 +64,9 @@ get: jmp alpha@PLT
     p, (_, addr, _, _, n) = relro(original)
     end = (site//4096+1)*4096
     require(addr+n <= site and site+8 < end, "expected a lazy slot on the next page")
-    args = ["-shared", "-soname", path, outer, lib, "--runtime", provider]
+    args = ["-shared", "-soname", path, "-rpath-link", ".", outer, lib]
     link(ref, path, args)
-    baseline = trace(ref, path, args)
+    baseline = trace(ref, args, lib, provider)
     require(len(baseline) == 1 and baseline[0][:2] == ("lazy", (1 << 32)+site), baseline)
 
     # Extend the range past the slot, then to the end of its page.
@@ -80,6 +80,6 @@ get: jmp alpha@PLT
         obj = ct.CDLL(str(sample.absolute()), mode=os.RTLD_LAZY)
         require(writable(bias(obj)+site) == (stop < end), (stop, site))
         if stop < end:
-            require(trace(ref, path, args) == baseline, "incomplete final page was sealed")
+            require(trace(ref, args, lib, provider) == baseline, "incomplete final page was sealed")
         else:
-            trace(ref, path, args, failure="protected lazy slot")
+            trace(ref, args, lib, provider, failure="protected lazy slot")

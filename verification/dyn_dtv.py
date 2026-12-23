@@ -15,20 +15,23 @@ from threading import Barrier
 from dyn_native import sections
 from dyn_tls import ACCESS, PROVIDER, THREADS
 from lean_replay import lean_command
+from link_reference_tools import compare_file
 
 ROUNDS = 3
 PAD = 8192
 
 
+def arguments(work, name, deps):
+    return ["-z", "now", "--hash-style=both", "-shared", "-soname", name, work / (name + ".o"), *deps]
+
+
 def build(linker, work, reference=False):
     def link(source, name, deps=()):
-        obj = work / (name + ".o")
-        subprocess.run(["as", "--64", "-o", obj], input=source, check=True, text=True)
-        options = [] if reference else ["--hash-style=both"]
-        args = ["-z", "now", *options, "-shared", "-soname", name, obj, *deps]
+        subprocess.run(["as", "--64", "-o", work / (name + ".o")], input=source, check=True, text=True)
+        args = arguments(work, name, deps)
         subprocess.run([linker, "-o", work / name, *args], check=True)
         if reference:
-            subprocess.run([linker, "--check", work / name, *args], check=True)
+            compare_file(linker, work / name, *args)
 
     # Avoid DF_STATIC_TLS. Exhaust glibc's optional static TLS surplus so that
     # the loader has to install a dynamic descriptor, even under BIND_NOW.
@@ -113,7 +116,7 @@ def observe(work):
                 raise RuntimeError(f"module still resident: {p}")
 
 
-def reference_controls(root):
+def reference_controls(reference, root, changes):
     # Redirect each first RIP-relative operand to the other slot for
     # the same TLS symbol. Leave both dynamic relocation groups intact.
     sec = sections(root)
@@ -130,17 +133,17 @@ def reference_controls(root):
         changed = bytearray(raw)
         struct.pack_into("<i", changed, field, got + dest - pc)
         (root.parent / name).write_bytes(changed)
-    changed = bytearray(raw)
-    index, = struct.unpack_from("<I", raw, sec[".rela.plt"][1]+12)
-    struct.pack_into("<H", changed, sec[".gnu.version"][1]+2*index, 1)
-    (root.parent / "version").write_bytes(changed)
+        changes.append(name)
+    for name in changes:
+        compare_file(reference, root.parent / name, *arguments(root.parent, root.name, [root.parent / "dtv0.so"]),
+                     failure="link-reference: ")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--linker", type=Path)
-    mode.add_argument("--reference", type=Path, help="build and check both DSOs with LinkReferenceDynamicMain")
+    mode.add_argument("--reference", type=Path, help="build and check both DSOs with LinkReferenceLinker")
     mode.add_argument("--observe", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.observe:
@@ -160,9 +163,8 @@ def main():
             raw[rela + offset] ^= 1
             (work / name).write_bytes(raw)
         if args.reference:
-            reference_controls(root)
-        flags = ["--reference"] if args.reference else []
-        subprocess.run([*lean_command("DynDtvReplay"), *flags, tmp], check=True)
+            reference_controls(args.reference, root, ["module", "offset", "desc", "site"])
+        subprocess.run([*lean_command("DynDtvReplay"), tmp], check=True)
 
 
 if __name__ == "__main__":

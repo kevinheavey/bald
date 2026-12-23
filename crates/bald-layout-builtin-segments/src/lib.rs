@@ -3,10 +3,11 @@ use bald_args_elf::Magic;
 use bald_arithmetic::{Pow2Alignment, align_up_pow2 as align_up, checked_align_up_pow2 as checked_align_up};
 use bald_elf_types::{Arch, PF_R, PF_W, PF_X, SHF_EXECINSTR, SHF_TLS, SHF_WRITE};
 use bald_error::implementation::missing;
+use bald_layout_builtin_step::plain;
 use bald_layout_control::{LayoutControl, SeparateCode};
 use bald_layout_insert_contract as insert_contract;
 use bald_layout_insert_contract::{DATA_START_ORDER, default_order, output_position as insert_position};
-use bald_layout_merge_types::{LoadPermissions, OutputSection, OutputSectionId};
+use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::Segment;
 use bald_layout_user_placement as user_placement;
 #[cold]
@@ -195,6 +196,49 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
     let page_sizes = bald_layout_builtin_step::Pages { load: pages, relro: relro_page };
     let bss = (bss_word != 0).then(|| outsecs.iter().position(|s| s.name.as_ref() == b".bss" && s.size != 0)).flatten();
     let bss_size = bss.map_or(0, |id| outsecs[id].size);
+    let plain = scriptless
+        && script_addresses.is_none()
+        && gnu_insert.is_none()
+        && section_start.is_empty()
+        && control.rodata_segment.is_none()
+        && control.ldata_segment.is_none()
+        && !control.ld_lld
+        && !headerless
+        && !ld_relro
+        && magic == Magic::Normal
+        && separate != SeparateCode::Off
+        && segments.first().is_some_and(|first| first.flags & PF_W == 0);
+    if plain {
+        let skew = pages.offset(*base);
+        *base -= skew;
+        *off += skew;
+        let headers_end = *off;
+        let mut at = plain::Cursor { address: *vaddr, offset: *off, relro_start: *relro_start, relro_end: *relro_end };
+        let rules = plain::Rules {
+            pages: page_sizes,
+            separate,
+            relro: relro_enabled,
+            lazy: got_plt_header,
+            bss,
+            word: bss_word,
+            apart: headers_apart,
+        };
+        let traits = |section: &OutputSection| plain::Traits {
+            relro: in_relro_for(section, now, false),
+            lazy: has_lazy_header(section),
+        };
+        plain::layout(outsecs, order, segments, *base, &mut at, &rules, &traits).map_err(
+            |overflow| match overflow {
+                plain::Overflow::Load => missing("LOAD segment address overflows"),
+                plain::Overflow::Section(id) => section_overflow(&outsecs[id]),
+            },
+        )?;
+        (*vaddr, *off, *relro_start, *relro_end) = (at.address, at.offset, at.relro_start, at.relro_end);
+        if headers_apart {
+            segments.insert(0, plain::header_load(*base, headers_end));
+        }
+        return Ok(());
+    }
     let data_start = gnu_insert
         .filter(|_| magic == Magic::Normal)
         .and_then(|script| insert_data_position(script, outsecs, order, arch));
@@ -627,7 +671,8 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
                 let section = &mut outsecs[sec];
                 let exact =
                     !control.ld_lld && section_start.iter().any(|(name, _)| name.as_bytes() == section.name.as_ref());
-                let prefix = if exact { 0 } else { lazy_header(section, got_plt_header) };
+                let prefix =
+                    if exact || !has_lazy_header(section) { 0 } else { plain::lazy_header(section, got_plt_header) };
                 let prefix_contiguous = prefix != 0 && (relro_start.is_none() || prev_relro && *relro_end == *vaddr);
                 if prefix != 0 {
                     page_sizes.lazy_got(vaddr, off, prefix).map_err(missing)?;
@@ -669,12 +714,7 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
                     },
                     removed_label,
                 )
-                .ok_or_else(|| {
-                    bald_error::implementation::missing_message(format!(
-                        "section {} address range overflows u64",
-                        String::from_utf8_lossy(&section.name)
-                    ))
-                })?;
+                .ok_or_else(|| section_overflow(section))?;
                 section.align = alignment;
                 if !control.ld_lld && section.flags & SHF_TLS != 0 && section.is_nobits() {
                     let aligned = align_up(*vaddr, if exact { 1 } else { alignment });
@@ -713,21 +753,18 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
         if !headers_taken {
             return Err(bald_error::internal("internal error: the headers' planned LOAD found no headers to map"));
         }
-        segments.push(Segment {
-            flags: PF_R,
-            first: 1,
-            last: 0,
-            vaddr: *base,
-            paddr: *base,
-            offset: 0,
-            filesz: initial_off - if text_prefix { page } else { 0 },
-            memsz: initial_off - if text_prefix { page } else { 0 },
-            align: 0,
-        });
+        segments.push(plain::header_load(*base, initial_off - if text_prefix { page } else { 0 }));
     }
     *off = (*off).max(segments.iter().map(|segment| segment.offset + segment.filesz).max().unwrap_or(0));
     segments.sort_by_key(|seg| (address_first && headers_apart && seg.first <= seg.last, seg.vaddr));
     Ok(())
+}
+#[cold]
+fn section_overflow(section: &OutputSection) -> anyhow::Error {
+    bald_error::implementation::missing_message(format!(
+        "section {} address range overflows u64",
+        String::from_utf8_lossy(&section.name)
+    ))
 }
 pub fn headers_apart(
     segments: &[Segment],
@@ -809,24 +846,14 @@ pub fn headers_apart(
 pub fn orphan_placement(name: &[u8], section_start: &[(String, u64)]) -> bool {
     section_start.iter().any(|(n, _)| n.as_bytes() == name) && !bald_script_decls::default_script_section(name)
 }
-fn is_ld_relro(name: &[u8], flags: u64, now: bool) -> bool {
-    is_relro(name, flags, now) || matches!(name, b".tdata" | b".tbss" | b".ctors" | b".dtors" | b".jcr" | b".got2")
-}
 pub fn in_ld_relro(section: &OutputSection, now: bool) -> bool {
     (!matches!(section.name.as_ref(), b".toc" | b".got2") || section.rank == 34)
         && (now || !section.inputs.lazy_binding_slots())
-        && (is_ld_relro(&section.name, section.flags, now)
+        && (is_relro(&section.name, section.flags, now)
+            || matches!(section.name.as_ref(), b".tdata" | b".tbss" | b".ctors" | b".dtors" | b".jcr" | b".got2")
             || section.rank == 34 && matches!(section.name.as_ref(), b".opd" | b".toc1")
             || (now || section.rank == 34) && matches!(section.name.as_ref(), b".igot" | b".igot.plt")
             || section.name.as_ref() == b".got.plt" && !section.inputs.lazy_binding_slots())
-}
-fn lazy_header(section: &OutputSection, header: u64) -> u64 {
-    if header != 0 && has_lazy_header(section) && section.size >= header && header.is_multiple_of(section.align.max(1))
-    {
-        header
-    } else {
-        0
-    }
 }
 fn has_lazy_header(section: &OutputSection) -> bool {
     section.name.as_ref() == b".got.plt" && section.script_index().is_none() && section.inputs.lazy_binding_slots()
@@ -858,7 +885,7 @@ fn relro_base(
         checked_align_up(end, section.align.max(1)).unwrap_or(u64::MAX).saturating_add(size(section))
     });
     let next = sections.get(relro.len()).map(|id| &outsecs[*id]);
-    let prefix = next.map_or(0, |section| lazy_header(section, got_plt_header));
+    let prefix = next.filter(|s| has_lazy_header(s)).map_or(0, |s| plain::lazy_header(s, got_plt_header));
     if end == base && prefix == 0 {
         return base;
     }
@@ -939,28 +966,6 @@ fn insert_data_base(
     } else {
         current
     }
-}
-pub fn insert_perm(rank: u16, after: bool) -> LoadPermissions {
-    if !after && rank == default_order(b".rodata", 0, 0) {
-        return LoadPermissions::READ_EXECUTE;
-    }
-    if rank >= DATA_START_ORDER {
-        LoadPermissions::READ_WRITE
-    } else if rank >= default_order(b".rodata", 0, 0) {
-        LoadPermissions::READ
-    } else if rank >= default_order(b".init", 0, 0) {
-        LoadPermissions::READ_EXECUTE
-    } else {
-        LoadPermissions::READ
-    }
-}
-pub fn has_ld_relro(outsecs: &[OutputSection], now: bool) -> bool {
-    outsecs.iter().any(|section| {
-        section.flags & bald_elf_types::SHF_ALLOC != 0
-            && section.size > 0
-            && (in_ld_relro(section, now)
-                || matches!(&section.name[..], b".eh_frame" | b".gcc_except_table" | b".exception_ranges"))
-    })
 }
 pub fn has_relro(
     outsecs: &[OutputSection],

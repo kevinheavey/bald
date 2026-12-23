@@ -109,6 +109,7 @@ theorem prepare_steps {o : Options} {inputs : List Input} {x : Image} (ok : prep
   unfold prepare at ok
   obtain ⟨⟨fate,index⟩,one,ok⟩ := bind_ok.mp ok
   obtain ⟨⟨last,atoms⟩,two,ok⟩ := bind_ok.mp ok
+  obtain ⟨_,_,ok⟩ := bind_ok.mp ok
   obtain ⟨p,three,ok⟩ := bind_ok.mp ok
   obtain ⟨y,four,ok⟩ := bind_ok.mp ok
   have same : y = x := by
@@ -626,7 +627,9 @@ theorem Request.collect_noted (q : Request) (c : Choosing) :
       refine ⟨log',h',fun n strong => (marks n strong).trans ?_⟩
       rw [List.mem_append,List.mem_singleton]
       exact ⟨fun a => a.elim id fun e => by rw [e] at strong; simp at strong,.inl⟩
-  exact fold _ _ _ (Resolved.collect_noted c q.wanted).1
+  obtain ⟨log,h,marks⟩ := fold q.assigned _ _ (Resolved.collect_noted c q.wanted).1
+  obtain ⟨log',h',more⟩ := fold (Resolved.longest _) _ _ h
+  exact ⟨log',h',fun n strong => (more n strong).trans (marks n strong)⟩
 
 /-- The inputs among which the search chose. In LLD's order, groups do not matter
 and only the --as-needed libraries that some object needs take part. -/

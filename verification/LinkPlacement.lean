@@ -78,7 +78,8 @@ private def replaced (b : ByteArray) (keys : List String) : Read Replacement := 
   if (← word b) != 0 then throw "unexpected replacement TLS"
   let _ ← many b (text b)
   let defs ← many b (do return Definition.mk (← text b) (← word b) (← word b) (← word b) (← word b))
-  for _ in [:4] do let _ ← many b (text b)
+  -- Undefined, weak, used, spare, ahead and behind.
+  for _ in [:6] do let _ ← many b (text b)
   let calls ← word b
   let _ ← take b (24*(calls-1))
   let _ ← word b -- owner

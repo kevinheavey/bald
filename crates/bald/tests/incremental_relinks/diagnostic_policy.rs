@@ -80,3 +80,70 @@ fn replay_respects_diagnostic_color_policy() {
     assert!(null.contains("null-link:"), "{null}");
     assert_eq!(warnings, warning_lines(&null));
 }
+
+/// A module found in the ThinLTO cache skips the backend, and what LLVM's
+/// options have it report: a link given one keeps no such cache of its own,
+/// nor its output unread, in the formats that take LLVM's options.
+#[test]
+fn every_thinlto_relink_reports_on_each_module() {
+    let clang = |dir: &std::path::Path, target: &str, stem: &str, source: &str| {
+        std::fs::write(dir.join(stem).with_extension("c"), source).unwrap();
+        let output = std::process::Command::new("clang")
+            .current_dir(dir)
+            .args([&format!("--target={target}"), "-O1", "-flto=thin", "-c", &format!("{stem}.c")])
+            .output();
+        output.is_ok_and(|output| output.status.success())
+    };
+    let formats: [(&str, &str, &[&str], [&str; 2]); 3] = [
+        (
+            "x86_64-pc-windows-msvc",
+            "link",
+            &["/entry:start", "/subsystem:console", "/nodefaultlib", "/incremental", "/out:out"],
+            ["/mllvm:-time-passes", "/mllvm:-info-output-file=report"],
+        ),
+        (
+            "wasm32-unknown-unknown",
+            "wasm",
+            &["--no-entry", "--export=start", "--incremental", "-o", "out"],
+            ["-mllvm=-time-passes", "-mllvm=-info-output-file=report"],
+        ),
+        (
+            "arm64-apple-macos13",
+            "darwin",
+            &["-arch", "arm64", "-platform_version", "macos", "13.0", "13.0", "-dylib", "--incremental", "-o", "out"],
+            ["-mllvm=-time-passes", "-mllvm=-info-output-file=report"],
+        ),
+    ];
+    for (target, flavor, args, reports) in formats {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        if !clang(dir, target, "f", "int f(int x) { return x * 3; }")
+            || !clang(dir, target, "start", "int f(int); int start(void) { return f(4); }")
+        {
+            continue;
+        }
+        let link = |reports: &[&str]| {
+            let _ = std::fs::remove_file(dir.join("report"));
+            // `-mllvm OPTION` where the option is a word of its own.
+            let reports = reports.iter().flat_map(|report| match report.strip_prefix("-mllvm=") {
+                Some(option) => vec!["-mllvm", option],
+                None => vec![*report],
+            });
+            let mut command = std::process::Command::new(bald_test_support_base::bald_executable());
+            command.current_dir(dir).env("BALD_CACHE", dir.join("cache")).args(["-flavor", flavor]).args(args);
+            let output = command.args(["f.o", "start.o"]).args(reports).output().unwrap();
+            assert!(output.status.success(), "{flavor}: {}", String::from_utf8_lossy(&output.stderr));
+            let report = std::fs::read_to_string(dir.join("report")).unwrap_or_default();
+            // One for each module the backend compiled.
+            report.matches("Pass execution timing report").count()
+        };
+        let first = link(&reports);
+        assert!(first > 0, "{flavor}");
+        assert_eq!(link(&reports), first, "{flavor}: a relink");
+        assert_eq!(link(&[]), 0, "{flavor}");
+        assert_eq!(link(&reports), first, "{flavor}: after a link that keeps a cache");
+        // An edit of one module still reports on the others.
+        assert!(clang(dir, target, "f", "int f(int x) { return x * 5; }"));
+        assert_eq!(link(&reports), first, "{flavor}: an edit");
+    }
+}

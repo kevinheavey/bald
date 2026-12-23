@@ -591,3 +591,19 @@ pub fn output_position(
             )
         })
 }
+
+/// The permissions that GNU ld gives an inserted section by its place in the default script.
+pub fn insert_perm(rank: u16, after: bool) -> bald_layout_merge_types::LoadPermissions {
+    if !after && rank == default_order(b".rodata", 0, 0) {
+        return bald_layout_merge_types::LoadPermissions::READ_EXECUTE;
+    }
+    if rank >= DATA_START_ORDER {
+        bald_layout_merge_types::LoadPermissions::READ_WRITE
+    } else if rank >= default_order(b".rodata", 0, 0) {
+        bald_layout_merge_types::LoadPermissions::READ
+    } else if rank >= default_order(b".init", 0, 0) {
+        bald_layout_merge_types::LoadPermissions::READ_EXECUTE
+    } else {
+        bald_layout_merge_types::LoadPermissions::READ
+    }
+}

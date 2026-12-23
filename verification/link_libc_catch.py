@@ -7,10 +7,9 @@ import tempfile
 
 from link_dynamic import sections
 from link_dynamic_objects import link
-from link_libc import ARGS
 from link_libc_throw import compare, execute
 from link_libc_virtual import cross_dso
-from link_reference_tools import require, run, unwind_linked
+from link_reference_tools import hosted, require, run, unwind_linked
 
 
 TYPES = """
@@ -107,14 +106,15 @@ def check_shapes(ref, inputs):
         require(table[".data.rel.ro._ZTI1"+tag][1] == 24, ("expected single base", tag))
     # The compact types inherit from these VMI descriptors. Their own
     # lack of a flags word cannot hide an incorrect header underneath.
-    for tag, flags in [("C", 1), ("F", 2), ("L", 2)]:
+    for tag, flags, derived in [("C", 1, "PQ"), ("F", 2, "R"), ("L", 2, "T")]:
         pos, size = table[".data.rel.ro._ZTI1"+tag]
         require(size == 56 and data[pos+16] == flags, ("expected VMI flags", tag))
         bad = bytearray(data)
         bad[pos+16] = 0
         Path("invalid.o").write_bytes(bad)
-        run(ref, "-o", "invalid", *ARGS, "invalid.o", inputs[1], failure="invalid class hierarchy")
-        require(not Path("invalid").exists(), "published invalid underlying hierarchy")
+        link(ref, "invalid", hosted("invalid.o", inputs[1]))
+        for name in tag+derived:
+            unwind_linked(ref, "invalid", f"--convert=_ZTI1{name}:_ZTI1X", failure="invalid class hierarchy")
 
 
 def main():
@@ -136,7 +136,7 @@ def main():
                 inputs = [f"{a}-{opt}-throw.o", f"{b}-{opt}-catch.o"]
                 if opt == "2":
                     check_shapes(ref, inputs)
-                options = [*ARGS, *inputs]
+                options = hosted(*inputs)
                 out = Path(f"catch-{a}-{opt}")
                 compare(ref, bald, out, options, inputs, EXPECTED)
                 result = unwind_linked(ref, "other", *(f"--convert=_ZTI1{tag}:_ZTI1X" for tag in TAGS))

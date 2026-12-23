@@ -8,12 +8,12 @@ import tempfile
 
 from link_dynamic import damaged
 from link_dynamic_code import build
-from link_dynamic_host_scope import startup
+from link_dynamic_host_scope import opens, startup
 from link_dynamic_host_ifunc import plugins
 from link_dynamic_objects import compile_c, link
 from link_dynamic_scope import execute
 from link_libc import INTERP
-from link_reference_tools import assemble, require, run
+from link_reference_tools import assemble, compare_file, hosted, require, run
 
 
 LOADER = """
@@ -40,14 +40,13 @@ long *pointer = &count;
 int test(void) { return answer(count); }
 """
 
-PIE = ["-pie", "--dynamic-linker", INTERP, "--glibc"]
 PLUGIN = ["-shared", "-soname", "use.so"]
 
 
 def host(ref, tool, d, opts):
     out = d/"app"
     if tool == ref:
-        link(ref, out, [*opts, *PIE, "exe.o"])
+        link(ref, out, hosted(*opts, "exe.o"))
     else:
         (d/"ld").symlink_to(Path(shutil.which(tool)).resolve())
         run("gcc", "-B"+str(d.resolve())+"/", "-rdynamic", "-pie", "exe.o", "-ldl", "-o", out)
@@ -67,7 +66,7 @@ def interposed(ref, app, wrong):
         run("gcc", "-O2", "-fPIC", flag, "-x", "c", "-c", "-o", name+".o", "-", source=weak)
     run("gcc", "-O2", "-fPIE", "-x", "c", "-c", "-o", "fallback.o", "-", source=LOADER)
     fallback = Path("fallback")
-    link(ref, fallback, ["-E", *PIE, "fallback.o"])
+    link(ref, fallback, hosted("-E", "fallback.o"))
     compile_c("gcc", "provider.o", "long count=0; int answer(long n) { return -1; }")
     link(ref, "provider.so", ["-shared", "-soname", "provider.so", "provider.o"])
     for label, inputs in [("weak", ["weak.o"]), ("indirect", ["indirect.o"]), ("override", ["use.o", "provider.so"])]:
@@ -75,20 +74,21 @@ def interposed(ref, app, wrong):
         folder.mkdir()
         path = folder/"use.so"
         args = [*PLUGIN, *inputs]
-        link(ref, path, ["--host", app, *args])
-        run(ref, "--check", path, *args)
-        run(ref, "--check", path, "--host", wrong, *args, failure="incompatible host")
+        link(ref, path, args)
+        libs = ["provider.so"] if label == "override" else []
+        opens(ref, app, args, *libs)
+        opens(ref, wrong, args, *libs, failure="incompatible host")
         env = {"LD_LIBRARY_PATH": f"{folder.resolve()}:{Path.cwd()}"}
         execute(app, env=env)
         if label != "override":
-            run(ref, "--check", path, "--host", fallback, *args)
+            opens(ref, fallback, args)
             execute(fallback, env=env)
 
 
 def reject(ref, app):
     args = [*PLUGIN, "use.o"]
     for strict in [["-z", "defs"], ["--no-undefined"], ["-z", "undefs", "-z", "defs"]]:
-        run(ref, "-o", "absent", *args, *strict, failure="unresolved import")
+        run(ref, "-o", "absent", *args, *strict, failure="undefined reference")
         require(not Path("absent").exists(), "failed strict link published output")
     for label, code in [
             ("absent", "long count=40;"),
@@ -96,19 +96,17 @@ def reject(ref, app):
             ("hidden", 'long count=40; __attribute__((visibility("hidden"))) int answer(long n){return n;}')]:
         run("gcc", "-O2", "-x", "c", "-fPIE", "-c", "-o", label+".o", "-",
             source=code+" int main(void){return 0;}")
-        link(ref, label, ["-E", *PIE, label+".o"])
-        run(ref, "--check", "use.so", "--host", label, *args, failure="incompatible host")
-        run(ref, "--repair", "use.so", "-o", "failed", "--host", label, *args, failure="incompatible host")
-        require(not Path("failed").exists(), "failed host check published a repair")
+        link(ref, label, hosted("-E", label+".o"))
+        opens(ref, label, args, failure="incompatible host")
     interposed(ref, app, "wrong")
     # Explicit versions still require a named link-time provider, and a
     # PIE cannot defer a strong reference to an unspecified future host.
     assemble("version", ".data\n.globl ref\nref: .quad old\n.symver old,answer@OLD")
-    run(ref, "-o", "invalid", *PLUGIN, "version.o", failure="unresolved import")
-    run(ref, "-o", "invalid", "-pie", "--dynamic-linker", INTERP, "-z", "undefs",
-        assemble("entry", ".globl _start\n_start: call answer@PLT"), failure="unresolved import")
-    for section, delta in [(".dynsym", 28), (".rela.dyn", 16), (".rela.plt", 12), (".text", 0)]:
-        damaged(ref, "use.so", ["--host", app, *args], section, delta, "uncaught exception")
+    run(ref, "-o", "invalid", *PLUGIN, "version.o", failure="undefined reference to `answer@OLD'")
+    run(ref, "-o", "invalid", "-pie", "--dynamic-linker", INTERP, 
+        assemble("entry", ".globl _start\n_start: call answer@PLT"), failure="undefined reference")
+    for section, delta in [(".dynsym", 24), (".rela.dyn", 16), (".rela.plt", 12), (".text", 0)]:
+        damaged(ref, "use.so", args, section, delta, "link-reference: ")
 
 
 def collected(ref, tools, hosts):
@@ -138,7 +136,7 @@ def collected(ref, tools, hosts):
     }
     """)
     loader = Path("loader")
-    link(ref, loader, ["-E", *PIE, "loader.o"])
+    link(ref, loader, hosted("-E", "loader.o"))
     args = ["--gc-sections", *PLUGIN, "data.o"]
     for _, tool in tools:
         path = Path("use.so")
@@ -147,24 +145,19 @@ def collected(ref, tools, hosts):
         require(all(n in rows for n in ["count", "answer"]) and "absent" not in rows, rows)
         if tool == ref:
             for app in [loader, *hosts]:
-                run(ref, "--check", path, "--host", app, *args)
-            run(ref, "--repair", path, "-o", "fixed.so", "--host", loader, *args)
-            require(Path("fixed.so").read_bytes() == path.read_bytes(), "collected host repair")
+                opens(ref, app, args)
         execute(loader, env={"LD_LIBRARY_PATH": str(Path.cwd())})
         path.unlink()
-    run(ref, "-o", "bad", "-z", "defs", *args, failure="unresolved import")
-    run(ref, "-o", "bad", "--host", loader, *args, "--no-gc-sections", failure="incompatible host")
+    run(ref, "-o", "bad", "-z", "defs", *args, failure="undefined reference")
     require(not Path("bad").exists(), "invalid host link published output")
+    opens(ref, loader, [*args, "--no-gc-sections"], failure="incompatible host")
 
     # Removing the final host reference must leave a checkable plugin.
     compile_c("gcc", "dead.o", "extern int absent; static int *dead __attribute__((used))=&absent; long kept=42;")
     args = ["--gc-sections", *PLUGIN, "dead.o"]
     link(ref, "plain.so", args)
-    link(ref, "bound.so", ["--host", loader, *args])
-    run(ref, "--repair", "plain.so", "-o", "repaired.so", "--host", loader, *args)
-    require(Path("bound.so").read_bytes() == Path("plain.so").read_bytes() == Path("repaired.so").read_bytes(),
-            "host changed a plugin with no live imports")
-    run(ref, "--check", "plain.so", "--host", "plain.so", *args, failure="expected a dynamic host executable")
+    opens(ref, loader, args)
+    opens(ref, "plain.so", args, failure="expected a dynamic host executable")
 
 
 def test(ref, tools):
@@ -180,7 +173,7 @@ def test(ref, tools):
         source="extern long count; long *pointer = &count;")
     link(ref, "ptr.so", [*PLUGIN, "ptr.o"])
     for app in hosts:
-        run(ref, "--check", "ptr.so", *PLUGIN, "ptr.o", "--host", app)
+        opens(ref, app, [*PLUGIN, "ptr.o"])
     for kind, flags in [("plt", []), ("got", ["-fno-plt"])]:
         run("gcc", "-O2", "-fPIC", *flags, "-x", "c", "-c", "-o", "use.o", "-", source=USE)
         for tag, tool in tools:
@@ -194,12 +187,10 @@ def test(ref, tools):
                 require("NEEDED" not in run("readelf", "-Wd", path), "spurious DT_NEEDED")
                 for app in hosts:
                     if tool == ref:
-                        run(ref, "--check", path, "--host", app, *args)
+                        opens(ref, app, args)
                     execute(app, env={"LD_LIBRARY_PATH": str(Path.cwd())})
                 if tool == ref:
-                    other = Path(f"bound-{kind}-{mode}.so")
-                    link(ref, other, ["-z", "defs", "-z", "undefs", "--host", hosts[0], *args])
-                    require(other.read_bytes() == path.read_bytes(), "host changed plugin bytes")
+                    compare_file(ref, path, "-z", "defs", "-z", "undefs", *args)
                     if kind == "plt" and mode == "lazy":
                         reject(ref, hosts[0])
                 path.unlink()

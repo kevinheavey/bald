@@ -60,24 +60,6 @@ fn amdgpu_codegen(option: &str) -> bool {
     }
 }
 
-/// Whether an option makes the backend report on, or write a file for, each
-/// module it compiles.
-pub fn reports_modules(option: &str) -> bool {
-    const REPORTS: &[&str] = &[
-        "dwo_dir=",
-        "opt-remarks-",
-        "debug-pass-manager",
-        "stats-file=",
-        "-pass-remarks",
-        "-print-",
-        "-debug-pass",
-        "-stats",
-        "-time-passes",
-    ];
-    let option = if option.starts_with("--") { &option[1..] } else { option };
-    REPORTS.iter().any(|report| option.starts_with(report))
-}
-
 /// Where in the ThinLTO cache `directory` this link's modules go. LLVM's
 /// cache key omits its own command line options (`-inline-threshold=`,
 /// `-basic-block-sections=`), so modules compiled under others must not be

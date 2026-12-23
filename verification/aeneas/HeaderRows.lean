@@ -483,31 +483,33 @@ theorem relro (st : Static l) : ∃ o, relro_row l = ok o ∧ one o = one l.relr
 /-! ## PT_LOAD -/
 
 /-- An earlier segment whose bytes in the file share the first page of `s`. -/
-def Shares (s : Segment) (align : Nat) (t : Segment) : Prop :=
-  t.filesz.val ≠ 0 ∧ t.vaddr.val < s.vaddr.val ∧ s.vaddr.val / align * align < t.vaddr.val + t.filesz.val
+def Shares (s : Segment) (page : Nat) (t : Segment) : Prop :=
+  t.filesz.val ≠ 0 ∧ t.vaddr.val < s.vaddr.val ∧ s.vaddr.val / page * page < t.vaddr.val + t.filesz.val
 
-instance (s align t) : Decidable (Shares s align t) := by unfold Shares; infer_instance
+instance (s page t) : Decidable (Shares s page t) := by unfold Shares; infer_instance
 
 /-- Where a segment without bytes in the file starts there: at the place that
 the last such segment gives the page, and else at the lowest one that fits its address. -/
-def hollow (segments : List Segment) (s : Segment) (align : Nat) : Nat :=
-  match (segments.filter fun t => decide (Shares s align t)).getLast? with
+def hollow (segments : List Segment) (s : Segment) (page align : Nat) : Nat :=
+  match (segments.filter fun t => decide (Shares s page t)).getLast? with
   | some t => t.offset.val + (s.vaddr.val - t.vaddr.val)
   | none => s.vaddr.val % align
 
-theorem empty (st : Static l) (s : Segment) (mem : s ∈ l.segments.val) (a : Std.U64) (k : Nat) (h : a.val = 2 ^ k) :
-    ∃ o, empty_load_offset l.segments s a = ok o ∧ o.val = hollow l.segments.val s a.val := by
-  have pos : 0 < a.val := h ▸ Nat.two_pow_pos k
-  have wide : core.cmp.impls.OrdU64.max a 1#u64 = a := UScalar.eq_of_val_eq (by simp; omega)
-  obtain ⟨m,one_,one',vm⟩ := Straight.minus64 a 1#u64 (by scalar_tac)
-  have floor := down s.vaddr a m k h (by simpa using vm)
+theorem empty (st : Static l) (s : Segment) (mem : s ∈ l.segments.val) (p a : Std.U64) (k : Nat) (h : p.val = 2 ^ k)
+    (pos' : 0 < a.val) :
+    ∃ o, empty_load_offset l.segments s p a = ok o ∧ o.val = hollow l.segments.val s p.val a.val := by
+  have pos : 0 < p.val := h ▸ Nat.two_pow_pos k
+  have wide : core.cmp.impls.OrdU64.max p 1#u64 = p := UScalar.eq_of_val_eq (by simp; omega)
+  have wide' : core.cmp.impls.OrdU64.max a 1#u64 = a := UScalar.eq_of_val_eq (by simp; omega)
+  obtain ⟨m,one_,one',vm⟩ := Straight.minus64 p 1#u64 (by scalar_tac)
+  have floor := down s.vaddr p m k h (by simpa using vm)
   obtain ⟨r,rem,vr⟩ := Straight.result (U64.rem_spec s.vaddr (y := a) (by omega))
   obtain ⟨_,top,_,_⟩ := st.loads s mem
   unfold empty_load_offset
-  simp only [lift,bind_ok,wide,one_,one',rem,iter]
+  simp only [lift,bind_ok,wide,wide',one_,one',rem,iter]
   unfold empty_load_offset_loop
   refine sweep l.segments _ (fun i (b : Std.U64 × Std.U64) => (i,b.1,b.2))
-    (fun n b => b.1.val = hollow (l.segments.val.take n) s a.val ∧ ∀ t ∈ l.segments.val.drop n, b.2.val ≤ t.vaddr.val)
+    (fun n b => b.1.val = hollow (l.segments.val.take n) s p.val a.val ∧ ∀ t ∈ l.segments.val.drop n, b.2.val ≤ t.vaddr.val)
     _ ?_ ?_ (r,0#u64) ⟨by simpa [hollow] using vr,by simp⟩
   · rintro n t ⟨at_,near⟩ here ⟨is,low⟩
     obtain ⟨_,top',less,off,_⟩ := st.loads t (List.mem_of_getElem? here)
@@ -524,7 +526,7 @@ theorem empty (st : Static l) (s : Segment) (mem : s ∈ l.segments.val) (a : St
       fun x m => Nat.le_trans low' (later x m)
     have sum := saturates t.vaddr t.filesz (by omega)
     dsimp only at is ⊢
-    by_cases yes : Shares s a.val t
+    by_cases yes : Shares s p.val t
     · obtain ⟨d,two,two',vd⟩ := Straight.minus64 s.vaddr t.vaddr (by have := yes.2.1; omega)
       obtain ⟨o,three,three',vo⟩ := Straight.plus64 t.offset d (by scalar_tac)
       refine .inl ⟨(o,t.vaddr),?_,?_,later⟩
@@ -541,7 +543,7 @@ theorem empty (st : Static l) (s : Segment) (mem : s ∈ l.segments.val) (a : St
         by_cases some_ : t.filesz.val = 0
         · simp [some_]
         by_cases before : t.vaddr.val < s.vaddr.val
-        · have page : ¬s.vaddr.val / a.val * a.val < t.vaddr.val + t.filesz.val := fun h => yes ⟨some_,before,h⟩
+        · have page : ¬s.vaddr.val / p.val * p.val < t.vaddr.val + t.filesz.val := fun h => yes ⟨some_,before,h⟩
           simp [some_,before,low',sum,floor,page]
         · simp [some_,before]
       · rw [take_,is]
@@ -559,7 +561,7 @@ def step (l : ElfHeaderLayout) (s : Segment) : Nat :=
 structure LoadRow (l : ElfHeaderLayout) (s : Segment) (r : Phdr) : Prop where
   kind : r.p_type.val = 1
   flags : r.p_flags = s.flags
-  offset : r.p_offset.val = if s.filesz.val ≠ 0 then s.offset.val else hollow l.segments.val s (step l s)
+  offset : r.p_offset.val = if s.filesz.val ≠ 0 then s.offset.val else hollow l.segments.val s l.load_align.val (step l s)
   vaddr : r.p_vaddr = s.vaddr
   paddr : r.p_paddr = s.paddr
   filesz : r.p_filesz = s.filesz
@@ -600,7 +602,8 @@ theorem load (st : Static l) (s : Segment) (mem : s ∈ l.segments.val) : ∃ r,
   unfold load_row
   simp only [run,bind_ok]
   by_cases none_ : s.filesz.val = 0
-  · obtain ⟨o,run',is'⟩ := empty st s mem a k (is.trans power)
+  · obtain ⟨j,_,page⟩ := st.align
+    obtain ⟨o,run',is'⟩ := empty st s mem l.load_align a j page (is ▸ power ▸ Nat.two_pow_pos k)
     refine ⟨_,by simp only [show s.filesz = 0#u64 from UScalar.eq_of_val_eq none_,ite_true,run',bind_ok]; rfl,
       by simp [bald_elf_types.PT_LOAD],rfl,?_,rfl,rfl,?_,rfl,is⟩
     · rw [is',is]; simp [none_]

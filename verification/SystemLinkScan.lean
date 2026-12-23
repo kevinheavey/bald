@@ -58,14 +58,20 @@ structure Copy where
 
 /-- Whether an option names the symbol for export. -/
 def listed (o : Options) (name : String) : Bool :=
-  o.patterns.any (·.test (letters (splitVersion name).1))
+  -- Convert the name once, and only if there is something to compare it with.
+  !o.patterns.isEmpty &&
+    let name := letters (splitVersion name).1
+    o.patterns.any (·.test name)
 
 /-- Library symbols that the executable has to publish, whether to
-satisfy a reference or to take the place of a library definition. A version
-kept for old programs is neither. -/
+satisfy a reference or to take the place of a library definition. A library
+version kept for old programs only stands for the same version here. -/
 def mentioned (r : Resolved) : HashSet String :=
   r.libraries.foldl (fun set l => l.symbols.foldl (fun set s =>
-    if s.defined && s.hidden then set else set.insert s.name) set) {}
+    let set := if s.defined && s.hidden then set else set.insert s.name
+    match s.version with
+    | some v => if s.defined && !s.hidden then set else set.insert (s.name ++ "@" ++ v)
+    | none => set) set) {}
 
 /-- Regular definitions in the dynamic symbol table. -/
 def exported (o : Options) (l : Linkage) : List Key :=
@@ -81,7 +87,8 @@ def exported (o : Options) (l : Linkage) : List Key :=
       (!g.name.contains '@' || match l.definition k with
         | some (_,s) => s.name == g.name
         | none => true) &&
-      (o.kind == .shared || o.exportDynamic || used.contains (splitVersion g.name).1 ||
+      (o.kind == .shared || o.exportDynamic || used.contains g.name ||
+        ((l.definition k).any fun (_,s) => (definedNames s.name).any used.contains) ||
         o.exportData && !((l.definition k).any fun (_,s) => s.kind == 2 || s.kind == 10) || listed o g.name)
 
 structure Plan where
@@ -213,8 +220,15 @@ def needCopy (l i : Nat) (k : Key) : Result (List Need) := do
   -- Library sections align their data. Without its section, the address
   -- itself bounds the alignment that its users can rely on.
   let align := (List.range 7).foldl (fun a n => if s.value % 2^n == 0 then 2^n else a) 1
+  let longest := (same.filter fun x => x.size > s.size).foldl (init := k) fun best x =>
+    match p.link.source.index[x.request]? with
+    | some j => match p.link.source.globals[j]!.owner with
+      | .shared m n => if m == l && lib.symbols[n]!.value == s.value && lib.symbols[n]!.size > ((p.libraryRow best).map (·.size)).getD 0
+          then j else best
+      | _ => best
+    | none => best
   let c : Copy := {library := l, value := s.value, size := same.foldl (fun n x => max n x.size) 0, align
-                   readonly := lib.readonly.any fun (a,b) => a ≤ s.value && s.value < b, key := k}
+                   readonly := lib.readonly.any fun (a,b) => a ≤ s.value && s.value < b, key := longest}
   return [.copy c]
 
 /-- Code or read-only data holds the address of a name bound by the
@@ -237,7 +251,8 @@ def checkTarget (file : ObjectFile) (what : String) (k : Key) : Result Unit := d
   if p.link.isGlobal k then
     let g := p.link.source.globals[k]!
     if place == .missing then
-      require (!g.strong || (p.shared && !p.options.defs && g.visibility == 0))
+      -- Another file can supply a plain name later, but a version comes from a library of this link.
+      require (!(p.shared && g.name.contains '@') && (!g.strong || (p.shared && !p.options.defs && g.visibility == 0)))
         s!"{file.path}: undefined reference to `{g.name}'"
     if let .shared l _ := place then
       require (g.visibility == 0) s!"{file.path}: hidden symbol {g.name} is defined in {p.link.source.libraries[l]!.path}"

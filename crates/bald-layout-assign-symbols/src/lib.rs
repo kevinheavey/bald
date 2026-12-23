@@ -7,7 +7,7 @@ use rayon::prelude::*;
 
 use bald_elf_abi::Sym;
 use bald_input_types::{InputSectionId, InputSymbolId, ObjectFile, SectionId};
-use bald_layout_merge_types::{FragMap, OutputSection};
+use bald_layout_merge_types::{FragMap, MergeFrag, OutputSection};
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement};
 use bald_parallel_write::{prefetch_ahead, runs};
 use bald_resolve_types::Global;
@@ -176,38 +176,29 @@ pub fn section_sym_value(
     }
     let (shndx, p) = match placed {
         Some((x, p)) => (x.index(), p),
-        _ => {
-            // Copied to a local: `sym` is a packed ELF record, so the field
-            // cannot be borrowed (which formatting would do).
-            let shndx = sym.st_shndx;
-            return Err(unsupported_section_index(shndx));
-        }
+        _ => return Err(unsupported_section_index(sym.st_shndx)),
     };
     if p.out_sec == MERGE_SEC {
         let fm = &merge[p.merge_map().index()];
-        // Every non-empty mergeable input starts with a fragment at offset
-        // zero. Section symbols name that offset, so answer the overwhelmingly
-        // common zero value directly and keep the fragment radix lazy until a
-        // caller actually needs an arbitrary offset.
+        let base = outsecs[fm.outsec.index()].addr;
+        // Every non-empty mergeable input starts with a fragment at offset zero, which section symbols
+        // name. Answer this common value directly: other offsets can need the lazy fragment radix.
         if sym.st_value == 0
             && let Some(f) = fm.first_fragment()
             && f.in_off == 0
             && f.len != 0
         {
-            return Ok(outsecs[fm.outsec].addr + f.out_off as u64);
+            return Ok(base + f.out_off as u64);
         }
-        // A named symbol can point inside a tiny merge section. A direct walk
-        // is cheaper than allocating a radix solely to choose between one or
-        // a handful of fragments.
+        // A named symbol can point inside a tiny merge section. A direct walk is cheaper than
+        // allocating a radix solely to choose between one or a handful of fragments.
         if bald_performance_policy::merge::PRODUCTION.direct_fragment_search(fm.fragment_count())
-            && let Some(f) = fm.fragments().iter().rev().find(|f| f.in_off as u64 <= sym.st_value)
+            && let Some((f, delta)) = last_fragment(fm.fragments(), sym.st_value)
+            && (delta < f.len as u64 || (delta == f.len as u64 && sym.st_value == obj.sections[shndx].sh_size))
         {
-            let delta = sym.st_value - f.in_off as u64;
-            if delta < f.len as u64 || (delta == f.len as u64 && sym.st_value == obj.sections[shndx].sh_size) {
-                return Ok(outsecs[fm.outsec].addr + f.out_off as u64 + delta);
-            }
+            return Ok(base + f.out_off as u64 + delta);
         }
-        return fm.map_addr(outsecs, sym.st_value);
+        return Ok(base + fm.map_offset(sym.st_value)?);
     }
     if p.out_sec == DROPPED || p.out_sec == EH_FRAME_SEC {
         return Err(discarded_section(obj, shndx));
@@ -222,6 +213,19 @@ pub fn section_sym_value(
             .get(),
     );
     Ok(if obj.elf32 { value as u32 as u64 } else { value })
+}
+
+/// The last fragment that starts at or before `value`, and how far `value` lies past its start.
+fn last_fragment(frags: &[MergeFrag], value: u64) -> Option<(MergeFrag, u64)> {
+    let mut left = frags.len();
+    while left > 0 {
+        left -= 1;
+        let start = frags[left].in_off as u64;
+        if start <= value {
+            return Some((frags[left], value - start));
+        }
+    }
+    None
 }
 
 // Both passes must traverse exactly the same selected records.

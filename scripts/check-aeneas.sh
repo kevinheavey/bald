@@ -565,7 +565,8 @@ local_assignment() {
         --include bald_layout_merge_types::OutputSection --include bald_layout_merge_types::OutputSectionId \
         --include 'bald_layout_merge_types::_::from_u32' \
         --include 'bald_input_types::_::new' \
-        --include bald_layout_assign_symbols::section_sym_value \
+        --include bald_layout_assign_symbols::section_sym_value --include bald_layout_assign_symbols::last_fragment \
+        --include 'bald_layout_merge_types::_::index' --include bald_layout_merge_types::MergeMapId \
         --include bald_layout_placement::MERGE_SEC \
         --include bald_layout_merge_types::FragMap \
         --include bald_layout_merge_types::Fragment \

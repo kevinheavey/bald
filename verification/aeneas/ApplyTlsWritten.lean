@@ -236,7 +236,7 @@ theorem descriptor (I : Bool) (s : Slice Std.U8) (i : ApplyInput (σ := σ)) {x 
       (by simp [core.convert.num.FromUsizeBool.from]; scalar_tac)
     have low : ¬ o < four := by simp [UScalar.lt_equiv, four_is, core.convert.num.FromUsizeBool.from]; omega
     have d5 : byte 0xd5 = 213#u8 := rfl
-    have w_bit : ∀ p : Fin 256, p.val &&& 0xbb = 8 → (byte p &&& 8#u8 != 0#u8) = true := by decide +kernel
+    have w_bit : ∀ p : Fin 256, p.val &&& 0xbb = 8 → byte p &&& 0xbb#u8 = 8#u8 := by decide +kernel
     replace w_bit := w_bit ⟨p, small_⟩ map
     have scan : bald_reloc_scan.tlsdesc_relaxable i.src i.rela.r_offset true false = ok true := by
       simp only [bald_reloc_scan.tlsdesc_relaxable, o_eq, one_more, one_more_w, low, add4, add4_w, high, sub3, sub3_w, w0, sub2, sub2_w, w1, sub1, sub1_w, w2, sub4, sub4_w, w3, d5, w_bit, m2, rip_, lift,

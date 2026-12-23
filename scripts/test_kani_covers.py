@@ -47,53 +47,6 @@ class RequiredCovers(unittest.TestCase):
             with patch.dict(target, change), self.assertRaisesRegex(ValueError, "incomplete"):
                 check_named_covers(report, 2, covers)
 
-    def test_macho_parser_caps_compilation_and_verification_separately(self):
-        crate = "bald-args-parse-macho"
-        for flags in ([], ["--parallel"]):
-            with patch.object(sys, "argv", ["kani.py", *flags, crate]), \
-                    patch.object(kani, "crates_with_proofs", return_value=[crate]), \
-                    patch.object(kani, "installed_version", return_value=kani.KANI_VERSION), \
-                    patch.object(kani, "verify", return_value=0) as proof, redirect_stdout(StringIO()):
-                self.assertEqual(kani.main(), 0)
-            command, _, env, _ = proof.call_args.args
-            self.assertEqual(env["CARGO_BUILD_JOBS"], "2" if flags else "1")
-            if flags:
-                self.assertEqual(command[command.index("--jobs") + 1], "3")
-            else:
-                self.assertNotIn("--jobs", command)
-
-    def test_large_parsers_keep_minisat_in_both_modes(self):
-        crate = "bald-args-parse-a"
-        for flags in ([], ["--parallel"]):
-            with patch.object(sys, "argv", ["kani.py", *flags, crate]), \
-                    patch.object(kani, "crates_with_proofs", return_value=[crate]), \
-                    patch.object(kani, "installed_version", return_value=kani.KANI_VERSION), \
-                    patch.object(kani, "verify", return_value=0) as proof, redirect_stdout(StringIO()):
-                self.assertEqual(kani.main(), 0)
-            command = proof.call_args.args[0]
-            self.assertEqual(command[command.index("--solver"):], list(kani.MINISAT))
-            if flags:
-                self.assertEqual(command[command.index("--jobs") + 1], "4")
-            else:
-                self.assertNotIn("--jobs", command)
-
-    def test_memory_heavy_proofs_and_mutations_use_the_same_solver(self):
-        replay = runpy.run_path(str(Path(__file__).with_name("kani-mutations.py")))
-        crate = "bald-args-parse-b"
-        case = replay["Case"]("LAY1", Path("input.rs"), Path("crates") / crate / "tests/proof.rs", "check", "old", "new", "correct")
-        with patch.object(sys, "argv", ["kani.py", "--parallel", crate]), \
-                patch.object(kani, "crates_with_proofs", return_value=[crate]), \
-                patch.object(kani, "installed_version", return_value=kani.KANI_VERSION), \
-                patch.object(kani, "verify", return_value=0) as proof, redirect_stdout(StringIO()):
-            self.assertEqual(kani.main(), 0)
-        with patch("subprocess.run") as mutation:
-            replay["verify"](kani.ROOT, {}, ["cargo", "kani"], case)
-        options = list(kani.MINISAT)
-        for command in (proof.call_args.args[0], mutation.call_args.args[0]):
-            self.assertEqual(command[command.index("--solver"):], options)
-        command = proof.call_args.args[0]
-        self.assertEqual(command[command.index("--jobs") + 1], "3")
-
     def test_every_composition_uses_its_mutation_baseline(self):
         mutations = runpy.run_path(str(Path(__file__).with_name("kani-mutations.py")))
         for case in mutations["catalog"](kani.ROOT).values():

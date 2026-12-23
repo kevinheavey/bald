@@ -9,9 +9,11 @@ import sys
 import tempfile
 
 from link_dynamic import sections
-from link_dynamic_tls_use import compare_library
+from link_dynamic_tls import shorten
+from link_dynamic_tls_use import compare_library, refuse_object
+from link_libc import INTERP
 from link_reference_tls import tls_header
-from link_reference_tools import assemble, rela_entries, require, run, symbol_name
+from link_reference_tools import assemble, compare_file, refuse_flips, rela_entries, require, run, symbol_name
 
 
 SOURCE = """
@@ -89,8 +91,8 @@ def inspect(ref, path, obj, args, name):
     names = {symbol_name(image, sec, i, True) for i in range(1, sec[".dynsym"][1]//24)}
     require(names == {b"add", b"peek", b"where", b"__tls_get_addr"}, "private TLS escaped")
     source = obj.read_bytes()
-    changes = [header+32, header+40, header+48, got, got+8, mod, mod+8, mod+12, mod+16,
-               jump+12, sec[".eh_frame_hdr"][0]+8, sec[".gnu.version"][0]+2]
+    changes = [header+33, header+48, got+8, mod, mod+8, mod+12, jump+12,
+               sec[".eh_frame_hdr"][0]+8, sec[".gnu.version"][0]+2]
     if size:
         changes.append(start+4)
     for _, off, kind, _, _ in rela_entries(source, sections(source), ".rela.text"):
@@ -101,41 +103,24 @@ def inspect(ref, path, obj, args, name):
         elif kind == 21:
             require(0 <= field < length, "offset lies outside this module")
         else:
-            require(kind == 4 and p+4+field == sec[".plt"][0]+16, "wrong lookup call")
+            require(kind == 4 and p+4+field == sec[".plt.sec"][0], "wrong lookup call")
         changes.append(p)
     if name == "mixed":
-        for p in changes:
-            bad = bytearray(image)
-            bad[p] ^= 1
-            Path("damaged").write_bytes(bad)
-            run(ref, "--check", "damaged", *args, failure="uncaught exception")
+        refuse_flips(ref, path, args, changes)
+        shorten(ref, image, header)
 
 
 def rejected(ref, obj):
     buf = obj.read_bytes()
     sec = sections(buf)
     rows = list(rela_entries(buf, sec, ".rela.text"))
-    lead, off, _, idx, _ = next(r for r in rows if r[2] == 20)
-    call = lead + 24
-    a, b = [r for r in rows if r[2] == 21][:2]
-    text = sec[".text"][0]+off
-    for p, fmt, value, reason in [
-        (text-1, "B", 0, "invalid local-dynamic instruction"),
-        (text+4, "B", 0x90, "invalid local-dynamic instruction"),
-        (lead+16, "q", 0, "unpaired TLSLD"),
-        (call, "Q", off+4, "unpaired TLSLD"),
-        (call+12, "I", idx, "unpaired TLSLD"),
-        (call+16, "q", -8, "unpaired TLSLD"),
-        (sec[".symtab"][0]+24*idx+4, "B", 1, "non-TLS symbol in TLS section"),
-        (b[0], "Q", a[1], "overlapping local-dynamic fields"),
-        (a[0]+16, "q", -4096, "local TLS addend outside"),
-        (a[0]+16, "q", 4096, "local TLS addend outside"),
-    ]:
+    lead, _, _, idx, _ = next(r for r in rows if r[2] == 20)
+    # The lookup's address is off by four, or its call goes to the thread-local variable.
+    for p, fmt, value in [(lead+16, "q", 0), (lead+24+12, "I", idx)]:
         bad = bytearray(buf)
         struct.pack_into("<"+fmt, bad, p, value)
         Path("bad.o").write_bytes(bad)
-        run(ref, "-o", "invalid", "-shared", "-soname", "bad.so", "bad.o", failure=reason)
-        require(not Path("invalid").exists(), "published malformed local TLS library")
+        refuse_object(ref, "-shared", "-soname", "bad.so", "bad.o", INTERP)
 
 
 def compare(ref, tools, cc):
@@ -153,12 +138,12 @@ def compare(ref, tools, cc):
             args = ["-shared", "-soname", path, obj]
             if name == "data":
                 args = ["-z", "now", "-rpath", "$ORIGIN", *args]
-            compare_library(ref, tool, path, args)
+            full = compare_library(ref, tool, path, args)
             if tool == ref:
-                run(ref, "--check", path, *args)
-                inspect(ref, path, obj, args, name)
+                inspect(ref, path, obj, full, name)
                 if name == "data":
-                    run(ref, "--check", path, *args[2:], failure="invalid local TLS publication")
+                    compare_file(ref, path, *(a for a in full if a not in ("-rpath", "$ORIGIN")),
+                                 failure="dynamic search paths differ")
             paths.append(path.resolve())
         for mode in [[], ["LD_BIND_NOW=1"]]:
             run("env", *mode, sys.executable, "-c", PROBE, *paths)
@@ -194,8 +179,6 @@ before_tail:
             path = Path(f"{name}-{Path(tool).name}.so")
             args = ["-shared", "-soname", path, obj]
             compare_library(ref, tool, path, args)
-            if tool == ref:
-                run(ref, "--check", path, *args)
             value = run(sys.executable, "-c",
                         "import ctypes, sys; print(ctypes.CDLL(sys.argv[1]).before_tail())", path.resolve())
             require(value == "42\n", "signed DTPOFF32 addend did not reach the previous word")

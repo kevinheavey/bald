@@ -126,11 +126,11 @@ private def featureBits (m : Machine) (b : ByteArray) (property start size : Nat
   return 0
 
 /-- The relocation tables of each section. -/
-private def relocTables (f : FileInfo) : Std.HashMap Nat (Array Section) :=
+def relocTables (f : FileInfo) : Std.HashMap Nat (Array Section) :=
   f.sections.foldl (init := {}) fun m t =>
     if t.relocations then m.alter t.info fun ts => some ((ts.getD #[]).push t) else m
 
-private def readRelocs (m : Machine) (b : ByteArray) (f : FileInfo) (tables : Array Section) (s : Section) : Result (Array Reloc) := do
+def readRelocs (m : Machine) (b : ByteArray) (f : FileInfo) (tables : Array Section) (s : Section) : Result (Array Reloc) := do
   let form := m.format
   let mut out := #[]
   let row := m.relocation
@@ -154,7 +154,7 @@ private def readRelocs (m : Machine) (b : ByteArray) (f : FileInfo) (tables : Ar
       if r.code != 0 then out := out.push r
   return out
 
-private def readSection (m : Machine) (b : ByteArray) (f : FileInfo) (tables : Std.HashMap Nat (Array Section)) (names s : Section) : Result Contribution := do
+def readSection (m : Machine) (b : ByteArray) (f : FileInfo) (tables : Std.HashMap Nat (Array Section)) (names s : Section) : Result Contribution := do
   let f' := m.format
   let head := f'.sections b + f'.section_*s.index
   let name := ofLetters (← nameAt b names (m.read b head 4))

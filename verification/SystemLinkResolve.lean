@@ -245,7 +245,14 @@ def load (c : Choosing) : Candidate → Result Choosing
     return {c with table := ← table.add (Claim.join c.multiple) summary, order := c.order.push (.shared c.libraries.size)
                    libraries := c.libraries.push lib}
 
-def search : Search Choosing Candidate := ⟨wants,load⟩
+/-- GNU ld also loads an archive member that initializes a tentative
+definition. A weak definition or a function does not count. -/
+def initializes (c : Choosing) : Candidate → Bool
+  | .object f _ s => s.offers.any fun o => o.claim == .regular false && f.symbols[o.symbol]!.kind != 2 &&
+    ((c.table.find? o.name).bind (·.chosen)).any (·.claim matches .common ..)
+  | .shared .. => false
+
+def search : Search Choosing Candidate := ⟨fun c x => c.initializes x || c.wants x,load⟩
 
 /-- The owner of a name, and whether its definition is weak. -/
 def owner (c : Choosing) (name : String) : Owner × Bool :=
@@ -330,16 +337,58 @@ def reserve (names : List String) (sections : HashSet String) (g : Global) : Glo
     {g with owner := .layout true, visibility := strict g.visibility 2}
   else g
 
-/-- References that a library leaves open must be satisfied in this
-link. A library with a dependency outside the link is not checked,
-since that dependency can define the name. LLD uses the same rule. -/
-def complete (r : Resolved) (ignored : List String := []) : Result Unit := do
+/-- The libraries among the inputs. -/
+def shareds : List Input → List SharedFile
+  | [] => []
+  | .shared lib _::rest => lib::shareds rest
+  | .group items::rest => shareds items ++ shareds rest
+  | _::rest => shareds rest
+
+/-- Inputs which the link leaves out, but which one of its libraries loads
+when the program starts, directly or through others. -/
+def indirect (r : Resolved) (inputs : List Input) : List SharedFile :=
+  let rest := (shareds inputs).filter fun l => !r.libraries.any (·.soname == l.soname)
+  rest.foldl (init := []) fun found _ =>
+    let loaded := r.libraries.toList ++ found
+    rest.filter fun l => loaded.any (·.needed.contains l.soname)
+
+/-- References that a library leaves open must be satisfied by this link
+or by what its libraries load. A library with a dependency outside the link
+is not checked, since that dependency can define the name. LLD uses the same rule. -/
+def complete (r : Resolved) (inputs : List Input) (ignored : List String := []) : Result Unit := do
+  let later : HashSet String := .ofList <| (r.indirect inputs).flatMap fun l =>
+    (l.symbols.filter (·.defined)).toList.map (·.name)
   for lib in r.libraries do
     if !lib.needed.all fun n => r.libraries.any (·.soname == n) then continue
     for s in lib.symbols do
-      if s.defined || s.binding == 2 || ignored.contains s.name then continue
+      if s.defined || s.binding == 2 || ignored.contains s.name || later.contains s.name then continue
       if let some k := r.index[s.name]? then
         require (r.globals[k]!.owner != .undefined) s!"{lib.path}: undefined reference to `{s.name}'"
+
+/-- The name by which a reference finds this definition. -/
+def _root_.SystemLink.SharedSymbol.request (s : SharedSymbol) : String :=
+  match s.version with
+  | some v => if s.hidden then s!"{s.name}@{v}" else s.name
+  | none => s.name
+
+/-- An earlier library than `l` has a symbol of this name and version, so the loader finds that one. -/
+def shadowed (r : Resolved) (l : Nat) (s : SharedSymbol) : Bool :=
+  (r.libraries.toList.take l).any fun lib => lib.symbols.any fun x => x.defined && x.name == s.name && x.version == s.version
+
+/-- Library variables can have several names of different sizes, and the loader copies as much as
+the name in the request covers. The longest name of each variable that the program uses. -/
+def longest (r : Resolved) : List String := Id.run do
+  let mut best : Array (HashMap Nat SharedSymbol) := #[]
+  for lib in r.libraries do
+    let mut table : HashMap Nat SharedSymbol := {}
+    for s in lib.symbols do
+      if s.defined && s.kind ≤ 1 && (table[s.value]?).all (·.size < s.size) then table := table.insert s.value s
+    best := best.push table
+  return r.globals.toList.filterMap fun g => match g.owner with
+    | .shared l i =>
+      let s := r.libraries[l]!.symbols[i]!
+      (best[l]![s.value]?).bind fun t => if s.kind ≤ 1 && s.size < t.size then some t.request else none
+    | _ => none
 
 /-- Whether an object or the script defines the name. -/
 def Global.own (g : Global) : Bool :=
@@ -457,7 +506,8 @@ def begin_ : Result Choosing := do
   return {machine := q.machine, table, multiple := q.multiple, order := #[.script]}
 
 def collect (c : Choosing) : Resolved :=
-  q.assigned.foldl (fun r n => (r.intern c n id).1) (Resolved.collect c q.wanted)
+  let r := q.assigned.foldl (fun r n => (r.intern c n id).1) (Resolved.collect c q.wanted)
+  r.longest.foldl (fun r n => (r.intern c n id).1) r
 
 /-- Give the layout the names that are left, and find the PROVIDE
 assignments that are needed. -/

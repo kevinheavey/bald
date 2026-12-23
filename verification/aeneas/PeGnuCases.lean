@@ -28,7 +28,7 @@ def ScriptSearchMode := match (ParserDriver.script_search .Ld).match with
 
 def EmulationWidth := match (do
     let e ← Emulation.named (toStr "i386pe")
-    let mode ← ParserDriver.of .GnuPe e false
+    let mode ← ParserDriver.of .GnuPe e false false
     ParserDriver.gnu_pe_i386 mode).match with
   | .ok r => some r
   | _ => none

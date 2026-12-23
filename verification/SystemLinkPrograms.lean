@@ -1,4 +1,5 @@
 import SystemLinkBoth
+import SystemLinkOriginBoth
 import SystemLinkTlsScope
 import LinkReferenceDynamicRuntimeInitializerProofs
 import LinkReferenceDynamicRuntimeLibraryProofs
@@ -111,6 +112,8 @@ structure Programs (x : Image) (one two : ByteArray) (folding : Option Folding) 
   callbacks : Application.Initializers.Same left.group right.group
   properties : LinkReference.Dynamic.Ibt.Same left.group.libs right.group.libs
   hidden : Application.PrivateTls.Same left.group.libs right.group.libs
+  /-- The loader looks up nothing that no input of the command asks for. -/
+  only : OnlyAsked x first.view one ∧ OnlyAsked x second.view two
 
 def programs (x : Image) (one two : ByteArray) (freedom : Freedom) (ls rs : List ByteArray) : Result (Programs x one two freedom.folds ls rs) := do
   let first ← run x one
@@ -128,8 +131,10 @@ def programs (x : Image) (one two : ByteArray) (freedom : Freedom) (ls rs : List
   let callbacks ← need _ "the libraries run different imported functions at startup or exit"
   let properties ← need _ "the libraries have different GNU properties or procedure linkage tables"
   let hidden ← need _ "a library uses other thread-local variables of its own"
+  let one_ ← onlyAsked x first.view one
+  let two_ ← onlyAsked x second.view two
   return ⟨first,second,left,right,order.down,edges.down,asks.down,answers.down,copies.down,others.down,threads.down,
-    imports.down,callbacks.down,properties.down,hidden.down⟩
+    imports.down,callbacks.down,properties.down,hidden.down,one_.down,two_.down⟩
 
 /-- The libraries run the same functions of their own at startup and exit. Each of these needs a symbol with a size, or a
 frame of its own. A comparison of each library with its plan (`SameStart`) covers the others. -/
@@ -230,6 +235,12 @@ theorem library_properties {o : Object} {i : Nat} (row : p.left.group.libs[i]? =
 theorem library_threads : Application.PrivateTls.Preserved p.left.group.libs p.right.group.libs ∧
     Application.PrivateTls.Preserved p.right.group.libs p.left.group.libs :=
   ⟨Application.PrivateTls.preserved p.hidden.1,Application.PrivateTls.preserved p.hidden.2⟩
+
+/-- For each name that the loader looks up in either file there is a relocation of an input that asks for it. -/
+theorem asked (t : x.plan.Traced x.plan) :
+    (∀ e ∈ p.first.view.entries, e.row ≠ 0 → ∃ a, x.plan.Cause a ∧ Requests x p.first.view one e.row a) ∧
+      ∀ e ∈ p.second.view.entries, e.row ≠ 0 → ∃ a, x.plan.Cause a ∧ Requests x p.second.view two e.row a :=
+  ⟨fun _ h no => p.only.1.cause t h no,fun _ h no => p.only.2.cause t h no⟩
 
 end Programs
 end SystemLink.Compare

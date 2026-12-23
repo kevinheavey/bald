@@ -238,6 +238,16 @@ With `--leaf`, all calls must be to functions that call nothing. `SameCalls` the
 a function of the same module, name, version and code.
 [The test](../verification/system_link_run.py) uses files from all four linkers.
 
+**Instructions that use the GOT.** `SystemLinkRunMain operands FILE ARGUMENT...` looks at each such instruction of the inputs in the file of
+another linker. [Either it is still there](../verification/SystemLinkOperands.lean) and takes the address that the loader finds for its symbol
+(`Kept.loaded`), or it is a `lea` with the same address (`Direct.loaded`). A conditional move keeps its condition (`Kept.moves`).
+A call, or a comparison with the address in the instruction, is counted but not followed.
+
+**First use of thread-local storage.** A thread's first access through a pair in the GOT or a descriptor
+[makes a block](../verification/SystemLinkTlsFirst.lean) with the bytes of the library's file (`first_dynamic`). If GNU ld lets old loaders fill in
+descriptors late, [its code](../verification/SystemLinkDescriptorStub.lean) passes them the second word of the GOT and changes no register
+(`DescriptorStub.enters`). `SystemLinkRunMain plt` checks this code together with the unwind records of the PLT.
+
 **Unwinding.** [`SystemLinkUnwindMain`](../verification/SystemLinkUnwindMain.lean) takes a file of another linker and
 the linker command, compares the file with the plan and then looks for the unwind information of the inputs, both there and
 in our own link:
@@ -306,6 +316,31 @@ These results start at the command line and hold for every image that `prepare` 
   its GOT entry is zero ([`Names.weak_zero`](../verification/SystemLinkDirectory.lean)).
 - **Exports.** The file defines its exports and copies of library data, and nothing else. A program publishes only
   what a library mentions or an option asks for.
+
+### Where each relocation comes from
+
+Nothing in the output is without a cause:
+
+- [Each GOT entry, PLT entry, copy and dynamic relocation](../verification/SystemLinkOrigin.lean) of a plan has a relocation of an input
+  section that asks for it (`Plan.Traced.cause`), or it is for an indirect function that the file exports. The loader finds no other relocation
+  in the finished file (`request_caused`). This holds for every machine.
+- For a dynamic x86-64 link without code folding, [that section is one of an input object](../verification/SystemLinkOriginFiles.lean), and the
+  relocation has only moved together with an unwind record or an old table of constructors.
+- [The object](../verification/LinkReferenceSystemOrigin.lean) is a file that the command read, or a member of an archive, and the relocation is
+  a row of a relocation table in its bytes (`uses_disk`).
+
+In the file of another linker, the loader also writes in an input section only where a relocation of that section is
+([`write_listed`](../verification/SystemLinkOriginBoth.lean)), and looks up only names that a relocation of the inputs asks for, with the same
+library and version (`OnlyAsked`).
+
+[`LinkReferenceSystemGraphMain`](../verification/LinkReferenceSystemGraphMain.lean) checks this for a program and all its libraries. It takes a
+JSON list of the recorded commands with the files that they read, providers first, and links each command itself with its own earlier outputs
+and once more with those of the other linker. Both lead to the same choice of libraries, the programs load alike, and no library may come
+from outside the list:
+
+```sh
+python3 verification/system_link_graph.py "$LEAN_PATH/LinkReferenceSystemGraphMain" --linker target/debug/bald-elf
+```
 
 ## Comparing other linkers
 
@@ -415,7 +450,8 @@ and [this one](../verification/link_dynamic_mixed_publication.py) for copies and
 Not compared:
 
 - Which kinds of hash table there are, as long as each one is right.
-- Other sections that nothing leads to, and their frame records.
+- Other sections that nothing leads to, and their frame records. Rust's `.rustc` is the exception, because the
+  compiler reads the metadata of a library there.
 - Which of two equal pieces of code a call leads to, unless something else shows where they are.
 - What says how a file was made: section headers and symbols, which [another checker](link-debug-check.md) reads, and
   relaxation or protection that the options turn off.
@@ -816,8 +852,18 @@ QEMU runs programs of all machines but x32, which needs a kernel. Debian's knows
   every module sees one address. GNU ld gives it two in a PIE.
 - For a name with a version, only the version script node of that version
   can make it local, as in GNU ld. LLD lets the version in the name win.
+- A program publishes a definition with a version if a library defines the name
+  at that version, as in GNU ld. A library's old version of a name does not stop an archive
+  from defining the plain name, although it does in GNU ld.
 - The [output stage](link-output.md) joins sections that are not loaded, for
   example `.comment`, probe notes and the `.rustc` metadata of a Rust `dylib`.
+- The request for a copied variable names its longest alias, as the loader copies no more than
+  that name covers. LLD can ask by a shorter one, which the comparison refuses. A name that an
+  earlier library also defines stays with that library, as in GNU ld.
+- `.preinit_array` is an error in a shared library, as in GNU ld, since nothing would run it.
+  `--flavor ld.lld` accepts it.
+- An archive member that initializes a tentative definition is loaded, as in GNU ld.
+  With `--flavor ld.lld` the tentative definition stays.
 - `--as-needed` keeps a library when it defines a name that is strongly
   referenced at that point, as in GNU ld.
 - `--flavor ld.lld` searches [in LLD's order](../verification/SystemLinkLazy.lean).
@@ -836,7 +882,8 @@ QEMU runs programs of all machines but x32, which needs a kernel. Debian's knows
   entry, which a PIE cannot store without a text relocation. This is an
   error. GNU ld warns and emits DT_TEXTREL.
 - An executable link checks a library's own undefined references when all
-  its dependencies are part of the link, as in LLD.
+  its dependencies are part of the link, as in LLD. An `--as-needed` library
+  that the link leaves out can still define such a name if a library in the link loads it.
 - `.ctors` and `.dtors` become `.init_array` and `.fini_array`, as in GNU ld.
 - On x86-64, only a static PIE relaxes TLS and GOT accesses. Elsewhere that only costs speed.
 - An input section with the name of a linker-made one, such as `.got` or

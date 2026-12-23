@@ -1,6 +1,7 @@
 #![cfg(not(windows))]
 
 mod replace_copies;
+mod replace_imports;
 mod replace_leftovers;
 mod replace_tls;
 

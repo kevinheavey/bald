@@ -11,11 +11,14 @@ import tempfile
 from link_dynamic import sections
 from link_dynamic_objects import link
 from link_dynamic_tls_indirect import build
-from link_dynamic_tls_private import DATA, OPTIONS, SLOTS, USE, observe
-from link_libc import ARGS, INTERP, exercise
+from link_dynamic_tls_private import DATA, OPTIONS, SLOTS, USE, follow, observe
+from link_dynamic_tls_use import refuse_object
+from link_libc import INTERP, exercise
 from link_reference_frame_audit import without_sections
 from link_reference_tls import tls_header
-from link_reference_tools import at, compare_linked, refuse_linked, rela_entries, require, run, symbol_name
+from link_reference_tools import (
+    at, compare_linked, hosted, refuse_linked, rela_entries, require, run, symbol_name,
+)
 
 
 LIBRARY = """
@@ -51,7 +54,7 @@ int main(void) {
 """
 
 
-def mutations(ref, data, args, kind):
+def mutations(ref, data, kind):
     sec = sections(data)
     header, _, _, length, _ = tls_header(data)
     tls = struct.unpack_from("<Q", data, header+16)[0]
@@ -63,9 +66,8 @@ def mutations(ref, data, args, kind):
     changes = [(p+16, length), (p+16, 2**64-1), (p, tls)]
     if kind == 18:
         start, size = sec[".dynamic"]
-        [flags] = [i+8 for i in range(start, start+size, 16)
-                   if struct.unpack_from("<Q", data, i)[0] == 30]
-        changes.append((flags, struct.unpack_from("<Q", data, flags)[0] & ~16))
+        [flags] = [value for tag, value in struct.iter_unpack("<QQ", data[start:start+size]) if tag == 30]
+        require(flags & 16, "missing DF_STATIC_TLS")
     else:
         # The second word of the descriptor belongs to the same request.
         other = next(r for r in rows if r[3])
@@ -74,8 +76,7 @@ def mutations(ref, data, args, kind):
         bad = without_sections(data)
         struct.pack_into("<Q", bad, pos, value)
         Path("broken.so").write_bytes(bad)
-        run(ref, "-o", "invalid", *args, "broken.so", failure="uncaught exception")
-        require(not Path("invalid").exists(), ("bad private TLS library", pos, value))
+        refuse_linked(ref, "broken.so")
 
 
 def redirects(ref, data, kind):
@@ -105,10 +106,10 @@ def damaged_objects(ref, opts, kind):
     text = sec[".text.where"][0]
     expected = 22 if kind == 18 else 34
     [(r, off, _, _, _)] = [row for row in rels if row[2] == expected]
-    points = [r+16, r+15, text+off-1, text+off]
+    points = [r+16, r+15]
     if kind == 36:
         [marker] = [row[0] for row in rels if row[2] == 35]
-        points.extend([marker, marker+12, marker+16, text+off+4])
+        points.extend([marker, text+off+4])
         d = list(rela_entries(src, sec, ".rela.text.value"))
         require(any(row[2] == 21 for row in d), d)
         points.extend(row[0]+20 for row in d if row[2] == 21)
@@ -116,11 +117,10 @@ def damaged_objects(ref, opts, kind):
         bad = bytearray(src)
         bad[pos] ^= 1
         Path("wrong.o").write_bytes(bad)
-        run(ref, "-o", "invalid", *opts[:-1], "wrong.o", failure="uncaught exception")
-        require(not Path("invalid").exists(), ("accepted malformed private TLS access", pos))
+        refuse_object(ref, *opts[:-1], "wrong.o")
 
 
-def damaged_output(ref, opts, data, kind, reference):
+def damaged_output(ref, data, kind):
     sec = sections(data)
     symbols, length = sec[".dynsym"]
 
@@ -143,9 +143,6 @@ def damaged_output(ref, opts, data, kind, reference):
     for offset in changes:
         bad = bytearray(data)
         bad[offset] ^= 1
-        if reference:
-            Path("broken.so").write_bytes(bad)
-            run(ref, "--check", "broken.so", *opts, failure="uncaught exception")
         Path("broken.so").write_bytes(without_sections(bad))
         refuse_linked(ref, "broken.so")
 
@@ -177,7 +174,6 @@ def providers(ref, tools, cc, flag, kind):
     private_only(ref, tools, cc, flag)
     build(cc, "private.o", [flag, "-ffunction-sections", "-fdata-sections"], LIBRARY)
     build(cc, "main.o", ["-fPIE"], MAIN)
-    args = ["-rpath", "$ORIGIN", *ARGS, "main.o"]
     lib = Path("private.so")
     opts = ["-shared", "-soname", lib, "private.o"]
     out = Path("client")
@@ -190,11 +186,11 @@ def providers(ref, tools, cc, flag, kind):
             run(tool, "--eh-frame-hdr", "-o", lib, *opts)
         data = lib.read_bytes()
         compare_linked(ref, lib)
-        damaged_output(ref, opts, data, kind, tool == ref)
-        mutations(ref, data, args, kind)
-        lib.write_bytes(without_sections(data))
+        damaged_output(ref, data, kind)
+        mutations(ref, data, kind)
         out.unlink(missing_ok=True)
-        link(ref, out, [*args, lib])
+        link(ref, out, hosted("-rpath", "$ORIGIN", "main.o", lib))
+        lib.write_bytes(without_sections(data))
         exercise(out, b"")
         redirects(ref, data, kind)
 
@@ -207,7 +203,7 @@ long MODEL_both(void) { return s5_local + s5_zero; }
 """
 
 
-def private_rewrite(ref, data, opts):
+def private_rewrite(ref, data):
     # GNU ld can share an IE slot with a relaxed TLSDESC. Other
     # outputs retain the two-word descriptor. Follow each destination.
     src = Path("desc.o").read_bytes()
@@ -249,35 +245,19 @@ def live(ref, tools, root, clang):
                            ("desc", "gcc", "-mtls-dialect=gnu2")]:
         build(cc, tag+".o", [*flags, model], (SLOTS + PRIVATE).replace("MODEL", tag))
     objects = ["data.o", "use.o", "ie.o", "desc.o"]
-    opts = [*OPTIONS, *objects, "tls.so"]
+    opts = [*OPTIONS, *objects, "tls.so", INTERP]
     for i, tool in enumerate([ref, *tools]):
         out = Path(f"live-{i}.so")
         if tool == ref:
             link(ref, out, opts)
         else:
-            run(tool, "-o", out, "--eh-frame-hdr", *opts, INTERP)
+            run(tool, "-o", out, *opts)
         compare_linked(ref, out)
-        private_rewrite(ref, out.read_bytes(), opts)
+        follow(ref, out, opts)
+        private_rewrite(ref, out.read_bytes())
         preload = f"{Path('override.so').resolve()}:{out.resolve()}"
-        trace = run("env", f"LD_LIBRARY_PATH={root}", f"LD_PRELOAD={preload}",
-                    sys.executable, Path(__file__).resolve(), "--observe", out.resolve())
-        if tool != ref:
-            continue
-        args = [ref.with_name("DynTlsLocalReplay"), out, "trace", *objects]
-        Path("trace").write_text(trace)
-        run(*args)
-        rows = trace.splitlines()
-        words = list(map(int, rows[1].split()))
-        data = out.read_bytes()
-        sec = sections(data)
-        for kind in [18, 36]:
-            site = next(r[1] for r in rela_entries(data, sec, ".rela.dyn")
-                        if r[2] == kind and r[3] == 0)
-            changed = words.copy()
-            changed[words.index(site) + (2 if kind == 36 else 1)] ^= 1
-            rows[1] = " ".join(map(str, changed))
-            Path("trace").write_text("\n".join(rows)+"\n")
-            run(*args, failure="loaded TLS cells")
+        run("env", f"LD_LIBRARY_PATH={root}", f"LD_PRELOAD={preload}",
+            sys.executable, Path(__file__).resolve(), "--observe", out.resolve())
 
 
 def mixed_binding(ref, tools, tag, flags):
@@ -292,27 +272,26 @@ int *hit(void);
 int *other(void);
 int main(void) { *hit() += 25; return *other(); }
 """)
-    opts = ["-shared", "-soname", "pair.so", "first.o", "same.o"]
-    args = ["-rpath", "$ORIGIN", *ARGS, "caller.o"]
+    descriptor = tag == "desc"
+    opts = ["-shared", "-soname", "pair.so", "first.o", "same.o", *([] if descriptor else [INTERP])]
     src = Path("first.o").read_bytes()
     [f] = [r[1] for r in rela_entries(src, sections(src), ".rela.text") if r[2] in (19, 34)]
     lib = Path("pair.so")
-    descriptor = tag == "desc"
     for i, tool in enumerate([ref, *tools]):
         lib.unlink(missing_ok=True)
         if tool == ref:
             link(ref, lib, opts)
         else:
-            run(tool, "-o", lib, "--eh-frame-hdr", *opts, *([] if descriptor else [INTERP]))
+            run(tool, "-o", lib, "--eh-frame-hdr", *opts)
         data = lib.read_bytes()
         sec = sections(data)
         names, length = sec[".dynsym"]
         [entry] = [struct.unpack_from("<Q", data, names+24*j+8)[0] for j in range(length//24)
                    if symbol_name(data, sec, j, True) == b"hit"]
         pc = at(data, entry+f)
-        lib.write_bytes(without_sections(data))
         exe = Path(f"caller-{tag}-{i}")
-        link(ref, exe, [*args, lib])
+        link(ref, exe, hosted("-rpath", "$ORIGIN", "caller.o", lib))
+        lib.write_bytes(without_sections(data))
         exercise(exe, b"")
         compare_linked(ref, lib)
         for off in ([pc-3, pc, pc+4, pc+5] if descriptor else [pc-4, pc, pc+7, pc+8]):

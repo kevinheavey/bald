@@ -14,8 +14,8 @@ from link_dynamic_code import address, build, execute
 from link_dynamic_got import relocations
 from link_dynamic_objects import compile_c, link
 from link_dynamic_relro import ROOT, START, observe
-from link_libc import ARGS, INTERP
-from link_reference_tools import assemble, at, compare_file, require, run
+from link_libc import INTERP
+from link_reference_tools import assemble, at, compare_file, hosted, refuse_flips, require, run, versioned
 
 
 PACK = ["-z", "pack-relative-relocs"]
@@ -96,14 +96,14 @@ def pointers(ref, name, tool):
         require(sec[".relr.dyn"][1] == 32, "unexpected packed size")
         # Exercise the modeled loader on the entire dense stream as well as glibc.
         compare_file(ref, path, *args)
-        damaged(ref, path, args, ".data", 0, "dynamic publication differs")
-        damaged(ref, path, args, ".relr.dyn", 0, "malformed RELR")
-        damaged(ref, path, args, ".relr.dyn", 9, "dynamic publication differs")
         p, n = sec[".dynamic"]
-        for i, (tag, _) in enumerate(struct.iter_unpack("<QQ", data[p:p+n])):
-            if tag in {35, 37}:
-                damaged(ref, path, args, ".dynamic", 16*i+8, "bad dynamic entry size or length")
-        run(ref, "--check", path, *args, *PLAIN, failure="dynamic publication differs")
+        fields = [p+16*i+8 for i, (tag, _) in enumerate(struct.iter_unpack("<QQ", data[p:p+n]))
+                  if tag in {35, 37}]
+        refuse_flips(ref, path, args, [sec[".data"][0], sec[".relr.dyn"][0], sec[".relr.dyn"][0]+9, *fields],
+                     ["two addresses for table.o:(.data)", "invalid packed relocations", "missing relocation for `.data'",
+                      *["bad dynamic entry size or length"]*2])
+        # Either form of the table gives the same pointers.
+        compare_file(ref, path, *args, *PLAIN)
 
 
 def mixed(ref, name, tool, mode):
@@ -128,7 +128,7 @@ def mixed(ref, name, tool, mode):
         compare_file(ref, other, *args)
         app = Path("app-"+mode)
         opts = [*PACK, "-z", mode, "-rpath", "$ORIGIN", "-pie", "--dynamic-linker",
-                INTERP, "entry.o", path, "--runtime", "dep.so"]
+                INTERP, "-rpath-link", ".", "entry.o", path]
         link(ref, app, opts)
         require(len(decode(app)) == 1, app)
         execute(app, False)
@@ -169,21 +169,30 @@ saved: .quad private
     target = lib.locate()
     require(ct.c_uint64.from_address(target).value == 42, "incorrect local GOT slot")
     require(ct.c_void_p.in_dll(lib, "saved").value == target, "unaligned implicit addend")
-    damaged(ref, path, args, ".got", 0, "dynamic publication differs")
+    damaged(ref, path, args, ".got", 0, "two addresses for local.o:(.data)")
 
 
 def glibc(ref):
-    for obj, src, count in [("init.o", C_MAIN, 2), ("empty.o", "int main(void){return 42;}", 0)]:
+    packed = {}
+    for obj, src in [("init.o", C_MAIN), ("empty.o", "int main(void){return 42;}")]:
         compile_c("gcc", obj, src)
         for flags in [PACK, PLAIN]:
             path = Path(obj+"-"+flags[1])
-            link(ref, path, [*flags, "-z", "relro", *ARGS, obj])
-            require(len(decode(path, bool(count and flags == PACK))) == (count if flags == PACK else 0), path)
+            link(ref, path, hosted(*flags, "-z", "relro", obj))
+            sites = decode(path, flags == PACK)
+            if flags == PACK:
+                packed[obj] = len(sites)
             versions = run("readelf", "-WV", path)
             require(versions.count("GLIBC_ABI_DT_RELR") == int(flags == PACK), versions)
             execute(path, False)
-    run(ref, "-o", "bad-glibc", "--pack-dyn-relocs=relr", *ARGS, "init.o",
-        failure="use -z pack-relative-relocs")
+    # The compiler's startup files have some of their own.
+    require(packed["init.o"] == packed["empty.o"]+2, packed)
+    # LLD's option alone does not ask for the version that glibc wants beside such a table.
+    path = Path("raw-glibc")
+    link(ref, path, hosted("--pack-dyn-relocs=relr", "init.o"))
+    versions = run("readelf", "-WV", path)
+    require(len(decode(path)) == packed["init.o"] and "GLIBC_ABI_DT_RELR" in versions, versions)
+    execute(path, False)
 
 
 def options(ref):
@@ -197,7 +206,7 @@ def options(ref):
         decode(path, packed)
         require(len(relocations(path.read_bytes(), ".rela.dyn")) == (1 if packed else 72), path)
     run(ref, "-o", "bad", "--pack-dyn-relocs=unknown", "-shared", "-soname", "x", "table.o",
-        failure="usage:")
+        failure="expected relr or none for --pack-dyn-relocs")
 
 
 def test(ref, tools):
@@ -205,7 +214,7 @@ def test(ref, tools):
     assemble("root", ROOT)
     assemble("entry", START+"\n.data\n.balign 8\n.quad label\nlabel: .quad 0")
     compile_c("gcc", "dep.o", "long value = 40; int plus(int x) {return x+2;}")
-    link(ref, "dep.so", ["-shared", "-soname", "dep.so", "--version", "V1", "dep.o"])
+    link(ref, "dep.so", ["-shared", "-soname", "dep.so", versioned("V1"), "dep.o"])
     for name, tool in tools:
         pointers(ref, name, tool)
         for mode in ["lazy", "now"]:

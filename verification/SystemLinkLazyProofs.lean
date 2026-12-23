@@ -477,7 +477,7 @@ theorem pass_chooses {inputs : List Input} {c : Choosing} (ok : pass q inputs = 
   refine ⟨_,_,⟨done.history,done.settings,fun before e after eq => ?_⟩,⟨b,s,t,u,begun,by rw [hfiles]; exact reads,asked,pulls,rfl⟩,done.pairs,fun n hn i hi f a s h ⟨o,ho,eq⟩ => ?_⟩
   · obtain ⟨x,hx,enters,why⟩ := done.why before e after eq
     obtain ⟨i,hi,h⟩ := (has x).mp hx
-    exact ⟨i,hi,x,h,enters,why⟩
+    exact ⟨i,hi,x,h,enters,.inr why⟩
   · rcases done.seen _ ((has _).mpr ⟨i,hi,h⟩) f a s rfl with m | m
     · exact ⟨_,m,o,ho,eq⟩
     · obtain ⟨j,hj⟩ := Array.getElem?_of_mem m

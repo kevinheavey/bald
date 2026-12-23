@@ -884,7 +884,10 @@ information is incremental: pass `--no-incremental`, or set
 `BALD_INCREMENTAL=0` where the command line is out of reach
 (`BALD_INCREMENTAL=1` is `--incremental`). An incremental LTO
 link keeps a ThinLTO or GCC LTO cache beside its output (no ThinLTO cache
-with `--save-temps`: a cached module writes no temporaries). The room is
+with `--save-temps`, split DWARF, remarks or an LLVM option that reports on
+each module, such as `-time-passes`: a cached module skips the backend, which
+writes those. With a cache directory the command line names, modules found
+there leave them out, as in LLD). The room is
 written out as zeros, which keeps a large link alone fastest; a large new
 output linked while the machine is busy (dirty pages waiting to be written,
 or more runnable tasks than CPUs, as when Cargo links many test binaries at
@@ -936,11 +939,19 @@ patches' own: an edited object's copy that is not the first is dropped, and
 nothing that calls the function moves, however many objects do. An edited
 object that comes first now takes the name over, unless its copy is the same
 as the one there; then the state notes that a later object's stands for it,
-and an edit of either compares them again. Where the object whose copy was
-kept drops it, the next object's takes its place. A patch still links in
-full where such a copy brings writable data of its own, a static variable,
-to an object the edit does not touch, and where the copies are weak
-definitions outside a COMDAT group and an edit adds one.
+and an edit of either compares them again. (With `-g` a debugger then finds
+the function where that object's copy was written: the same line of a
+header, unless the objects were compiled from different versions of it.)
+Where the object whose copy was kept drops it, the next object's takes its
+place. A patch still links in full where such a copy brings writable data of
+its own, a static variable, to an object the edit does not touch, and where
+the copies are weak definitions outside a COMDAT group and an edit adds one.
+
+In an executable at a fixed address, a patched object's pointers to a
+shared library's function hold what the image publishes for it, its
+canonical linkage entry; C++ unwind records point to the personality
+function so. A word of writable data the loader fills in, as in a full
+link. Code that is the first to need such an entry links in full.
 
 A changed object also links in full if it has a section no patch writes (one
 not loaded, other than debug information: SystemTap's `.note.stapsdt`), or if
@@ -1213,6 +1224,8 @@ prefix and takes three bytes when replaced by a NOP.
 - Mach-O `-O` takes any spelling, because Apple clang 21 forwards its own
   `-O` argument (`-Os`, `-Oz`, `-Ofast`). As in ld-1267, every level except
   `-O0` deduplicates identical functions, and the last one wins.
+  As in Apple's ld, a bare `-O` has no value, except under the name `ld64.lld`
+  (or `ld64`), where it reads the next word as LLD does.
   `-image_base`/`-seg1addr` moves a dylib or bundle with classic fixups (a
   warning for PIE or chained fixups; refused for `-no_pie`/`-static`
   executables). `-lazy-l`, `-lazy_library` and `-lazy_framework` link as

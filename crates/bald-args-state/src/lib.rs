@@ -226,6 +226,8 @@ pub struct CommonState<'arg> {
     /// has parsed and checked, as lld does.
     pub deferred_print: Option<PrintRequest>,
     pub llvm_grammar: bool,
+    /// The program is `ld64.lld`, not an `ld` that was given Mach-O options.
+    pub lld_macho: bool,
     pub cross_driver_options: bool,
     pub gold_or_mold: bool,
     pub gold: bool,
@@ -611,6 +613,7 @@ impl Default for CommonState<'_> {
             print_version: false,
             deferred_print: None,
             llvm_grammar: false,
+            lld_macho: false,
             cross_driver_options: true,
             gold_or_mold: false,
             gold: false,

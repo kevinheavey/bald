@@ -39,12 +39,12 @@ theorem aligned (a x : Std.U64) (h : Power a) :
     rw [Option.map_some,masked h mv sum.2.1]
 
 theorem placed (cursor a advance : Std.U64) (h : Power a) :
-    ∃ r, place cursor a advance = ok r ∧
+    ∃ r, bald_arithmetic.offsets.place cursor a advance = ok r ∧
       if cursor.val + (a.val - 1) < 2^64 ∧ up a.val cursor.val + advance.val < 2^64 then
         ∃ o e, r = .Ok (o,e) ∧ o.val = up a.val cursor.val ∧ e.val = up a.val cursor.val + advance.val
       else ∃ s, r = .Err s := by
   obtain ⟨r,run,value⟩ := aligned a cursor h
-  unfold place
+  unfold bald_arithmetic.offsets.place
   rw [run]
   cases r with
   | none =>

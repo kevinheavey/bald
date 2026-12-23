@@ -106,6 +106,7 @@ import LinkReferenceNoteProofs
 import LinkReferenceExtended
 import LinkReferenceEntityRows
 import LinkReferenceEntityCuts
+import LinkReferencePartSites
 import LinkReferenceExports
 import LinkReferenceWinnerRow
 import LinkReferenceAbsolute
@@ -344,7 +345,7 @@ run_cmd do
       ``Entities.expanded, ``Entities.same_files, ``Entities.winner, ``Entities.selected, ``Entities.moved, ``Entities.read,
       ``Entities.literal_byte, ``Entities.original, ``Entities.target_entry, ``Entities.relocated,
       ``Entities.unchanged, ``Entities.packed_cases, ``Entities.unmarked_layout, ``Entities.resolved,
-      ``Entities.divides_cuts, ``Entities.entry_unique, ``Entities.entry_sites, ``Entities.entry_eligible,
+      ``LinkObjects.parse_shape, ``Entities.divides_cuts, ``Entities.entry_unique, ``Entities.entry_sites, ``Entities.entry_eligible,
       ``Entities.link_correct, ``Entities.check_iff, ``Entities.checked_image, ``Entities.unmarked_apart, ``Entities.audited,
       ``SectionBounds.Absent.roundtrip, ``SectionBounds.Absent.decoded,
       ``SectionBounds.Absent.missing, ``SectionBounds.Absent.undefined,

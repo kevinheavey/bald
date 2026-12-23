@@ -1,10 +1,10 @@
-import GcSectionScan
+import GcClosure
 import Straight
 import Mathlib.Data.Set.Insert
 
 /-! GC's scan drops an edge if a small table says that the section already has it. The table
 forgets edges, but it never takes a new one for an old one. -/
-open Aeneas Aeneas.Std Result bald_gc_section_scan
+open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_section_scan
 namespace EdgeFilterProofs
 set_option linter.unusedSimpArgs false
 

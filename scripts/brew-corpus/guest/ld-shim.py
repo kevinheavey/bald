@@ -142,7 +142,7 @@ def main():
         if mode == "bald":
             code, err, record["bald_seconds"] = timed([BALD, *argv], bald_env)
             record.update(bald_exit=code, bald_stderr=err[-20000:].decode(errors="replace"))
-            if code or not record["probe"]:
+            if code:
                 record["inputs"] = keep([a for a in args if os.path.isfile(a) and a != output], cwd)
         else:
             deps, extra = os.path.join(scratch, "deps"), []

@@ -5,10 +5,9 @@ from contextlib import chdir
 from pathlib import Path
 import tempfile
 
-from link_dynamic import damaged, frame_index, sections
-from link_libc import ARGS
+from link_dynamic import sections
 from link_libc_throw import compare
-from link_reference_tools import rela_entries, require, run, symbol_name
+from link_reference_tools import hosted, refuse_flips, rela_entries, require, run, symbol_name
 
 
 HEADER = """
@@ -83,7 +82,6 @@ EXPECTED = [31, *(ord(msg[0]) for msg in MESSAGES), 64]
 def inspect(ref, out, options, mutate):
     image = out.read_bytes()
     sec = sections(image)
-    frame_index(image, False)
     text = run("readelf", "-Wr", out)
     for name, ver in [("_ZSt17current_exceptionv", "CXXABI_1.3.3"),
                       ("_ZSt17rethrow_exceptionNSt15__exception_ptr13exception_ptrE", "CXXABI_1.3.3"),
@@ -100,8 +98,7 @@ def inspect(ref, out, options, mutate):
         ctor = name[:-4].decode()+"C1EPKc"
         require(ctor+"@GLIBCXX_3.4.21 " in text, "wrong constructor version")
         if mutate and not dtors:
-            damaged(ref, out, options, ".gnu.version", index*2, "uncaught exception")
-            damaged(ref, out, options, ".rela.dyn", p-sec[".rela.dyn"][0]+12, "uncaught exception")
+            refuse_flips(ref, out, options, [sec[".gnu.version"][0]+index*2, p+12])
         dtors.add(name)
     require(len(dtors) == 9, ("missing standard exception destructor", dtors))
 
@@ -126,7 +123,7 @@ def main():
         for i, files in enumerate([["gcc-throw.o", "clang-worker.o", "gcc-main.o"],
                                    ["clang-main.o", "gcc-worker.o", "clang-throw.o"]]):
             out = Path(f"capture-{i}")
-            options = ["-z", ["lazy", "now"][i], "-z", "relro", *ARGS, *files]
+            options = hosted("-z", ["lazy", "now"][i], "-z", "relro", *files)
             compare(ref, bald, out, options, files, EXPECTED)
             inspect(ref, out, options, not i)
     print("C++ exception_ptr passed nine standard types, worker exit, cross-compiler rethrow and cleanup")

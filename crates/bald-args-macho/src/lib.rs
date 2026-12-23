@@ -21,13 +21,13 @@ impl UndefinedTreatment {
             Self::DynamicLookup | Self::Suppress | Self::Warning => true,
         }
     }
-    /// The spelling of a treatment that requires `-flat_namespace`; the last
+    /// Why a treatment needs `-flat_namespace`, if it does. The last
     /// `-undefined` option decides, independently of namespace order.
-    pub fn flat_only(self) -> Option<&'static str> {
+    fn flat_only(self) -> Option<&'static str> {
         match self {
             Self::Error | Self::DynamicLookup => None,
-            Self::Suppress => Some("suppress"),
-            Self::Warning => Some("warning"),
+            Self::Suppress => Some("'-undefined suppress' only valid with '-flat_namespace'"),
+            Self::Warning => Some("'-undefined warning' only valid with '-flat_namespace'"),
         }
     }
 }
@@ -48,6 +48,47 @@ pub struct PlatformOptions {
     /// otherwise records its minimum as the SDK too.
     pub sdk_version: Option<u32>,
     pub source: PlatformSource,
+}
+
+impl PlatformOptions {
+    pub fn given(&self) -> bool {
+        self.source != PlatformSource::Default
+    }
+
+    fn set_legacy(&mut self, platform: u32, minos: u32) -> Result<(), &'static str> {
+        if self.source != PlatformSource::Explicit {
+            let sdk = self.sdk_version.unwrap_or(minos);
+            self.set((platform, minos, sdk))?;
+            self.source = PlatformSource::Legacy;
+        }
+        Ok(())
+    }
+
+    /// The last value per platform wins; zippered output has one macOS primary.
+    fn set(&mut self, version: (u32, u32, u32)) -> Result<(), &'static str> {
+        const MACOS: u32 = 1;
+        const CATALYST: u32 = 6;
+        let (old, new) = (self.version.0, version.0);
+        if !self.given() || old == new {
+            self.version = version;
+        } else if self.variant.is_some_and(|old| old.0 == version.0) {
+            self.variant = Some(version);
+        } else if self.variant.is_none() && (old == MACOS && new == CATALYST || old == CATALYST && new == MACOS) {
+            if new == MACOS {
+                self.variant = Some(self.version);
+                self.version = version;
+            } else {
+                self.variant = Some(version);
+            }
+        } else {
+            return Err("zippered outputs are supported only for macos and mac-catalyst");
+        }
+        if self.variant.is_some() && self.sdk_version.is_some() {
+            return Err("-sdk_version may not be used for zippered binaries");
+        }
+        self.source = PlatformSource::Explicit;
+        Ok(())
+    }
 }
 
 impl Default for PlatformOptions {
@@ -390,20 +431,15 @@ impl MachoArgs {
 
     pub fn platform_error(&self, relocatable: bool) -> Option<&'static str> {
         // A partial Mach-O link can infer its target from the object files.
-        (!relocatable && !self.has_platform_version()).then_some("must specify -platform_version")
+        if relocatable || self.has_platform_version() { None } else { Some("must specify -platform_version") }
     }
 
     pub fn selected_platform_error(&self, relocatable: bool) -> Option<&'static str> {
         if self.uses_macho_options() { self.platform_error(relocatable) } else { None }
     }
 
-    pub fn check_undefined_treatment(&self) -> anyhow::Result<()> {
-        if !self.flat_namespace
-            && let Some(treatment) = self.undefined.flat_only()
-        {
-            anyhow::bail!("'-undefined {treatment}' only valid with '-flat_namespace'");
-        }
-        Ok(())
+    pub fn undefined_treatment_error(&self) -> Option<&'static str> {
+        if self.flat_namespace { None } else { self.undefined.flat_only() }
     }
 
     pub fn created_sections(&self) -> std::borrow::Cow<'_, [(String, String, Vec<u8>)]> {
@@ -532,37 +568,13 @@ impl MachoArgs {
 
 impl MachoArgs {
     pub fn has_platform_version(&self) -> bool {
-        self.platform.source != PlatformSource::Default
+        self.platform.given()
     }
     pub fn set_legacy_version(&mut self, platform: u32, minos: u32) -> anyhow::Result<()> {
-        if self.platform.source != PlatformSource::Explicit {
-            let sdk = self.platform.sdk_version.unwrap_or(minos);
-            self.set_platform_version((platform, minos, sdk))?;
-            self.platform.source = PlatformSource::Legacy;
-        }
-        Ok(())
+        self.platform.set_legacy(platform, minos).map_err(anyhow::Error::msg)
     }
-    /// The last value per platform wins; zippered output has one macOS primary.
     pub fn set_platform_version(&mut self, version: (u32, u32, u32)) -> anyhow::Result<()> {
-        if !self.has_platform_version() || self.platform.version.0 == version.0 {
-            self.platform.version = version;
-        } else if self.platform.variant.is_some_and(|old| old.0 == version.0) {
-            self.platform.variant = Some(version);
-        } else if self.platform.variant.is_none() && matches!((self.platform.version.0, version.0), (1, 6) | (6, 1)) {
-            if version.0 == 1 {
-                self.platform.variant = Some(self.platform.version);
-                self.platform.version = version;
-            } else {
-                self.platform.variant = Some(version);
-            }
-        } else {
-            anyhow::bail!("zippered outputs are supported only for macos and mac-catalyst");
-        }
-        if self.platform.variant.is_some() && self.platform.sdk_version.is_some() {
-            anyhow::bail!("-sdk_version may not be used for zippered binaries");
-        }
-        self.platform.source = PlatformSource::Explicit;
-        Ok(())
+        self.platform.set(version).map_err(anyhow::Error::msg)
     }
 }
 

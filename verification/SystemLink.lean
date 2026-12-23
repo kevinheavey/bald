@@ -100,8 +100,8 @@ def Fate.kept (x : Fate) (index : HashMap String Nat) : List Key :=
   (roots x.options ++ [x.options.init,x.options.fini] ++ read).filterMap (index[·]?) ++ exported x.options x.link
 
 /-- Checks of the chosen files that need no layout. -/
-def closed (o : Options) (r : Resolved) : Result Unit := do
-  if !o.loose.getD (o.kind == .shared) then r.complete o.ignored
+def closed (o : Options) (inputs : List Input) (r : Resolved) : Result Unit := do
+  if !o.loose.getD (o.kind == .shared) then r.complete inputs o.ignored
   if o.alone then
     if let some lib := r.libraries[0]? then throw s!"{lib.path}: shared library in a static link"
 
@@ -110,7 +110,7 @@ def settleNames (o : Options) (inputs : List Input) : Result (Fate × HashMap St
   let (r,script) ← resolve o (supplied o inputs)
   let o := {o with script}
   let r ← r.adjust o
-  let _ ← closed o r
+  let _ ← closed o inputs r
   let r ← r.localize o
   return (Fate.make o (Thunk.add o (Linkage.make r)),r.index)
 
@@ -154,9 +154,16 @@ def trim (inputs : List Input) (fate : Fate) (index : HashMap String Nat) : Resu
   | none => return (fate,atoms)
   | some fate => return (fate,← gather fate index)
 
+/-- The loader only runs the .preinit_array of the program. LLD puts it in a library all the same. -/
+def early (fate : Fate) (atoms : List Atom) : Result Unit := do
+  if fate.options.kind == .shared && !fate.options.lazy then
+    if let some a := atoms.find? (·.data.kind == 16) then
+      throw s!"{fate.link.source.files[a.file]!.path}: {a.data.name} is not allowed in a shared library"
+
 def prepare (o : Options) (inputs : List Input) : Result Image := do
   let (fate,index) ← settleNames o inputs
   let (fate,atoms) ← trim inputs fate index
+  let _ ← early fate atoms
   let p ← Plan.scan fate.options fate.link atoms.toArray
   let x ← Image.build p
   if o.orphans == .refuse then

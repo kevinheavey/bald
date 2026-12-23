@@ -316,21 +316,3 @@ fn unavailable_cache_proof_reports_the_pdb_hard_link() {
     std::fs::File::create(&path).unwrap().set_len((1 << 20) + 1).unwrap();
     check(linked);
 }
-
-#[test]
-fn an_lld_link_exe_caches_its_default_import_library() {
-    let output = Path::new("dir/app.exe");
-    let (transaction, diagnostics) = (OutputTransaction::default(), Diagnostics::default());
-    let exe = common(output);
-    let dll = CommonArgs { shared: true, ..common(output) };
-    let implib = std::path::PathBuf::from("dir/app.lib");
-    let caches = |common: &CommonArgs<'_>, options: PeArgs| {
-        request(common, &transaction, &options, &diagnostics).cache_side_outputs().contains(&implib)
-    };
-    assert!(caches(&exe, PeArgs { lld_link: true, ..Default::default() }));
-    assert!(!caches(&exe, PeArgs { lld_link: true, no_implib: true, ..Default::default() }));
-    assert!(!caches(&exe, PeArgs { lld_link: true, out_implib: Some("x.lib".into()), ..Default::default() }));
-    assert!(!caches(&exe, PeArgs { lld_link: true, lld_mingw: true, ..Default::default() }));
-    // A DLL's default import library is its parsed out_implib.
-    assert!(!caches(&dll, PeArgs { lld_link: true, ..Default::default() }));
-}

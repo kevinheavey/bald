@@ -145,7 +145,7 @@ pub fn build_load_segments(
                 if bald_layout_insert_contract::empty_load_permissions(script, &outsecs[i]) {
                     perm = 0;
                 }
-                bald_layout_builtin_segments::insert_perm(rank, after).bits()
+                bald_layout_insert_contract::insert_perm(rank, after).bits()
             });
             // A section placed by hand starts its own LOAD segment even when its permissions match the previous one.
             let name = &outsecs[i].name;

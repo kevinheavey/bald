@@ -7,9 +7,8 @@ import tempfile
 
 from link_dynamic import sections
 from link_dynamic_objects import link
-from link_libc import ARGS
 from link_libc_throw import THROW, CATCH, compare, execute
-from link_reference_tools import assemble, require, run
+from link_reference_tools import assemble, compare_file, hosted, require, run
 
 
 BRIDGE = """
@@ -66,7 +65,7 @@ def main():
             run(cc, "-fPIE", "-O2", "-fno-omit-frame-pointer", "-ffunction-sections",
                 "-x", "c++", "-c", "-", "-o", "caller.o", source=source)
             inputs = ["caller.o", bridge]
-            options = [*ARGS, *inputs]
+            options = hosted(*inputs)
             out = Path(f"expr-{i}")
             expected = [57, 44, 42, 54]
             compare(ref, bald, out, options, inputs, expected)
@@ -81,7 +80,7 @@ def main():
                 bad = bytearray(data)
                 bad[pos+len(seq)-1] ^= 1
                 Path("changed").write_bytes(bad)
-                run(ref, "--check", "changed", *options, failure="uncaught exception")
+                compare_file(ref, "changed", *options, failure="link-reference: ")
     print("Native C++ unwinding through address, value and CFA expressions passed")
 
 

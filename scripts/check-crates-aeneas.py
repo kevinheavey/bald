@@ -13,7 +13,7 @@ crate, must change the named observation as predicted and must leave the named
 theorem without a proof. The proofs that this theorem does not rest on are
 skipped there. With --format, the catalog is scripts/crates-aeneas-F.toml and
 the edits are in its own mutation file.
---shard I/N checks one of N parts of a catalog, with about as many edits in each.
+--shard I/N checks one of N parts of a catalog, which should take about as long.
 
 With --try, CRATE is one crate of the workspace and the other names are its
 functions. The script only translates them and lists what Aeneas rejects:
@@ -67,7 +67,7 @@ def catalog(form):
         crate["models"] = {item: body for item, body in own.items() if body != "arbitrary"}
         if not set(crate.setdefault("uses", [])) <= set(list(crates)[:i]):
             raise ValueError(f"{name} uses a crate without an earlier entry")
-        if set(crate) - {"include", "exclude", "types", "functions", "uses", "models", "parallel", "opaque", "labels", "arbitrary"} != {"roots", "cases", "modules"}:
+        if set(crate) - {"include", "exclude", "types", "functions", "uses", "models", "parallel", "opaque", "labels", "arbitrary", "zeroed"} != {"roots", "cases", "modules"}:
             raise ValueError(f"unexpected keys for {name}")
         if not any(row["crate"] == name for row in rows):
             raise ValueError(f"no mutation for {name}")
@@ -86,13 +86,30 @@ def catalog(form):
     return crates, rows
 
 
-def shard(crates, rows, index, count):
-    """Part `index` of `count`: each crate, largest first, goes to the lightest part."""
-    weights = {name: 1 + sum(row["crate"] == name for row in rows) for name in crates}
-    parts = [set() for _ in range(count)]
-    for name in sorted(crates, key=lambda name: -weights[name]):
-        min(parts, key=lambda part: sum(weights[other] for other in part)).add(name)
-    return parts[index - 1]
+def shard(crates, rows, index, parts):
+    """Part `index` of the crates. `parts` has the weight of each part and the modules of
+    verification/ that it compiles first. Later catalogs of the same job continue from there."""
+    def size(path):
+        return path.stat().st_size
+    # In measured runs, an edit takes as long as about 10 KB of proofs, which Lean reads for
+    # each edit, or 100 KB of the modules that it reads once. So does translating a crate.
+    weights = {name: 10_000 * (1 + sum(row["crate"] == name for row in rows))
+               + sum(size(SRC / f"{module}.lean") for module in crate["modules"])
+               for name, crate in crates.items()}
+    needs = {name: {module: size(REFERENCE / f"{module}.lean") // 10 for module in references([crate])}
+             for name, crate in crates.items()}
+    chosen = set()
+
+    def extra(i, name):
+        return sum(size for module, size in needs[name].items() if module not in parts[i][1])
+    # Crates that share many of these modules come first, and stay together unless the parts
+    # get very uneven. The others then even out the parts, largest first.
+    for name in sorted(crates, key=lambda name: (-(sum(needs[name].values()) // 50_000), -weights[name])):
+        i = min(range(len(parts)), key=lambda i: parts[i][0] + 10 * extra(i, name))
+        parts[i] = parts[i][0] + weights[name] + extra(i, name), parts[i][1] | set(needs[name])
+        if i == index - 1:
+            chosen.add(name)
+    return chosen
 
 
 def shard_number(text):
@@ -302,6 +319,16 @@ def bind_models(path, models):
     path.write_text(text.replace("\nnamespace ", "\nset_option linter.style.nameCheck false\n\nnamespace ", 1))
 
 
+def bind_zeroed(path, types):
+    """Give structures that Rust can allocate zeroed their value of zeros, for models of the allocation."""
+    text = path.read_text()
+    for name in types:
+        text, count = re.subn(rf"(\nstructure {re.escape(name)} where\n(?:.+\n)+)", r"\1deriving Inhabited\n", text)
+        if count != 1:
+            raise ValueError(f"expected one structure {name} in {path.name}")
+    path.write_text(text)
+
+
 def bind_parallel(path):
     """Use ParModel's bald-par and Rayon in place of the generated declarations,
     whose traits Lean rejects. One that ParModel lacks is an error in Lean."""
@@ -447,6 +474,8 @@ class Mode:
         module = generated_name(name)
         if crate.get("parallel"):
             bind_parallel(cwd / f"{module}.lean")
+        if crate.get("zeroed"):
+            bind_zeroed(cwd / f"{module}.lean", crate["zeroed"])
         bind_foreign(cwd / f"{module}.lean", crate.get("types", []), crate.get("functions", []))
         if crate.get("arbitrary"):
             bind_rest(cwd / f"{module}.lean", crate["models"])
@@ -764,6 +793,7 @@ def main():
     if unknown := set(args.crates) - set(catalogs[0][0]):
         parser.error(f"unknown crates {sorted(unknown)}")
     found = tools(args.fork)
+    parts = [(0, set())] * args.shard[1] if args.shard else []
 
     def run_all(home):
         failed = False
@@ -774,7 +804,7 @@ def main():
         return failed
 
     def run(home, out, crates, rows):
-        wanted = shard(crates, rows, *args.shard) if args.shard else set(args.crates or crates)
+        wanted = shard(crates, rows, args.shard[0], parts) if args.shard else set(args.crates or crates)
         # The proofs of a wanted crate import those of the crates it uses.
         needed = wanted | {used for name in wanted for used in crates[name]["uses"]}
         selected = {name: crate for name, crate in crates.items() if name in needed}

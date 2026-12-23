@@ -110,6 +110,7 @@ pub fn parse_options<'arg>(
     state.common.gold =
         state.common.gold_or_mold && bald_args_spelling::program::name(program).is_some_and(|s| s.ends_with(".gold"));
     state.macho.ld64_syntax = driver == Driver::Macho;
+    state.common.lld_macho = selected.lld_macho();
     state.pe.lld_link = driver == Driver::Coff;
     state.pe.lld_mingw = driver == Driver::Mingw;
     let mut dylib_versions = Default::default();

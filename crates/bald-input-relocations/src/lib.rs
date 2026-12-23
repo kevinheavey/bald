@@ -388,6 +388,13 @@ impl<'a> Walked<'a> {
         Self(table, maxima)
     }
 
+    /// A table that the caller has walked, with the largest symbol index and
+    /// offset that it met.
+    #[inline]
+    pub fn scanned(table: &'a Relocations<'a>, maxima: (u32, u64)) -> Self {
+        Self(table, maxima)
+    }
+
     pub fn check_deferred(self, name: &str, nsyms: usize, size: u64) -> Result<()> {
         check_allocated(name, u32::try_from(nsyms).unwrap_or(u32::MAX), *self.0, false, size, self.1)
     }

@@ -6,11 +6,3 @@
 [bald-validate-pie]
 unbiased_addend_iff_loaded_address_is_correct = 1
 relr_bitmap_emits_exactly_the_advertised_slots = 2
-
-# The covers need the longest of the five concrete lengths.
-[bald-args-parse-a]
-"operands_0::cli_contract_transition" = [0, 2]
-"operands_1::cli_contract_transition" = [0, 2]
-"operands_2::cli_contract_transition" = [0, 2]
-"operands_3::cli_contract_transition" = [0, 2]
-"operands_4::cli_contract_transition" = 2
