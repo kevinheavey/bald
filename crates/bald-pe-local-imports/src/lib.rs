@@ -3,7 +3,7 @@
 //! a pointer in `.rdata` holding X's address, with a base relocation, and
 //! each object (or `/INCLUDE`) naming it is warned of.
 
-use anyhow::{Context, Result};
+use anyhow::{Result, ensure};
 use bald_coff::CoffObject;
 use bald_coff_archive::ShortImport;
 use bald_coff_types::{IMAGE_SYM_ABSOLUTE, IMAGE_SYM_CLASS_EXTERNAL};
@@ -311,15 +311,14 @@ impl<'a> LocalImports<'a> {
             };
             let address = if target.absolute() { target.rva } else { image_base + target.rva };
             let at = usize::try_from(section.file_off + offset)?;
-            let (bytes, kind) = if prepared.i386 {
-                let address = u32::try_from(address).map_err(|e| int_context(e, "i386 address exceeds 32 bits"))?;
-                (address.to_le_bytes().to_vec(), IMAGE_REL_BASED_HIGHLOW)
-            } else {
-                (address.to_le_bytes().to_vec(), IMAGE_REL_BASED_DIR64)
-            };
-            file.get_mut(at..at + bytes.len())
-                .context("local import pointer lies outside the image")?
-                .copy_from_slice(&bytes);
+            if prepared.i386 {
+                u32::try_from(address).map_err(|e| int_context(e, "i386 address exceeds 32 bits"))?;
+            }
+            ensure!(
+                bald_pe_fast_reloc::write_address(file, at, address, prepared.i386),
+                "local import pointer lies outside the image"
+            );
+            let kind = if prepared.i386 { IMAGE_REL_BASED_HIGHLOW } else { IMAGE_REL_BASED_DIR64 };
             // lld-link relocates every pointer, an absolute value's too.
             base_relocations.push((section.rva + offset, kind));
         }

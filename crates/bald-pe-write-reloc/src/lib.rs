@@ -1,7 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_error::implementation::{integer_context as int_context, integer_context_message as int_context_message};
 pub mod gnu_extensions;
-pub mod imports;
 use anyhow::{Context, Result, bail};
 use bald_coff_types::{
     IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_I386, IMAGE_REL_AMD64_ABSOLUTE,

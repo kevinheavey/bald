@@ -21,6 +21,7 @@ bald-pe-incr-ordered-state.workspace = true
 bald-pe-incr-pseudo-state.workspace = true
 bald-pe-write-plan.workspace = true
 bald-pe-write-prepare.workspace = true
+bald-pe-fast-reloc.workspace = true
 bald-pe-write-reloc.workspace = true
 bald-pe-write-types.workspace = true
 bstr.workspace = true

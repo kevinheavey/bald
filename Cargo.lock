@@ -16609,12 +16609,12 @@ dependencies = [
  "bald-pe-arm64ec-names",
  "bald-pe-arm64ec-order",
  "bald-pe-arm64ec-thunks",
+ "bald-pe-fast-reloc",
  "bald-pe-image-layout",
  "bald-pe-import",
  "bald-pe-names",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
- "bald-pe-write-reloc",
  "bald-pe-write-types",
  "bstr",
  "rustc-hash",
@@ -17629,6 +17629,7 @@ dependencies = [
 name = "bald-pe-fast-reloc"
 version = "1.0.0"
 dependencies = [
+ "bald-aarch64-encoding",
  "bald-binary-read",
  "bald-coff-types",
  "bald-pe-write-plan",
@@ -18187,6 +18188,7 @@ dependencies = [
  "bald-coff-types",
  "bald-file-ranges",
  "bald-par",
+ "bald-pe-fast-reloc",
  "bald-pe-guid",
  "bald-pe-incr-image",
  "bald-pe-incr-model",
@@ -18195,7 +18197,6 @@ dependencies = [
  "bald-pe-incr-sections",
  "bald-pe-incr-state",
  "bald-pe-incr-tables",
- "bald-pe-write-reloc",
  "bald-relink-reason",
 ]
 
@@ -19298,6 +19299,7 @@ dependencies = [
  "bald-par",
  "bald-pe-arm64ec-imports",
  "bald-pe-arm64ec-names",
+ "bald-pe-fast-reloc",
  "bald-pe-image-layout",
  "bald-pe-resolve-target",
  "bald-pe-warning",
@@ -19523,6 +19525,7 @@ dependencies = [
  "bald-par",
  "bald-pe-auto-import-loader",
  "bald-pe-directory-merge",
+ "bald-pe-fast-reloc",
  "bald-pe-image-layout",
  "bald-pe-incr-model",
  "bald-pe-incr-ordered-state",
@@ -20131,6 +20134,7 @@ dependencies = [
  "bald-error",
  "bald-input-file-name",
  "bald-par",
+ "bald-pe-fast-reloc",
  "bald-pe-image-buf",
  "bald-pe-image-layout",
  "bald-pe-image-section-layout",
@@ -20140,7 +20144,6 @@ dependencies = [
  "bald-pe-write-headers",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
- "bald-pe-write-reloc",
 ]
 
 [[package]]
@@ -20320,6 +20323,7 @@ dependencies = [
  "bald-error",
  "bald-output-field",
  "bald-par",
+ "bald-pe-fast-reloc",
  "bald-pe-write-plan",
  "bald-test-support-par",
 ]

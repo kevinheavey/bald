@@ -12,7 +12,7 @@ use bald_pe_incr_place::place::Layout;
 use bald_pe_incr_state::state::{State, name_key};
 use bald_pe_incr_tables::headers::Headers;
 use bald_pe_incr_tables::imports;
-use bald_pe_write_reloc::imports::write_import_thunk;
+use bald_pe_fast_reloc::thunk::{write_i386, write_import_thunk};
 use bald_relink_reason::{Cause, Decline};
 
 const DIRECTORY_IMPORT: usize = 1;
@@ -242,8 +242,7 @@ pub fn bind(
         let mut jump = vec![0xcc; len as usize];
         if !state.arm64() && headers.pe32 {
             let address = u32::try_from(state.image_base + slot).map_err(|_| "an import address exceeds PE32")?;
-            jump[..2].copy_from_slice(&[0xff, 0x25]);
-            Le::put_at::<u32>(&mut jump, 2, address);
+            write_i386(&mut jump, address).map_err(|error| error.to_string())?;
             bases.push((rva + 2, 3));
         } else {
             write_import_thunk(&mut jump, state.arm64(), rva, slot).map_err(|_| {

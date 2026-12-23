@@ -1,5 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_pe_write_reloc::imports::write_import_thunk;
+use bald_pe_fast_reloc::thunk::{CHECK, CHECK_EXTENDED, Fault, write_check, write_i386, write_import_thunk};
 
 #[test]
 fn amd64_import_thunk_checks_its_reach() {
@@ -72,5 +72,34 @@ fn invalid_import_thunks_preserve_the_output() {
         let mut thunk = [0xcc; 16];
         assert!(write_import_thunk(&mut thunk, arm64, from, to).is_err());
         assert_eq!(thunk, [0xcc; 16]);
+    }
+}
+
+#[test]
+fn an_x86_import_thunk_names_its_slot() {
+    let mut thunk = [0xcc; 8];
+    write_i386(&mut thunk, 0x0040_2004).unwrap();
+    assert_eq!(thunk, [0xff, 0x25, 4, 0x20, 0x40, 0, 0xcc, 0xcc]);
+    assert_eq!(write_i386(&mut thunk[..5], 0), Err(Fault::Room));
+}
+
+#[test]
+fn check_thunks_reach_their_helper() {
+    let words = |code: &[u8]| (0..code.len() / 4).map(|i| Le::get_at::<u32>(code, i * 4)).collect::<Vec<_>>();
+    let mut code = [0u8; CHECK];
+    write_check(&mut code, 0x1000, 0x3008, 0x1040, 0x2000).unwrap();
+    // adrp x11, #+2 pages; ldr x11, [x11, #8]; adrp x10, #0; add x10, x10, #0x40; b #+0xff0
+    assert_eq!(words(&code), [0xd000_000b, 0xf940_056b, 0x9000_000a, 0x9101_014a, 0x1400_03fc]);
+    let mut code = [0u8; CHECK_EXTENDED];
+    write_check(&mut code, 0x1000, 0x3008, 0x1040, 0x1000_1010).unwrap();
+    assert_eq!(words(&code)[4..], [0x9008_0010, 0x9100_4210, 0xd61f_0200]);
+    for (len, iat, helper, fault) in [
+        (CHECK, 0x3004, 0x2000, Fault::Slot),
+        (CHECK, 0x3008, 0x1000_1010, Fault::Reach),
+        (CHECK + 4, 0x3008, 0x2000, Fault::Room),
+    ] {
+        let mut code = [0xcc; CHECK_EXTENDED];
+        assert_eq!(write_check(&mut code[..len], 0x1000, iat, 0x1040, helper), Err(fault));
+        assert_eq!(code, [0xcc; CHECK_EXTENDED]);
     }
 }

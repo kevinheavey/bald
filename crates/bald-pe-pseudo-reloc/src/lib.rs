@@ -302,11 +302,11 @@ impl Table<'_> {
         {
             return Ok(false);
         }
-        let end = input.field.checked_add(4).context("pseudo-relocation field range overflows")?;
-        let field = file.get_mut(input.field..end).context("pseudo-relocation field extends past image")?;
-        let addend = u32::from_le_bytes((&*field).try_into().unwrap());
-        let value = addend.wrapping_add(input.target_rva as u32).wrapping_add(input.image_base as u32);
-        field.copy_from_slice(&value.to_le_bytes());
+        let address = (input.target_rva as u32).wrapping_add(input.image_base as u32);
+        ensure!(
+            bald_pe_fast_reloc::add_wrapping(file, input.field, address),
+            "pseudo-relocation field extends past image"
+        );
         base_relocations.push((input.site_rva, bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW));
         Ok(true)
     }
