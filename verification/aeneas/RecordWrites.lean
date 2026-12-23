@@ -219,7 +219,7 @@ theorem take_exact (remaining source : Slice Std.U8) :
     rw [dite_eq_left fits]
     exact Slice.from_val _ _
   · simp only [core.slice.Slice.split_off_mut,core.ops.range.RangeTo.Insts.CoreOpsRangeOneSidedRange,
-      core.ops.range.RangeTo.Insts.CoreOpsRangeOneSidedRange.bound,core.option.Try.branch_mut,core.option.FromResidual.from_residual_mut,
+      core.ops.range.RangeTo.Insts.CoreOpsRangeOneSidedRange.bound,core.option.Try.branch_mut,core.option.FromResidual.from_residual,
       uncurry,bind_ok,bind_tc_ok,len,h,ite_false] at e
     refine ⟨_,_,_,e,?_⟩
     rw [ite_eq_right h]
