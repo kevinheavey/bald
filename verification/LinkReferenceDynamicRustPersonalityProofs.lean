@@ -1,9 +1,8 @@
 import LinkReferenceDynamicRustPersonality
-import LinkReferenceDynamicRuntimeTableProofs
+import LinkReferenceDynamicSourceProofs
 
 namespace LinkReference.Dynamic.RuntimeCompare.Unwind.RustPersonality
 open Relr.Elf (bytes)
-open Relr.Dynamic.Runtime (Call)
 open Exceptions (Table Walk)
 
 def Meaning (b : ByteArray) (last pad : Nat) (act : Action) : List Nat → Prop
@@ -80,15 +79,5 @@ theorem landing (valid : a.Valid t) {phase : Phase} {pad : Nat}
     rw [hit] at ok
     obtain ⟨rfl,nonzero⟩ := installSite ok
     exact ⟨Nat.pos_of_ne_zero nonzero,(selected valid hit).2.2.2.1,site,rfl,rfl⟩
-
-theorem loaded {x : Subject} {b : ByteArray} {m : Correspondence}
-    (p : Agreement x b) (live : m ∈ p.ranges.hits) (input : sourceFor x m = some a)
-    (l : Schedule p.left) (r : Schedule p.right) (lc rc : List Call) (phase : Phase) :
-    run a (a.loaded m.first.frame.lsda (l.mem lc)) off phase =
-    run a (a.loaded m.second.frame.lsda (r.mem rc)) off phase := by
-  have same := p.same m live
-  simp only [Same,input] at same
-  obtain ⟨⟨t,_,valid⟩,left,right,_⟩ := same
-  rw [attachedData left valid l lc,attachedData right valid r rc]
 
 end LinkReference.Dynamic.RuntimeCompare.Unwind.RustPersonality

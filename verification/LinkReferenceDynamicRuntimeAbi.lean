@@ -10,12 +10,6 @@ open Relr.Dynamic.Runtime (Record permission)
 open Relr.Store (read)
 open TlsCompare (initial)
 
-/-- COPY reserves the complete runtime object. In addition to the
-fundamental types, std::exception has a header and the other supported
-standard exceptions have one extra base pointer. -/
-def typeSize (name : Name) :=
-  ((Cxx.builtins.lookup name).map Prod.snd).getD (if name == ascii "_ZTISt9exception" then 16 else 24)
-
 def Copy (o : Image) (rs : List Record) (name : Name) (addr : Nat) :=
   let i := o.raw.findIdx (·.name == name)
   Cxx.imported name = true ∧ Cxx.stdlib ∈ o.dir.needed ∧ 0 < i ∧

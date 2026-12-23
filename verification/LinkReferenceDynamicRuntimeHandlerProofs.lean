@@ -1,5 +1,8 @@
 import LinkReferenceDynamicRuntimeDispatchProofs
 import LinkReferenceDynamicRuntimeEdgeProofs
+import LinkReferenceDynamicCatchCompare
+import LinkReferenceDynamicSearch
+import LinkReferenceDynamicRustPersonality
 
 /-! Every planned LSDA has a paired frame. Look up both instructions
 at the same original PC offset and recover a common CFA rule, call
@@ -68,5 +71,60 @@ theorem atPC (p : Agreement x b) (live : m ∈ p.ranges.hits)
       simp only [inspectSite,decode,Option.bind_some]
     · contradiction
   exact ⟨rule,t,valid,one,two,site first l lc,site second r rc⟩
+
+open Rtti (conversion)
+
+/-- The classes recovered from both images yield the same decision
+and the same sequence of base rows. This covers both a failed search
+and rejection of an ambiguous or inaccessible conversion. -/
+theorem sameConversion {x : Subject} {b : ByteArray} (p : Agreement x b) (src name : Name) :
+    (conversion p.referenceTypes.nodes src name).map (Option.map route) =
+    (conversion p.otherTypes.nodes src name).map (Option.map route) :=
+  conversionSame (p.referenceTypes.same.trans p.otherTypes.same.symm) src name
+
+namespace Search
+
+theorem placement (p : Agreement x b) (src : Name) (data : List Nat) (off : Nat) :
+    dispatch a data p.referenceTypes.nodes src off = dispatch a data p.otherTypes.nodes src off := by
+  have present := congrArg Option.isSome (sameConversion p src src)
+  simp only [Option.isSome_map] at present
+  have eq : matchesType p.referenceTypes.nodes src = matchesType p.otherTypes.nodes src := by
+    funext dst
+    have h := congrArg (Option.map Option.isSome) (sameConversion p src dst)
+    simp only [Option.map_map,Function.comp_def,Option.isSome_map] at h
+    unfold matchesType
+    rw [h]
+  unfold dispatch
+  rw [present,eq]
+
+/-- Independent loader histories and addresses lead to the same
+handler index and relative landing pad, or the same non-handler
+result. The shared input type indices have separately checked
+indirections in each image. -/
+theorem loaded (p : Agreement x b) (live : m ∈ p.ranges.hits) (input : sourceFor x m = some a)
+    (l : Schedule p.left) (r : Schedule p.right) (lc rc : List Call) (src : Name) (off : Nat) :
+    dispatch a (a.loaded m.first.frame.lsda (l.mem lc)) p.referenceTypes.nodes src off =
+    dispatch a (a.loaded m.second.frame.lsda (r.mem rc)) p.otherTypes.nodes src off := by
+  have same := p.same m live
+  simp only [Same,input] at same
+  obtain ⟨⟨t,_,valid⟩,left,right,_⟩ := same
+  rw [attachedData left valid l lc,attachedData right valid r rc]
+  exact placement p src a.data off
+
+end Search
+
+namespace RustPersonality
+
+theorem loaded {off : Nat}
+    (p : Agreement x b) (live : m ∈ p.ranges.hits) (input : sourceFor x m = some a)
+    (l : Schedule p.left) (r : Schedule p.right) (lc rc : List Call) (phase : Phase) :
+    run a (a.loaded m.first.frame.lsda (l.mem lc)) off phase =
+    run a (a.loaded m.second.frame.lsda (r.mem rc)) off phase := by
+  have same := p.same m live
+  simp only [Same,input] at same
+  obtain ⟨⟨t,_,valid⟩,left,right,_⟩ := same
+  rw [attachedData left valid l lc,attachedData right valid r rc]
+
+end RustPersonality
 
 end LinkReference.Dynamic.RuntimeCompare.Unwind

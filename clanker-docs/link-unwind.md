@@ -1,6 +1,8 @@
 # Checking unwind ranges after static relinking
 
-For ordinary C++ and Rust programs, see [system links](system-link.md#language-runtimes).
+For ordinary C++ and Rust programs, see [system links](system-link.md#language-runtimes). What the
+[older dynamic command](link-dynamic.md) proves below about frames, handlers and classes holds for them too, with
+[one check for the files of every linker](system-link.md#in-memory).
 
 A moved function can leave its old frame description in the file with
 a range of zero. A live record that still describes the old address is
@@ -299,8 +301,8 @@ also runs the individual tests below.
 export LEAN_PATH="$(mktemp -d)"
 cargo build --locked -p bald-elf --no-default-features
 (cd verification && python3 ../scripts/compile-lean.py --deps \
-    --exe LinkReferenceDynamicMain --exe LinkReferenceDynamicCatchReplay \
-    --exe LinkReferenceDynamicRustPersonalityReplay --exe DynTlsLocalReplay DynCheck DynAuditAll)
+    --exe LinkReferenceDynamicMain --exe LinkReferenceCompare \
+    --exe SystemLinkUnwindMain --exe DynTlsLocalReplay DynCheck DynAuditAll)
 python3 verification/link_reference_unwind.py "$LEAN_PATH/LinkReferenceDynamicMain" --shared --bald target/debug/bald-elf
 python3 verification/link_libc.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
 ```
@@ -820,12 +822,11 @@ of the complete validated graph bounds the search depth by the number
 of retained classes. For a match, the selected base rows lead from
 the thrown descriptor to the handler pointer in an ordinary or
 TLS-importing PIE. Object addresses and virtual offsets come from
-observations of the live object. [Independent images](../verification/LinkReferenceDynamicCatchCompare.lean)
-accepted by the older audit agree on the conversion, including
-the row indices of the selected path, after erasing ELF addresses.
+observations of the live object. [Two placements of one graph](../verification/LinkReferenceDynamicCatchCompare.lean)
+agree on the conversion, including the row indices of the selected path, after erasing ELF addresses.
 The selected path describes the conversion for one typed catch.
 
-[The replay](../verification/link_libc_catch.py) reads an audited PIE
+[The replay](../verification/link_libc_catch.py) reads a compared PIE
 and compares conversion results with GCC and Clang handlers. It
 exercises exact types, unrelated types, mixed-access diamonds in both
 orders, a fixed base within a shared base and distinct copies reached
@@ -862,14 +863,14 @@ The search models one C++ frame. Stack traversal, tests for foreign
 exceptions and installation of the landing-pad context stay with
 the runtime.
 
-[The replay](../verification/link_libc_search.py) compares an audited
+[The replay](../verification/link_libc_search.py) compares a
 PIE's selections for thirteen thrown types with native execution.
 Reversing the handlers for `const int*` and `void*` changes the first
 match for both an `int*` and a thrown `nullptr`. The test checks the
 nine distinct selectors, shared pad and cleanup effect with GCC and
 Clang at two optimization levels.
 
-The same replay asks the [Lean driver](../verification/LinkReferenceDynamicCatchReplay.lean)
+The same replay asks the [Lean command](../verification/SystemLinkUnwindMain.lean)
 for the imported type table with `--imports`. It resolves each name
 and version in libstdc++ with `dlvsym` and reads the definition's size
 with `dladdr1`. It then asks libstdc++'s `type_info::__do_catch` about
@@ -879,9 +880,8 @@ as `void` that cannot appear as thrown values in C++ source.
 
 ```sh
 ref="$LEAN_PATH/LinkReferenceDynamicMain"
-replay="$LEAN_PATH/LinkReferenceDynamicCatchReplay"
-python3 verification/link_libc_catch.py "$ref" "$replay" --bald target/debug/bald-elf --clang clang
-python3 verification/link_libc_search.py "$ref" "$replay" --bald target/debug/bald-elf --clang clang
+python3 verification/link_libc_catch.py "$ref" --bald target/debug/bald-elf --clang clang
+python3 verification/link_libc_search.py "$ref" --bald target/debug/bald-elf --clang clang
 ```
 
 ## Exceptions in shared libraries
@@ -1025,8 +1025,7 @@ linked actions, skipped negative filters and gaps. Malformed records
 are rejected before invoking libstd.
 
 ```sh
-python3 verification/link_rust_personality.py "$LEAN_PATH/LinkReferenceDynamicMain" \
-    "$LEAN_PATH/LinkReferenceDynamicRustPersonalityReplay" --bald target/debug/bald-elf
+python3 verification/link_rust_personality.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
 ```
 
 ### Rust panics across codegen units

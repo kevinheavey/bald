@@ -1,4 +1,5 @@
 import LinkReferenceDynamicRuntimeTables
+import LinkReferenceDynamicCatchCompare
 
 /-! Reconstruct the RTTI graph from the physical vtable requests and
 type-name strings. Local descriptors need no surviving symbol table.
@@ -80,8 +81,6 @@ def locate (o : Image) (rs : List Record) (d : Rtti.Entry) : Except String Rtti.
     return {d with address := r.offset,text}
   let [result] := candidates | throw "missing or ambiguous runtime class descriptor"
   return result
-
-def shape (d : Rtti.Entry) := (d.name,d.parents,d.flags)
 
 def linkage (o : Image) (rs : List Record) (d : Rtti.Entry) :=
   ((d.address+8) :: (List.range d.parents.length).map d.slot).map (weakName o rs)

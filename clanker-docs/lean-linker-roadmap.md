@@ -99,7 +99,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [107](#stream-107-merging-and-ci) | Merge the proof streams and keep CI passing | Now |
 | [108](#stream-108-the-older-dynamic-linker) | Remove the profiles of the older dynamic linker, keeping its proofs | Now |
 | [110](#stream-110-thread-local-proofs) | Port its proofs about thread-local accesses | Now |
-| [111](#stream-111-unwinding-proofs) | Port its proofs about unwinding, exceptions and class descriptors | Now |
+| [111](#stream-111-unwinding-proofs) | Port its proofs about unwinding, exceptions and class descriptors | Finished |
 | [112](#stream-112-input-selection-proofs) | Port its proofs about input selection and collection | Now |
 | [113](#stream-113-faults-that-other-streams-found) | Fix faults that streams 9 and 73 found | Now |
 
@@ -886,7 +886,8 @@ been dropped.
   The smaller interpreters in `CompareCode*` and `Exit*` need only their caller replaced.
 - Move the audit of [clients of an incremental library](link-dynamic-history.md) in
   `LinkHistoryClientsElf.lean` off the old comparison of thread-local accesses, handlers and frames.
-- Once streams 110 to 112 are finished, port what is left and remove each profile.
+- Once streams 110 to 112 are finished, port what is left and remove each profile. For vtables, `RuntimeVtable*`, start from
+  `Points` in [`SystemLinkSight`](../verification/SystemLinkSight.lean), which says what a pointer in any compared file holds.
   With the last startup audit, remove the synthesized glibc stub and the fixed import list in `LinkReferenceDynamicLibcInput.lean`.
 
 [Streams 68 to 70](#streams-66-to-74-replace-the-rust-validators) edit the comparison too,
@@ -916,9 +917,13 @@ Port the theorems about thread-local accesses in code: `Tls*`, `RuntimeTls*`, `R
 ### Stream 111: unwinding proofs
 
 Port the theorems about unwinding, exceptions and class descriptors: `RuntimeRange*`, `RuntimeHandler*`,
-`Catch*`, `Rtti*` and `Search*`.
+`Catch*`, `Rtti*` and `Search*`, with `TlsRtti`, `TlsActions` and the unwinding part of `TlsLanguageProofs`.
 
-**Done when** each of them holds for planned images and none of these modules uses `Job`.
+**Finished.** Each holds for planned images, as [system links](system-link.md#in-memory) describe, and
+[`SystemLinkUnwindBoth`](../verification/SystemLinkUnwindBoth.lean) joins them for two files of one command.
+`Catch*`, `Rtti*`, `Search*`, `RustPersonality*` and `VirtualPath` no longer use `Job`. The old statements about `Subject` and
+`TlsStartup.Image` are left in `RuntimeRange*`, `RuntimeHandler*`, `TlsRtti`, `TlsActions` and `TlsLanguageProofs`, where the
+older audit and its other proofs still import them. Stream 108 can delete them with the profiles.
 
 ### Stream 112: input selection proofs
 
