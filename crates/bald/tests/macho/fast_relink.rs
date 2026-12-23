@@ -423,6 +423,18 @@ fn incremental_images_keep_room_and_run() {
     check_stdout(&out, "122\n");
 }
 
+/// Room for a 2 GiB zero-filled array to grow took the data after it past
+/// the 4 GiB an ADRP reaches.
+#[test]
+fn huge_zero_filled_data_links_without_incremental_room() {
+    let Some(p) = Project::new() else { return };
+    let source = "static char far[1ul << 31];\n\
+         static int past __attribute__((section(\"__LATE,__bss,zerofill\")));\n\
+         int main(int argc, char **argv) { far[argc] = 1; past += argc; return far[past]; }\n";
+    let (_, stats) = link_incremental(&p, &[&p.object("main.c", source)], true);
+    assert!(stats.contains("too large to keep incremental room"), "{stats}");
+}
+
 #[test]
 fn incremental_links_record_where_every_name_is() {
     let Some(p) = Project::new() else { return };

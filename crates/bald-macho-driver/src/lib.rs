@@ -576,23 +576,15 @@ fn link_inner<'scope, 'link: 'scope>(
     // Compact selector stubs have no retained-patch representation yet.
     let arm = target_cputype == bald_macho_types::CPU_TYPE_ARM;
     anyhow::ensure!(!arm || macho_args.fixup_chains != Some(true), "chained fixups are not supported for 32-bit ARM");
-    let incremental = incremental
-        && !arm
-        && !macho_args.objc_stubs_small
-        && {
-            let fits = bald_macho_incremental_fits::incremental_fits(
-                &objects,
-                target_cputype == bald_macho_types::CPU_TYPE_ARM64,
-            );
-            if !fits && stats {
-                let budget = bald_macho_incremental_fits::IMAGE_BUDGET_MIB;
-                let _ = writeln!(
-                    std::io::stderr(),
-                    "bald: the image is too large to keep incremental room (estimated at least {budget} MiB); linked without it"
-                );
-            }
-            fits
-        };
+    let incremental = incremental && !arm && !macho_args.objc_stubs_small && {
+        let fits =
+            bald_macho_incremental_fits::incremental_fits(&objects, target_cputype == bald_macho_types::CPU_TYPE_ARM64);
+        if !fits && stats {
+            let _ =
+                writeln!(std::io::stderr(), "bald: the image is too large to keep incremental room; linked without it");
+        }
+        fits
+    };
     let parsed_dylibs = parse_dylibs(
         par,
         DylibRequest {
