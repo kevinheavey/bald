@@ -132,7 +132,7 @@ The first version asked for more, and Bald, GNU ld and LLD all broke it:
   merged strings next to gigabytes of other data. LLD refuses writable ones and
   strings without a terminator, too (`Unmergeable`).
 * With `--gc-sections`, GNU ld and Bald also keep what the relocations of an unloaded
-  note refer to, `_init` and `_fini`, and the names under `KEEP` in GNU ld's script,
+  note or `SHF_GNU_RETAIN` section refer to, `_init` and `_fini`, and the names under `KEEP` in GNU ld's script,
   such as `.jcr`. The reference drops these unless something else needs them, so it links a
   program where such a section uses an undefined name, and the others refuse it
   ([Strands](../verification/LinkReferenceSpared.lean),

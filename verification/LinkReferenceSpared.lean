@@ -12,11 +12,12 @@ def keepName (n : List Nat) : Bool :=
   [".init",".fini",".jcr",".ctors",".dtors",".init_array",".fini_array",".preinit_array","__patchable_function_entries"].any
     fun k => n == LinkReserved.ascii k || (LinkReserved.ascii k ++ [46]).isPrefixOf n
 
-/-- A symbol that a relocation of a note uses. The note is not loaded
-and belongs to no group. -/
+/-- A symbol that a relocation of an unloaded section uses, if GNU ld keeps
+the section by itself: a note outside any group, or one with SHF_GNU_RETAIN. -/
 inductive Noted (files : List ByteArray) (i : Input) : Nat → Objects.Symbol → Prop
   | intro {slot b f sec p sym} : files[slot]? = some b → some slot ∈ (select i).map Object.fileSlot →
-      readInfoAs 8 1 b = .ok f → sec ∈ f.sections.toList → sec.kind = 7 → sec.flags &&& 0x202 = 0 →
+      readInfoAs 8 1 b = .ok f → sec ∈ f.sections.toList → sec.flags &&& 2 = 0 →
+      (sec.kind = 7 ∧ sec.flags &&& 0x200 = 0 ∨ sec.flags &&& 0x200000 ≠ 0) →
       p ∈ rowOffsets f sec → f.symbols[number b (p+12) 4]? = some sym → Noted files i slot sym
 
 /-- A bound such as __start_x stands for every section x. -/
