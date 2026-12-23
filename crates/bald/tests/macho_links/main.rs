@@ -60,6 +60,7 @@ mod option_target_checks;
 mod order_file_atom_layout;
 mod output_kind_and_arch_options;
 mod platform_versions_and_encryption;
+mod program_facts;
 mod realistic_compiler_output;
 mod reexport_and_provider_precedence;
 mod reexport_search_and_stub_keys;
