@@ -522,14 +522,12 @@ The suite replaced 377 Kani harnesses:
   shard, and which sections of a file they take with them. For all shards together
   [ComdatOwners](../verification/aeneas/ComdatOwners.lean) proves that these are the sections
   that the reference linker discards ([details](link-comdat.md)).
-- [SymbolStep](../verification/aeneas/SymbolStep.lean): what one symbol does to the global of
-  its name under GNU ld's rules, including lost and excluded sections, tentative definitions
-  and archive members that were loaded out of order.
-  [SymbolWalk](../verification/aeneas/SymbolWalk.lean): after any walk over the symbols of a
-  name, the strong definition wins, else the largest tentative size, else the weak definition
-  that was loaded first. A collision is reported exactly for a second strong definition.
-  [SymbolWinner](../verification/aeneas/SymbolWinner.lean): this is the definition that the
-  reference linker picks ([limits](link-resolve.md#connection-to-bald-and-limits)).
+- [SymbolStep](../verification/aeneas/SymbolStep.lean) and
+  [ShardWalk](../verification/aeneas/ShardWalk.lean): the loop over all symbols of a resolution
+  shard, under GNU ld's rules, including lost and excluded sections, tentative definitions and
+  archive members that were loaded out of order.
+  [ShardWinner](../verification/aeneas/ShardWinner.lean): every global then has the definition that
+  the reference linker picks ([what is assumed](link-resolve.md#connection-to-bald-and-limits)).
 - [SectionStep](../verification/aeneas/SectionStep.lean): `place_label` gives an
   output section the address and file offset of the [placement model](dyn-place.md),
   and refuses exactly what overflows. The words reserved in a lazy GOT end on the
@@ -1052,7 +1050,7 @@ None is applied to Bald, so check behavior and speed when you do.
 | A function pointer that returns a borrow | None of the 22 | A generic `F: Fn(&T) -> &U` |
 | A loop with two parameters that share one named lifetime | `walk_shard` in `bald-resolve-comdat` | Elide the lifetimes |
 | An `Option<&[T]>` matched in a loop | `file_mask` | A helper function that gets the slice and the index |
-| A `match` arm that calls a method on an element of a slice ("Nested borrows") | `resolve_symbol` in `bald-resolve-shards` | A helper function |
+| A `match` arm that calls a method on an element of a slice ("Nested borrows") | `resolve_symbol` in `bald-resolve-walk` | A helper function |
 
 After a rewrite, a function can still fail for the closures that stream 75 owns.
 "Cannot destructure a projected shared borrow" is the error for the two rows about loops.
@@ -1060,6 +1058,10 @@ Compile the generated Lean before you rely on a rewrite: Aeneas can succeed and 
 result, for example for a generic function that receives a closure with a mutable capture.
 A closure that runs for each element, such as the body of a parallel loop, is easier to prove
 as a named function. `#[inline(always)]` keeps the machine code.
+If a loop uses types that hold several borrows, atomics or `unsafe` code, make it generic over a
+small trait instead of naming the types in `opaque`. Aeneas passes the trait as a record of
+functions, so a theorem can state the laws that it needs and hold for every implementation
+(`walk_shard` in `bald-resolve-walk`). The error for such types was "Could not match the contexts".
 
 ### Crates against the reference linkers
 

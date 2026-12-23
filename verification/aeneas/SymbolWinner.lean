@@ -5,7 +5,7 @@ import LinkResolveVisit
 reference linker picks. The two sides list the same definitions: Bald in the
 order of its walk, the reference in the order of loading. -/
 open Aeneas Aeneas.Std Result
-namespace bald_resolve_shards
+namespace bald_resolve_walk
 open bald_resolve_types (Definition)
 open LinkResolve (Defn unmasked ordinaryDefs requests)
 open LinkReference.Selector (rows summary)
@@ -14,16 +14,16 @@ variable {σ : Type} [Foreign σ]
 /-- The definitions of the name with this key in both linkers. `row` is what
 the reference reads for a symbol, and `turn` numbers the symbols in the order
 of loading. -/
-structure Lists (turn : Occurrence σ → Nat) (row : Occurrence σ → Defn) (os : List (Occurrence σ))
+structure Lists (turn : Visit σ → Nat) (row : Visit σ → Defn) (os : List (Visit σ))
     (ds : List Defn) (k : Nat) : Prop where
-  defs : ∃ loaded : List (Occurrence σ), loaded.Perm (os.filter fun o => o.weak || o.strong) ∧
+  defs : ∃ loaded : List (Visit σ), loaded.Perm (os.filter fun o => o.weak || o.strong) ∧
     loaded.Pairwise (fun a b => turn a < turn b) ∧ rows (ordinaryDefs ds) k = loaded.map row
   sizes : ((requests ds k).map Defn.size).Perm ((os.filter (·.tentative)).map (·.sym.st_size.val))
   alignments : ((requests ds k).map Defn.value).Perm ((os.filter (·.tentative)).map (·.sym.st_value.val))
   binding : ∀ o ∈ os, (row o).weak = (o.sym.st_info.val / 16 == 2)
 
 /-- Bald's choice for a name and the definition that the reference picks. -/
-inductive Agree (row : Occurrence σ → Defn) (os : List (Occurrence σ)) (k : Nat) : Choice → Option Defn → Prop
+inductive Agree (row : Visit σ → Defn) (os : List (Visit σ)) (k : Nat) : Choice → Option Defn → Prop
   | none : Agree row os k start none
   | weak {o} : o ∈ os → o.weak = true → Agree row os k ⟨1,.Section o.source⟩ (some (row o))
   | common {size align} : Agree row os k ⟨2,.Common size align⟩ (some (LinkResolve.Common.defn ⟨k,[],size.val,align.val,false⟩))
@@ -33,14 +33,14 @@ private theorem largest_perm {xs ys : List Nat} (h : xs.Perm ys) : largest xs = 
   unfold largest
   exact h.foldl_eq (rcomm := ⟨fun a b c => by simp [Nat.max_assoc,Nat.max_comm b c]⟩) 0
 
-private theorem kinds (o : Occurrence σ) : (o.weak = true → o.sym.st_info.val / 16 = 2) ∧
+private theorem kinds (o : Visit σ) : (o.weak = true → o.sym.st_info.val / 16 = 2) ∧
     (o.strong = true → o.sym.st_info.val / 16 ≠ 2) := by
-  simp [Occurrence.weak,Occurrence.strong]
+  simp [Visit.weak,Visit.strong]
 
 /-- Two definitions of a name collide in Bald exactly if the reference has
 two strong ones. Otherwise both linkers pick the same definition. -/
-theorem winner_exact (files : Slice (bald_input_types.ObjectFile (σ := σ))) (turn : Occurrence σ → Nat)
-    (row : Occurrence σ → Defn) {os : List (Occurrence σ)} {c : Choice} {clash : Bool} (walk : Steps files os c clash)
+theorem winner_exact (files : Slice (bald_input_types.ObjectFile (σ := σ))) (turn : Visit σ → Nat)
+    (row : Visit σ → Defn) {os : List (Visit σ)} {c : Choice} {clash : Bool} (walk : Steps files os c clash)
     (own : ∀ o ∈ os, files.val[(show Std.U32 from o.source.file).val]? = some o.file)
     (order : ∀ before o after, os = before ++ o :: after → ∀ p ∈ before, p.weak = true → o.weak = true →
       bald_input_origin.Origin.loaded_before o.file.origin p.file.origin = ok (decide (turn o < turn p)))
@@ -50,15 +50,15 @@ theorem winner_exact (files : Slice (bald_input_types.ObjectFile (σ := σ))) (t
       (clash = false → Agree row os k c (LinkPlan.oracle i k)) := by
   obtain ⟨settled,report⟩ := settled files turn walk own order powers
   obtain ⟨⟨loaded,perm,sorted,same⟩,sizes,alignments,binding⟩ := lists
-  have inside {o : Occurrence σ} (m : o ∈ loaded) : o ∈ os ∧ (o.weak = true ∨ o.strong = true) := by
+  have inside {o : Visit σ} (m : o ∈ loaded) : o ∈ os ∧ (o.weak = true ∨ o.strong = true) := by
     simpa using perm.mem_iff.mp m
-  have weak_ {o : Occurrence σ} (m : o ∈ loaded) : (row o).weak = !o.strong := by
+  have weak_ {o : Visit σ} (m : o ∈ loaded) : (row o).weak = !o.strong := by
     obtain ⟨here,kind⟩ := inside m
     rw [binding o here]
     have := kinds o
     rcases kind with w | s
     · have e := this.1 w
-      have : o.strong = false := by simp [Occurrence.strong,e]
+      have : o.strong = false := by simp [Visit.strong,e]
       simp [this,e]
     · simp [s,this.2 s]
   have hard : LinkResolve.strong (rows (ordinaryDefs (unmasked i)) k) = (loaded.filter (·.strong)).map row := by
@@ -95,7 +95,7 @@ theorem winner_exact (files : Slice (bald_input_types.ObjectFile (σ := σ))) (t
     exact .strong (inside mo).1 so
   | nil =>
     simp only [Settled,eq] at settled
-    have soft {o : Occurrence σ} (m : o ∈ loaded) : o.strong = false := by
+    have soft {o : Visit σ} (m : o ∈ loaded) : o.strong = false := by
       cases s : o.strong with
       | false => rfl
       | true =>
@@ -154,4 +154,4 @@ theorem winner_exact (files : Slice (bald_input_types.ObjectFile (σ := σ))) (t
           exact .weak a b
 
 #print axioms winner_exact
-end bald_resolve_shards
+end bald_resolve_walk

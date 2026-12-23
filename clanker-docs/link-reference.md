@@ -3832,22 +3832,22 @@ placements from the entry and relocation graph alone.
    the local number store and the final per-shard limit. Reversed
    branches and changes to those operands must fail the check.
 
-   The [compiled resolution walk](../verification/aeneas/control/ShardSlots.lean)
-   checks that map entries and file IDs share the shard base. It
-   follows both range offsets, the empty-file skip and the optional
-   lookahead. Only the keyed branch reads a pointer at the suffix
-   index. The other branch loads the occurrence's local number.
-   Both rebase and write through the same file handle and index.
-   The check rejects six branch reversals and 34 operand mutations.
+   The [table of a shard](../verification/aeneas/control/ShardSlots.lean)
+   gives map entries and file IDs the same shard base. The check
+   follows both range offsets and the optional lookahead. Only the
+   keyed branch reads a pointer at the suffix index. The other branch
+   loads the occurrence's local number. Both rebase and write through
+   the same file handle and index. The
+   [loop](../verification/aeneas/ShardWalk.lean) that visits every
+   file and symbol is proved from the translated Rust.
 
-   At the [binding call](../verification/aeneas/control/ShardBinding.lean),
-   Rust passes the **absolute symbol index** with the compact file
+   In [resolve_symbol](../verification/aeneas/control/ShardBinding.lean),
+   Rust pairs the **absolute symbol index** with the compact file
    number. The checker distinguishes this from the suffix index used
-   for publication. It checks the arguments of `resolve_symbol`, its
-   duplicate policy, extraction-order test and closure arguments, and
-   the separate COMMON size, alignment and type. It follows the section
-   cache write when the slot exists and the selected source matches,
-   and what a selection displaces.
+   for publication. It checks the duplicate policy, extraction-order
+   test and closure arguments, and the separate COMMON size, alignment
+   and type. It follows the section cache write when the slot exists
+   and the selected source matches, and what a selection displaces.
    [SymbolStep](../verification/aeneas/SymbolStep.lean) proves what the
    function does to a global under GNU ld's rules.
 

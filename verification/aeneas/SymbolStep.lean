@@ -1,11 +1,11 @@
-import ResolveShards
+import ResolveWalk
 import Straight
 
 /-! One symbol of a file and the global of its name, as GNU ld resolves
 them: `--allow-multiple-definition` and LLD's rules are left out. The
 theorems say what a step returns. They do not say that it never panics. -/
 open Aeneas Aeneas.Std Result
-namespace bald_resolve_shards
+namespace bald_resolve_walk
 open bald_input_types (ObjectFile InputSymbolId)
 open bald_resolve_types (Global Definition)
 set_option maxHeartbeats 400000
@@ -708,4 +708,4 @@ theorem step_exact (files : Slice ObjectFile) (fi i : Std.Usize) (f : ObjectFile
           exact run
 
 #print axioms step_exact
-end bald_resolve_shards
+end bald_resolve_walk
