@@ -128,3 +128,27 @@ fn dead_references_stay_dead_over_a_patch() {
         assert_eq!(names(&t, "out"), names(&t, "fresh/out"), "{body}");
     }
 }
+
+/// A dylib exports no hidden definition, so one that nothing calls any more
+/// dies, with the import only it used: a patch took each for a root.
+#[test]
+fn hidden_functions_a_dylib_stops_calling_release_their_imports() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    let flags = ["-dead_strip", "-undefined", "dynamic_lookup"];
+    for hidden in [".private_extern _g", ".globl _g\n.weak_def_can_be_hidden _g"] {
+        let t = Md::new();
+        std::fs::create_dir(t.path("fresh")).unwrap();
+        let assemble = |name: &str, source: &str| {
+            t.cc_for("arm64-apple-macos11", name, &format!(".text\n{source}\n.subsections_via_symbols\n"))
+        };
+        let caller = |body: &str| assemble("a.s", &format!(".globl _ea\n.p2align 2\n_ea: {body}\nbl _keep\nret"));
+        let callee = format!("{hidden}\n.p2align 2\n_g: bl _printf\nret\n.globl _keep\n.p2align 2\n_keep: ret");
+        let callee = assemble("b.s", &callee);
+        for body in ["bl _g", "nop\nbl _g", "nop"] {
+            let object = caller(body);
+            link(&t, &[&object, &callee], &flags, false);
+            link(&t, &[&object, &callee], &flags, true);
+            assert_eq!(names(&t, "out"), names(&t, "fresh/out"), "{hidden}: {body}");
+        }
+    }
+}

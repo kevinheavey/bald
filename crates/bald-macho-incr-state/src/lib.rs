@@ -75,6 +75,8 @@ impl GlobalState {
     pub const COMMON: u8 = 32;
     /// An original IR definition, including names optimized out of codegen.
     pub const LTO: u8 = 64;
+    /// Its definition is private extern, which no export keeps alive.
+    pub const PRIVATE: u8 = 128;
 }
 
 /// A name bound to a dylib, with the image's slots for it. The state
@@ -159,7 +161,7 @@ pub struct AtomState {
     pub shared: bool,
 }
 
-const MAGIC: &[u8; 8] = b"BMOINCS5";
+const MAGIC: &[u8; 8] = b"BMOINCS6";
 /// A reference only dead-stripped atoms make, in an object's global refs.
 const DEAD_REF: u32 = 1 << 31;
 /// The XXH3-128 of everything before it ends the file.

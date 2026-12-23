@@ -105,7 +105,7 @@ pub fn live_atoms(
     dead_strip: bool,
     keep_all_globals: bool,
     (exported, unexported): (Option<&[BytePattern]>, Option<&[BytePattern]>),
-    weak: &FxHashSet<NameId>,
+    (weak, hidden): (&FxHashSet<NameId>, &FxHashSet<NameId>),
 ) -> Vec<Vec<bool>> {
     if !dead_strip {
         return objects
@@ -133,9 +133,12 @@ pub fn live_atoms(
             for ai in 0..object.sections.len() {
                 let held = symbols_by_atom[oi][ai].iter().any(|&si| {
                     let symbol = &object.symbols[si];
+                    let name = object_names.get(bald_macho_ids::InputSymbolId::from_indices_unchecked(oi, si));
+                    // Only a list exports an auto-hidden definition.
                     symbol.is_ext()
-                        && (holds(object_names.get(bald_macho_ids::InputSymbolId::from_indices_unchecked(oi, si)))
+                        && (holds(name)
                             || (!symbol.is_private_ext()
+                                && (exported.is_some() || unexported.is_some() || !hidden.contains(&name))
                                 && (keep_all_globals || exported.is_some())
                                 && exported.as_ref().is_none_or(|p| p.matches(object.sym_name(symbol)))
                                 && unexported.as_ref().is_none_or(|p| !p.matches(object.sym_name(symbol)))))

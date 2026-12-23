@@ -405,7 +405,7 @@ pub fn prepare(
         split.dead_strip,
         split.keep_all_globals,
         visibility,
-        &weak.chosen,
+        (&weak.chosen, &weak.hidden),
     );
     // A dead-stripped definition only an atom dead stripping drops refers
     // to stays dropped, as in a full link: a Rust edit's codegen units hold
@@ -471,18 +471,26 @@ pub fn prepare(
             true,
             split.keep_all_globals,
             visibility,
-            &weak.chosen,
+            (&weak.chosen, &weak.hidden),
         );
         let (exported, unexported) = (
             visibility.0.map(bald_symbol_pattern::bytes::PatternSet::new),
             visibility.1.map(bald_symbol_pattern::bytes::PatternSet::new),
         );
-        // Exporting keeps only what this image defines: an import nothing
-        // reaches any more is still stale.
+        // Exporting keeps only what this image defines and shows: an import
+        // or a hidden definition nothing reaches any more is still stale.
+        // Only a list exports a weak name whose every copy is hidden.
+        let listed = exported.is_some() || unexported.is_some();
+        let shown = |index: usize| {
+            let global = state.global_at(index);
+            let weak = global.flags & GlobalState::WEAK != 0;
+            let public = global.flags & GlobalState::PRIVATE == 0 && (listed || !weak);
+            global.definer.is_some() && (public || weak && state.weak_copy_counts(index).1 != 0)
+        };
         let rooted = |name: &[u8], global: Option<usize>| {
             std::str::from_utf8(name).is_ok_and(required)
                 || ((split.keep_all_globals || exported.is_some())
-                    && global.is_some_and(|index| state.global_at(index).definer.is_some())
+                    && global.is_some_and(shown)
                     && exported.as_ref().is_none_or(|patterns| patterns.matches(name))
                     && unexported.as_ref().is_none_or(|patterns| !patterns.matches(name)))
         };

@@ -135,11 +135,24 @@ pub fn next_state(
                 name: spelled,
                 addr: symbol.n_value,
                 definer: NonMaxU32::new(changed[object_index].index as u32),
-                flags: (flags & !(GlobalState::WEAK | GlobalState::THUNK | GlobalState::COMMON))
-                    | GlobalState::ABSOLUTE,
+                flags: (flags & !(GlobalState::WEAK | GlobalState::THUNK | GlobalState::COMMON | GlobalState::PRIVATE))
+                    | GlobalState::ABSOLUTE
+                    | if symbol.is_private_ext() { GlobalState::PRIVATE } else { 0 },
             });
         }
     }
+    let private: rustc_hash::FxHashSet<_> = (mini.objects.iter().enumerate())
+        .flat_map(|(object, input)| {
+            (input.symbols.iter().enumerate())
+                .filter(|(_, symbol)| !symbol.is_stab() && symbol.is_ext() && symbol.is_private_ext())
+                .map(move |(symbol, _)| {
+                    (
+                        object,
+                        mini.object_names.get(bald_macho_ids::InputSymbolId::from_indices_unchecked(object, symbol)),
+                    )
+                })
+        })
+        .collect();
     for (&name, &def) in &mini.globals {
         let bald_macho_core::Def::Section { obj, .. } = def else {
             continue;
@@ -147,7 +160,10 @@ pub fn next_state(
         let spelled = String::from_utf8_lossy(mini.names.get(name)).into_owned();
         let mut flags = state.global(&spelled).map_or(GlobalState::SEEN_OUTSIDE, |global| global.flags);
         // Definition kinds are current facts, not persistent address proofs.
-        flags &= !(GlobalState::WEAK | GlobalState::ABSOLUTE | GlobalState::COMMON);
+        flags &= !(GlobalState::WEAK | GlobalState::ABSOLUTE | GlobalState::COMMON | GlobalState::PRIVATE);
+        if private.contains(&(obj.index(), name)) {
+            flags |= GlobalState::PRIVATE;
+        }
         if mini.weak_defs.contains(&name) {
             flags |= GlobalState::WEAK;
         }
