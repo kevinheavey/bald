@@ -20743,6 +20743,7 @@ dependencies = [
  "bald-binary-read",
  "bald-coff",
  "bald-coff-archive",
+ "bald-coff-directive-option",
  "bald-coff-types",
  "bald-par",
  "bald-pe-arm64ec-names",

@@ -632,3 +632,66 @@ fn unused_i386_import_trampolines_conflict_with_definitions() {
         assert_exit(&image, 42);
     }
 }
+
+/// A function that an import library's loaded member defines beats a weak
+/// definition or an optional reference, as GNU ld has it, also when the
+/// library is one of short imports, as LLD's are. A DLL given as an input
+/// defines the plain name only for a strong reference to it.
+#[test]
+fn gnu_weak_defaults_yield_to_loaded_imports() {
+    for (triple, emulation, entry) in
+        [("i686-w64-mingw32", "i386pe", "_entry@12"), ("x86_64-w64-mingw32", "i386pep", "entry")]
+    {
+        let Some(mingw) = Mingw::find(triple) else {
+            eprintln!("skipping: {triple} MinGW gcc/binutils not installed");
+            continue;
+        };
+        let t = P::new();
+        let dll = mingw.dll(&t, "pick", "__declspec(dllexport) int pick(void) { return 20; }", &[]);
+        let short = t.path("libshort.a");
+        let source = "__declspec(dllexport) int pick(void) { return 20; }\n\
+                      int __stdcall entry(void *dll, unsigned reason, void *reserved) { return 1; }";
+        let source = mingw.cc(&t, "short", source);
+        run(Command::new(bald_test_support_base::bald_as(t.dir.path(), "ld.lld"))
+            .args(["-m", emulation, "-shared", "-e", entry, "--out-implib"])
+            .arg(&short)
+            .arg(&source)
+            .arg("-o")
+            .arg(t.path("short.dll")));
+        let main = "__declspec(dllimport) int pick(void); int other(void);\n\
+                    int main(void) { return pick() + other(); }";
+        let main = mingw.cc(&t, "main", main);
+        let weak = "__attribute__((weak)) int pick(void) { return 5; } int other(void) { return pick(); }";
+        let weak = mingw.cc(&t, "weak", weak);
+        let needs = mingw.cc(&t, "needs", "int pick(void); int needs(void) { return pick(); }");
+        let optional = "__attribute__((weak)) int pick(void); int needs(void);\n\
+                        int main(void) { return (pick ? pick() : 1) + needs(); }";
+        let optional = mingw.cc(&t, "optional", optional);
+        for (objects, provider, expected) in [
+            (&[&main, &weak][..], &dll, 25),
+            (&[&main, &weak, &needs][..], &dll, 40),
+            (&[&main, &weak, &needs][..], &short, 40),
+            (&[&optional, &needs][..], &dll, 40),
+            (&[&optional, &needs][..], &short, 40),
+        ] {
+            let args: Vec<_> = objects.iter().chain([&provider]).map(|path| path.as_os_str()).collect();
+            // The short library names its own DLL.
+            for linker in [&format!("{triple}-ld"), BALD] {
+                let image = t.path("pick.exe");
+                output(&mut mingw.link(linker, &image, &args));
+                assert_exit(&image, expected);
+            }
+        }
+        // A relink after an edit that adds or removes that reference agrees.
+        let none = mingw.cc(&t, "none", "int needs(void) { return 1; }");
+        let edited = t.path("edited.o");
+        let image = t.path("edited.exe");
+        for (object, expected) in [(&none, 25), (&needs, 40), (&none, 25)] {
+            std::fs::copy(object, &edited).unwrap();
+            let inputs = [&main, &weak, &edited, &dll].map(|path| path.as_os_str());
+            let args: Vec<_> = ["--no-fork".as_ref(), "--incremental".as_ref()].into_iter().chain(inputs).collect();
+            output(&mut mingw.link(BALD, &image, &args));
+            assert_exit(&image, expected);
+        }
+    }
+}

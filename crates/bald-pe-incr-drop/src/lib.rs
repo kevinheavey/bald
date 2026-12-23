@@ -153,10 +153,15 @@ pub fn dropped(
     };
     let retired = keys.iter().find_map(|&key| {
         let local = local(key);
-        if !(matches!(state.resolve_key(key), Some(Resolved::Address(_))) || local)
-            || !unreferenced(key)
-            || managed_import(key)
-        {
+        if !(matches!(state.resolve_key(key), Some(Resolved::Address(_))) || local) || !unreferenced(key) {
+            return None;
+        }
+        // GNU ld prefers a direct DLL's function to a weak definition only
+        // while something refers to its plain name strongly.
+        if is_weakly_bound(state, key) {
+            return Some("a weak definition may replace an import that is no longer strongly referenced");
+        }
+        if managed_import(key) {
             return None;
         }
         if local {
