@@ -565,6 +565,7 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   the overlay has an `AT`. When any later section, even an empty one, sits
   above the member, GNU ld loads it at its run address instead, on top of the
   first member, and then refuses the overlap.
+  One with an empty first member takes no `AT>` from the section before it.
 - Under a `-z now` script's `.got` the GOT's own slots precede `.got.plt` (ld
   puts `.got.plt` first).
 - Without a script, strings are not tail-merged, in both modes.
