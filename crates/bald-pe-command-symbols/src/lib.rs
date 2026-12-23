@@ -31,14 +31,13 @@ impl Renames {
             .filter(|_| !lld)
             .map(|(name, target)| (name.as_bytes().to_vec(), target.as_bytes().to_vec()))
             .collect();
+        let mut ends = FxHashMap::default();
+        let step = |target| aliases.get(target).ok_or(Some(target));
         let resolved = aliases
             .iter()
             .map(|(name, target)| {
-                let mut target = target;
-                for _ in 0..aliases.len() {
-                    let Some(next) = aliases.get(target) else { break };
-                    target = next;
-                }
+                let around = || (0..aliases.len()).fold(target, |target, _| &aliases[target]);
+                let target = bald_pe_names::chains::end(&mut ends, target, None, step).unwrap_or_else(around);
                 (name.clone(), target.clone())
             })
             .collect::<FxHashMap<_, _>>();

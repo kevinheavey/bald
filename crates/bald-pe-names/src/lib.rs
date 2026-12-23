@@ -1,3 +1,4 @@
+pub mod chains;
 pub mod names;
 pub mod prefixes;
 

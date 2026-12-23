@@ -341,7 +341,7 @@ pub fn retain_reachable<'a>(
     }
     let table = options.names;
     let symbol_ids = objects.iter().map(|o| table.and_then(|table| o.name_ids(table.table()))).collect();
-    let bindings = Bindings { definitions, weak, alternate, imports, table, symbol_ids };
+    let bindings = Bindings { definitions, weak, alternate, imports, table, symbol_ids, ends: Default::default() };
 
     phase("pe-gc-bindings");
     // Build direct, deduplicated edges while memoizing each external lookup.
@@ -681,6 +681,7 @@ struct Bindings<'a, 'imports> {
     table: bald_coff::Names<'imports>,
     /// Each object's symbols' name IDs in `table`, where it has them.
     symbol_ids: Vec<Option<&'a [u32]>>,
+    ends: bald_pe_names::chains::Ends<Option<InputSectionRef>>,
 }
 
 impl Bindings<'_, '_> {
@@ -693,32 +694,24 @@ impl Bindings<'_, '_> {
         }
         self.resolve(name)
     }
-    fn resolve<'s>(&'s self, mut name: &'s [u8]) -> Option<InputSectionRef> {
-        let mut hops = 0;
-        loop {
-            if hops > self.weak.len() + self.alternate.len() {
-                return None;
-            }
-            if let Some(&target) = self.definitions.get(name, self.table) {
-                return self.definitions.section(&target);
-            }
-            if let Some(&fallback) = self.weak.get(name) {
-                name = fallback;
-                hops += 1;
-                continue;
-            }
-            if self.imports.contains(name.strip_prefix(b"__imp_").unwrap_or(name)) {
-                return None;
-            }
-            let Some(&next) = self.alternate.get(name) else {
-                // lld-link's local import: `__imp_X` that nothing imports
-                // is a pointer to the link's own X.
-                name = name.strip_prefix(b"__imp_")?;
-                continue;
-            };
-            name = next;
-            hops += 1;
+    fn resolve(&self, name: &[u8]) -> Option<InputSectionRef> {
+        let aliases = || self.weak.keys().chain(self.alternate.keys()).copied();
+        self.ends.follow(name, None, |name| self.step(name), aliases)
+    }
+    /// The name `name` leads to, or the section it resolves to.
+    fn step<'s>(&'s self, name: &'s [u8]) -> Result<&'s [u8], Option<InputSectionRef>> {
+        if let Some(&target) = self.definitions.get(name, self.table) {
+            return Err(self.definitions.section(&target));
         }
+        if let Some(&fallback) = self.weak.get(name) {
+            return Ok(fallback);
+        }
+        if self.imports.contains(name.strip_prefix(b"__imp_").unwrap_or(name)) {
+            return Err(None);
+        }
+        // lld-link's local import: `__imp_X` that nothing imports is a
+        // pointer to the link's own X.
+        self.alternate.get(name).copied().or_else(|| name.strip_prefix(b"__imp_")).ok_or(None)
     }
 }
 
@@ -857,6 +850,7 @@ mod tests {
             imports: FxHashSet::default(),
             table: None,
             symbol_ids: Vec::new(),
+            ends: Default::default(),
         };
         for (symbol_index, error) in [(0u32, EdgeStatus::MissingSection), (1, EdgeStatus::BadSymbol)] {
             Le::put_at::<u32>(&mut bytes, 68, symbol_index);
@@ -896,6 +890,7 @@ mod tests {
             imports: [b"import".as_slice()].into_iter().collect(),
             table: None,
             symbol_ids: Vec::new(),
+            ends: Default::default(),
         };
         assert_eq!(bindings.resolve(b"alias"), Some(target));
         assert_eq!(bindings.resolve(b"import"), None);
@@ -911,10 +906,15 @@ mod tests {
             )
         });
         assert_eq!(bindings.resolve(b"alias"), Some(other));
+        let names: Vec<_> = (0..20_000).map(|at| format!("alias{at}").into_bytes()).collect();
+        bindings.alternate.extend(names.windows(2).map(|pair| (pair[0].as_slice(), pair[1].as_slice())));
+        bindings.alternate.insert(&names[19_999], b"__imp_alias");
+        assert!(names.iter().all(|name| bindings.resolve(name) == Some(other)));
+        bindings.ends = Default::default();
         bindings.alternate.insert(b"cycle1", b"cycle2");
         bindings.alternate.insert(b"cycle2", b"cycle1");
-        assert_eq!(bindings.resolve(b"cycle1"), None);
         bindings.alternate.insert(b"cycle", b"__imp_cycle");
+        assert_eq!(bindings.resolve(b"cycle1"), None);
         assert_eq!(bindings.resolve(b"cycle"), None);
         assert_eq!(bindings.resolve(b"__imp___imp_target"), Some(target));
     }

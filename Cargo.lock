@@ -17202,6 +17202,7 @@ dependencies = [
  "bald-coff",
  "bald-coff-directive-option",
  "bald-coff-types",
+ "bald-pe-names",
  "bald-script-expr",
  "bald-script-fold",
  "bald-script-sections",
@@ -17940,6 +17941,7 @@ dependencies = [
  "bald-coff-types",
  "bald-pe-extract-types",
  "bald-pe-library-index",
+ "bald-pe-names",
  "rustc-hash",
 ]
 
