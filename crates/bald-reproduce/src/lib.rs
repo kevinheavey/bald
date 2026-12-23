@@ -1,6 +1,7 @@
 mod arguments;
 use anyhow::{Context, Result};
 use arguments::Group;
+use bald_reproduce_archive::{Archive, Source};
 use rayon::prelude::*;
 use std::path::{Component, Path, PathBuf};
 
@@ -453,15 +454,14 @@ pub fn write(
     for dir in base.dirs.borrow().iter() {
         tar_append_directory(&mut tar, &format!("{stem}/{dir}/"));
     }
-    // Read in parallel, then append in order into one allocation: a big
-    // link's inputs are hundreds of megabytes.
-    let contents: Vec<std::io::Result<Vec<u8>>> =
-        par.iter(&files).map(|file| std::fs::read(bald_chroot::resolve(chroot, file))).collect();
-    let members = contents.iter().flatten().map(|data| data.len() + 3 * 512);
-    tar.reserve(members.sum::<usize>() + 1024);
-    for (file, data) in files.iter().zip(contents) {
-        let data = match data {
-            Ok(data) => data,
+    // The inputs of a big link are gigabytes: read each into its place in
+    // the archive rather than through memory.
+    let sources: Vec<std::io::Result<Source>> =
+        par.iter(&files).map(|file| Source::open(bald_chroot::resolve(chroot, file).into())).collect();
+    let mut archive = Archive::default();
+    for (file, source) in files.iter().zip(sources) {
+        let source = match source {
+            Ok(source) => std::sync::Arc::new(source),
             // A file that vanished between the link and the report is worth
             // a note, not a failed link: the output is already written.
             Err(e) => {
@@ -469,19 +469,22 @@ pub fn write(
                 continue;
             }
         };
-        tar_append(&mut tar, &format!("{stem}/{}", stored_path(file, &base)), &data);
-        // Reuse the same read for the spelling-preserving alias: large binary
-        // inputs must not incur another allocation and filesystem read.
-        if let Some(copies) = binary_copies.get(file.as_path()) {
-            for copy in copies {
-                tar_append(&mut tar, &format!("{stem}/{copy}"), &data);
-            }
+        let stored = std::iter::once(stored_path(file, &base));
+        // A spelling-preserving alias has the same contents.
+        for name in stored.chain(binary_copies.get(file.as_path()).into_iter().flatten().cloned()) {
+            tar_append_header(&mut tar, &format!("{stem}/{name}"), source.size());
+            archive.push(std::mem::take(&mut tar), file, source.clone());
+            tar.resize(padding(source.size()), 0);
         }
     }
     // Two zero blocks end a tar archive.
     tar.extend_from_slice(&[0u8; 1024]);
-    bald_output_io::write_artifact(par, path, &tar, output_transaction)
+    archive.finish(tar);
+    bald_output_prepopulate::artifact::write_contents(par, path, &archive, output_transaction)
         .with_context(|| format!("cannot write --reproduce {}", path.display()))?;
+    for (file, error) in archive.into_unreadable() {
+        warn_unreadable(&file, &error);
+    }
     Ok(())
 }
 
@@ -582,6 +585,25 @@ fn tar_append_directory(tar: &mut Vec<u8>, name: &str) {
 }
 
 fn tar_append_entry<const KIND: u8>(tar: &mut Vec<u8>, name: &str, data: &[u8]) {
+    tar_append_headers::<KIND>(tar, name, data.len());
+    tar_append_body(tar, data);
+}
+
+/// All of a regular member but its contents and their padding.
+fn tar_append_header(tar: &mut Vec<u8>, name: &str, size: usize) {
+    tar_append_headers::<b'0'>(tar, name, size);
+}
+
+fn padding(size: usize) -> usize {
+    (512 - size % 512) % 512
+}
+
+fn tar_append_body(tar: &mut Vec<u8>, data: &[u8]) {
+    tar.extend_from_slice(data);
+    tar.resize(tar.len() + padding(data.len()), 0);
+}
+
+fn tar_append_headers<const KIND: u8>(tar: &mut Vec<u8>, name: &str, size: usize) {
     let kind = KIND;
     let native_name = bald_input_file_name::restore(name.as_bytes());
     let name = native_name.as_ref();
@@ -606,15 +628,10 @@ fn tar_append_entry<const KIND: u8>(tar: &mut Vec<u8>, name: &str, data: &[u8]) 
         let chksum = format!("{sum:06o}\0 ");
         block[148..156].copy_from_slice(chksum.as_bytes());
     }
-    fn body(tar: &mut Vec<u8>, data: &[u8]) {
-        tar.extend_from_slice(data);
-        let pad = (512 - data.len() % 512) % 512;
-        tar.resize(tar.len() + pad, 0);
-    }
     if name.len() <= 100 {
-        header(tar, name, b"", data.len(), kind);
+        header(tar, name, b"", size, kind);
     } else if let Some((prefix, rest)) = split_tar_name(name) {
-        header(tar, rest, prefix, data.len(), kind);
+        header(tar, rest, prefix, size, kind);
     } else {
         // GNU long name: the name is the payload of an 'L' record, and the
         // real header follows with a truncated stand-in, cut on a character
@@ -622,16 +639,15 @@ fn tar_append_entry<const KIND: u8>(tar: &mut Vec<u8>, name: &str, data: &[u8]) 
         let mut long = name.to_vec();
         long.push(0);
         header(tar, b"././@LongLink", b"", long.len(), b'L');
-        body(tar, &long);
+        tar_append_body(tar, &long);
         header(
             tar,
             &name[..std::str::from_utf8(name).map_or(100, |text| text.floor_char_boundary(100))],
             b"",
-            data.len(),
+            size,
             kind,
         );
     }
-    body(tar, data);
 }
 
 /// Eleven octal digits hold sizes below 8 GiB; a larger member uses the GNU

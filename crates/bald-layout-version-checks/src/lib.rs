@@ -161,14 +161,7 @@ pub fn undeclared(
     explicitly_versioned: &FxHashMap<bald_input_types::GlobalId, (Vec<u8>, bool)>,
     (lld, diagnostics): (bool, Option<&bald_args_diagnostics::Diagnostics>),
 ) -> anyhow::Result<()> {
-    let declared = |version: &[u8]| {
-        version.is_empty()
-            || script.is_some_and(|script| {
-                script.nodes().iter().enumerate().any(|(index, node)| {
-                    script.default_node() != Some(index) && node.name().map(|name| name.as_ref()) == Some(version)
-                })
-            })
-    };
+    let declared = |version: &[u8]| version.is_empty() || script.is_some_and(|script| script.declares(version));
     let mut undeclared: Vec<_> = (explicitly_versioned.iter()).filter(|(_, (version, _))| !declared(version)).collect();
     undeclared.sort_unstable_by_key(|(global, _)| **global);
     undeclared.truncate(if lld { usize::MAX } else { 1 });

@@ -101,8 +101,10 @@ def Context.table (c : Context) (at_ : Std.HashMap Key Nat) (own : Array Symbol)
     if s.kind == 4 then
       -- A nameless file stands in front of the names that the linker itself makes local.
       let rest := (c.symbols.toList.drop (n+1)).takeWhile (·.isLocal)
-      let last := s.name.isEmpty && !rest.isEmpty && rest.all fun t => t.kind != 4 && !locals.contains t.name
-      must (files.contains s.name || last) part s!"no input has the file name `{text s.name}'"
+      let last := s.name.isEmpty && !rest.isEmpty && rest.all fun t => t.kind != 4 && (t.kind == 3 || !locals.contains t.name)
+      -- GNU ld removes the names that LLVM and GCC give the output of link-time optimization.
+      let made := c.linker == .gnu && s.name.isEmpty && ["ld-temp.o","<artificial>"].any (files.contains <| ascii ·)
+      must (files.contains s.name || last || made) part s!"no input has the file name `{text s.name}'"
       continue
     if s.sect == 0 then
       must (used.contains (bare s.name) || s.name.isEmpty) part s!"`{text s.name}' is not a name of the inputs"
@@ -112,7 +114,7 @@ def Context.table (c : Context) (at_ : Std.HashMap Key Nat) (own : Array Symbol)
       continue
     let named := fun (t : Symbol) => s.isLocal == t.isLocal && (s.isLocal || s.binding == t.binding) ||
       -- Hidden names, and those that a version script hides, can become local.
-      s.isLocal && ((ours[s.name]?).all fun o => o.hidden || o.isLocal)
+      s.isLocal && ([1,2].contains (t.other%4) || (ours[s.name]?).all fun o => o.hidden || o.isLocal)
     let key := rowOf s s.value
     let resolver := do
       guard (s.kind == 2)

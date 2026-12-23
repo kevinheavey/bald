@@ -1,8 +1,9 @@
 pub mod relocations;
 
 use anyhow::{Context, Result, ensure};
-use bald_wasm_binary::{Ref, binary::RelocEncoding};
+use bald_wasm_binary::Ref;
 use bald_wasm_const_expr::global::GlobalRef;
+use bald_wasm_reloc_field::RelocEncoding;
 use relocations::{Relocations, Relocs};
 
 pub const TRAP_BODY: &[u8] = &[0, 0, 0x0b];
@@ -123,44 +124,14 @@ impl Reloc {
         self.encoding().width()
     }
     pub fn write_value(&self, field: &mut [u8], value: u64) -> Result<()> {
-        let encoding = self.encoding();
-        let width = encoding.width();
-        ensure!(field.len() == width, "invalid relocation field width");
-        ensure!(encoding.truncate(value) == value, "32-bit relocation overflow");
-        // Constant-length destinations: copying `field.len()` bytes compiles
-        // to a memmove call per relocation (2% of a ripgrep link's instructions).
-        match encoding {
-            RelocEncoding::Fixed32 => field[..4].copy_from_slice(&(value as u32).to_le_bytes()),
-            RelocEncoding::Fixed64 => field[..8].copy_from_slice(&value.to_le_bytes()),
-            RelocEncoding::Leb32 => {
-                let mut last = (value >> 28) as u8;
-                if self.signed() && value & (1 << 31) != 0 {
-                    last |= 0x70;
-                }
-                field[..5].copy_from_slice(&[
-                    value as u8 | 0x80,
-                    (value >> 7) as u8 | 0x80,
-                    (value >> 14) as u8 | 0x80,
-                    (value >> 21) as u8 | 0x80,
-                    last,
-                ]);
-            }
-            RelocEncoding::Leb64 => {
-                for (i, byte) in field.iter_mut().enumerate() {
-                    *byte = ((value >> (i * 7)) & 127) as u8 | if i + 1 < width { 128 } else { 0 };
-                }
-                if self.signed() && value & (1 << 63) != 0 {
-                    field[width - 1] |= 0x7e;
-                }
-            }
-        }
-        Ok(())
+        bald_wasm_reloc_field::write(self.kind, field, value).map_err(anyhow::Error::msg)
+    }
+    /// Write the low bits of `value` that the field has room for.
+    pub fn store(&self, field: &mut [u8], value: u64) -> Result<()> {
+        bald_wasm_reloc_field::store(self.kind, field, value).map_err(anyhow::Error::msg)
     }
     pub fn signed(&self) -> bool {
-        // Type indices also occur in signed heaptype/blocktype immediates.
-        // Positive signed encodings are valid unsigned LEBs as well; this
-        // preserves both forms when compression crosses the 63/64 boundary.
-        matches!(self.kind, 1 | 4 | 6 | 11 | 12 | 15 | 17 | 18 | 21 | 24 | 25)
+        bald_wasm_reloc_field::signed(self.kind)
     }
 }
 #[repr(transparent)]

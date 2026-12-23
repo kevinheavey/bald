@@ -291,12 +291,6 @@ fn canonical_ifunc_records(
     }
 }
 
-/// Final GNU .symtab spelling and binding; dynamic version tables keep versions.
-#[inline]
-pub fn gnu_symtab_record(symbol: Sym, name: &[u8], local: bool) -> (Sym, &[u8]) {
-    symtab_record_unless(symbol, name, local, false, || false)
-}
-
 /// GNU keeps hidden definitions global unless dynamic exports localize them.
 #[inline]
 pub fn symtab_local(symbol: &Sym, name: &[u8], lld: bool, localize_hidden: bool) -> bool {

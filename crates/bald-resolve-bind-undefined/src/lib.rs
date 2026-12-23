@@ -18,6 +18,8 @@ pub struct Inputs<'a, 'link> {
     pub discarded: &'a [Option<Vec<bool>>],
     pub dsos: &'a [bald_dynamic::SharedObject<'link>],
     pub shared: bool,
+    /// `-n`/`-N`, whose built-in GNU script is the executables' one.
+    pub magic: bool,
     pub dynamic: bool,
     pub pic: bool,
     pub relocatable: bool,
@@ -127,9 +129,7 @@ pub fn classify<'link, const HEADER_START: bool>(
     if !inputs.symbols.ld_lld {
         reference_lost_strong(globals, &undefined, inputs.files, inputs.discarded, inputs.relocatable);
     }
-    let provider = |name: &&'link [u8]| {
-        (inputs.dsos.iter().enumerate()).find_map(|(index, dso)| dso.definition(name).map(|symbol| (index, *symbol)))
-    };
+    let provider = |name: &&'link [u8]| bald_dynamic::first_definition(inputs.dsos.iter().enumerate(), name);
     let names: Vec<&'link [u8]> = undefined.iter().map(|&index| globals[index].name()).collect();
     // A probe walks the libraries in order, so its cost is names times
     // libraries: Blender's 3k names in 41 libraries repay a parallel pass,
@@ -153,7 +153,12 @@ pub fn classify<'link, const HEADER_START: bool>(
         let index = GlobalId::from_usize_unchecked(index);
         let weak_unresolved = inputs.symbols.weak_unresolved;
         let weak_ref = global.strong_ref().is_none();
-        if (reserved.defines_image(global.name(), inputs.dynamic, inputs.shared, inputs.pic)
+        if (reserved.defines_image(
+            global.name(),
+            inputs.dynamic,
+            inputs.shared && (!inputs.magic || inputs.symbols.ld_lld),
+            inputs.pic,
+        )
             // LLD has no `__etext`, but an executable still provides it to a
             // shared library that needs it, as GNU ld does (gold PR 20963).
             || inputs.symbols.ld_lld

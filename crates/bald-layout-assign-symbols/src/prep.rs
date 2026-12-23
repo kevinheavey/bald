@@ -398,7 +398,8 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
         }
     };
     let empty_bss = bss.is_some_and(|bss| bss.size == 0) || bss.is_none() && empty_data && !lld;
-    let end_at_bss = empty_bss && image.last().is_none_or(|section| before_bss(&section));
+    // LLD ends the image after its last section wherever an empty `.bss` is.
+    let end_at_bss = empty_bss && !(lld && bss_placed) && image.last().is_none_or(|section| before_bss(&section));
     if end_at_bss {
         image_end = bss_start;
     }
@@ -612,9 +613,22 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
             .unwrap_or((SHN_ABS, 0)),
         empty_bound_owners: if script.is_none_or(|script| script.default_precedes || script.insert().is_some()) {
             [
-                virtual_owner(end_at_bss, image_end, image.last()),
-                virtual_owner(empty_data, file_backed_end, data_owner),
-                virtual_owner(empty_bss, bss_start, image.iter().rfind(before_bss)),
+                // `-Tldata-segment` and the alignment of GNU's `_end` can move
+                // this cursor past every section.
+                virtual_owner(
+                    end_at_bss || !lld,
+                    if end_at_bss { image_end } else { bald_layout_symbol_range::end_value(image_end, arch, !lld) },
+                    image.last(),
+                ),
+                // `_edata` follows the padding that ends RELRO. The section
+                // that starts there, if any, does not contain the byte before.
+                virtual_owner(empty_data, file_backed_end, data_owner).or_else(|| {
+                    let ends = |s: &&&OutputSection| s.addr < file_backed_end && file_backed_end <= s.addr + s.size;
+                    (!lld && !image.iter().any(|s| ends(&s)))
+                        .then(|| owner(image.iter().find(|s| s.addr == file_backed_end).or(data_owner)))
+                        .flatten()
+                }),
+                virtual_owner(empty_bss || !lld, bss_start, image.iter().rfind(before_bss)),
             ]
         } else {
             [None; 3]

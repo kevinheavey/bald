@@ -161,7 +161,7 @@ impl<'view, 'a> Patcher<'view, 'a> {
                 let start = bytes.len();
                 bytes.resize(start + rel.width(), 0);
                 let value = tombstone.value(rel.addend as u64);
-                rel.write_value(&mut bytes[start..], if rel.width() <= 5 { value & 0xffff_ffff } else { value })?;
+                rel.store(&mut bytes[start..], value)?;
                 previous = old_offset + old_width;
                 continue;
             }

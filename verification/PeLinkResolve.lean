@@ -177,6 +177,8 @@ structure Request where
   defaults : List String := []
   /-- Names that are asked for when all that has been read. -/
   entry : List String := []
+  /-- After those, names that are asked for only if a library has them. -/
+  offered : List String := []
   /-- `/alternatename:` on the command line. -/
   alternates : List (String × String) := []
   /-- Names that can mean the same function under another calling convention. -/
@@ -245,7 +247,7 @@ wrong: `_f` for `_f@8` and `@f@8`, or the other way around `_f@8` for `_f`. -/
 def guess (c : Choosing) (name : String) : Option String :=
   match (name.drop 1).toString.splitOn "@" with
   | [_] => ((c.resolved.table.globals.toList.filterMap fun g => if g.chosen.isSome then some g.name else none) ++
-      c.suppliers.keys).filter (isStdcall name) |>.min?
+      c.suppliers.keys).filter (fun s => isStdcall name s || isStdcall ("@" ++ (name.drop 1).toString) s) |>.min?
   | base::_ =>
     let plain := "_" ++ base
     let known := c.suppliers.contains plain || ((c.resolved.table.find? plain).bind (·.chosen)).isSome
@@ -340,6 +342,7 @@ def Resolved.run (q : Request) : Result Resolved := do
   let (c,pool) ← Choosing.walk.run c pool (.ask q.includes :: work.reverse.flatten)
   let (c,pool) ← Choosing.walk.run c pool [.libraries q.defaults]
   let (c,pool) ← Choosing.walk.run c pool [.ask q.entry]
+  let (c,pool) ← Choosing.walk.run c pool [.ask (q.offered.filter c.suppliers.contains)]
   c.settle 1024 pool
 
 namespace Resolved

@@ -544,6 +544,8 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   page size, since glibc refuses a library otherwise. One that would share a
   page with another LOAD names the next page boundary: loaders map the whole
   page of an address inside one, over the neighbour's contents.
+  One whose sections were all dropped gets the first page boundary after the
+  LOADs before it, since glibc refuses a library whose last LOAD ends at zero.
 - In LLD mode an empty `.bss` at the end of a read-only `PHDRS` LOAD does not
   extend its memory past its file bytes, which loaders refuse. ld.lld drops
   the section when `--gc-sections` leaves it no input, or makes the segment
@@ -946,7 +948,9 @@ they may define any name nothing defined strongly before. A pulled member
 the link had nothing of must bring no constructors, exports or retained
 data, nor request, even in dead code, a member the link has not loaded. Nor may an edit move the loading of a member whose place shows
 (constructors of equal priority, or data in a section with `__start_` and
-`__stop_`), or of one that requests a name several inputs define. An
+`__stop_`), or of one that requests a name several inputs define. Nor may a
+member leave with the last use of a feature or producer, which the
+module's sections would keep naming. An
 import, or a member with constructors or retained data, that only a weak
 reference keeps live has no witness: such a link's edits all run in full.
 
@@ -1189,7 +1193,11 @@ prefix and takes three bytes when replaced by a NOP.
   - A `-static` executable gets no chained fixups, so its initializers stay
     in `__mod_init_func` rather than becoming `__init_offsets`.
   - An x86_64h object is refused in a plain x86_64 image; plain x86_64
-    objects may go into an x86_64h image.
+    objects may go into an x86_64h image. armv7s and armv7 are alike.
+    arm64 and arm64e objects do not mix, nor armv7k with other 32-bit ARM
+    ones. ld64.lld mixes arm64 and arm64e, and a signed call through an
+    unsigned pointer then traps. `-allow_sub_type_mismatches` allows any
+    mix, and `-r` makes an arm64e object of one.
   - A function placed anywhere, as `-dead_strip` or `-order_file` may put
     it, keeps its address modulo its section's alignment
     (`alignmentForAddress`), so data that hand-written code keeps aligned
@@ -1738,7 +1746,10 @@ See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
   lld's, which only aligns that input. Under a linker script, islands and
   pads take their addresses from the final placement of the input they go
   with: the body, replayed around them (`. = ALIGN(4096)`), does not move
-  inputs by the inserted sizes.
+  inputs by the inserted sizes. In GNU mode the PLT entries of a BTI shared
+  library take 24 bytes with a `bti c`, as in executables, when a script,
+  `--section-start` or 64 MiB of code may put a veneer before a call; GNU ld
+  keeps 16-byte entries and adds a `bti c; b` stub after the PLT.
 - A `CLASS` whose members spill between far-apart `MEMORY` regions gets its
   thunks and erratum stubs after the spills settle. Room for the stubs can
   spill more members; the stubs are then planned again on that layout. Each
@@ -1831,7 +1842,9 @@ EABI5 little-endian only (`-m armelf_linux_eabi` or `armelf`).
   groups is the word-aligned start of the symbol's load segment.
 - **Unwind tables.** Code without unwind information more than 1 GiB from
   `.ARM.exidx` gets no `EXIDX_CANTUNWIND` entry, in both modes: a PREL31 field
-  cannot name it. Described code out of reach is an error.
+  cannot name it. A row up to a table's length out of reach of code it only
+  marks names the lowest address it can. Described code out of reach of its
+  sorted row is an error.
 - A conditional Thumb B.W to an import uses the PLT entry's Thumb stub and
   must be within ±1 MiB.
 - **TLS**: an executable's GD/LD `tls_index` for its own TLS gets a dynamic

@@ -1,0 +1,481 @@
+#!/usr/bin/env python3
+"""Check that damaged and outdated PE files do not pass for links of their inputs.
+
+pe_link_programs.py checks the links of its programs with PeLinkMeaningReplay.
+This links small ones for each machine with LLD and Bald, and changes them. The
+checker must refuse each file that means something else, even if Windows would
+run it.
+"""
+
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+import arm64_windows  # noqa: E402
+
+REPLAY = Path(os.environ["LEAN_PATH"], "PeLinkMeaningReplay")
+RUNTIME = Path(os.environ["LEAN_PATH"], "PeLinkRuntimeReplay")
+LINKERS = {"lld": Path(os.environ["LLD_DIR"], "lld-link"), "bald": Path(os.environ["BALD_DIR"], "lld-link")}
+CLANG = os.environ.get("CLANG", "clang")
+# As LLD and Clang name them.
+MACHINES = {"x64": "x86_64", "x86": "i686", "arm64": "aarch64"}
+
+LIBRARY = """
+unsigned count = 5;
+unsigned first(unsigned s, const unsigned char *p, unsigned n) { return s + n * 3 + p[0]; }
+unsigned second(unsigned s, const unsigned char *p, unsigned n) { return s * n + 7 + p[0]; }
+unsigned (*const chosen)(unsigned, const unsigned char *, unsigned) = second;
+"""
+REVISION = "unsigned revision(void) { return %d; }"
+MAIN = """
+__declspec(dllimport) unsigned first(unsigned, const unsigned char *, unsigned);
+__declspec(dllimport) unsigned second(unsigned, const unsigned char *, unsigned);
+unsigned revision(void);
+extern unsigned char msg[];
+extern unsigned seed, log;
+int one(int), two(int), tail(int), either(int), jumps(int);
+typedef void step(void);
+extern step *const steps[], *const steps_end[];
+unsigned char *volatile pointer = msg + 1;
+static int (*const table[])(int) = {one, two, one};
+extern unsigned _tls_index;
+__declspec(thread) int here = 9;
+int start(void) {
+  char room[300];
+  for (step *const *p = steps; p < steps_end; p++) if (*p) (*p)();
+  for (unsigned i = 0; i < sizeof room; i++) ((volatile char *)room)[i] = i;
+  unsigned a = %s(seed, pointer, 1) + 3 * second(seed, msg + 1, 5);
+  return a + revision() + one(room[7]) * 5 + two(room[8]) + table[log & 1](2) + tail(3) + either(4) + jumps(5) + here++;
+}
+"""
+PARTS = """
+extern int absent(int) __attribute__((weak));
+unsigned log;
+__attribute__((noinline)) int one(int x) { return x + 0x1234; }
+__attribute__((noinline)) int two(int x) { return x + 0x4321; }
+__attribute__((noinline)) int tail(int x) { return two(x) * 5; }
+/* Without dllimport the linker makes a jump through each slot. */
+unsigned first(unsigned, const unsigned char *, unsigned), second(unsigned, const unsigned char *, unsigned);
+extern unsigned char msg[];
+int jumps(int x) { return first(x, msg, 2) - second(x, msg, 3); }
+static void early(void) { log = log * 10 + 1; }
+static void late(void) { log = log * 10 + 2; }
+typedef void step(void);
+#pragma section(".CRT$XCA", read)
+#pragma section(".CRT$XCU", read)
+#pragma section(".CRT$XCZ", read)
+__declspec(allocate(".CRT$XCA")) step *const steps[1] = {0};
+__declspec(allocate(".CRT$XCU")) step *const run_early = early;
+__declspec(allocate(".CRT$XCU")) step *const run_late = late;
+__declspec(allocate(".CRT$XCZ")) step *const steps_end[1] = {0};
+#ifdef _WIN64
+#pragma comment(linker, "/include:run_early /include:run_late")
+#else
+#pragma comment(linker, "/include:_run_early /include:_run_late")
+#endif
+"""
+DATA = """
+unsigned char msg[] = {42, 's', 'm', 'a', 'l', 'l'};
+__declspec(selectany) unsigned seed = %d;
+"""
+OTHER = "__declspec(selectany) unsigned seed = 99;"
+TLS = """
+#ifndef _WIN64
+__asm__(".globl __tls_array\\n__tls_array = 0x2c");
+#endif
+#pragma section(".tls", read, write)
+#pragma section(".tls$ZZZ", read, write)
+__declspec(allocate(".tls")) char tls_start[4] = {42};
+__declspec(allocate(".tls$ZZZ")) char tls_end = 0;
+unsigned _tls_index;
+extern unsigned log;
+static void attach(void *a, unsigned reason, void *b) { log = reason; }
+void (*const callbacks[])(void *, unsigned, void *) = {attach, 0};
+const struct { const void *x[4]; unsigned a, b; } _tls_used = {{tls_start, &tls_end, &_tls_index, callbacks}, 0, 0};
+"""
+# `either` means one of the two functions.
+ALIAS = ".weak {0}either\n.set {0}either, {0}{1}\n"
+RESOURCE = '7 RCDATA { "seven" }\nnamed RCDATA { "by name" }\n'
+
+ERRORS = []
+
+
+def run(*args, where, **kwargs):
+    result = subprocess.run([str(a) for a in args], cwd=where, text=True, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, timeout=100, **kwargs)
+    if result.returncode:
+        raise RuntimeError(f"{' '.join(str(a) for a in args)}\n{result.stdout}")
+    return result.stdout
+
+
+def expect(work, name, passes, output, args):
+    """Check a file, and note it if the checker disagrees."""
+    result = subprocess.run([REPLAY, output, "lld-link", *args], cwd=work, text=True, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, timeout=100)
+    if result.returncode not in (0, 1) or (result.returncode == 0) != passes:
+        ERRORS.append(f"{work.name}: {'rejected' if passes else 'accepted'} {name}: {result.stdout}")
+    # A flipped bit can also give a version that nobody has defined.
+    elif result.returncode and "unsupported" in result.stdout and not name.startswith("bit "):
+        ERRORS.append(f"{work.name}: did not check {name}: {result.stdout}")
+    return result
+
+
+class Project:
+    """A DLL and a program that uses it, in a directory of their own."""
+
+    def __init__(self, work, machine, linker, incremental=False, debug=()):
+        self.work, self.machine, self.linker, self.debug = work, machine, linker, debug
+        self.clang = MACHINES[machine]
+        self.env = {**os.environ, "BALD_CACHE": "0", "BALD_INTERNAL_REPLACE_SPACING": "0"}
+        self.env.pop("BALD_INCREMENTAL", None)
+        if incremental:
+            del self.env["BALD_CACHE"]
+        self.incremental, self.patches = incremental, 0
+        work.mkdir()
+        # Links that drop unused sections are seldom patched.
+        common = [f"/machine:{machine}", "/nodefaultlib", "/opt:noref,noicf" if incremental else "/opt:ref,noicf", "/safeseh:no",
+                  *(["/incremental"] if incremental else [])]
+        self.dll = [*common, "/dll", "/noentry", "/out:checks.dll", "/implib:checks.lib", "/export:first", "/export:second",
+                    "/export:count,DATA", "/export:chosen,DATA", "library.obj"]
+        self.exe = [*common, "/entry:start", "/subsystem:console", "/out:app.exe", "main.obj", "parts.obj", "data.obj",
+                    "other.obj", "tls.obj", "resource.obj", "alias.obj", "revision.lib", "checks.lib", *debug]
+        for name, source in {"library": LIBRARY, "parts": PARTS, "other": OTHER, "tls": TLS}.items():
+            self.compile(name, source)
+        (work / "resource.rc").write_text(RESOURCE)
+        run(f"{self.clang}-w64-mingw32-windres", "resource.rc", "resource.obj", where=work)
+        self.edit(19, 7, "first", "one")
+
+    def compile(self, name, source):
+        (self.work / f"{name}.c").write_text(source)
+        run(CLANG, f"--target={self.clang}-pc-windows-msvc", "-O1", "-ffreestanding", "-fno-builtin", "-funwind-tables",
+            "-fno-stack-protector", "-mno-stack-arg-probe", *(["-g", "-gcodeview"] if self.debug else []), "-c", f"{name}.c", "-o", f"{name}.obj", where=self.work)
+
+    def edit(self, seed, revision, called, either):
+        self.compile("data", DATA % seed)
+        self.compile("main", MAIN % called)
+        self.compile("revision", REVISION % revision)
+        self.compile("unused", f"int gone(void); int unused(void) {{ return gone() + {seed}; }}")
+        (self.work / "alias.s").write_text(ALIAS.format("_" if self.machine == "x86" else "", either))
+        run(CLANG, f"--target={self.clang}-pc-windows-msvc", "-c", "alias.s", "-o", "alias.obj", where=self.work)
+        (self.work / "revision.lib").unlink(missing_ok=True)
+        run("llvm-ar", "rcs", "revision.lib", "unused.obj", "revision.obj", where=self.work)
+
+    def link(self):
+        for args in self.dll, self.exe:
+            report = ["--stats", "--no-fork"] if self.incremental else []
+            self.patches += "patch-link:" in run(self.linker, *report, *args, where=self.work, env=self.env)
+        expect(self.work, "its DLL", True, "checks.dll", self.dll)
+        expect(self.work, "its program", True, "app.exe", self.exe)
+
+
+class Image:
+    """Finds the places to change, without the checker or a linker."""
+
+    def __init__(self, path):
+        self.raw = path.read_bytes()
+        self.header = self.number(60)
+        self.optional = self.header + 24
+        self.wide = self.number(self.optional, 2) == 0x20B
+        self.word = 8 if self.wide else 4
+        self.tables = self.optional + (112 if self.wide else 96)
+        self.sections = {}
+        for i in range(self.number(self.header + 6, 2)):
+            at = self.tables + 128 + 40 * i
+            name, size, rva, stored, offset = struct.unpack_from("<8s4I", self.raw, at)
+            self.sections[name.rstrip(b"\0").decode()] = (rva, offset, min(size, stored), at)
+
+    def number(self, at, size=4):
+        return int.from_bytes(self.raw[at:at + size], "little")
+
+    def offset(self, rva):
+        for start, offset, size, _ in self.sections.values():
+            if start <= rva < start + size:
+                return offset + rva - start
+        raise ValueError(rva)
+
+    def directory(self, i):
+        return self.number(self.tables + 8 * i)
+
+    def set(self, *changes):
+        raw = bytearray(self.raw)
+        for at, new in changes:
+            new = new.to_bytes(4, "little") if isinstance(new, int) else new
+            raw[at:at + len(new)] = new
+        assert raw != self.raw
+        return bytes(raw)
+
+    def swap(self, *places, size):
+        """Exchange pairs of fields."""
+        return self.set(*((x, self.raw[y:y + size]) for a, b in places for x, y in ((a, b), (b, a))))
+
+    def add(self, at, value):
+        return self.set((at, (self.number(at) + value) % 2**32))
+
+
+def damaged_library(image):
+    exports = image.offset(image.directory(0))
+    addresses, names, ordinals = (image.offset(image.number(exports + n)) for n in (28, 32, 36))
+    yield "an export of the wrong function", image.swap((addresses, addresses + 4), size=4)
+    yield "exchanged export ordinals", image.swap((ordinals, ordinals + 2), size=2)
+    yield "another name of the DLL", image.set((image.offset(image.number(exports + 12)), b"X"))
+    yield "another name of an export", image.set((image.offset(image.number(names)), b"X"))
+
+
+def damaged_program(image, project):
+    word, raw = image.word, image.raw
+    text, start, size, _ = image.sections[".text"]
+    find = lambda pattern: next(i for i in range(start, start + size) if raw.startswith(pattern, i))
+    code = lambda n: n - start + text
+    descriptor = image.offset(image.directory(1))
+    slots = image.offset(image.number(descriptor + 16))
+    lookup = image.offset(image.number(descriptor))
+    if project.machine != "arm64":
+        # Calls of x86 have the distance after the opcode.
+        one, two = (find(b) for b in ((b"\x34\x12\x00\x00", b"\x21\x43\x00\x00")))
+        starts = [p // 16 * 16 for p in (one, two)]
+        calls = [i + 1 for i in range(start, start + size - 5) if raw[i] == 0xE8
+                 and (i + 5 + image.number(i + 1)) % 2**32 in range(start, start + size)]
+        target = lambda at: (at + 4 + image.number(at)) % 2**32
+        first = next(at for at in calls if target(at) == starts[0])
+        yield "a call of the wrong function", image.add(first, starts[1] - starts[0])
+        other = next(at for at in calls if target(at) == starts[1])
+        yield "two exchanged calls", image.set((first, starts[1] - first - 4), (other, (starts[0] - other - 4) % 2**32))
+        jump, last = (i + 2 for i in range(start, start + size - 5) if raw[i:i + 2] == b"\xff\x25")
+        distance = last - jump if word == 8 else 0
+        slot, other = image.number(jump), image.number(last)
+        yield "two exchanged import jumps", image.set((jump, other + distance), (last, slot - distance))
+    if project.machine == "x64":
+        iat = image.number(descriptor + 16)
+        for i in range(start, start + size - 6):
+            if raw[i:i + 2] == b"\xff\x15" and code(i) + 6 + image.number(i + 2) == iat:
+                yield "a call through the wrong import slot", image.add(i + 2, 8)
+                break
+    rows = [("two constructors in the wrong order", ".CRT", lambda p: image.swap((p + word, p + 2 * word), size=word)),
+            ("a constructor before the list", ".CRT", lambda p: image.set((p, raw[p + word:p + 2 * word]))),
+            ("a constructor after the list", ".CRT", lambda p: image.set((p + 3 * word, raw[p + word:p + 2 * word]))),
+            ("a constructor that runs twice", ".CRT", lambda p: image.set((p + 2 * word, raw[p + word:p + 2 * word])))]
+    if ".CRT" in image.sections:
+        for name, section, change in rows:
+            rva, offset, stored, _ = image.sections[section]
+            list_ = next(p for p in range(offset, offset + stored, word)
+                         if not image.number(p, word) and image.number(p + word, word) and image.number(p + 2 * word, word))
+            yield name, change(list_)
+    yield "another entry point", image.add(image.optional + 16, 4)
+    yield "writable code", image.set((image.sections[".text"][3] + 39, b"\xe0"))
+    data = image.offset(image.directory(9))
+    yield "a changed byte of code", image.set((start, bytes([raw[start] ^ 1])))
+    message = raw.index(b"*small")
+    yield "a changed byte of data", image.set((message + 2, b"M"))
+    yield "exchanged imports", image.swap((slots, slots + word), (lookup, lookup + word), size=word)
+    yield "another DLL", image.set((image.offset(image.number(descriptor + 12)), b"X"))
+    yield "another import", image.set((image.offset(image.number(lookup)) + 2, b"X"))
+    yield "an import table without an end", image.set((descriptor + 20, b"X"))
+    if image.directory(3):
+        rows = image.offset(image.directory(3))
+        yield "another unwind record", image.set((rows + (4 if project.machine == "arm64" else 8), raw[rows + 20:rows + 24])
+                                                 if project.machine != "arm64" else (rows + 4, raw[rows + 12:rows + 16]))
+        yield "a missing exception row", image.add(image.tables + 8 * 3 + 4, -(8 if project.machine == "arm64" else 12))
+    if image.directory(5):
+        yield "a base relocation of another field", image.add(image.offset(image.directory(5)) + 8, 2)
+    yield "another size of the TLS directory", image.set((image.tables + 8 * 9 + 4, b"\x10"))
+    yield "other TLS callbacks", image.add(data + 3 * word, word)
+    yield "an empty TLS template", image.set((data + word, raw[data:data + word]))
+    resources = image.offset(image.directory(2))
+    yield "a changed resource", image.set((raw.index(b"seven", resources), b"S"))
+    yield "no resources", image.set((image.tables + 16, bytes(8)))
+    yield "no thread-local storage", image.set((image.tables + 72, bytes(8)))
+
+
+def free(image):
+    """Bytes that may change. Windows fills the import slots by the other table."""
+    word = image.word
+    descriptor = image.offset(image.directory(1))
+    slots, name = (image.offset(image.number(descriptor + n)) for n in (16, 12))
+    # It ignores case in the names of DLLs. A template can have a greater alignment.
+    alignment = image.offset(image.directory(9)) + 4 * word + 6
+    return {*range(slots, slots + 2 * word), *range(name, name + len("checks.dll")), alignment}
+
+
+def flips(image, sections):
+    """Any single bit of these sections. Bytes between two parts mean nothing."""
+    skipped = free(image)
+    for name in sections:
+        if name not in image.sections:
+            continue
+        rva, offset, size, _ = image.sections[name]
+        for p in range(offset, offset + size):
+            if image.raw[p] in (0, 0xCC) or p in skipped:
+                continue
+            for bit in (p % 4, 4 + p % 3):
+                yield f"bit {bit} of byte {p - offset} of {name}", image.set((p, bytes([image.raw[p] ^ 1 << bit])))
+
+
+def refuse(project, file, args, cases):
+    cases = list(cases)
+
+    def attempt(item):
+        i, (name, raw) = item
+        path = project.work / f"damaged-{i}-{file}"
+        path.write_bytes(raw)
+        expect(project.work, name, False, path.name, args)
+        path.unlink()
+
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        list(pool.map(attempt, enumerate(cases)))
+    return len(cases)
+
+
+def damages(root, machine, linker):
+    project = Project(root / f"{machine}-{linker}", machine, LINKERS[linker])
+    project.link()
+    work = project.work
+    program, library = Image(work / "app.exe"), Image(work / "checks.dll")
+    changed = list(damaged_program(program, project))
+    count = refuse(project, "app.exe", project.exe, changed) + refuse(project, "checks.dll", project.dll, damaged_library(library))
+    # Windows runs a program whose calls go to the wrong function.
+    if machine != "arm64":
+        (work / "wrong.exe").write_bytes(dict(changed)["a call of the wrong function"])
+        run(RUNTIME, "wrong.exe", where=work)
+    count += refuse(project, "app.exe", project.exe, flips(program, [".text", ".data", ".rdata", ".CRT", ".tls", ".pdata", ".xdata", ".rsrc"]))
+
+    # The same file, with other inputs.
+    def instead(name, change):
+        nonlocal count
+        args = list(project.exe)
+        change(args)
+        expect(work, name, False, "app.exe", args)
+        count += 1
+
+    def exchange(args):
+        i, j = args.index("data.obj"), args.index("other.obj")
+        args[i], args[j] = args[j], args[i]
+
+    instead("the other of two equal names", exchange)
+    # Both agree on the address, but not on the DLL.
+    renamed = (work / "checks.lib").read_bytes().replace(b"checks.dll", b"others.dll")
+    (work / "renamed.lib").write_bytes(renamed)
+    instead("an import library for another DLL", lambda args: args.__setitem__(args.index("checks.lib"), "renamed.lib"))
+    instead("another entry point", lambda args: args.__setitem__(args.index("/entry:start"), "/entry:tail"))
+    instead("another subsystem", lambda args: args.__setitem__(args.index("/subsystem:console"), "/subsystem:windows"))
+    instead("no safe place to run", lambda args: args.append("/nxcompat:no"))
+    instead("an export that is missing", lambda args: args.append("/export:tail"))
+    instead("another resource", lambda args: args.remove("resource.obj"))
+    return f"{work.name}: {count} changes rejected"
+
+
+def edits(root, machine, linker, incremental):
+    """After each edit the last file is out of date."""
+    name = f"{machine}-{linker}{'-relinked' if incremental else ''}-edits"
+    project = Project(root / name, machine, LINKERS[linker], incremental)
+    project.link()
+    stages = [(19, 7, "second", "one"), (19, 7, "second", "two"), (23, 7, "second", "two"), (23, 9, "second", "two"), (19, 7, "first", "one")]
+    for stage in stages:
+        project.edit(*stage)
+        expect(project.work, f"the program from before the edit to {stage}", False, "app.exe", project.exe)
+        project.link()
+    if incremental and project.patches < 3:
+        ERRORS.append(f"{name}: only {project.patches} links were patches")
+    return f"{name}: {len(stages)} outdated programs rejected, {project.patches} patches"
+
+
+def jumps(image, machine):
+    """Jumps between functions, as (place, target). Bald surrounds them with traps."""
+    text, start, size, _ = image.sections[".text"]
+    trap = bytes.fromhex("200020d4") if machine == "arm64" else b"\xcc" * 4
+    for at in range(start + 4, start + size - 8, 4 if machine == "arm64" else 1):
+        if image.raw[at - 4:at] != trap:
+            continue
+        if machine == "arm64":
+            word = image.number(at)
+            if word >> 26 == 5 and image.raw[at + 4:at + 8] == trap:
+                yield at, at + 4 * ((word & 0x3FFFFFF) - ((word & 0x2000000) << 1))
+        elif image.raw[at] == 0xE9 and image.raw[at + 5:at + 8] == trap[:3]:
+            yield at, at + 5 + int.from_bytes(image.raw[at + 1:at + 5], "little", signed=True)
+
+
+def leave(machine, at, target):
+    """A jump at `at`, as a change for Image.set."""
+    if machine == "arm64":
+        return at, 5 << 26 | ((target - at) // 4 & 0x3FFFFFF)
+    return at + 1, (target - at - 5) % 2**32
+
+
+def moves(root, machine):
+    """Functions that outgrow their place leave jumps behind, one for each."""
+    project = Project(root / f"{machine}-moved", machine, LINKERS["bald"], True)
+    project.link()
+    project.compile("parts", PARTS.replace("return x + 0x1234;", "for (int i = 0; i < x; i++) log ^= log * 3 + i; return x + 0x1234;"))
+    before = project.patches
+    project.link()
+    image = Image(project.work / "app.exe")
+    found = list(jumps(image, machine))
+    if project.patches == before or len(found) < 3:
+        ERRORS.append(f"{machine}-moved: {len(found)} jumps in {project.patches - before} patches")
+        return "no functions were moved"
+    (a, one), (b, two) = found[:2]
+    text, start, *_ = image.sections[".text"]
+    pointers = {image.number(image.optional + (24 if image.wide else 28), image.word) + p - start + text: p for p, _ in found}
+    # The table in main.obj has the addresses of two of them.
+    _, offset, size, _ = image.sections[".rdata"]
+    held = next(p for p in range(offset, offset + size, image.word) if image.number(p, image.word) in pointers)
+    old = pointers[image.number(held, image.word)]
+    count = refuse(project, "app.exe", project.exe, [
+        ("two exchanged jumps", image.set(leave(machine, a, two), leave(machine, b, one))),
+        ("a jump into a function", image.set(leave(machine, a, one + 4))),
+        ("a pointer that differs from the others", image.set((held, image.number(held) + dict(found)[old] - old))),
+    ])
+    return f"{machine}-moved: {len(found)} functions left jumps, {count} changes rejected"
+
+
+def tables(root):
+    """Patches leave a table of a program's own with room in between and libraries in an older order."""
+    work = root / "tables"
+    work.mkdir()
+    entry = '#pragma section(".list", read)\n__declspec(allocate(".list")) const int in_%s = %d;\n'
+    sources = {"one": entry % ("one", 1) + "int one(void) { return 1; }", "two": entry % ("two", 2) + "int two(void) { return 2; }",
+               "main": entry % ("main", 3) + "int one(void), two(void); const int *volatile list; int start(void) { list = &in_main; return one() + two(); }"}
+    for name, source in sources.items():
+        (work / f"{name}.c").write_text(source)
+        run(CLANG, "--target=x86_64-pc-windows-msvc", "-O1", "-ffreestanding", "-c", f"{name}.c", "-o", f"{name}.obj", where=work)
+    run("llvm-ar", "rcs", "both.lib", "one.obj", "two.obj", where=work)
+    args = ["/nodefaultlib", "/opt:noref,noicf", "/entry:start", "/subsystem:console", "/out:app.exe", "main.obj", "both.lib"]
+    run(LINKERS["lld"], *args, where=work)
+    image = Image(work / "app.exe")
+    _, at, _, header = image.sections[".list"]
+    words = lambda *values: image.set((header + 8, 4 * len(values)), (at, b"".join(v.to_bytes(4, "little") for v in values)))
+    # What is in the table, and whether a full link and an incremental link may leave it.
+    expect(work, "the program with a table", True, "app.exe", args)
+    cases = [((3, 2, 1), False, True), ((3, 0, 1, 2), False, True), ((3, 0, 2, 0, 0, 1), False, True),
+             ((1, 3, 2), False, False), ((3, 7, 1, 2), False, False), ((3, 1), False, False), ((3, 1, 1), False, False)]
+    for values, full, patched in cases:
+        (work / "table.exe").write_bytes(words(*values))
+        expect(work, f"the table {values}", full, "table.exe", args)
+        expect(work, f"the table {values} of an incremental link", patched, "table.exe", ["/incremental", *args])
+    return f"tables: {len(cases)} tables checked for full and incremental links"
+
+
+def main():
+    os.environ["PATH"] += f"{os.pathsep}{arm64_windows.llvm_mingw()}"
+    needed = [CLANG, "llvm-ar", *(f"{clang}-w64-mingw32-windres" for clang in MACHINES.values())]
+    if missing := [t for t in needed if not shutil.which(t)] + [str(p) for p in (REPLAY, RUNTIME, *LINKERS.values()) if not p.exists()]:
+        sys.exit(f"missing tools: {', '.join(missing)}")
+    with tempfile.TemporaryDirectory(prefix="pe-link-meaning-") as temporary, ThreadPoolExecutor(3) as pool:
+        root = Path(os.environ.get("KEEP") or temporary)
+        jobs = [pool.submit(damages, root, m, linker) for m in MACHINES for linker in LINKERS]
+        jobs += [pool.submit(edits, root, m, linker, i) for m in MACHINES for linker, i in (("lld", False), ("bald", False), ("bald", True))]
+        jobs += [pool.submit(moves, root, m) for m in MACHINES]
+        jobs.append(pool.submit(tables, root))
+        for job in jobs:
+            print(job.result(), flush=True)
+    if ERRORS:
+        sys.exit("\n".join(ERRORS))
+
+
+if __name__ == "__main__":
+    main()

@@ -150,6 +150,30 @@ fn excluded_sections_follow_link_order_and_retained_relocations() {
     }
 }
 
+/// `--icf` over mergeable data and links of 8,192 sections classify sections
+/// before --gc-sections has dropped any, and refused a dead section whose
+/// SHF_LINK_ORDER target is excluded.
+#[test]
+fn early_classification_accepts_collected_metadata_of_excluded_sections() {
+    let Some(t) = setup() else { return };
+    let (reference, bald) = pairs(&t)[1].clone();
+    for live in [false, true] {
+        let obj = t.obj(
+            "exclude-early",
+            &format!(
+                ".text\n.globl _start\n_start:ret\n.quad text{}\n\
+                 .section .rodata.str1.1,\"aMS\",@progbits,1\ntext:.string \"text\"\n\
+                 .section .omit,\"ae\",@progbits\n.quad 17\n\
+                 .section .linked,\"ao\",@progbits,.omit\nlinked:.quad 23\n",
+                if live { "\n.quad linked" } else { "" }
+            ),
+        );
+        let args = ["--gc-sections", "--icf=all", &obj];
+        let results = [&reference, &bald].map(|linker| kept(&t, linker, &args));
+        assert_eq!(results, if live { [None, None] } else { [const { Some(BTreeSet::new()) }; 2] }, "live {live}");
+    }
+}
+
 #[test]
 fn excluded_debug_sections_follow_strip_options_through_partial_links() {
     let Some(t) = setup() else { return };

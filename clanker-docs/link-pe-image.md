@@ -56,7 +56,7 @@ It accepts what linkers should write, which is less than what Windows loads.
 - Delayed slots must be writable, point to code and be rebased.
 
 It cannot tell that a well-formed value is the wrong one, such as an entry point in
-the middle of a function. That needs the inputs.
+the middle of a function. That needs the inputs, which [another checker](pe-link-meaning.md) reads.
 
 ## Tests
 

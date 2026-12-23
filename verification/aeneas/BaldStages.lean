@@ -1,0 +1,254 @@
+import BaldStageOutput
+
+/-! The stages of a static x86-64 link as functions, the claim that each
+stream of the roadmap has to prove, and the whole link. A claim starts
+from what earlier stages have established.
+
+The records show only what the claims are about. A Rust stage passes on
+more, for example the write plan for merged strings. The function of a later
+stage can compute that again from the inputs, so each claim also says that
+its inputs are the results of the earlier functions. -/
+namespace BaldStage
+open bald_output_apply_types LinkObjects LinkPlan LinkReference
+open CoreLink (Files)
+open LinkResolve hiding Demand
+abbrev Linker := LinkReference.Equivalence.Linker
+abbrev Asks := LinkReference.Equivalence.Asks
+variable {σ : Type} [Foreign σ]
+
+/-- What the first stages find out about the inputs. -/
+structure Program (σ : Type) [Foreign σ] where
+  settings : Settings
+  files : List (Parsed σ)
+  binding : Binding σ
+  live : Nat → Nat → Bool
+
+/-- One function for each part of Bald's work. A result of none is an error. -/
+structure Stages (σ : Type) [Foreign σ] where
+  arguments : Files → List String → Option (Settings × List (Sequence.Tree Given))
+  extract : Files → Settings → List (Sequence.Tree Given) → Option (List ByteArray)
+  parse : ByteArray → Option (Parsed σ)
+  bind : Settings → List (Parsed σ) → Option (Binding σ)
+  live : Settings → List (Parsed σ) → Binding σ → Option (Nat → Nat → Bool)
+  /-- The number of table entries, such as GOT slots, that relocations need. -/
+  scan : Program σ → Option Nat
+  /-- The sizes of the rewritten unwind sections. -/
+  unwind : Program σ → Option (List Nat)
+  arrange : Program σ → Nat → List Nat → Option Sections
+  assign : Program σ → Sections → Option Addresses
+  /-- The size of the file. -/
+  extent : Program σ → Sections → Addresses → Option Nat
+  apply : Program σ → Sections → Addresses → ByteArray → Option ByteArray
+  rewrite : Program σ → Sections → Addresses → ByteArray → Option ByteArray
+  headers : Program σ → Sections → Addresses → ByteArray → Option ByteArray
+  /-- Fill in the build ID. -/
+  identify : Settings → ByteArray → Option ByteArray
+
+def zeros (n : Nat) : ByteArray := ⟨Array.replicate n 0⟩
+
+def Stages.inputs (s : Stages σ) (files : Files) (args : List String) : Option (Program σ) := do
+  let (x,xs) ← s.arguments files args
+  let raw ← s.extract files x xs
+  let us ← raw.mapM s.parse
+  let b ← s.bind x us
+  let live ← s.live x us b
+  return ⟨x,us,b,live⟩
+
+def Stages.write (s : Stages σ) (p : Program σ) (o : Sections) (a : Addresses) : Option ByteArray := do
+  let image ← s.apply p o a (zeros (← s.extent p o a))
+  s.identify p.settings (← s.headers p o a (← s.rewrite p o a image))
+
+/-- The link that the stages make together. -/
+def Stages.link (s : Stages σ) : Linker := fun files args => do
+  let p ← s.inputs files args
+  let n ← s.scan p
+  let o ← s.arrange p n (← s.unwind p)
+  s.write p o (← s.assign p o)
+
+/-! ## The claims -/
+
+/-- The reference links this. -/
+def Linked (files : Files) (args : List String) : Prop := (LinkReference.Equivalence.reference files args).isSome
+
+/-- The reference can read the inputs. It also checks this before it
+defines names of its own, so nothing is claimed about other inputs. -/
+def Readable (d : Demand) : Prop := ∃ i ps, Decoded d d.request.options i ps
+
+/-- Bald has the same files as the reference. The names of the linker
+itself are not known yet. -/
+def Extracted (d : Demand) (x : Settings) (raw : List ByteArray) (m : Match) : Prop :=
+  ∀ i ps, Decoded d d.request.options i ps → SameFiles x d raw m i
+
+def SameReading (us : List (Parsed σ)) (raw : List ByteArray) : Prop :=
+  List.Forall₂ (fun u b => ∀ f, Relr.Elf.Objects.readInfoAs 8 1 b = .ok f → Reads u b f) us raw
+
+/-- Everything that stages 79 to 82 and 90 say about one link. -/
+structure Understood (s : Stages σ) (files : Files) (args : List String) (d : Demand)
+    (xs : List (Sequence.Tree Given)) (raw : List ByteArray) (m : Match) (p : Program σ) : Prop where
+  asks : Asks files args d
+  readable : Readable d
+  ran : s.inputs files args = some p
+  arguments : Arguments files args p.settings xs
+  extracted : Extracted d p.settings raw m
+  read : SameReading p.files raw
+  bound : ∀ opt i ps, Offers d p.binding.Own opt → Decoded d opt i ps →
+    SameFiles p.settings d raw m i ∧ Bound d raw p.files m p.binding opt i ps
+  live : ∀ opt i ps, Offers d p.binding.Own opt → Decoded d opt i ps → Live d p.binding.Own opt m p.live i ps
+
+/-- Stage 90, and that Bald knows every option that the reference knows. -/
+structure ArgumentsClaim (s : Stages σ) : Prop where
+  sound : ∀ files args d x xs, Asks files args d → s.arguments files args = some (x,xs) →
+    Arguments files args x xs
+  complete : ∀ files args d, Asks files args d → Linked files args → (s.arguments files args).isSome
+
+/-- Stage 80. -/
+structure ExtractClaim (s : Stages σ) : Prop where
+  sound : ∀ files args d x xs raw, Asks files args d → s.arguments files args = some (x,xs) →
+    Arguments files args x xs → s.extract files x xs = some raw → ∃ m, Extracted d x raw m
+  complete : ∀ files args d x xs, Asks files args d → s.arguments files args = some (x,xs) →
+    Arguments files args x xs → Linked files args → (s.extract files x xs).isSome
+
+/-- Stage 79. -/
+structure ParseClaim (s : Stages σ) : Prop where
+  sound : ∀ b u f, s.parse b = some u → Relr.Elf.Objects.readInfoAs 8 1 b = .ok f → Reads u b f
+  complete : ∀ files args d x xs raw, Asks files args d → Arguments files args x xs →
+    s.extract files x xs = some raw → Linked files args → ∀ b ∈ raw, (s.parse b).isSome
+
+/-- The first three stages have run. -/
+def Read (s : Stages σ) (files : Files) (args : List String) (x : Settings) (raw : List ByteArray)
+    (us : List (Parsed σ)) : Prop :=
+  ∃ xs, s.arguments files args = some (x,xs) ∧ s.extract files x xs = some raw ∧ raw.mapM s.parse = some us
+
+/-- Stage 81. If every choice of names leaves two definitions of one name,
+Bald refuses the link, because its own choice is one of them. -/
+structure BindClaim (s : Stages σ) : Prop where
+  sound : ∀ files args d x xs raw m us b, Asks files args d → Readable d → Read s files args x raw us → Arguments files args x xs →
+    Extracted d x raw m → SameReading us raw → s.bind x us = some b →
+    ∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps → SameFiles x d raw m i ∧ Bound d raw us m b opt i ps
+  refuses : ∀ files args d x xs raw m us b, Asks files args d → Readable d → Read s files args x raw us → Arguments files args x xs →
+    Extracted d x raw m → SameReading us raw → s.bind x us = some b →
+      ∃ opt i ps, Supplied d b.Own opt ∧ Decoded d opt i ps ∧ ¬Broken.Twice i ps
+  complete : ∀ files args d x xs raw m us, Asks files args d → Readable d → Read s files args x raw us → Arguments files args x xs →
+    Extracted d x raw m → SameReading us raw → Linked files args → (s.bind x us).isSome
+
+/-- Stage 82. -/
+structure LiveClaim (s : Stages σ) : Prop where
+  sound : ∀ files args d x xs raw m us b live, Asks files args d → Readable d → Read s files args x raw us → s.bind x us = some b → Arguments files args x xs →
+    Extracted d x raw m → SameReading us raw →
+    (∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps →
+      SameFiles x d raw m i ∧ Bound d raw us m b opt i ps) → s.live x us b = some live →
+    ∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps → Live d b.Own opt m live i ps
+  complete : ∀ files args d x xs raw m us b, Asks files args d → Readable d → Read s files args x raw us → s.bind x us = some b → Arguments files args x xs →
+    Extracted d x raw m → SameReading us raw →
+    (∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps →
+      SameFiles x d raw m i ∧ Bound d raw us m b opt i ps) → Linked files args → (s.live x us b).isSome
+
+/-- Stage 86. Bald refuses a link if live code uses a name without a definition. -/
+structure ScanClaim (s : Stages σ) : Prop where
+  sound : ∀ files args d xs raw m p n, Understood s files args d xs raw m p → s.scan p = some n →
+    ∀ t, Knows p.settings d raw p.files m p.binding p.live t → Scanned t
+  refuses : ∀ files args d xs raw m p n, Understood s files args d xs raw m p → s.scan p = some n →
+    ∀ opt i ps, Supplied d p.binding.Own opt → Decoded d opt i ps → ¬Broken.Missing d.request.gc opt i ps
+  complete : ∀ files args d xs raw m p, Understood s files args d xs raw m p →
+    Linked files args → (s.scan p).isSome
+
+/-- The plan for one target, up to addresses. -/
+structure Planned (d : Demand) (raw : List ByteArray) (m : Match) (p : Program σ) (sizes : List Nat)
+    (o : Sections) (t : Target) (g : Plan) : Prop where
+  knows : Knows p.settings d raw p.files m p.binding p.live t
+  scanned : Scanned t
+  arranged : Arranged d sizes o m p.binding t g
+  merged : Merged o m p.binding t g
+
+/-- Stages 83 and 84 work on one table of sections. Stage 83 settles
+which parts the file stores and where the whole parts go. Stage 84 then
+divides mergeable sections, without a change to the whole parts. -/
+structure ArrangeClaim (s : Stages σ) : Prop where
+  whole : ∀ files args d xs raw m p n sizes o, Understood s files args d xs raw m p →
+    Linked files args → s.scan p = some n → s.unwind p = some sizes → s.arrange p n sizes = some o →
+    ∀ t, Knows p.settings d raw p.files m p.binding p.live t → Scanned t →
+      ∃ (stored joined : List Nat) (place : Nat → Nat × Nat), ∀ g : Plan, g.stored = stored →
+        (∀ id, ¬g.divided id → g.place id = place id ∧ (id ∈ g.joined ↔ id ∈ joined)) → Merged o m p.binding t g →
+          Arranged d sizes o m p.binding t g
+  entries : ∀ files args d xs raw m p n sizes o, Understood s files args d xs raw m p →
+    Linked files args → s.scan p = some n → s.unwind p = some sizes → s.arrange p n sizes = some o →
+    ∀ t, Knows p.settings d raw p.files m p.binding p.live t → Scanned t →
+      ∀ (stored joined : List Nat) (place : Nat → Nat × Nat), ∃ g : Plan, g.stored = stored ∧
+        (∀ id, ¬g.divided id → g.place id = place id ∧ (id ∈ g.joined ↔ id ∈ joined)) ∧ Merged o m p.binding t g
+  complete : ∀ files args d xs raw m p n sizes, Understood s files args d xs raw m p →
+    Linked files args → s.scan p = some n → s.unwind p = some sizes →
+    (s.arrange p n sizes).isSome ∨ Equivalence.Unmergeable d
+
+/-- Stage 85. The addresses decide the values of names such as _end, and
+these select one of the targets. -/
+structure AssignClaim (s : Stages σ) : Prop where
+  sound : ∀ files args d xs raw m p n sizes o a, Understood s files args d xs raw m p →
+    Linked files args → s.scan p = some n → s.unwind p = some sizes → s.arrange p n sizes = some o →
+    s.assign p o = some a →
+    ∃ t, Selects d t ∧ ∀ g, Planned d raw m p sizes o t g → Addressed d raw m o a t g
+  complete : ∀ files args d xs raw m p n sizes o, Understood s files args d xs raw m p →
+    Linked files args → s.scan p = some n → s.unwind p = some sizes → s.arrange p n sizes = some o →
+    (s.assign p o).isSome
+
+/-- What stages 87 to 89 start from. -/
+structure Placed (s : Stages σ) (files : Files) (args : List String) (d : Demand)
+    (xs : List (Sequence.Tree Given)) (raw : List ByteArray) (m : Match) (p : Program σ) (sizes : List Nat)
+    (o : Sections) (a : Addresses) (t : Target) (g : Plan) : Prop where
+  understood : Understood s files args d xs raw m p
+  linked : Linked files args
+  ran : ∃ n, s.scan p = some n ∧ s.unwind p = some sizes ∧ s.arrange p n sizes = some o ∧ s.assign p o = some a
+  planned : Planned d raw m p sizes o t g
+  addressed : Addressed d raw m o a t g
+
+/-- Stage 87. -/
+structure ApplyClaim (s : Stages σ) : Prop where
+  sound : ∀ files args d xs raw m p sizes o a t g old new,
+    Placed s files args d xs raw m p sizes o a t g → a.finish ≤ old.size →
+    s.apply p o a old = some new → Applied m o a t g old new
+  complete : ∀ files args d xs raw m p sizes o a t g old,
+    Placed s files args d xs raw m p sizes o a t g → a.finish ≤ old.size →
+    (s.apply p o a old).isSome ∨ OutOfReach a t g
+
+/-- Stage 88. -/
+structure UnwindClaim (s : Stages σ) : Prop where
+  sound : ∀ files args d xs raw m p sizes o a t g old new,
+    Placed s files args d xs raw m p sizes o a t g → a.finish ≤ old.size →
+    s.rewrite p o a old = some new → Unwound d o a t g old new
+  /-- Each record covers a function of the program. -/
+  covers : ∀ d x, Frames.Audit.prepare d.request = .ok x → d.mode = .runtime → ∀ files args, Asks files args d →
+    Linked files args → Frames.Audit.InCode x
+  sizes : ∀ files args d xs raw m p, Understood s files args d xs raw m p →
+    Linked files args → (s.unwind p).isSome
+  complete : ∀ files args d xs raw m p sizes o a t g old,
+    Placed s files args d xs raw m p sizes o a t g → a.finish ≤ old.size →
+    (s.rewrite p o a old).isSome
+
+/-- Stage 89. -/
+structure HeaderClaim (s : Stages σ) : Prop where
+  extent : ∀ files args d xs raw m p sizes o a t g,
+    Placed s files args d xs raw m p sizes o a t g → ∃ n, s.extent p o a = some n ∧ a.finish ≤ n
+  sound : ∀ files args d xs raw m p sizes o a t g n old new,
+    Placed s files args d xs raw m p sizes o a t g → s.extent p o a = some n → old.size = n →
+    s.headers p o a old = some new → Headed m o a t g old new
+  identified : ∀ files args d xs raw m p sizes o a t g old own new,
+    Placed s files args d xs raw m p sizes o a t g → Headed m o a t g old own →
+    s.identify p.settings own = some new → LinkFinish.Extends own new
+  complete : ∀ files args d xs raw m p sizes o a t g n old,
+    Placed s files args d xs raw m p sizes o a t g → s.extent p o a = some n → old.size = n →
+    ∃ own new, s.headers p o a old = some own ∧ s.identify p.settings own = some new
+
+/-- Every stream has proved its claim. -/
+structure Correct (s : Stages σ) : Prop where
+  arguments : ArgumentsClaim s
+  extract : ExtractClaim s
+  parse : ParseClaim s
+  bind : BindClaim s
+  live : LiveClaim s
+  scan : ScanClaim s
+  arrange : ArrangeClaim s
+  assign : AssignClaim s
+  apply : ApplyClaim s
+  unwind : UnwindClaim s
+  headers : HeaderClaim s
+
+end BaldStage

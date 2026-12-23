@@ -4,11 +4,12 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "11.0.0"
+version = "12.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-wasm-reloc-field.workspace = true
 bald-wasm-object.workspace = true
 bald-wasm-binary.workspace = true
 anyhow.workspace = true

@@ -10,14 +10,16 @@ import argparse
 import binascii
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+import itertools
 import os
 from pathlib import Path
+import random
 import shutil
 import struct
 import subprocess
 import tempfile
 
-from link_reference_tools import require, run
+from link_reference_tools import driver_arguments, require, run
 from system_link import Bench, CXX, SORT, START, WORK, compile_all
 
 ENTRY = """
@@ -597,6 +599,472 @@ def split_units(check, where, clang):
     check("app", argv, *pins, unsupported="changed input", cwd=where)
 
 
+STACK = '.section .note.GNU-stack,"",@progbits\n'
+FIRST = """
+.text
+.globl _start
+.type _start,@function
+_start:
+.cfi_startproc
+  call helper
+  add local(%rip),%eax
+  add extra(%rip),%eax
+  mov %eax,%edi
+  mov $60,%eax
+  syscall
+.cfi_endproc
+.size _start,.-_start
+.weak chosen
+chosen: ret
+.data
+.globl source
+source: .quad helper+1
+.local local
+.type local,@object
+local: .long 7
+.size local,.-local
+.section .rodata,"a",@progbits
+.byte 5
+.bss
+.local shadow
+shadow: .zero 8
+.section .text.pick,"axG",@progbits,pick,comdat
+.weak pick
+.type pick,@function
+pick: ret
+.size pick,.-pick
+.globl only_a
+only_a: ret
+"""+STACK
+SECOND = """
+.text
+.p2align 3
+.globl helper,helper_copy,chosen
+.type helper,@function
+helper_copy:
+helper:
+.cfi_startproc
+  mov local(%rip),%eax
+  ret
+.cfi_endproc
+.size helper,.-helper
+chosen: nop; ret
+.data
+.p2align 3
+.quad .text+1
+.local local
+.type local,@object
+local: .long 9
+.size local,.-local
+.section .rodata,"a",@progbits
+.p2align 3
+.quad local+2
+.bss
+.p2align 4
+.local shadow
+shadow: .zero 8
+.section .text.pick,"axG",@progbits,pick,comdat
+.weak pick
+.type pick,@function
+pick: ret
+.size pick,.-pick
+.globl only_b
+only_b: ret
+"""+STACK
+
+
+def records(data, name):
+    """The position, offset, kind, symbol and addend of each relocation of a section."""
+    start, stop = span(data, name)
+    return [(p, *struct.unpack_from("<QIIq", data, p)) for p in range(start, stop, 24)]
+
+
+def symbols(data, name):
+    """The numbers of the symbols with this name."""
+    start, stop = span(data, ".symtab")
+    names, _ = span(data, ".strtab")
+    ats = [names+struct.unpack_from("<I", data, p)[0] for p in range(start, stop, 24)]
+    return [i for i, at in enumerate(ats) if data[at:data.index(0, at)] == name.encode()]
+
+
+def objects(check, where):
+    """What `-r` writes, and changes that a final link would carry on without a word."""
+    a, b = assembled(where, "a", FIRST), assembled(where, "b", SECOND)
+    argv = ["-r", a, b]
+    (where/"bin").mkdir()
+    lld = where/"bin/ld.lld"
+    lld.symlink_to(Path(check.bench.linkers["bald"]).resolve())
+    for turn, who in enumerate(("gnu", "lld", "bald", "bald as lld")):
+        style = check.style(who)
+        flavor = ["--flavor=ld.lld"] if who == "bald as lld" else []
+
+        def join(*inputs):
+            tool = [str(lld), "--no-incremental", "--no-fork"] if flavor else \
+                [check.bench.linkers[who]]+["--no-incremental", "--no-fork"]*(who == "bald")
+            run(*tool, *inputs, "-o", str(where/"joined.o"))
+            return (where/"joined.o").read_bytes()
+
+        def bad(data, wrong, inputs=argv):
+            check.damaged(data, [*flavor, *inputs], style, wrong=wrong)
+
+        def good(data, inputs=argv):
+            (where/"same.o").write_bytes(data)
+            check(where/"same.o", [*flavor, *inputs], style)
+
+        data = join(*argv)
+        good(data)
+        # Neither the numbers of symbols nor the order of records has a meaning.
+        text = records(data, ".rela.text")
+        changed = bytearray(data)
+        changed[text[0][0]:text[0][0]+24], changed[text[1][0]:text[1][0]+24] = \
+            data[text[1][0]:text[1][0]+24], data[text[0][0]:text[0][0]+24]
+        good(bytes(changed))
+        one, two = symbols(data, "helper")[0], symbols(data, "source")[0]
+        table = span(data, ".symtab")[0]
+        changed = bytearray(data)
+        changed[table+24*one:table+24*one+24], changed[table+24*two:table+24*two+24] = \
+            data[table+24*two:table+24*two+24], data[table+24*one:table+24*one+24]
+        for r in rows(data):
+            for p, _, _, sym, _ in records(data, r[0]) if r[1] == 4 else ():
+                struct.pack_into("<I", changed, p+12, {one: two, two: one}.get(sym, sym))
+        good(bytes(changed))
+        # A record with the addend of its input, at another place, of another type, twice or missing.
+        for name in (".rela.rodata", ".rela.data", ".rela.text", ".rela.eh_frame"):
+            wrong = "unwind records" if "frame" in name else "relocations"
+            for p, offset, kind, sym, addend in records(data, name):
+                bad(written(data, p+16, "<q", addend-16), wrong)
+                bad(written(data, p, "<Q", offset+1), wrong)
+                bad(written(data, p+8, "<I", kind ^ 3), wrong)
+        bad(data[:text[0][0]]+data[text[1][0]:text[1][0]+24]+data[text[0][0]+24:], "relocations")
+        bad(written(data, section(data, ".rela.text")[10]+32, "<Q", 24*len(text)-24), "")
+        # Two names of one address, two locals of one name, and the names' values.
+        call = next(r for r in text if r[3] in symbols(data, "helper"))
+        bad(written(data, call[0]+12, "<I", symbols(data, "helper_copy")[0]), "relocations")
+        for name in ("helper", "chosen", "source", "local", "shadow"):
+            for n in symbols(data, name):
+                value, = struct.unpack_from("<Q", data, table+24*n+8)
+                bad(written(data, table+24*n+8, "<Q", value+1), "")
+        # The weak definition of the first input.
+        bad(written(data, table+24*symbols(data, "chosen")[0]+8, "<Q", symbol((where/"a.o").read_bytes(), "chosen")[0]), "symbol table")
+        # Bytes of code and data, and what is between two inputs.
+        at, _ = span(data, ".text")
+        bad(flipped(data, at+1), "section contents")
+        size = section((where/"a.o").read_bytes(), ".text")[5]
+        require(size % 8, "no padding")
+        bad(flipped(data, at+size), "section contents")
+        bad(flipped(data, span(data, ".rodata")[0]+1), "section contents")
+        bad(written(data, section(data, ".note.GNU-stack")[10]+8, "<Q", 4), "stack note")
+        # Groups: only one copy, with its name and its members.
+        group = span(data, ".group")[0]
+        bad(written(data, group+4, "<I", 0), "")
+        bad(written(data, group, "<I", 0), "section groups")
+        bad(written(data, section(data, ".group")[10]+44, "<I", one), "")
+        lost = symbols(data, "only_b")
+        # GNU ld forgets a name of a dropped copy, and LLD keeps it without a definition.
+        require(who not in ("gnu", "lld") or len(lost) == (who == "lld"), lost)
+        for n in lost:
+            winner, = struct.unpack_from("<H", data, table+24*symbols(data, "pick")[0]+6)
+            bad(written(data, table+24*n+6, "<H", winner), "symbol table")
+        # Bytes everywhere. The alignments 0 and 1 mean the same, and so do all
+        # places of an empty section. A section symbol can have its section's name.
+        spare = {p for p in range(table, span(data, ".symtab")[1]) if (p-table) % 24 < 4 and data[p-(p-table) % 24+4] == 3}
+        for r in rows(data):
+            spare.update((r[10]+48,) if r[8] < 2 else ())
+            spare.update(range(r[10]+24, r[10]+32) if r[1] == 8 or r[5] == 0 else ())
+        places = [p for p in range(turn, len(data), 5) if p not in spare]
+
+        def changed_byte(p):
+            path = where/f"byte{p}"
+            path.write_bytes(flipped(data, p))
+            try:
+                check(path, [*flavor, *argv], style, wrong="")
+            except AssertionError as e:
+                return p, e.args[0][1][:3]
+            finally:
+                path.unlink()
+
+        with ThreadPoolExecutor(os.cpu_count()) as pool:
+            missed = [m for m in pool.map(changed_byte, places) if m]
+        require(not missed, (who, missed))
+        # An archive in front of its user, and a member that changed after the link.
+        library = where/"lib.a"
+        library.unlink(missing_ok=True)
+        run("ar", "crs", str(library), b)
+        early, late = ["-r", str(library), a], ["-r", a, str(library)]
+        data = join(*early)
+        good(data, early)
+        other = join(*late)
+        good(other, late)
+        alone = join("-r", a)
+        bad(other if "lld" not in who else alone, "", early)
+        bad(alone, "", late)
+        old = Path(b).read_bytes()
+        Path(b).write_bytes(flipped(old, span(old, ".data")[0]+8))
+        library.unlink()
+        run("ar", "crs", str(library), b)
+        bad(other, "section contents", late)
+        Path(b).write_bytes(old)
+        for flag in ("--gc-sections", "--strip-all", "--icf=all", "--shared", "--build-id=sha1", "-Map=map"):
+            (where/"same.o").write_bytes(other)
+            check(where/"same.o", [*flavor, "-r", flag, a, b], style, unsupported="")
+        # Without a stack note, GNU ld asks for an executable stack.
+        plain = assembled(where, "plain", ".text\nret\n")
+        both = ["-r", a, plain, b]
+        data = join(*both)
+        good(data, both)
+        marks = [r for r in rows(data) if r[0] == ".note.GNU-stack"]
+        if "lld" in who:
+            bad(written(data, marks[0][10]+8, "<Q", 4), "stack note", both)
+
+
+def orders(check, where):
+    """Which archive members `-r` combines, and in what order, for random references."""
+    (where/"bin").mkdir()
+    for name in ("ld.bfd", "ld.lld"):
+        (where/"bin"/name).symlink_to(Path(check.bench.linkers["bald"]).resolve())
+
+    def project(seed):
+        r = random.Random(seed)
+        here = where/str(seed)
+        here.mkdir()
+        count = r.randint(3, 7)
+        names = [f"s{i}" for i in range(r.randint(3, 8))]
+        for i in range(count):
+            defined = [n for n in names if r.random() < .25]
+            source = ".text\n"
+            for n in defined:
+                source += f"{r.choice(['.globl', '.globl', '.weak'])} {n}\n{n}: .byte {i}\n"
+            for n in names:
+                if n not in defined and r.random() < .35:
+                    source += f"{r.choice(['.globl', '.globl', '.weak'])} {n}\n.quad {n}\n"
+            assembled(here, i, source+f".byte {i+100}\n"+STACK)
+        rest, inputs = list(range(count)), []
+        r.shuffle(rest)
+        while rest:
+            if r.random() < .35:
+                inputs.append(f"{rest.pop()}.o")
+                continue
+            members = [f"{rest.pop()}.o" for _ in range(min(len(rest), r.randint(1, 3)))]
+            inputs.append(f"l{len(inputs)}.a")
+            subprocess.run(["ar", "crs", inputs[-1], *members], cwd=here, check=True)
+        if not any(i.endswith(".o") for i in inputs):
+            return 0
+        if r.random() < .2:
+            inputs = ["--start-group", *inputs, "--end-group"]
+        done = 0
+        for who in ("gnu", "lld", "ld.bfd", "ld.lld"):
+            tool = [str(where/"bin"/who), "--no-incremental", "--no-fork"] if who.startswith("ld") else [check.bench.linkers[who]]
+            p = subprocess.run([*tool, "-r", *inputs, "-o", "out"], cwd=here, capture_output=True)
+            # Two definitions of one name are an error.
+            if p.returncode == 0:
+                flavor = ["--flavor=ld.lld"] if who == "ld.lld" else []
+                check("out", [*flavor, "-r", *inputs], check.style(who), cwd=here)
+                done += 1
+        return done
+
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        require(sum(pool.map(project, range(60))) > 80, "few links")
+        # A C program with everything it needs from libc.a.
+        (where/"main.c").write_text('#include <stdio.h>\nint main(int n, char **v) {return printf("%d %s", n, *v);}')
+        run("gcc", "-g", "-c", str(where/"main.c"), "-o", str(where/"main.o"))
+        inputs = [str(where/"main.o"), *(run("gcc", f"-print-file-name={n}").strip() for n in ("crt1.o", "libc.a"))]
+
+        def program(who):
+            tool = [str(where/"bin"/who), "--no-incremental", "--no-fork"] if who.startswith("ld") else [check.bench.linkers[who]]
+            run(*tool, "-r", *inputs, "-o", str(where/f"{who}.o"))
+            check(where/f"{who}.o", [*(["--flavor=ld.lld"] if who == "ld.lld" else []), "-r", *inputs], check.style(who))
+
+        list(pool.map(program, ("gnu", "lld", "ld.bfd", "ld.lld")))
+
+
+LIBRARY = """
+__thread int open_ = 3; static __thread int own = 4; int data = 5; static int hidden = 6;
+extern int ext(int);
+int pub(int x) { return x+data+hidden+open_+own; }
+__attribute__((visibility("hidden"))) int hid(int x) { return pub(x)+ext(x); }
+int (*table[])(int) = {pub, hid, ext};
+int go(int x) { return hid(table[x](x)); }
+"""
+THROWS = """
+#include <cstdio>
+#include <map>
+#include <stdexcept>
+#include <string>
+static thread_local int own = 3;
+static int counter;
+__attribute__((noinline)) static int choose(int x) {
+  switch (x) { case 0: return 3; case 1: return 7; case 2: return counter; case 3: return 9; case 4: return 11; default: return own; }
+}
+int main(int n, char **) {
+  std::map<std::string, int> m;
+  m["one"] = n;
+  try {
+    if (n > 5) throw std::runtime_error("bad");
+    printf("%d %d\\n", choose(n), m["one"]);
+  } catch (std::exception &e) { puts(e.what()); }
+}
+"""
+
+
+def numbered(data):
+    """The number of each global name in the symbol table."""
+    start, stop = span(data, ".symtab")
+    names, _ = span(data, ".strtab")
+    out = {}
+    for n, p in enumerate(range(start, stop, 24)):
+        name, info = struct.unpack_from("<IB", data, p)
+        if info >> 4:
+            out[data[names+name:data.index(0, names+name)].decode()] = n
+    return out
+
+
+RETAINED = """.text
+.globl _start,other
+.type _start,@function
+_start: .cfi_startproc
+ .cfi_personality 0x1b,judge
+ .cfi_lsda 0x1b,table
+ call one
+ call two
+ mov c@gottpoff(%rip),%rax
+ mov a@GOTPCREL(%rip),%rax
+ mov a@GOTPCREL(%rip),%ecx
+ mov text(%rip),%eax
+ ret
+ .cfi_endproc
+.size _start,.-_start
+other: ret
+.globl judge
+.type judge,@function
+judge: ret
+.macro fn name,target
+ .section .text.\\name,"ax"
+ .global \\name
+ .type \\name,@function
+ \\name: .cfi_startproc
+ mov \\target(%rip),%eax
+ ret
+ .cfi_endproc
+ .size \\name,.-\\name
+.endm
+fn one,a
+fn two,b
+fn unused,b
+.globl alias
+.set alias,one
+.data
+.globl a,b
+a: .long 4
+b: .long 4
+.quad one,alias,near+4,.rodata+1
+.local near
+near: .quad 7
+.section .tdata,"awT"
+.globl c
+c: .long 3
+.section .rodata,"a"
+.byte 5,6,7,8
+.section .rodata.str1.1,"aMS",@progbits,1
+text: .asciz "text"
+.section .gcc_except_table,"a"
+table: .long 1
+.section .debug_addr,"",@progbits
+.long 20
+.short 5
+.byte 8,0
+.quad _start,one
+"""+STACK
+RETAINED_MORE = """.section .text.more,"ax"
+.globl more
+more: .cfi_startproc
+ call one
+ .cfi_endproc
+.size more,.-more
+.data
+.local near
+near: .quad more,near+8,b+2
+"""+STACK
+
+
+def retained(check, where):
+    """The records of `--emit-relocs`. Every byte of them has a meaning."""
+    lld = where/"ld.lld"
+    lld.symlink_to(Path(check.bench.linkers["bald"]).resolve())
+    objects = [assembled(where, "first", RETAINED), assembled(where, "second", RETAINED_MORE)]
+    linkers = {**check.bench.linkers, "bald as lld": str(lld)}
+    names = "gnu", "lld", "bald", "bald as lld"
+    jobs = []
+    for who, mode in itertools.product(names, (["-static"], ["-pie", "--no-dynamic-linker"])):
+        out = where/f"{who}{mode[0]}"
+        argv = [*(["--flavor=ld.lld"] if who == "bald as lld" else []), *mode, "--no-gc-sections", "-e", "_start", "--emit-relocs", *objects]
+        own = ["--no-incremental", "--no-fork"] if who.startswith("bald") else []
+        run(linkers[who], *own, *[a for a in argv if not a.startswith("--flavor")], "-o", str(out))
+        check(out, argv, check.style(who))
+        data = out.read_bytes()
+        wrong = lambda what, bad, part, argv=argv, who=who, mode=mode[0]: jobs.append(((who, mode, *what), bad, argv, check.style(who), part))
+        tables = [r for r in rows(data) if r[1] == 4 and not r[2] & 2]
+        require(len(tables) >= 4 or who == "lld", (who, mode, tables))
+        kept = "retained relocations"
+        for row in tables:
+            start, size = row[4], row[5]
+            for at in range(start, start+size, 24):
+                if struct.unpack_from("<I", data, at+8)[0] == 0:
+                    continue
+                # The first and last byte of each field.
+                for i in (0, 7, 8, 11, 12, 15, 16, 23):
+                    wrong((row[0], (at-start)//24, i), flipped(data, at+i), kept)
+                # A repeated record hides a missing one.
+                if size > 24:
+                    other = start+(at-start+24) % size
+                    if data[at:at+24] != data[other:other+24]:
+                        wrong((row[0], (at-start)//24, "repeated"), data[:at]+data[other:other+24]+data[at+24:], kept)
+        # Two names of one address, a name and its section, and names in debug information.
+        rank = numbered(data)
+        for table, old, new in ((".rela.data", "one", "alias"), (".rela.data", "alias", "one"), (".rela.debug_addr", "one", "alias"),
+                                (".rela.debug_addr", "_start", "other"), (".rela.text", "one", "alias"),
+                                (".rela.eh_frame", "judge", "other")):
+            at = [p for p in range(*span(data, table), 24) if struct.unpack_from("<I", data, p+12)[0] == rank[old]]
+            require(at, (who, table, old))
+            wrong((table, old, new), written(data, at[0]+12, "<I", rank[new]), kept)
+        # The bytes at a record's place.
+        for name, offset in ((".debug_addr", 8), (".data", 8)) if mode == ["-static"] else ((".debug_addr", 8),):
+            wrong((name, offset), flipped(data, span(data, name)[0]+offset), "")
+        # Nothing vouches for the dynamic records but the program.
+        plain = where/f"{out.name} plain"
+        run(linkers[who], *own, *[a for a in argv if a != "--emit-relocs" and not a.startswith("--flavor")], "-o", str(plain))
+        check(plain, argv, check.style(who), wrong=kept)
+        check(out, [a for a in argv if a != "--emit-relocs"], check.style(who), wrong=kept)
+        check(out, [*argv, "--strip-all"], check.style(who), unsupported="--emit-relocs")
+        check(out, [*argv, "--icf=all"], check.style(who), unsupported="folded functions")
+
+    def one(job):
+        what, bad, argv, style, part = job
+        try:
+            check.damaged(bad, argv, style, wrong=part)
+        except AssertionError as e:
+            return what, e.args[0][1][:3]
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        missed = [m for m in pool.map(one, jobs) if m]
+    require(not missed, missed)
+    (where/"library.c").write_text(LIBRARY)
+    (where/"program.cc").write_text(THROWS)
+    run("gcc", "-g", "-O1", "-fPIC", "-c", str(where/"library.c"), "-o", str(where/"library.o"))
+    run("g++", "-g", "-O1", "-ffunction-sections", "-c", str(where/"program.cc"), "-o", str(where/"program.o"))
+
+    def real(job):
+        who, flags = job
+        file = "library.o" if "-shared" in flags else "program.o"
+        out = where/f"{who}{''.join(flags)}"
+        argv = driver_arguments("g++", *flags, str(where/file), "-Wl,--emit-relocs,--build-id=none", "-o", str(out))
+        own = ["--no-incremental", "--no-fork"] if who.startswith("bald") else []
+        run(linkers[who], *own, *argv)
+        check(out, [*(["--flavor=ld.lld"] if who == "bald as lld" else []), *argv], check.style(who))
+        out.unlink()
+    modes = (["-shared"], ["-pie"], ["-static"], ["-static", "-Wl,--gc-sections"])
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        list(pool.map(real, itertools.product(names, modes)))
+
+
 def twins(check, where, clang):
     """Two local functions share a section and a line table, but not a name."""
     (where/"multi.c").write_text(MULTI)
@@ -665,7 +1133,7 @@ def main():
             "digests": digests, "identities": identities, "notes": notes,
             "gcc": lambda c, w: separate(c, w, "gcc"), "clang": lambda c, w: separate(c, w, clang), "tables": tables,
             "units": lambda c, w: split_units(c, w, clang), "twins": lambda c, w: twins(c, w, clang),
-            "packages": lambda c, w: packages(c, w, clang),
+            "packages": lambda c, w: packages(c, w, clang), "objects": objects, "orders": orders, "retained": retained,
         }
         # These two fill every processor by themselves.
         wide = {"scan": scan, "everything": lambda c, w: everything(c, w, clang)}

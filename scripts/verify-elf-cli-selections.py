@@ -660,10 +660,6 @@ def main():
     if args.linker:
         linker = args.linker.resolve(strict=True)
     else:
-        verify_policy_harnesses(("final_cli_entry_replaces_every_prior_source_and_preserves_empty_option_semantics",),
-                                ("an LLVM empty option clears a native script name", "GNU retains an explicit empty entry",
-                                 "a frontend may request an explicit empty entry", "a four-byte UTF-8 name reaches the handoff"),
-                                package="bald-args-common", extra_args=("-Z", "stubbing"))
         verify_policy_harnesses(("explicit_elf_entry_overrides_script_entry_and_script_defaults",
                                  "elf_script_entry_preserves_symbol_bytes",
                                  "an_augmenting_script_preserves_the_gnu_builtin_entry_when_no_script_replaces_it"),
@@ -680,9 +676,6 @@ def main():
             ("build_id_replacement", "build_id_hex_replacement", "build_id_uuid_replacement"),
             ("UUID descriptor selected", "entropy failure reported"), package="bald-args-build-id",
             extra_args=("-Z", "stubbing"))
-        verify_policy_harnesses(("gnu_relocatable_conflicts_identify_the_active_mode_and_preserve_state",),
-                                ("a superseded shared request precedes the conflict", "the active shared request conflicts"),
-                                package="bald-args-output-mode")
         verify_policy_harnesses(("elf_information_precedence_respects_option_ownership_in_every_output_mode",),
                                 ("help survives a later version in conflicting modes", "an entry named --help is data"),
                                 package="bald-args-parse-a", extra_args=("-Z", "stubbing"))
@@ -708,10 +701,6 @@ def main():
                                 ("mode == ParserDriver::Native && policy == ScriptSearch::AtExplicitScript",),
                                 package="bald-args-pe-gnu")
         verify_policy_harnesses(("lld_search_path_operand_role",), (), package="bald-driver-options")
-        verify_policy_harnesses(("first_existing_candidate_and_miss_prefix",),
-                                ("actual == Some(5) && exact",), package="bald-input-selection")
-        verify_policy_harnesses(("rooted_native_exact_library_keeps_each_search_directory",),
-                                ("actual == Some(b'b')",), package="bald-input-selection")
         verify_output_conflict_harnesses()
         verify_loader_string_harnesses()
         linker = build_linker("bald")

@@ -100,11 +100,6 @@
     "joined": false
   },
   {
-    "option": "-allow_sub_type_mismatches",
-    "arity": 0,
-    "joined": false
-  },
-  {
     "option": "-root_safe",
     "arity": 0,
     "joined": false

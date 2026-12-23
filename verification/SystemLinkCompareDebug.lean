@@ -4,6 +4,9 @@ import SystemLinkCompareDebugHeaders
 import SystemLinkCompareDebugId
 import SystemLinkCompareDebugMap
 import SystemLinkCompareDebugOrder
+import SystemLinkCompareDebugPartial
+import SystemLinkCompareDebugPick
+import SystemLinkCompareDebugRelocs
 import SystemLinkCompareDebugSplit
 import SystemLinkCompareDebugSymbols
 import SystemLinkCompareDebugUnits
@@ -19,6 +22,8 @@ structure Request where
   /-- `--linker=NAME` in front of the file. -/
   linker : Linker := .bald
   style : Option Style := none
+  /-- LLD 18 writes 8 bytes if the command names no style, and newer ones 20. -/
+  vague : Bool := false
   /-- The link map and the separate debug file that the command names. An
   empty name stands for that of the output, with `.dbg`. -/
   map : Option String := none
@@ -41,8 +46,8 @@ def Request.read (linker : Linker) (args : List String) : Check Request := do
     else if let some file := value "-Map" then r := {r with map := some file}
     else if plain == "-separate-debug-file" then r := {r with debug := some ""}
     else if let some file := value "-separate-debug-file" then r := {r with debug := some file}
-    else if plain == "-build-id" then r := {r with style := ← Style.read (if linker == .lld then "fast" else "sha1")}
-    else if let some style := value "-build-id" then r := {r with style := ← Style.read style}
+    else if plain == "-build-id" then r := {r with style := ← Style.read "sha1", vague := linker == .lld}
+    else if let some style := value "-build-id" then r := {r with style := ← Style.read style, vague := false}
     else if !["-M","-print-map","-no-fork","-no-incremental","-incremental"].contains plain then rest := rest.push arg
   if path then unsupported "-Map without a file"
   return {r with rest := rest.toList}
@@ -76,6 +81,23 @@ def plan (linker : Linker) (args : List String) : IO (Check Plan) := do
         (symbols.toList.filter fun s => s.sect != 0 && !s.isLocal && s.value == entry && entry != 0).map (·.name)⟩
   catch e => return .error (.unsupported (toString e))
 
+/-- The objects that `-r` combines, or none if the command writes a program. -/
+def partialInputs (linker : Linker) (args : List String) : IO (Check (Option (State × Array String × Array Object))) := do
+  try
+    -- GNU ld and LLD choose other archive members.
+    let state ← LinkReference.Command.interpret (match linker with
+      | .gnu => "--flavor=ld.bfd"::args
+      | .lld => "--flavor=ld.lld"::args
+      | .bald => args)
+    let job := state.job
+    if !job.finish.relocatable then return .ok none
+    let start := if job.explicitEntry then some job.options.start else none
+    let (files,name,_) ← job.members (some (Pick.pick (job.options.flavor == some .lld) start))
+    match files.mapM fun b => (LinkEdit.decode b).mapError fun e => s!"{name b}: {e}" with
+    | .error e => return .error (.unsupported e)
+    | .ok os => return .ok (some (state,(files.map name).toArray,os.toArray))
+  catch e => return .error (.unsupported (toString e))
+
 /-- What was checked. -/
 structure Report (c : Context) where
   sheet : Sheet c
@@ -83,6 +105,8 @@ structure Report (c : Context) where
   compared : Compared
   symbols : Nat
   notes : Nat
+  /-- The records of `--emit-relocs`, if there are any. -/
+  retained : Option Matched
 
 def Report.dwarf {c : Context} (r : Report c) : Dwarf :=
   Dwarf.of ((r.sheet.own.outputs.toList.zip r.sheet.data.toList).map fun (o,d) => (o.name,d)) ""
@@ -91,17 +115,23 @@ def check (linker : Linker) (f : File) (p : Plan) : Check (Σ c : Context, Repor
   let o := p.state.job.finish
   if o.icf.isSome then unsupported "folded functions"
   must (number f.bytes 18 2 == 62) "file" "expected x86-64"
-  let c := Context.make f p.units (← f.symbols) linker
+  let symbols ← f.symbols
+  let c := Context.make f p.units symbols linker
+  -- Bald as LLD puts archive members in an order of its own.
+  let c := if linker == .bald && p.state.job.options.flavor == some .lld then Context.make f (c.sorted c.named) symbols linker else c
   let sheet ← Sheet.make c (o.strip != .nothing) (← f.carried)
   let placed ← c.place (← c.described sheet c.named)
   let compared ← c.fields sheet placed.at_
   let symbols ← c.table placed.at_ p.symbols
     ⟨o.strip == .all,!(o.discard matches .all),o.discard matches .nothing⟩
+  let like := linker == .lld || p.state.job.options.flavor == some .lld
+  let kept ← if o.emitRelocs then some <$> c.retained sheet placed.at_ p.state.job.gc like else pure none
+  must (kept.isSome || !f.rows.any fun r => r.kind == 4 && !r.allocated) "retained relocations" "none were asked for"
   c.headers placed.at_
   must (f.kind == p.kind) "ELF header" "another type of file"
   must (p.entry.isEmpty || p.entry.any fun n => ((c.owners[n]?).bind fun (i,s) => c.moved placed.at_ i s).all (· == f.entry)) "ELF header" "another entry point"
   c.fieldsOfSymbols
-  return ⟨c,sheet,placed,compared,symbols,← c.carries placed.at_⟩
+  return ⟨c,sheet,placed,compared,symbols,← c.carries placed.at_,kept⟩
 
 /-- The files with the rest of split units: a name to look for, and its folder. -/
 def Dwarf.splits (d : Dwarf) : Check (List (String × String)) := do

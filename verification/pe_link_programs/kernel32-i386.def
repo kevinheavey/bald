@@ -3,8 +3,10 @@ EXPORTS
     ExitProcess@4
     GetCurrentProcess@0
     GetCurrentProcessId@0
+    GetProcAddress@8
     GetProcessId@4
     GetStdHandle@4
+    LoadLibraryA@4
     RaiseException@16
     VirtualProtect@16
     WriteFile@20

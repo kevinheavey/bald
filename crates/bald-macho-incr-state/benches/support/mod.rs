@@ -24,7 +24,7 @@ fn fixture(count: usize, width: usize, mode: &str) -> IncrState {
             } else {
                 (i % count) as u32
             }),
-            flags: if definition_mode { 0 } else { (i % 4) as u8 },
+            flags: if definition_mode { 0 } else { (i % 4) as u16 },
         })
         .collect();
     let imports = (0..if definition_mode { 0 } else { pool })

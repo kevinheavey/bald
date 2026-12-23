@@ -16,6 +16,8 @@ pub struct DynamicOutputOptions<'a> {
     pub symbolic: bool,
     pub ibt_plt: bool,
     pub pac_plt: bool,
+    /// `-Ttext`, `--section-start`: any distance may separate the sections.
+    pub sections_placed: bool,
     pub retpoline_plt: bool,
     /// DT_AARCH64_MEMTAG_MODE, HEAP and STACK values.
     pub memtag: Option<[bool; 3]>,

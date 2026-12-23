@@ -132,3 +132,54 @@ fn lld_222593_sections_of_one_phdr_keep_their_own_load_addresses() {
     let size = std::fs::metadata(&out).unwrap().len();
     assert!(size < 0x10_0000, "output is {size:#x} bytes");
 }
+
+/// A PT_LOAD maps all its sections at one offset: `AT>` in a declared one
+/// may not put a later section elsewhere, though its flags differ or one
+/// without an `AT>` lies between.
+#[test]
+fn sections_sent_to_one_load_region_keep_their_declared_segment_offset() {
+    let Some(c) = Case::new(&["llvm-mc", "llvm-readelf"]) else { return };
+    let source = "nop\n.section .rw,\"aw\"\n.space 100\n.section .ro,\"a\"\n.p2align 6\n.long 0x22222222\n\
+                  .section .last,\"aw\"\n.long 1\n";
+    let Some(object) = c.mc("riscv32", "a.s", source, &[]) else { return };
+    for (name, between) in [("flags", ""), ("reserved", ".rsv (NOLOAD) : { . += 16; } >RAM :ram")] {
+        let script = c.write(
+            "s.ld",
+            &format!(
+                "MEMORY {{ FLASH (rx) : ORIGIN = 0x20000000, LENGTH = 1M\n RAM (rwx) : ORIGIN = 0x80000000, LENGTH = 1M }}\n\
+                 PHDRS {{ flash PT_LOAD; ram PT_LOAD; }}\nSECTIONS {{\n .text : {{ *(.text) }} >FLASH :flash\n\
+                 .rwd : {{ *(.rw) }} >RAM AT>FLASH :ram\n {between}\n .rod : {{ *(.ro) }} >RAM AT>FLASH :ram\n\
+                 .end : {{ *(.last) }} >RAM AT>FLASH :ram\n\
+                 ASSERT(LOADADDR(.rod) - LOADADDR(.rwd) == ADDR(.rod) - ADDR(.rwd), \"rod\")\n\
+                 ASSERT(LOADADDR(.end) - LOADADDR(.rwd) == ADDR(.end) - ADDR(.rwd), \"end\")\n}}\n"
+            ),
+        );
+        let out = c.link_ok(name, &["-T", script.to_str().unwrap(), "-e", "0"], &[&object]);
+        let first = section(&out, ".rwd").unwrap();
+        for later in [".rod", ".end"] {
+            let later = section(&out, later).unwrap();
+            assert_eq!(later.offset - first.offset, later.addr - first.addr, "{name}");
+        }
+    }
+}
+
+/// RELRO data in two memory regions: a PT_GNU_RELRO over both would cover
+/// what nothing maps, and end past the file, which `llvm-objcopy` refuses.
+#[test]
+fn relro_stays_in_one_memory_region() {
+    let Some(c) = Case::new(&["llvm-mc", "llvm-readelf", "llvm-objcopy"]) else { return };
+    let source = "nop\n.section .init_array,\"aw\",@init_array\n.long 1\n.section .tdata,\"awT\",@progbits\n.long 2\n";
+    let Some(object) = c.mc("riscv32", "a.s", source, &[]) else { return };
+    let script = c.write(
+        "s.ld",
+        "MEMORY { FLASH (rx) : ORIGIN = 0x80000000, LENGTH = 1M\n RAM (rwx) : ORIGIN = 0x80400000, LENGTH = 1M }\n\
+         SECTIONS {\n .text : { *(.text) } >FLASH\n .init_array : { *(.init_array) } >FLASH\n\
+         .tdata : { *(.tdata) } >RAM AT>FLASH\n}\n",
+    );
+    let out = c.link_ok("out", &["-T", script.to_str().unwrap(), "-e", "0"], &[&object]);
+    let raw = out.with_extension("bin");
+    let copied =
+        std::process::Command::new("llvm-objcopy").args(["-O", "binary"]).arg(&out).arg(&raw).output().unwrap();
+    assert!(copied.status.success(), "{}", String::from_utf8_lossy(&copied.stderr));
+    assert_eq!(std::fs::read(&raw).unwrap(), [0x13, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0]);
+}

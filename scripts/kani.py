@@ -78,10 +78,8 @@ def mutation_groups(cases):
 # These short suites leave most of Kani's workers idle on their own.
 # Keep heavy suites and crates with custom verifier flags isolated.
 SHARED_RUN = {
-    "bald-args-output-mode",
     "bald-codeview-reindex", "bald-elf-replace-first",
     "bald-elf-replace-reloc-aarch64", "bald-elf-replace-reloc-riscv64", "bald-gc-edges",
-    "bald-input-cache-merge-scan",
     "bald-layout-bin-chunks", "bald-lld-lto-options",
     "bald-macho-chain-encoding",
     "bald-pe-lto-support", "bald-pe-write-types",
@@ -393,10 +391,6 @@ def main() -> int:
             except (ValueError, subprocess.CalledProcessError) as error:
                 print(error, file=sys.stderr)
                 rc = 1
-        elif args.parallel and crate == "bald-output-record-copy":
-            # Merge decoder checks peak near 2.2 GiB and the record
-            # queue harness alone needs more than 4 GiB.
-            rc = verify([*command, "--jobs", "2", "--output-format=terse"], ROOT, env, expected)
         else:
             rc = verify([*command, *flags], ROOT, env, expected)
         results.append((label, rc, time.monotonic() - start))

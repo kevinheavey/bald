@@ -53,13 +53,7 @@ impl I32Const {
     }
 
     fn write_leb(self, out: &mut Vec<u8>) {
-        let mut value = self.0;
-        // The last group has six value bits and a sign bit.
-        while !(-64..=63).contains(&value) {
-            out.push(value as u8 | 0x80);
-            value >>= 7;
-        }
-        out.push(value as u8 & 0x7f);
+        bald_binary_write::write_sleb128(out, i64::from(self.0));
     }
 }
 

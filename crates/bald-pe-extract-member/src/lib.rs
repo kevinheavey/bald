@@ -445,3 +445,37 @@ fn set_origin(
     }
     Ok(())
 }
+
+/// The command line's objects, then the last pass's members in load order.
+/// Only objects appear in `at`. Count the first stage in that same walk so
+/// imports contribute to neither the object order nor the stage boundary.
+pub fn selected_objects(
+    locations: &[Option<MemberKey>],
+    selection: &[(usize, u64)],
+    stage_one: usize,
+) -> (Vec<usize>, usize) {
+    let mut at = rustc_hash::FxHashMap::default();
+    for (index, loc) in locations.iter().enumerate() {
+        if let Some(loc) = loc {
+            at.insert(loc.location(), index);
+        }
+    }
+    let mut kept: Vec<_> = (0..locations.len()).filter(|&i| locations[i].is_none()).collect();
+    let (early, late) = selection.split_at(stage_one);
+    let position = |loc: &(usize, u64)| at.get(loc).copied();
+    kept.extend(early.iter().filter_map(position));
+    let boundary = kept.len();
+    kept.extend(late.iter().filter_map(position));
+    (kept, boundary)
+}
+
+#[test]
+fn selection_counts_only_objects_before_the_late_roots() {
+    let locations = [None, MemberKey::new((2, 8)), MemberKey::new((1, 0)), MemberKey::new((2, 16))];
+    // An import, the /START-LIB object, another import, then a late object.
+    // The old pass's member at (2, 16) is absent from the final selection.
+    let selection = [(3, 8), (1, 0), (3, 16), (2, 8)];
+    for (stage, count) in [1, 1, 2, 2, 3].into_iter().enumerate() {
+        assert_eq!(selected_objects(&locations, &selection, stage), (vec![0, 2, 1], count));
+    }
+}

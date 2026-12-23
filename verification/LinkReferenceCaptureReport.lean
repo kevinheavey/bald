@@ -34,7 +34,7 @@ def Verified.counts (v : Verified disk args b) : Counts :=
   let report := v.agreement.report
   let compared := report.contents.toList.map fun s => SystemLink.Compare.origin v.image s.atom
   let debug := link.files.toList.flatMap fun f => f.sections.toList.filter fun s => !s.alloc && s.name.startsWith ".debug"
-  { operands := v.plan.notes.files.length
+  { operands := v.notes.files.length
     selected := link.files.size+link.libraries.size
     fileBytes := b.size
     sections := report.sections.size

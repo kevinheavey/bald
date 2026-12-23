@@ -158,7 +158,9 @@ pub fn next_state(
             continue;
         };
         let spelled = String::from_utf8_lossy(mini.names.get(name)).into_owned();
-        let mut flags = state.global(&spelled).map_or(GlobalState::SEEN_OUTSIDE, |global| global.flags);
+        // What else supplies a name the state does not hold is not known.
+        let mut flags =
+            state.global(&spelled).map_or(GlobalState::SEEN_OUTSIDE | GlobalState::SUPPLIED, |global| global.flags);
         // Definition kinds are current facts, not persistent address proofs.
         flags &= !(GlobalState::WEAK | GlobalState::ABSOLUTE | GlobalState::COMMON | GlobalState::PRIVATE);
         if private.contains(&(obj.index(), name)) {
@@ -472,18 +474,14 @@ pub fn mini_refs(mini: &Mini, object: usize) -> (Vec<String>, Vec<String>, Vec<S
         (!mini.imports.objc_stub.contains_key(&name))
             .then(|| String::from_utf8_lossy(mini.names.get(name)).into_owned())
     });
+    let placed = |atom| mini.placements.get(bald_macho_ids::AtomId::from_indices_unchecked(object, atom)).is_some();
+    let name = |symbol| {
+        mini.names.get(mini.object_names.get(bald_macho_ids::InputSymbolId::from_indices_unchecked(object, symbol)))
+    };
     let mut dead = if mini.dead_strip {
-        bald_macho_incr_import_strength::dead_references(
-            &mini.objects[object],
-            &refs,
-            |atom| mini.placements.get(bald_macho_ids::AtomId::from_indices_unchecked(object, atom)).is_some(),
-            |symbol| {
-                mini.names
-                    .get(mini.object_names.get(bald_macho_ids::InputSymbolId::from_indices_unchecked(object, symbol)))
-            },
-        )
+        bald_macho_incr_import_strength::dead_references(&mini.objects[object], &refs, placed, name)
     } else {
-        Vec::new()
+        bald_macho_incr_import_strength::dropped_references(&mini.objects[object], &refs, placed, name)
     };
     let has_selectors = !selectors(mini, object).is_empty();
     if has_selectors {

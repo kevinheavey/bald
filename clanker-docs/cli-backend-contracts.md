@@ -451,7 +451,7 @@ Kani selects between the output names `result` and `-rpath` on the real native-w
 
 ```sh
 cargo kani --tests -Z stubbing -p bald-native-argv --harness native_transport_preserves_output_operand_boundaries
-python3 scripts/kani.py bald-input-format bald-input-selection
+python3 scripts/kani.py bald-input-format
 python3 scripts/verify-cli-auto-handoff.py --linker target/release/bald
 ```
 
@@ -965,7 +965,8 @@ On x86-64 Linux, three alternating Callgrind pairs compared production commit `3
 | Rejected executable with both options | +0.013% | −3.389% |
 
 ```sh
-python3 scripts/kani.py bald-args-output-mode bald-layout-dyn-strings
+scripts/check-crates-aeneas.py --format args ~/aeneas args-output-mode
+python3 scripts/kani.py bald-layout-dyn-strings
 python3 scripts/verify-elf-cli-selections.py --linker target/debug/bald
 ```
 
@@ -1167,7 +1168,7 @@ Across 22 optimized small-link fixtures, three alternating Callgrind pairs per f
 
 ```sh
 cargo kani --tests -p bald-args-pe --harness every_coff_entry_transition_preserves_the_winning_name_and_omission_rule
-cargo kani --tests -Z stubbing -p bald-args-common --harness a_gc_report_operand_selects_one_destination_and_preserves_the_named_path
+scripts/check-crates-aeneas.py --format args ~/aeneas args-common
 python3 scripts/verify-coff-entry-resolution.py --linker target/release/bald
 python3 scripts/verify-elf-gc-report.py --linker target/release/bald
 ```
@@ -1187,7 +1188,7 @@ The survey checks the exact set of files, a complete duration event in Chrome tr
 The resolved x86-64 argument structure stayed at 5,256 bytes with eight-byte alignment. On this target `SideOutput` and `PathBuf` both occupy 24 bytes. On 27 small links the previous and updated release binaries produced byte-identical images in three alternating Callgrind pairs per fixture. Median instructions changed by −0.0489% to −0.0006%. Default ELF tracing changed by −0.0062%, replacing a named trace by −0.0006%, default split debug by −0.0070%, named split debug by −0.0063%, and named Wasm tracing by −0.0083%. The builds used the same compiler with default features and release LTO disabled. These figures measure instructions from startup through a small link. Large-link elapsed time and total verification speedup remain unmeasured.
 
 ```sh
-cargo kani --tests -Z stubbing -p bald-args-common --harness trace_and_debug_requests_resolve_against_the_final_image_or_keep_the_named_path
+scripts/check-crates-aeneas.py --format args ~/aeneas args-common
 python3 scripts/verify-cli-side-outputs.py --linker target/release/bald --mold mold
 ```
 

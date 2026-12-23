@@ -86,7 +86,7 @@ synthesized glibc entry has none, including for the legacy ISA keys. -/
 theorem startupUsed {j : Job} {os : List LinkResolve.Object}
     (mergeRows : j.properties = merge os true) {k : Nat} (kind : k ∈ usedKinds) :
     j.properties.lookup k = none := by
-  have distinct : ∀ n ∈ usedKinds, n ≠ stackSize ∧ n ≠ noCopy ∧ n ≠ feature1 := by decide
+  have distinct : ∀ n ∈ usedKinds, n ≠ stackSize ∧ n ≠ noCopy ∧ n ∉ featureKinds := by decide
   obtain ⟨size,marker,feature⟩ := distinct k kind
   rw [mergeRows,merge,List.lookup_eq_none_iff]
   rintro ⟨key,v⟩ mem
@@ -104,7 +104,8 @@ theorem enabled {j : Job} {os : List LinkResolve.Object} {startup : Bool}
     j.ibt = true ↔ selected ≠ [] ∧
       ∀ o ∈ selected, (word feature1 o).testBit 0 = true := by
   unfold Job.ibt
-  rw [mergeRows,merge,mergedWord _ (by decide : feature1 ∈ kinds),feature]
+  rw [mergeRows,merge,mergedWord _ (by decide : feature1 ∈ kinds)]
+  exact feature _ 0 (by decide)
 
 theorem unmarked {j : Job} {os : List LinkResolve.Object}
     (mergeRows : j.properties = merge os true) : j.ibt = false := by

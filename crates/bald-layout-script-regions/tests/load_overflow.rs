@@ -27,7 +27,7 @@ fn explicit_load_regions_check_full_empty_and_alignment_skipped_ranges() {
             &outputs.secs[index],
             Some(&output),
             (None, Some(0)),
-            (false, true),
+            (false, true, false),
             (0, Lma::new(lma)),
         );
         assert_eq!(checks.finish(&regions, false).is_err(), fails, "length={length:#x}, lma={lma:#x}");

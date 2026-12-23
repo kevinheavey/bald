@@ -8872,6 +8872,88 @@ What the profiles say about the write of a debug link:
   `taskset`, the write still narrows itself to one CCD, so eight threads
   on `0-3,8-11` end up on four CPUs and look 80% slower.
 
+## Input shapes that grew quadratically (Ryzen 9 7950X3D, 2026-12-23)
+
+116 synthetic links, each one unusual shape (one object with 80,000
+sections, 4,000 version-script wildcards, 12,000 aliases of one copied
+symbol, and so on), at sizes N and 4N, against LLD and Mold and in GNU mode.
+Fastest of five, cache off. These searched a list per item:
+
+| Shape at 4N | Before (ms) | After (ms) |
+|---|---:|---:|
+| GNU mode, 20,000 `.gnu.warning.SYM` sections | 2,179 | 35 |
+| `--gc-sections` with `__start_`/`__stop_` of 12,000 sections | 652 | 19 |
+| 20,000 symbols under `--warn-unresolved-symbols` | 391 | 35 |
+| GNU mode, `--print-gc-sections`, 80,000 lines | 326 | 18 |
+| Version script, 4,000 `*suffix` patterns, 16,000 symbols | 224 | 11 |
+| Version script, 4,000 `prefix*` patterns, 16,000 symbols | 220 | 10 |
+| 12,000 `--wrap` options | 183 | 25 |
+| Copy relocations against 12,000 names of one address | 109 | 13 |
+| 8,000 undefined symbols | 66 | 10 |
+| Dynamic list, 4,000 `*suffix` patterns, 16,000 symbols | 53 | 10 |
+| 8,000 symbols a shared library leaves undefined | 37 | 9 |
+
+- `AnyPattern` (`bald-version-wildcards`) keeps `prefix*` and `*suffix`
+  patterns in ordered sets in which no entry starts with another, so one
+  search for the last entry not after the name answers for all of them.
+- A search for a name through many libraries hashes it once
+  (`bald_dynamic::first_definition`) instead of once per library. That one
+  shows on a README link: Blender release (41 libraries) -2.1%
+  [-3.4, -0.8] over 11 rounds. The other seven timed were level.
+- `--print-gc-sections` wrote each line to standard error by itself.
+
+Growth is still worse than linear, and left alone because no real
+link has the shape: ICF of call chains thousands deep (12,000: 2.0 s, LLD
+9 s, Mold 0.8 s), thousands of `--section-start` options (8,000: 0.4 s),
+and scripts with thousands of wildcard rules, memory regions or output
+sections that `ADDR` and `SIZEOF` name (8,000 of each: 0.3-0.7 s; LLD
+0.4-0.6 s).
+
+`subprocess.run(timeout=...)` in Python polls with sleeps that double up to
+50 ms, so timings taken around it cluster at 7.6, 15.7, 31.8, 64 and
+114 ms. Use `timeout 60 COMMAND` instead.
+
+## Unusual shapes in relinks and other formats (Ryzen 9 7950X3D, 2026-12-23)
+
+The ELF shapes above again, each as a relink with nothing changed and after
+a one-byte edit of code, and 82 Mach-O, PE and Wasm shapes against LLD.
+Unchanged relinks took 3 ms for most shapes at either size. What cost more
+than a full link:
+
+- **Maps and saved state.** With `-Map` and a cache, an ELF link hashed
+  every input on one thread, and read the map back, before it released the
+  build, to keep a copy for the next link. It did so even for maps over the
+  64 MB limit, which it then dropped, and for `--cref` links, which are
+  never reused. The copy is now made only when it can be used, with its
+  hashes on the pool, and after the release if there are more than 4 MB of
+  map and inputs to read. (Always after it, 3 of 9,000 pairs of tiny links
+  run back to back on a busy host linked in full the second time: a link
+  waits for its predecessor's teardown for 50 ms at least but not for ever.)
+  An unchanged relink no longer rewrites the copy it just checked.
+
+  | Link with `-Map`, saving state | Before (ms) | After (ms) |
+  |---|---:|---:|
+  | Clang release (113 MB map) | 210 | 189 |
+  | Godot debug (224 MB) | 968 | 859 |
+  | Clang debug (788 MB) | 3,628 | 3,076 |
+  | 80,000 sections, first link | 43 | 26 |
+  | 80,000 sections, unchanged relink | 70 | 18 |
+
+- **Library searches.** The relink check asked for each path a `-l` had not
+  been found at. It now lists a directory with 64 or more of them once, as
+  the search itself does. 200 libraries sought in 800 directories: 36 to
+  23 ms. LibreOffice's 3,716 misses are spread over too many directories to
+  change.
+- **Wasm `--wrap`** scanned every symbol per option: 12,000 of them took 144,
+  now 52 ms (wasm-ld 50 ms).
+
+No other Mach-O, PE or Wasm shape grew faster than about four times for four
+times the input, and none lost to LLD.
+
+Left alone: with `--no-fork` the cache omits the hashes of inputs over a
+size limit, so a link with a map and such an input never reuses its output.
+Maps over 64 MB are never reused either.
+
 ## Options that still ran on one thread (i9-14900K, 2026-12-23)
 
 A sweep of about 90 options over the README links, in both modes, looking for
@@ -9020,6 +9102,50 @@ used to rebuild the image twice on one thread. Medians in ms, ext4:
 **Benchmark.** `scripts/bench-elf-options.py` now times options, `-r` and GNU
 mode, which is how these had gone unnoticed. Its first run found the
 `--gdb-index` combination above.
+
+## A search for losses against Mold (i9-14900K, 2026-12-23)
+
+Bald in both modes and Mold 3.0 over the README programs: about 60 options,
+partial links, 1 to 8 threads, small links, relinking over an old output, and
+tmpfs. What lost, medians in ms:
+
+| link | before | now | Mold 3.0 |
+|---|---:|---:|---:|
+| ClickHouse release, `-r` | 54,163 | 2,125 | 7,247 |
+| Godot debug, `--repro` | 3,881 | 900 | 2,449 |
+| Clang release, `--repro` | 405 | 144 | 345 |
+
+Chrome x86-64 release with `-r` did not lose, but went from 2,281 to 1,879
+(Mold 3,053).
+
+- **Ordering `SHF_LINK_ORDER` sections** was quadratic in the number of their
+  outputs. A partial link has one for each section described, ClickHouse
+  hundreds of thousands: finding the distinct ones, a vector of counters for
+  each file and a pass over all files for each output took 52 s.
+- **`--repro`** read all inputs into memory, joined them on one thread and
+  wrote the result. The archive is now laid out from the files' sizes and each
+  input is read into its place (`bald-reproduce-archive`). A file that shrinks
+  meanwhile is reported and filled up with zeros.
+- **Compact relocations (CREL)** kept partial links' relocation rewrite on one
+  thread; they are decoded first now.
+
+**`--unique` on AArch64 did not finish.** Mold has no such option, but the
+sweep found Bald at it for 37 minutes on Firefox debug before it was stopped;
+now it takes 12 s, most of it five layout passes. The veneer planner had been
+written for a few outputs, and `--unique` gives every input its own: it
+searched a list of outputs for each branch, read all inputs for each output
+(for the boundary index, for each boundary query and to move the inputs), and
+compared each veneer group's output with all others. More than 16 outputs now
+get a sorted list of their inputs' starts from one pass. Ordinary links are
+byte-identical, as are 150 random ARM and AArch64 links of 20 to 60 outputs.
+
+**Left: GNU mode with many shared libraries.** Blender 360 against Mold's 266,
+libmergedlo 293 against 246, ClickHouse 806 against 776. Default mode takes 166,
+158 and 548. Of Blender's difference, 140 ms is archive selection: GNU ld's
+order is replayed once in full for each round of `--as-needed` libraries that
+activate, five walks of about 20 ms. Skipping a replay was unsound when tried
+(2026-12-22); starting it from the first input whose state changed has not been
+tried.
 
 ## Many ELF links at once (Ryzen 9 7950X3D, 2026-12-22)
 

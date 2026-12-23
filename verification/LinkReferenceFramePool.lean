@@ -38,8 +38,8 @@ structure Indexed (x : Input) (l : Layout) (b : ByteArray) where
   decoded : Stream.read b x.records.length = .ok ⟨tables,regions⟩
   correct : Stream.Correct b (x.records.map (placed l)) tables
 
-/-- The contract, with `regular` command-line objects. -/
-structure Pooled (x : Input) (b : ByteArray) (index : Bool) (regular : Nat) where
+/-- The contract. The command names the inputs in `named` itself. -/
+structure Pooled (x : Input) (b : ByteArray) (index : Bool) (named : List Nat) where
   layout : Layout
   block : Tls.Audit.Template
   /-- Zero-filled sections that the linker stores in the file. -/
@@ -55,13 +55,13 @@ structure Pooled (x : Input) (b : ByteArray) (index : Bool) (regular : Nat) wher
   fields : ValidAt (Tls.Audit.withParts (cut (Named.store x.job backed) entries)
     (moved x backed entries) block).source layout b
   template : Tls.Audit.Valid b (initial x backed) layout block none 1
-  ordered : Order.Kept regular (cut (Named.store x.job backed) entries) layout b
+  ordered : Order.Kept named (cut (Named.store x.job backed) entries) layout b
   indexed : index = true → Nonempty (Indexed x layout b)
 
 /-- An audited image without a script meets this contract. The audit
 checks the order while it locates the sections. -/
-def Certificate.pooled {x b n} (c : Certificate x b) (plain : x.reserved.options.script = none)
-    (ordered : Order.Kept n x.job c.layout b) (index : Bool) : Pooled x b index n where
+def Certificate.pooled {x b named} (c : Certificate x b) (plain : x.reserved.options.script = none)
+    (ordered : Order.Kept named x.job c.layout b) (index : Bool) : Pooled x b index named where
   layout := c.layout
   block := c.block
   backed := []

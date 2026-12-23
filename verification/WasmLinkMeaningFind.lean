@@ -10,22 +10,33 @@ def Claim.thing? : Claim → Option Thing
   | .thing t _ | .pointer t _ | .loaded t _ | .stored _ t _ | .threadPointer t _ | .threadOffset t _ => some t
   | _ => none
 
+/-- The loader's global that has the name of something the linker would make. -/
+def loaded? (out : Module) (value : Nat) : Thing → Option Thing
+  | .made name => (out.imports.filter (isGlobal ·.item))[value]?.bind fun i => match i.item with
+    | .global type => if i.module = "GOT.mem" ∧ i.name = name then some (.outside "GOT.mem" name (.global type)) else none
+    | _ => none
+  | _ => none
+
 /-- The number of the thing that a claim is about, if the claim holds. -/
-def Claim.solve (out : Module) (s : Startup) (threadBase bits value : Nat) : Claim → Option (Thing × Nat)
+def Claim.solve (out : Module) (s : Preparation) (im : Image) (bits value : Nat) : Claim → Option (Thing × Nat)
   | .thing t offset => some (t, (((value : Int)-offset) % 2^bits).toNat)
   | .pointer t offset => do
     let g ← defined? out isGlobal out.globals value
     return (t, (← constant? g.init)-offset)
-  | .loaded t offset => do return (t, (← s.global? out value).offset-offset)
+  | .loaded t offset => do
+    if let some t := loaded? out value t then return (t, value)
+    return (t, (← s.global? out value).offset-offset)
   | .stored here t offset => do
-    let (_, a) ← s.stored? here
+    let (_, a) ← s.storedAt? out im here
     match a.base with
-    | .given n => return (t, n)
+    | .given n => return ((loaded? out n t).getD t, n)
     | _ => return (t, (((a.offset : Int)-offset) % 2^bits).toNat)
-  | .threadPointer t offset => return (t, (← firstValue? out value)-offset)
+  | .threadPointer t offset =>
+    let new := s.thread.bind (·.sets.lookup value)
+    return (t, (← new.map (·.offset+im.threadBase) <|> (firstValue? out value).map (·.offset))-offset)
   | .threadOffset t offset => do
     let g ← defined? out isGlobal out.globals value
-    return (t, (← constant? g.init)+threadBase-offset)
+    return (t, (← constant? g.init)+im.threadBase-offset)
   | _ => none
 
 /-- The things that a symbol's fields lead to, without looking at the output. -/
@@ -79,14 +90,14 @@ partial def Link.reach (l : Link) (locals : Bool) (roots : List Thing) : List Na
   go {} l.direct (l.destructors.toList ++ l.direct.flatMap (fun f => run f ++ retained f) ++ roots)
 
 /-- Give numbers to the things that `t` leads to, knowing its own. -/
-def Link.expand (l : Link) (out : Module) (s : Startup) (memory : ByteArray) (im : Image) (kept : Nat × Nat → Bool) (t : Thing)
+def Link.expand (l : Link) (out : Module) (s : Preparation) (memory : ByteArray) (im : Image) (kept : Nat × Nat → Bool) (t : Thing)
     (n : Nat) : List (Thing × Nat) :=
   let through (code : Bool) (f here : Nat) (input : Bytes) (fixups : List Fixup) (output : Bytes) :=
     match same code 0 input fixups output with
     | .error _ => []
     | .ok values => values.filterMap fun (fx, v) =>
       match field? fx.kind, l.claim im f (if code then none else some here) fx with
-      | some (format, _), .ok c => c.solve out s im.threadBase format.bits v
+      | some (format, _), .ok c => c.solve out s im format.bits v
       | _, _ => none
   let calls := ((functionAt out n).bind fun (_, body) => ops? body).getD [] |>.filterMap fun
     | .call i => some i
@@ -137,18 +148,19 @@ def Link.expand (l : Link) (out : Module) (s : Startup) (memory : ByteArray) (im
 /-- The bounds that a module gives its thread-local block, from the names that
 it uses or else from what is in the block. -/
 def Link.threads (l : Link) (out : Module) (im : Image) : Image := Id.run do
-  let value (name : String) := (im.at (.made name)).bind (firstValue? out)
+  let value (name : String) := ((im.at (.made name)).bind (firstValue? out)).map (·.offset)
   let own := im.place.toList.filterMap fun (t, n) => if !l.threadLocal t then none else
     return ((← l.span? t n).start, (← l.span? t n).start+(← l.span? t n).size, ← l.alignment? t)
   -- Start-up code sets `__tls_base`, whether or not anything else uses it.
-  let set := ((boot? out).bind (·.first.sets.getLast?)).map (·.2.n)
+  let set := (boot? out).bind fun b => ((b.first.sets.filter fun s => (b.others.sets.lookup s.1).isNone).getLast?).map (·.2.offset)
   let base := (value "__tls_base" <|> set).getD (own.foldl (fun a s => min a s.1) (own.head?.elim 0 (·.1)))
+  let copied := ((boot? out).bind fun b => b.first.stores.find? (·.start.offset = base)).map (·.size)
   return {im with
     threadBase := base
-    threadSize := (value "__tls_size").getD (own.foldl (fun a s => max a (s.2.1-base)) 0)
+    threadSize := (value "__tls_size" <|> copied).getD (own.foldl (fun a s => max a (s.2.1-base)) 0)
     threadAlign := (value "__tls_align").getD (own.foldl (fun a s => max a s.2.2) 0) }
 
-partial def Link.follow (l : Link) (out : Module) (s : Startup) (memory : ByteArray) (im : Image) (kept : Nat × Nat → Bool) :
+partial def Link.follow (l : Link) (out : Module) (s : Preparation) (memory : ByteArray) (im : Image) (kept : Nat × Nat → Bool) :
     List (Thing × Nat) → Image
   | [] => im
   | (t, n) :: rest =>
@@ -159,27 +171,28 @@ partial def Link.follow (l : Link) (out : Module) (s : Startup) (memory : ByteAr
 
 def Link.find (l : Link) (out : Module) (locals : Bool := false) : Image := Id.run do
   let all := List.range l.files.size
-  let s := startup out
-  let roots (live : List Nat) (base : Nat) :=
+  let roots (live : List Nat) (s : Preparation) (im : Image) :=
     let wraps := l.wrapsCommands live
-    ((boot? out).bind (·.flag)).toList.map (.made flagName, ·) ++
-    out.exports.toList.filterMap fun e => (l.exportClaims wraps e).findSome? fun c => c.solve out s base 32 e.index
-  let (live, seen) := if l.options.gc then l.reach locals (l.things (l.rows.filter l.pins) ++ (roots all 0).map (·.1)) else (all, {})
+    ((boot? out).bind (·.flag)).toList.map (.made flagName, ·.offset) ++
+    out.exports.toList.filterMap fun e => (l.exportClaims wraps e).findSome? fun c => c.solve out s im 32 e.index
+  let (live, seen) := if l.options.gc then l.reach locals (l.things (l.rows.filter l.pins) ++ (roots all (preparation out ({} : Image)) ({} : Image)).map (·.1)) else (all, {})
   let kept (p : Nat × Nat) := !l.options.gc || seen.contains (.data p.1 p.2 0)
   let memory := startMemory out
   let mut im : Image := {live}
   -- Bases are found on the way, so follow everything again after a change.
-  for _ in [0:4] do
-    let found := l.follow out s memory {im with place := {}} kept (roots live im.threadBase)
+  for _ in [0:6] do
+    let s := preparation out im
+    let found := l.follow out s memory {im with place := {}} kept (roots live s im)
     let base (name : String) := (found.at (.made name)).bind fun n =>
       (defined? out isGlobal out.globals n).bind fun g => constant? g.init
-    let next := {l.threads out found with
+    let next : Image := {l.threads out found with
       table := (found.at (.made tableName)).getD 0
       tableBase := (base "__table_base").getD 0
       -- Without code that uses the stack, an export may still show its place.
       stackTop := base "__stack_pointer" <|> found.at (.made "__stack_high") <|>
         (found.at (.made "__stack_low")).map (·+l.options.stackSize)}
-    let done := next.table = im.table ∧ next.tableBase = im.tableBase ∧ next.threadBase = im.threadBase
+    let bases (im : Image) := (im.table, im.tableBase, im.threadBase, im.threadSize, im.at (.made threadName))
+    let done := bases next == bases im
     im := next
     if done then break
   return im

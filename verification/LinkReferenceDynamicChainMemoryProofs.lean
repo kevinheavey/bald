@@ -3,7 +3,7 @@ import LinkReferenceDynamicChainMemory
 namespace LinkReference.Dynamic.Compare.Chain
 open Relr.Elf Relr.Dynamic
 
-variable {j : Job} {b : ByteArray} {g : Group j b} {a : Catalog}
+variable {src : Source} {files : List Source} {g : Loaded src files} {a : Catalog}
     {p q : Address} {k : Label} {e : Edit} {changes : List Edit}
 
 /-- Each exported byte belongs to exactly one physical address. An

@@ -13,6 +13,7 @@ bald-script-class-spill-types.workspace = true
 bald-par.workspace = true
 bald-args-spelling.workspace = true
 bald-layout-bin-names.workspace = true
+bald-layout-bin-chunks.workspace = true
 bald-layout-default-names.workspace = true
 bald-script-sections.workspace = true
 bald-symbol-pattern.workspace = true

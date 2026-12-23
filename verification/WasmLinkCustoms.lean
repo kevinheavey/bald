@@ -207,7 +207,7 @@ def _root_.WasmLink.Settings.buildIdSection (s : Settings) (file : Result ByteAr
   | some (.bytes b) => return #[⟨"build_id", Codec.blob.put ⟨b.toArray⟩⟩]
   | some .hash => return #[⟨"build_id", Codec.blob.put ⟨(fingerprint (← file)).toArray⟩⟩]
 
-/-- What the module says to a loader. A weak import may be missing. -/
+/-- What the module says to a loader. A weak import may be missing. Exported thread-locals are offsets in their block. -/
 def Writer.dylink (w : Writer) : Dylink :=
   let l := w.link
   let weak := (w.imports.toList.filterMap fun
@@ -215,13 +215,16 @@ def Writer.dylink (w : Writer) : Dylink :=
       if (module = "env" ∨ (Thing.outside module name shape).isLoaderAddress) ∧ l.optional name then some name else none
     | _ => none).eraseDups
   let movable := l.options.movable
-  { memorySize := if movable then (w.groups.back?.map (·.stop)).getD 0 else 0
+  let common (o : Offered) := match o.what with
+    | .thing t _ => l.threadLocal t
+    | _ => false
+  { memorySize := if movable then (w.flag.map (·+4)).getD ((w.groups.back?.map (·.stop)).getD 0) else 0
     memoryAlign := if !movable then 0 else w.groups.foldl (fun a g => g.parts.foldl (fun a (f, s, _) =>
-      max a (((l.segment? f s).map (·.1.align)).getD 0)) a) 0
+      max a (((l.segment? f s).map (·.1.align)).getD 0)) a) (if w.flag.isSome then 2 else 0)
     tableSize := if movable then w.slots.size else 0
     tableAlign := 0
     needed := l.needed
-    exports := []
+    exports := w.offers.filterMap fun o => if common o then some (o.name, threadLocalExport) else none
     imports := weak.map fun n => ("env", n, 0x11)
     runpaths := w.settings.runpaths }
 

@@ -341,6 +341,10 @@ fn layout_retained(
             relro.pad(from, to);
             padding = None;
         }
+        let region_break = lma_boundary || !policy.regions.is_empty() && last_region != region;
+        if region_break {
+            relro.leave_region();
+        }
         let relro_end = match lld_relro {
             Some(now) => relro.step(
                 o,
@@ -355,7 +359,7 @@ fn layout_retained(
             (o, loaded),
             pages,
             policy.rules,
-            lma_boundary || !policy.regions.is_empty() && last_region != region,
+            region_break,
             relro_end,
             || {
                 o.script_index()

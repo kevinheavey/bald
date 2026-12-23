@@ -45,18 +45,6 @@ fn end(start: u64, len: u64) -> Result<u64, Error> {
     start.checked_add(len).ok_or_else(|| Contradiction(format!("address overflow at {start:#x} + {len:#x}")))
 }
 
-/// An incremental ELF64 image ends the header table with four unused
-/// entries. Keep these in the ELF for checking the complete mapped extent,
-/// but exclude them when checking target-specific header kinds.
-pub fn without_reserved<'a>(image: &'a Elf<'_>, output: &[u8]) -> Result<&'a [Segment], Error> {
-    let count = image.segments.len().checked_sub(4).ok_or("short incremental header table")?;
-    let start = image.phoff as usize + count * 56;
-    if output.get(start..start + 4 * 56) != Some(&[0; 4 * 56]) {
-        return Err("wrong reserved program headers".into());
-    }
-    Ok(&image.segments[..count])
-}
-
 pub fn check(elf: &Elf<'_>, text: Option<u64>, data: Option<u64>, replaced: Option<&[u8]>) -> Result<(), Error> {
     check_static(elf, text, data, replaced, replaced.is_some(), false, None)
 }
@@ -121,42 +109,6 @@ pub fn check_static(
     Ok(())
 }
 
-/// Static AArch64 links align the protected GOT to 64 KiB. LLD can
-/// instead describe a 4 KiB RELRO tail explicitly as NOBITS. Require
-/// this tail to occupy exactly the zero-fill part of a dedicated load.
-pub fn check_aarch64(elf: &Elf<'_>) -> Result<(), Error> {
-    if elf.kind != 2 {
-        return Err(Contradiction("expected ET_EXEC".into()));
-    }
-    let mut pads = elf.sections.iter().filter(|s| s.name == b".relro_padding");
-    let page = if let Some(pad) = pads.next() {
-        let got = elf
-            .sections
-            .iter()
-            .find(|s| s.name == b".got" && s.flags == 3 && s.kind == 1 && s.size != 0)
-            .ok_or("missing GOT before RELRO padding")?;
-        let limit = end(got.addr, got.size)?.checked_next_multiple_of(PAGE).ok_or("RELRO page overflow")?;
-        if pads.next().is_some()
-            || pad.size == 0
-            || (pad.kind, pad.flags, pad.align, pad.entsize, pad.info, pad.link) != (8, 3, 1, 0, 0, 0)
-            || pad.addr != end(got.addr, got.size)?
-            || pad.offset != end(got.offset, got.size)?
-            || end(pad.addr, pad.size)? != limit
-            || !elf
-                .segments
-                .iter()
-                .any(|p| p.kind == LOAD && p.vaddr == got.addr && p.filesz == got.size && p.memsz == limit - got.addr)
-        {
-            return Err("invalid AArch64 RELRO padding".into());
-        }
-        PAGE
-    } else {
-        65536
-    };
-    let profile = Profile { arm_relro: Some(page), ..Profile::default() };
-    check_loads(elf, None, None, None, profile, Padding::Plain)
-}
-
 /// Check the mapping part of the PIE profile. The dynamic checker must
 /// separately verify PT_INTERP and PT_DYNAMIC and their associated sections.
 pub fn check_pie(elf: &Elf<'_>) -> Result<(), Error> {
@@ -212,7 +164,6 @@ struct Profile {
     retired: Option<(u64, u64)>,
     tls_tail: u64,
     relr: Option<(u64, u64)>,
-    arm_relro: Option<u64>,
 }
 
 /// Check a hosted executable. The client checker additionally verifies the
@@ -331,7 +282,6 @@ fn check_loads(
         .iter()
         // The separately checked TLS module zero-fills .tbss. It can
         // overlap ordinary data and does not occupy space in a PT_LOAD.
-        .filter(|s| !(profile.arm_relro == Some(PAGE) && s.name == b".relro_padding"))
         .filter(|s| !(s.name == b".tbss" && s.kind == 8 && s.flags == 0x403))
         .filter(|s| {
             s.flags & 2 != 0
@@ -539,7 +489,6 @@ fn protected_prefix(
     sections: &[&Section<'_>],
     relro: &mut Option<&Segment>,
     dynamic: bool,
-    page: u64,
 ) -> Result<(usize, u64), Error> {
     // A fully protected PLT GOT is allowed only when the client checker
     // verifies eager binding or no lazily written slots are present.
@@ -561,7 +510,7 @@ fn protected_prefix(
     let segment = relro.take().ok_or_else(|| Contradiction("missing PT_GNU_RELRO".into()))?;
     let last = sections[count - 1];
     let limit = end(last.addr, last.size)?
-        .checked_next_multiple_of(page)
+        .checked_next_multiple_of(PAGE)
         .ok_or_else(|| Contradiction("RELRO page overflow".into()))?;
     if segment.flags != 4
         || load.flags != 6
@@ -592,8 +541,7 @@ fn check_contents(
     if sections.is_empty() && (prefix == 0 || p.flags != 4) {
         return Err(Contradiction(format!("unexplained PT_LOAD at {:#x}", p.vaddr)));
     }
-    let page = profile.arm_relro.unwrap_or(PAGE);
-    let (protected, relro_size) = protected_prefix(p, sections, relro, dynamic, page)?;
+    let (protected, relro_size) = protected_prefix(p, sections, relro, dynamic)?;
     for (index, s) in sections.iter().enumerate() {
         let permissions = match s.name {
             b".text" => 5,
@@ -665,9 +613,7 @@ fn check_contents(
             && s.name == b".got.plt"
             && s.size > 24
             && end(s.addr, 24)? == end(p.vaddr, relro_size)?;
-        let alignment = if after_relro {
-            align.max(page)
-        } else if after_headers {
+        let alignment = if after_relro || after_headers {
             align.max(PAGE)
         } else {
             align

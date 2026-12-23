@@ -2,9 +2,9 @@
 pub mod locations;
 
 use anyhow::{Context, Result, ensure};
-use bald_wasm_binary::binary::RelocEncoding;
-use bald_wasm_binary::binary::{Reader, uint_bytes};
+use bald_wasm_binary::binary::uint_bytes;
 use bald_wasm_object::object::Reloc;
+use bald_wasm_reloc_field::{Number, RelocEncoding, read_leb};
 
 #[derive(Default)]
 pub struct Location {
@@ -41,9 +41,7 @@ pub type Edit = (usize, usize, Vec<u8>);
 // Keep decoded relocation values inline until emission, avoiding a temporary
 // allocation per signed or memory64 operand. Caller-supplied edits own bytes.
 enum Encoding {
-    U32(u32),
-    U64(u64),
-    Signed(i64),
+    Number(Number),
     Bytes(Vec<u8>),
 }
 
@@ -61,16 +59,8 @@ pub fn rewrite(
         }
         let end = r.offset.checked_add(encoding.width()).context("invalid compression relocation range")?;
         let input = bytes.get(r.offset..end).context("invalid compression relocation range")?;
-        let mut reader = Reader::new(input);
-        let encoded = if encoding == RelocEncoding::Leb32 && !r.signed() {
-            Encoding::U32(reader.u32()?)
-        } else if encoding == RelocEncoding::Leb64 {
-            if r.signed() { Encoding::Signed(reader.i64()?) } else { Encoding::U64(reader.u64()?) }
-        } else {
-            Encoding::Signed(i64::from(reader.i32()?))
-        };
-        reader.finish()?;
-        edits.push((r.offset, end, encoded));
+        let number = read_leb(r.kind, input).context("invalid LEB128 in a relocated field")?;
+        edits.push((r.offset, end, Encoding::Number(number)));
     }
     edits.sort_by_key(|e| e.0);
     let mut out = Vec::with_capacity(bytes.len());
@@ -80,12 +70,14 @@ pub fn rewrite(
         ensure!(start >= previous && end >= start && end <= bytes.len(), "invalid compression relocation range");
         out.extend_from_slice(&bytes[previous..start]);
         match encoded {
-            Encoding::U32(value) => {
-                let (bytes, len) = uint_bytes(value);
-                out.extend_from_slice(&bytes[..len]);
-            }
-            Encoding::U64(value) => bald_binary_write::write_uleb128(&mut out, value),
-            Encoding::Signed(value) => bald_binary_write::write_sleb128(&mut out, value),
+            Encoding::Number(Number::Unsigned(value)) => match u32::try_from(value) {
+                Ok(value) => {
+                    let (bytes, len) = uint_bytes(value);
+                    out.extend_from_slice(&bytes[..len]);
+                }
+                Err(_) => bald_binary_write::write_uleb128(&mut out, value),
+            },
+            Encoding::Number(Number::Signed(value)) => bald_binary_write::write_sleb128(&mut out, value),
             Encoding::Bytes(bytes) => out.extend_from_slice(&bytes),
         }
         previous = end;
@@ -140,7 +132,7 @@ mod tests {
             }
             bytes.push(0x0b);
             let (out, location) = body(&bytes, &[reloc(kind, 1)]).unwrap();
-            let mut reader = Reader::new(&out[1..out.len() - 1]);
+            let mut reader = bald_wasm_binary::binary::Reader::new(&out[1..out.len() - 1]);
             let actual = if reloc(kind, 1).signed() { reader.i64().unwrap() as u64 } else { reader.u64().unwrap() };
             assert_eq!(actual, value);
             assert_eq!(location.address(12).unwrap(), out.len() as u64);

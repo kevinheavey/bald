@@ -38,7 +38,8 @@ Ordinary dynamic, static PIE and static programs work.
 `-static`, `-static-pie`, `-pie` and `-shared` select the output kind,
 as does a PIE with `--no-dynamic-linker`. Without one, `--dynamic-linker`
 makes a dynamic executable at a fixed address, and otherwise the output is a
-static executable. The output file is replaced when the link succeeds, so
+static executable. `-static` ignores `--dynamic-linker`, which some drivers
+always pass. The output file is replaced when the link succeeds, so
 a failed link or a running program keeps the old one.
 
 [LinkReferenceOptions](../verification/LinkReferenceOptions.lean) has the
@@ -110,7 +111,8 @@ arguments to output bytes. Only `--build-id=uuid` also needs random bytes.
 [Equivalent](../verification/LinkReferenceEquivalence.lean) is the claim
 that Bald and the reference make the same program out of the same command.
 It runs from the arguments and input files to the output file. For every
-static x86-64 link with the default layout it says three things:
+static x86-64 link with the default layout it says three things about Bald
+in GNU mode (run as `ld` or with a leading `--flavor ld.bfd`):
 
 * `accepts`: Bald links what the reference links.
 * `refuses`: Bald refuses [inputs that contradict each other](../verification/LinkReferenceBroken.lean),
@@ -135,17 +137,32 @@ The first version asked for more, and Bald, GNU ld and LLD all broke it:
 * Only GNU ld and the reference define `__etext`, so `Asks` leaves out its users.
   It also leaves out `--icf`, where each linker picks its own folds, and options
   that only one of the two knows (`unshared`).
+* Without `--eh-frame-hdr`, no program header leads to the unwind records. The
+  other linkers still join equal headers of the records, so already two ordinary
+  C files broke the claim. A layout can now leave the records out
+  (`Named.unframed`) if no code or data refers to them (`Unread`).
 * Unused strings of a mergeable section can move, too. The reference divides
   a section only if every entry is used.
 * Bald and LLD store zero-filled sections in the file if an output section
   also has initialized data (`Named.store`).
+* Bald's LLD mode is a different command language. An archive supplies
+  later files too, so `a.a main.o b.a` can take a name from `a.a` where GNU ld
+  and the reference take it from `b.a`. The members of one search also compete
+  in archive order there, not in the order of loading. The claim is therefore
+  about GNU mode. On 2026-12-23, 809 random links with archives, groups, weak
+  definitions, COMMON and COMDAT groups selected the same files and
+  definitions in GNU mode as in the reference.
+* Nested groups are left out (`Flat`). Bald rejects them on the command line
+  and joins the `GROUP` of a library script to a group around it.
 * Sections with one name share an output section, so read-only data can
   become writable or executable (`Named.join`). All three linkers make a
   segment with both permissions if a name has writable and executable
   sections. The reference never does, so `Asks` leaves such names out.
 
 It also asked for too little: any [order](../verification/LinkReferenceOrder.lean)
-of constructors and `.init` fragments met it. The audit checks the order while
+of constructors and `.init` fragments met it. Now the files that the
+command names itself keep their order. Linkers place the members that they
+load from archives differently, so those are free. The audit checks the order while
 it locates the sections, but no theorem says so yet.
 
 The file may also hold what the output stage adds, as long as the loaded part
@@ -159,6 +176,56 @@ does that. `reference_equivalent` proves it for the reference itself, which
 shows that the statement can be satisfied. `audited` proves that a file which
 passes `--audit` realizes its request, given that order, so the tests against
 other linkers check the same property on each input.
+
+### The stages of Bald
+
+[BaldStages.lean](../verification/aeneas/BaldStages.lean) splits `Equivalent`
+into one claim for each stage of a static x86-64 link. `Stages` has a function for
+each stage and `Stages.link` runs them in order. [join](../verification/aeneas/BaldJoin.lean)
+proves that the link is `Equivalent` if every claim holds. Streams
+[79 to 90](lean-linker-roadmap.md#stages-of-a-fresh-link) prove the claims. It is
+not proved yet that the driver runs these functions, which is part of stream 10.
+
+| Stream | Claim | What it says |
+| --- | --- | --- |
+| 79 | `ParseClaim` | `Reads`: both parsers see the same sections, symbols, names and relocations |
+| 80 | `ExtractClaim` | `SameFiles`: both load the same objects |
+| 81 | `BindClaim` | `Bound`: each name has the same definition and the same COMDAT groups lose. Two definitions of a name are refused |
+| 82 | `LiveClaim` | `Live`: Bald keeps what the reference keeps |
+| 83 | `ArrangeClaim.whole` | `Arranged`: each part has room of its own in an output section, in the right order |
+| 84 | `ArrangeClaim.entries` | `Merged`: each entry of a divided section has its bytes in a pool |
+| 85 | `AssignClaim` | `Addressed`: segments that a loader accepts, and symbols at their definitions |
+| 86 | `ScanClaim` | `Scanned`: each live field has a target. A missing definition is refused |
+| 87 | `ApplyClaim` | `Applied`: each field has its final value |
+| 88 | `UnwindClaim` | `Unwound`: the index leads from each function to its record |
+| 89 | `HeaderClaim` | `Headed`: the headers describe the layout, and the last stage only `Extends` it |
+| 90 | `ArgumentsClaim` | `Arguments`: the same files and options |
+
+Most claims have a `sound` half and a `complete` half, which says that the stage succeeds if
+the reference links the command. 83 and 84 share the function `arrange`, so they share `complete`.
+
+* The elements are the translated Rust types of the catalog entry
+  `output-apply-types`. To add a proof, let its entry `use` that one,
+  so that both speak about the same types. `Resolution` and `SectionLayout` do not
+  translate, so `Binding` and `Sections` hold only the fields that a claim mentions.
+* Rust passes on more than these records, for example the write plan for merged strings. A stage
+  can compute the rest again from the inputs, so each claim also assumes that its inputs are
+  the results of the earlier stages.
+* The reference chooses names such as `_end` several times, with different
+  options. Claims 81 and 82 hold for every choice in `Offers`.
+* The writers fill separate zones of one buffer. A claim about contents holds for
+  every later buffer with the same bytes in the zone, so 87 to 89 do not depend on each other.
+* `Plan` names the choices of a layout: joined permissions, stored zeros,
+  entries and shared bytes. Bald does not compute it. The proofs of 83 and 84 have to find it.
+
+The claims were compared with the Rust code by hand and are not tested on links. Some first
+versions were wrong, and the same cases can come up in the proofs:
+
+* The parser of neither program requires locals to come first. The reference checks it later.
+* The reference defines `__start_x` as zero if no section `x` is live, while Bald leaves the
+  name undefined or gives it an address. Claims about values are only about names that live fields use.
+* Bald reserves GOT entries that no field of the reference uses.
+* Every writer can write behind the loaded part, for example debug information.
 
 ## Static links and audits
 
@@ -371,7 +438,9 @@ following libraries.
 Suppose `caller.o` calls `answer`, and both libraries define it.
 The default demand order can extract it from `first.a` when the object
 arrives. With `--archive-mode=gnu`, the initial scan reaches `second.a`
-before rescanning `first.a`. [The reader](../verification/LinkReferenceMixedGroup.lean)
+before rescanning `first.a`. Within one archive GNU ld goes on after the
+member that it loaded, so a later member can load before an earlier one and
+its weak definitions win. [The reader](../verification/LinkReferenceMixedGroup.lean)
 keeps the original file slots through these searches, including for
 COMMON upgrades. File and archive-member patterns in a script still
 select the original inputs.

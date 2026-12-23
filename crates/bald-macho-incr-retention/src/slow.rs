@@ -101,6 +101,14 @@ pub fn retained(
         graph.add(symbols?, index)?;
         graph.roots.extend(index.filter(|_| root));
     }
+    // Nor can a definition a library or a tentative one may have stood in for.
+    let supplied = (0..state.global_count()).map(|index| state.global_at(index));
+    let supplied = supplied.filter(|global| global.flags & GlobalState::SUPPLIED != 0).map(|global| global.name);
+    for name in supplied.chain(state.imports().map(|import| import.name)) {
+        if let Some(provider @ Provider::One(_)) = graph.providers.get_mut(name.as_bytes()) {
+            *provider = Provider::Several;
+        }
+    }
     // An ambiguous reference might select a previously unused member before
     // a retained member supplies the same name. Membership of old members
     // alone cannot certify the absence of that extra extraction (or error).

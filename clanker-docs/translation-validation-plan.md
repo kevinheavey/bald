@@ -769,7 +769,10 @@ three validator gaps, each closed with a regression test:
   to the same extent (`UniformityAnalysis.cpp.o` has a 32-byte-aligned
   COMDAT `.bss`), so an exported `.bss` symbol appeared 8 bytes off. Where
   both fit, the [placement model](../crates/bald-validate-placement/src/ordinary.rs)
-  now takes the chunked layout.
+  took the chunked layout. Bald has since stopped placing whole files at
+  their strongest alignment, which left holes in linker sets that neither
+  reference linker leaves, so the model takes the ordinary layout unless an
+  output symbol shows the chunked one.
 
 The replay then verified the sealed image and rejected the stale startup
 object.
@@ -816,16 +819,15 @@ output kind. A port of the reader alone earns no application coverage.
 | M1 | Mach-O arm64 executable and dylib, then x86-64 | Check archive loading, coalescing, dead stripping, branch islands, load commands, symbol ordinals, chained fixups, compact unwind and requested signatures. Reject a correctly encoded bind to the wrong dylib. Use [macOS captures](../scripts/bench-macho-captures.py). |
 | P1 | PE/COFF x86-64 EXE and DLL, then ARM64 and i386 | Check COMDAT selection, section ordering, imports, exports, base relocations, unwind and TLS directories. Reject a wrong IAT slot after rebasing. Validate PDB identity and ranges separately. Use [Windows application edits](../scripts/bench-incremental-windows-apps.py). |
 
-**X1 evidence.** The [AArch64 profile](../crates/bald-validate-aarch64)
-uses Clang and both Bald and LLD. Freestanding links check branch
-protection, address pairs, long branches via veneers and relaxation.
-The edit series has seven executable stages, including two patches,
-one no-op and three full fallbacks after the initial link. QEMU verifies
-the expected return values separately. This does not cover a hosted
+**X1 evidence.** The [Lean audit](link-arch.md#programs-from-other-linkers)
+replaced the Rust AArch64 profile. It uses Clang and both Bald and LLD.
+Freestanding links check branch protection, address pairs, long branches
+via veneers and relaxation. An edit series covers patches, a no-op and
+full fallbacks. QEMU verifies the expected return values separately. This does not cover a hosted
 AArch64 runtime or untested targets.
 
-**X2 evidence.** The [RV64 profile](../crates/bald-validate-riscv64)
-checks relaxed and unrelaxed direct links, paired references, alignment,
+**X2 evidence.** The [Lean audit](link-arch.md#programs-from-other-linkers)
+replaced the Rust RV64 profile. It checks relaxed and unrelaxed direct links, paired references, alignment,
 compressed and ordinary branches across shortened calls, and edits with
 reserved slots. The [ELF32 profile](../crates/bald-validate-elf32)
 checks implicit addends in i386 assembly and compiler output and eight
@@ -853,63 +855,15 @@ indirect calls, and Bald's incremental links. Its test rejects a type-correct ca
 the wrong function, and accepts two functions that changed places along with their
 calls. Shared modules remain open.
 
-**P1 evidence.** The [Windows x64 profile](../crates/bald-validate-pe)
-checks direct COFF objects, COMDATs, both import-library indexes, named
-imports and exports, TLS, unwind and base relocations. It applies the
-image's fixups and rechecks all fields at another base. In the
-[zlib campaign](../scripts/verify-validator-pe.py), LLD, fresh Bald and
-incremental Bald each published five DLL/EXE pairs. All 30 images passed
-and all 15 pairs ran under Wine. The checks rejected 75 negative controls
-and 15 stale images, including swapped calls with identical checksums.
-The incremental history used five patch links and three no-ops across
-both images.
+**P1 evidence.** [The Lean checker](pe-link-meaning.md) replaced the Rust one. It checks x64,
+i386 and ARM64 programs from LLD, GNU ld and Bald. [`bald-validate-pdb`](../crates/bald-validate-pdb/README.md)
+compares a PDB's identity, section headers and contributions with the places that Lean verified.
+Debug symbols, types and lines remain open.
 
-The [PDB check](../crates/bald-validate-pe/src/pdb.rs) passed the same
-15 EXE publications with CodeView enabled. It checks RSDS and DBI
-identity, PE section headers, section maps and attribution of direct
-object ranges and CRCs. All 36 PDB controls failed as required, including
-six stale files carrying the current GUID and ages. Debug symbols, types
-and lines remain open.
-
-The [Windows application campaign](../scripts/verify-validator-pe-app.py)
-uses C and C++ inputs, four static archives, zlib, MSVCRT and Kernel32.
-On Linux with each of LLVM 18 and 19, 24 EXE/PDB pairs passed across
-LLD, fresh Bald and incremental Bald. Wine passed 117 execution checks
-per toolchain. Each campaign rejected 15 stale images and 18 controls,
-including consistently wrong archive indexes and swapped CRT thunk
-destinations. Three edits to a dormant member correctly preserved validity.
-Removing compression leaves six live members and, only on the patch
-route, three verified retained ones. The incremental sequence includes
-four patches, two full relinks and a no-op after the initial link.
-
-The [native Windows job](../.github/workflows/validator-windows.yml)
-runs both the explicit gzip campaign and a compiler-driven variant.
-Clang in clang-cl mode supplies three direct objects and six default
-libraries via directives. Eleven extracted members include MinGW-w64's
-compiled cinitexe.o, fixture startup code and a COFF weak alias.
-The checker follows both that alias and a directive fallback, including
-a strong override, and checks the order of two C++ constructors before
-and after rebasing. MSVCRT runs the SDK arrays. The additional history
-requires 24 accepted EXE/PDB pairs, 18 stale rejections, 16 targeted
-controls and 120 executions. The incremental run has six full links,
-one patch and one no-op. The checker trusts the supplied resolution of
-library basenames to files. The complete Microsoft startup libraries
-and arbitrary compiler driver search paths remain open.
-
-Fresh optimized driver links cover `/opt:ref` with and without `/opt:icf`.
-The checker tracks associative unwind data, references through cycles,
-the live thunk subset and exact folding of relocation-free leaf code and
-unwind records. On LLD it additionally checks the narrow string pool,
-including the shared empty suffix. Four six-step histories require
-24 EXE/PDB pairs, 16 stale rejections, four accepted dormant edits,
-eight negative controls and 120 executions. The ICF edit that leaves
-both surviving bodies unchanged must fail on the stale call to middle.
-The [bounded reachability test](../crates/bald-validate-coff/tests/reachability.rs)
-compares every three-node dependency graph and entry root subset against
-paths of length at most three.
-
-Next expand to general ICF with relocations, C++ exception handling
-and larger application captures. ARM64 and i386 remain separate targets.
+The [Windows application campaign](../scripts/verify-pe-app.py) edits a C++ gzip with zlib,
+MSVCRT and Kernel32, linked with explicit inputs and through clang-cl. It runs under Wine with both checkers, and
+[natively](../.github/workflows/validator-windows.yml) without them. The complete Microsoft
+startup libraries remain open.
 
 Start a second format only after A2 and the first end-to-end ELF
 application, unless a concrete regression warrants pulling one forward.

@@ -8,13 +8,86 @@ use std::path::Path;
 pub fn write(par: &bald_par::Par, path: &Path, parts: &[&[u8]], transaction: &OutputTransaction) -> anyhow::Result<()> {
     let mut file = bald_output_io::create_artifact(par, path, transaction)?;
     #[cfg(target_os = "linux")]
-    if transaction.resolve(path).as_ref() != path && write_mapped(par, &file, parts, false).is_some() {
+    if transaction.resolve(path).as_ref() != path && write_mapped(par, &file, &Pieces::new(parts), false).is_some() {
         return Ok(());
     }
     parts
         .iter()
         .try_for_each(|part| bald_output_io::write_in_pieces(&mut file, part))
         .map_err(|e| io_msg(e, format!("cannot write output artifact {}", path.display())))
+}
+
+/// Contents that can be produced from any offset.
+pub trait Contents: Sync {
+    fn size(&self) -> usize;
+    /// Store the bytes from `offset` on, which `to` does not read.
+    fn fill(&self, offset: usize, to: &mut [u8]);
+}
+
+/// Like [`write`], for contents that need not be in memory: they are filled
+/// in where they belong, or a buffer at a time.
+pub fn write_contents(
+    par: &bald_par::Par,
+    path: &Path,
+    contents: &impl Contents,
+    transaction: &OutputTransaction,
+) -> anyhow::Result<()> {
+    let mut file = bald_output_io::create_artifact(par, path, transaction)?;
+    #[cfg(target_os = "linux")]
+    if transaction.resolve(path).as_ref() != path && write_mapped(par, &file, contents, false).is_some() {
+        return Ok(());
+    }
+    let mut buffer = vec![0; contents.size().min(8 << 20)];
+    for offset in (0..contents.size()).step_by(buffer.len().max(1)) {
+        let bytes = buffer.len().min(contents.size() - offset);
+        contents.fill(offset, &mut buffer[..bytes]);
+        bald_output_io::write_in_pieces(&mut file, &buffer[..bytes])
+            .map_err(|e| io_msg(e, format!("cannot write output artifact {}", path.display())))?;
+    }
+    Ok(())
+}
+
+/// Pieces in memory, and where each one starts.
+struct Pieces<'a> {
+    parts: &'a [&'a [u8]],
+    starts: Vec<usize>,
+    size: usize,
+}
+
+impl<'a> Pieces<'a> {
+    fn new(parts: &'a [&'a [u8]]) -> Self {
+        let mut size = 0;
+        let starts = (parts.iter())
+            .map(|part| {
+                let start = size;
+                size += part.len();
+                start
+            })
+            .collect();
+        Self { parts, starts, size }
+    }
+}
+
+impl Contents for Pieces<'_> {
+    fn size(&self) -> usize {
+        self.size
+    }
+
+    fn fill(&self, offset: usize, mut to: &mut [u8]) {
+        let index = self.starts.partition_point(|&start| start <= offset) - 1;
+        let mut skip = offset - self.starts[index];
+        for part in &self.parts[index..] {
+            let from = &part[skip..];
+            let (head, rest) = to.split_at_mut(to.len().min(from.len()));
+            head.copy_from_slice(&from[..head.len()]);
+            if rest.is_empty() {
+                return;
+            }
+            to = rest;
+            skip = 0;
+        }
+        unreachable!("the range is inside the total length of all pieces");
+    }
 }
 
 /// Overwrite a completed ELF on the transaction's private staging file.
@@ -28,7 +101,7 @@ pub fn replace(
 ) -> bool {
     #[cfg(target_os = "linux")]
     {
-        transaction.resolve(path).as_ref() != path && write_mapped(par, file, parts, true).is_some()
+        transaction.resolve(path).as_ref() != path && write_mapped(par, file, &Pieces::new(parts), true).is_some()
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -42,11 +115,11 @@ pub fn replace(
 /// advances the file cursor, so a failed mapping, even after earlier
 /// windows, leaves the sequential fallback ready to rewrite from byte zero.
 #[cfg(target_os = "linux")]
-fn write_mapped(par: &bald_par::Par, file: &std::fs::File, parts: &[&[u8]], replace: bool) -> Option<()> {
+fn write_mapped(par: &bald_par::Par, file: &std::fs::File, contents: &impl Contents, replace: bool) -> Option<()> {
     use nix::fcntl::{FallocateFlags, fallocate};
     use nix::sys::statfs::{EXT4_SUPER_MAGIC, fstatfs};
     use rayon::prelude::*;
-    let len = parts.iter().try_fold(0usize, |sum, bytes| sum.checked_add(bytes.len()))?;
+    let len = contents.size();
     // Replacing an ELF can reuse populated pages even with one writer.
     // Extra mapping work pays off at a larger size than a new side file.
     let minimum = if replace { 96 << 20 } else { 16 << 20 };
@@ -59,40 +132,21 @@ fn write_mapped(par: &bald_par::Par, file: &std::fs::File, parts: &[&[u8]], repl
     }
     fallocate(file, FallocateFlags::empty(), 0, len.try_into().ok()?).ok()?;
     // Map one window at a time to bound the resident set on multi-GiB files.
-    let mut pos = 0;
-    let starts: Vec<_> = parts
-        .iter()
-        .map(|part| {
-            let start = pos;
-            pos += part.len();
-            start
-        })
-        .collect();
+    let large = !bald_execution::embedded() && bald_large_folio_output::large_folios(file);
+    let _folios = bald_memory_advice::output_folios_if(|| large);
     const WINDOW: usize = 128 << 20;
     for offset in (0..len).step_by(WINDOW) {
         let count = (len - offset).min(WINDOW);
         // SAFETY: private transaction-owned regular file with space reserved for
         // the whole image. Each worker receives disjoint output bytes.
         let mut map = unsafe { memmap2::MmapOptions::new().offset(offset as u64).len(count).map_mut(file) }.ok()?;
+        if large {
+            let _ = map.advise(memmap2::Advice::HugePage);
+        }
         // Schedule by byte range even when the pieces are small or uneven.
         // At most eight writers can fault concurrently on the output.
         let tile = count.div_ceil(8).next_multiple_of(64 << 10).max(512 << 10);
-        par.chunks_mut(&mut map, tile).enumerate().for_each(|(i, mut dest)| {
-            let from = offset + i * tile;
-            let index = starts.partition_point(|&start| start <= from) - 1;
-            let mut skip = from - starts[index];
-            for part in &parts[index..] {
-                let src = &part[skip..];
-                let (head, rest) = dest.split_at_mut(dest.len().min(src.len()));
-                head.copy_from_slice(&src[..head.len()]);
-                if rest.is_empty() {
-                    return;
-                }
-                dest = rest;
-                skip = 0;
-            }
-            unreachable!("window is inside the total length of all pieces");
-        });
+        par.chunks_mut(&mut map, tile).enumerate().for_each(|(i, dest)| contents.fill(offset + i * tile, dest));
     }
     Some(())
 }

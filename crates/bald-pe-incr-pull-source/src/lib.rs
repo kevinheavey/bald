@@ -104,6 +104,34 @@ fn generated_lto_name(name: &str) -> bool {
     })
 }
 
+/// Whether the patch's `objects`, changed or pulled in, define a name whose
+/// bitcode definition LTO used up: its generated code may hold a weak one.
+pub fn keeps_lto(state: &State<'_>, objects: &[(usize, bald_coff::CoffObject<'_>)]) -> Result<(), String> {
+    if !state.new_names.has_lto() {
+        return Ok(());
+    }
+    for (_, object) in objects {
+        for symbol in &object.symbols {
+            let external = symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
+            if !(external && (symbol.section_number != 0 || symbol.value != 0)
+                || symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL)
+            {
+                continue;
+            }
+            let name = object.symbol_name(symbol);
+            let key = bald_pe_incr_state::state::name_key(name);
+            if state.new_names.used_by_lto(key) && state.resolve_key(key).is_none() {
+                return Err(format!(
+                    "{} defines `{}`, as an LTO input does: requires LTO code generation",
+                    object.name,
+                    String::from_utf8_lossy(name)
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// An unselected native external body is covered by the unchanged archive
 /// index. Bitcode has no retained native owner even when selected: its edits
 /// must rerun code generation, including importing ThinLTO modules.

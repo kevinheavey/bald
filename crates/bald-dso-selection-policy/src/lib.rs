@@ -46,9 +46,8 @@ pub fn selected_metadata(
             return (DynamicSource::UNRESOLVED, global.unresolved_type(), 0);
         }
     }
-    if let Some((dso, symbol)) =
-        retained.iter().find_map(|&index| dsos[index.index()].definition(global.name()).map(|symbol| (index, *symbol)))
-    {
+    let retained_dsos = retained.iter().map(|&index| (index, &dsos[index.index()]));
+    if let Some((dso, symbol)) = bald_dynamic::first_definition(retained_dsos, global.name()) {
         return (DynamicSource::provider(dso), symbol.import_type(), symbol.size);
     }
     let sym_type = retained

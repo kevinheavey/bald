@@ -98,11 +98,14 @@ fn an_explicit_arch_is_not_upgraded_by_one_special_object() {
         let main = t.c(arch, "int global; void *ptr=&global; int main(void){return global;}", &[]);
         let extra = t.c(special, "int extra(void){return 1;}", &[]);
         for reference in [false, true] {
-            // As ld64, bald refuses Haswell code in a plain x86_64 image;
-            // ld64.lld links it.
-            let refused = !reference && special == "x86_64h";
-            let image = t.link_as(reference, arch, MACOS13, &[&main, &extra], &[], !refused);
-            if !refused {
+            // As ld64, bald refuses Haswell code in a plain x86_64 image and
+            // arm64e code in an arm64 one, unless told to allow it;
+            // ld64.lld links both.
+            for (flags, linked) in [(&[][..], reference), (&["-allow_sub_type_mismatches"][..], true)] {
+                let image = t.link_as(reference, arch, MACOS13, &[&main, &extra], flags, linked);
+                if !linked {
+                    continue;
+                }
                 assert_eq!(cpu_subtype(&Image::read(&image)), expected, "{arch} {special} reference={reference}");
             }
         }

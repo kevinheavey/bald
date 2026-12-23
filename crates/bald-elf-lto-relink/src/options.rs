@@ -5,7 +5,7 @@
 //! remarks, `dwo_dir=`, index-only links, `debug-pass-manager`), read a file
 //! this proof does not know about, or are not known at all, decline.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Options that only steer code generation.
 const PURE: &[&str] = &[
@@ -81,12 +81,19 @@ pub fn reports_modules(option: &str) -> bool {
 /// Where in the ThinLTO cache `directory` this link's modules go. LLVM's
 /// cache key omits its own command line options (`-inline-threshold=`,
 /// `-basic-block-sections=`), so modules compiled under others must not be
-/// found: links that pass any keep a subdirectory named for them.
+/// found: links that pass any keep a subdirectory named for them, and for
+/// the contents of a file one names (a list of basic block sections).
 pub fn cache_namespace(directory: PathBuf, options: &[String]) -> Option<PathBuf> {
     let mut key = Vec::new();
-    for option in options.iter().filter(|option| option.starts_with('-')) {
+    // Not a `sample-profile=`: its contents are in LLVM's key.
+    for option in options.iter().filter(|option| option.starts_with('-') || option.starts_with("cs-profile-path=")) {
         key.extend_from_slice(option.as_bytes());
         key.push(0);
+        if let Some((_, value)) = option.split_once('=')
+            && Path::new(value).is_file()
+        {
+            key.extend_from_slice(&bald_sha256::sha256(&std::fs::read(value).ok()?));
+        }
     }
     if key.is_empty() {
         return Some(directory);

@@ -30,6 +30,7 @@ struct SettledState {
     symbols: FxHashMap<Vec<u8>, u64>,
     symbol_sections: FxHashMap<Vec<u8>, SymbolSection>,
     common_block: Option<(bald_layout_merge_types::OutputSectionId, u64)>,
+    counters: Vec<u64>,
 }
 pub struct AssignInputs<'a> {
     pub check_sections: bool,
@@ -305,7 +306,7 @@ fn assign(
     // addresses split more LOADs, it must still hold every header.
     let mut header_floor = 0;
     let empty_retention = bald_script_empty_policy::Retention::with_provided(sc, provided);
-    for _ in 0..8 {
+    for round in 0..32 {
         refresh_objsyms(&mut objsyms, placements);
         bald_layout_script_state::refresh_merged_symbols(&mut objsyms, &merge_bases);
         bald_layout_script_state::refresh_common_symbols(&mut objsyms, common_block);
@@ -426,9 +427,11 @@ fn assign(
                     && previous.symbols == pass.symbols
                     && previous.symbol_sections == pass.symbol_sections
                     && previous.common_block == common_block
+                    && (previous.counters == pass.replayed.counters || round == 31)
             })
             && (declared.is_some() || load_reserve.covers(nseg, segment_count as u64));
         if settled {
+            bald_layout_script_replay::refuse_moved_back(pass.replayed.moved_back, outsecs)?;
             let mut overlap = None;
             if check_sections && !sc.noinhibit_exec && pass.address_diagnostics.iter().any(|(error, _)| *error) {
                 let errors = pass.address_diagnostics.iter().filter(|(error, _)| *error);
@@ -551,6 +554,7 @@ fn assign(
             symbols: pass.symbols,
             symbol_sections: pass.symbol_sections,
             common_block,
+            counters: pass.replayed.counters,
         });
     }
     Err(bald_error::invalid_invocation(
@@ -597,7 +601,7 @@ pub fn prepare_replay(
         validation::noload_tables(plan, &outsecs[plan.out_sec], &linker_made, sc.lld)?;
         if plan.items.iter().any(|item| matches!(item, ScriptItem::Synthetic { .. })) {
             if !empty_inputs_added {
-                bald_layout_script_replay::backend::add_empty_inputs(&mut linker_made, arch, outsecs);
+                bald_layout_script_replay::backend::add_empty_inputs(&mut linker_made, arch, outsecs, sc);
                 empty_inputs_added = true;
             }
             backend(plan, &outsecs[plan.out_sec], &linker_made, sc.lld)?;
@@ -651,7 +655,7 @@ pub fn symbols(
         .map(|i| (i, outsecs[i].size));
     let mut previous: Option<PassResult> = None;
     let mut placed = bald_layout_script_empty::snapshots(outsecs);
-    for _ in 0..8 {
+    for round in 0..32 {
         if let Some((i, size)) = bss {
             let end = outsecs[i]
                 .addr
@@ -716,10 +720,12 @@ pub fn symbols(
         });
         let repeated = previous.as_ref().is_some_and(|last| {
             last.symbols == pass.symbols
+                && (last.replayed.counters == pass.replayed.counters || round == 31)
                 && last.symbol_sections == pass.symbol_sections
                 && next.as_ref().is_none_or(|next| *next == placed)
         });
         if repeated {
+            bald_layout_script_replay::refuse_moved_back(pass.replayed.moved_back, outsecs)?;
             if !defer_assertions && !inputs.sections.noinhibit_exec {
                 check_assertions(&pass.assertion_failures)?;
             }
@@ -769,7 +775,7 @@ pub fn kept_backend_inputs(
         kept[plan.out_sec.index()] = plan.kept_inputs();
     }
     let mut made = bald_layout_bin_script::linker_made(outsecs);
-    bald_layout_script_replay::backend::add_empty_inputs(&mut made, arch, outsecs);
+    bald_layout_script_replay::backend::add_empty_inputs(&mut made, arch, outsecs, script);
     for input in made {
         if let Some(bald_script_sections::Place::Into { rank, keep: true, .. }) =
             script.place(script.linker_file(), input.name, input.flags)

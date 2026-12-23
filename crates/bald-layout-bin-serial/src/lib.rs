@@ -12,9 +12,9 @@ use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_classify::{dropped_final_metadata, uses_default_init_priority};
 use bald_layout_bin_names::{
-    SectionDisposition, decompressed_debug_name, incremental_pad_eligible, incremental_slot, is_eh_frame_section,
-    is_gnu_property_section, is_riscv_attributes_section, merge_class_name, named_by_default_script,
-    orphan_output_name, scripted_orphan_name, section_disposition_in,
+    SectionDisposition, decompressed_debug_name, discarded_note, incremental_pad_eligible, incremental_slot,
+    is_eh_frame_section, is_gnu_property_section, is_riscv_attributes_section, merge_class_name,
+    named_by_default_script, orphan_output_name, scripted_orphan_name, section_disposition_in,
 };
 use bald_layout_bin_script::{Contrib, ContribRank, apply_script_order};
 use bald_layout_bin_types::BinCore;
@@ -190,6 +190,10 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
             }
             let script_place = bald_layout_bin_classify::script_placement::<COMMON>(script, obj, shndx, in_name)?;
             if script_place == Some(bald_script_sections::Place::Discard) {
+                // What a property note says of its object's code stays true.
+                if is_gnu_property_section(in_name) {
+                    sink(Item::Property(shndx))?;
+                }
                 continue;
             }
             let ordered = if ROUTING {
@@ -317,7 +321,7 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
             .map(|file_idx| {
                 let (mut items, mut unique) = (Vec::with_capacity(files[file_idx].sections.len() / 2), 0);
                 let result = classify(file_idx, &mut |item| {
-                    unique += usize::from(matches!(&item, Item::Place(place) if place.unique));
+                    unique += usize::from(matches!(&item, Item::Place(place) if place.unique || place.deferred));
                     items.push(item);
                     Ok(())
                 });
@@ -464,7 +468,7 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
                 opts.mode.lld(),
                 opts.notes
                     .generated()
-                    .with_properties(!property_inputs.is_empty())
+                    .with_properties(!property_inputs.is_empty() && !discarded_note(script, b".note.gnu.property"))
                     .with_attributes(files, &riscv_attribute_inputs),
             ),
         )?,

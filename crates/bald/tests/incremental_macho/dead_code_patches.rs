@@ -155,3 +155,89 @@ fn hidden_functions_a_dylib_stops_calling_release_their_imports() {
         }
     }
 }
+
+/// An export list that names a hidden function does not export it, and so
+/// does not keep it: a patch took a name listed without wildcards for a
+/// root.
+#[test]
+fn a_listed_hidden_function_nothing_calls_dies() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    for listed in ["_f", "_*"] {
+        let flags =
+            ["-dead_strip", "-exported_symbol", "_ea", "-exported_symbol", listed, "-undefined", "dynamic_lookup"];
+        let t = Md::new();
+        std::fs::create_dir(t.path("fresh")).unwrap();
+        let assemble = |name: &str, source: &str| {
+            t.cc_for("arm64-apple-macos11", name, &format!(".text\n{source}\n.subsections_via_symbols\n"))
+        };
+        let hidden = assemble("a.s", ".private_extern _f\n.p2align 2\n_f: bl _puts\nret");
+        for body in ["bl _f", "nop\nbl _f", "nop"] {
+            let object = assemble("b.s", &format!(".globl _ea\n.p2align 2\n_ea: {body}\nret"));
+            link(&t, &[&hidden, &object], &flags, false);
+            link(&t, &[&hidden, &object], &flags, true);
+            assert_eq!(names(&t, "out"), names(&t, "fresh/out"), "{listed}: {body}");
+        }
+    }
+}
+
+/// An object's weak copy of a function lost to a strong definition, and
+/// was all that used it. An edit that dropped the copy left the function
+/// in the image, and what only it imported bound.
+#[test]
+fn a_dropped_weak_copy_releases_the_definition_it_used() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    let flags = ["-dead_strip", "-exported_symbol", "_ea", "-undefined", "dynamic_lookup"];
+    let t = Md::new();
+    std::fs::create_dir(t.path("fresh")).unwrap();
+    let assemble = |name: &str, source: &str| {
+        t.cc_for("arm64-apple-macos11", name, &format!(".text\n{source}\n.subsections_via_symbols\n"))
+    };
+    let strong = assemble("a.s", ".globl _f\n.p2align 2\n_f: bl _puts\nret");
+    let copy = ".globl _f\n.weak_definition _f\n.p2align 2\n_f: ret";
+    for (body, copy) in [("bl _f", copy), ("nop\nbl _f", copy), ("nop", "")] {
+        let object = assemble("b.s", &format!(".globl _ea\n.p2align 2\n_ea: {body}\nret\n{copy}"));
+        link(&t, &[&strong, &object], &flags, false);
+        link(&t, &[&strong, &object], &flags, true);
+        assert_eq!(names(&t, "out"), names(&t, "fresh/out"), "{body}");
+    }
+}
+
+/// A weak copy that lost is not in the image, with or without
+/// `-dead_strip`, and uses no import: one it alone still names goes with
+/// its last user, and none comes in for it.
+#[test]
+fn a_losing_weak_copy_uses_no_import() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    for flags in [&["-undefined", "dynamic_lookup"][..], &["-undefined", "dynamic_lookup", "-dead_strip"]] {
+        for winner in ["", "\n.weak_definition _f"] {
+            let t = Md::new();
+            std::fs::create_dir(t.path("fresh")).unwrap();
+            let assemble = |name: &str, source: &str| {
+                t.cc_for("arm64-apple-macos11", name, &format!(".text\n{source}\n.subsections_via_symbols\n"))
+            };
+            let first = |body: &str| assemble("a.s", &format!(".globl _f{winner}\n.p2align 2\n_f: {body}\nret"));
+            let second = |body: &str| {
+                let source = format!(
+                    ".globl _ea\n.p2align 2\n_ea: bl _f\nret\n\
+                     .globl _f\n.weak_definition _f\n.p2align 2\n_f: {body}\nret"
+                );
+                assemble("b.s", &source)
+            };
+            for (step, bodies) in [
+                ("bl _puts", "bl _puts"),
+                ("nop", "bl _puts"),
+                ("nop", "nop"),
+                ("nop", "bl _puts"),
+                ("bl _puts", "nop"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let inputs = [&*first(bodies.0), &second(bodies.1)];
+                link(&t, &inputs, flags, false);
+                link(&t, &inputs, flags, true);
+                assert_eq!(names(&t, "out"), names(&t, "fresh/out"), "{flags:?} {winner} {step}");
+            }
+        }
+    }
+}

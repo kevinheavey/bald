@@ -120,7 +120,7 @@ jobs:
           cargo test --locked -p bald-validate-elf -p bald-validate-capture -p bald-validate-merge -p bald-validate \
             --test records --test snapshot --test pool --test merge --test static_link --test inventory -- --test-threads=1
           cargo test --locked -p bald-validate-invocation -p bald-validate-replacement --tests
-          cargo test --locked -p bald-validate-aarch64 -p bald-validate-riscv64 -p bald-validate-elf32 --lib
+          cargo test --locked -p bald-validate-elf32 --lib
           cargo test --locked -p bald-validate --test client composition
       - name: Check actual Bald output and edits against the same validator
         env:
@@ -221,80 +221,6 @@ jobs:
         uses: actions/cache/save@v5
         with:
           path: ${{ runner.temp }}/validator-sccache
-          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
-
-  smoke-pe:
-    if: github.event.action != 'closed'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    container: *validator-container
-    defaults: *validator-defaults
-    env:
-      CARGO_INCREMENTAL: '0'
-      CARGO_PROFILE_TEST_DEBUG: '0'
-      SCCACHE_CACHE_SIZE: 512M
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/pinned-ubuntu
-        with:
-          disable-host-core-handler: 'false'
-          packages: clang lld llvm sccache
-      - name: Speed up capture and replay
-        run: |
-          cat >> "$CARGO_HOME/config.toml" <<'EOF'
-          [profile.dev.package.sha2]
-          opt-level = 3
-          EOF
-      - name: Restore PE validator compiler cache
-        id: compiler-cache
-        uses: actions/cache/restore@v5
-        with:
-          path: ${{ runner.temp }}/validator-pe-sccache
-          key: validator-pe-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
-          restore-keys: |
-            validator-pe-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
-      - name: Start compiler cache
-        run: |
-          export SCCACHE_DIR="$RUNNER_TEMP/validator-pe-sccache"
-          echo "SCCACHE_DIR=$SCCACHE_DIR" >> "$GITHUB_ENV"
-          echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
-          sccache --start-server
-      - name: Check Windows DLLs, import libraries and incremental EXEs
-        env:
-          TMPDIR: /tmp
-          CARGO_PROFILE_DEV_DEBUG: '0'
-        run: |
-          cargo test --locked -p bald-validate-coff -p bald-validate-coff-policy --tests
-          cargo build --locked --no-default-features -p bald-pe -p bald-validate-pe
-          python3 scripts/check-validator-dependencies.py --built-pe target/debug/bald-validate-pe target/debug/bald-pe
-          pe=(--linker target/debug/bald-pe --validator target/debug/bald-validate-pe)
-          pe_dir="$(mktemp -d)"
-          trap 'rm -rf "$pe_dir"' EXIT
-          python3 scripts/verify-validator-pe.py --jobs 2 "${pe[@]}" >"$pe_dir/0.log" 2>&1 &
-          p0=$!
-          python3 scripts/verify-validator-pe.py --jobs 2 "${pe[@]}" --debug >"$pe_dir/1.log" 2>&1 &
-          p1=$!
-          rc0=0 rc1=0
-          wait "$p0" || rc0=$?
-          cat "$pe_dir/0.log"
-          wait "$p1" || rc1=$?
-          cat "$pe_dir/1.log"
-          [[ "$rc0" == 0 && "$rc1" == 0 ]]
-      - name: Report compiler cache usage
-        id: compiler-stats
-        env:
-          RESTORED_CACHE: ${{ steps.compiler-cache.outputs.cache-matched-key }}
-        run: |
-          if sccache --show-stats --stats-format=json |
-              jq -e --arg restored "$RESTORED_CACHE" '.stats | .cache_writes > 0 and ($restored == "" or .compiler_write_duration.secs >= 60)' >/dev/null; then
-            echo "refresh=true" >> "$GITHUB_OUTPUT"
-          fi
-          sccache --stop-server || true
-      - name: Save PE validator compiler cache
-        if: github.event_name != 'pull_request' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: ${{ runner.temp }}/validator-pe-sccache
           key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
 
   replay:

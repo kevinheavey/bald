@@ -102,6 +102,11 @@ pub fn stale_name(
     for &index in old {
         // References only dead-stripped atoms made kept nothing alive.
         candidates.extend(state.live_refs(index));
+        // Nor does the record tell which of its weak copies that lost it
+        // used: it used the winner in their place.
+        candidates.extend(
+            state.weak_copies(index).map(|(global, _)| global).filter(|&global| state.global_at(global).addr != 0),
+        );
         for import in state.import_refs(index) {
             *old_import_users.entry(import).or_default() += 1;
             candidate_names.push(state.import_at(import).name.as_bytes());

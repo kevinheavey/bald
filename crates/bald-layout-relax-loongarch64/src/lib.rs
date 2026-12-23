@@ -235,16 +235,32 @@ impl<'s, 'a, 'link> Section<'s, 'a, 'link> {
     /// back by within its growth slot. Data does not shrink.
     #[inline(never)]
     fn code_offset(&self, sym: SymbolId) -> u64 {
-        let (obj, index) = match self.global(sym) {
-            None => (self.obj, sym.index()),
-            Some(Definition::Section(r)) => (&self.inputs.files[r.file.index()], r.sym.index()),
-            Some(_) => return 0,
-        };
+        let Some((file, index)) = self.defining_symbol(sym) else { return 0 };
+        let obj = &self.inputs.files[file];
         obj.sym_real_section(index)
             .and_then(|section| obj.sections.get(section.index()))
             .filter(|section| section.sh_flags & SHF_EXECINSTR != 0)
             .and_then(|_| obj.symbols.get(index))
             .map_or(0, |symbol| symbol.st_value)
+    }
+
+    /// The file and symbol table index of the section symbol `sym` names.
+    fn defining_symbol(&self, sym: SymbolId) -> Option<(usize, usize)> {
+        match self.global(sym) {
+            None => Some((self.file.index(), sym.index())),
+            Some(Definition::Section(r)) => Some((r.file.index(), r.sym.index())),
+            Some(_) => None,
+        }
+    }
+
+    /// The output section `sym` is defined in.
+    #[cold]
+    #[inline(never)]
+    fn home(&self, sym: SymbolId) -> Option<usize> {
+        let (file, index) = self.defining_symbol(sym)?;
+        let section = self.inputs.files[file].sym_real_section(index)?;
+        let placement = self.inputs.placements[file].get(section.index())?;
+        placement.out_sec.output_section().map(|id| id.index())
     }
 
     fn tp_offset(&self, sym: SymbolId, addend: i64) -> Option<i64> {
@@ -382,12 +398,12 @@ fn plan_section(
         let p = base + off;
         let before = deleted;
         let measure = |target: u64, code: Option<SymbolId>| {
-            let margin = inputs.drift.margin(inputs.outsecs, osec, target)?;
+            let margin = inputs.drift.margin(inputs.outsecs, osec, target, || cx.home(code?))?;
             // Growth slots can keep every input's base in place while the
             // later of the two ends moves back with the code deleted before
             // it in its own input.
             let margin = match inputs.incremental {
-                true if target < base => margin.saturating_add(code.map_or(0, |sym| cx.code_offset(sym))),
+                true if target <= base => margin.saturating_add(code.map_or(0, |sym| cx.code_offset(sym))),
                 true if target >= base + bytes.len() as u64 => margin.saturating_add(before),
                 _ => margin,
             };

@@ -22,6 +22,7 @@ use bald_macho_patch_snapshot::Snapshot;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+pub mod order;
 pub mod slow;
 
 /// An object the patch changed or added, by its state index.
@@ -127,9 +128,10 @@ fn fast(
             let name = global.name.as_bytes();
             if left_out(name) {
                 Edge::Fail
-            } else if global.flags & GlobalState::COMMON != 0 {
-                // Which unchanged units declare it is not recorded: a loose
-                // one that does needs no member for it.
+            } else if global.flags & (GlobalState::COMMON | GlobalState::SUPPLIED) != 0 {
+                // Which unchanged units declare a common is not recorded: a
+                // loose one that does needs no member for it, and nor does a
+                // reference a library met first.
                 Edge::None
             } else {
                 resolve(name, global.definer.map(|d| d.index()))
@@ -142,7 +144,12 @@ fn fast(
         if left_out(name) {
             return Edge::Fail;
         }
-        state.global_index_bytes(name).map_or_else(|| resolve(name, None), |index| globals[index])
+        if let Some(index) = state.global_index_bytes(name) {
+            return globals[index];
+        }
+        // A library supplies a name the image imports, whatever defines it now.
+        let imported = std::str::from_utf8(name).is_ok_and(|name| state.import(name).is_some());
+        if imported { Edge::None } else { resolve(name, None) }
     };
     // Each changed unit's, over all of them: one unit can hold most.
     let undefined: Vec<(usize, &[u8])> =

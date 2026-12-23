@@ -14,7 +14,7 @@ private def made : List (String × Nat) :=
    (".dynbss",8),(".copyrel",8),(".copyrel.rel.ro",8),(".data.rel.ro",1),(".comment",1),(".gnu_debuglink",1)]
 
 /-- The usual section for the parts of an input section, such as `.text` for `.text.f`. -/
-private def gathers (out own : Name) : Bool :=
+def gathers (out own : Name) : Bool :=
   out == own || hasPrefix own (text out ++ ".") ||
     [(".init_array",[".ctors"]),(".fini_array",[".dtors"]),(".data.rel.ro",[".data.rel.ro"]),(".bss",[".dynbss","COMMON"]),
       (".text",[".gnu.linkonce.t"]),(".rodata",[".gnu.linkonce.r"]),(".data",[".gnu.linkonce.d"])].any fun (o,starts) =>
@@ -67,7 +67,7 @@ private def File.row (f : File) (r : Row) : Check Unit := do
     | _ => false
   must ok part s!"invalid fields of {name}"
   if !r.allocated then
-    must (r.addr == 0 && r.flags &&& (2^64-1-0x830) == 0) part s!"{name} has an address or flags of a loaded section"
+    must (r.addr == 0 && r.flags &&& (2^64-1-(if r.kind == 4 then 0x870 else 0x830)) == 0) part s!"{name} has an address or flags of a loaded section"
     return
   must (r.flags &&& (2^64-1-0x102004f7) == 0) part s!"unknown flags of {name}"
   must (r.addr % max 1 r.align == 0) part s!"{name} is not aligned"
@@ -94,6 +94,8 @@ def Context.headers (c : Context) (at_ : Std.HashMap Key Nat) : Check Unit := do
   for r in f.rows.toList.drop 1 do
     let name := text r.name
     f.row r
+    -- `retained` checks these.
+    if r.kind == 4 && !r.allocated then continue
     match made.find? (·.1 == name) with
     | some (_,kind) => must (r.kind == kind || inputs.contains r.name) part s!"{name} has the type {r.kind}"
     | none => must (inputs.contains r.name || inputs.any (gathers r.name ·)) part s!"unknown name {name}"

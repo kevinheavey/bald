@@ -293,13 +293,13 @@ jobs:
           probes="$(mktemp -d)"
           trap 'rm -rf "$probes"' EXIT
           # The test drivers use the usual qemu-user command names.
-          for cpu in aarch64 riscv64 i386 arm; do
+          for cpu in i386 arm; do
             emulator="$(command -v "qemu-$cpu-static")"
             ln -s "$emulator" "$probes/qemu-$cpu"
           done
           PATH="$probes:$PATH" BALD_TEST_LINKER="$PWD/target/release/bald" \
             RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test \
-            -p bald-validate-aarch64 -p bald-validate-riscv64 -p bald-validate-elf32 --tests -- --ignored
+            -p bald-validate-elf32 --tests -- --ignored
           python3 scripts/verify-static-gc-libraries.py "$BALD_INTERNAL_TEST_GC_LINKER" --survey-validator "$BALD_INTERNAL_TEST_VALIDATOR" --require-all --capture "$probes/original"
           mv "$probes/original" "$probes/moved"
           python3 scripts/verify-static-gc-libraries.py --survey-validator "$BALD_INTERNAL_TEST_VALIDATOR" --require-all --replay "$probes/moved"
@@ -740,7 +740,25 @@ jobs:
           sccache --start-server
       - *download
       - *restore
-      - name: Check PE histories under Wine
+      - name: Cache the pinned Lean compiler
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/bald-lean
+          key: lean-linux-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}
+      - name: Install the pinned Lean compiler
+        run: |
+          if [[ ! -x "$RUNNER_TEMP/bald-lean/bin/lean" ]]; then
+            pin=$(cat lean-toolchain)
+            v=${pin#leanprover/lean4:v}
+            cd "$RUNNER_TEMP"
+            curl -fLsS --retry 3 -o lean.tar.zst "https://github.com/leanprover/lean4/releases/download/v$v/lean-$v-linux.tar.zst"
+            echo '2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb  lean.tar.zst' | sha256sum --check
+            mkdir -p bald-lean
+            tar --zstd -xf lean.tar.zst --strip-components=1 -C bald-lean
+            rm -f lean.tar.zst
+          fi
+          echo "$RUNNER_TEMP/bald-lean/bin" >> "$GITHUB_PATH"
+      - name: Check PE histories in Lean and run them under Wine
         run: |
           probes="$(mktemp -d)"
           trap 'rm -rf "$probes"' EXIT
@@ -755,14 +773,15 @@ jobs:
             WINEPREFIX="$probes/wine" wineserver --wait
           ) &
           wine_pid=$!
-          RUSTC_WRAPPER=sccache cargo build --locked --profile ci-test --no-default-features -p bald-pe -p bald-validate-pe
+          RUSTC_WRAPPER=sccache cargo build --locked --profile ci-test --no-default-features -p bald-pe -p bald-validate-pdb
+          mkdir "$probes/lean"
+          (cd verification && LEAN_PATH="$probes/lean" python3 ../scripts/compile-lean.py --deps --opt 2 PeLinkMeaningCheck --exe PeLinkMeaningReplay)
           wait "$zlib_pid"
           wait "$mingw_pid"
           wait "$wine_pid"
-          WINEPREFIX="$probes/wine" python3 scripts/verify-validator-pe.py --debug --wine wine \
-            --linker target/ci-test/bald-pe --validator target/ci-test/bald-validate-pe --zlib "$probes/zlib.tar.gz"
-          WINEPREFIX="$probes/wine" python3 scripts/verify-validator-pe-app.py --wine wine --mingw "$probes/mingw.deb" \
-            --linker target/ci-test/bald-pe --validator target/ci-test/bald-validate-pe --zlib "$probes/zlib.tar.gz"
+          WINEPREFIX="$probes/wine" python3 scripts/verify-pe-app.py --wine wine --mingw "$probes/mingw.deb" \
+            --linker target/ci-test/bald-pe --lean "$probes/lean" --pdb-checker target/ci-test/bald-validate-pdb \
+            --zlib "$probes/zlib.tar.gz"
       - *verify
       - *stop_sccache
       - name: Save PE histories compiler cache

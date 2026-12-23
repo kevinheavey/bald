@@ -62,7 +62,7 @@ theorem input_member {reg arc os : List Object} {o : Object}
       · exact List.mem_append_left _ prior
       · have eq : o = x := by simpa using last
         exact List.mem_append_right _ (eq.symm ▸ pull.member)
-    · exact List.mem_append_right _ (List.mem_of_mem_erase rem)
+    · exact List.mem_append_right _ (List.mem_of_mem_erase ((LinkResolve.remainder_perm ..).mem_iff.mp rem))
 
 theorem Sources.member {reg arc opt i os o} (h : Sources reg arc opt i)
     (trace : i.extraction os) (selected : o ∈ os) :

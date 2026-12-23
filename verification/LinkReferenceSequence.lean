@@ -70,14 +70,22 @@ slot. The latter includes unused library members, for script selectors. -/
 structure Profile where
   files : List (ByteArray × Nat) := []
   nextSlot : Nat := 0
+  /-- Positions in files of the inputs which the command names itself. -/
+  named : List Nat := []
 
-def Profile.add (p : Profile) (files : List ByteArray) (chosen : Option (List Object)) :
-    ResultOf Profile := do
+/-- Where the required objects are among the chosen ones. -/
+def positions (required chosen : List Object) : List Nat :=
+  let named : Std.HashSet Nat := .ofList (required.filterMap Object.fileSlot)
+  chosen.zipIdx.filterMap fun ((o : Object),(i : Nat)) => if o.fileSlot.any named.contains then some i else none
+
+def Profile.add (p : Profile) (files : List ByteArray) (chosen : Option (List Object))
+    (required : List Object := []) : ResultOf Profile := do
   let rows := files.zipIdx p.nextSlot
   let extra ← match chosen with
     | none => pure rows
     | some xs => xs.mapM (member p.files.length rows)
-  return ⟨p.files ++ extra,p.nextSlot + files.length⟩
+  let own := (chosen.map (positions required)).getD (List.range extra.length)
+  return ⟨p.files ++ extra,p.nextSlot + files.length,p.named ++ own.map (p.files.length + ·)⟩
 
 /-- Read the physical declarations and check every index first.
 A default version only supplies extra lookup names during selection. -/
@@ -93,7 +101,7 @@ def profileFiles (opt : LinkOptions) (p : Profile) : List Stage → ResultOf Pro
     let live := opt.extra .runtime ++ regular.map aliases
     let result := Mixed.finish opt.archiveMode live
       (Tree.mapAll (fun b => {b with rows := b.rows.map aliases}) batches)
-    let p ← p.add (Mixed.files batches) (some (result.live.drop live.length))
+    let p ← p.add (Mixed.files batches) (some (result.live.drop live.length)) (Mixed.mandatory batches)
     profileFiles opt p rest
   | .group libs :: rest => do
     let reg := p.files.map Prod.fst

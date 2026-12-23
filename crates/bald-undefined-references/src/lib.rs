@@ -5,6 +5,7 @@ use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 pub mod lines;
+mod symbols;
 
 pub struct Inputs<'a, 'link> {
     pub files: &'a [FileRef<'link>],
@@ -51,15 +52,9 @@ pub fn lld_references(
         let (archive, member) = object.source().encoded_parts();
         let name = member.unwrap_or(archive);
         let name = name.rsplit('/').next().unwrap_or(name);
-        let enclosing = object.symbols.iter().enumerate().find(|&(index, sym)| {
-            sym.sym_type() != bald_elf_types::STT_SECTION
-                && sym.sym_type() != bald_elf_types::STT_FILE
-                && object.sym_real_section(index).is_some_and(|id| id.index() == section)
-                && sym.st_value <= offset
-                && offset < sym.st_value.saturating_add(sym.st_size)
-        });
-        let place = match enclosing {
-            Some((_, sym)) => symbol(object.sym_name(sym)),
+        let symbols = lines.symbols(files, file);
+        let place = match symbols.enclosing(section, offset) {
+            Some(index) => symbol(object.sym_name(&object.symbols[index])),
             None => {
                 let section_name = String::from_utf8_lossy(object.section_name(&object.sections[section]));
                 format!("{section_name}+0x{offset:x}")
@@ -75,8 +70,9 @@ pub fn lld_references(
             }
             text.push_str("\n>>>               ");
         } else {
-            let source = object.symbols.iter().find(|sym| sym.sym_type() == bald_elf_types::STT_FILE);
-            if let Some(source) = source.map(|sym| object.sym_name(sym)).filter(|name| !name.is_empty()) {
+            if let Some(source) =
+                symbols.source.map(|index| object.sym_name(&object.symbols[index])).filter(|name| !name.is_empty())
+            {
                 text.push_str(&format!("{}\n>>>               ", String::from_utf8_lossy(source)));
             }
         }
@@ -124,18 +120,8 @@ pub fn gnu_located(
     let place = gnu_line_place((files, lines), site);
     // bfd's nearest-line search without line tables: the last function or
     // untyped symbol at or before the offset.
-    let function = object
-        .symbols
-        .iter()
-        .enumerate()
-        .filter(|&(index, sym)| {
-            matches!(sym.sym_type(), bald_elf_types::STT_FUNC | bald_elf_types::STT_NOTYPE)
-                && object.sym_real_section(index).is_some_and(|id| id.index() == section)
-                && sym.st_value <= offset
-                && !object.sym_name(sym).is_empty()
-        })
-        .max_by_key(|&(_, sym)| sym.st_value)
-        .map(|(_, sym)| object.sym_name(sym));
+    let function = lines.symbols(files, file).preceding(section, offset);
+    let function = function.map(|index| object.sym_name(&object.symbols[index]));
     let mut text = String::new();
     if let Some(function) = function {
         if last.as_ref().is_none_or(|(at, known)| (*at, known.as_slice()) != (file, function)) {
@@ -160,15 +146,16 @@ fn gnu_line_place((files, lines): (&[FileRef<'_>], &lines::LineCache), site: (us
             let section_name = String::from_utf8_lossy(object.section_name(&object.sections[section]));
             format!("{}:{}:({section_name}+0x{offset:x})", found.gnu, found.line)
         }
-        _ => gnu_place(object, section, offset),
+        _ => gnu_place(object, lines.symbols(files, file).source, section, offset),
     }
 }
 
 /// bfd's `%H` place without line tables: the STT_FILE name, if any, then
 /// the section and offset.
-fn gnu_place(object: &FileRef<'_>, section: usize, offset: u64) -> String {
-    let source = object.symbols.iter().find(|sym| sym.sym_type() == bald_elf_types::STT_FILE);
-    let source = source.map(|sym| String::from_utf8_lossy(object.sym_name(sym))).filter(|name| !name.is_empty());
+fn gnu_place(object: &FileRef<'_>, source: Option<usize>, section: usize, offset: u64) -> String {
+    let source = source
+        .map(|index| String::from_utf8_lossy(object.sym_name(&object.symbols[index])))
+        .filter(|name| !name.is_empty());
     let section_name = String::from_utf8_lossy(object.section_name(&object.sections[section]));
     let prefix = source.map_or_else(String::new, |source| format!("{source}:"));
     format!("{prefix}({section_name}+0x{offset:x})")

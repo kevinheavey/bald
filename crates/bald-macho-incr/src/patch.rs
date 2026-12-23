@@ -46,6 +46,15 @@ pub fn patch(
     let cache_path = request.cache.cache_path().ok_or("no relink cache")?;
     let state_path = bald_macho_incr_state::path_beside(cache_path);
     let snapshot_path = bald_macho_patch_snapshot::path_beside(cache_path);
+    // The driver tries no such patch of a link that writes a map.
+    #[cfg(unix)]
+    let plain = bald_macho_patch::patch::PatchRequest {
+        context: request.context,
+        cache: request.cache,
+        output: request.output,
+        transaction: request.transaction,
+        map: false,
+    };
     let state_file = match bald_input_cache_io::open_regular::<false>(&state_path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -55,17 +64,7 @@ pub fn patch(
             #[cfg(not(unix))]
             return Err("no incremental state".into());
             #[cfg(unix)]
-            return bald_macho_patch::patch::patch(
-                par,
-                &bald_macho_patch::patch::PatchRequest {
-                    context: request.context,
-                    cache: request.cache,
-                    output: request.output,
-                    transaction: request.transaction,
-                },
-                changes,
-            )
-            .map_err(bald_relink_reason::Decline::proof);
+            return bald_macho_patch::patch::patch(par, &plain, changes).map_err(bald_relink_reason::Decline::proof);
         }
         Err(_) => return Err("no incremental state".into()),
     };
@@ -120,18 +119,7 @@ pub fn patch(
     let mut declined: Option<Box<Snapshot>> = None;
     #[cfg(unix)]
     if changes.churn.is_none()
-        && let Some(result) = bald_macho_patch::incremental::patch(
-            par,
-            &bald_macho_patch::patch::PatchRequest {
-                context: request.context,
-                cache: request.cache,
-                output: request.output,
-                transaction: request.transaction,
-            },
-            changes,
-            &state,
-            &mut declined,
-        )
+        && let Some(result) = bald_macho_patch::incremental::patch(par, &plain, changes, &state, &mut declined)
     {
         phase("patch-plain");
         return result.map_err(Into::into);
@@ -419,10 +407,9 @@ pub fn patch(
         }
     };
     phase("patch-closure");
-    if reachability {
-        let inputs = ((request.context, &snapshot, changes, &renamed[..]), &archives[..]);
-        bald_macho_incr_changed::selection::retained(par, &state, inputs, &required, &removed, &changed)?;
-    }
+    let inputs = ((request.context, &snapshot, changes, &renamed[..]), &archives[..]);
+    let edited = (&changed[..], &mini.objects[..], reachability);
+    bald_macho_incr_changed::selection::settled(par, &state, inputs, &required, &removed, edited)?;
     phase("patch-retained");
     if let Some(candidate) =
         (candidates.iter()).find(|candidate| candidate.linked.is_none() && candidate.selection_unknown)

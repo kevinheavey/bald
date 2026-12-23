@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-reproduce-archive.workspace = true
 bald-args-spelling.workspace = true
 bald-driver-options.workspace = true
 bald-args-macho.workspace = true
@@ -20,6 +21,7 @@ bald-par.workspace = true
 rayon.workspace = true
 bald-chroot.workspace = true
 bald-output-io.workspace = true
+bald-output-prepopulate.workspace = true
 bald-response.workspace = true
 bald-response-bytes.workspace = true
 

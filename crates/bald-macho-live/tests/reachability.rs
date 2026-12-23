@@ -172,7 +172,7 @@ fn wide_cycles_and_live_support_match_the_breadth_first_walk() {
                     par,
                     &objects,
                     &[],
-                    Globals { all: false, exported: None },
+                    Globals { all: false, exported: None, auto_hidden: false },
                     (&names, &object_names),
                     unwind_edges(par, &objects),
                     parents,

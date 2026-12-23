@@ -22,6 +22,16 @@ pub fn link<'link>(
     result.map(|_| ())
 }
 
+/// This link wrote only side files. An image an earlier link left at the
+/// output is not its result: neither a proof that a repeated link has
+/// nothing to do, nor a file to touch.
+fn wrote_no_image(input_context: &InputContext<'_>, cache: bald_input_cache_state::CacheCommit<'_>) {
+    bald_input_cache_state::veto_null(input_context.cache_recorder());
+    if let Some(stat) = cache.output_path().and_then(bald_output_stat::stat_output) {
+        bald_input_cache_state::record_settled_output(cache, stat.cache_identity());
+    }
+}
+
 fn link_inner<'link>(
     par: &bald_par::Par,
     input_context: &InputContext<'link>,
@@ -30,6 +40,7 @@ fn link_inner<'link>(
     timer: &mut bald_timing::Timer,
 ) -> Result<bool> {
     if bald_pe_driver_entry::import_only::run(par, input_context, request)? {
+        wrote_no_image(input_context, cache_commit);
         return Ok(false);
     }
     let pe = request.options;
@@ -50,6 +61,7 @@ fn link_inner<'link>(
         for (path, bytes) in files {
             bald_output_io::write_artifact(par, &path, &bytes, request.output_transaction)?;
         }
+        wrote_no_image(input_context, cache_commit);
         return Ok(false);
     }
     if request.retry_archive_selection && !implicit_ltcg {

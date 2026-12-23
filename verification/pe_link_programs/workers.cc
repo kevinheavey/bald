@@ -23,7 +23,10 @@ int main() {
         });
     for (auto &t : threads) t.join();
     std::cout << total << " " << name << " " << destroyed << std::endl;
-    auto f = std::async(std::launch::async, []() -> int { throw std::runtime_error("moved"); });
+    // libc++ detaches the thread of std::async. QEMU can crash if one is still ending when the program does.
+    std::packaged_task<int()> task([]() -> int { throw std::runtime_error("moved"); });
+    auto f = task.get_future();
+    std::thread(std::move(task)).join();
     try { f.get(); } catch (const std::exception &e) { std::cout << e.what() << std::endl; }
     return 0;
 }

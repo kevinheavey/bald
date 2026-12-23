@@ -720,9 +720,9 @@ fn a_touched_output_costs_one_full_link_not_every_later_one() {
 /// patched output, as in a fresh link of the same inputs.
 #[test]
 fn lazy_data_patch_keeps_the_words_crel_relocations_apply() {
-    if Command::new("clang-22").arg("--version").output().is_err() {
-        return;
-    }
+    let clang =
+        ["clang-23", "clang-22"].into_iter().find(|clang| Command::new(clang).arg("--version").output().is_ok());
+    let Some(clang) = clang else { return };
     let dir = &fixture();
     let crel = |name: &str, value: u8| {
         std::fs::write(
@@ -732,7 +732,7 @@ fn lazy_data_patch_keeps_the_words_crel_relocations_apply() {
             ),
         )
         .unwrap();
-        checked(command_in("clang-22", dir).args([
+        checked(command_in(clang, dir).args([
             "--target=x86_64-linux-gnu",
             "-Wa,--allow-experimental-crel,--crel",
             "-c",

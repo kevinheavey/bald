@@ -173,6 +173,33 @@ fn an_incremental_thinlto_relink_follows_a_changed_llvm_option() {
     assert!(link("out", &[]) == plain, "and its removal");
 }
 
+/// Nor does LLVM's key hold what a file its options name says.
+#[test]
+fn an_incremental_thinlto_relink_follows_an_edited_list_of_basic_block_sections() {
+    let t = TestDir::new();
+    let ld = t.path("ld.lld");
+    std::os::unix::fs::symlink(bald_executable(), &ld).unwrap();
+    let source = "int b(int);int a(int x){if(x>3)return b(x)+2;for(int i=0;i<x;i++)x+=b(i);return x;}\n";
+    compile(&t, "a", source, &["-flto=thin", "-O2"]);
+    let main = "int a(int);__attribute__((noinline)) int b(int x){return x;}int main(int c,char**v){return a(c);}\n";
+    compile(&t, "main", main, &["-flto=thin", "-O2"]);
+    let link = |out: &str| {
+        command_in("clang", t.dir.path())
+            .env_remove("BALD_CACHE")
+            .arg(format!("--ld-path={}", ld.display()))
+            .args(["-flto=thin", "-Wl,--no-fork", "-Wl,--incremental", "main.o", "a.o", "-o", out])
+            .arg("-Wl,--lto-basic-block-sections=list")
+            .checked_as("link fixture");
+        std::fs::read(t.path(out)).unwrap()
+    };
+    t.write("list", "v1\nf a\nc 0\n");
+    let before = link("out");
+    t.write("list", "v1\nf a\nc 0 1\nc 2\n");
+    let fresh = link("fresh");
+    assert!(before != fresh, "the list changes the code");
+    assert!(link("out") == fresh, "the relink's code follows the edited list");
+}
+
 /// A cached module skips the backend, so it would write no DWARF object and
 /// no remarks: a link asked for those keeps no ThinLTO cache of its own.
 #[test]

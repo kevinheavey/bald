@@ -549,7 +549,10 @@ def refusals(bench, where):
     out.unlink()
     refuse("-lnowhere", "gcc", *good, "-lnowhere")
     refuse("--no-such-option", "gcc", *good, "-Wl,--no-such-option")
-    refuse("-static conflicts with --dynamic-linker", "gcc", "-static", "-Wl,--dynamic-linker=/lib/ld.so", *good)
+    # Some drivers always name a loader. A static program has no use for it.
+    bench.link("reference", out, "gcc", "-static", "-Wl,--dynamic-linker=/lib/ld.so", *good)
+    run(out)
+    out.unlink()
     for static in ("-static", "-static-pie"):
         refuse("shared library in a static", "gcc", static, *good, str(where/"libopen.so"))
     # The code around a TLS descriptor has to be one of the known forms.

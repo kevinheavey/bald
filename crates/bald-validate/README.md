@@ -1158,19 +1158,13 @@ Neither measures normal driver performance.
 
 ## Other targets
 
-The freestanding [AArch64](../bald-validate-aarch64),
-[RV64](../bald-validate-riscv64) and [i386 and ARM](../bald-validate-elf32)
-checks have their own input profiles, mutation tests and QEMU runs.
+The freestanding [i386 and ARM](../bald-validate-elf32) checks have their
+own input profiles, mutation tests and QEMU runs.
 Use the per-target instructions and entry points.
-[A Lean checker](../../clanker-docs/wasm-link-meaning.md) covers WebAssembly.
-The [Windows x64 checker](../bald-validate-pe) follows a compiled DLL,
-its import library, client EXE and PDB through fresh and incremental edits.
-It also checks static archive selection and a C++ gzip program that calls
-MSVCRT and Kernel32. A second history drives the link through clang-cl
-and checks default libraries, alias targets and ordered C++ constructors
-with MinGW-w64 startup tables. Fresh optimized links cover COMDAT
-reachability, exact folding of leaf functions and unwind data, and
-LLD's narrow string pool.
+The Lean linker [audits AArch64 and RV64](../../clanker-docs/link-arch.md#programs-from-other-linkers).
+Lean checkers cover [WebAssembly](../../clanker-docs/wasm-link-meaning.md) and
+[PE files](../../clanker-docs/pe-link-meaning.md), and [`bald-validate-pdb`](../bald-validate-pdb/README.md)
+covers the PDBs of PE files.
 The x86-64 ELF command does not select these profiles automatically.
 
 ## Separate checks for hosted C++ and LTO

@@ -90,6 +90,9 @@ pub enum Step<'s> {
     Object(&'s Parsed),
     /// An archive (or lazy object) slot.
     Library(usize),
+    /// A member loaded before LTO's code generation, which stays loaded. The
+    /// walk's `defined` holds its names.
+    Loaded(Member, &'s Parsed),
 }
 
 #[derive(Clone)]
@@ -116,6 +119,7 @@ enum Task<'s> {
     Object(&'s Parsed),
     Library(usize),
     Member(Member, usize),
+    Loaded(Member, &'s Parsed),
 }
 
 struct Queue<'s> {
@@ -366,6 +370,7 @@ type FirstInputs<'r, 's> = (&'r [usize], &'r [Step<'s>], &'r [usize], &'r FxHash
 enum StepInput {
     Object(Arc<ArchiveSymbols>, Vec<usize>, Vec<Alternate>, Vec<usize>),
     Library(usize),
+    Loaded(Member),
 }
 
 impl PartialEq for StepInput {
@@ -384,6 +389,7 @@ impl PartialEq for StepInput {
                     && anti == other_anti
             }
             (Self::Library(a), Self::Library(b)) => a == b,
+            (Self::Loaded(a), Self::Loaded(b)) => a == b,
             _ => false,
         }
     }
@@ -400,6 +406,7 @@ impl Inputs {
                     parsed.anti_dependencies.clone(),
                 ),
                 Step::Library(slot) => StepInput::Library(*slot),
+                Step::Loaded(member, _) => StepInput::Loaded(*member),
             })
             .collect();
         let mut banned: Vec<_> = banned.iter().copied().collect();
@@ -426,7 +433,7 @@ impl Queue<'_> {
         let (mut tasks, mut libraries) = (Vec::new(), Vec::new());
         for (at, task) in queued.iter().enumerate() {
             match *task {
-                Task::Object(_) => return None,
+                Task::Object(_) | Task::Loaded(..) => return None,
                 Task::Library(slot) => libraries.push((at, slot)),
                 Task::Member(member, reason) => tasks.push((member, reason)),
             }
@@ -528,6 +535,10 @@ pub fn walk_with_optional<'s, 'i, 'n>(
         while let Some(task) = queue.tasks.pop_front() {
             match task {
                 Task::Object(parsed) => queue.parse::<true>(parsed)?,
+                Task::Loaded(member, parsed) => {
+                    queue.selection.order.push(member);
+                    queue.parse::<false>(parsed)?;
+                }
                 Task::Library(slot) => {
                     let selection = &mut queue.selection;
                     // Which names a library provides and fetches does not
@@ -617,6 +628,10 @@ pub fn walk_with_optional<'s, 'i, 'n>(
                     Step::Library(slot) => {
                         queue.selection.read.insert(slot);
                         Task::Library(slot)
+                    }
+                    Step::Loaded(member, parsed) => {
+                        queue.selection.pulled.insert(member);
+                        Task::Loaded(member, parsed)
                     }
                 });
             }

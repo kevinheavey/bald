@@ -4,11 +4,12 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "10.0.0"
+version = "10.1.0"
 edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-elf-hash.workspace = true
 rayon.workspace = true
 bald-gnu-property-metadata.workspace = true
 bald-input-policy.workspace = true

@@ -19,8 +19,9 @@ DWARF records describe, selector stubs, Objective-C classes and categories, and 
 dylibs and static libraries. Two links must fail.
 
 A program's `without` names linkers that cannot link it. LLD ignores `-reexported_symbols_list`
-and `-alias_list`. Neither it nor Bald supports `.symbol_resolver`, so only Apple's linker and the Lean
-one link `c-resolver`.
+and `-alias_list`. Apple's linker leaves out what only a pattern in the first list matches, so
+`c-reexport-patterns` is for Bald and the Lean linker. Neither LLD nor Bald supports
+`.symbol_resolver`, so only Apple's linker and the Lean one link `c-resolver`.
 
 ## Linux and Mac
 

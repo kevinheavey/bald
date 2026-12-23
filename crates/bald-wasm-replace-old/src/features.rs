@@ -3,6 +3,7 @@ use bald_wasm_binary::binary::{Reader, name, section, uint};
 use bald_wasm_object::object::{FeaturePolicy, Object};
 use bald_wasm_replace_image::{Image, edit::Writes};
 use bald_wasm_replace_state::Object as Record;
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
 
 /// Debug edits can append to the plan, leaving its existing replacement tail intact.
@@ -38,19 +39,19 @@ impl MetadataShifts<'_> {
 
 /// Declines where a full link's check of the features the inputs use and
 /// disallow, now the `kept` ones of `had` and the `new`, could refuse them,
-/// and where it drops a feature only replaced units used: a patch only adds.
+/// and where it could drop a feature or producer: a patch only adds.
 pub fn check<'a>(
     opts: &bald_wasm_options::Options,
-    had: &[Record],
-    kept: impl Iterator<Item = &'a Record>,
-    new: impl Iterator<Item = &'a Object<'a>>,
+    had: &'a [Record],
+    kept: impl Iterator<Item = &'a Record> + Clone,
+    new: impl Iterator<Item = &'a Object<'a>> + Clone,
 ) -> Result<(), String> {
     let (mut used, mut disallowed) = (HashSet::new(), HashSet::new());
-    for object in kept {
+    for object in kept.clone() {
         used.extend(object.features.iter().map(String::as_str));
         disallowed.extend(object.disallowed.iter().map(String::as_str));
     }
-    for object in new {
+    for object in new.clone() {
         for (policy, feature) in &object.features {
             match policy {
                 FeaturePolicy::Used if opts.features.as_ref().is_some_and(|allowed| !allowed.contains(feature)) => {
@@ -67,10 +68,42 @@ pub fn check<'a>(
             return Err(format!("an input disallows feature {feature}, which the link uses"));
         }
     }
-    match had.iter().flat_map(|o| &o.features).find(|feature| !used.contains(feature.as_str())) {
-        Some(gone) => Err(format!("feature {gone} is no longer used")),
+    let name = |object: &'a Object<'a>| bald_input_name::stable_input_name(&object.name);
+    let features = |o: &'a Object<'a>| {
+        let used = o.features.iter().filter(|(policy, _)| *policy == FeaturePolicy::Used);
+        used.map(move |(_, feature)| (feature.as_str(), name(o)))
+    };
+    let recorded = |o: &'a Record| o.features.iter().map(|feature| (feature.as_str(), o.name.as_str().into()));
+    if let Some(feature) =
+        droppable(had.iter().flat_map(recorded), kept.clone().flat_map(recorded).chain(new.clone().flat_map(features)))
+    {
+        return Err(format!("a full link may drop feature {feature}"));
+    }
+    let recorded = |o: &'a Record| (o.producers != 0).then(|| (o.producers, o.name.as_str().into()));
+    let producers = new.map(|o| (bald_wasm_replace_facts::producers(o), name(o))).filter(|&(hash, _)| hash != 0);
+    match droppable(had.iter().filter_map(recorded), kept.filter_map(recorded).chain(producers)) {
+        Some(_) => Err("a full link may drop a producer".into()),
         None => Ok(()),
     }
+}
+
+/// A claim of the inputs a link `had`, or has `now`, that may go with an
+/// archive member. A claim stays while a direct input makes it. Where none
+/// did, it stays with the members that make it, whose retiring is checked,
+/// unless the edit changed them.
+fn droppable<'a, C: Copy + Eq + std::hash::Hash>(
+    had: impl Iterator<Item = (C, Cow<'a, str>)>,
+    now: impl Iterator<Item = (C, Cow<'a, str>)>,
+) -> Option<C> {
+    let member = |(_, name): &(C, Cow<'a, str>)| name.ends_with(')');
+    let (had_members, had): (HashSet<_>, HashSet<_>) = had.partition(member);
+    let (members, now): (HashSet<_>, HashSet<_>) = now.partition(member);
+    let claims = |of: HashSet<(C, Cow<'a, str>)>| of.into_iter().map(|(claim, _)| claim).collect::<HashSet<C>>();
+    let mut lost: HashSet<C> = had_members.difference(&members).map(|&(claim, _)| claim).collect();
+    lost.extend(claims(had));
+    let (had_members, now) = (claims(had_members), claims(now));
+    lost.extend(claims(members).difference(&had_members));
+    lost.into_iter().find(|claim| !now.contains(claim))
 }
 
 /// Add the features `inputs` use to the module's, if `enabled`.

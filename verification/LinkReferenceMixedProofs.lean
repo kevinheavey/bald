@@ -10,6 +10,12 @@ set_option maxHeartbeats 800000
 
 variable {mode : ArchiveMode} {live pool result : List Object}
 
+private theorem erased (used : List Object) {xs ys : List Object} (perm : xs.Perm ys) :
+    (used.foldl (fun xs o => xs.erase o) xs).Perm (used.foldl (fun xs o => xs.erase o) ys) := by
+  induction used generalizing xs ys with
+  | nil => exact perm
+  | cons o used ih => exact ih (perm.erase o)
+
 private theorem residual (run : Trace mode live pool result) :
     ∃ used, result = live ++ used ∧
       let rest := used.foldl (fun xs o => xs.erase o) pool
@@ -18,8 +24,13 @@ private theorem residual (run : Trace mode live pool result) :
   | stop done => exact ⟨[],by simp,.refl _,done⟩
   | @step live pool o result pull _ ih =>
     obtain ⟨used,eq,perm,done⟩ := ih
-    refine ⟨o :: used,by simp [eq],perm.trans ?_,done⟩
-    simpa using (List.perm_cons_erase pull.member).symm.append_left live
+    have same : ((o :: used).foldl (fun xs o => xs.erase o) pool).Perm
+        (used.foldl (fun xs o => xs.erase o) (LinkResolve.remainder mode pool o)) :=
+      erased used (remainder_perm mode pool o).symm
+    refine ⟨o :: used,by simp [eq],(same.append_left result).trans (perm.trans ?_),?_⟩
+    · simpa using (((remainder_perm mode pool o).cons o).trans
+        (List.perm_cons_erase pull.member).symm).append_left live
+    · exact fun d m hard x mem => done d m hard x (same.mem_iff.mp mem)
 
 theorem search_trace (mode : ArchiveMode) (s : State) :
     let dst := search mode s

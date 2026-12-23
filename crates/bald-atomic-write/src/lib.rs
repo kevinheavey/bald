@@ -66,7 +66,7 @@ impl RenameSource for tempfile::TempPath {
 }
 
 // Keep the publication and guard lifetime decisions here. The filesystem
-// operations above and their Kani models follow the same control flow.
+// operations above and the models in the tests follow the same control flow.
 fn publish<const EXCHANGE: bool, F, T: RenameSource, E>(
     file: Result<F, E>,
     write: impl FnOnce(&mut F) -> Result<(), E>,
@@ -84,9 +84,6 @@ fn publish<const EXCHANGE: bool, F, T: RenameSource, E>(
     }
     close(file).publish_by_rename(rename)
 }
-
-#[cfg(kani)]
-mod proofs;
 
 #[cfg(test)]
 mod tests {
@@ -145,3 +142,6 @@ mod tests {
 
 #[cfg(test)]
 mod failures;
+
+#[cfg(test)]
+mod outcomes;

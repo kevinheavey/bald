@@ -1,9 +1,11 @@
 //! Source lines for a reference, read from an object's DWARF line table
 //! with its relocations applied, as GNU ld (bfd_find_nearest_line) and
 //! ld.lld (getSrcMsg) put them in undefined-symbol reports.
+use crate::symbols::Symbols;
 use bald_elf_types::{Arch, SHF_ALLOC};
 use bald_input_types::FileRef;
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// Where a line-table row puts code: its file as each reference names it.
@@ -25,10 +27,12 @@ type Rows = Arc<Vec<(u64, Option<SourceLine>)>>;
 /// An allocated section's addresses, after its index, in a relocated table.
 const SECTION_SHIFT: u32 = 40;
 
-/// Each file's rows, parsed once, keyed by section in their high bits.
+/// Each file's rows, parsed once, keyed by section in their high bits, and
+/// its symbols by address.
 #[derive(Default)]
 pub struct LineCache {
     rows: RefCell<rustc_hash::FxHashMap<usize, Rows>>,
+    symbols: RefCell<rustc_hash::FxHashMap<usize, Rc<Symbols>>>,
     /// Read legacy `.zdebug_*` tables too, as GNU ld does (ld.lld does not).
     zdebug: bool,
 }
@@ -38,6 +42,10 @@ impl LineCache {
     /// `.zdebug_*` tables.
     pub fn new(lld: bool) -> Self {
         Self { zdebug: !lld, ..Self::default() }
+    }
+
+    pub(crate) fn symbols(&self, files: &[FileRef<'_>], file: usize) -> Rc<Symbols> {
+        self.symbols.borrow_mut().entry(file).or_insert_with(|| Rc::new(Symbols::of(files[file]))).clone()
     }
 
     pub(crate) fn find(

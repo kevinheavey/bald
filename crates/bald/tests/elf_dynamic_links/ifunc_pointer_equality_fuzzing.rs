@@ -320,3 +320,40 @@ fn riscv64_got_load_reads_the_canonical_ifunc_stub() {
         unrelaxed_got_load(&RISCV64, def, load, binding);
     }
 }
+
+/// `-mcmodel=medany` code in a fixed-position program computes an IFUNC's
+/// address from the program counter, which gives its stub. A GOT load, a data
+/// word and a library must see that same address, not the implementation's.
+#[test]
+fn riscv64_gnu_medany_ifunc_address_is_the_one_everything_sees() {
+    skip_unless!(RISCV64.usable());
+    let dir = tempfile::tempdir().expect("temp dir");
+    let bin = bald_bin(dir.path(), &["ld", "ld.lld"]);
+    for (name, text) in [
+        (
+            "direct.c",
+            "static int two(void) { return 2; }\nstatic int (*res(void))(void) { return two; }\n\
+             int f(void) __attribute__((ifunc(\"res\")));\nint (*direct(void))(void) { return f; }\n",
+        ),
+        ("got.c", "int f(void);\nint (*table[])(void) = { f };\nint (*got(void))(void) { return f; }\n"),
+        ("lib.c", "int f(void);\nint (*library(void))(void) { return f; }\n"),
+        (
+            "main.c",
+            "#include <stdio.h>\ntypedef int (*fn)(void);\nfn direct(void), got(void), library(void);\n\
+             extern fn table[];\nint main(void) {\n  printf(\"got=%d table=%d library=%d calls=%d\\n\", got() == direct(),\n\
+             table[0] == direct(), library() == direct(), got()() + table[0]() + library()());\n  return 0;\n}\n",
+        ),
+    ] {
+        std::fs::write(dir.path().join(name), text).expect("write a source");
+    }
+    let gcc = |args: &[&str], what: &str| RISCV64.gcc(dir.path(), &bin).arg("-O2").args(args).checked_as(what);
+    gcc(&["-fno-pie", "-mcmodel=medany", "-c", "direct.c", "main.c"], "compile the program");
+    gcc(&["-fPIC", "-c", "got.c", "lib.c"], "compile GOT code");
+    gcc(&["-shared", "lib.o", "-o", "libf.so"], "link the library");
+    let own = ["-no-pie", "direct.o", "main.o", "got.o"];
+    gcc(&[&own[..], &["./libf.so", "-Wl,-rpath,.", "-o", "dynamic"]].concat(), "link a dynamic program");
+    gcc(&[&own[..], &["lib.o", "-static", "-o", "static"]].concat(), "link a static program");
+    for program in ["dynamic", "static"] {
+        assert_eq!(RISCV64.run(dir.path(), program), "got=1 table=1 library=1 calls=6\n", "{program}");
+    }
+}

@@ -65,3 +65,66 @@ INIT16.chunk	output-build	src/lib.rs	add_counts(base, chunk);	add_counts(base, &
 INIT16.files	output-build	src/lib.rs	row[i] = start;	row[i] = counts[i];	some ([2, 0, 0], [4, 0, 1])	some ([2, 0, 1], [1, 0, 1])	JobCounts	file_begins
 INIT16.section	output-build	src/lib.rs	base[section.index()] = cursor;	base[section.index()] = 0;	some ([(2, 0, 2), (0, 2, 3)], 5, [2, 0, 0])	some ([(2, 0, 2), (0, 2, 3)], 5, [0, 0, 0])	SectionSpans	spans_follow_file_offsets
 INIT16.order	output-build	src/lib.rs	totals[i] > 0	totals[i] > 2	some ([2, 0], 5)	some ([0], 3)	SectionSpans	spans_follow_file_offsets
+SearchOrder	input-selection	src/lib.rs	search(directories, named(".so").as_ref(), Some(archive.as_ref()), lookup)	search(directories, archive.as_ref(), Some(named(".so").as_ref()), lookup)	true	false	LibrarySearch	find_with_in_order
+SearchStatic	input-selection	src/lib.rs	if static_only {	if !static_only {	true	false	LibrarySearch	find_with_in_order
+SearchExact	input-selection	src/lib.rs	name.strip_prefix(':')	name.strip_prefix('=')	true	false	LibrarySearch	find_in_order
+SearchName	input-selection	src/lib.rs	["lib", name, suffix].concat()	["lib", suffix, name].concat()	true	false	LibrarySearch	library_name
+ScopeClose	input-selection	src/wasm.rs	inputs.truncate(start);	inputs.truncate(start + 1);	some (none, 1, 1)	some (none, 1, 2)	BinaryScope	finish_exact
+ScopeFormat	input-selection	src/wasm.rs	(format == "binary")	(format != "binary")	some (some 3, 1, 3)	some (none, 1, 3)	BinaryScope	option_exact
+ScopeWord	input-selection	src/wasm.rs	"-b" | "--format" | "-format" => rest.next()	"-b" | "--format" => rest.next()	some (some 3, 1, 3)	some (none, 2, 3)	BinaryScope	option_exact
+OperandMissing	input-selection	src/wasm.rs	ok_or(OperandError::Missing)	ok_or(OperandError::JoinedOnly)	[some (200, 0), some (2, 0), some (100, 1), some (0, 1)]	[some (100, 0), some (2, 0), some (100, 1), some (0, 1)]	BinaryScope	operand_exact
+SearchDefault	input-selection	src/wasm.rs	Self::OutputDefault => !pic,	Self::OutputDefault => pic,	(some false, some true)	(some true, some false)	BinaryScope	static_exact
+MarkerOpens	input-selection	src/wasm.rs	!std::mem::replace(&mut self.lazy, true)	std::mem::replace(&mut self.lazy, true)	some true	some false	BinaryScope	markers_exact
+GroupTail	reproduce	src/arguments.rs	if delimiter && head == "--" {	if !delimiter && head == "--" {	(some (some (true, 2), 0), some (some (false, 1), 1))	(some (some (false, 1), 1), some (some (true, 2), 0))	ArgumentGroups	next_exact
+GroupNext	reproduce	src/arguments.rs	rest.first().copied()	None	some (some (false, 1), 1)	some (some (false, 0), 2)	ArgumentGroups	next_exact
+GroupEnd	reproduce	src/arguments.rs	.min(rest.len())	.min(rest.len() / 2)	some (some (false, 2), 0)	some (some (false, 1), 1)	ArgumentGroups	next_exact
+MachoRole	reproduce	src/arguments.rs	"-sectcreate" | "-segcreate" | "-sectorder" =>	"-sectcreate" | "-sectorder" =>	[some (some true), some (some true), some (some false), some none]	[some (some true), some none, some (some false), some none]	ArgumentGroups	option_role
+MachoFile	reproduce	src/arguments.rs	if index == 2 =>	if index == 1 =>	[some 1, some 1, some 8]	[some 1, some 8, some 1]	ArgumentGroups	replayed_word
+CopyChunk	output-record-copy	src/lib.rs	if whole[at] != *new {	if whole[at] == *new {	some [1, 2, 5, 4]	some [1, 2, 3, 4]	RecordWrites	copy_changed_exact
+CopyTail	output-record-copy	src/lib.rs	if tail != source_tail {	if tail == source_tail {	some [1, 2, 5]	some [1, 2, 3]	RecordWrites	copy_changed_exact
+TakeRun	output-record-copy	src/lib.rs	split_off_mut(..source.len())	split_off_mut(..source.len() / 2)	some (some 2, 1)	some (some 1, 2)	RecordWrites	take_exact
+PendingRun	output-record-copy	src/lib.rs	|| self.bytes != self.source	|| self.bytes == self.source	(some false, some true)	(some true, some false)	RecordWrites	pending_exact
+SerialBatch	output-record-copy	src/lib.rs	one_worker || bytes <= CHUNK_BYTES	one_worker || bytes < CHUNK_BYTES	[some true, some false, some true]	[some false, some false, some true]	RecordWrites	serial_exact
+QueueOrder	output-record-copy	src/lib.rs	if pending(&piece) {	if !pending(&piece) {	some (some [1, 2])	some (some [0])	RecordWrites	queue_exact
+KeptPrefix	output-record-copy	src/coverage.rs	|| end > file_end {	|| end >= file_end {	[some true, some false]	[some false, some false]	FileRanges	prefix_exact
+KeptUnwind	output-record-copy	src/coverage.rs	if within > self.0.size {	if within >= self.0.size {	[some true, some false]	[some false, some false]	FileRanges	unwind_exact
+StepGap	layout-builtin-step	src/lib.rs	s.page.offset(*s.address) != 0	s.page.offset(*s.address) == 0	some [8456, 4360, 8472, 4376]	some [4360, 264, 4376, 280]	SectionStep	placed_exactly
+StepExit	layout-builtin-step	src/lib.rs	let start = if leaves {	let start = if relro {	some [8192, 4096, 8208, 4112]	some [4360, 264, 4376, 280]	SectionStep	placed_exactly
+StepFile	layout-builtin-step	src/lib.rs	after.max(mapped)	after.min(mapped)	some [4608, 512, 4624, 528]	some [4608, 264, 4624, 280]	SectionStep	placed_exactly
+StepThread	layout-builtin-step	src/lib.rs	*s.tbss_cursor = Some(end);	*s.tbss_cursor = Some(end - size);	some (some 4400, 4360)	some (some 4384, 4360)	SectionStep	placed_exactly
+StepRemoved	layout-builtin-step	src/lib.rs	if !removed {	if removed {	some (none, 4384)	some (some 4400, 4384)	SectionStep	placed_exactly
+StepRun	layout-builtin-step	src/lib.rs	s.relro_start.is_none()	s.relro_start.is_some()	some (some 256, 512)	some (some 256, 4376)	SectionStep	placed_exactly
+X109	layout-builtin-step	src/lib.rs	self.relro.checked_align_up(end)	self.load.checked_align_up(end)	some (8168, 4072)	some (65512, 61416)	SectionStep	lazy_got_boundary
+WordStarts	parallel-write	src/lib.rs	rank += count;	rank = count;	some ([0, 2, 3], 5)	some ([0, 2, 1], 2)	OrdinalRanks	starts_exact
+RankBelow	parallel-write	src/lib.rs	& ((1u64 <<	| ((1u64 <<	some 3	some 4	OrdinalRanks	rank_exact
+OrdinalBit	parallel-write	src/lib.rs	1 << (ordinal % 64))	1 << (ordinal % 32))	some (1, 8589934592)	some (1, 2)	OrdinalRanks	mark_exact
+CheckRepeat	parallel-write	src/lib.rs	if count != items {	if count > items {	some false	some true	OrdinalRanks	validate_exact
+CheckRange	parallel-write	src/lib.rs	>> (total % 64) != 0	>> (total % 64) == 0	(some true, some false)	(some false, some true)	OrdinalRanks	validate_exact
+PlanLength	input-cache-merge-scan	src/lib.rs	checked_add(12)?	checked_add(8)?	some (some 68)	some (some 64)	MergeScanBlob	section_end_exact
+PlanOrder	input-cache-merge-scan	src/lib.rs	section.order.len() != section.frags.len()	section.order.len() < section.frags.len()	some none	some (some 68)	MergeScanBlob	section_end_exact
+BlobTag	input-cache-merge-scan	src/lib.rs	if hashed2 {	if !hashed2 {	some [8, 0]	some [8, 128]	MergeScanBlob	encode_exact
+OPT2	input-cache-merge-scan	src/lib.rs	(section.frags.len() as u32)	(section.long.len() as u32)	some [1, 2, 3, 165]	some [2, 2, 3, 165]	MergeScanBlob	section_written
+BlobLength	input-cache-merge-scan	src/lib.rs	if buf.len() != self.encoded_len {	if buf.len() < self.encoded_len {	some false	some true	MergeScanBlob	wrong_length
+PlacedOutput	output-apply-types	layout-placement:src/lib.rs	if self.0 > Self::MERGE.0	if self.0 >= Self::MERGE.0	[some none, some none, some (some 4294967292), some (some 0)]	[some none, some (some 4294967293), some (some 4294967292), some (some 0)]	BaldStageTables	output_exact
+PlacedMerge	output-apply-types	layout-placement:src/lib.rs	MERGE.0 && self.offset <= u32::MAX as u64 {	MERGE.0 && self.offset < u32::MAX as u64 {	[some (some 7), some (some 4294967295), some none, some none]	[some (some 7), some none, some none, some none]	BaldStageTables	merge_exact
+LoadZeroTail	layout-segments	src/lib.rs	(!zero_filled || section.is_nobits())	(zero_filled || section.is_nobits())	some [(0, 1, 6), (2, 2, 6)]	some [(0, 2, 6)]	LoadGroups	grouped
+LoadWritable	layout-segments	src/lib.rs	rules.scriptless	!rules.scriptless	some [(0, 1, 7)]	some [(0, 0, 6), (1, 1, 7)]	LoadGroups	grouped
+LoadSeparate	layout-segments	src/lib.rs	!rules.rosegment	rules.rosegment	some [(0, 0, 4), (1, 1, 5)]	some [(0, 1, 5)]	LoadGroups	grouped
+LoadUnion	layout-segments	src/lib.rs	segment.flags |= perm;	segment.flags = perm;	some [(0, 1, 5)]	some [(0, 1, 4)]	LoadGroups	grouped
+LoadHeaders	layout-segments	src/lib.rs	index == 0 && headers_in_first	index == 0 || headers_in_first	some 1	some 2	LoadCounts	counted
+LoadThread	layout-segments	src/lib.rs	if section.size != 0 && !(section.is_nobits() && section.flags & SHF_TLS != 0) {	if section.size != 0 {	some 0	some 1	LoadCounts	payload
+LoadEnd	layout-segments	src/lib.rs	*off = (*off).min(file_end);	*off = (*off).max(file_end);	some (1, 80)	some (1, 4096)	LoadCounts	pruned
+HeaderNumber	layout-segments	src/lib.rs	u32::try_from(index)	u32::try_from(position)	some [2, 0, 1]	some [1, 0, 0]	SectionPlaces	numbered
+OverlapTouch	layout-segments	src/lib.rs	before.size > distance	before.size >= distance	some none	some (some 1)	SectionPlaces	scanned
+ExecuteOnly	layout-segments	src/lib.rs	PF_X && !(segment.offset == 0 && segment.filesz >= headers_size)	PF_X && !(segment.offset == 0 || segment.filesz >= headers_size)	some [1, 5]	some [5, 5]	SectionPlaces	code_only
+RowInvalid	input-cache-index	src/lib.rs	*valid = false;	*valid = true;	some ([some 0, none, some 2], [7, 0, 7], false)	some ([some 0, none, some 2], [7, 0, 7], true)	DecodedRows	keep_exact
+RowHash	input-cache-index	src/lib.rs	Decision::Skip => (None, 0)	Decision::Skip => (None, 1)	some [7, 0, 7]	some [7, 1, 7]	DecodedRows	keep_exact
+RowWorker	input-cache-index	src/lib.rs	decode(first + at)	decode(first - at)	some [some 2, some 3]	some [some 2, none]	DecodedRows	fill_exact
+RowSame	input-cache-index	src/lib.rs	**a == **b	**a != **b	some true	some false	RepeatedPaths	same_exact
+PUB4	input-cache-index	src/lib.rs	*slot = place;	*slot = 0;	some ([1, 2], [(0, 2)])	some ([1, 0], [(0, 2)])	RepeatedPaths	index_exact
+RowReplace	input-cache-index	src/lib.rs	entries[earlier] = None;	entries[later] = entries[earlier].take();	some [none, some 20, some 31]	some [none, some 20, some 11]	RepeatedPaths	replace_exact
+PublishWrite	atomic-write	src/lib.rs	write(&mut file)?;	let _ = write(&mut file);	some (some 1)	some none	PublishOnce	unwritten
+PublishRename	atomic-write	src/lib.rs	rename(&self)?;	let _ = rename(&self);	some (some 4)	some none	PublishOnce	ordinary
+PublishDisarm	atomic-write	src/lib.rs	self.disarm();	if false { self.disarm(); }	none	some none	PublishOnce	ordinary
+PublishRegular	atomic-write	src/lib.rs	matches!(regular(), Ok(true))	regular().is_ok()	some (some 4)	some none	PublishOnce	irregular
+PublishFallback	atomic-write	src/lib.rs	exchange(&file).is_ok()	{ exchange(&file)?; true }	some none	some (some 3)	PublishOnce	fallback

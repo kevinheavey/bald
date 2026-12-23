@@ -49,8 +49,14 @@ pub fn replace(
         code.push(first..first.checked_add(u32_at(dbi, at + 8)?).context("a contribution is past 4 GiB")?);
     }
     let address = |record: &[u8; 32]| Le::get_at::<u32>(record, 0);
-    let mut new: Vec<[u8; 32]> =
-        records.iter().filter(|record| !code.iter().any(|range| range.contains(&address(record)))).copied().collect();
+    let patched = |record: &[u8; 32]| code.iter().any(|range| range.contains(&address(record)));
+    let (stale, mut new): (Vec<[u8; 32]>, Vec<_>) = records.iter().copied().partition(patched);
+    // The frame data of a weak function that another object overrides names the
+    // other's code, and cannot be told from that object's own.
+    ensure!(
+        stale.is_sorted_by(|a, b| address(a) < address(b)) && frames.iter().all(|(record, _)| patched(record)),
+        "an overridden function's frame data describe another's code"
+    );
     for (record, program) in frames {
         let mut record = *record;
         Le::put_at::<u32>(&mut record, 20, *names.get(program.as_str()).context("FPO program not in /names")?);

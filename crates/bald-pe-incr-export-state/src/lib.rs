@@ -146,6 +146,57 @@ impl Exports {
     }
 }
 
+/// Names a patch may not simply add.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NewNames {
+    /// The image exports every eligible external definition (GNU-style
+    /// automatic exports or `--export-all-symbols`): a new name is an export.
+    pub exports_all: bool,
+    /// Sorted hashes of names that LTO inputs define but the image lacks.
+    /// Generated code may hold their weak definitions inlined, which a new
+    /// strong one replaces. A chance match only costs a full link.
+    lto: Vec<u32>,
+}
+
+impl NewNames {
+    /// `gone` are the keys of the names LTO used up.
+    pub fn new(exports_all: bool, gone: impl Iterator<Item = u128>) -> Self {
+        let mut lto: Vec<u32> = gone.map(|key| key as u32).collect();
+        lto.sort_unstable();
+        lto.dedup();
+        Self { exports_all, lto }
+    }
+
+    pub fn has_lto(&self) -> bool {
+        !self.lto.is_empty()
+    }
+
+    pub fn used_by_lto(&self, key: u128) -> bool {
+        self.lto.binary_search(&(key as u32)).is_ok()
+    }
+
+    pub fn encode(&self, out: &mut Vec<u8>) {
+        put(out, usize::from(self.exports_all));
+        put(out, self.lto.len());
+        self.lto.iter().for_each(|hash| out.extend_from_slice(&hash.to_le_bytes()));
+    }
+
+    pub fn decode(c: &mut Cursor<'_>) -> Option<Self> {
+        let exports_all = c.num()? != 0;
+        let lto = c.list::<4, _>(|c| Some(u32::from_le_bytes(c.array::<4>()?)))?;
+        lto.is_sorted().then_some(Self { exports_all, lto })
+    }
+}
+
+#[test]
+fn new_names_round_trip() {
+    let names = NewNames::new(true, [9u128, 3, 9].into_iter());
+    let mut out = Vec::new();
+    names.encode(&mut out);
+    assert_eq!(NewNames::decode(&mut Cursor::new(&out)), Some(names.clone()));
+    assert!(names.used_by_lto(3) && !names.used_by_lto(4));
+}
+
 #[test]
 fn round_trip() {
     let exports = Exports {

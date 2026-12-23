@@ -129,6 +129,26 @@ pub fn choose_weak<'state>(
         let visible = rest.visible > 0
             || (copies.iter())
                 .any(|&(object, symbol)| !bald_macho_live::roots::hidden_copy(&objects[object].symbols[symbol]));
+        // The archive member that supplied a name is not loaded for it if an
+        // object that had none now defines it, though the member still does.
+        if let Some(global) = global_of(name)
+            && let Some(provider) = global.definer
+            && replaced.contains(&provider.get())
+            && provider.index() < state.object_count()
+            && state.object_name(provider.index()).ends_with(')')
+            && state.object_name(provider.index()).contains('(')
+        {
+            let strong = strong.get(&name).map(|def| match def {
+                Def::Section { obj, .. } => old.owner(obj.index()),
+                Def::Absolute { .. } | Def::Common { .. } => usize::MAX,
+            });
+            let owners = || copies.iter().map(|&(object, _)| old.owner(object)).chain(strong);
+            if owners().any(|owner| owner == provider.index())
+                && owners().any(|owner| owner != provider.index() && !had_copy(owner, global.name))
+            {
+                return Err(format!("{} may change its archive selection", global.name));
+            }
+        }
         let winner = if strong.contains_key(&name) {
             None
         } else {

@@ -614,6 +614,9 @@ pub struct Replayed {
     pub data: Vec<ScriptDataSite>,
     pub fills: Vec<ScriptWrite>,
     pub bases: bald_layout_script_types::BlockBases,
+    /// The first `. = <expr>` moving the counter backwards.
+    pub moved_back: Option<(OutputSectionId, u64, u64)>,
+    pub counters: Vec<u64>,
 }
 impl Replayed {
     /// Replay results retain (input, host, offset); notes/EH honor pattern positions, slots require zero.
@@ -650,6 +653,8 @@ impl Replayed {
             }
         }
         for mut section in replay {
+            combined.moved_back = combined.moved_back.or(section.moved_back);
+            combined.counters.append(&mut section.counters);
             combined.dots.append(&mut section.dots);
             combined.data.append(&mut section.data);
             combined.bases.merged.append(&mut section.merged);

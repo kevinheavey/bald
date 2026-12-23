@@ -101,8 +101,6 @@ class Project:
     runs: tuple = ()
     # What emcc needs to know to finish a module that it did not link.
     finish: str = ""
-    # Why the meaning checker refuses the project, if it cannot judge it.
-    unsupported: str = ""
     # What the meaning checker rightly finds wrong in LLD's module.
     wrong: str = ""
     # The variants in which Bald rightly writes other bytes than LLD.
@@ -368,7 +366,7 @@ def judge(work, project, link, variant, tools):
     both, only = VARIANTS[variant]
     findings, times, outputs, prints = [], {}, {}, {}
     linkers = {"lld": tools.lld, "bald": tools.bald}
-    if tools.lean and not project.unsupported:
+    if tools.lean:
         linkers["lean"] = tools.lean
     for linker, path in linkers.items():
         where = link / variant / linker
@@ -393,11 +391,13 @@ def judge(work, project, link, variant, tools):
         # Its own options, as Bald's do not change what a link means.
         code, text, times[f"meaning {linker}"] = run([tools.meaning, output, *args, *both], link)
         text = text.decode(errors="replace").strip()
-        refused = "relocatable files" if "-r" in args else project.unsupported or (project.wrong if linker == "lld" else "")
+        refused = "relocatable files" if "-r" in args else project.wrong if linker == "lld" else ""
+        # LLD then adds the offset of a merged string twice.
+        twice = linker == "lld" and "-shared" in args and "--no-merge-data-segments" in both
         if refused:
             if not code or not re.search(refused, text):
                 findings.append(f"{linker} meaning: expected {refused!r}: {code} {text[:300]}")
-        elif code:
+        elif code and not (twice and "contents differ" in text):
             findings.append(f"{linker} meaning: {code} {text[:300]}")
         for program, arguments, stdin, expected in project.runs:
             # em++ needs `target_features`, which --strip-all removes.
@@ -428,6 +428,12 @@ def judge(work, project, link, variant, tools):
                 # LLD then imports all functions of a shared module, used or not, and
                 # the address of data that only debug information mentions.
                 theirs = [line for line in theirs if not line.startswith(("function env ", "global GOT.mem ")) or line in ours]
+            if linker == "lean":
+                # LLD also imports functions that nothing calls: those whose address alone is used, which it
+                # takes from the GOT, and some that the module defines and exports.
+                uncalled = {line.split()[-1] for line in ours if line.startswith(("global GOT.func ", "function "))}
+                theirs = [line for line in theirs
+                          if not (line.startswith("function env ") and line.split()[-1] in uncalled) or line in ours]
             if "-r" in args:
                 # Object files from Clang import their memory. LLD and Bald define one, and Lean does not.
                 ours, theirs = ([line for line in lines if line != "memory env __linear_memory"] for lines in (ours, theirs))

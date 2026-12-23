@@ -2,7 +2,7 @@
 """Replay one production edit at a time in a temporary archive of HEAD.
 
 Use --check to lint the working tree without Kani. Otherwise select roadmap
-IDs or individual named cases, e.g. scripts/kani-mutations.py DRV6 PUB4 X03.
+IDs or individual named cases, e.g. scripts/kani-mutations.py DRV6 RES4 X03.
 Without selectors the whole catalog runs. Use --exact for a nonempty list
 of individual cases, or --list to inspect a selection. Shards keep edits
 with the same baseline together. With --parallel, up to three workers use separate
@@ -99,7 +99,7 @@ def catalog(root):
             previous = number
             targets.add((proof, harness))
             add(name, location, Path(proof), harness, before, after, assertion, int(covers))
-        if len(targets) != 31:
+        if len(targets) != 29:
             raise ValueError("Incomplete composition catalog")
     return cases
 
@@ -177,8 +177,6 @@ def replay(root, case, verified):
     crate = case.proof.parts[1]
     # These proofs need integration tests or cfg(test) helpers.
     test_crates = {
-        "bald-input-cache-index", "bald-input-cache-merge-scan",
-        "bald-parallel-write",
         "bald-elf-replace-imports-kept",
         "bald-output-patch", "bald-pdb-msf",
     }

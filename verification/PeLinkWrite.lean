@@ -46,10 +46,10 @@ def headerBytes (names : List String) (places : List Nat) (symbols count : Nat) 
   let pair := fun (p : Nat × Nat) => le 2 p.1 ++ le 2 p.2
   let dos := pad 0x3c (le 2 0x5a4d) ++ le 4 0x40
   let file := join [le 4 0x4550,le 2 m.code,le 2 x.outputs.size,le 4 0,le 4 symbols,le 4 count,le 2 (optionalSize m),
-    le 2 (2 + (if j.fixed then 1 else 0) + (if j.large.getD (m.width == 8) then 0x20 else 0) + if m.width == 4 then 0x100 else 0)]
+    le 2 (2 + (if j.fixed then 1 else 0) + (if j.large.getD (m.width == 8) then 0x20 else 0) + (if m.width == 4 then 0x100 else 0) + if j.library then 0x2000 else 0)]
   let code := (x.outputs.toList.find? (·.flags &&& 0x20 != 0)).map (·.address)
   let image := up j.sectionAlign ((x.outputs.back?.map fun o => o.address+o.size).getD x.headerSize)
-  let optional := join [le 2 (if m.width == 4 then 0x10b else 0x20b),le 2 14,le 4 (sum 0x20),le 4 (sum 0x40),le 4 (sum 0x80),le 4 x.entry,le 4 (code.getD 0),
+  let optional := join [le 2 (if m.width == 4 then 0x10b else 0x20b),le 2 14,le 4 (sum 0x20),le 4 (sum 0x40),le 4 (sum 0x80),le 4 (x.entry.getD 0),le 4 (code.getD 0),
     -- Only 32-bit images give the start of their data.
     if m.width == 4 then le 4 0 else .empty,word j.base,le 4 j.sectionAlign,le 4 j.fileAlign,pair (j.system.getD j.version),pair j.image,pair j.version,le 4 0,
     le 4 image,le 4 x.headerSize,le 4 0,le 2 (j.subsystem.getD 3),le 2 j.protections,
@@ -83,6 +83,8 @@ def write : Result ByteArray := do
       b ← Patch.put b (← position p.address) (← x.contents p)
   let mut tables := []
   if !x.rebased.isEmpty then tables := (← Tables.writeRelocations x.relocations.1 x.rebased).pieces
+  if !x.job.exports.isEmpty then
+    tables := tables ++ (← Tables.writeExports x.exports.1 ⟨x.job.name,← x.offers⟩).pieces
   let rows ← x.rows
   if !rows.isEmpty then
     if let some (a,_) := (rows.zip (rows.drop 1)).find? fun (a,b) => b.start < a.stop then

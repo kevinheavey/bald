@@ -63,7 +63,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [static, dynamic, formats, machines]
+        # Each suite is an option of check-relr-proof.sh, with any arguments.
+        suite: [static, dynamic, formats pe, formats wasm macho, machines]
     runs-on: ubuntu-24.04
     container:
       image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
@@ -77,24 +78,29 @@ jobs:
       - uses: ./.github/actions/pinned-ubuntu
         with:
           disable-host-core-handler: 'false'
-          # The formats suite links and runs PE and WebAssembly programs.
-          i386: ${{ matrix.suite == 'formats' }}
+          # The formats suites link and run programs. Both test the shared core, which reads MinGW's libraries.
+          i386: ${{ matrix.suite == 'formats pe' }}
           packages: >-
-            clang gdb llvm-dev python3-pycparser ${{ matrix.suite == 'dynamic' && 'gnu-efi' || '' }}
-            ${{ matrix.suite == 'formats' && 'llvm python3-yaml mingw-w64 wine wine32:i386 wine64 wasi-libc
-            libclang-rt-18-dev-wasm32 libc++-18-dev-wasm32 libc++abi-18-dev-wasm32 qemu-user-static' || '' }}
+            clang gdb llvm-dev python3-pycparser ${{ matrix.suite == 'dynamic' && 'gnu-efi musl-tools' || '' }}
+            ${{ matrix.suite == 'static' && 'qemu-user-static' || '' }}
+            ${{ matrix.suite == 'formats pe' && 'llvm mingw-w64 wine wine32:i386 wine64 qemu-user-static' || '' }}
+            ${{ matrix.suite == 'formats wasm macho' && 'llvm python3-yaml mingw-w64 wasi-libc
+            libclang-rt-18-dev-wasm32 libc++-18-dev-wasm32 libc++abi-18-dev-wasm32' || '' }}
             ${{ matrix.suite == 'machines' && 'g++-aarch64-linux-gnu g++-riscv64-linux-gnu g++-powerpc64le-linux-gnu
             g++-14-loongarch64-linux-gnu qemu-user-static' || '' }}
       # Ubuntu's Node 18 cannot give a WASI module its imports.
       - uses: actions/setup-node@v6
-        if: matrix.suite == 'formats'
+        if: matrix.suite == 'formats wasm macho'
         with:
           node-version: '24.19.0'
-      - name: Install the Rust targets of the other formats
-        if: matrix.suite == 'formats'
+      - name: Install the Rust targets for Windows
+        if: matrix.suite == 'formats pe'
+        run: rustup target add x86_64-pc-windows-gnu x86_64-pc-windows-msvc
+      - name: Install the Rust targets for WebAssembly and macOS
+        if: matrix.suite == 'formats wasm macho'
         run: |
           rustup target add wasm32-unknown-unknown wasm32-wasip1 wasm32-wasip1-threads wasm32-wasip2 wasm32v1-none \
-            x86_64-pc-windows-gnu x86_64-pc-windows-msvc aarch64-apple-darwin x86_64-apple-darwin
+            aarch64-apple-darwin x86_64-apple-darwin
       - name: Install the Rust targets of the other machines
         if: matrix.suite == 'machines'
         run: |
@@ -140,14 +146,14 @@ jobs:
           key: ${{ steps.lean-cache.outputs.cache-primary-key }}
       # LLVM-MinGW and Wine, for clanker-docs/pe-link-programs.md#arm64.
       - name: Cache the tools for ARM64 Windows programs
-        if: matrix.suite == 'formats'
+        if: matrix.suite == 'formats pe'
         uses: actions/cache@v5
         with:
           path: target/arm64-windows
           key: arm64-windows-${{ hashFiles('scripts/arm64_windows.py') }}
       # Mach-O programs run in an emulator that uv fetches.
       - name: Install uv
-        if: matrix.suite == 'formats'
+        if: matrix.suite == 'formats wasm macho'
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           resolution-strategy: lowest
@@ -159,10 +165,12 @@ jobs:
           CARGO_PROFILE_TEST_DEBUG: '0'
           CARGO_INCREMENTAL: '0'
           SUITE: ${{ matrix.suite }}
-        run: scripts/check-relr-proof.sh "--$SUITE"
+        run: |
+          read -ra suite <<< "--$SUITE"
+          scripts/check-relr-proof.sh "${suite[@]}"
       # clanker-docs/macho-apps.md. The step above built Bald.
       - name: Compare larger Mach-O programs
-        if: matrix.suite == 'formats'
+        if: matrix.suite == 'formats wasm macho'
         run: |
           scripts/difftest-macho-apps.py "$RUNNER_TEMP/macho-apps" lua-x86_64 liblua-x86_64 ninja-x86_64 \
             --variant plain --variant icf --variant dead --bald target/debug/bald-macho

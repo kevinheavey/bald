@@ -114,7 +114,7 @@ and an expected assertion failure. All bounds below are part of the result.
 | 5525da65ed | Partial | X98 catches empty SFrame sections reaching the planner. X99 checks that only the sections consumed by a successful plan are dropped |
 | 146c135559 | Partial | X101 detects the old unaligned Mach-O string table after both indirect symbols and a caller-supplied reservation |
 | 91d7ea35ce | Gap | X102–X103 catch the explicit maximum PE function padding count collapsing to the default at parse time or when the driver selects the amount |
-| e32095b596 | Partial | X106 catches a temporary guard changing attributes on a source name that may have been reused after rename |
+| e32095b596 | Partial | A native test catches a temporary guard changing attributes on a source name that may have been reused after rename |
 | 2469b071d4 | Gap | X107 catches a second removal after rollback when the failed link used a redirected output |
 | cd85b67fd4 | Gap | X108 detects eager Wasm symbol lookups on type indices that may exceed the symbol count |
 | 99ac99dbfc | Gap | X109 catches aligning the lazy GOT header to the LOAD page instead of the smaller protection page |

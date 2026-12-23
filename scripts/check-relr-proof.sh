@@ -4,15 +4,17 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mode=${1:-}
 # The linkers for the other formats share no build products with ELF.
-if [[ $# == 1 && "$mode" == --formats ]]; then
-    exec python3 scripts/check-lean-formats.py
+# Arguments choose some of them.
+if [[ "$mode" == --formats ]]; then
+    shift
+    exec python3 scripts/check-lean-formats.py "${@/#/--format=}"
 fi
 # Programs for other machines need their cross compilers and QEMU.
 if [[ $# == 1 && "$mode" == --machines ]]; then
     exec python3 scripts/check-lean-machines.py
 fi
 if (( $# > 1 )) || [[ -n "$mode" && "$mode" != --images && "$mode" != --static && "$mode" != --dynamic ]]; then
-    echo "usage: $0 [--images|--static|--dynamic|--formats|--machines]" >&2
+    echo "usage: $0 [--images|--static|--dynamic|--formats [pe|wasm|macho]...|--machines]" >&2
     exit 2
 fi
 # Image checks run thousands of links. Collect orphaned linker children
@@ -56,7 +58,7 @@ if [[ $mode == --images || $mode == --dynamic ]]; then
     dynamic_replays=(
         --exe LinkHistoryDynamicReplay --exe LinkHistoryTlsReplay --exe LinkGuardDynamicReplay
         --exe LinkHistoryClientsReplay
-        --exe LinkReferenceLinker --exe LinkReferenceCompare --exe SystemLinkCompareDebugMain --exe LinkReferenceCaptureMain --exe LinkReferenceDynamicMain --exe LinkReferenceDynamicPublicationReplay
+        --exe LinkReferenceLinker --exe LinkReferenceCompare --exe SystemLinkRunMain --exe SystemLinkCompareDebugMain --exe LinkReferenceCaptureMain --exe LinkReferenceDynamicMain --exe LinkReferenceDynamicPublicationReplay
         --exe LinkReferenceDynamicCatchReplay --exe LinkReferenceDynamicRustPersonalityReplay
         --exe LinkReferenceDynamicCaptureReplay
         --exe DynLinkReplay --exe DynDemandReplay --exe DynInvocationReplay --exe DynProofReplay
@@ -122,7 +124,7 @@ compile_modules() {
         DynVariantTls DynVariantImage DynVariantPlt \
         DynShardMir DynShard DynShardPool DynProbe DynFastProbe DynProbeBits DynPhysicalProbe DynDsoPolicy \
         DynCheck DynAuditAll LinkDeltaDynamicProofs LinkHistoryDynamicProofs LinkHistoryTlsProofs LinkGuardDynamicProofs \
-        LinkHistoryClientsPublication LinkReferenceCommandProofs SystemLinkMachineProofs SystemLinkCompareMovedProofs
+        LinkHistoryClientsPublication LinkReferenceCommandProofs SystemLinkMachineProofs SystemLinkMemoryProofs SystemLinkAuditAll
 }
 
 # The writer probes need this linker build anyway. Collect MIR while
@@ -162,6 +164,10 @@ prepare_images() {
     if [[ $mode != --static ]]; then
         cargo build --locked -p bald-elf --features lto
         python3 verification/dyn_lto_native.py --linker "${CARGO_TARGET_DIR:-target}/debug/bald-elf"
+        # The next build replaces this linker with one without LTO.
+        python3 verification/system_link_compare_lto.py "$out/LinkReferenceLinker" \
+            --bald "${CARGO_TARGET_DIR:-target}/debug/bald-elf" \
+            --clang "${CLANG:-$(command -v clang-23 || command -v clang-22 || command -v clang)}"
     fi
     if [[ $mode != --static ]]; then
         cargo build --locked -p bald-validate-capture --example link_snapshot
@@ -192,6 +198,7 @@ check_dynamic_programs() {
     linker=$1 clang=$2 run_pool 4 <<'CHECKS'
     python3 verification/link_libc_rust_static.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/system_link_compare.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
+    python3 verification/system_link_compare_contract.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_compare_debug.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_languages.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_compare_moved.py "$out/LinkReferenceLinker" --bald "$linker"
@@ -199,6 +206,7 @@ check_dynamic_programs() {
     python3 verification/link_dynamic_project.py "$out/LinkReferenceDynamicMain" --linker "$linker" --replay "$out/LinkHistoryDynamicReplay" --tls-replay "$out/LinkHistoryTlsReplay" --guard-replay "$out/LinkGuardDynamicReplay" --client-replay "$out/LinkHistoryClientsReplay"
     python3 verification/link_reference_capture.py "$out/LinkReferenceCaptureMain" --bald "$linker" --snapshot "${CARGO_TARGET_DIR:-target}/debug/examples/link_snapshot"
     python3 verification/system_link_compare_static.py "$out/LinkReferenceLinker" --bald "$linker"
+    python3 verification/system_link_compare_damage.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_output.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_scripts.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/link_dynamic_archives.py "$out/LinkReferenceDynamicMain" --bald "$linker"
@@ -283,6 +291,7 @@ check_dynamic_programs() {
     python3 verification/link_dynamic_hash.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_dynamic_symbolic.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_dynamic_gc.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
+    python3 verification/system_link_run.py "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/link_dynamic_path.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_dynamic_tls.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
     python3 verification/link_dynamic_tls_needed.py "$out/LinkReferenceDynamicMain" --bald "$linker"
@@ -345,7 +354,7 @@ CHECKS
 check_dynamic_images() {
     local cross=()
     local clang
-    clang="${CLANG:-$(command -v clang-22 || command -v clang)}"
+    clang="${CLANG:-$(command -v clang-23 || command -v clang-22 || command -v clang)}"
     if [[ -n "${BALD_CROSS_SYSROOTS:-}" ]]; then
         cross=(--sysroots "$BALD_CROSS_SYSROOTS")
     fi
@@ -590,13 +599,14 @@ check_static_images() (
     check_static_histories "$linker" &
     histories=$!
     # Start the longest probes first, so that none is left running alone.
-    export out linker
-    export clang="${CLANG:-$(command -v clang-22 || command -v clang)}"
+    export out linker reference_lld
+    reference_lld=$(cd scripts && python3 -c 'from reference_lld import reference_lld_dir; print(reference_lld_dir() / "ld.lld")')
+    export clang="${CLANG:-$(command -v clang-23 || command -v clang-22 || command -v clang)}"
     run_pool 2 <<'CHECKS'
     python3 verification/link_reference.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_static_libc.py "$out/LinkReferenceMain" --bald "$linker" --clang "$clang"
     python3 verification/link_reference_layout.py "$out/LinkReferenceMain" --bald "$linker"
-    python3 verification/link_arch.py "$out/LinkReferenceMain" --bald "$linker"
+    python3 verification/link_arch.py "$out/LinkReferenceMain" --bald "$linker" --lld "$reference_lld"
     lean -DwarningAsError=true --run verification/LinkResolveNative.lean | python3 verification/link_resolve_cases.py --linker "$linker"
     "$out/LinkReferenceExtendedOutput"
     python3 verification/link_static_repair.py "$out/LinkReferenceMain"

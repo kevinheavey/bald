@@ -11,7 +11,7 @@ use bald_layout_bin_script::splitmix64;
 use bald_layout_bin_section_order as section_order;
 use bald_layout_merge_types::{LinkOrderTarget, OutputSection, OutputSectionId};
 use bald_layout_placement::{Deletions, Placement};
-use bald_layout_script_types::{OutSecs, ScriptItem, ScriptSecPlan};
+use bald_layout_script_types::{OutSecs, ScriptItem, ScriptOrderGroup, ScriptSecPlan};
 use bald_resolve_types::Resolution;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -20,78 +20,123 @@ pub fn sort_init_priority(
     (relocatable, scripted, lld, sort_names): (bool, bool, bool, bool),
     deletions: &Deletions,
     priority_inputs: &[InputSectionId],
-    script_plans: &[ScriptSecPlan],
+    script_plans: &mut [ScriptSecPlan],
     outsecs: &mut OutSecs,
     placements: &mut [&mut [Placement]],
 ) {
-    let targets: Vec<OutputSectionId> = (0..outsecs.secs.len())
+    if relocatable || scripted {
+        return;
+    }
+    let mut targets: Vec<OutputSectionId> = (0..outsecs.secs.len())
         .map(OutputSectionId::from_usize_unchecked)
-        .filter(|&section| {
-            let n = &outsecs.secs[section].name;
-            !relocatable
-                && !scripted
-                && !script_plans.iter().any(|plan| plan.out_sec == section)
-                && bald_layout_bin_names::is_init_priority_output(n.as_ref(), lld)
-        })
+        .filter(|&section| bald_layout_bin_names::is_init_priority_output(&outsecs.secs[section].name, lld))
         .collect();
-    if !targets.is_empty() {
-        let mut per_target: Vec<Vec<(InputSectionId, InitPriority)>> = vec![Vec::new(); targets.len()];
-        for &section in priority_inputs {
-            let Some(os) = placements[section.file().index()][section.section().index()].out_sec.output_section()
-            else {
-                continue;
-            };
-            let Some(t) = targets.iter().position(|&target| target == os) else {
-                continue;
-            };
-            let obj = &files[section.file().index()];
-            let inm = obj.section_name(&obj.sections[section.section().index()]);
-            let oname = &outsecs.secs[os].name;
-            per_target[t].push((section, init_priority(inm, oname, lld)));
+    if targets.is_empty() {
+        return;
+    }
+    for plan in script_plans {
+        if let Some(target) = targets.iter().position(|&target| target == plan.out_sec) {
+            targets.remove(target);
+            sort_unclaimed_inits(files, (lld, sort_names), &outsecs.secs[plan.out_sec].name, plan);
         }
-        for (t, &output_section) in targets.iter().enumerate() {
-            let mut contribs = std::mem::take(&mut per_target[t]);
-            if lld {
-                contribs.sort_by_key(|&(section, prio)| (prio, section));
-                if matches!(outsecs.secs[output_section].name.as_ref(), b".ctors" | b".dtors") {
-                    let mut ranks = vec![u8::MAX; files.len()];
-                    let mut boundaries = false;
-                    for &(section, _) in &contribs {
-                        let rank = &mut ranks[section.file().index()];
-                        if *rank == u8::MAX {
-                            *rank = bald_layout_default_names::lld_crt_rank(files[section.file().index()].name);
-                        }
-                        boundaries |= *rank != 1;
-                    }
-                    if boundaries {
-                        contribs.sort_by_key(|&(section, _)| ranks[section.file().index()]);
-                    }
+    }
+    let mut per_target: Vec<Vec<(InputSectionId, InitPriority)>> = vec![Vec::new(); targets.len()];
+    for &section in priority_inputs {
+        let Some(os) = placements[section.file().index()][section.section().index()].out_sec.output_section() else {
+            continue;
+        };
+        let Some(t) = targets.iter().position(|&target| target == os) else {
+            continue;
+        };
+        let inm = input_name(files, section);
+        per_target[t].push((section, init_priority(inm, &outsecs.secs[os].name, lld)));
+    }
+    for (&output_section, contribs) in targets.iter().zip(&mut per_target) {
+        sort_inits(files, (lld, sort_names), &outsecs.secs[output_section].name, contribs);
+        outsecs.secs[output_section].size =
+            lay_out(files, deletions, placements, contribs.iter().map(|&(section, _)| section), None);
+    }
+}
+
+fn input_name<'link>(files: &[FileRef<'link>], section: InputSectionId) -> &'link [u8] {
+    let file = files[section.file().index()];
+    file.section_name(&file.sections[section.section().index()])
+}
+
+/// The inputs a script leaves to the array it describes keep the order the
+/// built-in layout gives them, after the script's own commands. LLD adds them
+/// to a trailing input description and sorts that one as a whole.
+#[cold]
+fn sort_unclaimed_inits(files: &[FileRef], (lld, sort_names): (bool, bool), output: &[u8], plan: &mut ScriptSecPlan) {
+    let Some((ScriptOrderGroup::Unsorted(unclaimed), described)) = plan.order_groups.split_last() else {
+        return;
+    };
+    let mut range = unclaimed.clone();
+    if range.is_empty() {
+        return;
+    }
+    if lld
+        && let Some(ScriptOrderGroup::Unsorted(last)) = described.last()
+        && last.end == range.start
+    {
+        range.start = last.start;
+    }
+    // Of the legacy lists, LLD sorts the first input description only.
+    if lld && matches!(output, b".ctors" | b".dtors") && range.start != 0 {
+        return;
+    }
+    let mut inputs = FxHashMap::default();
+    let mut contribs = Vec::with_capacity(range.len());
+    for item in &plan.items[range.clone()] {
+        let ScriptItem::Input { section, .. } = item else { return };
+        contribs.push((*section, init_priority(input_name(files, *section), output, lld)));
+        inputs.insert(*section, item.clone());
+    }
+    sort_inits(files, (lld, sort_names), output, &mut contribs);
+    for (item, (section, _)) in plan.items[range].iter_mut().zip(contribs) {
+        *item = inputs.remove(&section).expect("each input is listed once");
+    }
+}
+
+fn sort_inits(
+    files: &[FileRef],
+    (lld, sort_names): (bool, bool),
+    output: &[u8],
+    contribs: &mut [(InputSectionId, InitPriority)],
+) {
+    if lld {
+        contribs.sort_by_key(|&(_, prio)| prio);
+        if matches!(output, b".ctors" | b".dtors") {
+            let mut ranks = vec![u8::MAX; files.len()];
+            let mut boundaries = false;
+            for &(section, _) in contribs.iter() {
+                let rank = &mut ranks[section.file().index()];
+                if *rank == u8::MAX {
+                    *rank = bald_layout_default_names::lld_crt_rank(files[section.file().index()].name);
                 }
-            } else {
-                let name = |section: InputSectionId| {
-                    let file = files[section.file().index()];
-                    file.section_name(&file.sections[section.section().index()])
-                };
-                // GNU targets here are only .init_array and .fini_array.
-                // Keep unsorted default priorities in input order.
-                let compare = |&(a, pa): &(InputSectionId, InitPriority), &(b, pb): &(InputSectionId, InitPriority)| {
-                    use std::cmp::Ordering::Equal;
-                    match pa.gnu_compare(pb) {
-                        Some(Equal) if !sort_names && pa == InitPriority::GNU_DEFAULT => Equal,
-                        Some(Equal) | None => name(a).cmp(name(b)),
-                        Some(order) => order,
-                    }
-                    .then_with(|| a.cmp(&b))
-                };
-                if contribs.iter().any(|&(_, p)| p.gnu_compare(p).is_none()) {
-                    bald_layout_script_input_order::tree_order(&mut contribs, compare);
-                } else {
-                    contribs.sort_by(compare);
-                }
+                boundaries |= *rank != 1;
             }
-            outsecs.secs[output_section].size =
-                lay_out(files, deletions, placements, contribs.iter().map(|&(section, _)| section), None);
+            if boundaries {
+                contribs.sort_by_key(|&(section, _)| ranks[section.file().index()]);
+            }
         }
+        return;
+    }
+    // GNU targets here are only .init_array and .fini_array.
+    // Keep unsorted default priorities in input order.
+    let compare = |&(a, pa): &(InputSectionId, InitPriority), &(b, pb): &(InputSectionId, InitPriority)| {
+        use std::cmp::Ordering::Equal;
+        match pa.gnu_compare(pb) {
+            Some(Equal) if !sort_names && pa == InitPriority::GNU_DEFAULT => Equal,
+            Some(Equal) | None => input_name(files, a).cmp(input_name(files, b)),
+            Some(order) => order,
+        }
+        .then_with(|| a.cmp(&b))
+    };
+    if contribs.iter().any(|&(_, p)| p.gnu_compare(p).is_none()) {
+        bald_layout_script_input_order::tree_order(contribs, compare);
+    } else {
+        contribs.sort_by(compare);
     }
 }
 pub fn sort_small_data(
@@ -460,23 +505,14 @@ pub fn apply_link_order(
             .iter(link_order_inputs)
             .map(|section| placements[section.file().index()][section.section().index()].out_sec.output_section())
             .collect();
-        let mut outs: Vec<OutputSectionId> = (par.iter(&outputs))
-            .fold(Vec::new, |mut outs, output| {
-                if let Some(output) = *output
-                    && !outs.contains(&output)
-                {
-                    outs.push(output);
-                }
-                outs
-            })
-            .reduce(Vec::new, |mut outs, more| {
-                more.into_iter().for_each(|output| {
-                    if !outs.contains(&output) {
-                        outs.push(output)
-                    }
-                });
-                outs
-            });
+        // A partial link has one of these outputs for each section described.
+        let mut slot = vec![u32::MAX; outsecs.len()];
+        let mut outs: Vec<OutputSectionId> = Vec::new();
+        for &output in outputs.iter().flatten() {
+            if std::mem::replace(&mut slot[output.index()], 0) == u32::MAX {
+                outs.push(output);
+            }
+        }
         outs.sort_unstable();
         // Few outputs, each with many inputs, group in parallel, keeping input order.
         let mut by_out: FxHashMap<OutputSectionId, Vec<InputSectionId>> = if outs.len() <= 8 {
@@ -498,40 +534,62 @@ pub fn apply_link_order(
             }
             by_out
         };
-        let mut slot = vec![u32::MAX; outsecs.len()];
         for (i, out) in outs.iter().enumerate() {
             slot[out.index()] = i as u32;
         }
-        let counts = par
-            .iter(&*placements)
-            .map(|file| {
-                let mut counts = vec![0usize; outs.len()];
-                for p in file.iter() {
-                    if let Some(output_section) = p.out_sec.output_section()
-                        && let Some(&i) = slot.get(output_section.index())
-                        && i != u32::MAX
-                    {
-                        counts[i as usize] += 1;
-                    }
+        let slots = |file: &[Placement], count: &mut dyn FnMut(usize)| {
+            for p in file {
+                if let Some(output_section) = p.out_sec.output_section()
+                    && let Some(&i) = slot.get(output_section.index())
+                    && i != u32::MAX
+                {
+                    count(i as usize);
                 }
-                counts
-            })
-            .reduce(
-                || vec![0usize; outs.len()],
-                |mut a, b| {
-                    a.iter_mut().zip(b).for_each(|(a, b)| *a += b);
-                    a
-                },
-            );
-        let total: FxHashMap<OutputSectionId, usize> = outs.iter().copied().zip(counts).collect();
+            }
+        };
+        // Files share the counters of many outputs, and add up those of a few.
+        let counts: Vec<usize> = if outs.len() > 256 {
+            use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+            let counts: Vec<_> = outs.iter().map(|_| AtomicUsize::new(0)).collect();
+            par.iter(&*placements).for_each(|file| {
+                slots(file, &mut |i| {
+                    counts[i].fetch_add(1, Relaxed);
+                });
+            });
+            counts.into_iter().map(AtomicUsize::into_inner).collect()
+        } else {
+            par.iter(&*placements)
+                .map(|file| {
+                    let mut counts = vec![0usize; outs.len()];
+                    slots(file, &mut |i| counts[i] += 1);
+                    counts
+                })
+                .reduce(
+                    || vec![0usize; outs.len()],
+                    |mut a, b| {
+                        a.iter_mut().zip(b).for_each(|(a, b)| *a += b);
+                        a
+                    },
+                )
+        };
+        // Outputs that hold other inputs too need all of them, in input order.
+        let mut mixed_outputs: FxHashMap<OutputSectionId, Vec<InputSectionId>> = (outs.iter().zip(counts))
+            .filter(|&(out, total)| total != by_out[out].len())
+            .map(|(&out, total)| (out, Vec::with_capacity(total)))
+            .collect();
+        if !mixed_outputs.is_empty() {
+            for (output, _, input) in bald_layout_bin_order::placed_inputs(placements) {
+                if slot.get(output.index()).is_some_and(|&slot| slot != u32::MAX)
+                    && let Some(inputs) = mixed_outputs.get_mut(&output)
+                {
+                    inputs.push(input);
+                }
+            }
+        }
         let planned: FxHashMap<InputSectionId, u64> = (plans.iter()).flat_map(ScriptSecPlan::input_positions).collect();
         for out_idx in outs {
-            let mut contribs = by_out.remove(&out_idx).unwrap();
-            if total[&out_idx] != contribs.len() {
-                contribs = bald_layout_bin_order::placed_inputs(placements)
-                    .filter_map(|(output, _, input)| (output == out_idx).then_some(input))
-                    .collect();
-            }
+            let linked = by_out.remove(&out_idx).unwrap();
+            let contribs = mixed_outputs.remove(&out_idx).unwrap_or(linked);
             let target_of = |section: InputSectionId| -> Option<(OutputSectionId, u64)> {
                 let obj = &files[section.file().index()];
                 let header = &obj.sections[section.section().index()];
@@ -641,7 +699,14 @@ pub fn apply_link_order(
                 offsets.push((section, size));
                 size += sec_size;
             }
-            // Store the offsets file by file in parallel.
+            // Store the offsets, many of them file by file in parallel.
+            if offsets.len() < 4096 {
+                for (section, offset) in offsets {
+                    placements[section.file().index()][section.section().index()].offset = offset;
+                }
+                outsecs[out_idx].size = size;
+                continue;
+            }
             par.sort_unstable_by_key(&mut offsets, |&(section, _)| (section.file().index(), section.section().index()));
             par.iter_mut(&mut *placements).enumerate().for_each(|(file, rows)| {
                 let start = offsets.partition_point(|(section, _)| section.file().index() < file);
