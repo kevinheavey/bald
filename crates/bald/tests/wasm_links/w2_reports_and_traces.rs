@@ -45,6 +45,40 @@ fn link_map_offsets_and_partial_output() {
     }
 }
 
+/// Segments that no symbol names are rows of the map, and count for their
+/// output section's bounds, in final and partial links.
+#[test]
+fn maps_list_segments_without_symbols() {
+    let Some(w) = W::new() else { return };
+    let user = w.cc("map_user", "void __wasm_call_ctors(void); void run(void){__wasm_call_ctors();}");
+    let retained = w.asm(
+        "map_retained",
+        ".section .data.kept,\"\",@\n.int32 0x11111111\n.section .data.named,\"\",@\n.globl named\nnamed:\n\
+         .int32 0x22222222\n.size named,4\n.section alone,\"\",@\n.int64 0x3333333333333333\n",
+    );
+    let (out, map) = (w.path("map_retained.wasm"), w.path("map_retained.map"));
+    let map_flag = format!("--Map={}", map.display());
+    for flags in [&["--no-entry", "--no-gc-sections", "--global-base=65536", "--export=run"][..], &["-r"]] {
+        let mut reports = Vec::new();
+        for linker in [BALD, LLD] {
+            w.run_ok(linker, &[flags, &[&map_flag, p(&user), p(&retained), "-o", p(&out)]].concat());
+            let text = std::fs::read_to_string(&map).unwrap();
+            // File offsets differ on purpose (PARITY.md).
+            let rows: Vec<String> = (text.lines())
+                .filter(|line| ["kept", "named", "alone", "__wasm_call_ctors"].iter().any(|name| line.contains(name)))
+                .map(|line| {
+                    let mut fields = line.split_whitespace();
+                    let (address, _, size) = (fields.next().unwrap(), fields.next(), fields.next().unwrap());
+                    format!("{address} {size} {}", fields.collect::<Vec<_>>().join(" "))
+                })
+                .collect();
+            reports.push(rows);
+        }
+        assert_eq!(reports[0], reports[1], "{flags:?}");
+        assert!(reports[0].iter().any(|row| row.ends_with("8 alone")), "{:?}", reports[0]);
+    }
+}
+
 #[test]
 fn trace_extraction_and_gc_reports() {
     let Some(w) = W::new() else { return };
