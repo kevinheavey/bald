@@ -9,24 +9,18 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-layout-bin-serial.workspace = true
 bald-par.workspace = true
 bald-layout-bin-hinted.workspace = true
 bald-section-hints.workspace = true
 bald-args-diagnostics.workspace = true
 bald-error.workspace = true
-bald-layout-input-placement.workspace = true
-bald-layout-partial-sections.workspace = true
-bald-input-policy.workspace = true
 bald-layout-orphan-diagnostics.workspace = true
-bald-layout-mbind.workspace = true
 bald-elf-section-contracts.workspace = true
-bald-layout-default-names.workspace = true
 bald-layout-section-init.workspace = true
 bald-layout-script-flags.workspace = true
-bald-merge-eligibility.workspace = true
 bald-layout-bin-chunks.workspace = true
 bald-layout-placement.workspace = true
-bald-arithmetic.workspace = true
 bald-input-cache-state.workspace = true
 anyhow.workspace = true
 bytemuck.workspace = true
@@ -42,10 +36,8 @@ bald-layout-bin-merge-scan.workspace = true
 bald-layout-bin-names.workspace = true
 bald-layout-bin-script.workspace = true
 bald-layout-bin-types.workspace = true
-bald-layout-types.workspace = true
 bald-layout-script-types.workspace = true
 bald-layout-merge-types.workspace = true
-bald-script-sections.workspace = true
 bald-performance-policy.workspace = true
 bald-layout-zero-to-bss.workspace = true
 
