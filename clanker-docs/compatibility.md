@@ -375,6 +375,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   keeps the reference's IFUNC type). `__tls_get_addr` that TLS relaxation
   left unreferenced in a static link is not listed (GNU ld PR 4317; lld
   lists it), unless `--emit-relocs` or `-u` keeps it.
+  Like GNU ld, GNU mode lists an undefined symbol only if an output
+  `.dynsym` imports it, so not a hidden weak one, nor any once a script
+  discards `.dynsym`: Linux's `sorttable` misreads runs of them and dropped a
+  traceable function from an arm64 kernel (LLD-linked kernels lose it too).
 - A shared library's protected symbols bind locally in both modes: pointers
   to them are `RELATIVE` relocations and their GOT slots need no dynamic
   relocation or relax away, on every target. GNU ld 2.44 keeps them
