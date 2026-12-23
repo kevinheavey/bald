@@ -12,7 +12,7 @@ use bald_output_apply_types::{Job, JobGap, JobSpan};
 use bald_output_bytes::copy_bytes;
 use bald_output_compare::Context;
 use bald_output_content_gate::{ChunkGate, EarlyDigest};
-use bald_output_content_validate::{ValidatedOutput, validate_jobs, validate_reused_gaps, validate_spans};
+use bald_output_content_validate::{ValidatedOutput, placed_job, validate_jobs, validate_reused_gaps, validate_spans};
 use bald_output_digest::DIGEST_CHUNK;
 use bald_par::{Par, ParIteratorExt};
 use bald_parallel_write::SharedMut;
@@ -444,30 +444,10 @@ fn run_fresh<'link>(
                 let size = (source.len() as u64)
                     .checked_sub(writer.context.layout.deletions.total(section_id))
                     .internal_context("internal error: relaxed bytes exceed input section size")?;
-                let relative_end = placement
-                    .offset
-                    .checked_add(size)
-                    .internal_context("internal error: fresh copy-job range overflows")?;
-                if relative_end > output_section.size {
-                    return Err(bald_error::internal(
-                        "internal error: fresh copy job extends outside its output section",
-                    ));
-                }
-                let output_offset = output_section
-                    .offset
-                    .checked_add(placement.offset)
-                    .internal_context("internal error: fresh copy-job output range overflows")?;
-                let job = Job {
-                    section: section_id,
-                    output: writer.validated.range(output_offset, size)?,
-                    addr: output_section
-                        .addr
-                        .checked_add(placement.offset)
-                        .internal_context("internal error: fresh copy-job address overflows")?,
-                };
+                let job = placed_job(section_id, placement.offset, size, output_section, writer.validated)?;
                 if record {
                     let section = SectionId::from_usize_unchecked(section_index);
-                    file_jobs.push(SectionCopyRecord::new(section, output_offset.get(), size));
+                    file_jobs.push(SectionCopyRecord::new(section, job.output.start() as u64, size));
                     file_dels.extend(
                         writer
                             .context

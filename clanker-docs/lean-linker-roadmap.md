@@ -280,8 +280,8 @@ pass between them. It leaves these to other streams:
 - The threads that write the file write different bytes (`Faithful.apart`), and none reads what another writes. The `SAFETY`
   comments in `write_parallel` say so, but the compiler does not check it. Streams 87 to 89.
 - `JobWriter::run` writes through a raw pointer, which Aeneas cannot translate. It copies the input section to the range
-  of its job, lets the relocation loop change that copy, and writes nothing else. [The jobs of a plan do not
-  overlap](link-reference.md#relocated-contents). Stream 87.
+  of its job, lets the relocation loop change that copy, and writes nothing else. [The jobs do not
+  overlap](link-reference.md#relocated-contents), with or without a plan. Stream 87.
 - `Lookups` in `bald-output-apply-x86-64-section` returns what [the cache](../verification/aeneas/MergeLookup.lean) in
   `bald-output-apply-merge` answers for a merged symbol. `MergeState`, which connects them, does not translate. Stream 87.
 
@@ -853,7 +853,7 @@ For nested borrows, recursion, `dyn`, function pointers and pointers used as num
 | 84 | Merged strings and constants | `bald-merge-starts`, `bald-layout-bin-merge-core`, then `bald-layout-bin-merge-dedup` |
 | 85 | Addresses, segments and symbol values | [Proved](aeneas.md): the LOADs and addresses of a default layout (`bald-layout-segments`, `bald-layout-builtin-step::plain`), also in the terms of `Addressed` (`LoadStage`); the values of symbols in copied and merged sections (`bald-layout-assign-symbols`). Left: the [open parts](#open-parts-of-stream-85) |
 | 86 | Relocation scan: GOT, PLT and TLS slots | `bald-reloc-scan-x86-64-classes`, then `bald-reloc-scan-x86-64` |
-| 87 | Relocated section contents. [What is proved and what is missing](link-reference.md#relocated-contents) | That the jobs of `run_fresh` in `bald-output-content` do not overlap |
+| 87 | Relocated section contents. [What is proved and what is missing](link-reference.md#relocated-contents) | Prove the loop over a file's sections in `run_fresh` and the copy in `JobWriter::run` (`bald-output-content`), which write through raw pointers |
 | 88 | Unwind records and `.eh_frame_hdr` | `bald-eh-frame-rewrite`, then `bald-eh-frame-plan` |
 | 89 | Headers, symbol tables and the written file | **Finished.** [The theorem](aeneas.md#headers-of-an-ordinary-elf-file) and [what it assumes](#stream-10-rust-equivalence). Its part of `Faithful.apart` is `HeaderStage.leaves`: these writers change only `headerZone` and the end of the file |
 | 90 | From arguments to the inputs and options of a link | `bald-args-parser`, `bald-args-build-elf`, then `bald-elf-driver-inputs` |

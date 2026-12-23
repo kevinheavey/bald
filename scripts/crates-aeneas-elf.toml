@@ -408,7 +408,7 @@ opaque = ["bald_input_relocations::lazy::LazyRelocations"]
 types = ["bald_global_name.ShortBytes", "bald_input_decompress.sections.Overrides", "bald_input_facts.section_sizes.SectionSizes", "bald_input_facts.symbol_features.SymbolFeatures", "bald_input_relocations.lazy.LazyRelocations", "bald_input_storage.LinkStorage", "bald_section_class.SectionClass", "bald_section_class.features.NameFlags", "bald_section_class.features.SectionFeatures"]
 functions = ["bald_global_name.ShortBytes.get"]
 cases = "BaldStageCases"
-modules = { BaldStageTables = ["output_exact", "merge_exact"], BaldStage = [], BaldStageNames = [], BaldStageLayout = [], BaldStageOutput = [], BaldStages = [], LiveTables = ["live_of_tables", "live_of_groups"], BaldStageEntries = ["merged_of_tables"], BaldStageSited = ["sited"], BaldJoinInputs = [], BaldJoinLayout = [], BaldJoinImage = [], BaldJoin = ["join"], SectionFields = [], BaldStageFields = ["fields_of_fillings", "applied"], BaldDriver = ["drives", "driver_equivalent"] }
+modules = { BaldStageTables = ["output_exact", "merge_exact"], BaldStage = [], BaldStageNames = [], BaldStageLayout = [], BaldStageOutput = [], BaldStages = [], LiveTables = ["live_of_tables", "live_of_groups"], BaldStageEntries = ["merged_of_tables"], BaldStageSited = ["sited"], BaldJoinInputs = [], BaldJoinLayout = [], BaldJoinImage = [], BaldJoin = ["join"], SectionFields = [], BaldStageFields = ["places_apart", "fields_of_fillings", "applied"], BaldDriver = ["drives", "driver_equivalent"] }
 
 [output-section-headers]
 roots = ["crate::write", "crate::section_names", "crate::_::headers", "crate::_::file_size", "crate::_::count"]
@@ -936,14 +936,14 @@ cases = "CodeFillCases"
 modules = { Straight = [], CodeFill = ["filled", "decodes"] }
 
 [output-content-validate]
-roots = ["crate::validate_jobs", "crate::validate_spans"]
+roots = ["crate::validate_jobs", "crate::validate_spans", "crate::placed_job"]
 include = ["bald_output_apply_types::_", "bald_address_domains::_", "bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::index", "bald_id::_", "bald_input_types::InputSectionId", "bald_input_types::FileId", "bald_input_types::SectionId", "bald_input_types::_::file", "bald_input_types::_::section", "bald_input_types::_::index"]
 opaque = ["bald_output_apply_types::prefetch_job_source"]
 types = ["bald_input_decompress.sections.Overrides", "bald_input_facts.section_sizes.SectionSizes", "bald_input_facts.symbol_features.SymbolFeatures", "bald_input_origin.Origin", "bald_input_relocations.lazy.LazyRelocations", "bald_input_relocations.RelaTables", "bald_input_storage.LinkStorage", "bald_input_types.ComdatGroupId", "bald_input_types.SectionNameLength", "bald_input_types.CacheRecordId", "bald_section_class.SectionClass", "bald_section_class.features.NameFlags", "bald_section_class.features.SectionFeatures", "bald_layout_merge_types.SectionOrigin", "bald_output_section_bits.ScriptInputPolicy", "bald_output_section_bits.BackendMetadata", "bald_output_section_bits.HostedInputs", "bald_layout_placement.Deletions"]
 functions = ["bald_input_types.ObjectFile.section_bytes", "bald_layout_placement.Deletions.total"]
 parallel = true
 cases = "ContentRangesCases"
-modules = { Straight = [], LoopRounds = [], ContentRanges = ["misplaced", "outside", "jobs_apart", "jobs_placed", "one_job"] }
+modules = { Straight = [], LoopRounds = [], ContentRanges = ["misplaced", "outside", "jobs_apart", "jobs_placed", "one_job"], ContentPlaced = ["placed", "placed_apart"] }
 
 [layout-bin-merge-parts]
 uses = ["layout-bin-merge-dedup"]

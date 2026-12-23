@@ -380,10 +380,12 @@ These functions of Bald have a theorem, with both settings of overflow checks:
 | `code_fill_for` | [decodes](../verification/aeneas/CodeFill.lean) | GNU ld's padding for x86-64 is whole no-ops, for a gap of any length |
 | `validate_jobs` | [jobs_apart](../verification/aeneas/ContentRanges.lean) | The copy jobs that it accepts go up in the file, do not overlap and end inside it. By `one_job`, no byte has two jobs |
 | `validate_spans` | [jobs_placed](../verification/aeneas/ContentRanges.lean) | Each job that it accepts lies in the output section of its span |
+| `placed_job` | [placed](../verification/aeneas/ContentPlaced.lean) | A link without a plan for ordered writing makes one job for each input section. The job covers the bytes that the section's place says, inside its output section |
 
-The last two assume that `start + len` of a job fits in a `usize`, which the only constructor, `OutputRange::within`, checks.
-They cover the planned jobs. Without a plan for ordered writing, `run_fresh` makes its own jobs from the placements. It checks
-that each lies in its output section, but not that they do not overlap.
+The two before it assume that `start + len` of a job fits in a `usize`, which the only constructor, `OutputRange::within`, checks.
+They check the planned jobs together. `run_fresh`, which writes without a plan, makes each job alone and cannot see an overlap. There
+the layout keeps the jobs apart: [places_apart](../verification/aeneas/BaldStageFields.lean) proves that the bytes of two input
+sections never meet, from what stages 83 and 85 say about the places. It covers loaded sections, not debug sections, which these stages leave out.
 
 The first theorem covers every relocation type that the claim needs. The claim's reference reads objects only in its
 `.reference` and `.runtime` modes, and [site_codes](../verification/LinkReferencePartSites.lean) proves that both reject every type that

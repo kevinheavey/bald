@@ -30,4 +30,12 @@ def RangeApart : List (Option Bool) := [ranges 16#usize 20#usize, ranges 16#usiz
 /-- In the section, before it, and past its end. -/
 def RangePlaced : List (Option Bool) := [spans 16#usize 20#usize, spans 15#usize 20#usize, spans 16#usize 21#usize]
 
+private def places (offset : Std.U64) :=
+  match (placed_job ⟨0#u32, 0#u32⟩ offset 4#u64 output ⟨32#usize⟩).match with
+  | .ok (.Ok job) => some (job.output.start.val, job.output.len.val, job.addr.val)
+  | _ => none
+
+/-- At the end of the section, and past it. -/
+def JobPlaced : List (Option (Nat × Nat × Nat)) := [places 4#u64, places 5#u64]
+
 end ContentRangesCases

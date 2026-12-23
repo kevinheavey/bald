@@ -464,6 +464,8 @@ The suite replaced 377 Kani harnesses:
   whole no-ops, for a gap of any length.
 - [ContentRanges](../verification/aeneas/ContentRanges.lean): the copy jobs that `bald-output-content` accepts do not
   overlap, and each lies in its output section. Not proved: the check of a job's length against its source.
+- [ContentPlaced](../verification/aeneas/ContentPlaced.lean): the job that a link without a plan makes for an input section
+  covers the bytes that the section's place says.
 - [Got32Write](../verification/aeneas/Got32Write.lean): the bytes of every rewritten i386 GOT32X
   instruction, at any offset of any section. A direct branch reaches its target wherever the
   image is loaded, and an instruction that keeps its slot addresses the slot.
