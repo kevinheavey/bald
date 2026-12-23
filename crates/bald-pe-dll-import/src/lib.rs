@@ -98,11 +98,14 @@ pub fn import_library_for(data: &[u8], link_machine: Option<u16>) -> Result<Opti
     // than a fixed list of conventional data-section names.
     let mut data_ranges = Vec::new();
     let mut primary = None;
-    for header in section_headers {
+    for (i, header) in section_headers.iter().enumerate() {
         let size = u32_at(header, 8).context(MALFORMED)?;
         let address = u32_at(header, 12).context(MALFORMED)?;
         let raw_size = u32_at(header, 16).context(MALFORMED)?;
-        let size = size.max(raw_size);
+        // Headers ascend by address. An alignment below the file alignment
+        // has one section's raw padding reach over the next's addresses.
+        let next = section_headers.get(i + 1).and_then(|next| u32_at(next, 12)?.checked_sub(address));
+        let size = size.max(raw_size).min(next.unwrap_or(u32::MAX));
         let range = (address, address.checked_add(size).context("PE section address range overflows")?);
         if size != 0 && u32_at(header, 36).context(MALFORMED)? & 0x2000_0000 == 0 {
             data_ranges.push(range);
@@ -314,6 +317,18 @@ mod tests {
         image.extend_from_slice(&edata);
         image.resize(0x400, 0);
         image
+    }
+
+    /// Below the file alignment, one section's raw padding covers the next
+    /// ones' addresses, which stay theirs.
+    #[test]
+    fn small_section_alignment_keeps_sections_apart() {
+        let mut image = dll(&["run"], &[0x1000]);
+        let data_header = 0x44 + 20 + 240 + 40;
+        Le::put_at::<u32>(&mut image, data_header + 12, 0x2fe0u32);
+        let imports = import_library(&image).unwrap().unwrap();
+        assert_eq!(imports.name, "t.dll");
+        assert_eq!(imports.exports, ["run"]);
     }
 
     #[test]

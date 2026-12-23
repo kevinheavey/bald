@@ -1401,6 +1401,9 @@ prefix and takes three bytes when replaced by a NOP.
   loaded object declares as a weak external with a different default links,
   taking the object's default; lld-link 23 reports it as a duplicate symbol.
   `fuzz-weak-resolution-pe` keeps both cases out of its generated links.
+- An object whose file header is all zeros (what a crash or a full disk leaves)
+  is refused, as GNU ld refuses it; lld-link links it as an empty object. A
+  `.res` file too short for its first resource is refused as well.
 - In GNU mode the first default of a weak name wins, as in GNU ld, except
   between LTO's own outputs: there an optional reference in one ThinLTO module
   does not hide the default another module defines, as in full LTO.
