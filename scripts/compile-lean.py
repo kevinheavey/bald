@@ -12,6 +12,8 @@ import subprocess
 
 # Leave room for the concurrent Cargo build on four-CPU runners.
 WORKERS = 3
+# These read whole files byte by byte, 20 times slower without optimization.
+OPTIMIZED = {"CoreLinkSha"}
 
 
 def compile_module(name, out, native, level):
@@ -21,7 +23,7 @@ def compile_module(name, out, native, level):
         args.extend(["-c", source])
     subprocess.run([*args, f"{name}.lean"], check=True)
     if native:
-        compile_object(source, level)
+        compile_object(source, max(level, 2) if name in OPTIMIZED else level)
 
 
 def compile_object(source, level):

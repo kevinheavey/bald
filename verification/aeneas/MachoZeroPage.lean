@@ -1,10 +1,10 @@
 import Batteries
-import MachoLinkRuntimeSha
+import CoreLinkSha
 
 /-! The reference's SHA-256 of a page of zeros. A block of zeros has a
 message schedule of zeros, so that only its rounds are left to compute. -/
-open private block constants rotr initial from MachoLinkRuntimeSha
-open MachoLink.Sha
+open private block constants rotr initial from CoreLinkSha
+open CoreLink.Sha
 namespace MachoZeroPage
 
 /-- The eight words of the state. -/

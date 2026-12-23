@@ -3,7 +3,7 @@ import MachoLinkTablesChain
 import MachoLinkTablesExport
 import MachoLinkTablesSign
 import MachoLinkTablesUnwind
-import MachoLinkRuntimeSha
+import CoreLinkSha
 import CoreLinkPatch
 
 /-! Encode the output. The audit reads the result again, so nothing here
