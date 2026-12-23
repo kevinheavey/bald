@@ -397,6 +397,7 @@ fn once<'d, D: AsRef<[u8]>>(
     if needs_guid_order && state.objects.len() > known && !selection_proven {
         return Err(Miss::proof("a new object changes the build ID a full link hashes".into(), cold));
     }
+    bald_pe_incr_pull_source::keeps_lto(&state, &objects)?;
     let mut binding_plan =
         bald_pe_incr_absolute::plan::build(&mut state, &objects, source.cache, &mut image, &headers)?;
     bald_pe_incr_selection_order::prepare(

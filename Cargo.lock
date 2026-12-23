@@ -17080,6 +17080,7 @@ dependencies = [
  "bald-input-cache-state",
  "bald-input-load",
  "bald-output-io",
+ "bald-output-stat",
  "bald-par",
  "bald-pe-driver-entry",
  "bald-pe-driver-finish",
@@ -18857,7 +18858,9 @@ dependencies = [
 name = "bald-pe-incr-pull-source"
 version = "1.0.0"
 dependencies = [
+ "bald-coff",
  "bald-coff-archive",
+ "bald-coff-types",
  "bald-input-cache-manifest",
  "bald-input-storage",
  "bald-par",

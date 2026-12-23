@@ -286,7 +286,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
                 digest: inputs.digests[oi],
                 invariants: invariants.digest,
                 private_weak: invariants.private_weak,
-                no_pdb_module: object.lto_summary && !inputs.options.gnu_symbols,
+                no_pdb_module: object.lto_summary.is_some() && !inputs.options.gnu_symbols,
                 discarded_comdats: bald_pe_incr_refs::policy::comdat_selection_digest(
                     par,
                     object,
@@ -424,11 +424,17 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
             pairs
         }),
         // As the export writer decides it: then every new name is an export.
-        exports_all: inputs.options.export_all_symbols
-            || (inputs.options.auto_export_all
-                && inputs.options.exports.is_empty()
-                && (inputs.objects.iter())
-                    .all(|o| o.directive_values(bald_coff_directive_option::DirectiveOption::Export).next().is_none())),
+        new_names: bald_pe_incr_export_state::NewNames::new(
+            inputs.options.export_all_symbols
+                || (inputs.options.auto_export_all
+                    && inputs.options.exports.is_empty()
+                    && (inputs.objects.iter()).all(|o| {
+                        o.directive_values(bald_coff_directive_option::DirectiveOption::Export).next().is_none()
+                    })),
+            (inputs.objects.iter().filter_map(|o| o.lto_summary.as_deref()).flatten())
+                .filter(|name| !inputs.definitions.contains_key(name))
+                .map(|name| name_key(name)),
+        ),
         exports: Some(Box::new(bald_pe_incr_export_state::Exports::record(
             inputs.objects,
             bald_pe_incr_export_state::Link {

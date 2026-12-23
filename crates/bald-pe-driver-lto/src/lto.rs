@@ -26,6 +26,8 @@ pub struct Lto<'ctx, 'link> {
     backend: Vec<String>,
     library: Option<PathBuf>,
     cache: Option<PathBuf>,
+    /// Bald chose `cache` itself.
+    own_cache: bool,
     tuning: bald_llvm_lto_types::Tuning,
     worker: Option<PathBuf>,
     generated_data: rustc_hash::FxHashSet<usize>,
@@ -78,6 +80,17 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
     }
     pub fn directive_view(&self, data: &[u8]) -> Option<&'link [u8]> {
         self.summaries.get(&(data.as_ptr() as usize)).map(|key| self.inputs[key].empty)
+    }
+    /// The names an input defined before its code generation, which may have
+    /// used them up.
+    pub fn defined_names(&self, data: &[u8]) -> Result<Box<[&'link [u8]]>> {
+        let Some(key) = self.summaries.get(&(data.as_ptr() as usize)) else { return Ok(Box::default()) };
+        let object =
+            coff::CoffObject::parse("", self.inputs[key].summary).map_err(bald_error_core::Error::into_anyhow)?;
+        let ids = (0..object.symbols.len())
+            .filter(|&at| object.symbols[at].section_number != 0 || object.symbols[at].value != 0)
+            .map(bald_coff_types::SymbolId::from_usize_unchecked);
+        Ok(ids.map(|id| object.symbol_name_at(id)).collect())
     }
     /// NOREF retains original undefineds that resolved to selected imports,
     /// even when codegen eliminated their last caller.
@@ -213,12 +226,14 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         if chosen.is_some() && tuning.cache_policy.is_none() {
             tuning.cache_policy = Some(bald_lto_cache_dir::POLICY.to_owned());
         }
+        let own_cache = chosen.is_some();
         let cache = cache.or(chosen);
         Self {
             context,
             library,
             backend: backend.iter().chain(&tuning.backend).cloned().collect(),
             cache,
+            own_cache,
             tuning,
             worker,
             generated_data: Default::default(),
@@ -722,7 +737,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             let mut select = |probes: &[bald_llvm_lto_bridge::Probe<'_>]| {
                 self.comdats.select(par, &native_objects, probes, (&native_positions, &module_positions), &bindings)
             };
-            compilation.compile_selected(
+            let compiled = compilation.compile_selected(
                 &worker,
                 bald_llvm_lto_types::NativeSymbols {
                     native_prevailing: false,
@@ -732,7 +747,13 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
                     linker_redefined: !self.wrap.visible.is_empty(),
                 },
                 &mut select,
-            )?
+            );
+            // LLVM caches a module even where it reports an error (a bad
+            // profile), which the next link would then miss.
+            if let (Err(_), true, Some(cache)) = (&compiled, self.own_cache, &self.cache) {
+                let _ = std::fs::remove_dir_all(cache);
+            }
+            compiled?
         };
         if bald_pe_lto_support::index_only(&self.tuning) {
             self.emitted = Some(Vec::new());

@@ -207,7 +207,7 @@ fn record_object(
     digest: Option<[u8; 16]>,
 ) {
     blob(out, object.name.as_bytes());
-    put(out, usize::from(object.lto_summary && !options.gnu_symbols));
+    put(out, usize::from(object.lto_summary.is_some() && !options.gnu_symbols));
     let digest = digest.or_else(|| prepared.debug_plan.as_ref().and_then(|plan| plan.object_digests.get(oi).copied()));
     out.extend_from_slice(&digest.unwrap_or_else(|| coff_content_digest(object)));
     out.extend_from_slice(&report_geometry(object));
