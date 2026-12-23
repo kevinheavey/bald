@@ -59,4 +59,13 @@ def RunRoom : Option (Option Nat × Nat) :=
   | .ok (r,c) => some ((match r with | .Ok o => some o.val | .Err _ => none),c.size.val)
   | _ => none
 
+/-- The key of an input that rule `number - 1` placed, or no rule. -/
+def key (number : Option bald_layout_bin_script.ContribRank) (t : Std.U32) : Option Nat :=
+  match (lookup.rank_key (number.getD none) t 0#u64 true).match with
+  | .ok k => some k.val
+  | _ => none
+
+def KeyRule := [key none 1#u32,key (some (some ⟨⟨1#u32,by decide⟩⟩)) 1#u32]
+def KeyClass := [key none 7#u32,key (some (some ⟨⟨2147483648#u32,by decide⟩⟩)) 1#u32]
+
 end ChunkTypesCases
