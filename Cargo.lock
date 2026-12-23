@@ -2225,6 +2225,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-eh-frame-runs"
+version = "1.0.0"
+
+[[package]]
 name = "bald-eh-personality"
 version = "1.0.0"
 
@@ -14364,6 +14368,7 @@ dependencies = [
  "bald-eh-frame-hdr",
  "bald-eh-frame-pc-begin",
  "bald-eh-frame-policy",
+ "bald-eh-frame-runs",
  "bald-eh-personality",
  "bald-elf-abi",
  "bald-elf-byteorder",

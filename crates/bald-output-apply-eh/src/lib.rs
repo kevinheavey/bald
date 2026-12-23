@@ -3,6 +3,7 @@ use bald_binary_read::endian::{ByteOrder, Order};
 use bald_binary_write::signed32;
 use bald_eh_frame_hdr::Far;
 use bald_eh_frame_policy::errors::{absolute_in_pic, range_error};
+use bald_eh_frame_runs::{Records, in_order};
 use bald_elf_abi::Rela;
 use bald_elf_types::Arch;
 use bald_error::implementation::anyhow_context_message as context_error;
@@ -597,6 +598,20 @@ pub fn fde_rows<'link, T: Send>(
     }
     Ok(rows)
 }
+/// Where the records of an output `.eh_frame` go.
+struct Written<'a>(&'a EhFrames);
+impl Records for Written<'_> {
+    #[inline]
+    fn count(&self) -> usize {
+        self.0.frags.len()
+    }
+    #[inline]
+    fn span(&self, record: usize) -> (u64, u64) {
+        let frag = &self.0.frags[record];
+        (frag.out_off, self.0.output_len(frag))
+    }
+}
+
 pub fn write_eh_frame<'link>(
     par: &Par,
     cache_session: cache::CacheRecorder<'_>,
@@ -639,13 +654,8 @@ pub fn write_eh_frame<'link>(
     // A fresh single-thread writer owns the whole zeroed section already.
     // Keep its relocation cursor and FDE allocation across fragment chunks.
     let partition = preserve || rayon::current_num_threads() > 1;
-    let disjoint = partition
-        && frags.windows(2).all(|pair| {
-            pair[0].out_off.checked_add(layout.eh.output_len(&pair[0])).is_some_and(|end| end <= pair[1].out_off)
-        })
-        && frags.last().is_none_or(|frag| {
-            frag.out_off.checked_add(layout.eh.output_len(frag)).is_some_and(|end| end <= layout.eh.size)
-        });
+    let records = Written(layout.eh);
+    let disjoint = partition && in_order(&records, layout.eh.size);
     let compare_runs = preserve && disjoint;
     if preserve && !disjoint {
         // Irregular plans retain the original whole-region zero + serial writer.
@@ -656,18 +666,20 @@ pub fn write_eh_frame<'link>(
     if disjoint && frags.len() > RUN {
         let mut rest = eh_out;
         let mut base = 0usize;
-        for chunk in frags.chunks(RUN) {
-            let first = chunk[0].out_off as usize;
-            let end =
-                chunk.last().map(|frag| frag.out_off as usize + layout.eh.output_len(frag) as usize).unwrap_or(first);
-            let (gap, tail) = std::mem::take(&mut rest).split_at_mut(first - base);
+        let mut first = 0;
+        while first < frags.len() {
+            // Offsets are at most the size of this section, which fits.
+            let run = bald_eh_frame_runs::run(&records, first, RUN);
+            let (start, end) = (run.start as usize, run.end as usize);
+            let (gap, tail) = std::mem::take(&mut rest).split_at_mut(start - base);
             if preserve {
                 clear_gap(gap);
             }
-            let (run, tail) = tail.split_at_mut(end - first);
-            runs.push((chunk, first, run));
+            let (bytes, tail) = tail.split_at_mut(end - start);
+            runs.push((&frags[first..run.last], start, bytes));
             rest = tail;
             base = end;
+            first = run.last;
         }
         if preserve {
             clear_gap(rest);
