@@ -375,7 +375,7 @@ pub fn apply_script_order(
         fed[input.out_sec.index()] = true;
     }
     let empty_sets = bald_layout_script_flags::empty_sets(par, sc, files, lld);
-    // LLD's empty copy-relocation BSS is an input even in static links.
+    // LLD's copy-relocation BSS types the description that takes it, but does not keep it when nothing is copied.
     let lld_bss = (lld && !relocatable).then(|| sc.place(sc.linker_file(), b".bss", SHF_ALLOC | SHF_WRITE)).flatten();
     let mut inherited_flags = SHF_ALLOC;
     for (ci, cmd) in sc.commands().iter().enumerate() {
@@ -411,6 +411,8 @@ pub fn apply_script_order(
         };
         let claims = os.body.iter().filter_map(|c| Some(c.input()?.rank));
         let synthetic_bss = matches!(lld_bss, Some(bald_script_sections::Place::Into { rank, .. }) if os.body.iter().any(|c| c.input().is_some_and(|s| s.rank == rank)));
+        let kept_bss =
+            synthetic_bss && (os.body.iter().any(|command| command.input().is_none()) || empty_retention.keeps(sc, ci));
         let claimed: Vec<&(&[u8], u64)> = claims
             .flat_map(|rank| linker_made.iter().filter(move |(_, r)| *r == rank))
             .filter_map(|(name, _)| LINKER_MADE.iter().find(|(n, _)| n == name))
@@ -498,10 +500,10 @@ pub fn apply_script_order(
                 section.backend_metadata = bald_output_section_bits::BackendMetadata::metadata(header.align, false);
             }
         }
-        outsecs.secs[idx].inputs.set_boundary(
-            empty_sets.contains(os.name.as_bytes()) || retained || class_header.is_some() || synthetic_bss,
-        );
-        if synthetic_bss {
+        outsecs.secs[idx]
+            .inputs
+            .set_boundary(empty_sets.contains(os.name.as_bytes()) || retained || class_header.is_some() || kept_bss);
+        if kept_bss {
             outsecs.secs[idx].inputs.add_ordinary();
             outsecs.secs[idx].flags |= SHF_ALLOC | SHF_WRITE;
         }

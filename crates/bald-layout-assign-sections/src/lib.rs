@@ -240,7 +240,7 @@ pub fn prepare<'link>(
     } = shape;
     bald_layout_script_input_order::own::append_copy_storage(
         opts.lld && by_name.contains_key(b".dynbss".as_slice()),
-        &outsecs,
+        &mut outsecs,
         &mut script_plans,
         opts.script,
     );

@@ -41,9 +41,10 @@ pub fn script_hosts(
 }
 
 /// LLD appends COPY storage after ordinary BSS inputs, without matching dynbss.
+/// It is an input of its host, which may have no other to keep it in the image.
 pub fn append_copy_storage(
     present: bool,
-    outputs: &[bald_layout_merge_types::OutputSection],
+    outputs: &mut [bald_layout_merge_types::OutputSection],
     plans: &mut [bald_layout_script_types::ScriptSecPlan],
     script: Option<&bald_script_sections::Sections>,
 ) {
@@ -60,6 +61,7 @@ pub fn append_copy_storage(
     let host = host.unwrap_or(b".bss");
     if let Some(plan) = plans.iter_mut().find(|p| outputs[p.out_sec].name.as_ref() == host) {
         plan.items.push(ScriptItem::Synthetic { name: b".dynbss" });
+        outputs[plan.out_sec].inputs.add_ordinary();
         plan.address_sensitive = true;
     }
 }

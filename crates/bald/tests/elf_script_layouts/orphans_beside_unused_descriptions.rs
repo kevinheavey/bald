@@ -339,3 +339,40 @@ fn gnu_note_orphans_of_two_regions_get_a_segment_each() {
         assert_eq!(found, notes(&reference), "{script}");
     }
 }
+
+/// LLD drops a `.bss` description that got no input, so its `:NONE` does not
+/// reach the orphans after it. Bald kept it for copied variables even when
+/// nothing was copied, and left the orphans out of every LOAD.
+#[test]
+fn an_unused_lld_bss_description_does_not_unload_the_orphans_after_it() {
+    let Some(t) = AsmLinks::ready(&["clang", "readelf"], true) else { return };
+    let stack = ".section .note.GNU-stack,\"\",@progbits\n";
+    let plain = t.obj(
+        "a",
+        &format!(".globl _start\n.text\n_start: ret\n.section .rodata,\"a\"\n.quad 1\n.data\n.quad 2\n{stack}"),
+    );
+    // A copied variable is an input of that description.
+    let copying = t.obj("b", &format!(".globl _start\n.text\n_start: movl var, %eax\n.data\n.quad 2\n{stack}"));
+    let library = t.obj("v", &format!(".data\n.globl var\n.type var,@object\n.size var,4\nvar: .long 42\n{stack}"));
+    let [_, [reference, bald]] = t.pairs();
+    t.link_to_ok(&reference, "libv.so", &["-shared", &library], false);
+    t.write(
+        "t.ld",
+        "PHDRS { data PT_LOAD FLAGS(7); }
+         SECTIONS { . = 0x10000; .data : { *(.data) } :data .bss : { *(.bss) } :NONE }",
+    );
+    for (objects, kept) in [(vec![plain.as_str()], false), (vec![copying.as_str(), "libv.so"], true)] {
+        let layout = |linker: &std::path::Path| {
+            t.link_ok(linker, &[&["-T", "t.ld"], objects.as_slice()].concat());
+            let sections = t.readelf("-SW");
+            let names: Vec<_> = ["] .data ", "] .bss ", "] .text "].map(|name| sections.find(name)).to_vec();
+            let order = names[0] < names[2] && names[1].is_none_or(|bss| names[0] < Some(bss) && Some(bss) < names[2]);
+            let segments = t.readelf("-lW");
+            let members = segments.lines().find(|line| line.trim_start().starts_with("00 ")).unwrap_or_default();
+            (names[1].is_some(), order, [".data", ".text"].map(|name| members.contains(name)))
+        };
+        let found = layout(&bald);
+        assert_eq!(found, layout(&reference), "{objects:?}");
+        assert_eq!((found.0, found.1), (kept, true), "{objects:?}");
+    }
+}
