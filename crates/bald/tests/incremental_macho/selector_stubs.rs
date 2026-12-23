@@ -134,6 +134,50 @@ fn selectors_a_patch_adds_leave_the_edited_objects_own_reference() {
     }
 }
 
+/// An object's selector references are one atom, named after the first. One
+/// that lost some took its old place and left the others behind it, without
+/// their fixups, where the runtime registers every selector it finds.
+#[test]
+fn selector_references_an_edit_drops_do_not_stay() {
+    skip_unless!(have_tools());
+    for arch in ["arm64", "x86_64"] {
+        let tmp = bald_test_support_incremental::fixture();
+        let dir = tmp.path();
+        let compile = |object: &str, names: &[&str]| {
+            let mut source = format!(".text\n.globl _{object}\n_{object}: ret\n");
+            for name in names {
+                source.push_str(&format!(
+                    ".section __TEXT,__objc_methname,cstring_literals\nl_{name}: .asciz \"{name}\"\n"
+                ));
+            }
+            source.push_str(".section __DATA,__objc_selrefs,literal_pointers,no_dead_strip\n.p2align 3\n");
+            for name in names {
+                source.push_str(&format!("_{object}_{name}: .quad l_{name}\n"));
+            }
+            source.push_str(".subsections_via_symbols\n");
+            bald_test_support_incremental::compile_asm(dir, &format!("{arch}-apple-macos14"), object, &source);
+        };
+        // It holds both names, so that the edit drops neither string.
+        compile("other", &["kept", "dropped"]);
+        for names in [&["kept", "dropped"][..], &["kept"]] {
+            compile("edit", names);
+            let mut command = Command::new(bald_executable());
+            command
+                .current_dir(dir)
+                .args(bald_test_support_incremental::SERIAL_INCREMENTAL)
+                .args(bald_test_support_incremental::dylib_args(arch, "14", "/selectors.dylib"))
+                // For objdump to read the references.
+                .arg("-no_fixup_chains")
+                .args(["other.o", "edit.o", "-o", "out"])
+                .env("BALD_CACHE", bald_test_support_incremental::cache(dir, false));
+            bald_test_support_incremental::checked(&mut command);
+            let references = objdump(&["--macho", "--section=__DATA,__objc_selrefs"], &dir.join("out"));
+            let cells = references.lines().filter(|line| line.starts_with("0000")).count();
+            assert_eq!(cells, 2 + names.len(), "{arch}: {references}");
+        }
+    }
+}
+
 /// The full link merges every image-info record into the first object's. A
 /// patch of that object must not put its own record back, nor need a full link
 /// where the records agree.
