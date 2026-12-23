@@ -25,6 +25,10 @@
 "std.path.Path.as_os_str" = "fun p => ok p"
 "U32.Insts.CoreConvertFromChar.from" = "fun c => ok (UScalar.mk (BitVec.ofNat 32 c.toNat))"
 "core.fmt.Write.write_char.default" = "fun self c => WriteInst.write_str self (toStr (String.singleton c) (Nat.le_trans (show (String.singleton c).utf8ByteSize ≤ 4 from String.utf8ByteSize_singleton ▸ c.utf8Size_le_four) (by rw [U32.max_eq]; decide)))"
+"I16.Insts.CoreConvertTryFromI64TryFromIntError.try_from" = "fun x => ok (if h : -2 ^ 15 ≤ x.val ∧ x.val < 2 ^ 15 then .Ok (IScalar.ofIntCore x.val h) else .Err ())"
+"core.num.nonzero.NonZeroU32NonZeroU32Inner.Insts.CoreConvertTryFromNonZeroU64NonZeroU64InnerTryFromIntError.try_from" = "fun x => ok (if h : x.inner.val.val < 2 ^ 32 then .Ok ⟨⟨UScalar.ofNatCore x.inner.val.val h, x.inner.property⟩⟩ else .Err ())"
+"core.num.nonzero.NonZeroU32NonZeroU32Inner.MAX" = "ok ⟨⟨4294967295#u32, by decide⟩⟩"
+"core.result.Result.map_or" = "fun r u f => match r with | .Ok x => opsfunctionFnOnceFTupleTUInst.call_once f x | .Err _ => ok u"
 
 [bucket-sort]
 roots = ["crate::prefixes", "crate::advance"]
@@ -76,3 +80,25 @@ modules = { Straight = [], RaggedOrder = ["positions_in_order"] }
 roots = ["crate::json_escape"]
 cases = "JsonNameCases"
 modules = { Straight = [], JsonName = ["escaped_name_reads_back"] }
+
+[lto-control]
+roots = ["crate::native::needs_module_list", "crate::native::next_option"]
+cases = "PrefixFieldsCases"
+modules = { Straight = [], CliText = [], PrefixFields = ["companions_join_their_replacement", "third_field_needs_a_list"] }
+
+[input-dedup]
+roots = ["crate::shift_positions", "crate::_::keep", "crate::keep_library"]
+cases = "KeptInputsCases"
+modules = { Straight = [], KeptInputs = ["boundaries_follow_the_kept_inputs", "only_the_removed_inputs_go", "repeats_go_and_force_their_provider"] }
+
+[input-patch-relocs]
+roots = ["crate::_::project_pc"]
+include = ["bald_elf_types::_", "bald_binary_read::_", "bald_elf_incr_route::_", "bald_input_cache_fingerprint::fields::_", "bald_arithmetic::_"]
+cases = "PcRebaseCases"
+modules = { Straight = [], StubBytes = [], PcRebase = ["pc16_keeps_its_target", "pc32_keeps_its_target", "pc64_keeps_its_target", "other_fields_are_refused"] }
+
+[output-build]
+roots = ["crate::section_spans", "crate::stage_copy", "crate::add_counts", "crate::chunk_start", "crate::file_starts", "crate::scatter_file"]
+include = ["bald_address_domains::FileOffset", "bald_address_domains::_::get", "bald_address_domains::_::cmp", "bald_address_domains::_::partial_cmp", "bald_address_domains::_::eq", "bald_layout_merge_types::_", "bald_output_apply_types::_", "bald_input_types::SectionId", "bald_input_types::_::from_usize_unchecked"]
+cases = "JobScheduleCases"
+modules = { Straight = [], JobCounts = ["counts_add", "chunk_begins", "file_begins"], JobSlots = ["staged", "scattered"], SectionSpans = ["spans_follow_file_offsets"], JobSchedule = ["schedule_is_the_serial_order"] }

@@ -92,7 +92,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 159 Kani harnesses:
+The suite replaced 168 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -316,6 +316,22 @@ The suite replaced 159 Kani harnesses:
   sections).
 - [JsonName](../verification/aeneas/JsonName.lean): a name of any length in the timing
   trace reads back from its JSON string (Kani checked four characters).
+- [PrefixFields](../verification/aeneas/PrefixFields.lean): a ThinLTO prefix replacement
+  takes exactly the native companion right after it, in an option list of any length, and
+  a list of modules is needed exactly when the third field is nonempty.
+- [KeptInputs](../verification/aeneas/KeptInputs.lean): removing repeated inputs keeps the
+  others, and every boundary moves to the number of kept inputs before it, for any
+  number of inputs and boundaries (Kani checked four inputs and two boundaries).
+- [PcRebase](../verification/aeneas/PcRebase.lean): a PC-relative field of two, four or
+  eight bytes keeps its target when its section moves, or is refused if the new value
+  does not fit. The two harnesses on `prepare` in the same crate stay on Kani for now:
+  as one function it takes eight minutes to translate.
+- [JobSchedule](../verification/aeneas/JobSchedule.lean): every copy into the output gets
+  the slot that a serial walk over the output sections and then the files gives it, for
+  any files, sections and chunks (Kani checked two files with two copies each).
+  [SectionSpans](../verification/aeneas/SectionSpans.lean) lays out the sections in file
+  order. [JobCounts](../verification/aeneas/JobCounts.lean) and
+  [JobSlots](../verification/aeneas/JobSlots.lean) cover the counts and the slots.
 - [ScatterSlots](../verification/aeneas/ScatterSlots.lean): the stable parallel
   scatter gives every item its own slot. The slots cover the output, buckets are in
   order, and equal buckets keep the input order, for any number of chunks, items and

@@ -603,8 +603,9 @@ fn stage_copy(
 
 #[inline(always)]
 fn add_counts(totals: &mut [u32], counts: &[u32]) {
-    for (total, &c) in totals.iter_mut().zip(counts) {
-        *total += c;
+    let totals = &mut totals[..counts.len()];
+    for i in 0..counts.len() {
+        totals[i] += counts[i];
     }
 }
 
@@ -619,17 +620,24 @@ fn section_spans(totals: &[u32], offset: impl Fn(OutputSectionId) -> FileOffset)
     let mut order: Vec<OutputSectionId> =
         (0..nsec).filter(|&i| totals[i] > 0).map(OutputSectionId::from_usize_unchecked).collect();
     sort_sections(&mut order, |&section| offset(section));
-    let mut spans: Vec<JobSpan> = Vec::with_capacity(order.len());
     // Per-outsec base slot; unreached sections keep 0 and are never scattered.
     let mut base = vec![0u32; nsec];
-    let mut cursor = 0u32;
-    for &section in &order {
+    let (spans, total_jobs) = lay_out(&order, totals, &mut base);
+    (spans, base, total_jobs as usize)
+}
+
+/// Give the sections consecutive spans in this order.
+#[inline(always)]
+fn lay_out(order: &[OutputSectionId], totals: &[u32], base: &mut [u32]) -> (Vec<JobSpan>, u32) {
+    let mut spans = Vec::with_capacity(order.len());
+    let mut cursor = 0;
+    for &section in order {
+        let count = totals[section.index()];
         base[section.index()] = cursor;
-        spans.push(JobSpan::new(section, cursor, totals[section.index()]));
-        cursor += totals[section.index()];
+        spans.push(JobSpan::new(section, cursor, count));
+        cursor += count;
     }
-    let total_jobs = cursor as usize;
-    (spans, base, total_jobs)
+    (spans, cursor)
 }
 
 #[inline(always)]
@@ -641,9 +649,11 @@ fn chunk_start(base: &mut [u32], chunk: &[u32]) -> Vec<u32> {
 
 #[inline(always)]
 fn file_starts(row: &mut [u32], base: &mut [u32], counts: &[u32]) {
-    for ((start, base), &c) in row.iter_mut().zip(base.iter_mut()).zip(counts.iter()) {
-        *start = *base;
-        *base += c;
+    let row = &mut row[..counts.len()];
+    let base = &mut base[..counts.len()];
+    for i in 0..counts.len() {
+        row[i] = base[i];
+        base[i] += counts[i];
     }
 }
 
@@ -656,9 +666,6 @@ fn scatter_file(list: &[StagedJob], cur: &mut [u32], mut emit: impl FnMut(usize,
         emit(index, staged);
     }
 }
-
-#[cfg(kani)]
-mod proofs;
 
 #[test]
 fn empty_chunk_keeps_the_next_files_positions() {
