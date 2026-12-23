@@ -432,20 +432,17 @@ where
             }
             return none;
         }
-        entry.member
-    } else if entry.settled(lazy) {
-        return none;
+        entry.member.map(MemberIndex::index).filter(|&member| !live[member])
     } else {
-        entry.member
+        entry.wanted(lazy, live)
     };
     let Some(member) = member else {
         return none;
     };
-    let member = member.index();
     // Draining in lld's order, a name defined since settles the reference:
     // no provider needs a claim.
     let claims = !LLD;
-    if live[member] || (claims && !chosen.admits(lazy, &entry, member)) {
+    if claims && !chosen.admits(lazy, &entry, member) {
         return none;
     }
     live[member] = true;

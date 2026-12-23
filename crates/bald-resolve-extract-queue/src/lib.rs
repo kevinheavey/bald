@@ -182,6 +182,17 @@ impl<'table> QueueEntry<'table> {
         }
     }
 
+    /// The member that a plain reference extracts now, in an archive walk
+    /// with these extracted members.
+    #[inline]
+    pub fn wanted(&self, lazy: &LazyTable, live: &[bool]) -> Option<usize> {
+        if self.settled(lazy) {
+            return None;
+        }
+        let member = self.member?.index();
+        if live[member] { None } else { Some(member) }
+    }
+
     /// Whether a reference read after its provider's archive needs nothing
     /// more: a definition raised since settles it.
     #[inline]

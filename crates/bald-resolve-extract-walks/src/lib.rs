@@ -261,10 +261,7 @@ where
             });
             continue;
         }
-        // A shared library's definition does not satisfy a hidden reference.
-        let unmet = entry.definition_state(lazy) == Definition::None
-            || (reference.local && entry.regular_state(lazy) == Definition::None);
-        if !unmet {
+        if !entry.unmet(lazy, || reference.local) {
             continue;
         }
         entries.extend(QueueEntry::from_member(lazy, entry, member, live, reference.local));

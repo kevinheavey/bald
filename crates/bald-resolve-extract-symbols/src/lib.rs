@@ -162,11 +162,8 @@ where
                 let Some(entry) = entry else {
                     continue;
                 };
-                let state = entry.definition_state(lazy);
                 let local = || metadata.get(index).is_some_and(|meta| meta.flags & GsymMeta::LOCAL_REFERENCE != 0);
-                // A shared library's definition does not satisfy a hidden
-                // reference, which needs one in the output.
-                let unmet = state == Definition::None || (entry.regular_state(lazy) == Definition::None && local());
+                let unmet = entry.unmet(lazy, local);
                 // Only GNU ld's scan needs these noted.
                 let gnu = !LLD;
                 if entry.dup() && gnu && !chosen.in_order() {

@@ -426,6 +426,10 @@ The suite replaced 377 Kani harnesses:
   [MemberReference](../verification/aeneas/MemberReference.lean): for an undefined name of a
   loaded member, `QueueEntry::from_member` queues a reference to the provider that the scan
   reaches first from there, or nothing if that one is loaded.
+  [DrainChoice](../verification/aeneas/DrainChoice.lean): with one provider for a name, the
+  drain drops an ordinary reference (`QueueEntry::wanted`) exactly if a loaded file serves
+  it, and `EntryRef::unmet` holds for a loaded member's name exactly if none does. Atomic writes
+  do not show in the translation, so these theorems take what the table holds as given.
   [LoadRanks](../verification/aeneas/LoadRanks.lean): `bald_resolve_load_order::ranks` gives
   each loaded file of a GNU link a number of its own, and the smaller one to the file that GNU
   ld's scan loads first. The visits and the order of extraction are inputs of the theorem.
