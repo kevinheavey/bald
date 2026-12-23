@@ -5,12 +5,7 @@ use bald_address_domains::FileOffset;
 use bald_elf_types::SHF_ALLOC;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_script_output::{congruent, is_tbss};
-use bald_layout_script_phdr_members::file_members_with_anchors;
-
-#[inline(always)]
-pub(super) fn member_offset(first: &OutputSection, member: &OutputSection) -> u64 {
-    first.offset.get().wrapping_add(member.lma.get().wrapping_sub(first.lma.get()))
-}
+use bald_layout_script_phdr_members::{file_members_with_anchors, inside_load, member_offset};
 
 pub(super) fn offsets(
     outputs: &mut [OutputSection],
@@ -30,6 +25,7 @@ pub(super) fn offsets(
     // section already placed: the image ends at the furthest end, not the
     // last one.
     let mut end = headers;
+    let mut open: Option<&[usize]> = None;
     for &id in order {
         let i = id.index();
         if outputs[i].flags & SHF_ALLOC == 0 {
@@ -71,8 +67,10 @@ pub(super) fn offsets(
                 member_offset(&outputs[first], &outputs[i])
             }
         } else {
-            congruent(off, 0, outputs[i].align.max(1))
+            let mapped = open.and_then(|members| inside_load(outputs, members, i)).filter(|&at| at >= off);
+            mapped.unwrap_or_else(|| congruent(off, 0, outputs[i].align.max(1)))
         };
+        open = first.map(|_| members).or(open);
         outputs[i].offset = FileOffset::new(pos);
         // As LLD's computeFileOffset, a leading NOBITS section's aligned offset holds (later ones' `pos` is `off`).
         off = if outputs[i].is_nobits() { off.max(pos) } else { pos + outputs[i].size };
