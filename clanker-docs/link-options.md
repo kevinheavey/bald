@@ -14,7 +14,7 @@ next argument. An unknown option is an error, and so is each one under
 
 Inputs and search: `(` `)` `start-group` `end-group` `start-lib` `end-lib` `as-needed` `no-as-needed`
 `whole-archive` `no-whole-archive` `push-state` `pop-state` `Bstatic` `Bdynamic` `dn` `dy` `call_shared`
-`non_shared` `L` `l` `library` `library-path` `nostdlib` `sysroot` `m` `format` `b` `oformat` `architecture`
+`non_shared` `L` `l` `library` `library-path` `rpath-link` `nostdlib` `sysroot` `m` `format` `b` `oformat` `architecture`
 `flavor`
 
 Kind of output: `o` `output` `shared` `Bshareable` `pie` `no-pie` `nopie` `pic-executable` `no-pic-executable`
@@ -95,7 +95,7 @@ How the linker runs: `threads` `no-threads` `thread-count` `thread-count-initial
 `keep-memory` `no-keep-memory` `reduce-memory-overheads` `max-cache-size` `mmap-output-file`
 `no-mmap-output-file` `posix-fallocate` `no-posix-fallocate` `preread-archive-symbols` `cache` `incremental`
 `no-incremental` `hash-size` `hash-bucket-empty-fraction` `build-id-chunk-size-for-treehash`
-`build-id-min-file-size-for-treehash` `O` `rpath-link`
+`build-id-min-file-size-for-treehash` `O`
 
 Order of code and data for speed: `sort-common` `sort_common` `text-reorder` `no-text-reorder`
 `symbol-ordering-file` `call-graph-ordering-file` `call-graph-profile-sort` `no-call-graph-profile-sort`

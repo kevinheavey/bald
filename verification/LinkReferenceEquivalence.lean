@@ -61,7 +61,7 @@ def RealizesRuntime (r : Request) (named : List Nat) (index : Bool) (b : ByteArr
 /-- The reference takes these options too, but Bald does not, or it checks
 the values that the reference ignores. Equivalence says nothing about them. -/
 def unshared : List String :=
-  (inertValue.filter (!["plugin","rpath-link"].contains ·) ++
+  (inertValue.filter (!["plugin"].contains ·) ++
    ["no-pie-warning","no-stats","sort_common","w","detect-odr-violations","V","g",
     "enable-non-contiguous-regions-warnings","full-shutdown","call-graph-profile-sort",
     "bp-compression-sort-startup-functions","no-lto-","lto-validate-all-vtables-have-type-infos",

@@ -1,4 +1,5 @@
 import LinkReferenceReader
+import LinkReferenceNeeded
 import SystemLinkFinish
 import LinkStaticLower
 import CoreLinkArchive
@@ -196,12 +197,21 @@ def target [Disk m] (src : ScriptSource.State) : m SystemLink.Machine := do
       if let some m := SystemLink.Machine.ofFile b then return m
   return .x86
 
+/-- The libraries that a program loads through others. GNU ld looks for them, unless a library can have undefined names.
+LLD does not. -/
+def behind [Disk m] (j : Job) (src : ScriptSource.State) (o : Options) (inputs : List Input) : m (List SystemLink.SharedFile) := do
+  if o.lazy || o.alone || o.loose.getD (o.kind == .shared) then return []
+  -- A script can add directories after those of the command.
+  Needed.libraries {
+    machine := o.machine, sysroot := j.sysroot, links := j.loading.nearby, runs := j.loading.rpaths
+    dirs := src.dirs.drop j.dirs.length} (SystemLink.Resolved.shareds inputs)
+
 /-- Whether an object asks for an executable stack. -/
 private partial def asksForStack : Input → Bool
   | .object f => f.execStack
   | .archive files _ => files.any (·.execStack)
   | .group xs => xs.any asksForStack
-  | .shared .. => false
+  | .shared .. | .behind _ => false
 
 /-- Stages 1 to 4: everything up to the finished layout. -/
 def plan [Disk m] (j : Job) : m (SystemLink.Image × LinkFinish.Stage × Command.Notes) := do
@@ -210,6 +220,8 @@ def plan [Disk m] (j : Job) : m (SystemLink.Image × LinkFinish.Stage × Command
   let o ← settings j (← target src) text
   let inputs ← openInputs ⟨j.finish,o⟩ src.files
   if inputs.isEmpty then Disk.fail ("no input files\n" ++ Command.usage)
+  let more ← behind j src o inputs
+  let inputs := inputs ++ more.map .behind
   Disk.lift do
     let (inputs,report) ← match j.finish.icf with
       | some all => SystemLink.Finish.fold j.finish all o inputs
@@ -224,6 +236,6 @@ def plan [Disk m] (j : Job) : m (SystemLink.Image × LinkFinish.Stage × Command
     let warnings := missing.map fun name => s!"undefined reference to `{name}'"
     let warnings := warnings ++ if o.orphans == .warn then x.orphans else []
     return (x,SystemLink.Finish.stage j.finish x,{
-      warnings, report, files := src.scripts.toList ++ ScriptSource.pathsOf src.files})
+      warnings, report, files := src.scripts.toList ++ ScriptSource.pathsOf src.files ++ more.map (·.path)})
 
 end LinkReference.System

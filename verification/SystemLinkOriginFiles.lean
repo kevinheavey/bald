@@ -32,7 +32,7 @@ private theorem Like.refl (f : ObjectFile) : Like f f := ⟨rfl,rfl,rfl,fun _ _ 
 /-- The objects of an input, whether or not the link takes them. -/
 def Input.objects : Input → List ObjectFile
   | .object f => [f]
-  | .shared .. => []
+  | .shared .. | .behind _ => []
   | .archive members _ => members.toList
   | .group items => go items
 where go : List Input → List ObjectFile
@@ -102,6 +102,7 @@ private theorem flatten_objects : ∀ x : Input, (Lazy.flatten x).flatMap Input.
   | .object _ => by simp [Lazy.flatten]
   | .shared .. => by simp [Lazy.flatten]
   | .archive .. => by simp [Lazy.flatten]
+  | .behind _ => by simp [Lazy.flatten]
   | .group items => by simp only [Lazy.flatten,Input.objects]; exact flatten_go items
 private theorem flatten_go : ∀ xs : List Input, (Lazy.flatten.flattenAll xs).flatMap Input.objects = Input.objects.go xs
   | [] => rfl
@@ -192,16 +193,6 @@ theorem Resolved.adjust_come {m : Machine} {gs : List ObjectFile} {r t : Resolve
   cases ok
   exact fold_keeps (I := fun r => AllCome m gs r.files) (fun _ _ _ h ok => assign_come h ok) h assigned
 
-theorem Resolved.localize_files {r t : Resolved} {o : Options} (ok : r.localize o = .ok t) : t.files = r.files := by
-  unfold localize at ok
-  dsimp only at ok
-  split at ok
-  · cases ok; rfl
-  · split at ok
-    · obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
-      cases ok; rfl
-    · cases ok; rfl
-
 theorem Linkage.make_come {m : Machine} {gs : List ObjectFile} {r : Resolved} (h : AllCome m gs r.files) : AllCome m gs (Linkage.make r).source.files := by
   have : (Linkage.make r).source = allocate r := by
     unfold make
@@ -291,8 +282,8 @@ theorem settleNames_come {o : Options} {inputs : List Input} {fate : Fate} {inde
   cases ok
   have h := resolve_come chosen
   rw [machine,show supplied o inputs = inputs by unfold supplied; simp [machine]] at h
-  rw [thunk_same (o := {o with script, asked := _}) machine]
-  exact (Fate.make_come (Linkage.make_come (by rw [Resolved.localize_files two]; exact Resolved.adjust_come h one))).1
+  rw [thunk_same (o := {o with script}) machine]
+  exact (Fate.make_come (Linkage.make_come (by rw [(Resolved.localize_same two).1]; change AllCome .x86 _ r1.files; exact Resolved.adjust_come (r := r) h one))).1
 
 /-- The machine and the kind of output are what the options say. -/
 theorem prepare_options {o : Options} {inputs : List Input} {x : Image} (ok : prepare o inputs = .ok x) :

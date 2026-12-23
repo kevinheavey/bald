@@ -29,10 +29,10 @@ def SharedFile.Offers (supplied : HashSet String) (lib : SharedFile) (i : Nat) (
   s.defined = true ∧ o.symbol = i ∧ o.claim = .shared ∧
     ((s.hidden = false ∧ s.name ∉ supplied ∧ o.name = s.name) ∨ ∃ v, s.version = some v ∧ o.name = s.name ++ "@" ++ v)
 
-/-- It asks for its undefined names, but the link does without them. -/
+/-- It asks for its undefined names, each at its version if it has one, but the link does without them. -/
 def SharedFile.Asks (lib : SharedFile) (i : Nat) (d : Demand) : Prop :=
   let s := lib.symbols[i]!
-  s.defined = false ∧ s.binding ≠ 2 ∧ d = ⟨s.name,i,true,false⟩
+  s.defined = false ∧ s.binding ≠ 2 ∧ d = ⟨s.wanted,i,true,false⟩
 
 theorem ObjectFile.summary_exact (file : ObjectFile) (lost : HashSet Nat) :
     (∀ o, o ∈ (file.summary lost).offers ↔ ∃ i ∈ List.range' 1 (file.symbols.size-1), file.Offers lost i o) ∧
@@ -83,7 +83,7 @@ theorem SharedFile.summary_exact (supplied : HashSet String) (lib : SharedFile) 
     · refine ⟨r,by simp [h0,h1],fun o => ?_,fun d => ?_⟩
       · simp only [h.1,List.mem_append,List.mem_singleton]; grind [SharedFile.Offers,SharedFile.Asks]
       · simp only [h.2,List.mem_append,List.mem_singleton]; grind [SharedFile.Offers,SharedFile.Asks]
-    · refine ⟨(r.1,r.2.push ⟨lib.symbols[i]!.name,i,true,false⟩),by simp [h0,h1],fun o => ?_,fun d => ?_⟩
+    · refine ⟨(r.1,r.2.push ⟨lib.symbols[i]!.wanted,i,true,false⟩),by simp [h0,h1],fun o => ?_,fun d => ?_⟩
       · simp only [h.1,List.mem_append,List.mem_singleton]; grind [SharedFile.Offers,SharedFile.Asks]
       · simp only [Array.mem_push,h.2,List.mem_append,List.mem_singleton]; grind [SharedFile.Offers,SharedFile.Asks]
   have h0 : lib.symbols[i]!.defined = true := by simpa using h0

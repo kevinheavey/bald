@@ -100,6 +100,31 @@ theorem globals (h : Trimmed inputs fate last index stays) {k : Nat} {g : Global
     · exact ⟨rfl,.inl rfl⟩
   · exact ⟨g,at_,rfl,.inl rfl⟩
 
+/-- A library that goes away still counts for exports. -/
+theorem outside (h : Trimmed inputs fate last index stays) (lib : SharedFile) :
+    lib ∈ last.link.source.libraries ∨ lib ∈ last.link.source.outside ↔ lib ∈ fate.link.source.libraries ∨ lib ∈ fate.link.source.outside := by
+  rcases h.source with eq | ⟨rfl,_⟩
+  · have all : lib ∈ fate.link.source.libraries ↔ ∃ n < fate.link.source.libraries.size, fate.link.source.libraries[n]! = lib := by
+      constructor
+      · intro mem
+        obtain ⟨n,lt,rfl⟩ := Array.mem_iff_getElem.mp mem
+        exact ⟨n,lt,by simp [lt]⟩
+      · rintro ⟨n,lt,rfl⟩
+        simp [lt]
+    rw [eq,all]
+    simp only [Resolved.release,List.mem_toArray,List.mem_append,List.mem_map,List.mem_filter,List.mem_range,Bool.not_eq_true']
+    constructor
+    · rintro (⟨n,⟨lt,_⟩,e⟩ | a | ⟨n,⟨lt,_⟩,e⟩)
+      · exact .inl ⟨n,lt,e⟩
+      · exact .inr a
+      · exact .inl ⟨n,lt,e⟩
+    · rintro (⟨n,lt,e⟩ | a)
+      · cases s : stays n with
+        | true => exact .inl ⟨n,⟨lt,s⟩,e⟩
+        | false => exact .inr (.inr ⟨n,⟨lt,s⟩,e⟩)
+      · exact .inr (.inl a)
+  · exact Iff.rfl
+
 end Trimmed
 
 /-- The steps of a successful link. -/
@@ -386,6 +411,7 @@ end Resolved
 only has tentative definitions. -/
 structure Stored (r t : Resolved) : Prop where
   libraries : t.libraries = r.libraries
+  outside : t.outside = r.outside
   files : ∀ f < r.files.size, t.files[f]? = r.files[f]?
   size : t.globals.size = r.globals.size
   data : ∀ x, t.files[r.files.size]? = some x → ∀ c ∈ x.sections, c.code = false
@@ -471,11 +497,11 @@ theorem allocate_stored (r : Resolved) : Stored r (allocate r) := by
   split
   · rename_i one
     simp only [beq_iff_eq] at one
-    refine ⟨rfl,fun _ _ => rfl,rfl,fun x hx => by simp at hx,fun _ _ h _ => h,fun k g n a h eq => ?_⟩
+    refine ⟨rfl,rfl,fun _ _ => rfl,rfl,fun x hx => by simp at hx,fun _ _ h _ => h,fun k g n a h eq => ?_⟩
     obtain ⟨i,pos,_,_,w,z⟩ := own k g n a (lt h) h eq
     have := (Array.getElem?_eq_some_iff.mp z).1
     omega
-  · refine ⟨rfl,fun f h => ?_,sizes.2.2,fun x hx => by
+  · refine ⟨rfl,rfl,fun f h => ?_,sizes.2.2,fun x hx => by
         change (r.files.push _)[r.files.size]? = some x at hx
         rw [Array.getElem?_push,ite_eq_left rfl] at hx; cases hx; exact data,same,fun k g n a h eq => ?_⟩
     · change (r.files.push _)[f]? = _
@@ -496,14 +522,15 @@ end Linkage
 /-- The names and libraries stay, and so does each file without code. -/
 structure Carried (r t : Resolved) : Prop where
   libraries : t.libraries = r.libraries
+  outside : t.outside = r.outside
   globals : t.globals = r.globals
   files : ∀ (f : Nat) (x : ObjectFile), r.files[f]? = some x → (∀ c ∈ x.sections, c.code = false) →
     ∃ y, t.files[f]? = some y ∧ y.sections = x.sections ∧ y.symbols = x.symbols
 
-theorem Carried.refl (r : Resolved) : Carried r r := ⟨rfl,rfl,fun _ x h _ => ⟨x,h,rfl,rfl⟩⟩
+theorem Carried.refl (r : Resolved) : Carried r r := ⟨rfl,rfl,rfl,fun _ x h _ => ⟨x,h,rfl,rfl⟩⟩
 
 theorem Carried.trans {a b c : Resolved} (x : Carried a b) (y : Carried b c) : Carried a c := by
-  refine ⟨y.libraries.trans x.libraries,y.globals.trans x.globals,fun f z h data => ?_⟩
+  refine ⟨y.libraries.trans x.libraries,y.outside.trans x.outside,y.globals.trans x.globals,fun f z h data => ?_⟩
   obtain ⟨u,hu,s1,s2⟩ := x.files f z h data
   obtain ⟨v,hv,t1,t2⟩ := y.files f u hu (by rw [s1]; exact data)
   exact ⟨v,hv,t1.trans s1,t2.trans s2⟩
@@ -532,7 +559,7 @@ theorem add_carried (o : Options) (l : Linkage) (free : ∀ (k : Nat) (g : Globa
   have again : ∀ r : Resolved, r.globals = l.source.globals → Carried r (Linkage.make r).source := by
     intro r eq
     have h := Linkage.allocate_stored r
-    refine ⟨h.libraries,?_,fun f x hx _ => ⟨x,?_,rfl,rfl⟩⟩
+    refine ⟨h.libraries,h.outside,?_,fun f x hx _ => ⟨x,?_,rfl,rfl⟩⟩
     · apply Array.ext_getElem?
       intro k
       rw [Linkage.make_source]
@@ -559,7 +586,7 @@ theorem add_carried (o : Options) (l : Linkage) (free : ∀ (k : Nat) (g : Globa
     · refine ⟨{r with
           files := r.files.set! f (file {options := o, link := l, atoms := #[]} (compact o l.source) f).1
           names := r.names.modify f (· ++ Array.replicate (file {options := o, link := l, atoms := #[]} (compact o l.source) f).2 none)},
-        by rw [ite_eq_left more]; rfl,h.libraries,h.globals,fun g x hx data => ?_⟩
+        by rw [ite_eq_left more]; rfl,h.libraries,h.outside,h.globals,fun g x hx data => ?_⟩
       obtain ⟨y,hy,a,b⟩ := h.files g x hx data
       by_cases same : f = g
       · subst same
@@ -584,9 +611,9 @@ theorem Fate.make_carried (o : Options) (l : Linkage) : Carried l.source (Fate.m
       rw [← hr]
       apply CoreLink.loop_run (P := fun _ (r : Resolved) => Carried l.source r) (.refl _)
       intro _ f _ r _ h
-      exact ⟨_,rfl,h.libraries,h.globals,h.files⟩
+      exact ⟨_,rfl,h.libraries,h.outside,h.globals,h.files⟩
     split
-    · refine h.trans ⟨rfl,rfl,fun f x hx _ => ⟨{x with features := 0, markers := []},?_,rfl,rfl⟩⟩
+    · refine h.trans ⟨rfl,rfl,rfl,fun f x hx _ => ⟨{x with features := 0, markers := []},?_,rfl,rfl⟩⟩
       simp [hx]
     · exact h
 
@@ -650,10 +677,21 @@ theorem resolve_chooses {o : Options} {inputs : List Input} {out : Resolved × O
     obtain ⟨c,es,h,eq,_⟩ := Resolved.run_chooses ok
     exact ⟨_,c,es,by rw [ite_eq_right l],h,eq⟩
 
+theorem Resolved.localize_same {r t : Resolved} {o : Options} (ok : r.localize o = .ok t) : t.files = r.files ∧ t.outside = r.outside := by
+  unfold localize at ok
+  dsimp only at ok
+  split at ok
+  · cases ok; exact ⟨rfl,rfl⟩
+  · split at ok
+    · obtain ⟨_,_,ok⟩ := bind_ok.mp ok
+      cases ok; exact ⟨rfl,rfl⟩
+    · cases ok; exact ⟨rfl,rfl⟩
+
 /-- The files, libraries and names of a finished link, in terms of the search
 in GNU ld's or LLD's order. -/
 theorem settleNames_exact {o : Options} {inputs : List Input} {fate : Fate} {index : HashMap String Nat} (ok : settleNames o inputs = .ok (fate,index)) :
-    ∃ files c es log, Searched o inputs files ∧ (request o).Chooses files c es ∧ fate.link.source.libraries = c.libraries ∧
+    ∃ files c es log, Searched o inputs files ∧ (request o).Chooses files c es ∧
+      (fate.link.source.libraries = c.libraries ∧ ∃ r : Resolved, r.libraries = c.libraries ∧ fate.link.source.outside = r.around o.lazy inputs) ∧
       (∀ n : Note, n.strong = true → (n ∈ log ↔ n ∈ Resolved.notes c (request o).wanted)) ∧
       ∀ (k : Nat) (g : Global), fate.link.source.globals[k]? = some g → Settled o c log fate.link.source g := by
   unfold settleNames at ok
@@ -670,8 +708,10 @@ theorem settleNames_exact {o : Options} {inputs : List Input} {fate : Fate} {ind
     have := Resolved.finish_revised (defs := defs) (spare := o.spares) (request o) ((request o).collect c)
     rwa [← eq] at this
   have exact_ : ((request o).collect c).Indexed := fun n k hk => (noted.index n k).mp hk
-  have a1 : Revised defs o.spares r r1 := Resolved.adjust_revised (o := {o with script, asked := (mentioned (r.indirect inputs).toArray).toList}) (fun d hd => List.mem_map_of_mem hd) (fun _ h => h) (r0.index exact_) one
-  have a2 : Revised defs o.spares r1 r2 := Resolved.localize_revised two
+  have a1 : Revised defs o.spares r r1 := Resolved.adjust_revised (o := {o with script}) (fun d hd => List.mem_map_of_mem hd) (fun _ h => h) (r0.index exact_) one
+  have a2 : Revised defs o.spares r1 r2 := by
+    have := Resolved.localize_revised (defs := defs) (spare := o.spares) two
+    exact ⟨this.libraries,this.index,this.globals⟩
   have all := (r0.trans a1).trans a2
   have store := Linkage.allocate_stored r2
   have free : ∀ (k : Nat) (g : Global), (Linkage.allocate r2).globals[k]? = some g → ∀ n a, g.owner ≠ .common n a := by
@@ -684,9 +724,11 @@ theorem settleNames_exact {o : Options} {inputs : List Input} {fate : Fate} {ind
       rw [hk] at x; cases x; cases eq
     · have := store.same k _ hr fun n a e => com ⟨n,a,e⟩
       rw [hk] at this; cases this; exact com ⟨n,a,eq⟩
-  have carried := (Thunk.add_carried {o with script, asked := (mentioned (r.indirect inputs).toArray).toList} (Linkage.make r2) free).trans (Fate.make_carried {o with script, asked := (mentioned (r.indirect inputs).toArray).toList} _)
+  have carried := (Thunk.add_carried {o with script} (Linkage.make r2) free).trans (Fate.make_carried {o with script} _)
   refine ⟨files,c,es,log,searched,h,?_,marks,fun k g hg => ?_⟩
-  · rw [carried.libraries,Linkage.make_source,store.libraries,all.libraries,noted.same.2.2.1]
+  · exact ⟨by rw [carried.libraries,Linkage.make_source,store.libraries,all.libraries,noted.same.2.2.1],r1,
+      by rw [(r0.trans a1).libraries,noted.same.2.2.1],
+      by rw [carried.outside,Linkage.make_source,store.outside,(Resolved.localize_same two).2]; rfl⟩
   rw [carried.globals,Linkage.make_source] at hg
   have lt : k < r2.globals.size := by rw [← store.size]; exact (Array.getElem?_eq_some_iff.mp hg).1
   have hr : r2.globals[k]? = some r2.globals[k] := by simp [lt]
@@ -694,8 +736,8 @@ theorem settleNames_exact {o : Options} {inputs : List Input} {fate : Fate} {ind
   -- What the row says before it gets storage.
   have before : p.name = g.name ∧ p.strong = g.strong ∧ (((g.owner = p.owner ∧ g.weak = p.weak) ∧ ∀ n a, p.owner ≠ .common n a) ∨
       ∃ n a f i, p.owner = .common n a ∧ g.owner = .regular f i ∧
-        (((Fate.make {o with script, asked := (mentioned (r.indirect inputs).toArray).toList} (Thunk.add {o with script, asked := (mentioned (r.indirect inputs).toArray).toList} (Linkage.make r2))).link.source.files[f]!).symbols[i]!) = ⟨g.name,1,1,0,.inside i,0,n,0⟩ ∧
-        ∃ first, (((Fate.make {o with script, asked := (mentioned (r.indirect inputs).toArray).toList} (Thunk.add {o with script, asked := (mentioned (r.indirect inputs).toArray).toList} (Linkage.make r2))).link.source.files[f]!).sections[i]?) =
+        (((Fate.make {o with script} (Thunk.add {o with script} (Linkage.make r2))).link.source.files[f]!).symbols[i]!) = ⟨g.name,1,1,0,.inside i,0,n,0⟩ ∧
+        ∃ first, (((Fate.make {o with script} (Thunk.add {o with script} (Linkage.make r2))).link.source.files[f]!).sections[i]?) =
           some ⟨i,".bss",8,3,a,n,0,first,.empty,#[]⟩) := by
     by_cases com : ∃ n a, p.owner = .common n a
     · obtain ⟨n,a,e⟩ := com
@@ -711,7 +753,7 @@ theorem settleNames_exact {o : Options} {inputs : List Input} {fate : Fate} {ind
       obtain ⟨x,hx⟩ := some_
       rw [show (Linkage.allocate r2).files[r2.files.size]! = x by simp [getElem!_def,hx]] at y z
       obtain ⟨w,hw,s1,s2⟩ := carried.files _ x hx (store.data x hx)
-      rw [show ((Fate.make {o with script, asked := (mentioned (r.indirect inputs).toArray).toList} (Thunk.add {o with script, asked := (mentioned (r.indirect inputs).toArray).toList} (Linkage.make r2))).link.source.files[r2.files.size]!) = w by
+      rw [show ((Fate.make {o with script} (Thunk.add {o with script} (Linkage.make r2))).link.source.files[r2.files.size]!) = w by
         simp [getElem!_def,hw],s1,s2]
       exact ⟨y,first,z⟩
     · have := store.same k p hr fun n a e => com ⟨n,a,e⟩
