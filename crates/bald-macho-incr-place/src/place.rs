@@ -487,12 +487,11 @@ pub fn prepare(
         );
         // Exporting keeps only what this image defines and shows: an import
         // or a hidden definition nothing reaches any more is still stale.
-        // Only a list exports a weak name whose every copy is hidden.
-        let listed = exported.is_some() || unexported.is_some();
+        // Only an exported list exports a weak name whose every copy is hidden.
         let shown = |index: usize| {
             let global = state.global_at(index);
             let weak = global.flags & GlobalState::WEAK != 0;
-            let public = global.flags & GlobalState::PRIVATE == 0 && (listed || !weak);
+            let public = global.flags & GlobalState::PRIVATE == 0 && (exported.is_some() || !weak);
             global.definer.is_some() && (public || weak && state.weak_copy_counts(index).1 != 0)
         };
         let rooted = |name: &[u8], global: Option<usize>| {

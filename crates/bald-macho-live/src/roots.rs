@@ -15,6 +15,9 @@ pub type ExportFilter<'a> = dyn Fn(&[u8]) -> bool + Sync + 'a;
 pub struct Globals<'a> {
     pub all: bool,
     pub exported: Option<&'a ExportFilter<'a>>,
+    /// Whether `exported` names what to export, auto-hidden definitions
+    /// too, rather than only leaving out what an unexported list names.
+    pub auto_hidden: bool,
 }
 
 pub(crate) fn collect(
@@ -77,12 +80,13 @@ pub(crate) fn collect(
                 // dynamically as they keep a no_dead_strip one.
                 let pinned = symbol.n_desc & N_NO_DEAD_STRIP != 0
                     || (symbol.is_ext() && symbol.n_desc & REFERENCED_DYNAMICALLY != 0);
-                // An auto-hidden copy is not exported unless a list names it.
+                // An auto-hidden copy is exported only if an exported list names it.
                 // If another copy is visible, that one is a root.
                 let auto_hidden = symbol.is_weak_def() && symbol.n_desc & N_WEAK_REF != 0;
                 let exported = symbol.is_ext()
                     && !symbol.is_private_ext()
-                    && ((globals.all && !auto_hidden) || globals.exported.is_some_and(|p| p(object.sym_name(symbol))));
+                    && (!auto_hidden || globals.auto_hidden)
+                    && (globals.all || globals.exported.is_some_and(|p| p(object.sym_name(symbol))));
                 let section = object.sym_sect[symbol_index];
                 if symbol.is_weak_def() && (exported || (pinned && symbol.is_ext())) {
                     // A public losing copy makes the chosen copy public too.
