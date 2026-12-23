@@ -14,6 +14,61 @@ pub fn empty_rodata_start_ignored(
 ) -> bool {
     bald_layout_builtin_segments::empty_rodata_start_ignored(outsecs, order, policy)
 }
+/// What a driver lets share one LOAD.
+#[derive(Clone, Copy)]
+struct Grouping {
+    lld: bool,
+    scriptless: bool,
+    rosegment: bool,
+    xosegment: bool,
+    /// A script with `INSERT` places the sections.
+    inserted: bool,
+}
+
+/// Whether `section`, which needs `perm`, can continue a LOAD that has `flags`.
+/// `last` and `grouping` stand for the permissions of the LOAD's last section and of this
+/// one. Only a script changes `grouping` from `perm`.
+fn shares_load(rules: Grouping, flags: u32, last: u32, section: &OutputSection, (perm, grouping): (u32, u32)) -> bool {
+    flags == perm
+        || !rules.lld
+            && rules.scriptless
+            && flags & PF_W != 0
+            && (perm & PF_W != 0 || section.is_nobits() && section.flags & SHF_TLS == 0)
+        || rules.inserted && last == grouping
+        || !rules.rosegment && (!rules.xosegment || last != PF_X && grouping != PF_X) && (last | grouping) & PF_W == 0
+}
+
+/// The LOADs of GNU's demand-paged layout, when neither a script nor an option places a section.
+fn default_segments(outsecs: &[OutputSection], order: &[OutputSectionId], rules: Grouping) -> Vec<Segment> {
+    let mut segments: Vec<Segment> = Vec::new();
+    let mut last = PF_R;
+    let mut zero_filled = false;
+    let mut position = 0;
+    while position < order.len() {
+        let section = &outsecs[order[position].index()];
+        // Non-alloc sections (a strict suffix, by rank) join no segment.
+        if section.flags & SHF_ALLOC != 0 {
+            let perm = section.perm_for(false);
+            let count = segments.len();
+            // The file image cannot skip a zero-filled tail (`.ldata` after `.bss`).
+            if count != 0
+                && (!zero_filled || section.is_nobits())
+                && shares_load(rules, segments[count - 1].flags, last, section, (perm, perm))
+            {
+                let segment = &mut segments[count - 1];
+                segment.last = position;
+                segment.flags |= perm;
+            } else {
+                segments.push(empty_segment(perm, position));
+            }
+            last = perm;
+            zero_filled = section.is_nobits() && section.flags & SHF_TLS == 0;
+        }
+        position += 1;
+    }
+    segments
+}
+
 #[expect(clippy::too_many_arguments, reason = "segment construction keeps independent layout policies explicit")]
 pub fn build_load_segments(
     diagnostics: &bald_args_diagnostics::Diagnostics,
@@ -50,9 +105,12 @@ pub fn build_load_segments(
         && !headerless
         && magic == bald_args_elf::Magic::Normal
         && section_start.iter().any(|(name, at)| name == ".text" && *at == base);
-    let mut segments: Vec<Segment> = Vec::new();
+    let rules = Grouping { lld, scriptless, rosegment, xosegment, inserted: gnu_insert.is_some() };
+    let default =
+        !scripted && !lld && magic == bald_args_elf::Magic::Normal && gnu_insert.is_none() && section_start.is_empty();
+    let mut segments = if default { default_segments(outsecs, order, rules) } else { Vec::new() };
     let mut after_orphan = false;
-    if !scripted {
+    if !scripted && !default {
         // LLD groups its synthetic AArch64 PLT with readable code even
         // though the PLT itself carries the PURECODE section flag.
         let readable_plt = lld
@@ -139,15 +197,7 @@ pub fn build_load_segments(
             match segments.last_mut() {
                 Some(seg)
                     if (coalesce_text
-                        || seg.flags == perm
-                        || !lld
-                            && scriptless
-                            && seg.flags & PF_W != 0
-                            && (perm & PF_W != 0 || outsecs[i].is_nobits() && outsecs[i].flags & SHF_TLS == 0)
-                        || gnu_insert.is_some() && segment_perm == grouping_perm
-                        || !rosegment
-                            && (!xosegment || segment_perm != PF_X && grouping_perm != PF_X)
-                            && (segment_perm | grouping_perm) & PF_W == 0)
+                        || shares_load(rules, seg.flags, segment_perm, &outsecs[i], (perm, grouping_perm)))
                         && (!placed || lld && scriptless || coalesce_text)
                         && !resumes
                         && !after_bss =>
@@ -187,10 +237,15 @@ pub fn build_load_segments(
 /// TLS NOBITS contributes to PT_TLS rather than the ordinary memory image.
 #[inline]
 fn has_load_payload(segment: &Segment, outsecs: &[OutputSection], order: &[OutputSectionId]) -> bool {
-    order[segment.first..=segment.last].iter().any(|id| {
-        let section = &outsecs[*id];
-        section.size != 0 && !(section.is_nobits() && section.flags & SHF_TLS != 0)
-    })
+    let mut position = segment.first;
+    while position <= segment.last {
+        let section = &outsecs[order[position].index()];
+        if section.size != 0 && !(section.is_nobits() && section.flags & SHF_TLS != 0) {
+            return true;
+        }
+        position += 1;
+    }
+    false
 }
 
 #[inline]
@@ -200,11 +255,15 @@ pub fn mapped_load_count(
     order: &[OutputSectionId],
     headers_in_first: bool,
 ) -> usize {
-    segments
-        .iter()
-        .enumerate()
-        .filter(|(index, segment)| *index == 0 && headers_in_first || has_load_payload(segment, outsecs, order))
-        .count()
+    let mut count = 0;
+    let mut index = 0;
+    while index < segments.len() {
+        if index == 0 && headers_in_first || has_load_payload(&segments[index], outsecs, order) {
+            count += 1;
+        }
+        index += 1;
+    }
+    count
 }
 /// Keep placement's virtual cursors, but omit empty mappings and their file tail.
 pub fn omit_empty_loads(
@@ -215,17 +274,21 @@ pub fn omit_empty_loads(
     headers_size: u64,
 ) {
     let mut file_end = headers_size;
-    segments.retain(|segment| {
+    let mut kept = 0;
+    let mut index = 0;
+    while index < segments.len() {
+        let segment = &segments[index];
         let headers = segment.offset == 0 && segment.filesz >= headers_size;
-        let payload = segment.first <= segment.last && has_load_payload(segment, outsecs, order);
-        if !headers && !payload {
-            return false;
+        if headers || has_load_payload(segment, outsecs, order) {
+            if segment.filesz != 0 {
+                file_end = file_end.max(segment.offset + segment.filesz);
+            }
+            segments.swap(kept, index);
+            kept += 1;
         }
-        if segment.filesz != 0 {
-            file_end = file_end.max(segment.offset + segment.filesz);
-        }
-        true
-    });
+        index += 1;
+    }
+    segments.truncate(kept);
     *off = (*off).min(file_end);
 }
 
@@ -249,12 +312,9 @@ fn empty_segment(flags: u32, pos: usize) -> Segment {
 /// Past 65279 sections an index no longer fits `st_shndx`: see
 /// `bald_layout_placement::symbol_section`.
 pub fn header_indices(outsecs: &[OutputSection], order: &[OutputSectionId]) -> Vec<u32> {
-    let mut indices = vec![0u32; outsecs.len()];
+    let mut indices = own_indices(outsecs.len(), order);
     if order.is_empty() {
         return indices;
-    }
-    for (position, &section) in order.iter().enumerate() {
-        indices[section.index()] = u32::try_from(position + 1).unwrap_or(u32::MAX);
     }
     // Inspect each output once. Zero/one omission needs no address index;
     // multiple omissions share the existing sorted lookup.
@@ -278,6 +338,18 @@ pub fn header_indices(outsecs: &[OutputSection], order: &[OutputSectionId]) -> V
         if indices[i] == 0 && o.flags & SHF_ALLOC != 0 {
             indices[i] = nearby_header_index(&by_addr, o.addr);
         }
+    }
+    indices
+}
+
+/// The index of each of `count` sections that has a header, and zero for the others.
+fn own_indices(count: usize, order: &[OutputSectionId]) -> Vec<u32> {
+    let mut indices = vec![0u32; count];
+    let mut position = 0;
+    while position < order.len() {
+        let index = position + 1;
+        indices[order[position].index()] = u32::try_from(index).unwrap_or(u32::MAX);
+        position = index;
     }
     indices
 }
@@ -565,25 +637,40 @@ pub fn validate_section_addresses(
     let overlay_of = |section: OutputSectionId| -> Option<u32> {
         script.and_then(|sc| sc.output(&outsecs[section].name)).and_then(|os| os.overlay)
     };
-    for pair in placed.windows(2) {
-        let (a, b) = (&outsecs[pair[0].index()], &outsecs[pair[1].index()]);
-        if overlay_of(pair[0]).is_some() && overlay_of(pair[0]) == overlay_of(pair[1]) {
+    let mut from = 1;
+    while let Some(next) = next_overlap(outsecs, &placed, from) {
+        let (first, second) = (placed[next - 1], placed[next]);
+        from = next + 1;
+        if overlay_of(first).is_some() && overlay_of(first) == overlay_of(second) {
             continue;
         }
-        // The end of `a` can be 2^64, but `placed` is sorted.
-        if a.size > b.addr - a.addr {
-            return Err(bald_error::invalid_invocation(format!(
-                "section {} VMA [{:016x},{:016x}] overlaps section {} VMA [{:016x},{:016x}]",
-                String::from_utf8_lossy(&a.name),
-                a.addr,
-                a.addr + (a.size - 1),
-                String::from_utf8_lossy(&b.name),
-                b.addr,
-                b.addr + (b.size - 1),
-            )));
-        }
+        let (a, b) = (&outsecs[first.index()], &outsecs[second.index()]);
+        return Err(bald_error::invalid_invocation(format!(
+            "section {} VMA [{:016x},{:016x}] overlaps section {} VMA [{:016x},{:016x}]",
+            String::from_utf8_lossy(&a.name),
+            a.addr,
+            a.addr + (a.size - 1),
+            String::from_utf8_lossy(&b.name),
+            b.addr,
+            b.addr + (b.size - 1),
+        )));
     }
     Ok(())
+}
+
+/// The first position of `placed`, from `from` on, whose section starts inside the one
+/// before it. The sections are sorted by address. An end can be 2^64, so it is not computed.
+fn next_overlap(outsecs: &[OutputSection], placed: &[OutputSectionId], from: usize) -> Option<usize> {
+    let mut position = from;
+    while position < placed.len() {
+        let before = &outsecs[placed[position - 1].index()];
+        let distance = outsecs[placed[position].index()].addr - before.addr;
+        if before.size > distance {
+            return Some(position);
+        }
+        position += 1;
+    }
+    None
 }
 
 /// The thread-local sections must be one run in the image — the PT_TLS
@@ -898,9 +985,12 @@ pub fn tls_file_size(
 }
 
 pub fn execute_only(segments: &mut [Segment], headers_size: u64) {
-    for segment in segments {
+    let mut index = 0;
+    while index < segments.len() {
+        let segment = &mut segments[index];
         if segment.flags == PF_R | PF_X && !(segment.offset == 0 && segment.filesz >= headers_size) {
             segment.flags = PF_X;
         }
+        index += 1;
     }
 }

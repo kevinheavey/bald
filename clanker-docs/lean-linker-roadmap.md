@@ -788,8 +788,11 @@ for several of these reasons.
 | `dyn` traits | 2 | `bald-output-content`, `write_content` |
 | Pointers used as numbers | 2 | `bald-resolve-shards`, `resolve_phase1` |
 
-`build_load_segments`, `Chunks::push` and `Batch::write` fail for causes that were not
-diagnosed.
+`Chunks::push` and `Batch::write` fail for causes that were not diagnosed. In
+`build_load_segments` the causes were iterator closures and `outsecs[id]` with a typed index,
+which gives internal errors. A loop over positions that indexes with `id.index()` translates.
+Code after an `if` that writes or uses `?` is copied into both branches: compute the new
+values first and write them at the end.
 
 ### Shared parts
 

@@ -360,6 +360,20 @@ The suite replaced 197 Kani harnesses:
   output section the address and file offset of the [placement model](dyn-place.md),
   and refuses exactly what overflows. The words reserved in a lazy GOT end on the
   first protection boundary, for any header size (Kani assumed whole words).
+- [LoadGroups](../verification/aeneas/LoadGroups.lean): without a script or placed
+  sections, every allocated section is in exactly one LOAD. The LOADs keep the order of the
+  sections, and their permissions are the union of what the sections need. File contents
+  never follow zero-filled memory directly. If NOBITS sections are writable, no
+  LOAD mixes writable sections with others. With separate code, sections of a LOAD that is
+  not writable all need the same permissions. A Rust test compares this path
+  with the loop for placed sections.
+- [LoadCounts](../verification/aeneas/LoadCounts.lean): a program header is counted, and
+  a LOAD is kept, exactly if some section owns memory in it or it holds the headers. The
+  file ends with the last byte of a kept LOAD.
+- [SectionPlaces](../verification/aeneas/SectionPlaces.lean): a section's header number is
+  its position plus one. If the overlap scan finds nothing in sections sorted by address,
+  no two of them share a byte, even if one ends at 2^64.
+  The sort itself is the standard library's.
 - [JobSchedule](../verification/aeneas/JobSchedule.lean): every copy into the output gets
   the slot that a serial walk over the output sections and then the files gives it, for
   any files, sections and chunks (Kani checked two files with two copies each).
