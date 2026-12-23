@@ -10,24 +10,27 @@ use bald_resolve_lazy_table::{EntryRef, LazyTable};
 
 /// Raise every definition state a member contributes.
 pub fn raise_definitions(lazy: &LazyTable, symbols: MemberSymbols<'_, '_, '_>) -> Result<()> {
-    raise_with::<false>(lazy, symbols, |_, _| {})
+    raise_with::<false>(lazy, symbols, true, |_, _| {})
 }
 
 /// Distinct members in a speculative segment can define the same name.
 /// Publish the maximum definition for both resolved and plain aliases.
 pub fn raise_shared_definitions(lazy: &LazyTable, symbols: MemberSymbols<'_, '_, '_>) -> Result<()> {
-    raise_with::<true>(lazy, symbols, |_, _| {})
+    raise_with::<true>(lazy, symbols, true, |_, _| {})
 }
 
 /// Record multiply provided definitions during the mandatory state walk.
 /// This bookkeeping is read only by the next ordered queue pop, so it can
 /// share this walk without changing reference processing within the member.
+/// `check` that a definition without an entry is one that nothing asks for.
+/// Every ordered walk of a link finds the same ones: the first one checks.
 pub fn raise_and_record_definitions<'table>(
     lazy: &'table LazyTable,
     symbols: MemberSymbols<'_, '_, 'table>,
+    check: bool,
     mut record: impl FnMut(EntryRef<'table>, Definition),
 ) -> Result<()> {
-    raise_with::<false>(lazy, symbols, |entry, state| {
+    raise_with::<false>(lazy, symbols, check, |entry, state| {
         if entry.multi() || entry.dup() {
             record(entry, state);
         }
@@ -38,6 +41,7 @@ pub fn raise_and_record_definitions<'table>(
 fn raise_with<'table, const SHARED: bool>(
     lazy: &'table LazyTable,
     (symbols, metadata, resolved): MemberSymbols<'_, '_, 'table>,
+    check: bool,
     mut observe: impl FnMut(EntryRef<'table>, Definition),
 ) -> Result<()> {
     for (index, (symbol, &entry)) in symbols.iter().zip(resolved).enumerate() {
@@ -51,7 +55,7 @@ fn raise_with<'table, const SHARED: bool>(
             LazySym::StrongUndef(_) | LazySym::WeakUndef(_) => continue,
         };
         let Some(entry) = entry else {
-            if metadata.get(index).is_some_and(|meta| lazy.definition_is_unused(meta)) {
+            if !check || metadata.get(index).is_some_and(|meta| lazy.definition_is_unused(meta)) {
                 continue;
             }
             return Err(missing_lazy_definition());

@@ -22364,7 +22364,6 @@ dependencies = [
  "bald-resolve-scan-order",
  "bald-script-name",
  "bald-test-support-par",
- "hashbrown 0.15.5",
  "rustc-hash",
 ]
 

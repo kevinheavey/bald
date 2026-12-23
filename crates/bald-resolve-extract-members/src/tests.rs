@@ -105,7 +105,7 @@ fn recording_multiply_provided_definitions_preserves_states_and_symbol_order() {
     let expected_states = states();
     bald_test_support_par::par(|par| table.reset_states(par));
     let mut recorded = Vec::new();
-    raise_and_record_definitions(&table, symbols, |entry, _| recorded.push((entry.key(), entry.dup()))).unwrap();
+    raise_and_record_definitions(&table, symbols, true, |entry, _| recorded.push((entry.key(), entry.dup()))).unwrap();
     assert_eq!(states(), expected_states);
     let key = |name| table.entry_by_name(keys, name).unwrap().key();
     assert_eq!(recorded, [(key(b"dup"), true), (key(b"many"), false), (key(b"common"), false)]);
@@ -122,7 +122,7 @@ fn recording_multiply_provided_definitions_preserves_states_and_symbol_order() {
         let original_states = states();
         bald_test_support_par::par(|par| table.reset_states(par));
         let claim = fused.ordered_claim(&table, &reference, member);
-        raise_and_record_definitions(&table, symbols, |entry, state| {
+        raise_and_record_definitions(&table, symbols, true, |entry, state| {
             if entry.multi() || (entry.dup() && state == Definition::Weak) {
                 fused.claim_ordered_name(table.order(), member, entry.key(), claim);
             }
@@ -141,7 +141,7 @@ fn recording_multiply_provided_definitions_preserves_states_and_symbol_order() {
     missing[0] = None;
     let invalid = (first.as_slice(), a.as_slice(), missing.as_slice());
     let original_error = raise_definitions(&table, invalid).unwrap_err().to_string();
-    assert_eq!(raise_and_record_definitions(&table, invalid, |_, _| {}).unwrap_err().to_string(), original_error);
+    assert_eq!(raise_and_record_definitions(&table, invalid, true, |_, _| {}).unwrap_err().to_string(), original_error);
 }
 
 /// Members resolved on demand, as small archive sets are, match the eager
@@ -331,14 +331,14 @@ fn gnu_definition_walk_skips_only_proven_unused_names() {
     assert_eq!(live.regular_state(&lazy), Definition::Real);
     assert_eq!(common.regular_state(&lazy), Definition::Common);
     bald_test_support_par::par(|par| lazy.reset_states(par));
-    raise_and_record_definitions(&lazy, symbols, |_, _| {}).unwrap();
+    raise_and_record_definitions(&lazy, symbols, true, |_, _| {}).unwrap();
     assert_eq!(live.regular_state(&lazy), Definition::Real);
     assert_eq!(common.regular_state(&lazy), Definition::Common);
     let mut missing = resolved.member(0).to_vec();
     missing[16_384] = None;
     let invalid = (syms.as_slice(), metadata.as_slice(), missing.as_slice());
     assert!(raise_definitions(&lazy, invalid).is_err());
-    assert!(raise_and_record_definitions(&lazy, invalid, |_, _| {}).is_err());
+    assert!(raise_and_record_definitions(&lazy, invalid, true, |_, _| {}).is_err());
 }
 
 #[test]

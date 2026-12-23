@@ -310,6 +310,7 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
             .any(|seed| !seed.ordered_dso.is_empty() || seed.as_needed && !seed.codegen_shadows.is_empty());
     let seeded_groups = std::cell::OnceCell::new();
     let library_groups = std::cell::RefCell::new((Vec::new(), std::cell::OnceCell::new()));
+    let walked = std::cell::Cell::new(false);
     let ordered_gnu = |libraries: &bald_resolve_group_libraries::Libraries| {
         let mut chosen = if libraries.passes.is_empty() {
             Chosen::in_scan_order_seeded(
@@ -332,6 +333,7 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
         };
         chosen.library_passes.clone_from(&libraries.passes);
         chosen.triggers = Some(Vec::new());
+        chosen.definitions_checked = walked.replace(true);
         chosen
     };
     let direct_gnu = !ld_lld
@@ -500,6 +502,7 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
             };
             chosen = ordered_gnu(&group_libraries);
             selected = extract(par, &replay, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
+            activation.reselected();
             activation_scan = activation_scan.as_ref().map(|scan| scan.after_loads(&selected.load_at));
         }
         if catalog.is_some() {

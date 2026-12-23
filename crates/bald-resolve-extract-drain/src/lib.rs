@@ -464,7 +464,7 @@ where
                 let order = lazy.order();
                 let archive = order.archive_start(member);
                 let claim = chosen.ordered_claim(lazy, &entry, member);
-                raise_and_record_definitions(lazy, symbols, |definition, state| {
+                raise_and_record_definitions(lazy, symbols, !chosen.definitions_checked, |definition, state| {
                     let key = definition.key();
                     let duplicate = definition.dup();
                     if definition.multi() || (duplicate && state == Definition::Weak) {

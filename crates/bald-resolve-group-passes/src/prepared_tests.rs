@@ -44,7 +44,7 @@ fn seeded_wrapped_references_keep_group_rescans_with_short_metadata() {
         let mut names = bald_resolve_group_queries::QueryNames::new();
         for name in [b"__wrap_foo".as_slice(), b"provider"] {
             let hash = bald_input_name::name_confirm(keys, name);
-            names.insert_unique(hash, (name, hash), |&(_, hash)| hash);
+            names.insert(name, hash);
         }
         let mut dense = par(|par| DensePasses::new(par, keys, names, cached.eager, &[]));
         let first = order.read(1);
@@ -96,7 +96,7 @@ fn prepared_references_and_definitions_preserve_group_pass_decisions() {
             let mut names = bald_resolve_group_queries::QueryNames::new();
             for name in [b"a".as_slice(), b"b", b"c", b"d"] {
                 let hash = bald_input_name::name_confirm(context.keys(), name);
-                names.insert_unique(hash, (name, hash), |&(_, hash)| hash);
+                names.insert(name, hash);
             }
             let mut dense = par(|par| DensePasses::new(par, context.keys(), names, eager, &roots));
             par(|par| dense.prepare(par, &files, &|_| None));
