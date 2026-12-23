@@ -406,16 +406,17 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
             }
         };
         let osec = &mut outsecs.secs[idx];
-        if (osec.flags ^ flags) & bald_elf_types::SHF_TLS != 0 && osec.inputs.any() {
-            return Err(bald_elf_section_contracts::tls_mismatch(&osec.name));
-        }
-        bald_layout_bin_types::flags::add(osec, flags, entsize, obj.e_machine, relocatable, opts.mode.lld());
         let advance = if opts.incremental && incremental_pad_eligible(sh_type, flags, &osec.name) {
             incremental_slot(sec_size)
         } else {
             sec_size
         };
-        let offset = append(osec, sh_type, align, advance).map_err(anyhow::Error::msg)?;
+        let input = Stored { flags, sh_type, entsize, align, advance };
+        let offset = match store(osec, input, obj.e_machine, relocatable, opts.mode.lld()) {
+            Ok(offset) => offset,
+            Err(Misfit::Threads) => return Err(bald_elf_section_contracts::tls_mismatch(&osec.name)),
+            Err(Misfit::Size(error)) => return Err(anyhow::Error::msg(error)),
+        };
         file_placements[shndx] = Placement { out_sec: idx.into(), offset };
         if script.is_some() {
             contribs.push(Contrib {
@@ -486,6 +487,41 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
         gnu_text_groups,
         prescanned: None,
     })
+}
+
+/// What an output section takes from an input stored in it.
+#[derive(Clone, Copy)]
+pub struct Stored {
+    pub flags: u64,
+    pub sh_type: u32,
+    pub entsize: u64,
+    pub align: Pow2Alignment,
+    /// The room that the input takes.
+    pub advance: u64,
+}
+
+/// Why an input cannot go in its output section.
+#[derive(Clone, Copy, Debug)]
+pub enum Misfit {
+    /// It mixes thread-local and other data.
+    Threads,
+    Size(&'static str),
+}
+
+/// Store an input at the end of its output section and return its offset.
+#[inline(always)]
+pub fn store(
+    output: &mut OutputSection,
+    input: Stored,
+    machine: u16,
+    relocatable: bool,
+    lld: bool,
+) -> Result<u64, Misfit> {
+    if (output.flags ^ input.flags) & bald_elf_types::SHF_TLS != 0 && output.inputs.any() {
+        return Err(Misfit::Threads);
+    }
+    bald_layout_bin_types::flags::add(output, input.flags, input.entsize, machine, relocatable, lld);
+    append(output, input.sh_type, input.align, input.advance).map_err(Misfit::Size)
 }
 
 /// Put an input (or a packed chunk) at the end of its output section and

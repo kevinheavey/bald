@@ -593,6 +593,15 @@ The suite replaced 377 Kani harnesses:
   end. The class does not matter in the sections that GNU ld's own script writes. So a link has one section for each key, in the
   order in which its inputs bring the keys (`order_exact`). [HintedNames](../verification/aeneas/HintedNames.lean) has the same
   lookup for LLD mode, where only the name counts.
+  [StoreInput](../verification/aeneas/StoreInput.lean): `store` adds an input to the section that it joins.
+  [StoreLink](../verification/aeneas/StoreLink.lean) puts lookup and store together for all inputs of an x86-64 link without a
+  linker script, for each lookup that keeps to `Rule`. [StoreGnu](../verification/aeneas/StoreGnu.lean) and
+  [StoreLld](../verification/aeneas/StoreLld.lean) prove `Rule` for the two modes (`gnu_laid`, `lld_laid`). There is one section
+  for each key, in the order in which the inputs bring the keys. Each section holds exactly the inputs with its key, in the
+  order of the link and packed as if no other section existed. So each input is aligned, lies inside its section and ends before
+  the next one starts. The section has the strictest alignment and all permissions that its inputs ask for, and is zero-filled
+  only if each input is. The Lean relation `Filled` stands for the serial loop. The closures around the two calls in `bin_impl`,
+  which read the headers and handle scripts, groups and `-r`, are not translated.
   [RankBands](../verification/aeneas/RankBands.lean) and [RankNames](../verification/aeneas/RankNames.lean): the rank of every
   output section, which is also the rank of the dynamic merge proofs.
   [SectionKeys](../verification/aeneas/SectionKeys.lean) and [SectionOrder](../verification/aeneas/SectionOrder.lean): the final
