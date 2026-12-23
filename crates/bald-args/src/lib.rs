@@ -374,6 +374,12 @@ fn check_lld_globs(diagnostics: &Diagnostics, state: &ParseState<'_>) -> Result<
     for glob in &state.elf_dynamic.args.undefined_glob {
         check("--undefined-glob", glob.as_bytes(), true)?;
     }
+    for glob in &state.pe.include_glob {
+        check("/includeglob", glob.as_bytes(), true)?;
+        // LLD unescapes a name too, so it cannot end in half an escape.
+        let escapes = glob.bytes().rev().take_while(|&byte| byte == b'\\').count();
+        anyhow::ensure!(escapes % 2 == 0, "/includeglob: invalid glob pattern, stray '\\'");
+    }
     for glob in diagnostics.backrefs_exclude_globs() {
         check("--warn-backrefs-exclude", glob.as_bytes(), true)?;
     }
@@ -394,7 +400,7 @@ struct FinalizedOptions {
 
 fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Result<FinalizedOptions> {
     bald_args_lto::validate_elf(state)?;
-    if state.common.mode.lld() {
+    if state.common.mode.lld() || state.pe.lld_link {
         check_lld_globs(diagnostics, state)?;
     }
     let selection = std::mem::take(&mut state.elf_layout.build_id);

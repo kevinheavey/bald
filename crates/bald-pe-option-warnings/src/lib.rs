@@ -40,6 +40,9 @@ pub fn collect(objects: &[CoffObject<'_>], pe: &PeArgs, ld_lld: bool, warnings: 
     if let Some(warning) = pe.incremental_ignored {
         warnings.push(warning.into());
     }
+    if !pe.call_graph_order.is_empty() && !pe.ignore_missing_order() {
+        missing_call_graph_symbols(objects, pe, warnings);
+    }
     let aligned = |value| bald_pe_write_symbols::symbols::common_alignment(value).map(|(name, _)| name);
     let command_line = pe.directives.iter().filter_map(|directive| directive.strip_prefix("/aligncomm:"));
     let mut names: BTreeSet<&[u8]> = command_line.filter_map(|value| aligned(value.as_bytes())).collect();
@@ -76,4 +79,28 @@ pub fn no_machine(objects: &[CoffObject<'_>], imports: bool, pe: &PeArgs) -> boo
         object.header.machine != 0 && bald_coff_types::SyntheticObject::of(&object.name).is_none()
     };
     pe.lld_link && pe.machine.is_none() && !imports && !objects.iter().any(named)
+}
+
+/// `/CALL-GRAPH-ORDERING-FILE` names that no object's external symbol or
+/// section definition has. lld-link looks no further along such a line.
+#[cold]
+fn missing_call_graph_symbols(objects: &[CoffObject<'_>], pe: &PeArgs, warnings: &mut Vec<bald_pe_warning::Warning>) {
+    use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL};
+    let known: BTreeSet<&[u8]> = objects
+        .iter()
+        .flat_map(|object| object.symbols.iter().map(move |symbol| (object, symbol)))
+        .filter(|(_, symbol)| {
+            matches!(symbol.storage_class, IMAGE_SYM_CLASS_EXTERNAL | IMAGE_SYM_CLASS_WEAK_EXTERNAL)
+                || symbol.aux_count > 0
+        })
+        .map(|(object, symbol)| object.symbol_name(symbol))
+        .collect();
+    let missing = |name: &&[u8]| !known.contains(name);
+    let names: BTreeSet<&[u8]> = (pe.call_graph_order.iter())
+        .filter_map(|edge| [edge.caller.as_bytes(), edge.callee.as_bytes()].into_iter().find(missing))
+        .collect();
+    for name in names {
+        let name = String::from_utf8_lossy(name);
+        warnings.push(format!("/call-graph-ordering-file: no such symbol: {name}").into());
+    }
 }

@@ -244,3 +244,46 @@ fn a_manifest_dependency_makes_a_manifest_in_ld_lld_too() {
         }
     }
 }
+
+#[test]
+fn a_call_graph_file_naming_no_symbol_warns() {
+    let Some(t) = P::with_tools() else { return };
+    let source = format!("{MAIN}.globl f\nf: ret\n");
+    msvc(&t, "a.obj", &source);
+    mingw(&t, "a.o", &source);
+    std::fs::write(t.path("cg"), "mainCRTStartup f 5\ngone f 5\n").unwrap();
+    let file = "/call-graph-ordering-file:cg";
+    let xlink = format!("--Xlink={file}");
+    for (flavor, args, warns) in [
+        (Flavor::LldLink, [&MSVC[..], &["a.obj", file]].concat(), true),
+        (Flavor::LldLink, [&MSVC[..], &["a.obj", file, "/ignore:4037"]].concat(), false),
+        (Flavor::LdLld, [&MINGW[..], &["a.o", &xlink]].concat(), true),
+    ] {
+        for command in both(&t, flavor) {
+            let (result, text) = output(&t, command, &args);
+            assert!(result.status.success(), "{text}");
+            assert_eq!(text.contains("no such symbol: gone"), warns, "{text}");
+            assert_eq!(text.is_empty(), !warns, "{text}");
+        }
+    }
+}
+
+#[test]
+fn malformed_include_globs_are_errors() {
+    let Some(t) = P::with_tools() else { return };
+    msvc(&t, "a.obj", MAIN);
+    mingw(&t, "a.o", MAIN);
+    for (glob, succeeds) in [("[a", false), ("a\\", false), ("[z-a]", false), ("zz*", true), ("a]", true)] {
+        let options = [format!("/includeglob:{glob}"), format!("--undefined-glob={glob}")];
+        for (flavor, args) in [
+            (Flavor::LldLink, [&MSVC[..], &["a.obj", &options[0]]].concat()),
+            (Flavor::LdLld, [&MINGW[..], &["a.o", &options[1]]].concat()),
+        ] {
+            for command in both(&t, flavor) {
+                let (result, text) = output(&t, command, &args);
+                assert_eq!(result.status.success(), succeeds, "{glob}: {text}");
+                assert_eq!(text.contains("invalid glob pattern"), !succeeds, "{glob}: {text}");
+            }
+        }
+    }
+}
