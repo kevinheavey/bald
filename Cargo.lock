@@ -8145,7 +8145,10 @@ dependencies = [
 name = "bald-layout-bin-hosted"
 version = "2.0.0"
 dependencies = [
+ "anyhow",
  "bald-arithmetic",
+ "bald-elf-types",
+ "bald-layout-bin-names",
  "bald-layout-bin-types",
  "bald-layout-merge-types",
  "bald-layout-script-types",

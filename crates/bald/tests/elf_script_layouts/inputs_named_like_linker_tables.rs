@@ -1,0 +1,123 @@
+//! Input sections named like a table the linker makes, under a script that
+//! describes neither. They shared the table's bytes: whichever was written
+//! last won, so identical links gave different images.
+#![cfg(target_os = "linux")]
+
+use bald_test_support_host_tools::asm_links::AsmLinks;
+
+// `entry.o` comes first in every link: GNU ld lets an input of its first
+// object take the table's place.
+const STACK: &str = ".section .note.GNU-stack,\"\",@progbits\n";
+const CODE: &str = ".globl code\n.text\ncode: call imported@PLT\nmovq other@GOTPCREL(%rip), %rax\nret\n\
+    .data\n.quad imported, code\n";
+
+/// The type and the bytes of each output section `name`.
+fn contents(t: &AsmLinks, name: &str) -> Vec<(String, Vec<u8>)> {
+    let image = std::fs::read(t.path("out")).unwrap();
+    let hex = |field: &str| usize::from_str_radix(field, 16).unwrap();
+    (t.readelf("-SW").lines())
+        .filter_map(|line| {
+            let fields: Vec<_> = line.split_once("] ")?.1.split_whitespace().collect();
+            if fields.first() != Some(&name) {
+                return None;
+            }
+            let (offset, size) = (hex(fields[3]), hex(fields[4]));
+            Some((fields[1].to_owned(), image[offset..offset + size].to_vec()))
+        })
+        .collect()
+}
+
+#[test]
+fn orphans_named_like_linker_tables_do_not_share_their_bytes() {
+    let Some(t) = AsmLinks::ready(&["clang", "readelf"], true) else { return };
+    let [[reference, bald], [lld, bald_lld]] = t.pairs();
+    t.write("t.ld", "SECTIONS { . = 0x10000; .text : { *(.text) } }");
+    let mark = [0xf1u8; 24];
+    for name in [".dynamic", ".dynsym", ".dynstr", ".hash", ".gnu.hash", ".rela.dyn", ".got", ".got.plt"] {
+        let user = t.obj(
+            "user",
+            &format!("{CODE}.section {name},\"aw\",@progbits\n.globl mine\nmine: .fill 24, 1, 0xf1\n{STACK}"),
+        );
+        let args = ["-shared", "--hash-style=both", "-T", "t.ld", "entry.o", &user];
+        for linker in [&reference, &bald] {
+            t.link_ok(linker, &args);
+            let found = contents(&t, name);
+            let holds = |bytes: &[u8]| bytes.windows(mark.len()).any(|window| window == mark);
+            assert_eq!(found.iter().filter(|(_, bytes)| holds(bytes)).count(), 1, "{name} {}", linker.display());
+            // The table is whole beside them: the loader's view still parses.
+            let dynamic = t.readelf("-dW");
+            for tag in ["(HASH)", "(STRTAB)", "(SYMTAB)", "(RELA)", "(PLTGOT)", "(JMPREL)"] {
+                assert!(dynamic.contains(tag), "{name} {} lost {tag}:\n{dynamic}", linker.display());
+            }
+            let symbols = t.readelf("--dyn-syms");
+            assert!(symbols.contains(" imported"), "{name}: {symbols}");
+        }
+        if name == ".dynamic" {
+            assert_eq!(contents(&t, name)[0].0, "DYNAMIC");
+        }
+        // LLD concatenates only sections of one type class.
+        if name.starts_with(".got") {
+            t.link_ok(&lld, &args);
+            t.link_ok(&bald_lld, &args);
+            let found = contents(&t, name);
+            assert!(found.iter().any(|(_, bytes)| bytes.windows(mark.len()).any(|window| window == mark)), "{name}");
+        } else {
+            for linker in [&lld, &bald_lld] {
+                let refused = t.link(linker, &args);
+                assert!(!refused.status.success(), "{name} {}", linker.display());
+                let error = String::from_utf8_lossy(&refused.stderr).into_owned();
+                assert!(error.contains(&format!("section type mismatch for {name}")), "{error}");
+            }
+        }
+    }
+}
+
+/// The same without a script: GNU ld keeps the table's type, LLD refuses.
+#[test]
+fn default_layout_types_a_table_beside_an_input_of_its_name() {
+    let Some(t) = AsmLinks::ready(&["clang", "readelf"], true) else { return };
+    let [[reference, bald], [lld, bald_lld]] = t.pairs();
+    let user =
+        t.obj("user", &format!("{CODE}.section .dynamic,\"aw\",@progbits\n.quad 0xf1f1f1f1f1f1f1f1, 0\n{STACK}"));
+    for linker in [&reference, &bald] {
+        t.link_ok(linker, &["-shared", "entry.o", &user]);
+        assert_eq!(contents(&t, ".dynamic")[0].0, "DYNAMIC", "{}", linker.display());
+        assert!(t.readelf("-dW").contains("(SYMTAB)"), "{}", linker.display());
+    }
+    for linker in [&lld, &bald_lld] {
+        let refused = t.link(linker, &["-shared", "entry.o", &user]);
+        assert!(!refused.status.success(), "{}", linker.display());
+        let error = String::from_utf8_lossy(&refused.stderr).into_owned();
+        assert!(error.contains("section type mismatch for .dynamic"), "{error}");
+    }
+}
+
+/// A read-only input does not make the table read-only, and one without file
+/// contents does not take `_DYNAMIC` from the table.
+#[test]
+fn dynamic_stays_writable_and_named_beside_inputs_of_other_kinds() {
+    let Some(t) = AsmLinks::ready(&["clang", "readelf"], true) else { return };
+    let [[reference, bald], [_, bald_lld]] = t.pairs();
+    t.write("t.ld", "SECTIONS { . = 0x10000; .text : { *(.text) } }");
+    let text = ".hidden _DYNAMIC\n.text\nleaq _DYNAMIC(%rip), %rax\nret\n";
+    let read_only = t.obj("a", &format!("{text}.section .dynamic,\"a\",@progbits\n.quad 0xf1f1, 0\n{STACK}"));
+    let empty = t.obj("b", &format!("{text}.section .dynamic,\"aw\",@nobits\n.zero 16\n{STACK}"));
+    for (linker, objects) in
+        [(&reference, &[&read_only, &empty][..]), (&bald, &[&read_only, &empty]), (&bald_lld, &[&empty])]
+    {
+        for object in objects {
+            for script in [&[][..], &["-T", "t.ld"]] {
+                t.link_ok(linker, &[&["-pie", "entry.o", object.as_str()], script].concat());
+                let segments = t.readelf("-lW");
+                let dynamic = segments.lines().find(|line| line.trim_start().starts_with("DYNAMIC ")).unwrap();
+                let fields: Vec<_> = dynamic.split_whitespace().collect();
+                let context = format!("{} {object} {script:?}", linker.display());
+                assert_eq!(fields[6], "RW", "{context}");
+                let address = u64::from_str_radix(fields[2].trim_start_matches("0x"), 16).unwrap();
+                assert_eq!(address, t.symbol_value("_DYNAMIC"), "{context}");
+                // GNU ld's scripted input is a `.dynamic` of its own, which readelf reads first.
+                assert!(linker == &reference || t.readelf("-dW").contains("(DEBUG)"), "{context}");
+            }
+        }
+    }
+}

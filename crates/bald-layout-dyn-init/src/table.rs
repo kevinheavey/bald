@@ -51,8 +51,17 @@ pub fn configure_dynamic_table(
         + spare_dynamic_tags;
     // The writer reads a missing SHF_WRITE as "no DT_DEBUG", as mold does: the debugger's slot is a word it writes at run time.
     let flags = if rodynamic { SHF_ALLOC } else { SHF_ALLOC | SHF_WRITE };
+    // An input-only `.dynamic` without file contents joins the table's section rather than leave `_DYNAMIC` two of the name.
+    if let Some(&held) = outsecs.by_name.get(b".dynamic".as_slice())
+        && let section = &mut outsecs.secs[held]
+        && section.is_nobits()
+        && section.script_index().is_none()
+    {
+        section.sh_type = SHT_DYNAMIC;
+    }
     let dynamic = outsecs.get_payload_sec(b".dynamic", flags, SHT_DYNAMIC);
     let section = &mut outsecs.secs[dynamic];
+    section.flags |= flags;
     let payload_alignment = class.word_size();
     section.size = dyn_count * payload_alignment * 2;
     section.set_generated_alignment(payload_alignment);
