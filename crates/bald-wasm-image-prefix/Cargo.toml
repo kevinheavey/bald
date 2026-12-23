@@ -17,6 +17,7 @@ bald-wasm-tables.workspace = true
 bald-wasm-object.workspace = true
 bald-wasm-dso.workspace = true
 bald-wasm-binary.workspace = true
+bald-wasm-index-sections.workspace = true
 bald-wasm-options.workspace = true
 bald-wasm-image-sections.workspace = true
 bald-wasm-wrap.workspace = true

@@ -1,5 +1,6 @@
 use anyhow::{Context, Result, ensure};
-use bald_wasm_binary::binary::{blob, memory_type, name, section, uint, uint_len};
+use bald_wasm_binary::binary::{blob, name, section, uint, uint_len};
+use bald_wasm_index_sections::{self as sections, Import, Item, dylink};
 use bald_wasm_object::object::ComdatKind;
 use bald_wasm_object::object::Reloc;
 use bald_wasm_partial_patch::Patcher;
@@ -155,98 +156,61 @@ pub fn emit(
     // output starts with the dynamic-linking metadata: no memory or table
     // yet, at the data's alignment.
     if opts.shared() || opts.import_dynamic() {
-        let mut info = vec![];
-        uint(&mut info, 0);
-        uint(&mut info, (data_layout.groups.iter()).map(|g| g.align).max().unwrap_or(0));
-        uint(&mut info, 0);
-        uint(&mut info, 0);
-        p.push(1);
-        blob(&mut p, &info);
+        dylink::sizes(&mut p, 0, (data_layout.groups.iter()).map(|g| g.align).max().unwrap_or(0), 0);
         out.custom("dylink.0", &p);
         p.clear();
     }
     // As in wasm-ld, the output defines the memory that holds the data,
     // unless --import-memory or --shared asks for the import.
     let memory_import = opts.memory_interface.import();
-    let mut memory = Vec::new();
-    memory_type(&mut memory, limits);
-    uint(&mut p, numbering.groups().len() as u32);
-    for ty in numbering.groups() {
-        p.extend(ty);
-    }
+    sections::types(&mut p, numbering.groups());
     out.section(1, &p);
     p.clear();
-    uint(&mut p, imports.len() as u32 + u32::from(memory_import.is_some()) + tables.imports.len() as u32);
-    if let Some((module, field)) = memory_import {
-        name(&mut p, module);
-        name(&mut p, field);
-        p.push(2);
-        p.extend(&memory);
+    let mut rows = Vec::with_capacity(imports.len() + usize::from(memory_import.is_some()) + tables.imports.len());
+    if let Some((module, name)) = memory_import {
+        rows.push(Import { module, name, item: Item::Memory(limits) });
     }
     let mut table_order: Vec<_> = (0..tables.imports.len()).collect();
     table_order.sort_by_key(|&index| table_import_positions[index]);
     let mut table_imports = table_order.into_iter().peekable();
-    let table_import = |p: &mut Vec<u8>, index: usize| {
+    let table_import = |index: usize| {
         let (import, ty) = &tables.imports[index];
-        name(p, import.module);
-        name(p, import.name);
-        p.push(1);
-        ty.write(p);
+        Import { module: import.module, name: import.name, item: Item::Table(ty) }
     };
     for (i, (kind, import)) in imports.iter().enumerate() {
         while let Some(index) = table_imports.next_if(|&index| table_import_positions[index] <= i) {
-            table_import(&mut p, index);
+            rows.push(table_import(index));
         }
-        name(&mut p, import.module);
-        name(&mut p, import.name);
-        match kind {
-            ImportKind::Function => {
-                p.push(0);
-                uint(&mut p, import.ty);
-            }
-            ImportKind::Global => {
-                p.push(3);
-                bald_wasm_value_types::write_global(&mut p, import.ty);
-            }
-            ImportKind::Tag => {
-                p.extend([4, 0]);
-                uint(&mut p, import.ty);
-            }
-        }
+        let item = match kind {
+            ImportKind::Function => Item::Function(import.ty),
+            ImportKind::Global => Item::Global(import.ty),
+            ImportKind::Tag => Item::Tag(import.ty),
+        };
+        rows.push(Import { module: import.module, name: import.name, item });
     }
-    for index in table_imports {
-        table_import(&mut p, index);
-    }
-    if p.len() > 1 {
+    rows.extend(table_imports.map(table_import));
+    if !rows.is_empty() {
+        sections::imports(&mut p, rows.len() as u32, rows.into_iter());
         out.section(2, &p);
     }
     p.clear();
-    uint(&mut p, functions.len() as u32);
-    for &(oi, ci) in &functions {
-        uint(&mut p, type_maps[oi][objects[oi].functions[ci] as usize]);
-    }
+    let own_types = functions.iter().map(|&(oi, ci)| type_maps[oi][objects[oi].functions[ci] as usize]);
+    sections::indices(&mut p, functions.len() as u32, own_types);
     out.section(3, &p);
     if !tables.definitions.is_empty() {
         p.clear();
-        uint(&mut p, tables.definitions.len() as u32);
-        for ty in &tables.definitions {
-            ty.write(&mut p);
-        }
+        sections::tables(&mut p, &tables.definitions);
         out.section(4, &p);
     }
     if memory_import.is_none() {
         p.clear();
-        uint(&mut p, 1);
-        p.extend(&memory);
+        sections::memory(&mut p, limits);
         out.section(5, &p);
     }
     if !tags.is_empty() {
         p.clear();
-        uint(&mut p, tags.len() as u32);
-        for &(oi, ti) in &tags {
-            p.push(0);
-            uint(&mut p, type_maps[oi][objects[oi].tags[ti] as usize]);
-        }
+        let rows = tags.iter().map(|&(oi, ti)| type_maps[oi][objects[oi].tags[ti] as usize]);
+        sections::tags(&mut p, tags.len() as u32, rows);
         out.section(13, &p);
     }
     if !globals.is_empty() {
@@ -255,13 +219,12 @@ pub fn emit(
         let mut rels = vec![];
         for &(oi, gi) in &globals {
             let ty = bald_wasm_value_types::remap_value(objects[oi].global_types[gi], &type_maps[oi])?;
-            bald_wasm_value_types::write_global(&mut p, ty);
             let (bytes, mut relocs) = patcher.global(oi, gi)?;
+            sections::global(&mut p, ty, &bytes);
             for r in &mut relocs {
-                r.offset += p.len();
+                r.offset += p.len() - bytes.len();
             }
             rels.extend(relocs);
-            p.extend(bytes);
         }
         out.relocated::<6>("GLOBAL", &p, rels);
     }
@@ -324,12 +287,8 @@ pub fn emit(
     }
     if !exports.is_empty() {
         p.clear();
-        uint(&mut p, exports.len() as u32);
-        for (label, (index, _)) in exports {
-            name(&mut p, &label);
-            p.push(0);
-            uint(&mut p, index);
-        }
+        let rows = exports.iter().map(|(label, &(index, _))| (label.as_ref(), 0, index));
+        sections::exports(&mut p, exports.len() as u32, rows);
         out.section(7, &p);
     }
     // Declare every function so ref.func initializers remain valid after remapping.
@@ -344,20 +303,13 @@ pub fn emit(
             })?;
         }
         if !table_functions.is_empty() {
-            uint(&mut p, 0);
-            table64.element_offset(&mut p, slots.extent().base())?;
-            uint(&mut p, table_functions.len().try_into()?);
-            for &value in &table_functions {
-                uint(&mut p, value.try_into()?);
-            }
+            let mut offset = Vec::new();
+            table64.element_offset(&mut offset, slots.extent().base())?;
+            let functions = table_functions.iter().map(|&f| u32::try_from(f)).collect::<Result<Vec<_>, _>>()?;
+            sections::table_functions(&mut p, 0, &offset, functions.len().try_into()?, functions.into_iter());
         }
         if declaration {
-            uint(&mut p, 3);
-            p.push(0);
-            uint(&mut p, counts[0] + functions.len() as u32);
-            for i in 0..counts[0] + functions.len() as u32 {
-                uint(&mut p, i);
-            }
+            sections::declared_functions(&mut p, counts[0] + functions.len() as u32);
         }
         out.section(9, &p);
     }

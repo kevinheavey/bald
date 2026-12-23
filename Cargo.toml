@@ -1519,6 +1519,7 @@ bald-wasm-incr-fingerprint = { path = "crates/bald-wasm-incr-fingerprint", versi
 bald-wasm-incr-reframe = { path = "crates/bald-wasm-incr-reframe", version = "5.0.0" }
 bald-wasm-incr-snapshot = { path = "crates/bald-wasm-incr-snapshot", version = "4.0.0" }
 bald-wasm-incr-state = { path = "crates/bald-wasm-incr-state", version = "5.0.0" }
+bald-wasm-index-sections = { path = "crates/bald-wasm-index-sections", version = "1.0.0" }
 bald-wasm-input-relocs = { path = "crates/bald-wasm-input-relocs", version = "10.0.0" }
 bald-wasm-inputs = { path = "crates/bald-wasm-inputs", version = "5.0.0" }
 bald-wasm-instructions = { path = "crates/bald-wasm-instructions", version = "8.0.0" }

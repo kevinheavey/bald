@@ -305,6 +305,16 @@ and [LeFields](../verification/aeneas/LeFields.lean).
   written as `tableType` writes them, and a file's moved type section as
   `funcType.vec` writes the renamed types. When only used types are kept, each
   one's bytes move to the index that the returned map gives.
+- [WasmSections](../verification/aeneas/WasmSections.lean): final and `-r` links
+  write the contents of their type, import, function, table, memory, tag,
+  global and export sections, their element segments of functions and the parts
+  of `dylink.0` with `bald-wasm-index-sections`. Each writer gives the bytes of
+  the reference's codec for the rows it receives, and an initializer keeps its
+  bytes apart from the indices that are replaced.
+- [WasmElements](../verification/aeneas/WasmElements.lean): a passive element
+  segment from an input is written as `elementEntry` writes it with the new type
+  and items. A segment of nullable functions that lists only functions is
+  written with bare indices, so its type becomes the one that is never null.
 
 The reference has only function types. Recursion groups, structs and
 arrays have no theorem. The reader of type sections (`InputTypes::read`) does not

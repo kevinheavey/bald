@@ -78,7 +78,7 @@ private def flags (m : MemoryType) : Std.U32 :=
     unfold WasmLink.Tables.Limits.flags
     omega)
 
-private theorem byte_page : PageSize.Insts.CoreCmpPartialEqPageSize.eq .Byte .Byte = ok true ∧
+theorem byte_page : PageSize.Insts.CoreCmpPartialEqPageSize.eq .Byte .Byte = ok true ∧
     PageSize.Insts.CoreCmpPartialEqPageSize.eq .Standard .Byte = ok false := by
   constructor <;> simp [PageSize.Insts.CoreCmpPartialEqPageSize.eq,Discriminant.read_discriminant,PageSize.read_discriminant]
 

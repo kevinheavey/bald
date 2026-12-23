@@ -11,6 +11,8 @@
 "anyhow.__private.must_use" = "ok"
 "anyhow.__private.not" = "BoolInst.not"
 "Bool.Insts.Anyhow__privateNotBool.not" = "fun b => ok (!b)"
+"anyhow.Error.Insts.CoreConvertFrom.from" = "fun _ => ok ()"
+"core.num.error.TryFromIntError.Insts.CoreFmtDisplay.fmt" = "fail"
 "core.option.Option.Insts.AnyhowContextTNever.context" = "fun o _ => ok (match o with | some v => .Ok v | none => .Err ())"
 "core.mem.take" = "fun x => do let d ← defaultDefaultInst.default; ok (x, d)"
 "SharedABoxSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedATIter.into_iter" = "fun s => ok ⟨s, 0⟩"
@@ -64,3 +66,17 @@ include = ["bald_wasm_value_types::_", "bald_wasm_rec_types::_", "bald_wasm_bina
 uses = ["binary-write", "wasm-value-types", "wasm-binary"]
 cases = "WasmTypeCases"
 modules = { WasmTypeKeys = ["key_inj"], WasmTypeGroups = ["value_put", "encode_group_put"], WasmTypeMerge = ["names_shifted", "group_new_holds", "write_key_put", "intern_stands", "intern_input_merges"], WasmTypeWriters = ["table_type_put", "shifted_section_put", "flat_order_ordered", "register_ordered", "complete_ordered", "retain_in_order_moves"] }
+
+[wasm-index-sections]
+roots = ["crate::types", "crate::imports", "crate::indices", "crate::tables", "crate::memory", "crate::tags", "crate::initializer", "crate::global_value", "crate::global", "crate::exports", "crate::globals", "crate::table_functions", "crate::declared_functions", "crate::dylink::sizes", "crate::dylink::names", "crate::dylink::exports", "crate::dylink::imports"]
+include = ["bald_wasm_value_types::_", "bald_wasm_types::_", "bald_wasm_binary::_", "bald_binary_write::_", "bald_wasm_memory_policy::_"]
+uses = ["binary-write", "wasm-value-types", "wasm-binary", "wasm-types"]
+cases = "WasmSectionCases"
+modules = { WasmSections = ["import_put", "types_put", "imports_put", "indices_put", "tables_put", "memory_put", "tags_put", "initializer_put", "global_value_put", "global_put", "globals_put", "exports_put", "table_functions_put", "declared_functions_put", "dylink_sizes_put", "dylink_names_put", "dylink_exports_put", "dylink_imports_put"] }
+
+[wasm-const-expr]
+roots = ["crate::_::write"]
+include = ["bald_wasm_value_types::_", "bald_wasm_binary::_", "bald_binary_write::_"]
+uses = ["binary-write", "wasm-value-types", "wasm-binary", "wasm-types", "wasm-index-sections"]
+cases = "WasmElementCases"
+modules = { WasmElements = ["expression_put", "element_put"] }

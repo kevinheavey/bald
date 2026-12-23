@@ -25420,6 +25420,7 @@ dependencies = [
  "bald-wasm-binary",
  "bald-wasm-dso",
  "bald-wasm-image-sections",
+ "bald-wasm-index-sections",
  "bald-wasm-memory-policy",
  "bald-wasm-memory-types",
  "bald-wasm-object",
@@ -25435,11 +25436,11 @@ name = "bald-wasm-image-sections"
 version = "4.0.0"
 dependencies = [
  "anyhow",
- "bald-binary-write",
  "bald-wasm-binary",
  "bald-wasm-compress",
  "bald-wasm-const-expr",
  "bald-wasm-got-module",
+ "bald-wasm-index-sections",
  "bald-wasm-memory-types",
  "bald-wasm-object",
  "bald-wasm-options",
@@ -25609,6 +25610,17 @@ dependencies = [
  "bald-wasm-object",
  "bald-wasm-segments",
  "hashbrown 0.15.5",
+]
+
+[[package]]
+name = "bald-wasm-index-sections"
+version = "1.0.0"
+dependencies = [
+ "bald-binary-write",
+ "bald-wasm-binary",
+ "bald-wasm-memory-policy",
+ "bald-wasm-types",
+ "bald-wasm-value-types",
 ]
 
 [[package]]
@@ -25938,6 +25950,7 @@ dependencies = [
  "bald-par",
  "bald-wasm-binary",
  "bald-wasm-emit",
+ "bald-wasm-index-sections",
  "bald-wasm-metadata",
  "bald-wasm-object",
  "bald-wasm-options",
