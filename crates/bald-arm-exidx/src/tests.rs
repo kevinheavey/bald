@@ -28,6 +28,8 @@ fn rewriting_unwind_inputs_preserves_adjacent_output_contents() {
     assert_eq!(&image[24..], &[0xa5; 16]);
     let first = Le::get_at::<u32>(&image, 8);
     assert_eq!(super::prel31(first, 0x2008), 0x1000);
+    // The table at 0x1000 describes code at 0xf0000000.
+    assert_eq!(super::prel31(0x6fff_f000, 0x1000), 0xf000_0000);
 }
 
 #[test]
