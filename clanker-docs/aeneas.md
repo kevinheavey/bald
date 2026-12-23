@@ -551,6 +551,16 @@ The suite replaced 377 Kani harnesses:
   [ConstructorSort](../verification/aeneas/ConstructorSort.lean): in GNU mode Bald reads the priority of a
   constructor section as the reference does, and sorts by priority, then name, then input order. A
   suffix that is no number is left out, since GNU ld's comparison then has cycles.
+- [LoadLayout](../verification/aeneas/LoadLayout.lean): `plain::layout` lays out a default
+  GNU link, for any number of LOADs and sections. If it succeeds, no two sections share
+  memory or bytes of the file, and no two LOADs share a page of memory. Every LOAD holds
+  its sections, and its address and file offset agree modulo the page size and its own
+  alignment. Zero-filled memory at the end of a LOAD lies past the file image. No page holds
+  both a RELRO section and a later writable one, except for the header of a lazy GOT. Only the
+  padded `.bss` changes size. Otherwise the call names a LOAD or section that does not
+  fit. Which sections RELRO protects comes from a test that the caller supplies, and the
+  theorem holds for any test. Not covered: `-z noseparate-code` and a writable first LOAD, which
+  still use the general loop, and the calls around this one. A Rust test compares both paths.
 - [LoadGroups](../verification/aeneas/LoadGroups.lean): without a script or placed
   sections, every allocated section is in exactly one LOAD. The LOADs keep the order of the
   sections, and their permissions are the union of what the sections need. File contents

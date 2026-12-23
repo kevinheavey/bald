@@ -8490,7 +8490,10 @@ dependencies = [
  "bald-arithmetic",
  "bald-bumpalloc",
  "bald-elf-types",
+ "bald-layout-control",
  "bald-layout-merge-types",
+ "bald-layout-placement",
+ "bald-layout-user-placement",
  "bald-output-section-bits",
 ]
 

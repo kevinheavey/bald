@@ -13,7 +13,10 @@ bald-output-section-bits.workspace = true
 bald-args-elf.workspace = true
 bald-arithmetic.workspace = true
 bald-elf-types.workspace = true
+bald-layout-control.workspace = true
 bald-layout-merge-types.workspace = true
+bald-layout-placement.workspace = true
+bald-layout-user-placement.workspace = true
 [lints]
 workspace = true
 
