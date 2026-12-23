@@ -51,7 +51,7 @@ fn engine_identity() -> Option<[u8; 16]> {
         engine.word(built);
         return Some(*ENGINE.get_or_init(|| engine.finish()));
     }
-    let executable = std::env::current_exe().ok()?;
+    let executable = bald_running_build_id::file().ok()?;
     let metadata = std::fs::metadata(executable).ok()?;
     let identity = bald_input_name::metadata_identity(&metadata);
     let mut engine = Key::default();
