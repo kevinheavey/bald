@@ -131,7 +131,7 @@ fn link_inner<'scope, 'link: 'scope>(
     let discard_locals = common.discard_locals || common.strip_all;
     bald_macho_driver_ld64::validate_namespace(macho_args)?;
     bald_macho_driver_ld64::validate_renames(macho_args, diagnostics)?;
-    let rpaths = &bald_macho_driver_ld64::rpaths(diagnostics, macho_args, &common.rpath)[..];
+    let (rpaths, repeated_rpaths) = &bald_macho_driver_ld64::rpaths(&common.rpath);
     let executable = kind == OutputKind::Executable;
     let static_output = static_executable && executable;
     // LLD's LTO options are checked whether or not an input is bitcode.
@@ -428,7 +428,7 @@ fn link_inner<'scope, 'link: 'scope>(
         bald_macho_incr_read_ahead::cancel();
         settle(false);
     }
-    bald_macho_driver_ld64::warn_ignored_options(diagnostics, macho_args, shared);
+    bald_macho_driver_ld64::warn_ignored_options(diagnostics, macho_args, shared, repeated_rpaths);
     // Full links record fresh input notes; old notes cannot certify a replacement.
     bald_relink_artifact::forget(input_context);
     bald_input_cache_state::mark_cache_stale(input_context.cache_recorder());
