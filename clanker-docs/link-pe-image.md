@@ -75,3 +75,5 @@ scripts/check-lean-formats.py --format pe
 On 2026-12-22 the checker also accepted all 1511 of Wine 9's PE files for x64 and i386,
 with their checksums cleared, and MinGW C and C++ programs from GNU ld, LLD and Bald.
 No fault in Bald's images was found.
+
+[Long histories of incremental links](pe-relink-histories.md) also ran with the checker.
