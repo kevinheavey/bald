@@ -63,7 +63,8 @@ theorem layout {l : bald_symbol_list.SymbolList}
 
 theorem link : ∃ x, bald_args_state.ElfLinkState.Insts.CoreDefaultDefault.default = ok x ∧
     x.z.packing_format = .None ∧ x.args.incremental = false ∧
-    x.z.now = false ∧ x.z.relro = true ∧ x.z.flags.no_copy_reloc = false ∧ x.z.execstack = none := by
+    x.z.now = false ∧ x.z.relro = true ∧ x.z.flags.no_copy_reloc = false ∧ x.z.execstack = none ∧
+    x.args.plugins.val = [] ∧ x.args.plugin_opts.val = [] := by
   simp [bald_args_state.ElfLinkState.Insts.CoreDefaultDefault.default,
     bald_args_elf.LinkingArgs.Insts.CoreDefaultDefault.default,
     bald_args_unresolved.DiagnosticPolicy.Insts.CoreDefaultDefault.default,

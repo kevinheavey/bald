@@ -2295,10 +2295,10 @@ calls it before its own loop, which then has nothing left to do for a covered li
   neither leave out symbols nor choose the build ID. It does not say what Bald's code does with them.
 - [CommandSpelled](../verification/aeneas/CommandSpelled.lean): the reference reads `-L/usr/lib` and `--output=x`
   like two words. For short options the theorems cover this for `-L` and `-l`. Bald takes a few words
-  that start with `-l`, such as `-library` and `-lto-O2`, for long names, which `clash` leaves out. `clang_spelled`, `clang_pie_spelled` and `rust_debug_spelled`
-  show that the whole commands that Clang 18 runs on Ubuntu for `clang -static main.o`, `clang main.o` and
-  `rustc main.rs` are covered. GCC also passes `-plugin` and `-plugin-opt`, and `rustc -O` passes `-O1`, which are
-  not.
+  that start with `-l`, such as `-library` and `-lto-O2`, for long names, which `clash` leaves out. `spell` decides
+  whether a line is covered. `clang_spelled`, `gcc_spelled`, `rust_debug_spelled` and the theorems beside them
+  use it to show that the whole commands that Clang 18 and GCC 13 run on Ubuntu for a static program and a PIE, and Clang for
+  `rustc main.rs` with and without `-O`, are covered.
 - [CommandOpens](../verification/aeneas/CommandOpens.lean): `opened_arguments` gives the claim's `Arguments` for these lines if no
   input is a linker script. Bald finds a file for every input that the reference reads, and never another one
   (`Opened.unique`). `tree` makes the groups from the numbers in Bald's list. `Search` says what the
@@ -2309,7 +2309,9 @@ calls it before its own loop, which then has nothing left to do for a covered li
   for archives alone gives the same file. The reference refuses a shared library in a static executable.
 
 The covered words are listed in the tables `scopes`, `sections`, `removals`, `kinds` and `operands`. `keywords`
-lists those of `-z`, which the theorems follow through `Switch::parse` and `Switch::set`. [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists what connects
+lists those of `-z`, which the theorems follow through `Switch::parse` and `Switch::set`. `levels` has `-O1` to `-O3`, which
+the reference ignores, like GCC's `-plugin` and `-plugin-opt=`. Bald notes the plugin, for inputs that need LTO. The theorems do
+not say that it leaves the plugin alone without such inputs. `-O0` goes to the other handlers, because it turns off merging in Bald. [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists what connects
 the theorems to a whole command.
 
 The Rust test `both_routes_read_every_word_alike` in `bald-args-parser` sends every option name that Bald knows

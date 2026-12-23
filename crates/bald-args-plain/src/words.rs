@@ -50,6 +50,16 @@ impl<'arg> Iterator for Value<'arg> {
     }
 }
 
+/// The levels of `-O` that keep the default, to merge equal constants.
+fn level(arg: &str) -> Option<u8> {
+    match arg {
+        "-O1" => Some(1),
+        "-O2" => Some(2),
+        "-O3" => Some(3),
+        _ => None,
+    }
+}
+
 /// Read one word, and the next if it is a value. The result is how many were
 /// read: none if another handler has to read them.
 #[expect(clippy::too_many_arguments, reason = "the parts of the parser state that these options change")]
@@ -87,6 +97,26 @@ fn word<'arg>(
         }
         *emulation = Some(Arch::X86_64);
         return 2;
+    }
+    if let Some(level) = level(arg) {
+        macho.optimize = level;
+        return 1;
+    }
+    // GCC names its plugin in every link. Only inputs for LTO use it.
+    if arg == "-plugin" {
+        let Some(path) = next else { return 0 };
+        if common.mode.lld() {
+            return 0;
+        }
+        link.set_plugin(path.into(), false);
+        return 2;
+    }
+    if let Some(option) = arg.strip_prefix("-plugin-opt=") {
+        if common.mode.lld() {
+            return 0;
+        }
+        link.args.plugin_opts.push(option.into());
+        return 1;
     }
     // GNU ld completes this to --dll-verbose.
     if arg == "--dll" {

@@ -152,5 +152,8 @@ def LineCount := line [toStr "--gc-sections",word] inputs
 def LineNext := line [toStr "-o",word] fun p => number p.common.args.output
 def JoinedLong := line [toStr "--output=c"] fun p => number p.common.args.output
 def JoinedLevel := line [word,toStr "-lto-O2"] inputs
+def LineLevel := line [toStr "-O1",word] fun p => (p.macho.optimize.val,inputs p)
+def LinePlugin := line [toStr "-plugin",word,word] inputs
+def LineHint := line [toStr "-plugin-opt=c",word] inputs
 
 end CommandCases

@@ -964,8 +964,8 @@ Two sessions share what is left. **90a** has `Opens`, `parse_options` and the st
   `expand_input_script` in `bald-input` against `ScriptSource.resolve`. Then remove what `Search` and `tree` assume about
   `bald-input` ([stream 10](#stream-10-rust-equivalence)). It reads files in parallel, so
   move its choice of files and groups into pure functions.
-- Cover the other options of `LinkReferenceOptions`, 106 of its 148 long names: first other values of `-m`, `-z`
-  and `--build-id=`, then `-O1`, `--defsym`, `--no-dynamic-linker` and GCC's `-plugin`. Add each to `bald_args_plain::words`, whose
+- Cover the other options of `LinkReferenceOptions`, 99 of its 143 long names: first other values of `-m`, `-z`
+  and `--build-id=`, then `--defsym` and `--no-dynamic-linker`. Add each to `bald_args_plain::words`, whose
   first unknown word sends the rest of the line to handlers without proofs. For more keywords of
   `-z`, extend `keywords` and `Switches` in `CommandOptions`. Then state `ArgumentsClaim` for all.
 

@@ -81,6 +81,9 @@ inductive Spelled : List String → List String → Prop
   | value {w o x raw ws} : operands.lookup w = some o → Spelled raw ws → Spelled (w::x::raw) (w::x::ws)
   | keyword {w k raw ws} : (w,k) ∈ keywords → Spelled raw ws → Spelled ("-z"::w::raw) ("-z"::w::ws)
   | machine {raw ws} : Spelled raw ws → Spelled ("-m"::"elf_x86_64"::raw) ("-m"::"elf_x86_64"::ws)
+  | level {w raw ws} : w ∈ levels → Spelled raw ws → Spelled (w::raw) (w::ws)
+  | plugin {x raw ws} : Spelled raw ws → Spelled ("-plugin"::x::raw) ("-plugin"::x::ws)
+  | hint {x raw ws} : Spelled raw ws → Spelled (("-plugin-opt=" ++ x)::raw) (("-plugin-opt=" ++ x)::ws)
   | long {w o x raw ws} : operands.lookup w = some o → w ∈ ["--undefined","--output","--entry","--library-path","--library"] →
       Spelled raw ws → Spelled ((w ++ "=" ++ x)::raw) (w::x::ws)
   /-- A name such as `-undefined` is a long option with one dash. -/
@@ -98,6 +101,9 @@ theorem covered {raw ws : List String} (h : Spelled raw ws) : Covered ws := by
   | value a _ ih => exact .value a ih
   | keyword a _ ih => exact .keyword a ih
   | machine _ ih => exact .machine ih
+  | level a _ ih => exact .level a ih
+  | plugin _ ih => exact .plugin ih
+  | hint _ ih => exact .hint ih
   | long a _ _ ih => exact .value a ih
   | short a _ _ _ _ _ ih => exact .value a ih
 
@@ -125,6 +131,9 @@ theorem same_line {raw ws : List String} (h : Spelled raw ws) : ∀ s, parse s r
   | value a _ ih => intro s; obtain ⟨n,read⟩ := read_value (lookup_mem a); rw [read,read,funext ih]
   | keyword a _ ih => intro s; rw [read_keyword a,read_keyword a,ih]
   | machine _ ih => intro s; rw [read_machine,read_machine,ih]
+  | level a _ ih => intro s; rw [read_level a,read_level a,ih]
+  | plugin _ ih => intro s; rw [read_plugin,read_plugin,ih]
+  | hint _ ih => intro s; rw [read_hint,read_hint,ih]
   | long o a _ ih =>
     intro s
     obtain ⟨n,read⟩ := read_value (lookup_mem o)
@@ -148,6 +157,112 @@ theorem same_line {raw ws : List String} (h : Spelled raw ws) : ∀ s, parse s r
     · exact at_once "library-path" 'L' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
     · exact at_once "library" 'l' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
 
+/-- The option and the value in a word, if `Spelled` splits it. -/
+def parts (w : String) : Option (String × String) :=
+  match ["--undefined","--output","--entry","--library-path","--library"].find? fun n => (n ++ "=").toList.isPrefixOf w.toList with
+  | some n => some (n,String.ofList (w.toList.drop (n.length + 1)))
+  | none => match ["-L","-l"].find? fun n => n.toList.isPrefixOf w.toList with
+    | some n =>
+      let x := String.ofList (w.toList.drop 2)
+      if x ≠ "" ∧ clash n x = false ∧ longName (n ++ x) = none then some (n,x) else none
+    | none => none
+
+/-- The words of `Spelled`, if it covers the line. -/
+def spell : List String → Option (List String)
+  | [] => some []
+  | w::raw =>
+    if isFile w || (scopes.lookup w).isSome || (sections.lookup w).isSome || (removals.lookup w).isSome ||
+        (kinds.lookup w).isSome || w ∈ levels || "-plugin-opt=".toList.isPrefixOf w.toList then (spell raw).map (w::·)
+    else match raw with
+      | x::rest =>
+        if (operands.lookup w).isSome || w = "-plugin" || w = "-m" ∧ x = "elf_x86_64" ||
+            w = "-z" ∧ (keywords.lookup x).isSome then (spell rest).map fun ws => w::x::ws
+        else match parts w with
+          | some (n,v) => (spell (x::rest)).map fun ws => n::v::ws
+          | none => none
+      | [] => (parts w).map fun (n,v) => [n,v]
+
+theorem of_prefix {n w : String} (h : n.toList.isPrefixOf w.toList = true) :
+    n ++ String.ofList (w.toList.drop n.length) = w := by
+  obtain ⟨r,e⟩ := List.isPrefixOf_iff_prefix.mp h
+  apply String.toList_inj.mp
+  rw [String.toList_append,← e,← String.length_toList]
+  simp
+
+theorem of_parts {w n x : String} {raw ws} (h : parts w = some (n,x)) (rest : Spelled raw ws) :
+    Spelled (w::raw) (n::x::ws) := by
+  unfold parts at h
+  split at h
+  · rename_i m found
+    cases h
+    have named := List.mem_of_find?_eq_some found
+    have front := List.find?_some found
+    have e := of_prefix front
+    rw [String.length_append,show "=".length = 1 from rfl] at e
+    conv => arg 1; rw [← e]
+    have all : ∀ n ∈ ["--undefined","--output","--entry","--library-path","--library"], (operands.lookup n).isSome := by
+      decide +kernel
+    obtain ⟨o,look⟩ := Option.isSome_iff_exists.mp (all _ named)
+    exact .long look named rest
+  · split at h
+    · rename_i m found
+      have named := List.mem_of_find?_eq_some found
+      have front := List.find?_some found
+      have e := of_prefix front
+      have all : ∀ n ∈ ["-L","-l"], (operands.lookup n).isSome ∧ n.length = 2 := by decide +kernel
+      obtain ⟨some_,two⟩ := all _ named
+      obtain ⟨o,look⟩ := Option.isSome_iff_exists.mp some_
+      rw [two] at e
+      simp only at h
+      split at h
+      · rename_i free
+        cases h
+        conv => arg 1; rw [← e]
+        exact .short look named free.1 free.2.1 free.2.2 rest
+      · cases h
+    · cases h
+
+theorem of_spell : ∀ {raw ws : List String}, spell raw = some ws → Spelled raw ws
+  | [],_,h => by cases h; exact .nil
+  | w::raw,_,h => by
+    have get {α : Type} {o : Option α} (h : o.isSome = true) := Option.isSome_iff_exists.mp h
+    rw [spell.eq_def] at h
+    simp only at h
+    split at h
+    · rename_i one
+      obtain ⟨ws,rest,rfl⟩ := Option.map_eq_some_iff.mp h
+      have rest := of_spell rest
+      simp only [Bool.or_eq_true,decide_eq_true_eq] at one
+      obtain (((((one | one) | one) | one) | one) | one) | one := one
+      · exact .file one rest
+      · obtain ⟨_,e⟩ := get one; exact .scope e rest
+      · obtain ⟨_,e⟩ := get one; exact .kept e rest
+      · obtain ⟨_,e⟩ := get one; exact .removal e rest
+      · obtain ⟨_,e⟩ := get one; exact .kind e rest
+      · exact .level one rest
+      · rw [← of_prefix one]; exact .hint rest
+    · split at h
+      · rename_i x rest
+        split at h
+        · rename_i two
+          obtain ⟨ws,rest,rfl⟩ := Option.map_eq_some_iff.mp h
+          have rest := of_spell rest
+          simp only [Bool.or_eq_true,decide_eq_true_eq] at two
+          obtain ((two | rfl) | ⟨rfl,rfl⟩) | ⟨rfl,two⟩ := two
+          · obtain ⟨_,e⟩ := get two; exact .value e rest
+          · exact .plugin rest
+          · exact .machine rest
+          · obtain ⟨_,e⟩ := get two; exact .keyword (lookup_mem e) rest
+        · split at h
+          · rename_i split_
+            obtain ⟨ws,rest,rfl⟩ := Option.map_eq_some_iff.mp h
+            exact of_parts split_ (of_spell rest)
+          · cases h
+      · obtain ⟨⟨n,v⟩,split_,rfl⟩ := Option.map_eq_some_iff.mp h
+        exact of_parts split_ .nil
+
+local macro "spelled" : tactic => `(tactic| exact (Option.isSome_iff_exists.mp (by decide +kernel)).imp fun _ => of_spell)
+
 /-- What Clang 18 runs on Ubuntu for `clang -static main.o`. -/
 def clang : List String :=
   ["-z","relro","--hash-style=gnu","--build-id","--eh-frame-hdr","-m","elf_x86_64","-static","-o","a.out",
@@ -158,39 +273,8 @@ def clang : List String :=
    "-lgcc_eh","-lc","--end-group","/usr/bin/../lib/gcc/x86_64-linux-gnu/13/crtend.o",
    "/lib/x86_64-linux-gnu/crtn.o"]
 
-private theorem joined {j w x o raw ws} (e : j = w ++ x) (a : operands.lookup w = some o)
-    (b : w ∈ ["-L","-l"]) (c : x ≠ "" ∧ clash w x = false) (d : longName (w ++ x) = none) (h : Spelled raw ws) :
-    Spelled (j::raw) (w::x::ws) := e ▸ .short a b c.1 c.2 d h
-
 /-- The theorems cover it. -/
-theorem clang_spelled : ∃ words, Spelled clang words := ⟨_,
-  .keyword (k := (.Relro,true)) (by simp [keywords]) <|
-  .kept rfl <|
-  .kept rfl <|
-  .kept rfl <|
-  .machine <|
-  .kind rfl <|
-  .value rfl <|
-  .file (by decide +kernel) <|
-  .file (by decide +kernel) <|
-  .file (by decide +kernel) <|
-  joined (w := "-L") (x := "/usr/bin/../lib/gcc/x86_64-linux-gnu/13") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-L") (x := "/usr/bin/../lib/gcc/x86_64-linux-gnu/13/../../../../lib64") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-L") (x := "/lib/x86_64-linux-gnu") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-L") (x := "/lib/../lib64") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-L") (x := "/usr/lib/x86_64-linux-gnu") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-L") (x := "/usr/lib/../lib64") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-L") (x := "/lib") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-L") (x := "/usr/lib") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  .file (by decide +kernel) <|
-  .scope rfl <|
-  joined (w := "-l") (x := "gcc") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-l") (x := "gcc_eh") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-l") (x := "c") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  .scope rfl <|
-  .file (by decide +kernel) <|
-  .file (by decide +kernel) <|
-  .nil⟩
+theorem clang_spelled : ∃ words, Spelled clang words := by spelled
 
 /-- What the same Clang runs for `clang main.o`: a PIE that uses shared libraries. -/
 def clang_pie : List String :=
@@ -202,39 +286,41 @@ def clang_pie : List String :=
    "-lgcc_s","--no-as-needed","-lc","-lgcc","--as-needed","-lgcc_s","--no-as-needed",
    "/usr/bin/../lib/gcc/x86_64-linux-gnu/13/crtendS.o","/lib/x86_64-linux-gnu/crtn.o"]
 
-theorem clang_pie_spelled : ∃ words, Spelled clang_pie words := ⟨_,
-  .keyword (k := (.Relro,true)) (by simp [keywords]) <|
-  .kept rfl <|
-  .kept rfl <|
-  .kept rfl <|
-  .machine <|
-  .kind rfl <|
-  .value rfl <|
-  .value rfl <|
-  .file (by decide +kernel) <|
-  .file (by decide +kernel) <|
-  .file (by decide +kernel) <|
-  joined (w := "-L") (x := "/usr/bin/../lib/gcc/x86_64-linux-gnu/13") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-L") (x := "/usr/bin/../lib/gcc/x86_64-linux-gnu/13/../../../../lib64") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-L") (x := "/lib/x86_64-linux-gnu") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-L") (x := "/lib/../lib64") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-L") (x := "/usr/lib/x86_64-linux-gnu") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-L") (x := "/usr/lib/../lib64") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-L") (x := "/lib") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-L") (x := "/usr/lib") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  .file (by decide +kernel) <|
-  joined (w := "-l") (x := "gcc") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  .scope rfl <|
-  joined (w := "-l") (x := "gcc_s") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  .scope rfl <|
-  joined (w := "-l") (x := "c") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-l") (x := "gcc") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  .scope rfl <|
-  joined (w := "-l") (x := "gcc_s") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  .scope rfl <|
-  .file (by decide +kernel) <|
-  .file (by decide +kernel) <|
-  .nil⟩
+theorem clang_pie_spelled : ∃ words, Spelled clang_pie words := by spelled
+
+/-- What GCC 13 runs on Ubuntu for `gcc main.o`. -/
+def gcc_pie : List String :=
+  ["-plugin","/usr/libexec/gcc/x86_64-linux-gnu/13/liblto_plugin.so",
+   "-plugin-opt=/usr/libexec/gcc/x86_64-linux-gnu/13/lto-wrapper","-plugin-opt=-fresolution=/tmp/ccIpYLMJ.res",
+   "-plugin-opt=-pass-through=-lgcc","-plugin-opt=-pass-through=-lgcc_s","-plugin-opt=-pass-through=-lc",
+   "-plugin-opt=-pass-through=-lgcc","-plugin-opt=-pass-through=-lgcc_s","--build-id","--eh-frame-hdr","-m",
+   "elf_x86_64","--hash-style=gnu","--as-needed","-dynamic-linker","/lib64/ld-linux-x86-64.so.2","-pie","-z","now",
+   "-z","relro","-o","a.out","/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/Scrt1.o",
+   "/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/crti.o",
+   "/usr/lib/gcc/x86_64-linux-gnu/13/crtbeginS.o","-L/usr/lib/gcc/x86_64-linux-gnu/13",
+   "-L/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu","-L/usr/lib/gcc/x86_64-linux-gnu/13/../../../../lib",
+   "-L/lib/x86_64-linux-gnu","-L/lib/../lib","-L/usr/lib/x86_64-linux-gnu","-L/usr/lib/../lib",
+   "-L/usr/lib/gcc/x86_64-linux-gnu/13/../../..","main.o","-lgcc","--push-state","--as-needed","-lgcc_s",
+   "--pop-state","-lc","-lgcc","--push-state","--as-needed","-lgcc_s","--pop-state",
+   "/usr/lib/gcc/x86_64-linux-gnu/13/crtendS.o","/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/crtn.o"]
+
+theorem gcc_pie_spelled : ∃ words, Spelled gcc_pie words := by spelled
+
+/-- What it runs for `gcc -static main.o`. -/
+def gcc : List String :=
+  ["-plugin","/usr/libexec/gcc/x86_64-linux-gnu/13/liblto_plugin.so",
+   "-plugin-opt=/usr/libexec/gcc/x86_64-linux-gnu/13/lto-wrapper","-plugin-opt=-fresolution=/tmp/cc25kQEi.res",
+   "-plugin-opt=-pass-through=-lgcc","-plugin-opt=-pass-through=-lgcc_eh","-plugin-opt=-pass-through=-lc","--build-id",
+   "-m","elf_x86_64","--hash-style=gnu","--as-needed","-static","-z","relro","-o","a.out",
+   "/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/crt1.o",
+   "/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/crti.o",
+   "/usr/lib/gcc/x86_64-linux-gnu/13/crtbeginT.o","-L/usr/lib/gcc/x86_64-linux-gnu/13",
+   "-L/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu","-L/usr/lib/gcc/x86_64-linux-gnu/13/../../../../lib",
+   "-L/lib/x86_64-linux-gnu","-L/lib/../lib","-L/usr/lib/x86_64-linux-gnu","-L/usr/lib/../lib",
+   "-L/usr/lib/gcc/x86_64-linux-gnu/13/../../..","main.o","--start-group","-lgcc","-lgcc_eh","-lc","--end-group",
+   "/usr/lib/gcc/x86_64-linux-gnu/13/crtend.o","/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/crtn.o"]
+
+theorem gcc_spelled : ∃ words, Spelled gcc words := by spelled
 
 /-- What it runs for `rustc main.rs`, with shorter paths and three of the libraries of `std`. -/
 def rust_debug : List String :=
@@ -251,56 +337,17 @@ def rust_debug : List String :=
    "-lrt","-lpthread","-lm","-ldl","-lc","--eh-frame-hdr","-z","noexecstack","--gc-sections","-z","relro","-z",
    "now","/usr/bin/../lib/gcc/x86_64-linux-gnu/13/crtendS.o","/lib/x86_64-linux-gnu/crtn.o"]
 
-theorem rust_debug_spelled : ∃ words, Spelled rust_debug words := ⟨_,
-  .keyword (k := (.Relro,true)) (by simp [keywords]) <|
-  .kept rfl <|
-  .kept rfl <|
-  .kept rfl <|
-  .machine <|
-  .kind rfl <|
-  .value rfl <|
-  .value rfl <|
-  .file (by decide +kernel) <|
-  .file (by decide +kernel) <|
-  .file (by decide +kernel) <|
-  joined (w := "-L") (x := "/tmp/rustc/raw-dylibs") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-L") (x := "/rust/lib/rustlib/x86_64-unknown-linux-gnu/lib") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-L") (x := "/usr/bin/../lib/gcc/x86_64-linux-gnu/13") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-L") (x := "/usr/bin/../lib/gcc/x86_64-linux-gnu/13/../../../../lib64") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-L") (x := "/lib/x86_64-linux-gnu") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-L") (x := "/lib/../lib64") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-L") (x := "/usr/lib/x86_64-linux-gnu") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-L") (x := "/usr/lib/../lib64") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-L") (x := "/lib") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-L") (x := "/usr/lib") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  .file (by decide +kernel) <|
-  .file (by decide +kernel) <|
-  .file (by decide +kernel) <|
-  .scope rfl <|
-  .kind rfl <|
-  .file (by decide +kernel) <|
-  .file (by decide +kernel) <|
-  .file (by decide +kernel) <|
-  .kind rfl <|
-  joined (w := "-l") (x := "gcc_s") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-l") (x := "util") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-l") (x := "rt") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-l") (x := "pthread") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-l") (x := "m") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-l") (x := "dl") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  joined (w := "-l") (x := "c") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
-  .kept rfl <|
-  .keyword (k := (.ExecutableStack,false)) (by simp [keywords]) <|
-  .kept rfl <|
-  .keyword (k := (.Relro,true)) (by simp [keywords]) <|
-  .keyword (k := (.Now,true)) (by simp [keywords]) <|
-  .file (by decide +kernel) <|
-  .file (by decide +kernel) <|
-  .nil⟩
+theorem rust_debug_spelled : ∃ words, Spelled rust_debug words := by spelled
+
+/-- `rustc -O` adds these after the libraries. -/
+theorem rust_release_spelled : ∃ words, Spelled (rust_debug ++ ["-O1","--strip-debug"]) words := by spelled
 
 #print axioms covered
 #print axioms same_line
 #print axioms clang_spelled
 #print axioms clang_pie_spelled
+#print axioms gcc_pie_spelled
+#print axioms gcc_spelled
 #print axioms rust_debug_spelled
+#print axioms rust_release_spelled
 end CommandSpelled
