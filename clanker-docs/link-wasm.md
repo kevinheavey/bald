@@ -1,13 +1,58 @@
 # The Lean WebAssembly linker
 
-This linker is being built by the [WebAssembly streams](lean-linker-roadmap.md#webassembly-streams-20-to-25).
-So far it can read every kind of input, write and read every table of a
-finished module, and check that a module is valid. It also knows what
-[each relocation type](link-wasm-reloc.md) means.
+This linker takes the arguments of `wasm-ld` and links C, C++ and Rust programs
+for wasm32. It checks every file it writes, and a proof says what
+[a file that passes](#what-a-successful-link-means) guarantees. It is built from the parts of the
+[WebAssembly streams](lean-linker-roadmap.md#webassembly-streams-20-to-25). `-r`, wasm64,
+shared memory and shared modules are still errors.
 
 ```sh
-scripts/check-lean-formats.py --format wasm
+scripts/check-lean-formats.py --format wasm     # compile and test everything
+clang --target=wasm32 -nostdlib -fuse-ld=PATH/WasmLinkMain ...
 ```
+
+## Linking
+
+| Module | Work |
+| --- | --- |
+| `WasmLinkOptions` | The command line, and loading the inputs that it names |
+| [`WasmLinkMeaning`](wasm-link-meaning.md) | `resolve`: which files are linked and what each symbol refers to |
+| `WasmLinkReach` | What is needed: code, data, imports and functions that the linker makes |
+| `WasmLinkPlan` | A number for each function, global and table entry, and an address for each piece of data |
+| `WasmLinkWrite` | The module, with relocated fields filled in |
+| `WasmLinkCustoms` | Custom sections: those of the inputs joined and relocated, then names, tools, features and the build ID |
+| `WasmLinkFinish` | The whole link, the check of its result and the theorem |
+| `WasmLinkMain` | The command, with the same form of messages as `wasm-ld` |
+
+### What a successful link means
+
+`link_sound`: if `link` returns a file, its inputs resolved to some `Link`,
+and the file is `Sound` for it. That holds because the linker reads the finished bytes
+again and runs proved checks on them. The numbers and addresses it chose are
+only a hint to the checker. `Sound` says:
+
+- `Valid`: the file decodes, and an engine accepts it.
+- `Preserves`: code, data, exports and imports are [what the inputs say](wasm-link-meaning.md).
+- `Starts`: all data and table entries are copied to places that exist, and only
+  imports that something asked for are left. The stack and heap fit in memory, whose size and limit
+  are those of the options.
+- `Joined`: each custom section holds every live input's part, with
+  its relocations applied. Debug information names the places of the
+  functions in this file, not just in the inputs.
+
+It does not say that a link succeeds, nor anything of the warnings, the names in the `name`
+section, `producers`, `target_features` and the build ID.
+
+### Choices
+
+- The order and layout follow LLD 23: the stack comes first, then data. The
+  bytes differ, because identical strings are not merged, and functions and types can
+  have other numbers. Merging is an optimization, so `-O2` is accepted and does nothing.
+- Names stay mangled in the `name` section and in messages.
+- An option that would change the result and is not supported is an error.
+- `--strip-debug` also drops the `name` section and `--strip-all` keeps custom sections of the
+  user, as in LLD.
+- Members of an archive that are not object files are skipped, but LLVM bitcode is an error.
 
 ## Reading files
 
@@ -130,8 +175,8 @@ indices for them, and the pinned LLD gives wasm64 a table with 64-bit ones.
 ## Programs
 
 [The corpus](../verification/wasm_link_programs.py) has 62 cases. Clang or rustc runs each link, as it would
-for a user, once with LLD 23 from the pinned Rust toolchain and once
-with Bald. Each program then runs in Node. Its output and exit status
+for a user, once with LLD 23 from the pinned Rust toolchain, once
+with Bald, and once with the Lean linker unless `LATER` in the test names the case. Each program then runs in Node. Its output and exit status
 must match a recorded file, and its imports and exports must have the
 same names with every linker.
 
@@ -148,7 +193,7 @@ same names with every linker.
 ```sh
 apt-get install wasi-libc libc++-18-dev-wasm32 libc++abi-18-dev-wasm32 libclang-rt-18-dev-wasm32
 rustup target add wasm32-unknown-unknown wasm32-wasip1 wasm32-wasip1-threads
-python3 verification/wasm_link_programs.py                          # LLD and Bald
+python3 verification/wasm_link_programs.py                          # LLD and Bald, and Lean's from $LEAN_PATH
 python3 verification/wasm_link_programs.py --linker lean=PATH --only c-files
 python3 verification/wasm_link_programs.py --only wasi- --keep DIRECTORY
 ```

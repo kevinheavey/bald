@@ -5,6 +5,10 @@ Clang and rustc call each linker themselves, as `wasm-ld`. Every linker's
 program must print the recorded output, and import and export the same names
 as LLD's. The sources are in `wasm_link_programs/`.
 
+The Lean linker links every case but those in `LATER`. It is the
+`WasmLinkMain` that scripts/check-lean-formats.py compiles. Set `LEAN_PATH` to
+its directory to use it otherwise.
+
 `--linker NAME=PATH` tests another linker. `--keep DIRECTORY` leaves the files
 of case C from linker L in `DIRECTORY/C/L`. Its `link-N` directories hold each
 command that a driver ran, in `command.json`, with copies of its inputs and
@@ -30,6 +34,8 @@ from reference_lld import reference_lld_dir  # noqa: E402
 CORPUS = Path(__file__).resolve().parent / "wasm_link_programs"
 CLANG = os.environ.get("CLANG", "clang")
 NODE = os.environ.get("NODE", "node")
+# What the Lean linker rejects: `-r`, wasm64, shared memory and shared modules.
+LATER = re.compile("c-files-relocatable|c-wasm64|threads-|shared-")
 
 
 @dataclass
@@ -262,6 +268,8 @@ def check(case, linkers, root, paths, wide):
     """Link one case with every linker and compare what the programs do."""
     interfaces = {}
     for linker, path in linkers.items():
+        if linker == "lean" and LATER.match(case.name):
+            continue
         where = root / case.name / linker
         tools = where / "tools"
         tools.mkdir(parents=True)
@@ -315,6 +323,8 @@ def main():
     if not work:
         sys.exit("no matching case")
     linkers = {"lld": Path(os.environ.get("LLD_DIR") or reference_lld_dir(), "wasm-ld"), "bald": (args.bald or bald()).absolute()}
+    if lean := os.environ.get("LEAN_PATH"):
+        linkers["lean"] = Path(lean, "WasmLinkMain")
     for item in args.linker:
         name, _, path = item.partition("=")
         linkers[name] = Path(path).absolute()
@@ -350,7 +360,10 @@ def main():
                     print(f"FAILED {case.name}: {error or repr(error)}", file=sys.stderr, flush=True)
     if failed:
         sys.exit(f"{failed} of {len(work)} cases failed")
-    print(f"{len(work)} WebAssembly programs behaved as recorded with {', '.join(linkers)}")
+    counts = {name: len(work) for name in linkers}
+    if "lean" in counts:
+        counts["lean"] -= sum(bool(LATER.match(c.name)) for c in work)
+    print("WebAssembly programs that behaved as recorded: " + ", ".join(f"{n} with {name}" for name, n in counts.items()))
 
 
 if __name__ == "__main__":

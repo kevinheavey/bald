@@ -225,12 +225,12 @@ theorem check_exact : check C known code {top := s} outs = .ok () ↔ Typed C kn
 theorem unit_exact {p : Unit → Prop} : (∃ x, p x) ↔ p () :=
   ⟨fun ⟨_,h⟩ => h,fun h => ⟨_,h⟩⟩
 
-theorem each_exact {f : α → Result Unit} : ∀ {xs : List α} {i : Nat},
-    each what f xs i = .ok () ↔ ∀ x ∈ xs, f x = .ok ()
-  | [], _ => by simp [each]
+theorem every_exact {f : α → Result Unit} : ∀ {xs : List α} {i : Nat},
+    every what f xs i = .ok () ↔ ∀ x ∈ xs, f x = .ok ()
+  | [], _ => by simp [every]
   | x::xs, i => by
-    unfold each
-    cases h : f x <;> simp [h,each_exact (xs := xs)]
+    unfold every
+    cases h : f x <;> simp [h,every_exact (xs := xs)]
 
 theorem checkConst_exact : checkConst C n e t = .ok () ↔ ConstExpr C n e t := by
   simp only [checkConst,bind_ok,unit_exact,require_ok,check_exact,ConstExpr]
@@ -249,7 +249,7 @@ theorem checkGlobal_exact : checkGlobal C p = .ok () ↔ p.1.Valid C p.2 := by
   simp only [checkGlobal,bind_ok,unit_exact,require_ok,checkConst_exact,Global.Valid]
 
 theorem checkElement_exact : checkElement C e = .ok () ↔ e.Valid C := by
-  simp only [checkElement,Element.Valid,bind_ok,unit_exact,require_ok,each_exact,checkConst_exact,
+  simp only [checkElement,Element.Valid,bind_ok,unit_exact,require_ok,every_exact,checkConst_exact,
     Bool.and_eq_true,and_assoc]
   cases e.placement with
   | active i offset =>
@@ -283,7 +283,7 @@ theorem distinct_exact : ∀ {names : List String} {seen : Std.HashSet String},
 
 /-- The checker accepts a module exactly when it is valid. -/
 theorem validate_exact : validate m counted = .ok () ↔ Valid m counted := by
-  simp only [validate,bind_ok,unit_exact,each_exact,require_ok,checkStart_exact,checkGlobal_exact,
+  simp only [validate,bind_ok,unit_exact,every_exact,require_ok,checkStart_exact,checkGlobal_exact,
     checkElement_exact,checkData_exact,checkFunction_exact,distinct_exact,Std.HashSet.not_mem_empty,
     not_false_eq_true,implies_true,and_true]
   constructor

@@ -1,0 +1,252 @@
+import WasmLinkMeaningResolve
+import CoreLinkCommand
+import WasmLinkRead
+
+/-! The command line of `wasm-ld`. Options that change neither the program
+nor what `Preserves` says of it are accepted and dropped. Any other option
+that the linker lacks is an error. -/
+namespace WasmLink
+open CoreLink
+
+/-- An input as the command line gives it. -/
+inductive Named where
+  | file (path : String) (whole : Bool)
+  | library (name : String) (whole : Bool)
+  /-- A `--start-lib` file, which acts like an archive member. -/
+  | member (path : String)
+  deriving Repr, Inhabited
+
+inductive Strip where
+  | nothing | debug | all
+  deriving DecidableEq, Repr, Inhabited
+
+inductive BuildId where
+  /-- A hash of the module. -/
+  | hash
+  | bytes (b : List UInt8)
+  deriving Repr, Inhabited
+
+structure Settings where
+  options : Meaning.Options := {}
+  inputs : List Named := []
+  directories : List String := []
+  output : String := "a.out"
+  /-- Whether `--allow-undefined` was given, which also covers data. Then
+  `--import-undefined` alone has no effect. -/
+  ignoreUndefined : Bool := false
+  /-- Module and name of an imported memory. -/
+  importMemory : Option (String × String) := none
+  /-- The last `--export-memory`. Without it, memory is exported unless it is imported. -/
+  exportMemory : Option String := none
+  importTable : Bool := false
+  exportTable : Bool := false
+  growableTable : Bool := false
+  initialMemory : Option Nat := none
+  initialHeap : Nat := 0
+  maxMemory : Option Nat := none
+  growableMemory : Bool := true
+  sharedMemory : Bool := false
+  /-- 64-bit addresses. -/
+  wide : Bool := false
+  stackFirst : Bool := true
+  globalBase : Option Nat := none
+  tableBase : Nat := 1
+  mergeSegments : Bool := true
+  relocatable : Bool := false
+  strip : Strip := .nothing
+  keepSections : List String := []
+  compress : Bool := false
+  checkFeatures : Bool := true
+  features : Option (List String) := none
+  extraFeatures : List String := []
+  buildId : Option BuildId := none
+  fatalWarnings : Bool := false
+  whole : Bool := false
+  lib : Bool := false
+  deriving Inhabited
+
+namespace Settings
+
+/-- Options without a value that have no effect here. They choose how fast
+the linker runs, how it prints, or something that is so in any case. -/
+def ignored : List String :=
+  ["verbose", "demangle", "no-demangle", "start-group", "end-group", "no-incremental",
+   "Bstatic", "Bdynamic", "static", "dn", "dy", "non_shared", "call_shared", "Bsymbolic", "no-pie",
+   "color-diagnostics", "no-color-diagnostics", "no-print-gc-sections", "no-allow-multiple-definition",
+   "no-shlib-sigcheck", "experimental-pic", "error-unresolved-symbols", "lto-debug-pass-manager"]
+
+/-- Options with a value that have no effect here. -/
+def ignoredValue : List String :=
+  ["threads", "error-limit", "color-diagnostics", "thinlto-jobs", "thinlto-cache-dir", "thinlto-cache-policy",
+   "lto-partitions", "mllvm", "flavor"]
+
+def number (s : String) : Result Nat :=
+  let digits := if s.startsWith "0x" then
+      let hex := (s.drop 2).toString.toLower.toList
+      if hex.isEmpty then none else hex.foldl (fun n c => do
+        let d ← if c.isDigit then some (c.toNat-48) else if 'a' ≤ c ∧ c ≤ 'f' then some (c.toNat-87) else none
+        return 16*(← n)+d) (some 0)
+    else s.toNat?
+  match digits with
+  | some n => .ok n
+  | none => .error s!"malformed number {s}"
+
+/-- The bytes of `0x` and hexadecimal digits. -/
+def hexBytes (s : String) : Result (List UInt8) := do
+  let digits := (s.drop 2).toString
+  require (s.startsWith "0x" && digits.length%2 == 0) s!"unknown --build-id style {s}"
+  let n ← number s
+  return (List.range (digits.length/2)).reverse.map fun i => (n/256^i).toUInt8
+
+def flag? (s : Settings) : String → Option Settings
+  | "no-entry" => some {s with options.entry := none}
+  | "E" | "export-dynamic" => some {s with options.exportDynamic := true}
+  | "no-export-dynamic" => some {s with options.exportDynamic := false}
+  | "export-all" => some {s with options.exportAll := true}
+  | "allow-undefined" => some {s with options.allowUndefined := true, ignoreUndefined := true}
+  | "import-undefined" => some {s with options.allowUndefined := true}
+  | "gc-sections" => some {s with options.gc := true}
+  | "no-gc-sections" => some {s with options.gc := false}
+  | "whole-archive" => some {s with whole := true}
+  | "no-whole-archive" => some {s with whole := false}
+  | "start-lib" => some {s with lib := true}
+  | "end-lib" => some {s with lib := false}
+  | "import-memory" => some {s with importMemory := some ("env", "memory")}
+  | "export-memory" => some {s with exportMemory := some "memory"}
+  | "import-table" => some {s with importTable := true}
+  | "export-table" => some {s with exportTable := true}
+  | "growable-table" => some {s with growableTable := true}
+  | "no-growable-memory" => some {s with growableMemory := false}
+  | "shared-memory" => some {s with sharedMemory := true}
+  | "stack-first" => some {s with stackFirst := true}
+  | "no-stack-first" => some {s with stackFirst := false}
+  | "merge-data-segments" => some {s with mergeSegments := true}
+  | "no-merge-data-segments" => some {s with mergeSegments := false}
+  | "r" | "relocatable" => some {s with relocatable := true}
+  | "s" | "strip-all" => some {s with strip := .all}
+  | "S" | "strip-debug" => some (if s.strip = .all then s else {s with strip := .debug})
+  | "compress-relocations" => some {s with compress := true}
+  | "check-features" => some {s with checkFeatures := true}
+  | "no-check-features" => some {s with checkFeatures := false}
+  | "fatal-warnings" => some {s with fatalWarnings := true}
+  | "no-fatal-warnings" => some {s with fatalWarnings := false}
+  | "build-id" => some {s with buildId := some .hash}
+  | name => if ignored.contains name then some s else none
+
+/-- An option whose value is joined with `=` or is the next argument. -/
+def value? (s : Settings) (name : String) : Option (String → Result Settings) :=
+  let size (f : Nat → Settings) : Option (String → Result Settings) := some fun v => return f (← number v)
+  let commas (v : String) := (v.splitOn ",").filter (· ≠ "")
+  match name with
+  | "o" => some fun v => .ok {s with output := v}
+  | "e" | "entry" => some fun v => .ok {s with options.entry := some (named v)}
+  | "u" | "undefined" => some fun v => .ok {s with options.undefined := s.options.undefined ++ [named v]}
+  | "export" => some fun v => .ok {s with options.exports := s.options.exports ++ [named v]}
+  | "export-if-defined" => some fun v => .ok {s with options.exportsIfDefined := s.options.exportsIfDefined ++ [named v]}
+  | "wrap" => some fun v => .ok {s with options.wraps := s.options.wraps ++ [named v]}
+  | "L" => some fun v => .ok {s with directories := s.directories ++ [v]}
+  | "l" => some fun v => .ok {s with inputs := s.inputs ++ [.library v s.whole]}
+  | "m" => some fun v => if v == "wasm32" || v == "wasm64" then .ok {s with wide := v == "wasm64"} else
+      .error s!"unsupported emulation {v}"
+  | "z" => some fun v => match v.splitOn "=" with
+    | ["stack-size", n] => return {s with options.stackSize := ← number n}
+    | _ => .error s!"unsupported option -z {v}"
+  | "global-base" => size fun n => {s with globalBase := some n}
+  | "table-base" => size fun n => {s with tableBase := n}
+  | "initial-memory" => size fun n => {s with initialMemory := some n}
+  | "initial-heap" => size fun n => {s with initialHeap := n}
+  | "max-memory" => size fun n => {s with maxMemory := some n}
+  | "page-size" => some fun v => if v == "65536" then .ok s else .error "custom page sizes are not supported"
+  | "keep-section" => some fun v => .ok {s with keepSections := s.keepSections ++ [named v]}
+  | "features" => some fun v => .ok {s with features := some (commas (named v))}
+  | "extra-features" => some fun v => .ok {s with extraFeatures := s.extraFeatures ++ commas (named v)}
+  | "unresolved-symbols" => some fun v => if v == "report-all" then .ok s else
+      .error s!"unsupported option --unresolved-symbols={v}"
+  | "rsp-quoting" => some fun v => if v == "posix" then .ok s else .error "unsupported option --rsp-quoting"
+  | _ => if ignoredValue.contains name then some fun _ => .ok s else none
+
+/-- An option whose value can only be joined with `=`, as it is optional. -/
+def joined? (s : Settings) (name value : String) : Option (Result Settings) :=
+  match name with
+  | "export-memory" => some (.ok {s with exportMemory := some (named value)})
+  | "import-memory" => some (match value.splitOn "," with
+    | [module, name] => .ok {s with importMemory := some (named module, named name)}
+    | _ => .error "--import-memory needs a module and a name")
+  | "build-id" => some (match value with
+    | "none" => .ok {s with buildId := none}
+    | "fast" => .ok {s with buildId := some .hash}
+    | "sha1" | "tree" | "uuid" | "md5" => .error s!"unsupported option --build-id={value}"
+    | v => return {s with buildId := some (.bytes (← hexBytes v))})
+  | _ => none
+
+/-- Letters that a value may follow directly. -/
+def letters : List Char := ['e', 'L', 'l', 'm', 'o', 'u', 'z']
+
+def step (s : Settings) (arg : String) (rest : List String) : Result (Settings × List String) := do
+  if !arg.startsWith "-" ∨ arg = "-" then
+    return ({s with inputs := s.inputs ++ [if s.lib then .member arg else .file arg s.whole]}, rest)
+  let body := (arg.drop (if arg.startsWith "--" then 2 else 1)).toString
+  let name := (body.splitOn "=").head!
+  if name.length < body.length then
+    let v := (body.drop (name.length+1)).toString
+    if let some r := s.joined? name v then return (← r, rest)
+    if name.length > 1 then if let some f := s.value? name then return (← f v, rest)
+  else
+    if let some t := s.flag? body then return (t, rest)
+    if let some f := s.value? body then
+      match rest with
+      | v :: rest => return (← f v, rest)
+      | [] => throw s!"{arg} needs a value"
+  if body.startsWith "O" ∨ body.startsWith "lto-" then return (s, rest)
+  if !arg.startsWith "--" then if let c :: _ := body.toList then
+    if letters.contains c then if let some f := s.value? c.toString then
+      return (← f (body.drop 1).toString, rest)
+  throw s!"unsupported option {arg}"
+
+def parseFrom (s : Settings) : Nat → List String → Result Settings
+  | _, [] => .ok s
+  | 0, _ => .error "too many arguments"
+  | n+1, arg :: rest => do
+    let (s, rest) ← s.step arg rest
+    s.parseFrom n rest
+
+/-- The names that memory is exported by. -/
+def memoryNames (s : Settings) : List String :=
+  match s.exportMemory with
+  | some name => [name]
+  | none => if s.importMemory.isSome then [] else ["memory"]
+
+def parse (args : List String) : Result Settings := do
+  let s ← ({} : Settings).parseFrom args.length args
+  return {s with options.memoryNames := s.memoryNames}
+
+end Settings
+
+/-! ## Finding the inputs -/
+
+/-- Read an input. Unlike `readFile`, this passes over archive members that
+are not objects, such as the metadata in Rust's libraries. -/
+def loadFile [Disk m] (path : String) (whole : Bool) : m Input := do
+  let b ← Disk.read path
+  if !Archive.recognizes b then return ← Disk.lift (readInput path b)
+  let members ← Archive.load path b
+  let files ← Disk.lift (members.filterMapM fun f => do
+    require (f.data.extract 0 4 != ⟨#[0x42, 0x43, 0xc0, 0xde]⟩) s!"{f.path}: LLVM bitcode needs LTO"
+    if f.data.extract 0 4 != "\x00asm".toUTF8 then return none
+    let (module, _) ← label f.path (readLayout f.data)
+    if module.customs.any (·.name = "linking") then some <$> readObject f.path f.data else return none)
+  return .archive path files whole
+
+def Settings.load [Disk m] (s : Settings) : Named → m Input
+  | .file path whole => loadFile path whole
+  | .member path => do
+    match ← loadFile path false with
+    | .object o => return .archive "" #[o] false
+    | i => return i
+  | .library name whole => do
+    for d in s.directories do
+      let path := s!"{d}/lib{name}.a"
+      if ← Disk.present path then return ← loadFile path whole
+    Disk.fail s!"unable to find library -l{name}"
+
+end WasmLink

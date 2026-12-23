@@ -1,0 +1,195 @@
+import WasmLinkMeaning
+import WasmLinkOptions
+
+/-! What a finished module needs: everything that its exports, its
+constructors and the symbols that must stay lead to. Following the claims
+of relocated fields finds it. Nothing depends on this being complete, since
+a claim about a thing that has no number fails. -/
+namespace WasmLink.Meaning
+open CoreLink
+
+instance : Inhabited Claim := ⟨.number 0⟩
+instance : Inhabited Referent := ⟨.null⟩
+
+/-- An export, and what it stands for. -/
+structure Offered where
+  name : String
+  space : Space
+  what : Referent
+  deriving Repr, Inhabited
+
+/-- What the parts found so far need. -/
+structure Reached where
+  things : Array Thing := #[]
+  seen : Std.HashSet Thing := {}
+  /-- Files whose constructors run, last first. -/
+  live : List Nat := []
+  /-- The types of the functions that only trap, and of those that also
+  have an address. -/
+  traps : Array FuncType := #[]
+  trapSlots : Array FuncType := #[]
+  /-- Claims that an address is in a constant global. -/
+  pointers : Array Claim := #[]
+  deriving Inhabited
+
+/-- The name that a data symbol of the linker's own ends or starts with. -/
+def bounds? (name : String) : Option String :=
+  if name.startsWith "__start_" then some (name.drop 8).toString
+  else if name.startsWith "__stop_" then some (name.drop 7).toString
+  else none
+
+/-- What one claim leads to. -/
+def Reached.claim (r : Reached) (c : Claim) : Reached × List Thing :=
+  let addTrap (r : Reached) (t : FuncType) := if r.traps.contains t then r else {r with traps := r.traps.push t}
+  match c with
+  | .thing t _ => (r, [t])
+  | .pointer t _ => ({r with pointers := r.pointers.push c}, [t])
+  | .fixedPointer _ => ({r with pointers := r.pointers.push c}, [])
+  | .trap t => (addTrap r t, [])
+  | .trapAddress t _ =>
+    let r := addTrap r t
+    (if r.trapSlots.contains t then r else {r with trapSlots := r.trapSlots.push t}, [])
+  | .number _ | .type _ => (r, [])
+
+/-- The fields of a thing, with what they claim. Bases are not known yet. -/
+def Link.claims (l : Link) (t : Thing) : Result (List Claim) := do
+  let through (f : Nat) (what : String) (fixups : List Fixup) : Result (List Claim) := do
+    let o ← must l.files[f]? "no such file"
+    fixups.mapM fun fx => label s!"{o.path}, {what}" (l.claim {} f 0 fx)
+  match t with
+  | .func f i =>
+    let o ← must l.files[f]? "no such file"
+    through f s!"function {i}" (← must (defined? o.module isFunc o.code i) s!"{o.path}: no function {i}").toList
+  | .data f s _ =>
+    let (info, _, fixups) ← must (l.segment? f s) "discarded segment"
+    through f info.name fixups
+  | _ => return []
+
+/-- Files that refer to a name and need it. -/
+def Link.users (l : Link) (name : String) : List String :=
+  l.files.toList.filterMap fun o =>
+    if o.symbols.any fun s => s.name == name && s.definition == .undefined && !Symbol.weak s then some o.path else none
+
+/-- Things that a thing leads to without a field. -/
+def Link.follows (l : Link) (t : Thing) : Result (List Thing) :=
+  match t with
+  | .slot t => .ok [t]
+  | .made name => match bounds? name with
+    | some x => do
+      let parts := (l.section_ x).map fun (f, s) => Thing.data f s 0
+      if parts.isEmpty then if let path :: _ := l.users name then throw s!"undefined symbol {name} in {path}"
+      return .made ("__start_" ++ x) :: .made ("__stop_" ++ x) :: parts
+    | none => .ok []
+  | _ => .ok []
+
+/-- The constructors of each file. -/
+def Link.constructorsOf (l : Link) : Result (Std.HashMap Nat (List Thing)) :=
+  l.constructors.foldlM (fun m (f, s) => do
+    match ← l.callee f s with
+    | .thing t _ => return m.insert f (m.getD f [] ++ [t])
+    | _ => throw s!"{(l.files[f]!).path}: a constructor is not defined") {}
+
+partial def Link.reachFrom (l : Link) (constructors : Std.HashMap Nat (List Thing)) (r : Reached) :
+    List Thing → Result Reached
+  | [] => .ok r
+  | t :: work => do
+    if r.seen.contains t then return ← l.reachFrom constructors r work
+    let mut r := {r with seen := r.seen.insert t, things := r.things.push t}
+    let mut next := ← l.follows t
+    if let some f := t.file? then if !r.live.contains f then
+      r := {r with live := f :: r.live}
+      next := constructors.getD f [] ++ next
+    for c in ← l.claims t do
+      let (r', more) := r.claim c
+      r := r'
+      next := more ++ next
+    l.reachFrom constructors r (next ++ work)
+
+/-! ## Where to start -/
+
+/-- What a name is exported as. -/
+def Link.offer? (l : Link) (name : String) : Option Offered :=
+  (l.exported name).findSome? fun r =>
+    [Space.func, .global, .table, .tag].findSome? fun space =>
+      if (l.exportClaim [] space r).isSome then some ⟨name, space, r⟩ else none
+
+/-- Every export but memory, in order. Beyond what `required` lists, wasm-ld
+exports names of its own when told to export everything. -/
+def Link.offers? (l : Link) (table : Bool) : Result (List Offered) := do
+  let own := if l.options.exportAll then
+      madeFunctions ++ madeGlobals ++ madeData.filter fun n => n != "__stack_pointer"
+    else if l.options.exportDynamic then ["__stack_pointer"] else []
+  let extra := (own.filter fun n => !l.chosen.contains n) ++ if table then [tableName] else []
+  let names := (l.required ++ extra).filter fun n => !l.options.memoryNames.contains n
+  let (_, names) := names.foldl (fun (seen, out) n =>
+    if seen.contains n then (seen, out) else (seen.insert n, n :: out)) ((∅ : Std.HashSet String), [])
+  names.reverse.mapM fun name => match l.offer? name with
+    | some o => .ok o
+    | none => .error (if l.options.entry = some name
+        then s!"entry symbol not defined (pass --no-entry to suppress): {name}"
+        else s!"symbol exported via --export not found: {name}")
+
+/-- Everything that the kept parts of all files hold. -/
+def Link.everything (l : Link) : List Thing :=
+  l.listed.flatMap fun f => match l.files[f]? with
+    | none => []
+    | some o =>
+      let rows (test : External → Bool) (n : Nat) (make : Nat → Nat → Thing) :=
+        (List.range n).map fun i => make f ((importsOf o.module test).size+i)
+      ((rows isFunc o.module.functions.size .func).filter fun
+        | .func _ i => l.keeps f (.func i)
+        | _ => false) ++
+      ((List.range o.module.data.size).filter fun s => l.keeps f (.data s)).map (.data f · 0) ++
+      rows isGlobal o.module.globals.size .global ++ rows isTable o.module.tables.size .table ++
+      rows isTag o.module.tags.size .tag
+
+/-- WASM_SYM_NO_STRIP and WASM_SEG_FLAG_RETAIN: what `used` asks to keep. -/
+def Link.retained (l : Link) : List Thing :=
+  (l.rows.filterMap fun r => do
+    let s ← l.symbol? r
+    if s.flags &&& 0x80 = 0 ∨ !l.defines r then none
+    match l.definition r.1 s with
+    | .ok (.thing t _) => some t
+    | _ => none) ++
+  l.listed.flatMap fun f => ((l.files[f]?.map (·.segments.toList)).getD []).zipIdx.filterMap
+    fun (s, i) => if s.flags &&& 4 ≠ 0 ∧ l.keeps f (.data i) then some (.data f i 0) else none
+
+/-- Objects from before table symbols call through table 0,
+and import it without a symbol. -/
+def Link.oldTable (l : Link) : Bool :=
+  l.files.any fun o => o.symbols.all (·.kind != .table) && o.module.imports.any fun i => isTable i.item
+
+def Link.gather (l : Link) (offers : List Offered) : Result Reached := do
+  let constructors ← l.constructorsOf
+  let direct := if l.options.gc then l.direct else l.listed
+  let mut r : Reached := {live := direct}
+  let mut work := direct.reverse.flatMap fun f => constructors.getD f []
+  unless l.callsConstructors do work := work ++ l.destructors.toList
+  for o in offers do
+    -- Wrappers of commands get their numbers later.
+    if let some c := l.exportClaim [] o.space o.what then
+      let (r', more) := r.claim c
+      r := r'
+      work := work ++ more.map fun | .command t => t | t => t
+  work := work ++ l.retained ++ if l.options.gc then [] else l.everything
+  if l.oldTable then work := work ++ [.made tableName]
+  let found ← l.reachFrom constructors r work
+  if l.wrapsCommands found.live ∧ !(l.running found.live).isEmpty then
+    l.reachFrom constructors found [.made "__wasm_call_ctors"]
+  else return found
+
+/-- Calls that do not agree with the type of the function they reach. -/
+def Link.mismatches (l : Link) : List String :=
+  (List.range l.files.size).flatMap fun f =>
+    let o := l.files[f]!
+    let called := o.code.foldl (fun s fixups => fixups.foldl (fun (s : Std.HashSet Nat) fx =>
+      match fx.target with
+      | .symbol i => if (field? fx.kind).any (·.2 = .func) then s.insert i else s
+      | _ => s) s) {}
+    (List.range o.symbols.size).filterMap fun i =>
+      if !called.contains i then none else
+      match l.referent f i, l.callee f i with
+      | .ok (.thing ..), .ok (.trap _) => some s!"function signature mismatch: {o.symbols[i]!.name}, called in {o.path}"
+      | _, _ => none
+
+end WasmLink.Meaning

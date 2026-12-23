@@ -1,0 +1,252 @@
+import CoreLinkLayout
+import WasmLinkReach
+import WasmLinkTablesTypes
+
+/-! Give a number to everything that the module needs: an index, a table
+entry or an address. The result is the `Image` that `Preserves` is about. -/
+namespace WasmLink.Meaning
+open CoreLink CoreLink.Layout
+
+def pageSize : Nat := 65536
+/-- The alignment of the stack, and of what follows data. -/
+def stackAlign : Nat := 16
+
+/-- A function that the module defines. -/
+inductive Source where
+  /-- A thing: an input function, the constructors or a wrapper. -/
+  | thing (t : Thing)
+  | trap (type : FuncType)
+  deriving Repr, Inhabited
+
+/-- Data segments that go together, one after another. -/
+structure Group where
+  name : String
+  start : Nat
+  stop : Nat
+  /-- File, segment and address. -/
+  parts : Array (Nat × Nat × Nat)
+  deriving Repr, Inhabited
+
+structure Plan where
+  link : Link
+  settings : Settings
+  image : Image := {}
+  offers : List Offered := []
+  /-- What the engine supplies, besides memory and the table. -/
+  imports : Array Thing := #[]
+  functions : Array Source := #[]
+  /-- The function in each table entry from the base on. -/
+  slots : Array Nat := #[]
+  globals : Array Thing := #[]
+  tables : Array Thing := #[]
+  tags : Array Thing := #[]
+  traps : Array FuncType := #[]
+  trapSlots : Array FuncType := #[]
+  /-- The number of the first trapping function, and the table entry of the first with an address. -/
+  firstTrap : Nat := 0
+  firstTrapSlot : Nat := 0
+  /-- Constant globals that hold addresses, by value. -/
+  constants : Array Nat := #[]
+  constantAt : Std.HashMap Nat Nat := {}
+  groups : Array Group := #[]
+  hasTable : Bool := false
+  memory : Limits := ⟨0, none, false, false, none⟩
+  deriving Inhabited
+
+/-! ## Memory -/
+
+/-- The name of the output segment for an input segment. -/
+def groupName (merge : Bool) (s : Segment) : String :=
+  if s.flags &&& 2 ≠ 0 then ".tdata" else if !merge then s.name else
+    ([".rodata", ".data", ".bss"].find? fun p => s.name.startsWith (p ++ ".")).getD s.name
+
+def isBss (name : String) : Bool := name == ".bss" || name.startsWith ".bss."
+
+/-- Read-only data stays together, and zeros go last, where the file can
+leave them out. -/
+def groupRank (name : String) : Nat :=
+  if name == ".tdata" then 0 else if name.startsWith ".rodata" then 1
+  else if name.startsWith ".data" then 2 else if isBss name then 4 else 3
+
+/-- Sort by a number, keeping the order of equals. -/
+def ranked (rank : α → Nat) (l : List α) : List α := l.mergeSort fun a b => rank a ≤ rank b
+
+/-- The live segments of each group. -/
+def Link.grouped (l : Link) (merge : Bool) (live : List (Nat × Nat)) : List (String × Array (Nat × Nat)) :=
+  let (names, members) := live.foldl (fun (names, members) (f, s) =>
+    let name := groupName merge (l.files[f]!.segments[s]!)
+    ((if members.contains name then names else name :: names), members.insert name ((members.getD name #[]).push (f, s))))
+    ([], (∅ : Std.HashMap String (Array (Nat × Nat))))
+  ranked (fun g => groupRank g.1) (names.reverse.map fun n => (n, members.getD n #[]))
+
+def Link.placeGroup (l : Link) (low : Nat) (name : String) (parts : Array (Nat × Nat)) : Group :=
+  let pieces := parts.toList.map fun (f, s) =>
+    ((l.files[f]!.module.data[s]!).bytes.size, 2^(l.files[f]!.segments[s]!).align)
+  -- Programs that walk a section start where its first segment does.
+  let start := alignUp low (pieces.foldl (fun a p => max a p.2) 1)
+  let spans := Layout.place start pieces
+  ⟨name, start, stop start spans, (parts.toList.zip spans).toArray.map fun ((f, s), (a, _)) => (f, s, a)⟩
+
+/-- Where data starts, by the options. -/
+def _root_.WasmLink.Settings.dataStart (s : Settings) : Result Nat := do
+  let stack := s.options.stackSize
+  require (stack%stackAlign == 0) "stack size must be 16-byte aligned"
+  if s.stackFirst then
+    let base := s.globalBase.getD (max stack stackAlign)
+    require (stack ≤ base) "--global-base cannot be less than stack size when --stack-first is used"
+    return base
+  else return s.globalBase.getD 1024
+
+def pages (what : String) (n : Nat) : Result Nat := do
+  require (n%pageSize == 0) s!"{what} must be aligned to the page size ({pageSize} bytes)"
+  require (n ≤ 2^32) s!"{what} too large, cannot be greater than {2^32}"
+  return n/pageSize
+
+/-- The size of memory, given the end of what has a fixed place in it. -/
+def _root_.WasmLink.Settings.memoryLimits (s : Settings) (used : Nat) : Result Limits := do
+  let _ ← pages "initial heap" s.initialHeap
+  let min ← match s.initialMemory with
+    | some n => do
+      let p ← pages "initial memory" n
+      require (used ≤ n) s!"initial memory too small, {used} bytes needed"
+      pure p
+    | none => do
+      let n := alignUp (used+s.initialHeap) pageSize
+      require (n ≤ 2^32) s!"memory too large, {n} bytes needed"
+      pure (n/pageSize)
+  let max ← match s.maxMemory with
+    | some n => do
+      let p ← pages "maximum memory" n
+      require (min ≤ p) s!"maximum memory too small, {min*pageSize} bytes needed"
+      pure (some p)
+    | none => pure (if s.growableMemory then none else some min)
+  return ⟨min, max, false, false, none⟩
+
+/-! ## The whole plan -/
+
+/-- The type index space that an import belongs to. -/
+def Shape.space : Shape → Space
+  | .func _ => .func | .table _ => .table | .memory _ => .memory | .global _ => .global | .tag _ => .tag
+
+def number (im : Std.HashMap Thing Nat) (first : Nat) (things : Array Thing) : Std.HashMap Thing Nat :=
+  things.toList.zipIdx.foldl (fun im (t, i) => im.insert t (first+i)) im
+
+/-- The address in a constant global, for a claim that one exists. -/
+def Image.pointed (im : Image) : Claim → Result Nat
+  | .pointer t offset => return (← must (im.at t) s!"{repr t} has no number")+offset
+  | .fixedPointer n => .ok n
+  | _ => .error "not a pointer"
+
+def Link.plan (l : Link) (s : Settings) : Result Plan := do
+  let offers ← l.offers? s.exportTable
+  let r ← l.gather offers
+  let rank : Std.HashMap Nat Nat := l.listed.zipIdx.foldl (fun m (f, i) => m.insert f i) {}
+  /- Things of one kind in the order of the files. -/
+  let sorted (index : Thing → Option (Nat × Nat)) : List Thing :=
+    let rows := (r.things.toList.filterMap fun t => (index t).map (t, ·)).toArray
+    (rows.toList.mergeSort fun (_, f, i) (_, g, j) =>
+      let (f, g) := (rank.getD f 0, rank.getD g 0)
+      f < g ∨ f = g ∧ i ≤ j).map (·.1)
+  /- Imports. -/
+  let outside (space : Space) := r.things.filter fun
+    | .outside _ _ shape => shape.space == space
+    | _ => false
+  require (outside .memory).isEmpty "a symbol cannot import memory"
+  let imports := #[Space.func, .table, .global, .tag].flatMap outside
+  let mut at_ := number {} 0 (outside .func)
+  at_ := number at_ 0 (outside .global)
+  at_ := number at_ 0 (outside .tag)
+  /- Functions. -/
+  let made (n : String) := r.things.filter (· == .made n)
+  let wraps := l.wrapsCommands r.live
+  let commands := if !wraps then #[] else offers.toArray.filterMap fun o =>
+    match l.exportClaim r.live o.space o.what with
+    | some (.thing (.command t) _) => some (Thing.command t)
+    | _ => none
+  let commands := commands.foldl (fun a t => if a.contains t then a else a.push t) #[]
+  let ctors := made "__wasm_call_ctors"
+  let inputs := (sorted fun | .func f i => some (f, i) | _ => none).toArray
+  let first := (outside .func).size
+  let firstTrap := first+ctors.size
+  at_ := number at_ first ctors
+  at_ := number at_ (firstTrap+r.traps.size) inputs
+  at_ := number at_ (firstTrap+r.traps.size+inputs.size) commands
+  let functions := ctors.map .thing ++ r.traps.map .trap ++ inputs.map .thing ++ commands.map .thing
+  /- Tables. The one for functions comes first, for code that takes that for granted. -/
+  let slots := r.things.filter fun | .slot _ => true | _ => false
+  let hasTable := !slots.isEmpty || !r.trapSlots.isEmpty || r.seen.contains (.made tableName) || s.importTable
+  let tables := (sorted fun | .table f i => some (f, i) | _ => none).toArray
+  let own := if s.importTable then 1 else 0
+  let table := if s.importTable then 0 else (outside .table).size
+  at_ := number at_ own (outside .table)
+  at_ := number at_ ((outside .table).size+hasTable.toNat) tables
+  at_ := number at_ table (made tableName)
+  at_ := number at_ s.tableBase slots
+  let firstTrapSlot := s.tableBase+slots.size
+  let entries ← slots.mapM fun
+    | .slot t => must at_[t]? s!"{repr t} has no number"
+    | _ => throw "not a table entry"
+  let entries := entries ++ r.trapSlots.map fun t => firstTrap+(r.traps.idxOf? t).getD 0
+  let tags := (sorted fun | .tag f i => some (f, i) | _ => none).toArray
+  at_ := number at_ (outside .tag).size tags
+  /- Data. -/
+  let live := (r.things.foldl (fun (seen, out) t => match t with
+    | .data f s _ => if seen.contains (f, s) then (seen, out) else (seen.insert (f, s), out.push (Thing.data f s 0))
+    | _ => (seen, out)) ((∅ : Std.HashSet (Nat × Nat)), #[])).2
+  let live := (live.toList.map fun | .data f s _ => (f, s) | _ => (0, 0)).mergeSort fun (f, i) (g, j) =>
+    let (f, g) := (rank.getD f 0, rank.getD g 0)
+    f < g ∨ f = g ∧ i ≤ j
+  let start ← s.dataStart
+  let mut low := start
+  let mut groups := #[]
+  let mut segments : Std.HashMap (Nat × Nat) Nat := {}
+  let mut threadBase := 0
+  for (name, parts) in l.grouped s.mergeSegments live do
+    let g := l.placeGroup low name parts
+    low := g.stop
+    groups := groups.push g
+    if name == ".tdata" then threadBase := g.start
+    for (f, i, a) in g.parts do segments := segments.insert (f, i) a
+  let dataEnd := low
+  for t in r.things do if let .data f i p := t then
+    at_ := at_.insert t ((segments.getD (f, i) 0)+p)
+  let after := alignUp dataEnd stackAlign
+  let top := if s.stackFirst then s.options.stackSize else after+s.options.stackSize
+  let heap := if s.stackFirst then after else top
+  let memory ← s.memoryLimits heap
+  /- Symbols of the linker's own that are addresses. -/
+  for t in r.things do if let .made name := t then
+    let address := match name with
+      | "__heap_base" => some heap
+      | "__heap_end" => some (memory.min*pageSize)
+      | "__data_end" => some dataEnd
+      | "__global_base" | "__dso_handle" => some start
+      | "__stack_low" => some (top-s.options.stackSize)
+      | "__stack_high" => some top
+      | "__wasm_first_page_end" => some pageSize
+      | "__rodata_start" => some (((groups.find? fun g => groupRank g.name == 1).map (·.start)).getD start)
+      | "__rodata_end" => some (((groups.toList.reverse.find? fun g => groupRank g.name == 1).map (·.stop)).getD start)
+      | _ => (bounds? name).map fun x => match groups.find? (·.name == x) with
+        | some g => if name.startsWith "__start_" then g.start else g.stop
+        | none => dataEnd
+    if let some a := address then at_ := at_.insert t a
+  /- Globals. -/
+  let globals := (r.things.filter fun | .made n => madeGlobals.contains n | _ => false) ++
+    (sorted fun | .global f i => some (f, i) | _ => none).toArray
+  at_ := number at_ (outside .global).size globals
+  let image : Image := {
+    place := at_, live := r.live, table := if hasTable then table else 0, tableBase := s.tableBase, threadBase,
+    stackTop := some top }
+  let mut constants := #[]
+  let mut constantAt : Std.HashMap Nat Nat := {}
+  let exported := offers.filterMap fun o => l.exportClaim r.live o.space o.what
+  for c in r.pointers.toList ++ exported.filter fun | .pointer .. | .fixedPointer _ => true | _ => false do
+    let a ← image.pointed c
+    if !constantAt.contains a then
+      constantAt := constantAt.insert a ((outside .global).size+globals.size+constants.size)
+      constants := constants.push a
+  return {
+    link := l, settings := s, image, offers, imports, functions, slots := entries, globals, tables, tags
+    traps := r.traps, trapSlots := r.trapSlots, firstTrap, firstTrapSlot, constants, constantAt, groups, hasTable, memory }
+
+end WasmLink.Meaning

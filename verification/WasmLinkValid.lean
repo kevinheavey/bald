@@ -178,12 +178,12 @@ def checkHandlers (C : Context) (known : List Nat) : Handlers → List ValType �
 end
 
 /-- Check every item, and name the first bad one. -/
-def each (what : String) (f : α → Result Unit) : List α → (from_ : Nat := 0) → Result Unit
+def every (what : String) (f : α → Result Unit) : List α → (from_ : Nat := 0) → Result Unit
   | [], _ => .ok ()
   | x::xs, i =>
     match f x with
     | .error e => .error s!"{what} {i}: {e}"
-    | .ok () => each what f xs (i+1)
+    | .ok () => every what f xs (i+1)
 
 def checkConst (C : Context) (globals : Nat) (e : Expr) (t : ValType) : Result Unit := do
   let code ← decodeExpr e
@@ -205,7 +205,7 @@ def checkGlobal (C : Context) (p : Global × Nat) : Result Unit := do
 
 def checkElement (C : Context) (e : Element) : Result Unit := do
   require (e.type.isRef && e.type.within C.types.size) "wrong type"
-  each "entry" (checkConst C C.globals.size · e.type) e.items.toList
+  every "entry" (checkConst C C.globals.size · e.type) e.items.toList
   match e.placement with
   | .active i offset =>
     match C.tables[i]? with
@@ -235,18 +235,18 @@ def distinct : List String → Std.HashSet String → Bool
 
 def validate (m : Module) (counted : Bool) : Result Unit := do
   let C := m.context counted
-  each "name" (fun n => require (utf8 (letters n)) "not UTF-8") m.names
-  each "type" (fun p => require (p.1.within (p.2+1)) "refers to a later type") m.types.toList.zipIdx
-  each "import" (fun i => require (i.item.valid C) "wrong type") m.imports.toList
-  each "table" (fun t => require (t.valid C && t.element.hasDefault) "wrong type") m.tables.toList
-  each "memory" (fun l => require l.memoryValid "wrong limits") m.memories.toList
-  each "tag" (fun t => require (tagValid C t) "wrong type") m.tags.toList
-  each "global" (checkGlobal C) (m.globals.toList.zipIdx (C.globals.size-m.globals.size))
-  each "export" (fun e => require (e.valid C) "unknown index") m.exports.toList
+  every "name" (fun n => require (utf8 (letters n)) "not UTF-8") m.names
+  every "type" (fun p => require (p.1.within (p.2+1)) "refers to a later type") m.types.toList.zipIdx
+  every "import" (fun i => require (i.item.valid C) "wrong type") m.imports.toList
+  every "table" (fun t => require (t.valid C && t.element.hasDefault) "wrong type") m.tables.toList
+  every "memory" (fun l => require l.memoryValid "wrong limits") m.memories.toList
+  every "tag" (fun t => require (tagValid C t) "wrong type") m.tags.toList
+  every "global" (checkGlobal C) (m.globals.toList.zipIdx (C.globals.size-m.globals.size))
+  every "export" (fun e => require (e.valid C) "unknown index") m.exports.toList
   require (distinct (m.exports.toList.map (·.name)) {}) "two exports have one name"
   checkStart C m.start
-  each "element segment" (checkElement C) m.elements.toList
-  each "data segment" (checkData C) m.data.toList
-  each "function" (checkFunction C) m.functions.toList
+  every "element segment" (checkElement C) m.elements.toList
+  every "data segment" (checkData C) m.data.toList
+  every "function" (checkFunction C) m.functions.toList
 
 end WasmLink

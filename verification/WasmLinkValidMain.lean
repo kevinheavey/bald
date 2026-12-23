@@ -1,24 +1,9 @@
-import WasmLinkTables
-import WasmLinkValidProofs
+import WasmLinkValidFile
 
 /-! `WasmLinkValidMain FILE...` prints a line for each file: `valid`, or
 `invalid` or `unsupported` and the reason. `--batch FILE` does the same for
 many modules in one file, each after its size in four bytes. -/
 open CoreLink WasmLink
-
-/-- Whether a module has a data count section. `decode` drops that fact. -/
-def counted (b : ByteArray) : Result Bool := do
-  let parts ← Tables.frames.get (b.extract Tables.header.size b.size)
-  return parts.any (·.1 == 12)
-
-/-- A verdict on one file. -/
-def checkFile (b : ByteArray) : Result Unit := do
-  validate (← Tables.decode b) (← counted b)
-
-/-- An accepted file holds a valid module. -/
-theorem checkFile_exact : checkFile b = .ok () ↔
-    ∃ m, Tables.decode b = .ok m ∧ ∃ c, counted b = .ok c ∧ Valid m c := by
-  simp only [checkFile,bind_ok,validate_exact]
 
 def verdict (b : ByteArray) : String :=
   match checkFile b with
