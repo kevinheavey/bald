@@ -293,7 +293,10 @@ fn scan_record<R: Row, S: Sink>(
     cies: &mut Personalities,
     sink: &mut S,
 ) -> usize {
-    let from = first_from(rows, cursor, record.offset());
+    // An FDE's first field to relocate is its function's address. SH's
+    // `as --relax` puts alignment markers in front of it.
+    let fields = if record.is_fde() { record.id_offset() + 4 } else { record.offset() };
+    let from = first_from(rows, cursor, fields);
     let to = first_from(rows, from, record.end());
     if record.is_cie() {
         scan_cie(obj, rows, from, to, record.offset(), cies, sink);

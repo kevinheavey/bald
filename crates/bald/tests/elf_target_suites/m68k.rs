@@ -1,4 +1,4 @@
-//! Debian ships no m68k `g++`, so C++ is not linked here.
+//! C programs; `libstdcxx_programs` links C++.
 
 use bald_test_support_base::cross::{Cross, Ld};
 

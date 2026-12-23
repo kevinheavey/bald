@@ -14696,6 +14696,7 @@ dependencies = [
  "bald-elf-abi",
  "bald-elf-byteorder",
  "bald-elf-reloc-names",
+ "bald-elf-sh4",
  "bald-elf-types",
  "bald-error",
  "bald-error-core",

@@ -2129,7 +2129,6 @@ word width, as in mold; `R_LARCH_64` in allocated sections is refused and
   them).
 - **Not supported**: IFUNC, FDPIC objects, absolute `.eh_frame` pointers in
   PIC output.
-- C++ is untested (no SH `g++` available).
 
 ## ppc64le ELF
 

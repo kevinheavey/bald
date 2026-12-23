@@ -275,6 +275,11 @@ impl<const BE: bool, const REPLAY: bool, const EXTENDED: bool> Render
                 self.last_kind = (rtype, eh_reloc_kind::<EXTENDED>(layout.arch, rtype, layout.lld));
             }
             let Some(kind) = self.last_kind.1 else {
+                // `as --relax` marks alignment and labels here too (C++ from
+                // `sh4-linux-gnu-gcc -mrelax`); a marker holds no value.
+                if matches!(layout.arch, Arch::Sh4 | Arch::Sh4Be) && bald_elf_sh4::relaxation_marker(rtype) {
+                    continue;
+                }
                 // The caller renders this record again, from its input, and all after it.
                 if !EXTENDED
                     && layout.arch == Arch::X86_64
