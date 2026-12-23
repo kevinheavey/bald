@@ -655,7 +655,9 @@ fn finish_parse<'arg>(
         bail!("option {option} is not supported by bald: {why}");
     }
     let warn = |warning: &str| diagnostics.warn(format_args!("{warning}"));
-    bald_args_pe_compat::mingw_guard(&mut state.pe, warn);
+    bald_args_pe_compat::mingw_guard(&mut state.pe, |warning| {
+        diagnostics.mingw_driver_warning(format_args!("{warning}"));
+    });
     let bp = &state.optimization.args.balanced_order;
     if (bp.startup || bp.startup_compression) && bp.traces.is_none() {
         bail!("startup section ordering requires --irpgo-profile");

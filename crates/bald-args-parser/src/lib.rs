@@ -564,7 +564,7 @@ pub fn parse_options<'arg>(
         let stripped = state.common.args.strip_all || state.common.args.strip_debug;
         state.pe.build_id = mingw_build_id.finish(!stripped || state.pe.pdb.is_some(), diagnostics);
         if let Some(spelling) = mingw_rpath {
-            diagnostics.warn(format_args!("parameter {spelling} has no effect on PE/COFF targets"));
+            diagnostics.mingw_driver_warning(format_args!("parameter {spelling} has no effect on PE/COFF targets"));
         }
     }
     if state.common.args.fatal_warnings && (lld || driver == Driver::Coff) {
