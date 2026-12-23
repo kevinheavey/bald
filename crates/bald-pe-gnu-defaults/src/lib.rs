@@ -1,9 +1,48 @@
-//! GNU ld's PE header defaults for a GNU-style (MinGW) link on x86.
+//! GNU ld's PE header defaults for a GNU-style (MinGW) link on x86, and the
+//! compressed DWARF it reads.
 
+use anyhow::{Context as _, Result};
 use bald_args_pe::PeArgs;
 use bald_args_pe::explicit::{
     IMAGE_MAJOR, IMAGE_MINOR, OS_MAJOR, OS_MINOR, STACK_RESERVE, SUBSYSTEM_MAJOR, SUBSYSTEM_MINOR,
 };
+
+/// Read the `.zdebug_*` sections gas and objcopy compress as the `.debug_*`
+/// ones they hold, which relocations and other objects' sections apply to.
+pub fn expand_dwarf<'link>(
+    objects: &mut [bald_coff::CoffObject<'link>],
+    storage: &'link bald_input_storage::LinkStorage,
+) -> Result<()> {
+    for object in objects {
+        let (mut data, mut expanded) = (Vec::new(), Vec::new());
+        for (index, section) in object.sections.iter().enumerate() {
+            if section.characteristics & bald_coff_types::IMAGE_SCN_MEM_DISCARDABLE == 0 {
+                continue;
+            }
+            let Some(name) = object.section_name_at(index).strip_prefix(b".zdebug_") else { continue };
+            let compressed = object.section_data(section).strip_prefix(b"ZLIB").and_then(|raw| raw.split_first_chunk());
+            let Some((&size, stream)) = compressed else { continue };
+            let failed = || format!("{}: cannot decompress section {index}", object.name);
+            let contents =
+                bald_input_decompress::inflate(bald_elf_types::ELFCOMPRESS_ZLIB, u64::from_be_bytes(size), stream)
+                    .with_context(failed)?;
+            if data.is_empty() {
+                data.extend_from_slice(object.data);
+            }
+            let start = data.len();
+            data.extend_from_slice(b".debug_");
+            data.extend_from_slice(name);
+            let at = data.len();
+            data.extend_from_slice(&contents);
+            let contents = u32::try_from(at).with_context(failed)?..u32::try_from(data.len()).with_context(failed)?;
+            expanded.push((index, start..at, contents));
+        }
+        if !expanded.is_empty() {
+            object.replace_dwarf(storage.retain(data), expanded);
+        }
+    }
+    Ok(())
+}
 
 /// The header settings the link starts from, before a `.def` file's.
 pub struct Header {

@@ -125,6 +125,9 @@ pub fn finish<'link>(
         None if ld_lld && dll => bald_pe_write_plan::SUBSYSTEM_GUI,
         None => SUBSYSTEM_CONSOLE,
     };
+    if !lld {
+        bald_pe_gnu_defaults::expand_dwarf(&mut objects, input_context.storage())?;
+    }
     // GNU ld keeps DWARF unless stripping; lld-link with /DEBUG.
     let keep_dwarf = if pe_args.lld_link { pe_args.debug_dwarf } else { !common.strip_debug && !common.strip_all };
     // A patch refuses a changed object whose DWARF the image keeps. `strip`

@@ -18288,9 +18288,13 @@ dependencies = [
 name = "bald-pe-gnu-defaults"
 version = "23.0.0"
 dependencies = [
+ "anyhow",
  "bald-args-pe",
  "bald-coff",
  "bald-coff-types",
+ "bald-elf-types",
+ "bald-input-decompress",
+ "bald-input-storage",
 ]
 
 [[package]]
