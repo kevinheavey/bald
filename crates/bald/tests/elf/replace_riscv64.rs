@@ -715,3 +715,30 @@ fn a_member_a_patch_adds_to_still_loads_what_it_exports() {
     let exported = readelf_stdout(&["--dyn-syms", "-W"], &t.path("out"));
     assert!(!exported.lines().any(|line| line.ends_with(" x") && !line.contains(" UND ")), "{exported}");
 }
+
+/// GCC reads the C library's stack guard directly in a fixed executable,
+/// which holds a copy of it then: an edit leaves that be.
+#[test]
+fn a64_objects_that_read_a_librarys_variable_directly_are_re_placed() {
+    skip_unless!(A64.cross());
+    let t = TestDir::new();
+    let flags = ["-O1", "-fno-pic", "-fstack-protector-all"];
+    let source = |name: &str, extra: &str| {
+        format!(
+            "extern char **environ;\nvoid sink(char *);\nint {name}(int x) {{\n  char b[40]; b[x % 40] = (char)x;\n\
+             \x20 sink(b); {extra} return b[3] + x + (environ != 0);\n}}\n"
+        )
+    };
+    let main = "extern int printf(const char *, ...);\nvoid sink(char *p) { p[3] = 1; }\nint a(int), b(int);\n\
+                int main(void) { printf(\"%d\\n\", a(1) + b(2)); return 0; }\n";
+    let inputs = [
+        A64.compile(&t, "main.c", main, &flags),
+        A64.compile(&t, "a.c", &source("a", ""), &flags),
+        A64.compile(&t, "b.c", &source("b", ""), &flags),
+    ];
+    A64.link(&t, false, "out", &["-no-pie"], &inputs);
+    for extra in ["x = x * 3 + 1; x ^= x >> 3;", "x = x * 5 + 1; x ^= x >> 2; sink(b + 1); x += b[2];"] {
+        A64.compile(&t, "b.c", &source("b", extra), &flags);
+        A64.relink(&t, false, &["-no-pie"], &inputs);
+    }
+}
