@@ -43,7 +43,8 @@ python3 scripts/check-format.py >"$format_log" 2>&1 &
 format=$!
 
 for check in check-crate-size check-wildcard-imports check-path-attributes check-include-macros \
-    check-env-reads check-pub-use check-rayon-in-once check-publish-deps check-git-size; do
+    check-env-reads check-pub-use check-rayon-in-once check-publish-deps check-git-size \
+    check-lockfiles; do
     echo "check-before-commit: $check"
     python3 "scripts/$check.py" || fail "$check"
 done

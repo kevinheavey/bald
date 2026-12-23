@@ -3329,6 +3329,7 @@ dependencies = [
  "bald-layout-script-types",
  "bald-par",
  "bald-performance-policy",
+ "bald-ppc64-tocs",
  "bald-reloc-recovery-records",
  "bald-script-class-spill-types",
  "bald-sframe",
@@ -4510,6 +4511,16 @@ dependencies = [
  "bald-macos-perflevels",
  "bald-par",
  "nix",
+]
+
+[[package]]
+name = "bald-ppc64-tocs"
+version = "1.0.0"
+dependencies = [
+ "bald-got-key",
+ "bald-got-types",
+ "bald-input-types",
+ "rustc-hash",
 ]
 
 [[package]]
