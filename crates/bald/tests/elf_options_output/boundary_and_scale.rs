@@ -405,3 +405,37 @@ fn a_large_object_reports_its_first_bad_relocation_every_time() {
         assert!(!output.status.success() && error.contains("against `g0`"), "run {run}: {error}");
     }
 }
+
+/// Bald refused strings and constants merged into a section with 4 GiB of
+/// other contents ("merged output section .rodata is larger than 4 GiB"),
+/// which GNU ld and LLD link, as in a program that embeds a large model.
+#[test]
+fn strings_merge_into_a_section_larger_than_4_gib() {
+    skip_unless!(available("llvm-mc"), "skipping: llvm-mc is missing");
+    let dir = scratch("huge-rodata");
+    let object = assemble(
+        &dir,
+        "x86_64-linux-gnu",
+        "a",
+        ".text\n.globl _start\n_start: ret\n\
+         .section .rodata.big,\"a\",@nobits\n.globl big\nbig: .skip 0x100000100\n\
+         .section .rodata.str1.1,\"aMS\",@progbits,1\n.globl text\ntext: .string \"hello\"\n\
+         .section .rodata.cst8,\"aM\",@progbits,8\n.globl number\nnumber: .quad 1\n\
+         .section .data.x,\"aw\"\n.globl after\nafter: .quad text, number\n",
+    );
+    let address = |map: &str, symbol: &str| {
+        let line = map.lines().find(|line| line.split_whitespace().last() == Some(symbol)).expect(symbol);
+        u64::from_str_radix(line.split_whitespace().next().unwrap().trim_start_matches("0x"), 16).unwrap()
+    };
+    for personality in ["ld.bfd", "ld.lld"] {
+        // The image itself would have 4 GiB of zeros.
+        let out = uncached_in(bald_as(&dir, personality), &dir)
+            .arg(&object)
+            .args(["-o", "/dev/null", "-Map=map"])
+            .output()
+            .unwrap();
+        ok(&out, &format!("bald as {personality} (4 GiB of .rodata)"));
+        let map = std::fs::read_to_string(dir.join("map")).unwrap();
+        assert!(address(&map, "after") > address(&map, "big") + 0x100000100, "{personality}: {map}");
+    }
+}
