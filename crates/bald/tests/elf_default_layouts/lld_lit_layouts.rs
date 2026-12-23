@@ -91,6 +91,8 @@ fn partial_script_groups_share_their_replayed_output_storage() {
     let script = t.write("combine.lds", "SECTIONS { .text : { *(.text .text.*) } }");
     // lld merges the group members into the scripted `.text`; GNU ld (and
     // bald in its default GNU mode) keeps each as its own grouped section.
+    // lld lists the merged `.text` in both groups, so a link that has either
+    // discards all of it. Bald's is in none.
     let bald_lld = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &bald_lld).unwrap();
     let gnu = t.path("gnu.o");
@@ -100,7 +102,7 @@ fn partial_script_groups_share_their_replayed_output_storage() {
         assert!(sections.lines().any(|line| line.contains(name) && line.contains("AXG")), "{sections}");
     }
     let mut reference = None;
-    for linker in [reference_lld_path(Flavor::LdLld), bald_lld] {
+    for (linker, group_count, flags) in [(reference_lld_path(Flavor::LdLld), 2, "AXG"), (bald_lld, 0, "AX")] {
         let image = t.path("partial.o");
         link(&linker, &image, &[&object, &object], &["-r", "-T", script.to_str().unwrap()]);
         let sections = readelf_stdout(&["-SW"], &image);
@@ -109,7 +111,8 @@ fn partial_script_groups_share_their_replayed_output_storage() {
             .filter_map(|line| {
                 let fields: Vec<_> = line.split_whitespace().collect();
                 let i = fields.iter().position(|s| *s == ".text")?;
-                Some((fields[i + 4].to_string(), fields[i + 6].to_string()))
+                assert_eq!(fields[i + 6], flags, "{sections}");
+                Some(fields[i + 4].to_string())
             })
             .collect();
         text.sort();
@@ -120,7 +123,7 @@ fn partial_script_groups_share_their_replayed_output_storage() {
             reference = Some(text);
         }
         let groups = readelf_stdout(&["-g"], &image);
-        assert_eq!(groups.matches("contains 1 sections").count(), 2, "{groups}");
+        assert_eq!(groups.matches("contains 1 sections").count(), group_count, "{groups}");
         link(&linker, &t.path("again.o"), &[&image, &object], &["-r"]);
     }
 }

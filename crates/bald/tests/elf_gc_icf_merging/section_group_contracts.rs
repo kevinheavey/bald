@@ -68,15 +68,18 @@ fn partial_links_preserve_section_symbol_signatures() {
 
 /// A `-r` script that gathers `.text.*` into `.text`: GNU ld leaves a COMDAT
 /// member unclaimed, its own grouped section, so a later link that already
-/// has the group drops only it; ld.lld merges it, and `.text` joins the group.
+/// has the group drops only it. LLD mode merges it, as ld.lld does, but leaves
+/// `.text` out of the group: ld.lld's joins it, and that later link drops
+/// `main`.
 #[test]
 fn scripted_partial_links_keep_comdat_members_apart_as_gnu_ld_does() {
     let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "main.s",
-        ".text\n.globl main\nmain: call inl\n\
+        ".text\n.globl main\nmain: call inl\n xor %eax,%eax\n ret\n\
          .section .text.inl,\"axG\",@progbits,inl,comdat\n.weak inl\ninl: ret\n",
     );
+    let first = t.obj("first.s", ".section .text.inl,\"axG\",@progbits,inl,comdat\n.weak inl\ninl: ret\n", &[]);
     let script = t.write("r.ld", "SECTIONS { .text : { *(.text .text.*) } }\n");
     let lld = bald_as(t.dir.path(), "ld.lld");
     for (linker, kept) in [(bald_bfd_executable(), true), (lld, false), ("ld".into(), true)] {
@@ -100,9 +103,16 @@ fn scripted_partial_links_keep_comdat_members_apart_as_gnu_ld_does() {
             assert_eq!(flags(".text.inl").as_deref(), Some("AXG"), "{linker:?}: {sections}");
             assert!(groups.contains(".text.inl"), "{linker:?}: {groups}");
         } else {
-            assert_eq!(flags(".text").as_deref(), Some("AXG"), "{linker:?}: {sections}");
+            assert_eq!(flags(".text").as_deref(), Some("AX"), "{linker:?}: {sections}");
             assert_eq!(flags(".text.inl"), None, "{linker:?}: {sections}");
         }
+        let exe = t.path("exe");
+        uncached(bald_bfd_executable())
+            .args(["-e", "main"])
+            .args([&first, &partial])
+            .output_file(&exe)
+            .checked_as("link after another copy of the group");
+        assert!(readelf_stdout(&["-sW"], &exe).contains(" main\n"), "{linker:?}");
     }
 }
 
