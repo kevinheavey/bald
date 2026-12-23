@@ -21,6 +21,7 @@ bald-macho-types.workspace = true
 bald-macho-atoms.workspace = true
 bald-macho-core.workspace = true
 bald-macho-debug.workspace = true
+bald-macho-dylib-interface.workspace = true
 bald-macho-ids.workspace = true
 bald-macho-input.workspace = true
 bald-macho-names.workspace = true

@@ -26,7 +26,17 @@ what the program prints. Other links must match byte for byte.
 
 About a quarter of the links are patches. The runs left out `--no-incremental`,
 `-export_dynamic`, order files and changes of the compiler's flags, which make
-every link full. So does relinking a program after its dylib changed.
+every link full.
+
+## Dylibs that change
+
+A program holds nothing of a dylib's code or data. When a dylib named on the
+command line changes, the relink compares what a link reads of it: its exports
+and their kinds, its header flags, and every load command that does not just say
+where its own contents lie (`bald-macho-dylib-interface`). If those are equal, the
+dylib is no change to the program. If not, the program links in full.
+
+Text stubs and universal files are not compared: a change of one links in full.
 
 ## Edits that still link in full
 

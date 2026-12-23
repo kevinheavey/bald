@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-dylib-interface.workspace = true
 bald-id.workspace = true
 bald-macho-driver-ld64.workspace = true
 bald-par.workspace = true

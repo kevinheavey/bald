@@ -12195,6 +12195,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-macho-dylib-interface"
+version = "1.0.0"
+dependencies = [
+ "bald-binary-read",
+ "bald-input-fingerprint",
+ "bald-macho-dylib",
+ "bald-macho-read",
+ "bald-macho-types",
+]
+
+[[package]]
 name = "bald-macho-dylib-merge"
 version = "6.0.0"
 dependencies = [
@@ -12591,6 +12602,7 @@ dependencies = [
  "bald-input-fingerprint",
  "bald-input-load",
  "bald-macho-driver-ld64",
+ "bald-macho-dylib-interface",
  "bald-macho-incr-retention",
  "bald-macho-incr-state",
  "bald-macho-input",
@@ -13575,6 +13587,7 @@ dependencies = [
  "bald-input-fingerprint",
  "bald-input-load",
  "bald-macho-debug",
+ "bald-macho-dylib-interface",
  "bald-macho-input",
  "bald-macho-patch-pages",
  "bald-macho-patch-saved",
@@ -13610,6 +13623,7 @@ dependencies = [
  "bald-macho-atoms",
  "bald-macho-core",
  "bald-macho-debug",
+ "bald-macho-dylib-interface",
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-names",

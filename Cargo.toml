@@ -792,6 +792,7 @@ bald-macho-stub-prepare = { path = "crates/bald-macho-stub-prepare", version = "
 bald-macho-dylib-merge = { path = "crates/bald-macho-dylib-merge", version = "6.0.0" }
 bald-macho-dylib-plan = { path = "crates/bald-macho-dylib-plan", version = "7.0.0" }
 bald-macho-dylib-retain = { path = "crates/bald-macho-dylib-retain", version = "6.0.0" }
+bald-macho-dylib-interface = { path = "crates/bald-macho-dylib-interface", version = "1.0.0" }
 bald-macho-dylib-search = { path = "crates/bald-macho-dylib-search", version = "6.0.0" }
 bald-macho-dylib-stamp = { path = "crates/bald-macho-dylib-stamp", version = "11.0.0" }
 bald-macho-eh-prune = { path = "crates/bald-macho-eh-prune", version = "9.0.0" }

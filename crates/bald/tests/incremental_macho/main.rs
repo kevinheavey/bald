@@ -7,6 +7,7 @@ mod codegen_units;
 mod data_growth;
 mod data_in_code;
 mod dead_code_patches;
+mod dylib_changes;
 mod export_list_patches;
 mod image_uuid_policy;
 mod init_offsets_patches;
