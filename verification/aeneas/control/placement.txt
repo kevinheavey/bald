@@ -2,7 +2,6 @@ layout-user-placement +physical bald_layout_user_placement::apply_physical_image
 layout-user-placement +segment bald_layout_user_placement::next_segment_start
 layout-user-placement pads bald_layout_user_placement::pads_between
 layout-script-segments +declared bald_layout_script_segments::declared_offset
-layout-script-segments +member lld::member_offset
 layout-script-segments +advance LoadExtent<*>}::advance
 layout-script-segments extent LoadExtent<*>}::of
 layout-script-output +skew bald_layout_script_output::congruent
@@ -11,5 +10,6 @@ script-operators +alignment bald_script_operators::alignment
 script-operators +eval bald_script_operators::eval
 layout-script-pass ?assign bald_layout_script_pass::assign
 layout-script-pass +same assign::{impl * for *::{closure*}<*>}::call_once @previous.segment_count
+layout-script-phdr-members +member bald_layout_script_phdr_members::member_offset
 layout-script-phdr-members ?covers reserve::Reserve}::covers
 layout-script-phdr-members ?next reserve::Reserve}::next
