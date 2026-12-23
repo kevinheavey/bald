@@ -176,6 +176,56 @@ shows that the statement can be satisfied. `audited` proves that a file which
 passes `--audit` realizes its request, given that order, so the tests against
 other linkers check the same property on each input.
 
+### The stages of Bald
+
+[BaldStages.lean](../verification/aeneas/BaldStages.lean) splits `Equivalent`
+into one claim for each stage of a static x86-64 link. `Stages` has a function for
+each stage and `Stages.link` runs them in order. [join](../verification/aeneas/BaldJoin.lean)
+proves that the link is `Equivalent` if every claim holds. Streams
+[79 to 90](lean-linker-roadmap.md#stages-of-a-fresh-link) prove the claims. It is
+not proved yet that the driver runs these functions, which is part of stream 10.
+
+| Stream | Claim | What it says |
+| --- | --- | --- |
+| 79 | `ParseClaim` | `Reads`: both parsers see the same sections, symbols, names and relocations |
+| 80 | `ExtractClaim` | `SameFiles`: both load the same objects |
+| 81 | `BindClaim` | `Bound`: each name has the same definition and the same COMDAT groups lose. Two definitions of a name are refused |
+| 82 | `LiveClaim` | `Live`: Bald keeps what the reference keeps |
+| 83 | `ArrangeClaim.whole` | `Arranged`: each part has room of its own in an output section, in the right order |
+| 84 | `ArrangeClaim.entries` | `Merged`: each entry of a divided section has its bytes in a pool |
+| 85 | `AssignClaim` | `Addressed`: segments that a loader accepts, and symbols at their definitions |
+| 86 | `ScanClaim` | `Scanned`: each live field has a target. A missing definition is refused |
+| 87 | `ApplyClaim` | `Applied`: each field has its final value |
+| 88 | `UnwindClaim` | `Unwound`: the index leads from each function to its record |
+| 89 | `HeaderClaim` | `Headed`: the headers describe the layout, and the last stage only `Extends` it |
+| 90 | `ArgumentsClaim` | `Arguments`: the same files and options |
+
+Most claims have a `sound` half and a `complete` half, which says that the stage succeeds if
+the reference links the command. 83 and 84 share the function `arrange`, so they share `complete`.
+
+* The elements are the translated Rust types of the catalog entry
+  `output-apply-types`. To add a proof, let its entry `use` that one,
+  so that both speak about the same types. `Resolution` and `SectionLayout` do not
+  translate, so `Binding` and `Sections` hold only the fields that a claim mentions.
+* Rust passes on more than these records, for example the write plan for merged strings. A stage
+  can compute the rest again from the inputs, so each claim also assumes that its inputs are
+  the results of the earlier stages.
+* The reference chooses names such as `_end` several times, with different
+  options. Claims 81 and 82 hold for every choice in `Offers`.
+* The writers fill separate zones of one buffer. A claim about contents holds for
+  every later buffer with the same bytes in the zone, so 87 to 89 do not depend on each other.
+* `Plan` names the choices of a layout: joined permissions, stored zeros,
+  entries and shared bytes. Bald does not compute it. The proofs of 83 and 84 have to find it.
+
+The claims were compared with the Rust code by hand and are not tested on links. Some first
+versions were wrong, and the same cases can come up in the proofs:
+
+* The parser of neither program requires locals to come first. The reference checks it later.
+* The reference defines `__start_x` as zero if no section `x` is live, while Bald leaves the
+  name undefined or gives it an address. Claims about values are only about names that live fields use.
+* Bald reserves GOT entries that no field of the reference uses.
+* Every writer can write behind the loaded part, for example debug information.
+
 ## Static links and audits
 
 With Lean 4.36.0, Python 3.11+, GNU binutils and GCC on Linux x86-64,

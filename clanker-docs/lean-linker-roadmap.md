@@ -79,7 +79,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [8](#stream-8-other-64-bit-architectures) | TLS, PIE and dynamic output beyond x86-64 | Finished |
 | [9](#stream-9-32-bit-and-big-endian-targets) | Bald's remaining ELF targets | Now |
 | **Prove equivalence** | | |
-| [10](#stream-10-rust-equivalence) | Fresh Bald links match the reference | After 78, joining 79 to 90 |
+| [10](#stream-10-rust-equivalence) | Fresh Bald links match the reference | The driver now, the rest after 79 to 90 |
 | [11](#stream-11-incremental-equivalence) | Incremental Bald links match the reference | After 10, joining 91 to 95 |
 | [75 to 95](#streams-75-to-95-prove-an-elf-link) | The parts of 10 and 11 | See [the order](#streams-75-to-95-prove-an-elf-link) |
 | **Other formats** | | |
@@ -234,13 +234,13 @@ reference, using [translated Rust](link-reference.md#from-translated-rust-to-loa
 reference's bytes for every initialized section. The proof covers binding,
 symbol values and sizes under stated assumptions. Lean still supplies
 the traversal, some input decoding and the glue between crates.
+Bald's stages [together imply](link-reference.md#the-stages-of-bald) `Equivalent`, if each meets its claim.
 
 **Next**
-- Join the theorems of [streams 79 to 90](#streams-75-to-95-prove-an-elf-link)
-  into [Equivalent](link-reference.md#equivalence-with-bald), which runs from
-  the arguments and input files to the output file. Begin when stream 78 has
-  stated the stages: assume every stage, prove the join, then replace each
-  assumption as its stream lands.
+- Fill in `Stages` with the translated functions as [streams 79 to 90](#streams-75-to-95-prove-an-elf-link)
+  land, and prove `Correct` from their theorems. The join then gives
+  [Equivalent](link-reference.md#equivalence-with-bald), which runs from
+  the arguments and input files to the output file.
 - Prove that Bald's driver runs those stages in that order on each route,
   including the two-stage and pipelined ones.
 - Add each remaining assumption to the list below, with the reason for it.
@@ -755,12 +755,12 @@ These split [stream 10](#stream-10-rust-equivalence) and
 the default layout. The [rules for proving Bald's Rust](#streams-48-to-56-prove-balds-rust)
 apply, with `CoreLink*` and `LinkReference*` as the reference.
 
-**Order.** Start 75, 76, 78, 85, 87, 88 and 90 now. Start the other fresh link streams when 78
-has stated their stage. Start 91 to 95 after that. A stream that waits for
-75 or 76 can prove its other functions first.
+**Order.** Start 75, 76 and 79 to 90 now, then 91 to 95. A stream that waits for 75 or 76 can
+prove its other functions first.
 
-- **Prove the stage statement.** Stream 78 owns them. If one is wrong or cannot be
-  proved, agree on a change with 78 instead of proving something nearby.
+- **Prove the stage statement.** [They are listed here](link-reference.md#the-stages-of-bald). If one
+  is wrong or cannot be proved, change it and repair the [join](../verification/aeneas/BaldJoin.lean)
+  in the same commit instead of proving something nearby.
 - **Try the entry point first**, and the largest functions below it:
   `scripts/check-crates-aeneas.py --try ~/aeneas gc-closure crate::drain_pre`
   lists what Aeneas rejects. `--include` adds bodies from other crates.
@@ -798,7 +798,7 @@ diagnosed.
 | 75 Closures in Aeneas | Translate closures that keep or receive borrows | The first two rows above, in the [fork](aeneas.md)'s `lean-fixes` branch. Owns the pin: others send it their changes to the fork | `drain_pre::go` apart from its recursion, `group` and `record_and_dedup` have no error from those rows |
 | 76 Other gaps in Aeneas | The remaining rows, and memory use | Each as a small Rust test in the fork, then the fix. For function pointers, recursion and `dyn`, first see whether a rewrite of the few uses in Bald is simpler | Every row is fixed or has a recommended rewrite |
 | 77 Parallel code | Parallel work gives the sequential result | **Finished.** [A model of `bald-par`](aeneas.md#parallel-code) and [what it assumes](#stream-10-rust-equivalence). Add an operation to the model when a proof first needs it | A translated caller of each operation has a proof, and stream 10 lists the assumptions |
-| 78 Stage statements | One Lean statement for each stage below | Say what Bald's data after the stage means in terms of the reference's, as relations on the translated types, in `verification/aeneas/BaldStage*.lean`. Prove that together they imply `Equivalent`. Publish each as soon as it is ready | Streams 79 to 90 each have a statement, and the join is proved from them |
+| 78 Stage statements | One Lean statement for each stage below | **Finished.** [The claims and the join](link-reference.md#the-stages-of-bald) | Streams 79 to 90 each have a statement, and the join is proved from them |
 
 ### Stages of a fresh link
 
