@@ -6,7 +6,6 @@ open Aeneas Aeneas.Std Result
 open bald_layout_bin_chunks
 open bald_layout_bin_names (FoldedSection)
 namespace ChunkTypes
-variable {σ : Type} [Foreign σ]
 
 def progbits : Std.U32 := 1#u32
 def note : Std.U32 := 7#u32

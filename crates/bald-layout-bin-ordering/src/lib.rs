@@ -3,6 +3,7 @@ use anyhow::Result;
 use bald_call_graph_sort as cgsort;
 use bald_call_graph_types::{CallGraphProfileSort, NamedCallGraphEdge};
 use bald_input_types::{FileRef, InputSectionId};
+use bald_layout_bin_constructors::sort_gnu_inits;
 use bald_layout_bin_names::{InitPriority, init_priority};
 use bald_layout_bin_order::{
     collect_call_graph, lay_out, lay_out_reordered, place_first, slot_advance, write_symbol_order,
@@ -122,22 +123,7 @@ fn sort_inits(
         }
         return;
     }
-    // GNU targets here are only .init_array and .fini_array.
-    // Keep unsorted default priorities in input order.
-    let compare = |&(a, pa): &(InputSectionId, InitPriority), &(b, pb): &(InputSectionId, InitPriority)| {
-        use std::cmp::Ordering::Equal;
-        match pa.gnu_compare(pb) {
-            Some(Equal) if !sort_names && pa == InitPriority::GNU_DEFAULT => Equal,
-            Some(Equal) | None => input_name(files, a).cmp(input_name(files, b)),
-            Some(order) => order,
-        }
-        .then_with(|| a.cmp(&b))
-    };
-    if contribs.iter().any(|&(_, p)| p.gnu_compare(p).is_none()) {
-        bald_layout_script_input_order::tree_order(contribs, compare);
-    } else {
-        contribs.sort_by(compare);
-    }
+    sort_gnu_inits(sort_names, contribs, |a, b| input_name(files, a).cmp(input_name(files, b)));
 }
 pub fn sort_small_data(
     files: &[FileRef],
