@@ -38,7 +38,8 @@ Ordinary dynamic, static PIE and static programs work.
 `-static`, `-static-pie`, `-pie` and `-shared` select the output kind,
 as does a PIE with `--no-dynamic-linker`. Without one, `--dynamic-linker`
 makes a dynamic executable at a fixed address, and otherwise the output is a
-static executable. The output file is replaced when the link succeeds, so
+static executable. `-static` ignores `--dynamic-linker`, which some drivers
+always pass. The output file is replaced when the link succeeds, so
 a failed link or a running program keeps the old one.
 
 [LinkReferenceOptions](../verification/LinkReferenceOptions.lean) has the
