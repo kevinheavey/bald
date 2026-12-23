@@ -51,7 +51,7 @@ says that one choice of numbers (`Image`) explains the whole module:
 [`check_sound`](../verification/WasmLinkMeaningCheck.lean) proves that a module
 which passes satisfies all of this. [`WasmLinkMeaningProofs`](../verification/WasmLinkMeaningProofs.lean)
 draws out what it means for direct calls (`call_exact`), function pointers
-(`pointer_exact`, `pointer_injective`) and storage (`storage_disjoint`).
+(`pointer_exact`, `pointer_injective`), exceptions (`tag_exact`, `tag_injective`) and storage (`storage_disjoint`).
 
 `WasmLinkMeaningFind` finds the numbers by following the module from its exports. It
 is not trusted, since `check` decides whether they fit. Names in the module are never read,
@@ -81,6 +81,7 @@ so stripped output is no different.
   of the wrong type with one that traps. So does `Link.address`. A weak reference with the wrong type finds null.
 - When several files define a function with different types, wasm-ld and Bald keep the first type, even if a later
   definition is strong. Calls with another type trap. The checker expects the strong definition and refuses such modules.
+- A file can only use a tag with its own type. wasm-ld warns of any other and writes an invalid module, so `Link.tag` is an error then.
 - `--wrap=f` makes every reference to `f` one to `__wrap_f`, also in the file that defines `f`. If nothing defines
   `__wrap_f`, it is an import, even for weak references.
 - wasm-ld runs the constructors of every object named on the command line and of

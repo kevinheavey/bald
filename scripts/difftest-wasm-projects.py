@@ -1,18 +1,19 @@
 #!/usr/bin/env -S uv run --managed-python --python 3.13 --script
-"""Link real WebAssembly projects with LLD and Bald, and check both files.
+"""Link real WebAssembly projects with LLD, Bald and the Lean linker, and check the files.
 
     LEAN_PATH=CHECKERS difftest-wasm-projects.py WORK [--only EXPRESSION] [--variant NAME]
 
 Fetches pinned compilers and sources into WORK, builds each project once with
-LLD and records every link. Then it links each record again, with LLD and
-with Bald, in every variant of `VARIANTS`. For each output it
+LLD and records every link. Then it links each record again, with each
+linker, in every variant of `VARIANTS`. For each output it
 
 - decides whether the module is valid (`WasmLinkValidMain`) and asks Node too,
 - checks that it preserves its inputs (`WasmLinkMeaningReplay`),
 - compares Bald's sections with LLD's, if Bald left no room for relinks,
 - runs it, for projects with a `runs` entry, and compares what it prints.
 
-LEAN_PATH names the directory with the compiled checkers. See
+LEAN_PATH names the directory with the compiled checkers. If `WasmLinkMain` is
+there too, it links the projects whose features it has. See
 clanker-docs/wasm-projects.md. The logs and files stay in WORK.
 """
 
@@ -350,6 +351,8 @@ class Tools:
     bald: Path
     valid: Path
     meaning: Path
+    # The Lean linker, if $LEAN_PATH has it.
+    lean: Path | None
 
 
 def judge(work, project, link, variant, tools):
@@ -362,14 +365,17 @@ def judge(work, project, link, variant, tools):
         args = args[2:]
     both, only = VARIANTS[variant]
     findings, times, outputs, prints = [], {}, {}, {}
-    for linker, path in (("lld", tools.lld), ("bald", tools.bald)):
+    linkers = {"lld": tools.lld, "bald": tools.bald}
+    if tools.lean and not project.unsupported:
+        linkers["lean"] = tools.lean
+    for linker, path in linkers.items():
         where = link / variant / linker
         where.mkdir(parents=True, exist_ok=True)
         output = where / name
         output.unlink(missing_ok=True)
         full = [*args, *both, *(only if linker == "bald" else [])]
         env = {**os.environ, "BALD_CACHE": str(where / "cache")}
-        code, text, _ = run([path, *full, "-o", output], link, env=env)
+        code, text, times[f"link {linker}"] = run([path, *full, "-o", output], link, env=env)
         (where / "link.txt").write_bytes(text)
         outputs[linker] = output if code == 0 else None
         if code:
@@ -410,18 +416,22 @@ def judge(work, project, link, variant, tools):
             prints[linker].append((code, text))
             if not re.search(expected, text.decode(errors="replace")):
                 findings.append(f"{linker} ran without printing {expected!r}: {code} {text.decode(errors='replace')[-200:]!r}")
-    if (outputs["lld"] is None) != (outputs["bald"] is None):
+    if len({output is None for output in outputs.values()}) > 1:
         findings.append(f"only one linked: {[p for l, p in prints.items() if outputs[l] is None]}")
     elif outputs["lld"] is not None:
-        ours, theirs = (prints[linker][0].splitlines() for linker in ("bald", "lld"))
-        if "--no-gc-sections" in both and "-Bdynamic" in args:
-            # LLD then imports all functions of a shared module, used or not, and
-            # the address of data that only debug information mentions.
-            theirs = [line for line in theirs if not line.startswith(("function env ", "global GOT.mem ")) or line in ours]
-        if ours != theirs:
-            findings.append("the programs' imports or exports differ")
-        if prints["lld"][1:] != prints["bald"][1:]:
-            findings.append("the programs print different things")
+        for linker in list(linkers)[1:]:
+            ours, theirs = (prints[which][0].splitlines() for which in (linker, "lld"))
+            if "--no-gc-sections" in both and "-Bdynamic" in args:
+                # LLD then imports all functions of a shared module, used or not, and
+                # the address of data that only debug information mentions.
+                theirs = [line for line in theirs if not line.startswith(("function env ", "global GOT.mem ")) or line in ours]
+            if "-r" in args:
+                # Object files from Clang import their memory. LLD and Bald define one, and Lean does not.
+                ours, theirs = ([line for line in lines if line != "memory env __linear_memory"] for lines in (ours, theirs))
+            if ours != theirs:
+                findings.append(f"{linker}'s imports or exports differ from LLD's")
+            if prints["lld"][1:] != prints[linker][1:]:
+                findings.append(f"{linker}'s program prints other things than LLD's")
         if variant not in project.differs and "--no-incremental" in only:
             findings += [f"bytes: {d}" for d in compare(outputs["lld"].read_bytes(), outputs["bald"].read_bytes())]
     return findings, times
@@ -443,7 +453,8 @@ def main():
     if not personality.is_symlink() or personality.resolve() != args.bald.resolve():
         personality.unlink(missing_ok=True)
         personality.symlink_to(args.bald.resolve())
-    tools = Tools(reference_lld_dir() / "wasm-ld", personality, lean / "WasmLinkValidMain", lean / "WasmLinkMeaningReplay")
+    tools = Tools(reference_lld_dir() / "wasm-ld", personality, lean / "WasmLinkValidMain", lean / "WasmLinkMeaningReplay",
+                  lean / "WasmLinkMain" if (lean / "WasmLinkMain").exists() else None)
     chosen = [p for p in projects() if re.search(args.only, p.name)]
     failed = 0
     built = []

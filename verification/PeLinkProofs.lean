@@ -144,7 +144,7 @@ theorem fields_exact {x : Plan} {p : Part} {fs : List Plan.Field} (h : x.fields 
 
 /-- A field holds what its relocation's rule computes. -/
 theorem resolve_exact {x : Plan} {p : Part} {q : Fixup} {f : Plan.Field} (h : x.resolve p q = .ok (some f)) :
-    ∃ r t old, Reloc.entry x.dialect .x64 q.kind = .rule r ∧ x.target p q = .ok (some t) ∧
+    ∃ r t old, Reloc.entry x.dialect x.job.target q.kind = .rule r ∧ x.target p q = .ok (some t) ∧
       f.offset = q.offset ∧ f.width = r.field.width ∧ f.offset+f.width ≤ p.section_.data.size ∧
       old = Elf.number p.section_.data f.offset f.width ∧
       r.apply ⟨x.job.base,p.address+q.offset⟩ t q.addend old = .ok f.value ∧
@@ -182,15 +182,15 @@ private theorem read_congr {f g : Nat → Nat} {a c n : Nat} (h : ∀ i < n, f (
 /-- The fields of a part whose contents are in the file, with what the audit found. -/
 private theorem fields_held (h : Facts x b v r) {p : Part} (hp : p ∈ x.parts.toList) :
     ∃ fs, x.fields p = .ok fs ∧ (fs.map (·.span)).Pairwise Apart ∧
-      ∀ f ∈ fs, f.offset+f.width ≤ p.section_.size ∧ (f.rebase.isSome = true → x.job.fixed = true ∨ f.width = 8) := by
+      ∀ f ∈ fs, f.offset+f.width ≤ p.section_.size ∧ (f.rebase.isSome = true → x.job.fixed = true ∨ f.width = x.job.target.width) := by
   have both : ∀ {d : ByteArray}, Relocated x p d → ∃ fs, x.fields p = .ok fs ∧ (fs.map (·.span)).Pairwise Apart ∧
-      ∀ f ∈ fs, f.offset+f.width ≤ p.section_.size ∧ (f.rebase.isSome = true → x.job.fixed = true ∨ f.width = 8) := by
+      ∀ f ∈ fs, f.offset+f.width ≤ p.section_.size ∧ (f.rebase.isSome = true → x.job.fixed = true ∨ f.width = x.job.target.width) := by
     intro d ok
     obtain ⟨size,fs,e,_,values,far,wide⟩ := ok
     have := (h.sized p hp).1
     exact ⟨fs,e,far,fun f hf => ⟨by have := (values f hf).1; omega,wide f hf⟩⟩
-  cases u : x.isUnwind p with
-  | true => obtain ⟨d,_,ok⟩ := h.rows.1 p hp u; exact both ok
+  cases u : x.isTable p with
+  | true => obtain ⟨d,_,ok⟩ := h.tables p hp u; exact both ok
   | false =>
     by_cases z : p.section_.size = 0
     · have none : p.section_.fixups.toList = [] := by simpa using (h.sized p hp).2 z
@@ -200,7 +200,7 @@ private theorem fields_held (h : Facts x b v r) {p : Part} (hp : p ∈ x.parts.t
 
 /-- Outside relocated fields, memory holds the bytes of the input. Bytes
 past the stored contents count as zero there. -/
-theorem byte_exact (h : Facts x b v r) {p : Part} (hp : p ∈ x.parts.toList) (own : x.isUnwind p = false)
+theorem byte_exact (h : Facts x b v r) {p : Part} (hp : p ∈ x.parts.toList) (own : x.isTable p = false)
     {fs : List Plan.Field} (e : x.fields p = .ok fs) {j : Nat} (lt : j < p.section_.size)
     (out : ∀ f ∈ fs, j < f.offset ∨ f.offset+f.width ≤ j) :
     (v.mapped b).byte (p.address+j) = Elf.bytes p.section_.data j := by
@@ -218,7 +218,7 @@ theorem byte_exact (h : Facts x b v r) {p : Part} (hp : p ∈ x.parts.toList) (o
   · exact (bytes_past (by omega)).symm
 
 /-- A relocated field holds the value that its relocation asks for. -/
-theorem field_exact (h : Facts x b v r) {p : Part} (hp : p ∈ x.parts.toList) (own : x.isUnwind p = false)
+theorem field_exact (h : Facts x b v r) {p : Part} (hp : p ∈ x.parts.toList) (own : x.isTable p = false)
     {fs : List Plan.Field} (e : x.fields p = .ok fs) {f : Plan.Field} (hf : f ∈ fs) :
     (v.mapped b).number (p.address+f.offset) f.width = f.value := by
   have full : p.section_.size ≠ 0 := by
@@ -239,7 +239,7 @@ theorem field_exact (h : Facts x b v r) {p : Part} (hp : p ∈ x.parts.toList) (
 
 /-! ## The loaded program -/
 
-private theorem width_eight (h : Facts x b v r) : v.machine.width = 8 := by rw [h.headed.machine]; rfl
+private theorem width_known (h : Facts x b v r) : v.machine.width = x.job.target.width := by rw [h.headed.machine]
 
 private theorem parts_apart (h : Facts x b v r) {p q : Part} (hp : p ∈ x.parts.toList) (hq : q ∈ x.parts.toList) :
     p = q ∨ p.address+p.section_.size ≤ q.address ∨ q.address+q.section_.size ≤ p.address :=
@@ -247,7 +247,7 @@ private theorem parts_apart (h : Facts x b v r) {p q : Part} (hp : p ∈ x.parts
 
 /-- The loader writes in import tables and in pointers that need the base. -/
 private theorem writes_known (h : Facts x b v r) {a : Nat} (ha : a ∈ v.startupWrites) :
-    (∃ q ∈ x.parts.toList, q.isSlots = true ∧ q.address ≤ a ∧ a+8 ≤ q.stop) ∨
+    (∃ q ∈ x.parts.toList, q.isSlots = true ∧ q.address ≤ a ∧ a+x.job.target.width ≤ q.stop) ∨
       x.job.fixed = false ∧ ∃ q ∈ x.parts.toList, ∃ fs f, x.fields q = .ok fs ∧ f ∈ fs ∧ f.rebase.isSome = true ∧
         a = q.address+f.offset := by
   rcases List.mem_append.mp ha with ha | ha
@@ -271,14 +271,16 @@ private theorem writes_known (h : Facts x b v r) {a : Nat} (ha : a ∈ v.startup
         obtain ⟨f,hf,e⟩ := List.mem_filterMap.mp hc
         obtain ⟨k,hk,rfl⟩ := Option.map_eq_some_iff.mp e
         exact ⟨fs,f,hfs,hf,by simp [hk],rfl⟩
-  · exact .inl (h.slotted a ha)
+  · have := h.slotted a ha
+    rw [width_known h] at this
+    exact .inl this
 
 private theorem away (h : Facts x b v r) {p : Part} (hp : p ∈ x.parts.toList) (still : p.isSlots = false)
     {fs : List Plan.Field} (e : x.fields p = .ok fs) {j n : Nat} (fits : j+n ≤ p.section_.size)
     (out : x.job.fixed = false → ∀ f ∈ fs, f.rebase.isSome = true → Apart (f.offset,f.width) (j,n)) :
     ∀ a ∈ v.startupWrites, Apart (a,v.machine.width) (p.address+j,n) := by
   intro a ha
-  rw [width_eight h]
+  rw [width_known h]
   simp only [Apart] at out ⊢
   rcases writes_known h ha with ⟨q,hq,slots,low,high⟩ | ⟨moves,q,hq,gs,g,eg,hg,re,rfl⟩
   · simp only [Part.stop] at high
@@ -300,19 +302,19 @@ address of each import. Every part of the image is an input section, but
 exception rows and import tables have their own theorems. -/
 structure Runs (x : Plan) (mem : Nat → Nat) (at_ : Nat) (found : String → ImportName → Nat) : Prop where
   /-- Outside its relocated fields a section holds the bytes of the input. -/
-  bytes : ∀ p ∈ x.parts.toList, x.isUnwind p = false → p.isSlots = false → ∀ fs, x.fields p = .ok fs →
+  bytes : ∀ p ∈ x.parts.toList, x.isTable p = false → p.isSlots = false → ∀ fs, x.fields p = .ok fs →
     ∀ j < p.section_.size, (∀ f ∈ fs, j < f.offset ∨ f.offset+f.width ≤ j) →
       mem (p.address+j) = Elf.bytes p.section_.data j
   /-- A field that does not depend on the base holds its value. -/
-  values : ∀ p ∈ x.parts.toList, x.isUnwind p = false → p.isSlots = false → ∀ fs, x.fields p = .ok fs →
+  values : ∀ p ∈ x.parts.toList, x.isTable p = false → p.isSlots = false → ∀ fs, x.fields p = .ok fs →
     ∀ f ∈ fs, f.rebase = none → value (Store.read mem (p.address+f.offset) f.width) = f.value
   /-- One that does moves with the image. -/
-  pointers : ∀ p ∈ x.parts.toList, x.isUnwind p = false → p.isSlots = false → ∀ fs, x.fields p = .ok fs →
+  pointers : ∀ p ∈ x.parts.toList, x.isTable p = false → p.isSlots = false → ∀ fs, x.fields p = .ok fs →
     ∀ f ∈ fs, f.rebase.isSome = true →
       (value (Store.read mem (p.address+f.offset) f.width)+x.job.base)%256^f.width = (f.value+at_)%256^f.width
   /-- The slot of each import record holds the address of what it names. -/
   imports : ∀ i ∈ x.records.toList, ∃ a, x.index[(i.file,slotSection)]? = some a ∧
-    value (Store.read mem a 8) = found i.source.library i.source.source%256^8
+    value (Store.read mem a x.job.target.width) = found i.source.library i.source.source%256^x.job.target.width
 
 /-- Whatever passes the audit runs as `Runs` says, at any address that the
 image allows. -/
@@ -363,7 +365,7 @@ theorem runs (h : Facts x b v r) (at_ : Nat) (found : String → ImportName → 
         rw [← eq,List.mem_mergeSort,List.mem_flatten]
         exact ⟨ys,hy,ey ▸ List.mem_filterMap.mpr ⟨f,hf,by simp [hk]⟩⟩
       have := rebase_exact h.sound at_ found mem
-      rw [width_eight h,h.headed.base] at this
+      rw [width_known h,h.headed.base] at this
       have value := field_exact h hp own e hf
       rw [wide] at value ⊢
       rw [value] at this
@@ -381,14 +383,14 @@ theorem runs (h : Facts x b v r) (at_ : Nat) (found : String → ImportName → 
     obtain ⟨⟨library,now⟩,slot⟩ := ok
     refine ⟨_,ha,?_⟩
     have := import_exact h.sound at_ found hm now slot
-    rw [width_eight h,library] at this
+    rw [width_known h,library] at this
     exact this
 
 /-! ## What the code finds there -/
 
 /-- Each relocation of a loaded section made a field, unless its type means nothing. -/
 theorem relocated {p : Part} {fs : List Plan.Field} (e : x.fields p = .ok fs) {q : Fixup}
-    (hq : q ∈ p.section_.fixups.toList) {k : Reloc.Rule} (hk : Reloc.entry x.dialect .x64 q.kind = .rule k)
+    (hq : q ∈ p.section_.fixups.toList) {k : Reloc.Rule} (hk : Reloc.entry x.dialect x.job.target q.kind = .rule k)
     {t : Reloc.Target} (ht : x.target p q = .ok (some t)) :
     ∃ f ∈ fs, f.offset = q.offset ∧ f.width = k.field.width ∧ p.rebase k t = .ok f.rebase ∧
       k.apply ⟨x.job.base,p.address+q.offset⟩ t q.addend (Elf.number p.section_.data q.offset k.field.width) = .ok f.value := by
@@ -408,9 +410,9 @@ theorem relocated {p : Part} {fs : List Plan.Field} (e : x.fields p = .ok fs) {q
 /-- A call, jump or address relative to the instruction reaches S + A.
 `n` is the distance from the field to where the processor counts from. -/
 theorem relative_exact {mem : Nat → Nat} {at_ : Nat} {found : String → ImportName → Nat} (h : Runs x mem at_ found)
-    {p : Part} (hp : p ∈ x.parts.toList) (own : x.isUnwind p = false) (still : p.isSlots = false)
+    {p : Part} (hp : p ∈ x.parts.toList) (own : x.isTable p = false) (still : p.isSlots = false)
     {fs : List Plan.Field} (e : x.fields p = .ok fs) {q : Fixup} (hq : q ∈ p.section_.fixups.toList) {n : Nat}
-    (hk : Reloc.entry x.dialect .x64 q.kind = .rule ⟨.relative n,.bytes 4 .signed⟩)
+    (hk : Reloc.entry x.dialect x.job.target q.kind = .rule ⟨.relative n,.bytes 4 .signed⟩)
     {t : Reloc.Target} (ht : x.target p q = .ok (some t)) :
     ((at_+(p.address+q.offset)+n : Nat) : Int)+Reloc.extend 32 (value (Store.read mem (p.address+q.offset) 4)) =
       at_+t.rva+(Reloc.extend 32 (Elf.number p.section_.data q.offset 4)+q.addend) := by
@@ -429,27 +431,51 @@ theorem relative_exact {mem : Nat → Nat} {at_ : Nat} {found : String → Impor
   simp only at reach
   omega
 
+/-- The same for i386, where addresses are modulo 4 GiB. -/
+theorem relative_wraps {mem : Nat → Nat} {at_ : Nat} {found : String → ImportName → Nat} (h : Runs x mem at_ found)
+    {p : Part} (hp : p ∈ x.parts.toList) (own : x.isTable p = false) (still : p.isSlots = false)
+    {fs : List Plan.Field} (e : x.fields p = .ok fs) {q : Fixup} (hq : q ∈ p.section_.fixups.toList) {n : Nat}
+    (hk : Reloc.entry x.dialect x.job.target q.kind = .rule ⟨.relative n,.bytes 4 .wrap⟩)
+    {t : Reloc.Target} (ht : x.target p q = .ok (some t)) :
+    (((at_+(p.address+q.offset)+n+value (Store.read mem (p.address+q.offset) 4) : Nat) : Int)-
+      (at_+t.rva+(Reloc.extend 32 (Elf.number p.section_.data q.offset 4)+q.addend)))%2^32 = 0 := by
+  obtain ⟨f,hf,offset,width,base,ok⟩ := relocated e hq hk ht
+  have fixed : f.rebase = none := by
+    unfold Part.rebase at base
+    split at base
+    · exact (Except.ok.inj base).symm
+    · exact (Except.ok.inj base).symm
+  have value := h.values p hp own still fs e f hf fixed
+  have w : (Reloc.Field.bytes 4 .wrap).width = 4 := rfl
+  rw [offset,width,w] at value
+  obtain ⟨u,hu,⟨hr,_⟩,_⟩ := Reloc.Rule.apply_value ok (.inl (by simp))
+  simp only [Reloc.Rule.value,Reloc.Formula.compute,Reloc.Field.read,Except.ok.injEq,w,show 8*4 = 32 from rfl] at hu
+  simp only [Reloc.low] at hr
+  rw [value]
+  omega
+
 /-- A pointer to a place in the image holds its address there: S + A at
 the base that the image got. -/
 theorem pointer_exact {mem : Nat → Nat} {at_ : Nat} {found : String → ImportName → Nat} (h : Runs x mem at_ found)
-    {p : Part} (hp : p ∈ x.parts.toList) (own : x.isUnwind p = false) (still : p.isSlots = false)
+    {p : Part} (hp : p ∈ x.parts.toList) (own : x.isTable p = false) (still : p.isSlots = false)
     (loads : p.section_.discardable = false)
     {fs : List Plan.Field} (e : x.fields p = .ok fs) {q : Fixup} (hq : q ∈ p.section_.fixups.toList)
-    (hk : Reloc.entry x.dialect .x64 q.kind = .rule ⟨.address,.bytes 8 .wrap⟩)
+    {w : Nat} (hw : w = x.job.target.width) (hk : Reloc.entry x.dialect x.job.target q.kind = .rule ⟨.address,.bytes w .wrap⟩)
     {t : Reloc.Target} (ht : x.target p q = .ok (some t)) (moves : t.absolute = false) :
-    ((value (Store.read mem (p.address+q.offset) 8) : Int)-(at_+t.rva+
-      (Reloc.extend 64 (Elf.number p.section_.data q.offset 8)+q.addend)))%2^64 = 0 := by
+    ((value (Store.read mem (p.address+q.offset) w) : Int)-(at_+t.rva+
+      (Reloc.extend (8*w) (Elf.number p.section_.data q.offset w)+q.addend)))%((2^(8*w) : Nat) : Int) = 0 := by
+  have cases_ : w = 4 ∨ w = 8 := by rw [hw]; cases x.job.target <;> simp [Machine.width]
   obtain ⟨f,hf,offset,width,base,ok⟩ := relocated e hq hk ht
   have some_ : f.rebase.isSome = true := by
-    simp only [Part.rebase,loads,Reloc.Rule.rebase,moves] at base
-    rw [← Except.ok.inj base]; rfl
+    rcases cases_ with rfl | rfl <;>
+      (simp only [Part.rebase,loads,Reloc.Rule.rebase,moves] at base; rw [← Except.ok.inj base]; rfl)
   have value := h.pointers p hp own still fs e f hf some_
-  have w : (Reloc.Field.bytes 8 .wrap).width = 8 := rfl
-  rw [offset,width,w] at value
+  have size : (Reloc.Field.bytes w .wrap).width = w := rfl
+  rw [offset,width,size] at value
   obtain ⟨u,hu,⟨hr,_⟩,_⟩ := Reloc.Rule.apply_value ok (.inl (by simp))
-  simp only [Reloc.Rule.value,Reloc.Formula.compute,Reloc.Field.read,Except.ok.injEq,w,show 8*8 = 64 from rfl] at hu
+  simp only [Reloc.Rule.value,Reloc.Formula.compute,Reloc.Field.read,Except.ok.injEq,size] at hu
   simp only [Reloc.low] at hr
-  omega
+  rcases cases_ with rfl | rfl <;> omega
 
 /-- What a relocation refers to: a place in a section of the image, a plain
 number, or zero for a weak name that nothing defines. -/
@@ -492,7 +518,7 @@ theorem kept_exact (h : Facts x b v r) {y : Piece × Section} (hy : y ∈ livePi
   obtain ⟨p,hp,piece,_⟩ := h.indexed _ _ ha
   exact ⟨p,hp,piece,piece ▸ (h.own p hp).1⟩
 
-private theorem sorted_trans {p q s : Part} (a : Sorted p q) (c : Sorted q s) : Sorted p s := by
+private theorem sorted_trans {j : Job} {p q s : Part} (a : Sorted j p q) (c : Sorted j q s) : Sorted j p s := by
   unfold Sorted at *
   rcases a with a | ⟨a,l⟩ <;> rcases c with c | ⟨c,m⟩
   · exact .inl (by omega)
@@ -500,12 +526,12 @@ private theorem sorted_trans {p q s : Part} (a : Sorted p q) (c : Sorted q s) : 
   · exact .inl (by omega)
   · exact .inr ⟨a.trans c,Std.le_trans l m⟩
 
-/-- Within an output section, an input section with a smaller name comes
-first. The C runtime finds its lists of functions by this, as `.CRT$XCA`,
+/-- Within an output section, an input section with a smaller `orderName`, which
+mostly is its name, comes first. The C runtime finds its lists of functions by this, as `.CRT$XCA`,
 `.CRT$XCU` and `.CRT$XCZ` end up in this order. -/
 theorem order_exact (h : Facts x b v r) {p q : Part} (hp : p ∈ x.parts.toList) (hq : q ∈ x.parts.toList)
     (same : outputName x.job p.section_.name = outputName x.job q.section_.name)
-    (less : p.section_.name < q.section_.name) : p.address+p.section_.size ≤ q.address := by
+    (less : orderName x.job p.section_ < orderName x.job q.section_) : p.address+p.section_.size ≤ q.address := by
   have group : p.group = q.group := by
     have a := h.names.2 p hp
     have c := h.names.2 q hq
@@ -517,7 +543,7 @@ theorem order_exact (h : Facts x b v r) {p q : Part} (hp : p ∈ x.parts.toList)
     · exact absurd (ha.trans hc.symm) (distinct _ _ (by simpa using i) (by simpa using j) lt)
     · exact same
     · exact absurd (hc.trans ha.symm) (distinct _ _ (by simpa using j) (by simpa using i) lt)
-  have both := List.pairwise_and_iff.mpr ⟨Ascending.pairwise (before := Sorted) sorted_trans h.sorted,
+  have both := List.pairwise_and_iff.mpr ⟨Ascending.pairwise (before := Sorted x.job) sorted_trans h.sorted,
     List.pairwise_map.mp (Layout.separate_apart h.apart).2⟩
   rcases pairwise_or both hp hq with rfl | ⟨_,a⟩ | ⟨a,_⟩
   · exact absurd less (Std.lt_irrefl (α := String))
@@ -534,8 +560,24 @@ theorem unwind_exact (h : Facts x b v r) {rows : List Unwind} (e : x.rows = .ok 
       Described (v.memory b) r.functions u frame := by
   have mem : u ∈ r.functions := by
     rw [← h.unwind]
-    have := Except.ok.inj (e.symm.trans h.rows.2)
+    have := Except.ok.inj (e.symm.trans h.rows)
     exact Array.mem_toList_iff.mp (this ▸ hu)
   exact ⟨(lookup_exact h.runtime.frames.order).mpr ⟨mem,low,high⟩,h.runtime.frames.described u mem⟩
+
+/-- If the load configuration of an i386 program names handlers, Windows
+calls a function as one exactly if the inputs register it. -/
+theorem handlers_exact (h : Facts x b v r) {hs : List Nat} (e : x.handlers = .ok hs) (some_ : hs ≠ [])
+    {c : Config} (hc : r.config = some c) (names : c.handlers ≠ #[]) (f : Nat) :
+    listed c.handlers f = true ↔ f ∈ hs := by
+  obtain ⟨_,e',ok⟩ := h.handlers
+  cases e.symm.trans e'
+  have same := ((ok.resolve_left some_) c hc).resolve_left names
+  rw [← same,Array.mem_toList_iff]
+  cases d : (v.memory b).directory 10 with
+  | none => rw [h.runtime.noConfig d] at hc; cases hc
+  | some q =>
+    obtain ⟨c',hc',facts⟩ := h.runtime.config q.1 q.2 d
+    cases hc.symm.trans hc'
+    exact (facts.accepts f).1
 
 end PeLink.Link

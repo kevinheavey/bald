@@ -1,0 +1,13 @@
+200 250 300 inline template function late template other file
+make duck
+duck 421 421 421
+one object 1 1
+types 1 1 0
+drop duck
+one function 1
+twice 21 22 4
+n=5 m=6
+per thread 41 43 43
+weak 0 2
+1 4 9 16
+destructor

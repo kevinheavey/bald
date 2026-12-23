@@ -328,8 +328,10 @@ def Context.direct (c : Context) (k : Key) (a : Nat) (addend : Int) : Result (St
     let some i := c.atoms[(f,n)]? | throw s!"{describe c k} is in a discarded section"
     let d := p.atoms[i]!.data
     if mergeable d then
-      -- An operand before the end of its instruction has a negative rest.
-      let addend := max 0 addend
+      -- A named constant is the one at the symbol. Only for a section symbol
+      -- does the addend choose. It is negative if an operand comes before
+      -- the end of its instruction.
+      let addend := if p.kind k == 3 then max 0 addend else 0
       let at_ := (off+addend).toNat
       require (at_ < d.size && c.same d at_ (((a : Int)+addend) % 2^64).toNat) differs
       return .settled

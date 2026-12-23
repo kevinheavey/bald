@@ -30,9 +30,11 @@ def Section.parent (s : Section) (leaders : HashMap String Nat) : Option Nat :=
 
 /-- The names that lead groups, with their sections. -/
 def ObjectFile.leaders (o : ObjectFile) : HashMap String Nat :=
+  -- The names of sections lack the underscore of i386 symbols.
+  let plain := fun (s : String) => if o.machine == some .i386 && s.startsWith "_" then (s.drop 1).toString else s
   (List.range o.sections.size).foldl (fun map n =>
     match (o.sections[n]!.comdat).bind (·.leader) with
-    | some k => map.insert o.symbols[k]!.name n
+    | some k => map.insert (plain o.symbols[k]!.name) n
     | none => map) {}
 
 /-- The sections in input order. With `collect`, a COMDAT section stays

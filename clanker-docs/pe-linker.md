@@ -1,10 +1,10 @@
 # The Lean linker for PE
 
-`PeLinkMain` links Windows x64 programs from the command that `clang` or MinGW
+`PeLinkMain` links Windows programs for x64 and i386 from the command that `clang` or MinGW
 `gcc` passes to its linker. It acts as `lld-link` if called by that name and as
 GNU `ld` or `ld.lld` otherwise. It joins the [readers, resolution and table writers](link-pe.md),
 the [relocations](pe-relocations.md) and the checkers of
-[images](link-pe-image.md) and [runtime tables](pe-runtime.md).
+[images](link-pe-image.md) and [runtime tables](pe-runtime.md). The machine comes from `-m` or `/machine`, or else from the first object.
 
 ```sh
 cd verification
@@ -45,12 +45,14 @@ written that failed the audit. The audit reads the file from its headers on, as 
   value that the [relocation's rule](pe-relocations.md) gives. The rest of it is zero.
   Fields do not overlap.
 - Sections of one output section are in order of their full names, which puts the
-  parts after `$` in order.
+  parts after `$` in order. As in LLD, MinGW's names of COMDAT sections do not count, since they only
+  repeat the name of a function.
 - The base relocations are exactly the absolute pointers of the inputs, or
   there are none if the base is fixed.
 - The exception directory has exactly the rows of the live sections, sorted. A function
   in the image that has a row in its object file still has it. No relocation refers to
   a row, so nothing else would notice a lost one.
+- The list of [exception handlers](#i386) of an i386 program has exactly the ones of the inputs, sorted.
 - The loader fills every import slot and writes no import anywhere else. Each
   import record gets the name and library that it asks for.
 - `_tls_used` is the thread-local directory, and its template holds every `.tls` section.
@@ -67,14 +69,16 @@ from the inputs, with none missing. The rest follows from that:
 | `Resolved.run_exact` | Each name that a file needs has a definition in some file of the link |
 | `kept_exact` | Each live section is in the image |
 | `link_runs` | `Runs` holds after Windows loads the image at any address it allows and binds its imports. Memory then has the bytes of the inputs, fields that depend on the base have moved with it, and each import record's slot holds the imported address |
-| `relative_exact`, `pointer_exact` | A call or a pointer in the loaded program reaches S + A |
+| `Linked.defined` | Each relocation that refers to a name from another file has a definition of it |
+| `relative_exact`, `relative_wraps`, `pointer_exact` | A call or a pointer in the loaded program reaches S + A. On i386 that is modulo 4 GiB |
 | `target_exact` | S is where the image has the section of the chosen definition |
 | `order_exact` | In an output section, a smaller name comes first, so `.CRT$XCA` is before `.CRT$XCU` |
 | `unwind_exact` | Windows finds each function's own exception row, and its record is sound |
 | `guarded_exact` | That holds for every function in the image that has a row in its object file. The row's start, end and record are S + A of its relocations |
 | `handler_exact` | The routine that a record names, such as `__C_specific_handler`, is the chosen definition |
+| `handlers_exact` | On i386, Windows accepts exactly the exception handlers that the inputs register |
 
-The last two are in [PeLinkUnwindProofs](../verification/PeLinkUnwindProofs.lean).
+`guarded_exact` and `handler_exact` are in [PeLinkUnwindProofs](../verification/PeLinkUnwindProofs.lean).
 
 These trust the model of the loader in [PeLinkImageProofs](link-pe-image.md) and the `sectionAt`
 meaning of input files. It is tested and not proved that:
@@ -83,6 +87,25 @@ meaning of input files. It is tested and not proved that:
 - the choice of live sections is right. An omitted section that something refers to is an
   error, but one that nothing refers to would go unnoticed, unless it holds exception rows
 - `PeLinkPrepare` builds the right sections for an import record. The audit does check the resulting import
+
+## i386
+
+The machine decides the width of pointers, thunks, headers and base relocations. The rest is the same
+code and the same theorems, except for these:
+
+- **Names.** C names start with an underscore. `__stdcall` functions also end in `@` and the size of
+  their arguments. An entry point is found without that ending. With the GNU command line,
+  `_f` can mean `_f@8`, and `_f@8` or `@f@8` can mean `_f`, but only if nothing defines the
+  name itself. LLD does only the second and GNU ld both. `--disable-stdcall-fixup` turns this off.
+- **Exception handlers.** An object lists its handlers in `.sxdata`. `lowerHandlers` makes one
+  sorted list for the load configuration, as `lld-link` does by default. An object that does not promise to list its
+  handlers is then an error, unless the command has `/safeseh:no`. If there is no list, the
+  headers say that the program has no handlers. MinGW does without all of this.
+- **Unwinding.** MinGW's C++ runtime walks `.eh_frame` from `crtbegin.o` up to an empty record in
+  `crtend.o`. The section with that record therefore goes last, even after library members that were
+  loaded later.
+- **Unused names.** With the GNU command line, an undefined name that no relocation uses is
+  ignored, as in GNU ld. The headers of libstdc++ need this on i386.
 
 ## Tests
 
@@ -106,14 +129,14 @@ Programs that throw across a DLL need stream 35, and shared libstdc++ needs stre
 
 These are errors:
 
-- DLL output and exports (stream 35), other machines (38 and 39) and delayed loading.
+- DLL output and exports (stream 35), ARM64 (38) and delayed loading.
 - Data of a DLL that is used without `dllimport`. Shared libstdc++ needs this, so
   C++ programs link only with `-static` (stream 37).
 - `/debug`, since PDB files are not planned. DWARF sections are kept.
 - Exception rows that overlap, as LLVM 18 writes for `.seh_startchained`. Windows' binary
   search then misses part of the outer function. LLD and Bald copy them.
 - `/guard:cf` and `/guard:ehcont`.
-- A 32-bit absolute address in an image that can move. LLD accepts it, but the
+- A 32-bit absolute address in an x64 image that can move. LLD accepts it, but the
   program breaks if Windows loads it above 4 GiB.
 
 The output has no COFF symbol table. Resources must come from one object file,

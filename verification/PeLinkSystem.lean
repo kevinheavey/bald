@@ -17,8 +17,8 @@ def link [Disk m] (style : Style) (searches : List String) (args : List String) 
   let args ← Command.expand (if style == .gnu then .gnu else .windows) 16 args
   let j ← Disk.lift (parse style args)
   let g ← gather { j with searches := j.searches ++ searches.toArray }
-  let p ← Disk.lift (prepare g.job.alignments g.resolved)
-  let x ← Disk.lift (arrange g.job g.entry p)
+  let p ← Disk.lift (prepare g.job g.resolved)
+  let x ← Disk.lift (arrange g.entry p)
   let ⟨(b,_),_⟩ ← Disk.lift x.emit
   return (output j,b)
 
