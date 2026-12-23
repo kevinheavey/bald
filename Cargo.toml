@@ -502,6 +502,7 @@ bald-input-origins = { path = "crates/bald-input-origins", version = "3.0.0" }
 bald-input-page-discard = { path = "crates/bald-input-page-discard", version = "3.0.0" }
 bald-input-parse = { path = "crates/bald-input-parse", version = "6.0.0" }
 bald-input-parse-object-only = { path = "crates/bald-input-parse-object-only", version = "4.0.0" }
+bald-input-parse-tables = { path = "crates/bald-input-parse-tables", version = "1.0.0" }
 bald-input-patch-bytes = { path = "crates/bald-input-patch-bytes", version = "3.0.0" }
 bald-input-patch-compare = { path = "crates/bald-input-patch-compare", version = "18.0.0" }
 bald-input-patch-relocs = { path = "crates/bald-input-patch-relocs", version = "4.0.0" }
