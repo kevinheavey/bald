@@ -33,9 +33,9 @@ private def store : Rhs → Event
   | .use (.move "_80" .other) => .set .computed
   | .use (.move "_90" .other) => .set .stub
   | .use (.move "_237" .other) => .set .absolute
-  | .use (.move "_802" .other) => .set .linker
-  | .use (.move "_477" .other) => .set .plt
-  | .use (.move "_488" .other) => .set .copy
+  | .use (.move "_809" .other) => .set .linker
+  | .use (.move "_484" .other) => .set .plt
+  | .use (.move "_495" .other) => .set .copy
   | _ => .invalid
 
 private def response : Rhs → Event
@@ -63,8 +63,8 @@ def watch (w : Write) : Option Event :=
   | "_55" => some (request .section "bald_layout_assign_symbols::section_sym_value" w.value)
   | "_91" => some (request .stub (preparation ++ "ifunc_address") w.value)
   | "_223" => some (request .common (symbolValue ++ "resolved_value") w.value)
-  | "_624" => some (request .linker (resolver ++ "linker_value") w.value)
-  | "_442" => some (request .plt "bald_layout_types::{bald_layout_types::DynInfo}::plt_addr" w.value)
+  | "_631" => some (request .linker (resolver ++ "linker_value") w.value)
+  | "_449" => some (request .plt "bald_layout_types::{bald_layout_types::DynInfo}::plt_addr" w.value)
   | _ => none
 
 def events : Events Event := fun _ ws => ws.filterMap watch

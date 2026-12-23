@@ -8,7 +8,7 @@ namespace GlobalEffects
 set_option maxRecDepth 8192
 set_option maxHeartbeats 4000000
 
-theorem clear : Delivers graph 615 (fun _ => [.set .zero,.success]) := emit 615 [Event.set .zero] success
+theorem clear : Delivers graph 618 (fun _ => [.set .zero,.success]) := emit 618 [Event.set .zero] success
 
 namespace Weak
 
@@ -41,51 +41,51 @@ end Weak
 namespace Dynamic
 
 def nonPie (q : Tests) : List Event :=
-  if q.bit "_465" then [.set .plt,.success] else [.success]
+  if q.bit "_472" then [.set .plt,.success] else [.success]
 
 def arch (q : Tests) : List Event :=
-  if q.bit "_457" then [.set .plt,.success] -- x86-64
-  else if q.bit "_460" then nonPie q -- i386
-  else if q.bit "_463" then nonPie q -- AArch64
+  if q.bit "_464" then [.set .plt,.success] -- x86-64
+  else if q.bit "_467" then nonPie q -- i386
+  else if q.bit "_470" then nonPie q -- AArch64
   else [.success]
 
 def plt (q : Tests) : List Event :=
-  if q.bit "_454" then [.set .plt,.success] -- canonical
-  else if q.bit "_455" then [.success] -- LLD
-  else if q.bit "_456" then [.success] -- shared
+  if q.bit "_461" then [.set .plt,.success] -- canonical
+  else if q.bit "_462" then [.success] -- LLD
+  else if q.bit "_463" then [.success] -- shared
   else arch q
 
 def withInfo (q : Tests) : List Event :=
   [.read .plt] ++
-    if q.variant "_442" then plt q
-    else if q.variant "_479" then [.set .copy,.success]
+    if q.variant "_449" then plt q
+    else if q.variant "_486" then [.set .copy,.success]
     else [.success]
 
 def active (q : Tests) : List Event :=
-  [.set .zero] ++ if q.variant "(*_420)" then withInfo q else [.success]
+  [.set .zero] ++ if q.variant "(*_424)" then withInfo q else [.success]
 
 def expected (q : Tests) : List Event :=
-  if q.bit "_402" then if q.bit "_406" then [.set .zero,.success] else active q
+  if q.bit "_406" then if q.bit "_410" then [.set .zero,.success] else active q
   else active q
 
-private theorem write : Delivers graph 558 plt := by
-  have assign := emit 582 [Event.set .plt] success
-  have pie : Delivers graph 570 nonPie := choose 570 (.value "move _465") assign success
-  have arm := choose 568 (.value "move _463") pie success
-  have intel := choose 565 (.value "move _460") pie arm
-  have selected : Delivers graph 562 arch := choose 562 (.value "move _457") assign intel
-  have shared := choose 560 (.value "move _456") success selected
-  have lld := choose 559 (.value "move _455") success shared
-  exact choose 558 (.value "move _454") assign lld
+private theorem write : Delivers graph 561 plt := by
+  have assign := emit 585 [Event.set .plt] success
+  have pie : Delivers graph 573 nonPie := choose 573 (.value "move _472") assign success
+  have arm := choose 571 (.value "move _470") pie success
+  have intel := choose 568 (.value "move _467") pie arm
+  have selected : Delivers graph 565 arch := choose 565 (.value "move _464") assign intel
+  have shared := choose 563 (.value "move _463") success selected
+  have lld := choose 562 (.value "move _462") success shared
+  exact choose 561 (.value "move _461") assign lld
 
-theorem route : Delivers graph 527 expected := by
-  have copy := choose 589 (.variant "_479") (emit 591 [Event.set .copy] success) success
-  have address := choose 553 (.variant "_442") write copy
-  have available : Delivers graph 552 withInfo := emit 552 [Event.read .plt] address
-  have assign : Delivers graph 534 active :=
-    after 534 [Event.set .zero] (.variant "(*_420)") available success
-  have discarded := choose 529 (.value "move _406") zero assign
-  exact choose 527 (.value "move _402") discarded assign
+theorem route : Delivers graph 526 expected := by
+  have copy := choose 592 (.variant "_486") (emit 594 [Event.set .copy] success) success
+  have address := choose 556 (.variant "_449") write copy
+  have available : Delivers graph 555 withInfo := emit 555 [Event.read .plt] address
+  have assign : Delivers graph 533 active :=
+    after 533 [Event.set .zero] (.variant "(*_424)") available success
+  have discarded := choose 528 (.value "move _410") zero assign
+  exact choose 526 (.value "move _406") discarded assign
 
 end Dynamic
 end GlobalEffects

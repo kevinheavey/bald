@@ -11,9 +11,9 @@ set_option maxHeartbeats 4000000
 def Tests.bit (q : Tests) (place : String) := q.answer (.value ("move " ++ place))
 def Tests.variant (q : Tests) (place : String) := q.answer (.variant place)
 
-theorem stop : Delivers graph 617 (fun _ => []) := finish graph 617
-theorem success : Delivers graph 616 (fun _ => [.success]) := emit 616 [Event.success] stop
-theorem zero : Delivers graph 530 (fun _ => [.set .zero,.success]) := emit 530 [Event.set .zero,.success] stop
+theorem stop : Delivers graph 620 (fun _ => []) := finish graph 620
+theorem success : Delivers graph 619 (fun _ => [.success]) := emit 619 [Event.success] stop
+theorem zero : Delivers graph 529 (fun _ => [.set .zero,.success]) := emit 529 [Event.set .zero,.success] stop
 theorem error : Delivers graph 398 (fun _ => [.error]) := emit 398 [Event.error] stop
 
 namespace Section

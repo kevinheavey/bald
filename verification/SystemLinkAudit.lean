@@ -163,8 +163,8 @@ private def parse (b : ByteArray) (machine : Machine) (startup : Option (Nat × 
       let some strings := mapRange ss b.size s 1 | throw "unmapped dynamic strings"
       defs number b ss strings p n
     | _, _, _ => throw "incomplete version tags"
-  -- The loader does not need them.
-  require (f.sections b+f.section_*f.sectionCount b ≤ b.size) "truncated section headers"
+  -- The loader does not need them. Without a table, no first header holds a large count.
+  require (f.sections b == 0 || f.sections b+f.section_*f.sectionCount b ≤ b.size) "truncated section headers"
   let interp := (ss.find? (·.kind == 3)).map fun s => (List.range s.filesz).map fun i => bytes b (s.offset+i)
   return {machine, kind := number b 16 2, start := number b 24 w, segments := ss, access, physical, tags := ts, interp, entries
           sites := {}, versions, optional, own}

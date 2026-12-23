@@ -54,10 +54,10 @@ def lookup (t : Table) := arguments t && writes t [
   (8,"_32",.call (option ++ "is_some_and") [.move "_33" .other,.move "_34" .other]),
   (12,"_37",.use (.copy "(_18 as variant core::option::Option::Some)._0.0" .other)),
   (12,"_38",.use (.copy "(_18 as variant core::option::Option::Some)._0.1" .other)),
-  (12,"_40",.other "&(*_38).out_sec"), (12,"_41",.other "&(*_861)"), (12,"_39",target "_40" "_41")] &&
+  (12,"_40",.other "&(*_38).out_sec"), (12,"_41",.other "&(*_868)"), (12,"_39",target "_40" "_41")] &&
   captures t 5 "_23" (general ++ "{closure}<") [.move "_24" .other,.move "_25" .other] &&
   captures t 8 "_34" (general ++ "{closure#2}<") [] &&
-  promoted t 12 "_861" "{promoted_const#23}"
+  promoted t 12 "_868" "{promoted_const#23}"
 
 def placed (t : Table) := writes t [
   (0,"_3",.use (.move "_2.0" .other)), (0,"_7",.other "&(*_1._0)"),
