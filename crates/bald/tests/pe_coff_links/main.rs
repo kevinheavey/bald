@@ -10,6 +10,7 @@ mod coff_lto_weak_import_sweep;
 mod coff_resolution_fuzzing;
 mod coff_section_symbols_and_layout;
 mod coff_weak_external_resolution;
+mod common_sizes;
 mod constructors_weak_binding_auto_export;
 mod def_byte_identities_through_consumers;
 mod def_raw_identities_sizes_and_order;
