@@ -33,3 +33,9 @@ DelaySlot	pe-delay-import	src/write.rs	slot = sum(slot, width(machine))?;	slot =
 DelayPage	pe-delay-import	src/arm64.rs	0x9000_0000 | register, page)	0x9000_0000 | register, page + 1)	some [241, 255, 255, 240]	some [17, 0, 0, 144]	DelayArm64	address_runs
 DelayUnwind	pe-delay-import	src/write.rs	sum(start, x86::RESOLVER.len() as u64)?	sum(start, x86::TAIL_MERGE.len() as u64)?	some [0, 48, 0, 0, 119, 48, 0, 0, 0, 64, 0, 0]	some [0, 48, 0, 0, 17, 48, 0, 0, 0, 64, 0, 0]	DelayLists	unwind_row_adds
 DelayMoved	pe-delay-import	src/write.rs	sum(import.thunk, 1)?	sum(import.thunk, 2)?	some [12292, 12409, 12421]	some [12292, 12410, 12422]	DelayLists	moved_code_adds
+FastRva	pe-fast-reloc	src/lib.rs	i64::from(target) + i64::from(addend);	i64::from(target) - i64::from(addend);	some (true, [255, 255, 255, 255])	some (true, [3, 0, 0, 0])	FastFields	local_links
+FastPointer	pe-fast-reloc	src/lib.rs	Le::put_at::<u32>(file, field, value);	Le::put_at::<u32>(file, field, value + 1);	some (true, [0, 32, 64, 0])	some (true, [1, 32, 64, 0])	FastFields	address_stored
+FastJump	pe-fast-reloc	src/thunk.rs	i32::try_from(slot - end)	i32::try_from(end - slot)	some [255, 37, 2, 32, 0, 0, 204, 204]	some [255, 37, 254, 223, 255, 255, 204, 204]	FastThunks	amd64_writes
+FastLoad	pe-fast-reloc	src/thunk.rs	(slot >> 3) as u32	(slot >> 2) as u32	some [16, 6, 64, 249]	some [16, 10, 64, 249]	FastThunks	load_run
+FastCheck	pe-fast-reloc	src/thunk.rs	(rva + 16) as i64	(rva + 12) as i64	some [252, 3, 0, 20]	some [253, 3, 0, 20]	FastThunks	check_writes
+FastFar	pe-fast-reloc	src/thunk.rs	add(16, helper)	add(16, rva)	some [16, 0, 0, 176, 16, 66, 0, 145, 0, 2, 31, 214]	some [16, 0, 0, 176, 16, 2, 0, 145, 0, 2, 31, 214]	FastThunks	check_writes

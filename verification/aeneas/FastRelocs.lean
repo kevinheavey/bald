@@ -36,17 +36,17 @@ def Good (f : Fast) (r : Rule) (p : Place) (t : Target) (file : Slice Std.U8) (a
   (out.1 = false ∧ out.2.1 = file ∧ out.2.2.val = relocs ∧
     ((∃ e, r.apply p t 0 w = .error e) ∨ ∃ v, r.value p t 0 w = .ok v ∧ v < 0))
 
-private theorem narrow {s : Std.U64} (h : s.val < 2^32) :
+theorem narrow {s : Std.U64} (h : s.val < 2^32) :
     ∃ v, core.convert.num.TryFromU32U64.try_from s = ok (.Ok v) ∧ v.val = s.val := by
   obtain ⟨r,run,fits,_⟩ := Straight.result (core.convert.num.TryFromU32U64.try_from.step_spec s)
   obtain ⟨v,rfl,is⟩ := fits (by scalar_tac)
   exact ⟨v,run,is⟩
 
-private theorem word_lt {file : List Std.U8} {k n : Nat} (room : k+n ≤ file.length) : word file k n < 2^(8*n) := by
+theorem word_lt {file : List Std.U8} {k n : Nat} (room : k+n ≤ file.length) : word file k n < 2^(8*n) := by
   have := unsigned_lt (part file k n)
   rwa [PeStore.field_length room] at this
 
-private theorem extend_bound {n v : Nat} (h : v < 2^n) : -(2^n : Nat) ≤ 2*extend n v ∧ 2*extend n v < (2^n : Nat) := by
+theorem extend_bound {n v : Nat} (h : v < 2^n) : -(2^n : Nat) ≤ 2*extend n v ∧ 2*extend n v < (2^n : Nat) := by
   unfold extend; split_ifs <;> omega
 
 private theorem low_wrap (a : Nat) (b : Nat) (z : Int) (h : a = low 64 z) :
@@ -59,11 +59,11 @@ private theorem low_wrap (a : Nat) (b : Nat) (z : Int) (h : a = low 64 z) :
   unfold extend
   split_ifs <;> push_cast <;> omega
 
-private theorem low_small {v : Int} (n : Nat) (pos : 0 ≤ v) (small : v < (2^n : Nat)) : (low n v : Int) = v := by
+theorem low_small {v : Int} (n : Nat) (pos : 0 ≤ v) (small : v < (2^n : Nat)) : (low n v : Int) = v := by
   rw [PeLink.Reloc.low_cast]; exact Int.emod_eq_of_lt pos small
 
 /-- A field of whole bytes takes the value of its formula. -/
-private theorem applied {r : Rule} {p : Place} {t : Target} {x v : Int} {w n : Nat} {fit : PeLink.Reloc.Fit}
+theorem applied {r : Rule} {p : Place} {t : Target} {x v : Int} {w n : Nat} {fit : PeLink.Reloc.Fit}
     (field : r.field = .bytes n fit) (val : r.value p t x w = .ok v) :
     r.apply p t x w = PeLink.Reloc.Field.write (.bytes n fit) w v := by
   have none_ : r.constant p t x w = none := by simp [Rule.constant,field]

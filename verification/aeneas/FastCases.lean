@@ -21,4 +21,31 @@ def FastCount : Option (List Nat) :=
   | .ok out => some (out.val.map (·.val))
   | _ => none
 
+def pads (n : Nat) (h : n ≤ 28 := by decide) : Slice Std.U8 := .from (List.replicate n 0xcc#u8) (by simp; scalar_tac)
+
+def code (m : Result (core.result.Result Unit thunk.Fault × Slice Std.U8)) : Option (List Nat) :=
+  match m.match with
+  | .ok (.Ok (),out) => some (out.val.map (·.val))
+  | _ => none
+
+/-- The RVA of a symbol below its section. -/
+def FastRva : Option (Bool × List Nat) :=
+  match (write_local_rva (field [0xfe#u8,255#u8,255#u8,255#u8]) 0#usize 1#u64).match with
+  | .ok (b,out) => some (b,out.val.map (·.val))
+  | _ => none
+
+/-- A PE32 pointer. -/
+def FastPointer : Option (Bool × List Nat) :=
+  match (write_address (field [7#u8,7#u8,7#u8,7#u8]) 0#usize 0x402000#u64 true).match with
+  | .ok (b,out) => some (b,out.val.map (·.val))
+  | _ => none
+
+/-- Jumps through the slot at 0x3008 from 0x1000. -/
+def FastJump := code (thunk.write_import_thunk (pads 8) false 0x1000#u64 0x3008#u64)
+def FastLoad := (code (thunk.write_import_thunk (pads 12) true 0x1000#u64 0x3008#u64)).map fun b => (b.drop 4).take 4
+
+/-- The branch of a check thunk, and the end of a long one. -/
+def FastCheck := (code (thunk.write_check (pads 20) 0x1000#u64 0x3008#u64 0x1040#u64 0x2000#u64)).map (·.drop 16)
+def FastFar := (code (thunk.write_check (pads 28) 0x1000#u64 0x3008#u64 0x1040#u64 0x2010#u64)).map (·.drop 16)
+
 end FastCases
