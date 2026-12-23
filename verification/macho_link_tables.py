@@ -456,7 +456,7 @@ def check_samples(tools, work, objects):
         "0x100000000  other", "0x100001000  _name", "0x100002000  _local [per-thread]",
         "0x100003000  _chosen [resolver=0x00003010]", "0x100004000  _names [weak_def]",
         f"0x{value:X}  _na [absolute]", "[re-export] _lo (from libSystem)",
-        "[re-export] _long [weak_def] (_puts from libSystem)"], tools.exports(path)
+        "[re-export] _lone [per-thread] (_alone from libSystem)", "[re-export] _long [weak_def] (_puts from libSystem)"], tools.exports(path)
 
 
 def main():

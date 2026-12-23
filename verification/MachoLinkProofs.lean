@@ -714,6 +714,31 @@ theorem live_exact {i : Nat} (lt : i < x.plan.pieces.all.size) :
   rw [H.placed i (List.mem_range.mpr lt),H.live,← Job.live_exact lt]
   simp [lt]
 
+/-- **An alias means the same as its target.** Any file's reference to the
+alias reaches the address that the target's name does. -/
+theorem alias_exact {g : Global Claim} (mem : g ∈ x.job.resolved.table.globals) {name : String}
+    (alias : x.job.resolved.aliased g.name = some name) {file symbol : Nat} {s : Symbol}
+    (there : (x.job.resolved.files[file]?).bind (·.symbols[symbol]?) = some s)
+    (uses : s.name = g.name ∧ s.external = true ∧ s.location = .undefined) :
+    x.target l (x.job.resolved.referent file symbol) = x.target l (x.job.resolved.named name) := by
+  have same : x.job.resolved.referent file symbol = x.job.resolved.named g.name := by
+    simp [Resolved.referent,there,uses.1,uses.2.1,uses.2.2]
+  rw [same,H.follows g (Array.mem_toList_iff.mpr mem) name alias]
+
+/-- **dyld finds the names that the image passes on from a library**, and
+goes on to that library with the name there. `lookup_exact` turns this into its search of the trie. -/
+theorem reexport_exact {name there : String} {p : Provider} (mem : (name,there,p) ∈ x.job.reexports) {k : Nat}
+    (library : x.plan.origin p = .library k) : ⟨name,.reexport k there p.threadLocal,p.weak⟩ ∈ v.exports := by
+  have all := H.exports
+  cases listed : x.exports with
+  | error => simp [listed,Except.toOption] at all
+  | ok es =>
+    simp only [listed,Except.toOption,Option.some.injEq] at all
+    obtain ⟨own,_,done⟩ := bind_ok.mp listed
+    cases done
+    rw [← Array.mem_toList_iff,← (List.mergeSort_perm v.exports.toList _).mem_iff,← all,(List.mergeSort_perm _ _).mem_iff]
+    exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨_,mem,by simp [library]⟩)
+
 /-- **From every address in a function, the unwinder finds its record**, or
 that it has none. With `seen r = u`, this includes the unwind program of a record in `__eh_frame`. -/
 theorem unwind_exact {ps : List Pointer} (valid : c.Valid b ps) {u : Rule} (mem : u ∈ rows.1) :

@@ -3,9 +3,9 @@
 
 It has to link the C, C++ and Rust programs of macho_link_programs.py for arm64
 and x86-64 from the compilers' own commands, and they have to run if Linux can run them.
-They must define, import and export the same names as with LLD, and each function must
-unwind in the same way. Further cases check single options,
-errors, and that the audit of the output notices damage.
+They must define, import and export the same names as with LLD, or as with Bald where
+LLD lacks something, and each function must unwind in the same way. Further cases check
+single options, dylibs that pass on symbols or rename them, errors, and that the audit of the output notices damage.
 """
 
 import argparse
@@ -25,8 +25,14 @@ LEAN = Path(os.environ["LEAN_PATH"]).resolve()
 LINKER = (LEAN / "MachoLinkMain").resolve(strict=True)
 AUDIT = (LEAN / "MachoLinkAuditReplay").resolve(strict=True)
 RUNTIME = (LEAN / "MachoLinkRuntimeMain").resolve(strict=True)
-# LLD defines or asks for these even if nothing uses them.
-PRIVATE = {"dyld_stub_binder", "__dyld_private"}
+# Other linkers define or ask for these even if nothing uses them.
+PRIVATE = {"dyld_stub_binder", "__dyld_private", "__mh_dylib_header"}
+
+
+def exported(path):
+    """The export trie, without addresses."""
+    lines = corpus.run(["llvm-objdump", "--macho", "--exports-trie", path]).splitlines()
+    return sorted(re.sub(r"^0x\w+ +|=0x\w+", "", line) for line in lines[2:])
 
 
 def unwinding(image, arch):
@@ -65,19 +71,25 @@ def unwinding(image, arch):
 
 def programs(work):
     subprocess.run([sys.executable, corpus.__file__, "--only", "^(c|cxx|rust)(-|$)", "--keep", work,
-                    "--linker", f"lean={LINKER}", "--linkers", "lld,lean"], check=True)
+                    "--linker", f"lean={LINKER}", "--linkers", "lld,bald,lean"], check=True)
     images = [p for p in work.glob("*/*-lean/*") if p.suffix == ".dylib" or p.name == "out"]
     if len(images) < 80:
         sys.exit(f"found only {len(images)} images")
 
     def compare(image):
-        other = image.parent.with_name(image.parent.name.replace("-lean", "-lld")) / image.name
+        others = [image.parent.with_name(image.parent.name.replace("-lean", f"-{name}")) / image.name
+                  for name in ("lld", "bald")]
+        other = next((p for p in others if p.exists()), None)
+        if not other:
+            return 0, 0
         for kind in ("-gU", "-u", "-U"):
             ours, theirs = (set(corpus.run(["llvm-nm", kind, "-j", p]).split()) - PRIVATE for p in (image, other))
             # Only LLD names its thunks.
             theirs = {name for name in theirs if not re.search(r"\.thunk\.\d+$", name)}
             if ours != theirs:
-                sys.exit(f"{image}: llvm-nm {kind} differs from LLD in {sorted(ours ^ theirs)}")
+                sys.exit(f"{image}: llvm-nm {kind} differs from {other} in {sorted(ours ^ theirs)}")
+        if exported(image) != exported(other):
+            sys.exit(f"{image} exports {exported(image)}, not {exported(other)}")
         ours, theirs = (unwinding(p, image.parent.name.removesuffix("-lean")) for p in (image, other))
         for name in ours.keys() & theirs.keys():
             if ours[name] != theirs[name]:
@@ -111,7 +123,8 @@ def damage(work):
 
     with ThreadPoolExecutor(2) as pool:
         list(pool.map(check, [(name, link, arch) for arch in corpus.ARCHES
-                              for name, link in [("c-basic", 1), ("c-basic-old", 1), ("c-dylib", 2)]] +
+                              for name, link in [("c-basic", 1), ("c-basic-old", 1), ("c-dylib", 2), ("c-reexport-listed-old", 2),
+                                                 ("c-alias-library", 2), ("c-resolver", 1)]] +
                       [("cxx-dwarf", 1, "arm64"), ("cxx-dwarf", 1, "x86_64"), ("c-instructions", 1, "x86_64")]))
 
 
@@ -129,6 +142,19 @@ OPTIONS = [
     ("-Wl,-fixup_chains", r"LC_DYLD_CHAINED_FIXUPS", r"LC_DYLD_INFO_ONLY"),
     ("-Wl,-adhoc_codesign", r"LC_CODE_SIGNATURE", None),
     ("-Wl,-no_adhoc_codesign", r"cmd LC_MAIN", r"LC_CODE_SIGNATURE"),
+    ("-Wl,-alias,_main,_begin -Wl,-e,_begin -Wl,-dead_strip", r"cmd LC_MAIN", None),
+]
+
+# Whole programs, which also call the resolver from its own image.
+WHOLE = "cc main.c library.c choose.c -Wl,-dead_strip -o out"
+MORE = [
+    corpus.Program("resolver-whole", "c_resolver", [WHOLE], "210 1\n11 3\n"),
+    corpus.Program("resolver-whole-old", "c_resolver", [WHOLE], "210 1\n11 3\n", minimum="11.0"),
+    # Each name leads through others to a definition that may go if nothing needs it.
+    corpus.Program("alias-chain", "c_alias", [
+        "cc main.c library.c -Wl,-dead_strip -Wl,-alias,_middle,_other -Wl,-alias,_real,_middle "
+        "-Wl,-alias,_numbers,_figures -Wl,-alias,_count,_tally -Wl,-alias,_start,_main -Wl,-alias,_same,_also -o out"],
+        "6 11 2\n1 1 5\n", 3),
 ]
 
 
@@ -144,7 +170,10 @@ def options(setup, linker):
             sys.exit(f"{arch} {flags}: unexpected load commands\n{text}")
 
     with ThreadPoolExecutor() as pool:
+        jobs = [pool.submit(setup.check, p, linker, arch) for p in MORE for arch in corpus.ARCHES]
         list(pool.map(check, [(arch, i) for arch in corpus.ARCHES for i in range(len(OPTIONS))]))
+        for job in jobs:
+            job.result()
 
 
 SOURCES = {
@@ -153,6 +182,9 @@ SOURCES = {
     "uses.c": "int gone(void); int main(void) { return gone(); }",
     "again.c": "int main(void) { return 1; }",
     "weak.c": "__attribute__((weak)) int gone(void) { return 0; }",
+    "list.txt": "# comment\n_main _begin\n_main\n",
+    "own.txt": "_main\n",
+    "names.txt": "_printf\n_absent\n",
     # A tag in the top byte, a distance, and a reference past the end.
     "words.c": """int printf(const char *, ...);
 static int row[4] = {1, 2, 3, 4};
@@ -184,6 +216,15 @@ ERRORS = [
     (["main.o", "-install_name", "x"], "the output is not a dylib"),
     (["main.o", "-stack_size", "0x1001"], "page size"),
     (["main.o", "-headerpad", "wide"], "invalid number wide"),
+    (["main.o", "-alias", "_main"], "missing argument of -alias"),
+    (["main.o", "-alias", "_absent", "_begin"], "undefined symbol: _absent, referenced by -alias"),
+    (["main.o", "-alias", "_one", "_two", "-alias", "_two", "_one"], "referenced by -alias"),
+    (["main.o", "none.o", "-alias", "_unrelated", "_main"], "duplicate symbol _main"),
+    (["main.o", "-alias_list", "list.txt"], "list.txt: expected a symbol and its alias, not _main"),
+    (["main.o", "-reexported_symbols_list", "names.txt"], "only a dylib can pass on symbols"),
+    (["main.o", "-dylib", "-syslibroot", "SDK", "-lSystem", "-reexported_symbols_list", "names.txt"], "_absent"),
+    (["main.o", "-dylib", "-syslibroot", "SDK", "-lSystem", "-reexported_symbols_list", "own.txt"],
+     "_main cannot be passed on, since no library has it"),
     (["text.o"], "text.o"),
     (["bitcode.o"], "bitcode.o"),
     (["other.o"], "other.o"),
@@ -200,7 +241,8 @@ def errors(work, setup, linker):
         corpus.run(["clang", "--target=arm64-apple-macos13.0", *flags, "-c", source, "-o", out], work)
 
     for name in SOURCES:
-        cc(name, Path(name).with_suffix(".o"))
+        if name.endswith(".c"):
+            cc(name, Path(name).with_suffix(".o"))
     cc("main.c", "bitcode.o", "-flto")
     intel = ["clang", "--target=x86_64-apple-macos13.0", "-c"]
     corpus.run([*intel, "main.c", "-o", "other.o"], work)
@@ -212,7 +254,7 @@ def errors(work, setup, linker):
     def link(args, status):
         return corpus.run([LINKER, *args], work, status=status)
 
-    cases = [(BASIC + args, message) for args, message in ERRORS]
+    cases = [(BASIC + [setup.sdk if a == "SDK" else a for a in args], message) for args, message in ERRORS]
     cases += [(BASIC[2:] + ["main.o"], "missing -arch"), (BASIC[:2] + ["main.o"], "missing -platform_version"),
               (["-arch", "arm64e", *BASIC[2:], "main.o"], "linking for arm64e is unsupported"),
               (INTEL + ["main.o"], "main.o"),

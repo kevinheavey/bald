@@ -2,6 +2,7 @@ import MachoLinkFrames
 import MachoLinkImage
 import MachoLinkRead
 import MachoLinkResolve
+import MachoLinkResolver
 import CoreLinkArchive
 
 /-! Find and read every file of a link: those on the command line, the
@@ -216,13 +217,13 @@ def add (o : Options) (p : Platform) (want : Wanted) (optional : Bool) (x : Inpu
   let x := { x with paths := x.paths.insert path }
   let one := fun (f : ObjectFile) => { x with pools := x.pools.push (path,[.new path (.ok f) true position]) }
   match ← Disk.lift (readFile path want (← Disk.read path)) with
-  | .object f => return one f
+  | .object f => return one (← Disk.lift f.expand)
   | .libraries ls => addLibrary o p want x position ls loading optional
   | .archive data =>
     let members ← Archive.load path data
     let candidates := members.toList.map fun y =>
       let file := do match ← readFile y.path want y.data with
-        | .object f => return f
+        | .object f => f.expand
         | _ => throw s!"{y.path}: not an object"
       Candidate.new y.path file whole position
     return { x with pools := x.pools.push (path,candidates) }
@@ -284,7 +285,13 @@ private def readPatterns (files : List String) : m (List String) := do
 
 /-- Names that the link needs whatever the objects say. -/
 def roots (o : Options) : List String :=
-  (if o.kind == .program then [o.entry] else []) ++ o.wanted ++ o.exported.filter Options.literal
+  (if o.kind == .program then [o.entry] else []) ++ o.wanted ++ (o.exported ++ o.reexported).filter Options.literal
+
+/-- The aliases of the command line are symbols of an object without sections. -/
+def aliasObject (arch : Arch) (p : Platform) (aliases : List (String × String)) : ObjectFile :=
+  { path := "-alias", arch, platforms := [p], sections := #[], atoms := true, options := [], dataInCode := #[]
+    symbols := aliases.toArray.map fun (target,name) =>
+      { name, location := .alias target, value := 0, external := true, hidden := false, desc := 0 } }
 
 def read (o : Options) : m Job := do
   let some arch := o.arch | Disk.fail "missing -arch"
@@ -292,7 +299,9 @@ def read (o : Options) : m Job := do
   -- An empty list still means that nothing else is exported.
   let exported := o.exported ++ (← readPatterns o.exportedFiles)
   let unexported := o.unexported ++ (← readPatterns o.unexportedFiles)
-  let o := { o with exported, unexported }
+  let reexported ← readPatterns o.reexportedFiles
+  let aliases := o.aliases ++ (← o.aliasFiles.mapM fun f => do Disk.lift (label f (Options.aliasList (← Disk.text f)))).flatten
+  let o := { o with exported, unexported, reexported, aliases }
   let want : Wanted := ⟨arch,platform.id⟩
   let loader ← match o.loader with
     | some path => Inputs.loaderNames want path
@@ -300,6 +309,8 @@ def read (o : Options) : m Job := do
   let mut inputs : Inputs := {}
   for q in o.requests do inputs ← inputs.add o platform want false q
   Disk.lift (require (!inputs.pools.isEmpty) "no object files")
+  if !aliases.isEmpty then
+    inputs := { inputs with pools := inputs.pools.push ("-alias",[.new "-alias" (.ok (aliasObject arch platform aliases)) true 0]) }
   let (x,resolved) ← inputs.settle o platform want loader (roots o) 256 {}
   let files ← Disk.lift (resolved.files.mapM ObjectFile.explicit)
   return ⟨o,arch,platform,x.linked,{ resolved with files }⟩

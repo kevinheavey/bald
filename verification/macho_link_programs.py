@@ -54,6 +54,8 @@ class Program:
     # The oldest macOS it may run on. Linkers choose formats by this.
     minimum: str = "13.0"
     arches: list = field(default_factory=lambda: list(ARCHES))
+    # The linkers that cannot link it.
+    without: tuple = ()
 
 
 BASIC = "twice 6 3\nsquare 16 5\nnegate -5 7\n3 9 1\n0 11 5\n[shared]6[shared]6[tail-shared]11[]0\n"
@@ -148,6 +150,31 @@ def programs():
             # Everything comes through the library that passes it on.
             f"cc main.c -L. -louter -Wl,-rpath,@executable_path {options} -o out",
         ], "8 18\n101 3 1\n", libraries=["libouter.dylib", "libinner.dylib"], minimum=minimum)
+    # Single names of another library, and other names for symbols.
+    passed = "3 15 6\n1 16 16\n"
+    for name, options, without in [
+        ("", " ".join(f"-Wl,-exported_symbol,_{n}" for n in ["twice", "add", "values", "choice", "counter", "bump"]), ()),
+        ("-listed", "-Wl,-reexported_symbols_list,names", ("lld",)),
+        ("-listed-old", "-Wl,-reexported_symbols_list,names", ("lld",)),
+    ]:
+        yield Program(f"c-reexport{name}", "c_reexport", [
+            library.format("libinner") + " inner.c", library.format("libouter") + f" outer.c -L. -linner {options}",
+            "cc main.c -L. -louter -Wl,-rpath,@executable_path -o out",
+        ], passed, libraries=["libouter.dylib", "libinner.dylib"], without=without,
+            minimum="11.0" if name == "-listed-old" else "13.0")
+    yield Program("c-alias", "c_alias", [
+        library.format("libalias") + " library.c -Wl,-alias,_real,_other -Wl,-alias,_numbers,_figures -Wl,-alias,_count,_tally",
+        "cc main.c libalias.dylib -Wl,-alias,_start,_main -Wl,-alias,_same,_also -Wl,-rpath,@executable_path -o out",
+    ], "6 11 2\n1 1 5\n", 3, libraries=["libalias.dylib"])
+    yield Program("c-alias-library", "c_alias_library", [
+        library.format("libinner") + " inner.c",
+        library.format("libouter") + " outer.c -L. -linner -Wl,-alias_list,aliases",
+        "cc main.c -L. -louter -Wl,-rpath,@executable_path -o out",
+    ], "3 7 1\n6 1 46\n", libraries=["libouter.dylib", "libinner.dylib"], without=("lld",))
+    yield Program("c-resolver", "c_resolver", [
+        library.format("libresolver") + " choose.c library.c",
+        "cc main.c libresolver.dylib -Wl,-rpath,@executable_path -o out",
+    ], "210 1\n11 3\n", libraries=["libresolver.dylib"], without=("lld", "bald", "bald-as-ld"))
     yield Program("c-weak", "c_weak", [
         library.format("libweak") + " library.c", "cc main.c other.c libweak.dylib -Wl,-rpath,@executable_path -o out",
         library.format("libweak") + " -DREMOVED library.c",
@@ -454,7 +481,7 @@ def main():
         failed = 0
         with ThreadPoolExecutor(args.jobs) as pool:
             jobs = {pool.submit(setup.check, p, l, a): f"{p.name} {a} {l.name}"
-                    for p in chosen for a in arches if a in p.arches for l in linkers}
+                    for p in chosen for a in arches if a in p.arches for l in linkers if l.name not in p.without}
             for job in as_completed(jobs):
                 if error := job.exception():
                     failed += 1

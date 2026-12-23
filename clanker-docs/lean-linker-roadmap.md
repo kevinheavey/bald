@@ -70,7 +70,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [20 to 25](#webassembly-streams-20-to-25) | Parts of the WebAssembly linker | Finished |
 | [26 to 31](#mach-o-streams-26-to-31) | Parts of the Mach-O linker | Finished |
 | [32 to 34](#streams-32-to-34-basic-linkers) | A basic linker for each format | Finished |
-| [35 to 47](#streams-35-to-47-features) | Features of each format | After the format's basic linker. 36, 38, 40, 43 and 47 are finished |
+| [35 to 47](#streams-35-to-47-features) | Features of each format | After the format's basic linker. 36, 38, 40, 43, 44 and 47 are finished |
 | **Bald's own code** | | |
 | [48 to 56](#streams-48-to-56-prove-balds-rust) | Prove Bald's PE, Wasm and Mach-O code against the reference | Now. 48, 50, 52 to 54 and 56 are finished |
 | [57 to 65](#streams-57-to-65-hunt-for-bugs-in-bald) | Find Bald bugs with the finished checkers | Now, all at once. 57, 58, 60, 61, 64 and 65 are finished |
@@ -371,7 +371,7 @@ Links can be checked on Linux, where an emulator runs the simpler programs. The
 | 28 Runtime checker | `MachoLinkRuntime*` | **Finished.** [A proved check](macho-runtime.md) of compact unwind, `__eh_frame`, thread-locals, function starts and the code signature. It takes dyld's pointers from 27 | A proved check accepts LLD and Bald images and rejects damaged ones, including every page hash |
 | 29 Relocations | `MachoLinkReloc*` | [Formula and encoding](macho-link-relocations.md) of each type on arm64 and x86-64, with paired records and GOT relaxation | Finished |
 | 30 Tables | `MachoLinkTables*` | **Finished.** [Writers and readers](macho-tables.md) of chained fixups, the export trie, stubs, unwind info and an ad-hoc signature. The readers also accept what LLD and Bald write, so 27 can use them | As 24 |
-| 31 Programs | `macho_link_programs*` | **Finished.** [The corpus](macho-programs.md): 43 programs linked from the commands of `clang` and `rustc`. Streams 34 and 44 to 47 add to it | CI runs what an emulator can on Linux and everything on a Mac, and compares LLD, Bald and Apple's linker |
+| 31 Programs | `macho_link_programs*` | **Finished.** [The corpus](macho-programs.md): 55 programs linked from the commands of `clang` and `rustc`. Stream 46 adds to it | CI runs what an emulator can on Linux and everything on a Mac, and compares LLD, Bald and Apple's linker |
 
 ### Streams 32 to 34: basic linkers
 
@@ -398,10 +398,9 @@ so stream 41 starts from there. Stream 42 takes its programs out of `LATER` in
 
 **Stream 34 is finished.** [The Mach-O linker](macho-linker.md) links the corpus's C programs for
 arm64, and theorems say what they do once dyld has loaded them. Dylibs, thread-locals and
-the C++ programs that Linux can run already pass too. Left are single re-exported symbols, aliases
-and resolvers in 44, and all of
-Objective-C and Swift in 46. No stream has the debug map for `-g` or the merging of equal
-literals yet.
+the C++ programs that Linux can run already pass too, and **stream 44** added symbols passed on
+from other libraries, aliases and resolvers. Objective-C and Swift are left for 46. No stream has the
+debug map for `-g` or the merging of equal literals yet.
 
 **Stream 47 is finished.** [The Mach-O linker](macho-linker.md) links every C and C++ program for x86-64 that
 it links for arm64. The rest of the corpus waits for stream 46 on both machines.
@@ -413,7 +412,7 @@ its programs in the corpus link, run and pass in CI.
 
 | PE/COFF | WebAssembly | Mach-O |
 | --- | --- | --- |
-| 35 DLLs, exports and import libraries | 40 C++ and exceptions (finished) | 44 Dylibs and bundles |
+| 35 DLLs, exports and import libraries | 40 C++ and exceptions (finished) | 44 Dylibs and bundles (finished) |
 | 36 Exceptions and unwinding | 41 Rust | 45 C++ and unwinding |
 | 37 Thread-locals, the MinGW and MSVC runtimes, C++ and Rust | 42 Threads and shared memory | 46 Thread-locals, Objective-C and Swift |
 | 38 ARM64 (finished) | 43 Shared modules and wasm64 (finished) | 47 x86-64 (finished) |

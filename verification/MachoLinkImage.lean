@@ -156,7 +156,7 @@ def Leads : ExportTarget → Prop
   | .regular a => v.owns a
   | .absolute _ => True
   | .threadLocal a => ∃ i ∈ v.sections.toList, i.type = 0x13 ∧ Within a 24 i.address i.size ∧ (a-i.address)%24 = 0
-  | .reexport n _ => n < v.dependencies.size
+  | .reexport n _ _ => n < v.dependencies.size
   | .resolver s f => v.runs s ∧ v.runs f
 
 instance (t : ExportTarget) : Decidable (v.Leads t) := by unfold Leads; split <;> infer_instance

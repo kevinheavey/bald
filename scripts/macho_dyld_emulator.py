@@ -201,6 +201,7 @@ class Machine:
         self.ntls = 0
         self.icount = 0
         self.exited = False
+        self.running = False
         self.error = None
         self.exceptions = {}  # object -> type_info
         self.caught = []
@@ -315,7 +316,9 @@ class Machine:
         if kind == 2:
             return e[1]
         if e[3] & 0x10:
-            raise EmuError('resolver unsupported')
+            if self.running:
+                raise EmuError('lazy binding to a resolver is unsupported')
+            return self.call(e[2] + im.text_vmaddr + im.slide)
         return e[1] + im.text_vmaddr + im.slide
 
     def sys_sym(self, name):
@@ -853,11 +856,14 @@ class Machine:
             self.uc.reg_write(UC_X86_REG_RBP, 0)
         self.error = None
         self.exited = False
+        self.running = True
         try:
             self.uc.emu_start(fn, 0xffffffffffffffff, count=limit)
         except UcError as e:
             pc = self.uc.reg_read(UC_ARM64_REG_PC if self.arch == 'arm64' else UC_X86_REG_RIP)
             raise EmuError('fault %s at pc=%x' % (e, pc))
+        finally:
+            self.running = False
         if self.error:
             raise EmuError(self.error)
         pc = self.uc.reg_read(UC_ARM64_REG_PC if self.arch == 'arm64' else UC_X86_REG_RIP)
@@ -888,7 +894,8 @@ def run(arch, exe, dylibs=()):
         base = 0x300000000
         for d in dylibs:
             m.load(d, base); base += 0x100000000
-        for im in m.images:
+        # Libraries first, since binding to a symbol with a resolver calls it.
+        for im in reversed(m.images):
             m.apply_fixups(im)
         for im in m.images:
             m.apply_weak(im)

@@ -78,8 +78,7 @@ def ObjectFile.supported (f : ObjectFile) : Result Unit := label f.path do
     require (known.contains s.type) s!"{name}: unsupported section type {s.type}"
     require (!s.name.startsWith "__objc_") s!"{name}: Objective-C is unsupported"
   for s in f.symbols do
-    require (!s.resolver) s!"{s.name}: symbol resolvers are unsupported"
-    if let .alias target := s.location then throw s!"{s.name}: an alias of {target} is unsupported"
+    if let .alias target := s.location then require (!s.weak) s!"{s.name}: a weak alias of {target} is unsupported"
 
 namespace Pieces
 
@@ -242,6 +241,31 @@ def visible (j : Job) (name : String) : Bool :=
 /-- Whether dyld may replace the definition by another image's. -/
 def shared (j : Job) (name : String) : Bool := (j.resolved.chosen name).any (·.claim.weak) && j.visible name
 
+/-- Whether the image exports a name of its own, or one from a library
+that it has under another name. -/
+def reexport (j : Job) (name : String) : Bool :=
+  let o := j.options
+  o.kind == .library && match j.resolved.chosen name with
+    | some _ => j.visible name || o.reexported.any (Options.matches_ · name)
+    | none => (o.exported ++ o.reexported).any (Options.matches_ · name)
+
+/-- The names that this image passes on from libraries, with the names there. -/
+def reexports (j : Job) : List (String × String × Provider) :=
+  let o := j.options
+  let r := j.resolved
+  let patterns := o.exported ++ o.reexported
+  -- Libraries have many names, so only look through them for patterns.
+  let names := if patterns.all Options.literal then patterns else patterns ++ r.offered.toList.map (·.1)
+  let aliases := (r.table.globals.toList.map (·.name)).filter (r.aliased · |>.isSome)
+  (((names ++ aliases).filter j.reexport).mergeSort (· ≤ ·)).eraseReps.filterMap fun name =>
+    let target := r.follow name
+    match r.home (.global target) with
+    | .outside p => some (name,target,p)
+    | _ => none
+
+/-- Whether unused code that other images can find has to stay. -/
+def keeps (j : Job) : Bool := j.options.kind != .program || j.options.offering || !j.options.exported.isEmpty
+
 /-- A piece whose global names were all defined elsewhere. -/
 def lost (j : Job) (p : Piece) : Bool :=
   match p.file with
@@ -259,17 +283,19 @@ def root (j : Job) (p : Piece) : Bool :=
   else if !j.options.collect then true
   else
     let type := p.flags%256
-    let keep := j.options.kind != .program || j.options.offering || !j.options.exported.isEmpty
     [9,0xa,0xd,0x15].contains type || p.flags &&& 0x10000000 != 0 ||
       match p.file with
       | none => false
       | some file =>
         let f := j.resolved.files[file]!
-        !f.atoms || p.symbols.any fun i => (f.symbols[i]?).any fun s => pinned s || keep && s.external && j.visible s.name
+        !f.atoms || p.symbols.any fun i => (f.symbols[i]?).any fun s => pinned s || j.keeps && s.external && j.visible s.name
 
-/-- The pieces that define the names which the command line asks for. -/
+/-- The pieces that define the names which the command line asks for, and
+those that other images find by an alias. -/
 def asked (j : Job) (x : Pieces) : List Nat :=
-  (roots j.options).filterMap fun name => (x.of j.resolved (j.resolved.home (.global name))).map (·.1)
+  let aliases := if !j.keeps then [] else
+    (j.resolved.table.globals.toList.map (·.name)).filter fun name => (j.resolved.aliased name).isSome && j.visible name
+  (roots j.options ++ aliases).filterMap fun name => (x.of j.resolved (j.resolved.home (j.resolved.named name))).map (·.1)
 
 /-- The pieces that each one's fixups lead to. -/
 def targets (j : Job) (x : Pieces) (p : Piece) : List Nat :=
