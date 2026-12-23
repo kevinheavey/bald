@@ -112,6 +112,8 @@ pub fn update_snapshot(
                 .collect();
         } else if let Some(member) = file.members.first_mut() {
             member.content = changed.content_hash;
+            // It may have gained its first class, which is no reason to decline.
+            member.loading = Loading::of(changed.data).unwrap_or(Loading::UNKNOWN);
         }
     }
     let current: rustc_hash::FxHashMap<_, _> = renamed.iter().map(|(old, new)| (old.as_str(), new)).collect();

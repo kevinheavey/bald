@@ -166,7 +166,9 @@ impl Snapshot {
                 let mut header = [0u8; 25];
                 Le::put_at::<u64>(&mut header, 0, member.content);
                 Le::put_at::<u64>(&mut header, 8, member.loading.fingerprint);
-                header[16] = u8::from(member.loading.objc) | (u8::from(member.loading.autolink) << 1);
+                header[16] = u8::from(member.loading.objc)
+                    | (u8::from(member.loading.autolink) << 1)
+                    | (u8::from(member.loading.forced) << 2);
                 header[17..].copy_from_slice(&u64::from(matches!(member.kind, MemberKind::Linked(_))).to_le_bytes());
                 out.extend_from_slice(&header);
                 match &member.kind {
@@ -239,10 +241,15 @@ impl Snapshot {
                 let content = input.word()?;
                 let fingerprint = input.word()?;
                 let flags = input.take(1)?[0];
-                if flags > 3 {
+                if flags > 7 {
                     return None;
                 }
-                let loading = loading::Loading { fingerprint, objc: flags & 1 != 0, autolink: flags & 2 != 0 };
+                let loading = loading::Loading {
+                    fingerprint,
+                    objc: flags & 1 != 0,
+                    autolink: flags & 2 != 0,
+                    forced: flags & 4 != 0,
+                };
                 let mut providers = providers::Providers::default();
                 let kind = match input.word()? {
                     0 => {
