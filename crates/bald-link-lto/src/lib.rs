@@ -737,7 +737,7 @@ pub fn run<'link: 'options, 'options>(
             (options.symbols.extraction.keep_commons, &native),
         )?;
     }
-    let prevailing = options.symbols.extraction.ld_lld.then(|| bald_lto_symbols::order::prevailing(&resolutions));
+    let mut prevailing = options.symbols.extraction.ld_lld.then(|| bald_lto_symbols::order::prevailing(&resolutions));
     let native_preempted = (!options.symbols.extraction.ld_lld)
         .then(|| bald_link_lto_generated::preemption::native_names(&resolutions, &native));
     let mut generated_at = if options.symbols.extraction.ld_lld {
@@ -881,7 +881,8 @@ pub fn run<'link: 'options, 'options>(
         comdats.as_ref(),
         &claimed,
         |file| plugins[file.id.owner.0].plugin.comdat_keys(file.id.local),
-        !options.symbols.extraction.ld_lld,
+        prevailing.as_mut(),
+        native_preempted.as_ref(),
     )?;
     if options.symbols.extraction.ld_lld && !visibility.is_empty() {
         let names: Vec<_> = visibility

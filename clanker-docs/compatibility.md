@@ -1123,6 +1123,8 @@ IR input that no plugin claims. Plugins are never ignored silently:
   wrapped. Bald warns in that case. (GNU ld wraps none of the IR's uses.)
 - In GNU mode a wrapped IR reference gives its visibility to `__wrap_foo`,
   and a `__real_foo` reference to `foo`, as native references do.
+- In GNU mode a member of a discarded IR group that no kept input defines is
+  answered `UNDEF`, as in GNU ld, and GCC then keeps that copy.
 - With `--wrap=foo`, an IR `__wrap_foo` that nothing references (no
   reference to `foo`, and in GNU mode none to `__real_foo`, which stands in
   for builtins such as `malloc` GCC's IR does not list) is reported IR-only,
