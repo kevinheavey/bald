@@ -786,6 +786,40 @@ fn a_rebuilt_member_that_loses_a_name_dead_code_requests_leaves() {
     }
 }
 
+/// The first data segment a patch writes into a module of 64-bit addresses
+/// has an `i64.const` offset: an `i32.const` there makes the module invalid.
+#[test]
+fn the_first_data_of_a_64_bit_memory_has_a_64_bit_offset() {
+    if !tools() {
+        return;
+    }
+    for (machine, constant) in [("wasm32", 0x41), ("wasm64", 0x42)] {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let mut log = String::new();
+        for (stem, source) in [
+            ("a.rcgu", format!("{VAL} {{ return 1; }}")),
+            ("b.rcgu", "int d = 8;".to_owned()),
+            ("b.rcgu", "int d = 8; int e = 9;".to_owned()),
+        ] {
+            std::fs::write(dir.join("unit.c"), source).unwrap();
+            let mut clang = Command::new("clang");
+            clang.current_dir(dir).args(["-target", machine, "-O1", "-ffunction-sections", "-fdata-sections", "-c"]);
+            assert!(clang.args(["unit.c", "-o", &format!("{stem}.o")]).status().unwrap().success());
+            if stem == "b.rcgu" {
+                let relink = link(dir, "out.wasm", &["-m", machine, "--no-entry", "a.rcgu.o", "b.rcgu.o"]);
+                log = String::from_utf8_lossy(&relink.stderr).into_owned();
+                assert!(relink.status.success(), "{log}");
+            }
+        }
+        assert!(log.contains("replace-link"), "{machine}: {log}");
+        let parts = bald_test_support_wasm_objects::parts(&dir.join("out.wasm"));
+        let (_, data) = parts.iter().find(|&&(id, _)| id == 11).unwrap();
+        // The padded count, the segment's flags, and its offset.
+        assert_eq!(data[5..7], [0, constant], "{machine}: {log}");
+    }
+}
+
 /// The contents of the custom section `name`.
 fn custom_section(module: &[u8], name: &str) -> Option<Vec<u8>> {
     let leb = |at: &mut usize| {

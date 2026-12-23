@@ -101,6 +101,8 @@ pub struct Image<'a> {
     pub export_names: hashbrown::HashSet<&'a str>,
     /// The table's limits (flags, minimum, maximum), when it has one.
     pub limits: Option<(u8, u32, Option<u32>)>,
+    /// Whether the memory has 64-bit addresses.
+    pub memory64: bool,
     /// The one element segment's base and length.
     pub elements: Option<(u32, u32)>,
     /// Globals by name; None for a name several have (one is local to an input).
@@ -213,6 +215,7 @@ impl<'a> Image<'a> {
             exports: Default::default(),
             export_names: Default::default(),
             limits: None,
+            memory64: false,
             elements: None,
             globals: HashMap::new(),
             segments: Vec::new(),
@@ -271,6 +274,10 @@ impl<'a> Image<'a> {
                         };
                         image.limits = Some((flags, min, max));
                     }
+                }
+                5 => {
+                    let count = u32_at(payload, &mut at).ok_or_else(|| unreadable("memory"))?;
+                    image.memory64 = count != 0 && *payload.get(at).ok_or_else(|| unreadable("memory"))? & 4 != 0;
                 }
                 7 => {
                     for _ in 0..u32_at(payload, &mut at).ok_or_else(|| unreadable("exports"))? {
