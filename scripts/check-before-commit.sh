@@ -57,6 +57,10 @@ if ! plan=$(scripts/check-kani-plan.sh 2>&1); then
     fail "check-kani-plan"
 fi
 
+# An edit to a line that a mutation of the Lean catalogs replaces fails this.
+echo "check-before-commit: check-crates-aeneas --check"
+python3 scripts/check-crates-aeneas.py --check || fail "the catalogs of scripts/check-crates-aeneas.py"
+
 echo "check-before-commit: check-format"
 wait "$format" || {
     cat "$format_log" >&2
