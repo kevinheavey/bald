@@ -15,6 +15,7 @@ mod program;
 
 use anyhow::{Context, Result, ensure};
 use bald_test_support_fuzz::{Case, Rng, checked, finding, run, semantic_wasm};
+use bald_test_support_fuzz_jobs::nothing_checked;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use options::{Kind, Link};
 use program::{Program, Shape};
@@ -469,8 +470,7 @@ fn node_loads_everything() -> bool {
 
 fn main() {
     if !node_loads_everything() {
-        println!("skipping WebAssembly options: needs Node 24 or later");
-        return;
+        nothing_checked("needs Node 24 or later");
     }
     semantic_wasm("WebAssembly options", &["clang", "clang++", "llvm-ar", "node"], case);
 }

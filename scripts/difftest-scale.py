@@ -18,6 +18,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from script_support import nothing_checked
+
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_BALD = ROOT / "target" / "release" / "bald"
@@ -87,9 +89,7 @@ def main() -> int:
     required = ("cc", "ld", "nm", "readelf")
     missing = [tool for tool in required if shutil.which(tool) is None]
     if missing:
-        print(f"skipping: giant ELF differential needs {', '.join(missing)}")
-        print("skipping: this is a loud skip, not a pass: no scale links were compared")
-        return 0
+        nothing_checked(f"giant ELF differential needs {', '.join(missing)}")
     if not os.access(args.bald, os.X_OK):
         raise SystemExit(f"build the release binary first ({args.bald} missing)")
 

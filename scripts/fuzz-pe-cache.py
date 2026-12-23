@@ -23,6 +23,7 @@ import os, random, shutil, subprocess, sys, tempfile, time
 
 from fuzz_pe_fields import pdb_fields, pe_fields, set_field
 from fuzz_support import bald_binary, finish_mutations, mutate_bytes, mutation_settings, run_directory_case
+from script_support import nothing_checked
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BALD = bald_binary(sys.argv, os.path.join(ROOT, "target", "release", "bald" + (".exe" if os.name == "nt" else "")))
@@ -95,8 +96,7 @@ def main():
     objects, case = os.path.join(WORK, "objects"), os.path.join(WORK, "case")
     os.makedirs(objects)
     if shutil.which("clang") is None or not build(objects):
-        print("skipping: clang cannot emit COFF with CodeView here — the PE cache NOT fuzzed")
-        sys.exit(0)
+        nothing_checked("clang cannot emit COFF with CodeView here — the PE cache NOT fuzzed")
     if not prepare(objects, case):
         print("harness error: the first link failed")
         sys.exit(2)
