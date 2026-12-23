@@ -24,7 +24,9 @@ use pdb::{pdb_equal, pdb_summary, same_records};
 use source::{DELAYED, LIBRARIES};
 
 const GNU_FLAGS: &[&str] = &["--gc-sections", "--strip-all", "--disable-dynamicbase"];
-const FLAGS: &[&str] = &["/debug:full", "/opt:ref", "/guard:cf", "/dynamicbase:no", "/merge:.pdata=.rdata"];
+const FLAGS: &[&str] = &["/debug:full", "/opt:ref", "/guard:cf", "/merge:.pdata=.rdata", "/dynamicbase:no"];
+/// ARM64 images may not be fixed.
+const ARM64_FLAGS: &[&str] = FLAGS.split_last().unwrap().1;
 
 struct Target {
     name: &'static str,
@@ -239,7 +241,11 @@ impl Format for Pe {
     }
 
     fn link_flags(&self) -> &[&'static str] {
-        if self.target.gnu.is_some() { GNU_FLAGS } else { FLAGS }
+        match self.target.gnu {
+            Some(_) => GNU_FLAGS,
+            None if self.target.dlltool == "arm64" => ARM64_FLAGS,
+            None => FLAGS,
+        }
     }
 
     fn has_order(&self) -> bool {
