@@ -34,12 +34,11 @@ output identity. The CLI check below exercises real output identity and fallback
 
 ## Symbolic obligations
 
-Three Kani harnesses check the production section comparator on arbitrary
-12-byte input and output arrays. The zero-field case compares the entire
-contribution. With one four-byte field, only the leading and trailing gaps
-determine equality. With two four-byte fields at the ends, a changed middle
-gap must yield exactly that copy for data, or a changed-section verdict for code.
-The section's executable flag is symbolic.
+[A Lean proof](../verification/aeneas/CompareGaps.lean) covers the production
+section comparator for contributions of any length and any ordered relocation
+fields. A contribution is unchanged exactly if every byte outside the fields
+is the same. Changed gaps are listed only for data with more than one field
+and at most eight changed gaps. Otherwise the section is reported as changed.
 
 For a fixed-position `R_X86_64_64` record, the old and new symbol indices
 range independently over all 32-bit indices, and the old and new signed
@@ -98,11 +97,13 @@ timing differences measure run-to-run variation.
 
 ## Reproduction
 
-Use the pinned Rust toolchain and Kani 0.68.0. The executable check requires
+Use the pinned Rust toolchain, Kani 0.68.0 and a built checkout of the [Aeneas
+fork](aeneas.md) in `$AENEAS`. The executable check requires
 x86-64 Linux, GCC and an executable temporary directory.
 
 ```sh
-python3 scripts/kani.py bald-input-patch-compare bald-fast-relink-commit
+python3 scripts/check-crates-aeneas.py "$AENEAS" input-patch-compare
+python3 scripts/kani.py bald-fast-relink-commit
 cargo test --locked -p bald-fast-relink-commit --lib every_transition
 cargo test --locked -p bald --test incremental_relinks fixed_layout_edits_match_fresh_links
 ```

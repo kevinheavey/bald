@@ -225,3 +225,11 @@ DelFirst	layout-placement	src/lib.rs	start.min(site)	start.max(site)	some 8	some
 DelSite	layout-placement	src/lib.rs	if u64::from(start) >= off.0 {	if u64::from(start) > off.0 {	some (14, false, true)	some (14, false, false)	DelStream	relocation_exact
 DelEmpty	layout-placement	src/lib.rs	self.next.wrapping_sub(1)	self.next.wrapping_sub(2)	some (4, true, false)	some (4, false, false)	DelStream	remap_deleted_exact
 DelJump	layout-placement	src/lib.rs	self.next += GALLOP + 1 + rest	self.next += GALLOP + rest	some (88, false, false)	some (89, false, false)	DelStream	remap_exact
+RegularStride	input-patch-spans	src/union.rs	|| stride < width	|| stride <= width	some [(1, 9), (9, 17)]	none	RegularWindow	with_width_exact
+RegularEnd	input-patch-spans	src/union.rs	checked_add(width)? > len	checked_add(width)? >= len	some [(1, 9), (13, 21)]	none	RegularWindow	with_width_exact
+RegularWidth	input-patch-spans	src/union.rs	if self.count & FOUR_BYTE == 0 { 8 } else { 4 }	if self.count & FOUR_BYTE == 0 { 4 } else { 8 }	some [(1, 5), (9, 13)]	some [(1, 9), (9, 17)]	RegularWindow	with_width_exact
+CopyGap	output-patch-windows	src/lib.rs	if at < end {	if at > end {	some [2, 1, 1, 2, 2]	some [1, 1, 1, 2, 2]	CopyWindow	copy_window_exact
+CopyCursor	output-patch-windows	src/lib.rs	at = window.end;	at = end;	some [2, 1, 1, 2, 2]	some [2, 2, 2, 2, 2]	CopyWindow	copy_window_exact
+CompareTail	input-patch-compare	src/lib.rs	input[at..] == out[at..]	input[..at] == out[..at]	none	some []	CompareGaps	compare_output_exact
+CompareGap	input-patch-compare	src/lib.rs	input_end: start, output_start: at }	input_end: start, output_start: start }	some [(1, 3, 1)]	some [(1, 3, 3)]	CompareGaps	compare_output_exact
+CompareMany	input-patch-compare	src/lib.rs	&& windows.len() > 1	&& windows.len() > 2	some [(1, 3, 1)]	none	CompareGaps	compare_output_exact

@@ -11,6 +11,7 @@
 "memchr_1.memchr.memchr" = "fun x s => ok (if h : s.val.findIdx (· == x) < s.val.length then some (Usize.ofNatCore (s.val.findIdx (· == x)) (by have := h.le.trans s.property; scalar_tac)) else none)"
 "core.mem.maybe_uninit.MaybeUninit" = "Option T"
 "core.mem.maybe_uninit.MaybeUninit.write" = "fun _ x => ok (x, some)"
+"bald_output_bytes.copy_streaming" = "fun dst src => if dst.length = src.length then ok src else fail .panic"
 
 [bumpalloc-classes]
 roots = ["crate::class_of", "crate::bucket_size"]
@@ -335,3 +336,20 @@ modules = { Straight = [], RelocFields = [], RelocViews = ["decode_exact", "enco
 roots = ["crate::SectionDels::try_with_sorted", "crate::SectionDels::remap_boundary", "crate::SectionDels::erased", "crate::SectionDels::first_edit", "crate::SectionRemapper::relocation", "crate::SectionDels::remapper"]
 cases = "DelStreamCases"
 modules = { Straight = [], DelMath = [], DelTable = ["try_with_sorted_exact", "remap_boundary_exact", "remap_boundary_mono"], DelStream = ["remapper_exact", "remap_exact", "remap_deleted_exact", "relocation_exact", "erased_exact", "first_edit_exact"] }
+
+[input-patch-spans]
+roots = ["crate::union::RegularWindows::with_width", "crate::union::RegularWindows::view", "crate::union::WindowView::get", "crate::union::WindowView::len"]
+cases = "RegularWindowCases"
+modules = { Straight = [], WindowGaps = [], RegularWindow = ["with_width_exact"] }
+
+[output-patch-windows]
+roots = ["crate::copy_window"]
+include = ["bald_input_patch_spans::union::_", "bald_input_patch_spans::PatchWindow", "bald_input_patch_spans::{impl core::clone::Clone for bald_input_patch_spans::PatchWindow}::clone", "bald_output_patch_validate::_"]
+cases = "CopyWindowCases"
+modules = { Straight = [], WindowGaps = [], CopyWindow = ["explicit", "copy_window_exact"] }
+
+[input-patch-compare]
+roots = ["crate::compare_output"]
+include = ["bald_input_patch_spans::_", "bald_input_fingerprint::_"]
+cases = "CompareGapsCases"
+modules = { Straight = [], WindowGaps = [], CompareGaps = ["compare_output_exact", "differing_none"] }

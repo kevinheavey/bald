@@ -88,7 +88,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 134 Kani harnesses:
+The suite replaced 139 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -263,6 +263,17 @@ The suite replaced 134 Kani harnesses:
   first edit is erased. These assume rebased sites sorted without repeats, which
   `SortedRebases::new` makes and Aeneas cannot translate, and vectors within Rust's
   size limit.
+- [RegularWindow](../verification/aeneas/RegularWindow.lean): regularly spaced
+  relocation windows are accepted exactly if they are 4 or 8 bytes wide, apart and
+  within the contribution, and each is then given back without overflow. This also
+  replaced an SMT lemma.
+  [CopyWindow](../verification/aeneas/CopyWindow.lean): copying a contribution
+  changes exactly the bytes outside its windows, for any length and any windows in
+  order (Kani checked 12 bytes and two windows). The proof assumes that
+  `copy_streaming` copies: Aeneas cannot translate its AVX-512 path for large copies.
+  [CompareGaps](../verification/aeneas/CompareGaps.lean): a contribution is unchanged
+  exactly if the old output has the same bytes outside the windows, and the listed gaps
+  are exactly those that differ. Relaxed sections, whose bytes moved, are not covered.
 - [ScalarEdits](../verification/aeneas/ScalarEdits.lean): the edits deferred by an
   incremental link name exactly the RELA records which differ, and replaying them
   gives the new records, for tables of any size (Kani checked two records).
