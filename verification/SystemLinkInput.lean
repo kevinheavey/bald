@@ -120,10 +120,14 @@ private def featureBits (b : ByteArray) (property start size : Nat) : Nat := Id.
     p := body+(desc+7)/8*8
   return 0
 
-private def readRelocs (b : ByteArray) (f : FileInfo) (s : Section) : Result (Array Reloc) := do
+/-- The relocation tables of each section. -/
+private def relocTables (f : FileInfo) : Std.HashMap Nat (Array Section) :=
+  f.sections.foldl (init := {}) fun m t =>
+    if t.relocations then m.alter t.info fun ts => some ((ts.getD #[]).push t) else m
+
+private def readRelocs (b : ByteArray) (f : FileInfo) (tables : Array Section) : Result (Array Reloc) := do
   let mut out := #[]
-  for t in f.sections do
-    if t.info != s.index || !t.relocations then continue
+  for t in tables do
     require (t.kind == 4 && t.stride == 24 && t.size % 24 == 0 && t.link == f.table)
       "expected RELA relocations"
     for i in [:t.size/24] do
@@ -135,7 +139,7 @@ private def readRelocs (b : ByteArray) (f : FileInfo) (s : Section) : Result (Ar
       if r.code != 0 then out := out.push r
   return out
 
-private def readSection (b : ByteArray) (f : FileInfo) (names s : Section) : Result Contribution := do
+private def readSection (b : ByteArray) (f : FileInfo) (tables : Std.HashMap Nat (Array Section)) (names s : Section) : Result Contribution := do
   let head := number b 40 8 + 64*s.index
   let name := ofLetters (← nameAt b names (number b head 4))
   let align := max 1 (number b (head+48) 8)
@@ -144,7 +148,7 @@ private def readSection (b : ByteArray) (f : FileInfo) (names s : Section) : Res
   let live := s.flags &&& 2 != 0 && s.flags &&& 0x80000000 == 0
   require (!live || s.kind != 9) "unexpected allocated relocation table"
   let data := if live && s.kind != 8 then b.extract s.start (s.start+s.size) else .empty
-  let relocs ← if live then readRelocs b f s else pure #[]
+  let relocs ← if live then readRelocs b f (tables.getD s.index #[]) else pure #[]
   require (s.kind != 8 || relocs.isEmpty) s!"relocation in zero-filled section {name}"
   return ⟨s.index,name,s.kind,if live then s.flags else s.flags ^^^ (s.flags &&& 2),align,s.size,s.stride,s.link,data,relocs⟩
 
@@ -171,7 +175,7 @@ def ObjectFile.read (path : String) (b : ByteArray) : Result ObjectFile := label
   let some machine := Machine.ofCode (number b 18 2) | throw "unsupported ELF machine"
   let f ← readInfoFor 8 1 machine.code b
   let some names := f.sections[sectionNames b]? | throw "missing section names"
-  let sections ← f.sections.mapM (readSection b f names)
+  let sections ← f.sections.mapM (readSection b f (relocTables f) names)
   let symbols ← (Array.range f.symbols.size).mapM fun i => readSymbol' sections i f.symbols[i]!
   if sections.any (·.name.startsWith ".gnu.lto_") then
     -- A fat object also has ordinary code. Only slim ones need the compiler.

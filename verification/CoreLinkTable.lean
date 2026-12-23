@@ -44,7 +44,9 @@ def put (t : Table δ) (name : String) (f : Global δ → Result (Global δ)) : 
     | some g => do return {t with globals := t.globals.setIfInBounds i (← f g)}
     | none => .error s!"name {name} has no entry"
   | none => do
-    return {t with globals := t.globals.push (← f {name}), index := t.index.insert name t.globals.size}
+    -- Number it first: an array still in use would be copied by the push.
+    let i := t.globals.size
+    return {t with index := t.index.insert name i, globals := t.globals.push (← f {name})}
 
 /-- Take a definition into account. -/
 def define (join : Join δ) (files : Array String) (file : Nat) (o : Offer δ) (g : Global δ) : Result (Global δ) :=

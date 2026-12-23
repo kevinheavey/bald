@@ -227,6 +227,9 @@ calls, code, slots, relocations, permissions, search paths, unwind tables,
 retained sections and thread-local requests, and
 expects each to be rejected.
 
+With `--shuffle-sections`, the comparison looks for an order in which the pieces fill the
+section between `__start_` and `__stop_` symbols.
+
 The time grows with the size of the program. Most of it goes into our own
 plan of the link. On four cores of a cloud machine, one comparison took:
 
@@ -236,9 +239,6 @@ plan of the link. On four cores of a cloud machine, one comparison took:
 | Ninja 1.12.1, C++ release | 9 thousand | 1 s | 90 MB |
 | ripgrep 14.1.1, release | 99 thousand | 5 s | 270 MB |
 | ripgrep 14.1.1, debug | 209 thousand | 18 s | 400 MB |
-
-With `--shuffle-sections`, the comparison looks for an order in which the pieces fill the
-section between `__start_` and `__stop_` symbols.
 
 ### Static files
 

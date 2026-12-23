@@ -16,6 +16,13 @@ structure State where
   /-- The first member that offers each name. -/
   offers : HashMap String Nat := {}
 
+/-- Take the choices out, so that they can change in place. -/
+@[noinline] private def State.split (s : State) : Choosing × State := (s.chosen,{s with chosen := {}})
+
+private def State.load (s : State) (x : Candidate) : Result State := do
+  let (chosen,s) := s.split
+  return {s with chosen := ← chosen.load x}
+
 private def flatten : Input → List Input
   | .group items => flattenAll items
   | x => [x]
@@ -38,12 +45,12 @@ private def pull : Nat → State → List String → Result State
     | none => pull fuel s names
     | some i => if s.taken.contains i then pull fuel s names else do
       let some x := s.members[i]? | throw "no such archive member"
-      let s := {s with chosen := ← s.chosen.load x, taken := s.taken.insert i}
+      let s := {← s.load x with taken := s.taken.insert i}
       pull fuel s (mentions x ++ names)
 
 private def add (fuel : Nat) (s : State) (x : Candidate) : Result State := do
   if s.chosen.wants x then
-    return ← pull fuel {s with chosen := ← s.chosen.load x} (mentions x)
+    return ← pull fuel (← s.load x) (mentions x)
   if x matches .shared .. then return s
   let offers := x.summary.offers.foldl (init := s.offers) fun m o => m.insertIfNew o.name s.members.size
   return {s with members := s.members.push x, offers}
