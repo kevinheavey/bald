@@ -1502,7 +1502,7 @@ cli() {
     local name
     local -a base=(CliGroups CliInfo CliQuote CliMode CliPolicy CliArgs CliHistory CliDriver CliChoice CliOffers CliSource CliDeferred CliSlots CliResponse
         CliMultiple CliBracketState)
-    local -a rust=(CliScan ElfMode CliWords CliFlavor CliHead CliInputs CliErrors CliUnresolved CliTable CliCommon CliQuoting CliInitial CliTrie CliIndex
+    local -a rust=(CliScan ElfMode CliWords CliFlavor CliHead CliInputs CliErrors CliUnresolved CliTable CliCommon CliQuoting CliInitial DriverOptionsTrie CliIndex
         CliPrefix/{Types,FunsExternal,Funs} CliGnu/{Types,FunsExternal,Funs}
         CliArity/{TypesExternal,Types,FunsExternal,Funs} CliParser/{TypesExternal,Types,FunsExternal,Funs}
         CliGuard/{TypesExternal,Types,FunsExternal,Funs} CliConflict
@@ -1520,7 +1520,7 @@ cli() {
         CliGnuCatalogue CliGnuKnown CliIdentities CliSingle
         CliPrefixNames CliPrefixChoice CliPrefixScan CliPrefixTable CliPrefixGuard CliPrefixInput CliPrefixRun
         CliShortOperand CliGnuRefines CliNormalize CliPrepare
-        CliTrieEdge CliTrieExact CliTrieChoice CliTrieLookup CliTriePolicy CliSchema CliNativeExact
+        Straight CliTrieEdge CliTrieExact CliTrieChoice CliTrieLookup CliTriePolicy CliSchema CliNativeExact
         CliExtensions CliPePrefix CliPeWidths CliArityTables CliArityOrder CliArityPrefix CliArityRefines
         CliDarwin CliDarwinHeads CliDarwinMarker CliDarwinRefines
         CliWasmWords CliWasmSeek CliWasmPossible CliWasm CliWasmRefines CliWasmStartup
@@ -1630,7 +1630,7 @@ cli() {
     sed -i '/^namespace CliAnswer$/a variable {π : Type} [Paths π]' CliAnswer/{Types,Funs}.lean
     sed -i '/^namespace CliAnswer$/a variable {σ : Type} [_root_.bald_driver_options.scan.Arity σ]' CliAnswer/Funs.lean
     sed -i "/^  $opt$/a\\  {σ : Type} [_root_.bald_driver_options.scan.Arity σ]" CliAnswer/Funs.lean
-    translate cli_trie driver-options-trie --start-from crate::transition \
+    translate driver_options_trie driver-options-trie --start-from crate::transition \
         --start-from crate::exact --start-from crate::lookup --start-from crate::sorted::find
     # Keep the compiled table, alias passes and emulation choices in the
     # same translation as the operand scanner's empty extra vocabulary.

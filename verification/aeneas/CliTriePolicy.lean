@@ -53,4 +53,6 @@ theorem prepend (xs : List Std.U8) :
       ⟨some ⟨some 45#u8⟩,⟨xs⟩⟩ (45#u8 :: xs) :=
   chain (IteratorOnce Std.U8) IteratorBytes (once 45#u8) (readBytes xs)
 
+#print axioms exactWins
+
 end CliTrie

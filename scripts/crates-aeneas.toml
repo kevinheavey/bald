@@ -241,3 +241,13 @@ modules = { Straight = [], StubBytes = [], RunRestore = ["unpacked"], AdlerJoin 
 roots = ["crate::pages::merge_page_range", "crate::pages::discard_chunks", "crate::pages::input_discard_chunks"]
 cases = "AdviceRangesCases"
 modules = { Straight = [], AdviceChunks = ["split"], AdviceRanges = ["merge", "advised"] }
+
+[args-diagnostics]
+roots = ["crate::terminal::ansi_name"]
+cases = "TermNamesCases"
+modules = { TermNames = ["colors"] }
+
+[driver-options-trie]
+roots = ["crate::transition", "crate::exact", "crate::lookup"]
+cases = "TrieCases"
+modules = { IteratorStream = [], CliText = [], Straight = [], CliTrieEdge = [], CliTrieExact = [], CliTrieChoice = [], CliTrieLookup = ["recognize"], CliTriePolicy = ["exactWins"] }

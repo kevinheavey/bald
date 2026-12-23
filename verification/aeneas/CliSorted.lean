@@ -1,4 +1,4 @@
-import CliTrie
+import DriverOptionsTrie
 import CliText
 
 /-! Compact name tables. An offset selects the first byte of a name

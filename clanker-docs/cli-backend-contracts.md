@@ -1254,12 +1254,11 @@ python3 scripts/verify-cli-auto-handoff.py --native-operands-only --linker targe
 
 The named Wasm survey compares Bald against the pinned wasm-ld on 749 command lines with each linker. The first 243 histories vary two option or operand positions and the help, version or link phase. On Unix with LLVM 23, 506 more vary 23 TERM settings, pipe versus pseudo-terminal and eleven invocations. They check exit status, image presence, invalid mode text, undefined-symbol diagnostics and the presence of ANSI escapes. The survey accepts either the standalone linker or universal Bald and invokes the Wasm personality explicitly.
 
-Two existing production proofs were rerun against these observations. For every valid UTF-8 operand through six bytes, the first checks whether the mode is accepted and whether it enables color, with symbolic terminal and capability results. The second checks LLVM's terminal-name byte language for every byte sequence through sixteen bytes, including invalid UTF-8. Kani passed 1,132 and 662 checks respectively and reached all seven covers. The terminal system calls are modeled in the mode proof. The link survey uses real pipes and pseudo-terminals.
+Two existing production proofs were rerun against these observations. For every valid UTF-8 operand through six bytes, the first checks whether the mode is accepted and whether it enables color, with symbolic terminal and capability results. The second checks LLVM's terminal-name byte language for every byte sequence through sixteen bytes, including invalid UTF-8. Kani passed 1,132 and 662 checks respectively and reached all seven covers. The second is now [a Lean proof](../verification/aeneas/TermNames.lean) for names of any length. The terminal system calls are modeled in the mode proof. The link survey uses real pipes and pseudo-terminals.
 
 ```sh
 python3 scripts/verify-wasm-diagnostic-color.py --linker target/debug/bald
 cargo kani --tests -Z stubbing -p bald-args-diagnostics --harness wasm_color_operand_spelling_and_terminal
-cargo kani --tests -Z stubbing -p bald-args-diagnostics --harness unix_terminal_name_language
 ```
 
 ## ThinLTO index mode and the linked-module list

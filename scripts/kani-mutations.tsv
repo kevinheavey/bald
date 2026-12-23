@@ -1,5 +1,4 @@
 case	source	harness	before	after	expected assertion
-DRV2	driver-options-trie	lookup_matches_each_grammar_independently	short & !node.2	short	(short & bit != 0) == (joined && !exact && !longer)
 DRV4	eh-frame-rewrite/cfi.rs	mixed_operands_preserve_set_location_offsets	emit(at);	emit(at - 1);	field == (n >= 11).then_some(11)
 DRV5	eh-frame-read	mixed_formats_advance_to_the_terminator_or_fail_once	self.offset = end;	self.offset = total;	b.format() == Format::Dwarf64 && b.offset() == 10 && b.end() == end as usize && it.offset == end as usize
 INIT16	output-build	dense_schedule_matches_serial_section_and_file_order	*slot += 1;	*slot += 0;	at < total && slots[at].is_none()

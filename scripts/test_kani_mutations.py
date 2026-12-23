@@ -411,7 +411,7 @@ class Mutations(unittest.TestCase):
         replays = roadmap["lean_replays"]()
         self.assertEqual(replays, {
             "ELF1": "relr", "ELF2": "relr", "ELF8": "relr",
-            "DRV6": "crates", "ELF3": "crates", "ELF4": "crates", "ELF5": "crates", "ELF6": "crates", "ELF9": "crates", "ELF10": "crates",
+            "DRV2": "crates", "DRV6": "crates", "ELF3": "crates", "ELF4": "crates", "ELF5": "crates", "ELF6": "crates", "ELF9": "crates", "ELF10": "crates",
             "LAY7": "crates", "MEM9": "crates",
             "OPT6": "crates",
             "MEM10": "dense",

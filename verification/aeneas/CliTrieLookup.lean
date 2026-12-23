@@ -90,4 +90,6 @@ theorem recognize (ns : Slice Node) (s : Str) (coff : Bool) {n : Node} {tail} (h
   rw [id] at proof
   exact proof
 
+#print axioms recognize
+
 end CliTrie

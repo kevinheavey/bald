@@ -1,4 +1,5 @@
-import CliTrie
+import DriverOptionsTrie
+import Straight
 
 /-! Packed option tries. The base and candidate byte determine a slot,
 but that slot is an edge only if its parent is exactly the current node.
@@ -44,19 +45,20 @@ theorem lower (coff : Bool) (b : Std.U8) :
 
 def project (pair : Std.Usize × Node) : Nat × Node := (pair.1.val, pair.2)
 
+set_option linter.unusedSimpArgs false in
 theorem step (ns : Slice Node) (coff : Bool) (i : Std.Usize) (n : Node) (b : Std.U8)
     (inside : i.val < ns.val.length) :
     ∃ out, transition ns i n b coff = ok out ∧ out.map project = edge ns.val coff i.val n b := by
   rcases n with ⟨parent, base, exactMask, joined, equals, count⟩
-  obtain ⟨dst, add, index⟩ := returned (Usize.add_spec
-    (x := core.convert.num.FromUsizeU16.from base)
-    (y := core.convert.num.FromUsizeU8.from (symbol coff b)) (by scalar_tac))
+  -- The checked and wrapping additions have the same results.
+  obtain ⟨dst, add, wrapped, index⟩ := Straight.plusSize (core.convert.num.FromUsizeU16.from base)
+    (core.convert.num.FromUsizeU8.from (symbol coff b)) (by scalar_tac)
   simp only [core.convert.num.FromUsizeU16.from_val_eq, core.convert.num.FromUsizeU8.from_val_eq] at index
-  obtain ⟨tag, succ, tagVal⟩ := returned (Usize.add_spec (x := i) (y := 1#usize) (by scalar_tac))
+  obtain ⟨tag, succ, wrappedTag, tagVal⟩ := Straight.plusSize i 1#usize (by scalar_tac)
   change tag.val = i.val + 1 at tagVal
   have get : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice _) ns dst = ok ns.val[dst.val]? := by
     simp [core.slice.Slice.get]
-  simp [transition, lower, Aeneas.Std.lift, edge, ← index, add, get]
+  simp [transition, lower, Aeneas.Std.lift, edge, ← index, add, wrapped, get]
   cases ns.val[dst.val]? with
   | none => exact ⟨none, by simp, rfl⟩
   | some child =>
@@ -68,8 +70,6 @@ theorem step (ns : Slice Node) (coff : Bool) (i : Std.Usize) (n : Node) (b : Std
       · intro h
         apply UScalar.eq_of_val_eq
         simp [tagVal, h]
-    simp
-    rw [succ, bind_ok]
-    simp [eq, project]
+    simp [succ, wrappedTag, eq, project]
 
 end CliTrie

@@ -156,3 +156,8 @@ AdviceNested	memory-advice	src/pages.rs	end.max(*base + *bytes) - *base	end - *b
 AdviceAligned	memory-advice	src/pages.rs	start % page != 0	start % page == 1	some []	some [(24, 16)]	AdviceRanges	merge
 AdviceRound	memory-advice	src/pages.rs	len.div_ceil(page.get())	(len / page.get())	some [(16, 32)]	some [(16, 16)]	AdviceRanges	merge
 AdviceOrder	memory-advice	src/pages.rs	|&(start, _)| start	|&(_, len)| len	some [(0, 48)]	some [(32, 16)]	AdviceRanges	advised
+TermWhole	args-diagnostics	src/terminal.rs	b"kitty"	b"kitti"	some true	some false	TermNames	colors
+TermLast	args-diagnostics	src/terminal.rs	b"linux"	b"lynx"	some true	some false	TermNames	colors
+TermPrefix	args-diagnostics	src/terminal.rs	starts_with(b"vt100")	ends_with(b"vt100")	some true	some false	TermNames	colors
+TermSuffix	args-diagnostics	src/terminal.rs	ends_with(b"color")	starts_with(b"color")	some true	some false	TermNames	colors
+DRV2	driver-options-trie	src/lib.rs	short & !node.2	short	some (1, 0)	some (1, 1)	CliTrieLookup	recognize

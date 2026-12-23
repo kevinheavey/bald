@@ -1,7 +1,7 @@
 module
 public import CliArity.Types
 public import CliScan
-public import CliTrie
+public import DriverOptionsTrie
 public import CliGnu.Funs
 public import CliWords
 @[expose] public section
