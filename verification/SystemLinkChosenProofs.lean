@@ -213,7 +213,7 @@ theorem exported_program (program : o.kind ≠ .shared) (quiet : o.exportDynamic
   unfold exported
   rw [ite_eq_right (by simp [loader]),List.mem_filter,List.mem_range]
   simp only [kind,quiet,functions,Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq,Bool.false_or,Bool.false_and,Bool.or_false,
-    HashSet.contains_iff_mem,HashSet.mem_insertMany_list,List.contains_iff_mem,mentioned_iff,and_assoc]
+    HashSet.contains_iff_mem,mentioned_iff,and_assoc]
   refine and_congr_right fun _ => and_congr_right fun _ => and_congr ?_ (and_congr ?_ (or_congr_left ?_))
   · cases link.place k <;> simp
   · change ((!g.name.contains '@') = true ∨ _) ↔ _
