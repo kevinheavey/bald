@@ -117,3 +117,14 @@ LoadEnd	layout-segments	src/lib.rs	*off = (*off).min(file_end);	*off = (*off).ma
 HeaderNumber	layout-segments	src/lib.rs	u32::try_from(index)	u32::try_from(position)	some [2, 0, 1]	some [1, 0, 0]	SectionPlaces	numbered
 OverlapTouch	layout-segments	src/lib.rs	before.size > distance	before.size >= distance	some none	some (some 1)	SectionPlaces	scanned
 ExecuteOnly	layout-segments	src/lib.rs	PF_X && !(segment.offset == 0 && segment.filesz >= headers_size)	PF_X && !(segment.offset == 0 || segment.filesz >= headers_size)	some [1, 5]	some [5, 5]	SectionPlaces	code_only
+RowInvalid	input-cache-index	src/lib.rs	*valid = false;	*valid = true;	some ([some 0, none, some 2], [7, 0, 7], false)	some ([some 0, none, some 2], [7, 0, 7], true)	DecodedRows	keep_exact
+RowHash	input-cache-index	src/lib.rs	Decision::Skip => (None, 0)	Decision::Skip => (None, 1)	some [7, 0, 7]	some [7, 1, 7]	DecodedRows	keep_exact
+RowWorker	input-cache-index	src/lib.rs	decode(first + at)	decode(first - at)	some [some 2, some 3]	some [some 2, none]	DecodedRows	fill_exact
+RowSame	input-cache-index	src/lib.rs	**a == **b	**a != **b	some true	some false	RepeatedPaths	same_exact
+PUB4	input-cache-index	src/lib.rs	*slot = place;	*slot = 0;	some ([1, 2], [(0, 2)])	some ([1, 0], [(0, 2)])	RepeatedPaths	index_exact
+RowReplace	input-cache-index	src/lib.rs	entries[earlier] = None;	entries[later] = entries[earlier].take();	some [none, some 20, some 31]	some [none, some 20, some 11]	RepeatedPaths	replace_exact
+PublishWrite	atomic-write	src/lib.rs	write(&mut file)?;	let _ = write(&mut file);	some (some 1)	some none	PublishOnce	unwritten
+PublishRename	atomic-write	src/lib.rs	rename(&self)?;	let _ = rename(&self);	some (some 4)	some none	PublishOnce	ordinary
+PublishDisarm	atomic-write	src/lib.rs	self.disarm();	if false { self.disarm(); }	none	some none	PublishOnce	ordinary
+PublishRegular	atomic-write	src/lib.rs	matches!(regular(), Ok(true))	regular().is_ok()	some (some 4)	some none	PublishOnce	irregular
+PublishFallback	atomic-write	src/lib.rs	exchange(&file).is_ok()	{ exchange(&file)?; true }	some none	some (some 3)	PublishOnce	fallback

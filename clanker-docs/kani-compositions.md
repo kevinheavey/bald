@@ -12,7 +12,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 30 harnesses with 151 goals. Native
+goals. The current Kani catalog covers 29 harnesses with 147 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -762,13 +762,6 @@ does not unwind the entire linker over an unbounded input.
 
 ### Further historical replays
 
-* [X106](../crates/bald-atomic-write/src/proofs.rs) varies write, exchange and rename outcomes
-  through the publication routine and the real temporary path guard. A single-name
-  model observes unlinks and the Windows attribute update that a call to `keep` can
-  perform. Failed writes and renames must clean up once. A successful exchange leaves
-  the old destination to clean up. A successful rename (including fallback)
-  transfers ownership and ends access to the source name.
-
 * [X107](../crates/bald-special-output/src/proofs.rs) checks the real redirect
   destructor and later cleanup in a single-name filesystem model. Redirection,
   linker mode, input protection, path tracking, unlink failure and reuse during
@@ -1419,12 +1412,11 @@ scripts/check-spans-aeneas.sh /path/to/aeneas
 python3 scripts/kani-mutations.py --exact X144 X151
 ```
 
-X106–X125 each cover one historical decision. The nine remaining Kani
-harnesses require 47 named witnesses. Run X120 through Aeneas and the rest with
+X107–X125 each cover one historical decision. Run X120 through Aeneas and the rest with
 Kani 0.68.0 from a committed revision.
 
 ```sh
-python3 scripts/kani-mutations.py --exact X106 X107 X113 X114
+python3 scripts/kani-mutations.py --exact X107 X113 X114
 python3 scripts/kani-mutations.py --exact X118 X122 X124
 scripts/check-wasm-width-aeneas.sh /path/to/aeneas
 ```

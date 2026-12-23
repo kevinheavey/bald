@@ -61,7 +61,6 @@ The ratings below describe the frozen revision. The following changes extend the
 | --- | --- | --- |
 | X17 | Inspect only the first object record before filtering changed owners | A replaced owner can precede the surviving caller. Check the resulting liveness and call destination. |
 | X48 | Require equal section indices in different objects | Vary the caller index independently of the callee. The Kani walk has one candidate object. Stopping at an unrecorded owner escaped this bound, so the native test places one before the real caller. |
-| X106 | Disarm the temporary guard after a successful exchange | Check removal of the old destination after exchange and preservation of the source name after fallback rename. Filesystem effects remain modeled. |
 | X114 | Clear earlier directives before appending | Check directive lengths, names and flags in order, including after appending a definition with no directives. |
 | X117 | Drop the parsed list path in index-only mode | Check the path in the plan alongside retained arguments and output selection. |
 | X118 | Pass the last decimal digit of the task ID to the path builder | Extend the ordered pair through ID 10 and check both names and writes. |
@@ -76,7 +75,7 @@ The ratings below describe the frozen revision. The following changes extend the
 With Kani 0.68.0, run the clean proofs and the original catalog mutations from a committed checkout.
 
 ```sh
-python3 scripts/kani-mutations.py --exact X17 X19 X48 X74 X106 X114 X117 X118 X122 X123 X149 X150 X165 X184 X186 X192 X198
+python3 scripts/kani-mutations.py --exact X17 X19 X48 X74 X114 X117 X118 X122 X123 X149 X150 X165 X184 X186 X192 X198
 scripts/check-spans-aeneas.sh /path/to/aeneas
 ```
 

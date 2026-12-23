@@ -61,7 +61,7 @@ class Mutations(unittest.TestCase):
     def test_compositions_cover_distinct_harnesses_and_share_base(self):
         cases = runner["catalog"](runner["ROOT"])
         composed = [case for name, case in cases.items() if name.startswith("X")]
-        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 30)
+        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 29)
         planner = runpy.run_path(str(Path(__file__).with_name("kani-changes.py")))
         selected = {"crates": planner["crates_with_proofs"](), "mutations": sorted(cases)}
         jobs = planner["matrix"](selected, cases)["include"]
@@ -416,13 +416,13 @@ class Mutations(unittest.TestCase):
             "OPT2": "crates", "OPT5": "crates", "OPT6": "crates", "RES9": "crates",
             "MEM10": "dense",
             "PE5": "crates", "PE8": "crates",
-            "PUB1": "crates",
+            "PUB1": "crates", "PUB4": "crates",
             "WAS1": "wasm-reuse", "WAS4": "wasm-reuse", "WAS6": "wasm", "WAS7": "wasm-reuse",
         })
         for key, theorem in (
             ("ELF1", "ordinaryLoader"), ("ELF2", "authLoader"), ("ELF8", "reservationRebound"),
             ("DRV6", "least_sufficient_bucket"), ("ELF3", "fits_branch_iff"), ("ELF9", "merge_eflags_consensus"),
-            ("LAY1", "remap_boundary_exact"), ("LAY7", "place_least"), ("MEM6", "read_uleb128_decodes"), ("MEM9", "partitioned"), ("INIT9", "read_exact"), ("INIT16", "scattered"), ("RES9", "boundaries_follow_the_kept_inputs"), ("OPT2", "new_exact"), ("OPT5", "escaped_name_reads_back"), ("OPT6", "scan_ranks_count"),
+            ("LAY1", "remap_boundary_exact"), ("LAY7", "place_least"), ("MEM6", "read_uleb128_decodes"), ("MEM9", "partitioned"), ("INIT9", "read_exact"), ("INIT16", "scattered"), ("PUB4", "walk_exact"), ("RES9", "boundaries_follow_the_kept_inputs"), ("OPT2", "new_exact"), ("OPT5", "escaped_name_reads_back"), ("OPT6", "scan_ranks_count"),
             ("MEM10", "isolation"),
             ("WAS1", "resolve"), ("WAS4", "fresh"), ("WAS6", "ranges"), ("WAS7", "roundTrip"),
         ):

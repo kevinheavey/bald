@@ -95,7 +95,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 210 Kani harnesses:
+The suite replaced 216 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -364,6 +364,16 @@ The suite replaced 210 Kani harnesses:
   record, for any number of sections and tables of any length. The planner accepts exactly
   the well-formed sections whose blob fits, and each field can be read back from its place.
   The theorems assume that the bytes of each table fit in `usize`, as they do in memory.
+- [DecodedRows](../verification/aeneas/DecodedRows.lean): the rows of a relink cache, for
+  any number of rows and any decoder. The slots that several workers fill join to the rows
+  and hashes that one worker collects. The threads themselves are outside the theorems.
+- [RepeatedPaths](../verification/aeneas/RepeatedPaths.lean): a walk over the rows of a
+  shard keeps the last row with each path and adjusts it once, for any rows and hash
+  collisions. A list stands for the hash table, and `shard_order` is outside the theorems.
+- [PublishOnce](../verification/aeneas/PublishOnce.lean): a written file is published by one
+  exchange or rename, for arbitrary operations and errors. An operation that a theorem does
+  not mention can panic, so the code does not run it. Aeneas ignores destructors, so a native
+  test tries all outcomes with the guard that removes the temporary file.
 - [SectionStep](../verification/aeneas/SectionStep.lean): `place_label` gives an
   output section the address and file offset of the [placement model](dyn-place.md),
   and refuses exactly what overflows. The words reserved in a lazy GOT end on the
@@ -485,8 +495,7 @@ supported for Lean only.
 
 A crate that uses `try_fold` needs `exclude = ["core::ops::try_trait::Residual"]`
 in the catalog. That breaks the recursion between `Try` and `Residual`. Aeneas
-ignores destructors, so proofs about `Drop`, as in `bald-atomic-write`, stay on
-Kani.
+ignores destructors, so a claim about `Drop` needs a native test or stays on Kani.
 
 ### Parallel code
 

@@ -49,6 +49,17 @@
 "Mut1A.Insts.CoreCmpPartialEqShared0B.ne" = "fun x y => PartialEqInst.ne x y"
 "core.ops.range.RangeTo.Insts.CoreOpsRangeOneSidedRange.bound" = "fun r => ok (.End, r.end)"
 "core.slice.Slice.split_off_mut" = "fun s r => do let (kind, n) ← opsrangeOneSidedRangeRUsizeInst.bound r; let cut := match kind with | .EndInclusive => n.val + 1 | _ => n.val; let front : Slice T := Slice.from (s.val.take cut) (by rw [List.length_take]; exact (Nat.min_le_right _ _).trans s.property); let rear : Slice T := Slice.from (s.val.drop cut) (by rw [List.length_drop]; exact (Nat.sub_le _ _).trans s.property); let join := fun (a b : Slice T) => if h : (a.val ++ b.val).length ≤ Usize.max then Slice.from (a.val ++ b.val) h else s; if cut ≤ s.val.length then (match kind with | .StartInclusive => ok (some rear, front, fun f p => join f (p.getD rear)) | _ => ok (some front, rear, fun r p => join (p.getD front) r)) else ok (none, s, fun s _ => s)"
+# A table of row places is a list, and a lookup gives its first match.
+"hashbrown_1.table.HashTable" = "List T"
+"find_place" = """
+fun places hash same => do
+    let found ← places.zipIdx.foldr (fun (e, i) rest => do
+      let hit ← if e.1 = hash then coreopsfunctionFnT0TupleU32BoolInst.call same e.2 else ok false
+      if hit then ok (some (e.2, i)) else rest) (ok none)
+    match found with
+    | none => ok (none, fun _ => places)
+    | some (place, i) => ok (some place, fun new => places.set i (hash, new.getD place))"""
+"add_place" = "fun places hash place => ok ((hash, place) :: places)"
 
 [bucket-sort]
 roots = ["crate::prefixes", "crate::advance"]
@@ -227,3 +238,14 @@ roots = ["crate::default_segments", "crate::has_load_payload", "crate::mapped_lo
 include = ["bald_arithmetic::_", "bald_address_domains::_", "bald_layout_merge_types::_", "bald_elf_types::_", "bald_output_section_bits::_", "bald_layout_placement::Segment"]
 cases = "SectionLoadCases"
 modules = { Straight = [], SectionLoads = [], LoadGroups = ["grouped"], LoadCounts = ["payload", "counted", "pruned"], SectionPlaces = ["numbered", "scanned", "disjoint", "code_only"] }
+
+[input-cache-index]
+roots = ["crate::collect_rows", "crate::fill_rows", "crate::index_row", "crate::replace"]
+opaque = ["crate::find_place", "crate::add_place"]
+cases = "RowIndexCases"
+modules = { Straight = [], DecodedRows = ["keep_exact", "collect_exact", "fill_exact", "pieces_join"], RepeatedPaths = ["find_exact", "replace_exact", "same_exact", "index_exact", "walk_exact"] }
+
+[atomic-write]
+roots = ["crate::publish"]
+cases = "PublishCases"
+modules = { Straight = [], PublishOnce = ["uncreated", "unwritten", "exchanged", "ordinary", "irregular", "fallback"] }
