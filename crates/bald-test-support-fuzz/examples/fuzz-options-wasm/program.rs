@@ -35,6 +35,8 @@ pub struct Shape {
     /// Names that some unit declares hidden.
     pub hidden: BTreeSet<String>,
     pub exceptions: bool,
+    /// Whether some unit has debug sections.
+    pub debug: bool,
     pub destructors: Option<bool>,
     /// Names that nothing defines, though a strong reference needs them.
     pub undefined: BTreeSet<String>,
@@ -45,6 +47,13 @@ pub struct Program {
     pub shape: Shape,
     /// Link arguments for the inputs. Each item is a run that stays together.
     pub items: Vec<Vec<String>>,
+}
+
+impl Program {
+    /// Whether some unit declares data hidden.
+    pub fn hides_data(&self) -> bool {
+        self.shape.hidden.iter().any(|name| name.starts_with('d'))
+    }
 }
 
 struct Writer<'a> {
@@ -419,7 +428,7 @@ fn assembly(rng: &mut Rng, shape: &mut Shape) -> String {
     s
 }
 
-fn compiler_flags(rng: &mut Rng, shape: &Shape) -> Vec<&'static str> {
+fn compiler_flags(rng: &mut Rng, shape: &mut Shape) -> Vec<&'static str> {
     let mut flags = vec!["-std=c++20", "-fno-rtti", "-ffreestanding", "-fno-threadsafe-statics", "-w"];
     flags.push(rng.choice(&["-O0", "-O1", "-O1", "-O2", "-Os"]));
     if shape.exceptions {
@@ -436,6 +445,7 @@ fn compiler_flags(rng: &mut Rng, shape: &Shape) -> Vec<&'static str> {
         flags.push(rng.choice(&["-mbulk-memory", "-msign-ext", "-mnontrapping-fptoint", "-mmultivalue", "-msimd128"]));
     }
     if rng.chance(0.2) {
+        shape.debug = true;
         flags.push("-g");
     }
     if rng.chance(0.15) {
@@ -489,7 +499,7 @@ pub fn generate(c: &Case, rng: &mut Rng) -> Result<Program> {
         }
         let body = w.body;
         c.write(format!("m{unit}.cc"), body)?;
-        let flags = compiler_flags(rng, &shape);
+        let flags = compiler_flags(rng, &mut shape);
         objects.push(format!("m{unit}.o"));
         compile(c, unit, &flags, shape.wide)?;
     }
@@ -505,7 +515,7 @@ pub fn generate(c: &Case, rng: &mut Rng) -> Result<Program> {
     }
     if shape.exceptions {
         c.write(format!("m{units}.cc"), THROW)?;
-        compile(c, units, &compiler_flags(rng, &shape), false)?;
+        compile(c, units, &compiler_flags(rng, &mut shape), false)?;
         objects.push(format!("m{units}.o"));
         if shape.pic && rng.chance(0.7) {
             // Other code defines the tag wherever it is used.

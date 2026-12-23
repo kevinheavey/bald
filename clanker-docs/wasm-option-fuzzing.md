@@ -69,6 +69,11 @@ Runs on 2026-12-22 and 23, with wasm-ld 23, 2 to 4 jobs and a new seed each time
 | 50 minutes | about 7,100 | One known difference |
 | Runs that kept every refusal of the Lean checkers, 16 minutes | about 1,900 | The fourth bug, and the checkers' mistakes |
 | 32 minutes | about 5,400 | The fifth bug, and one known difference |
+| 14 minutes | about 2,200 | The sixth bug |
+| 60 minutes | about 12,500 | Nothing new: one effect of a known difference, which the campaign now allows |
+| 10 minutes | about 1,800 | The seventh bug |
+| 40 minutes | about 8,300 | The eighth bug, and two effects of known differences |
+| 60 minutes | about 16,200 | No bug; one difference that was not yet in PARITY.md, and one effect of a known one |
 
 Bugs in Bald, each fixed with a test:
 
@@ -78,6 +83,12 @@ Bugs in Bald, each fixed with a test:
    reference was hidden and an unused archive member defined it.
 4. `--export=__indirect_function_table` in a module without a table was an error even if the options allow missing names.
 5. With `--no-gc-sections --wrap=f`, two definitions of `f` counted as a reference to `__wrap_f`.
+6. With `--no-gc-sections --export-all`, PIC output reserved up to 15 bytes of memory too many.
+7. With `--wrap=f`, a hidden reference to `f` also hid a missing `__wrap_f`, so its address came from
+   Bald instead of the loader.
+8. `--wrap=f` did nothing if only an archive member named `f`, and a file after the archive also defined
+   what that member was extracted for. The campaign first took this for a known difference. A Lean checker
+   refused the module, so two rules that excused missing wrappers are gone.
 
 Mistakes in the Lean checkers and linker, also fixed: constructors with `-u`, `--export-all` and `--export-if-defined`,
 `--import-memory=NAME`, `--max-memory=0`, exports of missing names, `--wrap` of missing functions, weak references with

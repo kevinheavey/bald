@@ -133,7 +133,10 @@ function load(modules) {
 }
 
 const tag = new WebAssembly.Tag({ parameters: ['i32'] });
-const tests = e => Object.keys(e).filter(name => /^t\d+_\d+_|^ta_/.test(name) && typeof e[name] === 'function').sort();
+// Thread-locals come last: wasm-ld can place them over other data.
+const last = name => name.endsWith('_tls');
+const tests = e => Object.keys(e).filter(name => /^t\d+_\d+_|^ta_/.test(name) && typeof e[name] === 'function')
+  .sort((a, b) => last(a) - last(b) || (a < b ? -1 : 1));
 
 function call(e, name) {
   try { return String(e[name]()); } catch (x) { return x instanceof WebAssembly.RuntimeError ? 'trap' : String(x); }
