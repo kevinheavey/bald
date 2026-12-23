@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, ensure};
 use bald_wasm_binary::Ref;
-use bald_wasm_binary::binary::{blob, name, section, uint, uint_len};
+use bald_wasm_binary::binary::{Custom, blob, section, uint, uint_len};
 use bald_wasm_image_layout::layout::Image;
 use bald_wasm_object::object::{Reloc, TRAP_BODY};
 use bald_wasm_output::output::Linked;
@@ -730,7 +730,7 @@ pub fn image(
     }
     // As in wasm-ld, custom sections keep the order in which the inputs
     // first name them.
-    let mut custom_output = Vec::<(&str, Cow<'_, [u8]>)>::new();
+    let mut custom_output = Vec::<Custom<'_>>::new();
     let mut custom_index = hashbrown::HashMap::<&str, usize>::new();
     patcher.with_customs(|sections| -> Result<()> {
         let mut patches = Vec::new();
@@ -739,7 +739,7 @@ pub fn image(
                 continue;
             }
             let at = *custom_index.entry(source.name()).or_insert_with(|| {
-                custom_output.push((source.name(), Cow::Borrowed(&[])));
+                custom_output.push(Custom::named(source.name()));
                 custom_output.len() - 1
             });
             if custom_strings.pool(source.key()).is_none() {
@@ -758,32 +758,26 @@ pub fn image(
         };
         for ((at, source), bytes) in patches.into_iter().zip(patched) {
             let bytes = bytes?;
-            let contents = &mut custom_output[at].1;
-            if contents.is_empty() {
-                *contents = Cow::Owned(bytes);
-            } else {
-                if source.name() == "__llvm_covfun" {
-                    let offset = custom_offsets[&source.key()] as usize;
-                    contents.to_mut().resize(offset, 0);
-                }
-                contents.to_mut().extend(bytes);
+            let contents = &mut custom_output[at];
+            if contents.size() != 0 && source.name() == "__llvm_covfun" {
+                let offset = custom_offsets[&source.key()] as usize;
+                contents.push(vec![0; offset - contents.size()].into());
             }
+            contents.push(bytes.into());
         }
         Ok(())
     })?;
     for pool in custom_strings.pools() {
-        let bytes = Cow::Borrowed(pool.bytes.as_slice());
-        match custom_index.get(pool.name.as_str()) {
-            Some(&at) => custom_output[at].1 = bytes,
-            None => custom_output.push((pool.name.as_str(), bytes)),
-        }
+        let at = custom_index.get(pool.name.as_str()).copied().unwrap_or_else(|| {
+            custom_output.push(Custom::named(pool.name.as_str()));
+            custom_output.len() - 1
+        });
+        custom_output[at].replace(&pool.bytes);
     }
     drop(custom_index);
-    for (section_name, bytes) in custom_output {
-        p.clear();
-        name(&mut p, section_name);
-        p.extend_from_slice(&bytes);
-        section(&mut output, 0, &p);
+    Custom::reserve(&mut output, custom_output.iter());
+    for custom in custom_output {
+        custom.write(&mut output);
     }
     if opts.emit_relocs {
         bald_wasm_emit::emit::Final {
