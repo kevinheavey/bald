@@ -578,7 +578,8 @@ so callers do it once for all exports. The host sees thread-locals as offsets fr
 def Link.exportClaim (l : Link) (wraps : Bool) (space : Space) : Referent → Option Claim
   | .thing t offset => match space, t with
     | .func, .func .. => some (.thing (if wraps then .command t else t) 0)
-    | .func, .made n => if isMade l.options .func n then some (.thing (if wraps then .command t else t) 0) else none
+    -- Constructors must not run before `__wasm_init_tls` has made the thread-locals that they use.
+    | .func, .made n => if isMade l.options .func n then some (.thing t 0) else none
     | .global, .global .. => some (.thing t 0)
     | .global, .made n =>
       if isMade l.options .global n then some (.thing t 0) else if isMade l.options .data n then some (.pointer t 0) else none

@@ -1,7 +1,7 @@
 //! Constructors, weak undefined symbols, C++ COMDATs, globals and data
 //! segment forms that run the same after bald and wasm-ld.
 
-use crate::harness::{W, execute, p, run_ok, sorted_function_names, wide_flag, wide_target, widths};
+use crate::harness::{W, execute, execute_with, p, run_ok, sorted_function_names, wide_flag, wide_target, widths};
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_objects::{LINKERS, Linker, parts, read_u, u, write};
@@ -18,6 +18,68 @@ fn automatic_constructor_wrappers_run_constructors_once() {
         "volatile int x; __attribute__((constructor)) void init(void) { x += 21; } int result(int y) { return x+y; }",
     );
     t.compare(&[&a], &["--export=result"], "[e.result(1), e.result(1)]", json!([22, 43]));
+}
+
+/// A loader calls `__wasm_apply_data_relocs` before anything else. The constructors
+/// use the addresses that it stores, so its export must not run them, as
+/// wasm-ld 23's does.
+#[test]
+fn constructors_wait_for_addresses_in_data() {
+    let Some(t) = W::new() else { return };
+    let pic = ["-fPIC", "-fvisibility=default"];
+    let side = t.obj("side", "int other(void) { return 42; }", &pic);
+    let side = t.link_named(&[side], &["-shared"], BALD, "side.so");
+    let main = t.obj(
+        "main",
+        "int other(void); int (*volatile p[])(void) = {other}; int seen, runs; \
+         __attribute__((constructor)) void begin(void) { runs++; seen = p[0](); } \
+         int go(void) { return seen; } int count(void) { return runs; }",
+        &pic,
+    );
+    let flags = ["-Bdynamic", "--import-table", "--table-base=1", "--export=go", "--export=count"];
+    let imports = "(()=>{const table=new WebAssembly.Table({initial:8,element:'anyfunc'});\
+         const f=new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,\
+         127,3,2,1,0,7,5,1,1,102,0,0,10,6,1,4,0,65,42,11]))).exports.f;table.set(5,f);\
+         return {env:{__indirect_function_table:table,other:f},\
+         'GOT.func':{other:new WebAssembly.Global({value:'i32',mutable:true},5)}}})()";
+    let run = "(()=>{const t=f=>{try{return f()??null}catch{return 'trap'}};\
+         return [t(e.__wasm_apply_data_relocs),t(e.go),t(e.count)]})()";
+    // Each other export is a command of its own, and runs them.
+    for (linker, expected) in [(Linker::Lld, json!(["trap", "trap", "trap"])), (BALD, json!([null, 42, 2]))] {
+        let out = t.link(&[&main, &side], &flags, linker);
+        assert_eq!(execute_with(&out, run, imports), expected, "{linker:?}");
+    }
+}
+
+/// The export of `__wasm_init_tls` sets up a new thread. The constructors already ran,
+/// and would use its thread-locals before they exist.
+#[test]
+fn a_new_thread_does_not_run_constructors() {
+    let Some(t) = W::new() else { return };
+    let object = t.obj(
+        "a",
+        "_Thread_local int own = 7; int runs; __attribute__((constructor)) void begin(void) { runs++; own++; } \
+         int go(void) { return own; }",
+        &["-matomics", "-mbulk-memory"],
+    );
+    let flags = [
+        "--shared-memory",
+        "--import-memory",
+        "--initial-memory=262144",
+        "--max-memory=262144",
+        "--export=go",
+        "--export=runs",
+        "--export=__wasm_init_tls",
+    ];
+    let imports = "{env:{memory:globalThis.memory=new WebAssembly.Memory({initial:4,maximum:4,shared:true})}}";
+    let run = "(()=>{const main=e.go(),v=new DataView(memory.buffer),at=e.runs.value,before=v.getInt32(at,true);\
+         new WebAssembly.Instance(m,{env:{memory}}).exports.__wasm_init_tls(200000);\
+         return [main,v.getInt32(at,true)-before,v.getInt32(0,true),v.getInt32(200000,true)]})()";
+    // wasm-ld 23 runs them, and `own` is then at address 0.
+    for (linker, expected) in [(Linker::Lld, json!([8, 1, 1, 7])), (BALD, json!([8, 0, 0, 7]))] {
+        let out = t.link(&[&object], &flags, linker);
+        assert_eq!(execute_with(&out, run, imports), expected, "{linker:?}");
+    }
 }
 
 #[test]

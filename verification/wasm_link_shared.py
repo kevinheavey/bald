@@ -181,8 +181,8 @@ namespace std { void terminate() noexcept { __builtin_trap(); } }
 """
 
 PIE = ["-pie", "--experimental-pic", "--no-entry", "--export-dynamic", "--import-memory"]
-# It has a stack of its own, below the libraries. Without the export, LLD and Bald make commands of
-# all exports, and `__wasm_apply_data_relocs` then runs constructors before it changes any data.
+# It has a stack of its own, below the libraries. Without the export, LLD makes commands of all
+# exports, and `__wasm_apply_data_relocs` then runs constructors before it changes any data.
 FIXED = ["-Bdynamic", "--no-entry", "--export-dynamic", "--import-memory", "--import-table", "--table-base=2",
          "--export=__wasm_call_ctors", "--unresolved-symbols=import-dynamic"]
 DYNAMIC = "--unresolved-symbols=import-dynamic"
@@ -403,6 +403,18 @@ def choices(work):
         for found in load([[outputs["bald"]], [outputs["lean"]]]):
             if found.get("results") != [0, 4, 0, 4]:
                 ERRORS.append(f"hidden: {found}")
+    # The constructor traps if it runs before the relocator has stored the address.
+    early = c("early", """int f(int); int (*volatile table[])(int) = {f}; int seen;
+        __attribute__((constructor)) static void begin(void) { seen = table[0](0); }
+        int go(int x) { return seen; }""")
+    plain = [a for a in FIXED if a != "--export=__wasm_call_ctors"]
+    made = build(work, "early", [step, ("program", [*plain, early, "@library"])], check=False)
+    for linker, found in zip(made, load(made.values())):
+        accepted = not verify(made[linker][0], [*plain, early, made[linker][1]]).returncode
+        works = found.get("results") == [1, 1, 1, 1]
+        # LLD 23's relocator runs constructors.
+        if (accepted, works) != (linker != "lld",) * 2:
+            ERRORS.append(f"early: {linker} accepted: {accepted}, {found}")
     print(f"choices: {len(cases)} programs, and {ok} links with other options")
 
 
