@@ -132,6 +132,7 @@ another linker means the same as our own link of the same command. `FILE` comes
 first, then the linker arguments. It writes nothing. There are no profiles, so
 it takes the commands of `gcc` and `clang` unchanged. For a file from LLD, or from Bald in LLD's mode, put
 `--flavor=ld.lld` first if the link has archives. LLD can choose other members, and another order.
+[Another checker](link-debug-check.md) compares debug information, symbols and the build ID.
 
 [The comparison](../verification/SystemLinkCompare.lean) plans the link and
 reads the other file as the loader does. It works on files without section

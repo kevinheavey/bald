@@ -56,7 +56,7 @@ if [[ $mode == --images || $mode == --dynamic ]]; then
     dynamic_replays=(
         --exe LinkHistoryDynamicReplay --exe LinkHistoryTlsReplay --exe LinkGuardDynamicReplay
         --exe LinkHistoryClientsReplay
-        --exe LinkReferenceLinker --exe LinkReferenceCompare --exe LinkReferenceCaptureMain --exe LinkReferenceDynamicMain --exe LinkReferenceDynamicPublicationReplay
+        --exe LinkReferenceLinker --exe LinkReferenceCompare --exe SystemLinkCompareDebugMain --exe LinkReferenceCaptureMain --exe LinkReferenceDynamicMain --exe LinkReferenceDynamicPublicationReplay
         --exe LinkReferenceDynamicCatchReplay --exe LinkReferenceDynamicRustPersonalityReplay
         --exe LinkReferenceDynamicCaptureReplay
         --exe DynLinkReplay --exe DynDemandReplay --exe DynInvocationReplay --exe DynProofReplay
@@ -192,6 +192,7 @@ check_dynamic_programs() {
     linker=$1 clang=$2 run_pool 4 <<'CHECKS'
     python3 verification/link_libc_rust_static.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/system_link_compare.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
+    python3 verification/system_link_compare_debug.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_languages.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_compare_moved.py "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/system_link.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"

@@ -1,0 +1,64 @@
+# Checking build IDs, debug information and link maps
+
+`SystemLinkCompareDebugMain` checks what a finished x86-64 ELF file has besides the program: its build ID and
+other notes, debug information, symbol table, section headers, separate debug file and link map.
+Nothing here affects a running program. [The comparison](system-link.md#comparing-other-linkers) covers what does.
+
+```sh
+SystemLinkCompareDebugMain [--linker=bald|gnu|lld] FILE LINKER-ARGUMENTS...
+```
+
+`FILE` is what the linker made with these arguments. The inputs have to be unchanged. The Lean linker
+reads them and says which of them belong in the program. It does not have to
+place anything where the other linker did.
+
+| Exit status | Message | Meaning |
+| --- | --- | --- |
+| 0 | A summary of what was checked | Every part agrees with the inputs |
+| 1 | `wrong PART: ...` | This part of the file is wrong |
+| 2 | `unsupported: ...` | The checker cannot handle the command or an input. The file may be right |
+
+| Option | Use |
+| --- | --- |
+| `--linker=NAME` | The rules for archive order, build IDs, maps and leftover references. The default is `bald` |
+| `--map=FILE`, `--debug-file=FILE` | Read these in place of the files that the command names |
+| `--stripped=FILE` | Also check a copy of the program after `strip` or `objcopy` |
+| `--dwo=FILE` | A split unit that has moved. Others are found by the path in the debug information |
+| `--sha256=FILE=DIGEST` | Report a changed input as unsupported, not as a wrong link |
+| `--content-id FILE`, `--tree-id FILE`, `--crc FILE` | Print only this digest |
+
+## What is checked
+
+1. **Places.** Symbols and debug information say where each input section is. This counts only if the section's contents are there,
+   no two sections overlap, and calls between them lead to the same places.
+2. **Debug sections.** Each is the inputs' sections in order. Every byte is an input byte or part of a relocated field, and each field
+   holds the place of its target. Merged strings can have any order, but none may be missing or new. By `Joined.byte_exact`
+   this covers every byte outside the fields. Only sections that the program lacks may have a tombstone.
+3. **What the debug information says.** Units cover their functions, their ranges are code, `.debug_aranges` agrees with them,
+   and each function has the name and size of a symbol at its address. This also reads split units.
+   It finds inputs that were already wrong.
+4. **Symbols.** Every row is a definition of the inputs or a name that linkers define, and none is missing.
+5. **Section headers, their names and unused space.**
+6. **Build ID.** Bald's is computed again, as [`bald-validate-build-id`](../crates/bald-validate-build-id/README.md) specifies.
+   Those of GNU ld and LLD need the right length only, since their hashes are their own.
+   Other notes, such as those of Firefox and Crashpad, are compared with the inputs.
+7. **Separate debug file.** The program names it with its checksum. Its headers mirror the program, and
+   both files together pass all of the other checks. The build ID is that of the file before the split.
+8. **Link map.** Each row says what is in the file, and no section or name is missing. Both the GNU and the LLD format work.
+
+## What is not checked
+
+- Program headers and `.eh_frame`, which [streams 68 to 70](lean-linker-roadmap.md) check.
+- Line programs, types and location lists, beyond their bytes and relocated fields. The compiler wrote those.
+- The spelling of C++ and Rust names in a map, which are compared by address.
+- Lines of a GNU ld map about its linker script, and rows for empty sections.
+- `--icf`, `--gdb-index`, 64-bit DWARF and compression other than zlib, which are unsupported.
+- The Lean linker's own files. [Its writer](link-output.md) has theorems about these parts.
+
+## Tests
+
+[`system_link_compare_debug.py`](../verification/system_link_compare_debug.py) links C and C++ programs from GCC and Clang
+with GNU ld, LLD and Bald, as PIE, fixed and static programs, and accepts them all. It then damages files in every way that the
+tests of `bald-validate-build-id` and `bald-validate-debug` do, and changes every seventh byte of a small
+program outside its loaded headers, padding and unwind table. Each one has to fail with status 1.
+`scripts/check-relr-proof.sh --dynamic` runs it.

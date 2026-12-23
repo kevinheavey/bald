@@ -1464,8 +1464,9 @@ the promoted constant for the interpreter predicate. The runner passes the
 fragment to the fork's `-control-source` option. Charon must supply matching
 source text and the combined selector must identify exactly one local body.
 Use a distinctive fragment when sibling closures have the same signature.
-The generated code still includes compiler-assigned names. Review the
-digest and any shifted blocks or locals when these change.
+The generated code still includes compiler-assigned names. See
+[renumbering](#renumbering-proofs-after-an-unrelated-change) for shifted
+blocks and locals.
 
 The control checks concern call order and observable branches. They rely
 on the supplied event meanings, operand labels and call contracts. They
@@ -1475,6 +1476,46 @@ that never return are outside those trace tables. [Program digests](../verificat
 make changes to the emitted code visible even when the event language is
 unchanged. Review changes in the Rust bodies and the corresponding views
 before updating a digest.
+
+## Renumbering proofs after an unrelated change
+
+Blocks and locals are numbered in source order, so any edit to a function
+moves the numbers that its proofs cite. When `control.sha256` no longer
+matches, run
+
+    scripts/renumber-aeneas-proofs.py PATH_TO_BUILT_AENEAS_FORK
+
+rather than editing the numbers by hand. For each changed program it
+regenerates the version that the recorded digest describes, aligns the two,
+and rewrites the proofs in place. It exits with 1 and leaves the digests
+alone while something needs a decision: a block or local that is gone, a
+branch that leads somewhere new, a number that could belong to either of two
+functions, or a deliberate break (`rejectChanges`, `edit`, `redirect`) whose
+target changed. Edit those declarations and run it again. A second run does
+not renumber a file twice. `--patch` does the same for the patch manifests,
+which have no digests.
+
+- **Lean is still the judge.** The tool only proposes numbers, so run
+  `check-aeneas.sh FORK --control` afterwards.
+- **Deliberate breaks** mostly guard themselves: `Observe.change` refuses an
+  edit whose place is missing or already has that value. A `redirect` at the
+  wrong block could still be rejected for another reason, which is why the
+  tool insists on a decision there.
+- **Baselines.** Usually the commit that recorded a digest regenerates it.
+  `a8a817898` recorded one for code that had already moved on, so the tool
+  then tries the commits before it that touched the package's dependencies.
+  A shallow clone may need `git fetch --deepen=500`.
+- **Not covered.** A function that moved to another crate counts as gone and
+  new. Counts, as in `decisions "settled" fn_assign 9`, are left for Lean to
+  reject. `verification/LinkTransactionSites.lean` cites rustc's MIR dump, not
+  these programs.
+
+We replayed twelve past repairs (2026-12-23). Of the lines in the control and
+patch proofs where only numbers had changed, the tool reproduced all but 14.
+Four followed a function to another crate, two were counts, one was in a
+bare list of blocks and seven were in code that had changed.
+[The alignment and rewriting](../scripts/renumber_control.py) has
+[tests](../scripts/test_renumber_control.py).
 
 ## Borrowed Rayon scopes (2026-12-20)
 
