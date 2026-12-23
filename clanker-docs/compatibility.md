@@ -969,9 +969,9 @@ IR input that no plugin claims. Plugins are never ignored silently:
 
 - The plugin's objects take the place of the first claimed IR file, as in GNU
   ld (lld appends them), so `.init_array` follows GNU ld's order. References
-  code generation adds (`memset`) are resolved after every input and bind to a
-  shared library defining the name rather than extracting an earlier archive
-  member.
+  code generation adds (`memset`) extract an archive member that comes before
+  a shared library defining the name. IR definitions such a member refers to
+  stay global (GNU ld 2.44 fails with undefined references).
 - GNU mode keeps a shared library needed by strong IR references even if
   optimization removes them; LLD mode decides from the generated objects.
 - LLD mode links GCC IR (ld.lld cannot). GCC's plugin has no
