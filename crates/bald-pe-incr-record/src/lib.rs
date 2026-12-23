@@ -508,7 +508,8 @@ type Users = (u32, u32);
 const FEW: u32 = 16;
 const MANY: u32 = u32::MAX;
 /// (object, name key), sorted, for each weak alias an object gives a name
-/// the link resolved to another object, an archive member, all the same.
+/// the link resolved to another object, an archive member, or an import all
+/// the same.
 fn kept_aliases(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Vec<(u32, u128)> {
     let mut kept: Vec<(u32, u128)> = par
         .iter(inputs.objects)
@@ -517,9 +518,14 @@ fn kept_aliases(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Vec<(u32, u128)
             (0..object.symbols.len()).filter_map(move |index| {
                 object.weak_fallback_index(bald_coff_types::SymbolId::from_usize_unchecked(index))?;
                 let name = object.symbol_name(&object.symbols[index]);
-                let definer = inputs.definitions.get(name)?.source_object()?;
-                (definer != oi && inputs.objects.get(definer)?.origin.archive_name_len() != 0)
-                    .then(|| (oi as u32, bald_pe_incr_state::state::name_key(name)))
+                let loaded = match inputs.definitions.get(name).and_then(|def| def.source_object()) {
+                    Some(definer) => definer != oi && inputs.objects.get(definer)?.origin.archive_name_len() != 0,
+                    None => {
+                        inputs.import_thunks.contains_key(name)
+                            || name.strip_prefix(b"__imp_").is_some_and(|name| inputs.import_slots.contains_key(name))
+                    }
+                };
+                loaded.then(|| (oi as u32, bald_pe_incr_state::state::name_key(name)))
             })
         })
         .collect();

@@ -4,6 +4,7 @@
 //! exports and other directives, its static initializers and its TLS
 //! callbacks, so a patch must not keep one that has them.
 use bald_coff::CoffObject;
+use bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL;
 use bald_pe_incr_model::{FIXED_RUN, Resolved};
 use bald_pe_incr_refs::policy::refers;
 use bald_pe_incr_state::state::{PATCHED, State, name_key};
@@ -31,6 +32,9 @@ pub fn dropped(
     // What an object the patch or an earlier one laid out refers to is in
     // `referenced` (`outside`), not the full link's record.
     let gone = |object: u32| patched(object) || state.superseded(object);
+    // A weak reference loads no archive member, so it is no reason to keep
+    // one, or an import, that it resolved to.
+    let weak = |object: u32, key: u128| state.kept_aliases.binary_search(&(object, key)).is_ok();
     // The names patched objects referred to: those the full link recorded
     // few referrers for (one pass, as the patch's objects are few), and
     // those patches recorded since.
@@ -42,17 +46,21 @@ pub fn dropped(
             .iter(&state.referencer_objects)
             .enumerate()
             .filter(|&(_, &object)| patched(object))
-            .map(|(at, _)| state.referencers.partition_point(|r| r.1 as usize <= at) - 1)
+            .map(|(at, &object)| (state.referencers.partition_point(|r| r.1 as usize <= at) - 1, object))
+            .filter(|&(entry, object)| !weak(object, state.names.at(state.referencers[entry].0 as usize).0))
+            .map(|(entry, _)| entry)
             .collect();
         let now = par
             .iter(objects)
-            .map_par(|par, (_, object)| {
+            .map_par(|par, (index, object)| {
                 par.iter(&object.symbols)
                     .filter(|s| {
                         (s.section_number == 0 && s.storage_class != bald_coff_types::IMAGE_SYM_CLASS_STATIC)
                             || refers(object, s)
                     })
-                    .map(|s| name_key(object.symbol_name(s)))
+                    .map(|s| (s.storage_class, name_key(object.symbol_name(s))))
+                    .filter(|&(class, key)| class != IMAGE_SYM_CLASS_WEAK_EXTERNAL || !weak(*index as u32, key))
+                    .map(|(_, key)| key)
             })
             .flatten()
             .collect();
@@ -61,10 +69,14 @@ pub fn dropped(
     candidates.dedup();
     let mut keys: Vec<u128> =
         candidates.iter().map(|&entry| state.names.at(state.referencers[entry].0 as usize).0).collect();
-    keys.extend((state.referenced.iter()).filter(|r| patched(r.1) && r.0 != PATCHED).map(|r| r.0));
+    keys.extend((state.referenced.iter()).filter(|r| patched(r.1) && r.0 != PATCHED && !weak(r.1, r.0)).map(|r| r.0));
+    // The full link counts a name with a weak alias as a root, so the few
+    // referrers above leave it out.
+    let bound: FxHashSet<u128> = weakly_bound(state).collect();
+    keys.extend(bound.into_iter().filter(|&key| strongly_used(state, key, &|object| !patched(object))));
     let outside = |key: u128| {
         let start = state.referenced.partition_point(|r| r.0 < key);
-        (state.referenced[start..].iter()).take_while(|r| r.0 == key).any(|r| !patched(r.1))
+        (state.referenced[start..].iter()).take_while(|r| r.0 == key).any(|r| !patched(r.1) && !weak(r.1, key))
     };
     // Whether a patched object referred to the name before, as an earlier
     // patch recorded.
@@ -110,10 +122,12 @@ pub fn dropped(
         match state.referencers.binary_search_by_key(&(at as u32), |r| r.0) {
             Ok(i) => {
                 let end = (state.referencers.get(i + 1)).map_or(state.referencer_objects.len(), |next| next.1 as usize);
-                state.referencer_objects[state.referencers[i].1 as usize..end].iter().all(|&object| gone(object))
+                state.referencer_objects[state.referencers[i].1 as usize..end]
+                    .iter()
+                    .all(|&object| gone(object) || weak(object, key))
             }
-            // Many users, or a root: still used.
-            Err(_) => !used,
+            // Many users, or a root: still used, unless only weakly.
+            Err(_) => !used || is_weakly_bound(state, key) && !strongly_used(state, key, &gone),
         }
     };
     // Retire individual imports, but rebuild when the set of DLLs
@@ -161,6 +175,12 @@ pub fn dropped(
             .is_some_and(|spec| dlls.contains(&spec.dll.to_ascii_lowercase()));
         if specs.contains(&spec) {
             return None;
+        }
+        if weakly_bound(state).any(|key| {
+            let names = &state.importable.names;
+            names.binary_search_by_key(&key, |entry| entry.0).is_ok_and(|at| state.importable.entry(at).spec() == spec)
+        }) {
+            return Some("an import a weak reference resolves to would no longer be loaded");
         }
         retiring.insert(spec);
         (!loaded).then_some("the last import from a DLL would no longer be referenced")
@@ -236,6 +256,19 @@ pub fn dropped(
     // pulled in, as far as the full link's few-referrer record and the
     // patches since say. A name with many users, or a root, stays.
     let closure = dropped_closure(state, owners, &now, (&patched, &gone), &member);
+    if let Some(members) = &closure
+        && let Some(owner) = weakly_bound(state).find_map(|key| {
+            let Some(Resolved::Defined { rva, .. }) = state.resolve_key(key) else { return None };
+            let owner = state.owner_of(rva)?;
+            (members.contains(&(owner as u32)) && !kept(state, owner as u32, &now, (&patched, &gone), members))
+                .then_some(owner)
+        })
+    {
+        return Err(format!(
+            "{} may no longer be needed, and a weak reference resolves to its definition",
+            state.objects[owner].name
+        ));
+    }
     let decline = closure.is_none_or(|members| members.into_iter().any(|index| effects(index as usize)));
     if decline {
         return Err(format!(
@@ -244,6 +277,42 @@ pub fn dropped(
         ));
     }
     Ok(retiring)
+}
+
+/// The names weak references resolved to an archive member's definition of,
+/// or to an import: a full link that loads neither gives those references
+/// their default.
+fn weakly_bound<'s>(state: &'s State<'_>) -> impl Iterator<Item = u128> + 's {
+    state.kept_aliases.iter().map(|&(_, key)| key)
+}
+
+fn is_weakly_bound(state: &State, key: u128) -> bool {
+    weakly_bound(state).any(|bound| bound == key)
+}
+
+/// Whether an object `skip` leaves in refers to `key` other than weakly.
+/// Without a record of its users, no.
+fn strongly_used(state: &State, key: u128, skip: &dyn Fn(u32) -> bool) -> bool {
+    bald_pe_incr_live_users::users(state, key).is_some_and(|users| {
+        (users.objects.into_iter())
+            .any(|object| !skip(object) && state.kept_aliases.binary_search(&(object, key)).is_err())
+    })
+}
+
+/// Whether something outside `dropped` still refers, not weakly, to a name
+/// `owner` defines, which keeps it in a full link.
+fn kept(
+    state: &State,
+    owner: u32,
+    now: &FxHashSet<u128>,
+    seen: (&dyn Fn(u32) -> bool, &dyn Fn(u32) -> bool),
+    dropped: &FxHashSet<u32>,
+) -> bool {
+    (0..state.names.len()).any(|at| {
+        let (key, resolved) = state.names.at(at);
+        matches!(resolved, Resolved::Defined { rva, .. } if state.owner_of(rva) == Some(owner as usize))
+            && (now.contains(&key) || !unreferenced_without(state, key, seen, dropped))
+    })
 }
 
 /// Over-approximate the members a full link would no longer pull in once
@@ -296,8 +365,9 @@ fn unreferenced_without(
     (patched, gone): (&dyn Fn(u32) -> bool, &dyn Fn(u32) -> bool),
     dropped: &FxHashSet<u32>,
 ) -> bool {
+    let unloads = |object: u32| dropped.contains(&object) || state.kept_aliases.binary_search(&(object, key)).is_ok();
     let start = state.referenced.partition_point(|r| r.0 < key);
-    if (state.referenced[start..].iter()).take_while(|r| r.0 == key).any(|r| !patched(r.1) && !dropped.contains(&r.1)) {
+    if (state.referenced[start..].iter()).take_while(|r| r.0 == key).any(|r| !patched(r.1) && !unloads(r.1)) {
         return false;
     }
     let Ok(at) = state.names.search(key) else {
@@ -308,9 +378,14 @@ fn unreferenced_without(
             let end = (state.referencers.get(i + 1)).map_or(state.referencer_objects.len(), |next| next.1 as usize);
             state.referencer_objects[state.referencers[i].1 as usize..end]
                 .iter()
-                .all(|&object| gone(object) || dropped.contains(&object))
+                .all(|&object| gone(object) || unloads(object))
         }
-        // Many users, or a root: still used, unless nothing uses it.
-        Err(_) => (state.used.get(at / 64)).is_some_and(|word| word >> (at % 64) & 1 == 0),
+        // Many users, or a root: still used, unless nothing uses it, or only
+        // weakly.
+        Err(_) => {
+            (state.used.get(at / 64)).is_some_and(|word| word >> (at % 64) & 1 == 0)
+                || is_weakly_bound(state, key)
+                    && !strongly_used(state, key, &|object| gone(object) || dropped.contains(&object))
+        }
     }
 }

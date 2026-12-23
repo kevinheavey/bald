@@ -5,7 +5,7 @@
 //! link would no longer pull in.
 use bald_coff::CoffObject;
 use bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
-use bald_pe_incr_model::{ObjectOrigin, ObjectState, Pinned};
+use bald_pe_incr_model::{ObjectOrigin, ObjectState, Pinned, Resolved};
 use bald_pe_incr_pull_source as source;
 use bald_pe_incr_state::state::{State, name_key};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -118,7 +118,6 @@ pub fn moves_member(state: &State, (earliest, linked): (usize, usize), body: &[u
     })
 }
 
-pub mod drop;
 pub mod provide;
 
 /// Plain names changed objects gave up that only the patch uses, with each
@@ -333,13 +332,23 @@ pub fn next<'a>(
 /// lld-link and GNU ld queue a library's member for a name still undefined
 /// when they read the library, even if an object later on the command line
 /// defines it, so such a reference can pull a member (`shadowed`).
-pub fn new_references(par: &bald_par::Par, state: &State, objects: &[(usize, CoffObject<'_>)]) -> FxHashSet<u128> {
+///
+/// Fails where such a reference may load an import a weak one lacks.
+pub fn new_references(
+    par: &bald_par::Par,
+    state: &State,
+    objects: &[(usize, CoffObject<'_>)],
+) -> Result<FxHashSet<u128>, String> {
+    if let Some(reason) = weak_import(par, state, objects) {
+        return Err(reason);
+    }
     let importable = |key: u128| {
         state.importable.names.binary_search_by_key(&key, |e| e.0).is_ok()
             && !matches!(state.resolve_key(key), Some(bald_pe_incr_model::Resolved::Defined { .. }))
     };
     use rayon::prelude::*;
-    par.iter(objects)
+    Ok(par
+        .iter(objects)
         .flat_map_iter(|(index, object)| {
             object.symbols.iter().filter_map(move |symbol| {
                 if symbol.section_number != 0 || symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.value != 0 {
@@ -355,7 +364,52 @@ pub fn new_references(par: &bald_par::Par, state: &State, objects: &[(usize, Cof
                 (bald_pe_incr_live_users::uses(state, key, *index as u32) != Some(true)).then_some(key)
             })
         })
-        .collect()
+        .collect())
+}
+
+/// Why a patch must link in full: a changed object newly refers to an
+/// import one of whose names (`X` or `__imp_X`) a weak reference left at its
+/// default. A full link would load the import, and might bind both to it.
+fn weak_import(par: &bald_par::Par, state: &State, objects: &[(usize, CoffObject<'_>)]) -> Option<String> {
+    use bald_pe_incr_roots::Action;
+    use rayon::prelude::*;
+    let names = &state.importable.names;
+    let spec =
+        |key: u128| names.binary_search_by_key(&key, |entry| entry.0).ok().map(|at| state.importable.entry(at).spec());
+    let defaulted = |key: u128| match state.resolve_key(key) {
+        Some(Resolved::Absolute(_)) => true,
+        Some(Resolved::Defined { .. }) => state.roots.as_ref().is_some_and(|roots| {
+            roots
+                .for_key(key)
+                .any(|root| matches!(root.action, Action::Alias(_) | Action::Conditional | Action::Unknown))
+        }),
+        Some(Resolved::Address(_) | Resolved::Gone) | None => false,
+    };
+    if names.is_empty() {
+        return None;
+    }
+    par.iter(objects).find_map_first(|(index, object)| {
+        object.symbols.iter().find_map(|symbol| {
+            if symbol.section_number != 0 || symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.value != 0 {
+                return None;
+            }
+            let name = object.symbol_name(symbol);
+            let key = name_key(name);
+            let import = spec(key)?;
+            let sibling = match name.strip_prefix(b"__imp_") {
+                Some(plain) => name_key(plain),
+                None => name_key(&[b"__imp_", name].concat()),
+            };
+            let defaulted = defaulted(key) || spec(sibling) == Some(import) && defaulted(sibling);
+            (defaulted && bald_pe_incr_live_users::uses(state, key, *index as u32) != Some(true)).then(|| {
+                format!(
+                    "{} may load the import `{}`, which has a weak default",
+                    object.name,
+                    String::from_utf8_lossy(name)
+                )
+            })
+        })
+    })
 }
 
 /// Why a patch must link in full: a library's first definer of a name in

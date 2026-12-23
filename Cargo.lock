@@ -18220,6 +18220,7 @@ dependencies = [
  "bald-pe-incr-budget",
  "bald-pe-incr-cold",
  "bald-pe-incr-directories",
+ "bald-pe-incr-drop",
  "bald-pe-incr-emit",
  "bald-pe-incr-expand",
  "bald-pe-incr-export-patch",
@@ -18416,6 +18417,21 @@ dependencies = [
  "bald-pe-incr-state",
  "bald-pe-incr-tables",
  "bald-relink-reason",
+]
+
+[[package]]
+name = "bald-pe-incr-drop"
+version = "1.0.0"
+dependencies = [
+ "bald-coff",
+ "bald-coff-types",
+ "bald-par",
+ "bald-pe-incr-live-users",
+ "bald-pe-incr-model",
+ "bald-pe-incr-refs",
+ "bald-pe-incr-state",
+ "bald-rayon",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -18913,6 +18929,7 @@ dependencies = [
  "bald-pe-incr-namespace",
  "bald-pe-incr-pull-source",
  "bald-pe-incr-refs",
+ "bald-pe-incr-roots",
  "bald-pe-incr-same-copy",
  "bald-pe-incr-state",
  "bald-pe-write-plan",

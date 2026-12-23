@@ -1177,6 +1177,7 @@ bald-pe-incr-state = { path = "crates/bald-pe-incr-state", version = "2.0.0" }
 bald-pe-incr-suffix-order = { path = "crates/bald-pe-incr-suffix-order", version = "6.0.0" }
 bald-pe-incr-memo = { path = "crates/bald-pe-incr-memo", version = "3.0.0" }
 bald-pe-incr-chain-names = { path = "crates/bald-pe-incr-chain-names", version = "2.0.0" }
+bald-pe-incr-drop = { path = "crates/bald-pe-incr-drop", version = "1.0.0" }
 bald-pe-incr-export-patch = { path = "crates/bald-pe-incr-export-patch", version = "1.0.0" }
 bald-pe-incr-export-state = { path = "crates/bald-pe-incr-export-state", version = "6.0.0" }
 bald-pe-incr-state-codec = { path = "crates/bald-pe-incr-state-codec", version = "7.0.0" }
