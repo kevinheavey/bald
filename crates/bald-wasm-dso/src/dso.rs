@@ -199,6 +199,10 @@ impl Library {
                     continue;
                 }
             };
+            // As in wasm-ld, a library's own relocations are the loader's business.
+            if export.name == "__wasm_apply_data_relocs" {
+                continue;
+            }
             let item = Export { kind, flags: flags.get(export.name).copied().unwrap_or(0) };
             result.export_order.push(export.name.into());
             result.exports.insert(export.name.into(), item);
