@@ -95,3 +95,55 @@ fn gnu_section_start_of_empty_orphan_keeps_its_symbol_address() {
         assert!(dump.contains(bytes), ".quad far must hold {expected:#x}:\n{dump}");
     }
 }
+
+/// lld turns an `adrp`/`ldr` GOT load into `adrp`/`add` where the code reaches
+/// the target, whether or not the target has a slot. Bald gave up ("GOT page
+/// out of ±4GB range") if it had one that the code could not reach: for a
+/// load elsewhere that needs it, or for a target near the end of the reach.
+/// GNU ld 2.44 writes a wrong page there.
+#[test]
+fn aarch64_got_load_reaches_its_target_past_a_far_got() {
+    for tool in ["aarch64-linux-gnu-as", "nm"] {
+        if !available(tool) {
+            eprintln!("skipping: {tool} is not available");
+            return;
+        }
+    }
+    let dir = &scratch_dir();
+    std::fs::write(
+        dir.join("a.s"),
+        ".text\n.globl _start\n_start:\n\
+         adrp x0, :got:f\nldr x0, [x0, :got_lo12:f]\n\
+         movz x5, #:abs_g2:late\nmovk x5, #:abs_g1_nc:late\nmovk x5, #:abs_g0_nc:late\nbr x5\n\
+         .section .f,\"ax\"\n.globl f\nf: nop\n\
+         .section .late,\"ax\"\nlate: adrp x3, :got:f\nldr x4, [x3, :got_lo12:f]\n\
+         movz x1, #:abs_g2:f\nmovk x1, #:abs_g1_nc:f\nmovk x1, #:abs_g0_nc:f\n\
+         cmp x0, x1\nccmp x4, x1, #0, eq\ncset x0, ne\nmov x8, #93\nsvc #0\n",
+    )
+    .unwrap();
+    run(command_in("aarch64-linux-gnu-as", dir).input_output("a.s", "a.o"), "assemble");
+    let qemu = ["qemu-aarch64", "qemu-aarch64-static"].into_iter().find(|tool| available(tool));
+    for personality in ["ld", "ld.lld"] {
+        bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), dir.join(personality)).unwrap();
+        for f in [0x41_0000u64, 0x1_003f_f000] {
+            std::fs::write(
+                dir.join("far.ld"),
+                format!(
+                    "PHDRS {{ a PT_LOAD; b PT_LOAD; c PT_LOAD; }}\n\
+                     SECTIONS {{ .text 0x400000 : {{ *(.text) }} :a .f {f:#x} : {{ *(.f) }} :b\n\
+                     .late 0x100500000 : {{ *(.late) }} :c .got 0x100510000 : {{ *(.got) *(.got.plt) }} :c }}\n"
+                ),
+            )
+            .unwrap();
+            let image = format!("{personality}-{f:x}.out");
+            run(
+                command_in(dir.join(personality), dir).args(["-static", "-T", "far.ld", "a.o", "-o", &image]),
+                &format!("bald {personality}, f at {f:#x}: LLD 23 links this"),
+            );
+            assert_eq!(symbol(dir, &image, "f"), f);
+            if let Some(qemu) = qemu {
+                run(command_in(qemu, dir).arg(&image), &format!("{personality}: both loads must give f = {f:#x}"));
+            }
+        }
+    }
+}

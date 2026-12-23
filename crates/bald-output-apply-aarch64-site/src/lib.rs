@@ -157,7 +157,7 @@ pub fn apply_site<const BE: bool>(
         }
     }
     let mut tls_shared = layout.shared;
-    let got_slot = match rtype {
+    let mut got_slot = match rtype {
         // The scan keeps no slot for a target it relaxed every pair of.
         // The scan gave S + A its own slot (GDAT(S+A)).
         R_AARCH64_ADR_GOT_PAGE | R_AARCH64_LD64_GOT_LO12_NC | R_AARCH64_LD64_GOTPAGE_LO15 | R_AARCH64_GOT_LD_PREL19
@@ -299,8 +299,17 @@ pub fn apply_site<const BE: bool>(
         branch_symbol = veneer as i64;
         branch_addend = 0;
     }
-    let relaxed = if got_slot.is_none() && matches!(rtype, R_AARCH64_ADR_GOT_PAGE | R_AARCH64_LD64_GOT_LO12_NC) {
-        bald_aarch64_got_relax::adr_pair::<true>(relas, index, original)
+    let relaxed = if matches!(rtype, R_AARCH64_ADR_GOT_PAGE | R_AARCH64_LD64_GOT_LO12_NC) {
+        match got_slot {
+            None => bald_aarch64_got_relax::adr_pair::<true>(relas, index, original),
+            // Two pages short of ADRP's 4 GiB, `past_slot` looks closer.
+            Some(slot) if (slot as i64).wrapping_sub(place).unsigned_abs() >= (1 << 32) - 0x2000 => {
+                let pair = past_slot(&site, slot, (relas, index, original));
+                got_slot = got_slot.filter(|_| pair.is_none());
+                pair
+            }
+            Some(_) => None,
+        }
     } else {
         None
     };
@@ -357,6 +366,37 @@ pub fn apply_site<const BE: bool>(
         err,
     )
     .map(|()| false)
+}
+
+/// The pair of a GOT load whose slot is out of ADRP's reach while its target
+/// is not: it computes the address instead, as in lld. The scan gave the
+/// target a slot for another load, or for being near the end of the reach.
+#[cold]
+#[inline(never)]
+fn past_slot(
+    site: &Site<'_, '_>,
+    slot: u64,
+    (relas, index, original): (&bald_reloc_records::Relocations<'_>, usize, &[u8]),
+) -> Option<bald_aarch64_got_relax::ValidatedAdrPair<true>> {
+    use bald_reloc_scan::{GF_BASE_REL, GF_IFUNC, GF_INTERPOSABLE, GF_RELAXABLE};
+    let Site { job, obj, resolution, layout, rela, .. } = *site;
+    let pair = bald_aarch64_got_relax::adr_pair::<true>(relas, index, original)?;
+    let place = (job.addr + rela.r_offset) as i64 - if pair.parts().0 { 0 } else { 4 };
+    let in_reach = |to: i64| (-(1i64 << 32)..1 << 32).contains(&(to & !0xfff).wrapping_sub(place & !0xfff));
+    let pic = layout.pie || layout.shared;
+    let target = rela.sym() as usize;
+    let direct = target.checked_sub(obj.first_global).map(|global| {
+        let flags = layout.global_flags[resolution.file_globals[job.section.file().index()][global].index()];
+        let bound = GF_RELAXABLE | if pic { GF_BASE_REL } else { 0 };
+        flags & (bound | GF_IFUNC | GF_INTERPOSABLE) == bound
+    });
+    let relaxes = layout.x86_relax
+        && !in_reach(slot as i64)
+        && in_reach(site.symbol)
+        // A tagged address comes from the loader alone.
+        && layout.dynamic.is_none_or(|dynamic| dynamic.memtag.is_none())
+        && bald_aarch64_got_relax::relaxed(relas, index, original, &obj.symbols[target], direct, pic);
+    relaxes.then_some(pair)
 }
 
 /// Apply a traditional general-dynamic TLS relocation (`aarch64::tlsgd`):

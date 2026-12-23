@@ -14800,6 +14800,7 @@ dependencies = [
  "bald-pauth-data",
  "bald-reloc",
  "bald-reloc-records",
+ "bald-reloc-scan",
  "bald-resolve-types",
  "bald-veneer-routes",
 ]
