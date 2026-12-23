@@ -90,6 +90,12 @@ def catalog(form):
     return crates, rows
 
 
+def compile_references(crates, out):
+    if modules := references(crates):
+        subprocess.run([sys.executable, ROOT / "scripts/compile-lean.py", "--deps", *modules], cwd=REFERENCE,
+                       env={**os.environ, "LEAN_PATH": str(out)}, check=True)
+
+
 def shard(crates, rows, index, parts):
     """Part `index` of the crates. `parts` has the weight of each part and the modules of
     verification/ that it compiles first. Later catalogs of the same job continue from there."""
@@ -808,6 +814,8 @@ def main():
     parser.add_argument("--format", action="append", choices=["shared", *FORMATS],
                         help="use the catalog of this format; repeat it to share one build of the workspace")
     parser.add_argument("--shard", type=shard_number, metavar="I/N", help="check part I of N of the catalog")
+    parser.add_argument("--references", action="store_true",
+                        help="only compile the modules of verification/ that the proofs of all catalogs import")
     parser.add_argument("--check", action="store_true", help="validate the catalogs without running the tools")
     parser.add_argument("--clean-only", action="store_true", help="skip the mutations")
     parser.add_argument("--keep", type=Path, help="write translations to this new directory and keep them")
@@ -835,6 +843,11 @@ def main():
             if not args.keep:
                 shutil.rmtree(out)
         sys.exit(not worked)
+    if args.references:
+        crates = [crate for form in [None, *FORMATS] for crate in catalog(form)[0].values()]
+        with tempfile.TemporaryDirectory() as temp:
+            compile_references(crates, Path(temp))
+        return
     formats = list(dict.fromkeys(args.format or ["shared"]))
     catalogs = [catalog(None if name == "shared" else name) for name in formats]
     if args.check:
@@ -866,9 +879,7 @@ def main():
         # The reference's definitions do not depend on a translation.
         reference = out / "reference"
         reference.mkdir()
-        if modules := references(selected.values()):
-            subprocess.run([sys.executable, ROOT / "scripts/compile-lean.py", "--deps", *modules], cwd=REFERENCE,
-                           env={**os.environ, "LEAN_PATH": str(reference)}, check=True)
+        compile_references(selected.values(), reference)
         shared = Shared(out, crates)
         if args.keep:
             shared.compiled = set(crates)

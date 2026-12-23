@@ -18,6 +18,13 @@ setup scripts. Only main saves them. Each job still checks the Charon
 pin and runs Lake to validate the library. When running locally, also run
 `lake build Aeneas.Control.Boolean Aeneas.Control.Branches` in the fork's `backends/lean` directory.
 
+The proofs of many crates import modules of `verification/`. The `crates` jobs take
+these from a cache of the last run on main, where each has a key of its source, all that it
+imports, and the Lean version ([compile-lean.py](../scripts/compile-lean.py), `BALD_LEAN_MODULES`).
+Modules that can read files while Lean compiles them are never kept. Everything about
+Bald's own code is checked anew, and the `relr` job compiles all of these modules
+from scratch in each run on main.
+
 CI caches the built tools. When the pin changes on `main`, [one job](../.github/workflows/aeneas-tools.yml)
 rebuilds them for all proof jobs.
 
