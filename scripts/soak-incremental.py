@@ -39,7 +39,9 @@ def func(name, call=None, nops=6, rng=random):
     return f"int {name}(int x) {{ int a = x + 3; {inner}{callpart} return a; }}\n"
 
 def run(cmd, cwd, env=None):
-    e = dict(os.environ)
+    # On a busy host, bald gives up patching a while after slow patches, and
+    # with it the room for them, which the scratch link still leaves.
+    e = {"BALD_INTERNAL_REPLACE_SPACING": "0", **os.environ}
     if env:
         e.update(env)
     return subprocess.run(cmd, cwd=cwd, env=e, capture_output=True, text=True, timeout=60)
