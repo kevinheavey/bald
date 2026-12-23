@@ -79,6 +79,12 @@ def needed (r : Resolved) (lib : SharedFile) : Bool :=
       | .shared n _ => n == l
       | _ => false
 
+/-- Whether the command names the library without --as-needed. -/
+def firm (inputs : List Input) (lib : SharedFile) : Bool :=
+  inputs.any fun
+    | .shared l asNeeded => l.soname == lib.soname && !asNeeded
+    | _ => false
+
 def run (q : Request) (inputs : List Input) : Result (Resolved × Option Scripted.Source) := do
   let inputs := inputs.flatMap flatten
   let all := inputs.map fun
@@ -86,9 +92,7 @@ def run (q : Request) (inputs : List Input) : Result (Resolved × Option Scripte
     | x => x
   let first := q.collect (← pass q all)
   let kept := all.filter fun
-    | .shared lib _ => needed first lib || inputs.any fun
-      | .shared l asNeeded => l.soname == lib.soname && !asNeeded
-      | _ => false
+    | .shared lib _ => needed first lib || firm inputs lib
     | _ => true
   -- Weak references to an unneeded library find nothing.
   if kept.length == all.length then return q.finish first

@@ -119,9 +119,44 @@ def gather (fate : Fate) (index : HashMap String Nat) : Result (List Atom) := do
   let atoms ← Live.select fate.link fate.options.gc fate.options.lazy (fate.kept index) fate.keeps
   (← atoms.toList.mapM fate.adapt).mapM (edit fate.options fate.link)
 
+/-- The library that a relocation needs: some object cannot do without the name. -/
+def Linkage.wants (l : Linkage) (file symbol : Nat) : Option Nat :=
+  l.source.globals[l.key file symbol]?.bind fun g =>
+    match g.owner with
+    | .shared n _ => if g.strong then some n else none
+    | _ => none
+
+/-- The libraries that these sections need. -/
+def Linkage.demands (l : Linkage) (atoms : List Atom) : List Nat :=
+  atoms.flatMap fun a => a.data.relocs.toList.flatMap fun r => (r.symbol :: r.less.toList).filterMap (l.wants a.file)
+
+/-- Keep only some libraries. Nothing defines the names of the others. -/
+def Resolved.release (r : Resolved) (stays : Nat → Bool) : Resolved :=
+  {r with
+    libraries := (((List.range r.libraries.size).filter stays).map (r.libraries[·]!)).toArray
+    globals := r.globals.map fun g => match g.owner with
+      | .shared n s => {g with owner := if stays n then .shared ((List.range n).filter stays).length s else .undefined}
+      | _ => g}
+
+/-- With section collection, LLD keeps an --as-needed library only if a section that stays needs it. -/
+def Fate.release (x : Fate) (inputs : List Input) (atoms : List Atom) : Option Fate :=
+  if !(x.options.gc && x.options.lazy) then none else
+    let used := HashSet.ofList (x.link.demands atoms)
+    let given := inputs.flatMap Lazy.flatten
+    let stays := fun n => used.contains n || Lazy.firm given x.link.source.libraries[n]!
+    if (List.range x.link.source.libraries.size).all stays then none else
+      some {x with link := {x.link with source := x.link.source.release stays}}
+
+/-- The sections of the output, and the link without the libraries that only dead sections need. -/
+def trim (inputs : List Input) (fate : Fate) (index : HashMap String Nat) : Result (Fate × List Atom) := do
+  let atoms ← gather fate index
+  match fate.release inputs atoms with
+  | none => return (fate,atoms)
+  | some fate => return (fate,← gather fate index)
+
 def prepare (o : Options) (inputs : List Input) : Result Image := do
   let (fate,index) ← settleNames o inputs
-  let atoms ← gather fate index
+  let (fate,atoms) ← trim inputs fate index
   let p ← Plan.scan fate.options fate.link atoms.toArray
   let x ← Image.build p
   if o.orphans == .refuse then
