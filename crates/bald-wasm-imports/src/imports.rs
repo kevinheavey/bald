@@ -953,28 +953,14 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         && let Some(map) =
             bald_wasm_import_names::function_order::reorder(opts, objects, active, &import_names, &mut imports, &symbols)
     {
-        for &r in &symbols {
-            if objects[r.0].symbols[r.1].kind == 0
-                && let Some(&value) = values.get(&r)
-                && let Some(&index) = map.get(value as usize)
-            {
-                values.insert(r, u64::from(index));
-            }
-        }
+        values.renumber(symbols.iter().filter(|r| objects[r.0].symbols[r.1].kind == 0), &map);
     }
     if let Some(map) =
         bald_wasm_import_names::type_import_order::reorder_tags(objects, active, &symbols, &mut tag_imports, |r| {
             values.get(&r).copied()
         })
     {
-        for &r in &symbols {
-            if objects[r.0].symbols[r.1].kind == 4
-                && let Some(&value) = values.get(&r)
-                && let Some(&index) = map.get(value as usize)
-            {
-                values.insert(r, u64::from(index));
-            }
-        }
+        values.renumber(symbols.iter().filter(|r| objects[r.0].symbols[r.1].kind == 4), &map);
     }
     timer.phase("wasm-imports");
     Ok(Imports {
