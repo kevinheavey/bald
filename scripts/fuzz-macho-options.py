@@ -189,7 +189,8 @@ def options(r, wd, tag, names, kind, arch, macos):
     maybe(0.1, ['-sectcreate', '__DATA', '__blob', 'blob'], ['-sectcreate', '__TEXT', '__info_plist', 'blob'],
           ['-sectcreate', '__NEW', '__blob', 'blob'], ['-sectcreate', '__TEXT', '__empty', '/dev/null'])
     maybe(0.05, ['-add_empty_section', '__NEW', '__none'], ['-add_empty_section', '__DATA', '__none'])
-    maybe(0.1, *[['-sectalign', *place, hex(1 << r.randint(4, 14))]
+    # Programs check the alignment of what is in `__bss`, up to 2^14.
+    maybe(0.1, *[['-sectalign', *place, hex(1 << (14 if place[1] == '__bss' else r.randint(4, 14)))]
                  for place in (('__DATA', '__data'), ('__TEXT', '__text'), ('__DATA', '__bss'), ('__TEXT', '__cstring'))])
     maybe(0.08, ['-headerpad', hex(r.choice([0x20, 0x1000, 0x3f00]))], ['-headerpad_max_install_names'])
     maybe(0.1, ['-no_data_const'], ['-data_const'])

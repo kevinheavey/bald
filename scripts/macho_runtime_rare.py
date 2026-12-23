@@ -201,6 +201,8 @@ def gen(arch, r):
     if r.random() < 0.3:
         s += ['.section __DATA,__ends', '.p2align 3', '  .quad 11', '.globl _rare_end', '_rare_end:']
         address('raEnd', '_rare_end')
+    if r.random() < 0.2:
+        s += ['.text', '.globl _rare_stop', '_rare_stop:']
     if r.random() < 0.7:
         s.append('.subsections_via_symbols')
     r.shuffle(checks)

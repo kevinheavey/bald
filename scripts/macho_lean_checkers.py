@@ -80,7 +80,7 @@ class Checkers:
             return None
         # Name dylibs of either linker alike.
         rows = [re.sub(r'(bald|lld)(?=\.dylib\b)', '', line).split('\t') for line in p.stdout.splitlines()]
-        view = {kind: set() for kind in KINDS}
+        view = {kind: set() for kind in (*KINDS, 'words')}
         places, slots, sections = {}, [], []
         # Libraries are numbered in load order, which can differ.
         libraries = [r[2] for r in rows if r[0] == 'library']
@@ -103,8 +103,11 @@ class Checkers:
                     view['image'].add(tuple(r))
                 case 'segment' if r[1] != '__DATA':
                     view['image'].add(('segment', r[1], r[6], r[7], r[8]))
-                case 'section' if r[2] not in SECTIONS and (r[4], r[7]) != ('0x8', '0x0'):
-                    view['sections'].add((r[1], r[2], hex(int(r[7], 16) & ~ATTRIBUTES)))
+                case 'section' if r[2] not in SECTIONS:
+                    section = (r[1], r[2], hex(int(r[7], 16) & ~ATTRIBUTES))
+                    view['sections'].add(section)
+                    if (r[4], r[7]) == ('0x8', '0x0'):
+                        view['words'].add(section)
                 case 'export':
                     view['exports'].add((r[1], r[2], r[3], origin(r[4]) if r[3] == 'reexport' else ''))
                 case 'pointer' if r[4] == 'bind':
@@ -145,12 +148,24 @@ class Checkers:
         a, b = self.view(ours), self.view(theirs)
         if a is None or b is None or self.refusals(theirs):
             return []
+        # A section with one word may hold only ld64.lld's word for dyld.
+        b['sections'] -= b['words'] - a['sections']
+        # Bald marks an image with selector stubs as an Objective-C one, or the
+        # runtime would not register the selectors.
+        a['sections'] -= {x for x in a['words'] - b['sections'] if x[1] == '__objc_imageinfo'}
+        # ld64.lld counts weak definitions, and definitions that override weak
+        # ones, even if they are hidden, where dyld cannot find them.
+        public = {x[0] for x in b['exports']}
+        b['image'] = {x for x in b['image'] if x[0] != 'strong' or x[1] in public}
+        if not any(x[0] == 'strong' for x in b['image']) and not any(x[1] == 'weak' for x in b['exports']):
+            b['image'] = {x if x[0] != 'image' else x[:3] + (hex(int(x[3], 16) & ~0x8000),) for x in b['image']}
         if '-dead_strip' in args:
-            # Which unused data goes is up to the linker. That what is left
+            # Which unused data goes is up to the linker, and with it perhaps
+            # the last use of a weak name (0x10000). That what is left
             # suffices is for the checkers and for running the program.
             for v in (a, b):
                 v['sections'] = set()
-                v['image'] = {x if x[0] != 'image' else x[:3] + (hex(int(x[3], 16) & ~0x800000),)
+                v['image'] = {x if x[0] != 'image' else x[:3] + (hex(int(x[3], 16) & ~0x810000),)
                               for x in v['image'] if x[0] != 'segment'}
                 for kind, at in (('binds', 1), ('undefined', 0)):
                     v[kind] = {x for x in v[kind] if x[at] != '__tlv_bootstrap'}
