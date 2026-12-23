@@ -228,16 +228,6 @@ pub fn parse_dynamic_exec(data: &[u8]) -> Result<Elf<'_>, ReadError> {
     read(data, Profile::DynamicExec)
 }
 
-/// Static little-endian AArch64 inputs for the separate direct-object profile.
-pub fn parse_aarch64(data: &[u8]) -> Result<Elf<'_>, ReadError> {
-    read(data, Profile::StaticAarch64)
-}
-
-/// Static little-endian RISC-V LP64, integer calling convention.
-pub fn parse_riscv64(data: &[u8]) -> Result<Elf<'_>, ReadError> {
-    read(data, Profile::StaticRiscv64)
-}
-
 /// Read a separate debug file, leaving compressed DWARF payloads and
 /// their compression headers intact for validation by the caller.
 pub fn parse_companion(data: &[u8]) -> Result<Elf<'_>, ReadError> {

@@ -105,3 +105,15 @@ PlanOrder	input-cache-merge-scan	src/lib.rs	section.order.len() != section.frags
 BlobTag	input-cache-merge-scan	src/lib.rs	if hashed2 {	if !hashed2 {	some [8, 0]	some [8, 128]	MergeScanBlob	encode_exact
 OPT2	input-cache-merge-scan	src/lib.rs	(section.frags.len() as u32)	(section.long.len() as u32)	some [1, 2, 3, 165]	some [2, 2, 3, 165]	MergeScanBlob	section_written
 BlobLength	input-cache-merge-scan	src/lib.rs	if buf.len() != self.encoded_len {	if buf.len() < self.encoded_len {	some false	some true	MergeScanBlob	wrong_length
+PlacedOutput	output-apply-types	layout-placement:src/lib.rs	if self.0 > Self::MERGE.0	if self.0 >= Self::MERGE.0	[some none, some none, some (some 4294967292), some (some 0)]	[some none, some (some 4294967293), some (some 4294967292), some (some 0)]	BaldStageTables	output_exact
+PlacedMerge	output-apply-types	layout-placement:src/lib.rs	MERGE.0 && self.offset <= u32::MAX as u64 {	MERGE.0 && self.offset < u32::MAX as u64 {	[some (some 7), some (some 4294967295), some none, some none]	[some (some 7), some none, some none, some none]	BaldStageTables	merge_exact
+LoadZeroTail	layout-segments	src/lib.rs	(!zero_filled || section.is_nobits())	(zero_filled || section.is_nobits())	some [(0, 1, 6), (2, 2, 6)]	some [(0, 2, 6)]	LoadGroups	grouped
+LoadWritable	layout-segments	src/lib.rs	rules.scriptless	!rules.scriptless	some [(0, 1, 7)]	some [(0, 0, 6), (1, 1, 7)]	LoadGroups	grouped
+LoadSeparate	layout-segments	src/lib.rs	!rules.rosegment	rules.rosegment	some [(0, 0, 4), (1, 1, 5)]	some [(0, 1, 5)]	LoadGroups	grouped
+LoadUnion	layout-segments	src/lib.rs	segment.flags |= perm;	segment.flags = perm;	some [(0, 1, 5)]	some [(0, 1, 4)]	LoadGroups	grouped
+LoadHeaders	layout-segments	src/lib.rs	index == 0 && headers_in_first	index == 0 || headers_in_first	some 1	some 2	LoadCounts	counted
+LoadThread	layout-segments	src/lib.rs	if section.size != 0 && !(section.is_nobits() && section.flags & SHF_TLS != 0) {	if section.size != 0 {	some 0	some 1	LoadCounts	payload
+LoadEnd	layout-segments	src/lib.rs	*off = (*off).min(file_end);	*off = (*off).max(file_end);	some (1, 80)	some (1, 4096)	LoadCounts	pruned
+HeaderNumber	layout-segments	src/lib.rs	u32::try_from(index)	u32::try_from(position)	some [2, 0, 1]	some [1, 0, 0]	SectionPlaces	numbered
+OverlapTouch	layout-segments	src/lib.rs	before.size > distance	before.size >= distance	some none	some (some 1)	SectionPlaces	scanned
+ExecuteOnly	layout-segments	src/lib.rs	PF_X && !(segment.offset == 0 && segment.filesz >= headers_size)	PF_X && !(segment.offset == 0 || segment.filesz >= headers_size)	some [1, 5]	some [5, 5]	SectionPlaces	code_only

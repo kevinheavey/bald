@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-wasm-reloc-field.workspace = true
 bald-wasm-memory-types.workspace = true
 bald-wasm-import-names.workspace = true
 bald-wasm-used-types.workspace = true

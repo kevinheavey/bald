@@ -27,8 +27,6 @@ pub fn strings<'a>(table: &[elf::SectionHeader64<Le>], index: usize, data: &'a [
 #[derive(Clone, Copy)]
 pub enum Profile {
     StaticX86_64,
-    StaticAarch64,
-    StaticRiscv64,
     Pie,
     DynamicExec,
     Companion,
@@ -48,13 +46,8 @@ impl Profile {
             return false;
         }
         let ordinary = matches!(kind, elf::ET_REL | elf::ET_EXEC);
-        let sysv = header.e_ident.os_abi == elf::ELFOSABI_NONE && header.e_ident.abi_version == 0;
         match self {
             Self::StaticX86_64 | Self::Companion => ordinary && machine == elf::EM_X86_64,
-            Self::StaticAarch64 => ordinary && machine == elf::EM_AARCH64 && header.e_flags(Le) == 0 && sysv,
-            Self::StaticRiscv64 => {
-                ordinary && machine == elf::EM_RISCV && header.e_flags(Le) & !elf::EF_RISCV_RVC == 0 && sysv
-            }
             Self::Pie | Self::DebugPie => machine == elf::EM_X86_64 && kind == elf::ET_DYN,
             Self::DynamicExec | Self::DebugExec => machine == elf::EM_X86_64 && kind == elf::ET_EXEC,
         }

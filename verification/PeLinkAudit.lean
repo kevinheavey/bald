@@ -8,6 +8,7 @@ writer's work but the bytes. -/
 namespace PeLink
 deriving instance DecidableEq for Comdat
 deriving instance DecidableEq for Section
+deriving instance DecidableEq for Export
 end PeLink
 
 namespace PeLink.Link
@@ -61,7 +62,7 @@ instance (b : ByteArray) (v : View) (p : Part) : Decidable (SlotsFilled b v p) :
 slot that `__imp_` names. -/
 def imports (x : Plan) (v : View) (r : Record) : Bool :=
   (x.index[(r.file,slotSection)]?).any fun a => v.imports.toList.any fun m =>
-    m.library == r.source.library && m.delayed == false && m.slots.toList.contains (a,r.source.source)
+    m.library == r.source.library && m.delayed == x.job.delays r.source.library && m.slots.toList.contains (a,r.source.source)
 
 /-- Two parts of one output section are in order of their names. -/
 def Sorted (j : Job) (p q : Part) : Prop :=
@@ -72,9 +73,9 @@ instance (j : Job) (p q : Part) : Decidable (Sorted j p q) := inferInstanceAs (D
 /-- What the headers have to say. -/
 structure Headed (x : Plan) (v : View) : Prop where
   machine : v.machine = x.job.target
-  program : v.library = false
+  library : v.library = x.job.library
   base : v.base = x.job.base
-  entry : v.entry = some x.entry
+  entry : v.entry = x.entry
   subsystem : some v.subsystem = x.job.subsystem
   protections : v.protections = x.job.protections
   fixed : v.fixed = x.job.fixed
@@ -82,7 +83,7 @@ structure Headed (x : Plan) (v : View) : Prop where
   heap : v.heap = x.job.heap
 
 instance (x : Plan) (v : View) : Decidable (Headed x v) :=
-  decidable_of_iff (v.machine = x.job.target ∧ v.library = false ∧ v.base = x.job.base ∧ v.entry = some x.entry ∧
+  decidable_of_iff (v.machine = x.job.target ∧ v.library = x.job.library ∧ v.base = x.job.base ∧ v.entry = x.entry ∧
       some v.subsystem = x.job.subsystem ∧ v.protections = x.job.protections ∧ v.fixed = x.job.fixed ∧
       v.stack = x.job.stack ∧ v.heap = x.job.heap)
     ⟨fun ⟨a,b,c,d,e,f,g,h,i⟩ => ⟨a,b,c,d,e,f,g,h,i⟩,fun ⟨a,b,c,d,e,f,g,h,i⟩ => ⟨a,b,c,d,e,f,g,h,i⟩⟩
@@ -94,6 +95,10 @@ def TlsHeld (v : View) (p : Part) : Prop :=
     v.tls.any fun t => decide (t.start ≤ p.address ∧ (p.stop ≤ t.stop ∨ p.address = t.stop) ∧ p.section_.align.getD 16 ≤ t.align) = true
 
 instance (v : View) (p : Part) : Decidable (TlsHeld v p) := inferInstanceAs (Decidable (_ → _ → _))
+
+/-- The export directory offers exactly what was asked for. -/
+def Offers (x : Plan) (v : View) : Prop :=
+  if x.job.exports.isEmpty then v.exportName = none else v.exportName = some x.job.name ∧ x.offers = .ok v.exports.toList
 
 /-- The slots of imports, which the loader writes. -/
 def Part.isSlots (p : Part) : Bool := p.section_.name.startsWith ".idata$5"
@@ -185,9 +190,12 @@ structure Facts (x : Plan) (b : ByteArray) (v : View) (r : Runtime) : Prop where
   /-- Imports are written nowhere else. -/
   slotted : ∀ a ∈ v.slots false, ∃ p ∈ x.parts.toList, p.isSlots = true ∧ p.address ≤ a ∧ a+v.machine.width ≤ p.stop
   imported : ∀ i ∈ x.records.toList, imports x v i = true
+  /-- Only the DLLs that the job asks for are loaded late. -/
+  delayed : ∀ m ∈ v.imports.toList, m.delayed = true → x.job.delays m.library = true
   /-- The directory that the C runtime defines is the one that Windows uses. -/
   threads : v.directory 9 = x.threads
   template : ∀ p ∈ x.parts.toList, TlsHeld v p
+  exports : Offers x v
   /-- The symbol table names the places that the inputs name. -/
   symbols : symbolsOf b = .ok x.rowsOfSymbols
   /-- The runtime corrects exactly the uses of data that is imported automatically. -/
@@ -312,8 +320,11 @@ def audit (x : Plan) (b : ByteArray) : Result {y : View × Runtime // Facts x b 
   let slotted ← rule (∀ a ∈ v.slots false, filled.any (fun p => decide (p.address ≤ a ∧ a+v.machine.width ≤ p.stop)) = true)
     "an import is written outside the import tables"
   let imported ← rule (∀ i ∈ x.records.toList, imports x v i = true) "an import has the wrong slot"
+  let delayed ← rule (∀ m ∈ v.imports.toList, m.delayed = true → x.job.delays m.library = true) "a DLL is loaded late"
   let threads ← rule (v.directory 9 = x.threads) "wrong thread-local directory"
   let template ← every (fun p => named x p (rule (TlsHeld v p) "outside the thread-local template")) x.parts.toList
+  let exported ← rule (if x.job.exports.isEmpty then v.exportName = none else
+    v.exportName = some x.job.name ∧ x.offers.toOption = some v.exports.toList) "wrong export directory"
   let symbols ← rule ((symbolsOf b).toOption = some x.rowsOfSymbols) "wrong symbol table"
   let corrected ← corrected x b v x.list.1 x.list.2
   have exact {α : Type} {y : Result α} {a : α} (h : y.toOption = some a) : y = .ok a := by
@@ -326,7 +337,12 @@ def audit (x : Plan) (b : ByteArray) : Result {y : View × Runtime // Facts x b 
       · rename_i f; simp only [f]; exact exact h,
     exact all.down,guarded.down,tables.down,⟨hs,exact handlers.down.1,handlers.down.2⟩,slots.down,fun a h => by
       obtain ⟨p,hp,le⟩ := List.any_eq_true.mp (slotted.down a h)
-      exact ⟨p,(List.mem_filter.mp hp).1,(List.mem_filter.mp hp).2,of_decide_eq_true le⟩,imported.down,threads.down,template.down,exact symbols.down,corrected.down⟩
+      exact ⟨p,(List.mem_filter.mp hp).1,(List.mem_filter.mp hp).2,of_decide_eq_true le⟩,imported.down,delayed.down,threads.down,template.down,by
+      have h := exported.down
+      unfold Offers
+      split at h
+      · rename_i f; simp only [f,ite_true]; exact h
+      · rename_i f; simp only [f]; exact ⟨h.1,exact h.2⟩,exact symbols.down,corrected.down⟩
 
 /-- Only bytes that pass the audit leave the linker. -/
 def Plan.emit (x : Plan) : Result {y : ByteArray × View × Runtime // Facts x y.1 y.2.1 y.2.2} := do

@@ -324,7 +324,7 @@ bald-elf-replace-plan = { path = "crates/bald-elf-replace-plan", version = "11.0
 bald-elf-replace-properties = { path = "crates/bald-elf-replace-properties", version = "2.0.0" }
 bald-elf-replace-quiet = { path = "crates/bald-elf-replace-quiet", version = "2.0.2" }
 bald-elf-replace-reach = { path = "crates/bald-elf-replace-reach", version = "18.0.0" }
-bald-elf-replace-refused = { path = "crates/bald-elf-replace-refused", version = "16.0.0" }
+bald-elf-replace-refused = { path = "crates/bald-elf-replace-refused", version = "17.0.0" }
 bald-elf-replace-replan = { path = "crates/bald-elf-replace-replan", version = "9.0.0" }
 bald-elf-replace-relay = { path = "crates/bald-elf-replace-relay", version = "1.0.0" }
 bald-elf-replace-relink = { path = "crates/bald-elf-replace-relink", version = "1.0.0" }
@@ -572,7 +572,7 @@ bald-layout-build-options = { path = "crates/bald-layout-build-options", version
 bald-layout-builtin-order = { path = "crates/bald-layout-builtin-order", version = "13.0.0" }
 bald-layout-builtin-reuse = { path = "crates/bald-layout-builtin-reuse", version = "9.0.0" }
 bald-layout-builtin-segments = { path = "crates/bald-layout-builtin-segments", version = "15.0.0" }
-bald-layout-builtin-step = { path = "crates/bald-layout-builtin-step", version = "20.0.0" }
+bald-layout-builtin-step = { path = "crates/bald-layout-builtin-step", version = "21.0.0" }
 bald-layout-common-storage = { path = "crates/bald-layout-common-storage", version = "23.0.0" }
 bald-layout-control = { path = "crates/bald-layout-control", version = "5.0.0" }
 bald-layout-debug-unwrap = { path = "crates/bald-layout-debug-unwrap", version = "5.0.0" }
@@ -1558,7 +1558,7 @@ bald-wasm-partial-types = { path = "crates/bald-wasm-partial-types", version = "
 bald-wasm-patch = { path = "crates/bald-wasm-patch", version = "5.0.0" }
 bald-wasm-reachability = { path = "crates/bald-wasm-reachability", version = "5.0.0" }
 bald-wasm-rec-types = { path = "crates/bald-wasm-rec-types", version = "7.0.0" }
-bald-wasm-reloc-decode = { path = "crates/bald-wasm-reloc-decode", version = "1.0.0" }
+bald-wasm-reloc-field = { path = "crates/bald-wasm-reloc-field", version = "1.0.0" }
 bald-wasm-replace = { path = "crates/bald-wasm-replace", version = "5.0.0" }
 bald-wasm-replace-check = { path = "crates/bald-wasm-replace-check", version = "11.0.0" }
 bald-wasm-replace-facts = { path = "crates/bald-wasm-replace-facts", version = "1.0.0" }

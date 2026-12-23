@@ -293,13 +293,13 @@ jobs:
           probes="$(mktemp -d)"
           trap 'rm -rf "$probes"' EXIT
           # The test drivers use the usual qemu-user command names.
-          for cpu in aarch64 riscv64 i386 arm; do
+          for cpu in i386 arm; do
             emulator="$(command -v "qemu-$cpu-static")"
             ln -s "$emulator" "$probes/qemu-$cpu"
           done
           PATH="$probes:$PATH" BALD_TEST_LINKER="$PWD/target/release/bald" \
             RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test \
-            -p bald-validate-aarch64 -p bald-validate-riscv64 -p bald-validate-elf32 --tests -- --ignored
+            -p bald-validate-elf32 --tests -- --ignored
           python3 scripts/verify-static-gc-libraries.py "$BALD_INTERNAL_TEST_GC_LINKER" --survey-validator "$BALD_INTERNAL_TEST_VALIDATOR" --require-all --capture "$probes/original"
           mv "$probes/original" "$probes/moved"
           python3 scripts/verify-static-gc-libraries.py --survey-validator "$BALD_INTERNAL_TEST_VALIDATOR" --require-all --replay "$probes/moved"

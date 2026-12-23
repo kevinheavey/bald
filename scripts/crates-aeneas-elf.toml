@@ -6,6 +6,7 @@
 "core.slice.Slice.last" = "fun s => ok s.val.getLast?"
 "core.slice.SliceArray.as_flattened" = "fun s => if h : (s.val.flatMap (·.val)).length ≤ Std.Usize.max then ok (.from _ h) else fail .panic"
 "I64.Insts.CoreConvertFromU8.from" = "fun x => ok (IScalar.mk (x.bv.setWidth 64))"
+"core.mem.size_of" = "Result.fail .undef"
 "core.num.Usize.checked_ilog2" = "fun x => if x.val = 0 then ok none else do let i ← core.num.Usize.ilog2 x; ok (some i)"
 "core.num.nonzero.NonZero.Insts.CoreCmpPartialEqNonZero.eq" = "fun x y => cmpPartialEqInst.eq (ZeroablePrimitiveInst.fromInner x.inner) (ZeroablePrimitiveInst.fromInner y.inner)"
 "rustix.backend.io.errno.Errno" = "Std.U16"
@@ -211,3 +212,18 @@ roots = ["crate::_::new", "crate::_::encode_into", "crate::_::encoded_len"]
 include = ["bald_input_cache_format::MergeScanSec", "bald_input_types::_"]
 cases = "MergeScanCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], MergeScanBlob = ["write_exact", "section_written", "section_end_exact", "new_exact", "wrong_length", "encode_exact", "read_back"] }
+
+[output-apply-types]
+roots = ["bald_layout_placement::PlacementTarget::output_section", "bald_layout_placement::Placement::checked_merge_map", "bald_resolve_types::GlobalValues::get", "bald_input_types::ObjectFile::sym_shndx", "bald_reloc_records::Relocations::get", "bald_layout_merge_types::OutputSection::backend_alignment", "bald_resolve_types::Global::name", "bald_layout_merge_types::first_fragment", "bald_layout_types::loaded_header_address"]
+include = ["bald_input_types::_", "bald_layout_merge_types::_", "bald_elf_abi::_", "bald_elf_types::_", "bald_layout_placement::_", "bald_resolve_types::_", "bald_reloc_records::_", "bald_address_domains::_", "bald_id::_", "bald_output_section_bits::_", "bald_merge_radix::_", "bald_input_relocations::RelaTables", "bald_layout_types::loaded_header_address"]
+opaque = ["bald_input_relocations::lazy::LazyRelocations"]
+types = ["bald_global_name.ShortBytes", "bald_input_decompress.sections.Overrides", "bald_input_facts.section_sizes.SectionSizes", "bald_input_facts.symbol_features.SymbolFeatures", "bald_input_origin.Origin", "bald_input_relocations.lazy.LazyRelocations", "bald_input_storage.LinkStorage", "bald_section_class.SectionClass", "bald_section_class.features.NameFlags", "bald_section_class.features.SectionFeatures"]
+functions = ["bald_global_name.ShortBytes.get"]
+cases = "BaldStageCases"
+modules = { BaldStageTables = ["output_exact", "merge_exact"], BaldStage = [], BaldStageNames = [], BaldStageLayout = [], BaldStageOutput = [], BaldStages = [], BaldJoinInputs = [], BaldJoinLayout = [], BaldJoinImage = [], BaldJoin = ["join"] }
+
+[layout-segments]
+roots = ["crate::default_segments", "crate::has_load_payload", "crate::mapped_load_count", "crate::omit_empty_loads", "crate::own_indices", "crate::next_overlap", "crate::execute_only"]
+include = ["bald_arithmetic::_", "bald_address_domains::_", "bald_layout_merge_types::_", "bald_elf_types::_", "bald_output_section_bits::_", "bald_layout_placement::Segment"]
+cases = "SectionLoadCases"
+modules = { Straight = [], SectionLoads = [], LoadGroups = ["grouped"], LoadCounts = ["payload", "counted", "pruned"], SectionPlaces = ["numbered", "scanned", "disjoint", "code_only"] }

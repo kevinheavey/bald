@@ -1,22 +1,11 @@
 //! Edits a re-placing patch makes to an image's sections, in the room
 //! after them (`bald_wasm_room`).
 use crate::Image;
+use bald_binary_write::write_uleb128 as leb;
 use bald_wasm_room::uleb;
 
 /// Bytes to write: (file offset, bytes).
 pub type Writes = Vec<(u64, Vec<u8>)>;
-
-pub(crate) fn leb(out: &mut Vec<u8>, mut value: u64) {
-    loop {
-        let byte = (value & 0x7f) as u8;
-        value >>= 7;
-        if value == 0 {
-            out.push(byte);
-            return;
-        }
-        out.push(byte | 0x80);
-    }
-}
 
 /// Rewrite the sections before CODE, in the room after them, with the
 /// patch's new types, functions' types and table entries appended.

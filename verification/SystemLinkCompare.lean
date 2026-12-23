@@ -45,14 +45,6 @@ def Bound (x : Image) (v : View) (b : ByteArray) (u : Use) (k : Key) (addend : I
 instance (x v b u k addend site) : Decidable (Bound x v b u k addend site) := by
   unfold Bound; infer_instance
 
-/-- The input bytes of an atom. The plan can already have changed the code of
-thread-local accesses. -/
-def origin (x : Image) (i : Nat) : Contribution :=
-  let a := x.plan.atoms[i]!
-  if !a.data.code then a.data else
-    let d := x.plan.link.source.files[a.file]!.sections[a.data.index]!
-    if d.size == a.data.size && d.name == a.data.name then d else a.data
-
 /-- A reference of the inputs that goes through a word of the other file. -/
 structure Reference (x : Image) (v : View) (b : ByteArray) where
   /-- The field that refers to the symbol, in the other file. -/
@@ -397,7 +389,7 @@ def Context.direct (c : Context) (k : Key) (a : Nat) (addend : Int) (taken : Boo
   let p := c.x.plan
   let differs := s!"reference to {describe c k} differs"
   let published := fun (_ : Unit) => (c.rows.getD (c.x.wantedSymbol k).name []).any fun i =>
-    (c.v.symbol c.b i).any fun s => s.value == a && a != 0
+    (c.v.symbol c.b i).any fun s => s.value == a && a != 0 && s.version == (c.x.wantedSymbol k).version
   match p.place k with
   | .inside f n off =>
     require (!p.dynamic k) s!"{describe c k} is bound to this file"
@@ -435,7 +427,8 @@ def Context.direct (c : Context) (k : Key) (a : Nat) (addend : Int) (taken : Boo
       s!"invalid copy of {describe c k}"
     return .settled
   | .absolute n => require (a == n) differs; return .settled
-  | .missing => return .settled
+  -- Without a loader, a missing optional symbol is a null pointer.
+  | .missing => require (!p.options.static || a == 0) differs; return .settled
   | .layout _ => return .edge (p.label k) a
 
 /-- The word at `site` holds the address of the symbol after loading. -/
@@ -1119,7 +1112,9 @@ private def Context.whole (c : Context) : Result Unit := do
   require (theirs 15 == path false && theirs 29 == path true) "dynamic search paths differ"
   let symbolic := fun (ts : List (Nat × Nat)) => (ts.lookup 16).isSome || (ts.lookup 30).getD 0 &&& 2 == 2
   require (symbolic own == symbolic c.v.tags) "symbolic binding differs"
-  require ((← promised c.v c.b) == c.features.val) "different GNU properties"
+  -- PHDRS in a script can leave out the header that points to them.
+  let listed := c.x.layout.segments.any (·.kind == 0x6474e553)
+  require ((← promised c.v c.b) == if listed then c.features.val else 0) "different GNU properties"
   require c.found "invalid symbol hash table"
   require (c.v.template.all fun t => t.2.1 ≤ t.2.2.1) "invalid TLS segment"
   c.trampoline
@@ -1149,6 +1144,37 @@ def required (x : Image) : List Nat :=
 for it. -/
 def shareable (x : Image) (folding : Option Folding) (i : Nat) : Bool :=
   folding.isSome && i < x.plan.atoms.size && constant (origin x i)
+
+/-- The kernel and startup code read the program headers. A header has one place in memory
+and in the file, and PT_PHDR is the table itself, where LLD can leave space for headers that it
+drops. The loader makes whole pages read-only, so GNU ld can round PT_GNU_RELRO up past the end of
+its segment. Those pages are there, and hold no data that has to stay writable. The stack is
+executable if and only if ours is, but GNU ld follows notes in the objects: one can ask for an
+executable stack, and if one has no note, there may be no header. -/
+private def Context.headers (c : Context) (r : Report c.x c.v c.b c.table) : Result Unit := do
+  for s in c.v.segments do
+    if s.filesz != 0 && [2,3,4,6,7,0x6474e550,0x6474e552,0x6474e553].contains s.kind then
+      require (c.v.offset c.b s.vaddr s.filesz == some s.offset) "inconsistent program headers"
+    if s.kind == 6 then
+      require (s.offset == number c.b 32 8 && 56*number c.b 56 2 ≤ s.filesz) "inconsistent program headers"
+    if s.kind == 0x6474e552 then
+      let first := s.vaddr/4096*4096
+      let stop := (s.vaddr+s.memsz)/4096*4096
+      require (c.v.access.any fun (t,f,_) => t.kind == 1 && f &&& 2 != 0 && t.vaddr ≤ s.vaddr &&
+        s.vaddr ≤ t.vaddr+t.memsz && stop ≤ (t.vaddr+t.memsz+4095)/4096*4096) "RELRO segment without writable memory"
+      for o in c.x.layout.sections do
+        if o.region != .data then continue
+        for (i,_) in o.pieces do
+          if (origin c.x i).size == 0 then continue
+          if let some base := r.sections[i]? then
+            require (base+(origin c.x i).size ≤ first || stop ≤ base) "writable data in the RELRO segment"
+  let files := c.x.plan.link.source.files.toList.filter (!·.path.startsWith "<")
+  for s in c.x.layout.segments do
+    if s.kind == 0x6474e551 then
+      let same := match c.v.access.find? (·.1.kind == s.kind) with
+        | some (_,f,_) => f &&& 1 == s.flags &&& 1 || f &&& 1 == 1 && files.any (·.execStack)
+        | none => files.any fun f => !f.sections.any (·.name == ".note.GNU-stack")
+      require same "inconsistent program headers"
 
 structure Agreement (x : Image) (b : ByteArray) (folding : Option Folding) where
   view : View
@@ -1241,15 +1267,24 @@ def run (x : Image) (b : ByteArray) (freedom : Freedom := {}) : Result (Agreemen
     let fuel := 1+seeds.size+3*x.plan.atoms.size+relocs
     let (r,next) ← c.notes {} seeds []
     let r : Report x v b table ← follow c fuel next r
-    let r : Report x v b table ← follow c fuel (← c.tables r) r
+    let mut grown : Report x v b table ← follow c fuel (← c.tables r) r
+    -- What two names of a script enclose can lead to more names.
+    for _ in [:x.layout.sections.size+1] do
+      let before := grown.edges.size
+      grown ← follow c fuel (ranges x grown.edges.toArray) grown
+      if grown.edges.size == before then break
+    let r := grown
     require (!r.sections.isEmpty) "nothing to start from"
     let r : Report x v b table ← (required x).foldlM (fun r i => if r.sections.contains i then pure r else c.find fuel r i) r
     names x v b (count v b)
+    placed x v b r.sections r.edges.toArray !r.moved.isEmpty
+    c.headers r
     for (i,base) in r.sections.toList do
       if !Frames.named (origin x i) then continue
       -- The startup files have a symbol here. Records of files before them do not count.
       let file := x.plan.atoms[i]!.file
       require (records.any fun s => s.contains base) "the program registers other unwind records"
+      require (records.any fun s => s.toList.any fun a => (v.offset b a 4).any (number b · 4 == 0)) "unterminated unwind records"
       require (r.frames.all fun f => x.plan.atoms[f.atom]!.file ≤ file || base ≤ f.at_) "the program does not register all unwind records"
     c.resolvers r
     edges x r.edges (startup.getD (0,0)) (r.contents.map fun s => (s.base,origin x s.atom))

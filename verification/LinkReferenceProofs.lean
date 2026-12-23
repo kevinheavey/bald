@@ -98,6 +98,7 @@ import LinkReferenceCommands
 import LinkReferencePublished
 import LinkReferenceVisibility
 import LinkReferencePropertyProofs
+import LinkReferenceArchPropertyProofs
 import LinkReferenceNoteProofs
 import LinkReferenceExtended
 import LinkReferenceEntityRows
@@ -119,6 +120,7 @@ run_cmd do
   for name in [``Arch.advance_exact, ``Arch.advance_physical, ``Arch.machine_read, ``Arch.word_read,
       ``Arch.Audit.plt_alternatives, ``Arch.weak_plt32_read,
       ``Arch.Audit.check_iff, ``Arch.Audit.accepted, ``Arch.Audit.loaded, ``Arch.Audit.rebuilt,
+      ``Arch.Audit.properties, ``Arch.Audit.feature_declared,
       ``Relr.Mapping.empty_load, ``Arch.empty_tail, ``WideBss.owner, ``Mapping.past_bss,
       ``Arch.loaded, ``Arch.pc32_read, ``Arch.relative_read, ``Arch.slot_relative_read, ``Arch.audited,
       ``Arch.finished, ``Arch.acceptable, ``Arch.checked_image, ``Arch.linked,
@@ -326,6 +328,7 @@ run_cmd do
       ``LinkObjects.Sources.group, ``discarded_group, ``constant_live,
       ``SectionOf.unique, ``labels_unique, ``global_unique,
       ``request_iff, ``local_visibility_byte, ``visibility_byte,
+      ``LinkProperty.machines_apart, ``LinkProperty.numbers_distinct,
       ``LinkProperty.feature, ``LinkProperty.needed, ``LinkProperty.used, ``LinkProperty.listed,
       ``LinkNote.records, ``LinkNote.within, ``Notes.source, ``Notes.selected, ``Notes.published,
       ``PropertyAudit.selected, ``PropertyAudit.written, ``PropertyAudit.merge_bytes, ``PropertyAudit.observed,

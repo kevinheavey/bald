@@ -229,7 +229,7 @@ def parseOptions (style : Style) (bfd visual : Bool) (args : List String) : Resu
   let rest := s.rest.reverse
   -- With `/debug` alone nothing is left out or folded, and for Microsoft's linker with `/incremental` too.
   let rest := if style == .microsoft && (debugs || patches) then "/opt:noref"::rest else rest
-  let j ← parse style rest
+  let j ← finish (← parse style rest)
   -- `Gathered.referent` finds data of DLLs itself.
   return ({o with job := {j with automatic := false}, based := j.base != 0},s.definitions)
 
@@ -293,9 +293,9 @@ structure Gathered where
   deriving Inhabited
 
 /-- The entry point and subsystem. -/
-def Options.start (o : Options) (j : Job) (inputs : List Input) : Result (String × Nat) := do
+def Options.start (o : Options) (j : Job) (inputs : List Input) : Result (Option String × Nat) := do
   let subsystem := if j.style == .gnu then 3 else 2
-  if o.noEntry then return ("",j.subsystem.getD subsystem) else
+  if o.noEntry then return (none,j.subsystem.getD subsystem) else
   if o.library then
     let usual := match j.style, j.target with
       | .gnu, .i386 => "DllMainCRTStartup@12"
@@ -372,7 +372,7 @@ def gatherBfd [Disk m] (rules : Rules m) (added : Machine → ObjectFile) (j : J
     | .archive path ms whole _ => members path ms whole
     | x => [⟨x,true,"",0⟩]
   let groups := grouped [] none (files.map (·.map pool id))
-  let r ← Disk.lift (do (← ({} : Resolved).load (.object (added j.target))).ask (j.roots.toList ++ [entry].filter (· != "")))
+  let r ← Disk.lift (do (← ({} : Resolved).load (.object (added j.target))).ask (j.roots.toList ++ entry.toList))
   let (r,loaded) ← Disk.lift (bfdSearch.run (r,{}) groups)
   let libraries := files.filterMap fun
     | .inl (.archive path ms false _) => some (members path ms false)
@@ -412,12 +412,11 @@ def Options.gather [Disk m] (o : Options) : m Gathered := do
   let helper := if all.delayed.isEmpty then [] else [all.helper]
   let more := (slots ++ asked ++ helper).filter (!known ·)
   let final ← if more.isEmpty then pure first else gatherWith rules own {o.job with roots := o.job.roots ++ more.toArray}
-  let entry := if final.entry.isEmpty then none else some final.entry
   let exports := all.exports.map fun a => {a.plain o.job.style all.machine with target := a.target.map id spell}
   let job := if o.library && !o.based then
       {final.job with base := if final.job.target = .i386 then 0x10000000 else 0x180000000} else final.job
   let job ← Disk.lift (movable job)
-  return ⟨{all with job, exports, folds := all.folds},entry,final.resolved⟩
+  return ⟨{all with job, exports, folds := all.folds},final.entry,final.resolved⟩
 
 /-- Read the inputs of the link that `args` describes. With `bfd` they are for GNU ld and with `visual` for Microsoft's
 linker, where LLD would read them differently. -/

@@ -368,6 +368,20 @@ The suite replaced 200 Kani harnesses:
   output section the address and file offset of the [placement model](dyn-place.md),
   and refuses exactly what overflows. The words reserved in a lazy GOT end on the
   first protection boundary, for any header size (Kani assumed whole words).
+- [LoadGroups](../verification/aeneas/LoadGroups.lean): without a script or placed
+  sections, every allocated section is in exactly one LOAD. The LOADs keep the order of the
+  sections, and their permissions are the union of what the sections need. File contents
+  never follow zero-filled memory directly. If NOBITS sections are writable, no
+  LOAD mixes writable sections with others. With separate code, sections of a LOAD that is
+  not writable all need the same permissions. A Rust test compares this path
+  with the loop for placed sections.
+- [LoadCounts](../verification/aeneas/LoadCounts.lean): a program header is counted, and
+  a LOAD is kept, exactly if some section owns memory in it or it holds the headers. The
+  file ends with the last byte of a kept LOAD.
+- [SectionPlaces](../verification/aeneas/SectionPlaces.lean): a section's header number is
+  its position plus one. If the overlap scan finds nothing in sections sorted by address,
+  no two of them share a byte, even if one ends at 2^64.
+  The sort itself is the standard library's.
 - [JobSchedule](../verification/aeneas/JobSchedule.lean): every copy into the output gets
   the slot that a serial walk over the output sections and then the files gives it, for
   any files, sections and chunks (Kani checked two files with two copies each).
@@ -581,6 +595,21 @@ and [LeFields](../verification/aeneas/LeFields.lean).
   section frames, memory types and address constants are written as the
   corresponding codecs write them, and the size field before a function body
   holds the shortest encoding.
+- [WasmRoomSize](../verification/aeneas/WasmRoomSize.lean): sizes that leave room for
+  growth are written as `CoreLink.padded`.
+- [WasmFieldKinds](../verification/aeneas/WasmFieldKinds.lean),
+  [WasmFieldWrite](../verification/aeneas/WasmFieldWrite.lean),
+  [WasmFieldRange](../verification/aeneas/WasmFieldRange.lean) and
+  [WasmFieldRead](../verification/aeneas/WasmFieldRead.lean): what Bald does for each
+  relocation type agrees with the reference's `rule`, and so do the bytes
+  and the range of its field.
+- [WasmShorten](../verification/aeneas/WasmShorten.lean): `rewrite` replaces a
+  module's fields in order and records how far each has moved.
+  [WasmShortenFill](../verification/aeneas/WasmShortenFill.lean): with
+  `--compress-relocations` that gives the bytes of the reference.
+  [WasmOffsetPatch](../verification/aeneas/WasmOffsetPatch.lean): incremental links patch
+  function offsets in data as the reference writes them.
+  [What is left out](link-wasm-reloc.md#what-is-proved-about-bald) and why.
 - [WasmTypeKeys](../verification/aeneas/WasmTypeKeys.lean): two function types
   get the same key exactly when they are the same type with the same indices.
   [WasmTypeGroups](../verification/aeneas/WasmTypeGroups.lean): `encode_group`

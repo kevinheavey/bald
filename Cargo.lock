@@ -4512,7 +4512,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-refused"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "bald-elf-replace-notes",
 ]
@@ -8342,7 +8342,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-builtin-step"
-version = "20.0.0"
+version = "21.0.0"
 dependencies = [
  "bald-address-domains",
  "bald-args-elf",
@@ -24245,18 +24245,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bald-validate-aarch64"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
- "bald-validate-mapping",
- "bald-validate-placement",
- "bald-validate-section-family",
- "object",
- "tempfile",
-]
-
-[[package]]
 name = "bald-validate-application"
 version = "0.1.0"
 dependencies = [
@@ -24703,17 +24691,6 @@ name = "bald-validate-reserve"
 version = "0.1.0"
 dependencies = [
  "bald-validate-elf",
-]
-
-[[package]]
-name = "bald-validate-riscv64"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
- "bald-validate-mapping",
- "bald-validate-placement",
- "object",
- "tempfile",
 ]
 
 [[package]]
@@ -25223,6 +25200,7 @@ dependencies = [
  "bald-ragged-table",
  "bald-wasm-binary",
  "bald-wasm-object",
+ "bald-wasm-reloc-field",
 ]
 
 [[package]]
@@ -25523,6 +25501,7 @@ dependencies = [
  "bald-wasm-object",
  "bald-wasm-output",
  "bald-wasm-patch",
+ "bald-wasm-reloc-field",
  "bald-wasm-resolution",
  "bald-wasm-runtime",
  "bald-wasm-segments",
@@ -25794,6 +25773,7 @@ dependencies = [
  "anyhow",
  "bald-wasm-binary",
  "bald-wasm-object",
+ "bald-wasm-reloc-field",
 ]
 
 [[package]]
@@ -26014,6 +25994,7 @@ dependencies = [
  "bald-par",
  "bald-wasm-binary",
  "bald-wasm-const-expr",
+ "bald-wasm-reloc-field",
  "bald-wasm-types",
  "hashbrown 0.15.5",
 ]
@@ -26200,6 +26181,7 @@ dependencies = [
  "bald-wasm-definitions",
  "bald-wasm-object",
  "bald-wasm-options",
+ "bald-wasm-reloc-field",
  "bald-wasm-resolution",
  "bald-wasm-segments",
  "bald-wasm-strings",
@@ -26247,11 +26229,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "bald-wasm-reloc-decode"
+name = "bald-wasm-reloc-field"
 version = "1.0.0"
-dependencies = [
- "bald-wasm-object",
-]
 
 [[package]]
 name = "bald-wasm-replace"
@@ -26262,7 +26241,7 @@ dependencies = [
  "bald-wasm-options",
  "bald-wasm-parse",
  "bald-wasm-patch",
- "bald-wasm-reloc-decode",
+ "bald-wasm-reloc-field",
  "bald-wasm-replace-check",
  "bald-wasm-replace-debug",
  "bald-wasm-replace-facts",
@@ -26314,6 +26293,7 @@ dependencies = [
 name = "bald-wasm-replace-image"
 version = "4.0.0"
 dependencies = [
+ "bald-binary-write",
  "bald-wasm-incr-fingerprint",
  "bald-wasm-replace-check",
  "bald-wasm-room",
@@ -26325,6 +26305,7 @@ dependencies = [
 name = "bald-wasm-replace-names"
 version = "3.0.0"
 dependencies = [
+ "bald-binary-write",
  "bald-wasm-metadata",
  "bald-wasm-object",
  "bald-wasm-replace-image",

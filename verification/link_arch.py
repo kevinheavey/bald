@@ -13,6 +13,8 @@ from link_arch_archive import archives
 from link_arch_extended import extended
 from link_arch_attributes import attributes
 from link_arch_audit import audits
+from link_arch_edits import edits
+from link_arch_programs import programs
 from link_arch_base import bases
 from link_arch_continuations import continuations
 from link_arch_empty import empty_loads
@@ -352,6 +354,15 @@ def cross_clang():
     raise RuntimeError("set CLANG to a Clang with AArch64 and RISC-V support")
 
 
+def add_emulators(directory):
+    """Debian's static emulators have a suffix that the tests do not expect."""
+    for target in ["aarch64", "riscv64", "loongarch64", "ppc64le"]:
+        static = shutil.which(f"qemu-{target}-static")
+        if static and not shutil.which(f"qemu-{target}"):
+            Path(directory, f"qemu-{target}").symlink_to(static)
+    os.environ["PATH"] += os.pathsep + directory
+
+
 CHECKS = (
     aarch64,
     veneers,
@@ -403,6 +414,8 @@ CHECKS = (
     patches,
     pairs,
     audits,
+    programs,
+    edits,
     empty_loads,
     packed_archives,
     script_data,
@@ -423,9 +436,11 @@ def main():
     if args.bald:
         args.bald = args.bald.resolve()
     # Groups reuse short input and output names. The linker refuses to overwrite a file.
-    for check in CHECKS:
-        with tempfile.TemporaryDirectory() as directory, chdir(directory):
-            check(args)
+    with tempfile.TemporaryDirectory() as emulators:
+        add_emulators(emulators)
+        for check in CHECKS:
+            with tempfile.TemporaryDirectory() as directory, chdir(directory):
+                check(args)
 
 
 if __name__ == "__main__":

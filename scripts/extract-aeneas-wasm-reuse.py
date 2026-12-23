@@ -16,7 +16,7 @@ FILES = {
     "claims": "bald-wasm-replace-check/src/indices.rs",
     "patch": "bald-wasm-partial-patch/src/reuse.rs",
     "object": "bald-wasm-object/src/object.rs",
-    "width": "bald-wasm-binary/src/binary.rs",
+    "width": "bald-wasm-reloc-field/src/lib.rs",
     "endian": "bald-binary-read/src/endian.rs",
 }
 
@@ -72,13 +72,13 @@ pub fn empty() -> Claimed { Claimed::default() }
 pub fn preceding(index: &Claimed, bound: u64) -> Option<u64> { index.preceding_end(bound) }
 """
 
-    binary = read("width")
+    fields = read("width")
     obj = read("object")
     reuse = read("patch")
     # Start from the two public entry points. Keep the production byte
-    # order, tag discriminants, widths and per-record validation intact.
+    # order, encodings, widths and per-record validation intact.
     patch = "pub mod endian {\n" + read("endian") + "\n}\nuse endian::{Le,ByteOrder};\n"
-    patch += item(binary, "#[repr(u8)]\npub enum RelocEncoding {") + item(binary, "impl RelocEncoding {")
+    patch += item(fields, "pub enum RelocEncoding {") + item(fields, "impl RelocEncoding {")
     patch += item(obj, "pub struct Reloc {")
     start = obj.index("    pub fn width_for(")
     patch += "impl Reloc {\n" + obj[start:obj.index("\n    }", start) + 6] + "\n}\n"

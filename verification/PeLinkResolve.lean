@@ -247,7 +247,7 @@ wrong: `_f` for `_f@8` and `@f@8`, or the other way around `_f@8` for `_f`. -/
 def guess (c : Choosing) (name : String) : Option String :=
   match (name.drop 1).toString.splitOn "@" with
   | [_] => ((c.resolved.table.globals.toList.filterMap fun g => if g.chosen.isSome then some g.name else none) ++
-      c.suppliers.keys).filter (isStdcall name) |>.min?
+      c.suppliers.keys).filter (fun s => isStdcall name s || isStdcall ("@" ++ (name.drop 1).toString) s) |>.min?
   | base::_ =>
     let plain := "_" ++ base
     let known := c.suppliers.contains plain || ((c.resolved.table.find? plain).bind (·.chosen)).isSome

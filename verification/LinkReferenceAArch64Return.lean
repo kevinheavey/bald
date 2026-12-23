@@ -70,4 +70,11 @@ def continues (j : Job) (l : Layout) (p : Part) :=
     a.part.block.id == p.block.id && partPermissions b.part == 5 &&
       (atId l b.part.block.id).address == (atId l p.block.id).address + p.size
 
+/-- Without a script no linker promises what follows an output section.
+Only the packing chosen here puts the next one directly behind this code,
+so nothing can be expected to run on into it. -/
+def detached (j : Job) (p : Part) :=
+  j.options.script.isNone && (neighbours j).all fun (a,b) =>
+    a.part.block.id != p.block.id || a.index != b.index
+
 end LinkReference.AArch64.Returns

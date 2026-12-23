@@ -1,10 +1,10 @@
 use anyhow::{Context, Result, ensure};
 use bald_wasm_binary::Ref;
-use bald_wasm_binary::binary::RelocEncoding;
 use bald_wasm_binary::binary::{blob, name, section, uint, uint_len};
 use bald_wasm_image_layout::layout::Image;
 use bald_wasm_object::object::{Reloc, TRAP_BODY};
 use bald_wasm_output::output::Linked;
+use bald_wasm_reloc_field::RelocEncoding;
 use bald_wasm_resolution::link::{function_type_index, symbol_ref};
 use std::borrow::Cow;
 

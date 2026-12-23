@@ -816,16 +816,15 @@ output kind. A port of the reader alone earns no application coverage.
 | M1 | Mach-O arm64 executable and dylib, then x86-64 | Check archive loading, coalescing, dead stripping, branch islands, load commands, symbol ordinals, chained fixups, compact unwind and requested signatures. Reject a correctly encoded bind to the wrong dylib. Use [macOS captures](../scripts/bench-macho-captures.py). |
 | P1 | PE/COFF x86-64 EXE and DLL, then ARM64 and i386 | Check COMDAT selection, section ordering, imports, exports, base relocations, unwind and TLS directories. Reject a wrong IAT slot after rebasing. Validate PDB identity and ranges separately. Use [Windows application edits](../scripts/bench-incremental-windows-apps.py). |
 
-**X1 evidence.** The [AArch64 profile](../crates/bald-validate-aarch64)
-uses Clang and both Bald and LLD. Freestanding links check branch
-protection, address pairs, long branches via veneers and relaxation.
-The edit series has seven executable stages, including two patches,
-one no-op and three full fallbacks after the initial link. QEMU verifies
-the expected return values separately. This does not cover a hosted
+**X1 evidence.** The [Lean audit](link-arch.md#programs-from-other-linkers)
+replaced the Rust AArch64 profile. It uses Clang and both Bald and LLD.
+Freestanding links check branch protection, address pairs, long branches
+via veneers and relaxation. An edit series covers patches, a no-op and
+full fallbacks. QEMU verifies the expected return values separately. This does not cover a hosted
 AArch64 runtime or untested targets.
 
-**X2 evidence.** The [RV64 profile](../crates/bald-validate-riscv64)
-checks relaxed and unrelaxed direct links, paired references, alignment,
+**X2 evidence.** The [Lean audit](link-arch.md#programs-from-other-linkers)
+replaced the Rust RV64 profile. It checks relaxed and unrelaxed direct links, paired references, alignment,
 compressed and ordinary branches across shortened calls, and edits with
 reserved slots. The [ELF32 profile](../crates/bald-validate-elf32)
 checks implicit addends in i386 assembly and compiler output and eight

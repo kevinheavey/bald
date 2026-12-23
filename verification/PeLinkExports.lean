@@ -1,0 +1,233 @@
+import PeLinkView
+import CoreLinkCommand
+
+/-! What a DLL is asked to offer: `/export` options and directives, and
+module definition files. -/
+namespace PeLink.Link
+open CoreLink
+
+/-- One request to export something. -/
+structure Offered where
+  /-- What importers call it. -/
+  name : String
+  /-- The symbol that it stands for. -/
+  symbol : String
+  /-- The symbol that stands for it in the objects of importers. -/
+  link : String := name
+  /-- The export of another DLL that it stands for instead, as `DLL.NAME`. -/
+  forward : Option String := none
+  ordinal : Option Nat := none
+  /-- Importers find it by its ordinal alone. -/
+  nameless : Bool := false
+  kind : ImportKind := .code
+  /-- Not in the import library. -/
+  hidden : Bool := false
+  deriving DecidableEq, Repr, Inhabited
+
+namespace Offered
+
+/-- `NAME` or `NAME=SYMBOL`, where a symbol with a dot names another DLL. -/
+def of (name : String) (symbol : Option String) : Offered :=
+  match symbol with
+  | none => { name, symbol := name }
+  | some s => if s != name && s.contains '.' then { name, symbol := "", forward := some s } else { name, symbol := s }
+
+/-- On i386, requests spell a name as C does and symbols have an underscore in front,
+unless the name shows that it is complete. Directives of MSVC's compilers name symbols. The name that a
+DLL shows has no underscore, except that MSVC's linkers leave one in `_f@8`. -/
+def decorate (e : Offered) (m : Machine) (gnu directive : Bool) : Offered :=
+  if m != .i386 then e else
+    let full := fun (s : String) =>
+      if directive && !gnu || s.startsWith "@" || s.startsWith "?" || (s.splitOn "@@").length > 1 || !gnu && s.contains '@' then s else "_" ++ s
+    let link := full e.name
+    { e with link, symbol := if e.forward.isSome then "" else full e.symbol
+             name := if link.startsWith "_" && (gnu || !link.contains '@') then (link.drop 1).toString else link }
+
+/-- Drop the size of the arguments, and the `@` in front of a `__fastcall` function. -/
+def killAt (name : String) : String :=
+  if name.startsWith "?" then name else
+    let name := if name.startsWith "@" then (name.drop 1).toString else name
+    (name.splitOn "@").headD name
+
+def number (e : Offered) (s : String) : Result Offered :=
+  match s.toNat? with
+  | some n => if s.toList.all Char.isDigit && 0 < n && n < 65536 then .ok { e with ordinal := some n } else .error s!"invalid ordinal {s}"
+  | none => .error s!"invalid ordinal {s}"
+
+/-- A word after the name. None if it is not one of these. -/
+def word (e : Offered) (s : String) : Option Offered :=
+  match s.toLower with
+  | "noname" => some { e with nameless := true }
+  | "data" => some { e with kind := .data }
+  | "constant" => some { e with kind := .const }
+  | "private" => some { e with hidden := true }
+  | _ => none
+
+def check (e : Offered) : Result Offered := do
+  require (!e.name.isEmpty && (e.forward.isSome || !e.symbol.isEmpty)) "an export without a name"
+  require (!e.nameless || e.ordinal.isSome) s!"export {e.name} has neither a name nor an ordinal"
+  return e
+
+/-- The value of `/export`: `NAME[=SYMBOL][,@ORDINAL[,NONAME]][,DATA][,PRIVATE]`. -/
+def parse (s : String) : Result Offered := do
+  let first::rest := s.splitOn "," | throw "an export without a name"
+  let e ← match first.splitOn "=" with
+    | [name] => pure (of name none)
+    | [name,symbol] => pure (of name (some symbol))
+    | _ => throw s!"invalid export {s}"
+  let e ← rest.foldlM (init := e) fun e w =>
+    if w.startsWith "@" then e.number (w.drop 1).toString else
+      match e.word w with
+      | some e => .ok e
+      | none => .error s!"unsupported export {s}"
+  e.check
+
+end Offered
+
+/-- Later requests for a name that is already exported do nothing. -/
+def addExport (all : Array Offered) (e : Offered) : Array Offered := if all.any (·.name == e.name) then all else all.push e
+
+/-- Give each export without an ordinal one after all that were asked for,
+in the order of the names, and put them in order of ordinal. -/
+def numberExports (all : Array Offered) : Result (Array Offered) := do
+  let highest := all.foldl (fun n e => max n (e.ordinal.getD 0)) 0
+  let (fixed,free) := all.toList.partition (·.ordinal.isSome)
+  let free := (free.mergeSort fun a b => decide (a.name ≤ b.name)).mapIdx fun i e => { e with ordinal := some (highest+1+i) }
+  let sorted := (fixed ++ free).mergeSort fun a b => decide (a.ordinal.getD 0 ≤ b.ordinal.getD 0)
+  for (a,b) in sorted.zip (sorted.drop 1) do
+    require (a.ordinal != b.ordinal) s!"exports {a.name} and {b.name} have one ordinal"
+  require (sorted.all (·.ordinal.getD 0 < 65536)) "too many exports"
+  return sorted.toArray
+
+/-! ### Module definition files -/
+
+/-- What a definition file says. -/
+structure Definition where
+  /-- The name of the module, with its extension. -/
+  name : Option String := none
+  exports : Array Offered := #[]
+  base : Option Nat := none
+  /-- Reserve, and perhaps commit. -/
+  stack : Option (Nat × Option Nat) := none
+  heap : Option (Nat × Option Nat) := none
+  version : Option (Nat × Nat) := none
+  deriving Repr, Inhabited
+
+namespace Definition
+
+private def finish (word : List Char) (done : List String) : List String :=
+  if word.isEmpty then done else String.ofList word.reverse :: done
+
+/-- Words, `=`, `==` and `,`, last first. A quoted word starts with a
+quotation mark, so that it is not taken for a keyword. -/
+private def scan (word : List Char) (done : List String) : List Char → Result (List String)
+  | [] => .ok (finish word done)
+  | ';'::cs => comment (finish word done) cs
+  | '"'::cs => quoted ['"'] (finish word done) cs
+  | '='::'='::cs => scan [] ("==" :: finish word done) cs
+  | '='::cs => scan [] ("=" :: finish word done) cs
+  | ','::cs => scan [] ("," :: finish word done) cs
+  | c::cs => if Command.gnuSpace c || c == '\x00' then scan [] (finish word done) cs else scan (c::word) done cs
+where
+  comment (done : List String) : List Char → Result (List String)
+    | [] => .ok done
+    | '\n'::cs => scan [] done cs
+    | _::cs => comment done cs
+  quoted (word : List Char) (done : List String) : List Char → Result (List String)
+    | [] => .error "unterminated quotes"
+    | '"'::cs => scan [] (String.ofList word.reverse :: done) cs
+    | c::cs => quoted (c::word) done cs
+
+private def keywords : List String :=
+  ["NAME","LIBRARY","EXPORTS","HEAPSIZE","STACKSIZE","VERSION","SECTIONS","SEGMENTS","IMPORTS","DESCRIPTION","STUB","CODE","DATA"]
+
+private def bare (s : String) : String := if s.startsWith "\"" then (s.drop 1).toString else s
+
+/-- Whether a word can be a name. -/
+private def isWord (s : String) : Bool := !["=","==",","].contains s
+
+/-- The words after an export's name. An `@` that no number follows begins the next name. -/
+private def attributes (e : Offered) : Nat → List String → Result (Offered × List String)
+  | 0, ws => .ok (e,ws)
+  | fuel+1, ws =>
+    match ws with
+    | "@"::n::ws => do attributes (← e.number n) fuel ws
+    | "=="::_ => .error s!"unsupported other name for export {e.name}"
+    | w::rest =>
+      if w.startsWith "@" && ((w.drop 1).toString.toList.head?.any Char.isDigit) then do attributes (← e.number (w.drop 1).toString) fuel rest
+      else match e.word w with
+        | some e => attributes e fuel rest
+        | none => .ok (e,ws)
+    | [] => .ok (e,[])
+
+private def offers (d : Definition) : Nat → List String → Result (Definition × List String)
+  | 0, ws => .ok (d,ws)
+  | fuel+1, ws =>
+    match ws with
+    | [] => .ok (d,[])
+    | name::rest =>
+      if keywords.contains name then .ok (d,ws)
+      else if !isWord name then .error s!"unexpected {name}"
+      else do
+        let (symbol,rest) ← match rest with
+          | "="::s::rest => if isWord s then pure (some (named (bare s)),rest) else throw s!"unexpected {s}"
+          | "="::[] => throw s!"export {name} stands for nothing"
+          | _ => pure (none,rest)
+        let (e,rest) ← attributes (.of (named (bare name)) symbol) (rest.length+1) rest
+        offers { d with exports := addExport d.exports (← e.check) } fuel rest
+
+private def number (s : String) : Result Nat :=
+  let digits := fun (b : Nat) (cs : List Char) => cs.foldlM (init := 0) fun n c =>
+    let d := if c.isDigit then c.toNat-48 else if 'a' ≤ c && c ≤ 'f' then c.toNat-87 else if 'A' ≤ c && c ≤ 'F' then c.toNat-55 else b
+    if d < b then some (n*b+d) else none
+  let read := match s.toList with
+    | '0'::'x'::c::cs | '0'::'X'::c::cs => digits 16 (c::cs)
+    | [] => none
+    | cs => digits 10 cs
+  match read with
+  | some n => .ok n
+  | none => .error s!"invalid number {s}"
+
+private def sizes : List String → Result ((Nat × Option Nat) × List String)
+  | a::","::b::ws => do return ((← number a,some (← number b)),ws)
+  | a::ws => do return ((← number a,none),ws)
+  | [] => .error "missing size"
+
+private def statements (d : Definition) : Nat → List String → Result Definition
+  | 0, _ => .error "the file is too long"
+  | fuel+1, ws =>
+    match ws with
+    | [] => .ok d
+    | "EXPORTS"::ws => do
+      let (d,ws) ← offers d (ws.length+1) ws
+      statements d fuel ws
+    | "HEAPSIZE"::ws => do
+      let (n,ws) ← sizes ws
+      statements { d with heap := some n } fuel ws
+    | "STACKSIZE"::ws => do
+      let (n,ws) ← sizes ws
+      statements { d with stack := some n } fuel ws
+    | "VERSION"::v::ws => do
+      let version ← match v.splitOn "." with
+        | [a] => do pure (← number a,0)
+        | [a,b] => do pure (← number a,← number b)
+        | _ => throw s!"invalid version {v}"
+      statements { d with version := some version } fuel ws
+    | kind::ws =>
+      if kind != "LIBRARY" && kind != "NAME" then .error s!"unsupported statement {kind}" else do
+        let (d,ws) := match ws with
+          | name::rest =>
+            if !isWord name || keywords.contains name || name == "BASE" then (d,ws) else
+              let name := named (bare name)
+              ({ d with name := some (if name.contains '.' then name else name ++ if kind == "NAME" then ".exe" else ".dll") },rest)
+          | [] => (d,ws)
+        match ws with
+        | "BASE"::"="::n::ws => do statements { d with base := some (← number n) } fuel ws
+        | ws => statements d fuel ws
+
+def parse (text : String) : Result Definition := do
+  let words := (← scan [] [] text.toList).reverse
+  statements {} (words.length+1) words
+
+end Definition
+end PeLink.Link
