@@ -1,0 +1,303 @@
+import MachoLinkImage
+import MachoLinkRead
+import MachoLinkResolve
+import CoreLinkArchive
+
+/-! Find and read every file of a link: those on the command line, the
+libraries that they pass on, and those that objects ask for. -/
+namespace MachoLink
+open CoreLink
+open Std
+
+/-- A library that the image may load. -/
+structure Linked where
+  library : Library
+  loading : Loading
+  /-- Its own names and those of the libraries that it passes on. -/
+  names : Array LibraryExport
+  position : Nat
+  /-- Nobody named it on the command line, so it is loaded only if it is used. -/
+  implicit : Bool := false
+  deriving Inhabited
+
+/-- What a `$ld$` name does for one system version. -/
+inductive Special where
+  | hide (name : String)
+  | add (name : String)
+  | install (name : String)
+  /-- An older library had the name, or if empty, all of them. -/
+  | previous (install : String) (compatibility : Option Nat) (name : String)
+  | nothing
+  deriving Repr, Inhabited
+
+/-- `$ld$hide$os10.4$_name`, for example, holds only for that deployment target. -/
+def Special.read (p : Platform) (name : String) : Result Special := do
+  let some rest := name.dropPrefix? "$ld$" | return .nothing
+  let action::rest := rest.toString.splitOn "$" | return .nothing
+  let conditional := fun (rest : List String) (always : Bool) => do
+    match rest with
+    | condition::rest =>
+      match condition.dropPrefix? "os" with
+      | some v =>
+        if (condition.toList.drop 2).head?.any Char.isDigit then
+          return ((← Read.readVersion v.toString) == p.minimum,"$".intercalate rest)
+        else return (always,"$".intercalate (condition::rest))
+      | none => return (always,"$".intercalate (condition::rest))
+    | [] => return (false,"")
+  let when_ := fun (r : Bool × String) (s : String → Special) => if r.1 then s r.2 else .nothing
+  match action with
+  | "hide" => return when_ (← conditional rest true) .hide
+  | "add" => return when_ (← conditional rest false) .add
+  | "install_name" => return when_ (← conditional rest false) .install
+  | "previous" =>
+    let old::compatibility::platform::first::stop::rest := rest | throw s!"malformed name {name}"
+    let applies := platform.toNat? == some p.id && (← Read.readVersion first) ≤ p.minimum &&
+      p.minimum < (← Read.readVersion stop)
+    if !applies then return .nothing
+    let compatibility ← if compatibility.isEmpty then pure none else some <$> Read.readVersion compatibility
+    return .previous old compatibility ("$".intercalate (if rest.getLast? == some "" then rest.dropLast else rest))
+  | _ => return .nothing
+
+/-- Apply the `$ld$` names of a library. The result starts with the library
+itself. The others stand for older homes of single names. -/
+def Library.interpret (p : Platform) (l : Library) : Result (List Library) := label l.path do
+  let mut main := l
+  let mut hidden : HashSet String := {}
+  let mut added := #[]
+  let mut others := []
+  for e in l.exports do
+    if !e.name.startsWith "$ld$" then continue
+    match ← Special.read p e.name with
+    | .hide name => hidden := hidden.insert name
+    | .add name => added := added.push ⟨name,false,false⟩
+    | .install name => main := { main with installName := name }
+    | .previous install compatibility "" =>
+      main := { main with installName := install, compatibility := compatibility.getD main.compatibility }
+    | .previous install compatibility name =>
+      let old := l.exports.find? (·.name == name)
+      others := { l with installName := install, compatibility := compatibility.getD l.compatibility
+                         exports := #[old.getD ⟨name,false,false⟩], reexports := [], clients := [] } :: others
+    | .nothing => pure ()
+  let gone := others.foldl (fun h o => h.insert o.exports[0]!.name) hidden
+  let exports := (l.exports ++ added).filter fun e => !e.name.startsWith "$ld$" && !gone.contains e.name
+  return { main with exports } :: others.reverse
+
+namespace Inputs
+variable {m : Type → Type} [Disk m]
+
+def firstPresent : List String → m (Option String)
+  | [] => return none
+  | p::ps => do if ← Disk.present p then return some p else firstPresent ps
+
+/-- A path in each SDK, then on this system. -/
+def rooted (o : Options) (path : String) : List String :=
+  if path.startsWith "/" then o.roots.map (· ++ path) ++ [path] else [path]
+
+/-- The system's own directories are only in the SDK, if there is one. -/
+def standard (o : Options) (dirs : List String) : List String :=
+  if o.bare then [] else if o.roots.isEmpty then dirs else dirs.flatMap fun d => o.roots.map (· ++ d)
+
+def libraryPaths (o : Options) (name : String) : List String :=
+  let dirs := o.libraries.flatMap (rooted o) ++ standard o ["/usr/lib","/usr/local/lib"]
+  let in_ := fun (extensions : List String) => dirs.flatMap fun d => extensions.map fun e => s!"{d}/lib{name}{e}"
+  if name.endsWith ".o" then dirs.map fun d => s!"{d}/{name}"
+  else if o.dylibsFirst then in_ [".tbd",".dylib"] ++ in_ [".a"] else in_ [".tbd",".dylib",".a"]
+
+def frameworkPaths (o : Options) (name : String) : List String :=
+  let dirs := o.frameworks.flatMap (rooted o) ++ standard o ["/Library/Frameworks","/System/Library/Frameworks"]
+  dirs.flatMap fun d => [s!"{d}/{name}.framework/{name}.tbd",s!"{d}/{name}.framework/{name}"]
+
+def requestPaths (o : Options) : Request → List String
+  | .path p _ _ => if p.endsWith ".o" then [p] else rooted o p
+  | .named name _ _ => libraryPaths o name
+  | .framework name _ => frameworkPaths o name
+
+def Request.show : Request → String
+  | .path p _ _ => p
+  | .named name _ _ => s!"-l{name}"
+  | .framework name _ => s!"-framework {name}"
+
+def leaf (path : String) : String := (path.splitOn "/").getLast?.getD path
+
+/-- A stub stands beside the dylib that it describes. -/
+def described (path : String) : List String :=
+  let stem := if path.endsWith ".dylib" then (path.dropEnd 6).toString else path
+  [s!"{stem}.tbd",path]
+
+/-- Where a library may be that another one passes on, whose own path is `from_`. -/
+def reexportPaths (o : Options) (from_ : Library) (name : String) : List String :=
+  let directory := fun (p : String) => "/".intercalate (p.splitOn "/").dropLast
+  let beside := fun (p : String) => match p.dropPrefix? "@loader_path/" with
+    | some rest => let d := directory from_.path; if d == "" then rest.toString else s!"{d}/{rest}"
+    | none => p
+  let near := o.libraries.flatMap (rooted o) |>.map fun d => s!"{d}/{leaf name}"
+  let named := match name.dropPrefix? "@rpath/" with
+    | some rest => (from_.runpaths ++ o.runpaths).map fun r => s!"{beside r}/{rest}"
+    | none => match name.dropPrefix? "@executable_path/" with
+      | some rest => [s!"{directory o.output}/{rest}"]
+      | none => [beside name]
+  (near ++ named.flatMap (rooted o)).flatMap described
+
+/-- Read a library and the ones that its stub describes too. -/
+def readLibrary (want : Wanted) (path : String) : m (Array Library) := do
+  match ← Disk.lift (readFile path want (← Disk.read path)) with
+  | .libraries ls => return ls
+  | _ => Disk.fail s!"{path}: not a library"
+
+/-- All names that a library passes on. `done` holds the install names seen so far. -/
+def passed (o : Options) (p : Platform) (want : Wanted) : Nat → Array Library → Library → List String →
+    m (Array LibraryExport × List String)
+  | 0, _, l, _ => Disk.fail s!"{l.path}: libraries pass each other on too deeply"
+  | fuel+1, beside, l, done => do
+    let mut names := l.exports
+    let mut done := done
+    for name in l.reexports do
+      if done.contains name then continue
+      done := name::done
+      let (found,beside) ← match beside.find? (·.installName == name) with
+        | some x => pure (x,beside)
+        | none => do
+          let some path ← firstPresent (reexportPaths o l name)
+            | Disk.fail s!"{l.path}: cannot find {name}, which it passes on"
+          let ls ← readLibrary want path
+          pure (ls[0]!,ls)
+      let found := (← Disk.lift (found.interpret p)).headD found
+      let (more,seen) ← passed o p want fuel beside found done
+      names := names ++ more
+      done := seen
+    return (names,done)
+
+end Inputs
+
+/-- Everything read so far. -/
+structure Inputs where
+  /-- Archives are pools of members, and any other file is one of its own. -/
+  pools : Array (String × List Candidate) := #[]
+  linked : Array Linked := #[]
+  /-- What to do again if a later request names the same file. -/
+  paths : HashSet String := {}
+  deriving Inhabited
+
+namespace Inputs
+variable {m : Type → Type} [Disk m]
+
+/-- The name by which libraries know this output. -/
+def clientNames (o : Options) : List String :=
+  let own := leaf (o.install.getD o.output)
+  let stem := ((own.dropPrefix "lib").toString.splitOn ".").headD own
+  o.client.elim [own,stem] ([·])
+
+def addLibrary (o : Options) (p : Platform) (want : Wanted) (x : Inputs) (position : Nat) (ls : Array Library)
+    (loading : Loading) (implicit : Bool) : m Inputs := do
+  let some l := ls[0]? | Disk.fail "empty library"
+  Disk.lift (require (l.clients.isEmpty || (clientNames o).any l.clients.contains)
+    s!"{l.path}: only {", ".intercalate l.clients} may link to it directly")
+  let main::others ← Disk.lift (l.interpret p) | Disk.fail "empty library"
+  if let some i := x.linked.findIdx? (·.library.installName == main.installName) then
+    return { x with linked := x.linked.modify i fun y =>
+      { y with loading := if loading == .regular then y.loading else loading, implicit := y.implicit && implicit } }
+  let (names,_) ← passed o p want 64 ls main [l.installName]
+  let others := others.map fun y => ⟨y,loading,y.exports,position,true⟩
+  -- The older home of a name comes first, so that it wins.
+  return { x with linked := x.linked ++ others.toArray.push ⟨main,loading,names,position,implicit⟩ }
+
+/-- `optional` is for requests by objects, whose file may be missing. -/
+def add (o : Options) (p : Platform) (want : Wanted) (optional : Bool) (x : Inputs) (r : Request) : m Inputs := do
+  let (whole,loading) := match r with
+    | .path _ w l | .named _ w l => (w || o.all,l)
+    | .framework _ l => (o.all,l)
+  let some path ← firstPresent (requestPaths o r)
+    | if optional then return x else Disk.fail s!"cannot find {Request.show r}"
+  let position := x.pools.size+x.linked.size
+  if path.endsWith ".a" && x.paths.contains path then
+    if !whole then return x
+    return { x with pools := x.pools.map fun (q,cs) => if q == path then (q,cs.map ({ · with always := true })) else (q,cs) }
+  let x := { x with paths := x.paths.insert path }
+  let one := fun (f : ObjectFile) => { x with pools := x.pools.push (path,[.new path (.ok f) true position]) }
+  match ← Disk.lift (readFile path want (← Disk.read path)) with
+  | .object f => return one f
+  | .libraries ls => addLibrary o p want x position ls loading optional
+  | .archive data =>
+    let members ← Archive.load path data
+    let candidates := members.toList.map fun y =>
+      let file := do match ← readFile y.path want y.data with
+        | .object f => return f
+        | _ => throw s!"{y.path}: not an object"
+      Candidate.new y.path file whole position
+    return { x with pools := x.pools.push (path,candidates) }
+
+/-- The names of the program that will load a bundle. -/
+def loaderNames (want : Wanted) (path : String) : m (List (String × Offered)) := do
+  let b ← Disk.read path
+  let v ← Disk.lift (label path do Image.read (← Read.choose want.arch b))
+  Disk.lift (require (v.kind == 2) s!"{path}: only a program can load a bundle")
+  return v.exports.toList.map fun e => (e.name,⟨⟨.main,e.weak,e.target matches .threadLocal _⟩,0⟩)
+
+/-- The first library with a name provides it. The program that loads the
+image comes before all of them. -/
+def offered (x : Inputs) (loader : List (String × Offered)) : HashMap String Offered := Id.run do
+  let mut out := HashMap.ofList loader
+  for l in x.linked, i in [0:x.linked.size] do
+    for e in l.names do
+      out := out.insertIfNew e.name ⟨⟨.library i,e.weak,e.threadLocal⟩,l.position⟩
+  return out
+
+/-- Resolve, then add the libraries that the objects ask for, until they
+ask for nothing new. -/
+def settle (o : Options) (p : Platform) (want : Wanted) (loader : List (String × Offered)) (roots : List String) :
+    Nat → Inputs → HashSet (List String) → m (Inputs × Resolved)
+  | 0, _, _ => Disk.fail "objects keep asking for more libraries"
+  | fuel+1, x, done => do
+    let start : Resolved := { offered := x.offered loader, lookup := o.lookup, dynamic := o.dynamic }
+    let r ← Disk.lift (Resolved.run start (x.pools.toList.map (·.2)) roots)
+    let mut x := x
+    let mut done := done
+    let mut more := false
+    for f in r.files do
+      for args in f.options do
+        if done.contains args then continue
+        done := done.insert args
+        more := true
+        for q in ← Disk.lift (label f.path (Options.requests_ args)) do x ← x.add o p want true q
+    if more then settle o p want loader roots fuel x done else return (x,r)
+
+end Inputs
+
+/-- What the first stage of a link finds out. -/
+structure Job where
+  options : Options
+  arch : Arch
+  platform : Platform
+  linked : Array Linked
+  resolved : Resolved
+  deriving Inhabited
+
+namespace Job
+variable {m : Type → Type} [Disk m]
+
+private def readPatterns (files : List String) : m (List String) := do
+  return (← files.mapM fun f => do return Options.patterns (← Disk.text f)).flatten
+
+/-- Names that the link needs whatever the objects say. -/
+def roots (o : Options) : List String :=
+  (if o.kind == .program then [o.entry] else []) ++ o.wanted ++ o.exported.filter Options.literal
+
+def read (o : Options) : m Job := do
+  let some arch := o.arch | Disk.fail "missing -arch"
+  let some platform := o.platform | Disk.fail "missing -platform_version"
+  -- An empty list still means that nothing else is exported.
+  let exported := o.exported ++ (← readPatterns o.exportedFiles)
+  let unexported := o.unexported ++ (← readPatterns o.unexportedFiles)
+  let o := { o with exported, unexported }
+  let want : Wanted := ⟨arch,platform.id⟩
+  let loader ← match o.loader with
+    | some path => Inputs.loaderNames want path
+    | none => pure []
+  let mut inputs : Inputs := {}
+  for q in o.requests do inputs ← inputs.add o platform want false q
+  Disk.lift (require (!inputs.pools.isEmpty) "no object files")
+  let (x,resolved) ← inputs.settle o platform want loader (roots o) 256 {}
+  return ⟨o,arch,platform,x.linked,resolved⟩
+
+end Job
+end MachoLink

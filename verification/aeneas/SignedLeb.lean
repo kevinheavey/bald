@@ -21,16 +21,16 @@ def decode : List Std.U8 → Int
   | [b] => if b.val < 64 then b.val else b.val - 128
   | b :: c :: bs => (b.val % 128 : Nat) + 128 * decode (c :: bs)
 
-private def last (v : Int) : Std.U8 := ⟨BitVec.ofNat 8 (v % 128).toNat⟩
-private def more (v : Int) : Std.U8 := ⟨BitVec.ofNat 8 ((v % 128).toNat + 128)⟩
+def last (v : Int) : Std.U8 := ⟨BitVec.ofNat 8 (v % 128).toNat⟩
+def more (v : Int) : Std.U8 := ⟨BitVec.ofNat 8 ((v % 128).toNat + 128)⟩
 
-private theorem last_val (v : Int) : (last v).val = (v % 128).toNat :=
+theorem last_val (v : Int) : (last v).val = (v % 128).toNat :=
   Nat.mod_eq_of_lt (show _ < 256 by omega)
 
-private theorem more_val (v : Int) : (more v).val = (v % 128).toNat + 128 :=
+theorem more_val (v : Int) : (more v).val = (v % 128).toNat + 128 :=
   Nat.mod_eq_of_lt (show _ < 256 by omega)
 
-private def encode (v : Int) : List Std.U8 :=
+def encode (v : Int) : List Std.U8 :=
   if -64 ≤ v ∧ v < 64 then [last v] else more v :: encode (v / 128)
 termination_by v.natAbs
 decreasing_by omega
@@ -74,7 +74,7 @@ private theorem continued (v : Int) : Continued (encode v) := by
 termination_by v.natAbs
 decreasing_by omega
 
-private theorem shortest (v : Int) (k : Nat) :
+theorem shortest (v : Int) (k : Nat) :
     (encode v).length ≤ k + 1 ↔ -2 ^ (7 * k + 6) ≤ v ∧ v < 2 ^ (7 * k + 6) := by
   have pos : (0 : Int) < 2 ^ (7 * k) := Int.pow_pos (by decide)
   have split6 : (2 : Int) ^ (7 * k + 6) = 2 ^ (7 * k) * 64 := Int.pow_add ..
@@ -172,21 +172,15 @@ decreasing_by
   rw [s14]
   omega
 
-/-- The bytes appended decode to the value, and `k + 1` bytes hold them
-exactly when `7k + 7` bits hold the value. So they are the shortest. -/
-theorem write_sleb128_shortest (out : Buffer) (v : Std.I64) (room : out.val.length + 10 ≤ Std.Usize.max) :
-    ∃ r bs, write_sleb128 out v = ok r ∧ r.val = out.val ++ bs ∧ Continued bs ∧ decode bs = v.val ∧
-      ∀ k, bs.length ≤ k + 1 ↔ -2 ^ (7 * k + 6) ≤ v.val ∧ v.val < 2 ^ (7 * k + 6) := by
-  have ten : (encode v.val).length ≤ 10 := (shortest v.val 9).mpr (by
-    have := v.hBounds
-    simp at this
-    omega)
-  obtain ⟨w,r,run,small,eq⟩ := pending v out (by omega)
+theorem write_sleb128_encodes (out : Buffer) (v : Std.I64)
+    (room : out.val.length + (encode v.val).length ≤ Std.Usize.max) :
+    ∃ r, write_sleb128 out v = ok r ∧ r.val = out.val ++ encode v.val := by
+  obtain ⟨w,r,run,small,eq⟩ := pending v out room
   have len := congrArg List.length eq
   simp only [List.length_append] at len
   suffices ∃ z, write_sleb128 out v = ok z ∧ z.val = w.val ++ encode r.val by
     obtain ⟨z,done,data⟩ := this
-    exact ⟨z,encode v.val,done,data.trans eq,continued _,decoded _,shortest _⟩
+    exact ⟨z,done,data.trans eq⟩
   simp only [write_sleb128,run,bind_ok,uncurry,inside]
   by_cases one : -64 ≤ r.val ∧ r.val < 64
   · have yes : decide (((-64)#i64 : Std.I64).val ≤ r.val ∧ r.val < (64#i64).val) = true := decide_eq_true one
@@ -206,6 +200,19 @@ theorem write_sleb128_shortest (out : Buffer) (v : Std.I64) (room : out.val.leng
     simp only [no,Bool.false_eq_true,ite_false]
     straight [marked,ended,s7,add]
 
+/-- The bytes appended decode to the value, and `k + 1` bytes hold them
+exactly when `7k + 7` bits hold the value. So they are the shortest. -/
+theorem write_sleb128_shortest (out : Buffer) (v : Std.I64) (room : out.val.length + 10 ≤ Std.Usize.max) :
+    ∃ r bs, write_sleb128 out v = ok r ∧ r.val = out.val ++ bs ∧ Continued bs ∧ decode bs = v.val ∧
+      ∀ k, bs.length ≤ k + 1 ↔ -2 ^ (7 * k + 6) ≤ v.val ∧ v.val < 2 ^ (7 * k + 6) := by
+  have ten : (encode v.val).length ≤ 10 := (shortest v.val 9).mpr (by
+    have := v.hBounds
+    simp at this
+    omega)
+  obtain ⟨r,done,data⟩ := write_sleb128_encodes out v (by omega)
+  exact ⟨r,encode v.val,done,data,continued _,decoded _,shortest _⟩
+
+#print axioms write_sleb128_encodes
 #print axioms write_sleb128_shortest
 
 end SignedLeb

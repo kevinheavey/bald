@@ -1,0 +1,38 @@
+import CoreLinkCommand
+import MachoLinkAudit
+
+/-! Link, then change one byte at a time and see whether the audit
+notices. Each damaged copy gets a new signature, as the old one would give
+it away. The first argument says how many bytes to change, and the rest
+are the linker's. This prints the section or table of each change that passes. -/
+open CoreLink MachoLink
+
+def main : List String → IO Unit
+  | count::args => do
+    let some count := count.toNat? | throw (IO.userError "the first argument is not a number")
+    let o ← get (Options.parse (← Command.expand .gnu 16 args))
+    let j ← Job.read o
+    let x ← get (do Write.arrange (← Plan.make j))
+    let b ← get x.link
+    let v ← get (check b)
+    let limit := (v.tables.toList.map (·.offset)).foldl max 0
+    -- Padding means nothing, so choose from what the image names.
+    let parts := [("header",0,v.headers)] ++
+      (v.sections.toList.filter (!·.zero)).map (fun s => (s.segment++","++s.name,s.offset,s.size)) ++
+      (v.tables.toList.filter (·.offset < limit)).map fun t => (t.name,t.offset,t.size)
+    let places := (parts.flatMap fun (name,p,n) => (List.range n).map fun k => (name,k,p+k)).toArray
+    let count := min count places.size
+    let tasks ← (List.range count).mapM fun i => IO.asTask do
+      let (name,k,p) := places[(2*i+1)*places.size/(2*count)]!
+      let damaged := (b.extract 0 limit).set! p (b.get! p ^^^ (1 <<< UInt8.ofNat (i%8)))
+      let unnoticed := match Write.sign x damaged with
+        | .ok signature => (x.audit (damaged ++ signature)).isOk
+        | .error _ => false
+      return if unnoticed then some s!"{name} {k}" else none
+    let mut passed := 0
+    for t in tasks do
+      if let some p ← IO.ofExcept t.get then
+        IO.println p
+        passed := passed+1
+    IO.println s!"{count-passed} of {count} changes noticed"
+  | [] => throw (IO.userError "missing arguments")
