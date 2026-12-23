@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install elan and the Lean release that lean-toolchain pins. The Aeneas
-# library and mathlib are not included (see clanker-docs/aeneas.md).
+# library and mathlib are not included (see scripts/setup-aeneas.sh).
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 version=4.5.0

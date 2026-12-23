@@ -935,26 +935,38 @@ unchanged. In `run`, the device test after commit rejoins before
 the Aeneas program and six in rustc MIR. Both readers still recover
 the same [transaction traces](link-transaction.md).
 
-## Building the tools in a cloud session (2026-12-19)
+## Building the tools in a cloud session
 
-`scripts/setup.sh` installs elan and the pinned Lean. The other tools do not
-come preinstalled, but the pinned set builds in about 25 minutes on four
-cores, following [the build steps](../.github/actions/aeneas/action.yml).
-Install `libgmp-dev`, `m4`, `opam` and `rsync` with apt, and check out the fork
-and Charon at their pins. Then run the three jobs in parallel:
+`scripts/setup.sh` installs elan and the pinned Lean, but not Aeneas, Charon or
+mathlib. Build those in the background with
 
-- `rustup toolchain install nightly-2026-11-25` with rustc-dev, llvm-tools
-  and rust-src, then build Charon's `charon` and `charon-driver`.
-- `opam switch create aeneas 5.3.0` and the fork's opam dependencies.
-- `lake exe cache get` and `lake build` in `backends/lean`.
+```
+scripts/setup-aeneas.sh ~/aeneas
+```
 
-Run `make check-charon` before `dune build`. It prepares the `charon` OCaml
-library that Aeneas links against; without it dune fails with
-`Library "charon" not found`.
+It follows [the steps of CI](../.github/actions/aeneas/action.yml) and takes about
+20 minutes on four cores. Then check one crate, or one format:
+
+```
+scripts/check-crates-aeneas.py ~/aeneas binary-write
+scripts/check-crates-aeneas.py --format macho ~/aeneas macho-chain-encoding
+```
+
+For quick work on a proof, add `--clean-only --keep DIRECTORY`. That leaves the
+translation and the compiled modules in `DIRECTORY`. Then run Lean on the one
+module you are editing, and the whole check once it compiles.
+
+- After the pin in `scripts/check-relr-aeneas.sh` moves, run the setup again.
+- If a step fails, its log is in `~/aeneas/setup-logs`. A second run continues.
+- The session needs network access to GitHub, crates.io, static.rust-lang.org,
+  opam.ocaml.org, releases.lean-lang.org and cache.mathlib.org.
+- The script runs `make check-charon` before `dune build`. It prepares the
+  `charon` OCaml library, without which dune fails with
+  `Library "charon" not found`.
+
 The WebAssembly program checks also need the apt packages `wasi-libc`,
 `libclang-rt-18-dev-wasm32` and `libc++abi-18-dev-wasm32`, the three wasm32
 Rust targets that they name, and Node 24.
-The local digests matched CI's byte for byte.
 
 ## Digest updates and stale pins (2026-12-19)
 
