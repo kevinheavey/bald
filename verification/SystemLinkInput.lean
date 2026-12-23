@@ -33,7 +33,7 @@ structure Contribution where
   size : Nat
   stride : Nat
   link : Nat
-  /-- Empty for NOBITS storage, otherwise `size` bytes. -/
+  /-- `size` bytes. Empty for NOBITS storage, and for sections which are neither loaded nor `studied`. -/
   data : ByteArray
   relocs : Array Reloc
   deriving Inhabited
@@ -154,6 +154,10 @@ def readRelocs (m : Machine) (b : ByteArray) (f : FileInfo) (tables : Array Sect
       if r.code != 0 then out := out.push r
   return out
 
+/-- Whether a comparison reads the section although no loader does. Its bytes are kept too: rustc's metadata, and
+the compiler's list of symbols whose address matters, `SHT_LLVM_ADDRSIG`. -/
+def studied (name : String) (kind : Nat) : Bool := name == ".rustc" || kind == 0x6fff4c03
+
 def readSection (m : Machine) (b : ByteArray) (f : FileInfo) (tables : Std.HashMap Nat (Array Section)) (names s : Section) : Result Contribution := do
   let f' := m.format
   let head := f'.sections b + f'.section_*s.index
@@ -163,7 +167,7 @@ def readSection (m : Machine) (b : ByteArray) (f : FileInfo) (tables : Std.HashM
   require (s.flags &&& 0x800 == 0 || s.flags &&& 2 == 0) s!"compressed section {name} is allocated"
   let live := s.flags &&& 2 != 0 && s.flags &&& 0x80000000 == 0
   require (!live || s.kind != 9) "unexpected allocated relocation table"
-  let data := if live && s.kind != 8 then b.extract s.start (s.start+s.size) else .empty
+  let data := if (live || studied name s.kind) && s.kind != 8 then b.extract s.start (s.start+s.size) else .empty
   let relocs ← if live then readRelocs m b f (tables.getD s.index #[]) s else pure #[]
   require (s.kind != 8 || relocs.isEmpty) s!"relocation in zero-filled section {name}"
   return ⟨s.index,name,s.kind,if live then s.flags else s.flags ^^^ (s.flags &&& 2),align,s.size,s.stride,s.link,data,relocs⟩

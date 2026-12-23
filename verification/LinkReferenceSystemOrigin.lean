@@ -148,14 +148,14 @@ private theorem inputs_opened {r : Reader} {disk : Files} : ∀ {xs : List Scrip
     · exact inputs_opened rest f hf
 end
 
-/-- Reading an object with the options that change its names leaves its sections and bytes alone, unless
+/-- Reading an object with the options that change its names leaves its sections alone, unless
 --wrap or the hiding of an archive's names has rewritten the file first. -/
 theorem Opened.reads {f : ObjectFile} {name : String} {hide : Bool} {b : ByteArray} {fin : LinkFinish.Options} {o : SystemLink.Options}
     (ok : SystemLink.Finish.edit fin o name hide b = .ok f) :
-    ∃ c g, (fin.wrap.isEmpty = true → hide = false → c = b) ∧ ObjectFile.read name c = .ok g ∧ f.sections = g.sections ∧ f.bytes = g.bytes := by
+    ∃ c g, (fin.wrap.isEmpty = true → hide = false → c = b) ∧ ObjectFile.read name c = .ok g ∧ f.sections = g.sections := by
   unfold SystemLink.Finish.edit at ok
-  have last : ∀ {c}, (SystemLink.Resolved.plain o <$> ObjectFile.read name c : CoreLink.Result ObjectFile) = .ok f →
-      ∃ g, ObjectFile.read name c = .ok g ∧ f.sections = g.sections ∧ f.bytes = g.bytes := by
+  have last : ∀ {c}, (SystemLink.Finish.slim fin <$> SystemLink.Resolved.plain o <$> ObjectFile.read name c : CoreLink.Result ObjectFile) = .ok f →
+      ∃ g, ObjectFile.read name c = .ok g ∧ f.sections = g.sections := by
     intro c ok
     cases read : ObjectFile.read name c with
     | error => rw [read] at ok; cases ok
@@ -163,8 +163,8 @@ theorem Opened.reads {f : ObjectFile} {name : String} {hide : Bool} {b : ByteArr
       rw [read] at ok
       cases Except.ok.inj ok
       refine ⟨g,rfl,?_⟩
-      unfold SystemLink.Resolved.plain
-      split <;> exact ⟨rfl,rfl⟩
+      unfold SystemLink.Finish.slim SystemLink.Resolved.plain
+      split <;> split <;> rfl
   dsimp only at ok
   split at ok
   · obtain ⟨_,none_,ok⟩ := CoreLink.bind_ok.mp ok
@@ -251,7 +251,7 @@ theorem uses_disk {j : Command.Job} {disk : Files} {x : SystemLink.Image} {stage
   obtain ⟨g,hg,_,sections,_⟩ := h.comes.same h.listed from_.mem
   refine ⟨from_.before,from_.moved,?_⟩
   obtain ⟨name,hide,b,there,read⟩ := opened g hg
-  obtain ⟨c,raw,same,read,eq,_⟩ := Opened.reads read
+  obtain ⟨c,raw,same,read,eq⟩ := Opened.reads read
   obtain ⟨info,reads⟩ := SystemLink.ObjectFile.read_reads read
   have listed : h.section_ ∈ raw.sections := eq ▸ sections ▸ h.listed
   obtain ⟨n,at_⟩ := Array.mem_iff_getElem?.mp listed
