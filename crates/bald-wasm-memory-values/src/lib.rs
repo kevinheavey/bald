@@ -47,6 +47,31 @@ pub fn assign<'ctx, 'a>(laid_out: LaidOut<'ctx, 'a>) -> Result<Memory<'ctx, 'a>>
         L::FirstPageEnd => Some(memory.memory_type.page().bytes()),
         L::RodataStart | L::RodataEnd => None,
     };
+    // The first and last address of each bounded section's live data, and of
+    // the .rodata segments under an empty name.
+    let bounds = std::cell::LazyCell::new(|| {
+        let mut bounds: std::collections::HashMap<&str, Option<(u64, u64)>> =
+            section_bounds.values().map(|&section| (section, None)).chain([("", None)]).collect();
+        for &(oi, di) in &memory.data {
+            // Only a C identifier can have bounds.
+            let section = match objects[oi].data_names[di] {
+                name if name.starts_with(".rodata") => "",
+                name if name.starts_with('.') || name.is_empty() || objects[oi].data[di].tls => continue,
+                name => name,
+            };
+            let Some(bounds) = bounds.get_mut(section) else { continue };
+            let (start, end) = if let Some(pool) = memory.strings.pool((oi, di)) {
+                let pool = &memory.strings.pools()[pool];
+                let base = pool.base.unwrap();
+                (base, base + pool.bytes.len() as u64)
+            } else {
+                let start = memory.data_addrs[oi][di].expect("missing data address");
+                (start, start + objects[oi].data[di].bytes.len() as u64)
+            };
+            *bounds = Some(bounds.map_or((start, end), |(first, last)| (first.min(start), last.max(end))));
+        }
+        bounds
+    });
     for r in &resolved.symbols {
         let o = &objects[r.0];
         let s = &o.symbols[r.1];
@@ -56,27 +81,12 @@ pub fn assign<'ctx, 'a>(laid_out: LaidOut<'ctx, 'a>) -> Result<Memory<'ctx, 'a>>
             let rodata = matches!(L::of(s.name), Some(L::RodataStart | L::RodataEnd));
             let section = section_bounds.get(s.name).copied();
             Some(if rodata || section.is_some() {
-                let bounds = memory
-                    .data
-                    .iter()
-                    .filter(|&&(oi, di)| match section {
-                        Some(section) => objects[oi].data_names[di] == section && !objects[oi].data[di].tls,
-                        None => objects[oi].data_names[di].starts_with(".rodata"),
-                    })
-                    .map(|&(oi, di)| {
-                        if let Some(pool) = memory.strings.pool((oi, di)) {
-                            let pool = &memory.strings.pools()[pool];
-                            let base = pool.base.unwrap();
-                            return (base, base + pool.bytes.len() as u64);
-                        }
-                        let start = memory.data_addrs[oi][di].expect("missing data address");
-                        (start, start + objects[oi].data[di].bytes.len() as u64)
-                    });
+                let bounds = bounds[section.unwrap_or_default()];
                 let empty = if rodata { 0 } else { data_start };
                 if L::of(s.name) == Some(L::RodataStart) || s.name.starts_with("__start_") {
-                    bounds.map(|(start, _)| start).min().unwrap_or(empty)
+                    bounds.map_or(empty, |(start, _)| start)
                 } else {
-                    bounds.map(|(_, end)| end).max().unwrap_or(empty)
+                    bounds.map_or(empty, |(_, end)| end)
                 }
             } else {
                 linker_value(s.name).expect("unknown linker-defined symbol")
