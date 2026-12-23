@@ -188,3 +188,36 @@ fn a_command_line_section_address_replaces_the_scripts() {
         }
     }
 }
+
+/// `.CRT` was writable, so code a script put there was writable too.
+#[test]
+fn a_scripts_crt_section_is_read_only() {
+    let Some(t) = mc_tools(&[]).then(P::new) else { return };
+    for target in TARGETS {
+        let object = t.assemble("a", target, "\t.text\n\t.globl start\nstart:\n\tret\n\t.data\n\t.long 1\n");
+        for (body, wanted) in
+            [("*(.text)", 0x6000_0060), ("*(.text) FILL(0x90)", 0x6000_0060), ("LONG(1)", 0x4000_0040)]
+        {
+            let script = format!(
+                "SECTIONS {{ .CRT __image_base__ + 0x1000 : {{ {body} }} .rest BLOCK(0x1000) : {{ *(.text .data) }} }}"
+            );
+            let found = sections(&link(&t, target, &script, &[], &[&object]));
+            let crt = found.iter().find(|section| section.0 == ".CRT").unwrap();
+            assert_eq!(crt.2 & 0xe000_00e0, wanted, "{target} {body}: {found:x?}");
+        }
+    }
+}
+
+/// `(READONLY)` did nothing for a section that only reserves space.
+#[test]
+fn readonly_reserved_space_is_not_writable() {
+    let Some(t) = mc_tools(&[]).then(P::new) else { return };
+    for target in TARGETS {
+        let object = t.assemble("a", target, "\t.text\n\t.globl start\nstart:\n\tret\n");
+        let script = "SECTIONS { .text __image_base__ + 0x1000 : { *(.text) }
+             .zeros BLOCK(0x1000) (READONLY) : { . += 48; } }";
+        let found = sections(&link(&t, target, script, &[], &[&object]));
+        let zeros = found.iter().find(|section| section.0 == ".zeros").unwrap();
+        assert_eq!(zeros.2 & 0xe000_00e0, 0x4000_0080, "{target}: {found:x?}");
+    }
+}
