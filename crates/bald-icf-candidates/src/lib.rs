@@ -18,6 +18,7 @@ use std::hash::Hasher;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const SHT_LLVM_ADDRSIG: u32 = 0x6fff_4c03;
+const SHT_ARM_EXIDX: u32 = 0x7000_0001;
 
 /// Input sections whose address the program may observe, decided for the
 /// whole link as lld's `markAddrsigSymbols` does: every symbol a file's
@@ -166,9 +167,16 @@ impl CandidateIds {
     }
 }
 
-/// Per-file exception-table index: `.gcc_except_table.<suffix>` by suffix,
-/// and whether a bare `.gcc_except_table` exists.
-pub type LsdaIndex<'link> = (FxHashMap<&'link [u8], SectionId>, bool);
+/// One file's tables that belong to a function but are not in its `.eh_frame`.
+#[derive(Clone, Default)]
+pub struct LsdaIndex<'link> {
+    /// `.gcc_except_table.<suffix>` by suffix.
+    pub named: FxHashMap<&'link [u8], SectionId>,
+    /// The file has a bare `.gcc_except_table`.
+    pub bare: bool,
+    /// 32-bit ARM's `.ARM.exidx` inputs: (section described, table), sorted.
+    pub exidx: Vec<(u32, SectionId)>,
+}
 
 /// Candidate order owns the correspondence between section, ordinal and
 /// prefilter fingerprint.
@@ -257,8 +265,7 @@ pub fn collect_candidates<'link>(
         .iter(files)
         .enumerate()
         .map(|(fi, obj)| {
-            let mut scan =
-                FileScan { candidates: Vec::new(), lsda: (FxHashMap::default(), false), eh_frames: Vec::new() };
+            let mut scan = FileScan { candidates: Vec::new(), lsda: LsdaIndex::default(), eh_frames: Vec::new() };
             let is_significant =
                 |si: usize| significant.is_some_and(|set| set.contains(InputSectionId::from_usize_unchecked(fi, si)));
             let dead = discarded[fi].as_deref();
@@ -270,15 +277,19 @@ pub fn collect_candidates<'link>(
                 if !obj.sec_class.get(si).is_none_or(|class| class.named()) {
                     continue;
                 }
+                if s.sh_type == SHT_ARM_EXIDX && arch.is_arm() {
+                    scan.lsda.exidx.push((s.sh_link, SectionId::from_usize_unchecked(si)));
+                    continue;
+                }
                 let name = obj.section_name(s);
                 if let Some(suffix) = name.strip_prefix(b".gcc_except_table.") {
                     // Only GNU folding matches exception tables by function name.
                     if !lld {
-                        scan.lsda.0.insert(suffix, SectionId::from_usize_unchecked(si));
+                        scan.lsda.named.insert(suffix, SectionId::from_usize_unchecked(si));
                     }
                     continue;
                 } else if name == b".gcc_except_table" {
-                    scan.lsda.1 = true;
+                    scan.lsda.bare = true;
                     continue;
                 }
                 if name == b".eh_frame" && matches!(s.sh_type, SHT_PROGBITS | SHT_X86_64_UNWIND) && s.sh_size != 0 {
@@ -337,9 +348,10 @@ pub fn collect_candidates<'link>(
                 }
             }
             if scan.candidates.is_empty() {
-                scan.lsda.0 = FxHashMap::default();
+                scan.lsda = LsdaIndex::default();
                 scan.eh_frames = Vec::new();
             }
+            scan.lsda.exidx.sort_unstable();
             scan
         })
         .collect();
@@ -834,8 +846,8 @@ pub fn build_candidate(
     let obj = &relocations.files[file.index()];
     let section_header = &obj.sections[input.index()];
     let name = obj.section_name(section_header);
-    let (lsdas, has_bare_lsda) = &context.lsda_indexes[file.index()];
-    if *has_bare_lsda && name == b".text" {
+    let LsdaIndex { named: lsdas, bare, exidx } = &context.lsda_indexes[file.index()];
+    if *bare && name == b".text" {
         return None;
     }
     let (frames, fde_index, records) = CandidateFrames::lookup(context.fde_indexes, section)?;
@@ -857,7 +869,7 @@ pub fn build_candidate(
         (None, false)
     } else {
         let named = name.strip_prefix(b".text.").and_then(|suffix| lsdas.get(suffix)).copied();
-        (named, !lsdas.is_empty() || *has_bare_lsda)
+        (named, !lsdas.is_empty() || *bare)
     };
     let mut seed = h(0xB0_1D, 0);
     // LLD keeps distinct input flags, including GNU_RETAIN, in separate classes.
@@ -865,6 +877,16 @@ pub fn build_candidate(
     let mut targets = TargetBuilder::with_capacity(obj.relocation_count(input.index()), relocations.target_context);
     hash_relocation_stream(relocations, file, obj, input, fingerprint, &mut seed, &mut targets)?;
     let lsda = hash_cfi(relocations, section, lsda, find_lsda, (fde_index, records), &mut seed, &mut targets)?;
+    // The EHABI has no CFI: identical code whose `.ARM.exidx` saves other
+    // registers or names another handler table must stay apart too.
+    let described = input.index() as u32;
+    let first = exidx.partition_point(|&(code, _)| code < described);
+    let mut tables = exidx[first..].iter().take_while(|&&(code, _)| code == described);
+    let lsda = match (tables.next(), tables.next()) {
+        (None, _) => lsda,
+        (Some(&(_, table)), None) if lsda.is_none() => Some(table),
+        _ => return None,
+    };
     if let Some(lsda) = lsda {
         hash_relocation_stream(relocations, file, obj, lsda, 0, &mut seed, &mut targets)?;
     }

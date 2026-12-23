@@ -1,4 +1,4 @@
-//! 32-bit ARM's `.ARM.exidx` when code order changes it.
+//! 32-bit ARM's `.ARM.exidx` when code order and code folding change it.
 
 use bald_test_support_base::cross::Cross;
 
@@ -44,4 +44,37 @@ fn a_function_in_init_leaves_room_for_undescribed_code_after_it() {
         let start = t.symbol("image", "_start").unwrap();
         assert!(table.lines().any(|line| line.starts_with(&format!("{start:#x} ")) && line.contains("cantunwind")));
     }
+}
+
+/// Folding compared the code and `.eh_frame`, never `.ARM.exidx`: functions
+/// with equal code that restore other registers, or catch other types, became
+/// one, and an exception through the folded one unwound with the wrong table.
+#[test]
+fn folding_keeps_functions_that_unwind_differently_apart() {
+    let Some(t) = setup() else { return };
+    let table = |word| format!("\t.personality personality\n\t.handlerdata\n\t.word {word}\n");
+    let functions = [
+        ("same1", "r4, lr", String::new()),
+        ("same2", "r4, lr", String::new()),
+        ("registers", "r4, r5, r6, lr", String::new()),
+        ("handler1", "r4, lr", table(1)),
+        ("handler2", "r4, lr", table(2)),
+    ];
+    let mut source = format!("{START}\t.word same1, same2, registers, handler1, handler2, bare\n");
+    for (name, registers, more) in &functions {
+        let section = format!(".text.{name},\"ax\",%progbits");
+        let more = if more.is_empty() { String::new() } else { format!("{more}\t.section {section}\n") };
+        source += &function(name, &section, registers, &more);
+    }
+    source += "\t.section .text.bare,\"ax\",%progbits\n\t.globl bare\n\t.type bare, %function\n\
+               bare:\n\tpush {r4, lr}\n\tpop {r4, pc}\n";
+    t.write("o.s", &source);
+    t.tool("as", &["o.s", "-o", "o.o"]);
+    t.bald_ok(&["--no-fork", "--icf=all", "-o", "image", "o.o"]);
+    let address = |name| t.symbol("image", name).unwrap();
+    assert_eq!(address("same1"), address("same2"));
+    let mut apart = ["same1", "registers", "handler1", "handler2", "bare"].map(address).to_vec();
+    apart.sort_unstable();
+    apart.dedup();
+    assert_eq!(apart.len(), 5, "{}", t.readelf(&["-s", "-u"], "image"));
 }

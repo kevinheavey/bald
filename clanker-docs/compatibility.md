@@ -478,6 +478,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
 
 ### Identical code folding and ordering
 
+- ICF keeps 32-bit ARM functions apart when their `.ARM.exidx` entries differ
+  or name an `.ARM.extab` record, as it does for `.eh_frame` and LSDAs
+  elsewhere. LLD 23 compares only the code, so an exception through the
+  folded function restores the survivor's registers or runs its handlers.
 - `.symtab` omits symbols in sections ICF folded, as mold does
   (`--emit-relocs` keeps them).
 - `--shuffle-sections` seed 0 is fixed, not random, and the permutation is

@@ -291,9 +291,9 @@ _start:
     assert_eq!(image.symbol("zed"), image.symbol("__acle_se_zed"), "`zed` was redirected to a veneer");
 }
 
-/// LLD 23 ICF folds `.text.u` (which `.ARM.exidx` describes,
-/// `.save {r4, lr}`) and the byte-identical `.text.p` (no unwind entry);
-/// the class keeps its first member, `.text.u`, raising its alignment to
+/// ICF folds `.text.u` and the byte-identical `.text.p`, which `.ARM.exidx`
+/// describes alike (`.save {r4, lr}`; without that LLD 23 folds them too, and
+/// Bald does not). The class keeps its first member, `.text.u`, raising its alignment to
 /// the class maximum, so the surviving code keeps `u`'s inline unwind entry
 /// and exceptions still propagate through `u` (and `p`).
 #[test]
@@ -334,9 +334,12 @@ u:
  .globl p
  .type p,%function
 p:
+ .fnstart
+ .save {r4, lr}
  nop
  nop
  bx lr
+ .fnend
  .size p, .-p
 "#,
         &[],
