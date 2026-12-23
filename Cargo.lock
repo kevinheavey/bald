@@ -373,7 +373,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-coff-error-limit"
-version = "27.0.0"
+version = "28.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -489,7 +489,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-incremental"
-version = "36.0.0"
+version = "37.0.0"
 dependencies = [
  "bald-args-common",
  "bald-args-state",
@@ -756,7 +756,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe-compat"
-version = "37.0.0"
+version = "38.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -772,7 +772,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe-conflicts"
-version = "30.0.0"
+version = "31.0.0"
 dependencies = [
  "anyhow",
  "bald-args-state",
@@ -780,7 +780,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe-defaults"
-version = "36.0.0"
+version = "37.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -821,7 +821,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe-mingw"
-version = "36.0.0"
+version = "37.0.0"
 dependencies = [
  "anyhow",
  "bald-args-pe",
@@ -1001,7 +1001,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-state"
-version = "38.0.0"
+version = "39.0.0"
 dependencies = [
  "anyhow",
  "bald-args-brackets",
@@ -1043,7 +1043,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-types"
-version = "36.0.0"
+version = "37.0.0"
 dependencies = [
  "bald-args-common",
  "bald-args-elf",
@@ -13021,7 +13021,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-incremental-fits"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "bald-incremental-slots",
  "bald-macho-input",
