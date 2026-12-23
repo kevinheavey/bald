@@ -180,6 +180,12 @@ roots = ["crate::candidate", "crate::Sweep::advance"]
 cases = "SweepSpanCases"
 modules = { Straight = [], StubBytes = [], SweepSpan = ["started", "advanced"] }
 
+[elf-i386]
+roots = ["crate::got32_use", "crate::got32_has_base", "crate::Got32Use::retained"]
+include = ["bald_elf_types::R_386_GOTOFF", "bald_elf_types::R_386_32", "bald_elf_types::R_386_PC32", "bald_elf_types::R_386_GOT32X"]
+cases = "Got32FormsCases"
+modules = { Straight = [], Got32Forms = ["use_exact", "base_exact", "retained_exact"] }
+
 [elf-error-policy]
 roots = ["crate::check_filtees"]
 cases = "FilteeErrorsCases"

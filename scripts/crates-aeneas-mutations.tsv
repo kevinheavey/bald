@@ -179,3 +179,7 @@ FilteeLimit	elf-error-policy	src/lib.rs	(true, true, Some(1))	(true, true, Some(
 FilteeName	elf-error-policy	src/lib.rs	match (!filters.is_empty(), !auxiliary.is_empty(), lld_error_limit)	match (!auxiliary.is_empty(), !filters.is_empty(), lld_error_limit)	true	false	FilteeErrors	filtees_exact
 X98	layout-bin-sframe	src/lib.rs	.filter(move |&(section, _)| size(section) != 0)	.filter(move |_| { let _ = &size; true })	true	false	SframeInputs	tables_exact
 SframeFile	layout-bin-sframe	src/lib.rs	InputSectionId::from_usize_unchecked(file, section)	InputSectionId::from_usize_unchecked(section, file)	true	false	SframeInputs	tables_exact
+X88	elf-i386	src/lib.rs	offset - u64::from(suffix)	offset - u64::from(!suffix)	true	false	Got32Forms	retained_exact
+Got32Fixed	elf-i386	src/lib.rs	if opcode == 0xff && pic && !moves {	if opcode == 0xff && !pic && !moves {	true	false	Got32Forms	use_exact
+Got32Index	elf-i386	src/lib.rs	modrm & 0xc0 == 0x80 && modrm & 7 != 4;	modrm & 0xc0 == 0x80;	true	false	Got32Forms	use_exact
+Got32Base	elf-i386	src/lib.rs	modrm & 0xc7 != 0x05	modrm & 0x07 != 0x05	true	false	Got32Forms	base_exact

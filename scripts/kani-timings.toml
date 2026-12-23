@@ -30,7 +30,6 @@ bald-relink-args = 10
 # add the new CIE check to the existing CFI suite estimate.
 bald-eh-frame-read = 90
 bald-eh-frame-rewrite = 120
-bald-elf-i386 = 10
 bald-output-apply-i386 = 30
 bald-macho-eh-prune = 15
 # Local solver costs for unwind table checks.
@@ -285,7 +284,6 @@ only_mapped_nonempty_tables_reach_the_planner = 25
 retiring_the_plan_only_changes_contributing_sections = 55
 explicit_padding_is_never_a_machine_default = 115
 # X86–X93 use local clean and fault runs until hosted timings are available.
-got32_scan_and_retained_fields_agree = 5
 got32_branches_reach_the_target_after_loading = 15
 post_split_count_and_every_section_fit_the_ordinal_field = 5
 frame_pair_names_the_containing_atom_and_preserves_flags = 5

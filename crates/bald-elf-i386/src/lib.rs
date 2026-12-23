@@ -87,8 +87,8 @@ pub fn i386_rel_addend_width(rtype: u32) -> Option<usize> {
 /// otherwise — ModRM mod 00 with r/m 101, as lld reads it — the slot's
 /// absolute address.
 pub fn got32_has_base(section: &[u8], r_offset: u64) -> bool {
-    let modrm = (r_offset as usize).checked_sub(1).and_then(|at| section.get(at));
-    modrm.is_none_or(|modrm| modrm & 0xc7 != 0x05)
+    let Some(at) = (r_offset as usize).checked_sub(1) else { return true };
+    section.get(at).is_none_or(|modrm| modrm & 0xc7 != 0x05)
 }
 
 /// Whether initial-exec TLS bytes can be rewritten without a GOT slot.
@@ -176,6 +176,3 @@ pub fn got32_use(bytes: &[u8], offset: u64, (pic, moves): (bool, bool), kind: u3
     }
     if based && opcode == 0x8b { Got32Use::Lea } else { Got32Use::Slot }
 }
-
-#[cfg(kani)]
-mod proofs;

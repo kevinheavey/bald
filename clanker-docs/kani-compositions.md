@@ -12,7 +12,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 37 harnesses with 191 goals. Native
+goals. The current Kani catalog covers 36 harnesses with 184 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -658,9 +658,9 @@ does not unwind the entire linker over an unbounded input.
 
 ### Branch rewriting and synthetic frame relocations
 
-* [X88](../crates/bald-elf-i386/src/proofs.rs) independently decodes
-  every instruction window through eight bytes, including arbitrary
-  relocation kinds, offsets and addends. It checks the GOT32X decision
+* X88, now the [Got32Forms](../verification/aeneas/Got32Forms.lean) proof,
+  independently decodes the instruction at any offset of a section of any
+  size, for arbitrary relocation kinds and addends. It checks the GOT32X decision
   and the kind, offset and addend retained after rewriting.
   [X89](../crates/bald-output-apply-i386/src/site/proofs.rs) follows a
   complete GNU call or jump through the actual direct and slot writers.
@@ -1442,8 +1442,8 @@ python3 scripts/kani-mutations.py --exact X97 X99 X101 X102 X103
 For X88–X93, run
 
 ```sh
-python3 scripts/kani.py --parallel bald-elf-i386 bald-output-apply-i386 bald-macho-eh-prune bald-eh-frame-read bald-eh-frame-rewrite
-python3 scripts/kani-mutations.py --exact X88 X89 X90 X91 X92 X93
+python3 scripts/kani.py --parallel bald-output-apply-i386 bald-macho-eh-prune bald-eh-frame-read bald-eh-frame-rewrite
+python3 scripts/kani-mutations.py --exact X89 X90 X91 X92 X93
 ```
 
 For X48–X62, run the Kani and Lean checks, replay the faults and
