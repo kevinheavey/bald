@@ -9,7 +9,6 @@
 
 pub mod own_tables;
 pub mod runs_on;
-pub mod uncopied;
 
 use std::fmt;
 use std::ops::Range;
