@@ -37,7 +37,7 @@ checksum = "c3d036a3c4ab069c7b410a2ce876bd74808d2d0888a82667669f8e783a898bf1"
 
 [[package]]
 name = "bald-aarch64-auth-relr"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-layout-merge-types",
 ]
@@ -698,7 +698,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-script"
-version = "27.0.0"
+version = "28.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -1005,7 +1005,7 @@ dependencies = [
 
 [[package]]
 name = "bald-cache-output-metadata"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "bald-cache-metadata-types",
  "bald-par",
@@ -1467,7 +1467,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-archive-units"
-version = "17.0.0"
+version = "18.0.0"
 dependencies = [
  "bald-input-cache-format",
  "bald-par",
@@ -1622,7 +1622,7 @@ version = "2.0.0"
 
 [[package]]
 name = "bald-elf-reloc-names"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "bald-aarch64-pauth",
  "bald-elf-amdgpu",
@@ -1645,6 +1645,7 @@ version = "1.0.0"
 dependencies = [
  "bald-ar",
  "bald-args-common",
+ "bald-elf-replace-elf",
  "bald-elf-types",
  "bald-fast-relink-cache",
  "bald-fast-relink-commit",
@@ -1666,6 +1667,23 @@ dependencies = [
 [[package]]
 name = "bald-elf-replace-counters"
 version = "1.0.0"
+
+[[package]]
+name = "bald-elf-replace-elf"
+version = "19.1.0"
+dependencies = [
+ "bald-binary-read",
+ "bald-elf-abi",
+ "bald-elf-crel",
+ "bald-elf-hash",
+ "bald-elf-types",
+ "bald-elf64-view",
+ "bald-input-types",
+ "bald-par",
+ "bald-rayon",
+ "bald-reloc-records",
+ "memchr",
+]
 
 [[package]]
 name = "bald-elf-replace-spaced"
@@ -1728,7 +1746,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf64-view"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-abi",
@@ -1976,7 +1994,7 @@ dependencies = [
 
 [[package]]
 name = "bald-gnu-property-metadata"
-version = "24.0.0"
+version = "25.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -2125,7 +2143,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-format"
-version = "19.0.0"
+version = "20.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-cache-output-identity",
@@ -2152,7 +2170,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-io"
-version = "18.0.0"
+version = "19.0.0"
 dependencies = [
  "bald-cache-metadata-types",
  "bald-cache-output-identity",
@@ -2907,7 +2925,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-window-proof"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-types",
@@ -2917,7 +2935,7 @@ dependencies = [
 
 [[package]]
 name = "bald-iplt-table"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-got-key",
  "bald-id",
@@ -3036,7 +3054,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-layout-bin-attrs"
-version = "17.0.0"
+version = "18.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3137,7 +3155,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-records"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-address-domains",
  "bald-elf-abi",
@@ -3218,7 +3236,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-section-init"
-version = "18.0.0"
+version = "19.0.0"
 dependencies = [
  "bald-address-domains",
  "bald-arithmetic",
@@ -3797,10 +3815,11 @@ dependencies = [
 
 [[package]]
 name = "bald-output-digest"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "bald-par",
  "bald-rayon",
+ "bald-sha256",
  "bald-x86-features",
  "bytemuck",
 ]
@@ -4346,7 +4365,7 @@ version = "2.2.0"
 
 [[package]]
 name = "bald-plt-unwind-types"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-layout-merge-types",
 ]
@@ -5337,7 +5356,7 @@ dependencies = [
 
 [[package]]
 name = "bald-tlsdesc-types"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-layout-merge-types",
 ]
