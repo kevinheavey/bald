@@ -239,3 +239,25 @@ fn orphans_of_a_twice_described_name_stay_together() {
         assert_eq!(sizes[0], ["00000c", "000004"]);
     }
 }
+
+/// An `INSERT` script may describe an output with the name of mergeable
+/// inputs it does not list. GNU ld places them there as orphans; Bald merged
+/// them for the built-in layout, found no room and stopped with an internal error.
+#[test]
+fn gnu_mergeable_orphans_join_an_inserted_description() {
+    let Some(t) = AsmLinks::ready(&["clang", "readelf"], true) else { return };
+    let object = t.obj(
+        "a",
+        ".globl _start\n.text\n_start: ret\n.section .strs,\"aMS\",@progbits,1\n.asciz \"abc\"\n.asciz \"abc\"\n\
+         .section .foo,\"aw\"\n.quad 1\n.section .note.GNU-stack,\"\",@progbits\n",
+    );
+    t.write("t.ld", "SECTIONS { .strs : { *(.foo) } } INSERT AFTER .text;");
+    let [[reference, bald], _] = t.pairs();
+    let size = |linker: &std::path::Path| {
+        t.link_ok(linker, &["-T", "t.ld", &object]);
+        let sections = t.readelf("-SW");
+        let row = sections.lines().find_map(|line| line.split_once("] .strs ")).expect("the inserted description").1;
+        row.split_whitespace().nth(3).unwrap().to_owned()
+    };
+    assert_eq!(size(&bald), size(&reference));
+}
