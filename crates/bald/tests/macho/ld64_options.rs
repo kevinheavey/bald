@@ -250,6 +250,23 @@ fn carried_over_debug_map_objects_take_the_prefix_and_subtype() {
     }
 }
 
+/// So it does in a `-r` output for the objects this link names. The entries
+/// an input's own debug map brings along are copied as they are, as in ld64.
+#[test]
+fn relocatable_debug_map_objects_take_the_prefix() {
+    let Some(t) = Md::with_tools() else { return };
+    let object = t.cc_with("main.c", MAIN, &["-g"]);
+    let prefix = format!("{}{}", t.dir.path().display(), std::path::MAIN_SEPARATOR);
+    let whole = t.link_to_ok("whole.o", &[&object], &["-r"]);
+    let full = format!("{prefix}main.o");
+    for (name, input, expected) in [("direct.o", &object, "main.o"), ("again.o", &whole, full.as_str())] {
+        let partial = t.link_to_ok(name, &[input], &["-r", "-oso_prefix", &prefix]);
+        let symbols = symbol_table(&std::fs::read(&partial).unwrap());
+        let oso: Vec<_> = symbols.iter().filter(|symbol| symbol.n_type == 0x66).map(|symbol| &symbol.name).collect();
+        assert_eq!(oso, [expected], "{name}");
+    }
+}
+
 /// `-add_empty_section` creates the section with nothing in it.
 #[test]
 fn empty_section_is_created() {

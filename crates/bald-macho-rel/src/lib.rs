@@ -104,6 +104,7 @@ pub fn build_reusing(
     discard_locals: bool,
     keep_private_externs: bool,
     common_options: (bool, u8),
+    oso_prefix: Option<&str>,
     reuse: Option<&bald_relink_reuse::Session>,
 ) -> Result<Vec<u8>> {
     validate_id_capacities(objects)?;
@@ -127,6 +128,7 @@ pub fn build_reusing(
         carve_record: live.record,
         discard_locals,
         keep_private_externs,
+        oso_prefix,
     })?;
     bald_macho_rel_rewrite::rewrite(
         objects,

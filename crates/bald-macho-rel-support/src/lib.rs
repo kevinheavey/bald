@@ -103,13 +103,14 @@ fn stab<const N_DESC: u16>(n_type: u8, n_strx: u32, n_sect: u8, n_value: u64) ->
 /// moved to the new addresses (`translate` maps an input address of object
 /// `oi`), as the final link does: a map to that input would confuse equal
 /// names of static functions. They go first in the table, where ld64 puts
-/// them, since stabs count as local symbols.
+/// them, since stabs count as local symbols. `oso_prefix` is `-oso_prefix`.
 pub fn append_debug_map(
     objects: &[MachoObject],
     strtab: &mut Strtab,
     syms: &mut Vec<Nlist64>,
     located: impl Fn(usize, usize, &Nlist64) -> Option<(u8, u64)>,
     translate: impl Fn(usize, u64) -> Option<(u8, u64)>,
+    oso_prefix: Option<&str>,
 ) -> Result<()> {
     let mut oso_paths = bald_macho_debug::OsoPathResolver::default();
     for (oi, obj) in objects.iter().enumerate() {
@@ -138,8 +139,9 @@ pub fn append_debug_map(
         // N_OSO names the object to read DWARF from. Its value is a timestamp
         // ld64 uses to detect a stale object; 0 disables that check, which is
         // what keeps the output reproducible.
-        let oso =
+        let mut oso =
             oso_paths.resolve_object(obj).with_context(|| format!("cannot resolve debug object path {}", obj.name))?;
+        bald_macho_debug::strip_oso_prefix(&mut oso, oso_prefix);
         syms.push(stab::<1>(N_OSO, strtab.intern(&oso)?, obj.cpusubtype as u8, oso_paths.timestamp(&obj.name, obj)?));
 
         // One entry per defined symbol, mapping it to where it landed. A

@@ -102,6 +102,7 @@ fn merges_real_arm_scattered_pairs_and_branches() {
             false,
             (false, 15),
             None,
+            None,
         )
     })
     .unwrap();
@@ -160,6 +161,7 @@ fn merges_local_mov_pair_and_scattered_pointer_addends() {
             false,
             (false, 15),
             None,
+            None,
         )
     })
     .unwrap();
@@ -199,6 +201,7 @@ fn scattered_difference_with_plain_pair_rebases_implicit_zero() {
             false,
             (false, 15),
             None,
+            None,
         )
     })
     .unwrap();
@@ -237,6 +240,7 @@ fn keeps_external_movt_addend_in_instruction_and_pair() {
             false,
             false,
             (false, 15),
+            None,
             None,
         )
     })
