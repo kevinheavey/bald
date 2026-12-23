@@ -4,7 +4,7 @@ use rustc_hash::FxHashSet;
 use bald_input_types::DsoId;
 use bald_layout_types::DynStringOffset;
 
-use crate::base::append_string as append;
+use crate::base::{append_each, append_string as append};
 
 #[derive(Clone, Copy)]
 pub struct LoaderStrings<'a> {
@@ -100,8 +100,8 @@ pub fn append_loader_strings(
     let runpath = strings.rpath.map(|paths| append(dynstr, &bald_input_file_name::restore(paths.as_bytes())));
     let audit = strings.audit.map(|text| append(dynstr, text.as_bytes()));
     let depaudit = depaudit.map(|text| append(dynstr, text));
-    let filters = strings.filter.iter().map(|text| append(dynstr, text.as_bytes())).collect();
-    let auxiliaries = strings.auxiliary.iter().map(|text| append(dynstr, text.as_bytes())).collect();
+    let filters = append_each(dynstr, strings.filter);
+    let auxiliaries = append_each(dynstr, strings.auxiliary);
     Ok(LoaderMetadata { needed, soname, runpath, audit, depaudit, filters, auxiliaries })
 }
 /// A hidden, named dynamic symbol supplies the load bias to relocation

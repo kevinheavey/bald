@@ -72,7 +72,7 @@ fn visit_missing<'a>(
     required: impl DoubleEndedIterator<Item = &'a str>,
     mut defined: impl FnMut(&str) -> bool,
     keep_output: bool,
-    mut report: impl FnMut(&'a str),
+    report: &mut impl FnMut(&'a str),
 ) -> bool {
     let mut accepted = true;
     for name in required.rev() {
@@ -120,7 +120,7 @@ pub fn check(
                 && satisfied(def, || dynamic_provider(name.as_bytes()))
         },
         keep,
-        |name| {
+        &mut |name| {
             if keep {
                 diagnostics.recovered_error(format_args!("required symbol `{name}' not defined"));
             } else {
@@ -133,6 +133,3 @@ pub fn check(
     );
     if accepted { Ok(()) } else { Err(errors) }
 }
-
-#[cfg(kani)]
-mod proof;

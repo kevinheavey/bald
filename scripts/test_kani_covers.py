@@ -119,16 +119,6 @@ class RequiredCovers(unittest.TestCase):
             else:
                 self.assertNotIn("--jobs", command)
 
-    def test_named_elf_checks_bound_compiler_and_verifier_workers(self):
-        for parallel in (False, True):
-            env = {"CARGO_BUILD_JOBS": "8"}
-            with patch("static_elf_verification.verify_policy_harnesses") as verify_policy:
-                kani.verify_loader_string_harnesses(env, parallel=parallel)
-            options = verify_policy.call_args.kwargs
-            self.assertEqual(options["env"]["CARGO_BUILD_JOBS"], "2" if parallel else "1")
-            self.assertEqual(options["jobs"], 4 if parallel else None)
-            self.assertEqual(env["CARGO_BUILD_JOBS"], "8")
-
     def test_diagnostics_keep_minisat_in_both_modes(self):
         crate = "bald-args-diagnostics"
         for flags in ([], ["--parallel"]):

@@ -304,11 +304,7 @@ For example, suppose `both.so` exports `a` and `b`, and `entry.o` needs
 neither. Under `--as-needed` GNU drops the library. With
 `--require-defined=a --require-defined=b`, GNU reports first `b`, then `a`.
 Kani selected these two different missing names at commit `ecbca49080`.
-Bald's dependency checker reported only `a`. Replay the failing assertion with
-
-```sh
-cargo kani --lib -p bald-dso-selection-policy --harness gnu_required_symbol_occurrences -Z concrete-playback --concrete-playback print
-```
+Bald's dependency checker reported only `a`.
 
 Native testing found a separate publication error. Adding `--noinhibit-exec`
 made GNU report the missing names and write the output. Bald still returned a
@@ -317,11 +313,11 @@ independent of ordinary reference severity and warning promotion. GNU `-w`
 silences them and permits output. An object relocation against a required
 name still has its own ordinary unresolved-symbol policy.
 
-The Kani harness checks zero to three occurrences over two names, including
-duplicates, regular definitions, absent or weakly undefined names, and two
-candidate DSOs with independent export and retention choices. It checks the
-exact sequence of diagnostics and the decision to continue with or without
-forced output. It starts with the requirement list and symbol/provider facts.
+[RequiredNames](../verification/aeneas/RequiredNames.lean) has since replaced
+that proof. For any list of names, including duplicates, it gives the exact
+sequence of diagnostics and the decision to continue with or without forced
+output. It also says which definitions satisfy a requirement. It starts with
+the requirement list and symbol/provider facts.
 Real links check parsing, archive extraction, DSO retention, actual diagnostics
 and publication. A different fatal error may stop the link before final DSO
 selection. The proof makes no claim about the remaining diagnostics on that

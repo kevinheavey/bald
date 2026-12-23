@@ -115,7 +115,7 @@ pub(super) fn build(
     } else {
         build_small(&mut symbols, resolution, participating, order)?;
         if policy.scripted && policy.shared && !policy.lld {
-            bald_layout_dyn_strings::suffixes::compact_symbol_names(&mut symbols.dynstr, &mut symbols.name_offsets);
+            bald_layout_dyn_gnu_order::suffixes::compact_symbol_names(&mut symbols.dynstr, &mut symbols.name_offsets);
         }
     }
     insert_participating(&mut symbols, resolution, participating, undefined_imports.len(), policy.hash_style);

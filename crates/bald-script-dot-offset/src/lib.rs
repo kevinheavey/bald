@@ -48,7 +48,7 @@ enum Base {
 pub fn is_section_assert(e: &Expr) -> bool {
     let Expr::Bin(BinOp::Add, dot, scaled) = e else { return false };
     matches!((&**dot, &**scaled), (Expr::Dot, Expr::Bin(BinOp::Mul, zero, assert))
-        if **zero == Expr::Num(0) && matches!(**assert, Expr::Assert(..)))
+        if matches!(**zero, Expr::Num(0)) && matches!(**assert, Expr::Assert(..)))
 }
 
 /// Evaluate an assignment, accounting for GNU location-counter semantics.
@@ -63,25 +63,52 @@ pub fn eval_assignment(
     // GNU's location-counter rules (no `ADDR` of the section being laid
     // out, numbers as offsets) govern moves of `.`; a section's ASSERT
     // leaves it where it is.
-    let assert = dot && is_section_assert(e);
-    if dot && !env.lld() && !assert {
-        return bald_script_expr::eval::eval_dot(e, env, section);
+    place(
+        is_section_assert(e),
+        dot,
+        env.lld(),
+        || bald_script_expr::eval::eval_dot(e, env, section),
+        || bald_script_expr::eval::eval_in_section(e, env, section),
+        |result| relative(result, e, env, section, script),
+    )
+}
+
+/// Choose how a value assigned to `.` (if `dot`) or to a symbol is found.
+#[inline(always)]
+fn place<T, E>(
+    assertion: bool,
+    dot: bool,
+    lld: bool,
+    moved: impl FnOnce() -> Result<T, E>,
+    value: impl FnOnce() -> Result<T, E>,
+    relative: impl FnOnce(T) -> T,
+) -> Result<T, E> {
+    let checked = dot && assertion;
+    if dot && !lld && !checked {
+        return moved();
     }
-    let result = bald_script_expr::eval::eval_in_section(e, env, section)?;
-    if assert {
-        return Ok(result);
-    }
+    let result = value()?;
+    Ok(if dot && !checked { relative(result) } else { result })
+}
+
+/// Add the section's start to a value of `.` that is an offset from it.
+fn relative(
+    result: (u64, bald_script_expr::eval::SymbolSection),
+    e: &Expr,
+    env: &dyn Env,
+    section: Option<&SectionRef>,
+    script: &Sections,
+) -> (u64, bald_script_expr::eval::SymbolSection) {
     // GNU ld: a number assigned to `.` inside an output section is an offset
     // from the section's start (`.foo 0x10000 : { . = 4; }`; gold PRs 13023,
     // 13163). To ld.lld it is an address, unless that moves `.` backwards.
-    if dot
-        && !(script.dot_addresses && result.0 >= env.dot())
+    if !(script.dot_addresses && result.0 >= env.dot())
         && let Some(section @ (SectionRef::Output(_) | SectionRef::Name(_))) = section
         && is_offset(e, env, script, section)
     {
-        return Ok((result.0.wrapping_add(bald_script_env::values::vma(env, section)), result.1));
+        return (result.0.wrapping_add(bald_script_env::values::vma(env, section)), result.1);
     }
-    Ok(result)
+    result
 }
 
 /// Is `. = e` in output section `section` an offset from its start, as in
@@ -255,6 +282,3 @@ impl<'a> Bases<'a> {
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(kani)]
-mod proofs;

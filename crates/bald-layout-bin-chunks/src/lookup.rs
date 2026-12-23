@@ -10,6 +10,13 @@ fn rank_key(rank: ContribRank, sh_type: u32, flags: u64, lld: bool) -> u64 {
         if lld { u8::from(sh_type == SHT_NOTE) } else { bald_layout_section_init::compatibility(flags, sh_type) };
     rank.spec().map_or(0, |spec| u64::from(spec.get()) + 1) | (u64::from(class) << 32)
 }
+
+/// Names from one table are often the same slice, which needs no comparison.
+#[inline(always)]
+fn same_name(a: &[u8], b: &[u8]) -> bool {
+    std::ptr::eq(a, b) || a == b
+}
+
 const HASHED_NAME_LOOKUP_THRESHOLD: usize = 32;
 #[derive(Default)]
 pub struct ChunkLookup<'link> {
@@ -59,8 +66,20 @@ impl<'link> ChunkLookup<'link> {
         if let Some(hashed) = &self.hashed {
             return hashed.get(&(name, rank_key(rank, sh_type, flags, self.lld))).copied();
         }
-        chunks.as_slice().iter().position(|chunk| {
-            (std::ptr::eq(chunk.name, name) || chunk.name == name)
+        self.first_match(chunks.as_slice(), name, sh_type, rank, flags)
+    }
+
+    #[inline(always)]
+    fn first_match(
+        &self,
+        chunks: &[Chunk<'link>],
+        name: &[u8],
+        sh_type: u32,
+        rank: ContribRank,
+        flags: u64,
+    ) -> Option<usize> {
+        chunks.iter().position(|chunk| {
+            same_name(chunk.name, name)
                 && chunk.rank == rank
                 && if self.lld {
                     (chunk.sh_type == SHT_NOTE) == (sh_type == SHT_NOTE)
