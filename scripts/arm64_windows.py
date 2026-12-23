@@ -126,7 +126,10 @@ def running(prefix, arm64=True):
         env["PATH"] = f"{wine()}{os.pathsep}{env['PATH']}"
         env["BALD_QEMU_AARCH64"] = QEMU
     quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    Path(prefix).mkdir()
     try:
+        # On its own the server stops when no program has run for a while, and one that starts just then fails.
+        subprocess.run(["wineserver", "-p"], env=env, check=True, timeout=60, **quiet)
         subprocess.run(["wineboot", "-i"], env=env, check=True, timeout=300, **quiet)
         yield env
     finally:
