@@ -927,6 +927,53 @@ Port the theorems about unwinding, exceptions and class descriptors: `RuntimeRan
 `TlsStartup.Image` are left in `RuntimeRange*`, `RuntimeHandler*`, `TlsRtti`, `TlsActions` and `TlsLanguageProofs`, where the
 older audit and its other proofs still import them. Stream 108 can delete them with the profiles.
 
+For deleting them, this is what replaces each. The old names are in `LinkReference.Dynamic`, the new ones in
+`SystemLink.Unwinding`, except for those of `Sight` in `SystemLink`.
+
+| Old theorem | New theorem |
+| --- | --- |
+| `RuntimeCompare.Unwind.matched` | `matched` |
+| `RuntimeCompare.Unwind.covered` | `covered` |
+| `RuntimeCompare.Unwind.loadedInitial` | `FrameAt.loadedInitial`, `FrameAt.initialized` |
+| `RuntimeCompare.Unwind.rulesAt` | `rulesAt`, `Unwound.body` |
+| `RuntimeCompare.Unwind.retainedHelper` | `retainedHelper` |
+| `RuntimeCompare.Unwind.handlerFor` | `covered`, `Described.At.loadedHandler` |
+| `RuntimeCompare.Unwind.compared` | `compared` |
+| `RuntimeCompare.Unwind.atPC` | `atPC` |
+| `RuntimeCompare.Unwind.sameConversion` | `sameConversion` |
+| `RuntimeCompare.Unwind.Search.placement` | `placement` |
+| `RuntimeCompare.Unwind.Search.loaded` | `sameHandler` |
+| `RuntimeCompare.Unwind.RustPersonality.loaded` | `samePanic` |
+| `RuntimeCompare.Unwind.record` | `Sight.Still.part` |
+| `RuntimeCompare.Unwind.common` | `FrameAt.common` |
+| `RuntimeCompare.Unwind.loadedProgram` | `FrameAt.loadedProgram` |
+| `RuntimeCompare.Unwind.handlers` | `Described.At.loadedHandler` |
+| `RuntimeCompare.Unwind.lookup` | `FrameAt.lookup` |
+| `RuntimeCompare.Unwind.loadedHeader` | `Indexed.loadedHeader` |
+| `RuntimeCompare.Unwind.loadedRow` | `Indexed.loadedRow` |
+| `RuntimeCompare.Unwind.loadedTable` | `KnownAt.loadedTable` |
+| `RuntimeCompare.Unwind.attachedData` | `controls` |
+| `RuntimeCompare.Unwind.loadedType` | `KnownAt.loadedType` |
+| `RuntimeCompare.Unwind.personalityValue` | `RoutineAt.loaded` |
+| `RuntimeCompare.Unwind.loadedHandler` | `Described.At.loadedHandler` |
+| `RuntimeCompare.Unwind.loadedClass` | `ClassAt.loadedClass`, `loadedClasses` |
+| `RuntimeCompare.Unwind.sameClasses` | `sameClasses` |
+| `TlsStartup.rebased` | `Sight.Points.loaded` |
+| `TlsStartup.loaded` | `loadedClasses` |
+| `TlsStartup.handlerPath` | `handlerPath` |
+| `TlsStartup.virtualHandler` | `virtualHandler` |
+| `TlsStartup.catchObject` | `catchObject` |
+| `TlsStartup.controls` | `controls` |
+| `TlsStartup.picked` | `picked` |
+| `TlsStartup.pickedImport` | `pickedImport` |
+| `TlsStartup.pickedClass` | `pickedClass` |
+| `TlsStartup.panicPad` | `panicPad` |
+| `TlsStartup.reached` | `FrameAt.lookup`, `FrameAt.common`, `RoutineAt.loaded` |
+| `TlsStartup.dispatch` | `RoutineAt.loaded` |
+| `TlsStartup.staticDispatch` | `Unwound.staticRoutine` |
+| `TlsStartup.exceptionTable` | `Described.At.loadedHandler`, `FrameAt.loadedProgram` |
+| `TlsStartup.handler` | `KnownAt.loadedType`, `Installed.class_` |
+
 ### Stream 112: input selection proofs
 
 Port the theorems about selecting inputs, collection and archives. Many use no profile, and need the
