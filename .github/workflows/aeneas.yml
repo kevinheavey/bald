@@ -7,6 +7,7 @@ on:
       - '.github/workflows/aeneas.yml'
       - '.github/actions/aeneas/**'
       - 'scripts/*aeneas*'
+      - 'scripts/*renumber*'
       - 'scripts/compile-lean.py'
       - 'verification/**'
       - 'crates/**'
@@ -71,6 +72,9 @@ jobs:
           export PATH="$PWD/charon/bin:$PATH"
           export LD_LIBRARY_PATH="$(rustc --print sysroot)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           tests/lean_control/check.sh
+      - name: Test the renumbering of control proofs
+        if: matrix.suite == 'control'
+        run: python3 scripts/test_renumber_control.py
       - name: Check Bald against fresh Aeneas translations
         env:
           SUITE: ${{ matrix.suite }}

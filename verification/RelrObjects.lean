@@ -59,6 +59,23 @@ def stringAt (b : ByteArray) (start stop : Nat) : Check (List Nat) := do
   let some endPos := terminator b start (stop-start) | throw "unterminated symbol name"
   return (List.range (endPos-start)).map fun j => bytes b (start+j)
 
+private def gather (b : ByteArray) (start : Nat) : Nat → List Nat → List Nat
+  | 0, out => out
+  | n+1, out => gather b start n (bytes b (start+n) :: out)
+private theorem gathered (b : ByteArray) (start n : Nat) (out : List Nat) :
+    gather b start n out = (List.range n).map (fun j => bytes b (start+j)) ++ out := by
+  induction n generalizing out with
+  | zero => rfl
+  | succ n ih => simp [gather,ih,List.range_succ]
+/-- Reads a name in one pass from its end, without a list of positions. -/
+def stringDirect (b : ByteArray) (start stop : Nat) : Check (List Nat) := do
+  guardOk (stop ≤ b.size) "string table outside file"
+  let some endPos := terminator b start (stop-start) | throw "unterminated symbol name"
+  return gather b start (endPos-start) []
+@[csimp] theorem stringAt_direct : stringAt = stringDirect := by
+  funext b start stop
+  simp [stringAt,stringDirect,gathered]
+
 def nameAt (b : ByteArray) (strings : Section) (i : Nat) : Check (List Nat) :=
   stringAt b (strings.start + i) (strings.start + strings.size)
 

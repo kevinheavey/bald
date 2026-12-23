@@ -35,4 +35,10 @@ def PageLast : Option (List Nat) :=
   | .ok r => some (r.val.map fun h => h.val[0]!.val)
   | _ => none
 
+/-- The first bytes of the hashes of all pages, cut between the first two. -/
+def PagesAll : Option (List Nat) :=
+  match (page_hashes (.mk (fun _ => .at 1 .whole .whole) id fun _ => .alone) (zeros 4100#usize)).match with
+  | .ok r => some (r.val.map fun h => h.val[0]!.val)
+  | _ => none
+
 end MachoSealCases

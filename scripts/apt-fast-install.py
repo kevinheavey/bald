@@ -51,6 +51,7 @@ TAR_EXCLUDES = [
     "--exclude=./usr/share/locale/*",
     "--exclude=./usr/share/info/*",
     "--exclude=./usr/lib/llvm-22/lib/libLLVM*.a",
+    "--exclude=./usr/lib/llvm-23/lib/libLLVM*.a",
 ]
 
 DPKG_EXCLUDES = [
@@ -59,6 +60,7 @@ DPKG_EXCLUDES = [
     "--path-exclude=/usr/share/locale/*",
     "--path-exclude=/usr/share/info/*",
     "--path-exclude=/usr/lib/llvm-22/lib/libLLVM*.a",
+    "--path-exclude=/usr/lib/llvm-23/lib/libLLVM*.a",
 ]
 
 
@@ -67,7 +69,7 @@ def is_excluded_rel(rel: str) -> bool:
         ("usr/share/doc/", "usr/share/man/", "usr/share/locale/", "usr/share/info/")
     ):
         return True
-    return fnmatch.fnmatch(rel, "usr/lib/llvm-22/lib/libLLVM*.a")
+    return fnmatch.fnmatch(rel, "usr/lib/llvm-2[23]/lib/libLLVM*.a")
 
 
 def parse_rel_clauses(val: str) -> list[tuple[str, str, str]]:

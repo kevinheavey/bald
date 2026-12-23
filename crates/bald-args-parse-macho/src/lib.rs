@@ -127,6 +127,9 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
         s if s.len() == 3 && s.starts_with("-O") && s.as_bytes()[2].is_ascii_digit() => {
             state.macho.optimize = s.as_bytes()[2] - b'0';
         }
+        // clang 21 passes its own level on (`-Os`, `-Oz`, `-Ofast`, `-Og`).
+        // Apple's ld takes any spelling, and every one but `-O0` deduplicates.
+        s if s.starts_with("-O") && s != "-ObjC" && state.macho.uses_macho_options() => state.macho.optimize = 1,
         // The library resolver already searches all file types per directory.
         "-search_paths_first" => state.macho.search_dylibs_first = false,
         // Room reserved after the load commands, so install_name_tool can

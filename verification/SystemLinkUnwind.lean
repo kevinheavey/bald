@@ -51,7 +51,7 @@ theorem search_spec {rows : Array Row} (order : sorted rows = true) {pc fuel lo 
           · exact high j h b
           · exact Nat.lt_of_lt_of_le (by omega) (sorted_le order a b)
 
-private theorem search_lt {rows : Array Row} (q : Nat) : ∀ fuel lo hi, hi ≤ rows.size → lo < rows.size →
+theorem search_lt {rows : Array Row} (q : Nat) : ∀ fuel lo hi, hi ≤ rows.size → lo < rows.size →
     search rows q fuel lo hi < rows.size := by
   intro fuel
   induction fuel with

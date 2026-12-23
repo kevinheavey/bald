@@ -15,4 +15,10 @@ def BlockPadding := section_
 
 def BlockPage := section_ (Array.make 2#usize [(0x2008#u64,10#u16),(0x3010#u64,3#u16)]).to_slice
 
+/-- Two sites on two pages, the later one first. -/
+def BlockSort : Option (List Nat) :=
+  match (build_reloc .alone (Array.make 2#usize [(0x3008#u64,3#u16),(0x2010#u64,10#u16)]).to_slice).match with
+  | .ok (.Ok out) => some (out.val.map (·.val))
+  | _ => none
+
 end BaseBlockCases

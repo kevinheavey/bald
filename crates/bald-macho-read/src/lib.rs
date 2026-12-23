@@ -81,18 +81,31 @@ pub fn command_iter<'a>(
 /// The minimum OS version an object's version command names for
 /// `platform`, read from its load commands alone.
 pub fn minimum_os(data: &[u8], platform: u32) -> Option<u32> {
+    os_versions(data)?.find_map(|(found, minimum)| (found == platform).then_some(minimum))
+}
+
+/// Every platform `data` names, with its oldest system.
+pub fn os_versions(data: &[u8]) -> Option<impl Iterator<Item = (u32, u32)> + '_> {
     let header = read_header(data).ok()?;
-    command_iter(data, &header).ok()?.find_map(|(_, command, bytes)| {
-        let found = match command.cmd {
-            bald_macho_types::LC_BUILD_VERSION => read_at::<u32>(bytes, 8, "platform").ok()?,
-            0x24 => 1,
-            0x25 => 2,
-            0x2f => 3,
-            0x30 => 4,
+    Some(command_iter(data, &header).ok()?.filter_map(|(_, command, bytes)| {
+        let (platform, at) = match command.cmd {
+            bald_macho_types::LC_BUILD_VERSION => (read_at::<u32>(bytes, 8, "platform").ok()?, 12),
+            // LC_VERSION_MIN_*, one for each platform.
+            0x24 => (1, 8),
+            0x25 => (2, 8),
+            0x2f => (3, 8),
+            0x30 => (4, 8),
             _ => return None,
         };
-        let at = if command.cmd == bald_macho_types::LC_BUILD_VERSION { 12 } else { 8 };
-        (found == platform).then(|| read_at::<u32>(bytes, at, "minimum version").ok()).flatten()
+        Some((platform, read_at::<u32>(bytes, at, "minimum version").ok()?))
+    }))
+}
+
+/// Whether `object` needs a newer system than an image that targets
+/// `targets`, which a full link warns about.
+pub fn needs_newer_os(object: &[u8], targets: &[(u32, u32)]) -> bool {
+    os_versions(object).is_some_and(|mut versions| {
+        versions.any(|(platform, minimum)| targets.iter().any(|target| target.0 == platform && minimum > target.1))
     })
 }
 

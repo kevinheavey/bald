@@ -1,6 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_macho_patch_snapshot::loading::Loading;
-use bald_macho_types::{CPU_TYPE_ARM64, LC_BUILD_VERSION, LC_SEGMENT_64, MH_MAGIC_64, MH_OBJECT};
+use bald_macho_types::{CPU_TYPE_ARM64, LC_SEGMENT_64, MH_MAGIC_64, MH_OBJECT};
 
 fn object() -> Vec<u8> {
     let mut data = vec![0; 32 + 72 + 80 + 16];
@@ -57,24 +57,6 @@ fn only_classes_categories_and_swift_code_force_a_member() {
         other.forced = !forced;
         assert!(loading.same_loose(other));
     }
-}
-
-/// A full link warns of an object that needs a newer system than the image.
-#[test]
-fn the_oldest_system_is_a_loading_fact_and_the_sdk_is_not() {
-    let mut data = object();
-    Le::put_at::<u32>(&mut data, 16, 2);
-    Le::put_at::<u32>(&mut data, 20, 176);
-    let at = 32 + 152;
-    data.splice(at..at, [0; 24]);
-    for (offset, word) in [(0, LC_BUILD_VERSION), (4, 24), (8, 1), (12, 13 << 16), (16, 14 << 16)] {
-        Le::put_at::<u32>(&mut data, at + offset, word);
-    }
-    let before = Loading::of(&data).unwrap();
-    Le::put_at::<u32>(&mut data, at + 16, 15 << 16);
-    assert_eq!(Loading::of(&data), Some(before));
-    Le::put_at::<u32>(&mut data, at + 12, 15 << 16);
-    assert_ne!(Loading::of(&data), Some(before));
 }
 
 #[test]

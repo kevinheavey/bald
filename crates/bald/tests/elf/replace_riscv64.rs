@@ -368,6 +368,31 @@ fn riscv64_data_that_grows_moves_with_the_code_that_reads_it() {
     assert_eq!(RV.relink(&t, false, &["-static", "-Wl,--eh-frame-hdr"], &inputs), (Some(0), "110 101\n".to_owned()));
 }
 
+/// Assembly may run on from one section into the next: neither an edit nor
+/// the room an incremental layout leaves for edits may part them.
+#[test]
+fn riscv64_code_that_runs_on_stays_next_to_what_it_runs_into() {
+    skip_unless!(RV.cross());
+    let split = |head: usize, tail: usize| {
+        format!(
+            ".section .text.g,\"ax\"\n.globl g\ng: li a0, 1\n{}.section .text.rest,\"ax\"\n{}ret\n",
+            "addi a0, a0, 1\n".repeat(head),
+            "addi a0, a0, 9\n".repeat(tail),
+        )
+    };
+    let main = "#include <stdio.h>\nint g(void);\nint main(void) { printf(\"%d\\n\", g()); return 0; }\n";
+    for (lld, flags) in [(false, &[][..]), (true, &[]), (true, &["-Wl,--no-eh-frame-hdr"])] {
+        let t = TestDir::new();
+        let inputs = [RV.compile(&t, "main.c", main, &["-O1"]), t.path("g.o")];
+        for (head, tail) in [(1, 1), (40, 1), (1, 40)] {
+            RV.compile(&t, "g.s", &split(head, tail), &[]);
+            RV.link(&t, lld, "out", flags, &inputs);
+            let sum = 1 + head + 9 * tail;
+            assert_eq!(RV.run(&t, "out"), (Some(0), format!("{sum}\n")), "lld: {lld}, {flags:?}");
+        }
+    }
+}
+
 /// Exceptions unwind through re-placed code: its new frame descriptions
 /// (whose ranges and advances RISC-V gives as pairs of labels), its landing
 /// pads and its tables, which a static image's start-up code also

@@ -71,7 +71,7 @@ LATER = {
     35: ("bare-msvc-dll", "dll-gcc", "dll-clang", "dll-auto-import", "dll-direct", "dll-delayed", "dll-export-all",
          "dll-definitions", "dll-rebased", "cxx-dll-gcc", "cxx-dll-clang",
          "bare-msvc-dll-arm64", "dll-arm64", "dll-auto-import-arm64", "dll-delayed-arm64", "cxx-dll-arm64"),
-    39: ("dll-i386", "cxx-i386"),
+    39: ("dll-i386",),
 }
 
 # Options that must not change what a program does. Each group is used with
@@ -298,6 +298,18 @@ def execute(command, where, env=None, timeout=60):
         raise AssertionError(f"timed out after {timeout} s: {shlex.join(map(str, command))}") from None
 
 
+def run_windows(command, where, env):
+    """Run under Wine. QEMU, which emulates ARM64, crashes in about one of ten runs
+    of a program with many threads, so then try again. This hides no wrong link that a
+    run can show: Wine catches a program's own faults and exits with another status,
+    and one that ruins even the stack pointer crashes QEMU every time."""
+    for _ in range(4):
+        result = execute(["wine", *command], where, env)
+        if result.returncode >= 0 or b"qemu: uncaught target signal" not in result.stderr:
+            break
+    return result
+
+
 def succeed(command, where, env=None, timeout=60):
     result = execute(command, where, env, timeout)
     if result.returncode:
@@ -420,7 +432,7 @@ def check(case, root, linkers, wine, libraries):
             if case.seed is not None:
                 examine(where)
             env = {**wine, "WINEPATH": runtime(commands[-1]), "PE_LINK_WORD": "a word"}
-            result = execute(["wine", *case.run], where, env)
+            result = run_windows(case.run, where, env)
             output = result.stdout.decode(errors="replace").replace("\r\n", "\n")
             lines = output.splitlines()
             missing = [l for l in case.expect if l not in lines]

@@ -315,7 +315,7 @@ fn materialize_owned<'link>(
         }
         let source = files[owner_index];
         let file_id = FileId::from_usize_unchecked(files.len());
-        if matches!(script.common_place_for(Some(source.origin.source(source.name))), Some(Place::Discard)) {
+        if matches!(script.common_home(source.origin.source(source.name)), Some(Place::Discard)) {
             return Err(bald_error::implementation::literal("discarded COMMON reached allocation"));
         }
         let mut symbols = vec![Sym::zeroed()];

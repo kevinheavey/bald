@@ -14,6 +14,12 @@ RevisionWhole	input-cache-check	src/lib.rs	&(!value).to_le_bytes());	&value.to_l
 RevisionDamaged	input-cache-check	src/lib.rs	to_le_bytes() == inverse	to_le_bytes() != inverse	none	some (some 5)	RevisionStamp	damaged_byte_is_rejected
 StampChurn	input-cache-format	src/recorded.rs	strict.get() == churn	strict.get() != churn	none	some 5	CommandStamp	stamp_belongs_to_recorded_command
 StampCommand	input-cache-format	src/recorded.rs	Some(hash) == strict	Some(hash) == strict || strict.is_some()	none	some 5	CommandStamp	stamp_belongs_to_recorded_command
+MarkBit	gc-state	src/lib.rs	word.fetch_or(bit,	word.fetch_or(bit << 1,	some true	some false	LiveMark	mark_wins
+BatchLengths	gc-closure	src/lib.rs	        std::mem::swap(&mut batch, &mut found);	        batch.clear();	some ([1, 36], [64])	some ([1, 0], [64])	Chase	owes_nothing
+EachLibrary	resolve-demand-state	src/lib.rs	par.iter(slots).map(|slots| (never	par.iter(&slots[1..]).map(|slots| (never	some (2, 2)	some (1, 1)	FocusLibraries	in_order
+OnPool	resolve-extract-speculate	src/lib.rs	Some(pool) => par.install_in(pool, work),	Some(_pool) => unreachable!(),	some 7	none	DrainPool	same_result
+BothFiles	resolve-dso-types	src/lib.rs	.reduce(|| 0, |a, b| a | b)	.reduce(|| 0, |a, b| a & b)	some 6	some 0	DefinedTypes	all_types
+CopyPieces	output-dyn-symbols	src/lib.rs	.zip(par.chunks(source, CHUNK))	.zip(par.chunks(source, CHUNK / (1 << 19)))	some [1, 2, 3]	none	DynSymbolsCopy	copied
 RaggedSparse	ragged-table	src/lib.rs	self.positions.sort_unstable();	let _ = count;	[(0, 0), (2, 0)]	[(2, 0), (0, 0)]	RaggedOrder	positions_in_order
 RaggedDense	ragged-table	src/lib.rs	marked.then_some((row, column))	marked.then_some((column, row))	[(0, 0), (0, 1), (2, 0), (2, 1)]	[(0, 0), (1, 0), (0, 2), (1, 2)]	RaggedOrder	positions_in_order
 INIT9	input-cache-io	src/read_candidate.rs	Ok(0) => return None	Ok(0) => return Some(data)	some none	some (some [7])	ExactRead	read_exact
@@ -26,6 +32,7 @@ OPT5.control	timing	src/lib.rs	code < 0x20 {	code < 0x1f {	some "\\u001f"	some "
 NameHigh	input-file-name	src/lib.rs	high * 16 + low	low * 16 + high	some [250]	some [175]	PathSpelling	every_name_returns
 NameLow	input-file-name	src/lib.rs	usize::from(byte & 15)	usize::from(byte >> 4)	some [175]	some [170]	PathSpelling	every_name_returns
 NameZero	input-file-name	src/lib.rs	bytes.first() != Some(&0)	bytes.first() != Some(&1)	some [0, 102, 102]	some [255]	PathSpelling	every_name_returns
+JoinBoth	join	src/lib.rs	    if !serial {	    assert!(serial); if !serial {	[some (1, 2), some (1, 2)]	[none, some (1, 2)]	PhaseJoin	same_results
 IndexKept	llvm-lto-types	src/index_only.rs	None => {}	None => self.0 = State::Index,	some (true, some [97])	some (true, none)	IndexList	last_list_wins
 IndexCleared	llvm-lto-types	src/index_only.rs	Some(_) => self.0 = State::Index,	Some(_) => {}	some (true, none)	some (true, some [97])	IndexList	last_list_wins
 FunctionVersion	input-facts	src/symbol_features.rs	name.contains(&b'@')	name.contains(&b'!')	some false	some true	StandaloneShape	standalone_exact
@@ -46,6 +53,11 @@ PcHalf	input-patch-relocs	src/width.rs	if big { value.swap_bytes() } else { valu
 PcWord	input-patch-relocs	src/width.rs	if big { value.swap_bytes() } else { value }).to_le_bytes()	if big { value } else { value }).to_le_bytes()	[some (some [5, 2, 3, 4, 0, 0, 0, 0]), some (some [1, 2, 3, 0, 0, 0, 0, 0])]	[some (some [5, 2, 3, 4, 0, 0, 0, 0]), some (some [0, 3, 2, 1, 0, 0, 0, 0])]	PcRebase	pc32_keeps_its_target
 PcWide	input-patch-relocs	src/width.rs	if big { value.to_be_bytes() }	if big { value.to_le_bytes() }	[some (some [2, 0, 0, 0, 0, 0, 0, 0]), some (some [255, 0, 0, 0, 0, 0, 0, 3])]	[some (some [2, 0, 0, 0, 0, 0, 0, 0]), some (some [3, 0, 0, 0, 0, 0, 0, 255])]	PcRebase	pc64_keeps_its_target
 PcEdge	input-patch-relocs	src/width.rs	i64::from(self.old_offset) - i64::from(self.new_offset)	i64::from(self.new_offset) - i64::from(self.old_offset)	[some none, some (some [255, 127, 0, 0, 0, 0, 0, 0])]	[some (some [254, 127, 0, 0, 0, 0, 0, 0]), some (some [255, 127, 0, 0, 0, 0, 0, 0])]	PcRebase	pc16_keeps_its_target
+MovedRoom	input-patch-relocs	src/lib.rs	? > section.size {	? >= section.size {	some (some (some ([(0, 4, 4), (8, 16, 8)], [])))	some none	MovedFields	plan_exact
+MovedRoute	input-patch-relocs	src/lib.rs	if !bald_elf_incr_route::equivalent(	if bald_elf_incr_route::equivalent(	some (some (some ([(8, 8, 4), (0, 4, 4)], [1])))	some none	MovedFields	plan_exact
+MovedOverlap	input-patch-relocs	src/lib.rs	u64::from(t.new_offset)	u64::from(t.old_offset)	some none	some (some (some ([(0, 0, 4), (8, 2, 4)], [])))	MovedFields	plan_exact
+MovedType	input-patch-relocs	src/lib.rs	R_X86_64_PC64 => PatchReloc::Pc(ScalarWidth::B8)	R_X86_64_PC64 => PatchReloc::Pc(ScalarWidth::B4)	some (some (some ([(4, 8, 8)], [])))	some (some (some ([(4, 8, 4)], [])))	MovedFields	x86_64_needs
+MovedUnknown	input-patch-relocs	src/lib.rs	section.arch.is_aarch64().then_some(None)	(!section.arch.is_aarch64()).then_some(None)	some none	some (some none)	MovedFields	plan_exact
 INIT16	output-build	src/lib.rs	*slot += 1;	*slot += 0;	some [4, 0, 1]	some [2, 0, 0]	JobSlots	scattered
 INIT16.empty	output-build	src/lib.rs	shndx: SectionId::from_usize_unchecked(shndx),	shndx: SectionId::from_usize_unchecked(shndx + 1),	some [1, 2]	some [2, 3]	JobSlots	staged
 INIT16.counts	output-build	src/lib.rs	totals[i] += counts[i];	totals[i] = counts[i];	some ([2, 0, 1], [1, 0, 1], [3, 0, 2])	some ([2, 0, 1], [1, 0, 1], [1, 0, 1])	JobCounts	counts_add

@@ -517,6 +517,10 @@ def freestanding(work):
     accept("relative-null", "bald", output, args)
 
 
+# What a host needs to start a thread.
+THREAD = ["--export=__wasm_init_tls", "--export=__wasm_call_ctors"]
+
+
 def threads(work):
     """Shared memory, which one thread fills, and a block of thread-locals for each."""
     c = lambda name, source, *flags, **kwargs: compile_(work, name, source, "-O1", "-ffreestanding", "-fno-inline", *ATOMIC, *flags, **kwargs)
@@ -528,11 +532,18 @@ def threads(work):
     link(work, "threads-all", [*shared, *objects, "--export-all", "--no-gc-sections"])
     link(work, "threads-apart", [*shared, *objects, "--no-merge-data-segments", "--no-stack-first"])
     link(work, "threads-small", [*shared, *objects, "--strip-all", "--compress-relocations", "--max-memory=1048576"])
-    link(work, "threads-outer", ["--no-entry", *OUTER, *objects, "--export=wide", "--export=__tls_base", "--export=__wasm_init_tls"])
+    link(work, "threads-outer", ["--no-entry", *OUTER, *objects, "--export=wide", "--export=__tls_base", *THREAD])
     link(work, "threads-no-locals", [*shared, c("calls", CALLS), c("helpers", HELPERS), "--export=__tls_size"])
     link(work, "threads-empty", [*shared, c("own", OWN)])
     far = [c(f"far-{o.stem}", source, target="wasm64") for o, source in zip(objects, (THREADS, THREADS2))]
-    link(work, "threads-far", ["-mwasm64", "--no-entry", *OUTER, *far, "--export=wide", "--export=__tls_size", "--export=__wasm_init_tls"])
+    link(work, "threads-far", ["-mwasm64", "--no-entry", *OUTER, *far, "--export=wide", "--export=__tls_size", *THREAD])
+    # Without the second, wasm-ld 23 has `__wasm_init_tls` run constructors before there are thread-locals.
+    args, output = ["--no-entry", *OUTER, *objects, "--export=wide", THREAD[0]], work / "threads-early.wasm"
+    run(LINKERS["lld"], *args, "-o", output)
+    if not verify(output, args).returncode:
+        ERRORS.append("accepted constructors that run before thread-locals exist")
+    run(LINKERS["bald"], *args, "-o", output)
+    accept("threads-early", "bald", output, args)
     # Without shared memory there is one block, at a fixed address.
     link(work, "locals", ["--no-entry", *objects, "--export=wide", "--export=__tls_base"])
     # The start function clears an imported memory where segments have no bytes.
@@ -548,7 +559,7 @@ def threads(work):
         run(LINKERS["bald"], *args, "-o", output)
         accept(f"threads-got {arch}", "bald", output, args)
     # All that a new thread needs is exported, and memory can hold anything at first.
-    args = ["--no-entry", *OUTER, *objects, *(f"--export={x}" for x in ("wide", "__wasm_init_tls", "__tls_size", "__tls_align", "__stack_high"))]
+    args = ["--no-entry", *OUTER, *objects, *(f"--export={x}" for x in ("wide", "__tls_size", "__tls_align", "__stack_high")), *THREAD]
     for output in link(work, "threads-damaged", args):
         damage_bits(work, output, args, {}, free=[("global", 11)])  # `__tls_base` before start-up code sets it
 

@@ -45,36 +45,73 @@ def names (x : Image) (v : View) (b : ByteArray) (n : Nat) : Result Unit := do
         ((show_ version).startsWith "GLIBC_ABI_" || l.symbols.any fun s => s.defined && s.version.any (letters · == version))
     require known s!"no library has version {show_ version}"
 
-/-- The output section between `__start_` and `__stop_` symbols, and whether this is the first. -/
-def tableEnd (x : Image) (name : String) : Option (OutputSection × Bool) := do
-  let (part,first) ← match name.dropPrefix? "__start_", name.dropPrefix? "__stop_" with
-    | some s, _ => some (s.toString,true)
-    | _, some s => some (s.toString,false)
-    | _, _ => none
-  let s := x.layout.sections[← x.layout.at_[part]?]!
-  guard (s.made.isEmpty && s.data.isEmpty)
-  return (s,first)
+/-- Sections of these names are arrays, which the loader finds by two tags. -/
+private def arrays := [("preinit",32,33),("init",25,27),("fini",26,28)]
 
-/-- A symbol for the end of code or data has its place relative to each input section at `a`. -/
-def outside (name : String) (value a : Nat) (d : Contribution) : Bool :=
-  let after := a+d.size ≤ value
-  match name with
-  | "_etext" | "etext" | "__etext" => !d.code || after
-  | "_edata" | "edata" | "__bss_start" => d.tls || !d.writes || if d.zero then value ≤ a else after
-  | "_end" | "end" => d.tls || !d.writes || after
-  | _ => true
+/-- The section whose place this name says, and whether it is the start. -/
+def tableStart (name : String) : Option (String × Bool) :=
+  match name.dropPrefix? "__start_" with
+  | some s => some (s.toString,true)
+  | none => (name.dropPrefix? "__stop_").map fun s => (s.toString,false)
 
-/-- The loader finds these places by tags. Without the array, any two equal ones will do. -/
-def arrayEnd (v : View) (name : String) : Option Nat :=
-  let first := fun (tag : Nat) => v.tags.lookup tag
-  let last := fun (tag size : Nat) => do return (← first tag)+(← first size)
+/-- Compare the address of a name that the linker defines. The names around a
+section also say where its input sections are. A program can walk such a
+section, so all of it has to be there. In a static program that includes the arrays,
+which have no tags. -/
+def edge (x : Image) (v : View) (name : String) (a : Nat) (alone : Bool := false) : Result (List (Nat × Nat)) := do
+  let l := x.layout
+  let expect := fun ok => require ok s!"reference to `{name}' differs"
+  if l.defined.contains name then return []
+  let within := fun (name : String) (start : Nat) => ((do
+    let s := l.sections[← l.at_[name]?]!
+    guard (s.made.isEmpty && s.data.isEmpty)
+    -- Linkers join the entries of merged sections, and TLS has other addresses.
+    return (s.pieces.toList.filter fun (i,_) =>
+      let d := x.plan.atoms[i]!.data
+      d.flags &&& 0x10 == 0 && !d.tls).map fun (i,off) => (i,start+off)) : Option (List (Nat × Nat))).getD []
+  let table := fun (part : String) (start : Bool) => do
+    if start then return within part a
+    expect (l.size part ≤ a)
+    return within part (a-l.size part)
+  if let some (part,start) := tableStart name then return ← table part start
+  for (array,start,size) in arrays do
+    -- Without the array, any two equal places will do.
+    if !l.has s!".{array}_array" then continue
+    if alone then
+      if name == s!"__{array}_array_start" then return ← table s!".{array}_array" true
+      if name == s!"__{array}_array_end" then return ← table s!".{array}_array" false
+      continue
+    if name == s!"__{array}_array_start" then expect (v.tags.lookup start == some a)
+    if name == s!"__{array}_array_end" then expect ((do return (← v.tags.lookup start)+(← v.tags.lookup size)) == some a)
   match name with
-  | "__preinit_array_start" => first 32
-  | "__preinit_array_end" => last 32 33
-  | "__init_array_start" => first 25
-  | "__init_array_end" => last 25 27
-  | "__fini_array_start" => first 26
-  | "__fini_array_end" => last 26 28
-  | _ => none
+  | "_GLOBAL_OFFSET_TABLE_" => expect (v.tags.lookup 3 == some a)
+  | "_DYNAMIC" => expect (if alone then a == 0 else v.segments.any fun s => s.kind == 2 && s.vaddr == a)
+  | "__ehdr_start" | "__executable_start" => expect (v.segments.any fun s => s.kind == 1 && s.offset == 0 && s.vaddr == a)
+  | "__GNU_EH_FRAME_HDR" => expect (v.segments.any fun s => s.kind == 0x6474e550 && s.vaddr == a)
+  | _ => pure ()
+  return []
+
+/-- Names that only say what lies before or after them, once all sections and their addresses are known. `startup` are the bounds of the relocations that a static program applies itself. -/
+def edges (x : Image) (known : HashMap String Nat) (startup : Nat × Nat) (sections : Array (Nat × Contribution)) : Result Unit := do
+  let empty := (arrays.filter fun a => !x.layout.has s!".{a.1}_array").map fun a => s!"__{a.1}_array"
+  let ends := (known["__rela_iplt_start"]?,known["__rela_iplt_end"]?)
+  require (startup.1 == startup.2 || ends == (some startup.1,some startup.2)) "the program does not apply its relocations"
+  for name in if startup.1 == startup.2 then "__rela_iplt"::empty else empty do
+    if let (some start,some stop) := (known[name++"_start"]?,known[name++"_end"]?) then
+      require (start == stop) s!"reference to `{name}_end' differs"
+  let bss := fun (d : Contribution) => d.writes && d.zero && !d.tls && outputName d.name == ".bss"
+  let none_ := fun (_ : Contribution) => false
+  let data := fun (d : Contribution) => d.writes && !d.zero && !d.tls
+  for (names,before,after) in ([
+      (["_etext","etext","__etext"],Contribution.code,none_),
+      (["_edata","edata"],data,bss),(["__bss_start"],data,bss),
+      (["_end","end"],fun d => !(d.zero && d.tls),none_)] :
+      List (List String × (Contribution → Bool) × (Contribution → Bool))) do
+    for name in names do
+      let some a := known[name]? | continue
+      if x.layout.defined.contains name then continue
+      for (base,d) in sections do
+        if d.size == 0 then continue
+        require ((!before d || base+d.size ≤ a) && (!after d || a ≤ base)) s!"`{name}' leaves out a section"
 
 end SystemLink.Compare

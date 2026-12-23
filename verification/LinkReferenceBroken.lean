@@ -1,0 +1,198 @@
+import LinkReferenceEntityImage
+import LinkReferenceRuntime
+
+/-! Inputs that no linker may accept: a name with two definitions, or live
+code that uses a name nobody defines. The reference also refuses some
+programs that others link, for example without an entry point. -/
+namespace LinkReference.Broken
+open LinkObjects LinkPlan LinkResolve Relr.Elf
+
+/-- Names that a linker can define itself. C reserves the leading underscore. -/
+def Reserved (n : SymbolName) : Prop :=
+  n.bytes.head? = some 95 ∨ n.bytes ∈ ["etext","edata","end"].map LinkReserved.ascii
+
+instance (n) : Decidable (Reserved n) := by unfold Reserved; infer_instance
+
+/-- The same command, once the linker has defined some of these names. -/
+def Adds (old new : LinkOptions) : Prop :=
+  ∃ defs markers hidden, new = {old with definitions := old.definitions ++ defs, markers, hidden} ∧
+    ∀ a ∈ defs, Reserved a.name
+
+def rooted (gc : Bool) (opt : LinkOptions) (i : Input) (ps : List Part) (start : Defn) : Source :=
+  let base : Source := ⟨i,ps.map Part.block,opt.roots i start,gc,opt.excluded i ps⟩
+  {base with roots := base.roots ++ (retainedRoots base ++ opt.scriptRoots base ps)}
+
+def Twice (i : Input) (ps : List Part) : Prop :=
+  ∃ k d e, [d,e].Sublist (strong (candidates i k)) ∧
+    (∃ p ∈ ps, p.block.id = d.sectionId) ∧ ∃ p ∈ ps, p.block.id = e.sectionId
+
+def Missing (gc : Bool) (opt : LinkOptions) (i : Input) (ps : List Part) : Prop :=
+  ∃ start k p a, (winners i).find (key opt.start.bytes) = some start ∧
+    p ∈ keptBy (rooted gc opt i ps start) (winners i).find Part.block ps ∧ p.block.unwind = false ∧
+    a ∈ p.block.sites ∧ a.key = some k ∧ a.weakUndef = false ∧ (winners i).find k = none
+
+/-- The files that a command selects, once the linker has defined some
+names of its own. -/
+def Reads (mode : ReadMode) (r : Request) (opt : LinkOptions) (i : Input) (ps : List Part) : Prop :=
+  Adds r.options opt ∧ ∃ ms a, archiveGroup r.regular.length r.archives mode = .ok ms ∧
+    decodeWith r.regular ms opt mode = .ok (i,ps,a)
+
+/-- Reading succeeds, and no choice of the linker's own names helps. The
+first clause is about names, the second about live code. -/
+def Contradicts (mode : ReadMode) (r : Request) : Prop :=
+  (∃ i ps, Reads mode r r.options i ps) ∧
+    ((∀ opt i ps, Reads mode r opt i ps → Twice i ps) ∨
+      ∀ opt i ps, Reads mode r opt i ps → Missing r.gc opt i ps)
+
+private theorem selected {gc opt mode i ps a j} (ok : selectParts gc opt mode i ps a = .ok j) :
+    ¬(Twice i ps ∨ Missing gc opt i ps) := by
+  unfold selectParts at ok
+  dsimp only at ok
+  split at ok
+  case h_2 => cases ok
+  rename_i start found
+  obtain ⟨_,good,ok⟩ := bind_read ok
+  obtain ⟨_,ready,_⟩ := bind_read ok
+  rintro (⟨k,d,e,two,_⟩ | ⟨first,k,p,a,here,live,code,site,use,strong,none⟩)
+  · have one := ((valid_exact i).mp (checked good)).1 k
+    have := two.length_le
+    simp only [List.length_cons,List.length_nil] at this
+    omega
+  · cases found.symm.trans here
+    have each := List.all_eq_true.mp ((Bool.and_eq_true _ _).mp (checked ready)).2 p live
+    simp only [code,Bool.and_false,Bool.false_or,Bool.and_eq_true] at each
+    have bound := List.all_eq_true.mp each.2 a site
+    simp [use,none,strong] at bound
+
+theorem parsed {mode r opt ms j} (adds : Adds r.options opt)
+    (members : archiveGroup r.regular.length r.archives mode = .ok ms)
+    (ok : parseWith r.regular ms r.gc opt mode = .ok j) : ¬Contradicts mode r := by
+  intro bad
+  obtain ⟨⟨i,ps,a⟩,decoded,ok⟩ := bind_read ok
+  have read : Reads mode r opt i ps := ⟨adds,ms,a,members,decoded⟩
+  exact selected ok (bad.2.imp (· opt i ps read) (· opt i ps read))
+
+theorem runtime {r b} (ok : Runtime.link r = .ok b) : ¬Contradicts .runtime r := by
+  obtain ⟨x,ready,_⟩ := bind_read ok
+  unfold Runtime.prepare at ready
+  obtain ⟨⟨j,files⟩,read,_⟩ := bind_read ready
+  unfold Runtime.input at read
+  obtain ⟨_,_,read⟩ := bind_read read
+  obtain ⟨ms,members,read⟩ := bind_read read
+  dsimp only at read
+  obtain ⟨_,_,read⟩ := bind_read read
+  obtain ⟨j,made,_⟩ := bind_read read
+  exact parsed ⟨[],r.options.markers,r.options.hidden,by simp,by simp⟩ members made
+
+private theorem prepared {r opt j} (adds : Adds r.options opt)
+    (ok : prepare {r with options := opt} = .ok j) : ¬Contradicts .reference r := by
+  obtain ⟨j,decoded,_⟩ := bind_read ok
+  unfold decodedJob at decoded
+  obtain ⟨_,_,decoded⟩ := bind_read decoded
+  obtain ⟨ms,members,decoded⟩ := bind_read decoded
+  obtain ⟨_,_,decoded⟩ := bind_read decoded
+  obtain ⟨j,made,_⟩ := bind_read decoded
+  exact parsed adds members made
+
+private theorem dunder {xs : List Nat} (h : xs.head? = some 95) (ys : List Nat) :
+    (xs ++ ys).head? = some 95 := by
+  cases xs <;> simp_all
+
+private theorem marked (k : LinkArrays.Family) (stop : Bool) : (k.marker stop).head? = some 95 := by
+  cases k <;> cases stop <;> decide
+
+theorem available_reserved {r i ps s} (mem : s ∈ Boundaries.available r i ps) : Reserved s.name := by
+  unfold Boundaries.available at mem
+  rcases List.mem_append.mp mem with fixed | mem
+  · have all : ∀ s ∈ Boundaries.names, Reserved s.name := by decide
+    exact all s fixed
+  rcases List.mem_append.mp mem with iplt | empty
+  · unfold Boundaries.ipltSymbols at iplt
+    split at iplt
+    · cases iplt
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at iplt
+    rcases iplt with rfl | rfl
+    · exact .inl (show (LinkReserved.ascii "__rela_iplt_start").head? = some 95 by decide)
+    · exact .inl (show (LinkReserved.ascii "__rela_iplt_end").head? = some 95 by decide)
+  · obtain ⟨z,_,rfl⟩ := List.mem_map.mp empty
+    exact .inl (marked z.family z.stop)
+
+private theorem spelled (name : Name) (stop : Bool) : (SectionBounds.spelling name stop).head? = some 95 := by
+  unfold SectionBounds.spelling
+  split
+  · exact marked ..
+  · exact dunder (by cases stop <;> decide) _
+
+private theorem edge_reserved {r j s} (h : SectionBounds.Unresolved r j s) : Reserved s.name := by
+  obtain ⟨_,_,_,_,_,_,_,_,spell,_⟩ := h
+  exact .inl (spell ▸ spelled ..)
+
+private theorem candidate_name {k s} (made : SectionBounds.Absent.candidate k = some s) :
+    s.name.bytes.head? = some 95 := by
+  unfold SectionBounds.Absent.candidate at made
+  simp only at made
+  repeat' split at made
+  all_goals first | contradiction | skip
+  all_goals
+    obtain rfl := Option.some.inj made
+    rename_i built _
+    unfold SectionBounds.edge at built
+    dsimp only at built
+    split at built <;> cases built
+    exact spelled ..
+
+private theorem absent_reserved {r : Request} {j : LinkObjects.Job} {s} (h : SectionBounds.Missing r j s) :
+    Reserved s.name := by
+  obtain ⟨_,i,ps,_,_,_,_,found⟩ := h
+  unfold SectionBounds.Absent.find at found
+  split at found
+  · cases found
+  obtain ⟨k,_,made⟩ := List.mem_filterMap.mp (List.mem_filter.mp found).1
+  exact .inl (candidate_name made)
+
+private theorem resolvable {r base p loadMap} (adds : Adds r.options base.options)
+    (same : base = {r with options := base.options}) (ok : Boundaries.resolveWith base loadMap = .ok p) :
+    ¬Contradicts .reference r := by
+  obtain ⟨ps,made,claims⟩ := Boundaries.resolvedWith ok
+  obtain ⟨defs,markers,hidden,eq,names⟩ := adds
+  have form : Boundaries.supply base p.supplied ps =
+      {r with options := (Boundaries.supply base p.supplied ps).options} := by
+    rw [same]; rfl
+  rw [form] at made
+  refine prepared ⟨defs ++ p.supplied.map (Boundaries.assignment ps),
+    (Boundaries.supply base p.supplied ps).options.markers,
+    (Boundaries.supply base p.supplied ps).options.hidden,?_,?_⟩ made
+  · simp only [Boundaries.supply]
+    rw [eq]
+    simp only [List.append_assoc]
+  · intro a mem
+    rcases List.mem_append.mp mem with old | new
+    · exact names a old
+    · obtain ⟨s,here,rfl⟩ := List.mem_map.mp new
+      obtain ⟨_,_,_,_,_,_,_,avail,_⟩ := (claims s here).1
+      exact available_reserved avail
+
+theorem ordinary {r b} (ok : Entities.link r = .ok b) : ¬Contradicts .reference r := by
+  obtain ⟨j,found,_⟩ := bind_read ok
+  rcases (Entities.resolved found).2 with ⟨p,made,_⟩ | ⟨p,made,_⟩
+  · exact resolvable ⟨[],r.options.markers,r.options.hidden,by simp,by simp⟩ rfl made
+  · obtain ⟨_,resolved,ignored,_,absent,_,bound⟩ := SectionBounds.provided made
+    refine resolvable ⟨(if p.weakDynamic then [WeakDynamic.zero] else []) ++
+      (p.omitted.map SectionBounds.dormant ++ p.supplied.map SectionBounds.Binding.assignment),
+      r.options.markers ++ p.supplied.map SectionBounds.Binding.marker,r.options.hidden,?_,?_⟩ rfl resolved
+    · simp only [SectionBounds.supply,WeakDynamic.supply,List.append_assoc]
+    · intro a mem
+      rcases List.mem_append.mp mem with dyn | mem
+      · split at dyn
+        · cases List.mem_singleton.mp dyn
+          exact .inl (by decide)
+        · cases dyn
+      rcases List.mem_append.mp mem with gone | given
+      · obtain ⟨e,here,rfl⟩ := List.mem_map.mp gone
+        rcases List.mem_append.mp here with dead | none
+        · exact edge_reserved (ignored e dead)
+        · exact absent_reserved (absent e none)
+      · obtain ⟨x,here,rfl⟩ := List.mem_map.mp given
+        exact edge_reserved (bound x here).1
+
+end LinkReference.Broken

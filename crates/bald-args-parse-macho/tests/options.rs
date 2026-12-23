@@ -37,6 +37,34 @@ fn refused_ignored_and_already_done_options_keep_their_contracts() {
     assert_eq!(run("-bogus", &operands, false).0, Ok(false));
 }
 
+/// clang 21 forwards its `-O` argument to the linker unchanged. Checked
+/// against ld-1267: any spelling is accepted, only `-O0` does not
+/// deduplicate, and the last one wins.
+#[test]
+fn optimization_levels_take_any_spelling_clang_accepts() {
+    let level = |args: &[&str]| {
+        let mut state = ParseState::default();
+        state.macho.ld64_syntax = true;
+        for arg in args {
+            let view = State { common: &mut state.common, elf_link: &mut state.elf_link, macho: &mut state.macho };
+            assert!(bald_args_parse_macho::handle(arg, &mut std::iter::empty(), view).unwrap(), "{arg}");
+        }
+        state.macho.optimize
+    };
+    for on in ["-O", "-O1", "-O2", "-O9", "-O33", "-Os", "-Oz", "-Og", "-Ofast", "-Ox"] {
+        assert!(level(&[on]) > 0, "{on}");
+        assert!(level(&["-O0", on]) > 0, "{on}");
+        assert_eq!(level(&[on, "-O0"]), 0, "{on}");
+    }
+    // Neither the Objective-C option nor a GNU command line is affected.
+    assert_eq!(run("-Os", &[], false).0, Ok(false));
+    let mut state = ParseState::default();
+    state.macho.ld64_syntax = true;
+    let view = State { common: &mut state.common, elf_link: &mut state.elf_link, macho: &mut state.macho };
+    let _ = bald_args_parse_macho::handle("-ObjC", &mut std::iter::empty(), view);
+    assert_eq!(state.macho.optimize, 0);
+}
+
 #[test]
 fn encryption_options_preserve_operands_and_last_value() {
     for ld64_syntax in [false, true] {

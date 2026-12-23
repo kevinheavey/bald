@@ -1,5 +1,5 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use bald_test_support_base::{bald_bfd_executable, elf_core::TestDir};
+use bald_test_support_base::{bald_bfd_executable, elf_core::TestDir, elf_tools};
 use bald_test_support_drivers::{CheckedCommand, uncached};
 use std::process::Command;
 
@@ -69,6 +69,72 @@ fn kernel_pie_script_places_backend_tables_without_iplt_patterns() {
                 .unwrap();
             assert!(out.status.success(), "{linker:?} {mode}: {out:?}");
             assert!(!String::from_utf8_lossy(&out.stderr).contains("orphan section"), "{out:?}");
+        }
+    }
+}
+
+/// A script without `.bss` left copied variables behind `.tbss`, among the
+/// sections the loader makes read-only, and the program crashed on its first
+/// write. GNU ld makes `.dynbss` in its first object with no ELF type, so it
+/// follows `.got.plt`, which has none either, and the program's own `.bss`
+/// follows it, even where nothing is copied and `.dynbss` stays empty.
+/// PowerPC's `.plt` counts as one more `.bss`.
+#[test]
+fn copied_variables_without_a_bss_description_stay_writable() {
+    let script = "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .interp : { *(.interp) } .text : { *(.text) }\n\
+         . = DATA_SEGMENT_ALIGN(0x10000, 0x1000); .tdata : { *(.tdata) } .tbss : { *(.tbss) }\n\
+         .dynamic : { *(.dynamic) } .got : { *(.got) } . = DATA_SEGMENT_RELRO_END(0, .);\n\
+         .got.plt : { *(.got.plt) } .plt : { *(.plt) } .data : { *(.data) } }\n";
+    let library = ".data\n.globl v\n.type v, %object\n.size v, 4\nv: .long 1\n\
+                   .text\n.globl f\n.type f, %function\nf: .long 0\n";
+    let own = ".data\nd: .long 7\n.bss\nc: .space 4\n.section .tbss, \"awT\", @nobits\ne: .space 4\n";
+    let got = "movq v@GOTPCREL(%rip), %rax\ncall f@plt\n.long d, c, e@tpoff\n";
+    let x86 = "movl v(%rip), %eax\ncall f@plt\n.long d, c, e@tpoff\n";
+    let ppc = "lis 3, v@ha\nlwz 3, v@l(3)\nbl f\n.long d, c\naddi 3, 2, e@tprel@l\n";
+    let first_bss = ".bss\nz: .space 4\n.text\n.long z\n";
+    let x86_order = [".tbss", ".dynamic", ".got.plt", ".dynbss", ".bss", ".plt", ".data"];
+    let got_order = [".tbss", ".dynamic", ".got", ".got.plt", ".bss", ".plt", ".data"];
+    let ppc_order = [".tbss", ".dynamic", ".plt", ".bss", ".dynbss", ".data"];
+    for (prefix, emulation, jump, code, first, order) in [
+        ("x86_64-linux-gnu-", "elf_x86_64", "jmp", x86, "", &x86_order[..]),
+        ("x86_64-linux-gnu-", "elf_x86_64", "jmp", got, "", &got_order[..]),
+        ("powerpc-linux-gnu-", "elf32ppclinux", "b", ppc, first_bss, &ppc_order[..]),
+    ] {
+        let assembler = format!("{prefix}as");
+        if Command::new(&assembler).arg("--version").output().is_err() {
+            continue;
+        }
+        let t = TestDir::new();
+        t.write("script.ld", script);
+        for (name, source) in [
+            ("start", format!(".text\n.globl _start\n_start: {jump} use\n{first}")),
+            ("use", format!(".text\n.globl use\nuse:\n{code}{own}")),
+            ("lib", library.to_owned()),
+        ] {
+            let source = t.write(&format!("{name}.s"), &source);
+            Command::new(&assembler).input_output(&source, t.path(&format!("{name}.o"))).checked_output();
+        }
+        let link = |linker: &std::path::Path, args: &[&str]| {
+            let mut command = Command::new(linker);
+            command.current_dir(t.path("")).env("BALD_CACHE", "0").args(["-m", emulation]).args(args).checked_output();
+        };
+        let bald = bald_bfd_executable();
+        link(&bald, &["-shared", "lib.o", "-o", "lib.so"]);
+        for linker in [bald, format!("{prefix}ld").into()] {
+            if Command::new(&linker).arg("--version").output().is_err() {
+                continue;
+            }
+            link(
+                &linker,
+                &["--gc-sections", "-e", "_start", "-T", "script.ld", "start.o", "use.o", "lib.so", "-o", "out"],
+            );
+            let sections = elf_tools::readelf_stdout(&["-SW"], &t.path("out"));
+            let names: Vec<_> = sections
+                .lines()
+                .filter_map(|line| line.split_once("] ")?.1.split_whitespace().next())
+                .filter(|name| order.contains(name) || *name == ".dynbss")
+                .collect();
+            assert_eq!(names, order, "{linker:?}\n{sections}");
         }
     }
 }

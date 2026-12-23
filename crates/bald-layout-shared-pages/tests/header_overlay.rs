@@ -1,7 +1,7 @@
 use bald_address_domains::FileOffset;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::Segment;
-use bald_layout_user_placement::check_pages;
+use bald_layout_shared_pages::check_pages;
 
 fn segment(vaddr: u64, offset: u64, header: bool, size: u64) -> Segment {
     Segment {

@@ -10,23 +10,23 @@ import re
 import subprocess
 
 
-# Leave room for the concurrent Cargo build on four-CPU runners.
-WORKERS = 3
+# A concurrent Cargo build ends first, so use its CPU as well. More workers than
+# this could run out of memory.
+WORKERS = min(os.cpu_count() or 4, 4)
 # These read whole files byte by byte, 20 times slower without optimization.
 OPTIMIZED = {"CoreLinkSha"}
 
 
-def compile_module(name, out, native, level):
+def compile_module(name, out, native):
     args = ["lean", "-DwarningAsError=true", "-o", out / f"{name}.olean"]
     if native:
-        source = out / f"{name}.c"
-        args.extend(["-c", source])
+        args.extend(["-c", out / f"{name}.c"])
     subprocess.run([*args, f"{name}.lean"], check=True)
-    if native:
-        compile_object(source, max(level, 2) if name in OPTIMIZED else level)
 
 
-def compile_object(source, level):
+def compile_object(name, out, level):
+    source = out / f"{name}.c"
+    level = max(level, 2) if name in OPTIMIZED else level
     subprocess.run(["leanc", f"-O{level}", "-c", source, "-o", source.with_suffix(".o")], check=True)
 
 
@@ -77,19 +77,28 @@ def build(modules, executables, dependencies=False, level=0):
         subprocess.run(["leanc", "-o", out / name, *objects], check=True)
 
     ready = []
+    # Other modules need only the .olean, so Clang runs when no module is ready.
+    sources = []
     running = {}
     # On failure, join active compilers before the caller removes LEAN_PATH.
     with ThreadPoolExecutor(WORKERS) as pool:
-        while graph.is_active():
-            ready.extend(graph.get_ready())
-            ready.sort(key=depth, reverse=True)
-            while ready and len(running) < WORKERS:
-                name = ready.pop(0)
-                running[pool.submit(compile_module, name, out, name in native, level)] = name
+        while graph.is_active() or sources or running:
+            if graph.is_active():
+                ready.extend(graph.get_ready())
+                ready.sort(key=depth, reverse=True)
+            while (ready or sources) and len(running) < WORKERS:
+                if ready:
+                    name = ready.pop(0)
+                    running[pool.submit(compile_module, name, out, name in native)] = name
+                else:
+                    running[pool.submit(compile_object, sources.pop(0), out, level)] = None
             done, _ = wait(running, return_when=FIRST_COMPLETED)
             for task in done:
                 task.result()
-                graph.done(running.pop(task))
+                if name := running.pop(task):
+                    graph.done(name)
+                    if name in native:
+                        sources.append(name)
 
     link_workers = min(os.cpu_count() or 4, 4)
     with ThreadPoolExecutor(link_workers) as pool:

@@ -148,6 +148,9 @@ and on the flag becoming 2 after everything else is written. A thread that runs 
 - For a missing function's relative table index, wasm-ld 23 writes 0, which code turns into
   the first table entry. The checker rejects that. Bald writes the null address. The same goes for missing
   hidden data in a shared module, where wasm-ld writes `__memory_base`.
+- If a program at a fixed address does not export `__wasm_call_ctors`, wasm-ld 23 lets
+  `__wasm_apply_data_relocs` run the constructors first, which then see data without its addresses.
+  The checker rejects that. Bald [leaves them out](../crates/bald-wasm/PARITY.md).
 - `--export-all` exports `__wasm_call_ctors`, so exported commands no longer run the
   constructors themselves.
 - A reference to `__start_x` keeps no segment `x`. Clang marks those that are `used` to be
@@ -157,7 +160,8 @@ and on the flag becoming 2 after everything else is written. A thread that runs 
 - An archive member is loaded in the middle of the file that needs it. "First weak
   definition" therefore means first in reading order, not file order.
 
-- If something has to run constructors, wasm-ld has every exported function run them first. That includes `__wasm_init_tls`.
+- If something has to run constructors, wasm-ld 23 has every exported function run them first. That includes `__wasm_init_tls`,
+  so they use address 0 for the thread-locals of a new thread. The checker rejects that. Bald exports it as it is.
 - For a thread-local whose address code takes from a global, wasm-ld 23 stores only the offset in the first thread.
   The checker rejects that. Bald stores the address.
 
@@ -172,9 +176,6 @@ and on the flag becoming 2 after everything else is written. A thread that runs 
   without table symbols, table 0. LLVM's objects do.
 - The module is valid, which is stream 21's subject.
 - Debug sections are not compared.
-- If a program at a fixed address exports things but not `__wasm_call_ctors`, wasm-ld and Bald let
-  each exported function run the constructors, `__wasm_apply_data_relocs` too. Constructors then see data without its addresses.
-  The checker does not notice.
 
 `-r` is an error here. [Object files from `-r`](link-wasm.md#object-files-from--r) have their own
 statement. So is shared memory in modules that need a loader. [Stream 42](lean-linker-roadmap.md#streams-35-to-47-features) can extend it.

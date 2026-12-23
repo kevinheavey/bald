@@ -24,7 +24,6 @@ pub struct Input<'ctx, 'a> {
     pub data: &'ctx [Ref],
     pub code_offsets: &'ctx bald_wasm_compress::compress::locations::Locations,
     pub exports: BTreeMap<String, (usize, usize)>,
-    pub synthetic_wrapper_ids: &'ctx hashbrown::HashMap<bald_wasm_options::SyntheticFunction, u32>,
     pub wrapper_ids: &'ctx hashbrown::HashMap<Ref, u32>,
     pub global_imports: &'ctx Vec<bald_wasm_object::object::Import<'a>>,
     pub want_ctors: bool,
@@ -55,7 +54,6 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
         code_offsets,
         exports,
         wrapper_ids,
-        synthetic_wrapper_ids,
         global_imports,
         want_ctors,
         runtime_exports,
@@ -250,14 +248,6 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
             !export_ranks.contains_key(name) && opts.memory_interface.export() != Some(name),
             "conflicting export name: {name}"
         );
-        let index = if kind == 0 {
-            bald_wasm_options::SyntheticFunction::of(name)
-                .and_then(|function| synthetic_wrapper_ids.get(&function))
-                .copied()
-                .unwrap_or(index)
-        } else {
-            index
-        };
         rows.push((name.into(), kind, index));
         Ok(())
     };
@@ -308,14 +298,6 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
                 (3, global_imports.len() as u32 + id)
             }
         };
-        let index = if kind == 0 {
-            bald_wasm_options::SyntheticFunction::of(name)
-                .and_then(|function| synthetic_wrapper_ids.get(&function))
-                .copied()
-                .unwrap_or(index)
-        } else {
-            index
-        };
         export_rows.push((name.into(), kind, index));
     }
     // As in wasm-ld, a mutable global crosses the module boundary only
@@ -351,13 +333,14 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
     let export_rank = |(name, kind, _): &(String, u8, u32)| {
         if *kind == 2 { (0, 0, 0) } else { export_ranks.get(name).copied().unwrap_or_else(|| order.rank(name)) }
     };
-    if wrapper_ids.is_empty() && synthetic_wrapper_ids.is_empty() {
+    if wrapper_ids.is_empty() {
         export_rows.sort_by_key(export_rank);
     } else {
         export_rows.sort_by_key(|row| {
+            // These two are not wrapped, but stand where wasm-ld has their wrappers.
             let wrapped = row.1 == 0
                 && (wrapper_ids.values().any(|id| *id == row.2)
-                    || synthetic_wrapper_ids.values().any(|id| *id == row.2));
+                    || matches!(row.0.as_str(), "__wasm_init_tls" | "__wasm_apply_data_relocs"));
             (wrapped, export_rank(row))
         });
     }

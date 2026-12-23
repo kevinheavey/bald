@@ -6027,15 +6027,52 @@ fn lld_header_page_offsets_and_unmapped_header_size() {
     assert_eq!(sym(&exe, "h"), 0x158);
 }
 
+/// A page has one mapping, so LOADs whose given addresses share one are
+/// mapped as one with the permissions of both, and the program still runs its
+/// code and writes its data.
 #[test]
-fn congruent_user_loads_cannot_remove_execute_permission() {
+fn loads_placed_on_one_page_are_mapped_together() {
     let Some(mut t) = TestDir::x86_64() else { return };
-    t.add_source("page-permissions.s", ".globl _start\n_start: ret\n.data\n.quad 7\n");
-    for (text, data) in [("0x400000", "0x400100"), ("0x10000", "0x10800")] {
-        let (_, result) = t.link(&[&format!("-Ttext={text}"), &format!("-Tdata={data}")]);
-        assert!(!result.status.success());
-        assert!(String::from_utf8_lossy(&result.stderr).contains("share a 0x1000-byte page"));
+    let obj = t.add_source(
+        "page-permissions.s",
+        ".globl _start\n_start: addl $35, d(%rip)\nmov b(%rip), %edi\nadd d(%rip), %edi\nadd r(%rip), %edi\n\
+         mov $60, %eax\nsyscall\n.section .rodata\nr: .long 1\n.data\nd: .long 6\n.bss\nb: .zero 64\n",
+    );
+    let mut linkers = Vec::new();
+    for name in ["ld.bfd", "ld.lld"] {
+        let linker = t.path(name);
+        bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &linker).unwrap();
+        linkers.push(linker);
     }
+    for (linker, given, code) in linkers.iter().flat_map(|linker| {
+        [
+            (linker, &["-Ttext=0x400000", "-Tdata=0x400100"][..], true),
+            (linker, &["-Ttext=0x10000", "-Tdata=0x10800"], true),
+            (linker, &["-Tdata=0x500000", "-Ttext=0x500800"], true),
+            (linker, &["-Tdata=0x500000", "-Tbss=0x500100"], false),
+            (linker, &["-Tbss=0x500000", "-Tdata=0x500800"], false),
+            // `.data`, placed elsewhere, comes between the two in the image.
+            (linker, &["--section-start=.rodata=0x500000", "-Tbss=0x500100", "-Tdata=0x700000"], false),
+        ]
+    }) {
+        let exe = t.path("joined");
+        let out = Command::new(linker).args(given).arg(&obj).arg("-o").arg(&exe).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{given:?}: {said}");
+        assert_eq!(said.contains("makes both writable and executable"), code, "{given:?}: {said}");
+        assert_eq!(Command::new(&exe).status().unwrap().code(), Some(42), "{linker:?} {given:?}");
+    }
+    for linker in &linkers {
+        // Sections that overlap cannot be mapped at all.
+        let given = ["-Ttext=0x500000", "-Tdata=0x500004"];
+        let out = Command::new(linker).args(given).arg(&obj).arg("-o").arg(t.path("over")).output().unwrap();
+        assert!(!out.status.success(), "{linker:?}");
+    }
+    // Bytes placed over the headers would be written over them in the file.
+    let args = ["--section-start=.rodata=0x200000", "--image-base=0x200000", "-Ttext=0x300000"];
+    let out = Command::new(&linkers[1]).args(args).arg(&obj).arg("-o").arg(t.path("headers")).output().unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("over the ELF and program headers"));
 }
 
 #[test]
@@ -7031,23 +7068,6 @@ fn memory_reads_a_self_referencing_symbol() {
     let exe = t.path("p");
     Command::new(&lld).arg("-T").arg(&script).arg(&obj).arg("-o").arg(&exe).checked_output();
     assert_eq!(sym(&exe, "_start"), 0x08004000);
-}
-
-/// The kernel maps a LOAD without file bytes as zero pages from its first
-/// page, so `.bss` placed in the page where `.data`'s bytes end would erase
-/// them at load time: refuse it, as other shared pages are.
-#[test]
-fn placed_bss_in_the_last_data_page_is_refused() {
-    let Some(mut t) = TestDir::x86_64() else { return };
-    let obj = t.add_source("b.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n.bss\n.zero 64\n");
-    let out = Command::new(bald_bfd_executable())
-        .args(["-Tdata=0x500000", "-Tbss=0x500100", "-o"])
-        .arg(t.path("b"))
-        .arg(&obj)
-        .output()
-        .unwrap();
-    assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("share a 0x1000-byte page"));
 }
 
 /// An ld.lld INSERT group that opens with an assignment still gives its

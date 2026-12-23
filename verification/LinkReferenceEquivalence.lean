@@ -1,6 +1,7 @@
 import LinkReferenceCommand
-import LinkReferenceEntityImage
-import LinkReferenceFrameAudit
+import LinkReferenceNamed
+import LinkReferenceFramePool
+import LinkReferenceBroken
 
 /-! The end-to-end claim about static x86-64 links: Bald and the
 reference produce the same program from the same command and files.
@@ -17,60 +18,158 @@ abbrev Linker := Files → List String → Option ByteArray
 def reference : Linker := fun files args =>
   ((Command.link args : Snapshot ByteArray).run files).toOption
 
-/-- The selected inputs that an image has to contain. Section contents,
-relocations and symbol winners come from the input files. Names such as
-_end stand for addresses in the image itself, so each image supplies its
-own load map. Neither its symbol table nor its section names decide
-anything unless a boundary symbol asks for a named section. -/
-inductive Source (r : Request) (b : ByteArray) : LinkObjects.Job → Prop
-  | reference {j} : Entities.link r = .ok b → Entities.resolve r = .ok j → Source r b j
-  | mapped {p} : Boundaries.resolve r (some (loads b)) = .ok p → Source r b p.job
-  | bounded {p stripped} : SectionBounds.provide r (.audit b stripped) = .ok (some p) → Source r b p.job
-  /-- Entries of mergeable sections can be placed one by one. -/
-  | divided {j} : Source r b j → Entities.Safe j (Entities.entries j) →
-      Source r b (Entities.lower j (Entities.entries j))
+/-- The selected inputs that an image has to contain, placed at `l`. Section
+contents, relocations and symbol winners come from the input files. Names such
+as _end stand for addresses in the image itself, so each image supplies its
+own values. -/
+inductive Source (r : Request) (b : ByteArray) (l : LinkPlan.Layout) : LinkObjects.Job → Prop
+  | mapped {p} : Boundaries.resolve r (some (loads b)) = .ok p → Source r b l p.job
+  | bounded {p stripped} : SectionBounds.provide r (.audit b stripped) = .ok (some p) → Source r b l p.job
+  /-- Every value serves the purpose of its name, without following the
+  exact rule of the reference. -/
+  | named {c j} : Named.Resolves r c j → Named.Placed c j l (loads b) → Source r b l j
+  /-- The linker can store zero-filled sections in the file. -/
+  | stored {j} (ids : List Nat) : Source r b l j → Source r b l (Named.store j ids)
+  /-- Entries of mergeable sections can be placed one by one. The linker
+  chooses the sections that it divides. -/
+  | divided {j es} : Source r b l j → Entities.Divides j es → Source r b l (Entities.lower j es)
 
 /-- The image is the program that the request describes, at some
 placement. Through its program headers a loader sees every live section
 with each relocation resolved to the prescribed definition, zeros in
 BSS, suitable permissions and the requested entry point. Equal bytes may
-share storage only in mergeable sections. -/
+share storage only in mergeable sections. Constructors and startup code
+keep their order. -/
 def Realizes (r : Request) (b : ByteArray) : Prop :=
-  ∃ j l, Source r b j ∧ SectionBounds.Loaded j l b
+  Entities.link r = .ok b ∨ ∃ j l, Source r b l j ∧ Named.Holds j l b ∧
+    Order.Kept r.regular.length j l b
 
 /-- With thread-local storage or a compacted unwind index, the image
-must also supply the initial TLS block and one correct index entry for
-each live function. -/
-def RealizesRuntime (r : Request) (b : ByteArray) : Prop :=
-  Runtime.link r = .ok b ∨ Nonempty (Frames.Audit.Accepted r b)
+must also supply the initial TLS block. If the command asks for the index,
+it has one correct entry for each live function. -/
+def RealizesRuntime (r : Request) (index : Bool) (b : ByteArray) : Prop :=
+  Runtime.link r = .ok b ∨
+    ∃ x, Frames.Audit.prepare r = .ok x ∧ Nonempty (Frames.Audit.Pooled x b index r.regular.length)
+
+/-- The reference takes these options too, but Bald does not, or it checks
+the values that the reference ignores. Equivalence says nothing about them. -/
+def unshared : List String :=
+  (inertValue.filter (!["plugin","rpath-link"].contains ·) ++
+   ["no-pie-warning","no-stats","sort_common","w","detect-odr-violations","V","g",
+    "enable-non-contiguous-regions-warnings","full-shutdown","call-graph-profile-sort",
+    "bp-compression-sort-startup-functions","no-lto-","lto-validate-all-vtables-have-type-infos",
+    "threads","color-diagnostics","sort-common","demangle","save-temps",
+    "optimize-layout","extend-branches","relax-gp","no-relax-gp","relax-fast","fix-cortex-a53-843419",
+    "flavor","archive-mode","fortran-common","no-fortran-common","repair"]).map ("--" ++ ·) ++
+  inertKeywordValues.map ("-z " ++ ·)
+
+/-- The reference ignores every word that starts with -O. -/
+def levels (words : List String) : Prop :=
+  ∀ w ∈ words, w.startsWith "-O" → (w.drop 2).toString.toNat?.isSome
+
+/-- Only GNU ld defines __etext. -/
+def etext : Nat := key (LinkReserved.ascii "__etext")
+
+/-- Linkers give a name with both kinds of sections one segment that is
+writable and executable. The reference never makes such a segment. -/
+def Separate (ps : List Part) : Prop :=
+  ∀ p ∈ ps, ∀ q ∈ ps, p.name = q.name → p.flags &&& 1 ≠ 0 → q.flags &&& 4 = 0
+
+/-- What one command asks for. -/
+structure Demand where
+  mode : LinkDelta.Frontend.Mode
+  request : Request
+  /-- --eh-frame-hdr was given. -/
+  index : Bool
+
+def Demand.reading (d : Demand) : ReadMode :=
+  match d.mode with
+  | .ordinary => .reference
+  | .runtime => .runtime
 
 /-- What the command asks for, when it is a static x86-64 link with the
-default layout. The planning stages of the reference define this, so
-options, archive searches and COMDAT choices are part of the claim. Its
-inputs can have extra local symbols, which mark the place of debug
-information, and one more object with the note for a build ID. -/
-inductive Asks (files : Files) (args : List String) : LinkDelta.Frontend.Mode → Request → Prop
-  | intro {s p r mode} : (interpret args : Snapshot State).run files = .ok s →
+default layout and options that both linkers know. The planning stages of
+the reference define this, so options, archive searches and COMDAT choices
+are part of the claim. Its inputs can have extra local symbols, which mark
+the place of debug information, and one more object with the note for a
+build ID. With --icf each linker chooses which functions share their code,
+so the claim leaves it out. -/
+inductive Asks (files : Files) (args : List String) : Demand → Prop
+  | intro {words s p r mode} : (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok words →
+      levels words → (interpret args : Snapshot State).run files = .ok s →
+      (∀ o ∈ s.job.given, o ∉ unshared) → s.job.finish.icf = none →
       (s.job.prepare : Snapshot Planned).run files = .ok p →
-      p.image = .static (.image (.regular r mode)) → r.options.script = none → Asks files args mode r
+      p.image = .static (.image (.regular r mode)) → r.options.script = none →
+      (∀ ms rm i ps a, decodeWith r.regular ms r.options rm = .ok (i,ps,a) →
+        (∀ o ∈ LinkResolve.select i, ∀ x ∈ o.refs, x.key ≠ etext) ∧ Separate ps) →
+      Asks files args ⟨mode,r,s.job.frameHeader⟩
 
 /-- The last stage can move the section headers, add symbols and debug
 information behind the program, and fill in a build ID. A loader sees no
 difference except for that ID. -/
-def Meets (mode : LinkDelta.Frontend.Mode) (r : Request) (b : ByteArray) : Prop :=
-  ∃ own, LinkFinish.Extends own b ∧ match mode with
-    | .ordinary => Realizes r own
-    | .runtime => RealizesRuntime r own
+def Meets (d : Demand) (b : ByteArray) : Prop :=
+  ∃ own, LinkFinish.Extends own b ∧ match d.mode with
+    | .ordinary => Realizes d.request own
+    | .runtime => RealizesRuntime d.request d.index own
+
+/-- More than any linker needs for these parts, with padding, headers and tables. -/
+def room (j : LinkObjects.Job) : Nat :=
+  2^20 + 2 * (j.parts.map fun p => p.size + max 1 p.alignment).sum
+
+/-- Everything lies in one window near the usual start of an executable. -/
+def Compact (j : LinkObjects.Job) (l : LinkPlan.Layout) (ps : List Program) (block : Tls.Audit.Template) : Prop :=
+  ∃ base ≤ 2^22,
+    (∀ p ∈ j.parts, base ≤ (LinkPlan.atId l p.block.id).address ∧
+      (LinkPlan.atId l p.block.id).address + p.size ≤ base + room j) ∧
+    (∀ h ∈ ps, h.segment.kind = 1 → base ≤ h.segment.vaddr ∧
+      h.segment.vaddr + h.segment.memsz ≤ base + room j) ∧
+    ∀ h ∈ block, base ≤ h.vaddr ∧ Relr.Dynamic.TlsLayout.Mir.threadPointer h ≤ base + room j
+
+/-- The selected program with all addresses known. -/
+inductive Places (d : Demand) (l : LinkPlan.Layout) (ps : List Program) :
+    Tls.Audit.Template → LinkObjects.Job → Prop
+  | ordinary {c j ids es} : d.mode = .ordinary → Named.Resolves d.request c j → Named.Placed c j l ps →
+      (es = [] ∨ Entities.Divides (Named.store j ids) es) →
+      Places d l ps none (Frames.Audit.cut (Named.store j ids) es)
+  | runtime {x block ids es} : d.mode = .runtime → Frames.Audit.prepare d.request = .ok x →
+      (es = [] ∨ Entities.Divides (Named.store x.job ids) es) →
+      Places d l ps block (Tls.Audit.withParts (Frames.Audit.cut (Named.store x.job ids) es)
+        ((Frames.Audit.cut (Named.store x.job ids) es).parts ++ Frames.Audit.moved x ids es) block)
+
+/-- Some compact placement puts a target out of reach of its field, for
+example a 16-bit distance between two sections. Linkers order sections
+differently, so one can succeed where another has to refuse. -/
+def Crowded (d : Demand) : Prop :=
+  ∃ l ps block j xs, Places d l ps block j ∧ Sharing.Preserves j xs l ∧ Compact j l ps block ∧
+    ∃ f ∈ LinkPlan.plan j.source l (LinkPlan.oracle j.source.input),
+      f.kind.form.admit f.expression = false
+
+/-- Mergeable sections that Bald and LLD refuse and the reference keeps in
+one piece: writable ones, strings without a terminator, and uses of a byte
+outside the section. -/
+def Unmergeable (d : Demand) : Prop :=
+  ∃ rm ms i ps a, archiveGroup d.request.regular.length d.request.archives rm = .ok ms ∧
+    decodeWith d.request.regular ms d.request.options rm = .ok (i,ps,a) ∧
+    ∃ p ∈ ps, p.flags &&& 16 ≠ 0 ∧
+      (p.flags &&& 1 ≠ 0 ∨ (p.flags &&& 32 ≠ 0 ∧ Sharing.terminated p = false) ∨
+        ∃ q ∈ ps, ∃ x ∈ q.block.sites, ∃ t, x.key.bind (LinkPlan.oracle i) = some t ∧
+          t.sectionId = p.block.id ∧ (Entities.offset x t).all (· ≤ p.size) = false)
 
 /-- Bald is equivalent to the reference on static x86-64 links. Files are
-fixed during a link, so files and arguments determine both outputs. -/
+fixed during a link, so files and arguments determine both outputs. Other
+linkers accept some programs that the reference refuses, such as one
+without an entry point, so acceptance is not symmetric. -/
 structure Equivalent (bald : Linker) : Prop where
-  /-- Neither linker accepts what the other refuses. -/
-  accepts : ∀ files args mode r, Asks files args mode r →
-    ((bald files args).isSome ↔ (reference files args).isSome)
+  /-- Bald links what the reference links, if every field can reach its target
+  and the mergeable sections are well formed. -/
+  accepts : ∀ files args d, Asks files args d →
+    (reference files args).isSome → (bald files args).isSome ∨ Crowded d ∨ Unmergeable d
+  /-- Bald refuses inputs that contradict each other. -/
+  refuses : ∀ files args d, Asks files args d →
+    Broken.Contradicts d.reading d.request → bald files args = none
   /-- Both outputs are the program that the command describes. -/
-  agrees : ∀ files args mode r a b, Asks files args mode r →
-    reference files args = some a → bald files args = some b → Meets mode r a ∧ Meets mode r b
+  agrees : ∀ files args d a b, Asks files args d →
+    reference files args = some a → bald files args = some b → Meets d a ∧ Meets d b
 
 private theorem link_steps (files : Files) (args : List String) :
     (Command.link args : Snapshot ByteArray).run files =
@@ -79,11 +178,10 @@ private theorem link_steps (files : Files) (args : List String) :
           (Disk.lift (p.build fixedBytes) : Snapshot LinkFinish.Outcome).run files >>= fun x => .ok x.file) := rfl
 
 /-- The output extends the image that the writers of stage 6 checked. -/
-theorem reference_link {files args mode r b} (asks : Asks files args mode r)
+theorem reference_link {files args d b} (asks : Asks files args d)
     (ok : reference files args = some b) :
-    ∃ own, LinkDelta.Frontend.fresh (.regular r mode) = .ok own ∧ LinkFinish.Extends own b := by
-  obtain ⟨read,planned,static,_script⟩ := asks
-  rename_i s p
+    ∃ own, LinkDelta.Frontend.fresh (.regular d.request d.mode) = .ok own ∧ LinkFinish.Extends own b := by
+  obtain @⟨words,s,p,r,mode,_,_,read,_,_,planned,static,_,_⟩ := asks
   have built : ∃ x, p.build fixedBytes = .ok x ∧ x.file = b := by
     unfold reference at ok
     rw [link_steps,read] at ok
@@ -97,31 +195,50 @@ theorem reference_link {files args mode r b} (asks : Asks files args mode r)
   obtain ⟨own,fresh,ran⟩ := LinkEdit.bind_read built
   exact ⟨own,fresh,LinkFinish.Stage.run_extends ran⟩
 
-theorem reference_meets {files args mode r b} (asks : Asks files args mode r)
-    (ok : reference files args = some b) : Meets mode r b := by
+theorem reference_meets {files args d b} (asks : Asks files args d)
+    (ok : reference files args = some b) : Meets d b := by
   obtain ⟨own,built,extends_⟩ := reference_link asks ok
   refine ⟨own,extends_,?_⟩
+  obtain ⟨mode,r,index⟩ := d
   cases mode with
   | runtime => exact .inl built
-  | ordinary =>
-    obtain ⟨j,resolved,_,_,_,_,file⟩ := Entities.checked_image (Entities.link_correct built)
-    exact ⟨j,_,.reference built resolved,.inr ⟨_,file⟩⟩
+  | ordinary => exact .inl built
+
+theorem reference_refuses {files args d} (asks : Asks files args d)
+    (bad : Broken.Contradicts d.reading d.request) : reference files args = none := by
+  cases h : reference files args with
+  | none => rfl
+  | some b =>
+    obtain ⟨own,built,_⟩ := reference_link asks h
+    obtain ⟨mode,r,index⟩ := d
+    cases mode with
+    | ordinary => exact (Broken.ordinary built bad).elim
+    | runtime => exact (Broken.runtime built bad).elim
 
 theorem reference_equivalent : Equivalent reference where
-  accepts _ _ _ _ _ := .rfl
-  agrees _ _ _ _ _ _ asks left right := ⟨reference_meets asks left,reference_meets asks right⟩
+  accepts _ _ _ _ ok := .inl ok
+  refuses _ _ _ := reference_refuses
+  agrees _ _ _ _ _ asks left right := ⟨reference_meets asks left,reference_meets asks right⟩
 
-/-- The audit establishes the claim for a single image. Checking files
-from any linker therefore tests the same property that is to be proved
-for every input. -/
-theorem audited {r b stripped l} (ok : Entities.audit r b stripped = .ok l) : Realizes r b := by
+/-- The audit establishes the claim for a single image, given the order,
+which it checks while it locates the sections. Checking files from any
+linker therefore tests the same property that is to be proved for every
+input. -/
+theorem audited {r b stripped l} (ok : Entities.audit r b stripped = .ok l)
+    (ordered : ∀ j, Source r b l j → Order.Kept r.regular.length j l b) :
+    Realizes r b := by
+  have done {j} (src : Source r b l j) (file : SectionBounds.Loaded j l b) : Realizes r b :=
+    .inr ⟨j,l,src,.loaded file,ordered j src⟩
   rcases Entities.audited ok with plain | ⟨p,found,safe,file⟩
   · rcases SectionBounds.audited plain with ⟨p,found,file⟩ | ⟨p,found,file⟩
-    · exact ⟨_,l,.mapped found,file⟩
-    · exact ⟨_,l,.bounded found,file⟩
-  · exact ⟨_,l,.divided (.mapped found) safe,file⟩
+    · exact done (.mapped found) file
+    · exact done (.bounded found) file
+  · exact done (.divided (.mapped found) safe.2) file
 
-theorem audited_runtime {r b stripped x} (_ : Frames.Audit.audit r b stripped = .ok x) :
-    RealizesRuntime r b := .inr ⟨x⟩
+theorem audited_runtime {r b stripped x index} (_ : Frames.Audit.audit r b stripped = .ok x)
+    (plain : x.input.reserved.options.script = none)
+    (ordered : Order.Kept r.regular.length x.input.job x.verified.layout b) :
+    RealizesRuntime r index b :=
+  .inr ⟨x.input,x.ready,⟨x.verified.pooled plain ordered index⟩⟩
 
 end LinkReference.Equivalence

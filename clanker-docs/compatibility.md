@@ -520,6 +520,12 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   `.bss` would silently overlap it. picolibc's GNU script does this with a
   `.tbss_space` section after `.tbss`:
   `.tbss_space (NOLOAD) : { . = ADDR(.tbss); . = . + SIZEOF(.tbss); }`.
+- In LLD mode with `-z separate-code` the file is padded after the last code
+  LOAD, unless the next LOAD starts on the page where that one ends. LLD (23)
+  pads there too; the page is then mapped from later in the file, and what
+  came before on it reads as zeros.
+- `-r` with `/DISCARD/ : { *(COMMON) }` keeps the COMMON symbols in LLD mode.
+  LLD (23) drops them, and leaves relocations against them without a symbol.
 - A script splitting RELRO into several runs gets one PT_GNU_RELRO (lld 23
   writes one per run); only the first run is protected unless only read-only
   data separates them.
@@ -895,19 +901,34 @@ The first such reference an edit adds links in full. So does a changed
 object with a section no patch writes (one not loaded, other than debug
 information: SystemTap's `.note.stapsdt`), and one whose part of a section
 the program names itself (`.cmds`) changed size: a first and a last object
-may bound it. `.data.NAME` and `.rodata.NAME` look like `-fdata-sections`
-output, so a table bounded that way inside one of them is not recognized;
-name it as a C identifier, or link with `--no-incremental`.
+may bound it. A `.data.NAME`, `.rodata.NAME` or the like is such a part
+where its object has no symbol `NAME`: `-fdata-sections` names a section
+after its symbol (of 20,000 such sections in the system's and Rust's
+libraries, 4 are not). One named as a symbol of its object is taken for
+compiler output; name such a table as a C identifier, or link with
+`--no-incremental`.
 
 Assembly may split code over sections and run on from one into the next.
-On AArch64 the last instruction shows it: not a branch, a trap, a
-call that ends a function with a size, or an `exit` system call (no compiled
-code, nor any in glibc, libstdc++ or libgcc, is taken for it). A link with
-such an object gives no section a slot, as for short-reach references; an
-edited object with such code links in full, and so does an edit that would
-move a function the code before it runs on into. Elsewhere the end of code
-cannot be read backwards: there, `--no-incremental` keeps such code
-together.
+The section's last bytes show it on AArch64, x86-64 and RISC-V: not a branch,
+a trap, filler, eight zeros, or a call that ends a function with a size (on AArch64 also not
+an `exit` system call). No compiled code, nor any in glibc, musl, libstdc++ or
+libgcc, is taken for it; nine of OpenSSL's x86-64 objects, with tables at the
+end of `.text`, are, which costs only speed. x86-64 instructions cannot be read
+backwards: one in 30 has an operand that looks like an end, and code that runs
+on after it is not recognized. A link with such an object gives no section a
+slot, as for short-reach references; an edited object with such code links in
+full, and so does an edit that would move a function the code before it runs on
+into. Where it is not recognized, `--no-incremental` keeps such code together.
+
+Sections placed by `-Ttext`, `-Tdata`, `--section-start` and the like may
+share a page, which has one mapping only. Where one LOAD would map over the
+other, they become one LOAD with the permissions of both, in GNU and LLD mode
+alike, and so do the other LOADs that share a page. The section table is then
+in the order of the addresses where another section stood between them, and the
+RELRO region is left out if it shares a page with other sections. A LOAD that
+becomes writable and executable is warned of: a page of distance avoids it, or
+a smaller `-z max-page-size` (AArch64's default is 64 KiB). Sections that
+overlap are refused, as are bytes placed over the ELF and program headers.
 
 Slots and the room for patches may not fit a linker script's memory regions,
 assertions and addresses, nor those of `-Ttext`, `-Tdata`, `--section-start`
@@ -1134,6 +1155,9 @@ prefix and takes three bytes when replaced by a NOP.
   preserved, losing weak copies dropped, `-x` renames locals).
 - `-ld_classic` and `-ld_new` are ignored.
 - `-no_weak_imports` and `-no_inits` refuse with ld64's messages.
+- Mach-O `-O` takes any spelling, because Apple clang 21 forwards its own
+  `-O` argument (`-Os`, `-Oz`, `-Ofast`). As in ld-1267, every level except
+  `-O0` deduplicates identical functions, and the last one wins.
   `-image_base`/`-seg1addr` moves a dylib or bundle with classic fixups (a
   warning for PIE or chained fixups; refused for `-no_pie`/`-static`
   executables). `-lazy-l`, `-lazy_library` and `-lazy_framework` link as
@@ -1695,7 +1719,11 @@ See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
   `R_AARCH64_PLT32` word, they resolve to the place itself plus addend
   (AAELF64's rule), so they are always in range; a PIE whose loader may bind
   it refuses them ("recompile with -fPIC"). An undefined weak thread-local
-  sits at TP offset 0.
+  sits at TP offset 0. A checked `MOVW_PREL` field that cannot hold the
+  distance to 0 fails the link (GNU ld truncates it).
+- Consecutive relocations at one offset are applied one by one, so the last
+  wins, as in LLD; GNU ld composes them as the ABI describes. No assembler
+  emits such a pair.
 - **`--fix-cortex-a53-843419`** works as in lld, with GNU ld's `full`
   (default), `=adr` and `=adrp` forms. Stub room is reserved for every site,
   so `=adr` does not shrink the image as ld's does. Sections without mapping
@@ -1728,9 +1756,11 @@ See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
 
 **riscv64**:
 
-- In position-dependent images, GNU ld's rewrites for targets beyond
-  `auipc`'s reach (`lui` for an undefined weak's 0, `jalr ra, 0(zero)` for a
-  call to one).
+- GNU ld's rewrites for targets beyond `auipc`'s reach: `lui` for an undefined
+  weak's 0 in position-dependent images, and `jalr ra, 0(zero)` for a call to
+  one that nothing can bind, in every output.
+- An `R_RISCV_32_PCREL` word naming an undefined weak more than 2 GiB from 0
+  fails the link (GNU ld truncates it to a wrong non-zero address).
 - Code padding is zeros.
 - An unrepresentable SET_ULEB128/SUB_ULEB128 difference is refused.
   ADD/SUB/SET fields naming an import are refused ("unresolvable", as GNU
@@ -1799,6 +1829,9 @@ EABI5 little-endian only (`-m armelf_linux_eabi` or `armelf`).
   and pre-EABI relocations are refused.
 - **Static base / RWPI.** The origin for `SBREL32`, MOVW/MOVT BREL and SB
   groups is the word-aligned start of the symbol's load segment.
+- **Unwind tables.** Code without unwind information more than 1 GiB from
+  `.ARM.exidx` gets no `EXIDX_CANTUNWIND` entry, in both modes: a PREL31 field
+  cannot name it. Described code out of reach is an error.
 - A conditional Thumb B.W to an import uses the PLT entry's Thumb stub and
   must be within ±1 MiB.
 - **TLS**: an executable's GD/LD `tls_index` for its own TLS gets a dynamic
@@ -1831,7 +1864,9 @@ EABI5 little-endian only (`-m armelf_linux_eabi` or `armelf`).
 - Absolute forms and `R_LARCH_32` against a movable symbol are refused in PIC
   output. A `pcalau12i` high part out of ±2 GiB, or an ABS_HI20 beyond 32
   bits, fails the link unless the extreme-model companion follows (GNU ld and
-  lld truncate).
+  lld truncate). That includes `la.pcrel` of an undefined weak at the default
+  base 0x120000000, where GNU ld's code yields 0x100000000 and a null check
+  passes; compilers reach weak symbols through the GOT.
 - **TLS**: LD code is GD code. Descriptors always relax in executables, even
   with `--no-relax`. LE in a shared object is refused.
 - **Relaxation** (mold's), planned once as on RISC-V. `R_LARCH_ALIGN`
@@ -1905,6 +1940,9 @@ ELFv2 (`-m elf64lppc`). A little-endian ELFv1 object is refused.
   after a 256-aligned `.got` and inside `PT_GNU_RELRO`, also under an
   `INSERT` script, where GNU ld's default `.got : ALIGN(256) { *(.got .toc) }`
   still applies (GNU ld merges the two). `.TOC.` is `.got` + 0x8000.
+- **One TOC.** `-mcmodel=small` objects whose TOC entries exceed 64 KiB in
+  total are refused (`.toc` out of range), big-endian too. GNU ld splits them
+  into several TOCs with stubs that switch r2.
 - **Not done:** GNU ld's `.toc` optimizations, lld's `pld`→`pla` relaxation,
   the `__tls_get_addr_opt` fast path, and multiple TOCs beyond the 64 KiB
   small-model reach.
@@ -1997,6 +2035,8 @@ mold's `arch-ppc64v1.cc` and GNU ld.
   libraries. No relaxation.
 - **GOT/PLT.** `%a5` holds the GOT. mold's 18-byte PLT0 and 14-byte entries
   (GNU ld uses 20-byte ones, so `objdump` mislabels PLT entries).
+- One GOT, addressed from its start: `--got=negative` and `--got=multigot` are
+  refused.
 - **TLS**: no descriptors. Executables keep GD/LD sequences (GNU ld relaxes
   them); static executables keep GD with module 1.
 - **Not supported**: IFUNC, absolute `.eh_frame` pointers in PIC output,
@@ -2042,6 +2082,8 @@ refused.
   (GNU ld 2.42 writes the address). An `R_SPARC_32`/`UA32` value that
   overflows in a `.stab*` section (code above 4 GiB) is truncated with a
   warning, as GNU ld ignores it (PR 12152); elsewhere it is an error.
+- A `DISP`, `WDISP` or `PC` field that cannot reach 0 for an undefined weak
+  fails the link (GNU ld ignores the overflow and writes a wrong target).
 - **PLT.** `.plt` is writable code; beyond 32764 entries mold's large form.
   Canonical PLT entries and COPY for non-PIE imports.
 - **Dynamic relocations** leave places zero (glibc adds the contents to the

@@ -168,59 +168,6 @@ pub fn validate(control: &LayoutControl, script: bool, section_start: bool, one_
     Ok(())
 }
 
-/// Shared LOAD pages must preserve both their file mapping and every
-/// permission the earlier payload needs. Later mappings may add permissions.
-pub fn check_pages(
-    outsecs: &[OutputSection],
-    order: &[OutputSectionId],
-    segments: &[Segment],
-    page: u64,
-    lld: bool,
-) -> anyhow::Result<()> {
-    // LLD allows explicitly placed payload to overlay mapped ELF headers.
-    // Exclude only the header-only mapping: it must not hide a conflicting
-    // pair of payload LOADs when its own end extends beyond the first one.
-    let mut loads: Vec<&Segment> =
-        segments.iter().filter(|seg| seg.memsz > 0 && !(lld && seg.first > seg.last && seg.offset == 0)).collect();
-    loads.sort_unstable_by_key(|seg| seg.vaddr);
-    let Some((&first, rest)) = loads.split_first() else {
-        return Ok(());
-    };
-    let mut low = first;
-    for &high in rest {
-        let low_end = align_up(low.vaddr.saturating_add(low.memsz), page);
-        if high.vaddr & !(page - 1) < low_end
-            && (low.flags & !high.flags != 0 && low.first <= low.last && high.first <= high.last
-                || low.offset.wrapping_sub(low.vaddr) != high.offset.wrapping_sub(high.vaddr)
-                // The kernel maps a LOAD without file bytes as zero pages
-                // from its first page, erasing the file bytes before it.
-                || high.filesz == 0 && low.filesz != 0 && high.vaddr & !(page - 1) < align_up(low.vaddr + low.filesz, page))
-        {
-            let name = |seg: &Segment| {
-                if seg.first > seg.last {
-                    return "ELF headers".to_owned();
-                }
-                String::from_utf8_lossy(&outsecs[order[seg.first].index()].name).into_owned()
-            };
-            return Err(bald_error::invalid_invocation(format!(
-                "the LOAD segment of {} [{:#x}, {:#x}) and the one of {} [{:#x}, {:#x}) share \
-                 a {page:#x}-byte page, which one would map over the other; place them \
-                 (-T, --section-start) at least a page apart",
-                name(low),
-                low.vaddr,
-                low.vaddr + low.memsz,
-                name(high),
-                high.vaddr,
-                high.vaddr + high.memsz,
-            )));
-        }
-        if high.vaddr.saturating_add(high.memsz) > low.vaddr.saturating_add(low.memsz) {
-            low = high;
-        }
-    }
-    Ok(())
-}
-
 pub fn shared_page_offset(segments: &[Segment], visited: &[usize], addr: u64, page: u64) -> Option<u64> {
     visited.iter().rev().find_map(|&index| {
         let segment = &segments[index];

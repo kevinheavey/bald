@@ -1,4 +1,6 @@
-//! GNU unwind input types: the rebuilt header is initially SHT_NULL.
+//! The ELF types and first appearances GNU ld gives inputs while it places
+//! orphans: the rebuilt unwind header and `.dynbss` are initially SHT_NULL.
+use bald_elf_types::SHT_NULL;
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_script_types::{LinkerMade, ScriptItem, ScriptSecPlan};
 
@@ -11,7 +13,7 @@ pub fn input_types(
 ) -> Vec<(OutputSectionId, u32)> {
     let kind = |name: &[u8]| match name {
         b".eh_frame" => Some(frame_type),
-        b".eh_frame_hdr" => Some(0),
+        b".eh_frame_hdr" => Some(SHT_NULL),
         _ => None,
     };
     let mut types: Vec<_> =
@@ -45,9 +47,12 @@ pub fn input_types(
     // Backend reconstruction must not move an input's first appearance to
     // the end of GNU's orphan visitation order (notably .eh_frame).
     let frame = made.iter().find(|input| input.name == b".eh_frame").and_then(|input| input.id);
-    let Some(frame) = frame else {
+    // GNU ld adds `.dynbss`, for copied variables, to its first object.
+    let copies = made.iter().find(|input| input.name == b".dynbss").and_then(|input| input.id);
+    let copies = copies.filter(|id| plans.iter().all(|plan| plan.out_sec != *id));
+    if frame.is_none() && copies.is_none() {
         return types;
-    };
+    }
     let mut seen = rustc_hash::FxHashSet::default();
     let mut ordered = Vec::new();
     for (file, placements) in files.iter().zip(placements) {
@@ -55,13 +60,19 @@ pub fn input_types(
             let id = placement
                 .out_sec
                 .output_section()
-                .or_else(|| (placement.out_sec == bald_layout_placement::EH_FRAME_SEC).then_some(frame));
+                .or_else(|| frame.filter(|_| placement.out_sec == bald_layout_placement::EH_FRAME_SEC));
             if let Some(id) = id
                 && seen.insert(id)
             {
                 let kind = types.iter().find(|(output, _)| *output == id).map_or(section.sh_type, |(_, kind)| *kind);
                 ordered.push((id, kind));
             }
+        }
+        if !file.sections.is_empty()
+            && let Some(copies) = copies
+            && seen.insert(copies)
+        {
+            ordered.push((copies, SHT_NULL));
         }
     }
     ordered.extend(types.into_iter().filter(|(id, _)| seen.insert(*id)));

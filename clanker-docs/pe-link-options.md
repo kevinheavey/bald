@@ -49,7 +49,9 @@ On 23 December 2026, on four cores:
 | Again, 40 minutes on two cores, with more options | 39,282 | `/discard-section` |
 | Again, 40 minutes on four cores | 80,402 | A wrong copy of an exported symbol |
 | Again, 45 minutes on four cores | 98,063 | `/includeoptional` |
-| Again, 40 minutes on four cores | about 70,000 | The order of archive members |
+| Again, 40 minutes on four cores | Not counted, as it was stopped early | The order of archive members |
+| Again, 45 minutes on four cores | 104,910 | That order for a name both exported and optional |
+| Small archives with random exports, fallbacks and optional names, only comparing the order, by a script not kept | 8,304 | Nothing, after the fixes |
 | The nine other generators that take `--checker`, 5 minutes each | 11,884 | Nothing |
 | `pe_link_programs.py --vary`, programs run under Wine | 1,760 | Nothing. One program hung once, but not in 400 more runs |
 
@@ -85,7 +87,7 @@ The generator allows for these, and Bald is meant to behave as it does.
 - With `/largeaddressaware:no`, only Bald picks an image base below 2 GiB.
 - With `/discard-section`, LLD forgets a dropped global symbol of an archive member even if an
   `/include` or a section that `/opt:ref` drops uses it. Bald reports it as undefined. Both do for
-  other objects.
+  other objects. Only LLD refuses an unused one in an associative COMDAT.
 - LLD leaves thunks that load an import by ordinal out of the Control Flow Guard table.
 - LLD loads the members of a `/start-lib` group depth first.
 - Only Bald writes unwind records for the ARM64 code that loads delayed DLLs.

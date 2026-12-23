@@ -2,6 +2,22 @@
 # scripts/check-crates-aeneas.py --format relink. See scripts/crates-aeneas.toml and
 # scripts/crates-aeneas-wasm.toml for the keys.
 
+[models]
+"alloc.vec.Vec.as_mut_slice" = "fun v => ok (v.deref, fun s => ⟨s⟩)"
+
+[pe-incr-selection]
+roots = ["crate::same"]
+parallel = true
+cases = "ImageSameCases"
+modules = { Straight = [], ImageSame = ["same_exact"] }
+
+[elf-replace-eh]
+roots = ["crate::header"]
+include = ["bald_elf_replace_elf::_", "bald_eh_frame_read::augmentation::Cie"]
+parallel = true
+cases = "EhHeaderSortCases"
+modules = { Straight = [], EhHeaderSort = ["header_sorted", "header_refused"] }
+
 [elf-replace-state]
 roots = ["crate::write_members", "crate::read_members"]
 cases = "MemberTrailerCases"

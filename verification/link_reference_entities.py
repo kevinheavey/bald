@@ -230,6 +230,32 @@ def zero_limits(ref):
                 run(ref, mode, "overlap", narrow, failure="observed bytes")
 
 
+def relative(ref, producers):
+    # The raw addend picks the entry, even though the CPU adds the four
+    # bytes of the field. The code takes them off again.
+    objects = [assemble(f"relative-{name}", f"""
+        .global {name}
+        {name}: .byte 0x48,0x8d,0x05
+                .reloc .,R_X86_64_PC32,.rodata.str1.1+{pos}
+                .long 0
+                movzbl -4(%rax),%ecx
+                {after}
+                .byte 0x48,0x8d,0x05
+                .reloc .,R_X86_64_PC32,.rodata.str1.1+{other}
+                .long 0
+                movzbl -4(%rax),%ecx
+                {last}
+        .section .rodata.str1.1,"aMS",@progbits,1
+        .string {strings}
+    """) for name, pos, other, strings, after, last in [
+        ("_start", 0, 4, '"\\012ab", "shared"', "mov %ecx,%edi",
+         "lea -83(%rdi,%rcx),%edi; call next; mov $60,%eax; syscall"),
+        ("next", 1, 7, '"shared", " x"', "lea -104(%rdi,%rcx),%edi", "lea -32(%rdi,%rcx),%edi; ret"),
+    ]]
+    for _, path in implementations(ref, producers, "relative", objects):
+        require(path.read_bytes().count(b"shared\0") == 1, (path, "repeated literal"))
+
+
 def preserve(ref):
     # A public array and a local object spanning two units both need
     # stable relative offsets. A missing use leaves the last unit unanchored.
@@ -268,5 +294,6 @@ def check_entities(ref, producers):
     words(ref, producers)
     zero_entries(ref, producers)
     zero_limits(ref)
+    relative(ref, producers)
     preserve(ref)
     print("Independent merge entries, section offsets, shifted labels and wide strings passed")

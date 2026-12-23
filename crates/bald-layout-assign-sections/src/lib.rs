@@ -104,6 +104,7 @@ fn ordered_addresses(
         headers_addr: ordered.headers_addr,
         adjusted_phnum: None,
         unused_phdrs: 0,
+        order: None,
         segments: ordered.segments,
         vaddr: ordered.vaddr,
         file_data_end: off,
@@ -353,6 +354,8 @@ pub fn prepare<'link>(
             _ => dyn_info.is_some() || !opts.image.headerless,
         };
     let note_groups = bald_layout_segments::note_groups_for(&outsecs, &order, opts.script, opts.section_start);
+    let note_runs: Vec<_> =
+        (note_groups.iter()).map(|&(first, last, align)| (order[first], order[last], align)).collect();
     let relro_phdr = !opts.image.headerless
         && relro_enabled
         && (replacing_script.is_some()
@@ -616,6 +619,7 @@ pub fn prepare<'link>(
         headers_addr,
         adjusted_phnum,
         unused_phdrs,
+        order: reordered,
         mut segments,
         vaddr,
         file_data_end,
@@ -668,6 +672,7 @@ pub fn prepare<'link>(
                     && opts.relro
                     && bald_layout_builtin_segments::has_ld_relro(&outsecs, opts.now),
                 relro_enabled,
+                join_loads: !opts.image.incremental.enabled(),
             },
             &mut outsecs,
             &mut placements,
@@ -682,6 +687,7 @@ pub fn prepare<'link>(
     if opts.script.is_some() {
         bald_layout_placement::apply_folds(par, &mut placements, folds);
     }
+    order = reordered.unwrap_or(order);
     if let Some((first, alignment)) = restore_tls_align {
         outsecs[first].align = alignment;
     }
@@ -799,8 +805,6 @@ pub fn prepare<'link>(
         tls.filesz =
             bald_layout_segments::tls_file_size(&outsecs, &order, last, tls.vaddr, tls.vaddr + tls.memsz, tls.offset);
     }
-    let note_runs: Vec<_> =
-        (note_groups.iter()).map(|&(first, last, align)| (order[first], order[last], align)).collect();
     if let Some(dynamic) = dyn_info.as_ref().filter(|d| !d.metadata.copies.is_empty()) {
         for name in [b".bss".as_slice(), b".data.rel.ro".as_slice()] {
             if let Some(&id) = by_name.get(name)

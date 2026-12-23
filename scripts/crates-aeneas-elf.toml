@@ -29,6 +29,15 @@
 "core.num.nonzero.NonZeroU32NonZeroU32Inner.Insts.CoreConvertTryFromNonZeroU64NonZeroU64InnerTryFromIntError.try_from" = "fun x => ok (if h : x.inner.val.val < 2 ^ 32 then .Ok ⟨⟨UScalar.ofNatCore x.inner.val.val h, x.inner.property⟩⟩ else .Err ())"
 "core.num.nonzero.NonZeroU32NonZeroU32Inner.MAX" = "ok ⟨⟨4294967295#u32, by decide⟩⟩"
 "core.result.Result.map_or" = "fun r u f => match r with | .Ok x => opsfunctionFnOnceFTupleTUInst.call_once f x | .Err _ => ok u"
+"core.iter.adapters.filter.Filter.Insts.CoreIterTraitsIteratorIterator.fold" = "fun i acc f => core.iter.traits.iterator.Iterator.fold.default (core.iter.traits.iterator.IteratorFilter traitsiteratorIteratorInst opsfunctionFnMutPTupleSharedClause0_ItemBoolInst) opsfunctionFnMutFoldPairAccInst i acc f"
+"core.sync.atomic.private.Align4" = "T"
+"core.sync.atomic.private.Align8" = "T"
+# What one call sees of a shared word: its load, and what each read-modify-write would find.
+"core.sync.atomic.Atomic" = "T × (T → T)"
+"core.sync.atomic.AtomicU64Align8U64.load" = "fun word _ => ok word.1"
+"core.sync.atomic.AtomicU64Align8U64.fetch_or" = "fun word bits _ => ok (word.2 bits)"
+"alloc.vec.Vec.split_off" = "fun v i => if i.val ≤ v.val.length then ok (.from (v.val.drop i.val) (Nat.le_trans (by simp) v.property), .from (v.val.take i.val) (Nat.le_trans (by simp) v.property)) else fail .panic"
+"serial_with" = "fun t a b => do let (x, t) ← coreopsfunctionFnOnceT3TupleMut0TXInst.call_once a t; let (y, t) ← coreopsfunctionFnOnceT4TupleMut0TYInst.call_once b t; ok ((x, y), t)"
 
 [bucket-sort]
 roots = ["crate::prefixes", "crate::advance"]
@@ -66,10 +75,66 @@ roots = ["crate::decode", "crate::encode"]
 cases = "PathSpellingCases"
 modules = { Straight = [], PathSpelling = ["every_name_returns"] }
 
+[join]
+roots = ["crate::join"]
+opaque = ["crate::serial_with"]
+parallel = true
+cases = "PhaseJoinCases"
+modules = { PhaseJoin = ["same_results"] }
+
 [llvm-lto-types]
 roots = ["crate::index_only::IndexOnly::request", "crate::index_only::IndexOnly::list", "crate::index_only::IndexOnly::enabled"]
 cases = "IndexListCases"
 modules = { IndexList = ["last_list_wins"] }
+
+[output-dyn-symbols]
+roots = ["crate::par_copy"]
+parallel = true
+cases = "DynSymbolsCopyCases"
+modules = { Straight = [], DynSymbolsCopy = ["copied"] }
+
+[gc-state]
+roots = ["crate::Live::get", "crate::Live::mark"]
+include = ["bald_input_types::_"]
+cases = "LiveMarkCases"
+modules = { Straight = [], LiveMark = ["get_sees", "mark_wins"] }
+
+[gc-closure]
+roots = ["crate::chase"]
+include = ["bald_input_types::_"]
+cases = "ChaseCases"
+modules = { Straight = [], Chase = ["owes_nothing"], Drain = ["closure"] }
+
+[resolve-demand-state]
+roots = ["crate::focus"]
+parallel = true
+cases = "FocusLibrariesCases"
+modules = { Straight = [], FocusLibraries = ["in_order"] }
+
+[resolve-extract-speculate]
+roots = ["crate::on_drain_pool"]
+parallel = true
+cases = "DrainPoolCases"
+modules = { DrainPool = ["same_result"] }
+
+[resolve-dso-types]
+roots = ["crate::defined_types"]
+include = ["bald_elf_types::_", "bald_input_types::_", "bald_elf_abi::_"]
+types = [
+    "bald_input_decompress.sections.Overrides",
+    "bald_input_facts.section_sizes.SectionSizes",
+    "bald_input_facts.symbol_features.SymbolFeatures",
+    "bald_input_origin.Origin",
+    "bald_input_relocations.lazy.LazyRelocations",
+    "bald_input_relocations.RelaTables",
+    "bald_input_storage.LinkStorage",
+    "bald_section_class.SectionClass",
+    "bald_section_class.features.NameFlags",
+    "bald_section_class.features.SectionFeatures",
+]
+parallel = true
+cases = "DefinedTypesCases"
+modules = { Straight = [], DefinedTypes = ["all_types"] }
 
 [ragged-table]
 roots = ["crate::RaggedSet::into_sorted_positions"]
@@ -92,10 +157,10 @@ cases = "KeptInputsCases"
 modules = { Straight = [], KeptInputs = ["boundaries_follow_the_kept_inputs", "only_the_removed_inputs_go", "repeats_go_and_force_their_provider"] }
 
 [input-patch-relocs]
-roots = ["crate::_::project_pc"]
+roots = ["crate::_::project_pc", "crate::scalar_plan"]
 include = ["bald_elf_types::_", "bald_binary_read::_", "bald_elf_incr_route::_", "bald_input_cache_fingerprint::fields::_", "bald_arithmetic::_"]
 cases = "PcRebaseCases"
-modules = { Straight = [], StubBytes = [], PcRebase = ["pc16_keeps_its_target", "pc32_keeps_its_target", "pc64_keeps_its_target", "other_fields_are_refused"] }
+modules = { Straight = [], StubBytes = [], PairSort = [], RelocRows = [], PcRebase = ["pc16_keeps_its_target", "pc32_keeps_its_target", "pc64_keeps_its_target", "other_fields_are_refused"], FieldOverlap = ["overlap_exact"], MovedFields = ["plan_exact", "plan_refused", "x86_64_needs"] }
 
 [output-build]
 roots = ["crate::section_spans", "crate::stage_copy", "crate::add_counts", "crate::chunk_start", "crate::file_starts", "crate::scatter_file"]

@@ -36,7 +36,8 @@ pub fn notes(object: &Elf<'_>) -> u64 {
         (section.kind == bald_elf_types::SHT_NOTE && section.flags & bald_elf_types::SHF_ALLOC != 0)
             .then(|| object.bytes(i).unwrap_or_default())
     };
-    bald_input_fingerprint::notes(object.sections.iter().enumerate().filter_map(loaded), uncopied(object).is_some())
+    let unpatched = uncopied(object).is_some() || own_table(object);
+    bald_input_fingerprint::notes(object.sections.iter().enumerate().filter_map(loaded), unpatched)
 }
 
 /// The first section of `object` that no patch writes
@@ -48,12 +49,21 @@ pub fn uncopied<'a>(object: &Elf<'a>) -> Option<&'a [u8]> {
     })
 }
 
+/// Whether `object` has entries in a table of the program's own, whose
+/// places in the image a patch does not keep.
+fn own_table(object: &Elf<'_>) -> bool {
+    bald_elf64_view::Elf64View::parse(object.data).is_ok_and(|view| bald_elf64_view::own_tables::any(view, object.data))
+}
+
 /// Fail if a patch would leave out, or leave stale, what `object` has or,
 /// by the hash of its [`notes`], `had` in a section no patch writes.
 /// Nor does a patch keep code next to what it runs on into.
 pub fn check_uncopied(object: &Elf<'_>, had: Option<u64>) -> Result<(), String> {
     if bald_elf64_view::runs_on::any(object.data) {
         return Err("its code runs on into the next section".into());
+    }
+    if own_table(object) {
+        return Err("it has entries in a table that is ordered by its place in the image".into());
     }
     match uncopied(object) {
         Some(name) => Err(format!("{} is written by full links only", String::from_utf8_lossy(name))),
@@ -64,14 +74,23 @@ pub fn check_uncopied(object: &Elf<'_>, had: Option<u64>) -> Result<(), String> 
     }
 }
 
-/// Whether the AArch64 code before `address` runs on into what is there,
+/// Whether the code before `address` runs on into what is there,
 /// which a patch must then leave in place.
 pub fn runs_into(image: &Elf<'_>, address: u64) -> bool {
-    image.header.machine == bald_elf_types::EM_AARCH64
-        && (address.checked_sub(4))
-            .and_then(|before| usize::try_from(image.offset_of(before)?).ok())
-            .and_then(|at| image.data.get(at..)?.first_chunk())
-            .is_some_and(|&word| bald_elf64_view::runs_on::surely(word))
+    const LAST: u64 = 16;
+    let before = |section: &&bald_elf_replace_elf::Section| {
+        section.flags & bald_elf_types::SHF_EXECINSTR != 0
+            && section.addr < address
+            && address - section.addr <= section.size
+    };
+    image.sections.iter().find(before).is_some_and(|section| {
+        let first = section.addr.max(address.saturating_sub(LAST));
+        let code = image.offset_of(first).and_then(|at| {
+            let at = usize::try_from(at).ok()?;
+            image.data.get(at..at.checked_add((address - first) as usize)?)
+        });
+        code.is_some_and(|code| bald_elf64_view::runs_on::surely(image.header.machine, code))
+    })
 }
 
 /// Each property type and its payload.

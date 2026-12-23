@@ -6,9 +6,8 @@
 //! gives those sections there (`block_shift`), and the split only has to add
 //! what differs. Writing them to the program first meant a gigabyte copied
 //! and then dropped from the page cache again for a large debug link.
-use anyhow::{Context, Result};
+use anyhow::Result;
 use bald_elf_types::{SHF_ALLOC, SHT_NOTE};
-use bald_error::implementation::integer_context as int_context;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_output_debug_split_contents::{block_shift, plan};
 use bald_output_io::OutputTransaction;
@@ -126,6 +125,8 @@ impl Tail {
     pub fn overlay(&self, map: &mut MmapMut, len: usize) -> Result<()> {
         #[cfg(target_os = "linux")]
         {
+            use anyhow::Context as _;
+            use bald_error::implementation::integer_context as int_context;
             use std::os::fd::AsRawFd as _;
             let at = usize::try_from(self.at).map_err(|e| int_context(e, "output file exceeds address space"))?;
             let offset = libc::off_t::try_from(self.at - self.shift).context("debug file offset overflows")?;

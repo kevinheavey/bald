@@ -69,6 +69,7 @@ It needs the packages and Rust targets that the `machines` job in
 | `SystemLinkUnwind` | The unwinder's search |
 | `SystemLinkAudit`, `SystemLinkProofs`, `SystemLinkScriptProofs`, `SystemLinkMachineProofs` | State and check what the bytes mean |
 | `SystemLinkCompare`, `SystemLinkCompareStatic`, `SystemLinkCompareStale`, `SystemLinkCompareMoved` | [Compare another linker's file](#comparing-other-linkers) with the plan |
+| `SystemLinkCompareNear`, `SystemLinkCompareFold` | Its searches in ordered tables, and which sections `--icf` may join |
 | `SystemLinkFinish` | Hand the placement to the [output stage](link-output.md), for symbols, debug information and related options |
 
 ## What a successful link means
@@ -132,6 +133,7 @@ another linker means the same as our own link of the same command. `FILE` comes
 first, then the linker arguments. It writes nothing. There are no profiles, so
 it takes the commands of `gcc` and `clang` unchanged. For a file from LLD, or from Bald in LLD's mode, put
 `--flavor=ld.lld` first if the link has archives. LLD can choose other members, and another order.
+[Another checker](link-debug-check.md) compares debug information, symbols and the build ID.
 
 [The comparison](../verification/SystemLinkCompare.lean) plans the link and
 reads the other file as the loader does. It works on files without section
@@ -166,7 +168,24 @@ it in every hash table. Its size can also be that of a jump left by a [moved fun
 
 The loader may only write the relocated fields of a section, and no two sections
 may overlap. This matters for private storage, whose place is known only from
-the references under test. The theorems say what a successful comparison means:
+the references under test.
+
+**Folded functions.** The plan never folds, so that it covers any choice that another
+linker makes. With `--icf`, sections that nothing writes after relocation may
+share an address if both are equal to the bytes there. At most one of them may have an
+address that the program can compare: with `safe` that is any symbol in Clang's
+address-significance table, any symbol of an object without one, and any export.
+With `all` it is only data and the names after `--keep-unique`.
+
+**Sections that nothing refers to.** A section that no reference leads to cannot
+change what the program does, so its absence is not an error. The output lists such
+sections. Other programs may look for some, and the user can ask for others. Notes, sections
+with `SHF_GNU_RETAIN` and names after `-u` therefore have to be in the file. They are found by
+their contents, outside all other sections, and notes in a note segment.
+`__start_` and `__stop_` names lead to all input sections between them. `_end` and similar names must
+lie on the right side of every compared section.
+
+The theorems say what a successful comparison means:
 
 - `same_value`: a reference has the same value as our own pointer or GOT entry
   for the symbol, whatever the loader chooses, as long as both loads find one
@@ -175,7 +194,8 @@ the references under test. The theorems say what a successful comparison means:
   reference, including the module and offsets of thread-local ones.
 - `loaded_byte`: the other bytes of a section are the input bytes in memory
   too, whichever functions have been bound.
-- `sections_apart`: compared sections do not share memory.
+- `sections_apart`: compared sections do not share memory, apart from folded ones.
+- `required_found`: each section that has to be kept was compared.
 - `moved_function`: a call to the old address of a moved function reaches the
   function, with registers and memory unchanged.
 - `one_address`: everything that needs the address of a function gets the same one.
@@ -191,8 +211,8 @@ command.
 
 Not compared:
 
-- Sections that nothing leads to, and their frame records. The output lists the
-  sections, apart from merged constants.
+- Other sections that nothing leads to, and their frame records.
+- The value of a name that a linker script defines.
 - Bytes that never run, such as the padding of a PLT entry, padding between
   variables, and words that the loader overwrites.
 - GNU properties other than processor features. At most, a loader refuses a file because of them.
@@ -201,16 +221,24 @@ Not compared:
 
 [The test](../verification/system_link_compare.py) compares GNU ld, LLD and Bald
 on the programs of `system_link.py`, on shared libraries, and on every model of
-thread-local access from GCC and Clang. It then damages
-calls, code, slots, relocations, permissions, search paths, unwind tables and
-thread-local requests, and
+thread-local access from GCC and Clang. It also takes a Rust release program and folded
+functions. It then damages
+calls, code, slots, relocations, permissions, search paths, unwind tables,
+retained sections and thread-local requests, and
 expects each to be rejected.
 
-With `--icf`, the other linker can fold other sections than ours, so the plan folds none. Instead,
-equal sections may be at one place if the program cannot write to them. All references of each are
-still followed. With `--icf=safe`, two functions whose addresses the program can see must stay apart.
 With `--shuffle-sections`, the comparison looks for an order in which the pieces fill the
 section between `__start_` and `__stop_` symbols.
+
+The time grows with the size of the program. Most of it goes into our own
+plan of the link. On four cores of a cloud machine, one comparison took:
+
+| Program | References | Time | Memory |
+| --- | --- | --- | --- |
+| Rust hello world | 7 thousand | 1 s | 90 MB |
+| Ninja 1.12.1, C++ release | 9 thousand | 1 s | 90 MB |
+| ripgrep 14.1.1, release | 99 thousand | 5 s | 270 MB |
+| ripgrep 14.1.1, debug | 209 thousand | 18 s | 400 MB |
 
 ### Static files
 
@@ -271,6 +299,10 @@ inputs for this, not the earlier links:
 If the function itself starts with a jump, its unwind record or the bytes around it
 tell the two apart.
 
+The offsets in a `switch` table do not count as addresses. An entry holds the target plus its own
+distance from the start of the table, and that sum can be the start of the next function by chance. If it names
+the section and not a symbol, nothing tells it from a pointer.
+
 Retired code and unwind records need no evidence. Every reference is followed, so
 nothing leads to old code, and `frame_found` holds for each compared function
 whatever else the search table lists. `dladdr` and backtraces can name a moved
@@ -282,7 +314,8 @@ jumps, changes one of two equal pointers, and compares files from all four linke
 export, a library function, a resolver or a table entry.
 
 [`check-relinked-elf.py`](../scripts/check-relinked-elf.py) lets the relink fuzzer use the comparison
-for [long random histories](../scripts/README.md#relink-fuzzing).
+for [long random histories](../scripts/README.md#relink-fuzzing). It also compares the file
+from before each edit. If that prints something else than the current one, it has to be rejected.
 
 ## Language runtimes
 

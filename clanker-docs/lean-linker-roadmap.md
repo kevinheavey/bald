@@ -37,11 +37,20 @@ This is the only roadmap for the Lean linker. To start a session, say
    another stream's feature is missing, use a small fixture and carry on.
 5. When an item lands, delete it here in the same commit and put lasting
    detail in the feature document. A stream is finished when its
-   **Done when** programs link, run and are tested in CI.
+   **Done when** programs pass locally, the work is pushed and a CI job
+   will run their tests.
 
 Push small, tested commits directly to `main` unless your session was told
 to use a branch. If `main` moves, rebase, rerun the checks and push
 normally. Never force-push. Streams 12 and up [have more rules](#rules-for-these-streams).
+
+**Don't wait for CI.** A full run takes an hour or two. Run the tests and proofs that your
+change affects locally, push, and take the next item. Where a stream says that
+something passes in CI, a passing local run and a CI job that includes it are enough.
+Only streams 13 and 107 start or follow the proof workflows (`aeneas.yml` and `kani.yml`).
+If something can't run locally, such as a Mach-O program on a Mac, start only the workflow
+for it and carry on while it runs. If a run is all that is left, say in your final
+report what is unconfirmed, and finish.
 
 ## Streams at a glance
 
@@ -233,9 +242,28 @@ the traversal, some input decoding and the glue between crates.
   assumption as its stream lands.
 - Prove that Bald's driver runs those stages in that order on each route,
   including the two-stage and pipelined ones.
-- List each remaining assumption in one place, with the reason for it.
+- Add each remaining assumption to the list below, with the reason for it.
 - Extend the theorem to static PIE, then dynamic output, and add the streams
   that this needs.
+
+**Assumptions about parallel code.** The [model of `bald-par`](aeneas.md#parallel-code)
+cannot prove these about Rust:
+
+- Rayon runs a parallel iterator, reduction, sort or join in one of the ways that a `Par`
+  describes: it cuts the items into neighbouring runs, calls the closure for each item, puts the
+  results in order, and returns when every call has. Rayon has no proof of this.
+- Rayon's sorts meet their documentation: a sorted permutation, which keeps equal items in order
+  if the sort is stable. Nothing is assumed for an order that is not a strict weak one.
+- `scope` runs each spawned job exactly once and returns after the last one. Aeneas rejects the
+  signatures of `scope` and `Scope::spawn`, so this is about the scope itself and not a model of it.
+- Atomic operations on one word happen in one order. `fetch_or` returns the word just before its own
+  write, and a load returns some earlier value. Rust promises this for `Relaxed` too.
+- A closure writes only what it returns, what it was given by `&mut`, and atomics. The borrow
+  checker ensures this for safe Rust. The translation does not show a write through an atomic,
+  lock, `Once` cell or raw pointer, so a proof about such a closure must say what it does there.
+- `install_in` and the size of a pool change who does the work, never the result. A closure that
+  asks for the number of threads or its own index is outside the model.
+- rustc and LLVM keep the meaning of the Rust that Aeneas translated, on every thread.
 
 **Done when** one theorem covers a complete static x86-64 link and its
 assumptions concern only the compiler, OS, libraries and translation tool.
@@ -333,6 +361,8 @@ Own the merges, `scripts/check-lean-formats.py` and the `formats` job in
 - Run the check with CI's version of Node and all of its packages, since some tests do less without them.
 - Add the packages that tests ask for to the CI job. It has Clang, the pinned LLD,
   MinGW, Wine, WASI libraries, Node and Rust targets. `macho-programs.yml` runs Mach-O programs on a Mac.
+- Merge on local results. Keep at most one `kani.yml` run going on `main`, shared with
+  stream 107, and don't hold up merges for it.
 - Look for the same code in two formats and send it to stream 12.
 - Settle type changes that affect several streams.
 
@@ -399,11 +429,16 @@ finished too. The linker rejects nothing in the corpus any more.
 **Stream 34 is finished.** [The Mach-O linker](macho-linker.md) links the corpus's C programs for
 arm64, and theorems say what they do once dyld has loaded them. Dylibs, thread-locals and
 the C++ programs that Linux can run already pass too, and so does Objective-C. **Stream 44** added
-symbols passed on from other libraries, aliases and resolvers. Swift is left for 46. No stream has the
+symbols passed on from other libraries, aliases and resolvers. No stream has the
 debug map for `-g` or the merging of equal literals yet.
 
+**Stream 45 is finished.** [The Mach-O linker](macho-linker.md#unwinding) keeps DWARF unwind records, so
+the corpus's C++ and Rust programs link and run, on a Mac too. Calls over more than 128 MB
+[go through thunks](macho-linker.md#calls-over-128-mb). Theorems say that the unwinder finds each function's own
+program, and that such a call arrives.
+
 **Stream 47 is finished.** [The Mach-O linker](macho-linker.md) links every C and C++ program for x86-64 that
-it links for arm64. The rest of the corpus waits for stream 46 on both machines.
+it links for arm64.
 
 ### Streams 35 to 47: features
 
@@ -413,8 +448,8 @@ its programs in the corpus link, run and pass in CI.
 | PE/COFF | WebAssembly | Mach-O |
 | --- | --- | --- |
 | 35 DLLs, exports and import libraries | 40 C++ and exceptions (finished) | 44 Dylibs and bundles (finished) |
-| 36 Exceptions and unwinding | 41 Rust (finished) | 45 C++ and unwinding |
-| 37 Thread-locals, the MinGW and MSVC runtimes, C++ and Rust (finished) | 42 Threads and shared memory | 46 Thread-locals, Objective-C and Swift |
+| 36 Exceptions and unwinding | 41 Rust (finished) | 45 C++ and unwinding (finished) |
+| 37 Thread-locals, the MinGW and MSVC runtimes, C++ and Rust (finished) | 42 Threads and shared memory | 46 Thread-locals, Objective-C and Swift (finished) |
 | 38 ARM64 (finished) | 43 Shared modules and wasm64 (finished) | 47 x86-64 (finished) |
 | 39 i386 | | |
 
@@ -442,6 +477,11 @@ memory and thread-locals in modules that a loader places.
 **Stream 43 is finished.** [The WebAssembly linker](link-wasm.md#shared-modules) makes shared libraries and
 position-independent programs, for wasm32 and wasm64. The theorem covers what a module does with the addresses that a
 loader gives it.
+
+**Stream 46 is finished.** [The Mach-O linker](macho-linker.md#objective-c) links the corpus's Objective-C and
+[Swift](macho-linker.md#swift) programs for both machines, and they run on a Mac. A theorem says that each selector stub
+sends its message. Thread-locals needed no code of their own. LLD's merging of categories and its relative method lists
+only make files smaller, so they are left out.
 
 ### Streams 48 to 56: prove Bald's Rust
 
@@ -611,19 +651,16 @@ supports them.
 
 #### Stream 68: Real dynamic programs
 
-**Now:** [`LinkReferenceCompare`](system-link.md#comparing-other-linkers) accepts small C and C++
-programs, including one with `--icf=all`, and small Rust programs that use the standard library, with
-and without optimization. Larger programs may still fail. Each stops at the first error.
+**Now:** [`LinkReferenceCompare`](system-link.md#comparing-other-linkers) accepts Rust hello world, ripgrep
+and Ninja from Bald, GNU ld, LLD and the Lean linker. It handles folded functions, and fails if a
+section that [has to be kept](system-link.md#comparing-other-linkers) is missing.
 
 **Next**
-- Take in shared libraries, C++ release programs, ripgrep and Ninja, then a development build of Bald
-  (2.4 million relocations). Measure time and memory. Comparing a 37 MB program took about a second up to
-  the first error. The Rust validator took 73 to 104 seconds on links of Bald.
+- Take in a development build of Bald (2.4 million relocations). Reading its inputs takes over a minute, and
+  choosing its files longer. The Rust validator took 73 to 104 seconds on links of Bald.
 - Cover the rest of the contract's [hosted executables](../crates/bald-validate/README.md#hosted-executables)
   and [shared libraries](../crates/bald-validate/README.md#shared-library-providers): version scripts, copy
-  relocations, IFUNCs and folded functions.
-- Decide what "Did not reach" should mean for a pass. An input section
-  that has to be kept must not go missing unnoticed.
+  relocations and IFUNCs.
 
 Thread-local accesses belong to [stream 1](#stream-1-one-linker).
 
@@ -688,13 +725,11 @@ and also reads the PDB.
 
 Nothing here affects a running program, so a failure must say which part of the file is wrong.
 
-**Now:** the Lean linker [writes](link-output.md) all of this. For files from other linkers it checks none of it.
+**Now:** [`SystemLinkCompareDebugMain`](link-debug-check.md) checks build IDs, notes, debug information, symbols,
+separate debug files and maps of programs from Bald, GNU ld and LLD.
 
 **Next**
-- Check that a build ID is the digest that the option asks for. Bald's own
-  digests are specified in [`bald-validate-build-id`](../crates/bald-validate-build-id/README.md).
-- Check relocated DWARF, symbol tables, `-r` and `--emit-relocs`.
-- Check [separate debug files](../crates/bald-validate-debug/README.md) and `-Map`.
+- Check `-r`, and the relocations of `--emit-relocs`.
 - Take a compiled LTO link's native objects through `LinkReferenceCompare`. The check of LLVM's
   resolution choices in `bald-validate-lto` can stay in Rust.
 
@@ -725,9 +760,9 @@ These split [stream 10](#stream-10-rust-equivalence) and
 the default layout. The [rules for proving Bald's Rust](#streams-48-to-56-prove-balds-rust)
 apply, with `CoreLink*` and `LinkReference*` as the reference.
 
-**Order.** Start 75 to 78, 85, 87, 88 and 90 now. Start the other fresh link streams when 78
+**Order.** Start 75, 76, 78, 85, 87, 88 and 90 now. Start the other fresh link streams when 78
 has stated their stage. Start 91 to 95 after that. A stream that waits for
-75 to 77 can prove its functions without parallel code first.
+75 or 76 can prove its other functions first.
 
 - **Prove the stage statement.** Stream 78 owns them. If one is wrong or cannot be
   proved, agree on a change with 78 instead of proving something nearby.
@@ -767,7 +802,7 @@ diagnosed.
 | --- | --- | --- | --- |
 | 75 Closures in Aeneas | Translate closures that keep or receive borrows | The first two rows above, in the [fork](aeneas.md)'s `lean-fixes` branch. Owns the pin: others send it their changes to the fork | `drain_pre::go` apart from its recursion, `group` and `record_and_dedup` have no error from those rows |
 | 76 Other gaps in Aeneas | The remaining rows, and memory use | Each as a small Rust test in the fork, then the fix. For function pointers, recursion and `dyn`, first see whether a rewrite of the few uses in Bald is simpler | Every row is fixed or has a recommended rewrite |
-| 77 Parallel code | Parallel work gives the sequential result | All parallel work goes through `bald-par`. Model its operations in Lean as sequential ones, for closures that write only their own part. State what that assumes of Rayon and the compiler. Cover reductions, sorts, `scope` and the atomic bit sets of GC | A translated caller of each operation has a proof, and stream 10 lists the assumptions |
+| 77 Parallel code | Parallel work gives the sequential result | **Finished.** [A model of `bald-par`](aeneas.md#parallel-code) and [what it assumes](#stream-10-rust-equivalence). Add an operation to the model when a proof first needs it | A translated caller of each operation has a proof, and stream 10 lists the assumptions |
 | 78 Stage statements | One Lean statement for each stage below | Say what Bald's data after the stage means in terms of the reference's, as relations on the translated types, in `verification/aeneas/BaldStage*.lean`. Prove that together they imply `Equivalent`. Publish each as soon as it is ready | Streams 79 to 90 each have a statement, and the join is proved from them |
 
 ### Stages of a fresh link
@@ -812,7 +847,7 @@ Counts are from 2026-12-23. Count again with
 
 | Stream | Part | Catalog | Proofs | Crates, without `bald-` |
 | --- | --- | --- | --- | --- |
-| 96 | Input reading, caches, memory and writes | `elf` | 47 | `archive-providers`, `atomic-write`, `input-cache-index`, `input-cache-merge-scan`, `input-name`, `input-patch-relocs`, `input-selection`, `lto-assembly`, `lto-index`, `output-record-copy`, `parallel-write`, `reproduce`, `section-hints`, `special-output` |
+| 96 | Input reading, caches, memory and writes | `elf` | 45 | `archive-providers`, `atomic-write`, `input-cache-index`, `input-cache-merge-scan`, `input-name`, `input-selection`, `lto-assembly`, `lto-index`, `output-record-copy`, `parallel-write`, `reproduce`, `section-hints`, `special-output` |
 | 97 | Command-line state and shared options | `args` | 49 | `args-build-elf`, `args-build-id`, `args-common`, `args-diagnostics`, `args-last-wins`, `args-output-mode`, `args-parser`, `args-script-command`, `args-spelling`, `args-state`, `args-values` |
 | 98 | Option tables, response files and native commands | `args` | 47 | `args-native`, `driver-options`, `native-argv`, `relink-args`, `response-bytes` |
 | 99 | ELF and Mach-O option parsing | `args` | 28 | `args-macho`, `args-parse-a`, `args-parse-b`, `args-parse-macho`, `lld-lto-options`, `macho-driver-ld64` |
@@ -847,8 +882,10 @@ Own the merges of streams 10, 11 and 75 to 106, and the proof jobs of
   message, unless their session was told to push to `main`. Find them as
   [stream 13](#stream-13-integration) does. Merge several finished branches at a time, run the
   affected proof suites on the result, then push it to `main`.
+- Merge on local results, and never hold up a merge for CI.
 - Get every proof job passing on `main` and keep it so. Pushes to `main` don't start the
-  workflows. They run nightly, so also start them by hand after merges and repairs
+  workflows. They run nightly. In between, keep at most one run of each going on `main`, covering
+  everything merged since the last. When it ends, repair what failed and start the next
   (`gh api -X POST repos/kevinheavey/bald/actions/workflows/aeneas.yml/dispatches -f ref=main`),
   and find the commit behind a failure. An `aeneas.yml` run replaces one still waiting on `main`.
 - Return a broken branch to its stream with the error. Repair a proof on `main` yourself if a
