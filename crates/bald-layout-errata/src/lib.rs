@@ -4,9 +4,10 @@
 //! A finished layout is scanned for instructions to move; each one gets an
 //! 8-byte stub (see `bald_aarch64_errata`). Stubs are grouped after the
 //! last code of their output section when every site reaches it, which moves
-//! no code of that section at all, and otherwise directly after
-//! the site's own input section, or right before it when only that reaches
-//! (a site near the start of an input larger than the range). Groups shift
+//! no code of that section at all, and otherwise after the last input section
+//! the group's sites reach, in whole pages so that later code keeps its page
+//! offsets, or right before a site's own input when only that reaches (one
+//! near the start of an input larger than the range). Groups shift
 //! the raw binning before range-extension islands are planned, so thunk
 //! planning sees them as ordinary code. Because inserting stubs moves later
 //! code, and erratum 843419 depends on page offsets, the caller relays out
@@ -15,9 +16,10 @@
 //! reached.
 
 use anyhow::Result;
-use bald_aarch64_errata::{mapping_symbol, scan_835769, scan_843419};
+use bald_aarch64_errata::{scan_835769, scan_843419};
 use bald_aarch64_errata_types::{Errata, Patch, PatchKind, Stm32l4xxFix, Vfp11Fix};
 use bald_arithmetic::Pow2Alignment;
+use bald_elf_code_ranges::{arm_mapping_symbol, code_ranges, code_ranges_by, thumb_mapping_symbol};
 use bald_elf_types::{SHF_EXECINSTR, SHT_PROGBITS};
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_types::Bin;
@@ -281,10 +283,11 @@ impl Patches {
             let osec = &layout.outsecs[output];
             let alignment = stub_alignment(osec.align)?;
             let padding = |position: u64| stub_padding(alignment, position);
-            let bytes = |count: usize, position: u64| {
-                let size = padding(position) + count as u64 * self.stub_size;
-                alignment.max(WORD).wrapping_align_up(size)
-            };
+            // Whole pages, as lld rounds: code after the group keeps its page
+            // offsets, on which errata 843419 and 657417 depend. Other sizes
+            // bring new sites, and a whole new layout for them, many times.
+            let size = |count: usize, position: u64| padding(position) + count as u64 * self.stub_size;
+            let bytes = |count: usize, position: u64| alignment.max(PAGE).wrapping_align_up(size(count, position));
             // The last code: a table after it may have symbols around it that a
             // program walks (`__fini_array_end = .`), with no room for a stub.
             let (all_end, last) = last;
@@ -294,12 +297,13 @@ impl Patches {
             let anchor_size = files[file].section_geometry(section).0;
             let group_start = pool_capacity(files, layout, file, section).unwrap_or(anchor_size);
             let binned_end = binned.placements[file][section].offset + group_start;
+            let size = size(here.len(), binned_end);
             // Only an input after the group needs padding, where no script
-            // body aligns it again.
+            // body aligns it again. It is no code, so any page offset does.
             let size = if all_end > anchor_end && !binned.scripts_input(output, file, section) {
-                bytes(here.len(), binned_end)
+                alignment.max(WORD).wrapping_align_up(size)
             } else {
-                padding(binned_end) + here.len() as u64 * self.stub_size
+                size
             };
             let tail = osec.addr + anchor_end + (group_start - anchor_size) + size;
             if here.iter().all(|&(_, address, _)| tail.abs_diff(address) < reach) {
@@ -314,18 +318,36 @@ impl Patches {
                 });
                 continue;
             }
-            // A section too large for one group puts each site's stub after
-            // the section holding the site, padded to keep the alignment of
-            // the sections after it, or right before that section when only
-            // that reaches every site of an input larger than the range.
-            for run in here.chunk_by(|a, b| a.2.input == b.2.input) {
-                let site = run[0].2;
-                let (file, section) = (site.input.file().index(), site.input.section().index());
+            // A section too large for one group gets several, each after the
+            // input section of its last site and serving the sites before it
+            // that reach there.
+            let spot = |input: InputSectionId| {
+                let (file, section) = (input.file().index(), input.section().index());
                 let group_start =
                     pool_capacity(files, layout, file, section).unwrap_or(files[file].section_geometry(section).0);
                 let binned_start = binned.placements[file][section].offset;
-                let section_start = osec.addr + layout.placements[file][section].offset;
-                let after = section_start + group_start + bytes(run.len(), binned_start + group_start);
+                (osec.addr + layout.placements[file][section].offset, group_start, binned_start)
+            };
+            let mut next = 0;
+            while next < here.len() {
+                let rest = &here[next..];
+                let mut count = 0;
+                for run in rest.chunk_by(|a, b| a.2.input == b.2.input) {
+                    let (section_start, group_start, binned_start) = spot(run[0].2.input);
+                    let with = count + run.len();
+                    let after = section_start + group_start + bytes(with, binned_start + group_start);
+                    if count != 0 && after.abs_diff(rest[0].1) >= reach {
+                        break;
+                    }
+                    count = with;
+                }
+                let run = &rest[..count];
+                next += count;
+                let site = run[count - 1].2;
+                let (section_start, group_start, binned_start) = spot(site.input);
+                let after = section_start + group_start + bytes(count, binned_start + group_start);
+                // Right before the section when only that reaches every site
+                // of an input larger than the range.
                 let before_bytes = bytes(run.len(), binned_start);
                 // Stubs before the section move its sites up by their bytes.
                 // Only Cortex-A53 stubs go there; 32-bit ARM's and PPC32's
@@ -511,6 +533,7 @@ impl Patches {
 }
 
 const WORD: Pow2Alignment = Pow2Alignment::new(4).unwrap();
+const PAGE: Pow2Alignment = Pow2Alignment::new(4096).unwrap();
 
 fn stub_alignment(raw: u64) -> Result<Pow2Alignment> {
     Pow2Alignment::new(raw.max(1))
@@ -649,67 +672,6 @@ fn scan_file(
         }
     }
     Ok(sites)
-}
-
-/// The code ranges `(section, start, end)` of `sections` (sorted), sorted,
-/// from the `$x`/`$d` mapping symbols as lld reads them: in address order,
-/// with repeats of one kind and a leading data symbol dropped. A section
-/// without mapping symbols has no code range.
-fn code_ranges(obj: FileRef, sections: &[usize]) -> Result<Vec<(usize, usize, usize)>> {
-    code_ranges_by(obj, sections, mapping_symbol)
-}
-
-/// `code_ranges`, with `mapping` saying which mapping symbols open code.
-fn code_ranges_by(
-    obj: FileRef,
-    sections: &[usize],
-    mapping: fn(&[u8]) -> Option<bool>,
-) -> Result<Vec<(usize, usize, usize)>> {
-    let mut symbols: Vec<(usize, u64, bool)> = Vec::new();
-    for (index, symbol) in obj.symbols.iter().enumerate().take(obj.first_global).skip(1) {
-        if obj.sym_name_tail(symbol).first() != Some(&b'$') {
-            continue;
-        }
-        let Some(code) = mapping(obj.sym_name(symbol)) else {
-            continue;
-        };
-        let Some(section) = obj.sym_real_section(index) else {
-            continue;
-        };
-        if sections.binary_search(&section.index()).is_ok() {
-            symbols.push((section.index(), symbol.st_value, code));
-        }
-    }
-    // Stable: equal addresses keep symbol-table order, as in lld.
-    symbols.sort_by_key(|&(section, value, _)| (section, value));
-    let mut ranges = Vec::new();
-    for run in symbols.chunk_by(|a, b| a.0 == b.0) {
-        let section = run[0].0;
-        let size = obj.section_bytes(section)?.len();
-        let mut kinds: Vec<(u64, bool)> = Vec::with_capacity(run.len());
-        for &(_, value, code) in run {
-            if kinds.last().is_none_or(|&(_, last)| last != code) {
-                kinds.push((value, code));
-            }
-        }
-        let first = usize::from(kinds.first().is_some_and(|&(_, code)| !code));
-        for pair in kinds[first..].chunks(2) {
-            let start = pair[0].0 as usize;
-            let end = pair.get(1).map_or(size, |&(value, _)| value as usize);
-            ranges.push((section, start.min(size), end.min(size)));
-        }
-    }
-    Ok(ranges)
-}
-
-/// 32-bit ARM's mapping symbols, as the Cortex-A8 scan reads them: `$t`
-/// opens Thumb code, `$a` and `$d` close it.
-fn thumb_mapping_symbol(name: &[u8]) -> Option<bool> {
-    match name {
-        [b'$', kind @ (b't' | b'a' | b'd')] => Some(*kind == b't'),
-        [b'$', kind @ (b't' | b'a' | b'd'), b'.', ..] => Some(*kind == b't'),
-        _ => None,
-    }
 }
 
 /// Cortex-A8 erratum sites in one file at the layout's addresses: branches
@@ -893,12 +855,6 @@ fn arm_stub_size(errata: Errata) -> u64 {
         size = size.max(bald_arm_errata::stm32l4xx::VENEER_SIZE);
     }
     size
-}
-
-/// 32-bit ARM's mapping symbols for the VFP11 scan: `$a` opens ARM code,
-/// `$t` and `$d` close it.
-fn arm_mapping_symbol(name: &[u8]) -> Option<bool> {
-    thumb_mapping_symbol(name).map(|thumb| !thumb && name[1] == b'a')
 }
 
 /// VFP11 sites in ARM code and STM32L4xx sites in Thumb code, which depend

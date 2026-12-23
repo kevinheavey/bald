@@ -2455,6 +2455,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-elf-code-ranges"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-aarch64-errata",
+ "bald-input-types",
+]
+
+[[package]]
 name = "bald-elf-common-policy"
 version = "2.0.0"
 dependencies = [
@@ -9290,6 +9299,7 @@ dependencies = [
  "bald-arm-errata",
  "bald-dynamic",
  "bald-elf-arm",
+ "bald-elf-code-ranges",
  "bald-elf-ppc32",
  "bald-elf-types",
  "bald-error",
