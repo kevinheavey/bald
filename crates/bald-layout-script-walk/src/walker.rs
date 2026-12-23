@@ -580,7 +580,10 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             }
         }
         if let Some(Command::Output(output)) = cmd.and_then(|index| script.commands().get(index)) {
-            if let Some(expression) = &output.align {
+            // The first pass has no value for a later symbol, and alignment only grows.
+            if let Some(expression) =
+                output.align.as_ref().filter(|e| inputs.lld || !inputs.reads_later(e, &self.symbols))
+            {
                 declared_align = output_alignment(self.eval(expression, self.dot)?, inputs.lld)?;
             }
             let inputs_placed = self.plan(section).is_some_and(|plan| plan.places_input(inputs.linker_made));

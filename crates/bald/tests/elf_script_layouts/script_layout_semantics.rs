@@ -302,6 +302,20 @@ fn gnu_dot_assignments_measure_with_later_aliases() {
     }
 }
 
+/// A section's `ALIGN` that read a later symbol took the first pass's zero
+/// for it: the link failed, or the section moved megabytes away.
+#[test]
+fn gnu_section_alignment_reads_later_symbols() {
+    let text = ".text\n.globl _start, from, to\n_start: nop\nfrom: .skip 32\nto: nop\n";
+    for (align, later) in [("st - 0x400000", "st = 0x400020"), ("st - from", "st = to"), ("st", "st = 32")] {
+        let script =
+            format!("SECTIONS {{ . = 0x400000; .text : {{ *(.text) }} .b : ALIGN({align}) {{ LONG(1) }} {later}; }}\n");
+        let case = Case::scripted(text, &script);
+        case.link("ld", &[]);
+        assert_eq!(case.section_address(".b"), 0x400040, "{align}: {}", case.readelf("-SW"));
+    }
+}
+
 /// `SUBALIGN(n)` sets both input placement and output header alignment to
 /// `n`, even when an input has a larger natural alignment. GNU ld 2.44 and
 /// LLD agree: the eight-byte `.b` input is packed after the one-byte `.a`
