@@ -79,6 +79,10 @@ pub fn definitions_of<'o>(
                 )
                 .into());
             }
+            // What moves leaves a jump at its old address, which serves only calls.
+            if pinned.function && symbol.kind() != STT_FUNC {
+                return Err(format!("{} is no longer a function", String::from_utf8_lossy(name)).into());
+            }
             pinned_in[section].push((symbol.value, pinned));
         } else if let Some(other) = image_globals.get(name) {
             if !in_old(other.value) {

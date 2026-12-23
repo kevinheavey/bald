@@ -93,3 +93,35 @@ fn patch_refuses_a_direct_call_a_library_cannot_bind() {
     let text = String::from_utf8_lossy(&relink.stderr);
     assert!(!relink.status.success() && text.contains("cannot bind to a preemptible symbol"), "{text}");
 }
+
+/// A moved function leaves a jump at the address it is exported by. Data
+/// among the code, marked as a function by mistake, was exported there too
+/// once marked as data, so other modules read the jump's bytes.
+#[test]
+fn data_that_was_marked_as_a_function_is_not_exported_as_its_jump() {
+    bald_test_support_host_tools::skip_unless!(
+        cfg!(target_arch = "x86_64") && available("gcc"),
+        "skipping: gcc for x86-64 not available"
+    );
+    let dir = &bald_test_support_drivers::scratch_dir();
+    std::os::unix::fs::symlink(bald_executable(), dir.join("ld")).unwrap();
+    let bin = format!("-B{}", dir.display());
+    let cache = dir.join("cache");
+    let library = |kind: &str, value: u32, padding: &str| {
+        let text = format!(
+            ".globl table, code\n.type table, {kind}\n.balign 4\ntable: .long {value}\n.size table, .-table\n\
+             .type code, @function\ncode: .cfi_startproc\n{padding}ret\n.cfi_endproc\n.size code, .-code\n\
+             .section .note.GNU-stack,\"\",@progbits\n"
+        );
+        std::fs::write(dir.join("a.s"), text).unwrap();
+        checked(dir, "gcc", "0", &["-c", "a.s"]);
+        let args = [&bin, "-shared", "-nostdlib", "-Wl,--incremental,--no-fork,--stats", "a.o", "-o", "libx.so"];
+        checked(dir, "gcc", cache.to_str().unwrap(), &args)
+    };
+    library("@function", 7, "");
+    let main = "extern const int table; int main(void) { return table != 9; }\n";
+    std::fs::write(dir.join("main.c"), main).unwrap();
+    checked(dir, "gcc", "0", &["-fPIC", "-no-pie", "main.c", "-o", "main", "-L.", "-lx", "-Wl,-rpath,$ORIGIN"]);
+    let log = library("@object", 9, &"nop\n".repeat(40));
+    assert!(Command::new(dir.join("main")).status().unwrap().success(), "{log}");
+}
