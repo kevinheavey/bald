@@ -1,7 +1,7 @@
 name: Rust to Lean proofs
 on:
   pull_request:
-    paths: &paths
+    paths:
       - 'lean-toolchain'
       - 'scripts/check-lean-version.sh'
       - '.github/workflows/aeneas.yml'
@@ -13,9 +13,9 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.cargo/**'
-  push:
-    branches: [main]
-    paths: *paths
+  # Pushes to main are too frequent to check one by one.
+  schedule:
+    - cron: '7 3 * * *' # 07:07 in Asia/Dubai
   workflow_dispatch:
 
 permissions:
