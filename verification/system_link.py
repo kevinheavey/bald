@@ -235,7 +235,8 @@ class Bench:
 
     def link(self, who, out, *driver, failure=None):
         argv = self.argv(*driver, "-o", str(out))
-        return run(self.linkers[who], *argv, failure=failure)
+        # The largest link takes the Lean linker 20 s of CPU time, and CI runs several at once.
+        return run(self.linkers[who], *argv, failure=failure, timeout=180)
 
 
 def compile_all(cc, sources, flags, where):
