@@ -3,25 +3,24 @@ use std::path::{Path, PathBuf};
 
 pub mod wasm;
 
-enum Candidates<'a, N: ?Sized> {
-    One(&'a N),
-    SharedThenArchive { shared: &'a N, archive: &'a N },
-}
-
-impl<N: ?Sized> Candidates<'_, N> {
-    fn find<D: Copy, T>(
-        self,
-        directories: impl IntoIterator<Item = D>,
-        mut lookup: impl FnMut(D, &N) -> Option<T>,
-    ) -> Option<T> {
-        let mut dirs = directories.into_iter();
-        match self {
-            Self::One(file) => dirs.find_map(|dir| lookup(dir, file)),
-            Self::SharedThenArchive { shared, archive } => {
-                dirs.find_map(|dir| lookup(dir, shared).or_else(|| lookup(dir, archive)))
-            }
+/// Look for `first`, then `second`, in each directory before the next.
+fn search<D: Copy, T, N: ?Sized>(
+    directories: impl IntoIterator<Item = D>,
+    first: &N,
+    second: Option<&N>,
+    mut lookup: impl FnMut(D, &N) -> Option<T>,
+) -> Option<T> {
+    for dir in directories {
+        if let Some(found) = lookup(dir, first) {
+            return Some(found);
+        }
+        if let Some(second) = second
+            && let Some(found) = lookup(dir, second)
+        {
+            return Some(found);
         }
     }
+    None
 }
 
 fn find_with<D: Copy, T, N: ?Sized, B: AsRef<N>>(
@@ -32,17 +31,13 @@ fn find_with<D: Copy, T, N: ?Sized, B: AsRef<N>>(
     lookup: impl FnMut(D, &N) -> Option<T>,
 ) -> Option<T> {
     if let Some(exact) = exact {
-        return Candidates::One(exact).find(directories, lookup);
+        return search(directories, exact, None, lookup);
     }
     let archive = named(".a");
-    let shared;
-    let candidates = if static_only {
-        Candidates::One(archive.as_ref())
-    } else {
-        shared = named(".so");
-        Candidates::SharedThenArchive { shared: shared.as_ref(), archive: archive.as_ref() }
-    };
-    candidates.find(directories, lookup)
+    if static_only {
+        return search(directories, archive.as_ref(), None, lookup);
+    }
+    search(directories, named(".so").as_ref(), Some(archive.as_ref()), lookup)
 }
 
 /// Visit names in each directory before proceeding to the next. The caller

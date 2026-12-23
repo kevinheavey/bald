@@ -65,3 +65,18 @@ INIT16.chunk	output-build	src/lib.rs	add_counts(base, chunk);	add_counts(base, &
 INIT16.files	output-build	src/lib.rs	row[i] = start;	row[i] = counts[i];	some ([2, 0, 0], [4, 0, 1])	some ([2, 0, 1], [1, 0, 1])	JobCounts	file_begins
 INIT16.section	output-build	src/lib.rs	base[section.index()] = cursor;	base[section.index()] = 0;	some ([(2, 0, 2), (0, 2, 3)], 5, [2, 0, 0])	some ([(2, 0, 2), (0, 2, 3)], 5, [0, 0, 0])	SectionSpans	spans_follow_file_offsets
 INIT16.order	output-build	src/lib.rs	totals[i] > 0	totals[i] > 2	some ([2, 0], 5)	some ([0], 3)	SectionSpans	spans_follow_file_offsets
+SearchOrder	input-selection	src/lib.rs	search(directories, named(".so").as_ref(), Some(archive.as_ref()), lookup)	search(directories, archive.as_ref(), Some(named(".so").as_ref()), lookup)	true	false	LibrarySearch	find_with_in_order
+SearchStatic	input-selection	src/lib.rs	if static_only {	if !static_only {	true	false	LibrarySearch	find_with_in_order
+SearchExact	input-selection	src/lib.rs	name.strip_prefix(':')	name.strip_prefix('=')	true	false	LibrarySearch	find_in_order
+SearchName	input-selection	src/lib.rs	["lib", name, suffix].concat()	["lib", suffix, name].concat()	true	false	LibrarySearch	library_name
+ScopeClose	input-selection	src/wasm.rs	inputs.truncate(start);	inputs.truncate(start + 1);	some (none, 1, 1)	some (none, 1, 2)	BinaryScope	finish_exact
+ScopeFormat	input-selection	src/wasm.rs	(format == "binary")	(format != "binary")	some (some 3, 1, 3)	some (none, 1, 3)	BinaryScope	option_exact
+ScopeWord	input-selection	src/wasm.rs	"-b" | "--format" | "-format" => rest.next()	"-b" | "--format" => rest.next()	some (some 3, 1, 3)	some (none, 2, 3)	BinaryScope	option_exact
+OperandMissing	input-selection	src/wasm.rs	ok_or(OperandError::Missing)	ok_or(OperandError::JoinedOnly)	[some (200, 0), some (2, 0), some (100, 1), some (0, 1)]	[some (100, 0), some (2, 0), some (100, 1), some (0, 1)]	BinaryScope	operand_exact
+SearchDefault	input-selection	src/wasm.rs	Self::OutputDefault => !pic,	Self::OutputDefault => pic,	(some false, some true)	(some true, some false)	BinaryScope	static_exact
+MarkerOpens	input-selection	src/wasm.rs	!std::mem::replace(&mut self.lazy, true)	std::mem::replace(&mut self.lazy, true)	some true	some false	BinaryScope	markers_exact
+GroupTail	reproduce	src/arguments.rs	if delimiter && head == "--" {	if !delimiter && head == "--" {	(some (some (true, 2), 0), some (some (false, 1), 1))	(some (some (false, 1), 1), some (some (true, 2), 0))	ArgumentGroups	next_exact
+GroupNext	reproduce	src/arguments.rs	rest.first().copied()	None	some (some (false, 1), 1)	some (some (false, 0), 2)	ArgumentGroups	next_exact
+GroupEnd	reproduce	src/arguments.rs	.min(rest.len())	.min(rest.len() / 2)	some (some (false, 2), 0)	some (some (false, 1), 1)	ArgumentGroups	next_exact
+MachoRole	reproduce	src/arguments.rs	"-sectcreate" | "-segcreate" | "-sectorder" =>	"-sectcreate" | "-sectorder" =>	[some (some true), some (some true), some (some false), some none]	[some (some true), some none, some (some false), some none]	ArgumentGroups	option_role
+MachoFile	reproduce	src/arguments.rs	if index == 2 =>	if index == 1 =>	[some 1, some 1, some 8]	[some 1, some 8, some 1]	ArgumentGroups	replayed_word

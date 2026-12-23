@@ -10,7 +10,7 @@ import tempfile
 
 from macho_verify import MachO
 from reference_lld import reference_lld
-from static_elf_verification import build_linker, verify_policy_harnesses
+from static_elf_verification import build_linker
 
 
 def run(driver, words, cwd):
@@ -163,17 +163,11 @@ def macho_compound_operand_survey(work, driver, reference, defaults):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--linker", type=Path, help="use an existing universal binary and skip the Kani run and build")
+    parser.add_argument("--linker", type=Path, help="use an existing universal binary and skip the build")
     supplied = parser.parse_args().linker
     if supplied:
         linker = supplied.resolve(strict=True)
     else:
-        native = [name + "_capture_consumes_the_output_operand" for name in ("elf", "gnu_elf", "gnu_pe", "macho", "mingw")]
-        verify_policy_harnesses([*native, "wasm_capture_preserves_claimed_delimiter_and_entire_literal_tail",
-                                "macho_compound_operands_relocate_only_the_section_input_file"],
-                                ('operand == "--" && name == "-filelist"', 'operand == "--" && file == "--reproduce"',
-                                 'index == 3 && exists && !probed'),
-                                package="bald-reproduce", target="--lib")
         linker = build_linker("bald")
     total = 0
     with tempfile.TemporaryDirectory() as tmp:

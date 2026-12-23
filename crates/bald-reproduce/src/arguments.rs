@@ -8,27 +8,34 @@ pub(super) enum Group<'a, 'arg> {
     LiteralTail(&'a [&'arg str]),
 }
 
+/// Take the next option with the separate words that it owns. A delimiter that
+/// no option owns takes everything after it.
+fn next_group<'a, 'arg>(
+    words: &mut &'a [&'arg str],
+    delimiter: bool,
+    count: impl FnOnce(&str, Option<&str>) -> usize,
+) -> Option<Group<'a, 'arg>> {
+    let (&head, rest) = words.split_first()?;
+    if delimiter && head == "--" {
+        *words = &[];
+        return Some(Group::LiteralTail(rest));
+    }
+    let (values, remaining) = rest.split_at(count(head, rest.first().copied()).min(rest.len()));
+    *words = remaining;
+    Some(Group::Words { head, values })
+}
+
 impl ResponseSyntax {
     pub(super) fn groups<'a, 'arg>(self, mut words: &'a [&'arg str]) -> impl Iterator<Item = Group<'a, 'arg>> + Clone {
+        let delimiter = matches!(self, Self::Wasm | Self::Linker { driver: Driver::Native, .. });
         std::iter::from_fn(move || {
-            let (&head, rest) = words.split_first()?;
-            if head == "--" && matches!(self, Self::Wasm | Self::Linker { driver: Driver::Native, .. }) {
-                words = &[];
-                return Some(Group::LiteralTail(rest));
-            }
-            let count = match self {
-                Self::Linker { driver, .. } => scan::operand_count(driver, head, rest.first().copied()),
+            next_group(&mut words, delimiter, |head, next| match self {
+                Self::Linker { driver, .. } => scan::operand_count(driver, head, next),
                 Self::Wasm => usize::from(bald_args_spelling::wasm::separate_value(head)),
-            };
-            let (values, remaining) = rest.split_at(count.min(rest.len()));
-            words = remaining;
-            Some(Group::Words { head, values })
+            })
         })
     }
 }
-
-#[cfg(kani)]
-mod proofs;
 
 /// The separate operands of Mach-O options taking two or more words.
 /// Only the final file in a section-input triple is relocated in the archive.
@@ -95,8 +102,47 @@ impl Group<'_, '_> {
 
 #[cfg(test)]
 mod tests {
-    use super::MachOOperands;
+    use super::{Group, MachOOperands, ResponseSyntax};
+    use bald_driver_options::Driver;
     use std::collections::BTreeSet;
+
+    fn split<'a>(syntax: ResponseSyntax, words: &[&'a str]) -> Vec<Vec<&'a str>> {
+        let group = |group| match group {
+            Group::Words { head, values } => [&[head], values].concat(),
+            Group::LiteralTail(rest) => [&["tail"], rest].concat(),
+        };
+        syntax.groups(words).map(group).collect()
+    }
+
+    #[test]
+    fn output_and_search_operands_may_look_like_options() {
+        let choices = ["--", "--reproduce", "-L", "-filelist", "--rsp-quoting", "-o", ""];
+        for driver in [Driver::Elf, Driver::Gnu, Driver::GnuPe, Driver::Macho, Driver::Mingw] {
+            let syntax = ResponseSyntax::Linker { driver, coff_output: false };
+            for output in choices {
+                for directory in choices {
+                    assert_eq!(
+                        split(syntax, &["-o", output, "-L", directory]),
+                        [["-o", output], ["-L", directory]],
+                        "{driver:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn wasm_literal_tail_starts_at_the_first_unclaimed_delimiter() {
+        let choices = ["--", "--reproduce", "--rsp-quoting", "-L", "-o", "file"];
+        for operand in choices {
+            for file in choices {
+                assert_eq!(
+                    split(ResponseSyntax::Wasm, &["--export-if-defined", operand, "--", file, "--reproduce"]),
+                    [vec!["--export-if-defined", operand], vec!["tail", file, "--reproduce"]]
+                );
+            }
+        }
+    }
 
     #[test]
     fn every_compound_macho_option_declares_its_replay_policy() {

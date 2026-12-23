@@ -96,6 +96,22 @@ pub fn dynamic_globals(
     result
 }
 
+/// Distinct section names, numbered as first met.
+#[derive(Default)]
+struct Names<'a> {
+    list: Vec<&'a [u8]>,
+    index: FxHashMap<&'a [u8], u32>,
+}
+
+impl<'a> Names<'a> {
+    fn add(&mut self, name: &'a [u8]) -> u32 {
+        *self.index.entry(name).or_insert_with(|| {
+            self.list.push(name);
+            self.list.len() as u32 - 1
+        })
+    }
+}
+
 /// The linker-defined markers and what they select.
 pub struct StartStop<'a> {
     /// Marker globals, sorted, with the index of the section name each
@@ -104,20 +120,18 @@ pub struct StartStop<'a> {
     /// One bit per marker's global index modulo 64, to rule symbols out
     /// before the search.
     filter: u64,
-    names: Vec<&'a [u8]>,
+    names: Names<'a>,
     /// Per name, the input sections it selects.
     pub targets: Vec<Vec<InputSectionId>>,
 }
 
 /// The markers the link defined itself, each with the index of the section
 /// name it selects in the names that come with them.
-fn defined_markers<'a, const INCLUDE_RENAMED: bool>(
-    resolution: &Resolution<'a>,
-) -> (Vec<(GlobalId, u32)>, Vec<&'a [u8]>) {
+fn defined_markers<'a, const INCLUDE_RENAMED: bool>(resolution: &Resolution<'a>) -> (Vec<(GlobalId, u32)>, Names<'a>) {
     // Resolve records the (rare) start/stop encapsulation globals as it
     // defines them, so this reads a short list instead of scanning every
     // global in the link.
-    let mut names: Vec<&[u8]> = Vec::new();
+    let mut names = Names::default();
     let mut markers: Vec<(GlobalId, u32)> = Vec::new();
     for &gi in &resolution.start_stop_defined {
         let global = &resolution.globals[gi.index()];
@@ -133,11 +147,7 @@ fn defined_markers<'a, const INCLUDE_RENAMED: bool>(
         if !INCLUDE_RENAMED && name != suffix {
             continue;
         }
-        let index = names.iter().position(|n| *n == name).unwrap_or_else(|| {
-            names.push(name);
-            names.len() - 1
-        });
-        markers.push((gi, index as u32));
+        markers.push((gi, names.add(name)));
     }
     (markers, names)
 }
@@ -198,12 +208,15 @@ fn restore_markers(
             }
         }
     }
+    let mut undefined = None;
     for (gi, name) in markers {
         if !live[name as usize] {
             let global = &mut resolution.globals[gi.index()];
             global.def = Definition::WeakUndef;
             global.rank = bald_resolve_types::RANK_UNDEF;
-            if !resolution.undefined.contains(&gi) {
+            let undefined: &mut FxHashSet<_> =
+                undefined.get_or_insert_with(|| resolution.undefined.iter().copied().collect());
+            if undefined.insert(gi) {
                 resolution.undefined.push(gi);
             }
             if lld_shared {
@@ -242,7 +255,7 @@ pub fn unbracket_script(
     if markers.is_empty() {
         return;
     }
-    let mut live = vec![false; names.len()];
+    let mut live = vec![false; names.list.len()];
     keep_explicit(Some(script), &names, &mut live);
     markers.retain(|&(_, i)| !live[i as usize]);
     if markers.is_empty() {
@@ -250,8 +263,8 @@ pub fn unbracket_script(
     }
     // With just a few names, compare directly instead of hashing every
     // output name. Start and stop can share a single pending name.
-    let mut pending = (names.len() > 3)
-        .then(|| markers.iter().map(|&(_, i)| (names[i as usize], i as usize)).collect::<FxHashMap<_, _>>());
+    let mut pending = (names.list.len() > 3)
+        .then(|| markers.iter().map(|&(_, i)| (names.list[i as usize], i as usize)).collect::<FxHashMap<_, _>>());
     let lengths = name_lengths(&names);
     for (fi, file) in files.iter().enumerate() {
         for (si, header) in file.sections.iter().enumerate().skip(1) {
@@ -262,7 +275,7 @@ pub fn unbracket_script(
             // GNU requires an unchanged name. LLD also accepts renamed inputs.
             if !script.lld
                 && (lengths & (1u64 << input.len().min(63)) == 0
-                    || !pending.as_ref().map_or_else(|| names.contains(&input), |map| map.contains_key(input)))
+                    || !pending.as_ref().map_or_else(|| names.list.contains(&input), |map| map.contains_key(input)))
             {
                 continue;
             }
@@ -281,7 +294,7 @@ pub fn unbracket_script(
                         return;
                     }
                 }
-            } else if let Some(index) = names.iter().position(|&name| name == output)
+            } else if let Some(index) = names.index.get(output).map(|&index| index as usize)
                 && !live[index]
             {
                 live[index] = true;
@@ -296,16 +309,16 @@ pub fn unbracket_script(
 
 /// LLD defines encapsulation bounds for an explicit identifier description,
 /// including when it contributes no input payload.
-fn keep_explicit(script: Option<&bald_script_sections::Sections>, names: &[&[u8]], live: &mut [bool]) {
+fn keep_explicit(script: Option<&bald_script_sections::Sections>, names: &Names<'_>, live: &mut [bool]) {
     let Some(script) = script.filter(|script| script.lld) else {
         return;
     };
     for (index, command) in script.commands().iter().enumerate() {
         if !script.dropped(index)
             && let bald_script_sections::Command::Output(output) = command
-            && let Some(index) = names.iter().position(|name| *name == output.name.as_bytes())
+            && let Some(&index) = names.index.get(output.name.as_bytes())
         {
-            live[index] = true;
+            live[index as usize] = true;
         }
     }
 }
@@ -338,11 +351,7 @@ impl<'a> StartStop<'a> {
                 else {
                     continue;
                 };
-                let index = names.iter().position(|known| *known == suffix).unwrap_or_else(|| {
-                    names.push(suffix);
-                    names.len() - 1
-                });
-                markers.push((global, index as u32));
+                markers.push((global, names.add(suffix)));
             }
         }
         // GNU follows a script alias of a marker (`st2 = __start_foo;`) to
@@ -357,11 +366,7 @@ impl<'a> StartStop<'a> {
             if matches!(resolution.globals[global.index()].def, Definition::LinkerDefined)
                 && !markers.iter().any(|&(known, _)| known == global)
             {
-                let index = names.iter().position(|known| *known == suffix).unwrap_or_else(|| {
-                    names.push(suffix);
-                    names.len() - 1
-                });
-                markers.push((global, index as u32));
+                markers.push((global, names.add(suffix)));
             }
         }
         markers.sort_unstable_by_key(|&(gi, _)| gi.index());
@@ -372,9 +377,9 @@ impl<'a> StartStop<'a> {
 
     /// LLD always applies marker retention to glibc identifier sets.
     pub fn libc_only(&mut self) {
-        self.markers.retain(|&(_, name)| self.names[name as usize].starts_with(b"__libc_"));
+        self.markers.retain(|&(_, name)| self.names.list[name as usize].starts_with(b"__libc_"));
         self.filter = self.markers.iter().fold(0, |bits, (id, _)| bits | 1u64 << (id.index() % 64));
-        for (name, targets) in self.names.iter().zip(&mut self.targets) {
+        for (name, targets) in self.names.list.iter().zip(&mut self.targets) {
             if !name.starts_with(b"__libc_") {
                 targets.clear();
             }
@@ -498,9 +503,9 @@ impl<'a> StartStop<'a> {
                     let section = InputSectionId::from_usize_unchecked(fi, si);
                     for edge in edges {
                         if let GcEdgeTarget::Global(index) = edge.target()
-                            && let Some(&(.., name)) = dense.iter().find(|&&(_, d, _)| d as usize == index)
+                            && let Ok(at) = dense.binary_search_by_key(&index, |&(_, rank, _)| rank as usize)
                         {
-                            found.push((section, name));
+                            found.push((section, dense[at].2));
                         }
                     }
                 }
@@ -510,8 +515,8 @@ impl<'a> StartStop<'a> {
     }
 }
 
-fn name_lengths(names: &[&[u8]]) -> u64 {
-    names.iter().fold(0, |bits, name| bits | 1u64 << name.len().min(63))
+fn name_lengths(names: &Names<'_>) -> u64 {
+    names.list.iter().fold(0, |bits, name| bits | 1u64 << name.len().min(63))
 }
 
 fn may_select(object: &ObjectFile<'_>, name: &[u8], link_order: bool) -> bool {
@@ -527,13 +532,13 @@ fn surviving_names(
     par: &bald_par::Par,
     files: &[FileRef],
     discarded: &[Option<Vec<bool>>],
-    names: &[&[u8]],
+    names: &Names<'_>,
 ) -> Vec<bool> {
-    if names.is_empty() {
+    if names.list.is_empty() {
         return Vec::new();
     }
-    if names.len() > 64 {
-        let mut live = vec![false; names.len()];
+    if names.list.len() > 64 {
+        let mut live = vec![false; names.list.len()];
         for (name, section) in selected(par, files, names, true) {
             let (file, index) = (section.file().index(), section.section().index());
             live[name] |= !discarded[file].as_ref().is_some_and(|mask| mask[index]);
@@ -541,30 +546,30 @@ fn surviving_names(
         return live;
     }
     let lengths = name_lengths(names);
-    let live = par
-        .iter(files)
-        .enumerate()
-        .map(|(fi, obj)| {
-            let possible = names
-                .iter()
-                .enumerate()
-                .fold(0, |bits, (index, name)| bits | if may_select(obj, name, true) { 1u64 << index } else { 0 });
-            if possible == 0 {
-                return 0;
-            }
-            let mut live = 0u64;
-            for (name, section) in selected_file(fi, obj, names, true, lengths) {
-                if !discarded[fi].as_ref().is_some_and(|mask| mask[section.section().index()]) {
-                    live |= 1u64 << name;
-                    if live == possible {
-                        break;
+    let live =
+        par.iter(files)
+            .enumerate()
+            .map(|(fi, obj)| {
+                let possible =
+                    names.list.iter().enumerate().fold(0, |bits, (index, name)| {
+                        bits | if may_select(obj, name, true) { 1u64 << index } else { 0 }
+                    });
+                if possible == 0 {
+                    return 0;
+                }
+                let mut live = 0u64;
+                for (name, section) in selected_file(fi, obj, names, true, lengths) {
+                    if !discarded[fi].as_ref().is_some_and(|mask| mask[section.section().index()]) {
+                        live |= 1u64 << name;
+                        if live == possible {
+                            break;
+                        }
                     }
                 }
-            }
-            live
-        })
-        .reduce(|| 0, |left, right| left | right);
-    (0..names.len()).map(|name| live & (1u64 << name) != 0).collect()
+                live
+            })
+            .reduce(|| 0, |left, right| left | right);
+    (0..names.list.len()).map(|name| live & (1u64 << name) != 0).collect()
 }
 
 /// The sections each name selects. XRay instrumentation gives every function
@@ -572,19 +577,19 @@ fn surviving_names(
 fn selected_by_name(
     par: &bald_par::Par,
     files: &[FileRef],
-    names: &[&[u8]],
+    names: &Names<'_>,
     link_order: bool,
 ) -> Vec<Vec<InputSectionId>> {
-    if names.is_empty() {
+    if names.list.is_empty() {
         return Vec::new();
     }
     let lengths = name_lengths(names);
     let run = files.len().div_ceil(rayon::current_num_threads() * 4).max(1);
     let mut runs: Vec<Vec<Vec<InputSectionId>>> = (par.chunks(files, run).enumerate())
         .map(|(at, files)| {
-            let mut found = vec![Vec::new(); names.len()];
+            let mut found = vec![Vec::new(); names.list.len()];
             for (index, obj) in files.iter().enumerate() {
-                if names.iter().any(|name| may_select(obj, name, link_order)) {
+                if names.list.iter().any(|name| may_select(obj, name, link_order)) {
                     for (name, section) in selected_file(at * run + index, obj, names, link_order, lengths) {
                         found[name].push(section);
                     }
@@ -593,7 +598,7 @@ fn selected_by_name(
             found
         })
         .collect();
-    (0..names.len())
+    (0..names.list.len())
         .map(|name| {
             let parts = runs.iter_mut().map(|found| std::mem::take(&mut found[name])).collect();
             bald_parallel_write::par_flatten(par, parts)
@@ -601,14 +606,19 @@ fn selected_by_name(
         .collect()
 }
 
-fn selected(par: &bald_par::Par, files: &[FileRef], names: &[&[u8]], link_order: bool) -> Vec<(usize, InputSectionId)> {
-    if names.is_empty() {
+fn selected(
+    par: &bald_par::Par,
+    files: &[FileRef],
+    names: &Names<'_>,
+    link_order: bool,
+) -> Vec<(usize, InputSectionId)> {
+    if names.list.is_empty() {
         return Vec::new();
     }
     let lengths = name_lengths(names);
     par.iter(files)
         .enumerate()
-        .filter(|(_, obj)| names.iter().any(|name| may_select(obj, name, link_order)))
+        .filter(|(_, obj)| names.list.iter().any(|name| may_select(obj, name, link_order)))
         .flat_map_iter(|(fi, obj)| selected_file(fi, obj, names, link_order, lengths))
         .collect()
 }
@@ -616,7 +626,7 @@ fn selected(par: &bald_par::Par, files: &[FileRef], names: &[&[u8]], link_order:
 fn selected_file<'a>(
     fi: usize,
     obj: &'a ObjectFile<'_>,
-    names: &'a [&[u8]],
+    names: &'a Names<'a>,
     link_order: bool,
     lengths: u64,
 ) -> impl Iterator<Item = (usize, InputSectionId)> + 'a {
@@ -650,8 +660,8 @@ fn selected_file<'a>(
             return None;
         }
         let name = obj.section_name(shdr);
-        let index = names.iter().position(|n| *n == name)?;
-        Some((index, InputSectionId::from_usize_unchecked(fi, si)))
+        let &index = names.index.get(name)?;
+        Some((index as usize, InputSectionId::from_usize_unchecked(fi, si)))
     })
 }
 
@@ -659,6 +669,7 @@ fn selected_file<'a>(
 /// remain ordinary undefined references and must reach undefined diagnostics.
 pub fn unbind_unprovided_markers(resolution: &mut Resolution<'_>, dsos: &[bald_dynamic::SharedObject<'_>]) {
     let mut changed = false;
+    let mut undefined = None;
     for &id in &resolution.start_stop_defined {
         let global = &mut resolution.globals[id.index()];
         if matches!(global.def, Definition::Dynamic { source, .. } if source == DynamicSource::UNRESOLVED)
@@ -666,7 +677,9 @@ pub fn unbind_unprovided_markers(resolution: &mut Resolution<'_>, dsos: &[bald_d
         {
             global.def = Definition::WeakUndef;
             global.rank = bald_resolve_types::RANK_UNDEF;
-            if !resolution.undefined.contains(&id) {
+            let undefined: &mut FxHashSet<_> =
+                undefined.get_or_insert_with(|| resolution.undefined.iter().copied().collect());
+            if undefined.insert(id) {
                 resolution.undefined.push(id);
             }
             changed = true;
