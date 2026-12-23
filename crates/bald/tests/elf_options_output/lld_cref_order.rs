@@ -8,7 +8,7 @@ use bald_test_support_drivers::{CheckedCommand, uncached_in};
 
 #[test]
 fn lld_cross_reference_table_follows_input_order() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let a = t.object(
         "a.s",
         ".globl _start, zeta, alpha, hid, intern\n.hidden hid\n.internal intern\n.weak wundef\n.text\n\

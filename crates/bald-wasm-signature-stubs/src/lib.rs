@@ -31,6 +31,7 @@ pub fn normalize_import_signatures<'t>(
     for (oi, object) in objects.iter_mut().enumerate().filter(|(i, _)| active[*i]) {
         crate::discarded::normalize(object, defs, |name, si| groups.entry(name).or_default().push((oi, si)));
     }
+    let mut retyped = Retyped::default();
     let mut changes = Vec::new();
     let mut respelled = Vec::new();
     let mut library_types = Vec::new();
@@ -84,29 +85,49 @@ pub fn normalize_import_signatures<'t>(
         let source = &objects[selected.0];
         let source_ty = source.imports[source.symbols[selected.1].index as usize].ty;
         if let Ok([object, source]) = objects.get_disjoint_mut([oi, selected.0]) {
-            retype(object, si, &source.type_info, source_ty)?;
+            retyped.retype(oi, object, si, &source.type_info, source_ty)?;
         } else {
             let object = &mut objects[oi];
             object.imports[object.symbols[si].index as usize].ty = source_ty;
         }
     }
     for ((oi, si), types, ty) in library_types {
-        retype(&mut objects[oi], si, types, ty)?;
+        retyped.retype(oi, &mut objects[oi], si, types, ty)?;
     }
     Ok(())
 }
-/// Give the import behind symbol `si` the type `ty` of `types`.
-fn retype(object: &mut Object<'_>, si: usize, types: &InputTypes, ty: u32) -> Result<()> {
-    let base = object.type_info.len() as u32;
-    let ty = match (0..base).find(|&i| object.type_info.equivalent(i, types, ty)) {
-        Some(existing) => existing,
-        None => {
-            object.type_info.read(&types.shifted_section(base)?)?;
-            base + ty
-        }
-    };
-    object.imports[object.symbols[si].index as usize].ty = ty;
-    Ok(())
+/// For each object with retyped imports, by index: how many of its types are
+/// here, and the first index of each plain one.
+#[derive(Default)]
+struct Retyped(HashMap<usize, (u32, HashMap<Vec<u8>, u32>)>);
+
+impl Retyped {
+    /// Give the import behind symbol `si` of `object`, object `oi`, the type
+    /// `ty` of `types`.
+    fn retype(&mut self, oi: usize, object: &mut Object<'_>, si: usize, types: &InputTypes, ty: u32) -> Result<()> {
+        let base = object.type_info.len() as u32;
+        let existing = match types.plain(ty) {
+            Some(plain) => {
+                let (seen, indices) = self.0.entry(oi).or_default();
+                for i in std::mem::replace(seen, base)..base {
+                    if let Some(shape) = object.type_info.plain(i) {
+                        indices.entry_ref(shape).or_insert(i);
+                    }
+                }
+                indices.get(plain).copied()
+            }
+            None => (0..base).find(|&i| object.type_info.equivalent(i, types, ty)),
+        };
+        let ty = match existing {
+            Some(existing) => existing,
+            None => {
+                object.type_info.read(&types.shifted_section(base)?)?;
+                base + ty
+            }
+        };
+        object.imports[object.symbols[si].index as usize].ty = ty;
+        Ok(())
+    }
 }
 pub fn recover_signature_mismatches<'a>(
     objects: &mut [Object<'a>],
@@ -125,7 +146,7 @@ pub fn recover_signature_mismatches<'a>(
     let mut ir_retyped = Vec::new();
     // wasm-ld warns once for each signature the name is called with, naming
     // the first object that calls it so.
-    let mut warned: Vec<Ref> = Vec::new();
+    let mut warned: HashMap<&str, Vec<Ref>> = HashMap::new();
     // Parallel prefill already identified every nonidentity resolution.
     // Use separate iteration paths so small/serial links keep their direct
     // object/symbol scan without a chained optional iterator on each symbol.
@@ -166,9 +187,8 @@ pub fn recover_signature_mismatches<'a>(
                 }
                 return Ok(());
             }
-            if !(warned.iter()).any(|&r| {
-                objects[r.0].symbols[r.1].name == s.name && same_function_type(objects, r, (i, si)).unwrap_or(false)
-            }) {
+            let warned = warned.entry(objects[i].symbols[si].name).or_default();
+            if !warned.iter().any(|&r| same_function_type(objects, r, (i, si)).unwrap_or(false)) {
                 warned.push((i, si));
                 let message = signature_mismatch(objects, s.name, (i, si), target)?;
                 diagnostics.warn(format_args!("{message}"));
@@ -203,20 +223,29 @@ pub fn recover_signature_mismatches<'a>(
     // definition of another type than a called symbol becomes a new variant,
     // and the references already met, address-only ones too, keep the
     // trapping one (addDefinedFunction, handleSymbolVariants).
-    let names: HashSet<&str> =
-        (mismatched_declarations.iter().chain(&ir_retyped)).map(|&(i, si)| objects[i].symbols[si].name).collect();
-    for name in names {
+    let mut names: HashMap<&str, Vec<Ref>> = (mismatched_declarations.iter().chain(&ir_retyped))
+        .map(|&(i, si)| (objects[i].symbols[si].name, Vec::new()))
+        .collect();
+    if !names.is_empty() {
+        for (i, o) in objects.iter().enumerate().filter(|(i, _)| active[*i]) {
+            for (si, s) in o.symbols.iter().enumerate().filter(|(_, s)| s.kind == 0 && !s.local()) {
+                if let Some(symbols) = names.get_mut(s.name) {
+                    symbols.push((i, si));
+                }
+            }
+        }
+    }
+    for (name, symbols) in names {
         let ir = ir_references.get(name).map(|&p| (p, std::cmp::Reverse(usize::MAX), 0));
         let (mut definition, mut refs, mut compiled) = (None, Vec::new(), false);
-        for (i, o) in objects.iter().enumerate().filter(|(i, _)| active[*i]) {
-            for (si, s) in o.symbols.iter().enumerate().filter(|(_, s)| s.kind == 0 && !s.local() && s.name == name) {
-                let key = encounter(objects, (i, si));
-                if !s.undefined() && !o.discarded(s) {
-                    compiled |= o.name.starts_with("<LTO object ");
-                    definition = definition.min(Some((key, (i, si)))).or(Some((key, (i, si))));
-                } else if s.undefined() && !(ir.is_some() && o.name.starts_with("<LTO object ")) {
-                    refs.push((key, (i, si)));
-                }
+        for (i, si) in symbols {
+            let (o, s) = (&objects[i], &objects[i].symbols[si]);
+            let key = encounter(objects, (i, si));
+            if !s.undefined() && !o.discarded(s) {
+                compiled |= o.name.starts_with("<LTO object ");
+                definition = definition.min(Some((key, (i, si)))).or(Some((key, (i, si))));
+            } else if s.undefined() && !(ir.is_some() && o.name.starts_with("<LTO object ")) {
+                refs.push((key, (i, si)));
             }
         }
         // A compiled definition is the IR one that prevailed, met where its
@@ -333,11 +362,12 @@ pub fn stub_unwrapped_variants<'a>(
     }
     // wasm-ld warns once for each variant, that is each name and signature.
     // Stubs keep their type but not their name, so the warned keep theirs.
-    let mut warned: Vec<(&str, Ref)> = Vec::new();
+    let mut warned: HashMap<&str, Vec<Ref>> = HashMap::new();
     for (r, definition) in stubs {
         let name = objects[r.0].symbols[r.1].name;
-        if !(warned.iter()).any(|&(n, w)| n == name && same_function_type(objects, w, r).unwrap_or(false)) {
-            warned.push((name, r));
+        let warned = warned.entry(name).or_default();
+        if !warned.iter().any(|&w| same_function_type(objects, w, r).unwrap_or(false)) {
+            warned.push(r);
             let message = signature_mismatch(objects, name, r, definition)?;
             diagnostics.warn(format_args!("{message}"));
         }
@@ -377,4 +407,59 @@ pub fn make_signature_stub<'a>(
     object.functions.push(ty);
     object.code.push(Chunk::new(TRAP_BODY, 0));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bald_wasm_object::object::Import;
+
+    /// Two objects' types: plain ones, some repeated, a recursive one, one
+    /// that names another, and a group of two.
+    #[test]
+    fn a_retyped_import_takes_the_first_equal_type() {
+        let sections: [&[&[u8]]; 2] = [
+            &[
+                &[0x60, 0, 0],
+                &[0x60, 1, 0x7f, 0],
+                &[0x60, 0, 0],
+                &[0x60, 1, 0x64, 0, 0],
+                &[0x4e, 2, 0x60, 0, 0, 0x60, 1, 0x7e, 0],
+                &[0x60, 1, 0x7e, 0],
+            ],
+            &[
+                &[0x60, 1, 0x7e, 0],
+                &[0x60, 0, 0],
+                &[0x60, 1, 0x64, 1, 0],
+                &[0x4e, 2, 0x60, 0, 0, 0x60, 1, 0x7e, 0],
+                &[0x4e, 1, 0x60, 1, 0x64, 5, 0],
+                &[0x60, 1, 0x7c, 0],
+                &[0x60, 1, 0x7f, 0],
+                &[0x60, 1, 0x7c, 0],
+            ],
+        ];
+        let [target, source] = sections.map(|groups| {
+            let mut types = InputTypes::default();
+            types.read(&[&[groups.len() as u8], groups.concat().as_slice()].concat()).unwrap();
+            types
+        });
+        let len = source.len() as u32;
+        for order in [(0..len).collect::<Vec<_>>(), (0..len).rev().collect(), vec![5, 0, 7, 4, 3, 5, 2, 6, 1]] {
+            let symbol = Symbol { name: "f", flags: 0x10, kind: 0, index: 0, size: 0, offset: 0, alignment: 0 };
+            let mut object = Object {
+                type_info: target.clone(),
+                imports: vec![Import { module: "env", name: "f", ty: 0 }],
+                symbols: vec![symbol],
+                ..Object::default()
+            };
+            let mut retyped = Retyped::default();
+            for ty in order {
+                let base = object.type_info.len() as u32;
+                let first = (0..base).find(|&i| object.type_info.equivalent(i, &source, ty)).unwrap_or(base + ty);
+                retyped.retype(7, &mut object, 0, &source, ty).unwrap();
+                assert_eq!(object.imports[0].ty, first);
+                assert!(object.type_info.equivalent(first, &source, ty));
+            }
+        }
+    }
 }

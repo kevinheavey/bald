@@ -74,18 +74,6 @@ keep their IDs and Rust edits. A failed translation or an unrelated
 compiler error does not count as detecting the intended fault. Native
 tests continue to exercise the surrounding Rust interfaces.
 
-Run `scripts/check-validators-aeneas.sh /path/to/aeneas` with the same
-fork as the RELR suite. It checks [X28–X36](kani-compositions.md#what-can-survive-an-edit)
-and [X133–X138](kani-compositions.md#what-can-survive-an-edit)
-on fresh translations of the validators. The proofs cover RELR tails,
-moved TLS templates, retired unwind rows, section gaps, jump forwarding
-and [relocation fields](../verification/aeneas/FieldDecode.lean).
-[SysV](../verification/aeneas/BucketSysv.lean) and
-[GNU](../verification/aeneas/BucketHeader.lean) lookup start with the actual
-table bytes and follow every link through the final coverage check in the
-two-symbol fixture. Both overflow modes require the theorem audits,
-clean evaluations and all [fifteen mutation checks](../scripts/validator-aeneas-mutations.tsv).
-
 ### Small crates from one catalog
 
 Run `scripts/check-crates-aeneas.py /path/to/aeneas [CRATE...]` for crates
@@ -172,21 +160,6 @@ The suite replaced 377 Kani harnesses:
   not covered.
 - [PoolRoutes](../verification/aeneas/PoolRoutes.lean): the worker-routing
   policy for any workload and any capacity (Kani stopped at 4,096).
-- [DispatchStub](../verification/aeneas/DispatchStub.lean),
-  [IpltStub](../verification/aeneas/IpltStub.lean) and
-  [ResolverStub](../verification/aeneas/ResolverStub.lean): the output validator
-  accepts a lazy PLT entry, an IRELATIVE stub or the TLS descriptor resolver
-  exactly when its opcodes match and its displacements reach their words, for
-  any bytes. [StubBytes](../verification/aeneas/StubBytes.lean) reads the fields.
-- [MergeSpan](../verification/aeneas/MergeSpan.lean): a merged span is live,
-  inactive or corrupt for sections of any length (Kani stopped at eight bytes).
-- [BindingChoice](../verification/aeneas/BindingChoice.lean): the only strong
-  definition wins, otherwise the first weak one, for any number of definitions
-  (Kani checked three).
-- [ReplacementBase](../verification/aeneas/ReplacementBase.lean): a recovered
-  section base is the unique unwrapped solution of the relocation expression.
-- [VersionChoice](../verification/aeneas/VersionChoice.lean): an unversioned
-  lookup over any list of candidates (Kani checked two).
 - [IcfClasses](../verification/aeneas/IcfClasses.lean): every item joins the
   earliest equal item, whatever the hash, for any number of items (Kani checked
   four).
@@ -233,9 +206,6 @@ The suite replaced 377 Kani harnesses:
   describes the sorted, distinct globals for any number of them in any order
   (Kani checked four). It trusts Rust to sort the pairs
   ([PairSort](../verification/aeneas/PairSort.lean)).
-- [SweepSpan](../verification/aeneas/SweepSpan.lean): one step of the merged-string
-  sweep yields the bytes that one interval covers alone, and an atom start is the
-  exact difference if it is aligned and past the plain bytes.
 - [RangeCuts](../verification/aeneas/RangeCuts.lean): the clearing passes call their
   callback once for each gap between owned ranges, in order, for any number of
   ranges and any callback (Kani checked three).
@@ -434,6 +404,9 @@ The suite replaced 377 Kani harnesses:
   position-dependent executable. [ScanTypes](../verification/aeneas/ScanTypes.lean) joins these: in a static
   link at fixed addresses, one relocation that the reference accepts is accepted, needs no GOT slot, and a call
   to `__tls_get_addr` also takes the relocation of the call (`no_slot`).
+  [ScanLoop](../verification/aeneas/ScanLoop.lean) runs the shipped loop over a whole loaded section with that
+  result (`section_slots`). The loop asks its target through the small trait `Rows`, since Aeneas rejects
+  `RelocScan`, whose type `Section<'a>` has a lifetime.
   [What it assumes](lean-linker-roadmap.md#stream-10-rust-equivalence).
 - [ScanReach](../verification/aeneas/ScanReach.lean): of two inputs, the one with the smaller
   `ScanOrder::key` is the one that GNU ld's archive scan reaches first from the file with the
@@ -461,7 +434,7 @@ The suite replaced 377 Kani harnesses:
   that slow path changes nothing. It covers the forms without an assembler's promise.
 - [ApplySection](../verification/aeneas/ApplySection.lean): the loop over the relocations of an
   x86-64 section writes what the reference's `Image.body` writes for the same fields. This holds for
-  any number of relocations and any symbols, ordinary or in merged sections, in both shapes of
+  any number of relocations and for symbols that are ordinary, merged, or weak and undefined, in both shapes of
   the loop. [ApplyImage](../verification/aeneas/ApplyImage.lean) derives the conditions from the
   linker's tables for a static executable. The parts can be used alone:
   - [ApplyRule](../verification/aeneas/ApplyRule.lean): one field of every relocation type in
@@ -471,12 +444,19 @@ The suite replaced 377 Kani harnesses:
     that a thread-local or GOT access becomes are those of the reference's `Lower`.
   - [ApplyMerged](../verification/aeneas/ApplyMerged.lean): what the loop does with a merged
     symbol, an erased relocation, a flipped branch and a call that its predecessor covers.
+  - [ApplyAbsent](../verification/aeneas/ApplyAbsent.lean): that it passes over `R_X86_64_NONE`, and that a weak symbol
+    that no input defines counts as zero.
   - [ApplyRun](../verification/aeneas/ApplyRun.lean): the loop, given what each turn stores.
 
   The tables are arbitrary foreign functions, so theorems about slots assume what a lookup returns.
   The reference has no form for the x32 rewrites and none for the instructions of codes 47, 48 and 51.
-  Not translated: the split into Rayon parts (`parts.rs`), `relas_scratch`, the caches behind
-  `Lookups`, what replaces a discarded symbol, and the loop for other architectures.
+  Not translated: the split into Rayon parts (`parts.rs`), `relas_scratch`, `MergeState`, which hands
+  a merged symbol to `MergeLookup`'s cache, what replaces a discarded symbol, and the loop for other architectures.
+- [MergeLookup](../verification/aeneas/MergeLookup.lean): the address of a symbol in a merged section. The
+  last symbol, the last section and the 32 offsets that the lookup remembers never change its answer.
+  [MergePlaces](../verification/aeneas/MergePlaces.lean): an offset in a fragment goes to the same offset in its copy, for a
+  table of any length. A wrong bucket index can only make the lookup fail.
+  `MergeStarts` proves that the compact table has the right rows. The two are separate translations, so no theorem joins them.
 - [CodeFill](../verification/aeneas/CodeFill.lean): the padding between executable sections on x86-64 is a run of
   whole no-ops, for a gap of any length.
 - [ContentRanges](../verification/aeneas/ContentRanges.lean): the copy jobs that `bald-output-content` accepts do not
@@ -551,9 +531,18 @@ The suite replaced 377 Kani harnesses:
   that start with their strictest section, at the offsets of `RunPacking`.
   [ChunkKeys](../verification/aeneas/ChunkKeys.lean): the keys of the hash table for files with
   many names agree exactly where the search through the runs would join two sections.
+  [ChunkPlaces](../verification/aeneas/ChunkPlaces.lean): `ChunkLookup::place`, which packs one
+  section, is proved whole, with and without the table. Sections of one output name, script rule
+  and type class never go to an earlier run than the ones before them, and each run holds its
+  sections back to back. If a file's runs of one name are placed in order, each section gets the
+  offset that it gets if they are placed one by one. The proof assumes less than 2^32 runs, and
+  models the `SmallVec` of runs as a slice and the hash table as a list of entries. It found two
+  errors where GNU ld's default script puts NOBITS and other sections into one output: a section
+  could join a run before the latest one.
   [OffsetAssign](../verification/aeneas/OffsetAssign.lean): after any sort, the inputs get the
   offsets that binning would give them in the new order. If its padding no longer fits in 64 bits,
   the link fails. LLD 18 wraps the size and writes overlapping symbols.
+  [CommonPack](../verification/aeneas/CommonPack.lean): the same for COMMON symbols in one block.
 - [InitPriorities](../verification/aeneas/InitPriorities.lean) and
   [ConstructorSort](../verification/aeneas/ConstructorSort.lean): in GNU mode Bald reads the priority of a
   constructor section as the reference does, and sorts by priority, then name, then input order. A
@@ -1062,6 +1051,7 @@ None is applied to Bald, so check behavior and speed when you do.
 | A loop with two parameters that share one named lifetime | `walk_shard` in `bald-resolve-comdat` | Elide the lifetimes |
 | An `Option<&[T]>` matched in a loop | `file_mask` | A helper function that gets the slice and the index |
 | A `match` arm that calls a method on an element of a slice ("Nested borrows") | `resolve_symbol` in `bald-resolve-walk` | A helper function |
+| An `if` that stores a borrowed value in a struct behind `&mut`, with code after it ("Nested borrows") | `Cache::resolve` in `bald-output-apply-merge` | Return from each branch |
 
 After a rewrite, a function can still fail for the closures that stream 75 owns.
 "Cannot destructure a projected shared borrow" is the error for the two rows about loops.
@@ -2138,13 +2128,16 @@ both overflow modes.
 
 ### Merged strings and constants
 
-These are in the `elf` catalog, as `merge-eligibility`, `layout-bin-merge-dedup` and `layout-bin-merge-finish`. The second translates
+These are in the `elf` catalog, as `merge-eligibility`, `layout-bin-merge-dedup`, `layout-bin-merge-parts` and `layout-bin-merge-finish`. The second translates
 functions of five crates together, since one table passes through all of them.
 
 - [MergeEligible](../verification/aeneas/MergeEligible.lean): exactly which sections Bald merges.
 - [MergeSplit](../verification/aeneas/MergeSplit.lean) and [MergeWide](../verification/aeneas/MergeWide.lean): `split`
   reports the strings or constants of a section in order, with their hashes. They cover the section, and
   each string ends at its first zero unit, for units of any size.
+- [MergeParts](../verification/aeneas/MergeParts.lean): a section of 2 MiB or more is cut only between strings, and the scans
+  of its parts together are a scan of the whole. Sorting the parts into shards (`bucket`) is not covered: it
+  keeps mutable borrows in a vector.
 - [MergeBucket](../verification/aeneas/MergeBucket.lean) and [MergeOrder](../verification/aeneas/MergeOrder.lean): the
   counting sort by shard gives every fragment its own record, and `in_order` finds them in input order again.
   [MergeLength](../verification/aeneas/MergeLength.lean): a record has its fragment's length, also above 2,046 bytes.
@@ -2153,6 +2146,11 @@ functions of five crates together, since one table passes through all of them.
   equal fragment or a new one after all others. The size of a shard is only bounded by the check that Bald
   makes afterwards, and duplicates do not count.
 - [MergeExpand](../verification/aeneas/MergeExpand.lean): a section's table has the result of each fragment in input order.
+- [MergeStarts](../verification/aeneas/MergeStarts.lean): the compact table for lookups has the same results. If a
+  lookup answers, the answer is right, whatever the radix index says. That it answers for each offset is not proved.
+- [MergeClasses](../verification/aeneas/MergeClasses.lean): sections share a table exactly if they have one representative.
+  After the garbage collector has dropped some of them, that is the first one left of the same class. That the
+  sections of a class have equal bytes is not covered.
 - [MergeRows](../verification/aeneas/MergeRows.lean) puts these together: two rows either do not overlap or
   share a place and have equal bytes.
 - [ShardRegions](../verification/aeneas/ShardRegions.lean): `lay_shards` puts the shards of a name one after another, each

@@ -109,6 +109,16 @@ theorem got_mut {α : Type} {v : alloc.vec.Vec α} {i : Std.Usize} :
   · exact got x (by rw [alloc.vec.Vec.index_slice_index]; exact ran)
   · simp
 
+theorem pushed {T : Type} {v : alloc.vec.Vec T} {x : T} : Gives (alloc.vec.Vec.push v x) fun w => w.val = v.val ++ [x] := by
+  intro w ran
+  unfold alloc.vec.Vec.push at ran
+  dsimp only at ran
+  split at ran
+  · have := (show _ = w by simpa using ran)
+    rw [← this]
+    simp
+  · simp at ran
+
 /-- An unsigned sum that either was checked or can wrap around. -/
 def Sum (x y z : Std.U64) : Prop := x + y = ok z ∨ Std.U64.wrapping_add x y = z
 

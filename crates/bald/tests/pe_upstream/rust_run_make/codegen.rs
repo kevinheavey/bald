@@ -20,7 +20,7 @@ fn assert_symbol(symbols: &str, symbol: &str) {
 #[test]
 fn msvc_lto_preserve_symbols() {
     if !has("llvm-nm") || !has_rust_1_102() {
-        eprintln!("requires llvm-nm and the upstream Rust 1.102 compiler");
+        eprintln!("skipping: requires llvm-nm and the upstream Rust 1.102 compiler");
         return;
     }
     let case = Case::new(MSVC32);
@@ -61,12 +61,12 @@ pub static RUST_LTO_PRESERVE_DATA: u32 = 42;
 #[test]
 fn staticlib_rename_internal_symbols_coff() {
     if !has("llvm-nm") || !has_rust_1_102() {
-        eprintln!("requires llvm-nm and the upstream Rust 1.102 compiler");
+        eprintln!("skipping: requires llvm-nm and the upstream Rust 1.102 compiler");
         return;
     }
     for target in [MSVC32, MSVC, GNU32, "arm64ec-pc-windows-msvc"] {
         if !has_target(target) {
-            eprintln!("requires {target}");
+            eprintln!("skipping: requires {target}");
             continue;
         }
         let case = Case::new(target);
@@ -142,6 +142,7 @@ fn check_base_and_dual_exports(case: &Case) {
     }
 
     if !has("clang") || !super::support::msvc_std_target(case.target) {
+        eprintln!("skipping: clang is not available");
         return;
     }
     compile("liba.rs", "producer_a.lib");

@@ -80,8 +80,7 @@ structure Stage where
   counts : Counts
 
 private def Stage.profile (s : Stage) : Json := .mkObj [
-  ("driver",toJson s.manifest.driver),("inputs",toJson s.counts.operands),
-  ("conditional_options",toJson s.manifest.unchecked),("options_eligible",true)]
+  ("driver",toJson s.manifest.driver),("inputs",toJson s.counts.operands)]
 
 private def Stage.json (s : Stage) (number : Nat) : Json := .mkObj <|
   totals s.counts ++ [("stage",toJson number),("options",s.profile),("established",toJson established),

@@ -9,7 +9,7 @@ use bald_test_support_drivers::{CheckedCommand, uncached};
 
 #[test]
 fn a_plain_definition_and_a_default_version_share_one_object() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.obj(
         "a.c",
         "int foo_impl(void) { return 1; }\n__asm__(\".symver foo_impl,foo@@VA\");\nint foo(void) { return 2; }\n",

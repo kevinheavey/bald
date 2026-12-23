@@ -82,35 +82,40 @@ pub fn check(
         return Ok(());
     }
     let assignments: Vec<_> = assignments().collect();
+    let mut by_name: Vec<_> = (0..assignments.len()).collect();
+    by_name.sort_unstable_by_key(|&index| (assignments[index].0.name.as_bytes(), index));
+    let variants = if lld { &[(true, 0), (false, 0), (true, 1), (false, 1)][..] } else { &[(false, 0)] };
+    let environments: Vec<_> = variants
+        .iter()
+        .map(|&(zero_symbols, section_address)| Early {
+            sections,
+            section_address,
+            zero_symbols,
+            assignments: &assignments,
+            by_name: &by_name,
+            cursor: Cell::new(0),
+            lld,
+            inputs,
+            stack: RefCell::new(Vec::new()),
+            settled: RefCell::new(vec![None; assignments.len()]),
+            cyclic_reads: Cell::new(0),
+            seen: Cell::default(),
+        })
+        .collect();
     for (cursor, (assignment, _)) in assignments.iter().enumerate() {
         if !needs_check(&assignment.expr) {
             continue;
         }
-        for (zero_symbols, section_address) in [(true, 0), (false, 0), (true, 1), (false, 1)] {
-            if !lld && (zero_symbols || section_address != 0) {
-                continue;
-            }
-            let env = Early {
-                sections,
-                section_address,
-                first_input_section: Cell::new(None),
-                zero_symbols,
-                saw_place: Cell::new(false),
-                saw_dot: Cell::new(false),
-                unknown_sections: Cell::new(0),
-                assignments: &assignments,
-                cursor: Cell::new(cursor),
-                lld,
-                inputs,
-                stack: RefCell::new(Vec::new()),
-                unavailable: Cell::new(false),
-            };
+        for env in &environments {
+            env.cursor.set(cursor);
+            env.seen.take();
             if let Err(error) = env.evaluate(&assignment.expr) {
+                let seen = env.seen.get();
                 // Only counter assignments wait for placement. Named assignments
                 // retain early arithmetic diagnostics in both frontend dialects.
-                if !(assignment.is_dot() && env.saw_place.get())
-                    && !env.unavailable.get()
-                    && env.unknown_sections.get() == 0
+                if !(assignment.is_dot() && seen.place)
+                    && !seen.unavailable
+                    && seen.unknown_sections == 0
                     && bald_error::caused_by::<bald_script_operators::DivisionByZero>(&error)
                 {
                     return Err(error.to_string().into());
@@ -121,25 +126,109 @@ pub fn check(
     Ok(())
 }
 
+/// What an evaluation read, besides the value it gave.
+#[derive(Clone, Copy, Default)]
+struct Seen {
+    place: bool,
+    dot: bool,
+    unavailable: bool,
+    /// A cycle cut the evaluation short, so it depends on where it began.
+    cyclic: bool,
+    unknown_sections: u32,
+    /// Identities that were read with no unknown section to resolve. They
+    /// resolve one that the reader of this symbol has.
+    known_sections: u32,
+    /// The latest. Two different ones make the result unavailable.
+    input_section: Option<(usize, usize)>,
+}
+
+#[derive(Clone, Copy)]
+struct Settled {
+    value: Option<u64>,
+    sectioned: bool,
+    seen: Seen,
+}
+
+/// Nested reads before the other assignments are settled in order, which
+/// keeps the call stack small.
+const NESTED: usize = 256;
+/// Results in a cycle are not kept. Give up the early diagnostic after this many.
+const CYCLIC_READS: u32 = 1 << 20;
+
 struct Early<'a> {
     sections: &'a bald_script_sections::Sections,
     assignments: &'a [(&'a Assign, bool)],
+    /// Indices of `assignments` by name, then position.
+    by_name: &'a [usize],
     cursor: Cell<usize>,
     lld: bool,
     inputs: Option<&'a dyn Inputs>,
     zero_symbols: bool,
     section_address: u64,
-    first_input_section: Cell<Option<(usize, usize)>>,
-    saw_place: Cell<bool>,
-    saw_dot: Cell<bool>,
-    unknown_sections: Cell<u32>,
     stack: RefCell<Vec<usize>>,
-    unavailable: Cell<bool>,
+    settled: RefCell<Vec<Option<Settled>>>,
+    cyclic_reads: Cell<u32>,
+    seen: Cell<Seen>,
 }
 impl Early<'_> {
     fn evaluate(&self, expr: &Expr) -> bald_error_core::Result<(u64, SymbolSection)> {
         let body = self.assignments[self.cursor.get()].1;
         eval_in_section(expr, self, body.then_some(&SectionRef::Undefined))
+    }
+    fn note(&self, update: impl FnOnce(&mut Seen)) {
+        let mut seen = self.seen.get();
+        update(&mut seen);
+        self.seen.set(seen);
+    }
+    fn unavailable(&self) {
+        self.note(|seen| seen.unavailable = true);
+    }
+    /// The last assignment of `name` before the cursor, or else the first.
+    fn assigned(&self, name: &[u8]) -> Option<usize> {
+        let named = |index: &usize| self.assignments[*index].0.name == name;
+        let next = self
+            .by_name
+            .partition_point(|&index| (self.assignments[index].0.name.as_bytes(), index) < (name, self.cursor.get()));
+        let prior = next.checked_sub(1).map(|at| self.by_name[at]).filter(named);
+        prior.or_else(|| self.by_name.get(next).copied().filter(named))
+    }
+    fn settle(&self, index: usize) -> Settled {
+        if let Some(settled) = self.settled.borrow()[index] {
+            return settled;
+        }
+        if self.cyclic_reads.get() >= CYCLIC_READS {
+            let seen = Seen { unavailable: true, cyclic: true, ..Seen::default() };
+            return Settled { value: None, sectioned: false, seen };
+        }
+        let depth = self.stack.borrow().len();
+        self.stack.borrow_mut().push(index);
+        if depth == NESTED {
+            let later = if self.lld { index } else { self.assignments.len() };
+            for other in (0..index).chain((index..later).skip(1).rev()) {
+                if !self.stack.borrow().contains(&other) {
+                    self.settle(other);
+                }
+            }
+        }
+        let cursor = self.cursor.replace(index);
+        let outer = self.seen.take();
+        let evaluated = self.evaluate(&self.assignments[index].0.expr).ok();
+        let seen = self.seen.replace(outer);
+        self.cursor.set(cursor);
+        self.stack.borrow_mut().pop();
+        let sectioned = evaluated.as_ref().is_some_and(|v| v.1 != SymbolSection::Absolute);
+        let value = evaluated.map(|value| value.0);
+        // ld.lld's addSymbol gives a symbol with a section 0 before layout and
+        // an absolute one its value (`SIZEOF(.text) + 1` is 1). Its `.` has a
+        // section even at the top level and under ABSOLUTE.
+        let value = if self.zero_symbols && (sectioned || seen.dot) { value.map(|_| 0) } else { value };
+        let settled = Settled { value, sectioned, seen };
+        if seen.cyclic {
+            self.cyclic_reads.set(self.cyclic_reads.get() + 1);
+        } else {
+            self.settled.borrow_mut()[index] = Some(settled);
+        }
+        settled
     }
 }
 impl BaseEnv for Early<'_> {
@@ -147,7 +236,7 @@ impl BaseEnv for Early<'_> {
     /// check cannot see them; the link-time check reads them as layout does.
     fn segment_start(&self, name: &str) -> Option<u64> {
         if self.inputs.is_none() {
-            self.unavailable.set(true);
+            self.unavailable();
             return None;
         }
         self.sections.overrides().segment(name)
@@ -161,22 +250,19 @@ impl BaseEnv for Early<'_> {
         !self.lld && bald_script_locations::is_location(self.sections, name)
     }
     fn dot(&self) -> u64 {
-        self.saw_place.set(true);
-        self.saw_dot.set(true);
+        self.note(|seen| (seen.place, seen.dot) = (true, true));
         0
     }
     /// GNU's first pass leaves one-operand `ALIGN` unevaluated, so it
     /// cannot prove a divisor zero there, unlike `.` or `ALIGN(., n)`.
     fn align_dot(&self) -> u64 {
         if !self.lld {
-            self.unavailable.set(true);
+            self.unavailable();
         }
         self.dot()
     }
     fn symbol(&self, name: &[u8]) -> Option<u64> {
-        let prior = self.assignments[..self.cursor.get()].iter().rposition(|(assignment, _)| assignment.name == name);
-        let index = prior.or_else(|| self.assignments.iter().position(|(assignment, _)| assignment.name == name));
-        let Some(index) = index else {
+        let Some(index) = self.assigned(name) else {
             let inputs = self.inputs?;
             let value = inputs.symbol(name, self.assignments[self.cursor.get()].1)?;
             // GNU must resolve absolute bases before combining distinct
@@ -185,10 +271,10 @@ impl BaseEnv for Early<'_> {
                 && !inputs.relocatable()
                 && let Some(section) = inputs.input_section(name)
             {
-                if self.first_input_section.get().is_some_and(|first| first != section) {
-                    self.unavailable.set(true);
-                }
-                self.first_input_section.set(Some(section));
+                self.note(|seen| {
+                    seen.unavailable |= seen.input_section.is_some_and(|first| first != section);
+                    seen.input_section = Some(section);
+                });
             }
             return Some(value);
         };
@@ -196,49 +282,50 @@ impl BaseEnv for Early<'_> {
             return Some(0);
         }
         if self.stack.borrow().contains(&index) {
+            self.note(|seen| seen.cyclic = true);
             return None;
         }
-        self.stack.borrow_mut().push(index);
-        let cursor = self.cursor.replace(index);
-        let (outer_place, outer_dot) = (self.saw_place.replace(false), self.saw_dot.replace(false));
-        let evaluated = self.evaluate(&self.assignments[index].0.expr).ok();
-        let dependent = self.saw_place.replace(outer_place);
-        let dotted = self.saw_dot.replace(outer_dot);
-        self.saw_place.set(outer_place || dependent);
-        self.saw_dot.set(outer_dot || dotted);
-        let sectioned = evaluated.as_ref().is_some_and(|v| v.1 != SymbolSection::Absolute);
-        let relative = self.assignments[index].1 && sectioned;
-        let value = evaluated.map(|value| value.0);
+        let Settled { value, sectioned, seen: read } = self.settle(index);
         // GNU ld has not yet run a later assignment that depends on placement
         // (or is section-relative), so the symbol is undefined and proves no zero.
-        if !self.lld && index >= cursor && (dependent || relative) {
-            self.unavailable.set(true);
-        }
-        // ld.lld's addSymbol gives a symbol with a section 0 before layout and
-        // an absolute one its value (`SIZEOF(.text) + 1` is 1). Its `.` has a
-        // section even at the top level and under ABSOLUTE.
-        let value = if self.zero_symbols && (sectioned || dotted) { value.map(|_| 0) } else { value };
-        self.cursor.set(cursor);
-        self.stack.borrow_mut().pop();
+        let relative = self.assignments[index].1 && sectioned;
+        let later = !self.lld && index >= self.cursor.get() && (read.place || relative);
+        self.note(|seen| {
+            seen.place |= read.place;
+            seen.dot |= read.dot;
+            seen.cyclic |= read.cyclic;
+            seen.unavailable |= read.unavailable
+                || later
+                || seen.input_section.zip(read.input_section).is_some_and(|(first, second)| first != second);
+            seen.input_section = read.input_section.or(seen.input_section);
+            let unresolved = read.known_sections.saturating_sub(seen.unknown_sections);
+            seen.known_sections = seen.known_sections.saturating_add(unresolved);
+            seen.unknown_sections =
+                seen.unknown_sections.saturating_sub(read.known_sections).saturating_add(read.unknown_sections);
+        });
         value
     }
     fn section(&self, _name: &[u8]) -> Option<(u64, u64)> {
-        self.saw_place.set(true);
         let body = self.assignments[self.cursor.get()].1;
-        if !self.lld && !(body && self.inputs.is_some_and(Inputs::relocatable)) {
-            self.unknown_sections.set(self.unknown_sections.get() + 1);
-        }
+        let unknown = !self.lld && !(body && self.inputs.is_some_and(Inputs::relocatable));
+        self.note(|seen| {
+            seen.place = true;
+            seen.unknown_sections = seen.unknown_sections.saturating_add(unknown.into());
+        });
         Some((self.section_address, 0))
     }
     fn section_identity(&self, name: &[u8]) -> SectionRef {
         if !self.lld {
-            self.unknown_sections.set(self.unknown_sections.get().saturating_sub(1));
+            self.note(|seen| match seen.unknown_sections.checked_sub(1) {
+                Some(left) => seen.unknown_sections = left,
+                None => seen.known_sections = seen.known_sections.saturating_add(1),
+            });
         }
         name.into()
     }
     fn section_ref(&self, section: &SectionRef) -> Option<(u64, u64)> {
         if !self.lld && !matches!(section, SectionRef::Undefined) {
-            self.unavailable.set(true);
+            self.unavailable();
         }
         Some((if matches!(section, SectionRef::Undefined) { 0 } else { self.section_address }, 0))
     }
@@ -247,13 +334,13 @@ impl BaseEnv for Early<'_> {
     }
     fn section_align(&self, _name: &[u8]) -> Option<u64> {
         if !self.lld {
-            self.unavailable.set(true);
+            self.unavailable();
         }
         Some(1)
     }
     fn headers_size(&self) -> u64 {
         if !self.lld {
-            self.unavailable.set(true);
+            self.unavailable();
         }
         0
     }
@@ -261,7 +348,7 @@ impl BaseEnv for Early<'_> {
         match self.inputs {
             Some(inputs) => inputs.max_page_size(),
             None => {
-                self.unavailable.set(true);
+                self.unavailable();
                 0
             }
         }
@@ -270,7 +357,7 @@ impl BaseEnv for Early<'_> {
         match self.inputs {
             Some(inputs) => inputs.common_page_size(),
             None => {
-                self.unavailable.set(true);
+                self.unavailable();
                 0
             }
         }
@@ -285,10 +372,10 @@ impl BaseEnv for Early<'_> {
             return value;
         }
         if self.inputs.is_none() {
-            self.unavailable.set(true);
+            self.unavailable();
         }
         self.sections.cli_defined.contains(self.lld, name)
-            || self.assignments[..self.cursor.get()].iter().any(|(assignment, _)| assignment.name == name)
+            || self.assigned(name).is_some_and(|index| index < self.cursor.get())
             || self.inputs.is_some_and(|inputs| inputs.defined_at(name, self.assignments[self.cursor.get()].0))
     }
 }

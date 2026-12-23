@@ -399,7 +399,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-defsym-order"
-version = "33.0.0"
+version = "34.0.0"
 dependencies = [
  "anyhow",
  "bald-args-defsym-lex",
@@ -508,7 +508,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-lto"
-version = "33.0.0"
+version = "34.0.0"
 dependencies = [
  "anyhow",
  "bald-args-pe-compat",
@@ -694,7 +694,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-parse-pe"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-args-pe",
@@ -820,7 +820,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe-mingw"
-version = "34.0.0"
+version = "35.0.0"
 dependencies = [
  "anyhow",
  "bald-args-pe",
@@ -867,7 +867,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-plain"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-args-brackets",
  "bald-args-build-id",
@@ -987,7 +987,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-startup"
-version = "33.0.0"
+version = "34.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -1058,7 +1058,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-values"
-version = "34.0.0"
+version = "35.0.0"
 dependencies = [
  "anyhow",
  "bald-args-defsym-lex",
@@ -1090,7 +1090,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-z-switches"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-args-state",
 ]
@@ -1242,7 +1242,7 @@ dependencies = [
 
 [[package]]
 name = "bald-arm-purecode"
-version = "21.0.0"
+version = "22.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -1326,6 +1326,7 @@ version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-branch-chain",
+ "bald-elf-abi",
  "bald-elf-types",
  "bald-input-types",
  "bald-layout-placement",
@@ -2004,6 +2005,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-dso-first-definition"
+version = "1.0.0"
+dependencies = [
+ "bald-dso-definitions",
+ "bald-dynamic",
+ "bald-elf-types",
+ "bald-input-storage",
+ "bald-par",
+ "bald-rayon",
+ "bald-test-support-elf-images",
+ "bald-test-support-par",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-dso-gnu-hash"
 version = "3.2.0"
 dependencies = [
@@ -2387,7 +2403,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-archive-units"
-version = "20.0.0"
+version = "21.0.0"
 dependencies = [
  "bald-input-cache-format",
  "bald-par",
@@ -2657,6 +2673,7 @@ dependencies = [
  "bald-args-native",
  "bald-args-output-mode",
  "bald-binary-read",
+ "bald-dso-first-definition",
  "bald-dynamic",
  "bald-elf-abi",
  "bald-elf-types",
@@ -2751,7 +2768,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-expression-demand"
-version = "23.0.0"
+version = "24.0.0"
 dependencies = [
  "bald-args",
  "bald-args-diagnostics",
@@ -3017,7 +3034,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-gc-report"
-version = "24.0.0"
+version = "25.0.0"
 dependencies = [
  "anyhow",
  "bald-args-elf",
@@ -4241,7 +4258,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-kept-loaded"
-version = "18.0.0"
+version = "19.0.0"
 dependencies = [
  "bald-input-cache-format",
  "bald-input-types",
@@ -5215,7 +5232,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-target-defaults"
-version = "25.0.0"
+version = "26.0.0"
 dependencies = [
  "anyhow",
  "bald-args",
@@ -5494,7 +5511,7 @@ dependencies = [
 
 [[package]]
 name = "bald-gc-edges"
-version = "18.0.0"
+version = "19.0.0"
 dependencies = [
  "bald-input-types",
  "bytemuck",
@@ -5707,7 +5724,7 @@ dependencies = [
 
 [[package]]
 name = "bald-gnu-properties"
-version = "24.0.0"
+version = "25.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-encoding",
@@ -6142,7 +6159,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-format"
-version = "22.0.0"
+version = "23.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-cache-output-identity",
@@ -6169,7 +6186,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-io"
-version = "21.0.0"
+version = "22.0.0"
 dependencies = [
  "bald-cache-metadata-types",
  "bald-cache-output-identity",
@@ -6205,7 +6222,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-merge-scan"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-input-cache-format",
@@ -8736,7 +8753,14 @@ dependencies = [
 name = "bald-layout-dyn-demand"
 version = "18.0.0"
 dependencies = [
+ "bald-dso-definitions",
+ "bald-dynamic",
+ "bald-input-storage",
  "bald-input-types",
+ "bald-par",
+ "bald-rayon",
+ "bald-test-support-elf-images",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -9100,6 +9124,7 @@ dependencies = [
  "bald-args-diagnostics",
  "bald-args-elf",
  "bald-dso-definitions",
+ "bald-dso-first-definition",
  "bald-dso-group-rescan",
  "bald-dso-selection-policy",
  "bald-dynamic",
@@ -9970,12 +9995,15 @@ dependencies = [
  "bald-elf-abi",
  "bald-error",
  "bald-error-core",
+ "bald-script-decls",
  "bald-script-env",
  "bald-script-env-methods",
  "bald-script-expr",
+ "bald-script-operators",
  "bald-script-parse",
  "bald-script-relro-types",
  "bald-script-sections",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -10359,7 +10387,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-shared-pages"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-address-domains",
@@ -10383,6 +10411,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-script-order",
  "bald-layout-script-types",
+ "bald-resolve-names",
  "bald-resolve-types",
  "bald-script-env",
  "bald-test-support-output-section",
@@ -10458,7 +10487,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-user-placement"
-version = "25.0.0"
+version = "26.0.0"
 dependencies = [
  "anyhow",
  "bald-address-domains",
@@ -11546,6 +11575,7 @@ dependencies = [
 name = "bald-macho-coalesce"
 version = "8.0.0"
 dependencies = [
+ "bald-macho-aliases",
  "bald-macho-atoms",
  "bald-macho-ids",
  "bald-macho-input",
@@ -12024,6 +12054,7 @@ dependencies = [
 name = "bald-macho-exports"
 version = "8.0.0"
 dependencies = [
+ "bald-macho-aliases",
  "bald-macho-core",
  "bald-macho-dyld",
  "bald-macho-ids",
@@ -12408,7 +12439,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-incr-gone"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-macho-incr-state",
  "rustc-hash",
@@ -12667,6 +12698,7 @@ version = "5.0.0"
 dependencies = [
  "bald-code-addresses",
  "bald-id",
+ "bald-macho-aliases",
  "bald-macho-core",
  "bald-macho-ids",
  "bald-macho-incr-slots-state",
@@ -12740,7 +12772,7 @@ version = "3.1.0"
 
 [[package]]
 name = "bald-macho-incr-stale"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-macho-incr-state",
  "bald-macho-input",
@@ -12750,7 +12782,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-incr-state"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-atomic-write",
  "bald-binary-read",
@@ -13065,6 +13097,7 @@ name = "bald-macho-live"
 version = "6.0.0"
 dependencies = [
  "bald-binary-read",
+ "bald-macho-aliases",
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-live-state",
@@ -13886,6 +13919,7 @@ dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-live-state",
+ "bald-ragged-table",
  "bald-symbol-pattern",
  "tempfile",
 ]
@@ -16108,6 +16142,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-bin-types",
  "bald-layout-common-storage",
+ "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-script-state",
  "bald-output-rel-metadata",
@@ -16745,7 +16780,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-linker"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -16957,11 +16992,13 @@ dependencies = [
  "bald-pe-arm64ec-names",
  "bald-pe-arm64ec-order",
  "bald-pe-arm64ec-thunks",
+ "bald-pe-export-request",
  "bald-pe-image-layout",
  "bald-pe-security",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
  "bald-pe-write-types",
+ "bald-test-support-pe-prepared",
  "bstr",
  "rustc-hash",
 ]
@@ -17171,6 +17208,7 @@ dependencies = [
  "bald-coff",
  "bald-coff-directive-option",
  "bald-coff-types",
+ "bald-pe-names",
  "bald-script-expr",
  "bald-script-fold",
  "bald-script-sections",
@@ -17603,6 +17641,7 @@ dependencies = [
  "bald-coff-types",
  "bald-pe-auto-export",
  "bald-pe-export-request",
+ "bald-pe-names",
  "bald-pe-write-types",
  "bstr",
  "rustc-hash",
@@ -17908,6 +17947,7 @@ dependencies = [
  "bald-coff-types",
  "bald-pe-extract-types",
  "bald-pe-library-index",
+ "bald-pe-names",
  "rustc-hash",
 ]
 
@@ -17976,6 +18016,7 @@ dependencies = [
  "bald-pe-extract-types",
  "bald-pe-extract-weak",
  "bald-pe-library-index",
+ "bald-pe-names",
  "bald-pe-selection-facts",
  "bald-pe-symbol-plan",
  "bald-pe-write-types",
@@ -19898,7 +19939,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-pdb"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -20549,6 +20590,7 @@ dependencies = [
  "bald-pe-export",
  "bald-pe-export-request",
  "bald-pe-gnu-directives",
+ "bald-pe-names",
  "bald-pe-warning",
  "bald-pe-write-plan",
  "bald-pe-write-types",
@@ -21930,6 +21972,7 @@ dependencies = [
  "bald-binary-read",
  "bald-byte-search",
  "bald-dso-definitions",
+ "bald-dso-first-definition",
  "bald-dynamic",
  "bald-elf-reserved-symbols",
  "bald-elf-types",
@@ -23323,6 +23366,7 @@ dependencies = [
  "bald-script-operators",
  "bald-script-parse-state",
  "bald-script-sections",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -23438,7 +23482,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-page-types"
-version = "24.0.0"
+version = "25.0.0"
 dependencies = [
  "anyhow",
  "bald-args-elf",
@@ -24608,98 +24652,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "bald-validate"
-version = "0.1.0"
-dependencies = [
- "bald-validate-application",
- "bald-validate-archive",
- "bald-validate-bindings",
- "bald-validate-build-id",
- "bald-validate-capture",
- "bald-validate-client",
- "bald-validate-compression",
- "bald-validate-dynsym",
- "bald-validate-elf",
- "bald-validate-evidence",
- "bald-validate-frames",
- "bald-validate-got",
- "bald-validate-groups",
- "bald-validate-icf",
- "bald-validate-input",
- "bald-validate-invocation",
- "bald-validate-mapping",
- "bald-validate-merge",
- "bald-validate-pie",
- "bald-validate-placement",
- "bald-validate-provider",
- "bald-validate-relocatable",
- "bald-validate-replacement",
- "bald-validate-report",
- "bald-validate-slots",
- "bald-validate-startup",
- "bald-validate-tls",
- "object",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
-name = "bald-validate-application"
-version = "0.1.0"
-dependencies = [
- "bald-validate",
- "bald-validate-capture",
- "bald-validate-elf",
- "bald-validate-invocation",
- "bald-validate-provider",
- "object",
- "serde",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
-name = "bald-validate-archive"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
- "bald-validate-groups",
- "bald-validate-paths",
- "bald-validate-provider",
- "object",
- "tempfile",
-]
-
-[[package]]
-name = "bald-validate-bindings"
-version = "0.1.0"
-dependencies = [
- "bald-validate-client",
- "bald-validate-elf",
- "bald-validate-elf-tables",
- "bald-validate-frames",
- "bald-validate-got",
- "bald-validate-groups",
- "bald-validate-pie",
- "bald-validate-placement",
- "bald-validate-section-family",
- "bald-validate-startup",
- "bald-validate-tls",
-]
-
-[[package]]
 name = "bald-validate-bitcode"
 version = "0.1.0"
 dependencies = [
  "object",
-]
-
-[[package]]
-name = "bald-validate-build-id"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
- "sha2",
 ]
 
 [[package]]
@@ -24715,214 +24671,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "bald-validate-client"
-version = "0.1.0"
-dependencies = [
- "bald-validate-copy",
- "bald-validate-dispatch",
- "bald-validate-dynsym",
- "bald-validate-elf",
- "bald-validate-exports",
- "bald-validate-got",
- "bald-validate-pie",
- "bald-validate-provider",
- "bald-validate-startup",
- "bald-validate-tls",
- "object",
- "tempfile",
-]
-
-[[package]]
-name = "bald-validate-compression"
-version = "0.1.0"
-dependencies = [
- "bald-validate-bindings",
- "bald-validate-elf",
- "bald-validate-groups",
- "bald-validate-invocation",
- "bald-validate-placement",
- "bald-validate-retired",
- "memchr",
- "miniz_oxide",
- "ruzstd",
- "zstd-safe",
-]
-
-[[package]]
-name = "bald-validate-copy"
-version = "0.1.0"
-dependencies = [
- "bald-validate-dynsym",
- "bald-validate-elf",
- "object",
-]
-
-[[package]]
-name = "bald-validate-debug"
-version = "0.1.0"
-dependencies = [
- "bald-validate",
- "bald-validate-bindings",
- "bald-validate-build-id",
- "bald-validate-compression",
- "bald-validate-elf",
- "bald-validate-frames",
- "bald-validate-invocation",
- "crc32fast",
- "gimli",
- "sha2",
- "tempfile",
-]
-
-[[package]]
-name = "bald-validate-dispatch"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
- "bald-validate-tls",
- "object",
-]
-
-[[package]]
-name = "bald-validate-dynsym"
-version = "0.1.0"
-dependencies = [
- "bald-validate-dispatch",
- "bald-validate-elf",
- "bald-validate-got",
- "bald-validate-pie",
- "bald-validate-tls",
- "bald-validate-version-script",
- "object",
- "tempfile",
-]
-
-[[package]]
-name = "bald-validate-elf"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf-tables",
- "object",
-]
-
-[[package]]
-name = "bald-validate-elf-tables"
-version = "0.1.0"
-dependencies = [
- "object",
-]
-
-[[package]]
-name = "bald-validate-evidence"
-version = "0.1.0"
-dependencies = [
- "bald-validate-bindings",
- "bald-validate-build-id",
- "bald-validate-elf",
- "bald-validate-got",
- "bald-validate-invocation",
- "bald-validate-pie",
- "bald-validate-placement",
- "bald-validate-relocatable",
-]
-
-[[package]]
-name = "bald-validate-exports"
-version = "0.1.0"
-dependencies = [
- "bald-validate-dynsym",
- "bald-validate-elf",
- "bald-validate-invocation",
- "object",
-]
-
-[[package]]
-name = "bald-validate-frames"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
- "bald-validate-lsda",
-]
-
-[[package]]
-name = "bald-validate-got"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
- "bald-validate-x86",
-]
-
-[[package]]
-name = "bald-validate-groups"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
- "object",
- "tempfile",
-]
-
-[[package]]
-name = "bald-validate-history"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
-]
-
-[[package]]
-name = "bald-validate-icf"
-version = "0.1.0"
-dependencies = [
- "bald-validate-bindings",
- "bald-validate-elf",
- "bald-validate-got",
- "bald-validate-invocation",
- "bald-validate-placement",
- "bald-validate-section-family",
- "bald-validate-startup",
- "iced-x86",
-]
-
-[[package]]
-name = "bald-validate-input"
-version = "0.1.0"
-dependencies = [
- "bald-validate-archive",
- "bald-validate-bindings",
- "bald-validate-client",
- "bald-validate-compression",
- "bald-validate-dynsym",
- "bald-validate-elf",
- "bald-validate-elf-tables",
- "bald-validate-evidence",
- "bald-validate-exports",
- "bald-validate-frames",
- "bald-validate-got",
- "bald-validate-groups",
- "bald-validate-icf",
- "bald-validate-invocation",
- "bald-validate-mapping",
- "bald-validate-merge",
- "bald-validate-placement",
- "bald-validate-provider",
- "bald-validate-startup",
- "bald-validate-tls",
-]
-
-[[package]]
 name = "bald-validate-invocation"
 version = "0.1.0"
 dependencies = [
- "bald-validate-archive",
- "bald-validate-build-id",
- "bald-validate-paths",
+ "object",
  "tempfile",
-]
-
-[[package]]
-name = "bald-validate-lsda"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
 ]
 
 [[package]]
@@ -24937,209 +24690,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "bald-validate-mapping"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
- "bald-validate-history",
- "bald-validate-reserve",
- "object",
-]
-
-[[package]]
-name = "bald-validate-merge"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
- "bald-validate-pool",
-]
-
-[[package]]
-name = "bald-validate-nobits"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
-]
-
-[[package]]
-name = "bald-validate-paths"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
- "bald-validate-script",
-]
-
-[[package]]
 name = "bald-validate-pdb"
 version = "0.1.0"
 dependencies = [
  "anyhow",
-]
-
-[[package]]
-name = "bald-validate-pie"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
- "bald-validate-mapping",
- "object",
- "tempfile",
-]
-
-[[package]]
-name = "bald-validate-placement"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
- "bald-validate-history",
- "bald-validate-nobits",
- "bald-validate-section-family",
- "object",
-]
-
-[[package]]
-name = "bald-validate-pool"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
- "rustc-hash",
-]
-
-[[package]]
-name = "bald-validate-provider"
-version = "0.1.0"
-dependencies = [
- "bald-validate-dynsym",
- "bald-validate-elf",
- "object",
- "tempfile",
-]
-
-[[package]]
-name = "bald-validate-relocatable"
-version = "0.1.0"
-dependencies = [
- "bald-validate-archive",
- "bald-validate-elf",
- "bald-validate-frames",
- "bald-validate-groups",
- "bald-validate-invocation",
- "bald-validate-placement",
- "bald-validate-section-family",
-]
-
-[[package]]
-name = "bald-validate-replacement"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
- "bald-validate-frames",
- "bald-validate-history",
- "bald-validate-merge",
- "bald-validate-placement",
- "bald-validate-slots",
-]
-
-[[package]]
-name = "bald-validate-report"
-version = "0.1.0"
-dependencies = [
- "bald-validate-archive",
- "bald-validate-build-id",
- "bald-validate-elf",
- "bald-validate-evidence",
- "bald-validate-invocation",
- "bald-validate-pie",
- "object",
- "serde_json",
-]
-
-[[package]]
-name = "bald-validate-reserve"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
-]
-
-[[package]]
-name = "bald-validate-retired"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
-]
-
-[[package]]
-name = "bald-validate-script"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
- "bald-validate-placement",
-]
-
-[[package]]
-name = "bald-validate-section-family"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
-]
-
-[[package]]
-name = "bald-validate-slots"
-version = "0.1.0"
-dependencies = [
- "bald-validate-capture",
- "bald-validate-elf",
- "bald-validate-history",
- "bald-validate-invocation",
- "bald-validate-merge",
- "bald-validate-placement",
- "bald-validate-reserve",
- "bald-validate-section-family",
-]
-
-[[package]]
-name = "bald-validate-startup"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
- "bald-validate-invocation",
- "bald-validate-reserve",
- "object",
-]
-
-[[package]]
-name = "bald-validate-tls"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
- "bald-validate-placement",
- "bald-validate-tls-slots",
- "object",
-]
-
-[[package]]
-name = "bald-validate-tls-slots"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
- "object",
-]
-
-[[package]]
-name = "bald-validate-version-script"
-version = "0.1.0"
-dependencies = [
- "bald-validate-dispatch",
- "bald-validate-elf",
- "object",
-]
-
-[[package]]
-name = "bald-validate-x86"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
- "iced-x86",
 ]
 
 [[package]]
@@ -25763,6 +25317,7 @@ dependencies = [
  "bald-wasm-signature-stubs",
  "bald-wasm-wrap",
  "hashbrown 0.15.5",
+ "memchr",
  "tempfile",
 ]
 
@@ -26001,7 +25556,9 @@ name = "bald-wasm-import-witness"
 version = "4.0.0"
 dependencies = [
  "bald-input-name",
+ "bald-wasm-binary",
  "bald-wasm-object",
+ "bald-wasm-parse",
  "bald-wasm-replace-facts",
  "bald-wasm-replace-state",
  "hashbrown 0.15.5",
@@ -26555,6 +26112,7 @@ dependencies = [
  "bald-wasm-binary",
  "bald-wasm-compress",
  "bald-wasm-definitions",
+ "bald-wasm-incr-fingerprint",
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-reloc-field",
@@ -26637,6 +26195,7 @@ version = "11.0.0"
 dependencies = [
  "bald-input-name",
  "bald-wasm-import-witness",
+ "bald-wasm-incr-fingerprint",
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-replace-facts",
@@ -26734,7 +26293,11 @@ dependencies = [
 name = "bald-wasm-replace-retire"
 version = "1.0.0"
 dependencies = [
+ "bald-wasm-replace-check",
+ "bald-wasm-replace-image",
+ "bald-wasm-replace-state",
  "bald-wasm-room",
+ "hashbrown 0.15.5",
 ]
 
 [[package]]
@@ -26832,7 +26395,7 @@ version = "3.0.0"
 
 [[package]]
 name = "bald-wasm-runtime"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-binary-write",
  "bald-wasm-binary",
@@ -26903,7 +26466,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-shared"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-wasm-binary",
 ]

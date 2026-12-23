@@ -39,7 +39,7 @@ fn dynsym(t: &TestDir, output: &str) -> String {
 /// in GNU ld, so a retired version leaves the export table.
 #[test]
 fn lld_local_patterns_hide_non_default_symver_definitions() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object(
         "lib.s",
         ".text\n.globl foo_old, foo_new\nfoo_old: ret\nfoo_new: ret\n\
@@ -58,7 +58,7 @@ fn lld_local_patterns_hide_non_default_symver_definitions() {
 /// expression" error; lld warns and keeps the first assignment.
 #[test]
 fn lld_warns_about_a_name_both_local_and_global() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("a.s", ".text\n.globl foo, bar\nfoo: ret\nbar: ret\n");
     let ver = script(&t, "a.ver", "V1 { local: foo; };\nV2 { global: foo; bar; };\n");
     let error = failure(&link(&t, false, "a.so", &["-shared", &ver], &[&object]));
@@ -74,7 +74,7 @@ fn lld_warns_about_a_name_both_local_and_global() {
 /// definition, as its assignment does.
 #[test]
 fn lld_local_names_may_have_only_versioned_definitions() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object(
         "t.s",
         ".text\n.globl a1, a2, bar, baz\na1: ret\na2: ret\nbar: ret\nbaz: ret\n\
@@ -95,7 +95,7 @@ fn lld_local_names_may_have_only_versioned_definitions() {
 /// shares the loader's one copy; lld binds it locally like any other.
 #[test]
 fn gnu_unique_objects_stay_preemptible_under_symbolic_binding() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object(
         "u.s",
         ".section .data.uvar,\"awG\",@progbits,uvar,comdat\n.globl uvar\n\
@@ -120,7 +120,7 @@ fn gnu_unique_objects_stay_preemptible_under_symbolic_binding() {
 /// LLD 23); only a GOT entry is left for the loader.
 #[test]
 fn non_pie_undefined_weak_words_resolve_to_zero() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let other = t.object("o.s", ".text\n.globl other\nother: ret\n");
     let library = shared(&t, "libo.so", &other);
     let main = t.object(
@@ -143,7 +143,7 @@ fn non_pie_undefined_weak_words_resolve_to_zero() {
 /// stands and the member stays out.
 #[test]
 fn command_line_roots_find_an_as_needed_definition_an_object_needs() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let dso = t.object("d.s", ".data\n.globl y\ny: .long 1\n");
     let library = shared(&t, "libd.so", &dso);
     let member = t.object("a.s", ".data\n.globl y, other_arc\ny: .long 3\nother_arc: .long 3\n");
@@ -169,7 +169,7 @@ fn command_line_roots_find_an_as_needed_definition_an_object_needs() {
 /// covers it as in LLD.
 #[test]
 fn executable_weak_reference_does_not_cover_a_loaded_library_reference() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let lib = t.object("l.s", ".text\n.globl maybe\nmaybe: jmp foo@PLT\n");
     let library = shared(&t, "libl.so", &lib);
     let weak = t.object(
@@ -193,7 +193,7 @@ fn executable_weak_reference_does_not_cover_a_loaded_library_reference() {
 
 #[test]
 fn gnu_export_dynamic_preserves_explicit_shared_versions() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object =
         t.object("versions.s", ".text\n.globl old, new\nold: ret\nnew: ret\n.symver old,foo@V1\n.symver new,foo@@V2\n");
     let ver = script(&t, "hidden.ver", "V1 { local: *; }; V2 { local: *; } V1;");
@@ -214,7 +214,7 @@ fn gnu_export_dynamic_preserves_explicit_shared_versions() {
 
 #[test]
 fn gnu_anonymous_script_hides_explicit_executable_versions() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object =
         t.object("anon.s", ".text\n.globl _start,old,bar\n_start: ret\nold: ret\nbar: ret\n.symver old,foo@V0\n");
     let ver = script(&t, "anon.ver", "{ global: bar; local: *; };");
@@ -381,7 +381,7 @@ fn dso_referenced_weak_tls_receives_dynamic_binding() {
 
 #[test]
 fn dso_referenced_weak_tls_binds_to_preload_at_runtime() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let reader = t.object("reader.s", ".text\n.globl lread\n.type lread,@function\nlread: mov tv@gottpoff(%rip),%rax\nmov %fs:(%rax),%eax\nret\n.weak tv\n.type tv,@tls_object\n");
     let library = shared(&t, "reader.so", &reader);
     let definition = t.object(
@@ -470,7 +470,7 @@ fn riscv_got_references_export_only_with_export_dynamic() {
 
 #[test]
 fn x86_static_exported_tls_and_preloaded_exported_weak_tls_run() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let driver = t.path("driver");
     std::fs::create_dir(&driver).unwrap();
     bald_test_support_base::stage_bfd_linker(bald_bfd_executable(), driver.join("ld")).unwrap();

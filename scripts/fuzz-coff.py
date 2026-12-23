@@ -24,6 +24,7 @@ Usage:  uv run --script scripts/fuzz-coff.py [seconds] [random-seed] [--bald PAT
 import os, sys, random, struct, subprocess, tempfile, time, shutil
 
 from fuzz_support import bald_binary, check_seeds, finish_mutations, mutation_settings, run_mutation, mutate_bytes
+from script_support import nothing_checked
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BALD = bald_binary(sys.argv, os.path.join(ROOT, "target", "release", "bald" + (".exe" if os.name == "nt" else "")))
@@ -205,9 +206,7 @@ def main():
     budget = mutation_settings(BALD, sys.argv)
     seeds, good, good_lib = build_corpus()
     if not seeds:
-        print("skipping: clang cannot emit COFF for *-pc-windows-msvc here")
-        print("skipping: this is a loud skip, not a pass: the COFF reader was NOT fuzzed")
-        sys.exit(0)
+        nothing_checked("clang cannot emit COFF for *-pc-windows-msvc here")
     def obj_modes(companion):
         return [["@IN@", companion], ["-shared", "@IN@", companion],
                 ["--subsystem", "console", "@IN@", companion],

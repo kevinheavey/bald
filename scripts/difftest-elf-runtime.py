@@ -68,6 +68,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from reference_lld import reference_lld
+from script_support import nothing_checked
 
 ROOT = Path(__file__).resolve().parent.parent
 os.environ["BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL"] = "0"  # compare links without incremental slack
@@ -888,7 +889,7 @@ def main() -> int:
     for name in selection(args.target, TARGETS):
         target = TARGETS[name]
         if absent := missing(target, args.gnu_prefix):
-            print(f"{name}: skipped, missing {', '.join(absent)}")
+            print(f"skipping: {name}: missing {', '.join(absent)}")
             continue
         gnu = gnu_ld(target, args.gnu_prefix)
         if not gnu.startswith(str(args.gnu_prefix)):
@@ -900,6 +901,8 @@ def main() -> int:
                 continue
             for seed in range(args.seed, args.seed + args.seeds):
                 jobs.append(Job(family, name, seed, str(args.work), str(linkers), static_pie, args.keep))
+    if not jobs:
+        nothing_checked("no selected target has its tools")
     counts: dict[tuple[str, str], dict[str, int]] = {}
     skips: dict[str, int] = {}
     failed = 0
@@ -919,10 +922,20 @@ def main() -> int:
         print(f"{target:8} {family:8} pass {tally['pass']:4}  fail {tally['fail']:3}  skip {tally['skip']:3}"
               + (f"  (LLD and GNU ld disagree on {tally['disagree']})" if tally["disagree"] else ""))
     for reason, count in sorted(skips.items()):
-        print(f"skipped {count:3}  {reason}")
+        print(f"skipping: {reason}: {count} programs")
+    # A single seed may well need what the host lacks; a sweep of a target
+    # that mostly skips is a broken compiler or oracle.
+    unchecked = 0
+    for name in sorted({target for target, _ in counts}):
+        tallies = [tally for (target, _), tally in counts.items() if target == name]
+        skipped = sum(tally["skip"] for tally in tallies)
+        total = skipped + sum(tally["pass"] + tally["fail"] for tally in tallies)
+        if args.seeds >= 5 and 2 * skipped > total:
+            unchecked += 1
+            print(f"FAILED: {name}: {skipped} of {total} programs compared nothing")
     if temporary and not failed and not args.keep:
         shutil.rmtree(args.work)
-    return 1 if failed else 0
+    return 1 if failed or unchecked else 0
 
 
 if __name__ == "__main__":

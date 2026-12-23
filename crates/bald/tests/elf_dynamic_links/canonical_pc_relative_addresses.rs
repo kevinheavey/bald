@@ -17,7 +17,7 @@ impl Fixture {
         if probe.is_ok_and(|out| out.status.success()) {
             Some(fixture)
         } else {
-            eprintln!("skip: assembler unavailable for {target}");
+            eprintln!("skipping: assembler unavailable for {target}");
             None
         }
     }
@@ -348,7 +348,7 @@ fn runtime(target: &'static str, client: &str, qemu: &str, loader: &str, default
             assert_ne!(t.published_address("exe"), 0);
         }
         if !root.join(loader.trim_start_matches('/')).exists() || !available(qemu) {
-            eprintln!("skip runtime: {qemu} or {root:?}{loader} unavailable");
+            eprintln!("skipping: runtime: {qemu} or {root:?}{loader} unavailable");
             continue;
         }
         for eager in [false, true] {

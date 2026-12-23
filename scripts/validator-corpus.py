@@ -102,15 +102,14 @@ def bytes_read(directory, pin):
     if sha256_file(path) != pin:
         raise ValueError("snapshot changed after replay")
     data = json.loads(path.read_bytes())
-    if data["version"] != 1:
+    if data["version"] != 2:
         raise ValueError("unknown snapshot layout")
     hashes = [row["sha256"] for row in data["files"] if row["sha256"] is not None]
     output = data["output_sha256"]
     sizes = {key: (directory / key).stat().st_size for key in {*hashes, output}}
     return dict(driver_sha256=data["driver_sha256"], output_sha256=output, missing=len(data["files"]) - len(hashes),
                 lookups=len(hashes), unique_blob_bytes=sum(sizes.values()), image_bytes=sizes[output],
-                replay_bytes=path.stat().st_size + sum(sizes[key] for key in hashes) + sizes[output],
-                unchecked=data["unchecked"])
+                replay_bytes=path.stat().st_size + sum(sizes[key] for key in hashes) + sizes[output])
 
 
 def measure(command, code, runs, timeout, env):
@@ -258,17 +257,7 @@ def replay(name, directory, pin, args, *, after=None, history=()):
             row["blockers"]["contradiction"] = "high"
             return row
         else:
-            # A frozen command can carry options the hosted profile checks.
-            # Only blame those options if Rust stopped at that boundary.
-            # Eligibility also checks symbol and placement policies. A
-            # rejection there need not involve any of the output switches.
-            output_options = ("unsupported: output options [", "unsupported: unchecked output options [")
-            if (row["unchecked"] and (record.get("profile") or {}).get("options_eligible") is False
-                    and row["diagnostic"].startswith(output_options)):
-                for option in row["unchecked"]:
-                    row["blockers"]["unchecked " + option] = "medium" if option == "--strip-debug" else "high"
-            else:
-                row["blockers"][row["diagnostic"]] = "high"
+            row["blockers"][row["diagnostic"]] = "high"
         if args.runs:
             row["samples"] = samples = measure(command, code, args.runs, args.timeout, env)
             if args.max_ms and samples["median_ms"] > args.max_ms:

@@ -6,6 +6,7 @@ use bald_input_types::{GlobalId, SectionRelocationId};
 use bald_layout_types::ImportKind;
 use bald_reloc_scan::{ScanResult, TlsForm, import_filter::ImportFilter, pic_error, readonly_word_import, tls_form};
 #[allow(clippy::box_collection, reason = "an absent list is one pointer, keeping the asserted size")]
+#[derive(Default)]
 pub struct Demands {
     gnu_hidden_calls: bald_reloc_scan::HiddenCalls,
     pub got: Vec<GotEntry>,
@@ -32,32 +33,10 @@ pub struct Demands {
 }
 #[cfg(target_pointer_width = "64")]
 const _: [(); 1192] = [(); std::mem::size_of::<Demands>()];
-impl Default for Demands {
-    fn default() -> Self {
-        Self::new()
-    }
-}
 impl Demands {
     #[inline(always)]
     pub fn new() -> Self {
-        Demands {
-            gnu_hidden_calls: None,
-            got: Vec::new(),
-            gnu_relaxed_got: None,
-            relaxable_got: false,
-            narrow_got: false,
-            ifunc_targets: Vec::new(),
-            canonical_ifuncs: None,
-            imports: Vec::new(),
-            absolute: Vec::new(),
-            has_auth_data: false,
-            has_pc_relative_imports: false,
-            notoc_plt: false,
-            toc_base: false,
-            relaxed_imports: Vec::new(),
-            consumed_deferred: None,
-            filter: ImportFilter::off(),
-        }
+        Self::default()
     }
     /// Suppress repeated imports; collisions only let a duplicate through.
     #[inline(always)]
@@ -200,14 +179,12 @@ impl Demands {
             self.import(global, ImportKind::Size);
         }
     }
-
     /// A loader-filled typed word (an i386 PIE's R_386_PC32 to an imported function).
     #[cold]
     pub fn loader_word(&mut self, site: &Site<'_>, global: GlobalId) {
         self.absolute.push(SectionRelocationId::from_usize_unchecked(site.shndx, site.index));
         self.import(global, ImportKind::AbsRef);
     }
-
     #[inline(always)]
     pub fn local_call(&mut self, site: &Site<'_>) {
         if site.cx.common.gnu_hidden_calls
@@ -235,7 +212,6 @@ impl Demands {
             ImportKind::PltCall,
         );
     }
-
     /// A narrow or register-built absolute field cannot slide in a PIC image.
     /// Executable imports need a canonical PLT or copy; `name` diagnoses it.
     #[inline(always)]
@@ -261,7 +237,6 @@ impl Demands {
         }
         Ok(())
     }
-
     /// A PC-relative reference, or one relative to the GOT, which moves
     /// with the image the same way: an import reached this way from an
     /// executable needs a canonical PLT or a copy; a library cannot reach
@@ -275,7 +250,6 @@ impl Demands {
         }
         Ok(())
     }
-
     /// An import's canonical PLT or copy address, in first-demand order.
     #[inline(always)]
     pub fn address_import(&mut self, global: GlobalId) {
@@ -285,7 +259,6 @@ impl Demands {
         self.import(global, ImportKind::Direct);
         self.import(global, ImportKind::AbsRef);
     }
-
     /// A TLS descriptor sequence's anchor: kept in a shared library,
     /// relaxed in an executable to initial-exec for a thread-local the
     /// loader places and to local-exec otherwise. An interposable
@@ -300,7 +273,6 @@ impl Demands {
         }
         self.import_if(interposable, ImportKind::Tls);
     }
-
     /// A general-dynamic access, with the form `tls_form` selects.
     #[inline(always)]
     pub fn general_dynamic(&mut self, site: &Site<'_>) -> TlsForm {

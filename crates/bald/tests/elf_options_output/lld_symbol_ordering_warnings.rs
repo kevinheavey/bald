@@ -8,7 +8,7 @@ use bald_test_support_drivers::{CheckedCommand, uncached};
 
 #[test]
 fn symbol_ordering_names_are_read_once_and_classified() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object(
         "a.s",
         ".globl _start, f1, f2\n.text\n_start: ret\n.section .text.f1,\"ax\"\nf1: ret\n\

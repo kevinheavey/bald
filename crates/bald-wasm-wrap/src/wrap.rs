@@ -5,7 +5,7 @@ use crate::{Options, link::function_type_index, object::Object};
 use anyhow::{Result, ensure};
 use bald_wasm_binary::Ref;
 use bald_wasm_binary::binary::{blob, name as name_write, section, uint};
-use hashbrown::HashSet;
+use hashbrown::{HashMap, HashSet};
 
 /// The names that the effective wraps reference, as wasm-ld adds them. A
 /// reference to `__real_` extracts nothing: wasm-ld resolves it to the
@@ -43,14 +43,39 @@ impl Wrappers {
 }
 
 /// The names that active objects reference or define.
-pub fn globals<'a>(objects: &'a [Object], active: &[bool]) -> HashSet<&'a str> {
+pub fn globals<'a>(objects: &[Object<'a>], active: &[bool]) -> HashSet<&'a str> {
     let active = objects.iter().zip(active).filter(|(_, active)| **active);
     active.flat_map(|(o, _)| &o.symbols).filter(|s| !s.local()).map(|s| s.name).collect()
 }
 
-/// Whether an active object references or defines `name`.
-pub fn in_objects(objects: &[Object], active: &[bool], name: &str) -> bool {
-    (objects.iter().zip(active)).any(|(o, &active)| active && o.symbols.iter().any(|s| !s.local() && s.name == name))
+/// [`globals`] of an archive link, whose objects join one by one.
+pub struct Globals<'a> {
+    /// None where there are only a few names to look for.
+    names: Option<HashSet<&'a str>>,
+    /// Which of the first objects were active.
+    seen: Vec<bool>,
+}
+
+impl<'a> Globals<'a> {
+    pub fn new(wraps: &bald_wasm_names::wrapping::WrapNames) -> Self {
+        Self { names: (wraps.names().len() > 8).then(HashSet::new), seen: Vec::new() }
+    }
+
+    /// Whether an active object references or defines `name`.
+    pub fn contains(&mut self, objects: &[Object<'a>], active: &[bool], name: &str) -> bool {
+        let Some(names) = &mut self.names else {
+            let mut active = objects.iter().zip(active).filter(|(_, active)| **active);
+            return active.any(|(o, _)| o.symbols.iter().any(|s| !s.local() && s.name == name));
+        };
+        if !active.starts_with(&self.seen) {
+            names.clear();
+            self.seen.clear();
+        }
+        let new = self.seen.len();
+        names.extend(globals(&objects[new..], &active[new..]));
+        self.seen.extend_from_slice(&active[new..]);
+        names.contains(name)
+    }
 }
 
 /// The name of the object that stands in for a missing wrapper; nothing
@@ -115,12 +140,31 @@ pub fn exported(opts: &Options, name: &str) -> (String, String) {
     (if wraps.contains(&found) { format!("__real_{found}") } else { found.clone() }, found)
 }
 
-fn find_global(objects: &[Object], active: &[bool], name: &str) -> Option<Ref> {
-    objects
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| active[*i])
-        .find_map(|(oi, o)| o.symbols.iter().position(|s| !s.local() && s.name == name).map(|si| (oi, si)))
+/// The active objects' global symbols that have a wrapped name or one of its
+/// aliases, in input order. Built when first asked for: where the inputs
+/// define every such name, nothing does.
+#[derive(Default)]
+struct Named<'a>(Option<HashMap<&'a str, Vec<Ref>>>);
+
+impl<'a> Named<'a> {
+    fn of(&mut self, objects: &[Object<'a>], active: &[bool], wrapped: &HashSet<&str>, name: &str) -> &[Ref] {
+        let named = self.0.get_or_insert_with(|| {
+            // Most names have another length than any wrapped one.
+            let lengths = wrapped.iter().fold(0_u64, |lengths, name| lengths | 1 << (name.len() % 64));
+            let wrapped = |name: &str| lengths >> (name.len() % 64) & 1 != 0 && wrapped.contains(name);
+            let mut named: HashMap<&str, Vec<Ref>> = HashMap::new();
+            for (oi, object) in objects.iter().enumerate().filter(|(i, _)| active[*i]) {
+                for (si, s) in object.symbols.iter().enumerate().filter(|(_, s)| !s.local()) {
+                    let inner = s.name.strip_prefix("__wrap_").or_else(|| s.name.strip_prefix("__real_"));
+                    if wrapped(s.name) || inner.is_some_and(wrapped) {
+                        named.entry(s.name).or_default().push((oi, si));
+                    }
+                }
+            }
+            named
+        });
+        named.get(name).map_or(&[], Vec::as_slice)
+    }
 }
 
 /// Whether a code, data or global relocation refers to the global symbol
@@ -187,42 +231,39 @@ pub fn apply<'a>(
     // __wrap_foo definition, and only __wrap_foo's own references move on.
     let mut wrapped: Vec<(&String, Ref, String, _, _, _)> = Vec::new();
     let mut only_wrappers = Vec::new();
+    let names: HashSet<&str> = wraps.names().iter().map(String::as_str).collect();
+    let kept_names: HashSet<&str> = kept.iter().map(|&(o, s)| objects[o].symbols[s].name).collect();
+    let mut done = HashSet::new();
+    let mut named = Named::default();
     for name in wraps.names() {
         // When the variant holding the name loses to another signature, only
         // the references bound to that variant move; the `kept` ones stay.
-        let split = kept.iter().any(|&(o, s)| objects[o].symbols[s].name == name);
-        let primary = (objects.iter().enumerate()).filter(|(i, _)| active[*i]).flat_map(|(oi, o)| {
-            let symbols = o.symbols.iter().enumerate();
-            symbols
-                .filter(move |(si, s)| !s.local() && s.name == name && !kept.contains(&(oi, *si)))
-                .map(move |(si, s)| (oi, si, s))
-        });
-        let defined = if split {
-            primary.clone().find(|(_, _, s)| !s.undefined()).map(|(oi, si, _)| (oi, si))
-        } else {
-            defs.get(name.as_str()).copied()
-        };
+        let split = kept_names.contains(name.as_str());
+        let defined = if split { None } else { defs.get(name.as_str()).copied() };
+        let primary: &[Ref] = if defined.is_some() { &[] } else { named.of(objects, active, &names, name) };
+        let primary = primary.iter().copied().filter(|r| !kept.contains(r));
+        let defined = defined
+            .or_else(|| primary.clone().filter(|_| split).find(|&(oi, si)| !objects[oi].symbols[si].undefined()));
         // An undefined name takes the type of its first direct call, as an
         // import does (see `normalize_import_signatures`).
         let original = defined.or_else(|| {
             let mut references = primary.clone();
-            let called = references.find(|&(oi, si, _)| objects[oi].is_called_directly(si));
-            called.or_else(|| primary.clone().next()).map(|(oi, si, _)| (oi, si))
+            let called = references.find(|&(oi, si)| objects[oi].is_called_directly(si));
+            called.or_else(|| primary.clone().next())
         });
         // As in wasm-ld, __real_ of an undefined name is that symbol, bound
         // as every reference to it before wrapping merges: weak only if all
         // are. The __real_ references' own binding plays no part. A wrapper
         // that another --wrap adds is strong (see below).
-        let wrapper_of = |inner| wraps.names().iter().any(|other| other == inner);
         let weak = defined.is_none().then(|| {
-            !name.strip_prefix("__wrap_").is_some_and(wrapper_of)
-                && primary.clone().all(|(_, _, s)| !s.undefined() || s.weak())
+            !name.strip_prefix("__wrap_").is_some_and(|inner| names.contains(inner))
+                && primary.clone().map(|(oi, si)| &objects[oi].symbols[si]).all(|s| !s.undefined() || s.weak())
         });
         let Some(original) = original else {
             // An earlier --wrap alone names this missing wrapper: __real_ of
             // it is that wrapper.
             if let Some(inner) = name.strip_prefix("__wrap_")
-                && wrapped.iter().any(|(earlier, ..)| *earlier == inner)
+                && done.contains(inner)
             {
                 only_wrappers.push(name);
                 continue;
@@ -231,11 +272,10 @@ pub fn apply<'a>(
             // symbol. wasm-ld then resolves __real_ to that lazy symbol and
             // calls an arbitrary function; a call to it traps here instead,
             // as to a missing weak function.
-            let real = format!("__real_{name}");
-            let final_link = !relocatable;
-            for (object, _) in (objects.iter_mut().zip(&*active)).filter(|(_, a)| **a && final_link) {
-                for s in &mut object.symbols {
-                    if s.kind == 0 && s.undefined() && !s.local() && s.name == real {
+            if !relocatable {
+                for &(oi, si) in named.of(objects, active, &names, &format!("__real_{name}")) {
+                    let s = &mut objects[oi].symbols[si];
+                    if s.kind == 0 && s.undefined() {
                         s.flags |= 1;
                     }
                 }
@@ -250,15 +290,19 @@ pub fn apply<'a>(
             continue;
         }
         let wrapper = format!("__wrap_{name}");
-        let target = defs.get(wrapper.as_str()).copied().or_else(|| find_global(objects, active, &wrapper));
+        let target = defs.get(wrapper.as_str()).copied();
+        let target = target.or_else(|| named.of(objects, active, &names, &wrapper).first().copied());
         // wasm-ld adds the wrapper as a strong undefined symbol: a weak
         // declaration of a missing one no longer reads as null.
         if target.is_some_and(|(o, s)| objects[o].symbols[s].undefined()) {
-            for (object, _) in objects.iter_mut().zip(&*active).filter(|(_, a)| **a) {
-                let references = object.symbols.iter_mut().filter(|s| s.undefined() && !s.local() && s.name == wrapper);
-                references.for_each(|s| s.flags &= !1);
+            for &(oi, si) in named.of(objects, active, &names, &wrapper) {
+                let s = &mut objects[oi].symbols[si];
+                if s.undefined() {
+                    s.flags &= !1;
+                }
             }
         }
+        done.insert(name.as_str());
         wrapped.push((name, original, wrapper, target, weak, split));
     }
     let mut renames = hashbrown::HashMap::new();
@@ -274,14 +318,20 @@ pub fn apply<'a>(
             target
         } else {
             let mut bytes = b"\0asm\x01\0\0\0".to_vec();
-            let mut p = objects[original.0].type_info.section()?;
+            let types = &objects[original.0].type_info;
+            let ty = function_type_index(objects, original)?;
+            // One type is enough, unless it names others.
+            let (mut p, ty) = match types.plain(ty) {
+                Some(plain) => ([&[1], plain].concat(), 0),
+                None => (types.section()?, ty),
+            };
             section(&mut bytes, 1, &p);
             p.clear();
             uint(&mut p, 2);
             name_write(&mut p, "env");
             name_write(&mut p, &wrapper);
             p.push(0);
-            uint(&mut p, function_type_index(objects, original)?);
+            uint(&mut p, ty);
             name_write(&mut p, "env");
             name_write(&mut p, "__linear_memory");
             p.push(2);
@@ -325,10 +375,11 @@ pub fn apply<'a>(
             alias.name = real;
             if let Some(weak) = weak {
                 alias.flags = alias.flags & !3 | weak as u32;
-                for (object, _) in objects.iter_mut().zip(&*active).filter(|(_, a)| **a) {
-                    let references =
-                        object.symbols.iter_mut().filter(|s| s.undefined() && !s.local() && s.name == real);
-                    references.for_each(|s| s.flags = s.flags & !3 | weak as u32);
+                for &(oi, si) in named.of(objects, active, &names, real) {
+                    let s = &mut objects[oi].symbols[si];
+                    if s.undefined() {
+                        s.flags = s.flags & !3 | weak as u32;
+                    }
                 }
             }
             let alias_ref = (original.0, objects[original.0].symbols.len());

@@ -939,7 +939,7 @@ fn weak_alias_references_use_weak_binding() {
 /// Synthetic definitions have no input symbol to supply their alias's address.
 #[test]
 fn synthetic_definition_aliases_keep_their_exports() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let object = t.cc("synthetic.c", "int function(void) { return 42; }");
     let out = t.link_to_ok(
         "synthetic.dylib",
@@ -957,7 +957,7 @@ fn synthetic_definition_aliases_keep_their_exports() {
 /// cross assembler ignores @AUTH, so set those documented input fields.
 #[test]
 fn authenticated_weak_pointers_coalesce_and_keep_their_signing_scheme() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let object = t.cc_for(
         "arm64e-apple-macos13",
         "auth.s",
@@ -1207,7 +1207,7 @@ fn x86_64_got_load_of_absolute_symbol_is_not_relaxed() {
 /// section's output address instead.
 #[test]
 fn section_based_authenticated_pointer_targets_its_offset() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let object = t.cc_for(
         "arm64e-apple-macos13",
         "auth_section.s",
@@ -1249,7 +1249,7 @@ fn section_based_authenticated_pointer_targets_its_offset() {
 /// slot's address. An unsigned slot fails that check on the first throw.
 #[test]
 fn arm64e_personality_slots_are_signed() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let object = t.cc_for(
         "arm64e-apple-macos13",
         "personality.s",

@@ -91,7 +91,7 @@ int main(void) {
     with ThreadPoolExecutor(max_workers=4) as pool:
         f_lib = pool.submit(shared.checks.validate, args.validator, capture)
         f_exports = pool.submit(shared.reject_unexported, args.validator, capture, version_map,
-                                 b"lzma_cputhreads", quiet=True)
+                                 b"lzma_version_string", quiet=True)
         f_client = pool.submit(build_and_check_client, "client", "app", "client.c")
         f_compat = (pool.submit(build_and_check_client, "compat", "legacy", "compat.c")
                     if not args.generic else None)

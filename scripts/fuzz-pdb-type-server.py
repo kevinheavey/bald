@@ -18,6 +18,7 @@ import os, random, shutil, subprocess, sys, tempfile, time
 
 from fuzz_pe_fields import pdb_fields, set_field
 from fuzz_support import bald_binary, finish_mutations, mutate_bytes, mutation_settings, run_directory_case
+from script_support import nothing_checked
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BALD = bald_binary(sys.argv, os.path.join(ROOT, "target", "release", "bald" + (".exe" if os.name == "nt" else "")))
@@ -51,8 +52,7 @@ def main():
     os.makedirs(case)
     seed = build_seed(case)
     if seed is None:
-        print("skipping: yaml2obj or llvm-pdbutil unavailable — type-server PDBs NOT fuzzed")
-        sys.exit(0)
+        nothing_checked("yaml2obj or llvm-pdbutil unavailable — type-server PDBs NOT fuzzed")
     fields = pdb_fields(seed)
     with open(os.path.join(case, "ts.pdb"), "wb") as f:
         f.write(seed)

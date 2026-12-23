@@ -21,11 +21,11 @@ impl Definitions {
     pub fn add_aliases(&mut self, aliases: &[(String, String)], names: &NameTable) {
         // Resolve chains in either input order. Cycles and missing targets
         // remain undefined; symbol resolution diagnoses them if live.
+        let aliases = bald_macho_aliases::known(aliases, names);
         for _ in 0..aliases.len() {
             let mut changed = false;
-            for (real, alias) in aliases {
-                if let (Some(real), Some(alias)) = (names.find(real.as_bytes()), names.find(alias.as_bytes()))
-                    && let Some(target) = self.targets[real.index()]
+            for (real, alias) in &aliases {
+                if let Some(target) = self.targets[real.index()]
                     && self.targets[alias.index()] != Some(target)
                 {
                     self.targets[alias.index()] = Some(target);

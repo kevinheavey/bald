@@ -46,3 +46,25 @@ fn merging_a_copy_changes_nothing_but_warnings() {
         assert!(first.app_extension_unsafe);
     }
 }
+
+/// Weak names that both copies export stay weak only if the first copy still
+/// has them weak, in the second copy's order and as often as it lists them.
+#[test]
+fn many_weak_exports_merge_as_a_search_of_the_list_would() {
+    let names: Vec<String> = (0..60_000).map(|i| format!("_w{i}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    // The first copy has every third name strong; the second makes every
+    // fifth strong and lists one weak name twice.
+    let first_weak: Vec<&str> = names.iter().copied().enumerate().filter(|(i, _)| i % 3 != 0).map(|(_, n)| n).collect();
+    let mut second_weak: Vec<&str> =
+        names.iter().copied().enumerate().rev().filter(|(i, _)| i % 5 != 0).map(|(_, n)| n).collect();
+    second_weak.push(names[1]);
+    let mut first = library(&names, names.len(), &first_weak, &[]);
+    merge(&mut first, library(&names, names.len(), &second_weak, &[]));
+    let index = |name: &&str| name[2..].parse::<usize>().unwrap();
+    let kept = first_weak.iter().filter(|name| index(name) % 5 != 0);
+    let added = second_weak.iter().filter(|name| index(name) % 3 != 0);
+    let expected: Vec<Vec<u8>> = kept.chain(added).map(|name| name.as_bytes().to_vec()).collect();
+    assert_eq!(first.weak_exports, expected);
+    assert_eq!(first.exports.len(), names.len());
+}

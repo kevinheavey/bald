@@ -20,6 +20,8 @@ behaviour, and that needs a loader that will run the image.
 """
 import os, platform, random, shutil, subprocess, sys, tempfile
 
+from script_support import nothing_checked
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BALD = os.path.join(ROOT, "target", "release", "bald")
 
@@ -114,18 +116,12 @@ def main():
     if not os.path.exists(bald):
         sys.exit(f"build the release binary first ({bald} missing)")
     if platform.system() != "Darwin" or platform.machine() != "arm64":
-        print("skipping: needs a macOS arm64 host — the comparison is the program's behaviour")
-        print("skipping: this is a loud skip, not a pass: no folded programs were run")
-        return 0
+        nothing_checked("needs a macOS arm64 host — the comparison is the program's behaviour")
     if OBJDUMP is None or shutil.which("clang++") is None:
-        print("skipping: needs clang++ and llvm-objdump")
-        print("skipping: this is a loud skip, not a pass: no folded programs were run")
-        return 0
+        nothing_checked("needs clang++ and llvm-objdump")
     sdk = subprocess.run(["xcrun", "--show-sdk-path"], capture_output=True)
     if sdk.returncode != 0:
-        print("skipping: no SDK (xcrun --show-sdk-path)")
-        print("skipping: this is a loud skip, not a pass: no folded programs were run")
-        return 0
+        nothing_checked("no SDK (xcrun --show-sdk-path)")
     sdkp = sdk.stdout.decode().strip()
 
     # Can x86-64 images actually be RUN here? Rosetta answers that, and the
@@ -145,9 +141,7 @@ def main():
     only = sys.argv[sys.argv.index("--arch") + 1] if "--arch" in sys.argv else None
     if only:
         if only not in arches:
-            print(f"skipping: --arch {only} is not runnable on this host")
-            print("skipping: this is a loud skip, not a pass: no folded programs were run")
-            return 0
+            nothing_checked(f"--arch {only} is not runnable on this host")
         arches = [only]
 
     from concurrent.futures import ThreadPoolExecutor
@@ -239,6 +233,9 @@ def main():
             return 1
     if ran and folded == 0:
         print("FAILED: no program folded anything — this proved nothing")
+        return 1
+    if 4 * skipped > iters:
+        print(f"FAILED: {skipped} of {iters} programs were skipped: clang did not compile them")
         return 1
     return 1 if bad else 0
 

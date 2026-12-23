@@ -1,4 +1,5 @@
 use bald_args_elf::{UndefAction, Unresolved};
+use bald_dso_first_definition::FirstDefinitions;
 use bald_elf_types::{Arch, STT_TLS};
 use bald_input_types::{DsoId, FileRef, GlobalId};
 use bald_resolve_section_names as section_names;
@@ -129,11 +130,12 @@ pub fn classify<'link, const HEADER_START: bool>(
     if !inputs.symbols.ld_lld {
         reference_lost_strong(globals, &undefined, inputs.files, inputs.discarded, inputs.relocatable);
     }
-    let provider = |name: &&'link [u8]| bald_dynamic::first_definition(inputs.dsos.iter().enumerate(), name);
     let names: Vec<&'link [u8]> = undefined.iter().map(|&index| globals[index].name()).collect();
-    // A probe walks the libraries in order, so its cost is names times
-    // libraries: Blender's 3k names in 41 libraries repay a parallel pass,
-    // a small link's few dozen in a handful do not.
+    let first = FirstDefinitions::new(par, inputs.dsos.iter().collect(), names.len());
+    let provider = |name: &&'link [u8]| first.get(name);
+    // Without an index a probe walks the libraries in order: Blender's 3k
+    // names in 41 libraries repay a parallel pass, a small link's few dozen
+    // in a handful do not.
     let providers: Vec<Option<(usize, &bald_dso_definitions::DsoSym<'link>)>> = if inputs.dsos.is_empty() {
         vec![None; names.len()]
     } else if names.len().saturating_mul(inputs.dsos.len()) >= 32 << 10 {

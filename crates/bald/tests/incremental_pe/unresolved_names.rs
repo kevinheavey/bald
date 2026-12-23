@@ -9,7 +9,7 @@ use std::process::Command;
 /// patch leaves it to one rather than write the image.
 #[test]
 fn a_new_unused_undefined_name_fails_as_a_full_link_does() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     assemble(&t, "entry", ".text\n.globl entry\nentry: ret\n");
     link_incremental(&t, &["entry.obj"]);
     assemble(&t, "entry", ".text\n.globl entry\nentry: nop\nret\n.globl _fltused\n");

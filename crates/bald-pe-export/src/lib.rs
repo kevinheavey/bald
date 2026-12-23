@@ -82,12 +82,14 @@ impl Edata {
         (usize::from(index) < self.functions.len()).then(|| self.eat_off + u64::from(index) * 4)
     }
 
-    /// Look up the RVA of the export the table lists as `name` by `key`
-    /// instead (an ARM64EC export's thunk), when it is not a forwarder.
-    pub fn rekey(&mut self, name: &[u8], key: &[u8]) {
-        for function in self.functions.iter_mut().flatten().filter(|function| &*function.name == name) {
-            if let Destination::Local(target) = &mut function.destination {
-                *target = Some(Box::from(key));
+    /// Look up the RVA of each export by what `key` gives for the name the
+    /// table lists (an ARM64EC export's thunk), when it is not a forwarder.
+    pub fn rekey(&mut self, key: impl Fn(&[u8]) -> Option<Box<[u8]>>) {
+        for function in self.functions.iter_mut().flatten() {
+            if let Destination::Local(target) = &mut function.destination
+                && let Some(key) = key(&function.name)
+            {
+                *target = Some(key);
             }
         }
     }

@@ -48,7 +48,8 @@ fn partial_link_filters_only_discarded_local_group_signatures() {
         let partial = t.link_ok(&flags);
         let symbols = readelf_stdout(&["-sW"], &partial);
         let signatures = symbols.lines().filter(|line| line.contains("LOCAL") && line.ends_with(" sig")).count();
-        assert_eq!(signatures, usize::from(flags.len() == 1), "{flags:?}: {symbols}");
+        // It is the member's own symbol too, so GNU ld keeps it without the group.
+        assert_eq!(signatures, 1, "{flags:?}: {symbols}");
         for name in ["ordinary_a", "ordinary_b"] {
             assert!(symbols.lines().any(|line| line.ends_with(name)), "{flags:?}: {symbols}");
         }

@@ -30,7 +30,7 @@ Each script's `--help` (or docstring) has its options.
 | Check a library release | `uv run --script scripts/publish-crate.py CRATE` | See [below](#publishing-a-crate). |
 | Run the checks AGENTS.md requires before a commit | `scripts/check-before-commit.sh [--test TARGET] [-p CRATE]` | The seven `check-*.py` scripts, then workspace clippy (any warning fails), stopping at the first failure. `--test` adds a `crates/bald/tests` target and `-p` a crate's tests, both in the `ci-test` profile. Rerun after rebasing: two changes that pass alone can together put a crate over its size limit. |
 | Free disk held by superseded builds | `uv run --script scripts/clean-stale-builds.py [--delete] -- cargo test --profile ci-test --workspace --no-run` | Cargo keeps every build of a crate in `target/<profile>/build/<package>/<hash>/` and never removes old ones; a long session can leave tens of GB. Runs the given Cargo command with JSON output and reports, or with `--delete` removes, the units in its profiles that it did not use and that were not built in the last `--keep-hours` (default 24). Skips a profile while another Cargo process holds its lock. A unit another command needs is rebuilt when that command next runs. |
-| Validate a change | `scripts/test-all.sh` | Needs `cargo-nextest` (`scripts/setup.sh` installs the release CI pins). Lists tests that skip-passed (`scripts/test-skip-census.py` reads nextest's JUnit report). `--full` adds differential, fuzz, soak, self-host and corpus runs. |
+| Validate a change | `scripts/test-all.sh` | Needs `cargo-nextest` (`scripts/setup.sh` installs the release CI pins). Lists tests that skip-passed (`scripts/test-skip-census.py` reads nextest's JUnit report); `BALD_SKIP_ALLOWLIST=FILE` makes a skip that no line of FILE matches an error. `--full` adds differential, fuzz, soak, self-host and corpus runs. |
 | Check ELF relinks with production defaults | `cargo test --locked -p bald --test incremental_elf -- --ignored production_defaults::` | Linux x86-64. The workspace CI linker shard runs these separately. Compiler subprocesses clear both test overrides, `BALD_CACHE` and `BALD_INCREMENTAL`. The tests check layout selection, cache reuse and output through adaptive backoff. |
 | Run the [Rust compiler corpus](#generated-rust-compiler-corpus) | `cargo test -p bald --test compiler_corpus -- --corpus FILE` | Lists and replays individual GCC and LLVM tests from a verified local bundle. Use `--list` without the bundle. |
 | Run [compiler execution tests](#compiler-execution-tests) | `uv run --script scripts/difftest-compiler-corpus.py WORK` | Runs 24 GCC C++ compatibility and four LLVM MultiSource programs through six ELF link configurations with the pinned LLD and Bald. Supports offline reruns and individual cases. |
@@ -623,6 +623,24 @@ portability checks. For a focused check, append `-p PACKAGE`. Inspect the
 skip census for tests that passed after reporting a missing dependency.
 Use `uv run --managed-python --script scripts/test-skip-census.py --fail-on-skip`
 after a focused run that requires every dependency.
+
+## Skips in CI
+
+A test or script that lacks what it needs prints `skipping: REASON`.
+`scripts/check-skip-messages.py` refuses other wordings and early returns that
+say nothing, because the census finds skips by that marker. A script that
+checked nothing at all exits 77, and `scripts/test-all.sh` ends by naming those
+stages.
+
+`.github/skips/` holds one file per CI job that names the skips its host cannot
+avoid, one regular expression per line with the reason above it. Another skip
+fails the job: install the missing tool, or add a line that says why the host
+cannot have it. macOS jobs only list their skips.
+
+An `#[ignore]` test or a fuzzer runs only where something names it.
+`scripts/check-test-runners.py` wants a row for each in
+`scripts/expectations/test-runners.tsv`: the script or workflow that runs it,
+or `manual:` and the reason.
 
 ## Compact cloud benchmark snapshot
 

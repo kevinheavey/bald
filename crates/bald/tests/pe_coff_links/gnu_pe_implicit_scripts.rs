@@ -4,7 +4,7 @@ use bald_test_support_pe::pe::{P, PeCommand, bald, pe_section, run, run_err};
 
 #[test]
 fn gnu_pe_expands_nested_input_and_group_scripts_and_library_wrappers() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let entry = t.assemble("entry", "x86_64-windows-gnu", ".text\n.globl entry\nentry: jmp answer\n");
     let definition = t.assemble("answer", "x86_64-windows-gnu", ".text\n.globl answer\nanswer: ret\n.data\n.long 42\n");
     t.llvm_ar("libanswer.a", &[&definition]);
@@ -31,7 +31,7 @@ fn gnu_pe_expands_nested_input_and_group_scripts_and_library_wrappers() {
 
 #[test]
 fn implicit_script_errors_and_recursive_inputs_are_reported() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let entry = t.assemble("entry", "x86_64-windows-gnu", ".text\n.globl entry\nentry: ret\n");
     for (source, expected) in [
         ("INPUT ( missing.o )", "cannot find missing.o"),
@@ -56,7 +56,7 @@ fn implicit_script_errors_and_recursive_inputs_are_reported() {
 
 #[test]
 fn script_unwind_terminator_follows_extracted_archive_frames() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let entry = t.assemble(
         "frames_entry",
         "x86_64-windows-gnu",
@@ -79,7 +79,7 @@ fn script_unwind_terminator_follows_extracted_archive_frames() {
 
 #[test]
 fn gnu_pe_insert_accepts_empty_default_output_statements() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = t.assemble(
         "empty-anchor",
         "x86_64-windows-gnu",
@@ -100,7 +100,7 @@ fn gnu_pe_insert_accepts_empty_default_output_statements() {
 
 #[test]
 fn script_repacking_keeps_zero_size_file_sorted_inputs() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let full = t.assemble(
         "zfull",
         "x86_64-windows-gnu",

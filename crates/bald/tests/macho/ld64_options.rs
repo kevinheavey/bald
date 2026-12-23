@@ -221,7 +221,7 @@ fn single_symbol_export_control() {
 /// `-oso_prefix` trims debug-map object paths, and names no output.
 #[test]
 fn oso_prefix_trims_object_paths() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let object = t.cc_with("main.c", MAIN, &["-g"]);
     // The path as clang was given it, which is how it reaches the map.
     let prefix = format!("{}{}", t.dir.path().display(), std::path::MAIN_SEPARATOR);
@@ -236,7 +236,7 @@ fn oso_prefix_trims_object_paths() {
 /// object's CPU subtype (3 for x86_64), which dsymutil reads.
 #[test]
 fn carried_over_debug_map_objects_take_the_prefix_and_subtype() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let object = t.compile(&["clang", "-target", "x86_64-apple-macos11"], "main.c", MAIN, &["-g"]);
     let partial = t.link_to_ok("partial.o", &[&object], &["-r"]);
     let prefix = format!("{}{}", t.dir.path().display(), std::path::MAIN_SEPARATOR);
@@ -321,7 +321,7 @@ fn dead_strip_dylibs_keeps_needed_ones() {
 /// for their shared install name, regardless of occurrence order.
 #[test]
 fn needed_duplicate_install_name_survives_dead_strip() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let lib = t.cc("dep.c", "int dep(void) { return 1; }");
     let dep = t.dylib_ok("dep.dylib", &[&lib]);
     let copies = [t.path("copy1.dylib"), t.path("copy2.dylib")];
@@ -697,7 +697,7 @@ L_loc$non_lazy_ptr:
 /// `ld` requires.
 #[test]
 fn executable_without_dylibs_needs_static() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let object = t.cc("main.c", "int main(void) { return 0; }");
     let (_, output) = t.link(&[&object], &["-arch", "arm64"]);
     assert!(!output.status.success());
@@ -710,7 +710,7 @@ fn executable_without_dylibs_needs_static() {
 /// and `-no_pie` counts.
 #[test]
 fn static_pie_is_refused_rather_than_ignored() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let object = t.cc("main.c", "int main(void) { return 0; }");
     for flags in [["-static", "-pie"], ["-pie", "-static"]] {
         let (_, output) = t.link(&[&object], &["-arch", "arm64", "-e", "_main", flags[0], flags[1]]);
@@ -1551,7 +1551,7 @@ fn flat_namespace_binds_by_flat_lookup() {
 /// makes static ("was a private external") unless `-keep_private_externs`.
 #[test]
 fn relocatable_output_applies_export_lists() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let object =
         t.cc("lib.c", "int keep(void) { return 1; }\nint hide(void) { return 2; }\nint also(void) { return 3; }");
     let pext = |flags: &[&str]| {

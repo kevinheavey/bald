@@ -909,7 +909,7 @@ fn dependent_libraries_are_added_to_the_link() {
         _ => false,
     };
     if !has_section {
-        eprintln!("note: no compiler here emits .deplibs, skipping");
+        eprintln!("skipping: no compiler here emits .deplibs");
         return;
     }
     skip_unless!(Path::new(GLIBC_DIR).join("Scrt1.o").exists(), "skipping: no glibc startup files");
@@ -976,7 +976,7 @@ fn dependent_libraries_are_added_on_the_two_stage_route() {
         ".section .deplibs,\"MS\",@llvm_dependent_libraries,1\n.asciz \"dep\"\n\
          .text\n.globl _start\n_start:\n call depfun\n mov %eax, %edi\n mov $60, %eax\n syscall\n",
     ) else {
-        eprintln!("note: no assembler here writes .deplibs, skipping");
+        eprintln!("skipping: no assembler here writes .deplibs");
         return;
     };
     let dep = assemble("dep", ".text\n.globl depfun\ndepfun:\n mov $42, %eax\n ret\n").unwrap();
@@ -1007,7 +1007,7 @@ fn no_documented_option_of_another_linker_is_an_unknown_flag() {
         [("ld", Command::new("ld")), ("ld.gold", Command::new("ld.gold")), ("ld.lld", reference_lld(Flavor::LdLld))]
     {
         let Ok(help) = command.arg("--help").output() else {
-            eprintln!("note: {linker} not installed, its options not checked");
+            eprintln!("skipping: {linker} not installed, its options not checked");
             continue;
         };
         if !help.status.success() {
@@ -1127,14 +1127,14 @@ fn no_gnu_unique_writes_plain_globals() {
     let obj = t.path("uniq.o");
     let cc = Command::new("c++").args(["-fPIC", "-c", "-o"]).arg(&obj).arg(&src).output().expect("c++");
     if !cc.status.success() {
-        eprintln!("note: no c++ compiler, skipping");
+        eprintln!("skipping: no c++ compiler");
         return;
     }
     let unique_count =
         |path: &Path| -> usize { readelf_stdout(&["-s", "-W"], path).lines().filter(|l| l.contains("UNIQUE")).count() };
     let obj_unique = unique_count(&obj);
     if obj_unique == 0 {
-        eprintln!("note: this compiler emits no STB_GNU_UNIQUE, skipping");
+        eprintln!("skipping: this compiler emits no STB_GNU_UNIQUE");
         return;
     }
     t.objects.push(obj);
@@ -1228,7 +1228,7 @@ fn android_relr_tags_are_androids_numbers() {
     // ordinary path is taken.
     let libc = Path::new(GLIBC_DIR).join("libc.so.6");
     if !libc.exists() {
-        eprintln!("note: no {} to link against, skipping", libc.display());
+        eprintln!("skipping: no {} to link against", libc.display());
         return;
     }
     let libc = libc.to_str().unwrap().to_string();
@@ -1236,7 +1236,7 @@ fn android_relr_tags_are_androids_numbers() {
     let (_, out) = t.link(&["-shared", "--pack-dyn-relocs=relr", &libc, "-o", generic.to_str().unwrap()]);
     assert_success(&out);
     if !sections(&generic).contains(".relr.dyn") {
-        eprintln!("note: this libc does not advertise RELR support, skipping");
+        eprintln!("skipping: this libc does not advertise RELR support");
         return;
     }
     assert!(dynamic(&generic).contains("(RELR)"), "{}", dynamic(&generic));

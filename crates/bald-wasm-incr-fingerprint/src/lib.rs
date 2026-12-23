@@ -192,6 +192,41 @@ pub fn slot(len: u64) -> u64 {
     }
 }
 
+/// Where a debug address `addend` bytes into a function of `len` bytes lies
+/// once its body fills `span`. The function's end moves with its `end`:
+/// Binaryen, which rewrites DWARF after its passes, knows a function's end
+/// only by the end of its body.
+pub fn debug_offset(addend: i64, len: usize, span: u64) -> i64 {
+    match usize::try_from(addend) {
+        Ok(at) if at == len && at != 0 => span as i64,
+        _ => addend,
+    }
+}
+
+/// Whether debug section `name` gives a function's length right after its
+/// address: `DW_AT_high_pc` after `DW_AT_low_pc`, and an address range's.
+pub fn debug_lengths(name: &str) -> bool {
+    matches!(name, ".debug_info" | ".debug_aranges")
+}
+
+/// Make the length after the address field that ends at `at` in the bytes of
+/// such a section cover the function's slot: the bytes to write, if a length
+/// of all the function's `len` bytes is there.
+pub fn debug_length(info: &[u8], at: usize, len: usize, span: u64) -> Option<[u8; 4]> {
+    let field = info.get(at..at.checked_add(4)?)?;
+    let whole = u32::try_from(len).ok().filter(|&l| l != 0)?.to_le_bytes();
+    (field == whole).then(|| u32::try_from(span).ok().map(u32::to_le_bytes)).flatten()
+}
+
+#[test]
+fn only_a_whole_functions_debug_range_covers_its_slot() {
+    assert_eq!([0, 5, 9, 10, -1].map(|at| debug_offset(at, 9, 48)), [0, 5, 48, 10, -1]);
+    let info = [1, 9, 0, 0, 0, 8];
+    assert_eq!(debug_length(&info, 1, 9, 48), Some([48, 0, 0, 0]));
+    assert_eq!(debug_length(&info, 1, 8, 48), None);
+    assert_eq!(debug_length(&info, 3, 9, 48), None);
+}
+
 #[test]
 fn slots_grow_at_the_expected_lengths() {
     for (len, before, from) in

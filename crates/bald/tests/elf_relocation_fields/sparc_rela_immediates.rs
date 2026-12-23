@@ -9,12 +9,12 @@ struct Fixture(tempfile::TempDir);
 impl Fixture {
     fn new() -> Option<Self> {
         if !available("clang") || !available(readelf()) {
-            eprintln!("skip: clang or readelf unavailable");
+            eprintln!("skipping: clang or readelf unavailable");
             return None;
         }
         let t = Self(tempfile::tempdir().unwrap());
         if !t.compile("probe", ".text\nnop\n", &[]).status.success() {
-            eprintln!("skip: clang SPARC64 assembler unavailable");
+            eprintln!("skipping: clang SPARC64 assembler unavailable");
             return None;
         }
         Some(t)

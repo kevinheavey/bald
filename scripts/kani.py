@@ -65,9 +65,7 @@ def mutation_groups(cases):
 
 # These short suites leave most of Kani's workers idle on their own.
 # Keep heavy suites and crates with custom verifier flags isolated.
-SHARED_RUN = {
-    "bald-validate-slots",
-}
+SHARED_RUN: set[str] = set()
 
 
 def crate_groups(crates):

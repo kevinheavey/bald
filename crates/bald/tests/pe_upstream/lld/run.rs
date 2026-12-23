@@ -1,5 +1,6 @@
 use bald_par::Once;
 use std::env;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
@@ -95,31 +96,50 @@ impl Step<'_> {
 }
 
 struct Tools {
+    /// PATH for the tools and the linker.
+    path: OsString,
     targets: Option<String>,
     gnu_tar: bool,
     non_root: bool,
     python: String,
 }
 
-fn tool_output(name: &str, args: &[&str]) -> Option<String> {
-    let output = Command::new(name).args(args).output().ok()?;
+/// PATH, with the tools of the LLVM that `BALD_TEST_NEWER_LLVM` names first:
+/// the fixtures need LLVM 23, which need not be the host's default.
+fn search_path() -> OsString {
+    let path = env::var_os("PATH").unwrap_or_default();
+    let newer = env::var_os("BALD_TEST_NEWER_LLVM").map(|root| PathBuf::from(root).join("bin"));
+    env::join_paths(newer.into_iter().chain(env::split_paths(&path))).unwrap()
+}
+
+fn output_on(path: &OsStr, name: &str, args: &[&str]) -> Option<String> {
+    let output = Command::new(name).args(args).env("PATH", path).output().ok()?;
     output.status.success().then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn tool_output(name: &str, args: &[&str]) -> Option<String> {
+    output_on(&tools().path, name, args)
 }
 
 fn tools() -> &'static Tools {
     static TOOLS: Once<Tools> = Once::new();
-    TOOLS.get_or_init(|| Tools {
-        targets: tool_output("llvm-config", &["--version"])
-            .filter(|version| version.starts_with("23."))
-            .and_then(|_| tool_output("llvm-config", &["--targets-built"])),
-        gnu_tar: tool_output("tar", &["--version"]).is_some_and(|report| report.contains("GNU tar")),
-        python: tool_output(
-            if cfg!(windows) { "python" } else { "python3" },
-            &["-c", "import sys; print(sys.executable)"],
-        )
-        .map(|exe| exe.trim().replace('\\', "/"))
-        .unwrap_or_else(|| "python3".into()),
-        non_root: cfg!(windows) || tool_output("id", &["-u"]).is_some_and(|id| id.trim() != "0"),
+    TOOLS.get_or_init(|| {
+        let path = search_path();
+        let tool_output = |name: &str, args: &[&str]| output_on(&path, name, args);
+        Tools {
+            targets: tool_output("llvm-config", &["--version"])
+                .filter(|version| version.starts_with("23."))
+                .and_then(|_| tool_output("llvm-config", &["--targets-built"])),
+            gnu_tar: tool_output("tar", &["--version"]).is_some_and(|report| report.contains("GNU tar")),
+            python: tool_output(
+                if cfg!(windows) { "python" } else { "python3" },
+                &["-c", "import sys; print(sys.executable)"],
+            )
+            .map(|exe| exe.trim().replace('\\', "/"))
+            .unwrap_or_else(|| "python3".into()),
+            non_root: cfg!(windows) || tool_output("id", &["-u"]).is_some_and(|id| id.trim() != "0"),
+            path,
+        }
     })
 }
 
@@ -160,17 +180,17 @@ impl Case {
         let Some(targets) = tools().targets.as_deref() else {
             assert!(
                 env::var_os("BALD_REQUIRE_PE_LLD").is_none(),
-                "LLVM 23 tools (including llvm-config) must be on PATH"
+                "LLVM 23 tools (including llvm-config) must be on PATH or in BALD_TEST_NEWER_LLVM"
             );
-            eprintln!("skipping {source}: LLVM 23 tools are required");
+            eprintln!("skipping: {source}: LLVM 23 tools are required");
             return None;
         };
         if let Some(missing) = requires.iter().find(|name| !feature(name, targets)) {
-            eprintln!("skipping {source}: requires {missing}");
+            eprintln!("skipping: {source}: requires {missing}");
             return None;
         }
         if let Some(present) = unsupported.iter().find(|name| feature(name, targets)) {
-            eprintln!("skipping {source}: unsupported with {present}");
+            eprintln!("skipping: {source}: unsupported with {present}");
             return None;
         }
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pe_upstream/lld/fixtures");
@@ -296,6 +316,7 @@ impl Case {
         command
             .args(&args[1..])
             .current_dir(&self.cwd)
+            .env("PATH", &tools().path)
             .env("LC_ALL", "C")
             .env("PYTHONDONTWRITEBYTECODE", "1")
             .env("LLD_VERSION", "LLD 1.0")

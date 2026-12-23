@@ -95,7 +95,7 @@ fn markers_demanded_only_by_a_shared_library_cover_both_search_paths() {
 
 #[test]
 fn collected_weak_markers_keep_shared_definitions() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let libobj = t.obj("lib.c", "int arr[3]={5,6,7}; extern int __start_myset[] __attribute__((alias(\"arr\"))); asm(\".globl __stop_myset\\n.set __stop_myset,arr+12\"); int lfun(void){return 0;}\n", &["-fPIC"]);
     let library = t.path("libmarkers.so");
     Command::new("ld").arg("-shared").input_output(&libobj, &library).checked_as("link marker provider");

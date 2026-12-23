@@ -117,7 +117,7 @@ fn one_workload_verification_keeps_full_pinned_manifest() {
 fn trace_keeps_regular_shared_memory_inputs() {
     let shared = Path::new("/dev/shm");
     if !shared.is_dir() {
-        eprintln!("skipping shared-memory trace check: /dev/shm unavailable");
+        eprintln!("skipping: shared-memory trace check: /dev/shm unavailable");
         return;
     }
     let temp = tempfile::tempdir_in(shared).unwrap();

@@ -120,7 +120,7 @@ fn pr_26659_pe_x86_64_weak_undefined_call() {
 /// Checks the link succeeds and the note is collected with its section.
 #[test]
 fn pr_26681_link_order_note_collected_with_its_section() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(
         &t,
         "n.s",
@@ -140,7 +140,7 @@ fn pr_26681_link_order_note_collected_with_its_section() {
 /// Checks neither symbol table mentions `getpid`.
 #[test]
 fn pr_26806_lto_drops_symbol_optimized_away() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write(
         "p.c",
         "#include <unistd.h>\nint foo (int x) { if (__builtin_constant_p (x)) return getpid (); return 0; }\n",
@@ -160,7 +160,7 @@ fn pr_26806_lto_drops_symbol_optimized_away() {
 /// Checks the library links and a program calling through `g()` runs.
 #[test]
 fn pr_26815_protected_function_address_in_shared_library() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = gcc_with(
         &t,
         &["-O2", "-fPIC", "-fvisibility=protected"],
@@ -183,7 +183,7 @@ fn pr_26815_protected_function_address_in_shared_library() {
 /// Checks an input named by absolute path gives no STT_FILE with a `/`.
 #[test]
 fn pr_26822_synthesized_file_symbol_has_no_directory() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(&t, "nf.s", "\t.text\n\t.globl _start\n_start:\n\tcall loc\n\tret\nloc:\n\tret\n");
     let symbols = readelf_stdout(&["-sW"], &object);
     assert!(!symbols.contains(" FILE "), "{symbols}");
@@ -202,7 +202,7 @@ fn pr_26822_synthesized_file_symbol_has_no_directory() {
 /// Checks the single dynamic relocation is R_386_RELATIVE.
 #[test]
 fn pr_26869_i386_got_ehdr_start_relative() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = asm32(&t, "e.s", "\t.text\nfoo:\n\tpushl __ehdr_start@GOT(%ebx)\n");
     let lib = linked(t.path("e.so"), &["-shared", "-melf_i386"], &[&object]);
     let relocs = readelf_stdout(&["-rW"], &lib);
@@ -242,7 +242,7 @@ fn pr_26918_s390x_discard_all_and_static_gotent() {
 /// Checks the discarded copy's line entry points at the kept thunk.
 #[test]
 fn pr_26936_discarded_get_pc_thunk_line_info() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let thunk = "\t.globl __x86.get_pc_thunk.bx\n\t.hidden __x86.get_pc_thunk.bx\n\
                  \t.type __x86.get_pc_thunk.bx, %function\n__x86.get_pc_thunk.bx:\n\t.nop\n";
     let group = "\t.section .text.__x86.get_pc_thunk.bx,\"axG\",%progbits,__x86.get_pc_thunk.bx,comdat\n";
@@ -285,7 +285,7 @@ fn pr_26936_discarded_get_pc_thunk_line_info() {
 /// the global definition, and two globals are a clean error.
 #[test]
 fn pr_26978_default_and_hidden_version_weak_mix() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let def = |name: &str, bind: &str| {
         native_asm(&t, name, &format!("\t{bind} foo\n\t.symver foo, foo@@@v1\nfoo:\n\t.octa 0\n"))
     };
@@ -323,7 +323,7 @@ fn pr_26978_default_and_hidden_version_weak_mix() {
 /// run time.
 #[test]
 fn pr_27016_gotpcrel_absolute_symbol_rex_register() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let source = "\t.text\n\t.globl _start\n_start:\n\tmovq thesym@GOTPCREL(%rip), %r11\n\tmovl (%r11), %edi\n\
                   \taddl $1, %edi\n\tmovq thesym@GOTPCREL(%rip), %r11\n\tmovl %edi, (%r11)\n\tmovl (%r11), %edi\n\
                   \tmovl $60, %eax\n\tsyscall\n\t.section .mydata,\"aw\",@progbits\n\t.long 41\n";
@@ -342,7 +342,7 @@ fn pr_27016_gotpcrel_absolute_symbol_rex_register() {
 /// Checks `-pie -no-pie` links an ET_EXEC executable.
 #[test]
 fn pr_27050_single_dash_no_pie() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(&t, "s.s", "\t.text\n\t.globl _start\n_start:\n\tret\n");
     let exe = linked(t.path("s"), &["-pie", "-no-pie"], &[&object]);
     let header = readelf_stdout(&["-h"], &exe);
@@ -354,7 +354,7 @@ fn pr_27050_single_dash_no_pie() {
 /// Checks both outputs keep OS/ABI "UNIX - System V".
 #[test]
 fn pr_27091_retain_section_no_gnu_osabi_in_final_link() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(
         &t,
         "r.s",
@@ -373,7 +373,7 @@ fn pr_27091_retain_section_no_gnu_osabi_in_final_link() {
 /// Checks the relocatable output links with `-flto` and runs.
 #[test]
 fn pr_27122_relocatable_mixed_lto_and_plain_objects() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let a = gcc_o2(&t, "a.c", "#include <stdio.h>\nvoid a(void) { puts(\"a\"); }\n");
     let b = gcc_lto(&t, "b.c", "void a(void);\nint main(void) { a(); return 0; }\n");
     let merged = linked(t.path("o.o"), &["-r"], &[&a, &b]);
@@ -417,7 +417,7 @@ fn pr_27200_riscv_binary_blob_float_abi() {
 /// Checks they come out non-allocated at address 0 and the program runs.
 #[test]
 fn pr_27230_dwarf5_sections_non_allocated() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write(
         "d5.c",
         "#include <stdio.h>\n\

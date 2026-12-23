@@ -1755,7 +1755,7 @@ fn reproduce_without_out_is_not_replayed() {
 /// bytes the layout placed after the structure.
 #[test]
 fn load_config_larger_than_its_section_is_rejected() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     // Later data keeps the output section large enough that only the input
     // section's bound catches a Size past the 0x100 bytes present.
     let source = |size: u32| {
@@ -1787,7 +1787,7 @@ fn load_config_larger_than_its_section_is_rejected() {
 /// carry no initialized-data flag their inputs lack.
 #[test]
 fn section_option_replaces_memory_attributes() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc("data.c", "int value = 1;\nint main(void){ return value; }\n");
     let characteristics = |image: &Path, name: &str| {
         let dump = readobj(&["--sections"], image);
@@ -2158,7 +2158,7 @@ fn print_symbol_order_lists_the_call_graph_order() {
 
 #[test]
 fn vfs_overlays_resolve_inputs_and_default_libraries_as_lld_link_does() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let main = t.cc("overlay-main.c", "int answer(void); int entry(void){return answer();}\n");
     let member = t.cc("overlay-member.c", "int answer(void){return 42;}\n");
     let actual = t.path("actual");
@@ -2253,7 +2253,7 @@ fn vfs_overlays_resolve_inputs_and_default_libraries_as_lld_link_does() {
 /// LLVM's ASCII padding and literal-space suffix rules remain unchanged.
 #[test]
 fn section_layout_byte_identities_match_lld_after_file_edits() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let source = t.path("layout-bytes.s");
     fs::write(&source, ".section .text,\"xr\"\n.globl entry\nentry: ret\n.section .foo,\"dr\"\n.long 11\n.section .bar,\"dr\"\n.long 22\n").unwrap();
     let object = t.path("layout-bytes.obj");

@@ -16,7 +16,7 @@ fn compare<T: PartialEq + std::fmt::Debug>(
     edits: &[(&str, &str)],
     look: impl Fn(&Path, &Output) -> T,
 ) {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let mut inputs = Vec::new();
     for (name, source) in files {
         let object = t.obj(name, source, compile);

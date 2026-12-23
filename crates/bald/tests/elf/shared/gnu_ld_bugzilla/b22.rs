@@ -64,7 +64,7 @@ fn b22_instructions(disassembly: &str, function: &str) -> Vec<(u64, Vec<u8>)> {
 /// load yields its symbol's address, whichever form the linker chose.
 #[test]
 fn pr_20093_gotpcrel_load_of_large_common() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = asm64(
         &t,
         "lea.s",
@@ -99,7 +99,7 @@ fn pr_20093_gotpcrel_load_of_large_common() {
 /// the GOT offset.
 #[test]
 fn pr_20117_i386_mov_imm_got32_is_not_converted() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = asm32(
         &t,
         "got.s",
@@ -124,7 +124,7 @@ fn pr_20117_i386_mov_imm_got32_is_not_converted() {
 /// operands runs correctly.
 #[test]
 fn pr_20244_i386_op_imm_on_got_operand() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = asm32(
         &t,
         "got.s",
@@ -144,7 +144,7 @@ fn pr_20244_i386_op_imm_on_got_operand() {
 /// Checks the link fails with an ordinary diagnostic naming the IFUNC.
 #[test]
 fn pr_20515_i386_pc32_call_to_ifunc_in_shared_library_is_rejected() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = asm32(
         &t,
         "ifunc.s",
@@ -227,7 +227,7 @@ fn pr_20428_ppc64_branch_in_non_exec_section() {
 /// excluded section, and `-r` reports the duplicate.
 #[test]
 fn pr_20513_symbols_in_excluded_sections_do_not_clash() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let names = "\t.type start,\"function\"\n\t.global start\nstart:\n\
                  \t.type _start,\"function\"\n\t.global _start\n_start:\n\
                  \t.type __start,\"function\"\n\t.global __start\n__start:\n\
@@ -259,7 +259,7 @@ fn pr_20513_symbols_in_excluded_sections_do_not_clash() {
 /// SHF_EXCLUDE, in both input orders.
 #[test]
 fn pr_20528_relocatable_keeps_excluded_section_separate() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let plain = native_asm(
         &t,
         "x.s",

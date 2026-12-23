@@ -67,6 +67,19 @@ theorem ordinary (self : X86) (c : Std.U8) (s : Site) (text : X86Section) (a b :
   simp only [(kind_exact c).1,(kind_exact c).2,lift,note,weak,shift.1,shift.2,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,
     show (8#u8 ||| 4#u8 : Std.U8) = 12#u8 from by decide,low,ite_true,none_]
 
+theorem site_id (n i : Std.Usize) (h : n.val < 2^32) (k : i.val < 2^32) :
+    ∃ id, bald_input_types.SectionRelocationId.from_usize_unchecked n i = ok id := by
+  have top : (UScalar.cast .Usize core.num.U32.MAX : Std.Usize).val = 2^32-1 := by
+    rw [UScalar.cast_val_eq]
+    exact Nat.mod_eq_of_lt (by have : (core.num.U32.MAX).val = 2^32-1 := rfl; scalar_tac)
+  have a : massert (n ≤ (UScalar.cast .Usize core.num.U32.MAX : Std.Usize)) = ok () :=
+    Straight.holds _ (by change n.val ≤ _; rw [top]; omega)
+  have b : massert (i ≤ (UScalar.cast .Usize core.num.U32.MAX : Std.Usize)) = ok () :=
+    Straight.holds _ (by change i.val ≤ _; rw [top]; omega)
+  simp only [bald_input_types.SectionRelocationId.from_usize_unchecked,bald_input_types.SectionId.from_usize_unchecked,
+    bald_input_types.RelocationId.from_usize_unchecked,bald_input_types.SectionRelocationId.new,lift,a,b,bind_ok,bind_tc_ok]
+  exact ⟨_,rfl⟩
+
 /-- What the scan passes on about a relocation with a slot or a TLS access. -/
 theorem full_site (self : X86) (c : Std.U8) (s : Site) (text : X86Section) (a b : demands.Demands) (closed : Closed s.cx)
     (pic : s.cx.common.pic = false) (noted : Noted c s a b) (high : c &&& 12#u8 ≠ 0#u8)
@@ -97,17 +110,7 @@ theorem full_site (self : X86) (c : Std.U8) (s : Site) (text : X86Section) (a b 
   have weak : weak_without_plt s text = ok false := by
     unfold weak_without_plt
     simp only [pic,Bool.false_eq_true,ite_false,ite_self]
-  have id_ : ∃ id, bald_input_types.SectionRelocationId.from_usize_unchecked s.shndx s.index = ok id := by
-    have top : (UScalar.cast .Usize core.num.U32.MAX : Std.Usize).val = 2^32-1 := by
-      rw [UScalar.cast_val_eq]
-      exact Nat.mod_eq_of_lt (by have : (core.num.U32.MAX).val = 2^32-1 := rfl; scalar_tac)
-    have a : massert (s.shndx ≤ (UScalar.cast .Usize core.num.U32.MAX : Std.Usize)) = ok () :=
-      Straight.holds _ (by change s.shndx.val ≤ _; rw [top]; omega)
-    have b : massert (s.index ≤ (UScalar.cast .Usize core.num.U32.MAX : Std.Usize)) = ok () :=
-      Straight.holds _ (by change s.index.val ≤ _; rw [top]; omega)
-    simp only [bald_input_types.SectionRelocationId.from_usize_unchecked,bald_input_types.SectionId.from_usize_unchecked,
-      bald_input_types.RelocationId.from_usize_unchecked,bald_input_types.SectionRelocationId.new,lift,a,b,bind_ok,bind_tc_ok]
-    exact ⟨_,rfl⟩
+  have id_ := site_id s.shndx s.index small.1 small.2
   obtain ⟨id,rid⟩ := id_
   have call_ : X86.rewrites_call self s = ok (decide (t.val = 19 ∨ t.val = 20)) := by
     unfold X86.rewrites_call

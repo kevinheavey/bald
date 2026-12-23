@@ -369,7 +369,7 @@ int main(void) {
 fn tst_rtld_run_static() {
     skip_unless!(
         glibc_static_available(),
-        "skipping static loader invocation: static glibc development files unavailable"
+        "skipping: static loader invocation: static glibc development files unavailable"
     );
     let mut t = TestDir::new();
     let loader = loader(&mut t);

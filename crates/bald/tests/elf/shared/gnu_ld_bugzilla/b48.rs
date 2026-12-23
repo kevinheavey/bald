@@ -57,7 +57,7 @@ fn b48_patched(t: &TestDir, src: &Path, name: &str, edit: impl FnOnce(&mut Vec<u
 /// Checks that Bald handles both without crashing or a contradictory message.
 #[test]
 fn pr_34865_reserved_symbol_binding_and_type() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let obj = native_asm(&t, "u.s", ".globl _start\n_start: call ext\n");
     // Binding 5 (reserved) and type 7 (reserved) on the undefined `ext`.
     for (name, binding) in [("bind5.o", true), ("type7.o", false)] {
@@ -76,7 +76,7 @@ fn pr_34865_reserved_symbol_binding_and_type() {
 /// Checks that Bald rejects the input with an ordinary diagnostic.
 #[test]
 fn pr_34869_mutated_elf_ident_in_pie_link() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let obj = native_asm(&t, "foo.s", ".globl _start\n_start:\n\tnop\n");
     let control = ld(&["-pie", "--no-dynamic-linker"], &[&obj], &t.path("control"));
     assert_success(&control);
@@ -105,7 +105,7 @@ fn pr_34869_mutated_elf_ident_in_pie_link() {
 /// Checks that Bald does not crash on it.
 #[test]
 fn pr_34870_et_dyn_input_without_program_headers() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let obj = native_asm(&t, "u.s", ".globl _start\n_start: ret\n");
     let dyn_input = b48_patched(&t, &obj, "dyn.o", |data| put_field(data, 16, 2, true, 3));
     no_crash(&ld(&[], &[&dyn_input], &t.path("out")));
@@ -116,7 +116,7 @@ fn pr_34870_et_dyn_input_without_program_headers() {
 /// Checks that Bald rejects the truncated relocation section cleanly.
 #[test]
 fn pr_34871_relocation_section_shorter_than_one_entry() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let obj = native_asm(&t, "u.s", ".globl _start\n_start: call ext\n");
     let bad = b48_patched(&t, &obj, "bad.o", |data| {
         let rela = b48_section(data, ".rela.text");
@@ -130,7 +130,7 @@ fn pr_34871_relocation_section_shorter_than_one_entry() {
 /// Checks that Bald rejects such scripts with a diagnostic.
 #[test]
 fn pr_34874_output_format_foreign_elf_target() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let obj = asm64(&t, "foo.s", ".globl _start\n_start:\n\tnop\n");
     for (i, head) in [
         "OUTPUT_FORMAT(\"elf64-bpfle\")\nOUTPUT_ARCH(bpf)",
@@ -152,7 +152,7 @@ fn pr_34874_output_format_foreign_elf_target() {
 /// Checks that Bald does not crash on such complex-relocation symbols.
 #[test]
 fn pr_34893_relc_symbol_with_bad_length() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let obj = native_asm(
         &t,
         "r.s",
@@ -181,7 +181,7 @@ fn pr_34893_relc_symbol_with_bad_length() {
 /// Checks that Bald rejects out-of-range offsets and links the control.
 #[test]
 fn pr_34894_i386_relocatable_reloc_offset_outside_section() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let prefix = asm32(&t, "prefix.s", ".data\n.long 1,2,3,4\n");
     let base = asm32(&t, "base.s", ".data\nd: .byte 0\n.long d\n.long 0\n");
     assert_success(&ld(&["-m", "elf_i386", "-r"], &[&prefix, &base], &t.path("ok.o")));
@@ -199,7 +199,7 @@ fn pr_34894_i386_relocatable_reloc_offset_outside_section() {
 /// Checks that Bald does not crash on it.
 #[test]
 fn pr_34895_relr_relocation_against_null_symbol() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let obj = native_asm(&t, "z.s", ".data\n.p2align 3\nd: .quad 0\n.quad d\n");
     let bad = b48_patched(&t, &obj, "bad.o", |data| {
         let symtab = b48_section(data, ".symtab");
@@ -249,7 +249,7 @@ fn pr_34896_pe_drectve_without_terminator() {
 /// Checks that Bald rejects (or handles) it without crashing.
 #[test]
 fn pr_34897_sframe_without_relocations() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let src = ".globl _start\n.type _start,@function\n_start:\n.cfi_startproc\npush %rbp\n\
                .cfi_def_cfa_offset 16\npop %rbp\n.cfi_def_cfa_offset 8\nret\n.cfi_endproc\n\
                .size _start,.-_start\n";
@@ -266,7 +266,7 @@ fn pr_34897_sframe_without_relocations() {
 /// every kept FDE starts at its function.
 #[test]
 fn pr_34942_gc_sections_fde_pc_begin_with_eh_frame_below_text() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let mut src = String::from("volatile int sink;\n");
     for i in 0..100 {
         src.push_str(&format!("__attribute__((noinline)) void unused{i}(int x) {{ sink = x + {i}; }}\n"));
@@ -337,7 +337,7 @@ fn pr_34957_riscv_tls_le_partial_relax_group() {
 /// Checks that the registration list is empty and the program runs.
 #[test]
 fn pr_34960_start_stop_gc_repeated_start_reference() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let mut inputs = Vec::new();
     for i in 1..=5 {
         let name = format!("cp{i}.c");
@@ -450,7 +450,7 @@ fn pr_34987_riscv_relocation_field_outside_section() {
 /// Checks that the shared library and an executable link.
 #[test]
 fn pr_34988_local_ifunc_referenced_only_from_debug_info() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let src = "static int impl(void){return 1;}\nstatic int (*resolve(void))(void){return impl;}\n\
                static int f(void) __attribute__((ifunc(\"resolve\")));\n__attribute__((noinline))\n\
                static int call(int (*p)(void), int x){ return x; }\nint g(int x){ return call(f, x); }\n";
@@ -472,7 +472,7 @@ fn pr_34988_local_ifunc_referenced_only_from_debug_info() {
 /// Checks that Bald does not crash on such expressions.
 #[test]
 fn pr_34997_linker_script_shift_count_too_large() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let obj = native_asm(&t, "foo.s", ".globl _start\n_start: nop\n");
     let script = t.write("s.ld", "SECTIONS { . = 0 >> 100000000000000; x = 1 << 73; .text : { *(.text) } }\n");
     no_crash(&ld(&["-T", script.to_str().unwrap()], &[&obj], &t.path("out")));
@@ -484,7 +484,7 @@ fn pr_34997_linker_script_shift_count_too_large() {
 /// Checks that Bald links it and the words name the resolvers' addresses.
 #[test]
 fn pr_34998_ifunc_reference_from_custom_nonalloc_section() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let obj = native_asm(
         &t,
         "i.s",
@@ -503,7 +503,7 @@ fn pr_34998_ifunc_reference_from_custom_nonalloc_section() {
 /// Checks that Bald does not crash on it.
 #[test]
 fn pr_34999_weak_common_symbol() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let obj = native_asm(&t, "c.s", ".globl _start\n_start: ret\n.comm cm,4,8\n");
     let bad = b48_patched(&t, &obj, "bad.o", |data| {
         let sym = b48_symbol64(data, "cm");
@@ -636,7 +636,7 @@ fn pr_35058_pdb_codeview_record_length_wrap() {
 /// Checks that Bald rejects the relocation cleanly.
 #[test]
 fn pr_35079_tlsdesc_call_with_wrapping_offset() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let obj = native_asm(
         &t,
         "td.s",
@@ -657,7 +657,7 @@ fn pr_35079_tlsdesc_call_with_wrapping_offset() {
 /// Checks that Bald does not crash on it.
 #[test]
 fn pr_35080_entry_is_absolute_symbol_from_shared_object() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let lib_obj = native_asm(
         &t,
         "lib.s",
@@ -840,7 +840,7 @@ fn pr_35104_ppc32_protected_data_addressed_from_nonexec_code() {
 /// Checks that the call keeps an R_X86_64_JUMP_SLOT against prov.
 #[test]
 fn pr_34958_dynamic_list_exact_entry_matches_symver_default() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let obj = gcc_with(
         &t,
         &["-O1", "-fPIC"],
@@ -865,7 +865,7 @@ fn pr_34958_dynamic_list_exact_entry_matches_symver_default() {
 /// Checks that the link is rejected or yields a sane .bss address.
 #[test]
 fn pr_34996_common_symbol_alignment_with_high_bits() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let obj = native_asm(&t, "c.s", ".globl _start\n_start: ret\n.comm cm,4,8\n");
     let bad = b48_patched(&t, &obj, "bad.o", |data| {
         let sym = b48_symbol64(data, "cm");

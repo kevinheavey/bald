@@ -93,7 +93,7 @@ fn gnu_non_pie_got_slot_of_a_unique_object_stays_dynamic() {
             || qemu.first().is_some_and(|q| !works(q, &["--version"]))
             || !Path::new(gnu).is_file()
         {
-            eprintln!("skipping {arch}: {cxx}, {qemu:?} or GNU ld 2.44 unavailable");
+            eprintln!("skipping: {arch}: {cxx}, {qemu:?} or GNU ld 2.44 unavailable");
             continue;
         }
         let case = Case::new(Path::new(gnu));

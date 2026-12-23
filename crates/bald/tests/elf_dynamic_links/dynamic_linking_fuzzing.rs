@@ -75,7 +75,7 @@ fn reference_and_bald(t: &TestDir, main_flags: &[&str]) -> (Option<Run>, Run) {
         let bdir = ld_dir(t, "gnu", Path::new(GNU_LD));
         Some(build_and_run(t, "ref", &bdir, main_flags))
     } else {
-        eprintln!("note: {GNU_LD} missing; checking bald alone");
+        eprintln!("skipping: {GNU_LD} missing; checking bald alone");
         None
     };
     let bdir = ld_dir(t, "bald", &bald_bfd_executable());

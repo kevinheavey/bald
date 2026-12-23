@@ -8,7 +8,7 @@ use std::process::Command;
 
 #[test]
 fn large_discarded_groups_preserve_debug_twins_without_blocking_the_writer_pool() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let mut root = String::from(".text\n.globl _start\n_start: call f0\nmov %eax,%edi\nmov $60,%eax\nsyscall\n");
     let mut groups = String::new();
     for index in 0..512 {

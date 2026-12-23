@@ -663,7 +663,7 @@ fn semver_checker_rejects_removed_apis_on_patch_releases_and_allows_major_breaks
         command
     };
     if !run_with_timeout(cargo().args(["semver-checks", "--version"]), Duration::from_secs(30)).status.success() {
-        eprintln!("skipping API probes: cargo-semver-checks unavailable");
+        eprintln!("skipping: API probes: cargo-semver-checks unavailable");
         return;
     }
     let temp = tempfile::tempdir().unwrap();

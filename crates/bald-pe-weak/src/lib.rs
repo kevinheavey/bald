@@ -282,8 +282,8 @@ impl<'a> Selection<'a> {
                 // GNU's generated data-import alias supplants an optional
                 // weak default just as a real archive definition does.
                 if self.gnu_ld && alias.fallback.strip_prefix(b"__imp_") == Some(alias.name) {
-                    entry.insert(alias.fallback);
-                    if ORDERED {
+                    let changed = entry.insert(alias.fallback) != alias.fallback;
+                    if ORDERED && changed {
                         for (name, target) in &mut self.ordered {
                             if *name == alias.name {
                                 *target = alias.fallback;

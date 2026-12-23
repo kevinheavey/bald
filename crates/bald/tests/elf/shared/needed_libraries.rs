@@ -744,7 +744,7 @@ fn a_relaxed_tls_call_keeps_its_import_under_gc_sections() {
     if m32 {
         targets.push(("-m32", "___tls_get_addr"));
     } else {
-        eprintln!("skipping 32-bit TLS import check: no 32-bit link toolchain/runtime");
+        eprintln!("skipping: 32-bit TLS import check: no 32-bit link toolchain/runtime");
     }
     for (bits, name) in targets {
         for linker in [Linker::Bald, Linker::Bfd, Linker::BaldLld, Linker::Lld] {
@@ -854,7 +854,7 @@ fn a_cross_link_loads_needed_libraries_like_a_cross_gnu_ld() {
         let gcc = format!("{triple}-gcc");
         let sysroot = format!("/usr/{triple}");
         if !available(&gcc) || !available(qemu) || !Path::new(&sysroot).is_dir() {
-            eprintln!("skipping {triple}: needs {gcc}, {qemu} and {sysroot}");
+            eprintln!("skipping: {triple}: needs {gcc}, {qemu} and {sysroot}");
             continue;
         }
         ran += 1;

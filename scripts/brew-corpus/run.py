@@ -12,6 +12,7 @@ unpacking it, and reads only the JSON files, whose sizes are capped.
 Finished formulae are skipped, so a run can be resumed.
 """
 import argparse, hashlib, json, os, re, shutil, subprocess, sys, tempfile, threading, time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -151,6 +152,7 @@ def main():
     parser.add_argument("--mode", choices=("capture", "bald"), default="capture")
     parser.add_argument("--timeout", type=int, default=5400); parser.add_argument("--host", action="append", default=[], help="extra allowed host")
     parser.add_argument("--core", type=Path, help="homebrew-core checkout, read as text for resource hosts")
+    parser.add_argument("--jobs", type=int, choices=(1, 2), default=1, help="guests at once; macOS allows two")
     parser.add_argument("--keep", action="store_true", help="leave the guest for inspection"); parser.add_argument("formula", nargs="+")
     args = parser.parse_args()
     args.results = args.results.resolve()
@@ -159,10 +161,19 @@ def main():
     unknown = [f for f in args.formula if f not in formulae]
     if unknown:
         parser.error(f"not in formula.json: {' '.join(unknown)}")
-    for formula in args.formula:
-        if shutil.disk_usage(args.results).free < 25 << 30:
-            sys.exit("less than 25 GB free; stopping")
+    full = threading.Event()
+
+    def job(formula):
+        if full.is_set() or shutil.disk_usage(args.results).free < 25 << 30:
+            full.set()
+            return
         print(f"{time.strftime('%H:%M:%S')} {formula}: {one(args, formulae, formula)}", flush=True)
+
+    with ThreadPoolExecutor(args.jobs) as pool:
+        for result in [pool.submit(job, formula) for formula in dict.fromkeys(args.formula)]:
+            result.result()
+    if full.is_set():
+        sys.exit("less than 25 GB free; stopped")
 
 
 if __name__ == "__main__":

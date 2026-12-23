@@ -14,7 +14,7 @@ fn lto_modes() -> Vec<(&'static str, &'static str)> {
     if clang_llvmgold_available() {
         modes.extend([("clang", "-flto=full"), ("clang", "-flto=thin")]);
     } else {
-        eprintln!("skipping clang: clang + LLVMgold.so not available");
+        eprintln!("skipping: clang: clang + LLVMgold.so not available");
     }
     modes
 }

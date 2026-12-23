@@ -15,12 +15,12 @@ impl Fixture {
     fn new(target: &'static str) -> Option<Self> {
         let t = Self { dir: tempfile::tempdir().unwrap(), target };
         if !available("clang") || !available(readelf()) {
-            eprintln!("skip: clang or readelf unavailable");
+            eprintln!("skipping: clang or readelf unavailable");
             return None;
         }
         std::fs::write(t.path("probe.s"), ".text\n.long 0\n").unwrap();
         if !t.compiler("probe.s", "probe.o", &[]).status.success() {
-            eprintln!("skip: clang {target} assembler unavailable");
+            eprintln!("skipping: clang {target} assembler unavailable");
             return None;
         }
         Some(t)

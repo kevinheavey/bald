@@ -33,7 +33,7 @@ fn link(t: &TestDir, script: &str, args: &[&str], object: &Path, image: &str) ->
 /// headers do not reach.
 #[test]
 fn headers_with_an_empty_section_load() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object(
         "o.s",
         ".text\n.globl _start\n_start: mov $60, %eax\nmov value(%rip), %edi\nsyscall\n\
@@ -61,7 +61,7 @@ fn exit_code_of_library(t: &mut TestDir, source: &str, script: &str) -> Option<i
 /// glibc checks every LOAD of a library, the empty ones too.
 #[test]
 fn a_library_with_empty_segments_loads() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let source = ".text\n.globl f\n.type f,@function\nf: mov value(%rip), %eax\nret\n\
          .data\nvalue: .long 42\n.section .note.GNU-stack,\"\",@progbits\n";
     let script = "PHDRS { headers PT_LOAD FILEHDR PHDRS; text PT_LOAD; ro PT_LOAD; data PT_LOAD; bss PT_LOAD;\n\
@@ -79,7 +79,7 @@ fn a_library_with_empty_segments_loads() {
 /// neither write-protect it nor bring file bytes back over `.bss`.
 #[test]
 fn an_empty_segment_leaves_its_neighbours_page_alone() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let source = ".text\n.globl f\n.type f,@function\nf: mov zero(%rip), %eax\nadd value(%rip), %eax\n\
          mov %eax, zero(%rip)\nmov %eax, value(%rip)\nret\n\
          .data\nvalue: .long 42\n.bss\nzero: .zero 4\n.section .note.GNU-stack,\"\",@progbits\n";
@@ -98,7 +98,7 @@ fn an_empty_segment_leaves_its_neighbours_page_alone() {
 /// it followed the other LOADs, and glibc mapped a library of no length.
 #[test]
 fn a_library_whose_last_segment_lost_its_section_loads() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let source = ".text\n.globl f\n.type f,@function\nf: mov value(%rip), %eax\nret\n\
          .data\nvalue: .long 42\n.section .note.GNU-stack,\"\",@progbits\n";
     let script = "PHDRS { text PT_LOAD FILEHDR PHDRS; data PT_LOAD; absent PT_LOAD; dynamic PT_DYNAMIC; }\n\
@@ -114,7 +114,7 @@ fn a_library_whose_last_segment_lost_its_section_loads() {
 /// LLD's own table, without it, is the only one that loads.
 #[test]
 fn an_empty_segment_ahead_of_the_headers_is_dropped() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let body = "SECTIONS { . = SIZEOF_HEADERS; .hash : { *(.hash) } :headers .gnu.hash : { *(.gnu.hash) }\n\
         .dynsym : { *(.dynsym) } .dynstr : { *(.dynstr) } .rela.dyn : { *(.rela.dyn) }\n\
         . = ALIGN(0x1000); .text : { *(.text) } :text\n\

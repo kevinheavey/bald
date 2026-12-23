@@ -47,23 +47,6 @@ PoolLate	pool-policy	src/lib.rs	expanded_units >= self.min_expanded_units	expand
 PoolBudget	pool-policy	src/lib.rs	(workers > current_workers).then_some(workers)	(workers > current_workers).then_some(workers + 1)	some (some 4)	some (some 5)	PoolRoutes	refinement
 PoolExplicit	pool-policy	src/lib.rs	if requested_workers <= transition_floor {	if requested_workers < transition_floor {	some false	some true	PoolRoutes	explicit
 PoolPair	pool-policy	src/lib.rs	return 2.min(full);	return 2;	some 1	some 2	PoolRoutes	single
-DispatchSlot	validate-dispatch	src/lib.rs	Some((rip(entry + 6,	Some((rip(entry + 5,	some (some (4112, 7))	some (some (4111, 7))	DispatchStub	decoded
-DispatchHeader	validate-dispatch	src/lib.rs	entry.checked_add(16)?	entry.checked_add(12)?	some (some (4112, 7))	some none	DispatchStub	decoded
-DispatchIndex	validate-dispatch	src/lib.rs	word(&stub[7..])	word(&stub[8..])	some (some (4112, 7))	some (some (4112, 3909091328))	DispatchStub	decoded
-IpltNext	validate-startup	src/ifunc.rs	start as u64 + 6	start as u64 + 5	some true	some false	IpltStub	accepted
-IpltMarker	validate-startup	src/ifunc.rs	[0x90; 6] => 4,	[0x90; 6] => 0,	some true	some false	IpltStub	accepted
-IpltPadding	validate-startup	src/ifunc.rs	stub[6..] == [0x90; 10]	stub[7..] == [0x90; 9]	some false	some true	IpltStub	accepted
-ResolverMap	validate-tls-slots	src/lib.rs	address + 6) == Some(header + 8)	address + 6) == Some(header)	some true	some false	ResolverStub	accepted
-ResolverEnd	validate-tls-slots	src/lib.rs	address + 12)	address + 16)	some true	some false	ResolverStub	accepted
-MergeEqual	validate-merge	src/prior.rs	current.len() <= old.len()	current.len() < old.len()	some none	some (some 2)	MergeSpan	classified
-MergeWhole	validate-merge	src/prior.rs	bytes.starts_with(old)	bytes.starts_with(&old[..1])	none	some (some 2)	MergeSpan	classified
-BindingFirst	validate-bindings	src/lib.rs	Some(old) if !next.strong =>	Some(old) if old.strong =>	some (some 0)	some (some 1)	BindingChoice	chosen
-BindingTwice	validate-bindings	src/lib.rs	next.strong => None,	next.strong => Some(old),	some none	some (some 0)	BindingChoice	chosen
-AnchorAddend	validate-replacement	src/anchor.rs	target - i128::from(addend)	target + i128::from(addend)	some (some 4080)	some (some 4072)	ReplacementBase	solved
-AnchorWrap	validate-replacement	src/anchor.rs	symbol.checked_sub(value)	Some(symbol.wrapping_sub(value))	some none	some (some 18446744073709547520)	ReplacementBase	solved
-VersionTwo	validate-provider	src/lookup.rs	VERSYM_VERSION <= 2	VERSYM_VERSION <= 1	some (some 1)	some (some 2)	VersionChoice	selected
-VersionHidden	validate-provider	src/lookup.rs	v & elf::VERSYM_HIDDEN == 0 && 	true && 	some (some 2)	none	VersionChoice	selected
-VersionOrder	validate-provider	src/lookup.rs	immediate.or(fallback)	fallback.or(immediate)	some (some 2)	some (some 1)	VersionChoice	selected
 MEM9	icf-partition	src/lib.rs	next[i] = *head;	next[i] = u32::MAX;	some ([0, 1, 2, 0], 3)	some ([0, 1, 2, 3], 4)	IcfClasses	partitioned
 IcfCount	icf-partition	src/lib.rs	*count += 1;	*count += 2;	some ([0, 1, 2, 0], 3)	some ([0, 1, 2, 0], 6)	IcfClasses	partitioned
 RangeMaximum	range-index	src/lib.rs	left.max(right).max(	left.min(right).max(	some [7]	some []	RangeTree	build_tree
@@ -100,9 +83,6 @@ TagStep	aarch64-memtag	src/lib.rs	/ 16) << 3	/ 16) << 4	some [9]	some [17]	Memta
 ELF4	aarch64-memtag	src/lib.rs	if granules < 8	if granules < 9	some [8, 7]	some [8]	MemtagDescriptor	descriptor
 TagCount	aarch64-memtag	src/lib.rs	uleb(granules - 1, bytes)	uleb(granules, bytes)	some [8, 15]	some [8, 16]	MemtagDescriptor	descriptor
 ELF5	aarch64-memtag	src/lib.rs	size == previous_size &&	size <= previous_size &&	none	some [18, 0]	MemtagRun	encoded
-PoolPlain	validate-pool	src/lib.rs	at >= plain && at.is_multiple_of	at > plain && at.is_multiple_of	some (some 8)	some none	SweepSpan	started
-PoolSecond	validate-pool	src/lib.rs	self.second.max(end)	self.second.min(end)	some (6, 10)	some (4, 10)	SweepSpan	advanced
-PoolSpan	validate-pool	src/lib.rs	next.min(self.furthest)	next.max(self.furthest)	some (6, 10)	some (6, 20)	SweepSpan	advanced
 GapEmpty	output-prepare-ranges	src/nested.rs	if from > start	if from >= start	true	false	RangeCuts	uncovered
 GapTail	output-prepare-ranges	src/nested.rs	if start < end	if start <= end	true	false	RangeCuts	uncovered
 ClearNested	output-prepare-ranges	src/clear.rs	start = start.max(to)	start = to	true	false	RangeCuts	subtracted

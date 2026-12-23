@@ -76,7 +76,7 @@ fn gnu_export_nominations_match_across_worker_counts() {
 fn preinit_arrays_run_in_executables_and_are_refused_in_libraries() {
     // DT_PREINIT_ARRAY runs before the program's constructors; a shared
     // library may not have one (GNU ld's error).
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write(
         "p.c",
         "#include <stdio.h>\nstatic int seen;\nstatic void pre(void) { seen = 7; }\n\
@@ -98,7 +98,7 @@ fn preinit_arrays_run_in_executables_and_are_refused_in_libraries() {
 fn a_shared_librarys_undefined_reference_extracts_archive_members() {
     // GNU ld pulls in the archive member that defines what a shared library
     // on the command line needs, and exports it for the library to bind.
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("dl.c", "int helper(void);\nint lib_fn(void) { return helper(); }\n");
     t.write("hp.c", "int helper(void) { return 42; }\n");
     t.write(
@@ -120,7 +120,7 @@ fn an_unneeded_as_needed_librarys_references_extract_nothing() {
     // could then need the dropped library (q0 calls the library's q2). A
     // library something needs, directly or through a member extracted
     // before it, keeps extracting what it references.
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("l.c", "int q0(void);\nint q2(void) { return 2; }\nint l(void) { return q0(); }\n");
     t.write("a.c", "int q2(void);\nint q0(void) { return q2(); }\n");
     t.write("f.c", "int l(void);\nint foo(void) { return l(); }\n");
@@ -151,7 +151,7 @@ fn a_kept_librarys_reference_keeps_a_later_as_needed_library() {
     // GNU ld keeps an --as-needed library that a library it keeps needs
     // (libA calls libB's b without a DT_NEEDED on it), and libB's own
     // references then extract archive members (z from libz.a).
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("a.c", "int b(void);\nint a(void) { return b() + 1; }\n");
     t.write("b.c", "int z(void);\nint b(void) { return z() + 1; }\n");
     t.write("z.c", "int z(void) { return 40; }\n");
@@ -179,7 +179,7 @@ fn a_shared_definition_read_before_a_reference_keeps_an_earlier_archive_out() {
     // for a versioned definition, so it extracts no plain archive member.
     // (GNU ld drops an unneeded --as-needed library's definitions, so the
     // libraries here are linked unconditionally.)
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("v.map", "V1 { global: helper; local: *; };\n");
     t.write("dso.c", "int helper(void) { return 1; }\n");
     t.write("hp.c", "int helper(void) { return 2; }\n");
@@ -228,7 +228,7 @@ fn a_reference_no_later_archive_provides_binds_to_a_later_shared_definition() {
     // GNU ld scans on and binds foo to libfs.so's definition, which makes
     // an --as-needed libfs.so needed. lld's fallback, the first provider
     // on the command line, is not taken, so --warn-backrefs is quiet.
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("f1.c", "int foo(void) { return 1; }\n");
     t.write("fs.c", "int foo(void) { return 7; }\n");
     t.write("b.c", "int foo(void);\nint bar(void) { return foo(); }\n");
@@ -255,7 +255,7 @@ fn a_hidden_reference_extracts_a_member_despite_an_earlier_shared_definition() {
     // A hidden reference needs a definition in the output itself, so a
     // shared library read before the archive does not satisfy it: GNU ld
     // and lld extract the member, which the reference then binds to.
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("dso.c", "int helper(void) { return 1; }\n");
     t.write("hp.c", "int helper(void) { return 2; }\n");
     t.write(
@@ -275,7 +275,7 @@ fn a_members_hidden_reference_extracts_a_member_despite_an_earlier_shared_defini
     // The same for an archive member's hidden reference: GNU ld and lld
     // extract the member defining the name rather than letting the shared
     // library's definition satisfy it.
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("dso.c", "int helper(void) { return 1; }\n");
     t.write("hp.c", "int helper(void) { return 2; }\n");
     t.write(
@@ -302,7 +302,7 @@ fn function_pointers_in_data_stay_symbolic_so_protected_functions_compare_equal(
     // (the library binds its protected functions locally, so a canonical
     // entry would break pointer equality). A call-only import gets a plain
     // PLT entry: no address in the executable's symbol table.
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write(
         "lib.c",
         "__attribute__((visibility(\"protected\"))) int prot(void) { return 5; }\n\
@@ -338,7 +338,7 @@ fn mark_plt_tags_the_plt_and_names_each_entry_in_its_jump_slot() {
     // each JUMP_SLOT's addend set to its entry (past the `endbr64` of an IBT
     // entry), and a GLIBC_2.36 requirement on libc so an older loader, which
     // would add those addends to the target, refuses the object.
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write(
         "m.c",
         "#include <stdio.h>\n#include <stdlib.h>\n\
@@ -373,7 +373,7 @@ fn mark_plt_tags_the_plt_and_names_each_entry_in_its_jump_slot() {
 fn a_protected_variable_in_a_library_cannot_be_copied() {
     // A copy relocation would leave the library using its own copy of a
     // protected variable: GNU ld refuses, and glibc's configure probes it.
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("lib.c", "__attribute__((visibility(\"protected\"))) int pv = 3;\n");
     t.write("main.c", "extern int pv;\nint main(void) { return pv; }\n");
     with_bald_in_dir(&t, "gcc", &["-fPIC", "-shared", "lib.c", "-o", "libpv.so"]);
@@ -387,7 +387,7 @@ fn a_protected_variable_in_a_library_cannot_be_copied() {
 
 #[test]
 fn z_defs_allows_weak_and_ignored_undefined_references_and_f_names_a_filter() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("w.c", "extern int w __attribute__((weak));\nint get(void) { return &w ? w : 1; }\n");
     t.write("s.c", "extern int s;\nint get(void) { return s; }\n");
     with_bald_in_dir(&t, "gcc", &["-fPIC", "-shared", "w.c", "-Wl,-z,defs", "-o", "libw.so"]);
@@ -408,7 +408,7 @@ fn z_defs_allows_weak_and_ignored_undefined_references_and_f_names_a_filter() {
 fn every_note_in_a_property_section_counts() {
     // glibc's assembly carries an ISA note and a feature note in one
     // .note.gnu.property section; the IBT/SHSTK bits live in the second.
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write(
         "p.s",
         ".section .note.gnu.property,\"a\"\n.p2align 3\n\
@@ -426,7 +426,7 @@ fn start_stop_gc_lets_bracketed_sections_be_collected() {
     // By default a `__start_`/`__stop_` reference keeps every section it
     // brackets; `-z start-stop-gc` keeps only those otherwise live, here
     // the SHF_GNU_RETAIN one.
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write(
         "s.c",
         "#include <stdio.h>\n\
@@ -453,7 +453,7 @@ fn start_stop_gc_lets_bracketed_sections_be_collected() {
 
 #[test]
 fn start_stop_visibility_takes_every_elf_visibility() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write(
         "v.c",
         "extern const int __start_mysec[], __stop_mysec[];\n\
@@ -503,7 +503,7 @@ fn start_stop_visibility_takes_every_elf_visibility() {
 fn a_librarys_own_interp_section_gets_a_program_header() {
     // glibc's libc.so.6 carries `.interp` so it runs as a program (printing
     // its version); GNU ld describes it with PT_INTERP even in a library.
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write(
         "i.c",
         "#include <unistd.h>\n\
@@ -516,7 +516,7 @@ fn a_librarys_own_interp_section_gets_a_program_header() {
 
 #[test]
 fn sort_section_orders_input_sections_by_name_or_alignment() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write(
         "s1.c",
         "__attribute__((section(\".text.zeta\"))) void zeta(void) {}\n\
@@ -550,7 +550,7 @@ fn sort_section_orders_input_sections_by_name_or_alignment() {
 
 #[test]
 fn raw_output_formats_write_what_gnu_ld_writes() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write(
         "r.s",
         ".text\n.globl _start\n_start: jmp _start\n.section .rodata,\"a\"\n\
@@ -708,7 +708,7 @@ fn pc_relative_reference_to_preemptible_symbol_is_refused_in_shared_library() {
 /// symbol"), while calling the function, or PIC code, still works.
 #[test]
 fn canonical_plt_for_protected_function_is_refused() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write(
         "l.c",
         "__attribute__((visibility(\"protected\"))) int pfun(void) { return 3; }\n\
@@ -738,7 +738,7 @@ fn canonical_plt_for_protected_function_is_refused() {
 /// a position-dependent executable takes it.
 #[test]
 fn pie_refuses_32_bit_absolute_reference_to_dso_data() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("l.c", "int dv = 5;\n");
     t.write(
         "m.s",
@@ -765,7 +765,7 @@ fn pie_refuses_32_bit_absolute_reference_to_dso_data() {
 /// but GNU mode still refuses the 8- and 16-bit fields in PIC output.
 #[test]
 fn shared_refuses_narrow_absolute_references_to_preemptible_absolute_symbols() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     for (name, rtype, use_) in [
         ("b", "R_X86_64_8", ".byte A"),
         ("w", "R_X86_64_16", ".word A"),
@@ -796,7 +796,7 @@ fn shared_refuses_narrow_absolute_references_to_preemptible_absolute_symbols() {
 /// as GNU ld does: the symbol itself has no name.
 #[test]
 fn diagnostics_name_section_symbols_by_their_section() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write(
         "m.s",
         ".section .rodata.str1.8,\"aMS\",@progbits,1\n.LC0: .string \"hi\"\n\
@@ -820,7 +820,7 @@ fn diagnostics_name_section_symbols_by_their_section() {
 /// stub's code bytes. GNU ld refuses the first in a PIE.
 #[test]
 fn pc_relative_address_of_an_import_is_its_canonical_address() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write(
         "l.c",
         "int f(void) { return 1; }\nvoid *lf(void) { return (void *)f; }\n\
@@ -855,7 +855,7 @@ fn pc_relative_address_of_an_import_is_its_canonical_address() {
 
 #[test]
 fn equal_init_priorities_use_names_then_input_order_while_text_keeps_its_groups() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write(
         "a.s",
         r#"

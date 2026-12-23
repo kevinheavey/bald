@@ -395,7 +395,7 @@ fn pr_29649_aarch64_non_elf_oformat_rejected_cleanly() {
 /// Checks `_CRT0_EH_FRAME_BEGIN_` survives an i386 relocatable link.
 #[test]
 fn pr_29761_relocatable_keeps_local_symbol_in_empty_eh_frame() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = asm32(
         &t,
         "crt0.s",
@@ -457,7 +457,7 @@ fn pr_29823_riscv_unknown_attribute_merge() {
 /// creation downstream). Checks ld-elf pr29259: `.rela.data` is sorted.
 #[test]
 fn pr_29259_relocatable_relocs_sorted_after_script_reorder() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = asm64(
         &t,
         "pr29259.s",

@@ -9,6 +9,7 @@ mod env_reads;
 mod include_macros;
 mod path_attributes;
 mod publish_deps;
+mod skips;
 
 fn write_tree(root: &Path, files: &[(&str, &str)]) {
     for (name, contents) in files {

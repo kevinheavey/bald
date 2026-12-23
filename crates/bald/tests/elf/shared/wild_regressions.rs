@@ -24,7 +24,7 @@ fn symtab_has(image: &Path, name: &str) -> bool {
 /// Wild #3176: a dependency's section address cannot be the executable's entry.
 #[test]
 fn wild_3176_gnu_entry_from_a_dependency() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let fallback = gcc_object(
         &t,
         "fallback.s",
@@ -64,7 +64,7 @@ fn wild_3182_x86_64_data_got_reserves_loader_words() {
     use bald_test_support_base::elf_tools::read_at_va;
     use bald_test_support_elf::elf_script::section_table;
 
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let data = compile_with(&t, "gcc", &["-fPIC"], "data.c", "int imported_data = 42;");
     let dep = t.path("libdata.so");
     let gnu = bald_bfd_executable();
@@ -111,7 +111,7 @@ fn wild_3148_ctf_and_btf_sections_are_kept() {
         let probe =
             Command::new("gcc").args(["-O1", flag, "-c", "main.c", "-o", "main.o"]).current_dir(t.dir.path()).output();
         if !probe.is_ok_and(|out| out.status.success()) {
-            eprintln!("skipping {flag}: gcc does not support it");
+            eprintln!("skipping: {flag}: gcc does not support it");
             continue;
         }
         let object = t.path("main.o");
@@ -127,7 +127,7 @@ fn wild_3148_ctf_and_btf_sections_are_kept() {
 /// relocation targeted, and the relocation with it.
 #[test]
 fn wild_3147_relocatable_gc_keeps_targets_of_live_relocations() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let flags = ["-O2", "-ffunction-sections", "-fdata-sections"];
     let compile = compiler(&t, "gcc", &flags);
     let main =
@@ -181,7 +181,7 @@ fn wild_3146_gcc_lto_relocatable_link_of_one_object() {
 /// reference to a discarded COMDAT section from `.sframe`.
 #[test]
 fn wild_3143_sframe_for_discarded_duplicate_comdat() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let template = "template <typename T> __attribute__((noinline)) int twice(T value) { return int(value) * 2; }\n";
     let flags = ["-O2", "-ffunction-sections", "-Wa,--gsframe"];
     let probe =
@@ -225,7 +225,7 @@ fn wild_3142_retain_symbols_file_keeps_inlined_function() {
 /// exporting an archive member's symbol.
 #[test]
 fn wild_3130_exclude_libs_all_hides_archive_symbol_from_export_dynamic() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let flags = ["-std=c11", "-O2", "-fPIC"];
     let compile = compiler(&t, "cc", &flags);
     let main = compile(
@@ -331,7 +331,7 @@ fn wild_3126_lto_weak_reference_does_not_bind_to_unextracted_archive_member() {
 /// name were silently accepted, in either order.
 #[test]
 fn wild_3123_tls_and_non_tls_definitions_are_not_silently_merged() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let compile = compiler(&t, "cc", &["-std=c11", "-O0", "-fPIE", "-fcommon"]);
     let tls = compile("tls.c", "_Thread_local int sig = 7;\nint tls_set_and_read(void) { sig = 11; return sig; }\n");
     let common = compile("common.c", "int sig;\nint regular_read(void) { return sig; }\n");
@@ -360,7 +360,7 @@ fn wild_3123_tls_and_non_tls_definitions_are_not_silently_merged() {
 /// GNU ld and LLD reject one COMMON too large to fit; Bald rejects both.
 #[test]
 fn wild_3014_common_allocation_does_not_wrap() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let objects = compiler(&t, "cc", &[]);
     let huge = objects("huge.s", ".comm huge, 0xfffffffffffffff0, 8\n");
     let small = objects("small.s", ".comm small, 32, 8\n");
@@ -411,7 +411,7 @@ fn wild_3014_common_allocation_does_not_wrap() {
 /// whichever alias was requested last, so the copied object was truncated.
 #[test]
 fn wild_3005_copy_relocation_for_aliases_copies_the_largest_object() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let alias = cc_object(
         &t,
         "alias.s",
@@ -468,7 +468,7 @@ fn wild_3005_copy_relocation_for_aliases_copies_the_largest_object() {
 /// an `.init_array` entry and a live `.data.rel.local` word, and the link failed.
 #[test]
 fn wild_3000_sort_section_name_with_relative_relocations() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("start.s", ".text\n.globl _start\n_start: mov $60, %eax; xor %edi, %edi; syscall\n");
     t.add_source(
         "t.s",
@@ -492,7 +492,7 @@ fn wild_3000_sort_section_name_with_relative_relocations() {
 /// rather than the strictest one, and aligned AVX stores faulted.
 #[test]
 fn wild_2996_common_symbol_takes_strictest_alignment() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let a = compile_with(
         &t,
         "cc",
@@ -628,7 +628,7 @@ fn link_copy_relocation(t: &TestDir, library: &Path, source: &str) -> PathBuf {
 /// alias.
 #[test]
 fn wild_1302_versioned_and_unversioned_alias_of_one_definition() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let model = cc_object(
         &t,
         "model.s",
@@ -662,7 +662,7 @@ fn wild_1302_versioned_and_unversioned_alias_of_one_definition() {
 /// relies on that.
 #[test]
 fn wild_819_shared_library_symtab_lists_undefined_symbols() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "lib.c",
         "int undefined_strong(void);\n__attribute__((weak)) int undefined_weak(void);\nint call_both(void) { return undefined_strong() + (undefined_weak ? undefined_weak() : 0); }\n",
@@ -685,7 +685,7 @@ fn wild_819_shared_library_symtab_lists_undefined_symbols() {
 /// it needs no dynamic relocation; GNU ld resolves it to the copy.
 #[test]
 fn wild_800_no_dynamic_relocation_for_references_to_a_copy_relocated_symbol() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let lib = cc_pic(&t, "lib.c", "long shared_value = 5;\n");
     let library = t.path("liblib.so");
     checked(bald_ld().args(["-shared", "-soname", "liblib.so"]).input_output(&lib, &library));

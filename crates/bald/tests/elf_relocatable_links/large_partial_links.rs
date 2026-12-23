@@ -8,7 +8,7 @@ use bald_test_support_drivers::{CheckedCommand, uncached};
 /// records of the second object's duplicate group.
 #[test]
 fn large_partial_links_are_the_same_with_one_worker_and_many() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let mut object = |name: &str, fill: u32| {
         let strings: String = (0..40)
             .map(|i| format!(".section .rodata.{name}{i}.str1.1,\"aMS\",@progbits,1\n.L{i}: .asciz \"{}\"\n", i % 7))

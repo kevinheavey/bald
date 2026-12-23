@@ -34,7 +34,7 @@ pub extern "C" fn entry() -> i32 {{ 0 }}
 #[test]
 fn brepro_msvc_determinism() {
     if !has("llvm-readobj") {
-        eprintln!("requires llvm-readobj");
+        eprintln!("skipping: requires llvm-readobj");
         return;
     }
     for target in [MSVC, "i686-pc-windows-msvc"] {
@@ -60,7 +60,7 @@ fn brepro_msvc_determinism() {
 #[test]
 fn pdb_sobjname() {
     if !has("llvm-pdbutil") {
-        eprintln!("requires llvm-pdbutil");
+        eprintln!("skipping: requires llvm-pdbutil");
         return;
     }
     let case = debug_fixture(MSVC);
@@ -79,7 +79,7 @@ fn pdb_sobjname() {
 #[test]
 fn pdb_alt_path() {
     if !has("llvm-readobj") {
-        eprintln!("requires llvm-readobj");
+        eprintln!("skipping: requires llvm-readobj");
         return;
     }
     let case = debug_fixture(MSVC);
@@ -109,7 +109,7 @@ fn main() { fn_in_backtrace(); }
 #[test]
 fn reproducible_build_2() {
     if !super::support::has_target(MSVC) {
-        eprintln!("requires {MSVC}");
+        eprintln!("skipping: requires {MSVC}");
         return;
     }
     let case = Case::new(MSVC);
@@ -157,7 +157,7 @@ fn reproducible_build_2() {
 #[test]
 fn reproducible_build() {
     if !super::support::has_target(MSVC) {
-        eprintln!("requires {MSVC}");
+        eprintln!("skipping: requires {MSVC}");
         return;
     }
     let case = Case::new(MSVC);

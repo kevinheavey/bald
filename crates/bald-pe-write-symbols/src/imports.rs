@@ -47,6 +47,7 @@ pub fn plan<'a>(
         defined,
         coff_weak: coff_weak_by_source,
         available: &available,
+        ends: Default::default(),
         needed: &mut needed,
         needed_seen: &mut needed_seen,
         thunk_symbols: &mut thunk_syms,

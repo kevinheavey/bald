@@ -4,7 +4,7 @@ use bald_reloc_scan::import_filter::ImportFilter;
 
 #[test]
 fn disabled_reset_duplicates_and_collisions() {
-    let mut filter = ImportFilter::off();
+    let mut filter = ImportFilter::default();
     assert!(filter.keys().is_none());
     filter.enable();
     let keys = filter.keys().unwrap();

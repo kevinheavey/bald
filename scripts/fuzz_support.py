@@ -317,5 +317,8 @@ def finish_mutations(cases, seen, work, *, linked=None):
     if seen:
         print(f"preserved at {work}")
         return 1
+    if linked == 0:
+        print("harness error: no mutated input linked, so only its rejection was tested")
+        return 2
     shutil.rmtree(work, ignore_errors=True)
     return 0

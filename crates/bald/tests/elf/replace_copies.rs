@@ -42,7 +42,7 @@ fn shared_program(t: &TestDir, count: usize) -> Vec<PathBuf> {
 /// uses: they and their users stay where they are.
 #[test]
 fn an_edit_of_one_of_many_objects_with_the_same_inline_functions_is_re_placed() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let inputs = shared_program(&t, 80);
     let edits = [
         (40, "long y = twice(x); return label(x + y) + twice((int)y) + label(y);"),
@@ -62,7 +62,7 @@ fn an_edit_of_one_of_many_objects_with_the_same_inline_functions_is_re_placed() 
 /// next object's take their place, and all the other objects stay.
 #[test]
 fn many_objects_inline_functions_outlive_the_copy_the_link_kept() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let inputs = shared_program(&t, 80);
     for i in 0..2 {
         compile_cxx(&t, &format!("f{i}.cc"), &unit(HEADER, i, "return label(x);"));
@@ -77,7 +77,7 @@ fn many_objects_inline_functions_outlive_the_copy_the_link_kept() {
 /// then changes nothing the program runs, and one of the first's does.
 #[test]
 fn an_edit_of_a_copy_that_stood_for_an_earlier_one_is_not_the_programs() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let copy = |add: i32| format!("extern long total;\ninline long shared(long x) {{ return x + total + {add}; }}\n");
     let main = main_of(2) + "long total = 5;\n";
     let inputs = [
@@ -106,7 +106,7 @@ fn an_edit_of_a_copy_that_stood_for_an_earlier_one_is_not_the_programs() {
 /// to the later one's.
 #[test]
 fn a_hidden_inline_function_an_earlier_object_comes_to_define_is_the_one_kept() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let copy = |add: i32| {
         format!("__attribute__((visibility(\"hidden\"))) inline long shared(long x) {{ return x + {add}; }}\n")
     };
@@ -130,7 +130,7 @@ fn a_hidden_inline_function_an_earlier_object_comes_to_define_is_the_one_kept() 
 /// the others.
 #[test]
 fn a_librarys_variable_another_object_still_reads_stays_copied() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let reads = "extern \"C\" char **environ;\n";
     let inputs = [
         compile_cxx(&t, "main.cc", &main_of(3)),
@@ -149,7 +149,7 @@ fn a_librarys_variable_another_object_still_reads_stays_copied() {
 /// With debug information, whose units each describe their own copies.
 #[test]
 fn a_debugger_finds_the_inline_functions_an_edit_moved() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let compile = |name: &str, source: &str| {
         let object = compile_cxx(&t, name, source);
         let mut command = Command::new("c++");
@@ -185,7 +185,7 @@ fn a_debugger_finds_the_inline_functions_an_edit_moved() {
 /// input's, not the edited object's own.
 #[test]
 fn a_collected_inline_function_an_edit_uses_is_the_first_inputs() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let copy = |add: i32| format!("inline long shared(long x) {{ return x * x + {add}; }}\n");
     let unused = format!("{}long unused(long x) {{ return shared(x); }}\n", copy(1));
     let inputs = [

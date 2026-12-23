@@ -16,7 +16,7 @@ fn section<'a>(headers: &'a str, name: &str) -> Vec<&'a str> {
 
 #[test]
 fn gnu_readonly_reservation_preserves_text_permissions() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("start.s", START);
     let script = t.path("reserve.ld");
     for (attr, flags, load) in [("(READONLY)", "A", " R E "), ("", "WA", " RWE ")] {
@@ -41,7 +41,7 @@ fn gnu_readonly_reservation_preserves_text_permissions() {
 
 #[test]
 fn lld_nonallocated_sections_keep_input_types() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("start.s", START);
     t.add_source(
         "typed.s",

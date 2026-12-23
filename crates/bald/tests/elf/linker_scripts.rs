@@ -256,7 +256,7 @@ fn linker_script_memory_regions_and_load_addresses() {
     assert_eq!(symbol_value(&exe, "_data_end"), Some(0x20000008));
 
     let Some(ld) = system_ld() else {
-        eprintln!("skipping the differential half: no system ld");
+        eprintln!("skipping: the differential half: no system ld");
         return;
     };
     let theirs = t.path("gnu.out");
@@ -2249,7 +2249,7 @@ fn linker_made_sections_go_where_script_patterns_claim_them() {
     // `.text`, the GOTs `.data`, the PLT relocations `.rela.dyn` and the
     // build-id note `.notes`. None keeps a header of its own, and the
     // library still binds and runs.
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let lib = t.obj(
         "lib.c",
         "extern int helper(int);\nextern int shared_value;\n\

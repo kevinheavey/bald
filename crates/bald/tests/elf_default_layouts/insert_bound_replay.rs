@@ -7,7 +7,7 @@ use std::process::Command;
 
 #[test]
 fn inserted_cursor_replays_each_following_default_assignment() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("bounds.s", ".globl _start\n_start: ret\n.data\n.balign 4096\n.globl dv\ndv: .quad 7\n.section .data1,\"aw\"\n.balign 8\n.quad 9\n.bss\n.balign 8\n.zero 8\n.section .lbss,\"aw\",@nobits\n.balign 8\n.zero 8\n.section .tag,\"a\"\n.byte 1\n");
     for anchor in [".data", ".data1", ".bss", ".lbss"] {
         for side in ["BEFORE", "AFTER"] {
@@ -34,7 +34,7 @@ fn inserted_cursor_replays_each_following_default_assignment() {
 
 #[test]
 fn plt_payload_in_same_name_insert_host_has_file_storage() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let library = t.object("lib.s", ".globl callee\ncallee: ret\n");
     let shared = t.path("lib.so");
     uncached(bald_bfd_executable()).arg("-shared").input_output(&library, &shared).checked_as("shared");

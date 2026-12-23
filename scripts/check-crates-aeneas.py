@@ -304,6 +304,10 @@ def bind_models(path, models):
 
     def define(match):
         name, signature = match[1], match[2].replace("Type _", "Type")
+        # Lean cannot infer an implicit type that the rest does not mention, such as an allocator.
+        for binder in re.findall(r"\{\w+ : Type\} ?", signature):
+            if len(re.findall(rf"\b{re.split(r'[{ ]', binder)[1]}\b", signature)) == 1:
+                signature = signature.replace(binder, "")
         if name not in models:
             raise ValueError(f"no model of {name} in {path.name}")
         body = "by intros; exact fail .undef" if models[name] == "fail" else models[name]

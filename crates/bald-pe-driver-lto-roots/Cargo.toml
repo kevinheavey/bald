@@ -14,6 +14,7 @@ bald-coff-directive-option.workspace = true
 bald-coff-types.workspace = true
 bald-pe-auto-export.workspace = true
 bald-pe-export-request.workspace = true
+bald-pe-names.workspace = true
 bald-pe-write-types.workspace = true
 anyhow.workspace = true
 bstr.workspace = true

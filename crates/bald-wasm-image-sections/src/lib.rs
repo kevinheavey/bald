@@ -336,10 +336,11 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
     if wrapper_ids.is_empty() {
         export_rows.sort_by_key(export_rank);
     } else {
+        let wrappers: HashSet<u32> = wrapper_ids.values().copied().collect();
         export_rows.sort_by_key(|row| {
             // These two are not wrapped, but stand where wasm-ld has their wrappers.
             let wrapped = row.1 == 0
-                && (wrapper_ids.values().any(|id| *id == row.2)
+                && (wrappers.contains(&row.2)
                     || matches!(row.0.as_str(), "__wasm_init_tls" | "__wasm_apply_data_relocs"));
             (wrapped, export_rank(row))
         });

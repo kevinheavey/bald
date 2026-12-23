@@ -1,12 +1,17 @@
 #![cfg(all(target_os = "linux", not(kani)))]
 #![forbid(unsafe_code)]
 
-use bald_validate_invocation::{Driver, Error, HashStyle, State, capture, capture_with};
+use bald_validate_invocation::{Driver, Error, Invocation, State, lookups};
 use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
+
+/// Look in the file system, as the recorder does.
+fn capture(cwd: &Path, argv: &[OsString]) -> Result<Invocation, Error> {
+    lookups(cwd, argv, |path| fs::read(path))
+}
 
 fn args(words: &[&str]) -> Vec<OsString> {
     words.iter().map(OsString::from).collect()
@@ -54,8 +59,6 @@ fn nested_response_paths_are_relative_to_the_cwd_and_spliced_in_order() {
         ]
     );
     assert_eq!(link.output, cwd.join("app name"));
-    assert_eq!(link.entry.as_deref(), Some("_start"));
-    assert!(link.gc_sections && link.stripped && link.no_incremental && link.build_id == Default::default());
     assert_eq!(link.inputs.len(), 4);
     assert!(!link.inputs[0].state.static_only);
     assert!(link.inputs[1..].iter().all(|i| i.state.static_only));
@@ -65,7 +68,7 @@ fn nested_response_paths_are_relative_to_the_cwd_and_spliced_in_order() {
 }
 
 #[test]
-fn every_input_scope_restores_all_three_positional_switches() {
+fn every_input_scope_restores_the_positional_switches() {
     let cwd = Path::new("/project");
     let switches = |bits| {
         [
@@ -95,8 +98,7 @@ fn every_input_scope_restores_all_three_positional_switches() {
                         "--end-group",
                         "-Llibs",
                     ]);
-                    let link =
-                        capture_with(cwd, &args(&words), |p| Ok(p.as_os_str().as_encoded_bytes().to_vec())).unwrap();
+                    let link = lookups(cwd, &args(&words), |p| Ok(p.as_os_str().as_encoded_bytes().to_vec())).unwrap();
                     assert_eq!(link.inputs.len(), 5);
                     let first = link.inputs[0].group;
                     assert!(first.is_some());
@@ -104,11 +106,7 @@ fn every_input_scope_restores_all_three_positional_switches() {
                     assert_eq!(link.inputs[3].group, None);
                     assert!(link.inputs[4].group.is_some() && link.inputs[4].group != first);
                     for (bits, i) in [a, b, c, b, a].into_iter().zip(&link.inputs) {
-                        let state = State {
-                            static_only: bits & 1 != 0,
-                            as_needed: bits & 2 != 0,
-                            whole_archive: bits & 4 != 0,
-                        };
+                        let state = State { static_only: bits & 1 != 0, whole_archive: bits & 4 != 0 };
                         assert_eq!(i.state, state);
                         assert_eq!(i.path, cwd.join(if state.static_only { "libs/libx.a" } else { "libs/libx.so" }));
                         assert!(i.missing.is_empty());
@@ -136,11 +134,11 @@ fn all_earlier_candidates_are_obligations_including_shared_before_static() {
     assert_eq!(archive.path, shared.path);
     assert_eq!(shared.missing, ["a/libx.so", "a/libx.a", "b/libx.so"].map(|p| cwd.join(p)));
     assert_eq!(archive.missing, [cwd.join("a/libx.a")]);
-    let incomplete = capture_with(cwd, &argv, |p| {
+    let incomplete = lookups(cwd, &argv, |p| {
         if p == shared.path { Ok(shared.bytes.to_vec()) } else { Err(io::Error::other("not recorded")) }
     });
     assert!(matches!(incomplete, Err(Error::Io(ref e)) if e.contains("a/libx.so")));
-    let replay = capture_with(cwd, &argv, |p| {
+    let replay = lookups(cwd, &argv, |p| {
         if p == shared.path {
             Ok(shared.bytes.to_vec())
         } else if shared.missing.iter().any(|m| m == p) {
@@ -182,7 +180,7 @@ fn driver_controls_sysroot_markers_and_relative_suffixes() {
             "-static",
             "-l:chosen",
         ]);
-        let link = capture_with(cwd, &argv, |_| Ok(vec![])).unwrap();
+        let link = lookups(cwd, &argv, |_| Ok(vec![])).unwrap();
         assert_eq!(link.driver, driver);
         let expected = if driver == Driver::Gnu {
             ["/sdkdir", "/sdk/usr/lib", "/sdk/lib", "/sdk/lib64", "/abs"]
@@ -195,35 +193,8 @@ fn driver_controls_sysroot_markers_and_relative_suffixes() {
         assert_eq!(link.inputs[1].path, Path::new(expected[0]).join("chosen"));
     }
     let root = args(&["ld.bfd", "-L=x", "--sysroot", "/", "entry.o"]);
-    let link = capture_with(cwd, &root, |_| Ok(vec![])).unwrap();
+    let link = lookups(cwd, &root, |_| Ok(vec![])).unwrap();
     assert_eq!(link.directories, [cwd.join("x")]);
-}
-
-#[test]
-fn output_options_are_global_and_do_not_leak_into_search_state() {
-    let argv = args(&[
-        "bald-elf",
-        "--flavor",
-        "ld.lld",
-        "--push-state",
-        "--gc-sections",
-        "--hash-style=gnu",
-        "--no-dynamic-linker",
-        "-pie",
-        "-z",
-        "pack-relative-relocs",
-        "--pop-state",
-        "--no-gc-sections",
-        "--entry=_start",
-        "--output=image",
-        "entry.o",
-    ]);
-    let link = capture_with(Path::new("/work"), &argv, |_| Ok(vec![])).unwrap();
-    assert_eq!(link.driver, Driver::Lld);
-    assert_eq!(link.output, Path::new("/work/image"));
-    assert_eq!(link.entry.as_deref(), Some("_start"));
-    assert!(link.pie && link.relr && !link.gc_sections && !link.shared);
-    assert_eq!(link.hash_style, Some(HashStyle::Gnu));
 }
 
 #[test]
@@ -236,7 +207,6 @@ fn no_best_effort_expansion_or_search_on_incomplete_inputs() {
         "ld.bfd --plugin=foo x.o",
         "ld.bfd -lto-O2 x.o",
         "ld.lld -library=foo x.o",
-        "ld.lld -T script x.o",
         "ld.bfd @-",
         "ld.bfd @@file",
         "ld.lld --pop-state x.o",
@@ -249,8 +219,9 @@ fn no_best_effort_expansion_or_search_on_incomplete_inputs() {
         "ld.bfd -l",
         "ld.bfd -l:",
         "ld.lld --entry=",
-        "ld.lld -shared -pie x.o",
-        "ld.lld -pie -shared x.o",
+        "ld.lld -o=x x.o",
+        "ld.lld --version-script foo --version-script=bar x.o",
+        "ld.lld --dynamic-list=x x.o",
         "ld.lld -nopie x.o",
         "ld.lld --nopie x.o",
         "ld.lld --no-build-id x.o",
@@ -260,25 +231,28 @@ fn no_best_effort_expansion_or_search_on_incomplete_inputs() {
         "ld.bfd --unknown x.o",
     ] {
         let argv = args(&raw.split_ascii_whitespace().collect::<Vec<_>>());
-        assert!(matches!(capture_with(cwd, &argv, |_| Ok(vec![])), Err(Error::Unsupported(_))), "{raw}");
+        assert!(matches!(lookups(cwd, &argv, |_| Ok(vec![])), Err(Error::Unsupported(_))), "{raw}");
     }
     for flag in ["-r", "--relocatable"] {
         let argv = args(&["ld.lld", "-L.", "-lx", flag]);
-        let cmd = capture_with(cwd, &argv, |path| {
+        let cmd = lookups(cwd, &argv, |path| {
             assert!(path.ends_with("libx.a"));
             Ok(b"\x7fELF".to_vec())
         })
         .unwrap();
-        assert!(cmd.relocatable && cmd.inputs[0].state.static_only);
+        assert!(cmd.inputs[0].state.static_only);
     }
     let argv = args(&["ld.bfd", "@input"]);
     for bad in ["@input", "a.o \"missing", "a.o\\", "'' x.o", "x.o\0 -s", "'\\escape'"] {
-        let result = capture_with(cwd, &argv, |_| Ok(bad.as_bytes().to_vec()));
+        let result = lookups(cwd, &argv, |_| Ok(bad.as_bytes().to_vec()));
         assert!(matches!(result, Err(Error::Unsupported(_))), "{bad:?}");
     }
-    let missing = |_: &Path| Err(io::ErrorKind::NotFound.into());
-    assert!(matches!(capture_with(cwd, &argv, missing), Err(Error::Io(_))));
-    assert!(matches!(capture_with(cwd, &args(&["ld.bfd", "-lx"]), |_| panic!()), Err(Error::Unsupported(_))));
+    let missing = |_: &Path| Err::<Vec<u8>, _>(io::ErrorKind::NotFound.into());
+    assert!(matches!(lookups(cwd, &argv, missing), Err(Error::Io(_))));
+    assert!(matches!(
+        lookups(cwd, &args(&["ld.bfd", "-lx"]), |_| -> io::Result<Vec<u8>> { panic!() }),
+        Err(Error::Unsupported(_))
+    ));
 }
 
 #[test]
@@ -317,86 +291,6 @@ fn thin_archive_members_are_snapshotted_relative_to_the_archive() {
 }
 
 #[test]
-fn inventory_only_switches_never_pass_the_strict_capture_path() {
-    let cwd = Path::new("/work");
-    for flag in ["--strip-debug", "-z text", "-z relro", "-z now", "-O1"] {
-        let argv = args(&format!("ld.bfd {flag} entry.o").split_ascii_whitespace().collect::<Vec<_>>());
-        let inventory = bald_validate_invocation::inventory_with(cwd, &argv, |_| Ok(vec![])).unwrap();
-        assert_eq!(inventory.unchecked, [flag]);
-        assert_eq!(inventory.inputs.len(), 1);
-        assert!(matches!(capture_with(cwd, &argv, |_| Ok(vec![])), Err(Error::Unsupported(_))));
-    }
-}
-
-#[test]
-fn shared_metadata_and_stack_policy_come_from_the_invocation() {
-    let cwd = Path::new("/work");
-    let script = b"V1 { global: foo; local: *; };";
-    for switches in [
-        "-soname libfoo.so --version-script v.map",
-        "--soname=libfoo.so --version-script=v.map",
-        "-h libfoo.so --version-script v.map",
-        "-soname=libfoo.so --version-script=v.map",
-    ] {
-        let command = format!("ld.lld -shared -z execstack {switches} -z noexecstack foo.o");
-        let argv = args(&command.split_ascii_whitespace().collect::<Vec<_>>());
-        let link =
-            capture_with(cwd, &argv, |p| Ok(if p.ends_with("v.map") { script.to_vec() } else { vec![] })).unwrap();
-        assert_eq!(link.soname.as_deref(), Some("libfoo.so"));
-        assert_eq!(link.version_script, Some((cwd.join("v.map"), Arc::from(script.as_slice()))));
-        assert_eq!(link.execstack, Some(false));
-    }
-    for raw in [
-        "ld.bfd --version-script=v.map foo.o",
-        "ld.lld -shared --version-script foo --version-script=bar foo.o",
-        "ld.bfd -shared --soname= foo.o",
-        "ld.lld -h libfoo.so foo.o",
-    ] {
-        let argv = args(&raw.split_ascii_whitespace().collect::<Vec<_>>());
-        assert!(matches!(capture_with(cwd, &argv, |_| Ok(vec![])), Err(Error::Unsupported(_))));
-    }
-}
-
-#[test]
-fn compiler_interpreter_and_unwind_requests_are_explicit() {
-    let args = args(&["ld.bfd", "-dynamic-linker", "/lib/ld-musl-x86_64.so.1", "--eh-frame-hdr", "-static", "entry.o"]);
-    let link = capture_with(Path::new("/work"), &args, |_| Ok(vec![])).unwrap();
-    assert_eq!(link.interpreter.as_deref(), Some("/lib/ld-musl-x86_64.so.1"));
-    assert!(link.eh_frame_hdr);
-}
-
-#[test]
-fn incremental_static_crt_accepts_relro_but_preserves_other_option_checks() {
-    let check = |flags: &str| {
-        let line = format!("ld.bfd -static --eh-frame-hdr -z relro {flags} crt.o");
-        let argv = args(&line.split_whitespace().collect::<Vec<_>>());
-        capture_with(Path::new("/work"), &argv, |_| Ok(vec![0]))
-    };
-    let cmd = check("--incremental").unwrap();
-    assert_eq!(cmd.unchecked, ["-z relro"]);
-    assert!(matches!(check(""), Err(Error::Unsupported(s)) if s.contains("explicit executable layout")));
-    for extra in ["--gc-sections", "-s", "--gc-sections -s"] {
-        assert!(check(&format!("--incremental {extra}")).unwrap().incremental_crt());
-    }
-    for other in ["-r", "-pie", "--no-eh-frame-hdr", "--strip-debug", "-z text", "-z now", "-O1"] {
-        assert!(matches!(check(&format!("--incremental {other}")), Err(Error::Unsupported(_))), "{other}");
-    }
-}
-
-#[test]
-fn static_rust_flags_retain_their_image_obligations() {
-    let cwd = Path::new("/test");
-    let mut raw = args(&["ld.lld", "--no-incremental", "-z", "relro", "-z", "now", "-O1", "entry.o"]);
-    let cmd = capture_with(cwd, &raw, |_| Ok(vec![0])).unwrap();
-    assert_eq!(cmd.unchecked, ["-z relro", "-z now", "-O1"]);
-    for other in ["-pie", "-shared", "-zlazy", "-O2"] {
-        raw.push(other.into());
-        assert!(matches!(capture_with(cwd, &raw, |_| Ok(vec![0])), Err(Error::Unsupported(_))), "{other}");
-        raw.pop();
-    }
-}
-
-#[test]
 fn gcc_plugin_requires_its_driver_protocol_and_matching_operands() {
     let cwd = Path::new("/cwd");
     let valid = [
@@ -415,14 +309,13 @@ fn gcc_plugin_requires_its_driver_protocol_and_matching_operands() {
         "-lc",
     ];
     let read = |path: &Path| Ok(path.as_os_str().as_encoded_bytes().to_vec());
-    let cmd = capture_with(cwd, &args(&valid), read).unwrap();
-    let mut pie = valid;
-    pie[7] = "-pie";
-    let executable = capture_with(cwd, &args(&pie), read).unwrap();
-    assert!(executable.pie && executable.gcc_plugin.is_some());
-    let toolchain = cmd.gcc_plugin.unwrap();
-    assert_eq!(toolchain.plugin.1.as_ref(), b"/gcc/liblto_plugin.so");
-    assert_eq!(toolchain.wrapper.1.as_ref(), b"/gcc/lto-wrapper");
+    let mut seen = Vec::new();
+    let cmd = lookups(cwd, &args(&valid), |path| {
+        seen.push(path.to_owned());
+        read(path)
+    })
+    .unwrap();
+    assert_eq!(seen[..2], ["/gcc/liblto_plugin.so", "/gcc/lto-wrapper"].map(Path::new));
     assert_eq!(cmd.inputs.len(), 3);
     for (i, bad) in [
         (0, "ld.lld"),
@@ -432,13 +325,13 @@ fn gcc_plugin_requires_its_driver_protocol_and_matching_operands() {
         (5, "-plugin-opt=-pass-through=/sdk/other.a"),
         (6, "-plugin-opt=-pass-through=-lmissing"),
         (6, "-plugin-opt=save-temps"),
-        (7, "-shared"),
+        (7, "--chroot=/root"),
     ] {
         let mut words = valid;
         words[i] = bad;
-        assert!(matches!(capture_with(cwd, &args(&words), read), Err(Error::Unsupported(_))), "{bad}");
+        assert!(matches!(lookups(cwd, &args(&words), read), Err(Error::Unsupported(_))), "{bad}");
     }
-    let missing = capture_with(cwd, &args(&valid), |path| {
+    let missing = lookups(cwd, &args(&valid), |path| {
         if path.ends_with("lto-wrapper") {
             return Err(io::ErrorKind::NotFound.into());
         }
@@ -448,109 +341,8 @@ fn gcc_plugin_requires_its_driver_protocol_and_matching_operands() {
 }
 
 #[test]
-fn incremental_crt_requires_an_explicit_static_driver_profile() {
-    let capture = |argv: &[OsString]| capture_with(Path::new("/test"), argv, |_| Ok(vec![0])).unwrap();
-    let mut raw = args(&["ld.bfd", "-static", "--eh-frame-hdr", "--stats", "main.o"]);
-    let implicit = capture(&raw);
-    assert!(!implicit.incremental_crt() && !implicit.no_incremental);
-    raw.push("--no-incremental".into());
-    raw.push("--incremental".into());
-    let incremental = capture(&raw);
-    assert!(incremental.incremental_crt() && !incremental.no_incremental);
-    for other in ["--no-incremental", "-pie", "-shared", "-r", "--no-eh-frame-hdr", "-q"] {
-        raw.push(other.into());
-        assert!(!capture(&raw).incremental_crt(), "{other}");
-        raw.pop();
-    }
-    raw[0] = "ld.lld".into();
-    assert!(!capture(&raw).incremental_crt());
-    raw[0] = "ld.bfd".into();
-    raw.extend(args(&["-Bdynamic", "another.o"]));
-    assert!(!capture(&raw).incremental_crt());
-}
-
-#[test]
-fn exact_allocator_export_arguments_are_inventory_only() {
-    let cwd = Path::new("/test");
-    let exports = ["--export-dynamic-symbol=free", "--export-dynamic-symbol=malloc_usable_size"];
-    let mut raw = args(&["ld.bfd", "--no-incremental", "main.o"]);
-    raw.extend(args(&exports));
-    let inventory = |argv: &[_]| bald_validate_invocation::inventory_with(cwd, argv, |_| Ok(vec![0]));
-    let link = inventory(&raw).unwrap();
-    assert_eq!(link.unchecked, exports);
-    assert!(!link.checkable_options());
-    assert!(matches!(capture_with(cwd, &raw, |_| Ok(vec![0])), Err(Error::Unsupported(_))));
-    for suffix in ["=", "=*", "-list=exports.txt", "=free,calloc"] {
-        raw.push(format!("--export-dynamic-symbol{suffix}").into());
-        assert!(matches!(inventory(&raw), Err(Error::Unsupported(_))));
-        raw.pop();
-    }
-}
-
-#[test]
-fn mode_selection_uses_driver_and_argument_order() {
-    for (argv, pie, shared) in [
-        ("ld.bfd -shared -pie", true, false),
-        ("ld.bfd -pie -shared", false, true),
-        ("ld.bfd -shared -no-pie", false, false),
-        ("ld.bfd -pie -shared -no-pie", false, false),
-        ("ld.lld -pie -shared -no-pie", false, true),
-        ("ld.lld -no-pie -shared", false, true),
-        ("ld.bfd -pie --nopie", false, false),
-        ("ld.bfd -shared -nopie --build-id --no-build-id", false, false),
-    ] {
-        let args: Vec<OsString> = argv.split_ascii_whitespace().chain(["x.o"]).map(Into::into).collect();
-        let cmd = capture_with(Path::new("/work"), &args, |_| Ok(vec![1])).unwrap();
-        assert_eq!((cmd.pie, cmd.shared), (pie, shared), "{argv}");
-        assert_eq!(cmd.build_id, bald_validate_build_id::BuildId::default());
-    }
-}
-
-#[test]
-fn export_dynamic_follows_response_order_and_requires_a_hosted_executable() {
-    let cwd = Path::new("/test");
-    let read = |path: &Path| match path.to_str().unwrap() {
-        "/test/rsp" => Ok(b"--export-dynamic --no-export-dynamic -E".to_vec()),
-        "/test/lib.so" => Ok(b"\x7fELF____________\x03\0".to_vec()),
-        _ => Ok(vec![0]),
-    };
-    let mut raw = args(&["ld.lld", "--no-incremental", "main.o", "@rsp"]);
-    assert!(matches!(capture_with(cwd, &raw, read), Err(Error::Unsupported(_))));
-    raw.extend(args(&["-pie", "--dynamic-linker=/lib/ld.so", "lib.so"]));
-    let cmd = capture_with(cwd, &raw, read).unwrap();
-    assert!(cmd.export_dynamic());
-    assert_eq!(cmd.unchecked, ["--export-dynamic", "--no-export-dynamic", "-E"]);
-    raw.extend(args(&["--no-export-dynamic", "--export-dynamic-symbol=callback"]));
-    assert!(!capture_with(cwd, &raw, read).unwrap().export_dynamic());
-    raw.push("--export-dynamic".into());
-    assert!(capture_with(cwd, &raw, read).unwrap().export_dynamic());
-    raw.push("--export-dynamic=foo".into());
-    assert!(matches!(capture_with(cwd, &raw, read), Err(Error::Unsupported(_))));
-}
-
-#[test]
-fn lld_pie_export_script_requires_a_hosted_exporting_link() {
-    let cwd = Path::new("/test");
-    let read = |path: &Path| match path.to_str().unwrap() {
-        "/test/list" => Ok(b"{ global: prefix_*; local: *; };".to_vec()),
-        "/test/lib.so" => Ok(b"\x7fELF____________\x03\0".to_vec()),
-        _ => Ok(vec![0]),
-    };
-    let mut raw = args(&[
-        "ld.lld",
-        "--no-incremental",
-        "-pie",
-        "--dynamic-linker=/ld.so",
-        "main.o",
-        "lib.so",
-        "--version-script=list",
-        "--undefined-version",
-    ]);
-    assert!(matches!(capture_with(cwd, &raw, read), Err(Error::Unsupported(_))));
-    raw.push("-export-dynamic".into());
-    let cmd = capture_with(cwd, &raw, read).unwrap();
-    assert!(cmd.export_dynamic());
-    assert_eq!(cmd.version_script.unwrap().0, cwd.join("list"));
-    raw.push("--no-export-dynamic".into());
-    assert!(matches!(capture_with(cwd, &raw, read), Err(Error::Unsupported(_))));
+fn a_file_named_like_an_option_is_an_input() {
+    let words = args(&["ld.lld", "-rpath", "x", "--rpath", "y", "--rpath=z", "e", "undefined", "-o", "app"]);
+    let cmd = lookups(Path::new("/work"), &words, |path| Ok(path.as_os_str().as_encoded_bytes().to_vec())).unwrap();
+    assert_eq!(cmd.inputs.iter().map(|i| &*i.path).collect::<Vec<_>>(), ["/work/e", "/work/undefined"].map(Path::new));
 }

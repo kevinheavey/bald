@@ -18,7 +18,7 @@ fn tags(t: &TestDir, args: &[&str]) -> Vec<String> {
 
 #[test]
 fn legacy_dtags_follow_gnu_ld() {
-    let Some(mut plain) = TestDir::x86_64_quiet() else { return };
+    let Some(mut plain) = TestDir::x86_64() else { return };
     plain.add_source("l.s", ".globl f\nf: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     assert_eq!(tags(&plain, &["-z", "origin"]), ["(FLAGS_1) Flags: ORIGIN"]);
     assert_eq!(tags(&plain, &["-z", "now"]), ["(BIND_NOW)", "(FLAGS_1) Flags: NOW"]);

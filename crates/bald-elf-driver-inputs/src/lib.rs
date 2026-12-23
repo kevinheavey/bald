@@ -2,6 +2,7 @@ pub mod donors;
 pub mod rejected;
 use anyhow::{Context, Result};
 use bald_args_common::{Input, InputKind};
+use bald_dso_first_definition::FirstDefinitions;
 use bald_dynamic::DsoRefKind;
 use bald_input as input;
 use bald_input_load::InputContext;
@@ -158,7 +159,9 @@ pub fn check_shlib_undefined_with_action<'link>(
         .filter(|dso| interpreter_soname == Some(dso.soname.as_slice()))
         .filter(|dso| !kept.iter().any(|kept| std::ptr::eq(*kept, *dso)));
     // LLD takes a definition from any library on the line, checked or not.
-    let providers: Vec<_> = if lld { dsos.iter().collect() } else { kept.iter().copied().chain(interpreter).collect() };
+    let providers = if lld { dsos.iter().collect() } else { kept.iter().copied().chain(interpreter).collect() };
+    let provided = FirstDefinitions::new(par, providers, kept.iter().map(|dso| dso.strong_undefs.len()).sum());
+    let sonames: rustc_hash::FxHashSet<_> = dsos.iter().map(|dso| dso.soname.as_slice()).collect();
     // Built only for an unresolved DSO use. The last: is a name's first library reference weak?
     let original_weak = bald_par::Once::<rustc_hash::FxHashSet<&[u8]>>::new();
     let original_definitions = bald_par::Once::<rustc_hash::FxHashSet<&[u8]>>::new();
@@ -187,7 +190,7 @@ pub fn check_shlib_undefined_with_action<'link>(
                     && resolution
                         .lookup_idx(name)
                         .is_some_and(|id| resolution.file_globals.iter().any(|globals| globals.contains(&id))))
-        }) || providers.iter().any(|d| d.defs.contains_key(name))
+        }) || provided.has_key(name)
             || (!lld
                 && !ir_definitions.is_empty()
                 && resolution.lookup(name).is_none_or(|g| g.strong_reference().is_none())
@@ -218,15 +221,14 @@ pub fn check_shlib_undefined_with_action<'link>(
     };
     let defined = |name: &[u8]| resolution.lookup(name).is_some_and(|g| regular(&g.def));
     let versioned = |name: &[u8], version: &[u8]| -> Option<Vec<u8>> {
-        let default = |dso: &&&bald_dynamic::SharedObject| match name.windows(2).any(|pair| pair == b"@@") {
+        let default = |dso: &bald_dynamic::SharedObject| match name.windows(2).any(|pair| pair == b"@@") {
             true => (dso.definition(name)).is_some_and(|symbol| symbol.version == Some(version)),
             false => dso.defs.version_of(name).matches(version),
         };
-        if providers.iter().any(|dso| default(&dso)) {
-            return None;
-        }
         let key = [name, b"@", version].concat();
-        let found = providers.iter().any(|dso| dso.defs.contains_key(&key[..]))
+        let found = provided.is_indexed() && provided.has_key(&key)
+            || provided.libraries().any(default)
+            || provided.has_key(&key)
             || defined(&key)
             || defined(&[name, b"@@", version].concat());
         (!found).then_some(key)
@@ -237,7 +239,7 @@ pub fn check_shlib_undefined_with_action<'link>(
         // LLD 23 reads a version only from a library on the line named as
         // `.gnu.version_r` names it, and checks nothing else: the reference
         // may bind to any `name` at run time.
-        Some(version) if lld && !dsos.iter().any(|dso| dso.soname == version.file) => None,
+        Some(version) if lld && !sonames.contains(version.file) => None,
         Some(version) => versioned(name, version.name).map(std::borrow::Cow::from),
         None => {
             let real = name.strip_prefix(b"__real_").filter(|real| lld && wraps(real));
@@ -411,10 +413,8 @@ fn dependent_library_kind(
         InputKind::Lib(name)
     } else if searches(&exact) {
         InputKind::Lib(exact)
-    } else if exists(&name) {
-        InputKind::File(name.into())
-    } else if name.contains('/') {
-        // Not a library name; fail as the missing file it names.
+    } else if exists(&name) || name.contains('/') {
+        // A path is not a library name; fail as the missing file it names.
         InputKind::File(name.into())
     } else {
         InputKind::Lib(name)

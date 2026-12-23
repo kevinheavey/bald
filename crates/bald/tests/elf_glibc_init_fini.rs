@@ -55,7 +55,7 @@ fn tst_array1() {
 
 #[test]
 fn tst_array1_static() {
-    skip_unless!(glibc_static_available(), "skipping tst-array1-static: static glibc development files unavailable");
+    skip_unless!(glibc_static_available(), "skipping: tst-array1-static: static glibc development files unavailable");
     let t = TestDir::new();
     let main = compile(&t, "main.o", &[]);
     let exe = link(&t, "tst-array1-static", &[&main], &["-static", "-no-pie"]);
@@ -102,7 +102,7 @@ fn tst_array5() {
 
 #[test]
 fn tst_array5_static() {
-    skip_unless!(glibc_static_available(), "skipping tst-array5-static: static glibc development files unavailable");
+    skip_unless!(glibc_static_available(), "skipping: tst-array5-static: static glibc development files unavailable");
     let t = TestDir::new();
     let main = compile(&t, "main.o", &["check_argv"]);
     let exe = link(&t, "tst-array5-static", &[&main], &["-static", "-no-pie"]);

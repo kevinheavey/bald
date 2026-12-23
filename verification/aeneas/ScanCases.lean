@@ -36,10 +36,11 @@ instance : Calls Unit where
   function6 := fun _ _ _ _ => fail .panic
   function7 := fun _ _ _ => fail .panic
   function8 := fun d _ => ok d
-  function9 := fun _ _ => ok ()
-  function10 := fun _ _ _ _ _ => fail .panic
-  function11 := fun _ => fail .panic
-  function12 := fun _ _ _ _ _ _ => fail .panic
+  function9 := fun _ _ _ d => ok d
+  function10 := fun _ _ => ok ()
+  function11 := fun _ _ _ _ _ => fail .panic
+  function12 := fun _ => fail .panic
+  function13 := fun _ _ _ _ _ _ => fail .panic
 
 /-- An empty value of a field that no case reads. -/
 macro "nothing" : tactic => `(tactic| first
@@ -81,6 +82,9 @@ def file : bald_reloc_scan_loop.FileCx := by
   case obj => exact object
   all_goals nothing
 
+/-- The same file with one loaded section -/
+def loaded : bald_reloc_scan_loop.FileCx := { file with obj := { object with sections := Slice.from [⟨0#u32,1#u32,6#u64,0#u64,0#u64,0#u64,0#u32,0#u32,0#u64,0#u64⟩] (by simp; scalar_tac) } }
+
 def demands : bald_reloc_scan_loop.demands.Demands := by constructor <;> nothing
 def options : bald_reloc_scan.X86ScanOptions := by constructor <;> nothing
 def linker : X86 := ⟨(),options,Array.repeat 256#usize 0#u8⟩
@@ -100,6 +104,22 @@ def row (offset : Std.U64) (code : Nat) (addend : Std.I64) : bald_elf_abi.Rela :
 def ScanCall := scan [0x48#u8,0x8d#u8,0x3d#u8,0#u8,0#u8,0#u8,0#u8,0xe8#u8,0#u8,0#u8,0#u8,0#u8] [row 3#u64 20 (-4)#i64,row 8#u64 4 (-4)#i64]
 /-- `lea x@tlsdesc(%rip),%rax` -/
 def ScanDescriptor := scan [0x48#u8,0x8d#u8,0x05#u8,0#u8,0#u8,0#u8,0#u8] [row 3#u64 34 (-4)#i64]
+
+/-- Hooks for the loop that note each absolute word and scan every other type. -/
+def hooks (code : Slice Std.U8) : bald_reloc_scan_loop.Rows X86 Std.U32 where
+  coremarkerCopyInst := core.marker.CopyU32
+  classify := fun _ _ r _ => do let t ← bald_elf_abi.Rela.rtype r; ok (.Ok (some t))
+  absolute := fun _ t _ => ok (t = 1#u32)
+  resolves := fun _ _ t => ok (t ≠ 1#u32)
+  scan := fun x _ s out => do
+    let (r,out) ← X86.site x 9#u8 s ⟨code,true,false⟩ out
+    ok (r,x,out)
+
+/-- The absolute words that the loop finds behind an access and its call -/
+def ScanAfter := match (bald_reloc_scan_loop.scan_rows (hooks (bytes [0x48#u8,0x8d#u8,0x3d#u8,0#u8,0#u8,0#u8,0#u8,0xe8#u8,0#u8,0#u8,0#u8,0#u8]))
+    linker loaded 0#usize (.Full (Slice.from [row 3#u64 20 (-4)#i64,row 8#u64 4 (-4)#i64,row 0#u64 1 0#i64] (by simp; scalar_tac))) true demands).match with
+  | .ok (.Ok _,_,d) => some (d.absolute.val.map fun s : bald_input_types.SectionRelocationId => UScalar.val (ty := .U32) s.relocation)
+  | _ => none
 
 def found (r : Result Bool) : Option Bool := match r.match with | .ok b => some b | _ => none
 

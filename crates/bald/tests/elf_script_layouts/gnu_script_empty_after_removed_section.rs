@@ -6,7 +6,7 @@ use bald_test_support_base::elf_tools::readelf_stdout;
 
 #[test]
 fn a_stripped_section_after_a_removed_one_keeps_its_address() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "a.s",
         ".globl _start\n.text\n_start: mov $60,%eax\n xor %edi,%edi\n syscall\n\

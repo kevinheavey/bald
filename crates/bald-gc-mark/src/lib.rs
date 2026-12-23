@@ -7,7 +7,7 @@ use bald_gc_start_stop::exports::{dynamic_list_roots, dynamic_reference_roots, e
 use bald_gc_state::{FramePolicy, GroupRing, Live, definition_section, group_ring, sweep_pre};
 use bald_gc_unwind::{ArmedFdeGroup, ArmedFdes, Fde, append_link_order_edges, arm_fdes};
 use bald_input_storage::LinkStorage;
-use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, SectionId, SymbolId};
+use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, ObjectFile, SectionId, SymbolId};
 use bald_parallel_write::prefetch_read;
 use bald_resolve_types::{Definition, GcParents, Resolution};
 use rayon::prelude::*;
@@ -174,41 +174,11 @@ where
         if discarded[section.file().index()].as_ref().is_some_and(|mask| mask[section.section().index()]) {
             continue;
         }
-        let object = &files[section.file().index()];
-        let header = &object.sections[section.section().index()];
-        if !relocatable && header.sh_flags & bald_elf_types::SHF_EXCLUDE != 0
-            || lld
-                && !object.sec_class[section.section().index()].alloc()
-                && !bald_section_class::lld_non_alloc_root(object.section_name(header), header)
-        {
-            continue;
-        }
-        let mut partial_header;
-        let header = if relocatable && header.sh_flags & bald_elf_types::SHF_EXCLUDE != 0 {
-            partial_header = *header;
-            partial_header.sh_flags &= !bald_elf_types::SHF_EXCLUDE;
-            &partial_header
-        } else {
-            header
-        };
-        // Constructor arrays are intrinsic roots of partial links, even
-        // when a GNU script replaces the default KEEP statements.
-        let partial_array = relocatable
-            && matches!(
-                header.sh_type,
-                bald_elf_types::SHT_INIT_ARRAY | bald_elf_types::SHT_FINI_ARRAY | bald_elf_types::SHT_PREINIT_ARRAY
-            );
-        let name = object.section_name(header);
-        if relocatable
-            && !lld
-            && header.sh_flags & bald_section_class::SHF_GNU_RETAIN == 0
-            && [b".ctors".as_slice(), b".dtors"]
-                .iter()
-                .any(|prefix| name == *prefix || name.starts_with(prefix) && name.get(prefix.len()) == Some(&b'.'))
-        {
-            continue;
-        }
-        if !partial_array && !bald_section_class::keeps_pin(name, header, lld, replacing) {
+        let object = files[section.file().index()];
+        let index = section.section().index();
+        let (name, header) = (object.section_name_at(index), &object.sections[index]);
+        let alloc = object.sec_class[index].alloc();
+        if !bald_section_class::pin_is_root(name, header, alloc, lld, replacing, relocatable) {
             continue;
         }
         if bald_section_class::unlinked_patchable_entries(name, header) {
@@ -233,7 +203,7 @@ where
 
 #[cold]
 #[inline(never)]
-fn warn_unlinked_patchable_entries(object: &FileRef<'_>) {
+fn warn_unlinked_patchable_entries(object: &ObjectFile<'_>) {
     eprintln!(
         "bald: warning: {}: __patchable_function_entries has no SHF_LINK_ORDER link to its \
          functions, so --gc-sections keeps all of it (rebuild with a newer compiler)",
@@ -562,6 +532,7 @@ pub fn gc_finish<'link>(par: &bald_par::Par, early: GcEarly<'link>, inputs: GcIn
     }
     if let Some(group) = start_stop_edges.filter(|group| !group.fdes.is_empty()) {
         fdes.groups.push(group);
+        fdes.start_stop = true;
         changed = true;
     }
     for section in late_roots {

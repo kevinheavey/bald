@@ -34,6 +34,7 @@ fn unwind(image: &Path) -> (Vec<(String, u32)>, u64) {
 #[test]
 fn patched_unwind_tables_advertise_their_size() {
     if !have_tools() {
+        eprintln!("skipping: needs clang and llvm-objdump, llvm-nm and llvm-dwarfdump");
         return;
     }
     let shrink = [
@@ -98,6 +99,7 @@ fn patched_unwind_tables_advertise_their_size() {
 #[test]
 fn functions_without_unwind_info_inherit_none_from_the_slot_before() {
     if !have_tools() {
+        eprintln!("skipping: needs clang and llvm-objdump, llvm-nm and llvm-dwarfdump");
         return;
     }
     let function = |name: &str, body: &str, framed: bool| {

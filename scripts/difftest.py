@@ -25,6 +25,8 @@ import subprocess
 import sys
 import tempfile
 
+from script_support import nothing_checked
+
 # Compare links without incremental layout slack.
 os.environ["BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL"] = "0"
 
@@ -770,7 +772,7 @@ def one_iteration(seed, bald):
         return ("ok", outs["bald"])
 
 
-def elf_host():
+def require_elf_host():
     """Can this host actually run the comparison? Both sides must exist.
 
     Without this the script ran anywhere and reported 0/50 MATCHED on macOS,
@@ -789,24 +791,15 @@ def elf_host():
     open(src, "w").write("int main(void){ return 0; }\n")
     r = subprocess.run(["g++", "-c", src, "-o", f"{d}/p.o"], capture_output=True)
     if r.returncode != 0:
-        print("skipping: no working g++")
-        print("skipping: this is a loud skip, not a pass: no links were compared")
-        return False
+        nothing_checked("no working g++")
     if open(f"{d}/p.o", "rb").read(4) != b"\x7fELF":
-        print(f"skipping: g++ does not emit ELF on this host ({sys.platform})")
-        print("skipping: this is a loud skip, not a pass: no links were compared")
-        return False
+        nothing_checked(f"g++ does not emit ELF on this host ({sys.platform})")
     r = subprocess.run(["g++", "-o", f"{d}/p", f"{d}/p.o"] + REF_PICKER,
                        capture_output=True)
     if r.returncode != 0:
-        print(f"skipping: the reference linker ({' '.join(REF_PICKER)}) cannot link here")
-        print("skipping: this is a loud skip, not a pass: no links were compared")
-        return False
+        nothing_checked(f"the reference linker ({' '.join(REF_PICKER)}) cannot link here")
     if not (shutil.which("readelf") or shutil.which("llvm-readelf")):
-        print("skipping: no readelf/llvm-readelf for semantic metadata checks")
-        print("skipping: this is a loud skip, not a pass: no links were compared")
-        return False
-    return True
+        nothing_checked("no readelf/llvm-readelf for semantic metadata checks")
 
 
 def main():
@@ -823,8 +816,7 @@ def main():
         rstage = tempfile.mkdtemp(prefix="difftest-ref")
         os.symlink(args[args.index("--ref") + 1], f"{rstage}/ld")
         REF_PICKER = [f"-B{rstage}"]
-    if not elf_host():
-        return 0
+    require_elf_host()
     # Stage the GNU-compatible driver for g++ -fuse-ld=bfd.
     stage = tempfile.mkdtemp(prefix="difftest-ld")
     os.symlink(bald, f"{stage}/ld.bfd")

@@ -110,7 +110,7 @@ fn pr_19368_arm_irelative_sorted_after_glob_dat() {
 /// Checks x86-64 and i386 links succeed with exactly one RELATIVE relocation.
 #[test]
 fn pr_19539_script_hidden_symbol_in_pie_relative_reloc() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let script = t.write("pr19539.t", "HIDDEN (foo = .);\n\nSECTIONS\n{\n  . = SIZEOF_HEADERS;\n}\n");
     let source = "\t.text\n\t.global _start\n_start:\n\t.dc.a 0\n\t.section .prefix,\"a\",%progbits\n\t.dc.a foo\n";
     for (flag, emulation, relative) in
@@ -198,7 +198,7 @@ fn pr_19531_pe_gc_sections_keeps_runtime_pseudo_relocs() {
 /// Checks the i386 link is refused with an ordinary diagnostic.
 #[test]
 fn pr_19572_i386_text_segment_beyond_32_bits_rejected() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = asm32(&t, "x.s", ".globl _start\n_start:\n mov $_start,%eax\n mov _start,%eax\n");
     let out = ld(&["-Ttext-segment", "0xffffffff80000000", "-m", "elf_i386"], &[&object], &t.path("x"));
     rejected(&out);
@@ -253,7 +253,7 @@ fn pr_19601_i386_got32x_after_got32_same_got_entry() {
 /// Checks `.dynsym` has both `foo@VERS.1` and `foo@@VERS.2` as functions.
 #[test]
 fn pr_19698_script_defined_old_symbol_version_kept() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(&t, "pr19698.s", "\t.text\n\t.globl\tfoo\n\t.type\tfoo, %function\nfoo:\n\t.byte 0\n");
     let script = "\"foo@VERS.1\" = foo;\n\nVERSION {\nVERS.2 {\n  global:\n    foo;\n};\n\nVERS.1 {\n};\n}\n";
     t.write("pr19698.t", script);
@@ -339,7 +339,7 @@ fn pr_19886_as_needed_dependency_of_unneeded_library_dropped() {
     let (system_libc, system_ldso) = ("/lib/x86_64-linux-gnu/libc.so.6", "/lib64/ld-linux-x86-64.so.2");
     skip_unless!(
         Path::new(system_libc).exists() && Path::new(system_ldso).exists(),
-        "skipping the libc.so.6 variant: no {system_libc} or {system_ldso}"
+        "skipping: the libc.so.6 variant: no {system_libc} or {system_ldso}"
     );
     let g = gcc_with(&t, &fpic, "g.c", "#include <stdlib.h>\nvoid g(void *p) { free(p); }\n");
     let libg = t.path("libg.so");
@@ -419,7 +419,7 @@ fn pr_19962_arm_aarch64_nocopyreloc_makes_no_copy_reloc() {
 /// valid assignment through `INCLUDE` defines its symbol.
 #[test]
 fn pr_20026_included_script_parsed_like_direct_script() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(&t, "x.s", "");
     t.write("s.ld", "SECTIONS {\n    a*b = 0;\n    =1  = 0;\n}\n");
     t.write("t.ld", "INCLUDE \"s.ld\"\n");

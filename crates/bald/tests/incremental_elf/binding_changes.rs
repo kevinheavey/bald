@@ -6,7 +6,7 @@ use bald_test_support_elf::elf_harness::driver;
 use std::path::PathBuf;
 
 fn check(old: &str, new: &str, script: Option<&str>, expected: i32) {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let flags = ["-O1", "-ffunction-sections", "-fasynchronous-unwind-tables"];
     let main = t.obj("main.c", "int g(void); int main(void){return g();}", &flags);
     let edit = t.obj("edit.c", old, &flags);
@@ -66,7 +66,7 @@ fn new_weak_eh_frame_header_reference() {
 
 #[test]
 fn new_archive_reference_observes_command_order() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let flags = ["-O1", "-ffunction-sections", "-fasynchronous-unwind-tables"];
     let main = t.obj("main.c", "int g(void); int main(void){return g();}", &flags);
     let edit = t.obj("edit.c", "int g(void){return 1;}", &flags);

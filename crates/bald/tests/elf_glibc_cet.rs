@@ -256,7 +256,7 @@ legacy_deps! {
 
 fn shadow_stack_status(cet: Cet, static_link: bool) {
     if static_link && !glibc_static_available() {
-        eprintln!("skipping static CET status: static glibc development files unavailable");
+        eprintln!("skipping: static CET status: static glibc development files unavailable");
         return;
     }
     let mut t = TestDir::new();
@@ -418,7 +418,7 @@ int init_result(void) {
 
 fn legacy_transfer(entry: Entry, static_link: bool, masked: bool) {
     if static_link && !glibc_static_available() {
-        eprintln!("skipping static shadow-stack compatibility: static glibc development files unavailable");
+        eprintln!("skipping: static shadow-stack compatibility: static glibc development files unavailable");
         return;
     }
     let mut t = TestDir::new();
@@ -470,7 +470,7 @@ legacy_transfer_cases! {
 
 fn call_unmarked_dso(cet: Cet, tunable: &str, static_link: bool) {
     if static_link && !glibc_static_available() {
-        eprintln!("skipping static CET compatibility: static glibc development files unavailable");
+        eprintln!("skipping: static CET compatibility: static glibc development files unavailable");
         return;
     }
     let mut t = TestDir::new();
@@ -627,7 +627,7 @@ int main(void) {
 
 fn shadow_stack_signal(entry: Entry, static_link: bool) {
     if static_link && !glibc_static_available() {
-        eprintln!("skipping static shadow-stack signal checks: static glibc development files unavailable");
+        eprintln!("skipping: static shadow-stack signal checks: static glibc development files unavailable");
         return;
     }
     let mut t = TestDir::new();

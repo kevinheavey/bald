@@ -15,7 +15,7 @@ import sys
 
 
 def validator(name):
-    return name == "bald-validate" or name.startswith("bald-validate-")
+    return name.startswith("bald-validate-")
 
 
 def check(metadata):

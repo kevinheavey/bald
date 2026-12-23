@@ -8,7 +8,7 @@ use bald_test_support_dynamic::driver::with_bald_in_dir;
 /// to the array.
 #[test]
 fn a_copy_slot_holds_the_largest_object_at_its_address() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write(
         "d.s",
         "\t.data\n\t.globl arr, first\n\t.type arr,@object\n\t.type first,@object\n\

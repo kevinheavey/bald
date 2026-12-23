@@ -7,16 +7,15 @@
 # -fuse-ld=lld, so the stage must answer to BOTH `ld` and `ld.lld`. The
 # .bald-cache files beside the outputs prove bald really ran.
 #
-# Needs the x86-64 Linux musl corpus; without it this SKIPS LOUDLY rather than
-# failing (so macOS runs of the other checks survive).
+# Needs the x86-64 Linux musl corpus; without it this exits 77, as the other
+# stages of test-all.sh that can check nothing here do.
 set -e
 cd "$(dirname "$0")/.."
 BENCH=${BENCH:-/home/user/reference/bench}
 M=${MUSL:-/usr/lib/x86_64-linux-musl}
 if [ ! -f "$M/crt1.o" ] || [ ! -f "$BENCH/musl/main.o" ] || [ ! -f "$M/libc.a" ]; then
-    echo "selfhost: SKIPPED — the musl reference objects are not on this machine."
-    echo "selfhost: this is a loud skip, not a pass: bald did NOT link bald."
-    exit 0
+    echo "skipping: selfhost: the musl reference objects are not on this machine, so bald did not link bald"
+    exit 77
 fi
 STAGE=$(mktemp -d)
 ln -s "$PWD/target/release/bald" "$STAGE/ld"

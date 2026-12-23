@@ -1,10 +1,18 @@
 //! The symbols around a reference: an object's symbols sorted by address
 //! once, for reports that look up thousands of places in it.
-use bald_elf_types::{STT_FILE, STT_FUNC, STT_NOTYPE, STT_SECTION};
+use bald_elf_types::{EM_AARCH64, EM_ARM, EM_RISCV, STT_FILE, STT_FUNC, STT_NOTYPE, STT_SECTION};
 use bald_input_types::ObjectFile;
 
 /// A symbol's section, first byte and index, in that order.
 type Start = (usize, u64, usize);
+
+/// Whether an untyped symbol only marks where code (`$x.0`) or data (`$d`)
+/// starts. Clang lists these after the function at the same address.
+fn mapping(machine: u16, name: &[u8]) -> bool {
+    matches!(machine, EM_AARCH64 | EM_ARM | EM_RISCV)
+        && matches!(name, [b'$', b'x' | b'd' | b'a' | b't'] | [b'$', b'x' | b'd' | b'a' | b't', b'.', ..])
+        || machine == EM_RISCV && name.starts_with(b"$x")
+}
 
 pub(crate) struct Symbols {
     /// The first STT_FILE symbol.
@@ -29,7 +37,8 @@ impl Symbols {
             if sym.st_size != 0 && !matches!(kind, STT_SECTION | STT_FILE) {
                 found.sized.push((start, sym.st_value.saturating_add(sym.st_size), 0));
             }
-            if matches!(kind, STT_FUNC | STT_NOTYPE) && !object.sym_name(sym).is_empty() {
+            let name = object.sym_name(sym);
+            if !name.is_empty() && (kind == STT_FUNC || kind == STT_NOTYPE && !mapping(object.e_machine, name)) {
                 found.functions.push(start);
             }
         }

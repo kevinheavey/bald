@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay native checks for X01–X21 and the x86-64 field validator in a Git archive of HEAD.
+"""Replay native checks for X01–X21 in a Git archive of HEAD.
 
 Use --check to lint the working tree, or pass bald-... package names to run
 a subset. The publication check requires x86-64 Linux, GNU as and a temporary
@@ -42,7 +42,6 @@ class Case:
 
 CLOSURE = "assert_eq!(bits(&live), expected);"
 
-FIELD = "assert!(matches!(test(&actual, &rows), Err(Error::Contradiction(_))));"
 
 CASES = (
     Case("bald-output-dyn-relocs", "emitted_sites_and_short_sections", "tests/relr.rs", (
@@ -114,14 +113,6 @@ CASES = (
         Fault("for (fi, writes) in scalar_writes {", "for (fi, writes) in scalar_writes.into_iter().skip(1) {",
               "incremental and fresh images differ", "src/transitions.rs"),
     )),
-    Case("bald-validate-got", "adjacent_fields_and_copied_bytes_are_all_checked", "tests/fields.rs", (
-        Fault("if observed != Some(address) {",
-              "if observed.is_none() {", FIELD, "src/fields.rs"),
-        Fault("unchanged(original, actual, run)?;", "unchanged(original, actual, run.end..run.end)?;",
-              FIELD, "src/fields.rs"),
-        Fault("unchanged(original, actual, cursor..original.len())?;", "unchanged(original, actual, cursor..cursor)?;",
-              FIELD, "src/fields.rs"),
-    )),
 )
 
 
@@ -131,7 +122,7 @@ DELETED = {"X03", "X06", "X07", "X08", "X09", "X12", "X14", "X15", "X16", "X18",
 MIGRATED = {"X01", "X02", "X04", "X05", "X10", "X11", "X13", "X17", "X20", "X21"}
 OUTLIVED = {
     "bald-output-dyn-relocs", "bald-layout-settle", "bald-pauth-relr",
-    "bald-validate-got", "bald-dynamic", "bald-elf-incr-endbr", "bald-relr-collect", "bald-elf-replace-relr",
+    "bald-dynamic", "bald-elf-incr-endbr", "bald-relr-collect", "bald-elf-replace-relr",
     "bald-veneer-islands", "bald-gc-closure", "bald-output-patch",
     "bald-pdb-msf", "bald-elf-replace-imports-kept",
 }
@@ -163,7 +154,7 @@ def validate(root, cases=CASES):
     packages = original_packages(root) | OUTLIVED
     catalog = {case.package for case in CASES}
     if packages != catalog:
-        raise ValueError(f"Native packages differ from X01–X21 and the field validator: {sorted(packages ^ catalog)}")
+        raise ValueError(f"Native packages differ from X01–X21: {sorted(packages ^ catalog)}")
     for case in cases:
         package = case.package
         witness = (root / case.witness if case.witness.endswith(".py")

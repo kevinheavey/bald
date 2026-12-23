@@ -8,7 +8,7 @@ fn run_case(name: &str, config: &str) {
     let image = t.exe(name, "file_io.rs", &[config], &[]);
     if let Some(out) = t.execute(&image, &[]) {
         if matches!(config, "text_seek" | "seeko") && out.status.code() == Some(77) {
-            eprintln!("skipping {name}: not enough disk space for the upstream file offsets");
+            eprintln!("skipping: {name}: not enough disk space for the upstream file offsets");
             return;
         }
         assert!(out.status.success(), "{name}: {out:?}");

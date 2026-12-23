@@ -18,7 +18,7 @@ fn b03_section(file: &Path, name: &str) -> (u64, u64, u64) {
 /// runs its constructors and sees consistent array sizes.
 #[test]
 fn pr_878_pie_provides_init_array_bounds() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let source = r#"#include <stdio.h>
 typedef void (*fn)(void);
 #define H __attribute__((visibility("hidden")))
@@ -58,7 +58,7 @@ int main(void) {
 /// `bar_d`.
 #[test]
 fn pr_882_version_script_hides_executable_symbols() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let lib_src = "#include <stdio.h>\nint bar_d = -1;\nvoid bar(void) { printf(\"DSO: bar_d: %d\\n\", bar_d); }\n\
                    void foo(void) { bar(); }\n";
     let main_src = "#include <stdio.h>\nint bar_d = 0;\nextern void foo(void);\n\
@@ -84,7 +84,7 @@ fn pr_882_version_script_hides_executable_symbols() {
 /// Checks that `.rodata` and the following `.bss` keep their `AT()` LMAs.
 #[test]
 fn pr_948_at_lma_kept_for_section_without_input() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let source = ".text\n.globl _start\n_start: ret\n.data\n.long 1234\n.bss\n.long 0\n";
     let object = asm64(&t, "a.s", source);
     t.write(
@@ -111,7 +111,7 @@ fn pr_948_at_lma_kept_for_section_without_input() {
 /// Checks the PIE runs and has no text relocations or NONE relocations.
 #[test]
 fn pr_975_pie_nocombreloc_has_no_textrel() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let source = "#include <stdio.h>\nconst int bar = 20;\nvoid foo(void) { printf(\"hello: %d\\n\", bar); }\n\
                   int main(void) { foo(); return 0; }\n";
     let object = gcc_pic(&t, "y.c", source);
@@ -131,7 +131,7 @@ fn pr_975_pie_nocombreloc_has_no_textrel() {
 /// Checks that 200 objects link with a 16-descriptor limit.
 #[test]
 fn pr_996_many_objects_link_under_low_fd_limit() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let start = asm64(&t, "start.s", ".globl _start\n_start: ret\n");
     let data = asm64(&t, "d.s", ".data\n.long 1\n");
     let mut inputs = vec![start.to_str().unwrap().to_owned()];
@@ -200,7 +200,7 @@ fn pr_1042_ppc32_script_pt_dynamic_starts_with_dynamic() {
 /// no `PT_INTERP`, with and without `-static`.
 #[test]
 fn pr_1066_export_dynamic_without_shared_inputs() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let source = ".globl _start\n.type _start,@function\n_start: ret\n\
                   .globl exported\n.type exported,@function\nexported: ret\n.data\n.globl var\nvar: .long 1\n";
     let object = asm64(&t, "a.s", source);
@@ -288,7 +288,7 @@ fn pr_1157_shared_with_bstatic_uses_archive() {
 /// diagnostic, on both i386 and x86-64.
 #[test]
 fn pr_1208_hidden_undefined_defined_only_in_dso_is_refused() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let cases =
         [("elf_i386", "--32", "x: leal foo@GOTOFF(%ebx), %eax\n"), ("elf_x86_64", "--64", "x: leaq foo(%rip), %rax\n")];
     for (emulation, flag, code) in cases {
@@ -333,7 +333,7 @@ fn pr_1301_undefined_option_naming_tls_symbol() {
 /// Checks both input orders link cleanly and `func` calls the global `foo`.
 #[test]
 fn pr_1396_nocrossrefs_ignores_local_symbol_after_relocatable_link() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let flags = ["-O0", "-fno-pie", "-fplt"];
     let cross1 = gcc_with(&t, &flags, "cross1.c", "extern int foo();\nint func() { return foo(); }\n");
     let cross2 = gcc_with(&t, &flags, "cross2.c", "int foo() { return 1; }\n");
@@ -376,7 +376,7 @@ fn pr_1396_nocrossrefs_ignores_local_symbol_after_relocatable_link() {
 /// dynamic relocation against `foo@VER_1`.
 #[test]
 fn pr_1540_versioned_reference_and_plain_reference_to_dso_symbol() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let version_script = t.write("vers3.ver", "VER_0 {\n  global: foo;\n  local: old*; new*;\n};\nVER_1 {\n} VER_0;\n");
     let vers1 = " .data\n .symver my_foo, foo@VER_1\n .dc.a my_foo\n";
     let vers2 = " .data\n .dc.a foo\n";
@@ -402,7 +402,7 @@ fn pr_1540_versioned_reference_and_plain_reference_to_dso_symbol() {
 /// Checks the link fails with an ordinary "undefined section" diagnostic.
 #[test]
 fn pr_2112_addr_of_memory_region_is_a_clean_error() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = asm64(&t, "a.s", ".text\n.globl _start\n_start: ret\n.data\n.quad SYM\n");
     t.write(
         "t.ld",

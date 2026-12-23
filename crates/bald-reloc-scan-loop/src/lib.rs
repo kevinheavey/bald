@@ -20,7 +20,6 @@ use bald_reloc_scan::{
 };
 use demands::Demands;
 use std::ops::Range;
-const R_PPC64_GOT_PCREL34: u32 = 133;
 /// What a target does with a reference to an STT_GNU_IFUNC symbol.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Ifunc {
@@ -503,14 +502,14 @@ pub fn scan_sections<A: RelocScan>(
             continue;
         }
         let relas = cx.obj.relas_for(shndx)?;
-        let mut section = arch.section(cx, shndx, relas)?;
+        let section = &mut arch.section(cx, shndx, relas)?;
         let words = out.absolute.len();
         // Most links have no IFUNC: they get a copy of the loop without the
         // check, and the copy with it stays out of their way.
         if cx.has_ifuncs {
-            scan_relocations_with_ifuncs(arch, cx, shndx, relas, alloc, &mut section, out)?;
+            scan_rows_with_ifuncs(&mut Scanner::<A, true> { arch, section }, cx, shndx, *relas, alloc, out)?;
         } else {
-            scan_relocations::<A, false>(arch, cx, shndx, relas, alloc, &mut section, out)?;
+            scan_rows(&mut Scanner::<A, false> { arch, section }, cx, shndx, *relas, alloc, out)?;
         }
         // An empty section has no copy, whose bounds check would refuse its words.
         let copied = cx.obj.sections[shndx].sh_size != 0 || out.absolute.len() == words;
@@ -520,124 +519,148 @@ pub fn scan_sections<A: RelocScan>(
 }
 
 #[inline(never)]
-fn scan_relocations_with_ifuncs<'a, A: RelocScan>(
-    arch: &mut A,
-    cx: &'a FileCx<'a>,
+fn scan_rows_with_ifuncs<T: Rows>(
+    target: &mut T,
+    cx: &FileCx<'_>,
     shndx: usize,
-    relas: &'a Relocations<'a>,
+    relas: Relocations<'_>,
     alloc: bool,
-    section: &mut A::Section<'a>,
     out: &mut Demands,
 ) -> Result<()> {
-    scan_relocations::<A, true>(arch, cx, shndx, relas, alloc, section, out)
+    scan_rows(target, cx, shndx, relas, alloc, out)
 }
 
-/// One section's relocations. `IFUNCS`: the link has an IFUNC.
+/// What the loop asks about one section: [`RelocScan`] with the section's
+/// state bound. Without its lifetime Aeneas can translate the loop.
+trait Rows {
+    type Class: Copy;
+    fn classify(&self, cx: &FileCx<'_>, rela: &Rela, alloc: bool) -> Result<Option<Self::Class>>;
+    fn absolute(&self, class: Self::Class, alloc: bool) -> bool;
+    fn resolves(&self, cx: &FileCx<'_>, class: Self::Class) -> bool;
+    fn scan(&mut self, class: Self::Class, site: &Site<'_>, out: &mut Demands) -> Result<usize>;
+}
+/// `IFUNCS`: the link has an IFUNC.
+struct Scanner<'x, 'a, A: RelocScan, const IFUNCS: bool> {
+    arch: &'x mut A,
+    section: &'x mut A::Section<'a>,
+}
+impl<A: RelocScan, const IFUNCS: bool> Rows for Scanner<'_, '_, A, IFUNCS> {
+    type Class = A::Class;
+    #[inline(always)]
+    fn classify(&self, cx: &FileCx<'_>, rela: &Rela, alloc: bool) -> Result<Option<A::Class>> {
+        self.arch.classify::<IFUNCS>(cx, rela, alloc)
+    }
+    #[inline(always)]
+    fn absolute(&self, class: A::Class, alloc: bool) -> bool {
+        (!A::DEBUG || alloc) && self.arch.absolute(class)
+    }
+    #[inline(always)]
+    fn resolves(&self, cx: &FileCx<'_>, class: A::Class) -> bool {
+        self.arch.resolves(cx, class)
+    }
+    #[inline(always)]
+    fn scan(&mut self, class: A::Class, site: &Site<'_>, out: &mut Demands) -> Result<usize> {
+        if IFUNCS {
+            scan_ifunc(self.arch, class, site, out)?;
+        }
+        self.arch.scan(class, site, self.section, out)
+    }
+}
+
+/// Visit each relocation in order, but not the ones that `scan` consumed.
 #[inline(always)]
-fn scan_relocations<'a, A: RelocScan, const IFUNCS: bool>(
-    arch: &mut A,
-    cx: &'a FileCx<'a>,
+fn scan_rows<T: Rows>(
+    target: &mut T,
+    cx: &FileCx<'_>,
     shndx: usize,
-    relas: &'a Relocations<'a>,
+    relas: Relocations<'_>,
     alloc: bool,
-    section: &mut A::Section<'a>,
     out: &mut Demands,
 ) -> Result<()> {
-    let (mut decoded, mut index) = (std::mem::MaybeUninit::uninit(), 0);
     // Allocated input sections' symbol indices were checked as they were read.
     let loose = cx.obj.sections[shndx].sh_flags & SHF_ALLOC == 0;
+    let mut index = 0;
     while index < relas.len() {
-        let rela = relas.at_with_scratch(index, &mut decoded);
-        if loose && rela.sym() as usize >= cx.obj.symbols.len() {
-            anyhow::bail!("{}: relocation references bad symbol index {}", cx.obj.name, rela.sym());
-        }
-        let Some(class) = arch.classify::<IFUNCS>(cx, rela, alloc)? else {
-            index += 1;
-            continue;
-        };
-        if (!A::DEBUG || alloc) && arch.absolute(class) {
-            out.absolute.push(SectionRelocationId::from_usize_unchecked(shndx, index));
-        }
-        if !arch.resolves(cx, class) {
-            index += 1;
-            continue;
-        }
-        let site = Site { cx, shndx, relas, index, rela, alloc };
-        if IFUNCS
-            && arch.collect_ifunc(class)
-            && !((matches!(
-                cx.obj.e_machine,
-                bald_elf_types::EM_386 | bald_elf_types::EM_X86_64 | bald_elf_types::EM_ARM | bald_elf_types::EM_RISCV
-            ) || cx.obj.e_machine == bald_elf_types::EM_PPC64
-                && cx.obj.e_flags & 3 == 2
-                && site.flags() & bald_reloc_scan::GF_RELAXABLE == 0)
-                && arch.absolute(class)
-                && site.gidx().is_some_and(|id| {
-                    cx.global_flags[id.index()] & (bald_reloc_scan::GF_IFUNC | GF_INTERPOSABLE)
-                        == (bald_reloc_scan::GF_IFUNC | GF_INTERPOSABLE)
-                }))
-        {
-            match A::IFUNC {
-                Ifunc::Collect | Ifunc::CollectAllocated => {
-                    if (A::IFUNC == Ifunc::Collect || alloc)
-                        && let Some(t) = ifunc_target(cx.obj, cx.global_flags, site.gidx(), site.target())
-                        && !(alloc
-                            && !cx.common.lld
-                            && cx.common.pic
-                            && arch.absolute(class)
-                            && direct_ifunc_word(site)?)
+        index += scan_row(target, cx, (shndx, relas, index), (alloc, loose), out)?;
+    }
+    Ok(())
+}
+
+/// Scan one relocation. Returns how many are done, with those it consumed.
+#[inline(always)]
+fn scan_row<T: Rows>(
+    target: &mut T,
+    cx: &FileCx<'_>,
+    (shndx, relas, index): (usize, Relocations<'_>, usize),
+    (alloc, loose): (bool, bool),
+    out: &mut Demands,
+) -> Result<usize> {
+    let mut decoded = std::mem::MaybeUninit::uninit();
+    let rela = relas.at_with_scratch(index, &mut decoded);
+    if loose && rela.sym() as usize >= cx.obj.symbols.len() {
+        anyhow::bail!("{}: relocation references bad symbol index {}", cx.obj.name, rela.sym());
+    }
+    let Some(class) = target.classify(cx, rela, alloc)? else {
+        return Ok(1);
+    };
+    if target.absolute(class, alloc) {
+        out.absolute.push(SectionRelocationId::from_usize_unchecked(shndx, index));
+    }
+    if !target.resolves(cx, class) {
+        return Ok(1);
+    }
+    let consumed = target.scan(class, &Site { cx, shndx, relas: &relas, index, rela, alloc }, out)?;
+    if consumed == 0 {
+        return Ok(1);
+    }
+    note_consumed(cx, shndx, &relas.slice(index + 1..).slice(..consumed), out);
+    Ok(1 + consumed)
+}
+
+/// What a reference to an IFUNC needs, before the target's own hook.
+#[inline(always)]
+fn scan_ifunc<A: RelocScan>(arch: &A, class: A::Class, site: &Site<'_>, out: &mut Demands) -> Result<()> {
+    use bald_elf_types::{EM_386, EM_ARM, EM_PPC64, EM_RISCV, EM_X86_64};
+    let &Site { cx, shndx, rela, alloc, .. } = site;
+    let (machine, abi) = (cx.obj.e_machine, cx.obj.e_flags & 3);
+    if arch.collect_ifunc(class)
+        && !((matches!(machine, EM_386 | EM_X86_64 | EM_ARM | EM_RISCV)
+            || machine == EM_PPC64 && abi == 2 && site.flags() & bald_reloc_scan::GF_RELAXABLE == 0)
+            && arch.absolute(class)
+            && site.gidx().is_some_and(|id| {
+                cx.global_flags[id.index()] & (bald_reloc_scan::GF_IFUNC | GF_INTERPOSABLE)
+                    == (bald_reloc_scan::GF_IFUNC | GF_INTERPOSABLE)
+            }))
+    {
+        match A::IFUNC {
+            Ifunc::Collect | Ifunc::CollectAllocated => {
+                if (A::IFUNC == Ifunc::Collect || alloc)
+                    && let Some(t) = ifunc_target(cx.obj, cx.global_flags, site.gidx(), site.target())
+                    && !(alloc && !cx.common.lld && cx.common.pic && arch.absolute(class) && direct_ifunc_word(*site)?)
+                {
+                    out.ifunc_targets.push(t);
+                    if alloc
+                        && (bald_reloc_ifunc_address::Reference {
+                            machine,
+                            abi,
+                            kind: rela.rtype(),
+                            lld: cx.common.lld,
+                            pic: cx.common.pic,
+                            absolute: arch.absolute(class),
+                            writable: cx.obj.sections[shndx].sh_flags & bald_elf_types::SHF_WRITE != 0,
+                        })
+                        .needs_stub()
                     {
-                        out.ifunc_targets.push(t);
-                        if alloc
-                            && (bald_reloc_scan::canonical_ifunc_address(cx.obj.e_machine, rela.rtype())
-                                && match cx.obj.e_machine {
-                                    bald_elf_types::EM_ARM => cx.common.lld,
-                                    bald_elf_types::EM_PPC64 => {
-                                        cx.common.lld && cx.obj.e_flags & 3 == 2
-                                            || cx.obj.e_flags & 3 != 2 && !cx.common.pic && !arch.absolute(class)
-                                    }
-                                    _ => true,
-                                }
-                                // LLD's ELFv2 PC-relative GOT loads publish
-                                // the stub, including the matching data word.
-                                || cx.common.lld && cx.obj.e_machine == bald_elf_types::EM_PPC64
-                                    && cx.obj.e_flags & 3 == 2 && rela.rtype() == R_PPC64_GOT_PCREL34
-                                // ELFv1 TOC references and words share one descriptor.
-                                || cx.obj.e_machine == bald_elf_types::EM_PPC64 && cx.obj.e_flags & 3 != 2
-                                    && matches!(rela.rtype(), 47..=50 | 63 | 64)
-                                // GNU's fixed x86-64 executable publishes an
-                                // actually called IFUNC at its canonical PLT.
-                                || !cx.common.lld
-                                    && !cx.common.pic
-                                    && cx.obj.e_machine == bald_elf_types::EM_X86_64
-                                    && rela.rtype() == bald_elf_types::R_X86_64_PLT32)
-                            // GNU can resolve writable full-width words in place.
-                            // Read-only or narrow addresses need a canonical stub.
-                            && (cx.common.lld
-                                || cx.common.pic
-                                || cx.obj.e_machine != bald_elf_types::EM_X86_64
-                                || rela.rtype() != bald_elf_types::R_X86_64_64
-                                || cx.obj.sections[shndx].sh_flags & bald_elf_types::SHF_WRITE == 0)
-                            && (cx.common.lld
-                                || cx.obj.e_machine != bald_elf_types::EM_RISCV
-                                || bald_reloc_ifunc_address::gnu_riscv_canonical(cx.common.pic, rela.rtype()))
-                        {
-                            out.canonical_ifuncs.get_or_insert_with(Default::default).push(t);
-                        }
-                    }
-                }
-                Ifunc::Refuse(arch_name) => {
-                    if ifunc_target(cx.obj, cx.global_flags, site.gidx(), site.target()).is_some() {
-                        return Err(bald_reloc_scan::refuse_ifunc(cx.obj, site.target().sym, arch_name));
+                        out.canonical_ifuncs.get_or_insert_with(Default::default).push(t);
                     }
                 }
             }
+            Ifunc::Refuse(arch_name) => {
+                if ifunc_target(cx.obj, cx.global_flags, site.gidx(), site.target()).is_some() {
+                    return Err(bald_reloc_scan::refuse_ifunc(cx.obj, site.target().sym, arch_name));
+                }
+            }
         }
-        let consumed = arch.scan(class, &site, section, out)?;
-        if consumed != 0 {
-            note_consumed(cx, shndx, &relas.slice(index + 1..).slice(..consumed), out);
-        }
-        index += 1 + consumed;
     }
     Ok(())
 }

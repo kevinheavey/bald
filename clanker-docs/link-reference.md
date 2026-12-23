@@ -235,7 +235,7 @@ Part of 90 [is proved](aeneas.md#command-lines-of-an-ordinary-elf-link), for the
 89 [is proved](aeneas.md#headers-of-an-ordinary-elf-file) from facts about the layout.
 Of 79, [object_file_reads](../verification/aeneas/ParseReads.lean) proves `ReadsTables` for Bald's parser:
 everything in `Reads` except the relocations.
-For 86, the scan of one relocation [is proved](aeneas.md#small-crates-from-one-catalog).
+For 86, the scan of one section's relocations [is proved](aeneas.md#small-crates-from-one-catalog).
 
 Most claims have a `sound` half and a `complete` half, which says that the stage succeeds if
 the reference links the command. 83 and 84 share the function `arrange`, so they share `complete`.
@@ -309,10 +309,13 @@ functions of Bald have a theorem, for any input:
 
 | Function | Theorem | What it says |
 | --- | --- | --- |
-| `is_pinned`, `keeps_pin` | [keeps_pinned](../verification/aeneas/SectionPins.lean) | As GNU ld with its own script, Bald keeps a section for its flags, its type or its name. That covers the names that the reference keeps |
+| `is_pinned`, `pin_is_root` | [noted, root_exact](../verification/aeneas/SectionPins.lean) | As GNU ld with its own script, Bald keeps a section for its flags, its type or its name. That covers the names that the reference keeps |
 | `symbol_edge` | [edge_exact](../verification/aeneas/SymbolEdge.lean) | A relocation gives an edge to its symbol if that is global, else to the section that defines it |
 | `definition_section` | [definition_exact](../verification/aeneas/SymbolEdge.lean) | A global symbol leads to the section that its definition names, in the file of the definition |
 | `scan_rows` | [rows_exact](../verification/aeneas/ScanRows.lean) | The scan of a relocation table notes the edge of each relocation, and no other |
+| `start_section` | [start_exact](../verification/aeneas/ScanRows.lean) | The scan notes a pin and whether GC can collect the section, from what `section_facts` says about its name |
+| `first_from`, `scan_fde` | [first_exact, fde_exact](../verification/aeneas/ScanFrames.lean) | Each `.eh_frame` record gets the relocations inside it. For an FDE the scan notes its function, its other symbols and those of its CIE |
+| `Personalities` | [add_exact, range_exact](../verification/aeneas/CieSymbols.lean) | An FDE finds exactly the symbols of its CIE |
 | `rank_and_renumber_inner` | [renumber_exact](../verification/aeneas/DenseRank.lean) | Each symbol that an edge uses has its own slot in the table of targets |
 | `group_ring` | [ring_exact](../verification/aeneas/GroupRing.lean) | The ring leads from each member of a COMDAT group to all others, if no section is in two groups |
 | `link_order_group` | [group_exact](../verification/aeneas/OwnedSections.lean) | Each section with `SHF_LINK_ORDER` hangs off the one that it describes |
@@ -322,9 +325,10 @@ functions of Bald have a theorem, for any input:
 
 [The drain itself](aeneas.md#parallel-code) reaches the closure of these edges in any interleaving. Still missing:
 
-* `scan_section`, which decides what to scan. Its part for `.eh_frame` is also needed by stage 88.
-* `prepare_gc`, which calls `definition_section` for each global symbol that an edge uses, and makes
-  roots of the kept sections. It is one parallel closure over several tables.
+* `scan_records` as a whole, `merge_edges` and `terminator_edges`. They translate. The rest of `scan_section`
+  only fetches the data.
+* `prepare_gc`, which calls `definition_section` for each global symbol that an edge uses, and calls
+  `pin_is_root` for each pinned section. It is one parallel closure over several tables.
 * `StartStop`, for references to `__start_x`.
 * That `gc_early`, `gc_drain` and `gc_finish` run these parts in this order.
 
@@ -334,8 +338,8 @@ functions of Bald have a theorem, for any input:
   no name that the driver binds later leads to a section, which it tests with `versions_bind_no_sections`,
   and `gc_finish` visits the marked sections again if an alias from a script changes an edge.
 
-Aeneas rejects the first three, and the version that [stream 75](lean-linker-roadmap.md) prepares does too.
-They need rewrites in Bald: loops that carry an index and not a borrowed item, and small functions in place
+Aeneas rejects `prepare_gc` and `StartStop`, and the version that [stream 75](lean-linker-roadmap.md) prepares does too.
+They need rewrites in Bald like the one of `scan_section`: loops that carry an index and not a borrowed item, and small functions in place
 of closures and of iterators that hold closures.
 
 ### Reading relocation tables
@@ -372,6 +376,8 @@ These functions of Bald have a theorem, with both settings of overflow checks:
 | Function | Theorem | What it says |
 | --- | --- | --- |
 | `x86_64::run`, the loop over the relocations of a section | [section_planned](../verification/aeneas/ApplySection.lean) | It writes the fields that the reference plans for the section. These are `run` and `holds` of `Relocated` |
+| `Cache::resolve`, the address of a merged symbol | [resolve_exact](../verification/aeneas/MergeLookup.lean) | It looks the offset up in the fragment map of the symbol's own section, whatever it remembers from earlier lookups |
+| `PreparedFragments::map_offset` | [offset_placed](../verification/aeneas/MergePlaces.lean) | An offset inside a fragment goes to the same offset inside the copy, for any table and any bucket index |
 | `code_fill_for` | [decodes](../verification/aeneas/CodeFill.lean) | GNU ld's padding for x86-64 is whole no-ops, for a gap of any length |
 | `validate_jobs` | [jobs_apart](../verification/aeneas/ContentRanges.lean) | The copy jobs that it accepts go up in the file, do not overlap and end inside it. By `one_job`, no byte has two jobs |
 | `validate_spans` | [jobs_placed](../verification/aeneas/ContentRanges.lean) | Each job that it accepts lies in the output section of its span |
@@ -380,17 +386,25 @@ The last two assume that `start + len` of a job fits in a `usize`, which the onl
 They cover the planned jobs. Without a plan for ordered writing, `run_fresh` makes its own jobs from the placements. It checks
 that each lies in its output section, but not that they do not overlap.
 
-The first theorem covers fields with a plain value and offsets from the thread pointer (codes 18 and 23). For code that is rewritten, such
-as a GOT load that becomes a `lea`, [the loop's theorem](aeneas.md#small-crates-from-one-catalog) compares with
-the system reference instead, and the step to the fields of `LinkLayout` is missing. Also missing:
+The first theorem covers every relocation type that the claim needs. The claim's reference reads objects only in its
+`.reference` and `.runtime` modes, and [site_codes](../verification/LinkReferencePartSites.lean) proves that both reject every type that
+goes through the GOT and all TLS code that a linker rewrites. What is left are plain values and offsets from the
+thread pointer (codes 18 and 23). The symbol can be an ordinary one, a merged one, or a weak one that no input defines. The loop
+passes over `R_X86_64_NONE`. For rewritten code, such as a GOT load that becomes a `lea`,
+[the loop's theorem](aeneas.md#small-crates-from-one-catalog) compares with the system reference.
+
+What is missing:
 
 * The writer around the loop. `JobWriter::run` in `bald-output-content` copies a section into a shared buffer
   through raw pointers, which Aeneas cannot translate. So `Touches`, `Relocated.copied` and `Relocated.stored` are assumptions about it,
   which [stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists.
 * The tables that the loop reads. For a static executable, `Section::new` takes
   [those of the section's own file](../verification/aeneas/ApplyImage.lean) (`new_settled`), and an ordinary symbol gets its address from
-  them (`static_known`). That they hold what the earlier stages decided, and what `Lookups` returns for merged and
-  discarded symbols, is an assumption.
+  them (`static_known`). That they hold what the earlier stages decided is an assumption. A merged symbol gets the address of
+  the copy of its fragment, by [resolve_exact](../verification/aeneas/MergeLookup.lean): the caches in
+  `bald-output-apply-merge` never change an answer. This is not yet joined to the loop's theorem, which takes what `Lookups` returns
+  as an assumption: `MergeState` holds its cache by `&mut`, which Aeneas cannot translate. Also assumed are the slow path for a
+  merged global symbol (`global_section_value`) and what discarded symbols get.
 * `complete`: that the loop reports an error only if a field is out of reach.
 
 Two parts of the crate do not matter for the claim, since they are only for debug sections: the shares of one huge

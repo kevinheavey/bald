@@ -549,6 +549,26 @@ pub fn binding<T: Copy>(placed: Option<(T, BindingStrength)>, kept: impl FnOnce(
     }
 }
 
+/// The value of `r`, a function's address in debug section `name`: of `len`
+/// bytes in its object, it was placed at `at`, filling `span`, which debug
+/// ranges of the whole function cover as a full link's do. A length that
+/// follows the address in `bytes`, the section's, is set.
+pub fn covered(
+    bytes: &mut [u8],
+    name: &str,
+    r: &bald_wasm_object::object::Reloc,
+    (len, (at, span)): (usize, (u64, u64)),
+) -> u64 {
+    let field = r.offset + r.width();
+    if bald_wasm_incr_fingerprint::debug_lengths(name)
+        && r.addend == 0
+        && let Some(length) = bald_wasm_incr_fingerprint::debug_length(bytes, field, len, span)
+    {
+        bytes[field..field + 4].copy_from_slice(&length);
+    }
+    at.wrapping_add_signed(bald_wasm_incr_fingerprint::debug_offset(r.addend, len, span))
+}
+
 /// The fields of a pulled input's debug information, which the image holds
 /// as `record` says the link wrote it, that name a chunk the patch places
 /// anew (`want`): where in the file each goes, and its bytes. `contents` is
@@ -559,7 +579,7 @@ pub fn pulled_debug(
     record: &bald_wasm_replace_state::Object,
     want: &(Vec<bool>, Vec<bool>),
     contents: impl Fn(&str) -> Option<usize>,
-    body: impl Fn(usize) -> Option<u64>,
+    body: impl Fn(usize) -> Option<(u64, u64)>,
     mut value: impl FnMut(&bald_wasm_object::object::Reloc) -> Option<u64>,
 ) -> Result<Vec<(u64, Vec<u8>)>, String> {
     let debug = |name: &str| name.starts_with(".debug_") && name != ".debug_str";
@@ -581,13 +601,21 @@ pub fn pulled_debug(
             if !new {
                 continue;
             }
-            let field = match r.kind {
-                8 => code.and_then(&body).map(|at| at.wrapping_add_signed(r.addend)),
+            // A function's length may follow its address.
+            let end = custom.chunk.bytes.len().min(r.offset + r.width() + 4);
+            let mut bytes = custom.chunk.bytes[r.offset..end].to_vec();
+            let field = match (r.kind, code) {
+                (8, Some(ci)) => body(ci).map(|at| {
+                    let first = bald_wasm_object::object::Reloc { offset: 0, ..r.clone() };
+                    covered(&mut bytes, &custom.name, &first, (object.code[ci].bytes.len(), at))
+                }),
                 _ => value(&r),
             };
-            let mut bytes = vec![0; r.width()];
             let field = field.ok_or("a pulled input's debug field has no value")?;
-            r.write_value(&mut bytes, field & 0xffff_ffff).map_err(|e| e.to_string())?;
+            r.write_value(&mut bytes[..r.width()], field & 0xffff_ffff).map_err(|e| e.to_string())?;
+            if bytes[r.width()..] == custom.chunk.bytes[r.offset + r.width()..end] {
+                bytes.truncate(r.width());
+            }
             writes.push((base + r.offset as u64, bytes));
         }
     }

@@ -4,7 +4,7 @@
 use crate::Error::{self, Unsupported};
 use crate::{Coverage, Mode, Producer, native, read_modules, resolution::Scope};
 use bald_validate_capture::{Record, Replay};
-use bald_validate_invocation::{Driver, Input, Invocation, inventory_with};
+use bald_validate_invocation::{Driver, Input, Invocation, lookups};
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::io;
@@ -152,7 +152,7 @@ pub fn discover(
         // rejects any switch where a preceding flag expects an operand.
         args[i] = "--no-fork".into();
     }
-    let mut cmd = inventory_with(&record.cwd, &args, &mut *read).map_err(io::Error::other)?;
+    let mut cmd = lookups(&record.cwd, &args, &mut *read).map_err(io::Error::other)?;
     // Without the value behind "=".
     let has = |words: &[&str]| {
         argv.iter().any(|a| a.to_str().is_some_and(|a| words.contains(&a.split_once('=').map_or(a, |(name, _)| name))))

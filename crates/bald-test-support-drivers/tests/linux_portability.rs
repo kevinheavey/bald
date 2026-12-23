@@ -116,6 +116,7 @@ fn gate_rejects_skips_empty_runs_and_failures() {
     let cargo = temp.path().join("cargo");
     for (text, status, pass) in [
         ("test result: ok. 1 passed; 0 failed;", 0, true),
+        // not a skip: the gate must reject this output, whatever its case.
         ("SKIPPING: tool unavailable\ntest result: ok. 1 passed; 0 failed;", 0, false),
         ("linker_skip: unrelated\ntest result: ok. 1 passed; 0 failed;", 0, true),
         ("test result: ok. 0 passed; 0 failed;", 0, false),

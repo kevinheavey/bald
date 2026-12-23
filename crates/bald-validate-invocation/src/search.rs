@@ -1,5 +1,10 @@
-use crate::{Error, Error::Unsupported, Files, Input, options::Operand};
-use bald_validate_paths::Paths;
+//! Find the file that an argument or a script names.
+use crate::files::{Files, candidates};
+use crate::options::Operand;
+use crate::paths::Paths;
+use crate::{Error, Error::Unsupported, Input};
+use object::archive::THIN_MAGIC;
+use object::read::archive::{ArchiveFile, ArchiveKind};
 use std::path::{Path, PathBuf};
 
 pub(crate) fn resolve(
@@ -19,7 +24,7 @@ pub(crate) fn resolve(
             roots.script_paths(directories, origin, name).map_err(Unsupported)?
         } else {
             // A .a in an earlier directory beats a .so in a later one.
-            let names = bald_validate_paths::files::candidates(name, state.static_only)?;
+            let names = candidates(name, state.static_only)?;
             directories.iter().flat_map(|dir| names.iter().map(|n| dir.join(n))).collect()
         };
         files
@@ -32,12 +37,36 @@ pub(crate) fn resolve(
         (logical, path, bytes)
     };
     let mut thin = Vec::new();
-    let members = bald_validate_archive::thin_members(&bytes)
-        .map_err(|why| Unsupported(format!("{}: {why:?}", path.display())))?;
+    let members = thin_members(&bytes).map_err(|why| Unsupported(format!("{}: {why}", path.display())))?;
     for member in members {
         let member = std::str::from_utf8(member).map_err(|_| Unsupported("non-UTF-8 thin member".into()))?;
         let dir = logical.parent().ok_or_else(|| Unsupported("archive has no parent".into()))?;
         thin.push(files.require(&roots.physical(&dir.join(member)))?);
     }
     Ok((logical, Input { path, bytes, thin, state, group, missing }))
+}
+
+/// Read external member paths in archive order, relative to the archive
+/// directory. Load each path exactly once before replaying selection.
+fn thin_members(bytes: &[u8]) -> Result<Vec<&[u8]>, String> {
+    if !bytes.starts_with(&THIN_MAGIC) || bytes == THIN_MAGIC {
+        return Ok(Vec::new());
+    }
+    let archive = ArchiveFile::parse(bytes).map_err(|e| e.to_string())?;
+    if !matches!(archive.kind(), ArchiveKind::Gnu | ArchiveKind::Gnu64) {
+        return Err("expected a GNU thin archive".into());
+    }
+    let mut paths = Vec::new();
+    for member in archive.members() {
+        let member = member.map_err(|e| e.to_string())?;
+        let simple_offset = member.header().is_some_and(|h| {
+            let name = h.name.trim_ascii_end();
+            name.len() > 1 && name[0] == b'/' && name[1..].iter().all(u8::is_ascii_digit)
+        });
+        if !member.is_thin() || !simple_offset || member.name().is_empty() || member.name().contains(&0) {
+            return Err("malformed or nested thin member".into());
+        }
+        paths.push(member.name());
+    }
+    Ok(paths)
 }

@@ -519,6 +519,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
 - In GNU mode an assignment ahead of every input (`f = g;` or `--defsym=f=g`)
   keeps archive members from being extracted for `f`, unless `-u`, `EXTERN`,
   the entry or an earlier expression asked for it, as in GNU ld.
+- Under `-r` in LLD mode a script may merge a COMDAT group's member with other
+  sections, as in lld. Bald then writes no such group and makes its symbols
+  weak; lld (22) leaves the merged section in the group, so the next link can
+  discard all of it. GNU mode keeps the member apart, as GNU ld does.
 - `MEMORY` without SECTIONS replaces the layout in GNU mode, with every
   section an orphan. In LLD mode the default layout stays, and each section
   enters the region its flags select, or continues the last one an INSERTed
@@ -911,7 +915,9 @@ incremental; with `-dead_strip` its report needs a full link.
 globals dead-strip and LTO roots, which a dylib's and a bundle's already
 are, so it is dropped for those and their edits patch. An executable
 linked with it still relinks in full: its patch would have to export
-every global it adds.
+every global it adds. So does an edit of an object that `-r` wrote and
+that forwards debug maps, once its symbols change: the old debug-map groups
+name the objects it was made from, not it.
 
 rustc writes a `cdylib`'s export list to its per-link `rustcXXXXXX`
 directory: `--version-script=` for ELF, `-exported_symbols_list` for
@@ -1011,6 +1017,8 @@ member leave with the last use of a feature or producer, which the
 module's sections would keep naming. An
 import, or a member with constructors or retained data, that only a weak
 reference keeps live has no witness: such a link's edits all run in full.
+So do those of a link whose witnesses would have more than a million nodes:
+thousands of imports at the end of calls thousands deep.
 
 Gold's `--incremental-full` and other `--incremental-*` modes are rejected;
 they do not map to Bald's relink cache. Use `--incremental` to enable Bald's
@@ -1821,6 +1829,10 @@ See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
 - Erratum stubs follow the last code of an output section, not a table that a
   script puts behind it (`.fini_array` between symbols in `.text`), which a
   program would walk into.
+- Under lazy binding an IFUNC slot is in read-only `.got`, in reach of `-fpic`
+  loads, but its `R_AARCH64_IRELATIVE` follows the jump slots in `.rela.plt` in
+  GNU mode. BOLT (22) sorts that table by address, which breaks lazy calls: link
+  with `-z now` for it. LLD mode has the record in `.rela.dyn`.
 - **`--fix-cortex-a53-835769`** works as in GNU ld (lld lacks it).
 - **Branch protection.** `GNU_PROPERTY_AARCH64_FEATURE_1_AND` is also merged
   from `.ARM.attributes`' `aeabi_feature_and_bits`, as mold does. A group

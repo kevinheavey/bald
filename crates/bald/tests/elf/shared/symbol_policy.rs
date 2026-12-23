@@ -29,7 +29,7 @@ fn names_symbol(table: &str, name: &str) -> bool {
 
 #[test]
 fn nodynamic_undefined_weak_settles_unbound_weak_references_to_zero() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let program = t.obj(
         "weak.c",
         "#include <stdio.h>\nextern int wvar __attribute__((weak));\n\
@@ -80,7 +80,7 @@ fn nodynamic_undefined_weak_settles_unbound_weak_references_to_zero() {
 
 #[test]
 fn start_stop_visibility_decides_whether_a_library_exports_its_markers() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile(
         "bounds.c",
         "int item __attribute__((section(\"items\"), used)) = 7;\n\
@@ -135,7 +135,7 @@ fn start_stop_visibility_decides_whether_a_library_exports_its_markers() {
 
 #[test]
 fn start_stop_defines_markers_for_sections_that_are_not_identifiers() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let source = "#include <stdio.h>\n\
         __attribute__((section(\".my.sec\"), used)) int items[3] = {1, 2, 3};\n\
         extern int __start_my_sec[], __stop_my_sec[];\n\
@@ -208,7 +208,7 @@ fn execstack_if_needed_follows_the_inputs_quietly() {
 
 #[test]
 fn print_dependencies_matches_mold() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let flags = ["-O1", "-fPIC", "-ffunction-sections", "-fcommon", "-fno-asynchronous-unwind-tables"];
     t.compile(
         "a.c",
@@ -272,7 +272,7 @@ libs.so\ta.o:(.data)\tu\tgvar
 
 #[test]
 fn print_dependencies_skips_comdat_losers_but_not_collected_sections() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let flags = ["-O0", "-ffunction-sections"];
     t.compile_cxx(
         "a.cc",

@@ -68,7 +68,7 @@ fn pr_20737_static_pie_has_only_relative_relocations() {
 /// dependency.
 #[test]
 fn pr_20784_rpath_tokens_in_needed_search() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     std::fs::create_dir(t.path("sub")).unwrap();
     t.write("b.c", "int b(void) { return 7; }\n");
     t.write("a.c", "int b(void);\nint a(void) { return b(); }\n");
@@ -134,7 +134,7 @@ fn pr_20797_m68k_executable_no_none_relocs() {
 /// links succeed and print.
 #[test]
 fn pr_20800_large_model_pltoff64_in_group() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let source = "#include <stdio.h>\nint main(void) { printf(\"Hello World\\n\"); return 0; }\n";
     let object = gcc_with(&t, &["-mcmodel=large", "-fno-builtin", "-fPIC"], "test.c", source);
     assert!(objdump(&["-dr"], &object).contains("R_X86_64_PLTOFF64"));
@@ -154,7 +154,7 @@ fn pr_20800_large_model_pltoff64_in_group() {
 /// crashed. Checks PT_PHDR lies inside a PT_LOAD and the program runs.
 #[test]
 fn pr_20815_low_script_section_keeps_program_headers_loaded() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("test.c", "int main(void) { return 0; }\n");
     t.write("pad.ld", "SECTIONS\n{\n  .empty (0x200001) : {\n    __empty_segment = .;\n    . = . + 4;\n  }\n}\n");
     let exe = driver_link(&t, "gcc", &["-no-pie", "test.c", "pad.ld"], "test");
@@ -184,7 +184,7 @@ fn pr_20815_low_script_section_keeps_program_headers_loaded() {
 /// every executable `.plt*` section is covered by FDEs.
 #[test]
 fn pr_20830_plt_sections_have_unwind_info() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let x86_64 = asm64(
         &t,
         "x86_64.s",
@@ -224,7 +224,7 @@ fn pr_20830_plt_sections_have_unwind_info() {
 /// `.debug_abbrev` must also survive.
 #[test]
 fn pr_20882_gc_sections_debug_info_relocations() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let t1 = native_asm(
         &t,
         "t1.s",
@@ -313,7 +313,7 @@ fn pr_21086_static_with_dynamic_list_stays_static() {
 /// sysroot. Checks `-lc` is not found under an empty sysroot.
 #[test]
 fn pr_21250_sysroot_does_not_search_host_directories() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     std::fs::create_dir(t.path("empty")).unwrap();
     let object = native_asm(&t, "m.s", ".globl _start\n.text\n_start: ret\n");
     let sysroot = format!("--sysroot={}", t.path("empty").display());
@@ -325,7 +325,7 @@ fn pr_21250_sysroot_does_not_search_host_directories() {
 /// means the sysroot, like `=`. Checks both find a file under the sysroot.
 #[test]
 fn pr_21251_sysroot_token_in_library_path_and_input() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     std::fs::create_dir_all(t.path("sr/lib")).unwrap();
     let value = native_asm(&t, "v.s", ".globl val\n.data\nval: .long 42\n");
     std::fs::copy(&value, t.path("sr/lib/vobj.o")).unwrap();
@@ -368,7 +368,7 @@ fn pr_21274_pe_auto_import_long_symbol_name() {
 /// suggesting -fPIC (the code already is PIC).
 #[test]
 fn pr_21168_i386_lea_got_without_base_register_in_shared_object() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = asm32(
         &t,
         "b.S",

@@ -160,7 +160,7 @@ fn a34_relroall_02_gnu_arm_script_got_plt_statement_keeps_lazy_slots_writable() 
                 let run = Command::new("qemu-arm-static").arg("-L").arg(&sysroot).arg(&exe).output().unwrap();
                 assert_eq!(run.status.code(), Some(13), "script={script}, binding={binding}");
             } else {
-                println!("not run: no armhf ld.so / qemu-arm-static (page check above is the evidence)");
+                println!("skipping: not run: no armhf ld.so / qemu-arm-static (page check above is the evidence)");
             }
         }
     }

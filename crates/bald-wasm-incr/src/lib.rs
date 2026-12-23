@@ -299,6 +299,9 @@ fn patch_code(
         Place::At(output) => output,
     };
     let (rewritten, location) = segments.rewrite(object, index, chunk.bytes).map_err(|e| e.to_string())?;
+    let bytes = rewritten.as_ref();
+    let len = bytes.len() as u64;
+    let span = if padded { slot(len) } else { len };
     let start = patch.offsets.partition_point(|r| r.body < output);
     let end = patch.offsets.partition_point(|r| r.body <= output);
     for reference in &mut patch.offsets[start..end] {
@@ -306,12 +309,15 @@ fn patch_code(
             reference.delta = reference.addend;
             continue;
         }
+        // A padded body moves no bytes, so another delta is a debug range's
+        // end, which covers the slot (`bald_wasm_incr_fingerprint::debug_offset`).
+        if padded && reference.delta != reference.addend {
+            reference.delta = i64::try_from(span).map_err(|_| "a span is too large")?;
+            continue;
+        }
         reference.delta = i64::try_from(location.address(reference.addend).map_err(|e| e.to_string())?)
             .map_err(|_| "function addend overflow")?;
     }
-    let bytes = rewritten.as_ref();
-    let len = bytes.len() as u64;
-    let span = if padded { slot(len) } else { len };
     let moved: Vec<_> = object.relocs(chunk).iter().collect();
     if code_relocations(object, index, chunk) != recorded.relocations || moved.len() != recorded.offsets.len() {
         return Err(format!("a function's relocations in {} changed", object.name));

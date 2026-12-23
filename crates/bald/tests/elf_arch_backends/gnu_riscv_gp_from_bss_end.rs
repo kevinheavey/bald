@@ -16,6 +16,7 @@ fn symbol(image: &std::path::Path, name: &str) -> u64 {
 #[test]
 fn gp_is_measured_from_the_aligned_bss_end() {
     if Command::new("riscv64-linux-gnu-as").arg("--version").output().is_err() {
+        eprintln!("skipping: riscv64-linux-gnu-as is not available");
         return;
     }
     let dir = tempfile::tempdir().unwrap();

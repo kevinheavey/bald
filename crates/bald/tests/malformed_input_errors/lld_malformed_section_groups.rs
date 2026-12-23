@@ -11,7 +11,7 @@ fn group_header(bytes: &[u8]) -> usize {
 
 #[test]
 fn malformed_groups_are_rejected() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.compile(
         "g.s",
         ".globl _start\n_start: ret\n.section .text.f,\"axG\",@progbits,f,comdat\n.globl f\nf: ret\n\

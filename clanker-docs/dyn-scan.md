@@ -33,7 +33,7 @@ extending the import list require section GC, a non-allocated input and
 nonempty candidates. The lookup receives the negated LLD flag. Its result,
 the presence of these inputs and the symbol classification are assumptions.
 
-The independent shared-library validator checks strong, untyped,
+The [shared-library checker](system-link.md#comparing-other-linkers) handles strong, untyped,
 unversioned undefined names from retained DWARF under GNU section GC.
 Stripping the debug sections or selecting LLD removes this source of
 imports. A definition in another object still supplies its address to the

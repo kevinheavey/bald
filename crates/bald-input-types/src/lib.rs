@@ -490,17 +490,35 @@ impl<'link> ObjectFile<'link> {
         let off = (shdr as *const Shdr as usize).wrapping_sub(self.sections.as_ptr() as usize);
         let idx = off / std::mem::size_of::<Shdr>();
         if off.is_multiple_of(std::mem::size_of::<Shdr>()) && idx < self.sec_name_lens.len() {
-            let start = shdr.sh_name as usize;
-            let len = self.sec_name_lens[idx].get();
-            // In bounds by construction for an eagerly measured length. A
-            // lazy entry deliberately takes the cold bounded fallback below.
-            if let Some(len) = len
-                && start.checked_add(len).is_some_and(|end| end <= self.shstrtab.len())
-            {
-                return &self.shstrtab[start..start + len];
-            }
+            return self.name_with(shdr.sh_name, self.sec_name_lens[idx]);
         }
         c_str(self.shstrtab, shdr.sh_name)
+    }
+
+    /// As [`Self::section_name`], for the header at `index`.
+    #[inline]
+    pub fn section_name_at(&self, index: usize) -> &'link [u8] {
+        let start = self.sections[index].sh_name;
+        if index < self.sec_name_lens.len() {
+            self.name_with(start, self.sec_name_lens[index])
+        } else {
+            c_str(self.shstrtab, start)
+        }
+    }
+
+    #[inline]
+    fn name_with(&self, start: u32, length: SectionNameLength) -> &'link [u8] {
+        let from = start as usize;
+        // In bounds by construction for an eagerly measured length. A
+        // lazy entry deliberately takes the cold bounded fallback below.
+        if let Some(len) = length.get()
+            && let Some(end) = from.checked_add(len)
+            && end <= self.shstrtab.len()
+        {
+            &self.shstrtab[from..end]
+        } else {
+            c_str(self.shstrtab, start)
+        }
     }
 
     /// An untyped label in a TLS section denotes TLS, too. Undefined

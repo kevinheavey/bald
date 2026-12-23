@@ -22,7 +22,7 @@ fn panic(_: &core::panic::PanicInfo<'_>) -> ! { loop { core::hint::spin_loop(); 
 #[test]
 fn archive_duplicate_names() {
     if !has_target(MSVC) || !has("clang") || !has("llvm-ar") {
-        eprintln!("requires {MSVC}, clang and llvm-ar");
+        eprintln!("skipping: requires {MSVC}, clang and llvm-ar");
         return;
     }
     let case = Case::new(MSVC);
@@ -92,7 +92,7 @@ pub extern "C" fn entry() -> i32 {{ unsafe {{ from_native() }} }}
 #[test]
 fn native_lib_alt_naming() {
     if !has_target(MSVC) {
-        eprintln!("requires {MSVC}");
+        eprintln!("skipping: requires {MSVC}");
         return;
     }
     let case = Case::new(MSVC);
@@ -114,7 +114,7 @@ pub fn call_native() -> i32 { unsafe { from_native() } }
 #[test]
 fn native_link_modifier_verbatim_linker() {
     if !has_target(MSVC) {
-        eprintln!("requires {MSVC}");
+        eprintln!("skipping: requires {MSVC}");
         return;
     }
     let case = Case::new(MSVC);
@@ -139,7 +139,7 @@ fn native_link_modifier_verbatim_linker() {
 #[test]
 fn native_link_modifier_verbatim_rustc() {
     if !has_target(MSVC) {
-        eprintln!("requires {MSVC}");
+        eprintln!("skipping: requires {MSVC}");
         return;
     }
     let case = Case::new(MSVC);

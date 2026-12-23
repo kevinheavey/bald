@@ -97,42 +97,6 @@ roots = ["crate::PRODUCTION", "crate::RoutingPolicy::automatic_route", "crate::L
 cases = "PoolRouteCases"
 modules = { Straight = [], PoolRoutes = ["automatic", "single", "refinement", "explicit"] }
 
-[validate-dispatch]
-roots = ["crate::decode"]
-cases = "DispatchStubCases"
-modules = { Straight = [], StubBytes = [], DispatchStub = ["decoded"] }
-
-[validate-startup]
-roots = ["crate::ifunc::stub_targets"]
-cases = "IpltStubCases"
-modules = { Straight = [], StubBytes = [], IpltStub = ["accepted"] }
-
-[validate-tls-slots]
-roots = ["crate::resolver_stub"]
-cases = "ResolverStubCases"
-modules = { Straight = [], StubBytes = [], ResolverStub = ["accepted"] }
-
-[validate-merge]
-roots = ["crate::prior::classify"]
-cases = "MergeSpanCases"
-modules = { MergeSpan = ["classified"] }
-
-[validate-bindings]
-roots = ["crate::select"]
-cases = "BindingChoiceCases"
-modules = { BindingChoice = ["first", "chosen"] }
-
-[validate-replacement]
-roots = ["crate::anchor::Field::base"]
-cases = "ReplacementBaseCases"
-modules = { Straight = [], StubBytes = [], ReplacementBase = ["solved"] }
-
-[validate-provider]
-roots = ["crate::lookup::select"]
-include = ["object::elf::VERSYM_HIDDEN", "object::elf::VERSYM_VERSION"]
-cases = "VersionChoiceCases"
-modules = { Straight = [], VersionChoice = ["selected"] }
-
 [icf-partition]
 roots = ["crate::representative"]
 cases = "IcfClassesCases"
@@ -182,11 +146,6 @@ modules = { Straight = [], PageBranch = ["encoded", "decoded"], PageScan = ["wor
 roots = ["crate::encode_descriptors", "crate::encode_descriptor", "crate::uleb"]
 cases = "MemtagRunCases"
 modules = { Straight = [], StubBytes = [], PairSort = [], MemtagDescriptor = ["uleb_run", "describe_piece", "descriptor"], MemtagRun = ["decoded", "encoded"] }
-
-[validate-pool]
-roots = ["crate::candidate", "crate::Sweep::advance"]
-cases = "SweepSpanCases"
-modules = { Straight = [], StubBytes = [], SweepSpan = ["started", "advanced"] }
 
 [elf-i386]
 roots = ["crate::got32_use", "crate::got32_has_base", "crate::Got32Use::retained"]

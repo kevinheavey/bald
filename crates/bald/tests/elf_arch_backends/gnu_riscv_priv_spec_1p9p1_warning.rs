@@ -25,6 +25,7 @@ fn object(dir: &std::path::Path, name: &str, version: (u32, u32, u32)) -> std::p
 #[test]
 fn abandoned_priv_spec_mixtures_warn() {
     if Command::new("riscv64-linux-gnu-as").arg("--version").output().is_err() {
+        eprintln!("skipping: riscv64-linux-gnu-as is not available");
         return;
     }
     let dir = tempfile::tempdir().unwrap();

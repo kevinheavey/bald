@@ -11,6 +11,9 @@ pub type FunctionOffsets = Vec<(usize, usize, bald_wasm_object::object::Reloc)>;
 struct Destination<'a> {
     bytes: &'a mut [u8],
     offsets: Option<&'a mut FunctionOffsets>,
+    /// Whether a function's length follows its address in the bytes
+    /// (`bald_wasm_incr_fingerprint::debug_lengths`).
+    lengths: bool,
 }
 /// Slot zero still needs the loader's table base in a PIC initializer.
 /// A null function address never does.
@@ -120,7 +123,7 @@ pub fn tombstone(name: &str) -> Tombstone {
 /// use bald_wasm_patch::Patcher;
 /// use bald_wasm_compress::compress::locations::Locations;
 /// fn wrong(p: &Patcher<'_, '_>, offsets: &Locations) {
-///     let _ = p.patch(0, &p.inputs.objects()[1].code[0], None, offsets);
+///     let _ = p.in_place(0, &p.inputs.objects()[1].code[0], None, offsets, &mut [], false);
 /// }
 /// ```
 pub struct PatchSource<'p, 'ctx, 'a> {
@@ -139,11 +142,13 @@ impl PatchSource<'_, '_, '_> {
     }
     #[inline]
     pub fn patch(&self, code_offsets: &Locations) -> Result<Vec<u8>> {
-        self.patcher.patch(self.owner, self.chunk, None, code_offsets)
+        let mut bytes = self.chunk.bytes.to_vec();
+        self.in_place(code_offsets, &mut bytes)?;
+        Ok(bytes)
     }
     #[inline]
     pub fn in_place(&self, code_offsets: &Locations, bytes: &mut [u8]) -> Result<()> {
-        self.patcher.in_place(self.owner, self.chunk, None, code_offsets, bytes)
+        self.patcher.in_place(self.owner, self.chunk, None, code_offsets, bytes, false)
     }
 }
 // Invariant in the fresh lifetime introduced by with_customs. It prevents
@@ -184,7 +189,11 @@ impl<'id, 'p, 'a> CustomSections<'id, 'p, 'a> {
     }
     #[inline]
     pub fn patch(self, source: &CustomSource<'id, 'p, 'a>, offsets: &Locations) -> Result<Vec<u8>> {
-        self.patcher.patch(source.owner, &source.custom.chunk, Some(tombstone(source.name())), offsets)
+        let (chunk, name) = (&source.custom.chunk, source.name());
+        let mut bytes = chunk.bytes.to_vec();
+        let lengths = bald_wasm_incr_fingerprint::debug_lengths(name);
+        self.patcher.in_place(source.owner, chunk, Some(tombstone(name)), offsets, &mut bytes, lengths)?;
+        Ok(bytes)
     }
 }
 impl<'ctx, 'a> Patcher<'ctx, 'a> {
@@ -249,10 +258,11 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
         tombstone: Option<Tombstone>,
         code_offsets: &Locations,
         bytes: &mut [u8],
+        lengths: bool,
     ) -> Result<()> {
         // Applied directly: proving and replaying a retained chunk cost twice
         // the relocation it skips.
-        self.apply(oi, c, None, tombstone, code_offsets, Destination { bytes, offsets: None })
+        self.apply(oi, c, None, tombstone, code_offsets, Destination { bytes, offsets: None, lengths })
     }
     fn apply(
         &self,
@@ -263,10 +273,17 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
         code_offsets: &Locations,
         destination: Destination<'_>,
     ) -> Result<()> {
-        let Destination { bytes, mut offsets } = destination;
+        let Destination { bytes, mut offsets, lengths } = destination;
         let debug = tombstone.is_some();
         let opts = self.opts;
         let objects = self.inputs.objects();
+        // Debug ranges of whole functions cover the room in their bodies.
+        // Emitted relocations keep the input's ends, and so their fields do.
+        // Scans every body, so only for a section that names a function.
+        let slots = std::cell::LazyCell::new(|| {
+            let laid_out = !opts.relocatable() && !opts.emit_relocs && !opts.sections.compressed();
+            debug && laid_out && bald_wasm_incr_fingerprint::padded(&objects[oi], opts.incremental)
+        });
         // An object-local projection. A symbol-only chunk need not touch the type map.
         let map_type = |index: bald_wasm_object::object::TypeIndex| u64::from(self.inputs.rows()[oi][index.0 as usize]);
         let custom_offsets = self.custom_offsets;
@@ -351,10 +368,21 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
                     let value = if matches!(r.kind, 8 | 22) {
                         let obj = &objects[target.0];
                         let ci = obj.symbols[target.1].index.checked_sub(obj.imports.len() as u32);
-                        let value = (ci.filter(|_| !dropped))
-                            .and_then(|ci| code_offsets.get((target.0, ci as usize)))
-                            .map(|location| location.relocation_address(r.addend))
-                            .transpose()?;
+                        let mut addend = r.addend;
+                        let location = ci.filter(|_| !dropped).and_then(|ci| code_offsets.get((target.0, ci as usize)));
+                        if let Some(ci) = ci.filter(|_| location.is_some() && target.0 == oi && *slots) {
+                            let len = obj.code[ci as usize].bytes.len();
+                            let span = bald_wasm_incr_fingerprint::slot(len as u64);
+                            addend = bald_wasm_incr_fingerprint::debug_offset(addend, len, span);
+                            let at = r.offset + r.width();
+                            if lengths
+                                && addend == 0
+                                && let Some(length) = bald_wasm_incr_fingerprint::debug_length(bytes, at, len, span)
+                            {
+                                bytes[at..at + 4].copy_from_slice(&length);
+                            }
+                        }
+                        let value = location.map(|location| location.relocation_address(addend)).transpose()?;
                         if value.is_some()
                             && let Some(offsets) = offsets.as_mut()
                             && let Some(di) = data_index
@@ -594,17 +622,6 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
             _ => None,
         }
     }
-    fn patch(
-        &self,
-        oi: usize,
-        c: &Chunk<'_>,
-        tombstone: Option<Tombstone>,
-        code_offsets: &Locations,
-    ) -> Result<Vec<u8>> {
-        let mut bytes = c.bytes.to_vec();
-        self.in_place(oi, c, tombstone, code_offsets, &mut bytes)?;
-        Ok(bytes)
-    }
     /// Capture only function-offset data relocations during the existing walk.
     pub fn patch_data(
         &self,
@@ -615,7 +632,8 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
     ) -> Result<Vec<u8>> {
         let chunk = &self.inputs.objects()[oi].data[di];
         let mut bytes = chunk.bytes.to_vec();
-        self.apply(oi, chunk, Some(di), None, code_offsets, Destination { bytes: &mut bytes, offsets: Some(offsets) })?;
+        let destination = Destination { bytes: &mut bytes, offsets: Some(offsets), lengths: false };
+        self.apply(oi, chunk, Some(di), None, code_offsets, destination)?;
         Ok(bytes)
     }
 }

@@ -6,6 +6,7 @@
 //! name tables and line programs would otherwise stay, still naming the
 //! addresses that other code now occupies: symbolizers and tools that read
 //! whole sections would then attribute live code to removed functions.
+pub mod freed;
 
 /// The contribution rewritten so that it describes nothing, with the same
 /// length; `Ok(None)` for sections nothing reaches except through a

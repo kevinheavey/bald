@@ -7,7 +7,7 @@ use bald_test_support_base::elf_core::{TestDir, run};
 
 #[test]
 fn a_sixteen_bit_got_load_is_not_turned_into_an_immediate() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "w.s",
         ".text\n.globl _start\n_start:\n  xorl %eax, %eax\n  movw foo@GOTPCREL(%rip), %ax\n  leaq foo(%rip), %rcx\n\

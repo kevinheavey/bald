@@ -75,6 +75,36 @@ fn gnu_auto_import_alias_supplants_an_existing_optional_default() {
 }
 
 #[test]
+fn many_auto_import_aliases_load_before_and_with_their_object() {
+    let count = 100_000;
+    let mut bytes = vec![0; 20];
+    Le::put_at::<u16>(&mut bytes, 0, 0x8664u16);
+    Le::put_at(&mut bytes, 8, 20u32);
+    Le::put_at(&mut bytes, 12, 3 * count);
+    let mut strings = vec![0; 4];
+    for i in 0..count {
+        let mut symbols = [0; 3 * 18];
+        // The name and, before it in the string table, its import slot's.
+        Le::put_at(&mut symbols, 4, strings.len() as u32 + 6);
+        symbols[16..18].copy_from_slice(&[105, 1]);
+        Le::put_at(&mut symbols, 18, 3 * i + 2);
+        Le::put_at(&mut symbols, 22, 3u32);
+        Le::put_at(&mut symbols, 40, strings.len() as u32);
+        symbols[52] = 2;
+        bytes.extend_from_slice(&symbols);
+        strings.extend_from_slice(format!("__imp_data{i}\0").as_bytes());
+    }
+    let size = strings.len() as u32;
+    Le::put_at(&mut strings, 0, size);
+    bytes.extend_from_slice(&strings);
+    let objects = [CoffObject::parse("<auto-import>", &bytes).unwrap()];
+    let mut selection = Selection::default().gnu_ld(true);
+    selection.add_object::<true>(&objects, 0, false, None).unwrap();
+    assert_eq!(selection.ordered.len(), count as usize);
+    assert!(selection.ordered.iter().all(|&(name, slot)| slot.strip_prefix(b"__imp_") == Some(name)));
+}
+
+#[test]
 fn absent_object_is_an_error() {
     assert!(Selection::default().add_object::<true>(&[], 0, false, None).is_err());
 }

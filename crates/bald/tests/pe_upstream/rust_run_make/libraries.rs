@@ -32,7 +32,7 @@ fn assert_import(case: &Case, image: &str, dll: &str) {
 #[test]
 fn c_link_to_rust_dylib() {
     if !has("clang") || !has("llvm-readobj") {
-        eprintln!("requires clang and llvm-readobj");
+        eprintln!("skipping: requires clang and llvm-readobj");
         return;
     }
     for case in windows_cases() {
@@ -65,7 +65,7 @@ int main(void) { return entry(); }
 #[test]
 fn cdylib() {
     if !has("clang") || !has("llvm-readobj") {
-        eprintln!("requires clang and llvm-readobj");
+        eprintln!("skipping: requires clang and llvm-readobj");
         return;
     }
     for case in windows_cases() {
@@ -109,7 +109,7 @@ pub extern "C" fn from_rust() -> i32 { dependency::value() }
 #[test]
 fn cdylib_dylib_linkage() {
     if !has("clang") || !has("llvm-readobj") {
-        eprintln!("requires clang and llvm-readobj");
+        eprintln!("skipping: requires clang and llvm-readobj");
         return;
     }
     for case in windows_cases() {
@@ -131,7 +131,7 @@ fn cdylib_dylib_linkage() {
 #[test]
 fn static_dylib_by_default() {
     if !has("clang") || !has("llvm-readobj") {
-        eprintln!("requires clang and llvm-readobj");
+        eprintln!("skipping: requires clang and llvm-readobj");
         return;
     }
     for case in windows_cases() {
@@ -152,7 +152,7 @@ fn static_dylib_by_default() {
 #[test]
 fn staticlib_dylib_linkage() {
     if !has("clang") || !has("llvm-readobj") {
-        eprintln!("requires clang and llvm-readobj");
+        eprintln!("skipping: requires clang and llvm-readobj");
         return;
     }
     for case in windows_cases() {
@@ -221,7 +221,7 @@ fn search_path(path: &Path) -> std::ffi::OsString {
 #[test]
 fn cdylib_export_c_library_symbols() {
     if !has("clang") || !has("llvm-ar") || !has("llvm-readobj") {
-        eprintln!("requires clang, llvm-ar and llvm-readobj");
+        eprintln!("skipping: requires clang, llvm-ar and llvm-readobj");
         return;
     }
     for case in windows_cases() {

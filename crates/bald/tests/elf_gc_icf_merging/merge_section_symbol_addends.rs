@@ -7,7 +7,7 @@ use std::process::Command;
 
 #[test]
 fn global_section_symbols_still_remap_merge_addends() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object(
         "main.s",
         ".text\n.globl _start\n_start:\nmovabs $global_section+7,%rax\n\

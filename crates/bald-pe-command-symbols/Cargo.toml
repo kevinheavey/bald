@@ -13,6 +13,7 @@ bald-binary-read.workspace = true
 bald-coff-directive-option.workspace = true
 bald-coff.workspace = true
 bald-coff-types.workspace = true
+bald-pe-names.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true
 bald-script-expr.workspace = true

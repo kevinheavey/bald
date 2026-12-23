@@ -7,6 +7,7 @@ mod model;
 mod source;
 use anyhow::{Context, Result, ensure};
 use bald_test_support_fuzz::{Case, Rng, checked, finding, run, semantic_random};
+use bald_test_support_fuzz_jobs::nothing_checked;
 use graph::Graph;
 use model::Model;
 use serde_json::json;
@@ -188,8 +189,7 @@ fn case(c: &Case, rng: &mut Rng) -> Result<()> {
 
 fn main() {
     if !cfg!(target_arch = "x86_64") || !LOADERS.iter().any(|s| Path::new(s).exists()) {
-        println!("skipping semantic --as-needed fuzzing: x86-64 loader required");
-        return;
+        nothing_checked("no x86-64 dynamic loader");
     }
     semantic_random("semantic --as-needed", &["gcc", "ar", "readelf"], true, case);
 }

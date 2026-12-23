@@ -12,7 +12,7 @@ const STACK: &str = ".section .note.GNU-stack,\"\",@progbits\n";
 
 #[test]
 fn a_library_kept_on_a_later_group_pass_extracts_from_an_earlier_archive() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let start = t.object(
         "start.s",
         &format!(".text\n.globl _start\n_start:\n  call g0\n  mov %eax, %edi\n  mov $60, %eax\n  syscall\n{STACK}"),

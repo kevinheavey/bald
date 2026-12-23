@@ -72,6 +72,17 @@ impl<'a> Header<'a> {
         };
         Some(Member { name, data, offset, next: next_member(self.body_start, size)? })
     }
+
+    /// `regular_member` of a thin archive, which holds its index and name
+    /// table but no member's contents: a member's `data` is empty.
+    pub fn thin_member(&self, archive: &'a [u8], long_names: &mut &'a [u8]) -> Option<Member<'a>> {
+        let field = self.name_field();
+        if field.starts_with(b"//") || field.starts_with(b"/ ") || field.starts_with(b"/SYM64/") {
+            return self.regular_member(archive, long_names);
+        }
+        let name = Some(gnu_member_name(field, long_names)?);
+        Some(Member { name, data: &[], offset: self.body_start, next: self.body_start })
+    }
 }
 
 #[inline]

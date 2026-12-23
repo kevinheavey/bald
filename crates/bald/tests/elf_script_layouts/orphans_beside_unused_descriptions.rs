@@ -15,7 +15,7 @@ const SOURCE: &str = ".globl _start\n.text\n_start: ret\n.section .text.hot,\"ax
 /// The addresses of the output's allocated sections, in order, then those of
 /// its absolute and defined symbols.
 fn link(flavor: &str, script: &str, options: &[&str]) -> Option<Vec<(String, u64)>> {
-    let mut t = TestDir::x86_64_quiet()?;
+    let mut t = TestDir::x86_64()?;
     t.add_source("a.s", SOURCE);
     let script = t.write("s.ld", script);
     let mut arguments = vec!["-flavor", flavor, "-T", script.to_str().unwrap()];
@@ -99,7 +99,7 @@ fn gnu_writable_orphans_search_the_flags_of_unused_tables() {
 /// added a note: the option moved every orphan that searches for its flags.
 #[test]
 fn gnu_orphans_do_not_move_with_a_build_id() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "a.s",
         ".globl f\nf: call ext@PLT\n.section .init,\"ax\"\nnop\n.section .rodata,\"a\"\n.quad 1\n.data\n.quad 3\n",

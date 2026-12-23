@@ -10,7 +10,7 @@ use std::process::Command;
 /// activates it, its definition wins.
 #[test]
 fn weak_references_bind_an_archive_definition_only_once_it_is_activated() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let cache = t.path("cache");
     for (target, width, prefix) in [("x86_64-windows-gnu", 8, ""), ("i686-windows-gnu", 4, "_")] {
         let main = t.cc_target(

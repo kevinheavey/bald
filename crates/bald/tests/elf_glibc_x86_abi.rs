@@ -144,7 +144,7 @@ fn tst_avx() {
     if std::is_x86_feature_detected!("avx") {
         vector_arguments(32, "-mavx", 0, false);
     } else {
-        eprintln!("skipping AVX vector call: AVX unavailable");
+        eprintln!("skipping: AVX vector call: AVX unavailable");
     }
 }
 
@@ -153,7 +153,7 @@ fn tst_avx512() {
     if std::is_x86_feature_detected!("avx512f") {
         vector_arguments(64, "-mavx512f", 0, false);
     } else {
-        eprintln!("skipping AVX-512 vector call: AVX-512F unavailable");
+        eprintln!("skipping: AVX-512 vector call: AVX-512F unavailable");
     }
 }
 
@@ -303,7 +303,7 @@ fn plt_rewrite(mode: u8) {
     let help = Command::new("ld").arg("--help").checked_as("find mark-plt support");
     bald_test_support_host_tools::skip_unless!(
         String::from_utf8(help.stdout).unwrap().contains("-z mark-plt"),
-        "skipping PLT rewrite check: system linker cannot generate DT_X86_64_PLT"
+        "skipping: PLT rewrite check: system linker cannot generate DT_X86_64_PLT"
     );
     let module_source = match mode {
         1 => "int inner(void) {return 42;} int invoke(void) {return inner();}",

@@ -154,6 +154,7 @@ fn archived_auto_import_sites_preserve_sources_through_table_changes_arm64() {
 #[expect(clippy::wildcard_enum_match_arm)]
 fn auto_import_lifecycle(descriptor: &'static Target, archives: &[Option<bool>]) {
     if !tools() || !has("llvm-dlltool") || (archives.iter().any(Option::is_some) && !has("llvm-ar")) {
+        eprintln!("skipping: needs the COFF tools and llvm-dlltool and llvm-ar");
         return;
     }
     let inputs = FixtureInputs::new(descriptor);

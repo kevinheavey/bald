@@ -10,7 +10,7 @@ use std::path::Path;
 /// time cut the second and third inputs' constants in the middle.
 #[test]
 fn constants_padded_by_a_partial_link_keep_their_values() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let mut check = String::from(".globl _start\n_start:\n");
     let mut objects = Vec::new();
     for file in 1..=4 {

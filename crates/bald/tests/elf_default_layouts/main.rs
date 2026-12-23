@@ -2,6 +2,7 @@
 
 mod aggregate_contributor_populations;
 mod compact_segments_and_orphans;
+mod data_order_in_a_large_link;
 mod default_script_insert;
 mod default_scripts_via_t;
 mod default_statement_bounds;

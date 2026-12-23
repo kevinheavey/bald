@@ -176,7 +176,7 @@ fn run(exe: &Path) -> String {
 
 fn ifunc_fixture(family: u8, main_pic: &str, dep_pic: &str, layout: Layout, override_foo: bool) {
     if layout == Layout::Static && !glibc_static_available() {
-        eprintln!("skipping static IFUNC link: static glibc development files unavailable");
+        eprintln!("skipping: static IFUNC link: static glibc development files unavailable");
         return;
     }
 

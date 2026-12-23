@@ -2,7 +2,3 @@
 # Use the full harness name and the exact number of reachable goals.
 # Every other harness must satisfy all its covers. One that has unreachable
 # covers for a good reason is listed as [satisfied, total].
-
-[bald-validate-pie]
-unbiased_addend_iff_loaded_address_is_correct = 1
-relr_bitmap_emits_exactly_the_advertised_slots = 2

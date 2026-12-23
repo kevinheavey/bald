@@ -95,17 +95,17 @@ class Corpus(unittest.TestCase):
                 probe.freeze(source, "0" * 64, source, source, self.root / "new")
             command.assert_not_called()
 
-    def snapshot(self, unchecked):
+    def snapshot(self):
         digest = hashlib.sha256(b"data").hexdigest()
         (self.root / digest).write_bytes(b"data")
-        data = dict(version=1, output_sha256=digest, driver_sha256="d" * 64,
-                    files=[dict(sha256=digest), dict(sha256=None), dict(sha256=digest)], unchecked=unchecked)
+        data = dict(version=2, output_sha256=digest, driver_sha256="d" * 64,
+                    files=[dict(sha256=digest), dict(sha256=None), dict(sha256=digest)])
         body = json.dumps(data).encode()
         (self.root / "manifest.json").write_bytes(body)
         return hashlib.sha256(body).hexdigest(), len(body)
 
     def test_count_repeated_lookups_and_image(self):
-        pin, size = self.snapshot([])
+        pin, size = self.snapshot()
         stats = survey.bytes_read(self.root, pin)
         self.assertEqual(stats["replay_bytes"], size + 12)
         self.assertEqual(stats["unique_blob_bytes"], 4)
@@ -114,28 +114,28 @@ class Corpus(unittest.TestCase):
             survey.bytes_read(self.root, "0" * 64)
 
     @staticmethod
-    def result(pins, code=0, message="", failed=None, eligible=True):
+    def result(pins, code=0, message="", failed=None):
         stage = failed or len(pins)
         record = dict(schema="bald.validate.v1", target="x86_64-linux", mode="capture", exit_code=code,
                       capture_sha256=pins, planned_links=len(pins), verified_links=stage - 1 if code else len(pins),
                       status=["verified", "contradiction", "unsupported", "missing_or_invalid_evidence"][code],
                       summary=None if code else "verified", first_failure=message or None,
                       required=["mapping"], established=[] if code else ["mapping"],
-                      profile=dict(options_eligible=eligible), failed_capture=stage if code else None,
+                      profile={}, failed_capture=stage if code else None,
                       counts=None if code else dict(contributed_bytes=40))
         return subprocess.CompletedProcess([], code, json.dumps(record), "")
 
-    def check(self, code, message, eligible=True):
+    def check(self, code, message):
         args = SimpleNamespace(validator=Path(__file__), timeout=1, runs=3, max_ms=4, max_rss_kib=100)
-        pin, _ = self.snapshot(["-z now", "-z relro"] if code == 2 else [])
-        run = self.result([pin], code, message if code else "", eligible=eligible)
+        pin, _ = self.snapshot()
+        run = self.result([pin], code, message if code else "")
         with patch.object(subprocess, "run", return_value=run), patch.object(
             survey, "measure", return_value=dict(median_ms=5, peak_rss_kib=101)
         ):
             return survey.replay("case", self.root, pin, args)
 
     def test_after_rechecks_initial_pin_and_measures_both_snapshots(self):
-        pin, size = self.snapshot([])
+        pin, size = self.snapshot()
         initial = self.root / "cold"
         initial.mkdir()
         for file in self.root.iterdir():
@@ -161,7 +161,7 @@ class Corpus(unittest.TestCase):
             measure.assert_called_once()
 
     def test_named_history_preserves_prior_order_and_counts_the_whole_run(self):
-        pin, size = self.snapshot([])
+        pin, size = self.snapshot()
         cold, mid = self.root / "cold", self.root / "mid"
         for stage in [cold, mid]:
             stage.mkdir()
@@ -236,7 +236,7 @@ class Corpus(unittest.TestCase):
             score(original)
 
     def test_scorecard_review_requires_the_same_pinned_coverage(self):
-        pin, _ = self.snapshot([])
+        pin, _ = self.snapshot()
         old = self.root / "prior.json"
         new = self.root / "next.json"
         args = ["validator-corpus", "--capture", "demo", str(self.root), pin, "--validator", __file__,
@@ -269,7 +269,7 @@ class Corpus(unittest.TestCase):
         self.assertEqual((score["planned_links"], score["verified_links"], score["unknown_progress"]), (2, 1, 1))
 
     def test_failure_in_prior_capture_cannot_satisfy_a_negative_control(self):
-        pin, _ = self.snapshot([])
+        pin, _ = self.snapshot()
         args = SimpleNamespace(validator=Path(__file__), timeout=1, runs=3)
         prior = [(self.root, pin), (self.root, pin)]
         result = self.result([pin] * 3, 1, "contradiction: stale", failed=2)
@@ -290,28 +290,14 @@ class Corpus(unittest.TestCase):
         self.assertEqual(self.check(1, "contradiction")["status"], "contradiction")
         self.assertEqual(self.check(3, "missing")["status"], "blocked")
 
-    def test_retain_all_unsupported_options(self):
-        row = self.check(2, 'unsupported: unchecked output options ["-z now", "-z relro"]', eligible=False)
-        self.assertEqual(row["status"], "unsupported")
-        for option in ("-z now", "-z relro"):
-            self.assertIn("unchecked " + option, row["blockers"])
-
-    def test_ineligible_symbol_policy_reports_the_actual_rejection(self):
-        diagnostic = "unsupported: symbol options outside the standalone link profile"
-        row = self.check(2, diagnostic, eligible=False)
-        self.assertEqual(row["blockers"][diagnostic], "high")
-        self.assertFalse(any(key.startswith("unchecked ") for key in row["blockers"]))
-        self.assertEqual(row["unchecked"], ["-z now", "-z relro"])
-
-    def test_admitted_flags_do_not_hide_an_archive_blocker(self):
-        diagnostic = "unsupported: DSO reference could cause an archive pull"
+    def test_unsupported_link_reports_the_reason(self):
+        diagnostic = "unsupported: option -Ttext"
         row = self.check(2, diagnostic)
-        self.assertIn(diagnostic, row["blockers"])
-        self.assertNotIn("unchecked -z now", row["blockers"])
-        self.assertEqual(row["unchecked"], ["-z now", "-z relro"])
+        self.assertEqual(row["status"], "unsupported")
+        self.assertEqual(row["blockers"][diagnostic], "high")
 
     def test_incomplete_or_mismatched_results_never_pass(self):
-        pin, _ = self.snapshot([])
+        pin, _ = self.snapshot()
         args = SimpleNamespace(validator=Path(__file__), timeout=1, runs=0)
         for result, expected in [(self.result(["wrong"]), "incomplete"),
                                  (subprocess.CompletedProcess([], 101, "", "panic"), "internal_error"),
@@ -355,8 +341,9 @@ class CompilerProbe(unittest.TestCase):
             (root / "args.rsp").write_text("@inner.rsp")
             (root / "inner.rsp").write_text("app.o")
 
+            # An input that cannot be read says nothing about the output.
             def check(reason=None):
-                compare(validator, root, "app", "-static", "-o", "app", "@args.rsp", reason=reason, timeout=10)
+                compare(validator, root, "app", "-static", "-o", "app", "@args.rsp", reason=reason, code=2, timeout=10)
 
             check()
             original = (root / "app.o").read_bytes()

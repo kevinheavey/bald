@@ -46,7 +46,8 @@ pub fn why_live(
     let mut add_reference = |source, target| {
         if target != source && live(source) && live(target) {
             let list = referrers.entry(target).or_default();
-            if !list.contains(&source) {
+            // Sources come nearly in order; the walk below skips what repeats.
+            if list.last() != Some(&source) {
                 list.push(source);
             }
         }

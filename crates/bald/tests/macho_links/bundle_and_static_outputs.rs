@@ -188,7 +188,7 @@ fn static_executable_rejects_dyld_only_options() {
 
 #[test]
 fn relocatable_output_rejects_final_image_options_before_writing() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let object = assemble(&t, "arm64-apple-macos13", "entry.s", "\t.globl _entry\n_entry:\n\tret\n");
     let out = t.path("partial.o");
     let map = t.path("partial.map");

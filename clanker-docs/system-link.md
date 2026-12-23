@@ -472,9 +472,8 @@ calls, code, slots, relocations, permissions, search paths, unwind tables,
 retained sections and thread-local requests, and
 expects each to be rejected.
 
-[Another test](../verification/system_link_compare_contract.py) covers what the Rust validator promises for
-[executables](../crates/bald-validate/README.md#hosted-executables) and
-[shared libraries](../crates/bald-validate/README.md#shared-library-providers): symbol versions, export lists,
+[Another test](../verification/system_link_compare_contract.py) covers what the [removed Rust validator](translation-validation.md) promised for
+executables and shared libraries: symbol versions, export lists,
 copy relocations, IFUNCs, `--wrap`, weak hooks, common symbols, `-Bsymbolic`, the medium and large code
 models, XRay, an object with 66,000 sections, and C++ and Rust libraries. It changes one bit at a time in the symbols, versions and
 relocations of these files, and expects each change that a loader can notice to be rejected.
@@ -523,7 +522,7 @@ the comparison does too.
 [The test](../verification/system_link_compare_static.py) links C and C++ programs with IFUNCs,
 constructors, thread-local storage and exceptions. It damages each of the tables above, and
 compares files with inputs that have lost a constructor or an IFUNC.
-[Another test](../verification/system_link_compare_damage.py) has the damaged files of the Rust validator, for
+[Another test](../verification/system_link_compare_damage.py) has the damaged files of the removed Rust validator, for
 glibc, musl, C++, exceptions, script searches and placement scripts. It also compares the static programs of `system_link.py`.
 
 The order of archive members decides the order of constructors, and LLD's differs from GNU ld's.

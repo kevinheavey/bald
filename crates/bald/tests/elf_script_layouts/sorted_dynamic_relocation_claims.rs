@@ -11,7 +11,7 @@ use bald_test_support_drivers::{CheckedCommand, uncached};
 /// count of groups but one used to link.
 #[test]
 fn sorted_patterns_claim_the_relocations_of_every_input() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let note = ".section .note.GNU-stack,\"\",@progbits\n";
     t.object("a.s", &format!(".data\n.globl a\na: .quad a\n{note}"));
     t.object("b.s", &format!(".section .rodata,\"a\"\n.quad a\n{note}"));

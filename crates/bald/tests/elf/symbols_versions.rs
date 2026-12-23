@@ -104,7 +104,7 @@ fn allow_multiple_definition() {
 
 #[test]
 fn repeated_large_lazy_members_keep_cycles_but_whole_archive_stays_eager() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let main =
         t.object("cycle-main.s", ".text\n.globl _start\n_start: call foo\n mov %eax,%edi\n mov $60,%eax\n syscall\n");
     let foo = t.object("cycle-foo.s", ".text\n.globl foo\nfoo: call bar\n ret\n");
@@ -988,7 +988,7 @@ fn copy_aliases_stay_with_their_provider_across_many_imports() {
 }
 
 fn check_defsym_order(options: &[&str], expected: i32, partial: bool) {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object(
         "ordered.s",
         ".text\n.globl _start\n_start: mov $result,%edi\n mov $60,%eax\n syscall\n.globl target\n.set target,3\n",
@@ -1064,7 +1064,7 @@ fn octal_defsym_values_reach_the_running_program() {
 
 #[test]
 fn overwritten_undefined_defsym_targets_are_still_errors() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("undefined.s", ".text\n.globl _start\n_start: ret\n");
     let (_, output) = t.link(&["--defsym=result=missing", "--defsym=result=2"]);
     assert!(!output.status.success());
@@ -2968,7 +2968,7 @@ x: .long 9\n";
 
 #[test]
 fn ld_lld_weak_archive_definitions_follow_reference_extraction() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let helper = t.object("helper.s", ".data\n.weak x\nx: .long 42\n.text\n.globl helper\nhelper: ret\n");
     let reader = t.object(
         "reader.s",
@@ -3036,7 +3036,7 @@ fn static_reference_pair(t: &TestDir) -> (PathBuf, PathBuf) {
 /// ld does, and any other relocation to the name still does in both.
 #[test]
 fn ld_lld_ignores_undefined_symbols_named_only_by_r_none() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let start = ".globl _start\n_start: ret\n.globl nosuch\n.reloc ., R_X86_64_NONE, nosuch\n";
     let none = t.object("none.s", start);
     let abs = t.object("abs.s", &format!("{start}.reloc ., R_X86_64_64, nosuch\n"));
@@ -3062,7 +3062,7 @@ fn ld_lld_ignores_undefined_symbols_named_only_by_r_none() {
 /// or `.bss` definition leaves the library out, as GNU ld does.
 #[test]
 fn as_needed_libraries_answer_a_common_only_with_strong_data() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let start = t.object("start.s", ".globl _start\n_start: ret\n.comm cvar,4,4\n");
     for (name, source, needed) in [
         ("libdata.so", ".data\n.globl cvar\n.type cvar,@object\ncvar: .long 7\n", true),

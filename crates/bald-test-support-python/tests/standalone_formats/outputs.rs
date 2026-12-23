@@ -332,6 +332,7 @@ fn map_precedence(binaries: &Binaries, name: &str, input: &Path, root: &Path) {
 #[cfg(target_os = "linux")]
 fn thread_policy(binaries: &Binaries, wasm: &Path, root: &Path) {
     if Command::new("strace").arg("--version").output().is_err() {
+        eprintln!("skipping: strace is not available");
         return;
     }
     let output = root.join("thread-output");

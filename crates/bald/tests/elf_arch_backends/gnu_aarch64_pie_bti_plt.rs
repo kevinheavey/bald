@@ -20,6 +20,7 @@ fn plt_size(image: &std::path::Path) -> u64 {
 #[test]
 fn pie_plt_entries_take_landing_pads() {
     if Command::new("aarch64-linux-gnu-as").arg("--version").output().is_err() {
+        eprintln!("skipping: aarch64-linux-gnu-as is not available");
         return;
     }
     let dir = tempfile::tempdir().unwrap();

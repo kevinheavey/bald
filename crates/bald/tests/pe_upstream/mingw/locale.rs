@@ -20,7 +20,7 @@ fn run_case(name: &str, config: &[&str]) {
                     || config.contains(&"towctrans"),
                 "{name}: {out:?}"
             );
-            eprintln!("{name}: upstream skip for the selected CRT or locale");
+            eprintln!("skipping: {name}: upstream skip for the selected CRT or locale");
         } else {
             assert!(out.status.success(), "{name}: {out:?}");
         }

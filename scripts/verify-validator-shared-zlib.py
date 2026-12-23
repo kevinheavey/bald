@@ -55,10 +55,9 @@ def reject_unexported(validator, capture, name, symbol, *, quiet=False):
                 os.link(blob, dest / blob.name)
         manifest = json.loads((capture / "manifest.json").read_bytes())
         script, = (f for f in manifest["files"] if Path(f["path"]).name == name)
-        old = b" " + symbol + b";"
         data = (capture / script["sha256"]).read_bytes()
-        require(data.count(old) == 1, "expected one export")
-        changed = data.replace(old, b"")
+        changed, count = re.subn(rb"\s" + symbol + b";", b"", data)
+        require(count == 1, "expected one export")
         script["sha256"] = hashlib.sha256(changed).hexdigest()
         with (dest / script["sha256"]).open("xb") as blob:
             blob.write(changed)

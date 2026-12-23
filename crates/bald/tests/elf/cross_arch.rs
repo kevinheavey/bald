@@ -171,7 +171,7 @@ fn data_pointers_in_writable_data_are_bound_by_name() {
     ];
     for (cc, mut qemu, sysroot) in targets {
         if !available(cc[0]) || !qemu.is_empty() && !available(qemu) {
-            eprintln!("skipping {cc:?}: compiler or qemu not available");
+            eprintln!("skipping: {cc:?}: compiler or qemu not available");
             continue;
         }
         let t = TestDir::new();
@@ -183,7 +183,7 @@ fn data_pointers_in_writable_data_are_bound_by_name() {
                 .output()
                 .unwrap();
             if !probe.status.success() {
-                eprintln!("skipping gcc -m32: reference multilib startup objects/libraries unavailable");
+                eprintln!("skipping: gcc -m32: reference multilib startup objects/libraries unavailable");
                 continue;
             }
             if qemu.is_empty() {
@@ -191,7 +191,7 @@ fn data_pointers_in_writable_data_are_bound_by_name() {
                     Ok(out) => assert!(out.status.success(), "reference i386 startup failed: {out:?}"),
                     Err(error) if error.raw_os_error() == Some(8) => {
                         if !available("qemu-i386") {
-                            eprintln!("skipping gcc -m32: kernel cannot execute i386 and qemu-i386 is unavailable");
+                            eprintln!("skipping: gcc -m32: kernel cannot execute i386 and qemu-i386 is unavailable");
                             continue;
                         }
                         qemu = "qemu-i386";
@@ -260,7 +260,7 @@ fn local_exec_tls_against_a_library_thread_local_is_refused() {
     ];
     for (cc, relocation) in targets {
         if !available(cc[0]) || !has_startup_files(cc) {
-            eprintln!("skipping {cc:?}: not available");
+            eprintln!("skipping: {cc:?}: not available");
             continue;
         }
         let t = TestDir::new();
@@ -298,7 +298,7 @@ fn weak_undefined_words_follow_target_runtime_binding_defaults() {
     ];
     for (cc, qemu, sysroot) in targets {
         if !available(cc) || !qemu.is_empty() && !available(qemu) {
-            eprintln!("skipping {cc}: compiler or qemu not available");
+            eprintln!("skipping: {cc}: compiler or qemu not available");
             continue;
         }
         let t = TestDir::new();
@@ -360,7 +360,7 @@ fn called_and_got_addressed_imports_stay_the_librarys_in_a_pie() {
         ("riscv64-linux-gnu-gcc", RISCV64[1], RISCV64[2]),
     ] {
         if !available(cc) || !qemu.is_empty() && !available(qemu) {
-            eprintln!("skipping {cc}: compiler or qemu not available");
+            eprintln!("skipping: {cc}: compiler or qemu not available");
             continue;
         }
         let t = TestDir::new();

@@ -152,6 +152,7 @@ fn gnu_objdump_accepts_native_archive() {
         || !std::path::Path::new("/usr/bin/objcopy").exists()
         || !std::path::Path::new("/usr/bin/cc").exists()
     {
+        eprintln!("skipping: needs /usr/bin/objdump, /usr/bin/objcopy and /usr/bin/cc");
         return;
     }
     let temp = tempfile::tempdir().unwrap();
@@ -226,6 +227,7 @@ fn gnu_objdump_accepts_native_archive() {
 #[test]
 fn gnu_member_iteration_reads_long_layout_threshold_in_both_endians() {
     if ["/usr/bin/objdump", "/usr/bin/objcopy", "/usr/bin/cc"].iter().any(|tool| !std::path::Path::new(tool).exists()) {
+        eprintln!("skipping: needs /usr/bin/objdump, /usr/bin/objcopy and /usr/bin/cc");
         return;
     }
     let temp = tempfile::tempdir().unwrap();

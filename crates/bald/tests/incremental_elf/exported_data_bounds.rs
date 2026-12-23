@@ -6,7 +6,7 @@ use bald_test_support_elf::elf_harness::driver;
 
 #[test]
 fn shared_library_reads_of_bss_bounds_cover_grown_bss() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let scan = t.path("scan.c");
     std::fs::write(
         &scan,

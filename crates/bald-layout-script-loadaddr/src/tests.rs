@@ -174,6 +174,23 @@ fn effectful_header_chains_compose_logs_and_commit_each_hook_once() {
 }
 
 #[test]
+fn repeated_reads_in_a_chain_replay_header_reads_once() {
+    for (leaf, reads) in [(Expr::SizeOfHeaders, 1), (Expr::Dot, 0)] {
+        let mut bases = FxHashMap::from_iter([(b"s0".to_vec(), leaf)]);
+        for index in 1..=60 {
+            let read = || Box::new(Expr::LoadAddr(format!("s{}", index - 1).into()));
+            bases.insert(format!("s{index}").into_bytes(), Expr::Bin(BinOp::Or, read(), read()));
+        }
+        for stable in [false, true] {
+            let env = Environment::new();
+            let value = evaluate(&bases[b"s60".as_slice()], &env, None, &|name| bases.get(name), &|| stable);
+            assert_eq!(value, Some(if reads == 1 { 64 } else { 0x1800 }));
+            assert_eq!(env.hooks.get(), reads);
+        }
+    }
+}
+
+#[test]
 fn effectful_stable_wide_graphs_keep_linear_query_and_hook_work() {
     for width in [64, 1024, 4096] {
         let mut bases = FxHashMap::default();

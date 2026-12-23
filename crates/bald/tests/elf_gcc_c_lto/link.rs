@@ -52,6 +52,7 @@ gcc_case!(
 gcc_case!(
     case_pr115815, "pr115815", Link, 1,
     variants: &["-O2 -flto"],
+    min_gcc: 15, // GCC 14.2 crashes on it.
 );
 gcc_case!(
     case_pr117199, "pr117199", Link, 1,

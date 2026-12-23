@@ -1888,7 +1888,7 @@ fn linker_defined_list_bounds_replace_inputs_publics() {
 /// GUID, 4 bytes past its `RSDS` signature.
 #[test]
 fn build_id_symbol_names_the_codeview_guid() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let definition = ".globl __buildid\n__buildid: .zero 16\n";
     let selectany = format!(".section .bid,\"dw\",one_only,__buildid\n{definition}");
     for (name, binding) in [("weak", ".weak __buildid\n"), ("strong", definition), ("selectany", &selectany)] {

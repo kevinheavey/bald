@@ -8,7 +8,7 @@ fn weak_larl_retains_positive_and_negative_addends() {
     let qemu = "qemu-s390x-static";
     bald_test_support_host_tools::skip_unless!(
         available("clang") && available(readelf()) && available(qemu),
-        "skip: clang, readelf or {qemu} unavailable"
+        "skipping: clang, readelf or {qemu} unavailable"
     );
     let t = TestDir::new();
     for defined in [false, true] {

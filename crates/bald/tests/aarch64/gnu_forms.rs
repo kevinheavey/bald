@@ -233,3 +233,71 @@ fn tls_sequence_past_its_section_end_is_refused() {
         }
     }
 }
+
+/// Partial links that dissolve a COMDAT group. `--force-group-allocation` made
+/// each relocation against a local function that names its group an
+/// R_AARCH64_NONE. An LLD-mode script that merges the group's member with
+/// other code (LLD 22 has this bug) left all of that code in the group, so
+/// the next link took the second object's for a duplicate.
+#[test]
+fn a_partial_link_keeps_the_code_of_a_dissolved_group() {
+    let Some(t) = aarch64_glibc() else {
+        return;
+    };
+    let text =
+        |name: &str| format!(".section .text.{name},\"axG\",@progbits,{name},comdat\n{name}:\tadd x0, x0, 1\n\tret\n");
+    let call = |body: &str| format!("\tstp x29, x30, [sp, -16]!\n{body}\tldp x29, x30, [sp], 16\n\tret\n");
+    let one = call("\tbl local\n\tadrp x1, local\n\tadd x1, x1, :lo12:local\n\tblr x1\n\tbl shared\n\tbl two\n");
+    let two = call("\tbl shared\n\tadrp x1, once\n\tldr w1, [x1, :lo12:once]\n\tadd x0, x0, x1\n");
+    // As GCC declares an inline function's static variable.
+    let once = ".data\n.byte 9\n.section .data.once,\"awG\",@progbits,once,comdat\n.balign 4\n\
+                .type once, @gnu_unique_object\n.size once, 4\nonce: .word 5\n";
+    let sources = [("one", one, text("local")), ("two", two, String::new())];
+    for (name, body, local) in &sources {
+        t.write(
+            &format!("{name}.s"),
+            &format!("\t.globl {name}\n\t.weak shared\n\t.text\n{name}:\n{body}{}{local}{once}", text("shared")),
+        );
+        t.tool("as", &[&format!("{name}.s"), "-o", &format!("{name}.o")]);
+    }
+    t.write("main.c", "#include <stdio.h>\nint one(int);\nint main(void) { printf(\"%d\\n\", one(0)); }\n");
+    t.cc(&["-c", "main.c"]);
+    t.write("merge.ld", "SECTIONS { .text 0 : { *(.text .text.*) } .data 0 : { *(.data .data.*) } }");
+    // Without its group, GNU ld too makes a second unique symbol a duplicate.
+    let force = &["--force-group-allocation"][..];
+    for (flavor, options, files) in [
+        ("ld.bfd", &["-T", "merge.ld"][..], &["one", "two"][..]),
+        ("ld.lld", &["-T", "merge.ld"], &["one", "two"]),
+        ("ld.bfd", force, &["one"]),
+        ("ld.lld", force, &["one"]),
+    ] {
+        let mut objects = ["main.o".to_owned(), "one.o".to_owned(), "two.o".to_owned()];
+        for (index, name) in ["one", "two"].iter().enumerate().filter(|(_, name)| files.contains(name)) {
+            let (input, output) = (format!("{name}.o"), format!("{name}.r.o"));
+            t.bald_ok(&[&["-flavor", flavor, "-r"][..], options, &[&input, "-o", &output]].concat());
+            objects[index + 1] = output;
+        }
+        if options == force {
+            // The object alone: its copies come first and are no group.
+            t.write("two.c", "int two(int x) { return x + 6; }\n");
+            t.cc(&["-c", "two.c", "-o", "two.c.o"]);
+            objects[2] = "two.c.o".to_owned();
+        }
+        let objects: Vec<&str> = objects.iter().map(String::as_str).collect();
+        t.cc(&[&objects[..], &["-o", "groups"]].concat());
+        t.expect("groups", "9\n");
+    }
+}
+
+/// Clang lists `$x.0` after the function at the same address.
+#[test]
+fn an_undefined_reference_names_its_function_not_a_mapping_symbol() {
+    let Some(t) = aarch64_glibc() else {
+        return;
+    };
+    t.write("u.s", "\t.text\ncaller:\n\"$x.0\":\tbl missing\n");
+    t.tool("as", &["u.s", "-o", "u.o"]);
+    let out = t.bald(&["-flavor", "ld.bfd", "-e", "caller", "u.o", "-o", "u"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("in function `caller'"), "{stderr}");
+}

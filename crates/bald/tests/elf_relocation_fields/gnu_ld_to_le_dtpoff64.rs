@@ -9,7 +9,7 @@ use std::process::Command;
 
 #[test]
 fn dtpoff64_in_relaxed_code_is_thread_pointer_relative() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let dir = bald_as_ld(&t);
     t.write("a.s",
         ".text\n.globl getb\ngetb:\n  pushq %rbx\n  leaq tb@tlsld(%rip), %rdi\n  call __tls_get_addr@PLT\n\

@@ -28,7 +28,7 @@ fn retime(t: &P) {
 
 #[test]
 fn outputs_whose_times_a_build_tool_set_still_patch() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let entry = t.cc_flags(TARGET, "entry.s", ".text\n.globl entry\nentry: call f; ret\n", &[]);
     let f = |value: u32| t.cc_flags(TARGET, "f.s", &format!(".text\n.globl f\nf: mov ${value},%eax; ret\n"), &[]);
     f(1);
@@ -71,7 +71,7 @@ fn date_like_siso(before: &[u8], outputs: &[std::path::PathBuf; 2]) {
 
 #[test]
 fn outputs_a_build_tool_dated_after_a_null_link_still_patch() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let entry = t.cc_flags(TARGET, "entry.s", ".text\n.globl entry\nentry: call f; ret\n", &[]);
     let f = |value: u32| t.cc_flags(TARGET, "f.s", &format!(".text\n.globl f\nf: mov ${value},%eax; ret\n"), &[]);
     f(1);

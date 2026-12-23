@@ -26,6 +26,7 @@ bald-input-types.workspace = true
 bald-comdat-twins.workspace = true
 bald-input-storage.workspace = true
 bald-layout-bin-types.workspace = true
+bald-layout-merge-types.workspace = true
 
 [lints]
 workspace = true

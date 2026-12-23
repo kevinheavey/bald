@@ -72,12 +72,10 @@ pub fn coalesce_with_aliases(
         return None;
     }
     let mut definitions = chosen_definitions(objects, object_names, names.len());
+    let aliases = bald_macho_aliases::known(aliases, names);
     for _ in 0..aliases.len() {
         let mut changed = false;
-        for (real, alias) in aliases {
-            let Some((real, alias)) = names.find(real.as_bytes()).zip(names.find(alias.as_bytes())) else {
-                continue;
-            };
+        for (real, alias) in &aliases {
             let Some(target) = definitions[real.index()] else {
                 continue;
             };

@@ -23,7 +23,7 @@ impl Target {
         if has(&program) {
             Some(program)
         } else {
-            eprintln!("skipping {} case: {program} is required", self.triple);
+            eprintln!("skipping: {} case: {program} is required", self.triple);
             None
         }
     }

@@ -42,7 +42,7 @@ fn success((image, out): (PathBuf, Output)) -> PathBuf {
 /// not installed. A program killed by a signal fails the test.
 fn run(qemu: &str, args: &[&str], image: &Path) -> Option<i32> {
     let Ok(output) = Command::new(qemu).args(args).arg(image).output() else {
-        eprintln!("skipping run: {qemu} not installed");
+        eprintln!("skipping: run: {qemu} not installed");
         return None;
     };
     let code = output.status.code();

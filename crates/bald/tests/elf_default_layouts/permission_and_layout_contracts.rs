@@ -7,7 +7,7 @@ use bald_test_support_drivers::CheckedCommand;
 use std::process::Command;
 
 fn check_combined_sections(first: &str, second: &str, executable: bool) {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let entry_size = if first.contains('M') { ",1" } else { "" };
     t.add_source("first.s", &format!(".section .pool,\"{first}\",@progbits{entry_size}\n.byte 90,0\n"));
     t.add_source(
@@ -59,7 +59,7 @@ fn merged_sections_keep_execution_permissions() {
 
 #[test]
 fn version_indices_cannot_use_the_hidden_bit() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("start.s", ".text\n.globl _start\n_start: ret\n");
     let script = t.path("versions.map");
     // Indices 0 and 1 are reserved. 32766 named versions fit; one more
@@ -94,7 +94,7 @@ fn version_indices_cannot_use_the_hidden_bit() {
 
 #[test]
 fn misaligned_ppc64_branch_is_an_error_instead_of_a_thunk_panic() {
-    let Some(t) = TestDir::with_tools_quiet(&["clang"]) else { return };
+    let Some(t) = TestDir::with_tools(&["clang"]) else { return };
     let src = t.path("branch.s");
     let obj = clang_object(
         &src,
@@ -110,7 +110,7 @@ fn misaligned_ppc64_branch_is_an_error_instead_of_a_thunk_panic() {
 
 #[test]
 fn defsym_can_alias_an_import_with_a_copy_relocation() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let lib =
         t.object("lib.s", ".data\n.globl original\n.type original,@object\n.size original,4\noriginal: .long 42\n");
     let dso = t.path("libalias.so");
@@ -131,7 +131,7 @@ fn defsym_can_alias_an_import_with_a_copy_relocation() {
 
 #[test]
 fn a_later_tls_contributor_still_gets_a_tls_template() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let plain = t.object("plain.s", ".section .pool,\"aw\",@progbits\n.quad 7\n");
     let tls = t.object(
         "tls.s",
@@ -163,7 +163,7 @@ fn a_later_tls_contributor_still_gets_a_tls_template() {
 
 #[test]
 fn defsym_import_aliases_need_a_copy_or_plt_address() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let lib = t.object("function.s", ".text\n.globl original\n.type original,@function\noriginal: mov $42,%eax\nret\n");
     let dso = t.path("function.so");
     Command::new("ld").arg("-shared").input_output(lib, &dso).checked_as("function provider");
@@ -193,7 +193,7 @@ fn defsym_import_aliases_need_a_copy_or_plt_address() {
 
 #[test]
 fn nobits_sizes_cannot_wrap_during_binning_or_address_assignment() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let obj = t.add_source("huge.s", ".text\n.globl _start\n_start: ret\n.bss\n.space 8\n");
     let original = std::fs::read(&obj).unwrap();
     let headers = u64::from_le_bytes(original[40..48].try_into().unwrap()) as usize;
@@ -219,7 +219,7 @@ fn nobits_sizes_cannot_wrap_during_binning_or_address_assignment() {
 
 #[test]
 fn elf32_nobits_cannot_extend_past_the_address_space() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("huge32.s", ".text\n.globl _start\n_start: ret\n.bss\n.space 0xffffffff\n", &["-m32"]);
     let (_, out) = t.link(&["-m", "elf_i386", "--no-check-sections"]);
     assert!(!out.status.success());
@@ -228,7 +228,7 @@ fn elf32_nobits_cannot_extend_past_the_address_space() {
 
 #[test]
 fn script_alignment_past_the_address_space_wraps_like_gnu_ld() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("start.s", ".text\n.globl _start\n_start: ret\n");
     let script = t.write("wrap.ld", "SECTIONS { .text 0xffffffffffffffff : ALIGN(16) { *(.text) } }");
     // GNU ld moves the start to 0 with a warning (lld rejects the script).
@@ -241,7 +241,7 @@ fn script_alignment_past_the_address_space_wraps_like_gnu_ld() {
 
 #[test]
 fn common_alignment_that_is_not_a_power_of_two_rounds_up_like_gnu_ld() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.add_source("commons.s", ".text\n.globl _start\n_start: ret\n.comm one,1,1\n.comm odd,8,4\n");
     // Rewrite `odd`'s alignment (a COMMON symbol's st_value) to 3, which
     // assemblers refuse to write.

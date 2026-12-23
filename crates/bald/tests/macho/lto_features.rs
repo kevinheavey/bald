@@ -288,7 +288,7 @@ fn bundle_output_loads_through_dlopen() {
             "dlopen of the bundle did not return 42: {}",
             String::from_utf8_lossy(&o.stderr)
         ),
-        _ => eprintln!("skipping the dlopen half: uv-managed Python unavailable"),
+        _ => eprintln!("skipping: the dlopen half: uv-managed Python unavailable"),
     }
 }
 

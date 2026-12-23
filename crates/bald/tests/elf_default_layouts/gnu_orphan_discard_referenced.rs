@@ -6,7 +6,7 @@ use bald_test_support_base::elf_core::TestDir;
 
 #[test]
 fn references_into_discarded_orphans_fail() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "a.s",
         ".globl _start\n_start: mov mydata(%rip), %eax\nret\n.section .mydata,\"aw\"\n.globl mydata\nmydata: .long 1\n\

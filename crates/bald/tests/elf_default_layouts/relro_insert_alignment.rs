@@ -39,7 +39,7 @@ int main(void) { for (hook *p = __hooks_start; *p; p++) (*p)(); return 0; }
         ("riscv64-linux-gnu-gcc", vec!["qemu-riscv64-static", "-L", "/usr/riscv64-linux-gnu"]),
     ] {
         if !available(cc) || runner.first().is_some_and(|q| !available(q)) {
-            eprintln!("skipping {cc}: toolchain or qemu missing");
+            eprintln!("skipping: {cc}: toolchain or qemu missing");
             continue;
         }
         let dir = scratch_dir();
@@ -96,7 +96,7 @@ int main(void) {
         ("riscv64-linux-gnu-gcc", vec!["qemu-riscv64-static", "-L", "/usr/riscv64-linux-gnu"]),
     ] {
         if !available(cc) || runner.first().is_some_and(|q| !available(q)) {
-            eprintln!("skipping {cc}: toolchain or qemu missing");
+            eprintln!("skipping: {cc}: toolchain or qemu missing");
             continue;
         }
         let dir = scratch_dir();

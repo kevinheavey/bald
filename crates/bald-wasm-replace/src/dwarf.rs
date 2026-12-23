@@ -29,7 +29,7 @@ pub(crate) fn plan(
     replaced: &HashSet<&str>,
     placings: &[Placing<'_>],
     resolver: &mut Resolver<'_, '_>,
-    offset: &dyn Fn(u32) -> Option<u64>,
+    offset: &dyn Fn(u32) -> Option<(u64, u64)>,
     mut writes: bald_wasm_replace_old::features::DebugWrites<'_>,
 ) -> Result<Debugged, String> {
     let mut sections: HashMap<String, Debug> = HashMap::new();
@@ -124,7 +124,13 @@ pub(crate) fn plan(
                         let ci = (symbol.index as usize).checked_sub(object.imports.len());
                         let body =
                             ci.and_then(|ci| placing.bodies.get(ci).copied().flatten()).filter(|_| !symbol.undefined());
-                        body.and_then(|b| offset(b.index().0)).map_or(tombstone, |at| at.wrapping_add_signed(r.addend))
+                        match body.and_then(|b| offset(b.index().0)) {
+                            Some(at) => {
+                                let len = object.code[(symbol.index as usize) - object.imports.len()].bytes.len();
+                                bald_wasm_replace_check::covered(&mut contents, &custom.name, &r, (len, at))
+                            }
+                            None => tombstone,
+                        }
                     }
                     9 => match object.custom.iter().find(|c| c.section == symbol.index as usize && c.name == STR) {
                         Some(pool) => {

@@ -6,7 +6,7 @@ use bald_test_support_base::elf_core::TestDir;
 
 #[test]
 fn reading_an_undeclared_region_requires_regions() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("a.s", ".globl _start\n.text\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     for (script, fails) in [
         ("SECTIONS { . = 0x400000; .text : { *(.text) } } x = ORIGIN(flash);", true),

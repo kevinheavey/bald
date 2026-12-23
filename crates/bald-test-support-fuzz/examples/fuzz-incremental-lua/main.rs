@@ -1,6 +1,7 @@
 //! Incremental Lua links against uncached scratch links after edits to weakly reached definitions.
 use anyhow::{Context, Result, bail, ensure};
 use bald_test_support_fuzz::{Rng, checked, root, run, symlink, which};
+use bald_test_support_fuzz_jobs::nothing_checked;
 use regex_lite::Regex;
 use std::collections::BTreeMap;
 use std::fs;
@@ -328,13 +329,11 @@ fn main() -> Result<()> {
         std::iter::once(options.compiler()).chain(options.cross.iter().map(|arch| format!("qemu-{arch}-static")))
     {
         if which(&tool).is_none() {
-            println!("skipping: {tool} not found");
-            return Ok(());
+            nothing_checked(format!("{tool} not found"));
         }
     }
     let Some(src) = options.src.clone().or_else(find_lua) else {
-        println!("skipping: no Lua 5.4 source (pass --lua-src DIR or cargo fetch lua-src)");
-        return Ok(());
+        nothing_checked("no Lua 5.4 source (pass --lua-src DIR or cargo fetch lua-src)");
     };
     let src = src.canonicalize()?;
     let start = Instant::now();

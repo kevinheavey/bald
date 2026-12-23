@@ -399,6 +399,9 @@ pub struct State {
     pub lex_warnings: Vec<String>,
     /// Active INCLUDE nesting, shared by nested parsers.
     pub include_depth: usize,
+    /// INCLUDEd files read so far. Files that each include the next one twice
+    /// are read 2^depth times.
+    pub included: usize,
     /// The `TARGET` in force for the files INPUT and GROUP name next.
     pub input_target: InputTarget,
     /// The last `ENTRY(symbol)`, at top level or inside SECTIONS, where GNU

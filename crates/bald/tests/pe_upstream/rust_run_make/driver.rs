@@ -24,7 +24,7 @@ fn diagnostics(output: &Output) -> String {
 
 fn driver_case(target: &'static str) -> Option<Case> {
     if !has_target(target) {
-        eprintln!("requires {target}");
+        eprintln!("skipping: requires {target}");
         return None;
     }
     let case = Case::new(target);
@@ -95,7 +95,7 @@ fn link_dedup() {
 
 fn long_linker_line(source: &str, batch: bool) {
     if !cfg!(windows) {
-        eprintln!("requires native Windows process creation");
+        eprintln!("skipping: requires native Windows process creation");
         return;
     }
     let case = Case::new(MSVC);
@@ -128,7 +128,7 @@ fn has_linker_info_lint() -> bool {
 #[test]
 fn msvc_incremental_full_link_info() {
     if !cfg!(windows) || !msvc_std() || !has_linker_info_lint() {
-        eprintln!("requires native MSVC link.exe and rustc linker_info diagnostics");
+        eprintln!("skipping: requires native MSVC link.exe and rustc linker_info diagnostics");
         return;
     }
     let case = driver_case(MSVC).unwrap();
@@ -155,7 +155,7 @@ fn msvc_incremental_full_link_info() {
 #[test]
 fn msvc_localized_linker_output() {
     if !cfg!(windows) || !has_rust_1_102() || !has_linker_info_lint() {
-        eprintln!("requires native Windows and the upstream rustc linker_info diagnostics");
+        eprintln!("skipping: requires native Windows and the upstream rustc linker_info diagnostics");
         return;
     }
     let Some(case) = driver_case(MSVC) else { return };

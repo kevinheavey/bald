@@ -9,7 +9,7 @@ use std::process::Command;
 /// records of C++ code do, to the personality function.
 #[test]
 fn a_fixed_executables_pointers_to_an_import_are_its_linkage_entry() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let flags = ["-O0", "-fno-pie", "-ffunction-sections", "-fdata-sections"];
     let source = |name: &str, extra: &str| {
         format!(

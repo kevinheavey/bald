@@ -9,7 +9,7 @@ use std::process::Command;
 
 #[test]
 fn insert_preserves_default_input_sorting() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("sort.s", ".globl _start,z,a\n.text\n_start: ret\n.section .data.z,\"aw\"\nz: .byte 1\n.section .data.a,\"aw\"\na: .byte 2\n");
     let script = t.write("insert.ld", "SECTIONS { .ins : { BYTE(3) } } INSERT AFTER .text;");
     let image = t.path("image");
@@ -24,7 +24,7 @@ fn insert_preserves_default_input_sorting() {
 
 #[test]
 fn lld_partial_insert_defsym_keeps_argument_order() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("partial.s", ".text\n.globl _start,b\n_start: ret\nb: ret\n");
     let script = t.write("insert.ld", "SECTIONS { .ins : { a = .; LONG(1) } } INSERT AFTER .text;");
     let linker = t.path("ld.lld");
@@ -47,7 +47,7 @@ fn lld_partial_insert_defsym_keeps_argument_order() {
 
 #[test]
 fn lld_writable_insert_preceding_relro_stays_writable() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("write.s", ".text\n.globl _start\n_start: movb $7, value(%rip)\nmov $60,%eax\nxor %edi,%edi\nsyscall\n.section .insert,\"aw\"\nvalue: .byte 0\n.section .data.rel.ro,\"aw\"\n.quad _start\n");
     let script = t.write("insert.ld", "SECTIONS { .ins : { *(.insert) } } INSERT AFTER .eh_frame;");
     let linker = t.path("ld.lld");
@@ -70,7 +70,7 @@ fn lld_writable_insert_preceding_relro_stays_writable() {
 
 #[test]
 fn gnu_insert_keeps_remaining_data_protected() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("relro.s", ".text\n.globl _start\n_start: ret\n.section .rodata,\"a\"\n.byte 1\n.section .tdata,\"awT\",@progbits\n.quad 2\n.section .init_array,\"aw\",@init_array\n.quad _start\n.section .fini_array,\"aw\",@fini_array\n.quad _start\n.section .data.rel.ro,\"aw\"\n.quad _start\n.section .myro,\"a\"\n.byte 3\n.section .mybs,\"aw\",@nobits\n.zero 8\n");
     let script = t.path("insert.ld");
     let image = t.path("image");
@@ -113,7 +113,7 @@ fn gnu_insert_keeps_remaining_data_protected() {
 
 #[test]
 fn gnu_trailing_insert_assignments_and_dot_definitions_follow_argument_order() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("defs.s", ".text\n.globl _start\n_start: ret\n");
     let script = t.path("script.ld");
     let image = t.path("image");
@@ -151,7 +151,7 @@ fn gnu_trailing_insert_assignments_and_dot_definitions_follow_argument_order() {
 
 #[test]
 fn lld_full_layout_resolves_later_insert_anchors() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("anchor.s", ".text\n.globl _start\n_start: ret\n");
     let linker = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &linker).unwrap();
@@ -176,7 +176,7 @@ fn lld_full_layout_resolves_later_insert_anchors() {
 
 #[test]
 fn gnu_default_bounds_follow_insert_dot_statements() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("bounds.s", ".text\n.globl _start\n_start: ret\n.data\n.byte 1\n.bss\n.zero 8\n");
     let script = t.path("script.ld");
     let image = t.path("image");
@@ -193,7 +193,7 @@ fn gnu_default_bounds_follow_insert_dot_statements() {
 
 #[test]
 fn insert_keeps_default_constructor_priorities() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("priorities.s", ".globl _start,early,late,normal\n.text\n_start: ret\n.section .init_array.300,\"aw\",@init_array\nlate: .quad _start\n.section .init_array,\"aw\",@init_array\nnormal: .quad _start\n.section .init_array.101,\"aw\",@init_array\nearly: .quad _start\n");
     let script = t.write("insert.ld", "SECTIONS { .ins : { BYTE(3) } } INSERT AFTER .data;");
     let image = t.path("image");
@@ -208,7 +208,7 @@ fn insert_keeps_default_constructor_priorities() {
 
 #[test]
 fn insert_relocatable_orphans_use_default_script_names() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("orphans.s", ".text\nnop\n.section .text.hot,\"ax\"\nret\n.section .rodata.k,\"a\"\n.byte 1\n.data\n.quad 3\n.bss\n.zero 4\n.section .foo,\"aw\"\n.quad 1\n");
     let script = t.write("insert.ld", "SECTIONS { .foo : { *(.foo) } } INSERT AFTER .data;");
     for policy in ["--unique", "--orphan-handling=discard"] {
@@ -235,7 +235,7 @@ fn insert_relocatable_orphans_use_default_script_names() {
 
 #[test]
 fn gnu_insert_trailing_cli_dot_is_before_default_sections() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("dot.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n");
     let script = t.write("insert.ld", "SECTIONS { .ins : { BYTE(1) } } INSERT AFTER .text;");
     for (expr, expected) in [("v=.", 0), ("v=ALIGN(32)", 0), ("v=.+0x10", 16)] {
@@ -254,7 +254,7 @@ fn gnu_insert_trailing_cli_dot_is_before_default_sections() {
 
 #[test]
 fn gnu_assignments_between_inserts_move_with_following_group() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("multi.s", ".globl _start,b\n.text\n_start: ret\nb: ret\n.data\n.quad a\n");
     let script = t.write("i.ld",
         "SECTIONS { .ins : { LONG(a) } } INSERT AFTER .text; a = 7; SECTIONS { .in2 : { LONG(2) } } INSERT AFTER .data;",
@@ -274,7 +274,7 @@ fn gnu_assignments_between_inserts_move_with_following_group() {
 
 #[test]
 fn gnu_writable_insert_before_rodata_keeps_relro() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object=t.object("before-rodata.s", ".globl _start,inserted,ro\n.text\n_start: ret\n.section .rodata,\"a\"\nro: .quad 5\n.section .data.rel.ro,\"aw\"\n.quad _start\n.section .custom,\"aw\"\ninserted: .quad 7\n.data\n.quad 9\n");
     let script = t.write("i.ld", "SECTIONS { .ins : { *(.custom) } } INSERT BEFORE .rodata;");
     for mode in ["-pie", "-shared", "-no-pie"] {
@@ -290,7 +290,7 @@ fn gnu_writable_insert_before_rodata_keeps_relro() {
 
 #[test]
 fn gnu_insert_trailing_dot_replays_default_bound_alignment() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object=t.object("align.s", ".globl _start\n.text\n_start: ret\n .data\n.globl data_v\ndata_v: .byte 7\n.bss\n.zero 3\n.section .foo,\"aw\"\n.globl ins_v\nins_v: .byte 1\n");
     for (anchor, expression, bound) in [(".data1", ". = ALIGN(0x1000);", "_edata"), (".bss", ". += 0x101;", "_end")] {
         let script =
@@ -313,7 +313,7 @@ fn gnu_insert_trailing_dot_replays_default_bound_alignment() {
 
 #[test]
 fn gnu_insert_can_anchor_to_a_later_fragment() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object(
         "later.s",
         ".globl _start,foo,bar,datum\n.text\n_start: ret\n.data\ndatum: .quad 11\n\
@@ -363,7 +363,7 @@ fn gnu_insert_can_anchor_to_a_later_fragment() {
 
 #[test]
 fn gnu_small_data_and_bss_bounds_follow_insert_statement_phases() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     for (triple, emulation, end_name) in
         [("riscv64-linux-gnu", "elf64lriscv", "__BSS_END__"), ("aarch64-linux-gnu", "aarch64linux", "__end__")]
     {
@@ -417,7 +417,7 @@ fn gnu_small_data_and_bss_bounds_follow_insert_statement_phases() {
 
 #[test]
 fn gnu_gc_empty_data_cursors_include_late_inserted_writable_sections() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object=t.object("gc-cursor.s", ".globl _start\n.text\n_start: lea _edata(%rip),%rdi\nlea _end(%rip),%rcx\n1: cmp %rcx,%rdi\njae 2f\nmovb $0,(%rdi)\ninc %rdi\njmp 1b\n2: mov $60,%eax\nxor %edi,%edi\nsyscall\n.section .data.unused,\"aw\"\n.quad 1\n.section .bss.unused,\"aw\",@nobits\n.zero 32\n.section .foo,\"aw\"\n.quad 7\n");
     for direction in ["BEFORE", "AFTER"] {
         let script = t.path("i.ld");
@@ -435,7 +435,7 @@ fn gnu_gc_empty_data_cursors_include_late_inserted_writable_sections() {
 
 #[test]
 fn gnu_missing_sdata_assignment_keeps_its_statement_cursor() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let source = t.path("s.s");
     let object = t.path("s.o");
     std::fs::write(&source,".globl _start\n.text\n_start: ret\n.data\n.quad __SDATA_BEGIN__\n.section .custom,\"aw\"\n.globl ins_end\n.quad 7\nins_end:\n.bss\n.zero 8\n").unwrap();
@@ -463,7 +463,7 @@ fn gnu_missing_sdata_assignment_keeps_its_statement_cursor() {
 /// is laid out, so `.` there is the end of the layout, not GNU ld's zero.
 #[test]
 fn lld_trailing_insert_assignments_see_the_end_of_the_layout() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("end.s", ".text\n.globl _start\n_start: ret\n.data\n.quad 1\n.bss\n.zero 100\n");
     let linker = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &linker).unwrap();

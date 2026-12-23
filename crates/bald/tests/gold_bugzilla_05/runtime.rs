@@ -61,7 +61,7 @@ fn pr_13359_tls_gd_access_without_own_tls_segment() {
         let so = format!("libtv{mode}.so");
         let out = f.driver_link("gcc", &[mode, "-shared", &format!("lib{mode}.o"), "-o", &so]);
         if mode == "-m32" && !out.status.success() {
-            eprintln!("skipping -m32: no 32-bit runtime ({})", stderr(&out));
+            eprintln!("skipping: -m32: no 32-bit runtime ({})", stderr(&out));
             continue;
         }
         assert!(out.status.success(), "{mode} shared: {}", stderr(&out));
