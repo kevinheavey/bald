@@ -1,4 +1,5 @@
 //! Unchanged objects' references and definitions for names affected by a relink.
+pub mod ahead;
 pub mod live;
 use bald_elf_archive_units::AllRecordedKeys;
 use bald_elf_replace_elf::{SYMBOL_SIZE, Symbol, string};
@@ -589,8 +590,11 @@ impl Shelf<'_, '_, '_> {
                 continue;
             }
             if selected.is_none() {
-                selected =
-                    Some(bald_elf_replace_inputs_tables::selection::selected::<PROVIDER_ONLY>(par, tables, changed)?);
+                let archives = tables.tables().iter().filter(|table| table.member.recorded.is_some());
+                let archives = archives.filter(|table| table.member.name.is_some()).map(|t| t.member.path.as_str());
+                let settled = self.settled_ahead(par, archives)?;
+                use bald_elf_replace_inputs_tables::selection;
+                selected = Some(selection::selected::<PROVIDER_ONLY>(par, tables, changed, settled)?);
             }
             if selected.as_ref().is_some_and(|s| !s.contains(&k)) || !self.context.lld() && disputed(k) {
                 let name = name.map_or("a name that goes".into(), String::from_utf8_lossy);

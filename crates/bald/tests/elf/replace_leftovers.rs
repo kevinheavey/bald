@@ -1,6 +1,6 @@
 //! What an edit takes away or uses for the first time, which a relink must
 //! show as a full link does: each step is compared with one.
-use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_elf::elf_harness::driver;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -390,5 +390,25 @@ fn a_nested_archives_member_nothing_asks_for_any_more_goes() {
     for name in ["lazy.c", "lazy_nested.c"] {
         let files = [("main.c", main), ("g.c", asks), (name, member)];
         compare((&["-O1"], &[]), &files, &[("g.c", alone), ("g.c", asks), ("g.c", alone)], |image, _| printed(image));
+    }
+}
+
+/// Nor is a member kept for a name a shared library ahead of its archive
+/// has: the program's reference binds to the library's.
+#[test]
+fn a_member_a_library_ahead_stands_in_for_goes() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let object = t.obj("shared.c", "int o(void) { return 40; }", &["-fPIC"]);
+    let library = t.path("libshared.so");
+    output_ok(Command::new("cc").arg("-shared").arg(object).arg("-o").arg(&library), "link the library");
+    let (library, directory) = (library.display().to_string(), t.path("").display().to_string());
+    let main = "#include <stdio.h>\nint o(void); int g(void);\n\
+        int main(void) { printf(\"%d %d\\n\", o(), g()); return 0; }";
+    let (asks, alone) = ("int o2(void); int g(void) { return o2(); }", "int g(void) { return 9; }");
+    let files = [("main.c", main), ("g.c", asks), ("lazy.c", "int o(void) { return 4; } int o2(void) { return 5; }")];
+    let rpath = format!("-Wl,--no-as-needed,-rpath,{directory}");
+    for named in [vec![library], vec![format!("-L{directory}"), "-lshared".to_owned()]] {
+        let link: Vec<&str> = std::iter::once(&rpath).chain(&named).map(String::as_str).collect();
+        compare((&["-O1"], &link), &files, &[("g.c", alone), ("g.c", asks), ("g.c", alone)], |image, _| printed(image));
     }
 }

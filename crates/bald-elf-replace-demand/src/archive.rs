@@ -45,6 +45,7 @@ pub fn note_order(inputs: &[bald_args_common::Input<'_>]) {
     };
     let first = inputs.iter().position(|i| !object(i)).unwrap_or(inputs.len());
     FIRST_OTHER.store(first, std::sync::atomic::Ordering::Relaxed);
+    bald_elf_replace_inputs::ahead::note(inputs);
 }
 
 /// The names this link's loose objects ask for strongly, as the cache's
