@@ -723,13 +723,11 @@ and also reads the PDB.
 
 Nothing here affects a running program, so a failure must say which part of the file is wrong.
 
-**Now:** the Lean linker [writes](link-output.md) all of this. For files from other linkers it checks none of it.
+**Now:** [`SystemLinkCompareDebugMain`](link-debug-check.md) checks build IDs, notes, debug information, symbols,
+separate debug files and maps of programs from Bald, GNU ld and LLD.
 
 **Next**
-- Check that a build ID is the digest that the option asks for. Bald's own
-  digests are specified in [`bald-validate-build-id`](../crates/bald-validate-build-id/README.md).
-- Check relocated DWARF, symbol tables, `-r` and `--emit-relocs`.
-- Check [separate debug files](../crates/bald-validate-debug/README.md) and `-Map`.
+- Check `-r`, and the relocations of `--emit-relocs`.
 - Take a compiled LTO link's native objects through `LinkReferenceCompare`. The check of LLVM's
   resolution choices in `bald-validate-lto` can stay in Rust.
 
