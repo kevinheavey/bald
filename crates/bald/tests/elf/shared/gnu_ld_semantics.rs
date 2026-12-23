@@ -900,7 +900,7 @@ fn equal_init_priorities_use_names_then_input_order_while_text_keeps_its_groups(
 /// needs `libs5` too: a library in a group can hold itself in the link.
 #[test]
 fn an_as_needed_library_in_a_group_does_not_keep_itself() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     for (name, text) in [
         ("main", "call n8@PLT\ncall n3@PLT\n"),
         ("s1", ".globl n3, n2\nn3: nop\nn2: nop\n"),
