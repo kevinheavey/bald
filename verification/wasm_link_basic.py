@@ -111,6 +111,7 @@ __attribute__((export_name("start"))) int start(int x) {
 # Each is one set of options, tried on a program with and without imports.
 OPTIONS = [
     [], ["--export-all"], ["--export-all", "--import-table"], ["--export-dynamic"], ["--export=visible"], ["--export=absent"], ["--export-if-defined=absent"],
+    ["--export-if-defined=__heap_base"], ["--export-if-defined=__indirect_function_table"],
     ["--export=also", "--export-if-defined=shown"], ["--entry=start"], ["--entry=absent"], ["-u", "absent"],
     ["--no-gc-sections"], ["--strip-all"], ["-s", "--keep-section=name"], ["--strip-debug"], ["--compress-relocations", "-S"], ["-O2"],
     ["--import-memory"], ["--import-memory=a,b"], ["--import-memory", "--export-memory"], ["--export-memory=other"],
@@ -188,8 +189,12 @@ def randoms(work):
 def combined(work):
     """`-r` on C++ with constructors and on a program with debug information."""
     c = lambda name, source, **kwargs: compile_(work, name, source, "-O1", "-g", "-ffreestanding", "-fno-inline", **kwargs)
-    pairs = relinks(work, "constructors", [c("constructors", CONSTRUCTORS, cxx=True), c("constructors2", CONSTRUCTORS2, cxx=True)],
-                    ["--no-entry"])
+    objects = [c("constructors", CONSTRUCTORS, cxx=True), c("constructors2", CONSTRUCTORS2, cxx=True)]
+    pairs = relinks(work, "constructors", objects, ["--no-entry"])
+    # Exports leave the constructors to a program that names them.
+    for i, runs in enumerate((["-u", "__wasm_call_ctors"], ["--export=__wasm_call_ctors"], ["--export-if-defined=__wasm_call_ctors"], ["--export-all"])):
+        if outputs := compare(work, f"constructors-named{i}", ["--no-entry", *runs, *objects]):
+            pairs.append((f"constructors {' '.join(runs)}", outputs))
     pairs += relinks(work, "wrap", [c("wrapped", WRAPPED), c("wrap", WRAP)], ["--no-entry", "--wrap=answer"])
     objects = [c("calls", CALLS), c("helpers", HELPERS)]
     pairs += relinks(work, "debug", objects, ["--no-entry"])

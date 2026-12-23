@@ -208,6 +208,9 @@ def madeData : List String :=
    "__stack_low", "__stack_high", "__wasm_first_page_end", "__rodata_start", "__rodata_end"]
 def tableName : String := "__indirect_function_table"
 
+/-- Names that the linker always has a definition for. -/
+def madeNames : List String := madeFunctions ++ madeGlobals ++ madeData ++ [tableName]
+
 /-- Names that the linker defines if no input does. -/
 def isMade : SymbolKind → String → Bool
   | .func, n => madeFunctions.contains n
@@ -438,7 +441,8 @@ def Link.destructors (l : Link) : Option Thing :=
 /-- Whether an input or option arranges to run the constructors itself.
 `--export-all` does, as it exports the function that runs them. -/
 def Link.callsConstructors (l : Link) : Bool :=
-  l.options.exportAll || (l.options.exports.contains "__wasm_call_ctors") ||
+  let o := l.options
+  o.exportAll || (o.undefined ++ o.exports ++ o.exportsIfDefined ++ o.entry.toList).contains "__wasm_call_ctors" ||
   l.files.any fun o => o.symbols.any fun s => s.name == "__wasm_call_ctors"
 
 /-- Whether exported functions have to run constructors and destructors. -/
@@ -490,7 +494,7 @@ def Link.required (l : Link) : List String :=
   l.options.memoryNames ++ l.options.entry.toList ++
   (if l.options.exportAll then ["__wasm_call_ctors"] else []) ++
   l.options.exports.filter (!l.absent ·) ++
-  l.options.exportsIfDefined.filter l.chosen.contains ++
+  l.options.exportsIfDefined.filter (fun n => l.chosen.contains n || madeNames.contains n) ++
   l.rows.flatMap fun r => match l.symbol? r with
     | none => []
     | some s =>

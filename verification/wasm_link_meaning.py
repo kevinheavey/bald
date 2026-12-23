@@ -397,6 +397,8 @@ def freestanding(work):
     link(work, "constructors-all", ["--no-entry", *objects, "--export-all"])
     link(work, "sections", ["--no-entry", c("sections", SECTIONS, "-O1"), c("sections2", SECTIONS2, "-O1"),
                              c("sections3", SECTIONS3, "-O1")])
+    for i, runs in enumerate((["-u", "__wasm_call_ctors"], ["--export-if-defined=__wasm_call_ctors"])):
+        link(work, f"constructors-named{i}", ["--no-entry", *objects, *runs])
     outside = ["--no-entry", c("outside", OUTSIDE, "-O1"), "--allow-undefined", "-z", "stack-size=8192"]
     link(work, "outside", outside)
     link(work, "memory", [*outside, "--import-memory", "--export-memory=shared", "--export-table"])
