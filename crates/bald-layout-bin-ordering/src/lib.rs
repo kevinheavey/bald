@@ -306,7 +306,7 @@ impl CodeOrder<'_, '_> {
                 files,
                 resolution,
                 object_profiles,
-                text_edges,
+                (text_edges, self.warn_missing.then_some(self.dsos)),
                 self.folded,
                 placements,
             )?;

@@ -72,6 +72,28 @@ fn lld_refuses_bare_z_keys() {
 }
 
 #[test]
+fn lld_names_call_graph_symbols_it_cannot_place() {
+    let Some(mut t) = start() else { return };
+    t.add_source(
+        "u.s",
+        ".globl absolute\nabsolute = 5\n.weak undefined\n.quad undefined\n.section .note.GNU-stack,\"\",@progbits\n",
+    );
+    let graph = t.write("graph.txt", "_start missing 1\nabsolute _start 1\nundefined _start 1\n_start _start 1\n");
+    let file = format!("--call-graph-ordering-file={}", graph.display());
+    let (linked, stderr) = link(&t, "ld.lld", &[&file]);
+    assert!(linked, "{stderr}");
+    for warning in [
+        "no such symbol: missing",
+        "unable to order absolute symbol: absolute",
+        "unable to order undefined symbol: undefined",
+    ] {
+        assert_eq!(stderr.matches(warning).count(), 1, "{warning}: {stderr}");
+    }
+    assert_eq!(stderr.lines().count(), 3, "{stderr}");
+    quiet(&t, "ld.lld", &[&file, "--no-warn-symbol-ordering"]);
+}
+
+#[test]
 fn gnu_warns_about_unaligned_built_in_segment_addresses() {
     let Some(t) = start() else { return };
     for (option, segment) in [("-Tldata-segment=3", "ldata"), ("-Trodata-segment=0x1100", "rodata")] {

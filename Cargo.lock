@@ -8281,6 +8281,7 @@ dependencies = [
  "bald-arithmetic",
  "bald-binary-read",
  "bald-call-graph-types",
+ "bald-dynamic",
  "bald-elf-ppc64",
  "bald-elf-types",
  "bald-input-types",
@@ -8293,6 +8294,7 @@ dependencies = [
  "bald-resolve-types",
  "bald-stable-buckets",
  "bald-symbol-list",
+ "bald-symbol-order-warnings",
  "rustc-hash",
 ]
 
