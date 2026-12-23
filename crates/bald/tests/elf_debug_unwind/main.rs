@@ -44,4 +44,5 @@ mod split_debug_relocations;
 mod support;
 mod unwind_record_relocations;
 mod unwind_symbols;
+mod wide_unwind_records_collection;
 mod zdebug_without_zlib_header;
