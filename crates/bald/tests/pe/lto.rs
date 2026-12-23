@@ -793,6 +793,28 @@ fn an_alternate_name_beside_a_data_import_survives_gc() {
     }
 }
 
+/// A bitcode common between two native weak defaults takes the name before
+/// the second one is read, as a native common does.
+#[test]
+fn a_bitcode_common_separates_native_weak_defaults() {
+    let Some(library) = library() else {
+        return;
+    };
+    let t = P::new();
+    let target = "x86_64-pc-windows-msvc";
+    let entry = "int hook __attribute__((weak)) = 2; int g(void); int entry(void) { return g() + hook; }";
+    let entry = cc(&t, "entry", entry, target, "-fno-lto");
+    let last = cc(&t, "last", "int hook __attribute__((weak)) = 4;", target, "-fno-lto");
+    for mode in ["-fno-lto", "-flto", "-flto=thin"] {
+        let common = "__attribute__((common)) int hook; int g(void) { return 42; }";
+        let common = cc(&t, "common", common, target, mode);
+        run(command(&t, &library, "x64").args([&entry, &common, &last]).env("BALD_CACHE", "0"));
+        assert_runs_42(&t.path("app.exe"));
+        let error = run_err(command(&t, &library, "x64").args([&entry, &last, &common]).env("BALD_CACHE", "0"));
+        assert!(error.contains("duplicate symbol: hook"), "{mode}: {error}");
+    }
+}
+
 /// lld-link's LTO tuning, which Chromium-style Windows ThinLTO builds pass:
 /// `/opt:lldltojobs=`, `/opt:lldltocgo=` (the code-generation level),
 /// `/opt:lldltopartitions=`, `/lldltocachepolicy:` and `-mllvm:` with a
