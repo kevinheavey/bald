@@ -68,8 +68,18 @@ structure Loose (d : Contribution) where
 
 def Loose.has {d : Contribution} (f : Loose d) (q : Nat) : Bool := f.first ≤ q && q < f.first+f.count
 
-/-- What the loader writes, as addresses and sizes. -/
-def writes (v : View) (b : ByteArray) : List (Nat × Nat) := v.entries.map fun e => (e.site,v.written b e)
+/-- Whether the loader binds all functions at once. -/
+def eager (v : View) : Bool :=
+  (v.tags.lookup 24).isSome || (v.tags.lookup 30).getD 0 &&& 8 == 8 || (v.tags.lookup 0x6ffffffb).getD 0 &&& 1 == 1
+
+/-- What the loader writes, as addresses and sizes. For lazy binding, this
+includes its own words after the start of the GOT and the address of its code
+for descriptors, which older versions of glibc use. -/
+def writes (v : View) (b : ByteArray) : List (Nat × Nat) :=
+  v.entries.map (fun e => (e.site,v.written b e)) ++
+    if eager v then [] else
+      ((v.tags.lookup 23).bind fun _ => v.tags.lookup 3).toList.map (fun t => (t+8,16)) ++
+        (v.tags.lookup 0x6ffffef7).toList.map fun a => (a,8)
 
 def Contribution.needs (d : Contribution) : Nat :=
   4 ||| (if d.writes then 2 else 0) ||| (if d.code then 1 else 0)
@@ -200,7 +210,7 @@ private def pltHeader : List Nat := [1,0x7a,0x52,0,1,0x78,16,1,0x1b,0x0c,7,8,0x9
 
 /-- If a frame covers a PLT entry, then it describes the entry's code. Returns the
 start of the frame. -/
-private def Context.covered (c : Context) (a : Nat) (cold : Bool) : Result (Option Nat) := do
+private def Context.covered (c : Context) (a : Nat) (cold : Bool) (either : Bool := false) : Result (Option Nat) := do
   let wrong := "incorrect unwind information for a PLT entry"
   if c.table.isEmpty then return none
   let row := Unwind.lookup c.table a
@@ -219,7 +229,7 @@ private def Context.covered (c : Context) (a : Nat) (cold : Bool) : Result (Opti
   else
     let last := row.1+size-16
     require (size % 16 == 0 && c.fixed last 16 5 && (c.starts last [0xff,0x25] || c.starts last endbr)) wrong
-    require (own == pltProgram (c.starts a endbr) && row.1 % 16 == 0 && (a-row.1)%16 == 0 && row.1 < a) wrong
+    require ((own == pltProgram (c.starts a endbr) || either && own == pltProgram false) && row.1 % 16 == 0 && (a-row.1)%16 == 0 && row.1 < a) wrong
   return some row.1
 
 /-- An unbound slot leads to code that passes the index of its relocation to
@@ -254,10 +264,24 @@ def Context.entry (c : Context) (a : Nat) : Result Nat := do
   let _ ← c.covered a false
   if let some e := c.v.sites[site]? then
     if c.v.machine.request e.code == some .jump then
-      let flags := (c.v.tags.lookup 30).getD 0 ||| ((c.v.tags.lookup 0x6ffffffb).getD 0 &&& 1)*8
       -- Eager binding never uses the first value.
-      require (flags &&& 8 == 8 || c.lazy site) "PLT resolver path differs"
+      require (eager c.v || c.lazy site) "PLT resolver path differs"
   return site
+
+/-- Older versions of glibc fill in descriptors on their first use, by way of
+code that passes on the second word of the GOT and jumps through a word of its own. -/
+def Context.trampoline (c : Context) : Result Unit := do
+  let wrong := "invalid code for lazy TLS descriptors"
+  let (some a,some word) := (c.v.tags.lookup 0x6ffffef6,c.v.tags.lookup 0x6ffffef7) | do
+    require (c.v.tags.lookup 0x6ffffef6 == none && c.v.tags.lookup 0x6ffffef7 == none) wrong
+    return
+  let start := c.skip a
+  require (c.fixed a (start-a+12) 5 && c.starts start [0xff,0x35] && (c.jump (start+6)).isSome) wrong
+  require (c.rip (start+2) == (c.v.tags.lookup 3).map (·+8) && c.jump (start+6) == some word) wrong
+  require (word % 8 == 0 && c.v.allows 6 word 8) wrong
+  -- GNU ld can use the rule for entries without ENDBR64, which is wrong
+  -- just before the jump.
+  let _ ← c.covered a true true
 
 /-! ## Following references -/
 
@@ -461,7 +485,8 @@ private def Context.general (c : Context) (field site : Nat) (k : Key) : Result 
 private def Context.access (c : Context) (base file : Nat) (d : Contribution) (r : Reloc) (next : Option Reloc)
     (module : Option Nat) : Result (Access c) := do
   let k := c.x.plan.link.key file r.symbol
-  let (start,tp) ← c.block
+  -- A file without its own variables can still use those of others.
+  let (start,tp) ← if c.v.template.isNone then pure (0,0) else c.block
   let some p := c.near base d.size | throw "section is not in the file"
   let old := fun q n => if q+n ≤ d.size then (List.range n).map fun i => bytes d.data (q+i) else []
   let new := fun q n => if q+n ≤ d.size then (List.range n).map fun i => bytes c.b (p+q+i) else []
@@ -691,12 +716,16 @@ private def Context.seeds (c : Context) : Result (List (Nat × Nat)) := do
         let a := if (origin x i).tls then a+(c.v.template.map Prod.fst).getD 0 else a
         if mergeable (origin x i) || a < off then none else some (i,a-off)
     | _ => none
-  for (k,_) in x.tables.rowOf.toList do
+  for (k,row) in x.tables.rowOf.toList do
     let want := x.wantedSymbol k
     if !(x.plan.place k matches .inside ..) then continue
-    let found := (c.rows.getD want.name []).filterMap fun i => (c.v.symbol c.b i).filter fun s =>
-      s.defined && s.tag == want.tag
-    let [s] := found | throw s!"missing or ambiguous export {describe c k}"
+    let found := (c.rows.getD want.name []).filterMap fun i => ((c.v.symbol c.b i).filter fun s =>
+      s.defined && s.tag == want.tag).map (i,·)
+    let [(i,s)] := found | throw s!"missing or ambiguous export {describe c k}"
+    let own := x.tables.rows[row]!
+    let some p := (c.v.tags.lookup 6).bind fun t => c.v.offset c.b (t+24*i) 24 | throw "missing symbol table"
+    require (bytes c.b (p+4) % 16 == own.kind && bytes c.b (p+5) % 4 == own.visibility % 4 && number c.b (p+16) 8 == own.size)
+      s!"different type or size of {describe c k}"
     out := (start k s.value).toList ++ out
   if x.plan.options.kind != .shared then
     if let some k := x.plan.link.source.index[x.plan.options.entry.getD "_start"]? then
@@ -709,11 +738,16 @@ private def Context.seeds (c : Context) : Result (List (Nat × Nat)) := do
     out := s.pieces.toList.map (fun (i,off) => (i,at_+off)) ++ out
   -- One function made of pieces from several files.
   for (name,tag,symbol) in [(".init",12,x.plan.options.init),(".fini",13,x.plan.options.fini)] do
+    require ((x.dynamic.lookup tag).isSome == (c.v.tags.lookup tag).isSome) s!"missing or unexpected {symbol}"
     let some i := x.layout.at_[name]? | continue
     let some k := x.plan.link.source.index[symbol]? | continue
     let s := x.layout.sections[i]!
     if x.defined k != s.addr then continue
     let some at_ := c.v.tags.lookup tag | throw s!"missing {symbol}"
+    -- It also runs through the space between two pieces.
+    for (q,next) in s.pieces.toList.zip (s.pieces.toList.drop 1) do
+      let from_ := q.2+x.plan.atoms[q.1]!.data.size
+      require ((List.range (next.2-from_)).all fun n => c.starts (at_+from_+n) [0x90]) s!"different code in {symbol}"
     out := s.pieces.toList.map (fun (i,off) => (i,at_+off)) ++ out
   return out
 
@@ -756,6 +790,13 @@ private def promised (v : View) (b : ByteArray) : Result Nat := do
       walk fuel next
   walk (s.filesz+1) 16
 
+/-- The loader finds the definitions of this file in each hash table. -/
+private def Context.found (c : Context) : Bool :=
+  let symbols := (List.range (count c.v c.b)).map (c.v.symbol c.b)
+  let exports := symbols.zipIdx.filterMap fun (s,i) => if s.any View.Symbol.defined then some i else none
+  -- GNU ld leaves out most of a table that would have no entries.
+  exports.isEmpty || Dynamic.checkHashes c.b c.v.segments c.v.tags (symbols.map fun s => (s.map View.Symbol.name).getD []) exports
+
 /-- What the loader is asked to do with the file as a whole. -/
 private def Context.whole (c : Context) : Result Unit := do
   let own := c.x.dynamic
@@ -771,6 +812,9 @@ private def Context.whole (c : Context) : Result Unit := do
   let symbolic := fun (ts : List (Nat × Nat)) => (ts.lookup 16).isSome || (ts.lookup 30).getD 0 &&& 2 == 2
   require (symbolic own == symbolic c.v.tags) "symbolic binding differs"
   require ((← promised c.v c.b) == features c.x.plan) "different GNU properties"
+  require c.found "invalid symbol hash table"
+  require (c.v.template.all fun t => t.2.1 ≤ t.2.2.1) "invalid TLS segment"
+  c.trampoline
 
 /-- The memory of all compared sections, in order. -/
 def Report.spans {table : Array Unwind.Row} (r : Report x v b table) (thread : Bool := false) : List (Nat × Nat) :=

@@ -155,8 +155,12 @@ and descriptors that the loader stores must be for the same symbol.
 
 A PLT entry may use its own slot or a shared GOT word. If the slot is bound
 lazily, its first value must lead to the loader with that slot's relocation.
+GNU ld's code for lazy descriptors, which older versions of glibc use, is checked
+in the same way.
 `mov` and indirect calls through the GOT may have been relaxed. The libraries,
-name, search paths, interpreter, symbolic binding and GNU properties must agree.
+name, search paths, interpreter, symbolic binding and processor features must agree.
+Each export must have its type, visibility, size and version, and the loader must find
+it in every hash table. `_init` and `_fini` must have the same pieces in the same order.
 
 The loader may only write the relocated fields of a section, and no two sections
 may overlap. This matters for private storage, whose place is known only from
@@ -181,7 +185,9 @@ Not compared:
 
 - Sections that nothing leads to, and their frame records. The output lists the
   sections, apart from merged constants.
-- Bytes that never run, such as the padding of a PLT entry.
+- Bytes that never run, such as the padding of a PLT entry, padding between
+  variables, and words that the loader overwrites.
+- GNU properties other than processor features. At most, a loader refuses a file because of them.
 - Static files, other machines, and LLD's conversion of `.ctors`.
 
 [The test](../verification/system_link_compare.py) compares GNU ld, LLD and Bald
