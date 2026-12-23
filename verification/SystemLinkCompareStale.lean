@@ -1,4 +1,4 @@
-import SystemLinkAudit
+import SystemLinkCompareScript
 
 /-! What an old link can leave in a file besides references: names for other modules,
 requests to the loader, and symbols for the start and end of a section. Nothing in
@@ -61,7 +61,7 @@ which have no tags. -/
 def edge (x : Image) (v : View) (name : String) (a : Nat) (alone : Bool := false) : Result (List (Nat × Nat)) := do
   let l := x.layout
   let expect := fun ok => require ok s!"reference to `{name}' differs"
-  if l.defined.contains name then return []
+  if (scripted x name).isSome then return landmark x name a
   let within := fun (name : String) (start : Nat) => ((do
     let s := l.sections[← l.at_[name]?]!
     guard (s.made.isEmpty && s.data.isEmpty)
@@ -97,6 +97,7 @@ def edges (x : Image) (known : HashMap String Nat) (startup : Nat × Nat) (secti
   let ends := (known["__rela_iplt_start"]?,known["__rela_iplt_end"]?)
   require (startup.1 == startup.2 || ends == (some startup.1,some startup.2)) "the program does not apply its relocations"
   for name in if startup.1 == startup.2 then "__rela_iplt"::empty else empty do
+    if (scripted x (name++"_start")).isSome then continue
     if let (some start,some stop) := (known[name++"_start"]?,known[name++"_end"]?) then
       require (start == stop) s!"reference to `{name}_end' differs"
   let bss := fun (d : Contribution) => d.writes && d.zero && !d.tls && outputName d.name == ".bss"
