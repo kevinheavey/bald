@@ -69,7 +69,7 @@ def cli_targets():
 
 
 def check_lean(path, name):
-    if path.parent != ROOT / "verification/aeneas" or not re.fullmatch(r"(?:\w+\.)?\w+", name):
+    if path.parent != ROOT / "verification/aeneas" or not re.fullmatch(r"(?:[\w.]+\.)?\w+", name):
         raise ValueError(f"unexpected Lean proof link {name} in {path}")
     source = path.read_text()
     namespace, _, theorem = name.rpartition(".")

@@ -1002,6 +1002,42 @@ These functions of the same part have no theorem yet. Tests cover them:
   does not link DWARF frames before stream 45. They also change whole `MachoObject`s
   through closures and iterators.
 
+### Option tables and response files
+
+`scripts/check-crates-aeneas.py --format args` checks these. The older
+[command-line suite](elf-command-line-interactions.md) of `check-aeneas.sh --cli` holds the
+option tables themselves, and its theorems replaced several harnesses of
+`bald-driver-options`: `CliShipped.countOperands`, `CliShipped.controls`,
+`CliChoice.Extracted.resolve`, `cpu` and `joined`, `CliDriver.Extracted.selection`, and
+`selectLibrary` and `rewriteQuestion` in `CliWidths.Check`.
+
+- [ResponseWords](../verification/aeneas/ResponseWords.lean),
+  [ResponseFiles](../verification/aeneas/ResponseFiles.lean),
+  [ResponseQuoted](../verification/aeneas/ResponseQuoted.lean) and
+  [ResponseMark](../verification/aeneas/ResponseMark.lean):
+  [response files](response-replay-verification.md#what-is-proved) in each dialect.
+- [OptionGroups](../verification/aeneas/OptionGroups.lean): an option takes the words it
+  owns, or those that are left. The number that it owns is a parameter of this and the
+  next two theorems.
+- [LibraryPathScan](../verification/aeneas/LibraryPathScan.lean): the scan for LLD's
+  search directories, which skips ahead to words that look like one, finds those of every
+  search option in order and none that another option owns. It assumes that no option owns
+  more than `max_operands`. A plain test checks that for every spelling in the tables.
+- [EmulationScan](../verification/aeneas/EmulationScan.lean): GNU's emulation is the last
+  that an option selects, and a final `-m` without a name differs from an empty name.
+  `CliChoice.Extracted.from_group` gives what one option selects.
+- [OutputConflicts](../verification/aeneas/OutputConflicts.lean): LLD's lines about
+  conflicting outputs for every combination of options and any error limit. Plain tests check
+  that the parsed settings reach it.
+- [VersionHandoff](../verification/aeneas/VersionHandoff.lean): when a rejected link is
+  offered to WebAssembly, and that only the native frontend gets the version banner.
+  `CliInfo.Extracted.short` covers which inputs let `-v` continue.
+- [NativeOptions](../verification/aeneas/NativeOptions.lean): whether an option word that is
+  not UTF-8 is a library directory, a bad value or unknown, for a word of any length and any
+  driver table.
+- [NatvisNotes](../verification/aeneas/NatvisNotes.lean): a Natvis file goes without a
+  dependency note exactly if its contents went into the relink key.
+
 ### WebAssembly inline operands
 
 `scripts/check-wasm-spelling-aeneas.sh` extracts `flag_only` and `with_value`

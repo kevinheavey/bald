@@ -1,11 +1,13 @@
-import CliTable
+import ResponseBytes
 import CliResponse
+import Straight
 
 /-! Recover the POSIX response-file table from the extracted Rust constant
 initializer. The processed prefix follows the byte classes, and the untouched
 suffix still contains plain bytes. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_response_bytes bald_response_bytes.quoting
 namespace CliResponse.Extracted
+set_option linter.unusedSimpArgs false
 
 def kind : ByteKind → PosixByte
   | .plain => .Plain
@@ -115,11 +117,8 @@ private theorem fill (g : Bool) (fuel : Nat) (t : Table) (i : Std.Usize)
     have cast : (UScalar.cast .U8 i).val = i.val := by
       rw [UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt small
     obtain ⟨u, wrote, hu⟩ := stored t i g small inv
-    have inc := Usize.add_spec (x := i) (y := 1#usize) (by scalar_tac)
-    have add : ∃ next, i + 1#usize = ok next ∧ next.val = i.val + 1 := by
-      cases h : i + 1#usize <;> simp_all
-    obtain ⟨next, add, hn⟩ := add
-    obtain ⟨r, recs, hr⟩ := ih u next (by omega) (by rw [hn]; exact hu)
+    obtain ⟨next, add, addw, hn⟩ := Straight.plusSize i 1#usize (by scalar_tac)
+    obtain ⟨r, recs, hr⟩ := ih u next (by rw [hn]; exact (by omega : i.val + 1 + fuel = 256)) (by rw [hn]; exact hu)
     refine ⟨r, ?_, hr⟩
     have tick : classify_loop.body g t i = ok (cont (u, next)) := by
       unfold store at wrote
@@ -132,7 +131,7 @@ private theorem fill (g : Bool) (fuel : Nat) (t : Table) (i : Std.Usize)
         equals ok (special i.val) =>
           rw [← cast]
           exact special_eq _
-      simp only [bind_ok, wrote, add]
+      simp only [bind_ok, wrote, add, addw]
     unfold classify_loop at recs ⊢
     rw [loop.eq_1]
     simp only [tick, bind_ok, recs]

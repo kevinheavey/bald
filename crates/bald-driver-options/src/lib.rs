@@ -6,7 +6,6 @@ use bald_driver_options_trie::{Node, lookup};
 include!(concat!(env!("OUT_DIR"), "/schema.rs"));
 include!(concat!(env!("OUT_DIR"), "/macho_arity.rs"));
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum Driver {
     Native,
     /// Explicit GNU BFD personality.
@@ -21,7 +20,6 @@ pub enum Driver {
 }
 /// Native grammar selected by the executable name, before any emulation or Darwin override.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum ProgramDriver {
     Native,
     Gnu,

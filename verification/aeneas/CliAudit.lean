@@ -28,7 +28,7 @@ import CliInfoRefines
 import CliInputsRefines
 import CliPolicyRefines
 import CliSlotGrammar
-import CliWriterRefines
+import CliResponse
 
 /-! Inspect the transitive dependencies of the public contracts. This
 includes the Rust translations, the library models and the specifications. -/
@@ -183,10 +183,7 @@ run_cmd do
       ``CliDeferred.Extracted.declined, ``CliDeferred.Extracted.claimed, ``CliDeferred.Extracted.invalid,
       ``CliDeferred.Extracted.immediate, ``CliDeferred.Extracted.unregistered, ``CliDeferred.Extracted.add_map,
       ``CliDeferred.Extracted.no_map, ``CliDeferred.Extracted.no_pdb,
-      ``CliResponse.roundtrip, ``CliResponse.Extracted.whitespace, ``CliResponse.Extracted.table,
-      ``CliResponse.Extracted.posix, ``CliResponse.Extracted.quoted_step, ``CliResponse.Extracted.windows_eof,
-      ``CliResponse.Extracted.windows_other, ``CliResponse.Extracted.posix_body,
-      ``CliResponse.Extracted.windows_body, ``CliResponse.Extracted.recover]
+      ``CliResponse.roundtrip]
   for target in targets do
     for ax in ← collectAxioms target do
       unless [``propext, ``Classical.choice, ``Quot.sound].contains ax do

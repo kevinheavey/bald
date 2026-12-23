@@ -1,4 +1,4 @@
-import CliTableRefines
+import ResponseTable
 
 /-! The Rust response-file transition functions. POSIX lookahead is an
 arbitrary successful callback. Windows backslash counts range over usize.
@@ -156,3 +156,8 @@ theorem windows_other (quoted pair : Bool) (n : Std.Usize) (b : Std.U8)
   · cases quoted <;> cases h : windowsSpace b.val <;> simp [winSpace, h]
 
 end CliResponse.Extracted
+
+open CliResponse.Extracted
+#print axioms posix
+#print axioms quoted_step
+#print axioms windows_other

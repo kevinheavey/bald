@@ -155,17 +155,19 @@ def bind_foreign(path, types, functions):
         return signature
     for i, name in enumerate(functions):
         # A signature ends at the blank line before the next declaration.
-        text, count = re.subn(rf"\naxiom {re.escape(name)}\s*:((?:.+\n)+)",
-                              lambda match: fields.append(f"  function{i} :{own(match[1])}")
-                              or f"\ndef {name} :{match[1].rstrip()} :=\n  Foreign.function{i}\n", text)
+        text, count = re.subn(rf"\naxiom {re.escape(name)}\s*:\s*((?:.+\n)+)",
+                              lambda match: fields.append(f"  function{i} : {own(match[1])}")
+                              or f"\ndef {name} : {match[1].rstrip()} :=\n  Foreign.function{i}\n", text)
         if count != 1:
             raise ValueError(f"expected one undeclared function {name} in {path.name}")
     parameters = ("class Foreign (model : outParam Type) where\n" + "".join(fields)
                   + "variable {σ : Type} [Foreign σ]\n")
-    text, count = re.subn(r"^namespace .*\n", lambda match: match[0] + parameters, text, count=1, flags=re.M)
-    if count != 1:
-        raise ValueError(f"no namespace in {path.name}")
-    path.write_text(text)
+    if types:
+        start = re.search(r"^namespace .*\n", text, re.M).end()
+    else:
+        # The signatures can name the crate's own types, which come earlier.
+        start = text.rfind("\n/--", 0, min(text.index(f"\ndef {name} : ") for name in functions)) + 1
+    path.write_text(f"{text[:start]}{parameters}\n{text[start:]}")
 
 
 def bind_models(path, models):

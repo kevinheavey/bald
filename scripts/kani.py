@@ -25,7 +25,7 @@ import tomllib
 from pathlib import Path
 
 from kani_coverage import COMPLETE, INCOMPLETE, REQUIRED, check_names, verify
-from static_elf_verification import kani_environment, verify_loader_string_harnesses, verify_output_conflict_harnesses
+from static_elf_verification import kani_environment, verify_loader_string_harnesses
 
 KANI_VERSION = "0.68.0"
 # The CodeView reader compares all eight bytes of ".debug$S". Keep
@@ -335,7 +335,6 @@ def main() -> int:
     github = "GITHUB_ACTIONS" in os.environ
     env = kani_environment()
     bounded_checks = {
-        "bald-args-native": verify_output_conflict_harnesses,
         "bald-layout-dyn-strings": verify_loader_string_harnesses,
     }
     flags = ["--jobs", "--output-format=terse"] if args.parallel else []

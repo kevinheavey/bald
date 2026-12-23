@@ -29,25 +29,24 @@ impl PathOption {
 }
 
 fn joined_path(bytes: &[u8]) -> Option<(usize, PathOption)> {
-    [
-        (b"--rpath=".as_slice(), PathOption::Rpath),
-        (b"-rpath=", PathOption::Rpath),
-        (b"--rpath-link=", PathOption::RpathLink),
-        (b"-rpath-link=", PathOption::RpathLink),
-        (b"/defaultlib:", PathOption::DefaultLibrary),
-        (b"-defaultlib:", PathOption::DefaultLibrary),
-    ]
-    .into_iter()
-    .find(|(prefix, _)| bytes.get(..prefix.len()).is_some_and(|head| head.eq_ignore_ascii_case(prefix)))
-    .map(|(prefix, kind)| (prefix.len(), kind))
+    let find = |prefix: &[u8], kind| if begins(bytes, prefix) { Some((prefix.len(), kind)) } else { None };
+    find(b"--rpath=", PathOption::Rpath)
+        .or_else(|| find(b"-rpath=", PathOption::Rpath))
+        .or_else(|| find(b"--rpath-link=", PathOption::RpathLink))
+        .or_else(|| find(b"-rpath-link=", PathOption::RpathLink))
+        .or_else(|| find(b"/defaultlib:", PathOption::DefaultLibrary))
+        .or_else(|| find(b"-defaultlib:", PathOption::DefaultLibrary))
+}
+
+fn begins(bytes: &[u8], prefix: &[u8]) -> bool {
+    bytes.len() >= prefix.len() && bytes[..prefix.len()].eq_ignore_ascii_case(prefix)
 }
 
 fn output_prefix(bytes: &[u8]) -> Option<usize> {
     if bytes.starts_with(b"--output=") {
-        return Some(b"--output=".len());
+        return Some(9);
     }
-    let head = bytes.get(..5)?;
-    (head.eq_ignore_ascii_case(b"/out:") || head.eq_ignore_ascii_case(b"-out:")).then_some(head.len())
+    if begins(bytes, b"/out:") || begins(bytes, b"-out:") { Some(5) } else { None }
 }
 
 fn joined_prefix(bytes: &[u8]) -> Option<usize> {
@@ -59,16 +58,34 @@ fn joined_prefix(bytes: &[u8]) -> Option<usize> {
 
 fn joined_token(text: &str) -> Option<(&str, &str)> {
     if let Some(len) = joined_prefix(text.as_bytes()) {
-        let parts = text.split_at(len);
-        return parts.1.starts_with(FILE).then_some(parts);
+        let (option, value) = text.split_at(len);
+        return if value.starts_with(FILE) { Some((option, value)) } else { None };
     }
     // Preserve the printable part of a short joined spelling for driver-specific
     // long-option lookup. Only the final registered suffix has native authority.
-    text.starts_with("-o").then(|| embedded_file(text)).flatten()
+    if text.starts_with("-o") { embedded_file(text) } else { None }
 }
 
 fn embedded_file(text: &str) -> Option<(&str, &str)> {
-    Some(text.split_at(text.rfind(FILE)?))
+    let at = last_file(text.as_bytes());
+    if at < text.len() { Some(text.split_at(at)) } else { None }
+}
+
+fn file_at(bytes: &[u8], at: usize) -> bool {
+    bytes[at..].starts_with(b"--bald-internal-native-file=")
+}
+
+/// Where the last native file token starts, or the length if there is none.
+fn last_file(bytes: &[u8]) -> usize {
+    let mut found = bytes.len();
+    let mut at = bytes.len();
+    while at != 0 && found == bytes.len() {
+        at -= 1;
+        if file_at(bytes, at) {
+            found = at;
+        }
+    }
+    found
 }
 
 fn needs_escape(text: &str) -> bool {
@@ -83,10 +100,10 @@ fn encode(prefix: &str, bytes: &[u8]) -> String {
 }
 
 fn push_hex(text: &mut String, bytes: &[u8]) {
-    const HEX: &[u8] = b"0123456789abcdef";
+    const HEX: [u8; 16] = *b"0123456789abcdef";
     for &byte in bytes {
-        text.push(HEX[(byte >> 4) as usize] as char);
-        text.push(HEX[(byte & 15) as usize] as char);
+        text.push(char::from(HEX[usize::from(byte >> 4)]));
+        text.push(char::from(HEX[usize::from(byte & 15)]));
     }
 }
 
@@ -113,53 +130,89 @@ pub fn transport(arguments: Vec<OsString>) -> Vec<String> {
 fn transport_words(arguments: Vec<OsString>, expand_responses: bool) -> Vec<String> {
     let mut result = Vec::with_capacity(arguments.len() + 1);
     for argument in arguments {
-        match argument.into_string() {
-            Ok(text) if needs_escape(&text) => result.push(format!("{LITERAL}{text}")),
-            Ok(text) => result.push(text),
-            Err(path) => {
-                let bytes = path.as_encoded_bytes();
-                let token = if expand_responses && bytes.starts_with(b"@") {
-                    response::reference(bytes)
-                } else if let Some(len) = joined_prefix(bytes).or_else(|| {
-                    if !bytes.starts_with(b"-o") {
-                        return None;
-                    }
-                    std::str::from_utf8(bytes).err().map(|error| error.valid_up_to())
-                }) {
-                    // Expose the option spelling to the driver and keep its original
-                    // case. An earlier option can still claim this entire word.
-                    let (prefix, suffix) = bytes.split_at(len);
-                    let mut text = String::with_capacity(len + FILE.len() + 2 * suffix.len());
-                    text.push_str(std::str::from_utf8(prefix).unwrap());
-                    text.push_str(FILE);
-                    push_hex(&mut text, suffix);
-                    text
-                } else if bytes.starts_with(b"-") || bytes.starts_with(b"@") {
-                    encode(OPTION_WORD, bytes)
-                } else {
-                    encode(FILE, bytes)
-                };
-                result.push(token);
-            }
-        }
+        result.push(token(argument, expand_responses));
     }
-    // Keep the process dispatch prefixes where their existing readers expect
-    // them. take_flavor removes its two words before the native args parser.
-    let start = usize::from(result.first().is_some_and(|arg| arg == bald_env::isolated::HEADER));
-    let at = start
-        + match result.get(start).map(String::as_str) {
-            Some("--flavor" | "-flavor") => (result.len() - start).min(2),
-            Some("-run" | "--run") => 1,
-            _ => 0,
-        };
+    let at = header_position(&result);
     result.insert(at, HEADER.to_owned());
     result
+}
+
+/// Keep the process dispatch prefixes where their existing readers expect
+/// them. `take_flavor` removes its two words before the native args parser.
+fn header_position(words: &[String]) -> usize {
+    let start = usize::from(!words.is_empty() && is_isolated_header(&words[0]));
+    start + dispatch_words(words, start).min(words.len() - start)
+}
+
+fn is_isolated_header(word: &str) -> bool {
+    word == bald_env::isolated::HEADER
+}
+
+fn dispatch_words(words: &[String], at: usize) -> usize {
+    if at == words.len() {
+        return 0;
+    }
+    match words[at].as_str() {
+        "--flavor" | "-flavor" => 2,
+        "-run" | "--run" => 1,
+        _ => 0,
+    }
+}
+
+fn token(argument: OsString, expand_responses: bool) -> String {
+    match argument.into_string() {
+        Ok(text) => {
+            if needs_escape(&text) {
+                literal(&text)
+            } else {
+                text
+            }
+        }
+        Err(word) => native_token(word.as_encoded_bytes(), expand_responses),
+    }
+}
+
+fn literal(text: &str) -> String {
+    let mut escaped = String::with_capacity(LITERAL.len() + text.len());
+    escaped.push_str(LITERAL);
+    escaped.push_str(text);
+    escaped
+}
+
+/// The word that stands for an argument which is not UTF-8.
+fn native_token(bytes: &[u8], expand_responses: bool) -> String {
+    if expand_responses && bytes.starts_with(b"@") {
+        return response::reference(bytes);
+    }
+    if let Some(len) = option_prefix(bytes) {
+        // Expose the option spelling to the driver and keep its original
+        // case. An earlier option can still claim this entire word.
+        let (prefix, suffix) = bytes.split_at(len);
+        let mut text = String::with_capacity(len + FILE.len() + 2 * suffix.len());
+        text.push_str(std::str::from_utf8(prefix).unwrap());
+        text.push_str(FILE);
+        push_hex(&mut text, suffix);
+        return text;
+    }
+    if bytes.starts_with(b"-") || bytes.starts_with(b"@") { encode(OPTION_WORD, bytes) } else { encode(FILE, bytes) }
+}
+
+/// The length of the option spelling that a driver has to see.
+fn option_prefix(bytes: &[u8]) -> Option<usize> {
+    if let Some(len) = joined_prefix(bytes) {
+        return Some(len);
+    }
+    if bytes.starts_with(b"-o") { Some(text_length(bytes)) } else { None }
+}
+
+fn text_length(bytes: &[u8]) -> usize {
+    std::str::from_utf8(bytes).map_or_else(|error| error.valid_up_to(), str::len)
 }
 
 /// Quote a transport-looking response token as its original UTF-8 text. The
 /// parser restores it before option handling, without granting input capability.
 pub fn escape_response(text: &str) -> Option<String> {
-    needs_escape(text).then(|| format!("{LITERAL}{text}"))
+    if needs_escape(text) { Some(literal(text)) } else { None }
 }
 
 /// Whether `text` carries non-UTF-8 bytes that only a native-aware handler
@@ -171,6 +224,37 @@ pub fn is_token(text: &str) -> bool {
 /// Whether `text` is a whole option word with non-UTF-8 bytes (`-L<bytes>`).
 pub fn is_option_word(text: &str) -> bool {
     text.starts_with(OPTION_WORD)
+}
+
+/// An argument as the parser reads it, and the native token at its end.
+fn register(text: &str) -> (&str, Option<&str>) {
+    if let Some(original) = text.strip_prefix(LITERAL) {
+        (original, None)
+    } else if is_token(text) {
+        (text, Some(text))
+    } else if let Some((_, token)) = joined_token(text) {
+        (text, Some(token))
+    } else {
+        (text, None)
+    }
+}
+
+/// Where a word lies in the snapshot. A literal with the same spelling as a
+/// native token lies elsewhere.
+fn identity(text: &str) -> (usize, usize) {
+    (text.as_ptr() as usize, text.len())
+}
+
+fn native_path(bytes: Vec<u8>) -> Result<PathBuf, String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        Ok(PathBuf::from(OsString::from_vec(bytes)))
+    }
+    #[cfg(not(unix))]
+    {
+        Ok(PathBuf::from(String::from_utf8(bytes).map_err(|_| "native path is not representable on this host")?))
+    }
 }
 
 /// Parser-local accounting proves each transported token reached a handler
@@ -189,12 +273,10 @@ impl Parse {
         arguments.remove(0);
         let mut tokens = Vec::new();
         for text in arguments {
-            if let Some(original) = text.strip_prefix(LITERAL) {
-                *text = original;
-            } else if text.starts_with(FILE) || text.starts_with(OPTION_WORD) {
-                tokens.push((text.as_ptr() as usize, text.len()));
-            } else if let Some((_, value)) = joined_token(text) {
-                tokens.push((value.as_ptr() as usize, value.len()));
+            let (word, native) = register(text);
+            *text = word;
+            if let Some(token) = native {
+                tokens.push(identity(token));
             }
         }
         Self { active: true, tokens, consumed: 0 }
@@ -205,46 +287,42 @@ impl Parse {
         self.active
     }
     pub fn file(&mut self, text: &str) -> Result<Option<PathBuf>, String> {
-        if !self.active {
-            return Ok(None);
-        }
-        if !self.tokens.contains(&(text.as_ptr() as usize, text.len())) {
+        self.bytes(text)?.map(native_path).transpose()
+    }
+
+    /// Decode the entire word when a parser has already claimed it as a path.
+    pub fn operand(&mut self, text: &str) -> Result<Option<PathBuf>, String> {
+        self.word_bytes(text)?.map(native_path).transpose()
+    }
+
+    fn bytes(&mut self, text: &str) -> Result<Option<Vec<u8>>, String> {
+        if !self.active || !self.tokens.contains(&identity(text)) {
             return Ok(None);
         }
         let payload =
             text.strip_prefix(FILE).or_else(|| text.strip_prefix(OPTION_WORD)).ok_or("invalid native input token")?;
         let bytes = payload_bytes(payload)?;
-        #[cfg(unix)]
-        let path = {
-            use std::os::unix::ffi::OsStringExt;
-            PathBuf::from(OsString::from_vec(bytes))
-        };
-        #[cfg(not(unix))]
-        let path =
-            PathBuf::from(String::from_utf8(bytes).map_err(|_| "native path is not representable on this host")?);
         self.consumed += 1;
-        Ok(Some(path))
+        Ok(Some(bytes))
     }
 
-    /// Decode the entire word when a parser has already claimed it as a path.
-    pub fn operand(&mut self, text: &str) -> Result<Option<PathBuf>, String> {
+    fn word_bytes(&mut self, text: &str) -> Result<Option<Vec<u8>>, String> {
         if !self.active {
             return Ok(None);
         }
         if (text.starts_with(FILE) || text.starts_with(OPTION_WORD))
-            && let Some(path) = self.file(text)?
+            && let Some(bytes) = self.bytes(text)?
         {
-            return Ok(Some(path));
+            return Ok(Some(bytes));
         }
-        let Some((prefix, value)) = embedded_file(text) else { return Ok(None) };
+        let Some((prefix, token)) = embedded_file(text) else { return Ok(None) };
         if prefix.is_empty() {
             return Ok(None);
         }
-        Ok(self.file(value)?.map(|suffix| {
-            let mut word = OsString::from(prefix);
-            word.push(suffix);
-            PathBuf::from(word)
-        }))
+        let Some(suffix) = self.bytes(token)? else { return Ok(None) };
+        let mut bytes = prefix.as_bytes().to_vec();
+        bytes.extend_from_slice(&suffix);
+        Ok(Some(bytes))
     }
 
     /// At the head of an option group this spelling cannot be a positional file.
@@ -286,17 +364,33 @@ impl Parse {
     }
 }
 
-fn payload_bytes(payload: &str) -> Result<Vec<u8>, String> {
-    if !payload.len().is_multiple_of(2) {
-        return Err("malformed native input transport".into());
+fn hex_digit(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
     }
+}
+
+fn hex_byte(pair: [u8; 2]) -> Option<u8> {
+    match (hex_digit(pair[0]), hex_digit(pair[1])) {
+        (Some(high), Some(low)) => Some(high * 16 + low),
+        _ => None,
+    }
+}
+
+fn payload_bytes(payload: &str) -> Result<Vec<u8>, String> {
+    let mut valid = payload.len().is_multiple_of(2);
     let mut bytes = Vec::with_capacity(payload.len() / 2);
-    for pair in payload.as_bytes().as_chunks::<2>().0 {
-        let digit = |byte: u8| (byte as char).to_digit(16).map(|digit| digit as u8);
-        let (Some(a), Some(b)) = (digit(pair[0]), digit(pair[1])) else {
-            return Err("malformed native input transport".into());
-        };
-        bytes.push(a * 16 + b);
+    for &pair in payload.as_bytes().as_chunks::<2>().0 {
+        match hex_byte(pair) {
+            Some(byte) => bytes.push(byte),
+            None => valid = false,
+        }
+    }
+    if !valid {
+        return Err("malformed native input transport".into());
     }
     if bytes.contains(&0) {
         return Err("NUL in native input path".into());
@@ -318,15 +412,12 @@ pub fn classify_option(bytes: &[u8], macho: bool, recognized: impl FnOnce() -> b
     }
     // Native and GNU validation can accept arbitrary spellings for later
     // parsing. An invalid byte in place of the option name is never a value.
-    if bytes.iter().find(|&&b| b != b'-').is_some_and(u8::is_ascii) && recognized() {
+    if bytes.iter().find(|&&b| b != b'-').is_some_and(|b| b.is_ascii()) && recognized() {
         NativeOption::UnsupportedValue
     } else {
         NativeOption::Unknown
     }
 }
-
-#[cfg(kani)]
-mod proofs;
 
 /// Whether `/proc/self/cmdline` (`data`) holds this program's argv.
 ///

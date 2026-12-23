@@ -6,7 +6,7 @@ The milestone ends at the CLI-to-backend handoff. For each supported option fami
 
 **Status: open.** The inventories account for grammar spellings, including compatibility entries. The sections below record the families with behavioral evidence and the limits of each check. A spelling count or a passing link total alone does not close a family. All production changes accumulate in [#37](https://github.com/kevinheavey/bald/pull/37) and the proofs and reference checks accumulate in [#38](https://github.com/kevinheavey/bald/pull/38).
 
-In December 2026 the Kani harnesses that compiled production files into test crates with `include!` were deleted rather than rebuilt, and their commands were removed from the blocks below. Sections that describe such a harness record what it established when it ran. Those properties are no longer re-checked; the link surveys and native tests that remain are listed with each section.
+In December 2026 the Kani harnesses that compiled production files into test crates with `include!` were deleted rather than rebuilt, and their commands were removed from the blocks below. Sections that describe such a harness record what it established when it ran. Those properties are no longer re-checked; the link surveys and native tests that remain are listed with each section. The harnesses of `bald-driver-options` and `bald-args-native` have since become [theorems](aeneas.md#option-tables-and-response-files) for any command line. Where a section names one of them, it records the fault that led to it.
 
 The [CLI precedence review](cli-option-precedence.md) follows earlier failures from argument recognition to file access. It covers repeated options, MinGW forwarding and the distinction between a disabled graph and a conflicting ordering request.
 
@@ -200,10 +200,8 @@ Eight complete single-object links produced byte-identical output before and aft
 
 ```sh
 cargo kani --tests -p bald-args-pe-gnu --harness distinct_native_parser_modes_preserve_their_distinguishing_choices --harness automatic_parser_keeps_the_configured_gnu_option_table
-cargo kani --tests -Z stubbing -p bald-driver-options --harness pe_emulation_switches_grammar_only_for_eligible_programs
-cargo kani --tests -Z stubbing -p bald-driver-options --harness visible_conflicting_selectors_choose_in_driver_order --harness only_an_owned_selector_can_change_the_pe_option_table --harness a_later_visible_selector_changes_the_pe_option_table
 cargo test --locked -p bald-args-pe-gnu --test parser_driver
-cargo test --locked -p bald-driver-options --test ownership_proofs
+cargo test --locked -p bald-driver-options --test operand_groups --test gnu_emulation
 python3 scripts/verify-pe-image-base.py --linker target/release/bald
 python3 scripts/verify-cli-auto-handoff.py --linker target/release/bald
 ```
@@ -233,7 +231,6 @@ The 310 emulation invocations include 48 complete links that cross both spelling
 The selector proofs vary the winner across a four-word history, and check the difference between a final missing operand and an empty operand. The bounded lexical models are checked against the actual operand-count and joined classifiers for all 56 combinations of seven words and eight lookaheads. A separate exhaustive Rust test calls the production scan on all 111,111 command lines of up to five words over ten spellings, including the terminator, a CPU hint and both output-option spellings. Two Kani properties exercise the production lexical classifiers with one arbitrary ASCII byte following `-mips32r`, `-mips64r`, or `-ma`. The reference survey covers all sixteen complete historic spellings. The semantic parser skips the full GNU abbreviation search for a recognized joined selector without an equals sign when the PE table is inactive. A drift check compares that shortcut with the full resolver for every prefix of every m-prefixed option in both GNU catalog tables, with both RISC-V settings. A mutation that dropped GNU joined selectors failed the winning-operand identity assertion.
 
 ```sh
-cargo kani --tests -Z stubbing -p bald-driver-options --harness gnu_last_emulation_uses_a_joined_value_only_when_its_word_is_visible --harness gnu_output_operand_cannot_replace_an_earlier_emulation --harness gnu_missing_selector_is_distinct_from_an_empty_name --harness gnu_mips_revision_hints_leave_other_joined_selectors_available --harness gnu_map_and_max_prefixes_precede_the_joined_emulation_value
 cargo test --locked -p bald-driver-options --test gnu_emulation
 python3 scripts/verify-gnu-optional-operands.py --linker target/release/bald
 ```
@@ -254,7 +251,6 @@ Three alternating Callgrind pairs compared optimized public parsers built from t
 
 ```sh
 cargo kani --tests -p bald-args-pe --harness first_incompatible_gnu_pe_spelling_depends_on_the_selected_emulation
-cargo kani --tests -Z stubbing -p bald-driver-options --harness only_an_owned_selector_can_change_the_pe_option_table
 cargo test -p bald-args --test arguments -- pe_numeric_policies
 python3 scripts/verify-pe-image-base.py --linker target/debug/bald
 ```
@@ -733,7 +729,6 @@ A second proof assigns seven independent 16-bit values to the OS, image and subs
 ```sh
 cargo test --locked -p bald-args --test arguments -- next_batch50_pe pe_numeric_policies mingw_forwarded
 cargo kani --tests -Z stubbing -p bald-args-pe-options --harness mingw_version_components_survive_a_later_subsystem_name
-cargo kani --tests -Z stubbing -p bald-driver-options --harness only_the_coff_grammars_normalize_question_prefixes
 cargo kani --tests -Z stubbing -p bald-pe-write-headers
 python3 scripts/verify-pe-version-options.py --bald target/debug/bald --gnu-ld ld.bfd
 ```
@@ -1001,7 +996,7 @@ The missing-input property concerns the absence of an input source. An operand n
 Three alternating Callgrind pairs compared `3cb94d33bc` and `8c9fdc5e2b` on one CPU, with a stripped development executable at the same path, one thread, no forking and incremental linking disabled. An ordinary ELF link went from 15,697,555 to 15,697,845 median guest instructions (+0.002%). A partial link went from 15,158,631 to 15,158,860 (+0.002%). The shared/PIE rejection changed by +0.019%, the partial/PIE rejection with both filtee options by +0.040%, and the empty link with conflicting modes by +0.010%. The measurements include process startup. Bare-metal elapsed time remains unmeasured.
 
 ```sh
-python3 scripts/kani.py bald-args-native
+scripts/check-crates-aeneas.py --format args ~/aeneas args-native
 python3 scripts/verify-elf-cli-selections.py --linker target/debug/bald
 python3 scripts/check-cli-proof-coverage.py
 ```
@@ -1034,7 +1029,7 @@ Three alternating Callgrind pairs compare `8c9fdc5e2b` with `18cef5e413` using s
 The ordinary and partial link counts vary between repetitions by more than the observed change in their medians. These measurements cover guest instructions on this host. Bare-metal elapsed time remains unmeasured.
 
 ```sh
-python3 scripts/kani.py bald-args-native
+scripts/check-crates-aeneas.py --format args ~/aeneas args-native
 python3 scripts/verify-elf-cli-selections.py --linker target/debug/bald
 python3 scripts/check-cli-proof-coverage.py
 ```

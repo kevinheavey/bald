@@ -26,6 +26,21 @@
 "std.path.Path.as_os_str" = "fun p => ok p"
 "core.panicking.panic_bounds_check" = "fail"
 "alloc.rcs.arc.Arc" = "T"
+"anyhow.Error" = "Unit"
+"core.mem.take" = "fun x => do let fresh ← defaultDefaultInst.default; ok (x, fresh)"
+"alloc.vec.Vec.capacity" = "fun v => ok v.len"
+"alloc.vec.Vec.reserve" = "fun v _ => ok v"
+"alloc.vec.Vec.split_off" = "fun v i => if i.val ≤ v.val.length then ok (.from (v.val.drop i.val) (Nat.le_trans (by simp) v.property), .from (v.val.take i.val) (Nat.le_trans (by simp) v.property)) else fail .panic"
+"core.slice.ascii.SliceU8.eq_ignore_ascii_case" = "fun s t => ok (decide (s.val.map core.str.lowerAscii = t.val.map core.str.lowerAscii))"
+"alloc.string.String.new" = "ok \"\""
+"alloc.string.String.with_capacity" = "fun _ => ok \"\""
+"alloc.string.String.push" = "fun s c => ok (s.push c)"
+"alloc.string.String.as_str" = "fun s => alloc.string.String.Insts.CoreBorrowBorrowStr.borrow s"
+"core.str.error.Utf8Error.Insts.CoreFmtDebug.fmt" = "fail"
+"std.ffi.os_str.OsStr.as_encoded_bytes" = "fun s => if h : s.length ≤ Usize.max then ok (.from s h) else fail .panic"
+"std.ffi.os_str.OsString.Insts.CoreOpsDerefDerefOsStr.deref" = "fun s => ok s"
+"std.ffi.os_str.OsString.into_string" = "fun s => ok (match String.fromUTF8? ⟨(s.map fun b => b.val.toUInt8).toArray⟩ with | some t => .Ok t | none => .Err s)"
+"alloc.string.String.push_str" = "fun s t => do let t ← Str.Insts.AllocBorrowToOwnedString.to_owned t; ok (s ++ t)"
 
 [args-output-mode]
 roots = ["crate::OutputMode::new", "crate::OutputMode::select", "crate::OutputMode::resolve", "crate::OutputMode::saw_shared"]
@@ -43,3 +58,44 @@ modules = { UnresolvedPolicy = ["switched", "history", "checked"] }
 roots = ["crate::MultipleDefinitions::set_long_option", "crate::MultipleDefinitions::allow_from_z", "crate::MultipleDefinitions::allowed", "crate::EntryPoint::set_cli", "crate::EntryPoint::set_explicit", "crate::EntryPoint::explicit", "crate::EntryPoint::from_script", "crate::EntryPoint::requested", "crate::EntryPoint::as_bytes", "crate::EntryPoint::text", "crate::GcReport::from_operand", "crate::GcReport::enabled", "crate::GcReport::uses_default_stream", "crate::GcReport::path", "crate::side_output::SideOutput::set_name", "crate::side_output::SideOutput::enabled", "crate::side_output::SideOutput::trace_path", "crate::side_output::SideOutput::into_trace", "crate::side_output::SideOutput::into_debug"]
 cases = "ArgsCommonCases"
 modules = { DuplicatePolicy = ["history"], EntryName = ["cli", "shown"], ReportPaths = ["gc_operand", "last_name", "trace", "debug"] }
+
+[response-bytes]
+roots = ["crate::quoting::posix_word", "crate::quoting::windows_word", "crate::quoting::write_argument", "crate::quoting::response_word", "crate::read"]
+functions = ["utf8", "utf16"]
+opaque = ["crate::utf8", "crate::utf16"]
+cases = "ResponseCases"
+modules = { Straight = [], ResponseTable = [], ResponseSteps = ["posix", "quoted_step", "windows_other"], ResponseWords = ["posix_loop", "windows_loop"], ResponseFiles = ["write_exact", "written_word_reads_back"], ResponseQuoted = ["quoted_word_exact"], ResponseMark = ["mark_is_dropped"] }
+
+[driver-options]
+roots = ["crate::scan::gnu_emulation_option", "crate::scan::next_library_path"]
+include = ["bald_driver_option_bounds::_", "bald_args_spelling::_"]
+functions = ["scan.operand_count", "scan.max_operands"]
+opaque = ["crate::scan::operand_count", "crate::scan::max_operands"]
+cases = "OptionScanCases"
+modules = { Straight = [], IteratorStream = [], CliText = [], OptionGroups = ["next_option"], LibraryPathScan = ["may_be_owned_exact", "paths_exact"], EmulationScan = ["last_selection"] }
+
+[relink-args]
+roots = ["crate::normalize_natvis", "crate::was_hashed"]
+types = ["std.path.PathBuf"]
+functions = ["std.path.PathBuf.Insts.CoreCmpPartialEqPathBuf.eq", "temporary_name", "contents", "content_key", "file_path"]
+opaque = ["crate::temporary_name", "crate::contents", "crate::content_key", "crate::file_path"]
+cases = "NatvisCases"
+modules = { Straight = [], IteratorStream = [], NatvisNotes = ["key_records_file", "note_left_out"] }
+
+[args-native]
+roots = ["crate::elf_output::message", "crate::information::settle", "crate::information::keep", "crate::information::asks_version", "crate::information::LinkParse::reject"]
+include = ["bald_args_state::ShortVersion"]
+opaque = ["crate::rejected::RejectedElfInputs", "crate::information::print_output", "crate::information::print_error"]
+types = ["std.path.PathBuf", "rejected.RejectedElfInputs"]
+functions = ["information.print_output", "information.print_error"]
+cases = "VersionHandoffCases"
+modules = { Straight = [], OutputConflicts = ["conflicts_exact", "message_exact"], VersionHandoff = ["reject_exact", "settle_exact", "asks_version_exact"] }
+
+[native-argv]
+roots = ["crate::classify_option", "crate::register", "crate::transport_words", "crate::Parse::bytes", "crate::Parse::word_bytes", "crate::Parse::finish", "crate::response::native_reference"]
+include = ["bald_env::isolated::HEADER"]
+types = ["std.path.PathBuf"]
+functions = ["text_length", "identity", "native_path"]
+opaque = ["crate::text_length", "crate::identity", "crate::native_path"]
+cases = "NativeWordCases"
+modules = { IteratorStream = [], NativeOptions = ["classified"] }

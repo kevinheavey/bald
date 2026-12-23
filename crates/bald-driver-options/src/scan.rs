@@ -289,45 +289,77 @@ where
     'arg: 'a,
 {
     let mut options = Options::new(args, driver);
-    std::iter::from_fn(move || {
-        loop {
-            let rest = &args[options.at..];
-            let offset = rest.iter().position(|&arg| {
-                arg == "--"
-                    || arg.starts_with("-L")
-                    || arg.starts_with("--library-path")
-                    || arg.starts_with("-library-path")
-            })?;
-            let target = options.at + offset;
-            // An option can only own tokens within its operand count. If none of
-            // the preceding options can reach this candidate, it starts a new
-            // option even if some of those predecessors were themselves operands.
-            let mut start = target;
-            while may_be_owned(options.at, start, max_operands(driver), |pos| {
-                operand_count(driver, args[pos], Some(args[pos + 1]))
-            }) {
-                start -= 1;
-            }
-            options.at = start;
-            while options.at < target {
-                options.next()?;
-            }
-            if options.at > target {
-                continue;
-            }
-            let (flag, values) = options.next()?;
-            let dir = match flag {
-                "-L" | "--library-path" | "-library-path" => values.first().copied(),
-                _ => flag
-                    .strip_prefix("-L")
-                    .or_else(|| flag.strip_prefix("--library-path="))
-                    .or_else(|| flag.strip_prefix("-library-path=")),
-            };
-            if dir.is_some() {
-                return dir;
-            }
-        }
-    })
+    std::iter::from_fn(move || next_library_path(&mut options))
+}
+
+fn next_library_path<'arg>(options: &mut Options<'_, 'arg>) -> Option<&'arg str> {
+    let (mut found, mut at) = (false, options.at);
+    while !found && at < options.args.len() {
+        (found, at) = search_step(options.args, options.driver, at);
+    }
+    options.at = at;
+    let (flag, values) = options.next()?;
+    search_directory(flag, values)
+}
+
+/// Whether the next word that could be a search option starts one that names
+/// a directory, and its position or else the end of the option that owns it.
+fn search_step(args: &[&str], driver: Driver, at: usize) -> (bool, usize) {
+    let target = next_search(args, at);
+    if target == args.len() {
+        return (false, target);
+    }
+    let (reached, at) = Options::seek(args, driver, restart(args, driver, at, target), target);
+    if !reached {
+        return (false, at);
+    }
+    let mut options = Options { args, at, driver };
+    let Some((flag, values)) = options.next() else { return (false, options.at) };
+    let names = search_directory(flag, values).is_some();
+    (names, if names { at } else { options.at })
+}
+
+/// The next word that could be a search option or end the options, or the length.
+fn next_search(args: &[&str], mut at: usize) -> usize {
+    while at < args.len() && !may_search(args, at) {
+        at += 1;
+    }
+    at
+}
+
+fn may_search(args: &[&str], at: usize) -> bool {
+    let arg = args[at];
+    arg == "--" || arg.starts_with("-L") || arg.starts_with("--library-path") || arg.starts_with("-library-path")
+}
+
+/// A position where some option starts, as close to `target` as can be told
+/// without a scan from `floor`. An option can only own tokens within its operand
+/// count. If none of the preceding options can reach a word, it starts a new
+/// option even if some of those predecessors were themselves operands.
+fn restart(args: &[&str], driver: Driver, floor: usize, target: usize) -> usize {
+    let maximum = max_operands(driver);
+    let mut start = target;
+    while owned_by_earlier(args, driver, floor, maximum, start) {
+        start -= 1;
+    }
+    start
+}
+
+fn owned_by_earlier(args: &[&str], driver: Driver, floor: usize, maximum: usize, at: usize) -> bool {
+    may_be_owned(floor, at, maximum, |pos| operand_count(driver, args[pos], Some(args[pos + 1])))
+}
+
+fn search_directory<'arg>(flag: &'arg str, values: &[&'arg str]) -> Option<&'arg str> {
+    if matches!(flag, "-L" | "--library-path" | "-library-path") {
+        return values.first().copied();
+    }
+    if let Some(dir) = flag.strip_prefix("-L") {
+        return Some(dir);
+    }
+    if let Some(dir) = flag.strip_prefix("--library-path=") {
+        return Some(dir);
+    }
+    flag.strip_prefix("-library-path=")
 }
 
 fn control_driver(end: usize, selected: impl FnOnce() -> Driver) -> Driver {
@@ -479,7 +511,22 @@ pub fn gnu_emulation_option<'arg>(args: &[&'arg str]) -> Option<EmulationOption<
     let last = args.iter().rposition(|word| word.starts_with("-m"))?;
     // A final separate -m still owns its following word.
     let end = last.saturating_add(2).min(args.len());
-    Options::new(&args[..end], Driver::Gnu).filter_map(|group| EmulationOption::from_group(Driver::Gnu, group)).last()
+    let args = &args[..end];
+    let (mut at, mut selected) = (0, None);
+    while at < end {
+        let (selects, next) = selects_emulation(args, at);
+        if selects {
+            selected = Some(at);
+        }
+        at = next;
+    }
+    EmulationOption::from_group(Driver::Gnu, Options { args, at: selected?, driver: Driver::Gnu }.next()?)
+}
+
+fn selects_emulation(args: &[&str], at: usize) -> (bool, usize) {
+    let mut options = Options { args, at, driver: Driver::Gnu };
+    let Some(group) = options.next() else { return (false, options.at) };
+    (EmulationOption::from_group(Driver::Gnu, group).is_some(), options.at)
 }
 
 /// GNU ld's ldemul_choose_mode removes a single leading "gld". Keep the
@@ -652,4 +699,35 @@ fn wasm_options(args: &[&str], grammar: impl FnOnce() -> Driver) -> bool {
         at = next;
     }
     false
+}
+
+/// `restart` looks back no further than this maximum.
+#[test]
+fn no_option_owns_more_words_than_its_driver_maximum() {
+    let tables = [
+        include_str!("elf.txt"),
+        include_str!("macho.txt"),
+        include_str!("coff.txt"),
+        include_str!("mingw.txt"),
+        include_str!("native.txt"),
+        include_str!("gnu-pe.txt"),
+        include_str!("../../bald-args-spelling/src/gnu-options.txt"),
+        include_str!("../../bald-args-spelling/src/parsed-options.txt"),
+    ];
+    let names = tables.iter().flat_map(|table| table.lines()).filter(|line| !line.starts_with('#'));
+    let names =
+        names.flat_map(str::split_whitespace).chain(["-m", "-o", "-L", "-G", "-l", "--threads", "--rsp-quoting"]);
+    let spellings: Vec<_> = names
+        .flat_map(|name| {
+            let bare = name.trim_start_matches('-');
+            [name.to_owned(), format!("-{bare}"), format!("--{bare}"), format!("/{bare}"), format!("{name}x")]
+        })
+        .collect();
+    for driver in [Driver::Native, Driver::Gnu, Driver::Ld, Driver::GnuPe, Driver::Elf, Driver::Macho, Driver::Mingw] {
+        for word in &spellings {
+            for next in [None, Some("1"), Some("name")] {
+                assert!(operand_count(driver, word, next) <= max_operands(driver), "{driver:?} {word} {next:?}");
+            }
+        }
+    }
 }
