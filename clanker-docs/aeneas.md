@@ -229,6 +229,35 @@ in the catalog. That breaks the recursion between `Try` and `Residual`. Aeneas
 ignores destructors, so proofs about `Drop`, as in `bald-atomic-write`, stay on
 Kani.
 
+### Crates against the reference linkers
+
+Each output format has its own catalog and mutation file for proofs that use the
+definitions of a [reference linker](lean-linker-roadmap.md). For WebAssembly run
+`scripts/check-crates-aeneas.py --format wasm /path/to/aeneas [CRATE...]`, which
+reads [crates-aeneas-wasm.toml](../scripts/crates-aeneas-wasm.toml) and
+[crates-aeneas-wasm-mutations.tsv](../scripts/crates-aeneas-wasm-mutations.tsv).
+To start a format, add its name to `FORMATS` in the script and to the `crates` job
+of the [workflow](../.github/workflows/aeneas.yml), and write the two files.
+
+- A proof can import any module of `verification/`. The script compiles those once
+  for both overflow modes. A module name must not exist in both directories.
+- `uses` names earlier entries of the same catalog, whose translations and
+  proofs the entry's modules can import. Two translations of one function are
+  equal by `rfl`, unless its types are generated structures.
+- `[models]` defines foreign items. All `anyhow` errors are the same value.
+  `"fail"` marks an item that no proof reaches.
+- A mutation can edit another crate with `crate:path` in its `file` column.
+
+[LinkBytes](../verification/aeneas/LinkBytes.lean) relates Rust's byte vectors to
+the byte arrays of the reference. `Puts out s action` says that a writer appends
+exactly the bytes `s` if memory suffices.
+
+- [LebPut](../verification/aeneas/LebPut.lean): the LEB128 writers append what
+  `CoreLink.putUnsigned` and `CoreLink.putSigned` produce.
+- [WasmValues](../verification/aeneas/WasmValues.lean): packed value and global
+  types are written as `valType` and `globalType` write the types they stand for,
+  and renumbering a type index does what `renameValue` does.
+
 ### WebAssembly inline operands
 
 `scripts/check-wasm-spelling-aeneas.sh` extracts `flag_only` and `with_value`
@@ -892,8 +921,8 @@ the same [transaction traces](link-transaction.md).
 `scripts/setup.sh` installs elan and the pinned Lean. The other tools do not
 come preinstalled, but the pinned set builds in about 25 minutes on four
 cores, following [the build steps](../.github/actions/aeneas/action.yml).
-Check out the fork and Charon at their pins. Then run the three jobs in
-parallel:
+Install `libgmp-dev`, `m4`, `opam` and `rsync` with apt, and check out the fork
+and Charon at their pins. Then run the three jobs in parallel:
 
 - `rustup toolchain install nightly-2026-11-25` with rustc-dev, llvm-tools
   and rust-src, then build Charon's `charon` and `charon-driver`.
@@ -903,6 +932,9 @@ parallel:
 Run `make check-charon` before `dune build`. It prepares the `charon` OCaml
 library that Aeneas links against; without it dune fails with
 `Library "charon" not found`.
+The WebAssembly program checks also need the apt packages `wasi-libc`,
+`libclang-rt-18-dev-wasm32` and `libc++abi-18-dev-wasm32`, the three wasm32
+Rust targets that they name, and Node 24.
 The local digests matched CI's byte for byte.
 
 ## Digest updates and stale pins (2026-12-19)

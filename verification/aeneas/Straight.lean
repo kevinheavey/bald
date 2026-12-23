@@ -249,6 +249,15 @@ theorem plusI64 (x y : Std.I64) (lo : -2 ^ 63 ≤ x.val + y.val) (hi : x.val + y
   have made : z = ⟨x.bv + y.bv⟩ := by simpa using made
   exact ⟨z,run,made.symm,v⟩
 
+theorem minusI64 (x y : Std.I64) (lo : -2 ^ 63 ≤ x.val - y.val) (hi : x.val - y.val < 2 ^ 63) : ∃ z, x - y = ok z ∧
+    Std.I64.wrapping_sub x y = z ∧ z.val = x.val - y.val := by
+  have lo' : IScalar.min .I64 ≤ x.val - y.val := by rw [IScalar.min]; exact lo
+  have hi' : x.val - y.val ≤ IScalar.max .I64 := by rw [IScalar.max]; change _ ≤ (2 : Int) ^ 63 - 1; omega
+  obtain ⟨z,run,v⟩ := result (IScalar.sub_spec lo' hi')
+  have same := IScalar.sub_equiv x y
+  rw [run] at same
+  exact ⟨z,run,((IScalar.eq_equiv_bv_eq _ _).mpr same.2.2).symm,v⟩
+
 theorem minusI128 (x y : Std.I128) (lo : -2 ^ 127 ≤ x.val - y.val) (hi : x.val - y.val < 2 ^ 127) : ∃ z, x - y = ok z ∧
     Std.I128.wrapping_sub x y = z ∧ z.val = x.val - y.val := by
   have lo' : IScalar.min .I128 ≤ x.val - y.val := by rw [IScalar.min]; exact lo

@@ -452,19 +452,14 @@ Rules for these streams, besides [the ones above](#rules-for-these-streams):
 A stream is finished when every function of its part that writes output bytes
 has a theorem, or a recorded reason why it cannot have one yet.
 
-**Stream 48** goes first, in small commits, because the others need these:
+The shared setup is done. [aeneas.md](aeneas.md#crates-against-the-reference-linkers)
+says how to add a format's catalog and import the reference's definitions, and
+[how to build the fork](aeneas.md#building-the-tools-in-a-cloud-session-2026-12-19) in a cloud
+session. The WebAssembly catalog exists, and the others follow it.
 
-- Let `scripts/check-crates-aeneas.py` compile the modules a proof imports from
-  `verification/`. It now reads only `verification/aeneas`.
-- Give each format its own catalog, mutation file and CI job. Today
-  41 crates share one of each, and nine sessions would keep conflicting there.
-- Say in [aeneas.md](aeneas.md) how to set up the fork in a cloud session. `scripts/setup.sh`
-  installs Lean but not Aeneas, Charon or mathlib.
-
-After that it owns the lemmas that two formats need, such as reading and writing
+**Stream 48** owns the lemmas that two formats need, such as reading and writing
 little-endian fields, and changes to the fork. Kani proofs are also being moved to
 Lean outside this roadmap, so check recent commits before proving a crate.
-Until 48 lands the first two, the others can translate and prove locally.
 
 ### Streams 57 to 65: hunt for bugs in Bald
 

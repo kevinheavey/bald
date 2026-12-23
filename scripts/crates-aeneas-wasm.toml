@@ -1,0 +1,26 @@
+# WebAssembly crates proved against the reference linker's definitions by
+# scripts/check-crates-aeneas.py --format wasm. See scripts/crates-aeneas.toml
+# for the keys. `uses` names earlier entries whose translations and proofs the
+# modules also import.
+
+# Foreign items by what they compute. An error is only told apart from
+# success, so all errors are one value. `fail` marks what no proof reaches.
+[models]
+"anyhow.Error" = "Unit"
+"anyhow.__private.format_err" = "fun _ => ok ()"
+"anyhow.__private.must_use" = "ok"
+"anyhow.__private.not" = "BoolInst.not"
+"Bool.Insts.Anyhow__privateNotBool.not" = "fun b => ok (!b)"
+"core.option.Option.Insts.AnyhowContextTNever.context" = "fun o _ => ok (match o with | some v => .Ok v | none => .Err ())"
+
+[binary-write]
+roots = ["crate::write_uleb128", "crate::write_sleb128"]
+cases = "LebCases"
+modules = { Straight = [], WireDigits = [], WireBits = [], SignedLeb = ["write_sleb128_encodes"], LinkBytes = [], LebPut = ["write_uleb128_put", "write_sleb128_put"] }
+
+[wasm-value-types]
+roots = ["crate::write_value", "crate::write_global", "crate::concrete", "crate::remap_value"]
+include = ["bald_binary_write::_"]
+uses = ["binary-write"]
+cases = "WasmValueCases"
+modules = { WasmValues = ["write_value_put", "write_global_put", "concrete_refers", "remap_value_renames"] }

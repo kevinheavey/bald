@@ -1,0 +1,7 @@
+case	crate	file	before	after	clean	mutant	module	theorem
+LebUnsigned	binary-write	src/lib.rs	if value >= 0x80 {	if value > 0x80 {	some [128, 1]	some [128]	LebPut	write_uleb128_put
+LebSigned	binary-write	src/lib.rs	while !(-8192..8192)	while !(-8193..8192)	some [255, 191, 127]	some [255, 63]	SignedLeb	write_sleb128_encodes
+ValueHeap	wasm-value-types	src/lib.rs	i64::from(ty >> 9) - 64);	i64::from(ty >> 9) - 63);	some [100, 5]	some [100, 6]	WasmValues	write_value_put
+GlobalFlag	wasm-value-types	src/lib.rs	(ty >> 8) & 1	(ty >> 8) & 3	some [100, 1, 0]	some [100, 1, 2]	WasmValues	write_global_put
+ConcreteZero	wasm-value-types	src/lib.rs	ty >> 9 >= 64)	ty >> 9 > 64)	some (some 0)	some none	WasmValues	concrete_refers
+RemapGlobal	wasm-value-types	src/lib.rs	(ty & 0x1ff)	(ty & 0xff)	some 36708	some 36452	WasmValues	remap_value_renames
