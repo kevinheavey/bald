@@ -4072,7 +4072,7 @@ replacement resolver would decline the operation.
 ### Offsets inside packed output sections
 
 Both serial inputs and parallel chunks use
-[place](../crates/bald-layout-bin-core/src/lib.rs) to align the current
+[place](../crates/bald-layout-bin-serial/src/lib.rs) to align the current
 section size and advance it. [The arithmetic proof](../verification/aeneas/LinkNativeAlign.lean)
 covers every representable power-of-two alignment. It distinguishes
 overflow during alignment from overflow when adding the size. The

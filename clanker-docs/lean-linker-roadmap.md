@@ -784,7 +784,7 @@ diagnosed.
 | 80 | Archives: indexes, and which members to load | `bald-input-archive-index`, `bald-resolve-extract-worklist`, then `bald-resolve-extract-drain` |
 | 81 | Names: the winning definition, COMMON and COMDAT groups | `bald-resolve-binding`, `bald-resolve-comdat`, then `bald-resolve-shards` |
 | 82 | Live sections | `bald-gc-section-scan`, `bald-gc-closure`, then `bald-gc-mark` |
-| 83 | Output sections and the order of inputs in them | `bald-layout-bin-chunks`, `bald-layout-bin-classify`, then `bald-layout-bin-core` |
+| 83 | Output sections and the order of inputs in them | `bald-layout-bin-chunks`, `bald-layout-bin-classify`, `bald-layout-bin-serial`, then `bald-layout-bin-core` |
 | 84 | Merged strings and constants | `bald-merge-starts`, `bald-layout-bin-merge-core`, then `bald-layout-bin-merge-dedup` |
 | 85 | Addresses, segments and symbol values | `bald-layout-builtin-step`, `bald-layout-segments`, then `bald-layout-assign-values` |
 | 86 | Relocation scan: GOT, PLT and TLS slots | `bald-reloc-scan-x86-64-classes`, then `bald-reloc-scan-x86-64` |

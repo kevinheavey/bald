@@ -24,11 +24,11 @@ def pad (name : String) (n : Nat) :=
   Rhs.call "core::num::{u64}::next_multiple_of" [.move name .u64,.int .u64 n]
 
 def allocation (t : Table) := writes t [
-  (62,"_160",HeaderOrder.copy64 "(*_12).image.file_data_end"),
-  (62,"_159",.call "bald_arithmetic::align_up_pow2" [.move "_160" .u64,.int .u64 8]),
-  (67,"_187",.use (.int .u64 0)), (70,"_193",.use (.int .u64 4)),
-  (71,"_193",.use (.int .u64 2)), (76,"_200",HeaderOrder.copy64 "_159"),
-  (77,"_202",HeaderOrder.copy64 "_185"),(77,"_204",HeaderOrder.copy64 "_187")]
+  (62,"_161",HeaderOrder.copy64 "(*_12).image.file_data_end"),
+  (62,"_160",.call "bald_arithmetic::align_up_pow2" [.move "_161" .u64,.int .u64 8]),
+  (67,"_188",.use (.int .u64 0)), (70,"_194",.use (.int .u64 4)),
+  (71,"_194",.use (.int .u64 2)), (76,"_201",HeaderOrder.copy64 "_160"),
+  (77,"_203",HeaderOrder.copy64 "_186"),(77,"_205",HeaderOrder.copy64 "_188")]
 
 def ext (t : Table) := writes t [
   (0,"_6",HeaderOrder.copy64 "(*_1._0)"),(0,"_5",pad "_6" 4),
@@ -45,18 +45,18 @@ def names (t : Table) := writes t [
   (5,"_15",.use (.move "_20" .u64)), (5,"_13",pad "_15" 8)]
 
 def extent (t : Table) (shoff num size : Nat) : Option Nat := do
-  let e ← Math.run t [("_185",shoff),("_187",num),("_205",size)]
-    [(77,["_202","_204"]),(78,["_207","_203","_208","_200"])]
-  e.lookup "_200"
+  let e ← Math.run t [("_186",shoff),("_188",num),("_206",size)]
+    [(77,["_203","_205"]),(78,["_208","_204","_209","_201"])]
+  e.lookup "_201"
 
 theorem extentEq (shoff n size : Nat) :
     extent data_fn_write shoff n size = some (shoff + n * size) := by rfl
 
 def sections (t : Table) (n : Nat) (tabs extended : Bool) : Option Nat := do
-  let e ← Math.run t [("_191",n),("_196",Relr.Dynamic.Headers.bit extended)]
-    [(69,["_190"]),(if tabs then 70 else 71,["_193"]),
-     (72,["_195","_189"]),(74,["_199","_187"])]
-  e.lookup "_187"
+  let e ← Math.run t [("_192",n),("_197",Relr.Dynamic.Headers.bit extended)]
+    [(69,["_191"]),(if tabs then 70 else 71,["_194"]),
+     (72,["_196","_190"]),(74,["_200","_188"])]
+  e.lookup "_188"
 
 theorem sectionsEq (n : Nat) (tabs ext : Bool) :
     sections data_fn_write n tabs ext = some (sectionCount n tabs ext) := by
@@ -109,12 +109,12 @@ def sizes : IO Unit := do
       [(66,Observe.bit (b 0)),(69,Observe.bit (b 1)),(75,Observe.bit (b 0))])
     (fun b => if b 0 then [0,1] else [if b 1 then 4 else 2,3,5])
     [(67,"const 0u64",0),(70,"const 4u64",4),(71,"const 2u64",2),
-     (72,"::has_symtab_shndx",3),(76,"copy _159",1),(77,"::shdr_size",5)]
+     (72,"::has_symtab_shndx",3),(76,"copy _160",1),(77,"::shdr_size",5)]
     {entry := 66, stop := [79]} [66,69,75]
   rejectChanges data_fn_validate maximum [(1,"_2",.binary .gt (.move "_3" .u64) (.move "_4" .u64))]
   rejectChanges data_fn_headers origin [(20,"_61",.binary .ne (.move "_62" .u16) (.int .u16 0))]
   rejectChanges data_fn_write allocation [
-    (62,"_159",.call "bald_arithmetic::align_up_pow2" [.move "_160" .u64,.int .u64 4])]
+    (62,"_160",.call "bald_arithmetic::align_up_pow2" [.move "_161" .u64,.int .u64 4])]
   rejectChanges data_fn_shndx ext [(1,"_9",.binary (.mul .panic) (.copy "_8" .u64) (.int .u64 8))]
   rejectChanges data_fn_names names [(5,"_13",pad "_15" 4)]
 

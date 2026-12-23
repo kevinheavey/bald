@@ -554,7 +554,7 @@ contribution_placement() {
     # Serial inputs and parallel chunks share the same checked cursor step.
     frontend --start-from crate::place --include bald_arithmetic::Pow2Alignment \
         --include 'bald_arithmetic::_::checked_align_up' --include 'bald_arithmetic::_::align_down' \
-        --dest-file "$PWD/contribution.llbc" -- --locked --lib --no-default-features -p bald-layout-bin-core
+        --dest-file "$PWD/contribution.llbc" -- --locked --lib --no-default-features -p bald-layout-bin-serial
     extract contribution -impl-namespace -checks -namespace Contribution
     # Encode the packed output number with the production From trait.
     frontend --start-from '{impl core::convert::From for crate::PlacementTarget}::from' \
