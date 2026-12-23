@@ -633,9 +633,8 @@ streams may import ELF modules.
   one wrong rule can mislead both. Keep running the programs and checking files from GNU ld and LLD.
 - **Run the ELF checks.** Besides `scripts/check-before-commit.sh`, run `scripts/check-relr-proof.sh --static`,
   `--dynamic` or `--machines`, whichever covers your change. Streams 66 and 72 run `scripts/check-lean-formats.py`.
-- **Share `SystemLinkCompare.lean` carefully.** Stream 68 owns it, and stream 108
-  builds on it. Streams 69 and 70 put their work in their own modules and
-  make only small, separate changes there. Fetch `main` before each one.
+- **Share `SystemLinkCompare.lean` carefully.** Several streams build on it. They put
+  their work in their own modules and make only small, separate changes there. Fetch `main` before each one.
 - **Delete completely.** Remove the crate with its lines in `Cargo.lock`, workflows, scripts,
   Kani and Aeneas catalogs and documents. `git grep` its name with `-` and `_`.
 
@@ -728,8 +727,8 @@ Split from stream 72, whose checker replaces the Rust one.
 - Run both validators on the same captures: the Cargo, ripgrep, Ninja, minigzip and musl scripts
   (`scripts/verify-validator-*.py`), the corpus and the generated histories in `crates/bald-test-support-fuzz`. Explain
   every difference in verdict.
-- Compare time and memory on Bald's own link, and report them before switching. Send anything
-  too slow for CI back to stream 68.
+- Compare time and memory on Bald's own link, and report them before switching. `LinkReferenceCompare` takes
+  [2.5 to 3.5 minutes](system-link.md#comparing-other-linkers), so speed it up first if that is too slow for CI.
 - Point the scripts, fuzzers and workflows at Lean, one at a time.
 - Remove `replay` from `bald-validate-capture` once only Lean replays, with what only the validators use of
   `bald-validate-invocation`. Keep [the lookups](link-capture.md#the-recorder).

@@ -272,7 +272,7 @@ plan of the link. On four cores of a cloud machine, one comparison took:
 | Ninja 1.12.1, C++ release | 9 thousand | 1 s | 80 MB |
 | ripgrep 14.1.1, release | 99 thousand | 3 s | 270 MB |
 | ripgrep 14.1.1, debug | 209 thousand | 7 s | 400 MB |
-| Bald, development build | 4.5 million | 144 s | 6 GB |
+| Bald, development build | 4.5 million | 140 to 220 s | 6 GB |
 
 ### Static files
 
