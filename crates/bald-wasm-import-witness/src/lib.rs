@@ -6,7 +6,7 @@
 //! references from a root that the link followed, and [`hold`] checks the
 //! links of each chain that lie in the units a patch replaces. While one
 //! chain of each holds, a full link of the edited inputs keeps them too.
-use bald_wasm_object::object::{Chunk, FeaturePolicy, Object, Symbol};
+use bald_wasm_object::object::{Chunk, Object, Symbol};
 use bald_wasm_replace_state::{Node, Root, Target, Witness};
 use hashbrown::{HashMap, HashSet};
 use std::collections::{BTreeMap, VecDeque};
@@ -314,19 +314,6 @@ pub fn find<'a>(
     }
     let mut members: Vec<usize> =
         promoted.keys().copied().filter(|oi| kept.contains(oi) || effects(&objects[*oi])).collect();
-    // So must one member with each claim no direct input makes, the one
-    // reached through the fewest codegen units.
-    let direct = (0..objects.len()).filter(|&oi| active[oi] && !objects[oi].lazy);
-    let mut claimed: HashSet<Claim> =
-        direct.chain(members.iter().copied()).flat_map(|oi| claims(&objects[oi])).collect();
-    let mut others: Vec<usize> = promoted.keys().copied().filter(|oi| !members.contains(oi)).collect();
-    others.sort_unstable_by_key(|oi| (search.reached.cost(&promoted[oi]), *oi));
-    for oi in others {
-        let new = claims(&objects[oi]).fold(false, |new, claim| claimed.insert(claim) | new);
-        if new {
-            members.push(oi);
-        }
-    }
     members.sort_unstable();
     // Each target, and where a search reached it.
     let targets = |found: &HashMap<(&str, &str), Ref>, promoted: &HashMap<usize, Ref>| {
@@ -412,21 +399,6 @@ fn ways(
         }
     }
     Some(ways)
-}
-
-/// What the module says of its inputs without saying of which.
-#[derive(PartialEq, Eq, Hash)]
-enum Claim<'o> {
-    Feature(&'o str),
-    Producers(u64),
-}
-
-/// The features `object` uses and the producers it names, for the module's
-/// `target_features` and `producers` sections.
-fn claims<'o>(object: &'o Object<'_>) -> impl Iterator<Item = Claim<'o>> {
-    let used = object.features.iter().filter(|(policy, _)| *policy == FeaturePolicy::Used);
-    let producers = Some(bald_wasm_replace_facts::producers(object)).filter(|&hash| hash != 0);
-    used.map(|(_, name)| Claim::Feature(name)).chain(producers.map(Claim::Producers))
 }
 
 /// Whether a member affects the link beyond its definitions while it is

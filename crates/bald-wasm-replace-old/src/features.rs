@@ -88,9 +88,9 @@ pub fn check<'a>(
 }
 
 /// A claim of the inputs a link `had`, or has `now`, that may go with an
-/// archive member without the link's noticing. A claim stays while a direct
-/// input makes it. Where none did, the link's witnesses keep a member that
-/// does, unless the edit changed which members do.
+/// archive member. A claim stays while a direct input makes it. Where none
+/// did, it stays with the members that make it, whose retiring is checked,
+/// unless the edit changed them.
 fn droppable<'a, C: Copy + Eq + std::hash::Hash>(
     had: impl Iterator<Item = (C, Cow<'a, str>)>,
     now: impl Iterator<Item = (C, Cow<'a, str>)>,

@@ -548,7 +548,8 @@ fn a_member_takes_its_features_and_producers_away() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     let features = [("", "plain"), ("__attribute__((target(\"simd128\"))) ", "simd")];
-    let calls = [("int N(void); ", "N()", "calls"), ("", "5", "alone")];
+    let dead = "int N(void); int unused(void) { return N(); } ";
+    let calls = [("int N(void); ", "N()", "calls"), (dead, "5", "dead"), ("", "5", "alone")];
     for (target, features) in features {
         compile(dir, &format!("m-{features}"), &format!("{target}int N(void) {{ return 5; }}"));
         for (declares, value, calls) in calls {
@@ -574,6 +575,11 @@ fn a_member_takes_its_features_and_producers_away() {
     for (member, units, placed) in [
         ("m-simd", &["calls-plain", "alone-plain"][..], false),
         ("m-simd", &["calls-simd", "calls-plain", "alone-plain"], false),
+        // The member goes first, and then the unit's own use.
+        ("m-simd", &["calls-simd", "alone-simd", "alone-plain"], false),
+        // Dead code selects the member too, though it keeps none of it.
+        ("m-simd", &["dead-plain", "alone-plain"], false),
+        ("m-simd", &["dead-simd", "alone-simd"], true),
         ("m-simd", &["calls-simd", "alone-simd"], true),
         ("m-plain", &["calls-plain-none", "alone-plain-none"], false),
         ("m-plain", &["calls-plain", "calls-plain-none", "alone-plain-none"], false),
