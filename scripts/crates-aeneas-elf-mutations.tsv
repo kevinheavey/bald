@@ -187,3 +187,10 @@ PickUpgrade	resolve-lazy-table	src/lib.rs	self.pick_among(entry, referrer, |prov
 SeedPlain	resolve-extract-worklist	resolve-lazy-table:src/lib.rs	if upgrade_common { self != Self::Real } else { !self.is_defined() }	if upgrade_common { self != Self::Real } else { self != Self::Real }	[some true, some false, some false, some false]	[some true, some true, some true, some false]	SeedNeeds	keeps_exact
 SeedUpgrade	resolve-extract-worklist	src/lib.rs	entry.definition_state(lazy).needs_provider(entry.upgrade_common)	entry.definition_state(lazy).needs_provider(false)	[some true, some true, some true, some false]	[some true, some false, some false, some false]	SeedNeeds	keeps_exact
 SeedHidden	resolve-extract-worklist	src/lib.rs	return entry.entry.regular_state(lazy).needs_provider(false);	return entry.entry.regular_state(lazy).needs_provider(true);	[some true, some false, some false, some false]	[some true, some true, some true, some false]	SeedNeeds	keeps_exact
+MEM2	layout-assign-symbols	src/lib.rs	self.order[p]	self.order[self.order.len() - 1 - p]	some 0	some 3	SymbolRuns	take_exact
+RunCount	layout-assign-symbols	src/lib.rs	locals += local;	locals += record.max(local);	some [1, 1, 2, 1]	some [1, 1, 2, 2]	SymbolRuns	count_exact
+RunStarts	layout-assign-symbols	src/lib.rs	next += if local { locals } else { present - locals };	next += if local { present - locals } else { locals };	some [0, 1, 2, 2, 3]	some [0, 0, 1, 2, 3]	SymbolRuns	starts_exact
+RES6	dso-gnu-hash	src/lib.rs	self.syms[index].binding() != STB_WEAK	self.syms[index].binding() == STB_WEAK	some (some 3)	some (some 2)	HashedNames	choice_exact
+HashChain	dso-gnu-hash	src/lib.rs	if value | 1 == self.hash | 1 {	if value == self.hash {	some [some 1, some 2, some 3]	some [some 1, some 2, none]	HashedNames	chain_exact
+HashPrefix	dso-gnu-hash	src/lib.rs	self.strtab.get(end) != Some(&0)	self.strtab.get(end).is_none()	some false	some true	HashedNames	named_exact
+HashFilter	dso-gnu-hash	src/lib.rs	(1u64 << ((hash >> self.shift) % 64))	(1u64 << ((hash >> self.shift) % 1))	some false	some true	HashedNames	admits_exact

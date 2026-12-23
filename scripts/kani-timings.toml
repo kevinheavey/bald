@@ -301,5 +301,4 @@ two_records_require_the_entire_wire_range = 15
 two_reserved_sites_have_one_writer_and_one_destination = 85
 two_runs_publish_each_hash_and_byte_once = 20
 variable_gaps_follow_the_rank_of_surviving_bytes = 10
-visible_chain_prefers_first_strong_then_first_weak = 20
 wide_bounds_match_every_fragment_search = 60

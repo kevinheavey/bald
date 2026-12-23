@@ -1091,10 +1091,9 @@ diagnostic byte failed the corresponding assertions in separate runs.
   a repeated one-byte name. Reverse completion and checked slots preserve
   ordered keys and entries. Publishing a name as an object fails. Object
   parsing and synchronization are outside these checks.
-  RES6 compares the real GNU chain lookup to a linear choice for up to
-  three entries with colliding hashes, hidden definitions and weak or
-  strong candidates. Reversing the binding test fails. The bloom filter
-  admits all candidates. Explicit version queries are outside the fixture.
+  RES6 compared the real GNU chain lookup to a linear choice for up to
+  three entries. The [HashedNames](../verification/aeneas/HashedNames.lean) proof has replaced it
+  for any chain, filter and explicit version. Reversing the binding test fails.
 
 - Based on `26e20a9a9b`, Kani 0.68.0. INIT10 drives four globals
   in two runs through collection, including swept and absent symbols,
@@ -1233,14 +1232,14 @@ diagnostic byte failed the corresponding assertions in separate runs.
   sequences in a local x86-64 benchmark.
 
 - PUB4, INIT1, MEM1, MEM2 and LAY2 passed with Kani 0.68.0 in
-  `8d04ec1325`. Lean has since replaced the PUB4 and INIT1 proofs. The cache proof observes writes before
+  `8d04ec1325`. Lean has since replaced the PUB4, INIT1 and MEM2 proofs. The cache proof observes writes before
   `set_len` and checks the shard loop separately with a linear table
   and two colliding keys. The four-row bound permits at most three
   replacements. Native tests use the real hash table and thread scopes.
   The writer proofs check disjoint slices or track destinations, with
   serial execution of worker bodies. INIT1 has two parts with three
   ordinals and totals 65–128. MEM1 includes empty parts and a native
-  drop-count test. MEM2 uses distinct symbol and origin tokens. LAY2
+  drop-count test. MEM2 used distinct symbol and origin tokens. LAY2
   checks the fine pass on the group containing an arbitrary final rank.
   These checks exclude scheduling, thread panics and allocator failure.
 
@@ -1332,7 +1331,7 @@ the fraction of all bugs ruled out.
 | ID | Tier | State | Production code | Kani evidence | Claim and completion test |
 | --- | --- | --- | --- | --- | --- |
 | MEM1 | S | Open | [parallel-write::par_flatten](../crates/bald-parallel-write/src/lib.rs#L236) | — | Check the serial and ordered parallel paths for three parts of lengths 0–3 with a reduced parallel threshold. Each input element must move exactly once to its serial offset and the result must preserve the requested minimum capacity. Track ownership with distinct tokens. Check non-Copy drops in a separate Rust test. |
-| MEM2 | S | Sufficient | [layout-assign-symbols::compact_global_records](../crates/bald-layout-assign-symbols/src/lib.rs#L134) | [optional_records_preserve_order_and_origin](../crates/bald-layout-assign-symbols/src/proofs.rs#L7) | A missing slot or mismatched origin changes a symbol. Specialize the chunk size to two. With four optional records and a permutation, prove a stable local-first partition, exact local count, unique writes and matching origin identities in both recording modes. |
+| MEM2 | S | Lean | [layout-assign-symbols::compact_global_records](../crates/bald-layout-assign-symbols/src/lib.rs#L134) | [starts_exact](../verification/aeneas/SymbolRuns.lean#L395) · [taken_in_order](../verification/aeneas/SymbolRuns.lean#L280) · [all_chunks](../verification/aeneas/SymbolRuns.lean#L322) | For any records, order and chunk size, each run gives the records of its chunk and group in the given order, with as many as were counted, and starts where the one before it ends. The runs of a group over all chunks give each of its records once. A run yields a record's symbol and origin together. |
 | MEM3 | S | Open | [input-relocations::install](../crates/bald-input-relocations/src/lib.rs#L98) | — | Track the one-based slot table and initialized prefix for three sections in arbitrary valid order. Only installed sections may read rows, including after replacing one table. Check duplicate rejection at the caller before entering the unchecked prefix conversion. |
 | MEM4 | S | Open | [elf-crel::compact_rows](../crates/bald-elf-crel/src/lib.rs#L119) | — | Extend field arithmetic to two complete compact rows and every truncated suffix. On success each exposed slot must be initialized exactly once and agree with the full-width decoder. On fallback or error no partially filled compact view may escape. Repeat for the full vector before length publication. |
 | MEM5 | S | Open | [pdb-type-index::offsets](../crates/bald-pdb-type-index/src/lib.rs#L24) | — | Feed three actual record headers (4/8/4 bytes) and two independently perturbed block hints through partition and fill. Every successful offset must equal the serial walk. Require every slot to be filled before returning the table and fallback on inconsistent hints. |
@@ -1351,7 +1350,7 @@ the fraction of all bugs ruled out.
 | RES3 | S | Partial | [gc-state::group_ring](../crates/bald-gc-state/src/lib.rs#L32) | [closure](../verification/aeneas/Walk.lean#L231) | The edge closure proof starts with supplied edges, for any graph. Construct two disjoint groups over four sections. From each root, following the generated ring must visit precisely its group, leave outsiders alone and terminate on repeated membership. |
 | RES4 | S | Sufficient | [icf-refine::targets_equal](../crates/bald-icf-refine/src/lib.rs#L200) | [refinement_uses_semantic_identity](../crates/bald-icf-refine/src/proofs.rs#L41) · [colliding_inline_seeds_still_compare_full_payloads](../crates/bald-icf-refine/src/proofs.rs#L74) · [separate_wide_slots_compare_the_original_values](../crates/bald-icf-refine/src/proofs.rs#L91) | False equality can fold calls to different destinations. Check class and offset equality for candidate targets and compare static or mixed targets with their semantic identities. Include equal hashes with distinct payloads and a refinement that separates two classes. |
 | RES5 | S | Open | [resolve-extract-onepass::decide](../crates/bald-resolve-extract-onepass/src/lib.rs#L267) | — | When the one-pass archive shortcut accepts, selected members and their order must match serial unresolved-demand processing. Bound to two providers and one consumer, varying weak demand, earlier definitions and a later dependency. Allow safe abstention and require a reachable fast path. |
-| RES6 | A | Sufficient | [dso-gnu-hash::find_hashed](../crates/bald-dso-gnu-hash/src/lib.rs#L256) | [visible_chain_prefers_first_strong_then_first_weak](../crates/bald-dso-gnu-hash/src/proofs.rs#L9) | A bucket hit must preserve the visible definition choice. Build three symbols with a chain collision, hidden versions and competing weak and strong entries. Compare with a linear lookup respecting chain termination and version visibility. |
+| RES6 | A | Lean | [dso-gnu-hash::find_hashed](../crates/bald-dso-gnu-hash/src/lib.rs#L298) | [find_exact](../verification/aeneas/HashedNames.lean#L573) · [scans_agree](../verification/aeneas/HashedNames.lean#L630) | For any symbols, versions and table, a lookup gives the first strong default definition in its bucket's chain, or else the first weak one, and answers an explicit version from the same chain. If the chains hold every visible definition, a scan of all symbols gives the same. The filter needs both bits of the hash in either word size. |
 | RES7 | A | Lean | [gc-unwind::expand_live_dependents](../crates/bald-gc-unwind/src/lib.rs#L146) | [one_pass](../verification/aeneas/UnwindPass.lean#L205) · [fixpoint](../verification/aeneas/UnwindPass.lean#L220) | For any records and any ordinary edges, a pass reports a change exactly if it marked something, even if that has no edges of its own. Passes and expansions that end with an unchanged pass mark exactly the least fixed point. |
 | RES8 | A | Open | [version-script-exact::get](../crates/bald-version-script-exact/src/lib.rs#L133) | — | Three indexed spellings, one repeated name and colliding hashes must give the same node as a serial version-script lookup under the selected precedence. Check the longest-name shortcut and a missing name. |
 | RES9 | A | Lean | [input-dedup::shift_positions](../crates/bald-input-dedup/src/lib.rs#L51) | [boundaries_follow_the_kept_inputs](../verification/aeneas/KeptInputs.lean#L106) | For any number of inputs and sorted removals, the pass keeps exactly the inputs that are not removed, and each boundary, including the one-past-end position, moves to the number of kept inputs before it. |

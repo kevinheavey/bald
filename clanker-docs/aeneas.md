@@ -109,7 +109,7 @@ translator does not make these jobs shorter.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 315 Kani harnesses:
+The suite replaced 317 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -578,6 +578,13 @@ The suite replaced 315 Kani harnesses:
   terminal at most once, because the answer is kept in an atomic.
 - The command-line suite (`check-aeneas.sh --cli`) already proved the output mode, duplicate
   definitions, input scopes, deferred options and the COFF error limit, so their Kani proofs are gone too.
+- [SymbolRuns](../verification/aeneas/SymbolRuns.lean): how workers share the output symbol table.
+  Each chunk's local and other symbols get slots of their own, in the given order, as many as were
+  counted. This holds for any symbols and chunk size (Kani checked four symbols in chunks of two).
+- [HashedNames](../verification/aeneas/HashedNames.lean): a name's lookup in a library's `.gnu.hash`,
+  for any table: its filter, chain, the first strong or else weak definition, and explicit versions.
+  If the chains hold every visible definition, the answer is that of a scan of all symbols
+  (Kani checked a chain of three). The hash itself is a parameter.
 
 - PE command lines, from the 34 Kani harnesses of eleven crates:
   - [PeSwitch](../verification/aeneas/PeSwitch.lean): a slash switch such as `/nxcompat:no` replaces its own setting, and a
