@@ -353,7 +353,8 @@ pub fn apply_script_order(
         // gathers both, the first note pads to the wider property alignment.
         linker_made.swap(property, build_id);
     }
-    let mut own_orphans: Vec<&(&'static [u8], u64)> = if relocatable || sc.insert().is_some() || sc.default_precedes {
+    let appended = sc.insert().is_some() || sc.default_precedes;
+    let mut own_orphans: Vec<&(&'static [u8], u64)> = if relocatable || appended {
         Vec::new()
     } else {
         (LINKER_MADE.iter())
@@ -366,6 +367,9 @@ pub fn apply_script_order(
             })
             .collect()
     };
+    // COMMON symbols no pattern takes go to the first `.bss` description, as if it ended with one for them.
+    let common_host =
+        (!relocatable && !appended && sc.common_place().is_none()).then(|| sc.output_index(b".bss")).flatten();
     let mut fed = vec![false; outsecs.secs.len()];
     for input in contribs {
         fed[input.out_sec.index()] = true;
@@ -449,7 +453,7 @@ pub fn apply_script_order(
                 } else { SHT_NOBITS };
                 outsecs.get_script_sec(os.name.as_bytes(), if os.overwrite_orphan || lld { flags } else { SHF_ALLOC | SHF_WRITE }, sh_type, ci)
             }
-            None if !relocatable && os
+            None if common_host == Some(ci) || !relocatable && os
                 .body
                 .iter()
                 .any(|c| matches!(c, SecCommand::Input(s) if Some(s.rank) == common_rank)) =>
