@@ -236,6 +236,10 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
             if !export && !keep {
                 continue;
             }
+            // Nor does another file's definition that lost to the wrapped one.
+            if !s.undefined() && bald_wasm_wrap::wrap::is_missing_wrapper(&selection.objects[r.0]) {
+                continue;
+            }
             // A nominated alias exports its own resolved body under that
             // body's explicit name, even if the original named symbol lost.
             let owner = &selection.objects[r.0];

@@ -100,3 +100,21 @@ fn a_wrap_of_unreferenced_data_does_nothing() {
     let bald = t.run(BALD, &["--no-entry", "--export=h", "--wrap=g", p(&used), "-o", p(&t.path("used.wasm"))]);
     assert!(bald.failed() && bald.stderr.contains("--wrap requires a function symbol: g"), "{}", bald.stderr);
 }
+
+/// A definition that loses to the one `--wrap` moves away refers to nothing,
+/// also when nothing is collected. So the wrapper may be missing.
+#[test]
+fn a_losing_wrapped_definition_needs_no_wrapper() {
+    let Some(t) = W::new() else { return };
+    let weak = t.obj("wrap_weak", "__attribute__((weak)) int f(void){return 1;}", &[]);
+    let strong = t.obj("wrap_strong", "int f(void){return 2;} int _start(void){return 3;}", &[]);
+    for inputs in [[&weak, &strong], [&strong, &weak]] {
+        for linker in [BALD, LLD] {
+            let out = t.path(&format!("wrap_losing_{linker:?}.wasm"));
+            let args = ["--no-gc-sections", "--export=_start", "--wrap=f", p(inputs[0]), p(inputs[1]), "-o", p(&out)];
+            t.run_ok(linker, &args);
+            assert_eq!(listing(&out).0, Vec::<String>::new(), "{linker:?}");
+            assert_eq!(execute(&out, "e._start()"), 3, "{linker:?}");
+        }
+    }
+}
