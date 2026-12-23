@@ -4,7 +4,7 @@ use bald_coff::CoffObject;
 use bald_coff_types::{
     IMAGE_REL_AMD64_ADDR32, IMAGE_REL_AMD64_ADDR64, IMAGE_REL_AMD64_REL32, IMAGE_REL_AMD64_REL32_5,
     IMAGE_REL_ARM64_ADDR32, IMAGE_REL_ARM64_ADDR64, IMAGE_REL_ARM64_REL32, IMAGE_SCN_MEM_DISCARDABLE,
-    IMAGE_SYM_ABSOLUTE, IMAGE_SYM_CLASS_EXTERNAL,
+    IMAGE_SYM_ABSOLUTE, IMAGE_SYM_CLASS_EXTERNAL, Reloc,
 };
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
 use bald_pe_write_plan::PeOptions;
@@ -123,7 +123,7 @@ pub fn reserve<'a>(
     // name are then handled in input order, which keeps entries and the
     // first error as a serial pass gives them.
     let imported_ids = ids_of(&imported.keys().copied().collect::<Vec<_>>());
-    let sites = |oi: usize, object: &CoffObject<'_>| -> Result<Vec<(usize, usize)>> {
+    let sites = |oi: usize, object: &CoffObject<'_>| -> Result<Vec<(usize, usize, Reloc)>> {
         let mut sites = Vec::new();
         // Whether each symbol names an imported definition: 0 not yet asked.
         let mut named = vec![0u8; object.symbols.len()];
@@ -168,7 +168,7 @@ pub fn reserve<'a>(
                     *named = 1 + u8::from(imported.contains_key(object.symbol_name(symbol)));
                 }
                 if *named == 2 {
-                    sites.push((si, ri));
+                    sites.push((si, ri, reloc));
                 }
             }
         }
@@ -182,11 +182,10 @@ pub fn reserve<'a>(
     for (oi, sites) in sites.into_iter().enumerate() {
         let object = &objects[oi];
         let keys = std::cell::OnceCell::new();
-        for (si, ri) in sites? {
+        for (si, ri, reloc) in sites? {
             let section = &object.sections[si];
             let placement = prepared.placements[oi][si];
             {
-                let reloc = object.relocs(si).nth(ri).expect("a relocation read above");
                 let symbol = &object.symbols[reloc.symbol.index()];
                 let import = imported[object.symbol_name(symbol)];
                 let display = bstr::BStr::new(import);

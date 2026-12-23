@@ -139,3 +139,47 @@ fn runtime_table_and_snapshot_follow_individually_repacked_native_contributions(
         assert_eq!(ledger.table.rva, 0x2018);
     }
 }
+
+/// Processor time this process has used, in clock ticks.
+#[cfg(target_os = "linux")]
+fn processor_ticks() -> u64 {
+    let stat = std::fs::read_to_string("/proc/self/stat").unwrap();
+    let fields: Vec<_> = stat[stat.rfind(')').unwrap() + 2..].split(' ').collect();
+    fields[11].parse::<u64>().unwrap() + fields[12].parse::<u64>().unwrap()
+}
+
+/// Each site once walked its section's relocations from the first one: a
+/// quarter of a minute for these.
+#[test]
+#[cfg(target_os = "linux")]
+fn a_section_of_auto_imports_reads_its_relocations_once() {
+    const SITES: u32 = 200_000;
+    let mut bytes = object(IMAGE_FILE_MACHINE_AMD64, IMAGE_REL_AMD64_ADDR32);
+    // An empty string table, then the second section's relocations. The
+    // first of them holds the count, which does not fit the header.
+    bytes.extend_from_slice(&4u32.to_le_bytes());
+    let table = bytes.len() as u32;
+    let header = 20 + 40;
+    Le::put_at::<u32>(&mut bytes, header + 24, table);
+    Le::put_at(&mut bytes, header + 32, u16::MAX);
+    Le::put_at(&mut bytes, header + 36, 0xc1700040u32);
+    for address in std::iter::once(SITES + 1).chain((0..SITES).map(|_| 8)) {
+        bytes.extend_from_slice(&address.to_le_bytes());
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        bytes.extend_from_slice(&IMAGE_REL_AMD64_ADDR32.to_le_bytes());
+    }
+    let objects = [CoffObject::parse("many.obj", &bytes).unwrap()];
+    let mut prepared = fixture();
+    let options = PeOptions {
+        auto_import: true,
+        auto_import_symbols: vec![b"values".to_vec()],
+        runtime_relocator_known: true,
+        ..Default::default()
+    };
+    let before = processor_ticks();
+    bald_test_support_par::par(|par| pseudo_reloc::reserve(par, &objects, &mut prepared, &options, false)).unwrap();
+    let ticks = processor_ticks() - before;
+    let (_, _, size) = prepared.runtime_pseudo_reloc.unwrap();
+    assert_eq!(size, 12 * (u64::from(SITES) + 1 + 1));
+    assert!(ticks < 300, "{ticks} clock ticks");
+}
