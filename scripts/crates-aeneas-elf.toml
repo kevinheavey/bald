@@ -182,3 +182,9 @@ modules = { Straight = [], IteratorStream = [], LibrarySearch = ["search_in_orde
 roots = ["crate::arguments::next_group", "crate::arguments::_::for_option", "crate::arguments::_::replay"]
 cases = "ReproduceCases"
 modules = { Straight = [], IteratorStream = [], ArgumentGroups = ["next_exact", "groups_exact", "division_keeps_words", "option_role", "replayed_word"] }
+
+[layout-builtin-step]
+roots = ["crate::place_label", "crate::_::lazy_got"]
+include = ["bald_arithmetic::_", "bald_address_domains::_", "bald_layout_merge_types::_", "bald_elf_types::_", "bald_output_section_bits::_", "bald_args_elf::Magic", "bald_args_elf::_::eq"]
+cases = "SectionStepCases"
+modules = { Straight = [], DynPlaceBits = [], SectionStep = ["placed_exactly", "placed_safely", "lazy_got_boundary", "lands_at_cursors"] }

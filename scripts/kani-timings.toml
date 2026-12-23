@@ -13,7 +13,6 @@
 
 # X106–X125. Rounded local Kani 0.68 estimates under concurrent load.
 # Include earlier harnesses when updating multi-proof suites.
-bald-layout-builtin-step = 20
 bald-macho-commands = 60
 bald-pe-driver-load = 55
 bald-lto-index = 45
@@ -180,7 +179,6 @@ gnu_low_must_fit_the_already_written_high = 10
 gnu_tails_terminate_without_a_shared_external = 10
 induction_keeps_every_unreachable_local_site = 10
 induction_preserves_checked_span_and_executable_count = 10
-lazy_got_places_the_first_writable_slot_on_the_protection_boundary = 20
 legacy_mov_preserves_its_neighbors = 10
 library_bounds_decline_only_escaping_writable_placements = 5
 lld_low_uses_its_label_without_the_addend = 5

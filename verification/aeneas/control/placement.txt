@@ -1,6 +1,3 @@
-layout-builtin-step +place bald_layout_builtin_step::place_inner
-layout-builtin-step label bald_layout_builtin_step::place_label
-layout-builtin-step lazyGot Pages}::lazy_got
 layout-user-placement +physical bald_layout_user_placement::apply_physical_image_base
 layout-user-placement +segment bald_layout_user_placement::next_segment_start
 layout-user-placement pads bald_layout_user_placement::pads_between

@@ -80,3 +80,10 @@ GroupNext	reproduce	src/arguments.rs	rest.first().copied()	None	some (some (fals
 GroupEnd	reproduce	src/arguments.rs	.min(rest.len())	.min(rest.len() / 2)	some (some (false, 2), 0)	some (some (false, 1), 1)	ArgumentGroups	next_exact
 MachoRole	reproduce	src/arguments.rs	"-sectcreate" | "-segcreate" | "-sectorder" =>	"-sectcreate" | "-sectorder" =>	[some (some true), some (some true), some (some false), some none]	[some (some true), some none, some (some false), some none]	ArgumentGroups	option_role
 MachoFile	reproduce	src/arguments.rs	if index == 2 =>	if index == 1 =>	[some 1, some 1, some 8]	[some 1, some 8, some 1]	ArgumentGroups	replayed_word
+StepGap	layout-builtin-step	src/lib.rs	s.page.offset(*s.address) != 0	s.page.offset(*s.address) == 0	some [8456, 4360, 8472, 4376]	some [4360, 264, 4376, 280]	SectionStep	placed_exactly
+StepExit	layout-builtin-step	src/lib.rs	let start = if leaves {	let start = if relro {	some [8192, 4096, 8208, 4112]	some [4360, 264, 4376, 280]	SectionStep	placed_exactly
+StepFile	layout-builtin-step	src/lib.rs	after.max(mapped)	after.min(mapped)	some [4608, 512, 4624, 528]	some [4608, 264, 4624, 280]	SectionStep	placed_exactly
+StepThread	layout-builtin-step	src/lib.rs	*s.tbss_cursor = Some(end);	*s.tbss_cursor = Some(end - size);	some (some 4400, 4360)	some (some 4384, 4360)	SectionStep	placed_exactly
+StepRemoved	layout-builtin-step	src/lib.rs	if !removed {	if removed {	some (none, 4384)	some (some 4400, 4384)	SectionStep	placed_exactly
+StepRun	layout-builtin-step	src/lib.rs	s.relro_start.is_none()	s.relro_start.is_some()	some (some 256, 512)	some (some 256, 4376)	SectionStep	placed_exactly
+X109	layout-builtin-step	src/lib.rs	self.relro.checked_align_up(end)	self.load.checked_align_up(end)	some (8168, 4072)	some (65512, 61416)	SectionStep	lazy_got_boundary
