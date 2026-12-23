@@ -43,7 +43,7 @@ fn bindings(position: usize) -> Bindings {
 
 #[test]
 fn an_original_ir_definition_between_native_weak_defaults_prevents_a_false_duplicate() {
-    let bytes = [weak_object(b"first"), weak_object(b"second")];
+    let bytes = [weak_object(b".weak.1"), weak_object(b".weak.2")];
     let mut first = CoffObject::parse("first.obj", &bytes[0]).unwrap();
     let second = CoffObject::parse("second.obj", &bytes[1]).unwrap();
     let mut selection = Selection::default();
@@ -54,6 +54,20 @@ fn an_original_ir_definition_between_native_weak_defaults_prevents_a_false_dupli
     assert_eq!(first.symbols[2].section_number, 0);
     assert_eq!(first.symbols[4].storage_class, IMAGE_SYM_CLASS_STATIC);
     assert_eq!(first.selected_comdats, [Some(false)], "the losing fallback body is discarded with its alias");
+}
+
+/// `__attribute__((weak, alias("target")))`: the target is a function other
+/// objects may use, whatever becomes of its alias.
+#[test]
+fn a_losing_alias_leaves_a_public_target() {
+    let bytes = weak_object(b"target");
+    let mut object = CoffObject::parse("object.obj", &bytes).unwrap();
+    let mut selection = Selection::default();
+    selection.select(&[&object], &bindings(3), &[0]);
+    selection.apply(&mut object);
+    assert_eq!((object.symbols[2].storage_class, object.symbols[2].section_number), (IMAGE_SYM_CLASS_EXTERNAL, 0));
+    assert_eq!((object.symbols[4].storage_class, object.symbols[4].section_number), (IMAGE_SYM_CLASS_EXTERNAL, 1));
+    assert!(object.selected_comdats.iter().all(|selected| *selected != Some(false)));
 }
 
 #[test]

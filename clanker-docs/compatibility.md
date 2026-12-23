@@ -1401,6 +1401,9 @@ prefix and takes three bytes when replaced by a NOP.
   loaded object declares as a weak external with a different default links,
   taking the object's default; lld-link 23 reports it as a duplicate symbol.
   `fuzz-weak-resolution-pe` keeps both cases out of its generated links.
+- In GNU mode the first default of a weak name wins, as in GNU ld, except
+  between LTO's own outputs: there an optional reference in one ThinLTO module
+  does not hide the default another module defines, as in full LTO.
 - An archive with a symbol index is read as lld-link reads it: a member is
   read only when a link extracts it, and is named `lib.a(member.o)` in
   diagnostics, maps and PDB modules even when other members share its name.

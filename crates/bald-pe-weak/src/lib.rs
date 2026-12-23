@@ -246,6 +246,9 @@ impl<'a> Selection<'a> {
         alias: Alias<'a>,
         prefer_nonzero: bool,
     ) {
+        // GNU ld keeps the first default, but reads LTO's modules as one: one
+        // ThinLTO module's optional reference does not hide another's default.
+        let prefer_nonzero = prefer_nonzero || self.gnu_ld && objects[alias.object].lto_generated;
         let target = &objects[alias.object].symbols[alias.target.index()];
         let zero = target.section_number == IMAGE_SYM_ABSOLUTE && target.value == 0;
         let position;

@@ -144,6 +144,8 @@ pub fn expand_whole_archives<'a>(
                 origins.insert(member_path.clone(), u32::try_from(bald_input_file_name::of_path(&path).len())?);
                 WholeMember { path: member_path, bytes }.insert(&mut out_paths, &mut out_datas, &mut lazy);
             }
+            // The archive itself, under no name: all it has is loaded.
+            origins.insert(path.clone(), 0);
         }
         if mode.group != 0 {
             groups.insert(out_paths.len(), mode.group);
