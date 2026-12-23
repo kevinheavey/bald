@@ -196,6 +196,13 @@ private def target [Disk m] (src : ScriptSource.State) : m SystemLink.Machine :=
       if let some m := SystemLink.Machine.ofFile b then return m
   return .x86
 
+/-- Whether an object asks for an executable stack. -/
+private partial def asksForStack : Input → Bool
+  | .object f => f.execStack
+  | .archive files _ => files.any (·.execStack)
+  | .group xs => xs.any asksForStack
+  | .shared .. => false
+
 /-- Stages 1 to 4: everything up to the finished layout. -/
 def plan [Disk m] (j : Job) : m (SystemLink.Image × LinkFinish.Stage × Command.Notes) := do
   Disk.lift (j.refuse unsupported)
@@ -207,6 +214,11 @@ def plan [Disk m] (j : Job) : m (SystemLink.Image × LinkFinish.Stage × Command
     let (inputs,report) ← match j.finish.icf with
       | some all => SystemLink.Finish.fold j.finish all o inputs
       | none => pure (inputs,"")
+    -- GNU ld makes the stack executable for an object that asks.
+    let decided := o.lazy || j.given.any fun a => ["-z execstack","-z noexecstack"].contains a
+    let asks := !decided && inputs.any asksForStack
+    let asks ← if asks then (·.files.any (·.execStack)) <$> SystemLink.select o inputs else pure false
+    let o := {o with execStack := o.execStack || asks}
     let x ← SystemLink.prepare o inputs
     let missing ← if o.report then (·.overlooked o) <$> SystemLink.select o inputs else pure []
     let warnings := missing.map fun name => s!"undefined reference to `{name}'"

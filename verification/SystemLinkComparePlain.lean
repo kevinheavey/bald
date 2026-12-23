@@ -113,12 +113,14 @@ def labelled (x : Image) (rows : List Row) : Bool := Id.run do
       !expected.contains r.name && r.kind == 0 && r.size == 0 &&
         (r.name.startsWith "_" || layoutNames.contains r.name)
 
-/-- The stack is executable if and only if ours is, but GNU ld follows the notes in the objects. -/
+/-- The stack is executable if and only if ours is. If an object has no note about it, GNU ld
+can also make it executable, or leave out the header. -/
 def stack (x : Image) (v : View) : Bool :=
   let files := x.plan.link.source.files.toList.filter (!·.path.startsWith "<")
+  let silent := files.any fun f => !f.sections.any (·.name == ".note.GNU-stack")
   x.layout.segments.all fun s => s.kind != 0x6474e551 || match v.access.find? (·.1.kind == s.kind) with
-    | some (_,f,_) => f &&& 1 == s.flags &&& 1 || f &&& 1 == 1 && files.any (·.execStack)
-    | none => files.any fun f => !f.sections.any (·.name == ".note.GNU-stack")
+    | some (_,f,_) => f &&& 1 == s.flags &&& 1 || f &&& 1 == 1 && !x.plan.options.lazy && silent
+    | none => silent
 
 /-- Loaded memory does not wrap around, and is not both writable and executable. A static
 program has no other headers than these, which can be empty. The one of the unwind table

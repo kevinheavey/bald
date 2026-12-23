@@ -565,12 +565,18 @@ def stacks(who, bench, check, where):
         run(bench.linkers[who], *args)
         check(out, args)
         i = Image(out)
+        if "x" in note:
+            Damage(check, out, args, who).flip("no executable stack for an object that asks", i.header(0x6474e551)+4, "program headers")
+            # An option wins over the notes.
+            run(bench.linkers[who], *args, "-z", "noexecstack")
+            check(out, args, failure="program headers")
+            check(out, [*args, "-z", "noexecstack"])
         if "x" in note or not any(i.word(p, 4) == 0x6474e551 for p in i.headers):
             continue
         d = Damage(check, out, args, who)
         at = i.header(0x6474e551)
-        d.flip("executable stack without a note that asks", at+4, "program headers")
         if note:
+            d.flip("executable stack without a note that asks", at+4, "program headers")
             d.reject("no header for the stack", [(at, bytes(4))], "program headers")
 
 

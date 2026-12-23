@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 
@@ -455,6 +456,103 @@ def sections_(c):
     c.link("many", "gcc", obj, "-Wl,--gc-sections", execute=True, damage=False)
 
 
+# The size of a symbol, an address with 16 bits and an empty table that GCC's startup files walk.
+FIELDS = """.globl _start
+_start: ret
+.long shared@size+4
+.quad shared@size-2
+.word small-107
+lea .tm_clone_table(%rip),%rdi
+lea __TMC_END__(%rip),%rax
+ret
+.section .tm_clone_table,"aw",@progbits
+"""
+OTHERS = """.globl shared,small,__TMC_END__
+.comm shared,24,16
+small = 7
+.hidden __TMC_END__
+.section .tm_clone_table,"aw",@progbits
+__TMC_END__:
+"""
+HOOK = """.weak {0}
+.hidden {0}
+.globl main
+main: mov {0}@GOTPCREL(%rip),%rcx
+xor %eax,%eax
+or saved(%rip),%rcx
+setne %al
+ret
+"""
+SAVED = """.weak {0}
+.hidden {0}
+.globl saved
+.hidden saved
+.data
+.p2align 3
+saved: .quad {0}
+"""
+LIMITS = "int stored = 1, empty[9]; int main(void) { return stored+empty[8]-1; }"
+
+
+def fields(c):
+    """Fields that no loader needs, and that only the code around them uses."""
+    objs = [str(c.where/"use.o"), str(c.where/"other.o")]
+    for obj, text in zip(objs, (FIELDS, OTHERS)):
+        run("as", "-o", obj, source=text+STACK)
+    for tag, linker in c.bench.linkers.items():
+        out, args = c.where/tag, ["-static", *objs, "-o", str(c.where/tag)]
+        flavor = ["--flavor=ld.lld"] if tag in ("lld", "bald") else []
+        run(linker, *args)
+        c.check(out, flavor+args)
+        good = out.read_bytes()
+        at = good.index(struct.pack("<BIqh", 0xc3, 28, 22, -100))
+        for spot, reason in ((1, "size of `shared' differs"), (5, "size of `shared' differs"), (13, "reference to `small' differs"),
+                             (18, "two addresses for"), (25, "two addresses for")):
+            bad = bytearray(good)
+            # Eight bytes away, in the same segment.
+            bad[at+spot] ^= 8
+            c.where.joinpath("bad").write_bytes(bad)
+            c.check(c.where/"bad", flavor+args, failure=reason)
+        c.files, c.damaged = c.files+1, c.damaged+5
+
+
+def nulls(c):
+    """The start of a movable file is not a null pointer, neither in code nor in data."""
+    for name, text in (("main", HOOK), ("data", SAVED)):
+        for which in ("hook", "__ehdr_start"):
+            run("as", "-o", str(c.where/f"{name}-{which}.o"), source=text.format(which)+STACK)
+    good, code, data = ([str(c.where/f"main-{a}.o"), str(c.where/f"data-{b}.o")] for a, b in
+                        (("hook", "hook"), ("__ehdr_start", "hook"), ("hook", "__ehdr_start")))
+    c.link("hook", "gcc", "-pie", *good, execute=True, damage=False)
+    for name, objs in (("code", code), ("data", data)):
+        for tag, linker in c.bench.linkers.items():
+            out = c.where/f"{tag}-{name}"
+            run(linker, *c.bench.argv("gcc", "-pie", *objs, "-o", str(out)))
+            require(subprocess.run([out]).returncode == 1, (tag, name, "the start of the file is a null pointer"))
+            args = c.bench.argv("gcc", "-pie", *good, "-o", str(out))
+            c.check(out, ["--flavor=ld.lld", *args] if tag in ("lld", "bald") else args, failure="reference to `hook' differs")
+            c.damaged += 1
+
+
+def limits(c):
+    """GNU ld exports the limits of a program for its libraries."""
+    obj = c.compile("obj", LIMITS, "-O0", "-fPIE")
+    for tag, out in c.link("limits", "gcc", "-pie", "-rdynamic", obj, execute=True, damage=False).items():
+        args = c.bench.argv("gcc", "-pie", "-rdynamic", obj, "-o", str(out))
+        good = out.read_bytes()
+        (names, size), (text, _) = (sections(good)[n] for n in (".dynsym", ".dynstr"))
+        inside = next(int(row.split()[0], 16)+4 for row in run("nm", str(out)).splitlines() if row.endswith(" empty"))
+        for p in range(names, names+size, 24):
+            name = good[text+struct.unpack_from("<I", good, p)[0]:].split(b"\0")[0].decode()
+            if name in ("_edata", "__bss_start", "_end"):
+                bad = bytearray(good)
+                struct.pack_into("<Q", bad, p+8, inside)
+                c.where.joinpath("bad").write_bytes(bad)
+                c.check(c.where/"bad", ["--flavor=ld.lld", *args] if tag in ("lld", "bald") else args,
+                        failure=f"exported `{name}' cuts through a section")
+                c.damaged += 1
+
+
 RECORD = f"""#!{sys.executable}
 import json, os, shutil, sys
 from pathlib import Path
@@ -494,7 +592,7 @@ def rust(c):
                 run(c.where/f"use-{tag}")
 
 
-CASES = [versions, exports, copies, resolvers, wrapping, hooks, commons, binding, cxx, tracing, models, aliases, sections_, rust]
+CASES = [versions, exports, copies, resolvers, wrapping, hooks, commons, binding, cxx, tracing, models, aliases, sections_, fields, nulls, limits, rust]
 
 
 def main():
