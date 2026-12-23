@@ -7045,7 +7045,7 @@ version = "3.0.0"
 
 [[package]]
 name = "bald-wasm-runtime"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-binary-write",
  "bald-wasm-binary",
@@ -7108,7 +7108,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-shared"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-wasm-binary",
 ]

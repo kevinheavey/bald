@@ -676,11 +676,11 @@ bald-layout-settle = { path = "crates/bald-layout-settle", version = "2.0.0" }
 bald-layout-shape = { path = "crates/bald-layout-shape", version = "1.0.0" }
 bald-layout-symbol-range = { path = "crates/bald-layout-symbol-range", version = "5.0.0" }
 bald-layout-address-dependence = { path = "crates/bald-layout-address-dependence", version = "1.0.0" }
-bald-layout-shared-pages = { path = "crates/bald-layout-shared-pages", version = "2.0.0" }
+bald-layout-shared-pages = { path = "crates/bald-layout-shared-pages", version = "3.0.0" }
 bald-layout-types = { path = "crates/bald-layout-types", version = "20.0.0" }
 bald-layout-unloaded = { path = "crates/bald-layout-unloaded", version = "15.0.0" }
 bald-layout-unwind = { path = "crates/bald-layout-unwind", version = "17.0.0" }
-bald-layout-user-placement = { path = "crates/bald-layout-user-placement", version = "25.0.0" }
+bald-layout-user-placement = { path = "crates/bald-layout-user-placement", version = "26.0.0" }
 bald-layout-veneer = { path = "crates/bald-layout-veneer", version = "2.0.0" }
 bald-layout-veneer-view = { path = "crates/bald-layout-veneer-view", version = "2.0.0" }
 bald-layout-version-checks = { path = "crates/bald-layout-version-checks", version = "20.0.0" }
@@ -820,7 +820,7 @@ bald-macho-incr-refs = { path = "crates/bald-macho-incr-refs", version = "5.0.0"
 bald-macho-incr-sign = { path = "crates/bald-macho-incr-sign", version = "2.0.0" }
 bald-macho-incr-slots = { path = "crates/bald-macho-incr-slots", version = "2.0.0" }
 bald-macho-incr-slots-state = { path = "crates/bald-macho-incr-slots-state", version = "3.1.0" }
-bald-macho-incr-stale = { path = "crates/bald-macho-incr-stale", version = "5.0.0" }
+bald-macho-incr-stale = { path = "crates/bald-macho-incr-stale", version = "6.0.0" }
 bald-macho-incr-gone = { path = "crates/bald-macho-incr-gone", version = "6.0.0" }
 bald-macho-incr-state = { path = "crates/bald-macho-incr-state", version = "13.0.0" }
 bald-macho-incr-weak-stubs = { path = "crates/bald-macho-incr-weak-stubs", version = "4.0.0" }
@@ -1598,12 +1598,12 @@ bald-wasm-report-files = { path = "crates/bald-wasm-report-files", version = "5.
 bald-wasm-reports = { path = "crates/bald-wasm-reports", version = "7.0.0" }
 bald-wasm-resolution = { path = "crates/bald-wasm-resolution", version = "7.0.0" }
 bald-wasm-room = { path = "crates/bald-wasm-room", version = "3.0.0" }
-bald-wasm-runtime = { path = "crates/bald-wasm-runtime", version = "5.0.0" }
+bald-wasm-runtime = { path = "crates/bald-wasm-runtime", version = "6.0.0" }
 bald-wasm-section-rank = { path = "crates/bald-wasm-section-rank", version = "1.0.0" }
 bald-wasm-sections = { path = "crates/bald-wasm-sections", version = "2.0.0" }
 bald-wasm-segments = { path = "crates/bald-wasm-segments", version = "9.0.0" }
 bald-wasm-select = { path = "crates/bald-wasm-select", version = "3.0.0" }
-bald-wasm-shared = { path = "crates/bald-wasm-shared", version = "4.0.0" }
+bald-wasm-shared = { path = "crates/bald-wasm-shared", version = "5.0.0" }
 bald-wasm-strings = { path = "crates/bald-wasm-strings", version = "6.0.0" }
 bald-wasm-stubs = { path = "crates/bald-wasm-stubs", version = "14.0.0" }
 bald-wasm-tables = { path = "crates/bald-wasm-tables", version = "4.0.0" }
