@@ -416,6 +416,7 @@ pub fn resolve_with_synthetics<'a>(
         symbols.alias_publics.dedup();
     }
     let mut missing = Vec::new();
+    let mut askers = None;
     for &name in &prepared.forced_symbols {
         if !symbols.definitions.contains_key(name)
             && !symbols.absolutes.contains_key(name)
@@ -428,13 +429,11 @@ pub fn resolve_with_synthetics<'a>(
                 && bald_pe_arm64ec_names::mangled(name).is_some_and(|ec| symbols.definitions.contains_key(&ec)))
         {
             // Name the objects whose `.drectve` asked for it (LLD #35449).
-            let users: Vec<&str> = (objects.iter())
-                .filter(|object| object.directive_values(DirectiveOption::Include).any(|value| value == name))
-                .map(|object| object.name.as_str())
-                .collect();
-            let entries = |object: &&CoffObject<'_>| {
-                (object.directive_values(DirectiveOption::Entry))
-                    .any(|value| value == name || prepared.i386 && name.strip_prefix(b"_") == Some(value))
+            let (includes, entries) = askers.get_or_insert_with(|| (include_users(objects), entry_users(objects)));
+            let users = includes.get(name).map_or(&[][..], Vec::as_slice);
+            let users: Vec<&str> = users.iter().map(|&at| objects[at].name.as_str()).collect();
+            let entry = |&&(_, value): &&(usize, &[u8])| {
+                value == name || prepared.i386 && name.strip_prefix(b"_") == Some(value)
             };
             // `mingw_spelling`: GNU-style command lines have no `/INCLUDE`.
             let by = if options.error_limit.1 && users == [bald_coff_types::SyntheticObject::CommandLine.name()] {
@@ -443,8 +442,8 @@ pub fn resolve_with_synthetics<'a>(
                 "/DELAYLOAD".to_owned()
             } else if !users.is_empty() {
                 format!("/INCLUDE in {}", users.join(", "))
-            } else if let Some(object) = objects.iter().find(entries) {
-                format!("/ENTRY in {}", object.name)
+            } else if let Some(&(at, _)) = entries.iter().find(entry) {
+                format!("/ENTRY in {}", objects[at].name)
             } else {
                 "/INCLUDE".to_owned()
             };
@@ -545,6 +544,28 @@ fn every_duplicate<'a>(
         }
     }
     bald_pe_locations::failure(messages, options.error_limit)
+}
+
+/// The objects whose `.drectve` has an `/INCLUDE` of each name, in order.
+fn include_users<'a>(objects: &'a [CoffObject<'_>]) -> FxHashMap<&'a [u8], Vec<usize>> {
+    let mut users = FxHashMap::<_, Vec<_>>::default();
+    for (at, object) in objects.iter().enumerate() {
+        for value in object.directive_values(DirectiveOption::Include) {
+            let users = users.entry(value).or_default();
+            if users.last() != Some(&at) {
+                users.push(at);
+            }
+        }
+    }
+    users
+}
+
+/// The `/ENTRY` names in the objects' `.drectve`, in order.
+fn entry_users<'a>(objects: &'a [CoffObject<'_>]) -> Vec<(usize, &'a [u8])> {
+    let entries = |(at, object): (usize, &'a CoffObject<'_>)| {
+        object.directive_values(DirectiveOption::Entry).map(move |value| (at, value))
+    };
+    objects.iter().enumerate().flat_map(entries).collect()
 }
 
 // Header addresses have no output section and therefore no Def entry.
@@ -763,4 +784,29 @@ pub fn import_addresses(prepared: &Prepared<'_>) -> ImportAddresses {
             .collect()
     });
     ImportAddresses { idata_rva, slots, thunks, x64_slots: FxHashMap::default(), chunks: Vec::new() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn include_users_are_listed_once_in_input_order() {
+        let object = |directives: &str| {
+            let mut bytes = vec![0; 60];
+            bytes[..4].copy_from_slice(&[0x64, 0x86, 1, 0]);
+            bytes[20..28].copy_from_slice(b".drectve");
+            bytes[36..40].copy_from_slice(&(directives.len() as u32).to_le_bytes());
+            bytes[40..44].copy_from_slice(&60u32.to_le_bytes());
+            bytes[56..60].copy_from_slice(&0x0010_0a00u32.to_le_bytes());
+            bytes.extend_from_slice(directives.as_bytes());
+            bytes
+        };
+        let data =
+            ["/include:b /include:a /include:b", "/include:B", "", "/include:a /include:c /include:b"].map(object);
+        let objects = data.each_ref().map(|data| CoffObject::parse("x.obj", data).unwrap());
+        let users = include_users(&objects);
+        let expected = [(&b"a"[..], vec![0, 3]), (b"b", vec![0, 3]), (b"B", vec![1]), (b"c", vec![3])];
+        assert_eq!(users, expected.into_iter().collect());
+    }
 }
