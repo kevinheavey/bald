@@ -130,6 +130,12 @@ pub fn rewrite(
     let first_global = usize::try_from(section.info).map_err(|_| "bad .symtab")?;
     let replaced_spans = replaced::<false>(objects);
     let in_old = |address: u64| replaced_spans.contains(address);
+    // What an empty section names has an address in no range.
+    let empty: rustc_hash::FxHashSet<(&[u8], u64)> = (objects.iter())
+        .filter(|(_, old)| old.present.is_none())
+        .flat_map(|(_, old)| old.globals.iter().filter(|(_, pin)| !pin.shared && !in_old(pin.address)))
+        .map(|(name, pin)| (name.as_slice(), pin.address))
+        .collect();
     // What other sections were folded into stays where it is, and is no
     // range of its object's. An unchanged object laid out again names it
     // there once more, and the name it had would be a second: that one
@@ -249,7 +255,8 @@ pub fn rewrite(
     // reads its share of a table of a million.
     let keep = |symbol: &Symbol, global: bool| -> Result<Option<Symbol>, String> {
         let ordinary = symbol.in_section() && symbol.kind() != STT_TLS;
-        let touched = ordinary && in_old(symbol.value);
+        let named = || empty.contains(&(string(strings, symbol.name).unwrap_or_default(), symbol.value));
+        let touched = ordinary && (in_old(symbol.value) || !empty.is_empty() && named());
         if replaced(symbol, touched) {
             return Ok(None);
         }

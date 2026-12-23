@@ -67,3 +67,18 @@ fn the_last_text_relocation_takes_its_tags() {
         |image, _| told("readelf", &["-dW"], image).contains("TEXTREL"),
     );
 }
+
+#[test]
+fn a_symbol_of_an_empty_section_goes_with_its_definition() {
+    let empty = "__asm__(\".section .hollow,\\\"aw\\\"\\n.globl hollow\\nhollow:\\n.previous\"); \
+        extern int hollow[]; int *p = hollow; int g(void) { return p != 0; }";
+    for mode in ["-no-pie", "-pie"] {
+        let compile = if mode == "-pie" { "-fPIE" } else { "-fno-pie" };
+        compare(
+            (&["-O1", compile], &[mode]),
+            &[("main.c", MAIN), ("f.c", "int f(int x) { return x; }"), ("g.c", "int g(void) { return 9; }")],
+            &[("g.c", empty), ("g.c", "int g(void) { return 9; }")],
+            |image, _| told("nm", &[], image).lines().filter(|line| line.ends_with(" hollow")).count(),
+        );
+    }
+}
