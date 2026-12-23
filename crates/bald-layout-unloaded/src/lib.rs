@@ -66,12 +66,15 @@ fn room(size: u64) -> u64 {
 }
 
 /// The room a link leaves after its unwind records, after their search
-/// table and after its dynamic relocations, of `size` bytes: as much again
-/// and a little, which is what a first patch gave the copies it moved.
+/// table, after its dynamic relocations and after its arrays of
+/// initializers, of `size` bytes: as much again and a little, which is
+/// what a first patch gave the copies it moved.
 pub fn unwind_room(name: &[u8], size: u64) -> u64 {
     match name {
         b".eh_frame" if size != 0 => size + (256 << 10),
         b".eh_frame_hdr" | b".rela.dyn" | b".relr.dyn" if size != 0 => size + (64 << 10),
+        // Sixteen more objects with initializers than there were.
+        b".init_array" | b".fini_array" if size != 0 => size + 128,
         _ => 0,
     }
 }

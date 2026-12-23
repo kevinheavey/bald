@@ -9,6 +9,7 @@
 //! changed object leaves undefined are not what they were, in the order
 //! they were, none of those that differ may be one an input with a part in
 //! such an ordered section defines.
+pub mod initializers;
 mod interleaved;
 use bald_elf_replace::Changed;
 use bald_elf_replace_elf::{Elf, Section};
@@ -43,6 +44,14 @@ fn ordered(image: &Image<'_>, coordinate: impl Fn(&Section) -> u64) -> Vec<(u64,
     let sections = image.elf.sections.iter().enumerate();
     let placed = sections.filter(|&(i, section)| by_place(image.elf.section_name(i).unwrap_or_default(), section));
     placed.map(|(_, section)| (coordinate(section), section.size)).collect()
+}
+
+/// The initializer arrays as the full link laid them out, in the file:
+/// the records of inputs no patch has placed are of those, not of the
+/// shorter ones a patch may have left.
+fn original(state: Option<&State>) -> impl Iterator<Item = (u64, u64)> {
+    let arrays = state.into_iter().flat_map(|state| &state.arrays);
+    arrays.map(|array| (array.area.offset(), array.origin_size)).filter(|&(_, size)| size != 0)
 }
 
 /// Fail if a changed object asks otherwise than it did for a name that an
@@ -175,7 +184,8 @@ pub fn unchanged(
     if placed.filter(asked).any(|object| !as_recorded(object)) {
         return Err("the edit changes what it asks of an input a patch has placed".into());
     }
-    let ordered = ordered(image, |section| section.offset);
+    let mut ordered = ordered(image, |section| section.offset);
+    ordered.extend(original(state));
     let defines = |entry: &bald_input_cache_format::EntryView<'_>| {
         entry.meta().iter().any(|m| m.flags & 1 << 20 != 0 && differing.contains(&(m.len, m.h, m.c)))
     };
@@ -210,6 +220,19 @@ pub fn unchanged(
         })
     };
     const ORDERED: &str = "the edit changes what it asks of an input whose place in the link orders its initializers";
+    // An edited input that a patch gave its first initializer: its record,
+    // the full link's, has none.
+    let gained = |object: &&bald_elf_replace_state::Object| {
+        let recorded = entries.get(&object.key).is_some_and(|entry| placed_in_order(entry));
+        held.contains(object.key.as_str())
+            && !eager.contains_key(object.key.as_str())
+            && object.ranges.iter().any(in_table)
+            && !recorded
+    };
+    let gained = state.iter().flat_map(|state| &state.objects).filter(gained);
+    if gained.flat_map(|object| &object.names).any(|name| differing.contains(&key(&name.name))) {
+        return Err(ORDERED.into());
+    }
     // A link loads such an input where an object first asks for a name it
     // defines: the inputs with initializers load in the order of the
     // objects' first requests of each. A name asked for after another the

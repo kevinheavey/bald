@@ -15,7 +15,6 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use std::io::Write as _;
 pub mod gc;
 pub mod sooner;
-pub mod template;
 use bald_elf_replace_moves::MOST_OBJECTS;
 fn lossy(name: &[u8]) -> String {
     String::from_utf8_lossy(name).into_owned()
@@ -67,7 +66,7 @@ pub fn complete<'a>(
     live_only: bool,
 ) -> Result<Completed<'a>, String> {
     let (loaded, state) = (shelf.loaded, shelf.state);
-    sooner::check_arrays(image, &changed)?;
+    sooner::check_arrays(par, image, &changed)?;
     if let gc::Collection::Archive(selection) = gc {
         let unused = selection.apply(par, image, shelf, &mut changed)?;
         return Ok(Completed {

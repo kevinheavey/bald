@@ -167,6 +167,9 @@ struct Search<'s, 'i, 'n> {
     replaced: Spans,
     /// The image's loaded sections in order, and whether each is code.
     sections: Vec<(u64, u64, bool)>,
+    /// The arrays of initializers this patch lays out again, and the memory
+    /// of those an earlier one did: the cache has the full link's places.
+    relaid: (&'s [bald_elf_replace_arrays::Relaid], Vec<(u64, u64)>),
 }
 
 impl Search<'_, '_, '_> {
@@ -177,6 +180,10 @@ impl Search<'_, '_, '_> {
         };
         let segment = self.image.elf.segments.iter().find(holds)?;
         let address = segment.vaddr + (offset - segment.offset);
+        let relaid = self.relaid.1.iter().any(|&(start, size)| start <= address && address - start < size);
+        if relaid || bald_elf_replace_arrays::holds(self.relaid.0, address) {
+            return None;
+        }
         // (The segments a patch added have no sections.)
         let after = self.sections.partition_point(|&(start, ..)| start <= address);
         let section = self.sections[..after].last().filter(|&&(start, size, _)| address - start < size);
@@ -545,8 +552,10 @@ pub fn pointers(
     let loaded = image.elf.sections.iter().filter(|s| s.flags & SHF_ALLOC != 0 && s.kind != SHT_NOBITS);
     let mut sections: Vec<_> = loaded.map(|s| (s.addr, s.size, s.flags & SHF_EXECINSTR != 0)).collect();
     sections.sort_unstable();
+    let earlier = shelf.state.iter().flat_map(|state| &state.arrays).filter(|array| array.contributions.is_some());
     let search = Search {
         sections,
+        relaid: (&plan.arrays, earlier.map(|array| (array.area.vaddr(), array.area.capacity())).collect()),
         image,
         machine,
         moves: &moves,

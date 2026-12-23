@@ -9,6 +9,7 @@ use bald_elf_replace_plan::{Areas, Old};
 use bald_elf_replace_reloc::{Dynamic, Pointers};
 use bald_elf_replace_spans::cursor::{Area, Cursor};
 use bald_elf_replace_state::State;
+use bald_elf_replace_state_words::Contribution;
 pub struct Changed<'a> {
     pub key: String,
     pub hash: u64,
@@ -63,6 +64,12 @@ pub struct Options<'a> {
     pub room: bald_elf_replace_room::Room,
     /// The link neither sorts nor shuffles an object's sections.
     pub several: bool,
+    /// Each object's part in an array of initializers, as the full link
+    /// laid the array out.
+    pub contributions: &'a dyn Fn(&bald_elf_replace_state_words::Array) -> Result<Vec<Contribution>, String>,
+    /// The place in the link of the object with a key, which its first
+    /// initializers go by.
+    pub initializer_place: &'a dyn Fn(&str) -> Result<u64, String>,
     pub shared: bool,
     /// Set to lay the thread-local template out afresh: the place in the
     /// link's order of each object that has thread-local data, by its key.
@@ -275,8 +282,14 @@ pub fn patch(
         interior: options.size_relocations,
     };
     let keys = || changed.iter().map(|c| c.key.as_str());
+    let initializers = bald_elf_replace_arrays::Source {
+        arrays: &state.arrays,
+        recorded: &|which| (options.contributions)(&state.arrays[which]),
+        place: &|k| (options.initializer_place)(&changed[k].key),
+        several: options.several,
+    };
     let mut plan = replan.take_or(keys(), options.shared, &planning.imports, &mut areas, |areas| {
-        bald_elf_replace_plan::plan(par, image, &objects, areas, &planning)
+        bald_elf_replace_plan::plan(par, image, &objects, areas, &planning, Some(&initializers))
     })?;
     if plan.retemplate {
         return Err(Refused::Template);
@@ -445,6 +458,9 @@ pub fn patch(
         .collect();
     let placed: rustc_hash::FxHashSet<&str> = changed.iter().map(|changed| changed.key.as_str()).collect();
     state.objects.retain(|object| !placed.contains(object.key.as_str()));
+    if !plan.arrays.is_empty() {
+        state.objects.iter_mut().for_each(|object| bald_elf_replace_arrays::follow(&plan.arrays, object));
+    }
     state.objects.extend(records);
     // A promotion released its old pin. Keep the ownership guard only if the
     // actual storage is shared or a folded range was excluded from the records.

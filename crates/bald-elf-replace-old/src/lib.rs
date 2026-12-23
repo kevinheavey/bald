@@ -1,4 +1,5 @@
 pub mod archive_answer;
+pub mod arrays;
 use bald_elf_archive_patch::{archive_blob, is_archive, is_thin, member_unchanged, regular_members};
 use bald_elf_archive_units::AllRecordedKeys;
 use bald_elf_replace_budget::{fewer, loose, rustc, sooner};
@@ -239,12 +240,22 @@ pub fn from_cache(
             old.debug.push((name.to_vec(), offset - start, size));
             continue;
         }
-        let Some(section) = image.elf.sections.iter().find(|s| {
-            s.flags & SHF_ALLOC != 0 && s.kind != SHT_NOBITS && s.offset <= offset && offset < s.offset + s.size
-        }) else {
+        // A patch may have moved the entries of the initializer arrays.
+        let arrays = state.iter().flat_map(|state| &state.arrays);
+        let entry_now = arrays.filter_map(|array| Some((array.area.vaddr(), array.now(offset)?))).next();
+        let holds = |s: &&bald_elf_replace_elf::Section| match entry_now {
+            Some((start, _)) => s.addr == start && s.kind != SHT_NOBITS && s.kind != bald_elf_types::SHT_PROGBITS,
+            None => {
+                s.flags & SHF_ALLOC != 0 && s.kind != SHT_NOBITS && s.offset <= offset && offset < s.offset + s.size
+            }
+        };
+        let Some(section) = image.elf.sections.iter().find(holds) else {
             continue;
         };
-        let address = section.addr + (offset - section.offset);
+        let address = match entry_now {
+            Some((_, now)) => now.ok_or("an initializer the cache recorded is no longer in the image")?,
+            None => section.addr + (offset - section.offset),
+        };
         // An initializer array's entries run in its sections' order, which
         // a priority in a section's name changes: `.init_array.00200`.
         let plain = match section.kind {

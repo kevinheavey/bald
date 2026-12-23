@@ -188,7 +188,7 @@ pub fn resolve<'a>(
                 let resolver = (image_globals.get(name))
                     .filter(|global| global.kind() == STT_GNU_IFUNC && symbol.shndx == u32::from(SHN_UNDEF))
                     .filter(|_| !defined.contains_key(name) && imports.preemptible(name).is_none());
-                if let Some(slot) = resolver.and_then(|global| image.indirect_slot(par, global.value)) {
+                if let Some(slot) = resolver.and_then(|global| indirect_slot(par, image, global.value)) {
                     indirect.insert(index, slot);
                     targets[index] = Some(Target::default());
                     continue;
@@ -479,6 +479,13 @@ pub fn resolve<'a>(
         plan.thread_own = refills.done(thread_slots.get_or_init(|| bald_elf_replace_tls::slots(par, image, &linked)));
     }
     Ok((calls_changed.then_some(deltas), context))
+}
+/// The slot startup fills with what the indirect function whose resolver is
+/// at `resolver` turns out to be.
+fn indirect_slot(par: &bald_par::Par, image: &Image<'_>, resolver: u64) -> Option<u64> {
+    let slots = image.indirect(par);
+    let at = slots.partition_point(|&(address, _)| address < resolver);
+    slots.get(at).filter(|&&(address, _)| address == resolver).map(|&(_, slot)| slot)
 }
 /// Exported TLS names with their dynamic symbol index and possible offset slot.
 fn exported_thread_locals(

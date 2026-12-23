@@ -12,8 +12,8 @@ use std::cell::OnceCell;
 fn edited<'a, 'link>(changed: &'a [Changed<'link>]) -> impl Iterator<Item = &'a Changed<'link>> {
     changed.iter().filter(|c| c.old.present.is_none() && c.old.was.is_none())
 }
-pub(crate) fn check_arrays(image: &Image<'_>, changed: &[Changed<'_>]) -> Result<(), String> {
-    edited(changed).try_for_each(|c| arrays(image, c))
+pub(crate) fn check_arrays(par: &bald_par::Par, image: &Image<'_>, changed: &[Changed<'_>]) -> Result<(), String> {
+    edited(changed).try_for_each(|c| arrays(par, image, c))
 }
 /// After the backoff check a retry can adopt owners and update liveness,
 /// but the planner cannot replace the edits that passed the check.
@@ -85,7 +85,7 @@ impl<'a> TemplateChecked<'a> {
         shelf: &'a Shelf<'_, '_, '_>,
         tables: &OnceCell<Tables<'a>>,
     ) -> Result<FxHashMap<String, u64>, String> {
-        crate::template::objects(par, shelf.loaded, image, shelf.state, &mut self.0, shelf, tables)
+        bald_elf_replace_template::objects(par, shelf.loaded, image, shelf.state, &mut self.0, shelf, tables)
     }
 
     #[inline]
@@ -131,7 +131,7 @@ pub fn template<'a>(
         if bald_elf_replace_spaced::Record::of(shelf.context.cache_read().cache_path()).template_waits() {
             return Err("thread-local data changes each thread's block, which was not laid out again last time".into());
         }
-        crate::template::few(shelf.loaded, shelf.state)?;
+        bald_elf_replace_template::few(shelf.loaded, shelf.state)?;
     }
     Ok(TemplateChecked(changed))
 }
@@ -158,9 +158,10 @@ fn hooks(c: &Changed<'_>, required: &FxHashSet<Vec<u8>>) -> Result<(), String> {
 }
 
 /// An array of initializers is in the link's order. A changed object's
-/// entries go where its entries were: one that had none has no place for
-/// its first, and one that has none left leaves a place nothing fills.
-fn arrays(image: &Image<'_>, c: &Changed<'_>) -> Result<(), String> {
+/// entries go where its entries were; for one that had none, or has none
+/// left, the array is laid out again (`bald_elf_replace_arrays`), where
+/// nothing but the loader reads how long it is.
+fn arrays(par: &bald_par::Par, image: &Image<'_>, c: &Changed<'_>) -> Result<(), String> {
     for kind in [SHT_INIT_ARRAY, SHT_FINI_ARRAY, SHT_PREINIT_ARRAY] {
         let Some(table) = image.elf.sections.iter().position(|section| section.kind == kind) else {
             continue;
@@ -173,10 +174,18 @@ fn arrays(image: &Image<'_>, c: &Changed<'_>) -> Result<(), String> {
         let of_kind = |i: &usize| c.object.elf.sections[*i].kind == kind && c.object.elf.sections[*i].size != 0;
         let mut has = (0..c.object.elf.sections.len()).filter(of_kind);
         // (One in a group may be another object's to keep: the plan tells.)
-        if !had && has.clone().any(|i| c.object.group_of[i].is_none()) {
+        let first = !had && has.clone().any(|i| c.object.group_of[i].is_none());
+        let last = had && has.next().is_none();
+        if let Some(which) = bald_elf_replace_arrays::SECTIONS.iter().position(|&section| section == kind) {
+            if first || last {
+                bald_elf_replace_arrays::resizable(par, image, which)?;
+            }
+            continue;
+        }
+        if first {
             return Err(format!("{} is ordered by its place in the image", String::from_utf8_lossy(name)));
         }
-        if had && has.next().is_none() {
+        if last {
             let name = String::from_utf8_lossy(name);
             return Err(format!("a removed contribution belongs to an ordered output section, {name}"));
         }

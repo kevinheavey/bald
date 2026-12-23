@@ -4,6 +4,7 @@ use bald_elf_replace_admit::warnings::Replay;
 use bald_elf_replace_capacity as capacity;
 use bald_elf_replace_churn::commit_changes_with_state as commit;
 use bald_elf_replace_complete as complete;
+use bald_elf_replace_demand_order::initializers;
 use bald_elf_replace_inputs::Shelf;
 use bald_elf_replace_population::DefaultHooks;
 use std::io::Write as _;
@@ -81,10 +82,9 @@ impl FinalImage {
     }
 }
 
-/// Refuse if the patch asked the cache for a record that is damaged on disk.
-/// Such a record reads as an empty one, which can look like an object that
-/// uses no name. So this has to follow every read of the cache and precede
-/// every write to the output or the cache.
+/// Refuse if the patch asked the cache for a record that is damaged on disk. Such a record reads as an empty one,
+/// which can look like an object that uses no name. So this has to follow every read of the cache and precede every
+/// write to the output or the cache.
 fn intact(loaded: &bald_input_cache_format::Loaded<'_>) -> Result<(), String> {
     if loaded.reads_intact() { Ok(()) } else { Err("the relink cache is damaged".into()) }
 }
@@ -377,10 +377,9 @@ fn place(
     };
     let has_hidden_calls = || load_hidden_calls().as_ref().is_ok_and(|calls| !calls.proof().is_empty());
     let shared = attempt.output == FinalImage::Shared;
-    // A full link can rewrite individual landing pads even when another
-    // input cleared the image-wide feature bit. Restore them on address
-    // takes and keep them on forwarding jumps. GNU ignores this option
-    // outside x86-64, while LLD also supports AArch64.
+    // A full link can rewrite individual landing pads even when another input cleared the image-wide feature bit.
+    // Restore them on address takes and keep them on forwarding jumps. GNU ignores this option outside x86-64, while
+    // LLD also supports AArch64.
     let mut parsed =
         bald_elf_replace_image::Image::parse_with_rewrites(image, attempt.output.tls_calls(), |machine| {
             attempt.code.restores_pads(machine, attempt.lld)
@@ -521,9 +520,8 @@ fn place(
             }
         }
     }
-    // Under `--icf=safe` a function whose address is taken is folded with
-    // nothing. One the link folded that a changed object now takes the
-    // address of would be two functions at one address.
+    // Under `--icf=safe` a function whose address is taken is folded with nothing. One the link folded that a changed
+    // object now takes the address of would be two functions at one address.
     if let Some(folds) = parsed.folds.as_deref().filter(|_| attempt.icf == IcfArg::Safe) {
         let taken = |c: &Changed<'_>| {
             c.old.present.is_none()
@@ -573,6 +571,7 @@ fn place(
     let mut checked = complete::sooner::template(changed, &shelf, (par, &parsed, &attempt.required))?;
     let collects = attempt.gc.enabled();
     let live_only = collects && attempt.exports.is_none() && !shared;
+    let patched_in = state.as_ref().map_or(&[][..], |s| &s.imports);
     let (mut patched, bounds_unused, unimported) = 'round: loop {
         let grows = attempt.exports.as_ref().is_some_and(|policy| policy.grows);
         let mut exported = rustc_hash::FxHashSet::default();
@@ -626,7 +625,6 @@ fn place(
             (keys, &eager),
             rebound.is_none() && !attempt.lld && !parsed.pie && parsed.dynamic.is_none(),
         )?;
-        let patched_in = state.as_ref().map_or(&[][..], |s| &s.imports);
         let complete::Bindings { bounds_unused, imports, unimported, exported_bounds } =
             complete::transitions(par, &parsed, changed, (&shelf, &tables), &wanted, attempt.localizes, &gc)?;
         unused.extend(relaid.borrow().unused.iter().cloned());
@@ -743,6 +741,8 @@ fn place(
                 recorded_order: &|par, key| bald_elf_replace_old::order(par, loaded, key),
                 room,
                 several: !attempt.shuffled && !attempt.named_order,
+                contributions: &|array| bald_elf_replace_old::arrays::contributions(par, loaded, array),
+                initializer_place: &|key| initializers::place(par, (loaded, &shelf), changed, &eager, key),
                 template: template.as_ref(),
                 shared,
                 export_stands: if loads { Some(&stands) } else { None },
@@ -778,11 +778,10 @@ fn place(
                 // Only the imports a kept section uses change: the same objects are planned again.
                 Err(Refused::Retry) => continue 'plan,
                 Err(Refused::Moves(request)) => request,
-                // The template is laid out afresh, with every object that has
-                // or reads thread-local data; in the link's order, which one
-                // that sorts or shuffles its sections does not keep. (A shared
-                // library's too: the slots that tell the loader where its own
-                // variables are get filled anew, `bald_elf_replace_tls::Refills`.)
+                // The template is laid out afresh, with every object that has or reads thread-local data; in the
+                // link's order, which one that sorts or shuffles its sections does not keep. (A shared library's too:
+                // the slots that tell the loader where its own variables are get filled anew,
+                // `bald_elf_replace_tls::Refills`.)
                 Err(Refused::Template) if template.is_some() || attempt.named_order || attempt.shuffled => {
                     return Err("a changed object's thread-local data changes each thread's block".into());
                 }
@@ -801,13 +800,7 @@ fn place(
     };
     let changed = checked.changes();
     shelf.others.none_wanted(par, &patched.unexported)?;
-    bald_elf_replace_needed::unchanged(
-        par,
-        &parsed,
-        &shelf,
-        changed,
-        (&unimported, state.as_ref().map_or(&[][..], |s| &s.imports)),
-    )?;
+    bald_elf_replace_needed::unchanged(par, &parsed, &shelf, changed, (&unimported, patched_in))?;
     if !attempt.lld {
         let ctf_inputs: Vec<_> = changed.iter().map(|input| (input.key.as_str(), input.object.elf.data)).collect();
         bald_elf_ctf::relink::replace(par, context, &parsed.elf, &ctf_inputs, &mut patched)

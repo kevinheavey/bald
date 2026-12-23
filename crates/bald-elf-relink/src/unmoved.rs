@@ -4,7 +4,8 @@
 //! re-placing patch moves the objects it lays out again, and the tables
 //! that describe them: the symbol table, the unwind records, the debug
 //! sections. What it leaves where the link put it is every other object's
-//! loaded sections. So an edit of such an object that only changes bytes
+//! loaded sections, but for initializers in an array it laid out again.
+//! So an edit of such an object that only changes bytes
 //! of those, each section the size it was and its relocations the ones it
 //! had, is still patched where the object is; any other is re-placed.
 use bald_fast_relink_plan::FastPatchPlan;
@@ -51,16 +52,31 @@ impl<'c> Replaced<'c> {
         self.cache.cache_path().map(bald_elf_replace_state::beside)
     }
 
-    /// Whether the state records the object of the stable name `key`, or
-    /// copies of it an earlier object has too; `None` if there is no state.
-    fn records(&self, key: &str) -> Option<bool> {
+    /// The state, if there is one.
+    fn read(&self) -> Option<&bald_elf_replace_state::State> {
         let read = || {
             let (loaded, state) = self.cache.loaded().zip(self.state())?;
             let identity = (&loaded.generation, loaded.out_size, loaded.elf_state);
             Some(bald_elf_replace_state::State::read_for_image(&state, identity.0, identity.1, identity.2))
         };
-        let state = self.state.get_or_init(read).as_ref()?.as_ref().ok()?.as_ref()?;
+        self.state.get_or_init(read).as_ref()?.as_ref().ok()?.as_ref()
+    }
+
+    /// Whether the state records the object of the stable name `key`, or
+    /// copies of it an earlier object has too; `None` if there is no state.
+    fn records(&self, key: &str) -> Option<bool> {
+        let state = self.read()?;
         Some(state.objects.iter().any(|object| object.key == key) || bald_elf_replace_old::behind(state, key))
+    }
+
+    /// Whether the `size` bytes at `offset` of the output are in an array
+    /// of initializers whose entries may have moved.
+    fn moved(&self, offset: u64, size: u64) -> bool {
+        let mut arrays = self.read().into_iter().flat_map(|state| &state.arrays);
+        arrays.any(|array| {
+            let start = array.area.offset();
+            array.contributions.is_some() && offset < start + array.area.capacity() && start < offset + size
+        })
     }
 
     /// Whether the changed input `check`, of `data`, is an object one laid
@@ -93,7 +109,10 @@ pub(crate) fn holds(replaced: &Replaced<'_>, plan: &FastPatchPlan) -> bool {
             && !file.symbol_sizes_changed
             && file.outputs().all(|section| matches!(section.mode, PatchMode::Window { .. } | PatchMode::Gaps { .. }))
     };
-    if !plain || !output.files.iter().all(bytes_only) {
+    let stays = |file: &bald_input_cache_patch::PatchFile| {
+        file.outputs().all(|section| section.out_off.is_none_or(|offset| !replaced.moved(offset, section.size)))
+    };
+    if !plain || !output.files.iter().all(|file| bytes_only(file) && stays(file)) {
         return false;
     }
     // None of the objects is one a patch laid out again, or added to.

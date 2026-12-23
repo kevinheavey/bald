@@ -294,9 +294,10 @@ pub fn record(
         .collect();
     // An unchanged object keeps what it had, and has what the patch added.
     let present = changed.old.present.as_ref().map(|present| {
-        ranges.extend_from_slice(&changed.old.ranges);
+        let now = |address: u64| bald_elf_replace_arrays::now(&plan.arrays, address);
+        ranges.extend(changed.old.ranges.iter().map(|&(at, size, executable)| (now(at), size, executable)));
         let mut entries: Vec<(u64, u64)> = (present.iter())
-            .map(|(&i, &address)| (i as u64, address))
+            .map(|(&i, &address)| (i as u64, now(address)))
             .chain((0..laid.live.len()).filter_map(|i| laid.address[i].filter(|_| laid.live[i]).map(|a| (i as u64, a))))
             .collect();
         entries.sort_unstable();
@@ -356,7 +357,7 @@ pub fn record(
         placed: (laid.address.iter().enumerate())
             .filter_map(|(index, address)| Some((u32::try_from(index).ok()?, (*address)?)))
             .collect(),
-        notes: bald_elf_replace_image::notes(&object.elf),
+        notes: bald_elf_replace_notes::notes(&object.elf),
         key: changed.key.clone(),
         hash: changed.hash,
         ranges,

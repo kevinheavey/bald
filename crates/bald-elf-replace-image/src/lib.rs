@@ -694,26 +694,21 @@ impl<'a> Image<'a> {
         })
     }
 
-    /// Canonical IFUNC symbols become FUNC/PLT addresses. The loader's
-    /// resolver addends retain the ownership of their actual executable code.
-    pub fn owns_indirect_resolver(&self, par: &bald_par::Par, ranges: &[(u64, u64, bool)]) -> bool {
+    /// Each indirect function's resolver, in order, and the slot startup
+    /// fills with what it returns.
+    pub fn indirect(&self, par: &Par) -> &[(u64, u64)] {
         self.dynamic_relocations(par);
-        let addresses = self.indirect.get().map_or(&[][..], Vec::as_slice);
-        ranges.iter().any(|&(start, size, executable)| {
-            if !executable || size == 0 {
-                return false;
-            }
-            let after = addresses.partition_point(|&(address, _)| address < start);
-            addresses.get(after).is_some_and(|&(address, _)| address < start.saturating_add(size))
-        })
+        self.indirect.get().map_or(&[], Vec::as_slice)
     }
 
-    /// The slot startup fills with what the indirect function whose
-    /// resolver is at `resolver` turns out to be.
-    pub fn indirect_slot(&self, par: &bald_par::Par, resolver: u64) -> Option<u64> {
-        self.dynamic_relocations(par);
-        let slots = self.indirect.get()?;
-        slots.get(slots.partition_point(|&(address, _)| address < resolver)).filter(|s| s.0 == resolver).map(|s| s.1)
+    /// Canonical IFUNC symbols become FUNC/PLT addresses. The loader's
+    /// resolver addends retain the ownership of their actual executable code.
+    pub fn owns_indirect_resolver(&self, par: &Par, ranges: &[(u64, u64, bool)]) -> bool {
+        let resolvers = self.indirect(par);
+        ranges.iter().filter(|&&(_, size, executable)| executable && size != 0).any(|&(start, size, _)| {
+            let after = resolvers.partition_point(|&(address, _)| address < start);
+            resolvers.get(after).is_some_and(|&(address, _)| address < start.saturating_add(size))
+        })
     }
 
     /// The `.rela.dyn` records `DT_RELA` names, as the loader reads them.
@@ -749,8 +744,4 @@ impl<'a> Image<'a> {
     pub fn thunk_size(&self) -> u64 {
         self.machine.map_or(u64::MAX, |machine| machine.thunk_size(self.pads.required()))
     }
-}
-
-pub fn notes(object: &Elf<'_>) -> u64 {
-    bald_elf_replace_notes::notes(object)
 }

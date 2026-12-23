@@ -2,6 +2,7 @@
 
 mod replace_copies;
 mod replace_imports;
+mod replace_initializers;
 mod replace_leftovers;
 mod replace_pointers;
 mod replace_tls;
@@ -3102,12 +3103,12 @@ fn an_objects_initializers_keep_their_place_among_the_others() {
         check(&t, "replace", "100 101\n");
         t.obj("lib.c", &lib(&second(7), "x + 2"), &flags);
         check(&t, "replace", "140 3\n");
-        // One more or one fewer takes a full link to order.
+        // One more or one fewer goes among them in the link's order.
         let two = format!("{}\n__attribute__((constructor)) static void extra(void) {{ state += 4; }}", second(7));
         t.obj("lib.c", &lib(&two, "x + 2"), &flags);
-        check(&t, "full", "180 3\n");
+        check(&t, "replace", "180 3\n");
         t.obj("lib.c", &lib("", "x + 2"), &flags);
-        check(&t, "full", "20 3\n");
+        check(&t, "replace", "20 3\n");
     }
 }
 
