@@ -935,6 +935,8 @@ run_cmd do
     ``Dynamic.Shard.exact_order,
     ``Dynamic.Shard.bounded,
     ``Dynamic.Shard.schedule,
+    ``Dynamic.Shard.runs_exact,
+    ``Dynamic.Shard.flat,
     ``Dynamic.Shard.Pool.init,
     ``Dynamic.Shard.Pool.padded,
     ``Dynamic.Shard.Pool.probe_hit,
