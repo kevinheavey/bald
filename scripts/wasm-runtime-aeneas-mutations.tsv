@@ -10,6 +10,7 @@ RtDebug	readers	starts_with(".debug_")	starts_with(".debug")	some true	some fals
 RtKeep	readers	|| self.keep_sections.contains(name)	|| !self.keep_sections.contains(name)	some true	some false
 RtEntry	readers	as_deref() != Some("__wasm_call_ctors")	as_deref() != Some("__wasm_call_dtors")	some false	some true
 RtOptional	readers	chain(&self.export_if_defined)	chain(&self.exports)	some false	some true
+RtUndefined	readers	chain(&self.undefined)	chain(&self.exports)	some false	some true
 RtExplicit	readers	name == "__wasm_call_ctors"	name == "__wasm_call_dtors"	some false	some true
 RtBulk	readers	&& !ctors_used	&& !ctors_used && !self.export_dynamic	some true	some false
 RtStartup	readers	&& !self.shared_memory()	&& !self.shared_memory() && !self.cooperative_threading()	some true	some false

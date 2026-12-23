@@ -11,8 +11,8 @@ CATALOG = ROOT / "scripts/wasm-runtime-aeneas-mutations.tsv"
 SOURCES = {"readers", "symbols", "gc", "shared", "install"}
 CASES = [
     "RtShared", "RtGc", "RtMerge", "RtDynamic", "RtMode", "RtReport", "RtLlvm", "RtDebug", "RtKeep",
-    "RtEntry", "RtOptional", "RtExplicit", "RtBulk", "RtStartup", "RtGlobal", "RtIndex", "RtBit", "RtName",
-    "RtPic", "RtThreads",
+    "RtEntry", "RtOptional", "RtUndefined", "RtExplicit", "RtBulk", "RtStartup", "RtGlobal", "RtIndex", "RtBit",
+    "RtName", "RtPic", "RtThreads",
 ]
 
 
@@ -58,7 +58,7 @@ def project(edit=None):
     module = structure(lib, "ModuleOptions", ["kind", "entry", "gc", "merge_data_segments"])
     options = structure(lib, "Options", [
         "module", "sections", "keep_sections", "threading", "exports", "export_if_defined",
-        "export_dynamic", "export_all", "table",
+        "undefined", "export_dynamic", "export_all", "table",
     ])
     readers = "".join(rust_item(lib, f"    pub fn {name}(", "\n    }\n") for name in methods)
     first = lib.rindex("#[derive", 0, lib.index("pub enum SyntheticGlobal"))

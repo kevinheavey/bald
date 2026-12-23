@@ -84,7 +84,7 @@ check_fault() (
         RtReport) proofs "${policy[@]}"; proof=RuntimeWiring; target=collection ;;
         RtLlvm|RtDebug) proofs CliText KindFlags KindSections; proof=RuntimeCustom; target=custom ;;
         RtKeep) proofs CliText KindFlags KindSections; proof=RuntimeMetadata; target=metadata ;;
-        RtEntry|RtOptional|RtBulk)
+        RtEntry|RtOptional|RtUndefined|RtBulk)
             proofs CliText KindFlags KindEntry RuntimeAccess RuntimeExports; proof=RuntimeCommand; target=command ;;
         RtExplicit) proofs CliText KindFlags RuntimeAccess; proof=RuntimeExports; target=search ;;
         RtStartup) proofs KindFlags RuntimeAccess; proof=RuntimeStart; target=startup ;;

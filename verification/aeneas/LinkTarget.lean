@@ -41,9 +41,9 @@ def hidden (x : Std.U8) : Bool := match x with
   | _ => false
 
 def defined (s : Sym) (address size : Std.U64) : Target :=
-  ⟨address,size,false,none,none,false,tag s != 10#u8,hidden (vis s),false,none⟩
+  ⟨address,size,false,none,none,false,false,tag s != 10#u8,hidden (vis s),false,none⟩
 
-def zero : Target := ⟨0#u64,0#u64,false,none,none,true,false,false,false,none⟩
+def zero : Target := ⟨0#u64,0#u64,false,none,none,true,false,false,false,false,none⟩
 
 theorem binding (s : Sym) : bald_elf_replace_elf.Symbol.impl.binding s = ok (bindOf s) := by rfl
 
@@ -57,7 +57,7 @@ theorem header (s : Sym) :
 
 theorem defaults :
     bald_elf_replace_reloc.Target.Insts.CoreDefaultDefault.default =
-      ok ⟨0#u64,0#u64,false,none,none,false,false,false,false,none⟩ := by
+      ok ⟨0#u64,0#u64,false,none,none,false,false,false,false,false,none⟩ := by
   simp [bald_elf_replace_reloc.Target.Insts.CoreDefaultDefault.default,
     core.default.DefaultBool.default,core.default.DefaultU64.default]
   decide +kernel

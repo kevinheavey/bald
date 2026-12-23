@@ -24,7 +24,8 @@ theorem allowed (o : Options) (xs : List Flag) (f : ThreadRequests) (g : Option 
   split <;> rename_i k <;> simp [h,k]
 
 def dispatch (q : Requests) (o : Options) (used : Bool) :=
-  !q.relocatable && !q.shared && !used && !(mentions o.exports || mentions o.export_if_defined)
+  !q.relocatable && !q.shared && !used &&
+    !(mentions o.exports || mentions o.export_if_defined || mentions o.undefined)
 
 theorem defaultCommand (o : Options) (q : Requests) (f : ThreadRequests) (g : Option Bool)
     (s : Strip) (z p : Bool) (t : Overrides) (used : Bool) (legit : accepted q f g s z) :

@@ -2,7 +2,7 @@ import RuntimeExports
 import KindEntry
 
 /-! The backend owns command destructor dispatch for an executable or
-PIE only when neither use, entry, nor an explicit export claims the
+PIE only when neither use, entry, `-u` nor an explicit export claims the
 constructor. Bulk export switches are unrestricted. -/
 open Aeneas Aeneas.Std Result kind kind.policy_input runtime
 open core.iter.traits.iterator Wasm.Kind.Link
@@ -31,11 +31,12 @@ theorem different (e : Option Str) :
 
 def owns (o : Options) (e : Option Str) (used : Bool) :=
   !(outputFlags o).relocatable && !(outputFlags o).shared && !used &&
-    decide (e ≠ some ctor) && !(mentions o.exports || mentions o.export_if_defined)
+    decide (e ≠ some ctor) &&
+      !(mentions o.exports || mentions o.export_if_defined || mentions o.undefined)
 
 theorem command (o : Options) (e : Option Str) (used : Bool) (get : view o.module.entry = ok e) :
     runtime_cmd o used = ok (owns o e used) := by
-  obtain ⟨t,found⟩ := search o.exports o.export_if_defined
+  obtain ⟨t,found⟩ := search o.exports o.export_if_defined o.undefined
   unfold view at get
   simp only [runtime_cmd,Options.command_dtors,(access o).1,(access o).2.1,
     bind_ok,get,different,core.slice.Slice.iter,Iterator.chain.default,
