@@ -415,7 +415,8 @@ others. Records that a linker makes for its PLT must describe the code there.
 
 Constructors, and tables between `__start_` and `__stop_`, must have the order of our link. With `--flavor=ld.lld` they can also
 have [Bald's order of archive members](../verification/SystemLinkCompareOrder.lean), which [differs from LLD's](output-order-policy.md#requirements).
-A file must have one of the two throughout. The command compares with Bald's only after LLD's has failed, and then reports both errors.
+LLD and Bald join sections of one name even if only some are writable, and so does the comparison there.
+A file must have one of the two orders throughout. The command compares with Bald's only after LLD's has failed, and then reports both errors.
 
 Our linker does not support `-Ttext`, `-Tdata`, `-Tbss` and `--section-start`, but [the comparison](../verification/SystemLinkCompareStarts.lean) does.
 The section headers must give the section that address, and it must hold the input sections that were compared.

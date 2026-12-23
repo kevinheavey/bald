@@ -454,7 +454,9 @@ def Context.direct (c : Context) (k : Key) (a : Nat) (addend : Int) (taken : Boo
       -- the end of its instruction.
       let addend := if p.kind k == 3 then max 0 addend else 0
       let at_ := (off+addend).toNat
-      require (at_ < d.size && c.same d at_ (((a : Int)+addend) % 2^64).toNat) (differs ())
+      let to := (((a : Int)+addend) % 2^64).toNat
+      -- A loop over a constant can also refer to its end.
+      require (at_ < d.size && c.same d at_ to || at_ == d.size && 0 < at_ && 0 < to && c.same d (at_-1) (to-1)) (differs ())
       return .settled
     if c.indirect k then
       let site ← c.entry a taken
@@ -988,7 +990,7 @@ private def Context.resorted (c : Context) (found : List (Nat × Nat)) : List (N
   | [] | [_] => found
   | (i,base)::_ => ((do
     guard !c.ranks.isEmpty
-    let s ← c.x.layout.sections.find? (·.pieces.any (·.1 == i))
+    let s ← gathered c.x (outputName (origin c.x i).name)
     let (_,off) ← s.pieces.find? (·.1 == i)
     guard (off ≤ base && s.pieces.size == found.length)
     return (c.arranged s (base-off)).toList) : Option _).getD found
@@ -1428,24 +1430,28 @@ private def Folding.distinct (f : Folding) (x : Image) (spans : List Piece) : Re
     require (last != some base) s!"({a.data.name}) shares its address, which the program can compare"
     last := some base
 
-/-- Find a section that nothing refers to by its contents, outside all others.
-The bytes near relocations are unknown, so what they refer to has to agree too. -/
-private def Context.find (c : Context) (fuel : Nat) (r : Report c.x c.v c.b c.table) (i : Nat) :
+/-- Find a section that nothing refers to by its contents, outside all others, or else with one that it is folded into.
+The bytes near relocations are unknown, so what they refer to has to agree too. `taken` holds the
+places of the first `old` sections of the report, in order. -/
+private def Context.find (c : Context) (fuel : Nat) (taken : Array Span) (old : Nat) (r : Report c.x c.v c.b c.table) (i : Nat) :
     Result (Report c.x c.v c.b c.table) := do
   let d := origin c.x i
   let a := c.x.plan.atoms[i]!
-  let taken := (r.spans.map fun (a,n,_) => (a,n)).toArray
+  let later := (r.contents.extract old).toList.map fun s => (s.base,(origin c.x s.atom).size)
   let known := (List.range d.size).filter fun q => d.relocs.all fun r => q+8 ≤ r.offset || r.offset+32 ≤ q
-  for (s,flags,_) in c.v.access do
-    -- Other programs read notes by their segment.
-    if s.kind != (if d.kind == 7 then 4 else 1) || flags &&& Contribution.needs d != Contribution.needs d then continue
-    let first := alignUp s.vaddr d.align
-    for n in [:(s.filesz+s.vaddr-first)/d.align+1] do
-      let at_ := first+n*d.align
-      if s.vaddr+s.filesz < at_+d.size then break
-      let p := s.offset+(at_-s.vaddr)
-      if known.all (fun q => bytes c.b (p+q) == bytes d.data q) && (beside taken at_ d.size).isEmpty then
-        if let .ok r := follow c fuel [(i,at_)] r then return r
+  let ways := if shareable c.x c.freedom.folds i then [false,true] else [false]
+  for sharing in ways do
+    for (s,flags,_) in c.v.access do
+      -- Other programs read notes by their segment.
+      if s.kind != (if d.kind == 7 then 4 else 1) || flags &&& Contribution.needs d != Contribution.needs d then continue
+      let first := alignUp s.vaddr d.align
+      for n in [:(s.filesz+s.vaddr-first)/d.align+1] do
+        let at_ := first+n*d.align
+        if s.vaddr+s.filesz < at_+d.size then break
+        let p := s.offset+(at_-s.vaddr)
+        if known.all (fun q => bytes c.b (p+q) == bytes d.data q) && (beside taken at_ d.size ++ later).all (fun (a,n) =>
+            a+n ≤ at_ || at_+d.size ≤ a || sharing && (a,n) == (at_,d.size)) then
+          if let .ok r := follow c fuel [(i,at_)] r then return r
   throw s!"{c.x.plan.link.source.files[a.file]!.path}:({d.name}) has to be kept, but is not in the file"
 
 private def compared (x : Image) (b : ByteArray) (freedom : Freedom) (ranks : Array Nat) : Result (Agreement x b freedom.folds) := do
@@ -1497,7 +1503,9 @@ private def compared (x : Image) (b : ByteArray) (freedom : Freedom) (ranks : Ar
       if grown.edges.size == before then break
     let r ← follow c fuel (walked x grown.sections) grown
     require (!r.sections.isEmpty) "nothing to start from"
-    let r : Report x v b table ← (required x).foldlM (fun r i => if r.sections.contains i then pure r else c.find fuel r i) r
+    let left := (required x).filter fun i => !r.sections.contains i
+    let taken := if left.isEmpty then #[] else (r.spans.map fun (a,n,_) => (a,n)).toArray
+    let r : Report x v b table ← left.foldlM (fun s i => if s.sections.contains i then pure s else c.find fuel taken r.contents.size s i) r
     names x v b (count v b)
     placed x v b r.sections r.edges.toArray !r.moved.isEmpty
     let absent ← need (x.plan.options.relro = false → shielded v = none) "protection that the command turns off"

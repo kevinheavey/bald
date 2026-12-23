@@ -74,6 +74,35 @@ fixed: .quad 7
 .section .note.GNU-stack, "", @progbits
 """
 
+ENDS = """
+.globl main
+.text
+main:
+ nopl 42(%rax, %rax)
+ leaq 0(%rip), %rcx
+ .reloc .-4, R_X86_64_PC32, .rodata.cst4
+ movl -4(%rcx), %eax
+ subl $0x3020100, %eax
+ ret
+.section .rodata.cst4, "aM", @progbits, 4
+.long 0x3020100
+"""
+
+COMPACT = """
+#include <cstdio>
+#include <vector>
+struct A { virtual ~A() {} virtual int f() { return 1; } };
+struct B : A { int f() override { return 40; } };
+static int table[] = {1, 2, 3}, *last = table+2;
+int main() {
+    std::vector<A *> v{new A, new B};
+    int n = *last-2;
+    for (A *a : v) n += a->f();
+    try { if (n == 42) throw 3; } catch (int e) { std::printf("%d %d\\n", n, e); }
+    for (A *a : v) delete a;
+}
+"""
+
 # Rust makes tables of the distances from the table to merged strings.
 DISTANCES = """
 .section .rodata.str1.1,"aMS",@progbits,1
@@ -380,6 +409,25 @@ def folds(bench, check, clang, where):
                         check(out, [*args, "--icf=safe"], failure="shares its address")
 
 
+def spare(bench, check, clang, where):
+    """Functions that have to be kept although nothing refers to them, and that --icf can still fold."""
+    source, obj = where/"spare.c", where/"spare.o"
+    source.write_text("".join(f"__attribute__((used, retain)) static int {n}(int n) {{ return n*0x1234567; }}\n" for n in ("one", "two"))
+                      + "int main(void) { return 0; }\n")
+    run(clang, "-O2", "-ffunction-sections", "-fPIE", "-c", str(source), "-o", str(obj))
+    for who in ("lld", "bald"):
+        args = bench.argv("gcc", "-pie", str(obj), "-Wl,--gc-sections,--icf=all", "-o", str(where/who))
+        run(bench.linkers[who], *args)
+        table = symbols(str(where/who))
+        require(table["one"][0] == table["two"][0], (who, "expected one function"))
+        check(where/who, args)
+        check(where/who, [a for a in args if a != "--icf=all"], failure="has to be kept, but is not in the file")
+        good = (where/who).read_bytes()
+        bad = bytearray(good)
+        bad[good.index((0x1234567).to_bytes(4, "little"))] ^= 1
+        refuse_copies(check.tool, where/who, good, [bad], args, ["has to be kept, but is not in the file"])
+
+
 def kept(bench, check, clang, where):
     source, obj = where/"kept.c", where/"kept.o"
     source.write_text(KEPT)
@@ -468,6 +516,57 @@ int main(void) { for (int i = 0; i < count; i++) printf("%d", seen[i]); return !
             refuse_copies(check.tool, where/who, good, list(copies.values()), flavor)
 
 
+def mixed(bench, check, where):
+    """A table with read-only and writable pieces, which LLD joins by name."""
+    objects = [where/"main.o"]
+    run("gcc", "-O1", "-fPIE", "-c", "-xc", "-", "-o", str(objects[0]), source="""
+#include <stdio.h>
+extern int __start_table[], __stop_table[];
+int main(void) { for (int *p = __start_table; p < __stop_table; p++) printf("%d ", *p); return 0; }""")
+    for name, flags, words in (("none", "a", ""), ("read", "a", ".long 1"), ("write", "aw", ".long 2, 3"), ("last", "a", ".long 4")):
+        objects.append(where/f"{name}.o")
+        run("as", "-o", str(objects[-1]), source=f'.section table, "{flags}", @progbits\n{words}\n.section .note.GNU-stack, "", @progbits\n')
+    for who in ("lld", "bald"):
+        args = bench.argv("gcc", "-pie", *map(str, objects), "-o", str(where/who))
+        (where/f"{who}-bin").mkdir()
+        driver = where/f"{who}-bin"/"ld.lld"
+        driver.symlink_to(shutil.which(bench.linkers[who]) or bench.linkers[who])
+        run(driver, *args)
+        require(run(where/who) == "1 2 3 4 ", (who, "another table"))
+        flavor = ["--flavor=ld.lld", *args]
+        check(where/who, flavor)
+        good = (where/who).read_bytes()
+        table = good.index(struct.pack("<4i", 1, 2, 3, 4))
+        copies = []
+        for words in ((4, 2, 3, 1), (2, 3, 1, 4), (1, 2, 3, 5)):
+            bad = bytearray(good)
+            struct.pack_into("<4i", bad, table, *words)
+            copies.append(bad)
+        refuse_copies(check.tool, where/who, good, copies, flavor)
+
+
+def ends(bench, check, where):
+    """The end of a merged constant, where Rust stops a loop."""
+    objects = []
+    for name, source in (("main", ENDS), ("more", '.section .rodata.cst4, "aM", @progbits, 4\n.long 7, 8, 0x3020100, 9\n')):
+        objects.append(str(where/f"{name}.o"))
+        run("as", "-o", objects[-1], source=source+'.section .note.GNU-stack, "", @progbits\n')
+    for who, linker in bench.linkers.items():
+        args = bench.argv("gcc", "-pie", *reversed(objects), "-o", str(where/who))
+        run(linker, *args)
+        run(where/who)
+        check(where/who, args)
+        good = (where/who).read_bytes()
+        _, text = address(good, ".text")
+        spot = good.index(b"\x48\x8d\x0d", good.index(b"\x0f\x1f\x44\x00\x2a", text))+3
+        copies = []
+        for delta in (-4, -1, 1, 4):
+            bad = bytearray(good)
+            struct.pack_into("<i", bad, spot, struct.unpack_from("<i", good, spot)[0]+delta)
+            copies.append(bad)
+        refuse_copies(check.tool, where/who, good, copies, args, ["reference to `.rodata.cst4' differs"]*len(copies))
+
+
 def starts(bench, check, where):
     """Addresses that the command gives to sections, and a program without an entry symbol."""
     obj = where/"starts.o"
@@ -518,6 +617,80 @@ def starts(bench, check, where):
     bad = bytearray(good)
     struct.pack_into("<Q", bad, 24, struct.unpack_from("<Q", good, 24)[0]+1)
     refuse_copies(check.tool, out, good, [bad], [str(unnamed)])
+
+
+def leb(value):
+    """Signed LEB128."""
+    out = bytearray()
+    while not -64 <= value < 64:
+        out.append(value & 127 | 128)
+        value >>= 7
+    return bytes([*out, value & 127])
+
+
+def compact(data):
+    """Rewrite the RELA tables of an object as CREL, as `clang -Wa,--crel` does from version 19 on."""
+    data = bytearray(data)
+    headers, = struct.unpack_from("<Q", data, 40)
+    for p in range(headers, headers+64*struct.unpack_from("<H", data, 60)[0], 64):
+        if struct.unpack_from("<I", data, p+4)[0] != 4:
+            continue
+        start, size = struct.unpack_from("<QQ", data, p+24)
+        rows = [struct.unpack_from("<QIIq", data, q) for q in range(start, start+size, 24)]
+        # The number of rows, and that they have addends.
+        header, out = len(rows)*8+4, bytearray()
+        while header > 127:
+            out.append(header & 127 | 128)
+            header >>= 7
+        out.append(header)
+        old = [0, 0, 0, 0]
+        for at, code, symbol, addend in rows:
+            step = at-old[0] & (1 << 64)-1
+            flags = (symbol != old[1]) | (code != old[2]) << 1 | (addend != old[3]) << 2
+            first = (step & 15) << 3 | flags
+            step >>= 4
+            out.append(first | 128 if step else first)
+            while step:
+                out.append(step & 127 | (128 if step > 127 else 0))
+                step >>= 7
+            for new, last in ((symbol, old[1]), (code, old[2]), (addend, old[3])):
+                if new != last:
+                    out += leb(new-last)
+            old = [at, symbol, code, addend]
+        struct.pack_into("<I", data, p+4, 0x40000014)
+        struct.pack_into("<QQ", data, p+24, len(data), len(out))
+        struct.pack_into("<QQ", data, p+48, 1, 1)
+        data += out
+    return bytes(data)
+
+
+def crel(bench, check, clang, where):
+    """The compact relocations that Chrome's objects have."""
+    (where/"a.cc").write_text(COMPACT)
+    run(clang if clang.endswith("++") else clang+"++", "-O1", "-fPIE", "-c", str(where/"a.cc"), "-o", str(where/"plain.o"))
+    (where/"packed.o").write_bytes(compact((where/"plain.o").read_bytes()))
+    for who in ("lld", "bald", "reference"):
+        out = where/who
+        plain, packed = (bench.argv("g++", "-pie", str(where/f"{n}.o"), "-o", str(out)) for n in ("plain", "packed"))
+        # Older versions of LLD do not read them. The program is the same either way.
+        run(bench.linkers[who], *(plain if who == "lld" else packed))
+        require(run(out) == "42 3\n", (who, "wrong output"))
+        flavor = [] if who == "reference" else ["--flavor=ld.lld"]
+        check(out, [*flavor, *packed])
+        good = out.read_bytes()
+        place, text = address(good, ".text")
+        call = good.index(b"\xe8", symbols(str(out))["main"][0]-place+text)
+        bad = bytearray(good)
+        bad[call+1] ^= 1
+        refuse_copies(check.tool, out, good, [bad], [*flavor, *packed])
+    # A row that names a symbol which the object does not have, and a table that ends too early.
+    data = (where/"packed.o").read_bytes()
+    headers, = struct.unpack_from("<Q", data, 40)
+    row = next(p for p in range(headers, len(data), 64) if struct.unpack_from("<I", data, p+4)[0] == 0x40000014)
+    short = bytearray(data)
+    struct.pack_into("<Q", short, row+32, struct.unpack_from("<Q", data, row+32)[0]-1)
+    (where/"packed.o").write_bytes(short)
+    run(check.tool, where/"bald", "--flavor=ld.lld", *packed, failure="CREL")
 
 
 def rust(bench, check, where):
@@ -677,10 +850,14 @@ def main():
                 pool.submit(operands, bench, check, folder("operands")),
                 pool.submit(tables, bench, check, folder("tables")),
                 pool.submit(folds, bench, check, options.clang, folder("folds")),
+                pool.submit(spare, bench, check, options.clang, folder("spare")),
                 pool.submit(kept, bench, check, options.clang, folder("kept")),
                 pool.submit(empty, bench, check, options.clang, folder("empty")),
                 pool.submit(members, bench, check, folder("members")),
+                pool.submit(mixed, bench, check, folder("mixed")),
+                pool.submit(ends, bench, check, folder("ends")),
                 pool.submit(starts, bench, check, folder("starts")),
+                pool.submit(crel, bench, check, options.clang, folder("crel")),
                 pool.submit(rust, bench, check, folder("rust"))]
         special = len(jobs)
         models = [pool.submit(*job) for job in threads(bench, check, options.clang, folder("threads"))]
