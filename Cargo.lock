@@ -13984,6 +13984,7 @@ dependencies = [
  "bald-binary-write",
  "bald-eh-frame-read",
  "bald-error",
+ "bald-macho-atom-lookup",
  "bald-macho-core",
  "bald-macho-debug",
  "bald-macho-ids",
