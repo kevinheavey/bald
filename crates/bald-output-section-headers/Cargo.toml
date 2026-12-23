@@ -1,0 +1,25 @@
+[package]
+name = "bald-output-section-headers"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bytemuck.workspace = true
+bald-aarch64-pauth.workspace = true
+bald-android-relocs.workspace = true
+bald-elf-abi.workspace = true
+bald-elf-types.workspace = true
+bald-error.workspace = true
+bald-layout-merge-types.workspace = true
+bald-layout-placement.workspace = true
+bald-layout-types.workspace = true
+bald-output-section-links.workspace = true
+
+[lints]
+workspace = true

@@ -1,5 +1,5 @@
 use bald_elf_types::Arch;
-use bald_output_patch::{ElfHeaderLayout, write_elf_headers};
+use bald_output_program_headers::{ElfHeaderLayout, write_elf_headers};
 
 fn layout(arch: Arch, output_machine: u16) -> ElfHeaderLayout<'static> {
     ElfHeaderLayout {

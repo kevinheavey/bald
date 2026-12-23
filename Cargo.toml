@@ -346,6 +346,8 @@ bald-lone-link = { path = "crates/bald-lone-link", version = "1.0.0" }
 bald-macho-patch-pages = { path = "crates/bald-macho-patch-pages", version = "2.0.0" }
 bald-macho-rel-strtab = { path = "crates/bald-macho-rel-strtab", version = "1.0.0" }
 bald-output-populate-write = { path = "crates/bald-output-populate-write", version = "1.0.0" }
+bald-output-program-headers = { path = "crates/bald-output-program-headers", version = "1.0.0" }
+bald-output-section-headers = { path = "crates/bald-output-section-headers", version = "1.0.0" }
 bald-output-section-links = { path = "crates/bald-output-section-links", version = "4.0.0" }
 bald-output-symbols64 = { path = "crates/bald-output-symbols64", version = "1.0.0" }
 bald-patch-ledger = { path = "crates/bald-patch-ledger", version = "1.0.0" }

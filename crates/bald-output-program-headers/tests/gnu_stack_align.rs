@@ -1,5 +1,5 @@
 use bald_elf_types::Arch;
-use bald_output_patch::gnu_stack_align;
+use bald_output_program_headers::gnu_stack_align;
 
 /// BFD's `elf_backend_stack_align`: 16 by default (elfxx-target.h), 8 for
 /// SH (elf32-sh.c); lld writes 0 everywhere.

@@ -75,8 +75,12 @@ pub fn prepare(sections: &mut [OutputSection], paged: bool, common_page: u64) ->
     count
 }
 
-pub fn segments(sections: &[OutputSection], paged: bool) -> impl Iterator<Item = Phdr> + '_ {
-    sections.iter().filter(move |section| paged && section.flags & FLAG != 0 && section.size != 0).map(|section| Phdr {
+pub fn segment(section: &OutputSection, paged: bool) -> Option<Phdr> {
+    if !paged || section.flags & FLAG == 0 || section.size == 0 {
+        return None;
+    }
+    let nobits = section.sh_type == SHT_NOBITS;
+    Some(Phdr {
         p_type: SEGMENT_BASE + u32::from(section.mbind_node),
         p_flags: PF_R
             | if section.flags & SHF_WRITE != 0 { PF_W } else { 0 }
@@ -84,8 +88,8 @@ pub fn segments(sections: &[OutputSection], paged: bool) -> impl Iterator<Item =
         p_offset: section.offset.get(),
         p_vaddr: section.addr,
         p_paddr: section.lma.get(),
-        p_filesz: if section.sh_type == SHT_NOBITS { 0 } else { section.size },
-        p_memsz: if section.sh_type == SHT_NOBITS && section.flags & SHF_TLS != 0 { 0 } else { section.size },
+        p_filesz: if nobits { 0 } else { section.size },
+        p_memsz: if nobits && section.flags & SHF_TLS != 0 { 0 } else { section.size },
         p_align: section.align,
     })
 }
