@@ -833,7 +833,7 @@ def main():
     parser.add_argument("--shard", type=shard_number, metavar="I/N", help="check part I of N of the catalog")
     parser.add_argument("--references", action="store_true",
                         help="only compile the modules of verification/ that the proofs of all catalogs import")
-    parser.add_argument("--check", action="store_true", help="validate the catalogs without running the tools")
+    parser.add_argument("--check", action="store_true", help="validate the catalogs (all without --format) and run no tools")
     parser.add_argument("--clean-only", action="store_true", help="skip the mutations")
     parser.add_argument("--keep", type=Path, help="write translations to this new directory and keep them")
     parser.add_argument("--try", dest="attempt", action="store_true", help="only translate functions of one crate")
@@ -865,7 +865,7 @@ def main():
         with tempfile.TemporaryDirectory() as temp:
             compile_references(crates, Path(temp))
         return
-    formats = list(dict.fromkeys(args.format or ["shared"]))
+    formats = list(dict.fromkeys(args.format or (["shared", *FORMATS] if args.check else ["shared"])))
     catalogs = [catalog(None if name == "shared" else name) for name in formats]
     if args.check:
         return
