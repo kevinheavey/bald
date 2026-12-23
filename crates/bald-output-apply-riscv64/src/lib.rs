@@ -734,8 +734,7 @@ pub fn apply_section<'link, const BE: bool>(
                     }
                     let rd = (read32(input, rela.r_offset as usize + 4) >> 7) & 0x1f;
                     Le::put_at::<u32>(dst, off, set_jal(0x6f | (rd << 7), v)); // jal rd, target
-                } else if !pic
-                    && v.wrapping_add(p) == 0
+                } else if v.wrapping_add(p) == 0
                     && i32::try_from(v.wrapping_add(0x800)).is_err()
                     && layout.undefined_weak(
                         obj,

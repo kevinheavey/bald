@@ -2002,6 +2002,19 @@ fn undefined_weak_references_from_high_code_resolve_to_zero() {
     }
 }
 
+/// A PIE linked at a high address calls its own undefined weak function the
+/// same way: nothing binds the hidden name, and the call failed the link.
+#[test]
+fn a_high_pie_calls_a_hidden_undefined_weak_through_zero() {
+    let Some(t) = R::with_tools() else { return };
+    let source = ".weak wf\n.hidden wf\n.globl _start\n.text\n_start:\ncall wf\n";
+    let object = t.cc("weak.s", source, "medany");
+    let image = t.link_ok("weak.elf", "_start", &[&object], &["-pie", "-Ttext=0x90000000"]);
+    let out = Command::new("llvm-objdump").arg("-d").arg(&image).output().unwrap();
+    let code = String::from_utf8_lossy(&out.stdout);
+    assert!(code.contains("e7 00 00 00") || code.contains("000000e7"), "{code}");
+}
+
 /// `R_RISCV_ALIGN` padding is not optional: `--no-relax` only turns off the
 /// optional relaxations, and GNU ld and lld still delete the NOPs a
 /// relaxed call before the padding no longer needs. Both widths, with code
