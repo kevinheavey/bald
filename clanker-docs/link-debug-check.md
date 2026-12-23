@@ -40,7 +40,7 @@ place anything where the other linker did.
 4. **Symbols.** Every row is a definition of the inputs or a name that linkers define, and none is missing.
 5. **Section headers, their names and unused space.**
 6. **Build ID.** Bald's is computed again, as [`bald-validate-build-id`](../crates/bald-validate-build-id/README.md) specifies.
-   Those of GNU ld and LLD need the right length only, since their hashes are their own.
+   Those of GNU ld and LLD need the right length only, since their hashes are their own. Without a style, LLD 18 writes 8 bytes and LLD 23 writes 20.
    Other notes, such as those of Firefox and Crashpad, are compared with the inputs.
 7. **Separate debug file.** The program names it with its checksum. Its headers mirror the program, and
    both files together pass all of the other checks. The build ID is that of the file before the split.
@@ -87,6 +87,23 @@ GNU ld leaves empty records of type 0. `--emit-relocs` with `--strip-all` is uns
 
 The Lean linker itself writes no records for the unwind table, and the checker reports that as wrong.
 
+## Link-time optimization
+
+The checkers read native objects only. For a program with link-time optimization, let the compiler save its objects, and
+give them in place of the bitcode, without the options of the compiler's plugin. The rest is a plain link.
+
+| Compiler | Linker option | Objects | Position in the command |
+| --- | --- | --- | --- |
+| Clang | `--save-temps`, or `-plugin-opt=save-temps` for GNU ld | `OUT.lto.*` | In place of the bitcode. For LLD, behind all other inputs |
+| GCC | `-save-temps`, for GCC itself | `OUT.ltrans*.ltrans.o`, then `*.debug.temp.o` with `-g` | In place of the bitcode |
+
+[`system_link_compare_lto.py`](../verification/system_link_compare_lto.py) does this for GCC, full LTO and ThinLTO with
+GNU ld, LLD and Bald, with and without an archive. `LinkReferenceCompare` and `SystemLinkCompareDebugMain` accept every program.
+Both have to reject a changed instruction, and `LinkReferenceCompare` the objects or the program of another link.
+
+This trusts the saved objects. [`bald-validate-lto`](../crates/bald-validate-lto/README.md) checks that the linker told
+the compiler the right definitions to use.
+
 ## What is not checked
 
 - Program headers and `.eh_frame`, which [streams 68 to 70](lean-linker-roadmap.md) check.
@@ -104,4 +121,4 @@ projects with archives, and a program with all that it needs from `libc.a`. For 
 each field of every record. It then damages files in every way that the
 tests of `bald-validate-build-id` and `bald-validate-debug` do, and changes every seventh byte of a small
 program outside its loaded headers, padding and unwind table, and every fifth byte of small objects from `-r`. Each one has to fail with status 1.
-`scripts/check-relr-proof.sh --dynamic` runs it.
+`scripts/check-relr-proof.sh --dynamic` runs it and the test of link-time optimization, which needs a Bald with the `lto` feature.

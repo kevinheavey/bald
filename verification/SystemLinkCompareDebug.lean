@@ -22,6 +22,8 @@ structure Request where
   /-- `--linker=NAME` in front of the file. -/
   linker : Linker := .bald
   style : Option Style := none
+  /-- LLD 18 writes 8 bytes if the command names no style, and newer ones 20. -/
+  vague : Bool := false
   /-- The link map and the separate debug file that the command names. An
   empty name stands for that of the output, with `.dbg`. -/
   map : Option String := none
@@ -44,8 +46,8 @@ def Request.read (linker : Linker) (args : List String) : Check Request := do
     else if let some file := value "-Map" then r := {r with map := some file}
     else if plain == "-separate-debug-file" then r := {r with debug := some ""}
     else if let some file := value "-separate-debug-file" then r := {r with debug := some file}
-    else if plain == "-build-id" then r := {r with style := ← Style.read (if linker == .lld then "fast" else "sha1")}
-    else if let some style := value "-build-id" then r := {r with style := ← Style.read style}
+    else if plain == "-build-id" then r := {r with style := ← Style.read "sha1", vague := linker == .lld}
+    else if let some style := value "-build-id" then r := {r with style := ← Style.read style, vague := false}
     else if !["-M","-print-map","-no-fork","-no-incremental","-incremental"].contains plain then rest := rest.push arg
   if path then unsupported "-Map without a file"
   return {r with rest := rest.toList}

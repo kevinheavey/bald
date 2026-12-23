@@ -614,7 +614,7 @@ say what the Rust side checks today. Add nothing new there: new checks go here.
 | [70](#stream-70-relinked-images) | Images that Bald has patched | `SystemLinkCompareMoved*` | |
 | [71](#stream-71-replay-captured-links) | Replay captured links | `LinkReferenceCapture*` | Finished |
 | [72](#stream-72-pe-files-against-their-inputs) | PE files against their inputs | `PeLinkMeaning*` | |
-| [73](#stream-73-build-ids-and-debug-information) | Build IDs and debug information | `SystemLinkCompareDebug*` | |
+| [73](#stream-73-build-ids-and-debug-information) | Build IDs and debug information | `SystemLinkCompareDebug*` | Finished |
 | [109](#stream-109-retire-the-pe-validator) | Retire the PE validator | `verify-validator-pe*.py` | Most of `bald-validate-pe` and `-coff` |
 | [74](#stream-74-retire-the-x86-64-validator) | Switch the large tests over | The `verify-validator-*` scripts and `validator-*` workflows | The x86-64 crates |
 
@@ -634,7 +634,7 @@ streams may import ELF modules.
 - **Run the ELF checks.** Besides `scripts/check-before-commit.sh`, run `scripts/check-relr-proof.sh --static`,
   `--dynamic` or `--machines`, whichever covers your change. Streams 66 and 72 run `scripts/check-lean-formats.py`.
 - **Share `SystemLinkCompare.lean` carefully.** Stream 68 owns it, and stream 108
-  builds on it. Streams 69, 70 and 73 put their work in their own modules and
+  builds on it. Streams 69 and 70 put their work in their own modules and
   make only small, separate changes there. Fetch `main` before each one.
 - **Delete completely.** Remove the crate with its lines in `Cargo.lock`, workflows, scripts,
   Kani and Aeneas catalogs and documents. `git grep` its name with `-` and `_`.
@@ -703,14 +703,12 @@ does this for x64 only, and also reads the PDB.
 
 Nothing here affects a running program, so a failure must say which part of the file is wrong.
 
-**Now:** [`SystemLinkCompareDebugMain`](link-debug-check.md) checks build IDs, notes, debug information, symbols,
+**Finished.** [`SystemLinkCompareDebugMain`](link-debug-check.md) checks build IDs, notes, debug information, symbols,
 separate debug files, maps and the records of `--emit-relocs` of programs from Bald, GNU ld and LLD, and the objects from `-r`.
+Each damaged file in the tests of `bald-validate-build-id` and `-debug` fails in Lean.
 
-**Next**
-- Take a compiled LTO link's native objects through `LinkReferenceCompare`. The check of LLVM's
-  resolution choices in `bald-validate-lto` can stay in Rust.
-
-**Done when** each damaged file in the tests of `bald-validate-build-id` and `-debug` fails in Lean.
+Both comparisons also accept [links with link-time optimization](link-debug-check.md#link-time-optimization), given the
+compiler's native objects. The check of LLVM's resolution choices stays in `bald-validate-lto`.
 
 #### Stream 109: Retire the PE validator
 
@@ -725,7 +723,7 @@ Split from stream 72, whose checker replaces the Rust one.
 
 #### Stream 74: Retire the x86-64 validator
 
-**Start after** 68 to 70 and 73.
+**Start after** 68 to 70.
 
 - Run both validators on the same captures: the Cargo, ripgrep, Ninja, minigzip and musl scripts
   (`scripts/verify-validator-*.py`), the corpus and the generated histories in `crates/bald-test-support-fuzz`. Explain
