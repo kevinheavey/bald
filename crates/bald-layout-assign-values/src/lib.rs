@@ -820,7 +820,8 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                 let original = self.rejected.get(&id);
                 let header = ehdr
                     || !explicit
-                        && bald_layout_symbol_range::header_anchor(global.name(), self.lld, &self.symbols.by_name)
+                        && (bald_layout_symbol_range::header_anchor(global.name(), self.lld, &self.symbols.by_name)
+                            || bald_layout_symbol_range::header_alias(self.linker_aliases, self.lld, global.name()))
                         && value == self.headers.address.unwrap_or(self.layout.image.base);
                 let (shndx, index) = if header || (!self.lld && global.name() == b"_TLS_MODULE_BASE_") {
                     self.layout

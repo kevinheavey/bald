@@ -93,6 +93,31 @@ fn magic_shared_libraries_define_their_array_bounds() {
     }
 }
 
+/// Another module that reads an alias of LLD's header symbols gets the image
+/// base only if the alias has a section.
+#[test]
+fn lld_aliases_of_the_headers_move_with_the_image() {
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host() && have(&["as", "readelf"]), "needs as and readelf");
+    let t = AsmLinks::new();
+    t.write("m.s", ".data\n.quad __ehdr_start\n");
+    t.tool("as", &["m.s", "-o", "m.o"]);
+    t.link_ok(
+        &t.bald("ld.lld"),
+        &[
+            "-shared",
+            "m.o",
+            "--defsym=a=__ehdr_start",
+            "--defsym=b=__executable_start",
+            "--defsym=c=__dso_handle",
+            "--defsym=d=a",
+            "--defsym=e=0",
+        ],
+    );
+    assert_eq!(dynamic_sections(&t, &["a", "b", "c", "d", "e"]), ["1", "1", "1", "1", "ABS"]);
+    t.link_ok(&t.bald("ld.lld"), &["-shared", "m.o", "--defsym=a=__ehdr_start", "--defsym=b=__dso_handle"]);
+    assert_eq!(dynamic_sections(&t, &["a", "b"]), ["1", "1"]);
+}
+
 /// `-Tbss` places an empty `.bss` ahead of everything in LLD's layout. The
 /// image still ends after its last section.
 #[test]
