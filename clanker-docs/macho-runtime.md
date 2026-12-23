@@ -70,3 +70,7 @@ table, signs the image again and expects the right complaint. Run it with
 On 2026-12-22 the checker also accepted all 318 images of the
 [program corpus](macho-programs.md), and 30 histories of 25
 random edits that Bald patched or linked again.
+
+[Large programs](macho-apps.md) are checked separately. The frame of each
+unwind row is found by bisection, so that a debug build of rust-analyzer
+(192 MiB) takes under a minute.
