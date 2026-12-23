@@ -396,7 +396,8 @@ reads [crates-aeneas-wasm.toml](../scripts/crates-aeneas-wasm.toml) and
 The other formats are `pe` and `macho`. Three more catalogs use the same option
 for parts of Bald: `args` for command lines, `elf` for fresh ELF links and `relink`
 for incremental ones. Add new crates to one of these rather than to
-`crates-aeneas.toml`. Each catalog has a CI job, and `crates-aeneas.toml` has three.
+`crates-aeneas.toml`. CI splits the larger catalogs into several jobs and checks the
+smallest ones in one.
 `--shard I/N` checks one of N parts of a catalog. To split another
 job, add its shards to the matrix in [aeneas.yml](../.github/workflows/aeneas.yml).
 
