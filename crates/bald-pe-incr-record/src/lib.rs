@@ -322,6 +322,20 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
     } else {
         Vec::new()
     };
+    // As the export writer decides it: then every new name is an export.
+    let mut new_names = bald_pe_incr_export_state::NewNames::new(
+        inputs.options.export_all_symbols
+            || (inputs.options.auto_export_all
+                && inputs.options.exports.is_empty()
+                && (inputs.objects.iter())
+                    .all(|o| o.directive_values(bald_coff_directive_option::DirectiveOption::Export).next().is_none())),
+        (inputs.objects.iter().filter_map(|o| o.lto_summary.as_deref()).flatten())
+            .filter(|name| !inputs.definitions.contains_key(name))
+            .map(|name| name_key(name)),
+    );
+    if inputs.options.gnu_ld {
+        new_names = new_names.by_type(inputs.objects, name_key);
+    }
     let merges = merges(par, inputs);
     if !inputs.options.auto_import
         && let Some(session) = &inputs.options.replan
@@ -423,18 +437,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
             pairs.dedup();
             pairs
         }),
-        // As the export writer decides it: then every new name is an export.
-        new_names: bald_pe_incr_export_state::NewNames::new(
-            inputs.options.export_all_symbols
-                || (inputs.options.auto_export_all
-                    && inputs.options.exports.is_empty()
-                    && (inputs.objects.iter()).all(|o| {
-                        o.directive_values(bald_coff_directive_option::DirectiveOption::Export).next().is_none()
-                    })),
-            (inputs.objects.iter().filter_map(|o| o.lto_summary.as_deref()).flatten())
-                .filter(|name| !inputs.definitions.contains_key(name))
-                .map(|name| name_key(name)),
-        ),
+        new_names,
         keeps_dwarf: inputs.options.keep_dwarf,
         exports: Some(Box::new(bald_pe_incr_export_state::Exports::record(
             inputs.objects,

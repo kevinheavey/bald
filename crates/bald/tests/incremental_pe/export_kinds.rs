@@ -39,3 +39,31 @@ fn an_export_moving_to_code_changes_its_import_library_entry() {
         }
     }
 }
+
+/// GNU ld's rules mark an export by its symbol's type alone.
+#[test]
+fn an_export_gaining_a_function_type_changes_its_import_library_entry() {
+    let Some(t) = P::with_extra_tools(&[]) else { return };
+    let triple = "x86_64-w64-windows-gnu";
+    let entry = t.assemble("entry.s", triple, ".text\n.globl entry\nentry: ret\n.zero 4096\n");
+    let label = ".text\n.globl moved\nmoved: ret\n";
+    let function = format!(".def moved; .scl 2; .type 32; .endef\n{label}");
+    let cache = t.path("cache");
+    for (step, source) in [label, &function, label, &function].into_iter().enumerate() {
+        let edited = t.assemble("edited.s", triple, source);
+        let libraries = ["warm", "fresh"].map(|name| {
+            let directory = t.path(name);
+            std::fs::create_dir_all(&directory).unwrap();
+            let output = command_in(bald_executable(), &directory)
+                .args(["-flavor", "ld.bfd", "--no-fork", "--incremental", "-m", "i386pep", "-shared"])
+                .args(["-e", "entry", "--out-implib", "app.lib", "-o", "app.dll"])
+                .args([&entry, &edited])
+                .env("BALD_CACHE", if name == "warm" { cache.as_os_str() } else { "0".as_ref() })
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{}", stderr(&output));
+            std::fs::read(directory.join("app.lib")).unwrap()
+        });
+        assert!(libraries[0] == libraries[1], "{step}: the import libraries differ");
+    }
+}
