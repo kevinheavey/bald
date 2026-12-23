@@ -93,8 +93,7 @@ theorem ask_places {a : Nat} {r : Referent} {n : Int} {ps : List Pointer} (ok : 
       · exact ⟨_,.inl rfl,rfl,rfl⟩
       · exact ⟨_,.inr ⟨_,rfl,rfl,rfl⟩,rfl,rfl⟩
   · split at ok
-    · obtain ⟨_,_,ok⟩ := bind_ok.mp ok
-      split at ok
+    · split at ok
       · cases ok
         split
         · exact ⟨_,.inl rfl,rfl,rfl⟩
@@ -120,8 +119,7 @@ theorem field_shaped {f : Field} {e : Effect} (ok : f.effect x = .ok e) : e.Shap
   split at ok
   · cases ok; exact .inl rfl
   · split at ok
-    · obtain ⟨_,_,ok⟩ := bind_ok.mp ok
-      cases ok
+    · cases ok
       exact .inr ⟨_,.inl rfl,rfl⟩
     · obtain ⟨ps,asked,ok⟩ := bind_ok.mp ok
       cases ok
@@ -168,7 +166,9 @@ theorem effect_alone (ok : x.effects = .ok es) : ∀ e ∈ es, e.pointers = [] �
     obtain ⟨out,_,h⟩ := bind_ok.mp (label_ok h)
     split at h
     · cases h; exact .inl rfl
-    · split at h <;> (obtain ⟨_,_,h⟩ := bind_ok.mp h; cases h; exact .inr rfl)
+    · split at h
+      · cases h; exact .inr rfl
+      · obtain ⟨_,_,h⟩ := bind_ok.mp h; cases h; exact .inr rfl
   · obtain ⟨_,_,h⟩ := Tables.mapM_from hc e he
     unfold fill at h
     split at h
@@ -292,9 +292,16 @@ private theorem shared_value (l : Loader) (a : Nat) (o : Origin) (name : String)
   simp only [Loader.value]
   cases l.find o name <;> rfl
 
-private theorem rebase_value (l : Loader) (a : Nat) {t n : Int} (sign : 0 ≤ t+n) :
-    ∃ m, l.value { address := a, word := .rebase (t+n).toNat } = some m ∧ (0 ≤ t+l.slide → m%2^64 = plus (t+l.slide).toNat n) := by
-  refine ⟨_,rfl,fun _ => ?_⟩
+private theorem to_value (l : Loader) (a : Nat) (t : Int) :
+    ∃ m, l.value (.to a t none) = some m ∧ m%2^64 = ((t+l.slide)%2^64).toNat := by
+  refine ⟨_,rfl,?_⟩
+  change ((t%2^64).toNat%2^56+l.slide+2^56*((t%2^64).toNat/2^56))%2^64 = _
+  omega
+
+private theorem rebase_value (l : Loader) (a : Nat) (t n : Int) :
+    ∃ m, l.value (.to a (t+n) none) = some m ∧ (0 ≤ t+l.slide → m%2^64 = plus (t+l.slide).toNat n) := by
+  obtain ⟨m,value,eq⟩ := to_value l a (t+n)
+  refine ⟨m,value,fun _ => ?_⟩
   simp only [plus]
   omega
 
@@ -352,13 +359,11 @@ theorem ask_value (l : Loader) {a : Nat} {r : Referent} {n : Int} {ps : List Poi
   next r _ _ other =>
     split at asked
     next t home =>
-      obtain ⟨_,sign,asked⟩ := bind_ok.mp asked
-      have sign : 0 ≤ t+n := by simpa using require_ok.mp sign
-      obtain ⟨m,value,fits⟩ := rebase_value l a sign
+      obtain ⟨m,value,fits⟩ := rebase_value l a t n
       have fits := fits (by have := natural t home; omega)
       have goal := target_image l other home
       split at asked
-      next name _ shared =>
+      next _ name shared =>
         cases asked
         split
         next chained =>
@@ -474,11 +479,10 @@ theorem field_exact (plain : x.job.arch ≠ .arm64e) {f : Field} (mem : f ∈ x.
     rcases shape with ⟨t,direct,rfl,to⟩ | ⟨i,n,rfl,to⟩
     · refine .inr (.inl ⟨t,direct,rfl,?_⟩)
       simp only [to] at done
-      obtain ⟨_,sign,done⟩ := bind_ok.mp done
-      have sign : 0 ≤ t := by simpa using require_ok.mp sign
       cases done
-      rw [one_exact H ok h l he rfl rfl (n := t.toNat+l.slide) (by simp [Loader.value,unsigned])]
-      omega
+      obtain ⟨m,value,eq⟩ := to_value l f.address t
+      rw [← eq]
+      exact one_exact H ok h l he rfl rfl (by rw [unsigned]; exact value)
     · refine .inr (.inr ⟨i,n,rfl,?_⟩)
       simp only [to] at done
       obtain ⟨ps,asked,done⟩ := bind_ok.mp done
@@ -578,7 +582,7 @@ theorem live_exact {i : Nat} (lt : i < x.plan.pieces.all.size) :
 /-- **From every address in a function, the unwinder finds its record**, or
 that it has none. -/
 theorem unwind_exact {ps : List Pointer} (valid : c.Valid b ps) {u : Unwind} (mem : u ∈ rows.1) :
-    ∃ t r, Runtime.Tables.read b c.header = .ok t ∧ r ∈ c.unwind ∧ r.view = u ∧
+    ∃ t r, Runtime.Tables.read b c.header = .ok t ∧ r ∈ c.unwind ∧ seen r = u ∧
       ∀ pc, u.start ≤ pc → pc < r.stop → t.find pc = some r.found := by
   obtain ⟨t,read,finds⟩ := valid.unwinds
   rw [← H.unwind] at mem

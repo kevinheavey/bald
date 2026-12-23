@@ -1,9 +1,8 @@
-# Lean linker for Mach-O
+# Inputs of the Lean linker for Mach-O
 
-Streams 26 to 31, 34 and 44 to 47 of the [roadmap](lean-linker-roadmap.md) build this
-linker. So far it can read its inputs, [apply
-relocations](macho-link-relocations.md) and [write its tables](macho-tables.md). [Mach-O programs](macho-programs.md) describes the
-programs it will be tested on.
+[The linker](macho-linker.md) reads its inputs with these modules. Streams 44 to 47 of the
+[roadmap](lean-linker-roadmap.md) extend it. [Mach-O programs](macho-programs.md) describes
+the programs it is tested on.
 
 ## Reading files
 

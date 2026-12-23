@@ -203,13 +203,6 @@ def unwindTable (x : Output) : Result (List UInt8) := do
 
 def aligned (n : Nat) (b : ByteArray) : ByteArray := b ++ ⟨Array.replicate ((n-b.size%n)%n) 0⟩
 
-/-- Everything but the signature and the UUID, which depend on the rest. -/
-structure Unsealed where
-  bytes : ByteArray
-  /-- Where the UUID goes. -/
-  uuid : Nat
-  deriving Inhabited
-
 /-- A position in the file, for an address with stored contents. -/
 def position (x : Output) (address : Nat) : Result Nat := do
   let some s := x.layout.segments.find? fun s => s.region.address ≤ address && address < s.region.address+s.region.stored
@@ -221,6 +214,12 @@ def signatureSize (identifier : String) (limit : Nat) : Nat :=
   20+88+(plain identifier).size+1+32*Tables.pageCount limit 4096
 
 def identifier (x : Output) : String := named (Inputs.leaf x.job.options.output)
+
+/-- The ad-hoc signature of an image, whose flags are CS_ADHOC and CS_LINKER_SIGNED. -/
+def sign (x : Output) (b : ByteArray) : Result ByteArray :=
+  let text := (x.layout.segments.find? (·.region.name == "__TEXT")).elim 0 (·.region.stored)
+  -- CS_EXECSEG_MAIN_BINARY.
+  Tables.sign b (identifier x) 0x20002 0 text (if x.job.options.kind == .program then 1 else 0)
 
 def emit (x : Output) : Result ByteArray := do
   let l := x.layout
@@ -281,7 +280,7 @@ def emit (x : Output) : Result ByteArray := do
   for (a,width,value) in stored do b ← Patch.put b (← position x a) (CoreLink.le width value)
   if old then
     for p in start do
-      if let .rebase t := p.word then b ← Patch.put b (← position x p.address) (CoreLink.le 8 t)
+      if let .rebase t := p.word then b ← Patch.put b (← position x p.address) (CoreLink.le 8 (t+2^56*p.high))
   b := Tables.putAll b words
   b ← Patch.put b l.offset link
   b ← Patch.put b 0 (Tables.file blank)
@@ -289,9 +288,7 @@ def emit (x : Output) : Result ByteArray := do
   let digest := (Sha.sha256 b).extract 0 16
   let uuid := (digest.set! 6 (digest.get! 6 &&& 0x0f ||| 0x50)).set! 8 (digest.get! 8 &&& 0x3f ||| 0x80)
   b ← Patch.put b 0 (Tables.file (← head uuid.data.toList))
-  let text := (l.segments.find? (·.region.name == "__TEXT")).elim 0 (·.region.stored)
-  -- CS_ADHOC and CS_LINKER_SIGNED, then CS_EXECSEG_MAIN_BINARY.
-  let signature ← Tables.sign b (identifier x) 0x20002 0 text (if x.job.options.kind == .program then 1 else 0)
+  let signature ← sign x b
   require (signature.size == size) "the signature has another size"
   return b ++ signature
 

@@ -68,7 +68,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [14 to 19](#pecoff-streams-14-to-19) | Parts of the PE/COFF linker | Finished |
 | [20 to 25](#webassembly-streams-20-to-25) | Parts of the WebAssembly linker | Finished |
 | [26 to 31](#mach-o-streams-26-to-31) | Parts of the Mach-O linker | Finished |
-| [32 to 34](#streams-32-to-34-basic-linkers) | A basic linker for each format | 32 and 33 are finished. 34 now |
+| [32 to 34](#streams-32-to-34-basic-linkers) | A basic linker for each format | Finished |
 | [35 to 47](#streams-35-to-47-features) | Features of each format | After the format's basic linker |
 | **Bald's own code** | | |
 | [48 to 56](#streams-48-to-56-prove-balds-rust) | Prove Bald's PE, Wasm and Mach-O code against the reference | Now. 48 lands the shared setup first |
@@ -377,10 +377,8 @@ Links can be checked on Linux, where an emulator runs the simpler programs. The
 
 ### Streams 32 to 34: basic linkers
 
-One session per format joins the finished parts: 34 is Mach-O for arm64.
-It owns `MachoLink*` names that no other stream lists.
-Do resolution, live code, layout and writing in that order. State the meaning of a
-successful link and prove that the linker's own check implies it.
+One session per format joined the finished parts. Each stated the meaning of a
+successful link and proved that the linker's own check implies it.
 
 **Done when** the C programs of the format's corpus link from the exact driver
 command, run, and pass in CI.
@@ -399,6 +397,13 @@ ELF. Two things helped, and the other formats could copy them:
 programs for wasm32, including `-r`. The C++ cases and the Rust ones without threads already pass too,
 so streams 40 and 41 start from there. Streams 42 and 43 take their programs out of `LATER` in
 `verification/wasm_link_programs.py`.
+
+**Stream 34 is finished.** [The Mach-O linker](macho-linker.md) links the corpus's C programs for
+arm64, and theorems say what they do once dyld has loaded them. Dylibs, thread-locals and
+the C++ programs that Linux can run already pass too. Left are single re-exported symbols, aliases
+and resolvers in 44, DWARF unwind records and range extension thunks in 45, and all of
+Objective-C and Swift in 46. No stream has the debug map for `-g` or the merging of equal
+literals yet.
 
 ### Streams 35 to 47: features
 

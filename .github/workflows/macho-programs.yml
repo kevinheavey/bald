@@ -32,3 +32,34 @@ jobs:
         env:
           ONLY: ${{ inputs.only }}
         run: python3 verification/macho_link_programs.py --only "$ONLY"
+
+  lean:
+    # The Lean linker's programs on Apple silicon, against the real SDK.
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      LEAN_PATH: ${{ github.workspace }}/lean-out
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-macos
+      - name: Install the pinned Lean compiler
+        run: |
+          pin=$(cat lean-toolchain)
+          v=${pin#leanprover/lean4:v}
+          cd "$RUNNER_TEMP"
+          curl -fLsS --retry 3 -o lean.tar.zst "https://github.com/leanprover/lean4/releases/download/v$v/lean-$v-darwin_aarch64.tar.zst"
+          echo '49acada8749ad1343eff1224a3d2510ac61ed53363d37b5e738e8c587e7deabd  lean.tar.zst' | shasum -a 256 --check
+          mkdir bald-lean
+          zstd -dc lean.tar.zst | tar -xf - --strip-components=1 -C bald-lean
+      - name: Compile the linker
+        run: |
+          # Only here, since Lean's own Clang must not link the programs.
+          export PATH="$RUNNER_TEMP/bald-lean/bin:$PATH"
+          scripts/check-lean-version.sh
+          mkdir "$LEAN_PATH"
+          cd verification
+          python3 ../scripts/compile-lean.py MachoLinkMain --deps --exe MachoLinkMain
+      - name: Link and run the C and C++ programs
+        run: |
+          python3 verification/macho_link_programs.py --only '^c(xx)?-' --arch arm64 \
+            --linker "lean=$LEAN_PATH/MachoLinkMain" --linkers lean

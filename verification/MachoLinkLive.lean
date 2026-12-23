@@ -139,7 +139,8 @@ def make (r : Resolved) : Result Pieces := do
       first := first.push (some all.size)
       for a in atoms[k]! do
         let data := if Read.zeroFilled s.flags then .empty else s.data.extract a.start (a.start+a.size)
-        all := all.push ⟨some file,k,s.segment,s.name,s.flags,s.align,a.start,s.address+a.start,a.size,data,a.fixups,a.symbols⟩
+        -- Clang can leave the descriptors of thread-local variables unaligned, but they hold pointers.
+        all := all.push ⟨some file,k,s.segment,s.name,s.flags,(if s.type == 0x13 then max s.align 8 else s.align),a.start,s.address+a.start,a.size,data,a.fixups,a.symbols⟩
     x := { x with all, first := x.first.push first, atoms := x.atoms.push atoms }
   for g in r.table.globals do
     if let some (size,align) := g.chosen.bind (·.claim.common) then

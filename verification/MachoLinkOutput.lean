@@ -8,6 +8,12 @@ namespace MachoLink
 open CoreLink
 open Std
 
+/-- A pointer into this image. C++ sets the top bit of the pointers to some
+type names, and any program may put a tag there. -/
+def Pointer.to (address : Nat) (target : Int) (auth : Option Auth) : Pointer :=
+  let word := (target%2^64).toNat
+  { address, word := .rebase (word%2^56), high := word/2^56, auth }
+
 structure Output where
   plan : Plan
   layout : Layout
@@ -109,14 +115,13 @@ def ask (address : Nat) (r : Referent) (addend : Int) : Result (List Pointer) :=
     else .ok [{ address, word := plain },{ address, word := weak name optional, stage := .shared }]
   | _, _ =>
     match (x.resolve r).map Reloc.Resolved.home with
-    | some (.image a) => do
-      require (0 ≤ a+addend) "a pointer leads before the image"
-      let here : Pointer := { address, word := .rebase (a+addend).toNat }
+    | some (.image a) =>
+      let here := Pointer.to address (a+addend) none
       match r, x.shared r with
       | .global name, true =>
-        return if x.plan.chained then [{ address, word := weak name false }]
-          else [here,{ address, word := weak name false, stage := .shared }]
-      | _, _ => return [here]
+        .ok (if x.plan.chained then [{ address, word := weak name false }]
+          else [here,{ address, word := weak name false, stage := .shared }])
+      | _, _ => .ok [here]
     | _ => .error "a pointer to a symbol without an address"
 
 /-- What a field or cell puts into the image: pointers for dyld, and numbers
@@ -131,9 +136,7 @@ def Field.effect (f : Field) : Result Effect :=
     (f.result x >>= fun
       | .store patches => return ⟨[],patches.map fun q => (f.address-f.fixup.offset+q.offset,q.width,q.value)⟩
       | .pointer p => match p.to with
-        | .here a => do
-          require (0 ≤ a) "a pointer leads before the image"
-          return ⟨[{ address := f.address, word := .rebase a.toNat, auth := p.auth }],[]⟩
+        | .here a => return ⟨[.to f.address a p.auth],[]⟩
         | .bound i addend => do return ⟨← x.ask f.address (x.job.resolved.referent f.file i) addend,[]⟩)
 
 /-- A cell of an absolute symbol holds a number. dyld fills in the others. -/

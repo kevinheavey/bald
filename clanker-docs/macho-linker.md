@@ -1,0 +1,103 @@
+# The Lean linker for Mach-O
+
+`MachoLinkMain` links arm64 programs, dylibs and bundles from the command that `clang`
+passes to `ld` or `ld64.lld`. It joins the [readers](macho-link.md),
+the [relocations](macho-link-relocations.md), the [table writers](macho-tables.md) and the
+checkers of [images](macho-image-check.md) and [runtime tables](macho-runtime.md).
+
+```sh
+cd verification
+export LEAN_PATH=$(mktemp -d)
+python3 ../scripts/compile-lean.py MachoLinkMain --deps --exe MachoLinkMain
+python3 macho_link_programs.py --only '^c-' --arch arm64 --linkers lean \
+  --linker "lean=$LEAN_PATH/MachoLinkMain"
+```
+
+Run the last command where `clang` is the system's. Lean's own Clang has no headers.
+
+## From a command to a file
+
+| Module | Step |
+| --- | --- |
+| `MachoLinkOptions` | Read the command line, export lists and the options inside objects |
+| `MachoLinkInputs` | Find and read files, choose archive members, and repeat while objects ask for more libraries |
+| `MachoLinkResolve` | Choose one definition for each name |
+| `MachoLinkLive` | Divide sections into pieces and find those that something needs |
+| `MachoLinkPlan` | Decide which symbols need a stub, a GOT cell or an import. Report undefined ones |
+| `MachoLinkLayout` | Give every piece an address |
+| `MachoLinkOutput` | Work out what the file has to say: relocated fields, dyld's pointers, symbols, exports and unwind rows |
+| `MachoLinkWrite` | Encode it |
+| `MachoLinkAudit` | Read the finished bytes back and compare them with `MachoLinkOutput` |
+
+## What a successful link means
+
+`Output.link` returns bytes only if they pass the audit. `link_sound` proves
+that they then satisfy `Sound`. No proof assumes that the writer is right.
+`Sound` includes everything that the two checkers establish for any image, and:
+
+- The file has the kind, entry point, libraries, run paths, sections and flags that the command asks for.
+- Each chosen definition is a global definition of that name in its object.
+- The image contains exactly the pieces that something needs. Each is in the
+  right section, aligned, and apart from the others.
+- Bytes between relocated fields are those of the input. Other storage is zero.
+- dyld fills in exactly the pointers that the relocations and cells ask for.
+  Other fields hold their numbers, and no two fields share a byte.
+- The symbol table, export trie, function starts and unwind table match the inputs.
+
+`MachoLinkProofs` says what follows for a running program. Memory there is what
+`Loader.memory` describes, for any slide and any choices of dyld:
+
+| Theorem | Statement |
+| --- | --- |
+| `field_exact` | Each relocated field holds the value of its [formula](macho-link-relocations.md), as an operand, a number or a pointer |
+| `cell_exact`, `stub_exact` | A GOT cell holds its symbol's address, and a stub jumps to the address in its symbol's cell |
+| `byte_exact`, `pieces_apart` | Other input bytes arrive in memory unchanged |
+| `live_exact` | A piece is in the image if and only if a chain of references leads to it from a root |
+| `unwind_exact` | The unwinder finds a function's record from every address in it |
+
+`target` is the address of a symbol. For a weak definition that is
+exported, it is the one that dyld chooses for all images.
+
+The proofs do not cover the command line. That the options mean what `ld` documents, that the
+right files were found and that resolution follows ld64's order is only tested.
+
+## Choices
+
+- **Chained fixups** are the default from macOS 12, as in Bald. LLD starts with
+  13 on arm64. Older systems get the opcode streams, without lazy binding.
+- **Pointers with a tag.** The top byte of a pointer can hold anything. Clang sets
+  its top bit in C++ type information.
+- **Weak definitions.** Only visible ones are shared between images. A strong
+  definition that replaces a library's weak one is announced to dyld.
+- **Atomic output.** The linker writes a new file and renames it. macOS remembers
+  the signature of a file it has run, so changing one in place would break it.
+
+## Limits
+
+These are errors:
+
+- DWARF unwind records, which Rust's libraries have (stream 45), Objective-C (46),
+  and x86-64 (47).
+- Aliases, symbols with a resolver and LTO.
+- Branches beyond 128 MB, since there are no range extension thunks.
+- Unknown options.
+
+These only make the output larger or harder to debug:
+
+- Equal strings and literals are not merged.
+- `-g` does not add the table that leads debuggers from an image to its objects.
+
+## Tests
+
+`macho_link_basic.py` runs the C and C++ programs of [the corpus](macho-programs.md) and
+compares the names in every image with LLD's. It checks options, errors, and that equal
+inputs give equal files. `MachoLinkAuditReplay` changes one byte of an image at a time, signs
+it again, and runs the audit. The test allows it to miss only changes to bytes that nothing
+reads, such as padding after names and the UUID.
+
+`macho_link_random.py` links random C programs, split between a program, an archive and a
+dylib, and compares what they print with LLD's. It found that Clang can leave thread-local
+descriptors unaligned, so the linker aligns them.
+
+The `lean` job of `macho-programs.yml` links the same programs, and those that need
+the real C and C++ libraries, against the macOS SDK. It runs them on Apple silicon.

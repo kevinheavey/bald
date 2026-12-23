@@ -29,6 +29,8 @@ Linux only links the Objective-C and Rust programs, because the emulator does
 not have the libraries that they call. Programs which need the C or C++
 standard library, `dlopen` or Foundation are left to a Mac.
 
+[The Lean linker](macho-linker.md) links the C and C++ programs for arm64 in both places.
+
 The Mac workflow runs every night and by hand:
 `gh workflow run macho-programs.yml --ref BRANCH`. macOS runners are
 sometimes scarce, and GitHub cancels a job that waits too long for one.

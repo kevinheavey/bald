@@ -30,6 +30,12 @@ def Effect.spans (e : Effect) : List (Nat × Nat) :=
 /-- Those of all effects, in order. -/
 def filled (es : List Effect) : List (Nat × Nat) := (es.flatMap Effect.spans).mergeSort fun s t => s.1 ≤ t.1
 
+deriving instance DecidableEq for Segment
+
+/-- A row of the unwind table. The upper bits of a stored encoding only say
+where to find the personality function and the exception table. -/
+def seen (r : Runtime.Compact.Row) : Unwind := { r.view with encoding := r.found.encoding%2^28 }
+
 /-- What a file and the checkers' view of it have to do with the inputs. -/
 structure Facts (b : ByteArray) (v : View) (c : Runtime.Contents) (es : List Effect) (rows : List Unwind × Nat) : Prop where
   arch : v.arch = x.job.arch
@@ -41,6 +47,12 @@ structure Facts (b : ByteArray) (v : View) (c : Runtime.Contents) (es : List Eff
   dependencies : v.dependencies.toList = x.plan.dependencies.toList
   runpaths : v.runpaths = x.job.options.runpaths.map CoreLink.named
   sections : v.sections.toList = x.layout.sections.toList
+  segments : v.segments.toList.dropLast = x.layout.segments.toList
+  /-- The tables for dyld can only be read. -/
+  last : (v.segments.toList.getLast?.map fun s => (s.region.read,s.region.write,s.region.execute,s.maximum)) = some (true,false,false,1)
+  flags : v.flags = Write.flags x x.symbols.2.1 (es.flatMap (·.pointers))
+  /-- Newer systems refuse images without a UUID. -/
+  uuid : v.uuid.isSome = true
   /-- Each definition that the resolver chose is one, and has that name. -/
   honest : ∀ g ∈ x.job.resolved.table.globals.toList, x.job.resolved.Honest g
   /-- Exactly the pieces that something needs are in the image. -/
@@ -75,7 +87,7 @@ structure Facts (b : ByteArray) (v : View) (c : Runtime.Contents) (es : List Eff
   strong : v.strong = (if x.plan.chained then [] else x.replacing.mergeSort (· ≤ ·)) ∧
     (x.replacing ≠ [] → Image.bit v.flags 15 = true)
   /-- The unwinder finds the record of each function. -/
-  unwind : c.unwind.map Runtime.Compact.Row.view = rows.1
+  unwind : c.unwind.map seen = rows.1
   starts : c.starts = x.functionStarts
 
 /-- The meaning of a successful link. -/
@@ -109,6 +121,10 @@ def audit (b : ByteArray) : Result (PLift (x.Sound b)) :=
     let dependencies ← need _ "library list"
     let runpaths ← need _ "run path"
     let sections ← need _ "section"
+    let segments ← need _ "segment"
+    let last ← need _ "__LINKEDIT"
+    let flags ← need _ "flag"
+    let uuid ← need _ "UUID"
     let honest ← need _ "definition"
     let live ← need _ "live code"
     let placed ← need _ "placement"
@@ -127,7 +143,8 @@ def audit (b : ByteArray) : Result (PLift (x.Sound b)) :=
     return ⟨v,c,es,rows,(check_sound read).1,(check_sound read).2,valid,effects,unwindRows,
       { arch := arch.down, kind := kind.down, platforms := platforms.down, loader := loader.down, install := install.down
         entry := entry.down, dependencies := dependencies.down, runpaths := runpaths.down, sections := sections.down
-        honest := honest.down, live := live.down, placed := placed.down, apart := apart.down, inside := inside.down
+        segments := segments.down, last := last.down, flags := flags.down, uuid := uuid.down, honest := honest.down
+        live := live.down, placed := placed.down, apart := apart.down, inside := inside.down
         copied := copied.down, pointers := pointers.down, stored := stored.down, separate := separate.down
         stubs := stubs.down, symbols := symbols.down, exports := exports.down, strong := strong.down
         unwind := unwind.down, starts := starts.down }⟩
