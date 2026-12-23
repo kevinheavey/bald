@@ -1,6 +1,8 @@
 use std::mem::ManuallyDrop;
 
 #[cfg(unix)]
+pub mod room;
+#[cfg(unix)]
 pub mod unix;
 
 /// Owns a value whose destructor must not run before process exit: tearing

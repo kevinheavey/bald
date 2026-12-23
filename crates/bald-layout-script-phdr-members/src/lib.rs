@@ -456,6 +456,26 @@ pub fn move_empty_loads_off_shared_pages(headers: &mut [bald_elf_abi::Phdr], pag
     }
 }
 
+/// Which empty LOADs keep an image from loading: the kernel and glibc take the
+/// first LOAD for the start of the image, and glibc wants ascending addresses.
+/// An image whose other LOADs do not ascend is for no such loader.
+#[cold]
+pub fn trips_loaders(headers: &[bald_elf_abi::Phdr]) -> Vec<bool> {
+    let filled = |header: &&bald_elf_abi::Phdr| header.p_type == PT_LOAD && header.p_memsz != 0;
+    let ascending = headers.iter().filter(filled).is_sorted_by_key(|header| header.p_vaddr);
+    let trips = |(index, header): (usize, &bald_elf_abi::Phdr)| {
+        let (before, after) = headers.split_at(index);
+        ascending
+            && header.p_type == PT_LOAD
+            && header.p_memsz == 0
+            && after.iter().find(filled).is_some_and(|next| {
+                before.iter().rfind(filled).is_none_or(|last| last.p_vaddr > header.p_vaddr)
+                    || next.p_vaddr < header.p_vaddr
+            })
+    };
+    headers.iter().enumerate().map(trips).collect()
+}
+
 /// A placed NOBITS section has no file range to retag as a note.
 struct FileBacked<'a>(&'a mut u32);
 impl<'a> FileBacked<'a> {

@@ -81,6 +81,7 @@ mod overlay_member_load_addresses;
 mod overlay_memory_orphans;
 mod pic_narrow_script_constants;
 mod plt_sec_and_fde_sweep;
+mod ppc64_toc_expression;
 mod real_project_scripts;
 mod relro_and_discard_errors;
 mod reserved_linker_symbols;

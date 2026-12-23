@@ -107,7 +107,18 @@ fn assert_same_outputs(inputs: &Inputs, tag: &str, expected: &[Option<Vec<u8>>])
             assert!(!working, "{name} left in {}", dir.display());
         }
     }
-    let status = Command::new(inputs.dir.join(tag).join("gc")).status().unwrap();
+    // A child another test thread forked during the link can still hold the
+    // program open for writing, until its own exec.
+    let mut program = Command::new(inputs.dir.join(tag).join("gc"));
+    let mut status = program.status();
+    for _ in 0..100 {
+        if !status.as_ref().is_err_and(|error| error.kind() == std::io::ErrorKind::ExecutableFileBusy) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        status = program.status();
+    }
+    let status = status.unwrap();
     assert_eq!(status.code(), Some(7));
 }
 

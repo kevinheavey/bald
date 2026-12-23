@@ -5,6 +5,7 @@ mod cache_path_names_a_foreign_file;
 mod closed_stderr_reports;
 mod dangling_symlink_output;
 mod embedded_library_api;
+mod full_file_system;
 mod in_process_links;
 mod native_cached_and_reproduced_links;
 mod native_filename_bytes;

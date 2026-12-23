@@ -546,6 +546,9 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   page of an address inside one, over the neighbour's contents.
   One whose sections were all dropped gets the first page boundary after the
   LOADs before it, since glibc refuses a library whose last LOAD ends at zero.
+  When a LOAD holds the headers, an empty one declared before every other, or
+  whose address is past the next one's, is dropped as in ld.lld: loaders take
+  the first LOAD for the start of the image and want ascending addresses.
 - In LLD mode an empty `.bss` at the end of a read-only `PHDRS` LOAD does not
   extend its memory past its file bytes, which loaders refuse. ld.lld drops
   the section when `--gc-sections` leaves it no input, or makes the segment
@@ -562,6 +565,7 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   the overlay has an `AT`. When any later section, even an empty one, sits
   above the member, GNU ld loads it at its run address instead, on top of the
   first member, and then refuses the overlap.
+  One with an empty first member takes no `AT>` from the section before it.
 - Under a `-z now` script's `.got` the GOT's own slots precede `.got.plt` (ld
   puts `.got.plt` first).
 - Without a script, strings are not tail-merged, in both modes.
@@ -1965,6 +1969,8 @@ ELFv2 (`-m elf64lppc`). A little-endian ELFv1 object is refused.
   after a 256-aligned `.got` and inside `PT_GNU_RELRO`, also under an
   `INSERT` script, where GNU ld's default `.got : ALIGN(256) { *(.got .toc) }`
   still applies (GNU ld merges the two). `.TOC.` is `.got` + 0x8000.
+  A script expression reads it too, except in GNU mode when a `.toc` output
+  section could start the TOC.
 - **One TOC.** `-mcmodel=small` objects whose TOC entries exceed 64 KiB in
   total are refused (`.toc` out of range), big-endian too. GNU ld splits them
   into several TOCs with stubs that switch r2.
