@@ -946,7 +946,7 @@ pub fn run<'link: 'options, 'options>(
                 library_rescan: library_rescan.map(|at| at + held),
                 rescan_original: claimed_member && !options.symbols.extraction.ld_lld,
                 references: lto_references.into_iter().map(|name| String::from_utf8_lossy(name).into_owned()).collect(),
-                undefined: wrapping::undefined(lto_undefined, options.symbols.wrap, options.symbols.extraction.ld_lld),
+                undefined: wrapping::undefined(lto_undefined, options.symbols.wrap),
                 version_definitions,
             })),
         },

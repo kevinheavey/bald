@@ -47,10 +47,11 @@ pub fn optimizer_names(raw: &[RawInput<'_>], configured: &[String], wrapped: &[S
         .collect()
 }
 
-/// Final surviving-IR diagnostic names use the same renames as LLD's native
-/// references. Keep the original provenance unchanged until codegen finishes.
-pub fn undefined(names: Vec<&[u8]>, wrap: &[String], lld: bool) -> Vec<Name> {
-    if !lld || wrap.is_empty() {
+/// Final surviving-IR diagnostic names use the same renames as native
+/// references: a call to a wrapped `foo` needs `__wrap_foo`, not `foo`.
+/// Keep the original provenance unchanged until codegen finishes.
+pub fn undefined(names: Vec<&[u8]>, wrap: &[String]) -> Vec<Name> {
+    if wrap.is_empty() {
         return names.into_iter().map(Into::into).collect();
     }
     let mut renamed = FxHashMap::default();

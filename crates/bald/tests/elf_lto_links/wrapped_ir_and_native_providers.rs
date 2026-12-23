@@ -53,3 +53,26 @@ fn wrapped_ir_calls_reach_the_wrapper_from_ir_and_native_providers() {
         }
     }
 }
+
+/// A wrapper may test a weak `__real_foo`, and nothing may define `foo`.
+/// GNU ld binds the IR's strong call of `foo` to `__wrap_foo` and leaves the
+/// weak reference zero; Bald reported `foo` undefined. (LLD does too.)
+#[test]
+fn gnu_wrapped_ir_call_does_not_need_the_undefined_original() {
+    let Some(t) = AsmLinks::ready(&["clang"], true) else { return };
+    let Some(plugin) = clang_llvmgold_path() else {
+        eprintln!("skipping: clang has no LLVMgold.so");
+        return;
+    };
+    let source = "__attribute__((weak)) int __real_foo(void);\n\
+                  int __wrap_foo(void){return __real_foo ? __real_foo() : 7;}\n\
+                  int foo(void); __attribute__((used)) int callfoo(void){return foo();}\n\
+                  __asm__(\".text\\n.globl _start\\n_start: call callfoo\\nmov %eax,%edi\\nmov $60,%eax\\nsyscall\\n\");\n";
+    let input = t.compile("clang", "wrap.c", &["-O0", "-fno-pic", "-fno-pie", "-flto=full"], source);
+    let [[reference, candidate], _] = t.pairs();
+    let plugin = ["-plugin", plugin.to_str().unwrap(), "-plugin-opt=O0"];
+    for (linker, flags) in [(&reference, &plugin[..]), (&candidate, &[])] {
+        t.link_to_ok(linker, "image", &[flags, &["--wrap=foo", &input]].concat(), false);
+        assert_eq!(t.exit_code("image"), Some(7));
+    }
+}
