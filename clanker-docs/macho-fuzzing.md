@@ -52,3 +52,40 @@ effects can hide a bug in Bald:
 - Runtime tables are checked only in images up to 4 MiB, since the checker
   hashes 700 KiB a second.
 
+- Programs that throw are not compared if they link a `-r` object that cannot be
+  split at its symbols. `ld64.lld` then gives every function the first
+  exception table.
+
+## What was run
+
+On Linux with four cores, in December 2026, against LLD 23:
+
+| Run | Amount | Time |
+| --- | --- | --- |
+| Options fuzzer while it was written | 5,400 seeds | 1 hour |
+| Options fuzzer, new seeds after the fixes | 34,500 seeds, of which the last 11,857 differed nowhere | 2 hours |
+| Runtime difftest with the checkers, in C, C++ and with exceptions | 180 programs, about 20 links each | 10 minutes |
+| `fuzz-symbolized-macho`, compared with LLD | 1,451 cases of 9 links | 25 minutes |
+| The same, with the checkers | 3,582 images | 10 minutes |
+| All Mach-O link tests with the checkers | 6,300 images | 25 minutes |
+
+They found these bugs in Bald, all while the fuzzer was being written. Each has a test.
+
+- With `--icf`, each folded function kept its own frame in `__eh_frame`, so
+  several covered the same code. [Links of real programs](macho-apps.md) found
+  this too.
+- `__mh_execute_header` became an absolute symbol in an image without
+  `__TEXT,__text`.
+- `-dead_strip` kept unused functions of a dylib that the compiler lets the
+  linker hide (`.weak_def_can_be_hidden`).
+
+The checkers refused four kinds of good image, and now accept them: programs
+at a fixed address, static programs with pointers but no table of indirect
+symbols, a function without instructions at the end of a section, and a re-exported
+thread-local.
+
+The checkers still refuse some test links on purpose. Those define their own
+`_tlv_bootstrap`, use data as a personality routine, map the first page, or
+hold thread-local or unwind records that no compiler writes.
+
+`verification/macho_link_fuzz.py` runs 80 fixed seeds in CI.
