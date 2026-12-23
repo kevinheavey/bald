@@ -1,11 +1,13 @@
 module
 public meta import Lean
+meta import all Lean.Meta.Match.Match
+meta import all Lean.Meta.Constructions.SparseCasesOn
 
 /-!
 Check several Lean files in one process, each as if it imported the ones before it.
 Importing Aeneas takes about a second, which this spends once.
 
-`#check_files "A" "B?" "C~" unused "C:theorem"` checks `A.lean`, `B.lean` and
+`#check_files "A" "B?" "C~" #unused "C:theorem"` checks `A.lean`, `B.lean` and
 `C.lean`. Each has its own options, namespaces and local attributes, but not
 its own private names. `A!` is instead an imported module. `?` keeps the declarations of a file from the ones after
 it, and `~` lets a file have warnings. Checking stops at the first file with
@@ -13,7 +15,7 @@ an error, with the message `stopped at NAME`.
 
 Without an error, it then prints a line `unused C:theorem FILE FIRST LAST` for every
 theorem of these files that the named one uses neither directly nor through
-another one, with the lines of its declaration. With `unused`, a file may also
+another one, with the lines of its declaration. With `#unused`, a file may also
 use only declarations of the files that it imports.
 -/
 
@@ -49,7 +51,14 @@ def unusedBy (env : Environment) (home : NameMap Name) (own : Array (Name × Nam
   return unused.filter fun (file, first, last) =>
     !needed.any fun (m, a, b) => m == file && a ≤ last && first ≤ b
 
-syntax (name := checkFiles) "#check_files " str+ (" unused " str*)? : command
+/-- Forget what Lean reuses inside a file and builds again in the next one. A proof can
+depend on whether the `match` of its statement is the one of the code. -/
+def forget (env : Environment) : Environment :=
+  let env := Meta.Match.matcherExt.setState env {}
+  let env := Meta.sparseCasesOnCacheExt.setState (log := .unlogged) env {}
+  Meta.auxLemmasExt.setState env {}
+
+syntax (name := checkFiles) "#check_files " str+ (" #unused " str*)? : command
 
 @[command_elab checkFiles]
 def elabCheckFiles : CommandElab := fun stx => do
@@ -80,7 +89,7 @@ def elabCheckFiles : CommandElab := fun stx => do
       IO.print (← message.toString)
     if done.messages.hasErrors then throwError "stopped at {name}"
     if arg.endsWith "?" then continue
-    env := extensions.foldl (fun env ext => ext.popScope env) done.env
+    env := forget <| extensions.foldl (fun env ext => ext.popScope env) done.env
     unless report do continue
     visible := visible.insert name.toName <| (headerToImports header).foldl (init := {name.toName}) fun all i =>
       (visible.find? i.module).getD {} |>.foldl (·.insert ·) all
