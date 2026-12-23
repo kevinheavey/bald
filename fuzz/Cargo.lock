@@ -2212,7 +2212,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-notes"
-version = "6.0.0"
+version = "6.1.0"
 dependencies = [
  "bald-args-diagnostics",
  "bald-binary-read",
@@ -2597,7 +2597,6 @@ dependencies = [
  "bald-rustc-unit-name",
  "bald-x86-features",
  "bytemuck",
- "crossbeam-utils",
  "fearless_simd",
  "getrandom",
  "libc",
@@ -3987,6 +3986,7 @@ version = "4.1.0"
 dependencies = [
  "bald-execution",
  "bald-input-name",
+ "bald-output-lease",
  "bald-output-rename",
  "bald-output-reservation",
  "bald-par",
@@ -7094,7 +7094,7 @@ dependencies = [
 
 [[package]]
 name = "bald-x86-features"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-par",
  "cc",
