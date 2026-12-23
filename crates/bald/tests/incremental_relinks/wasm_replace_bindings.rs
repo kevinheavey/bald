@@ -536,3 +536,94 @@ fn members_with_embedded_bitcode_are_re_placed() {
     assert!(edit(&others, &archive, &args, &calls("m() + 2 * f()"), &calls("f() + 3 * m()")));
     assert!(edit(&others, &archive, &args, &calls("m() + f()"), &calls("m() + f() + N()")));
 }
+
+/// A member the edit no longer requests takes the features and producers
+/// only it has away from the module's sections, even after an edit took
+/// them from a unit.
+#[test]
+fn a_member_takes_its_features_and_producers_away() {
+    if !tools() || Command::new("llvm-objcopy").arg("--version").output().is_err() {
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let features = [("", "plain"), ("__attribute__((target(\"simd128\"))) ", "simd")];
+    let calls = [("int N(void); ", "N()", "calls"), ("", "5", "alone")];
+    for (target, features) in features {
+        compile(dir, &format!("m-{features}"), &format!("{target}int N(void) {{ return 5; }}"));
+        for (declares, value, calls) in calls {
+            let stem = format!("{calls}-{features}");
+            compile(dir, &stem, &format!("{declares}{target}{VAL} {{ return {value}; }}"));
+            let mut strip = Command::new("llvm-objcopy");
+            strip.current_dir(dir).args([
+                "--remove-section=producers",
+                &format!("{stem}.o"),
+                &format!("{stem}-none.o"),
+            ]);
+            assert!(strip.status().unwrap().success());
+        }
+    }
+    let archive = |member: &str| {
+        std::fs::copy(dir.join(format!("{member}.o")), dir.join("m.o")).unwrap();
+        let _ = std::fs::remove_file(dir.join("lib.a"));
+        assert!(Command::new("llvm-ar").current_dir(dir).args(["rcs", "lib.a", "m.o"]).status().unwrap().success());
+    };
+    std::fs::create_dir(dir.join("scratch")).unwrap();
+    // Each: the member, the unit of each link, and whether the last link's
+    // edit can be re-placed.
+    for (member, units, placed) in [
+        ("m-simd", &["calls-plain", "alone-plain"][..], false),
+        ("m-simd", &["calls-simd", "calls-plain", "alone-plain"], false),
+        ("m-simd", &["calls-simd", "alone-simd"], true),
+        ("m-plain", &["calls-plain-none", "alone-plain-none"], false),
+        ("m-plain", &["calls-plain", "calls-plain-none", "alone-plain-none"], false),
+        ("m-plain", &["calls-plain", "alone-plain"], true),
+    ] {
+        archive(member);
+        let _ = std::fs::remove_file(dir.join("out.wasm"));
+        let mut log = String::new();
+        for unit in units {
+            std::fs::copy(dir.join(format!("{unit}.o")), dir.join("a.rcgu.o")).unwrap();
+            let args = ["--no-entry", "a.rcgu.o", "lib.a"];
+            let relink = link(dir, "out.wasm", &args);
+            log = String::from_utf8_lossy(&relink.stderr).into_owned();
+            assert!(relink.status.success() && link(dir, "scratch/out.wasm", &args).status.success(), "{log}");
+            for section in ["target_features", "producers"] {
+                let has = |path: &str| custom_section(&std::fs::read(dir.join(path)).unwrap(), section);
+                assert_eq!(has("out.wasm"), has("scratch/out.wasm"), "{member} {units:?} {unit} {section}: {log}");
+            }
+        }
+        assert_eq!(log.contains("replace-link"), placed, "{member} {units:?}: {log}");
+    }
+}
+
+/// The contents of the custom section `name`.
+fn custom_section(module: &[u8], name: &str) -> Option<Vec<u8>> {
+    let leb = |at: &mut usize| {
+        let (mut value, mut shift) = (0, 0);
+        loop {
+            let byte = module[*at];
+            *at += 1;
+            value |= usize::from(byte & 127) << shift;
+            shift += 7;
+            if byte < 128 {
+                return value;
+            }
+        }
+    };
+    let mut at = 8;
+    while at < module.len() {
+        let id = module[at];
+        at += 1;
+        let size = leb(&mut at);
+        let end = at + size;
+        if id == 0 {
+            let len = leb(&mut at);
+            if &module[at..at + len] == name.as_bytes() {
+                return Some(module[at + len..end].to_vec());
+            }
+        }
+        at = end;
+    }
+    None
+}
