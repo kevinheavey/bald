@@ -597,3 +597,38 @@ fn optional_data_references_follow_an_auto_import() {
         }
     }
 }
+
+/// GNU ld leaves an i386 import library's trampoline out of the image when
+/// only its slot is used, but still reports another definition of its name.
+#[test]
+fn unused_i386_import_trampolines_conflict_with_definitions() {
+    let Some(mingw) = Mingw::find("i686-w64-mingw32") else {
+        eprintln!("skipping: i686 MinGW gcc/binutils not installed");
+        return;
+    };
+    let t = P::new();
+    let library = t.path("libadd.dll.a");
+    let out_implib = format!("-Wl,--out-implib,{}", library.display());
+    mingw.dll(&t, "add", "__declspec(dllexport) int add(int a) { return a + 1; }", &[&out_implib]);
+    let main = "__declspec(dllimport) int add(int); int other(void);\nint main(void) { return add(1) + other(); }";
+    let main = mingw.cc(&t, "main", main);
+    let clash = mingw.cc(&t, "clash", "int add(int a) { return a + 33; } int other(void) { return 40; }");
+    let weak =
+        mingw.cc(&t, "weak", "__attribute__((weak)) int add(int a) { return a; } int other(void) { return 40; }");
+    for options in [&[][..], &["--gc-sections"][..]] {
+        let args = |object: &'_ Path| -> Vec<std::ffi::OsString> {
+            let inputs = [main.as_os_str(), object.as_os_str(), library.as_os_str()].map(Into::into);
+            options.iter().map(Into::into).chain(inputs).collect()
+        };
+        let clashing = args(&clash);
+        let clashing: Vec<_> = clashing.iter().map(AsRef::as_ref).collect();
+        for (linker, message) in [("i686-w64-mingw32-ld", "multiple definition"), (BALD, "duplicate symbol `_add`")] {
+            let out = mingw.link(linker, &t.path("clash.exe"), &clashing).output().unwrap();
+            assert!(!out.status.success() && stderr(&out).contains(message), "{linker} {options:?}: {}", stderr(&out));
+        }
+        let kept = args(&weak);
+        let kept: Vec<_> = kept.iter().map(AsRef::as_ref).collect();
+        let (image, _, _) = mingw.link_both(&t, &kept);
+        assert_exit(&image, 42);
+    }
+}
