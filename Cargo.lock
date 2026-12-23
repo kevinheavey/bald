@@ -5664,6 +5664,7 @@ version = "5.0.0"
 dependencies = [
  "bald-args-elf",
  "bald-dynamic",
+ "bald-elf-abi",
  "bald-elf-types",
  "bald-gc-edges",
  "bald-gc-pre",

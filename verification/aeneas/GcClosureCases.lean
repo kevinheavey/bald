@@ -201,4 +201,37 @@ def FrameRecords : Option (List Nat) :=
   | .ok out => some out
   | _ => none
 
+/-- Symbols 1 and 67, of which 67 is global 40, the marker of name 7. Its bit is the first of the second word. -/
+def MarkedRows : Option (List Nat) :=
+  match (bald_gc_pre.markers.marked_ranks ⟨.from [(40#u32,7#u32)] (by simp; scalar_tac),1099511627776#u64⟩
+      (.from [2#u64,8#u64] (by simp; scalar_tac)) (.from [5#u32,6#u32] (by simp; scalar_tac)) 64#usize
+      (.from [9#u32,9#u32,9#u32,40#u32] (by simp; scalar_tac)) 0#usize 2#usize).match with
+  | .ok out => some (out.val.flatMap fun r => [r.1.val,r.2.val])
+  | _ => none
+
+/-- The same, for the rank at the start of the second word. -/
+def MarkedRows.word := MarkedRows
+
+/-- Section 0 refers to section 6 and section 1 to dense index 6, which stands for the marker of name 7. -/
+def MarkerSections : Option (List Nat) :=
+  match (bald_gc_pre.markers.referring_sections (.from [(6#u32 : Std.U32),2147483654#u32] (by simp; scalar_tac))
+      (.from [0#u32,1#u32,2#u32] (by simp; scalar_tac)) (.from [(0#usize,6#u32,7#u32)] (by simp; scalar_tac)) 0#usize 2#usize).match with
+  | .ok out => some (out.val.flatMap fun r => [r.1.val,r.2.val])
+  | _ => none
+
+/-- What a terminator at 0 notes: the edge of symbol 1 at 3, but not that of symbol 3 at 4. The pin comes last. -/
+def TerminatorEdges : Option (List Nat) :=
+  let pins : bald_gc_section_scan.Sink (List Nat) := {list with pin := fun s w => ok (s ++ [w.val])}
+  match (bald_gc_section_scan.terminator_edges plain pins file 5#usize 0#usize
+      (.from [⟨3#u64,4294967297#u64,0#i64⟩,⟨4#u64,12884901889#u64,0#i64⟩] (by simp; scalar_tac)) 0#usize []).match with
+  | .ok out => some out
+  | _ => none
+
+/-- Symbol 1 is in section 3, which is loaded but not a merge section. -/
+def MergeEdges : Option (List Nat) :=
+  match (bald_gc_section_scan.merge_edges plain list {file with sec_class := .from [0#u8,0#u8,0#u8,1#u8] (by simp; scalar_tac)}
+      (.from [⟨3#u64,4294967297#u64,0#i64⟩] (by simp; scalar_tac)) []).match with
+  | .ok out => some out.2
+  | _ => none
+
 end GcClosureCases

@@ -262,6 +262,7 @@ fn symbol_ids(words: &[u32]) -> &[SymbolId] {
 }
 
 mod directory;
+pub mod markers;
 use directory::{EdgeWriter, OffsetWriter};
 
 /// Prove every deferred allocated table of an object, for readers that do

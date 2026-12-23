@@ -38,7 +38,7 @@ theorem new_exact (words : Slice Std.U64) : ∃ c, targets.Referenced.new words 
     · simp [targets.Referenced.new,core.slice.Slice.first,w,core.option.Option.copied,lift]
     · simp [rest,w,rows]
 
-private theorem lowest (b d : BitVec 64) (positive : 1 ≤ b.toNat) (is : d.toNat = b.toNat - 1) : b &&& d = Wasm.Marks.clear b := by
+theorem lowest (b d : BitVec 64) (positive : 1 ≤ b.toNat) (is : d.toNat = b.toNat - 1) : b &&& d = Wasm.Marks.clear b := by
   have less : d = b - 1 := by
     apply BitVec.eq_of_toNat_eq
     have wide := b.isLt
