@@ -7,7 +7,8 @@ use bald_script_symbol_types::snapshots::{LoadAnchor, LoadTracking, Overlay};
 #[derive(Default)]
 pub struct RegionChecks {
     exhausted: Vec<bool>,
-    failures: Vec<String>,
+    /// Each with its region, for the check of the final layout.
+    failures: Vec<(usize, String)>,
 }
 impl RegionChecks {
     /// Match GNU's first failing section per region, then report final totals.
@@ -21,11 +22,8 @@ impl RegionChecks {
         }
         if !self.exhausted[index] {
             self.exhausted[index] = true;
-            self.failures.push(format!(
-                "section `{}' will not fit in region `{}'",
-                String::from_utf8_lossy(section),
-                region.name
-            ));
+            let section = String::from_utf8_lossy(section);
+            self.failures.push((index, format!("section `{section}' will not fit in region `{}'", region.name)));
         }
     }
     pub fn place(
@@ -39,11 +37,9 @@ impl RegionChecks {
         // A start below the region may be provisional (an address that
         // reads a later symbol): report it with the final pass's failures.
         if !lld && address < region.origin {
-            self.failures.push(format!(
-                "address {address:#x} of section `{}' is not within region `{}'",
-                String::from_utf8_lossy(section),
-                region.name
-            ));
+            let section = String::from_utf8_lossy(section);
+            let message = format!("address {address:#x} of section `{section}' is not within region `{}'", region.name);
+            self.failures.push((index, message));
         }
         if advances {
             // The region continues after this section, wherever it was put,
@@ -64,34 +60,18 @@ impl RegionChecks {
         self.check(region, index, section);
         Ok(())
     }
-    pub fn finish(mut self, regions: &[Region], defer: bool) -> Result<()> {
-        if defer {
-            return Ok(());
-        }
-        if self.failures.is_empty() {
-            return Ok(());
-        }
-        for region in regions {
-            let end = u128::from(region.origin) + u128::from(region.length);
-            if u128::from(region.cursor) > end {
-                self.failures.push(format!(
-                    "region `{}' overflowed by {} bytes",
-                    region.name,
-                    u128::from(region.cursor) - end
-                ));
-            }
-        }
-        Err(bald_error::invalid_invocation(format!("linker script: {}", self.failures.join("\n"))))
-    }
 }
-/// RISC-V and LoongArch relaxation can shrink a provisional MEMORY overflow.
-/// Reject exhaustion only after the final layout has applied its deletions.
+/// Refuse a section outside its MEMORY region, or a region with more than it
+/// holds. RISC-V and LoongArch relaxation can shrink a provisional overflow:
+/// they are checked only after the final layout has applied its deletions.
 pub fn check_spent(regions: &[bald_layout_script_types::MemoryRegionUsage]) -> Result<()> {
-    let failures: Vec<_> = regions
-        .iter()
-        .filter(|r| r.used > r.length)
-        .map(|r| format!("region `{}` overflowed by {} bytes", r.name, r.used - r.length))
-        .collect();
+    let misplaced = regions.iter().flat_map(|region| region.misplaced.iter().cloned());
+    // Usage wraps where the last section is below its region, which is told.
+    let below = |r: &bald_layout_script_types::MemoryRegionUsage| r.origin.checked_add(r.used).is_none();
+    let overflows = (regions.iter())
+        .filter(|r| r.used > r.length && (r.misplaced.is_empty() || !below(r)))
+        .map(|r| format!("region `{}' overflowed by {} bytes", r.name, r.used - r.length));
+    let failures: Vec<_> = misplaced.chain(overflows).collect();
     if !failures.is_empty() {
         return Err(bald_error::invalid_invocation(format!("linker script: {}", failures.join("\n"))));
     }
@@ -99,15 +79,23 @@ pub fn check_spent(regions: &[bald_layout_script_types::MemoryRegionUsage]) -> R
 }
 
 impl RegionChecks {
-    /// GNU noinhibit-exec preserves an overflowing image for inspection.
-    pub fn finish_in(self, regions: &[Region], defer: bool, script: &bald_script_sections::Sections) -> Result<()> {
-        match self.finish(regions, defer) {
-            Err(error) if script.noinhibit_exec && !script.lld => {
-                script.lazy_warnings.push_once(error.to_string());
-                Ok(())
+    /// What the regions hold, with the failures if a later layout may mend
+    /// them. GNU noinhibit-exec preserves a failing image for inspection.
+    pub fn finish(
+        self,
+        regions: &[Region],
+        defer: bool,
+        script: &bald_script_sections::Sections,
+    ) -> Result<Vec<bald_layout_script_types::MemoryRegionUsage>> {
+        let failed = !self.failures.is_empty();
+        let usage = spent(regions, self.failures);
+        if failed && !defer {
+            match check_spent(&usage) {
+                Err(error) if script.noinhibit_exec && !script.lld => script.lazy_warnings.push_once(error.to_string()),
+                result => result?,
             }
-            result => result,
         }
+        Ok(usage)
     }
     pub fn assigned(
         &mut self,
@@ -261,17 +249,19 @@ fn orphan_region(
 }
 
 /// Copy final MEMORY cursor usage without changing placement or diagnostics.
-pub fn spent(regions: &[Region]) -> Vec<bald_layout_script_types::MemoryRegionUsage> {
-    regions
-        .iter()
+fn spent(regions: &[Region], failures: Vec<(usize, String)>) -> Vec<bald_layout_script_types::MemoryRegionUsage> {
+    let mut usage: Vec<_> = (regions.iter())
         .map(|region| bald_layout_script_types::MemoryRegionUsage {
             name: region.name.clone(),
             origin: region.origin,
             length: region.length,
             // GNU ld wraps too when an explicit address is below the region.
             used: region.cursor.wrapping_sub(region.origin),
+            misplaced: Vec::new(),
         })
-        .collect()
+        .collect();
+    failures.into_iter().for_each(|(region, failure)| usage[region].misplaced.push(failure));
+    usage
 }
 
 /// Nonempty allocated outputs other than TLS zero-fill need a MEMORY region.
@@ -860,7 +850,7 @@ pub fn load_history(
             || loads.previous == Some((vma, lma)) && (lma.is_none() || loads.previous_permissions == Some(permissions))
     })
 }
-/// LLD spends the load region independently of an inherited LMA offset.
+/// LLD spends the load region apart from an inherited LMA offset, but at least to the section's own end.
 fn load_cursor(
     section: &bald_layout_merge_types::OutputSection,
     output: Option<&bald_script_sections::OutputSection>,
@@ -871,7 +861,7 @@ fn load_cursor(
 ) -> u64 {
     let start = if lld && !shared {
         let padding = if output.is_some_and(|o| o.addr.is_some()) { 0 } else { padding };
-        bald_arithmetic::align_up_pow2(region.cursor.saturating_add(padding), section.align.max(1))
+        bald_arithmetic::align_up_pow2(region.cursor.saturating_add(padding), section.align.max(1)).max(lma.get())
     } else {
         lma.get()
     };

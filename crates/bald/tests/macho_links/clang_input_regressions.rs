@@ -608,6 +608,36 @@ fn haswell_objects_are_refused_in_plain_x86_64_images() {
     assert_success(&output, "x86_64h");
 }
 
+/// Nor does arm64 code mix with arm64e's, which signs the pointers it calls
+/// through, or armv7s and armv7k code go into a plain armv7 image.
+#[test]
+fn objects_of_another_arm_sub_type_are_refused() {
+    let Some(t) = Md::with_tools() else { return };
+    let object = |arch: &str| {
+        let name = arch.replace('.', "_");
+        assemble(&t, arch, &format!("{name}.s"), &format!(".globl _{name}\n_{name}: nop\n"))
+    };
+    for (output, input, accepted) in [
+        (Some("arm64e"), "arm64", false),
+        (Some("arm64"), "arm64e", false),
+        (None, "arm64", false),
+        (Some("armv7"), "armv7s", false),
+        (Some("armv7"), "armv7k", false),
+        (Some("armv7s"), "armv7", true),
+    ] {
+        let own = object(output.unwrap_or("arm64e"));
+        let mut command = uncached(bald_executable());
+        if let Some(arch) = output {
+            command.args(["-arch", arch]);
+        }
+        command.args(["-platform_version", "macos", "11.0", "11.0", "-dylib", "-o"]).arg(t.path("mixed"));
+        let result = command.args([own, object(input)]).output().unwrap();
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert_eq!(result.status.success(), accepted, "{input} into {output:?}: {stderr}");
+        assert!(accepted || stderr.contains("sub-type"), "{input} into {output:?}: {stderr}");
+    }
+}
+
 /// A losing weak copy's atom may hold more than the copy: the rest of a
 /// section without subsections, or code after an `l` label. Folding that
 /// atom onto the winning copy sent a reference to the extra code to the

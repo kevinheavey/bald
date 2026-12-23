@@ -16,8 +16,10 @@ import tempfile
 from reference_lld import reference_lld_dir
 
 ROOT = Path(__file__).resolve().parent.parent
-MACHINES = ("aarch64", "riscv64", "loongarch64", "ppc64le")
+MACHINES = ("aarch64", "riscv64", "loongarch64", "ppc64le", "i386", "x32", "arm", "s390x", "m68k", "sh4", "ppc32", "sparc64")
 TESTS = ("system_link_arch.py", "system_link_arch_languages.py")
+# This one compares files of other linkers for i386 and ARM.
+COMPARISON = "system_link_compare_plain.py"
 
 
 def main():
@@ -28,15 +30,20 @@ def main():
     with tempfile.TemporaryDirectory() as out:
         env = {**os.environ, "LEAN_PATH": out}
         subprocess.run([sys.executable, ROOT/"scripts/compile-lean.py", "--deps", "--opt=1", "--exe", "LinkReferenceLinker",
-                        "LinkReferenceCommandProofs", "SystemLinkMachineProofs"], cwd=ROOT/"verification", env=env, check=True)
+                        "--exe", "LinkReferenceCompare", "LinkReferenceCommandProofs", "SystemLinkMachineProofs"],
+                       cwd=ROOT/"verification", env=env, check=True)
         subprocess.run(["cargo", "build", "--quiet", "--locked", "-p", "bald-elf", "--no-default-features"],
                        cwd=ROOT, check=True)
         bald = Path(os.environ.get("CARGO_TARGET_DIR", ROOT/"target"), "debug/bald-elf")
-        for test in TESTS:
+        arches = args.arch or MACHINES
+        runs = [(test, [f"--arch={a}" for a in arches]) for test in TESTS]
+        if {"i386", "arm"} <= set(arches):
+            runs.append((COMPARISON, []))
+        for test, more in runs:
             subprocess.run([sys.executable, ROOT/"verification"/test, Path(out, "LinkReferenceLinker"), "--bald", bald,
                             # Lean's own Clang can come first in PATH, without these targets.
-                            "--clang", os.environ.get("CLANG", "clang"), "--lld", reference_lld_dir()/"ld.lld",
-                            *(f"--arch={a}" for a in args.arch or MACHINES)], cwd=ROOT, check=True)
+                            "--clang", os.environ.get("CLANG", "clang"), "--lld", reference_lld_dir()/"ld.lld", *more],
+                           cwd=ROOT, check=True)
 
 
 if __name__ == "__main__":

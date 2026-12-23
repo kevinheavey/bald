@@ -33,6 +33,8 @@ pub struct IncrementalSource<'link> {
     pub optional_dylibs: Vec<u32>,
     /// The install names of the dylibs dropped as unused.
     pub left_out_dylibs: Vec<String>,
+    /// What a dropped dylib exported and no kept one does.
+    pub left_out_exports: FxHashSet<bald_macho_names::NameId>,
     pub has_weak_dylib_exports: bool,
     pub has_weak_rust_dylib_exports: bool,
     pub names: bald_macho_names::NameTable<'link>,

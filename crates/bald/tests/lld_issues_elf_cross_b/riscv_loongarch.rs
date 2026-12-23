@@ -1,6 +1,6 @@
 //! RISC-V and LoongArch issues: e_flags, relaxation and emitted relocations.
 
-use crate::support::{Case, disassemble, section, stderr, symbol_value, view};
+use crate::support::{Case, disassemble, section, section_bytes, stderr, symbol_value, view};
 
 /// LLD #143023: RISC-V float ABIs are checked for relocatable inputs only.
 /// GNU ld also rejects a soft-float shared library linked into a
@@ -199,7 +199,7 @@ fn loongarch_except_table_label_differences_into_a_losing_comdat_copy() {
     let Some(winner) = c.mc("loongarch64", "a.s", &format!("{start}{comdat}"), &[]) else { return };
     let Some(loser) = c.mc("loongarch64", "b.s", &format!("{comdat}{table}"), &[]) else { return };
     let out = c.link_ok("out", &[], &[&winner, &loser]);
-    assert_eq!(crate::support::section_bytes(&out, ".gcc_except_table"), [0]);
+    assert_eq!(section_bytes(&out, ".gcc_except_table"), [0]);
     let data = ".section .data.ref,\"aw\",@progbits\n.Ly:\n  .byte 0\n\
                 .reloc .Ly, R_LARCH_ADD_ULEB128, .Le\n.reloc .Ly, R_LARCH_SUB_ULEB128, .Lb\n";
     let Some(reader) = c.mc("loongarch64", "c.s", &format!("{comdat}{data}"), &[]) else { return };
@@ -222,4 +222,97 @@ fn loongarch_relaxation_temporaries_stay_out_of_the_symbol_table() {
     let symbols = view("llvm-readelf", &["-sW"], &out);
     assert!(!symbols.contains(".Lkept"), "{symbols}");
     assert!(symbols.contains(" named"), "{symbols}");
+}
+
+/// Relaxation lays out twice; the order is written once.
+#[test]
+fn a_relaxed_link_prints_its_symbol_order() {
+    let Some(c) = Case::new(&["llvm-mc"]) else { return };
+    let source = ".globl _start\n_start: call f\n.section .text.f,\"ax\"\nf: ret\n.section .text.g,\"ax\"\ng: ret\n\
+                  .cg_profile f, g, 10\n";
+    let Some(object) = c.mc("riscv64", "a.s", source, &["-mattr=+relax"]) else { return };
+    for sort in ["--call-graph-profile-sort=hfsort", "--bp-compression-sort=function"] {
+        let order = c.path(sort);
+        c.link_ok("out", &[sort, &format!("--print-symbol-order={}", order.display())], &[&object]);
+        assert!(order.exists(), "{sort}");
+        if sort.contains("hfsort") {
+            let order = std::fs::read_to_string(order).unwrap();
+            assert_eq!(order.lines().filter(|name| !name.starts_with('$')).collect::<Vec<_>>(), ["f", "g"]);
+        }
+    }
+}
+
+/// The symbol of a PCREL_LO12 is the label of its AUIPC: `-x` keeps those
+/// that emitted relocations name, as GNU ld and LLD do.
+#[test]
+fn emitted_low_parts_name_their_labels_under_discard_all() {
+    let Some(c) = Case::new(&["llvm-mc", "llvm-readelf"]) else { return };
+    let source = ".globl _start\n_start: nop\nlla a0, x\nother: ret\n.data\n.globl x\nx: .word 1\n";
+    let Some(object) = c.mc("riscv64", "a.s", source, &["-mattr=-relax"]) else { return };
+    let keep = c.write("keep", "_start\n");
+    let retain = format!("--retain-symbols-file={}", keep.display());
+    for option in ["-x", &retain] {
+        let out = c.link_ok("out", &["-q", "--no-relax", option], &[&object]);
+        let records = view("llvm-readelf", &["-rW"], &out);
+        let low = records.lines().find(|line| line.contains("PCREL_LO12_I")).unwrap();
+        assert!(low.contains(".Lpcrel_hi0 + 0"), "{option}: {low}");
+        assert!(crate::support::symbol(&out, "other").is_none(), "{option}");
+    }
+}
+
+/// `ld.lld -r -x` drops a group's signature symbol and writes 0; GNU ld and
+/// LLD take such an object in another partial link.
+#[test]
+fn a_partial_link_takes_a_group_without_a_signature() {
+    let Some(c) = Case::new(&["yaml2obj", "llvm-readelf"]) else { return };
+    let yaml = "--- !ELF
+FileHeader: {Class: ELFCLASS64, Data: ELFDATA2LSB, Type: ET_REL, Machine: EM_RISCV}
+Sections:
+  - Name: .group
+    Type: SHT_GROUP
+    Link: .symtab
+    Info: 0
+    Members: [{SectionOrType: GRP_COMDAT}, {SectionOrType: .text.f}]
+  - {Name: .text.f, Type: SHT_PROGBITS, Flags: [SHF_ALLOC, SHF_EXECINSTR, SHF_GROUP], Content: \"67800000\"}
+Symbols:
+  - {Name: f, Section: .text.f, Binding: STB_GLOBAL}
+";
+    let (yaml, object) = (c.write("group.yaml", yaml), c.path("group.o"));
+    let made = std::process::Command::new("yaml2obj").arg(&yaml).arg("-o").arg(&object).output().unwrap();
+    assert!(made.status.success(), "{}", stderr(&made));
+    let out = c.link_ok("out.o", &["-r"], &[&object]);
+    let groups = view("llvm-readelf", &["-gW"], &out);
+    assert!(groups.contains(".text.f"), "{groups}");
+}
+
+/// Code without compressed instructions keeps words and trap handlers four
+/// byte aligned without a record of it. Beside compressed code, a call in it
+/// that the final link makes two bytes long moved them by two (GNU ld and LLD).
+#[test]
+fn a_partial_link_keeps_uncompressed_code_aligned() {
+    let Some(c) = Case::new(&["llvm-mc", "llvm-readelf"]) else { return };
+    let compressed = c.mc("riscv64", "c.s", ".globl _start, g\n_start: call f\ng: ret\n", &["-mattr=+c,+relax"]);
+    let plain = ".globl f\n.p2align 2\nf: tail g\n.p2align 2\nt: .word 0\n.data\n.quad t\n";
+    let (Some(compressed), Some(plain)) = (compressed, c.mc("riscv64", "p.s", plain, &["-mattr=+relax"])) else {
+        return;
+    };
+    let merged = c.link_ok("merged.o", &["-r"], &[&compressed, &plain]);
+    let out = c.link_ok("out", &[], &[&merged]);
+    let data = section_bytes(&out, ".data");
+    assert_eq!(data[0] & 3, 0, "{data:x?}");
+}
+
+/// A label in an `.eh_frame` without records read as 0 where code takes its
+/// address, to register the table.
+#[test]
+fn a_label_in_an_empty_eh_frame_has_an_address() {
+    let Some(c) = Case::new(&["llvm-mc", "llvm-readelf"]) else { return };
+    let source = "nop\n.data\n.quad begin\n.section .eh_frame,\"a\",@progbits\nbegin:\n";
+    for triple in ["riscv64", "x86_64", "aarch64"] {
+        let Some(object) = c.mc(triple, "a.s", source, &[]) else { continue };
+        let out = c.link_ok("out", &["-e", "0"], &[&object]);
+        let table = section(&out, ".eh_frame").unwrap();
+        assert_ne!(table.addr, 0);
+        assert_eq!(section_bytes(&out, ".data"), table.addr.to_le_bytes(), "{triple}");
+    }
 }

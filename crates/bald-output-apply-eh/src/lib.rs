@@ -638,7 +638,7 @@ pub fn write_eh_frame<'link>(
         return Ok(());
     };
     let osec = &layout.outsecs[eh_sec];
-    if osec.is_nobits() {
+    if osec.is_nobits() || osec.size == 0 {
         return Ok(());
     }
     if layout.eh.base.saturating_add(layout.eh.size) > osec.size {

@@ -7,8 +7,7 @@ pub fn coff_output_with_extension(path: &Path, extension: &str) -> PathBuf {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::{OsStrExt, OsStringExt};
-        let stem = coff_stem(path.as_os_str().as_bytes());
-        std::ffi::OsString::from_vec([stem, b".", extension.as_bytes()].concat()).into()
+        std::ffi::OsString::from_vec(coff_name(path.as_os_str().as_bytes(), extension.as_bytes())).into()
     }
     #[cfg(windows)]
     {
@@ -21,12 +20,28 @@ pub fn coff_output_with_extension(path: &Path, extension: &str) -> PathBuf {
     }
 }
 
+#[cfg(unix)]
+fn coff_name(path: &[u8], extension: &[u8]) -> Vec<u8> {
+    let mut name = coff_stem(path).to_vec();
+    name.push(b'.');
+    name.extend_from_slice(extension);
+    name
+}
+
 /// `path` up to the final dot in its filename, if it has one.
 fn coff_stem<T: Copy + PartialEq + From<u8>>(path: &[T]) -> &[T] {
     let is = |unit: T, byte: u8| unit == T::from(byte);
     let separator = |unit| is(unit, b'/') || cfg!(windows) && is(unit, b'\\');
     let boundary = path.iter().rposition(|&unit| is(unit, b'.') || separator(unit));
     &path[..boundary.filter(|&at| is(path[at], b'.')).unwrap_or(path.len())]
+}
+
+/// An option's name, and the value that `separator` joins to it.
+pub fn split_value(word: &str, separator: char) -> (&str, Option<&str>) {
+    match word.split_once(separator) {
+        Some((name, value)) => (name, Some(value)),
+        None => (word, None),
+    }
 }
 
 /// First incompatible GNU option for each target when inputs determine the PE machine.
@@ -113,6 +128,20 @@ impl Default for HeaderArgs {
             app_container: false,
             integrity_check: false,
         }
+    }
+}
+
+impl HeaderArgs {
+    /// The header setting that a `/NAME[:NO]` switch replaces.
+    pub fn choice(&mut self, name: &str) -> Option<&mut bool> {
+        Some(match name {
+            "highentropyva" => &mut self.high_entropy_va,
+            "allowbind" => &mut self.allow_bind,
+            "allowisolation" => &mut self.allow_isolation,
+            "appcontainer" => &mut self.app_container,
+            "integritycheck" => &mut self.integrity_check,
+            _ => return None,
+        })
     }
 }
 

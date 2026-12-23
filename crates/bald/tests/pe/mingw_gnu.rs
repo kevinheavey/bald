@@ -322,6 +322,45 @@ fn weak_externals_do_not_keep_archive_members_out() {
     }
 }
 
+/// A member that defines a name weakly does not end GNU ld's search either:
+/// a later member's strong definition is loaded too, and wins.
+#[test]
+fn members_with_weak_definitions_do_not_end_the_archive_search() {
+    let gcc = "x86_64-w64-mingw32-gcc";
+    bald_test_support_host_tools::skip_unless!(have(gcc) && have("clang") && available("llvm-ar"));
+    let t = P::new();
+    let object = |name: &str, source: &str| compile(&t, "clang", name, source, &["--target=x86_64-w64-mingw32"]);
+    // Clang names the fallback after a strong symbol of the file.
+    let weak = |value: u32| {
+        format!("int own{value}(void) {{ return 0; }}\n__attribute__((weak)) int chosen(void) {{ return {value}; }}\n")
+    };
+    object("main.c", "#include <stdio.h>\nint chosen(void);\nint main() { printf(\"%d\\n\", chosen()); return 0; }\n");
+    object("w1.c", &weak(1));
+    object("w2.c", &weak(2));
+    object("strong.c", "int chosen(void) { return 7; }\n");
+    for (name, members) in [
+        ("libweak.a", &["w1.o"][..]),
+        ("libboth.a", &["w1.o", "strong.o"]),
+        ("libthree.a", &["w1.o", "w2.o", "strong.o"]),
+        ("libstrong.a", &["strong.o"]),
+    ] {
+        run(command_in("llvm-ar", t.dir.path()).args(["rcs", name]).args(members));
+    }
+    for libraries in [
+        &["-lboth"][..],
+        &["-lthree"],
+        &["-lweak", "-lstrong"],
+        &["-Wl,--start-group", "-lstrong", "-lweak", "-Wl,--end-group"],
+        &["w2.o", "-lboth"],
+    ] {
+        let args = |out| [&["main.o", "-L.", "-o", out], libraries].concat();
+        run(command_in(gcc, t.dir.path()).args(args("gnu.exe")));
+        assert_eq!(output(&t, "gnu.exe"), "7\r\n", "GNU ld with {libraries:?}");
+        run(&mut gcc_bald(gcc, t.dir.path(), &args("bald.exe")));
+        assert_eq!(output(&t, "bald.exe"), "7\r\n", "{libraries:?}");
+    }
+}
+
 /// GNU ld walks an archive's index when it reaches the archive and loads
 /// each still-undefined name's member in index order, so that member's
 /// `selectany` copy wins whatever order `main` references the names in.

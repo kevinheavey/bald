@@ -96,13 +96,14 @@ def configuration_conflicts(drivers, obj, work, failures):
             flags.extend(("-unexported_symbol", "_private"))
         if not flat and policy in ("suppress", "warning"):
             first = f"'-undefined {policy}' only valid"
-        elif version and bundle:
-            first = version[0]
         elif export and hide:
             first = "cannot use both"
         else:
             first = None
-        for driver in drivers:
+        for index, driver in enumerate(drivers):
+            # As Apple's ld, Bald ignores dylib versions of a bundle; ld64.lld refuses them.
+            if index == 0 and version and bundle:
+                continue
             cases += 1
             out = work / "configuration"
             out.unlink(missing_ok=True)

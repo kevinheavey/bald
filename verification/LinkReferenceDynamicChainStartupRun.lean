@@ -6,7 +6,7 @@ decoded instruction. -/
 namespace LinkReference.Dynamic.Compare.Chain.Startup
 open Relr.Dynamic Relr.Elf
 
-variable {j : Job} {b : ByteArray} {g : Group j b} {m : View g}
+variable {src : Source} {files : List Source} {g : Loaded src files} {m : View g}
   {c : Cpu g} {change : Change g}
 
 def phases (pending : List (Launch g)) :=

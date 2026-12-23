@@ -139,8 +139,16 @@ fn code_that_runs_on_stays_next_to_what_it_runs_into() {
             "add $9, %eax;".repeat(tail),
         )
     };
-    let (small, long_head, long_tail) = (split(1, 1), split(40, 1), split(1, 40));
-    for link in [&[][..], &["-Wl,--no-eh-frame-hdr"]] {
+    // `gettid` returns too.
+    let gettid = |head, tail| {
+        let last = "mov %eax, %r8d; mov $186, %eax; syscall\\n.section .text.back,\\\"ax\\\"\\nmov %r8d, %eax\\n\\\n";
+        split(head, tail)
+            .replace("             .section .text.rest", &format!("{last}             .section .text.rest"))
+    };
+    let edits = |code: &dyn Fn(usize, usize) -> String| (code(1, 1), code(40, 1), code(1, 40));
+    for (link, (small, long_head, long_tail)) in
+        [(&[][..], edits(&split)), (&["-Wl,--no-eh-frame-hdr"], edits(&split)), (&[], edits(&gettid))]
+    {
         compare(
             (&["-O1"], link),
             &[("main.c", MAIN), ("g.c", &small), ("f.c", "int f(int x) { return x; }")],
@@ -278,4 +286,43 @@ fn an_edit_can_leave_a_backward_reference_to_warn_of() {
     let files = [("main.c", MAIN), ("g.c", uses), ("lazy.c", member), ("f.c", late)];
     let edits = [("g.c", plain), ("f.c", "int f(int x) { return x; }"), ("f.c", late)];
     compare((&["-O1"], &["-Wl,--warn-backrefs"]), &files, &edits, warnings);
+}
+
+/// A program that reads a function's first bytes must find the function's,
+/// not the jump a patch leaves where the function was.
+#[test]
+fn a_program_that_reads_a_moved_functions_bytes_finds_them() {
+    let main = "#include <stdio.h>\nint f(int);\n\
+        int main(void) { printf(\"%x %d\\n\", READ, f(1)); return 0; }";
+    let small = "int f(int x) { return x * 5; }";
+    let large = "int f(int x) { volatile int y = x; y *= 3; y ^= 5; y *= 7; y ^= 9; y *= 11; y ^= 13; return y; }";
+    let larger = "int f(int x) { volatile int y = x; y *= 3; y ^= 5; y *= 7; y ^= 9; y *= 11; y ^= 13; \
+        y *= 3; y ^= 5; y *= 7; y ^= 9; y *= 11; y ^= 13; y *= 3; y ^= 5; y *= 7; y ^= 9; y *= 11; return y; }";
+    let [plain, whole] = ["0", "*(volatile unsigned *)f"].map(|read| main.replace("READ", read));
+    let compile = ["-O1", "-fno-pie", "-fno-pic", "-fcf-protection=none"];
+    let edits = [("f.c", large), ("f.c", larger), ("f.c", small)];
+    compare((&compile, &["-no-pie"]), &[("main.c", &whole), ("f.c", small)], &edits, |image, _| printed(image));
+    // An edit adds the first such read.
+    let edits = [("main.c", whole.as_str()), ("f.c", large), ("f.c", larger)];
+    compare((&compile, &["-no-pie"]), &[("main.c", &plain), ("f.c", small)], &edits, |image, _| printed(image));
+}
+
+/// Two objects define a template's function and the link keeps the first's:
+/// GNU ld has the second's debug information describe that one, which is
+/// all there is to tell its lines when the first was compiled without.
+#[test]
+fn debug_information_of_a_dropped_copy_describes_the_kept_one() {
+    let template =
+        "template<int K> struct T { __attribute__((noinline)) static int f(int x) { return x * 31 + K; } };\n";
+    let first = format!("{template} int f(int x) {{ return T<3>::f(x); }}");
+    let second = format!("{template} int g() {{ return T<3>::f(4); }}");
+    let grown = format!("{second} int more(int x) {{ for (int i = 0; i < x; i++) x ^= i * 3; return x; }}");
+    let main = "#include <stdio.h>\nint f(int), g();\nint main() { printf(\"%d %d\\n\", f(3), g()); return 0; }";
+    let files = [("main.cc", main), ("f.cc", &first), ("g.cc", &second)];
+    compare((&["-O1", "-g"], &[]), &files, &[("g.cc", &grown)], |image, _| {
+        let symbols = told("nm", &[], image);
+        let kept = symbols.lines().find_map(|line| line.strip_suffix(" W _ZN1TILi3EE1fEi")).expect("the kept copy");
+        let starts = format!("DW_AT_low_pc      : {:#x}", u64::from_str_radix(kept, 16).unwrap());
+        told("readelf", &["-wi"], image).matches(&starts).count()
+    });
 }

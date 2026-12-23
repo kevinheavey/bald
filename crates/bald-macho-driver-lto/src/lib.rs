@@ -4,7 +4,7 @@ mod archive;
 pub mod settings;
 #[cfg(test)]
 mod tests;
-use bald_macho_driver_archive::lto::{Symbols as LtoModuleSymbols, select as select_lto_members};
+use bald_macho_driver_archive::lto::Symbols as LtoModuleSymbols;
 
 use anyhow::{Context, Result};
 use bald_input_load::{InputContext, mmap_input};
@@ -43,7 +43,10 @@ pub fn run_lto<'link>(
     if chosen_cache.is_some() && settings.adapter.cache_policy.is_none() {
         settings.adapter.cache_policy = Some(bald_lto_cache_dir::POLICY.to_owned());
     }
-    let mut eager = (index_only || order::interleaved(state)).then(|| {
+    // Archive members load in the order references ask for them, not the order
+    // they stand in, so any member may need its place in the read order.
+    let members = !state.bitcode_members.is_empty() || !state.archive_members.is_empty();
+    let mut eager = (index_only || members).then(|| {
         state
             .bitcode
             .iter()
@@ -369,46 +372,9 @@ fn select_bitcode_archive_members<'link>(
         return Ok(());
     }
     let mut names = NameTable::default();
-    let mut live = bald_archive_providers::SymbolState::from_definitions(FxHashSet::default());
-    let interleaved = order::interleaved(state);
-    let mut eager = if interleaved {
-        archive::eager(state, &mut names, lto)?
-    } else {
-        for object in &state.objects {
-            for (index, symbol) in object.symbols.iter().enumerate() {
-                if symbol.is_stab() || !symbol.is_ext() {
-                    continue;
-                }
-                let name = intern_lto_name(&mut names, object.sym_name(symbol))?;
-                if (!symbol.is_undef() || symbol.is_common()) && !object.is_lto_weak_loser(index) {
-                    live.define(name);
-                } else {
-                    live.reference(name);
-                }
-            }
-        }
-        for module in &state.bitcode {
-            let mut capacity_exceeded = false;
-            module.visit_symbols(lto, |kind, name| {
-                if let Some(name) = names.try_intern(name) {
-                    match kind {
-                        ModuleSymbolKind::Defined => live.define(name),
-                        ModuleSymbolKind::Undefined => {
-                            live.reference(name);
-                        }
-                    }
-                } else {
-                    capacity_exceeded = true;
-                }
-            })?;
-            if capacity_exceeded {
-                anyhow::bail!("Mach-O LTO symbol-name count exceeds u32");
-            }
-        }
-        Vec::new()
-    };
+    let mut eager = archive::eager(state, &mut names, lto)?;
     for root in roots {
-        live.reference(intern_lto_name(&mut names, root)?);
+        intern_lto_name(&mut names, root)?;
     }
     let mut symbols: Vec<LtoModuleSymbols> = state
         .bitcode_members
@@ -501,26 +467,20 @@ fn select_bitcode_archive_members<'link>(
             }
         }
     }
-    demand_dispatcher(state, &names, &providers, &mut symbols, &mut eager, &mut live);
+    demand_dispatcher(state, &names, &providers, &mut symbols, &mut eager);
     positions.sort_unstable();
-    let selected = if interleaved {
-        archive::select(
-            &symbols,
-            &positions,
-            &forced,
-            &providers,
-            &eager,
-            &roots.iter().filter_map(|root| names.find(root)).collect::<Vec<_>>(),
-            names.len(),
-        )?
-    } else if force_objc {
-        select_lto_members::<true, _>(&symbols, &positions, &forced, &providers, &mut live)
-    } else {
-        select_lto_members::<false, _>(&symbols, &positions, &forced, &providers, &mut live)
-    };
+    let selected = archive::select(
+        &symbols,
+        &positions,
+        &forced,
+        &providers,
+        &eager,
+        &roots.iter().filter_map(|root| names.find(root)).collect::<Vec<_>>(),
+        names.len(),
+    )?;
     let mut selected_ir = Vec::new();
     for ((name, input), &selected) in std::mem::take(&mut state.bitcode_members).into_iter().zip(&selected) {
-        if selected {
+        if selected.is_some() {
             selected_ir.push(input);
         } else {
             state.bitcode_members.push((name, input));
@@ -535,10 +495,9 @@ fn select_bitcode_archive_members<'link>(
     for (index, (member, &selected)) in
         std::mem::take(&mut state.archive_members).into_iter().zip(&selected[bitcode_count..]).enumerate()
     {
-        if selected {
+        if let Some(reason) = selected {
             if let Some(stdout) = &mut why_load
-                && let Some(&reason) =
-                    symbols[index + bitcode_count].defined.iter().find(|name| live.references().contains(*name))
+                && let Some(&reason) = symbols[index + bitcode_count].defined.iter().find(|name| name.index() == reason)
             {
                 use std::io::Write as _;
                 writeln!(
@@ -581,7 +540,6 @@ fn demand_dispatcher(
     providers: &FxHashMap<NameId, usize>,
     symbols: &mut [LtoModuleSymbols],
     eager: &mut [archive::Eager],
-    live: &mut bald_archive_providers::SymbolState<NameId, rustc_hash::FxBuildHasher>,
 ) {
     const SELECTOR: &[u8] = b"_objc_msgSend$";
     let Some(dispatcher) = names.find(b"_objc_msgSend").filter(|name| providers.contains_key(name)) else {
@@ -602,9 +560,6 @@ fn demand_dispatcher(
         if symbols.undefined.iter().any(stub) {
             symbols.undefined.push(dispatcher);
         }
-    }
-    if live.references().iter().any(stub) {
-        live.reference(dispatcher);
     }
 }
 
@@ -671,7 +626,11 @@ fn lto_preserve_set(
                 |patterns| patterns.matches(name),
             ) && !unexported_patterns.as_ref().is_some_and(|patterns| patterns.matches(name));
 
+            // Whether a dylib's definition replaces a common, or is an error,
+            // is decided after code generation: keep the common until then.
+            let common = request.options.commons != bald_args_macho::Commons::IgnoreDylibs && flags & 0x700 == 0x200;
             if request.common.relocatable
+                || common
                 || (exported
                     && !hidden
                     && !matches!(flags & 0x3800, 0x800 | 0x1000)

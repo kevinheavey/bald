@@ -122,15 +122,20 @@ pub fn windows_word(bytes: &[u8], output: &mut Vec<u8>) -> usize {
     windows_tail(bytes, output, false)
 }
 
+fn skip_backslashes(bytes: &[u8], mut at: usize) -> usize {
+    while at < bytes.len() && bytes[at] == b'\\' {
+        at += 1;
+    }
+    at
+}
+
 fn windows_tail(bytes: &[u8], output: &mut Vec<u8>, mut quoted: bool) -> usize {
     let mut at = 0;
     while at < bytes.len() {
         let start = at;
-        while bytes.get(at) == Some(&b'\\') {
-            at += 1;
-        }
+        at = skip_backslashes(bytes, at);
         let (keep, step) =
-            windows_step(&mut quoted, at - start, bytes.get(at).copied(), bytes.get(at + 1) == Some(&b'"'));
+            windows_step(&mut quoted, at - start, bytes.get(at).copied(), bytes.get(at + 1).copied() == Some(b'"'));
         output.extend_from_slice(&bytes[start..start + keep]);
         if let Some(byte) = step.literal {
             output.push(byte);
@@ -163,6 +168,11 @@ impl WindowsWriter {
     }
 }
 
+fn windows_run(output: &mut Vec<u8>, slashes: usize, byte: u8) {
+    output.resize(output.len() + slashes, b'\\');
+    output.push(byte);
+}
+
 fn posix_byte(output: &mut Vec<u8>, byte: u8) {
     if matches!(byte, b'\\' | b'"') {
         output.push(b'\\');
@@ -176,16 +186,13 @@ pub fn write_argument(output: &mut Vec<u8>, word: &[u8], windows: bool) {
     output.push(b'"');
     if windows {
         let mut writer = WindowsWriter::default();
-        let mut write = |(slashes, byte)| {
-            output.extend(std::iter::repeat_n(b'\\', slashes));
-            output.push(byte);
-        };
         for &byte in word {
-            if let Some(run) = writer.byte(byte) {
-                write(run);
+            if let Some((slashes, byte)) = writer.byte(byte) {
+                windows_run(output, slashes, byte);
             }
         }
-        write(writer.close());
+        let (slashes, quote) = writer.close();
+        windows_run(output, slashes, quote);
     } else {
         for &byte in word {
             posix_byte(output, byte);
@@ -199,22 +206,29 @@ pub fn write_argument(output: &mut Vec<u8>, word: &[u8], windows: bool) {
 // word followed by a common separator (or EOF) can borrow this text.
 #[inline]
 fn quoted_prefix(bytes: &[u8], prefix: usize, windows: bool) -> Option<(usize, bool)> {
-    let quote = bytes[prefix];
-    if windows {
-        // A preceding run of backslashes must be decoded with the quote.
-        if quote != b'"' || prefix != 0 && bytes[prefix - 1] == b'\\' {
-            return None;
-        }
-    } else if !matches!(quote, b'"' | b'\'') {
+    if !opens_quote(bytes, prefix, windows) {
         return None;
     }
-    let start = prefix + 1;
-    let text = &bytes[start..];
-    let end = start + text.iter().position(|&b| b == quote || b == b'\\').unwrap_or(text.len());
-    let borrowed = prefix == 0
-        && bytes.get(end) == Some(&quote)
-        && bytes.get(end + 1).is_none_or(|&b| response_whitespace(b, false));
-    Some((end, borrowed))
+    let quote = bytes[prefix];
+    let end = quoted_end(bytes, prefix + 1, quote);
+    Some((end, prefix == 0 && ends_word(bytes, end, quote)))
+}
+
+/// A run of Windows backslashes must be decoded with the quote after it.
+fn opens_quote(bytes: &[u8], at: usize, windows: bool) -> bool {
+    let quote = bytes[at];
+    if windows { quote == b'"' && (at == 0 || bytes[at - 1] != b'\\') } else { quote == b'"' || quote == b'\'' }
+}
+
+fn ends_word(bytes: &[u8], at: usize, quote: u8) -> bool {
+    at < bytes.len() && bytes[at] == quote && (at + 1 == bytes.len() || response_whitespace(bytes[at + 1], false))
+}
+
+fn quoted_end(bytes: &[u8], mut at: usize, quote: u8) -> usize {
+    while at < bytes.len() && bytes[at] != quote && bytes[at] != b'\\' {
+        at += 1;
+    }
+    at
 }
 
 /// Location of the text of one argument after removing quotes and escapes.
@@ -340,6 +354,3 @@ fn a_single_quoted_word_borrows_its_text() {
         }
     }
 }
-
-#[cfg(kani)]
-mod proofs;

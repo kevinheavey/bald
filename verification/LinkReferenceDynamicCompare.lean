@@ -49,8 +49,10 @@ def trace (j : Job) (o : Dso) (code : Fetch) (base : Nat) (r : Reference) :
     "PLT reference differs"
   return (site,s)
 
-abbrev Group (j : Job) (b : ByteArray) :=
-  Lazy.Group (j.root b) j.libraries policy []
+/-- A program and its libraries, in the order in which the loader found them. -/
+abbrev Loaded (src : Source) (files : List Source) := Lazy.Group src files policy []
+
+abbrev Group (j : Job) (b : ByteArray) := Loaded (j.root b) j.libraries
 
 variable {j : Job} {b : ByteArray}
 

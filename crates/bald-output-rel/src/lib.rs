@@ -300,7 +300,7 @@ fn write_payload_tables<'a>(
     defer: bool,
 ) -> Result<Vec<(usize, &'a [u8])>> {
     let mut pending = Vec::new();
-    let mut tables: Vec<(std::ops::Range<usize>, &[u8])> = Vec::new();
+    let mut tables = Vec::with_capacity(plan.out_relas.len() + plan.groups.len() + 4);
     let size = out.len();
     let range = |offset, bytes: &[u8], what| output_range(size, offset, bytes.len(), what);
     for (section_index, relocations) in plan.out_relas.iter().enumerate() {

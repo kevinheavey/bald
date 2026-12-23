@@ -207,7 +207,7 @@ pub fn apply<'a>(
                 // BFD's PE NOLOAD debug sections retain their contents and lose
                 // their load flag. Actual BSS already has no raw contributions.
                 if output.noload {
-                    out.chars |= 0x02000000;
+                    out.chars |= NOLOAD;
                 }
             }
         }
@@ -306,12 +306,15 @@ fn wants_writable(
     })
 }
 
+/// `IMAGE_SCN_MEM_DISCARDABLE`, all that `(NOLOAD)` sets.
+const NOLOAD: u32 = 0x02000000;
+
 // BFD selects the content kind after combining every contribution.
 fn finish_flags(out: &mut OutSec) {
     if out.has_raw {
         out.chars &= !IMAGE_SCN_CNT_UNINITIALIZED_DATA;
-    } else if out.size != 0 && out.chars == 0 {
-        out.chars = 0xc0000080;
+    } else if out.size != 0 && out.chars & !NOLOAD == 0 {
+        out.chars |= 0xc0000080;
     }
 }
 
@@ -333,6 +336,9 @@ mod tests {
         };
         finish_flags(&mut out);
         assert_eq!(out.chars, 0xc0000080);
+        out.chars = NOLOAD;
+        finish_flags(&mut out);
+        assert_eq!(out.chars, 0xc2000080);
         for (flags, expected) in [(0xc00000c0, 0xc0000040), (0xe00000a0, 0xe0000020), (0x40000000, 0x40000000)] {
             out.chars = flags;
             out.has_raw = true;

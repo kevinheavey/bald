@@ -3,10 +3,11 @@
 //! recognises but refuses by name, and lld-link's `/OPT:` list.
 use anyhow::{Result, bail, ensure};
 use bald_args_common::IcfArg;
-use bald_args_pe::PeArgs;
+use bald_args_pe::{PeArgs, split_value};
 use bald_args_state::IcfRequest;
 use bald_args_state::ParseState;
 use bald_error::implementation::message as msg;
+use std::path::Path;
 
 /// Which settings a `/OPT:` list named, which decide lld-link's defaults
 /// for the others.
@@ -99,32 +100,28 @@ fn jobs(text: &str, option: &str) -> Result<Option<usize>> {
     })
 }
 
+fn known_plugin_option(option: &str) -> bool {
+    if option.starts_with('-') || option.starts_with('O') || bald_args_state::is_gcc_lto_wrapper(option) {
+        return true;
+    }
+    let (name, value) = split_value(option, '=');
+    match name {
+        "emit-asm" | "emit-llvm" | "disable-verify" | "save-temps" | "thinlto" | "cs-profile-generate" => {
+            value.is_none()
+        }
+        "mcpu" | "jobs" | "cache-dir" | "cache-policy" | "lto-partitions" | "lto-wrapper" | "cs-profile-path"
+        | "dwo_dir" => value.is_some(),
+        _ => false,
+    }
+}
+
 /// Return true for plugin operands consumed by MinGW before forwarding ordinary LLVM options.
 pub fn ignore_mingw_plugin_option(option: &str) -> Result<bool> {
     // MinGW accepts this GNU plugin operand without enabling COFF indexing.
     if option == "thinlto-index-only" || option.starts_with("thinlto-index-only=") {
         return Ok(true);
     }
-    let known = option.starts_with('-')
-        || bald_args_state::is_gcc_lto_wrapper(option)
-        || matches!(
-            option,
-            "emit-asm" | "emit-llvm" | "disable-verify" | "save-temps" | "thinlto" | "cs-profile-generate"
-        )
-        || [
-            "O",
-            "mcpu=",
-            "jobs=",
-            "cache-dir=",
-            "cache-policy=",
-            "lto-partitions=",
-            "lto-wrapper=",
-            "cs-profile-path=",
-            "dwo_dir=",
-        ]
-        .iter()
-        .any(|prefix| option.starts_with(prefix));
-    if !known {
+    if !known_plugin_option(option) {
         anyhow::bail!("unknown plugin option '{option}'");
     }
     Ok(false)
@@ -264,43 +261,56 @@ pub enum MingwAction {
 pub fn mingw_action<'a>(
     arg: &'a str,
     pe_gnu: bool,
+    next: impl FnMut() -> Option<&'a str>,
+    pe: &mut PeArgs,
+) -> Result<Option<MingwAction>> {
+    let name = match (arg.strip_prefix("--"), arg.strip_prefix('-')) {
+        (Some(name), _) => name,
+        (None, Some(name)) if pe_gnu => name,
+        _ => return Ok(None),
+    };
+    let (name, joined) = split_value(name, '=');
+    let action = mingw_word(name, joined, next, pe)?;
+    if action.is_some() && pe.gnu_pe_option.is_none() {
+        pe.gnu_pe_option = Some(format!("--{name}"));
+    }
+    Ok(action)
+}
+
+fn mingw_word<'a>(
+    name: &str,
+    joined: Option<&'a str>,
     mut next: impl FnMut() -> Option<&'a str>,
     pe: &mut PeArgs,
 ) -> Result<Option<MingwAction>> {
-    let Some(name) = arg.strip_prefix("--").or_else(|| arg.strip_prefix('-').filter(|_| pe_gnu)) else {
-        return Ok(None);
-    };
-    let (name, joined) = name.split_once('=').map_or((name, None), |(n, v)| (n, Some(v)));
-    let mut operand = || joined.or_else(&mut next).ok_or_else(|| msg(format!("--{name}: missing argument")));
-    let action = match (name, joined) {
+    let key = match (name, joined) {
         ("guard-cf" | "no-guard-cf", None) => {
             pe.mingw_guard.0 = Some(name == "guard-cf");
-            MingwAction::Handled
+            return Ok(Some(MingwAction::Handled));
         }
         ("guard-longjmp" | "no-guard-longjmp", None) => {
             pe.mingw_guard.1 = Some(name == "guard-longjmp");
-            MingwAction::Handled
+            return Ok(Some(MingwAction::Handled));
         }
-        // lld-link skips the empty argument passed by --Xlink=.
-        ("Xlink", _) => match operand()? {
-            "" => MingwAction::Handled,
-            word => MingwAction::Xlink(word.to_owned()),
-        },
         // Bare --functionpadmin selects the machine's default padding.
-        ("functionpadmin", None) => MingwAction::Translated("/functionpadmin".into()),
-        _ => {
-            let key = match name {
-                "delayload" => "delayload",
-                "dependent-load-flag" => "dependentloadflag",
-                "undefined-glob" if pe.lld_mingw => "includeglob",
-                "functionpadmin" => "functionpadmin",
-                _ => return Ok(None),
-            };
-            MingwAction::Translated(format!("/{key}:{}", operand()?))
-        }
+        ("functionpadmin", None) => return Ok(Some(MingwAction::Translated("/functionpadmin".into()))),
+        ("Xlink" | "delayload" | "functionpadmin", _) => name,
+        ("dependent-load-flag", _) => "dependentloadflag",
+        ("undefined-glob", _) if pe.lld_mingw => "includeglob",
+        _ => return Ok(None),
     };
-    pe.gnu_pe_option.get_or_insert_with(|| format!("--{name}"));
-    Ok(Some(action))
+    let operand = match joined {
+        Some(value) => value,
+        None => next().ok_or_else(|| msg(format!("--{name}: missing argument")))?,
+    };
+    Ok(Some(if key != "Xlink" {
+        MingwAction::Translated(format!("/{key}:{operand}"))
+    } else if operand.is_empty() {
+        // lld-link skips the empty argument passed by --Xlink=.
+        MingwAction::Handled
+    } else {
+        MingwAction::Xlink(operand.to_owned())
+    }))
 }
 
 /// For callers that only need the generated words. Use [`mingw_action`]
@@ -398,6 +408,12 @@ pub fn unsupported(name: &str) -> bool {
     )
 }
 
+/// Stop after ThinLTO indexing. A joined value names the list of modules.
+fn request_index(list: Option<&Path>, tuning: &mut bald_llvm_lto_types::Tuning) {
+    let thin = tuning.thin_lto.get_or_insert_with(Default::default);
+    thin.index_only.request(list);
+}
+
 /// Distributed ThinLTO controls already implemented by the shared helper.
 pub fn lto_option(name: &str, value: Option<&str>, tuning: &mut bald_llvm_lto_types::Tuning) -> Result<bool> {
     match name {
@@ -420,10 +436,7 @@ pub fn lto_option(name: &str, value: Option<&str>, tuning: &mut bald_llvm_lto_ty
                 value.filter(|value| !value.is_empty()).ok_or_else(|| msg(format!("/{name} requires a value")))?;
             tuning.thin_lto.get_or_insert_with(Default::default).native_object = Some(value.into());
         }
-        "thinlto-index-only" => {
-            let thin = tuning.thin_lto.get_or_insert_with(Default::default);
-            thin.index_only.request(value.map(std::path::Path::new));
-        }
+        "thinlto-index-only" => request_index(value.map(Path::new), tuning),
         "thinlto-emit-imports-files" => {
             ensure!(value.is_none(), "unexpected value for /{name}");
             tuning.thin_lto.get_or_insert_with(Default::default).emit_imports = true;

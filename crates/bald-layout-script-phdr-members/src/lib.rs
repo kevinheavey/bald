@@ -448,7 +448,9 @@ pub fn move_empty_loads_off_shared_pages(headers: &mut [bald_elf_abi::Phdr], pag
         let Some(next) = start.checked_add(page).filter(|next| next >> 32 == start >> 32) else { continue };
         if shared {
             let header = &mut headers[index];
-            header.p_offset += next - header.p_vaddr;
+            // Congruent to the address, but not past the end of the file:
+            // llvm-objcopy and llvm-strip refuse such a header.
+            header.p_offset = next % header.p_align.max(1);
             header.p_vaddr = next;
         }
     }
@@ -525,6 +527,16 @@ pub fn without_empty_tail<'a>(outsecs: &[OutputSection], mut sections: &'a [usiz
         sections = rest;
     }
     sections
+}
+
+/// The load address of an LLD-mode LOAD at `vaddr` that `.tbss` leads. Loading
+/// nothing, `.tbss` has no say: the first section that holds something has.
+pub fn base_after_tbss(outsecs: &[OutputSection], sections: impl Iterator<Item = usize>, vaddr: u64) -> Option<u64> {
+    let tbss = |section: &OutputSection| section.flags & SHF_TLS != 0 && section.is_nobits();
+    let mut sections = sections.map(|index| &outsecs[index]).filter(|section| section.size != 0).peekable();
+    let led = sections.peek().is_some_and(|first| tbss(first));
+    let first = sections.find(|section| !tbss(section)).filter(|_| led)?;
+    Some(first.lma.get().wrapping_sub(first.addr.wrapping_sub(vaddr)))
 }
 
 /// Whether one distance separates address from load address in every section

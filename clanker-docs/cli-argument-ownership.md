@@ -23,15 +23,15 @@ The response-expansion Kani harnesses in `crates/bald-response/tests/native_resp
 ## Reproducing the checks
 
 ```sh
-python3 scripts/kani.py bald-driver-options
+scripts/check-crates-aeneas.py --format args ~/aeneas driver-options
 cargo test -p bald-driver-options -p bald-args-parser -p bald-args-pe-gnu -p bald-args-spelling -p bald-response -p bald-wasm-args
 cargo build -p bald -p bald-elf -p bald-pe -p bald-macho -p bald-wasm
 cargo run --release -p bald-test-support-cli-audit -- target/debug --ownership-only --work /tmp/bald-ownership-links
 ```
 
-The survey accepts `--gnu-ld` and `--mingw-ld` for alternate binutils paths. The latter must default to x86-64 PE. A multi-emulation GNU ld can be invoked through a wrapper that supplies `-m i386pep`. The workspace suite runs the inventory and differential tests. The scheduled Kani workflow discovers the harnesses automatically.
+The survey accepts `--gnu-ld` and `--mingw-ld` for alternate binutils paths. The latter must default to x86-64 PE. A multi-emulation GNU ld can be invoked through a wrapper that supplies `-m i386pep`. The workspace suite runs the inventory and differential tests.
 
-For a mutation check, change the `-sectcreate` row in a disposable checkout from kind 7 (three words) to kind 6 (two). Run `cargo kani --tests -Z stubbing -p bald-driver-options --harness macho_section_creation_shields_every_operand`. With three literal operands, the returned group must still have length three.
+For a mutation check, change the `-sectcreate` row in a disposable checkout from kind 7 (three words) to kind 6 (two). Run `cargo test -p bald-driver-options --test operand_groups`. With three literal operands, the returned group must still have length three.
 
 The parser comparison also found a real GNU PE bug. The early scanner left the symbol after `--export` unclaimed. Replaying that spelling with the fix removed made Kani fail its operand assertion for the old scanner. The old GNU fallback exceeded the verifier's resources, so the replay substituted its independently tested result for that exact spelling. The proof of the corrected `--export` path runs against the production lookup.
 

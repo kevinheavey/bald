@@ -530,7 +530,8 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                 self.dot = self.overlay.vma;
                 vma_region = if inputs.lld { explicit_region.or(implicit_region) } else { explicit_region };
             } else if let Some(index) = explicit_region.or(implicit_region) {
-                if !(inputs.lld && is_tbss(&self.outsecs[section])) {
+                // LLD leaves `.tbss` at `.`, which is in another region if it leads its own.
+                if !(inputs.lld && is_tbss(&self.outsecs[section]) && self.current_region == Some(index)) {
                     self.dot = self.regions[index].cursor;
                 }
                 vma_region = Some(index);
@@ -834,11 +835,9 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             proposed,
         );
         let leads = overlay_group.is_some() && !in_overlay;
-        let dropped = !inputs.lld && size == 0 && {
-            let addressed = overlay_group.is_none() && inputs.removed_addressed_output(section, outsec);
-            let lead = leads.then_some((at_value.is_some(), lma_region.is_some()));
-            drops_load(plan, inputs.linker_made, lead, addressed)
-        };
+        let removed = overlay_group.is_none() && inputs.removed_addressed_output(section, outsec);
+        let lead = leads.then_some((at_value.is_some(), lma_region.is_some()));
+        let dropped = !inputs.lld && size == 0 && drops_load(plan, inputs.linker_made, lead, removed);
         if dropped && let Some(group) = overlay_group {
             let loads = (&mut self.loads, region_slot(vma_region));
             pass::absent_overlay_member(&mut self.overlay, loads, group, (address, at_value));
@@ -889,7 +888,8 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             (padding, proposed.lma),
         );
         self.current_region = vma_region;
-        self.region_checks.assigned(&mut self.regions, vma_region, outsec, script.lld, overlay_group.is_some())?;
+        let spends = vma_region.filter(|_| !removed); // Its address (`ALIGN(32)`) may be in the last region.
+        self.region_checks.assigned(&mut self.regions, spends, outsec, script.lld, overlay_group.is_some())?;
         if leads {
             self.overlay.explicit_lma = at_value.is_some() || output.is_some_and(|o| o.lma_region.is_some());
         }
@@ -944,7 +944,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
     fn finish(mut self, defer_regions: bool, arch: bald_elf_types::Arch) -> Result<PassResult> {
         let inputs = self.inputs;
         pass::validate_phdr_names(inputs, self.outsecs)?;
-        self.region_checks.finish_in(&self.regions, defer_regions, inputs.layout.sections)?;
+        let regions = self.region_checks.finish(&self.regions, defer_regions, inputs.layout.sections)?;
         self.dot_sections.finish_pending(&mut self.symbol_sections);
         let mut replayed =
             Replayed::collect(self.replay, self.outsecs, self.commons_base, &self.absorbed, inputs.linker_made)?;
@@ -970,7 +970,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             symbol_sections: self.symbol_sections,
             relro: laid.relro,
             replayed,
-            regions: bald_layout_script_regions::spent(&self.regions),
+            regions,
             assigned_regions: self.loads.assigned,
             assertion_failures: self.effects.assertions.into_inner(),
         })

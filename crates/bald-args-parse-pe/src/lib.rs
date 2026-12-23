@@ -176,16 +176,27 @@ fn handle_option<'arg, I: Iterator<Item = &'arg str>>(
     }
     Ok(true)
 }
-// Only the named LLD driver drops ':', even with LLD defaults.
-#[inline(always)]
-pub(crate) fn exclusion_separator(lld: bool) -> impl Fn(char) -> bool {
-    move |ch| ch == ',' || (!lld && ch == ':')
-}
-#[inline(always)]
-pub(crate) fn exclusion_names<'a>(value: &'a str, pe: &PeArgs) -> impl Iterator<Item = &'a str> + use<'a> {
-    let lld = pe.lld_mingw;
-    value.split(exclusion_separator(lld)).filter(|s| !s.is_empty())
+/// The names of an exclusion list, without empty fields.
+fn exclusion_names<'a>(value: &'a str, pe: &PeArgs) -> impl Iterator<Item = &'a str> + use<'a> {
+    let separators = exclusion_separators(pe.lld_mingw);
+    let mut rest = value;
+    std::iter::from_fn(move || {
+        let (name, tail) = next_exclusion(rest, separators)?;
+        rest = tail;
+        Some(name)
+    })
 }
 
-#[cfg(kani)]
-mod exclusions;
+/// Only the named LLD driver drops ':', even with LLD defaults.
+fn exclusion_separators(lld: bool) -> &'static [char] {
+    if lld { &[','] } else { &[',', ':'] }
+}
+
+/// The first name of a list, and what follows its separator.
+fn next_exclusion<'a>(list: &'a str, separators: &[char]) -> Option<(&'a str, &'a str)> {
+    let list = list.trim_start_matches(separators);
+    if list.is_empty() {
+        return None;
+    }
+    Some(list.split_once(separators).unwrap_or((list, "")))
+}

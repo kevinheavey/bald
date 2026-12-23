@@ -290,3 +290,75 @@ fn unwind_info_takes_only_the_entries_it_encodes() {
         assert!(unwind_entries(&image).len() >= 3, "{arch}: {:?}", unwind_entries(&image));
     }
 }
+
+/// A gap that a section's alignment leaves can take the unwind entries past
+/// what one compressed page spans: the space reserved must allow for it.
+#[test]
+fn unwind_info_has_room_for_functions_an_alignment_gap_apart() {
+    let Some(t) = Md::with_tools() else { return };
+    let source = |align: u32| {
+        let mut source = String::new();
+        for (section, first, align) in [("__text", 0, 2), ("__far", 200, align)] {
+            source += &format!(".section __TEXT,{section},regular,pure_instructions\n.p2align {align}\n");
+            for k in first..first + 200 {
+                source += &format!(
+                    ".globl _f{k}\n_f{k}:\n.cfi_startproc\nsub sp, sp, #16\n.cfi_def_cfa_offset {}\nret\n.cfi_endproc\n",
+                    16 + 16 * (k % 2)
+                );
+            }
+        }
+        source + ".subsections_via_symbols\n"
+    };
+    for (name, align, flags) in
+        [("input", 24, &[][..]), ("option", 2, &["-sectalign", "__TEXT", "__far", "0x1000000"][..])]
+    {
+        let object = t.compile(&["clang", "-target", "arm64-apple-macos11"], &format!("{name}.s"), &source(align), &[]);
+        let image = t.link_to_ok(name, &[&object], &[&["-dylib"], flags].concat());
+        let entries = unwind_entries(&image);
+        for k in [0, 199, 200, 399] {
+            let at = sym_addr(&image, &format!("_f{k}"));
+            assert!(entries.iter().any(|&(offset, encoding)| offset == at && encoding != 0), "{name}: _f{k}");
+        }
+    }
+}
+
+/// Frames after a zero terminator within one object's `__eh_frame` are
+/// read, and dropped with their functions, as those before it are.
+#[test]
+fn frames_after_a_terminator_within_an_object_are_read() {
+    let Some(t) = Md::with_tools() else { return };
+    let mut source = String::from(".text\n.p2align 2\n");
+    for k in 0..20 {
+        source += &format!(".globl _f{k}\n.private_extern _f{k}\n_f{k}:\nLb{k}: .space 16\n");
+    }
+    source += ".globl _entry\n_entry: bl _f0\nbl _f7\nret\n";
+    source += ".section __TEXT,__eh_frame,coalesced,no_toc+strip_static_syms+live_support\n.p2align 3\n";
+    let cie = |k: u32| {
+        format!(
+            "Lcie{k}: .long 20\n.long 0\n.byte 1\n.asciz \"zR\"\n.uleb128 1\n.sleb128 -8\n.byte 30\n.uleb128 1\n\
+             .byte 0x10, 0xc, 31, 0\n.p2align 3\n"
+        )
+    };
+    source += &cie(0);
+    for k in 0..20 {
+        if k == 1 {
+            source += &format!(".quad 0\n{}", cie(1));
+        }
+        source += &format!(".long 28\nLp{k}: .long Lp{k}-Lcie{}\n.quad Lb{k}-.\n.quad 16\n.quad 0\n", u32::from(k > 0));
+    }
+    source += ".subsections_via_symbols\n";
+    let object = t.compile(&["clang", "-target", "arm64-apple-macos11"], "frames.s", &source, &[]);
+    for (name, flags, live) in
+        [("all", &["-dylib"][..], &[0, 1, 7, 19][..]), ("stripped", &["-dylib", "-dead_strip"][..], &[0, 7][..])]
+    {
+        let image = t.link_to_ok(name, &[&object], flags);
+        let entries = unwind_entries(&image);
+        for k in live {
+            let at = sym_addr(&image, &format!("_f{k}"));
+            let entry = entries.iter().find(|entry| entry.0 == at);
+            assert!(entry.is_some_and(|entry| entry.1 >> 24 == 3), "{name}: _f{k} {entries:x?}");
+        }
+        let frames = bald_test_support_macho::image::section_size(&image, "__eh_frame");
+        assert_eq!(frames < 200, name == "stripped", "{name}: {frames} bytes of frames");
+    }
+}

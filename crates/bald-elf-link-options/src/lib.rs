@@ -565,7 +565,8 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
             bald_call_graph_types::CallGraphProfileSort::None
         },
         call_graph_order: &args.elf.optimization.call_graph_order,
-        print_symbol_order: args.elf.diagnostics.print_symbol_order.as_deref(),
+        print_symbol_order: (args.elf.diagnostics.print_symbol_order.as_deref())
+            .map(bald_call_graph_types::SymbolOrderReport::new),
         // Partial links compress the finished image in their writer.
         // Final incremental links rebuild blobs when their contents change.
         compress_debug: if args.elf.output_kind.is_relocatable() {

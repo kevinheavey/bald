@@ -12,11 +12,11 @@ fn overlay_spends_the_maximum_member_while_following_data_spends_more() {
         }
         checks.place(&mut region, 0, b".data", (0x20000005, 1), (true, false, lld)).unwrap();
         assert_eq!(region.cursor, 0x20000006);
-        assert!(checks.finish_in(&[region], false, &Default::default()).is_ok());
+        assert!(checks.finish(&[region], false, &Default::default()).is_ok());
         let mut region = Region { name: "RAM".into(), origin: 0x20000000, length: 4, cursor: 0x20000000 };
         let mut checks = RegionChecks::default();
         checks.place(&mut region, 0, b".two", (0x20000000, 5), (true, true, lld)).unwrap();
-        let error = checks.finish_in(&[region], false, &Default::default()).unwrap_err();
+        let error = checks.finish(&[region], false, &Default::default()).unwrap_err();
         assert!(error.to_string().contains(".two"));
     }
 }

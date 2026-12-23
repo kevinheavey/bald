@@ -1,4 +1,5 @@
 import LinkReferenceDynamicExceptionInput
+import LinkReferenceDynamicSource
 import LinkReferenceDynamicRttiImage
 
 /-! Re-encode both PC-relative edges in a zPLR frame stream. Keep a
@@ -6,20 +7,6 @@ separate description of the targets and byte strings for the audit. -/
 namespace LinkReference.Dynamic.Exceptions
 open Relr.Elf LinkObjects.Unwind
 open Relr.Dynamic.PltX86 (fits disp)
-
-structure TypeEntry where
-  index : Nat
-  slot : Nat
-  name : Name
-
-structure Placed where
-  row : Row
-  lsda : Nat
-  payload : List Nat
-  instructions : List Nat
-  types : List TypeEntry
-
-def Placed.typeField (r : Placed) (t : TypeEntry) := r.lsda + (r.payload.length - 4*t.index)
 
 structure Expected where
   language : Language

@@ -1,4 +1,3 @@
-use crate::absent;
 use bald_fast_relink_plan::input::{Candidate, CandidateKind, FileCheck, InputManifest};
 use bald_input_cache_io::stat_id;
 use bald_input_generation_note::path_note;
@@ -25,12 +24,12 @@ pub(crate) fn sweep<'a, 'link>(
         use rayon::prelude::*;
         (
             par.iter(&manifest.files).map(|file| file_verdict(file, fixed, ordinary_elf)).collect(),
-            absent::hold(Some(par), &manifest.misses),
+            bald_fast_relink_absent::hold(Some(par), &manifest.misses),
         )
     } else {
         (
             manifest.files.iter().map(|file| file_verdict(file, fixed, ordinary_elf)).collect(),
-            absent::hold(None, &manifest.misses),
+            bald_fast_relink_absent::hold(None, &manifest.misses),
         )
     };
     let verdicts = verdicts?;

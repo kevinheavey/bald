@@ -28,16 +28,16 @@ theorem chosen {scope : List Relr.Dynamic.Symbol} {s : Relr.Dynamic.Symbol} {v :
     | some w => exact False.elim (missing w ((selected_iff ..).mp h))
   exact .inr ⟨weak,by simp [winner,globalUse,vis,miss],zero,missing⟩
 
-variable {j k : Job} {b d : ByteArray} {g : Group j b} {h : Group k d}
+variable {src dst : Source} {files others : List Source} {g : Loaded src files} {h : Loaded dst others}
   {r : Request} {o : Dso} {s : Relr.Dynamic.Symbol}
 
-def read (g : Group j b) (o : Dso) (r : Request) (calls : List Request) : Option Nat :=
+def read (g : Loaded src files) (o : Dso) (r : Request) (calls : List Request) : Option Nat :=
   let state := g.after o calls
   match r.expr with
   | .jump _ => (Lazy.invoke policy (scopeOf g.objects) o state r).1
   | _ => some (Relr.Elf.peek 8 state.mem r.site)
 
-def Binds (g : Group j b) (o : Dso) (r : Request) (x : Outcome) :=
+def Binds (g : Loaded src files) (o : Dso) (r : Request) (x : Outcome) :=
   ∃ s v, r.expr.ref = some s ∧ x.requester = o.dir.soname ∧ x.reference = key s ∧
     x.addend = adjustment r.expr ∧ Chosen (scopeOf g.objects) s x.provider v ∧
     ∀ calls, read g o r calls = some ((v+x.addend.getD 0) % 2^64)
@@ -76,7 +76,7 @@ theorem bound (ready : g.objects.all (bindNow g.objects)) (inside : o ∈ g.obje
     cases same
     exact congrArg some eq
 
-def Covers (g : Group j b) (h : Group k d) :=
+def Covers (g : Loaded src files) (h : Loaded dst others) :=
   ∀ o ∈ g.objects, ∀ r ∈ o.rs, ∀ s, r.expr.ref = some s →
     ∃ x, Binds g o r x ∧ ∃ p ∈ h.objects, ∃ q ∈ p.rs, Binds h p q x
 
@@ -95,8 +95,11 @@ private theorem covers (left : g.objects.all (bindNow g.objects))
 /-- Equality is bidirectional on actual sites, allowing duplicate
 lookups to share a word in the other layout. Each direction ranges
 over all objects, including transitive dependencies. -/
-theorem equivalent {libs : List InputFile} (a : Agreement j b libs) :
-    Covers a.left a.right ∧ Covers a.right a.left :=
+theorem Twin.equivalent (a : Twin g h) : Covers g h ∧ Covers h g :=
   ⟨covers a.ready.1 a.ready.2 a.same.1,covers a.ready.2 a.ready.1 a.same.2⟩
+
+theorem equivalent {j : Job} {b : ByteArray} {libs : List InputFile} (a : Agreement j b libs) :
+    Covers a.left a.right ∧ Covers a.right a.left :=
+  Twin.equivalent ⟨a.ready,a.same⟩
 
 end LinkReference.Dynamic.Compare.Scope

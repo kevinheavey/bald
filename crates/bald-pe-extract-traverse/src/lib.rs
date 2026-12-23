@@ -516,7 +516,10 @@ pub fn extract<'a>(
                     definer,
                     load,
                     |loc, id| gnu.arrival(id, loc.0),
-                    |name, member| gnu.direct_after_import(name, member, ar_index),
+                    |name, member| {
+                        gnu.direct_after_import(name, member, ar_index)
+                            .or_else(|| gnu.after_weak(name, member, ar_index, archives))
+                    },
                 )
             }
             PreparedWalk::Lld { symbol_count, eager_parsed, queue_defined, stage_two, lto_output } => {

@@ -8,7 +8,7 @@ variable {j : Job} {b : ByteArray} {g : Group j b} {r : Reference} {v : Nat}
 
 /-- The same instruction reads succeed with identical bytes in the
 initial file mapping and after any sequence of loader writes. -/
-theorem fetchObjectAfter (g : Group j b) {o : Dso} (mem : o ∈ g.objects) (history : List Request) :
+theorem fetchObjectAfter {src : Source} {files : List Source} (g : Loaded src files) {o : Dso} (mem : o ∈ g.objects) (history : List Request) :
     fetch o (g.after o history).mem = fetch o o.mem := by
   have valid := (((Lazy.group_sound g).2.2 o mem).2.2.2.2 history).1
   funext p n

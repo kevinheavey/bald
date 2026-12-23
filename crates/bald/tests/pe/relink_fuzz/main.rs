@@ -7,6 +7,7 @@ mod pdb;
 mod source;
 
 use bald_test_support_verdict::Verdict;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -59,6 +60,8 @@ struct Pe {
     target: &'static Target,
     dialect: Dialect,
     run: bool,
+    /// The directory of the Lean checker, if there is one.
+    checker: Option<PathBuf>,
 }
 
 /// Start Wine once, so that its services do not hold a program's pipes.
@@ -145,7 +148,75 @@ impl Pe {
                 cxx: false,
             },
             run,
+            checker: std::env::var_os("BALD_RELINK_FUZZ_LEAN").map(PathBuf::from),
         })
+    }
+
+    /// What the linker is given besides how to report.
+    fn arguments(&self, spec: &Spec, out: &Path, resources: &str) -> Vec<OsString> {
+        let mut command = Command::new("");
+        let flags = spec.flags(self.link_flags());
+        let library = |dll: &&str| spec.aux.join(format!("{dll}.lib"));
+        if let Some(emulation) = self.target.gnu {
+            command
+                .args(["-m", emulation, "--incremental", "-e", if emulation == "i386pe" { "_entry" } else { "entry" }])
+                .args(["--subsystem", "console"])
+                .args(flags)
+                .arg("-o")
+                .arg(out.join("prog.exe"))
+                .arg(spec.hub)
+                .args(spec.objects)
+                .args(spec.archive)
+                .args(["kernel32", "ntdll"].iter().chain(&LIBRARIES).map(library));
+            return command.get_args().map(OsStr::to_owned).collect();
+        }
+        command.args(["/incremental", "/entry:entry", "/subsystem:console", "/nodefaultlib"]).args(&flags);
+        command.path_arg("/out", &out.join("prog.exe"));
+        if flags.contains(&"/debug:full") {
+            command.path_arg("/pdb", &out.join("prog.pdb")).arg("/pdbaltpath:prog.pdb");
+        }
+        if spec.config.order.is_some() {
+            command.arg(format!("/order:@{}", spec.aux.join("order.txt").display()));
+        }
+        command
+            .arg(spec.hub)
+            .args(spec.objects)
+            .args(spec.archive)
+            .args(["kernel32", "ntdll"].iter().map(library))
+            .arg(spec.aux.join(resources))
+            .args(LIBRARIES.iter().map(library))
+            .arg(format!("/delayload:{DELAYED}.dll"));
+        command.get_args().map(OsStr::to_owned).collect()
+    }
+
+    /// Have the Lean checker, if there is one, compare a program with its inputs.
+    fn verify(&self, image: &Path, spec: &Spec) -> Result<(), String> {
+        let Some(checker) = &self.checker else { return Ok(()) };
+        // It does not know control-flow guard.
+        if spec.flags(self.link_flags()).contains(&"/guard:cf") {
+            return Ok(());
+        }
+        let linker = if self.target.gnu.is_some() {
+            // Bald follows GNU ld and Microsoft's linker unless it has LLD's names.
+            "ld"
+        } else {
+            // It reads resources only from objects. Linkers convert them too.
+            let mut convert = Command::new("llvm-cvtres");
+            convert.arg(format!(
+                "/machine:{}",
+                if self.target.dlltool == "i386:x86-64" { "x64" } else { self.target.dlltool }
+            ));
+            convert.path_arg("/out", &spec.aux.join("units.obj")).arg(spec.aux.join("units.res"));
+            checked(&mut convert, 60)?;
+            "link"
+        };
+        let mut command = Command::new(checker.join("PeLinkMeaningReplay"));
+        command.arg(image).arg(linker).args(self.arguments(spec, image.parent().unwrap(), "units.obj"));
+        let report = checked(&mut command, 300).map_err(|e| format!("{e}\n{command:?}"))?;
+        if !report.contains(" 0 lost exception rows") {
+            return Err(format!("{} lost exception rows: {report}\n{command:?}", image.display()));
+        }
+        Ok(())
     }
 
     fn clang(&self) -> Command {
@@ -280,52 +351,15 @@ impl Format for Pe {
         } else {
             command.env("BALD_CACHE", "0");
         }
-        command.args(["--no-fork", "--stats"]);
-        if let Some(emulation) = self.target.gnu {
-            command
-                .args(["-m", emulation, "--incremental", "-e", if emulation == "i386pe" { "_entry" } else { "entry" }])
-                .args(["--subsystem", "console"])
-                .args(spec.flags(GNU_FLAGS))
-                .arg("-o")
-                .arg(out.join("prog.exe"))
-                .arg(spec.hub)
-                .args(spec.objects)
-                .args(spec.archive)
-                .args(["kernel32", "ntdll"].iter().chain(&LIBRARIES).map(|dll| spec.aux.join(format!("{dll}.lib"))));
-            let mut run = LinkRun::default();
-            run.run(&mut command);
-            run.outputs.push("prog.exe".into());
-            return run;
-        }
-        let flags = spec.flags(self.link_flags());
-        let debug = flags.contains(&"/debug:full");
-        command
-            .args(["/incremental", "/entry:entry"])
-            .args(["/subsystem:console", "/nodefaultlib"])
-            .args(flags)
-            .path_arg("/out", &out.join("prog.exe"));
-        if debug {
-            command.path_arg("/pdb", &out.join("prog.pdb")).arg("/pdbaltpath:prog.pdb");
-        }
-        if spec.config.order.is_some() {
-            command.arg(format!("/order:@{}", spec.aux.join("order.txt").display()));
-        }
-        command
-            .arg(spec.hub)
-            .args(spec.objects)
-            .args(spec.archive)
-            .arg(spec.aux.join("kernel32.lib"))
-            .arg(spec.aux.join("ntdll.lib"))
-            .arg(spec.aux.join("units.res"));
-        command.args(LIBRARIES.map(|dll| spec.aux.join(format!("{dll}.lib")))).arg(format!("/delayload:{DELAYED}.dll"));
+        command.args(["--no-fork", "--stats"]).args(self.arguments(spec, out, "units.res"));
         let mut run = LinkRun::default();
         run.run(&mut command);
         run.outputs.push("prog.exe".into());
-        if debug {
+        if spec.flags(self.link_flags()).contains(&"/debug:full") {
             run.outputs.push("prog.pdb".into());
         }
         // The import library of an image with exports.
-        if out.join("prog.lib").exists() {
+        if self.target.gnu.is_none() && out.join("prog.lib").exists() {
             run.outputs.push("prog.lib".into());
         }
         run
@@ -337,8 +371,14 @@ impl Format for Pe {
         scratch: &Path,
         verdicts: &[Verdict],
         diverged: bool,
-        _spec: &Spec,
+        spec: &Spec,
     ) -> Result<Same, String> {
+        if live.extension().is_some_and(|e| e == "exe") {
+            self.verify(live, spec).map_err(|e| match self.verify(scratch, spec) {
+                Ok(()) => format!("{e}\nThe checker accepts the scratch link."),
+                Err(_) => format!("{e}\nThe checker refuses the scratch link too."),
+            })?;
+        }
         if live.extension().is_some_and(|e| e == "lib") {
             return bytes_equal(live, scratch).map(|()| Same::Bytes);
         }

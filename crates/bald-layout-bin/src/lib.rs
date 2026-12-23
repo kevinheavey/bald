@@ -37,7 +37,7 @@ pub struct BinFinishOptions<'a> {
     pub balanced_order: &'a bald_balanced_order_types::BalancedOrder,
     pub call_graph_profile_sort: bald_call_graph_types::CallGraphProfileSort,
     pub call_graph_order: &'a [bald_call_graph_types::NamedCallGraphEdge],
-    pub print_symbol_order: Option<&'a std::path::Path>,
+    pub print_symbol_order: Option<&'a bald_call_graph_types::SymbolOrderReport<'a>>,
     pub section_order: &'a bald_args_elf::SectionOrder,
     pub gc_sections: bool,
     pub force_common: bool,
@@ -264,8 +264,8 @@ pub fn bin_finish<'link>(
             &link_order_inputs,
             incremental,
         )?;
-        if let Some(path) = opts.print_symbol_order {
-            write_symbol_order(par, path, output_transaction, &order, files, resolution)?;
+        if let Some(report) = opts.print_symbol_order {
+            write_symbol_order(par, report, output_transaction, &order, files, resolution)?;
         }
     }
     if opts.balanced_order.enabled() {
@@ -484,6 +484,22 @@ pub fn bin_finish<'link>(
         !property_inputs.is_empty(),
     );
     let mut arm_attributes = None;
+    // The objects' architecture still picks PLT and veneer code when a
+    // script discards their attributes.
+    if riscv_attribute_inputs.is_empty() && scripted && !relocatable && opts.arch.is_arm() {
+        let mut inputs = Vec::new();
+        for (file, object) in files.iter().enumerate() {
+            for (index, section) in object.sections.iter().enumerate() {
+                if object.section_name(section) == b".ARM.attributes" {
+                    inputs.push(bald_input_types::InputSectionId::from_usize_unchecked(file, index));
+                }
+            }
+        }
+        if !inputs.is_empty() {
+            let policy = (opts.lld, opts.no_warn_mismatch);
+            arm_attributes = Some(bald_arm_attributes::merge_output(files, &inputs, policy, |_, _| {})?.1);
+        }
+    }
     let riscv_attributes = if riscv_attribute_inputs.is_empty() {
         None
     } else {

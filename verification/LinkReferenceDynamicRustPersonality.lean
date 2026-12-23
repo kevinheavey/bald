@@ -1,4 +1,4 @@
-import LinkReferenceDynamicRuntimeTables
+import LinkReferenceDynamicSource
 
 /-! The Rust 1.100 DWARF personality on x86-64 Linux. PC offsets
 refer to instructions inside a call. If libgcc supplies the return

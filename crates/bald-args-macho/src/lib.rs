@@ -234,6 +234,9 @@ pub struct MachoArgs {
     pub separate_cstring_literals: bool,
     /// `-image_base` / `-seg1addr`: the preferred load address.
     pub image_base: Option<u64>,
+    /// `-allow_sub_type_mismatches`: objects for another CPU sub-type may
+    /// go into the image.
+    pub allow_sub_type_mismatches: bool,
     /// `-no_weak_imports`: a weak import is an error.
     pub no_weak_imports: bool,
     /// `-no_inits`: a static initializer is an error.

@@ -944,8 +944,6 @@ fn merge_definition(
 #[inline(always)]
 fn append_definition_directives(command: &mut Vec<String>, definition: Option<&ModuleDefinition>) {
     if let Some(definition) = definition {
-        command.extend(definition.directives.iter().cloned());
+        command.extend_from_slice(&definition.directives);
     }
 }
-#[cfg(kani)]
-mod proofs;

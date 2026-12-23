@@ -37,7 +37,7 @@ def expected (q : Tests) : List Event :=
   else plt q
 
 private theorem lookup : Delivers graph 220 checked := by
-  have store := emit 375 [Event.set .linker] success
+  have store := emit 380 [Event.set .linker] success
   have value : Delivers graph 267 provided :=
     emit 267 [Event.read .linker] (choose 269 (.variant "_623") store error)
   have unplaced := choose 230 (.value "move _568") error value
@@ -61,10 +61,10 @@ def entry : Kind → Nat
   | .section => 9
   | .common => 186
   | .linker => 196
-  | .absolute => 407
-  | .weak => 420
-  | .deferred | .discarded => 610
-  | .dynamic => 522
+  | .absolute => 412
+  | .weak => 425
+  | .deferred | .discarded => 615
+  | .dynamic => 527
 
 def outcome : Kind → Tests → List Event
   | .section => Section.expected
@@ -80,7 +80,7 @@ theorem route (k : Kind) : Delivers graph (entry k) (outcome k) := by
   | «section» => exact Section.route
   | common => exact emit 186 [Event.read .common] success
   | linker => exact Linker.route
-  | absolute => exact emit 407 [Event.set .absolute] success
+  | absolute => exact emit 412 [Event.set .absolute] success
   | weak => exact Weak.route
   | deferred | discarded => exact clear
   | dynamic => exact Dynamic.route

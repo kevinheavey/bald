@@ -110,6 +110,13 @@ pub fn set_subsystem(
         diagnostics.warn(format_args!("bad version number in -subsystem option"));
     }
     pe.subsystem = name;
+    name_versions(pe, major, minor, lld);
+    Ok(())
+}
+
+/// Versions that belong to the winning subsystem name. LLD starts again
+/// from 6.0 unless some component has a switch of its own.
+fn name_versions(pe: &mut bald_args_pe::PeArgs, major: Option<u16>, minor: Option<u16>, lld: bool) {
     if lld && !pe.header.mingw_version_components {
         pe.header.subsystem_version = (6, 0);
     }
@@ -123,7 +130,6 @@ pub fn set_subsystem(
         pe.header.mingw_subsystem_version.1 = minor;
         pe.header.gnu_explicit |= bald_args_pe::explicit::SUBSYSTEM_MINOR;
     }
-    Ok(())
 }
 /// The recognized option owns its spelling, destination and forwarding rules.
 #[derive(Clone, Copy)]
@@ -186,6 +192,11 @@ impl VersionComponent {
         } else {
             version_component(value, self.option())?
         };
+        self.set(pe, value, lld);
+        Ok(())
+    }
+
+    fn set(self, pe: &mut bald_args_pe::PeArgs, value: u16, lld: bool) {
         if lld && !pe.header.mingw_version_components {
             // A later forwarded COFF option can still replace this.
             pe.header.subsystem_version = pe.header.mingw_subsystem_version;
@@ -205,7 +216,6 @@ impl VersionComponent {
                 pe.header.mingw_subsystem_version.1 = value;
             }
         }
-        Ok(())
     }
 }
 /// Compatibility entry point for callers with a raw option name.

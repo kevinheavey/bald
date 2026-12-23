@@ -53,7 +53,6 @@ fn check_dispatch(lld: bool, joined: bool, keyword: &str, initial: Stack) {
         State {
             gnu_pe_i386: None,
             input: &mut state.input,
-            input_stack: &mut state.input_stack,
             common: &mut state.common,
             diagnostics: &mut state.diagnostics,
             elf_dynamic: &mut state.elf_dynamic,

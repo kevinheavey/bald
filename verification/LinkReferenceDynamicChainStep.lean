@@ -8,7 +8,7 @@ namespace LinkReference.Dynamic.Compare.Chain
 open Relr.Dynamic Relr.Elf
 open Relr.Dynamic.Machine (Registers)
 
-variable {j : Job} {b : ByteArray} {g : Group j b}
+variable {src : Source} {files : List Source} {g : Loaded src files}
 
 inductive Phase where
   | enter (key : Startup.Key)
@@ -32,12 +32,12 @@ def Event.called : Event → Bool
   | .call .. => true
   | _ => false
 
-structure Frame (g : Group j b) where
+structure Frame (g : Loaded src files) where
   area : Region g
   pc : Nat
   reserved : Nat := 0
 
-structure Cpu (g : Group j b) where
+structure Cpu (g : Loaded src files) where
   frame : Frame g
   stack : List (Frame g) := []
   regs : Registers := Exit.initial
@@ -54,7 +54,7 @@ scalar inputs stay unknown throughout all partial register operations. -/
 def Cpu.advance (c : Cpu g) (pc : Nat) (r : Registers) : Cpu g :=
   {c with frame.pc := pc, regs := r, pointers := c.pointers.filter (fun p => (r.get p.1).isNone)}
 
-inductive Change (g : Group j b) where
+inductive Change (g : Loaded src files) where
   | halt (status : Nat)
   | more (events : List Event) (next : Cpu g)
 

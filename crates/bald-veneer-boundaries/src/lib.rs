@@ -104,8 +104,51 @@ impl<'a> Index<'a> {
         Index { parts, maxima }
     }
 }
-/// One output's boundary index, built beside its inputs' end.
-pub struct Prebuilt<'a>(Index<'a>);
+/// One output's boundary index, built beside its inputs' end: the summaries
+/// of a large output, or every input's start.
+pub struct Prebuilt<'a>(Boundaries<'a>);
+enum Boundaries<'a> {
+    Index(Box<Index<'a>>),
+    Starts(Vec<u64>),
+}
+
+/// Outputs above which each gets a list of its inputs' starts. Under
+/// `--unique` an input has an output of its own, and neither a pass over all
+/// inputs nor a table of 64 buckets for each output will do.
+const MANY: usize = 16;
+
+/// [`inputs_ends`] for many outputs, most of them small.
+fn starts_and_ends<'view>(
+    par: &bald_par::Par,
+    layout: VeneerLayout<'view, '_>,
+    files: &[FileRef<'_>],
+    outputs: &[OutputSectionId],
+) -> (Vec<u64>, Vec<Prebuilt<'view>>) {
+    let mut slot = vec![u32::MAX; layout.outsecs.len()];
+    for (at, output) in outputs.iter().enumerate() {
+        slot[output.index()] = at as u32;
+    }
+    let slot = &slot;
+    // Each input's output, start and end; an empty one has no end.
+    let mut inputs: Vec<(u32, u64, Option<u64>)> = (par.iter(layout.placements).zip(files))
+        .flat_map_iter(|(placements, file)| {
+            placements.iter().enumerate().filter_map(move |(index, placement)| {
+                let at = slot[placement.out_sec.output_section()?.index()];
+                let size = file.section_geometry(index).0;
+                (at != u32::MAX).then(|| (at, placement.offset, (size != 0).then(|| placement.offset + size)))
+            })
+        })
+        .collect();
+    par.sort_unstable(&mut inputs);
+    let mut rest = &inputs[..];
+    (outputs.iter().enumerate())
+        .map(|(at, &output)| {
+            let own = rest.split_off(..rest.partition_point(|input| input.0 == at as u32)).unwrap_or_default();
+            let end = own.iter().filter_map(|input| input.2).max().unwrap_or(layout.outsecs[output].size);
+            (end, Prebuilt(Boundaries::Starts(own.iter().map(|input| input.1).collect())))
+        })
+        .unzip()
+}
 
 /// Where the last nonempty input of each of `outputs` ends (the output's
 /// size when it has none), and each output's boundary index: one pass over
@@ -116,6 +159,9 @@ pub fn inputs_ends<'view>(
     files: &[FileRef<'_>],
     outputs: &[OutputSectionId],
 ) -> (Vec<u64>, Vec<Prebuilt<'view>>) {
+    if outputs.len() > MANY {
+        return starts_and_ends(par, layout, files, outputs);
+    }
     let slot = |output: OutputSectionId| outputs.iter().position(|&o| o == output);
     let fresh = || (vec![None::<u64>; outputs.len()], outputs.iter().map(|_| Part::new()).collect::<Vec<_>>());
     // Each fold keeps its own 64-bucket part per output, and boundary queries
@@ -146,7 +192,7 @@ pub fn inputs_ends<'view>(
         }
     }
     let ends = ends.iter().zip(outputs).map(|(end, &output)| end.unwrap_or(layout.outsecs[output].size)).collect();
-    (ends, parts.into_iter().map(|parts| Prebuilt(Index::of(parts))).collect())
+    (ends, parts.into_iter().map(|parts| Prebuilt(Boundaries::Index(Box::new(Index::of(parts))))).collect())
 }
 
 /// Cache exact chunk summaries by address bucket. Query earlier maxima and
@@ -157,6 +203,8 @@ pub struct BoundarySearch<'view, 'link> {
     end: u64,
     enabled: bool,
     chunks: OnceCell<Index<'view>>,
+    /// Every input's start, sorted, if they were gathered.
+    starts: Option<Vec<u64>>,
     ends: Vec<u64>,
     code: Vec<u64>,
 }
@@ -166,7 +214,7 @@ impl<'view, 'link> BoundarySearch<'view, 'link> {
         let enabled = end < 2 << 30
             && end > range.saturating_mul(2)
             && layout.placements.iter().map(|p| p.len()).sum::<usize>() >= 65_536;
-        Self { layout, output, end, enabled, chunks: OnceCell::new(), ends: Vec::new(), code: Vec::new() }
+        Self { layout, output, end, enabled, chunks: OnceCell::new(), starts: None, ends: Vec::new(), code: Vec::new() }
     }
     /// Ends before script-created gaps are boundaries too. Ordinary layouts
     /// need only starts, keeping their construction and query costs unchanged.
@@ -192,9 +240,13 @@ impl<'view, 'link> BoundarySearch<'view, 'link> {
         count.checked_sub(1).map(|at| self.code[at])
     }
     /// Use an index [`inputs_ends`] built for this output.
-    pub fn with_index(self, index: Prebuilt<'view>) -> Self {
-        if self.enabled {
-            let _ = self.chunks.set(index.0);
+    pub fn with_index(mut self, index: Prebuilt<'view>) -> Self {
+        match index.0 {
+            Boundaries::Starts(starts) => self.starts = Some(starts),
+            Boundaries::Index(index) if self.enabled => {
+                let _ = self.chunks.set(*index);
+            }
+            Boundaries::Index(_) => {}
         }
         self
     }
@@ -219,6 +271,10 @@ impl<'view, 'link> BoundarySearch<'view, 'link> {
         let limit = limit.min(self.end.next_multiple_of(4).saturating_add(1));
         let count = self.ends.partition_point(|&end| end < limit);
         let input_end = count.checked_sub(1).map(|i| self.ends[i]);
+        if let Some(starts) = &self.starts {
+            let before = starts.partition_point(|&start| start < limit).checked_sub(1).map(|at| starts[at]);
+            return before.max(input_end).max(Some(self.end.next_multiple_of(4)).filter(|&end| end < limit));
+        }
         if !self.enabled {
             return self.layout.boundary_below(par, self.output, limit, self.end).max(input_end);
         }

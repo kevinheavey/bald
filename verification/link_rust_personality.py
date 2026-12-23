@@ -8,7 +8,7 @@ import tempfile
 
 from link_libc import ARGS
 from link_libc_rust import SOURCE, execute
-from link_reference_tools import at, compare_linked, require, run
+from link_reference_tools import at, compare_linked, require, run, unwind_linked
 
 
 HOST = Path(__file__).with_suffix(".c").resolve()
@@ -30,7 +30,8 @@ def probe(data, size, expected):
         require(row == wanted, (data.hex(), row, wanted))
 
 
-def synthetic(replay):
+def synthetic(ref):
+    tool = ref.with_name("SystemLinkUnwindMain")
     # Root at the last pair. A displacement of -3 links to the
     # preceding pair. Rust 1.100 treats a linked action as a catch.
     header = bytes.fromhex("ff ff 01 04 01 02")
@@ -50,17 +51,17 @@ def synthetic(replay):
     path = Path("lsda")
     for data, kind in tables:
         path.write_bytes(data)
-        marker, *rows = run(replay, "--lsda", path, "6").splitlines()
+        marker, *rows = run(tool, "--lsda", path, "6").splitlines()
         require(marker == f"table 0 {len(data)} 6" and rows[1] == f"1 {kind}", (data, rows))
         probe(data, 6, rows)
     # Invalid bytes must fail in the reader before being sent to libstd.
     for bad in [tables[3][0][:-1], tables[4][0].replace(b"\x7d", b"\x7f"),
                 tables[4][0].replace(b"\x7d", b"\x7c")]:
         path.write_bytes(bad)
-        run(replay, "--lsda", path, "6", failure="undecodable Rust LSDA")
+        run(tool, "--lsda", path, "6", failure="undecodable Rust LSDA")
 
 
-def compare(ref, replay, bald, rustc, runtime):
+def compare(ref, bald, rustc, runtime):
     libdir = runtime.parent
     obj = Path("panic.o")
     run(rustc, "--edition=2024", "-Copt-level=2", "-Cprefer-dynamic", "-Cpanic=unwind",
@@ -70,8 +71,18 @@ def compare(ref, replay, bald, rustc, runtime):
     out = Path("panic")
     run(ref, "-o", out, *args)
     execute(out, False)
-    image = out.read_bytes()
-    rows = iter(run(replay, out, obj, runtime, libdir).splitlines())
+    count = 0
+    for flags in [["-fuse-ld=bfd"]] + ([["-B./bin/"]] if bald else []):
+        run("gcc", *flags, "-pie", "-Wl,-rpath,"+str(libdir), "-o", "other", obj, runtime, "-lgcc_s")
+        execute(Path("other"), False)
+        compare_linked(ref, "other")
+        count += decisions(Path("other").read_bytes(), unwind_linked(ref, "other", "--panics"))
+    return count
+
+
+def decisions(image, result):
+    """Give each exception table of the file to the real personality routine."""
+    rows = iter(result.splitlines())
     seen = set()
     count = 0
     for header in rows:
@@ -87,21 +98,15 @@ def compare(ref, replay, bald, rustc, runtime):
             if normal.startswith("install-"):
                 seen.add((search, forced == "resume"))
     require({("resume", False), ("found", False), ("found", True)} <= seen, seen)
-    for flags in [["-fuse-ld=bfd"]] + ([["-B./bin/"]] if bald else []):
-        run("gcc", *flags, "-pie", "-Wl,-rpath,"+str(libdir), "-o", "other", obj, runtime, "-lgcc_s")
-        execute(Path("other"), False)
-        compare_linked(ref, "other")
     return count
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ref", type=Path)
-    parser.add_argument("replay", type=Path)
     parser.add_argument("--bald", type=Path)
     args = parser.parse_args()
     ref = args.ref.resolve()
-    replay = args.replay.resolve()
     bald = args.bald.resolve() if args.bald else None
     rustc = Path(run("rustc", "--print", "sysroot").strip()) / "bin" / "rustc"
     libdir = Path(run("rustc", "--print", "target-libdir").strip())
@@ -112,8 +117,8 @@ def main():
             Path("bin/ld").symlink_to(bald)
         run("gcc", "-O2", "-Wall", "-Wextra", "-Werror", "-std=c11", HOST,
             "-Wl,-rpath,"+str(libdir), runtime, "-lgcc_s", "-o", "probe")
-        synthetic(replay)
-        count = compare(ref, replay, bald, rustc, runtime)
+        synthetic(ref)
+        count = compare(ref, bald, rustc, runtime)
     print(f"Compared Rust search, cleanup and forced unwinding at {count} offsets and seven test LSDAs")
 
 

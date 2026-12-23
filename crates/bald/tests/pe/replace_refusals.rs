@@ -512,6 +512,38 @@ fn gnu_style_strong_references_to_weak_defaults_link_in_full() {
     assert!(app == fs::read(t.path("fresh.exe")).unwrap());
 }
 
+/// A library's member that only defines a name weakly does not end GNU ld's
+/// search, so the first reference to the name can load another one as well.
+#[test]
+fn references_to_a_library_name_defined_weakly_first_match_a_full_link() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    let link = |out: &str, cache: Option<&str>| {
+        let mut command = Command::new(bald_executable());
+        command
+            .args(["--no-fork", "--stats", "-m", "i386pep", "--incremental"])
+            .args(["-e", "entry", "-o"])
+            .arg(t.path(out))
+            .args(["m.o", "other.o", "lib.a"].map(|name| t.path(name)));
+        match cache {
+            Some(cache) => command.env("BALD_CACHE", cache),
+            None => command.env_remove("BALD_CACHE"),
+        };
+        command.checked_output()
+    };
+    let compile = |name: &str, src: &str| compile_mingw(&t, name, src);
+    compile("weak", "__attribute__((weak)) int chosen(void) { return 1; }");
+    compile("strong", "int chosen(void) { return 7; }");
+    compile("other", "int other(void) { return 5; }");
+    t.llvm_ar("lib.a", &[&t.path("weak.o"), &t.path("strong.o")]);
+    compile("m", "int other(void); int entry(void) { return other()*3; }");
+    link("app.exe", None);
+    compile("m", "int other(void); int chosen(void); int entry(void) { return other()*3 + chosen(); }");
+    link("app.exe", None);
+    assert_exit_in_prefix(&t.path("app.exe"), &t.path("wine"), 22);
+    link("fresh.exe", Some("0"));
+    assert_exit_in_prefix(&t.path("fresh.exe"), &t.path("wine"), 22);
+}
+
 /// GNU `--defsym name=target` redirects references to `name` even where an
 /// object defines it, which a patch reading a changed object would bind to.
 #[test]

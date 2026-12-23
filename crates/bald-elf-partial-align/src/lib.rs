@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
-use bald_elf_types::{Arch, SHF_EXECINSTR};
+use bald_elf_abi::Rela;
+use bald_elf_types::{Arch, EM_RISCV, R_RISCV_CALL, R_RISCV_CALL_PLT, R_RISCV_HI20, R_RISCV_RELAX, SHF_EXECINSTR};
 use bald_input_types::{FileRef, InputSectionId, SectionId};
 use bald_layout_bin_types::Bin;
 use bald_layout_placement::Deletions;
@@ -15,6 +16,40 @@ pub struct Padding {
     pub relocation: u32,
 }
 
+/// Whether the output of a partial link says it has RISC-V compressed code.
+pub fn compressed(files: &[FileRef<'_>]) -> bool {
+    files.iter().any(|file| file.e_machine == EM_RISCV && file.e_flags & 1 != 0)
+}
+
+/// Code without compressed instructions says nothing of what it aligns to
+/// four bytes, which its links keep. Merged with compressed code, it may no
+/// longer have a call or `lui` made two bytes long: the final link would shift
+/// a trap handler or a word after it by two. GNU ld and LLD both do.
+pub struct Sizes {
+    fixed: bool,
+    shortened: Option<u64>,
+}
+
+impl Sizes {
+    pub fn new(object: FileRef<'_>, compressed: bool) -> Self {
+        Self { fixed: compressed && object.e_flags & 1 == 0, shortened: None }
+    }
+
+    /// `rela`, or a null record for the R_RISCV_RELAX of such an instruction.
+    #[inline]
+    pub fn keep(&mut self, rela: Rela) -> Rela {
+        if !self.fixed {
+            return rela;
+        }
+        match rela.rtype() {
+            R_RISCV_CALL | R_RISCV_CALL_PLT | R_RISCV_HI20 => self.shortened = Some(rela.r_offset),
+            R_RISCV_RELAX if self.shortened == Some(rela.r_offset) => return Rela { r_info: 0, ..rela },
+            _ => {}
+        }
+        rela
+    }
+}
+
 /// A partial link that puts an aligned input after relaxable code pads it
 /// with an `R_RISCV_ALIGN` (LoongArch: `R_LARCH_ALIGN`) of worst-case NOPs,
 /// so the final link's relaxation keeps it aligned. Relaxable code is what
@@ -25,7 +60,7 @@ pub fn prepare(files: &[FileRef], bin: &mut Bin<'_>, arch: Arch) -> Result<Vec<P
         return Ok(Vec::new());
     }
     let riscv = arch.is_riscv();
-    let minimum = if riscv && files.iter().any(|f| f.e_flags & 1 != 0) { 2 } else { 4 };
+    let minimum = if compressed(files) { 2 } else { 4 };
     let (relax, align) = if riscv { (51, 43) } else { (100, 102) };
     let effective: FxHashMap<_, _> =
         bin.script_plans

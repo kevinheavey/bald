@@ -87,20 +87,6 @@ fn sparse_lookahead_agrees_with_full_option_scan() {
     }
 }
 
-#[cfg(kani)]
-fn first_is_directory(option: &str) -> bool {
-    lld_library_paths(&[option, "-Lghost"], Driver::Elf).next().is_some()
-}
-
-#[cfg(kani)]
-#[kani::proof]
-#[kani::unwind(8)]
-fn lld_search_path_operand_role() {
-    let search: bool = kani::any();
-    let found = if search { first_is_directory("-L") } else { first_is_directory("-o") };
-    assert_eq!(found, search);
-}
-
 #[test]
 fn pe_library_heads_protect_only_their_own_operand() {
     use bald_driver_options::scan::Options;

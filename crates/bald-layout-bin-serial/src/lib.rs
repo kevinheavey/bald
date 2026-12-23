@@ -321,7 +321,7 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
             .map(|file_idx| {
                 let (mut items, mut unique) = (Vec::with_capacity(files[file_idx].sections.len() / 2), 0);
                 let result = classify(file_idx, &mut |item| {
-                    unique += usize::from(matches!(&item, Item::Place(place) if place.unique));
+                    unique += usize::from(matches!(&item, Item::Place(place) if place.unique || place.deferred));
                     items.push(item);
                     Ok(())
                 });

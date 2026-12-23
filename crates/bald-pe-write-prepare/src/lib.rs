@@ -62,6 +62,8 @@ pub struct Prepared<'a> {
     pub common_out: Option<OutputSectionId>,
     /// Each common symbol's (offset, size) in `common_out`.
     pub common_spans: Vec<(u64, u64)>,
+    /// The same symbols, for a script to place.
+    pub script_commons: Vec<symbols::ScriptCommon<'a>>,
     pub forced_symbols: Vec<&'a [u8]>,
     pub forced_imports: FxHashSet<&'a [u8]>,
     pub thunk_syms: Vec<BString>,
@@ -487,6 +489,7 @@ pub fn prepare_timed<'a>(
         common_place: symbols.common_place,
         common_out: symbols.common_out,
         common_spans: symbols.common_spans,
+        script_commons: symbols.script_commons,
         forced_symbols: imports.forced_symbols,
         forced_imports: imports.forced_imports,
         thunk_syms: imports.thunk_syms,

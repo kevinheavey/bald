@@ -405,7 +405,11 @@ impl BaseEnv for At<'_, '_, '_> {
                 (last != index).then(|| self.probe.read(last)).flatten()
             });
         }
-        self.probe.definition_value(self.probe.resolution.lookup(name)?.def)
+        match self.probe.resolution.lookup(name) {
+            Some(global) => self.probe.definition_value(global.def),
+            // Layout defines a name such as `_end` that only the script mentions.
+            None => Some(if name.starts_with(b".sizeof.") { PROBE } else { self.probe.base }),
+        }
     }
     fn symbol_section(&self, name: &[u8]) -> Option<SectionRef> {
         if let Some(index) = self.probe.symbol_index(name, self.index) {
@@ -421,7 +425,9 @@ impl BaseEnv for At<'_, '_, '_> {
                 | SymbolSection::BodyDot(section) => Some(section),
             };
         }
-        let id = self.probe.resolution.lookup_idx(name)?;
+        let Some(id) = self.probe.resolution.lookup_idx(name) else {
+            return (!name.starts_with(b".sizeof.")).then_some(SectionRef::Output(u32::MAX));
+        };
         if let Some(section) = self.probe.native_sections.borrow().get(&id) {
             return section.clone();
         }

@@ -64,6 +64,12 @@ structure State where
   dynamicLinker : Bool := true
   warnings : List String := []
 
+/-- GNU ld's behavior where the older reference commands differ. -/
+def defaults : State :=
+  { job := {
+      options := {flavor := some .gnu, archiveMode := .gnu}
+      loading := {output := {relro := true}} } }
+
 def State.link (s : State) (f : Job → Job) : State := {s with job := f s.job}
 def State.options (s : State) (f : LinkOptions → LinkOptions) := s.link fun j => {j with options := f j.options}
 def State.relaxation (s : State) (f : Relaxation → Relaxation) :=
@@ -150,7 +156,9 @@ private def State.tag (s : State) (tag : Nat) (value : String) :=
 
 def emulations : List (String × Nat) :=
   [("elf_x86_64",62),("aarch64linux",183),("aarch64elf",183),("elf64lriscv",243),
-   ("elf64lppc",21),("elf64loongarch",258)]
+   ("elf64lppc",21),("elf64loongarch",258),("elf32_x86_64",0x1003e),("elf_i386",3),
+   ("armelf_linux_eabi",40),("elf64_s390",22),("m68kelf",4),("shlelf_linux",42),("shlelf",42),
+   ("elf32ppclinux",20),("elf32ppc",20),("elf64_sparc",43)]
 
 /-- Options without an argument, named without their leading dashes. -/
 def nullary (name : String) : Option (State → ResultOf State) :=
@@ -203,6 +211,8 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | "relax-fast" => flag (·.relaxation ({· with relax := some true, fast := true}))
   | "relax" => flag (·.relaxation ({· with relax := some true, fast := false}))
   | "no-relax" => flag (·.relaxation ({· with relax := some false, fast := false}))
+  -- The code of our PLT for 32-bit PowerPC is always read-only.
+  | "secure-plt" => flag id
   | "no-undefined" => flag (·.loading ({· with noUndefined := true}))
   | "allow-shlib-undefined" => flag (·.loading ({· with openLibraries := some true}))
   | "no-allow-shlib-undefined" => flag (·.loading ({· with openLibraries := some false}))
@@ -388,6 +398,13 @@ def shortNullary : List (String × String) :=
    ("-r","relocatable"),("-i","relocatable"),("-q","emit-relocs"),("-M","print-map"),
    ("-w","w"),("-V","V"),("-g","g")]
 
+/-- The name in `NAME=VALUE`, and the value if there is a `=`. -/
+def cut (raw : String) : String × Option String :=
+  let name := String.ofList (raw.toList.takeWhile (· != '='))
+  match raw.toList.dropWhile (· != '=') with
+  | [] => (name,none)
+  | _::value => (name,some (String.ofList value))
+
 /-- A long name can follow one dash, except where GNU ld reads the
 first letter as a short option with an attached argument. -/
 def longName (arg : String) : Option String :=
@@ -395,7 +412,7 @@ def longName (arg : String) : Option String :=
   else if !arg.startsWith "-" || arg.length < 3 then none
   else
     let raw := (arg.drop 1).toString
-    let name := (raw.splitOn "=").headD ""
+    let name := (cut raw).1
     if name.length < 2 || ["o","l"].any (name.startsWith ·) then none
     else if (nullary name).isSome || (valued name).isSome then some raw else none
 
@@ -411,11 +428,11 @@ def parse (s : State) : List String → ResultOf State
     return s.link fun j => {j with inputs := j.inputs ++ rest.map (.literal · s.flags)}
   | arg :: rest => do
     if let some raw := longName arg then
-      let name::value := raw.splitOn "=" | invalid s!"unknown option {arg}"
+      let (name,value) := cut raw
       if name.length < 2 then invalid s!"unknown option {arg}"
-      if !value.isEmpty then
+      if let some value := value then
         let some f := valued name | invalid s!"unknown option {arg}"
-        return ← parse (← apply s name (f · ("=".intercalate value))) rest
+        return ← parse (← apply s name (f · value)) rest
       if (valued name).isSome && !optionalValue.contains name then
         let some f := valued name | invalid s!"unknown option {arg}"
         let value::tail := rest | invalid s!"missing argument to {arg}"

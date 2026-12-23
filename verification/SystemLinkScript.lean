@@ -60,7 +60,7 @@ def tableOf (s : Source) (files : Array ObjectFile) (extra : List String) : Tabl
   Table.make s (files.toList.map (·.path)) (extra ++ "COMMON" :: files.toList.flatMap fun f => f.sections.toList.map (·.name))
 
 /-- GNU ld's names for sections that the linker makes. -/
-def aliases (static : Bool) (name : String) : List String :=
+def aliases (m : Machine) (static : Bool) (name : String) : List String := List.map m.spell <|
   match name with
   -- GNU ld names these tables after the sections that they relocate.
   | ".rela.dyn" => [name,".rela.got",".rela.data"]
@@ -79,7 +79,7 @@ def membersOf (p : Plan) (made : Array OutputSection) : Array Member := Id.run d
     let (file,name) := nameOf p.link.source.files a.file c
     let first := Frames.named c && !frames
     if first then frames := true
-    out := out.push ⟨.atom i,file,name,c.kind,c.flags &&& 0x407,if first then 8 else c.align,c.size,0,
+    out := out.push ⟨.atom i,file,name,c.kind,c.flags &&& 0x407,if first then p.machine.word else c.align,c.size,0,
       if p.options.erratum && c.code then AArch64.fragiles c.data else []⟩
   let linker := p.link.source.files.size
   if frames then out := out.push ⟨.made ".eh_frame.end",linker,".eh_frame",1,2,1,4,0,[]⟩
@@ -119,10 +119,10 @@ private def Step.add (ms : List Member) : Step → Step
 
 /-- Give every member to the first description that takes it. The result
 includes the members that none takes. -/
-def distribute (t : Table) (static : Bool) (all : Array Member) : List Step × List Member := Id.run do
+def distribute (t : Table) (machine : Machine) (static : Bool) (all : Array Member) : List Step × List Member := Id.run do
   let find := fun (m : Member) => (match m.piece with
     | .atom _ => t.slots m.file m.name
-    | .made _ => (((aliases static m.name).map (t.slots m.file)).find? fun s => !s.isEmpty).getD [] : List Slot)
+    | .made _ => (((aliases machine static m.name).map (t.slots m.file)).find? fun s => !s.isEmpty).getD [] : List Slot)
   let mut waiting : List (Member × List Slot) := (all.map fun m => (m,find m)).toList
   let mut steps : Array Step := #[]
   -- The statements outside of the INSERT block that is open.
@@ -174,6 +174,7 @@ structure Context where
   /-- Input symbols that expressions read: a constant, or a place in an atom. -/
   inputs : List (String × (Nat ⊕ (Nat × Nat)))
   tlsAlign : Nat
+  machine : Machine := .x86
   deriving Inhabited
 
 structure State where
@@ -292,7 +293,7 @@ def Work.item (c : Context) (next : Nat) (w : Work) (i : Item) : Work :=
     match value c e.forData next t with
     | none => fail s!"cannot evaluate {render t}"
     | some v =>
-      let w := {w with data := w.data.push (w.dot-w.start,le n v.1)}
+      let w := {w with data := w.data.push (w.dot-w.start,c.machine.store n v.1)}
       {w with state := {w.state with env := {w.state.env with dot := w.dot+n}}}
   | .select _ => w
 
@@ -306,15 +307,15 @@ private def shape (o : Output) (ps : List Part) (ms : List Member) : Nat × Bool
   let bytes := ps.any fun | .item (.bytes ..) => true | _ => false
   (if ms.isEmpty then 3 else ms.foldl (fun f m => f ||| m.flags) 0,o.storage == .reserved || (ms.all (·.zero) && !bytes))
 
-private def kindOf (o : Output) (zero : Bool) (ms : List Member) : Nat × Nat :=
+private def kindOf (w : Nat) (table : Option Nat) (o : Output) (zero : Bool) (ms : List Member) : Nat × Nat :=
   if zero then (8,0) else
   match o.name with
-  | ".init_array" => (14,8)
-  | ".fini_array" => (15,8)
-  | ".preinit_array" => (16,8)
+  | ".init_array" => (14,w)
+  | ".fini_array" => (15,w)
+  | ".preinit_array" => (16,w)
   | _ => match ms with
-    | [m] => (if m.kind == 0x70000001 then 1 else m.kind,m.stride)
-    | _ => (if !ms.isEmpty && ms.all (·.kind == 7) then 7 else 1,0)
+    | [m] => (if m.kind == 0x70000001 && table.isNone then 1 else m.kind,m.stride)
+    | _ => (if !ms.isEmpty && ms.all (table == some ·.kind) then 0x70000001 else if !ms.isEmpty && ms.all (·.kind == 7) then 7 else 1,0)
 
 /-- Where an output section goes: its alignment, address and load address. -/
 structure Berth where
@@ -325,7 +326,7 @@ structure Berth where
 /-- Add a finished output section and advance the location counter. `before`
 is the state of the script in front of the section, and `e` the one that
 placed it. -/
-def finish (before e : Env) (cmd : Script.Command) (o : Output) (ms : List Member) (at_ : Berth) (w : Work) : State :=
+def finish (m : Machine) (before e : Env) (cmd : Script.Command) (o : Output) (ms : List Member) (at_ : Berth) (w : Work) : State :=
   let s := w.state
   let size := w.dot-at_.addr
   let sec : Script.Section := ⟨at_.addr,at_.target.lma,size,at_.align⟩
@@ -335,7 +336,7 @@ def finish (before e : Env) (cmd : Script.Command) (o : Output) (ms : List Membe
     {s with env := {before with symbols := s.env.symbols, sections}}
   else
   let tls := cmd.flags &&& 0x400 != 0
-  let (kind,stride) := kindOf o w.zero ms
+  let (kind,stride) := kindOf m.word m.unwindTable o w.zero ms
   let region := if cmd.flags &&& 1 != 0 then Region.data else if cmd.flags &&& 4 != 0 then .code else .constant
   let row : OutputSection := {
     name := o.name, kind, flags := cmd.flags, align := at_.align, stride, region, pieces := w.pieces, made := w.made
@@ -379,7 +380,7 @@ def place (c : Context) (next : Nat) (s : State) (o : Output) (ps : List Part) :
   | some at_ =>
     let sec : Script.Section := ⟨at_.addr,at_.target.lma,0,at_.align⟩
     let inner := {e with dot := at_.addr, body := some o.name, sections := (o.name,sec)::e.sections}
-    finish s.env e cmd o ms at_ (ps.foldl (Work.part c next sub) {state := {s with env := inner}, start := at_.addr, zero})
+    finish c.machine s.env e cmd o ms at_ (ps.foldl (Work.part c next sub) {state := {s with env := inner}, start := at_.addr, zero})
 
 /-- Run one statement. `next` is the alignment of the next section. -/
 def Step.run (c : Context) (next : Nat) (s : State) : Step → State
@@ -419,7 +420,7 @@ def Context.results (c : Context) (s : State) : Later :=
   {sections := s.env.sections
    symbols := s.env.symbols ++ c.inputs.map fun (name,v) => match v with
     | .inl n => (name,n,none)
-    | .inr (a,off) => (name,(atoms.getD a 0+off)%2^64,none)}
+    | .inr (a,off) => (name,(atoms.getD a 0+off)%c.machine.space,none)}
 
 /-- The final run, which reads its own results. -/
 structure Final where
@@ -445,7 +446,7 @@ def Final.Holds (f : Final) (l : Layout) : Prop :=
   let s := f.context.run (some f.later) f.headers
   s.problem = none ∧ f.context.results s = f.later ∧
     s.sections.toList.map outline = l.sections.toList.map outline ∧
-      (∀ x ∈ s.env.symbols, l.defined[x.1]? = some x.2.1) ∧ 64+56*l.segments.size ≤ f.headers
+      (∀ x ∈ s.env.symbols, l.defined[x.1]? = some x.2.1) ∧ f.context.machine.headers l.segments.size ≤ f.headers
 
 instance (f : Final) (l : Layout) : Decidable (f.Holds l) := by
   unfold Final.Holds

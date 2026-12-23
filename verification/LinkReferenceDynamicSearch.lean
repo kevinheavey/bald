@@ -1,5 +1,5 @@
 import LinkReferenceDynamicCatch
-import LinkReferenceDynamicRuntimeTables
+import LinkReferenceDynamicSource
 
 /-! Search one C++ call site's action chain in the encoded order.
 Offsets are relative to the FDE's start. The caller supplies the PC

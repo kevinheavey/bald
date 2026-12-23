@@ -92,8 +92,9 @@ search-directory assertion. Replay it at that commit with:
 cargo kani --tests -p bald-args-spelling --harness lld_search_path_operand_role -Z concrete-playback --concrete-playback print
 ```
 
-The fixed lookahead uses the driver's existing option-arity scanner. A Kani
-harness checks the two token roles in the production scanner. A separate
+The fixed lookahead uses the driver's existing option-arity scanner.
+[LibraryPathScan](../verification/aeneas/LibraryPathScan.lean) proves that it finds
+the directories of all search options and no others, for any command line. A separate
 exhaustive Rust test puts a directory-looking operand and a genuine following
 directory after each spelling in the pinned 657-row ELF option schema,
 including both forms of joined-or-separate options. This also checks that
@@ -1126,7 +1127,7 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   ELF constructor, selector and resolver for arbitrary lists of output
   requests. It includes exact conflicts and whether shared was ever seen.
   [Visible output modes](../verification/aeneas/CliVisibleModes.lean)
-  connects the startup option iterator, [production dispatch](../crates/bald-args-parse-a/src/link_mode.rs)
+  connects the startup option iterator, [production dispatch](../crates/bald-args-plain/src/link_mode.rs)
   and resolver. For every normalized word the Rust dispatcher calls
   the selector with the specified output request or leaves the mode
   alone. It preserves the parsed tag even on a conflict. For any prefix
@@ -1172,7 +1173,7 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   LLD output name and ld64's bare `-l`.
   [Sequential dispatch](../verification/aeneas/CliDispatchRefines.lean)
   starts with a normalized ELF argument slice and runs the extracted
-  head selector, [route](../crates/bald-args-parse-a/src/link_mode.rs)
+  head selector, [route](../crates/bald-args-plain/src/link_mode.rs)
   and resolver. It gives the ordered operand instructions and the first
   mode conflict, missing operand, unhandled head or final resolution.
   No arity function is supplied. Changing only owned values preserves
@@ -1269,15 +1270,9 @@ for assumptions beyond Lean’s `propext`, `Quot.sound` and `Classical.choice`.
   WebAssembly rules. Program metadata, fallback and eligibility for
   inference are inputs. The proof supplies the UTF-8 conversion, separator
   test and the closures over the same argument list.
-* [Response table verification](../verification/aeneas/CliTableRefines.lean) checks
-  the initializer loop and lookup for every byte in both POSIX dialects.
-  The native replay also compares all 512 entries. [Transition verification](../verification/aeneas/CliBytesRefines.lean)
-  checks the POSIX quote, whitespace and escape decisions with a successful
-  lookahead, and the Windows quote and backslash rules. [Writing](../verification/aeneas/CliWriterRefines.lean)
-  folds the extracted byte and close functions and proves that the
-  canonical reader recovers every argument when twice each word length
-  fits in `usize`. The fold supplies the framing, expands slash runs and
-  uses lists for the combined wire.
+* The `args` catalog of small crates proves that the shipped
+  [response-file](response-replay-verification.md) writer and readers agree on
+  every argument. The native replay also compares all 512 entries of the byte table.
 
 These proofs cover individual decisions and specified compositions.
 The check preserves the translated Rust bodies and parameterizes external

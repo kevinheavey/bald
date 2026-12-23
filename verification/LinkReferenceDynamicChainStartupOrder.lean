@@ -6,7 +6,7 @@ result can differ from picking the next ready object in reverse BFS. -/
 namespace LinkReference.Dynamic.Compare.Chain.Startup
 open Relr.Dynamic Relr.Elf
 
-variable {j : Job} {b : ByteArray} {g : Group j b}
+variable {src : Source} {files : List Source} {g : Loaded src files}
 
 structure Record where
   node : Node
@@ -88,7 +88,7 @@ theorem arrange_exact {rs sorted} (ok : arrange rs = .ok sorted) :
   cases ok
   exact ⟨valid.1,.inr (Lifecycle.order_exact valid.2).2⟩
 
-def schedule (g : Group j b) : Except String (List Record) := do
+def schedule (g : Loaded src files) : Except String (List Record) := do
   arrange (← g.objects.attach.mapM read)
 
 theorem mapped {α β γ : Type} {f : α → Except String β}

@@ -584,6 +584,11 @@ impl Sections {
         self.has_output_addresses =
             outputs().any(|os| os.addr.is_some() || os.region.is_some() || os.lma_region.is_some() || os.at.is_some());
     }
+    /// The flags `INPUT_SECTION_FLAGS` tests a common symbol by. LLD gives
+    /// each a writable section; GNU ld's `COMMON` sections have none.
+    pub fn common_flags(&self) -> u64 {
+        if self.lld { bald_elf_types::SHF_ALLOC | bald_elf_types::SHF_WRITE } else { 0 }
+    }
     pub fn commands(&self) -> &bald_script_assignments::commands::Commands<Command> {
         &self.commands
     }

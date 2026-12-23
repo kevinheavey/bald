@@ -251,27 +251,30 @@ pub fn rewrite(
         .collect();
     let mut runs = Vec::with_capacity(inputs.len());
     let mut tombstones = Vec::new();
-    // Deferred CREL tables can still fail decoding. Keep their allocation
-    // and diagnostics on the serial path.
     let mut count = 0;
     let parallel = independent
         && alignment_padding.is_empty()
         && rayon::current_num_threads() > 1
-        && files.iter().all(|obj| obj.lazy_relas.is_empty())
         && inputs.iter().any(|&(fi, shndx, _, _, _)| {
-            count += files[fi].relas.get(shndx).len();
+            count += files[fi].relocation_count(shndx);
             count >= 64 << 10
         });
-    if parallel {
-        let kept: Vec<usize> = (par.iter(&inputs))
-            .map(|&(fi, shndx, _, _, _)| {
-                let records = files[fi].relas.get(shndx);
-                match deletions.section(InputSectionId::from_usize_unchecked(fi, shndx)) {
-                    Some(ranges) => records.iter().filter(|record| !ranges.erased(record.r_offset)).count(),
-                    None => records.len(),
-                }
-            })
-            .collect();
+    // Deferred CREL tables are decoded here and can fail: the serial path
+    // then reports the first error in input order.
+    let kept: Option<Vec<usize>> = parallel
+        .then(|| {
+            (par.iter(&inputs))
+                .map(|&(fi, shndx, _, _, _)| {
+                    let records = files[fi].relas_for(shndx).ok()?;
+                    Some(match deletions.section(InputSectionId::from_usize_unchecked(fi, shndx)) {
+                        Some(ranges) => records.iter().filter(|record| !ranges.erased(record.r_offset)).count(),
+                        None => records.len(),
+                    })
+                })
+                .collect::<Option<_>>()
+        })
+        .flatten();
+    if let Some(kept) = kept {
         let count_kept: usize = kept.iter().sum();
         let mut lengths = vec![0; tables.len()];
         for (&(_, _, section, offset, _), &len) in inputs.iter().zip(&kept) {

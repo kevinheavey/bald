@@ -481,7 +481,7 @@ private theorem dite_at {t : Prop} [Decidable t] (f : t → Get α) (g : ¬t →
     (if h : t then f h else g h : Get α) b p = if h : t then f h b p else g h b p := by
   split <;> rfl
 
-private theorem getUnsigned_step (bits : Nat) (b : ByteArray) (p : Nat) :
+theorem getUnsigned_step (bits : Nat) (b : ByteArray) (p : Nat) :
     getUnsigned bits b p =
       if h : p < b.size then
         let c := b[p].toNat

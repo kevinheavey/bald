@@ -49,9 +49,9 @@ fn render_namespace(arguments: std::fmt::Arguments<'_>) -> String {
 #[kani::stub(<str as std::fmt::Debug>::fmt, unexpected_debug)]
 #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
 #[kani::unwind(5)]
-fn namespace_validation_prioritizes_undefined_treatment_then_versions_then_exports() {
+fn namespace_validation_prioritizes_undefined_treatment_then_exports_and_ignores_versions() {
     let mut args = ManuallyDrop::new(MachoArgs::default());
-    let (export, hide, current, compat, shared, bundle, flat): (bool, bool, bool, bool, bool, bool, bool) = kani::any();
+    let (export, hide, current, compat, bundle, flat): (bool, bool, bool, bool, bool, bool) = kani::any();
     // An unexported list that names nothing (empty, or comments only) does
     // not conflict with exports, as in ld64.lld.
     let named: bool = kani::any();
@@ -69,15 +69,13 @@ fn namespace_validation_prioritizes_undefined_treatment_then_versions_then_expor
         _ => UndefinedTreatment::Warning,
     };
     let lists = export && hide && named;
-    let versions = (current || compat) && (!shared || bundle);
+    let versions = current || compat;
     let namespace = !flat && policy >= 2;
-    let result = ManuallyDrop::new(validate_namespace(&args, shared));
-    assert_eq!(result.is_err(), lists || versions || namespace);
+    let result = ManuallyDrop::new(validate_namespace(&args));
+    assert_eq!(result.is_err(), lists || namespace);
     if let Err(err) = result.as_ref() {
         let expected = if namespace {
             if policy == 2 { SUPPRESS } else { WARNING }
-        } else if versions {
-            "-current_version and -compatibility_version require -dylib"
         } else {
             "cannot use both exported and unexported symbol lists"
         };

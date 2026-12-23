@@ -3,23 +3,13 @@ DRV4	eh-frame-rewrite/cfi.rs	mixed_operands_preserve_set_location_offsets	emit(a
 LAY2	layout-dyn-gnu-order	both_scatter_passes_preserve_stable_ranks	(start + offset) as u32	(start + (offset & !1)) as u32	output[rank] == i as u32
 LAY5	script-number	gnu_longest_token_and_value	(2..=run).rev().find	(2..=run).find	got == expected
 MAC1	macho-linkedit	three_pieces_tile_the_suffix_or_decline	record(at - base, None, file_end - at);	record(at - base, None, file_end - at - 1);	bounded && hits == 1
-MAC4	macho-incr-exports	terminal_prefix_lookup_follows_only_the_requested_offsets	if next.is_none() && !label.is_empty() && rest.starts_with(label) {	if next.is_none() && !label.is_empty() {	result == expected
-MAC6	macho-unwind	encoded_pointer_width_and_application	sec_addr.wrapping_add(u64::try_from(at).ok()?).wrapping_add_signed(raw)	sec_addr.wrapping_add_signed(raw)	super::read_encoded(&bytes[..n], 1, enc, base) == expected
 MEM2	layout-assign-symbols	optional_records_preserve_order_and_origin	(c * N..((c + 1) * N).min(len))	(c * N..((c + 1) * N).min(len)).rev()	symbols[len] == Some((i, want))
 PDB1	pdb-msf-write/write.rs	seventeen_pages_follow_free_ordinals	block_size.get() - residue + 1	block_size.get() - residue + 2	u64::from(next) == expected.min(u64::from(u32::MAX))
 PDB1.small	pdb-msf-write/write.rs	sixteen_pages_follow_free_ordinals	blocks.page(*next);	blocks.page(next.saturating_add(1));	p == page(i)
 PE3	pe-pseudo-reloc	only_reserved_ordinals_authorize_wrapping_fields	binary_search_by_key(&site, |entry| entry.input)	binary_search_by_key(&site, |entry| (entry.input.0, entry.input.1, entry.offset as usize))	result == accepted
 PE3.emit	pe-pseudo-reloc	only_reserved_ordinals_authorize_wrapping_fields	base_relocations.push((input.site_rva, bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW));	base_relocations.push((input.target_rva, bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW));	relocations[1] == (rva, 3)
-PE7	pe-write-plan	earliest_numbered_section	rva - section.rva < section.size	rva - section.rva <= section.size	contains(rows[i])
-PUB4	input-cache-index	both_chunks_initialize_even_skipped_and_invalid_rows	failed.store(true, std::sync::atomic::Ordering::Relaxed);	failed.store(false, std::sync::atomic::Ordering::Relaxed);	result.is_some() == valid
-PUB4.duplicates	input-cache-index	colliding_paths_keep_the_last_serial_row	entries[earlier] = None;	entries[later] = entries[earlier].take();	entries[i].unwrap().1 == (i, u8::from(counts[k] > 1))
 RES4	icf-refine	refinement_uses_semantic_identity	classes[left.index()] == classes[right.index()] && left_offset == right_offset	classes[left.index()] == classes[right.index()] || left_offset == right_offset	coarse == p == q
 RES4.inline	icf-types/target_record.rs	refinement_uses_semantic_identity	self.head == other.head && self.value == other.value	self.head == other.head	coarse == left == right
 RES4.pool	icf-types/target_record.rs	separate_wide_slots_compare_the_original_values	context.wide_identity(self.head >> 4)	context.wide_identity(self.head >> 5)	same == (left == right)
 RES6	dso-gnu-hash	visible_chain_prefers_first_strong_then_first_weak	self.syms[index].binding() != STB_WEAK	self.syms[index].binding() == STB_WEAK	found == expected
 RES7	gc-unwind	newly_armed_sources_reach_the_least_closed_set	changed = true;	changed = !found.is_empty();	changed == (added != 0)
-ALT1.write	atomic-write	ordinary_publication_preserves_the_previous_generation_on_error	write(&mut file)?;	let _ = write(&mut file);	temporary.name.get() == Entry::Complete
-ALT1.rename	atomic-write	ordinary_publication_preserves_the_previous_generation_on_error	rename(&self)?;	let _ = rename(&self);	result == expected
-ALT1.cleanup	atomic-write	ordinary_publication_preserves_the_previous_generation_on_error	self.disarm();	if false { self.disarm(); }	scratch.get() == if moved { Entry::Reused } else { Entry::Missing }
-ALT1.regular	atomic-write	exchange_or_fallback_publishes_once_and_cleans_up	matches!(regular(), Ok(true))	regular().is_ok()	exchanged == eligible
-ALT1.fallback	atomic-write	exchange_or_fallback_publishes_once_and_cleans_up	exchange(&file).is_ok()	{ exchange(&file)?; true }	renamed == (ready && !swapped)

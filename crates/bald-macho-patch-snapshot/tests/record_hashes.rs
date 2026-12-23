@@ -53,6 +53,7 @@ fn snapshots_hash_derived_and_folded_bytes_and_retain_incremental_member_digests
                         dead_strip: false,
                         optional_dylibs: Vec::new(),
                         left_out_dylibs: Vec::new(),
+                        left_out_exports: Default::default(),
                         has_weak_exports: false,
                         has_weak_dylib_exports: false,
                         has_weak_rust_dylib_exports: false,
