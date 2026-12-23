@@ -520,6 +520,12 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   `.bss` would silently overlap it. picolibc's GNU script does this with a
   `.tbss_space` section after `.tbss`:
   `.tbss_space (NOLOAD) : { . = ADDR(.tbss); . = . + SIZEOF(.tbss); }`.
+- In LLD mode with `-z separate-code` the file is padded after the last code
+  LOAD, unless the next LOAD starts on the page where that one ends. LLD (23)
+  pads there too; the page is then mapped from later in the file, and what
+  came before on it reads as zeros.
+- `-r` with `/DISCARD/ : { *(COMMON) }` keeps the COMMON symbols in LLD mode.
+  LLD (23) drops them, and leaves relocations against them without a symbol.
 - A script splitting RELRO into several runs gets one PT_GNU_RELRO (lld 23
   writes one per run); only the first run is protected unless only read-only
   data separates them.

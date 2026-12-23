@@ -663,6 +663,12 @@ fn layout_retained(
             && policy.rules.paging == Paging::Demand
             && segment.flags & PF_X != 0
             && (declared || Some(group_index) == last_code)
+            // A next LOAD on the same page would map it from other file bytes,
+            // hiding the end of this one (LLD pads there all the same).
+            && groups.get(group_index + 1).is_none_or(|next| {
+                let last = segment.vaddr.wrapping_add(segment.memsz.saturating_sub(1));
+                pages.align_down(outsecs[next[0].1].addr) != pages.align_down(last)
+            })
         {
             offset = pages
                 .checked_align_up(offset)

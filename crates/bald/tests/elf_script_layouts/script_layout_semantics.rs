@@ -48,12 +48,12 @@ impl Case {
 /// `-z separate-loadable-segments`) the file offset after the last section of
 /// the last executable PT_LOAD is rounded up to the max page size, also under a
 /// SECTIONS script, so the pages the R+X LOAD maps from the file hold no
-/// non-code bytes. GNU mode (one RWE LOAD here, as GNU ld) is unaffected.
+/// non-code bytes. GNU mode is unaffected.
 #[test]
 fn lld_separate_code_pads_the_file_after_the_code_under_a_script() {
     let case = Case::scripted(
         ".text\n.globl _start\n_start: nop\n.section .rodata,\"a\"\n.quad 1\n.data\n.quad 2\n",
-        "SECTIONS { . = 0x10000; .text : { *(.text) } .rodata : { *(.rodata) } .data : { *(.data) } }\n",
+        "SECTIONS { . = 0x10000; .text : { *(.text) } . += 0x1000; .rodata : { *(.rodata) } .data : { *(.data) } }\n",
     );
     for flag in ["separate-code", "separate-loadable-segments"] {
         case.link("ld.lld", &["-z", flag]);
@@ -63,6 +63,24 @@ fn lld_separate_code_pads_the_file_after_the_code_under_a_script() {
     // Control: LLD's default (noseparate-code) packs them.
     case.link("ld.lld", &[]);
     assert_eq!(case.section_offset(".rodata"), 0x1001);
+}
+
+/// The padding above cannot help where data follows the code on one page: it
+/// only maps that page a second time, from later in the file, so the program
+/// reads zeros for what the first mapping held (as LLD 23's output does).
+#[test]
+fn lld_separate_code_keeps_one_file_page_for_code_and_data_on_one_page() {
+    let case = Case::scripted(
+        ".text\n.globl _start\n_start: nop\n.data\n.long 3\n.section .stub,\"ax\"\nret\n\
+         .bss\n.zero 64\n.section .late,\"aw\"\n.long 4\n",
+        "SECTIONS { . = 0x10000; .text : { *(.text) } . = 0x20000; .data : { *(.data) } .stub : { *(.stub) }\n\
+         .bss : { *(.bss) } .late : { *(.late) } }\n",
+    );
+    for page in ["max-page-size=0x1000", "max-page-size=0x10000"] {
+        case.link("ld.lld", &["-z", "separate-code", "-z", page]);
+        let distance = case.section_address(".late") - case.section_address(".data");
+        assert_eq!(case.section_offset(".late") - case.section_offset(".data"), distance, "-z {page}");
+    }
 }
 
 /// `AT(ADDR(.twice))` on an empty second description of `.twice` means the
