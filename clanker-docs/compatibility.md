@@ -799,9 +799,18 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   ELF layout differs from GNU ld's and LLD's on purpose. It keeps spare PT_NULL
   program headers, leaves 64 KiB of room between sections, and writes
   `.eh_frame_hdr`/PT_GNU_EH_FRAME even without `--eh-frame-hdr` (compiler
-  drivers pass it anyway). Nothing loader-visible changes for the worse; files
-  are a little larger. `--no-incremental` gives the plain layout, which
+  drivers pass it anyway). Nothing loader-visible changes for the worse. Files
+  are a little larger, and about 5 MB longer, mostly holes, once a patch has
+  added its loaded area; `strip` keeps that area.
+  `--no-incremental` gives the plain layout, which
   upstream test suites compare (`BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL=0`).
+- Accepted limit: a patch puts the code and data that outgrew their places in
+  a loaded area at the end of the file, after the debug sections, with
+  `.bald.text`, `.bald.rodata` and `.bald.data` headers after the others.
+  `dwz` 0.15 refuses such a file ("Allocatable section in x after
+  non-allocatable ones"), since it moves only what follows the last loaded
+  section. Packages are linked once or with `--no-incremental`, which
+  `dwz` accepts.
 
 The layout used for patch relinks and the cache used for replaying unchanged
 output are separate controls. Use `--cache=0` when you need a link to run

@@ -177,6 +177,9 @@ beside the output when the output is in a directory marked as a cache, such
 as Cargo's `target/`. See the
 [incremental linking settings](clanker-docs/compatibility.md#incremental-layout)
 for details.
+Use `--no-incremental` for programs you package: tools that rewrite debug
+information, such as `dwz`, reject an ELF file that an incremental link has
+patched.
 
 An explicit command-line setting takes precedence over its environment
 default when linking.
