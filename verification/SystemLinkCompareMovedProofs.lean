@@ -68,7 +68,7 @@ theorem Relay.goes {v : View} {b : ByteArray} (r : Relay v b (writes v b)) {bias
 
 /-- A function that has moved is one of the compared sections, and a call to
 its old address reaches it. `loaded_byte` says which instructions are there. -/
-theorem moved_function {x : Image} {b : ByteArray} (a : Agreement x b) {n : Nat × Nat} {m : Moved x a.view b}
+theorem moved_function {x : Image} {b : ByteArray} {f : Option Folding} (a : Agreement x b f) {n : Nat × Nat} {m : Moved x a.view b}
     (moved : (n,m) ∈ a.report.moved.toList) {bias : Nat} {memory : Nat → Nat} (loads : Loads a.view b bias memory) :
     ∃ s ∈ a.report.contents, s.atom = m.atom ∧
       Goes memory (bias+m.relay.start) ((bias+s.base+m.off) % 2^64) := by
@@ -81,7 +81,7 @@ theorem moved_function {x : Image} {b : ByteArray} (a : Agreement x b) {n : Nat 
 
 /-- Everything that needs the address of a function gets the same one: pointers,
 instructions and the symbol table for other modules. -/
-theorem one_address {x : Image} {b : ByteArray} (a : Agreement x b) {s t : (Nat × Nat) × Nat}
+theorem one_address {x : Image} {b : ByteArray} {f : Option Folding} (a : Agreement x b f) {s t : (Nat × Nat) × Nat}
     (hs : s ∈ a.report.taken) (ht : t ∈ a.report.taken) (same : s.1 = t.1) : s.2 = t.2 := by
   rw [← a.single s (Array.mem_toList_iff.mpr hs),← a.single t (Array.mem_toList_iff.mpr ht),same]
 

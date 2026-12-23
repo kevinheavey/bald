@@ -73,7 +73,9 @@ def stale(image, tool, args):
     if program.exists() and old.exists() and old.read_bytes() != image.read_bytes():
         outputs = [subprocess.run([path], capture_output=True, timeout=60) for path in (program, image.with_name("prog"))]
         before, now = ((p.returncode, p.stdout) for p in outputs)
-        if before != now:
+        # The programs print the order of a table, which this option leaves open.
+        shuffled = any("--shuffle-sections" in a for a in args)
+        if before != now and not shuffled:
             p = subprocess.run([tool, old, *args], text=True, capture_output=True)
             if p.returncode == 0:
                 print(f"accepted a stale file: {old} prints {before}, not {now}", file=sys.stderr)

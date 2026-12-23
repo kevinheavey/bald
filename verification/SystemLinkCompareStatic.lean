@@ -49,25 +49,4 @@ def registered (v : View) (b : ByteArray) : Result (Option (HashSet Nat) × Arra
   require ((List.range (used.size-1)).all fun i => used[i]!.code+used[i]!.size ≤ used[i+1]!.code) "overlapping unwind records"
   return (some starts,rows.map fun r => (r.code,r.record))
 
-/-- Symbols that bound a table which only static programs look up by name. -/
-def bounds : List (String × String × String) :=
-  [("__preinit_array_start","__preinit_array_end",".preinit_array"),
-   ("__init_array_start","__init_array_end",".init_array"),
-   ("__fini_array_start","__fini_array_end",".fini_array")]
-
-/-- The output section that such a symbol bounds, and whether it is the start. -/
-def arrayPart (x : Image) (name : String) : Option (OutputSection × Bool) := do
-  let (start,_,part) ← bounds.find? fun (s,e,_) => s == name || e == name
-  return (x.layout.sections[← x.layout.at_[part]?]!,start == name)
-
-/-- Both ends of a table without contents are at one place, and the ends of the startup
-relocations are where they were read. -/
-def closed (x : Image) (edges : Array (String × Nat)) (relocations : Nat × Nat) : Result Unit := do
-  let at_ := fun name => (edges.find? (·.1 == name)).map (·.2)
-  for (start,stop,part) in bounds do
-    require (x.layout.has part || at_ start == at_ stop) s!"unexpected {part}"
-  let (start,stop) := (at_ "__rela_iplt_start",at_ "__rela_iplt_end")
-  if relocations.1 == relocations.2 then require (start == stop) "unread startup relocations"
-  else require (start == some relocations.1 && stop == some relocations.2) "the program does not apply its relocations"
-
 end SystemLink.Compare

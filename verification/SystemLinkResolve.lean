@@ -208,6 +208,11 @@ def wants (c : Choosing) : Candidate → Bool
     !c.libraries.any (·.soname == lib.soname) && (always ||
       s.offers.any fun o => (c.table.find? o.name).any fun g => g.missing && (g.strict || !named))
 
+/-- Take the table out, so that nothing else holds it and it can change in
+place. A copy for each file would make a large link quadratic. -/
+@[noinline] private def split (c : Choosing) : Table Claim × Choosing := (c.table,{c with table := {}})
+
+/-- Let a file into the link. -/
 def load (c : Choosing) : Candidate → Result Choosing
   | .object file _ summary => do
     require (file.machine == c.machine) s!"{file.path}: expected a file for {c.machine.describe}, found {file.machine.describe}"
@@ -221,12 +226,14 @@ def load (c : Choosing) : Candidate → Result Choosing
     for g in file.comdats do
       if comdats.contains g.signature then dropped := dropped.insertMany g.members
       else comdats := comdats.insert g.signature
-    let table ← c.table.add (Claim.join c.multiple) (if dropped.isEmpty then summary else file.summary dropped)
+    let (table,c) := c.split
+    let table ← table.add (Claim.join c.multiple) (if dropped.isEmpty then summary else file.summary dropped)
     return {c with table, flags, comdats, order := c.order.push (.object c.files.size)
                    files := c.files.push file, dropped := c.dropped.push dropped}
   | .shared lib _ summary => do
     require (lib.machine == c.machine) s!"{lib.path}: expected a file for {c.machine.describe}, found {lib.machine.describe}"
-    return {c with table := ← c.table.add (Claim.join c.multiple) summary, order := c.order.push (.shared c.libraries.size)
+    let (table,c) := c.split
+    return {c with table := ← table.add (Claim.join c.multiple) summary, order := c.order.push (.shared c.libraries.size)
                    libraries := c.libraries.push lib}
 
 def search : Search Choosing Candidate := ⟨wants,load⟩
@@ -256,6 +263,8 @@ def intern (c : Choosing) (r : Resolved) (name : String) (f : Global → Global)
 
 /-- Number the names that the files mention, and note how. -/
 def collect (c : Choosing) (roots : List String) : Resolved := Id.run do
+  -- Functions that change a row must not hold `r`, or it would be copied.
+  let machine := c.machine
   let mut r : Resolved := {machine := c.machine, flags := c.flags, files := c.files, dropped := c.dropped, libraries := c.libraries}
   for name in roots do r := (r.intern c name fun g => {g with strong := true}).1
   for loaded in c.order do
@@ -275,7 +284,7 @@ def collect (c : Choosing) (roots : List String) : Resolved := Id.run do
         let see := fun (g : Global) => {g with
           regular := true, visibility := strict g.visibility s.visibility
           strong := g.strong || (undefined && s.binding != 2)
-          variant := g.variant || r.machine.variant s.other}
+          variant := g.variant || machine.variant s.other}
         let answers := if undefined then [referenceName s.name] else definedNames s.name
         let (r',k) := r.intern c (answers.headD s.name) see
         r := r'
