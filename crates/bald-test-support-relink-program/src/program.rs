@@ -21,11 +21,11 @@ pub enum Kind {
 
 #[derive(Clone, Debug)]
 pub struct Func {
-    pub(crate) name: String,
+    pub name: String,
     pub(crate) base: u32,
     /// (template, constant) pairs; see [`op`].
     pub(crate) ops: Vec<(u8, u32)>,
-    pub(crate) weak: bool,
+    pub weak: bool,
     pub(crate) vis: Vis,
     /// A function this one calls while its depth argument is positive.
     pub(crate) calls: Option<String>,
@@ -38,14 +38,14 @@ pub struct Global {
     pub name: String,
     pub kind: Kind,
     pub values: Vec<u32>,
-    pub(crate) weak: bool,
+    pub weak: bool,
     pub(crate) vis: Vis,
 }
 
 #[derive(Clone, Debug)]
 pub struct Unit {
     pub id: u32,
-    pub(crate) funcs: Vec<Func>,
+    pub funcs: Vec<Func>,
     pub globals: Vec<Global>,
     /// Linked as an archive member rather than a loose object.
     pub archived: bool,

@@ -128,6 +128,11 @@ impl Pe {
         }
         let run = target.run && (cfg!(windows) || available("wine"));
         let checker = std::env::var_os("BALD_RELINK_FUZZ_LEAN").map(PathBuf::from);
+        // Relinks often match a scratch link in behaviour only.
+        if !run && checker.is_none() && (target.gnu.is_some() || !available("llvm-pdbutil")) {
+            eprintln!("skipping: needs Wine, or llvm-pdbutil for a program with a PDB");
+            return None;
+        }
         if run {
             start_wine();
         }
@@ -435,6 +440,19 @@ impl Format for Pe {
         Ok(Same::Behaviour)
     }
 
+    /// lld-link, and Bald as it, take one weak definition of a name.
+    fn weak_clash(&self) -> bool {
+        self.target.gnu.is_none()
+    }
+
+    fn unrun(&self) -> Option<&'static str> {
+        // `Pe::new` leaves out hosts with neither.
+        Some(match self.checker {
+            Some(_) => "the Lean checker compares the image with its inputs",
+            None => "the parts of the image, which its PDB places, are compared by what they refer to",
+        })
+    }
+
     fn run(&self, out: &Path) -> Option<Result<String, String>> {
         if !self.run {
             return None;
@@ -515,6 +533,7 @@ fn pe_arm64_relinks_match_scratch_links() {
 #[test]
 fn comparison_by_parts_sees_a_misdirected_call() {
     let Some(pe) = Pe::new(&ARM64) else { return };
+    // (The Lean checker alone lets it run without.)
     if !available("llvm-pdbutil") {
         eprintln!("skipping: needs llvm-pdbutil");
         return;

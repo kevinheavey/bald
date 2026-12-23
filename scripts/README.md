@@ -728,10 +728,16 @@ after each links through the relink cache into `live/` and with
 program must run, except for some PE and Mach-O patches that match only in
 behaviour.
 
-Without a PDB, PE images are compared only by running them, so where
+A match in behaviour only counts when the program ran, or when something else
+compared what the outputs mean; the summary counts the steps nothing ran as
+`Unrun`. Without a PDB, PE images are compared only by running them, so where
 Wine cannot run them every link writes one: its section contributions name the
 parts of both images, and each relocated field, export, import, exception row,
 symbol address and line must refer to the same part.
+
+A linker that panics, dies of a signal, hangs or fails without an error is a
+finding even when the scratch link fails the same way. So is a refusal by both,
+unless its errors are about a function or variable that the edit defined twice.
 
 The test suite runs a few short seeds per format. The environment turns that
 into a long run:

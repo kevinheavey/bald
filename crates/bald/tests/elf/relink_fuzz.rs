@@ -196,6 +196,9 @@ impl Elf {
             command.arg(format!("-Wl,--symbol-ordering-file={}/order.txt", spec.aux.display()));
         }
         if spec.config.script > 0 {
+            // GNU ld inserts into the default script only what `-T` names, and
+            // drops that script for a `-T` one that inserts nothing.
+            command.args(SCRIPTS[spec.config.script as usize].contains(" INSERT ").then_some("-T"));
             command.arg(spec.aux.join("fuzz.ld"));
         }
         if cache {
