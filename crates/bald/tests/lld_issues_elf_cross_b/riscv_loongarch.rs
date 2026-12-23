@@ -259,3 +259,28 @@ fn emitted_low_parts_name_their_labels_under_discard_all() {
         assert!(crate::support::symbol(&out, "other").is_none(), "{option}");
     }
 }
+
+/// `ld.lld -r -x` drops a group's signature symbol and writes 0; GNU ld and
+/// LLD take such an object in another partial link.
+#[test]
+fn a_partial_link_takes_a_group_without_a_signature() {
+    let Some(c) = Case::new(&["yaml2obj", "llvm-readelf"]) else { return };
+    let yaml = "--- !ELF
+FileHeader: {Class: ELFCLASS64, Data: ELFDATA2LSB, Type: ET_REL, Machine: EM_RISCV}
+Sections:
+  - Name: .group
+    Type: SHT_GROUP
+    Link: .symtab
+    Info: 0
+    Members: [{SectionOrType: GRP_COMDAT}, {SectionOrType: .text.f}]
+  - {Name: .text.f, Type: SHT_PROGBITS, Flags: [SHF_ALLOC, SHF_EXECINSTR, SHF_GROUP], Content: \"67800000\"}
+Symbols:
+  - {Name: f, Section: .text.f, Binding: STB_GLOBAL}
+";
+    let (yaml, object) = (c.write("group.yaml", yaml), c.path("group.o"));
+    let made = std::process::Command::new("yaml2obj").arg(&yaml).arg("-o").arg(&object).output().unwrap();
+    assert!(made.status.success(), "{}", stderr(&made));
+    let out = c.link_ok("out.o", &["-r"], &[&object]);
+    let groups = view("llvm-readelf", &["-gW"], &out);
+    assert!(groups.contains(".text.f"), "{groups}");
+}

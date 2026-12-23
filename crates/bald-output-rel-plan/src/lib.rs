@@ -271,7 +271,8 @@ fn plan_for<'link, const LLD: bool>(
                     .and_then(|symbols| symbols.get(si))
                     .copied()
                     .with_context(|| format!("{}: COMDAT group references missing local symbol {si}", obj.name))?;
-                if signature == 0 {
+                // ld.lld's own `-r -x` writes groups without a signature.
+                if signature == 0 && si != 0 {
                     bail!("{}: COMDAT group signature symbol {si} was discarded", obj.name);
                 }
                 if obj.sym_real_section(si).is_some_and(|s| obj.sections[s.index()].sh_type == SHT_GROUP) {
