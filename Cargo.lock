@@ -19748,6 +19748,8 @@ dependencies = [
 name = "bald-pe-incr-symtab-owners"
 version = "1.0.0"
 dependencies = [
+ "bald-coff",
+ "bald-coff-types",
  "bald-pe-incr-model",
  "bald-pe-incr-state",
  "rustc-hash",
