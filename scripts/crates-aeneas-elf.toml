@@ -3,6 +3,8 @@
 # scripts/crates-aeneas-wasm.toml for the keys.
 
 [models]
+"bald_layout_script_input_order.tree_order" = "fail"
+"alloc.slice.Slice.sort_by" = "fun s f => bald_par.sort.stable (fun a b => do let (o, _) ← coreopsfunctionFnMutFPairShared0TSharedTOrderingInst.call_mut f (a, b); ok o) s"
 "core.char.methods.Char.is_digit" = "fun c r => do let d ← core.char.methods.Char.to_digit c r; ok d.isSome"
 "core.slice.Slice.last" = "fun s => ok s.val.getLast?"
 "Shared0U64.Insts.CoreOpsBitBitAndU64U64.bitand" = "fun x y => ok (x &&& y)"
@@ -548,12 +550,11 @@ cases = "SectionAssertCases"
 modules = { LoopRounds = [], SectionAssert = ["recognized", "kept", "assigned"] }
 
 [layout-bin-chunks]
-roots = ["crate::lookup::_::merge_type", "crate::lookup::_::first_match", "crate::_::first", "crate::PackedClass::new", "crate::PackedClass::get", "bald_layout_bin_names::_::classify"]
-include = ["bald_layout_bin_names::_", "bald_layout_section_init::_", "bald_elf_types::_", "bald_layout_bin_script::ContribRank", "bald_layout_bin_script::_::eq", "bald_script_sections::InputSpecId", "bald_script_sections::_::eq"]
-types = ["bald_arithmetic.Pow2Alignment"]
+roots = ["crate::lookup::_::merge_type", "crate::lookup::_::first_match", "crate::_::first", "crate::PackedClass::new", "crate::PackedClass::get", "crate::_::reserve", "crate::choose_run", "bald_layout_bin_names::_::classify"]
+include = ["bald_arithmetic::_", "bald_layout_bin_names::_", "bald_layout_section_init::_", "bald_elf_types::_", "bald_layout_bin_script::ContribRank", "bald_layout_bin_script::_::eq", "bald_script_sections::InputSpecId", "bald_script_sections::_::eq"]
 opaque = ["crate::lookup::same_name"]
 cases = "ChunkTypesCases"
-modules = { Straight = [], ChunkTypes = ["merge_exact", "grouping", "uniform", "classified", "found", "folded_arrays_match"], ClassWords = ["read_back"] }
+modules = { Straight = [], ChunkTypes = ["merge_exact", "grouping", "uniform", "classified", "found", "folded_arrays_match"], ClassWords = ["read_back"], RunPacking = ["placeAll_exact"], AlignUp = [], ChunkRuns = ["reserve_exact", "choose_exact", "holds_next", "holds_first"] }
 
 [elf-stack-policy]
 roots = ["crate::default_execstack", "crate::verdict", "crate::note"]
@@ -676,7 +677,7 @@ modules = { Straight = [], HintedNames = ["lookup_exact", "new_exact", "section_
 roots = ["crate::append"]
 include = ["bald_arithmetic::_", "bald_elf_types::_", "bald_layout_merge_types::_", "bald_address_domains::_", "bald_output_section_bits::_"]
 cases = "SectionAppendCases"
-modules = { Straight = [], RunPacking = ["placeAll_exact"], SectionAppend = ["append_exact", "filled_apart"] }
+modules = { Straight = [], RunPacking = ["placeAll_exact"], AlignUp = [], SectionAppend = ["append_exact", "filled_apart"] }
 
 [output-apply-x86-64-section]
 roots = ["crate::run", "crate::_::new"]
@@ -810,3 +811,16 @@ include = ["bald_input_types::_", "bald_input_origin::Origin", "bald_input_origi
 types = ["bald_global_name.ShortBytes", "bald_input_decompress.sections.Overrides", "bald_input_facts.section_sizes.SectionSizes", "bald_input_facts.symbol_features.SymbolFeatures", "bald_input_relocations.lazy.LazyRelocations", "bald_input_relocations.RelaTables", "bald_input_storage.LinkStorage", "bald_section_class.SectionClass", "bald_section_class.features.NameFlags", "bald_section_class.features.SectionFeatures"]
 cases = "SymbolStepCases"
 modules = { Straight = [], SymbolStep = ["step_exact"], SymbolWalk = ["settled"], SymbolWinner = ["winner_exact"] }
+
+[layout-bin-constructors]
+roots = ["crate::sort_gnu_inits"]
+include = ["bald_layout_bin_names::InitPriority", "bald_layout_bin_names::_::gnu_compare", "bald_layout_bin_names::_::cmp", "bald_layout_bin_names::_::eq", "bald_layout_bin_names::_::clone", "bald_layout_bin_names::_::GNU_DEFAULT", "bald_input_types::InputSectionId", "bald_input_types::FileId", "bald_input_types::SectionId", "bald_input_types::_::cmp", "bald_input_types::_::clone"]
+opaque = ["bald_layout_script_input_order::tree_order"]
+parallel = true
+cases = "ConstructorOrderCases"
+modules = { Straight = [], ConstructorOrder = ["Below.away", "sorted_first"], ConstructorSort = ["below_exact", "sort_exact"] }
+
+[layout-script-input-order]
+roots = ["crate::init_priority_of"]
+cases = "InitPrioritiesCases"
+modules = { Straight = [], LoopRounds = [], InitPriorities = ["decimal_exact", "priority_exact", "suffix_exact", "number_read"] }

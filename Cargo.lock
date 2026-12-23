@@ -7949,6 +7949,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-layout-bin-constructors"
+version = "1.0.0"
+dependencies = [
+ "bald-input-types",
+ "bald-layout-bin-names",
+ "bald-layout-script-input-order",
+]
+
+[[package]]
 name = "bald-layout-bin-core"
 version = "2.0.0"
 dependencies = [
@@ -8214,6 +8223,7 @@ dependencies = [
  "bald-elf-types",
  "bald-error",
  "bald-input-types",
+ "bald-layout-bin-constructors",
  "bald-layout-bin-names",
  "bald-layout-bin-order",
  "bald-layout-bin-script",

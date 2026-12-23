@@ -5,11 +5,9 @@ open Aeneas Aeneas.Std Result
 open bald_layout_bin_chunks
 namespace ChunkTypesCases
 
-instance : Foreign Unit := ⟨Unit⟩
-
 private def text (n : Nat) : Slice Std.U8 := .from (List.replicate (min n 3) 97#u8) (by simp; scalar_tac)
 
-private def chunk (n : Nat) (t : Std.U32) : Chunk := ⟨text n,none,2#u64,0#u64,t,0#u64,(),none⟩
+private def chunk (n : Nat) (t : Std.U32) : Chunk := ⟨text n,none,2#u64,0#u64,t,0#u64,1#u64,none⟩
 
 private def look (lld : Bool) : lookup.ChunkLookup := ⟨lld,false,none⟩
 
@@ -42,6 +40,23 @@ def ChunkFolded : Option Nat :=
 def ClassHigh : Option (Nat × Nat) :=
   match (do let p ← PackedClass.new (.Normal 7#u32 6442450945#u64); p.get).match with
   | .ok (.Normal chunk rel) => some ((let c : Std.U32 := chunk; c.val),rel.val)
+  | _ => none
+
+private def run (size align : Std.U64) (latest : Option Std.U32) : Chunk :=
+  ⟨text 1,none,2#u64,0#u64,1#u32,size,align,
+    latest.bind fun n => if h : n.val ≠ 0 then some ⟨⟨n,by simpa using h⟩⟩ else none⟩
+
+/-- The run after one aligned to 8, for sections aligned to 16 and 4: its size and alignment, if it is another one. -/
+def RunStrict : List (Option (Nat × Option (Nat × Nat))) :=
+  let runs : Slice Chunk := .from [run 32#u64 16#u64 (some 1#u32),run 5#u64 8#u64 none] (by simp; scalar_tac)
+  [16#u64,4#u64].map fun align => match (choose_run runs 0#usize align).match with
+    | .ok (i,new) => some (i.val,new.map fun c => (c.size.val,c.align.val))
+    | _ => none
+
+/-- The offset of 3 bytes aligned to 4 after 5 bytes, and the size of the run. -/
+def RunRoom : Option (Option Nat × Nat) :=
+  match (Chunk.reserve (run 5#u64 8#u64 none) 4#u64 3#u64).match with
+  | .ok (r,c) => some ((match r with | .Ok o => some o.val | .Err _ => none),c.size.val)
   | _ => none
 
 end ChunkTypesCases

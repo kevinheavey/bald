@@ -141,6 +141,14 @@ impl<'link> Chunk<'link> {
         Self { size: 0, align, latest: None, ..*self }
     }
 
+    /// Put a section at the end of this run and return its offset in the run.
+    #[inline(always)]
+    pub fn reserve(&mut self, align: bald_arithmetic::Pow2Alignment, advance: u64) -> Result<u64, &'static str> {
+        let start = align.checked_align_up(self.size).ok_or("input section alignment overflows u64")?;
+        self.size = start.checked_add(advance).ok_or("input section size overflows u64")?;
+        Ok(start)
+    }
+
     #[inline]
     pub fn name(&self) -> &'link [u8] {
         self.name
@@ -157,6 +165,24 @@ impl<'link> Chunk<'link> {
     pub fn sh_type(&self) -> u32 {
         self.sh_type
     }
+}
+
+/// The latest run of the name whose first run is `first`, and the run that
+/// has to follow it if a section aligned to `align` is too strict for it.
+#[inline(always)]
+pub fn choose_run<'link>(
+    runs: &[Chunk<'link>],
+    first: usize,
+    align: bald_arithmetic::Pow2Alignment,
+) -> (usize, Option<Chunk<'link>>) {
+    // Aeneas can match a copied field, not one inside the slice.
+    let latest = runs[first].latest;
+    let latest = match latest {
+        Some(latest) => latest.get() as usize,
+        None => first,
+    };
+    let run = &runs[latest];
+    (latest, if align.get() > run.align.get() { Some(run.next_run(align)) } else { None })
 }
 
 /// Keep the usual handful of output chunks inline. Only files with more
@@ -178,17 +204,20 @@ impl<'link> Chunks<'link> {
         &mut self.0
     }
 
-    /// The run that takes the next section of the name whose first run is `first`.
-    #[inline(always)]
-    pub fn latest(&self, first: usize) -> usize {
-        self.0[first].latest.map_or(first, |latest| latest.get() as usize)
-    }
-
     /// Start another run of `first`'s name.
     pub fn continue_run(&mut self, first: usize, run: Chunk<'link>) -> usize {
         let index = self.push(run);
         self.0[first].latest = u32::try_from(index).ok().and_then(std::num::NonZeroU32::new);
         index
+    }
+
+    /// The run for a section aligned to `align` of the name whose first run is `first`.
+    #[inline(always)]
+    pub fn run_for(&mut self, first: usize, align: bald_arithmetic::Pow2Alignment) -> usize {
+        match choose_run(&self.0, first, align) {
+            (_, Some(run)) => self.continue_run(first, run),
+            (latest, None) => latest,
+        }
     }
 
     pub fn push(&mut self, c: Chunk<'link>) -> usize {

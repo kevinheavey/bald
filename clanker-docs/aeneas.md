@@ -527,6 +527,12 @@ The suite replaced 349 Kani harnesses:
   a model that packing each file's sections first gives the same offsets.
   [ClassWords](../verification/aeneas/ClassWords.lean): the 12-byte table between the two
   passes gives back every class, also with an offset past 4 GiB.
+  [ChunkRuns](../verification/aeneas/ChunkRuns.lean): a file's sections of one name go into runs
+  that start with their strictest section, at the offsets of `RunPacking`.
+- [InitPriorities](../verification/aeneas/InitPriorities.lean) and
+  [ConstructorSort](../verification/aeneas/ConstructorSort.lean): in GNU mode Bald reads the priority of a
+  constructor section as the reference does, and sorts by priority, then name, then input order. A
+  suffix that is no number is left out, since GNU ld's comparison then has cycles.
 - [LoadGroups](../verification/aeneas/LoadGroups.lean): without a script or placed
   sections, every allocated section is in exactly one LOAD. The LOADs keep the order of the
   sections, and their permissions are the union of what the sections need. File contents

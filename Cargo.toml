@@ -556,6 +556,7 @@ bald-layout-bin-active-set = { path = "crates/bald-layout-bin-active-set", versi
 bald-layout-bin-attrs = { path = "crates/bald-layout-bin-attrs", version = "19.0.0" }
 bald-layout-bin-chunks = { path = "crates/bald-layout-bin-chunks", version = "3.0.0" }
 bald-layout-bin-classify = { path = "crates/bald-layout-bin-classify", version = "2.0.0" }
+bald-layout-bin-constructors = { path = "crates/bald-layout-bin-constructors", version = "1.0.0" }
 bald-layout-bin-core = { path = "crates/bald-layout-bin-core", version = "2.0.0" }
 bald-layout-bin-hinted = { path = "crates/bald-layout-bin-hinted", version = "8.0.0" }
 bald-layout-bin-hosted = { path = "crates/bald-layout-bin-hosted", version = "2.0.0" }
