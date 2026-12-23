@@ -396,6 +396,8 @@ inputs in tables or across a loop:
 - The layout reserves room for exactly these records and the header, at addresses that reach each other.
 - `sort_by_position` in `bald-bucket-sort` leaves a sorted permutation of the rows. It scatters
   into uninitialized memory. [ScatterSlots](../verification/aeneas/ScatterSlots.lean) proves the slots.
+- The program headers lead to both sections, as `Loaded` in [FrameIndexed](../verification/aeneas/FrameIndexed.lean)
+  states, and four zero bytes follow the records. Streams 85 and 89 prove the headers.
 - No live FDE has an empty range. Bald leaves those out of the header, but the reference does not.
 
 **Done when** one theorem covers a complete static x86-64 link and its
@@ -985,9 +987,10 @@ encodings, and the stage statement.
 **Stream 88 so far.** Its claim, `UnwindClaim` in [BaldStages](../verification/aeneas/BaldStages.lean), is not proved.
 [FrameImage](../verification/aeneas/FrameImage.lean) proves that the bytes of `.eh_frame` and `.eh_frame_hdr` hold the
 cells of the reference's encoder, under the [assumptions about unwind records](#stream-10-rust-equivalence).
-Left: derive `Frames.Audit.Indexed` from these cells, prove the rest of the claim (sizes and completeness), and replace
-the assumptions with proofs, starting with `write_run` and `parse_records`. Bald only rewrites absolute encodings
-(`bald-eh-frame-rewrite`) in position-independent output, so static links don't need that crate.
+[FrameIndexed](../verification/aeneas/FrameIndexed.lean) derives `Frames.Audit.Indexed` from these cells, the main part of
+`sound`. Left: derive its hypotheses `Loaded`, `Regular` and the reach of the displacements from the plan, prove the
+rest of the claim (`touches`, `covers`, `sizes` and `complete`), and replace the assumptions with proofs, starting
+with `write_run` and `parse_records`. Bald only rewrites absolute encodings (`bald-eh-frame-rewrite`) in position-independent output, so static links don't need that crate.
 
 ### Parts of an incremental link
 

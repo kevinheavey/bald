@@ -1230,6 +1230,12 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   search table lists the same ranges in the same order.
   [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists what this assumes of the
   Rust between the proved functions.
+- [FrameWalk](../verification/aeneas/FrameWalk.lean) proves which files the reference's own reader of unwind records,
+  `Frames.Stream.read`, accepts, and what it returns for them.
+- [FrameIndexed](../verification/aeneas/FrameIndexed.lean) joins the two. By `written`, if a file has the records and the
+  header that Bald's writer makes, and program headers for both, the reference finds exactly one correct
+  entry for each live function (`Frames.Audit.Indexed`). The reader knows only one CIE, that of GNU as for `zR`,
+  and refuses a CIE that is directly followed by another or by the end. `Regular` states this.
 
 For Mach-O, `--format macho` reads [crates-aeneas-macho.toml](../scripts/crates-aeneas-macho.toml)
 and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations.tsv):
