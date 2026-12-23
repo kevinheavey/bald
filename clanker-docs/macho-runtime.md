@@ -10,7 +10,7 @@ way to accept an image without one.
 | --- | --- |
 | `__unwind_info`, `__eh_frame` | Rows that libunwind's own bisections and scans find from every address in them: `Contents.Valid.unwinds` |
 | Thread-locals | Descriptors that dyld can prepare, whose variables are inside a template that dyld copies whole and aligned |
-| LC_FUNCTION_STARTS | Increasing addresses of instructions, with every function that has an unwind row |
+| LC_FUNCTION_STARTS | Increasing addresses of instructions or ends of code sections, with every function that has an unwind row |
 | LC_CODE_SIGNATURE | The right SHA-256 hash for each page before the signature, and nothing after it: `Contents.Valid.admits` |
 
 ## Unwinding

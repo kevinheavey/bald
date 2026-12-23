@@ -91,6 +91,8 @@ Ltable: .byte 255, 255, 1, 0
 thread_local int imported = 7;
 int library(int n) { if (n) throw n; return imported; }
 """,
+    # A name at the end of the code is a function without instructions.
+    "stop.s": ".text\n.globl _stop\n_stop:\n.subsections_via_symbols\n",
 }
 # How to link each image, after the platform and the output's name.
 IMAGES = {
@@ -100,6 +102,7 @@ IMAGES = {
     "opcodes": ["-no_fixup_chains", "main.o", "odd.o", "many.o", "libimported.dylib", "system.tbd"],
     "folded": ["--icf=all", "main.o", "odd.o", "many.o", "libimported.dylib", "system.tbd"],
     "libsmall.dylib": ["-dylib", "main.o", "odd.o", "library.o", "small.o", "system.tbd"],
+    "libstop.dylib": ["-dylib", "odd.o", "stop.o", "system.tbd"],
 }
 # Bald lays out links for later patches unless asked not to.
 BALD_IMAGES = {"plain": ["--no-incremental", *IMAGES["program"]]}
@@ -434,7 +437,7 @@ def main():
             linker, arch, name, args = job
             path = link(linker, arch, name, args)
             seen, kinds = verify(path, arch, [tmp / arch / a for a in args if a.endswith(".o")])
-            assert seen > (0 if name == "stripped" else 5), f"{path}: compared {seen} functions"
+            assert seen > {"stripped": 0, "libstop.dylib": 2}.get(name, 5), f"{path}: compared {seen} functions"
             if name == ("program" if linker == "LLD_DIR" else "plain"):
                 assert 3 in kinds and (2 in kinds or arch == "x86_64"), f"{path}: page kinds {kinds}"
             return path, arch
