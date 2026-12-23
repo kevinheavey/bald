@@ -961,6 +961,21 @@ fn repeated_hidden_global_replacements_keep_one_current_definition() {
     }
 }
 
+/// `.symtab` is not loaded: its size is no end of a range from address 0. In
+/// a program with more symbols than bytes before its code, it was taken for a
+/// table around the code, and every edit that moved a function linked in full.
+#[test]
+fn many_symbols_leave_edits_re_placed() {
+    let Some((mut t, main)) = replacement_main() else { return };
+    let symbols: String = (0..8000).map(|i| format!("asm(\".globl s{i}\\n.set s{i}, {i}\");\n")).collect();
+    let names = t.pie("names.c", &symbols);
+    let value = |body: &str| format!("int value(int x) {{ return {body}; }}\n{GREET}");
+    let lib = t.pie("lib.c", &value("x * 5"));
+    let inputs = initial_link([main, names, lib], &t);
+    let edit = value("x * 5 + (x > 3 ? x * x : 7) + x / 3 + x % 7");
+    relink_edit(&mut t, &inputs, "lib.c", &edit, "replace");
+}
+
 #[test]
 fn edits_that_change_shape_are_re_placed() {
     let Some((mut t, main)) = replacement_main() else { return };

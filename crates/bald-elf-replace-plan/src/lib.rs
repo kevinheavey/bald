@@ -400,6 +400,11 @@ pub fn plan(
     {
         let kept: Kept<'_> = (&|i: usize| !discarded[i], options.several);
         for (i, section) in image.elf.sections.iter().enumerate() {
+            // One that is not loaded has no address: `.symtab`'s size would
+            // be taken for the end of a range from 0.
+            if section.flags & bald_elf_types::SHF_ALLOC == 0 {
+                continue;
+            }
             let name = image.elf.section_name(i).unwrap_or_default();
             let identifier = bald_elf_types::is_c_identifier(name);
             let ordered = matches!(
