@@ -69,11 +69,8 @@ pub fn commons<'a>(
 
 /// Check after parsing every option: either namespace spelling may follow
 /// `-undefined`, and a later treatment replaces an earlier one.
-pub fn validate_namespace(args: &MachoArgs, shared: bool) -> Result<()> {
+pub fn validate_namespace(args: &MachoArgs) -> Result<()> {
     args.check_undefined_treatment()?;
-    if (!shared || args.bundle) && (args.current_version.is_some() || args.compatibility_version.is_some()) {
-        bail!("-current_version and -compatibility_version require -dylib");
-    }
     // As in ld64.lld, an empty unexported list (say, of comments only) may
     // accompany exported symbols; an empty exported list still conflicts.
     if args.exported_symbols.is_some() && args.unexported_symbols.as_ref().is_some_and(|list| !list.is_empty()) {

@@ -1181,6 +1181,9 @@ prefix and takes three bytes when replaced by a NOP.
   `-allow_dead_duplicates` and `-sectobjectsymbols` are ignored with a
   warning, as ld64.lld does. `-weak_reference_mismatches` takes only
   `non-weak`.
+- `-current_version` and `-compatibility_version` are checked in any link and
+  recorded only in a dylib, as in ld-1267. LLD refuses them elsewhere, but
+  SQLite's configure tests for them by linking an executable.
 - Exported and unexported symbol lists cannot be combined.
 - A `-alias` name is global even when its target is hidden, as in ld64
   (`AliasAtom` is `scopeGlobal`); only the export lists hide it. ld64.lld

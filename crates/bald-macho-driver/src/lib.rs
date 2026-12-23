@@ -129,7 +129,7 @@ fn link_inner<'scope, 'link: 'scope>(
     let static_executable = macho_args.static_executable;
     let strip_debug = common.strip_debug || common.strip_all;
     let discard_locals = common.discard_locals || common.strip_all;
-    bald_macho_driver_ld64::validate_namespace(macho_args, shared)?;
+    bald_macho_driver_ld64::validate_namespace(macho_args)?;
     bald_macho_driver_ld64::validate_renames(macho_args, diagnostics)?;
     let rpaths = &bald_macho_driver_ld64::rpaths(diagnostics, macho_args, &common.rpath)[..];
     let executable = kind == OutputKind::Executable;

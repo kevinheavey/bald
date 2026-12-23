@@ -312,6 +312,19 @@ fn dylib_versions_are_recorded_and_validated() {
     }
 }
 
+/// Apple's ld checks the dylib versions of any output and records them only
+/// in a dylib. SQLite's configure tests for the options with an executable.
+#[test]
+fn dylib_versions_are_ignored_for_other_outputs() {
+    let Some((t, sdk)) = link_fixture() else { return };
+    let o = t.cc("v.c", "int main(void){ return 42; }\n");
+    let versions = ["-current_version", "9.6.0", "-compatibility_version", "9.0.0"];
+    check_exit(&t.link_to_ok("v.out", &[&o], &sdk.with(&versions)), 42);
+    t.link_to_ok("v.bundle", &[&o], &sdk.with(&[&["-bundle"][..], &versions].concat()));
+    let (_, out) = t.link_to("bad.out", &[&o], &sdk.with(&["-current_version", "bad"]));
+    assert!(!out.status.success(), "a malformed version was accepted");
+}
+
 /// Mach-O flags beginning with `-m` are not ELF `-m<emulation>` flags, and
 /// invalid values reach their own error.
 #[test]
