@@ -413,6 +413,7 @@ pub fn plan<'a>(
     let size = bald_wasm_replace_image::append::sections(size, made, &mut writes)?;
     let functions: Vec<u32> = new_bodies.iter().map(|(_, _, ty)| *ty).collect();
     let prefix = (&resolver.new_types[..], &functions[..], &resolver.new_table[..]);
+    bald_wasm_replace_check::own_table(opts, image.limits.is_some() || resolver.new_table.is_empty())?;
     let code = |f: fn(&Object) -> bool| placings.iter().any(|p| p.want.0.contains(&true) && f(&p.object));
     let uses = (code(|o| o.code_ref_funcs), code(|o| !o.tables.is_empty()));
     bald_wasm_replace_image::edit::prefix(&image, bytes, prefix, uses, &wrappers, &mut writes)?;

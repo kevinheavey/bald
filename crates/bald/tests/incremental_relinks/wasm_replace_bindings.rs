@@ -920,3 +920,25 @@ fn absolute_symbols_keep_their_values() {
         }
     }
 }
+
+/// The first function taken by address gives the image its table, which
+/// the patch made without the export, import or room to grow asked for.
+#[test]
+fn a_first_table_is_the_one_the_options_describe() {
+    if !tools() {
+        return;
+    }
+    // (Assembly: clang's own objects may import the table regardless.)
+    let source = |pointer: &str| {
+        format!(
+            ".globl three\n.type three,@function\n.section .text.three,\"\",@\nthree:\n.functype three () -> (i32)\n\
+             i32.const 3\nend_function\n.globl val\n.type val,@function\n.section .text.val,\"\",@\nval:\n\
+             .functype val () -> (i32)\ni32.const 0\ni32.load f\nend_function\n.export_name val, val\n\
+             .globl f\n.type f,@object\n.section .data.f,\"\",@\n.p2align 2\nf:\n.int32 {pointer}\n.size f, 4\n"
+        )
+    };
+    for (option, patches) in [("--stack-first", true), ("--export-all", false), ("--growable-table", false)] {
+        let args = ["--no-entry", "a.rcgu.o", option];
+        assert_eq!(edit(&[], &[], &args, &source("0"), &source("three")), patches, "{option}");
+    }
+}

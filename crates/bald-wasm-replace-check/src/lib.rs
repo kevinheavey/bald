@@ -316,6 +316,17 @@ fn referenced(named: &[&str], state: &State, replaced: &HashSet<&str>, inputs: &
     }
 }
 
+/// Whether the image `has` a function table or needs none, or the patch may
+/// make it one: private and of a fixed size, not one that the host is to
+/// see, give or grow.
+pub fn own_table(opts: &bald_wasm_options::Options, has: bool) -> Result<(), String> {
+    let shared = opts.table.imported() || opts.table.exported(opts.export_all) || opts.table.maximum(1).is_none();
+    if shared && !has {
+        return Err("the output lacks the function table its options describe".into());
+    }
+    Ok(())
+}
+
 /// Whether a patch can place `object`'s data.
 pub fn placeable_data(object: &Object<'_>, opts: &bald_wasm_options::Options) -> Result<(), String> {
     if object.data_passive.iter().any(|&p| p) || object.data.iter().any(|d| d.tls) {
