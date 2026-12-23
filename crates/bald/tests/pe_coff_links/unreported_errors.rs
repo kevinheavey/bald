@@ -51,6 +51,73 @@ fn both_gnu(t: &P) -> Vec<Command> {
     std::iter::once(bald(t, "ld.bfd")).chain(reference).collect()
 }
 
+#[test]
+fn drectve_options_with_a_missing_or_superfluous_value_are_errors() {
+    let Some(t) = P::with_tools() else { return };
+    let refused = [
+        "/include",
+        "/export",
+        "/alternatename",
+        "/defaultlib",
+        "/failifmismatch",
+        "/manifestdependency",
+        "/exclude-symbols",
+        "/guardsym",
+        "/aligncomm",
+        "/release:no",
+        "/editandcontinue:x",
+        "/throwingnew:",
+        "/inferasanlibs:x",
+    ];
+    for (index, option) in refused.into_iter().enumerate() {
+        let object = format!("{index}.obj");
+        msvc(&t, &object, &directives(option));
+        for command in both(&t, Flavor::LldLink) {
+            let (result, text) = output(&t, command, &[&MSVC[..], &[&object]].concat());
+            assert!(!result.status.success(), "{option}");
+            assert!(text.contains(&format!("{option} is not allowed in .drectve ({object})")), "{option}: {text}");
+        }
+    }
+    msvc(&t, "ok.obj", &directives("/release /editandcontinue /throwingnew /inferasanlibs:no"));
+    msvc(&t, "empty.obj", &directives("/defaultlib:"));
+    for command in both(&t, Flavor::LldLink) {
+        let (result, text) = output(&t, command, &[&MSVC[..], &["ok.obj"]].concat());
+        assert!(result.status.success() && text.is_empty(), "{text}");
+    }
+    // `/nodefaultlib` suppresses the library with no name too.
+    for (args, succeeds) in [(&MSVC[..], true), (&MSVC[1..], false)] {
+        for command in both(&t, Flavor::LldLink) {
+            let (result, text) = output(&t, command, &[args, &["empty.obj"]].concat());
+            assert_eq!(result.status.success(), succeeds, "{text}");
+        }
+    }
+}
+
+#[test]
+fn drectve_common_alignments_are_checked_without_commons() {
+    let Some(t) = P::with_tools() else { return };
+    for (index, value) in ["", "x", "x,", "x,y"].into_iter().enumerate() {
+        let object = format!("{index}.obj");
+        msvc(&t, &object, &directives(&format!("/aligncomm:{value}")));
+        for command in both(&t, Flavor::LldLink) {
+            let (result, text) = output(&t, command, &[&MSVC[..], &[&object]].concat());
+            assert!(!result.status.success(), "{value}");
+            assert!(text.contains(&format!("/aligncomm: invalid argument: {value}")), "{value}: {text}");
+        }
+    }
+    let source = directives("-aligncomm:\"here\",4 -aligncomm:\"gone\",4") + ".comm here,4,2\n";
+    msvc(&t, "gone.obj", &source);
+    mingw(&t, "gone.o", &source);
+    for (flavor, args, object) in [(Flavor::LldLink, &MSVC[..], "gone.obj"), (Flavor::LdLld, &MINGW[..], "gone.o")] {
+        for command in both(&t, flavor) {
+            let (result, text) = output(&t, command, &[args, &[object]].concat());
+            assert!(result.status.success(), "{text}");
+            assert!(text.contains("/aligncomm symbol gone not found"), "{text}");
+            assert!(!text.contains("here"), "{text}");
+        }
+    }
+}
+
 /// Only a local symbol of a section the link leaves out may be referred to:
 /// a global one is undefined, unless another object defines it.
 #[test]

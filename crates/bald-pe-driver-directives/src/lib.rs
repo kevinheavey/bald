@@ -109,6 +109,9 @@ fn check<'o>(
         {
             ensure!(value[..at] != value[at + 1..], "cyclic /MERGE directives: {}", String::from_utf8_lossy(value));
         }
+        if !gnu && let Some(option) = option {
+            check_value(option, name, value, &object.name)?;
+        }
         if option.is_some_and(|option| !matches!(option, Directive::Heap | Directive::Attr)) {
             continue;
         }
@@ -124,6 +127,65 @@ fn check<'o>(
         unsupported(lower, &object.name);
     }
     Ok(())
+}
+
+/// As lld-link's option table: an option that needs a value is not one
+/// without it, nor is a flag given one. Those no pass reads a value of
+/// would otherwise be dropped silently.
+fn check_value(
+    option: bald_coff_directive_option::DirectiveOption,
+    name: &[u8],
+    value: Option<&[u8]>,
+    object: &str,
+) -> Result<()> {
+    use bald_coff_directive_option::DirectiveOption as Directive;
+    let allowed = match option {
+        Directive::Include
+        | Directive::Export
+        | Directive::AlternateName
+        | Directive::DefaultLib
+        | Directive::FailIfMismatch
+        | Directive::ManifestDependency
+        | Directive::ExcludeSymbols
+        | Directive::AlignComm
+        | Directive::GuardSym => value.is_some(),
+        Directive::Release | Directive::EditAndContinue | Directive::ThrowingNew => value.is_none(),
+        Directive::InferAsanLibs => value.is_none_or(|value| value.eq_ignore_ascii_case(b"no")),
+        // Their readers refuse a missing value; /INCREMENTAL is link.exe's.
+        Directive::NoDefaultLib
+        | Directive::Section
+        | Directive::Merge
+        | Directive::DisallowLib
+        | Directive::Entry
+        | Directive::Subsystem
+        | Directive::Stack
+        | Directive::Incremental
+        | Directive::Heap
+        | Directive::Attr => true,
+    };
+    let text = |bytes| String::from_utf8_lossy(bytes).into_owned();
+    ensure!(
+        allowed,
+        "/{}{} is not allowed in .drectve ({object})",
+        text(name),
+        value.map(|value| format!(":{}", text(value))).unwrap_or_default()
+    );
+    ensure!(
+        option != Directive::AlignComm || value.is_none_or(names_alignment),
+        "{object}: /aligncomm: invalid argument: {}",
+        text(value.unwrap_or_default())
+    );
+    Ok(())
+}
+
+/// Whether an `/ALIGNCOMM` value ends in `,` and a number.
+fn names_alignment(value: &[u8]) -> bool {
+    let Some(comma) = value.iter().rposition(|&byte| byte == b',') else { return false };
+    let digits = &value[comma + 1..];
+    match digits.strip_prefix(b"0x") {
+        Some(hex) => !hex.is_empty() && hex.iter().all(u8::is_ascii_hexdigit),
+        None => !digits.is_empty() && digits.iter().all(u8::is_ascii_digit),
+    }
 }
 
 /// The image settings lld-link takes from `.drectve` (`#pragma

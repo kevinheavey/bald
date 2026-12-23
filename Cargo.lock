@@ -19978,6 +19978,7 @@ version = "4.0.0"
 dependencies = [
  "bald-args-pe",
  "bald-coff",
+ "bald-coff-directive-option",
  "bald-pe-warning",
  "bald-pe-write-symbols",
 ]

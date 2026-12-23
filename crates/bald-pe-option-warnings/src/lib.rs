@@ -1,5 +1,7 @@
 use bald_args_pe::PeArgs;
 use bald_coff::CoffObject;
+use bald_coff_directive_option::DirectiveOption;
+use std::collections::BTreeSet;
 /// Diagnostics lld-link emits even when the output otherwise links.
 pub fn collect(objects: &[CoffObject<'_>], pe: &PeArgs, ld_lld: bool, warnings: &mut Vec<bald_pe_warning::Warning>) {
     if !pe.lld_link && !ld_lld {
@@ -38,13 +40,20 @@ pub fn collect(objects: &[CoffObject<'_>], pe: &PeArgs, ld_lld: bool, warnings: 
     if let Some(warning) = pe.incremental_ignored {
         warnings.push(warning.into());
     }
-    for directive in &pe.directives {
-        let Some(value) = directive.strip_prefix("/aligncomm:") else {
+    let aligned = |value| bald_pe_write_symbols::symbols::common_alignment(value).map(|(name, _)| name);
+    let command_line = pe.directives.iter().filter_map(|directive| directive.strip_prefix("/aligncomm:"));
+    let mut names: BTreeSet<&[u8]> = command_line.filter_map(|value| aligned(value.as_bytes())).collect();
+    // Compilers align an object's own commons, so its symbols answer first.
+    for object in objects {
+        let mut wanted: Vec<&[u8]> = object.directive_values(DirectiveOption::AlignComm).filter_map(aligned).collect();
+        if wanted.is_empty() {
             continue;
-        };
-        let Some((name, _)) = bald_pe_write_symbols::symbols::common_alignment(value.as_bytes()) else {
-            continue;
-        };
+        }
+        let own: BTreeSet<&[u8]> = object.symbols.iter().map(|symbol| object.symbol_name(symbol)).collect();
+        wanted.retain(|name| !own.contains(name));
+        names.extend(wanted);
+    }
+    for name in names {
         if !objects.iter().any(|object| {
             object
                 .symbols
