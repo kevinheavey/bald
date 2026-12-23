@@ -1104,7 +1104,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-ar",
@@ -2207,7 +2207,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-merge-scan"
-version = "13.0.0"
+version = "13.1.0"
 dependencies = [
  "bald-input-cache-format",
 ]
@@ -4266,7 +4266,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-definition"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -4284,7 +4284,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-pe-definition-types"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "bald-pe-export-request",
  "bstr",
@@ -4292,7 +4292,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-export-request"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -6994,7 +6994,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-type-check"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-rec-types",
