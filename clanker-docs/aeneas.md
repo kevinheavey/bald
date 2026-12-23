@@ -121,7 +121,7 @@ load Aeneas and Mathlib before it reads a proof.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 331 Kani harnesses:
+The suite replaced 340 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -455,6 +455,21 @@ The suite replaced 331 Kani harnesses:
   scanner's short cut for `zR` records changes nothing, and the scanner agrees with the reader
   that patches use. [CieReader](../verification/aeneas/CieReader.lean) has the reader's steps, on
   top of the [LEB128 proofs](../verification/aeneas/LebSigned.lean).
+- [CfiWalk](../verification/aeneas/CfiWalk.lean) and
+  [CieConvert](../verification/aeneas/CieConvert.lean): the rewriter that makes the pointers of
+  `.eh_frame` relative finds every address in a call frame program of any length, or what is
+  wrong with it. It changes only the FDE encoding, the length and the padding of any valid
+  common information entry (Kani checked records of 20 and 28 bytes and stubbed the walker).
+  Entries that do not say how their FDEs are encoded need bytes inserted, which is not proved.
+  Neither is the rewriting of an FDE.
+- [ErrataScan](../verification/aeneas/ErrataScan.lean): the scans for the Cortex-A53 errata call
+  their closure for exactly the sequences that a look at every offset finds, in order, for any
+  code range and closure (Kani checked 12 and 20 bytes). They skip most of each page and search
+  for one byte. [ErrataStub](../verification/aeneas/ErrataStub.lean): a stub holds the moved
+  instruction, and its two branches reach the stub and the instruction after the site. An ADR
+  that replaces an ADRP computes the same page, and one is used exactly when it reaches. The
+  theorems take the decoders of instructions as they are, `ImageMut` as a slice and `memchr_iter`
+  as the positions of a byte.
 - [SectionStep](../verification/aeneas/SectionStep.lean): `place_label` gives an
   output section the address and file offset of the [placement model](dyn-place.md),
   and refuses exactly what overflows. The words reserved in a lazy GOT end on the

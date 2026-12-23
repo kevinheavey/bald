@@ -23,10 +23,9 @@ signed terminal byte of `01`. Both now use signed decoding. The code
 alignment factor remains unsigned.
 
 X92 is now the [CieRead](../verification/aeneas/CieRead.lean) proof, for factors of any width.
-X92 and X93 originally used one-byte factors. The later Kani checks covered all
-nine continuation payloads and the signed terminal rule, then verify that
-conversion changes only the FDE encoding for a valid ten-byte factor in a
-little-endian ELF64 v4 `zR` record. Native tests exercise the original
+X93 is now the [CieConvert](../verification/aeneas/CieConvert.lean) proof: conversion
+changes only the FDE encoding, the length and the padding of a valid record.
+X92 and X93 originally used one-byte factors. Native tests exercise the original
 failure and malformed encodings.
 
 ## What a single step establishes
@@ -152,8 +151,7 @@ goal or exhausted unwind bound does not count.
 
 ```sh
 cargo test --locked -p bald-eh-frame-read -p bald-eh-frame-rewrite
-cargo kani --lib -Z stubbing -p bald-eh-frame-rewrite --harness conversion_preserves_signed_data_alignment
-python3 scripts/kani-mutations.py --exact PE2.direct X93
+python3 scripts/kani-mutations.py --exact PE2.direct
 scripts/check-wasm-width-aeneas.sh /path/to/aeneas
 python3 scripts/kani-mutations.py --exact X140 X142 X143 X146 X147 X148 X152 X153 X154 X156 X157 X159 X160 X161
 python3 scripts/kani-mutations.py --exact X166 X167 X168 X169 X170 X188 X189 X190 X191 X193 X194 X195 X196 X197

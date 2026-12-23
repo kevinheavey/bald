@@ -1,5 +1,4 @@
 case	source	harness	before	after	expected assertion
-DRV4	eh-frame-rewrite/cfi.rs	mixed_operands_preserve_set_location_offsets	emit(at);	emit(at - 1);	field == (n >= 11).then_some(11)
 LAY5	script-number	gnu_longest_token_and_value	(2..=run).rev().find	(2..=run).find	got == expected
 RES4	icf-refine	refinement_uses_semantic_identity	classes[left.index()] == classes[right.index()] && left_offset == right_offset	classes[left.index()] == classes[right.index()] || left_offset == right_offset	coarse == p == q
 RES4.inline	icf-types/target_record.rs	refinement_uses_semantic_identity	self.head == other.head && self.value == other.value	self.head == other.head	coarse == left == right

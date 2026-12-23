@@ -12,7 +12,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 6 harnesses with 30 goals. Native
+goals. The current Kani catalog covers 5 harnesses with 24 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -679,16 +679,14 @@ does not unwind the entire linker over an unbounded input.
   alignment factors. GNU refuses other sizes than the target's, and LLD
   refuses the version. The scanner agrees with any answer of the replacement
   reader, including one after a padded signed data alignment factor.
-* [X93](../crates/bald-eh-frame-rewrite/src/cie_proofs.rs) checks the rewriter
-  on complete 20-byte `zR` records for versions 1, 3 and 4, both byte orders, 4-
-  and 8-byte words and every encoding byte. It checks whether conversion
-  applies, the augmentation mode, the absence of insertions, the signedness and
-  width, the new encoding, every other byte and the offset mapping. The same
-  field bounds apply, with a single byte for the v1 register. A substitute for
-  the CFI scanner checks the start of the NOP suffix and returns no relocation
-  sites. Diagnostics and insertion of a missing R fail the proof if reached. A
-  separate little-endian ELF64 case checks conversion after any valid ten-byte
-  signed data alignment factor.
+* X93, now the [CieConvert](../verification/aeneas/CieConvert.lean) proof, checks
+  the rewriter on any valid record that says how its FDEs are encoded: every
+  version, letter and personality pointer, numbers of any width, both byte
+  orders and word sizes. It checks when conversion applies, the augmentation
+  mode, the absence of insertions, the signedness and width, the new encoding,
+  that no other byte changes but the length and the padding, and the addresses in
+  the instructions. [CfiWalk](../verification/aeneas/CfiWalk.lean) checks those
+  for any program. Insertion of a missing R is not covered.
 
 ### Wasm memory and ARM unwind layout
 
@@ -1358,11 +1356,10 @@ scripts/check-crates-aeneas.py --format args /path/to/aeneas relink-args
 scripts/check-wasm-width-aeneas.sh /path/to/aeneas
 ```
 
-For X88–X93, run
+For the unwind reader, the rewriter and the Mach-O unwind tables, run
 
 ```sh
-python3 scripts/kani.py --parallel bald-eh-frame-rewrite
-python3 scripts/kani-mutations.py --exact X93
+python3 scripts/check-crates-aeneas.py --format elf /path/to/aeneas eh-frame-read eh-frame-rewrite
 python3 scripts/check-crates-aeneas.py --format macho /path/to/aeneas macho-eh-prune
 ```
 

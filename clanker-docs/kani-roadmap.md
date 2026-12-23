@@ -1052,10 +1052,8 @@ diagnostic byte failed the corresponding assertions in separate runs.
   counter and two fixed sections under GNU and LLD rules. Reversing the
   DATA guard changes a diagnostic. The fixture checks wrapped values,
   section bases and diagnostic bytes, excluding unrelated operators.
-  DRV4 checks every prefix of an expression and a continued ULEB in
-  either order followed by a four- or eight-byte set-location operand.
-  Emitting one byte early fails the offset check. Native tests exercise
-  how the collector discards fields on errors.
+  DRV4 is now a Lean proof. Native tests exercise how the collector
+  discards fields on errors.
 
 - Based on `ae065b5844`, Kani 0.68.0. INIT27 takes four calls
   in two files through the real filter and bin constructor. Each call
@@ -1420,7 +1418,7 @@ the fraction of all bugs ruled out.
 | DRV1 | S | Open | [llvm-lto-policy::ordered](../crates/bald-llvm-lto-policy/src/resolution.rs#L6) | — | Two modules with two symbols each. Compare named and ordered resolution encodings with a per-file reference, including differing symbol orders. Reject wrong module counts, wrong ordered lengths and missing required mappings. Preserve the discarded-symbol exception. |
 | DRV2 | A | Lean | [driver-options-trie::lookup](../crates/bald-driver-options-trie/src/lib.rs#L27) | [recognize](../verification/aeneas/CliTrieLookup.lean#L83) · [exactWins](../verification/aeneas/CliTriePolicy.lean#L10) | For any table and any argument, each vocabulary keeps its own longest match, and a complete name wins over a shorter joined prefix. The command-line suite uses the same proof. |
 | DRV3 | A | Open | [response::expand_cli](../crates/bald-response/src/lib.rs#L234) | — | Check two-level expansion for five fixed Unix ld.lld commands with fixture reads. Connect CLI dispatch, file expansion, tokenization and the shared traversal using checked storage and verified transitions. Compare every output token, including escaped markers, missing files and an empty child. |
-| DRV4 | A | Sufficient | [eh-frame-rewrite::locations](../crates/bald-eh-frame-rewrite/src/cfi.rs#L19) | [skip_expression](../crates/bald-eh-frame-rewrite/src/cfi/proofs.rs#L31) · [skip_leb](../crates/bald-eh-frame-rewrite/src/cfi/proofs.rs#L36) · [mixed_operands_preserve_set_location_offsets](../crates/bald-eh-frame-rewrite/src/cfi/proofs.rs#L45) | An expression or LEB skip can change which later bytes are rewritten. Compose two mixed CFI instructions and a set-location operand. Compare recorded offsets to an independent walk and reject each truncated operand. |
+| DRV4 | A | Lean | [eh-frame-rewrite::locations](../crates/bald-eh-frame-rewrite/src/cfi.rs#L21) | [offsets_exact](../verification/aeneas/CfiWalk.lean#L394) · [instruction_exact](../verification/aeneas/CfiWalk.lean#L185) | For any call frame program and any width up to eight bytes, the offsets are those of the set-location operands that an independent walk by a table of operand kinds finds, in order. A truncated operand, an oversized expression or an unknown instruction gives the error of its kind. |
 | DRV5 | A | Lean | [eh-frame-read::next](../crates/bald-eh-frame-read/src/lib.rs#L186) | [step](../verification/aeneas/EhFrameRecords.lean#L171) · [final](../verification/aeneas/EhFrameRecords.lean#L314) | For any section and byte order, each step returns the record, terminator, padding or error at the cursor, in either DWARF format, and moves the cursor to that item's end. Lengths past the section are rejected without wrapping. After an error or the end, nothing more is returned. |
 | DRV6 | A | Lean | [bumpalloc-classes::class_of](../crates/bald-bumpalloc-classes/src/lib.rs#L17) | [least_sufficient_bucket](../verification/aeneas/ClassBucket.lean#L188) | Every positive request through the magazine limit selects the least sufficient class, for any power-of-two limit from 2 KiB to 512 MiB. Reclassifying the resulting capacity preserves the class. |
 | DRV7 | A | Open | [call-graph-sort::new](../crates/bald-call-graph-sort/src/cdsort.rs#L84) | — | For all f64 score bits and tie-break tuples compare cached key ordering with the total order of negated scores. Includes signed zero and NaN representations. |

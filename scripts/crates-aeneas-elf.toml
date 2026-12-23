@@ -135,6 +135,12 @@ fun s =>
 "core.option.Option.Insts.AnyhowContextTNever.context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())"
 "anyhow.__private.not" = "BoolInst.not"
 "Bool.Insts.Anyhow__privateNotBool.not" = "fun b => ok (!b)"
+# Adding an augmentation that says which encoding the FDEs have. The theorems are about records that say it.
+"insert_encoding" = "fun _ _ _ _ _ _ => fail .panic"
+# The positions of a byte that the iterator has not given yet, in order.
+"memchr_1.memchr.Memchr" = "List Std.Usize"
+"memchr_1.memchr.memchr_iter" = "fun x s => ok ((List.range s.val.length).filterMap fun i => if s.val[i]? = some x then some ⟨BitVec.ofNat _ i⟩ else none)"
+"memchr_1.memchr.Memchr.Insts.CoreIterTraitsIteratorIteratorUsize.next" = "fun l => ok (l.head?, l.tail)"
 # Instructions that fill a slot's slack. No theorem reaches them.
 "preview.padding" = "fun _ _ _ _ _ => fail .panic"
 # A `Vec` of borrowed pieces, which gives each back when its borrow ends.
@@ -516,3 +522,17 @@ roots = ["crate::augmentation::fde_encoding", "crate::augmentation::replacement_
 include = ["bald_binary_read::_"]
 cases = "CieReadCases"
 modules = { Straight = [], IteratorStream = [], ScanOn = [], CieNumber = ["unsigned_exact", "signed_exact"], CieReader = ["alignment_exact"], CieRead = ["parse_exact", "encoding_exact", "replacement_agrees", "version_four"] }
+
+[eh-frame-rewrite]
+uses = ["binary-read"]
+roots = ["crate::convert", "crate::cfi::offsets"]
+include = ["bald_binary_read::leb128::_", "bald_eh_frame_read::augmentation::DataAlignment", "bald_eh_frame_read::augmentation::_::read"]
+opaque = ["crate::insert_encoding"]
+cases = "CieConvertCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], CfiLeb = ["leb_exact"], CfiWalk = ["instruction_exact", "offsets_exact"], ConvertNumber = [], CieFields = ["factors_at"], CieConvert = ["converted"] }
+
+[aarch64-errata]
+roots = ["crate::visit_843419", "crate::visit_835769", "crate::write", "crate::adr_fix"]
+include = ["bald_aarch64_encoding::_", "bald_binary_read::endian::_", "bald_aarch64_errata_types::_"]
+cases = "ErrataCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], ErrataWords = [], ErrataScan = ["scan_843419_exact", "scan_835769_exact"], ErrataStub = ["write_exact", "adr_fix_exact"] }
