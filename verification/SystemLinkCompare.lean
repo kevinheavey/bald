@@ -745,10 +745,11 @@ def Context.unwind (c : Context) (i base : Nat) : Result (Array (Step c) × Arra
       let alone : PLift (∀ row ∈ c.table, row.1 ≤ code ∨ code+size ≤ row.1) ← need _ "another frame starts in the function"
       let at_ := (Unwind.lookup c.table code).2
       let (more,⟨loose,same⟩) ← c.record j record first at_
-      let named := (c.near (at_+8) 16).bind fun p => (Frames.address c.b encoding p (at_+8)).toOption
+      let some p := c.near at_ 8 | throw "missing frame"
+      -- Nothing has to follow the last record.
+      let named := (c.near (at_+8) (number c.b p 4-4)).bind fun q => (Frames.address c.b encoding q (at_+8)).toOption
       require (named == some code) "the frame names other code"
       -- The header has the rules at the start of the function.
-      let some p := c.near at_ 8 | throw "missing frame"
       let some header := (← Frames.records a.data).find? (·.start == cie) | throw "missing CIE"
       let (rest,_) ← c.record j header header.size (at_+4-number c.b (p+4) 4)
       return (more ++ rest,(⟨j,record,loose,code,size,at_,sorted.down,hit.down,alone.down,first,same.down⟩ : Frame c.x c.v c.b c.table))
