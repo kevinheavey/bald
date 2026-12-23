@@ -826,6 +826,7 @@ bald-macho-incr-ranges = { path = "crates/bald-macho-incr-ranges", version = "1.
 bald-macho-incr-read-ahead = { path = "crates/bald-macho-incr-read-ahead", version = "2.0.0" }
 bald-macho-incr-symtab-stale = { path = "crates/bald-macho-incr-symtab-stale", version = "4.0.0" }
 bald-macho-incr-import-strength = { path = "crates/bald-macho-incr-import-strength", version = "8.0.0" }
+bald-macho-incr-import-release = { path = "crates/bald-macho-incr-import-release", version = "1.0.0" }
 bald-macho-incr-imports = { path = "crates/bald-macho-incr-imports", version = "2.0.0" }
 bald-macho-incr-linkedit = { path = "crates/bald-macho-incr-linkedit", version = "2.0.0" }
 bald-macho-incr-live = { path = "crates/bald-macho-incr-live", version = "7.0.0" }

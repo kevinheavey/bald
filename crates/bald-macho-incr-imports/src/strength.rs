@@ -1,5 +1,6 @@
 //! Change effective import strengths only after accounting for every live user.
 use bald_macho_incr_image::image::OutputImage;
+use bald_macho_incr_import_release::Released;
 use bald_macho_incr_place::place::Mini;
 use bald_macho_incr_state::StateView;
 use rustc_hash::FxHashMap;
@@ -14,8 +15,10 @@ pub fn update(
     mini: &mut Mini,
     deltas: &FxHashMap<usize, (i64, i64)>,
     added_optional: &mut Vec<u32>,
-) -> Result<FxHashMap<String, bool>, String> {
+    required: &dyn Fn(&str) -> bool,
+) -> Result<(FxHashMap<String, bool>, Released), String> {
     let mut changes = Vec::new();
+    let mut released = Released::default();
     for (&index, &(delta, strong_delta)) in deltas {
         let import = state.import_at(index);
         if import.ordinal() == 0 {
@@ -23,7 +26,11 @@ pub fn update(
         }
         let users = i64::from(state.import_users(index)) + delta;
         if delta < 0 && users <= 0 {
-            return Err(format!("nothing uses {} any more, which the image imports", import.name));
+            if users < 0 || required(import.name) {
+                return Err(format!("nothing uses {} any more, which the image imports", import.name));
+            }
+            released.add(state, deltas, index)?;
+            continue;
         }
         let before = i64::from(state.strong_import_users(index));
         let after = before + strong_delta;
@@ -49,9 +56,10 @@ pub fn update(
             changes.push((import, after == 0));
         }
     }
+    released.check(state, &mini.lost_imports)?;
     let mut strengths = FxHashMap::default();
     if changes.is_empty() {
-        return Ok(strengths);
+        return Ok((strengths, released));
     }
     let flat: Vec<String> = changes
         .iter()
@@ -85,5 +93,5 @@ pub fn update(
     }
     added_optional.sort_unstable();
     added_optional.dedup();
-    Ok(strengths)
+    Ok((strengths, released))
 }

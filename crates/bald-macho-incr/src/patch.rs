@@ -200,10 +200,8 @@ pub fn patch(
             format!("the edit replaces {changed_placed} of {placed} bytes of placed code, more than a patch pays for"),
         ));
     }
-    // Past the share of the image's symbols the policy bounds, the link
-    // runs in full. The changed objects alone, read from their symbol
-    // tables' load commands, can pass it before they are parsed (a typst
-    // decline spent 42 ms there).
+    // Past the share of the image's symbols the policy bounds, the link runs in full. The changed objects alone, read
+    // from their symbol tables' load commands, can pass it before they are parsed (a typst decline spent 42 ms there).
     let pays_symbols = |symbols: u64| {
         if !policy.incremental_patch_pays_symbols(symbols, u64::from(image.symtab.nsyms)) {
             return Err(bald_relink_reason::Decline::new(
@@ -441,7 +439,6 @@ pub fn patch(
     } else {
         Vec::new()
     };
-    // A full link drops an import nothing uses any more; a patch does not unbind one.
     let mut uses: rustc_hash::FxHashMap<usize, (i64, i64)> = rustc_hash::FxHashMap::default();
     for &object in mini.old.recorded().chain(&mini.removed) {
         for (import, weak, live) in state.import_declarations(object) {
@@ -471,7 +468,7 @@ pub fn patch(
             &newly_used,
         )?;
     }
-    let strengths = bald_macho_incr_imports::strength::update(
+    let (strengths, released) = bald_macho_incr_imports::strength::update(
         par,
         (request.context, &request.dylibs, &flat_providers),
         request.no_weak_imports,
@@ -480,7 +477,9 @@ pub fn patch(
         &mut mini,
         &uses,
         &mut added_optional,
+        &|name| roots.requires(name),
     )?;
+    let (released_cells, released) = (released.cells(&state), released.names(&state));
     let mut slots = bald_macho_incr_slots::allocate(&mut mini, &state, &|name| {
         std::str::from_utf8(name).is_ok_and(|name| state.import(name).is_some())
     })?;
@@ -532,6 +531,8 @@ pub fn patch(
         NewSlots::Local(LocalSlot { source: LocalSource::Symbol { .. }, got, .. }) => Some((got.at, got.at + 8)),
         NewSlots::Local(_) | NewSlots::Import(_) | NewSlots::Objc { .. } => None,
     }));
+    replaced_fixups.extend(released_cells.iter().map(|&cell| (cell, cell + 8)));
+    relocated.writes.extend(bald_macho_incr_import_release::cleared(&image, &released_cells)?);
     let fixup_ranges = if replaced_fixups.is_empty() {
         std::borrow::Cow::Borrowed(&mini.old_ranges)
     } else {
@@ -553,9 +554,8 @@ pub fn patch(
     }
     // The body's writes stay below the link-edit data, which is rebuilt after them.
     let mut overlay = Overlay::new(&file, linkedit.fileoff);
-    // Lay the new atoms down, merged into runs first, so that whole pages
-    // need not be read: the reserve this patch fills, from each section's old cursor, held
-    // nothing, so the gaps between its atoms are zeroed; elsewhere only
+    // Lay the new atoms down, merged into runs first, so that whole pages need not be read: the reserve this patch
+    // fills, from each section's old cursor, held nothing, so the gaps between its atoms are zeroed; elsewhere only
     // writes that touch merge.
     let fresh: Vec<(u64, u64)> = (0..state.section_count())
         .filter_map(|index| {
@@ -701,6 +701,7 @@ pub fn patch(
             }
             let mut chained = OutputImage::read_at(&file, u64::from(image.chained.offset), image.chained.size as usize)
                 .ok_or("the chained fixups cannot be read")?;
+            bald_macho_incr_chain_imports::forget(&mut chained, &released)?;
             bald_macho_incr_tables::fixups::rechain(
                 &mut chained,
                 &image,
@@ -713,6 +714,7 @@ pub fn patch(
         }
     };
     bald_macho_incr_tables::unwind::rewrite(par, &mini, &image, &mut overlay, &relocated.frames)?;
+    bald_macho_incr_import_release::check_unwind(&image, &mut overlay, &released_cells)?;
     phase("patch-body");
     let (trie_at, trie_len) = bald_macho_incr_linkedit::linkedit::export_trie(&image);
     // Borrowed from the image's map: an unchanged trie is only looked up.
@@ -800,6 +802,7 @@ pub fn patch(
         &weak_imports,
         &flat_providers,
         &uses,
+        &released,
     )?;
     phase("patch-linkedit");
     let signature = bald_macho_incr_sign::sign(par, &file, &image, &mut overlay, &tail, &mut snapshot.unsigned_hashes)?;
@@ -873,6 +876,7 @@ pub fn patch(
                         }
                     }
                 }
+                bald_macho_incr_import_release::forget_entries(&mut next, &released);
                 next.has_weak_exports = has_weak_exports;
                 for import in &mut next.imports {
                     if let bald_macho_incr_state::ImportKind::Ordinary { weak_definition, .. } = &mut import.kind {

@@ -26,6 +26,7 @@ mod pc_capture;
 mod pc_forms;
 mod plain_after_placement;
 mod reexport_discovery;
+mod released_imports;
 mod resolved_tbd_cache;
 mod roots_and_requirements;
 mod selector_stubs;

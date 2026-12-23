@@ -51,6 +51,39 @@ edits are not, and for a reason:
 - **Several weak copies.** Which copy of a weak name wins depends on the order in
   which objects load. The state does not record the order of the losing copies,
   so an edit after which another copy may win links in full.
+- **An import that lost its last use.** The patch takes out its GOT entry and its
+  undefined symbol, and turns its chained-fixup record into a copy of another
+  import's: dyld looks up every record, so the name may be missing at run time.
+  It links in full when a fresh link may treat the library differently (this was
+  the last strong import from it, or the import is weak or found by a flat
+  lookup), when the image also defines the name, and for thread-locals. It also
+  does when an edited object names an imported personality routine, as C++ with a
+  `catch` does: a fresh link may drop that routine too, and only the unwind table
+  tells. With `-dead_strip`, it also does when dead code that the
+  patch keeps still names the import ("is no longer reached").
+- **A dead function that other objects could name.** With `-dead_strip`, a patch
+  refuses when the edit leaves a non-local definition without a use ("is no longer
+  reached"). For one the image exports, a fresh link would export less. An
+  executable does not export Rust's mangled names, so there the dead code would
+  do no harm, and most debug builds of Rust programs that still link in full do so
+  for this. It could be allowed for strong names that no export list, order of
+  weak lookups or trie entry mentions; that has not been shown.
+- **A weak definition that comes or goes in C++.** ("defines weak", "loses its weak
+  export".) A new one needs an export, a weak bind for every use and the image's
+  weak flags, all of which agree with what dyld merges between images. When one
+  goes, other images may still have bound to it. This was not shown right for a
+  patch.
+- **A data pointer to a weak name in a classic image.** ("a changed object's old
+  pointer is weak-bound".) Classic images list these pointers in a weak-bind
+  stream. A patch writes the entries of imported names again, but not those of
+  names the image defines itself. Writing those again too was not tried.
+- **Another command line.** rustc passes the objects by name, so an edit that
+  changes the number of codegen units or drops a library changes it.
+- **An edit too large for its program.** `bald-performance-policy` weighs the
+  changed objects against the whole link ("performance policy"). That is about
+  time, not about what a patch can do. A release build with one codegen unit
+  meets it at every edit; without the limit, most such edits of one program ran
+  out of room in `__unwind_info` instead.
 - **A new output path.** Cargo names a program's file after its dependencies, so
   adding one starts a new cache. The next edit is patched.
 - **An archive member that comes or goes.** This needs a new selection. An edit
