@@ -6,7 +6,7 @@ use bald_macho_incr_place::place::Mini;
 use bald_macho_incr_slots::{ImportSlots, NewSlots};
 use bald_macho_incr_state::StateView;
 use bald_macho_incr_symtab_stale::table::{self, Part, Symbols, Wanted};
-use bald_macho_types::{N_STAB, N_TYPE, N_WEAK_DEF, N_WEAK_REF, Nlist64};
+use bald_macho_types::{N_FUN, N_STAB, N_STSYM, N_TYPE, N_WEAK_DEF, N_WEAK_REF, Nlist64};
 use bald_symbol_pattern::bytes::BytePattern;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -244,6 +244,22 @@ pub fn rebuild(
                 owned_commons.push(bald_macho_incr_symtab_stale::OwnedCommon { path: group.to_vec(), name });
             }
             offsets.entry(name.ok_or("a name cannot be read")?).or_insert(symbol.n_strx);
+        }
+    }
+    // An object `-r` wrote brings the groups of the objects it holds, which
+    // its own path does not name: kept, they would stand beside its new ones
+    // and dsymutil would read the stale ones.
+    if !oso_paths.is_empty() && dropped.iter().any(|path| !old_groups.contains(&path[..])) {
+        let (defines, ranges) = (Wanted::new(changed_names.defined.iter().copied()), freed.ranges());
+        let forwarded = symbols.matching(par, 0..nlocal, |_, symbol| match symbol.n_type {
+            N_GSYM if symbol.n_sect == 0 => defines.find(old_table, symbol.n_strx).is_some(),
+            N_FUN | N_GSYM | N_STSYM => symbol.n_sect != 0 && ranges.contains(symbol.n_value),
+            _ => false,
+        });
+        if mini.objects.iter().any(|object| object.symbols.iter().any(Nlist64::is_stab))
+            || forwarded.into_iter().any(|index| locals.position(index).is_some())
+        {
+            return Err("a changed object forwarded the debug maps of others".into());
         }
     }
     let mut defined = Part::default();
