@@ -24,7 +24,7 @@ fn has_global(wasm: Wasm, id: u32) -> bool {
 /// units a global and a custom section that tells how many functions it has.
 pub fn before(wasm: Wasm, id: u32, functions: usize) -> String {
     let mut text = String::from("extern \"C\" {\nextern unsigned fuzz_order;\n");
-    (0..INLINES).for_each(|key| text.push_str(&inline(key)));
+    (0..INLINES).filter(|_| wasm.comdats).for_each(|key| text.push_str(&inline(key)));
     if has_global(wasm, id) {
         // Clang 18 fails on a global in a file without functions.
         text.push_str(&format!(
@@ -51,7 +51,7 @@ pub fn body(wasm: Wasm, id: u32, base: u32) -> String {
         let string = format!("{} fuzz text", base / 5 % 7);
         text.push_str(&format!("  a += (unsigned char)\"{string}\"[a % {}u];\n", string.len()));
     }
-    if base % 4 == 2 {
+    if wasm.comdats && base % 4 == 2 {
         // Every unit that calls it holds it in a COMDAT, and its static
         // variable in another.
         text.push_str(&format!("  a ^= fuzz_inline_{}(a);\n", base / 4 % INLINES));
@@ -65,8 +65,8 @@ pub fn body(wasm: Wasm, id: u32, base: u32) -> String {
 
 /// What follows function `name` of unit `id`: for some, a constructor that
 /// notes that it ran, in the order its priority gives it.
-pub fn after(id: u32, name: &str, base: u32) -> String {
-    if base % 6 != 1 {
+pub fn after(wasm: Wasm, id: u32, name: &str, base: u32) -> String {
+    if !wasm.comdats || base % 6 != 1 {
         return String::new();
     }
     format!(

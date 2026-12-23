@@ -442,8 +442,8 @@ impl Program {
             }
             text.push_str("  return a;\n}\n");
             let (id, name) = (unit.id, &func.name);
-            if dialect.wasm.is_some() {
-                text.push_str(&wasm::after(id, name, func.base));
+            if let Some(wasm) = dialect.wasm {
+                text.push_str(&wasm::after(wasm, id, name, func.base));
             }
             if dialect.shapes && has_address(func) {
                 let kind = "unsigned (unsigned, int)";
