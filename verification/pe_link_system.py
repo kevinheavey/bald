@@ -185,6 +185,14 @@ PROGRAMS = [
     ("automatic", "ld.lld", ["-m", "i386pep", "-e", "start", "borrows.o", "libborrowed.a", "libkernel32.a"], 96),
     ("automatic-short", "ld.lld", ["-m", "i386pep", "-e", "start", "borrows.o", "borrowed.lib", "libkernel32.a"], 96),
     ("automatic-near", "ld.lld", ["-m", "i386pep", "-e", "start", "near.o", "libborrowed.a", "libkernel32.a"], 96),
+    # A group must end where it began, so `--whole-archive` ends with it.
+    ("states", "ld.lld", ["-m", "i386pep", "-e", "start", "plain.o", "--push-state", "--whole-archive", "libkernel32.a",
+                          "--pop-state", "libunwanted.a"], 7),
+    ("stripped", "ld.lld", ["-m", "i386pep", "-e", "start", "-s", "dwarf.o", "libkernel32.a"], 7),
+    ("undebugged", "ld.lld", ["-m", "i386pep", "-e", "start", "-S", "dwarf.o", "libkernel32.a"], 7),
+    ("dwarf", "lld-link", ["/entry:start", "/subsystem:console", "/debug:dwarf", "dwarf.o", "kernel32.lib"], 7),
+    ("symtab", "lld-link", ["/entry:start", "/subsystem:console", "/debug:symtab", "groups.obj", "kernel32.lib"], 11),
+    ("pdb", "lld-link", ["/entry:start", "/subsystem:console", "/debug", "/pdb:plain.pdb", "groups.obj", "kernel32.lib"], 11),
     ("homemade", "lld-link", ["/entry:start", "/subsystem:console", "homemade.obj", "seven.obj", "kernel32.lib"], 7),
 ]
 # Only GNU ld and Lean look for a function with the size of its arguments.
@@ -204,7 +212,7 @@ REFUSED = [
     ("dll", "lld-link", ["/dll", "/noentry", "plain.obj", "kernel32.lib"], "unsupported option /dll"),
     ("shared", "ld.lld", ["-m", "i386pep", "-shared", "plain.o"], "unsupported option -shared"),
     ("exports", "lld-link", ["/entry:start", "/subsystem:console", "exports.obj", "kernel32.lib"], "exports are not supported"),
-    ("pdb", "lld-link", ["/entry:start", "/subsystem:console", "/debug", "plain.obj", "kernel32.lib"], "unsupported option /debug"),
+    ("state", "ld.lld", ["-m", "i386pep", "-e", "start", "plain.o", "libkernel32.a", "--pop-state"], "pop-state"),
     ("unknown", "lld-link", ["/entry:start", "/frobnicate", "plain.obj"], "unsupported option /frobnicate"),
     ("directive", "lld-link", ["/entry:start", "/subsystem:console", "plain.obj", "unusual.obj", "kernel32.lib"], "unsupported directive surprise"),
     ("mismatch", "lld-link", ["/entry:start", "/subsystem:console", "plain.obj", "strict.obj", "loose.obj", "kernel32.lib"], "disagree on mode"),
@@ -248,8 +256,10 @@ def compile_inputs(root):
     for name in ("borrowed", "borrows", "idle"):
         clang(name, MINGW, f"{name}.o")
     clang("borrows", MINGW, "near.o", "-DNEAR")
+    clang("plain", MINGW, "dwarf.o", "-g")
     (root / "lib").mkdir()
     for library, member in (("lib/first.lib", "first.obj"), ("lib/second.lib", "second.obj"), ("libplain.a", "plain.o"),
+                            ("libunwanted.a", "twice.obj"),
                             ("seven.lib", "seven.obj")):
         run(TOOLS["llvm-ar"], "rcs", root / library, root / member)
     for suffix, machine in ("", "i386:x86-64"), ("-arm64", "arm64"):
@@ -287,6 +297,29 @@ def arm64(case):
     return case[0].endswith("-arm64")
 
 
+def symbols(path):
+    """The names of global symbols, each with its kind and the name of its
+    section. LLD has its import tables in .rdata."""
+    text = run(TOOLS["llvm-readobj"], "--symbols", path)
+    found = re.findall(r"Name: (\S+)\n\s*Value: \d+\n\s*Section: (\S+) .*\n.*\n\s*ComplexType: (\w+).*\n\s*StorageClass: External", text)
+    return {(name, section.replace(".idata", ".rdata"), kind) for name, section, kind in found
+            if section.startswith(".") and not name.startswith("__imp_")}
+
+
+def alike(name, style, args, lean, lld):
+    """Compare what stays without being needed, and what debuggers read."""
+    for text in b"nobody needs this", b".debug_info":
+        require((text in lean.read_bytes()) == (text in lld.read_bytes()), f"{name}: only one kept {text}")
+    # LLD has no symbols for what an import record defines, nor for lists of
+    # constructors.
+    exports = " ".join((CASES / f"{k}.def").read_text() for k in ("kernel32", "kernel32-i386")).split()
+    made = {"table", "table_sum", *exports, *(f"_{e}" for e in exports), *(f"{p}{k}TOR_LIST__" for p in ("__", "___") for k in "CD")}
+    ours, theirs = symbols(lean), symbols(lld)
+    require(theirs <= ours and made >= {row[0] for row in ours - theirs}, f"{name}: symbols differ: {ours ^ theirs}")
+    wanted = "-s" not in args if style == "ld.lld" else bool({"/debug:dwarf", "/debug:symtab"} & {*args})
+    require(bool(ours) == wanted, f"{name}: symbols are {ours}")
+
+
 def program(root, wine, case):
     name, style, args, status = case
     linkers = {"Lean": root / "tools" / style, "LLD": LLD / style}
@@ -299,15 +332,15 @@ def program(root, wine, case):
         out = f"{name}-{i}.exe"
         result = link(root, tool, style, args, out)
         require(result.returncode == 0, f"{name}: {who} failed: {result.stderr}")
+        require(name != "pdb" or who != "Lean" or "PDB files are not supported" in result.stderr, "pdb: no warning")
         ran = subprocess.run(["wine", out], cwd=root, env=wine, capture_output=True, timeout=60)
         require(ran.returncode == status, f"{name}: {who}'s program exited with {ran.returncode}, not {status}: {ran.stderr}")
         outputs[who] = root / out
+    if case is not CONVENTIONS:
+        alike(name, style, args, outputs["Lean"], outputs["LLD"])
     ours, *others = [headers(path) for path in outputs.values()]
     for field, value in ours.items() if case is not CONVENTIONS else ():
         require(value in [other[field] for other in others], f"{name}: {field} is {value}, not {[other[field] for other in others]}")
-    if name in ("collected", "kept"):
-        for who, path in outputs.items():
-            require((b"nobody needs this" in path.read_bytes()) == (name == "kept"), f"{name}: {who} kept the wrong groups")
     if name in ("i386-handlers", "i386-unlisted"):
         for who, path in outputs.items():
             text = run(TOOLS["llvm-readobj"], "--coff-load-config", path)

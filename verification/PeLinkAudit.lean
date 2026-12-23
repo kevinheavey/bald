@@ -1,5 +1,6 @@
 import PeLinkWrite
 import PeLinkImageRuntime
+import PeLinkRead
 
 /-! What a finished file has to be, given the inputs and the plan. The check
 reads the file from its headers on, as Windows does, and sees nothing of the
@@ -113,6 +114,13 @@ instance (x : Plan) (f : Nat) (o : ObjectFile) (n : Nat) (s : Section) : Decidab
       | _ => True) := by split <;> infer_instance
   infer_instance
 
+/-- The symbols of a finished file, as debuggers and backtraces read them. -/
+def symbolsOf (b : ByteArray) : Result (List Plan.Row) := do
+  let table := Elf.number b (signature b+12) 4
+  if table = 0 then return []
+  let h : Header := ⟨none,0,0,table,Elf.number b (signature b+16) 4,18⟩
+  return ((← rowsFrom b h 0 (Array.mkEmpty h.rows)).map fun r => ⟨r.name,r.sect.toNat,r.value,r.type/16%16 == 2,r.storage⟩).toList
+
 /-- The list that the runtime finds between two addresses. It is empty or
 starts with the words 0, 0 and 1. -/
 def correctionsIn (mem : Nat → Nat) (start stop : Nat) : Option (List Plan.Correction) :=
@@ -180,6 +188,8 @@ structure Facts (x : Plan) (b : ByteArray) (v : View) (r : Runtime) : Prop where
   /-- The directory that the C runtime defines is the one that Windows uses. -/
   threads : v.directory 9 = x.threads
   template : ∀ p ∈ x.parts.toList, TlsHeld v p
+  /-- The symbol table names the places that the inputs name. -/
+  symbols : symbolsOf b = .ok x.rowsOfSymbols
   /-- The runtime corrects exactly the uses of data that is imported automatically. -/
   corrected : ∃ cs, Corrected x b v x.list.1 x.list.2 cs
 
@@ -304,6 +314,7 @@ def audit (x : Plan) (b : ByteArray) : Result {y : View × Runtime // Facts x b 
   let imported ← rule (∀ i ∈ x.records.toList, imports x v i = true) "an import has the wrong slot"
   let threads ← rule (v.directory 9 = x.threads) "wrong thread-local directory"
   let template ← every (fun p => named x p (rule (TlsHeld v p) "outside the thread-local template")) x.parts.toList
+  let symbols ← rule ((symbolsOf b).toOption = some x.rowsOfSymbols) "wrong symbol table"
   let corrected ← corrected x b v x.list.1 x.list.2
   have exact {α : Type} {y : Result α} {a : α} (h : y.toOption = some a) : y = .ok a := by
     cases y <;> simp_all [Except.toOption]
@@ -315,7 +326,7 @@ def audit (x : Plan) (b : ByteArray) : Result {y : View × Runtime // Facts x b 
       · rename_i f; simp only [f]; exact exact h,
     exact all.down,guarded.down,tables.down,⟨hs,exact handlers.down.1,handlers.down.2⟩,slots.down,fun a h => by
       obtain ⟨p,hp,le⟩ := List.any_eq_true.mp (slotted.down a h)
-      exact ⟨p,(List.mem_filter.mp hp).1,(List.mem_filter.mp hp).2,of_decide_eq_true le⟩,imported.down,threads.down,template.down,corrected.down⟩
+      exact ⟨p,(List.mem_filter.mp hp).1,(List.mem_filter.mp hp).2,of_decide_eq_true le⟩,imported.down,threads.down,template.down,exact symbols.down,corrected.down⟩
 
 /-- Only bytes that pass the audit leave the linker. -/
 def Plan.emit (x : Plan) : Result {y : ByteArray × View × Runtime // Facts x y.1 y.2.1 y.2.2} := do

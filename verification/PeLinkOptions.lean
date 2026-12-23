@@ -54,6 +54,8 @@ structure Job where
   collect : Bool
   /-- Keep DWARF sections. -/
   debug : Bool
+  /-- Write a table of COFF symbols. Backtraces use it without DWARF. -/
+  symbols : Bool := false
   /-- Names that must be defined. -/
   roots : Array String := #[]
   /-- Output sections to rename. -/
@@ -74,10 +76,12 @@ structure Job where
   alignments : Array (String × Nat) := #[]
   /-- Values that every object file has to agree on. -/
   agreed : Array (String × String) := #[]
+  /-- What the user should know about a link that succeeds. -/
+  warnings : Array String := #[]
   deriving Repr, Inhabited
 
 def Style.job : Style → Job
-  | .gnu => { style := .gnu, stack := (0x200000,0x1000), collect := false, debug := true, safe := false, automatic := true }
+  | .gnu => { style := .gnu, stack := (0x200000,0x1000), collect := false, debug := true, symbols := true, safe := false, automatic := true }
   | .microsoft => { style := .microsoft, stack := (0x100000,0x1000), collect := true, debug := false, safe := true }
 
 def digitOf (c : Char) : Option Nat :=
@@ -183,7 +187,8 @@ private def harmlessValues : List String :=
 
 private def gnuFlag (j : Job) (mode : Mode) (name : String) : Option (Job × Mode) :=
   let j? := match name with
-    | "s" | "strip-all" | "S" | "strip-debug" => some {j with debug := false}
+    | "s" | "strip-all" => some {j with debug := false, symbols := false}
+    | "S" | "strip-debug" => some {j with debug := false}
     | "gc-sections" => some {j with collect := true}
     | "no-gc-sections" => some {j with collect := false}
     | "dynamicbase" => some (j.withFlag 0x40 true)
@@ -305,7 +310,7 @@ private def equation (arg value : String) : Result (String × String) :=
 /-- One option, from the command line or from an object file. None if it is unknown. -/
 def microsoft (j : Job) (arg : String) : Option (Result Job) :=
   let (name,value) := splitOption arg
-  match name, value with
+  match name, if name == "debug" then value.map String.toLower else value with
   | "out", some v => some (.ok {j with out := some v})
   | "libpath", some v => some (.ok {j with searches := j.searches.push v})
   | "entry", some v => some (.ok {j with entry := some (named v)})
@@ -336,7 +341,10 @@ def microsoft (j : Job) (arg : String) : Option (Result Job) :=
   | "fixed", some "no" => some (.ok {j with fixed := false})
   | "largeaddressaware", none => some (.ok {j with large := some true})
   | "largeaddressaware", some "no" => some (.ok {j with large := some false})
-  | "debug", some "dwarf" => some (.ok {j with debug := true})
+  | "debug", some "dwarf" => some (.ok {j with debug := true, symbols := true})
+  | "debug", none | "debug", some "full" | "debug", some "fastlink" | "debug", some "ghash" | "debug", some "noghash" =>
+    some (.ok {j with warnings := j.warnings.push "PDB files are not supported, so none is written"})
+  | "debug", some "symtab" => some (.ok {j with symbols := true})
   | "nodefaultlib", none => some (.ok {j with banned := j.banned.push none})
   | "nodefaultlib", some v => some (.ok {j with banned := j.banned.push (some v)})
   | "defaultlib", some v => some (.ok {j with defaults := j.defaults.push v})
@@ -365,6 +373,11 @@ def microsoft (j : Job) (arg : String) : Option (Result Job) :=
       if silent.contains name || value.isNone && silentAlone.contains name || value.any fun v => silentWith.contains (name,v.toLower) then some (.ok j) else none
 
 def parseMicrosoft (j : Job) (args : List String) : Result Job := do
+  -- As in LLD, unused sections stay by default in a link for debugging.
+  let j := {j with collect := j.collect && !args.any fun arg =>
+    (arg.startsWith "/" || arg.startsWith "-") && match splitOption arg with
+      | ("debug",v) => (v.map String.toLower) != some "none"
+      | _ => false}
   let j ← args.foldlM (fun j arg => do
     let file := {j with inputs := j.inputs.push (.file arg false)}
     if arg.startsWith "/" || arg.startsWith "-" then

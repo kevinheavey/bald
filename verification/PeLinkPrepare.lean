@@ -108,7 +108,7 @@ def importObject (i : ImportFile) : ObjectFile :=
   let tables := [piece ".idata$4" writable w entry fixups,piece ".idata$5" writable w entry fixups]
   let code := i.kind == .code
   object s!"<{i.library}>(1)" (tables ++ (if code then [importThunk m] else []) ++ names)
-    ([slot,global i.symbol (.inside (if code then 2 else slotSection))] ++ (if names.isEmpty then [] else [static "name" (.inside (if code then 3 else 2))]))
+    ([slot,{global i.symbol (.inside (if code then 2 else slotSection)) with function := code}] ++ (if names.isEmpty then [] else [static "name" (.inside (if code then 3 else 2))]))
 
 /-- An import record that takes part, with the number of its file. -/
 structure Record where

@@ -46,6 +46,15 @@ sections take their part with them. As in LLD, a program without `_pei386_runtim
 The opposite also happens: if only `__imp_X` is missing and a file of the link defines `X`, a slot
 is made that holds its address. A library that has `X` is not searched for it.
 
+### Symbols and debug information
+
+The GNU command line writes a COFF symbol table unless `-s` is given, as LLD does, and `lld-link`
+does for `/debug:dwarf` and `/debug:symtab`. Rust finds the names in a backtrace there. The table has every
+symbol in the image except those that name whole sections. DWARF sections are kept.
+
+`/debug` asks for a PDB file, which is not planned. It gives a warning and keeps unused sections, as
+LLD does by default then. `cargo` and `clang -g` ask for one, so an error would stop most debug builds.
+
 ## What a successful link means
 
 `Plan.emit` returns bytes only together with a proof of `Facts`, so nothing is
@@ -70,6 +79,7 @@ written that failed the audit. The audit reads the file from its headers on, as 
 - The loader fills every import slot and writes no import anywhere else. Each
   import record gets the name and library that it asks for.
 - `_tls_used` is the thread-local directory, and its template holds every `.tls` section.
+- The symbol table has the name and place of each symbol of the inputs that is in the image.
 - The runtime's list has exactly the fields that refer to data imported without `dllimport`, each with
   a slot that the loader fills. Nothing changes the list before it is used.
 
@@ -170,7 +180,6 @@ one are an error. These things differ from x64:
 These are errors:
 
 - DLL output and exports (stream 35), and delayed loading.
-- `/debug`, since PDB files are not planned. DWARF sections are kept.
 - Exception rows that overlap, as LLVM 18 writes for `.seh_startchained`. Windows' binary
   search then misses part of the outer function. LLD and Bald copy them.
 - `/guard:cf` and `/guard:ehcont`.
@@ -181,5 +190,5 @@ These are errors:
 The directory of the load configuration is set only if an object of the link already defines
 `_load_config_used`. LLD also takes it from LLVM-MinGW's library. Programs run without it.
 
-The output has no COFF symbol table. Resources must come from one object file,
+Resources must come from one object file,
 since resource trees are not merged. The audit rejects the result otherwise.

@@ -327,6 +327,41 @@ def extent (test : String → Bool) : Nat × Nat :=
 sections are in order of their names. -/
 def exceptions : Nat × Nat := x.extent (isRows x.job)
 
+/-! ## Symbols -/
+
+/-- A row of the symbol table: a name for a place in an output section. -/
+structure Row where
+  name : String
+  /-- The number of the output section, counted from one. -/
+  number : Nat
+  /-- The distance from its start. -/
+  offset : Nat
+  function : Bool
+  /-- IMAGE_SYM_CLASS_*. -/
+  storage : Nat
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Names of sections would only repeat the section table. Those in the linker's
+own files, or that it adds to others in angle brackets, mean nothing to anyone else. -/
+def shown (path : String) (sections : Array Section) (s : Symbol) (n : Nat) : Bool :=
+  s.isGlobal || !path.startsWith "<" && !s.name.startsWith "<" && (sections[n]?).any fun t => t.name != s.name
+
+def symbolRow (f : Nat) (o : ObjectFile) (s : Symbol) : Option Row :=
+  match s.location with
+  | .inside n => do
+    let a ← x.index[(f,n)]?
+    if !shown o.path o.sections s n || (o.sections[n]?).any (·.discardable) then none else
+    let (number,start) ← x.around (a+s.value)
+    return ⟨s.name,number,a+s.value-start,s.function,s.storage⟩
+  | _ => none
+
+/-- Every symbol that is in the image. -/
+def rowsOfSymbols : List Row :=
+  if !x.job.symbols then [] else
+    ((x.resolved.files.toList.mapIdx fun f y => match y with
+      | .object o => o.symbols.toList.filterMap (x.symbolRow f o)
+      | .import _ => []).flatten)
+
 def output (name : String) : Nat × Nat :=
   ((x.outputs.find? (·.name == name)).map fun o => (o.address,o.size)).getD (0,0)
 

@@ -136,8 +136,8 @@ structure Linked (gathered : Resolved) (x : Plan) (b : ByteArray) : Prop where
   facts : ∃ v r, Facts x b v r
 
 /-- A command that succeeds on some files has written an audited link of them. -/
-theorem link_exact {style : Style} {searches args : List String} {files : Files} {path : String} {b : ByteArray}
-    (h : (link style searches args : Snapshot _).run files = .ok (path,b)) : ∃ gathered x, Linked gathered x b := by
+theorem link_exact {style : Style} {searches args : List String} {files : Files} {job : Job} {b : ByteArray}
+    (h : (link style searches args : Snapshot _).run files = .ok (job,b)) : ∃ gathered x, Linked gathered x b := by
   obtain ⟨_,_,h⟩ := bind_run.mp h
   obtain ⟨_,_,h⟩ := bind_run.mp h
   obtain ⟨g,hg,h⟩ := bind_run.mp h
