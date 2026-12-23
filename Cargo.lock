@@ -80,6 +80,7 @@ dependencies = [
  "bald-performance-policy",
  "bald-relink-cost",
  "bald-test-support-base",
+ "bald-test-support-coarse-mount",
  "bald-test-support-cross-tools",
  "bald-test-support-drivers",
  "bald-test-support-dynamic",
@@ -23414,6 +23415,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-test-support-coarse-mount"
+version = "1.0.0"
+dependencies = [
+ "bald-test-support-python",
+ "tempfile",
+]
+
+[[package]]
 name = "bald-test-support-codecs"
 version = "1.0.0"
 dependencies = [
@@ -23632,7 +23641,7 @@ dependencies = [
 name = "bald-test-support-output-edits"
 version = "1.0.0"
 dependencies = [
- "bald-test-support-relink",
+ "bald-test-support-coarse-mount",
  "bald-test-support-verdict",
 ]
 
@@ -23724,7 +23733,6 @@ version = "1.0.0"
 dependencies = [
  "bald-par",
  "bald-test-support-base",
- "bald-test-support-python",
  "bald-test-support-relink-dialect",
  "bald-test-support-relink-minimize",
  "bald-test-support-relink-program",

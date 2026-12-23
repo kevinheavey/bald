@@ -37,12 +37,16 @@ pub struct Dialect {
     /// functions call, and some uncalled companions of theirs: a link that
     /// collects unused sections imports each only for code it keeps.
     pub imports: &'static [&'static str],
-    /// ELF constructs a re-placing patch treats apart: a function that
+    /// Constructs a re-placing patch treats apart: a function that
     /// is one return while it has an even number of operations, too short
     /// to leave a jump where it was when it grows; a table of addresses
     /// beside a global, which the loader relocates and then protects and
-    /// which grows with it; and a tentative definition, which selects an
-    /// archive's member as any definition does.
+    /// which grows with it; a tentative definition, which selects an
+    /// archive's member as any definition does; a function's second name,
+    /// its address, and a table of jumps in one.
+    pub shapes: bool,
+    /// ELF's weak references to what only an archive's member defines, and
+    /// code that tells which of two archives' copies of a member it is.
     pub elf: bool,
 }
 

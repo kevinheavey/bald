@@ -5,7 +5,7 @@ use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_elf::elf_cache::{FAST_A_ASM, FAST_START_ASM, assert_verdict, expect_link, relink_verdict};
 use bald_test_support_elf::elf_harness::{bald_ld, link_image, x86_64_host};
 use bald_test_support_host_tools::skip_unless;
-use bald_test_support_relink::coarse_mount::CoarseMount;
+use bald_test_support_coarse_mount::CoarseMount;
 use bald_test_support_verdict::Verdict;
 use std::process::Command;
 

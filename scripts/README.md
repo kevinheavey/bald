@@ -714,6 +714,7 @@ into a long run:
 | `BALD_RELINK_FUZZ_SKIP` | Comma-separated edit kinds (`Revert`) and link flags (`--emit-relocs`) to leave out. |
 | `BALD_RELINK_FUZZ_KEEP` | Keep every session directory, not just failing ones. |
 | `BALD_RELINK_FUZZ_TIMING` | Append one JSON line per step; `relink-fuzz-timing.py FILE...` groups them by verdict and lists steps where the cached link lost. |
+| `BALD_RELINK_FUZZ_CHECKER` | A command that must accept the image each cached link leaves, by its exit status. |
 | `BALD_RELINK_FUZZ_MINIMIZE` | Shrink each failing seed's edits to the fewest that still fail the same way, replaying the session for each trial, and print them as a list for `scenario`. Takes minutes per failure. |
 
 ```bash
@@ -723,6 +724,18 @@ BALD_RELINK_FUZZ_STEPS=40 BALD_RELINK_FUZZ_SECONDS=1800 BALD_RELINK_FUZZ_JOBS=8 
 
 Timing samples are single unpaired `--no-fork` links of small programs: a
 screen for losing routes, not a benchmark.
+
+The [Lean checkers](../clanker-docs/link-pe-image.md) can judge every cached
+output. A run spends most of its links on patches if it leaves out what makes
+every link full:
+
+```bash
+export LEAN_PATH=$(mktemp -d)
+(cd verification && python3 ../scripts/compile-lean.py --deps PeLinkImageRuntime --exe PeLinkRuntimeReplay)
+BALD_RELINK_FUZZ_CHECKER=$LEAN_PATH/PeLinkRuntimeReplay BALD_RELINK_FUZZ_SKIP=Order,/opt:ref,--gc-sections \
+  BALD_RELINK_FUZZ_STEPS=300 BALD_RELINK_FUZZ_SEEDS=20 \
+  cargo test --profile ci-test -p bald --test pe_relink_fuzz -- --nocapture
+```
 
 Long histories find what short ones miss: of the bugs found so far, most
 needed a hundred or more edits, as a patch's leftovers met a later edit

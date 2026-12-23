@@ -625,7 +625,7 @@ fn coarse_times_prove_the_output_by_the_digest_it_was_written_with() {
     if skip() {
         return;
     }
-    let Some(mount) = bald_test_support_relink::coarse_mount::CoarseMount::new() else {
+    let Some(mount) = bald_test_support_coarse_mount::CoarseMount::new() else {
         return;
     };
     let mut t = Relink { dir: tempfile::tempdir_in(mount.path()).unwrap(), inputs: Vec::new(), flags: Vec::new() };
@@ -638,12 +638,12 @@ fn coarse_times_prove_the_output_by_the_digest_it_was_written_with() {
         let file = std::fs::File::options().write(true).open(&output).unwrap();
         std::os::unix::fs::FileExt::write_all_at(&file, &[bytes[last] ^ 1], last as u64).unwrap();
     };
-    bald_test_support_relink::coarse_mount::CoarseMount::start_of_second();
+    bald_test_support_coarse_mount::CoarseMount::start_of_second();
     relink(&t, &[], Verdict::Full);
     flip_last_byte();
     relink(&t, &[], Verdict::Full);
     relink(&t, &[], Verdict::Null);
-    bald_test_support_relink::coarse_mount::CoarseMount::start_of_second();
+    bald_test_support_coarse_mount::CoarseMount::start_of_second();
     t.compile("value.c", VALUE_C, &["-O1", "-DVALUE=7"]);
     relink(&t, &[], Verdict::Patch);
     relink(&t, &[], Verdict::Null);

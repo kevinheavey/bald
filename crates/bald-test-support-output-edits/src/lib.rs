@@ -1,5 +1,5 @@
 #[cfg(unix)]
-use bald_test_support_relink::coarse_mount::CoarseMount;
+use bald_test_support_coarse_mount::CoarseMount;
 use bald_test_support_verdict::Verdict;
 use std::path::Path;
 

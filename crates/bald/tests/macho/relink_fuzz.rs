@@ -640,6 +640,7 @@ fn macho() -> Option<Macho> {
             table: None,
             custom_section: Some("__DATA,__fuzz"),
             imports: &[],
+            shapes: false,
             elf: false,
         },
         sdk: sdk_path(),

@@ -16,4 +16,4 @@ bald-test-support-verdict.workspace = true
 workspace = true
 
 [target.'cfg(unix)'.dependencies]
-bald-test-support-relink.workspace = true
+bald-test-support-coarse-mount.workspace = true
