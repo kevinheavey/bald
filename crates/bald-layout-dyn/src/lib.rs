@@ -147,6 +147,9 @@ pub fn build_dynamic_shape(
         notoc_plt,
         toc_base,
     } = inputs::collect(par, files, dsos, access.get(), outsecs, (placements, folds), opts.scan, pre)?;
+    if let Some(tocs) = opts.scan.ppc64_tocs {
+        tocs.copy_slots(&mut got);
+    }
     let auth_records = if let Some(sites) = auth_data_sites.as_deref() {
         bald_pauth_data::count(
             bald_pauth_data::Binding {
@@ -261,7 +264,7 @@ pub fn build_dynamic_shape(
             },
         )?;
         objects::bind(files, access.get(), &mut got, &mut metadata, !output.pie, gnu_relaxed_got.as_deref());
-        metadata.ppc64_multi_toc = notoc_plt;
+        metadata.ppc64_multi_toc = notoc_plt || opts.scan.ppc64_tocs.is_some();
         metadata.gnu_hidden_calls = gnu_hidden_calls.map(Into::into);
         if metadata.needed_off.is_empty() && !lld && !requires_metadata {
             DynamicMetadataState::Disabled(metadata.preemptible)

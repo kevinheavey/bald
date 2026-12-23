@@ -328,6 +328,7 @@ where
         no_copy_reloc: opts.dynamic.no_copy_reloc,
         x86_relax: opts.target.relax,
         x86_far_got: None,
+        ppc64_tocs: None,
         prepare: bald_layout_dyn_scan::ScanPrepareOptions {
             binding: binding_policy(opts),
             memtag: opts.image.memtag.dynamic_tags(arch.is_aarch64()).is_some(),

@@ -877,6 +877,7 @@ pub fn prepare<'link>(
             synthetic: SyntheticLayout {
                 // Final symbol values supply these addresses in finish.
                 ppc64_toc: 0,
+                ppc64_tocs: None,
                 ppc64_save_restore: None,
                 got_addr_off_global: Vec::new(),
                 iplt_resolvers: Vec::new(),
