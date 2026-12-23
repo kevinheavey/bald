@@ -5,11 +5,13 @@ calls, loads, stores and exit status. The programs also run natively.
 """
 
 import argparse
+import re
 import subprocess
 import tempfile
 from contextlib import chdir
 from pathlib import Path
 
+from link_dynamic_host import HOST, USE
 from link_libc import INTERP
 from link_reference_tools import assemble, require, run
 
@@ -49,6 +51,38 @@ answer:
     ret
 .size answer,.-answer
 """
+# Definitions with a version, with none, and with a hidden name. The program can replace `open`.
+NAMES = """
+.globl open, shut, _start, one, two, three
+.protected shut
+.weak open, maybe
+.symver one,old@V1
+.symver two,old@@V2
+.symver three,plain@
+one: two: three: open: shut: ret
+_start:
+    call open@PLT
+    call shut@PLT
+    call answer@PLT
+    call *other@GOTPCREL(%rip)
+    mov %eax,%edi
+    mov $60,%eax
+    syscall
+.symver other,answer@V1
+.data
+.quad open, shut, maybe
+.type open,@function
+.type shut,@function
+"""
+ANSWERS = """
+.globl first, second
+.symver first,answer@V1
+.symver second,answer@@V2
+.type first,@function
+.type second,@function
+first: second: mov $42,%eax
+    ret
+"""
 PIE = ["-rpath", "$ORIGIN", "-pie", "--dynamic-linker", INTERP]
 
 
@@ -70,11 +104,77 @@ def build(tool, d, leaf, start="start.o", now=False):
     return [d/"wrap.so", d/"leaf.so", d/"data.so"], command
 
 
+def versions(path):
+    """The rows and version records, without addresses, in any order."""
+    rows = run("readelf", "-W", "--dyn-syms", path).splitlines()
+    text = run("readelf", "-VW", path)
+    hidden = len(re.findall(r"\b1h\b", text))
+    kept = [row.split()[3:] for row in rows if "GLOBAL" in row or "WEAK" in row]
+    # Section numbers differ, but not whether there is a section.
+    return sorted([*r[:3], r[3] if r[3] in ("UND", "ABS") else "", *r[4:]] for r in kept), hidden, re.findall(r"Flags: (\w+).*?Name: (\S+)", text)
+
+
+def names(ref, tools):
+    """What a loader reads as the names and versions of a file."""
+    tool = ref.with_name("SystemLinkRunMain")
+    assemble("names", NAMES)
+    assemble("answers", ANSWERS)
+    # Neither pattern list gives V1 a name, but a definition has it.
+    Path("own.map").write_text("V1 {}; V2 { global: open; } V1; V3 {};")
+    Path("answer.map").write_text("V1 {}; V2 {} V1;")
+    run("ld.bfd", "-shared", "-soname", "answer.so", "--hash-style=both", "--version-script=answer.map", "-o", "answer.so", "answers.o")
+    for flags in [[], ["-Bsymbolic"], ["-Bsymbolic-functions"]]:
+        command = ["-shared", "-soname", "names.so", "--version-script=own.map", *flags, "names.o", "answer.so"]
+        require("and 3 versions" in (text := run(tool, "names", *command)), text)
+        if not flags:
+            seen = []
+            for link in [ref, "ld.bfd"]:
+                run(link, *command, "-o", "names.so")
+                # Only GNU ld has a symbol for each version.
+                rows, hidden, records = versions("names.so")
+                seen.append(([r for r in rows if "ABS" not in r], hidden, records))
+            require(seen[0] == seen[1] and seen[0][1] == 1, seen)
+    command = [*PIE, "--version-script=own.map", "names.o", "answer.so"]
+    run(tool, "names", *command)
+    run("ld.bfd", "-shared", "-soname", "extra.so", "--hash-style=both", "-o", "extra.so", "cells.o")
+    for name, link in tools:
+        run(link, *command, "-o", name)
+        run(tool, "loads", name, "--with=answer.so", *command)
+        p = subprocess.run([f"./{name}"], timeout=5, check=False)
+        require(p.returncode == 42, (name, p))
+    run(tools[0][1], *command, "--no-as-needed", "extra.so", "-o", "more")
+    run(tool, "loads", "more", "--with=answer.so", "--with=extra.so", *command, failure="librar")
+
+
+def hosts(ref):
+    """Shared objects that leave a function and data to the program that opens them."""
+    tool = ref.with_name("SystemLinkRunMain")
+    weak = USE.replace("answer(long);", "answer(long) __attribute__((weak));").replace("return answer(count)", "return answer ? answer(count) : 42")
+    code = {"app": HOST, "wrong": "long count=40; int answer=42; int main(void) {return 0;}", "less": "long count=40; int main(void) {return 0;}"}
+    for name, source in code.items():
+        run("gcc", "-O2", "-fPIE", "-pie", "-rdynamic", "-x", "c", "-o", name, "-", "-ldl", source=source)
+    for name, source, flag in [("plt", USE, "-fplt"), ("got", USE, "-fno-plt"), ("weak", weak, "-fplt")]:
+        run("gcc", "-O2", "-fPIC", flag, "-x", "c", "-c", "-o", name+".o", "-", source=source)
+        command = ["-shared", "-soname", "use.so", name+".o"]
+        n = 1 if name == "weak" else 2
+        require(f"Left {n} names" in (text := run(tool, "opens", *command)), text)
+        for host in code:
+            # A weak name can stay without a definition, but data is not a function.
+            ok = host == "app" or host == "less" and name == "weak"
+            text = run(tool, "opens", f"--host={host}", *command, failure=None if ok else "incompatible host definition")
+            require(not ok or f"Found {n} names" in text, text)
+        run(ref, *command, "-o", "use.so")
+        p = subprocess.run(["env", "LD_LIBRARY_PATH=.", "./app"], timeout=5, check=False)
+        require(p.returncode == 42, (name, p))
+
+
 def test(ref, tools):
     assemble("start", START)
     assemble("indirect", START.replace("wrapper@PLT", "*wrapper@GOTPCREL(%rip)"))
     assemble("wrap", WRAP)
     compile_c("cells", "long cells[] = {1, 1};")
+    names(ref, tools)
+    hosts(ref)
     compile_c("store", STORE)
     compile_c("late", STORE.replace("cells[1] = 2;", "*(volatile long *)&cells[1] = 3; cells[1] = 2;"))
     assemble("long", LOOP.replace("COUNT", "2500"))
@@ -99,6 +199,16 @@ def test(ref, tools):
                 # The comparison expects the same time of binding.
                 both(own, ["-z", "now", *command[2:]] if now else command, other)
         both(own, command, other, 41, Path(f"{tools[0][0]}-{name}-False/app"), failure="different call trace or exit status")
+    # All calls go straight to one function, by way of the PLT and the GOT.
+    assemble("leaf", START.replace("call wrapper@PLT", "call answer@PLT\n    call *answer@GOTPCREL(%rip)"))
+    for name, value in [("plain", 42), ("other", 43)]:
+        assemble(name, LOOP.replace("mov $COUNT", "mov $1").replace("$42", f"${value}"))
+    own, command = build(ref, Path("own-leaf"), "plain.o", "leaf.o")
+    for tag, tool in tools:
+        other, _ = build(tool, Path(tag+"-leaf"), "plain.o", "leaf.o")
+        both(own, ["--leaf", *command], other)
+    other, _ = build(tools[0][1], Path("other-leaf"), "other.o", "leaf.o")
+    both(own, ["--leaf", *command], other, failure="selected functions differ")
     # An extra store changes no result, but another library could see it.
     own, command = build(ref, Path("own"), "store.o")
     other, _ = build(tools[0][1], Path("changed"), "late.o")

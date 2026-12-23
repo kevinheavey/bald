@@ -88,17 +88,17 @@ theorem scan_eq (flag x86 : Bool) :
 def refusal : Option Expr := do
   let g := bool_fn_applyFields
   guard (Observe.writes data_fn_applyFields [
-    (486,"_270",.use (.copy "_8" .bool)),
-    (490,"_274",.use (.bool true)),(491,"_274",.use (.bool false))])
-  guard (g.edge? 490 == some (.jump 492) && g.edge? 491 == some (.jump 492) &&
-    g.edge? 492 == some (.branch (.move "_274" .bool) 493 497))
+    (489,"_275",.use (.copy "_8" .bool)),
+    (493,"_279",.use (.bool true)),(494,"_279",.use (.bool false))])
+  guard (g.edge? 493 == some (.jump 495) && g.edge? 494 == some (.jump 495) &&
+    g.edge? 495 == some (.branch (.move "_279" .bool) 496 500))
   -- The scalar arms of bb485 are checked separately in DemandPaths.
-  guard (g.edge? 489 == some .other)
+  guard (g.edge? 492 == some .other)
   let tree ← project g {
-    entry := 486
+    entry := 489
     inputs := [("_8",.input "flag")]
-    stop pc := if pc == 489 then some (.value true) else if pc == 497 then some (.value false) else none
-    external pc w := if pc == 487 && w.place == "_271" then some (.input "x86") else none }
+    stop pc := if pc == 492 then some (.value true) else if pc == 500 then some (.value false) else none
+    external pc w := if pc == 490 && w.place == "_276" then some (.input "x86") else none }
   return .conj tree (.disj (.input "32") (.input "33"))
 
 theorem first_eq (flag x86 : Bool) (kind : Nat) :

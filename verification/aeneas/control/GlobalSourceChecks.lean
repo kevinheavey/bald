@@ -30,20 +30,20 @@ def changes : IO Unit := do
     (15,"_49",.use (.copy "(*_15).st_size" .u64)), (34,"_58",.use (.copy "_19" .other)),
     (45,"_81",.use (.copy "_52" .u64)), (50,"_94",.use (.copy "(*(*_1).layout).synthetic.igot_addr" .u64)),
     (51,"_90",resolved "_36"), (186,"_224",.use (.read (symbolValue ++ "ZERO") .other)),
-    (406,"_238",.use (.copy "_235" .u64)), (440,"_292",.construct "bald_resolve_types::Definition" (some 4) []),
-    (440,"_294",.use (.int .usize 0)), (440,"_297",.other "&mut (*_4)")]
+    (411,"_238",.use (.copy "_235" .u64)), (445,"_292",.construct "bald_resolve_types::Definition" (some 4) []),
+    (445,"_294",.use (.int .usize 0)), (445,"_297",.other "&mut (*_4)")]
   rejectChanges data_fn_general overrides [
     (259,"_610",.use (.int .usize 0)), (274,"_632",.binary .and (.move "_633" .u64) (.move "_634" .u64)),
-    (276,"_648",.use (.copy "_622" .u64)), (372,"_797",.use (.copy "_791" .u64)),
-    (373,"_797",.use (.copy "_790" .u64)), (574,"_468",.use (.copy "_448" .u64)),
-    (585,"_489",.use (.copy "(*_487).size" .u64))]
+    (276,"_648",.use (.copy "_622" .u64)), (377,"_803",.use (.copy "_797" .u64)),
+    (378,"_803",.use (.copy "_796" .u64)), (579,"_468",.use (.copy "_448" .u64)),
+    (590,"_489",.use (.copy "(*_487).size" .u64))]
   rejectChanges data_fn_isCopy isCopy [(0,"_4",.other "&(*(*_3)).address")]
 
 def counts : IO (List Nat) := do
   return [← sensitive data_fn_general 12 lookup, ← sensitive data_fn_placed 4 placed,
     ← sensitive data_fn_pair 0 pair, ← sensitive data_fn_dropped 0 dropped,
     ← sensitive data_fn_discard 0 (constant "DROPPED"), ← sensitive data_fn_eh 0 (constant "EH_FRAME_SEC"),
-    ← sensitive data_fn_general 610 sources, ← sensitive data_fn_general 586 overrides,
+    ← sensitive data_fn_general 615 sources, ← sensitive data_fn_general 591 overrides,
     ← sensitive data_fn_thumb 0 thumb, ← sensitive data_fn_stub 0 stub, ← sensitive data_fn_isCopy 0 isCopy]
 
 end GlobalEffects.Inputs

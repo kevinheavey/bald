@@ -38,17 +38,17 @@ def request (caller prepare : Table) : Bool :=
     (0,"_12",.use (.copy "_1.strip_all" .bool)),
     (0,"_13",.use (.copy "_1.emit_relocs" .bool)),
     (0,"_23",.use (.copy "_1.incremental_recording" .bool)),
-    (303,"_633",.use (.copy "_541" .bool)),
-    (303,"_634",.use (.copy "_543" .bool))] &&
-  fields layout_prep 353 "_0" prepare [
-    (11,"emit_symtab",.move "_633" .bool),(12,"record_origins",.move "_634" .bool)]
+    (305,"_635",.use (.copy "_543" .bool)),
+    (305,"_636",.use (.copy "_545" .bool))] &&
+  fields layout_prep 366 "_0" prepare [
+    (11,"emit_symtab",.move "_635" .bool),(12,"record_origins",.move "_636" .bool)]
 
 private def stop (pc : Nat) (name : String) (atPC : Nat) : Option Output :=
   if atPC == pc then some (.place name) else none
 
 def prep (g : Graph) (place : String) :=
   project g {
-    entry := 261, stop := stop 267 place
+    entry := 263, stop := stop 269 place
     inputs := [("_12",.input "strip"),("_13",.input "relocs"),("_23",.input "incremental")] }
 
 private def external (pc : Nat) (w : Write) : Option Expr :=
@@ -102,13 +102,13 @@ def fast (g : Graph) := project g {
 
 private def choose (emit fast quiet : Bool) (pc : Nat) : Option Output :=
   match pc with
-  | 338 => some (.value fast)
-  | 360 => some (.value emit)
-  | 384 => some (.value quiet)
+  | 342 => some (.value fast)
+  | 364 => some (.value emit)
+  | 388 => some (.value quiet)
   | _ => none
 
 def dispatch (g : Graph) (general direct quiet : Bool) := project g {
-  entry := 336, stop := choose general direct quiet
+  entry := 340, stop := choose general direct quiet
   inputs := [("_265.11",.input "emit"),("_552",.input "fast")] }
 
 def originFlag : Expr :=
@@ -136,8 +136,8 @@ def routed (general direct quiet : Bool) : Expr :=
 
 theorem prepared : request data_fn_assign data_fn_prepare = true := by decide +kernel
 theorem identified : tests data_fn_assign = true := by decide +kernel
-theorem emit_eq : prep bool_fn_prepare "_541" = some emitFlag := by decide +kernel
-theorem origins_eq : prep bool_fn_prepare "_543" = some originFlag := by decide +kernel
+theorem emit_eq : prep bool_fn_prepare "_543" = some emitFlag := by decide +kernel
+theorem origins_eq : prep bool_fn_prepare "_545" = some originFlag := by decide +kernel
 theorem relax_eq : relaxing bool_fn_assign = some relaxed := by decide +kernel
 theorem static_eq : plain bool_fn_assign = some staticRecords := by decide +kernel
 theorem direct_eq : fast bool_fn_assign = some directRecords := by decide +kernel

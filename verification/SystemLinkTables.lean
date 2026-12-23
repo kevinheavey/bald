@@ -33,7 +33,8 @@ structure Row where
   deriving Inhabited, Repr
 
 /-- The version that this output gives to a definition: the one in the
-symbol's own name, or else the choice of the version script. -/
+symbol's own name, or else the choice of the version script. The spelling `name@` hides a
+definition without giving it a version, which is written as an empty name here. -/
 def ownVersion (p : Plan) (k : Key) : Option (String × Bool) := do
   let name := match p.link.definition k with
     | some (_,s) => s.name
@@ -126,11 +127,15 @@ private def requirements (p : Plan) (rows : Array Row) : List (Nat × List (Stri
 The first names the file itself. An executable can define a version
 without a script. -/
 private def definitions (p : Plan) (rows : Array Row) : Result (List (String × List String × Nat)) := do
-  let listed := p.options.versions.nodes.map fun n => (ofLetters n.name,n.parents.map ofLetters,if n.weak then 2 else 0)
+  -- A version that a symbol has is not weak, even if the script gives it no names.
+  let used := rows.toList.filterMap fun r => r.tag.map (·.1)
+  let listed := p.options.versions.nodes.map fun n =>
+    let name := ofLetters n.name
+    (name,n.parents.map ofLetters,if n.weak && !used.contains name then 2 else 0)
   let mut extra := []
   for r in rows do
     if let some (v,_) := r.tag then
-      if !(listed ++ extra).any (·.1 == v) then
+      if !v.isEmpty && !(listed ++ extra).any (·.1 == v) then
         require (!p.shared) s!"version {v} of {r.name} is not in a version script"
         extra := extra ++ [(v,[],0)]
   if (listed ++ extra).isEmpty then return []
@@ -223,6 +228,7 @@ def tables (p : Plan) : Result Tables := do
     le 2 (if i == 0 then 0 else match row.version with
       | some v => number.getD v 1
       | none => match row.tag with
+        | some ("",_) => 0x8001
         | some (v,hidden) => (nodes.findIdx fun d => d.1 == v) + 1 + if hidden then 0x8000 else 0
         | none => 1))
   return ⟨rows,rowOf,first,buckets,strings,stringAt,if needs.isEmpty && nodes.isEmpty then .empty else versions,

@@ -17,7 +17,7 @@ inductive Run (g : Group j b) (base : Nat) (text : List Nat) :
   | next {pc r q t fs n} (ins : Exit.step text pc r = some (.next q t))
       (rest : Run g base text q t fs n) : Run g base text pc r fs n
   | call {pc r size op f v fs n} (ins : Exit.step text pc r = some (.call size))
-      (site : Exit.atCall pc size op) (bound : Entered g base op f)
+      (site : Code.atCall pc size op) (bound : Entered g base op f)
       (result : Exit.Returns f.leaf.body 0 (Exit.arguments r) v)
       (rest : Run g base text (pc+size) (Exit.returned v) fs n) :
       Run g base text pc r (f::fs) n
@@ -43,7 +43,7 @@ def run (text : List Nat) (table : List (Operand × Route)) :
     match Exit.step text pc regs with
     | some (.next q t) => run text table fuel q t
     | some (.call size) => do
-      let (_,f) ← table.find? (fun row => Exit.atCall pc size row.1)
+      let (_,f) ← table.find? (fun row => Code.atCall pc size row.1)
       let v ← Exit.leaf f.leaf.body fuel 0 (Exit.arguments regs)
       let (trace,n) ← run text table fuel (pc+size) (Exit.returned v)
       return (f::trace,n)

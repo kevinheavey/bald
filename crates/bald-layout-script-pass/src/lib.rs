@@ -97,7 +97,7 @@ pub fn assign_refined(
                 && spill(inputs.sections, regions, outsecs, plans, placements, &mut class_spills.made);
             if !moved && !relink_due {
                 let draft = class_spills.stubs && class_spills.made.len() > known;
-                if !fits && !draft {
+                if !draft && (!fits || !arch.relaxes_code()) {
                     bald_layout_script_regions::check_spent(regions)?;
                 }
                 return Ok(Assigned { link_order_targets: relinked, ..assigned });

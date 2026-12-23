@@ -1,5 +1,6 @@
 import LinkReferenceUnfold
-import SystemLinkRun
+import SystemLinkHost
+import SystemLinkScope
 
 /-! Run a freestanding program from another linker beside our own link of the same command,
 and expect the same calls, loads, stores and exit status. Each has its own libraries. -/
@@ -10,17 +11,23 @@ private def libraries (paths : List String) : IO (List Relr.Dynamic.Source) := d
   let files ← paths.mapM fun (p : String) => return Dynamic.InputFile.mk (← IO.FS.readBinFile p) (some (Dynamic.ascii p))
   return Dynamic.InputFile.place files []
 
-/-- Our libraries come after `--with=`, and those of the other program after `--against=`. -/
+/-- Our libraries come after `--with=`, and those of the other program after `--against=`.
+With `--leaf`, all calls are to functions that call nothing, and are compared as a whole. -/
 def runBoth (status : Nat) (path : String) (args : List String) : IO Unit := do
   let named := fun (key : String) => args.filterMap fun a => (a.dropPrefix? key).map (·.toString)
   let own := named "--with="
   let other := named "--against="
-  let s ← interpret (args.filter fun a => !a.startsWith "--with=" && !a.startsWith "--against=")
+  let leaf := args.contains "--leaf"
+  let s ← interpret (args.filter fun a => a != "--leaf" && !a.startsWith "--with=" && !a.startsWith "--against=")
   let (x,_) ← System.plan s.job.unfolded
   let one ← IO.ofExcept x.emit
   let two ← IO.FS.readBinFile path
   let files ← libraries own
   let others ← libraries other
+  if leaf then
+    let r ← IO.ofExcept (sameCalls x one two files others ⟨s.job.folding,false⟩ status)
+    IO.println s!"Both called {r.twin.trace.length} leaf functions and stopped with status {status}."
+    return
   for attempt in [:12] do
     match sameRun x one two files others ⟨s.job.folding,false⟩ status (Dynamic.Compare.Chain.budget attempt) with
     | .ok r =>
@@ -29,11 +36,39 @@ def runBoth (status : Nat) (path : String) (args : List String) : IO Unit := do
     | .error e => if e != Dynamic.Compare.Chain.exhausted then throw (IO.userError e)
   throw (IO.userError Dynamic.Compare.Chain.exhausted)
 
+/-- Link and check what a loader reads as the names and versions of the result. -/
+def checkNames (args : List String) : IO Unit := do
+  let (x,_) ← System.plan (← interpret args).job.unfolded
+  let r ← IO.ofExcept (SystemLink.named x (← IO.ofExcept x.emit))
+  IO.println s!"Checked {r.obj.symbols.length-1} dynamic symbols and {r.obj.vers.definitions.length} versions."
+
+/-- Link a shared object and look up its names in the program after `--host=`. -/
+def openIn (args : List String) : IO Unit := do
+  let named := fun (key : String) => args.filterMap fun a => (a.dropPrefix? key).map fun (r : String.Slice) => r.toString
+  let (x,_) ← System.plan (← interpret (args.filter fun a => !a.startsWith "--with=" && !a.startsWith "--host=")).job.unfolded
+  let host ← (named "--host=").head?.mapM fun (p : String) => IO.FS.readBinFile p
+  let r ← IO.ofExcept (SystemLink.opened x (← IO.ofExcept x.emit) (2^44) (← libraries (named "--with=")) host)
+  let open_ := x.open_.rows.filter fun q => x.open_.required q.2
+  IO.println s!"{if r.scope.hosts.isEmpty then "Left" else "Found"} {open_.length} names in the host."
+
+/-- Compare a file with our link of the same command, both loaded with the libraries after `--with=`. -/
+def loadBoth (path : String) (args : List String) : IO Unit := do
+  let s ← interpret (args.filter fun a => !a.startsWith "--with=")
+  let (x,_) ← System.plan s.job.unfolded
+  let files ← libraries (args.filterMap fun a => (a.dropPrefix? "--with=").map (·.toString))
+  let r ← IO.ofExcept (sameLoads x (← IO.ofExcept x.emit) (← IO.FS.readBinFile path) files ⟨s.job.folding,false⟩)
+  IO.println s!"Both ask {r.files.length} libraries for the same definitions."
+
 end LinkReference.Command
 
 def main (args : List String) : IO UInt32 := do
   try
-    let status::path::rest := args | throw (IO.userError "usage: SystemLinkRunMain STATUS FILE [--with=LIBRARY]... [--against=LIBRARY]... [LINKER ARGUMENT]...")
+    match args with
+    | "names"::rest => LinkReference.Command.checkNames rest; return 0
+    | "opens"::rest => LinkReference.Command.openIn rest; return 0
+    | "loads"::path::rest => LinkReference.Command.loadBoth path rest; return 0
+    | _ => pure ()
+    let status::path::rest := args | throw (IO.userError "usage: SystemLinkRunMain STATUS FILE [--with=LIBRARY]... [--against=LIBRARY]... [--leaf] [LINKER ARGUMENT]..., SystemLinkRunMain names LINKER ARGUMENT..., SystemLinkRunMain opens [--host=FILE] [--with=LIBRARY]... LINKER ARGUMENT... or SystemLinkRunMain loads FILE [--with=LIBRARY]... LINKER ARGUMENT...")
     let some status := status.toNat? | throw (IO.userError "expected an exit status")
     LinkReference.Command.runBoth status path rest
     return 0

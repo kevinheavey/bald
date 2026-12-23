@@ -8,7 +8,7 @@ namespace GlobalEffects
 set_option maxRecDepth 8192
 set_option maxHeartbeats 4000000
 
-theorem clear : Delivers graph 610 (fun _ => [.set .zero,.success]) := emit 610 [Event.set .zero] success
+theorem clear : Delivers graph 615 (fun _ => [.set .zero,.success]) := emit 615 [Event.set .zero] success
 
 namespace Weak
 
@@ -27,15 +27,15 @@ def expected (q : Tests) : List Event :=
   else if q.bit "_269" then if q.bit "_270" then [.set .zero,.success] else active q
   else active q
 
-theorem route : Delivers graph 420 expected := by
-  have redirect := emit 440 [Event.redirect,.recur] stop
-  have info := choose 439 (.value "move _290") redirect clear
-  have arch := choose 437 (.value "move _288") info clear
-  have named : Delivers graph 435 retry := choose 435 (.value "move _283") arch clear
-  have missing : Delivers graph 431 active := choose 431 (.value "move _277") zero named
-  have inactive := choose 425 (.value "move _270") zero missing
-  have lld := choose 422 (.value "move _269") inactive missing
-  exact choose 420 (.value "move _264") zero lld
+theorem route : Delivers graph 425 expected := by
+  have redirect := emit 445 [Event.redirect,.recur] stop
+  have info := choose 444 (.value "move _290") redirect clear
+  have arch := choose 442 (.value "move _288") info clear
+  have named : Delivers graph 440 retry := choose 440 (.value "move _283") arch clear
+  have missing : Delivers graph 436 active := choose 436 (.value "move _277") zero named
+  have inactive := choose 430 (.value "move _270") zero missing
+  have lld := choose 427 (.value "move _269") inactive missing
+  exact choose 425 (.value "move _264") zero lld
 
 end Weak
 namespace Dynamic
@@ -68,24 +68,24 @@ def expected (q : Tests) : List Event :=
   if q.bit "_402" then if q.bit "_406" then [.set .zero,.success] else active q
   else active q
 
-private theorem write : Delivers graph 553 plt := by
-  have assign := emit 577 [Event.set .plt] success
-  have pie : Delivers graph 565 nonPie := choose 565 (.value "move _465") assign success
-  have arm := choose 563 (.value "move _463") pie success
-  have intel := choose 560 (.value "move _460") pie arm
-  have selected : Delivers graph 557 arch := choose 557 (.value "move _457") assign intel
-  have shared := choose 555 (.value "move _456") success selected
-  have lld := choose 554 (.value "move _455") success shared
-  exact choose 553 (.value "move _454") assign lld
+private theorem write : Delivers graph 558 plt := by
+  have assign := emit 582 [Event.set .plt] success
+  have pie : Delivers graph 570 nonPie := choose 570 (.value "move _465") assign success
+  have arm := choose 568 (.value "move _463") pie success
+  have intel := choose 565 (.value "move _460") pie arm
+  have selected : Delivers graph 562 arch := choose 562 (.value "move _457") assign intel
+  have shared := choose 560 (.value "move _456") success selected
+  have lld := choose 559 (.value "move _455") success shared
+  exact choose 558 (.value "move _454") assign lld
 
-theorem route : Delivers graph 522 expected := by
-  have copy := choose 584 (.variant "_479") (emit 586 [Event.set .copy] success) success
-  have address := choose 548 (.variant "_442") write copy
-  have available : Delivers graph 547 withInfo := emit 547 [Event.read .plt] address
-  have assign : Delivers graph 529 active :=
-    after 529 [Event.set .zero] (.variant "(*_420)") available success
-  have discarded := choose 524 (.value "move _406") zero assign
-  exact choose 522 (.value "move _402") discarded assign
+theorem route : Delivers graph 527 expected := by
+  have copy := choose 589 (.variant "_479") (emit 591 [Event.set .copy] success) success
+  have address := choose 553 (.variant "_442") write copy
+  have available : Delivers graph 552 withInfo := emit 552 [Event.read .plt] address
+  have assign : Delivers graph 534 active :=
+    after 534 [Event.set .zero] (.variant "(*_420)") available success
+  have discarded := choose 529 (.value "move _406") zero assign
+  exact choose 527 (.value "move _402") discarded assign
 
 end Dynamic
 end GlobalEffects

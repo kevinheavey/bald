@@ -816,6 +816,11 @@ pub fn prepare<'link>(
             }
         }
     }
+    // An `.eh_frame` without records exists for the code that names a place in it.
+    if let Some(eh) = eh_sec.filter(|&eh| outsecs[eh].size == 0) {
+        named.resize(outsecs.len(), false);
+        named[eh.index()] = true;
+    }
     let numbered = order.clone();
     bald_layout_segments::drop_empty_sections(
         &outsecs,

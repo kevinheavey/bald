@@ -244,3 +244,31 @@ fn a_leading_tbss_goes_in_its_own_region() {
         assert!(headers.lines().any(|line| line.contains("LOAD") && line.contains(&wanted)), "{load}: {headers}");
     }
 }
+
+/// Relaxation puts the check of MEMORY regions off to the final layout. It then
+/// read only what each held at its end, which hid a section outside its region
+/// ahead of one inside.
+#[test]
+fn a_relaxed_link_refuses_a_section_outside_its_region() {
+    let Some(c) = Case::new(&["llvm-mc"]) else { return };
+    let source = "nop\n.section .a,\"aw\"\n.word 1\n.section .b,\"aw\"\n.word 1\n";
+    for triple in ["riscv64", "loongarch64", "x86_64"] {
+        let Some(object) = c.mc(triple, "a.s", source, &[]) else { continue };
+        for (at, refused) in [("0x90000000", true), ("0x80000100", false)] {
+            let script = c.write(
+                "s.ld",
+                &format!(
+                    "MEMORY {{ RAM (rwx) : ORIGIN = 0x80000000, LENGTH = 64K }}\n\
+                     SECTIONS {{ .a {at} : {{ *(.a) }} >RAM\n .b 0x80000000 : {{ *(.b) }} >RAM\n\
+                     .text 0x80000200 : {{ *(.text) }} >RAM }}\n"
+                ),
+            );
+            let out = c.path("out");
+            let args = ["-T", script.to_str().unwrap(), "-e", "0", "-o", out.to_str().unwrap()];
+            let linked = c.link(&args, &[&object]);
+            let error = stderr(&linked);
+            assert_eq!(!linked.status.success(), refused, "{triple} {at}: {error}");
+            assert!(!refused || error.contains("section `.a' will not fit in region `RAM'"), "{triple}: {error}");
+        }
+    }
+}
