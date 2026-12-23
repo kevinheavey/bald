@@ -106,16 +106,11 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
         // 32-bit PowerPC: bald's PLT is the secure one, in executable
         // `.plt` stubs and a data `.got.plt` the loader rebases, as mold's.
-        "--secure-plt" => {}
         "--bss-plt" => bail!(
             "--bss-plt is not implemented: bald writes only the secure PLT, whose \
                  `.plt` holds no code the loader patches"
         ),
 
-        // `--fortran-common`: an archive member defining a common symbol
-        // is extracted to upgrade it, GNU ld's rule; lld's default is not to.
-        "--fortran-common" => state.elf_link.args.fortran_common = Some(true),
-        "--no-fortran-common" => state.elf_link.args.fortran_common = Some(false),
         // `--ignore-function-address-equality`: permission for an
         // optimization bald does not perform.
         // `--mmap-output-file`: bald always writes through a mapping.

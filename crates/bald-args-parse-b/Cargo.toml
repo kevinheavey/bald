@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-args-tables.workspace = true
 bald-args-targets.workspace = true
 bald-lto-control.workspace = true
 bald-lto-abi.workspace = true

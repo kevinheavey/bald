@@ -4,13 +4,13 @@
 use crate::{Grammar, Step, step};
 use bald_args_macho::MachoArgs;
 use bald_args_state::{
-    CommonState, ElfDynamicState, ElfLayoutState, ElfLinkState, InputState, ParseState, SavedInputState,
+    CommonState, ElfDynamicState, ElfLayoutState, ElfLinkState, InputState, OptimizationState, ParseState,
+    SavedInputState,
 };
-use bald_args_z_switches::Switch;
-use bald_elf_types::Arch;
+use bald_args_tables::{choice, keyword, machine};
 
 /// Split an option from a value in the same word.
-fn joined(arg: &str) -> Option<(&'static str, &str)> {
+fn joined(arg: &str) -> Option<(&str, &str)> {
     if let Some(value) = arg.strip_prefix("-L") {
         return if value.is_empty() { None } else { Some(("-L", value)) };
     }
@@ -19,22 +19,42 @@ fn joined(arg: &str) -> Option<(&'static str, &str)> {
         let long = value.starts_with("ibrary") || value.starts_with("to-O") || value.starts_with("arge-address-aware");
         return if value.is_empty() || long { None } else { Some(("-l", value)) };
     }
-    if let Some(value) = arg.strip_prefix("--output=") {
-        return Some(("--output", value));
-    }
-    if let Some(value) = arg.strip_prefix("--library=") {
-        return Some(("--library", value));
-    }
-    if let Some(value) = arg.strip_prefix("--library-path=") {
-        return Some(("--library-path", value));
-    }
-    if let Some(value) = arg.strip_prefix("--entry=") {
-        return Some(("--entry", value));
-    }
-    if let Some(value) = arg.strip_prefix("--undefined=") {
-        return Some(("--undefined", value));
-    }
-    None
+    let (name, value) = arg.split_once('=')?;
+    if attached(name) { Some((name, value)) } else { None }
+}
+
+/// The long options that take a value after `=`.
+fn attached(name: &str) -> bool {
+    matches!(
+        name,
+        "--output"
+            | "--library"
+            | "--library-path"
+            | "--entry"
+            | "--undefined"
+            | "--rpath"
+            | "-rpath"
+            | "--rpath-link"
+            | "-rpath-link"
+            | "--init"
+            | "-init"
+            | "--fini"
+            | "-fini"
+            | "--audit"
+            | "--depaudit"
+            | "--filter"
+            | "--auxiliary"
+            | "--sysroot"
+            | "--ignore-unresolved-symbol"
+            | "--require-defined"
+            | "--keep-unique"
+            | "--wrap"
+            | "--soname"
+            | "-soname"
+            | "--dependency-file"
+            | "-Map"
+            | "--Map"
+    )
 }
 
 /// The one word that an option may take as its value.
@@ -73,30 +93,20 @@ fn word<'arg>(
     link: &mut ElfLinkState,
     dynamic: &mut ElfDynamicState,
     macho: &mut MachoArgs,
-    emulation: &mut Option<Arch>,
+    optimization: &mut OptimizationState,
 ) -> usize {
     if arg == "-" || !arg.starts_with('-') {
         input.push_file(arg);
         return 1;
     }
     if arg == "-z" {
-        let Some(keyword) = next else { return 0 };
-        return match Switch::parse(keyword, false) {
-            // `-z text` also changes how relocations in read-only sections are reported.
-            None | Some((Switch::PureText, _)) => 0,
-            Some((switch, on)) => {
-                switch.set(&mut link.z, on);
-                2
-            }
-        };
+        let Some(word) = next else { return 0 };
+        // `-z text` also replaces an earlier `--warn-textrel`, which is not one of these words.
+        return if keyword::set(word, &mut link.z) { 2 } else { 0 };
     }
     if arg == "-m" {
         let Some(name) = next else { return 0 };
-        if name != "elf_x86_64" {
-            return 0;
-        }
-        *emulation = Some(Arch::X86_64);
-        return 2;
+        return if machine::set(name, common, optimization) { 2 } else { 0 };
     }
     if let Some(level) = level(arg) {
         macho.optimize = level;
@@ -122,18 +132,62 @@ fn word<'arg>(
     if arg == "--dll" {
         return 0;
     }
+    let chosen = choose(arg, next, input, common, layout, link);
+    if chosen > 0 {
+        return chosen;
+    }
     if let Some((option, value)) = joined(arg) {
+        if empty_soname(option, Some(value)) {
+            return 0;
+        }
         let value = Value { value: Some(value) };
-        let (handled, _) = plain(option, value, input, stack, common, layout, link, dynamic, macho);
+        let (handled, _) = plain(option, value, input, stack, common, layout, link, dynamic, macho, optimization);
         return if handled { 1 } else { 0 };
     }
-    let (handled, left) = plain(arg, Value { value: next }, input, stack, common, layout, link, dynamic, macho);
+    if empty_soname(arg, next) {
+        return 0;
+    }
+    let (handled, left) =
+        plain(arg, Value { value: next }, input, stack, common, layout, link, dynamic, macho, optimization);
     if !handled {
         0
     } else if next.is_some() && left.value.is_none() {
         2
     } else {
         1
+    }
+}
+
+/// How many words an option with one of a few values takes, if this is one.
+fn choose(
+    arg: &str,
+    next: Option<&str>,
+    input: &mut InputState<'_>,
+    common: &mut CommonState<'_>,
+    layout: &mut ElfLayoutState,
+    link: &mut ElfLinkState,
+) -> usize {
+    match (arg.split_once('='), next) {
+        (Some((option, value)), _) => {
+            if choice::set(option, value, input, common, layout, link) {
+                1
+            } else {
+                0
+            }
+        }
+        // These only take a value in the same word.
+        (None, Some(value)) if !matches!(arg, "--build-id" | "--icf") => {
+            if choice::set(arg, value, input, common, layout, link) { 2 } else { 0 }
+        }
+        (None, _) => 0,
+    }
+}
+
+/// GNU ld warns about it, which needs the other handlers.
+fn empty_soname(option: &str, value: Option<&str>) -> bool {
+    match value {
+        Some(value) if value.is_empty() => matches!(option, "-soname" | "--soname" | "-h"),
+        _ => false,
     }
 }
 
@@ -149,9 +203,10 @@ fn plain<'arg, I: Iterator<Item = &'arg str>>(
     link: &mut ElfLinkState,
     dynamic: &mut ElfDynamicState,
     macho: &mut MachoArgs,
+    optimization: &mut OptimizationState,
 ) -> (bool, I) {
     let grammar = Grammar { llvm: false, gnu_pe: false };
-    let result = step(&grammar, arg, &mut argv, input, stack, common, layout, link, dynamic, macho);
+    let result = step(&grammar, arg, &mut argv, input, stack, common, layout, link, dynamic, macho, optimization);
     (matches!(result, Ok(Step::Handled)), argv)
 }
 
@@ -180,12 +235,12 @@ fn read_line<'arg, L: Line<'arg>>(
     link: &mut ElfLinkState,
     dynamic: &mut ElfDynamicState,
     macho: &mut MachoArgs,
-    emulation: &mut Option<Arch>,
+    optimization: &mut OptimizationState,
 ) -> usize {
     let mut done = 0;
     while let Some(arg) = line.word(done) {
         let next = line.word(done + 1);
-        let taken = word(arg, next, input, stack, common, layout, link, dynamic, macho, emulation);
+        let taken = word(arg, next, input, stack, common, layout, link, dynamic, macho, optimization);
         if taken == 0 {
             break;
         }
@@ -208,7 +263,7 @@ pub fn front<'arg>(words: &[&'arg str], state: &mut ParseState<'arg>) -> usize {
         &mut state.elf_link,
         &mut state.elf_dynamic,
         &mut state.macho,
-        &mut state.optimization.args.emulation,
+        &mut state.optimization,
     )
 }
 
@@ -224,7 +279,7 @@ fn read<'arg>(
     link: &mut ElfLinkState,
     dynamic: &mut ElfDynamicState,
     macho: &mut MachoArgs,
-    emulation: &mut Option<Arch>,
+    optimization: &mut OptimizationState,
 ) -> usize {
-    read_line(&Words { words }, input, stack, common, layout, link, dynamic, macho, emulation)
+    read_line(&Words { words }, input, stack, common, layout, link, dynamic, macho, optimization)
 }

@@ -297,6 +297,18 @@ def tags(bench):
         for option, (tag, text) in words.items():
             bench.link(who, Path("tag.so"), "gcc", "-shared", "-nostdlib", *lib, f"-Wl,{option}")
             require(any(t == tag and text in v for t, v in dynamic("tag.so")), (who, option, dynamic("tag.so")))
+    # What several options of a kind leave.
+    several = {"-F,a,-F,b": ("FILTER", ["b"]), "-f,a,-f,b": ("AUXILIARY", ["a", "b"]), "--audit=a,--audit=b:a": ("AUDIT", ["a:b"]),
+               "-P,a,-P,b": ("DEPAUDIT", ["a:b"]), "-rpath,a,-rpath,b,-rpath,a": ("RUNPATH", ["a:b"]),
+               "-soname=a,-soname=b": ("SONAME", ["b"]), "-soname=a,-soname=": ("SONAME", ["a"]), "-soname=": ("SONAME", [])}
+    for who in ("reference", "gnu", "bald"):
+        for option, (tag, expect) in several.items():
+            bench.link(who, Path("tag.so"), "gcc", "-shared", "-nostdlib", *lib, f"-Wl,{option}")
+            got = [v[v.index("[")+1:-1] for t, v in dynamic("tag.so") if t == tag]
+            require(got == expect, (who, option, got))
+        # GNU ld ignores the last keyword, which is LLD's.
+        bench.link(who, Path("tag.so"), "gcc", "-shared", "-nostdlib", *lib, "-Wl,-z,force-ibt")
+        require("IBT" not in run("readelf", "-nW", "tag.so"), who)
     bench.link("reference", Path("tag.so"), "gcc", "-shared", *lib, "-Wl,-z,stack-size=0x200000,-z,ibt,-z,shstk")
     text = run("readelf", "-lnW", "tag.so")
     require(re.search(r"GNU_STACK\s+0x0+ 0x0+ 0x0+ 0x0+ 0x200000", text) and "IBT, SHSTK" in text, text)
@@ -311,6 +323,30 @@ def tags(bench):
     text = Path("deps.d").read_text()
     require(text.startswith("deps:") and f"  {data[0]}" in text and f"\n{data[0]}:\n" in text and "libc.so.6" in text, text)
     run("make", "-f", "deps.d", "deps")
+
+
+# Options, and whether an undefined name is then allowed. The last word about it counts.
+UNDEFINED = [
+    ("", False), ("-z undefs", True), ("-z undefs -z defs", False), ("--unresolved-symbols=ignore-all", True),
+    ("--unresolved-symbols=ignore-all -z defs", False), ("--unresolved-symbols=ignore-all --no-undefined", False),
+    ("-z defs --unresolved-symbols=ignore-all", True), ("--unresolved-symbols=report-all -z undefs", True),
+    ("-shared", True), ("-shared -z defs", False), ("-shared -z defs -z undefs", True),
+    ("-shared --unresolved-symbols=report-all", False), ("-shared --unresolved-symbols=ignore-in-shared-libs", False),
+    ("-shared --unresolved-symbols=ignore-in-object-files", True),
+    ("--warn-unresolved-symbols", True), ("--warn-unresolved-symbols -z defs", True),
+    ("-z defs --warn-unresolved-symbols --error-unresolved-symbols", False),
+    ("--warn-unresolved-symbols --fatal-warnings", False), ("--fatal-warnings --warn-unresolved-symbols -w", True),
+    ("--fatal-warnings --warn-unresolved-symbols --unresolved-symbols=ignore-all", True),
+]
+
+
+def undefined(bench):
+    Path("loose.s").write_text('.globl _start\n_start: call missing\n ret\n.section .note.GNU-stack,"",@progbits\n')
+    run("as", "loose.s", "-o", "loose.o")
+    for options, allowed in UNDEFINED:
+        for who, linker in bench.linkers.items():
+            p = subprocess.run([linker, *options.split(), "loose.o", "-o", "loose"], text=True, capture_output=True, timeout=30)
+            require((p.returncode == 0) == allowed, (who, options, p.stdout+p.stderr))
 
 
 def main():
@@ -331,7 +367,7 @@ def main():
             require((p.returncode != 0) == fails, (options, p.returncode, p.stderr))
             return p.stderr if fails else Path(out).read_bytes()
         with ThreadPoolExecutor(4) as pool:
-            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, unloaded, tags))]:
+            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, unloaded, tags, undefined))]:
                 job.result()
     print("Lean system links treat every ELF option of Bald as documented")
 

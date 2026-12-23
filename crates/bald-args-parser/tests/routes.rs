@@ -53,16 +53,40 @@ fn seen(state: &ParseState<'_>) -> String {
         layout.lld_nmagic,
         format!("{:?}", layout.args.magic),
     );
-    let z = &link.z;
+    let z_state = &link.z;
+    let z = z_state;
     let z = (
         (z.now, z.relro, z.relro_explicit, z.execstack, z.no_section_headers, z.pack_relative_relocs),
         (z.keep_text_section_prefix, z.flags.no_combreloc, z.flags.no_copy_reloc, z.flags.notext, z.flags.nognustack),
         (z.flags.dynamic_rela, z.flags.symbols.dynamic_undefined_weak, z.flags.symbols.start_stop_gc),
+        (z.unresolved.objects(), z.unresolved.libraries(), z.unresolved.resolve(false).no_undefined()),
+        (format!("{:?}", z.multiple_definitions), z.flags.dt_flags, z.flags.dt_flags_1, z.flags.gnu_flags_1),
+        (z.flags.execstack_if_needed, state.diagnostics.args.warn_textrel),
     );
     let targets = (format!("{:?}", link.args.target_options), &link.ignored_z, link.args.relocatable_constructors);
     let plugins = (&link.args.plugin, &link.args.plugins, &link.args.plugin_opts, &link.args.lld_driver_plugin);
     let ignored: Vec<_> = state.relink_ignored_args.iter().collect();
     let undefined: Vec<_> = dynamic.args.undefined.iter().map(|name| name.to_vec()).collect();
+    let names = (
+        (&common.args.rpath, &common.args.init, &link.args.fini, &link.args.sysroot, &link.args.ignore_unresolved),
+        (&dynamic.args.rpath_link, &dynamic.args.audit, &dynamic.args.depaudit, &dynamic.args.filter),
+        (&dynamic.args.auxiliary, &dynamic.args.require_defined, &dynamic.args.wrap, &layout.args.keep_unique),
+    );
+    let settings = (
+        (link.args.export_dynamic, link.args.gnu_unique, link.args.fortran_common, common.icf),
+        (dynamic.args.legacy_rpath, format!("{:?}", dynamic.args.bsymbolic), dynamic.args.no_undefined_version),
+        (state.optimization.args.relax, state.optimization.args.emit_relocs, layout.args.print_icf_sections),
+    );
+    let choices = (
+        (
+            &link.args.orphan_handling,
+            &layout.args.compress_debug,
+            z_state.packing_format.resolve(false).map(|p| (p.relr(), p.android())),
+        ),
+        (&common.args.map_file, common.empty_map_file, common.print_map),
+        (&common.args.dependency_file, common.information.no_standard_libraries, state.pe.no_default_libraries),
+        (link.unresolved_diagnostics.action(false), link.unresolved_diagnostics.action(true)),
+    );
     let macho = &state.macho;
     let macho = (macho.static_executable, macho.bundle, macho.no_pie, macho.pie, macho.demangle, macho.optimize);
     let emulation = (
@@ -76,7 +100,7 @@ fn seen(state: &ParseState<'_>) -> String {
     );
     format!(
         "{inputs:?}\n{scope:?} {rest:?}\n{mode:?} {shared:?}\n{kept:?}\n{sections:?} {:?} {:?}\n{z:?}\n{targets:?} {plugins:?} \
-         {ignored:?} {undefined:?}\n{macho:?}\n{emulation:?}",
+         {ignored:?} {undefined:?}\n{names:?}\n{settings:?}\n{choices:?}\n{macho:?}\n{emulation:?}",
         layout.build_id, common.args.entry
     )
 }
@@ -132,7 +156,7 @@ fn both_routes_read_every_word_alike() {
     for word in &words {
         let joined = ["=x", "=", "x", "=x=y"].map(|value| format!("{word}{value}"));
         for word in std::iter::once(word).chain(&joined) {
-            for next in ["a.o", "now", "text", "unknown", "elf_x86_64", "aarch64linux", "-Bstatic", ""] {
+            for next in ["a.o", "now", "text", "defs", "unknown", "elf_x86_64", "elf32ppc", "-Bstatic", ""] {
                 for line in [
                     &["first.o", word.as_str(), next, "-Bdynamic", "last.o"][..],
                     &["--push-state", word, next, "-r", "--pop-state", "-z", "norelro"],
@@ -149,6 +173,47 @@ fn both_routes_read_every_word_alike() {
     }
     let shown: Vec<_> = differ.iter().take(40).cloned().collect();
     assert!(differ.is_empty(), "{} lines differ:\n{}", differ.len(), shown.join("\n"));
+}
+
+#[test]
+fn both_routes_read_every_keyword_and_target_alike() {
+    let keywords = "now lazy relro norelro defs undefs muldefs execstack noexecstack execstack-if-needed nognustack \
+        copyreloc nocopyreloc combreloc nocombreloc text notext textoff sectionheader nosectionheader rel rela origin \
+        keep-text-section-prefix nokeep-text-section-prefix pack-relative-relocs nopack-relative-relocs global \
+        globalaudit dynamic-undefined-weak nodynamic-undefined-weak start-stop-gc nostart-stop-gc unique nounique \
+        initfirst interpose loadfltr nodefaultlib nodelete nodlopen nodump ibt force-ibt shstk ibtplt \
+        stack-size=0x10000 max-page-size=0x1000 common-page-size=4096 separate-code unknown";
+    let targets = "elf_x86_64 elf_amd64 elf32_x86_64 elf_i386 aarch64linux aarch64elf aarch64linuxb elf64lriscv elf64lppc \
+        elf64loongarch armelf_linux_eabi armelf elf64_s390 m68kelf shlelf_linux shlelf elf32ppclinux elf32ppc \
+        elf64_sparc elf_x86_64_fbsd gldelf_x86_64 unknown";
+    for (option, words) in [("-z", keywords), ("-m", targets)] {
+        for word in words.split(' ').filter(|word| !word.is_empty()) {
+            for before in ["elf32ppc", "aarch64elf", "unknown"] {
+                let line = ["-m", before, "a.o", option, word, "-z", "norelro"];
+                let general = [&["-g"], &line[..]].concat();
+                assert_eq!(outcome(&line), outcome(&general), "{line:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn both_routes_read_every_choice_alike() {
+    let options = "icf hash-style orphan-handling unresolved-symbols build-id compress-debug-sections pack-dyn-relocs";
+    let values = "none safe all sysv gnu both place warn error discard ignore-all report-all ignore-in-object-files \
+        ignore-in-shared-libs sha1 tree md5 fast sha256 0x12 zlib zlib-gabi zlib-gnu zstd relr android android+relr \
+        None GNU Place ZLIB unknown";
+    for option in options.split(' ') {
+        for value in values.split(' ').filter(|value| !value.is_empty()).chain([""]) {
+            let joined = [format!("--{option}={value}"), format!("-{option}={value}"), format!("--{option}={value}=x")];
+            let two = format!("--{option}");
+            let lines = joined.iter().map(|word| vec!["-z", "defs", word, "a.o", "b.o"]);
+            for line in lines.chain([vec!["-z", "defs", &two, value, "a.o"], vec!["a.o", &two]]) {
+                let general = [&["-g"], &line[..]].concat();
+                assert_eq!(outcome(&line), outcome(&general), "{line:?}");
+            }
+        }
+    }
 }
 
 #[test]

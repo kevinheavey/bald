@@ -8,7 +8,7 @@ open LinkReference LinkReference.ScriptSource CommandWords CommandInputs Command
 open CoreLink (Files Snapshot)
 open bald_args
 open BaldStage (Given Settings)
-open BaldStageCommand (ReadAll searched settings)
+open BaldStageCommand (ReadAll root searched settings)
 namespace CommandClaim
 variable {σ : Type} [bald_args.Foreign σ]
 
@@ -26,7 +26,7 @@ structure Took (d : Driver σ) (files : Files) (args : List String) (b : Command
 
 /-- Bald opens these files for the inputs. -/
 def Found (d : Driver σ) (files : Files) (b : CommandOptions.Bald σ) (dirs : List String) (gs : List Got) : Prop :=
-  List.Forall₂ (Opened (d.search files (searched dirs))) b.input.inputs.val gs
+  List.Forall₂ (Opened (d.search files (searched b dirs))) b.input.inputs.val gs
 
 /-- Bald reads the options `p.1` and the inputs `p.2`. -/
 def Runs (d : Driver σ) (files : Files) (args : List String) (p : Settings × List (Sequence.Tree Given)) : Prop :=
@@ -43,8 +43,10 @@ structure Handled (d : Driver σ) (files : Files) (args : List String) : Prop wh
   /-- Every word is covered, and the command fits into memory. -/
   words : ∀ raw, (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok raw →
     (∃ words, CommandSpelled.Spelled raw words ∧ words.length ≤ U32.max) ∧ ∃ rust : Slice Str, List.Forall₂ Text rust.val raw
+  /-- In another root directory, an absolute path in a library script can have another meaning. -/
+  root : ∀ b dirs, Took d files args b dirs → root b = ""
   /-- Names of libraries are usual, and Bald's small reader accepts each library script. -/
-  inputs : ∀ b dirs, Took d files args b dirs → ∀ i ∈ b.input.inputs.val, Usual i ∧ Readable (d.search files (searched dirs)) i
+  inputs : ∀ b dirs, Took d files args b dirs → ∀ i ∈ b.input.inputs.val, Usual i ∧ Readable (d.search files (searched b dirs)) i
   /-- The files between --start-lib and --end-lib are objects. -/
   objects : ∀ b dirs gs, Took d files args b dirs → Found d files b dirs gs → ∃ ts, tree (b.input.inputs.val.zip gs) = .ok ts
 
@@ -72,8 +74,8 @@ theorem line_unique {xs ys : List Str} {ws : List String} (a : List.Forall₂ Te
   forall_unique a.flip b.flip fun _ _ _ _ x y => text_unique x y
 
 theorem read_unique {line : Slice Str} {b x y : CommandOptions.Bald σ} (h : ReadAll line b x) (k : ReadAll line b y) : x = y := by
-  obtain ⟨n,e,_,_,h⟩ := h
-  obtain ⟨m,f,_,_,k⟩ := k
+  obtain ⟨n,_,h⟩ := h
+  obtain ⟨m,_,k⟩ := k
   have := h.symm.trans k
   cases x
   cases y
@@ -105,13 +107,12 @@ theorem runs (d : Driver σ) {files : Files} {args : List String} {x : LinkRefer
   cases asks with
   | @intro raw s src script p r mode expanded _ accepted _ _ read flat _ _ _ _ =>
   obtain ⟨⟨words,spelled,short⟩,rust,texts⟩ := handled.words raw expanded
-  obtain ⟨_,_,_,_,_,_,_,_,places⟩ := BaldStageCommand.options expanded spelled texts accepted short d.start
-  have opened := fun S => opened_arguments expanded spelled texts accepted short d.start (S : Search files s.job.searchDirs) read flat
+  obtain ⟨b,run,dirs,places,opened⟩ := opened_arguments expanded spelled texts accepted short d.start read flat
   rw [places] at opened
-  obtain ⟨b,run,dirs,opened⟩ := opened (d.search files (searched s.job.dirs))
+  replace opened := opened (d.search files (searched b s.job.dirs))
   have took : Took d files args b s.job.dirs := ⟨⟨raw,rust,expanded,texts,run⟩,dirs⟩
   have all := handled.inputs b _ took
-  obtain ⟨⟨gs,found⟩,same⟩ := opened (fun i m => (all i m).1) (fun i m => (all i m).2)
+  obtain ⟨⟨gs,found⟩,same⟩ := opened (handled.root b _ took) (fun i m => (all i m).1) (fun i m => (all i m).2)
   obtain ⟨ts,made⟩ := handled.objects b _ gs took found
   exact ⟨(settings b args,ts),⟨b,_,gs,took,found,made,rfl⟩,same gs ts found made⟩
 

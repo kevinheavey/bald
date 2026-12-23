@@ -244,7 +244,7 @@ pub fn parse_options<'arg>(
         }
         if pe_gnu
             && syntax
-            && let Some(spelling) = bald_args_pe_lld::rpath_spelling(original_arg)
+            && let Some(spelling) = bald_args_pe_lld::rpath_spelling(original_arg, source.contains('='))
         {
             mingw_rpath = Some(spelling);
         }
@@ -277,11 +277,8 @@ pub fn parse_options<'arg>(
             state.macho.demangle = on;
             continue;
         }
-        if matches!(arg, "-soname" | "--soname" | "-h") || arg.starts_with("-soname=") || arg.starts_with("--soname=") {
-            let name = match arg.split_once('=') {
-                Some((_, name)) => name,
-                None => bald_args_values::required_value(argv, arg)?,
-            };
+        if matches!(arg, "-soname" | "--soname" | "-h") {
+            let name = bald_args_values::required_value(argv, arg)?;
             // GNU ld keeps an earlier name over an empty one at once, but
             // warns about a final empty SONAME only after the whole command
             // line, where -w and a later --fatal-warnings apply to it.
@@ -411,6 +408,7 @@ pub fn parse_options<'arg>(
                     elf_dynamic: &mut state.elf_dynamic,
                     diagnostics: &mut state.diagnostics,
                     macho: &mut state.macho,
+                    optimization: &mut state.optimization,
                     dylib_versions: &mut dylib_versions,
                     pe_gnu,
                 },

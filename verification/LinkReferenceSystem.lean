@@ -35,6 +35,14 @@ private def scripts [Disk m] (l : Command.Loading) (lld : Bool) :
     patterns := patterns ++ s.rules.map (·.pattern)
   return (versions,patterns)
 
+/-- GNU ld joins the audit libraries of several options, without repeats. LLD has no such option. -/
+def auditors (tags : List (Nat × String)) : List (Nat × String) :=
+  let isAudit := fun (n : Nat) => n == 0x6ffffefc || n == 0x6ffffefb
+  let joined := fun (n : Nat) => match tags.filter (·.1 == n) with
+    | [] => []
+    | xs => [(n,":".intercalate ((xs.flatMap (·.2.splitOn ":")).filter (!·.isEmpty)).eraseDups)]
+  tags.filter (!isAudit ·.1) ++ joined 0x6ffffefc ++ joined 0x6ffffefb
+
 /-- `text` holds the placement scripts. -/
 def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option String) : m Options := do
   let movable := j.kind != .executable && j.kind != .dynamic
@@ -96,17 +104,18 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
     versions, patterns
     exportData := l.exportData
     versionsDefined := l.strictVersions
-    loose := l.openLibraries
+    loose := if l.missing.report then some true else l.openLibraries
     execStack := l.executableStack
     pageSize := if j.given.contains "-z max-page-size" then l.pageSize else machine.pageSize
     flags1 := l.flags ||| bit out.loader.origin 0x80 ||| bit out.loader.noDelete 0x8 ||| bit out.loader.noOpen 0x40
     origin := out.loader.origin
-    tags := l.tags.map fun (n,s) => (n,SystemLink.named s)
+    tags := (auditors l.tags).map fun (n,s) => (n,SystemLink.named s)
     stack := l.stack, forced := l.properties, base := l.base, starts := l.starts
     copies := l.copies, multiple := l.multiple, unique := l.unique
     definitions := l.definitions.map fun d => ⟨SystemLink.named d.name,d.target.map SystemLink.named,d.value⟩
     required := l.required.map SystemLink.named
-    tolerant := l.missing.tolerant, report := l.missing.report, ignored := l.missing.names.map SystemLink.named
+    tolerant := l.missing.ignore || l.missing.report,
+    report := l.missing.report && !l.missing.ignore && !l.missing.quiet, ignored := l.missing.names.map SystemLink.named
     script := script.map (·.2)
     orphans := match j.options.orphanPolicy with
       | none | some .place => .place

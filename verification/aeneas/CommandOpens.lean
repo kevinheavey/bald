@@ -459,20 +459,21 @@ theorem opened_arguments {σ : Type} [bald_args.Foreign σ] {args raw words : Li
     (expanded : (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok raw)
     (spelled : CommandSpelled.Spelled raw words) {rust : Slice Str} (texts : List.Forall₂ Text rust.val raw) {s : Command.State}
     (accepted : (interpret args : Snapshot Command.State).run files = .ok s) (short : words.length ≤ U32.max)
-    {b : CommandOptions.Bald σ} (start : BaldStageCommand.Default b) (S : Search files s.job.searchDirs)
+    {b : CommandOptions.Bald σ} (start : BaldStageCommand.Default b)
     {src : ScriptSource.State} {script : Option String} (read : (s.job.read : Snapshot _).run files = .ok (src,script))
     (flat : Equivalence.Flat src.files) :
-    ∃ b', BaldStageCommand.ReadAll rust b b' ∧ List.Forall₂ CommandOptions.Path b'.input.lib_dirs.val s.job.dirs ∧ let is := b'.input.inputs.val
-      (∀ i ∈ is, Usual i) → (∀ i ∈ is, Readable S i) → (∃ gs, List.Forall₂ (Opened S) is gs) ∧
+    ∃ b', BaldStageCommand.ReadAll rust b b' ∧ List.Forall₂ CommandOptions.Path b'.input.lib_dirs.val s.job.dirs ∧
+      s.job.searchDirs = BaldStageCommand.searched b' s.job.dirs ∧ ∀ S : Search files s.job.searchDirs, let is := b'.input.inputs.val
+      BaldStageCommand.root b' = "" → (∀ i ∈ is, Usual i) → (∀ i ∈ is, Readable S i) → (∃ gs, List.Forall₂ (Opened S) is gs) ∧
         ∀ gs ts, List.Forall₂ (Opened S) is gs → tree (is.zip gs) = .ok ts →
           BaldStage.Arguments files args (BaldStageCommand.settings b' args) ts := by
-  obtain ⟨b',last,run,same,items,places,_,root,_⟩ := BaldStageCommand.options expanded spelled texts accepted short start
+  obtain ⟨b',last,run,same,items,places,_,root,searched⟩ := BaldStageCommand.options expanded spelled texts accepted short start
   obtain ⟨done,rest,n,e,closed,none_,_⟩ := items
   cases none_
   rw [List.append_nil] at e
-  refine ⟨b',run,places,fun usual readable => ?_⟩
+  refine ⟨b',run,places,searched,fun S none_ usual readable => ?_⟩
   rw [e] at usual readable ⊢
-  obtain ⟨gs,os,made⟩ := opens S root closed usual readable read flat
+  obtain ⟨gs,os,made⟩ := opens S (root.trans none_) closed usual readable read flat
   refine ⟨⟨gs,os⟩,fun hs ts theirs ok => ⟨s,src,script,accepted,read,same,?_⟩⟩
   rw [all_unique theirs os usual] at ok
   exact made ts ok

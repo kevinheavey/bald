@@ -187,18 +187,30 @@ StripLast	args	args-plain:src/lib.rs	common.args.strip_all &= ld64;	common.args.
 DiscardLast	args	args-plain:src/lib.rs	common.args.temporaries = Temporaries::All;	common.args.temporaries = Temporaries::None;	some (false, true)	some (false, false)	CommandOptions	took_removal
 StaticShared	args	args-output-mode:src/lib.rs	&& !args.common.shared	&& args.common.shared	some [true, false]	some [false, true]	BaldStageCommand	archives
 IdentityOff	args	args-plain:src/lib.rs	layout.build_id.apply(BuildId::Disable, false)	layout.build_id.apply(BuildId::DefaultStyle, false)	some true	some false	CommandOptions	took_section
-KeywordLast	args	args-z-switches:src/lib.rs	"lazy" => (Self::Now, false)	"lazy" => (Self::Now, true)	some (false, true, false)	some (true, true, false)	CommandOptions	parse_switch
-RelroOff	args	args-z-switches:src/lib.rs	z.relro = on;	z.relro |= on;	some (true, false, true)	some (true, true, true)	CommandOptions	set_switch
+KeywordLast	args	args-z-switches:src/lib.rs	"lazy" => (Self::Now, false)	"lazy" => (Self::Now, true)	some (false, true, false)	some (true, true, false)	CommandState	parse_switch
+RelroOff	args	args-z-switches:src/lib.rs	z.relro = on;	z.relro |= on;	some (true, false, true)	some (true, true, true)	CommandKeywords	set_keyword
 LoaderNamed	args	args-plain:src/lib.rs	layout.args.dynamic_linker_given = true;	layout.args.dynamic_linker_given = arg.is_empty();	some (true, [99])	some (false, [99])	CommandOptions	took_loader
-StackKeyword	args	args-z-switches:src/lib.rs	z.execstack = Some(on);	z.execstack = z.execstack.or(Some(on));	some false	some true	CommandOptions	set_switch
-LineMachine	args	args-plain:src/words.rs	*emulation = Some(Arch::X86_64);	*emulation = Some(Arch::X32);	some (3, true, 1)	some (3, false, 1)	CommandTaken	word_machine
+StackKeyword	args	args-z-switches:src/lib.rs	z.execstack = Some(on);	z.execstack = z.execstack.or(Some(on));	some false	some true	CommandKeywords	set_keyword
+LineMachine	args	args-tables:src/machine.rs	"elf_x86_64" => (Arch::X86_64, false)	"elf_x86_64" => (Arch::X32, false)	some (3, true, 1)	some (3, false, 1)	CommandTables	parse_target
 LineCount	args	args-plain:src/words.rs	left.value.is_none()	left.value.is_some()	some (2, false, 1)	some (2, false, 0)	CommandTaken	word_alone
 LineNext	args	args-plain:src/words.rs	line.word(done + 1)	line.word(done)	some (2, false, [99])	some (2, false, [45, 111])	CommandTaken	reads_more
-JoinedLong	args	args-plain:src/words.rs	Some(("--output", value))	Some(("--entry", value))	some (1, false, [99])	some (1, false, [97, 46, 111, 117, 116])	CommandTaken	joined_eq
+JoinedLong	args	args-plain:src/words.rs	"--output"	"--outputs"	some (1, false, [99])	some (0, false, [97, 46, 111, 117, 116])	CommandTables	attached_eq
 JoinedLevel	args	args-plain:src/words.rs	value.starts_with("to-O")	value.starts_with("to-o")	some (1, false, 1)	some (2, false, 2)	CommandTaken	joined_eq
 LineLevel	args	args-plain:src/words.rs	"-O1" => Some(1)	"-O1" => Some(0)	some (2, false, 1, 1)	some (2, false, 0, 1)	CommandTaken	level_eq
 LinePlugin	args	args-plain:src/words.rs	arg == "-plugin"	arg == "-plug"	some (3, false, 1)	some (0, false, 0)	CommandTaken	word_plugin
 LineHint	args	args-plain:src/words.rs	strip_prefix("-plugin-opt=")	strip_prefix("-plugin-opts=")	some (2, false, 1)	some (0, false, 0)	CommandTaken	word_hint
+SettingRow	args	args-tables:src/settings.rs	"--no-gnu-unique" => Self::UniqueSymbols(false)	"--no-gnu-unique" => Self::UniqueSymbols(true)	some false	some true	CommandTables	parse_setting
+SettingSet	args	args-tables:src/settings.rs	dynamic.args.legacy_rpath = !on	dynamic.args.legacy_rpath = on	some false	some true	CommandNamed	set_setting
+NamedRow	args	args-tables:src/named.rs	"-P" | "--depaudit"	"--depaudit"	some (0, 1)	none	CommandTables	parse_named
+NamedSet	args	args-tables:src/named.rs	dynamic.args.depaudit.push(name.into())	dynamic.args.audit.push(name.into())	some (0, 1)	some (1, 0)	CommandNamed	set_named
+TargetSet	args	args-tables:src/machine.rs	optimization.args.emulation = Some(arch);	let _ = arch;	some (3, true, 1)	some (3, false, 1)	CommandNamed	set_machine
+KeywordUndefined	args	args-tables:src/keyword.rs	z.unresolved.set_undefs()	z.unresolved.set_defs()	some (2, false, true)	some (2, false, false)	CommandKeywords	set_keyword
+LoaderMark	args	args-z-loader:src/lib.rs	"nodump" => flags.dt_flags_1 |= DF_1_NODUMP	"nodump" => flags.dt_flags_1 |= DF_1_NODUMP | 1	some (2, false, 4096)	some (2, false, 4097)	CommandKeywords	flag_eq
+ChoiceRow	args	args-tables:src/choice.rs	"md5" => Some(BuildIdHash::Md5)	"md5" => Some(BuildIdHash::Sha1)	some (1, false, true)	some (1, false, false)	CommandTables	parse_choice
+ChoiceSet	args	args-tables:src/choice.rs	if on { PackingFormat::Relr } else { PackingFormat::None }	if on { PackingFormat::None } else { PackingFormat::Relr }	some (2, false, true)	some (2, false, false)	CommandNamed	set_choice
+ChooseNext	args	args-plain:src/words.rs	!matches!(arg, "--build-id" | "--icf")	!matches!(arg, "--build-id")	some (0, false, false)	some (2, false, true)	CommandTaken	choose_none
+MapLast	args	args-tables:src/named.rs	common.print_map = false;	common.print_map &= true;	some false	some true	CommandNamed	set_named
+GroupMark	args	args-tables:src/settings.rs	link.z.flags.dt_flags_1 |= DF_1_GROUP;	link.z.flags.dt_flags_1 = DF_1_GROUP;	some (3, false, 4100)	some (3, false, 4)	CommandNamed	set_setting
 ProviderCount	archive-providers	src/lib.rs	counts.iter().all(|&count| count <= 1)	counts.iter().all(|&count| count <= 2)	some (some [[some 1], [some 0, some 2]])	some (some [[some 1], [some 2]])	ProviderLists	group_exact
 ProviderDomain	archive-providers	src/lib.rs	if id >= counts.len() {	if id > counts.len() {	some none	none	ProviderLists	group_exact
 ProviderOutside	archive-providers	src/lib.rs	if id >= providers.len() {	if id > providers.len() {	some (1, [none, some 0])	none	ProviderLists	unique_exact

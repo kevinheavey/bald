@@ -235,16 +235,7 @@ pub struct CommonState<'arg> {
     pub information: bald_args_gnu_defaults::Information,
     /// The last applied `-Map` named nothing; GNU ld warns once options settle.
     pub empty_map_file: bool,
-}
-impl CommonState<'_> {
-    /// GNU uses the last map destination; LLD gives -M precedence.
-    pub fn select_map_file(&mut self, reports: &mut DiagnosticsState, value: &str) {
-        if !self.mode.lld() || !reports.args.print_map {
-            self.args.map_file = (!value.is_empty()).then(|| value.into());
-            self.empty_map_file = value.is_empty();
-            reports.args.print_map = false;
-        }
-    }
+    pub print_map: bool,
 }
 pub struct ElfLayoutState {
     pub args: bald_args_elf::LayoutArgs,
@@ -435,7 +426,7 @@ impl ElfDynamicState {
         if !lld {
             self.args.filter.clear();
         }
-        self.args.filter.push(name.to_string());
+        self.args.filter.push(name.into());
     }
 }
 
@@ -622,6 +613,7 @@ impl Default for CommonState<'_> {
             generic_ppc: false,
             information: Default::default(),
             empty_map_file: false,
+            print_map: false,
         }
     }
 }

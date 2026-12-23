@@ -61,12 +61,14 @@ structure Definition where
 /-- What happens to references without a definition. -/
 structure Missing where
   /-- They count as weak: all of them, or those listed. -/
-  tolerant : Bool := false
+  ignore : Bool := false
   names : List String := []
-  /-- Print a message for each. -/
+  /-- They also count as weak, but print a message for each. -/
   report : Bool := false
   /-- Turn messages into errors. -/
   fatal : Bool := false
+  /-- Print no messages, so that none becomes an error. -/
+  quiet : Bool := false
 
 structure Loading where
   /-- Keep a certain sequence of AArch64 instructions away from the end of
@@ -178,7 +180,7 @@ def loaderSettings := ["--init","--fini","--dynamic-list","--dynamic-list-data",
   "--no-allow-shlib-undefined","--unresolved-symbols","--warn-unresolved-symbols","--ignore-unresolved-symbol",
   "--allow-multiple-definition","--image-base","--Ttext-segment","--no-gnu-unique","--filter","--auxiliary","--audit",
   "--depaudit","--Bgroup","--Bsymbolic-non-weak","--Bsymbolic-non-weak-functions","-z execstack","-z max-page-size",
-  "-z initfirst","-z interpose","-z nodefaultlib","-z global","-z globalaudit","-z loadfltr","-z nodump",
+  "-z undefs","-z initfirst","-z interpose","-z nodefaultlib","-z global","-z globalaudit","-z loadfltr","-z nodump",
   "-z muldefs","-z stack-size","-z ibt","-z force-ibt","-z shstk","--fix-cortex-a53-843419"] ++ foreignSettings
 
 /-- Settings of the finishing stage that the older dynamic command, which

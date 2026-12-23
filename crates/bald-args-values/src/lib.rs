@@ -78,12 +78,15 @@ pub fn check_input_format(name: &str) -> Result<bool> {
 pub fn parse_orphan_handling(mode: &str, lld: bool) -> Result<OrphanHandling> {
     let folded =
         if lld { std::borrow::Cow::Borrowed(mode) } else { std::borrow::Cow::Owned(mode.to_ascii_lowercase()) };
-    Ok(match folded.as_ref() {
+    orphans(folded.as_ref()).ok_or_else(|| msg(format!("unknown --orphan-handling mode: {mode}")))
+}
+pub fn orphans(mode: &str) -> Option<OrphanHandling> {
+    Some(match mode {
         "place" => OrphanHandling::Place,
         "warn" => OrphanHandling::Warn,
         "error" => OrphanHandling::Error,
         "discard" => OrphanHandling::Discard,
-        _ => return Err(msg(format!("unknown --orphan-handling mode: {mode}"))),
+        _ => return None,
     })
 }
 pub fn handle_z(diagnostics: &Diagnostics, kw: &str, z: &mut ZOptions, lld: bool) -> Result<()> {
@@ -577,22 +580,26 @@ pub fn check_stub_group_size(text: &str, lld: bool) -> Result<()> {
     Ok(())
 }
 pub fn parse_hash_style(style: &str) -> Result<HashStyle> {
-    Ok(match style {
+    hash_style(style).ok_or_else(|| msg(format!("unknown hash style: {style}")))
+}
+pub fn hash_style(style: &str) -> Option<HashStyle> {
+    Some(match style {
         "sysv" => HashStyle::Sysv,
         "gnu" => HashStyle::Gnu,
         "both" => HashStyle::Both,
-        _ => return Err(msg(format!("unknown hash style: {style}"))),
+        _ => return None,
     })
 }
 pub fn parse_unresolved(mode: &str) -> Result<Unresolved> {
-    Ok(match mode {
+    unresolved(mode).ok_or_else(|| msg(format!("unknown --unresolved-symbols mode: {mode}")))
+}
+pub fn unresolved(mode: &str) -> Option<Unresolved> {
+    Some(match mode {
         "ignore-all" => Unresolved::IgnoreAll,
         "report-all" => Unresolved::ReportAll,
         "ignore-in-object-files" => Unresolved::IgnoreInObjectFiles,
         "ignore-in-shared-libs" => Unresolved::IgnoreInSharedLibs,
-        other => {
-            return Err(msg(format!("unknown --unresolved-symbols mode: {other}")));
-        }
+        _ => return None,
     })
 }
 pub fn apply_section_start(layout: &mut ElfLayoutState, spec: &str, lld: bool) -> Result<()> {

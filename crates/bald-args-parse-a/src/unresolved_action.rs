@@ -1,6 +1,6 @@
 use bald_args_diagnostics::Diagnostics;
 use bald_args_state::{CommonState, ElfLinkState};
-use bald_args_unresolved::{DiagnosticPolicy, Severity};
+use bald_args_unresolved::DiagnosticPolicy;
 
 /// What an option changes in the link's shared diagnostics.
 #[derive(Default)]
@@ -28,8 +28,6 @@ fn settle(
 ) -> Option<Effects> {
     let mut effects = Effects::default();
     match flag {
-        "--warn-unresolved-symbols" => policy.severity = Severity::Warning,
-        "--error-unresolved-symbols" => policy.severity = Severity::Error,
         "--noinhibit-exec" | "--noinhibit_exec" if !context.lld || flag == "--noinhibit-exec" => {
             policy.retain_output();
             effects.retain_output = true;
@@ -54,7 +52,7 @@ fn settle(
     Some(effects)
 }
 
-/// Apply canonical diagnostic options. GNU tracks severity separately from forced output.
+/// Apply canonical diagnostic options. GNU tracks forced output separately from the severity that `bald_args_plain` sets.
 pub fn apply(
     common: &mut CommonState<'_>,
     link: &mut ElfLinkState,
@@ -114,7 +112,7 @@ mod tests {
         assert!(state.common.args.fatal_warnings && state.common.args.no_warnings);
         assert!(diagnostics.silenced() && !state.elf_link.unresolved_diagnostics.retains_output());
 
-        let (state, diagnostics) = run(true, false, &["--noinhibit-exec", "--error-unresolved-symbols"]);
+        let (state, diagnostics) = run(true, false, &["--noinhibit-exec"]);
         assert!(!diagnostics.silenced() && state.elf_link.unresolved_diagnostics.retains_output());
         assert!(!apply(&mut { state }.common, &mut Default::default(), &diagnostics, false, "--noinhibit_exec"));
     }

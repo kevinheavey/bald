@@ -19,26 +19,64 @@ structure Default (b : Bald σ) : Prop where
   link : bald_args_state.ElfLinkState.Insts.CoreDefaultDefault.default = ok b.link
   dynamic : bald_args_state.ElfDynamicState.Insts.CoreDefaultDefault.default = ok b.dynamic
   names : ∃ l, bald_symbol_list.SymbolList.Insts.CoreDefaultDefault.default = ok l
+  optimization : bald_args_state.OptimizationState.Insts.CoreDefaultDefault.default = ok b.optimization
   macho : bald_args_macho.MachoArgs.Insts.CoreDefaultDefault.default = ok b.macho
 
 /-- Both start alike. -/
 theorem starts {b : Bald σ} (d : Default b) {k : Nat} (short : k ≤ U32.max) : Carries defaults b ∧ Spare b k := by
   obtain ⟨i,i0,i1,i2,i3,i4,i5,i6,i7,i8,i9⟩ := CommandStart.input
-  obtain ⟨c,c0,c1,c2,c3,c4,c5,c6,c7⟩ := CommandStart.common
+  obtain ⟨c,c0,c1,c2,c3,c4,c5,c6,c7,c8,c9,c10,c11,c12,c13,c14,c15⟩ := CommandStart.common
   obtain ⟨_,names⟩ := d.names
-  obtain ⟨l,l0,l1,l2,l3,l4,l5,l6⟩ := CommandStart.layout names
-  obtain ⟨z,z0,z1,z2,z3,z4,z5,z6,z7,z8⟩ := CommandStart.link
-  obtain ⟨y,y0,y1⟩ := CommandStart.dynamic (σ := σ)
+  obtain ⟨l,l0,l1,l2,l3,l4,l5,l6,l7,l8,l9,l10⟩ := CommandStart.layout names
+  obtain ⟨z,z0,z1,z2,z3,z4,z5,z6,z7,z8,z9,z10,z11,z12,z13,z14,z15,z16,z17,z18,z19,z20,z21⟩ := CommandStart.link
+  obtain ⟨y,y0,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11⟩ := CommandStart.dynamic (σ := σ)
+  obtain ⟨p,p0,p1,p2,p3⟩ := CommandStart.optimization
   obtain ⟨m,m0,m1⟩ := CommandStart.macho
   obtain rfl : i = b.input := by simpa using i0.symm.trans d.input
   obtain rfl : c = b.common := by simpa using c0.symm.trans d.common
   obtain rfl : l = b.layout := by simpa using l0.symm.trans d.layout
   obtain rfl : z = b.link := by simpa using z0.symm.trans d.link
   obtain rfl : y = b.dynamic := by simpa using y0.symm.trans d.dynamic
+  obtain rfl : p = b.optimization := by simpa using p0.symm.trans d.optimization
   obtain rfl : m = b.macho := by simpa using m0.symm.trans d.macho
   have output : Text (str "a.out") "a.out" := CommandRead.text_str (by rw [U32.max_eq]; decide +kernel)
+  have more : More defaults b := by
+    constructor
+    · rfl
+    · rw [z9]; rfl
+    · rw [y2]; rfl
+    · rw [y3]; rfl
+    · rw [z10]; rfl
+    · rw [y4]; rfl
+    · rw [z11]; exact ⟨⟨rfl,rfl⟩,rfl⟩
+    · rw [z12]; rfl
+    · rw [z13]; rfl
+    · rw [z14]; rfl
+    · rw [z15]; rfl
+    · rw [z16]; rfl
+    · rw [p2]; rfl
+    · rw [p3]; rfl
+    · rw [z17]; rfl
+    · rw [c9]; rfl
+    · rw [c10]; rfl
+    · rw [z18]; rfl
+    · rw [y6]; rfl
+    · rw [y7]; rfl
+    · rw [y8]; rfl
+    · rw [y9]; rfl
+    · rw [z19]; rfl
+    · rw [y10]; rfl
+    · rw [l9]; rfl
+    · rw [z1]; rfl
+    · rw [z20]; rfl
+    · rw [c11]; rfl
+    · rw [c12]; rfl
+    · rw [c15]; rfl
+    · rw [y5]; rfl
+    · rw [z21]; rfl
   refine ⟨⟨⟨i1,?_,⟨i3,i6⟩,?_,?_,?_,?_,⟨0#u32,?_,rfl⟩,?_⟩,⟨m1.1,m1.2,?_⟩,⟨_,c1,.executable false⟩,
-    ⟨_,output,?_⟩,?_,?_,?_,l1,l2,?_,⟨z3,z4,z5,by simp [z6]; rfl⟩,l6,nofun⟩,⟨?_,?_,?_,?_⟩,?_,?_,by simpa [z7,z8] using short⟩
+    ⟨_,output,?_⟩,?_,?_,?_,l1,l2,?_,⟨z3,z4,z5,by simp [z6]; rfl⟩,⟨l6,nofun⟩,more⟩,⟨?_,?_,?_,?_⟩,?_,?_,
+      by simpa [z7,z8] using short,by simpa [lengths,c9,y5,y6,y7,y8,y9,z19,y10,l8,y11] using short⟩
   · simp [i2,i4,i5]; rfl
   · rw [d.stack]; exact .nil
   · rw [i9]
@@ -51,7 +89,7 @@ theorem starts {b : Bald σ} (d : Default b) {k : Nat} (short : k ≤ U32.max) :
   · exact c3
   · rw [i8]; exact .nil
   · rw [y1]; exact .nil
-  · simp only [finishing,c4,c5,c6,c7,l5]; rfl
+  · simp only [finishing,c1,c4,c5,c6,c7,c8,c13,c14,l5,l7,l8,l10,y11,p1]; rfl
   · simpa [i7] using short
   · simpa [d.stack] using short
   · simpa [i9] using short
@@ -110,10 +148,38 @@ theorem past {α β : Type} {m : Result α} {f : α → Result β} {p : β → P
 
 end parts
 
+/-- What `build_elf_args` takes over from the settings that `More` and `finishing` compare. -/
+structure Kept (b : Bald σ) (elf : bald_args_elf.ElfArgs (σ := σ)) : Prop where
+  exports : elf.linking.export_dynamic = b.link.args.export_dynamic
+  unique : elf.linking.gnu_unique = b.link.args.gnu_unique
+  commons : elf.linking.fortran_common = b.link.args.fortran_common
+  root : elf.linking.sysroot = b.link.args.sysroot
+  fini : elf.linking.fini = b.link.args.fini
+  overlooked : elf.linking.ignore_unresolved = b.link.args.ignore_unresolved
+  flags : elf.linking.z_flags = b.link.z.flags
+  tags : elf.dynamic.legacy_rpath = b.dynamic.args.legacy_rpath
+  strict : elf.dynamic.no_undefined_version = b.dynamic.args.no_undefined_version
+  hash : elf.layout.hash_style = b.layout.args.hash_style
+  compression : elf.layout.compress_debug = b.layout.args.compress_debug
+  orphans : elf.linking.orphan_handling = b.link.args.orphan_handling
+  binds : elf.dynamic.bsymbolic = b.dynamic.args.bsymbolic
+  audit : elf.dynamic.audit = b.dynamic.args.audit
+  depaudit : elf.dynamic.depaudit = b.dynamic.args.depaudit
+  filter : elf.dynamic.filter = b.dynamic.args.filter
+  auxiliary : elf.dynamic.auxiliary = b.dynamic.args.auxiliary
+  required : elf.dynamic.require_defined = b.dynamic.args.require_defined
+  wrap : elf.dynamic.wrap = b.dynamic.args.wrap
+  folds : elf.layout.print_icf_sections = b.layout.args.print_icf_sections
+  unfolded : elf.layout.keep_unique = b.layout.args.keep_unique
+  relax : elf.optimization.relax = b.optimization.args.relax
+  relocations : elf.optimization.emit_relocs = b.optimization.args.emit_relocs
+  machine : elf.optimization.emulation = b.optimization.args.emulation
+
 /-- `build_elf_args` hands on what the options said. It cannot fail, and changes
 only the search index of the unwind records, for an incremental link. RELRO also needs the ordinary memory layout. -/
 theorem builds {t : State} {b : Bald σ} (h : Carries t b) (states : bald_args_build_elf.ElfBuildStates (σ := σ))
-    (same : states.elf_layout = b.layout ∧ states.elf_link = b.link ∧ states.elf_dynamic = b.dynamic)
+    (same : states.elf_layout = b.layout ∧ states.elf_link = b.link ∧ states.elf_dynamic = b.dynamic ∧
+      states.optimization = b.optimization)
     (kind : bald_args_elf.OutputKind) (left : Bool) (debug hash dirs) (static needed : Bool) :
     ∃ elf, bald_args_build_elf.build_elf_args states (kind,left) debug hash dirs static needed = ok (.Ok elf) ∧
       elf.output_kind = kind ∧ elf.layout.gc_sections = t.job.gc ∧
@@ -126,9 +192,10 @@ theorem builds {t : State} {b : Bald σ} (h : Carries t b) (states : bald_args_b
       (b.layout.args.magic = .Normal → b.layout.args.control.section_order.val = [] →
         elf.layout.relro = t.job.loading.output.relro) ∧
       elf.layout.dynamic_linker_given = t.job.loading.interpreter.isSome ∧
-      ∀ x, t.job.loading.interpreter = some x → elf.layout.dynamic_linker = x := by
-  obtain ⟨build,lld,layout,link,dynamic,diagnostics,script,optimization⟩ := states
-  obtain ⟨rfl,rfl,rfl⟩ := same
+      (if t.dynamicLinker then ∀ x, t.job.loading.interpreter = some x → elf.layout.dynamic_linker = x
+        else elf.layout.dynamic_linker = "") ∧ Kept b elf := by
+  obtain ⟨build,lld,layout,link,dynamic,diagnostics,script,_⟩ := states
+  obtain ⟨rfl,rfl,rfl,rfl⟩ := same
   obtain ⟨u,u0⟩ := action b.link.unresolved_diagnostics lld
   obtain ⟨r,r0⟩ := packing h.elf.2.2 b.link.z.pack_relative_relocs
   obtain ⟨x,y,z,x0,y0,z0⟩ := packed r
@@ -147,8 +214,9 @@ theorem builds {t : State} {b : Bald σ} (h : Carries t b) (states : bald_args_b
     (elf.layout.execstack = some true ↔ b.link.z.execstack = some true) ∧
     (b.layout.args.magic = .Normal → b.layout.args.control.section_order.val = [] → elf.layout.relro = b.link.z.relro) ∧
     elf.layout.dynamic_linker_given = t.job.loading.interpreter.isSome ∧
-    ∀ x, t.job.loading.interpreter = some x → elf.layout.dynamic_linker = x
-  suffices ∃ r, bald_args_build_elf.build_elf_args ⟨build,lld,b.layout,b.link,b.dynamic,diagnostics,script,optimization⟩
+    (if t.dynamicLinker then ∀ x, t.job.loading.interpreter = some x → elf.layout.dynamic_linker = x
+      else elf.layout.dynamic_linker = "") ∧ Kept b elf
+  suffices ∃ r, bald_args_build_elf.build_elf_args ⟨build,lld,b.layout,b.link,b.dynamic,diagnostics,script,b.optimization⟩
       (kind,left) debug hash dirs static needed = ok r ∧ ∃ elf, r = .Ok elf ∧ handed elf by
     obtain ⟨_,e,elf,rfl,rest⟩ := this
     exact ⟨elf,e,rest⟩
@@ -170,13 +238,15 @@ theorem builds {t : State} {b : Bald σ} (h : Carries t b) (states : bald_args_b
     · exact ⟨_,rfl⟩
     · simp only [bald_version_script.DynamicList.set_explicit_input,bind_ok]
       exact ⟨_,rfl⟩
-  refine past ?_ fun symbolic _ => ?_
+  refine past ?_ fun symbolic binds => ?_
   · split <;> exact ⟨_,rfl⟩
+  have binds : symbolic.1 = b.dynamic.args.bsymbolic := by
+    split at binds <;> rename_i e <;> simp only [ok.injEq] at binds <;> rw [← binds,e]
   refine past ?_ fun data _ => ?_
   · split <;> exact ⟨_,rfl⟩
   simp only [r0,core.result.Result.map_err,core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
   refine past ?_ fun optimize _ => ?_
-  · cases optimization.opt_level <;> simp [core.option.Option.is_some_and,
+  · cases b.optimization.opt_level <;> simp [core.option.Option.is_some_and,
       bald_args_build_elf.build_elf_args.closure_1.Insts.CoreOpsFunctionFnOnceTupleU8Bool.call_once]
   refine past ?_ fun held kept => ?_
   · unfold bald_args_z_loader.stack_permission
@@ -195,7 +265,8 @@ theorem builds {t : State} {b : Bald σ} (h : Carries t b) (states : bald_args_b
   · cases script.script_sections <;> simp [core.option.Option.map,
       P.Insts.CoreOpsFunctionFnOnceTupleTArc.call_once,alloc.rcs.arc.Arc.new]
   simp only [lift,bind_ok]
-  refine ⟨_,rfl,_,rfl,rfl,rfl,?_,rfl,forced,rfl,rfl,?_,fun normal order => ?_,given,path⟩
+  refine ⟨_,rfl,_,rfl,rfl,rfl,?_,rfl,forced,rfl,rfl,?_,fun normal order => ?_,given,path,
+    ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,binds,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩⟩
   rotate_left
   · change held = _ ↔ _
     clear * - kept
@@ -218,60 +289,77 @@ theorem builds {t : State} {b : Bald σ} (h : Carries t b) (states : bald_args_b
   cases asked <;> cases incremental <;> cases explicit <;> cases kind <;>
     simp [bald_args_elf.OutputKind.is_relocatable] at index <;> simp [index]
 
-/-- The kind that Bald settles on is the reference's. -/
-def same : bald_args_elf.OutputKind → Kind → Prop
-  | .Executable, .executable | .Pie, .pie | .Shared, .shared => True
-  | _, _ => False
+/-- The kind that Bald settles on is the reference's, which calls an object file an executable. -/
+def same (j : Job) : bald_args_elf.OutputKind → Prop
+  | .Executable => j.kind = .executable ∧ j.finish.relocatable = false
+  | .Pie => j.kind = .pie ∧ j.finish.relocatable = false
+  | .Shared => j.kind = .shared ∧ j.finish.relocatable = false
+  | .Relocatable => j.finish.relocatable = true
 
 theorem settles {t : State} {b : Bald σ} (h : Carries t b) (macho : Bool) :
-    ∃ k, bald_args_output_mode.OutputMode.resolve b.common.mode macho = ok (.Ok k) ∧ same k t.job.kind := by
+    ∃ k, bald_args_output_mode.OutputMode.resolve b.common.mode macho = ok (.Ok k) ∧ same t.job k := by
   obtain ⟨g,mode,kind⟩ := h.kind
-  rw [mode]
-  generalize t.job.kind = q at kind
+  have whole : t.job.finish.relocatable = partly b.common.mode := by rw [h.finish]; rfl
+  rw [mode] at whole ⊢
+  generalize q : t.job.kind = k at kind
   cases kind
-  · exact ⟨.Executable,by simp [bald_args_output_mode.OutputMode.resolve,bald_args_output_mode.Gnu.kind],trivial⟩
-  · exact ⟨.Pie,by simp [bald_args_output_mode.OutputMode.resolve,bald_args_output_mode.Gnu.kind],trivial⟩
-  · exact ⟨.Shared,by simp [bald_args_output_mode.OutputMode.resolve,bald_args_output_mode.Gnu.kind],trivial⟩
+  · exact ⟨.Executable,by simp [bald_args_output_mode.OutputMode.resolve,bald_args_output_mode.Gnu.kind],q,whole⟩
+  · exact ⟨.Pie,by simp [bald_args_output_mode.OutputMode.resolve,bald_args_output_mode.Gnu.kind],q,whole⟩
+  · exact ⟨.Shared,by simp [bald_args_output_mode.OutputMode.resolve,bald_args_output_mode.Gnu.kind],q,whole⟩
+  · exact ⟨.Relocatable,by simp [bald_args_output_mode.OutputMode.resolve,bald_args_output_mode.Gnu.kind],whole⟩
 
 /-- A leading `-static` makes Bald search for archives alone, even after `-Bdynamic`. That only happens if
-the reference makes a static executable, which refuses a shared library. For any other library
-`LibraryReference.archive_first` says that both find the same file. `builds` gives `given`, and `finish_plain`
-gives `position` and says that the reference then keeps this kind. -/
+the reference makes a static executable or an object file, which refuse a shared library. For any other library
+`LibraryReference.archive_first` says that both find the same file. `builds` gives `given` and `path`, and
+`finish_job` gives `position`. -/
 theorem archives {t : State} {b : Bald σ} (h : Carries t b) {args : bald_args_elf.LinkArgs (σ := σ)}
     (shared : bald_args_output_mode.OutputMode.shared b.common.mode = ok args.common.shared)
     (static : bald_args_output_mode.static_output args = ok true)
     (given : args.elf.layout.dynamic_linker_given = t.job.loading.interpreter.isSome)
-    (position : t.job.kind = .pie → t.job.loading.interpreter.isSome = true) :
+    (path : t.dynamicLinker = false → args.elf.layout.dynamic_linker = "")
+    (position : t.job.finish.relocatable = false → t.job.kind = .pie → t.dynamicLinker = true →
+      t.job.loading.interpreter.isSome = true) :
     t.job.kind = .executable ∧ t.job.loading.interpreter = none := by
-  have both : args.common.shared = false ∧ args.elf.layout.dynamic_linker_given = false := by
+  have both : args.common.shared = false ∧ args.elf.layout.dynamic_linker_given = false ∧
+      args.elf.layout.dynamic_linker ≠ "" := by
     unfold bald_args_output_mode.static_output at static
-    constructor
+    refine ⟨?_,?_,?_⟩
     · cases e : args.common.shared
       · rfl
       · simp [e] at static
     · cases e : args.elf.layout.dynamic_linker_given
       · rfl
       · simp [e] at static
-  obtain ⟨apart,no⟩ := both
+    · intro e
+      simp only [e,alloc.string.String.is_empty,bind_ok] at static
+      (repeat' split at static) <;> simp at static
+  obtain ⟨apart,no,full⟩ := both
   rw [no] at given
   have nobody : t.job.loading.interpreter = none := by simpa using given.symm
   refine ⟨?_,nobody⟩
-  replace position : t.job.kind ≠ .pie := fun pie => by simpa [nobody] using position pie
+  have linker : t.dynamicLinker = true := by
+    cases e : t.dynamicLinker
+    · exact (full (path e)).elim
+    · rfl
+  have whole : t.job.finish.relocatable = partly b.common.mode := by rw [h.finish]; rfl
   obtain ⟨g,mode,kind⟩ := h.kind
   rw [mode,apart] at shared
-  generalize t.job.kind = q at kind position
+  rw [mode] at whole
+  generalize q : t.job.kind = k at kind
   cases kind
   · rfl
-  · exact (position rfl).elim
+  · have := position whole q linker
+    rw [nobody] at this
+    cases this
   · simp [bald_args_output_mode.OutputMode.shared,bald_args_output_mode.OutputMode.requests,
       bald_args_output_mode.Gnu.kind,bald_args_elf.OutputKind.is_shared,bald_args_elf.OutputKind.is_pie,
       bald_args_elf.OutputKind.is_relocatable] at shared
+  · rfl
 
-/-- What `words::read` returns if it read all of the line. The machine that `-m` names is the only
-other thing it changes. -/
-def ReadAll (line : Slice Str) (b b' : Bald σ) : Prop := ∃ n e, n.val = line.val.length ∧ (e = none ∨ e = some .X86_64) ∧
-  bald_args_plain.words.read line b.input b.stack b.common b.layout b.link b.dynamic b.macho none =
-    ok (n,b'.input,b'.common,b'.stack,b'.layout,b'.link,b'.dynamic,b'.macho,e)
+/-- What `words::read` returns if it read all of the line. -/
+def ReadAll (line : Slice Str) (b b' : Bald σ) : Prop := ∃ n, n.val = line.val.length ∧
+  bald_args_plain.words.read line b.input b.stack b.common b.layout b.link b.dynamic b.macho b.optimization =
+    ok (n,b'.input,b'.common,b'.stack,b'.layout,b'.link,b'.dynamic,b'.macho,b'.optimization)
 
 /-- **The stage.** Bald reads each covered command line that the reference
 accepts to its end. Every list of inputs, setting and
@@ -281,17 +369,17 @@ theorem command {raw words : List String} (spelled : CommandSpelled.Spelled raw 
     {t : State} (accepted : parse defaults words = .ok t) (short : words.length ≤ U32.max)
     {b : Bald σ} (start : Default b) :
     ∃ b', ReadAll line b b' ∧ Carries t b' ∧ t.groups = [] ∧
-      ∃ k, bald_args_output_mode.OutputMode.resolve b'.common.mode false = ok (.Ok k) ∧ same k t.job.kind := by
+      ∃ k, bald_args_output_mode.OutputMode.resolve b'.common.mode false = ok (.Ok k) ∧ same t.job k := by
   obtain ⟨carries,spare⟩ := starts start short
-  obtain ⟨b',e,n,run,all,h,closed,machine⟩ := CommandTaken.read_all spelled texts accepted carries spare none
-  exact ⟨b',⟨n,e,all,machine,run⟩,h,closed,settles h false⟩
+  obtain ⟨b',n,run,all,h,closed⟩ := CommandTaken.read_all spelled texts accepted carries spare
+  exact ⟨b',⟨n,all,run⟩,h,closed,settles h false⟩
 
 open LinkReference.Command (interpret)
 open CoreLink (Files Snapshot)
 
 /-- Bald's options as the later stages see them. The driver turns the first
 state of the entry into `_start`. No covered word defines a name, so `defined` is a constant here: the theorem
-does not say what Bald's code does with it. Of the options in `finish` it covers those that leave out symbols and `--build-id`. -/
+does not say what Bald's code does with it. An object file keeps its relocations without `--emit-relocs`. -/
 def settings (b : Bald σ) (words : List String) : BaldStage.Settings where
   entry := match b.common.args.entry with
     | .CommandLine x => x.toUTF8.data.toList.map UInt8.toNat
@@ -300,7 +388,7 @@ def settings (b : Bald σ) (words : List String) : BaldStage.Settings where
   defined := []
   gc := b.layout.args.gc_sections
   index := b.layout.args.eh_frame_hdr
-  finish := finishing b.common.args b.layout.build_id
+  finish := CommandPlain.finished (finishing b)
   words := words
 
 theorem symbol_bytes {x : String} {n : LinkObjects.SymbolName} (h : symbol x = .ok n) :
@@ -311,8 +399,26 @@ theorem symbol_bytes {x : String} {n : LinkObjects.SymbolName} (h : symbol x = .
   · cases h; rfl
   · cases h
 
-/-- Where both programs look for libraries: the directories of the command, then the usual ones. -/
-def searched (dirs : List String) : List String := (dirs ++ standardDirs .x86).map (LinkReference.ScriptSource.rooted "")
+/-- The directory in place of `/`. -/
+def root (b : Bald σ) : String := match b.link.args.sysroot with
+  | none => ""
+  | some p => if named p == "/" then "" else named p
+
+theorem root_same {b : Bald σ} {w : String} (h : Rooted b.link.args.sysroot w) : w = root b := by
+  unfold Rooted at h
+  unfold root
+  split at h
+  · rename_i e; rw [e]; exact h
+  · rename_i e
+    obtain ⟨v,⟨a,text,rfl⟩,rfl⟩ := h
+    rw [e]
+    simp only [named_text text]
+
+/-- Where both programs look for libraries: the directories of the command, then the usual ones of the target. -/
+def searched (b : Bald σ) (dirs : List String) : List String :=
+  (dirs ++ if b.common.information.no_standard_libraries then [] else
+    standardDirs (((b.optimization.args.emulation.map CommandOptions.code).bind SystemLink.Machine.ofCode).getD .x86)).map
+      (LinkReference.ScriptSource.rooted (root b))
 
 /-- **Stage 90, for the options of covered lines.** They say the same in both programs, and so do the
 inputs and search directories. `raw` is the command without response files, and `words` has
@@ -324,7 +430,7 @@ theorem options {files : Files} {args raw words : List String}
     {b : Bald σ} (start : Default b) :
     ∃ b' last, ReadAll rust b b' ∧ BaldStage.SameOptions (settings b' args) s.job ∧
       Items s.job.inputs [] false last b'.input.inputs.val ∧ List.Forall₂ Path b'.input.lib_dirs.val s.job.dirs ∧
-      Path b'.common.args.output s.job.output ∧ s.job.sysroot = "" ∧ s.job.searchDirs = searched s.job.dirs := by
+      Path b'.common.args.output s.job.output ∧ s.job.sysroot = root b' ∧ s.job.searchDirs = searched b' s.job.dirs := by
   have steps : (interpret args : Snapshot State).run files =
       ((CoreLink.Command.expand .gnu 16 args : Snapshot _).run files >>= fun w =>
         (CoreLink.Disk.lift (parse defaults w >>= State.finish) : Snapshot State).run files) := rfl
@@ -335,20 +441,20 @@ theorem options {files : Files} {args raw words : List String}
     | error => rw [e] at accepted; cases accepted
     | ok => rw [e] at accepted; cases accepted; rfl
   rw [CommandSpelled.same_line spelled] at whole
-  obtain ⟨t,parsed,finished⟩ := CommandLine.then_ok whole
+  obtain ⟨t,parsed,finished⟩ := then_ok whole
   have covered := CommandSpelled.covered spelled
   have plain := CommandPlain.plain covered parsed CommandPlain.start_plain
-  obtain ⟨_,same,_⟩ := CommandPlain.finish_plain plain finished
+  obtain ⟨⟨_,same⟩,_⟩ := CommandPlain.finish_job finished
   obtain ⟨b',run,h,closed,_⟩ := command spelled texts parsed short start
   have items := h.inputs.items
   have shut : t.lib = false := outside h.inputs closed
   rw [closed,shut] at items
-  refine ⟨b',_,run,?_,by rw [same]; exact items,by rw [same]; exact h.dirs,by rw [same]; exact h.output,by rw [same]; exact plain.2.2.2.2.1,?_⟩
+  refine ⟨b',_,run,?_,by rw [same]; exact items,by rw [same]; exact h.dirs,by rw [same]; exact h.output,by rw [same]; exact root_same h.more.root,?_⟩
   rotate_left
   · rw [same]
     unfold Job.searchDirs searched
-    simp only [plain.2.2.2.2.1,plain.2.2.2.2.2.1]
-    rcases plain.2.2.2.1 with m | m <;> rw [m] <;> rfl
+    simp only [root_same h.more.root,h.more.machine,h.more.standard]
+    cases b'.common.information.no_standard_libraries <;> rfl
   rw [same]
   refine ⟨?_,?_,?_,h.gc,h.header,?_⟩
   · have e := h.entry
@@ -358,7 +464,7 @@ theorem options {files : Files} {args raw words : List String}
       simp only [settings,e]
       exact symbol_bytes sym
     · rename_i no
-      simp only [settings,e,plain.2.2.2.2.2.2.2 (by simpa using no)]
+      simp only [settings,e,plain.2 (by simpa using no)]
       rfl
   · have f := h.forced
     simp only [settings]
@@ -368,8 +474,8 @@ theorem options {files : Files} {args raw words : List String}
     induction f with
     | nil => rfl
     | cons a _ ih => simp only [List.map_cons,ih]; exact congrArg (· :: _) a
-  · rw [plain.2.2.2.2.2.2.1]; rfl
-  · exact h.finish.symm
+  · rw [plain.1]; rfl
+  · exact congrArg CommandPlain.finished h.finish.symm
 
 #print axioms command
 #print axioms options

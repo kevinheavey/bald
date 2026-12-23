@@ -1000,11 +1000,13 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
 **Next**
 - Remove what `Search` assumes about `bald-input` ([stream 10](#stream-10-rust-equivalence)). It reads files in parallel, so
   move its choice of files into pure functions.
-- Library scripts with relative names, other scripts among their files, or `--whole-archive` around them are not covered.
-- Cover the other options of `LinkReferenceOptions`, 99 of its 143 long names: first other values of `-m`, `-z`
-  and `--build-id=`, then `--defsym` and `--no-dynamic-linker`. Add each to `bald_args_plain::words`, whose
-  first unknown word sends the rest of the line to handlers without proofs. For more keywords of
-  `-z`, extend `keywords` and `Switches` in `CommandOptions`. Each one makes `Handled` hold for more commands.
+- Library scripts with relative names, other scripts among their files, or `--whole-archive` around them are not covered, and
+  no library script at all with `--sysroot`.
+- Cover the other options of `LinkReferenceOptions`. Of the 134 long names that it does not simply ignore, 98 are
+  covered. Next are `--defsym`, `-z` words with a value, `--image-base`, `--dynamic-list-data` and `--exclude-libs`.
+  Then come the options that change how warnings are shown, and those that read a file with symbols. Add each to
+  `bald_args_plain::step` and to `words::joined`, because the first unknown word sends the rest of the line to
+  handlers without proofs. Each one makes `Handled` hold for more commands.
 - `Handled.objects` assumes that `LinkEdit.Archives.collect` takes the files between `--start-lib` and `--end-lib`. The reference
   calls it after its edits. An option such as `--strip-debug` can bring files below its limit of 4 GB, so a link that the reference
   makes does not imply this. Give `Opens.lib` a definition without that limit first.

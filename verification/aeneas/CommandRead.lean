@@ -1,4 +1,4 @@
-import CommandOptions
+import CommandState
 
 /-! How the reference reads each spelling of the options in the tables. -/
 open Aeneas Aeneas.Std Result
@@ -8,14 +8,15 @@ namespace CommandRead
 /-- The record of options that the reference keeps for its warnings. -/
 def noted (s : State) (n : String) : State := s.link fun j => {j with given := j.given ++ ["--" ++ n]}
 
-/-- The options of `modes` that both sides have, without `-r` and `--dll`. -/
+/-- The options of `modes` that both sides have, without `-Ur` and `--dll`. -/
 def kinds : List (String × bald_args_spelling.link_mode.LinkMode) :=
   [("-static",.Static),("--static",.Static),
    ("-Bstatic",.Archive),("-dn",.Archive),("-non_shared",.Archive),
    ("-Bdynamic",.Dynamic),("-dy",.Dynamic),("-call_shared",.Dynamic),
    ("-pie",.Pie),("--pic-executable",.Pie),
    ("-no-pie",.Executable),("--no-pie",.Executable),("-nopie",.Executable),("--nopie",.Executable),
-   ("-shared",.Shared false),("--shared",.Shared false),("-Bshareable",.Shared false)]
+   ("-shared",.Shared false),("--shared",.Shared false),("-Bshareable",.Shared false),
+   ("-r",.Relocatable false),("--relocatable",.Relocatable false),("-i",.Relocatable false)]
 
 theorem text_str {w : String} (h : w.toByteArray.size ≤ U32.max) : Text (str w) w := by
   unfold Text str
@@ -104,27 +105,17 @@ def kept (s : State) : _root_.CommandOptions.Section → State
   | .collect on => s.link ({· with gc := on})
   | .index on => s.link ({· with frameHeader := on})
   | .identity on => s.finishing ({· with buildId := if on then some .sha1 else none})
-  | .hash .Sysv => s.output' ({· with hashStyle := .sysv})
-  | .hash .Gnu => s.output' ({· with hashStyle := .gnu})
-  | .hash .Both => s.output' ({· with hashStyle := .both})
-
-/-- The option of the goal, with its value after `=`. -/
-local macro "equal " raw:term ", " n:term ", " x:term : tactic => `(tactic| exact ⟨$n,fun _ _ =>
-  read_joined (raw := $raw) (n := $n) (x := $x) _ (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl⟩)
 
 theorem read_section {w : String} {o} (h : (w,o) ∈ sections) :
     ∃ n, ∀ (s : State) (rest : List String), parse s (w::rest) = parse (kept (noted s n) o) rest := by
   simp only [sections,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
-  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
+  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
   · long "gc-sections"
   · long "no-gc-sections"
   · long "eh-frame-hdr"
   · long "no-eh-frame-hdr"
   · long "build-id"
   · long "no-build-id"
-  · equal "hash-style=sysv", "hash-style", "sysv"
-  · equal "hash-style=gnu", "hash-style", "gnu"
-  · equal "hash-style=both", "hash-style", "both"
 
 /-- What the reference does for the options in `removals`. -/
 def gone (s : State) : Removal → State
@@ -156,10 +147,10 @@ theorem read_removal {w : String} {o} (h : (w,o) ∈ removals) :
   · long "discard-all"
 
 theorem read_kind {w : String} {m} (h : (w,m) ∈ kinds) :
-    ∃ n, ∀ (s : State) (rest : List String), parse s (w::rest) = parse (chosen m (noted s n)) rest := by
+    ∃ n, ∀ (s : State) (rest : List String), parse s (w::rest) = chosen m (noted s n) >>= (parse · rest) := by
   simp only [kinds,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
   obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
-    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
+    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
   · long "static"
   · long "static"
   · long "Bstatic"
@@ -177,6 +168,9 @@ theorem read_kind {w : String} {m} (h : (w,m) ∈ kinds) :
   · long "shared"
   · long "shared"
   · long "Bshareable"
+  · short "-r"
+  · long "relocatable"
+  · short "-i"
 
 theorem read_value {w : String} {o} (h : (w,o) ∈ operands) :
     ∃ n, ∀ (s : State) (x : String) (rest : List String), parse s (w::x::rest) = wanted o (noted s n) x >>= (parse · rest) := by
@@ -218,14 +212,14 @@ private theorem unsplit {w : String} : ∀ {n i}, whole w n i = true → String.
       exact unsplit rest
 
 /-- What the reference does for a covered keyword. -/
-def keyed (s : State) (w : String) (k : bald_args_z_switches.Switch × Bool) : State :=
-  (s.link fun j => {j with given := j.given ++ ["-z " ++ w]}).loading (told k)
+def keyed (s : State) (w : String) (k : Word) : State :=
+  told k (s.link fun j => {j with given := j.given ++ ["-z " ++ w]})
 
 theorem read_keyword {w k} (known : (w,k) ∈ keywords) (s : State) (rest : List String) :
     parse s ("-z"::w::rest) = parse (keyed (noted s "z") w k) rest := by
   have split_ : w.splitOn "=" = [w] := by
-    refine (ite_eq_right (by decide)).trans (unsplit (n := 16) ?_)
-    have all : ∀ r ∈ keywords, whole r.1 16 0 = true := by
+    refine (ite_eq_right (by decide)).trans (unsplit (n := 32) ?_)
+    have all : ∀ r ∈ keywords, whole r.1 32 0 = true := by
       simp only [keywords,List.forall_mem_cons]
       decide +kernel
     exact all _ known
@@ -233,27 +227,21 @@ theorem read_keyword {w k} (known : (w,k) ∈ keywords) (s : State) (rest : List
     rfl (by decide +kernel) rfl).trans ?_
   simp only [apply,keyword,split_]
   simp only [keywords,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at known
-  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := known <;> rfl
+  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
+    | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
+    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
+    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := known
+  all_goals rfl
 
-/-- `Switch::parse` finds each covered keyword. -/
-theorem keyword_found {a : Str} {w k} (h : Text a w) (known : (w,k) ∈ keywords) :
-    bald_args_z_switches.Switch.parse a false = ok (some k) := by
-  have short : ∀ r ∈ switches, r.1.toByteArray.size ≤ U32.max := by
-    have max : 64 ≤ U32.max := by rw [U32.max_eq]; omega
-    have : ∀ r ∈ switches, r.1.toByteArray.size ≤ 64 := by
-      simp only [switches,List.forall_mem_cons]
-      decide +kernel
-    exact fun r m => (this r m).trans max
-  rw [parse_switch,pick_text short h]
-  simp only [keywords,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at known
-  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := known <;> rfl
-
-theorem read_machine (s : State) (rest : List String) : parse s ("-m"::"elf_x86_64"::rest) =
-    parse ((noted s "m").link ({· with machine := some 62})) rest := by
+theorem read_machine {w : String} {arch bare} (known : (w,arch,bare) ∈ CommandTables.targets) (s : State)
+    (rest : List String) : parse s ("-m"::w::rest) =
+    parse ((noted s "m").link ({· with machine := some (code arch)})) rest := by
   refine (read_short_valued (n := "m") _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
     rfl (by decide +kernel) rfl).trans ?_
-  have known : emulations.lookup "elf_x86_64" = some 62 := by decide +kernel
-  simp only [apply,known]
+  have all : ∀ r ∈ CommandTables.targets, emulations.lookup r.1 = some (code r.2.1) := by
+    simp only [CommandTables.targets,List.forall_mem_cons]
+    refine ⟨?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,nofun⟩ <;> decide +kernel
+  simp only [apply,all _ known]
   rfl
 
 /-- The levels of `-O` that keep Bald's default. The reference ignores them all. -/

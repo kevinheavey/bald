@@ -1,6 +1,6 @@
 use super::{
-    CommonState, DiagnosticsState, ElfDynamicState, ElfLayoutState, ElfLinkState, MachoArgs, OptimizationState,
-    PathBuf, PeArgs, Result, parse_package_metadata, push_defsym, read_symbol_list,
+    CommonState, DiagnosticsState, ElfDynamicState, ElfLayoutState, ElfLinkState, MachoArgs, OptimizationState, PeArgs,
+    Result, parse_package_metadata, push_defsym, read_symbol_list,
 };
 use anyhow::bail;
 use bald_args_common::GcReport;
@@ -35,10 +35,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             dynamic.version_exports_section = Some(s["--version-exports-section=".len()..].to_owned());
         }
 
-        "-Bgroup" => {
-            state.elf_link.z.flags.dt_flags_1 |= bald_elf_types::DF_1_GROUP;
-            state.elf_link.z.unresolved.set_mode(bald_args_elf::Unresolved::ReportAll);
-        }
         "-O" => {
             state.macho.optimize = opt_level(next("-O")?, state.common.mode.lld() || state.common.llvm_grammar)?;
             optimization.merge_sections = state.macho.optimize != 0;
@@ -74,10 +70,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
         "--gc-keep-exported" => linking.gc_keep_exported = true,
         "--no-warn-search-mismatch" => state.diagnostics.args.no_warn_search_mismatch = true,
-        "--ignore-unresolved-symbol" => linking.ignore_unresolved.push(next(arg)?.to_string()),
-        s if s.starts_with("--ignore-unresolved-symbol=") => {
-            linking.ignore_unresolved.push(s["--ignore-unresolved-symbol=".len()..].to_string())
-        }
         "--default-symver" => state.elf_link.default_symver = true,
         "-d" if state.common.mode.lld() && !state.common.gold_or_mold => state.macho.define_commons = true,
         "-d" | "-dc" | "-dp" | "--dc" | "--dp" | "--define-common" => {
@@ -130,10 +122,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "--ld-generated-unwind-info" | "--no-ld-generated-unwind-info" => {
             layout.no_ld_generated_unwind_info = arg == "--no-ld-generated-unwind-info";
         }
-        "-nostdlib" => {
-            state.pe.no_default_libraries = true;
-            state.common.information.no_standard_libraries = true;
-        }
         "-m" => emulation(&mut state, next("-m")?),
         s if s.starts_with("-m") && s.len() > 2 => {
             if state.common.llvm_grammar || !bald_driver_options::scan::gnu_cpu_hint(s) {
@@ -144,29 +132,15 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         s if s.starts_with("-z") && s.len() > 2 => z_option(diagnostics, &s[2..], &mut state)?,
         "--pack-dyn-relocs" => pack_dyn_relocs(&mut state, next(arg)?)?,
         s if s.starts_with("--pack-dyn-relocs=") => pack_dyn_relocs(&mut state, &s["--pack-dyn-relocs=".len()..])?,
-        "--require-defined" => {
-            let name = next(arg)?.to_string();
-            dynamic.require_defined.push(name.clone());
-            dynamic.undefined.push(name.into());
-        }
         "--exclude-libs" => {
             let v = next(arg)?;
             dynamic.exclude_libs.extend(v.split([',', ':']).map(str::to_string));
         }
-        "-init" | "--init" => state.common.args.init = Some(next(arg)?.to_string()),
-        "-fini" | "--fini" => linking.fini = Some(next(arg)?.to_string()),
         "--incremental" => state.elf_link.set_incremental(true),
         "--no-incremental" => state.elf_link.set_incremental(false),
-        "-Map" | "--Map" => state.common.select_map_file(state.diagnostics, next(arg)?),
-        s if s.starts_with("-Map=") => state.common.select_map_file(state.diagnostics, &s["-Map=".len()..]),
-        "-M" | "--print-map" => {
-            state.common.args.map_file = None;
-            state.diagnostics.args.print_map = true;
-        }
         // ld64 and GNU ld spell "name each input as it is read" -t; GNU ld adds extracted members under -t -t.
         "-t" | "--trace" => state.common.args.trace = state.common.args.trace.saturating_add(1),
         "-why_load" | "-whyload" => state.macho.why_load = true,
-        "--allow-multiple-definition" => state.elf_link.z.multiple_definitions.set_long_option::<true>(),
         "--defsym" => push_defsym(
             state.elf_dynamic,
             next(arg)?,
@@ -188,9 +162,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             }
             state.elf_link.set_plugin(path.to_string(), lld);
         }
-        "--sysroot" => linking.sysroot = Some(PathBuf::from(next(arg)?)),
-        "--relax" => optimization.relax = true,
-        "--no-relax" => optimization.relax = false,
         "--relax-gp" => optimization.relax_gp = true,
         "--no-relax-gp" => optimization.relax_gp = false,
         s if s == "--fix-cortex-a53-843419" || s.starts_with("--fix-cortex-a53-843419=") => {
@@ -345,6 +316,13 @@ fn z_option(diagnostics: &bald_args_diagnostics::Diagnostics, value: &str, state
         }
         return Ok(());
     }
+    if !lld && bald_args_tables::keyword::set(value, &mut link.z) {
+        // GNU ld's one text-relocation policy: `-z text`/`-z notext` replace an earlier `--warn-textrel`.
+        if !state.common.gold_or_mold && matches!(value, "text" | "notext" | "textoff") {
+            state.diagnostics.args.warn_textrel = None;
+        }
+        return Ok(());
+    }
     use bald_args_targets::{Family, TargetOption as Target};
     if let Some(name) = bald_args_targets::option(value)
         && (!lld || name == Target::CetReport || !matches!(name.family(), Family::X86 | Family::X86_64))
@@ -403,9 +381,5 @@ fn z_option(diagnostics: &bald_args_diagnostics::Diagnostics, value: &str, state
             link.ignored_z.push(value.to_owned());
         }
     })?;
-    // GNU ld's one text-relocation policy: `-z text`/`-z notext` replace an earlier `--warn-textrel`.
-    if !lld && !state.common.gold_or_mold && matches!(value, "text" | "notext" | "textoff") {
-        state.diagnostics.args.warn_textrel = None;
-    }
     Ok(())
 }

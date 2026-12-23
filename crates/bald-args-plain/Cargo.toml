@@ -17,10 +17,9 @@ bald-args-macho.workspace = true
 bald-args-output-mode.workspace = true
 bald-args-spelling.workspace = true
 bald-args-state.workspace = true
+bald-args-tables.workspace = true
 bald-args-threads.workspace = true
 bald-args-values.workspace = true
-bald-args-z-switches.workspace = true
-bald-elf-types.workspace = true
 
 [lints]
 workspace = true
