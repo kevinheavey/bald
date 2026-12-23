@@ -50,7 +50,7 @@ def printImport (out : IO.FS.Stream) (i : ImportFile) : IO Unit := do
 partial def print (out : IO.FS.Stream) : Input → IO Unit
   | .object o => do out.putStrLn s!"F {o.path}"; printObject out o
   | .import i => do out.putStrLn s!"F {i.path}"; printImport out i
-  | .archive _ members _ => members.forM (print out)
+  | .archive _ members .. => members.forM (print out)
   | .other path reason => out.putStrLn s!"F {path}\nX {reason}"
 
 def main (args : List String) : IO UInt32 := do

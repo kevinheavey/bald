@@ -13,6 +13,7 @@ in memory. They never mention a format, and `scripts/check-lean-formats.py --imp
 | [`CoreLinkArchive`](../verification/CoreLinkArchive.lean) | Archive files | `read_exact`: members are parts of the file that share no bytes |
 | [`CoreLinkTable`](../verification/CoreLinkTable.lean) | Global names, who needs them and the chosen definition | `add_sound`: every choice is a definition of that name in a file, and every defined name has one. `resolved`: without undefined names, each strict demand is met |
 | [`CoreLinkSearch`](../verification/CoreLinkSearch.lean) | Which archive members and optional libraries take part | `settle_exact`: nothing left in a group is wanted, and what was loaded was wanted at the time. `run_exact`: nothing is loaded twice |
+| [`CoreLinkWalk`](../verification/CoreLinkWalk.lean) | The same in the order in which names ask for members | `Walk.run_exact`: all work was done, each member asked for was loaded once, and no other was |
 | [`CoreLinkLive`](../verification/CoreLinkLive.lean) | Which pieces of the inputs are needed | `needed_exact`: exactly those that a root leads to |
 | [`CoreLinkLayout`](../verification/CoreLinkLayout.lean) | Alignment, placing pieces in order, and checking that spans are apart | `place_separate`, `place_exact`: spans are aligned, have the size asked for and do not overlap. `separate_apart`: what the check means |
 | [`CoreLinkPatch`](../verification/CoreLinkPatch.lean) | Encode a relocated value and write it into contents | `puts_exact`: every piece arrives and other bytes stay. `wipe_outside`: clearing fields leaves the rest. `signed_exact`: sign extension gives back a value that fits |
@@ -71,7 +72,35 @@ of a name. The claims that `Join` compares belong to the format. ELF's say weak,
 tentative or shared, and PE's hold COMDAT selections and weak externals. A format combines
 anything else, such as ELF visibility, by reading the files again at the end.
 
-`Search` has two parts that the format supplies: when a candidate is wanted, and
+Which members of an archive take part can depend on the order in which they are
+loaded, when several define the same name. The core has two orders.
+
+### In the order of demand
+
+LLD loads a member when a name asks for it, and `Walk` does the same. Take a library with
+`y`, which defines `a`, and then `x`, which defines `a` and `b`. An object after
+it asks for `b` and then `a`. Then `x` is loaded first, and nothing takes the `a` in `y`.
+
+A format divides its inputs into pieces of work, such as a file, a symbol or
+the index of an archive. Doing one can ask for members of the pool. The work of a
+member goes to one of two places:
+
+- Before all that is left (`deep`), so that it is loaded in the middle of the file that asks,
+  as `wasm-ld` and `ld64.lld` do. Then a piece of work should be one symbol.
+- After all earlier work, as in the queue of `lld-link`, which PE uses.
+
+`Table.offer` enters the index of an archive, where the first member with a name
+supplies it, and `Table.supplier` is the member to ask for. A linker that finds out what
+else to read while it links runs the walk again from the start with the new files in the pool.
+
+[link_order_programs.py](../verification/link_order_programs.py) makes random links of
+files that define the same names. The `*_link_order.py` tests compare which definitions
+reach the output, and in which order, with LLD and Bald.
+
+### In the order of the archive
+
+`Search` goes through each archive in order, as the ELF linker does. The format
+supplies when a candidate is wanted, and
 what loading it does to the state. `Table.wants` is the usual answer for an
 archive member. A file that must be linked is always wanted, so objects,
 `--whole-archive`, optional libraries and archives need no separate cases.
@@ -83,13 +112,6 @@ archive member. A file that must be linked is always wanted, so objects,
 - A pool is searched until a whole pass loads nothing before the next pool
   is looked at. A group repeats its pools until a round loads nothing.
 - Groups do not nest, as in GNU ld.
-- LLD loads a member when a name asks for it, and `Search` goes through a pool in
-  order. This shows when members define the same name. Take a library with `y`,
-  which defines `a`, and then `x`, which defines `a` and `b`. An object after
-  it asks for `b` and then `a`. `wasm-ld` loads only `x`, in the middle of reading
-  the object, and puts its contents first. So `WasmLinkMeaningResolve` has its own
-  loop. `lld-link` loads both but `x` first, and thus takes its `a`, where the PE linker
-  takes the one in `y`. A search in the order of demand should be shared by both.
 - Candidates keep their summaries, since a big archive is looked through often.
 
 ## Live code

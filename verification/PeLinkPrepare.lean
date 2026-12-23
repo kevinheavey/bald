@@ -53,11 +53,6 @@ def linker (style : Style) : ObjectFile :=
      global "__DTOR_LIST__" (.inside 4),global "___DTOR_LIST__" (.inside 4),
      global "__RUNTIME_PSEUDO_RELOC_LIST__" (.inside 6),global "__RUNTIME_PSEUDO_RELOC_LIST_END__" (.inside 6)]
 
-/-- `/alternatename:A=B`: `A` means `B` when no file defines it. -/
-def alternate (names : String × String) : ObjectFile :=
-  object s!"</alternatename:{names.1}={names.2}>" []
-    [{ global names.1 .undefined with storage := 105, weak := some ⟨1,3⟩ },global names.2 .undefined]
-
 /-! ### Short import records
 
 These become what the older form of import library holds: a row of the import

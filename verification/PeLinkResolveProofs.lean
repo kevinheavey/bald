@@ -64,64 +64,74 @@ private theorem Known.push {r : Resolved} {table : Table Claim} {f : Loaded} {s 
   · obtain ⟨t,ht,e⟩ := each i g hg
     exact ⟨t,by rw [List.getElem?_append_left (List.getElem?_eq_some_iff.mp ht).1]; exact ht,e⟩
 
-/-- The summary that a candidate carries is its own. -/
-private def Honest : Candidate → Prop
-  | .object f _ s => s = f.summary {}
-  | .import f _ s => s = f.summary
-  | .other .. => True
-
-private theorem Known.load {r t : Resolved} {c : Candidate} (h : Known r) (honest : Honest c)
-    (ok : r.load c = .ok t) : Known t := by
-  cases c with
-  | other => cases ok
-  | «import» f _ s =>
+private theorem Known.load {r t : Resolved} {x : Input} (h : Known r) (ok : r.load x = .ok t) : Known t := by
+  cases x with
+  | other | archive => cases ok
+  | «import» f =>
     obtain ⟨table,ht,ok⟩ := bind_ok.mp ok
     cases ok
-    exact h.push honest ht
-  | object f _ s =>
+    exact h.push rfl ht
+  | object f =>
     obtain ⟨table,ht,ok⟩ := bind_ok.mp ok
-    refine (Known.ask (h.push (f := .object f) ?_ ht) ok).1
-    split
-    · exact ⟨_,honest⟩
-    · exact ⟨_,rfl⟩
+    exact (Known.ask (h.push (f := .object f) ⟨_,rfl⟩ ht) ok).1
 
-private theorem loads_known {r t : Resolved} {cs : List Candidate} (l : Resolved.search.Loads r cs t) (h : Known r)
-    (honest : ∀ c ∈ cs, Honest c) : Known t := by
-  induction l with
-  | none => exact h
-  | more _ ok _ ih =>
-    exact ih (h.load (honest _ List.mem_cons_self) ok) fun c hc => honest c (List.mem_cons_of_mem _ hc)
+private theorem load_known {c d : Choosing} {x : Input} {asked : List Nat} (h : Known c.resolved)
+    (ok : c.load x = .ok (d,asked)) : Known d.resolved := by
+  obtain ⟨r,hr,ok⟩ := bind_ok.mp ok
+  have := h.load hr
+  cases x <;> cases ok <;> exact this
 
-mutual
-private theorem honest_input (always : Bool) : ∀ i : Input, ∀ c ∈ i.candidates always, Honest c
-  | .object f, c, h => by simp only [Input.candidates,List.mem_singleton] at h; subst h; rfl
-  | .import f, c, h => by simp only [Input.candidates,List.mem_singleton] at h; subst h; rfl
-  | .other .., c, h => by simp only [Input.candidates,List.mem_singleton] at h; subst h; trivial
-  | .archive _ ⟨members⟩ whole, c, h => by
-    simp only [Input.candidates] at h
-    exact honest_inputs whole members c h
-private theorem honest_inputs (always : Bool) : ∀ is : List Input, ∀ c ∈ Input.candidates.go always is, Honest c
-  | [], c, h => by simp only [Input.candidates.go,List.not_mem_nil] at h
-  | i::is, c, h => by
-    simp only [Input.candidates.go,List.mem_append] at h
-    exact h.elim (honest_input always i c) (honest_inputs always is c)
-end
+private theorem substitute_known {names : List (String × String)} {c d : Choosing} {asked : List Nat} (h : Known c.resolved)
+    (ok : c.substitute names = .ok (d,asked)) : Known d.resolved := by
+  induction names generalizing c asked with
+  | nil => cases ok; exact h
+  | cons a as ih =>
+    unfold Choosing.substitute at ok
+    split at ok
+    · obtain ⟨⟨e,_⟩,he,ok⟩ := bind_ok.mp ok
+      obtain ⟨⟨f,_⟩,hf,ok⟩ := bind_ok.mp ok
+      cases ok
+      exact ih (load_known h he) hf
+    · exact ih h ok
 
-private theorem run_known {inputs : List Input} {roots : List String} {r : Resolved}
-    (ok : Resolved.run inputs roots = .ok r) : Known r := by
-  obtain ⟨s,asked,ok⟩ := bind_ok.mp ok
-  obtain ⟨loaded,rest,loads,split⟩ := Search.run_exact ok
+private theorem step_known (c : Choosing) (t : Task) (d : Choosing) (asked : List Nat) (h : Known c.resolved)
+    (ok : Choosing.walk.step c t = .ok (d,asked)) : Known d.resolved := by
+  cases t with
+  | load x => exact load_known h ok
+  | offer | libraries => cases ok; exact h
+  | ask names =>
+    obtain ⟨r,hr,ok⟩ := bind_ok.mp ok
+    cases ok
+    exact (h.ask hr).1
+  | alternates => exact substitute_known h ok
+
+private theorem walk_known {c d : Choosing} {pool rest : Pool Task} {work : List Task} (h : Known c.resolved)
+    (ok : Choosing.walk.run c pool work = .ok (d,rest)) : Known d.resolved :=
+  Walk.run_keep (P := fun c => Known c.resolved) ok step_known h
+
+private theorem settle_known {fuel : Nat} {c : Choosing} {pool : Pool Task} {r : Resolved} (h : Known c.resolved)
+    (ok : c.settle fuel pool = .ok r) : Known r := by
+  induction fuel generalizing c pool with
+  | zero => cases ok
+  | succ fuel ih =>
+    obtain ⟨⟨d,rest⟩,hd,ok⟩ := bind_ok.mp ok
+    have := walk_known h hd
+    dsimp only at ok
+    split at ok
+    · cases ok; exact this
+    · exact ih this ok
+
+private theorem run_known {q : Request} {r : Resolved} (ok : Resolved.run q = .ok r) : Known r := by
   have start : Known {} := ⟨[],Table.empty_sound,rfl,by simp⟩
-  refine loads_known loads (start.ask asked).1 fun c hc => ?_
-  have := split.subset (List.mem_append_left rest hc)
-  simp only [List.map_cons,List.map_nil,List.flatten_cons,List.flatten_nil,List.append_nil,List.mem_flatten,List.mem_map] at this
-  obtain ⟨_,⟨i,_,rfl⟩,h⟩ := this
-  exact honest_input true i c h
+  obtain ⟨⟨_,_⟩,one,ok⟩ := bind_ok.mp ok
+  obtain ⟨⟨_,_⟩,two,ok⟩ := bind_ok.mp ok
+  obtain ⟨⟨_,_⟩,three,ok⟩ := bind_ok.mp ok
+  exact settle_known (walk_known (walk_known (walk_known start one) two) three) ok
 
 /-- If no name is left undefined, each symbol that a file needs from
 elsewhere has a definition with its name in a file of the link. -/
-theorem Resolved.run_exact {inputs : List Input} {roots : List String} {r : Resolved}
-    (ok : Resolved.run inputs roots = .ok r) (none : r.table.undefined = []) {i k : Nat} {o : ObjectFile} {s : Symbol}
+theorem Resolved.run_exact {q : Request} {r : Resolved} (ok : Resolved.run q = .ok r)
+    (none : r.table.undefined = []) {i k : Nat} {o : ObjectFile} {s : Symbol}
     (ho : r.files[i]? = some (.object o)) (hs : o.symbols[k]? = some s) (needs : s.needs = true) :
     ∃ g c f, r.table.find? s.name = some g ∧ g.chosen = some c ∧ r.files[c.file]? = some f ∧
       f.Defines c.symbol s.name := by

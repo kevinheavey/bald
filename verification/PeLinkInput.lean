@@ -116,8 +116,9 @@ structure ImportFile where
 inductive Input where
   | object (file : ObjectFile)
   | import (file : ImportFile)
-  /-- `whole` is /wholearchive. -/
-  | archive (path : String) (members : Array Input) (whole : Bool)
+  /-- `whole` is /wholearchive. `sorted` says that the library has the second
+  symbol index of Microsoft's format, which is in the order of the names. -/
+  | archive (path : String) (members : Array Input) (whole : Bool) (sorted : Bool := false)
   /-- An archive member that is neither an object nor an import record. The
   link fails with the reason if it needs the member. -/
   | other (path : String) (reason : String)
