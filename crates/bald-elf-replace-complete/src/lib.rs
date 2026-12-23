@@ -399,6 +399,21 @@ pub fn transitions<'s>(
             }
         }
     }
+    // One whose definition goes with the edit does, if only weak references
+    // remain: a full link leaves them to the loader.
+    let gone = |name: &&Vec<u8>| {
+        let defines = |c: &Changed<'_>| {
+            let defined =
+                |s: &bald_elf_replace_elf::Symbol| s.binding() != STB_LOCAL && s.shndx != u32::from(SHN_UNDEF);
+            (c.object.symbols.iter().enumerate()).any(|(i, s)| defined(s) && c.object.symbol_name(i) == name.as_slice())
+        };
+        before.contains(name.as_slice()) && !changed.iter().any(defines)
+    };
+    if image.dynsym.is_some()
+        && let Some(name) = undefined.iter().filter(gone).min()
+    {
+        return Err(format!("{} goes, and a weak reference to it remains", lossy(name)));
+    }
     // A name the image defines needs no import.
     let defined = image.globals(par, &undefined.iter().map(Vec::as_slice).collect());
     let copied = image.copied_imports(par, &undefined.iter().map(Vec::as_slice).collect())?;
@@ -490,12 +505,15 @@ pub fn transitions<'s>(
         }
     }
     if let Some(table) = image.symtab.filter(|_| !unbound.is_empty() && image.dynsym.is_some()) {
-        // Nor is it a name the image has in any form (a hidden definition
-        // is a local there).
+        // Nor is it a name the image already binds to zero. One it holds as
+        // a local is another object's own, or a hidden definition's.
         let symbols = image.elf.symbols(par, table).ok_or("the image symbols are unreadable")?;
         let elf = &image.elf;
         let has =
             |symbol: &bald_elf_replace_elf::Symbol| elf.symbol_name(table, *symbol).filter(|n| unbound.contains(n));
+        if let Some(name) = par.iter(&symbols).filter(|s| s.in_section()).filter_map(has).min() {
+            return Err(format!("{} is a local of the image, and a weak reference to it is new", lossy(name)));
+        }
         let named: FxHashSet<&[u8]> = par.iter(&symbols).filter_map(has).collect();
         unbound.retain(|name| !named.contains(name));
         if !unbound.is_empty() && bald_elf_replace_weak::published(par, image, table, &symbols, changed, &unbound)? {

@@ -368,6 +368,46 @@ fn what_no_patch_moved_is_still_patched_in_place() {
     }
 }
 
+/// An object stops defining a weak function another tests for. A full link
+/// leaves the reference to the loader, with a dynamic symbol: a library
+/// loaded with the program may define it. No re-place binds it to zero.
+#[test]
+fn a_weak_reference_whose_definition_goes_is_left_to_the_loader() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let main = |k: i32| {
+        format!(
+            "#include <stdio.h>\n__attribute__((weak)) int option(int);\nint value(int);\n\
+             int main(void) {{ printf(\"%d\\n\", (option ? option(1) : 0) + value({k})); return 0; }}\n"
+        )
+    };
+    let value = "int value(int x) { return x * 5; }\n";
+    let option = "__attribute__((weak)) int option(int x) { return x + 100; }\n";
+    let inputs = [t.pie("main.c", &main(1)), t.pie("value.c", &format!("{option}{value}"))];
+    expect_route(link(&t, &inputs, false).1, "full");
+    t.pie("main.c", &main(2));
+    let log = relink_edit(&mut t, &inputs, "value.c", value, "full");
+    assert!(log.contains("option goes, and a weak reference to it remains"), "{log}");
+}
+
+/// A local of the same name in another object does not define a weak
+/// reference an edit adds, which is the loader's to bind too.
+#[test]
+fn a_new_weak_reference_is_not_bound_by_a_local_of_its_name() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let main = |option: &str| {
+        format!(
+            "#include <stdio.h>\n__attribute__((weak)) int option(int);\nint value(int);\n\
+             int main(void) {{ printf(\"%d\\n\", {option} + value(1)); return 0; }}\n"
+        )
+    };
+    let value = "static __attribute__((noinline)) int option(int x) { return x + 100; }\n\
+                 int value(int x) { return option(x) * 5; }\n";
+    let inputs = [t.pie("main.c", &main("0")), t.pie("value.c", value)];
+    expect_route(link(&t, &inputs, false).1, "full");
+    let log = relink_edit(&mut t, &inputs, "main.c", &main("(option ? option(1) : 0)"), "full");
+    assert!(log.contains("option is a local of the image"), "{log}");
+}
+
 /// The input cache names the state of the image a re-placing patch wrote.
 /// Without that state, deleted or another output's, the in-place patch's
 /// records describe another image: an edit that restores an object the
