@@ -79,6 +79,8 @@ pub struct Inlined {
     pub reexported: bool,
     /// It names allowable clients, which ld64 never links implicitly.
     pub allowable_clients: bool,
+    /// Its own document says that application extensions may not use it.
+    pub app_extension_unsafe: bool,
 }
 pub fn parse_dylib_bytes(
     name: &str,
@@ -171,26 +173,19 @@ fn read_dylib(name: &str, data: &[u8], cputype: i32) -> Result<MachoDylib> {
                     reexported.push(dylib_name);
                 }
             }
-            LC_DYLD_INFO_ONLY | LC_DYLD_INFO => {
-                let di: DyldInfoCommand = read_at(command, 0, "LC_DYLD_INFO")?;
+            LC_DYLD_INFO_ONLY | LC_DYLD_INFO | LC_DYLD_EXPORTS_TRIE => {
+                let (start, size) = if lc.cmd == LC_DYLD_EXPORTS_TRIE {
+                    let trie: LinkeditDataCommand = read_at(command, 0, "LC_DYLD_EXPORTS_TRIE")?;
+                    (trie.dataoff as usize, trie.datasize as usize)
+                } else {
+                    let info: DyldInfoCommand = read_at(command, 0, "LC_DYLD_INFO")?;
+                    (info.export_off as usize, info.export_size as usize)
+                };
                 has_export_trie = true;
-                if di.export_size > 0 {
-                    let s = di.export_off as usize;
-                    let e = array_bounds::<1>(data, s, di.export_size as usize, "export trie")?;
-                    let names = bald_macho_export_trie::decode(&data[s..e])
+                if size > 0 {
+                    let end = array_bounds::<1>(data, start, size, "export trie")?;
+                    let names = bald_macho_export_trie::decode(&data[start..end])
                         .with_context(|| format!("{name}: malformed export trie"))?;
-                    exports.extend(names.all);
-                    weak_exports.extend(names.weak);
-                    thread_local_exports.extend(names.tlv);
-                }
-            }
-            LC_DYLD_EXPORTS_TRIE => {
-                let trie: LinkeditDataCommand = read_at(command, 0, "LC_DYLD_EXPORTS_TRIE")?;
-                has_export_trie = true;
-                if trie.datasize > 0 {
-                    let start = trie.dataoff as usize;
-                    let end = array_bounds::<1>(data, start, trie.datasize as usize, "export trie")?;
-                    let names = bald_macho_export_trie::decode(&data[start..end])?;
                     exports.extend(names.all);
                     weak_exports.extend(names.weak);
                     thread_local_exports.extend(names.tlv);

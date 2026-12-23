@@ -119,6 +119,7 @@ impl Document {
         if index == 0 {
             stub.install_name = Some(name);
             stub.root_reexported = std::mem::take(&mut lists.reexported);
+            stub.app_extension_unsafe = self.inlined.app_extension_unsafe;
         } else if self.live {
             stub.child_ranges.push(self.reexport_start..lists.reexported.len());
             let mut inlined = self.inlined;
@@ -134,6 +135,7 @@ impl Document {
 /// What the closed documents made of the stub.
 #[derive(Default)]
 struct Stub {
+    app_extension_unsafe: bool,
     install_name: Option<String>,
     root_reexported: Vec<String>,
     child_ranges: Vec<Range<usize>>,
@@ -168,7 +170,6 @@ fn read_records<const EXPORTS: bool>(
     record: &mut Option<usize>,
 ) -> Result<Option<MachoDylib>> {
     let policy = bald_macho_tbd_policy::Yaml::new(text, arch, implicit);
-    let mut app_extension_unsafe = false;
     let mut lists = Lists::default();
     let mut stub = Stub::default();
     let mut documents = Documents::default();
@@ -222,8 +223,8 @@ fn read_records<const EXPORTS: bool>(
         }
         let top_level = !line.starts_with(' ') && !trimmed.starts_with('-');
         if top_level {
-            if root && let Some(flags) = trimmed.strip_prefix("flags:") {
-                app_extension_unsafe = tbd_list(flags).any(|flag| flag == "not_app_extension_safe");
+            if let Some(flags) = trimmed.strip_prefix("flags:") {
+                document.inlined.app_extension_unsafe = tbd_list(flags).any(|flag| flag == "not_app_extension_safe");
             }
             if let Some((key, value)) = trimmed.split_once(':') {
                 if matches!(key, "exports" | "reexports" | "reexported-libraries" | "parent-umbrella")
@@ -349,7 +350,7 @@ fn read_records<const EXPORTS: bool>(
     let install_name = stub.install_name.ok_or_else(|| anyhow::anyhow!("text stub has no install-name"))?;
     let Lists { exports, weak_exports, thread_local_exports, mut reexported, allowable_clients } = lists;
     let mut dylib = MachoDylib {
-        app_extension_unsafe,
+        app_extension_unsafe: stub.app_extension_unsafe,
         thread_local_exports,
         reexported: stub.root_reexported,
         install_name,
