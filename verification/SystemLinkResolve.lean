@@ -213,26 +213,32 @@ def wants (c : Choosing) : Candidate → Bool
 
 /-- Take the table out, so that nothing else holds it and it can change in
 place. A copy for each file would make a large link quadratic. -/
-@[noinline] private def split (c : Choosing) : Table Claim × Choosing := (c.table,{c with table := {}})
+@[noinline] def split (c : Choosing) : Table Claim × Choosing := (c.table,{c with table := {}})
+theorem split_exact (c : Choosing) : split c = (c.table,{c with table := {}}) := rfl
+
+/-- Groups compete by signature. The first one stays, and the members of the
+others are dropped. -/
+def compete (seen : HashSet String) (groups : List Comdat) : HashSet String × HashSet Nat :=
+  groups.foldl (init := (seen,({} : HashSet Nat))) fun (seen,dropped) (g : Comdat) =>
+    if seen.contains g.signature then (seen,dropped.insertMany g.members) else (seen.insert g.signature,dropped)
+
+/-- The e_flags with this file. One without code can leave them at zero. -/
+def joined (c : Choosing) (file : ObjectFile) : Result (Option Nat) :=
+  if file.sections.any fun s => s.code && s.size != 0 then
+    label file.path (some <$> c.machine.joinFlags (c.flags.getD file.flags) file.flags)
+  else .ok c.flags
 
 /-- Let a file into the link. -/
 def load (c : Choosing) : Candidate → Result Choosing
   | .object file _ summary => do
     require (file.machine == c.machine) s!"{file.path}: expected a file for {c.machine.describe}, found {file.machine.describe}"
-    let file ← Tidy.run file
-    -- A file without code can leave the flags at zero.
-    let flags ← if file.sections.any fun s => s.code && s.size != 0 then
-        label file.path (some <$> c.machine.joinFlags (c.flags.getD file.flags) file.flags)
-      else pure c.flags
-    let mut comdats := c.comdats
-    let mut dropped : HashSet Nat := {}
-    for g in file.comdats do
-      if comdats.contains g.signature then dropped := dropped.insertMany g.members
-      else comdats := comdats.insert g.signature
+    let tidy ← Tidy.run file
+    let flags ← c.joined tidy
+    let (comdats,dropped) := compete c.comdats tidy.comdats
     let (table,c) := c.split
     let table ← table.add (Claim.join c.multiple) (if dropped.isEmpty then summary else file.summary dropped)
     return {c with table, flags, comdats, order := c.order.push (.object c.files.size)
-                   files := c.files.push file, dropped := c.dropped.push dropped}
+                   files := c.files.push tidy, dropped := c.dropped.push dropped}
   | .shared lib _ summary => do
     require (lib.machine == c.machine) s!"{lib.path}: expected a file for {c.machine.describe}, found {lib.machine.describe}"
     let (table,c) := c.split
@@ -254,6 +260,34 @@ def owner (c : Choosing) (name : String) : Owner × Bool :=
 
 end Choosing
 
+/-- What one mention of a name says. -/
+structure Note where
+  name : String
+  /-- An object needs a definition. -/
+  strong : Bool := false
+  regular : Bool := false
+  wanted : Bool := false
+  variant : Bool := false
+  visibility : Nat := 0
+
+def Note.apply (n : Note) (g : Global) : Global :=
+  {g with strong := g.strong || n.strong, regular := g.regular || n.regular, wanted := g.wanted || n.wanted
+          variant := g.variant || n.variant, visibility := strict g.visibility n.visibility}
+
+/-- A symbol of an object, with the name that it is numbered by first. An
+undefined one asks for its name. A definition that stays also restricts the
+visibility of its other names. -/
+def InputSymbol.notes (m : Machine) (file : ObjectFile) (dropped : HashSet Nat) (s : InputSymbol) : List Note :=
+  if s.binding == 0 then [] else
+    let undefined := s.location == .undefined
+    let answers := if undefined then [referenceName s.name] else definedNames s.name
+    ⟨answers.headD s.name,undefined && s.binding != 2,true,false,m.variant s.other,s.visibility⟩ ::
+      if file.loses dropped s then [] else (answers.drop 1).map fun name => {name, visibility := s.visibility}
+
+/-- The names that a library cannot do without. -/
+def SharedFile.notes (l : SharedFile) : List Note :=
+  (l.symbols.toList.filter fun s => !s.defined && s.binding != 2).map fun s => {name := s.name, wanted := true}
+
 namespace Resolved
 
 def intern (c : Choosing) (r : Resolved) (name : String) (f : Global → Global) : Resolved × Nat :=
@@ -264,37 +298,28 @@ def intern (c : Choosing) (r : Resolved) (name : String) (f : Global → Global)
     let (owner,weak) := c.owner name
     ({r with globals := r.globals.push (f {name,owner,weak}), index := r.index.insert name i},i)
 
+def note (c : Choosing) (r : Resolved) (n : Note) : Resolved × Nat := r.intern c n.name n.apply
+
 /-- Number the names that the files mention, and note how. -/
 def collect (c : Choosing) (roots : List String) : Resolved := Id.run do
   -- Functions that change a row must not hold `r`, or it would be copied.
-  let machine := c.machine
   let mut r : Resolved := {machine := c.machine, flags := c.flags, files := c.files, dropped := c.dropped, libraries := c.libraries}
-  for name in roots do r := (r.intern c name fun g => {g with strong := true}).1
+  for n in roots.map fun name => ({name, strong := true} : Note) do r := (r.note c n).1
   for loaded in c.order do
     match loaded with
     | .script => pure ()
-    | .shared l =>
-      for s in c.libraries[l]!.symbols do
-        if !s.defined && s.binding != 2 then r := (r.intern c s.name fun g => {g with wanted := true}).1
+    | .shared l => for n in c.libraries[l]!.notes do r := (r.note c n).1
     | .object f =>
       let file := c.files[f]!
       let mut names := #[none]
-      for s in file.symbols.toSubarray 1 do
-        if s.binding == 0 then
-          names := names.push none
-          continue
-        let undefined := s.location == .undefined
-        let see := fun (g : Global) => {g with
-          regular := true, visibility := strict g.visibility s.visibility
-          strong := g.strong || (undefined && s.binding != 2)
-          variant := g.variant || machine.variant s.other}
-        let answers := if undefined then [referenceName s.name] else definedNames s.name
-        let (r',k) := r.intern c (answers.headD s.name) see
-        r := r'
-        names := names.push (some k)
-        if !file.loses c.dropped[f]! s then
-          for name in answers.drop 1 do
-            r := (r.intern c name fun g => {g with visibility := strict g.visibility s.visibility}).1
+      for i in [1:file.symbols.size] do
+        match file.symbols[i]!.notes c.machine file c.dropped[f]! with
+        | [] => names := names.push none
+        | n::ns =>
+          let (r',k) := r.note c n
+          r := r'
+          names := names.push (some k)
+          for n in ns do r := (r.note c n).1
       r := {r with names := r.names.push names}
   return r
 

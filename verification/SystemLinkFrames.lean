@@ -54,15 +54,22 @@ def Record.subject (r : Record) : Result Reloc :=
   | some x => .ok x
   | none => .error "frame description without a relocated address"
 
+/-- The record has a header and lies in the section. -/
+def within (c : Contribution) (r : Record) : Bool := 8 ≤ r.size && r.start+r.size ≤ c.data.size
+
+/-- Whether a record is copied: a frame description that `keep` chooses, or a
+header that one of those uses. -/
+def stays (rs : Array Record) (keep : Record → Bool) : Record → Bool :=
+  let live := rs.filter keep
+  fun r => if r.cie.isSome then keep r else live.any (·.cie == some r.start)
+
 /-- Copy the chosen records together. Moving a record changes its
 distance to the CIE, which is the only field that needs rewriting. -/
 def rebuild (c : Contribution) (rs : Array Record) (keep : Record → Bool) (m : Machine := .x86) : Contribution := Id.run do
-  let live := rs.filter keep
-  let kept := rs.filter fun r => if r.cie.isSome then keep r else live.any (·.cie == some r.start)
   let mut data := ByteArray.empty
   let mut relocs := #[]
   let mut moved : List (Nat × Nat) := []
-  for r in kept do
+  for r in rs.filter (stays rs keep) do
     let start := data.size
     data := data ++ c.data.extract r.start (r.start+r.size)
     match r.cie with
