@@ -120,10 +120,19 @@ pub fn bindings(
     // (Its copies the link left out count: they keep their place.)
     let had_names: HashSet<&str> = old.iter().flat_map(|o| definitions(o)).collect();
     changed.extend(now.iter().filter(|name| !had_names.contains(*name)));
-    let gone: HashSet<&str> =
-        old.iter().flat_map(|o| strengths(o)).map(|(name, _)| name).filter(|n| !now.contains(n)).collect();
+    // An archive member's definition the link left out counts: dead code that
+    // refers to it may alone have selected the member.
+    let member = |o: &&&bald_wasm_replace_state::Object| o.name.ends_with(')');
+    let gone: HashSet<&str> = (old.iter().flat_map(|o| strengths(o)).map(|(name, _)| name))
+        .chain(old.iter().filter(member).flat_map(|o| definitions(o)))
+        .filter(|n| !now.contains(n))
+        .collect();
     if changed.is_empty() && gone.is_empty() {
         return Ok((witnesses, retired));
+    }
+    let mut requests = inputs.iter().flat_map(|o| &o.symbols).filter(|s| s.undefined() && !s.weak()).map(|s| s.name);
+    if let Some(name) = requests.find(|name| gone.contains(name)) {
+        return Err(format!("the edit removes `{name}`, which it still uses"));
     }
     for o in &unchanged {
         // Its copies the link left out (a COMDAT another input's won) too.

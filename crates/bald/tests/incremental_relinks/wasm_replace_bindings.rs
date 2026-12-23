@@ -751,6 +751,41 @@ fn a_rebuilt_member_an_edit_stops_requesting_leaves() {
     }
 }
 
+/// A name only dead code requests selects the member that defines it. A
+/// rebuild of the member that drops the name leaves the member out, and its
+/// exports and features with it, whether or not the dead code's unit changes.
+#[test]
+fn a_rebuilt_member_that_loses_a_name_dead_code_requests_leaves() {
+    if !tools() {
+        return;
+    }
+    let parts =
+        ["__attribute__((export_name(\"mm\"))) int mm(void) { return 1; }", "__attribute__((target(\"simd128\")))"];
+    for part in parts {
+        for value in [1, 2] {
+            let temp = tempfile::tempdir().unwrap();
+            let dir = temp.path();
+            std::fs::create_dir(dir.join("scratch")).unwrap();
+            let args = ["--no-entry", "a.rcgu.o", "lib.rlib"];
+            for (value, name) in [(1, "N"), (value, "P")] {
+                let unused = "int N(void); int unused(void) { return N(); }";
+                compile(dir, "a.rcgu", &format!("{unused} {VAL} {{ return {value}; }}"));
+                compile(dir, "m.rcgu", &format!("{part} int {name}(void) {{ return 7; }}"));
+                let _ = std::fs::remove_file(dir.join("lib.rlib"));
+                let words = ["rcs", "lib.rlib", "m.rcgu.o"];
+                assert!(Command::new("llvm-ar").current_dir(dir).args(words).status().unwrap().success());
+                let relink = link(dir, "out.wasm", &args);
+                let log = String::from_utf8_lossy(&relink.stderr).into_owned();
+                assert!(relink.status.success() && link(dir, "scratch/out.wasm", &args).status.success(), "{log}");
+                let (out, scratch) = (dir.join("out.wasm"), dir.join("scratch/out.wasm"));
+                assert_eq!(run(&out), run(&scratch), "{part} {name}: {log}");
+                let features = |path: &Path| custom_section(&std::fs::read(path).unwrap(), "target_features");
+                assert_eq!(features(&out), features(&scratch), "{part} {name}: {log}");
+            }
+        }
+    }
+}
+
 /// The contents of the custom section `name`.
 fn custom_section(module: &[u8], name: &str) -> Option<Vec<u8>> {
     let leb = |at: &mut usize| {
