@@ -1,4 +1,4 @@
-use crate::Driver;
+use bald_driver_options::Driver;
 use std::ffi::OsStr;
 
 struct Frontend<'a> {
@@ -36,7 +36,7 @@ fn frontend(program: Option<&OsStr>, driver: Driver) -> Option<Frontend<'_>> {
 }
 
 #[cold]
-pub fn help(program: Option<&OsStr>, driver: Driver, detailed: bool) -> Option<String> {
+pub(crate) fn help(program: Option<&OsStr>, driver: Driver, detailed: bool) -> Option<String> {
     let Frontend { name, format, options, detailed: more } = frontend(program, driver)?;
     let mut text = format!("{name} — a fast {format} linker\n\nUSAGE: {name} [OPTIONS] <input>...\n\n{options}");
     if detailed {
@@ -47,7 +47,7 @@ pub fn help(program: Option<&OsStr>, driver: Driver, detailed: bool) -> Option<S
 }
 
 #[cold]
-pub fn version(program: Option<&OsStr>) -> Option<String> {
+pub(crate) fn version(program: Option<&OsStr>) -> Option<String> {
     // Compatible driver aliases retain the version markers build tools inspect.
     if !matches!(bald_args_spelling::program::name(program)?, "bald-macho" | "bald-pe") {
         return None;

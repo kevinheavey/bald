@@ -1,6 +1,5 @@
 #![forbid(clippy::pub_use)]
 use std::ffi::OsStr;
-pub mod info;
 pub mod scan;
 use bald_driver_options_trie::{Node, lookup};
 include!(concat!(env!("OUT_DIR"), "/schema.rs"));

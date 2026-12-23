@@ -272,7 +272,8 @@ impl<'a, 'arg> Iterator for Options<'a, 'arg> {
     }
 }
 
-fn max_operands(driver: Driver) -> usize {
+/// The most words that one option of a driver owns.
+pub fn max_operands(driver: Driver) -> usize {
     match driver {
         Driver::Elf => const { table_max(crate::ELF) },
         Driver::Mingw => const { table_max(crate::MINGW) },
@@ -699,35 +700,4 @@ fn wasm_options(args: &[&str], grammar: impl FnOnce() -> Driver) -> bool {
         at = next;
     }
     false
-}
-
-/// `restart` looks back no further than this maximum.
-#[test]
-fn no_option_owns_more_words_than_its_driver_maximum() {
-    let tables = [
-        include_str!("elf.txt"),
-        include_str!("macho.txt"),
-        include_str!("coff.txt"),
-        include_str!("mingw.txt"),
-        include_str!("native.txt"),
-        include_str!("gnu-pe.txt"),
-        include_str!("../../bald-args-spelling/src/gnu-options.txt"),
-        include_str!("../../bald-args-spelling/src/parsed-options.txt"),
-    ];
-    let names = tables.iter().flat_map(|table| table.lines()).filter(|line| !line.starts_with('#'));
-    let names =
-        names.flat_map(str::split_whitespace).chain(["-m", "-o", "-L", "-G", "-l", "--threads", "--rsp-quoting"]);
-    let spellings: Vec<_> = names
-        .flat_map(|name| {
-            let bare = name.trim_start_matches('-');
-            [name.to_owned(), format!("-{bare}"), format!("--{bare}"), format!("/{bare}"), format!("{name}x")]
-        })
-        .collect();
-    for driver in [Driver::Native, Driver::Gnu, Driver::Ld, Driver::GnuPe, Driver::Elf, Driver::Macho, Driver::Mingw] {
-        for word in &spellings {
-            for next in [None, Some("1"), Some("name")] {
-                assert!(operand_count(driver, word, next) <= max_operands(driver), "{driver:?} {word} {next:?}");
-            }
-        }
-    }
 }
