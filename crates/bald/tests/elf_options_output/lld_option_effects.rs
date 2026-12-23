@@ -326,6 +326,27 @@ fn lld_shuffle_sections_applies_under_a_script() {
     assert_eq!(order, ["_start", "f5", "f4", "f3", "f2", "f1", "f0"], "order {order:?}");
 }
 
+/// LLD 23 never shuffles `.init` and `.fini`, also when a script places
+/// them: each is one function that crti.o starts and crtn.o ends.
+#[test]
+fn lld_shuffle_sections_keeps_init_and_fini_whole_under_a_script() {
+    let dir = scratch_dir();
+    for i in 0..3 {
+        assemble(
+            &dir,
+            &format!("t{i}"),
+            &format!(".section .init,\"ax\"\n.globl i{i}\ni{i}: nop\n.section .fini,\"ax\"\n.globl f{i}\nf{i}: nop\n"),
+        );
+    }
+    std::fs::write(dir.join("s.t"), "SECTIONS { .init : { KEEP(*(.init)) } .fini : { KEEP(*(.fini)) } }\n").unwrap();
+    for shuffle in ["*=-1", ".fini=-1", "*=7"] {
+        let shuffle = format!("--shuffle-sections={shuffle}");
+        linked(&dir, &["-T", "s.t", "-e", "i0", &shuffle, "t0.o", "t1.o", "t2.o", "-o", "t"]);
+        let order = symbols_by_address(&dir.join("t"));
+        assert_eq!(order, ["i0", "i1", "i2", "f0", "f1", "f2"], "{shuffle}");
+    }
+}
+
 /// LLD 23 keeps its usual order when an input brings a NOBITS
 /// RELRO section (`.bss.rel.ro`): `.rodata`, `.text`, then the RELRO run
 /// `.data.rel.ro .bss.rel.ro .relro_padding`, then `.data`; the ELF and
