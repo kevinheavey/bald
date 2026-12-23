@@ -72,7 +72,13 @@ fn exercise(c: &Case<'_>, r: &mut Rng, out: &mut Outcome) -> Result<()> {
         }
         // LLD forgets archive members' symbols in discarded sections, even if used,
         // but wants those of associative ones that nothing uses.
-        (Err(e), Ok(_)) | (Ok(_), Err(e)) if m.features.contains("discard") && e.contains("undefined symbol") => {
+        // Bald calls a used one of a whole archive a duplicate.
+        (Err(e), Ok(_)) | (Ok(_), Err(e))
+            if m.features.contains("discard")
+                && (e.contains("undefined symbol")
+                    || e.contains("duplicate symbol")
+                        && command.arguments.iter().any(|a| a.starts_with("/wholearchive"))) =>
+        {
             out.rejected = true;
             return Ok(());
         }
