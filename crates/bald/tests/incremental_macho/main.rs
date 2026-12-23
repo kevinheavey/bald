@@ -24,6 +24,7 @@ mod plain_after_placement;
 mod reexport_discovery;
 mod resolved_tbd_cache;
 mod roots_and_requirements;
+mod selector_stubs;
 mod self_addresses;
 mod slot_forms;
 mod small_byte_edits;

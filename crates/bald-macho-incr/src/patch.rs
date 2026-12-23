@@ -570,6 +570,11 @@ pub fn patch(
     let fresh: Vec<(u64, u64)> = (0..state.section_count())
         .filter_map(|index| {
             let section = state.section(index);
+            // New selector references go before the old ones, in room taken
+            // from the section before: nothing after them is reserve.
+            if mini.out_secs[index].addr != section.addr {
+                return None;
+            }
             let from = image.file_offset(section.addr + section.cursor)?;
             let to = from + mini.cursors[index].saturating_sub(section.cursor);
             (section.offset != 0 && to > from).then_some((from, to))

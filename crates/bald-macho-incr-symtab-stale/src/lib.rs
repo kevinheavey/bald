@@ -128,7 +128,7 @@ impl<'a> Freed<'a> {
 
     /// Each boundary of the changed ranges an unchanged atom, or an
     /// unchanged object's thunk (left where a patch moved its function
-    /// from), starts at, ends at or covers.
+    /// from), starts at, ends at or covers, and each where a selector stub starts.
     fn shared_boundaries(&self) -> Vec<u64> {
         use bald_macho_incr_state::GlobalState;
         use rayon::prelude::*;
@@ -155,6 +155,10 @@ impl<'a> Freed<'a> {
                 left.append(&mut right);
                 left
             });
+        // A selector stub an earlier patch made may follow a changed atom.
+        for selector in state.objc_slots() {
+            cover(&mut shared, selector.stub, selector.stub);
+        }
         shared.sort_unstable();
         shared.dedup();
         shared
