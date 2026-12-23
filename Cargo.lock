@@ -13959,10 +13959,12 @@ dependencies = [
  "bald-macho-partial-reuse",
  "bald-macho-rel-support",
  "bald-macho-rel-symbols",
+ "bald-macho-section-name",
  "bald-macho-types",
  "bald-par",
  "bald-ragged-table",
  "bald-relink-reuse",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 

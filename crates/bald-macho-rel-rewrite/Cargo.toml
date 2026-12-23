@@ -28,3 +28,7 @@ bald-macho-arm.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+bald-macho-section-name.workspace = true
+bald-test-support-par.workspace = true
