@@ -130,6 +130,7 @@ same byte. [The results](../verification/SystemLinkMemoryProofs.lean), after any
 
 - Sections that the program does not write have their input bytes outside relocated fields (`section_loaded`),
   and each relocated field in them its ABI value (`field_loaded`).
+- Zero-filled storage reads as zero (`zero_loaded`).
 - Pointers and GOT words hold the address of their symbol (`pointer_loaded`, `slot_loaded`), and thread-local GOT
   entries the module and offsets (`general_loaded`, `thread_loaded`).
 - On x86-64, each thread-local access in code computes the address of its variable in the block of the current
@@ -165,6 +166,15 @@ The same command checks what the [dynamic section](../verification/SystemLinkDir
 - that each hash table finds the defined rows of a name and no others (`Directory.lookup`), and that the packed table
   describes exactly the packed relocations (`packed`)
 - that a weak name reads as zero if no module defines it (`Names.weak_zero`).
+
+**Two programs with the same libraries.** `SystemLinkRunMain both FILE --with=LIBRARY... ARGUMENT...` compares a program with our link of the same
+command. With `--libc`, libc stays outside of the model, so this also covers ordinary C programs. [Then](../verification/SystemLinkBoth.lean):
+
+- the loader finds the same library definition for each reference in both (`Both.same_lookup`)
+- both hold copies of the same variables, with the same bytes at the start (`Both.same_copy`)
+- both run the same functions at startup and exit, in the same order (`SameStart.same_functions`, `same_routines`)
+- with `--resolvers=LIMIT`, both run the same resolvers and get the same functions (`SameResolvers`). Each linker
+  sorts relocations in its own way, so the order can differ.
 
 **Copied variables.** `SystemLinkRunMain copies --with=LIBRARY... ARGUMENT...` checks the variables of libraries that a program holds
 a copy of. [Each copy](../verification/SystemLinkCopy.lean) starts with the relocated bytes of the library (`Copied.loaded`), every module finds it under

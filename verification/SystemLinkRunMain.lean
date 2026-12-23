@@ -1,7 +1,5 @@
 import LinkReferenceUnfold
-import SystemLinkCopy
-import SystemLinkDirectory
-import SystemLinkScope
+import SystemLinkBoth
 
 /-! Run a freestanding program from another linker beside our own link of the same command,
 and expect the same calls, loads, stores and exit status. Each has its own libraries. -/
@@ -87,6 +85,25 @@ def loadBoth (path : String) (args : List String) : IO Unit := do
   let r ← IO.ofExcept (sameLoads x (← IO.ofExcept x.emit) (← IO.FS.readBinFile path) files ⟨s.job.folding,false⟩)
   IO.println s!"Both ask {r.files.length} libraries for the same definitions."
 
+/-- Compare a program with our link of the same command: the library definitions that they find, their
+copies of variables, their startup functions and, with a limit, the resolvers that they run. -/
+def checkBoth (path : String) (args : List String) : IO Unit := do
+  let own := fun (a : String) => a.startsWith "--with=" || a == "--libc" || a.startsWith "--resolvers="
+  let named := fun (key : String) => args.filterMap fun a => (a.dropPrefix? key).map fun (r : String.Slice) => r.toString
+  let s ← interpret (args.filter (!own ·))
+  let (x,_) ← System.plan s.job.unfolded
+  let p ← IO.ofExcept (both x (← IO.ofExcept x.emit) (← IO.FS.readBinFile path) ⟨s.job.folding,false⟩ (← libraries (named "--with=")) (args.contains "--libc"))
+  let _ ← IO.ofExcept (sameStart p.first p.second)
+  let n := (SystemLink.arrays.map fun a => (((x.functions a.1).toOption).getD []).length).sum
+  let copies := (p.left.group.batches.flatten.filter isCopy).length
+  let ran ← match (named "--resolvers=").head? with
+    | none => pure 0
+    | some f =>
+      let some fuel := f.toNat? | throw (IO.userError "expected a number of instructions")
+      let r ← IO.ofExcept (sameResolvers p fuel)
+      pure (SystemLink.Compare.ran r.left).length
+  IO.println s!"Both find the same definitions, with {copies} copies, {n} startup and exit functions and {ran} resolvers."
+
 end LinkReference.Command
 
 def main (args : List String) : IO UInt32 := do
@@ -98,9 +115,10 @@ def main (args : List String) : IO UInt32 := do
       let some n := fuel.toNat? | throw (IO.userError "expected a number of instructions")
       LinkReference.Command.resolveAll n rest; return 0
     | "copies"::rest => LinkReference.Command.checkCopies rest; return 0
+    | "both"::path::rest => LinkReference.Command.checkBoth path rest; return 0
     | "loads"::path::rest => LinkReference.Command.loadBoth path rest; return 0
     | _ => pure ()
-    let status::path::rest := args | throw (IO.userError "usage: SystemLinkRunMain STATUS FILE [--with=LIBRARY]... [--against=LIBRARY]... [--leaf] [LINKER ARGUMENT]..., SystemLinkRunMain names LINKER ARGUMENT..., SystemLinkRunMain copies [--with=LIBRARY]... [--libc] LINKER ARGUMENT..., SystemLinkRunMain resolves LIMIT [--with=LIBRARY]... [--call=SITE]... [--uncached] [--libc] LINKER ARGUMENT..., SystemLinkRunMain opens [--indirect] [--host=FILE] [--with=LIBRARY]... LINKER ARGUMENT... or SystemLinkRunMain loads FILE [--with=LIBRARY]... LINKER ARGUMENT...")
+    let status::path::rest := args | throw (IO.userError "usage: SystemLinkRunMain STATUS FILE [--with=LIBRARY]... [--against=LIBRARY]... [--leaf] [LINKER ARGUMENT]..., SystemLinkRunMain names LINKER ARGUMENT..., SystemLinkRunMain both FILE [--with=LIBRARY]... [--libc] [--resolvers=LIMIT] LINKER ARGUMENT..., SystemLinkRunMain copies [--with=LIBRARY]... [--libc] LINKER ARGUMENT..., SystemLinkRunMain resolves LIMIT [--with=LIBRARY]... [--call=SITE]... [--uncached] [--libc] LINKER ARGUMENT..., SystemLinkRunMain opens [--indirect] [--host=FILE] [--with=LIBRARY]... LINKER ARGUMENT... or SystemLinkRunMain loads FILE [--with=LIBRARY]... LINKER ARGUMENT...")
     let some status := status.toNat? | throw (IO.userError "expected an exit status")
     LinkReference.Command.runBoth status path rest
     return 0

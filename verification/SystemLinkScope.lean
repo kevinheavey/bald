@@ -65,19 +65,20 @@ instance (s t) : Decidable (Alike s t) :=
     s.weak = t.weak ∧ s.symbolic = false ∧ t.symbolic = false)
     ⟨fun ⟨a,b,c,d,e,f,g⟩ => ⟨a,b,c,d,e,f,g⟩,fun ⟨a,b,c,d,e,f,g⟩ => ⟨a,b,c,d,e,f,g⟩⟩
 
-theorem Alike.resolve {s t : Relr.Dynamic.Symbol} (a : Alike s t) (ss : List Relr.Dynamic.Symbol) : Relr.Dynamic.resolve ss s = Relr.Dynamic.resolve ss t := by
+theorem Alike.search {s t : Relr.Dynamic.Symbol} (a : Alike s t) (ss : List Relr.Dynamic.Symbol) : Relr.Dynamic.search false ss s = Relr.Dynamic.search false ss t := by
   have one : ∀ o, immediate o s = immediate o t := by
     intro o; funext u; simp only [immediate,requestedVersion,a.name,a.version]
   have two : ∀ o, deferred o s = deferred o t := by
     intro o; funext u; simp only [deferred,requestedVersion,a.name,a.version,a.hidden,a.defined.1,a.defined.2]
   have pick_ : ∀ o, pick ss s o = pick ss t o := by intro o; unfold pick; rw [one,two]
-  have search_ : search false ss s = search false ss t := by
-    have provider_ : provider ss s = provider ss t := by funext o; unfold provider; rw [pick_]
-    unfold search candidates owners
-    rw [provider_]
-    simp [a.symbolic.1,a.symbolic.2,a.name]
+  have provider_ : provider ss s = provider ss t := by funext o; unfold provider; rw [pick_]
+  unfold Relr.Dynamic.search candidates owners
+  rw [provider_]
+  simp [a.symbolic.1,a.symbolic.2,a.name]
+
+theorem Alike.resolve {s t : Relr.Dynamic.Symbol} (a : Alike s t) (ss : List Relr.Dynamic.Symbol) : Relr.Dynamic.resolve ss s = Relr.Dynamic.resolve ss t := by
   unfold Relr.Dynamic.resolve resolveWith
-  simp [a.global.1,a.global.2.1,a.global.2.2.1,a.global.2.2.2,search_,a.weak]
+  simp [a.global.1,a.global.2.1,a.global.2.2.1,a.global.2.2.2,a.search ss,a.weak]
 
 /-- The files that a program was loaded with, and what their order depends on. -/
 theorem names_apart {src : Relr.Dynamic.Source} {files : List Relr.Dynamic.Source} (g : LinkReference.Dynamic.Compare.Loaded src files) (n : NameBytes)

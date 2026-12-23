@@ -906,9 +906,13 @@ been dropped.
 
 **Next**
 - Stream 1 moved every script but those that run `--compare-exit` to `LinkReferenceCompare`, and removed
-  the other `--compare` modes. Two theorems about pairs of files have no command any more and still
-  need a port: COPY and IFUNC in `LinkReferenceDynamicPublicationPairProofs.lean`, and
-  TLS providers in `LinkReferenceDynamicRuntimeLeafProofs.lean`.
+  the other `--compare` modes. `SystemLinkRunMain --leaf` can take over `--compare-exit`. The comparison of TLS providers in
+  `LinkReferenceDynamicRuntimeLeafProofs.lean` has no command any more and still needs a port.
+- Find a planned counterpart for what is not in the table below: GNU properties other than processor features
+  (`Property*`: the largest stack request and the copy marker, which our linker drops so far), the startup stub
+  (`Libc*`), PLT frames (`PltCfa`, `RuntimeIbt*`), stack guards (`Guard*`), registration of frames
+  (`RuntimeRegistration*`), references between libraries (`RuntimeLibrary*`, `RuntimeInitializer*`, `RuntimeRoutine*`),
+  and the captured commands of `Capture*`, `Program*` and `Publication*`.
 - Move the audit of [clients of an incremental library](link-dynamic-history.md) in
   `LinkHistoryClientsElf.lean` off the old comparison of thread-local accesses, handlers and frames.
 - Once stream 112 is finished, port what is left and remove each profile. For vtables, `RuntimeVtable*`, start from
@@ -917,6 +921,45 @@ been dropped.
 
 [Streams 68 to 70](#streams-66-to-74-replace-the-rust-validators) edit the comparison too,
 so make small commits.
+
+This is what replaces each old theorem. The old names are in `LinkReference.Dynamic`, the new ones in `SystemLink`.
+`Directory`, `Names`, `Ran`, `Opened` and so on are what the commands of
+[`SystemLinkRunMain`](system-link.md#in-memory) check.
+
+| Old theorem | New theorem |
+| --- | --- |
+| `linked` | `link_sound` |
+| `loaded`, `pointer`, `localPointer`, `absoluteRequest` | `pointer_loaded` |
+| `localLoaded`, `directAfter` | `field_loaded` |
+| `untouched`, `Batch.loadedInput` | `section_loaded`, `data_loaded` |
+| `Batch.loadedZero` | `zero_loaded` |
+| `required`, `publishedRequirement` | `Facts.import_version`, `Names.import_version` |
+| `searchable`, `HashStyle.published` | `Directory.lookup` |
+| `searchPath`, `Path.directories` | `Directory.directories` |
+| `gotRequest`, `gotAccess`, `fixedAccess` | `field_loaded`, `slot_loaded` |
+| `requestAt`, `dispatchAt`, `bindingAt`, `bindingInGroup` | `call_loaded`, `call_goes`, `first_call` |
+| `Callbacks.callbacks` | `Directory.callbacks` |
+| `Callbacks.localCallback`, `symbolicCallback`, `everyCallback` | `Directory.function_loaded` |
+| `Protection.physical`, `slot`, `stable` | `Facts.relro`, `Facts.sealed`, `relro_stable` |
+| `relativePartition`, `packedStream`, `packedWord`, `packedCapability` | `Image.packed_or_plain`, `Directory.packed`, `pointer_loaded`, `Directory.capable` |
+| `importVersion`, `exportVersion` | the same in `Names` and `Facts`, as `import_version` and `export_version` |
+| `versionMap`, `hiddenGlobal` | `Names.versions`, `Names.hidden_global` |
+| `exportBinding`, `protectedBinding` | `Names.export_binding`, `Names.protected_binding` |
+| `LocalBinding.publicLocal`, `samePriority`, `selfFirst` | `Names.public_local`, `Compare.SameLoads.same_priority`, `Compare.self_first` |
+| `importBinding`, `weakZero` | `Names.import_binding`, `Names.weak_zero` |
+| `Host.obligation`, `startup`, `binding`, `selectedBinding` | `Opened.obligation`, `startup`, `binding`, `selected` |
+| `Host.Indirect.pending`, `binding` | `Host.Indirect.Scoped.pending`, `OpenedIndirect.binding` |
+| `Resolver.definition`, `ordered`, `slot`, `branch`, `address` | `Ran.published`, `Ran.ordered`, `Ran.any`, `Ran.slot` |
+| `Resolver.Execution.localSlot`, `namedSlot` | `Ran.slot`, `Ran.named` |
+| `Copies.loaded`, `pointer`, `aliases`, `direct`, `pc32` | `Copied.loaded`, `pointer`, `aliases`, `Image.symbol_copied` with `field_loaded` |
+| `Copies.sameStorage`, `disjointStorage` | `Copied.same_storage`, `Copied.disjoint` |
+| `Compare.sameBinding`, `Pointers.samePointers`, `Local.displacement`, `sameTarget` | `same_memory`, `Compare.SameLoads.same_address`, `Compare.Agreement.section_loaded` |
+| `Compare.Scope.equivalent` | `Compare.SameRun.found` |
+| `Compare.Code.sameFunction`, `Compare.Exit.sameExit` | `Compare.SameCalls.functions`, `Compare.SameCalls.exits` |
+| `Compare.Chain.sameExit`, `stateAgreement`, `Startup.startupAgreement`, `sameData` | `Compare.SameRun.exits`, `final`, `startup` |
+| `RuntimeCompare.Application.sameLookup`, `sameCopy` | `Compare.Both.same_lookup`, `Compare.Both.same_copy` |
+| `RuntimeCompare.Startup.sameCallbacks` | `Compare.SameStart.same_functions` |
+| `Publication.MixedPair.copies`, `executions`, `bindings` | `Compare.Both.same_copy`, `Compare.SameResolvers`, `Compare.Both.same_lookup` |
 
 **Done when** no profile remains and each of its theorems holds for planned images.
 

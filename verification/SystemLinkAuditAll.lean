@@ -1,6 +1,5 @@
 import SystemLinkMachineProofs
-import SystemLinkCopy
-import SystemLinkDirectory
+import SystemLinkBoth
 import SystemLinkScope
 import SystemLinkScriptProofs
 import SystemLinkTlsCompareProofs

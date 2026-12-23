@@ -14,6 +14,7 @@ from pathlib import Path
 from link_dynamic_host import HOST, USE
 from link_libc import INTERP
 from link_reference_tools import assemble, require, run
+from system_link import driver_arguments
 
 START = """
 .globl _start
@@ -219,6 +220,43 @@ def copies(ref, tools):
         require(p.returncode == 42, (name, p))
 
 
+# With libc, a startup and an exit function, and a copy of `v` in a program at a fixed address.
+PROGRAM = """
+#include <stdio.h>
+#include <stdlib.h>
+extern int v[3];
+int get(void);
+__attribute__((constructor)) static void first(void) { v[1] = 3; }
+__attribute__((destructor)) static void last(void) { puts("bye"); }
+static int compare(const void *a, const void *b) { return *(int *)a - *(int *)b; }
+int main(void) {
+    int q[3] = {3, 1, 2};
+    qsort(q, 3, sizeof q[0], compare);
+    printf("%d %d %d\\n", q[0], v[1], get());
+    return 0;
+}
+"""
+
+
+def pairs(ref, tools):
+    """Programs of each linker beside the Lean linker's own, with the same libraries."""
+    tool = ref.with_name("SystemLinkRunMain")
+    run("gcc", "-shared", "-Wl,-soname,shared.so,--hash-style=both", "shared.o", "-o", "shared.so", "-nostdlib")
+    for flag, link in [("-fPIE", "-pie"), ("-fno-pie", "-no-pie")]:
+        run("gcc", "-O1", flag, "-x", "c", "-c", "-o", "program.o", "-", source=PROGRAM)
+        for mode in ["now", "lazy"]:
+            command = driver_arguments("gcc", link, f"-Wl,-z,{mode}", "program.o", "./shared.so", "-o", "program")
+            at = command.index("-o")
+            args = command[:at] + command[at+2:]
+            for name, path in tools:
+                run(path, *command)
+                text = run(tool, "both", "program", "--with=shared.so", "--libc", *args)
+                # The start files have a function in each array, too.
+                require("1 copies, 4 startup" in text, (name, text))
+    run(tools[0][1], *command, "--no-as-needed", "extra.so")
+    run(tool, "both", "program", "--with=shared.so", "--with=extra.so", "--libc", *args, failure="librar")
+
+
 def hosts(ref):
     """Shared objects that leave a function and data to the program that opens them."""
     tool = ref.with_name("SystemLinkRunMain")
@@ -267,6 +305,11 @@ def resolvers(ref, tools):
         # Only GNU ld and ours put `chosen` after all plain data. The others have `flag` later.
         require(p.returncode == 42 or p.returncode == 4 and name not in ("bfd", "lean"), (name, p))
         require(lines("1000", "--with=resolve.so", *program, "resolve.so") == ["eager"]*2, name)
+        text = run(tool, "both", name, "--with=resolve.so", "--resolvers=1000", *program, "resolve.so")
+        require("2 resolvers" in text, (name, text))
+        run(link, *program, "resolve.o", "-o", name)
+        text = run(tool, "both", name, "--resolvers=1000", *program, "resolve.o")
+        require("2 resolvers" in text, (name, text))
     # A call to `chosen` itself waits, unless the loader binds everything at the start.
     assemble("begin", START.replace("wrapper", "chosen"))
     for mode, last in [("lazy", "lazy"), ("now", "eager")]:
@@ -290,6 +333,7 @@ def test(ref, tools):
     names(ref, tools)
     directory(ref)
     copies(ref, tools)
+    pairs(ref, tools)
     hosts(ref)
     resolvers(ref, tools)
     compile_c("store", STORE)
