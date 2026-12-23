@@ -238,6 +238,32 @@ def rebases : Result (List (Nat × Nat)) := do
     return (← x.fields p).filterMap fun f => f.rebase.map (p.address+f.offset,·)
   return all.flatten.mergeSort fun a b => decide (a.1 ≤ b.1)
 
+/-- A field that the runtime corrects, since a DLL has the data that it refers to. -/
+structure Correction where
+  /-- The address of the import slot, for which the link has filled in the field. -/
+  slot : Nat
+  /-- The address of the field. -/
+  field : Nat
+  width : Nat
+  deriving DecidableEq, Repr, Inhabited
+
+def correction (p : Part) (q : Fixup) : Result (Option Correction) :=
+  if x.resolved.isAutomatic p.piece.1 q.target then
+    match correctable x.job.target q.kind with
+    | none => if q.kind == 0 then .ok none else .error "this use of a DLL's data needs `dllimport`"
+    | some w => do
+      let some t ← x.target p q | throw "no import slot"
+      require (t.absolute = false ∧ 0 ≤ t.rva) "the import slot is not in the image"
+      return some ⟨t.rva.toNat,p.address+q.offset,w⟩
+  else .ok none
+
+/-- Every use of data that is imported automatically. Debug information is not corrected. -/
+def corrections : Result (List Correction) := do
+  let all ← x.parts.toList.mapM fun p => do
+    if p.section_.discardable then return []
+    return (← p.section_.fixups.toList.mapM fun q => label (x.describe p (some q)) (x.correction p q)).filterMap id
+  return all.flatten.mergeSort fun a b => decide (a.field ≤ b.field)
+
 /-- The address of a name that is in the image. -/
 def named (name : String) : Option Nat := do
   let (f,n,p) ← spot x.resolved name
@@ -300,6 +326,41 @@ def extent (test : String → Bool) : Nat × Nat :=
 /-- Address and size of the exception directory. The rows are neighbors, since
 sections are in order of their names. -/
 def exceptions : Nat × Nat := x.extent (isRows x.job)
+
+/-! ## Symbols -/
+
+/-- A row of the symbol table: a name for a place in an output section. -/
+structure Row where
+  name : String
+  /-- The number of the output section, counted from one. -/
+  number : Nat
+  /-- The distance from its start. -/
+  offset : Nat
+  function : Bool
+  /-- IMAGE_SYM_CLASS_*. -/
+  storage : Nat
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Names of sections would only repeat the section table. Those in the linker's
+own files, or that it adds to others in angle brackets, mean nothing to anyone else. -/
+def shown (path : String) (sections : Array Section) (s : Symbol) (n : Nat) : Bool :=
+  s.isGlobal || !path.startsWith "<" && !s.name.startsWith "<" && (sections[n]?).any fun t => t.name != s.name
+
+def symbolRow (f : Nat) (o : ObjectFile) (s : Symbol) : Option Row :=
+  match s.location with
+  | .inside n => do
+    let a ← x.index[(f,n)]?
+    if !shown o.path o.sections s n || (o.sections[n]?).any (·.discardable) then none else
+    let (number,start) ← x.around (a+s.value)
+    return ⟨s.name,number,a+s.value-start,s.function,s.storage⟩
+  | _ => none
+
+/-- Every symbol that is in the image. -/
+def rowsOfSymbols : List Row :=
+  if !x.job.symbols then [] else
+    ((x.resolved.files.toList.mapIdx fun f y => match y with
+      | .object o => o.symbols.toList.filterMap (x.symbolRow f o)
+      | .import _ => []).flatten)
 
 def output (name : String) : Nat × Nat :=
   ((x.outputs.find? (·.name == name)).map fun o => (o.address,o.size)).getD (0,0)
@@ -370,6 +431,10 @@ def arrange (entry : String) (p : Prepared) : Result Plan := do
   let some entryAt := x.named entry | throw s!"entry point {entry} is not in the image"
   let rebased ← (if j.fixed then .ok [] else x.rebases)
   let x ← placeRelocations { x with entry := entryAt, rebased }
+  if !(← x.corrections).isEmpty then
+    require j.corrects "data of a DLL is used without `dllimport`, and pseudo relocations are off"
+    require (x.named (j.target.decorate "_pei386_runtime_relocator")).isSome
+      "data of a DLL is used without `dllimport`, and _pei386_runtime_relocator is missing"
   return placeGroups j x last
 
 end PeLink.Link

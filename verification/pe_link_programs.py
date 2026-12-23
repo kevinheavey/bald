@@ -33,6 +33,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCES = Path(__file__).resolve().with_suffix("")
 sys.path.insert(0, str(ROOT / "scripts"))
 import arm64_windows  # noqa: E402
+import pe_msvc_libraries  # noqa: E402
 from reference_lld import reference_lld_dir  # noqa: E402
 
 GCC = "x86_64-w64-mingw32-gcc"
@@ -43,6 +44,8 @@ GXX32 = "i686-w64-mingw32-g++"
 CLANG = "clang --target=x86_64-w64-mingw32 -fuse-ld=lld"
 CLANGXX = "clang++ --target=x86_64-w64-mingw32 -fuse-ld=lld"
 CLANG32 = "clang --target=i686-w64-mingw32 -fuse-ld=lld"
+# Microsoft's runtime, for which pe_msvc_libraries.py stands in.
+MSVCXX = "clang++ --target=x86_64-pc-windows-msvc -fuse-ld=lld -D_MT"
 MSVC = "clang --target=x86_64-pc-windows-msvc -fuse-ld=lld -nostdlib"
 MSVC32 = MSVC.replace("x86_64", "i686")
 # LLVM-MinGW, which scripts/arm64_windows.py fetches, and Ubuntu's Clang.
@@ -68,9 +71,6 @@ LATER = {
     35: ("bare-msvc-dll", "dll-gcc", "dll-clang", "dll-auto-import", "dll-direct", "dll-delayed", "dll-export-all",
          "dll-definitions", "dll-rebased", "cxx-dll-gcc", "cxx-dll-clang",
          "bare-msvc-dll-arm64", "dll-arm64", "dll-auto-import-arm64", "dll-delayed-arm64", "cxx-dll-arm64"),
-    # Data of the shared libstdc++, imported by address.
-    37: ("cxx-gcc", "cxx-optimized", "cxx-clang", "cxx-sections", "cxx-threads-shared",
-         "cxx-shared-arm64"),
     39: ("dll-i386", "cxx-i386"),
 }
 
@@ -270,6 +270,26 @@ def cases():
         yield Case(f"cxx-threads-{name}", [f"{cc} -O1 -c S/workers.cc -o workers.o"],
                    [f"{cc} {link} ../workers.o -o out.exe"], linkers=supported(cc), expect=("10 unset 4", "moved"))
 
+    # Microsoft's C++ runtime.
+    for name, compile_, link in [("plain", "", ""), ("optimized", "-O2 -ffunction-sections", "-Wl,-opt:ref"),
+                                 ("debug", "-g", "-Wl,-debug"), ("fixed", "-O1", "-Wl,-fixed")]:
+        yield Case(f"microsoft-{name}", [f"{MSVCXX} {compile_} -c S/microsoft.cc -o main.obj"],
+                   [f"{MSVCXX} {link} ../main.obj -lkernel32 -o out.exe"], 5, ["out.exe", "a", "b"], linkers=DRIVERS,
+                   expect=("make 1", "make 2", "arguments 3", "area 25", "tile", "attempt 0", "attempt 10", "attempt -10",
+                           "attempt 99", "again 120", "make 3", "thread 418", "main 407", "drop 4", "drop 2", "drop 1"))
+
+    # Rust.
+    rust = ('{"five": 4, "one": 3, "three": 5}', "7.069 4.000 285", "10 [1, 1, 1, 1]", "use thread-local", "drop thread-local",
+            "panicked: index out of bounds: the len is 0 but the index is 0", "drop while unwinding", "caught true", "Ok(7)",
+            '["one", "two words"]', "Err(NotFound)")
+    for name, options in [("plain", ""), ("optimized", "-O -Cpanic=unwind"), ("debug", "-g"), ("stripped", "-O -Cstrip=symbols"),
+                          ("static", "-Ctarget-feature=+crt-static -Ccodegen-units=1")]:
+        # Without a PDB there are no names in a backtrace.
+        for system, linkers, named in ("gnu", EVERYONE, name != "stripped"), ("msvc", DRIVERS, None):
+            yield Case(f"rust-{system}-{name}", [f"rustc --target=x86_64-pc-windows-{system} {options} S/hello.rs -o out.exe"],
+                       ["rustc"], 17, ["out.exe", "one", "two words"], linkers=linkers,
+                       expect=rust if named is None else (*rust, f"named {str(named).lower()}"))
+
 
 def execute(command, where, env=None, timeout=60):
     try:
@@ -278,8 +298,8 @@ def execute(command, where, env=None, timeout=60):
         raise AssertionError(f"timed out after {timeout} s: {shlex.join(map(str, command))}") from None
 
 
-def succeed(command, where, env=None):
-    result = execute(command, where, env)
+def succeed(command, where, env=None, timeout=60):
+    result = execute(command, where, env, timeout)
     if result.returncode:
         raise AssertionError(f"exited with {result.returncode}: {shlex.join(map(str, command))}\n"
                              + (result.stdout + result.stderr).decode(errors="replace")[-3000:])
@@ -290,9 +310,42 @@ def words(command):
     return [w.replace("S/", f"{SOURCES}/", 1) if w.startswith("S/") else w for w in shlex.split(command)]
 
 
+def record(arguments):
+    """Stand in for the linker that rustc calls. Its temporary files are kept
+    for the linkers under test."""
+    kept = Path("rustc-files").resolve()
+    kept.mkdir()
+    command = []
+    for i, argument in enumerate(arguments):
+        if argument.startswith("@"):
+            sys.exit("rustc used a response file")
+        if argument.endswith(".o") and Path(argument).is_file():
+            argument = shutil.copyfile(argument, kept / f"{i}-{Path(argument).name}")
+        command.append(str(argument))
+    Path("rustc.json").write_text(json.dumps(command))
+    Path("out.exe").touch()
+
+
+def compile_rust(command, where):
+    """Compile a program, up to the command that links it."""
+    recorder = where / "recorder"
+    recorder.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(Path(__file__).resolve()))} --record "$@"\n')
+    recorder.chmod(0o755)
+    # The checkout pins the toolchain.
+    sysroot = subprocess.run(["rustc", "--print=sysroot"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
+    # rustc would guess the kind of linker from its name.
+    kind = "gcc" if "gnu" in command[1] else "msvc"
+    succeed([Path(sysroot, "bin/rustc"), "--edition=2024", *command[1:], f"-Clinker={recorder}", f"-Clinker-flavor={kind}"], where)
+
+
 def capture(driver, where, lld):
     """The link command a driver would run, as a list of words."""
     command = words(driver)
+    if command == ["rustc"]:
+        command = json.loads((where.parent / "rustc.json").read_text())
+        if any(w.upper().startswith("/OUT:") for w in command):
+            return ["lld-link", *command]
+        command.insert(0, GCC)
     # Clang refuses -fuse-ld=lld unless it finds an LLD, which -B names.
     if "-fuse-ld=lld" in command:
         command.append(f"-B{lld}")
@@ -324,7 +377,9 @@ def runtime(command):
 def vary(command, choice):
     """Random options to add to a link command."""
     groups = VARIED["lld-link" if Path(command[0]).name == "lld-link" else "ld"]
-    return [choice.choice(options) for chance, *options in groups if choice.random() < chance]
+    chosen = [choice.choice(options) for chance, *options in groups if choice.random() < chance]
+    # /lldmingw ignores LIB, where Microsoft's runtime is found.
+    return [o for o in chosen if o != "/lldmingw" or "-nodefaultlib" in command]
 
 
 def examine(where):
@@ -334,17 +389,22 @@ def examine(where):
             succeed([Path(os.environ["LEAN_PATH"], "PeLinkRuntimeReplay"), image], where)
 
 
-def check(case, root, linkers, wine):
+def check(case, root, linkers, wine, libraries):
     """Build once per linker, require what the case expects, and compare."""
     home = root / case.name
     home.mkdir()
     for command in case.compile:
-        succeed(words(command), home)
+        command = words(command)
+        if command[0] == "rustc":
+            compile_rust(command, home)
+        else:
+            succeed(command, home)
     seen, failures = {}, []
     for linker in case.linkers:
         where = home / linker
         where.mkdir()
-        setting = {**os.environ, "BALD_CACHE": "0", "BALD_INCREMENTAL": str(int(linker == "incremental"))}
+        setting = {**os.environ, "BALD_CACHE": "0", "BALD_INCREMENTAL": str(int(linker == "incremental")),
+                   "LIB": str(libraries)}
         # The same options for each linker.
         choice = random.Random(case.seed)
         try:
@@ -355,7 +415,8 @@ def check(case, root, linkers, wine):
                     command += vary(command, choice)
                 commands.append(command)
                 (where / "links.json").write_text(json.dumps(commands, indent=1))
-                succeed([program(linker, command, linkers), *command[1:]], where, setting)
+                # The Lean linker needs several seconds, and more if other tests run too.
+                succeed([program(linker, command, linkers), *command[1:]], where, setting, 300)
             if case.seed is not None:
                 examine(where)
             env = {**wine, "WINEPATH": runtime(commands[-1]), "PE_LINK_WORD": "a word"}
@@ -385,6 +446,8 @@ def find_bald():
 
 
 def main():
+    if sys.argv[1:2] == ["--record"]:
+        return record(sys.argv[2:])
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--bald", type=Path, help="a Bald executable (default: from BALD_DIR, or build bald-pe)")
     parser.add_argument("--lean", type=Path, help="also test this linker, even on the cases in LATER")
@@ -433,6 +496,8 @@ def main():
         for case in tested:
             case.linkers = ("lean", *case.linkers)
 
+        libraries = Path(temporary) / "msvc"
+        pe_msvc_libraries.build(libraries)
         failed = 0
         with ExitStack() as started, ThreadPoolExecutor(args.jobs) as pool:
             # A Wine for each machine that is needed.
@@ -440,7 +505,7 @@ def main():
                      for arm64 in sorted({c.arm64 for c in work})}
             for env in wines.values():
                 env["LC_ALL"] = "C.UTF-8"
-            jobs = [(c.name, pool.submit(check, c, root, linkers, wines[c.arm64])) for c in work]
+            jobs = [(c.name, pool.submit(check, c, root, linkers, wines[c.arm64], libraries)) for c in work]
             for name, job in jobs:
                 if error := job.exception():
                     failed += 1

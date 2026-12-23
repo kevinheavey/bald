@@ -23,7 +23,8 @@ Then for the file of each linker:
 
 - [`WasmLinkValidMain`](link-wasm.md#checking-validity) and Node have to accept it.
 - [`WasmLinkMeaningReplay`](wasm-link-meaning.md) has to find that it preserves its inputs. It cannot judge
-  shared modules, shared memory or `-r`. The script expects its refusal there.
+  shared modules or `-r`. The script expects its refusal there. It also expects one of wasm-ld's `em-threads`, which
+  [leaves an offset where an address belongs](wasm-link-meaning.md#behavior-worth-knowing).
 - With `--no-incremental`, Bald's sections have to be the same bytes as LLD's.
 - Programs run in Node, print what they should, and print the same.
 

@@ -2294,6 +2294,7 @@ dependencies = [
  "bald-elf-driver-state",
  "bald-elf-gc-backrefs",
  "bald-elf-reports",
+ "bald-elf-symbol-trace",
  "bald-elf-types",
  "bald-gc-pre",
  "bald-input-cache-state",
@@ -4940,7 +4941,6 @@ dependencies = [
  "bald-input-cache-notes",
  "bald-input-file-name",
  "bald-input-origin",
- "bald-input-storage",
  "bald-input-types",
  "bald-output-io",
  "bald-par",
@@ -4949,7 +4949,6 @@ dependencies = [
  "bald-resolve-scan-order",
  "bald-resolve-types",
  "bald-symbol-pattern",
- "bald-wrap-rename",
  "rustc-hash",
 ]
 
@@ -5093,6 +5092,21 @@ dependencies = [
  "anyhow",
  "bald-error",
  "bald-input-name",
+]
+
+[[package]]
+name = "bald-elf-symbol-trace"
+version = "1.0.0"
+dependencies = [
+ "bald-dynamic",
+ "bald-elf-types",
+ "bald-input-storage",
+ "bald-input-types",
+ "bald-par",
+ "bald-rayon",
+ "bald-resolve-extract-types",
+ "bald-wrap-rename",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -10399,6 +10413,7 @@ dependencies = [
  "bald-binary-read",
  "bald-dynamic",
  "bald-elf-reports",
+ "bald-elf-symbol-trace",
  "bald-env",
  "bald-error",
  "bald-gcc-lto-discovery",
@@ -10540,6 +10555,7 @@ dependencies = [
  "anyhow",
  "bald-args-diagnostics",
  "bald-elf-reports",
+ "bald-elf-symbol-trace",
  "bald-input-load",
  "bald-input-scan",
  "bald-input-types",
@@ -11670,7 +11686,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-driver-selection"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",

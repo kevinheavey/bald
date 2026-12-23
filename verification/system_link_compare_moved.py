@@ -151,14 +151,14 @@ def damages(check, out, args, bad, shared):
     # Pointers to one function have to agree. In a library the loader has the only one.
     if shared:
         return 1
-    for p in range(0, len(good)-7):
-        if good[p:p+8] == struct.pack("<Q", old):
-            data = bytearray(good)
-            struct.pack_into("<Q", data, p, grow)
-            bad.write_bytes(data)
-            message = subprocess.run([check.tool, bad, *args], text=True, capture_output=True).stderr
-            if "two addresses for one function" in message:
-                return 1
+    p = -1
+    while (p := good.find(struct.pack("<Q", old), p+1)) >= 0:
+        data = bytearray(good)
+        struct.pack_into("<Q", data, p, grow)
+        bad.write_bytes(data)
+        message = subprocess.run([check.tool, bad, *args], text=True, capture_output=True).stderr
+        if "two addresses for one function" in message:
+            return 1
     raise AssertionError((out, "no pointer with the old address"))
 
 
@@ -220,6 +220,8 @@ def main():
              for kind, flags, driver in [
                  ("pie", ["-fPIE"], ["-pie"]), ("no-pie", ["-fno-pie"], ["-no-pie"]),
                  ("exports", ["-fPIE"], ["-pie", "-rdynamic"]), ("shared", ["-fPIC"], ["-shared"]),
+                 ("static", ["-fno-pie"], ["-static"]), ("static-lld", ["-fno-pie", "-ffunction-sections"], ["-static"]),
+                 ("static-pie", ["-fPIE"], ["-static-pie"]),
                  ("lld", ["-fPIE", "-ffunction-sections"], ["-pie", "-Wl,--gc-sections"])]
              for tag, more in [("", []), ("-ibt", protect)]]
     with tempfile.TemporaryDirectory(prefix="link-moved-") as root, ThreadPoolExecutor(4) as pool:

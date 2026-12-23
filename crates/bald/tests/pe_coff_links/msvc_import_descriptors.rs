@@ -102,6 +102,38 @@ fn debug_symtab_names_the_slot_of_a_thunk_only_import() {
     assert_eq!(bald, reference, "symbol table names");
 }
 
+/// A patch keeps the slot of an import that objects only call by its plain name.
+#[test]
+fn patched_symtab_names_the_slot_of_a_thunk_only_import() {
+    let Some(t) = have(&["llvm-dlltool", "llvm-nm"]).then(P::new) else { return };
+    let target = "x86_64-pc-windows-msvc";
+    let kernel32 = implib(&t, "kernel32.dll", &["ExitProcess"]);
+    let main = "void __stdcall ExitProcess(unsigned); int value(int);\n\
+        void start(void) { ExitProcess(value(1)); }\n";
+    let main = cc_for(&t, target, "main.c", main, &[]);
+    let image = t.path("patched.exe");
+    // The edit adds a function, which needs a new place.
+    let grown = "__declspec(noinline) int more(int a) { return a * 77 ^ 5; }\n\
+        int value(int a) { int r = 0; for (int i = 0; i < a; i++) r += more(r * 3 + i); return r; }\n";
+    for (step, source) in ["int value(int a) { return a; }\n", grown].iter().enumerate() {
+        let value = cc_for(&t, target, "value.c", source, &[]);
+        let mut command = t.as_lld_link();
+        command.args([
+            "/entry:start",
+            "/subsystem:console",
+            "/nodefaultlib",
+            "/debug:symtab",
+            "/incremental",
+            "--stats",
+        ]);
+        command.path_arg("/out", &image).args([&main, &value, &kernel32]).env("BALD_CACHE", t.path("cache"));
+        let output = command.output().unwrap();
+        let log = String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success() && log.contains("patch-link:") == (step > 0), "step {step}: {log}");
+        assert!(symtab_names(&image).iter().any(|name| name == "__imp_ExitProcess"), "step {step}");
+    }
+}
+
 /// lld-link's /DEBUG:SYMTAB writes every live defined symbol of each object
 /// except section definitions and IMAGE_SYM_CLASS_LABEL symbols, whatever its
 /// name.

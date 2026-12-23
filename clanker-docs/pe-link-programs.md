@@ -1,7 +1,7 @@
 # Windows programs for testing linkers
 
 [This test](../verification/pe_link_programs.py) builds
-[small C and C++ programs](../verification/pe_link_programs/) for Windows.
+[small C, C++ and Rust programs](../verification/pe_link_programs/) for Windows.
 It links them with LLD, GNU ld and Bald, and compares their output and exit
 status under Wine. It is stream 19 of the [Lean linker roadmap](lean-linker-roadmap.md),
 and gives the [PE/COFF streams](lean-linker-roadmap.md#pecoff-streams-14-to-19)
@@ -22,7 +22,8 @@ it must accept each file.
 cases it cannot link yet, by the stream that adds them. `--lean PATH` runs them too.
 
 It takes about two minutes after the build, and CI runs it in the `formats`
-job. It needs Clang, the LLVM tools, MinGW-w64 with both thread models, and Wine
+job. It needs Clang, the LLVM tools, MinGW-w64 with both thread models, the Rust targets
+`x86_64-pc-windows-gnu` and `x86_64-pc-windows-msvc`, and Wine
 with its 32-bit side. A missing tool is an error.
 
 ## ARM64
@@ -45,6 +46,8 @@ The driver prints its link command with `-###`, and every linker gets those
 exact words. For a command from `clang -fuse-ld=lld`, Bald and the Lean linker
 run as `ld.lld` or `lld-link`. For one from `gcc` they run as `ld`, since that is
 the program `gcc` would call. LLD is the pinned toolchain's.
+`rustc` calls the test itself as its linker, which records the arguments and
+keeps the temporary files they name.
 
 Bald links each program twice, with its plain and its incremental layout.
 
@@ -69,6 +72,8 @@ every `.exe` and `.dll` below `DIR`.
 | `cxx-msvc*` | C++ exceptions and `__try` in Microsoft's ABI, also with `.pdata` and `.rdata` merged either way |
 | `resources*` | Numbered and named resources and strings |
 | `cxx*` | Streams, containers, destructor order, exceptions within a program and across a DLL, `std::thread` and `std::async`. On i386 the unwinder finds call frames by its own symbols and not through the headers |
+| `microsoft*` | Microsoft's runtime: constructors and destructors, exceptions, `dynamic_cast`, static and thread-local variables with initializers |
+| `rust-gnu*`, `rust-msvc*` | Much of `std`: threads, thread-locals with destructors, a caught panic, arguments, files, and names in a backtrace |
 
 Each case also lists lines its output must contain, so that linkers which
 agree on a wrong answer still fail.
@@ -88,4 +93,8 @@ agree on a wrong answer still fail.
 - MinGW GCC turns an undefined weak symbol into an ordinary undefined one, so
   only Clang's `archives` case has one.
 - Wine 9 gives `_exception_code()` as 0 inside an `__except` block, so programs save it in the filter.
-- Rust programs are not included yet. Stream 37 adds them.
+- Microsoft's libraries may not be passed on, so
+  [pe_msvc_libraries.py](../verification/pe_msvc_libraries.py) makes others with their names. The import
+  libraries offer what Wine's DLLs export, and `pe_link_real` replaces the static part. Programs that
+  need Microsoft's headers or its C++ library are therefore missing.
+- The Rust and Microsoft programs are only for x64.

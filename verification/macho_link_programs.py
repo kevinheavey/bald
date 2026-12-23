@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build Apple programs through `clang` and `rustc`, then compare what they do.
+"""Build Apple programs through `clang`, `rustc` and `swiftc`, then compare what they do.
 
 Each program is built with the drivers' own link commands, once per linker,
 for arm64 and x86-64. Every linker must give the expected output.
@@ -37,7 +37,7 @@ RUN, LINK, NOTHING = "run", "link", "nothing"
 
 @dataclass
 class Program:
-    """`steps` are command lines. `cc`, `cxx`, `ar` and `rustc` stand for the
+    """`steps` are command lines. `cc`, `cxx`, `ar`, `rustc` and `swiftc` stand for the
     real tool with the options that choose the target and the linker, and
     `{rust}` for the directory of Rust's libraries. A step starting with `!`
     must fail in the linker."""
@@ -86,6 +86,28 @@ drop d1
 drop d2
 Some("bottom") true
 """
+SWIFT = """Square 9.0
+no shape
+Circle 3.0
+no shape
+["side=2.0"]
+circle of 4.0 4.0
+free 2.0
+free 4.0
+14
+["cc", "bb", "aa"] c
+checked 3
+3
+checked 30
+caught tooLarge(30), true
+fill names
+2 6
+{"name":"x","sizes":[1,2]} [1, 2]
+385 55
+rings 0 5
+true 42 HEY!
+"""
+GREETED = "HELLO world 1\nhello you 1\nHELLO again 2 true\n2\n[2, 3, 4] 81\n"
 FRAMES = """~bottom
 ~shared
 ~bottom
@@ -186,6 +208,11 @@ def programs():
     yield Program("c-tls-dylib", "c_tls", [library.format("libtls") + " variables.c",
                                            "cc main.c libtls.dylib -Wl,-rpath,@executable_path -o out"],
                   tls, libraries=["libtls.dylib"])
+    for name, options, minimum in [("", "", "13.0"), ("-dead-strip", "-O2 -Wl,-dead_strip", "13.0"), ("-old", "", "11.0")]:
+        yield Program(f"c-tls-weak{name}", "c_tls_weak", [
+            library.format("libtls") + f" library.c {options}", "cc -c kept.c", "ar libkept.a kept.o",
+            f"cc main.c other.c libtls.dylib -L. -lkept -Wl,-rpath,@executable_path {options} -o out"],
+            "6 1 6\n22 1 200\n2 7 9 0\n41 0\n", libraries=["libtls.dylib"], minimum=minimum)
     for name, option, names in [
         ("listed", "-exported_symbols_list,listed", ["_shown", "_shown_too", "_total"]),
         ("unlisted", "-unexported_symbols_list,unlisted", ["_shown", "_total"]),
@@ -219,6 +246,15 @@ def programs():
         yield Program(f"cxx-library{name}", "cxx_library", [f"cxx {options} main.cc join.cc -o out"], LIBRARY, 9,
                       linux=NOTHING, minimum=minimum)
 
+    sent = "[5 one:two:]\n12\n[5 plain]\n5\n[5 one:two:]\n[5 plain]\n[5 a third]\n12\n"
+    for name, options, minimum in [("", "", "13.0"), ("-small", "-Wl,-objc_stubs_small,-dead_strip", "13.0"),
+                                   ("-old", "", "11.0")]:
+        yield Program(f"c-selectors{name}", "c_selectors", [
+            library.format("libdispatch") + " dispatch.c",
+            f"cc -O1 main.c other.c libdispatch.dylib -Wl,-rpath,@executable_path {options} -o out"], sent,
+            libraries=["libdispatch.dylib"], minimum=minimum)
+    yield Program("c-selectors-static", "c_selectors", ["cc -O1 main.c other.c dispatch.c -o out"], sent)
+
     for name, options in [("", ""), ("-dead-strip", "-Wl,-dead_strip")]:
         yield Program(f"objc-runtime{name}", "objc_runtime", [
             "cc -c animal.m extra.m", "ar libanimal.a animal.o extra.o",
@@ -248,6 +284,21 @@ def programs():
         "rustc -Cprefer-dynamic -L. --extern=dep=libdep.dylib app.rs -o out "
         "-Clink-arg=-Wl,-rpath,@executable_path -Clink-arg=-Wl,-rpath,{rust}"],
         "woof 7 2\nSome(\"from dependency\")\n", linux=LINK)
+
+    # Before macOS 12, the parts of the runtime that newer systems have are linked in.
+    for name, options, minimum in [("", "", "13.0"), ("-optimized", "-O -Xlinker -dead_strip", "13.0"),
+                                   ("-debug", "-g", "13.0"), ("-old", "", "11.0")]:
+        yield Program(f"swift{name}", "swift", [f"swiftc {options} main.swift shapes.swift -o out"], SWIFT,
+                      linux=NOTHING, minimum=minimum)
+    module = "swiftc -parse-as-library -emit-module -module-name Greeter"
+    yield Program("swift-dylib", "swift", [
+        f"{module} -emit-library -enable-library-evolution greeter.swift -o libGreeter.dylib "
+        "-Xlinker -install_name -Xlinker @rpath/libGreeter.dylib",
+        "swiftc client.swift -I. -L. -lGreeter -Xlinker -rpath -Xlinker @executable_path -o out"],
+        GREETED, linux=NOTHING)
+    yield Program("swift-archive", "swift", [
+        f"{module} -c greeter.swift -o greeter.o", "ar libGreeter.a greeter.o",
+        "swiftc client.swift -I. -L. -lGreeter -o out"], GREETED, linux=NOTHING)
 
 
 class Failure(Exception):
@@ -366,6 +417,10 @@ class Setup:
             driver = linker.options() + ([] if MAC else target)
             return ["rustc", "--edition=2024", f"--target={ARCHES[arch]}", f"-Clinker={self.clang}",
                     *(f"-Clink-arg={a}" for a in driver), *args]
+        if tool == "swiftc":
+            driver = [a for option in linker.options() for a in ("-Xclang-linker", option)]
+            return ["xcrun", "--sdk", "macosx", "swiftc", "-swift-version", "5", "-target",
+                    f"{arch}-apple-macosx{program.minimum}", *([] if "-c" in args else driver), *args]
         driver = {"cc": self.clang, "cxx": f"{self.clang}++"}[tool]
         return [driver, *target, *(["-std=c++17"] if tool == "cxx" else []),
                 *([] if "-c" in args else linker.options()), *args]

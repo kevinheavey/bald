@@ -1,5 +1,4 @@
 pub mod dependencies;
-pub mod symbol_trace;
 
 use anyhow::{Context, Result};
 use bald_input_origin::{Origin, Source};

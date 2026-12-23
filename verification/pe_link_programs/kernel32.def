@@ -7,3 +7,4 @@ EXPORTS
     GetStdHandle
     RaiseException
     WriteFile
+    VirtualProtect

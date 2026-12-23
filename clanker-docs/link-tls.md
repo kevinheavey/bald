@@ -173,21 +173,14 @@ to every initialized and zero-filled byte. The [packing proofs](../verification/
 trace each byte and symbol back to its file and input section, including
 the padding before an aligned contribution.
 
-To compare a storage-only DSO directly, use `--compare-tls` with the
-same inputs. [The reader](../verification/LinkReferenceDynamicRuntimeLeaf.lean)
-allows a different segment address, file offset and symbol order.
-It checks the complete template and each exported name, size and
-module-relative offset using the dynamic index, including when the
-file has no section headers. [The proof](../verification/LinkReferenceDynamicRuntimeLeafProofs.lean)
-allows the two loaders to choose different IDs and TP distances.
-It gives the initial byte and isolation from writes in other blocks
-for every byte of every published object.
+[`LinkReferenceCompare`](system-link.md#comparing-other-linkers) checks such a DSO
+from another linker, with or without section headers.
 
 ```sh
-(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain LinkReferenceDynamicProofs)
+(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain LinkReferenceCompare LinkReferenceDynamicProofs)
 echo '__thread int x = 42;' | gcc -O2 -fPIC -x c -c -o vars.o -
 ld.bfd -shared -soname vars.so -o other.so vars.o
-"$LEAN_PATH/LinkReferenceDynamicMain" --compare-tls other.so -shared -soname vars.so vars.o
+"$LEAN_PATH/LinkReferenceCompare" other.so -shared -soname vars.so vars.o
 python3 verification/link_dynamic_tls.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
 ```
 
@@ -286,19 +279,18 @@ ID. Four persistent threads verify fresh initialization and cached writes.
 
 ## Comparing dynamic TLS
 
-Use `--compare-tls FILE` with the same inputs as the fresh link.
-This checks an independently linked caller against the Lean result.
-For example, using `read.o` and `vars.so` from the previous example,
-pass the system loader to the other linker so the resolver has the
-same version requirement.
+Give [`LinkReferenceCompare`](system-link.md#comparing-other-linkers) the file from
+another linker and that linker's arguments. For example, use `read.o` and `vars.so` from
+the previous example. The loader's library defines the version of `__tls_get_addr`.
 
 ```sh
 target/debug/bald-elf -o other.so -z now -shared -soname read.so read.o vars.so /lib64/ld-linux-x86-64.so.2
-"$ref" --compare-tls other.so -z now -shared -soname read.so read.o vars.so
+"$LEAN_PATH/LinkReferenceCompare" other.so -z now -shared -soname read.so read.o vars.so /lib64/ld-linux-x86-64.so.2
 python3 verification/link_dynamic_tls_compare.py "$ref" --bald target/debug/bald-elf
 ```
 
-The [decoder](../verification/LinkReferenceDynamicTlsCompareCode.lean)
+The proofs about [incremental links](link-dynamic-history.md) use an older comparison. Its
+[decoder](../verification/LinkReferenceDynamicTlsCompareCode.lean)
 uses each sized exported function to locate its own instructions. It checks
 all bytes outside the input TLS sequences, then follows the actual
 RIP-relative operands to the dynamic requests. Different function orders,
@@ -319,28 +311,18 @@ layout shared by the two runs. It reads the installed words in each
 image and allows different load biases, resolver addresses and call
 histories. It proves isolation and the initial value at the selected
 address. The glibc services themselves and execution of surrounding
-instructions are external. The [replay](../verification/link_dynamic_tls_compare.py)
-runs all three linkers' outputs in three threads, changes provider
-order, and rejects damaged code, wrong symbol bindings, version changes
-and overlapping writes.
+instructions are external.
+
+The [replay](../verification/link_dynamic_tls_compare.py) runs all three linkers'
+outputs in three threads. `LinkReferenceCompare` must reject a changed provider
+order, damaged code, wrong symbol bindings, version changes and overlapping writes.
 
 ### Comparing shared libraries with code and TLS
 
-For C callers and [C++ and Rust libraries](link-unwind.md#exceptions-in-shared-libraries),
-`--compare-tls` checks the template, public TLS symbols and all physical
-TLS requests. `--compare-unwind` includes these checks and checks the
-indexed frames. Use `--eh-frame-hdr` in the independent link for the
-latter. Supply the same SONAME and binding options. To use different
-direct libraries, list their paths in dependency order after `--against`.
-You can also [replace the runtime-only libraries](#independent-runtime-dependencies).
-This example reuses `read.o` and links a second copy of `vars.so`.
-
-```sh
-mkdir -p other-libs
-ld.bfd -shared -soname vars.so -o other-libs/vars.so vars.o
-ld.bfd --eh-frame-hdr -o other.so -z now -shared -soname read.so read.o other-libs/vars.so /lib64/ld-linux-x86-64.so.2
-"$ref" --compare-unwind other.so -z now -shared -soname read.so read.o vars.so --against other-libs/vars.so
-```
+The audit of [clients of an incremental library](link-dynamic-history.md) compares each
+library with its fresh link. This is not a command. `LinkReferenceCompare` covers
+C callers and [C++ and Rust libraries](link-unwind.md#exceptions-in-shared-libraries)
+from other linkers.
 
 [The shared reader](../verification/LinkReferenceDynamicRuntimeSharedSites.lean)
 checks named GD, IE and descriptor operands and the versioned resolver.
@@ -546,9 +528,7 @@ routine uses GD or TLSDESC, the checker pairs its access by dynamic
 tag, execution order, function size and instruction position. This
 works for both the arrays and the local calls in `.init` and `.fini`.
 The versioned resolver entry can survive even if all GD calls were
-relaxed away. A PIE
-that calls the library without importing TLS directly can still
-use `--compare-tls` to compare these private records.
+relaxed away.
 
 This additional check does not decode arbitrary
 provider code. For a comparison against the original objects, use
@@ -610,14 +590,13 @@ The [proofs](../verification/LinkReferenceDynamicRuntimeRoutineProofs.lean)
 pair each provider and callback and account for each byte in the
 indexed comparison. For each private slot, `loadedPair` follows the
 matching targets through the two relocation batches to the installed
-words at their own load biases. To compare the implementation of a
-named function, run `--compare-unwind` on the library with its own inputs.
+words at their own load biases.
 
 [The callback replay](../verification/link_dynamic_tls_callbacks.py)
 exchanges the order of two direct libraries and checks both outcomes.
 It also imports versioned callbacks through `--runtime`. Moving
-relocation records while preserving their destinations still passes.
-Exchanging the destinations changes the order of the callbacks and
+relocation records while preserving their destinations still passes
+`LinkReferenceCompare`. Exchanging the destinations changes the order of the callbacks and
 fails the comparison. The same executable returns 42 with two private
 constructors and 1 without them. The replay rejects the missing pair,
 a reversal in either RELA or packed RELR and a load redirected to a
@@ -713,23 +692,8 @@ must agree on the address and updated value of its last element.
 ### Independent runtime dependencies
 
 [The comparison](../verification/LinkReferenceDynamicRuntimeBindings.lean)
-rebuilds the dependency graph for each image. The glibc PIE modes
-`--compare-startup`, `--compare-tls` and `--compare-unwind` accept an
-independent set of direct libraries after `--against`. With that option
-the startup comparison also checks the library graph, symbol bindings
-and ordered callbacks. Without it the startup comparison checks the
-entry and callbacks of the executable itself. List the direct
-providers first, in dependency order.
-To replace the runtime-only files as well, append one alternative for
-every file after `--runtime`. These may appear in any order. Omitting
-this last group reuses the original runtime-only files.
-
-```sh
-"$ref" --compare-unwind other/app -rpath '$ORIGIN' -pie \
-  --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc \
-  relay-main.o state.so relay.so --runtime left.so right.so \
-  --against other/state.so other/relay.so other/right.so other/left.so
-```
+rebuilds the dependency graph for each image. The candidate can have its own
+direct libraries, in dependency order, and its own runtime-only libraries.
 
 [The provider replay](../verification/link_dynamic_provider_calls.py)
 keeps the executable identical and changes the order of two calls in
@@ -890,7 +854,7 @@ and initializes TLS for the main thread and for pthreads.
 
 ```sh
 export LEAN_PATH=$(mktemp -d)
-(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain LinkReferenceDynamicLibcTlsProofs)
+(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain LinkReferenceCompare LinkReferenceDynamicLibcTlsProofs)
 ref="$LEAN_PATH/LinkReferenceDynamicMain"
 echo 'static __thread volatile int x=40; int main(int argc, char **argv) { return x+argc; }' |
     gcc -O2 -fPIE -x c -c -o main.o -
@@ -898,7 +862,6 @@ echo 'static __thread volatile int x=40; int main(int argc, char **argv) { retur
 "$ref" --check app -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc main.o
 ./app argument || test "$?" = 42
 gcc -pie -o other main.o
-"$ref" --compare-startup other -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc main.o
 python3 verification/link_libc.py "$ref" --bald target/debug/bald-elf
 ```
 
@@ -910,17 +873,15 @@ passes argc, argv, the stack end and null init/fini, computes the
 address of main and calls `__libc_start_main@GLIBC_2.34` through
 the PLT. A return from main goes through libc's normal exit path.
 
-For an independent link, `--compare-startup` checks the interpreter
-path, the x86-64 entry sequence, the choice of `main` and the versioned
-glibc request. The [reader](../verification/LinkReferenceDynamicRuntimeEntry.lean)
-follows either a GOT call or the jump at the start of a PLT stub.
-A sized definition in the regular or dynamic symbol table identifies
-`main`. The [proofs](../verification/LinkReferenceDynamicRuntimeEntryProofs.lean)
+[`LinkReferenceCompare`](system-link.md#comparing-other-linkers) follows the entry
+point of another linker's file through the startup objects to `main`.
+
+The older audit of a stub without startup objects reads
+[the entry sequence](../verification/LinkReferenceDynamicRuntimeEntry.lean).
+It follows either a GOT call or the jump at the start of a PLT stub.
+The [proofs](../verification/LinkReferenceDynamicRuntimeEntryProofs.lean)
 give the relocated addresses of `main` and the binding slot for any
 load bias and any history with the recorded destinations and widths.
-The loader supplies the actual glibc address. This comparison covers
-process entry through the glibc call. Code inside `main` is outside
-the startup observation.
 
 ### Split startup calls
 
@@ -952,8 +913,7 @@ RELR and malformed calls. Arbitrary startup instructions and explicit
 ### Comparing startup callbacks
 
 The [callback comparison](../verification/LinkReferenceDynamicRuntimeCallbacks.lean)
-runs as part of `--compare-startup`, `--compare-tls` and `--compare-unwind`
-for a glibc PIE and the runtime comparisons for shared libraries.
+is part of the older audit of a glibc PIE or shared library.
 It reads DT_PREINIT_ARRAY, DT_INIT_ARRAY and DT_FINI_ARRAY with their
 sizes, requires disjoint tables and follows their actual relocation
 records. Each application entry must select the original local function,
@@ -1128,7 +1088,7 @@ handle itself. The result covers RELA and RELR at any load bias.
 python3 verification/link_libc_lifetime.py "$ref" --bald target/debug/bald-elf --clang clang
 ```
 
-For `--compare-unwind` the [registration check](../verification/LinkReferenceDynamicRuntimeRegistration.lean)
+In the older audit the [registration check](../verification/LinkReferenceDynamicRuntimeRegistration.lean)
 also handles a zero-sized private symbol from the system startup files.
 After stripping, a unique self-relative relocation can identify the
 word. [The loaded address proof](../verification/LinkReferenceDynamicRuntimeRegistrationProofs.lean)
@@ -1257,14 +1217,17 @@ references, including GOTPCREL and GOTPCRELX calls.
 
 ### Comparing TLS in independently linked PIEs
 
-Run `--compare-tls` with the original `--glibc` inputs and the second
-executable. For example, with the [startup example](#glibc-startup),
+Compare another linker's program with
+[`LinkReferenceCompare`](system-link.md#comparing-other-linkers) and the command that
+made it. The [replay](../verification/link_libc_tls_compare.py) does this with and
+without section headers, and changes the template, instruction bytes, symbol extent and
+loader requests one at a time.
 
 ```sh
-"$ref" --compare-tls other -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc main.o
 python3 verification/link_libc_tls_compare.py "$ref" --bald target/debug/bald-elf
 ```
 
+The older audit is still used for [clients of an incremental library](link-dynamic-history.md).
 [The comparison](../verification/LinkReferenceDynamicRuntimeLoad.lean)
 starts with the entry checks. It compares the file-backed prefix,
 zero-fill extent and alignment of PT_TLS. It locates each sized caller
@@ -1287,24 +1250,6 @@ across all the module-base instructions and offset fields.
 give equal TP-relative offsets in whichever placements the two readers
 accept. They cover compatible schedules with the physical widths and
 the executable TPOFF64 rule, including changes to unrelated PLT slots.
-The [replay](../verification/link_libc_tls_compare.py) runs all three
-executables with and without section headers, and changes the template,
-instruction bytes, symbol extent, and loader requests one at a time.
-
-For imports, give the original direct libraries in input order.
-By default the candidate uses the same providers. Append `--against`
-and the candidate's direct libraries in dependency order to compare
-two separately linked sets. This example uses the next section's
-objects and a second link of `state.so`.
-
-```sh
-mkdir -p other-libs
-ld.bfd -shared -soname state.so -o other-libs/state.so shared.o
-gcc -pie -fuse-ld=bfd -Wl,-rpath,'$ORIGIN/other-libs' -o other read-main.o other-libs/state.so
-"$ref" --compare-tls other -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 \
-  --glibc read-main.o state.so --against other-libs/state.so
-python3 verification/link_libc_tls_providers.py "$ref" --bald target/debug/bald-elf
-```
 
 [Provider lookup](../verification/LinkReferenceDynamicRuntimeProviders.lean)
 compares the winning SONAME, object offset and size, module alignment,
@@ -1365,7 +1310,7 @@ add `--rust-std LIBSTD` and make that shared library available at run time.
 Place the TLS providers after the regular objects. They must be direct
 dependencies. The language runtimes keep their usual ABI requirements.
 
-In these callers `--compare-tls` recognizes both a load of a versioned
+In these callers the older audit recognizes both a load of a versioned
 C++ type address from the GOT and a direct LEA of a COPY destination.
 The [operand check](../verification/LinkReferenceDynamicRuntimeAbi.lean)
 requires the same register, the ABI type and its full copy width.

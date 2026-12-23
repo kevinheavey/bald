@@ -9,6 +9,7 @@ repository.workspace = true
 description.workspace = true
 
 [dependencies]
+bald-elf-symbol-trace.workspace = true
 bald-link-lto-fat.workspace = true
 bald-par.workspace = true
 bald-lto-abi.workspace = true

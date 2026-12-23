@@ -72,7 +72,7 @@ def rebuild (c : Contribution) (rs : Array Record) (keep : Record → Bool) : Co
     relocs := relocs ++ r.relocs.map fun x => {x with offset := x.offset-r.start+start}
   return {c with data, relocs, size := data.size, align := 1}
 
-private partial def leb (b : ByteArray) (p : Nat) : Nat × Nat :=
+partial def leb (b : ByteArray) (p : Nat) : Nat × Nat :=
   let x := bytes b p
   if x < 128 || p ≥ b.size then (x,p+1) else
     let (v,q) := leb b (p+1)

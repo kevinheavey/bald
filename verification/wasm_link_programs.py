@@ -5,7 +5,7 @@ Clang and rustc call each linker themselves, as `wasm-ld`. Every linker's
 program must print the recorded output, and import and export the same names
 as LLD's. The sources are in `wasm_link_programs/`.
 
-The Lean linker links every case but those in `LATER`. It is the
+The Lean linker links every case. It is the
 `WasmLinkMain` that scripts/check-lean-formats.py compiles. Set `LEAN_PATH` to
 its directory to use it otherwise.
 
@@ -34,8 +34,6 @@ from reference_lld import reference_lld_dir  # noqa: E402
 CORPUS = Path(__file__).resolve().parent / "wasm_link_programs"
 CLANG = os.environ.get("CLANG", "clang")
 NODE = os.environ.get("NODE", "node")
-# What the Lean linker rejects: shared memory.
-LATER = re.compile("threads-")
 
 
 @dataclass
@@ -321,8 +319,6 @@ def check(case, linkers, root, paths, modern):
     """Link one case with every linker and compare what the programs do."""
     interfaces = {}
     for linker, path in linkers.items():
-        if linker == "lean" and LATER.match(case.name):
-            continue
         where = root / case.name / linker
         tools = where / "tools"
         tools.mkdir(parents=True)
@@ -414,8 +410,6 @@ def main():
     if failed:
         sys.exit(f"{failed} of {len(work)} cases failed")
     counts = {name: len(work) for name in linkers}
-    if "lean" in counts:
-        counts["lean"] -= sum(bool(LATER.match(c.name)) for c in work)
     print("WebAssembly programs that behaved as recorded: " + ", ".join(f"{n} with {name}" for name, n in counts.items()))
 
 

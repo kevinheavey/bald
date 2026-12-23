@@ -46,7 +46,6 @@ structure Settings where
   initialHeap : Nat := 0
   maxMemory : Option Nat := none
   growableMemory : Bool := true
-  sharedMemory : Bool := false
   stackFirst : Bool := true
   globalBase : Option Nat := none
   tableBase : Nat := 1
@@ -142,7 +141,7 @@ def flag? (s : Settings) : String → Option Settings
   | "export-table" => some {s with exportTable := true}
   | "growable-table" => some {s with growableTable := true}
   | "no-growable-memory" => some {s with growableMemory := false}
-  | "shared-memory" => some {s with sharedMemory := true}
+  | "shared-memory" => some {s with options.shared := true}
   | "stack-first" => some {s with stackFirst := true}
   | "no-stack-first" => some {s with stackFirst := false}
   | "merge-data-segments" => some {s with mergeSegments := true}
@@ -220,6 +219,7 @@ def joined? (s : Settings) (name value : String) : Option (Result Settings) :=
 /-- Options that contradict each other. -/
 def conflicts (s : Settings) : Result Unit := do
   require (!(s.importTable && s.exportTable)) "--import-table and --export-table may not be used together"
+  require (!(s.relocatable && s.options.shared)) "-r and --shared-memory may not be used together"
   require (s.growableMemory || s.maxMemory.isNone) "--max-memory is incompatible with --no-growable-memory"
   if !s.relocatable then
     require (!(s.shared && s.pie)) "-shared and -pie may not be used together"
@@ -292,6 +292,7 @@ def parse (args : List String) : Result Settings := do
   let s ← ({} : Settings).parseFrom args.length args
   s.conflicts
   let s := s.complete
+  require (!(s.options.shared && (s.options.movable || s.options.dynamic))) "--shared-memory is not supported in modules that need a loader"
   return {s with options.memoryNames := s.memoryNames}
 
 end Settings
@@ -344,6 +345,8 @@ def Settings.load [Disk m] (s : Settings) : Named → m Input
     let i ← loadFile path whole
     if let .shared .. := i then if !usesLibraries dynamic then
       Disk.fail s!"attempted static link of dynamic object {path}"
+    if let .shared .. := i then if s.options.shared then
+      Disk.fail s!"--shared-memory is not supported with shared libraries: {path}"
     return i
   | .member path => do
     match ← loadFile path false with
@@ -353,7 +356,9 @@ def Settings.load [Disk m] (s : Settings) : Named → m Input
     for d in s.directories do
       if usesLibraries dynamic then
         let path := s!"{d}/lib{name}.so"
-        if ← Disk.present path then return ← loadFile path whole
+        if ← Disk.present path then
+          if s.options.shared then Disk.fail s!"--shared-memory is not supported with shared libraries: {path}"
+          return ← loadFile path whole
       let path := s!"{d}/lib{name}.a"
       if ← Disk.present path then return ← loadFile path whole
     Disk.fail s!"unable to find library -l{name}"

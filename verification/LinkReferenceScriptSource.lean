@@ -167,15 +167,26 @@ def libraryScript [Disk m] (path : String) : m (Option String) := do
       b.data.contains 0 then return none
   return String.fromUTF8? b
 
+/-- Whether a path lies in the sysroot, by its spelling. -/
+def inside (sysroot path : String) : Bool :=
+  let parts := fun (s : String) => (s.startsWith "/",(s.splitOn "/").filter fun x => x != "" && x != ".")
+  let (root,above) := parts sysroot
+  let (absolute,below) := parts path
+  sysroot != "" && root == absolute && above.isPrefixOf below
+
 /-- The path of a name in a library script. A script in the sysroot
-names files of that system, and relative names can lie next to it. -/
+names files of that system. A relative name can lie next to the script, and is
+looked for there before the working directory and the search directories. -/
 def scriptPath [Disk m] (s : State) (script name : String) (static : Bool) : m String := do
   if name.startsWith "-l" && name.length > 2 then
     return ← library s.dirs (name.drop 2).toString static
   if name.startsWith "=" then return rooted s.sysroot name
-  if name.startsWith "/" then return s.sysroot ++ name
+  if name.startsWith "/" then return if inside s.sysroot script then s.sysroot ++ name else name
+  if let some dir := (System.FilePath.mk script).parent then
+    let near := (dir / name).toString
+    if ← Disk.present near then return near
   if ← Disk.present name then return name
-  locate (((System.FilePath.mk script).parent.getD ".").toString :: s.dirs) name true
+  locate s.dirs name true
 
 /-- Replace a library script by the inputs it names. GROUP keeps its own
 search boundary, also when the script is itself part of a group. -/

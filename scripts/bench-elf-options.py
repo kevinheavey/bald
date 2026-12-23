@@ -11,7 +11,8 @@ takes there, can cost several times the whole link without either showing it:
 Each case is one link with one thing changed, timed for every arm in balanced
 order beside that arm's own plain link. The report gives, for each case:
 
-  - what the change costs over the same arm's plain link;
+  - what the change costs over the same arm's plain link (for a partial link,
+    its plain `-r`);
   - whether a rival that accepts the option is faster;
   - with a second `--bald`, how it compares with the first, and whether both
     wrote the same bytes.
@@ -155,7 +156,8 @@ def cases(options: list[str], partial: list[str]):
 
 def findings(rows: list[dict], balds: list[str], rivals: list[str]) -> list[str]:
     notes = []
-    plain = {row['workload']: row['medians'] for row in rows if row['case'] == '(plain)'}
+    # A partial link's options are measured against a plain partial link.
+    plain = {(row['workload'], row['case']): row['medians'] for row in rows if row['case'] in ('(plain)', '-r')}
     for row in rows:
         label, medians = f"{row['workload']} {row['case']}", row['medians']
         rival = min((medians[arm], arm) for arm in rivals if arm in medians) if any(
@@ -168,8 +170,9 @@ def findings(rows: list[dict], balds: list[str], rivals: list[str]) -> list[str]
             mine = medians[latest]
             if rival and mine > rival[0] * (1 + MARGIN):
                 notes.append(f'LOSS   {label} [{mode}]: {mine:.0f} ms, {rival[1]} {rival[0]:.0f} ms')
-            base = plain.get(row['workload'], {}).get(latest)
-            if base and '--threads=1' not in row['case']:
+            partial = row['case'].startswith('-r ')
+            base = plain.get((row['workload'], '-r' if partial else '(plain)'), {}).get(latest)
+            if base and row['case'] not in ('-r', '--threads=1'):
                 cost = mine - base
                 if cost > base * COSTLY[0] and cost > COSTLY[1]:
                     notes.append(f'COSTLY {label} [{mode}]: {cost:+.0f} ms on a {base:.0f} ms link')
@@ -197,7 +200,7 @@ def main() -> int:
     parser.add_argument('--rival', type=named, action='append', default=[], metavar='NAME=PATH')
     parser.add_argument('--workload', action='append', help=f'default: {" ".join(DEFAULT_WORKLOADS)}')
     parser.add_argument('--mode', choices=MODES, action='append', help='default: both')
-    parser.add_argument('--only', help='regular expression over case names; the plain link always runs')
+    parser.add_argument('--only', help='regular expression over case names; the plain links always run')
     parser.add_argument('--rounds', type=int, default=5)
     parser.add_argument('--settle', type=float, default=0.3, help='seconds before each link')
     parser.add_argument('--busy', type=float, default=1.0, help='CPUs other processes may keep busy')
@@ -223,7 +226,7 @@ def main() -> int:
         cwd = (args.inputs / workload).expanduser().resolve()
         (scratch / 'partial.rsp').write_text('\n'.join(partial_inputs(cwd)))
         for kind, option, name in cases(OPTIONS, PARTIAL):
-            if wanted and name != '(plain)' and not wanted.search(name):
+            if wanted and name not in ('(plain)', '-r') and not wanted.search(name):
                 continue
             inputs = ['@rsp'] if kind == 'link' else ['-r', f'@{scratch}/partial.rsp']
             tail = [part.format(dir=scratch) for part in option.split()]
