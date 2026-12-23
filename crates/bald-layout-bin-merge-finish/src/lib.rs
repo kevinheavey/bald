@@ -137,7 +137,8 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
     for (ni, &os) in osec_of.iter().enumerate() {
         name_of_output[os.index()] = Some(MergeNameId::from_usize_unchecked(ni));
     }
-    let mut shard_base = vec![[0u64; SHARDS]; noutsec];
+    // By name: a partial link has far more sections than merged names.
+    let mut shard_base = vec![[0u64; SHARDS]; names.len()];
     for osec_i in 0..noutsec {
         let Some(name) = name_of_output[osec_i] else {
             continue;
@@ -146,7 +147,7 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
             if shard.sizes[name.index()] > 0 {
                 let osec = &mut outsecs.secs[osec_i];
                 let base = align_up(osec.size, shard.aligns[name.index()].max(1));
-                shard_base[osec_i][sh] = base;
+                shard_base[name.index()][sh] = base;
                 osec.size = base + shard.sizes[name.index()];
             }
         }
@@ -157,6 +158,11 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
             )));
         }
     }
+
+    let shard_base = |outsec: OutputSectionId| match name_of_output[outsec.index()] {
+        Some(name) => shard_base[name.index()],
+        None => [0; SHARDS],
+    };
 
     if let Some((id, size, alignment)) = small_tail {
         bald_layout_section_init::append_tail(&mut outsecs.secs, placements, id, size, alignment);
@@ -173,7 +179,7 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
                 continue;
             }
             let outsec = osec_of[ni];
-            let base = shard_base[outsec.index()][sh] as u32;
+            let base = shard_base(outsec)[sh] as u32;
             streams.push((outsec, writes, base, outsecs.secs[outsec].size));
         }
     }
@@ -188,7 +194,7 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
         if deferred[table] {
             return;
         }
-        let bases = shard_base[sec_out[si.index()].index()].map(|base| base as u32);
+        let bases = shard_base(sec_out[si.index()]).map(|base| base as u32);
         // One giant table (a link's .rodata.str) would otherwise run alone.
         par.iter_mut(&mut **frags).with_min_len(1 << 14).for_each(|f| f.out_off += bases[usize::from(f.shard)]);
     });
@@ -197,7 +203,7 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
         let Some(results) = results.filter(|_| deferred[table]) else {
             return FinishedTable::Eager(frags);
         };
-        let bases = shard_base[sec_out[si.index()].index()].map(|base| base as u32);
+        let bases = shard_base(sec_out[si.index()]).map(|base| base as u32);
         let scan = scanned[si.index()];
         let results = &results[result_start[table]..result_start[table + 1]];
         let first = first_result::<SHARDS, OFFSETS>(scan, results, bases);

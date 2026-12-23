@@ -1,6 +1,7 @@
 //! Canonical output names of SHF_MERGE inputs, shared by the dedup routes.
 use anyhow::Result;
 use rayon::prelude::*;
+use rustc_hash::FxHashMap;
 
 use bald_elf_types::SHF_ALLOC;
 use bald_input_storage::LinkStorage;
@@ -59,6 +60,35 @@ pub fn same_name(a: &[u8], b: &[u8]) -> bool {
     std::ptr::eq(a, b) || a == b
 }
 
+/// Names a search compares one by one before it builds an index. A final
+/// link has a dozen; a partial link keeps the inputs' own names, one for
+/// each function with strings when they were split into sections.
+const LINEAR: usize = 16;
+
+/// Finds a name group by its MBIND identity and content.
+#[derive(Default)]
+struct NameIndex<'link>(FxHashMap<(u32, &'link [u8]), usize>);
+
+impl<'link> NameIndex<'link> {
+    /// The position of a group among `len` (`group` gives each one's
+    /// identity and name), or `len` when the caller must append it.
+    #[inline]
+    fn find(
+        &mut self,
+        len: usize,
+        group: impl Fn(usize) -> (u32, &'link [u8]),
+        (mbind, name): (u32, &'link [u8]),
+    ) -> usize {
+        if let Some(found) = (0..len.min(LINEAR)).find(|&i| {
+            let known = group(i);
+            known.0 == mbind && same_name(known.1, name)
+        }) {
+            return found;
+        }
+        if len < LINEAR { len } else { *self.0.entry((mbind, name)).or_insert(len) }
+    }
+}
+
 /// Every merge input's canonical output name, alignment and bytes, and per
 /// name its first-seen metadata, alignment, representative fragment count
 /// and whether any contributor is allocated. `frags_of(si)` counts the
@@ -100,6 +130,7 @@ pub fn merge_names<'link>(
         .enumerate()
         .map(|(chunk, ((aligns, data), locals))| {
             let mut stats: Vec<NameStats<'link>> = Vec::new();
+            let mut index_of = NameIndex::default();
             for k in 0..aligns.len() {
                 let si = chunk * NAME_CHUNK + k;
                 let section = merge_inputs[si];
@@ -138,20 +169,17 @@ pub fn merge_names<'link>(
                     }
                 };
                 let align = obj.section_geometry(index).1;
-                let local = match stats.iter().position(|n| n.meta.mbind == identity && same_name(n.name, oname)) {
-                    Some(i) => i,
-                    None => {
-                        stats.push(NameStats {
-                            name: oname,
-                            meta: MergeMetadata { flags: shdr.sh_flags, kind: shdr.sh_type, mbind: identity },
-                            align: 1,
-                            frags: 0,
-                            bytes: 0,
-                            alloc: false,
-                        });
-                        stats.len() - 1
-                    }
-                };
+                let local = index_of.find(stats.len(), |i| (stats[i].meta.mbind, stats[i].name), (identity, oname));
+                if local == stats.len() {
+                    stats.push(NameStats {
+                        name: oname,
+                        meta: MergeMetadata { flags: shdr.sh_flags, kind: shdr.sh_type, mbind: identity },
+                        align: 1,
+                        frags: 0,
+                        bytes: 0,
+                        alloc: false,
+                    });
+                }
                 let name = &mut stats[local];
                 name.meta.flags |= shdr.sh_flags;
                 name.align = name.align.max(align);
@@ -173,27 +201,22 @@ pub fn merge_names<'link>(
     let mut representative_frags_by_name: Vec<usize> = Vec::new();
     let mut name_alloc: Vec<bool> = Vec::new();
     let mut representative_bytes = 0u64;
+    let mut index_of = NameIndex::default();
     let remap: Vec<Vec<MergeNameId>> = chunk_names
         .iter()
         .map(|stats| {
             stats
                 .iter()
                 .map(|stat| {
-                    let ni = match names
-                        .iter()
-                        .enumerate()
-                        .position(|(i, n)| name_meta[i].mbind == stat.meta.mbind && same_name(n, stat.name))
-                    {
-                        Some(i) => i,
-                        None => {
-                            names.push(stat.name);
-                            name_meta.push(stat.meta);
-                            name_align.push(1);
-                            representative_frags_by_name.push(0);
-                            name_alloc.push(false);
-                            names.len() - 1
-                        }
-                    };
+                    let ni =
+                        index_of.find(names.len(), |i| (name_meta[i].mbind, names[i]), (stat.meta.mbind, stat.name));
+                    if ni == names.len() {
+                        names.push(stat.name);
+                        name_meta.push(stat.meta);
+                        name_align.push(1);
+                        representative_frags_by_name.push(0);
+                        name_alloc.push(false);
+                    }
                     name_align[ni] = name_align[ni].max(stat.align);
                     name_meta[ni].flags |= stat.meta.flags;
                     representative_frags_by_name[ni] += stat.frags;
