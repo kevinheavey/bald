@@ -316,6 +316,23 @@ fn riscv_gp_holds_back_where_its_anchor_can_change() {
     }
 }
 
+/// An empty `.sbss` is not in the image, but the image ends at its alignment:
+/// 2 KiB before that end takes over from 2 KiB past `.data` as gp's place.
+#[test]
+fn riscv_gp_counts_the_alignment_of_an_empty_section() {
+    let dir = &scratch_dir();
+    for calls in 0..64 {
+        let source = format!(
+            ".attribute arch, \"rv64i2p1\"\n.globl _start\n_start: lla a0, first\n\
+             .rept {calls}\n call f\n.endr\n ret\nf: ret\n.space 200\n.data\n.p2align 2\nfirst: .space 2032\n.bss\n\
+             .section .sbss,\"aw\",@nobits\n.p2align 7\nempty:\n\
+             .section .tm_clone_table,\"aw\"\n.p2align 2\n.space 2040\n"
+        );
+        let object = assemble(dir, "riscv64", "+relax", &format!("empty{calls}"), &source);
+        linked(dir, "ld", &[object.to_str().unwrap(), "-o", "empty"]);
+    }
+}
+
 /// `. = ALIGN(64)` between the small data's parts pads by where the section
 /// starts, which moves as code shrinks: `last` can end up out of gp's reach.
 #[test]
