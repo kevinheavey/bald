@@ -93,7 +93,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | **Bald's own code** | | |
 | [48 to 56](#streams-48-to-56-prove-balds-rust) | Prove Bald's PE, Wasm and Mach-O code against the reference | Now. 48, 50, 52 to 54 and 56 are finished |
 | [57 to 65](#streams-57-to-65-hunt-for-bugs-in-bald) | Find Bald bugs with the finished checkers | Now, all at once. 57, 58, 60, 61, 64 and 65 are finished |
-| [66 to 74](#streams-66-to-74-replace-the-rust-validators) | Replace the Rust validators with Lean checkers | Now, all at once except 74. 66, 67 and 71 are finished |
+| [66 to 74](#streams-66-to-74-replace-the-rust-validators) | Replace the Rust validators with Lean checkers | Now, all at once except 74. 66, 67, 69 and 71 are finished |
 | **Shared work** | | |
 | [96 to 106](#streams-96-to-106-move-kani-proofs-to-lean) | Replace the remaining Kani proofs | Now, all at once |
 | [107](#stream-107-merging-and-ci) | Merge the proof streams and keep CI passing | Now |
@@ -601,13 +601,13 @@ Move the rest to Lean and delete each Rust crate when nothing depends on it.
 [The validator plan](translation-validation-plan.md) and [contract](../crates/bald-validate/README.md)
 say what the Rust side checks today. Add nothing new there: new checks go here.
 
-66 and 67 are finished. All others but 74 can start now, each in its own session.
+66, 67 and 69 are finished. All others but 74 can start now, each in its own session.
 
 | Stream | Goal | Owns | Deletes |
 | --- | --- | --- | --- |
 | [66](#stream-66-webassembly) | WebAssembly | `verification/wasm_link_meaning.py`, `WasmLinkMeaning*` | Finished |
 | [68](#stream-68-real-dynamic-programs) | Real dynamic x86-64 programs | `SystemLinkCompare.lean`, `LinkReferenceCompare.lean` | |
-| [69](#stream-69-static-programs) | Static x86-64 programs | `SystemLinkCompareStatic*` | |
+| [69](#stream-69-static-programs) | Static x86-64 programs | `SystemLinkCompareStatic*` | Finished |
 | [70](#stream-70-relinked-images) | Images that Bald has patched | `SystemLinkCompareMoved*` | |
 | [71](#stream-71-replay-captured-links) | Replay captured links | `LinkReferenceCapture*` | Finished |
 | [72](#stream-72-pe-files-against-their-inputs) | PE files against their inputs | `PeLinkMeaning*` | |
@@ -661,16 +661,10 @@ section that [has to be kept](system-link.md#comparing-other-linkers) is missing
 
 #### Stream 69: Static programs
 
-**Now:** `LinkReferenceCompare` accepts [static files](system-link.md#static-files) of GNU ld, LLD and Bald: C and C++
-programs with glibc, thread-local storage, exceptions and IFUNCs, static PIEs, and a small program with musl.
-
-**Next**
-- Let [`judge`](../verification/LinkReferenceCapture.lean) replay captures of static programs.
-- Test more musl programs and placement scripts.
-- Move the damaged files of `musl.rs`, `glibc.rs`, `static_cpp.rs`, `exceptions.rs` and
-  `scripts.rs` in `crates/bald-validate/tests`.
-
-**Done when** those programs pass from Bald, GNU ld and LLD, and each damaged file fails.
+**Finished.** `LinkReferenceCompare` accepts [static files](system-link.md#static-files) of GNU ld, LLD and Bald, with
+glibc and musl, C++, exceptions, thread-local storage, IFUNCs and [placement scripts](system-link.md#names-of-a-placement-script),
+and [captures](link-capture.md) of them replay. CI's `dynamic` job rejects the damaged files of `musl.rs`, `glibc.rs`,
+`static_cpp.rs`, `exceptions.rs` and `scripts.rs`.
 
 #### Stream 70: Relinked images
 
