@@ -1,3 +1,5 @@
+pub mod reserve;
+
 use anyhow::Result;
 use bald_elf_types::{PT_GNU_EH_FRAME, PT_INTERP, PT_LOAD, PT_TLS, SHF_ALLOC, SHF_TLS};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
