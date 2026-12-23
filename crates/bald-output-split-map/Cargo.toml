@@ -1,0 +1,37 @@
+[package]
+name = "bald-output-split-map"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-args-elf.workspace = true
+anyhow.workspace = true
+bald-elf-types.workspace = true
+bald-error.workspace = true
+bald-execution.workspace = true
+bald-large-folio-output.workspace = true
+bald-layout-merge-types.workspace = true
+bald-memory-advice.workspace = true
+bald-output-debug-split-contents.workspace = true
+bald-output-io.workspace = true
+bald-output-prepopulate.workspace = true
+bald-par.workspace = true
+bald-special-output.workspace = true
+libc.workspace = true
+memmap2.workspace = true
+rayon.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nix = { workspace = true, features = ["fs"] }
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

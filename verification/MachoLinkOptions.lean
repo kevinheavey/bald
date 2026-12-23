@@ -1,3 +1,4 @@
+import MachoLinkImageBytes
 import MachoLinkReadTbd
 
 /-! The command line. An option that cannot change what the output means is
@@ -62,6 +63,8 @@ structure Options where
   padding : Nat := 32
   longNames : Bool := false
   chains : Option Bool := none
+  /-- An ad-hoc signature. -/
+  signed : Option Bool := none
   stack : Nat := 0
   strippable : Bool := false
   /-- -export_dynamic: keep all that a program exports. -/
@@ -92,10 +95,10 @@ def loadings : List (String × Loading) :=
   [("",.regular),("needed",.regular),("weak",.weak),("reexport",.reexport),("upward",.upward)]
 
 /-- Options without an argument that make no difference to what the output
-does. `-dynamic` and the ad-hoc signature are the default. The others are for messages,
+does. `-dynamic` is the default. The others are for messages,
 for speed, or for smaller outputs. -/
 def quiet : List String := [
-  "-demangle","-dynamic","-w","-no_deduplicate","-deduplicate","-search_paths_first","-adhoc_codesign","-no_eh_labels",
+  "-demangle","-dynamic","-w","-no_deduplicate","-deduplicate","-search_paths_first","-no_eh_labels",
   "-function_starts","-data_in_code_info","-no_weak_imports_warning","-no_warn_duplicate_libraries",
   "-noall_load","-no_implicit_dylibs","-ignore_auto_link_option_errors"]
 
@@ -181,6 +184,8 @@ def step (o : Options) (arg : String) (rest : List String) : Result (Options × 
   | "-headerpad_max_install_names" => flag { o with longNames := true }
   | "-fixup_chains" => flag { o with chains := some true }
   | "-no_fixup_chains" => flag { o with chains := some false }
+  | "-adhoc_codesign" => flag { o with signed := some true }
+  | "-no_adhoc_codesign" => flag { o with signed := some false }
   | "-stack_size" => value fun x => return { o with stack := ← hexadecimal x }
   | "-mark_dead_strippable_dylib" => flag { o with strippable := true }
   | "-export_dynamic" => flag { o with offering := true }
@@ -198,14 +203,14 @@ def from_ (o : Options) : Nat → List String → Result Options
 /-- Reject options that contradict each other or the kind of the output. -/
 def settle (o : Options) : Result Options := do
   let some arch := o.arch | throw "missing -arch"
-  require (arch == .arm64) s!"linking for {archName arch} is unsupported"
+  require (arch != .arm64e) s!"linking for {archName arch} is unsupported"
   require o.platform.isSome "missing -platform_version"
   require (o.exported.isEmpty && o.exportedFiles.isEmpty || o.unexported.isEmpty && o.unexportedFiles.isEmpty)
     "names can be exported or unexported, not both"
   require (o.loader.isNone || o.kind == .bundle) "-bundle_loader needs -bundle"
   require (o.kind == .library || o.install.isNone && !o.strippable) "the output is not a dylib"
   require (o.kind == .program || o.stack == 0) "-stack_size needs a program"
-  require (o.stack%0x4000 == 0) "the stack size is not a multiple of the page size"
+  require (o.stack%arch.page == 0) "the stack size is not a multiple of the page size"
   return o
 
 def parse (args : List String) : Result Options := do settle (← ({} : Options).from_ args.length args)
@@ -255,10 +260,10 @@ def patterns (text : String) : List String :=
     if line.isEmpty then none else some (named line)
 
 /-- Whether chained fixups are the default. Older systems cannot read them. -/
-def chained (p : Platform) : Bool :=
+def chained (arch : Arch) (p : Platform) : Bool :=
   let major := p.minimum/2^16
   match p.id with
-  | 1 => major ≥ 12
+  | 1 => major ≥ if arch == .x64 then 13 else 12
   | 2 => p.minimum ≥ 0xd0400
   | 3 => major ≥ 14
   | 4 => major ≥ 7

@@ -27,6 +27,8 @@ structure Comdat where
   /-- The symbol whose name identifies the group. Associative sections
   have none, nor do the `.xdata$` and `.pdata$` sections that GCC writes. -/
   leader : Option Nat
+  /-- The size before the assembler rounded it up, as GNU as does. -/
+  length : Nat
   checksum : Nat
   deriving Repr, Inhabited
 

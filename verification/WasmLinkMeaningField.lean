@@ -94,6 +94,7 @@ def field? : Nat → Option (Format × Role)
   | 24 => some (⟨.sleb, 64⟩, .slotFromBase)
   | 25 => some (⟨.sleb, 64⟩, .fromThread)
   | 26 => some (⟨.fixed, 32⟩, .func)
+  | 27 => some (⟨.fixed, 64⟩, .fromHere)
   | _ => none
 
 /-- `Same code at input fixups output values`: from position `at`, `output` is

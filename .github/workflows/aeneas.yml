@@ -103,8 +103,6 @@ jobs:
           check-script: scripts/check-relr-aeneas.sh
       - name: Verify ELF histories, relocation fields and symbol lookup in both overflow modes
         run: scripts/check-validators-aeneas.sh "$RUNNER_TEMP/aeneas"
-      - name: Verify the cataloged small crates in both overflow modes
-        run: scripts/check-crates-aeneas.py "$RUNNER_TEMP/aeneas"
       - name: Verify RELR and mixed RELA in both overflow modes
         run: scripts/check-relr-aeneas.sh "$RUNNER_TEMP/aeneas"
 
@@ -138,13 +136,20 @@ jobs:
       - name: Verify WebAssembly offsets, memory claims and patch recovery in both overflow modes
         run: scripts/check-wasm-reuse-aeneas.sh "$RUNNER_TEMP/aeneas"
 
-  # One job for each scripts/crates-aeneas-FORMAT.toml. The relr job checks
-  # scripts/crates-aeneas.toml.
+  # The catalogs: scripts/crates-aeneas.toml, as `shared`, and one for each
+  # scripts/crates-aeneas-FORMAT.toml. Split one into more parts before a job
+  # takes an hour.
   crates:
+    name: crates (${{ matrix.format }} ${{ matrix.shard }})
     strategy:
       fail-fast: false
       matrix:
         format: [pe, macho, wasm, args, elf, relink]
+        shard: ['1/1']
+        include:
+          - {format: shared, shard: 1/3}
+          - {format: shared, shard: 2/3}
+          - {format: shared, shard: 3/3}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     container:
@@ -170,7 +175,13 @@ jobs:
         with:
           check-script: scripts/check-relr-aeneas.sh
       - name: Verify the crates of this catalog in both overflow modes
-        run: scripts/check-crates-aeneas.py --format ${{ matrix.format }} "$RUNNER_TEMP/aeneas"
+        env:
+          FORMAT: ${{ matrix.format }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          args=(--shard "$SHARD")
+          [[ $FORMAT == shared ]] || args+=(--format "$FORMAT")
+          scripts/check-crates-aeneas.py "${args[@]}" "$RUNNER_TEMP/aeneas"
 
   wasm-inputs:
     runs-on: ubuntu-24.04

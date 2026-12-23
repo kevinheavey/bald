@@ -17,6 +17,7 @@ def verify (path : String) (args : List String) : IO Unit := do
   let s ← s.takeStubs
   let inputs ← s.inputs.mapM s.load
   let link ← CoreLink.get (resolve s.options inputs)
+  if let some e := link.wrongWidth then throw (IO.userError e)
   let out ← CoreLink.get (readView path (← IO.FS.readBinFile path))
   let first := link.find out.module
   let image ← match check link out.module first with

@@ -79,10 +79,16 @@ def Writer.function (w : Writer) (s : Source) : Result (FuncType × ByteArray) :
     return (type, codeOf (← must (l.commandCode w.image t type constructs) "cannot wrap an exported function"))
   | .thing t => throw s!"{repr t} is not a function"
 
-def i32 (v : Nat) : Expr := expression [.i32 (wrap true (2^32) v)]
+/-- A number as wide as an address or a table index. -/
+def constant (wide : Bool) (v : Nat) : Expr :=
+  expression [if wide then .i64 (wrap true (2^64) v) else .i32 (wrap true (2^32) v)]
+
+/-- A global that holds an address. -/
+def pointerGlobal (wide mutable : Bool) (v : Nat) : Global :=
+  ⟨⟨if wide then .i64 else .i32, mutable⟩, constant wide v⟩
 
 def Writer.global (w : Writer) (t : Thing) : Result Global := do
-  let number (mutable : Bool) (v : Nat) : Global := ⟨⟨.i32, mutable⟩, i32 v⟩
+  let number := pointerGlobal w.link.options.wide
   match t with
   | .global f i =>
     let o ← must w.link.files[f]? "no such file"
@@ -112,7 +118,7 @@ def Writer.shape (w : Writer) : Shape → Result External
 
 def Writer.tableType (w : Writer) : TableType :=
   let n := w.settings.tableBase+w.slots.size
-  ⟨nullableFunctionType, ⟨n, if w.settings.growableTable ∨ w.settings.importTable then none else some n, false, false, none⟩⟩
+  ⟨nullableFunctionType, ⟨n, if w.settings.growableTable ∨ w.settings.importTable then none else some n, false, w.wideTable, none⟩⟩
 
 /-- Every function type that the module mentions, and the number of each. -/
 def Plan.functionTypes (p : Plan) (functions : Array FuncType) : Result Interned := do
@@ -161,7 +167,7 @@ def Plan.write (p : Plan) : Result (Writer × Module × Array String) := do
     let b ← w.group g
     -- Imported memory may hold something, so its zeros have to be written.
     if b.isEmpty ∨ (isBss g.name ∧ s.importMemory.isNone ∧ b.data.all (· == 0)) then continue
-    data := data.push {placement := .active 0 (i32 g.start), bytes := b}
+    data := data.push {placement := .active 0 (constant s.options.wide g.start), bytes := b}
     names := names.push g.name
   let mut imports := #[]
   if let some (module, name) := s.importMemory then imports := imports.push ⟨module, name, .memory p.memory⟩
@@ -184,10 +190,10 @@ def Plan.write (p : Plan) : Result (Writer × Module × Array String) := do
     types := w.types, imports, functions, tags, data
     tables := (if p.hasTable ∧ !s.importTable then #[w.tableType] else #[]) ++ tables
     memories := if s.importMemory.isSome then #[] else #[p.memory]
-    globals := globals ++ p.constants.map fun a => ⟨⟨.i32, false⟩, i32 a⟩
+    globals := globals ++ p.constants.map (pointerGlobal s.options.wide false)
     exports := (s.options.memoryNames.toArray.map (⟨·, .memory, 0⟩)) ++ exports
     elements := if p.slots.isEmpty then #[] else
-      #[⟨.active p.image.table (i32 s.tableBase), functionType, p.slots.map functionRef⟩] }
+      #[⟨.active p.image.table (constant p.wideTable s.tableBase), functionType, p.slots.map functionRef⟩] }
   return (w, module, names)
 
 end WasmLink.Meaning

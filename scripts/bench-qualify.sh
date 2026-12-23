@@ -1,6 +1,7 @@
 #!/bin/bash
-# A qualification run on one host: the Mold README suite, then the canonical
-# scorecard. A routine run is one session per host; a run whose results are
+# A qualification run on one host: the Mold README suite, the canonical
+# scorecard, then single options, partial links and GNU mode
+# (bench-elf-options.py; about 20 minutes). A routine run is one session per host; a run whose results are
 # published adds a second suite session on the reference host (SESSIONS=2;
 # see clanker-docs/BENCHMARKS.md). Each step waits until no cargo or rustc has
 # run for a minute, and a suite whose workloads were discarded for compiler
@@ -9,12 +10,12 @@
 #   scripts/bench-qualify.sh OUT_DIR BALD MOLD INPUTS REFERENCE [suite options...]
 #
 # SESSIONS (default 1) sets the suite session count, SCORECARD=0 skips the
-# scorecard. Both runners use managed Python. Suite options
+# scorecard, OPTIONS=0 the options. All runners use managed Python. Suite options
 # pass through, e.g. on the i9: --settle 1.5 --runtime-library-dir DIR
 # --exclude-workload tensorflow-debug.
 set -u
 if [ $# -lt 5 ]; then
-    sed -n 2,14p "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n 2,15p "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 fi
 OUT=$1 BALD=$2 MOLD=$3 INPUTS=$4 REFERENCE=$5
@@ -57,5 +58,13 @@ if [ "${SCORECARD:-1}" = 1 ]; then
     status=$?
     echo "scorecard exit $status"
     [ $status = 0 ] && cp /tmp/bald-scorecard.json "$OUT/scorecard.json"
+fi
+if [ "${OPTIONS:-1}" = 1 ]; then
+    quiet
+    echo "=== options $(date)"
+    # OPTIONS_BASE names an earlier Bald to compare with.
+    uv run --managed-python --script scripts/bench-elf-options.py --inputs "$INPUTS" \
+        ${OPTIONS_BASE:+--bald base="$OPTIONS_BASE"} --bald bald="$BALD" --rival mold="$MOLD" \
+        --output-root "$OUT/options" --json "$OUT/options.json" 2>&1 | tee "$OUT/options.log"
 fi
 echo "=== done $(date)"

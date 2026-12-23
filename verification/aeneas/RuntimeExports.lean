@@ -15,6 +15,9 @@ def explicitCtor (x : String) :=
 def mentions (v : Vec String) :=
   decide (CliText.bytes ctor ∈ v.val.map alloc.string.String.bytes)
 
+def requested (o : Options) :=
+  mentions o.exports || mentions o.export_if_defined || mentions o.undefined
+
 theorem explicitList (v : Vec String) : v.val.any explicitCtor = mentions v := by
   apply Bool.eq_iff_iff.mpr
   simp [List.any_eq_true,explicitCtor,mentions]

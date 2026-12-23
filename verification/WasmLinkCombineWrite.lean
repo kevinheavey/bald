@@ -164,8 +164,10 @@ def Link.combine (l : Link) (s : Settings) : Result (ObjectFile × Moves) := do
     | .trap .. => true
   let hasTable := !addressed.isEmpty || keys.numbers.contains (.missing .table tableName) ||
     l.files.any fun o => o.module.imports.any fun i => isTable i.item
-  let mut imports : Array Import := #[⟨"env", "__linear_memory", .memory ⟨0, none, false, false, none⟩⟩]
-  if hasTable then imports := imports.push ⟨"env", tableName, .table ⟨nullableFunctionType, ⟨0, none, false, false, none⟩⟩⟩
+  let wide := l.options.wide
+  let wideTable := l.wideTable l.everything.toArray
+  let mut imports : Array Import := #[⟨"env", "__linear_memory", .memory ⟨0, none, false, wide, none⟩⟩]
+  if hasTable then imports := imports.push ⟨"env", tableName, .table ⟨nullableFunctionType, ⟨0, none, false, wideTable, none⟩⟩⟩
   let mut importOf : Std.HashMap Nat Nat := {}
   for (key, j) in keys.keys.zipIdx do
     if let .missing kind name := key then
@@ -189,7 +191,7 @@ def Link.combine (l : Link) (s : Settings) : Result (ObjectFile × Moves) := do
       | .missing k n => pure (k, n)
       | .trap n _ => pure (.func, n)
     globals := globals.insert j ((imports.filter (isGlobal ·.item)).size)
-    imports := imports.push ⟨if kind = .func then "GOT.func" else "GOT.mem", name, .global ⟨.i32, true⟩⟩
+    imports := imports.push ⟨if kind = .func then "GOT.func" else "GOT.mem", name, .global ⟨if wide then .i64 else .i32, true⟩⟩
 
   -- A number for everything.
   let first (test : External → Bool) := (imports.filter (test ·.item)).size
@@ -218,7 +220,7 @@ def Link.combine (l : Link) (s : Settings) : Result (ObjectFile × Moves) := do
     | _ => ({imports : Module}).importIndex ((importOf[j]?).getD 0)
   let entries := addressed.map indexOf
   if hasTable then imports := imports.modify 1 fun i =>
-    {i with item := .table ⟨nullableFunctionType, ⟨entries.size+1, none, false, false, none⟩⟩}
+    {i with item := .table ⟨nullableFunctionType, ⟨entries.size+1, none, false, wideTable, none⟩⟩}
   let mut addresses := #[]
   let mut segments := #[]
   let mut stop := 0
@@ -228,11 +230,11 @@ def Link.combine (l : Link) (s : Settings) : Result (ObjectFile × Moves) := do
     addresses := addresses.push start
     segments := segments.push info
     stop := start+b.size
-  imports := imports.modify 0 fun i => {i with item := .memory ⟨(stop+pageSize-1)/pageSize, none, false, false, none⟩}
+  imports := imports.modify 0 fun i => {i with item := .memory ⟨(stop+pageSize-1)/pageSize, none, false, wide, none⟩}
 
   let mut module : Module := {
     types := interned.types, imports
-    elements := if entries.isEmpty then #[] else #[⟨.active 0 (i32 1), functionType, entries.map functionRef⟩]
+    elements := if entries.isEmpty then #[] else #[⟨.active 0 (constant wideTable 1), functionType, entries.map functionRef⟩]
     exports := (l.movedExports mv).toArray }
   let n : Numbers := {module, symbols, globals, addresses, slots := entries.zipIdx.foldl (fun m (i, k) => m.insertIfNew i (k+1)) {}}
 
@@ -251,7 +253,7 @@ def Link.combine (l : Link) (s : Settings) : Result (ObjectFile × Moves) := do
   for (t, k) in (shelf 1).zipIdx do if let .data f i _ := t then
     let (_, b, fixups) ← must (l.segment? f i) "no such segment"
     let (b, fixups) ← l.carry mv n types f 0 none b fixups.toArray
-    module := {module with data := module.data.push ⟨.active 0 (i32 addresses[k]!), b⟩}
+    module := {module with data := module.data.push ⟨.active 0 (constant wide addresses[k]!), b⟩}
     data := data.push fixups
   for t in all do
     let get (f : Nat) := must l.files[f]? "no such file"
@@ -310,9 +312,9 @@ structure SoundObject (s : Settings) (l : Link) (b : ByteArray) : Prop where
 def combine (s : Settings) (inputs : List Input) : Result (ByteArray × List String) := do
   Settings.refuseRelocatable s
   let _ ← s.memoryLimits 0
-  require (!s.wide) "wasm64 is not supported"
   let l ← resolve {s.options with entry := none} inputs
   for name in s.options.exports do require (l.chosen.contains name) s!"symbol exported via --export not found: {name}"
+  require l.wrongWidth.isNone (l.wrongWidth.getD "")
   let (_, errors) := l.features s
   require errors.isEmpty ("\n".intercalate errors)
   let warnings := l.mismatches
@@ -332,9 +334,9 @@ theorem combine_sound {s : Settings} {inputs : List Input} {b : ByteArray} {warn
     ∃ l, resolve {s.options with entry := none} inputs = .ok l ∧ SoundObject s l b := by
   obtain ⟨_, _, h⟩ := bind_ok.mp h
   obtain ⟨_, _, h⟩ := bind_ok.mp h
-  obtain ⟨_, _, h⟩ := bind_ok.mp h
   obtain ⟨l, hl, h⟩ := bind_ok.mp h
   refine ⟨l, hl, ?_⟩
+  obtain ⟨_, _, h⟩ := bind_ok.mp h
   obtain ⟨_, _, h⟩ := bind_ok.mp h
   obtain ⟨_, _, h⟩ := bind_ok.mp h
   obtain ⟨_, _, h⟩ := bind_ok.mp h

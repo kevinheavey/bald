@@ -70,7 +70,7 @@ pub struct Drift<'a> {
     spans: Vec<(u64, u64, u32)>,
     /// Each output section's segment, `NONE` outside every segment.
     segment: Vec<u32>,
-    /// Largest section alignment within each segment.
+    /// Largest section alignment within each segment, empty sections included.
     segment_align: Vec<u64>,
     /// Largest drift across segments: the page size or any alignment.
     across: u64,
@@ -106,6 +106,17 @@ impl<'a> Drift<'a> {
                 align = align.max(outsecs[*id].align);
             }
             segment_align.push(align);
+        }
+        // An empty section dropped from the order still pads what follows it.
+        for (index, dropped) in outsecs.iter().enumerate() {
+            if segment[index] != NONE || dropped.flags & SHF_ALLOC == 0 || dropped.size != 0 {
+                continue;
+            }
+            for (seg, align) in segments.iter().zip(&mut segment_align) {
+                if (seg.vaddr..=seg.vaddr.saturating_add(seg.memsz)).contains(&dropped.addr) {
+                    *align = dropped.align.max(*align);
+                }
+            }
         }
         let mut spans: Vec<(u64, u64, u32)> = outsecs
             .iter()

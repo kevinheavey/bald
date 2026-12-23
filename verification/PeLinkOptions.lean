@@ -244,6 +244,8 @@ with any value, and the second only with these. -/
 private def silent : List String :=
   ["nologo","ignore","verbose","incremental","pdb","pdbaltpath","natvis","timestamp","brepro","threads","errorlimit",
    "wx","lldignoreenv","editandcontinue","throwingnew","guardsym","exclude-symbols","demangle","time","ltcg","opt:lbr"]
+/-- Only i386 has the table that `/safeseh` is about. -/
+private def silentAlone : List String := ["safeseh"]
 private def silentWith : List (String × String) :=
   [("debug","none"),("manifest","no"),("safeseh","no"),("guard","no"),("cetcompat","no"),("integritycheck","no"),
    ("profile","no"),("release","no")]
@@ -307,7 +309,7 @@ def microsoft (j : Job) (arg : String) : Option (Result Job) :=
     | some flag, none => some (.ok (j.withFlag flag true))
     | some flag, some "no" => some (.ok (j.withFlag flag false))
     | _, _ =>
-      if silent.contains name || value.any fun v => silentWith.contains (name,v.toLower) then some (.ok j) else none
+      if silent.contains name || value.isNone && silentAlone.contains name || value.any fun v => silentWith.contains (name,v.toLower) then some (.ok j) else none
 
 def parseMicrosoft (j : Job) (args : List String) : Result Job := do
   let j ← args.foldlM (fun j arg => do

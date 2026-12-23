@@ -5,7 +5,7 @@ Each program has a few files with functions and data that are weak, hidden,
 common or thread-local, constructors, and pointers to all of these. Some of
 the files are in an archive and some in a dylib.
 
-    macho_link_random.py [FIRST LAST]    # the seeds, 0 to 40 by default
+    macho_link_random.py [FIRST LAST]    # the seeds, 0 to 80 by default. Odd ones are for x86-64
 """
 
 import argparse
@@ -86,11 +86,11 @@ def generate(r, where):
     return kinds
 
 
-def build(linker, where, kinds, minimum, flags):
+def build(linker, where, kinds, arch, minimum, flags):
     out = where / linker
     out.mkdir()
     files = {kind: [f"../{i}.o" for i, k in enumerate(kinds) if k == kind] for kind in KINDS}
-    command = [LINKERS[linker], "-arch", "arm64", "-platform_version", "macos", minimum, minimum, "-syslibroot", SDK]
+    command = [LINKERS[linker], "-arch", arch, "-platform_version", "macos", minimum, minimum, "-syslibroot", SDK]
     inputs = files["program"] + (["../libarchive.a"] if files["archive"] else [])
     if files["library"]:
         corpus.run([*command, "-dylib", "-install_name", "@rpath/liblibrary.dylib", *files["library"], "-lSystem",
@@ -105,27 +105,28 @@ def check(seed, setup, root):
     where = root / str(seed)
     where.mkdir()
     kinds = generate(r, where)
+    arch = "x86_64" if seed % 2 else "arm64"
     minimum = r.choice(["11.0", "13.0"])
     level = r.choice([["-O0"], ["-O1"], ["-O2", "-ffunction-sections"]])
     names = [f"{i}.c" for i in range(len(kinds))]
-    corpus.run(["clang", f"--target=arm64-apple-macos{minimum}", "-w", "-fwrapv", *level, "-c", *names], where)
+    corpus.run(["clang", f"--target={arch}-apple-macos{minimum}", "-w", "-fwrapv", *level, "-c", *names], where)
     if "archive" in kinds:
         corpus.run(["llvm-ar", "rcs", "libarchive.a", *(f"{i}.o" for i, k in enumerate(kinds) if k == "archive")], where)
     flags = [f for f in ("-dead_strip", "-x", "-dead_strip_dylibs") if r.random() < .4]
     results = {}
     for linker in LINKERS:
-        out, libraries = build(linker, where, kinds, minimum, flags)
-        results[linker] = setup.start(corpus.Program("random", "", [], libraries=libraries), "arm64", out)
+        out, libraries = build(linker, where, kinds, arch, minimum, flags)
+        results[linker] = setup.start(corpus.Program("random", "", [], libraries=libraries), arch, out)
     printed, _, error = results["lld"]
     if error or not printed or printed.count("\n") != len(kinds):
         raise corpus.Failure(f"seed {seed} does not run with LLD: {results['lld']}")
     if results["lean"] != results["lld"]:
-        raise corpus.Failure(f"seed {seed} with {flags}: {results}")
+        raise corpus.Failure(f"seed {seed} for {arch} with {flags}: {results}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("seeds", type=int, nargs="*", default=[0, 40])
+    parser.add_argument("seeds", type=int, nargs="*", default=[0, 80])
     first, last = parser.parse_args().seeds
     with tempfile.TemporaryDirectory() as temporary, ThreadPoolExecutor() as pool:
         root = Path(temporary).resolve()

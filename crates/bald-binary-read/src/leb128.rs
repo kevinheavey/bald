@@ -13,6 +13,25 @@ fn byte(bytes: &[u8], position: &mut usize) -> Result<u8, Leb128Error> {
     Ok(byte)
 }
 
+/// The value and length of a two- or three-byte unsigned LEB128 encoding at
+/// `position`, or `None` for a longer or truncated one. The first byte must
+/// have its continuation bit set.
+#[inline(always)]
+fn uleb128_2_or_3(bytes: &[u8], position: usize) -> Option<(u32, usize)> {
+    let bytes = bytes.get(position..)?;
+    if bytes.len() < 2 {
+        return None;
+    }
+    let low = u32::from(bytes[0] & 0x7f);
+    if bytes[1] < 0x80 {
+        return Some((low | (u32::from(bytes[1]) << 7), 2));
+    }
+    if bytes.len() >= 3 && bytes[2] < 0x80 {
+        return Some((low | (u32::from(bytes[1] & 0x7f) << 7) | (u32::from(bytes[2]) << 14), 3));
+    }
+    None
+}
+
 /// Decode a two- or three-byte unsigned LEB128 value after the one-byte check.
 /// Pass longer and truncated inputs to the fallback at the original position.
 #[inline(always)]
@@ -22,17 +41,9 @@ pub fn read_uleb128_2_or_3<R, E>(
     fallback: fn(&mut R) -> Result<u32, E>,
 ) -> Result<u32, E> {
     let (bytes, position) = input(reader);
-    // No `let` chain: the crate's minimum Rust is 1.85.
-    if let Some(bytes) = bytes.get(*position..).filter(|bytes| bytes.len() >= 2) {
-        let low = u32::from(bytes[0] & 0x7f);
-        if bytes[1] < 0x80 {
-            *position += 2;
-            return Ok(low | (u32::from(bytes[1]) << 7));
-        }
-        if bytes.len() >= 3 && bytes[2] < 0x80 {
-            *position += 3;
-            return Ok(low | (u32::from(bytes[1] & 0x7f) << 7) | (u32::from(bytes[2]) << 14));
-        }
+    if let Some((value, length)) = uleb128_2_or_3(bytes, *position) {
+        *position += length;
+        return Ok(value);
     }
     fallback(reader)
 }
@@ -122,6 +133,23 @@ mod tests {
     }
 
     #[test]
+    fn short_reader_leaves_the_position_to_its_fallback() {
+        type Reader<'a> = (&'a [u8], usize);
+        let fallback = |reader: &mut Reader| Err::<u32, usize>(reader.1);
+        for (bytes, expected, position) in [
+            (&[9, 0xe5, 0x0e][..], Ok(0x765), 3),
+            (&[9, 0xe5, 0x8e, 0x26], Ok(624485), 4),
+            (&[9, 0xe5, 0x8e, 0x80, 0], Err(1), 1),
+            (&[9, 0xe5, 0x8e], Err(1), 1),
+            (&[9, 0xe5], Err(1), 1),
+        ] {
+            let mut reader = (bytes, 1);
+            assert_eq!(read_uleb128_2_or_3(&mut reader, |reader| (reader.0, &mut reader.1), fallback), expected);
+            assert_eq!(reader.1, position);
+        }
+    }
+
+    #[test]
     fn tenth_byte_must_fit_the_destination() {
         for last in 0..=255u8 {
             let mut bytes = [0x80; 10];
@@ -146,6 +174,3 @@ mod tests {
         }
     }
 }
-
-#[cfg(kani)]
-mod proofs;

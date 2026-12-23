@@ -34,8 +34,8 @@ from reference_lld import reference_lld_dir  # noqa: E402
 CORPUS = Path(__file__).resolve().parent / "wasm_link_programs"
 CLANG = os.environ.get("CLANG", "clang")
 NODE = os.environ.get("NODE", "node")
-# What the Lean linker rejects: wasm64, shared memory and shared modules.
-LATER = re.compile("c-wasm64|threads-|shared-")
+# What the Lean linker rejects: shared memory and shared modules.
+LATER = re.compile("threads-|shared-")
 
 
 @dataclass

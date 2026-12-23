@@ -44,7 +44,7 @@ private theorem byte_agrees {b : ByteArray} {v : View} (h : Sound b v) {a : Nat}
     simp [View.memory,View.mapped,Elf.bytes,inside,ByteArray.get!,ByteArray.get]
   · rw [ite_eq_right s,ite_eq_right (by omega)]
 
-private theorem covers_part {m : Mapped} {a n c k : Nat} (h : m.Covers a n) (low : a ≤ c) (high : c+k ≤ a+n) :
+theorem covers_part {m : Mapped} {a n c k : Nat} (h : m.Covers a n) (low : a ≤ c) (high : c+k ≤ a+n) :
     m.Covers c k := by
   obtain ⟨r,hr,_,_,_⟩ := covers_region h
   exact List.find?_isSome.mpr ⟨r,hr,by simp only [decide_eq_true_eq]; omega⟩

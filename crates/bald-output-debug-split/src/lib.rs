@@ -16,7 +16,8 @@ use bald_elf_section_table::{Image, Numbering, Shdr, WireShdr, parse, write_trai
 use bald_elf_types::{SHF_ALLOC, SHT_GROUP, SHT_NOBITS, SHT_NOTE, SHT_NULL, SHT_REL, SHT_RELA};
 use bald_error::implementation::integer_context as int_context;
 
-use bald_output_debug_split_contents::{debuglink_body, is_debug_name, plan, shift};
+use bald_output_debug_split_contents::pieces::{DebugFile, SplitUpdate};
+use bald_output_debug_split_contents::{block_shift, debuglink_body, is_debug_name, plan, shift};
 
 mod symtab;
 
@@ -207,6 +208,19 @@ fn rewrite<'a>(
     // The non-allocated survivors, repacked in their original order. This is
     // where the file shrinks: the debug sections the program file dropped
     // simply are not here.
+    // A large debug file's are moved down together instead, places and all.
+    let unloaded = |i: usize| i != 0 && verdicts[i] == Verdict::Content && image.shdrs[i].sh_flags & SHF_ALLOC == 0;
+    let block = if keeps_contents {
+        None
+    } else {
+        let head = u64::try_from(out.len()).map_err(|e| int_context(e, "ELF header range exceeds u64"))?;
+        let sections = kept.iter().filter(|&&i| unloaded(i) && image.shdrs[i].sh_type != SHT_NOBITS);
+        block_shift(
+            head,
+            image.loaded_end()?,
+            sections.map(|&i| (image.shdrs[i].sh_offset, image.shdrs[i].sh_size, image.shdrs[i].sh_addralign)),
+        )
+    };
     let mut new_offset = vec![0u64; image.shdrs.len()];
     for &i in &kept {
         let sh = &image.shdrs[i];
@@ -217,7 +231,13 @@ fn rewrite<'a>(
             new_offset[i] = sh.sh_offset - shift(sh.sh_offset);
             continue;
         }
-        align_to(&mut out, sh.sh_addralign, gap)?;
+        if let Some(block) = block.filter(|_| sh.sh_size != 0) {
+            let at = usize::try_from(sh.sh_offset - block).map_err(|e| int_context(e, "ELF offset exceeds usize"))?;
+            let pad = at.checked_sub(position(&out, gap)?).context("moved ELF sections overlap")?;
+            out.resize(out.len() + pad, 0);
+        } else {
+            align_to(&mut out, sh.sh_addralign, gap)?;
+        }
         new_offset[i] =
             u64::try_from(position(&out, gap)?).map_err(|e| int_context(e, "rewritten ELF offset exceeds u64"))?;
         match &symbols.bytes[i] {
@@ -387,27 +407,24 @@ pub fn maps_zero_address(data: &[u8]) -> Result<bool> {
 /// finished DWARF back into the file it read.
 pub fn add_section(data: &[u8], drop_names: &[&[u8]], name: &[u8], body: &[u8]) -> Result<Vec<u8>> {
     let image = parse(data)?;
-    rewrite(
-        data,
-        &image,
-        |_, sh| {
-            if drop_names.contains(&sh.name.as_slice())
-                || (matches!(sh.sh_type, SHT_REL | SHT_RELA)
-                    && sh.sh_info != 0
-                    && image
-                        .shdrs
-                        .get(sh.sh_info as usize)
-                        .is_some_and(|target| drop_names.contains(&target.name.as_slice())))
-            {
-                Verdict::Drop
-            } else {
-                Verdict::Content
-            }
-        },
-        Some((name, body)),
-        None,
-        None,
-    )
+    let dropped = dropped_sections(&image, |section| drop_names.contains(&section))?;
+    let verdict = |i: usize, _: &Shdr| if dropped[i] { Verdict::Drop } else { Verdict::Content };
+    rewrite(data, &image, verdict, Some((name, body)), None, None)
+}
+
+/// The sections `drop` names. A relocation section for a dropped section goes
+/// with it: left behind (as in a partial link), its `sh_info` would point at
+/// nothing.
+fn dropped_sections(image: &Image, drop: impl Fn(&[u8]) -> bool) -> Result<Vec<bool>> {
+    let mut dropped: Vec<bool> = image.shdrs.iter().map(|sh| drop(&sh.name)).collect();
+    for (i, sh) in image.shdrs.iter().enumerate() {
+        if matches!(sh.sh_type, SHT_RELA | SHT_REL) && sh.sh_info != 0 {
+            let target = usize::try_from(sh.sh_info)
+                .map_err(|error| int_context(error, "ELF relocation target-section index exceeds usize"))?;
+            dropped[i] |= dropped.get(target) == Some(&true);
+        }
+    }
+    Ok(dropped)
 }
 
 /// A replacement for the non-allocated tail of a finished ELF image.
@@ -572,77 +589,54 @@ pub fn add_gdb_index_tail(data: &[u8], drop_names: &[&[u8]], body_len: usize) ->
     })
 }
 
+/// A section to add to the debug file, and the names of those it replaces.
+#[derive(Clone, Copy)]
+pub struct Added<'a> {
+    pub name: &'a [u8],
+    pub body: &'a [u8],
+    pub replaces: &'a [&'a [u8]],
+}
+
 /// Split a written image. Returns the debug file's bytes and the stripped
 /// program's bytes, in that order — the CRC in the program's
 /// `.gnu_debuglink` is over the debug file, so it has to exist first.
 pub fn split(data: &[u8], debug_name: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
-    let (debug, program) = split_impl(data, debug_name, None, None)?;
-    Ok((debug.bytes, program))
+    split_adding(data, debug_name, None)
 }
 
-/// A debug file with large sections borrowed directly from its input.
-/// Each span follows the owned bytes up to its offset.
-pub struct DebugFile<'a> {
-    bytes: Vec<u8>,
-    spans: Vec<(usize, &'a [u8])>,
-}
-
-impl DebugFile<'_> {
-    /// Headers, alignment padding and section bodies in file order.
-    pub fn parts(&self) -> impl Iterator<Item = &[u8]> {
-        let mut start = 0;
-        self.spans
-            .iter()
-            .copied()
-            .chain(std::iter::once((self.bytes.len(), &[][..])))
-            .flat_map(move |(end, body)| {
-                let head = &self.bytes[start..end];
-                start = end;
-                [head, body]
-            })
-            .filter(|part| !part.is_empty())
-    }
-}
-
-/// A stripped image with a gap for allocated bytes already at their final offsets.
-pub struct SplitUpdate {
-    program: Vec<u8>,
-    unchanged: std::ops::Range<usize>,
-}
-
-impl SplitUpdate {
-    /// Update the same file that supplied the image to [`split_in_place`].
-    pub fn write_program(self, file: &mut std::fs::File) -> std::io::Result<()> {
-        use std::io::{Seek, SeekFrom, Write};
-        let (header, tail) = self.program.split_at(self.unchanged.start);
-        file.rewind()?;
-        file.write_all(header)?;
-        file.seek(SeekFrom::Start(self.unchanged.end as u64))?;
-        file.write_all(tail)?;
-        file.set_len(self.unchanged.end as u64 + tail.len() as u64)
-    }
+/// [`split`] with a new section in the debug file.
+pub fn split_adding(data: &[u8], debug_name: &[u8], added: Option<Added<'_>>) -> Result<(Vec<u8>, Vec<u8>)> {
+    let (debug, program) = split_impl(data, (debug_name, added), None, None, false)?;
+    Ok((debug.bytes, program.bytes))
 }
 
 /// Like [`split`] but preserve the allocated contents already in `data`.
-pub fn split_in_place<'a>(data: &'a [u8], debug_name: &[u8]) -> Result<(DebugFile<'a>, SplitUpdate)> {
+pub fn split_in_place<'a>(data: &'a [u8], debug_name: &[u8]) -> Result<(DebugFile<'a>, SplitUpdate<'a>)> {
     split_against(data, debug_name, data)
 }
 
 /// Split a transformed image, preserving only bytes that still match
 /// the original working file. The side file borrows from the new image.
-pub fn split_against<'a>(data: &'a [u8], debug_name: &[u8], original: &[u8]) -> Result<(DebugFile<'a>, SplitUpdate)> {
-    split_against_in(None, data, debug_name, original)
-}
-
-/// Like [`split_against`], optionally sharing the debuglink CRC across workers.
-pub fn split_against_in<'a>(
-    par: Option<&bald_par::Par>,
+pub fn split_against<'a>(
     data: &'a [u8],
     debug_name: &[u8],
     original: &[u8],
-) -> Result<(DebugFile<'a>, SplitUpdate)> {
+) -> Result<(DebugFile<'a>, SplitUpdate<'a>)> {
+    split_against_in(None, data, (debug_name, None), original, false)
+}
+
+/// Like [`split_against`], optionally sharing the debuglink CRC across workers.
+/// With `borrow_program`, the program's large sections are borrowed too: the
+/// caller stores them where `data` does not show it ([`SplitUpdate::placed`]).
+pub fn split_against_in<'a>(
+    par: Option<&bald_par::Par>,
+    data: &'a [u8],
+    debug: (&[u8], Option<Added<'_>>),
+    original: &[u8],
+    borrow_program: bool,
+) -> Result<(DebugFile<'a>, SplitUpdate<'a>)> {
     let mut unchanged = 0..0;
-    let (debug, program) = split_impl(data, debug_name, Some((original, &mut unchanged)), par)?;
+    let (debug, program) = split_impl(data, debug, Some((original, &mut unchanged)), par, borrow_program)?;
     Ok((debug, SplitUpdate { program, unchanged }))
 }
 
@@ -664,23 +658,31 @@ fn append_crc(par: &bald_par::Par, mut crc: crc32fast::Hasher, bytes: &[u8]) -> 
 
 fn split_impl<'a>(
     data: &'a [u8],
-    debug_name: &[u8],
+    (debug_name, added): (&[u8], Option<Added<'_>>),
     retain: Option<(&[u8], &mut std::ops::Range<usize>)>,
     par: Option<&bald_par::Par>,
-) -> Result<(DebugFile<'a>, Vec<u8>)> {
+    borrow_program: bool,
+) -> Result<(DebugFile<'a>, DebugFile<'a>)> {
     let mut spans = Vec::new();
     let image = parse(data)?;
+    let replaced = dropped_sections(&image, |name| added.is_some_and(|added| added.replaces.contains(&name)))?;
     let debug = rewrite(
         data,
         &image,
-        |_, sh| {
+        |i, sh| {
             // Notes are kept whole (objcopy does, and a build-id in the
             // debug file is how some tools pair the two), as is anything
             // that was never allocated: the debug sections themselves, the
             // symbol table, the comment.
-            if sh.sh_type == SHT_NOTE || sh.sh_flags & SHF_ALLOC == 0 { Verdict::Content } else { Verdict::NoBits }
+            if replaced[i] {
+                Verdict::Drop
+            } else if sh.sh_type == SHT_NOTE || sh.sh_flags & SHF_ALLOC == 0 {
+                Verdict::Content
+            } else {
+                Verdict::NoBits
+            }
         },
-        None,
+        added.map(|added| (added.name, added.body)),
         None,
         retain.is_some().then_some(&mut spans),
     )?;
@@ -700,23 +702,10 @@ fn split_impl<'a>(
         }
         crc.finalize()
     };
-    // A relocation section for a dropped section goes with it: left behind
-    // (as in a partial link), its `sh_info` would point at nothing.
     // An input's own .gnu_debuglink would shadow the one this link adds.
-    let mut dropped: Vec<bool> =
-        image.shdrs.iter().map(|sh| is_debug_name(&sh.name) || sh.name.as_slice() == b".gnu_debuglink").collect();
-    for i in 0..image.shdrs.len() {
-        let sh = &image.shdrs[i];
-        if matches!(sh.sh_type, SHT_RELA | SHT_REL)
-            && dropped.get(
-                usize::try_from(sh.sh_info)
-                    .map_err(|error| int_context(error, "ELF relocation target-section index exceeds usize"))?,
-            ) == Some(&true)
-        {
-            dropped[i] = true;
-        }
-    }
+    let dropped = dropped_sections(&image, |name| is_debug_name(name) || name == b".gnu_debuglink")?;
     let debuglink = debuglink_body(debug_name, crc, image.format.endian)?;
+    let mut spans = Vec::new();
     let program = rewrite(
         data,
         &image,
@@ -725,9 +714,9 @@ fn split_impl<'a>(
         },
         Some((b".gnu_debuglink", &debuglink)),
         retain,
-        None,
+        borrow_program.then_some(&mut spans),
     )?;
-    Ok((debug, program))
+    Ok((debug, DebugFile { bytes: program, spans }))
 }
 
 #[cfg(test)]
@@ -763,7 +752,7 @@ mod tests {
                 let (side, update) = split_against(&input, b"a.dbg", working).unwrap();
                 assert!(side.parts().collect::<Vec<_>>().concat() == debug);
                 assert!(update.unchanged.start > change);
-                let (head, tail) = update.program.split_at(update.unchanged.start);
+                let (head, tail) = update.program.bytes.split_at(update.unchanged.start);
                 let retained = working.get(update.unchanged.clone()).unwrap_or_default();
                 assert_eq!(retained.len(), update.unchanged.len());
                 assert!([head, retained, tail].concat() == expected);
@@ -784,7 +773,7 @@ mod tests {
                 let (debug, program) = split(&input, b"a.dbg").unwrap();
                 let (side, update) = split_in_place(&input, b"a.dbg").unwrap();
                 assert_eq!(update.unchanged.len(), 13);
-                let (head, tail) = update.program.split_at(update.unchanged.start);
+                let (head, tail) = update.program.bytes.split_at(update.unchanged.start);
                 assert_eq!(side.spans.len(), 1);
                 assert!(side.parts().collect::<Vec<_>>().concat() == debug);
                 assert!([head, &input[update.unchanged], tail].concat() == program);

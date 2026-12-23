@@ -57,8 +57,8 @@ def project(edit=None):
     ]
     module = structure(lib, "ModuleOptions", ["kind", "entry", "gc", "merge_data_segments"])
     options = structure(lib, "Options", [
-        "module", "sections", "keep_sections", "threading", "exports", "export_if_defined",
-        "undefined", "export_dynamic", "export_all", "table",
+        "module", "sections", "keep_sections", "threading", "exports", "undefined",
+        "export_dynamic", "export_all", "export_if_defined", "table",
     ])
     readers = "".join(rust_item(lib, f"    pub fn {name}(", "\n    }\n") for name in methods)
     first = lib.rindex("#[derive", 0, lib.index("pub enum SyntheticGlobal"))

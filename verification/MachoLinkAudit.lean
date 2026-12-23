@@ -20,8 +20,18 @@ def spans : List (Nat × Nat) :=
   (((List.range x.plan.pieces.all.size).filterMap fun i =>
     (x.layout.places[i]?).join.map fun a => (a,x.plan.pieces.all[i]!.size)).filter (·.2 != 0)).mergeSort fun s t => s.1 ≤ t.1
 
-/-- The bytes of a piece that fields cover, by their offsets. -/
-def covered (p : Piece) : List (Nat × Nat) := p.fixups.toList.map fun f => (f.offset,f.kind.width)
+/-- Whether an x86-64 load of a cell became `leaq`, because there is no cell. -/
+def computes (p : Piece) (f : Fixup) : Bool :=
+  x.job.arch == .x64 && match p.file, f.target with
+    | some file, .symbol i =>
+      let r := x.job.resolved.referent file i
+      f.kind.code == 3 && (x.slot r).isNone || f.kind.code == 9 && (x.thread r).isNone
+    | _, _ => false
+
+/-- The bytes of a piece that the linker changes, by their offsets: the fields,
+and the opcodes that become `leaq`. -/
+def covered (p : Piece) : List (Nat × Nat) :=
+  p.fixups.toList.flatMap fun f => (f.offset,f.kind.width) :: if x.computes p f then [(f.offset-2,1)] else []
 
 /-- The memory that an effect fills in. -/
 def Effect.spans (e : Effect) : List (Nat × Nat) :=
@@ -69,7 +79,7 @@ structure Facts (b : ByteArray) (v : View) (c : Runtime.Contents) (es : List Eff
   copied : ∀ i ∈ List.range x.plan.pieces.all.size, ∀ a ∈ (x.layout.places[i]?).join,
     let p := x.plan.pieces.all[i]!
     (p.size = 0 ∧ p.data.size = 0) ∨ (p.data.size = p.size ∧ ∃ at_ ∈ v.position a p.size,
-        (Patch.wipe (b.extract at_ (at_+p.size)) (covered p)).data = (Patch.wipe p.data (covered p)).data) ∨
+        (Patch.wipe (b.extract at_ (at_+p.size)) (x.covered p)).data = (Patch.wipe p.data (x.covered p)).data) ∨
       (p.data.size = 0 ∧ ((∃ s ∈ v.sections.toList, s.zero = true ∧ s.address ≤ a ∧ a+p.size ≤ s.address+s.size) ∨
         ∃ at_ ∈ v.position a p.size, zeros b at_ p.size = true))
   /-- dyld fills in exactly the pointers that the fields and cells ask for. -/
@@ -80,7 +90,7 @@ structure Facts (b : ByteArray) (v : View) (c : Runtime.Contents) (es : List Eff
   separate : CoreLink.Layout.separate 0 (filled es) = true
   /-- Each stub jumps through the cell of its symbol. -/
   stubs : ∀ r ∈ x.plan.stubs.all.toList, ∃ a ∈ x.stub r, ∃ s ∈ x.slot r,
-    (∃ n ∈ x.plan.slots.index[r]?, x.plan.slots.all[n]? = some r) ∧ ∃ at_ ∈ v.position a 12, stubSlot b x.job.arch a at_ = some (s,none)
+    (∃ n ∈ x.plan.slots.index[r]?, x.plan.slots.all[n]? = some r) ∧ ∃ at_ ∈ v.position a (Tables.stubSize x.job.arch), stubSlot b x.job.arch a at_ = some (s,none)
   symbols : v.symbols.toList = x.symbols.1 ++ x.symbols.2.1 ++ x.symbols.2.2
   exports : x.exports.toOption = some (v.exports.toList.mergeSort fun a b => a.name ≤ b.name)
   /-- dyld learns which definitions here replace a library's weak ones. -/
@@ -88,7 +98,10 @@ structure Facts (b : ByteArray) (v : View) (c : Runtime.Contents) (es : List Eff
     (x.replacing ≠ [] → Image.bit v.flags 15 = true)
   /-- The unwinder finds the record of each function. -/
   unwind : c.unwind.map seen = rows.1
+  /-- No function loses its unwind record because the image has no frames. -/
+  framed : (x.plan.pieces.frameless x.files).toOption = some []
   starts : c.starts = x.functionStarts
+  signed : c.signature.isSome = x.job.signed
 
 /-- The meaning of a successful link. -/
 def Sound (b : ByteArray) : Prop :=
@@ -139,7 +152,9 @@ def audit (b : ByteArray) : Result (PLift (x.Sound b)) :=
     let exports ← need _ "export"
     let strong ← need _ "weak definition"
     let unwind ← need _ "unwind table"
+    let framed ← need _ "unwind frame"
     let starts ← need _ "function start"
+    let signed ← need _ "signature"
     return ⟨v,c,es,rows,(check_sound read).1,(check_sound read).2,valid,effects,unwindRows,
       { arch := arch.down, kind := kind.down, platforms := platforms.down, loader := loader.down, install := install.down
         entry := entry.down, dependencies := dependencies.down, runpaths := runpaths.down, sections := sections.down
@@ -147,7 +162,7 @@ def audit (b : ByteArray) : Result (PLift (x.Sound b)) :=
         live := live.down, placed := placed.down, apart := apart.down, inside := inside.down
         copied := copied.down, pointers := pointers.down, stored := stored.down, separate := separate.down
         stubs := stubs.down, symbols := symbols.down, exports := exports.down, strong := strong.down
-        unwind := unwind.down, starts := starts.down }⟩
+        unwind := unwind.down, framed := framed.down, starts := starts.down, signed := signed.down }⟩
 
 end Output
 

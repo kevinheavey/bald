@@ -6,7 +6,7 @@ import RuntimeCustom
 import RuntimeCommand
 
 /-! The flags selected by any switch history reach the actual readers.
-No restriction on the export vectors or on the order of the globals
+No restriction on the export and `-u` vectors or on the order of the globals
 is needed. The bound on metadata strings is Rust's native size limit. -/
 open Aeneas Aeneas.Std Result kind kind.policy_input link runtime
 open Wasm.Kind Wasm.Kind.Link
@@ -24,8 +24,7 @@ theorem allowed (o : Options) (xs : List Flag) (f : ThreadRequests) (g : Option 
   split <;> rename_i k <;> simp [h,k]
 
 def dispatch (q : Requests) (o : Options) (used : Bool) :=
-  !q.relocatable && !q.shared && !used &&
-    !(mentions o.exports || mentions o.export_if_defined || mentions o.undefined)
+  !q.relocatable && !q.shared && !used && !requested o
 
 theorem defaultCommand (o : Options) (q : Requests) (f : ThreadRequests) (g : Option Bool)
     (s : Strip) (z p : Bool) (t : Overrides) (used : Bool) (legit : accepted q f g s z) :
@@ -41,7 +40,7 @@ theorem defaultCommand (o : Options) (q : Requests) (f : ThreadRequests) (g : Op
     revert e
     decide +kernel
   cases h : q.relocatable <;> cases k : q.shared <;>
-    simp [dispatch,entry,h,k,distinct,v,installed]
+    simp [dispatch,requested,entry,h,k,distinct,v,installed]
 
 theorem consumers (o : Options) (xs : List Flag) (f : ThreadRequests) (g : Option Bool)
     (s : Strip) (z p : Bool) (t : Overrides) (legit : accepted (state xs empty) f g s z)

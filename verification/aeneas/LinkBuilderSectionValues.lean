@@ -18,34 +18,34 @@ inductive V where
   deriving DecidableEq
 
 def place (e : Env V) : String → Option V
-  | "(_91 as variant core::option::Option::Some)._0.0" => takeAs (e.lookup "_91") .next .index
-  | "(_91 as variant core::option::Option::Some)._0.1" => takeAs (e.lookup "_91") .next .sec
-  | "(_97 as variant core::ops::control_flow::ControlFlow::Continue)._0" =>
-    takeAs (e.lookup "_97") .present .windows
-  | "(_97 as variant core::ops::control_flow::ControlFlow::Break)._0" =>
-    takeAs (e.lookup "_97") .present .residual
-  | "(_128 as variant core::ops::control_flow::ControlFlow::Continue)._0" =>
-    takeAs (e.lookup "_128") .checkedEdit .edit
-  | "(_128 as variant core::ops::control_flow::ControlFlow::Break)._0" =>
-    takeAs (e.lookup "_128") .checkedEdit .residual
-  | "(_158 as variant core::ops::control_flow::ControlFlow::Continue)._0" =>
-    takeAs (e.lookup "_158") .atFields .addresses
-  | "(_158 as variant core::ops::control_flow::ControlFlow::Break)._0" =>
-    takeAs (e.lookup "_158") .atFields .residual
-  | "(*_9.flags)[copy _114]" => do
+  | "(_97 as variant core::option::Option::Some)._0.0" => takeAs (e.lookup "_97") .next .index
+  | "(_97 as variant core::option::Option::Some)._0.1" => takeAs (e.lookup "_97") .next .sec
+  | "(_103 as variant core::ops::control_flow::ControlFlow::Continue)._0" =>
+    takeAs (e.lookup "_103") .present .windows
+  | "(_103 as variant core::ops::control_flow::ControlFlow::Break)._0" =>
+    takeAs (e.lookup "_103") .present .residual
+  | "(_134 as variant core::ops::control_flow::ControlFlow::Continue)._0" =>
+    takeAs (e.lookup "_134") .checkedEdit .edit
+  | "(_134 as variant core::ops::control_flow::ControlFlow::Break)._0" =>
+    takeAs (e.lookup "_134") .checkedEdit .residual
+  | "(_164 as variant core::ops::control_flow::ControlFlow::Continue)._0" =>
+    takeAs (e.lookup "_164") .atFields .addresses
+  | "(_164 as variant core::ops::control_flow::ControlFlow::Break)._0" =>
+    takeAs (e.lookup "_164") .atFields .residual
+  | "(*_9.flags)[copy _120]" => do
     guard (e.lookup "_9" = some .blob)
-    takeAs (e.lookup "_114") .index .policy
-  | "(*_116)" => takeAs (e.lookup "_116") .sizePtr .priorSize
-  | "(*_120)" => takeAs (e.lookup "_120") .secPtr .priorHash
-  | "(*_124)" => takeAs (e.lookup "_124") .windowPtr .priorWindow
-  | "_157.section" => takeAs (e.lookup "_157") .addresses .sectionField
-  | "_157.relocation_window" => takeAs (e.lookup "_157") .addresses .windowField
-  | "(*_95).sechash" => takeAs (e.lookup "_95") .sec .newHash
-  | "(*_95).winhash" => takeAs (e.lookup "_95") .sec .newWindow
-  | "(*_95).body.len" => takeAs (e.lookup "_95") .sec .body
-  | "(*(_192 as variant core::option::Option::Some)._0).0" => takeAs (e.lookup "_192") .job .base
-  | "(*(_192 as variant core::option::Option::Some)._0).1" => takeAs (e.lookup "_192") .job .length
-  | "(_127 as variant bald_input_cache_patch::Edit::Restore)._0" => takeAs (e.lookup "_127") .edit .change
+    takeAs (e.lookup "_120") .index .policy
+  | "(*_122)" => takeAs (e.lookup "_122") .sizePtr .priorSize
+  | "(*_126)" => takeAs (e.lookup "_126") .secPtr .priorHash
+  | "(*_130)" => takeAs (e.lookup "_130") .windowPtr .priorWindow
+  | "_163.section" => takeAs (e.lookup "_163") .addresses .sectionField
+  | "_163.relocation_window" => takeAs (e.lookup "_163") .addresses .windowField
+  | "(*_101).sechash" => takeAs (e.lookup "_101") .sec .newHash
+  | "(*_101).winhash" => takeAs (e.lookup "_101") .sec .newWindow
+  | "(*_101).body.len" => takeAs (e.lookup "_101") .sec .body
+  | "(*(_198 as variant core::option::Option::Some)._0).0" => takeAs (e.lookup "_198") .job .base
+  | "(*(_198 as variant core::option::Option::Some)._0).1" => takeAs (e.lookup "_198") .job .length
+  | "(_133 as variant bald_input_cache_patch::Edit::Restore)._0" => takeAs (e.lookup "_133") .edit .change
   | p => e.lookup p
 
 def arg (e : Env V) : Arg → Option V
@@ -67,7 +67,7 @@ def reference (e : Env V) : String → Option V
   | s => do e.lookup (← borrowed s)
 
 def store (e : Env V) (p : String) (val : V) : Option V := do
-  guard (p = "(*_284)" ∧ val = .yes)
-  takeAs (e.lookup "_284") .patched .marked
+  guard (p = "(*_290)" ∧ val = .yes)
+  takeAs (e.lookup "_290") .patched .marked
 
 end LinkPatch.Builder.Iteration

@@ -100,7 +100,7 @@ private theorem held_byte {x : Plan} {b : ByteArray} {v : View} {p : Part} {r : 
 
 /-! ## Fields -/
 
-private theorem mapM_mem {f : α → Result β} : ∀ {l : List α} {ys : List β}, l.mapM f = .ok ys →
+theorem mapM_mem {f : α → Result β} : ∀ {l : List α} {ys : List β}, l.mapM f = .ok ys →
     (∀ y ∈ ys, ∃ a ∈ l, f a = .ok y) ∧ ∀ a ∈ l, ∃ y ∈ ys, f a = .ok y
   | [], ys, h => by cases h; simp
   | a::l, ys, h => by
@@ -387,7 +387,7 @@ theorem runs (h : Facts x b v r) (at_ : Nat) (found : String → ImportName → 
 /-! ## What the code finds there -/
 
 /-- Each relocation of a loaded section made a field, unless its type means nothing. -/
-private theorem relocated {p : Part} {fs : List Plan.Field} (e : x.fields p = .ok fs) {q : Fixup}
+theorem relocated {p : Part} {fs : List Plan.Field} (e : x.fields p = .ok fs) {q : Fixup}
     (hq : q ∈ p.section_.fixups.toList) {k : Reloc.Rule} (hk : Reloc.entry x.dialect .x64 q.kind = .rule k)
     {t : Reloc.Target} (ht : x.target p q = .ok (some t)) :
     ∃ f ∈ fs, f.offset = q.offset ∧ f.width = k.field.width ∧ p.rebase k t = .ok f.rebase ∧

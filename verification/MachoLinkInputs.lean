@@ -272,6 +272,9 @@ structure Job where
   resolved : Resolved
   deriving Inhabited
 
+/-- arm64 code runs only with a signature, and Intel Macs do without. -/
+def Job.signed (j : Job) : Bool := j.options.signed.getD (j.arch != .x64)
+
 namespace Job
 variable {m : Type → Type} [Disk m]
 

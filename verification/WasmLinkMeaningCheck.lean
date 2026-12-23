@@ -28,7 +28,7 @@ theorem mem_place {im : Image} {t n} (h : im.at t = some n) : (t, n) ∈ im.plac
 
 def checkGlobal (out : Module) (n value : Nat) (mutable : Bool) : Result Unit := do
   let g ← must (defined? out isGlobal out.globals n) s!"no global {n}"
-  require (g.type.mutable = mutable ∧ constant? g.init = some value) s!"global {n} does not start at {value}"
+  require (g.type = ⟨pointerType out, mutable⟩ ∧ constant? g.init = some value) s!"global {n} does not start at {value}"
 
 theorem checkGlobal_sound {out n value mutable} (h : checkGlobal out n value mutable = .ok ()) :
     StartsAt out n value mutable := by
@@ -582,7 +582,7 @@ def Link.checkExport (l : Link) (out : Module) (im : Image) (wraps : Bool) (e : 
 def check (l : Link) (out : Module) (im : Image) : Result Unit := do
   require l.chosenOk "wrong choice of definitions"
   require (out.start = none) "unexpected start function"
-  require (memory? out).isSome "not one memory"
+  require ((memory? out).map (·.wide) = some l.options.wide) "not one memory of the right width"
   let memory := startMemory out
   checkAll (fun (t, n) => l.checkPlaced out memory im t n) im.place.toList
   checkDistinct im
@@ -642,7 +642,7 @@ theorem check_sound {l : Link} {out im} (h : check l out im = .ok ()) : Preserve
     rw [Std.HashSet.contains_ofList, List.contains_iff_mem] at h
     obtain ⟨e, he, h⟩ := List.mem_map.mp h
     exact ⟨e, Array.mem_toList_iff.mp he, h⟩
-  · exact require_ok.mp h3
+  · exact require_iff h3
   · exact fun o ho => require_iff (checkAll_sound h o (Array.mem_toList_iff.mpr ho))
   · exact require_iff h2
 

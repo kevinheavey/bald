@@ -194,6 +194,14 @@ def selections():
         for image in ("out.bin", "lld.exe"):
             kept = re.findall(rb"from (\w+)", Path(image).read_bytes())
             require(kept == [symbols["x"][1].removesuffix(".obj").encode()], (kind, image, kept))
+    # Clang and GCC ask for different things of the same group of the C++ library.
+    # The assembler of GCC also rounds sizes up, so the size before that counts.
+    for kinds in (("discard", "same_size"), ("same_size", "discard")):
+        files = [start, *(group(n, k, ".long 1") for n, k in zip(("first", "second"), kinds))]
+        entry, symbols = flat("/entry:run", *files)
+        require(results("out.bin", entry) == [1] * len(INPUTS), kinds)
+        same_choice(symbols, lld_symbols("/opt:ref,noicf", "/lldmingw", *files))
+        flat("/entry:run", *files[:2], group("second", kinds[1], longer), failure="duplicate symbol x")
     # An object can ask for a name in its .drectve section.
     asks = build("asks", '.globl run\nrun: ret\n.section .drectve,"yn"\n.ascii " /INCLUDE:\\"wanted\\" "\n')
     run(AR, "rcs", "wanted.lib", build("wanted", '.section .text$w,"xr",discard,wanted\n.globl wanted\nwanted: ret\n'))

@@ -263,6 +263,3 @@ mod tests {
         assert_eq!(table, RaggedTable::filled([2, 1], true));
     }
 }
-
-#[cfg(kani)]
-mod proofs;

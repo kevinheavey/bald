@@ -157,7 +157,8 @@ pub(super) fn bin<'link>(
                     osec.sh_type = sh_type;
                 }
                 osec.align = osec.align.max(c.align.get());
-                let (offset, end) = crate::place(osec.size, c.align, c.size).map_err(anyhow::Error::msg)?;
+                let (offset, end) =
+                    bald_layout_bin_serial::place(osec.size, c.align, c.size).map_err(anyhow::Error::msg)?;
                 places[ci] = (idx, offset);
                 osec.size = end;
             }

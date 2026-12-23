@@ -34,7 +34,10 @@ pub fn blob_identity(bytes: &[u8]) -> (std::num::NonZeroU128, u32) {
 /// Store a mutable revision and its complement so a damaged marker cannot
 /// silently turn a required state into an optional one.
 pub fn revision_bytes(revision: Option<std::num::NonZeroU128>) -> [u8; 32] {
-    let value = revision.map_or(0, std::num::NonZeroU128::get);
+    let value = match revision {
+        Some(value) => value.get(),
+        None => 0,
+    };
     let mut bytes = [0; 32];
     bytes[..16].copy_from_slice(&value.to_le_bytes());
     bytes[16..].copy_from_slice(&(!value).to_le_bytes());

@@ -92,6 +92,22 @@ instance (v : View) (p : Part) : Decidable (TlsHeld v p) := inferInstanceAs (Dec
 /-- The slots of imports, which the loader writes. -/
 def Part.isSlots (p : Part) : Bool := p.section_.name.startsWith ".idata$5"
 
+/-- Each function of an object that is in the image kept its exception row. No
+relocation refers to a row, so nothing else would notice that one is gone. A
+row starts with the address of its function. -/
+def RowsKept (x : Plan) (f : Nat) (o : ObjectFile) (n : Nat) (s : Section) : Prop :=
+  isRows x.job s.name = true → ∀ q ∈ s.fixups.toList, q.offset%12 = 0 → ∀ t ∈ o.symbols[q.target]?,
+    match t.location with
+    | .inside m => (x.index[(f,m)]?).isSome → (x.index[(f,n)]?).isSome
+    | _ => True
+
+instance (x : Plan) (f : Nat) (o : ObjectFile) (n : Nat) (s : Section) : Decidable (RowsKept x f o n s) := by
+  unfold RowsKept
+  have (t : Symbol) : Decidable (match t.location with
+      | .inside m => (x.index[(f,m)]?).isSome → (x.index[(f,n)]?).isSome
+      | _ => True) := by split <;> infer_instance
+  infer_instance
+
 /-- What a successful link means for its output. `PeLinkProofs` draws
 conclusions about the running program. -/
 structure Facts (x : Plan) (b : ByteArray) (v : View) (r : Runtime) : Prop where
@@ -110,7 +126,7 @@ structure Facts (x : Plan) (b : ByteArray) (v : View) (r : Runtime) : Prop where
   indexed : ∀ y a, x.index[y]? = some a → ∃ p ∈ x.parts.toList, p.piece = y ∧ p.address = a
   sized : ∀ p ∈ x.parts.toList, p.section_.data.size ≤ p.section_.size ∧ (p.section_.size = 0 → p.section_.fixups.size = 0)
   apart : Layout.separate 0 (x.parts.toList.map fun p => (p.address,p.section_.size)) = true
-  aligned : ∀ p ∈ x.parts.toList, alignOf (outputName x.job p.section_.name) p.section_ ∣ p.address
+  aligned : ∀ p ∈ x.parts.toList, alignOf x.job p.section_ ∣ p.address
   held : ∀ p ∈ x.parts.toList, p.section_.size ≠ 0 → x.isUnwind p = false → ∃ r, HeldIn x b v p r
   names : x.names.toList.Nodup ∧ ∀ p ∈ x.parts.toList, x.names[p.group]? = some (outputName x.job p.section_.name)
   sorted : Ascending Sorted x.parts.toList
@@ -119,6 +135,7 @@ structure Facts (x : Plan) (b : ByteArray) (v : View) (r : Runtime) : Prop where
   /-- The exception directory has exactly the rows of the inputs. -/
   rows : (∀ p ∈ x.parts.toList, x.isUnwind p = true → ∃ d, x.contents p = .ok d ∧ Relocated x p d) ∧
     x.rows = .ok v.unwind.toList
+  guarded : ∀ f o, x.resolved.files[f]? = some (.object o) → ∀ n s, o.sections[n]? = some s → RowsKept x f o n s
   slots : ∀ p ∈ x.parts.toList, p.isSlots = true → SlotsFilled b v p
   /-- Imports are written nowhere else. -/
   slotted : ∀ a ∈ v.slots false, ∃ p ∈ x.parts.toList, p.isSlots = true ∧ p.address ≤ a ∧ a+8 ≤ p.stop
@@ -177,6 +194,22 @@ private def indexed (x : Plan) :
     simp only [known,Std.HashSet.contains_ofList,List.contains_iff_mem,List.mem_map,Prod.mk.injEq] at this
     exact this⟩
 
+/-- Check something for each element of an array, with its position. -/
+private def everyAt {P : Nat → α → Prop} (check : (i : Nat) → (a : α) → Result (PLift (P i a))) (xs : Array α) :
+    Result (PLift (∀ i a, xs[i]? = some a → P i a)) := do
+  let ok ← every (P := fun y : α × Nat => P y.2 y.1) (fun y => check y.2 y.1) xs.zipIdx.toList
+  return ⟨fun i a h => ok.down (a,i) (Array.mem_toList_iff.mpr (Array.mem_zipIdx_iff_getElem?.mpr h))⟩
+
+private def guarded (x : Plan) :
+    Result (PLift (∀ f o, x.resolved.files[f]? = some (.object o) → ∀ n s, o.sections[n]? = some s → RowsKept x f o n s)) := do
+  let ok ← everyAt (P := fun f l => ∀ o, l = .object o → ∀ n s, o.sections[n]? = some s → RowsKept x f o n s)
+    (fun f l => match l with
+      | .import _ => .ok ⟨fun _ e => by cases e⟩
+      | .object o => do
+        let one ← everyAt (fun n s => rule (RowsKept x f o n s) s!"{o.path}: a function lost its exception row") o.sections
+        return ⟨fun _ e => by cases e; exact one.down⟩) x.resolved.files
+  return ⟨fun f o h => ok.down f _ h o rfl⟩
+
 /-- Read the finished file back and check it. -/
 def audit (x : Plan) (b : ByteArray) : Result {y : View × Runtime // Facts x b y.1 y.2} := do
   let ⟨(v,r),sound,runtime,unwind,tls⟩ ← examine b
@@ -188,7 +221,7 @@ def audit (x : Plan) (b : ByteArray) : Result {y : View × Runtime // Facts x b 
   let sized ← rule (∀ p ∈ x.parts.toList, p.section_.data.size ≤ p.section_.size ∧
     (p.section_.size = 0 → p.section_.fixups.size = 0)) "a section is shorter than its contents"
   let apart ← rule (Layout.separate 0 (x.parts.toList.map fun p => (p.address,p.section_.size)) = true) "sections overlap"
-  let aligned ← every (fun p => named x p (rule (alignOf (outputName x.job p.section_.name) p.section_ ∣ p.address) "misaligned"))
+  let aligned ← every (fun p => named x p (rule (alignOf x.job p.section_ ∣ p.address) "misaligned"))
     x.parts.toList
   let held ← every (fun p => if h : p.section_.size ≠ 0 ∧ x.isUnwind p = false then do
       let ok ← named x p (heldIn x b v p)
@@ -201,6 +234,7 @@ def audit (x : Plan) (b : ByteArray) : Result {y : View × Runtime // Facts x b 
     "wrong base relocations"
   let rows ← every (fun p => named x p (unwindPart x p)) x.parts.toList
   let all ← rule (x.rows.toOption = some v.unwind.toList) "wrong exception directory"
+  let guarded ← guarded x
   let slots ← rule (∀ p ∈ x.parts.toList, p.isSlots = true →
     ∀ i ∈ List.range (p.section_.size/8), (v.mapped b).number (p.address+8*i) 8 ≠ 0 → p.address+8*i ∈ v.slots false)
     "the loader misses an import"
@@ -218,7 +252,7 @@ def audit (x : Plan) (b : ByteArray) : Result {y : View × Runtime // Facts x b 
       split at h
       · rename_i f; simp only [f,ite_true]; exact h
       · rename_i f; simp only [f]; exact exact h,
-    ⟨rows.down,exact all.down⟩,slots.down,fun a h => by
+    ⟨rows.down,exact all.down⟩,guarded.down,slots.down,fun a h => by
       obtain ⟨p,hp,le⟩ := List.any_eq_true.mp (slotted.down a h)
       exact ⟨p,(List.mem_filter.mp hp).1,(List.mem_filter.mp hp).2,of_decide_eq_true le⟩,imported.down,threads.down,template.down⟩
 

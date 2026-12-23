@@ -277,6 +277,24 @@ fn riscv_gp_reaches_a_label_in_an_empty_section_that_stays_at_its_anchor() {
     }
 }
 
+/// The same with no `.data` and the lazily bound `.got.plt` before both,
+/// whose reserved words are the last of RELRO, or with `.got`, all of which is.
+#[test]
+fn riscv_gp_reaches_a_label_in_an_empty_section_after_relro() {
+    let dir = &scratch_dir();
+    let source = ".globl _start\n_start: lla a0, end\n call imported\n ret\n\
+                  .section .tm_clone_table,\"aw\"\n.p2align 3\nend:\n\
+                  .section .sdata,\"aw\"\n.p2align 3\n.space 8\n.bss\n.space 8192\n";
+    let library = assemble(dir, "riscv64", "", "library", ".globl imported\nimported: ret\n");
+    linked(dir, "ld", &["-shared", library.to_str().unwrap(), "-o", "library.so"]);
+    let object = assemble(dir, "riscv64", "+relax", "after", source);
+    for binding in ["lazy", "now"] {
+        linked(dir, "ld", &["-z", binding, object.to_str().unwrap(), "library.so", "-o", "after"]);
+        let code = disassemble(&dir.join("after"));
+        assert!(code.contains("a0, gp, -0x800"), "{binding}: {code}");
+    }
+}
+
 /// Two of the places GNU ld may put gp at agree before relaxation, 2 KiB past
 /// `.sdata` and 2 KiB before the end of `.sbss`, or nearly so. Here `.sdata`
 /// is read-only, so a page boundary between them lets either one win.
@@ -295,6 +313,23 @@ fn riscv_gp_holds_back_where_its_anchor_can_change() {
             let object = assemble(dir, "riscv64", "+relax", &format!("either{small}-{data}"), &source);
             linked(dir, "ld", &["-z", "norelro", object.to_str().unwrap(), "-o", "either"]);
         }
+    }
+}
+
+/// An empty `.sbss` is not in the image, but the image ends at its alignment:
+/// 2 KiB before that end takes over from 2 KiB past `.data` as gp's place.
+#[test]
+fn riscv_gp_counts_the_alignment_of_an_empty_section() {
+    let dir = &scratch_dir();
+    for calls in 0..64 {
+        let source = format!(
+            ".attribute arch, \"rv64i2p1\"\n.globl _start\n_start: lla a0, first\n\
+             .rept {calls}\n call f\n.endr\n ret\nf: ret\n.space 200\n.data\n.p2align 2\nfirst: .space 2032\n.bss\n\
+             .section .sbss,\"aw\",@nobits\n.p2align 7\nempty:\n\
+             .section .tm_clone_table,\"aw\"\n.p2align 2\n.space 2040\n"
+        );
+        let object = assemble(dir, "riscv64", "+relax", &format!("empty{calls}"), &source);
+        linked(dir, "ld", &[object.to_str().unwrap(), "-o", "empty"]);
     }
 }
 

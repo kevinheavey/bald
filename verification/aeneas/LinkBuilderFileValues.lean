@@ -8,7 +8,7 @@ open Mutation Aeneas.Control.Data
 inductive V where
   | cached | patch | empty | data | bytes | decoded | gotBlob | blob | policy | predicate | proofs
   | computed | gotFp | fp | arch | wasArch | different | sections | n | hashes | count | changedCount
-  | header | oldHeader | changedHeader | strings | oldStrings | changedStrings
+  | header | oldHeader | changedHeader | strings | oldStrings | changedStrings | incremental | runsOn
   | vector | aggregate | slice | hash | grouped | changedGroup | origin | no | flags
   | sizeStart | maybeWindows | taken | found | windows | parallel | items | indexed | iter | next
   | residual | reject | candidate | newHash | time | old
@@ -18,6 +18,7 @@ inductive V where
 
 def place (e : Env V) : String → Option V
   | "_1.patch_file_off" => takeAs (e.lookup "_1") .cached .origin
+  | "_1.incremental" => takeAs (e.lookup "_1") .cached .incremental
   | "_1.entry_mtime_off" => takeAs (e.lookup "_1") .cached .stamp
   | "(*_2).fields" => takeAs (e.lookup "_2") .candidate .fields
   | "(_10 as variant core::ops::control_flow::ControlFlow::Continue)._0" =>
@@ -28,10 +29,10 @@ def place (e : Env V) : String → Option V
     takeAs (e.lookup "_17") .gotFp .fp
   | "(_17 as variant core::ops::control_flow::ControlFlow::Break)._0" =>
     takeAs (e.lookup "_17") .gotFp .residual
-  | "(_78 as variant core::ops::control_flow::ControlFlow::Continue)._0" =>
-    takeAs (e.lookup "_78") .found .windows
-  | "(_78 as variant core::ops::control_flow::ControlFlow::Break)._0" =>
-    takeAs (e.lookup "_78") .found .residual
+  | "(_84 as variant core::ops::control_flow::ControlFlow::Continue)._0" =>
+    takeAs (e.lookup "_84") .found .windows
+  | "(_84 as variant core::ops::control_flow::ControlFlow::Break)._0" =>
+    takeAs (e.lookup "_84") .found .residual
   | "_16.shdr_hash" => takeAs (e.lookup "_16") .fp .header
   | "_9.shdr_hash" => takeAs (e.lookup "_9") .blob .oldHeader
   | "_16.strtab_hash" => takeAs (e.lookup "_16") .fp .strings
@@ -56,7 +57,7 @@ def reference (e : Env V) : String → Option V
   | "&_16.secs" => takeAs (e.lookup "_16") .fp .sections
   | "&_9.sechash" => takeAs (e.lookup "_9") .blob .hashes
   | "&two-phase-mut _16.patch_windows" => takeAs (e.lookup "_16") .fp .maybeWindows
-  | "unsize_cast<&'1518 (dyn core::ops::function::Fn<(usize,), bool> + '1519), &bald_input_cache_patch::build_patch_file::{impl core::ops::function::Fn<(usize,), bool> for bald_input_cache_patch::build_patch_file::{closure}<'_0, '_1, '_2, '_3, '_4, '_5>}::{vtable}<'1550, '1551, '1552, '1553, '1554, '1555>>(move _24)" =>
+  | "unsize_cast<&'1522 (dyn core::ops::function::Fn<(usize,), bool> + '1523), &bald_input_cache_patch::build_patch_file::{impl core::ops::function::Fn<(usize,), bool> for bald_input_cache_patch::build_patch_file::{closure}<'_0, '_1, '_2, '_3, '_4, '_5>}::{vtable}<'1554, '1555, '1556, '1557, '1558, '1559>>(move _24)" =>
     takeAs (e.lookup "_24") .policy .predicate
   | s => do e.lookup (← borrowed s)
 
@@ -73,6 +74,7 @@ def call (name : String) (xs : List V) : Option V :=
   | "alloc::vec::{alloc::vec::Vec<T>}::len",[.hashes] => some .count
   | "alloc::vec::{alloc::vec::Vec<T>}::new",[] => some .vector
   | "alloc::vec::{impl core::ops::deref::Deref<[T]> for alloc::vec::Vec<T>}::deref",[.sections] => some .slice
+  | "bald_elf64_view::runs_on::any",[.bytes] => some .runsOn
   | "bald_input_fingerprint::aggregate_hash",[.slice,.aggregate] => some .hash
   | "alloc::vec::from_elem_global",[.no,.n] => some .flags
   | "bald_input_cache_fingerprint::{bald_input_cache_fingerprint::PatchBlobView<'_0>}::section_sizes_offset",[.blob] => some .sizeStart

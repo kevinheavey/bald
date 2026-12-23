@@ -2,7 +2,32 @@
 # scripts/check-crates-aeneas.py --format elf. See scripts/crates-aeneas.toml and
 # scripts/crates-aeneas-wasm.toml for the keys.
 
+[models]
+"I64.Insts.CoreConvertFromU8.from" = "fun x => ok (IScalar.mk (x.bv.setWidth 64))"
+"core.num.Usize.checked_ilog2" = "fun x => if x.val = 0 then ok none else do let i ← core.num.Usize.ilog2 x; ok (some i)"
+"core.num.nonzero.NonZero.Insts.CoreCmpPartialEqNonZero.eq" = "fun x y => cmpPartialEqInst.eq (ZeroablePrimitiveInst.fromInner x.inner) (ZeroablePrimitiveInst.fromInner y.inner)"
+
 [bucket-sort]
 roots = ["crate::prefixes", "crate::advance"]
 cases = "ScatterSlotsCases"
 modules = { Straight = [], ScatterSlots = ["slot_order", "slots_perm", "walk_exact", "prefixes_exact", "scatter_exact"] }
+
+[binary-read]
+roots = ["crate::leb128::read_uleb128", "crate::leb128::read_sleb128", "crate::leb128::uleb128_2_or_3", "crate::lookup::ForwardLookup::new", "crate::lookup::ForwardLookup::find"]
+cases = "BinaryReadCases"
+modules = { Straight = [], LebDigits = [], LebRead = [], LebUnsigned = ["read_uleb128_decodes"], LebSigned = ["read_sleb128_decodes"], LebShort = ["uleb128_2_or_3_agrees"], ForwardCursor = ["new_is_ready", "find_is_first"] }
+
+[input-cache-check]
+roots = ["crate::revision_bytes", "crate::read_revision"]
+cases = "RevisionStampCases"
+modules = { Straight = [], RevisionStamp = ["revision_reads_back", "damaged_byte_is_rejected"] }
+
+[input-cache-format]
+roots = ["crate::recorded::StrictChurn::from_hashes", "crate::recorded::StrictChurn::for_command"]
+cases = "CommandStampCases"
+modules = { CommandStamp = ["stamp_belongs_to_recorded_command"] }
+
+[ragged-table]
+roots = ["crate::RaggedSet::into_sorted_positions"]
+cases = "RaggedOrderCases"
+modules = { Straight = [], RaggedOrder = ["positions_in_order"] }

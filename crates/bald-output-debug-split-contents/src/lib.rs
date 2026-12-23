@@ -1,6 +1,7 @@
 //! What the two files of `--separate-debug-file` hold: which sections are
 //! debugging ones, the link between the files, and where a debug file's
 //! allocated contents go.
+pub mod pieces;
 use anyhow::{Result, bail};
 use bald_binary_read::endian::Endian;
 use std::ops::Range;
@@ -72,6 +73,36 @@ pub fn shift(moved: &[Run], offset: u64) -> u64 {
     moved.iter().find(|run| run.old.contains(&offset)).map_or(0, |run| run.shift)
 }
 
+/// The distance the unloaded sections of a large image move down in its debug
+/// file when they keep their places among themselves: from after the loaded
+/// contents, which end at `loaded_end`, to after the debug file's `head`.
+/// The writer can then store them into the debug file directly, through one
+/// mapping of both files. The move is by whole huge pages: Linux maps a large
+/// folio of the page cache at once only where address and file offset agree
+/// that far, and Godot's debug link took 2.4 s instead of 0.5 s without.
+///
+/// `sections` are the offset, size and alignment of each in file order. The
+/// answer depends on nothing else, so that every way of making the file
+/// agrees. `None` packs them instead: a small image, or one with room between
+/// its sections.
+pub fn block_shift(head: u64, loaded_end: u64, sections: impl IntoIterator<Item = (u64, u64, u64)>) -> Option<u64> {
+    const PAGES: u64 = 2 << 20;
+    const LARGE: u64 = 64 << 20;
+    const GAPS: u64 = 1 << 20;
+    let (mut first, mut end, mut gaps, mut total) = (None, loaded_end, 0u64, 0u64);
+    for (offset, size, align) in sections.into_iter().filter(|section| section.1 != 0) {
+        if offset < end || align > PAGES {
+            return None;
+        }
+        gaps += if first.is_some() { offset - end } else { 0 };
+        first.get_or_insert(offset);
+        total = total.checked_add(size)?;
+        end = offset.checked_add(size)?;
+    }
+    let room = first?.checked_sub(head)?;
+    (total >= LARGE && gaps <= GAPS).then_some(room & !(PAGES - 1))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -102,5 +133,19 @@ mod tests {
         assert_eq!(&body[..9], b"prog.dbg\0");
         assert_eq!(&body[12..], &0x1234_5678u32.to_le_bytes());
         assert!(debuglink_body(b"bad\0name", 0, Endian::Little).is_err());
+    }
+    #[test]
+    fn a_large_block_moves_by_whole_pages_and_others_are_packed() {
+        const M: u64 = 1 << 20;
+        let shift = |head, sections: &[(u64, u64, u64)]| block_shift(head, 10 * M, sections.iter().copied());
+        let large = [(10 * M + 5, 40 * M, 1), (50 * M + 8, 0, 8), (50 * M + 8, 30 * M, 8)];
+        assert_eq!(shift(900, &large), Some(8 * M));
+        assert_eq!(shift(5, &large), Some(10 * M));
+        assert_eq!(shift(11 * M, &large), None);
+        assert_eq!(shift(900, &large[..1]), None);
+        assert_eq!(shift(900, &[(9 * M, 80 * M, 1)]), None);
+        assert_eq!(shift(900, &[(10 * M, 80 * M, 4 * M)]), None);
+        assert_eq!(shift(900, &[(10 * M, 40 * M, 1), (60 * M, 40 * M, 1)]), None);
+        assert_eq!(shift(900, &[]), None);
     }
 }
