@@ -202,9 +202,19 @@ main:
   .long 0
   mov (%r8),%eax
   sub $9,%eax
+  # The second name in the table, whose addend is a place in the table.
+  lea names(%rip),%rdx
+  movslq 4(%rdx),%rcx
+  cmpb $'b',(%rcx,%rdx)
+  jne 1f
   pop %r12
   ret
 1: ud2
+.section .rodata.names,"a"
+names: .long first-names, second-names
+.section .rodata.str1.1,"aMS",@progbits,1
+first: .string "a"
+second: .string "b"
 """
 
 

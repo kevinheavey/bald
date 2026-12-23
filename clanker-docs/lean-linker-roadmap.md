@@ -593,18 +593,10 @@ supports them.
 #### Stream 68: Real dynamic programs
 
 **Now:** [`LinkReferenceCompare`](system-link.md#comparing-other-linkers) accepts small C and C++
-programs, including one with `--icf=all`. It wrongly rejects Rust release programs from every linker
-that was tried. `rustc -O` on a hello world, linked by Bald, is enough (names demangled):
-
-> `(.text.main): missing relocation for 'std::rt::lang_start_internal'`
-
-A larger program (`bald-validate` itself) gives that message for Bald, `GOT or PLT reference to
-'std::panicking::HOOK' differs` for GNU ld, and `reference to '.Lanon…' differs` in a
-switch table for LLD and for the Lean linker's own file. Each stops at the first error, so
-there may be more behind it.
+programs, including one with `--icf=all`, and small Rust programs that use the standard library, with
+and without optimization. Larger programs may still fail. Each stops at the first error.
 
 **Next**
-- Fix these three, each with a small test.
 - Take in shared libraries, C++ release programs, ripgrep and Ninja, then a development build of Bald
   (2.4 million relocations). Measure time and memory. Comparing a 37 MB program took about a second up to
   the first error. The Rust validator took 73 to 104 seconds on links of Bald.
