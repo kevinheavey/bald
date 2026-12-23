@@ -280,12 +280,15 @@ fn walk_occurrences<'link>(
                 };
                 if large { par.iter(&state.unresolved).any(hit) } else { state.unresolved.iter().any(hit) }
             };
+            if !lld && dso.as_needed && !demanded_directly {
+                state.expect_asks(dsos, dso.refs.len());
+            }
             let demanded_directly = demanded_directly
                 || (!lld
                     && dso.as_needed
                     && bald_dso_selection_policy::forced::self_demand(dso, |name| {
                         regular_definition_available(name, position, resolution, order, state, schedule)
-                            || defined_by(dsos, &state.used_dsos, name)
+                            || state.is_provided(dsos, name)
                     }))
                 || defaults.iter().any(|name| {
                     state.unresolved.get(name).is_some_and(|demand| {
@@ -321,15 +324,13 @@ fn defined_by_used<'a>(
     count: usize,
     name: impl Fn(usize) -> Option<&'a [u8]> + Sync + Send,
 ) -> Option<Vec<bool>> {
-    (count >= 1024).then(|| {
-        let used = &state.used_dsos;
-        par.into_iter(0..count).map(|at| name(at).is_some_and(|name| defined_by(dsos, used, name))).collect()
-    })
+    (count >= 1024)
+        .then(|| par.into_iter(0..count).map(|at| name(at).is_some_and(|name| state.is_provided(dsos, name))).collect())
 }
 fn apply_regular_before<'link>(
     par: &bald_par::Par,
     before: InputBoundary,
-    dsos: &[SharedObject],
+    dsos: &[SharedObject<'link>],
     state: &mut DemandState<'link>,
     schedule: &mut RegularSchedule<'link>,
 ) {
@@ -339,6 +340,7 @@ fn apply_regular_before<'link>(
     };
     let pending = &schedule.events[schedule.next..];
     let pending = &pending[..pending.iter().position(|event| !due(event)).unwrap_or(pending.len())];
+    state.expect_asks(dsos, pending.len());
     // Applying events keeps no library, so the answers hold for them all.
     let defined = defined_by_used(par, dsos, state, pending.len(), |at| match pending[at].1 {
         RegularEvent::Demand(name, _) => Some(name),
@@ -362,10 +364,9 @@ fn apply_regular_event<'link>(
 ) {
     match event {
         RegularEvent::Demand(name, diagnostic) => {
-            if !state.available_regular_defs.contains(name)
-                && !defined.unwrap_or_else(|| defined_by(dsos, &state.used_dsos, name))
+            if !state.available_regular_defs.contains(name) && !defined.unwrap_or_else(|| state.is_provided(dsos, name))
             {
-                let demand = state.unresolved.entry(name).or_default();
+                let demand = state.demand(name);
                 demand.regular = true;
                 demand.regular_diagnostic |= diagnostic;
             }
@@ -382,7 +383,7 @@ fn apply_regular_event<'link>(
                 let dso = &dsos[id.index()];
                 dso.definition(name).is_some_and(|symbol| dso.displaces_common(symbol))
             });
-            let demand = state.unresolved.entry(name).or_default();
+            let demand = state.demand(name);
             demand.regular = false;
             demand.regular_diagnostic = false;
             demand.dso = false;
@@ -421,14 +422,14 @@ fn apply_definitions_before<'link>(
 fn activate_indirect_dependencies(index: usize, dsos: &[SharedObject], identities: &[DsoId], state: &mut DemandState) {
     drop(mark_available_dsos(dsos, identities, index, &mut state.available_dsos));
 }
-fn retain_direct_dso(
+fn retain_direct_dso<'link>(
     par: &bald_par::Par,
     index: usize,
-    dsos: &[SharedObject],
+    dsos: &[SharedObject<'link>],
     identities: &[DsoId],
-    state: &mut DemandState,
+    state: &mut DemandState<'link>,
 ) {
-    if state.used_dsos.insert(DsoId::from_usize_unchecked(index))
+    if state.keep_library(par, dsos, index)
         && let Some(order) = &mut state.archive_order
     {
         order.push(DsoId::from_usize_unchecked(index));
@@ -437,20 +438,6 @@ fn retain_direct_dso(
         seen.insert(identities[index]);
     }
     drop(mark_available_dsos(dsos, identities, index, &mut state.available_dsos));
-    let keep = |name: &[u8], demand: &Demand| {
-        dsos[index].definition(name).is_none_or(|symbol| demand.common && !dsos[index].displaces_common(symbol))
-    };
-    // Each kept library re-checks every unresolved name: find the answered
-    // names in parallel, then drop them in the order `retain` would.
-    if state.unresolved.len() >= 1024 {
-        let answered: Vec<&[u8]> =
-            par.iter(&state.unresolved).filter(|&(name, demand)| !keep(name, demand)).map(|(&name, _)| name).collect();
-        for name in answered {
-            state.unresolved.remove(name);
-        }
-    } else {
-        state.unresolved.retain(|name, demand| keep(name, demand));
-    }
 }
 fn record_strong_references<'link>(
     par: &bald_par::Par,
@@ -463,6 +450,7 @@ fn record_strong_references<'link>(
 ) {
     // Kept libraries drive demand except for their available DT_NEEDED dependencies.
     let references = &dsos[dso_index].refs;
+    state.expect_asks(dsos, references.len());
     let defined = defined_by_used(par, dsos, state, references.len(), |at| {
         let reference = &references[at];
         (reference.kind == DsoRefKind::Strong).then_some(reference.name)
@@ -472,8 +460,8 @@ fn record_strong_references<'link>(
             continue;
         }
         let regular = regular_definition_available(reference.name, dso_position, resolution, order, state, schedule);
-        let available_dso = (defined.as_ref())
-            .map_or_else(|| defined_by(dsos, &state.used_dsos, reference.name), |defined| defined[at]);
+        let available_dso =
+            (defined.as_ref()).map_or_else(|| state.is_provided(dsos, reference.name), |defined| defined[at]);
         if !regular && !available_dso {
             state.dso_demand(reference.name);
         }
@@ -527,7 +515,7 @@ fn regular_definition_available<'link>(
 }
 fn finish_regular_events<'link>(
     par: &bald_par::Par,
-    dsos: &[SharedObject],
+    dsos: &[SharedObject<'link>],
     resolution: &Resolution<'link>,
     state: &mut DemandState<'link>,
     schedule: &mut RegularSchedule<'link>,
@@ -565,7 +553,7 @@ fn check_unresolved(
                         let dso = &dsos[id.index()];
                         dso.definition(name).is_some_and(|symbol| dso.displaces_common(symbol))
                     })
-                    && !defined_by(dsos, &state.used_dsos, name)
+                    && !state.is_provided(dsos, name)
                     && report_dso))
                 .then_some(*name)
         })

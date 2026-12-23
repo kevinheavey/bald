@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-dso-first-definition.workspace = true
 bald-elf-types.workspace = true
 bald-args-diagnostics.workspace = true
 bald-undefined-references.workspace = true

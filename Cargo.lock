@@ -2004,6 +2004,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-dso-first-definition"
+version = "1.0.0"
+dependencies = [
+ "bald-dso-definitions",
+ "bald-dynamic",
+ "bald-elf-types",
+ "bald-input-storage",
+ "bald-par",
+ "bald-rayon",
+ "bald-test-support-elf-images",
+ "bald-test-support-par",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-dso-gnu-hash"
 version = "3.2.0"
 dependencies = [
@@ -2657,6 +2672,7 @@ dependencies = [
  "bald-args-native",
  "bald-args-output-mode",
  "bald-binary-read",
+ "bald-dso-first-definition",
  "bald-dynamic",
  "bald-elf-abi",
  "bald-elf-types",
@@ -8736,7 +8752,14 @@ dependencies = [
 name = "bald-layout-dyn-demand"
 version = "18.0.0"
 dependencies = [
+ "bald-dso-definitions",
+ "bald-dynamic",
+ "bald-input-storage",
  "bald-input-types",
+ "bald-par",
+ "bald-rayon",
+ "bald-test-support-elf-images",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -9100,6 +9123,7 @@ dependencies = [
  "bald-args-diagnostics",
  "bald-args-elf",
  "bald-dso-definitions",
+ "bald-dso-first-definition",
  "bald-dso-group-rescan",
  "bald-dso-selection-policy",
  "bald-dynamic",
@@ -21934,6 +21958,7 @@ dependencies = [
  "bald-binary-read",
  "bald-byte-search",
  "bald-dso-definitions",
+ "bald-dso-first-definition",
  "bald-dynamic",
  "bald-elf-reserved-symbols",
  "bald-elf-types",

@@ -9,8 +9,17 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-dso-definitions.workspace = true
+bald-dynamic.workspace = true
+bald-par.workspace = true
+rayon.workspace = true
 bald-input-types.workspace = true
 rustc-hash.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
+bald-input-storage = { path = "../bald-input-storage" }
+bald-test-support-elf-images = { path = "../bald-test-support-elf-images" }
 
 [lints]
 workspace = true

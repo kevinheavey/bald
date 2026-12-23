@@ -1,4 +1,5 @@
 #![forbid(clippy::pub_use)]
+pub mod provided;
 pub mod ranks;
 use bald_input_types::{DsoId, GlobalId};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -33,6 +34,9 @@ pub struct DemandState<'link> {
     /// GNU LTO COMMON imports retain the provider selected by positional replay.
     pub common_providers: FxHashMap<&'link [u8], DsoId>,
     pub archive_order: Option<Vec<DsoId>>,
+    pub provided: provided::Provided<'link>,
+    /// The `name@@V` demands, listed once a kept library needs them.
+    pub default_versions: Option<Vec<&'link [u8]>>,
 }
 #[derive(Default)]
 pub struct RegularSchedule<'link> {
@@ -58,13 +62,21 @@ impl<'link> DemandState<'link> {
             }
         }
     }
+    /// The demand for `name`, added if there is none. Once libraries are being
+    /// kept, demands are added only here.
+    pub fn demand(&mut self, name: &'link [u8]) -> &mut Demand {
+        self.unresolved.entry(name).or_insert_with(|| {
+            if let Some(versioned) = &mut self.default_versions
+                && provided::default_version(name)
+            {
+                versioned.push(name);
+            }
+            Demand::default()
+        })
+    }
     pub fn dso_demand(&mut self, name: &'link [u8]) {
-        self.unresolved
-            .entry(name)
-            .or_insert_with(|| {
-                self.dso_undefined_generation += 1;
-                Demand::default()
-            })
-            .dso = true;
+        let before = self.unresolved.len();
+        self.demand(name).dso = true;
+        self.dso_undefined_generation += self.unresolved.len() - before;
     }
 }

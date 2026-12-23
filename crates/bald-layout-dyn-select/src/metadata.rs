@@ -1,4 +1,5 @@
 use crate::EffectiveDynamic;
+use bald_dso_first_definition::mention::FirstMentions;
 use bald_input_types::{DsoId, FileRef, GlobalId};
 use bald_resolve_types::{Definition, DynamicSource, Global, Resolution};
 use rustc_hash::FxHashMap;
@@ -25,6 +26,8 @@ pub(super) fn effective_dynamic(
     };
     let imports: Vec<GlobalId> =
         import_order.iter().chain(naked_dynamic_imports).copied().filter(|global| first(global)).collect();
+    let retained: Vec<_> = retained_dsos.iter().map(|id| &dsos[id.index()]).collect();
+    let mentions = FirstMentions::new(par, retained, imports.len(), !options.lld);
     let judged: Vec<Option<EffectiveDynamic>> = (par.iter(&imports))
         .with_min_len(256)
         .map(|&global_index| {
@@ -41,7 +44,12 @@ pub(super) fn effective_dynamic(
             let (source, sym_type, size) = if demoted {
                 (DynamicSource::UNRESOLVED, global.unresolved_type(), 0)
             } else {
-                bald_dso_selection_policy::selected_metadata(dsos, global, retained_dsos, options.lld)
+                let (skipped, searched) = retained_dsos.split_at(mentions.skip(global.name()));
+                // Only the library the import is bound to counts wherever it is.
+                let bound = matches!(global.def, Definition::Dynamic { source, .. }
+                    if source.dso().is_some_and(|id| skipped.contains(&id)));
+                let searched = if bound { retained_dsos } else { searched };
+                bald_dso_selection_policy::selected_metadata(dsos, global, searched, options.lld)
             };
             let mut selected = EffectiveDynamic { source, sym_type, size };
             if options.lld && selected.source.dso().is_none() {
