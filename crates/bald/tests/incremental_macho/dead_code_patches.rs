@@ -275,3 +275,34 @@ fn a_hidden_winner_with_a_visible_copy_dies_with_its_last_use() {
         assert_eq!(names(&t, "out"), names(&t, "fresh/out"), "{body}");
     }
 }
+
+/// Dead stripping dropped a strong function nothing used. A weak copy that
+/// an edit brings, and calls, still loses to it: a patch called the copy.
+#[test]
+fn a_new_weak_copy_loses_to_a_stripped_strong_definition() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    let flags = ["-dead_strip", "-exported_symbol", "_ea", "-undefined", "dynamic_lookup"];
+    for hidden in ["", ".private_extern _f\n"] {
+        let t = Md::new();
+        std::fs::create_dir(t.path("fresh")).unwrap();
+        let assemble = |name: &str, source: &str| {
+            t.cc_for("arm64-apple-macos11", name, &format!(".text\n{source}\n.subsections_via_symbols\n"))
+        };
+        let strong = assemble("b.s", ".globl _f\n.p2align 2\n_f: mov w0, #1\nret");
+        let copy = format!("{hidden}.globl _f\n.weak_definition _f\n.p2align 2\n_f: mov w0, #2\nret");
+        for (body, copy) in [("nop", ""), ("nop\nnop", ""), ("bl _f", &*copy), ("nop", ""), ("bl _f", "")] {
+            let object = assemble("a.s", &format!(".globl _ea\n.p2align 2\n_ea: {body}\nret\n{copy}"));
+            for cold in [false, true] {
+                link(&t, &[&object, &strong], &flags, cold);
+                let path = t.path(if cold { "fresh/out" } else { "out" });
+                let image = bald_test_support_incremental::read_output(path).unwrap();
+                if let Some(f) = symbol_table(&image).iter().find(|symbol| symbol.name == "_f") {
+                    let code = bald_test_support_macho::image::read_at_vmaddr(&image, f.n_value, 4).unwrap();
+                    // `mov w0, #1`
+                    assert_eq!(code, 0x5280_0020u32.to_le_bytes(), "{hidden}{body} cold={cold}");
+                }
+            }
+            assert_eq!(names(&t, "out"), names(&t, "fresh/out"), "{hidden}{body}");
+        }
+    }
+}

@@ -266,6 +266,15 @@ fn elect(
         Some(global) if global.addr != 0 && rest.copies != 0 && global.flags & GlobalState::WEAK == 0 => {
             return Err(format!("{} is weak now, and an earlier weak copy may win", global.name));
         }
+        // An unchanged object's strong definition wins, though nothing used
+        // it and dead stripping dropped it: it is not in the image to use.
+        Some(global)
+            if global.addr == 0
+                && global.flags & (GlobalState::WEAK | GlobalState::ABSOLUTE) == 0
+                && global.definer.is_some_and(|definer| !replaced(definer.get())) =>
+        {
+            return Err(format!("weak {} loses to a definition the image dropped", global.name));
+        }
         // Its copies were all dead in the image: an unchanged object's copy
         // may come first in link order.
         Some(global) if global.addr == 0 && rest.copies != 0 => {
