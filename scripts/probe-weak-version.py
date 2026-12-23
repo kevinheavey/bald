@@ -15,7 +15,7 @@ and LLD 18.1.8 / 19.1.7 keep the requirement mandatory. Rust's LLD 23.1.1
 and Bald's LLD personality set VER_FLG_WEAK and glibc warns but runs.
 Prepend the appropriate bin directory to PATH to choose the reference LLD.
 
-This is an execution probe. The Rust validator never runs the image.
+This is an execution probe. The link checkers never run the image.
 """
 
 import argparse

@@ -1,5 +1,6 @@
 import LinkReferenceDynamicGcRuntime
-import LinkReferenceDynamicTls
+import LinkReferenceDynamic
+import DynTlsElf
 import LinkReferenceDynamicExtended
 
 /-! Collection for ordinary shared objects and freestanding PIEs. Use
@@ -10,33 +11,12 @@ open Relr.Elf Relr.Elf.Objects
 open Relr.Dynamic.Gc (Graph mark)
 open LinkObjects
 
-/-- Leave language-specific roots, TLS and exception tables
-to the runtime collector. Ordinary PIC code needs no startup stub. -/
-def runtime (inputs : List (Bool × InputFile)) (extra : List InputFile) :
-    Except String Bool := do
-  let (os,ds) := inputs.partition fun (_,b) => number b.bytes 16 2 == 1
-  let fs ← os.mapM fun (_,b) => readInfoAs 8 1 b.bytes
-  return SharedLanguage.requested fs || (← SharedLanguage.fragments (os.map (·.2.bytes)) fs) ||
-    fs.any (fun f =>
-    Tls.isProvider f || TlsUse.isConsumer f) ||
-    ((ds.map Prod.snd ++ extra).map InputFile.bytes).any (fun b =>
-      TlsStartup.languageDependency b || TlsUse.hasTemplate b)
-
 structure Input where
   files : List Batch.ObjectFile
   defs : List Objects.Symbol
   exports : List Export
   pie : Bool
   publish : Bool
-
-def read (objects : List ByteArray) (version : Option Name) (script : VersionScript)
-    (pie publish : Bool) : Except String Input := do
-  let files ← objects.indexed.mapM fun (i,b) => Batch.read objects i b
-  let files := Batch.selectGroups files
-  let defs ← Batch.Common.regular files
-  let refs := (files.flatMap Batch.globals).filter (·.sect == 0)
-  let defs ← Batch.applyVisibility defs refs version script
-  return ⟨files,defs,← exportsOf defs version script,pie,publish⟩
 
 def root (p : Input) (required : List Pie.Demand) (e : Export) :=
   (p.pie && e.name == ascii "_start") ||
@@ -97,15 +77,5 @@ structure Result (flavor : Selection.Order) (pie : Bool) (run : List Pie.Demand 
   required : List Pie.Demand
   picked : run required = .ok selected
   stable : demands flavor pie selected = .ok required
-
-def select (flavor : Selection.Order) (pie : Bool) (run : List Pie.Demand → Except String Selection.Inputs) (bound : Nat) :
-    Except String (Result flavor pie run) := do
-  let mut required := []
-  for _ in [:bound+1] do
-    let ⟨selected,picked⟩ ← Extended.witness (run required)
-    let ⟨more,ok⟩ ← Extended.witness (demands flavor pie selected)
-    if h : more = required then return ⟨selected,required,picked,h ▸ ok⟩
-    required := more
-  throw "unstable ordinary roots"
 
 end LinkReference.Dynamic.GcOrdinary

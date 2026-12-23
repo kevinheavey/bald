@@ -121,10 +121,4 @@ theorem _root_.LinkReference.Dynamic.Compare.Chain.Twin.startup {dst : Source} {
   obtain ⟨r,hr⟩ := starts two
   exact ⟨l,r,hl,hr,fun k => by rw [state hl,state hr]⟩
 
-theorem startupAgreement {j : Job} {b : ByteArray} {libs fuel} (a : AgreementAt j b libs n fuel) :
-    ∃ l r, Started a.left a.trace n l ∧ Started a.right a.trace n r ∧
-      ∀ k, (locate (catalog a.left) k).bind (fun p => l.heap.lookup p) =
-        (locate (catalog a.right) k).bind (fun p => r.heap.lookup p) :=
-  a.toTwin.startup
-
 end LinkReference.Dynamic.Compare.Chain.Startup

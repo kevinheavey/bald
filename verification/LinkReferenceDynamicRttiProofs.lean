@@ -1,4 +1,5 @@
-import LinkReferenceDynamicLibcProofs
+import LinkReferenceDynamicRelrProofs
+import LinkReferenceDynamicLibc
 
 /-! Descriptor selection, finite inheritance graphs. -/
 namespace LinkReference.Dynamic

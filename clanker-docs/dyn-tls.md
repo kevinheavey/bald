@@ -40,7 +40,7 @@ With the Lean modules built and on LEAN_PATH, run from the repository root
 
 ```sh
 python3 verification/dyn_tls.py --linker target/debug/bald-elf
-python3 verification/dyn_tls.py --reference "$LEAN_PATH/LinkReferenceDynamicMain"
+python3 verification/dyn_tls.py --reference "$LEAN_PATH/LinkReferenceLinker"
 ```
 
 On Linux x86-64 with GNU as and glibc, the test builds two providers and
@@ -53,23 +53,14 @@ per block before and after the writes. Eight controls exercise wrong
 relocation types, a symbol index, an addend, a site, the PT_TLS file size,
 duplicate IDs and reversed scope.
 
-For Lean-linked inputs, [the replay](../verification/DynTlsReplay.lean)
-reconstructs the link from the object and both providers. It substitutes
-glibc's module IDs and TP offsets for the placement witnesses and checks
-the result again. It also compares the bound PLT word to the host's
-`__tls_get_addr`, then interprets all twelve patched operands in the
-relocated image for each thread. Further controls damage the observed
-resolver slot, GOT words, a thread address and the final bytes.
+With `--reference`, the Lean linker makes the files, with a script that puts the GOT words where the replay expects them.
+`LinkReferenceCompare` has to accept each file and refuse the damaged ones. The test also compares the bound PLT word with
+glibc's `__tls_get_addr`, and changes a resolver, a GOT word, a thread's address and a final byte in the record.
 
-[The runtime checker](../verification/LinkReferenceDynamicTlsRuntime.lean)
-handles arbitrary ordering of TLS, ordinary and PLT requests. It checks
-the width of each write and reopens the provider files under the supplied
-placement. [The proofs](../verification/LinkReferenceDynamicTlsRuntimeProofs.lean)
-recover the value of each GOT word in modeled memory, including both
-halves of a TLSDESC. The RIP displacement and these words yield the
-selected thread's address after every modeled PLT history. At that
-address the loader installs exactly the provider's byte or a zero.
-Only writes in that thread and module can change the observed byte.
+[System links](link-tls.md#the-same-results-without-a-profile) have the theorems about the instructions of any
+planned file: the words that they read lead to the variable in the block of the current thread.
+For any list of relocations, [`wordsAt`](../verification/LinkReferenceDynamicTlsRuntimeProofs.lean) recovers the words
+of an access, including both halves of a GD pair or descriptor, from memory after any PLT calls.
 
 The placement deltas and static resolver identity are observed inputs.
 The replay checks their consistency across blocks and sites. The model

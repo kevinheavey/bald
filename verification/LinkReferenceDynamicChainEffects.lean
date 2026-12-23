@@ -128,19 +128,6 @@ theorem Twin.state {fuel} (a : Twin left right n fuel) :
 
 end Twin
 
-theorem sameWrites {j : Job} {b : ByteArray} {libs fuel} (a : AgreementAt j b libs n fuel)
-    {l : Cpu a.left} {r : Cpu a.right}
-    (left : Final a.left a.trace n l) (right : Final a.right a.trace n r) (k : Label) :
-    (locate (catalog a.left) k).bind (fun p => l.heap.lookup p) =
-    (locate (catalog a.right) k).bind (fun p => r.heap.lookup p) :=
-  a.toTwin.writes left right k
-
-theorem stateAgreement {j : Job} {b : ByteArray} {libs fuel} (a : AgreementAt j b libs n fuel) :
-    ∃ l r, Final a.left a.trace n l ∧ Final a.right a.trace n r ∧
-      ∀ k, (locate (catalog a.left) k).bind (fun p => l.heap.lookup p) =
-        (locate (catalog a.right) k).bind (fun p => r.heap.lookup p) :=
-  a.toTwin.state
-
 theorem observed [Program src files] {v : Nat} (r : Final g xs n t) (w : stored (updates xs) k = some v) :
     ∃ p, locate (catalog g) k = some p ∧
       ∃ o : Member g, o.val.dir.soname = p.1 ∧ ∀ h, modified g h t.heap o p.2 = v := by

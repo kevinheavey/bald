@@ -894,3 +894,48 @@ fn equal_init_priorities_use_names_then_input_order_while_text_keeps_its_groups(
         assert_eq!(order.join(" "), expected, "{args:?}");
     }
 }
+
+/// `libs1` defines `n2`, so `a1m4`, which needs `libs5`, stays out. Were
+/// `libs5` kept all the same, its own reference would draw `a0m4` in, which
+/// needs `libs5` too: a library in a group can hold itself in the link.
+#[test]
+fn an_as_needed_library_in_a_group_does_not_keep_itself() {
+    let Some(t) = TestDir::x86_64_quiet() else { return };
+    for (name, text) in [
+        ("main", "call n8@PLT\ncall n3@PLT\n"),
+        ("s1", ".globl n3, n2\nn3: nop\nn2: nop\n"),
+        ("s5", ".globl n7\nn7: nop\ncall n1@PLT\n"),
+        ("a1m0", ".globl n8\nn8: nop\ncall n9@PLT\n"),
+        ("a1m2", ".globl n9\nn9: nop\ncall n2@PLT\n"),
+        ("a1m4", ".globl n2\nn2: nop\ncall n7@PLT\n"),
+        ("a0m0", ".globl n7\nn7: nop\n"),
+        ("a0m4", ".weak n1\nn1: nop\ncall n7@PLT\n"),
+    ] {
+        t.write(&format!("{name}.s"), text);
+        command_in("cc", t.dir.path()).args(["-c", &format!("{name}.s")]).checked_output();
+    }
+    let link = |args: &[&str]| {
+        command_in(bald_bfd_executable(), t.dir.path()).arg("-shared").args(args).checked_output();
+    };
+    link(&["-soname", "libs1.so", "s1.o", "-o", "libs1.so"]);
+    link(&["-soname", "libs5.so", "s5.o", "-o", "libs5.so"]);
+    for (archive, members) in
+        [("liba1.a", ["a1m0.o", "a1m2.o", "a1m4.o"].as_slice()), ("liba0.a", &["a0m0.o", "a0m4.o"])]
+    {
+        command_in("ar", t.dir.path()).args(["rcs", archive]).args(members).checked_output();
+    }
+    link(&[
+        "main.o",
+        "--as-needed",
+        "libs1.so",
+        "liba1.a",
+        "--start-group",
+        "libs5.so",
+        "liba0.a",
+        "--end-group",
+        "-o",
+        "out.so",
+    ]);
+    let dynamic = Command::new("readelf").arg("-dW").arg(t.path("out.so")).checked_stdout();
+    assert!(dynamic.contains("[libs1.so]") && !dynamic.contains("[libs5.so]"), "{dynamic}");
+}

@@ -2,8 +2,8 @@ import LinkReferenceDynamicExceptions
 import LinkReferenceTls
 import LinkReferenceDynamicRuntimeLabels
 
-/-! The part of the Linux x86-64 glibc ABI that a link can name, and
-the entry stub that a PIE receives when it starts through glibc. -/
+/-! Functions of the Linux x86-64 glibc ABI, with their versions. Those that
+compilers call in checked code are listed on their own. -/
 namespace LinkReference.Dynamic.Libc
 open Relr.Elf
 open Relr.Dynamic.PltX86 (disp)
@@ -12,8 +12,6 @@ def soname := ascii "libc.so.6"
 
 def function (name version : String) : Import :=
   ⟨ascii name,2,soname,some (ascii version)⟩
-
-def start := function "__libc_start_main" "GLIBC_2.34"
 
 /-- GCC and Clang can turn the same fortified call into different
 checked entry points, including a va_list wrapper in Clang. -/
@@ -37,29 +35,5 @@ def functions :=
     function "memcpy" "GLIBC_2.14", function "__cxa_thread_atexit_impl" "GLIBC_2.18",
     function "statx" "GLIBC_2.28", function "gettid" "GLIBC_2.30",
     function "stat64" "GLIBC_2.33", function "fstat64" "GLIBC_2.33"] ++ checks
-
-def unwind (name version : String) : Import :=
-  ⟨ascii ("_Unwind_" ++ name),2,Cxx.resume.provider,some (ascii version)⟩
-
-def unwindFunctions :=
-  ["GetRegionStart","GetTextRelBase","RaiseException","GetLanguageSpecificData","GetIP",
-    "GetDataRelBase","SetGR","SetIP","DeleteException","Resume"].map (unwind · "GCC_3.0") ++
-  [unwind "Backtrace" "GCC_3.3",unwind "GetIPInfo" "GCC_4.2.0"]
-
-def system (rust : Option RustStd.Library) (n : Name) :=
-  n == soname || Cxx.functions.any (·.provider == n) || rust.any (·.soname == n)
-
-/-- Pass the interpreter's finalizer in r9. Pop argc and pass argv,
-align the stack and push the seventh argument (stack_end). Glibc 2.34+
-takes null init/fini. The last instruction here starts lea main(%rip),%rdi. -/
-def prologue : List Nat :=
-  [0x31,0xed, 0x49,0x89,0xd1, 0x5e, 0x48,0x89,0xe2, 0x48,0x83,0xe4,0xf0,
-    0x50,0x54, 0x45,0x31,0xc0, 0x31,0xc9, 0x48,0x8d,0x3d]
-
-def mainPC := prologue.length + 4
-def call : Reference := ⟨mainPC+1,1,".text",2^64-4⟩
-
-def stub (entry : Nat) :=
-  prologue ++ Relr.serialize 4 false [disp entry mainPC] ++ [0xe8,0,0,0,0,0xf4]
 
 end LinkReference.Dynamic.Libc

@@ -19,8 +19,6 @@ structure Placed where
   instructions : List Nat
   types : List TypeEntry
 
-def Placed.typeField (r : Placed) (t : TypeEntry) := r.lsda + (r.payload.length - 4*t.index)
-
 end LinkReference.Dynamic.Exceptions
 
 namespace LinkReference.Dynamic.RuntimeCompare.Unwind

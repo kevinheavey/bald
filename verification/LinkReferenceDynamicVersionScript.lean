@@ -189,11 +189,6 @@ def assign (s : VersionScript) (base : Name) (v : Option Version) (fallback : Op
   let tag := ((r.map VersionRule.version).filter (!·.isEmpty)).or fallback
   (r.any VersionRule.hidden,v.or (tag.map fun n => Version.mk n false none))
 
-/-- Public names spelled out in the script. A pattern may match nothing. -/
-def required (s : VersionScript) : List Name := s.rules.filterMap fun r =>
-  match r.pattern with
-  | .literal n => if r.hidden then none else some n
-  | .glob _ => none
-
 end VersionScript
+
 end LinkReference.Dynamic

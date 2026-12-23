@@ -96,8 +96,4 @@ theorem Twin.exits {dst : Source} {others : List Source} [Code.Caller dst others
     {status} (a : Twin g h status) : a.trace ≠ [] ∧ Exits g a.trace status ∧ Exits h a.trace status :=
   ⟨a.invoked,Exit.exits a.first a.one,Exit.exits a.second a.two⟩
 
-theorem sameExit {j : Job} {b : ByteArray} {libs status} (a : Agreement j b libs status) :
-    a.trace ≠ [] ∧ Exits a.left a.trace status ∧ Exits a.right a.trace status :=
-  ⟨a.invoked,exits a.lean a.first,exits a.alternate a.second⟩
-
 end LinkReference.Dynamic.Compare.Exit

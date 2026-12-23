@@ -1,4 +1,10 @@
-import LinkReferenceDynamicTlsStartupProofs
+import LinkReferenceDynamicLibcObjects
+import LinkReferenceDynamicTlsBatch
+import LinkReferenceDynamicTlsScope
+import LinkReferenceDynamicCopy
+import LinkReferenceDynamicExecTlsProofs
+import LinkReferenceDynamicTlsLibraryProofs
+import LinkReferenceDynamicTlsConsumerProofs
 import LinkReferenceDynamicTlsRelax
 
 /-! The relaxed sequences preserve every following PC. Their surrounding
@@ -64,13 +70,5 @@ theorem descriptorBase {us m tp mem p} (h : Replaced us m tp mem (.moduleDescrip
     simp [Use.rewrites,Use.opcode,Use.suffix,Use.start,Use.stop,Form.opcode,Form.suffix]
 
 end ExecTls
-
-theorem TlsStartup.relaxed {x : TlsStartup.Image} {b : ByteArray}
-    {cs : List Relr.Dynamic.Runtime.Cell}
-    (c : TlsStartup.Certificate x b) (plan : TlsUse.Schedule x.consumer cs)
-    (calls : List Relr.Dynamic.Runtime.Call) {u : ExecTls.Use} (input : u ∈ x.tls) :
-    ExecTls.Replaced x.tls x.consumer.layout.spots (Libc.threadPointer x.consumer.layout)
-      (Relr.Dynamic.Runtime.loaded (TlsUse.initial c.tls) cs calls) u :=
-  ExecTls.replaced c.installed.2.2 c.installed.2.1 (TlsUse.unchanged c.tls plan calls) input
 
 end LinkReference.Dynamic

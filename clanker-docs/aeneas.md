@@ -96,16 +96,19 @@ more things keep a catalog short:
 
 - One Lean process checks a translation, its observations and its proofs in turn,
   and so loads Aeneas and Mathlib once, which takes about a second. The crate as
-  shipped passes through the same command first. If that fails, as when two files
-  have a private name in common or a proof picks up a name from a file that it does
-  not import, this crate and its edits get a process for each file, and the log says so.
+  shipped passes through the same command first. If that fails, this crate and its
+  edits get a process for each file, which can double their time, and the log gives
+  the first error. The usual reason is a name: the files see each other's `private`
+  names, and those of modules before them in `modules` that they do not import.
+  Rename one, or list the module with the name later.
+- Cargo sees a workspace of the one crate that it compiles. It takes two seconds
+  to read all 1,600.
 - A proof module that imports no translation, directly or through another module,
   is compiled once and not again for each edit. Keep general lemmas in modules
   of their own for this reason.
 - Charon translates an edited crate with the compiler command that Cargo printed
-  for the shipped one. Cargo itself takes one second or more for each of its two
-  runs, because it reads all 1,600 packages of the workspace. An edit in another crate than
-  the translated one still goes through Cargo.
+  for the shipped one. An edit in another crate than the translated one still
+  goes through Cargo.
 - `--format A --format B` checks catalogs in turn with one build of the workspace,
   which takes minutes on a CI machine.
 - At most four processes run at once, but more jobs than that may wait for each
@@ -423,6 +426,9 @@ The suite replaced 377 Kani harnesses:
   [LateSettled](../verification/aeneas/LateSettled.lean): under the same assumptions the drain
   drops a queued reference (`QueueEntry::settled`) if it is blocked, or if it comes after its
   provider's archive or from a script and a loaded definition serves it.
+  [MemberReference](../verification/aeneas/MemberReference.lean): for an undefined name of a
+  loaded member, `QueueEntry::from_member` queues a reference to the provider that the scan
+  reaches first from there, or nothing if that one is loaded.
   [LoadRanks](../verification/aeneas/LoadRanks.lean): `bald_resolve_load_order::ranks` gives
   each loaded file of a GNU link a number of its own, and the smaller one to the file that GNU
   ld's scan loads first. The visits and the order of extraction are inputs of the theorem.

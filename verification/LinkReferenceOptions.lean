@@ -241,7 +241,6 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | "no-allow-multiple-definition" => flag (·.loading ({· with multiple := false}))
   | "gnu-unique" => flag (·.loading ({· with unique := true}))
   | "no-gnu-unique" => flag (·.loading ({· with unique := false}))
-  | "glibc" => flag (·.loading ({· with glibc := true}))
   | "relocatable" => flag (·.finishing ({· with relocatable := true}))
   | "strip-all" => flag (·.finishing ({· with strip := .all}))
   | "strip-debug" => flag (·.finishing ({· with strip := .debug}))
@@ -381,10 +380,6 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
     | _ => invalid "expected none, safe or all for --icf"
   | "keep-unique" => some fun s x => pure (s.finishing fun o => {o with keepUnique := o.keepUnique ++ [LinkEdit.ascii x]})
   | "dependency-file" => some fun s x => pure (s.link ({· with dependencies := some x}))
-  | "default-version" => some fun s x => pure (s.loading ({· with defaultVersion := some x}))
-  | "host" => some fun s x => pure (s.loading ({· with host := some x}))
-  | "rust-std" => some fun s x => pure (s.loading ({· with rustStd := some x}))
-  | "runtime-library" => some fun s x => pure (s.loading fun l => {l with runtime := l.runtime ++ [x]})
   | _ => none
 
 def short : List (Char × String) :=

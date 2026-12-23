@@ -153,14 +153,22 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
     }
     // By name: a partial link has far more sections than merged names.
     let mut shard_base = vec![[0u64; SHARDS]; names.len()];
+    let mut behind = Vec::new();
     for osec_i in 0..noutsec {
         let Some(name) = name_of_output[osec_i] else {
             continue;
         };
         let regions = std::array::from_fn(|sh| (shards[sh].sizes[name.index()], shards[sh].aligns[name.index()]));
         let osec = &mut outsecs.secs[osec_i];
-        (shard_base[name.index()], osec.size) = lay_shards(osec.size, regions);
-        if outsecs.secs[osec_i].size > u32::MAX as u64 {
+        let ordinary = osec.size;
+        (shard_base[name.index()], osec.size) = lay_shards(ordinary, regions);
+        if osec.size > u32::MAX as u64 && ordinary != 0 {
+            // Fragment offsets have 32 bits: the other contents, which may
+            // have any size, go behind the merged ones.
+            (shard_base[name.index()], osec.size) = lay_shards(0, regions);
+            behind.push((OutputSectionId::from_usize_unchecked(osec_i), ordinary, osec.align));
+        }
+        if osec.size > u32::MAX as u64 {
             return Err(bald_error::unsupported(format!(
                 "merged output section {} is larger than 4 GiB",
                 String::from_utf8_lossy(&outsecs.secs[osec_i].name)
@@ -173,7 +181,7 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
         None => [0; SHARDS],
     };
 
-    if let Some((id, size, alignment)) = small_tail {
+    for (id, size, alignment) in small_tail.into_iter().chain(behind) {
         bald_layout_section_init::append_tail(&mut outsecs.secs, placements, id, size, alignment);
     }
     // Preserve the workers' output-ordered streams for consecutive writes.

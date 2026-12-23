@@ -24,20 +24,12 @@ def Entry.vtable (d : Entry) := table d.form
 
 def Entry.slot (d : Entry) (i : Nat) := d.address + pointer d.form i
 
-def Constant (o : Dso) (p value : Nat) :=
-  peek 8 o.mem p = value ∧ ∀ r ∈ o.rs, p+8 ≤ r.site ∨ r.site+8 ≤ p
-
 -- The ordinary loader represents symbolic requests by their expressions.
 -- The TLS loader uses physical indices and variable-width cells.
 structure Pointers where
   relative : Nat → Nat → Prop
   absolute : Nat → Nat → Nat → Prop
   constant : Nat → Nat → Prop
-
-def ordinary (o : Dso) : Pointers where
-  relative site v := rebaseRequest o site v ∈ o.rs
-  absolute site i a := ∃ s ∈ o.symbols[i]?.toList, Relr.Dynamic.Request.mk site (.absolute s a) ∈ o.rs
-  constant := Constant o
 
 def Entry.Bases (d : Entry) (ds : List Entry) (ps : Pointers) :=
   (2 ≤ d.form → ps.constant (d.address+16) (d.parents.length*2^32 + d.flags) ∧

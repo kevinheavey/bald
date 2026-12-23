@@ -9219,8 +9219,8 @@ byte-identical, as are 150 random ARM and AArch64 links of 20 to 60 outputs.
 
 | release link, `--flavor ld.bfd` | before | now | Mold 3.0 | default mode |
 |---|---:|---:|---:|---:|
-| Blender | 351 | 307 | 276 | 160 |
-| libmergedlo | 289 | 264 | 248 | 157 |
+| Blender | 351 | 307 | 284 | 160 |
+| libmergedlo | 289 | 256 | 256 | 157 |
 | ClickHouse | 788 | 768 | 868 | 548 |
 
 GNU ld's order is replayed once in full for each round of `--as-needed`
@@ -9252,6 +9252,37 @@ libraries had activated in between. This is not the skip that was unsound: what
 follows a walk still runs with the new libraries.
 39,000 random links favouring several rounds gave the same bytes and reused 413
 walks; with the comparison of members left out, 33 of 10,000 differed.
+
+**Tried and dropped: activating libraries in steps.** All that a selection needs
+become active, the members are selected once, and the result stands if that
+selection still needs all of them. It saved Blender 10 of 308 ms, and random
+links refuted the argument for it twice, each time in about 1 of 20,000:
+- A library in a group can hold itself in the link: the group is read again, so
+  once active the library draws in the member that then needs it, and the check
+  passes. GNU ld drops it.
+  `an_as_needed_library_in_a_group_does_not_keep_itself` has the smallest case.
+- A walk also reads which libraries the selection before it needed. In one step
+  that is out of date, and walking again until it settles costs most of the gain.
+  Settled, one link differed from the present code and agreed with GNU ld, so the
+  present code may be wrong where the last walk changes what it had been given.
+
+Which libraries count as candidates varies between runs of one link: the filter
+of queried names has false positives that depend on the process's hash seed.
+Nothing refers to those names, so the output does not vary.
+
+**Group trackers and the needed-library query** (12 ms of libmergedlo): events are
+collected only for names that archives ask about, not for every definition of
+every shared library, and the cache of a name's defining libraries is keyed by
+the hash that searches use. Small links build none of these tables: to compare
+them by fuzzing, force `lazy_shards`, `eager_member_resolution` and
+`prune_lazy_definitions` in both builds.
+
+**Is the order needed at all?** Yes, but it seldom changes these programs. Of the
+names Blender refers to, 1,542 are defined by an archive and a shared library and
+256 by several members (ClickHouse 82 and 2,202), so a proof that no name has two
+providers never applies where walking is slow. The members selected are the
+default mode's in Blender, one fewer in libmergedlo, and 253 differ in ClickHouse,
+mostly copies of one Rust crate in several archives.
 
 Not done: resuming in the middle. Blender's third walk differs from the second
 in its last 5% only, but 134 members' symbols differ from the first third on, so

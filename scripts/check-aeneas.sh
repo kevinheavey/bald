@@ -522,7 +522,8 @@ common_selection() {
 
 contribution_placement() {
     # Serial inputs and parallel chunks share the same checked cursor step.
-    frontend --start-from crate::place --include bald_arithmetic::Pow2Alignment \
+    frontend --start-from bald_arithmetic::offsets::place --include bald_arithmetic::offsets::place \
+        --include bald_arithmetic::Pow2Alignment \
         --include 'bald_arithmetic::_::checked_align_up' --include 'bald_arithmetic::_::align_down' \
         --dest-file "$PWD/contribution.llbc" -- --locked --lib --no-default-features -p bald-layout-bin-serial
     extract contribution -impl-namespace -checks -namespace Contribution

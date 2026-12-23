@@ -97,7 +97,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | **Shared work** | | |
 | [96 to 106](#streams-96-to-106-move-kani-proofs-to-lean) | Replace the remaining Kani proofs | Now, all at once |
 | [107](#stream-107-merging-and-ci) | Merge the proof streams and keep CI passing | Now |
-| [108](#stream-108-the-older-dynamic-linker) | Remove the profiles of the older dynamic linker, keeping its proofs | Now |
+| [108](#stream-108-the-older-dynamic-linker) | Remove the profiles of the older dynamic linker, keeping its proofs | Finished |
 | [110](#stream-110-thread-local-proofs) | Port its proofs about thread-local accesses | Finished |
 | [111](#stream-111-unwinding-proofs) | Port its proofs about unwinding, exceptions and class descriptors | Finished |
 | [112](#stream-112-input-selection-proofs) | Port its proofs about input selection and collection | Finished |
@@ -119,17 +119,14 @@ and no profiles. [One set of stages](system-link.md) links dynamic output,
 static PIEs and static programs with a C library. Freestanding static
 executables, placement scripts and other architectures still use separate
 stages, which stream 10's theorems are about.
-The linker has no profiles and does everything that the
-[older dynamic command](link-dynamic.md) can. That command remains as an
-auditor of other linkers' images. Its models of a link still use profiles, such as
-TLS provider, TLS consumer, glibc startup and language library.
+The linker has no profiles.
 
 **Next**
-- Move the remaining tests off `LinkReferenceMain` and `LinkReferenceDynamicMain`
+- Move the remaining tests off `LinkReferenceMain`
   where they do not audit another linker's output. Those left either damage an image to
-  test the older audit, or expect its stricter input checks.
+  test its `--audit`, or expect its stricter input checks.
 
-[Stream 108](#stream-108-the-older-dynamic-linker) removes the profiles. The separate stages for
+The separate stages for
 static executables stay until [stream 10](#stream-10-rust-equivalence) is proved.
 
 **Done when** one command handles every output kind and accepts the options
@@ -176,9 +173,7 @@ and [dynamic TLS](link-tls.md).
 language runtimes. The programs use iostreams, containers, exceptions,
 `HashMap`, threads and panics. Unwind records are read by their format in system links
 and in [static programs](link-reference.md#unwind-record-streams), for every code
-model. The old
-dynamic command still has lists of known records, which go away with its
-profiles in stream 108.
+model.
 
 ## Stream 6: Output options
 
@@ -861,7 +856,7 @@ For nested borrows, recursion, `dyn`, function pointers and pointers used as num
 | Stream | Stage | Start with |
 | --- | --- | --- |
 | 79 | Read objects: sections, symbols, relocations and names | `ReadsTables` [is proved](link-reference.md#the-stages-of-bald) for `object_file`: sections, symbols and names. [CREL decoding](aeneas.md#small-crates-from-one-catalog) is proved too. Next is `Reads.relocations`, from `bald-input-relocations::parse_with_mode`, which needs a newer Aeneas than the pin for its closures that return borrows. Branch `lean/stream-79-relocations` [has a start](link-reference.md#reading-relocation-tables). Then `ParseClaim.complete`, which needs an exception for malformed files that only the reference accepts |
-| 80 | Archives: indexes, and which members to load | `bald-input-archive-index`, `bald-resolve-extract-worklist`, then `bald-resolve-extract-drain`. [Loading order](link-resolve.md#proof-structure), `ScanOrder::key`, `LazyTable::pick`, `keeps_seed`, `QueueEntry::settled` and the load ranks (`ranks`) are proved, but nothing yet about the drain that uses them, so `ExtractClaim` is open. `insert` in `bald-resolve-lazy-providers` waits for a newer Aeneas, since the pinned model of `Vec::insert` cannot append. Next is the step of the drain, then `needed` in `bald-resolve-load-order`. Loops and closures over borrows stop the index reader, the symbol walk and `serial_step`, and a `break` to an outer loop stops `take_late_references` |
+| 80 | Archives: indexes, and which members to load | `bald-input-archive-index`, `bald-resolve-extract-worklist`, then `bald-resolve-extract-drain`. [Loading order](link-resolve.md#proof-structure), `ScanOrder::key`, `LazyTable::pick`, `keeps_seed`, `QueueEntry::settled`, `QueueEntry::from_member` and the load ranks (`ranks`) are proved, but nothing yet about the drain that uses them, so `ExtractClaim` is open. That includes `SameFiles.identity`, on which `HeaderClaim` depends; it concerns only the reference's note for a build ID and should follow from `Inputs.note` in [LinkFinishStage](../verification/LinkFinishStage.lean). `insert` in `bald-resolve-lazy-providers` waits for a newer Aeneas, since the pinned model of `Vec::insert` cannot append. Next is to show that `serial_step` and `append_rows` are a [`Queued`](../verification/LinkResolveOrder.lean) run when nothing is contested, then `needed` in `bald-resolve-load-order`. Loops and closures over borrows stop the index reader, the symbol walk and `serial_step`, and a `break` to an outer loop stops `take_late_references` |
 | 81 | Names: the winning definition, COMMON and COMDAT groups | Proved in GNU and LLD mode: [after the loop over a shard, every global has the reference's definition](link-resolve.md#connection-to-bald-and-limits), and [the sections of groups that lose](link-comdat.md). `BindClaim` is open. Missing: GNU unique symbols in LLD mode. That `dedup_comdats` and the numbering of names give the lists and laws that these theorems assume, for the objects of stage 79. `resolve_finish` and `bald-resolve-bind-undefined`, which is next |
 | 82 | Live sections. [What is proved and what is missing](link-reference.md#live-sections) | Prove `scan_records` in `bald-gc-section-scan`. Then rewrite `prepare_gc` in `bald-gc-mark` for Aeneas |
 | 83 | Output sections and the order of inputs in them | Proved ([list](aeneas.md#small-crates-from-one-catalog)): one input at the end of its section, how a file's sections find their runs and fill them (`ChunkLookup::place`), the class table, GNU mode's sort of constructors, the offsets after any sort, and COMMON symbols in one block. `ArrangeClaim.whole` is open: no theorem says yet which output section Bald chooses. `output_name` in `bald-layout-default-names` joins borrows in `if`, which Aeneas rejects, so rewrite it first. Then the header fields that `pack_section` in `bald-layout-bin-classify` reads (its closure that returns a name needs stream 75), and the loops of `bald-layout-bin-serial` and `bald-layout-bin-core` |
@@ -1031,10 +1026,9 @@ Own the merges of streams 10, 11 and 75 to 106, and the proof jobs of
 
 Split from [stream 1](#stream-1-one-linker). Own `LinkReferenceDynamic*` and the `--compare` audits.
 
-**Now:** the [older dynamic command](link-dynamic.md) remains as an auditor of other linkers'
-images. Its models still use profiles, such as TLS provider, TLS consumer, glibc startup and
-language library. The C++, Rust and TLS proofs depend on them.
-[`LinkReferenceCompare`](system-link.md#comparing-other-linkers) replaces its modes.
+**Finished.** The older dynamic linker is gone: its command, `Job` (its description of a link), the profiles, the made-up
+startup code for glibc and the options that only it had. [`LinkReferenceCompare`](system-link.md#comparing-other-linkers) and the other
+commands of the one linker do what its audits did, and [its tests](link-dynamic.md) use them.
 
 [`SystemLinkMemoryProofs`](../verification/SystemLinkMemoryProofs.lean) says what a planned
 image and the files compared with it [hold in memory](system-link.md#in-memory). It covers pointers, GOT words,
@@ -1047,32 +1041,22 @@ work the same way, with `Caller` instances.
 [`SystemLinkHost`](../verification/SystemLinkHost.lean) and [`SystemLinkResolver`](../verification/SystemLinkResolver.lean) have those of `Host*` and `Resolver*`.
 [`SystemLinkCopy`](../verification/SystemLinkCopy.lean) has those of `Copy*`, and [`SystemLinkDirectory`](../verification/SystemLinkDirectory.lean)
 those of `Path*`, `Hash*`, `Weak*` and most of `Array*` and `Relr*`.
-The old modules of `Host*` and `Resolver*` take only what a link asks of the loader (`Host.Asked`, `Extended.Object`), and a `Job` converts to both.
-The audits of incremental links no longer use the older linker: [one policy](link-dynamic-history.md) links each recorded command as planned.
+The audits of incremental links use [one policy](link-dynamic-history.md), which links each recorded command as planned.
+Bald's loop over the libraries is executed by [`dyn_proof.py`](../verification/dyn_proof.py), and `Choosing.executed` covers it for planned links.
 
-About 670 of the 1070 theorem declarations in `LinkReferenceDynamic*` still depend on `Job`, the older description of a
-link, but about 170 of them are only fields of its structures. The others do not mention it, but some are about functions that only the
-older command uses. No theorem has been dropped.
+What is left in `LinkReferenceDynamic*` is what planned links use, and theorems that never mentioned `Job`. Some of those are
+about functions that only the older command called, such as `Archives.indexed`, `GcTables.*` and `checkedABI`, which keeps
+the list of known glibc functions. They stay because nothing
+replaces them word for word.
 
-No test uses the older command any more. They link with `LinkReferenceLinker`, compare with `LinkReferenceCompare` and
-use `SystemLinkRunMain` for host programs and resolvers. Bald's loop over the libraries is still executed by
-[`dyn_proof.py`](../verification/dyn_proof.py), and `Choosing.executed` covers it for planned links.
-
-**Next**
-- Delete the older command, `Job`, the profiles, the synthesized glibc stub and the fixed import list. Nothing outside
-  `LinkReferenceDynamic*` and `LinkDeltaDynamic*` depends on `Job` now, which a script checked for each declaration, theorems included.
-  Every theorem that depends on it is in the table below. What the rows say comes from reading both statements.
-- Kevin agreed that `ImportProofs.importedAddress` can go. It is about a rewrite that the linker does not make: the older command turns
-  `lea` of an imported name into a load from the GOT. A planned program copies the variable or takes the address of a PLT entry instead,
-  like the other linkers. `Archives.indexed`, `GcTables.*`, `GcRuntime.cell` and `Pie.reachable` do not depend on `Job` and stay.
-- Then remove the options that only that command has, such as `--glibc` and `--rust-std`, and rewrite [its document](link-dynamic.md).
+**Where the new linker differs.** `ImportProofs.importedAddress` has no replacement. It was about a rewrite that the linker does not make:
+the older command turned `lea` of an imported name into a load from the GOT. A planned program copies the variable or takes the
+address of a PLT entry instead, like the other linkers. The lemmas `dynamicDisplacements_eq`, `Image.layout_eq` and `requests_eq` only gave
+the compiler faster versions of deleted functions.
 
 The moved tests also found differences from GNU ld and LLD, which are [stream 114](#stream-114-dynamic-links-like-gnu-ld-and-lld).
 
-[Streams 68 to 70](#streams-66-to-74-replace-the-rust-validators) edit the comparison too,
-so make small commits.
-
-This is what replaces each old theorem. The old names are in `LinkReference.Dynamic`, the new ones in `SystemLink`.
+This is what replaces each theorem of the older linker. The old names are in `LinkReference.Dynamic`, the new ones in `SystemLink`.
 `Directory`, `Names`, `Ran`, `Opened` and so on are what the commands of
 [`SystemLinkRunMain`](system-link.md#in-memory) check.
 
@@ -1169,26 +1153,10 @@ This is what replaces each old theorem. The old names are in `LinkReference.Dyna
 | `RuntimeCompare.encoding`, `Shared.sameNamed` | `Compare.found_kept`, `Compare.equivalent` |
 | `SharedLanguage.external` | `external_row` in `LinkReference.Dynamic.TlsUse.Dependencies` |
 
-**Done when** no profile remains and each of its theorems holds for planned images.
-
-### Rules for porting these proofs
-
-Streams 108 and 110 to 112 port proofs from profiles to a planned `SystemLink.Image`.
-
-- **Keep every theorem**, above all those that two programs run the same way. Don't replace a proof
-  with a test. If one cannot be ported, ask before dropping it.
-- **First see how much of a module really uses `Job`.** In `Chain*` it was two lines, so replacing them by a
-  parameter kept every proof.
-- **Only your own modules.** Stream 108 owns `Job`, the profiles, `SystemLinkMemoryProofs` and `SystemLinkRun`.
-  Ask it for changes there. It removes the profiles, so leave them in place.
-- **Check with stream 1** before editing the comparison of thread-local accesses, handlers or frames, until
-  its last change to it is on `main`.
-
 ### Stream 110: thread-local proofs
 
 Finished. [The table](link-tls.md#the-same-results-without-a-profile) says which theorem about planned images replaces
-each one that used `Job`. The new modules don't use it. Stream 108 removes the old ones with the profiles, except for
-`TlsScope`, `TlsScopeProofs` and `TlsCrtProofs`, which now take any program. [Stream 111](#stream-111-unwinding-proofs) has
+each one that used `Job`. `TlsScope`, `TlsScopeProofs` and `TlsCrtProofs` are left and take any program. [Stream 111](#stream-111-unwinding-proofs) has
 `TlsRtti`, `TlsActions` and the exception theorems of `TlsLanguageProofs`.
 
 ### Stream 111: unwinding proofs
@@ -1198,11 +1166,10 @@ Port the theorems about unwinding, exceptions and class descriptors: `RuntimeRan
 
 **Finished.** Each holds for planned images, as [system links](system-link.md#in-memory) describe, and
 [`SystemLinkUnwindBoth`](../verification/SystemLinkUnwindBoth.lean) joins them for two files of one command.
-`Catch*`, `Rtti*`, `Search*`, `RustPersonality*` and `VirtualPath` no longer use `Job`. The old statements about `Subject` and
-`TlsStartup.Image` are left in `RuntimeRange*`, `RuntimeHandler*`, `TlsRtti`, `TlsActions` and `TlsLanguageProofs`, where the
-older audit and its other proofs still import them. Stream 108 can delete them with the profiles.
+`Catch*`, `Rtti*`, `Search*`, `RustPersonality*` and `VirtualPath` never needed `Job` and are left. Stream 108 deleted the old
+statements about `Subject` and `TlsStartup.Image`.
 
-For deleting them, this is what replaces each. The old names are in `LinkReference.Dynamic`, the new ones in
+This is what replaces each. The old names are in `LinkReference.Dynamic`, the new ones in
 `SystemLink.Unwinding`, except for those of `Sight` in `SystemLink`.
 
 | Old theorem | New theorem |
@@ -1252,12 +1219,11 @@ For deleting them, this is what replaces each. The old names are in `LinkReferen
 ### Stream 112: input selection proofs
 
 Finished. The theorems about as-needed libraries, archives, competing definitions, tentative storage, collection and exports
-hold for [planned images](system-link.md#which-inputs-it-has), starting from the command line. None of the old modules
-(`Selection*`, `ProgramRetention`, `Archives*`, `RegularIndex`, `Weak*`, `Common*`, `Gc*`, `Admission`, `PieExport*`) uses `Job`. What did is now in
-`PieJob`, `GcDataJob`, `CollectedJob` and `InputJobProofs`, except for `GcTables.install`, which is in `LibcObjects`. Stream 108 can delete
-them with the profiles.
+hold for [planned images](system-link.md#which-inputs-it-has), starting from the command line. Of the old modules, those without `Job`
+(`Selection*`, `ProgramRetention`, `Archives*`, `RegularIndex`, `Weak*`, `Common*`, `Gc*`, `Admission`, `PieExport*`) are left as far as something
+uses them or a theorem needs them.
 
-For deleting them, this is what replaces each. The old names are in `LinkReference.Dynamic`, the new ones in `SystemLink`.
+This is what replaces each. The old names are in `LinkReference.Dynamic`, the new ones in `SystemLink`.
 
 | Old theorem | New theorem |
 | --- | --- |

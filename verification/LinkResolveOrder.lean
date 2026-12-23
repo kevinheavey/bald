@@ -341,6 +341,93 @@ theorem Run.ordered {i : Input} {xs} (gnu : i.mode = .gnu) (alone : Alone i.mode
   rw [(select_exact ⟨reg,pool,.gnu⟩ _).mpr whole,
     List.filter_congr (q := (decide <| · ∈ xs)) (fun o m => decide_eq_decide.mpr (chosen o m)),kept sorted once]
 
+/-! ## Working through a queue -/
+
+/-- A linker with a queue of demands. It drops a demand that is served or
+that nothing answers, and otherwise loads a member for it. Then it adds the
+demands of that member. It can leave out those that are served already. -/
+inductive Queued (mode : ArchiveMode) (pool : List Object) : List Object → List Demand → List Object → Prop
+  | done {live} : Queued mode pool live [] live
+  | drop {live d queue result} : (Served live d ∨ ∀ o ∈ pool, ¬Offers mode d o) →
+      Queued mode pool live queue result → Queued mode pool live (d :: queue) result
+  | load {live d queue o more result} : d ∈ demands mode live → d.ref.weak = false → ¬Served live d →
+      o ∈ pool → Offers mode d o → (∀ e ∈ more, e ∈ demands mode [o] ∧ e.ref.weak = false) →
+      (∀ e ∈ demands mode [o], e.ref.weak = false → Served (live ++ [o]) e ∨ e ∈ more ∨ ∀ x ∈ pool, ¬Offers mode e x) →
+      Queued mode pool (live ++ [o]) (queue ++ more) result → Queued mode pool live (d :: queue) result
+
+theorem Offers.answers {mode d o} (h : Offers mode d o) : ∃ x ∈ o.defs, Answers d x := by
+  obtain ⟨_,x,row,hit,_⟩ := h
+  exact ⟨x,row,hit⟩
+
+open Classical in
+/-- If the queue starts with every open demand, this is a run, so what is
+known about runs holds for it. -/
+theorem Queued.run {mode pool live queue result} (t : Queued mode pool live queue result)
+    (covers : ∀ d ∈ demands mode live, d.ref.weak = false → Served live d ∨ d ∈ queue ∨ ∀ o ∈ pool, ¬Offers mode d o) :
+    Run mode live (pool.filter (· ∉ live)) result := by
+  induction t with
+  | @done live =>
+    refine .stop fun d ask hard o mem offer => ?_
+    rcases covers d ask hard with h | h | h
+    · exact h
+    · cases h
+    · exact (h o (List.mem_filter.mp mem).1 offer).elim
+  | @drop live d queue result why _ ih =>
+    refine ih fun e ask hard => ?_
+    rcases covers e ask hard with h | h | h
+    · exact .inl h
+    · rcases List.mem_cons.mp h with rfl | h
+      · exact why.imp id .inr
+      · exact .inr (.inl h)
+    · exact .inr (.inr h)
+  | @load live d queue o more result ask hard missing member offer _ all _ ih =>
+    have fresh : o ∉ live := fun h => by
+      obtain ⟨x,row,hit⟩ := offer.answers
+      exact missing ⟨o,h,x,row,hit⟩
+    refine .step ask ⟨hard,missing,offer⟩ (List.mem_filter.mpr ⟨member,by simpa using fresh⟩) (fun x => ?_) (ih fun e ask hard => ?_)
+    · simp only [List.mem_filter,List.mem_append,List.mem_singleton,decide_eq_true_eq,not_or]
+      by_cases same : x = o
+      · subst same; simp [member,fresh]
+      · simp [same]
+    · obtain ⟨p,owner,one⟩ := demands_of.mp ask
+      rcases List.mem_append.mp owner with h | h
+      · rcases covers e (demands_of.mpr ⟨p,h,one⟩) hard with h | h | h
+        · exact .inl (h.mono (by simp +contextual))
+        · rcases List.mem_cons.mp h with rfl | h
+          · obtain ⟨x,row,hit⟩ := offer.answers
+            exact .inl ⟨o,by simp,x,row,hit⟩
+          · exact .inr (.inl (by simp [h]))
+        · exact .inr (.inr h)
+      · cases List.mem_singleton.mp h
+        rcases all e one hard with h | h | h
+        · exact .inl h
+        · exact .inr (.inl (by simp [h]))
+        · exact .inr (.inr h)
+
+/-- With one provider for each wanted name the queue loads what the
+reference loads, whatever the order of the demands in it. -/
+theorem Queued.same {i : Input} {queue result} (alone : Alone i.mode i.regular i.archive)
+    (apart : ∀ o ∈ i.regular, o ∉ i.archive) (t : Queued i.mode i.archive i.regular queue result)
+    (covers : ∀ d ∈ demands i.mode i.regular, d.ref.weak = false →
+      Served i.regular d ∨ d ∈ queue ∨ ∀ o ∈ i.archive, ¬Offers i.mode d o) (o : Object) :
+    o ∈ result ↔ o ∈ select i := by
+  classical
+  have run := t.run covers
+  rw [List.filter_eq_self.mpr fun x h => by simpa using fun r => apart x r h] at run
+  exact Run.same alone run o
+
+/-- If the members also end up in archive order, they have the order of GNU ld. -/
+theorem Queued.ordered {i : Input} {queue xs} (gnu : i.mode = .gnu) (alone : Alone i.mode i.regular i.archive)
+    (once : i.archive.Nodup) (apart : ∀ o ∈ i.regular, o ∉ i.archive)
+    (t : Queued i.mode i.archive i.regular queue (i.regular ++ xs))
+    (covers : ∀ d ∈ demands i.mode i.regular, d.ref.weak = false →
+      Served i.regular d ∨ d ∈ queue ∨ ∀ o ∈ i.archive, ¬Offers i.mode d o)
+    (sorted : xs.Sublist i.archive) : select i = i.regular ++ xs := by
+  classical
+  have run := t.run covers
+  rw [List.filter_eq_self.mpr fun x h => by simpa using fun r => apart x r h] at run
+  exact Run.ordered gnu alone once run apart sorted
+
 /-! With two providers the order can matter, so `Alone` is needed. -/
 
 private def member (slot : Nat) (defs : List Nat) (uses : List Nat) : Object :=
@@ -358,4 +445,6 @@ theorem order_matters : select both = both.regular ++ both.archive ∧
 
 #print axioms Run.same
 #print axioms Run.ordered
+#print axioms Queued.same
+#print axioms Queued.ordered
 end LinkResolve

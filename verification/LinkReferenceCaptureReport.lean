@@ -52,7 +52,7 @@ private def Counts.fields (c : Counts) : Nat := (c.relocations.map (·.2)).sum
 def Counts.summary (c : Counts) : String :=
   s!"verified {c.sections} sections, {c.fields} relocations, {c.bound} references bound by the loader and {c.frames} frames"
 
-/-- What a pass has shown, by the names of the older validator. Build IDs, debug
+/-- What a pass has shown, by the names that the scripts expect. Build IDs, debug
 information and symbol tables are not among them. -/
 def established : List String :=
   ["invocation","mapping","contributions","relocations","protections","tls","unwind","dynamic_linking","symbol_versions"]

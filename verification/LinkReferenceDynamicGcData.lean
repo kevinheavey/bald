@@ -38,7 +38,4 @@ def names (f : Batch.ObjectFile) : List Name := f.parts.flatMap fun part =>
       guard (s.binding != 0 && s.sect == 0)
       return s.name
 
-def policy (flavor : Selection.Order) : Gc.Policy :=
-  ⟨match flavor with | .lld => true | .gnu => false,true,[],false⟩
-
 end LinkReference.Dynamic.GcData

@@ -140,10 +140,10 @@ class Kit:
         require(done.returncode == 0, (who, done.stderr))
         return done.stderr
 
-    def check(self, path, objects):
-        """The error of the comparison, or nothing."""
+    def check(self, path, objects, damaged=False):
+        """The error of the comparison, or nothing. It may refuse to plan a link of damaged inputs."""
         done = subprocess.run([*self.compare, path, *self.args, "-o", "out", *objects], capture_output=True, text=True)
-        require(done.returncode in (0, 1), done.stderr)
+        require(done.returncode in ((0, 1, 2) if damaged else (0, 1)), done.stderr)
         return done.stderr if done.returncode else None
 
     def start(self, path):
@@ -349,7 +349,7 @@ def damage(kit, root, pool, name, thumb=(False, False, False), who="bald"):
         i, (n, what, new) = item
         path = where/f"input{i}.o"
         path.write_bytes(new)
-        error = kit.check(image, [*objects[:n], str(path), *objects[n+1:]])
+        error = kit.check(image, [*objects[:n], str(path), *objects[n+1:]], damaged=True)
         return None if error else f"accepted {what}"
     failed = [r for r in pool.map(input_, enumerate(broken(kit, objects, where))) if r]
     require(not failed, (name, failed))

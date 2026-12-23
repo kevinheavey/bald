@@ -12,11 +12,9 @@ open CoreLink (Disk)
 open Command (Job)
 open SystemLink (Input Options)
 
-/-- Options that only fixed-address links or the older dynamic command
-understand. -/
+/-- Options that only fixed-address links understand. -/
 private def unsupported := ["--extend-branches",
-  "--optimize-layout","--relax-gp","--no-relax-gp","--relax-fast","--no-fortran-common","--archive-mode",
-  "--default-version","--host","--glibc","--rust-std","--runtime-library"]
+  "--optimize-layout","--relax-gp","--no-relax-gp","--relax-fast","--no-fortran-common","--archive-mode"]
 
 /-- Read the version script and the patterns of names to export. LLD has its own syntax for sets. -/
 private def scripts [Disk m] (l : Command.Loading) (lld : Bool) :

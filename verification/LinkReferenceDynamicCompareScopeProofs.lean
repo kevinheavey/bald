@@ -98,8 +98,4 @@ over all objects, including transitive dependencies. -/
 theorem Twin.equivalent (a : Twin g h) : Covers g h ∧ Covers h g :=
   ⟨covers a.ready.1 a.ready.2 a.same.1,covers a.ready.2 a.ready.1 a.same.2⟩
 
-theorem equivalent {j : Job} {b : ByteArray} {libs : List InputFile} (a : Agreement j b libs) :
-    Covers a.left a.right ∧ Covers a.right a.left :=
-  Twin.equivalent ⟨a.ready,a.same⟩
-
 end LinkReference.Dynamic.Compare.Scope
