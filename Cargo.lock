@@ -8019,6 +8019,7 @@ dependencies = [
  "bald-parallel-write",
  "bald-performance-policy",
  "bald-rayon",
+ "bald-script-claim",
  "bald-script-sections",
  "bald-section-hints",
  "rustc-hash",
@@ -8037,7 +8038,6 @@ dependencies = [
 name = "bald-layout-bin-core"
 version = "2.0.0"
 dependencies = [
- "bald-script-claim",
  "anyhow",
  "bald-args-diagnostics",
  "bald-elf-section-contracts",
@@ -10455,6 +10455,7 @@ dependencies = [
  "bald-args-diagnostics",
  "bald-args-elf",
  "bald-arm-attributes",
+ "bald-arm-symbol-state",
  "bald-binary-read",
  "bald-bumpalloc",
  "bald-comdat-twins",
@@ -10466,7 +10467,6 @@ dependencies = [
  "bald-got-types",
  "bald-id",
  "bald-input-types",
- "bald-arm-symbol-state",
  "bald-iplt-table",
  "bald-layout-address-dependence",
  "bald-layout-control",
@@ -14768,6 +14768,7 @@ dependencies = [
  "bald-aarch64-memtag",
  "bald-args-diagnostics",
  "bald-args-elf",
+ "bald-arm-symbol-state",
  "bald-comdat-twins",
  "bald-elf-abi",
  "bald-elf-sparc64-plt",
@@ -14779,7 +14780,6 @@ dependencies = [
  "bald-iplt-table",
  "bald-layout-merge-types",
  "bald-layout-placement",
- "bald-arm-symbol-state",
  "bald-layout-types",
  "bald-par",
  "bald-parallel-write",
