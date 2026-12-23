@@ -40,12 +40,12 @@ impl<T> RaggedTable<T> {
 
     #[inline]
     pub fn get(&self, row: usize) -> Option<&[T]> {
-        (row < self.row_count()).then(|| self.row(row))
+        if row < self.row_count() { Some(self.row(row)) } else { None }
     }
 
     #[inline]
     pub fn get_mut(&mut self, row: usize) -> Option<&mut [T]> {
-        (row < self.row_count()).then(|| self.row_mut(row))
+        if row < self.row_count() { Some(self.row_mut(row)) } else { None }
     }
 
     #[inline]

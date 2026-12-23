@@ -13,7 +13,7 @@ use bald_macho_types::{
     LC_SOURCE_VERSION, LC_SUB_FRAMEWORK, LC_SYMTAB, LC_UNIXTHREAD, LC_UUID, LinkeditDataCommand, MH_APP_EXTENSION_SAFE,
     MH_BINDS_TO_WEAK, MH_BUNDLE, MH_DEAD_STRIPPABLE_DYLIB, MH_DYLDLINK, MH_DYLIB, MH_EXECUTE, MH_HAS_TLV_DESCRIPTORS,
     MH_MAGIC_64, MH_NO_REEXPORTED_DYLIBS, MH_NOUNDEFS, MH_PIE, MH_TWOLEVEL, MH_WEAK_DEFINES, MachHeader64,
-    S_THREAD_LOCAL_VARIABLES, SECTION_TYPE, Section64, SegmentCommand64, SymtabCommand, UUID_CMD_SIZE, VM_PROT_EXECUTE,
+    S_THREAD_LOCAL_VARIABLES, SECTION_TYPE, SegmentCommand64, SymtabCommand, UUID_CMD_SIZE, VM_PROT_EXECUTE,
     VM_PROT_READ, to_name16,
 };
 
@@ -679,25 +679,7 @@ fn arm_word(value: u64, field: &'static str) -> Result<u32> {
 }
 
 fn write_segment_record(out: &mut [u8], off: &mut usize, arch: Arch, seg: &SegmentCommand64) -> Result<()> {
-    if arch.is_64() {
-        put(out, off, bytemuck::bytes_of(seg));
-    } else {
-        let seg = bald_macho_types::SegmentCommand {
-            cmd: bald_macho_types::LC_SEGMENT,
-            cmdsize: arch.segment_command_size(seg.nsects),
-            segname: seg.segname,
-            vmaddr: arm_word(seg.vmaddr, "segment address")?,
-            vmsize: arm_word(seg.vmsize, "segment size")?,
-            fileoff: arm_word(seg.fileoff, "segment file offset")?,
-            filesize: arm_word(seg.filesize, "segment file size")?,
-            maxprot: seg.maxprot,
-            initprot: seg.initprot,
-            nsects: seg.nsects,
-            flags: seg.flags,
-        };
-        put(out, off, bytemuck::bytes_of(&seg));
-    }
-    Ok(())
+    put_segment(out, off, arch, seg).map_err(refusal)
 }
 
 /// Write one segment command followed by its section records.
@@ -708,15 +690,103 @@ fn write_segment_with_sects(
     arch: Arch,
     segment: &SegmentInputs<'_>,
 ) -> Result<()> {
+    put_segment_with_sects(out, off, out_secs, arch, segment).map_err(refusal)
+}
+
+/// Why a segment command cannot be written.
+enum Refused {
+    /// A field that needs 64 bits in a 32-bit image.
+    Wide(&'static str),
+    Missing(usize),
+    Sections,
+}
+
+#[cold]
+fn refusal(why: Refused) -> anyhow::Error {
+    match why {
+        Refused::Wide(field) => anyhow::anyhow!("32-bit Mach-O {field} exceeds u32"),
+        Refused::Missing(index) => {
+            anyhow::anyhow!("Mach-O segment references missing section {index}")
+        }
+        Refused::Sections => anyhow::anyhow!("Mach-O segment command size exceeds u32"),
+    }
+}
+
+/// Write an address or a size, which has the architecture's word size.
+fn put_word(
+    out: &mut [u8],
+    off: &mut usize,
+    arch: Arch,
+    value: u64,
+    field: &'static str,
+) -> std::result::Result<(), Refused> {
+    if arch.is_64() {
+        put(out, off, &value.to_le_bytes());
+    } else {
+        let value = u32::try_from(value).map_err(|_| Refused::Wide(field))?;
+        put(out, off, &value.to_le_bytes());
+    }
+    Ok(())
+}
+
+fn put_segment(
+    out: &mut [u8],
+    off: &mut usize,
+    arch: Arch,
+    seg: &SegmentCommand64,
+) -> std::result::Result<(), Refused> {
+    let command = if arch.is_64() { LC_SEGMENT_64 } else { bald_macho_types::LC_SEGMENT };
+    put(out, off, &command.to_le_bytes());
+    put(out, off, &arch.segment_command_size(seg.nsects).to_le_bytes());
+    put(out, off, &seg.segname);
+    put_word(out, off, arch, seg.vmaddr, "segment address")?;
+    put_word(out, off, arch, seg.vmsize, "segment size")?;
+    put_word(out, off, arch, seg.fileoff, "segment file offset")?;
+    put_word(out, off, arch, seg.filesize, "segment file size")?;
+    put(out, off, &seg.maxprot.to_le_bytes());
+    put(out, off, &seg.initprot.to_le_bytes());
+    put(out, off, &seg.nsects.to_le_bytes());
+    put(out, off, &seg.flags.to_le_bytes());
+    Ok(())
+}
+
+/// Write one section record. Its size leaves out the private tail.
+fn put_section(out: &mut [u8], off: &mut usize, arch: Arch, section: &OutSec) -> std::result::Result<(), Refused> {
+    put(out, off, &to_name16(&section.sectname));
+    put(out, off, &to_name16(&section.segname));
+    put_word(out, off, arch, section.addr, "section address")?;
+    put_word(out, off, arch, section.extent.visible(), "section size")?;
+    let offset = if section.zerofill { 0 } else { section.offset };
+    put(out, off, &offset.to_le_bytes());
+    put(out, off, &section.align_pow2.to_le_bytes());
+    // The relocations' offset and count.
+    put(out, off, &[0; 8]);
+    put(out, off, &section.flags.to_le_bytes());
+    // The indirect symbols' start and a stub's size, for stubs and slots.
+    put(out, off, &section.reserved1.to_le_bytes());
+    put(out, off, &section.reserved2.to_le_bytes());
+    if arch.is_64() {
+        put(out, off, &[0; 4]);
+    }
+    Ok(())
+}
+
+fn put_segment_with_sects(
+    out: &mut [u8],
+    off: &mut usize,
+    out_secs: &[OutSec],
+    arch: Arch,
+    segment: &SegmentInputs<'_>,
+) -> std::result::Result<(), Refused> {
     let &SegmentInputs { name, vmaddr, vmsize, fileoff, filesize, maxprot, initprot, flags, members } = segment;
-    let nsects = u32::try_from(members.len()).map_err(|e| int_context(e, "too many sections in a Mach-O segment"))?;
-    let cmdsize = nsects
-        .checked_mul(80)
-        .and_then(|size| size.checked_add(72))
-        .context("Mach-O segment command size exceeds u32")?;
+    // The command's size has to fit, with 72 bytes before 80 for each section.
+    if members.len() > (u32::MAX as usize - 72) / 80 {
+        return Err(Refused::Sections);
+    }
+    let nsects = members.len() as u32;
     let seg = SegmentCommand64 {
         cmd: LC_SEGMENT_64,
-        cmdsize,
+        cmdsize: 72 + 80 * nsects,
         segname: to_name16(name),
         vmaddr,
         vmsize,
@@ -727,43 +797,13 @@ fn write_segment_with_sects(
         nsects,
         flags,
     };
-    write_segment_record(out, off, arch, &seg)?;
-    for &i in members {
-        let os = out_secs
-            .get(i.index())
-            .with_context(|| format!("Mach-O segment references missing section {}", i.index()))?;
-        let sc = Section64 {
-            sectname: to_name16(&os.sectname),
-            segname: to_name16(&os.segname),
-            addr: os.addr,
-            size: os.extent.visible(),
-            offset: if os.zerofill { 0 } else { os.offset },
-            align: os.align_pow2,
-            reloff: 0,
-            nreloc: 0,
-            flags: os.flags,
-            reserved1: os.reserved1, // indirect-symtab start for stubs/GOT
-            reserved2: os.reserved2, // stub entry size
-            reserved3: 0,
-        };
-        if arch.is_64() {
-            put(out, off, bytemuck::bytes_of(&sc));
-        } else {
-            let sc = bald_macho_types::Section {
-                sectname: sc.sectname,
-                segname: sc.segname,
-                addr: arm_word(sc.addr, "section address")?,
-                size: arm_word(sc.size, "section size")?,
-                offset: sc.offset,
-                align: sc.align,
-                reloff: 0,
-                nreloc: 0,
-                flags: sc.flags,
-                reserved1: sc.reserved1,
-                reserved2: sc.reserved2,
-            };
-            put(out, off, bytemuck::bytes_of(&sc));
-        }
+    put_segment(out, off, arch, &seg)?;
+    let mut at = 0;
+    while at < members.len() {
+        let index = members[at].index();
+        let section = out_secs.get(index).ok_or(Refused::Missing(index))?;
+        put_section(out, off, arch, section)?;
+        at += 1;
     }
     Ok(())
 }
@@ -860,6 +900,3 @@ mod tests {
         assert_eq!(command_string_size::<24>("libx.dylib".len(), "name").unwrap(), 40);
     }
 }
-
-#[cfg(kani)]
-mod proofs;

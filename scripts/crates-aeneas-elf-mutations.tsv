@@ -252,6 +252,10 @@ HeaderTable	output-program-headers	src/lib.rs	at = other.offset + (seg.vaddr - o
 HeaderStack	output-program-headers	src/lib.rs	{ PF_R | PF_W | PF_X } else { PF_R | PF_W }	{ PF_R | PF_W } else { PF_R | PF_W | PF_X }	some [(7, 4, 8192, 8), (1685382481, 6, 0, 16), (0, 0, 0, 0)]	some [(7, 4, 8192, 8), (1685382481, 7, 0, 16), (0, 0, 0, 0)]	HeaderRows	segments
 HeaderCount	output-program-headers	src/lib.rs	if rows.len() as u64 != real_phnum {	if (rows.len() as u64) < real_phnum {	none	some [(7, 4, 8192, 8), (1685382481, 6, 0, 16), (0, 0, 0, 0)]	HeaderRows	headers
 HeaderSizes	output-program-headers	src/lib.rs	e_phoff: if phnum == 0 { 0 } else { ehdr_len },	e_phoff: if phnum == 0 { 0 } else { phdr_len },	some (64, 56, 3, 9, 8)	some (56, 56, 3, 9, 8)	HeaderBytes	wrote
+SectionStrings	output-section-headers	src/lib.rs	let at = bytes.len() as u32;	let at = bytes.len() as u32 + 1;	some ([0, 46, 116, 0, 46, 115, 121, 109, 116, 97, 98, 0], [1], some 4, some 12, 20)	some ([0, 46, 116, 0, 46, 115, 121, 109, 116, 97, 98, 0], [2], some 5, some 13, 21)	SectionNames	names
+SectionOffsets	output-section-headers	src/lib.rs	{ 4 } else { 2 }	{ 3 } else { 2 }	some (4137, 4168, 4488)	some (4137, 4168, 4424)	SectionPlan	sized
+SectionTable	output-section-headers	src/lib.rs	sh_offset: plan.shstrtab_off,	sh_offset: tables.strtab_off,	some [(0, 0, 0, 0, 0), (4, 0, 4104, 2, 1), (2, 0, 4112, 3, 1), (3, 0, 4136, 0, 0), (3, 0, 4137, 0, 0)]	some [(0, 0, 0, 0, 0), (4, 0, 4104, 2, 1), (2, 0, 4112, 3, 1), (3, 0, 4136, 0, 0), (3, 0, 4136, 0, 0)]	SectionRows	table
+SectionPadding	output-section-headers	src/lib.rs	padding.fill(0);	padding.fill(1);	some [0, 0, 0]	some [0, 1, 0]	SectionBytes	wrote
 DRV4	eh-frame-rewrite	src/cfi.rs	fields.push(at);	fields.push(at - 1);	some [7, 16]	some [6, 15]	CfiWalk	instruction_exact
 CfiBlock	eh-frame-rewrite	src/cfi.rs	0x10 | 0x16 => block(bytes, lebs(bytes, at, 1)?),	0x10 | 0x16 => block(bytes, at),	some [7, 16]	none	CfiWalk	instruction_exact
 X93	eh-frame-rewrite	src/lib.rs	if version != 4 {	if version != 9 {	some (28, some [16, 0, 0, 0, 0, 0, 0, 0, 4, 122, 82, 0, 8, 0, 1, 120, 16, 1, 28, 0])	none	CieConvert	converted
@@ -274,3 +278,7 @@ NumberWord	script-number	src/lib.rs	if len < text.len()	if len + 1 < text.len()	
 HintedStore	layout-bin-hinted	src/lib.rs	self.0[name.index()] = Some(id);	self.0[name.index()] = Some(OutputSectionId::from_u32(0));	some 1	some 0	HintedNames	section_exact
 HintedType	layout-bin-hinted	src/lib.rs	out.secs[id.index()].sh_type == sh_type	out.secs[id.index()].sh_type <= sh_type	some [1]	some [8]	HintedNames	section_exact
 LldAdded	layout-bin-hinted	layout-script-types:src/lib.rs	if index == added {	if index != added {	some 1	none	HintedNames	lookup_exact
+AppendAlign	layout-bin-serial	src/lib.rs	output.align.max(align.get())	output.align.min(align.get())	some (some 8, 11, 8, 1)	some (some 8, 11, 4, 1)	SectionAppend	append_exact
+AppendKind	layout-bin-serial	src/lib.rs	output.sh_type == SHT_NOBITS && sh_type != SHT_NOBITS	output.sh_type != SHT_NOBITS && sh_type == SHT_NOBITS	some (some 8, 11, 4, 1)	some (some 8, 11, 4, 8)	SectionAppend	append_exact
+AppendSize	layout-bin-serial	src/lib.rs	offset.checked_add(advance)	Some(offset.wrapping_add(advance))	some (none, 5, 4, 1)	some (some 8, 7, 4, 1)	SectionAppend	append_exact
+ClassHigh	layout-bin-chunks	src/lib.rs	high: (rel >> 32) as u32	high: 0	some (7, 6442450945)	some (7, 2147483649)	ClassWords	read_back

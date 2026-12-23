@@ -64,7 +64,7 @@ The following recipes supplement the [mutation catalog](../scripts/kani-mutation
 and [composition catalog](../scripts/kani-compositions.tsv). Each edit is
 independent. Use `cargo kani -Z stubbing -p PACKAGE --harness NAME` on a
 clean copy of the frozen revision and again with that change. Select
-`--tests` for the automatic image base, X17 and X19. The catalog
+`--tests` for the automatic image base and X19. The catalog
 runner selects the appropriate target for its own cases.
 
 The [Mach-O stub proof](../verification/aeneas/MachoStubReach.lean) covers
@@ -79,7 +79,7 @@ outcomes.
 | 50faaf81b1 | `StubPages` and `StubDelta` in the [Lean mutations](../scripts/crates-aeneas-macho-mutations.tsv) | Convert addresses to signed integers before subtracting them |
 | 9680acd6bd | `automatic_bases_fit_their_field_for_any_start` | Remove the low 32-bit mask on i386 |
 | 2564c840a7 | `BracketInnerLib` in the [Lean mutations](../scripts/crates-aeneas-mutations.tsv) | Allocate an ordinal for GNU `StartLib` inside an existing group |
-| 3cfb355188 | `X17` | Consider only the current edits when deciding whether a name is still wanted |
+| 3cfb355188 | [holds_exact](../verification/aeneas/RecordedUses.lean) | Consider only the current edits when deciding whether a name is still wanted |
 | 260df97560 | `backward_branch_survives_group_insertion` | Return after the first scan regardless of the group's own bytes exceeding slack. This differs from the separate X19 mutation |
 | 0d301371cf | `PE2.direct` | Suppress direct routing when a thunk is reserved |
 | bf9fbee8c1 | `growth_preserves_start_kind_and_overflow_index_or_declines` | Allow shifted index 32767 |
@@ -98,7 +98,7 @@ and an expected assertion failure. All bounds below are part of the result.
 | 559efca463 | Partial | X44 checks that two symbolic file expansions give the same stored arguments as a fresh pass under the final quoting policy |
 | c0e4723029 | Partial | X46–X47 compare placement to whole-name ordering and recover every byte after the first separator |
 | b2a5fe632e | Partial | X45 checks progress and the committed bytes of a short-page write. This is a related fault injection at the copy boundary. The public transition now rejects unaligned limits |
-| 51df698201 | Partial | The X48 mutation removes the search through other unchanged objects. A surviving call then fails to keep its target live |
+| 51df698201 | Partial | The [walk proof](../verification/aeneas/BrokenChain.lean) rejects removing the search through other unchanged objects. A surviving call then fails to keep its target live |
 | 9e2f8c0545 | Partial | The X49 mutation forgets the last shortened call. Alignment refuses a layout it could have repaired |
 | bb6c12a072 | Partial | The X50 mutation trusts the small pre-growth span. The planner discards a branch that will need a thunk |
 | e124118346 | Partial | The X51 mutation considers only pending references. A strong undefined signature then fails to extract its provider |

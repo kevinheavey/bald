@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 
 from elf_facts import Elf
-from static_elf_verification import require, section, verify_policy_harnesses
+from static_elf_verification import require, section
 from verify_static_relink_image import compare
 from static_relink_benchmark import timings
 
@@ -536,30 +536,6 @@ def proofs():
         checked = subprocess.run(["z3", root / "verification" / (model + ".smt2")],
                                  capture_output=True, text=True, check=True)
         require(checked.stdout.splitlines() == answers, f"{model}: {checked.stdout}")
-    for crate, target, harnesses, covers in [
-        ("bald-elf-replace-moves", "--tests", ["archive_patch_matches_fresh_scans_after_two_edits",
-         "weak_pointer_bytes_follow_archive_selection_across_edits", "selected_symbol_owners_survive_population_compaction",
-         "saved_selection_round_trips", "elf_archive_edit_selects_the_live_weak_provider",
-         "weak_provider_transition_matches_fresh_relocation"], ["both members return after retirement",
-         "retired pointer is rewritten", "a surviving provider follows a discarded owner",
-         "demand in dead code extracts the member and the weak observer keeps its definition live"]),
-        ("bald-elf-replace-resolve", "--lib", ["symbol_bindings_reach_the_serialized_pointer"],
-         ["replaced definition overrides stale address"]),
-        ("bald-elf-replace-symtab", "--lib", ["live_owners_publish_the_winning_body_and_pin"],
-         ["a pinned global moves to another output section"]),
-        ("bald-elf-replace-elf", "--lib", ["file_copy_range_admission_agrees_with_wide_endpoints",
-         "file_copy_preserves_every_still_needed_source_byte"], ["wrapped file range rejected",
-         "a source in the gap between destinations stays mapped", "the last source byte meets the second destination"]),
-        ("bald-elf-replace-elf", "--tests", ["structural_copies_" + case for case in ("exchange_ranges",
-         "read_truncated_sources", "grow_the_file", "restore_overwritten_identity")],
-         ["two ranges exchange distinct bytes", "truncation removes a needed source",
-          "old bytes reach a grown destination", "later identity restores an overwritten byte"]),
-        ("bald-elf-replace-first", "--lib", ["reserved_table_bytes_have_an_exclusive_file_backed_placement"],
-         ["touching allocated neighbor permits growth", "file-only alias occupies the growth tail",
-          "same-start section extends into the reservation", "extended section count occupies no file bytes"]),
-    ]:
-        verify_policy_harnesses(harnesses, covers, package=crate, target=target,
-                                extra_args=("--no-assertion-reach-checks",))
 
 
 def main():
@@ -567,7 +543,7 @@ def main():
     parser.add_argument("linker", type=Path)
     parser.add_argument("--benchmark-against", type=Path)
     parser.add_argument("--commit-crash", action="store_true", help="also interrupt real commits (requires bald-env/test-hooks)")
-    parser.add_argument("--proofs", action="store_true", help="also check the Kani and SMT obligations")
+    parser.add_argument("--proofs", action="store_true", help="also check the SMT obligations")
     parser.add_argument("--graph-histories", action="store_true", help="also check every edit edge in a four-bit ELF input graph")
     parser.add_argument("--benchmark-layout", choices=("direct", "archive", "debug-strings"), default="direct")
     parser.add_argument("--calibrate", nargs="?", type=int, const=0, dest="calibration_pairs", metavar="PAIRS",

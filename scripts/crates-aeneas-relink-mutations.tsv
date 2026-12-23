@@ -49,3 +49,24 @@ OwnerWeak	elf-replace-copies	src/lib.rs	bald_elf_types::STB_WEAK => Ok(previous)
 OwnerStrong	elf-replace-copies	src/lib.rs	STB_GLOBAL if previous.is_none()	STB_GLOBAL if previous.is_none() || object > 0	none	some (some 4)	CopyOwners	owner_exact
 PublishMoved	elf-replace-copies	src/entry.rs	if p.shared { 0 } else { p.room }	p.room	some (30, 40, some (10, 0))	some (30, 40, some (10, 20))	CopyOwners	publish_exact
 PublishAfresh	elf-replace-copies	src/entry.rs	!goes && !afresh	!(goes && afresh)	some (30, 40, none)	some (10, 20, none)	CopyOwners	publish_exact
+CopyExchange	elf-replace-elf	src/copies.rs	src.start < prior.end && prior.start < src.end	src.start < prior.end && prior.start < src.start	[3, 4, 1, 2]	[1, 2, 1, 2]	CopyPlan	copied
+CopyTruncated	elf-replace-elf	src/copies.rs	    src.end > length	    src.end > length + 1	[3, 4, 2]	[]	CopyPlan	copied
+CopyRange	elf-replace-elf	src/copies.rs	(end <= limit)	(end < limit)	some (2, 4)	none	CopyPlan	within_exact
+CopyInPlace	elf-replace-elf	src/lib.rs	(from.0 != to.0 || !self.copies.is_empty())	from.0 != to.0	some 2	some 1	CopyPlan	queued
+RoomTouching	elf-replace-first	src/lib.rs	start.saturating_sub(other) < size	start.saturating_sub(other) <= size	some true	some false	ReservedRoom	room_exact
+RoomFileAlias	elf-replace-first	src/lib.rs	s.kind != SHT_NOBITS && overlaps(	s.kind == SHT_NOBITS && overlaps(	some false	some true	ReservedRoom	room_exact
+RoomFilePart	elf-replace-first	src/lib.rs	s.filesz.min(s.memsz)	s.filesz.max(s.memsz)	some false	some true	ReservedRoom	room_exact
+RowLoser	elf-replace-symtab	src/definition.rs	let Some(value) = pin(name) else { return Ok(None) };	let value = pin(name).unwrap_or(base);	[]	[258, 5, 256, 9]	DefinitionRows	located
+RowMoved	elf-replace-symtab	src/definition.rs	            if value != body {	            if value == body {	[258, 5, 128, 9]	[128, 5, 128, 5]	DefinitionRows	rows_exact
+JumpStub	elf-replace-arch	src/lib.rs	at.wrapping_add(6)	at.wrapping_add(8)	[255, 37, 250, 31, 0, 0, 204, 204]	[255, 37, 248, 31, 0, 0, 204, 204]	PatchJumps	stub_exact
+JumpThunk	elf-replace-arch	src/lib.rs	Machine::X86_64 if guarded => 9,	Machine::X86_64 if guarded => 5,	[243, 15, 30, 250, 233, 247, 15, 0, 0]	[243, 15, 30, 250, 233, 251, 15, 0, 0]	PatchJumps	thunk_exact
+JumpEntry	elf-replace-arch	src/lib.rs	at.wrapping_add((jump + 6) as u64)	at.wrapping_add((jump + 2) as u64)	some 4122	some 4118	PatchJumps	entry_slot_exact
+HiddenKind	elf-incr-endbr	src/transitions.rs	|| old_call == new_call && old_index == new_index {	|| old_index == new_index {	some true	some false	HiddenCall	changed_exact
+ChainCaller	elf-replace-imports-kept	src/rescue.rs	if owner == u32::MAX || other == key {	if owner == u32::MAX || other != key {	some true	some false	BrokenChain	walk_exact
+ChainDuplicate	elf-replace-imports-kept	src/rescue.rs	while let Some(section @ (_, owner, at)) = self.pending.pop() {	if let Some(section @ (_, owner, at)) = self.pending.pop() {	some 3	none	BrokenChain	next_exact
+ChainOwner	elf-replace-imports-kept	src/rescue.rs	self.pending.push(caller);	self.pending.push((caller.0, 0, caller.2));	[(2, 2, 5)]	[(2, 0, 5)]	BrokenChain	walk_exact
+UseRetained	elf-replace-imports-kept	src/lib.rs	self.holds(name) || named()	(self.current)(name) || named()	some true	some false	RecordedUses	holds_exact
+MemberRetired	elf-replace-population	src/selection/membership.rs	(true, false) => Self::Retire,	(true, false) => Self::Add,	some 1	some 0	ArchiveEdits	between_exact
+MemberUnbound	elf-replace-population	src/selection/membership.rs	Change::Retire => Some(WeakBinding::Undefined),	Change::Retire => None,	some true	some false	ArchiveEdits	weak_history
+MemberPlaces	elf-replace-population	elf-replace-reach:src/archive.rs	count += usize::from(live);	count += 1;	[some 0, none, some 1]	[some 0, none, some 2]	SelectedMembers	positions_exact
+MemberWeak	elf-replace-population	elf-replace-reach:src/input.rs	(0, Binding::Weak) => External::WeakReference,	(0, Binding::Weak) => External::Demand,	some 1	some 0	SymbolDemand	external_exact

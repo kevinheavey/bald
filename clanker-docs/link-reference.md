@@ -170,10 +170,20 @@ The first version asked for more, and Bald, GNU ld and LLD all broke it:
   in Bald and GNU ld, or were refused by GNU ld for this reason alone.
 * Nested groups are left out (`Flat`). Bald rejects them on the command line
   and joins the `GROUP` of a library script to a group around it.
-* Sections with one name share an output section, so read-only data can
-  become writable or executable (`Named.join`). All three linkers make a
-  segment with both permissions if a name has writable and executable
-  sections. The reference never does, so `Asks` leaves such names out.
+* Sections of one [output section](../verification/LinkReferenceNamed.lean), such as
+  `.gcc_except_table.a` and `.gcc_except_table.b`, share its permissions, so read-only data can
+  become writable (`Named.join`). The first version joined only equal names, and the audit still does:
+  it rejects such files from GNU ld and Bald with "load permissions".
+* `Asks` leaves out inputs of one output section that do not agree (`Separate`): writable with
+  executable, thread-local with other data, and data in `.init`. It also leaves out two inputs that the
+  reference links in another way. An empty section can add a flag, so an empty writable `.foo`
+  makes other data in `.foo` writable. The reference aligns constructor sections to 8 bytes, the
+  others only as far as the input asks.
+* GNU ld and Bald break ties between constructor priorities by section name, so
+  `.init_array.00101` from GCC comes before `.init_array.101` from Clang in any input order.
+  With a suffix that is no number, such as `.init_array.1a`, the comparison has
+  cycles, and `.init_array.10` can come before `.init_array.2`. `Order.Arrays` says nothing
+  about either case.
 
 It also asked for too little: any [order](../verification/LinkReferenceOrder.lean)
 of constructors and `.init` fragments met it. Now the files that the
@@ -261,6 +271,8 @@ versions were wrong, and the same cases can come up in the proofs:
   code needs one (`Unplaced`).
 * Bald accepts two absolute definitions of a name with the same value, as GNU ld does. The
   reference refuses them.
+* GNU ld leaves the `.ctors` of a file named `crtbegin.o` or `crtend.o` out of `.init_array`, and so does Bald.
+  The claim does not see file names, so it is still wrong for such a file.
 * Every writer can write behind the loaded part, for example debug information.
 * `Merged` allowed a plan without entries, for which 83 cannot give a place to a merged section.
   It now says that every section with a table is divided (`tabled`).

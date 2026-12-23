@@ -8,6 +8,8 @@
 "Slice.Insts.CoreCmpPartialOrdSlice.lt" = "fun a b => do let first ← (a.val.zip b.val).foldlM (fun (known : Option Bool) (p : T × T) => if known.isSome then ok known else do let less ← cmpPartialOrdInst.lt p.1 p.2; if less then ok (some true) else do let more ← cmpPartialOrdInst.lt p.2 p.1; if more then ok (some false) else ok none) none; ok (first.getD (decide (a.val.length < b.val.length)))"
 "Slice.Insts.CoreCmpPartialOrdSlice.partial_cmp" = "fail"
 "U64.Insts.CoreOpsArithDivNonZeroU64NonZeroU64InnerU64.div" = "fun x y => do let d ← core.num.nonzero.NonZero.get core.num.nonzero.ZeroablePrimitiveU64 y; x / d"
+# A byte that starts a UTF-8 character, or either end of the string.
+"core.str.Str.is_char_boundary" = "fun s i => ok (match s.val[i.val]? with | some b => i.val == 0 || b.val < 128 || 192 ≤ b.val | none => i.val == s.val.length)"
 
 [binary-write]
 roots = ["crate::write_uleb128", "crate::write_sleb128"]
@@ -175,3 +177,27 @@ modules = { Straight = [], MachoSavedRecords = ["saved_exact", "undo_exact"] }
 roots = ["crate::place", "crate::LinkeditLayout::pieces", "crate::plan_append"]
 cases = "MachoLinkeditCases"
 modules = { Straight = [], MachoLinkeditPlace = ["place_exact", "pieces_exact"], MachoLinkeditPlan = ["plan_exact", "tile_exact"] }
+
+[macho-fat]
+include = ["bald_binary_read::_", "bald_macho_types::_"]
+roots = ["crate::choose", "crate::wanted_subtype"]
+cases = "MachoFatCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], MachoFatWords = [], MachoFatChoice = ["choose_exact", "choose_reference", "wanted_exact"] }
+
+[macho-dylib-plan]
+include = ["bald_macho_core::DylibUse"]
+roots = ["crate::drops", "crate::renumber", "crate::keep"]
+cases = "MachoDylibCases"
+modules = { Straight = [], MachoDylibKeep = ["drops_exact", "keep_exact", "renumber_exact", "aligned"] }
+
+[macho-core]
+include = ["bald_macho_types::_"]
+roots = ["crate::put_rpath", "crate::padded_string_size"]
+cases = "MachoRpathCases"
+modules = { Straight = [], OrFields = [], MachoOctets = [], MachoWriteAt = [], MachoRpath = ["size_exact", "rpath_exact", "rpath_reference"] }
+
+[macho-commands]
+include = ["bald_macho_types::_", "bald_macho_core::_", "bald_macho_ids::_"]
+roots = ["crate::put_segment_with_sects"]
+cases = "MachoSegmentCases"
+modules = { Straight = [], OrFields = [], MachoOctets = [], MachoWriteAt = [], StubBytes = [], MachoSegmentWords = [], MachoSegmentCommand = ["row_exact", "segment_exact", "segment_reference"] }

@@ -25,16 +25,15 @@ pub enum SecClass {
     /// `.riscv.attributes`: consumed into one synthetic merged section.
     RiscvAttrs,
     /// Placed in the file-local chunk `chunk` at `rel` bytes past its base.
-    /// `rel` is u32: one file's sections of one output name summing past
-    /// 4GiB is rejected at pack time.
     Normal {
         chunk: ChunkId,
-        rel: u32,
+        rel: u64,
     },
 }
 
 /// A `SecClass` in the 12 bytes its per-section tables store: the tag and
 /// the chunk share one word, so a chunk index is limited to `u32::MAX - 5`.
+/// The offset has two words, since a `u64` would align the table to 8.
 /// All-zero bytes are `Dropped`, so a fresh zeroed table already drops every
 /// section and only the sections a file keeps touch memory. Twelve bytes,
 /// aligned to 4, are a placement's: binning rewrites a file's table into
@@ -43,8 +42,8 @@ pub enum SecClass {
 #[repr(C)]
 pub struct PackedClass {
     code: u32,
-    rel: u32,
-    spare: u32,
+    low: u32,
+    high: u32,
 }
 
 impl PackedClass {
@@ -54,9 +53,9 @@ impl PackedClass {
 
     #[inline]
     pub fn new(class: SecClass) -> Self {
-        let (code, rel) = match class {
+        let (code, rel): (u32, u64) = match class {
             SecClass::Dropped => (0, 0),
-            SecClass::Merge(id) => (1, id.get()),
+            SecClass::Merge(id) => (1, u64::from(id.get())),
             SecClass::EhFrame => (2, 0),
             SecClass::Property => (3, 0),
             SecClass::RiscvAttrs => (4, 0),
@@ -65,18 +64,21 @@ impl PackedClass {
                 (chunk.get() + Self::NORMAL, rel)
             }
         };
-        Self { code, rel, spare: 0 }
+        Self { code, low: rel as u32, high: (rel >> 32) as u32 }
     }
 
     #[inline]
     pub fn get(self) -> SecClass {
         match self.code {
             0 => SecClass::Dropped,
-            1 => SecClass::Merge(FileMergeId::from_u32(self.rel)),
+            1 => SecClass::Merge(FileMergeId::from_u32(self.low)),
             2 => SecClass::EhFrame,
             3 => SecClass::Property,
             4 => SecClass::RiscvAttrs,
-            code => SecClass::Normal { chunk: ChunkId::from_u32(code - Self::NORMAL), rel: self.rel },
+            code => SecClass::Normal {
+                chunk: ChunkId::from_u32(code - Self::NORMAL),
+                rel: u64::from(self.high) << 32 | u64::from(self.low),
+            },
         }
     }
 }

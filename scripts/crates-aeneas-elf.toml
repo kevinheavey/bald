@@ -138,6 +138,19 @@ fun s =>
       le 8 h.p_paddr.val ++ le 8 h.p_filesz.val ++ le 8 h.p_memsz.val ++ le 8 h.p_align.val
     if fits : b.length ≤ Usize.max then ok (.from b fits) else fail .panic"""
 "bald_layout_placement.ehdr_size" = "fun a => do let narrow ← bald_elf_types.Arch.is_32bit a; ok (if narrow then 52#u64 else 64#u64)"
+# The headers never look at these records.
+"bald_layout_records.relocations.Relocations" = "Unit"
+"core.mem.maybe_uninit.MaybeUninit" = "T"
+"shdr_bytes" = """
+fun s =>
+    let le := fun (n v : Nat) => (List.range n).map fun i => (⟨BitVec.ofNat 8 (v / 256 ^ i)⟩ : Std.U8)
+    let b := s.val.flatMap fun h => le 4 h.sh_name.val ++ le 4 h.sh_type.val ++ le 8 h.sh_flags.val ++ le 8 h.sh_addr.val ++
+      le 8 h.sh_offset.val ++ le 8 h.sh_size.val ++ le 4 h.sh_link.val ++ le 4 h.sh_info.val ++ le 8 h.sh_addralign.val ++
+      le 8 h.sh_entsize.val
+    if fits : b.length ≤ Usize.max then ok (.from b fits) else fail .panic"""
+"bald_elf_abi.Shdr.Insts.CoreCloneClone.clone" = "fun x => ok x"
+"core.num.U64.isolate_lowest_one" = "fun x => ok ⟨x.bv &&& -x.bv⟩"
+"bald_error.implementation.literal" = "fun _ => ok ()"
 # Only 32-bit, big-endian and ARM images reach these.
 "put_narrow" = "fail"
 "swap_headers" = "fail"
@@ -355,12 +368,21 @@ functions = ["bald_global_name.ShortBytes.get"]
 cases = "BaldStageCases"
 modules = { BaldStageTables = ["output_exact", "merge_exact"], BaldStage = [], BaldStageNames = [], BaldStageLayout = [], BaldStageOutput = [], BaldStages = [], LiveTables = ["live_of_tables", "live_of_groups"], BaldStageEntries = ["merged_of_tables"], BaldJoinInputs = [], BaldJoinLayout = [], BaldJoinImage = [], BaldJoin = ["join"] }
 
+[output-section-headers]
+roots = ["crate::write", "crate::section_names", "crate::_::headers", "crate::_::file_size", "crate::_::count"]
+include = ["bald_output_section_links::_", "bald_elf_types::_", "bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::index", "bald_layout_merge_types::HostedInputs", "bald_layout_merge_types::SectionOrigin", "bald_layout_merge_types::LinkOrderTarget", "bald_layout_types::OutputRelocationSection", "bald_layout_placement::shdr_size", "bald_layout_placement::SHDR_SIZE", "bald_layout_placement::sym_size", "bald_layout_placement::SYM_SIZE", "bald_output_section_bits::_", "bald_address_domains::_", "bald_id::_", "bald_elf_abi::Shdr"]
+opaque = ["crate::put_narrow", "crate::shdr_bytes", "crate::dynamic_links", "crate::relations"]
+# What a dynamic section links to. The loader does not read it.
+functions = ["dynamic_links", "relations"]
+cases = "SectionHeaderCases"
+modules = { Straight = [], FileParts = [], SectionNames = ["names"], SectionRows = ["table"], SectionBytes = ["wrote"], SectionPlan = ["planned", "sized"] }
+
 [output-program-headers]
 roots = ["crate::write_elf_headers"]
 include = ["bald_elf_types::_", "bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::is_nobits", "bald_layout_merge_types::_::index", "bald_layout_merge_types::HostedInputs", "bald_layout_merge_types::SectionOrigin", "bald_output_section_bits::_", "bald_elf_abi::Phdr", "bald_elf_abi::Ehdr", "bald_layout_placement::Segment", "bald_layout_records::NoteSegment", "bald_layout_types::TlsInfo", "bald_layout_mbind::segment", "bald_layout_mbind::FLAG", "bald_layout_mbind::SEGMENT_BASE", "bald_elf_arm::PT_ARM_EXIDX", "bald_layout_placement::phdr_size", "bald_layout_placement::shdr_size", "bald_layout_placement::PHDR_SIZE", "bald_layout_placement::SHDR_SIZE", "bald_layout_placement::header_segment", "bald_address_domains::_", "bald_id::_"]
 opaque = ["crate::put_narrow", "crate::swap_headers", "crate::ehdr_bytes", "crate::phdr_bytes"]
 cases = "ProgramHeaderCases"
-modules = { Straight = [], HeaderRows = ["segments", "headers"], HeaderBytes = ["wrote"] }
+modules = { Straight = [], FileParts = [], HeaderRows = ["segments", "headers"], HeaderBytes = ["wrote"] }
 
 [layout-segments]
 roots = ["crate::default_segments", "crate::has_load_payload", "crate::mapped_load_count", "crate::omit_empty_loads", "crate::own_indices", "crate::next_overlap", "crate::execute_only"]
@@ -470,12 +492,12 @@ cases = "SectionAssertCases"
 modules = { LoopRounds = [], SectionAssert = ["recognized", "kept", "assigned"] }
 
 [layout-bin-chunks]
-roots = ["crate::lookup::_::merge_type", "crate::lookup::_::first_match", "crate::_::first", "bald_layout_bin_names::_::classify"]
+roots = ["crate::lookup::_::merge_type", "crate::lookup::_::first_match", "crate::_::first", "crate::PackedClass::new", "crate::PackedClass::get", "bald_layout_bin_names::_::classify"]
 include = ["bald_layout_bin_names::_", "bald_layout_section_init::_", "bald_elf_types::_", "bald_layout_bin_script::ContribRank", "bald_layout_bin_script::_::eq", "bald_script_sections::InputSpecId", "bald_script_sections::_::eq"]
 types = ["bald_arithmetic.Pow2Alignment"]
 opaque = ["crate::lookup::same_name"]
 cases = "ChunkTypesCases"
-modules = { Straight = [], ChunkTypes = ["merge_exact", "grouping", "uniform", "classified", "found", "folded_arrays_match"] }
+modules = { Straight = [], ChunkTypes = ["merge_exact", "grouping", "uniform", "classified", "found", "folded_arrays_match"], ClassWords = ["read_back"] }
 
 [elf-stack-policy]
 roots = ["crate::default_execstack", "crate::verdict", "crate::note"]
@@ -593,3 +615,9 @@ include = ["bald_layout_script_types::OutSecs", "bald_layout_script_types::_::ge
 functions = ["bald_section_hints.HintedName.bytes"]
 cases = "HintedNamesCases"
 modules = { Straight = [], HintedNames = ["lookup_exact", "new_exact", "section_exact", "requests_exact", "same_as_ordinary"] }
+
+[layout-bin-serial]
+roots = ["crate::append"]
+include = ["bald_arithmetic::_", "bald_elf_types::_", "bald_layout_merge_types::_", "bald_address_domains::_", "bald_output_section_bits::_"]
+cases = "SectionAppendCases"
+modules = { Straight = [], RunPacking = ["placeAll_exact"], SectionAppend = ["append_exact", "filled_apart"] }
