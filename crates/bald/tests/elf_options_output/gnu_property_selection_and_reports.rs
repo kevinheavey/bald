@@ -226,3 +226,31 @@ fn forced_bti_plt_survives_a_discarded_property_note() {
         assert_eq!(&elf.contents(elf.expect(".plt"))[..4], &[0x5f, 0x24, 0x03, 0xd5], "gnu {gnu}");
     }
 }
+
+/// One file may hold several notes for a property, or none: it still counts
+/// once where every file must have the property.
+#[test]
+fn several_notes_in_one_file_count_as_one() {
+    let Some(links) = AsmLinks::ready(&[], true) else { return };
+    // The rules: the AND of all files, the OR of any, and the OR if all have it.
+    for kind in [X86_FEATURES, 0xc000_8002, 0xc001_0002] {
+        let forms: [&[u32]; 5] = [&[], &[1], &[3], &[1, 2], &[1, 1]];
+        let object = |side: &str, start: &str, values: &[u32]| {
+            let notes: String = values.iter().map(|value| note(kind, *value, false)).collect();
+            let name = format!("{side}{}", values.iter().map(u32::to_string).collect::<Vec<_>>().join("-"));
+            links.obj(&name, &format!("{start}{notes}"))
+        };
+        for first in forms {
+            let main = object("main", ".text\n.globl _start\n_start: ret\n", first);
+            for second in forms {
+                let other = object("other", ".text\nret\n", second);
+                for mode in [&[][..], &["-r"]] {
+                    let args = [mode, &[&main, &other]].concat();
+                    for pair in links.pairs() {
+                        links.agree(&pair, &args, |links| properties(links, "out"));
+                    }
+                }
+            }
+        }
+    }
+}
