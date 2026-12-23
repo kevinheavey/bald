@@ -8842,6 +8842,36 @@ Godot and 3% less on Firefox.
 The hash table still compares both hashes and the length, and its slots keep 24
 bytes. They hold distinct strings only, a few percent of Clang's.
 
+## After the smaller merge tables: what did not help (7950X3D, 2026-12-23)
+
+Same host and README debug links, fresh ext4 outputs, no cache. Each row was
+a prototype at `27b54937d0` or `8b497b55e5`; none was kept.
+
+| Change | Result |
+|---|---|
+| 6, 8, 12 or 16 output preparation helpers instead of 4 (6 rounds) | Up to 58% more pages ready when layout ends, write at most 5% shorter, but layout longer by as much: totals level to +2% |
+| Write on all 32 CPUs, on 16 physical cores, or on the smaller-cache CCD instead of the 96 MB one (9 rounds) | PyTorch +15%, +15%, +8%; Godot +4 to +6%; no link faster |
+| `MADV_POPULATE_WRITE` over each copy piece and run of merged strings of a fresh output (7 rounds) | PyTorch +5 to +6%, ClickHouse +6%, Clang +2 to +5%, Blender +1 to +5%, Godot level |
+| Prefetch the string lookups of debug relocations, 16 ahead in the radix and 8 ahead in the starts (15 rounds) | Level: Godot -1.1%, Firefox +1.6%, others within noise |
+| Keep each worker's merge-scan staging buffers for the next section (9 rounds) | Level, as are page faults and Clang's `extract` phase: the allocator already reuses them |
+
+Shrinking a symbol or relocation table as the merge records were shrunk has
+no comparable target: on the release links page faults are spread out, and
+the largest table (`GsymMeta`, 14-15 MB on Clang and Godot) takes about 6%.
+
+What the profiles say about the write of a debug link:
+
+- 41-56% of its CPU is in the kernel, mostly on output pages. All workers
+  are busy, yet 16 workers finish it only 6-10% sooner than 8, on tmpfs
+  too (7-11%), so the ext4 lock is not the whole limit.
+- Every lookup from `.debug_info` into `.debug_str` in the objects sampled
+  hits the start of a string. On Clang, Godot, PyTorch and Blender 97-98%
+  are more than 64 strings from the previous one (Firefox 63%). In ClickHouse's
+  `.debug_str_offsets` each hits the next string.
+- To test placement, change the mask inside `enter_output_placement`. Under
+  `taskset`, the write still narrows itself to one CCD, so eight threads
+  on `0-3,8-11` end up on four CPUs and look 80% slower.
+
 ## Options that still ran on one thread (i9-14900K, 2026-12-23)
 
 A sweep of about 90 options over the README links, in both modes, looking for
