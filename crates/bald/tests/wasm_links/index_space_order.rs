@@ -427,10 +427,19 @@ fn startup_code_matches_wasm_ld() {
     let threads = ["-fPIC", "-matomics", "-mbulk-memory"];
     let pic = compile(dir, "startup_pic", source, &threads);
     let exe = compile(dir, "startup_exe", source, &threads[1..]);
-    let plain = compile(dir, "startup_plain", "int z[100]; int d[4] = {1, 2, 3, 4}; int *p = &d[1]; \
-                         int get(int i) { return z[i] + d[i] + *p; }", &["-fPIC"]);
-    let wide = compile(dir, "startup_wide", "int d[4] = {1, 2, 3, 4}; int *p = &d[1]; int get(void) { return *p; }",
-        &["--target=wasm64-unknown-unknown", "-fPIC"]);
+    let plain = compile(
+        dir,
+        "startup_plain",
+        "int z[100]; int d[4] = {1, 2, 3, 4}; int *p = &d[1]; \
+                         int get(int i) { return z[i] + d[i] + *p; }",
+        &["-fPIC"],
+    );
+    let wide = compile(
+        dir,
+        "startup_wide",
+        "int d[4] = {1, 2, 3, 4}; int *p = &d[1]; int get(void) { return *p; }",
+        &["--target=wasm64-unknown-unknown", "-fPIC"],
+    );
     let shared = ["--shared-memory", "--import-memory", "--max-memory=1310720"];
     let pie = ["--pie", "--experimental-pic", "--no-entry", "--export=get"];
     let cases: [(Vec<&str>, &PathBuf); 5] = [
@@ -454,11 +463,20 @@ fn shared_data_words_and_bss_only_segments_match_wasm_ld() {
     let dir = temp.path();
     // The static word for a preemptible data symbol holds its link-time
     // address, which __wasm_apply_data_relocs then rewrites.
-    let words = compile(dir, "words", "int d[4] = {1, 2, 3, 4}; int *p = &d[1]; \
-                        __attribute__((used)) int get(void) { return *p; }", &["-fPIC", "-fvisibility=default"]);
+    let words = compile(
+        dir,
+        "words",
+        "int d[4] = {1, 2, 3, 4}; int *p = &d[1]; \
+                        __attribute__((used)) int get(void) { return *p; }",
+        &["-fPIC", "-fvisibility=default"],
+    );
     // __wasm_init_memory clears all the data there is: no data section.
-    let zeros = compile(dir, "zeros", "int g[10]; __attribute__((used)) int w(int i) { return g[i]; }",
-        &["-fPIC", "-mbulk-memory"]);
+    let zeros = compile(
+        dir,
+        "zeros",
+        "int g[10]; __attribute__((used)) int w(int i) { return g[i]; }",
+        &["-fPIC", "-mbulk-memory"],
+    );
     let shared = ["--shared", "--experimental-pic"];
     let pie = ["--pie", "--experimental-pic", "--no-entry", "--import-memory"];
     let cases: [(&[&str], &PathBuf); 4] = [(&shared, &words), (&shared, &zeros), (&pie, &words), (&pie, &zeros)];

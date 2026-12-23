@@ -5,8 +5,8 @@ use bald_wasm_replace_state::State;
 pub mod calls;
 pub mod features;
 use bald_wasm_object::object::{Object, Symbol};
-use bald_wasm_replace_check::indices::BodyIndex;
 use bald_wasm_replace_check::binding;
+use bald_wasm_replace_check::indices::BodyIndex;
 use bald_wasm_replace_selection::BindingStrength;
 use hashbrown::{HashMap, HashSet};
 

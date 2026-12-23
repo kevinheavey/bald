@@ -121,8 +121,7 @@ pub(super) fn plan<'a>(
             imports.delay.text_size,
         );
         // x86 has no table-based unwinding: its resolvers need no records.
-        let ((pdata, pdata_off), (xdata, xdata_off)) = if imports.delay.machine == bald_pe_delay_import::Machine::I386
-        {
+        let ((pdata, pdata_off), (xdata, xdata_off)) = if imports.delay.machine == bald_pe_delay_import::Machine::I386 {
             ((data, 0), (data, 0))
         } else {
             (

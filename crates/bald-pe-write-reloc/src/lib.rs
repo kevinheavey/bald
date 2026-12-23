@@ -776,12 +776,7 @@ fn next_block(sorted: &[(u64, u16)], cursor: &mut usize, entries: &mut Vec<u16>)
 /// Append the entries of the sites from `start` on that are in `page`, and
 /// return the index after the last of them.
 #[inline(always)]
-fn page_entries(
-    sorted: &[(u64, u16)],
-    start: usize,
-    page: u64,
-    entries: &mut Vec<u16>,
-) -> Result<usize, BlockError> {
+fn page_entries(sorted: &[(u64, u16)], start: usize, page: u64, entries: &mut Vec<u16>) -> Result<usize, BlockError> {
     let mut i = start;
     while i < sorted.len() {
         let (rva, kind) = sorted[i];

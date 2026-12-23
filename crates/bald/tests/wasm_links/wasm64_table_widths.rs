@@ -189,9 +189,8 @@ fn addresses_only_in_data_leave_a_table64() {
         let text = write_fixture(t.path(&format!("{name}.c")), source);
         let object = text.with_extension("o");
         clang(&compiler, &[&text, Path::new("-o"), &object], &[&["-O2", "-c"], args].concat());
-        let outputs = [Linker::Lld, Linker::Bald].map(|linker| {
-            std::fs::read(link(&t, linker, std::slice::from_ref(&object), flags, "out.wasm")).unwrap()
-        });
+        let outputs = [Linker::Lld, Linker::Bald]
+            .map(|linker| std::fs::read(link(&t, linker, std::slice::from_ref(&object), flags, "out.wasm")).unwrap());
         assert!(outputs[0] == outputs[1], "{name}");
     }
 }

@@ -251,9 +251,7 @@ impl<const TRACE: bool> Replay<'_, TRACE> {
                     if self.progress.get(first) == Some(&Parse::Open) {
                         self.order.first_definitions.push((id, first));
                     }
-                    if (file >= objects || (objects..u32::MAX as usize).contains(&first))
-                        && self.contested[id] == 0
-                    {
+                    if (file >= objects || (objects..u32::MAX as usize).contains(&first)) && self.contested[id] == 0 {
                         self.order.contested.push((id, first));
                         self.contested[id] = self.order.contested.len() as u32;
                     }

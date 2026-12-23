@@ -373,8 +373,7 @@ pub fn plan_mixed(
     entry: u64,
     gnu: bool,
 ) -> bald_error_core::Result<Idata> {
-    plan_mixed_inner(needed, dir_off, iat_off, body_off, entry, gnu)
-        .map_err(invalid)
+    plan_mixed_inner(needed, dir_off, iat_off, body_off, entry, gnu).map_err(invalid)
 }
 
 fn plan_mixed_inner(

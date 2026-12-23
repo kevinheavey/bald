@@ -425,8 +425,11 @@ fn functions_after_a_first_signature_stub_keep_their_names() {
         // The data makes the inputs large enough for a link to start threads.
         let mut source = format!("char pad_{unit}[1 << 20] = {{1}};\n");
         for i in 0..2200 {
-            writeln!(source, "__attribute__((export_name(\"{unit}_{i}\"))) int {unit}_{i}(int x) {{ return x + {i}; }}")
-                .unwrap();
+            writeln!(
+                source,
+                "__attribute__((export_name(\"{unit}_{i}\"))) int {unit}_{i}(int x) {{ return x + {i}; }}"
+            )
+            .unwrap();
         }
         inputs.push(crate::support::compile(dir, unit, &source, &flags));
     }

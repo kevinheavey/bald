@@ -470,28 +470,27 @@ pub fn link<'link>(
     let unwind_reserve = (synthetic.unwind.filter(|_| !opts.header.incremental))
         .zip(arch.as_64())
         .map(|(section, arch)| (section, out_secs[section.index()].extent, arch));
-    let size_unwind = |out_secs: &mut [bald_macho_core::OutSec],
-                       placements: &bald_macho_core::MachoPlacements|
-     -> Result<()> {
-        let Some((section, reserve, arch)) = unwind_reserve else { return Ok(()) };
-        // No entry lies further from the first than the whole image,
-        // aligned.
-        let span = (out_secs.iter()).map(|section| section.extent.allocated().saturating_add(1 << 16)).sum();
-        let inputs = bald_macho_unwind_bound::Inputs {
-            arch,
-            objects: &objects,
-            placements,
-            folds: &folds,
-            object_names: &object_names,
-            personality_indices: &pers_idx,
+    let size_unwind =
+        |out_secs: &mut [bald_macho_core::OutSec], placements: &bald_macho_core::MachoPlacements| -> Result<()> {
+            let Some((section, reserve, arch)) = unwind_reserve else { return Ok(()) };
+            // No entry lies further from the first than the whole image,
+            // aligned.
+            let span = (out_secs.iter()).map(|section| section.extent.allocated().saturating_add(1 << 16)).sum();
+            let inputs = bald_macho_unwind_bound::Inputs {
+                arch,
+                objects: &objects,
+                placements,
+                folds: &folds,
+                object_names: &object_names,
+                personality_indices: &pers_idx,
+            };
+            let counts = bald_macho_unwind_bound::counts(par, &inputs, span, pers_names.len());
+            let size = u64::try_from(bald_macho_unwind_table::size_bound(counts))?;
+            // The bound covers compressed pages, which can outgrow a regular
+            // reserve of one or two entries by their table.
+            out_secs[section.index()].extent = if size > 0 { size.into() } else { reserve };
+            Ok(())
         };
-        let counts = bald_macho_unwind_bound::counts(par, &inputs, span, pers_names.len());
-        let size = u64::try_from(bald_macho_unwind_table::size_bound(counts))?;
-        // The bound covers compressed pages, which can outgrow a regular
-        // reserve of one or two entries by their table.
-        out_secs[section.index()].extent = if size > 0 { size.into() } else { reserve };
-        Ok(())
-    };
     size_unwind(&mut out_secs, &placements)?;
     // x86_64 and arm64 GOT loads may need a slot the placed image proves.
     let far_got = matches!(arch, bald_macho_core::Arch::X86_64 | bald_macho_core::Arch::Arm64);

@@ -6,13 +6,13 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SCN_MEM_WRITE, IMAGE_SYM_CLASS_EXTERNAL};
+use bald_pe_fast_reloc::thunk::{write_i386, write_import_thunk};
 use bald_pe_incr_image::image::Image;
 use bald_pe_incr_model::Resolved;
 use bald_pe_incr_place::place::Layout;
 use bald_pe_incr_state::state::{State, name_key};
 use bald_pe_incr_tables::headers::Headers;
 use bald_pe_incr_tables::imports;
-use bald_pe_fast_reloc::thunk::{write_i386, write_import_thunk};
 use bald_relink_reason::{Cause, Decline};
 
 const DIRECTORY_IMPORT: usize = 1;

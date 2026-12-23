@@ -302,8 +302,7 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
                 // its GOT entry. A data symbol defined here keeps its own.
                 let target = resolve((oi, r.index()));
                 let symbol = &objects[target.0].symbols[target.1];
-                preemptible_data =
-                    matches!(r.kind, 5 | 16) && !symbol.undefined() && dynamic_got.contains_key(&target);
+                preemptible_data = matches!(r.kind, 5 | 16) && !symbol.undefined() && dynamic_got.contains_key(&target);
                 if (dynamic_got.contains_key(&target) && !preemptible_data)
                     || symbol.undefined()
                     || symbol.flags & 0x100 != 0

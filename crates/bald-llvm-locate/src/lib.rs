@@ -163,10 +163,11 @@ fn leading_major(text: &str) -> Option<u32> {
 /// `llvm@<major>` entries are installations, and Gentoo's slot directory
 /// `/usr/lib/llvm`, whose `<major>` entries are.
 pub fn standard_containers() -> Vec<PathBuf> {
-    let mut containers: Vec<PathBuf> = ["/usr/lib", "/usr/lib64", "/usr/lib/llvm", "/opt/homebrew/opt", "/usr/local/opt"]
-        .iter()
-        .map(PathBuf::from)
-        .collect();
+    let mut containers: Vec<PathBuf> =
+        ["/usr/lib", "/usr/lib64", "/usr/lib/llvm", "/opt/homebrew/opt", "/usr/local/opt"]
+            .iter()
+            .map(PathBuf::from)
+            .collect();
     if cfg!(windows) {
         for variable in [bald_env::Var::ProgramW6432, bald_env::Var::ProgramFiles, bald_env::Var::ProgramFilesX86] {
             containers.extend(bald_env::get(variable).map(PathBuf::from));

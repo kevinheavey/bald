@@ -110,9 +110,11 @@ fn lto_keeps_thread_locals_of_modules_without_functions() {
     let dir = dir.path();
     let user = "extern _Thread_local int value; int bump(void) { return ++value; }\n";
     let threads = ["-matomics", "-mbulk-memory"];
-    for (name, user_mode, mode) in
-        [("thin", Some("-flto=thin"), "-flto=thin"), ("native-thin", None, "-flto=thin"), ("native-full", None, "-flto")]
-    {
+    for (name, user_mode, mode) in [
+        ("thin", Some("-flto=thin"), "-flto=thin"),
+        ("native-thin", None, "-flto=thin"),
+        ("native-full", None, "-flto"),
+    ] {
         let user_args: Vec<_> = threads.into_iter().chain(user_mode).collect();
         let user = wasm_compile_o2(dir, &format!("{name}-user"), user, &user_args);
         let args = [&threads[..], &[mode]].concat();
@@ -131,8 +133,11 @@ fn lto_keeps_thread_locals_of_modules_without_functions() {
                 Command::new("node").args(["-e", script]).arg(out).checked_output();
             }
         }
-        assert!(std::fs::read_dir(dir).unwrap().flatten().any(|entry| {
-            entry.file_name().to_string_lossy().starts_with(&format!("{name}-lto.o"))
-        }));
+        assert!(
+            std::fs::read_dir(dir)
+                .unwrap()
+                .flatten()
+                .any(|entry| { entry.file_name().to_string_lossy().starts_with(&format!("{name}-lto.o")) })
+        );
     }
 }

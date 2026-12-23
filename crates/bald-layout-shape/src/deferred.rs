@@ -30,7 +30,8 @@ pub(crate) fn settle_surviving(
             if !globals.contains(&id) {
                 continue;
             }
-            let consumed = scans.get(file).and_then(|scan| scan.consumed_deferred.as_deref()).map_or(&[][..], Vec::as_slice);
+            let consumed =
+                scans.get(file).and_then(|scan| scan.consumed_deferred.as_deref()).map_or(&[][..], Vec::as_slice);
             for (shndx, header) in object.sections.iter().enumerate() {
                 let target = placements[file].get(shndx).map(|placement| placement.out_sec);
                 if header.sh_flags & bald_elf_types::SHF_ALLOC == 0

@@ -103,7 +103,10 @@ where
                             && regular_bindings.contains_key(&key)
                             && reference_order.get(file.index(), entry.entry.state(lazy)) == 0
                         {
-                            eager_strong.entry(key).and_modify(|at| *at = (*at).min(file.index())).or_insert(file.index());
+                            eager_strong
+                                .entry(key)
+                                .and_modify(|at| *at = (*at).min(file.index()))
+                                .or_insert(file.index());
                         }
                     }
                 }
@@ -155,7 +158,8 @@ where
                         {
                             if !event.reference {
                                 raise_definition_state(event.state, event.value);
-                            } else if let Some(binding) = regular_bindings.get_mut(&(std::ptr::from_ref(event.state) as usize))
+                            } else if let Some(binding) =
+                                regular_bindings.get_mut(&(std::ptr::from_ref(event.state) as usize))
                             {
                                 // Shared declarations preserve their first binding;
                                 // extracted regular references establish their own provenance.
@@ -184,7 +188,8 @@ where
                     {
                         continue;
                     }
-                    if !dso && let Some(binding) = bound.may_hold(key).then(|| regular_bindings.get_mut(&key)).flatten() {
+                    if !dso && let Some(binding) = bound.may_hold(key).then(|| regular_bindings.get_mut(&key)).flatten()
+                    {
                         *binding = Binding::RegularStrong;
                     }
                 }
@@ -215,7 +220,8 @@ where
                 if !regular_bindings.is_empty() {
                     let mut bind = |entry: EntryRef<'table>, weak: bool| {
                         let state = std::ptr::from_ref(entry.state(lazy)) as usize;
-                        if let Some(binding) = bound.may_hold(state).then(|| regular_bindings.get_mut(&state)).flatten() {
+                        if let Some(binding) = bound.may_hold(state).then(|| regular_bindings.get_mut(&state)).flatten()
+                        {
                             *binding = if !weak || *binding == Binding::RegularStrong {
                                 Binding::RegularStrong
                             } else {
@@ -225,13 +231,13 @@ where
                     };
                     // Few names are bound: the walks list a member's references to them.
                     match walks.bound_references(member) {
-                    Some(references) => references.iter().for_each(|&(entry, weak)| bind(entry, weak)),
-                    None => {
-                        if let (Some(symbols), Some(names)) = (members(member), names) {
-                            bald_resolve_extract_walks::bound_references_of(symbols, names, bind);
+                        Some(references) => references.iter().for_each(|&(entry, weak)| bind(entry, weak)),
+                        None => {
+                            if let (Some(symbols), Some(names)) = (members(member), names) {
+                                bald_resolve_extract_walks::bound_references_of(symbols, names, bind);
+                            }
                         }
                     }
-                }
                 }
                 if let Some(frontiers) = &mut chosen.lld_frontiers {
                     frontiers[member] = now;

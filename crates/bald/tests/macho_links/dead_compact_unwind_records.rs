@@ -286,10 +286,7 @@ fn unwind_info_takes_only_the_entries_it_encodes() {
         let image =
             t.link_to_ok(&format!("{arch}-frames.dylib"), &[&object], &["-dylib", "-dead_strip", "-arch", arch]);
         let (size, used) = unwind_info_use(&image);
-        assert!(
-            (used..=used + 8).contains(&size),
-            "{arch}: __unwind_info reserves {size} bytes for {used} encoded"
-        );
+        assert!((used..=used + 8).contains(&size), "{arch}: __unwind_info reserves {size} bytes for {used} encoded");
         assert!(unwind_entries(&image).len() >= 3, "{arch}: {:?}", unwind_entries(&image));
     }
 }

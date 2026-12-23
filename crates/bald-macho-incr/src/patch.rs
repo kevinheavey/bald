@@ -2,8 +2,7 @@ use bald_fast_relink_plan::ForeignChanges;
 use bald_input_cache_state::CacheCommit;
 use bald_input_load::InputContext;
 use bald_macho_incr_changed::{Changed, Changes, changed_objects, link_candidates};
-use bald_macho_incr_image::image::OutputImage;
-use bald_macho_incr_image::overlay::Overlay;
+use bald_macho_incr_image::{image::OutputImage, overlay::Overlay};
 use bald_macho_incr_linkedit::linkedit::SymbolOptions;
 use bald_macho_incr_place::place::Split;
 use bald_macho_incr_slots::{LocalSlot, LocalSource, NewSlots};
@@ -81,8 +80,7 @@ pub fn patch(
     #[cfg(unix)]
     {
         use bald_macho_incr_state::ObjectNames;
-        // Read, not advised: `madvise` faulted them in one at a time (9.5
-        // against 5-6 ms, evicted).
+        // Read, not advised: `madvise` faulted them in one at a time (9.5 against 5-6 ms, evicted).
         let read = |range: Option<(usize, usize)>| {
             if let Some((at, len)) =
                 range.filter(|&(at, len)| at.checked_add(len).is_some_and(|end| end <= state_map.len()))
@@ -350,7 +348,9 @@ pub fn patch(
             Ok(mini) => {
                 if request.stats {
                     let (objects, total) = (changed.len(), image.symtab.nsyms);
-                    bald_timing::report(format_args!("bald: patch closure: {objects} objects, {symbols} of {total} symbols"));
+                    bald_timing::report(format_args!(
+                        "bald: patch closure: {objects} objects, {symbols} of {total} symbols"
+                    ));
                 }
                 break (mini, changed);
             }

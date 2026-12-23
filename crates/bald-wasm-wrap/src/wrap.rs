@@ -161,7 +161,9 @@ pub fn apply<'a>(
         let split = kept.iter().any(|&(o, s)| objects[o].symbols[s].name == name);
         let primary = (objects.iter().enumerate()).filter(|(i, _)| active[*i]).flat_map(|(oi, o)| {
             let symbols = o.symbols.iter().enumerate();
-            symbols.filter(move |(si, s)| !s.local() && s.name == name && !kept.contains(&(oi, *si))).map(move |(si, s)| (oi, si, s))
+            symbols
+                .filter(move |(si, s)| !s.local() && s.name == name && !kept.contains(&(oi, *si)))
+                .map(move |(si, s)| (oi, si, s))
         });
         let defined = if split {
             primary.clone().find(|(_, _, s)| !s.undefined()).map(|(oi, si, _)| (oi, si))
@@ -178,9 +180,7 @@ pub fn apply<'a>(
         // As in wasm-ld, __real_ of an undefined name is that symbol, bound
         // as every reference to it before wrapping merges: weak only if all
         // are. The __real_ references' own binding plays no part.
-        let weak = defined.is_none().then(|| {
-            primary.clone().all(|(_, _, s)| !s.undefined() || s.weak())
-        });
+        let weak = defined.is_none().then(|| primary.clone().all(|(_, _, s)| !s.undefined() || s.weak()));
         let Some(original) = original else {
             // Only an archive member nothing extracted has the wrapped
             // symbol. wasm-ld then resolves __real_ to that lazy symbol and
@@ -276,7 +276,8 @@ pub fn apply<'a>(
             if let Some(weak) = weak {
                 alias.flags = alias.flags & !3 | weak as u32;
                 for (object, _) in objects.iter_mut().zip(&*active).filter(|(_, a)| **a) {
-                    let references = object.symbols.iter_mut().filter(|s| s.undefined() && !s.local() && s.name == real);
+                    let references =
+                        object.symbols.iter_mut().filter(|s| s.undefined() && !s.local() && s.name == real);
                     references.for_each(|s| s.flags = s.flags & !3 | weak as u32);
                 }
             }

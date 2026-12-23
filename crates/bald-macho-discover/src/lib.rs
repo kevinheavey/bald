@@ -519,8 +519,8 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Result<Disc
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bald_macho_ids::InputSectionId;
     use bald_binary_read::endian::{ByteOrder, Le};
+    use bald_macho_ids::InputSectionId;
     use bald_macho_input::{MachoSection, parse_bytes};
     use bald_macho_names::ObjectNamesBuilder;
     use bald_macho_types::{

@@ -22,8 +22,7 @@ fn read_now(path: &Path) -> Option<Snapshot> {
 /// file as it was here.
 pub fn decode_ahead(path: PathBuf) {
     let owned = path.clone();
-    let Ok(handle) =
-        std::thread::Builder::new().name("bald-snapshot-ahead".into()).spawn(move || read_now(&owned))
+    let Ok(handle) = std::thread::Builder::new().name("bald-snapshot-ahead".into()).spawn(move || read_now(&owned))
     else {
         return;
     };

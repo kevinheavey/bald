@@ -189,9 +189,8 @@ fn collect_names<'a, const ORDERED: bool>(
                 let defined = if lto_epoch(o, s.name) { &lto_defined } else { &defined };
                 defined.get(s.name).is_some_and(|&first| at() > first)
                     || (defs.contains_key(s.name) && !constrained.contains(s.name))
-                    || (offered.get(s.name)).is_some_and(|&first| {
-                        at() > first && !(o.name.starts_with(LTO_OBJECT) && lto_won(s.name))
-                    })
+                    || (offered.get(s.name))
+                        .is_some_and(|&first| at() > first && !(o.name.starts_with(LTO_OBJECT) && lto_won(s.name)))
             } else {
                 defs.contains_key(s.name)
             }

@@ -148,7 +148,9 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
     let slotted = link.options.commands.header.incremental;
     let dyld = par.in_place_scope(|par, scope| {
         let export = &mut export;
-        scope.spawn(move |par, _| *export = Some(bald_macho_dyld::encode_exports_reusing(par, exports, replan, slotted)));
+        scope.spawn(move |par, _| {
+            *export = Some(bald_macho_dyld::encode_exports_reusing(par, exports, replan, slotted))
+        });
         (|| -> Result<_> {
             // Planning the dyld blobs reads only the layout, so it runs while
             // the image is relocated and its unwind info written; only the

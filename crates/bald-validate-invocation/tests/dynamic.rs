@@ -459,6 +459,9 @@ fn gnu_unique_archive_object_preempts_a_shared_definition() {
     for driver in ["ld.bfd", "ld.lld"] {
         let cmd = link(dir, &format!("{driver} start.o liblimits.a liblimits.so.1"));
         let selected = select_dynamic(&cmd).unwrap();
-        assert_eq!(selected.objects, [cmd.inputs[0].bytes.as_ref(), fs::read(dir.join("limits.o")).unwrap().as_slice()]);
+        assert_eq!(
+            selected.objects,
+            [cmd.inputs[0].bytes.as_ref(), fs::read(dir.join("limits.o")).unwrap().as_slice()]
+        );
     }
 }
