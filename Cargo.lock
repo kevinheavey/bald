@@ -19684,6 +19684,7 @@ dependencies = [
  "bald-pe-gnu-symbols",
  "bald-pe-image-layout",
  "bald-pe-image-section-layout",
+ "bald-pe-range-thunks",
  "bald-pe-script-plan",
  "bald-pe-script-synthetic",
  "bald-pe-section-plan",
@@ -20368,6 +20369,7 @@ dependencies = [
  "bald-pdb-model",
  "bstr",
  "mold-mimalloc-sys",
+ "rustc-hash",
 ]
 
 [[package]]

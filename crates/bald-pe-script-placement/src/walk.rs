@@ -20,6 +20,8 @@ pub struct Program<'a> {
     pub starts: Vec<(OutputSectionId, u64)>,
     pub tables: Vec<(usize, OutputSectionId, u64, u64)>,
     pub offsets: Vec<(usize, usize, u64)>,
+    /// ARM64 range thunks' output sections, planned offsets and new ones.
+    pub thunks: Vec<((OutputSectionId, u64), u64)>,
     pub sizes: FxHashMap<OutputSectionId, (u64, u64)>,
     pub data: Vec<(OutputSectionId, u64, Vec<u8>)>,
 }
@@ -68,6 +70,7 @@ pub fn run<'a, const STRICT: bool>(
         }
         references.extend(extra);
     }
+    let islands = islands(p);
     let mut values = FxHashMap::default();
     let limit = script.commands().len()
         + script.commands().iter().filter_map(Command::output).map(|o| o.body.len()).sum::<usize>()
@@ -93,6 +96,7 @@ pub fn run<'a, const STRICT: bool>(
             starts: Vec::new(),
             data: Vec::new(),
             offsets: Vec::new(),
+            thunks: Vec::new(),
             tables: Vec::new(),
             sizes: FxHashMap::default(),
         };
@@ -303,6 +307,16 @@ pub fn run<'a, const STRICT: bool>(
                                     program.offsets.push((oi, si, next));
                                     packed.push((next, next + size));
                                     end = next + size;
+                                    // The branch-extension island follows its section.
+                                    if let Some(slots) = islands.get(&(oi, si)) {
+                                        let at = bald_pe_script_plan::environment::align(start + end, 4)? - start;
+                                        end = at;
+                                        for &slot in slots {
+                                            program.thunks.push(((id, slot), end));
+                                            end += bald_pe_range_thunks::THUNK_SIZE;
+                                        }
+                                        packed.push((at, end));
+                                    }
                                 }
                                 let mut ranges = packed;
                                 if mixed_import {
@@ -363,6 +377,9 @@ pub fn run<'a, const STRICT: bool>(
                             let pl = p.placements[oi][si];
                             if !claimed[oi][si] && !pl.dropped() && pl.out == id {
                                 size = size.max(pl.off + u64::from(h.size_of_raw_data.max(h.virtual_size)));
+                                if let Some(slot) = islands.get(&(oi, si)).and_then(|slots| slots.last()) {
+                                    size = size.max(slot + bald_pe_range_thunks::THUNK_SIZE);
+                                }
                             }
                         }
                     }
@@ -396,6 +413,16 @@ pub fn run<'a, const STRICT: bool>(
         }
     }
     unreachable!("finite PE script evaluation")
+}
+/// Each input section's ARM64 range thunks, by their offsets in its output.
+fn islands(p: &Prepared<'_>) -> FxHashMap<(usize, usize), Vec<u64>> {
+    let mut islands = FxHashMap::<_, Vec<u64>>::default();
+    for (site, thunk) in p.arm64_range_thunks.iter().filter(|(_, thunk)| thunk.writes()) {
+        let input = site.input();
+        islands.entry((input.object().index(), input.section().index())).or_default().push(thunk.off);
+    }
+    islands.values_mut().for_each(|slots| slots.sort_unstable());
+    islands
 }
 fn assign<'a>(
     a: &'a Assign,

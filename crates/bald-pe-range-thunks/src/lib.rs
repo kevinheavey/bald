@@ -55,7 +55,50 @@ impl<'a> ImportThunks<'a> {
 /// Under `/FORCE:UNRESOLVED`, whether nothing may define an external name.
 pub type Unresolved<'a> = Option<&'a dyn Fn(&[u8]) -> bool>;
 
-const THUNK_SIZE: u64 = 12;
+/// How planning laid the inputs out, and what placing the islands moved.
+#[derive(Default)]
+pub struct Islands<'a> {
+    /// Under `/INCREMENTAL`, which objects have slots (`incremental_slot`).
+    /// A patch may grow a section over its whole slot, so its island follows.
+    pub slotted: Option<&'a FxHashSet<String>>,
+    /// An island lies in its section's slot, as a short branch cannot reach
+    /// past that: a patch must not fill the slot.
+    pub crowded: bool,
+    /// Per output section, each island's original offset and size, ascending.
+    moves: Vec<(OutputSectionId, Vec<(u64, u64)>)>,
+}
+
+impl<'a> Islands<'a> {
+    pub fn new(slotted: Option<&'a FxHashSet<String>>) -> Self {
+        Self { slotted, ..Self::default() }
+    }
+
+    /// The room planning gave a section from its offset on.
+    fn reserved(&self, objects: &[CoffObject<'_>], object: usize, section: usize) -> u64 {
+        match self.slotted {
+            None => u64::from(objects[object].sections[section].size_of_raw_data),
+            Some(slotted) if slotted.contains(&objects[object].name) => {
+                bald_pe_write_plan::incremental_slot(&objects[object], section)
+            }
+            Some(_) => bald_pe_write_plan::cold_slot(&objects[object], section),
+        }
+    }
+
+    /// How far the islands moved what was at `off` in `out`.
+    pub fn moved(&self, out: OutputSectionId, off: u64) -> u64 {
+        self.moves.iter().filter(|(id, _)| *id == out).map(|(_, islands)| before(islands, off)).sum()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.moves.is_empty()
+    }
+}
+
+fn before(islands: &[(u64, u64)], off: u64) -> u64 {
+    islands.iter().take_while(|&&(at, _)| at <= off).map(|&(_, size)| size).sum()
+}
+
+pub const THUNK_SIZE: u64 = 12;
 const THUNK_MARGIN: u64 = 100 * 1024;
 
 /// A branch that may need a thunk: its object, section and relocation
@@ -271,6 +314,7 @@ pub fn place(
     sites: Vec<Site<'_>>,
     tail: &mut u64,
     imports: &ImportThunks<'_>,
+    layout: &mut Islands<'_>,
 ) -> Result<RangeThunks> {
     let targets = known::targets(objects, sections, &sites, imports);
     let thunk_margin = THUNK_MARGIN + imports.growth;
@@ -291,18 +335,18 @@ pub fn place(
             && !known::reaches_with_margin(site, target, (sections, imports, *tail), thunk_margin);
     }
     if needed.iter().all(|&needed| needed) {
-        return place_reserved(objects, sections, text, sites, tail, thunk_margin);
+        return place_reserved(objects, sections, text, sites, tail, thunk_margin, layout);
     }
     // Islands can move a later target across a short branch's boundary.
     // Re-plan from the input placements until every remaining direct branch
     // still reaches. The set of required islands only grows.
     let offsets: Vec<Vec<_>> = sections.placements.iter().map(|file| file.iter().map(|p| p.off).collect()).collect();
-    let sizes: Vec<_> = sections.outsecs.iter().map(|section| section.size).collect();
+    let sizes: Vec<_> = sections.outsecs.iter().map(|section| (section.size, section.initialized_size)).collect();
     let original_tail = *tail;
     let mut margin = thunk_margin;
     loop {
         let active = sites.iter().zip(&needed).filter(|(_, needed)| **needed).map(|(site, _)| site.clone()).collect();
-        let thunks = place_reserved(objects, sections, text, active, tail, margin)?;
+        let thunks = place_reserved(objects, sections, text, active, tail, margin, layout)?;
         let mut changed = false;
         for ((site, &target), needed) in sites.iter().zip(&targets).zip(&mut needed) {
             if !*needed && !known::reaches_with_margin(site, target, (sections, imports, *tail), margin) {
@@ -318,9 +362,12 @@ pub fn place(
                 placement.off = offset;
             }
         }
-        for (section, &size) in sections.outsecs.iter_mut().zip(&sizes) {
+        for (section, &(size, initialized)) in sections.outsecs.iter_mut().zip(&sizes) {
             section.size = size;
+            section.initialized_size = initialized;
         }
+        layout.moves.clear();
+        layout.crowded = false;
         *tail = original_tail;
         margin = margin.saturating_mul(2);
         for ((site, &target), needed) in sites.iter().zip(&targets).zip(&mut needed) {
@@ -354,6 +401,7 @@ fn place_reserved(
     sites: Vec<Site<'_>>,
     tail: &mut u64,
     margin: u64,
+    layout: &mut Islands<'_>,
 ) -> Result<RangeThunks> {
     // Contributions to `text`, in address order, with their sites.
     let mut contributions: Vec<(u64, usize, usize)> = Vec::new();
@@ -393,12 +441,19 @@ fn place_reserved(
     let mut islands: Vec<(u64, u64)> = Vec::new();
     let mut shift = 0u64;
     for (offset, object_index, section_index) in contributions {
-        let header = &objects[object_index].sections[section_index];
         let start = offset + shift;
-        let end = offset + u64::from(header.size_of_raw_data);
+        let sites = by_section.remove(&(object_index, section_index)).unwrap();
+        let mut end = offset + layout.reserved(objects, object_index, section_index);
+        if layout.slotted.is_some() {
+            let last = align_up(end, 4) + sites.len() as u64 * THUNK_SIZE;
+            if sites.iter().any(|site| last - (offset + site.offset) >= 1 << (site.bits - 1)) {
+                end = offset + u64::from(objects[object_index].sections[section_index].size_of_raw_data);
+                layout.crowded = true;
+            }
+        }
         let island = align_up(end + shift, 4);
         let mut slots: FxHashMap<Target<'_>, u64> = FxHashMap::default();
-        for site in by_section.remove(&(object_index, section_index)).unwrap() {
+        for site in sites {
             let at = start + site.offset;
             // Keep a margin for the islands this one's reuse cannot see.
             let reach = (1u64 << (site.bits - 1)).saturating_sub(margin);
@@ -427,18 +482,22 @@ fn place_reserved(
     }
 
     if !islands.is_empty() {
-        let moved = |off: u64| -> u64 { islands.iter().take_while(|&&(at, _)| at <= off).map(|&(_, size)| size).sum() };
         for placements in &mut sections.placements {
             for placement in placements {
                 if !placement.dropped() && placement.out == text {
-                    placement.off += moved(placement.off);
+                    placement.off += before(&islands, placement.off);
                 }
             }
         }
-        *tail += moved(*tail);
+        *tail += before(&islands, *tail);
+        layout.moves.push((text, islands));
     }
     let output = &mut sections.outsecs[text.index()];
     output.size = output.size.checked_add(shift).context("ARM64 range-extension thunks overflow .text")?;
+    // An early merge caps the initialized range, which holds every island.
+    if let Some(initialized) = &mut output.initialized_size {
+        *initialized += shift;
+    }
 
     // Other executable outputs need their own islands: .text may itself be
     // outside their branches' reach. Keep the common single-output path free
@@ -450,7 +509,7 @@ fn place_reserved(
             groups.entry(out).or_default().push(site);
         }
         for (out, sites) in groups {
-            thunks.extend(place_reserved(objects, sections, out, sites, &mut 0, margin)?);
+            thunks.extend(place_reserved(objects, sections, out, sites, &mut 0, margin, layout)?);
         }
     }
     Ok(thunks)

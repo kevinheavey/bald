@@ -1524,6 +1524,11 @@ Bald rejects negative addresses and addresses above 0xffff. The
 [MSVC LTCG suite](msvc-ltcg.md#end-to-end-probe) runs ARM64 applications
 on Windows 11 on Arm. It does not exercise this specific relocation case.
 
+- An incremental link keeps a range-extension island past the section's growth
+  slot, which a patch may fill. Where a short branch would not reach it there
+  (TBZ, 32 KiB), the island follows the section's bytes and the link records
+  no patch state: the next edit links in full.
+
 ## LLVM LTO (Mach-O and PE)
 
 - The MSVC-style PE driver has [experimental MSVC LTCG](msvc-ltcg.md)

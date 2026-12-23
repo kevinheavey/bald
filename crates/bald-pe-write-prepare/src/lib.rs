@@ -83,6 +83,8 @@ pub struct Prepared<'a> {
     pub edata_idx: Option<OutputSectionId>,
     pub debug_plan: Option<DebugPlan>,
     pub arm64_range_thunks: FxHashMap<RelocationSite, bald_pe_write_types::RangeThunk>,
+    /// `Islands::crowded`.
+    pub crowded_islands: bool,
     pub order: Vec<OutputSectionId>,
     /// Per output section, the empty tail an incremental link leaves for a re-placing patch: (offset in the section, length). Empty elsewhere.
     pub reserves: Vec<(u64, u64)>,
@@ -146,6 +148,7 @@ impl Prepared<'_> {
         })
         && !opts.icf.enabled()
         && !opts.image.fixed
+        && !self.crowded_islands
         // Patches assume first-copy ANY selection. An unchanged link can
         // still use the input and output proofs without a patch record.
         && !self.autortfm_comdats(opts.image.machine, objects)
@@ -432,7 +435,7 @@ pub fn prepare_timed<'a>(
             repro: opts.repro,
             force_unresolved: opts.force_unresolved,
             section_layout: &opts.section_layout,
-            tail_reserves: slotted.is_some(),
+            slotted,
         },
         (thunk_size, opts.gnu_ld),
         &mut sections,
@@ -441,6 +444,14 @@ pub fn prepare_timed<'a>(
             .then_some(&unresolved as &dyn Fn(&[u8]) -> bool),
     )?;
     sections.warnings.extend(exports.warnings);
+    if let Some(out) = symbols.common_out
+        && !synthetics.islands.is_empty()
+    {
+        let offsets = symbols.common_place.values_mut();
+        for off in offsets.chain(symbols.common_spans.iter_mut().map(|(off, _)| off)) {
+            *off += synthetics.islands.moved(out, *off);
+        }
+    }
     Ok(Prepared {
         names,
         script_outputs: sections.script_outputs,
@@ -494,6 +505,7 @@ pub fn prepare_timed<'a>(
         script_reloc: None,
         debug_plan: synthetics.debug_plan,
         arm64_range_thunks: synthetics.arm64_range_thunks,
+        crowded_islands: synthetics.islands.crowded,
         order: synthetics.order,
         reserves: Vec::new(),
     })

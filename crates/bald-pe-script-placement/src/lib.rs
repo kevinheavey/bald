@@ -121,6 +121,13 @@ pub fn layout<'a>(
             changed |= prepared.placements[oi][si].off != off;
             prepared.placements[oi][si].off = off;
         }
+        let thunks: rustc_hash::FxHashMap<_, _> = program.thunks.into_iter().collect();
+        for thunk in prepared.arm64_range_thunks.values_mut() {
+            if let Some(&off) = thunks.get(&(thunk.out, thunk.off)) {
+                changed |= thunk.off != off;
+                thunk.off = off;
+            }
+        }
         for (id, (size, alignment)) in program.sizes {
             changed |= prepared.outsecs[id.index()].align != alignment;
             prepared.outsecs[id.index()].align = alignment;

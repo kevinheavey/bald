@@ -18,7 +18,7 @@ use rustc_hash::FxHashMap;
 /// thunk (`bald_pe_arm64ec_import_layout`).
 const ARM64EC_IMPORT_CODE: u64 = 12 + 28;
 
-pub(super) struct SyntheticPlan {
+pub(super) struct SyntheticPlan<'a> {
     pub delay_layout: Option<crate::DelayLayout>,
     pub thunk_base: u64,
     pub thunk_offsets: Vec<u64>,
@@ -27,19 +27,20 @@ pub(super) struct SyntheticPlan {
     pub edata_idx: Option<OutputSectionId>,
     pub debug_plan: Option<DebugPlan>,
     pub arm64_range_thunks: RangeThunks,
+    pub islands: bald_pe_range_thunks::Islands<'a>,
     pub order: Vec<OutputSectionId>,
 }
 #[expect(clippy::too_many_arguments, reason = "the link's parallelism and the synthetic sections' inputs")]
-pub(super) fn plan(
+pub(super) fn plan<'a>(
     par: &bald_par::Par,
     objects: &[CoffObject<'_>],
     source_imports: &[ShortImport],
-    opts: SyntheticOptions<'_>,
+    opts: SyntheticOptions<'a>,
     thunk_layout: (u64, bool),
     sections: &mut SectionPlan<'_>,
     (imports, exports, entry): (&ImportPlan<'_>, &ExportPlan, &str),
     unresolved: bald_pe_range_thunks::Unresolved<'_>,
-) -> Result<SyntheticPlan> {
+) -> Result<SyntheticPlan<'a>> {
     let targets = if opts.guard_cf && !imports.thunk_syms.is_empty() {
         let roots: Vec<&[u8]> = exports
             .requests
@@ -68,6 +69,7 @@ pub(super) fn plan(
     let idata_section = add_idata_section(sections, imports, thunk_layout.1);
     let edata_idx = add_edata_section(sections, exports);
     let debug_plan = add_debug_section(par, objects, source_imports, sections, opts)?;
+    let mut islands = bald_pe_range_thunks::Islands::new(opts.slotted);
     let arm64_range_thunks =
         if matches!(opts.machine, IMAGE_FILE_MACHINE_ARM64 | bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC) {
             // An ARM64EC image's import thunks are not placed yet, and will
@@ -83,8 +85,9 @@ pub(super) fn plan(
                 objects,
                 sections,
                 &mut text_idx,
-                (opts.section_alignment as u64, unresolved, &import_thunks, opts.tail_reserves),
+                (opts.section_alignment as u64, unresolved, &import_thunks),
                 &mut thunk_base,
+                &mut islands,
             )?
         } else {
             FxHashMap::default()
@@ -155,6 +158,7 @@ pub(super) fn plan(
         edata_idx,
         debug_plan,
         arm64_range_thunks,
+        islands,
         order,
     })
 }
@@ -309,14 +313,15 @@ fn reserve_arm64_range_thunks(
     objects: &[CoffObject<'_>],
     sections: &mut SectionPlan<'_>,
     text_idx: &mut Option<OutputSectionId>,
-    (section_align, unresolved, imports, tail_reserves): (u64, Unresolved<'_>, &ImportThunks<'_>, bool),
+    (section_align, unresolved, imports): (u64, Unresolved<'_>, &ImportThunks<'_>),
     thunk_base: &mut u64,
+    islands: &mut bald_pe_range_thunks::Islands<'_>,
 ) -> Result<RangeThunks> {
     let extra = if text_idx.is_none() { section_align } else { 0 } + imports.growth;
     let sites = bald_pe_range_thunks::sites(
         objects,
         sections,
-        (extra, tail_reserves),
+        (extra, islands.slotted.is_some()),
         section_align,
         unresolved,
         (imports, *thunk_base),
@@ -338,7 +343,7 @@ fn reserve_arm64_range_thunks(
         .iter()
         .any(|object| bald_coff_types::is_arm64ec(object.header.machine))
         .then(|| bald_pe_arm64ec_order::range_leads(objects, &sections.placements, &sections.outsecs));
-    let mut thunks = bald_pe_range_thunks::place(objects, sections, index, sites, thunk_base, imports)?;
+    let mut thunks = bald_pe_range_thunks::place(objects, sections, index, sites, thunk_base, imports, islands)?;
     if let Some(leads) = &leads {
         bald_pe_arm64ec_order::realign(objects, &mut sections.placements, &mut sections.outsecs, &mut thunks, leads);
     }

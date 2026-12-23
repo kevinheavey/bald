@@ -1,6 +1,7 @@
 mod absolute_address_preservation;
 mod absolute_symbol_relocations;
 mod arm64_images;
+mod arm64_islands;
 mod auto_import_loader_ownership;
 mod codeview_constant_records;
 mod coff_comdat_selection_rules;

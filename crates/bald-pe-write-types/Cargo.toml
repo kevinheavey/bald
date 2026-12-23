@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+rustc-hash.workspace = true
 bald-driver-options.workspace = true
 bald-coff-types.workspace = true
 anyhow.workspace = true

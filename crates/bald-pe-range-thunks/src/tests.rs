@@ -134,7 +134,9 @@ fn islands_stay_in_each_callers_output_section() {
         })
         .collect();
     let mut tail = 8;
-    let thunks = place(&objects, &mut sections, ids[0], sites, &mut tail, &ImportThunks::default()).unwrap();
+    let thunks =
+        place(&objects, &mut sections, ids[0], sites, &mut tail, &ImportThunks::default(), &mut Islands::default())
+            .unwrap();
     for (i, &id) in ids.iter().enumerate() {
         let thunk = thunks[&RelocationSite::from_indices_unchecked(0, i, 0)];
         assert_eq!(thunk.out, id);
