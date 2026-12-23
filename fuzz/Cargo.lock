@@ -2717,6 +2717,7 @@ dependencies = [
  "bald-input-groups",
  "bald-input-name",
  "bald-input-origin",
+ "bald-input-parse-groups",
  "bald-input-parse-tables",
  "bald-input-policy",
  "bald-input-relocations",
@@ -2726,6 +2727,25 @@ dependencies = [
  "bald-input-types",
  "bald-par",
  "bald-section-class",
+ "bytemuck",
+]
+
+[[package]]
+name = "bald-input-parse-groups"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-binary-read",
+ "bald-elf-abi",
+ "bald-elf-types",
+ "bald-error",
+ "bald-input-groups",
+ "bald-input-name",
+ "bald-input-parse-tables",
+ "bald-input-storage",
+ "bald-input-types",
+ "bald-par",
+ "bald-rayon",
  "bytemuck",
 ]
 
@@ -4701,7 +4721,9 @@ dependencies = [
 name = "bald-reloc-records"
 version = "2.0.0"
 dependencies = [
+ "anyhow",
  "bald-elf-abi",
+ "bald-error",
  "bytemuck",
 ]
 
