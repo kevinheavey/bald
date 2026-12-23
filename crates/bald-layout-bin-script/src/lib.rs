@@ -704,6 +704,13 @@ pub fn apply_script_order(
         }
         plan.order_groups.push(ScriptOrderGroup::Unsorted(begin..plan.items.len()));
     }
+    if !lld && !appended {
+        // To GNU ld a name means its first description, even one that gets no output section.
+        for (command, &index) in &outsecs.by_command {
+            let section = &mut outsecs.secs[index];
+            section.script_name_primary &= sc.output_index(&section.name) == Some(*command);
+        }
+    }
     bald_layout_script_input_order::order_link_order_items(files, link_order_inputs, &mut plans)?;
     bald_layout_script_input_order::merge_types(&plans, &crate::linker_made(&outsecs.secs), &mut outsecs.secs, sc);
     Ok(plans)

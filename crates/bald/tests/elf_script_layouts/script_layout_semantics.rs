@@ -102,6 +102,39 @@ fn an_empty_repeated_description_does_not_set_later_load_addresses() {
     }
 }
 
+/// A section's name in an expression means its first description, also when
+/// nothing fills that one and GNU ld gives it no output section.
+#[test]
+fn section_queries_read_the_first_of_two_descriptions() {
+    let queries = "at = ADDR(.twice); load = LOADADDR(.twice); size = SIZEOF(.twice);";
+    for first in ["", "*(.none)", "mark = .;", "LONG(1)"] {
+        for early in [false, true] {
+            let (before, after) = if early { (queries, "") } else { ("", queries) };
+            let case = Case::scripted(
+                ".text\n.globl _start\n_start: .quad 0\n.section .rodata,\"a\"\n.quad 1\n",
+                &format!(
+                    "SECTIONS {{ . = 0x10000; {before} .text : {{ *(.text) }} .twice : {{ {first} }}\n\
+                     . = 0x20000; .twice : {{ *(.rodata) }} {after} }}\n"
+                ),
+            );
+            for linker in ["ld", "ld.lld"] {
+                case.link(linker, &[]);
+                let symbols = case.readelf("-sW");
+                let value = |name: &str| {
+                    let row = symbols.lines().find(|line| line.ends_with(&format!(" {name}"))).unwrap();
+                    u64::from_str_radix(row.split_whitespace().nth(1).unwrap(), 16).unwrap()
+                };
+                let size = if first == "LONG(1)" { 4 } else { 0 };
+                assert_eq!(
+                    ["at", "load", "size"].map(value),
+                    [0x10008, 0x10008, size],
+                    "{linker} {first:?} early={early}"
+                );
+            }
+        }
+    }
+}
+
 /// Rule (GNU ld 2.42 and ld.lld 23, x86-64): a static executable whose only
 /// GOT-flavoured references are TLS ones that become local-exec (`x@gottpoff`
 /// relaxed to `mov $x@tpoff`, or a plain `x@tpoff`) needs no GOT: GNU ld
