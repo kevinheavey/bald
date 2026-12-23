@@ -938,4 +938,49 @@ fn an_as_needed_library_in_a_group_does_not_keep_itself() {
     ]);
     let dynamic = Command::new("readelf").arg("-dW").arg(t.path("out.so")).checked_stdout();
     assert!(dynamic.contains("[libs1.so]") && !dynamic.contains("[libs5.so]"), "{dynamic}");
+    // Nor do the members that only its reference draws in stay.
+    let defined = Command::new("nm").args(["-D", "--defined-only"]).arg(t.path("out.so")).checked_stdout();
+    assert_eq!(defined.lines().filter_map(|line| line.split(' ').next_back()).collect::<Vec<_>>(), ["n8", "n9"]);
+}
+
+/// `libuser.so` alone refers to `n`, and `libother.so`, which is kept, needs
+/// `libn.so`: GNU ld leaves that to the loader and drops the --as-needed
+/// `libn.so`, so a later archive defines `n`, as a chain of such libraries.
+#[test]
+fn a_library_that_a_kept_one_needs_leaves_shared_references_to_archives() {
+    let Some(t) = TestDir::x86_64() else { return };
+    for (name, text) in [
+        ("main", "nop\n"),
+        ("user", "call n@PLT\n"),
+        ("n", ".globl n\nn: nop\n"),
+        ("member", ".globl n, member\nn: nop\nmember: nop\n"),
+        ("empty", "nop\n"),
+    ] {
+        t.write(&format!("{name}.s"), text);
+        command_in("cc", t.dir.path()).args(["-c", &format!("{name}.s")]).checked_output();
+    }
+    let link = |args: &[&str]| {
+        command_in(bald_bfd_executable(), t.dir.path()).arg("-shared").args(args).checked_output();
+    };
+    link(&["-soname", "libuser.so", "user.o", "-o", "libuser.so"]);
+    link(&["-soname", "libn.so", "n.o", "-o", "libn.so"]);
+    link(&["-soname", "libmiddle.so", "empty.o", "--no-as-needed", "libn.so", "-o", "libmiddle.so"]);
+    link(&["-soname", "libother.so", "empty.o", "--no-as-needed", "libn.so", "-o", "libother.so"]);
+    link(&["-soname", "libfar.so", "empty.o", "--no-as-needed", "libmiddle.so", "-rpath-link", ".", "-o", "libfar.so"]);
+    command_in("ar", t.dir.path()).args(["rcs", "libmember.a", "member.o"]).checked_output();
+    for (others, archive) in [
+        (&["libother.so"][..], true),
+        (&["libfar.so", "--as-needed", "libmiddle.so"], true),
+        (&["--as-needed", "libother.so"], false),
+        (&[], false),
+    ] {
+        let mut args = vec!["main.o", "libuser.so"];
+        args.extend(others);
+        args.extend(["--as-needed", "libn.so", "libmember.a", "-rpath-link", ".", "-o", "out.so"]);
+        link(&args);
+        let dynamic = Command::new("readelf").arg("-dW").arg(t.path("out.so")).checked_stdout();
+        let defined = Command::new("nm").args(["-D", "--defined-only"]).arg(t.path("out.so")).checked_stdout();
+        assert_eq!(dynamic.contains("[libn.so]"), !archive, "{others:?}: {dynamic}");
+        assert_eq!(defined.contains(" member"), archive, "{others:?}: {defined}");
+    }
 }

@@ -2,7 +2,7 @@ use crate::{Roots, Selection};
 use anyhow::Result;
 use bald_error::implementation::integer_context as int_context;
 use bald_input_materialize::PreParsed;
-use bald_input_types::{FileId, LazySym};
+use bald_input_types::FileId;
 use bald_performance_policy::extraction::PRODUCTION as EXTRACTION;
 use bald_resolve_extract_chosen::{Chosen, DrainOrder, forget_attempt};
 use bald_resolve_extract_demand::DemandScan;
@@ -25,10 +25,11 @@ use bald_resolve_extract_worklist::{
 };
 use bald_resolve_lazy_table::{LazyTable, build_lazy_table_query_for_driver};
 use bald_wrap_rename::build_wrap_rename;
-use rayon::iter::ParallelIterator;
 use std::sync::atomic::AtomicBool;
 #[expect(clippy::too_many_arguments)]
-pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
+/// The selection, and the --as-needed libraries it does not need though the
+/// archives answered references of theirs.
+pub(super) fn select<'link, T: ExtractionInput<'link>>(
     par: &bald_par::Par,
     storage: &'link bald_input_storage::LinkStorage,
     files: &[T],
@@ -39,32 +40,25 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
     catalog: Option<&mut Option<bald_resolve_extract_demand::DemandCatalog>>,
     values: Option<&[Provide]>,
     globs: Option<(&[String], usize)>,
-) -> Result<Selection> {
+) -> Result<(Selection, Vec<usize>)> {
     let provisional = values.is_some();
     let values = values.unwrap_or_else(|| roots.expressions.map_or(&[], |plan| plan.provides.as_slice()));
     let expanded = expressions::prepare(files, roots.undefined, roots.expressions, |plan| {
         let mut reading = roots;
         reading.expressions = Some(plan);
-        select_live_inputs(par, storage, files, reading, pre, None, None, None, Some(values), globs).map(
-            |mut selection| {
-                expressions::retain_defined_libraries(
+        select(par, storage, files, reading, pre, None, None, None, Some(values), globs).map(|(mut selection, _)| {
+            expressions::retain_defined_libraries(files, roots.expressions, &mut selection.live, |libraries, live| {
+                bald_resolve_extract_demand::as_needed_libraries_demanded(
+                    par,
+                    storage.name_hash().keys(),
                     files,
-                    roots.expressions,
-                    &mut selection.live,
-                    |libraries, live| {
-                        bald_resolve_extract_demand::as_needed_libraries_demanded(
-                            par,
-                            storage.name_hash().keys(),
-                            files,
-                            libraries,
-                            live,
-                            &mut None,
-                        )
-                    },
-                );
-                selection.live
-            },
-        )
+                    libraries,
+                    live,
+                    &mut None,
+                )
+            });
+            selection.live
+        })
     })?;
     let roots = Roots { expressions: expanded.as_ref().or(roots.expressions), ..roots };
     u32::try_from(files.len()).map_err(|e| int_context(e, "linker input count exceeds u32"))?;
@@ -74,7 +68,7 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
         if provisional && !roots.ld_lld {
             held::retain_libraries(par, name_hash_keys, files, values, &mut live, &mut None);
         }
-        return Ok(Selection::eager(live));
+        return Ok((Selection::eager(live), Vec::new()));
     }
     let Roots {
         undefined,
@@ -483,11 +477,10 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
             &mut activation_scan,
             (!group_libraries.passes.is_empty()).then_some(group_libraries.passes.as_slice()),
         ) {
-            if !newly_shadowed(
+            if !metadata::newly_shadowed(
                 par,
                 files,
-                &selected.order,
-                chosen.triggers.as_deref(),
+                (&selected.order, chosen.triggers.as_deref()),
                 &resolved,
                 &lazy,
                 (&replayed, &activated),
@@ -567,10 +560,16 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
         let mut actual = held::script_scan(&scan, &selected.live, &selected.load_at);
         held::retain_libraries(par, name_hash_keys, files, values, &mut selected.live, &mut actual);
     }
+    let mut unneeded = std::mem::take(&mut chosen.followed);
+    if ld_lld || provisional || lto.count != 0 {
+        unneeded.clear();
+    }
+    let ended = (&selected.live[..], &selected.load_at[..], &chosen);
+    group_libraries.drop_needed(par, name_hash_keys, files, &lazy, ended, &scan, &mut unneeded);
     if let Some(catalog) = catalog {
         *catalog = retention_scan.or(scan).map(DemandScan::into_catalog);
     }
-    Ok(selected)
+    Ok((selected, unneeded))
 }
 struct Link<'a, 'link, 'table, T, R> {
     definitions: &'a std::cell::OnceCell<Option<MemberLists<'table>>>,
@@ -640,22 +639,14 @@ where
     let name_hash_keys = storage.name_hash().keys();
     chosen.lld_omit_member_causes = why.is_none();
     let want_why = why.is_some() || chosen.in_order() || chosen.lld_order();
-    // The queue holds at most a reference per archive member symbol. Reserve
-    // that up front: untouched capacity costs address space only, and growth
-    // by copying sits on the serial drain.
-    let bound: usize = (files.iter())
-        .map(|file| match file.extraction_view() {
-            ExtractionView::Summary { syms, lazy: true, .. } => syms.len(),
-            ExtractionView::Object(_) | ExtractionView::Summary { .. } | ExtractionView::Dso(_) => 0,
-        })
-        .sum();
     let mut worklist = Worklist {
         lazy,
         read_definitions: Vec::new(),
-        queue: Vec::with_capacity(bound),
+        queue: Vec::with_capacity(bald_resolve_extract_worklist::queue_bound(files)),
         causes: Vec::new(),
         live,
         order: Vec::new(),
+        drawing: Vec::new(),
     };
     seed_command_line(storage, name_hash_keys, (undefined, forced), want_why, &mut worklist);
     let command_line_seeds = worklist.queue.len();
@@ -678,6 +669,7 @@ where
     }
     apply_definitions(par, file_seeds);
     let mut held = hold_as_needed_libraries((shadows, lazy), file_seeds);
+    let holdable: Vec<usize> = held.iter().map(|library| library.library).collect();
     if let Some(live) = demand_live {
         held::defer_unneeded(par, name_hash_keys, files, live, &mut scan, &mut held);
     }
@@ -854,6 +846,8 @@ where
             if let Some(memo) = memo {
                 memo.borrow_mut().ended(rounds);
             }
+            let released = conditional.iter().flat_map(|references| &references.followed);
+            bald_resolve_extract_worklist::note_followed(chosen, holdable, &held, released, &mut worklist.drawing);
             chosen.reorder_weaks(lazy.order(), &mut worklist.order);
             let load_order = if load_order {
                 Some(bald_resolve_load_order::ranks(
@@ -876,36 +870,4 @@ where
             });
         }
     }
-}
-/// Whether a selected member may lose its extraction to shadows added since
-/// the selection was extracted. Activation only adds shadows, and a member
-/// drawn in by a name that is not newly shadowed is drawn in again at the
-/// same point; one with no recorded trigger counts any newly shadowed name.
-fn newly_shadowed<'link, T: ExtractionInput<'link>>(
-    par: &bald_par::Par,
-    files: &[T],
-    selected: &[usize],
-    triggers: Option<&[(usize, usize)]>,
-    resolved: &ResolvedMembers<'_, 'link, '_>,
-    lazy: &LazyTable,
-    (before, after): (&DsoShadows, &DsoShadows),
-) -> bool {
-    let mut trigger = vec![usize::MAX; if triggers.is_some() { files.len() } else { 0 }];
-    for &(member, key) in triggers.unwrap_or_default() {
-        trigger[member] = key;
-    }
-    par.iter(selected).any(|&member| {
-        let ExtractionView::Summary { syms, lazy: true, .. } = files[member].extraction_view() else {
-            return false;
-        };
-        let mut hidden = syms.iter().zip(resolved.member(member)).filter_map(|(symbol, entry)| {
-            let entry =
-                entry.filter(|_| matches!(symbol, LazySym::Def(_) | LazySym::StrongDef(_) | LazySym::Common(_)))?;
-            (after.shared_before_member(entry, member, lazy) && !before.shared_before_member(entry, member, lazy))
-                .then_some(entry.key())
-        });
-        let key = trigger.get(member).copied().unwrap_or(usize::MAX);
-        let drawn = key != usize::MAX && resolved.member(member).iter().flatten().any(|entry| entry.key() == key);
-        if drawn { hidden.any(|hidden| hidden == key) } else { hidden.next().is_some() }
-    })
 }

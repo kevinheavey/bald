@@ -2,7 +2,7 @@
 use bald_input_name::NameHashKeys;
 use bald_input_types::LazySym;
 use bald_resolve_extract_chosen::Chosen;
-use bald_resolve_extract_demand::{DemandScan, at_group_read, at_read_with_kept};
+use bald_resolve_extract_demand::{DemandScan, as_needed_libraries_demanded, at_group_read, at_read_with_kept};
 use bald_resolve_extract_seed_inputs::FileSeed;
 use bald_resolve_extract_types::group_input::Input;
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
@@ -75,6 +75,65 @@ impl Libraries {
             .zip(&self.passes)
             .map(|(file, &pass)| Input { file, visible: pass.is_some(), pass: pass.unwrap_or(0) })
             .collect()
+    }
+    /// Take those that the selection `chosen` ended with needs out of
+    /// `libraries`, given its live inputs and backward loads.
+    #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
+    pub fn drop_needed<'link, T: ExtractionInput<'link>>(
+        &mut self,
+        par: &bald_par::Par,
+        keys: &NameHashKeys,
+        files: &[T],
+        lazy: &LazyTable,
+        (live, load_at, chosen): (&[bool], &[(usize, usize)], &Chosen<'_>),
+        scan: &Option<DemandScan>,
+        libraries: &mut Vec<usize>,
+    ) {
+        if libraries.is_empty() {
+            return;
+        }
+        libraries.sort_unstable();
+        libraries.dedup();
+        let mut scan = scan.as_ref().map(|scan| scan.after_loads(load_at));
+        let mut plain = as_needed_libraries_demanded(par, keys, files, libraries, live, &mut scan).into_iter();
+        libraries.retain(|&library| {
+            let plain = plain.next() == Some(true);
+            !self.still_needs(par, keys, files, lazy, (live, chosen), library).unwrap_or(plain)
+        });
+    }
+    /// Whether the selection `chosen` ended with needs `library`, at the pass
+    /// of its group that keeps it as far as is known: what `update` asked of
+    /// an earlier selection. `None` for a library it does not ask about.
+    fn still_needs<'link, T: ExtractionInput<'link>>(
+        &mut self,
+        par: &bald_par::Par,
+        keys: &NameHashKeys,
+        files: &[T],
+        lazy: &LazyTable,
+        (live, chosen): (&[bool], &Chosen<'_>),
+        library: usize,
+    ) -> Option<bool> {
+        let pass = (*self.passes.get(library)?)?;
+        let visits = chosen.visits().filter(|_| files[library].grouped())?;
+        let read = |index: usize, pass: u32| lazy.order().read(index).with_group_pass(pass);
+        let at = read(library, pass);
+        let mut views = self.inputs(files);
+        for (index, view) in views.iter_mut().enumerate() {
+            view.visible = index == library || view.visible && read(index, view.pass) <= at;
+        }
+        let before: Vec<bool> = (views.iter().enumerate())
+            .map(|(index, view)| {
+                live[index]
+                    && match view.extraction_view() {
+                        ExtractionView::Summary { lazy: true, .. } => view.visible && visits[index] <= at,
+                        ExtractionView::Object(_) | ExtractionView::Summary { .. } => true,
+                        ExtractionView::Dso(_) => false,
+                    }
+            })
+            .collect();
+        let scan = self.scan.as_deref_mut()?;
+        scan.as_mut()?.prepare_group_query(&before);
+        Some(at_group_read(par, keys, &views, (library, &mut Default::default()), &before, scan))
     }
     pub fn update<'link, T: ExtractionInput<'link>>(
         &mut self,

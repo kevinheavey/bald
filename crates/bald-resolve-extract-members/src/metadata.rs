@@ -102,3 +102,37 @@ pub fn live_before_library<'link, T: ExtractionInput<'link>>(
         })
         .collect()
 }
+
+/// The selected members in order, and the name key that drew each in, if recorded.
+type Drawn<'s> = (&'s [usize], Option<&'s [(usize, usize)]>);
+/// Whether a selected member may lose its extraction to shadows added since
+/// the selection was extracted. Activation only adds shadows, and a member
+/// drawn in by a name that is not newly shadowed is drawn in again at the
+/// same point; one with no recorded trigger counts any newly shadowed name.
+pub fn newly_shadowed<'link, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
+    files: &[T],
+    (selected, triggers): Drawn<'_>,
+    resolved: &super::ResolvedMembers<'_, 'link, '_>,
+    lazy: &bald_resolve_lazy_table::LazyTable,
+    (before, after): (&bald_resolve_extract_shadows::DsoShadows, &bald_resolve_extract_shadows::DsoShadows),
+) -> bool {
+    let mut trigger = vec![usize::MAX; if triggers.is_some() { files.len() } else { 0 }];
+    for &(member, key) in triggers.unwrap_or_default() {
+        trigger[member] = key;
+    }
+    par.iter(selected).any(|&member| {
+        let ExtractionView::Summary { syms, lazy: true, .. } = files[member].extraction_view() else {
+            return false;
+        };
+        let mut hidden = syms.iter().zip(resolved.member(member)).filter_map(|(symbol, entry)| {
+            let entry =
+                entry.filter(|_| matches!(symbol, LazySym::Def(_) | LazySym::StrongDef(_) | LazySym::Common(_)))?;
+            (after.shared_before_member(entry, member, lazy) && !before.shared_before_member(entry, member, lazy))
+                .then_some(entry.key())
+        });
+        let key = trigger.get(member).copied().unwrap_or(usize::MAX);
+        let drawn = key != usize::MAX && resolved.member(member).iter().flatten().any(|entry| entry.key() == key);
+        if drawn { hidden.any(|hidden| hidden == key) } else { hidden.next().is_some() }
+    })
+}

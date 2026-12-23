@@ -9353,8 +9353,8 @@ links refuted the argument for it twice, each time in about 1 of 20,000:
   `an_as_needed_library_in_a_group_does_not_keep_itself` has the smallest case.
 - A walk also reads which libraries the selection before it needed. In one step
   that is out of date, and walking again until it settles costs most of the gain.
-  Settled, one link differed from the present code and agreed with GNU ld, so the
-  present code may be wrong where the last walk changes what it had been given.
+  Settled, one link differed from the code of the time and agreed with GNU ld,
+  which led to two selection bugs (fixed 2026-12-24, see compatibility.md).
 
 Which libraries count as candidates varies between runs of one link: the filter
 of queried names has false positives that depend on the process's hash seed.

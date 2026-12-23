@@ -429,6 +429,16 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   is a weak one in an archive member, Bald fails with "hidden symbol ...
   isn't defined" (GNU ld links; LLD 23 does if the member comes before the
   library).
+- GNU mode keeps no `--as-needed` library for a reference that only shared
+  libraries make if one read before it, kept or itself loaded so, needs it: the
+  loader brings it in. A later archive then defines the names it would have. A
+  library that is dropped draws in no archive members either. Selection is
+  compared with GNU ld 2.44 by links in which every name has a definition: of
+  14,000 without groups 1 differs, with groups about 3 in 1,000 (before: 63 and
+  9 in 1,000). Known cause of some: a library in a group whose own references
+  draw in the member that needs it. Where the two versions differed in about
+  80,000 other links, GNU ld agreed with this one in about 230 and with the one
+  before in 5, all with several libraries in a group that need each other.
 - GNU mode reconsiders an `--as-needed` library in a group on each of its
   passes, as GNU ld does (`elf_gnu_resolution/group_pass_shapes.rs`). Known
   gaps, each needing one name defined several times: of two such libraries
