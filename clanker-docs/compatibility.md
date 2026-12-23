@@ -1148,6 +1148,12 @@ IR input that no plugin claims. Plugins are never ignored silently:
   worker that saves LLVM's stages and takes the pre-codegen one, so
   `--save-temps` keeps the stages ld.lld keeps and no `precodegen` stage.
 
+- LLVM's ThinLTO cache key omits LLVM's own command line options (`-mllvm`,
+  `--lto-basic-block-sections`). A link that passes any keeps its modules in a
+  `bald-options-<hash>` subdirectory of `--thinlto-cache-dir`, which the cache
+  policy prunes on its own. ld.lld reuses modules compiled under another
+  `--lto-basic-block-sections`.
+
 ### x32
 
 The x86-64 ILP32 ABI uses `EM_X86_64` with `ELFCLASS32`. Select it with
