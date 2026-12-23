@@ -7657,6 +7657,7 @@ dependencies = [
  "bald-parallel-write",
  "bald-rayon",
  "bald-resolve-types",
+ "bald-riscv-encoding",
  "rustc-hash",
 ]
 
@@ -7733,6 +7734,7 @@ dependencies = [
  "bald-reloc-scan-ppc64",
  "bald-resolve-types",
  "bald-riscv-emit-relocs",
+ "bald-riscv-encoding",
  "bald-script-expr",
  "bald-x86-got-relax",
  "rustc-hash",
@@ -23197,6 +23199,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-placement",
  "bald-reloc-records",
+ "bald-riscv-encoding",
  "rustc-hash",
 ]
 

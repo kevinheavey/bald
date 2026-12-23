@@ -20,6 +20,7 @@ use bald_layout_merge_types::{FragMap, OutputSection, OutputSectionId};
 use bald_layout_placement::{DROPPED, Deletions, MERGE_SEC, Placement};
 use bald_layout_types::{OutputRelocationPlan, OutputRelocationSection, SymChunk};
 use bald_resolve_types::Resolution;
+use bald_riscv_encoding::AbsolutePairs;
 
 pub struct EmitRelocInputs<'a, 'link> {
     pub storage: &'link LinkStorage,
@@ -281,7 +282,6 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                             {
                                 R_RISCV_RVC_JUMP
                             }
-
                             R_RISCV_CALL | R_RISCV_CALL_PLT
                                 if sec_dels.is_some_and(|sd| sd.deleted_at(rela.r_offset + 4)) =>
                             {
@@ -289,19 +289,21 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                             }
                             t => t,
                         };
-                        let rela = if !lld && !pic && obj.e_machine == bald_elf_types::EM_RISCV && !obj.elf32 {
-                            let values = (values[fi], symbol_flags[fi], sec_dels, sec_addr + p.offset);
-                            bald_riscv_emit_relocs::record(
-                                obj,
-                                (shndx, relas),
-                                rela,
-                                values,
-                                &mut lui_pairs,
-                                &mut rtype,
-                            )
-                        } else {
-                            rela
+                        let undefined_weak = |symbol: usize| {
+                            symbol.checked_sub(obj.first_global).is_some_and(|global| {
+                                let global = resolution.file_globals[fi][global];
+                                resolution.globals[global.index()].is_unbound_weak(resolution.values.get(global))
+                            })
                         };
+                        let rela = bald_riscv_emit_relocs::record(
+                            (AbsolutePairs { rv64: !obj.elf32, pic, lld }, undefined_weak),
+                            obj,
+                            (shndx, relas),
+                            rela,
+                            (values[fi], symbol_flags[fi], sec_dels, sec_addr + p.offset),
+                            &mut lui_pairs,
+                            &mut rtype,
+                        );
                         let symbol = SymbolId::from_u32(rela.sym());
                         let si = symbol.index();
                         // Non-alloc (debug) relocations are exempt from parse-time

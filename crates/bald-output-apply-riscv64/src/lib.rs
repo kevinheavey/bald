@@ -38,7 +38,7 @@ use bald_output_apply_util::riscv::read_uleb128;
 use bald_ragged_table::dense::DenseRange;
 use bald_resolve_types::Resolution;
 use bald_riscv_encoding::{
-    fits_branch, is_pcrel_hi20, padding_alignment, patch_hi20 as set_hi20, patch_lo12_i as set_lo12_i,
+    AbsolutePairs, fits_branch, is_pcrel_hi20, padding_alignment, patch_hi20 as set_hi20, patch_lo12_i as set_lo12_i,
     patch_lo12_s as set_lo12_s, set_branch, set_jal, set_rvc_branch, set_rvc_jump,
 };
 use rustc_hash::FxHashMap;
@@ -237,15 +237,8 @@ pub fn apply_section<'link, const BE: bool>(
     let undefined_weak = |sym: u32| {
         layout.undefined_weak(obj, resolution, InputSymbolId::new(job.section.file(), SymbolId::from_u32(sym)))
     };
-    // An undefined weak's 0 does not move with a PIC image. Elsewhere GNU ld
-    // reaches any low address so; LLD refuses, but 0 is surely right.
-    let lui_instead = |sym: u32, addend: i64, t: i64, p: i64| -> bool {
-        let far = !pic
-            && rv64
-            && i32::try_from(t.wrapping_sub(p).wrapping_add(0x800)).is_err()
-            && i32::try_from(t.wrapping_add(0x800)).is_ok();
-        far && !layout.lld || (far || pic && t == addend) && undefined_weak(sym)
-    };
+    let absolute = AbsolutePairs { rv64, pic, lld: layout.lld };
+    let lui_instead = |sym: u32, addend, t, p| absolute.takes(t, addend, p, || undefined_weak(sym));
     let symbol_flags = &layout.symbol_flags[job.section.file().index()];
     let unallocated = obj.sections[section.index()].sh_flags & SHF_ALLOC == 0;
     let tls_base = |sym: u32| tls::tls_base(layout, unallocated, symbol_flags[sym as usize]) as i64;

@@ -93,7 +93,7 @@ fn scan(par: &bald_par::Par, object: &Object<'_>, tls_calls: TlsCalls) -> Result
         let label = |r: &bald_elf_replace_elf::Rela| {
             let within = |&(from, to): &(Option<u32>, Option<u32>)| from.is_some() && from == to;
             machine == EM_RISCV
-                && (matches!(r.kind, bald_elf_types::R_RISCV_PCREL_LO12_I | bald_elf_types::R_RISCV_PCREL_LO12_S)
+                && (bald_riscv_encoding::names_high_part(r.kind)
                     || riscv_distance(r.kind).is_some() && distances.get(&r.offset).is_some_and(within))
         };
         // An x86-64 PC-relative field of an instruction is measured from

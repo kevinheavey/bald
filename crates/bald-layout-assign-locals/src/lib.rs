@@ -551,10 +551,7 @@ fn build_object_symbols_inner<
         for section in 0..object.sections.len() {
             if let Ok(relas) = object.relas_for(section) {
                 for rela in relas {
-                    if matches!(
-                        rela.rtype(),
-                        bald_elf_types::R_RISCV_PCREL_LO12_I | bald_elf_types::R_RISCV_PCREL_LO12_S
-                    ) {
+                    if bald_riscv_encoding::names_high_part(rela.rtype()) {
                         anchors.insert(rela.sym() as usize);
                     }
                 }
