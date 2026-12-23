@@ -382,14 +382,10 @@ pub fn apply_script_order(
             continue;
         }
         inherited_flags = bald_layout_script_flags::insert_flags(sc, &outsecs.secs, ci).unwrap_or(inherited_flags);
-        // Keep an own-name orphan unless data commands would create an absent table.
+        // A linker-made section nothing claims follows the body of its namesake.
         let own_orphan = (own_orphans.iter())
             .position(|(name, _)| *name == os.name.as_bytes())
             .map(|at| own_orphans.swap_remove(at))
-            .filter(|(name, _)| {
-                // The unwind table exists before the layout, so data cannot stand in for it.
-                *name == b".eh_frame" || !os.body.iter().any(|c| matches!(c, SecCommand::Data(_)))
-            })
             .filter(|(own, _)| linker_made.iter().all(|(name, _)| name != own));
         let class_header =
             os.class_reference.then(|| bald_layout_section_init::classes::header(sc, os.name.as_bytes())).flatten();
@@ -722,7 +718,11 @@ pub fn linker_made(outsecs: &[OutputSection]) -> Vec<LinkerMade> {
             Some(LinkerMade {
                 name,
                 id: Some(OutputSectionId::from_usize_unchecked(id)),
-                sh_type: section.backend_type(),
+                // Data commands create the output before its table, with their own type.
+                sh_type: match section.backend_type() {
+                    bald_elf_types::SHT_PROGBITS if !name.starts_with(b".note") => linker_made_type(name),
+                    sh_type => sh_type,
+                },
                 size: if empty { 0 } else { section.size },
                 align: section.backend_alignment(),
                 flags: if name.starts_with(b".note.") {
@@ -807,11 +807,26 @@ pub fn apply_backend_inputs(
                 output.sh_type = empty_output_type(&output.name);
             }
         }
-        // Data commands before the first backend input type the output; assignments do not.
-        if let Some(sh_type) = plan.items.iter().find_map(|item| match item {
-            ScriptItem::Data { .. } => Some(bald_elf_types::SHT_PROGBITS),
-            ScriptItem::Synthetic { name } => linker_made.iter().find(|m| m.name == *name).map(|m| m.sh_type),
+        // A table such as `.dynsym` types the output even behind data commands. GNU lets
+        // them type the output of a note or attributes, as they do one without a backend input.
+        let table = plan.items.iter().find_map(|item| match item {
+            ScriptItem::Synthetic { name } => linker_made
+                .iter()
+                .find(|m| {
+                    m.name == *name
+                        && m.size != 0
+                        && (lld || m.sh_type != bald_elf_types::SHT_NOTE && !name.ends_with(b".attributes"))
+                })
+                .map(|m| m.sh_type)
+                .filter(|&sh_type| sh_type != SHT_NOBITS),
             _ => None,
+        });
+        if let Some(sh_type) = table.or_else(|| {
+            plan.items.iter().find_map(|item| match item {
+                ScriptItem::Data { .. } => Some(bald_elf_types::SHT_PROGBITS),
+                ScriptItem::Synthetic { name } => linker_made.iter().find(|m| m.name == *name).map(|m| m.sh_type),
+                _ => None,
+            })
         }) {
             outsecs[plan.out_sec].sh_type = sh_type;
         }

@@ -9922,6 +9922,7 @@ dependencies = [
  "bald-layout-script-flags",
  "bald-layout-script-state",
  "bald-layout-script-types",
+ "bald-script-claim",
  "bald-script-expr",
  "bald-script-linker-made",
  "bald-script-operators",

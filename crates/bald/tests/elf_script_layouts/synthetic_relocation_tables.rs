@@ -122,6 +122,59 @@ fn a_scripts_relative_relocations_ascend() {
     }
 }
 
+/// Data commands in a description do not displace the table of its name, whether
+/// or not a pattern takes the table, and leave the output the table's type.
+#[test]
+fn tables_follow_data_commands_in_their_descriptions() {
+    skip_unless!(elf_x86_64_host());
+    let tables = [
+        (".hash", 5),
+        (".gnu.hash", 0x6fff_fff6),
+        (".dynsym", 11),
+        (".dynstr", 3),
+        (".rela.dyn", 4),
+        (".rela.plt", 4),
+        (".plt", 1),
+        (".got.plt", 1),
+        (".dynamic", 6),
+    ];
+    for lld in [false, true] {
+        for pattern in [false, true] {
+            let body: String = tables
+                .iter()
+                .map(|(name, _)| {
+                    let pattern = if pattern { format!("*({name})") } else { String::new() };
+                    format!("{name} : {{ QUAD(0x77) {pattern} }}\n")
+                })
+                .collect();
+            let bytes = link(
+                &format!("SECTIONS {{ . = 0x1000; {body} .text : {{ *(.text) }} .data : {{ *(.data .data.*) }} }}"),
+                lld,
+                &["--hash-style=both"],
+            );
+            let secs = sections(&bytes);
+            let dynamic = secs.iter().find(|s| kind(s) == 6).expect("dynamic section type");
+            let tags = body_tags(&bytes, dynamic);
+            // DT_HASH, DT_GNU_HASH, DT_SYMTAB, DT_STRTAB, DT_RELA and DT_JMPREL each
+            // follow the eight bytes of data in an output of the table's type.
+            for (tag, expected) in [(4, 5), (0x6fff_fef5, 0x6fff_fff6), (6, 11), (5, 3), (7, 4), (23, 4)] {
+                let address = tags.iter().find(|entry| entry.0 == tag).unwrap().1;
+                assert!(
+                    secs.iter().any(|s| kind(s) == expected && word(s, 16) + 8 == address && word(s, 32) > 8),
+                    "lld={lld} pattern={pattern} tag={tag:#x} at {address:#x}"
+                );
+            }
+            // The one PLT record's slot lies in the output that holds the PLT's slots.
+            let slot = records(&bytes, tags.iter().find(|entry| entry.0 == 23).unwrap().1, 24)[0].0;
+            let got = secs.iter().find(|s| word(s, 16) <= slot && slot < word(s, 16) + word(s, 32)).unwrap();
+            assert_eq!(slot, word(got, 16) + 8 + 24, "lld={lld} pattern={pattern}");
+        }
+    }
+}
+/// The (tag, value) pairs of a dynamic section that starts with eight bytes of data.
+fn body_tags(bytes: &[u8], dynamic: &[u8]) -> Vec<(u64, u64)> {
+    body(bytes, dynamic)[8..].as_chunks::<16>().0.iter().map(|entry| (word(entry, 0), word(entry, 8))).collect()
+}
 #[test]
 fn info_packed_relocation_tables() {
     skip_unless!(elf_x86_64_host());

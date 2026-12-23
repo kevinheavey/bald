@@ -597,7 +597,7 @@ pub fn prepare_replay(
         validation::noload_tables(plan, &outsecs[plan.out_sec], &linker_made, sc.lld)?;
         if plan.items.iter().any(|item| matches!(item, ScriptItem::Synthetic { .. })) {
             if !empty_inputs_added {
-                bald_layout_script_replay::backend::add_empty_inputs(&mut linker_made, arch, outsecs);
+                bald_layout_script_replay::backend::add_empty_inputs(&mut linker_made, arch, outsecs, sc);
                 empty_inputs_added = true;
             }
             backend(plan, &outsecs[plan.out_sec], &linker_made, sc.lld)?;
@@ -769,7 +769,7 @@ pub fn kept_backend_inputs(
         kept[plan.out_sec.index()] = plan.kept_inputs();
     }
     let mut made = bald_layout_bin_script::linker_made(outsecs);
-    bald_layout_script_replay::backend::add_empty_inputs(&mut made, arch, outsecs);
+    bald_layout_script_replay::backend::add_empty_inputs(&mut made, arch, outsecs, script);
     for input in made {
         if let Some(bald_script_sections::Place::Into { rank, keep: true, .. }) =
             script.place(script.linker_file(), input.name, input.flags)
