@@ -1246,9 +1246,12 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   By `in_order_exact`, `in_order` answers yes exactly if each record ends before the next one starts and the last
   within the section. By `run_exact`, a run then has room for exactly the bytes of its records, and all later records
   lie after it. By `accepted` of [FrameShared](../verification/aeneas/FrameShared.lean), the check accepts the records
-  that the collector of small links places. The proofs take the offset and length of each record from a list. It is
-  not proved that `Written` in `bald-output-apply-eh` gives those of the plan, nor that `write_run` writes only the
-  records of its run.
+  that the collector of small links places.
+- [FrameFill](../verification/aeneas/FrameFill.lean) proves the loop of `write_run`, `fill`. By `fill_exact`, it
+  returns; each record holds what its renderer wrote; and any other byte stays as it was or, if gaps are cleared,
+  becomes zero. The renderer gets a slice of one record, so Rust's borrow checker keeps it from the others.
+  This proof and FrameRuns take the offset and length of each record from a list. It is not proved that `Written`
+  in `bald-output-apply-eh` gives those of the plan, nor what its `Renderer` writes in a record.
 - [FrameImage](../verification/aeneas/FrameImage.lean) joins these. By `image`, if the reference
   encodes some CIEs with their live FDEs, and Bald keeps that order, its `.eh_frame` and `.eh_frame_hdr` hold every
   cell that the reference writes. Bald keeps the order of the inputs, where the FDEs of a shared CIE are
