@@ -299,6 +299,55 @@ fn icf_distinguishes_addends_symbol_offsets_and_associated_metadata() {
     assert_ne!(symbols["rw_a"], symbols["rw_b"]);
 }
 
+/// MSVC associates a `catch` block's unwind data with the function around it,
+/// not with the block's own section. LLD 23 folds blocks that differ only there,
+/// which leaves two rows for one address. Found in Blender's openxr_loader.lib.
+#[test]
+fn icf_keeps_catch_blocks_with_different_unwind_data_apart() {
+    let Some(t) = available().then(P::new) else { return };
+    let mut source = String::from(".text\n.globl mainCRTStartup\nmainCRTStartup: movl $42, %eax\nretq\n");
+    for (name, value, cleanup) in [("a", 1, 7), ("b", 2, 7), ("c", 3, 8)] {
+        source += &comdat(name, &format!("movl ${value}, %eax\nretq"));
+        source += &format!(
+            r#".section .text$x,"xr",associative,{name}
+.globl catch_{name}
+catch_{name}: subq $40, %rsp
+addq $40, %rsp
+retq
+catch_{name}_end:
+.section .xdata,"dr",associative,{name}
+.p2align 2
+unwind_{name}: .byte 0x19, 4, 1, 0, 4, 0x42, 0, 0
+.rva handler
+.long {cleanup}
+.section .pdata,"dr",associative,{name}
+.rva catch_{name}, catch_{name}_end, unwind_{name}
+.text
+"#
+        );
+    }
+    source += "handler: movl $1, %eax\nretq\n";
+    let object = t.cc("catches.s", &source);
+    let names = ["a", "b", "c", "catch_a", "catch_b", "catch_c"];
+    for optimization in ["/OPT:REF,ICF", "/OPT:NOREF,ICF"] {
+        link(&t, "catches.exe", &[&object], &[optimization], &names);
+        let image = t.path("catches.exe");
+        let symbols = exports(&image);
+        assert_eq!(symbols["catch_a"], symbols["catch_b"]);
+        assert_ne!(symbols["catch_a"], symbols["catch_c"]);
+        let (_, rows) = pe_section(&image, b".pdata");
+        let rows: BTreeMap<u32, u32> =
+            rows.as_chunks::<12>().0.iter().map(|row| (Le::get_at(row, 0), Le::get_at(row, 8))).collect();
+        for (name, cleanup) in [("catch_a", 7), ("catch_b", 7), ("catch_c", 8)] {
+            let record = rows[&(symbols[name] as u32)];
+            assert_eq!(Le::get_at::<u32>(&read_at_rva(&image, record.into(), 16), 12), cleanup, "{name}");
+        }
+        let starts: Vec<_> =
+            readobj(&["--unwind"], &image).lines().filter(|l| l.contains("StartAddress")).map(str::to_owned).collect();
+        assert_eq!(starts.len(), 2, "{starts:?}");
+    }
+}
+
 #[test]
 fn folded_clang_and_msvc_functions_keep_debug_aliases_and_execute() {
     bald_test_support_host_tools::skip_unless!(available() && has("llvm-pdbutil"));
