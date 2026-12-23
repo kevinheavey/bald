@@ -86,3 +86,27 @@ fn gnu_partial_links_keep_discarded_comdat_local_debug_relocations() {
         assert_eq!(targets(&partial), 2, "{arch}: {partial:?}");
     }
 }
+
+/// The TOC of a PowerPC object also serves its COMDAT functions. An entry for
+/// a label inside a discarded copy (a jump table's base) stays as
+/// `R_PPC64_NONE`, as in GNU ld, rather than failing the link: any two C++
+/// objects sharing an inline function with a `switch` hit this.
+#[test]
+fn gnu_partial_links_drop_toc_entries_of_discarded_comdat_functions() {
+    let Some(t) = AsmLinks::with_tools(&["clang"]) else { return };
+    let linker = t.bald("ld.bfd");
+    for (arch, toc, word) in [("powerpc64le", ".toc", ".quad"), ("powerpc", ".got2", ".long")] {
+        let source = format!(
+            ".section .text.foo,\"axG\",@progbits,foo,comdat\n.globl foo\nfoo: .long 0\n.Lbase: .long 0\n\
+             .section {toc},\"aw\"\n{word} .Lbase\n{word} kept\n"
+        );
+        let target = format!("{arch}-linux-gnu");
+        let a = t.obj_for("a", &target, &[], &source);
+        let b = t.obj_for("b", &target, &[], &source);
+        t.link_to_ok(&linker, "partial.o", &["-r", &a, &b], false);
+        let rows = rows(&t, "partial.o");
+        let count = |end: &str| rows.iter().filter(|row| row.get(2).is_some_and(|kind| kind.ends_with(end))).count();
+        assert_eq!(count("_NONE"), 1, "{arch}: {rows:?}");
+        assert_eq!(count("_ADDR64") + count("_ADDR32"), 3, "{arch}: {rows:?}");
+    }
+}
