@@ -91,6 +91,11 @@ pub struct Compiler {
     runtime_image: PathBuf,
     fingerprints: std::cell::OnceCell<[[u8; 32]; 2]>,
     warnings: std::cell::RefCell<Vec<String>>,
+    helper: Helper,
+}
+/// The helper's entry points, which threads may share. They are reached only
+/// through the [`Compiler`] that keeps the library loaded.
+struct Helper {
     create: abi::Create,
     destroy: abi::Destroy,
     inspect: abi::Inspect,
@@ -129,12 +134,14 @@ impl Compiler {
             runtime_image: runtime.image().to_owned(),
             fingerprints: Default::default(),
             warnings: Default::default(),
-            create: bald_dynamic_library::symbol!(&library, "bald_lto_inputs_create", abi::Create),
-            destroy: bald_dynamic_library::symbol!(&library, "bald_lto_inputs_destroy", abi::Destroy),
-            inspect: bald_dynamic_library::symbol!(&library, "bald_lto_inputs_inspect", abi::Inspect),
-            discard: bald_dynamic_library::symbol!(&library, "bald_lto_inputs_discard", abi::Discard),
-            skip_index: bald_dynamic_library::symbol!(&library, "bald_lto_skip_index", abi::SkipIndex),
-            run: bald_dynamic_library::symbol!(&library, "bald_lto_run_configured", abi::Run),
+            helper: Helper {
+                create: bald_dynamic_library::symbol!(&library, "bald_lto_inputs_create", abi::Create),
+                destroy: bald_dynamic_library::symbol!(&library, "bald_lto_inputs_destroy", abi::Destroy),
+                inspect: bald_dynamic_library::symbol!(&library, "bald_lto_inputs_inspect", abi::Inspect),
+                discard: bald_dynamic_library::symbol!(&library, "bald_lto_inputs_discard", abi::Discard),
+                skip_index: bald_dynamic_library::symbol!(&library, "bald_lto_skip_index", abi::SkipIndex),
+                run: bald_dynamic_library::symbol!(&library, "bald_lto_run_configured", abi::Run),
+            },
             _library: library,
             path: path.to_owned(),
         })
@@ -166,7 +173,10 @@ impl Compiler {
     pub fn run_tasks<'a>(&self, request: EncodedRequest<'_>, select: Option<&'a mut Select<'a>>) -> Result<Tasks> {
         let _operation = bald_llvm_lto_core::runtime::operation();
         let decoded = bald_lto_request::decode::decode(&request.payload)?;
-        orchestration::Batch::new(&decoded, request.modules)?.compile(self, select)
+        let mut warnings = Vec::new();
+        let tasks = orchestration::Batch::new(&decoded, request.modules)?.compile(&self.helper, select, &mut warnings);
+        self.warnings.borrow_mut().append(&mut warnings);
+        tasks
     }
 }
 #[derive(Default)]

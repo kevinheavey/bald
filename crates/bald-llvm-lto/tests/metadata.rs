@@ -330,7 +330,8 @@ fn same_shape_comdat_probes_keep_the_original_bitcode() {
     let session = Session::open(&tools.library).unwrap();
     let compiler = Compiler::open(&tools.helper, session.runtime()).unwrap();
     let directory = tempfile::tempdir().unwrap();
-    let markers = ["member-A", "member-B"];
+    // More modules than the two threads: probes still come in module order.
+    let markers = ["member-A", "member-B", "member-C", "member-D", "member-E", "member-F"];
     let bitcode = markers.map(|marker| {
         let source = directory.path().join("input.ll");
         let object = source.with_extension("bc");
@@ -342,8 +343,8 @@ fn same_shape_comdat_probes_keep_the_original_bitcode() {
         clang(tools.clang.as_os_str(), ["--target=x86_64-pc-windows-msvc", "-emit-llvm", "-c"], &source, &object);
         fs::read(object).unwrap()
     });
-    let modules = [0, 1].map(|i| Module {
-        identifier: ["a.obj", "b.obj"][i],
+    let modules = [0, 1, 2, 3, 4, 5].map(|i| Module {
+        identifier: ["a.obj", "b.obj", "c.obj", "d.obj", "e.obj", "f.obj"][i],
         bytes: &bitcode[i],
         resolutions: Resolutions::Ordered(vec![]),
     });
@@ -359,10 +360,10 @@ fn same_shape_comdat_probes_keep_the_original_bitcode() {
                 seen.push(probe.module);
             }
             probes[0].preserve_comdat(b"sample");
-            Ok(vec![(1, b"sample".to_vec())])
+            Ok((1..6).map(|module| (module, b"sample".to_vec())).collect())
         }),
     )
     .unwrap();
-    assert_eq!(seen, [0, 1]);
+    assert_eq!(seen, [0, 1, 2, 3, 4, 5]);
     assert!(objects.iter().any(|object| object.windows(8).any(|window| window == markers[0].as_bytes())));
 }

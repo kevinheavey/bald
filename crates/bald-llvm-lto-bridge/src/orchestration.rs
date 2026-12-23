@@ -1,5 +1,5 @@
 //! Rust drives COMDAT probes, selection, rewriting, and final compilation.
-use super::{Compiler, Probe, Select, native, resolution};
+use super::{Helper, Probe, Select, native, resolution};
 use anyhow::{Context, Result, ensure};
 use bald_llvm_lto_types::Module;
 use bald_lto_request::{
@@ -7,6 +7,16 @@ use bald_lto_request::{
     decode::{DecodedModule, Request, Symbols},
 };
 use std::collections::BTreeSet;
+use std::io::Write;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+/// What compiling `module` alone gave, and what LLVM said.
+struct Probed {
+    module: usize,
+    log: Vec<u8>,
+    warnings: Vec<String>,
+    objects: Result<super::Tasks>,
+}
 
 /// One positional pairing at the protocol boundary. Identifiers may be
 /// rewritten for ThinLTO, so pairing uses order, never path equality.
@@ -19,22 +29,75 @@ impl<'a> Batch<'a> {
         ensure!(request.modules.len() == modules.len(), "LTO input count does not match module count");
         Ok(Self { request, modules })
     }
-    fn inputs(&self, compiler: &'a Compiler) -> Result<Compilation<'a>> {
+    fn inputs(&self, helper: &'a Helper) -> Result<Compilation<'a>> {
         let request = self.request;
         let inputs =
-            compiler.inputs(request.modules.iter().zip(self.modules).map(|(m, data)| (m.identifier, data.bytes)))?;
+            helper.inputs(request.modules.iter().zip(self.modules).map(|(m, data)| (m.identifier, data.bytes)))?;
         ensure!(inputs.files.len() == self.modules.len(), "LTO resolution module count mismatch");
         Ok(Compilation { inputs, request })
     }
     fn probe(&self, index: usize) -> (Request<'a>, &'a [Module<'a>]) {
         (probe_request(self.request, index), std::slice::from_ref(&self.modules[index]))
     }
+    /// One module compiled alone.
+    fn probe_alone(&self, helper: &Helper, index: usize) -> Probed {
+        let (mut log, mut warnings) = (Vec::new(), Vec::new());
+        let (part, single) = self.probe(index);
+        let objects = Batch::new(&part, single).and_then(|batch| batch.inputs(helper)).and_then(|probe| {
+            let plan = probe.native_resolutions::<true>(&[], &mut log)?;
+            probe.finish(&plan, &mut warnings, Some(&mut log))
+        });
+        Probed { module: index, log, warnings, objects }
+    }
+    /// Compile each of `modules` alone, on as many threads as code generation
+    /// may use. Messages and the first error are those of one after another.
+    fn probes(&self, helper: &Helper, modules: &[usize], warnings: &mut Vec<String>) -> Result<Vec<(usize, Vec<u8>)>> {
+        // As much stack as LLVM's own threads have.
+        const STACK: usize = 8 << 20;
+        let threads = match self.request.settings.words()[3] as usize {
+            0 => std::thread::available_parallelism().map_or(1, usize::from),
+            threads => threads,
+        };
+        let (next, failed) = (AtomicUsize::new(0), AtomicBool::new(false));
+        let work = || {
+            let mut done = Vec::new();
+            while !failed.load(Ordering::Relaxed)
+                && let Some(&module) = modules.get(next.fetch_add(1, Ordering::Relaxed))
+            {
+                let probed = self.probe_alone(helper, module);
+                // Modules before this one have started, and will finish.
+                failed.fetch_or(probed.objects.is_err(), Ordering::Relaxed);
+                done.push(probed);
+            }
+            done
+        };
+        let mut done = std::thread::scope(|scope| {
+            // This thread does the work of any the system refuses to make.
+            let workers: Vec<_> = (1..threads.min(modules.len()))
+                .map_while(|_| std::thread::Builder::new().stack_size(STACK).spawn_scoped(scope, work).ok())
+                .collect();
+            let mut done = work();
+            for worker in workers {
+                done.extend(worker.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)));
+            }
+            done
+        });
+        done.sort_by_key(|probed| probed.module);
+        let mut objects = Vec::new();
+        for Probed { module, log, warnings: mut said, objects: compiled } in done {
+            let _ = std::io::stderr().write_all(&log);
+            warnings.append(&mut said);
+            objects.extend(compiled?.into_values().map(|bytes| (module, bytes)));
+        }
+        Ok(objects)
+    }
     pub(super) fn compile<'s>(
         self,
-        compiler: &'a Compiler,
+        helper: &'a Helper,
         mut select: Option<&'s mut Select<'s>>,
+        warnings: &mut Vec<String>,
     ) -> Result<super::Tasks> {
-        let mut compilation = self.inputs(compiler)?;
+        let mut compilation = self.inputs(helper)?;
         let request = self.request;
         if !request.discarded_comdats.is_empty() {
             compilation.discard(&request.discarded_comdats)?;
@@ -62,20 +125,12 @@ impl<'a> Batch<'a> {
                 let selector =
                     select.as_mut().context("native COMDAT selection requires the object-format selector")?;
                 let weak: BTreeSet<_> = groups.iter().filter_map(|name| name.strip_prefix(b"\0")).collect();
-                let mut objects = Vec::new();
-                for (i, file) in inputs.files.iter().enumerate() {
-                    if !file.groups.iter().any(|group| groups.contains(group.name.as_ref()))
-                        && !file.symbols.iter().any(|symbol| weak.contains(symbol.name.as_ref()))
-                    {
-                        continue;
-                    }
-                    let (part, single) = self.probe(i);
-                    let probe = Batch::new(&part, single)?.inputs(compiler)?;
-                    let plan = probe.native_resolutions::<true>(&[])?;
-                    for bytes in probe.finish(&plan)?.into_values() {
-                        objects.push((i, bytes));
-                    }
-                }
+                let affected = inputs.files.iter().enumerate().filter(|(_, file)| {
+                    file.groups.iter().any(|group| groups.contains(group.name.as_ref()))
+                        || file.symbols.iter().any(|symbol| weak.contains(symbol.name.as_ref()))
+                });
+                let affected: Vec<_> = affected.map(|(module, _)| module).collect();
+                let objects = self.probes(helper, &affected, warnings)?;
                 let probes: Vec<_> = objects
                     .iter()
                     .map(|(module, bytes)| Probe {
@@ -116,7 +171,7 @@ impl<'a> Batch<'a> {
             }
             // Rewriting may change both symbol order and membership. Resolve against
             // fresh LLVM metadata, never against the pre-selection snapshot.
-            compilation.native_resolutions::<false>(&used)?
+            compilation.native_resolutions::<false>(&used, &mut std::io::stderr())?
         };
         let mut resolutions = resolutions;
         if request.settings.flags() & request_data::LINKER_REDEFINED != 0 {
@@ -129,7 +184,7 @@ impl<'a> Batch<'a> {
                 }
             }
         }
-        compilation.finish(&resolutions)
+        compilation.finish(&resolutions, warnings, None)
     }
 }
 
@@ -147,11 +202,16 @@ impl Compilation<'_> {
     fn ordered(&self) -> Result<Vec<Vec<u8>>> {
         resolution::ordered(&self.request.modules, &self.inputs.files)
     }
-    fn finish(self, resolutions: &[Vec<u8>]) -> Result<super::Tasks> {
-        self.inputs.compile(self.request, resolutions)
+    fn finish(
+        self,
+        resolutions: &[Vec<u8>],
+        warnings: &mut Vec<String>,
+        log: Option<&mut Vec<u8>>,
+    ) -> Result<super::Tasks> {
+        self.inputs.compile(self.request, resolutions, warnings, log)
     }
-    /// `used` names stay visible beside the request's.
-    fn native_resolutions<const PROBE: bool>(&self, used: &[Vec<u8>]) -> Result<Vec<Vec<u8>>> {
+    /// `used` names stay visible beside the request's. Warnings go to `log`.
+    fn native_resolutions<const PROBE: bool>(&self, used: &[Vec<u8>], log: &mut dyn Write) -> Result<Vec<Vec<u8>>> {
         let request = self.request;
         let mut symbols = request.lists.symbols();
         let visible: Vec<_>;
@@ -174,7 +234,8 @@ impl Compilation<'_> {
             request.settings.flags() & request_data::FORCE_MULTIPLE != 0,
             |kind, module, bytes| {
                 if kind == 3 {
-                    eprintln!("bald: warning: duplicate LLVM symbol: {}", String::from_utf8_lossy(bytes));
+                    let name = String::from_utf8_lossy(bytes);
+                    let _ = writeln!(log, "bald: warning: duplicate LLVM symbol: {name}");
                 } else {
                     result[module] = bytes.to_vec();
                 }
