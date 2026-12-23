@@ -4,6 +4,7 @@ mod arm64_images;
 mod arm64_islands;
 mod auto_import_loader_ownership;
 mod codeview_constant_records;
+mod codeview_symbol_kinds;
 mod coff_comdat_selection_rules;
 mod coff_lto_weak_import_sweep;
 mod coff_resolution_fuzzing;
