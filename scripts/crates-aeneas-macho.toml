@@ -70,11 +70,12 @@ modules = { Straight = [], StubBytes = [], LeFields = [], MachoBytes = [], Macho
 # Hashes come from another crate and stay a parameter. The proofs assume that
 # they are SHA-256.
 [macho-sign]
-roots = ["crate::encode", "crate::code_page_hash", "crate::rehash_pages"]
+roots = ["crate::encode", "crate::code_page_hash", "crate::rehash_pages", "crate::page_hashes"]
 include = ["bald_macho_types::_"]
 functions = ["bald_sha256.sha256"]
+parallel = true
 cases = "MachoSealCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], MachoBytes = [], MachoSeal = ["encode_signs", "encode_beyond"], MachoZeroPage = ["zero_page"], MachoPageHash = ["page_hash", "rehash"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], MachoBytes = [], MachoSeal = ["encode_signs", "encode_beyond"], MachoZeroPage = ["zero_page"], MachoPageHash = ["page_hash", "rehash", "all_pages"] }
 
 [macho-chained]
 uses = ["macho-chain-encoding"]

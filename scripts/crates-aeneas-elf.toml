@@ -29,6 +29,7 @@
 "core.num.nonzero.NonZeroU32NonZeroU32Inner.Insts.CoreConvertTryFromNonZeroU64NonZeroU64InnerTryFromIntError.try_from" = "fun x => ok (if h : x.inner.val.val < 2 ^ 32 then .Ok ⟨⟨UScalar.ofNatCore x.inner.val.val h, x.inner.property⟩⟩ else .Err ())"
 "core.num.nonzero.NonZeroU32NonZeroU32Inner.MAX" = "ok ⟨⟨4294967295#u32, by decide⟩⟩"
 "core.result.Result.map_or" = "fun r u f => match r with | .Ok x => opsfunctionFnOnceFTupleTUInst.call_once f x | .Err _ => ok u"
+"serial_with" = "fun t a b => do let (x, t) ← coreopsfunctionFnOnceT3TupleMut0TXInst.call_once a t; let (y, t) ← coreopsfunctionFnOnceT4TupleMut0TYInst.call_once b t; ok ((x, y), t)"
 
 [bucket-sort]
 roots = ["crate::prefixes", "crate::advance"]
@@ -66,10 +67,23 @@ roots = ["crate::decode", "crate::encode"]
 cases = "PathSpellingCases"
 modules = { Straight = [], PathSpelling = ["every_name_returns"] }
 
+[join]
+roots = ["crate::join"]
+opaque = ["crate::serial_with"]
+parallel = true
+cases = "PhaseJoinCases"
+modules = { PhaseJoin = ["same_results"] }
+
 [llvm-lto-types]
 roots = ["crate::index_only::IndexOnly::request", "crate::index_only::IndexOnly::list", "crate::index_only::IndexOnly::enabled"]
 cases = "IndexListCases"
 modules = { IndexList = ["last_list_wins"] }
+
+[output-dyn-symbols]
+roots = ["crate::par_copy"]
+parallel = true
+cases = "DynSymbolsCopyCases"
+modules = { Straight = [], DynSymbolsCopy = ["copied"] }
 
 [ragged-table]
 roots = ["crate::RaggedSet::into_sorted_positions"]

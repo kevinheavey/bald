@@ -1,0 +1,411 @@
+module
+public import ParModel
+@[expose] public section
+
+/-! When the operations of `ParModel` give the sequential result, for every `Par`. -/
+open Aeneas Aeneas.Std Result bald_par
+namespace ParLaws
+
+variable {α β Self Item : Type}
+
+@[simp] theorem runs_items (c : Cut) (xs : List α) : (c.runs xs).items = xs := by
+  induction c generalizing xs with
+  | whole => rfl
+  | «at» n l r hl hr => simp [Cut.runs,Runs.items,hl,hr]
+
+@[simp] theorem of_all (par : Par) (xs : List α) : (Items.of par xs).all = xs := runs_items _ _
+
+theorem each_ok (f : α → Result β) (P : α → β → Prop) : ∀ xs : List α, (∀ x ∈ xs, ∃ y, f x = ok y ∧ P x y) →
+    ∃ ys, each f xs = ok ys ∧ List.Forall₂ P xs ys
+  | [], _ => ⟨[],rfl,.nil⟩
+  | x :: xs, h => by
+    obtain ⟨y,run,py⟩ := h x (by simp)
+    obtain ⟨ys,rest,pys⟩ := each_ok f P xs fun z hz => h z (by simp [hz])
+    exact ⟨y :: ys,by simp [each,run,rest],.cons py pys⟩
+
+theorem each_pure (f : α → Result β) (g : α → β) (xs : List α) (h : ∀ x ∈ xs, f x = ok (g x)) :
+    each f xs = ok (xs.map g) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => simp [each,h x (by simp),ih fun z hz => h z (by simp [hz])]
+
+theorem each_append {f : α → Result β} : ∀ {xs ys : List α} {out : List β}, each f (xs ++ ys) = ok out →
+    ∃ a b, each f xs = ok a ∧ each f ys = ok b ∧ out = a ++ b
+  | [], ys, out, h => ⟨[],out,rfl,h,rfl⟩
+  | x :: xs, ys, out, h => by
+    simp only [List.cons_append,each] at h
+    cases hx : f x with
+    | ret y =>
+      cases hr : each f (xs ++ ys) with
+      | ret rest =>
+        obtain ⟨a,b,ha,hb,rfl⟩ := each_append hr
+        rw [hx,hr] at h
+        simp only [bind_ok,ok.injEq] at h
+        exact ⟨y :: a,b,by simp [each,hx,ha],hb,h.symm⟩
+      | vis e k => rw [hx,hr] at h; simp at h
+      | div => rw [hx,hr] at h; simp at h
+    | vis e k => rw [hx] at h; simp at h
+    | div => rw [hx] at h; simp at h
+
+/-- A step on each run that gives the whole answer when the answers are put together. -/
+theorem mapRuns_ok (f : Nat → List α → Result (List β))
+    (split : ∀ n xs ys out, f n (xs ++ ys) = ok out → ∃ a b, f n xs = ok a ∧ f (n + xs.length) ys = ok b ∧ out = a ++ b) :
+    ∀ (r : Runs α) (n : Nat) (out : List β), f n r.items = ok out → ∃ r', r.mapRuns f n = ok r' ∧ r'.items = out
+  | .one xs, n, out, h => ⟨.one out,by simp [Runs.mapRuns,show f n xs = ok out from h],rfl⟩
+  | .two l r, n, out, h => by
+    obtain ⟨a,b,ha,hb,rfl⟩ := split n l.items r.items out h
+    obtain ⟨l',hl,il⟩ := mapRuns_ok f split l n a ha
+    obtain ⟨r',hr,ir⟩ := mapRuns_ok f split r _ b hb
+    exact ⟨.two l' r',by simp [Runs.mapRuns,hl,hr],by simp [Runs.items,il,ir]⟩
+
+/-- The parallel iterator `i` produces `xs`, however it is cut. -/
+def Gives (inst : rayon.iter.ParallelIterator Self Item) (i : Self) (xs : List Item) : Prop :=
+  ∃ r, inst.drive i = ok r ∧ r.all = xs
+
+theorem gives_iter (par : Par) (s : Slice α) :
+    Gives (rayon.slice.Iter.Insts.RayonIterParallelIteratorSharedDataT α) ⟨par,s⟩ s.val := ⟨_,rfl,of_all _ _⟩
+
+theorem gives_iter_mut (par : Par) (s : Slice α) :
+    Gives (rayon.slice.IterMut.Insts.RayonIterParallelIteratorMutDataT α) ⟨par,s⟩ s.val := ⟨_,rfl,of_all _ _⟩
+
+theorem gives_vec (par : Par) (v : alloc.vec.Vec α) :
+    Gives (rayon.vec.IntoIter.Insts.RayonIterParallelIterator α) ⟨par,v⟩ v.val := ⟨_,rfl,of_all _ _⟩
+
+theorem gives_range (par : Par) (r : core.ops.range.Range Std.Usize) :
+    Gives rayon.range.IterUsize.Insts.RayonIterParallelIteratorUsize ⟨par,r⟩ (rayon.range.IterUsize.items r) :=
+  ⟨_,rfl,of_all _ _⟩
+
+theorem gives_chunks (par : Par) (s : Slice α) (n : Std.Usize) :
+    Gives (rayon.slice.chunks.Chunks.Insts.RayonIterParallelIteratorSharedDataSlice α) ⟨par,s,n⟩ (pieces n.val s) :=
+  ⟨_,rfl,of_all _ _⟩
+
+theorem gives_chunks_mut (par : Par) (s : Slice α) (n : Std.Usize) :
+    Gives (rayon.slice.chunks.ChunksMut.Insts.RayonIterParallelIteratorMutDataSlice α) ⟨par,s,n⟩ (pieces n.val s) :=
+  ⟨_,rfl,of_all _ _⟩
+
+theorem gives_map {F R : Type} {inst : rayon.iter.ParallelIterator Self Item} {i : Self} {xs : List Item}
+    (fn : core.ops.function.Fn F Item R) (f : F) {ys : List R} (h : Gives inst i xs) (run : each (fn.call f) xs = ok ys) :
+    Gives (rayon.iter.map.Map.Insts.RayonIterParallelIterator inst fn) ⟨i,f⟩ ys := by
+  obtain ⟨r,drive,rfl⟩ := h
+  obtain ⟨r',step,items⟩ := mapRuns_ok (fun _ => each (fn.call f)) (fun _ _ _ _ => each_append) r.runs 0 ys run
+  exact ⟨⟨r.par,r'⟩,by simp [rayon.iter.map.Map.Insts.RayonIterParallelIterator,drive,Items.mapRuns,step],items⟩
+
+theorem kept_append {f : α → Result (Option β)} {xs ys : List α} {out : List β} (h : kept f (xs ++ ys) = ok out) :
+    ∃ a b, kept f xs = ok a ∧ kept f ys = ok b ∧ out = a ++ b := by
+  unfold kept at h ⊢
+  cases e : each f (xs ++ ys) with
+  | ret all =>
+    obtain ⟨a,b,ha,hb,rfl⟩ := each_append e
+    rw [e] at h
+    simp only [bind_ok,ok.injEq,List.filterMap_append] at h
+    exact ⟨_,_,by simp [ha],by simp [hb],h.symm⟩
+  | vis e' k => rw [e] at h; simp at h
+  | div => rw [e] at h; simp at h
+
+theorem gives_filter_map {F R : Type} {inst : rayon.iter.ParallelIterator Self Item} {i : Self} {xs : List Item}
+    (fn : core.ops.function.Fn F Item (Option R)) (f : F) {ys : List R} (h : Gives inst i xs)
+    (run : kept (fn.call f) xs = ok ys) :
+    Gives (rayon.iter.filter_map.FilterMap.Insts.RayonIterParallelIterator inst fn) ⟨i,f⟩ ys := by
+  obtain ⟨r,drive,rfl⟩ := h
+  obtain ⟨r',step,items⟩ := mapRuns_ok (fun _ => kept (fn.call f)) (fun _ _ _ _ => kept_append) r.runs 0 ys run
+  exact ⟨⟨r.par,r'⟩,by simp [rayon.iter.filter_map.FilterMap.Insts.RayonIterParallelIterator,drive,Items.mapRuns,step],items⟩
+
+theorem gives_filter {F : Type} {inst : rayon.iter.ParallelIterator Self Item} {i : Self} {xs : List Item}
+    (fn : core.ops.function.Fn F Item Bool) (f : F) {ys : List Item} (h : Gives inst i xs)
+    (run : chosen (fn.call f) xs = ok ys) :
+    Gives (rayon.iter.filter.Filter.Insts.RayonIterParallelIterator inst fn) ⟨i,f⟩ ys := by
+  obtain ⟨r,drive,rfl⟩ := h
+  obtain ⟨r',step,items⟩ := mapRuns_ok (fun _ => chosen (fn.call f)) (fun _ _ _ _ => kept_append) r.runs 0 ys run
+  exact ⟨⟨r.par,r'⟩,by simp [rayon.iter.filter.Filter.Insts.RayonIterParallelIterator,drive,Items.mapRuns,step],items⟩
+
+theorem index_ok {n : Nat} (h : n ≤ Std.Usize.max) : ∃ i, index n = ok i ∧ i.val = n := by
+  unfold index
+  rw [dite_eq_left h]
+  exact ⟨_,rfl,rfl⟩
+
+theorem numbered_append : ∀ {xs ys : List α} (n : Nat) {out : List (Std.Usize × α)}, numbered n (xs ++ ys) = ok out →
+    ∃ a b, numbered n xs = ok a ∧ numbered (n + xs.length) ys = ok b ∧ out = a ++ b
+  | [], ys, n, out, h => ⟨[],out,rfl,h,rfl⟩
+  | x :: xs, ys, n, out, h => by
+    simp only [List.cons_append,numbered] at h
+    cases hx : index n with
+    | ret i =>
+      cases hr : numbered (n+1) (xs ++ ys) with
+      | ret rest =>
+        obtain ⟨a,b,ha,hb,rfl⟩ := numbered_append (n+1) hr
+        rw [hx,hr] at h
+        simp only [bind_ok,ok.injEq] at h
+        refine ⟨(i,x) :: a,b,by simp [numbered,hx,ha],?_,h.symm⟩
+        rw [← hb]; congr 1; simp; omega
+      | vis e k => rw [hx,hr] at h; simp at h
+      | div => rw [hx,hr] at h; simp at h
+    | vis e k => rw [hx] at h; simp at h
+    | div => rw [hx] at h; simp at h
+
+/-- Items get their own positions, whatever the cuts. -/
+theorem numbered_ok : ∀ (xs : List α) (n : Nat), n + xs.length ≤ Std.Usize.max + 1 → ∃ out, numbered n xs = ok out ∧
+    out.map (·.2) = xs ∧ out.map (·.1.val) = List.range' n xs.length
+  | [], n, _ => ⟨[],rfl,rfl,rfl⟩
+  | x :: xs, n, h => by
+    simp only [List.length_cons] at h
+    obtain ⟨i,hi,vi⟩ := index_ok (n := n) (by omega)
+    obtain ⟨out,run,items,places⟩ := numbered_ok xs (n+1) (by omega)
+    exact ⟨(i,x) :: out,by simp [numbered,hi,run],by simp [items],by simp [places,vi,List.range'_succ]⟩
+
+theorem gives_enumerate {inst : rayon.iter.IndexedParallelIterator Self Item} {i : Self} {xs : List Item}
+    {ys : List (Std.Usize × Item)} (h : Gives inst.ParallelIteratorInst i xs) (run : numbered 0 xs = ok ys) :
+    Gives (rayon.iter.enumerate.Enumerate.Insts.RayonIterParallelIteratorPairUsizeClause0_Clause0_Item inst) ⟨i⟩ ys := by
+  obtain ⟨r,drive,rfl⟩ := h
+  obtain ⟨r',step,items⟩ := mapRuns_ok numbered (fun n _ _ _ => numbered_append n) r.runs 0 ys run
+  exact ⟨⟨r.par,r'⟩,by simp [rayon.iter.enumerate.Enumerate.Insts.RayonIterParallelIteratorPairUsizeClause0_Clause0_Item,
+    drive,Items.mapRuns,step],items⟩
+
+theorem gives_zip {A B X Y : Type} {left : rayon.iter.IndexedParallelIterator A X}
+    {right : rayon.iter.IndexedParallelIterator B Y} {a : A} {b : B} {xs : List X} {ys : List Y}
+    (h : Gives left.ParallelIteratorInst a xs) (k : Gives right.ParallelIteratorInst b ys) :
+    Gives (rayon.iter.zip.Zip.Insts.RayonIterParallelIteratorPair left right) ⟨a,b⟩ (xs.zip ys) := by
+  obtain ⟨r,da,rfl⟩ := h
+  obtain ⟨q,db,rfl⟩ := k
+  exact ⟨.of r.par (r.all.zip q.all),by simp only [rayon.iter.zip.Zip.Insts.RayonIterParallelIteratorPair,da,db,bind_ok],of_all _ _⟩
+
+/-- `zip` with an iterator that is already parallel or can become one. -/
+theorem zip_ok {Z Iter X Y Out : Type} [out : Adapts (Self × Iter) (rayon.iter.zip.Zip Self Iter) Out]
+    {left : rayon.iter.IndexedParallelIterator Self X} {into : rayon.iter.IntoParallelIterator Z Iter Y}
+    {right : rayon.iter.IndexedParallelIterator Iter Y} {a : Self} {z : Z} {xs : List X} (b : Par → Iter)
+    (h : Gives left.ParallelIteratorInst a xs) (turn : ∀ par, into.into_par_iter par z = ok (b par)) :
+    ∃ par, rayon.iter.IndexedParallelIterator.zip.default left into right a z = ok (out.adapted ⟨a,b par⟩) := by
+  obtain ⟨r,drive,_⟩ := h
+  exact ⟨r.par,by simp only [rayon.iter.IndexedParallelIterator.zip.default,drive,bind_ok,turn]⟩
+
+theorem chunks_ok (par : Par) (s : Slice α) {n : Std.Usize} (pos : 0 < n.val) : par.chunks s n = ok ⟨par,s,n⟩ := by
+  unfold Par.chunks
+  rw [ite_eq_right (by omega)]
+
+theorem chunks_mut_ok (par : Par) (s : Slice α) {n : Std.Usize} (pos : 0 < n.val) :
+    par.chunks_mut s n = ok (⟨par,s,n⟩,rayon.slice.chunks.ChunksMut.slice) := by
+  unfold Par.chunks_mut
+  rw [ite_eq_right (by omega)]
+
+/-! ### Results -/
+
+theorem vec_ok {xs : List α} (h : xs.length ≤ Std.Usize.max) : ∃ v, vec xs = ok v ∧ v.val = xs := by
+  unfold vec
+  rw [dite_eq_left h]
+  exact ⟨_,rfl,alloc.vec.Vec.from_val _ _⟩
+
+open rayon.iter.ParallelIterator
+
+/-- `collect` keeps the order. -/
+theorem collect_ok {inst : rayon.iter.ParallelIterator Self Item} {i : Self} {xs : List Item} (h : Gives inst i xs)
+    (room : xs.length ≤ Std.Usize.max) :
+    ∃ v, collect.default inst (alloc.vec.Vec.Insts.RayonIterFromParallelIterator Item) i = ok v ∧ v.val = xs := by
+  obtain ⟨r,drive,rfl⟩ := h
+  obtain ⟨v,run,is⟩ := vec_ok room
+  exact ⟨v,by simp only [collect.default,drive,bind_ok]; exact run,is⟩
+
+theorem all_ok {P : Type} {inst : rayon.iter.ParallelIterator Self Item} {fn : core.ops.function.Fn P Item Bool}
+    {i : Self} {xs : List Item} (p : P) {g : Item → Bool} (h : Gives inst i xs) (run : ∀ x ∈ xs, fn.call p x = ok (g x)) :
+    all.default inst fn i p = ok (xs.all g) := by
+  obtain ⟨r,drive,rfl⟩ := h
+  simp only [all.default,drive,bind_ok,each_pure _ g _ run,List.all_map]
+  rfl
+
+theorem any_ok {P : Type} {inst : rayon.iter.ParallelIterator Self Item} {fn : core.ops.function.Fn P Item Bool}
+    {i : Self} {xs : List Item} (p : P) {g : Item → Bool} (h : Gives inst i xs) (run : ∀ x ∈ xs, fn.call p x = ok (g x)) :
+    any.default inst fn i p = ok (xs.any g) := by
+  obtain ⟨r,drive,rfl⟩ := h
+  simp only [any.default,drive,bind_ok,each_pure _ g _ run,List.any_map]
+  rfl
+
+theorem chosen_ok {f : α → Result Bool} {g : α → Bool} {xs : List α} (run : ∀ x ∈ xs, f x = ok (g x)) :
+    chosen f xs = ok (xs.filter g) := by
+  unfold chosen kept
+  rw [each_pure _ (fun x => if g x then some x else none) xs fun x hx => by simp [run x hx]]
+  simp only [bind_ok,ok.injEq,List.filterMap_map]
+  rw [← List.filterMap_eq_filter]
+  rfl
+
+theorem find_first_ok {P : Type} {inst : rayon.iter.ParallelIterator Self Item} {fn : core.ops.function.Fn P Item Bool}
+    {i : Self} {xs : List Item} (p : P) {g : Item → Bool} (h : Gives inst i xs) (run : ∀ x ∈ xs, fn.call p x = ok (g x)) :
+    find_first.default inst fn i p = ok (xs.find? g) := by
+  obtain ⟨r,drive,rfl⟩ := h
+  simp only [find_first.default,drive,bind_ok,chosen_ok run,List.head?_filter]
+
+/-- `find_any` returns a match if there is one, but does not say which. -/
+theorem find_any_ok {P : Type} {inst : rayon.iter.ParallelIterator Self Item} {fn : core.ops.function.Fn P Item Bool}
+    {i : Self} {xs : List Item} (p : P) {g : Item → Bool} (h : Gives inst i xs) (run : ∀ x ∈ xs, fn.call p x = ok (g x)) :
+    ∃ o, find_any.default inst fn i p = ok o ∧ (o = none ↔ ∀ x ∈ xs, g x = false) ∧ ∀ x, o = some x → x ∈ xs ∧ g x := by
+  obtain ⟨r,drive,rfl⟩ := h
+  refine ⟨_,by simp only [find_any.default,drive,bind_ok,chosen_ok run]; rfl,?_,?_⟩
+  · generalize pick : r.par.pick _ = n
+    constructor
+    · intro none
+      cases e : (r.all.filter g)[n]? <;> rw [e] at none <;> simp_all
+    · intro no
+      have : r.all.filter g = [] := by simpa [List.filter_eq_nil_iff] using no
+      simp [this]
+  · intro x found
+    have : x ∈ r.all.filter g := by
+      cases e : (r.all.filter g)[r.par.pick (r.all.filter g).length]? with
+      | some y => rw [e] at found; cases Option.some.inj found; exact List.mem_of_getElem? e
+      | none => rw [e] at found; exact List.mem_of_mem_head? (by simpa using found)
+    simpa using this
+
+/-- A reduction gives a right answer for all items if `op` turns right answers for two
+neighbouring runs into one for both. `Right xs a` says that `a` is an answer for `xs`. -/
+theorem reduce_ok {OP ID : Type} {inst : rayon.iter.ParallelIterator Self Item}
+    {op : core.ops.function.Fn OP (Item × Item) Item} {identity : core.ops.function.Fn ID Unit Item} {i : Self}
+    {xs : List Item} (id : ID) (f : OP) (h : Gives inst i xs) (Right : List Item → Item → Prop)
+    (empty : ∃ z, identity.call id () = ok z ∧ Right [] z) (one : ∀ x ∈ xs, Right [x] x)
+    (two : ∀ l r a b, l ++ r <:+: xs → Right l a → Right r b → ∃ c, op.call f (a,b) = ok c ∧ Right (l ++ r) c) :
+    ∃ out, reduce.default inst op identity i id f = ok out ∧ Right xs out := by
+  obtain ⟨r,drive,rfl⟩ := h
+  obtain ⟨z,start,rz⟩ := empty
+  have folds : ∀ (ys done : List Item) (a : Item), done ++ ys <:+: r.all → Right done a →
+      ∃ out, ys.foldlM (fun a x => op.call f (a,x)) a = ok out ∧ Right (done ++ ys) out := by
+    intro ys
+    induction ys with
+    | nil => intro done a _ ha; exact ⟨a,rfl,by simpa using ha⟩
+    | cons y ys ih =>
+      intro done a inside ha
+      have here : done ++ [y] <:+: r.all := .trans ⟨[],ys,by simp⟩ inside
+      obtain ⟨b,step,hb⟩ := two done [y] a y here ha (one y (here.subset (by simp)))
+      obtain ⟨out,rest,ho⟩ := ih (done ++ [y]) b (by simpa using inside) hb
+      exact ⟨out,by simp [List.foldlM_cons,step,rest],by simpa using ho⟩
+  have tree : ∀ t : Runs Item, t.items <:+: r.all →
+      ∃ out, t.join (fold op identity id f) (fun a b => op.call f (a,b)) = ok out ∧ Right t.items out := by
+    intro t
+    induction t with
+    | one ys =>
+      intro inside
+      obtain ⟨out,run,ho⟩ := folds ys [] z (by simpa [Runs.items] using inside) rz
+      exact ⟨out,by simp [Runs.join,fold,start,run],by simpa [Runs.items] using ho⟩
+    | two l q hl hq =>
+      intro inside
+      obtain ⟨a,ra,pa⟩ := hl (.trans ⟨[],q.items,by simp [Runs.items]⟩ inside)
+      obtain ⟨b,rb,pb⟩ := hq (.trans ⟨l.items,[],by simp [Runs.items]⟩ inside)
+      obtain ⟨c,rc,pc⟩ := two _ _ a b inside pa pb
+      exact ⟨c,by simp [Runs.join,ra,rb,rc],pc⟩
+  obtain ⟨out,run,ho⟩ := tree r.runs (List.infix_refl _)
+  exact ⟨out,by simp only [reduce.default,drive,bind_ok]; exact run,ho⟩
+
+/-! ### Slices in pieces -/
+
+theorem pieces_length (n : Nat) (s : Slice α) : (pieces n s).length = (s.val.length + n - 1) / n := by simp [pieces]
+
+theorem pieces_get (n : Nat) (s : Slice α) (i : Nat) (h : i < (pieces n s).length) :
+    (pieces n s)[i].val = (s.val.drop (i*n)).take n := by simp [pieces,Slice.from_val]
+
+theorem cut_flatten (n : Nat) (pos : 0 < n) : ∀ (k : Nat) (xs : List α), xs.length ≤ k*n →
+    ((List.range k).map fun i => (xs.drop (i*n)).take n).flatten = xs
+  | 0, xs, h => by simp at h; simp [h]
+  | k+1, xs, h => by
+    have rest := cut_flatten n pos k (xs.drop n) (by rw [List.length_drop,Nat.succ_mul] at *; omega)
+    rw [List.range_succ_eq_map,List.map_cons,List.flatten_cons,List.map_map]
+    simp only [Nat.zero_mul,List.drop_zero]
+    conv_rhs => rw [← List.take_append_drop n xs,← rest]
+    congr 3
+    funext i
+    simp only [Function.comp,List.drop_drop,Nat.succ_mul]
+    congr 2; omega
+
+/-- The pieces are the slice, in order. -/
+theorem pieces_flatten (n : Nat) (pos : 0 < n) (s : Slice α) : ((pieces n s).map (·.val)).flatten = s.val := by
+  rw [← cut_flatten n pos ((s.val.length + n - 1) / n) s.val (by
+    have whole := Nat.div_add_mod (s.val.length + n - 1) n
+    have part := Nat.mod_lt (s.val.length + n - 1) pos
+    rw [Nat.mul_comm] at whole; omega)]
+  congr 1
+  simp [pieces,Slice.from_val]
+
+/-! ### Writing to separate items -/
+
+theorem lends_iter_mut (par : Par) (s : Slice α) (out : List α) (len : out.length = s.val.length) :
+    ∃ i, Lends.put (⟨par,s⟩ : rayon.slice.IterMut α) out = ok i ∧ i.slice.val = out := by
+  simp only [Lends.put]
+  rw [dite_eq_left len]
+  exact ⟨_,rfl,Slice.from_val _ _⟩
+
+/-- Pieces that keep their lengths go back in order. -/
+theorem lends_chunks_mut (par : Par) (s : Slice α) (n : Std.Usize) (pos : 0 < n.val) (out : List (Slice α))
+    (len : out.map (·.val.length) = (pieces n.val s).map (·.val.length)) :
+    ∃ i, Lends.put (⟨par,s,n⟩ : rayon.slice.chunks.ChunksMut α) out = ok i ∧ i.slice.val = (out.map (·.val)).flatten := by
+  have whole : (out.map (·.val)).flatten.length = s.val.length := by
+    rw [← pieces_flatten n.val pos s,List.length_flatten,List.length_flatten]
+    simpa [List.map_map,Function.comp_def] using congrArg List.sum len
+  simp only [Lends.put]
+  rw [dite_eq_left ⟨len,whole⟩]
+  exact ⟨_,rfl,Slice.from_val _ _⟩
+
+/-- `for_each` over `&mut` items leaves in each what its own call left there. -/
+theorem for_each_ok {F Back : Type} [lends : Lends Self Back] {inst : rayon.iter.ParallelIterator Self Item}
+    {fn : Writes F Item Back} {i : Self} {xs : List Item} {out : List Back} {after : Self} (f : F) (h : Gives inst i xs)
+    (run : each (fn.call f) xs = ok out) (put : lends.put i out = ok after) : for_each.default inst fn i f = ok after := by
+  obtain ⟨r,drive,rfl⟩ := h
+  simp only [for_each.default,ForEach.run,drive,bind_ok,run,put]
+
+/-! ### Sorts -/
+
+theorem mergeSort_congr (le le' : α → α → Bool) (xs : List α) (h : ∀ a ∈ xs, ∀ b ∈ xs, le a b = le' a b) :
+    xs.mergeSort le = xs.mergeSort le' := by
+  have := List.map_mergeSort (f := id) (r := le) (s := le') (l := xs) (by simpa using h)
+  simpa using this
+
+/-- A stable sort is the merge sort by the order that the comparison describes. -/
+theorem stable_ok {cmp : α → α → Result Ordering} {s : Slice α} {below : α → α → Bool} (o : sort.Order cmp s.val below) :
+    ∃ out, sort.stable cmp s = ok out ∧ out.val = s.val.mergeSort fun a b => !below b a := by
+  have h : ∃ below, sort.Order cmp s.val below := ⟨below,o⟩
+  unfold sort.stable
+  rw [dite_eq_left h]
+  refine ⟨_,rfl,?_⟩
+  rw [Slice.from_val]
+  apply mergeSort_congr
+  intro a ha b hb
+  obtain ⟨o1,r1,i1⟩ := h.choose_spec.1 b hb a ha
+  obtain ⟨o2,r2,i2⟩ := o.1 b hb a ha
+  rw [r1,ok.injEq] at r2
+  subst r2
+  rw [Bool.eq_iff_iff.mpr (i1.symm.trans i2)]
+
+theorem mergeSort_ordered {below : α → α → Bool} {xs : List α}
+    (asymm : ∀ a ∈ xs, ∀ b ∈ xs, below a b = true → below b a = false)
+    (trans : ∀ a ∈ xs, ∀ b ∈ xs, ∀ c ∈ xs, below b a = false → below c b = false → below c a = false) :
+    (xs.mergeSort fun a b => !below b a).Pairwise fun a b => below b a = false := by
+  have whole := List.map_mergeSort (f := Subtype.val) (r := fun a b : {x // x ∈ xs} => !below b.val a.val)
+    (s := fun a b => !below b a) (l := xs.attach) (fun _ _ _ _ => rfl)
+  rw [List.attach_map_subtype_val] at whole
+  rw [← whole,List.pairwise_map]
+  refine (List.pairwise_mergeSort ?_ ?_ xs.attach).imp fun h => by simpa using h
+  · intro a b c h k
+    simp only [Bool.not_eq_true'] at h k ⊢
+    exact trans a a.2 b b.2 c c.2 h k
+  · intro a b
+    cases h : below b.val a.val with
+    | false => rfl
+    | true => simp [asymm b b.2 a a.2 h]
+
+/-- An unstable sort gives the same elements in order. -/
+theorem unstable_ok {cmp : α → α → Result Ordering} {s : Slice α} {below : α → α → Bool} (o : sort.Order cmp s.val below) :
+    ∃ out, sort.unstable cmp s = ok out ∧ out.val.Perm s.val ∧ out.val.Pairwise fun a b => below b a = false := by
+  have perm := (core.slice.Slice.ties s.val).property
+  obtain ⟨out,run,is⟩ := stable_ok (cmp := cmp) (below := below)
+    (s := .from (core.slice.Slice.ties s.val).val (by rw [perm.length_eq]; exact s.property)) (by
+      rw [Slice.from_val]
+      exact ⟨fun a ha b hb => o.1 a (perm.subset ha) b (perm.subset hb),
+        fun a ha b hb => o.2.1 a (perm.subset ha) b (perm.subset hb),
+        fun a ha b hb c hc => o.2.2 a (perm.subset ha) b (perm.subset hb) c (perm.subset hc)⟩)
+  rw [Slice.from_val] at is
+  have same : out.val.Perm s.val := is ▸ (List.mergeSort_perm _ _).trans perm
+  refine ⟨out,run,same,?_⟩
+  rw [is]
+  exact mergeSort_ordered (fun a ha b hb => o.2.1 a (perm.subset ha) b (perm.subset hb))
+    fun a ha b hb c hc => o.2.2 a (perm.subset ha) b (perm.subset hb) c (perm.subset hc)
+
+/-- Sorting by a number that each item has. -/
+theorem order_nat {cmp : α → α → Result Ordering} {xs : List α} (n : α → Nat)
+    (h : ∀ a ∈ xs, ∀ b ∈ xs, cmp a b = ok (compare (n a) (n b))) : sort.Order cmp xs fun a b => decide (n a < n b) :=
+  ⟨fun a ha b hb => ⟨_,h a ha b hb,by rw [Nat.compare_eq_lt,decide_eq_true_iff]⟩,
+    fun _ _ _ _ => by simp only [decide_eq_true_iff,decide_eq_false_iff_not]; omega,
+    fun _ _ _ _ _ _ => by simp only [decide_eq_false_iff_not]; omega⟩
+
+end ParLaws

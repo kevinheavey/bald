@@ -1,5 +1,6 @@
 import MachoSeal
 import MachoZeroPage
+import ParLaws
 
 /-! The page hashes of a signature are the reference linker's, if Bald's
 SHA-256 is. That function is in another crate and stays a parameter here. -/
@@ -223,6 +224,22 @@ private theorem again (agrees : Agrees) (file : Slice Std.U8) (page hi : Std.Usi
         · rw [ite_eq_left later,ite_eq_left (by omega)]
         · rw [ite_eq_right later,ite_eq_right (by omega)]
 
+private theorem page_size : ∃ p : Std.Usize, 1#usize <<< bald_macho_types.CS_PAGE_SIZE_LOG2 = ok p ∧
+    Std.Usize.wrapping_shl 1#usize (UScalar.cast .U32 bald_macho_types.CS_PAGE_SIZE_LOG2) = p ∧ p.val = 4096 := by
+  have bits : bald_macho_types.CS_PAGE_SIZE_LOG2 = 12#u8 := by unfold bald_macho_types.CS_PAGE_SIZE_LOG2; rfl
+  have wide : 12 < UScalarTy.numBits .Usize := by have := System.Platform.numBits_eq; simp; omega
+  refine ⟨⟨(1#usize : Std.Usize).bv.shiftLeft 12⟩,?_,?_,?_⟩
+  · rw [bits]
+    change UScalar.shiftLeft 1#usize 12 = _
+    rw [UScalar.shiftLeft,ite_eq_left wide]
+  · rw [bits]
+    refine (UScalar.eq_equiv_bv_eq _ _).mpr (congrArg (1#usize : Std.Usize).bv.shiftLeft ?_)
+    exact Nat.mod_eq_of_lt wide
+  · change ((1#usize : Std.Usize).bv <<< 12).toNat = 4096
+    have one : (1#usize : Std.Usize).bv.toNat = 1 := rfl
+    rw [BitVec.toNat_shiftLeft,one,Nat.shiftLeft_eq,Nat.one_mul]
+    exact Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) wide : 2^12 < 2^_)
+
 /-- Hashing the pages of `range` again makes all hashes right, if the others
 were. A Rust slice is shorter than half of the address space. -/
 theorem rehash (agrees : Agrees) (file : Slice Std.U8) (hashes : Slice (Array Std.U8 32#usize))
@@ -232,21 +249,7 @@ theorem rehash (agrees : Agrees) (file : Slice Std.U8) (hashes : Slice (Array St
       digest hashes.val[i] = sha256 ((bytes file).extract (i*4096) (min file.val.length ((i+1)*4096)))) :
     ∃ out, rehash_pages file hashes range = ok out ∧
       (out.val.map digest).toArray = pageHashes (bytes file) file.val.length 4096 := by
-  have bits : bald_macho_types.CS_PAGE_SIZE_LOG2 = 12#u8 := by unfold bald_macho_types.CS_PAGE_SIZE_LOG2; rfl
-  obtain ⟨p,shift,wshift,is⟩ : ∃ p : Std.Usize, 1#usize <<< bald_macho_types.CS_PAGE_SIZE_LOG2 = ok p ∧
-      Std.Usize.wrapping_shl 1#usize (UScalar.cast .U32 bald_macho_types.CS_PAGE_SIZE_LOG2) = p ∧ p.val = 4096 := by
-    have wide : 12 < UScalarTy.numBits .Usize := by have := System.Platform.numBits_eq; simp; omega
-    refine ⟨⟨(1#usize : Std.Usize).bv.shiftLeft 12⟩,?_,?_,?_⟩
-    · rw [bits]
-      change UScalar.shiftLeft 1#usize 12 = _
-      rw [UScalar.shiftLeft,ite_eq_left wide]
-    · rw [bits]
-      refine (UScalar.eq_equiv_bv_eq _ _).mpr (congrArg (1#usize : Std.Usize).bv.shiftLeft ?_)
-      exact Nat.mod_eq_of_lt wide
-    · change ((1#usize : Std.Usize).bv <<< 12).toNat = 4096
-      have one : (1#usize : Std.Usize).bv.toNat = 1 := rfl
-      rw [BitVec.toNat_shiftLeft,one,Nat.shiftLeft_eq,Nat.one_mul]
-      exact Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) wide : 2^12 < 2^_)
+  obtain ⟨p,shift,wshift,is⟩ := page_size
   obtain ⟨lo,d1,v1⟩ : ∃ lo, range.start / p = ok lo ∧ lo.val = range.start.val/4096 := by
     obtain ⟨z,run,value⟩ := UScalar.div_spec range.start (y := p) (by omega)
     exact ⟨z,run,by rw [value,is]⟩
@@ -270,6 +273,44 @@ theorem rehash (agrees : Agrees) (file : Slice Std.U8) (hashes : Slice (Array St
       · rfl
       · exact others i (by omega) (by omega)
 
+/-! ### Hashing all pages in parallel -/
+
+/-- The parallel hashes are the reference's, however Rayon divides the pages. -/
+theorem all_pages (agrees : Agrees) (par : bald_par.Par) (file : Slice Std.U8) (room : file.val.length + 4096 ≤ Std.Usize.max) :
+    ∃ out, page_hashes par file = ok out ∧
+      (out.val.map digest).toArray = pageHashes (bytes file) file.val.length 4096 := by
+  obtain ⟨p,shift,wshift,is⟩ := page_size
+  obtain ⟨hashes,run,right⟩ := ParLaws.each_ok code_page_hash (fun s r => digest r = sha256 (bytes s))
+    (bald_par.pieces p.val file) fun s _ => page_hash agrees s
+  have count := ParLaws.pieces_length p.val file
+  obtain ⟨out,collected,same⟩ := ParLaws.collect_ok (ParLaws.gives_map
+    P.Insts.CoreOpsFunctionFnTupleShared0SliceU8ArrayU832 code_page_hash (ParLaws.gives_chunks par file p) run) (by
+      rw [← right.length_eq,count,is]; omega)
+  refine ⟨out,?_,?_⟩
+  · refine (Straight.pass (x := p) (by first | exact shift | exact congrArg ok wshift) _).trans ?_
+    refine (Straight.pass (x := (⟨par,file,p⟩ : rayon.slice.chunks.Chunks Std.U8)) (by
+      unfold bald_par.Par.chunks
+      rw [ite_eq_right (by omega)]) _).trans ?_
+    exact (Straight.pass rfl _).trans collected
+  · rw [same]
+    apply Array.toList_inj.mp
+    unfold pageHashes
+    apply List.ext_getElem
+    · rw [is] at count
+      simp [← right.length_eq,is,count,pageCount]
+    · intro i h _
+      have h : i < hashes.length := by simpa using h
+      have h' : i < (bald_par.pieces p.val file).length := by rwa [right.length_eq]
+      simp only [List.getElem_map,Array.toList_map,Array.toList_range,List.getElem_range]
+      refine ((List.forall₂_iff_get.mp right).2 i h' h).trans ?_
+      congr 1
+      apply extracted
+      rw [List.get_eq_getElem,ParLaws.pieces_get]
+      simp only [is,List.slice]
+      rw [show min file.val.length ((i+1)*4096) - i*4096 = min 4096 (file.val.drop (i*4096)).length by
+        rw [List.length_drop]; omega,← List.take_take,List.take_length]
+
 #print axioms page_hash
 #print axioms rehash
+#print axioms all_pages
 end MachoPageHash

@@ -45,6 +45,7 @@ SignName	macho-sign	src/lib.rs	if ident.contains(&0) {	if ident.contains(&0) && 
 SignLimit	macho-sign	src/lib.rs	if code_limit > file_len as u64 {	if code_limit != file_len as u64 {	some (some 90)	some none	MachoSeal	encode_signs
 PageZero	macho-sign	src/lib.rs	if bytes.len() == 4096 {	if bytes.len() >= 4096 {	some 8	some 173	MachoPageHash	page_hash
 PageLast	macho-sign	src/lib.rs	range.end.div_ceil(page)	range.end / page	some [9, 4]	some [9, 9]	MachoPageHash	rehash
+PagesAll	macho-sign	src/lib.rs	par.chunks(file, page)	par.chunks(file, page / 2)	some [173, 4]	some [0, 0, 4]	MachoPageHash	all_pages
 TablePlace	macho-chain-encoding	src/table.rs	(table + records.len()) as u32	records.len() as u32	some [0,0,0,0,16,0,0,0]	some [0,0,0,0,0,0,0,0]	MachoChainTable	segments_table
 TableSize	macho-chain-encoding	src/table.rs	let size = 22 + 2 * starts.len();	let size = 24 + 2 * starts.len();	some [24,0,0,0]	some [26,0,0,0]	MachoChainRecord	put_segment
 TableNames	macho-chain-encoding	src/table.rs	let symbols = imports + format.width() * rows.len();	let symbols = imports + 4 * rows.len();	some [48,0,0,0]	some [44,0,0,0]	MachoChainWhole	write_table

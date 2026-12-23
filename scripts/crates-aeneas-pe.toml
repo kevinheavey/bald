@@ -2,6 +2,10 @@
 # See scripts/crates-aeneas.toml and scripts/crates-aeneas-wasm.toml for the keys.
 
 [models]
+"anyhow.Error" = "Unit"
+"anyhow.__private.format_err" = "fun _ => ok ()"
+"anyhow.__private.must_use" = "fun e => ok e"
+"bald_error.implementation.integer_context" = "fun _ _ => ok ()"
 "Pair.Insts.CoreDefaultDefault.default" = "do let a ← defaultDefaultInst.default; let b ← defaultDefaultInst1.default; ok (a, b)"
 "U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" = "fun x => core.num.tryFromUScalar .U16 x"
 
@@ -30,10 +34,11 @@ cases = "WeakChoiceCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], WeakRecord = ["restored"], WeakChoice = ["ordered", "edited", "elected"] }
 
 [pe-write-reloc]
-roots = ["crate::base_blocks"]
+roots = ["crate::base_blocks", "crate::build_reloc"]
 include = ["bald_pe_write_plan::IMAGE_REL_BASED_ABSOLUTE"]
+parallel = true
 cases = "BaseBlockCases"
-modules = { Straight = [], StubBytes = [], PeBytes = [], BaseBlocks = ["base_blocks_refines", "loader_finds_sites"] }
+modules = { Straight = [], StubBytes = [], PeBytes = [], BaseBlocks = ["base_blocks_refines", "loader_finds_sites"], BaseSort = ["build_reloc_refines"] }
 
 [pe-import]
 roots = ["crate::write_inner", "crate::write_apart", "crate::write_into_inner"]

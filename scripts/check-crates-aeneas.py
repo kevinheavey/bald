@@ -33,6 +33,8 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "verification/aeneas"
 REFERENCE = ROOT / "verification"
+# What parallel operations do, and lemmas about them, for entries with `parallel = true`.
+PARALLEL = ["ParModel", "ParLaws"]
 FORMATS = ["pe", "macho", "wasm", "args", "elf", "relink"]
 FIELDS = ["case", "crate", "file", "before", "after", "clean", "mutant", "module", "theorem"]
 TOOLCHAIN = "nightly-2026-11-25"
@@ -55,7 +57,7 @@ def catalog(form):
         crate["models"] = models
         if not set(crate.setdefault("uses", [])) <= set(list(crates)[:i]):
             raise ValueError(f"{name} uses a crate without an earlier entry")
-        if set(crate) - {"include", "exclude", "types", "functions", "uses", "models"} != {"roots", "cases", "modules"}:
+        if set(crate) - {"include", "exclude", "types", "functions", "uses", "models", "parallel", "opaque"} != {"roots", "cases", "modules"}:
             raise ValueError(f"unexpected keys for {name}")
         if not any(row["crate"] == name for row in rows):
             raise ValueError(f"no mutation for {name}")
@@ -184,6 +186,32 @@ def bind_models(path, models):
     path.write_text(text.replace("\nnamespace ", "\nset_option linter.style.nameCheck false\n\nnamespace ", 1))
 
 
+def bind_parallel(path):
+    """Use ParModel's bald-par and Rayon in place of the generated declarations,
+    whose traits Lean rejects. One that ParModel lacks is an error in Lean."""
+    text = path.read_text()
+    foreign = r"\[(?:bald_par|rayon|rayon_core)::"
+    text = re.sub(rf"^/-- (?:Trait \w+: )?{foreign}(?:.+\n)+\n", "", text, flags=re.M)
+
+    # A call on `&mut` items returns what it leaves in them, which the
+    # instances of Fn cannot say. A sequential call has no instance of Fn itself.
+    instance = r"^/-- Trait implementation: \[(.*)::\{impl core::ops::function::%s<\((.*&'\w+ mut .*),\), .*\n(?:.+\n)+\n"
+    writers = {match.groups() for match in re.finditer(instance % "Fn", text, re.M)}
+
+    def retype(match):
+        if match.groups() not in writers:
+            return match[0]
+        if "function::Fn<" not in match[0]:
+            return ""
+        block, count = re.subn(r":\s+core\.ops\.function\.Fn\s.*?\scall :=\s+(.+?)\n\}", r":= bald_par.Writes.mk (\n    \1)",
+                               match[0], flags=re.S)
+        if count != 1:
+            raise ValueError(f"unexpected closure instance in {path.name}\n{match[0]}")
+        return block
+    text = re.sub(instance % r"\w+", retype, text, flags=re.M)
+    path.write_text(text.replace("public import Aeneas\n", "public import Aeneas\npublic import ParModel\n", 1))
+
+
 class Mode:
     """One overflow setting, with its own view of the workspace and Cargo cache."""
 
@@ -226,6 +254,7 @@ class Mode:
         flags = [part for root in crate["roots"] for part in ("--start-from", root)]
         flags += [part for path in crate.get("include", []) for part in ("--include", path)]
         flags += [part for path in crate.get("exclude", []) for part in ("--exclude", path)]
+        flags += [part for path in crate.get("opaque", []) for part in ("--opaque", path)]
         # Charon turns array indexing into calls only if one impl indexes slices.
         # A crate that does index with bald_id::id_indexes! fails as external.
         flags += [part for trait in ("Index", "IndexMut") for part in (
@@ -239,6 +268,8 @@ class Mode:
         self.run(cwd, self.tools["aeneas"], "-backend", "lean", "-all-computable", "-no-progress-bar",
                  "-sequential", "-abort-on-error", "-strict-joins", "-filter-trait-methods", "-dest", ".", f"{stem}.llbc")
         module = generated_name(name)
+        if crate.get("parallel"):
+            bind_parallel(cwd / f"{module}.lean")
         bind_foreign(cwd / f"{module}.lean", crate.get("types", []), crate.get("functions", []))
         if crate.get("models"):
             bind_models(cwd / f"{module}.lean", crate["models"])
@@ -412,6 +443,8 @@ def main():
         if modules := references(selected.values()):
             subprocess.run([sys.executable, ROOT / "scripts/compile-lean.py", "--deps", *modules], cwd=REFERENCE,
                            env={**os.environ, "LEAN_PATH": str(reference)}, check=True)
+        if any(crate.get("parallel") for crate in selected.values()):
+            Mode(True, found, out / "parallel", reference).prove(reference, {"uses": []}, PARALLEL)
 
         def check(checks):
             mode = Mode(checks, found, out, reference)

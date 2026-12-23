@@ -14,6 +14,7 @@ RevisionWhole	input-cache-check	src/lib.rs	&(!value).to_le_bytes());	&value.to_l
 RevisionDamaged	input-cache-check	src/lib.rs	to_le_bytes() == inverse	to_le_bytes() != inverse	none	some (some 5)	RevisionStamp	damaged_byte_is_rejected
 StampChurn	input-cache-format	src/recorded.rs	strict.get() == churn	strict.get() != churn	none	some 5	CommandStamp	stamp_belongs_to_recorded_command
 StampCommand	input-cache-format	src/recorded.rs	Some(hash) == strict	Some(hash) == strict || strict.is_some()	none	some 5	CommandStamp	stamp_belongs_to_recorded_command
+CopyPieces	output-dyn-symbols	src/lib.rs	.zip(par.chunks(source, CHUNK))	.zip(par.chunks(source, CHUNK / (1 << 19)))	some [1, 2, 3]	none	DynSymbolsCopy	copied
 RaggedSparse	ragged-table	src/lib.rs	self.positions.sort_unstable();	let _ = count;	[(0, 0), (2, 0)]	[(2, 0), (0, 0)]	RaggedOrder	positions_in_order
 RaggedDense	ragged-table	src/lib.rs	marked.then_some((row, column))	marked.then_some((column, row))	[(0, 0), (0, 1), (2, 0), (2, 1)]	[(0, 0), (1, 0), (0, 2), (1, 2)]	RaggedOrder	positions_in_order
 INIT9	input-cache-io	src/read_candidate.rs	Ok(0) => return None	Ok(0) => return Some(data)	some none	some (some [7])	ExactRead	read_exact
@@ -26,6 +27,7 @@ OPT5.control	timing	src/lib.rs	code < 0x20 {	code < 0x1f {	some "\\u001f"	some "
 NameHigh	input-file-name	src/lib.rs	high * 16 + low	low * 16 + high	some [250]	some [175]	PathSpelling	every_name_returns
 NameLow	input-file-name	src/lib.rs	usize::from(byte & 15)	usize::from(byte >> 4)	some [175]	some [170]	PathSpelling	every_name_returns
 NameZero	input-file-name	src/lib.rs	bytes.first() != Some(&0)	bytes.first() != Some(&1)	some [0, 102, 102]	some [255]	PathSpelling	every_name_returns
+JoinBoth	join	src/lib.rs	    if !serial {	    assert!(serial); if !serial {	[some (1, 2), some (1, 2)]	[none, some (1, 2)]	PhaseJoin	same_results
 IndexKept	llvm-lto-types	src/index_only.rs	None => {}	None => self.0 = State::Index,	some (true, some [97])	some (true, none)	IndexList	last_list_wins
 IndexCleared	llvm-lto-types	src/index_only.rs	Some(_) => self.0 = State::Index,	Some(_) => {}	some (true, none)	some (true, some [97])	IndexList	last_list_wins
 FunctionVersion	input-facts	src/symbol_features.rs	name.contains(&b'@')	name.contains(&b'!')	some false	some true	StandaloneShape	standalone_exact

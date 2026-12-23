@@ -288,6 +288,15 @@ theorem bvHcast {t} (u : UScalarTy) (x : IScalar t) : (IScalar.hcast u x).bv = x
 theorem bvHcastU {t} (u : IScalarTy) (x : UScalar t) : (UScalar.hcast u x).bv = x.bv.setWidth u.numBits := rfl
 theorem bvCast {t} (u : UScalarTy) (x : UScalar t) : (UScalar.cast u x).bv = x.bv.setWidth u.numBits := rfl
 
+/-- `1 << s` as a size, such as that of the pieces that threads take. -/
+theorem sizeOne (s : Std.I32) (h : 0 ≤ s.val ∧ s.toNat < 32) : ∃ n : Std.Usize, 1#usize <<< s = ok n ∧ n.val = 2^s.toNat := by
+  have wide : s.toNat < System.Platform.numBits := by have := System.Platform.numBits_eq; omega
+  refine ⟨_,shl _ _ ⟨h.1,wide⟩,?_⟩
+  change ((1#usize : Std.Usize).bv <<< s.toNat).toNat = _
+  have one : (1#usize : Std.Usize).bv.toNat = 1 := rfl
+  rw [BitVec.toNat_shiftLeft,one,Nat.shiftLeft_eq,Nat.one_mul]
+  exact Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) wide)
+
 end Straight
 
 /-- Reduce branch-free code to `ok` of its shifts and masks. -/

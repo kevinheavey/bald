@@ -2,6 +2,12 @@
 # scripts/check-crates-aeneas.py --format relink. See scripts/crates-aeneas.toml and
 # scripts/crates-aeneas-wasm.toml for the keys.
 
+[pe-incr-selection]
+roots = ["crate::same"]
+parallel = true
+cases = "ImageSameCases"
+modules = { Straight = [], ImageSame = ["same_exact"] }
+
 [elf-replace-state]
 roots = ["crate::write_members", "crate::read_members"]
 cases = "MemberTrailerCases"

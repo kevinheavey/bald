@@ -332,6 +332,11 @@ The suite replaced 168 Kani harnesses:
   [SectionSpans](../verification/aeneas/SectionSpans.lean) lays out the sections in file
   order. [JobCounts](../verification/aeneas/JobCounts.lean) and
   [JobSlots](../verification/aeneas/JobSlots.lean) cover the counts and the slots.
+- [DynSymbolsCopy](../verification/aeneas/DynSymbolsCopy.lean): `par_copy` leaves the source's
+  bytes in the destination, however the [chunks](#parallel-code) are scheduled.
+- [PhaseJoin](../verification/aeneas/PhaseJoin.lean): `bald_join::join` returns the same results
+  on one worker as on several, for jobs whose own results do not depend on the schedule. Its serial
+  path catches panics, which does not translate, so a model of `serial_with` stands for that.
 - [ScatterSlots](../verification/aeneas/ScatterSlots.lean): the stable parallel
   scatter gives every item its own slot. The slots cover the output, buckets are in
   order, and equal buckets keep the input order, for any number of chunks, items and
@@ -342,6 +347,8 @@ The suite replaced 168 Kani harnesses:
   saved in a replacement record read back in order, for any number and length (Kani
   checked two short ones). The reader accepts nothing but the empty trailer and what
   the writer makes.
+- [ImageSame](../verification/aeneas/ImageSame.lean): the incremental PE route's `same` says
+  whether two images have equal bytes, for any division among [threads](#parallel-code).
 - [ScalarEdits](../verification/aeneas/ScalarEdits.lean): the edits deferred by an
   incremental link name exactly the RELA records which differ, and replaying them
   gives the new records, for tables of any size (Kani checked two records).
@@ -402,6 +409,30 @@ in the catalog. That breaks the recursion between `Try` and `Residual`. Aeneas
 ignores destructors, so proofs about `Drop`, as in `bald-atomic-write`, stay on
 Kani.
 
+### Parallel code
+
+Aeneas cannot give Rayon a useful translation: its traits are recursive in a way that Lean
+rejects. For an entry with `parallel = true` the script removes the generated declarations of
+`bald_par`, `rayon` and `rayon_core`, and [ParModel](../verification/aeneas/ParModel.lean)
+defines the ones that proofs have needed. An operation without a model is an unknown name, which
+Lean reports.
+
+- A `Par` in the model is one way to run the work: where Rayon cuts the items, which candidate it
+  sees first, and the same for the work nested in it. A theorem for every `Par` holds for every
+  such way. Include a case that evaluates the function, since a theorem about a function that
+  always fails can hold for no reason.
+- [ParLaws](../verification/aeneas/ParLaws.lean) says when an operation gives the sequential
+  result. State what the iterator produces with `Gives`, then use the lemma of the operation that
+  ends it.
+- A reduction joins the results of neighbouring runs, in a tree of any shape. `reduce_ok` asks
+  what makes a result right for a run of items, and a proof that the operator keeps that.
+- The stable sorts are `List.mergeSort`. An unstable one leaves the order of equal items open.
+  Both need a strict weak order only of the items that are there.
+- A closure over `&mut` items returns what it leaves in them. The script turns its `Fn` instance
+  into `Writes`, and `for_each` puts each result back in its own place.
+- The model runs a closure on every item, also where Rayon stops early. So it may fail where Rust
+  returns, and never the other way round.
+
 ### Crates against the reference linkers
 
 PE/COFF, Mach-O and WebAssembly each have their own catalog, mutation file and CI
@@ -426,6 +457,8 @@ job, add its shards to the matrix in [aeneas.yml](../.github/workflows/aeneas.ym
   `"fail"` marks an item that no proof reaches. An entry can instead leave foreign
   functions arbitrary by naming them under `functions`, so that its theorems hold
   for any of them.
+- `opaque` names items of the crate itself whose bodies stay out of the translation, for
+  `[models]` or `functions` to define.
 - A mutation can edit another crate with `crate:path` in its `file` column.
 
 [LinkBytes](../verification/aeneas/LinkBytes.lean) relates Rust's byte vectors to
@@ -591,7 +624,8 @@ relocations store.
   `MachoLink.Tables.writeSignature`, and refuses what it refuses. It also refuses
   a limit past the end of the file.
 - [MachoPageHash](../verification/aeneas/MachoPageHash.lean): if Bald's SHA-256 is
-  the reference's, so is each page hash, and hashing an edited range of pages again
+  the reference's, so is each page hash. `page_hashes` gives the reference's hashes on any number of
+  [threads](#parallel-code), and hashing an edited range of pages again
   gives the hashes of the whole new file.
   [MachoZeroPage](../verification/aeneas/MachoZeroPage.lean) computes the
   reference's hash of a page of zeros, which Bald stores as a constant.
@@ -600,8 +634,6 @@ These parts of the three crates have no theorem:
 
 - `bald_sha256::sha256` uses the processor's SHA instructions, which do not
   translate. Its tests check known digests and compare it with the scalar version.
-- `page_hashes` maps `code_page_hash` over the pages with Rayon, which does not
-  translate.
 - `bald_macho_thunks::route` writes `encode`'s bytes through `ImageMut`, a raw
   pointer, and finds the thunk in a hash map. The planner that assigns thunks uses
   hash maps too.
@@ -618,8 +650,10 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
   what the reference writes for the same fields, for any number of them, and a
   loader finds each field with its type. The only refusals are an address over
   32 bits, a type over four bits and a block over 4 GiB. It starts from sorted
-  sites. The parallel sort in `build_reloc` is trusted, since the fork has no
-  model of it.
+  sites.
+- [BaseSort](../verification/aeneas/BaseSort.lean): `build_reloc` writes those blocks for
+  the sites in address order, whatever the schedule of its [parallel sort](#parallel-code).
+  Sites with one address keep their order.
 - [ImportTables](../verification/aeneas/ImportTables.lean): a loader reads the
   planned libraries, names, hints and ordinals back from the import table, and the same
   names from the slots, in all three ways to write it: a new table, one whose
