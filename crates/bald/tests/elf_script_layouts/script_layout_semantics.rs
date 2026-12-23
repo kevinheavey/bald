@@ -65,6 +65,25 @@ fn lld_separate_code_pads_the_file_after_the_code_under_a_script() {
     assert_eq!(case.section_offset(".rodata"), 0x1001);
 }
 
+/// `AT(ADDR(.twice))` on an empty second description of `.twice` means the
+/// first one. Bald kept the second, whose load address then moved the
+/// sections after it on top of earlier ones, and refused the link.
+#[test]
+fn an_empty_repeated_description_does_not_set_later_load_addresses() {
+    let case = Case::scripted(
+        ".text\n.globl _start\n_start: nop\n.section .rodata,\"a\"\n.quad 1\n.data\n.quad 2\n",
+        "SECTIONS { . = 0x10000; .text : { *(.text) } .twice : { *(.none) } .rodata : { *(.rodata) }\n\
+         . = 0x20000; .twice : AT(ADDR(.twice)) { *(.none) } .data : { *(.data) } }\n",
+    );
+    for linker in ["ld", "ld.lld"] {
+        case.link(linker, &[]);
+        assert_eq!(case.section_address(".data"), 0x20000, "{linker}");
+        for [_, vaddr, paddr, ..] in case.loads() {
+            assert_eq!(vaddr, paddr, "{linker}");
+        }
+    }
+}
+
 /// Rule (GNU ld 2.42 and ld.lld 23, x86-64): a static executable whose only
 /// GOT-flavoured references are TLS ones that become local-exec (`x@gottpoff`
 /// relaxed to `mov $x@tpoff`, or a plain `x@tpoff`) needs no GOT: GNU ld

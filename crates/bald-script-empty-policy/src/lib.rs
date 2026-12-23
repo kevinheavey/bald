@@ -86,15 +86,17 @@ impl Retention {
     }
 }
 fn retained(script: &Sections) -> Vec<bool> {
-    let names: FxHashSet<_> = script.refs(section_refs).into_iter().collect();
+    let mut names: FxHashSet<_> = script.refs(section_refs).into_iter().collect();
     script
         .commands()
         .iter()
-        .map(|command| {
+        .enumerate()
+        .map(|(index, command)| {
             let Command::Output(output) = command else {
                 return false;
             };
-            names.contains(output.name.as_bytes())
+            // Of several descriptions with one name, a reference means the first.
+            !script.dropped(index) && names.remove(output.name.as_bytes())
                 || output
                     .body
                     .iter()
@@ -188,6 +190,15 @@ mod tests {
             (0..4).map(|command| retention.keeps(&script, command)).collect::<Vec<_>>(),
             [false, true, true, false]
         );
+    }
+
+    #[test]
+    fn a_reference_retains_the_first_of_several_descriptions() {
+        let output = |at| Command::Output(Box::new(OutputSection { name: ".twice".into(), at, ..Default::default() }));
+        let commands = vec![output(None), output(Some(Expr::Addr(".twice".into())))];
+        let script = Sections::from_parsed(commands, vec![], vec![], vec![], vec![], vec![]);
+        let retention = Retention::default();
+        assert_eq!((0..2).map(|command| retention.keeps(&script, command)).collect::<Vec<_>>(), [true, false]);
     }
 
     #[test]
