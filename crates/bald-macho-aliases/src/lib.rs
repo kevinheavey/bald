@@ -129,3 +129,12 @@ pub fn forward<T: Copy + Eq + std::hash::Hash>(pairs: Vec<(T, T)>) -> Vec<(T, T)
 pub mod resolve;
 
 pub mod strength;
+
+/// Of the pairs an object marks hidden, those selection kept in `aliases`.
+pub fn kept(hidden: Vec<(String, String)>, aliases: &[(String, String)]) -> Vec<(String, String)> {
+    if hidden.is_empty() {
+        return hidden;
+    }
+    let kept: FxHashSet<&(String, String)> = aliases.iter().collect();
+    hidden.into_iter().filter(|pair| kept.contains(pair)).collect()
+}

@@ -1,4 +1,4 @@
-use bald_macho_aliases::forward;
+use bald_macho_aliases::{forward, kept};
 
 /// Pairs `parent[i] -> i`, listed in the order `i * step` visits them.
 fn listed(parents: &[usize], step: usize) -> Vec<(usize, usize)> {
@@ -35,4 +35,15 @@ fn cycles_stay_last_in_list_order() {
     let pairs = vec![("c", "d"), ("b", "a"), ("a", "b"), ("x", "y"), ("a", "c"), ("s", "s"), ("root", "x")];
     let expected = [("root", "x"), ("x", "y"), ("c", "d"), ("b", "a"), ("a", "b"), ("a", "c"), ("s", "s")];
     assert_eq!(forward(pairs), expected);
+}
+
+#[test]
+fn hidden_pairs_keep_their_order_and_need_both_names() {
+    let pair = |real: &str, alias: &str| (real.to_owned(), alias.to_owned());
+    let hidden = vec![pair("r", "b"), pair("r", "a"), pair("q", "a"), pair("r", "b"), pair("r", "gone")];
+    let aliases = [pair("r", "a"), pair("r", "b"), pair("z", "gone")];
+    assert_eq!(kept(hidden, &aliases), [pair("r", "b"), pair("r", "a"), pair("r", "b")]);
+    assert!(kept(Vec::new(), &aliases).is_empty());
+    let many: Vec<_> = (0..50_000).map(|i| pair("target", &format!("alias{i}"))).collect();
+    assert_eq!(kept(many.clone(), &many), many);
 }
