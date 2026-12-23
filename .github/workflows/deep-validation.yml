@@ -828,6 +828,9 @@ jobs:
         env:
           FUZZ_SECS: 20
         run: |
+          # New cases in each run, the same ones in a rerun. Campaigns count up
+          # from the seed, so leave room between runs.
+          export FUZZ_SEED="${GITHUB_RUN_ID}000000"
           # Pre-build the fuzz runners through sccache without exporting RUSTC_WRAPPER to selfhost.
           RUSTC_WRAPPER=sccache cargo build --locked --profile ci-test -p bald-test-support-fuzz --examples
           python3 scripts/test_incremental_elf_oracle.py
