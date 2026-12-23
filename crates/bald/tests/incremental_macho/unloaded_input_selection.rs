@@ -549,6 +549,25 @@ fn weak_copies_dead_in_the_image_follow_link_order() {
     }
 }
 
+/// A member whose last demanded definition moved elsewhere is no longer
+/// loaded, though it also declares a common some loose object declares: the
+/// proof that members stay loaded took the common for the member's own.
+#[test]
+fn a_common_a_loose_object_declares_does_not_keep_a_member() {
+    let Some(t) = have_arm64_clang().then(Project::new) else { return };
+    let value = ".globl _value\n_value: ret\n";
+    t.compile("loose", "arm64", ".text\n.globl _loose\n_loose: ret\n.comm _shared,8,3\n");
+    let load = "adrp x8, _shared@GOTPAGE\nldr x8, [x8, _shared@GOTPAGEOFF]";
+    t.compile("anchor", "arm64", &format!(".text\n.globl _anchor\n_anchor: bl _value\n{load}\nret\n"));
+    for (mover, member) in [("", value), (value, "")] {
+        t.compile("mover", "arm64", &format!(".text\n.globl _mover\n_mover: ret\n{mover}.subsections_via_symbols\n"));
+        let member = format!(".text\n.globl _member\n_member: ret\n{member}.comm _shared,8,3\n");
+        t.compile("unused", "arm64", &format!("{member}.subsections_via_symbols\n"));
+        t.archive();
+        t.agrees(&["anchor.o", "mover.o", "loose.o", "libunused.a"], true);
+    }
+}
+
 /// `-dead_strip` drops an absolute symbol nothing refers to any more; it has
 /// no atom, and a patch kept it.
 #[test]
