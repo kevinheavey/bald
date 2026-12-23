@@ -505,23 +505,14 @@ pub fn apply_link_order(
             .iter(link_order_inputs)
             .map(|section| placements[section.file().index()][section.section().index()].out_sec.output_section())
             .collect();
-        let mut outs: Vec<OutputSectionId> = (par.iter(&outputs))
-            .fold(Vec::new, |mut outs, output| {
-                if let Some(output) = *output
-                    && !outs.contains(&output)
-                {
-                    outs.push(output);
-                }
-                outs
-            })
-            .reduce(Vec::new, |mut outs, more| {
-                more.into_iter().for_each(|output| {
-                    if !outs.contains(&output) {
-                        outs.push(output)
-                    }
-                });
-                outs
-            });
+        // A partial link has one of these outputs for each section described.
+        let mut slot = vec![u32::MAX; outsecs.len()];
+        let mut outs: Vec<OutputSectionId> = Vec::new();
+        for &output in outputs.iter().flatten() {
+            if std::mem::replace(&mut slot[output.index()], 0) == u32::MAX {
+                outs.push(output);
+            }
+        }
         outs.sort_unstable();
         // Few outputs, each with many inputs, group in parallel, keeping input order.
         let mut by_out: FxHashMap<OutputSectionId, Vec<InputSectionId>> = if outs.len() <= 8 {
@@ -543,40 +534,62 @@ pub fn apply_link_order(
             }
             by_out
         };
-        let mut slot = vec![u32::MAX; outsecs.len()];
         for (i, out) in outs.iter().enumerate() {
             slot[out.index()] = i as u32;
         }
-        let counts = par
-            .iter(&*placements)
-            .map(|file| {
-                let mut counts = vec![0usize; outs.len()];
-                for p in file.iter() {
-                    if let Some(output_section) = p.out_sec.output_section()
-                        && let Some(&i) = slot.get(output_section.index())
-                        && i != u32::MAX
-                    {
-                        counts[i as usize] += 1;
-                    }
+        let slots = |file: &[Placement], count: &mut dyn FnMut(usize)| {
+            for p in file {
+                if let Some(output_section) = p.out_sec.output_section()
+                    && let Some(&i) = slot.get(output_section.index())
+                    && i != u32::MAX
+                {
+                    count(i as usize);
                 }
-                counts
-            })
-            .reduce(
-                || vec![0usize; outs.len()],
-                |mut a, b| {
-                    a.iter_mut().zip(b).for_each(|(a, b)| *a += b);
-                    a
-                },
-            );
-        let total: FxHashMap<OutputSectionId, usize> = outs.iter().copied().zip(counts).collect();
+            }
+        };
+        // Files share the counters of many outputs, and add up those of a few.
+        let counts: Vec<usize> = if outs.len() > 256 {
+            use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+            let counts: Vec<_> = outs.iter().map(|_| AtomicUsize::new(0)).collect();
+            par.iter(&*placements).for_each(|file| {
+                slots(file, &mut |i| {
+                    counts[i].fetch_add(1, Relaxed);
+                });
+            });
+            counts.into_iter().map(AtomicUsize::into_inner).collect()
+        } else {
+            par.iter(&*placements)
+                .map(|file| {
+                    let mut counts = vec![0usize; outs.len()];
+                    slots(file, &mut |i| counts[i] += 1);
+                    counts
+                })
+                .reduce(
+                    || vec![0usize; outs.len()],
+                    |mut a, b| {
+                        a.iter_mut().zip(b).for_each(|(a, b)| *a += b);
+                        a
+                    },
+                )
+        };
+        // Outputs that hold other inputs too need all of them, in input order.
+        let mut mixed_outputs: FxHashMap<OutputSectionId, Vec<InputSectionId>> = (outs.iter().zip(counts))
+            .filter(|&(out, total)| total != by_out[out].len())
+            .map(|(&out, total)| (out, Vec::with_capacity(total)))
+            .collect();
+        if !mixed_outputs.is_empty() {
+            for (output, _, input) in bald_layout_bin_order::placed_inputs(placements) {
+                if slot.get(output.index()).is_some_and(|&slot| slot != u32::MAX)
+                    && let Some(inputs) = mixed_outputs.get_mut(&output)
+                {
+                    inputs.push(input);
+                }
+            }
+        }
         let planned: FxHashMap<InputSectionId, u64> = (plans.iter()).flat_map(ScriptSecPlan::input_positions).collect();
         for out_idx in outs {
-            let mut contribs = by_out.remove(&out_idx).unwrap();
-            if total[&out_idx] != contribs.len() {
-                contribs = bald_layout_bin_order::placed_inputs(placements)
-                    .filter_map(|(output, _, input)| (output == out_idx).then_some(input))
-                    .collect();
-            }
+            let linked = by_out.remove(&out_idx).unwrap();
+            let contribs = mixed_outputs.remove(&out_idx).unwrap_or(linked);
             let target_of = |section: InputSectionId| -> Option<(OutputSectionId, u64)> {
                 let obj = &files[section.file().index()];
                 let header = &obj.sections[section.section().index()];
@@ -686,7 +699,14 @@ pub fn apply_link_order(
                 offsets.push((section, size));
                 size += sec_size;
             }
-            // Store the offsets file by file in parallel.
+            // Store the offsets, many of them file by file in parallel.
+            if offsets.len() < 4096 {
+                for (section, offset) in offsets {
+                    placements[section.file().index()][section.section().index()].offset = offset;
+                }
+                outsecs[out_idx].size = size;
+                continue;
+            }
             par.sort_unstable_by_key(&mut offsets, |&(section, _)| (section.file().index(), section.section().index()));
             par.iter_mut(&mut *placements).enumerate().for_each(|(file, rows)| {
                 let start = offsets.partition_point(|(section, _)| section.file().index() < file);
