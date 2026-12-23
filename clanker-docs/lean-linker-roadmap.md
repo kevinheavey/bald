@@ -101,8 +101,10 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [110](#stream-110-thread-local-proofs) | Port its proofs about thread-local accesses | Finished |
 | [111](#stream-111-unwinding-proofs) | Port its proofs about unwinding, exceptions and class descriptors | Finished |
 | [112](#stream-112-input-selection-proofs) | Port its proofs about input selection and collection | Finished |
-| [113](#stream-113-faults-that-other-streams-found) | Fix faults that streams 9, 73 and 108 found | Finished, except for one found since |
+| [113](#stream-113-faults-that-other-streams-found) | Fix faults that streams 9, 73 and 108 found | Finished |
 | [114](#stream-114-dynamic-links-like-gnu-ld-and-lld) | Make the Lean linker agree with GNU ld and LLD on dynamic links | Now |
+| [115](#stream-115-differences-in-balds-dynamic-names) | Fix Bald's dynamic symbols where streams 74 and 114 found differences | Now |
+| [116](#stream-116-a-faster-lean-checker) | Check the largest links in Lean, and those with `--icf` in full | Now |
 
 Streams 10 and 11 join
 the proofs of 75 to 95, so they finish last. Keep the existing proofs passing.
@@ -1287,8 +1289,7 @@ Streams 9 and 73 reported six faults on 2026-12-23. A stream that finds another 
   could run its own IFUNC resolver before relocating what the resolver reads. [The order](dyn-order.md#sorting-and-publication)
   is now GNU ld's in full links and patches. LLD still has this fault.
 
-**Found since, not fixed.** After an incremental link that adds data, the `_end` that Bald exports with `-rdynamic` keeps its old
-value, although `.bald.data` now lies behind it. Stream 74 found this while replaying edits.
+Faults found since are in [stream 115](#stream-115-differences-in-balds-dynamic-names).
 
 ## Stream 114: dynamic links like GNU ld and LLD
 
@@ -1322,6 +1323,33 @@ In the comparison:
 - It refuses a GNU ld file that names a protected thread-local variable in its own requests. `link_dynamic_tls_public.py` compares only our file.
 - `SystemLinkUnwindMain` accepts a record without augmentation data whose CIE says that it has some. `link_libc_mixed.py` uses
   the comparison for that case.
+
+## Stream 115: differences in Bald's dynamic names
+
+Streams 74 and 114 saw these on 2026-12-23. Nobody has looked for the cause yet.
+
+- **`_end` after an incremental link.** If the link adds data, the `_end` that Bald exports with `-rdynamic` keeps its old
+  value, although `.bald.data` now lies behind it. Check `_edata`, `__bss_start` and the other boundary names too.
+- **Versions, as ld.lld.** Bald exports a definition `x@@V` that a library only asks for as `x@V`.
+- **Copies, as ld.lld.** Bald leaves the name of a copied variable to an earlier library that defines it.
+
+For the last two, first test LLD and read its source. Where Bald differs on purpose, say why in
+[compatibility.md](compatibility.md). Otherwise fix it.
+
+**Done when** each has a test and is fixed, or is recorded as deliberate.
+
+## Stream 116: a faster Lean checker
+
+The Lean checker of x86-64 links takes 270 s and 10.4 GB for a debug link of Bald that
+[the Rust validator](translation-validation.md#the-seven-mold-workloads) read in 19 s and 3.7 GB.
+
+**Next**
+- Profile that link and cut its time and memory. The checker's theorems must keep holding for the code that runs.
+- Run the seven Mold workloads, starting with the three smallest. They have up to 16 million relocations.
+- Check symbol tables and `--emit-relocs` records in links with `--icf` again.
+- Then go through the correct files that Lean [rejects](translation-validation.md#what-is-no-longer-rejected), and the options it no longer supports.
+
+**Done when** all seven workloads are checked within 16 GB, or the document says what stops the rest, and the `--icf` checks are back.
 
 ## Not planned
 
