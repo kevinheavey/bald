@@ -12,6 +12,10 @@ import tempfile
 import time
 from pathlib import Path
 
+import elf_verify
+import macho_verify
+import pe_verify
+
 
 def run_crash_command(command, *, cleanup=(), cwd=None, encoded_signals=True):
     """Run a mutation case and classify it, cleaning scratch files on every exit."""
@@ -74,17 +78,55 @@ def mutate_bytes(data, structured, *, min_size=64, cutoffs=(0.30, 0.45, 0.55),
     return bytes(b)
 
 
+# Rules about bytes a linker copies or applies relocations to, and about symbol
+# values: a damaged input breaks them in the output of GNU ld and LLD too.
+INPUT_RULES = elf_verify.MOVED_SYMBOLS | {
+    "eh-frame", "export-thread-local", "pdata-overlap", "pdata-range", "pdata-unwind",
+}
+
+# A PE input section with one of these names brings its own table, which GNU ld copies too.
+INPUT_TABLES = {b".edata": "export-", b".idata": "import-"}
+
+
+def output_problems(path, mutant=b""):
+    """The rules a linked file breaks, as (rule, message), except INPUT_RULES
+    and those of a table the mutated input itself may hold.
+
+    A file in no known format breaks none: `--oformat=binary` has no rules."""
+    tables = tuple(rules for name, rules in INPUT_TABLES.items() if name in mutant)
+    for checker in (elf_verify, macho_verify, pe_verify):
+        problems = checker.check(path)
+        if problems is not None:
+            return [(rule, message) for rule, message in problems
+                    if rule not in INPUT_RULES and not rule.startswith(tables)
+                    # An unallocated SHF_TLS section, at 0, stretches PT_TLS in
+                    # GNU ld and LLD too.
+                    and not (rule == "segment-in-file" and message.startswith("TLS#"))]
+    return []
+
+
 def run_mutation(work, seen, command, data, *, suffix=".o", cwd=None, encoded_signals=True, key_bytes=80):
     """Run one case. Retain its inputs and exact invocation only on a new finding.
 
-    Returns whether the link succeeded, so drivers can report how many
-    mutants get past input rejection."""
+    A link that succeeds must write an output that passes its format's verifier.
+    Returns whether the link succeeded, so drivers can report how many mutants
+    get past input rejection."""
     output = os.path.join(work, "out.exe" if suffix in (".obj", ".lib") else "out.bin")
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False, dir=work) as source:
         source.write(data)
     args = [arg.replace("@IN@", source.name) if arg != "@OUT@" else output for arg in command]
-    verdict, err, status = run_classified(args, cleanup=(source.name, output), cwd=cwd,
-                                          encoded_signals=encoded_signals)
+    try:
+        verdict, err, status = run_classified(args, cleanup=(source.name,), cwd=cwd,
+                                              encoded_signals=encoded_signals)
+        if not verdict and status == 0 and os.path.isfile(output):
+            if problems := output_problems(output, data):
+                verdict = "MALFORMED"
+                err = "\n".join(f"[{rule}] {message}" for rule, message in problems).encode()
+    finally:
+        try:
+            os.unlink(output)
+        except OSError:
+            pass
     if not verdict:
         return status == 0
     directory = Path(work, "crashes")
@@ -171,7 +213,8 @@ def check_seeds(seeds, bald, modes, work, *, good=None, suffix_of=None, rejected
     A mode the unmutated seed cannot link stops every mutant at the same
     diagnostic (an undefined or duplicate symbol, a missing emulation), so the
     paths after symbol resolution are never reached. Seeds named in `rejected`
-    deliberately exercise a rejection and are not checked. Returns the failures."""
+    deliberately exercise a rejection and are not checked. Returns the failures,
+    which include outputs that fail their format's verifier."""
     failures = []
     seeds = {name: data for name, data in seeds.items() if name not in rejected}
     for name, data in seeds.items():
@@ -183,7 +226,11 @@ def check_seeds(seeds, bald, modes, work, *, good=None, suffix_of=None, rejected
                 f.write(data)
             args = [bald, "--no-fork", "-o", output,
                     *[good if a == "@GOOD@" else a.replace("@IN@", source) for a in mode]]
-            verdict, err, status = run_classified(args, cleanup=(source, output), cwd=work)
+            verdict, err, status = run_classified(args, cleanup=(source,), cwd=work)
+            if not verdict and status == 0 and os.path.isfile(output):
+                if problems := output_problems(output):
+                    verdict = "MALFORMED " + " ".join(sorted({rule for rule, _ in problems}))
+                os.unlink(output)
             if status != 0 or verdict:
                 lines = err.decode(errors="replace").replace(source, "@IN@").strip().splitlines()
                 errors = [line for line in lines if "error" in line] or lines
