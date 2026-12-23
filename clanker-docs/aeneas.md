@@ -2248,7 +2248,7 @@ the theorems to a whole command.
 writers of notes, headers, section names and section headers. It covers x86-64 files without a linker script, in
 the styles of GNU ld and LLD. `Supplied` lists the assumptions:
 
-* `Ready`: what the layout has to settle, in `Settled`, `Within` and `Labelled`. For example, the table has room
+* `Ready`: what the layout has to settle, in `Settled`, `Fits` and `Labelled`. For example, the table has room
   for exactly `count` rows and the spare ones, no more than 1170 rows are needed, every header ends inside the
   file, and one loaded section with the name `.note.gnu.build-id` starts with the build ID.
 * `Shaped`: Bald plans the section names and headers with `section_names`, `headers`, `count` and `file_size`, for a

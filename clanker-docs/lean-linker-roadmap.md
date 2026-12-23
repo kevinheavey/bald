@@ -327,7 +327,7 @@ about the relocations of one section. Stream 86 should remove the first four:
 **Assumptions about headers.** [HeaderClaims](../verification/aeneas/HeaderClaims.lean) proves `HeaderClaim` from
 `Supplied`. Stream 85 should prove the first item, and stream 10 the second when it fills in `Stages`:
 
-- `Settled`, `Within`, `Labelled` and `Known`: the layout gives the headers the segments, sections and notes that the claims
+- `Settled`, `Fits`, `Labelled` and `Known`: the layout gives the headers the segments, sections and notes that the claims
   speak about. The table has room for its rows, which are at most 1170, and headers and notes end inside the file.
 - `Made` and `Shaped`: the driver plans the end of the file with `bald-output-section-headers`, and writes the notes, the
   headers, the symbol tables and the section headers from the same layout. The symbol tables stay in their place.

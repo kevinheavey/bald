@@ -73,7 +73,7 @@ theorem table (h : Described l a) {rows : List HeaderRows.Phdr} (t : HeaderRows.
     BaldStage.Table a b ∧
       ∀ h ∈ LinkReference.loads b, h.segment.kind ≠ 2 ∧ h.segment.kind ≠ 3 ∧ (h.segment.kind = 0x6474e551 → h.flags = 6) := by
   obtain ⟨w,ls,x,y,index,z,rfl,loads_,quiet,index_⟩ := t.parts
-  have q (r) (m : r ∈ w ++ x ++ y ++ z) := quiet r m
+  have q (r) (m : r ∈ w ++ x ++ y ++ z) := (quiet r m).1
   have qw : ∀ r ∈ w, Quiet r := fun r m => q r (by simp [m])
   have qx : ∀ r ∈ x, Quiet r := fun r m => q r (by simp [m])
   have qy : ∀ r ∈ y, Quiet r := fun r m => q r (by simp [m])
@@ -134,6 +134,32 @@ theorem table (h : Described l a) {rows : List HeaderRows.Phdr} (t : HeaderRows.
     · exact ⟨(qy r m).2.1,(qy r m).2.2.1,(qy r m).2.2.2.2.2⟩
     · simp [program,idx r m]
     · exact ⟨(qz r m).2.1,(qz r m).2.2.1,(qz r m).2.2.2.2.2⟩
+
+/-- Every row ends in the first `n` bytes of the file. -/
+theorem inside (h : Described l a) {rows : List HeaderRows.Phdr} (t : HeaderRows.Table l rows) {n : Nat} (fits : Fits l n)
+    (extent : ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ n) : ∀ r ∈ rows, r.p_offset.val + r.p_filesz.val ≤ n := by
+  obtain ⟨w,ls,x,y,index,z,rfl,loads_,quiet,index_⟩ := t.parts
+  have held (r) (m : r ∈ w ++ x ++ y ++ z) := (quiet r m).2 n fits
+  intro r m
+  simp only [List.mem_append] at m
+  rcases m with (((((m | m) | m) | m) | m) | m) | m
+  · exact held r (by simp [m])
+  · obtain ⟨i,lt,rfl⟩ := List.getElem_of_mem m
+    have lt' : i < l.segments.val.length := by rw [loads_.length_eq]; exact lt
+    have row := load_row h ((List.forall₂_iff_get.mp loads_).2 i lt' lt)
+    have := extent (a.program (segment l.segments.val[i]))
+      (List.mem_map_of_mem (by rw [h.segments]; exact List.mem_map_of_mem (List.getElem_mem lt')))
+    exact (congrArg (fun h : LinkReference.Program => h.segment.offset + h.segment.filesz) row).trans_le this
+  · exact held r (by simp [m])
+  · obtain ⟨t',mem,rfl⟩ := List.mem_map.mp m
+    exact fits.tls t' (by simpa using mem)
+  · exact held r (by simp [m])
+  · rcases index_ with ⟨_,rfl⟩ | ⟨r',rfl,id,s,some_,there,_,o,_,f,_⟩
+    · simp at m
+    · obtain rfl : r = r' := by simpa using m
+      rw [o,f]
+      exact fits.sections id s (.inr (.inl some_)) there
+  · exact held r (by simp [m])
 
 /-! ## The bytes of the file -/
 
