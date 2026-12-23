@@ -47,10 +47,9 @@ The differences that it allows are those in [PARITY.md](../crates/bald-wasm/PARI
 
 ## What it does not check
 
-- `WasmLinkMeaningReplay` runs only on executables without shared memory or a first link. It refuses about
+- `WasmLinkMeaningReplay` runs only on executables without a first link. It refuses about
   a third of those: it does not support `--warn-unresolved-symbols`, `--unresolved-symbols=ignore-all` and
-  `import-dynamic`, `--allow-undefined-file`, `--allow-multiple-definition`, small pages, or the start function that
-  clears an imported memory. It also refuses programs that define a function with
+  `import-dynamic`, `--allow-undefined-file`, `--allow-multiple-definition` or small pages. It also refuses programs that define a function with
   two types. When it refuses wasm-ld's module too, the campaign ignores that.
 - LLVM cannot read relocations of compressed fields.
 - Node 24 cannot load modules with 1-byte pages, so only their interfaces are compared.

@@ -11,8 +11,8 @@ and links each version through the cache and from scratch.
   re-placing patch.
 - After a re-placing patch, which only rustc's units take, bytes may differ. The program must then return the same
   value, run its constructors in the same order, have the same exports and the same custom section.
-- `WasmLinkValidMain` accepts every module. `WasmLinkMeaningReplay` accepts those of the static, `units`,
-  `rust` and wasm64 variants. What shared, position-independent and threaded modules mean is not defined yet.
+- `WasmLinkValidMain` accepts every module. `WasmLinkMeaningReplay` accepts all but the shared
+  and position-independent ones. What those mean is not defined yet.
 
 The programs have COMDATs, merged strings, constructors with priorities, exceptions, indirect calls, jump
 tables, thread-locals, WebAssembly globals, custom sections, sections with `__start_` and `__stop_`, weak

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare the Lean WebAssembly linker with LLD where the corpus of
 wasm_link_programs.py does not reach: single options, random programs with
-weak symbols, COMDAT groups and archives, `-r`, wasm64, and debug information.
+weak symbols, COMDAT groups and archives, threads, `-r`, wasm64, and debug information.
 
 Both linkers must accept or refuse a link alike. The modules must have the same
 imports, exports and memory, and their functions must return the same values.
@@ -19,7 +19,8 @@ import subprocess
 import sys
 import tempfile
 
-from wasm_link_meaning import CALLS, CONSTRUCTORS, CONSTRUCTORS2, HELPERS, WRAP, WRAPPED, compile_, random_sources, run
+from wasm_link_meaning import (ATOMIC, CALLS, CONSTRUCTORS, CONSTRUCTORS2, HELPERS, OUTER, OWN, THREADS, THREADS2, WRAP, WRAPPED,
+                               compile_, random_sources, run)
 from wasm_link_programs import tool
 
 LLD = Path(os.environ["LLD_DIR"], "wasm-ld")
@@ -39,17 +40,18 @@ for (const line of fs.readFileSync(0, 'utf8').split('\n').filter(x => x)) {
   const imports = WebAssembly.Module.imports(module);
   const seen = {imports: imports.map(i => `${i.kind} ${i.module}.${i.name}`).sort(),
                 exports: WebAssembly.Module.exports(module).map(e => `${e.kind} ${e.name}`).sort()};
-  const env = {}, log = [], wide = line.includes('wide');
+  const env = {}, log = [], wide = line.includes('wide'), shared = line.includes('threads-outer');
   const n = x => wide ? BigInt(x) : x, address = wide ? 'i64' : 'i32';
   for (const i of imports) {
     env[i.module] ??= {};
     env[i.module][i.name] = i.kind == 'function' ? x => { log.push(x); return 5; } :
-      i.kind == 'memory' ? new WebAssembly.Memory({initial: n(40), maximum: n(50), address}) :
+      i.kind == 'memory' ? new WebAssembly.Memory({initial: n(40), maximum: n(50), address, shared}) :
       i.kind == 'table' ? new WebAssembly.Table({initial: n(100), element: 'anyfunc', address}) :
       i.kind == 'tag' ? new WebAssembly.Tag({parameters: [address]}) :
       new WebAssembly.Global({value: address, mutable: true}, n(0));
   }
   const {exports} = new WebAssembly.Instance(module, env);
+  const call = f => [0, 1, 6].map(n => { try { return f(n); } catch (e) { return e.name; } });
   for (const [name, x] of Object.entries(exports).sort()) {
     if (x instanceof WebAssembly.Memory) {
       seen.memory = x.buffer.byteLength;
@@ -60,7 +62,16 @@ for (const line of fs.readFileSync(0, 'utf8').split('\n').filter(x => x)) {
     // Addresses of data can differ, so other numbers are not compared.
   }
   if (exports.__stack_high) seen.stack = Number(exports.__stack_high.value);
-  if (exports.start) seen.results = [0, 1, 6].map(n => { try { return exports.start(n); } catch (e) { return e.name; } });
+  if (exports.start) seen.results = call(exports.start);
+  // Another instance stands for a second thread, with its block in the last page.
+  if (shared && imports.some(i => i.kind == 'memory')) {
+    const other = new WebAssembly.Instance(module, env).exports;
+    if (other.__wasm_init_tls) other.__wasm_init_tls(n(39 * 65536));
+    const calls = [call(other.start), call(exports.start), call(other.start)];
+    // How deep a recursion gets before it fails, and so what it leaves behind, varies.
+    if (!calls.flat().includes('RangeError')) seen.threads = calls;
+    seen.sizes = [other.__tls_size, other.__tls_align].map(x => Number(x?.value));
+  }
   seen.log = log;
   console.log(JSON.stringify(seen));
 }
@@ -74,10 +85,10 @@ def look(paths):
     return [json.loads(line) for line in result.stdout.splitlines()]
 
 
-def wide(work, name, source, *flags, relocation="static", **kwargs):
+def wide(work, name, source, *flags, relocation="static", target="wasm64", **kwargs):
     """Compile for wasm64 with the pinned Rust's LLVM. Older versions of Clang call through 32-bit tables,
     and the pinned LLD then writes a module that is not valid."""
-    code = compile_(work, f"{name}-wide", source, *flags, "-S", "-emit-llvm", target="wasm64", **kwargs)
+    code = compile_(work, f"{name}-wide", source, *flags, "-S", "-emit-llvm", target=target, **kwargs)
     # LLVM no longer has comparisons in constants.
     number, lines = itertools.count(), []
     for line in code.read_text().splitlines():
@@ -177,6 +188,57 @@ def options(work):
     print(f"options: {len(linked)} of {len(jobs)} links succeed with both linkers")
 
 
+# The same for programs with shared memory.
+SHARED = [
+    [], ["--export-all"], ["--export=wide", "--export=__tls_base"], ["--export=__tls_size", "--export=__tls_align", "--export=__wasm_init_tls"],
+    ["--export=__wasm_init_memory"], ["--export-if-defined=__wasm_init_memory"], ["--export-if-defined=__wasm_init_memory_flag"],
+    ["--no-gc-sections"], ["--strip-all"], ["--compress-relocations", "-S"], ["--no-merge-data-segments"], ["--no-stack-first"], ["--global-base=4096"],
+    ["--max-memory=1048576"], ["--max-memory=65536"], ["--no-growable-memory"], ["--initial-heap=65536"], ["--initial-memory=1048576"],
+    ["--features=atomics"], ["--features=atomics,bulk-memory"], ["--no-check-features"], ["-r"], ["--export-memory=other"],
+]
+
+
+def threads(work):
+    """Shared memory, seen from two threads."""
+    c = lambda name, source, *flags: compile_(work, name, source, "-O1", "-ffreestanding", "-fno-inline", *flags)
+    objects = [c("threads", THREADS, *ATOMIC), c("threads2", THREADS2, *ATOMIC)]
+    programs = {"locals": objects, "plain": [c("calls", CALLS, *ATOMIC), c("helpers", HELPERS, *ATOMIC)], "empty": [c("own", OWN, *ATOMIC)],
+                "single": [objects[0], c("single", THREADS2, "-mbulk-memory")]}
+    jobs = [(f"threads-{p}{i}", ["--no-entry", "--shared-memory", *files, *flags]) for p, files in programs.items() for i, flags in enumerate(SHARED)]
+    # Two threads need a memory that both import.
+    tls = ["--export=__wasm_init_tls", "--export=__tls_size", "--export=__tls_align"]
+    jobs += [(f"threads-outer{i}", ["--no-entry", *OUTER, *tls, *objects, *flags]) for i, flags in enumerate((
+        [], ["--export-all"], ["--no-merge-data-segments"], ["--no-stack-first"], ["--strip-all", "--compress-relocations"], ["--export-memory"]))]
+    pic = [c(f"pic{i}", source, *ATOMIC, "-fPIC") for i, source in enumerate((THREADS, THREADS2))]
+    jobs.append(("threads-outer-pic", ["--no-entry", *OUTER, *tls, *pic]))
+    far = ["-mwasm64", *(wide(work, f"far{i}", source, "-O1", "-ffreestanding", "-fno-inline", *ATOMIC) for i, source in enumerate((THREADS, THREADS2)))]
+    jobs += [(f"threads-outer-wide{i}", ["--no-entry", *OUTER, *tls, *far, *flags]) for i, flags in enumerate(([], ["--export-all"]))]
+    jobs += [("threads-wide", ["--no-entry", "--shared-memory", *far]), ("cleared-wide", ["--no-entry", "--import-memory", *far])]
+    jobs += [("shared-one", ["--no-entry", *objects]), ("shared-cleared", ["--no-entry", "--import-memory", *objects])]
+    for seed in range(12):
+        rnd = random.Random(2000 + seed)
+        files = [compile_(work, f"threads-random{seed}-{i}", source, "-O1", "-ffreestanding", "-fno-inline", *ATOMIC, cxx=True)
+                 for i, source in enumerate(random_sources(rnd, True))]
+        rnd.shuffle(files)
+        jobs.append((f"threads-outer-random{seed}", ["--no-entry", *OUTER, *tls, *files]))
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        done = [(name, outputs) for name, outputs in pool.map(lambda job: (job[0], compare(work, *job)), jobs) if outputs]
+    same(done)
+    print(f"threads: {len(done)} of {len(jobs)} links succeed with both linkers")
+
+    # wasm-ld 23 gives a second thread the wrong address of a thread-local that it looks up in a global.
+    sources = (THREADS.replace("extern HIDDEN", "extern"), THREADS2)
+    flags = ("-O1", "-ffreestanding", "-fno-inline", *ATOMIC, "-fPIC")
+    got = [compile_(work, f"got{i}", source, *flags, target="wasm32-unknown-emscripten") for i, source in enumerate(sources)]
+    far = ["-mwasm64", *(wide(work, f"got{i}", source, *flags, relocation="pic", target="wasm64-unknown-emscripten") for i, source in enumerate(sources))]
+    pairs = []
+    for name, files, like in (("got", got, "pic"), ("got-wide", far, "wide0")):
+        output = work / f"threads-outer-{name}.wasm"
+        run(LEAN, "--no-entry", *OUTER, *tls, *files, "-o", output)
+        pairs.append((f"thread-locals through globals, {name}", (work / f"threads-outer-{like}-lld.wasm", output)))
+    same(pairs)
+
+
 def relinks(work, name, objects, args, linkers=(LLD, LEAN)):
     """Outputs that must all be alike: LLD's, Lean's, and those of `-r` files."""
     outputs = compare(work, name, [*args, *objects])
@@ -256,7 +318,7 @@ def combined(work):
 
 def main():
     with tempfile.TemporaryDirectory() as root:
-        parts = [options, randoms, combined]
+        parts = [options, threads, randoms, combined]
         with ThreadPoolExecutor(len(parts)) as pool:
             tasks = []
             for part in parts:

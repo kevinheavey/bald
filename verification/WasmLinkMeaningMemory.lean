@@ -67,63 +67,38 @@ theorem store_read {bytes p n memory a} (ha : a < memory.data.size) :
       · simp only [h1, h, ite_false]
         rw [ite_eq_right (by omega)]
 
-/-- What `byteAt` finds in one segment. -/
-def segmentByte (m : Module) (a : Nat) (d : Data) : Option UInt8 :=
-  match d.placement with
-  | .active 0 e => (origin? m e).bind fun p => if p ≤ a then d.bytes[a-p]? else none
-  | _ => none
+def storeWrite (w : Write) (memory : ByteArray) : ByteArray := store w.bytes w.start w.size memory
 
-def storeSegment (m : Module) (memory : ByteArray) (d : Data) : ByteArray :=
-  match d.placement with
-  | .active 0 e => match origin? m e with
-    | some p => store d.bytes p d.bytes.size memory
-    | none => memory
-  | _ => memory
-
-theorem storeSegment_size {memory d} : (storeSegment m memory d).data.size = memory.data.size := by
-  unfold storeSegment
+theorem storeWrite_read {memory w a} (ha : a < memory.data.size) :
+    ((storeWrite w memory).data[a]?).getD 0 = (w.byte? a).getD ((memory.data[a]?).getD 0) := by
+  rw [storeWrite, store_read ha, Write.byte?]
   split
-  · split
-    · exact store_size
-    · rfl
-  · rfl
-
-theorem storeSegment_read {memory d a} (ha : a < memory.data.size) :
-    ((storeSegment m memory d).data[a]?).getD 0 = (segmentByte m a d).getD ((memory.data[a]?).getD 0) := by
-  unfold storeSegment segmentByte
-  split
-  · split
-    · rename_i p hp
-      rw [store_read ha, hp, Option.bind_some]
-      by_cases h : p ≤ a
-      · by_cases h1 : a-p < d.bytes.size
-        · simp [h, h1, readByte]
-        · simp [h, h1]
-      · simp [h]
-    · rename_i hp
-      simp [hp]
+  · rw [readByte_eq]; rfl
   · rfl
 
 /-- The whole memory of a module when it starts. -/
 def startMemory (m : Module) : ByteArray :=
-  m.data.toList.foldl (storeSegment m) (zeros (memorySize m) (.emptyWithCapacity (memorySize m)))
+  (writes m).foldr storeWrite (zeros (memorySize m) (.emptyWithCapacity (memorySize m)))
 
-theorem foldl_read {segments : List Data} {memory : ByteArray} {a} (ha : a < memory.data.size) :
-    ((segments.foldl (storeSegment m) memory).data[a]?).getD 0 =
-      (segments.reverse.findSome? (segmentByte m a)).getD ((memory.data[a]?).getD 0) := by
-  induction segments generalizing memory with
+theorem foldr_size {all : List Write} {memory : ByteArray} :
+    (all.foldr storeWrite memory).data.size = memory.data.size := by
+  induction all with
   | nil => rfl
-  | cons d rest ih =>
-    rw [List.foldl_cons, ih (by rwa [storeSegment_size]), storeSegment_read ha, List.reverse_cons,
-      List.findSome?_append]
-    cases rest.reverse.findSome? (segmentByte m a) with
-    | some b => rfl
-    | none => cases h : segmentByte m a d <;> simp [h]
+  | cons w rest ih => rw [List.foldr_cons, storeWrite, store_size, ih]
+
+theorem foldr_read {all : List Write} {memory : ByteArray} {a} (ha : a < memory.data.size) :
+    ((all.foldr storeWrite memory).data[a]?).getD 0 =
+      (all.findSome? (·.byte? a)).getD ((memory.data[a]?).getD 0) := by
+  induction all with
+  | nil => rfl
+  | cons w rest ih =>
+    rw [List.foldr_cons, storeWrite_read (by rwa [foldr_size]), ih, List.findSome?_cons]
+    cases w.byte? a <;> rfl
 
 theorem startMemory_read {m a} (ha : a < memorySize m) : readByte (startMemory m) a = byteAt m a := by
   have hz : a < (zeros (memorySize m) (.emptyWithCapacity (memorySize m))).data.size := by
     rw [zeros_size]; exact Nat.lt_of_lt_of_le ha (Nat.le_add_left ..)
-  rw [readByte_eq, startMemory, foldl_read hz, zeros_read (b := .emptyWithCapacity (memorySize m)) fun i => congrArg (Option.getD · 0) (Array.getElem?_empty (i := i))]
+  rw [readByte_eq, startMemory, foldr_read hz, zeros_read (b := .emptyWithCapacity (memorySize m)) fun i => congrArg (Option.getD · 0) (Array.getElem?_empty (i := i))]
   rfl
 
 /-- `size` bytes from address `n`. -/

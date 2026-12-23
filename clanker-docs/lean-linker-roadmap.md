@@ -394,8 +394,7 @@ ELF. Two things helped, and the other formats could copy them:
 
 **Stream 33 is finished.** [The WebAssembly linker](link-wasm.md#linking) links the corpus's C
 programs for wasm32, including `-r`. Streams 40, 41 and 43 are
-finished too. Stream 42 takes its programs out of `LATER` in
-`verification/wasm_link_programs.py`.
+finished too. The linker rejects nothing in the corpus any more.
 
 **Stream 34 is finished.** [The Mach-O linker](macho-linker.md) links the corpus's C programs for
 arm64, and theorems say what they do once dyld has loaded them. Dylibs, thread-locals and
@@ -430,11 +429,16 @@ of the corpus wait for 35, and shared libc++ for 37.
 
 **Stream 40 is finished.** [C++ programs](link-wasm.md#c-and-exceptions) link with both encodings of exceptions and
 with those that go through JavaScript. Theorems say that code throws and catches by the right tag. Real projects from
-wasi-sdk and Emscripten [link too](wasm-projects.md). C++ threads belong to 42.
+wasi-sdk and Emscripten [link too](wasm-projects.md), with threads as well.
+
+**Stream 42** has the corpus's programs. [The WebAssembly linker](link-wasm.md) takes `--shared-memory` for wasm32 and
+wasm64. [Theorems](wasm-link-meaning.md#start-up-and-threads) say what the start function and `__wasm_init_tls` do in each
+thread. The checker accepts what LLD and Bald make of threaded programs, and fuzzers use it. Left are shared
+memory and thread-locals in modules that a loader places.
 
 **Stream 43 is finished.** [The WebAssembly linker](link-wasm.md#shared-modules) makes shared libraries and
 position-independent programs, for wasm32 and wasm64. The theorem covers what a module does with the addresses that a
-loader gives it. Stream 42 has the thread-local variables that a shared module keeps to itself.
+loader gives it.
 
 ### Streams 48 to 56: prove Bald's Rust
 

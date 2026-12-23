@@ -15,7 +15,7 @@ import subprocess
 import sys
 import tempfile
 
-REPLAY = Path(os.environ["LEAN_PATH"], "WasmLinkMeaningReplay")
+REPLAY, VALID = (Path(os.environ["LEAN_PATH"], x) for x in ("WasmLinkMeaningReplay", "WasmLinkValidMain"))
 LINKERS = {"lld": Path(os.environ["LLD_DIR"], "wasm-ld"), "bald": Path(os.environ["BALD_DIR"], "wasm-ld")}
 CLANG = os.environ.get("CLANG", "clang")
 AR = shutil.which("llvm-ar") or "llvm-ar-18"
@@ -205,6 +205,33 @@ fn main() {
 }
 """
 
+# Thread-locals with and without initial values, ordinary data, a constructor, and pointers to all.
+THREADS = r"""
+#define HIDDEN __attribute__((visibility("hidden")))
+extern HIDDEN _Thread_local int counter;
+extern HIDDEN _Thread_local char zeros[40];
+_Thread_local __attribute__((aligned(64))) int wide = 9;
+int table[4] = {3, 1, 4, 1};
+int clear[300];
+int (*volatile pick)(int);
+int bump(int);
+__attribute__((constructor)) static void prepare(void) { pick = bump; clear[7] = 2; }
+__attribute__((export_name("start"))) int start(int x) {
+  int *volatile p = &wide;
+  *p += x;
+  zeros[x] += 3;
+  return pick(x) + *p * 10 + zeros[x] + table[x & 3] + clear[7] + ((unsigned long) p & 63);
+}
+"""
+THREADS2 = r"""
+_Thread_local int counter = 5;
+_Thread_local __attribute__((aligned(8))) char zeros[40];
+int calls = 1;
+int bump(int x) { __atomic_fetch_add(&calls, 1, 5); return counter += x; }
+"""
+ATOMIC = ("-matomics", "-mbulk-memory")
+# Memory that `node` can supply to a module that imports it.
+OUTER = ["--shared-memory", "--import-memory", "--initial-memory=2621440", "--max-memory=3276800"]
 ERRORS = []
 
 
@@ -394,12 +421,21 @@ def damage(work, output, args):
     other = next(p for p, value in calls if value == h)
     cases["two calls exchanged"] = replaced(replaced(data, call, padded(h)), other, padded(g))
 
-    # Then any single bit in the sections that hold the program. The first
-    # bytes of each give only sizes and counts, which the decoder needs.
-    names = {6: "global", 7: "export", 9: "element", 10: "code", 11: "data"}
+    damage_bits(work, output, args, cases)
+
+
+def damage_bits(work, output, args, cases, free=()):
+    """Changes that the checker has to refuse: `cases`, and then any single bit in the sections that
+    hold the program. The first bytes of each give only sizes and counts, which the decoder needs. Bytes in `free` mean
+    nothing, each given by its section and place."""
+    data = output.read_bytes()
+    code = bodies(data)
+    names = {6: "global", 7: "export", 8: "start", 9: "element", 10: "code", 11: "data"}
     for id_, name in names.items():
         a, b = sections(data).get(id_, (0, 0))
         for p in range(a, b):
+            if (name, p - a) in free:
+                continue
             if id_ == 10 and data[p] == 1 and any(data[p:e].strip(b"\x01") == b"\x0b" for s, e in code if s <= p < e):
                 continue  # room for later edits
             for bit in (0, 6) if id_ == 10 else (0, 1, 3, 6):
@@ -410,7 +446,8 @@ def damage(work, output, args):
         i, (what, changed) = item
         path = work / f"{output.stem}-damaged-{i}.wasm"
         path.write_bytes(changed)
-        if not verify(path, args).returncode:
+        # The meaning is only checked for modules that are valid.
+        if not verify(path, args).returncode and run(VALID, path).strip() == "valid":
             accepted.append(what)
         path.unlink()
 
@@ -480,15 +517,52 @@ def freestanding(work):
     accept("relative-null", "bald", output, args)
 
 
-def random_sources(rnd):
-    """Files that define a few names, some weakly or in COMDAT groups."""
+def threads(work):
+    """Shared memory, which one thread fills, and a block of thread-locals for each."""
+    c = lambda name, source, *flags, **kwargs: compile_(work, name, source, "-O1", "-ffreestanding", "-fno-inline", *ATOMIC, *flags, **kwargs)
+    objects = [c("threads", THREADS), c("threads2", THREADS2)]
+    pic = [c("pic-threads", THREADS.replace("_Thread_local __attr", "HIDDEN _Thread_local __attr"), "-fPIC"), c("pic-threads2", THREADS2, "-fPIC")]
+    shared = ["--no-entry", "--shared-memory"]
+    link(work, "threads", [*shared, *objects])
+    link(work, "threads-pic", [*shared, *pic])
+    link(work, "threads-all", [*shared, *objects, "--export-all", "--no-gc-sections"])
+    link(work, "threads-apart", [*shared, *objects, "--no-merge-data-segments", "--no-stack-first"])
+    link(work, "threads-small", [*shared, *objects, "--strip-all", "--compress-relocations", "--max-memory=1048576"])
+    link(work, "threads-outer", ["--no-entry", *OUTER, *objects, "--export=wide", "--export=__tls_base", "--export=__wasm_init_tls"])
+    link(work, "threads-no-locals", [*shared, c("calls", CALLS), c("helpers", HELPERS), "--export=__tls_size"])
+    link(work, "threads-empty", [*shared, c("own", OWN)])
+    far = [c(f"far-{o.stem}", source, target="wasm64") for o, source in zip(objects, (THREADS, THREADS2))]
+    link(work, "threads-far", ["-mwasm64", "--no-entry", *OUTER, *far, "--export=wide", "--export=__tls_size", "--export=__wasm_init_tls"])
+    # Without shared memory there is one block, at a fixed address.
+    link(work, "locals", ["--no-entry", *objects, "--export=wide", "--export=__tls_base"])
+    # The start function clears an imported memory where segments have no bytes.
+    for i, flags in enumerate(([], ["--export-all"])):
+        link(work, f"cleared{i}", ["--no-entry", *objects, "--import-memory", *flags])
+
+    # wasm-ld 23 finds these through a global that holds an offset instead of an address.
+    source = THREADS.replace("extern HIDDEN", "extern")
+    for arch in ("wasm32", "wasm64"):
+        files = [c(f"got{i}-{arch}", text, "-fPIC", target=f"{arch}-unknown-emscripten") for i, text in enumerate((source, THREADS2))]
+        args = [f"-m{arch}", *shared, *files, "--export=__wasm_init_tls"]
+        output = work / f"got-{arch}.wasm"
+        run(LINKERS["bald"], *args, "-o", output)
+        accept(f"threads-got {arch}", "bald", output, args)
+    # All that a new thread needs is exported, and memory can hold anything at first.
+    args = ["--no-entry", *OUTER, *objects, *(f"--export={x}" for x in ("wide", "__wasm_init_tls", "__tls_size", "__tls_align", "__stack_high"))]
+    for output in link(work, "threads-damaged", args):
+        damage_bits(work, output, args, {}, free=[("global", 11)])  # `__tls_base` before start-up code sets it
+
+
+def random_sources(rnd, local=False):
+    """Files that define a few names, some weakly or in COMDAT groups. With `local`, one is thread-local."""
+    local = "_Thread_local " if local else ""
     files, names = rnd.randrange(3, 7), range(rnd.randrange(3, 8))
     strong = {n: rnd.randrange(files) for n in names if rnd.random() < 0.8}
     for i in range(files):
         lines = ["template <class T> struct C { static int v; int m(int); };",
                  "template <class T> int C<T>::v = T(5);",
                  "template <class T> __attribute__((noinline)) int C<T>::m(int x) { return v++ + x; }",
-                 'extern "C" { extern int seen;']
+                 f'extern "C" {{ extern {local}int seen;']
         defined = {n: "" if strong.get(n) == i else "__attribute__((weak)) " for n in names
                    if strong.get(n) == i or rnd.random() < 0.3}
         lines += [f"{'__attribute__((weak)) ' if n not in defined and rnd.random() < 0.3 else ''}int s{n}(int);" for n in names]
@@ -500,7 +574,7 @@ def random_sources(rnd):
             lines.append(f"__attribute__((constructor{rnd.choice(['', '(200)', '(300)'])})) static void c{k}() "
                          f"{{ seen = seen * 3 + {i * 10 + k}; }}")
         if i == 0:
-            lines.append('} int seen; extern "C" { __attribute__((export_name("start"))) int start(int x) '
+            lines.append(f'}} {local}int seen; extern "C" {{ __attribute__((export_name("start"))) int start(int x) '
                          "{ return s0(x) + s1(x) + s2(x) + seen; }")
         yield "\n".join([*lines, "}"])
 
@@ -509,13 +583,13 @@ def resolution(work):
     """Random definitions, archives and constructors, to compare how
     `resolve` and the linkers choose."""
     accepted = 0
-    for seed in range(40):
-        rnd = random.Random(seed)
-        objects = [compile_(work, f"random{seed}-{i}", source, "-O1", "-ffreestanding", "-fno-inline", cxx=True)
-                   for i, source in enumerate(random_sources(rnd))]
+    for seed in range(60):
+        rnd, shared = random.Random(seed), seed >= 40
+        objects = [compile_(work, f"random{seed}-{i}", source, "-O1", "-ffreestanding", "-fno-inline", *ATOMIC[:2 * shared], cxx=True)
+                   for i, source in enumerate(random_sources(rnd, shared))]
         first = objects[0]
         rnd.shuffle(objects)
-        args = ["--no-entry"]
+        args = ["--no-entry", *["--shared-memory"][:shared]]
         while objects:
             n = rnd.randrange(1, 4)
             part, objects = objects[:n], objects[n:]
@@ -532,7 +606,7 @@ def resolution(work):
             if not subprocess.run([path, *args, "-o", output], stdout=subprocess.PIPE, stderr=subprocess.STDOUT).returncode:
                 accepted += not accept(f"random {seed}", linker, output, args).returncode
     print(f"random links: {accepted} accepted")
-    if accepted < 40:
+    if accepted < 60:
         ERRORS.append("too few random links succeeded")
 
 
@@ -815,7 +889,7 @@ def main():
     if sys.argv[1:2] == ["--linker"]:
         return as_linker(sys.argv[2:])
     with tempfile.TemporaryDirectory() as root:
-        parts = [freestanding, resolution, relinked, stubs, damaged, calls, indices, arrays, widths, wasi, rust]
+        parts = [freestanding, threads, resolution, relinked, stubs, damaged, calls, indices, arrays, widths, wasi, rust]
         with ThreadPoolExecutor(len(parts)) as pool:
             tasks = []
             for part in parts:

@@ -103,6 +103,8 @@ class Project:
     finish: str = ""
     # Why the meaning checker refuses the project, if it cannot judge it.
     unsupported: str = ""
+    # What the meaning checker rightly finds wrong in LLD's module.
+    wrong: str = ""
     # The variants in which Bald rightly writes other bytes than LLD.
     differs: tuple = ()
     # Files from the build that a run reads.
@@ -391,7 +393,8 @@ def judge(work, project, link, variant, tools):
         # Its own options, as Bald's do not change what a link means.
         code, text, times[f"meaning {linker}"] = run([tools.meaning, output, *args, *both], link)
         text = text.decode(errors="replace").strip()
-        if refused := "relocatable files" if "-r" in args else project.unsupported:
+        refused = "relocatable files" if "-r" in args else project.unsupported or (project.wrong if linker == "lld" else "")
+        if refused:
             if not code or not re.search(refused, text):
                 findings.append(f"{linker} meaning: expected {refused!r}: {code} {text[:300]}")
         elif code:
