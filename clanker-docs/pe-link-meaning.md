@@ -81,6 +81,9 @@ Neither reads symbol tables or debug information, so stripped files are no diffe
   undefined, Bald looks in all libraries once more.
 - GNU ld searches libraries until it has a strong definition of a name that something needs, going past objects and members
   that define it weakly. It sees only what the index lists, and Windows libraries list each name once. LLD takes the first.
+- A section with a name of its own, such as `.fuzz` or `.CRT$XCU`, is a table: its parts are in order and next to each
+  other. With `/incremental` or `--incremental` there may be zeros in between, and library members may be in any order
+  unless the C runtime uses the table. Bald's patches leave both, and Microsoft's linker pads such tables too.
 - LLD aligns common symbols by their size, up to 32 bytes. GNU ld stops at 16 for x64 and 4 for i386. An `-aligncomm`
   directive can ask for more.
 - The name `link` stands for Microsoft's linker, whose defaults Bald has under its own name. Its `/incremental` keeps

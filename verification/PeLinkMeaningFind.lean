@@ -174,10 +174,33 @@ def blank (a n : Nat) : Bool := (List.range n).all fun i => x.mapped.byte (a+i) 
 
 def full (s : Section) : Bool := s.data.data.any (· != 0) || !s.fixups.isEmpty
 
+/-- Whether section `n` of file `f` seems to be at `a`, with something in each relocated field. -/
+def fits (f n : Nat) (s : Section) (a : Nat) : Bool :=
+  resembles x s a (l.completed f n s) && s.fixups.all fun q => !blank x (a+q.offset) (min 4 (s.size-q.offset))
+
+/-- Place the members of a table that may be in any order, each at the first free address that fits. -/
+def scatter (st : Search) (name : String) (ms : List Member) : Search := Id.run do
+  let some first := ms.findSome? fun m => st.im.place[Thing.part m.file m.number]? | return st
+  let some r := x.mapped.region first 0 | return st
+  let mut used := ms.filterMap fun m => (st.im.place[Thing.part m.file m.number]?).map (·,m.section_.size)
+  let mut st := st
+  for m in ms do
+    let t := Thing.part m.file m.number
+    if (st.im.place[t]?).isSome then continue
+    let align := l.align m.section_
+    let mut a := up align r.address
+    while a+m.section_.size ≤ r.address+r.size do
+      if !used.any (fun u => a < u.1+u.2 && u.1 < a+m.section_.size) && fits l x m.file m.number m.section_ a then
+        st := put l x st t a s!"the table {name}"
+        used := (a,m.section_.size) :: used
+        break
+      a := a+align
+  return st
+
 /-- Place what follows a known member of a table, then what comes before one. -/
 def neighbors (st : Search) (name : String) (ms : List Member) : Search := Id.run do
+  if l.loose name then return scatter l x st name ms
   let ms := (ms.mergeSort fun p q => p.before q || !q.before p).toArray
-  let w := x.view.machine.width
   let mut st := st
   let mut last : Option Nat := none
   for m in ms do
@@ -186,9 +209,9 @@ def neighbors (st : Search) (name : String) (ms : List Member) : Search := Id.ru
     | some a, _ => last := some (a+m.section_.size)
     | none, some b =>
       let mut a := up (l.align m.section_) b
-      if spaced name && full m.section_ then
-        for _ in List.range 4096 do
-          if blank x a w then a := a+w else break
+      if l.spaced name && full m.section_ then
+        for _ in [0:65536] do
+          if !fits l x m.file m.number m.section_ a && blank x a (l.align m.section_) then a := a+l.align m.section_ else break
       st := put l x st t a s!"the table {name}"
       last := some (a+m.section_.size)
     | none, none => pure ()
@@ -200,9 +223,10 @@ def neighbors (st : Search) (name : String) (ms : List Member) : Search := Id.ru
     | none, some b =>
       let align := l.align m.section_
       let mut a := (b-m.section_.size)/align*align
-      if spaced name && full m.section_ then
-        for _ in List.range 4096 do
-          if blank x a w && a > w then a := a-w else break
+      if l.spaced name && full m.section_ then
+        let tail := min align m.section_.size
+        for _ in [0:65536] do
+          if !fits l x m.file m.number m.section_ a && a > align && blank x (a+m.section_.size-tail) tail then a := a-align else break
       st := put l x st t a s!"the table {name}"
       last := some a
     | none, none => pure ()
