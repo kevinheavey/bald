@@ -320,10 +320,10 @@ theorem add_sound {join : Join δ} {t u : Table δ} {s : Summary δ} {ss : List 
     · cases List.mem_singleton.mp hr
       exact du d (Array.mem_toList_iff.mpr hd)
 
-/-- When nothing is undefined, each name that a file cannot do without has a
-definition with that name in one of the files. -/
-theorem resolved {t : Table δ} {ss : List (Summary δ)} (h : t.Sound ss) (none : t.undefined = [])
-    {s : Summary δ} (hs : s ∈ ss) {d : Demand} (hd : d ∈ s.demands) (strict : d.strict) :
+/-- Each name that a file cannot do without has a definition with that name in
+one of the files, unless it is listed as undefined. -/
+theorem defined {t : Table δ} {ss : List (Summary δ)} (h : t.Sound ss)
+    {s : Summary δ} (hs : s ∈ ss) {d : Demand} (hd : d ∈ s.demands) (strict : d.strict) (there : d.name ∉ t.undefined) :
     ∃ g c r, t.find? d.name = some g ∧ g.chosen = some c ∧ ss[c.file]? = some r ∧
       ∃ o ∈ r.offers, o.name = d.name ∧ o.symbol = c.symbol := by
   obtain ⟨g,hg,_,b⟩ := h.demanded s hs d hd
@@ -334,11 +334,16 @@ theorem resolved {t : Table δ} {ss : List (Summary δ)} (h : t.Sound ss) (none 
     obtain ⟨i,_,mem⟩ := Option.bind_eq_some_iff.mp hg
     have : g.name ∈ t.undefined := List.mem_map_of_mem
       (List.mem_filter.mpr ⟨Array.mem_toList_iff.mpr (Array.mem_of_getElem? mem),by simp [hc,b strict]⟩)
-    rw [none] at this
-    cases this
+    exact there (named ▸ this)
   | some c =>
     obtain ⟨r,hr,o,ho,name,row⟩ := h.real _ _ hg c hc
     exact ⟨g,c,r,hg,hc,hr,o,ho,name.trans named,row⟩
+
+theorem resolved {t : Table δ} {ss : List (Summary δ)} (h : t.Sound ss) (none : t.undefined = [])
+    {s : Summary δ} (hs : s ∈ ss) {d : Demand} (hd : d ∈ s.demands) (strict : d.strict) :
+    ∃ g c r, t.find? d.name = some g ∧ g.chosen = some c ∧ ss[c.file]? = some r ∧
+      ∃ o ∈ r.offers, o.name = d.name ∧ o.symbol = c.symbol :=
+  defined h hs hd strict (by simp [none])
 
 end Table
 end CoreLink

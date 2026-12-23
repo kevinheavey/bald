@@ -1,6 +1,7 @@
 import PeLinkSystem
 import PeLinkProofs
 import PeLinkResolveProofs
+import PeLinkReachProofs
 
 /-! The meaning of a whole link: if the command succeeds on some files, its
 output runs as the chosen input sections say. -/
@@ -31,7 +32,7 @@ private theorem gather_from {files : Files} {g : Gathered} : ∀ {inputs : List 
     · obtain ⟨_,_,h⟩ := bind_run.mp h
       exact gather_from h
 
-private theorem tls_table {r s : Resolved} (h : lowerTls r = .ok s) : s.table = r.table := by
+private theorem tls_table {m : Machine} {r s : Resolved} (h : lowerTls m r = .ok s) : s.table = r.table := by
   unfold lowerTls at h
   split at h
   · simp only at h
@@ -42,17 +43,47 @@ private theorem tls_table {r s : Resolved} (h : lowerTls r = .ok s) : s.table = 
     · cases h; rfl
   · cases h; rfl
 
-private theorem prepare_table {alignments : Array (String × Nat)} {r : Resolved} {p : Prepared}
-    (h : prepare alignments r = .ok p) : p.resolved.table = r.table ∧ r.table.undefined = [] := by
+private theorem handlers_table {j k : Job} {r s : Resolved} (h : lowerHandlers j r = .ok (k,s)) : s.table = r.table := by
+  unfold lowerHandlers at h
+  split at h
+  · cases h; rfl
+  · simp only at h
+    split at h
+    · cases h
+    · split at h <;> cases h <;> rfl
+
+private theorem prepare_table {j : Job} {r : Resolved} {p : Prepared}
+    (h : prepare j r = .ok p) : p.resolved.table = r.table ∧ missing j r = [] := by
   obtain ⟨_,ok,h⟩ := bind_ok.mp h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
   obtain ⟨s,hs,h⟩ := bind_ok.mp h
+  obtain ⟨⟨_,_⟩,ht,h⟩ := bind_ok.mp h
   cases h
-  refine ⟨by have := tls_table hs; exact this,?_⟩
+  refine ⟨by have := tls_table hs; exact (handlers_table ht).trans this,?_⟩
   obtain ⟨_,_,ok⟩ := bind_ok.mp ok
   split at ok
   · assumption
   · cases ok
   · cases ok
+
+private theorem missing_none {j : Job} {r : Resolved} (h : missing j r = []) :
+    ∀ name ∈ r.table.undefined, r.uses name = false := by
+  intro name mem
+  unfold missing at h
+  split at h
+  · simpa using List.filter_eq_nil_iff.mp h name mem
+  · rw [h] at mem; cases mem
+
+private theorem extend_table : ∀ {fuel : Nat} {p q : Prepared}, extend fuel p = .ok q →
+    q.resolved.table = p.resolved.table
+  | 0, _, _, h => by cases h
+  | fuel+1, p, q, h => by
+    unfold extend at h
+    split at h
+    · cases h; rfl
+    · split at h
+      · cases h; rfl
+      · have := extend_table h; exact this
 
 private theorem places_same (j : Job) (gs : List Group) (x : Plan) :
     (placeGroups j x gs).job = x.job ∧ (placeGroups j x gs).resolved = x.resolved := by
@@ -70,10 +101,10 @@ private theorem relocations_same {x y : Plan} (h : placeRelocations x = .ok y) :
     obtain ⟨_,_,h⟩ := bind_ok.mp h
     cases h; exact ⟨rfl,rfl⟩
 
-private theorem arrange_same {j : Job} {entry : String} {p : Prepared} {x : Plan} (h : arrange j entry p = .ok x) :
-    x.job = j ∧ x.resolved = p.resolved := by
+private theorem arrange_same {entry : String} {p : Prepared} {x : Plan} (h : arrange entry p = .ok x) :
+    x.job = p.job ∧ x.resolved = p.resolved := by
   unfold arrange at h
-  simp only at h
+  simp only [begin_] at h
   split at h
   · obtain ⟨_,_,h⟩ := bind_ok.mp h
     obtain ⟨y,hy,h⟩ := bind_ok.mp h
@@ -85,10 +116,10 @@ private theorem arrange_same {j : Job} {entry : String} {p : Prepared} {x : Plan
 
 /-- What a successful link consists of. -/
 structure Linked (gathered : Resolved) (x : Plan) (b : ByteArray) : Prop where
-  /-- Files and definitions were chosen among the inputs, and none is
-  missing. `Resolved.run_exact` says what that means. -/
+  /-- Files and definitions were chosen among the inputs, and none that
+  anything refers to is missing. `Linked.defined` says what that means. -/
   chosen : ∃ q, Resolved.run q = .ok gathered
-  complete : gathered.table.undefined = []
+  complete : ∀ name ∈ gathered.table.undefined, gathered.uses name = false
   /-- The image is made with the same definitions. -/
   same : x.resolved.table = gathered.table
   /-- The bytes passed the audit. -/
@@ -101,13 +132,34 @@ theorem link_exact {style : Style} {searches args : List String} {files : Files}
   obtain ⟨_,_,h⟩ := bind_run.mp h
   obtain ⟨g,hg,h⟩ := bind_run.mp h
   obtain ⟨p,hp,h⟩ := bind_run.mp h
+  obtain ⟨p',hp',h⟩ := bind_run.mp h
   obtain ⟨x,hx,h⟩ := bind_run.mp h
   obtain ⟨⟨⟨_,v,r⟩,facts⟩,_,h⟩ := bind_run.mp h
   cases h
   obtain ⟨_,_,hg⟩ := bind_run.mp hg
   obtain ⟨_,_,hg⟩ := bind_run.mp hg
+  obtain ⟨_,_,hg⟩ := bind_run.mp hg
   have table := prepare_table (lift_run.mp hp)
-  exact ⟨g.resolved,x,gather_from hg,table.2,by rw [(arrange_same (lift_run.mp hx)).2]; exact table.1,v,r,facts⟩
+  exact ⟨g.resolved,x,gather_from hg,missing_none table.2,by rw [(arrange_same (lift_run.mp hx)).2,extend_table (lift_run.mp hp')]; exact table.1,v,r,facts⟩
+
+/-- A relocation of any file that refers to a name from elsewhere has a
+definition of that name in a file of the link. -/
+theorem Linked.defined {gathered : Resolved} {x : Plan} {b : ByteArray} (h : Linked gathered x b) {i : Nat} {o : ObjectFile}
+    {t : Section} {q : Fixup} {s : Symbol} (ho : gathered.files[i]? = some (.object o)) (ht : t ∈ o.sections)
+    (hq : q ∈ t.fixups) (hs : o.symbols[q.target]? = some s) (needs : s.needs = true) :
+    ∃ g c f, gathered.table.find? s.name = some g ∧ g.chosen = some c ∧ gathered.files[c.file]? = some f ∧
+      f.Defines c.symbol s.name := by
+  obtain ⟨_,run⟩ := h.chosen
+  refine Resolved.run_exact run ho hs needs fun mem => ?_
+  have unused := h.complete _ mem
+  have isGlobal : s.isGlobal = true := by simp_all [Symbol.needs]
+  have used : gathered.uses s.name = true := by
+    simp only [Resolved.uses,Bool.or_eq_true]
+    refine .inr (Array.any_eq_true'.mpr ⟨_,Array.mem_of_getElem? ho,?_⟩)
+    refine Array.any_eq_true'.mpr ⟨t,ht,Array.any_eq_true'.mpr ⟨q,hq,?_⟩⟩
+    simp [hs,isGlobal]
+  rw [used] at unused
+  cases unused
 
 /-- The image runs as `Runs` says at every address that it allows. With
 `relative_exact`, `pointer_exact` and `target_exact`, calls and pointers

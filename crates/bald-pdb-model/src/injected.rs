@@ -71,11 +71,12 @@ pub(crate) fn info_stream(guid: [u8; 16], named: &[(String, u32)]) -> Result<Vec
     }
     let strings_len = u32::try_from(strings.len())?;
     let table = if entries.len() >= 16384 { large_table(&entries)? } else { table(&entries)? };
-    // Info header, name-byte count, names, hash table, and final IPI feature word.
+    // Info header, name-byte count, names, hash table, last name index, and
+    // final IPI feature word.
     let capacity = strings
         .len()
         .checked_add(table.len())
-        .and_then(|size| size.checked_add(36))
+        .and_then(|size| size.checked_add(40))
         .context("PDB info stream size overflows usize")?;
     let mut out = Vec::with_capacity(capacity);
     push32(&mut out, 20_000_404);
@@ -85,6 +86,9 @@ pub(crate) fn info_stream(guid: [u8; 16], named: &[(String, u32)]) -> Result<Vec
     push32(&mut out, strings_len);
     out.extend_from_slice(&strings);
     out.extend_from_slice(&table);
+    // Microsoft's reader ends the table with this unused word, and would
+    // otherwise take the feature for it.
+    push32(&mut out, 0);
     push32(&mut out, 20140508); // IPI stream present
 
     Ok(out)

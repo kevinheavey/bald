@@ -12178,6 +12178,7 @@ dependencies = [
  "bald-macho-dyld",
  "bald-macho-exports",
  "bald-macho-incr-gone",
+ "bald-macho-incr-live",
  "bald-macho-incr-place",
  "bald-macho-incr-refs",
  "bald-macho-incr-state",
@@ -18925,6 +18926,7 @@ dependencies = [
  "bald-coff-types",
  "bald-incremental-slots",
  "bald-par",
+ "bald-pe-section-plan",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
  "bald-rayon",
@@ -24744,14 +24746,6 @@ dependencies = [
  "bald-validate-dispatch",
  "bald-validate-elf",
  "object",
-]
-
-[[package]]
-name = "bald-validate-wasm"
-version = "0.1.0"
-dependencies = [
- "tempfile",
- "wasmparser",
 ]
 
 [[package]]

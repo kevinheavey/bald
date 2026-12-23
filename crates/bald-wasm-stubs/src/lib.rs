@@ -36,8 +36,10 @@ pub fn order_stubs<'a>(
         if weak_names.is_empty() {
             break;
         }
+        // An object may define a missing name itself: with --wrap=f its calls
+        // to its own __real_f go to f, which may be missing.
         let referring: HashSet<usize> = (object.symbols.iter().enumerate())
-            .filter(|(_, s)| s.kind == 0 && s.undefined() && weak_names.contains(s.name))
+            .filter(|(_, s)| s.kind == 0 && !s.local() && weak_names.contains(s.name))
             .map(|(i, _)| i)
             .collect();
         if referring.is_empty() {

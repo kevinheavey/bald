@@ -45,6 +45,22 @@ only a hint to the checker. `Sound` says:
 It does not say that a link succeeds, nor anything of the warnings, the names in the `name`
 section, `producers`, `target_features` and the build ID.
 
+### C++ and exceptions
+
+Code throws and catches by a tag, which is a symbol like any other. Every object from Clang 18 has a weak
+definition of `__cpp_exception`. Newer ones leave that to the C++ library. Theorems on
+[tags](../verification/WasmLinkMeaningProofs.lean) hold for every `Sound` file:
+
+- `tag_exact`: a `throw` or `catch` names the tag that its symbol resolves to. `tag_type` adds that it has the type its file declares.
+- `tag_injective`: different tags have different numbers, defined or imported. So code never
+  catches what was thrown by another tag, such as that of `longjmp`, though both take a pointer.
+
+A tag used with two types is an error. LLD only warns, and the module that it writes is not valid.
+`--import-undefined` imports missing functions but not tags, as in LLD.
+
+The rest of C++ needs nothing of its own: constructors, COMDAT groups and vtables are covered
+by `Preserves`, and exceptions through JavaScript, as Emscripten's `-fexceptions` does them, are ordinary imports.
+
 ### Object files from `-r`
 
 `combine_sound` says that a file from `-r` is a valid module, that `readObject` reads it as a
@@ -82,7 +98,8 @@ Segments with one name stay apart, and there is no `name` section, since the sym
 ### Tests
 
 [One test](../verification/wasm_link_basic.py) compares over 100 sets of options, random C++ programs, `-r` and
-debug information with LLD, for wasm32 and wasm64. [The corpus](#programs) runs whole programs.
+debug information with LLD, for wasm32 and wasm64. [Another](../verification/wasm_link_exceptions.py) does so for tags, and checks that a
+module with a wrong one is refused. [The corpus](#programs) runs whole programs.
 
 ## Reading files
 
@@ -206,7 +223,7 @@ indices for them, and the pinned LLD gives wasm64 a table with 64-bit ones.
 
 ## Programs
 
-[The corpus](../verification/wasm_link_programs.py) has 62 cases. Clang or rustc runs each link, as it would
+[The corpus](../verification/wasm_link_programs.py) has 78 cases. Clang or rustc runs each link, as it would
 for a user, once with LLD 23 from the pinned Rust toolchain, once
 with Bald, and once with the Lean linker unless `LATER` in the test names the case. Each program then runs in Node. Its output and exit status
 must match a recorded file, and its imports and exports must have the
@@ -217,7 +234,7 @@ same names with every linker.
 | `c-*` | C without a library: data, tables, archives, weak symbols, host imports, custom sections, `-r`, wasm64, and options that change the layout |
 | `reject-*` | Links that must fail, with the name that the error must give |
 | `wasi-*` | C with wasi-libc, as a command and as a reactor |
-| `cxx-*` | C++ with libc++, and exceptions across files |
+| `cxx-*` | C++ with libc++: classes, templates and constructors across files, a reactor, and exceptions of every kind: both encodings, shared with JavaScript, through JavaScript, from archives |
 | `rust-*` | `wasm32-wasip1` programs, a panic, `cdylib`, `staticlib` and crates with C code |
 | `threads-*` | Shared memory and thread-locals in C, and `std::thread` on `wasm32-wasip1-threads` |
 | `shared-*` | A main and a side module that use each other's functions and data |
@@ -241,7 +258,9 @@ A few facts about the tools shaped the cases:
 - Clang 18's wasm64 objects call through 32-bit table indices, and LLD 23
   always makes a 64-bit table, so the result is invalid. These cases
   compile Clang's LLVM IR with the pinned Rust's `llc`.
-- Node 22 has no 64-bit tables. The test then links the wasm64 cases without
+- It cannot write `try_table` either, so those cases compile its bitcode with the same `llc`.
+- LLD cannot read the file it writes with `-r` from its own `-r` file, if a COMDAT group had several copies.
+- Node 22 has no 64-bit tables or `try_table`. The test then links those cases without
   running them, and says so. CI uses Node 24.
 - Ubuntu's libc++abi for WASI has no exceptions. `cxx/throw_runtime.cc`
   supplies the few functions that throwing and catching need.

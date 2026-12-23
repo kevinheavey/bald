@@ -21,9 +21,10 @@ pub enum ScopeEdge {
 /// forms.
 pub fn scope_edge(kind: u16) -> Option<ScopeEdge> {
     match kind {
-        // S_THUNK32, S_BLOCK32, S_GPROC32, S_LPROC32, S_SEPCODE,
-        // S_LPROC32_DPC, and S_LPROC32_ID, S_GPROC32_ID, S_LPROC32_DPC_ID.
-        0x1102 | 0x1103 | 0x110f | 0x1110 | 0x1132 | 0x1155 | 0x1146 | 0x1147 | 0x1156 => {
+        // S_THUNK32, S_BLOCK32, S_WITH32, S_GPROC32, S_LPROC32, S_GMANPROC,
+        // S_LMANPROC, S_SEPCODE, S_LPROC32_DPC, and S_LPROC32_ID,
+        // S_GPROC32_ID, S_LPROC32_DPC_ID.
+        0x1102..=0x1104 | 0x112a | 0x112b | 0x110f | 0x1110 | 0x1132 | 0x1155 | 0x1146 | 0x1147 | 0x1156 => {
             Some(ScopeEdge::Opens(Nesting::Block))
         }
         // S_INLINESITE, S_INLINESITE2.
@@ -33,5 +34,12 @@ pub fn scope_edge(kind: u16) -> Option<ScopeEdge> {
         // S_INLINESITE_END.
         0x114e => Some(ScopeEdge::Closes(Nesting::Inline)),
         _ => None,
+    }
+}
+
+#[test]
+fn with_blocks_and_managed_procedures_open_scopes() {
+    for kind in [0x1104, 0x112a, 0x112b] {
+        assert_eq!(scope_edge(kind), Some(ScopeEdge::Opens(Nesting::Block)), "{kind:#x}");
     }
 }

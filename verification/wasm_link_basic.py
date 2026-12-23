@@ -46,6 +46,7 @@ for (const line of fs.readFileSync(0, 'utf8').split('\n').filter(x => x)) {
     env[i.module][i.name] = i.kind == 'function' ? x => { log.push(x); return 5; } :
       i.kind == 'memory' ? new WebAssembly.Memory({initial: n(40), maximum: n(50), address}) :
       i.kind == 'table' ? new WebAssembly.Table({initial: n(100), element: 'anyfunc', address}) :
+      i.kind == 'tag' ? new WebAssembly.Tag({parameters: [address]}) :
       new WebAssembly.Global({value: address, mutable: true}, n(0));
   }
   const {exports} = new WebAssembly.Instance(module, env);

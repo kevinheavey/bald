@@ -55,6 +55,9 @@ effects can hide a bug in Bald:
 - Programs that throw are not compared if they link a `-r` object that cannot be
   split at its symbols. `ld64.lld` then gives every function the first
   exception table.
+- In an object made with `-r`, Bald drops code that nothing refers to and that has only an
+  assembler label (`l1`), if another file supplies its weak functions. `ld64.lld` keeps it, and
+  so can import a function that Bald does not. Seed 302446 shows this.
 
 ## What was run
 
@@ -78,6 +81,10 @@ They found these bugs in Bald, all while the fuzzer was being written. Each has 
   `__TEXT,__text`.
 - `-dead_strip` kept unused functions of a dylib that the compiler lets the
   linker hide (`.weak_def_can_be_hidden`).
+
+Later, [random links of archives](../verification/link_order_programs.py) found that
+Bald kept the wrong copy of a weak definition if archive members load each
+other. The options fuzzer missed it: its weak copies are mostly alike.
 
 The checkers refused four kinds of good image, and now accept them: programs
 at a fixed address, static programs with pointers but no table of indirect

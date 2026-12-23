@@ -90,6 +90,34 @@ def fields : List Field :=
     | some a, some file => p.fixups.toList.map fun q => ⟨i,file,a+q.offset,q⟩
     | _, _ => []
 
+/-- Where a call of a symbol has to arrive: at its stub or, without one, at the symbol. -/
+def landing (r : Referent) : Option Nat :=
+  match x.resolve r with
+  | none => none
+  | some d => match d.stub, d.home with
+    | some a, _ => some a.toNat
+    | none, .image a => some a.toNat
+    | none, _ => none
+
+/-- Whether a `bl` at one address can reach another: 128 MB either way. -/
+def reaches (source target : Nat) : Bool := Reloc.fits 26 (((target : Int)-source)/4)
+
+/-- The thunk that a call has to go through because the symbol is too far away. -/
+def Field.detour (f : Field) (r : Referent) : Option Nat :=
+  if f.fixup.kind.code != 2 then none else
+  match x.layout.thunks[r]?, x.landing r with
+  | some all, some a => if reaches f.address a then none else all.find? (reaches f.address)
+  | _, _ => none
+
+/-- The file's context, where a thunk takes the place of a stub. -/
+def Field.context (f : Field) : Reloc.Context :=
+  let symbol := fun i =>
+    let r := x.job.resolved.referent f.file i
+    (x.resolve r).map fun d => match f.detour x r with
+      | some a => { d with stub := some (a : Int) }
+      | none => d
+  { x.context f.file with symbol }
+
 def Field.source (f : Field) : Piece := x.plan.pieces.all[f.piece]!
 
 def Field.site (f : Field) : Reloc.Site where
@@ -99,7 +127,7 @@ def Field.site (f : Field) : Reloc.Site where
 
 /-- The formula's result: bytes for the field, or a pointer for dyld. -/
 def Field.result (f : Field) : Result Reloc.Output :=
-  Reloc.apply (x.context f.file) (f.site x) f.fixup (f.source x).data
+  Reloc.apply (f.context x) (f.site x) f.fixup (f.source x).data
 
 /-- The pointers that make dyld store a symbol's address plus an addend.
 Chained fixups say it once. The older streams fill in this image's
@@ -260,8 +288,24 @@ def indirect : List Indirect :=
     | .global name => (rows[name]?).elim .unnamed .symbol
     | .own .. => .unnamed
 
-/-- A row for each function, and rows without an encoding between them. -/
-def unwindRows : Result (List Unwind × Nat) := do
+/-- What the unwinder has to find from each address between the row's start and `stop`. -/
+structure Rule where
+  row : Unwind
+  stop : Nat
+  /-- The unwind program, if it is in `__eh_frame`. -/
+  program : Option ByteArray
+  deriving DecidableEq, Inhabited
+
+/-- The encoding of a function whose record in `__eh_frame` is this piece. It
+has 24 bits for the record's place. Zero makes the unwinder search all records. -/
+def deferring (encoding record : Nat) : Result Nat := do
+  let some a := x.spot (record,0) | throw "an unwind record is not in the output"
+  let some s := x.layout.find? "__TEXT" "__eh_frame" | throw "there is no __eh_frame"
+  let offset := a-s.address
+  return encoding+if offset < 2^24 then offset else 0
+
+/-- A rule for each function, and rules without an encoding between them. -/
+def unwindRows : Result (List Rule × Nat) := do
   let rows ← x.plan.functions.toList.mapM fun f => do
     let some start := x.spot (f.piece,f.offset) | throw "an unwind record is about a function that is not in the output"
     let personality ← match f.personality with
@@ -274,15 +318,18 @@ def unwindRows : Result (List Unwind × Nat) := do
       | some s => match x.spot s with
         | some a => pure (some a)
         | none => throw "an exception table is not in the output"
-    return ((⟨start,f.encoding,personality,lsda⟩ : Unwind),start+f.length)
-  let sorted := rows.mergeSort fun a b => a.1.start ≤ b.1.start
+    let encoding ← match f.frame with
+      | none => pure f.encoding
+      | some (record,_) => x.deferring f.encoding record
+    return (⟨⟨start,encoding,personality,lsda⟩,start+f.length,f.frame.map (·.2)⟩ : Rule)
+  let sorted := rows.mergeSort fun a b => a.row.start ≤ b.row.start
   let mut out := []
   let mut finish := 0
-  for (r,stop) in sorted do
-    require (finish ≤ r.start) s!"two unwind records are about the code at {r.start}"
-    if finish != 0 && finish < r.start then out := ⟨finish,0,none,none⟩ :: out
+  for r in sorted do
+    require (finish ≤ r.row.start) s!"two unwind records are about the code at {r.row.start}"
+    if finish != 0 && finish < r.row.start then out := ⟨⟨finish,0,none,none⟩,r.row.start,none⟩ :: out
     out := r :: out
-    finish := stop
+    finish := r.stop
   return (out.reverse,finish)
 
 /-- Starts of functions, for debuggers: whatever a symbol names in the code, and what has an unwind record. -/

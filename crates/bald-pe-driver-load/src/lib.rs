@@ -425,13 +425,13 @@ pub fn load<'link>(
         let helper = if i386 { "___delayLoadHelper2@8" } else { "__delayLoadHelper2" };
         command_directives.push(DirectiveOption::Include.spell_str(helper));
     }
-    let optional_start = command_directives.len();
-    let imported_directives = whole_directives.len();
+    let script_requests = request.script_requests(&implicit_assignments, gnu);
+    let (optional_start, imported_directives) = (command_directives.len(), whole_directives.len());
     for (name, object) in inputs::driver_optional_includes(
         par,
         lld,
         &pe_args.include_optional,
-        undefined.iter().map(|name| name.as_bytes()),
+        undefined.iter().map(|name| name.as_bytes()).chain(script_requests.iter().map(Vec::as_slice)),
         &pe_args.include_glob,
         &datas,
     )? {

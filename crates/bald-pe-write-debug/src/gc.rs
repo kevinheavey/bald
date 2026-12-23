@@ -80,6 +80,10 @@ pub(super) fn prune(debug: &[u8], dead: &[usize]) -> Result<Vec<u8>> {
                 record_at += len;
             }
             ensure!(scopes.is_empty(), "unclosed CodeView scope during GC");
+            if filtered.is_empty() && !data.is_empty() {
+                at = next; // An empty subsection would be reported as the object's own.
+                continue;
+            }
             filtered.as_slice()
         } else {
             data

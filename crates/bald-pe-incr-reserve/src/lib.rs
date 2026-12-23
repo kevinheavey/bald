@@ -115,9 +115,13 @@ pub fn reserve(
                 let shift = tail_shift(prefix, start + len, alignment);
                 outsec.size += shift;
                 outsec.initialized_size = Some(start + len);
-                par.iter_mut(&mut prepared.placements).for_each(|placements| {
-                    for placement in placements {
-                        if !placement.dropped() && placement.out.index() == index {
+                par.iter_mut(&mut prepared.placements).zip(objects).for_each(|(placements, object)| {
+                    for (section, placement) in placements.iter_mut().enumerate() {
+                        if !placement.dropped()
+                            && placement.out.index() == index
+                            && placement.off >= prefix
+                            && !bald_pe_section_plan::zeros::stays(object, section)
+                        {
                             shift_offset(&mut placement.off, prefix, shift);
                         }
                     }

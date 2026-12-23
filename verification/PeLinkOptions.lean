@@ -1,4 +1,5 @@
 import CoreLinkCommand
+import PeLinkInput
 
 /-! The command line of a link, in the words of `ld` and `ld.lld` or in those
 of `lld-link`. An option that would change the program and is not supported is
@@ -19,6 +20,8 @@ inductive Operand where
 
 structure Job where
   style : Style
+  /-- Without an option for it, `settle` takes that of the first object. -/
+  machine : Option Machine := none
   out : Option String := none
   /-- In order. -/
   inputs : Array Operand := #[]
@@ -28,9 +31,11 @@ structure Job where
   /-- IMAGE_SUBSYSTEM_*. -/
   subsystem : Option Nat := none
   version : Nat × Nat := (6,0)
-  system : Nat × Nat := (6,0)
+  /-- That of the subsystem unless it is given. -/
+  system : Option (Nat × Nat) := none
   image : Nat × Nat := (0,0)
-  base : Nat := 0x140000000
+  /-- Zero until `settle` chooses one. -/
+  base : Nat := 0
   /-- Reserve, then commit. -/
   stack : Nat × Nat
   heap : Nat × Nat := (0x100000,0x1000)
@@ -39,10 +44,12 @@ structure Job where
   /-- IMAGE_DLLCHARACTERISTICS_*. The first setting is to run at any address,
   above 4 GiB too, without executable data, and on a terminal server. -/
   protections : Nat := 0x8160
+  /-- List the exception handlers of an i386 program, so that Windows calls no others. -/
+  safe : Bool
   /-- The image runs only at its own base. -/
   fixed : Bool := false
-  /-- IMAGE_FILE_LARGE_ADDRESS_AWARE. -/
-  large : Bool := true
+  /-- IMAGE_FILE_LARGE_ADDRESS_AWARE. Unless told otherwise, only 64-bit images have it. -/
+  large : Option Bool := none
   /-- Leave out COMDAT sections that nothing needs. -/
   collect : Bool
   /-- Keep DWARF sections. -/
@@ -55,6 +62,8 @@ structure Job where
   defaults : Array String := #[]
   /-- Those to ignore. `none` stands for all of them. -/
   banned : Array (Option String) := #[]
+  /-- Whether an i386 function can be found by the name of another calling convention. -/
+  conventions : Bool := true
   /-- What a name means if nothing defines it. -/
   alternates : Array (String × String) := #[]
   /-- Log2 of the alignment of tentative storage. -/
@@ -64,8 +73,8 @@ structure Job where
   deriving Repr, Inhabited
 
 def Style.job : Style → Job
-  | .gnu => { style := .gnu, stack := (0x200000,0x1000), collect := false, debug := true }
-  | .microsoft => { style := .microsoft, stack := (0x100000,0x1000), collect := true, debug := false }
+  | .gnu => { style := .gnu, stack := (0x200000,0x1000), collect := false, debug := true, safe := false }
+  | .microsoft => { style := .microsoft, stack := (0x100000,0x1000), collect := true, debug := false, safe := true }
 
 def digitOf (c : Char) : Option Nat :=
   if '0' ≤ c && c ≤ '9' then some (c.toNat-48)
@@ -120,6 +129,24 @@ def setSubsystem (j : Job) (s separator : String) : Result Job := do
   if rest.isEmpty then return j
   return {j with version := ← release (separator.intercalate rest)}
 
+def setBase (j : Job) (s : String) : Result Job := do
+  let n ← number s
+  require (65536 ∣ n && 0 < n && n < 2^47) s!"unsupported image base {s}"
+  return {j with base := n}
+
+/-- The machine that the output is for, once `settle` knows it. -/
+def target (j : Job) : Machine := j.machine.getD .x64
+
+/-- Fill in what depends on the machine. -/
+def settle (j : Job) (m : Machine) : Result Job := do
+  let wide := m.width == 8
+  let limit := 2^(8*m.width-1)
+  require (j.stack.1 < limit && j.heap.1 < limit) "too much stack or heap"
+  require (j.base < 2^(8*m.width)) s!"unsupported image base {j.base}"
+  -- Addresses above 4 GiB are only for 64-bit programs.
+  let j := if wide then j else j.withFlag 0x20 false
+  return { j with machine := some m, base := if j.base != 0 then j.base else if wide then 0x140000000 else 0x400000 }
+
 /-- A number that has to be a power of two in a range. -/
 def power (what s : String) (low high : Nat) : Result Nat := do
   let n ← number s
@@ -139,7 +166,7 @@ private def harmless : List String :=
   ["(",")","start-group","end-group","as-needed","no-as-needed","enable-auto-import","disable-auto-import",
    "enable-runtime-pseudo-reloc","enable-runtime-pseudo-reloc-v2","disable-runtime-pseudo-reloc",
    "no-insert-timestamp","no-build-id","color-diagnostics","no-color-diagnostics","fatal-warnings","no-fatal-warnings",
-   "no-warnings","w","enable-stdcall-fixup","disable-stdcall-fixup","warn-duplicate-exports","no-allow-shlib-undefined",
+   "no-warnings","w","warn-duplicate-exports","no-allow-shlib-undefined",
    "allow-shlib-undefined","warn-common","no-dynamic-linker","no-undefined","g","enable-reloc-section",
    "stats","no-map-whole-files","exclude-all-symbols","export-dynamic-symbol","O","O0","O1","O2","O3"]
 
@@ -163,8 +190,10 @@ private def gnuFlag (j : Job) (mode : Mode) (name : String) : Option (Job × Mod
     | "no-isolation" => some (j.withFlag 0x200 true)
     | "no-seh" => some (j.withFlag 0x400 true)
     | "no-bind" => some (j.withFlag 0x800 true)
-    | "large-address-aware" => some {j with large := true}
-    | "disable-large-address-aware" => some {j with large := false}
+    | "large-address-aware" => some {j with large := some true}
+    | "disable-large-address-aware" => some {j with large := some false}
+    | "enable-stdcall-fixup" => some {j with conventions := true}
+    | "disable-stdcall-fixup" => some {j with conventions := false}
     | "disable-reloc-section" => some {j with fixed := true}
     | _ => if harmless.contains name then some j else none
   match j?, name with
@@ -182,19 +211,21 @@ private def gnuValue (j : Job) (mode : Mode) (name value : String) : Option (Res
   | "l" | "library" => some (.ok {j with inputs := j.inputs.push (.library value mode.archive mode.whole)})
   | "e" | "entry" => some (.ok {j with entry := some (named value)})
   | "u" | "undefined" | "require-defined" => some (.ok {j with roots := j.roots.push (named value)})
-  | "m" => some (if value == "i386pep" then .ok j else .error s!"unsupported machine {value}")
+  | "m" => some <| match value with
+    | "i386pep" => .ok {j with machine := some .x64}
+    | "i386pe" => .ok {j with machine := some .i386}
+    | "arm64pe" => .ok {j with machine := some .arm64}
+    | _ => .error s!"unsupported machine {value}"
   | "subsystem" => some (j.setSubsystem value ":")
-  | "image-base" => some do
-    let n ← number value
-    return {j with base := n}
+  | "image-base" => some (j.setBase value)
   | "stack" => some do return {j with stack := ← sizes j.stack value}
   | "heap" => some do return {j with heap := ← sizes j.heap value}
   | "section-alignment" => some do return {j with sectionAlign := ← Job.power "section alignment" value 4096 (2^20)}
   | "file-alignment" => some do return {j with fileAlign := ← Job.power "file alignment" value 512 4096}
   | "major-subsystem-version" => some do return {j with version := (← number value,j.version.2)}
   | "minor-subsystem-version" => some do return {j with version := (j.version.1,← number value)}
-  | "major-os-version" => some do return {j with system := (← number value,j.system.2)}
-  | "minor-os-version" => some do return {j with system := (j.system.1,← number value)}
+  | "major-os-version" => some do return {j with system := some (← number value,(j.system.getD j.version).2)}
+  | "minor-os-version" => some do return {j with system := some ((j.system.getD j.version).1,← number value)}
   | "major-image-version" => some do return {j with image := (← number value,j.image.2)}
   | "minor-image-version" => some do return {j with image := (j.image.1,← number value)}
   | "icf" => some (if value == "none" then .ok j else .error "unsupported option --icf")
@@ -247,7 +278,7 @@ private def silent : List String :=
 /-- Only i386 has the table that `/safeseh` is about. -/
 private def silentAlone : List String := ["safeseh"]
 private def silentWith : List (String × String) :=
-  [("debug","none"),("manifest","no"),("safeseh","no"),("guard","no"),("cetcompat","no"),("integritycheck","no"),
+  [("debug","none"),("manifest","no"),("guard","no"),("cetcompat","no"),("integritycheck","no"),
    ("profile","no"),("release","no")]
 
 /-- `A=B`. -/
@@ -265,24 +296,31 @@ def microsoft (j : Job) (arg : String) : Option (Result Job) :=
   | "entry", some v => some (.ok {j with entry := some (named v)})
   | "include", some v => some (.ok {j with roots := j.roots.push (named v)})
   | "subsystem", some v => some (j.setSubsystem v ",")
-  | "base", some v => some do return {j with base := ← number v}
+  | "base", some v => some (j.setBase v)
   | "stack", some v => some do return {j with stack := ← sizes j.stack v}
   | "heap", some v => some do return {j with heap := ← sizes j.heap v}
   | "align", some v => some do return {j with sectionAlign := ← Job.power "section alignment" v 4096 (2^20)}
   | "filealign", some v => some do return {j with fileAlign := ← Job.power "file alignment" v 512 4096}
   | "version", some v => some do return {j with image := ← release v}
-  | "osversion", some v => some do return {j with system := ← release v}
-  | "machine", some v => some (if ["x64","amd64"].contains v.toLower then .ok j else .error s!"unsupported machine {v}")
+  | "osversion", some v => some do return {j with system := some (← release v)}
+  | "machine", some v => some <| match v.toLower with
+      | "x64" | "amd64" => .ok {j with machine := some .x64}
+      | "x86" | "i386" => .ok {j with machine := some .i386}
+      | "arm64" => .ok {j with machine := some .arm64}
+      | _ => .error s!"unsupported machine {v}"
   | "opt", some v => some <| (v.toLower.splitOn ",").foldlM (fun j w => match w with
       | "ref" => .ok {j with collect := true}
       | "noref" => .ok {j with collect := false}
       -- Merging equal functions is only allowed, and never done.
       | "icf" | "noicf" | "safeicf" | "lbr" | "nolbr" => .ok j
       | _ => if w.startsWith "icf=" || w.startsWith "lldlto=" then .ok j else .error s!"unsupported option {arg}") j
+  | "safeseh", none => some (.ok {j with safe := true})
+  | "safeseh", some "no" => some (.ok {j with safe := false})
+  | "noseh", none => some (.ok (j.withFlag 0x400 true))
   | "fixed", none => some (.ok {j with fixed := true})
   | "fixed", some "no" => some (.ok {j with fixed := false})
-  | "largeaddressaware", none => some (.ok {j with large := true})
-  | "largeaddressaware", some "no" => some (.ok {j with large := false})
+  | "largeaddressaware", none => some (.ok {j with large := some true})
+  | "largeaddressaware", some "no" => some (.ok {j with large := some false})
   | "debug", some "dwarf" => some (.ok {j with debug := true})
   | "nodefaultlib", none => some (.ok {j with banned := j.banned.push none})
   | "nodefaultlib", some v => some (.ok {j with banned := j.banned.push (some v)})
@@ -333,10 +371,8 @@ def parse (style : Style) (args : List String) : Result Job := do
   let j ← match style with
     | .gnu => parseGnu style.job {} args
     | .microsoft => parseMicrosoft style.job args
-  require (65536 ∣ j.base && 0 < j.base && j.base < 2^47) s!"unsupported image base {j.base}"
   require (j.stack.2 ≤ j.stack.1 && j.heap.2 ≤ j.heap.1) "more stack or heap is committed than reserved"
-  require (j.stack.1 < 2^63 && j.heap.1 < 2^63) "too much stack or heap"
-  require ([j.version,j.system,j.image].all fun v => v.1 < 65536 && v.2 < 65536) "invalid version"
+  require ([j.version,j.system.getD j.version,j.image].all fun v => v.1 < 65536 && v.2 < 65536) "invalid version"
   require (!j.inputs.isEmpty) "no input files"
   return if j.fixed then j.withFlag 0x40 false else j
 
@@ -352,7 +388,7 @@ def directive (j : Job) (arg : String) : Result Job := do
     let k ← r
     return {k with
       out := j.out, entry := j.entry <|> k.entry, subsystem := j.subsystem <|> k.subsystem
-      inputs := j.inputs, searches := j.searches }
+      machine := j.machine, inputs := j.inputs, searches := j.searches }
   | none => throw s!"unsupported directive {name}{(value.map (":" ++ ·)).getD ""}"
 
 end PeLink.Link

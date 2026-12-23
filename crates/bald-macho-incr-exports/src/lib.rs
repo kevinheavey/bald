@@ -242,7 +242,8 @@ pub fn rewrite(
 }
 
 /// Whether the image binds something to the weak definition `name` that the
-/// patch does not write: a slot, or a pointer in an unchanged object.
+/// patch does not write: a slot, or a pointer in an unchanged object. One
+/// with a weak copy of its own, which lost, is not among the users.
 fn keeps_weak_binds(request: &Request<'_>, name: &[u8]) -> bool {
     let (state, mini) = (request.state, request.mini);
     if state.local_got().any(|(used, _)| used.as_bytes() == name) {
@@ -253,6 +254,10 @@ fn keeps_weak_binds(request: &Request<'_>, name: &[u8]) -> bool {
         || state.global_index_bytes(name).is_some_and(|global| {
             let changed = bald_macho_incr_gone::ref_counts(state, mini.old.recorded().chain(&mini.removed), false);
             state.users(global) > changed.get(&global).copied().unwrap_or(0)
+                || bald_macho_incr_live::weak::Copies::new(state, mini.old.recorded().chain(&mini.removed).copied())
+                    .outside(state, global)
+                    .copies
+                    != 0
         })
 }
 

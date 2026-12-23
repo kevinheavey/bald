@@ -43,7 +43,7 @@ STACK_BASE = 0x240000000
 STACK_SIZE = 0x400000
 
 DATA_SYMS = {'___stack_chk_guard': 8, '__objc_empty_cache': 64, '_ext_data_arr': 8192,
-             '_OBJC_METACLASS_$_NSObject': 64, '__ZTIi': 64, '__ZTIPKc': 64,
+             '_OBJC_METACLASS_$_NSObject': 64, '__ZTIi': 64, '__ZTIl': 64, '__ZTIPKc': 64,
              '__ZTVN10__cxxabiv117__class_type_infoE': 64, '__ZTVN10__cxxabiv120__si_class_type_infoE': 64,
              '_errno_tlv': 64}
 

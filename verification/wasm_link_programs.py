@@ -53,8 +53,8 @@ class Case:
     error: str = ""
     # Whether the last step has to fail, instead of the program running.
     rejected: bool = False
-    # Whether the module needs 64-bit tables, which Node 22 lacks.
-    wide: bool = False
+    # Whether the module needs 64-bit tables or `try_table`, which Node 22 lacks.
+    modern: bool = False
 
 
 def clang(*args, target="wasm32-unknown-unknown"):
@@ -134,7 +134,7 @@ def freestanding():
         yield Case(f"c-wasm64{level}", [
             clang(level, "-S", "-emit-llvm", "-c", *files, target="wasm64-unknown-unknown"),
             *(["llc", level, "-filetype=obj", f"{name}.ll", "-o", f"{name}.o"] for name in ("files", "files2")),
-            clang("files.o", "files2.o", RUN, *OUT, target="wasm64-unknown-unknown")], "c/files.out", wide=True)
+            clang("files.o", "files2.o", RUN, *OUT, target="wasm64-unknown-unknown")], "c/files.out", modern=True)
 
 
 def rejected():
@@ -147,6 +147,11 @@ def rejected():
                error="absent", rejected=True)
     yield Case("reject-mismatch", [clang("-O1", "src:c/mismatch.c", "src:c/mismatch2.c", RUN,
                                          wl("--fatal-warnings"), *OUT)], "", error="helper", rejected=True)
+    # LLD demangles names.
+    yield Case("reject-vtable", [clang("src:cxx/missing.cc", answer, *OUT)], "", error="Missing", rejected=True)
+    yield Case("reject-duplicate-function", [
+        clang("-c", "src:cxx/classes3.cc"), clang("classes3.o", "src:cxx/classes3.cc", wl("--no-entry"), *OUT)], "",
+               error="replaceable", rejected=True)
     yield Case("reject-shared-memory", [clang("src:c/tiny.c", answer, *OUT, wl("--shared-memory", "--max-memory=131072"))],
                "", error="atomics", rejected=True)
 
@@ -170,6 +175,40 @@ def hosted():
         yield Case(f"cxx-exceptions{level}", [cxx(
             level, "-fwasm-exceptions", "src:cxx/throw.cc", "src:cxx/throw2.cc", "src:cxx/throw_runtime.cc", *OUT)],
                    "cxx/throw.out", "wasi")
+        # `try_table`, which Clang 18 cannot write.
+        yield Case(f"cxx-try-table{level}", [
+            cxx(level, "-fwasm-exceptions", "-emit-llvm", "-c", "src:cxx/throw.cc", "src:cxx/throw2.cc"),
+            *(["llc", level, "-filetype=obj", "-wasm-enable-eh", "-exception-model=wasm", "-wasm-use-legacy-eh=false",
+               f"{name}.bc", "-o", f"{name}.o"] for name in ("throw", "throw2")),
+            cxx(level, "-fwasm-exceptions", "throw.o", "throw2.o", "src:cxx/throw_runtime.cc", *OUT)],
+                   "cxx/throw.out", "wasi", modern=True)
+
+    # Ubuntu's libc++ throws, so even programs that do not need the functions for that.
+    classes = ("classes", "classes2", "classes3", "throw_runtime")
+    sources = [f"src:cxx/{name}.cc" for name in classes]
+    objects = [f"{name}.o" for name in classes]
+    flags = {"O0": ["-O0"], "O2": ["-O2"], "Oz": ["-Oz", wl("--compress-relocations", "--strip-all")],
+             "sections": ["-O1", "-ffunction-sections", "-fdata-sections", wl("--no-merge-data-segments")],
+             "everything": ["-O1", "-g", wl("--no-gc-sections", "--export-dynamic")]}
+    for name, options in flags.items():
+        yield Case(f"cxx-classes-{name}", [cxx("-fwasm-exceptions", *options, *sources, *OUT)], "cxx/classes.out", "wasi")
+    compiled = cxx("-O1", "-g", "-fwasm-exceptions", "-c", *sources)
+    yield Case("cxx-classes-relocatable", [
+        compiled, clang("-r", *objects[:3], "-o", "joined.o"), cxx("joined.o", objects[3], *OUT)], "cxx/classes.out", "wasi")
+    yield Case("cxx-archive", [
+        cxx("-O1", "-fwasm-exceptions", "-c", "src:cxx/throw.cc", "src:cxx/throw2.cc", "src:cxx/throw_runtime.cc"),
+        ["llvm-ar", "rcs", "libthrow.a", "throw_runtime.o", "throw2.o"],
+        cxx("throw.o", "-L.", "-lthrow", *OUT)], "cxx/throw.out", "wasi")
+    yield Case("cxx-reactor", [cxx("-mexec-model=reactor", "-O1", "-fwasm-exceptions", "src:cxx/reactor.cc",
+                                   "src:cxx/throw_runtime.cc", *OUT)], "cxx/reactor.out", "wasi", args=("size", "next", "next"))
+    for level in ("-O0", "-O2"):
+        yield Case(f"cxx-foreign{level}", [clang(
+            level, "-fwasm-exceptions", "src:cxx/foreign.cc", *OUT, wl("--no-entry", "--export-dynamic"))],
+                   "cxx/foreign.out", "src:cxx/foreign.mjs")
+        # `--import-undefined` and the exported table are what emcc asks for.
+        yield Case(f"cxx-invoke{level}", [clang(
+            level, "-fexceptions", "-mllvm", "-enable-emscripten-cxx-exceptions", "src:cxx/invoke.cc", RUN, *OUT,
+            wl("--export=setThrew", "--import-undefined", "--export-table", "--growable-table"))], "cxx/invoke.out", "src:cxx/invoke.mjs")
 
 
 def rusty():
@@ -264,7 +303,7 @@ def build(case, linker, where, tools, paths, env):
     return result
 
 
-def check(case, linkers, root, paths, wide):
+def check(case, linkers, root, paths, modern):
     """Link one case with every linker and compare what the programs do."""
     interfaces = {}
     for linker, path in linkers.items():
@@ -284,7 +323,7 @@ def check(case, linkers, root, paths, wide):
             assert result.returncode, f"{linker} accepted the link"
             assert case.error in result.stderr, f"{linker}: {case.error!r} is not in\n{result.stderr}"
             continue
-        if case.wide and not wide:
+        if case.modern and not modern:
             continue
         result = run([NODE, CORPUS / "run.mjs", where / "interface.json", corpus(case.host),
                       *case.modules, *case.args], where, env)
@@ -340,20 +379,20 @@ def main():
     paths = {name: tool(name) for name in ("clang", "clang++", "llvm-ar", "llc")}
     # The cases run outside the checkout, where its toolchain file has no effect.
     paths["toolchain"] = re.search(r'channel = "(.*)"', (ROOT / "rust-toolchain.toml").read_text())[1]
-    # A module that only has a 64-bit table.
+    # A module that only has a 64-bit table. Node 24 was the first with those and `try_table`.
     probe = "WebAssembly.validate(Uint8Array.of(0,97,115,109,1,0,0,0,4,4,1,112,4,0)) || process.exit(1)"
-    wide = subprocess.run([NODE, "-e", probe]).returncode == 0
-    if not wide and any(c.wide for c in work):
+    modern = subprocess.run([NODE, "-e", probe]).returncode == 0
+    if not modern and any(c.modern for c in work):
         if os.environ.get("CI"):
             sys.exit(f"{NODE} lacks 64-bit tables")
-        print(f"{NODE} lacks 64-bit tables, so wasm64 programs are linked but not run")
+        print(f"{NODE} lacks 64-bit tables, so wasm64 programs and `try_table` are linked but not run")
 
     with tempfile.TemporaryDirectory(prefix="wasm-programs-") as temporary:
         root = args.keep.resolve() if args.keep else Path(temporary)
         root.mkdir(exist_ok=True)
         failed = 0
         with ThreadPoolExecutor(args.jobs) as pool:
-            jobs = [(c, pool.submit(check, c, linkers, root, paths, wide)) for c in work]
+            jobs = [(c, pool.submit(check, c, linkers, root, paths, modern)) for c in work]
             for case, job in jobs:
                 if error := job.exception():
                     failed += 1

@@ -15,6 +15,7 @@ bald-coff.workspace = true
 bald-incremental-slots.workspace = true
 bald-pe-write-plan.workspace = true
 bald-pe-write-prepare.workspace = true
+bald-pe-section-plan.workspace = true
 rustc-hash.workspace = true
 rayon.workspace = true
 

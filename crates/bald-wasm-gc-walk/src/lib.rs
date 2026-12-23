@@ -236,8 +236,13 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
             if !export && !keep {
                 continue;
             }
-            // Nor does another file's definition that lost to the wrapped one.
-            if !s.undefined() && bald_wasm_wrap::wrap::is_missing_wrapper(&selection.objects[r.0]) {
+            // Nor does another file's definition that lost to the wrapped one,
+            // or an input's own __real_ function, which stands for the original.
+            if !s.undefined()
+                && (bald_wasm_wrap::wrap::is_missing_wrapper(&selection.objects[r.0])
+                    || (selection.objects[r.0].symbols[r.1].undefined()
+                        && bald_wasm_wrap::wrap::output_name(opts, s.name) != s.name))
+            {
                 continue;
             }
             // A nominated alias exports its own resolved body under that

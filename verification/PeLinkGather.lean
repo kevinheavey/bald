@@ -1,5 +1,5 @@
 import PeLinkReadArchive
-import PeLinkPlan
+import PeLinkReach
 
 /-! Find and read the inputs of a job, and choose the files that take part.
 A file that is loaded can ask for more libraries and change options, so this
@@ -49,15 +49,17 @@ def findDefault [Disk m] (j : Job) (name : String) : m String :=
     | some p => return p
     | none => find j (.library ((if name.toLower.endsWith ".lib" then (name.dropEnd 4).toString else name)) false false)
 
-/-- Whether an object on the command line defines a name. -/
-private def definesName (inputs : List Input) (name : String) : Bool := inputs.any fun
-  | .object o => o.symbols.any fun s => s.name == name && s.isGlobal && s.location != .undefined
+/-- Whether an object on the command line defines one of some names. -/
+private def definesName (inputs : List Input) (names : String → Bool) : Bool := inputs.any fun
+  | .object o => o.symbols.any fun s => names s.name && s.isGlobal && s.location != .undefined
   | _ => false
 
 /-- The entry point and subsystem. `lld-link` infers what is missing from the
 functions in object files, where MinGW always calls the same names. -/
 def start (j : Job) (inputs : List Input) : Result (String × Nat) := do
-  let has := definesName inputs
+  let decorate := j.target.decorate
+  -- `WinMain` is called `_WinMain@16` on i386.
+  let has := fun name => definesName inputs fun s => s == decorate name || j.target == .i386 && isStdcall (decorate name) s
   let mains := [("main",3,"mainCRTStartup"),("wmain",3,"wmainCRTStartup"),("WinMain",2,"WinMainCRTStartup"),
     ("wWinMain",2,"wWinMainCRTStartup")].filter (has ·.1)
   let subsystem ← match j.subsystem, j.style, mains with
@@ -66,9 +68,11 @@ def start (j : Job) (inputs : List Input) : Result (String × Nat) := do
     | none, .microsoft, m::_ => pure m.2.1
     | none, .microsoft, [] => throw "no subsystem is given, and the program has no main function"
   match j.entry, j.style, mains.find? (·.2.1 == subsystem) with
-  | some e, _, _ => return (e,subsystem)
-  | none, .gnu, _ => return (if subsystem == 2 then "WinMainCRTStartup" else "mainCRTStartup",subsystem)
-  | none, .microsoft, some m => return (m.2.2,subsystem)
+  -- MinGW drivers write the underscore of an i386 name themselves.
+  | some e, .gnu, _ => return (if e.startsWith "_" then e else decorate e,subsystem)
+  | some e, .microsoft, _ => return (decorate e,subsystem)
+  | none, .gnu, _ => return (decorate (if subsystem == 2 then "WinMainCRTStartup" else "mainCRTStartup"),subsystem)
+  | none, .microsoft, some m => return (decorate m.2.2,subsystem)
   | none, .microsoft, none => throw "no entry point is given, and the program has no main function"
 
 /-- What the directives of the chosen files add to a job. -/
@@ -101,7 +105,8 @@ def gatherFrom [Disk m] (inputs : List Input) (paths : List String) (j : Job) :
       (libraries.findIdx? (·.1 == n.path)).elim m (m.insert n.name)
     let r ← Disk.lift (Resolved.run {
       inputs, positions, libraries := libraries.map (·.2), includes := j.roots.toList, defaults := wantedDefaults j
-      entry := [entry], alternates := j.alternates.toList })
+      entry := [entry], alternates := j.alternates.toList
+      guessed := fun name => j.target == .i386 && (j.style == .gnu && j.conventions || name == entry) })
     let k ← Disk.lift (directed j r)
     let news ← ((wantedDefaults k).eraseDups.filter fun name => !names.any (·.name == name)).mapM fun name => do
       return ({ name, path := ← findDefault k name } : Named)
@@ -125,6 +130,10 @@ def gather [Disk m] (j : Job) : m Gathered := do
     | some i => done.modify i fun f => (path,f.2 || whole)
     | none => done.push (path,whole)
   let inputs ← files.toList.mapM fun (p,whole) => do readInput p (← Disk.read p) whole
-  gatherFrom (.object (linker j.style) :: inputs) (files.toList.map (·.1)) j 64 [] []
+  let machine := j.machine <|> (inputs.findSome? fun
+    | .object o => o.machine
+    | _ => none)
+  let j ← Disk.lift (j.settle (machine.getD .x64))
+  gatherFrom (.object (linker j.style j.target) :: inputs) (files.toList.map (·.1)) j 64 [] []
 
 end PeLink.Link

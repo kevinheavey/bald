@@ -28,12 +28,16 @@ def Section.parent (s : Section) (leaders : HashMap String Nat) : Option Nat :=
       | first::rest => if [".pdata",".xdata",".eh_frame"].contains first then leaders["$".intercalate rest]? else none
       | [] => none
 
-/-- The names that lead groups, with their sections. -/
+/-- The names that lead groups, with their sections. A weak function `F` of
+Clang leads its group as `.weak.F.default.G`, but the code is still in `.text$F`. -/
 def ObjectFile.leaders (o : ObjectFile) : HashMap String Nat :=
-  (List.range o.sections.size).foldl (fun map n =>
-    match (o.sections[n]!.comdat).bind (·.leader) with
-    | some k => map.insert o.symbols[k]!.name n
-    | none => map) {}
+  -- The names of sections lack the underscore of i386 symbols.
+  let plain := fun (s : String) => if o.machine == some .i386 && s.startsWith "_" then (s.drop 1).toString else s
+  let led := (List.range o.sections.size).filterMap fun n =>
+    ((o.sections[n]!.comdat).bind (·.leader)).map fun k => (n,o.sections[n]!,plain o.symbols[k]!.name)
+  let code := led.filterMap fun (n,s,_) =>
+    if s.flags &&& 0x20000000 == 0 then none else some ("$".intercalate ((s.name.splitOn "$").drop 1),n)
+  HashMap.ofList (code ++ led.map fun (n,_,name) => (name,n))
 
 /-- The sections in input order. With `collect`, a COMDAT section stays
 only if something needs it, as for `/opt:ref`. Any other section is a

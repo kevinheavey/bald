@@ -66,7 +66,10 @@ pub fn plan<'view, 'a>(
     let mut numbering = selected.intern(|oi, object| {
         for (si, s) in object.symbols.iter().enumerate().filter(|(_, s)| !s.local() && s.kind != 3) {
             let old = canonical.entry(s.name).or_insert((oi, si));
-            if objects[old.0].symbols[old.1].undefined() && objects[old.0].symbols[old.1].weak() && !s.weak() {
+            let current = &objects[old.0].symbols[old.1];
+            // Not by a definition: with --wrap=f an input's own __real_f
+            // gives way to an undefined f.
+            if current.undefined() && current.weak() && s.undefined() && !s.weak() {
                 *old = (oi, si);
             }
         }

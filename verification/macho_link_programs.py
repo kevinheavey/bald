@@ -53,6 +53,7 @@ class Program:
     exports: dict = field(default_factory=dict)
     # The oldest macOS it may run on. Linkers choose formats by this.
     minimum: str = "13.0"
+    arches: list = field(default_factory=lambda: list(ARCHES))
 
 
 BASIC = "twice 6 3\nsquare 16 5\nnegate -5 7\n3 9 1\n0 11 5\n[shared]6[shared]6[tail-shared]11[]0\n"
@@ -82,6 +83,21 @@ drop d0
 drop d1
 drop d2
 Some("bottom") true
+"""
+FRAMES = """~bottom
+~shared
+~bottom
+~shared
+~middle
+~bottom
+~shared
+~middle
+~bottom
+~shared
+~middle
+3 700 8
+~bottom
+~shared
 """
 LIBRARY = """0:3,1:3,2:3,3.1415927ff
 411
@@ -156,6 +172,11 @@ def programs():
                   "61 1 1\n", linux=NOTHING)
     yield Program("c-library", "c_libc", ["cc -O2 main.c -o out"], "1 3 5 9\n10 1\nback\n8.8415 out\n-1 1\nhome\n", 6,
                   linux=NOTHING)
+    # 168 MB of code. A call on arm64 reaches 128 MB.
+    pads = [f"pad{i}.o" for i in range(6)]
+    yield Program("c-far", "c_far", [*(f"cc -c pad.c -o {pad}" for pad in pads),
+                                     f"cc main.c {' '.join(pads[:3])} middle.c {' '.join(pads[3:])} far.c -o out"],
+                  "far 5 3\nmain 111\nmiddle 2 6\nmiddle 145\nagain 1 5\n", 105, arches=["arm64"])
     yield Program("c-errors", "c_errors", ["!cc undefined.c -o undefined", "!cc twice.c again.c -o twice"])
 
     for name, options, minimum in [("", "", "13.0"), ("-optimized", "-O2 -Wl,-dead_strip", "13.0"), ("-old", "", "11.0")]:
@@ -165,6 +186,9 @@ def programs():
             f"cxx {options} -dynamiclib -install_name @rpath/libproblem.dylib library.cc -o libproblem.dylib",
             f"cxx {options} main.cc libproblem.dylib -Wl,-rpath,@executable_path -o out",
         ], "caught 2\nlibrary frame unwound\ncaught 4\n504\n", libraries=["libproblem.dylib"], minimum=minimum)
+        # Functions that only DWARF unwind records can describe, and others that call them.
+        yield Program(f"cxx-dwarf{name}", "cxx_dwarf", [f"cxx {options} main.cc frames.cc -o out"], FRAMES, 1,
+                      minimum=minimum)
         yield Program(f"cxx-library{name}", "cxx_library", [f"cxx {options} main.cc join.cc -o out"], LIBRARY, 9,
                       linux=NOTHING, minimum=minimum)
 
@@ -430,7 +454,7 @@ def main():
         failed = 0
         with ThreadPoolExecutor(args.jobs) as pool:
             jobs = {pool.submit(setup.check, p, l, a): f"{p.name} {a} {l.name}"
-                    for p in chosen for a in arches for l in linkers}
+                    for p in chosen for a in arches if a in p.arches for l in linkers}
             for job in as_completed(jobs):
                 if error := job.exception():
                     failed += 1

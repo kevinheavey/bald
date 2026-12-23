@@ -6,6 +6,25 @@
 "I64.Insts.CoreConvertFromU8.from" = "fun x => ok (IScalar.mk (x.bv.setWidth 64))"
 "core.num.Usize.checked_ilog2" = "fun x => if x.val = 0 then ok none else do let i ← core.num.Usize.ilog2 x; ok (some i)"
 "core.num.nonzero.NonZero.Insts.CoreCmpPartialEqNonZero.eq" = "fun x y => cmpPartialEqInst.eq (ZeroablePrimitiveInst.fromInner x.inner) (ZeroablePrimitiveInst.fromInner y.inner)"
+"rustix.backend.io.errno.Errno" = "Std.U16"
+"rustix.backend.io.errno.Errno.Insts.CoreCmpPartialEqErrno.eq" = "fun x y => ok (decide (x = y))"
+"rustix.backend.io.errno.Errno.INTR" = "ok 4#u16"
+"core.str.error.Utf8Error" = "Unit"
+"core.str.converts.from_utf8" = "fun s => ok (if (Str.utf8 s).validateUTF8 then .Ok s else .Err ())"
+"alloc.string.String.with_capacity" = "fun _ => ok \"\""
+"alloc.string.String.push" = "fun s c => ok (s.push c)"
+"alloc.borrow.CowAStrString.Insts.CoreConvertFromString.from" = "fun s => ok (.Owned s)"
+"alloc.borrow.CowASliceVec.Insts.CoreConvertFromSharedASlice.from" = "fun s => ok (.Borrowed s)"
+"alloc.borrow.CowASliceVec.Insts.CoreConvertFromVec.from" = "fun v => ok (.Owned v)"
+"std.ffi.os_str.OsStr" = "List Std.U8"
+"std.ffi.os_str.OsStr.is_empty" = "fun s => ok s.isEmpty"
+"std.path.PathBuf" = "List Std.U8"
+"std.path.Path" = "List Std.U8"
+"std.path.PathBuf.Insts.CoreOpsDerefDerefPath.deref" = "fun p => ok p"
+"std.path.Path.Insts.AllocBorrowToOwnedPathBuf.to_owned" = "fun p => ok p"
+"std.path.Path.as_os_str" = "fun p => ok p"
+"U32.Insts.CoreConvertFromChar.from" = "fun c => ok (UScalar.mk (BitVec.ofNat 32 c.toNat))"
+"core.fmt.Write.write_char.default" = "fun self c => WriteInst.write_str self (toStr (String.singleton c) (Nat.le_trans (show (String.singleton c).utf8ByteSize ≤ 4 from String.utf8ByteSize_singleton ▸ c.utf8Size_le_four) (by rw [U32.max_eq]; decide)))"
 
 [bucket-sort]
 roots = ["crate::prefixes", "crate::advance"]
@@ -27,7 +46,33 @@ roots = ["crate::recorded::StrictChurn::from_hashes", "crate::recorded::StrictCh
 cases = "CommandStampCases"
 modules = { CommandStamp = ["stamp_belongs_to_recorded_command"] }
 
+[input-cache-io]
+roots = ["crate::read_candidate::read_with"]
+cases = "ExactReadCases"
+modules = { ExactRead = ["read_exact"] }
+
+[input-facts]
+roots = ["crate::symbol_features::standalone_function"]
+include = ["bald_elf_types::_"]
+cases = "StandaloneShapeCases"
+modules = { Straight = [], StandaloneShape = ["standalone_exact"] }
+
+[input-file-name]
+roots = ["crate::decode", "crate::encode"]
+cases = "PathSpellingCases"
+modules = { Straight = [], PathSpelling = ["every_name_returns"] }
+
+[llvm-lto-types]
+roots = ["crate::index_only::IndexOnly::request", "crate::index_only::IndexOnly::list", "crate::index_only::IndexOnly::enabled"]
+cases = "IndexListCases"
+modules = { IndexList = ["last_list_wins"] }
+
 [ragged-table]
 roots = ["crate::RaggedSet::into_sorted_positions"]
 cases = "RaggedOrderCases"
 modules = { Straight = [], RaggedOrder = ["positions_in_order"] }
+
+[timing]
+roots = ["crate::json_escape"]
+cases = "JsonNameCases"
+modules = { Straight = [], JsonName = ["escaped_name_reads_back"] }

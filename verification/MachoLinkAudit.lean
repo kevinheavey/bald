@@ -15,10 +15,11 @@ def View.number (v : View) (b : ByteArray) (address width : Nat) : Option Nat :=
 namespace Output
 variable (x : Output)
 
-/-- The memory of the pieces, in order. -/
+/-- The memory of the pieces and thunks, in order. -/
 def spans : List (Nat × Nat) :=
   (((List.range x.plan.pieces.all.size).filterMap fun i =>
-    (x.layout.places[i]?).join.map fun a => (a,x.plan.pieces.all[i]!.size)).filter (·.2 != 0)).mergeSort fun s t => s.1 ≤ t.1
+    (x.layout.places[i]?).join.map fun a => (a,x.plan.pieces.all[i]!.size)).filter (·.2 != 0) ++
+      x.thunks.map fun t => (t.2,Layout.thunkSize)).mergeSort fun s t => s.1 ≤ t.1
 
 /-- Whether an x86-64 load of a cell became `leaq`, because there is no cell. -/
 def computes (p : Piece) (f : Fixup) : Bool :=
@@ -44,10 +45,11 @@ deriving instance DecidableEq for Segment
 
 /-- A row of the unwind table. The upper bits of a stored encoding only say
 where to find the personality function and the exception table. -/
-def seen (r : Runtime.Compact.Row) : Unwind := { r.view with encoding := r.found.encoding%2^28 }
+def seen (r : Runtime.Compact.Row) : Rule :=
+  ⟨{ r.view with encoding := r.found.encoding%2^28 },r.stop,r.found.program⟩
 
 /-- What a file and the checkers' view of it have to do with the inputs. -/
-structure Facts (b : ByteArray) (v : View) (c : Runtime.Contents) (es : List Effect) (rows : List Unwind × Nat) : Prop where
+structure Facts (b : ByteArray) (v : View) (c : Runtime.Contents) (es : List Effect) (rows : List Rule × Nat) : Prop where
   arch : v.arch = x.job.arch
   kind : v.kind = x.job.options.kind.code
   platforms : v.platforms = [x.job.platform]
@@ -68,7 +70,7 @@ structure Facts (b : ByteArray) (v : View) (c : Runtime.Contents) (es : List Eff
   /-- Exactly the pieces that something needs are in the image. -/
   live : x.plan.live = (x.job.live x.plan.pieces).toArray
   placed : ∀ i ∈ List.range x.plan.pieces.all.size, (x.layout.places[i]?).join.isSome = x.plan.live[i]!
-  /-- Different pieces never share memory. -/
+  /-- Different pieces and thunks never share memory. -/
   apart : CoreLink.Layout.separate 0 x.spans = true
   /-- Each piece has its alignment, and is in the section for it. -/
   inside : ∀ i ∈ List.range x.plan.pieces.all.size, ∀ a ∈ (x.layout.places[i]?).join,
@@ -91,15 +93,17 @@ structure Facts (b : ByteArray) (v : View) (c : Runtime.Contents) (es : List Eff
   /-- Each stub jumps through the cell of its symbol. -/
   stubs : ∀ r ∈ x.plan.stubs.all.toList, ∃ a ∈ x.stub r, ∃ s ∈ x.slot r,
     (∃ n ∈ x.plan.slots.index[r]?, x.plan.slots.all[n]? = some r) ∧ ∃ at_ ∈ v.position a (Tables.stubSize x.job.arch), stubSlot b x.job.arch a at_ = some (s,none)
+  /-- Each thunk is in a section of code, and jumps to its symbol or the symbol's stub. -/
+  thunks : ∀ t ∈ x.thunks, (∃ s ∈ v.sections.toList, s.flags &&& 0x80000400 ≠ 0 ∧ s.address ≤ t.2 ∧
+      t.2+Layout.thunkSize ≤ s.address+s.size) ∧
+    ∃ a ∈ x.landing t.1, ∃ at_ ∈ v.position t.2 Layout.thunkSize, Thunks.target b t.2 at_ = some a
   symbols : v.symbols.toList = x.symbols.1 ++ x.symbols.2.1 ++ x.symbols.2.2
   exports : x.exports.toOption = some (v.exports.toList.mergeSort fun a b => a.name ≤ b.name)
   /-- dyld learns which definitions here replace a library's weak ones. -/
   strong : v.strong = (if x.plan.chained then [] else x.replacing.mergeSort (· ≤ ·)) ∧
     (x.replacing ≠ [] → Image.bit v.flags 15 = true)
-  /-- The unwinder finds the record of each function. -/
+  /-- The unwinder finds the record of each function, up to its end, with its own unwind program. -/
   unwind : c.unwind.map seen = rows.1
-  /-- No function loses its unwind record because the image has no frames. -/
-  framed : (x.plan.pieces.frameless x.files).toOption = some []
   starts : c.starts = x.functionStarts
   signed : c.signature.isSome = x.job.signed
 
@@ -148,11 +152,11 @@ def audit (b : ByteArray) : Result (PLift (x.Sound b)) :=
     let stored ← need _ "relocation"
     let separate ← need _ "field overlap"
     let stubs ← need _ "stub"
+    let thunks ← need _ "thunk"
     let symbols ← need _ "symbol table"
     let exports ← need _ "export"
     let strong ← need _ "weak definition"
     let unwind ← need _ "unwind table"
-    let framed ← need _ "unwind frame"
     let starts ← need _ "function start"
     let signed ← need _ "signature"
     return ⟨v,c,es,rows,(check_sound read).1,(check_sound read).2,valid,effects,unwindRows,
@@ -161,8 +165,8 @@ def audit (b : ByteArray) : Result (PLift (x.Sound b)) :=
         segments := segments.down, last := last.down, flags := flags.down, uuid := uuid.down, honest := honest.down
         live := live.down, placed := placed.down, apart := apart.down, inside := inside.down
         copied := copied.down, pointers := pointers.down, stored := stored.down, separate := separate.down
-        stubs := stubs.down, symbols := symbols.down, exports := exports.down, strong := strong.down
-        unwind := unwind.down, framed := framed.down, starts := starts.down, signed := signed.down }⟩
+        stubs := stubs.down, thunks := thunks.down, symbols := symbols.down, exports := exports.down, strong := strong.down
+        unwind := unwind.down, starts := starts.down, signed := signed.down }⟩
 
 end Output
 

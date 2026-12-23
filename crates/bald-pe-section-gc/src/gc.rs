@@ -361,7 +361,7 @@ pub fn retain_reachable<'a>(
     let mut first: Vec<Vec<u32>> = kept.iter().map(|sections| vec![u32::MAX; sections.len()]).collect();
     let mut next = first.clone();
     let mut work = Vec::new();
-    for (oi, object_roles) in roles.iter().enumerate() {
+    for ((oi, object_roles), object) in roles.iter().enumerate().zip(objects) {
         for (si, role) in object_roles.iter().enumerate() {
             if !kept[oi][si] {
                 continue;
@@ -372,7 +372,7 @@ pub fn retain_reachable<'a>(
             }
             if options.script_sections.is_some_and(|script| {
                 script.commands().iter().flat_map(bald_script_sections::Command::input_specs).any(|spec| {
-                    spec.keep && spec.matches(objects[oi].name.as_str().into(), objects[oi].section_name_at(si), 0)
+                    spec.keep && spec.matches(object.origin.source(&object.name), object.section_name_at(si), 0)
                 })
             }) || (if options.gnu_ld {
                 crate::gnu::keep(
@@ -401,9 +401,9 @@ pub fn retain_reachable<'a>(
     } else {
         &[]
     };
-    for name in
-        fixed.into_iter().chain(collect_forced_symbols(objects, options.gnu_ld)?).chain(personalities.iter().copied())
-    {
+    let scripted = options.script_sections.map(|script| script.refs(|read, names| read.extraction_refs(names, true)));
+    let named = personalities.iter().copied().chain(scripted.into_iter().flatten());
+    for name in fixed.into_iter().chain(collect_forced_symbols(objects, options.gnu_ld)?).chain(named) {
         if let Some(target) = bindings.resolve(name) {
             enqueue(target, &mut live, &mut work);
         }
