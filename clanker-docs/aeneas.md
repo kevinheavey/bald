@@ -816,6 +816,8 @@ Keep the body of a spawned job in a function that takes what it spawns with as a
 
 No theorem says that the shipped `drain_pre` takes the steps of `Drain`, because `go` spawns itself through `scope`.
 
+[Live sections](link-reference.md#live-sections) lists the proofs about the tables that the drain reads.
+
 These have no model, since no proof has needed them:
 
 - `bridge`, `flat_map_iter`, `fold`, `map_init`, `chunk_by_mut` and the exact chunks.

@@ -786,7 +786,7 @@ For nested borrows, recursion, `dyn`, function pointers and pointers used as num
 | 79 | Read objects: sections, symbols, relocations and names | `bald-input-section-classify`, then `bald-input-parse::parse_object` |
 | 80 | Archives: indexes, and which members to load | `bald-input-archive-index`, `bald-resolve-extract-worklist`, then `bald-resolve-extract-drain`. [Loading order](link-resolve.md#proof-structure), `ScanOrder::key`, `LazyTable::pick` and `keeps_seed` are proved, but nothing yet about the drain that uses them, so `ExtractClaim` is open. `insert` in `bald-resolve-lazy-providers` waits for a newer Aeneas, since the pinned model of `Vec::insert` cannot append. Next are `QueueEntry::settled` and `bald-resolve-load-order`. Loops and closures over borrows stop the index reader, the symbol walk and `serial_step`, and a `break` to an outer loop stops `take_late_references` |
 | 81 | Names: the winning definition, COMMON and COMDAT groups | `bald-resolve-binding`, `bald-resolve-comdat`, then `bald-resolve-shards` |
-| 82 | Live sections | `bald-gc-section-scan`, `bald-gc-closure`, then `bald-gc-mark` |
+| 82 | Live sections. [What is proved and what is missing](link-reference.md#live-sections) | `scan_section` in `bald-gc-section-scan`, then `prepare_gc` in `bald-gc-mark` |
 | 83 | Output sections and the order of inputs in them | `bald-layout-bin-chunks`, `bald-layout-bin-classify`, `bald-layout-bin-serial`, then `bald-layout-bin-core` |
 | 84 | Merged strings and constants | `bald-merge-starts`, `bald-layout-bin-merge-core`, then `bald-layout-bin-merge-dedup` |
 | 85 | Addresses, segments and symbol values | `bald-layout-segments`, `bald-layout-builtin-segments`, then `bald-layout-assign-values` (`bald-layout-builtin-step` is proved) |

@@ -271,6 +271,30 @@ from two assumptions. `MergeTables` says what Bald's tables contain: rows that c
 into its strings or constants, equal places only for equal bytes, and room in the output section.
 `Sited` says that the parts of the reference keep the form in which it reads them.
 
+### Live sections
+
+Claim 82 is not proved yet. [LiveTables](../verification/aeneas/LiveTables.lean) derives it from facts
+about the tables of section GC: which roots and edges they hold, and what the sweep drops. These
+functions of Bald have a theorem, for any input:
+
+| Function | Theorem | What it says |
+| --- | --- | --- |
+| `EdgeFilter` | [keeps_edges](../verification/aeneas/EdgeFilter.lean) | The scan drops an edge only if the section already has it |
+| `rank_and_renumber_inner` | [renumber_exact](../verification/aeneas/DenseRank.lean) | Each symbol that an edge uses has its own slot in the table of targets |
+| `group_ring` | [ring_exact](../verification/aeneas/GroupRing.lean) | The ring leads from each member of a COMDAT group to all others, if no section is in two groups |
+| `link_order_group` | [group_exact](../verification/aeneas/OwnedSections.lean) | Each section with `SHF_LINK_ORDER` hangs off the one that it describes |
+| `expand_batch` | [batch_exact](../verification/aeneas/GcExpand.lean) | The drain follows every edge and ring of the sections it is given |
+| `expand_live_dependents` | [one_pass](../verification/aeneas/UnwindPass.lean) | A pass over the conditional edges reports each change |
+| `sweep_file` | [sweep_exact](../verification/aeneas/SweepFile.lean) | The sweep drops exactly the candidates without a mark |
+
+[The drain itself](aeneas.md#parallel-code) reaches the closure of these edges in any interleaving. Still missing:
+
+* `scan_section`, which turns relocations into edges. Aeneas rejects it.
+* `prepare_gc`, which finds the section of each symbol and the roots. It is one parallel closure over
+  several tables.
+* `StartStop`, for references to `__start_x`.
+* That `gc_early`, `gc_drain` and `gc_finish` run these parts in this order.
+
 ## Static links and audits
 
 With Lean 4.36.0, Python 3.11+, GNU binutils and GCC on Linux x86-64,

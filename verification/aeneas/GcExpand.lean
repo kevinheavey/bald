@@ -1,11 +1,13 @@
 import LiveMark
 import LoopRounds
+import GcEdgeWord
 
 /-! What the GC drain does with one section: it asks for a mark of every section that the edges
 of this one lead to, and hands on those that it was the first to mark. -/
 open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_state
 open bald_input_types (InputSectionId)
 open LiveMark (place Valid Views)
+open GcEdgeWord
 namespace GcExpand
 set_option linter.unusedSimpArgs false
 
@@ -161,11 +163,6 @@ theorem resolved_section (s : InputSectionId) (h : s.file.val < 2^32 - 1) :
     rw [ite_eq_right (by rw [is]; omega : ¬ w.val = 0)]
     rw [back f _ (by rw [is]; omega),back i _ (by rw [is]; omega)]
 
-/-- An edge word names a symbol of the file's own table, or a section of the file. -/
-def Edge.global (e : bald_gc_edges.GcEdge) : Option Nat :=
-  let e : Std.U32 := e
-  if 2^31 ≤ e.val then some (e.val - 2^31) else none
-
 /-- The section that an edge leads to. A symbol without a section leads nowhere. -/
 def goal (file : bald_input_types.FileId) (targets : Slice GcTarget) (e : bald_gc_edges.GcEdge) : Option InputSectionId :=
   match Edge.global e with
@@ -176,47 +173,16 @@ theorem target_exact (e : bald_gc_edges.GcEdge) : ∃ t, bald_gc_edges.GcEdge.ta
     match Edge.global e with
     | some i => ∃ n : Std.Usize, n.val = i ∧ t = .Global n
     | none => t = .Local e := by
-  change Std.U32 at e
-  have top : (1#u32 <<< 31#i32 : Result Std.U32) = ok 2147483648#u32 := by
-    rw [Straight.shl _ _ (by decide)]; rfl
-  have bound := e.bv.isLt
-  change e.bv.toNat < 2^32 at bound
-  have bit : e.bv.getLsbD 31 = decide (2^31 ≤ e.val) := by
-    change e.bv.toNat.testBit 31 = decide (2^31 ≤ e.bv.toNat)
-    rw [Nat.testBit_eq_decide_div_mod_eq]
-    congr 1
-    apply propext
-    omega
-  have tagged : (e &&& 2147483648#u32 != 0#u32) = decide (2^31 ≤ e.val) := by
-    have clear : e &&& 2147483648#u32 = 0#u32 ↔ e.bv.getLsbD 31 = false := by
-      refine (UScalar.eq_equiv_bv_eq _ _).trans ?_
-      change e.bv &&& BitVec.twoPow 32 31 = 0#32 ↔ _
-      rw [BitVec.and_twoPow]
-      cases e.bv.getLsbD 31 <;> decide
-    rw [← bit]
-    cases h : e.bv.getLsbD 31 with
-    | false => simpa using clear.mpr h
-    | true =>
-      have : e &&& 2147483648#u32 ≠ 0#u32 := fun z => by rw [h] at clear; cases clear.mp z
-      simpa using this
-  have rest : (e &&& ~~~2147483648#u32).val = e.val % 2^31 := by
-    change (e.bv &&& ~~~(2147483648#32)).toNat = _
-    rw [show ~~~(2147483648#32) = 2147483647#32 by decide,BitVec.toNat_and]
-    exact Nat.and_two_pow_sub_one_eq_mod _ 31
-  unfold bald_gc_edges.GcEdge.target bald_gc_edges.GcEdge.global_index Edge.global
-  simp only [bald_gc_edges.GcEdge.GLOBAL_BIT,top,bind_ok,lift,tagged]
-  by_cases high : 2^31 ≤ e.val
-  · refine ⟨.Global (UScalar.cast .Usize (e &&& ~~~2147483648#u32)),?_,?_⟩
-    · simp only [high,decide_true,core.bool.Bool.then_some,ite_true,bind_ok]
-    · simp only [high,ite_true]
-      refine ⟨_,?_,rfl⟩
-      rw [wide,rest]
-      change e.bv.toNat % 2^31 = e.bv.toNat - 2^31
-      change 2^31 ≤ e.bv.toNat at high
-      omega
-  · refine ⟨.Local e,?_,?_⟩
-    · simp only [high,decide_false,core.bool.Bool.then_some,Bool.false_eq_true,ite_false,bind_ok,bald_input_types.SectionId.from_u32]
-    · simp only [high,ite_false]
+  obtain ⟨n,run,is⟩ := Edge.global_exact e
+  unfold bald_gc_edges.GcEdge.target
+  rw [run]
+  cases n with
+  | none =>
+    rw [← is]
+    exact ⟨.Local e,by simp [bald_input_types.SectionId.from_u32],rfl⟩
+  | some n =>
+    rw [← is]
+    exact ⟨.Global n,by simp,n,rfl,rfl⟩
 
 /-! ## One section -/
 

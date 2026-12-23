@@ -20,6 +20,12 @@ ExpandedBatch	gc-closure	src/lib.rs	        expand_pre(graph, live, section, &mu
 ExpandedSection	gc-closure	src/lib.rs	let hi = offsets[input + 1] as usize;	let hi = offsets[input + 1] as usize - 2;	some [(0,2),(1,5),(0,3)]	some [(0,2),(0,3)]	GcExpand	expand_exact
 GroupMember	gc-closure	gc-state:src/lib.rs	(next != u32::MAX).then(	(next == u32::MAX).then(	some [(0,2),(1,5),(0,3)]	some [(0,2),(1,5)]	GcExpand	expand_exact
 PackedTarget	gc-closure	src/lib.rs	Self(((u64::from(section.file().get()) << 32)	Self(((u64::from(section.file().get()) << 31)	some (some (7,4294967295))	some (some (3,4294967295))	GcExpand	resolved_section
+DenseSlots	gc-closure	gc-pre:src/lib.rs	(bits << (63 - (symbol % 64))) << 1	(bits << (63 - (symbol % 64)))	some ([0,2,3],[7,2147483649,2147483650])	some ([0,2,3],[7,2147483650,2147483651])	DenseRank	renumber_exact
+SweptSections	gc-closure	gc-state:src/lib.rs	if live.get(InputSectionId::new(file, section)) {	if !live.get(InputSectionId::new(file, section)) {	some ((3,2),some [false,true,false,true])	some ((3,1),some [false,false,true,false])	SweepFile	sweep_exact
+CollidingEdges	gc-section-scan	src/lib.rs	if *key == edge {	if key.word() % 34 == edge.word() % 34 {	some [true,false,true,true,true]	some [true,false,true,false,false]	EdgeFilter	keeps_edges
+GroupMembers	gc-state	src/lib.rs	members[(index + 1) % members.len()].get()	members[index].get()	some [none,some 3,none,some 4,some 1]	some [none,some 1,none,some 3,some 4]	GroupRing	members_exact
+OwnedRuns	gc-unwind	src/lib.rs	last.func == func	last.func != func	some ([(1,0,2),(2,2,1)],[2,3,4])	some ([(1,0,1),(1,1,2)],[2,3,4])	OwnedSections	add_exact
+OwnerOfNone	gc-unwind	src/lib.rs	if link == 0 || link >=	if link >=	some ([(1,0,2),(2,2,1)],[2,3,4])	some ([(1,0,2),(2,2,1),(0,3,1)],[2,3,4,5])	OwnedSections	add_section_exact
 EachLibrary	resolve-demand-state	src/lib.rs	par.iter(slots).map(|slots| (never	par.iter(&slots[1..]).map(|slots| (never	some (2, 2)	some (1, 1)	FocusLibraries	in_order
 OnPool	resolve-extract-speculate	src/lib.rs	Some(pool) => par.install_in(pool, work),	Some(_pool) => unreachable!(),	some 7	none	DrainPool	same_result
 BothFiles	resolve-dso-types	src/lib.rs	.reduce(|| 0, |a, b| a | b)	.reduce(|| 0, |a, b| a & b)	some 6	some 0	DefinedTypes	all_types

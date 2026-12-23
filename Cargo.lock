@@ -5551,6 +5551,7 @@ dependencies = [
 name = "bald-gc-unwind"
 version = "5.0.0"
 dependencies = [
+ "bald-elf-abi",
  "bald-elf-types",
  "bald-gc-pre",
  "bald-input-types",
