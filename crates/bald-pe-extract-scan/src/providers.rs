@@ -102,6 +102,30 @@ pub struct Providers {
     ranks: Vec<usize>,
     group_ends: Option<Vec<usize>>,
     events: RefCell<Vec<u64>>,
+    /// By archive slot, for `after_weak`.
+    listings: RefCell<FxHashMap<usize, Listings>>,
+}
+/// Finds a name's entries in an archive index, sorting them by ID once
+/// enough names were looked up.
+#[derive(Default)]
+struct Listings {
+    lookups: u32,
+    by_id: Vec<u32>,
+}
+impl Listings {
+    fn positions(&mut self, ids: &[usize], id: usize) -> Vec<usize> {
+        self.lookups = self.lookups.saturating_add(1);
+        if self.lookups <= 8 || u32::try_from(ids.len()).is_err() {
+            return (0..ids.len()).filter(|&at| ids[at] == id).collect();
+        }
+        if self.by_id.is_empty() {
+            self.by_id = (0..ids.len() as u32).collect();
+            self.by_id.sort_unstable_by_key(|&at| (ids[at as usize], at));
+        }
+        let start = self.by_id.partition_point(|&at| ids[at as usize] < id);
+        let listed = self.by_id[start..].iter().map(|&at| at as usize);
+        listed.take_while(|&at| ids[at] == id).collect()
+    }
 }
 /// A finished walk's providers and references, kept to continue the walk.
 pub struct State {
@@ -120,7 +144,7 @@ impl Providers {
     pub fn from_state(state: State) -> Self {
         let State { candidates, auto_imports, references, ranks, group_ends } = state;
         let (references, events) = (RefCell::new(references), RefCell::default());
-        Self { candidates, auto_imports, references, ranks, group_ends, events }
+        Self { candidates, auto_imports, references, ranks, group_ends, events, listings: RefCell::default() }
     }
     /// Add input `slot`, the next, outside any group. Whether it was the next.
     pub fn add_input(&mut self, slot: usize) -> bool {
@@ -239,6 +263,7 @@ impl Providers {
             ranks,
             group_ends,
             events: RefCell::new(Vec::new()),
+            listings: RefCell::default(),
         };
         for (symbols, &slot) in summaries.iter().zip(slots) {
             this.references(symbols, slot);
@@ -359,10 +384,9 @@ impl Providers {
         archives: &FxHashMap<usize, CachedArchive<'_>>,
     ) -> Option<Member> {
         let archive = archives.get(&loaded.0)?;
-        let mut listed = (archive.index.iter().zip(archive.index_ids.iter()))
-            .filter(|&(_, &listed)| listed == id)
-            .map(|(&(_, offset), _)| offset)
-            .skip_while(|&offset| offset != loaded.1);
+        let mut listings = self.listings.borrow_mut();
+        let listed = listings.entry(loaded.0).or_default().positions(&archive.index_ids, id);
+        let mut listed = listed.into_iter().map(|at| archive.index[at].1).skip_while(|&offset| offset != loaded.1);
         listed.next()?;
         if let Some(offset) = listed.find(|&offset| offset != loaded.1) {
             return Some((loaded.0, offset));
@@ -448,4 +472,17 @@ fn load_order_requires_a_matching_restored_event() {
     let next = LoadOrder::append(&mut events, u64::MAX).unwrap();
     assert_eq!(next.event(&events[..1]), None);
     assert_eq!(next.event(&events), Some(&u64::MAX));
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn listings_are_the_same_sorted_or_not() {
+        let ids: Vec<usize> = (0..200).map(|at| at * at % 37).collect();
+        let mut listings = super::Listings::default();
+        for id in (0..40).chain(0..40) {
+            let expected: Vec<_> = (0..ids.len()).filter(|&at| ids[at] == id).collect();
+            assert_eq!(listings.positions(&ids, id), expected);
+        }
+    }
 }
