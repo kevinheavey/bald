@@ -428,6 +428,36 @@ The suite replaced 210 Kani harnesses:
   [ReachRows](../verification/aeneas/ReachRows.lean): the section that one relocation keeps
   alive, and which of the loaded definitions of a name wins. The theorems do not cover how
   `Rela::visit` cuts a table into rows, nor `walk` in `bald-gc-edges`, which has its own proof.
+- The unwind records of an ELF patch, for any number of records of any size (Kani checked two
+  records of fixed size). [EhParse](../verification/aeneas/EhParse.lean): an FDE is accepted exactly
+  if its fields fit, and each field is where its CIE's encodings place it. The theorem takes a
+  LEB128 reader as given. `LebUnsigned` proves that reader in the entry of `bald-binary-read`.
+  [EhMove](../verification/aeneas/EhMove.lean): in a moved section every PC-relative pointer names
+  what it did, or the move is refused. [EhSelect](../verification/aeneas/EhSelect.lean): the records
+  that a changed object keeps are those of its live functions, in order, each with its relocations
+  and a pointer to the one copy of its CIE. It assumes that twice the section's size,
+  times the number of FDEs, fits in a `usize`. [EhRows](../verification/aeneas/EhRows.lean): the rows of the search table, and its
+  bytes as a consumer reads them. The CIE parser, `replacement_cie`, is in `bald-eh-frame-read`.
+  Rust tests compare `fde_at`, which joins the two, with `parse`.
+- [FdeTable](../verification/aeneas/FdeTable.lean): a patched search table has the rows of the code
+  that stays and the new ones, in the order of their functions, for tables of any size (Kani checked
+  two rows and a new one). The rows of a range of code are together, and one that several ranges
+  cover goes once.
+- [TakenSpans](../verification/aeneas/TakenSpans.lean): the tree of taken ranges says that a range
+  meets one of them exactly if a look through all of them does, for any number of ranges in any order,
+  also empty ones and those that reach the last address (Kani checked one range).
+- [CopyOwners](../verification/aeneas/CopyOwners.lean): a patch finds the same strong owner of a name
+  as the full link, or the same collision, for any definitions in any order. It compares with the rule
+  that [LinkBindingRefines](../verification/aeneas/LinkBindingRefines.lean) proves of the full link's
+  `select`. It also gives every field that `Pinned::publish` returns.
+- The writer of ordinary x86-64 fields, `apply` in `bald-elf-replace-reloc`, had 14 harnesses.
+  Older theorems replace them, for all inputs. [writer](../verification/aeneas/LinkRepairRefines.lean)
+  covers the field, its range check and every other byte. [read_rela, rela_resolve and
+  patch_slot](../verification/aeneas/LinkTargetPatch.lean) run it on a RELA row and a target table.
+  [link_agrees](link-reference.md#from-translated-rust-to-loaded-bytes) starts at the definitions of a
+  name and ends at the bytes that the loader maps, and [SpanFront](../verification/aeneas/SpanFront.lean)
+  covers the cursor that places them. These run in `check-aeneas.sh` and
+  `check-spans-aeneas.sh`, not in a catalog.
 - [EhHeaderSort](../verification/aeneas/EhHeaderSort.lean): a replaced `.eh_frame_hdr` lists its
   functions by address, with the same rows for every schedule of the [sort](#parallel-code).
 - [ScalarEdits](../verification/aeneas/ScalarEdits.lean): the edits deferred by an
@@ -473,9 +503,7 @@ The suite replaced 210 Kani harnesses:
   for any number of them in any order (Kani checked three).
   [SpanLast](../verification/aeneas/SpanLast.lean) covers the search they share.
 - [SpanOverlap](../verification/aeneas/SpanOverlap.lean): the bounds of overlap
-  questions, and the sweep which finds a byte with two owners. Kani still checks
-  the insertion of the first range into the ordered trees of `Taken`, which use
-  operations that the fork does not model.
+  questions, and the sweep which finds a byte with two owners.
 - [OutputMode](../verification/aeneas/OutputMode.lean): the kind of output after any
   number of `-shared`, `-pie`, `-no-pie` and `-r`. GNU ld refuses a conflict and keeps the
   kind in force. LLD records every request and refuses at the end.

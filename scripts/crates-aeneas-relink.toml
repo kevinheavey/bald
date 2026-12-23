@@ -4,6 +4,8 @@
 
 [models]
 "alloc.vec.Vec.as_mut_slice" = "fun v => ok (v.deref, fun s => ⟨s⟩)"
+"I16.Insts.CoreConvertTryFromI64TryFromIntError.try_from" = "fun i => if h : -2^15 ≤ i.val ∧ i.val < 2^15 then ok (.Ok (.ofIntCore i.val h)) else ok (.Err ())"
+"U16.Insts.CoreConvertTryFromI64TryFromIntError.try_from" = "fun i => if h : 0 ≤ i.val ∧ i.val < 2^16 then ok (.Ok (.ofNatCore i.val.toNat (by change i.val.toNat < 2^16; omega))) else ok (.Err ())"
 
 [pe-incr-selection]
 roots = ["crate::same"]
@@ -12,11 +14,11 @@ cases = "ImageSameCases"
 modules = { Straight = [], ImageSame = ["same_exact"] }
 
 [elf-replace-eh]
-roots = ["crate::header"]
-include = ["bald_elf_replace_elf::_", "bald_eh_frame_read::augmentation::Cie"]
+roots = ["crate::header", "crate::move_records", "crate::empty", "crate::select_fdes", "crate::parse_fde"]
+include = ["bald_elf_replace_elf::_", "bald_binary_read::_", "bald_eh_frame_read::augmentation::Cie"]
 parallel = true
 cases = "EhHeaderSortCases"
-modules = { Straight = [], EhHeaderSort = ["header_sorted", "header_refused"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], MessageText = [], EhHeaderSort = ["header_sorted", "header_refused"], RelativeWord = [], EhField = [], EhMove = ["records_moved", "targets_kept", "range_emptied"], EhRows = ["rows_collected", "header_exact", "cie_pointer_exact"], EhSelect = ["within_ok", "select_exact", "selection"], EhParse = ["parse_exact", "table_apart"] }
 
 [elf-replace-state]
 roots = ["crate::write_members", "crate::read_members"]
@@ -52,3 +54,18 @@ include = ["bald_elf_replace_elf::_", "bald_elf_types::_", "bald_gc_edges::walk:
 roots = ["crate::archive::select", "crate::input::edge", "crate::archive::ordered::Definition::with"]
 cases = "RelinkReachCases"
 modules = { Straight = [], ArchiveSelect = ["loaded_scan", "select_exact"], ReachRows = ["edge_exact", "winner_exact"] }
+
+[elf-replace-unwind]
+roots = ["crate::merge_table", "crate::retired_rows", "crate::Remaining::after_retirement"]
+cases = "FdeTableCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], RelativeWord = [], FdeTable = ["merged_exact", "retirement_exact", "retired_exact", "kept_live"] }
+
+[elf-replace-spans]
+roots = ["crate::ranges_overlap", "crate::Taken::push", "crate::Taken::meets"]
+cases = "TakenSpansCases"
+modules = { Straight = [], TakenSpans = ["overlap_exact", "fresh_good", "push_good", "meets_exact"] }
+
+[elf-replace-copies]
+roots = ["crate::select_owner", "crate::entry::Pinned::publish"]
+cases = "CopyOwnersCases"
+modules = { Straight = [], CopyOwners = ["owner_exact", "publish_exact"] }

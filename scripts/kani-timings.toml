@@ -68,8 +68,6 @@ bald-args-parse-b = 70
 bald-args-parse-pe = 95
 bald-args-native = 75
 bald-layout-dyn-strings = 120
-# Two checked map slots and a separate memcmp bound for X196.
-bald-elf-replace-eh = 150
 # Mean of 49670538548, 49746684828 and 49751306657, scaled by the
 # local ratios for thread selection (209 / 411) and diagnostics
 # (median of three runs, 198 seconds against a 343-second baseline).
@@ -79,7 +77,6 @@ bald-pe-write-headers = 140
 bald-pe-incr-gaps = 127
 bald-args-pe-defaults = 110
 bald-macho-incr-slots-state = 55
-bald-elf-replace-unwind = 100
 bald-args-state = 97
 bald-pe-incr-ordered-state = 87
 bald-args-script-command = 76
@@ -118,7 +115,6 @@ bald-section-hints = 50
 bald-validate-slots = 10
 
 # Avoid assigning half a minute to each of the shortest suites.
-bald-elf-replace-copies = 8
 bald-elf-replace-first = 8
 bald-gc-edges = 8
 bald-layout-bin-chunks = 8
@@ -142,7 +138,6 @@ bald-wasm-compress = 50
 # Full runs 49557978264 and 49577038700.
 bald-args-macho = 110
 bald-args-pe-compat = 100
-bald-elf-replace-reloc = 135
 bald-native-argv = 105
 
 # Three PE name and placement proofs share one invocation.
