@@ -288,7 +288,7 @@ impl Table<'_> {
     pub fn apply_narrow_address(
         &self,
         file: &mut [u8],
-        input: bald_pe_write_reloc::RelocInput,
+        input: bald_pe_reloc_field::RelocInput,
         site: (usize, usize, usize),
         base_relocations: &mut Vec<(u64, u16)>,
     ) -> Result<bool> {

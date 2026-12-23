@@ -775,6 +775,16 @@ stored one after another and do not overlap are all there in the end.
 To translate, a writer returns its errors as plain data, which only `Diagnostic::from`
 formats.
 
+The proofs of relocations and thunks are listed in
+[PE relocations](pe-relocations.md#balds-own-code).
+A root can name a function of a dependency by its full path, such as
+`bald_pe_output_field::thunk::jump`, so one proof can cover two crates.
+
+- [PeField](../verification/aeneas/PeField.lean) says what an edit of a field does,
+  and which 64 and 128-bit sums cannot overflow.
+- [PeRelocRule](../verification/aeneas/PeRelocRule.lean) turns the reference's
+  rules into the numbers that Rust computes.
+
 These parts of PE imports, exports and base relocations have no theorem:
 
 - `bald-pe-write-exports` and `bald-pe-write-native-imports` write no bytes. They

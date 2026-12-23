@@ -76,3 +76,38 @@ roots = ["crate::relocations::Pairs::find", "crate::relocations::Pairs::insert",
 include = ["bald_pe_image_section_layout::next_section_number", "bald_pe_relocation_routing::absolute_section_number", "bald_pe_write_types::RelocTarget", "bald_pe_write_types::OutputSectionId", "bald_pe_fast_reloc::Fast"]
 cases = "StepCacheCases"
 modules = { Straight = [], IteratorStream = [], StepCache = ["find_exact", "insert_exact", "start_exact"], SectionNumbers = ["next_exact", "absolute_exact"] }
+
+[pe-reloc-field]
+roots = [
+    "crate::apply",
+    "crate::gnu::apply",
+    "crate::forced::null_call",
+    "crate::forced::write_null_call",
+    "crate::forced::apply_unresolved",
+    "crate::debug::kind",
+    "crate::debug::apply",
+    "bald_pe_output_field::discarded::clear",
+    "crate::arm64::branch_bits",
+    "crate::arm64::branch_addend",
+    "crate::arm64::branch_offset_fits",
+    "bald_pe_output_field::thunk::write_arm64_range",
+    "bald_pe_output_field::thunk::write_arm64_absolute",
+    "bald_pe_output_field::thunk::jump",
+]
+include = ["bald_aarch64_encoding::_", "bald_binary_read::endian::_", "bald_coff_types::_", "bald_pe_output_field::_"]
+cases = "PeRelocCases"
+[pe-reloc-field.modules]
+Straight = []
+StubBytes = []
+LeFields = []
+PeField = []
+PeRelocData = ["write_address32", "write_relative32", "absolute_rva32"]
+PeRelocWord = []
+PeRelocArm = ["branch_addend", "branch_fits", "patch_access", "patch_constant", "patch_high"]
+PeRelocRule = []
+PeRelocApply = ["apply_follows"]
+PeRelocForced = ["null_call", "write_null_call", "apply_unresolved"]
+PeRelocDebug = ["kind_entry", "apply_debug", "rva_same"]
+PeRelocDiscarded = ["width_entry", "clear_follows"]
+PeRelocGnu = ["form_entry", "gnu_follows"]
+PeRelocThunk = ["range_follows", "absolute_follows", "jump_follows", "branch_bits", "branch_offset_fits"]

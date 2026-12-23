@@ -3,8 +3,9 @@ use bald_coff_types::{
     IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_REL_AMD64_ADDR32NB, IMAGE_REL_AMD64_ADDR64,
     IMAGE_REL_AMD64_REL32, IMAGE_REL_AMD64_REL32_5, IMAGE_REL_ARM64_ADDR64, IMAGE_REL_ARM64_REL21,
 };
+use bald_pe_reloc_field::RelocInput;
 use bald_pe_write_plan::IMAGE_REL_BASED_DIR64;
-use bald_pe_write_reloc::{RelocInput, apply_reloc, build_reloc, gnu_extensions};
+use bald_pe_write_reloc::{apply_reloc, build_reloc, gnu_extensions};
 
 fn input(machine: u16, rtype: u16, target_rva: u64, site_rva: u64) -> RelocInput {
     RelocInput {
@@ -28,7 +29,7 @@ fn absolute_values_do_not_rebase_on_either_machine() {
         let mut input = input(machine, rtype, 42, 0x1000);
         input.target_absolute = true;
         input.image_base = 0x140000000;
-        apply_reloc(&mut bytes, input, &mut relocations).unwrap();
+        apply_reloc(&mut bytes, &input, &mut relocations).unwrap();
         assert_eq!(u64::from_le_bytes(bytes), 42);
         assert!(relocations.is_empty());
     }
@@ -37,11 +38,11 @@ fn absolute_values_do_not_rebase_on_either_machine() {
 #[test]
 fn addr32nb_preserves_signed_addends_and_checks_the_result() {
     let mut field = (-4i32).to_le_bytes();
-    apply_reloc(&mut field, input(0, IMAGE_REL_AMD64_ADDR32NB, 0x1000, 0), &mut Vec::new()).unwrap();
+    apply_reloc(&mut field, &input(0, IMAGE_REL_AMD64_ADDR32NB, 0x1000, 0), &mut Vec::new()).unwrap();
     assert_eq!(u32::from_le_bytes(field), 0xffc);
 
     let mut field = 1i32.to_le_bytes();
-    let error = apply_reloc(&mut field, input(0, IMAGE_REL_AMD64_ADDR32NB, u64::from(u32::MAX), 0), &mut Vec::new())
+    let error = apply_reloc(&mut field, &input(0, IMAGE_REL_AMD64_ADDR32NB, u64::from(u32::MAX), 0), &mut Vec::new())
         .unwrap_err();
     assert!(error.to_string().contains("exceeds 32 bits"), "{error}");
 }
@@ -58,7 +59,7 @@ fn amd64_relative_fields_check_signed_reach_and_validate_storage() {
             let mut field = addend.to_le_bytes();
             let value =
                 target as i128 - site as i128 - 4 - i128::from(kind - IMAGE_REL_AMD64_REL32) + i128::from(addend);
-            let result = apply_reloc(&mut field, input(IMAGE_FILE_MACHINE_AMD64, kind, target, site), &mut Vec::new());
+            let result = apply_reloc(&mut field, &input(IMAGE_FILE_MACHINE_AMD64, kind, target, site), &mut Vec::new());
             if i32::try_from(value).is_ok() {
                 result.unwrap();
                 assert_eq!(u32::from_le_bytes(field), expected.wrapping_sub(u32::from(kind - IMAGE_REL_AMD64_REL32)));
@@ -67,7 +68,7 @@ fn amd64_relative_fields_check_signed_reach_and_validate_storage() {
                 assert_eq!(field, addend.to_le_bytes());
             }
         }
-        assert!(apply_reloc(&mut [0; 3], input(IMAGE_FILE_MACHINE_AMD64, kind, 0x1000, 0), &mut Vec::new(),).is_err());
+        assert!(apply_reloc(&mut [0; 3], &input(IMAGE_FILE_MACHINE_AMD64, kind, 0x1000, 0), &mut Vec::new(),).is_err());
     }
 }
 
@@ -75,7 +76,7 @@ fn amd64_relative_fields_check_signed_reach_and_validate_storage() {
 fn arm64_adr_relocations_check_their_signed_immediate() {
     let mut field = 0u32.to_le_bytes();
     let error =
-        apply_reloc(&mut field, input(IMAGE_FILE_MACHINE_ARM64, IMAGE_REL_ARM64_REL21, 1 << 20, 0), &mut Vec::new())
+        apply_reloc(&mut field, &input(IMAGE_FILE_MACHINE_ARM64, IMAGE_REL_ARM64_REL21, 1 << 20, 0), &mut Vec::new())
             .unwrap_err();
     assert!(error.to_string().contains("is out of range"), "{error}");
 }
@@ -97,7 +98,7 @@ fn secrel_addends_wrap_at_the_field_width() {
             let mut field = addend.to_le_bytes();
             let mut relocation = input(machine, kind, 0, 0);
             relocation.target_section_offset = Some(offset);
-            apply_reloc(&mut field, relocation, &mut Vec::new()).unwrap();
+            apply_reloc(&mut field, &relocation, &mut Vec::new()).unwrap();
             assert_eq!(u32::from_le_bytes(field), expected);
         }
     }
@@ -106,7 +107,7 @@ fn secrel_addends_wrap_at_the_field_width() {
 #[test]
 fn i386_rel32_wraps_across_the_signed_address_boundary() {
     let mut field = [0; 4];
-    apply_reloc(&mut field, input(0x14c, 20, 0x80003000, 0x2000), &mut Vec::new()).unwrap();
+    apply_reloc(&mut field, &input(0x14c, 20, 0x80003000, 0x2000), &mut Vec::new()).unwrap();
     assert_eq!(u32::from_le_bytes(field), 0x80000ffc);
 }
 
@@ -116,7 +117,7 @@ fn section_offsets_past_four_gibibytes_are_refused_unless_the_machine_wraps() {
         let mut field = i32::MAX.to_le_bytes();
         let mut relocation = input(machine, kind, 0, 0);
         relocation.target_section_offset = Some(0xffff_fff8);
-        assert_eq!(apply_reloc(&mut field, relocation, &mut Vec::new()).is_ok(), wraps);
+        assert_eq!(apply_reloc(&mut field, &relocation, &mut Vec::new()).is_ok(), wraps);
         assert_eq!(u32::from_le_bytes(field), if wraps { 0x7fff_fff7 } else { 0x7fff_ffff });
     }
 }
@@ -132,7 +133,7 @@ fn i386_addresses_wrap_with_their_addends() {
             let mut relocation = input(0x14c, kind, 0x9000_3000, 0x2000);
             relocation.target_absolute = absolute;
             let mut bases = Vec::new();
-            apply_reloc(&mut field, relocation, &mut bases).unwrap();
+            apply_reloc(&mut field, &relocation, &mut bases).unwrap();
             assert_eq!(u32::from_le_bytes(field), 0x1000_2fff);
             assert_eq!(bases.is_empty(), absolute || kind == 7);
         }
@@ -140,7 +141,7 @@ fn i386_addresses_wrap_with_their_addends() {
     let mut field = 0x7fi32.to_le_bytes();
     let mut relocation = input(0x14c, 0x11, 0xffff_fff8, 0x2000);
     relocation.target_absolute = true;
-    assert!(gnu_extensions::apply(&mut field, relocation, &mut Vec::new(), false).unwrap());
+    assert!(gnu_extensions::apply(&mut field, &relocation, &mut Vec::new(), false).unwrap());
     assert_eq!(u32::from_le_bytes(field), 0x77);
 }
 
@@ -152,7 +153,7 @@ fn a_64_bit_difference_reaches_an_absolute_symbol() {
     relocation.target_absolute = true;
     relocation.image_base = 0x1_4000_0000;
     let mut bases = Vec::new();
-    apply_reloc(&mut field, relocation, &mut bases).unwrap();
+    apply_reloc(&mut field, &relocation, &mut bases).unwrap();
     assert_eq!(i64::from_le_bytes(field), 0x1234 - 0x1_4000_2000);
     assert!(bases.is_empty());
 }
@@ -162,11 +163,11 @@ fn arm64_rel32_to_a_far_absolute_symbol_is_refused() {
     let mut relocation = input(IMAGE_FILE_MACHINE_ARM64, 0x11, 0x3000, 0x1000);
     relocation.target_absolute = true;
     let mut field = [0; 4];
-    apply_reloc(&mut field, relocation, &mut Vec::new()).unwrap();
+    apply_reloc(&mut field, &relocation, &mut Vec::new()).unwrap();
     assert_eq!(u32::from_le_bytes(field), 0x1ffc);
     relocation.image_base = 0x1_4000_0000;
     let mut field = [0; 4];
-    let error = apply_reloc(&mut field, relocation, &mut Vec::new()).unwrap_err();
+    let error = apply_reloc(&mut field, &relocation, &mut Vec::new()).unwrap_err();
     assert!(error.to_string().contains("exceeds signed 32 bits"), "{error}");
     assert_eq!(field, [0; 4]);
 }
@@ -178,7 +179,7 @@ fn section_of_an_absolute_symbol_uses_the_supplied_sentinel() {
         let mut relocation = input(machine, kind, 42, 0);
         relocation.target_absolute = true;
         relocation.target_section_number = Some(4);
-        apply_reloc(&mut field, relocation, &mut Vec::new()).unwrap();
+        apply_reloc(&mut field, &relocation, &mut Vec::new()).unwrap();
         assert_eq!(u16::from_le_bytes(field), 4);
     }
 }

@@ -1210,6 +1210,8 @@ bald-pe-pdb-synthetic = { path = "crates/bald-pe-pdb-synthetic", version = "3.0.
 bald-pe-range-thunks = { path = "crates/bald-pe-range-thunks", version = "6.0.0" }
 bald-pe-relink-artifact = { path = "crates/bald-pe-relink-artifact", version = "1.0.0" }
 bald-pe-relink-warnings = { path = "crates/bald-pe-relink-warnings", version = "3.0.0" }
+bald-pe-output-field = { path = "crates/bald-pe-output-field", version = "0.1.0" }
+bald-pe-reloc-field = { path = "crates/bald-pe-reloc-field", version = "0.1.0" }
 bald-pe-relocation-routing = { path = "crates/bald-pe-relocation-routing", version = "3.0.0" }
 bald-pe-resolve-target = { path = "crates/bald-pe-resolve-target", version = "7.0.0" }
 bald-pe-resource-values = { path = "crates/bald-pe-resource-values", version = "2.0.0" }

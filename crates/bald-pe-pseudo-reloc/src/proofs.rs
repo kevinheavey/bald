@@ -41,7 +41,7 @@ fn only_reserved_ordinals_authorize_wrapping_fields() {
     let supported = (machine == IMAGE_FILE_MACHINE_AMD64 && rtype == IMAGE_REL_AMD64_ADDR32)
         || (machine == IMAGE_FILE_MACHINE_ARM64 && rtype == IMAGE_REL_ARM64_ADDR32);
     let accepted = matched.is_some() && !absolute && supported;
-    let input = bald_pe_write_reloc::RelocInput {
+    let input = bald_pe_reloc_field::RelocInput {
         target_absolute: absolute,
         machine,
         field: 1,
