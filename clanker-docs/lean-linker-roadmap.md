@@ -317,6 +317,11 @@ response files. The ELF system linker uses all of it, and so does
 compared with LLD and run. Reopen this stream when stream 13 finds the same code
 in two formats.
 
+**Open:** a search that loads members in the order names ask for them, as LLD does.
+[PE and WebAssembly](lean-link-core.md#names-and-files) both need it. Agree on it with
+streams 32 and 33 first, since it replaces `resolve` in `WasmLinkMeaningResolve` and
+the use of `Search` in `PeLinkResolve`.
+
 ### Stream 13: Integration
 
 Own the merges, `scripts/check-lean-formats.py` and the `formats` job in

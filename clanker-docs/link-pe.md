@@ -73,6 +73,8 @@ rejected.
 command line, and neither sets addresses.
 
 - All inputs form one group, as Windows linkers go back to earlier libraries.
+  The members loaded can come [in another order](lean-link-core.md#names-and-files) than
+  LLD's, which matters if COMDAT groups with one name differ.
 - The leader of a COMDAT group always enters the table, so that groups are
   compared. Other symbols of a group that lost do not.
 - A weak external is an offer that every real definition beats, and stands for its

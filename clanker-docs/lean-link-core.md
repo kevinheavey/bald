@@ -83,6 +83,13 @@ archive member. A file that must be linked is always wanted, so objects,
 - A pool is searched until a whole pass loads nothing before the next pool
   is looked at. A group repeats its pools until a round loads nothing.
 - Groups do not nest, as in GNU ld.
+- LLD loads a member when a name asks for it, and `Search` goes through a pool in
+  order. This shows when members define the same name. Take a library with `y`,
+  which defines `a`, and then `x`, which defines `a` and `b`. An object after
+  it asks for `b` and then `a`. `wasm-ld` loads only `x`, in the middle of reading
+  the object, and puts its contents first. So `WasmLinkMeaningResolve` has its own
+  loop. `lld-link` loads both but `x` first, and thus takes its `a`, where the PE linker
+  takes the one in `y`. A search in the order of demand should be shared by both.
 - Candidates keep their summaries, since a big archive is looked through often.
 
 ## Live code
