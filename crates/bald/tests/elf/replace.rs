@@ -7,6 +7,7 @@ mod replace_pointers;
 mod replace_tls;
 mod replace_tools;
 
+use bald_binary_read::endian::{ByteOrder, Le};
 use bald_elf64_view::Elf64View;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok, run};
@@ -3268,6 +3269,43 @@ fn the_loader_view_tells_images_apart() {
     ] {
         assert!(more.iter().any(|line| *line == expected), "no {expected:?} in {more:#?}");
     }
+
+    // What the program would only show by a fault it does not have: which
+    // memory it may write, and the word a relocation fills.
+    let lib = t.pie("lib.c", "int datum = 1;\nint *const table[2] = {0, &datum};\n");
+    output_ok(driver(&t, "cc").arg("-shared").arg(&lib).arg("-o").arg(t.path("lib.so")), "link");
+    let whole = std::fs::read(t.path("lib.so")).unwrap();
+    let plain = loader_view(&t.path("lib.so"));
+    let changed = |edit: &dyn Fn(&mut [u8])| {
+        let mut bytes = whole.clone();
+        edit(&mut bytes);
+        std::fs::write(t.path("changed.so"), bytes).unwrap();
+        let view = loader_view(&t.path("changed.so"));
+        let only = |a: &[String], b: &[String]| a.iter().filter(|line| !b.contains(line)).cloned().collect::<Vec<_>>();
+        (only(&view, &plain), only(&plain, &view))
+    };
+    let headers = Le::get_at::<u64>(&whole, 32) as usize;
+    let header = |kind: u32, flags: u32| {
+        (0..usize::from(Le::get_at::<u16>(&whole, 56)))
+            .map(|index| headers + 56 * index)
+            .find(|&at| Le::get_at::<u32>(&whole, at) == kind && Le::get_at::<u32>(&whole, at + 4) == flags)
+            .unwrap()
+    };
+    let (more, _) = changed(&|bytes| Le::put_at(bytes, header(1, 5) + 4, 7u32));
+    assert!(more.contains(&"segment LOAD lets .text be written".to_owned()), "{more:#?}");
+    let (more, _) = changed(&|bytes| Le::put_at(bytes, header(1, 6) + 4, 7u32));
+    assert!(more.contains(&"segment LOAD lets .data be run".to_owned()), "{more:#?}");
+    let (more, fewer) = changed(&|bytes| Le::put_at(bytes, header(0x6474_e552, 4) + 40, 0u64));
+    assert!(more.contains(&"segment GNU_RELRO leaves out .dynamic".to_owned()), "{more:#?}");
+    assert!(fewer.contains(&"segment GNU_RELRO protects table".to_owned()), "{fewer:#?}");
+    let view = Elf64View::parse(&whole).unwrap();
+    let records = view.sections().find(|section| view.section_name_eq(*section, b".rela.dyn")).unwrap();
+    let named = (records.file_range(whole.len()).unwrap().step_by(24))
+        .find(|&at| Le::get_at::<u32>(&whole, at + 8) == 1)
+        .unwrap();
+    let (more, fewer) = changed(&|bytes| Le::put_at(bytes, named + 16, 8u64));
+    assert_eq!(more, ["relocation R_X86_64_64 fills table+0x8 with datum+8 (1)"]);
+    assert_eq!(fewer, ["relocation R_X86_64_64 fills table+0x8 with datum+0 (1)"]);
 }
 
 #[test]
