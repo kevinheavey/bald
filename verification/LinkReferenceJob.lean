@@ -93,6 +93,8 @@ structure Loading where
   strongOnly : Bool := false
   output : Dynamic.OutputOptions := {}
   rpaths : List String := []
+  /-- Where to look for the libraries that other libraries need. -/
+  nearby : List String := []
   exportDynamic : Bool := false
   noUndefined : Bool := false
   /-- Whether libraries may keep unresolved references. By default only

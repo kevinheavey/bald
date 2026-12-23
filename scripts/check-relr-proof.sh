@@ -335,6 +335,7 @@ check_dynamic_programs() {
     python3 verification/dyn_hash_native.py --linker "$linker"
     python3 verification/dyn_search.py --linker "$linker"
     python3 verification/link_dynamic_admission.py "$out/LinkReferenceLinker" --bald "$linker"
+    python3 verification/link_dynamic_behind.py "$out/LinkReferenceLinker"
     python3 verification/link_dynamic_soname.py "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/dyn_lifecycle.py --linker "$linker"
     python3 verification/dyn_ifunc.py --linker "$linker"

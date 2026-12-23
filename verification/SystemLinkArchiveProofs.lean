@@ -139,7 +139,7 @@ theorem SharedFile.read_exact {path name : String} {b : ByteArray} {l : SharedFi
   | some m =>
     rw [hm] at ok
     obtain ⟨f,info,ok⟩ := bind_ok.mp ok
-    obtain ⟨⟨soname,needed⟩,ident,ok⟩ := bind_ok.mp ok
+    obtain ⟨⟨soname,needed,_⟩,ident,ok⟩ := bind_ok.mp ok
     obtain ⟨_,_,ok⟩ := bind_ok.mp ok
     cases ok
     obtain ⟨kind,machine⟩ := Relr.Elf.Format.readInfo_kind info
@@ -154,6 +154,7 @@ theorem SharedFile.read_exact {path name : String} {b : ByteArray} {l : SharedFi
       | some strings =>
         simp only [hs] at ident
         obtain ⟨_,shared,ident⟩ := bind_ok.mp ident
+        obtain ⟨_,_,ident⟩ := bind_ok.mp ident
         obtain ⟨_,_,ident⟩ := bind_ok.mp ident
         refine ⟨dyn,info,rfl,fun t ht tag => ?_,?_⟩
         · have := List.all_eq_true.mp (CoreLink.require_ok.mp shared) t ht

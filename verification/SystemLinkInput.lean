@@ -253,6 +253,12 @@ structure SharedSymbol where
   size : Nat
   deriving Inhabited, Repr, DecidableEq
 
+/-- The name that an undefined symbol asks for. One with a version only wants that version. -/
+def SharedSymbol.wanted (s : SharedSymbol) : String :=
+  match s.version with
+  | some v => s.name ++ "@" ++ v
+  | none => s.name
+
 structure SharedFile where
   path : String
   machine : Machine
@@ -263,6 +269,8 @@ structure SharedFile where
   versions : List String
   /-- Address ranges which are read-only once relocated. -/
   readonly : List (Nat × Nat)
+  /-- Where the loader looks for the needed libraries, with entries separated by colons. -/
+  runpath : Option String
   deriving Inhabited
 
 private def text (b : ByteArray) (table : Section) (at_ : Nat) : Result String := do
@@ -298,17 +306,19 @@ def SharedFile.tags (m : Machine) (b : ByteArray) (dyn : Section) : List (Nat ×
   let w := m.word
   ((List.range (dyn.size/(2*w))).map fun i => (m.read b (dyn.start+2*w*i) w,m.read b (dyn.start+2*w*i+w) w)).takeWhile (·.1 != 0)
 
-/-- The SONAME and the needed libraries. `name` is recorded for a library without a SONAME. -/
-def SharedFile.identity (m : Machine) (name : String) (b : ByteArray) (f : FileInfo) : Result (String × List String) := do
+/-- The SONAME, the needed libraries and the search path for them. `name` is recorded for a library without
+a SONAME. DT_RUNPATH takes the place of DT_RPATH. -/
+def SharedFile.identity (m : Machine) (name : String) (b : ByteArray) (f : FileInfo) : Result (String × List String × Option String) := do
   let some dyn := f.sections.toList.find? (·.kind == 6) | throw "missing dynamic section"
   let some strings := f.sections[dyn.link]? | throw "missing dynamic strings"
   let tags := tags m b dyn
   require (tags.all fun t => t.1 != 0x6ffffffb || t.2 &&& 0x08000000 == 0) "expected a shared library, found an executable"
   let needed ← (tags.filter (·.1 == 1)).mapM fun t => text b strings t.2
+  let path ← ((tags.find? (·.1 == 29)) <|> tags.find? (·.1 == 15)).mapM fun t => text b strings t.2
   let own ← match (tags.filter (·.1 == 14)).getLast? with
     | some t => text b strings t.2
     | none => .ok name
-  return (own,needed)
+  return (own,needed,path)
 
 /-- The symbols with their versions, and the versions that the library defines. -/
 def SharedFile.contents (machine : Machine) (b : ByteArray) (f : FileInfo) : Result (Array SharedSymbol × List String) := do
@@ -351,9 +361,9 @@ def SharedFile.protected_ (machine : Machine) (b : ByteArray) : List (Nat × Nat
 def SharedFile.read (path name : String) (b : ByteArray) : Result SharedFile := label path do
   let some machine := Machine.ofFile b | throw "unsupported ELF machine"
   let f ← machine.format.readInfo 3 machine.code b 11
-  let (soname,needed) ← identity machine name b f
+  let (soname,needed,runpath) ← identity machine name b f
   let (symbols,versions) ← contents machine b f
-  return ⟨path,machine,soname,needed,symbols,versions,protected_ machine b⟩
+  return ⟨path,machine,soname,needed,symbols,versions,protected_ machine b,runpath⟩
 
 def isElf (b : ByteArray) : Bool := Relr.Elf.number b 0 4 == 0x464c457f
 

@@ -336,6 +336,7 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
   | "dynamic-linker" => some fun s x =>
     pure {s.loading ({· with interpreter := some x}) with dynamicLinker := true}
   | "soname" => some fun s x => pure (s.loading ({· with soname := some x}))
+  | "rpath-link" => some fun s x => pure (s.loading fun l => {l with nearby := l.nearby ++ [x]})
   | "rpath" => some fun s x => pure (s.loading fun l => {l with rpaths := l.rpaths ++ [x]})
   | "version-script" => some fun s x => do
     if s.job.loading.versionScript.isSome then invalid "only one version script is supported"

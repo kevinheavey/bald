@@ -359,6 +359,7 @@ private theorem pools_has (supplied : HashSet String) : ∀ (i : Input) (x : Can
   | .group items, x => by
     rw [Input.pools,go_has supplied items x]
     exact ⟨fun ⟨i,m,h⟩ => .group m h,fun h => by cases h with | group m h => exact ⟨_,m,h⟩⟩
+  | .behind _, x => ⟨fun h => by simp [Input.pools] at h,fun h => by cases h⟩
 private theorem go_has (supplied : HashSet String) : ∀ (is : List Input) (x : Candidate),
     x ∈ (Input.pools.go supplied is).flatten ↔ ∃ i ∈ is, i.Has supplied x
   | [], x => by simp [Input.pools.go]

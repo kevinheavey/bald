@@ -24,6 +24,17 @@ def State.load (s : State) (x : Candidate) : Result State := do
   let (chosen,s) := s.split
   return {s with chosen := ← chosen.load x}
 
+/-- What the index of an archive lists. It has `x@@V` only under the name `x`. -/
+def _root_.SystemLink.Candidate.listed : Candidate → List String
+  | .object f _ s => (s.offers.toList.filter fun o => (definedNames f.symbols[o.symbol]!.name).head? == some o.name).map (·.name)
+  | .shared .. => []
+
+/-- Whether a file enters the link when it is read. -/
+def State.wants (s : State) (x : Candidate) : Bool :=
+  match x with
+  | .object _ always _ => always || x.listed.any fun name => (s.chosen.table.find? name).any Global.missing
+  | .shared .. => s.chosen.wants x
+
 def flatten : Input → List Input
   | .group items => flattenAll items
   | x => [x]
@@ -57,10 +68,10 @@ def pull : Nat → State → List String → Result State
       pull fuel {s with taken := s.taken.insert i} (mentions x ++ names)
 
 def add (fuel : Nat) (s : State) (x : Candidate) : Result State := do
-  if s.chosen.wants x then
+  if s.wants x then
     return ← pull fuel (← s.load x) (mentions x)
   if x matches .shared .. then return s
-  let offers := x.summary.offers.foldl (init := s.offers) fun m o => m.insertIfNew o.name s.members.size
+  let offers := x.listed.foldl (init := s.offers) fun m name => m.insertIfNew name s.members.size
   return {s with members := s.members.push x, offers}
 
 def pass (q : Request) (inputs : List Input) : Result Choosing := do

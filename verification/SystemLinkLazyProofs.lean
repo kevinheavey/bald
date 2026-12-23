@@ -61,34 +61,41 @@ private theorem owed_take {t u : Nat → Bool} {i k : Nat} {xs : List Candidate}
       simp only [owed,here]
       omega
 
-/-- The first member that offers a name. -/
-def First (members : Array Candidate) (n : String) (i : Nat) : Prop :=
-  (∃ x, members[i]? = some x ∧ ∃ o ∈ x.summary.offers, o.name = n) ∧
-    ∀ j < i, ∀ x, members[j]? = some x → ∀ o ∈ x.summary.offers, o.name ≠ n
+/-- An archive lists some of the names that a member supplies: a definition `x@@V` only as `x`. -/
+theorem listed_offers {x : Candidate} {n : String} (h : n ∈ x.listed) : ∃ o ∈ x.summary.offers, o.name = n := by
+  cases x with
+  | shared => cases h
+  | object =>
+    obtain ⟨o,ho,eq⟩ := List.mem_map.mp h
+    exact ⟨o,Array.mem_toList_iff.mp (List.mem_filter.mp ho).1,eq⟩
 
-private theorem offers_fold (os : List (Offer Claim)) (m : HashMap String Nat) (k : Nat) (n : String) :
-    (os.foldl (fun m o => m.insertIfNew o.name k) m)[n]? = if n ∈ m then m[n]? else if ∃ o ∈ os, o.name = n then some k else none := by
+/-- The first member that the archives list for a name. -/
+def First (members : Array Candidate) (n : String) (i : Nat) : Prop :=
+  (∃ x, members[i]? = some x ∧ n ∈ x.listed) ∧ ∀ j < i, ∀ x, members[j]? = some x → n ∉ x.listed
+
+private theorem offers_fold (os : List String) (m : HashMap String Nat) (k : Nat) (n : String) :
+    (os.foldl (fun m o => m.insertIfNew o k) m)[n]? = if n ∈ m then m[n]? else if n ∈ os then some k else none := by
   induction os generalizing m with
   | nil =>
-    simp only [List.foldl_nil,List.not_mem_nil,false_and,exists_false,ite_false]
+    simp only [List.foldl_nil,List.not_mem_nil,ite_false]
     split
     · rfl
     · rename_i h; exact HashMap.getElem?_eq_none h
   | cons o os ih =>
     rw [List.foldl_cons,ih]
     by_cases h : n ∈ m
-    · have : n ∈ m.insertIfNew o.name k := HashMap.mem_insertIfNew.mpr (.inr h)
+    · have : n ∈ m.insertIfNew o k := HashMap.mem_insertIfNew.mpr (.inr h)
       rw [ite_eq_left this,ite_eq_left h,HashMap.getElem?_insertIfNew]
       split
       · rename_i c; simp only [beq_iff_eq] at c; rw [c.1] at c; exact absurd h c.2
       · rfl
-    · by_cases e : o.name = n
-      · have : n ∈ m.insertIfNew o.name k := HashMap.mem_insertIfNew.mpr (.inl (by simp [e]))
+    · by_cases e : o = n
+      · have : n ∈ m.insertIfNew o k := HashMap.mem_insertIfNew.mpr (.inl (by simp [e]))
         rw [ite_eq_left this,ite_eq_right h,HashMap.getElem?_insertIfNew]
         simp [e,h]
-      · have : n ∉ m.insertIfNew o.name k := fun a => (HashMap.mem_insertIfNew.mp a).elim (fun b => e (by simpa using b)) h
+      · have : n ∉ m.insertIfNew o k := fun a => (HashMap.mem_insertIfNew.mp a).elim (fun b => e (by simpa using b)) h
         rw [ite_eq_right this,ite_eq_right h]
-        simp [e]
+        simp [Ne.symm e]
 
 variable {q : Request} {files : List Candidate}
 
@@ -116,9 +123,9 @@ theorem Pulls.unique {s t u : State} {names : List String} (a : Pulls s names t)
 and a member that is not wanted yet offers its names. -/
 inductive Reads : State → List Candidate → State → Prop
   | done (s : State) : Reads s [] s
-  | load {s u v t : State} {x : Candidate} {xs : List Candidate} (wanted : s.chosen.wants x = true) (loaded : s.load x = .ok u)
+  | load {s u v t : State} {x : Candidate} {xs : List Candidate} (wanted : s.wants x = true) (loaded : s.load x = .ok u)
       (pulls : Pulls u (mentions x) v) (more : Reads v xs t) : Reads s (x::xs) t
-  | offer {s u t : State} {x : Candidate} {xs : List Candidate} (unwanted : s.chosen.wants x = false) (kept : add 0 s x = .ok u)
+  | offer {s u t : State} {x : Candidate} {xs : List Candidate} (unwanted : s.wants x = false) (kept : add 0 s x = .ok u)
       (more : Reads u xs t) : Reads s (x::xs) t
 
 theorem Reads.unique {s t u : State} {xs : List Candidate} (a : Reads s xs t) (b : Reads s xs u) : t = u := by
@@ -282,8 +289,9 @@ private theorem pull_good {needs : List Demand} (sub : ∀ d ∈ needs, d ∈ q.
         simp only [Option.map_eq_some_iff,Prod.mk.injEq] at some_
         obtain ⟨y,at_,rfl,rfl⟩ := some_
         have open_ := (h.history.open_iff name).mp (by simpa using missing)
-        obtain ⟨⟨z,hz,o,ho,eq⟩,_⟩ := (h.offers name k).mp hk
+        obtain ⟨⟨z,hz,named⟩,_⟩ := (h.offers name k).mp hk
         rw [at_] at hz; cases hz
+        obtain ⟨o,ho,eq⟩ := listed_offers named
         obtain ⟨inside,f,object⟩ := h.members k y at_
         have why : Reason q.base needs es y := by rw [object]; exact .inr ⟨o,ho,eq ▸ open_⟩
         obtain ⟨e,enters,good,m1,m2,m3⟩ := load_good h sub honest inside why loaded
@@ -318,6 +326,17 @@ private theorem pull_good {needs : List Demand} (sub : ∀ d ∈ needs, d ∈ q.
           omega) ok
         exact ⟨e::more,y::extra,by simpa using done_,by simpa using left,.take offered loaded rule⟩
 
+/-- What enters when it is read supplies a missing name, or comes in any case. -/
+private theorem wants_reason {needs : List Demand} {s : State} {es : List Entered} (h : s.chosen.History q.base needs es) (x : Candidate)
+    (wanted : s.wants x = true) : Reason q.base needs es x := by
+  cases x with
+  | shared => exact (h.wants_iff _).mp wanted
+  | object f always summary =>
+    simp only [State.wants,Bool.or_eq_true,List.any_eq_true,h.open_iff] at wanted
+    refine wanted.imp id fun ⟨n,hn,open_⟩ => ?_
+    obtain ⟨o,ho,eq⟩ := listed_offers hn
+    exact ⟨o,ho,eq ▸ open_⟩
+
 private theorem add_good {fuel : Nat} (honest : ∀ x ∈ files, x.Honest q.supplied) {s t : State} {es : List Entered} {ms done : List Candidate} {x : Candidate}
     (h : Good q files [] s es ms done) (pending : Pending q [] s es []) (mem : x ∈ files)
     (enough : ((done++[x]).map fun x => x.summary.demands.size).sum ≤ fuel) (ok : add fuel s x = .ok t) :
@@ -333,15 +352,14 @@ private theorem add_good {fuel : Nat} (honest : ∀ x ∈ files, x.Honest q.supp
   split at ok
   · rename_i wanted
     obtain ⟨u,loaded,ok⟩ := bind_ok.mp ok
-    obtain ⟨e,enters,good,m1,m2,m3⟩ := load_good h (by simp) honest mem ((h.history.wants_iff x).mp wanted) loaded
+    obtain ⟨e,enters,good,m1,m2,m3⟩ := load_good h (by simp) honest mem (wants_reason h.history x wanted) loaded
     have budget := h.budget
     obtain ⟨more,extra,good,left,rule⟩ := pull_good (by simp) honest good (fun n hn j hj => (open_after enters (honest x mem) hn).imp
         (fun old => by rw [m3]; exact (pending n old j (m2 ▸ hj)).resolve_right (by simp)) id)
       (by simp only [mentions,List.length_map,Array.length_toList,m1,m3]; omega) ok
     exact ⟨_,_,grow good fun _ _ _ _ => .inl (by simp),left,.load wanted loaded rule⟩
   rename_i unwanted
-  have no : ¬Reason q.base [] es x := mt (h.history.wants_iff x).mpr unwanted
-  have still : s.chosen.wants x = false := by simpa using unwanted
+  have still : s.wants x = false := by simpa using unwanted
   have free : add 0 s x = .ok t := by unfold add; rw [ite_eq_right unwanted]; exact ok
   split at ok
   · cases ok
@@ -354,13 +372,16 @@ private theorem add_good {fuel : Nat} (honest : ∀ x ∈ files, x.Honest q.supp
     have always_ : always = false := by
       cases always with
       | false => rfl
-      | true => exact absurd (.inl rfl) no
+      | true => simp [State.wants] at still
     subst always_
+    have no : ∀ n ∈ Candidate.listed (.object f false summary), ¬Open q.base [] es n := fun n hn open_ => by
+      simp only [State.wants,Bool.false_or,List.any_eq_false] at still
+      exact still n hn ((h.history.open_iff n).mpr open_)
     have at_ : ∀ i : Nat, (s.members.push (.object f false summary))[i]? = if i = s.members.size then some (.object f false summary) else s.members[i]? :=
       fun i => Array.getElem?_push
-    have offers : ∀ n, (summary.offers.foldl (init := s.offers) fun m o => m.insertIfNew o.name s.members.size)[n]? =
-        if n ∈ s.offers then s.offers[n]? else if ∃ o ∈ summary.offers, o.name = n then some s.members.size else none := fun n => by
-      rw [← Array.foldl_toList,offers_fold]; simp only [Array.mem_toList_iff]
+    generalize names : Candidate.listed (.object f false summary) = listed at no free ⊢
+    have offers : ∀ n, (listed.foldl (init := s.offers) fun m name => m.insertIfNew name s.members.size)[n]? =
+        if n ∈ s.offers then s.offers[n]? else if n ∈ listed then some s.members.size else none := fun n => offers_fold ..
     have old : ∀ n, n ∈ s.offers ↔ ∃ i, First s.members n i := fun n => by
       simp only [← h.offers]
       rw [← HashMap.isSome_getElem?_iff_mem,Option.isSome_iff_exists]
@@ -371,7 +392,7 @@ private theorem add_good {fuel : Nat} (honest : ∀ x ∈ files, x.Honest q.supp
       split at hy
       · cases hy; exact ⟨mem,f,rfl⟩
       · exact h.members i y hy
-    · change (summary.offers.foldl (init := s.offers) fun m o => m.insertIfNew o.name s.members.size)[n]? = some i ↔ First (s.members.push _) n i
+    · change (listed.foldl (init := s.offers) fun m name => m.insertIfNew name s.members.size)[n]? = some i ↔ First (s.members.push _) n i
       rw [offers]
       by_cases known : n ∈ s.offers
       · rw [ite_eq_left known,h.offers]
@@ -386,28 +407,28 @@ private theorem add_good {fuel : Nat} (honest : ∀ x ∈ files, x.Honest q.supp
             by_cases c : i < s.members.size
             · exact c
             · exfalso
-              obtain ⟨⟨x,hx,o,ho,eq⟩,_⟩ := hk
-              exact first.2 k (by omega) x (by rw [at_,ite_eq_right (by omega)]; exact hx) o ho eq
+              obtain ⟨⟨x,hx,named⟩,_⟩ := hk
+              exact first.2 k (by omega) x (by rw [at_,ite_eq_right (by omega)]; exact hx) named
           exact ⟨by have := first.1; rwa [at_,ite_eq_right (by omega)] at this,
             fun j hj x hx => first.2 j hj x (by rw [at_,ite_eq_right (by omega)]; exact hx)⟩
       · rw [ite_eq_right known]
-        have none_ : ∀ (j : Nat) (x : Candidate), s.members[j]? = some x → ∀ o ∈ x.summary.offers, o.name ≠ n := by
+        have none_ : ∀ (j : Nat) (x : Candidate), s.members[j]? = some x → n ∉ x.listed := by
           intro j
           induction j using Nat.strongRecOn with
           | ind j ih =>
-            intro x hx o ho eq
-            exact known ((old n).mpr ⟨j,⟨x,hx,o,ho,eq⟩,fun k hk y hy => ih k hk y hy⟩)
+            intro x hx named
+            exact known ((old n).mpr ⟨j,⟨x,hx,named⟩,fun k hk y hy => ih k hk y hy⟩)
         constructor
         · intro eq
           split at eq
           · rename_i has; cases eq
-            exact ⟨⟨.object f false summary,by rw [at_,ite_eq_left rfl],has⟩,fun j hj x hx => none_ j x (by rwa [at_,ite_eq_right (by omega)] at hx)⟩
+            exact ⟨⟨.object f false summary,by rw [at_,ite_eq_left rfl],names ▸ has⟩,fun j hj x hx => none_ j x (by rwa [at_,ite_eq_right (by omega)] at hx)⟩
           · cases eq
-        · rintro ⟨⟨x,hx,o,ho,eq⟩,_⟩
+        · rintro ⟨⟨x,hx,named⟩,_⟩
           rw [at_] at hx
           split at hx
-          · rename_i e; cases hx; rw [ite_eq_left ⟨o,ho,eq⟩,e]
-          · exact absurd eq (none_ i x hx o ho)
+          · rename_i e; cases hx; rw [ite_eq_left (names ▸ named),e]
+          · exact absurd named (none_ i x hx)
     · obtain ⟨y,hy,m⟩ := h.taken i hi
       have lt := (Array.getElem?_eq_some_iff.mp hy).1
       exact ⟨y,by simp only [at_]; rw [ite_eq_right (by omega)]; exact hy,m⟩
@@ -418,13 +439,12 @@ private theorem add_good {fuel : Nat} (honest : ∀ x ∈ files, x.Honest q.supp
     · rcases List.mem_append.mp hy with hy | hy
       · exact (h.seen y hy g a t eq).imp id fun m => Array.mem_push.mpr (.inl m)
       · cases List.mem_singleton.mp hy; exact .inr (Array.mem_push.mpr (.inr rfl))
-    · change (summary.offers.foldl (init := s.offers) fun m o => m.insertIfNew o.name s.members.size)[n]? = some i at hi
+    · change (listed.foldl (init := s.offers) fun m name => m.insertIfNew name s.members.size)[n]? = some i at hi
       rw [offers] at hi
       split at hi
       · exact pending n hn i hi
       · split at hi
-        · rename_i has; obtain ⟨o,ho,eq⟩ := has
-          exact absurd (.inr ⟨o,ho,eq ▸ hn⟩) no
+        · rename_i has; exact absurd hn (no n has)
         · cases hi
 
 private theorem adds_good {fuel : Nat} (honest : ∀ x ∈ files, x.Honest q.supplied) {s t : State} {es : List Entered} {ms done rest : List Candidate}
@@ -444,11 +464,11 @@ private theorem adds_good {fuel : Nat} (honest : ∀ x ∈ files, x.Honest q.sup
     exact ⟨es',ms',a1,a2,rule a3⟩
 
 /-- LLD's order chooses files from the command line, each for a reason. In the
-end every name that is still missing, and that some object or member offers, is
+end every name that is still missing, and that an archive lists for some member, is
 also offered by a file of the link, whose group lost. -/
 theorem pass_chooses {inputs : List Input} {c : Choosing} (ok : pass q inputs = .ok c) :
     ∃ es ms, q.Chooses inputs c es ∧ Rules q inputs c ∧ Pairs Enters ms es ∧ ∀ n, Open q.base q.needs es n →
-      ∀ i ∈ inputs, ∀ f a s, i.Has q.supplied (.object f a s) → (∃ o ∈ s.offers, o.name = n) → ∃ y ∈ ms, ∃ o ∈ y.summary.offers, o.name = n := by
+      ∀ i ∈ inputs, ∀ f a s, i.Has q.supplied (.object f a s) → n ∈ Candidate.listed (.object f a s) → ∃ y ∈ ms, ∃ o ∈ y.summary.offers, o.name = n := by
   unfold pass at ok
   obtain ⟨b,begun,ok⟩ := bind_ok.mp ok
   obtain ⟨s,all,ok⟩ := bind_ok.mp ok
@@ -474,27 +494,27 @@ theorem pass_chooses {inputs : List Input} {c : Choosing} (ok : pass q inputs = 
         exact .inr (name ▸ hm)
       · exact .inl ((left n ⟨free,d,.inr a,name,pulls⟩ i hi).resolve_right (by simp)))
     (by have := good.budget; simp only; omega) last
-  refine ⟨_,_,⟨done.history,done.settings,fun before e after eq => ?_⟩,⟨b,s,t,u,begun,by rw [hfiles]; exact reads,asked,pulls,rfl⟩,done.pairs,fun n hn i hi f a s h ⟨o,ho,eq⟩ => ?_⟩
+  refine ⟨_,_,⟨done.history,done.settings,fun before e after eq => ?_⟩,⟨b,s,t,u,begun,by rw [hfiles]; exact reads,asked,pulls,rfl⟩,done.pairs,fun n hn i hi f a s h named => ?_⟩
   · obtain ⟨x,hx,enters,why⟩ := done.why before e after eq
     obtain ⟨i,hi,h⟩ := (has x).mp hx
     exact ⟨i,hi,x,h,enters,.inr why⟩
   · rcases done.seen _ ((has _).mpr ⟨i,hi,h⟩) f a s rfl with m | m
-    · exact ⟨_,m,o,ho,eq⟩
+    · exact ⟨_,m,listed_offers named⟩
     · obtain ⟨j,hj⟩ := Array.getElem?_of_mem m
       -- The first member that offers it is in the link.
-      have least : ∀ (j : Nat) (x : Candidate), u.members[j]? = some x → (∃ o ∈ x.summary.offers, o.name = n) → ∃ k, First u.members n k := by
+      have least : ∀ (j : Nat) (x : Candidate), u.members[j]? = some x → n ∈ x.listed → ∃ k, First u.members n k := by
         intro j
         induction j using Nat.strongRecOn with
         | ind j ih =>
           intro x hx has
-          by_cases earlier : ∃ k < j, ∃ y, u.members[k]? = some y ∧ ∃ o ∈ y.summary.offers, o.name = n
+          by_cases earlier : ∃ k < j, ∃ y, u.members[k]? = some y ∧ n ∈ y.listed
           · obtain ⟨k,lt,y,hy,h⟩ := earlier; exact ih k lt y hy h
-          · exact ⟨j,⟨x,hx,has⟩,fun k lt y hy o ho eq => earlier ⟨k,lt,y,hy,o,ho,eq⟩⟩
-      obtain ⟨k,hk⟩ := least j _ hj ⟨o,ho,eq⟩
+          · exact ⟨j,⟨x,hx,has⟩,fun k lt y hy named => earlier ⟨k,lt,y,hy,named⟩⟩
+      obtain ⟨k,hk⟩ := least j _ hj named
       obtain ⟨y,hy,m⟩ := done.taken k ((closed n hn k ((done.offers n k).mpr hk)).resolve_right (by simp))
       obtain ⟨⟨z,hz,offers⟩,_⟩ := hk
       rw [hy] at hz; cases hz
-      exact ⟨y,m,offers⟩
+      exact ⟨y,m,listed_offers offers⟩
 
 /-- A library that only --as-needed names stays if an object needs one of the
 names that it supplies, in a first pass with every library. -/
