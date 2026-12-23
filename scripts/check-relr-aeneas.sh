@@ -8,7 +8,7 @@ fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 source "$root/scripts/aeneas-fault-lanes.sh"
 fork=$(cd "$1" && pwd)
-pin=ee475866ff1a1df4c5f12ce0713e931d54480666
+pin=64645c1170636fbe3576c32b480cf0c16ce4a688
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2

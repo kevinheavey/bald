@@ -42,7 +42,7 @@ def pick : core.ops.function.Fn Unit (OrderedFrag × Std.U32) bald_layout_merge_
 
 def MergeExpanded : Option (List (Nat × Nat × Nat × Bool)) := got (do
   let s ← sorted
-  let (r,_) ← expand_table pick () s (slice [1#u32,2#u32,0x80000003#u32]) ()
+  let r ← expand_table pick () s (slice [1#u32,2#u32,0x80000003#u32]) ()
   ok (r.val.map rows))
 
 /-- Input offsets looked up in the compact table: two in the first string, two in the long one,

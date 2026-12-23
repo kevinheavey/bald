@@ -59,8 +59,8 @@
 "bald_parallel_write.prefetch_read" = "fun _ => ok ()"
 "core.option.Option.get_or_insert_with" = "fun o f => match o with | some x => ok (x, some) | none => do let x ← opsfunctionFnOnceFTupleTInst.call_once f (); ok (x, some)"
 "core.sync.atomic.AtomicU64Align8U64.store" = "fun word v _ => if word.1 = v then ok () else fail .undef"
-"bald_input_storage.LinkStorage.slice_zeroed" = ": [Inhabited T] → bald_input_storage.LinkStorage → Std.Usize → Result ((Slice T) × (Slice T → Unit)) := fun _ n => ok (Slice.from (List.replicate n.val default) (by simp; scalar_tac), fun _ => ())"
-"bald_input_storage.LinkStorage.slice_sparse_prefault" = ": [Inhabited T] → bald_input_storage.LinkStorage → Std.Usize → Result ((Slice T) × (Slice T → Unit)) := fun _ n => ok (Slice.from (List.replicate n.val default) (by simp; scalar_tac), fun _ => ())"
+"bald_input_storage.LinkStorage.slice_zeroed" = ": [Inhabited T] → bald_input_storage.LinkStorage → Std.Usize → Result (Slice T) := fun _ n => ok (Slice.from (List.replicate n.val default) (by simp; scalar_tac))"
+"bald_input_storage.LinkStorage.slice_sparse_prefault" = ": [Inhabited T] → bald_input_storage.LinkStorage → Std.Usize → Result (Slice T) := fun _ n => ok (Slice.from (List.replicate n.val default) (by simp; scalar_tac))"
 "bald_input_storage.LinkStorage.boxed" = "fun _ x => ok x"
 "bald_merge_radix.OrderedRadix.retain" = "fun r _ => ok (if r.compact then .Compact (Slice.from r.fine.val r.fine.property) (Slice.from r.coarse.val r.coarse.property) else .Wide (Slice.from r.wide.val r.wide.property))"
 "alloc.vec.Vec.split_off" = "fun v i => if i.val ≤ v.val.length then ok (.from (v.val.drop i.val) (Nat.le_trans (by simp) v.property), .from (v.val.take i.val) (Nat.le_trans (by simp) v.property)) else fail .panic"
@@ -220,7 +220,7 @@ fun s =>
 # Instructions that fill a slot's slack. No theorem reaches them.
 "preview.padding" = "fun _ _ _ _ _ => fail .panic"
 # A `Vec` of borrowed pieces, which gives each back when its borrow ends.
-"no_pieces" = "fun _ => ok (.new _, fun _ => ())"
+"no_pieces" = "fun _ => ok (.new _)"
 "keep_piece" = """
 fun pieces piece width =>
     if h : pieces.val.length < Usize.max then
@@ -428,12 +428,13 @@ cases = "ObjectTableCases"
 modules = { Straight = [], LinkBytes = [], StubBytes = [], LeFields = [], LinkFields = [], ParseRun = [], ParseBytes = [], ParseHeader = ["names_index"], ParseTables = ["headers_ok"], ParseSections = ["scan_ok"], ParseSymbols = ["tables_ok"], ParseReference = [], ParseObject = [], ParseReads = ["object_file_reads"] }
 
 [input-parse.models]
+"bald_input_storage.LinkStorage.slice_zeroed" = "arbitrary"
 "core.mem.size_of" = "arbitrary"
 "anyhow.Error" = "Unit"
 "core.option.Option.Insts.AnyhowContextTNever.with_context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())"
 "bald_arena_core.StorageOwner.retain" = "fun _ x => ok x"
 "alloc.vec.Vec.as_slice" = "fun v => ok (alloc.vec.Vec.deref v)"
-"bald_input_storage.LinkStorage.copy_slice" = "fun _ s => ok (s, fun _ => ())"
+"bald_input_storage.LinkStorage.copy_slice" = "fun _ s => ok s"
 "bald_input_storage.LinkStorage.aligned_copy" = "fun _ s => ok s"
 
 [elf-crel]
@@ -912,7 +913,7 @@ cases = "MergeTableCases"
 modules = { Straight = [], PartialLoop = [], MergeBook = [], MergeLongTable = ["get_or_insert_sound"], MergeHashed = ["dedup_hashed_sound"], MergeExact = ["dedup_exact_sound"], MergeOrder = ["walk_next"], MergeBucket = ["bucket_sound"], MergeExpand = ["expand_sound", "rebased_sound", "exact_sound"], MergeStarts = ["map_offset_sound", "build_sound", "ordered_starts_sound"], MergeClasses = ["first_kept_sound", "firsts_fixed", "number_tables_sound", "numbered_shared"], MarkHot = [], MarkLow = [], MarkPeel = [], MergeSplit = [], MergeWide = ["split_sound"], MergeLength = [], MergeRows = ["sliced", "rows_apart", "exact_rests", "hashed_rests"], MergeStage = ["merged_of_computed"] }
 
 [layout-bin-merge-dedup.models]
-"bald_input_storage.LinkStorage.copy_slice" = "fun _ s => ok (s, fun _ => ())"
+"bald_input_storage.LinkStorage.copy_slice" = "fun _ s => ok s"
 "core.mem.maybe_uninit.MaybeUninit" = "Option T"
 "core.mem.maybe_uninit.MaybeUninit.uninit" = "ok none"
 "P.Insts.CoreOpsFunctionFnOnceTupleMaybeUninit.call_once" = "fun f _ => ok none"

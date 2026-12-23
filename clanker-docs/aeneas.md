@@ -1001,15 +1001,18 @@ type that Lean cannot parse. Write `|a, b| a.saturating_add(b)`.
 
 ### Rust that Aeneas rejects
 
-Stream 76 fixed what it could in branch `claude/youthful-gauss-zyw5vc` of the fork, with a small
-Rust test for each fix. Bald's scripts use those fixes once the pin includes that branch.
+Streams 75 and 76 fixed what they could in the fork, with a small Rust test for each fix.
+
+To move the pin, first translate every catalog crate with the old and the new Aeneas and compare
+the Lean. Proofs of a crate whose translation is the same still hold, unless the Lean library
+changed. Run the crates that differ, and `check-aeneas.sh` with `--control`, `--cli` and `--reference`.
 
 **Fixed in the fork:**
 
 - **Memory.** Charon copies the code after a nested condition into each arm, which used more than
   15 GB for `resolve_general`, `bin_core` and `apply_relocations`. With `--no-code-duplication`
   it emits jumps, and the fork turns those into flags or shared code. Each function then
-  takes under a minute and 350 MB, though they still fail for closures. Use `--labels` with `--try`, or `labels = true` in a catalog entry.
+  takes under a minute and 350 MB. Use `--labels` with `--try`, or `labels = true` in a catalog entry.
   It is an option because it changes the generated Lean, which existing proofs depend on.
 - **Typed indices.** `outsecs[id]` translates with `labels`. Without it, the runner still
   excludes those `Index` impls.
@@ -1021,6 +1024,28 @@ Rust test for each fix. Bald's scripts use those fixes once the pin includes tha
   as they are, and Lean accepts the result.
 - **A wrong translation.** After a loop over `iter_mut()`, an `if` made Aeneas drop the
   iterator's final value. Lean rejected the result as ill-typed.
+
+**Closures** can keep, receive and return borrows, including the tasks of a `bald-par` scope and
+allocations in an arena. The fork's
+[examples](https://github.com/kevinheavey/aeneas/blob/lean-fixes/tests/src/closure_borrows.rs)
+cover the supported shapes. Four limits remain:
+
+- A closure that returns a mutable borrow of its argument works with `Option::map` and
+  `and_then`. With another generic function the generated Lean usually does not type-check.
+- In a function that is generic over `F: Fn`, a closure must not return an iterator that holds
+  another closure. Charon then keeps `FnOnce::Output` as an associated type, which Aeneas
+  rejects ("could not find … Output"). Pass `&f` itself to `map`, as `group` in
+  `bald-stable-buckets` does.
+- A function with `'a: 'b` which turns an `&'a mut` borrow into an `&'b mut` one is rejected.
+  Use one lifetime.
+- A closure that changes what it captures works with `Option::map`, `Option::and_then` and
+  `bool::then`. With `is_some_and`, `is_none_or`, `map_or`, `filter`, `unwrap_or_else` or a
+  function of your own that takes `impl FnMut` or `&mut impl FnMut`, the generated Lean does not
+  type-check (mostly "expected a product type"). Write a `match`, or return the values and
+  let the caller store them.
+
+`group` still fails ("Could not match the contexts"): a `?` leaves a loop while a mutable borrow
+is open.
 
 **Rewrites.** Aeneas translates each of these and Lean accepts the result, on a small program with
 the same shape. The first two were also tried on a copy of the function itself.
@@ -1050,7 +1075,6 @@ None is applied to Bald, so check behavior and speed when you do.
 | A `match` arm that calls a method on an element of a slice ("Nested borrows") | `resolve_symbol` in `bald-resolve-walk` | A helper function |
 | An `if` that stores a borrowed value in a struct behind `&mut`, with code after it ("Nested borrows") | `Cache::resolve` in `bald-output-apply-merge` | Return from each branch |
 
-After a rewrite, a function can still fail for the closures that stream 75 owns.
 "Cannot destructure a projected shared borrow" is the error for the two rows about loops.
 Compile the generated Lean before you rely on a rewrite: Aeneas can succeed and give an ill-typed
 result, for example for a generic function that receives a closure with a mutable capture.

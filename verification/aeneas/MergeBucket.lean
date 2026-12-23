@@ -353,7 +353,6 @@ theorem bucket_sound {shards : Std.Usize} (n : Std.Usize) (storage : bald_input_
   have sums := offsets_sound counts (shardOf shards.val) v.val counted_ small wide off summed
   simp only [bald_input_storage.LinkStorage.slice_sparse_prefault,bald_input_storage.LinkStorage.slice_zeroed,
     bald_input_storage.LinkStorage.boxed,bald_input_storage.LinkStorage.copy_slice,bind_ok]
-  dsimp only [uncurry]
   refine Gives.step fun staged first => ?_
   have first := start_slice v staged first
   simp only [core.slice.Slice.iter_mut,bind_ok]

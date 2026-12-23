@@ -40,8 +40,7 @@ theorem noLoader {ds : Deletions} {fs : Slice ObjectFile} (alloc : Bool)
     (read : bald_reloc.symbol_size fs o r id (some ds) = ok z) :
     bald_reloc.size_in_place fs o r none ds alloc id = ok (some z) := by
   cases alloc <;>
-    simp [bald_reloc.size_in_place,core.option.Option.is_some_and,core.bool.Bool.then,
-      bald_reloc.size_in_place.closure_1.Insts.CoreOpsFunctionFnOnceTupleU64.call_once,read]
+    simp [bald_reloc.size_in_place,core.option.Option.is_some_and,read]
 
 theorem localSite (s : Site l o sec) (hit : Entry o id z) (lt : index id.sym < o.first_global) :
     RelocationLayout.impl.size_in_place l o r sec id = ok (some z) := by
