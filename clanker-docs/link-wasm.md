@@ -3,7 +3,7 @@
 This linker takes the arguments of `wasm-ld` and links C, C++ and Rust programs
 for wasm32. It checks every file it writes, and a proof says what
 [a file that passes](#what-a-successful-link-means) guarantees. It is built from the parts of the
-[WebAssembly streams](lean-linker-roadmap.md#webassembly-streams-20-to-25). `-r`, wasm64,
+[WebAssembly streams](lean-linker-roadmap.md#webassembly-streams-20-to-25). wasm64,
 shared memory and shared modules are still errors.
 
 ```sh
@@ -22,6 +22,8 @@ clang --target=wasm32 -nostdlib -fuse-ld=PATH/WasmLinkMain ...
 | `WasmLinkWrite` | The module, with relocated fields filled in |
 | `WasmLinkCustoms` | Custom sections: those of the inputs joined and relocated, then names, tools, features and the build ID |
 | `WasmLinkFinish` | The whole link, the check of its result and the theorem |
+| `WasmLinkCombine`, `WasmLinkCombineWrite` | [`-r`](#object-files-from--r): its meaning and check, then the link itself |
+| `WasmLinkObject` | Writing an object file: symbols, relocations and the rest of `linking` |
 | `WasmLinkMain` | The command, with the same form of messages as `wasm-ld` |
 
 ### What a successful link means
@@ -43,6 +45,27 @@ only a hint to the checker. `Sound` says:
 It does not say that a link succeeds, nor anything of the warnings, the names in the `name`
 section, `producers`, `target_features` and the build ID.
 
+### Object files from `-r`
+
+`combine_sound` says that a file from `-r` is a valid module, that `readObject` reads it as a
+well-formed object file, and that it is `Combined` from the inputs:
+
+- Every function, data segment, global, table and tag outside discarded groups is there once.
+  Its bytes are the same outside relocated fields, and its relocations are the input's, with new numbers.
+- Each symbol means what `resolve` chose for it, or is still undefined, with the same import.
+  It stays weak only if every input can do without it. A call with the wrong type goes to a function that traps.
+- Custom sections, constructors, COMDAT groups and `export_name`s are all kept.
+  A relocation in debug information to something discarded is filled in for good.
+
+It is not proved that linking this file gives the same program as linking the inputs. The test
+compares that with LLD on random programs. Two things can get lost:
+
+- The inputs become one file, so using any part of it runs all of the constructors.
+- Clang without `reference-types` writes calls that always use table 0, in files that have no table symbol.
+  If another input has one, a later link cannot tell that such calls are there. LLD has the same limit.
+
+Segments with one name stay apart, and there is no `name` section, since the symbols have the names.
+
 ### Choices
 
 - The order and layout follow LLD 23: the stack comes first, then data. The
@@ -53,6 +76,11 @@ section, `producers`, `target_features` and the build ID.
 - `--strip-debug` also drops the `name` section and `--strip-all` keeps custom sections of the
   user, as in LLD.
 - Members of an archive that are not object files are skipped, but LLVM bitcode is an error.
+
+### Tests
+
+[One test](../verification/wasm_link_basic.py) compares about 60 sets of options, random C++ programs, `-r` and
+debug information with LLD. [The corpus](#programs) runs whole programs.
 
 ## Reading files
 
@@ -155,8 +183,8 @@ rejects unknown, repeated and misplaced sections.
 - `dylink.0` has to be the first custom section and `metadata.code.*`
   sections have to follow it. `encode` puts these where they belong, puts
   the others last, and returns an error for a different order. The original
-  place of a custom section is not kept, so this does not suit `-r` output,
-  where relocation sections count the sections before them.
+  place of a custom section is not kept. Relocation sections count the sections before
+  them, so `writeObject` lays out the rest of the module first.
 - The number of data segments is written only if one is passive.
   `memory.init` and `data.drop` do nothing useful with the other kinds.
 - Types with recursion groups, subtypes, structures or arrays are not

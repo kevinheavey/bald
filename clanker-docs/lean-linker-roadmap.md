@@ -68,7 +68,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [14 to 19](#pecoff-streams-14-to-19) | Parts of the PE/COFF linker | Finished |
 | [20 to 25](#webassembly-streams-20-to-25) | Parts of the WebAssembly linker | Finished |
 | [26 to 31](#mach-o-streams-26-to-31) | Parts of the Mach-O linker | Finished |
-| [32 to 34](#streams-32-to-34-basic-linkers) | A basic linker for each format | 32 is finished. 33 and 34 now |
+| [32 to 34](#streams-32-to-34-basic-linkers) | A basic linker for each format | 32 and 33 are finished. 34 now |
 | [35 to 47](#streams-35-to-47-features) | Features of each format | After the format's basic linker |
 | **Bald's own code** | | |
 | [48 to 56](#streams-48-to-56-prove-balds-rust) | Prove Bald's PE, Wasm and Mach-O code against the reference | Now. 48 lands the shared setup first |
@@ -377,8 +377,8 @@ Links can be checked on Linux, where an emulator runs the simpler programs. The
 
 ### Streams 32 to 34: basic linkers
 
-One session per format joins the finished parts: 33 is wasm32 and 34 is Mach-O
-for arm64. Each owns `WasmLink*` or `MachoLink*` names that no other stream lists.
+One session per format joins the finished parts: 34 is Mach-O for arm64.
+It owns `MachoLink*` names that no other stream lists.
 Do resolution, live code, layout and writing in that order. State the meaning of a
 successful link and prove that the linker's own check implies it.
 
@@ -394,6 +394,11 @@ ELF. Two things helped, and the other formats could copy them:
   so that layout, relocation and the audit have one case.
 - Keep each step a plain function whose result the next one takes. The theorem about the
   whole command then only unfolds them.
+
+**Stream 33 is finished.** [The WebAssembly linker](link-wasm.md#linking) links the corpus's C
+programs for wasm32, including `-r`. The C++ cases and the Rust ones without threads already pass too,
+so streams 40 and 41 start from there. Streams 42 and 43 take their programs out of `LATER` in
+`verification/wasm_link_programs.py`.
 
 ### Streams 35 to 47: features
 
