@@ -2276,8 +2276,9 @@ mold's `arch-ppc64v1.cc` and GNU ld.
   them); static executables keep GD with module 1.
 - **Not supported**: IFUNC, absolute `.eh_frame` pointers in PIC output,
   `R_68K_GNU_VTINHERIT`/`VTENTRY`.
-- Two different CPU variants in `e_flags` are refused.
-- C++ is untested (no m68k `g++`).
+- `e_flags` merge as in GNU ld: ColdFire variants one CPU could run take the
+  larger instruction set and every unit used, and CPU32 with Fido is Fido.
+  Other different CPU variants are refused.
 
 ## 32-bit PowerPC ELF (big-endian)
 
