@@ -527,3 +527,36 @@ fn incremental_links_follow_dll_changes() {
         &("provider.dll".to_owned(), vec![(0, "add".to_owned()), (1, "sub".to_owned())])
     );
 }
+
+/// `ld.lld` reads a DLL where the command line names it: a library after it
+/// does not take its names. GNU ld reads DLLs after every library.
+#[test]
+fn lld_reads_dll_inputs_in_their_place() {
+    let Some(mingw) = Mingw::find("x86_64-w64-mingw32") else {
+        eprintln!("skipping: x86_64 MinGW gcc/binutils not installed");
+        return;
+    };
+    let t = P::new();
+    let main = mingw.cc(&t, "main", "int add(int, int); int main(void) { return add(40, 2); }");
+    let first = mingw.dll(&t, "first", "int add(int a, int b) { return a + b; }", &[]);
+    let second = mingw.dll(&t, "second", "int add(int a, int b) { return a - b; }", &[]);
+    let member = mingw.cc(&t, "member", "int add(int a, int b) { return a * b; }");
+    let library = t.path("libmember.a");
+    run(mingw.tool("ar").arg("rcs").arg(&library).arg(&member));
+    let lld = bald_test_support_base::bald_as(t.dir.path(), "ld.lld");
+    let lld = lld.to_str().unwrap();
+    for (linker, inputs, expected) in [
+        (lld, [&first, &library, &second], Some("first.dll")),
+        (lld, [&library, &first, &second], None),
+        (lld, [&second, &first, &library], Some("second.dll")),
+        (BALD, [&first, &library, &second], None),
+    ] {
+        let mut args = vec![std::ffi::OsStr::new("--no-fork"), main.as_os_str()];
+        args.extend(inputs.map(|input| input.as_os_str()));
+        let image = t.path("order.exe");
+        output(&mut mingw.link(linker, &image, &args));
+        let imports = mingw.imports(&image);
+        let provider = imports.iter().find(|(_, entries)| entries.iter().any(|(_, name)| name == "add"));
+        assert_eq!(provider.map(|(name, _)| name.as_str()), expected, "{linker} {inputs:?}");
+    }
+}

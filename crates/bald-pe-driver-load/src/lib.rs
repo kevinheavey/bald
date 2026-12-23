@@ -238,11 +238,12 @@ pub fn load<'link>(
             // CMake/windres also names COFF objects `.res`; only resource magic selects conversion.
             resource_paths.push((path, data));
         } else if (!pe_args.lld_link || pe_args.lld_mingw) && bald_pe_dll_import::is_dll(data) {
-            // GNU reads direct DLL providers after ordinary archives; repeated DLLs add nothing.
+            // GNU reads direct DLL providers after ordinary archives, and repeated DLLs add nothing;
+            // LLD reads each in its place.
             let imports = bald_pe_dll_import::import_library_for(data, pe_args.machine)
                 .map_err(|e| ctx(e, format!("cannot import from {}", path.display())))?;
             if let Some(imports) = imports
-                && !dlls.iter().any(|(name, _, _)| *name == imports.name)
+                && (lld || !dlls.iter().any(|(name, _, _)| *name == imports.name))
             {
                 // i386's undecorated exports, which a stdcall or fastcall reference may import.
                 dll_cdecl.extend(
@@ -253,7 +254,14 @@ pub fn load<'link>(
                         .map(|name| [b"_".as_slice(), name.as_slice()].concat()),
                 );
                 let archive = input_context.storage().retain(imports.archive).as_slice();
-                dlls.push((imports.name, path, archive));
+                if lld {
+                    direct_dll_paths.insert(bald_input_file_name::of_path(&path).into_owned());
+                    object_paths.push(path);
+                    object_datas.push(archive);
+                    object_modes.push(InputMode::default());
+                } else {
+                    dlls.push((imports.name, path, archive));
+                }
             }
         } else {
             // GNU archive occurrences are distinct scan events.
