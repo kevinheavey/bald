@@ -68,6 +68,10 @@ pub struct RelocTargetContext<'a, 'data> {
     /// An ARM64EC image's slots for x64 code's `__imp_` names, where those
     /// differ (`bald_pe_arm64ec_imports`): `None` elsewhere.
     pub x64_import_slots: Option<&'a FxHashMap<BString, u64>>,
+    /// Names that only a weak reference's null default gives a value, in a
+    /// GNU-style link, where a strong reference to one is undefined. In
+    /// lld-link the default serves both.
+    pub null_weak: &'a FxHashSet<&'data [u8]>,
 }
 
 /// Resolve a relocation's target symbol to an image RVA and, when applicable,
@@ -150,6 +154,15 @@ pub fn resolve_target(
         return Ok(RelocTarget::image(slot, None));
     }
     let resolved = resolve_name(o.symbol_name(sym), context, absolute_fallback);
+    // Only an absolute target can be a null default, and few targets are.
+    if !context.null_weak.is_empty()
+        && resolved.as_ref().is_ok_and(|target| target.absolute() && target.rva == 0)
+        && sym.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
+        && context.null_weak.contains(o.symbol_name(sym))
+        && !context.unresolved.contains(o.symbol_name(sym))
+    {
+        return Err(bald_error::resolution(bald_pe_names::undefined_symbol(o.symbol_name(sym), None, false, false)));
+    }
     if resolved.is_err()
         && discarded_local == DiscardedLocal::Ignore
         && o.weak_fallback_index(idx).and_then(|fallback| o.symbols.get(fallback.index())).is_some_and(|fallback| {

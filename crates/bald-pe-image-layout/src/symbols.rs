@@ -16,6 +16,8 @@ use std::collections::BinaryHeap;
 pub struct Symbols<'a> {
     pub absolutes: FxHashMap<&'a [u8], u64>,
     pub unresolved: FxHashSet<&'a [u8]>,
+    /// GNU-style links: names whose only value is a weak reference's null.
+    pub null_weak: FxHashSet<&'a [u8]>,
     pub definitions: NameMap<'a, Def>,
     pub local_rvas: Vec<Vec<u64>>,
     pub public_sources: Option<Vec<Vec<usize>>>,
@@ -47,6 +49,7 @@ impl<'a> Symbols<'a> {
             import_slot_rvas: &imports.slots,
             thunk_rvas: &imports.thunks,
             x64_import_slots: imports.x64_slots(),
+            null_weak: &self.null_weak,
         }
     }
 
@@ -345,6 +348,7 @@ pub fn resolve_with_synthetics<'a>(
     }
     let mut symbols = Symbols {
         unresolved: FxHashSet::default(),
+        null_weak: FxHashSet::default(),
         local_import_publics: Vec::new(),
         alias_publics,
         absolutes,
@@ -381,6 +385,12 @@ pub fn resolve_with_synthetics<'a>(
         }
     }
     before_aliases(&mut symbols)?;
+    if prepared.gnu_ld {
+        let names = prepared.weak_aliases.iter().map(|&(name, _)| name);
+        symbols.null_weak = names
+            .filter(|name| !symbols.absolutes.contains_key(name) && !symbols.definitions.contains_key(name))
+            .collect();
+    }
     resolve_local_weak_aliases(
         objects,
         prepared,
@@ -389,6 +399,8 @@ pub fn resolve_with_synthetics<'a>(
         &mut symbols.absolutes,
     );
     resolve_aliases(&mut symbols.definitions, &mut symbols.absolutes, prepared);
+    let absolutes = &symbols.absolutes;
+    symbols.null_weak.retain(|name| absolutes.get(name) == Some(&0));
     if collect_aliases {
         let roots = std::iter::once(options.image.entry.as_bytes())
             .chain(prepared.forced_symbols.iter().copied())

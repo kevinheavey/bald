@@ -299,6 +299,7 @@ impl<'a> LocalImports<'a> {
             import_slot_rvas: &imports.slots,
             thunk_rvas: &imports.thunks,
             x64_import_slots: imports.x64_slots(),
+            null_weak: &symbols.null_weak,
         };
         let section = &prepared.outsecs[out.index()];
         let mut base_relocations = Vec::with_capacity(slots.len());
