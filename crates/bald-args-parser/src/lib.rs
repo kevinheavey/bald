@@ -100,6 +100,11 @@ pub fn parse_options<'arg>(
     state.set_lld(lld, if search == ScriptSearch::BeforeParsing { directories() } else { Vec::new() });
     // A compiler's line for GNU ld needs no other handler.
     let read = if driver == Driver::Gnu { bald_args_plain::words::front(words, &mut state) } else { 0 };
+    for &word in &words[..read] {
+        if word.starts_with("-plugin-opt=-fresolution=") {
+            state.relink_ignored_args.push(word);
+        }
+    }
     let mut rest = words[read..].iter().copied();
     let argv = &mut bald_args_spelling::JoinedValues::new(&mut rest, syntax);
     diagnostics.set_lld(lld);
