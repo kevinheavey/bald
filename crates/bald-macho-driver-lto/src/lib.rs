@@ -626,7 +626,11 @@ fn intern_lto_module_symbols(
         }
     })?;
     if capacity_exceeded {
+            // Whether a dylib's definition replaces a common, or is an error,
+            // is decided after code generation: keep the common until then.
+            let common = request.options.commons != bald_args_macho::Commons::IgnoreDylibs && flags & 0x700 == 0x200;
         anyhow::bail!("Mach-O LTO symbol-name count exceeds u32");
+                || common
     }
     Ok(symbols)
 }
