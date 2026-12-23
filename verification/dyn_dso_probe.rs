@@ -90,7 +90,7 @@ fn main() {
                 let ds = std::slice::from_ref(&lib);
                 let mut state = DemandState::default();
                 let mut schedule = RegularSchedule::default();
-                forced::requested_demands(&args, ds, &res, positional, (&mut state, &mut schedule));
+                forced::requested_demands(&args, ds, &res, order, (&mut state, &mut schedule));
                 forced::archive_demands(ds, &res, order, &mut state);
                 assert!(schedule.events.iter().all(|e| matches!(e, (0, RegularEvent::Demand(b"x", false)))));
                 let d = state.unresolved.get(root);
@@ -106,7 +106,8 @@ fn main() {
                         _ => panic!("unexpected diagnostic"),
                     })
                     .collect::<String>();
-                println!("{} {} {} {missing}", u8::from(a), u8::from(b), schedule.events.len());
+                let found: Vec<_> = schedule.definitions.iter().map(|e| e.0.0).collect();
+                println!("{} {} {} {found:?} {missing}", u8::from(a), u8::from(b), schedule.events.len());
             }
         }
         lib.archive_mode = None;

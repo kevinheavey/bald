@@ -182,6 +182,18 @@ def Link.gather (l : Link) (offers : List Offered) : Result Reached := do
     l.reachFrom constructors found [.made "__wasm_call_ctors"]
   else return found
 
+/-- Whether the table of functions has 64-bit indices. wasm-ld always gives it those
+for wasm64, but older versions of Clang write code for 32-bit ones. Such a file declares a narrow
+table. That says nothing if no live function uses it, as files with only data declare one too. -/
+def Link.wideTable (l : Link) (live : Array Thing) : Bool :=
+  let narrow (o : ObjectFile) := o.module.imports.any fun i => match i.item with
+    | .table t => i.name = tableName ∧ !t.limits.wide
+    | _ => false
+  l.options.wide && !live.any fun
+    | .func f i => (l.files[f]?).any fun o => narrow o &&
+        ((defined? o.module isFunc o.code i).getD #[]).any fun fx => fx.kind = 6 ∨ fx.kind = 20
+    | _ => false
+
 /-- The symbols that a file has direct calls through. -/
 def called (o : ObjectFile) : Std.HashSet Nat :=
   o.code.foldl (fun s fixups => fixups.foldl (fun (s : Std.HashSet Nat) fx =>

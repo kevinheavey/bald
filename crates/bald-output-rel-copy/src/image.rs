@@ -33,6 +33,22 @@ impl Image {
         Self { map, sparse, retained: 0, written: 0, cleared: 0 }
     }
 
+    /// Have the writers of a large fresh output fault its page cache in large
+    /// folios, where the file system has them (`bald_large_folio_output`),
+    /// for as long as the guard lives.
+    #[must_use = "keep the guard until the parallel writers have finished"]
+    pub fn fault_large_folios(&self, file: &std::fs::File) -> impl Drop + use<> {
+        let eligible = !self.sparse
+            && self.len() >= 2 << 20
+            && !bald_execution::embedded()
+            && bald_large_folio_output::large_folios(file);
+        #[cfg(target_os = "linux")]
+        if eligible {
+            let _ = self.map.advise(memmap2::Advice::HugePage);
+        }
+        bald_memory_advice::output_folios_if(move || eligible)
+    }
+
     /// Return the original mapping for the compressed result and leave
     /// zeroed, demand-paged storage for the raw layout. Deferred tables
     /// reserve address space but do not require a second physical copy.

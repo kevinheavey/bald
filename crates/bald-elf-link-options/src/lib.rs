@@ -41,7 +41,8 @@ pub fn ignores_byte_order(elf: &bald_args_elf::ElfArgs, arch: Arch) -> bool {
 }
 pub fn omit_gnu_pubnames(args: &LinkArgs<'_, '_>, arch: Arch) -> bool {
     args.elf.diagnostics.gdb_index
-        && args.elf.diagnostics.separate_debug_file.is_none()
+        && (args.elf.diagnostics.separate_debug_file.is_none()
+            || bald_output_split_map::while_writing(args.elf).is_some())
         && !args.elf.output_kind.is_relocatable()
         && !args.common.strip_debug
         && !args.common.strip_all

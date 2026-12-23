@@ -64,6 +64,9 @@ void start(void) { ExitProcess(used); }""",
               "void start(void) { ExitProcess(*(int *)(unsigned long long)(unsigned)load()); }",
     "strict": '__asm__(".section .drectve,\\"yni\\"\\n.ascii \\"/failifmismatch:mode=1 \\"");',
     "loose": '__asm__(".section .drectve,\\"yni\\"\\n.ascii \\"/failifmismatch:mode=2 \\"");',
+    # The rows of a function and of a part of it, which a binary search cannot tell apart.
+    "chained": '''__asm__(".globl start\\n.seh_proc start\\nstart: subq $40, %rsp\\n.seh_stackalloc 40\\n.seh_endprologue\\n"
+        ".seh_startchained\\npushq %rbx\\n.seh_pushreg %rbx\\n.seh_endprologue\\npopq %rbx\\n.seh_endchained\\nret\\n.seh_endproc");''',
     "unusual": '__asm__(".section .drectve,\\"yni\\"\\n.ascii \\"/surprise:1 \\"");',
 }
 
@@ -112,6 +115,7 @@ REFUSED = [
     ("base", "lld-link", ["/entry:start", "/subsystem:console", "/base:0x1234", "plain.obj", "kernel32.lib"], "unsupported image base"),
     ("damaged", "lld-link", ["/entry:start", "/subsystem:console", "damaged.obj", "kernel32.lib"], "damaged.obj"),
     ("narrow", "lld-link", ["/entry:start", "/subsystem:console", "narrow.obj", "kernel32.lib"], "narrow.obj: .text"),
+    ("chained", "lld-link", ["/entry:start", "/subsystem:console", "chained.obj"], "chained.obj: .text: exception rows overlap"),
     ("moving", "lld-link", ["/entry:start", "/subsystem:console", "/base:0x400000", "narrow.obj", "kernel32.lib"], "a fixed base"),
 ]
 

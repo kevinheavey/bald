@@ -8873,8 +8873,8 @@ all outputs and reports are byte-identical except where noted.
 - **Debug files in GNU mode** were as large as the program (220 MB for Clang,
   now 27 MB): GNU ld's layout has `.note.ABI-tag` after the code, and the file
   kept it at that offset behind a hole that was written out. Such notes now
-  move towards the start, as objcopy does. Mold wins Godot because it writes
-  the debug file in the background after the link has returned.
+  move towards the start, as objcopy does. Mold still won
+  Godot; see "Debug files written with the program" below.
 - **Map files** gathered their rows, symbols and extras serially.
 - **Sorting by section name** looked up two cold section headers for each
   comparison. The names are now looked up once, in parallel. The sort of GNU
@@ -8916,9 +8916,60 @@ is byte-identical, also under 25 option sets in both modes on three of them.
 - The output's mapping is left to process exit, as for other outputs (58 ms
   for Godot debug).
 
-**Left.** Binning (110 ms for Godot debug's sections, one at a time) and the
-planning loop of the content copy (24 ms) are still serial. More than eight
-writers were not tried again.
+Later the same day, Godot debug went from 1,191 to 1,099 ms, and in GNU mode
+from 1,367 to 1,234 (Blender 313 to 288):
+
+- Binning reads each section's header, name and rules in parallel first and
+  assigns output sections in input order after (about 100 to 60 ms).
+- The output is faulted in large folios, which the `-r` writer had never asked
+  for. Eight writers are still the most that pay: with all threads Godot debug
+  takes 1,199 ms.
+
+**Left.** Assigning output sections, and the planning loop of the content copy
+(24 ms), are serial.
+
+## Debug files written with the program (i9-14900K, 2026-12-23)
+
+`--separate-debug-file` wrote the whole image to the program, copied a
+gigabyte of debug sections to the debug file and dropped them from the
+program's page cache again: 240 ms on top of Godot debug's 440. Mold hides
+this by finishing the file in the background after it has reported success; a
+build may read the file by then, so Bald does not.
+
+The image is still written through one mapping, but the part that is not
+loaded, the debug sections and the symbol table, is now backed by the debug
+file (`bald-output-split-map`). The split afterwards stores only headers,
+notes and the program's copy of the symbol table. `--gdb-index` with it builds
+the index from the same mapping and puts it in the debug file directly; it
+used to rebuild the image twice on one thread. Medians in ms, ext4:
+
+| Godot debug | before | now | Mold 3.0 |
+|---|---:|---:|---:|
+| `--separate-debug-file` | 678 | 482 | 657 |
+| the same, GNU mode | 707 | 515 | |
+| with `--gdb-index` | 1,547 | 569 | 686 |
+| with `--gdb-index`, zstd debug sections | 1,150 | 749 | |
+
+- **The move must be by 2 MiB.** With 64 KiB the links took 2.4 s: ext4 caches
+  the file in 2 MiB folios, which the kernel maps at once only where address
+  and file offset agree modulo 2 MiB. Elsewhere each 4 KiB page faults and
+  dirties the whole folio under its lock. So `block_shift` leaves up to 2 MiB
+  of zeros after the headers of a debug file with 64 MiB of contents or more.
+- **One layout for every route.** One thread, a file system or an option that
+  splits the image afterwards gives the same bytes: the layout of the debug
+  file depends on the image alone, and the split stores whatever is not where
+  it belongs already.
+- With `--gdb-index` the build ID no longer covers the index, which only the
+  debug file holds and which follows from sections that the ID covers.
+- With `--gdb-index` the inputs' `.debug_gnu_pubnames` and `pubtypes` stay out of
+  the debug file even when no index can be made of them, as they already stayed
+  out of an unsplit output: libmergedlo's is 542 MB instead of 1,747.
+- `--incremental` leaves room between debug sections; those are still packed
+  into the debug file afterwards.
+
+**Benchmark.** `scripts/bench-elf-options.py` now times options, `-r` and GNU
+mode, which is how these had gone unnoticed. Its first run found the
+`--gdb-index` combination above.
 
 ## Many ELF links at once (Ryzen 9 7950X3D, 2026-12-22)
 

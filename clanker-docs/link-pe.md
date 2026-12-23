@@ -80,6 +80,9 @@ command line, and neither sets addresses.
 - The first member that has a name in the symbol index of its library supplies it. The
   linker derives this index from the members. Libraries of `lib.exe` and `llvm-lib` have
   a second index sorted by name, and are recognized by it.
+- A group that may be any copy can meet one that asks for equal sizes, as when Clang and GCC
+  compile the same part of the C++ library. The sizes must then agree, where the size before
+  GNU as rounds it up also counts. LLD does this for MinGW only, and `lld-link` refuses the mix.
 - The leader of a COMDAT group always enters the table, so that groups are
   compared. Other symbols of a group that lost do not.
 - A weak external is an offer that every real definition beats, and stands for its

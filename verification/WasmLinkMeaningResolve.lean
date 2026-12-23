@@ -33,6 +33,8 @@ structure Options where
   wraps : List String := []
   gc : Bool := true
   stackSize : Nat := 65536
+  /-- 64-bit addresses. -/
+  wide : Bool := false
   /-- What stub libraries say the host supplies, and the exports that each name needs
   in return. -/
   stubs : Std.HashMap String (List String) := {}
@@ -67,6 +69,13 @@ structure Link where
   name, weak references to it get what this one imports. -/
   wanted : Std.HashMap String Row := {}
   deriving Inhabited
+
+/-- A complaint about the first file whose memory has another width than the options say. -/
+def Link.wrongWidth (l : Link) : Option String :=
+  (l.files.find? fun o => (o.module.memories.toList ++ o.module.imports.toList.filterMap fun i =>
+      match i.item with | .memory m => some m | _ => none).any (·.wide != l.options.wide)).map fun o =>
+    if l.options.wide then s!"{o.path}: wasm32 object file can't be linked in wasm64 mode"
+    else s!"{o.path}: must specify -mwasm64 to process wasm64 object files"
 
 def Link.symbol? (l : Link) (r : Row) : Option Symbol := l.files[r.1]?.bind (·.symbols[r.2]?)
 

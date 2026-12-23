@@ -134,6 +134,10 @@ def memory? (m : Module) : Option Limits :=
   | [l] => some l
   | _ => none
 
+/-- The type of an address in the module's memory. -/
+def pointerType (m : Module) : ValType :=
+  if (memory? m).any (·.wide) then .i64 else .i32
+
 /-- Bytes of memory that exist when the module starts. -/
 def memorySize (m : Module) : Nat :=
   match memory? m with
@@ -387,10 +391,10 @@ where
       require (base = 0 ∨ kind = .func) s!"relative address of missing {s.name}"
       .ok (.number (-base))
 
-/-- Global `n` starts with the given value. -/
+/-- Global `n` is as wide as an address, and starts with the given value. -/
 def StartsAt (out : Module) (n value : Nat) (mutable : Bool) : Prop :=
   ∃ g, defined? out isGlobal out.globals n = some g ∧
-    g.type.mutable = mutable ∧ constant? g.init = some value
+    g.type = ⟨pointerType out, mutable⟩ ∧ constant? g.init = some value
 
 /-- Function `n` only traps. -/
 def Traps (out : Module) (n : Nat) (type : FuncType) : Prop :=
@@ -715,7 +719,7 @@ structure Preserves (l : Link) (out : Module) (im : Image) : Prop where
       ∃ c ∈ l.exportClaims (l.wrapsCommands im.live) e, c.Holds out im 32 e.index
   required : ∀ name ∈ l.required, ∃ e ∈ out.exports, e.name = name
   /-- Code without a relocation for them uses memory 0 and table 0. -/
-  memory : (memory? out).isSome = true
+  memory : (memory? out).map (·.wide) = some l.options.wide
   table : ∀ o ∈ l.files, o.symbols.all (·.kind != .table) = true → im.table = 0
   /-- Nothing runs before the exports. -/
   start : out.start = none

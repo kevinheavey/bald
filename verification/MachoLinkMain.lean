@@ -1,7 +1,7 @@
 import CoreLinkCommand
 import MachoLinkAudit
 
-/-! A Mach-O linker for arm64, which takes the arguments that Clang and
+/-! A Mach-O linker for arm64 and x86-64, which takes the arguments that Clang and
 rustc pass to Apple's `ld` or to `ld64.lld`. -/
 open CoreLink MachoLink
 

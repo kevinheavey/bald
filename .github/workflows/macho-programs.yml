@@ -66,7 +66,7 @@ jobs:
         # Apple's C++ headers give the cxx-library programs DWARF unwind records,
         # which stream 45 of clanker-docs/lean-linker-roadmap.md adds.
         run: |
-          python3 verification/macho_link_programs.py --only '^c(-|xx-(?!library))' --arch arm64 \
+          python3 verification/macho_link_programs.py --only '^c(-|xx-(?!library))' \
             --linker "lean=$LEAN_PATH/MachoLinkMain" --linkers lean
 
   apps:

@@ -17,7 +17,7 @@ def Symbol.isGlobal (s : Symbol) : Bool := s.storage == 2 || s.storage == 105
 inductive Claim where
   | regular
   /-- The leader of a COMDAT group, with what its selection compares. -/
-  | comdat (selection : Selection) (data : ByteArray) (size checksum : Nat)
+  | comdat (selection : Selection) (data : ByteArray) (size length checksum : Nat)
   | common (size : Nat)
   | absolute (value : Nat)
   /-- From a short import record. -/
@@ -36,11 +36,13 @@ def Claim.join : Join Claim := fun name old new =>
   match old, new with
   | _, .fallback => .ok (false,old)
   | .fallback, _ => .ok (true,new)
-  | .comdat s a n c, .comdat t b m d =>
-    if s != t && !([s,t].all fun x => x == .any || x == .largest) then .error s!"COMDAT groups of {name} disagree" else
+  | .comdat s a n k c, .comdat t b m l d =>
+    -- Clang lets a group of the C++ library be any copy, where GCC asks for equal sizes.
+    let mixed := [s,t].contains .any && ([s,t].contains .largest || [s,t].contains .sameSize)
+    if s != t && !mixed then .error s!"COMDAT groups of {name} disagree" else
     match s, t with
     | .noDuplicates, _ => clash
-    | .sameSize, _ => if n == m then .ok (false,old) else clash
+    | .sameSize, _ | _, .sameSize => if n == m || k == l then .ok (false,old) else clash
     | .exactMatch, _ => if n == m && c == d && a == b then .ok (false,old) else clash
     | .largest, _ | _, .largest => .ok (n < m,if n < m then new else old)
     | .newest, _ => .error s!"COMDAT group of {name} asks for the newest file"
@@ -85,7 +87,7 @@ def ObjectFile.offer (o : ObjectFile) (lost : HashSet Nat) (k : Nat) : Option (O
   | .inside n =>
     if let some c := o.leads k then
       let x := o.sections[n]!
-      some ⟨s.name,k,.comdat c.selection x.data x.size c.checksum⟩
+      some ⟨s.name,k,.comdat c.selection x.data x.size c.length c.checksum⟩
     else if lost.contains n then none else some ⟨s.name,k,.regular⟩
 
 /-- Whether a symbol needs a definition from elsewhere. -/

@@ -261,8 +261,8 @@ class Mutations(unittest.TestCase):
         names = [row["case"] for row in rows]
         self.assertEqual(names, [
             "RtShared", "RtGc", "RtMerge", "RtDynamic", "RtMode", "RtReport", "RtLlvm", "RtDebug", "RtKeep",
-            "RtEntry", "RtOptional", "RtExplicit", "RtBulk", "RtStartup", "RtGlobal", "RtIndex", "RtBit", "RtName",
-            "RtPic", "RtThreads",
+            "RtEntry", "RtOptional", "RtUndefined", "RtExplicit", "RtBulk", "RtStartup", "RtGlobal", "RtIndex", "RtBit",
+            "RtName", "RtPic", "RtThreads",
         ])
         self.assertTrue(set(names).isdisjoint(runner["catalog"](root)))
         clean = project["project"]()

@@ -20,8 +20,8 @@ abbrev Piece := Nat × Nat
 the `.pdata$F` of a function `F` in a group, so there the name tells. -/
 def Section.parent (s : Section) (leaders : HashMap String Nat) : Option Nat :=
   match s.comdat with
-  | some ⟨.associative n,_,_⟩ => some n
-  | some ⟨_,some _,_⟩ => none
+  | some ⟨.associative n,_,_,_⟩ => some n
+  | some ⟨_,some _,_,_⟩ => none
   | _ =>
     if s.flags &&& 0x1000 == 0 then none else
       match s.name.splitOn "$" with

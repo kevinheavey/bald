@@ -70,7 +70,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [20 to 25](#webassembly-streams-20-to-25) | Parts of the WebAssembly linker | Finished |
 | [26 to 31](#mach-o-streams-26-to-31) | Parts of the Mach-O linker | Finished |
 | [32 to 34](#streams-32-to-34-basic-linkers) | A basic linker for each format | Finished |
-| [35 to 47](#streams-35-to-47-features) | Features of each format | After the format's basic linker |
+| [35 to 47](#streams-35-to-47-features) | Features of each format | After the format's basic linker. 36 is finished |
 | **Bald's own code** | | |
 | [48 to 56](#streams-48-to-56-prove-balds-rust) | Prove Bald's PE, Wasm and Mach-O code against the reference | Now. 48, 50, 52 to 54 and 56 are finished |
 | [57 to 65](#streams-57-to-65-hunt-for-bugs-in-bald) | Find Bald bugs with the finished checkers | Now, all at once. 57, 58, 60, 61, 64 and 65 are finished |
@@ -346,7 +346,7 @@ Own the merges, `scripts/check-lean-formats.py` and the `formats` job in
 | 16 Runtime checker | `PeLinkRuntime*` | [Unwind records, TLS, load configuration and resources](pe-runtime.md) | Finished |
 | 17 Relocations | `PeLinkReloc*` | [The meaning of every type](pe-relocations.md) on x64, ARM64 and i386 | Finished. Every type Bald accepts is covered or listed with a reason, and agrees with LLD on examples |
 | 18 Tables | `PeLinkTables*` | [Writers and readers](link-pe.md#writing-tables) of import, delayed import, export, base relocation and exception tables, and import thunks. Other streams can use the readers | Finished |
-| 19 Programs | `pe_link_programs*` | [The corpus](pe-link-programs.md): 38 programs linked from the commands of `clang` and MinGW `gcc`, then run under Wine. Streams 32 and 35 to 39 add to it | Finished. CI compares LLD, GNU ld and Bald |
+| 19 Programs | `pe_link_programs*` | [The corpus](pe-link-programs.md): 46 programs linked from the commands of `clang` and MinGW `gcc`, then run under Wine. Streams 32 and 35 to 39 add to it | Finished. CI compares LLD, GNU ld and Bald |
 
 ### WebAssembly: streams 20 to 25
 
@@ -403,6 +403,9 @@ and resolvers in 44, DWARF unwind records and range extension thunks in 45, and 
 Objective-C and Swift in 46. No stream has the debug map for `-g` or the merging of equal
 literals yet.
 
+**Stream 47 is finished.** [The Mach-O linker](macho-linker.md) links every C and C++ program for x86-64 that
+it links for arm64. The rest of the corpus waits for streams 45 and 46 on both machines.
+
 ### Streams 35 to 47: features
 
 Give each its own modules and tests when it starts. Every one is done when
@@ -413,8 +416,13 @@ its programs in the corpus link, run and pass in CI.
 | 35 DLLs, exports and import libraries | 40 C++ and exceptions | 44 Dylibs and bundles |
 | 36 Exceptions and unwinding | 41 Rust | 45 C++ and unwinding |
 | 37 Thread-locals, the MinGW and MSVC runtimes, C++ and Rust | 42 Threads and shared memory | 46 Thread-locals, Objective-C and Swift |
-| 38 ARM64 | 43 Shared modules and wasm64 | 47 x86-64 |
+| 38 ARM64 | 43 Shared modules and wasm64 | 47 x86-64 (finished) |
 | 39 i386 | | |
+
+**Stream 36 is finished** for x64. [The PE linker](pe-linker.md#exceptions) links programs with C++
+exceptions in both ABIs, `__try`, and every kind of frame, and theorems say that Windows finds the
+rows and handlers that the inputs name. ARM64 records belong to 38, and i386, which has no
+exception directory, to 39.
 
 ### Streams 48 to 56: prove Bald's Rust
 
@@ -858,12 +866,14 @@ Own the merges of streams 10, 11 and 75 to 106, and the proof jobs of
   message, unless their session was told to push to `main`. Find them as
   [stream 13](#stream-13-integration) does. Merge several finished branches at a time, run the
   affected proof suites on the result, then push it to `main`.
-- Get every proof job passing on `main` and keep it so. GitHub replaces a waiting run when
-  a newer push arrives, so a break can go unseen: check each run that finishes, and find the
-  commit behind a failure.
+- Get every proof job passing on `main` and keep it so. Pushes to `main` don't start the
+  workflows. They run nightly, so also start them by hand after merges and repairs
+  (`gh api -X POST repos/kevinheavey/bald/actions/workflows/aeneas.yml/dispatches -f ref=main`),
+  and find the commit behind a failure. An `aeneas.yml` run replaces one still waiting on `main`.
 - Return a broken branch to its stream with the error. Repair a proof on `main` yourself if a
   change to Bald broke it.
-- Split a job before it nears its time limit.
+- Split a job before it nears its time limit. For a catalog of crates, add
+  [shards](aeneas.md#crates-against-the-reference-linkers) to the matrix.
 
 **Done when** the streams it merges are finished.
 

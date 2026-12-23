@@ -179,6 +179,29 @@ def cases():
     yield Case("resources", [f"{WINDRES} S/resource.rc resource.o", f"{GCC} -c S/resource.c -o main.o"],
                [f"{GCC} ../main.o ../resource.o -o out.exe"], expect=("seven12", "by name", "a string", "1"))
 
+    # Exceptions and unwinding.
+    yield Case("frames", [f"{CLANG} -fms-extensions -O1 -c S/frames.c -o frames.o", f"{GCC} -O2 -c S/frames_more.c -o more.o"],
+               [f"{CLANG} ../frames.o ../more.o -o out.exe"],
+               expect=("in assembled", "in large", "in variable", "in vectors", "in main", "result 21",
+                       "searched 1 unwound 1", "vectored 5", "resumed"))
+    throws = ("leave one", "caught outer", "nested in it, caught tag 1", "elsewhere tag 2", "caught tag 2", "compared 3",
+              "leave first member", "partial p", "kept 1.5", "same 1", "terminated")
+    # Clang and GCC mark the shared parts of the C++ library differently.
+    for name, cc, compile_, link in [("gcc", GXX, "-O2", ""), ("clang", CLANGXX, "-O2", ""),
+                                     ("sections", GXX, "-O2 -ffunction-sections -fdata-sections", "-Wl,--gc-sections -s")]:
+        yield Case(f"throws-{name}", [f"{cc} {compile_} -c S/{s}.cc -o {s}.o" for s in ("throws", "throws_more")],
+                   [f"{GXX} -static {link} ../throws.o ../throws_more.o -o out.exe"], 6, expect=throws)
+    # Microsoft's ABI. Merging must not hide the rows or add others.
+    for name, link in [("", ""), ("-unused", ",-opt:noref"), ("-merged", ",-merge:.pdata=.rdata,-safeseh"),
+                       ("-swallowed", ",-merge:.rdata=.pdata")]:
+        yield Case(f"cxx-msvc{name}",
+                   [f"{DLLTOOL} -d S/{d}.def -l {d}.lib" for d in ("kernel32", "vcruntime140")]
+                   + [f"{MSVC} -O1 -fexceptions -c S/cxx_msvc.cc -o main.obj"],
+                   [f"{MSVC} -Wl,-entry:start,-subsystem:console{link} ../main.obj ../kernel32.lib ../vcruntime140.lib -o out.exe"],
+                   4, linkers=DRIVERS,
+                   expect=("inner 40", "leave 1", "caught 42", "kind 2", "derived 40", "again 5", "filter 9", "finally 1",
+                           "except 9"))
+
     # C++.
     objects = ("a2 b3 c1 2", "25 0", "3 1", "2", "0", "unwind 0", "unwind 2", "error 17 17",
                "library caught from main", "9", "range", "+one", "+two", "+lazy", "-lazy", "-two", "-one")

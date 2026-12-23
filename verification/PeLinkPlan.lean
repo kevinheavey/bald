@@ -62,11 +62,17 @@ private def families : List String :=
 
 /-- The text after `$` only orders sections. MinGW compilers also put more
 text after another dot. -/
-def outputName (j : Job) (name : String) : String :=
+def ownName (j : Job) (name : String) : String :=
   let first := (name.splitOn "$").headD name
-  let first := if j.style == .gnu then (families.find? fun f => first.startsWith (f ++ ".")).getD first else first
-  -- A name can be merged into one that is itself merged.
-  j.merges.toList.foldl (fun name m => if m.1 == name then m.2 else name) first
+  if j.style == .gnu then (families.find? fun f => first.startsWith (f ++ ".")).getD first else first
+
+/-- The name after `/merge`. One can be merged into another that is itself merged. -/
+def outputName (j : Job) (name : String) : String :=
+  j.merges.toList.foldl (fun name m => if m.1 == name then m.2 else name) (ownName j name)
+
+/-- Whether an input section holds exception rows. They keep their meaning in
+whatever section `/merge` puts them, and nothing else gets it there. -/
+def isRows (j : Job) (name : String) : Bool := ownName j name == ".pdata"
 
 private def executes (flags : Nat) : Bool := flags &&& 0x20000000 != 0
 private def writes (flags : Nat) : Bool := flags &&& 0x80000000 != 0
@@ -103,7 +109,7 @@ def group (j : Job) (files : Array Loaded) (live : List (Piece × Section)) : Li
   (groups.mergeSort fun a b => a.1 < b.1 || a.1 == b.1 && decide (a.2.1 ≤ b.2.1)).map fun g => g.2
 
 /-- Exception rows have to follow each other without gaps. -/
-def alignOf (output : String) (s : Section) : Nat := if output == ".pdata" then 4 else s.align.getD 16
+def alignOf (j : Job) (s : Section) : Nat := if isRows j s.name then 4 else s.align.getD 16
 
 /-- Give the parts of one output section their places. Sections that are empty
 take part, since symbols can be in them, but an output section is not made
@@ -111,7 +117,7 @@ for them alone. -/
 def placeGroup (j : Job) (low number : Nat) (g : Group) : List Part × Option Output :=
   let empty := g.2.all fun x => x.2.size == 0
   let start := if empty then low else up j.sectionAlign low
-  let spans := place start (g.2.map fun x => (x.2.size,alignOf g.1 x.2))
+  let spans := place start (g.2.map fun x => (x.2.size,alignOf j x.2))
   let parts := (g.2.zip spans).map fun ((p,s),a) => ({ piece := p, section_ := s, address := a.1, group := number } : Part)
   if empty then (parts,none) else
     let flags := g.2.foldl (fun f x => f ||| x.2.flags &&& 0xe0000060) 0
@@ -216,7 +222,7 @@ def named (name : String) : Option Nat := do
 
 /-! ## Exception rows and directories -/
 
-def isUnwind (p : Part) : Bool := outputName x.job p.section_.name == ".pdata"
+def isUnwind (p : Part) : Bool := isRows x.job p.section_.name
 
 /-- The rows of the exception directory that the inputs ask for. -/
 def rows : Result (List Unwind) := do
@@ -235,6 +241,10 @@ def extent (test : String → Bool) : Nat × Nat :=
   | some a, some b => (a.address,b.stop-a.address)
   | _, _ => (0,0)
 
+/-- Address and size of the exception directory. The rows are neighbors, since
+sections are in order of their names. -/
+def exceptions : Nat × Nat := x.extent (isRows x.job)
+
 def output (name : String) : Nat × Nat :=
   ((x.outputs.find? (·.name == name)).map fun o => (o.address,o.size)).getD (0,0)
 
@@ -249,7 +259,7 @@ def directories : List (Nat × Nat) :=
       | _, _ => (0,0)
     | none => (0,0)
   let tls := ((x.named "_tls_used").map (·,40)).getD (0,0)
-  [(0,0),imports,x.output ".rsrc",x.output ".pdata",(0,0),x.relocations,(0,0),(0,0),(0,0),tls,config,(0,0),
+  [(0,0),imports,x.output ".rsrc",x.exceptions,(0,0),x.relocations,(0,0),(0,0),(0,0),tls,config,(0,0),
    x.extent (·.startsWith ".idata$5"),(0,0),(0,0),(0,0)]
 
 end Plan

@@ -44,6 +44,10 @@ def headerBytes (names : List String) (places : List Nat) (symbols : Nat) : Byte
     join [pad 8 (plain name),le 4 o.size,le 4 o.address,le 4 (up j.fileAlign o.filled),le 4 place,le 8 0,le 4 0,le 4 o.flags]
   join [dos,file,optional,join rows]
 
+/-- The input section at an address, for messages. -/
+def owner (a : Nat) : String :=
+  ((x.parts.toList.find? fun p => p.address ≤ a && a < p.stop).map fun p => x.describe p none).getD s!"address {a}"
+
 def write : Result ByteArray := do
   let outs := x.outputs.toList
   let (places,stop) := offsets x.job.fileAlign x.headerSize outs
@@ -63,7 +67,9 @@ def write : Result ByteArray := do
   if !x.rebased.isEmpty then tables := (← Tables.writeRelocations x.relocations.1 x.rebased).pieces
   let rows ← x.rows
   if !rows.isEmpty then
-    tables := tables ++ (← Tables.writeUnwind .x64 (x.output ".pdata").1 rows).pieces
+    if let some (a,_) := (rows.zip (rows.drop 1)).find? fun (a,b) => b.start < a.stop then
+      throw s!"{x.owner a.start}: exception rows overlap, so Windows could miss a function's record"
+    tables := tables ++ (← Tables.writeUnwind .x64 x.exceptions.1 rows).pieces
   for t in tables do b ← Patch.put b (← position t.address) t.data
   return if long then b ++ strings else b
 

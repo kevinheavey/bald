@@ -84,6 +84,37 @@ theorem schedule (ds : List Lib) (names : List NameBytes) (positional : Bool)
   cases positional <;> cases h : wrapper n <;> simp [scheduled,request,List.mem_map,h]
   exact and_comm.trans (and_congr eq_comm Iff.rfl)
 
+/-- An object that defines a requested name answers from its own position,
+once for each name. -/
+def answered (o : Order) (names : List NameBytes) (positional : Bool)
+    (wrapper : NameBytes → Bool) (definition : NameBytes → Def) : List (Nat × NameBytes) :=
+  names.eraseDups.filterMap fun n =>
+    if positional && !wrapper n then match definition n with
+      | .section f => some ((o.files[f]?).getD 0,n)
+      | _ => none
+    else none
+
+theorem answer (o : Order) (names : List NameBytes) (positional : Bool)
+    (wrapper : NameBytes → Bool) (definition : NameBytes → Def) (i : Nat) (n : NameBytes) :
+    (i,n) ∈ answered o names positional wrapper definition ↔
+      n ∈ names ∧ positional ∧ wrapper n = false ∧
+        ∃ f, definition n = .section f ∧ i = (o.files[f]?).getD 0 := by
+  simp only [answered,List.mem_filterMap,List.mem_eraseDups]
+  constructor
+  · rintro ⟨m,hm,h⟩
+    split at h
+    · rename_i on
+      split at h
+      · rename_i f hf
+        simp only [Option.some.injEq,Prod.mk.injEq] at h
+        obtain ⟨rfl,rfl⟩ := h
+        simp at on
+        exact ⟨hm,on.1,on.2,f,hf,rfl⟩
+      · simp at h
+    · simp at h
+  · rintro ⟨hm,hp,hw,f,hf,rfl⟩
+    exact ⟨n,hm,by simp [hp,hw,hf]⟩
+
 theorem requested (ds : List Lib) (n : NameBytes) (defn : Def) (positional wrapped : Bool) :
     (request positional wrapped ds n defn).2 ↔
       positional = false ∧ wrapped = false ∧
@@ -237,8 +268,8 @@ theorem physicalWinner (f : Flags) (provider : Option Nat) (available : Lib → 
 
 /-- One regular object and one provider, with an unrelated object first.
 GNU schedules requests from rank zero. In this family the history collector
-sees only COMMON. An unrelated final section definition is not itself a
-positional history event. -/
+sees only COMMON. A final section definition is an event only when the
+name was requested. -/
 def initial (d : Lib) (n : NameBytes) (k : Option Archive.Kind) (lld forced after : Bool) :=
   let idx := if after then 3 else 2
   let rank := if after then 2 else 3
@@ -251,11 +282,14 @@ def initial (d : Lib) (n : NameBytes) (k : Option Archive.Kind) (lld forced afte
   let start : State := { flags := { archive := arch, regular := (forced && root.2) ||
     (lld && k == some .strongRef) } }
   let requested := if forced && root.1 then [(0,Event.demand false)] else []
+  let found := if forced then
+    (answered order [n] (!lld) (fun _ => false) (fun _ => defn)).map (fun e => (e.1,Event.strong))
+    else []
   let regular := if lld then [] else match k with
     | some .common => [(idx,Event.common)]
     | some .strongRef => [(idx,Event.demand true)]
     | _ => []
-  (advance (some rank) false false start (requested ++ regular)).1
+  (advance (some rank) false false start (requested ++ found ++ regular)).1
 
 theorem single (d : Lib) (f : Flags) (n : NameBytes) :
     firstAnswer f none (fun _ => false) n [d] = some d ↔
@@ -267,7 +301,7 @@ theorem single (d : Lib) (f : Flags) (n : NameBytes) :
 
 theorem forcedSection (d : Lib) (n : NameBytes) (after : Bool) :
     (initial d n (some .strongData) true true after).flags.regular = false ∧
-    (initial d n (some .strongData) false true after).flags.regular = true := by
+    (initial d n (some .strongData) false true after).flags.regular = after := by
   cases after <;> exact ⟨rfl,rfl⟩
 
 def defer (rel : Bool) (names : List NameBytes) (ds : List Lib) :=

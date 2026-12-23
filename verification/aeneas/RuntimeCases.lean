@@ -11,7 +11,7 @@ def see {T : Type} (r : Result T) : Option T :=
 
 def empty : alloc.vec.Vec String := .from [] (by simp)
 def base : Options :=
-  ⟨⟨.Executable,none,.Disabled,false⟩,.Keep,⟨[]⟩,.Single,empty,empty,false,false,.Imported⟩
+  ⟨⟨.Executable,none,.Disabled,false⟩,.Keep,⟨[]⟩,.Single,empty,empty,false,false,empty,.Imported⟩
 def ready : Interfaces := ⟨.PrivateDefinition,.Ready .Imported,.SharedMemory⟩
 def install (k : OutputKind) :=
   see (runtime_install base ready ⟨k,true,none,.Keep,.Imported⟩ true ⟨none,none⟩)
@@ -32,6 +32,7 @@ def ctors : alloc.vec.Vec String :=
 def RtEntry := see (runtime_cmd
   {base with module := {base.module with entry := some (.Owned "__wasm_call_ctors")}} false)
 def RtOptional := see (runtime_cmd {base with export_if_defined := ctors} false)
+def RtUndefined := see (runtime_cmd {base with undefined := ctors} false)
 def RtExplicit := see (runtime_cmd {base with exports := ctors} false)
 def RtBulk := see (runtime_cmd {base with export_dynamic := true,export_all := true} false)
 

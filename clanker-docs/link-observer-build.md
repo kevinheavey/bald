@@ -256,8 +256,8 @@ establish the integrity of the entire cache.
 
 [The file builder](../verification/aeneas/LinkBuilderFile.lean)
 checks the control flow of `build_patch_file` through decoding,
-fingerprinting, the architecture, count, header, string and aggregate
-guards, iterator initialization and the return with no deferred work.
+fingerprinting, the architecture, count, header, string, incremental
+layout and aggregate guards, iterator initialization and the return with no deferred work.
 [Each section](../verification/aeneas/LinkBuilderIteration.lean) takes
 the next window union and the indexed previous record. The proof checks
 the size cursor, both back edges, missing data exits, the mark in the
