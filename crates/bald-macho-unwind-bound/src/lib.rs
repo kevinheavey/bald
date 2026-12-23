@@ -5,7 +5,7 @@
 //! four entries for what is one, or two at a gap. Here the same entries are
 //! found by place: a function's start, and its end where nothing starts
 //! there, each with the encoding relocation will give it, so that runs of
-//! one encoding fold as [`bald_macho_unwind_compressed::encode`] folds
+//! one encoding fold as [`bald_macho_unwind_table::encode_compressed`] folds
 //! them. Whatever cannot be read counts against the bound: an entry that
 //! cannot be placed, an encoding that cannot be known, a fold that might
 //! not happen. The result never falls below what
@@ -20,7 +20,7 @@ use bald_macho_types::{
     ARM64_RELOC_SUBTRACTOR, RelocationInfo, SectionKind, UNWIND_HAS_LSDA, UNWIND_IS_NOT_FUNCTION_START,
     UNWIND_MODE_MASK, UNWIND_PERSONALITY_MASK, UNWIND_PERSONALITY_SHIFT, X86_64_RELOC_SUBTRACTOR,
 };
-use bald_macho_unwind_compressed::Counts;
+use bald_macho_unwind_table::Counts;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -303,7 +303,7 @@ impl Bounder<'_, '_, '_> {
                     encoding |= UNWIND_HAS_LSDA;
                     object.known.push(encoding);
                     kind = Kind::Keep;
-                } else if !bald_macho_unwind_compressed::foldable(encoding, self.inputs.arch == Arch64::X86_64) {
+                } else if !bald_macho_unwind_table::foldable(encoding, self.inputs.arch == Arch64::X86_64) {
                     kind = Kind::Keep;
                 }
             }

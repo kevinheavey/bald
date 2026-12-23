@@ -15,7 +15,8 @@ use bald_macho_types::{
     UNWIND_DWARF_OFFSET_MASK, UNWIND_HAS_LSDA, UNWIND_IS_NOT_FUNCTION_START, UNWIND_MODE_MASK, UNWIND_PERSONALITY_MASK,
     UNWIND_PERSONALITY_SHIFT, UNWIND_X86_64_MODE_DWARF,
 };
-use bald_macho_unwind::{Fde, UnwindEntry};
+use bald_macho_unwind::Fde;
+use bald_macho_unwind_table::{UnwindEntry, encode, encode_compressed};
 
 struct CuResolver<'a> {
     out_secs: &'a [OutSec],
@@ -158,7 +159,6 @@ pub struct UnwindInfoInputs<'a> {
 /// `__compact_unwind` records.
 pub fn write_unwind_info(par: &bald_par::Par, out: &mut [u8], inputs: &UnwindInfoInputs<'_>) -> Result<()> {
     let &UnwindInfoInputs { unwind_sec, out_secs, objects, .. } = inputs;
-    use bald_macho_unwind::encode;
     let personalities = personalities(inputs)?;
     // Each object's records resolve independently; concatenating them in
     // object order keeps the stable sort and first-wins dedup below exact.
@@ -172,7 +172,7 @@ pub fn write_unwind_info(par: &bald_par::Par, out: &mut [u8], inputs: &UnwindInf
     }
     let (entries, end_off) = complete_entries(par, inputs, entries, end_off);
     let blob = if inputs.compressed {
-        bald_macho_unwind_compressed::encode(&entries, &personalities, end_off, inputs.arch == Arch64::X86_64)?
+        encode_compressed(&entries, &personalities, end_off, inputs.arch == Arch64::X86_64)?
     } else {
         encode(&entries, &personalities, end_off)?
     };
@@ -553,7 +553,7 @@ pub fn object_entries(inputs: &UnwindInfoInputs<'_>, oi: usize) -> Result<(Vec<U
 #[cfg(test)]
 mod ordering_tests {
     use super::{dwarf_offset_hint, finish, is_empty, merge, sort_entries};
-    use bald_macho_unwind::UnwindEntry;
+    use bald_macho_unwind_table::UnwindEntry;
     use bald_test_support_par::par;
 
     #[test]

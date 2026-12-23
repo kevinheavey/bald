@@ -4,7 +4,7 @@ import MachoUnwindWrite
 open Aeneas Aeneas.Std Result bald_macho_unwind_write
 namespace UnwindMergeCases
 
-abbrev Item := bald_macho_unwind.UnwindEntry
+abbrev Item := bald_macho_unwind_table.UnwindEntry
 
 def items : core.iter.traits.iterator.Iterator (List Item) Item where
   next

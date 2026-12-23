@@ -4,20 +4,17 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "4.1.0"
+version = "5.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-error.workspace = true
-anyhow.workspace = true
 bald-binary-read.workspace = true
 bald-eh-frame-read.workspace = true
 bald-macho-types.workspace = true
 
-[[bench]]
-name = "encode"
-harness = false
+[target.'cfg(kani)'.dependencies]
+bald-macho-unwind-table.workspace = true
 
 [lints]
 workspace = true

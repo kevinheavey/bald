@@ -29,48 +29,10 @@ fn encoded_pointer_width_and_application() {
     kani::cover!(enc == 0x1a && expected == Some(0) && base != 0, "negative relative pointer");
 }
 #[kani::proof]
-fn layout_partitions_and_sentinel() {
-    let [n, l, p]: [usize; 3] = kani::any();
-    // Unique mathematical quotient for entry_count.div_ceil(PAGE_ENTRIES).
-    // Describe its exact range without bit-blasting a 64-bit division.
-    assert_eq!(super::PAGE_ENTRIES, 511);
-    let count: usize = kani::any();
-    let pages = count as u128;
-    let capacity = pages * 511;
-    kani::assume(capacity >= n as u128 && capacity < n as u128 + 511);
-    let got = super::UnwindLayout::checked(n, l, p, count);
-    let index = 28 + 4 * p as u128;
-    let lsda = index + 12 * (pages + 1);
-    let start = lsda + 8 * l as u128;
-    let end = start + 8 * (pages + n as u128);
-    assert_eq!(got.is_ok(), n == 0 || (l <= n && end <= u128::from(u32::MAX)));
-    if let Ok(plan) = got {
-        if n == 0 {
-            assert_eq!(plan.total, 0);
-            assert_eq!(plan.index_count, 0);
-            return;
-        }
-        assert_eq!((plan.common_off, plan.pers_off), (28, 28));
-        assert_eq!(plan.pers_count as usize, p);
-        assert_eq!(plan.index_off as u128, index);
-        assert_eq!(plan.index_count as u128, pages + 1);
-        assert_eq!(plan.lsda_index_off_usize as u128, lsda);
-        assert_eq!(plan.pages_off as u128, start);
-        assert_eq!(plan.pages_off_u32 as u128, start);
-        assert_eq!(plan.total as u128, end);
-        if (510..=512).contains(&n) {
-            assert_eq!(plan.index_count, if n <= 511 { 2 } else { 3 });
-        }
-        kani::cover!(n == 510, "below boundary");
-        kani::cover!(n == 511, "full page");
-        kani::cover!(n == 512, "two pages");
-    }
-}
-
-#[kani::proof]
 fn unplaced_symbol_cannot_contribute_a_function_or_boundary() {
-    use super::{UnwindEntry, symbol_offset};
+    use super::symbol_offset;
     use bald_macho_types::{N_EXT, N_SECT, N_UNDF, Nlist64};
+    use bald_macho_unwind_table::UnwindEntry;
     let (defined, live): (bool, bool) = kani::any();
     let (base, input, out, value, addend): (u64, u64, u64, u64, u64) = kani::any();
     let (length, encoding, lsda_off): (u32, u32, Option<u32>) = kani::any();

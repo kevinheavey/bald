@@ -311,7 +311,7 @@ pub fn add(request: SyntheticRequest<'_>) -> Result<SyntheticSections> {
             table_size(tlvp_names.len(), 8, "thread-pointer section")?,
         ),
     );
-    let unwind_size = bald_macho_unwind::section_size(cu_entry_count, cu_lsda_count, personality_count)?;
+    let unwind_size = bald_macho_unwind_table::section_size(cu_entry_count, cu_lsda_count, personality_count)?;
     let unwind = add_section_if(
         out_secs,
         unwind_size > 0 && !no_unwind_info,
