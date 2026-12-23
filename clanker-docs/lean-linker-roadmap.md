@@ -77,7 +77,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [6](#stream-6-output-options) | Debug info, symbol tables, `-r` and common options | Finished |
 | [7](#stream-7-linker-scripts) | Scripts in every output mode | Finished |
 | [8](#stream-8-other-64-bit-architectures) | TLS, PIE and dynamic output beyond x86-64 | Finished |
-| [9](#stream-9-32-bit-and-big-endian-targets) | Bald's remaining ELF targets | Now |
+| [9](#stream-9-32-bit-and-big-endian-targets) | Bald's remaining ELF targets | Finished |
 | **Prove equivalence** | | |
 | [10](#stream-10-rust-equivalence) | Fresh Bald links match the reference | The driver now, the rest after 79 to 90 |
 | [11](#stream-11-incremental-equivalence) | Incremental Bald links match the reference | After 10, joining 91 to 95 |
@@ -214,19 +214,12 @@ programs without a C library still use.
 Cover the other ELF targets Bald supports: i386, x32, ARM, PowerPC,
 s390x, m68k, SPARC V9 and SH-4.
 
-**Now:** the linker reads only little-endian ELF64 with RELA relocations. A new
-machine is a value of `Machine` in [the system link stages](system-link.md#other-machines),
-a table of relocations and its PLT code.
-
-**Next**
-- Make the ELF reader and writer generic over word size and byte order.
-- Support REL relocations with addends stored in place.
-- Add i386 first, then ARM with Thumb interworking, then s390x as the first
-  big-endian target. Follow with the remaining targets.
-- Once i386 and ARM can be audited, delete `bald-validate-elf32` under the [rules for replacing validators](#streams-66-to-74-replace-the-rust-validators).
-
-**Done when** each target links and runs a static and a dynamic C program
-under QEMU.
+**Finished.** [System links](system-link.md#other-machines) take the commands of the cross
+compilers for all eight, in every output mode that their C libraries support. CI's `machines` job links
+C, C++ and Rust programs and runs them under QEMU, apart from x32. Those ran once on
+a Debian kernel. [LinkReferenceCompare](system-link.md#static-files-of-other-machines) checks static files of
+other linkers for these machines, and `bald-validate-elf32` is gone.
+[The limits](system-link.md#limits) list what is left out.
 
 ## Stream 10: Rust equivalence
 
@@ -598,8 +591,7 @@ too strict for some programs, which is fixed.
 
 **Stream 67 is finished.** `LinkReferenceMain --audit` checks [freestanding AArch64 and RV64
 programs](link-arch.md#programs-from-other-linkers), and `bald-validate-aarch64` and `-riscv64` are gone.
-`bald-validate-elf32` covers i386 and ARM. It stays until [stream 9](#stream-9-32-bit-and-big-endian-targets)
-supports them.
+[Stream 9](#stream-9-32-bit-and-big-endian-targets) replaced `bald-validate-elf32`, which covered i386 and ARM.
 
 `bald-validate` and its companion crates check finished links in Rust. The Lean
 checkers cover much of the same ground, and what they accept is backed by theorems.
@@ -729,7 +721,7 @@ an import library. `pe_link_meaning.py` and `pe_link_pdb.py` keep the damaged fi
   proofs, which only show that parts of the Rust validators are right.
 - Turn the validator plan and pilot into a short record.
 
-**Done when** only the recorder with its list of lookups, the LTO and PDB checks and, until stream 9 is done, `bald-validate-elf32` remain in Rust.
+**Done when** only the recorder with its list of lookups, and the LTO and PDB checks remain in Rust.
 
 ## Streams 75 to 95: prove an ELF link
 

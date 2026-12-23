@@ -69,6 +69,7 @@ It needs the packages and Rust targets that the `machines` job in
 | `SystemLinkUnwind` | The unwinder's search |
 | `SystemLinkAudit`, `SystemLinkProofs`, `SystemLinkScriptProofs`, `SystemLinkMachineProofs` | State and check what the bytes mean |
 | `SystemLinkCompare`, `SystemLinkCompareStatic`, `SystemLinkCompareScript`, `SystemLinkCompareStale`, `SystemLinkCompareMoved` | [Compare another linker's file](#comparing-other-linkers) with the plan |
+| `SystemLinkComparePlain` | The same for [static files of other machines](#static-files-of-other-machines) |
 | `SystemLinkCompareNear`, `SystemLinkCompareFold` | Its searches in ordered tables, and which sections `--icf` may join |
 | `SystemLinkFinish` | Hand the placement to the [output stage](link-output.md), for symbols, debug information and related options |
 
@@ -260,7 +261,7 @@ Not compared:
 - Bytes that never run, such as the padding of a PLT entry, padding between
   variables, and words that the loader overwrites.
 - GNU properties other than processor features. At most, a loader refuses a file because of them.
-- Other machines, and LLD's conversion of `.ctors`.
+- Other machines, except for [static files](#static-files-of-other-machines), and LLD's conversion of `.ctors`.
 - The order of sections that `--symbol-ordering-file`, or `--shuffle-sections` in the other linker, changes.
 
 [The test](../verification/system_link_compare.py) compares GNU ld, LLD and Bald
@@ -394,6 +395,28 @@ export, a library function, a resolver or a table entry.
 [`check-relinked-elf.py`](../scripts/check-relinked-elf.py) lets the relink fuzzer use the comparison
 for [long random histories](../scripts/README.md#relink-fuzzing). It also compares the file
 from before each edit. If that prints something else than the current one, it has to be rejected.
+
+### Static files of other machines
+
+For i386, ARM and the other machines `LinkReferenceCompare` takes static programs
+without thread-local storage, records in `.eh_frame` or tables of addresses, such as freestanding
+ones. All that a linker chooses for them is the place of each section.
+[The comparison](../verification/SystemLinkComparePlain.lean) puts our own plan at the addresses
+of the file and applies [the audit of our own output](#what-a-successful-link-means). So the same
+facts hold for the other linker's file: each section has its input bytes and access,
+and each field the value of its ABI formula. Symbols and references only suggest
+where a section is.
+
+It also requires that each named symbol of the inputs has its value, size and type, and that there
+are no others. The unwind table of ARM must mean the same for every address, so
+linkers may join equal entries. Constants that another linker has merged, veneers and
+sections that nothing leads to are `unsupported`. Padding, `.ARM.attributes` and
+unused program headers are not checked, as they change nothing for the program.
+
+[The test](../verification/system_link_compare_plain.py) compares files of GNU ld, LLD, Bald and the Lean linker for i386,
+and for all eight combinations of ARM and Thumb code in three objects. It changes each byte of
+the headers, code, data and symbols that matters, and expects a rejection. It also compares files
+that Bald has patched.
 
 ## Language runtimes
 

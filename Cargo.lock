@@ -24470,18 +24470,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bald-validate-elf32"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
- "bald-validate-mapping",
- "bald-validate-placement",
- "bald-validate-section-family",
- "object",
- "tempfile",
-]
-
-[[package]]
 name = "bald-validate-evidence"
 version = "0.1.0"
 dependencies = [

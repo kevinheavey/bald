@@ -1158,10 +1158,9 @@ Neither measures normal driver performance.
 
 ## Other targets
 
-The freestanding [i386 and ARM](../bald-validate-elf32) checks have their
-own input profiles, mutation tests and QEMU runs.
 Use the per-target instructions and entry points.
-The Lean linker [audits AArch64 and RV64](../../clanker-docs/link-arch.md#programs-from-other-linkers).
+The Lean linker audits [static i386 and ARM programs](../../clanker-docs/system-link.md#static-files-of-other-machines) and
+[AArch64 and RV64](../../clanker-docs/link-arch.md#programs-from-other-linkers) ones.
 Lean checkers cover [WebAssembly](../../clanker-docs/wasm-link-meaning.md) and
 [PE files](../../clanker-docs/pe-link-meaning.md), and [`bald-validate-pdb`](../bald-validate-pdb/README.md)
 covers the PDBs of PE files.
