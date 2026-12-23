@@ -1,7 +1,8 @@
 #!/usr/bin/env -S uv run --managed-python --python 3.13 --script
 """Differential linker fuzzing for Mach-O: random multi-TU programs linked by
 bald and by ld64.lld must agree on what every instruction in __text REFERS TO,
-once each image's own layout is accounted for.
+and on the bytes and pointers of every data section, once each image's own
+layout is accounted for.
 
 Addresses are resolved through each image's own section table into
 <segment,section+offset>. Both linkers get `-ignore_optimization_hints`, so
@@ -13,12 +14,14 @@ adrp+add where bald keeps the indirection. Both are legitimate.
 
 Usage: difftest-macho.py [iterations] [--seed N] [--bald PATH] [--keep]
 
-Skips loudly without clang's arm64-apple target or an Apple SDK. The reference
-is the pinned toolchain's ld64.lld (scripts/reference_lld.py).
+Without an Apple SDK, the programs link against the repository's stub of
+libSystem. Exits 77 without clang's arm64-apple target or llvm-objdump. The
+reference is the pinned toolchain's ld64.lld (scripts/reference_lld.py).
 """
 import os, random, re, shutil, struct, subprocess, sys, tempfile
 
 from reference_lld import reference_lld
+from script_support import nothing_checked
 
 # Compared with LLD's links, which leave no slack for relinks.
 os.environ["BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL"] = "0"
@@ -26,6 +29,7 @@ os.environ["BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL"] = "0"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BALD = os.path.join(ROOT, "target", "release", "bald")
 TARGET = "arm64-apple-macos11"
+STUB_SDK = os.path.join(ROOT, "verification", "macho_link_programs", "sdk")
 LINK_FLAGS = ["-arch", "arm64", "-platform_version", "macos", "11.0", "11.0",
               "-e", "_main", "-ignore_optimization_hints"]
 
@@ -44,16 +48,19 @@ OBJDUMP = find_tool("llvm-objdump")
 def system_libs():
     """`-lSystem` plus the SDK lib dir: bald, like ld64, refuses an executable
     that does not link libSystem, so both linkers get the same explicit libs."""
-    sdk = subprocess.run(["xcrun", "--show-sdk-path"], capture_output=True, text=True)
-    root = sdk.stdout.strip() if sdk.returncode == 0 else ""
+    root = STUB_SDK
+    if shutil.which("xcrun"):
+        sdk = subprocess.run(["xcrun", "--show-sdk-path"], capture_output=True, text=True, check=True)
+        root = sdk.stdout.strip()
     return ["-lSystem", "-L", f"{root}/usr/lib"]
+
 
 LC_SEGMENT_64 = 0x19
 MH_MAGIC_64 = 0xFEEDFACF
 
 
 def macho_sections(path):
-    """`segment,section` -> (vmaddr, size), read from the load commands."""
+    """`segment,section` -> (vmaddr, size, file offset or None), read from the load commands."""
     d = open(path, "rb").read()
     if len(d) < 32 or struct.unpack_from("<I", d, 0)[0] != MH_MAGIC_64:
         raise ValueError("not a 64-bit little-endian Mach-O")
@@ -70,8 +77,53 @@ def macho_sections(path):
                 sect = d[b:b + 16].rstrip(b"\0").decode("ascii", "replace")
                 seg = d[b + 16:b + 32].rstrip(b"\0").decode("ascii", "replace")
                 addr, size = struct.unpack_from("<QQ", d, b + 32)
-                out[f"{seg},{sect}"] = (addr, size)
+                offset, = struct.unpack_from("<I", d, b + 48)
+                zero_fill = d[b + 64] in (1, 12, 18)  # S_ZEROFILL, S_GB_ZEROFILL, S_THREAD_LOCAL_ZEROFILL
+                out[f"{seg},{sect}"] = (addr, size, None if zero_fill else offset)
         off += cmdsize
+    return out
+
+
+def symbolic(secs, addr):
+    for name, (a, size, _offset) in secs.items():
+        if a <= addr < a + max(size, 1):
+            return f"<{name}+{addr - a:#x}>"
+    return f"<abs {addr:#x}>"
+
+
+# Linkers may order their own pointer tables differently; __text resolves
+# through them, and the bound names are compared below.
+SYNTHETIC = {"__got", "__la_symbol_ptr", "__nl_symbol_ptr", "__auth_got"}
+
+
+def data_contents(path):
+    """Every section outside __TEXT, as bytes with each pointer replaced by its target."""
+    secs = macho_sections(path)
+    image = open(path, "rb").read()
+    fixups = {}
+    for table in ("--rebase", "--bind"):
+        dump = subprocess.run([OBJDUMP, "--macho", table, path], capture_output=True, text=True, check=True).stdout
+        for line in dump.splitlines():
+            f = line.split()
+            if len(f) >= 4 and f[0].startswith("__") and f[2].startswith("0x"):
+                fixups[int(f[2], 16)] = f"import {f[-1]}" if table == "--bind" else None
+    out = {}
+    for name, (addr, size, offset) in secs.items():
+        if name.startswith("__TEXT,") or name.split(",")[1] in SYNTHETIC:
+            continue
+        if offset is None:
+            out[name] = [f"{size} zero bytes"]
+            continue
+        words, at = [], 0
+        while at < size:
+            if addr + at in fixups:
+                value, = struct.unpack_from("<Q", image, offset + at)
+                words.append(f"+{at:#x}: {fixups[addr + at] or symbolic(secs, value)}")
+                at += 8
+            else:
+                words.append(f"+{at:#x}: {image[offset + at]:02x}")
+                at += 1
+        out[name] = words
     return out
 
 
@@ -103,10 +155,7 @@ def normalized_text(path):
     secs = macho_sections(path)
 
     def sym(addr):
-        for name, (a, size) in secs.items():
-            if a <= addr < a + max(size, 1):
-                return f"<{name}+{addr - a:#x}>"
-        return f"<abs {addr:#x}>"
+        return symbolic(secs, addr)
 
     r = subprocess.run([OBJDUMP, "--macho", "-d", "--no-show-raw-insn",
                         "--no-symbolic-operands", "--section=__TEXT,__text", path],
@@ -141,6 +190,8 @@ def normalized_text(path):
             out.append(s)
             continue
         out.append(ADDR_RE.sub(lambda mm: sym(int(mm.group(1), 16)), s))
+    if r.returncode or not out:
+        raise RuntimeError(f"{OBJDUMP} did not disassemble {path}: {r.stderr.decode('utf8', 'replace')[:200]}")
     return out
 
 
@@ -164,7 +215,15 @@ def gen_program(rng, d):
         src.append(f'static const char s{t}[] = "{lit}";')
         src.append(f"int g{t} = {rng.randrange(0, 9999)};")
         src.append(f"static const int tbl{t}[4] = {{{rng.randrange(1,99)},2,3,4}};")
-        body = [f"int a = x + g{t};"]
+        # Pointers to this unit's data, in writable and constant sections, and to
+        # another unit's function.
+        other = rng.randrange(ntu)
+        src.append(f"int tu{other}_fn(int);")
+        zeros = rng.randint(1, 9)
+        src.append(f"int zero{t}[{zeros}];")
+        src.append(f"int *at{t}[2] = {{&g{t}, &zero{t}[{rng.randrange(zeros)}]}};")
+        src.append(f"int (*const call{t})(int) = tu{other}_fn;")
+        body = [f"int a = x + g{t} + *at{t}[x & 1] + (call{t} == 0);"]
         for c in range(nshared):
             body.append(f"a += shared_{c}(x + {c});")
         body.append(f"a += tbl{t}[x & 3];")
@@ -185,6 +244,15 @@ def gen_program(rng, d):
 
 
 def compare(bald_out, lld_out):
+    a, b = data_contents(bald_out), data_contents(lld_out)
+    if not any("import" not in word and "<" in word for words in b.values() for word in words):
+        raise RuntimeError(f"no pointer found in the data of {lld_out}")
+    if a.keys() != b.keys():
+        return [f"data sections differ: bald {sorted(a)} vs lld {sorted(b)}"]
+    for name in a:
+        if a[name] != b[name]:
+            x, y = next(((x, y) for x, y in zip(a[name], b[name]) if x != y), (f"{len(a[name])} items", f"{len(b[name])}"))
+            return [f"{name} differs: bald {x!r} vs lld {y!r}"]
     a, b = normalized_text(bald_out), normalized_text(lld_out)
     if a == b:
         return []
@@ -206,10 +274,8 @@ def main():
     probe = subprocess.run(["clang", "-target", TARGET, "-c", "-x", "c", "-",
                             "-o", os.devnull], input=b"int f(void){return 0;}",
                            capture_output=True)
-    if probe.returncode != 0 or OBJDUMP is None or shutil.which("xcrun") is None:
-        print(f"skipping: needs clang -target {TARGET}, llvm-objdump and an Apple SDK (xcrun)")
-        print("skipping: this is a loud skip, not a pass: no Mach-O links were compared")
-        return 0
+    if probe.returncode != 0 or OBJDUMP is None:
+        nothing_checked(f"needs clang -target {TARGET} and llvm-objdump")
 
     from concurrent.futures import ThreadPoolExecutor
 
@@ -239,7 +305,7 @@ def main():
         be, le = os.path.join(d, "bald.out"), os.path.join(d, "lld.out")
         rl = subprocess.run(lld + LINK_FLAGS + ["-o", le] + objs + libs, capture_output=True)
         if rl.returncode != 0:
-            return ("skip", None)
+            return ("skip", rl.stderr.decode("utf8", "replace")[:300])
         rb = subprocess.run([bald, "--no-fork"] + LINK_FLAGS + ["-o", be] + objs + libs,
                             capture_output=True)
         if rb.returncode != 0:
@@ -260,6 +326,8 @@ def main():
     for (it, d, _srcs, opt), (kind, payload) in zip(generated, results):
         if kind == "skip":
             skipped += 1
+            if payload:
+                print(f"[{it}] ld64.lld declined: {payload}")
             continue
         if kind == "fail_msg":
             print(payload)
@@ -277,13 +345,13 @@ def main():
     compared = iters - bad - skipped
     print(f"\ndone: {compared}/{iters} compared and agreed with ld64.lld"
           + (f" ({skipped} skipped: input did not build, or ld64.lld declined it)" if skipped else ""))
-    if compared == 0:
-        print("NOTHING WAS COMPARED — this is a loud skip, not a pass")
+    if 4 * skipped > iters:
+        print("FAILED: too many programs were skipped to call this a comparison")
     if keep:
         print(f"inputs preserved in {root}")
     else:
         shutil.rmtree(root, ignore_errors=True)
-    return 1 if bad else 0
+    return 1 if bad or 4 * skipped > iters else 0
 
 
 sys.exit(main())
