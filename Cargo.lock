@@ -7684,6 +7684,7 @@ dependencies = [
  "bald-layout-assign-state",
  "bald-layout-assign-symbols",
  "bald-layout-merge-types",
+ "bald-layout-note-groups",
  "bald-layout-options",
  "bald-layout-placement",
  "bald-layout-records",
@@ -7869,6 +7870,7 @@ dependencies = [
  "bald-layout-emit-relocs",
  "bald-layout-mbind",
  "bald-layout-merge-types",
+ "bald-layout-note-groups",
  "bald-layout-options",
  "bald-layout-orphan-diagnostics",
  "bald-layout-placement",
@@ -9607,6 +9609,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-layout-note-groups"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-types",
+ "bald-layout-merge-types",
+ "bald-layout-records",
+ "bald-layout-script-types",
+ "bald-script-expr",
+ "bald-script-sections",
+]
+
+[[package]]
 name = "bald-layout-options"
 version = "25.0.0"
 dependencies = [
@@ -10427,7 +10441,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-segments"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "anyhow",
  "bald-address-domains",

@@ -354,7 +354,7 @@ pub fn prepare<'link>(
             _ => dyn_info.is_some() || !opts.image.headerless,
         };
     let anchored = (opts.script, script_anchors.as_slice());
-    let note_groups = bald_layout_segments::note_groups_for(&outsecs, &order, anchored, opts.section_start);
+    let note_groups = bald_layout_note_groups::note_groups(&outsecs, &order, anchored, opts.section_start);
     let note_runs: Vec<_> =
         (note_groups.iter()).map(|&(first, last, align)| (order[first], order[last], align)).collect();
     let relro_phdr = !opts.image.headerless

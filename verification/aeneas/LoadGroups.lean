@@ -68,6 +68,9 @@ structure Loads (r : Grouping) (ss : List Section) (n : Nat) (v : List Segment) 
   order : v.Pairwise (fun a b => a.last.val < b.first.val)
   /-- Every allocated section is in one. -/
   every : ∀ j x, j < n → ss[j]? = some x → allocated x = true → ∃ s ∈ v, s.first.val ≤ j ∧ j ≤ s.last.val
+  /-- Neighbors that need the same permissions share a LOAD, unless zero-filled memory comes first. -/
+  together : ∀ j x y, j + 1 < n → ss[j]? = some x → ss[j+1]? = some y → allocated x = true → allocated y = true → perm x = perm y →
+    zeroTail x = false → ∀ s ∈ v, s.first.val ≤ j → j ≤ s.last.val → j + 1 ≤ s.last.val
 
 theorem single (r : Grouping) {ss : List Section} {k : Std.Usize} {x : Section} (h : ss[k.val]? = some x) (a : allocated x = true)
     (s : Segment) (hf : s.first = k) (hl : s.last = k) (hp : s.flags = perm x) : Load r ss s := by
@@ -174,20 +177,60 @@ theorem extend {r : Grouping} {ss : List Section} {s t : Segment} {k : Std.Usize
 structure Known (r : Grouping) (ss : List Section) (n : Nat) (v : List Segment) (last : Std.U32) (zero : Bool) : Prop where
   loads : Loads r ss n v
   few : v.length ≤ n
-  tail : ∀ init s, v = init ++ [s] → ∃ x, ss[s.last.val]? = some x ∧ last = perm x ∧ zero = zeroTail x
+  tail : ∀ init s, v = init ++ [s] → ∃ x, ss[s.last.val]? = some x ∧ last = perm x ∧ zero = zeroTail x ∧
+    (zeroTail x = false → ∀ y, perm y = perm x → shares r s.flags last y (perm y) (perm y) = true)
+
+/-- A section that joined lets another one with its permissions join. -/
+theorem again {r : Grouping} {flags last : Std.U32} {x y : Section} (h : shares r flags last x (perm x) (perm x) = true)
+    (z : zeroTail x = false) (e : perm y = perm x) : shares r (flags ||| perm x) (perm x) y (perm y) (perm y) = true := by
+  rw [e]
+  by_cases eq : flags = perm x
+  · simp [shares,eq,same_or]
+  have low : (last ||| perm x) &&& 2#u32 = 0#u32 → perm x &&& 2#u32 = 0#u32 := fun h => by
+    rw [writes_mask,writes_or] at h; rw [writes_mask]; exact fun w => h (.inr w)
+  have high : flags &&& 2#u32 ≠ 0#u32 → (flags ||| perm x) &&& 2#u32 ≠ 0#u32 := fun h => by
+    rw [Ne,writes_mask,not_not] at h ⊢; rw [writes_or]; exact .inl h
+  simp only [shares,z,same_or,eq,Bool.or_eq_true,Bool.and_eq_true,decide_eq_true_eq,bne_iff_ne,Bool.not_eq_true',decide_false,
+    Bool.false_eq_true,false_or,or_false] at h ⊢
+  rcases h with (⟨⟨a,b⟩,c⟩ | ⟨a,_⟩) | ⟨⟨a,b⟩,c⟩
+  · exact .inl (.inl (.inr ⟨⟨a,high b⟩,.inl c⟩))
+  · exact .inl (.inr ⟨a,trivial⟩)
+  · exact .inr ⟨⟨a,b.imp id fun b => ⟨b.2,b.2⟩⟩,low c⟩
+
+/-- The last LOAD ends at the section before `k`, if that section is loaded. -/
+theorem Known.close {r ss k v last zero x} (h : Known r ss (k+1) v last zero) (at_ : ss[k]? = some x) (a : allocated x = true) :
+    ∃ init s, v = init ++ [s] ∧ s.last.val = k := by
+  obtain ⟨u,m,lo,hi⟩ := h.loads.every k x (by omega) at_ a
+  rcases List.eq_nil_or_concat v with nil | ⟨init,s,e⟩
+  · rw [nil] at m; cases m
+  have e : v = init ++ [s] := by simpa using e
+  refine ⟨init,s,e,?_⟩
+  obtain ⟨load,lt⟩ := h.loads.each s (by simp [e])
+  rw [e] at m
+  rcases List.mem_append.mp m with m | m
+  · have := (List.pairwise_append.mp (e ▸ h.loads.order)).2.2 u m s (by simp)
+    obtain ⟨w,hw⟩ := load.starts
+    have := hw.2.1
+    omega
+  · obtain rfl := List.mem_singleton.mp m
+    omega
 
 theorem Known.skip {r ss n v last zero x} (h : Known r ss n v last zero) (at_ : ss[n]? = some x) (no : allocated x = false) :
     Known r ss (n + 1) v last zero := by
-  refine ⟨⟨fun s m => ⟨(h.loads.each s m).1,Nat.lt_succ_of_lt (h.loads.each s m).2⟩,h.loads.order,fun j y lt is a => ?_⟩,
-    Nat.le_succ_of_le h.few,h.tail⟩
-  by_cases e : j = n
-  · subst e; rw [at_] at is; rw [← Option.some.inj is,no] at a; exact absurd a (by simp)
-  · exact h.loads.every j y (by omega) is a
+  refine ⟨⟨fun s m => ⟨(h.loads.each s m).1,Nat.lt_succ_of_lt (h.loads.each s m).2⟩,h.loads.order,fun j y lt is a => ?_,
+    fun j y z lt is js a b => ?_⟩,Nat.le_succ_of_le h.few,h.tail⟩
+  · by_cases e : j = n
+    · subst e; rw [at_] at is; rw [← Option.some.inj is,no] at a; exact absurd a (by simp)
+    · exact h.loads.every j y (by omega) is a
+  · by_cases e : j + 1 = n
+    · subst e; rw [at_] at js; rw [← Option.some.inj js,no] at b; exact absurd b (by simp)
+    · exact h.loads.together j y z (by omega) is js a b
 
 theorem Known.push {r ss v last zero x} {k : Std.Usize} (h : Known r ss k.val v last zero) (at_ : ss[k.val]? = some x)
-    (a : allocated x = true) (s : Segment) (hf : s.first = k) (hl : s.last = k) (hp : s.flags = perm x) :
+    (a : allocated x = true) (s : Segment) (hf : s.first = k) (hl : s.last = k) (hp : s.flags = perm x)
+    (why : ∀ init s, v = init ++ [s] → ¬((zero = true → zeroFill x = true) ∧ shares r s.flags last x (perm x) (perm x) = true)) :
     Known r ss (k.val + 1) (v ++ [s]) (perm x) (zeroTail x) := by
-  refine ⟨⟨?_,?_,?_⟩,by simpa using h.few,?_⟩
+  refine ⟨⟨?_,?_,?_,?_⟩,by simpa using h.few,?_⟩
   · intro t m
     rcases List.mem_append.mp m with m | m
     · exact ⟨(h.loads.each t m).1,Nat.lt_succ_of_lt (h.loads.each t m).2⟩
@@ -201,17 +244,30 @@ theorem Known.push {r ss v last zero x} {k : Std.Usize} (h : Known r ss k.val v 
     · exact ⟨s,by simp,by rw [hf]; omega,by rw [hl]; omega⟩
     · obtain ⟨t,m,p⟩ := h.loads.every j y (by omega) is b
       exact ⟨t,List.mem_append_left _ m,p⟩
+  · intro j y z lt is js b c e f t m lo hi
+    by_cases n : j + 1 = k.val
+    · exfalso
+      rw [← n] at h at_
+      obtain ⟨init,u,e',l⟩ := h.close is b
+      obtain ⟨y',ys,_,z',go⟩ := h.tail init u e'
+      rw [l,is] at ys; obtain rfl := Option.some.inj ys
+      rw [at_] at js; obtain rfl := Option.some.inj js
+      exact why init u e' ⟨by rw [z',f]; exact fun h => absurd h (by simp),go f _ e.symm⟩
+    · rcases List.mem_append.mp m with m | m
+      · exact h.loads.together j y z (by omega) is js b c e f t m lo hi
+      · obtain rfl := List.mem_singleton.mp m
+        rw [hf] at lo; omega
   · intro init t e
     obtain ⟨_,e⟩ := List.append_inj' e rfl
     obtain rfl := List.cons.inj e |>.1
-    exact ⟨x,by rw [hl]; exact at_,rfl,rfl⟩
+    exact ⟨x,by rw [hl]; exact at_,rfl,rfl,fun _ y e => by simp [shares,hp,e]⟩
 
 theorem Known.join {r ss init last zero x} {s t : Segment} {k : Std.Usize} (ins : r.inserted = false)
     (h : Known r ss k.val (init ++ [s]) last zero) (at_ : ss[k.val]? = some x) (a : allocated x = true)
     (tail : zero = true → zeroFill x = true) (sh : shares r s.flags last x (perm x) (perm x) = true)
     (hf : t.first = s.first) (hl : t.last = k) (hp : t.flags = s.flags ||| perm x) :
     Known r ss (k.val + 1) (init ++ [t]) (perm x) (zeroTail x) := by
-  obtain ⟨y,at',rfl,rfl⟩ := h.tail _ _ rfl
+  obtain ⟨y,at',rfl,rfl,_⟩ := h.tail _ _ rfl
   obtain ⟨load,lt⟩ := h.loads.each s (by simp)
   obtain ⟨o,_,o'⟩ := List.pairwise_append.mp h.loads.order
   have gap : ∀ j z, s.last.val < j → j < k.val → ss[j]? = some z → allocated z = false := by
@@ -224,7 +280,7 @@ theorem Known.join {r ss init last zero x} {s t : Segment} {k : Std.Usize} (ins 
       have := hw.2.1
       omega
     · obtain rfl := List.mem_singleton.mp m; omega
-  refine ⟨⟨?_,?_,?_⟩,by have := h.few; simp at this ⊢; omega,?_⟩
+  refine ⟨⟨?_,?_,?_,?_⟩,by have := h.few; simp at this ⊢; omega,?_⟩
   · intro u m
     rcases List.mem_append.mp m with m | m
     · obtain ⟨l,b⟩ := h.loads.each u (List.mem_append_left _ m); exact ⟨l,by omega⟩
@@ -243,10 +299,20 @@ theorem Known.join {r ss init last zero x} {s t : Segment} {k : Std.Usize} (ins 
       · exact ⟨u,List.mem_append_left _ m,p,q⟩
       · obtain rfl := List.mem_singleton.mp m
         exact ⟨t,by simp,by rw [hf]; exact p,by rw [hl]; omega⟩
+  · intro j y' z b is js c d e f u m lo hi
+    rcases List.mem_append.mp m with m | m
+    · by_cases n : j + 1 = k.val
+      · have := o' u m s (by simp)
+        obtain ⟨w,hw⟩ := load.starts
+        have := hw.2.1
+        omega
+      · exact h.loads.together j y' z (by omega) is js c d e f u (List.mem_append_left _ m) lo hi
+    · obtain rfl := List.mem_singleton.mp m
+      rw [hl]; omega
   · intro init' u e
     obtain ⟨_,e⟩ := List.append_inj' e rfl
     obtain rfl := List.cons.inj e |>.1
-    exact ⟨x,by rw [hl]; exact at_,rfl,rfl⟩
+    exact ⟨x,by rw [hl]; exact at_,rfl,rfl,fun z y e => by rw [hp]; exact again sh z e⟩
 
 theorem empty (p : Std.U32) (k : Std.Usize) : ∃ s, empty_segment p k = ok s ∧ s.first = k ∧ s.last = k ∧ s.flags = p :=
   ⟨_,rfl,rfl,rfl,rfl⟩
@@ -261,7 +327,7 @@ theorem grouped (r : Grouping) (outsecs : Slice Section) (order : Slice Id) (ss 
   refine SectionLoads.run _ ss.length
     (fun n a => a.2.2.2.val = n ∧ n ≤ ss.length ∧ Known r ss n a.1.val a.2.1 a.2.2.1) _ ?_ 0 _ ⟨rfl,Nat.zero_le _,?_⟩
   swap
-  · exact ⟨⟨by simp,by simp,fun j _ lt => absurd lt (by omega)⟩,by simp,by simp⟩
+  · exact ⟨⟨by simp,by simp,fun j _ lt => absurd lt (by omega),fun j _ _ lt => absurd lt (by omega)⟩,by simp,by simp⟩
   rintro n ⟨v,last,zero,k⟩ ⟨rfl,le,known⟩
   have len : (Slice.len order).val = ss.length := by simpa using o.length
   replace le : k.val ≤ ss.length := le
@@ -301,7 +367,7 @@ theorem grouped (r : Grouping) (outsecs : Slice Section) (order : Slice Id) (ss 
   · have none_ : (alloc.vec.Vec.len v != 0#usize) = false := by
       have : (alloc.vec.Vec.len v) = 0#usize := by apply UScalar.eq_of_val_eq; simp [nil]
       simp [this]
-    refine ⟨(w,perm x,zeroTail x,k'),?_,lt,u3,lt,new⟩
+    refine ⟨(w,perm x,zeroTail x,k'),?_,lt,u3,lt,new fun init s e => by simp [nil] at e⟩
     simp only [none_,Bool.false_eq_true,ite_false,bind_ok]
     rfl
   · have v' : v.val = init ++ [s] := by simpa using v'
@@ -326,7 +392,12 @@ theorem grouped (r : Grouping) (outsecs : Slice Section) (order : Slice Id) (ss 
         simp
       · simp only [ite_true,c.1 rfl,c.2,bind_ok]
         simp
-    · refine ⟨(w,perm x,zeroTail x,k'),?_,lt,u3,lt,new⟩
+    · refine ⟨(w,perm x,zeroTail x,k'),?_,lt,u3,lt,new fun init' t e => ?_⟩
+      swap
+      · rw [v'] at e
+        obtain ⟨_,e⟩ := List.append_inj' e rfl
+        obtain rfl := List.cons.inj e |>.1
+        exact c
       cases zero
       · have : shares r s.flags last x (perm x) (perm x) = false := by simpa using c
         simp only [Bool.false_eq_true,ite_false,this,bind_ok]
@@ -338,6 +409,26 @@ theorem grouped (r : Grouping) (outsecs : Slice Section) (order : Slice Id) (ss 
           simp only [Bool.false_eq_true,ite_false,ite_true,this,bind_ok]
           rfl
 
+/-- Loaded sections next to each other share a LOAD if they need the same permissions and none is zero-filled memory. -/
+theorem Loads.run {r ss n v} (l : Loads r ss n v) {p : Std.U32} {a b : Nat} (le : a ≤ b) (lt : b < n)
+    (each : ∀ j, a ≤ j → j ≤ b → ∃ x, ss[j]? = some x ∧ allocated x = true ∧ perm x = p ∧ zeroTail x = false) :
+    ∃ s ∈ v, s.first.val ≤ a ∧ b ≤ s.last.val := by
+  obtain ⟨x,at_,al,_⟩ := each a (Nat.le_refl _) le
+  obtain ⟨s,m,lo,hi⟩ := l.every a x (by omega) at_ al
+  refine ⟨s,m,lo,?_⟩
+  have go : ∀ d, a + d ≤ b → a + d ≤ s.last.val := by
+    intro d
+    induction d with
+    | zero => exact fun _ => hi
+    | succ d ih =>
+      intro h
+      obtain ⟨y,h1,h2,h3,h4⟩ := each (a+d) (by omega) (by omega)
+      obtain ⟨z,k1,k2,k3,_⟩ := each (a+d+1) (by omega) (by omega)
+      exact l.together (a+d) y z (by omega) h1 k1 h2 k2 (h3.trans k3.symm) h4 s m (by omega) (ih (by omega))
+  have := go (b-a) (by omega)
+  omega
+
 #print axioms grouped
+#print axioms Loads.run
 
 end LoadGroups

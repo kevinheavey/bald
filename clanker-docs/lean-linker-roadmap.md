@@ -1006,8 +1006,9 @@ Two sessions share what is left:
 
 These parts have no proof about Rust yet:
 
-- **Glue.** `LoadStage` composes the calls in Lean. The driver around them, in
-  `bald-layout-builtin-segments` and `bald-layout-assign`, is not translated.
+- **Glue.** `LoadStage` composes the calls in Lean, and `NoteStage` those for PT_NOTE. The drivers around them, in
+  `bald-layout-builtin-segments`, `bald-layout-assign`, `bald-layout-assign-sections` and
+  `bald-layout-assign-finish`, are not translated.
 - **Order.** That the shipped order of output sections meets `Usual`. `SectionOrder` proves `front` and `threads` for
   x86-64 (`SectionOrder.Final`). The join to `LoadStage` is missing.
 - **Other layouts.** The general loop: scripts, chosen addresses, `-z noseparate-code`, a writable

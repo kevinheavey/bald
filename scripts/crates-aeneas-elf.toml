@@ -1116,3 +1116,13 @@ roots = ["crate::_::value", "crate::cie_pointer"]
 include = ["bald_binary_write::signed32", "bald_binary_write::unsigned32"]
 cases = "FrameFieldCases"
 modules = { FrameField = ["agrees", "points_back"], FrameCells = ["encoded"], FrameImage = ["image", "image_in_any_order", "collected"], FrameWalk = ["reads", "correct"], FrameIndexed = ["indexed", "written"], FrameMap = ["read_only"], FrameLoads = ["loaded"], FrameInputs = ["prepared", "regular"], FrameCovers = ["covers"] }
+
+[layout-note-groups]
+roots = ["crate::note_groups", "crate::note_segment"]
+include = ["bald_layout_records::NoteSegment", "bald_layout_records::_::new", "bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::index", "bald_layout_merge_types::HostedInputs", "bald_layout_merge_types::SectionOrigin", "bald_output_section_bits::_", "bald_address_domains::_", "bald_id::_", "bald_elf_types::_"]
+opaque = ["crate::starts_apart", "crate::script_note_contiguous"]
+# Only links without a script and without `--section-start` are proved, and those call neither function.
+models = { "bald_script_sections.Sections" = "Unit", script_note_contiguous = "fail", starts_apart = "fail" }
+cases = "NoteGroupCases"
+uses = ["layout-segments", "output-apply-types", "layout-builtin-step"]
+modules = { Straight = [], LoopRun = [], NoteGroups = ["grouped"], NoteStage = ["inside"] }

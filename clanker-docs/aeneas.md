@@ -664,8 +664,15 @@ The suite replaced 377 Kani harnesses:
   sections, and their permissions are the union of what the sections need. File contents
   never follow zero-filled memory directly. If NOBITS sections are writable, no
   LOAD mixes writable sections with others. With separate code, sections of a LOAD that is
-  not writable all need the same permissions. A Rust test compares this path
+  not writable all need the same permissions. Sections next to each other that need the same
+  permissions share a LOAD, unless zero-filled memory comes first. A Rust test compares this path
   with the loop for placed sections.
+- [NoteGroups](../verification/aeneas/NoteGroups.lean): without a script or
+  `--section-start`, `note_groups` puts every loaded note section with contents in one group. A group
+  is a run of such sections with the same alignment and permissions.
+  [NoteStage](../verification/aeneas/NoteStage.lean): so the notes of a group share a LOAD, and the PT_NOTE
+  segment that `note_segment` makes for them ends inside the loaded part of the file. The code
+  that passes the groups from one function to the other is not translated.
 - [LoadCounts](../verification/aeneas/LoadCounts.lean): a program header is counted, and
   a LOAD is kept, exactly if some section owns memory in it or it holds the headers. The
   file ends with the last byte of a kept LOAD.
