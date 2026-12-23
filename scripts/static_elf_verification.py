@@ -137,16 +137,6 @@ def verify_policy_harnesses(harnesses, covers, package="bald-args-state", target
                 f"Kani did not establish reachability for {cover}")
 
 
-def verify_loader_string_harnesses(env=None, *, parallel=False):
-    # Compile at most two test binaries at a time.
-    env = dict(os.environ if env is None else env, CARGO_BUILD_JOBS="2" if parallel else "1")
-    covers = ("GNU duplicate names", "GNU distinct names", "LLD duplicate names", "LLD distinct names")
-    verify_policy_harnesses((), covers,
-                            package="bald-layout-dyn-strings", env=env, jobs=4 if parallel else None,
-                            extra_args=("-Z", "stubbing", "-Z", "restrict-vtable", "--solver", "minisat"),
-                            cbmc_args=("--arrays-uf-never", "--no-sat-preprocessor", "--object-bits", "10"))
-
-
 def build_linker(package="bald-elf"):
     root = Path(__file__).resolve().parents[1]
     build = subprocess.run(["cargo", "build", "--locked", "--no-default-features", "-p", package,

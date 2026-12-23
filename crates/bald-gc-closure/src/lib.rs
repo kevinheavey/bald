@@ -5,7 +5,7 @@
 use bald_gc_edges::{GcEdge, GcEdgeTarget, GcFileEdges};
 use bald_gc_pre::GcPre;
 use bald_gc_state::{GroupRing, Live};
-use bald_gc_unwind::{ArmedFdeGroup, ArmedFdes, expand_live_dependents, live_dependents};
+use bald_gc_unwind::{ArmedFdeGroup, ArmedFdes, Marks, expand_live_dependents, live_dependents};
 use bald_input_types::{FileRef, InputSectionId};
 use bald_par::Scope;
 use bald_parallel_write::prefetch_read;
@@ -208,12 +208,28 @@ pub fn drain_pre(par: &bald_par::Par, graph: GcGraphView<'_, '_>, live: &Live, w
 /// successful activation can still leave the ordinary worklist empty.
 #[inline]
 pub fn activate_group(graph: GcGraphView<'_, '_>, live: &Live, group: &ArmedFdeGroup) -> (Vec<InputSectionId>, bool) {
-    expand_live_dependents(
-        group,
-        |func| live.get(func),
-        |source, target| live.mark_from(target, source),
-        |target, out| expand_pre(graph, live, target, out),
-    )
+    expand_live_dependents(group, &mut Activation { graph, live })
+}
+
+/// Atomic marks, whose new sections are expanded at once.
+struct Activation<'a, 'g, 'l> {
+    graph: GcGraphView<'g, 'l>,
+    live: &'a Live,
+}
+
+impl Marks for Activation<'_, '_, '_> {
+    #[inline]
+    fn live(&self, section: InputSectionId) -> bool {
+        self.live.get(section)
+    }
+    #[inline]
+    fn mark(&mut self, source: InputSectionId, target: InputSectionId) -> bool {
+        self.live.mark_from(target, source)
+    }
+    #[inline]
+    fn expand(&mut self, section: InputSectionId, found: &mut Vec<InputSectionId>) {
+        expand_pre(self.graph, self.live, section, found);
+    }
 }
 
 // Multiple groups enqueue the newly marked dependents themselves.

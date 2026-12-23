@@ -12,7 +12,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 20 harnesses with 87 goals. Native
+goals. The current Kani catalog covers 15 harnesses with 66 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -456,11 +456,11 @@ baseline, individual faults and remaining gaps.
   [GotRange](../verification/aeneas/GotRange.lean) proofs, classifies plain
   GOTPCREL in a section of any size, at any offset. Only complete eligible
   loads and calls can go direct, and none can use an immediate.
-* [X40](../crates/bald-output-apply-x86-64/src/got/proofs.rs) checks
-  the cold write after a tentative LEA. A nine-byte window includes two
-  arbitrary preceding bytes, a register, the field and a trailing byte.
-  Either the LEA gets the exact signed displacement with neighbors intact
-  or the original MOV returns intact for the caller to finish (4ab99baeb1).
+* X40, now the [MovFallback](../verification/aeneas/MovFallback.lean) proof,
+  checks the cold write after a tentative LEA, at any offset of a section
+  of any size. Either the LEA gets the exact signed displacement and no
+  other byte changes, or the original MOV returns intact for the caller
+  to finish (4ab99baeb1).
 * X41, now the [GotScan](../verification/aeneas/GotScan.lean) proof, checks when the far scan
   can omit a slot for a legacy MOV, including unknown and absolute targets.
   Every accepted site remains directly writable under any net layout
@@ -661,14 +661,14 @@ does not unwind the entire linker over an unbounded input.
   independently decodes the instruction at any offset of a section of any
   size, for arbitrary relocation kinds and addends. It checks the GOT32X decision
   and the kind, offset and addend retained after rewriting.
-  [X89](../crates/bald-output-apply-i386/src/site/proofs.rs) follows a
-  complete GNU call or jump through the actual direct and slot writers.
-  It decodes the instruction after a symbolic 32-bit load bias, checks
+  X89, now the [Got32Write](../verification/aeneas/Got32Write.lean) proof,
+  follows a GNU call or jump through the direct writer and the slot's
+  field. It decodes the instruction after any load bias, checks
   both call padding policies and preserves the neighboring bytes.
-  It assumes an allocated, locally bound non-IFUNC site with a non-SIB
-  base, the resolved movement flag and an assigned slot for indirect
-  branches. The proof checks the address of that slot, excluding its
-  contents and the dynamic loader.
+  It assumes an allocated, locally bound non-IFUNC site, the resolved
+  movement flag and an assigned slot for indirect branches. The proof
+  checks the address of that slot, excluding its contents and the
+  dynamic loader.
 * X90–X91, now the [FramePair](../verification/aeneas/FramePair.lean) proof,
   compare the section count after splitting and the one-based ordinal
   with the 24-bit field limit for all machine-sized inputs. For any number
@@ -722,17 +722,16 @@ does not unwind the entire linker over an unbounded input.
 
 ### SFrame input selection and placement
 
-* X98, now the [SframeInputs](../verification/aeneas/SframeInputs.lean) proof, and
-  [X99](../crates/bald-layout-bin-sframe/src/proofs.rs) follow section
+* X98 and X99, now the [SframeInputs](../verification/aeneas/SframeInputs.lean) and
+  [SframeRetired](../verification/aeneas/SframeRetired.lean) proofs, follow section
   identifiers from the placement table into SFrame planning and back to the
   original file. X98 checks the exact ordered list for any number of placements,
   any 32-bit file and section index, all representable output targets, all special
   placement states and 64-bit section sizes. Only the headers of sections mapped to
-  the output are read. X99 collects two sections
-  from each of two files, assumes planning succeeds and checks every resulting
-  placement and offset. The proof models the parallel collector by concatenating
-  the two iterators. It excludes scheduling, parsing and the contents of the
-  merged table.
+  the output are read. X99 checks that exactly the sections of a successful plan are
+  dropped, and that every other placement keeps its section and offset, for any files
+  and sections. The proof excludes the parallel collector, scheduling, parsing and the
+  contents of the merged table.
 
 ### Mach-O string offsets and PE function padding
 
@@ -855,13 +854,10 @@ does not unwind the entire linker over an unbounded input.
   of a prior operand and checks positions, preserved arguments and the auxiliary
   hash through a second explicit symbols input.
 
-* [X122](../crates/bald-script-dot-offset/src/proofs.rs) checks `eval_assignment` on
-  the lowered ASSERT tree over a symbol in its own section, for every 64-bit section
-  base and counter. It checks the offset classification and preserves the counter
-  and section. It rejects every nonzero multiplier in the ASSERT recognizer. The
-  proof supplies successful expression evaluation, traps an
-  unexpected `eval_dot` and specializes recursive traversal to this tree with the
-  production binary rules and no competing script definitions.
+* X122, now the [SectionAssert](../verification/aeneas/SectionAssert.lean) proof, checks the
+  recognizer of a lowered section ASSERT on every expression, and that the assignment of
+  such an ASSERT is its plain evaluation. It is never taken as a move of the location
+  counter or as an offset from the section, for either linker.
 
 * [X123](../crates/bald-macho-incr-tables/tests/kani/unwind.rs) checks publication
   after placement for 74, 76 or 84 supplied bytes in a 76-byte reservation, varying
@@ -1284,14 +1280,6 @@ than one bucket, a later first row and the order of name lookups.
   page-index calculation. The mutation treats an invalid size as one byte. The
   original parent already rejected it.
 
-* [X210](../crates/bald-elf-map/src/output/proofs.rs) checks map output for final
-  and relocatable ELF links under GNU and LLD. Path presence, print requests,
-  cross-reference-only output and independent file and stdout results vary. The
-  proof compares the render mode, byte sequence, sink order and tagged error. A file
-  error must stop stdout. Real filesystem writes, transaction commit and diagnostic
-  formatting are outside the model. The mutation restores the superseded nonfatal
-  GNU branch.
-
 * [X211](../crates/bald-macho-incr-image/tests/kani/overlay.rs) loads and edits the
   final body page before the Mach-O link-edit handoff. With two mapped four-byte
   pages, all nonempty body extents and all valid edit positions vary. Only
@@ -1353,7 +1341,7 @@ needed the original Git history. They checked ten more goals on the fixed
 commits and expected assertion failures on their parents.
 
 ```sh
-python3 scripts/kani-mutations.py --exact X209 X210 X211 X212
+python3 scripts/kani-mutations.py --exact X209 X211 X212
 ```
 
 X184–X198 cover 15 more distinct fixes from the [same sample](kani-regression-audit.md).
@@ -1382,23 +1370,22 @@ Kani 0.68.0 from a committed revision.
 
 ```sh
 python3 scripts/kani-mutations.py --exact X113
-python3 scripts/kani-mutations.py --exact X122
 scripts/check-crates-aeneas.py --format args /path/to/aeneas relink-args
 scripts/check-wasm-width-aeneas.sh /path/to/aeneas
 ```
 
-For X97, X99 and X101, run
+For X97 and X101, run
 
 ```sh
-python3 scripts/kani.py --parallel bald-arm-exidx bald-layout-bin-sframe bald-macho-linkedit
-python3 scripts/kani-mutations.py --exact X97 X99 X101
+python3 scripts/kani.py --parallel bald-arm-exidx bald-macho-linkedit
+python3 scripts/kani-mutations.py --exact X97 X101
 ```
 
 For X88–X93, run
 
 ```sh
-python3 scripts/kani.py --parallel bald-output-apply-i386 bald-eh-frame-read bald-eh-frame-rewrite
-python3 scripts/kani-mutations.py --exact X89 X92 X93
+python3 scripts/kani.py --parallel bald-eh-frame-read bald-eh-frame-rewrite
+python3 scripts/kani-mutations.py --exact X92 X93
 python3 scripts/check-crates-aeneas.py --format macho /path/to/aeneas macho-eh-prune
 ```
 

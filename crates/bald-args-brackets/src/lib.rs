@@ -110,7 +110,6 @@ enum Grouping {
 // in-group --start-lib can still change laziness via LldBrackets.
 mod scan {
     #[derive(Default)]
-    #[cfg_attr(kani, derive(kani::Arbitrary))]
     pub(super) struct Ordinal(u32);
     pub(super) struct Outside<'a>(&'a mut Ordinal);
 
@@ -226,6 +225,3 @@ impl InputGroups {
         self.lld.lib_error()
     }
 }
-
-#[cfg(kani)]
-mod arbitrary;

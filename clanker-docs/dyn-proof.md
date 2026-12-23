@@ -180,7 +180,7 @@ Replaying the [individual row](../verification/LinkReferenceDynamicCaptureRows.l
 at its packed address must yield that same use. One GOT word may serve
 many uses. Each use still has a corresponding site and binding result
 in both images. The checker covers ordinary x86-64 links subject to the
-placement and instruction limits of `--compare-publication`.
+placement and instruction limits given there.
 
 ```sh
 export LEAN_PATH=$(mktemp -d)

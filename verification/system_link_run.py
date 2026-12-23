@@ -104,6 +104,58 @@ def build(tool, d, leaf, start="start.o", now=False):
     return [d/"wrap.so", d/"leaf.so", d/"data.so"], command
 
 
+# The resolver of `chosen` reads a pointer that the loader has to fill first. `inner` is local to the file.
+RESOLVE = """
+static int one(void) { return 40; }
+static int two(void) { return 2; }
+int flag = 1;
+extern int *where;
+static void *pick(void) { return where && *where ? (void *)one : (void *)two; }
+static void *other(void) { return (void *)two; }
+int chosen(void) __attribute__((ifunc("pick")));
+static int inner(void) __attribute__((ifunc("other")));
+int (*volatile first)(void) = chosen;
+int *where = &flag;
+int answer(void) { return first() + inner(); }
+"""
+# The host's `answer` is an indirect function.
+INDIRECT = HOST.replace("int answer(long n)", 'static int real(long n)') + """
+static void *pick(void) { return real; }
+int answer(long n) __attribute__((ifunc("pick")));
+"""
+
+
+# Startup functions, a word for the packed table and a name that nobody defines.
+HOOKS = """
+__attribute__((constructor(200))) static void late(void) {}
+__attribute__((constructor(101))) static void early(void) {}
+__attribute__((destructor)) static void last(void) {}
+extern int gone(void) __attribute__((weak));
+int hook(void) { return gone ? gone() : 1; }
+int *place(void) { static int n; static int *p = &n; return p; }
+"""
+# Two names of one variable, a pointer to itself, and data that stays read-only.
+SHARED = """
+int v[3] = {1, 2, 3};
+extern int alias[3] __attribute__((alias("v"))), third[3] __attribute__((weak, alias("v")));
+void *self[2] = {self, v};
+const int constant = 7;
+int other = 9;
+int get(void) { return v[0] + other; }
+"""
+COPIES = """
+extern int v[3], alias[3], other;
+extern void *self[2];
+extern const int constant;
+int get(void);
+void _start(void) {
+    v[0] = 5;
+    int r = alias[0] + constant + other + (self[0] == self) + (self[1] == alias) + get() + 5;
+    __asm__("syscall" :: "a"(60), "D"(r));
+}
+"""
+
+
 def versions(path):
     """The rows and version records, without addresses, in any order."""
     rows = run("readelf", "-W", "--dyn-syms", path).splitlines()
@@ -146,6 +198,27 @@ def names(ref, tools):
     run(tool, "loads", "more", "--with=answer.so", "--with=extra.so", *command, failure="librar")
 
 
+def directory(ref):
+    """Startup functions, search paths, hash tables and packed relocations."""
+    compile_c("hooks", HOOKS)
+    for flags in [[], ["-z", "pack-relative-relocs"], ["-rpath", "/a:$ORIGIN", "--disable-new-dtags"], ["-rpath", "/a", "--hash-style=gnu"],
+                  ["--hash-style=sysv", "-init=hook", "-fini=hook"]]:
+        run(ref.with_name("SystemLinkRunMain"), "names", "-shared", *flags, "hooks.o")
+
+
+def copies(ref, tools):
+    """Library variables in a program at a fixed address."""
+    compile_c("shared", SHARED)
+    run("gcc", "-O1", "-fno-pie", "-fno-stack-protector", "-x", "c", "-c", "-o", "copies.o", "-", source=COPIES)
+    for name, link in tools:
+        run(link, "-shared", "-soname", "shared.so", "--hash-style=both", "shared.o", "-o", "shared.so")
+        command = ["-rpath", "$ORIGIN", "--dynamic-linker", INTERP, "copies.o", "shared.so"]
+        require("Checked 4 copies" in (text := run(ref.with_name("SystemLinkRunMain"), "copies", "--with=shared.so", *command)), text)
+        run(ref, *command, "-o", "copies")
+        p = subprocess.run(["./copies"], timeout=5, check=False)
+        require(p.returncode == 42, (name, p))
+
+
 def hosts(ref):
     """Shared objects that leave a function and data to the program that opens them."""
     tool = ref.with_name("SystemLinkRunMain")
@@ -168,13 +241,57 @@ def hosts(ref):
         require(p.returncode == 42, (name, p))
 
 
+def resolvers(ref, tools):
+    """Indirect functions, whose resolvers the interpreter runs."""
+    tool = ref.with_name("SystemLinkRunMain")
+    compile_c("resolve", RESOLVE)
+    assemble("begin", START.replace("wrapper", "answer"))
+
+    def lines(*command, failure=None):
+        rows = [r.split() for r in run(tool, "resolves", *command, failure=failure).splitlines()]
+        # An answer is an address of code, which differs from the resolver's.
+        require(all(r[2] != r[3] for r in rows), rows)
+        return [r[0] for r in rows]
+
+    shared = ["-shared", "-soname", "resolve.so", "resolve.o"]
+    program = [*PIE, "begin.o"]
+    # The library's word for `chosen` comes after `where`, and its own function last.
+    for flags, count in [([], 2), (["-Bsymbolic"], 2)]:
+        require(lines("1000", *flags, *shared) == ["eager"]*count, flags)
+    require(lines("1000", *program, "resolve.o") == ["eager"]*2, "program")
+    lines("2", *shared, failure="incomplete eager resolver")
+    for name, link in tools:
+        run(link, *shared, "--hash-style=both", "-o", "resolve.so")
+        run(link, *program, "resolve.so", "-o", name)
+        p = subprocess.run([f"./{name}"], timeout=5, check=False)
+        # Only GNU ld and ours put `chosen` after all plain data. The others have `flag` later.
+        require(p.returncode == 42 or p.returncode == 4 and name not in ("bfd", "lean"), (name, p))
+        require(lines("1000", "--with=resolve.so", *program, "resolve.so") == ["eager"]*2, name)
+    # A call to `chosen` itself waits, unless the loader binds everything at the start.
+    assemble("begin", START.replace("wrapper", "chosen"))
+    for mode, last in [("lazy", "lazy"), ("now", "eager")]:
+        got = lines("1000", "--with=resolve.so", "-z", mode, *program, "resolve.so")
+        require(last in got and ("lazy" in got) == (mode == "lazy"), got)
+    run("gcc", "-O2", "-fPIE", "-pie", "-rdynamic", "-x", "c", "-o", "indirect", "-", "-ldl", source=INDIRECT)
+    command = ["-shared", "-soname", "use.so", "plt.o"]
+    require("Found 2" in run(tool, "opens", "--indirect", "--host=indirect", *command), "indirect host")
+    require("Left 2" in run(tool, "opens", "--indirect", *command), "no host")
+    run(tool, "opens", "--indirect", "--host=wrong", *command, failure="incompatible host definition")
+    run(ref, *command, "-o", "use.so")
+    p = subprocess.run(["env", "LD_LIBRARY_PATH=.", "./indirect"], timeout=5, check=False)
+    require(p.returncode == 42, p)
+
+
 def test(ref, tools):
     assemble("start", START)
     assemble("indirect", START.replace("wrapper@PLT", "*wrapper@GOTPCREL(%rip)"))
     assemble("wrap", WRAP)
     compile_c("cells", "long cells[] = {1, 1};")
     names(ref, tools)
+    directory(ref)
+    copies(ref, tools)
     hosts(ref)
+    resolvers(ref, tools)
     compile_c("store", STORE)
     compile_c("late", STORE.replace("cells[1] = 2;", "*(volatile long *)&cells[1] = 3; cells[1] = 2;"))
     assemble("long", LOOP.replace("COUNT", "2500"))

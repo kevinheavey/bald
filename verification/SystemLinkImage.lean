@@ -249,7 +249,7 @@ end Image
 def features (p : Plan) : Nat :=
   p.link.source.files.foldl (fun n f => n &&& f.features) 3 ||| p.options.forced
 
-private def packCopies (p : Plan) : Array (Bool × Nat) × Nat × Nat := Id.run do
+def packCopies (p : Plan) : Array (Bool × Nat) × Nat × Nat := Id.run do
   let mut out := #[]
   let mut rw := 0
   let mut ro := 0
@@ -312,14 +312,14 @@ private def countFrames (p : Plan) : Nat :=
       | .error _ => n
     else n
 
-private def assemble (p : Plan) (t : Tables) (l : Layout) (offsets : Array (Bool × Nat)) : Image :=
+def assemble (p : Plan) (t : Tables) (l : Layout) (offsets : Array (Bool × Nat)) : Image :=
   let number := fun (ks : Array Key) => (ks.zipIdx.foldl (fun m (k,i) => m.insert k i) {} : HashMap Key Nat)
   {plan := p, tables := t, layout := l, callAt := number p.calls, resolverAt := number p.resolvers, copyOffsets := offsets}
 
 /-- Moving the data can change the number of packed words, and whether an
 address is odd and has to stay in the explicit table. Repeat until the
 tables fit, padding the packed one with empty bitmaps. -/
-private def settle (p : Plan) (t : Tables) (inputs : Array OutputSection) : Nat → Nat → Nat → Nat → Result Image
+def settle (p : Plan) (t : Tables) (inputs : Array OutputSection) : Nat → Nat → Nat → Nat → Result Image
   | 0, _, _, _ => .error "relocation tables did not settle"
   | fuel+1, relr, explicit, tags => do
     let (offsets,rw,ro) := packCopies p

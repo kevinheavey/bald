@@ -75,6 +75,30 @@ def whole {d : Contribution} (loose : Array (Loose d)) (base : Nat) (w : Nat × 
 /-- Whether the loader binds all functions at once. -/
 abbrev eager (v : View) : Bool := v.eager
 
+/-- The bits of DT_FLAGS_1 and DT_FLAGS that change what the loader does with the
+whole file. NOW is left to `eager`. Nothing can unload or reopen a program, so NODELETE and
+NOOPEN only count for a shared object. -/
+def manners (shared : Bool) (tags : List (Nat × Nat)) : List Nat × Bool :=
+  let more := (tags.lookup 0x6ffffffb).getD 0
+  let kept := (if shared then [0x8,0x40] else []) ++ [0x2,0x4,0x10,0x20,0x80,0x100,0x400,0x800,0x1000000,0x08000000]
+  (kept.filter fun bit => more &&& bit == bit,(tags.lookup 30).getD 0 &&& 1 == 1)
+
+/-- The pages that the loader makes read-only once it is done, as their start and end.
+It only protects whole pages, of 4096 bytes on x86-64. -/
+def shielded (v : View) : Option (Nat × Nat) :=
+  (v.segments.find? (·.kind == 0x6474e552)).map fun s =>
+    (s.vaddr/4096*4096,(s.vaddr+s.memsz)/4096*4096)
+
+/-- Linkers can be built to protect nothing unless the command asks for it. GNU ld can drop
+the header for protection that PHDRS in a script lists, even then. -/
+def hardened (x : Image) (v : View) : Bool :=
+  x.plan.options.relro && (x.plan.options.protect && x.plan.options.script.isNone || (shielded v).isSome)
+
+def shields (v : View) (a n : Nat) : Bool := (shielded v).any fun (p,q) => p ≤ a && a+n ≤ q
+
+/-- No byte of the span becomes read-only. -/
+def open_ (v : View) (a n : Nat) : Bool := (shielded v).all fun (p,q) => q ≤ p || a+n ≤ p || q ≤ a
+
 /-- What the loader writes, as addresses and sizes. -/
 abbrev writes (v : View) (b : ByteArray) : List (Nat × Nat) := v.writes b
 
@@ -431,6 +455,9 @@ def Context.direct (c : Context) (k : Key) (a : Nat) (addend : Int) (taken : Boo
       lib.symbols.any fun t => t.defined && t.value == s.value && letters t.name == copied.name && t.size == c.v.written c.b e &&
         copied.version == t.version.map fun v => (letters lib.soname,letters v))
       s!"invalid copy of {describe c k}"
+    let constant := lib.readonly.any fun (first,stop) => first ≤ s.value && s.value < stop
+    require (if constant then !hardened c.x c.v || shields c.v a (c.v.written c.b e) else open_ c.v a (c.v.written c.b e))
+      s!"different protection of the copy of {describe c k}"
     return .settled
   | .absolute n => require (a == n) differs; return .settled
   -- Without a loader, a missing optional symbol is a null pointer.
@@ -1077,6 +1104,7 @@ private def Context.seeds (c : Context) : Result (Array (Step c)) := do
     -- The symbol can describe just the jump that a moved function has left.
     let size := number c.b (p+16) 8
     let relay := size != own.size && own.kind == 2 && (relayAt c.b c.still s.value).any (·.size == size)
+    require (bytes c.b (p+4)/16 == own.binding) s!"different binding of {describe c k}"
     require ((kind == own.kind || c.indirect k && kind == 10) && bytes c.b (p+5) % 4 == own.visibility % 4 && (size == own.size || relay || !plain && size == 0))
       s!"different type or size of {describe c k}"
     if let .inside f n off := x.plan.place k then
@@ -1171,6 +1199,9 @@ private def Context.whole (c : Context) : Result Unit := do
   require (theirs 15 == path false && theirs 29 == path true) "dynamic search paths differ"
   let symbolic := fun (ts : List (Nat × Nat)) => (ts.lookup 16).isSome || (ts.lookup 30).getD 0 &&& 2 == 2
   require (symbolic own == symbolic c.v.tags) "symbolic binding differs"
+  -- Only a loader binds functions.
+  require (c.v.tags.isEmpty || o.now == eager c.v) "functions are bound at a different time"
+  require (manners c.x.plan.shared own == manners c.x.plan.shared c.v.tags) "different loader flags"
   -- PHDRS in a script can leave out the header that points to them.
   let listed := c.x.layout.segments.any (·.kind == 0x6474e553)
   require ((← promised c.v c.b) == if listed then c.features.val else 0) "different GNU properties"
@@ -1188,6 +1219,35 @@ def Report.spans {table : Array Unwind.Row} (r : Report x v b table) (thread : B
     -- Folded functions leave one jump.
     (r.moved.toList.map fun (_,m) => (m.relay.start,m.relay.size,x.plan.atoms.size)).eraseDups ++ own
   own.mergeSort fun s t => s.1 ≤ t.1
+
+/-- The pages of our own file that become read-only. -/
+def sealed (x : Image) : Option (Nat × Nat) :=
+  (x.layout.segments.find? (·.kind == 0x6474e552)).map fun s => (s.addr/4096*4096,(s.addr+s.memsz)/4096*4096)
+
+/-- After startup the program can write what it can write in our file. If the file has
+any protection, it can write nothing else. -/
+def Kept (v : View) (s : Contents x v b) : Prop :=
+  let d := origin x s.atom
+  let a := x.layout.atoms[s.atom]!
+  d.size = 0 ∨ !d.writes ∨ d.zero && d.tls ∨
+    (((sealed x).all fun (p,q) => q ≤ a || a+d.size ≤ p) = true → open_ v s.base d.size) ∧
+      (hardened x v = true → ((sealed x).any fun (p,q) => p ≤ a && a+d.size ≤ q) = true → shields v s.base d.size)
+
+instance (v : View) (s : Contents x v b) : Decidable (Kept v s) := by unfold Kept; infer_instance
+
+/-- Calls that bind on first use need their words of the GOT to stay writable. -/
+def callSlot (v : View) (a : Nat) : Bool :=
+  !eager v && (v.tags.lookup 23).any fun _ => (v.sites[a]?).any fun e => v.machine.request e.code == some .jump
+
+/-- The loader protects the tables that it filled in, as well as the sections. -/
+structure Protected {x : Image} {b : ByteArray} {table : Array Unwind.Row} (v : View) (r : Report x v b table) : Prop where
+  sections : ∀ s ∈ r.contents.toList, Kept v s
+  /-- Words that only the loader writes. -/
+  words : hardened x v = true → ∀ w ∈ r.references.toList, w.use = .address → w.field ≠ w.site →
+    (if callSlot v w.site then open_ v w.site 8 else shields v w.site 8) = true
+  dynamic : hardened x v = true → ∀ s ∈ v.segments, s.kind = 2 → shields v s.vaddr s.memsz = true
+  /-- A file that asked for no protection has none. -/
+  absent : x.plan.options.relro = false → shielded v = none
 
 /-- Sections that the program needs although nothing refers to them. Notes and
 retained sections are for other programs. -/
@@ -1241,6 +1301,7 @@ structure Agreement (x : Image) (b : ByteArray) (folding : Option Folding) where
   read : View.read b x.machine startup = .ok view
   table : Array Unwind.Row
   report : Report x view b table
+  guarded : Protected view report
   /-- A private section is known only by its references. If they led into
   another section, the two would overlap. -/
   apart : Compare.apart (shareable x folding) report.spans = true
@@ -1337,6 +1398,7 @@ def run (x : Image) (b : ByteArray) (freedom : Freedom := {}) : Result (Agreemen
     let r : Report x v b table ← (required x).foldlM (fun r i => if r.sections.contains i then pure r else c.find fuel r i) r
     names x v b (count v b)
     placed x v b r.sections r.edges.toArray !r.moved.isEmpty
+    let absent ← need (x.plan.options.relro = false → shielded v = none) "protection that the command turns off"
     c.headers r
     for (i,base) in r.sections.toList do
       if !Frames.named (origin x i) then continue
@@ -1363,7 +1425,12 @@ def run (x : Image) (b : ByteArray) (freedom : Freedom := {}) : Result (Agreemen
     let apart ← need (apart (shareable x freedom.folds) (Report.spans r) = true) "sections overlap"
     if let some f := freedom.folds then f.distinct x r.spans
     let kept ← CoreLink.needAll (required x) (fun i => r.contents.any (·.atom == i) = true) fun _ => "a section that has to be kept is missing"
-    return ⟨v,startup,seen,_,r,apart.down,threads.down,kept.down,landed.down,(known.getD · 0),single.down⟩
+    let sections ← need (∀ s ∈ r.contents.toList, Kept v s) "different protection of a section after startup"
+    let words ← need (hardened x v = true → ∀ w ∈ r.references.toList, w.use = .address → w.field ≠ w.site →
+      (if callSlot v w.site then open_ v w.site 8 else shields v w.site 8) = true) "a word of the GOT is not protected"
+    let dynamic ← need (hardened x v = true → ∀ s ∈ v.segments, s.kind = 2 → shields v s.vaddr s.memsz = true)
+      "the dynamic section is not protected"
+    return ⟨v,startup,seen,_,r,⟨sections.down,words.down,dynamic.down,absent.down⟩,apart.down,threads.down,kept.down,landed.down,(known.getD · 0),single.down⟩
 
 /-- Two loaders find the same definition for each name, library and version. -/
 def Agree (w v : View) (own b : ByteArray) (c d : View.Choice) : Prop :=

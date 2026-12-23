@@ -7,6 +7,7 @@ mod gnu_common_overridden_export_size;
 mod gnu_edata_after_relro_dynamic;
 mod gnu_empty_file_symbol_only_after_file_symbols;
 mod gnu_non_pie_symtab_lists_imported_undefined_weak;
+mod gnu_symtab_drops_unimported_undefined;
 mod gnu_symtab_lists_undefined_entry;
 mod gnu_symver_plain_and_default_one_object;
 mod gnu_version_needs_latest_first;

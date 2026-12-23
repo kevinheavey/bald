@@ -7,6 +7,7 @@ wrong reference, although still well formed, has to be rejected.
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import re
 import shlex
 import shutil
 import struct
@@ -415,7 +416,7 @@ def threads(bench, check, clang, where):
                 run(linker, *args)
                 if kind != "-shared":
                     run(out)
-                check(out, args)
+                require("Followed " in check(out, args), (who, kind, options))
                 if "-fno-plt" not in options:
                     broken(check, out, args, folder/"bad")
     def lazy():
@@ -477,6 +478,14 @@ def broken(check, out, args, bad):
         check(bad, args, failure="link-reference: ")
 
 
+def followed(tool, path, args, failure=None):
+    """Compare a file. The theorems of SystemLinkTlsCompareProofs must cover each thread-local access."""
+    text = run(tool, path, *args, failure=failure)
+    if failure is None and (found := re.search(r"Followed (\d+) of (\d+) thread", text)):
+        require(found[1] == found[2], (path, found[0]))
+    return text
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
@@ -487,7 +496,7 @@ def main():
     tool = options.reference.resolve().with_name("LinkReferenceCompare")
 
     def check(path, args, failure=None):
-        return run(tool, path, *args, failure=failure)
+        return followed(tool, path, args, failure)
 
     def program(where, cc, sources, flags, ld):
         objects = compile_all(cc, sources, flags, where)

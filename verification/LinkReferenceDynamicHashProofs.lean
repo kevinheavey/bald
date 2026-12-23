@@ -14,7 +14,7 @@ def Reads (style : HashStyle) (m : Map) (b : ByteArray) (ss : List Segment) (n :
   | .gnu => ∃ y, tables = [y] ∧ g = Except.ok y
   | .both => ∃ x y, tables = [x,y] ∧ a = Except.ok x ∧ g = Except.ok y
 
-private theorem reads {m b ss ts n tables} {style : HashStyle} (cfg : Matches style m ts)
+theorem reads {m b ss ts n tables} {style : HashStyle} (cfg : Matches style m ts)
     (ok : HashIndex.decode b ss ts = .ok (n,tables)) : Reads style m b ss n tables := by
   unfold HashIndex.decode at ok
   obtain ⟨count,_,ok⟩ := Dir.bound ok

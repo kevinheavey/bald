@@ -9,7 +9,7 @@ import tempfile
 
 from dyn_namespace import simulate
 from link_dynamic_archives import PIE, inputs
-from link_reference_tools import assemble, require, run
+from link_reference_tools import assemble, check_link, require, run
 
 
 OPEN = """
@@ -29,7 +29,7 @@ def dlopen(name):
 
 def link(ref, name, *args):
     run(ref, "-o", name, *args)
-    run(ref, "--check", name, *args)
+    check_link(ref, name, *args)
 
 
 def status(name):

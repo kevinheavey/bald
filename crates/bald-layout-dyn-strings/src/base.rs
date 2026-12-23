@@ -10,12 +10,30 @@ use bald_resolve_types::{Definition, DynamicSource, Resolution};
 /// Prove a dynamic-string subphase's final table length once. Callers then
 /// construct compact offsets without repeating this branch for every append.
 pub fn validate_dynstr_growth(current: usize, lengths: impl IntoIterator<Item = usize>, phase: &str) -> Result<()> {
-    let final_size = lengths.into_iter().try_fold(current, |total, length| total.checked_add(length)?.checked_add(1));
-    let final_size = final_size.with_context(|| format!("{phase} string table overflows usize"))?;
+    let final_size = grown(current, lengths).with_context(|| format!("{phase} string table overflows usize"))?;
     u32::try_from(final_size).map_err(|conversion_error| {
         int_context_message(conversion_error, format!("{phase} string table exceeds 4 GiB"))
     })?;
     Ok(())
+}
+
+/// The size of a table of `current` bytes after appending texts of these
+/// lengths, each with its NUL.
+fn grown(current: usize, lengths: impl IntoIterator<Item = usize>) -> Option<usize> {
+    let mut total = current;
+    for length in lengths {
+        total = total.checked_add(length)?.checked_add(1)?;
+    }
+    Some(total)
+}
+
+/// Append each text in order. The offsets are those of [`append_string`].
+pub(crate) fn append_each(table: &mut Vec<u8>, texts: &[String]) -> Vec<DynStringOffset> {
+    let mut offsets = Vec::with_capacity(texts.len());
+    for text in texts {
+        offsets.push(append_string(table, text.as_bytes()));
+    }
+    offsets
 }
 
 pub(crate) fn append_string(table: &mut Vec<u8>, text: &[u8]) -> DynStringOffset {

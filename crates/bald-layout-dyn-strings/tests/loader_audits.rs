@@ -1,3 +1,4 @@
+use bald_args_state::ElfDynamicState;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_dynamic::SharedObject;
 use bald_input_storage::LinkStorage;
@@ -87,5 +88,35 @@ fn transitive_audits_do_not_create_or_normalize_depaudit() {
             metadata.depaudit.map(|offset| &strings[offset.index()..strings.len() - 1]),
             explicit.map(str::as_bytes)
         );
+    }
+}
+
+/// GNU ld keeps the last filter and ld.lld all of them. Their offsets lead to
+/// the names, for equal, distinct and empty ones.
+#[test]
+fn filter_options_reach_the_loader_string_offsets() {
+    for lld in [false, true] {
+        for latest in ["", "a", "b", "libother.so.1"] {
+            let soname = lld.then_some("so");
+            let mut state = ElfDynamicState::default();
+            state.push_filter("a", lld);
+            state.push_filter(latest, lld);
+            let auxiliary = [latest.to_owned(), "a".to_owned()];
+            let options = LoaderStrings {
+                shared: true,
+                soname,
+                filter: &state.args.filter,
+                auxiliary: &auxiliary,
+                ..options(None)
+            };
+            let mut table = vec![0, b'X', 0];
+            let names = append_loader_strings(&mut table, &[], &FxHashSet::default(), &[], options).unwrap();
+            let name =
+                |at: u32| table[at as usize..].split(|&b| b == 0).next().map(|name| str::from_utf8(name).unwrap());
+            assert_eq!(names.soname.and_then(|at| name(at.get())), soname);
+            let filters: Vec<_> = names.filters.iter().filter_map(|at| name(at.get())).collect();
+            assert_eq!(filters, ["a", latest][usize::from(!lld)..]);
+            assert!(names.auxiliaries.iter().filter_map(|at| name(at.get())).eq([latest, "a"]));
+        }
     }
 }

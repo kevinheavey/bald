@@ -540,26 +540,14 @@ fn check_contents(
             b".igot" if !dynamic || client => 6,
             b".stapsdt.base" if !dynamic || client && (s.kind, s.flags, s.size) == (1, 2, 1) => 4,
             b"xray_instr_map" | b"xray_fn_idx" if s.kind == 1 && s.flags == 0x82 => 4,
-            b"__patchable_function_entries"
-                if !dynamic && s.kind == 1 && matches!(s.flags, 3 | 0x83) =>
-            {
-                6
-            }
-            name if client && s.kind == 1 && bald_validate_elf::is_identifier(name) => {
-                match s.flags & !0x20_0000 {
-                    2 => 4,
-                    3 => 6,
-                    6 => 5,
-                    _ => return Err(Contradiction("invalid named section flags".into())),
-                }
-            }
-            name if !dynamic
-                && s.kind == 1
-                && s.flags == 2
-                && bald_validate_elf::is_identifier(name) =>
-            {
-                4
-            }
+            b"__patchable_function_entries" if !dynamic && s.kind == 1 && matches!(s.flags, 3 | 0x83) => 6,
+            name if client && s.kind == 1 && bald_validate_elf::is_identifier(name) => match s.flags & !0x20_0000 {
+                2 => 4,
+                3 => 6,
+                6 => 5,
+                _ => return Err(Contradiction("invalid named section flags".into())),
+            },
+            name if !dynamic && s.kind == 1 && s.flags == 2 && bald_validate_elf::is_identifier(name) => 4,
             b".debug_gdb_scripts" if (!dynamic || client) && s.kind == 1 && s.flags == 0x32 => 4,
             bald_validate_elf::properties::TOOLKIT | bald_validate_elf::properties::CRASHPAD if client => 4,
             b".gcc_except_table" | b".note.ABI-tag" | b"rodata.cst32" if !dynamic || client => 4,
@@ -600,11 +588,7 @@ fn check_contents(
             && s.name == b".got.plt"
             && s.size > 24
             && end(s.addr, 24)? == end(p.vaddr, relro_size)?;
-        let alignment = if after_relro || after_headers {
-            align.max(PAGE)
-        } else {
-            align
-        };
+        let alignment = if after_relro || after_headers { align.max(PAGE) } else { align };
         // .tbss can align the ordinary section following .tdata without
         // consuming load space. The TLS checker verifies its exact start.
         let after_tls = index > 0

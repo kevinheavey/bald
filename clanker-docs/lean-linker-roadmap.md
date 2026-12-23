@@ -98,7 +98,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [96 to 106](#streams-96-to-106-move-kani-proofs-to-lean) | Replace the remaining Kani proofs | Now, all at once |
 | [107](#stream-107-merging-and-ci) | Merge the proof streams and keep CI passing | Now |
 | [108](#stream-108-the-older-dynamic-linker) | Remove the profiles of the older dynamic linker, keeping its proofs | Now |
-| [110](#stream-110-thread-local-proofs) | Port its proofs about thread-local accesses | Now |
+| [110](#stream-110-thread-local-proofs) | Port its proofs about thread-local accesses | Finished |
 | [111](#stream-111-unwinding-proofs) | Port its proofs about unwinding, exceptions and class descriptors | Finished |
 | [112](#stream-112-input-selection-proofs) | Port its proofs about input selection and collection | Now |
 | [113](#stream-113-faults-that-other-streams-found) | Fix faults that streams 9 and 73 found | Now |
@@ -759,7 +759,7 @@ fork now translates most of what they use, including closures that hold borrows.
 | Stream | Stage | Start with |
 | --- | --- | --- |
 | 79 | Read objects: sections, symbols, relocations and names | `bald-input-section-classify`, then `bald-input-parse::parse_object` |
-| 80 | Archives: indexes, and which members to load | `bald-input-archive-index`, `bald-resolve-extract-worklist`, then `bald-resolve-extract-drain` |
+| 80 | Archives: indexes, and which members to load | `bald-input-archive-index`, `bald-resolve-extract-worklist`, then `bald-resolve-extract-drain`. [Loading order](link-resolve.md#proof-structure), `ScanOrder::key`, `LazyTable::pick` and `keeps_seed` are proved, but nothing yet about the drain that uses them, so `ExtractClaim` is open. `insert` in `bald-resolve-lazy-providers` waits for a newer Aeneas, since the pinned model of `Vec::insert` cannot append. Next are `QueueEntry::settled` and `bald-resolve-load-order`. Loops and closures over borrows stop the index reader, the symbol walk and `serial_step`, and a `break` to an outer loop stops `take_late_references` |
 | 81 | Names: the winning definition, COMMON and COMDAT groups | `bald-resolve-binding`, `bald-resolve-comdat`, then `bald-resolve-shards` |
 | 82 | Live sections | `bald-gc-section-scan`, `bald-gc-closure`, then `bald-gc-mark` |
 | 83 | Output sections and the order of inputs in them | `bald-layout-bin-chunks`, `bald-layout-bin-classify`, `bald-layout-bin-serial`, then `bald-layout-bin-core` |
@@ -797,16 +797,16 @@ Counts are from 2026-12-23. Count again with
 | Stream | Part | Catalog | Proofs | Crates, without `bald-` |
 | --- | --- | --- | --- | --- |
 | 96 | Input reading, caches, memory and writes | `elf` | 2 | `section-hints` |
-| 97 | Command-line state and shared options | `args` | 39 | `args-build-elf`, `args-build-id`, `args-diagnostics`, `args-last-wins`, `args-parser`, `args-script-command`, `args-spelling`, `args-state`, `args-values` |
+| 97 | **Finished.** [Command-line state and shared options](aeneas.md#small-crates-from-one-catalog) | `args` | 0 | `args-build-elf`, `args-build-id`, `args-common`, `args-diagnostics`, `args-last-wins`, `args-output-mode`, `args-parser`, `args-script-command`, `args-spelling`, `args-state`, `args-values` |
 | 98 | **Finished.** [Option tables, response files and native commands](aeneas.md#option-tables-and-response-files) | `args` | 1 stays | `args-native`, `driver-options`, `native-argv`, `relink-args`, `response-bytes` |
 | 99 | ELF and Mach-O option parsing | `args` | 28 | `args-macho`, `args-parse-a`, `args-parse-b`, `args-parse-macho`, `lld-lto-options`, `macho-driver-ld64` |
 | 100 | PE option parsing | `args` | 0 | Finished |
-| 101 | PE, PDB and CodeView | `pe` | 19 | `codeview-reindex`, `pdb-msf`, `pdb-msf-write`, `pe-incr-gaps`, `pe-incr-ordered-state`, `pe-pseudo-reloc`, `pe-write-headers`, `pe-write-validate` |
+| 101 | PE, PDB and CodeView | `pe` | 12 | `codeview-reindex`, `pdb-msf`, `pe-incr-gaps`, `pe-incr-ordered-state`, `pe-write-headers` |
 | 102 | Mach-O and WebAssembly | `macho` or `wasm` | 14 | `macho-commands`, `macho-core`, `macho-dylib-plan`, `macho-fat`, `macho-incr-chain-pages`, `macho-linkedit`, `macho-patch-saved`, `wasm-compress` |
 | 103 | ELF patches: relocations and unwind records | `relink` | 42 | `elf-replace-copies`, `elf-replace-eh`, `elf-replace-reach`, `elf-replace-reloc`, `elf-replace-reloc-aarch64`, `elf-replace-reloc-riscv64`, `elf-replace-spans`, `elf-replace-unwind` |
 | 104 | ELF patches: symbols, imports and tables | `relink` | 24 | `elf-incr-endbr`, `elf-replace-arch`, `elf-replace-elf`, `elf-replace-first`, `elf-replace-imports-kept`, `elf-replace-index`, `elf-replace-population`, `elf-replace-resolve`, `elf-replace-symtab` |
-| 105 | ELF layout, scripts and dynamic tables | `elf` | 33 | `dso-gnu-hash`, `dso-selection-policy`, `elf-map`, `elf-stack-policy`, `gc-edges`, `gc-unwind`, `icf-refine`, `layout-assign-symbols`, `layout-bin-chunks`, `layout-bin-hinted`, `layout-bin-sframe`, `layout-dyn-gnu-order`, `layout-dyn-strings`, `script-dot-offset`, `script-number` |
-| 106 | ELF relocations and unwind records | `elf` | 24 | `aarch64-errata`, `android-relocs`, `arm-be8`, `arm-exidx`, `eh-frame-read`, `eh-frame-rewrite`, `output-apply-i386`, `output-apply-x86-64`, `output-patch` |
+| 105 | ELF layout, scripts and dynamic tables | `elf` | 18 | `icf-refine`, `layout-bin-hinted`, `layout-dyn-gnu-order`, `script-number` |
+| 106 | ELF relocations and unwind records | `elf` | 14 | `aarch64-errata`, `arm-exidx`, `eh-frame-read`, `eh-frame-rewrite`, `output-patch` |
 
 - **Only your own crates.** If a theorem needs a change in another stream's crate, tell that
   stream in your commit message.
@@ -861,20 +861,23 @@ The interpreter of `Chain*` and its theorems hold for any program with a `Progra
 work the same way, with `Caller` instances.
 [`SystemLinkScope`](../verification/SystemLinkScope.lean) has the symbol search, and
 [`SystemLinkNames`](../verification/SystemLinkNames.lean) has the results of `Version*`, `Visibility*` and `Symbolic*`.
+[`SystemLinkHost`](../verification/SystemLinkHost.lean) and [`SystemLinkResolver`](../verification/SystemLinkResolver.lean) have those of `Host*` and `Resolver*`.
+[`SystemLinkCopy`](../verification/SystemLinkCopy.lean) has those of `Copy*`, and [`SystemLinkDirectory`](../verification/SystemLinkDirectory.lean)
+those of `Path*`, `Hash*`, `Weak*` and most of `Array*` and `Relr*`.
+The old modules of `Host*` and `Resolver*` take only what a link asks of the loader (`Host.Asked`, `Extended.Object`), and a `Job` converts to both.
 
-About 720 of the 1050 theorem declarations in `LinkReferenceDynamic*` still depend on `Job`, the older description of a
+About 670 of the 1070 theorem declarations in `LinkReferenceDynamic*` still depend on `Job`, the older description of a
 link. The others do not mention it, but some are about functions that only the older command uses. No theorem has
 been dropped.
 
 **Next**
-- See what stream 1 landed last. It was moving the scripts that run `--compare-scope`,
-  `--compare-code`, `--compare-exit` and `--compare-publication`.
-- Port `HostIndirect*` under the [rules below](#rules-for-porting-these-proofs), with the ifunc resolvers that it needs
-  (`Extended`, `Resolver*`): shared objects with ifuncs that leave names to the program that opens them.
-  [`SystemLinkHost`](../verification/SystemLinkHost.lean) covers shared objects without ifuncs.
+- Stream 1 moved every script but those that run `--compare-exit` to `LinkReferenceCompare`, and removed
+  the other `--compare` modes. Two theorems about pairs of files have no command any more and still
+  need a port: COPY and IFUNC in `LinkReferenceDynamicPublicationPairProofs.lean`, and
+  TLS providers in `LinkReferenceDynamicRuntimeLeafProofs.lean`.
 - Move the audit of [clients of an incremental library](link-dynamic-history.md) in
   `LinkHistoryClientsElf.lean` off the old comparison of thread-local accesses, handlers and frames.
-- Once streams 110 to 112 are finished, port what is left and remove each profile. For vtables, `RuntimeVtable*`, start from
+- Once stream 112 is finished, port what is left and remove each profile. For vtables, `RuntimeVtable*`, start from
   `Points` in [`SystemLinkSight`](../verification/SystemLinkSight.lean), which says what a pointer in any compared file holds.
   With the last startup audit, remove the synthesized glibc stub and the fixed import list in `LinkReferenceDynamicLibcInput.lean`.
 
@@ -898,9 +901,10 @@ Streams 108 and 110 to 112 port proofs from profiles to a planned `SystemLink.Im
 
 ### Stream 110: thread-local proofs
 
-Port the theorems about thread-local accesses in code: `Tls*`, `RuntimeTls*`, `RuntimePrivate*` and `RuntimeStatic*`.
-
-**Done when** each of them holds for planned images and none of these modules uses `Job`.
+Finished. [The table](link-tls.md#the-same-results-without-a-profile) says which theorem about planned images replaces
+each one that used `Job`. The new modules don't use it. Stream 108 removes the old ones with the profiles, except for
+`TlsScope`, `TlsScopeProofs` and `TlsCrtProofs`, which now take any program. [Stream 111](#stream-111-unwinding-proofs) has
+`TlsRtti`, `TlsActions` and the exception theorems of `TlsLanguageProofs`.
 
 ### Stream 111: unwinding proofs
 

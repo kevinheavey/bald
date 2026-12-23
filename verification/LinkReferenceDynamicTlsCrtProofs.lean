@@ -1,4 +1,4 @@
-import LinkReferenceDynamicRuntimeScope
+import LinkReferenceDynamicTlsScope
 
 /-! The installed callback words in a reopened dependency. This uses
 the actual application scope and assigned load bias. TLS writes,
@@ -8,7 +8,7 @@ open Relr.Elf Relr.Dynamic
 open Relr.Dynamic.Runtime (Record word)
 open TlsCrt (Target)
 
-variable {x : TlsUse.Image} {root o : Object} {p n i : Nat}
+variable {x : Program} {root o : Object} {p n i : Nat}
 
 theorem hooks (g : Graph x root) (member : o ∈ g.libs) (tls : o.dir.soname ∈ names x) :
     ∃ rs, Runtime.records o = .ok rs ∧ TlsCrt.Valid o rs (callbackBound x root g.libs o) := by
@@ -116,7 +116,7 @@ def Installed (os : List Object) (o : Object) (p i : Nat) (cs : List Runtime.Cel
     ∀ all, cs ⊆ all → Runtime.valid all → ∀ mem calls,
       Relr.Store.read (Runtime.loaded mem all calls) (o.src.bias+(p+8*i)) 8 = word (d.src.bias+a)
 
-private theorem installed (g : Graph x root) (member : o ∈ g.libs) (tls : o.dir.soname ∈ names x)
+theorem installed (g : Graph x root) (member : o ∈ g.libs) (tls : o.dir.soname ∈ names x)
     (tags : TlsCrt.Published o p n) (index : i < n/8)
     {os : List Object} {batches : List (List Runtime.Cell)} (used : o ∈ os)
     (compiled : os.mapM (batch x root g.libs) = .ok batches) (safe : Runtime.valid batches.flatten) :
@@ -131,26 +131,28 @@ theorem startup (s : Scope x root) (member : o ∈ s.libs) (tls : o.dir.soname �
     Installed (root::s.libs) o p i s.batches.flatten :=
   installed s.toGraph member tls tags index (List.mem_cons_of_mem root member) s.lowered s.safe
 
-theorem compared (s : RuntimeCompare.Application.Group x root)
-    (member : o ∈ s.libs) (tls : o.dir.soname ∈ names x)
-    (tags : TlsCrt.Published o p n) (index : i < n/8) :
-    Installed (root::s.libs) o p i s.batches.flatten :=
-  installed s.toGraph member tls tags index member s.lowered s.safe
+/-- The same for a comparison, which lowers the libraries alone. -/
+theorem compared (g : Graph x root) (member : o ∈ g.libs) (tls : o.dir.soname ∈ names x)
+    (tags : TlsCrt.Published o p n) (index : i < n/8) {batches : List (List Runtime.Cell)}
+    (lowered : g.libs.mapM (batch x root g.libs) = .ok batches) (safe : Runtime.valid batches.flatten) :
+    Installed (root::g.libs) o p i batches.flatten :=
+  installed g member tls tags index member lowered safe
 
 /-- Any explicit or packed relative relocation in a compared library
 uses its own assigned bias. This also covers a particular private
 array entry selected by a comparison, even when the order of the
 physical records differs from the order of the calls. -/
-theorem relativeCell (s : RuntimeCompare.Application.Group x root) (member : o ∈ s.libs)
+theorem relativeCell (g : Graph x root) {os : List Object} {batches : List (List Runtime.Cell)} (member : o ∈ os)
+    (compiled : os.mapM (batch x root g.libs) = .ok batches)
     {rs : List Record} (rows : Runtime.records o = .ok rs) {q a : Nat}
     (row : Record.mk q 8 0 a false ∈ rs)
-    (all : List Runtime.Cell) (sub : s.batches.flatten ⊆ all) (safe : Runtime.valid all)
+    (all : List Runtime.Cell) (sub : batches.flatten ⊆ all) (safe : Runtime.valid all)
     (mem calls) :
     Relr.Store.read (Runtime.loaded mem all calls) (o.src.bias+q) 8 = word (o.src.bias+a) := by
-  obtain ⟨cs,used,compiled⟩ := LinkObjects.read_all s.lowered o member
+  obtain ⟨cs,used,compiled⟩ := LinkObjects.read_all compiled o member
   let v : Runtime.Cell := ⟨o.src.bias+q,.data (word (o.src.bias+a))⟩
   have cell : v ∈ cs := by
-    refine lowered s.toGraph rows row ?_ compiled ?_
+    refine lowered g rows row ?_ compiled ?_
     · simp [appRow,Record.padding,delegated]
     · rw [constant]
       rfl

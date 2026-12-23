@@ -189,6 +189,18 @@ pub fn project(
         return Ok(None);
     };
     let active = groups.active;
+    // The table is laid out from its objects' own entries, and cleared: a
+    // copy kept for another object is none of them.
+    if let Some(row) = groups.previous.iter().find(|row| {
+        group(&row.name).is_some_and(|id| active.contains(id))
+            && row.definitions.iter().any(|(key, _)| state.stand_ins.binary_search_by_key(key, |entry| entry.0).is_ok())
+    }) {
+        return Err(format!(
+            "ordered table {} holds a COMDAT copy that stands for another object's",
+            String::from_utf8_lossy(namespace(&row.name))
+        )
+        .into());
+    }
     let mut rows: [Vec<PendingRow>; 2] = std::array::from_fn(|_| Vec::new());
     let mut shapes = Vec::new();
     let mut reshaped = FxHashSet::default();

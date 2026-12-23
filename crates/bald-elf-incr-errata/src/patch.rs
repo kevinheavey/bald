@@ -118,6 +118,8 @@ pub fn prepare(
             return None;
         }
         let image = crate::view::output(cache)?;
+        // The full writer's code fill in slotted `.text` sections.
+        let fill = if plan.output.lld { 0 } else { bald_aarch64_encoding::NOP };
         let mut works = Vec::new();
         for file in &plan.output.files {
             if file.secs.is_empty() {
@@ -187,7 +189,7 @@ pub fn prepare(
                             let end = usize::try_from(base.checked_add(room)?).ok()?;
                             let tail = image.get(start..end)?;
                             if !tail.len().is_multiple_of(4)
-                                || tail.as_chunks::<4>().0.iter().any(|word| u32::from_le_bytes(*word) != 0)
+                                || tail.as_chunks::<4>().0.iter().any(|word| u32::from_le_bytes(*word) != fill)
                             {
                                 return None;
                             }
@@ -358,7 +360,7 @@ pub fn prepare(
             }
             let mut cursor = section.offset.checked_add(work.len)?.checked_add(3)? & !3;
             if section.pool {
-                // AArch64 code fill is zero, as in the full writer. Each current
+                // Refill the room as the full writer does. Each current
                 // candidate replaces its own reserved pair below.
                 if work.len % 4 != 0 {
                     return None;
@@ -368,7 +370,7 @@ pub fn prepare(
                     return None;
                 }
                 for at in (cursor..end).step_by(4) {
-                    repairs.push(write(at, 0));
+                    repairs.push(write(at, fill));
                 }
             }
             if section.pool

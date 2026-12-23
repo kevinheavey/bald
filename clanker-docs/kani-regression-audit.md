@@ -111,7 +111,7 @@ and an expected assertion failure. All bounds below are part of the result.
 | a61b38dd22 | Partial | X92–X93 catch the reader rejecting valid GNU v4 records and the rewriter treating the two layout bytes as alignment factors |
 | 451cbb9252 | Gap | X95–X96 catch placing the PIC stack after data and omitting heap alignment when only a reference requests it |
 | 5a250810ee | Gap | X97 detects a merged intermediate boundary taking the reserved slot for LLD's final CANTUNWIND row |
-| 5525da65ed | Partial | X98 catches empty SFrame sections reaching the planner. X99 checks that only the sections consumed by a successful plan are dropped |
+| 5525da65ed | Partial | X98 catches empty SFrame sections reaching the planner. X99, now the [SframeRetired](../verification/aeneas/SframeRetired.lean) proof, checks that only the sections consumed by a successful plan are dropped |
 | 146c135559 | Partial | X101 detects the old unaligned Mach-O string table after both indirect symbols and a caller-supplied reservation |
 | 91d7ea35ce | Gap | [PePadding](../verification/aeneas/PePadding.lean) and [PeFunctionPadding](../verification/aeneas/PeFunctionPadding.lean) catch the explicit maximum PE function padding count collapsing to the default at parse time or when the driver selects the amount |
 | e32095b596 | Partial | A native test catches a temporary guard changing attributes on a source name that may have been reused after rename |
@@ -130,7 +130,7 @@ and an expected assertion failure. All bounds below are part of the result.
 | deb69eaf69 | Gap | X119 detects a Wasm definition moving twice when new and old positions coincide |
 | 009ce8d0cf | Gap | X120 detects a mismatched memory width accepted during a lazy Wasm member scan |
 | 8d9e175e04 | Gap | X121 catches Gold sending a separate `-R` file operand to the runtime search path |
-| b4938e5a51 | Gap | X122 catches a GNU section ASSERT that adds the section base to the location counter twice |
+| b4938e5a51 | Gap | X122, now the [SectionAssert](../verification/aeneas/SectionAssert.lean) proof, catches a GNU section ASSERT that adds the section base to the location counter twice |
 | 415742323c | Gap | X123 catches growth of a Mach-O unwind table beyond its advertised size |
 | 3e0677519c | Gap | X124 detects a missing Natvis dependency note when hashing the file failed |
 | af3803d1dc | Gap | X125 detects a DSO reference keeping a hidden GNU IR definition externally visible |
@@ -238,8 +238,9 @@ temporary crates without changing the checkout.
 
 ## Corrections to the original sample
 
-[X209 and X210](kani-compositions.md#revisiting-the-final-five-entries)
-verify the current page-size and map-output policies. Accepting invalid
+[X209](kani-compositions.md#revisiting-the-final-five-entries) and
+[MapDispatch](../verification/aeneas/MapDispatch.lean) verify the current
+page-size and map-output policies. Accepting invalid
 page sizes would introduce a new bug. Treating GNU map-file failures as
 nonfatal would reinstate behavior superseded by the reference linker.
 Neither is the selected historical fault.

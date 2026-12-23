@@ -92,9 +92,11 @@ pub fn incremental(par: &bald_par::Par, args: &LinkArgs<'_, '_>, arch: Arch, fil
         || !elf.layout.eh_frame_hdr
         || !files.iter().any(unwinds)
     {
+        // The data of 32-bit and big-endian objects is their ELF64 image, whose
+        // code is as it was: little-endian on AArch64 and RISC-V in any object.
         let runs_on = || {
-            matches!(arch, Arch::Aarch64 | Arch::X86_64 | Arch::Riscv64)
-                && par.iter(files).any(|file| !file.big_endian && bald_elf64_view::runs_on::any(file.data))
+            (arch.is_aarch64() || arch.is_x86_64() || arch.is_riscv())
+                && par.iter(files).any(|file| bald_elf64_view::runs_on::any(file.data))
         };
         if reach::short_of_slots(par, arch, files) || runs_on() { Incremental::Replace } else { Incremental::Slots }
     } else {

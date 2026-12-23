@@ -39,8 +39,24 @@ instance (j b o) : Decidable (Published j b o) := by
 reader the system ABI is outside the application lookup scope. -/
 def system (main : Option Nat) (name : Name) := main.isSome && name == Libc.soname
 
-def external (j : Job) (main : Option Nat) (r : Record) :=
-  r.index != 0 && j.imports[r.index-1]?.any (fun i => system main i.provider)
+/-- What the search and the relocations of a group depend on: the first object's name, its
+libraries, its import at each symbol number, and which imports only a host can supply. -/
+structure Object where
+  soname : Name
+  libraries : List Source
+  import_ : Nat → Option Import
+  required : Import → Bool
+
+/-- Neither a provider nor permission to stay undefined. -/
+def deferred (j : Job) (i : Import) := i.provider.isEmpty && !j.weakImports.contains i
+
+def _root_.LinkReference.Dynamic.Job.object (j : Job) : Object :=
+  ⟨j.soname,j.libraries,fun k => j.imports[k-1]?,deferred j⟩
+
+instance : Coe Job Object := ⟨Job.object⟩
+
+def external (j : Object) (main : Option Nat) (r : Record) :=
+  r.index != 0 && (j.import_ r.index).any (fun i => system main i.provider)
 
 def Startup (j : Job) (b : ByteArray) (o : Image) (main : Option Nat) :=
   ∀ pc ∈ main.toList,
@@ -78,13 +94,11 @@ def Context.localFiles (ctx : Context) (files : List Image) :=
   | [] => files
   | hs => files.filter fun o => !hs.any (·.dir.soname == o.dir.soname)
 
-def deferred (j : Job) (i : Import) := i.provider.isEmpty && !j.weakImports.contains i
-
-def application (j : Job) (main : Option Nat) (o : Image) (r : Record) (ctx : Context := {}) :=
+def application (j : Object) (main : Option Nat) (o : Image) (r : Record) (ctx : Context := {}) :=
   !r.padding && (o.dir.soname != j.soname || (!external j main r &&
-    !(ctx.defer && r.index != 0 && j.imports[r.index-1]?.any (deferred j))))
+    !(ctx.defer && r.index != 0 && (j.import_ r.index).any j.required)))
 
-def batch (j : Job) (main : Option Nat) (os : List Image)
+def batch (j : Object) (main : Option Nat) (os : List Image)
     (answer : Ifunc.Returns) (ctx : Context) (o : Image) : Except String (List Runtime.Cell) := do
   immutableLookup o.src o.dir o.raw.length
   let rows ← Runtime.records o
@@ -93,7 +107,7 @@ def batch (j : Job) (main : Option Nat) (os : List Image)
   need (cs.all ready) "unresolved application call"
   return cs
 
-structure Group (j : Job) (main : Option Nat) (root : Image) (answer : Ifunc.Returns) (ctx : Context := {}) where
+structure Group (j : Object) (main : Option Nat) (root : Image) (answer : Ifunc.Returns) (ctx : Context := {}) where
   files : List Image
   read : j.libraries.mapM Mixed.image = .ok files
   order : List Name
@@ -118,7 +132,7 @@ def witness {α : Type} (x : Except String α) : Except String {y : α // x = .o
 def require (p : Prop) [Decidable p] (e : String) : Except String (PLift p) :=
   if h : p then .ok ⟨h⟩ else .error e
 
-def groupFrom (j : Job) (main : Option Nat) (root : Image) (answer : Ifunc.Returns)
+def groupFrom (j : Object) (main : Option Nat) (root : Image) (answer : Ifunc.Returns)
     (files : List Image) (hf : j.libraries.mapM Mixed.image = .ok files) (ctx : Context) :
     Except String (Group j main root answer ctx) := do
   let ⟨order,hd⟩ ← witness (discover (rootNode main root) (files.map Runtime.node))
@@ -135,7 +149,7 @@ def groupFrom (j : Job) (main : Option Nat) (root : Image) (answer : Ifunc.Retur
   let ⟨protectedSites⟩ ← require (Runtime.protects os batches.flatten) "overlapping reserved storage or protected lazy slot"
   return ⟨files,hf,order,hd,libs,rfl,ho,hc,hr,hs,batches,hb,valid,protectedSites⟩
 
-def group (j : Job) (main : Option Nat) (root : Image) (answer : Ifunc.Returns) :
+def group (j : Object) (main : Option Nat) (root : Image) (answer : Ifunc.Returns) :
     Except String (Group j main root answer) := do
   let ⟨files,hf⟩ ← witness (j.libraries.mapM Mixed.image)
   groupFrom j main root answer files hf {}

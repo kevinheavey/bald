@@ -253,10 +253,11 @@ GNU ld and LLVM LLD. A success must produce the requested ELF kind and retain
 the input that references the missing symbol. An error must name the missing
 symbol and leave no output. These are 472 scenarios and 1,888 linker runs.
 
-The handoff proof calls the production ELF argument builder with an arbitrary unresolved-symbol policy, all four resolved output kinds and either driver. GNU can have left a previous shared mode. The proof checks object references and shared libraries' own undefined references independently using the predicates that the backend reads. A partial link defers both. An ordinary dynamic executable with object-only reporting after shared mode and a shared output with library-only reporting both reach their coverage probes. The mode survey compares actual links for both kinds of missing definition, before and after mode switches. Kani passed 35,097 checks at unwind 10 and reached all three coverage probes. Dropping the library-report bit from the argument builder in a disposable build failed the assertion on the backend shared-library predicate.
+A plain test takes every unresolved-symbol policy through the production ELF argument builder, with all four output kinds and either driver, including a GNU link that has left shared mode. It checks object references and shared libraries' own undefined references independently using the predicates that the backend reads. A partial link defers both. [UnresolvedPolicy](../verification/aeneas/UnresolvedPolicy.lean) proves the rules for any options in Lean. The mode survey compares actual links for both kinds of missing definition, before and after mode switches.
 
 ```sh
-RUSTFLAGS=--force-warn=semicolon-in-expressions-from-non-local-macros cargo kani --tests -p bald-args-build-elf --harness output_mode_and_explicit_undefined_rules_reach_the_elf_backend
+cargo test --locked -p bald-args-build-elf
+scripts/check-crates-aeneas.py --format args ~/aeneas args-unresolved
 ```
 
 ### GNU output-mode history
@@ -304,11 +305,7 @@ For example, suppose `both.so` exports `a` and `b`, and `entry.o` needs
 neither. Under `--as-needed` GNU drops the library. With
 `--require-defined=a --require-defined=b`, GNU reports first `b`, then `a`.
 Kani selected these two different missing names at commit `ecbca49080`.
-Bald's dependency checker reported only `a`. Replay the failing assertion with
-
-```sh
-cargo kani --lib -p bald-dso-selection-policy --harness gnu_required_symbol_occurrences -Z concrete-playback --concrete-playback print
-```
+Bald's dependency checker reported only `a`.
 
 Native testing found a separate publication error. Adding `--noinhibit-exec`
 made GNU report the missing names and write the output. Bald still returned a
@@ -317,11 +314,11 @@ independent of ordinary reference severity and warning promotion. GNU `-w`
 silences them and permits output. An object relocation against a required
 name still has its own ordinary unresolved-symbol policy.
 
-The Kani harness checks zero to three occurrences over two names, including
-duplicates, regular definitions, absent or weakly undefined names, and two
-candidate DSOs with independent export and retention choices. It checks the
-exact sequence of diagnostics and the decision to continue with or without
-forced output. It starts with the requirement list and symbol/provider facts.
+[RequiredNames](../verification/aeneas/RequiredNames.lean) has since replaced
+that proof. For any list of names, including duplicates, it gives the exact
+sequence of diagnostics and the decision to continue with or without forced
+output. It also says which definitions satisfy a requirement. It starts with
+the requirement list and symbol/provider facts.
 Real links check parsing, archive extraction, DSO retention, actual diagnostics
 and publication. A different fatal error may stop the link before final DSO
 selection. The proof makes no claim about the remaining diagnostics on that
@@ -420,8 +417,8 @@ failures have separate behavior outside this family.
 Run `python3 scripts/verify-elf-input-scopes.py` on x86-64 Linux with the same
 tools, GNU `ar`, and the x86-64 glibc interpreter at
 `/lib64/ld-linux-x86-64.so.2`. Pass `--linker PATH` to check an existing Bald
-executable. The default command runs three Kani harnesses against the real
-`InputScope`, `InputState` and their Rust vector of saved frames.
+executable. A Lean [proof](../verification/aeneas/CliInputsRefines.lean) covers
+`InputState` and its vector of saved frames.
 
 | Setting at an operand | Observable effect |
 | --- | --- |
@@ -435,17 +432,12 @@ recent saved settings. Operands that have already been recorded keep their
 original settings. Input format, lazy-object mode and group membership survive
 a pop with their current values.
 
-The base harness checks the default operand, empty-stack underflow, and reuse
-of an empty stack with arbitrary reserved capacity within the bound. The
-nested harness chooses all four flags independently in each of three scopes,
-records three operands, then pops twice. The stack-step harness starts with
-symbolic capacity and depth up to 1,048,576 frames. It selects an arbitrary
-older frame and checks that a push or pop preserves it. It checks the
-restored flags, stack length and the new top on a push, including a push that
-grows the allocation. Both deep pop and reallocation paths have reachability
-checks at 1,024 frames. The runner rejects an incomplete solver result. This
-bound applies to frame count. Allocation success and Kani's allocator model
-are assumptions.
+The proof covers a stack of any depth. A push saves the four flags, a later
+pop restores them over any current state and leaves the older frames alone,
+and a pop from an empty stack changes nothing. A
+[plain test](../crates/bald-args-state/tests/input_scope.rs) checks from every
+starting state that each option word changes only its own flag. Allocation
+success is an assumption.
 
 The link checker places five distinct sets of libraries before, inside and
 after two nested scopes. It exhausts all 512 assignments of the three common
@@ -482,15 +474,15 @@ their values. The original proof used the following eight pairs and defaults fro
 | `keep-text-section-prefix` | `nokeep-text-section-prefix` | Off |
 | `pack-relative-relocs` | `nopack-relative-relocs` | Off |
 
-The current base harness checks the stored defaults for eleven pairs. The additional pairs select dynamic undefined weak symbols, REL versus RELA relocations, and garbage collection of sections referenced by start/stop symbols. The weak-symbol and relocation requests start unspecified. Bald initially retains sections referenced by start/stop symbols in both personalities. Pinned LLD defaults to garbage collecting them. The transition proof checks explicit requests independently of that default difference.
+A [plain test](../crates/bald-args-z-switches/tests/pairs.rs) checks the stored defaults for eleven pairs. The additional pairs select dynamic undefined weak symbols, REL versus RELA relocations, and garbage collection of sections referenced by start/stop symbols. The weak-symbol and relocation requests start unspecified. Bald initially retains sections referenced by start/stop symbols in both personalities. Pinned LLD defaults to garbage collecting them. The [Lean proof](../verification/aeneas/OptionSwitch.lean) covers explicit requests independently of that default difference.
 
-The step starts from any combination of the eleven policies, including every unset/positive/negative state for text relocations, weak symbols and relocation encoding. Each of the 22 spellings must change exactly its own observed setting and preserve whether each unrelated request was explicit. Either RELRO spelling must also record an explicit RELRO request. Successive steps cover any finite history of the 22 keywords. The [paired-option inventory](cli-backend-contracts.md#elf-loader-flags-and-paired--z-requests) identifies which upstream switches the common keyword handler owns. The executable check below follows the COPY pair into an actual relocation.
+It holds for any earlier options and any number of keywords. Each keyword changes exactly its own setting, and the last one of a pair counts. Either RELRO spelling also records an explicit RELRO request. The [paired-option inventory](cli-backend-contracts.md#elf-loader-flags-and-paired--z-requests) identifies which upstream switches the common keyword handler owns. The executable check below follows the COPY pair into an actual relocation.
 
 **Counterexample before the fix.** Kani chose pair 1 (zero-based), positive
 spelling, with the prior COPY setting disabled. It failed the state assertion.
 A second counterexample failed the recognition assertion for the same keyword.
 The failing proof is committed at `48c77af783` with the original production
-code. This command prints the solver's inputs at that revision.
+code. This command prints the solver's inputs at that revision. The harness has since been replaced by the Lean proof.
 
 ```sh
 cargo kani --tests -p bald-args-values --harness lld_z_pair_transition -Z concrete-playback --concrete-playback print
@@ -653,10 +645,11 @@ to run those comparisons alone.
 
 A build-ID option replaces the entire previous selection, including its
 diagnostic. This matters for Bald's `--no-build-id` extension. Previously,
-`bald-elf --build-id=bad --no-build-id input.o` still failed. The Kani
-harnesses apply each option class from each previous selection class, check
-the selected hash size, explicit hex bytes, warning or error, and exercise
-both outcomes of the UUID entropy request. Only that OS call is stubbed.
+`bald-elf --build-id=bad --no-build-id input.o` still failed. A Lean
+[proof](../verification/aeneas/BuildIdStyle.lean) gives the selection for
+every style, whatever was selected before: the hash, explicit hex bytes of
+any length, the warning or the error, and both outcomes of the UUID entropy
+request. Only that OS call is outside it.
 
 The thread proof compares six operand spellings across the three CLI grammars
 and arbitrary worker limits. It checks the effective worker count, the

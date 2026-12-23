@@ -31,6 +31,15 @@ assume the site's role as a call or pointer and the supplied placement.
   demand with a provider among the original objects is satisfied before
   group elimination. The trace relation checks the positions of both
   the demand and its provider independently of the executable scans.
+* [Run.same](../verification/LinkResolveOrder.lean) says when the order of
+  the pulls does not matter. If each name that a loaded object still wants
+  has one provider in the archives (`Alone`), any order loads the members
+  that the reference loads. `order_matters` has two providers of one name,
+  and there another order loads fewer members. `Run.ordered` adds that if
+  the members then come in the order of the archives, GNU ld also loads
+  them in that order. Bald's extraction code also uses any order until it
+  notices such a name or finds its members out of order. That it does is
+  not proved yet.
 * [losers_exact](../verification/LinkResolveCorrect.lean) says a section is
   masked exactly when it belongs to a group preceded by another group of
   the same signature. Every member of a losing group is removed before

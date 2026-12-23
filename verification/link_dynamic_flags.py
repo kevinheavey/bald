@@ -11,7 +11,7 @@ from dyn_namespace import compare, inspect, simulate
 from link_dynamic import sections
 from link_dynamic_admission import dlopen, link, status
 from link_dynamic_archives import PIE, inputs
-from link_reference_tools import assemble, require, run
+from link_reference_tools import assemble, compare_file, require, run
 
 
 FLAGS, FLAGS1 = 30, 0x6FFFFFFB
@@ -46,11 +46,11 @@ def variants(ref, bald):
             require(bits(path) == expected, (tool, args, bits(path), expected))
             if i == 0:
                 run(*tool, "--check", path, *args)
+            compare_file(ref, path, "--flavor", flavor, *args)
             if pie:
                 require(status(path.name) == 42, tool)
             else:
                 require("cannot be dlopen" in dlopen(path.name), tool)
-                run(ref, "--flavor", flavor, "--compare-publication", path, *args)
 
 
 def policies(ref, tool):
@@ -122,7 +122,7 @@ def changes(ref):
         data[dynamic(data)[tag]] ^= bit
         Path("changed").write_bytes(data)
         run(ref, "--check", "changed", *args, *flags, failure="uncaught exception")
-        run(ref, "--compare-publication", "changed", *args, *flags, failure="uncaught exception")
+        compare_file(ref, "changed", *args, *flags, failure="different loader flags")
     simulate(["changed"], [], failure="unsupported dynamic tags")
 
 

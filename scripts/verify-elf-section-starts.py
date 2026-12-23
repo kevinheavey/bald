@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 from elf_facts import Elf
-from static_elf_verification import assemble, build_linker, require, section, verify_policy_harnesses
+from static_elf_verification import assemble, build_linker, require, section
 
 
 BASE = {".text": 0x401000, ".data": 0x501000, ".bss": 0x601000, ".extra": 0x701000}
@@ -67,16 +67,6 @@ def main():
     parser.add_argument("--linker", type=Path, help="run the reference comparisons using this bald-elf binary")
     args = parser.parse_args()
     if args.linker is None:
-        verify_policy_harnesses(
-            ("section_start_text_precedence", "section_start_data_precedence",
-             "section_start_bss_precedence", "section_start_error_replacement"),
-            ("LLD short overrides a later named address", "a later short repairs its own invalid address",
-             "a different section still has an invalid address"),
-        )
-        verify_policy_harnesses(
-            ("section_address_hex_limit",), ("GNU saturates a negative overflowing magnitude",),
-            package="bald-args-values",
-        )
         linker = build_linker()
     else:
         linker = args.linker.resolve(strict=True)

@@ -164,6 +164,7 @@ fn run_referrers<const THRESHOLD: usize>(
                 chosen: &mut chosen,
                 own_pool: &std::cell::Cell::new(true),
                 read_definitions: &[],
+                definitions: None,
             },
             |member, cause| {
                 let cause = cause.map(|(name, referrer)| {

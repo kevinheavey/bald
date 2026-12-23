@@ -120,6 +120,18 @@ def compare_file(reference, path, *args, failure=None):
     return run(Path(reference).with_name("LinkReferenceCompare"), path, *args, failure=failure)
 
 
+def check_link(reference, path, *args, failure=None):
+    """Check a file with the audit that belongs to the command which links here."""
+    if Path(reference).name == "LinkReferenceLinker":
+        return compare_file(reference, path, *args, failure=failure)
+    return run(reference, "--check", path, *args, failure=failure)
+
+
+def compare_runs(reference, *args, flavor=(), failure=None):
+    """Compare what two programs do until they exit. Only the older dynamic command can."""
+    return run(Path(reference).with_name("LinkReferenceDynamicMain"), *flavor, "--compare-exit", *args, failure=failure)
+
+
 def assemble(name, source):
     path = name + ".o"
     run("as", "--64", "-o", path, source=source + '\n.section .note.GNU-stack,"",@progbits\n')

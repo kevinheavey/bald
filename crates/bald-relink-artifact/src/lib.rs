@@ -21,49 +21,79 @@ pub fn record_path(cache: &Path) -> PathBuf {
 /// Full links take this before recording consumes the notes; fast links read
 /// the committed note hashes. Unknown hashes decline reuse conservatively.
 pub fn input_manifest(par: &bald_par::Par, cache: CacheRead<'_>) -> Option<u64> {
-    let mut inputs = std::collections::BTreeMap::new();
     let notes = cache.recorded_inputs();
-    if notes.is_empty() {
-        if bald_input_cache_state::cache_stale(cache) {
+    if !notes.is_empty() {
+        let hashes = content_hashes(par, cache, &notes);
+        return Some(manifest(notes.into_iter().zip(hashes).map(|(note, hash)| (note.path, (note.size, hash)))));
+    }
+    if bald_input_cache_state::cache_stale(cache) {
+        return None;
+    }
+    let loaded = cache.loaded()?;
+    let mut notes = loaded.decode_notes()?;
+    let mut inputs = Vec::new();
+    for _ in 0..notes.counts.notes {
+        let note = notes.cursor.next_note()?;
+        if note.content_hash == 0 {
             return None;
         }
-        let loaded = cache.loaded()?;
-        let mut notes = loaded.decode_notes()?;
-        for _ in 0..notes.counts.notes {
-            let note = notes.cursor.next_note()?;
-            if note.content_hash == 0 {
-                return None;
-            }
-            inputs.insert(note.path.to_owned(), (note.size, note.content_hash));
-        }
-    } else {
-        // A full load in this process records its inputs without content
-        // hashes. An input the committed notes name with the same identity
-        // keeps the hash they recorded, as a patch's unchanged inputs do:
-        // hashing every input again cost a PE relink that selects archive
-        // members again 0.3 s on Clang's 3.4 GB of archives.
-        let known = (cache.loaded())
-            .and_then(|loaded| bald_input_cache_notes::retained::RetainedNotes::decode(loaded.notes, loaded.notes_off));
-        inputs = (par.into_iter(notes))
-            .map(|note| {
-                let hash = note.content_hash.unwrap_or_else(|| {
-                    (known.as_ref().filter(|_| !note.racy))
-                        .and_then(|known| known.content_hash(&note.path, note.size, note.time))
-                        .filter(|&hash| hash != 0)
-                        .unwrap_or_else(|| bald_input_fingerprint::probe_hash(note.data))
-                });
-                (note.path, (note.size, hash))
-            })
-            .collect();
+        inputs.push((note.path.to_owned(), (note.size, note.content_hash)));
     }
+    Some(manifest(inputs.into_iter()))
+}
+
+/// [`input_manifest`] of a full link, before its cache is written. A cache
+/// written on the build's time leaves out the hashes of large inputs, and a
+/// later link could then not take this manifest again: having hashed them,
+/// give it those of inputs that are still the files that were read.
+pub fn record_manifest(par: &bald_par::Par, context: &bald_input_load::InputContext<'_>) -> Option<u64> {
+    let cache = context.cache_read();
+    let notes = cache.recorded_inputs();
+    if notes.is_empty() || bald_input_cache_io::output_digest::forked() {
+        return input_manifest(par, cache);
+    }
+    let hashes = content_hashes(par, cache, &notes);
+    let current: Vec<Option<u64>> = (par.iter(&notes).zip(par.iter(&hashes)))
+        .map(|(note, &hash)| {
+            let time = || bald_input_cache_io::time_now(context.resolve(Path::new(&note.path)), note.size);
+            (hash != 0 && !note.racy && (note.stable || time() == Some(note.time))).then_some(hash)
+        })
+        .collect();
+    bald_input_cache_state::note_content_hashes(context.cache_recorder(), &current);
+    Some(manifest(notes.into_iter().zip(hashes).map(|(note, hash)| (note.path, (note.size, hash)))))
+}
+
+/// The content hash of each input this link noted.
+fn content_hashes(par: &bald_par::Par, cache: CacheRead<'_>, notes: &[bald_input_note::Note<'_>]) -> Vec<u64> {
+    // A full load in this process records its inputs without content
+    // hashes. An input the committed notes name with the same identity
+    // keeps the hash they recorded, as a patch's unchanged inputs do:
+    // hashing every input again cost a PE relink that selects archive
+    // members again 0.3 s on Clang's 3.4 GB of archives.
+    let known = (cache.loaded())
+        .and_then(|loaded| bald_input_cache_notes::retained::RetainedNotes::decode(loaded.notes, loaded.notes_off));
+    (par.iter(notes))
+        .map(|note| {
+            note.content_hash.unwrap_or_else(|| {
+                (known.as_ref().filter(|_| !note.racy))
+                    .and_then(|known| known.content_hash(&note.path, note.size, note.time))
+                    .filter(|&hash| hash != 0)
+                    .unwrap_or_else(|| bald_input_fingerprint::probe_hash(note.data))
+            })
+        })
+        .collect()
+}
+
+/// One hash of the inputs' names, sizes and content hashes.
+fn manifest(inputs: impl Iterator<Item = (String, (u64, u64))>) -> u64 {
     let mut bytes = Vec::new();
-    for (name, (size, hash)) in inputs {
+    for (name, (size, hash)) in inputs.collect::<std::collections::BTreeMap<_, _>>() {
         bytes.extend_from_slice(&(name.len() as u64).to_le_bytes());
         bytes.extend_from_slice(name.as_bytes());
         bytes.extend_from_slice(&size.to_le_bytes());
         bytes.extend_from_slice(&hash.to_le_bytes());
     }
-    Some(bald_input_fingerprint::probe_hash(&bytes))
+    bald_input_fingerprint::probe_hash(&bytes)
 }
 
 /// Before any full link, retire the old layout's artifact. A failed retire

@@ -114,11 +114,18 @@ def step (target : Nat → Target) : List Reloc → List Change → Array Reloc 
 def patch (data : ByteArray) (x : Change) : ByteArray :=
   x.code.zipIdx.foldl (fun d (v,i) => d.set! (x.start+i) (UInt8.ofNat v)) data
 
+/-- No two replacements share a byte, and all lie in the section. -/
+def separate (size : Nat) (cs : List Change) : Bool :=
+  let order := cs.mergeSort fun x y => x.start ≤ y.start
+  order.all (fun x => x.start+x.code.length ≤ size) &&
+    (order.zip (order.drop 1)).all fun (x,y) => x.start+x.code.length ≤ y.start
+
 /-- Only code has instructions to rewrite. Offsets in data keep their
 distance from the start of the template. -/
 def run (target : Nat → Target) : Result Contribution :=
   if !(c.code && c.relocs.any fun r => codes.contains r.code) then .ok c else do
     let (cs,relocs) ← step c target c.relocs.toList [] #[]
+    require (separate c.data.size cs) s!"overlapping TLS instructions in {c.name}"
     return {c with data := cs.foldl patch c.data, relocs}
 where
   codes : List Nat := [17,19,20,21,22,34,35,41,42,44,45,48,50,51]

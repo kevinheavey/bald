@@ -960,6 +960,8 @@ pub struct Layout<'link> {
     pub image: ImageLayout,
     pub symbols: SymbolLayout<'link>,
     pub metadata: MetadataLayout,
+    /// What this layout warns about, to report if it is the one kept.
+    pub warnings: Vec<bald_args_diagnostics::RetainedDiagnostic>,
 }
 
 /// Length of the build-id descriptor in bytes (160-bit, like GNU ld's sha1).
