@@ -983,6 +983,7 @@ run_cmd do
     ``Dynamic.Dso.physicalWinner,
     ``Dynamic.Dso.single,
     ``Dynamic.Dso.forcedSection,
+    ``Dynamic.Dso.answer,
     ``Dynamic.Dso.late,
     ``Dynamic.Dso.dynamicRequirement,
     ``Dynamic.Rust.compose,
