@@ -52,8 +52,13 @@ fn only_used_functions_are_kept_and_each_has_room() {
                 17..28 => 64,
                 long => panic!("a body of {long} bytes"),
             };
-            let nops = vec![1; size - plain.len()];
-            assert_eq!(*padded, [code, &nops, &[*end]].concat(), "{gc} {app}");
+            let mut room = vec![1; size - plain.len()];
+            // The function's end in its debug information is inside this
+            // `i32.const 0`: `wasm-bindgen --keep-debug` fails on a `nop` there.
+            if let Some(first) = room.first_chunk_mut() {
+                *first = [0x41, 0x80, 0x00, 0x1a];
+            }
+            assert_eq!(*padded, [code, &room, &[*end]].concat(), "{gc} {app}");
         }
     }
 }

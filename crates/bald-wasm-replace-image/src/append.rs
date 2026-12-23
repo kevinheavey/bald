@@ -6,13 +6,12 @@ use bald_binary_write::write_uleb128 as leb;
 use bald_wasm_replace_check::indices::{FunctionIndex, TableSlot};
 use bald_wasm_room::uleb;
 
-/// A slot's body: `bytes` with `nop`s before its closing `end` to `span`.
+/// A slot's body: `bytes` filled to `span` (`fill_slot`).
 pub fn padded(bytes: &[u8], span: usize) -> Option<Vec<u8>> {
-    let (head, end) = bytes.split_at(bytes.len().checked_sub(1)?);
-    (end == [0x0b] && bytes.len() <= span).then(|| {
-        let mut body = vec![0x01; span];
-        body[..head.len()].copy_from_slice(head);
-        body[span - 1] = 0x0b;
+    (bytes.last() == Some(&0x0b) && bytes.len() <= span).then(|| {
+        let mut body = vec![0; span];
+        body[..bytes.len()].copy_from_slice(bytes);
+        bald_wasm_incr_fingerprint::fill_slot(&mut body, bytes.len());
         body
     })
 }
