@@ -1261,6 +1261,9 @@ copy, as on x86-64, and a PIE's pointer to its own IFUNC gets `R_X86_64_IRELATIV
 PIE's code that takes such a function's address gets the PLT entry too, so that all its
 pointers are equal. GNU ld 2.42 gives them different addresses.
 
+GNU mode treats an own IFUNC that code or data names directly as on x86-64: at a fixed
+address its GOT slot holds its PLT entry.
+
 The Linux x32 vDSO places its data pages below the image. A script symbol
 set to `. - 4096` at address zero stays negative for RIP-relative arithmetic
 and appears as `0xfffff000` in the ELF32 symbol table. An explicit positive

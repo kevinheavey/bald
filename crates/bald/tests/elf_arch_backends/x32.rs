@@ -267,3 +267,40 @@ fn pie_pointers_to_own_ifuncs_are_relocated() {
         assert!(kinds == [37] || kinds == [8], "{linker:?} leaves the pointer to {kinds:?}");
     }
 }
+
+/// A fixed-address program takes its own indirect function's address from a
+/// read-only word and from the GOT. Both name the PLT entry: Bald's GOT slot
+/// held the resolver's answer, so the two pointers compared unequal.
+#[test]
+fn fixed_address_words_and_got_loads_share_one_ifunc_address() {
+    let Some(t) = AsmLinks::ready(&["clang", "llvm-objcopy", "readelf"], true) else { return };
+    let obj = t.obj_for(
+        "main",
+        TARGET,
+        &[],
+        ".text\n.globl _start\n_start: addl pick@GOTPCREL(%rip), %eax\ncall pick@PLT\n\
+         .globl pick\n.type pick, @gnu_indirect_function\npick: ret\n\
+         .section .rodata,\"a\"\n.long pick\n",
+    );
+    for linker in [gnu_ld(), t.bald("ld.bfd"), t.bald("ld.lld")] {
+        t.link_ok(&linker, &["-melf32_x86_64", "-static", &obj]);
+        let code = t.dump(".text");
+        let address = word(&t.dump(".rodata"));
+        let loaded = if code[0] == 0x03 {
+            // The slot's address follows from the field at byte 2 of the load.
+            let slot = (t.symbol_value("_start") as u32).wrapping_add(6).wrapping_add(word(&code[2..]));
+            let got = t.readelf("-SW");
+            let start = got
+                .lines()
+                .find_map(|line| line.split_once("] .got ")?.1.split_whitespace().nth(1))
+                .map(|start| u32::from_str_radix(start, 16).unwrap());
+            start
+                .and_then(|start| slot.checked_sub(start))
+                .and_then(|offset| t.dump(".got").get(offset as usize..).filter(|rest| rest.len() >= 4).map(word))
+        } else {
+            // Relaxed to an immediate: `addl $pick, %eax`.
+            Some(word(&code[2..]))
+        };
+        assert_eq!(loaded, Some(address), "{linker:?}: the GOT load and the word name one address");
+    }
+}
