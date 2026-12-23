@@ -104,7 +104,7 @@ theorem image_written {T : Type} (inst : core.convert.AsRef T (Slice Std.U8)) (d
   · simp only [write.copy_streams,core.slice.Slice.iter,core.iter.traits.iterator.Iterator.zip.trait_default,core.iter.traits.iterator.Iterator.zip.default,
       SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter,bind_ok]
     exact rb
-  · refine ⟨sized,cl,⟨by omega,bl⟩,?_,?_,?_,?_,by rw [← dv]; exact ds,?_,room,fun i p h => ?_,small,⟨by rw [← dv',dl]; exact dcount,fun k p lt h => ?_⟩,?_,lengths⟩
+  · refine ⟨sized,cl,⟨by omega,bl⟩,?_,?_,?_,?_,by rw [← dv]; exact ds,?_,room,fun i p h => ?_,small,⟨by rw [← dv',dl]; exact dcount,fun k p lt h => ?_⟩,?_,lengths,by omega⟩
     · rw [MsfFront.head_same (l := a.val) fun q lt => early q (by omega)]; exact front.mark
     · rw [keep 32 (by omega)]; exact front.sizeWord
     · rw [keep 40 (by omega)]; exact front.blocksWord
