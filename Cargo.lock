@@ -15126,6 +15126,7 @@ dependencies = [
  "bald-reloc-scan",
  "bald-resolve-types",
  "bald-riscv-encoding",
+ "bald-riscv-pcrel-pairs",
  "rustc-hash",
 ]
 

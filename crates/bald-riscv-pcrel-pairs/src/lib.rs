@@ -2,7 +2,7 @@
 //! high instructions, so gp relaxation can rebase every low part that reads
 //! a relaxed `auipc`.
 use bald_elf_abi::{Rela, Sym};
-use bald_elf_types::{R_RISCV_PCREL_LO12_I, R_RISCV_PCREL_LO12_S};
+use bald_elf_types::{R_RISCV_GOT_HI20, R_RISCV_PCREL_LO12_I, R_RISCV_PCREL_LO12_S};
 use bald_layout_placement::RebaseKind;
 use bald_ragged_table::dense::DenseRange;
 use bald_reloc_records::Relocations;
@@ -26,6 +26,15 @@ fn pcrel_low_label(rela: &Rela, (symbols, extended): (&[Sym], &[u32]), shndx: us
             index == Some(shndx)
         })
         .map(|label| label.st_value)
+}
+/// Where the high part of a pair is `R_RISCV_GOT_HI20`, in ascending order.
+/// The first high part at an offset decides.
+pub fn got_highs(relas: &Relocations<'_>) -> Vec<u64> {
+    let highs = relas.iter().filter(|rela| is_pcrel_hi20(rela.rtype()));
+    let mut highs: Vec<(u64, bool)> = highs.map(|high| (high.r_offset, high.rtype() == R_RISCV_GOT_HI20)).collect();
+    highs.sort_by_key(|&(offset, _)| offset);
+    highs.dedup_by_key(|&mut (offset, _)| offset);
+    highs.into_iter().filter_map(|(offset, got)| got.then_some(offset)).collect()
 }
 /// Section-local lookup for PC-relative gp relaxation. A low part names a
 /// label at its high instruction, rather than the high part's target symbol.
@@ -261,6 +270,27 @@ mod tests {
                     assert_eq!(actual, expected, "labels={labels:?}, query={query}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn got_highs_are_those_whose_first_high_part_is_one() {
+        let kinds = [R_RISCV_GOT_HI20, R_RISCV_PCREL_HI20, R_RISCV_RELAX, R_RISCV_TLS_GOT_HI20];
+        let mut state = 1u32;
+        let mut next = |bound: u32| {
+            state = state.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            (state >> 16) % bound
+        };
+        for _ in 0..500 {
+            let relas: Vec<_> =
+                (0..next(12)).map(|_| rela(u64::from(next(6)) * 2, kinds[next(4) as usize], 0)).collect();
+            let expected: Vec<u64> = (0..12)
+                .filter(|&offset| {
+                    let first = relas.iter().find(|high| high.r_offset == offset && is_pcrel_hi20(high.rtype()));
+                    first.is_some_and(|high| high.rtype() == R_RISCV_GOT_HI20)
+                })
+                .collect();
+            assert_eq!(got_highs(&Relocations::Full(&relas)), expected, "{relas:?}");
         }
     }
 

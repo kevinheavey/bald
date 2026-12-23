@@ -18,6 +18,7 @@ bald-got-key.workspace = true
 bald-output-apply-routing.workspace = true
 bald-output-apply-util.workspace = true
 bald-riscv-encoding.workspace = true
+bald-riscv-pcrel-pairs.workspace = true
 bald-binary-write.workspace = true
 bald-resolve-types.workspace = true
 anyhow.workspace = true
