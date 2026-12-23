@@ -1035,6 +1035,24 @@ option tables themselves, and its theorems replaced several harnesses of
 - [NativeOptions](../verification/aeneas/NativeOptions.lean): whether an option word that is
   not UTF-8 is a library directory, a bad value or unknown, for a word of any length and any
   driver table.
+- [NativeWords](../verification/aeneas/NativeWords.lean),
+  [NativeReads](../verification/aeneas/NativeReads.lean) and
+  [NativeLine](../verification/aeneas/NativeLine.lean): an argument of any bytes that is not
+  UTF-8 has one word of text, in which the parser finds one native token
+  ([NativePrefix](../verification/aeneas/NativePrefix.lean) and
+  [NativeMarks](../verification/aeneas/NativeMarks.lean) say where). An option that takes the
+  word, or any part of it that ends in the token, gets the bytes that it stands for and
+  counts one token. A NUL is refused. Text comes back as it was, even if it looks like
+  a token. A command line keeps its words in order, with one header where its reader looks,
+  and a response file with such a name opens the bytes after its `@`.
+  The theorems assume that `str::from_utf8` finds the `-o` of a word as text.
+
+One Kani proof stays:
+`bald-native-argv::positional_paths_account_for_exactly_the_native_arguments`. The
+parser tells a native token from literal text with the same spelling by where it lies in the
+command line, so `Parse::prepare` notes addresses. A Lean string has a value and no address,
+and Aeneas rejects that loop, which writes borrowed words back into a vector. The theorems
+take what was noted as an assumption (`NativeReads.Noted`).
 - [NatvisNotes](../verification/aeneas/NatvisNotes.lean): a Natvis file goes without a
   dependency note exactly if its contents went into the relink key.
 

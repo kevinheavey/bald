@@ -29,3 +29,10 @@ SharedFilter	args-native	src/elf_output.rs	report.add(!r.shared && r.filter, FIL
 ProbeMode	args-native	src/information.rs	wasm(self.frontend.is_none())	wasm(self.frontend.is_some())	some true	some false	VersionHandoff	reject_exact
 KeptBanner	args-native	src/information.rs	Some(slot) => *slot = Some(version)	Some(slot) => *slot = None	some (some (some "v"))	some (some none)	VersionHandoff	settle_exact
 X144	native-argv	src/lib.rs	if bytes.iter().find(|&&b| b != b'-').is_some_and(|b| b.is_ascii()) && recognized() {	if recognized() {	some 2	some 1	NativeOptions	classified
+ReferenceRole	native-argv	src/lib.rs	if expand_responses && bytes.starts_with(b"@")	if !expand_responses && bytes.starts_with(b"@")	some [64, 0, 45, 45, 52, 48, 102, 102]	some [45, 45, 98, 97, 52, 48, 102, 102]	NativeLine	token_native
+OptionText	native-argv	src/lib.rs	{ Some(text_length(bytes)) }	{ Some(text_length(bytes) - 1) }	some [45, 111, 120, 61, 101, 61, 102, 102]	some [45, 111, 120, 45, 61, 51, 100, 102, 102]	NativeWords	native_exact
+WholeOutput	native-argv	src/lib.rs	prefix.as_bytes().to_vec()	prefix.as_bytes()[1..].to_vec()	some ([45, 79, 117, 84, 58, 255], 1)	some ([79, 117, 84, 58, 255], 1)	NativeReads	word_exact
+ReadOnce	native-argv	src/lib.rs	self.consumed += 1;	self.consumed += 2;	some ([45, 255], 1)	some ([45, 255], 2)	NativeReads	bytes_exact
+NulPath	native-argv	src/lib.rs	bytes.contains(&0)	bytes.contains(&1)	none	some ([255, 0], 1)	NativeHex	payload_exact
+ReferenceName	native-argv	src/response.rs	hex.strip_prefix("40")	hex.strip_prefix("")	some [255]	some [64, 255]	NativeLine	reference_exact
+HeaderPlace	native-argv	src/lib.rs	"-run" | "--run" => 1	"-run" | "--run" => 0	some [4, 27, 1, 30]	some [27, 4, 1, 30]	NativeLine	line_exact

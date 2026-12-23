@@ -139,7 +139,6 @@ bald-wasm-compress = 50
 bald-args-macho = 110
 bald-args-pe-compat = 100
 bald-elf-replace-reloc = 135
-bald-native-argv = 105
 
 # Three PE name and placement proofs share one invocation.
 

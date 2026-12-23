@@ -819,7 +819,7 @@ Counts are from 2026-12-23. Count again with
 | --- | --- | --- | --- | --- |
 | 96 | Input reading, caches, memory and writes | `elf` | 10 | `archive-providers`, `input-name`, `lto-assembly`, `lto-index`, `section-hints`, `special-output` |
 | 97 | Command-line state and shared options | `args` | 39 | `args-build-elf`, `args-build-id`, `args-diagnostics`, `args-last-wins`, `args-parser`, `args-script-command`, `args-spelling`, `args-state`, `args-values` |
-| 98 | Option tables, response files and native commands | `args` | 47 | `args-native`, `driver-options`, `native-argv`, `relink-args`, `response-bytes` |
+| 98 | **Finished.** [Option tables, response files and native commands](aeneas.md#option-tables-and-response-files) | `args` | 1 stays | `args-native`, `driver-options`, `native-argv`, `relink-args`, `response-bytes` |
 | 99 | ELF and Mach-O option parsing | `args` | 28 | `args-macho`, `args-parse-a`, `args-parse-b`, `args-parse-macho`, `lld-lto-options`, `macho-driver-ld64` |
 | 100 | PE option parsing | `args` | 34 | `args-parse-pe`, `args-pe`, `args-pe-compat`, `args-pe-conflicts`, `args-pe-defaults`, `args-pe-gnu`, `args-pe-mingw`, `args-pe-options`, `args-pe-values`, `pe-driver-lld-options`, `pe-driver-load` |
 | 101 | PE, PDB and CodeView | `pe` | 19 | `codeview-reindex`, `pdb-msf`, `pdb-msf-write`, `pe-incr-gaps`, `pe-incr-ordered-state`, `pe-pseudo-reloc`, `pe-write-headers`, `pe-write-validate` |

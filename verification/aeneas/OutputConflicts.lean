@@ -1,5 +1,5 @@
 import ArgsNative
-import Straight
+import OwnedText
 
 /-! LLD's report of conflicting output options: a line for each conflict in its order, and one notice in place of
 those past the error limit. -/
@@ -38,20 +38,8 @@ private theorem joined_snoc (lines : List String) (line : String) :
   | nil => simp [joined]
   | cons first rest => simp [joined,List.foldl_append]
 
-private theorem owned (s : String) (h) : Str.Insts.AllocBorrowToOwnedString.to_owned (toStr s h) = ok s := by
-  have view : (toStr s h).utf8 = s.toByteArray := by
-    apply ByteArray.ext
-    rw [Str.utf8,toStr,Slice.from_val,ByteArray.toList_eq_data,List.map_map]
-    exact Array.toList_inj.mp (by
-      rw [List.toList_toArray]
-      refine (List.map_congr_left (fun b _ => ?_)).trans (List.map_id _)
-      exact UInt8.toNat_inj.mp ((UInt8.toNat_ofNat').trans (Nat.mod_eq_of_lt b.toBitVec.isLt)))
-  have valid : (toStr s h).utf8.IsValidUTF8 := view ▸ s.isValidUTF8
-  obtain ⟨t,run,is⟩ := Straight.result (Str.Insts.AllocBorrowToOwnedString.to_owned.spec _ valid)
-  rw [run,String.toByteArray_inj.mp (is.trans view)]
-
 private theorem write (text s : String) (h) : alloc.string.String.push_str text (toStr s h) = ok (text ++ s) := by
-  simp only [alloc.string.String.push_str,owned,bind_ok]
+  simp only [alloc.string.String.push_str,OwnedText.owned,bind_ok]
 
 private theorem limit_line : LIMIT = toStr notice := by
   unfold LIMIT
@@ -164,7 +152,7 @@ theorem message_exact (missing : Bool) (r : Requests) (limit : Std.Usize) :
   cases missing with
   | true =>
     simp only [message,ite_true]
-    exact owned "no input files" _
+    exact OwnedText.owned "no input files" _
   | false => simp only [message,Bool.false_eq_true,ite_false,conflicts_exact]
 
 end OutputConflicts

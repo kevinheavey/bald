@@ -89,7 +89,7 @@ opaque = ["crate::rejected::RejectedElfInputs", "crate::information::print_outpu
 types = ["std.path.PathBuf", "rejected.RejectedElfInputs"]
 functions = ["information.print_output", "information.print_error"]
 cases = "VersionHandoffCases"
-modules = { Straight = [], OutputConflicts = ["conflicts_exact", "message_exact"], VersionHandoff = ["reject_exact", "settle_exact", "asks_version_exact"] }
+modules = { Straight = [], OwnedText = [], OutputConflicts = ["conflicts_exact", "message_exact"], VersionHandoff = ["reject_exact", "settle_exact", "asks_version_exact"] }
 
 [native-argv]
 roots = ["crate::classify_option", "crate::register", "crate::transport_words", "crate::Parse::bytes", "crate::Parse::word_bytes", "crate::Parse::finish", "crate::response::native_reference"]
@@ -98,4 +98,4 @@ types = ["std.path.PathBuf"]
 functions = ["text_length", "identity", "native_path"]
 opaque = ["crate::text_length", "crate::identity", "crate::native_path"]
 cases = "NativeWordCases"
-modules = { IteratorStream = [], NativeOptions = ["classified"] }
+modules = { Straight = [], OwnedText = [], IteratorStream = [], NativeOptions = ["classified"], NativeHex = ["payload_exact"], NativeMarks = ["embedded_exact"], NativePrefix = ["prefix_exact", "kept"], NativeWords = ["text_returns", "native_exact", "token_found"], NativeReads = ["bytes_exact", "word_exact", "finish_exact"], NativeLine = ["token_native", "line_exact", "reference_exact"] }

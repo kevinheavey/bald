@@ -58,8 +58,7 @@ fn joined_prefix(bytes: &[u8]) -> Option<usize> {
 
 fn joined_token(text: &str) -> Option<(&str, &str)> {
     if let Some(len) = joined_prefix(text.as_bytes()) {
-        let (option, value) = text.split_at(len);
-        return if value.starts_with(FILE) { Some((option, value)) } else { None };
+        return if file_at(text.as_bytes(), len) { Some(text.split_at(len)) } else { None };
     }
     // Preserve the printable part of a short joined spelling for driver-specific
     // long-option lookup. Only the final registered suffix has native authority.
@@ -133,7 +132,9 @@ fn transport_words(arguments: Vec<OsString>, expand_responses: bool) -> Vec<Stri
         result.push(token(argument, expand_responses));
     }
     let at = header_position(&result);
-    result.insert(at, HEADER.to_owned());
+    let rest = result.split_off(at);
+    result.push(HEADER.to_owned());
+    result.extend(rest);
     result
 }
 
@@ -168,7 +169,10 @@ fn token(argument: OsString, expand_responses: bool) -> String {
                 text
             }
         }
-        Err(word) => native_token(word.as_encoded_bytes(), expand_responses),
+        Err(word) => {
+            let bytes = word.as_encoded_bytes();
+            if expand_responses && bytes.starts_with(b"@") { response::reference(bytes) } else { native_token(bytes) }
+        }
     }
 }
 
@@ -180,10 +184,7 @@ fn literal(text: &str) -> String {
 }
 
 /// The word that stands for an argument which is not UTF-8.
-fn native_token(bytes: &[u8], expand_responses: bool) -> String {
-    if expand_responses && bytes.starts_with(b"@") {
-        return response::reference(bytes);
-    }
+fn native_token(bytes: &[u8]) -> String {
     if let Some(len) = option_prefix(bytes) {
         // Expose the option spelling to the driver and keep its original
         // case. An earlier option can still claim this entire word.
@@ -310,11 +311,12 @@ impl Parse {
         if !self.active {
             return Ok(None);
         }
-        if (text.starts_with(FILE) || text.starts_with(OPTION_WORD))
-            && let Some(bytes) = self.bytes(text)?
-        {
-            return Ok(Some(bytes));
-        }
+        let whole = if is_token(text) { self.bytes(text)? } else { None };
+        if whole.is_some() { Ok(whole) } else { self.joined_bytes(text) }
+    }
+
+    /// The bytes of a word whose native token follows a printable prefix.
+    fn joined_bytes(&mut self, text: &str) -> Result<Option<Vec<u8>>, String> {
         let Some((prefix, token)) = embedded_file(text) else { return Ok(None) };
         if prefix.is_empty() {
             return Ok(None);
