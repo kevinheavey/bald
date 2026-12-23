@@ -12811,6 +12811,7 @@ dependencies = [
  "bald-macho-incr-objc",
  "bald-macho-incr-place",
  "bald-macho-incr-slots",
+ "bald-macho-incr-stale",
  "bald-macho-incr-state",
  "bald-macho-incr-tables",
  "bald-macho-stub-prepare",
@@ -12900,6 +12901,7 @@ dependencies = [
  "bald-macho-incr-refs",
  "bald-macho-incr-slots",
  "bald-macho-incr-slots-state",
+ "bald-macho-incr-stale",
  "bald-macho-incr-state",
  "bald-macho-live",
  "bald-macho-patch-snapshot",
@@ -12935,6 +12937,7 @@ dependencies = [
  "bald-macho-atoms",
  "bald-macho-core",
  "bald-macho-eh-prune",
+ "bald-macho-exports",
  "bald-macho-ids",
  "bald-macho-incr-changed",
  "bald-macho-incr-gone",
@@ -13086,8 +13089,10 @@ version = "3.1.0"
 name = "bald-macho-incr-stale"
 version = "6.0.0"
 dependencies = [
+ "bald-macho-ids",
  "bald-macho-incr-state",
  "bald-macho-input",
+ "bald-macho-names",
  "bald-macho-types",
  "rustc-hash",
 ]

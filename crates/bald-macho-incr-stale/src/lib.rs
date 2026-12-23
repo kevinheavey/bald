@@ -5,8 +5,10 @@
 //! export or a bind they keep is not (a fresh link would export less, or
 //! not bind a symbol that may be missing at run time), so such patches are
 //! declined.
+use bald_macho_ids::InputSymbolId;
 use bald_macho_incr_state::StateView;
-use bald_macho_input::MachoObject;
+use bald_macho_input::{MachoObject, MachoSection};
+use bald_macho_names::{NameId, ObjectNames};
 use bald_macho_types::SectionKind;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -22,6 +24,9 @@ pub struct Outside<'a> {
     /// patterns or a dylib's or bundle's globals. Its recorded global, if
     /// it has one, comes with it.
     pub rooted: &'a dyn Fn(&[u8], Option<usize>) -> bool,
+    /// No image can see a strong definition of this name: an executable that
+    /// exports none of Rust's mangled names keeps it without effect.
+    pub unseen: &'a dyn Fn(&[u8]) -> bool,
     /// The recorded global a changed object's symbol names.
     pub resolved: &'a dyn Fn(usize, usize) -> Option<usize>,
 }
@@ -39,6 +44,37 @@ pub enum Stale {
     Definers(Vec<usize>),
 }
 
+fn is_metadata(section: &MachoSection) -> bool {
+    section.is_section(SectionKind::EhFrame) || section.is_section(SectionKind::CompactUnwind)
+}
+
+/// The atoms, by object and index, that a patch keeps though a fresh link
+/// strips them.
+pub fn unreached(objects: &[MachoObject<'_>], live: &[Vec<bool>], fresh: &[Vec<bool>]) -> FxHashSet<(usize, usize)> {
+    let mut found = FxHashSet::default();
+    for (oi, object) in objects.iter().enumerate() {
+        for (ai, section) in object.sections.iter().enumerate() {
+            if live[oi][ai] && !fresh[oi][ai] && !is_metadata(section) {
+                found.insert((oi, ai));
+            }
+        }
+    }
+    found
+}
+
+/// The names that `atoms` refer to.
+pub fn names_of(
+    objects: &[MachoObject<'_>],
+    atoms: &FxHashSet<(usize, usize)>,
+    names: &ObjectNames,
+) -> FxHashSet<NameId> {
+    (atoms.iter())
+        .flat_map(|&(oi, ai)| objects[oi].sections[ai].relocs.iter().map(move |reloc| (oi, reloc)))
+        .filter(|(_, reloc)| reloc.is_extern())
+        .map(|(oi, reloc)| names.get(InputSymbolId::from_indices_unchecked(oi, reloc.symbolnum() as usize)))
+        .collect()
+}
+
 /// The first stale name, by byte order, or else the definers to place to
 /// tell. `symbols_by_atom` is from `bald_macho_incr_live::atom_symbols`.
 /// `lost` gets the recorded imports a fresh link would not bind any more:
@@ -51,7 +87,7 @@ pub fn stale_name(
     outside: &Outside<'_>,
     lost: &mut Vec<usize>,
 ) -> Option<Stale> {
-    let Outside { state, old, old_set, used, rooted, resolved } = *outside;
+    let Outside { state, old, old_set, used, rooted, unseen, resolved } = *outside;
     // Recorded names go by their index, which orders them by their bytes;
     // the others, few, by name.
     let mut referenced: FxHashSet<usize> = FxHashSet::default();
@@ -62,7 +98,7 @@ pub fn stale_name(
         let mut seen = vec![false; object.symbols.len()];
         for (ai, section) in object.sections.iter().enumerate() {
             // Frames follow their functions; what they name stays referenced.
-            let metadata = section.is_section(SectionKind::EhFrame) || section.is_section(SectionKind::CompactUnwind);
+            let metadata = is_metadata(section);
             let stale = !metadata && live[oi][ai] && !fresh[oi][ai];
             if !(metadata || fresh[oi][ai] || stale) {
                 continue;
@@ -74,7 +110,8 @@ pub fn stale_name(
                     let hidden = symbol.is_private_ext()
                         && !(symbol.is_weak_def()
                             && resolved(oi, si).is_some_and(|global| state.weak_copy_counts(global).1 != 0));
-                    if symbol.is_ext() && !hidden && symbol.is_defined_sect() {
+                    let unseen = !symbol.is_weak_def() && unseen(object.sym_name(symbol));
+                    if symbol.is_ext() && !hidden && symbol.is_defined_sect() && !unseen {
                         return Some(Stale::Name(String::from_utf8_lossy(object.sym_name(symbol)).into_owned()));
                     }
                 }

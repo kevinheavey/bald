@@ -365,6 +365,7 @@ fn imports_after(
             NewSlots::Local(_) => {}
         }
     }
+    let held = bald_macho_incr_stale::names_of(&mini.objects, &mini.unreached, &mini.object_names);
     let mut imports: Vec<bald_macho_incr_state::ImportState> = (state.imports())
         .map(|import| {
             let slot = gained.get(import.name.as_bytes());
@@ -381,6 +382,8 @@ fn imports_after(
                             .map_or(import.ordinal(), |ordinal| ordinal.raw()),
                         weak: import.weak(),
                         weak_definition: import.weak_definition(),
+                        held: import.held()
+                            || mini.names.find(import.name.as_bytes()).is_some_and(|name| held.contains(&name)),
                         stub: slot.and_then(|slot| slot.stub).or(import.stub()),
                     }
                 },
@@ -400,7 +403,13 @@ fn imports_after(
         bald_macho_incr_state::ImportState {
             name: String::from_utf8_lossy(name).into_owned(),
             kind: gain.objc.map_or(
-                bald_macho_incr_state::ImportKind::Ordinary { ordinal, weak, weak_definition: false, stub: gain.stub },
+                bald_macho_incr_state::ImportKind::Ordinary {
+                    ordinal,
+                    weak,
+                    weak_definition: false,
+                    held: false,
+                    stub: gain.stub,
+                },
                 bald_macho_incr_state::ImportKind::Selector,
             ),
             got: gain.got,
@@ -418,6 +427,7 @@ fn imports_after(
             name: spelled,
             kind: bald_macho_incr_state::ImportKind::Ordinary {
                 weak_definition: false,
+                held: false,
                 ordinal: mini.import_ordinal.get(&name).map_or(0, |ordinal| ordinal.raw()),
                 weak: if mini.imports.names.contains(&name) {
                     mini.weak_imports.contains(&name)
@@ -481,8 +491,11 @@ pub fn mini_refs(mini: &Mini, object: usize) -> (Vec<String>, Vec<String>, Vec<S
     let name = |symbol| {
         mini.names.get(mini.object_names.get(bald_macho_ids::InputSymbolId::from_indices_unchecked(object, symbol)))
     };
+    // What dead code refers to keeps nothing: a later edit may take the
+    // last real use of it.
+    let reached = |atom| placed(atom) && !mini.unreached.contains(&(object, atom));
     let mut dead = if mini.dead_strip {
-        bald_macho_incr_import_strength::dead_references(&mini.objects[object], &refs, placed, name)
+        bald_macho_incr_import_strength::dead_references(&mini.objects[object], &refs, reached, name)
     } else {
         bald_macho_incr_import_strength::dropped_references(&mini.objects[object], &refs, placed, name)
     };

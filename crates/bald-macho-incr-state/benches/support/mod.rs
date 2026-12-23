@@ -47,6 +47,7 @@ fn fixture(count: usize, width: usize, mode: &str) -> IncrState {
                         ordinal: 1 + (i % 3) as i64,
                         weak: i % 2 == 0,
                         weak_definition: false,
+                        held: false,
                         stub: Some(stub),
                     }
                 },

@@ -39,6 +39,7 @@ mod symbol_table_patches;
 mod tbd_stub_cache;
 mod unloaded_input_selection;
 mod unplaced_input_safety;
+mod unseen_functions;
 mod unwind_info_patches;
 
 fn dylib_command(arm: bool, install: &str) -> std::process::Command {

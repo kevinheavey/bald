@@ -61,13 +61,25 @@ edits are not, and for a reason:
   `catch` does: a fresh link may drop that routine too, and only the unwind table
   tells. With `-dead_strip`, it also does when dead code that the
   patch keeps still names the import ("is no longer reached").
-- **A dead function that other objects could name.** With `-dead_strip`, a patch
-  refuses when the edit leaves a non-local definition without a use ("is no longer
-  reached"). For one the image exports, a fresh link would export less. An
-  executable does not export Rust's mangled names, so there the dead code would
-  do no harm, and most debug builds of Rust programs that still link in full do so
-  for this. It could be allowed for strong names that no export list, order of
-  weak lookups or trie entry mentions; that has not been shown.
+- **A dead definition that others can see.** With `-dead_strip`, a patch keeps the
+  code and data that an edit leaves without a use, and refuses if anything outside
+  the image could tell ("is no longer reached"). An executable without an export
+  list does not export strong definitions with Rust's mangled names, so a dead one
+  has no effect and is patched. The patch then follows what it alone kept, in
+  other objects too, by placing them again. These still link in full:
+  - A C name, which an executable exports; a weak definition, which dyld may merge
+    with another image's; and any name an export list leaves out, for which it has
+    not been shown. (Names on the list, and all of a dylib's or bundle's, are never
+    dead: a full link keeps them too.)
+  - A Rust name where a linked library exports a weak definition with one: a strong
+    definition overrides it and is then exported.
+  - An import that the dead code names and nothing else uses any more. The record
+    marks such imports, and counts no reference of dead code as a use. So the
+    edit that drops the last real use of an export or import still finds it.
+
+  One case is not noticed at all: dead definitions in two unchanged objects that
+  use each other count as used, so the patch keeps them, and what they export or
+  import, until the next full link.
 - **A weak definition that comes or goes in C++.** ("defines weak", "loses its weak
   export".) A new one needs an export, a weak bind for every use and the image's
   weak flags, all of which agree with what dyld merges between images. When one

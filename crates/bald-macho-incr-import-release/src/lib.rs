@@ -17,20 +17,30 @@ pub struct Released {
     personality: Option<bool>,
 }
 
+fn unreached(name: &str) -> String {
+    format!("{name} is no longer reached, and a full link strips it with -dead_strip")
+}
+
 impl Released {
     /// Take out import `index`, whose last use went, or say why only a full
-    /// link can. `uses` are the changes in live and strong references.
+    /// link can. `uses` are the changes in live and strong references, and
+    /// `held` tells that dead code this patch keeps names the import.
     pub fn add(
         &mut self,
         state: &StateView<'_>,
         uses: &FxHashMap<usize, (i64, i64)>,
         index: usize,
+        held: bool,
     ) -> Result<(), String> {
         let import = state.import_at(index);
         let refuse = |why: &str| Err(format!("nothing uses {} any more, {why}", import.name));
         let ImportKind::Ordinary { ordinal: 1.., weak: false, weak_definition: false, .. } = import.kind else {
             return refuse("which the image imports weakly or by a flat lookup");
         };
+        // Dead code the image keeps would bind the name again.
+        if held || import.held() {
+            return Err(unreached(import.name));
+        }
         if import.tlv.is_some() {
             return refuse("which the image imports as a thread-local variable");
         }
@@ -66,14 +76,10 @@ impl Released {
         Ok(())
     }
 
-    /// Dead code that the patch keeps may still use an import of `lost`,
-    /// which a full link would not bind.
+    /// Every import of `lost`, which a full link would not bind, must go.
     pub fn check(&self, state: &StateView<'_>, lost: &[usize]) -> Result<(), String> {
         match lost.iter().find(|index| !self.imports.contains(index)) {
-            Some(&index) => {
-                let name = state.import_at(index).name;
-                Err(format!("{name} is no longer reached, and a full link strips it with -dead_strip"))
-            }
+            Some(&index) => Err(unreached(state.import_at(index).name)),
             None => Ok(()),
         }
     }

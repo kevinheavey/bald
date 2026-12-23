@@ -19,6 +19,8 @@ pub fn update(
 ) -> Result<(FxHashMap<String, bool>, Released), String> {
     let mut changes = Vec::new();
     let mut released = Released::default();
+    let dead = bald_macho_incr_stale::names_of(&mini.objects, &mini.unreached, &mini.object_names);
+    let held = |name: &str| mini.names.find(name.as_bytes()).is_some_and(|name| dead.contains(&name));
     for (&index, &(delta, strong_delta)) in deltas {
         let import = state.import_at(index);
         if import.ordinal() == 0 {
@@ -29,7 +31,7 @@ pub fn update(
             if users < 0 || required(import.name) {
                 return Err(format!("nothing uses {} any more, which the image imports", import.name));
             }
-            released.add(state, deltas, index)?;
+            released.add(state, deltas, index, held(import.name))?;
             continue;
         }
         let before = i64::from(state.strong_import_users(index));

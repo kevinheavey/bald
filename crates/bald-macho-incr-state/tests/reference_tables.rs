@@ -15,7 +15,7 @@ fn object(name: &str, refs: &[&str], weak: &[&str]) -> ObjectState {
 fn import(name: &str) -> ImportState {
     ImportState {
         name: name.into(),
-        kind: ImportKind::Ordinary { ordinal: 1, weak: true, weak_definition: false, stub: Some(16) },
+        kind: ImportKind::Ordinary { ordinal: 1, weak: true, weak_definition: false, held: false, stub: Some(16) },
         got: Some(32),
         tlv: None,
     }

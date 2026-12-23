@@ -21,6 +21,7 @@ bald-input-probe.workspace = true
 bald-input-cache-notes.workspace = true
 bald-macho-incr-objc.workspace = true
 bald-macho-incr-place.workspace = true
+bald-macho-incr-stale.workspace = true
 bald-macho-incr-state.workspace = true
 bald-input-load.workspace = true
 bald-macho-core.workspace = true
