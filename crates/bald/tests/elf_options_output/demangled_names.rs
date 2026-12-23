@@ -3,6 +3,7 @@ use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::{CheckedCommand, scratch_dir, write_fixture};
 use bald_test_support_elf::elf_harness::bald_ld;
+use bald_test_support_host_tools::asm_links::AsmLinks;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -44,6 +45,34 @@ fn cref_demangles_versioned_aliases() {
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(text.contains("foo(int)@@V1") && text.contains("foo(int)@V1"), "cref:\n{text}");
     assert!(!text.contains("_Z3fooi@"), "cref kept mangled versioned names:\n{text}");
+}
+
+/// GNU ld sorts its `--cref` table by the names it prints, demangled or not;
+/// LLD keeps the input's order. Both put a space between a symbol of 50
+/// characters or more and its file.
+#[test]
+fn cref_rows_follow_each_reference() {
+    let Some(t) = AsmLinks::ready(&["clang"], true) else { return };
+    let long = "x".repeat(50);
+    let source: String = ["_start", "_ZN1b1aEv", "_ZN2aa1bEv", "_Z1zv", "cc", "_Zzz", &long, &long[1..]]
+        .iter()
+        .map(|name| format!(".globl {name}\n{name}: ret\n"))
+        .collect();
+    let object = t.obj("names", &source);
+    let rows = |linker: &Path, option: &str| -> Vec<String> {
+        let out = t.link(linker, &[option, "--cref", &object]);
+        assert!(out.status.success(), "{}: {}", linker.display(), String::from_utf8_lossy(&out.stderr));
+        let table = String::from_utf8(out.stdout).unwrap();
+        // GNU ld lists its own GOT symbol too.
+        table.lines().filter(|line| !line.starts_with("_GLOBAL_OFFSET_TABLE_")).map(str::to_owned).collect()
+    };
+    for [reference, bald] in t.pairs() {
+        for option in ["--demangle", "--no-demangle"] {
+            let expected = rows(&reference, option);
+            assert!(expected.contains(&format!("{long} {object}")), "{expected:#?}");
+            assert_eq!(rows(&bald, option), expected, "{} {option}", bald.display());
+        }
+    }
 }
 
 /// GNU ld (`x86_64-w64-mingw32-ld`, demangling by default)
