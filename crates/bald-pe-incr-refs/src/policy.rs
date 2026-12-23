@@ -1,8 +1,8 @@
 use bald_cache_codec::{Cursor, write_blob};
 use bald_coff::CoffObject;
 use bald_coff_types::{
-    IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_INITIALIZED_DATA, IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SYM_ABSOLUTE,
-    IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL, SymbolId,
+    IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_INITIALIZED_DATA, IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SCN_MEM_DISCARDABLE,
+    IMAGE_SYM_ABSOLUTE, IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL, SymbolId,
 };
 
 type Directive<'a> = (&'a [u8], Option<&'a [u8]>);
@@ -482,6 +482,27 @@ fn eh_frame(name: &[u8]) -> bool {
 /// A grouped section's group: its name before its first `$`, if it has one.
 pub fn group_of(name: &[u8]) -> Option<&[u8]> {
     Some(bald_coff_types::subsection::SubsectionName::parse(name)?.namespace().bytes())
+}
+
+/// The sections for which `wanted` holds that `object`'s loaded contributions
+/// refer to by symbols of their own: no list of a name's users has these.
+pub fn private_uses(object: &CoffObject<'_>, wanted: impl Fn(usize) -> bool) -> Vec<usize> {
+    let targets: Vec<(usize, usize)> = (object.symbols.iter().enumerate())
+        .filter(|(_, symbol)| symbol.section_number > 0 && symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL)
+        .map(|(index, symbol)| (index, symbol.section_number as usize - 1))
+        .filter(|&(_, section)| wanted(section))
+        .collect();
+    let (Some(&(first, _)), Some(&(last, _))) = (targets.first(), targets.last()) else { return Vec::new() };
+    let mut used: Vec<usize> = (object.sections.iter().enumerate())
+        .filter(|(_, header)| header.characteristics & IMAGE_SCN_MEM_DISCARDABLE == 0)
+        .flat_map(|(section, _)| object.relocs(section))
+        .map(|relocation| relocation.symbol.index())
+        .filter(|index| (first..=last).contains(index))
+        .filter_map(|index| Some(targets[targets.binary_search_by_key(&index, |target| target.0).ok()?].1))
+        .collect();
+    used.sort_unstable();
+    used.dedup();
+    used
 }
 
 /// An absent empty input section needs no output when it defines no address
