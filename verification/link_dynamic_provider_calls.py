@@ -10,11 +10,13 @@ from link_dynamic import sections
 from link_dynamic_objects import link
 from link_dynamic_tls_indirect import build
 from link_libc import ARGS
-from link_libc_callbacks import MODES
 from link_libc_routines import tags
 from link_libc_throw import execute
 from link_reference_frame_audit import without_sections
-from link_reference_tools import assemble, at, rela_entries, require, run, symbol_name
+from link_reference_tools import (
+    assemble, at, compare_file, compare_linked, driver_arguments, refuse_linked, rela_entries,
+    require, run, symbol_name,
+)
 
 SOURCE = """
 TLS volatile int state = 2;
@@ -38,7 +40,7 @@ CALLS = """
 """
 
 
-def redirected(ref, app, args, data, tls):
+def redirected(ref, data, tls):
     sec = sections(data)
     start, = struct.unpack_from("<Q", data, tags(data)[12])
     pc = start + (4 if data.startswith(b"\xf3\x0f\x1e\xfa", at(data, start)) else 0) + 18
@@ -53,9 +55,7 @@ def redirected(ref, app, args, data, tls):
         bad = without_sections(data)
         struct.pack_into("<i", bad, at(data, field), target-field-4)
         Path("redirected.so").write_bytes(bad)
-        for mode in MODES:
-            run(ref, mode, app, *args, "--against", "redirected.so",
-                failure="different library callback sequence")
+        refuse_linked(ref, "redirected.so")
 
 
 def indirect(ref, lib, folder):
@@ -76,10 +76,6 @@ int main(void) { return local+relay(); }
         (folder/name).write_bytes(Path(name).read_bytes())
     (folder/"client").chmod(0o700)
     execute(folder/"client", [24])
-    for mode in MODES:
-        run(ref, mode, "client", *args, "--against", "relay.so", lib)
-        run(ref, mode, folder/"client", *args, "--against", folder/"relay.so", folder/lib,
-            failure="different library callback binding")
 
 
 def exercise(ref, drivers, cc, tls):
@@ -111,24 +107,24 @@ int main(void) { return local+value(); }
     execute(app, [24])
     if not tls and cc == "gcc":
         indirect(ref, lib, folder)
-    for mode in MODES:
-        run(ref, mode, app, *args, lib, "--against", folder/lib,
-            failure="different library callback binding")
     for i, driver in enumerate(drivers):
         folder = Path(str(i))
         folder.mkdir(exist_ok=True)
         other = folder/lib
-        run("gcc", driver, "-Wl,--gc-sections,-soname,"+lib, "-z", "pack-relative-relocs",
-            "-shared", "-o", other, *inputs)
+        command = ["gcc", driver, "-Wl,--gc-sections,-soname,"+lib, "-z", "pack-relative-relocs",
+                   "-shared", "-o", other]
+        run(*command, reverse, "handlers.o")
+        compare_file(ref, other, *driver_arguments(*command, *inputs), failure="link-reference: ")
+        run(*command, *inputs)
         app = folder/"read"
         app.write_bytes(Path("read").read_bytes())
         app.chmod(0o700)
         data = other.read_bytes()
-        redirected(ref, app, [*args, lib], data, tls)
+        compare_linked(ref, other)
+        redirected(ref, data, tls)
         other.write_bytes(without_sections(data))
+        compare_linked(ref, other)
         execute(app, [42])
-        for mode in MODES:
-            run(ref, mode, app, *args, lib, "--against", other)
 
 
 def main():

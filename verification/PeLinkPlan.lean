@@ -57,7 +57,7 @@ structure Plan where
 /-! ## Names of output sections -/
 
 /-- Sections that GCC and LLVM split by function, priority or hotness. -/
-private def families : List String :=
+def families : List String :=
   [".text",".data",".rdata",".bss",".xdata",".pdata",".ctors",".dtors",".tls",".CRT"]
 
 /-- The text after `$` only orders sections. MinGW compilers also put more
@@ -85,10 +85,30 @@ private def rank (name : String) (ss : List Section) : Nat :=
   else if ss.all (·.data.isEmpty) then 4
   else if ss.any fun s => writes s.flags then 3 else 2
 
+/-- Whether an empty one is among call frame records, which tells the unwinder
+to stop there. `p` is the position of a record. -/
+def endsFrames (d : ByteArray) : Nat → Nat → Bool
+  | 0, _ => false
+  | fuel+1, p =>
+    match CoreLink.field d p 4 with
+    | .ok 0 => true
+    | .ok n => endsFrames d fuel (p+4+n)
+    | .error _ => false
+
+/-- The name that decides the order within an output section. MinGW compilers
+name the section of a COMDAT group after its function or variable, which says nothing
+about the order. The end of all call frame information, from `crtend.o`, goes last. -/
+def orderName (j : Job) (s : Section) : String :=
+  if j.style == .microsoft then s.name
+  else if s.name == ".eh_frame" && endsFrames s.data s.data.size 0 then ".eh_frame~"
+  else match s.name.splitOn "$" with
+    | first::_::_ => if s.flags &&& 0x1000 != 0 && (".eh_frame"::families).contains first then first else s.name
+    | _ => s.name
+
 /-- The order within an output section. Import tables work because each DLL's
 pieces are neighbors, in the same order in each table. -/
-private def sortKey (files : Array Loaded) (p : Piece) (s : Section) : String × String :=
-  (s.name,if s.name.startsWith ".idata" then
+private def sortKey (j : Job) (files : Array Loaded) (p : Piece) (s : Section) : String × String :=
+  (orderName j s,if s.name.startsWith ".idata" then
     match files[p.1]! with
     | .object o => o.path
     | .import i => i.path
@@ -102,14 +122,16 @@ abbrev Group := String × List (Piece × Section)
 
 /-- Collect sections by output section, in the order of the image. -/
 def group (j : Job) (files : Array Loaded) (live : List (Piece × Section)) : List Group :=
-  let named : List (String × Item) := live.map fun x => (outputName j x.2.name,sortKey files x.1 x.2,x)
+  let named : List (String × Item) := live.map fun x => (outputName j x.2.name,sortKey j files x.1 x.2,x)
   let map : HashMap String (List Item) := named.foldr (fun (out,x) map => map.insert out (x :: map.getD out [])) {}
   let groups : List (Nat × Group) := map.toList.map fun (out,xs) =>
     (rank out (xs.map fun x => x.2.2),out,(xs.mergeSort fun a b => before a.1 b.1).map fun x => x.2)
   (groups.mergeSort fun a b => a.1 < b.1 || a.1 == b.1 && decide (a.2.1 ≤ b.2.1)).map fun g => g.2
 
-/-- Exception rows have to follow each other without gaps. -/
-def alignOf (j : Job) (s : Section) : Nat := if isRows j s.name then 4 else s.align.getD 16
+/-- Exception rows have to follow each other without gaps. GNU as leaves
+out the alignment that BFD takes for granted, which is 4 on i386. -/
+def alignOf (j : Job) (s : Section) : Nat :=
+  if isRows j s.name then 4 else s.align.getD (if j.target == .i386 && j.style == .gnu then 4 else 16)
 
 /-- Give the parts of one output section their places. Sections that are empty
 take part, since symbols can be in them, but an output section is not made
@@ -126,7 +148,8 @@ def placeGroup (j : Job) (low number : Nat) (g : Group) : List Part × Option Ou
                   flags := (if filled == 0 then 0x80 else 0) ||| flags ||| if g.2.any (·.2.discardable) then 0x2000000 else 0 })
 
 def placeGroups (j : Job) (x : Plan) (gs : List Group) : Plan := gs.foldl (init := x) fun x g =>
-  let (parts,out) := placeGroup j (max x.headerSize ((x.outputs.back?.map fun o => o.address+o.size).getD 0)) x.names.size g
+  let low := max ((x.outputs.back?.map fun o => o.address+o.size).getD 0) ((x.parts.back?.map Part.stop).getD 0)
+  let (parts,out) := placeGroup j (max x.headerSize low) x.names.size g
   { x with parts := x.parts ++ parts, outputs := x.outputs ++ out.toList, names := x.names.push g.1
            index := parts.foldl (fun m p => m.insert p.piece p.address) x.index }
 
@@ -183,7 +206,7 @@ def _root_.PeLink.Link.Part.rebase (p : Part) (r : Reloc.Rule) (t : Reloc.Target
 /-- The effect of one relocation, if it has any. Debug information about code
 that was left out keeps its field. -/
 def resolve (p : Part) (q : Fixup) : Result (Option Field) :=
-  match Reloc.entry x.dialect .x64 q.kind with
+  match Reloc.entry x.dialect x.job.target q.kind with
   | .none => .ok none
   | .refused reason => .error s!"relocation type {q.kind}: {reason}"
   | .rule r => do
@@ -224,14 +247,47 @@ def named (name : String) : Option Nat := do
 
 def isUnwind (p : Part) : Bool := isRows x.job p.section_.name
 
+def _root_.PeLink.Link.Part.isHandlers (p : Part) : Bool := p.section_.name == handlerList
+
+/-- Whether a part belongs to a table that the writer sorts by address. -/
+def isTable (p : Part) : Bool := x.isUnwind p || p.isHandlers
+
+/-- The numbers of a part that lists exception handlers. -/
+def listed (b : ByteArray) : Result (List Nat) := (List.range (b.size/4)).mapM fun i => CoreLink.field b (4*i) 4
+
+/-- The exception handlers that the inputs register. -/
+def handlers : Result (List Nat) := do
+  let all ← (x.parts.toList.filter (·.isHandlers)).mapM fun p => do listed (← x.contents p)
+  return all.flatten.mergeSort
+
+/-- The last part that starts at or before an address. Its position is in `low..high`. -/
+def partBefore (a low high : Nat) : Option Part :=
+  if low < high then
+    let mid := low+(high-low)/2
+    if x.parts[mid]!.address ≤ a then partBefore a (mid+1) high else partBefore a low mid
+  else if low = 0 then none else x.parts[low-1]?
+termination_by high-low
+decreasing_by all_goals omega
+
+/-- A row of the exception directory. For ARM64 it does not say where the
+function ends. Its unwind record does, or the row itself if it is packed. -/
+def row (b : ByteArray) (a : Nat) : Result Unwind := do
+  let start ← CoreLink.field b a 4
+  match x.job.target with
+  | .arm64 =>
+    let data ← CoreLink.field b (a+4) 4
+    if data%4 != 0 then return ⟨start,start+data/4%2048*4,data,true⟩
+    let some p := x.partBefore data 0 x.parts.size | throw s!"no unwind record at {data}"
+    return ⟨start,start+(← CoreLink.field p.section_.data (data-p.address) 4)%2^18*4,data,false⟩
+  | _ => return ⟨start,← CoreLink.field b (a+4) 4,← CoreLink.field b (a+8) 4,false⟩
+
 /-- The rows of the exception directory that the inputs ask for. -/
 def rows : Result (List Unwind) := do
-  let all ← (x.parts.toList.filter x.isUnwind).mapM fun p => do
+  let size := x.job.target.unwindStride
+  let all ← (x.parts.toList.filter x.isUnwind).mapM fun p => label (x.describe p none) do
     let b ← x.contents p
-    require (b.size%12 == 0) s!"{x.describe p none}: incomplete exception row"
-    (List.range (b.size/12)).mapM fun i => do
-      return ({ start := ← CoreLink.field b (12*i) 4, stop := ← CoreLink.field b (12*i+4) 4, data := ← CoreLink.field b (12*i+8) 4
-                packed := false } : Unwind)
+    require (b.size%size == 0) "incomplete exception row"
+    (List.range (b.size/size)).mapM fun i => x.row b (size*i)
   return all.flatten.mergeSort fun a b => decide (a.start ≤ b.start)
 
 /-- The range of the parts that pass a test. -/
@@ -248,21 +304,28 @@ def exceptions : Nat × Nat := x.extent (isRows x.job)
 def output (name : String) : Nat × Nat :=
   ((x.outputs.find? (·.name == name)).map fun o => (o.address,o.size)).getD (0,0)
 
+/-- The thread-local directory, which the C runtime defines. -/
+def threads : Nat × Nat := ((x.named (x.job.target.decorate "_tls_used")).map (·,4*x.job.target.width+8)).getD (0,0)
+
 /-- By IMAGE_DIRECTORY_ENTRY_*. -/
 def directories : List (Nat × Nat) :=
   let imports := x.extent fun n => n == ".idata$2" || n == ".idata$3"
   -- Without imports only the end of the table is left.
   let imports := if imports.2 ≤ 20 then (0,0) else imports
-  let config := match spot x.resolved "_load_config_used" with
+  let m := x.job.target
+  let config := match spot x.resolved (m.decorate "_load_config_used") with
     | some (f,n,p) => match x.index[(f,n)]?, x.resolved.files[f]? with
       | some a, some (.object o) => (a+p,((CoreLink.field o.sections[n]!.data p 4).toOption).getD 0)
       | _, _ => (0,0)
     | none => (0,0)
-  let tls := ((x.named "_tls_used").map (·,40)).getD (0,0)
+  let tls := x.threads
   [(0,0),imports,x.output ".rsrc",x.exceptions,(0,0),x.relocations,(0,0),(0,0),(0,0),tls,config,(0,0),
    x.extent (·.startsWith ".idata$5"),(0,0),(0,0),(0,0)]
 
 end Plan
+
+/-- The size of the optional header with 16 directories. -/
+def optionalSize (m : Machine) : Nat := if m.width = 4 then 224 else 240
 
 /-- The sections that belong in the image. -/
 def livePieces (j : Job) (r : Resolved) : List (Piece × Section) :=
@@ -271,17 +334,19 @@ def livePieces (j : Job) (r : Resolved) : List (Piece × Section) :=
 /-- Add the section with the table of base relocations, if there are any. -/
 def placeRelocations (x : Plan) : Result Plan :=
   if x.rebased.isEmpty then .ok x else do
-    -- The loader could move the image above 4 GiB.
-    require (x.rebased.all (·.2 == 10)) "a 32-bit address needs an image with a fixed base"
+    -- The loader could move a 64-bit image above 4 GiB.
+    require (x.rebased.all (·.2 == x.job.target.rebase)) "a 32-bit address needs an image with a fixed base"
     let start := up x.job.sectionAlign ((x.outputs.back?.map fun o => o.address+o.size).getD x.headerSize)
     let table ← Tables.writeRelocations start x.rebased
     let n := table.directory.2
     return { x with outputs := x.outputs.push ⟨".reloc",0x42000040,start,n,n⟩, relocations := (start,n) }
 
-/-- Decide where everything goes. Base relocations come after all that is
-loaded, and debug information last, so that neither moves what the other
-describes. -/
-def arrange (j : Job) (entry : String) (p : Prepared) : Result Plan := do
+/-- Debug information, and everything else. -/
+def apartFromDebug (gs : List Group) : List Group × List Group := gs.partition fun g => g.2.any (·.2.discardable)
+
+/-- Place everything that is loaded, and leave the rest for later. -/
+def begin_ (p : Prepared) : Plan × List Group :=
+  let j := p.job
   let groups := group j p.resolved.files (livePieces j p.resolved)
   let blank : Plan := { job := j, resolved := p.resolved, records := p.records, headerSize := 0, outputs := #[], names := #[], parts := #[]
                         index := {}, entry := 0, rebased := [], relocations := (0,0) }
@@ -289,9 +354,19 @@ def arrange (j : Job) (entry : String) (p : Prepared) : Result Plan := do
   let (first,rest) := groups.partition (·.1 == headers)
   let count := (rest.filter fun g => g.2.any fun s => s.2.size != 0).length+1
   let x := placeGroups j blank first
-  let x := { x with headerSize := up j.fileAlign (0x40+24+240+40*count) }
-  let (last,main) := rest.partition fun g => g.2.any (·.2.discardable)
-  let x := placeGroups j x main
+  let x := { x with headerSize := up j.fileAlign (0x40+24+optionalSize j.target+40*count) }
+  let (last,main) := apartFromDebug rest
+  (placeGroups j x main,last)
+
+/-- The addresses of all that is loaded. -/
+def loaded (p : Prepared) : Plan := (begin_ p).1
+
+/-- Decide where everything goes. Base relocations come after all that is
+loaded, and debug information last, so that neither moves what the other
+describes. -/
+def arrange (entry : String) (p : Prepared) : Result Plan := do
+  let j := p.job
+  let (x,last) := begin_ p
   let some entryAt := x.named entry | throw s!"entry point {entry} is not in the image"
   let rebased ← (if j.fixed then .ok [] else x.rebases)
   let x ← placeRelocations { x with entry := entryAt, rebased }

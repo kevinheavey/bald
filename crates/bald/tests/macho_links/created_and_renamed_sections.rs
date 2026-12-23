@@ -225,6 +225,26 @@ fn bounds(image: &Image) -> (u64, u64) {
     (image.u64(at), image.u64(at + 8))
 }
 
+/// Bounds of the section of thread-local descriptors are addresses like any
+/// other. The start is also the first variable's address, so that the check
+/// for thread-locals used as plain data refused the link.
+#[test]
+fn section_bounds_may_be_where_a_thread_local_is() {
+    let Some(t) = Ld64Pairs::with_tools() else { return };
+    let obj = t.c(
+        "arm64",
+        "extern char b0[] __asm(\"section$start$__DATA$__thread_vars\");\n\
+         extern char b1[] __asm(\"section$end$__DATA$__thread_vars\");\n\
+         __thread int variable = 3;\nvoid *const bounds[2] = {b0, b1};\nchar *first(void) { return b0; }\n",
+        &[],
+    );
+    for reference in [false, true] {
+        let image = t.link(reference, &[&obj], &["-dylib", "-no_fixup_chains", "-undefined", "dynamic_lookup"]);
+        let section = image.sections().into_iter().find(|s| s.name == "__thread_vars").unwrap();
+        assert_eq!(bounds(&image), (section.address, section.address + section.size), "reference={reference}");
+    }
+}
+
 /// Bounds of the synthetic GOT, by its pre-`__DATA_CONST` name, are the GOT
 /// itself. Matching that name against routed output names never succeeded:
 /// each bound added its own empty `__got`, and the range came out empty.

@@ -53,6 +53,9 @@ class Program:
     exports: dict = field(default_factory=dict)
     # The oldest macOS it may run on. Linkers choose formats by this.
     minimum: str = "13.0"
+    arches: list = field(default_factory=lambda: list(ARCHES))
+    # The linkers that cannot link it.
+    without: tuple = ()
 
 
 BASIC = "twice 6 3\nsquare 16 5\nnegate -5 7\n3 9 1\n0 11 5\n[shared]6[shared]6[tail-shared]11[]0\n"
@@ -89,8 +92,8 @@ Circle 3.0
 no shape
 ["side=2.0"]
 circle of 4.0 4.0
-free 4.0
 free 2.0
+free 4.0
 14
 ["cc", "bb", "aa"] c
 checked 3
@@ -105,19 +108,20 @@ rings 0 5
 true 42 HEY!
 """
 GREETED = "HELLO world 1\nhello you 1\nHELLO again 2 true\n2\n[2, 3, 4] 81\n"
-FRAMES = """leave fail
-leave shared
-leave plain
-first caught 3
-leave fail
-leave shared
-leave second
-second caught 4
-leave fail
-leave shared
-leave fail
-leave shared
-sum 48
+FRAMES = """~bottom
+~shared
+~bottom
+~shared
+~middle
+~bottom
+~shared
+~middle
+~bottom
+~shared
+~middle
+3 700 8
+~bottom
+~shared
 """
 LIBRARY = """0:3,1:3,2:3,3.1415927ff
 411
@@ -150,6 +154,10 @@ def programs():
         yield Program(f"c-basic{name}", "c_basic", [f"{basic} {options}"], BASIC, 3, minimum=minimum)
     yield Program("c-common", "c_common", ["cc -fcommon one.c two.c -o out"], "42 1 5 0\n")
 
+    for name, options in [("", ""), ("-dead-strip", "-Wl,-dead_strip")]:
+        yield Program(f"c-instructions{name}", "c_instructions", [f"cc -O1 {options} main.c -o out"],
+                      "2 203 4050607 1 1234 1234567b 0\n102030407002b0e\n103 6 16\n1 1\n")
+
     objects = "cc -c first.c second.c register.c count.c broken.c"
     yield Program("c-archive", "c_archive", [objects, "ar libparts.a first.o second.o register.o count.o broken.o",
                                              "cc main.c -L. -lparts -o out"], "11 0\n")
@@ -164,6 +172,31 @@ def programs():
             # Everything comes through the library that passes it on.
             f"cc main.c -L. -louter -Wl,-rpath,@executable_path {options} -o out",
         ], "8 18\n101 3 1\n", libraries=["libouter.dylib", "libinner.dylib"], minimum=minimum)
+    # Single names of another library, and other names for symbols.
+    passed = "3 15 6\n1 16 16\n"
+    for name, options, without in [
+        ("", " ".join(f"-Wl,-exported_symbol,_{n}" for n in ["twice", "add", "values", "choice", "counter", "bump"]), ()),
+        ("-listed", "-Wl,-reexported_symbols_list,names", ("lld",)),
+        ("-listed-old", "-Wl,-reexported_symbols_list,names", ("lld",)),
+    ]:
+        yield Program(f"c-reexport{name}", "c_reexport", [
+            library.format("libinner") + " inner.c", library.format("libouter") + f" outer.c -L. -linner {options}",
+            "cc main.c -L. -louter -Wl,-rpath,@executable_path -o out",
+        ], passed, libraries=["libouter.dylib", "libinner.dylib"], without=without,
+            minimum="11.0" if name == "-listed-old" else "13.0")
+    yield Program("c-alias", "c_alias", [
+        library.format("libalias") + " library.c -Wl,-alias,_real,_other -Wl,-alias,_numbers,_figures -Wl,-alias,_count,_tally",
+        "cc main.c libalias.dylib -Wl,-alias,_start,_main -Wl,-alias,_same,_also -Wl,-rpath,@executable_path -o out",
+    ], "6 11 2\n1 1 5\n", 3, libraries=["libalias.dylib"])
+    yield Program("c-alias-library", "c_alias_library", [
+        library.format("libinner") + " inner.c",
+        library.format("libouter") + " outer.c -L. -linner -Wl,-alias_list,aliases",
+        "cc main.c -L. -louter -Wl,-rpath,@executable_path -o out",
+    ], "3 7 1\n6 1 46\n", libraries=["libouter.dylib", "libinner.dylib"], without=("lld",))
+    yield Program("c-resolver", "c_resolver", [
+        library.format("libresolver") + " choose.c library.c",
+        "cc main.c libresolver.dylib -Wl,-rpath,@executable_path -o out",
+    ], "210 1\n11 3\n", libraries=["libresolver.dylib"], without=("lld", "bald", "bald-as-ld"))
     yield Program("c-weak", "c_weak", [
         library.format("libweak") + " library.c", "cc main.c other.c libweak.dylib -Wl,-rpath,@executable_path -o out",
         library.format("libweak") + " -DREMOVED library.c",
@@ -175,6 +208,11 @@ def programs():
     yield Program("c-tls-dylib", "c_tls", [library.format("libtls") + " variables.c",
                                            "cc main.c libtls.dylib -Wl,-rpath,@executable_path -o out"],
                   tls, libraries=["libtls.dylib"])
+    for name, options, minimum in [("", "", "13.0"), ("-dead-strip", "-O2 -Wl,-dead_strip", "13.0"), ("-old", "", "11.0")]:
+        yield Program(f"c-tls-weak{name}", "c_tls_weak", [
+            library.format("libtls") + f" library.c {options}", "cc -c kept.c", "ar libkept.a kept.o",
+            f"cc main.c other.c libtls.dylib -L. -lkept -Wl,-rpath,@executable_path {options} -o out"],
+            "6 1 6\n22 1 200\n2 7 9 0\n41 0\n", libraries=["libtls.dylib"], minimum=minimum)
     for name, option, names in [
         ("listed", "-exported_symbols_list,listed", ["_shown", "_shown_too", "_total"]),
         ("unlisted", "-unexported_symbols_list,unlisted", ["_shown", "_total"]),
@@ -188,6 +226,11 @@ def programs():
                   "61 1 1\n", linux=NOTHING)
     yield Program("c-library", "c_libc", ["cc -O2 main.c -o out"], "1 3 5 9\n10 1\nback\n8.8415 out\n-1 1\nhome\n", 6,
                   linux=NOTHING)
+    # 168 MB of code. A call on arm64 reaches 128 MB.
+    pads = [f"pad{i}.o" for i in range(6)]
+    yield Program("c-far", "c_far", [*(f"cc -c pad.c -o {pad}" for pad in pads),
+                                     f"cc main.c {' '.join(pads[:3])} middle.c {' '.join(pads[3:])} far.c -o out"],
+                  "far 5 3\nmain 111\nmiddle 2 6\nmiddle 145\nagain 1 5\n", 105, arches=["arm64"])
     yield Program("c-errors", "c_errors", ["!cc undefined.c -o undefined", "!cc twice.c again.c -o twice"])
 
     for name, options, minimum in [("", "", "13.0"), ("-optimized", "-O2 -Wl,-dead_strip", "13.0"), ("-old", "", "11.0")]:
@@ -197,7 +240,8 @@ def programs():
             f"cxx {options} -dynamiclib -install_name @rpath/libproblem.dylib library.cc -o libproblem.dylib",
             f"cxx {options} main.cc libproblem.dylib -Wl,-rpath,@executable_path -o out",
         ], "caught 2\nlibrary frame unwound\ncaught 4\n504\n", libraries=["libproblem.dylib"], minimum=minimum)
-        yield Program(f"cxx-frames{name}", "cxx_frames", [f"cxx {options} main.cc second.cc -o out"], FRAMES,
+        # Functions that only DWARF unwind records can describe, and others that call them.
+        yield Program(f"cxx-dwarf{name}", "cxx_dwarf", [f"cxx {options} main.cc frames.cc -o out"], FRAMES, 1,
                       minimum=minimum)
         yield Program(f"cxx-library{name}", "cxx_library", [f"cxx {options} main.cc join.cc -o out"], LIBRARY, 9,
                       linux=NOTHING, minimum=minimum)
@@ -492,7 +536,7 @@ def main():
         failed = 0
         with ThreadPoolExecutor(args.jobs) as pool:
             jobs = {pool.submit(setup.check, p, l, a): f"{p.name} {a} {l.name}"
-                    for p in chosen for a in arches for l in linkers}
+                    for p in chosen for a in arches if a in p.arches for l in linkers if l.name not in p.without}
             for job in as_completed(jobs):
                 if error := job.exception():
                     failed += 1

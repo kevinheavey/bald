@@ -47,7 +47,7 @@ private def lines (v : View) : List (List String) :=
     | .regular a => ["regular",hex a]
     | .absolute a => ["absolute",hex a]
     | .threadLocal a => ["threadLocal",hex a]
-    | .reexport l n => ["reexport",toString l,n]
+    | .reexport l n t => ["reexport",toString l,n,flag t "thread"]
     | .resolver s f => ["resolver",hex s,hex f]) ++
   v.symbols.toList.map (fun s =>
     ["symbol",s.name,flag s.external "e" ++ flag s.hidden "h",hex s.desc] ++ match s.place with

@@ -480,6 +480,8 @@ pub struct MapRequest<'a> {
     /// What a fresh image stores, sorted (see [`stored_ranges`]): the
     /// preparation faults only these pages. Empty: the whole file.
     pub stored: &'a [(u64, u64)],
+    /// A separate debug file to hold the end of the image.
+    pub tail: Option<&'a bald_output_split_map::Tail>,
 }
 
 /// The file ranges an image of these sections stores: its headers, each
@@ -528,6 +530,7 @@ pub fn map_output(par: &bald_par::Par, request: MapRequest<'_>) -> Result<Mapped
         upfront,
         upfront_code: (upfront_code, arch, lld),
         stored,
+        tail,
     } = request;
     let mapped_len = usize::try_from(total_size).map_err(|e| int_context(e, "output file exceeds address space"))?;
     let content_len = usize::try_from(symtab_off).map_err(|e| int_context(e, "symbol table exceeds address space"))?;
@@ -550,8 +553,8 @@ pub fn map_output(par: &bald_par::Par, request: MapRequest<'_>) -> Result<Mapped
         && bald_output_policy::output::PRODUCTION.late_fallocate(reused, prepared_covers_output, total_size)
         && bald_output_prepopulate::prepopulate_supported_on_file_system(file)
     {
-        let allocation_len =
-            libc::off_t::try_from(total_size).context("output file exceeds the platform file-offset limit")?;
+        let allocation_len = libc::off_t::try_from(tail.map_or(total_size, bald_output_split_map::Tail::at))
+            .context("output file exceeds the platform file-offset limit")?;
         check_reservation(fallocate(file, FallocateFlags::empty(), 0, allocation_len))?;
     }
 
@@ -559,7 +562,7 @@ pub fn map_output(par: &bald_par::Par, request: MapRequest<'_>) -> Result<Mapped
         Some(map) if !prepared_covers_output => grow_prepared_mapping(map, file, mapped_len)?,
         prepared => prepared,
     };
-    let map = match prepared {
+    let mut map = match prepared {
         Some(map) => map,
         // SAFETY: the link owns this output, and any prepared mapping is gone.
         None => {
@@ -568,6 +571,9 @@ pub fn map_output(par: &bald_par::Par, request: MapRequest<'_>) -> Result<Mapped
     };
     if map.len() < mapped_len {
         return Err(bald_error::internal("internal error: output mapping is shorter than the requested output size"));
+    }
+    if let Some(tail) = tail {
+        tail.overlay(&mut map, mapped_len)?;
     }
     #[cfg(target_os = "linux")]
     if streaming_write {
@@ -770,6 +776,7 @@ mod tests {
             upfront: &[],
             upfront_code: (&[], bald_elf_types::Arch::X86_64, false),
             stored: &[],
+            tail: None,
         }
     }
 

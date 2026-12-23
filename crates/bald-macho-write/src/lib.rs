@@ -171,6 +171,23 @@ pub fn build_symtab(par: &Par, input: &SymtabInputs<'_>) -> Result<BuiltSymtab> 
     Ok(BuiltSymtab { nlists: builder.nlists, strtab: builder.strtab.into_bytes(), import_index, nlocal, ndef })
 }
 
+/// Wait for the next signal of the gathering job this worker spawned; false
+/// once every sender is gone. Rayon does not promise to wake another worker
+/// for a job pushed to this one's queue: the pusher may have to run it. So
+/// when no signal comes, run the job here if it is still queued, rather than
+/// block on it for ever.
+pub fn next_gathered(par: &Par, gathered: &std::sync::mpsc::Receiver<()>) -> bool {
+    use std::sync::mpsc::RecvTimeoutError;
+    // Long enough for a woken worker to have taken the job.
+    match gathered.recv_timeout(std::time::Duration::from_millis(1)) {
+        Ok(()) => return true,
+        Err(RecvTimeoutError::Disconnected) => return false,
+        Err(RecvTimeoutError::Timeout) => {}
+    }
+    par.yield_local();
+    gathered.recv().is_ok()
+}
+
 struct SymtabBuilder<'data, Table = StringTable> {
     nlists: Vec<Nlist64>,
     strtab: Table,
@@ -253,8 +270,7 @@ impl<'data> SymtabBuilder<'data> {
                 }
                 Some(Err(_)) => return Ok(Err(next)),
                 // Only a panic while gathering drops every sender first.
-                // Only a panic while gathering drops every sender first.
-                None if gathered.recv().is_err() && slots[next].get().is_none() => return Ok(Err(next)),
+                None if !next_gathered(par, gathered) && slots[next].get().is_none() => return Ok(Err(next)),
                 None => {}
             }
         }

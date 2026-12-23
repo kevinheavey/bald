@@ -128,7 +128,9 @@ fn geometry_fixed(
         })
 }
 fn referred(state: &State, objects: &[(usize, CoffObject<'_>)], name: &[u8]) -> bool {
-    !state.movable(name_key(name))
+    // An import's slot is listed if only its jump is used, by the plain name.
+    name.strip_prefix(b"__imp_").is_some_and(|plain| referred(state, objects, plain))
+        || !state.movable(name_key(name))
         || objects.iter().any(|(_, object)| {
             object.symbols.iter().any(|s| {
                 s.section_number <= 0

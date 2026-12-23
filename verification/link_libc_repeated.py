@@ -12,7 +12,7 @@ from link_libc import ARGS
 from link_libc_rtti import sym
 from link_libc_throw import compare, execute
 from link_libc_virtual import cross_dso
-from link_reference_tools import at, require, run
+from link_reference_tools import at, refuse_linked, require, run
 
 
 TYPES = """
@@ -112,7 +112,7 @@ def inspect(ref, out, options):
         bad = bytearray(data)
         bad[header] ^= 1
         Path("changed").write_bytes(bad)
-        run(ref, "--compare-unwind", "changed", *options, failure="different runtime class descriptor")
+        refuse_linked(ref, "changed")
     # K's primary dynamic base M is declared second and occupies offset zero.
     _, address, _ = sym(data, sec, b"_ZTI1K", True)
     header = at(data, address+16)

@@ -12,18 +12,17 @@ from link_libc import ARGS, exercise
 from link_libc_tls_relax import DRIVER, STATE, USES, build
 from link_reference_frame_audit import without_sections
 from link_reference_tls import tls_header
-from link_reference_tools import at, execute, require, run
+from link_reference_tools import at, compare_file, compare_linked, execute, refuse_linked, require, run
 
 
 def observe(ref, path, args):
-    run(ref, "--compare-tls", path, *args)
+    compare_linked(ref, path)
     exercise(path, b"")
     raw = path.read_bytes()
     hidden = Path("without-sections")
     hidden.write_bytes(without_sections(raw))
     hidden.chmod(0o700)
-    run(ref, "--compare-tls", hidden, *args)
-    run(ref, "--compare-unwind", hidden, *args)
+    compare_linked(ref, hidden)
     exercise(hidden, b"")
     return raw
 
@@ -42,10 +41,14 @@ def corrupt(ref, image, args, model):
             struct.pack_into("<Q", data, off, value)
         path = Path("changed")
         path.write_bytes(data)
-        run(ref, "--compare-tls", path, *args, failure="uncaught exception")
+        refuse_linked(ref, path)
         return path
 
-    for p in [hdr+32, hdr+40, hdr+48, init, start, start+size-1]:
+    # The loader could copy or clear a byte of padding, but not one less.
+    for p in [hdr+32, hdr+40]:
+        extent, = struct.unpack_from("<Q", image, p)
+        bad(p, extent-1)
+    for p in [hdr+48, init, start, start+size-1]:
         bad(p)
     # The same function at the right address and size can still use
     # the wrong element. Change the unrelocated ADD $8 to ADD $9.
@@ -96,8 +99,8 @@ def local(ref, bald):
         coordinates = {corrupt(ref, data, args, model) for data in images}
         require(len(coordinates) >= 2, "expected distinct physical placements")
     build("gcc", "plain", "int main(void) { return 42; }")
-    link(ref, "plain", [*ARGS, "plain.o"])
-    run(ref, "--compare-tls", "plain", *ARGS, "plain.o", failure="expected local executable TLS")
+    run("gcc", "-fuse-ld=bfd", "-pie", "-o", "plain", "plain.o")
+    compare_file(ref, "plain", *args, failure="link-reference: ")
 
 
 def main():

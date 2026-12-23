@@ -17,13 +17,18 @@ def Jump.cell? : Jump → Option Nat
   | .cell a => some a
   | .code _ => none
 
-/-- What the arm64 machine code of a stub at an address and a file position does: it
-loads register x1, the second argument of a call, from the first address and jumps. -/
-def dispatch (b : ByteArray) (address p : Nat) : Option (Nat × Jump) :=
+/-- What the machine code of a stub at an address and a file position does: it loads the
+register of a call's second argument, x1 or %rsi, from the first address and jumps. -/
+def dispatch (b : ByteArray) (arch : Arch) (address p : Nat) : Option (Nat × Jump) :=
   let word := fun i => Relr.Elf.number b (p+4*i) 4
   let page := fun i => (address+4*i)/4096*4096+4096*extend 21 (4*Image.bits (word i) 5 19+Image.bits (word i) 29 2)
+  -- movq reference(%rip), %rsi; jmpq *cell(%rip)
+  if arch = .x64 then
+    let near := fun k => ((address+k+4 : Nat)+extend 32 (Relr.Elf.number b (p+k) 4)).toNat
+    if p+13 ≤ b.size ∧ Relr.Elf.number b p 3 = 0x358b48 ∧ Relr.Elf.number b (p+7) 2 = 0x25ff then
+      some (near 3,.cell (near 9)) else none
   -- adrp x1, reference; ldr x1, [x1, reference]
-  if p+12 ≤ b.size ∧ word 0 &&& 0x9f00001f = 0x90000001 ∧ word 1 &&& 0xffc003ff = 0xf9400021 then
+  else if p+12 ≤ b.size ∧ word 0 &&& 0x9f00001f = 0x90000001 ∧ word 1 &&& 0xffc003ff = 0xf9400021 then
     let reference := (page 0+8*Image.bits (word 1) 10 12).toNat
     -- b code
     if word 2 &&& 0xfc000000 = 0x14000000 then
@@ -70,8 +75,9 @@ def messages : Option (List Message) :=
 
 /-- Where every stub has to go. -/
 def dispatcher : Option Objc.Jump :=
-  let r := Referent.global Objc.dispatcher
-  if x.job.options.smallStubs then ((x.stub r).or (x.address r)).map .code
+  let r := x.job.resolved.named Objc.dispatcher
+  if x.job.arch == .x64 then (x.slot r).map .cell
+  else if x.job.options.smallStubs then ((x.stub r).or (x.address r)).map .code
   else if x.job.settled r then (x.address r).map .code
   else (x.slot r).map .cell
 
@@ -79,8 +85,8 @@ def dispatcher : Option Objc.Jump :=
 structure Sends (b : ByteArray) (v : View) (jump : Option Objc.Jump) (references : Std.HashMap Nat Nat) (m : Message) : Prop where
   named : x.address (.global s!"_objc_msgSend${m.selector}") = some m.stub
   known : references[m.reference]? = some m.text
-  code : ∃ at_ ∈ v.position m.stub (4*(Objc.code x.job.options.smallStubs).length), ∃ j ∈ jump,
-    Objc.dispatch b m.stub at_ = some (m.reference,j)
+  code : ∃ at_ ∈ v.position m.stub (Objc.code x.job.arch x.job.options.smallStubs).size, ∃ j ∈ jump,
+    Objc.dispatch b x.job.arch m.stub at_ = some (m.reference,j)
   /-- The name ends in a zero, and nothing can change it. -/
   text : ∃ s ∈ v.segments.toList, s.region.write = false ∧ ∃ at_ ∈ s.region.position m.text ((plain m.selector).size+1),
     (b.extract at_ (at_+((plain m.selector).size+1))).data = ((plain m.selector).push 0).data
@@ -102,7 +108,7 @@ structure Dispatches (b : ByteArray) (v : View) (ms : List Message) (jump : Opti
   sends : ∀ m ∈ ms, x.Sends b v jump references m
   /-- Each reference holds the address of the name, and nothing else. -/
   pointers : among references v.pointers.toList = Pointer.sorted (references.toList.map fun (r,t) => { address := r, word := .rebase t })
-  cell : ∀ c ∈ jump.bind Objc.Jump.cell?, (c,Referent.global Objc.dispatcher) ∈ x.cells
+  cell : ∀ c ∈ jump.bind Objc.Jump.cell?, (c,x.job.resolved.named Objc.dispatcher) ∈ x.cells
   /-- There is one record, which combines those of the inputs. -/
   info : (Objc.needs x.job.resolved.given).toOption.map (fun n => n.info.toList.map fun flags => (8,some 0,some flags)) =
     some (records b v)

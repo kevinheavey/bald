@@ -72,6 +72,7 @@ mod wasm_partial_proofs;
 mod wasm_relink_fuzzing;
 mod wasm_relocation_tuples;
 mod wasm_replace_bindings;
+mod wasm_room_layout;
 mod wasm_typed_operands;
 mod wasm_warm_edit_histories;
 mod weak_input_order;

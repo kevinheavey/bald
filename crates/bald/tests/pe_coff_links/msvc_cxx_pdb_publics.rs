@@ -167,3 +167,16 @@ fn small_section_alignment_keeps_each_sections_publics() {
     assert_eq!(reference.len(), 3, "{reference:?}");
     assert_eq!(reference, bald);
 }
+
+/// Dropping an object's only data symbols leaves no empty subsection for the
+/// linker to warn about, which `/wx` would make an error.
+#[test]
+fn symbols_that_all_go_with_unused_data_give_no_warning() {
+    let Some(t) = P::with_tools() else { return };
+    let source = "static int dead = 3; int *unused(void) { return &dead; } int main(void) { return 0; }\n";
+    let flags = ["-O1", "-g", "-gcodeview", "-ffunction-sections", "-fdata-sections"];
+    let object = t.cc_flags("x86_64-pc-windows-msvc", "unused.c", source, &flags);
+    let object = object.to_str().unwrap().to_owned();
+    let options = ["/entry:main", "/subsystem:console", "/nodefaultlib", "/debug", "/opt:ref", "/wx", &object];
+    linked_images(link_both(&t, "unused", "exe", &options));
+}

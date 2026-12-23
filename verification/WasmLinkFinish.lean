@@ -2,7 +2,7 @@ import WasmLinkCustoms
 import WasmLinkMeaningProofs
 import WasmLinkValidFile
 
-/-! Link for a fixed address: resolve names, find what is needed, place it,
+/-! Link: resolve names, find what is needed, place it,
 write it, then read the finished bytes and check them. `link_sound` says
 what every successful link has passed. -/
 namespace WasmLink.Meaning
@@ -10,8 +10,9 @@ open CoreLink
 
 /-! ## What starting the module needs -/
 
-/-- The entries that a table has when the module starts. -/
+/-- The entries that a table has when the module starts, or that a loader reserves in its one. -/
 def tableSize (m : Module) (t : Nat) : Nat :=
+  if isMovable m ∧ t = 0 then ((dylink? m).map (·.tableSize)).getD 0 else
   match ((m.imports.toList.filterMap fun i => match i.item with
       | .table t => some t
       | _ => none) ++ m.tables.toList)[t]? with
@@ -19,34 +20,53 @@ def tableSize (m : Module) (t : Nat) : Nat :=
   | none => 0
 
 /-- A segment that is copied when the module starts, to a place that exists. -/
-def Lands (room : Nat → Nat) (size : Nat) (p : Placement) : Prop :=
-  ∃ i e a, p = .active i e ∧ constant? e = some a ∧ a+size ≤ room i
+def Lands (m : Module) (room : Nat → Nat) (size : Nat) (p : Placement) : Prop :=
+  ∃ i e a, p = .active i e ∧ origin? m e = some a ∧ a+size ≤ room i
 
 /-- An import that the command line or an input asked for. -/
 def Wanted (s : Settings) (out : Module) (im : Image) (i : Import) : Prop :=
   (isMemory i.item = true ∧ s.importMemory = some (i.module, i.name)) ∨
-  (isTable i.item = true ∧ s.importTable = true ∧ i.module = "env" ∧ i.name = tableName) ∨
+  (isTable i.item = true ∧ (s.importTable = true ∨ s.options.movable = true) ∧ i.module = "env" ∧ i.name = tableName) ∨
   ∃ shape, (im.at (.outside i.module i.name shape)).isSome = true ∧ shape? out i.item = some shape
 
+/-- The bytes of memory that the module asks for. -/
+def leastMemory (m : Module) : Nat := ((memory? m).map fun l => l.min*2^(l.page.getD 16)).getD 0
+
+/-- What a loader has to know. It would refuse to load a module if it did not know
+that an import may be missing. -/
+def Link.Described (l : Link) (s : Settings) (out : Module) : Prop :=
+  ∃ d, dylink? out = some d ∧ d.needed = l.needed ∧ d.runpaths = s.runpaths ∧
+    ∀ i ∈ out.imports, (i.module = "env" ∨ i.module = "GOT.mem" ∨ i.module = "GOT.func") → l.optional i.name = true →
+      ∃ x ∈ d.imports, x.1 = "env" ∧ x.2.1 = i.name ∧ x.2.2 &&& 3 = 1
+
 /-- The engine can start the module, and its memory is as the options say. -/
-structure Starts (s : Settings) (out : Module) (im : Image) : Prop where
-  data : ∀ d ∈ out.data, Lands (fun _ => memorySize out) d.bytes.size d.placement
-  elements : ∀ e ∈ out.elements, Lands (tableSize out) e.items.size e.placement
+structure Starts (s : Settings) (l : Link) (out : Module) (im : Image) : Prop where
+  /-- `Begins` covers what code copies. -/
+  data : ∀ d ∈ out.data, d.placement = .passive ∨ Lands out (fun _ => memorySize out) d.bytes.size d.placement
+  elements : ∀ e ∈ out.elements, Lands out (tableSize out) e.items.size e.placement
   /-- An engine refuses to start a module if one import is missing. -/
   imports : ∀ i ∈ out.imports, Wanted s out im i
-  initial : ∀ n, s.initialMemory = some n → memorySize out = n
-  heap : ∀ n, s.initialHeap = n → ∀ t ∈ s.options.stackSize :: (im.stackTop.toList), t+n ≤ memorySize out
+  initial : ∀ n, s.initialMemory = some n → leastMemory out = n
+  heap : ∀ n, s.initialHeap = n → ∀ t ∈ im.stackTop.toList, t+n ≤ leastMemory out
+  /-- Only a loader can give a module a stack. -/
+  stack : s.options.movable = false → im.stackTop.isSome = true ∧ s.options.stackSize ≤ leastMemory out
+  size : memorySize out ≤ leastMemory out
   limit : (memory? out).map (·.max) = some (match s.maxMemory with
     | some n => some (n/pageSize)
-    | none => if s.growableMemory then none else some (memorySize out/pageSize))
+    | none => if s.growableMemory ∧ !s.options.shared then none else some (leastMemory out/pageSize))
   imported : ∀ p, s.importMemory = some p → ∃ i ∈ out.imports, isMemory i.item = true ∧ (i.module, i.name) = p
   table : s.exportTable = true → ∃ e ∈ out.exports, e.name = tableName ∧ e.space = .table
+  described : l.loads = true → l.Described s out
 
-def lands (room : Nat → Nat) (size : Nat) : Placement → Bool
-  | .active i e => (constant? e).any fun a => a+size ≤ room i
+def lands (m : Module) (room : Nat → Nat) (size : Nat) : Placement → Bool
+  | .active i e => (origin? m e).any fun a => a+size ≤ room i
   | _ => false
 
-theorem lands_sound {room size p} (h : lands room size p = true) : Lands room size p := by
+def passive : Placement → Bool | .passive => true | _ => false
+
+theorem passive_sound {p} (h : passive p = true) : p = .passive := by cases p <;> first | rfl | cases h
+
+theorem lands_sound {m room size p} (h : lands m room size p = true) : Lands m room size p := by
   cases p with
   | active i e =>
     obtain ⟨a, ha, h⟩ := (Option.any_eq_true _ _).mp h
@@ -55,7 +75,7 @@ theorem lands_sound {room size p} (h : lands room size p = true) : Lands room si
 
 def wanted (s : Settings) (out : Module) (im : Image) (i : Import) : Bool :=
   (isMemory i.item && s.importMemory == some (i.module, i.name)) ||
-  (isTable i.item && s.importTable && i.module == "env" && i.name == tableName) ||
+  (isTable i.item && (s.importTable || s.options.movable) && i.module == "env" && i.name == tableName) ||
   (shape? out i.item).any fun shape => (im.at (.outside i.module i.name shape)).isSome
 
 theorem wanted_sound {s out im i} (h : wanted s out im i = true) : Wanted s out im i := by
@@ -65,27 +85,49 @@ theorem wanted_sound {s out im i} (h : wanted s out im i = true) : Wanted s out 
   · exact .inr (.inl ⟨h, k, m, n⟩)
   · exact .inr (.inr ⟨shape, k, h⟩)
 
-def checkStarts (s : Settings) (out : Module) (im : Image) : Result Unit := do
-  require (out.data.all fun d => lands (fun _ => memorySize out) d.bytes.size d.placement) "data outside memory"
-  require (out.elements.all fun e => lands (tableSize out) e.items.size e.placement) "functions outside the table"
+def Link.checkDescribed (l : Link) (s : Settings) (out : Module) : Result Unit := do
+  let d ← must (dylink? out) "no facts for a loader"
+  require (d.needed = l.needed) "wrong libraries"
+  require (d.runpaths = s.runpaths) "wrong run paths"
+  checkAll (fun i => require ((i.module = "env" ∨ i.module = "GOT.mem" ∨ i.module = "GOT.func") → l.optional i.name = true →
+      d.imports.any (fun x => x.1 = "env" ∧ x.2.1 = i.name ∧ x.2.2 &&& 3 = 1) = true)
+    s!"{i.name} is not known to be weak") out.imports.toList
+
+theorem Link.checkDescribed_sound {l : Link} {s out} (h : l.checkDescribed s out = .ok ()) : l.Described s out := by
+  obtain ⟨d, hd, h⟩ := bind_ok.mp h
+  obtain ⟨_, h1, h⟩ := bind_ok.mp h
+  obtain ⟨_, h2, h⟩ := bind_ok.mp h
+  refine ⟨d, must_ok hd, require_iff h1, require_iff h2, fun i hi hm ho => ?_⟩
+  obtain ⟨x, hx, h⟩ := List.any_eq_true.mp (require_iff (checkAll_sound h i (Array.mem_toList_iff.mpr hi)) hm ho)
+  exact ⟨x, hx, by simpa using h⟩
+
+def checkStarts (s : Settings) (l : Link) (out : Module) (im : Image) : Result Unit := do
+  require (out.data.all fun d => passive d.placement || lands out (fun _ => memorySize out) d.bytes.size d.placement) "data outside memory"
+  require (out.elements.all fun e => lands out (tableSize out) e.items.size e.placement) "functions outside the table"
   checkAll (fun i => require (wanted s out im i) s!"unexpected import {i.module}.{i.name}") out.imports.toList
-  require (s.initialMemory.all (memorySize out = ·)) "wrong size of memory"
-  require ((s.options.stackSize :: im.stackTop.toList).all fun t => t+s.initialHeap ≤ memorySize out) "no room for the heap"
+  require (s.initialMemory.all (leastMemory out = ·)) "wrong size of memory"
+  require (im.stackTop.toList.all fun t => t+s.initialHeap ≤ leastMemory out) "no room for the heap"
+  require (s.options.movable = false → im.stackTop.isSome = true ∧ s.options.stackSize ≤ leastMemory out) "no stack"
+  require (memorySize out ≤ leastMemory out) "less memory than data"
   require ((memory? out).map (·.max) = some (match s.maxMemory with
     | some n => some (n/pageSize)
-    | none => if s.growableMemory then none else some (memorySize out/pageSize))) "wrong limit of memory"
+    | none => if s.growableMemory ∧ !s.options.shared then none else some (leastMemory out/pageSize))) "wrong limit of memory"
   require (s.importMemory.all fun p => out.imports.toList.any fun i => isMemory i.item && (i.module, i.name) == p)
     "memory is not imported"
   require (!s.exportTable || out.exports.toList.any fun e => e.name == tableName && e.space == .table) "the table is not exported"
+  if l.loads then l.checkDescribed s out
 
-theorem checkStarts_sound {s out im} (h : checkStarts s out im = .ok ()) : Starts s out im := by
+theorem checkStarts_sound {s l out im} (h : checkStarts s l out im = .ok ()) : Starts s l out im := by
   obtain ⟨_, h1, h⟩ := bind_ok.mp h
   obtain ⟨_, h2, h⟩ := bind_ok.mp h
   obtain ⟨_, h3, h⟩ := bind_ok.mp h
   obtain ⟨_, h4, h⟩ := bind_ok.mp h
   obtain ⟨_, h5, h⟩ := bind_ok.mp h
+  obtain ⟨_, h9, h⟩ := bind_ok.mp h
+  obtain ⟨_, h10, h⟩ := bind_ok.mp h
   obtain ⟨_, h6, h⟩ := bind_ok.mp h
-  obtain ⟨_, h7, h8⟩ := bind_ok.mp h
+  obtain ⟨_, h7, h⟩ := bind_ok.mp h
+  obtain ⟨_, h8, h11⟩ := bind_ok.mp h
   have h1 := require_ok.mp h1
   have h2 := require_ok.mp h2
   have h4 := require_ok.mp h4
@@ -94,7 +136,7 @@ theorem checkStarts_sound {s out im} (h : checkStarts s out im = .ok ()) : Start
   have h8 := require_ok.mp h8
   rw [Array.all_eq_true_iff_forall_mem] at h1 h2
   constructor
-  · exact fun d hd => lands_sound (h1 d hd)
+  · exact fun d hd => ((Bool.or_eq_true ..).mp (h1 d hd)).imp passive_sound lands_sound
   · exact fun e he => lands_sound (h2 e he)
   · exact fun i hi => wanted_sound (require_ok.mp (checkAll_sound h3 i (Array.mem_toList_iff.mpr hi)))
   · intro n hn
@@ -102,6 +144,8 @@ theorem checkStarts_sound {s out im} (h : checkStarts s out im = .ok ()) : Start
   · intro n hn t ht
     subst hn
     simpa using List.all_eq_true.mp h5 t ht
+  · exact require_iff h9
+  · exact require_iff h10
   · exact require_iff h6
   · intro p hp
     simp only [hp, Option.all_some, List.any_eq_true, Array.mem_toList_iff, Bool.and_eq_true, beq_iff_eq] at h7
@@ -109,37 +153,40 @@ theorem checkStarts_sound {s out im} (h : checkStarts s out im = .ok ()) : Start
   · intro ht
     simp only [ht, Bool.not_true, Bool.false_or, List.any_eq_true, Array.mem_toList_iff, Bool.and_eq_true, beq_iff_eq] at h8
     exact h8
+  · intro hl
+    simp only [hl, ite_true] at h11
+    exact Link.checkDescribed_sound h11
 
 /-! ## The finished file -/
 
-/-- `p` has the places of the function bodies in the file. -/
-def Located (b : ByteArray) (m : Module) (p : Positions) : Prop :=
-  p.imported = (importsOf m isFunc).size ∧
+/-- `p` has the places of the function bodies and of the joined sections' parts in the file. -/
+def Located (b : ByteArray) (m : Module) (joins : Array Join) (p : Positions) : Prop :=
+  p.imported = (importsOf m isFunc).size ∧ p.parts = partStarts joins ∧
   ∃ sections, readLayout b = .ok (m, sections) ∧
     (m.functions.size = 0 ∨ ∃ s ∈ sections, s.id = 10 ∧ p.bodies.size = m.functions.size ∧
       ∀ x ∈ p.bodies.toList.zip (m.functions.map (·.body)).toList, Stands s.contents x.2 x.1)
 
 def locate (m : Module) (sections : Array Section) (joins : Array Join) : Result Positions := do
   let imported := (importsOf m isFunc).size
-  if m.functions.size = 0 then return ⟨imported, #[], joins⟩
+  if m.functions.size = 0 then return ⟨imported, #[], partStarts joins⟩
   match sections.find? (·.id == 10) with
   | none => throw "no code section"
-  | some s => return ⟨imported, ← itemStarts (ending Codec.blob.get id) s.contents (m.functions.map (·.body)), joins⟩
+  | some s => return ⟨imported, ← itemStarts (ending Codec.blob.get id) s.contents (m.functions.map (·.body)), partStarts joins⟩
 
 theorem locate_sound {b m sections joins p} (read : readLayout b = .ok (m, sections))
-    (h : locate m sections joins = .ok p) : Located b m p := by
+    (h : locate m sections joins = .ok p) : Located b m joins p := by
   unfold locate at h
   split at h
   · rename_i none_
     cases h
-    exact ⟨rfl, sections, read, .inl none_⟩
+    exact ⟨rfl, rfl, sections, read, .inl none_⟩
   split at h
   · cases h
   rename_i s found
   obtain ⟨starts, hs, h⟩ := bind_ok.mp h
   cases h
   obtain ⟨size, stand⟩ := itemStarts_ok hs
-  exact ⟨rfl, sections, read, .inr ⟨s, Array.mem_of_find?_eq_some found,
+  exact ⟨rfl, rfl, sections, read, .inr ⟨s, Array.mem_of_find?_eq_some found,
     by simpa using Array.find?_some found, by simpa using size, stand⟩⟩
 
 /-- What a successful link has written. -/
@@ -148,7 +195,7 @@ structure Sound (s : Settings) (l : Link) (b : ByteArray) : Prop where
   valid : ∃ m, Tables.decode b = .ok m ∧ ∃ c, counted b = .ok c ∧ Valid m c
   /-- It does what the inputs say, and can start. Debug information and
   other joined sections describe it. -/
-  preserves : ∃ m im p, Tables.decode b = .ok m ∧ Preserves l m im ∧ Starts s m im ∧ Located b m p ∧
+  preserves : ∃ m im p, Tables.decode b = .ok m ∧ Preserves l m im ∧ Starts s l m im ∧ Located b m (l.joins s.strip) p ∧
     ∀ j ∈ l.joins s.strip, ∃ c ∈ m.customs, c.name = j.name ∧ ∀ x ∈ j.parts, Joined p l im j.name c.data x
 
 def checkJoin (p : Positions) (l : Link) (im : Image) (m : Module) (j : Join) : Result Unit := label j.name do
@@ -160,7 +207,7 @@ def verify (s : Settings) (l : Link) (im : Image) (b : ByteArray) : Result Unit 
   checkFile b
   let (m, sections) ← readLayout b
   check l m im
-  checkStarts s m im
+  checkStarts s l m im
   let p ← locate m sections (l.joins s.strip)
   checkAll (checkJoin p l im m) (l.joins s.strip).toList
 
@@ -179,13 +226,20 @@ theorem verify_sound {s l im b} (h : verify s l im b = .ok ()) : Sound s l b := 
 
 /-! ## The link -/
 
-/-- Undefined data that `--import-undefined` alone does not excuse. -/
-def Link.missingData (l : Link) (im : Image) : Option String :=
+/-- An undefined name that `--import-undefined` alone does not excuse. That
+option is for functions, though a host can supply what an input or a stub
+library says that it does. -/
+def Link.missing (l : Link) (im : Image) : Option String :=
   im.place.toList.findSome? fun (t, _) =>
     let in_ (f : Nat) (fixups : List Fixup) := fixups.findSome? fun fx => match fx.target with
       | .symbol i => match l.symbol? (f, i), l.referent f i with
-        | some s, .ok .null => if s.kind = .data ∧ !Symbol.weak s then
-            some s!"{(l.files[f]!).path}: undefined symbol: {s.name}" else none
+        | some s, .ok r =>
+          let excused := s.kind = .func ∨ Symbol.weak s ∨ Symbol.explicit s ∨ l.options.dynamic ∨
+            l.options.stubs.contains s.name ∨ l.supplied.contains (l.options.means s.name)
+          match r with
+          | .null | .thing (.outside ..) _ =>
+            if excused then none else some s!"{(l.files[f]!).path}: undefined symbol: {s.name}"
+          | _ => none
         | _, _ => none
       | _ => none
     match t with
@@ -195,15 +249,20 @@ def Link.missingData (l : Link) (im : Image) : Option String :=
 
 /-- What this linker cannot do yet, or the inputs do not allow. -/
 def Settings.refuse (s : Settings) (l : Link) : Result Unit := do
+  if let some e := l.wrongWidth then throw e
+  if s.checkLibraries then for (o, f) in l.files.toList.zipIdx do
+    for (sym, i) in o.symbols.toList.zipIdx do
+      if let some (.func type) := l.supplied[l.options.means sym.name]? then
+        if !Symbol.isLocal sym then if let some t := l.declared f i then
+          require (t = type) s!"function signature mismatch: {sym.name}, called in {o.path}"
   let (_, errors) := l.features s
   require errors.isEmpty ("\n".intercalate errors)
-  require (!s.sharedMemory) "--shared-memory is not supported"
   require (!s.compress || s.strip != .nothing || (l.joins s.strip).all fun j => !j.name.startsWith ".debug_")
     "--compress-relocations is incompatible with output debug information. Please pass --strip-debug or --strip-all"
 
 def checkMutable (s : Settings) (l : Link) (m : Module) : Result Unit := do
   if !s.checkFeatures ∨ (l.features s).1.contains "mutable-globals" then return
-  for i in m.imports do if let .global ⟨_, true⟩ := i.item then
+  for i in m.imports do if let .global ⟨_, true⟩ := i.item then if !i.module.startsWith "GOT." then
     throw s!"mutable global imported but 'mutable-globals' feature not present in inputs: `{i.name}`. Use --no-check-features to suppress."
   for e in m.exports do if e.space = .global then
     if (defined? m isGlobal m.globals e.index).any (·.type.mutable) then
@@ -211,14 +270,13 @@ def checkMutable (s : Settings) (l : Link) (m : Module) : Result Unit := do
 
 /-- The finished file, and warnings. -/
 def link (s : Settings) (inputs : List Input) : Result (ByteArray × List String) := do
-  require (!s.wide) "wasm64 is not supported"
   require (!s.relocatable) "-r is not supported"
   let l ← resolve s.options inputs
   Settings.refuse s l
   let warnings := l.mismatches
   require (!s.fatalWarnings || warnings.isEmpty) ("\n".intercalate warnings)
   let p ← l.plan s
-  if s.options.allowUndefined ∧ !s.ignoreUndefined then if let some e := l.missingData p.image then throw e
+  if s.options.allowUndefined ∧ !s.ignoreUndefined then if let some e := l.missing p.image then throw e
   let (w, m, groups) ← p.write
   checkMutable s l m
   let customs ← w.customs m groups (l.joins s.strip)
@@ -231,7 +289,6 @@ and does what the inputs say. -/
 theorem link_sound {s : Settings} {inputs : List Input} {b : ByteArray} {warnings : List String}
     (h : link s inputs = .ok (b, warnings)) : ∃ l, resolve s.options inputs = .ok l ∧ Sound s l b := by
   unfold link at h
-  obtain ⟨_, _, h⟩ := bind_ok.mp h
   obtain ⟨_, _, h⟩ := bind_ok.mp h
   obtain ⟨l, hl, h⟩ := bind_ok.mp h
   refine ⟨l, hl, ?_⟩

@@ -16,7 +16,9 @@ from link_libc_interop import CPP, NAMES, RUST, execute, inspect
 from link_libc_rtti import sym
 from link_libc_throw import execute as statuses
 from link_libc_vmi import TYPES, THROW, descriptor, inspect as descriptors
-from link_reference_tools import assemble, rela_entries, require, run, symbol_name
+from link_reference_tools import (
+    assemble, compare_linked, refuse_linked, rela_entries, require, run, symbol_name,
+)
 
 
 VARIABLES = """
@@ -68,7 +70,7 @@ def corrupt(ref, out, args):
 
 
 def compare_types(ref, out, args):
-    run(ref, "--compare-unwind", out, *args)
+    compare_linked(ref, out)
     data = out.read_bytes()
     syms, rows = evidence(data)
     if (b"_ZTIi", 5) in rows:
@@ -76,7 +78,7 @@ def compare_types(ref, out, args):
         bad = bytearray(data)
         struct.pack_into("<Q", bad, syms[b"_ZTIi"][1]+16, 8)
         Path("short-type").write_bytes(bad)
-        run(ref, "--compare-tls", "short-type", *args, failure="uncaught exception")
+        refuse_linked(ref, "short-type")
 
 
 def mixed(ref, clang, drivers):
@@ -104,7 +106,7 @@ def mixed(ref, clang, drivers):
             inspect(ref, out, args, NAMES[::order])
             corrupt(ref, out, args)
             if not i:
-                run(ref, "--compare-tls", out, *args)
+                compare_linked(ref, out)
             for driver in drivers:
                 run("g++", driver, "-pie", "-pthread", "-Wl,-rpath,"+search, "-o", "other",
                     *files, "state.so", std, "-lgcc_s")
@@ -196,7 +198,7 @@ def classes(ref, clang, drivers):
     for driver in drivers:
         run("g++", driver, "-pie", "-Wl,-rpath,$ORIGIN", "-o", "other", *files)
         statuses(Path("other"), expected)
-        run(ref, "--compare-unwind", "other", *opts)
+        compare_linked(ref, "other")
 
 
 def main():

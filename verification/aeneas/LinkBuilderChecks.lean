@@ -30,34 +30,37 @@ open File
 #guard (File.read (program.redirect 11 (checked "_17" 12 12))).isNone
 #guard (shape (program.redirect 19 (branch "_36" 21 21))).isNone
 #guard (shape (program.edit 21 "_43" (.use (.copy "_9.strtab_hash" .u64)))).isNone
-#guard (shape (program.edit 30 "_58" (.use (.copy "_9.branch_hash" .u64)))).isNone
-#guard (launch (program.redirect 43 (checked "_78" 44 44))).isNone
-#guard (finish (program.edit 223 "_1027" (.use (.bool true)))).isNone
-#guard (finish (program.edit 387 "_1280" (.use (.move "_64" .other)))).isNone
+#guard (shape (program.edit 36 "_64" (.use (.copy "_9.branch_hash" .u64)))).isNone
+#guard (shape (program.redirect 25 (branch "_47" 32 26))).isNone
+#guard (shape (program.edit 27 "_49" (.other "&(*_20) with_metadata(read _20.metadata)"))).isNone
+#guard (shape (program.redirect 28 (branch "_48" 31 29))).isNone
+#guard (launch (program.redirect 49 (checked "_84" 50 50))).isNone
+#guard (finish (program.edit 229 "_1033" (.use (.bool true)))).isNone
+#guard (finish (program.edit 393 "_1286" (.use (.move "_70" .other)))).isNone
 
 end
 
 section
 open Iteration
 
-#guard (advance (program.redirect 604 (checked "_97" 605 605))).isNone
-#guard (advance (program.edit 613 "_110" (.binary (.add .panic)
-  (.copy "_74" .usize) (.int .usize 8)))).isNone
-#guard (choose (program.edit 614 "_114" (.use (.int .usize 4)))).isNone
-#guard (choose (program.edit 614 "_117" (.other "&_9.sechash"))).isNone
-#guard (choose (program.edit 616 "_125" (.other "&_9.sechash"))).isNone
-#guard (choose (program.edit 617 "_136" (.other "&_9.deletions"))).isNone
-#guard (choose (program.edit 617 "_144" (.other "&_9.eh_shndx"))).isNone
-#guard (choose (program.redirect 625 (branch "_149" 627 626))).isNone
-#guard (offsets (program.edit 640 "_176" (.use (.copy "_157.section" .other)))).isNone
-#guard (offsets (program.redirect 643 (present "_192" 644 644))).isNone
-#guard (copy (program.redirect 646 (present "_197" 698 647))).isNone
-#guard (copy (program.redirect 698 (branch "_257" 721 721))).isNone
-#guard (copy (program.edit 722 "_285" (.other "&mut _64"))).isNone
-#guard (copy (program.edit 723 "(*_284)" (.use (.bool false)))).isNone
-#guard (copy (program.edit 723 "_293" (.use (.copy "_191" .u64)))).isNone
-#guard (copy (program.edit 728 "_287" (.use (.move "_289" .other)))).isNone
-#guard (copy (program.redirect 930 (.jump 54))).isNone
+#guard (advance (program.redirect 610 (checked "_103" 611 611))).isNone
+#guard (advance (program.edit 619 "_116" (.binary (.add .panic)
+  (.copy "_80" .usize) (.int .usize 8)))).isNone
+#guard (choose (program.edit 620 "_120" (.use (.int .usize 4)))).isNone
+#guard (choose (program.edit 620 "_123" (.other "&_9.sechash"))).isNone
+#guard (choose (program.edit 622 "_131" (.other "&_9.sechash"))).isNone
+#guard (choose (program.edit 623 "_142" (.other "&_9.deletions"))).isNone
+#guard (choose (program.edit 623 "_150" (.other "&_9.eh_shndx"))).isNone
+#guard (choose (program.redirect 631 (branch "_155" 633 632))).isNone
+#guard (offsets (program.edit 646 "_182" (.use (.copy "_163.section" .other)))).isNone
+#guard (offsets (program.redirect 649 (present "_198" 650 650))).isNone
+#guard (copy (program.redirect 652 (present "_203" 704 653))).isNone
+#guard (copy (program.redirect 704 (branch "_263" 727 727))).isNone
+#guard (copy (program.edit 728 "_291" (.other "&mut _70"))).isNone
+#guard (copy (program.edit 729 "(*_290)" (.use (.bool false)))).isNone
+#guard (copy (program.edit 729 "_299" (.use (.copy "_197" .u64)))).isNone
+#guard (copy (program.edit 734 "_293" (.use (.move "_295" .other)))).isNone
+#guard (copy (program.redirect 936 (.jump 60))).isNone
 
 end
 

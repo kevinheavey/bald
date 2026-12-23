@@ -48,6 +48,21 @@ pub fn rewrite_symbols(
                     .context("ELF extended section-index table is outside the image")
             })
             .transpose()?;
+        // Sections are dropped from the end of most images, past all those
+        // that define symbols: then no symbol, and nothing naming one, changes.
+        let first = dropped.iter().position(|&dropped| dropped).unwrap_or(dropped.len());
+        let indexed = |&i: &usize| {
+            matches!(shdrs[i].sh_type, SHT_GROUP | SHT_REL | SHT_RELA) && shdrs[i].sh_link as usize == table
+        };
+        if extended.is_none()
+            && !kept.iter().any(indexed)
+            && symbols.chunks_exact(symbol_size).all(|symbol| {
+                let shndx = endian.read16(symbol, shndx_at).unwrap_or_default();
+                usize::from(shndx) < first || shndx >= SHN_LORESERVE && shndx != SHN_XINDEX
+            })
+        {
+            continue;
+        }
         // A loaded relocation section keeps its bytes where they are, so
         // the symbols it indexes cannot move: the dropped sections' symbols
         // then stay, undefined.

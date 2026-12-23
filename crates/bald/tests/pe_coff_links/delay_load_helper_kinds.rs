@@ -140,3 +140,34 @@ fn delay_load_helper_kinds_keep_decoration_guards_and_thunks() {
         }
     }
 }
+
+/// An empty section ends a table. The delay-load slots, and an incremental
+/// link's reserve, go between it and the zero storage behind it.
+#[test]
+fn a_table_ended_by_an_empty_section_keeps_its_length() {
+    let Some(f) = Fixture::with_tools(&[]) else { return };
+    let table = f.cc(
+        "table",
+        ".text\n.globl entry\nentry: call api\nret\n.globl __delayLoadHelper2\n__delayLoadHelper2: ret\n\
+         .section .data$a,\"dw\"\nbegin: .quad 1, 2\n.section .data$z,\"dw\"\nend:\n.bss\nzeros: .zero 64\n\
+         .section .rdata,\"dr\"\n.quad begin, end, zeros\n",
+        Arch::X64,
+    );
+    let api = f.imp("api", "a.dll", Arch::X64, 0);
+    for linker in LINKERS {
+        for flags in [&["/delayload:a.dll"][..], &[], &["/incremental"], &["/incremental", "/delayload:a.dll"]] {
+            if linker == Linker::Lld && flags.contains(&"/incremental") {
+                continue;
+            }
+            let (image, _) = f.link(linker, "table", &[&table, &api], flags);
+            let data = u64::from(image.find(b".data").unwrap().rva);
+            let [begin, end, zeros] =
+                [0, 8, 16].map(|at| le(&image.section(b".rdata")[at..at + 8]) - image.base - data);
+            assert_eq!(begin, 0);
+            // An incremental link gives the table itself room to grow.
+            let room = if flags.contains(&"/incremental") { 256 } else { 0 };
+            assert!((16..=16 + room).contains(&end), "{linker:?} {flags:?}: {end:#x}");
+            assert!(zeros >= end, "{linker:?} {flags:?}: {zeros:#x}");
+        }
+    }
+}

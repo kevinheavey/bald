@@ -106,6 +106,21 @@ structure DataInCode where
   kind : Nat
   deriving DecidableEq, Repr, Inhabited
 
+/-- What `__eh_frame` says about one function. -/
+structure FrameRecord where
+  /-- A position in `ObjectFile.sections`, and where the record starts there. -/
+  section_ : Nat
+  start : Nat
+  /-- These are positions in `ObjectFile.symbols`. -/
+  function : Nat
+  personality : Option Nat
+  lsda : Option Nat
+  /-- Bytes of code. -/
+  length : Nat
+  /-- The instructions of the CIE, then those of the function. -/
+  program : ByteArray
+  deriving Inhabited
+
 structure ObjectFile where
   path : String
   arch : Arch
@@ -118,6 +133,11 @@ structure ObjectFile where
   /-- Each LC_LINKER_OPTION, as the arguments it adds. -/
   options : List (List String)
   dataInCode : Array DataInCode
+  /-- The reader leaves this empty. `ObjectFile.explicit` fills it in. -/
+  frames : Array FrameRecord := #[]
+  /-- Functions that choose what a name stands for when the program runs, as
+  positions in `symbols` of the name and of the function. `ObjectFile.expand` fills this in. -/
+  resolvers : Array (Nat × Nat) := #[]
   deriving Inhabited
 
 structure LibraryExport where

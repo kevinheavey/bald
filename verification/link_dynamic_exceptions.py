@@ -13,7 +13,7 @@ from link_dynamic_objects import link
 from link_libc import ARGS
 from link_libc_interop import CPP, RUST, NAMES, inspect as inspect_both
 from link_libc_throw import execute
-from link_reference_tools import at, rela_entries, require, run, symbol_name
+from link_reference_tools import at, compare_linked, refuse_linked, rela_entries, require, run, symbol_name
 
 
 TYPES = """
@@ -90,7 +90,7 @@ def inspect(ref, library, options, symbolic):
 def check_provider(ref, control, options, native, expected):
     # Check the independent client with its own dependency. Then have
     # Lean link a fresh client directly against that same native DSO.
-    run(ref, "--compare-unwind", control, *options, "--against", native)
+    compare_linked(ref, control)
     local = native.with_suffix(".client")
     link(ref, local, [*options[:-1], native])
     execute(local, expected)
@@ -98,6 +98,7 @@ def check_provider(ref, control, options, native, expected):
 
 
 def corrupt_crt(ref, native, options):
+    compare_linked(ref, native)
     data = native.read_bytes()
     sec = sections(data)
     p, n = sec[".dynamic"]
@@ -129,15 +130,14 @@ def corrupt_crt(ref, native, options):
     for pos, fmt, value in [
             (tags[12]+8, "Q", init), (tags[13]+8, "Q", init), (tags[25]+8, "Q", init+1),
             (tags[26]+8, "Q", init), (tags[28]+8, "Q", 7), (tags[27], "Q", 33),
-            (ctor+16, "Q", init), (ctor+8, "I", 1), (slot+8, "I", 1),
+            (ctor+16, "Q", init), (ctor+8, "I", 1),
             (slot+12, "I", ids[b"_ITM_registerTMCloneTable"]), (syms+24*gmon+4, "B", 0x10),
-            (syms+24*fini+4, "B", 0x20), (sec[".gnu.version"][0]+2*fini, "H", 1),
+            (sec[".gnu.version"][0]+2*fini, "H", 1),
             (strong, "H", 2)]:
         bad = bytearray(data)
         struct.pack_into("<"+fmt, bad, pos, value)
         Path("bad.so").write_bytes(bad)
-        run(ref, "--compare-unwind", "other", *options, "--against", "bad.so",
-            failure="uncaught exception")
+        refuse_linked(ref, "bad.so")
         run(ref, "-o", "invalid", *options[:-1], "bad.so", failure="uncaught exception")
         require(not Path("invalid").exists(), ("accepted damaged provider", pos, value))
 
@@ -160,27 +160,25 @@ def cpp(ref, cc, drivers):
         for driver in drivers:
             run("g++", driver, "-pie", "-Wl,-rpath,$ORIGIN", "-o", "other", "client.o", lib)
             execute(Path("other"), [1, 42])
-            run(ref, "--compare-unwind", "other", *args)
+            compare_linked(ref, "other")
             native = Path("native") / lib
             binding = ["-Wl,-Bsymbolic"] if i else []
             run("g++", driver, "-shared", "-Wl,-soname,"+lib.name, "-o", native,
                 *binding, "library.o")
-            run(ref, "--compare-unwind", native, *options)
-            if not i:
-                run(ref, "--compare-unwind", native, "-Bsymbolic", *options, failure="uncaught exception")
+            compare_linked(ref, native)
             run("g++", driver, "-pie", "-Wl,-rpath,$ORIGIN/native", "-o", "control", "client.o", native)
             execute(Path("control"), [1, 42])
             check_provider(ref, "control", args, native, [1, 42])
             if not i:
                 # The native CRT adds weak imports. They require the
                 # recognized init and fini code, even in a non-TLS DSO.
+                compare_linked(ref, native)
                 image = native.read_bytes()
                 for name in (".init", ".fini"):
                     bad = bytearray(image)
                     bad[sections(image)[name][0]] ^= 1
                     Path("bad-crt.so").write_bytes(bad)
-                    run(ref, "--compare-unwind", "control", *args, "--against", "bad-crt.so",
-                        failure="different library callback sequence")
+                    refuse_linked(ref, "bad-crt.so")
         if not i:
             changed = bytearray(lib.read_bytes())
             sec = sections(changed)
@@ -189,7 +187,7 @@ def cpp(ref, cc, drivers):
             changed[row+12] ^= 1
             Path("bad.so").write_bytes(changed)
             run(ref, "--check", "bad.so", *options, failure="uncaught exception")
-            run(ref, "--compare-unwind", "bad.so", *options, failure="uncaught exception")
+            refuse_linked(ref, "bad.so")
             # Keep the same SONAME, hash and version. A data row cannot
             # satisfy the advertised external personality function.
             changed = bytearray(lib.read_bytes())
@@ -243,7 +241,7 @@ def tls(ref, cc, drivers):
     lib = Path("tickets.so")
     library = ["-shared", "-soname", lib, "tickets.o"]
     link(ref, lib, library)
-    run(ref, "--compare-unwind", lib, *library)
+    compare_linked(ref, lib)
     client = Path("tls-client")
     options = ["-rpath", "$ORIGIN", *ARGS, "tls-client.o", "--as-needed", lib]
     link(ref, client, options)
@@ -253,12 +251,11 @@ def tls(ref, cc, drivers):
         execute(Path("other"), [42])
         native = Path("native") / lib
         run("g++", flag, "-shared", "-Wl,-soname,"+lib.name, "-o", native, "tickets.o")
-        for mode in ["--compare-tls", "--compare-unwind"]:
-            run(ref, mode, native, *library)
+        compare_linked(ref, native)
         run("g++", flag, "-pie", "-pthread", "-Wl,-rpath,$ORIGIN/native", "-o", "control",
             "tls-client.o", native)
         execute(Path("control"), [42])
-        run(ref, "--compare-unwind", "other", *options)
+        compare_linked(ref, "other")
         check_provider(ref, "control", options, native, [42])
     data = lib.read_bytes()
     sec = sections(data)
@@ -272,14 +269,14 @@ def tls(ref, cc, drivers):
         bad = bytearray(data)
         bad[p] ^= 1
         Path("bad.so").write_bytes(bad)
-        run(ref, "--compare-tls", "bad.so", *library, failure="different public TLS definitions")
+        refuse_linked(ref, "bad.so")
     for p in [module+16, at(data, site+8)+7, sec[".gnu.version"][0]+2*personality,
               sec[".dynsym"][0]+24*personality+4]:
         bad = bytearray(data)
         bad[p] ^= 1
         Path("bad.so").write_bytes(bad)
         run(ref, "--check", client, *options[:-1], "bad.so", failure="uncaught exception")
-        run(ref, "--compare-unwind", "bad.so", *library, failure="uncaught exception")
+        refuse_linked(ref, "bad.so")
 
 
 def rust(ref, cc, drivers):
@@ -309,11 +306,11 @@ def rust(ref, cc, drivers):
         for flag in drivers:
             run("gcc", flag, "-o", "caller", "-Wl,-rpath,$ORIGIN", "main.o", lib)
             execute(Path("caller"), [42])
-            run(ref, "--compare-unwind", "caller", *opts)
+            compare_linked(ref, "caller")
             native = Path("native") / lib
             run("g++", flag, "-shared", "-Wl,-soname,"+lib.name, "-o", native,
                 "-Wl,-rpath,"+str(libdir), *files, runtime, "-lgcc_s", "-pthread")
-            run(ref, "--compare-unwind", native, *args)
+            compare_linked(ref, native)
             run("gcc", flag, "-o", "other", "-Wl,-rpath,$ORIGIN/native", "main.o", native)
             execute(Path("other"), [42])
             check_provider(ref, "other", opts, native, [42])

@@ -81,10 +81,10 @@ SHARED_RUN = {
     "bald-args-output-mode",
     "bald-codeview-reindex", "bald-elf-replace-first",
     "bald-elf-replace-reloc-aarch64", "bald-elf-replace-reloc-riscv64", "bald-gc-edges",
-    "bald-input-cache-merge-scan", "bald-input-dedup", "bald-input-facts", "bald-input-file-name",
+    "bald-input-cache-merge-scan", "bald-input-dedup",
     "bald-input-patch-relocs",
     "bald-layout-bin-chunks", "bald-lld-lto-options",
-    "bald-llvm-lto-types", "bald-macho-chain-encoding",
+    "bald-macho-chain-encoding",
     "bald-pe-lto-support", "bald-pe-write-types",
     "bald-validate-slots",
 }

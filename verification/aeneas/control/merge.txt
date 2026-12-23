@@ -55,8 +55,8 @@ layout-bin-classify p7 pack_section::{impl * for *::{closure}<*>}::call_once
 layout-bin-classify p8 pack_section::{impl * for *::{closure#1}<*>}::call_once
 layout-bin-classify p9 pack_section::{impl * for *::{closure#2}<*>}::call_once
 layout-bin-classify p10 pack_section::{impl * for *::{closure#3}<*>}::call_once
-layout-bin-core bin serial::bin
-layout-bin-core binImpl serial::bin_impl
+layout-bin-serial bin bald_layout_bin_serial::bin
+layout-bin-serial assign bin_impl::{impl * for *::{closure*}<*>}::call_mut @|= place.text_group
 layout-bin-order +place bald_layout_bin_order::lay_out
 layout-bin-order +geometry bald_layout_bin_order::input_geometry
 layout-bin-order +reserved input_geometry::{impl * for *::{closure}<*>}::call_once

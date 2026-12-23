@@ -318,7 +318,6 @@ fn compare(c: &Case, program: &Program, links: &[Link], linked: &[usize]) -> Res
         }
         if let Some(meaning) = &meaning
             && link.kind == Kind::Executable
-            && !program.shape.atomics
             && link.partial.is_none()
             && link.library.is_none()
             && !link.null_data()

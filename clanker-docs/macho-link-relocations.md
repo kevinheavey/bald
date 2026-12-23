@@ -54,7 +54,8 @@ linker's own proof.
 - **Optimization hints** (`LC_LINKER_OPTIMIZATION_HINT`) shorten finished
   code. Skipping them is correct.
 - **Frames without relocations.** x86-64 objects leave out some of the
-  relocations in `__eh_frame`. The reader of frames must supply them.
+  relocations in `__eh_frame`. `MachoLinkFrames` reads those frames in the
+  object's own address space.
 - **Writability.** `apply` returns a pointer in read-only data. The writer of
   dyld's tables must refuse it.
 

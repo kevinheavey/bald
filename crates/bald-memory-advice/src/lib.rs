@@ -76,6 +76,17 @@ pub fn output_folios_if(eligible: impl FnOnce() -> bool) -> impl Drop {
     )
 }
 
+/// Nothing to lift here.
+#[cfg(not(target_os = "linux"))]
+#[must_use = "keep the guard until the parallel writers have finished"]
+pub fn output_folios_if(_eligible: impl FnOnce() -> bool) -> impl Drop {
+    struct Nothing;
+    impl Drop for Nothing {
+        fn drop(&mut self) {}
+    }
+    Nothing
+}
+
 /// Allow transparent huge pages and heap advice throughout Wasm and PE
 /// links. PE calls this on its worker pool to avoid slowing tiny DLLs.
 /// Mach-O keeps huge pages off for faster small links.

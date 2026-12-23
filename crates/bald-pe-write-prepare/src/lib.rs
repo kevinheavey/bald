@@ -449,7 +449,7 @@ pub fn prepare_timed<'a>(
         let offsets = symbols.common_place.values_mut();
         for off in offsets.chain(symbols.common_spans.iter_mut().map(|(off, _)| off)) {
             *off += synthetics.islands.moved(out, *off);
-            synthetics.moved_zeros.iter().filter(|zeros| zeros.out == out).for_each(|zeros| zeros.follow(off));
+            synthetics.moved_zeros.follow(out, off);
         }
     }
     Ok(Prepared {

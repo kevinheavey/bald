@@ -11,7 +11,7 @@ from link_dynamic_objects import link
 from link_libc import ARGS
 from link_libc_throw import compare, execute
 from link_libc_virtual import cross_dso
-from link_reference_tools import rela_entries, require, run, symbol_name
+from link_reference_tools import refuse_linked, rela_entries, require, run, symbol_name
 
 
 TYPES = """
@@ -102,7 +102,7 @@ def inspect(ref, out, options):
             bad = bytearray(data)
             struct.pack_into("<I", bad, slots[old][0]+12, slots[new][1])
             Path("changed").write_bytes(bad)
-            run(ref, "--compare-unwind", "changed", *options, failure="uncaught exception")
+            refuse_linked(ref, "changed")
         bad = bytearray(data)
         base = sec[".gnu.version"][0]
         dst = base+2*slots["Du", 1][1]
@@ -110,7 +110,7 @@ def inspect(ref, out, options):
         require(bad[dst:dst+2] != bad[src:src+2], "expected distinct version indices")
         bad[dst:dst+2] = bad[src:src+2]
         Path("changed").write_bytes(bad)
-        run(ref, "--compare-unwind", "changed", *options, failure="uncaught exception")
+        refuse_linked(ref, "changed")
 
 
 def copies(ref, inputs, options):
@@ -126,7 +126,7 @@ def copies(ref, inputs, options):
         bad = bytearray(data)
         struct.pack_into("<Q", bad, field, 16 if width == 32 else 32)
         Path("changed").write_bytes(bad)
-        run(ref, "--compare-unwind", "changed", *options, failure="uncaught exception")
+        refuse_linked(ref, "changed")
 
 
 def main():

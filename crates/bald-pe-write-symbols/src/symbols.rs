@@ -10,6 +10,7 @@ use bald_pe_names::names::NameMap;
 use bald_pe_section_plan::SectionPlan;
 use bald_pe_write_plan::OutSec;
 use bald_pe_write_types::{CommonAlignment, OutputSectionId};
+use bald_script_sections::Place;
 use rustc_hash::{FxHashMap, FxHashSet};
 pub struct SymbolPlan<'a> {
     pub defined: NameMap<'a, ()>,
@@ -112,7 +113,7 @@ pub fn plan<'a>(
             objects,
             sections,
             &mut defined,
-            script.and_then(bald_script_claim::Claim::common_place),
+            script,
             stdcall.common_alignment(),
             !gnu_ld,
             opts.strict_absolutes,
@@ -276,25 +277,27 @@ fn allocate_commons<'a>(
     objects: &'a [CoffObject<'a>],
     sections: &mut SectionPlan<'a>,
     defined: &mut NameMap<'a, ()>,
-    common_place: Option<bald_script_sections::Place<'a>>,
+    script: Option<&'a bald_script_sections::Sections>,
     alignment: CommonAlignment,
     keep_history: bool,
     strict_absolutes: bool,
     absolutes: &FxHashSet<&[u8]>,
 ) -> Result<CommonLayout<'a>> {
-    if matches!(common_place, Some(bald_script_sections::Place::Discard)) {
-        return Ok((FxHashMap::default(), None, Vec::new()));
-    }
-    let common_name = match common_place {
-        Some(bald_script_sections::Place::Into { name, .. }) => name,
-        _ => b".bss",
-    };
     let mut commons = if keep_history {
         bald_pe_common_chunks::collect(par, objects, &sections.placements, alignment, strict_absolutes)?
     } else {
         // As in GNU ld, an absolute definition replaces a common too.
         let defined = |name: &[u8]| defined.contains_key(name) || absolutes.contains(name);
         bald_pe_common_chunks::gnu(objects, defined, alignment)
+    };
+    let common_place = match script {
+        Some(script) => scripted_place(objects, script, &commons)?,
+        None => None,
+    };
+    let common_name = match common_place {
+        Some(Place::Discard) => return Ok((FxHashMap::default(), None, Vec::new())),
+        Some(Place::Into { name, .. }) => name,
+        None => b".bss",
     };
     if commons.is_empty() {
         return Ok((FxHashMap::default(), None, Vec::new()));
@@ -332,6 +335,47 @@ fn allocate_commons<'a>(
         output.align = output.align.max(align);
     }
     Ok((placements, Some(index), spans))
+}
+
+/// Where a script puts the common symbols, each of which goes with the file
+/// that has the largest copy of it. An image keeps them all in one section.
+fn scripted_place<'a>(
+    objects: &'a [CoffObject<'a>],
+    script: &'a bald_script_sections::Sections,
+    commons: &[bald_pe_common_chunks::Chunk<'a>],
+) -> Result<Option<Place<'a>>> {
+    use bald_script_claim::Claim as _;
+    let mut owners: FxHashMap<&[u8], (usize, &CoffObject<'_>)> = FxHashMap::default();
+    for object in objects {
+        for symbol in &object.symbols {
+            let Some(size) = symbol.common_size() else { continue };
+            let owner = owners.entry(object.symbol_name(symbol)).or_insert((size as usize, object));
+            if size as usize > owner.0 {
+                *owner = (size as usize, object);
+            }
+        }
+    }
+    let mut found: Option<(&[u8], Option<Place<'_>>)> = None;
+    for &(name, ..) in commons {
+        let Some((_, object)) = owners.get(name) else { continue };
+        let place = script.common_place_for(Some(object.origin.source(&object.name)));
+        let output = |place: Option<Place<'a>>| match place {
+            Some(Place::Into { name, .. }) => Some(name),
+            Some(Place::Discard) => None,
+            None => Some(b".bss".as_slice()),
+        };
+        match found {
+            Some((first, other)) if output(other) != output(place) => bail!(
+                "the linker script puts the common symbols `{}` and `{}` in different output sections, \
+                 which is not supported for PE; compile with -fno-common",
+                String::from_utf8_lossy(first),
+                String::from_utf8_lossy(name)
+            ),
+            Some(_) => {}
+            None => found = Some((name, place)),
+        }
+    }
+    Ok(found.and_then(|(_, place)| place))
 }
 
 /// GNU tools record a common symbol's alignment as `-aligncomm:"name",log2`.

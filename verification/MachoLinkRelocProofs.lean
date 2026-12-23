@@ -259,6 +259,26 @@ theorem apply_means {c : Context} {s : Site} {f : Fixup} {data : ByteArray} {out
   obtain ⟨width,h⟩ := require_then h
   exact ⟨shaped,stored,r,a,read,aimed,by simpa using width,emit_means h⟩
 
+/-- An x86-64 load that computes its address becomes `leaq`, whose operand is the address. -/
+theorem apply_opcode {c : Context} {s : Site} {f : Fixup} {data : ByteArray} {out : Output} {stored past : Nat}
+    {r : Rule} {t : Int} (h : apply c s f data = .ok out) (arch : c.arch = .x64)
+    (read : field data f.offset f.kind.width = .ok stored) (aimed : aim c s f stored = .ok (r,.address t true))
+    (form : r.form = .relative past) : 3 ≤ f.offset ∧
+      ∃ word, out = .store [⟨f.offset-2,1,0x8d⟩,⟨f.offset,4,word⟩] ∧ (Form.relative past).read word s.address = some t := by
+  obtain ⟨_,h⟩ := require_then h
+  obtain ⟨old,same,h⟩ := bind_ok.mp h
+  cases read.symm.trans same
+  obtain ⟨_,same,h⟩ := bind_ok.mp h
+  cases aimed.symm.trans same
+  obtain ⟨_,h⟩ := require_then h
+  simp only [emit,form] at h
+  obtain ⟨word,low,h⟩ := bind_ok.mp h
+  simp only [arch,beq_self_eq_true,Bool.and_true,ite_true] at h
+  obtain ⟨p,lea,h⟩ := bind_ok.mp h
+  cases h
+  obtain ⟨room,rfl⟩ := loadToLea_patch lea
+  exact ⟨room,word,rfl,lower_reads low⟩
+
 /-- Only arm64e signs pointers. -/
 theorem apply_plain {c : Context} {s : Site} {f : Fixup} {data : ByteArray} {p : Pointer}
     (h : apply c s f data = .ok (.pointer p)) (arch : c.arch ≠ .arm64e) : p.auth = none := by

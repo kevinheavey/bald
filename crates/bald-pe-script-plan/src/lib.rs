@@ -82,6 +82,22 @@ pub fn apply<'a>(
             }
             Command::Output(output) => {
                 let id = plan.script_outputs[index].unwrap();
+                if let Some(writable) = output.only_if_write
+                    && writable != wants_writable(objects, output, |oi, si| !old[oi][si].dropped() && !claimed[oi][si])
+                {
+                    // ONLY_IF_RO or ONLY_IF_RW: the description is not there. A
+                    // later one of the same name then goes by that name.
+                    plan.script_outputs[index] = None;
+                    let name = output.name.as_bytes();
+                    let later = script.commands().iter().zip(&plan.script_outputs).skip(index + 1);
+                    let next = later.filter_map(|(command, &id)| Some((command.output()?.name.as_bytes(), id?)));
+                    if let Some((_, next)) = next.into_iter().find(|&(other, _)| other == name)
+                        && plan.out_index.get(name) == Some(&id)
+                    {
+                        plan.out_index.insert(name, next);
+                    }
+                    continue;
+                }
                 ensure!(
                     output.overlay.is_none()
                         && output.at.is_none()
@@ -268,6 +284,26 @@ pub fn apply<'a>(
         }
     }
     Ok(())
+}
+
+/// Whether any unclaimed input that an output section names is writable.
+fn wants_writable(
+    objects: &[CoffObject<'_>],
+    output: &bald_script_sections::OutputSection,
+    free: impl Fn(usize, usize) -> bool,
+) -> bool {
+    objects.iter().enumerate().any(|(oi, object)| {
+        object.sections.iter().enumerate().any(|(si, header)| {
+            let source = object.origin.source(&object.name);
+            header.characteristics & bald_coff_types::IMAGE_SCN_MEM_WRITE != 0
+                && free(oi, si)
+                && output
+                    .body
+                    .iter()
+                    .filter_map(SecCommand::input)
+                    .any(|spec| spec.matches(source, object.section_name_at(si), 0))
+        })
+    })
 }
 
 // BFD selects the content kind after combining every contribution.

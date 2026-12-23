@@ -7,21 +7,31 @@ namespace WasmLink.Meaning
 open CoreLink
 
 def Claim.thing? : Claim → Option Thing
-  | .thing t _ | .pointer t _ => some t
+  | .thing t _ | .pointer t _ | .loaded t _ | .stored _ t _ | .threadPointer t _ | .threadOffset t _ => some t
   | _ => none
 
 /-- The number of the thing that a claim is about, if the claim holds. -/
-def Claim.solve (out : Module) (bits value : Nat) : Claim → Option (Thing × Nat)
+def Claim.solve (out : Module) (s : Startup) (threadBase bits value : Nat) : Claim → Option (Thing × Nat)
   | .thing t offset => some (t, (((value : Int)-offset) % 2^bits).toNat)
   | .pointer t offset => do
     let g ← defined? out isGlobal out.globals value
     return (t, (← constant? g.init)-offset)
+  | .loaded t offset => do return (t, (← s.global? out value).offset-offset)
+  | .stored here t offset => do
+    let (_, a) ← s.stored? here
+    match a.base with
+    | .given n => return (t, n)
+    | _ => return (t, (((a.offset : Int)-offset) % 2^bits).toNat)
+  | .threadPointer t offset => return (t, (← firstValue? out value)-offset)
+  | .threadOffset t offset => do
+    let g ← defined? out isGlobal out.globals value
+    return (t, (← constant? g.init)+threadBase-offset)
   | _ => none
 
 /-- The things that a symbol's fields lead to, without looking at the output. -/
 def Link.leads (l : Link) (live : List Nat) (t : Thing) : List Thing :=
   let through (f : Nat) (fixups : List Fixup) := fixups.filterMap fun fx =>
-    (l.claim {} f 0 fx).toOption.bind Claim.thing?
+    (l.claim {} f (some 0) fx).toOption.bind Claim.thing?
   match t with
   | .func f i => ((l.files[f]?.bind fun o => defined? o.module isFunc o.code i).map
       fun x => through f x.toList).getD []
@@ -69,14 +79,14 @@ partial def Link.reach (l : Link) (locals : Bool) (roots : List Thing) : List Na
   go {} l.direct (l.destructors.toList ++ l.direct.flatMap (fun f => run f ++ retained f) ++ roots)
 
 /-- Give numbers to the things that `t` leads to, knowing its own. -/
-def Link.expand (l : Link) (out : Module) (memory : ByteArray) (im : Image) (kept : Nat × Nat → Bool) (t : Thing)
+def Link.expand (l : Link) (out : Module) (s : Startup) (memory : ByteArray) (im : Image) (kept : Nat × Nat → Bool) (t : Thing)
     (n : Nat) : List (Thing × Nat) :=
   let through (code : Bool) (f here : Nat) (input : Bytes) (fixups : List Fixup) (output : Bytes) :=
     match same code 0 input fixups output with
     | .error _ => []
     | .ok values => values.filterMap fun (fx, v) =>
-      match field? fx.kind, l.claim im f here fx with
-      | some (format, _), .ok c => c.solve out format.bits v
+      match field? fx.kind, l.claim im f (if code then none else some here) fx with
+      | some (format, _), .ok c => c.solve out s im.threadBase format.bits v
       | _, _ => none
   let calls := ((functionAt out n).bind fun (_, body) => ops? body).getD [] |>.filterMap fun
     | .call i => some i
@@ -97,8 +107,8 @@ def Link.expand (l : Link) (out : Module) (memory : ByteArray) (im : Image) (kep
       let here := (same true 0 g.body.toList fixups.toList body).toBool
       let (_, body) ← functionAt out (if here then n else calls.headD n)
       return through true f 0 g.body.toList fixups.toList body).getD []
-  | .data f s p => (do
-      let (info, bytes, fixups) ← l.segment? f s
+  | .data f i p => (do
+      let (info, bytes, fixups) ← l.segment? f i
       if Segment.strings info then none
       return through false f n (bytes.toList.drop p) fixups
         (readBytes memory n (bytes.size-p))).getD []
@@ -124,33 +134,48 @@ def Link.expand (l : Link) (out : Module) (memory : ByteArray) (im : Image) (kep
     else []
   | _ => []
 
-partial def Link.follow (l : Link) (out : Module) (memory : ByteArray) (im : Image) (kept : Nat × Nat → Bool) :
+/-- The bounds that a module gives its thread-local block, from the names that
+it uses or else from what is in the block. -/
+def Link.threads (l : Link) (out : Module) (im : Image) : Image := Id.run do
+  let value (name : String) := (im.at (.made name)).bind (firstValue? out)
+  let own := im.place.toList.filterMap fun (t, n) => if !l.threadLocal t then none else
+    return ((← l.span? t n).start, (← l.span? t n).start+(← l.span? t n).size, ← l.alignment? t)
+  -- Start-up code sets `__tls_base`, whether or not anything else uses it.
+  let set := ((boot? out).bind (·.first.sets.getLast?)).map (·.2.n)
+  let base := (value "__tls_base" <|> set).getD (own.foldl (fun a s => min a s.1) (own.head?.elim 0 (·.1)))
+  return {im with
+    threadBase := base
+    threadSize := (value "__tls_size").getD (own.foldl (fun a s => max a (s.2.1-base)) 0)
+    threadAlign := (value "__tls_align").getD (own.foldl (fun a s => max a s.2.2) 0) }
+
+partial def Link.follow (l : Link) (out : Module) (s : Startup) (memory : ByteArray) (im : Image) (kept : Nat × Nat → Bool) :
     List (Thing × Nat) → Image
   | [] => im
   | (t, n) :: rest =>
-    if im.place.contains t then l.follow out memory im kept rest else
+    if im.place.contains t then l.follow out s memory im kept rest else
       -- Look through `im` first. Were it still in use, `insert` would copy it.
-      let more := l.expand out memory im kept t n
-      l.follow out memory {im with place := im.place.insert t n} kept (more ++ rest)
+      let more := l.expand out s memory im kept t n
+      l.follow out s memory {im with place := im.place.insert t n} kept (more ++ rest)
 
 def Link.find (l : Link) (out : Module) (locals : Bool := false) : Image := Id.run do
   let all := List.range l.files.size
-  let roots (live : List Nat) :=
+  let s := startup out
+  let roots (live : List Nat) (base : Nat) :=
     let wraps := l.wrapsCommands live
-    out.exports.toList.filterMap fun e => (l.exportClaims wraps e).findSome? fun c => c.solve out 32 e.index
-  let (live, seen) := if l.options.gc then l.reach locals (l.things (l.rows.filter l.pins) ++ (roots all).map (·.1)) else (all, {})
+    ((boot? out).bind (·.flag)).toList.map (.made flagName, ·) ++
+    out.exports.toList.filterMap fun e => (l.exportClaims wraps e).findSome? fun c => c.solve out s base 32 e.index
+  let (live, seen) := if l.options.gc then l.reach locals (l.things (l.rows.filter l.pins) ++ (roots all 0).map (·.1)) else (all, {})
   let kept (p : Nat × Nat) := !l.options.gc || seen.contains (.data p.1 p.2 0)
   let memory := startMemory out
   let mut im : Image := {live}
   -- Bases are found on the way, so follow everything again after a change.
   for _ in [0:4] do
-    let found := l.follow out memory {im with place := {}} kept (roots live)
+    let found := l.follow out s memory {im with place := {}} kept (roots live im.threadBase)
     let base (name : String) := (found.at (.made name)).bind fun n =>
       (defined? out isGlobal out.globals n).bind fun g => constant? g.init
-    let next := {found with
+    let next := {l.threads out found with
       table := (found.at (.made tableName)).getD 0
       tableBase := (base "__table_base").getD 0
-      threadBase := (base "__tls_base").getD 0
       -- Without code that uses the stack, an export may still show its place.
       stackTop := base "__stack_pointer" <|> found.at (.made "__stack_high") <|>
         (found.at (.made "__stack_low")).map (·+l.options.stackSize)}

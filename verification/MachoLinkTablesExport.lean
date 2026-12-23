@@ -26,9 +26,9 @@ def exportBytes (base : Nat) (e : Export) : Result (List UInt8) :=
   | .absolute v => do
     require (v < 2^64) s!"the value of {e.name} exceeds 64 bits"
     return flags 2 0 ++ uleb v
-  | .reexport lib name => do
+  | .reexport lib name thread => do
     require (lib+1 < 2^64) "too many libraries"
-    return flags 0 1 ++ (uleb (lib+1) ++ ((← nameThere e.name name) ++ [0]))
+    return flags thread.toNat 1 ++ (uleb (lib+1) ++ ((← nameThere e.name name) ++ [0]))
   | .resolver stub function => do
     return flags 0 2 ++ (uleb (← offset base stub) ++ uleb (← offset base function))
 
@@ -41,10 +41,10 @@ def readTarget (base : Nat) (name : String) (b : ByteArray) (kind form p : Nat) 
   | 0, 0 => return (.regular (base+v),p)
   | 0, 1 => return (.threadLocal (base+v),p)
   | 0, 2 => return (.absolute v,p)
-  | 1, 0 =>
+  | 1, 0 | 1, 1 =>
     require (v ≠ 0) s!"{name} is exported from no library"
     let (l,p) ← readName b p
-    return (.reexport (v-1) (if l = [] then name else spelled l),p)
+    return (.reexport (v-1) (if l = [] then name else spelled l) (kind == 1),p)
   | 2, 0 =>
     let (f,p) ← readUleb b p
     return (.resolver (base+v) (base+f),p)
@@ -126,10 +126,10 @@ theorem export_back {e : Export} (h : exportPair base e = .ok (n,l)) :
     rw [Nat.zero_add] at v
     rw [readExport_ok _ whole (by omega) (by omega) (t := .absolute a),same_name]
     simp [readTarget,v]
-  | reexport lib name' =>
+  | reexport lib name' thread =>
     simp only [bind_ok,pure_ok,require_ok,decide_eq_true_eq] at bytes
     obtain ⟨_,bound,there,hthere,rfl⟩ := bytes
-    have whole := holds_file (uleb (exportFlags 0 weak 1) ++ (uleb (lib+1) ++ (there ++ [0])))
+    have whole := holds_file (uleb (exportFlags thread.toNat weak 1) ++ (uleb (lib+1) ++ (there ++ [0])))
     have rest := (holds_append.mp whole).2
     rw [Nat.zero_add] at rest
     have v := readUleb_uleb (holds_append.mp rest).1 bound
@@ -142,9 +142,10 @@ theorem export_back {e : Export} (h : exportPair base e = .ok (n,l)) :
         have ⟨s,clean⟩ := nameBytes_ok hl
         exact ⟨clean,by simp [ne,s]⟩
     have s := readName_holds (before := []) (holds_append.mp rest).2 known.1
-    rw [readExport_ok _ whole (by omega) (by omega) (t := .reexport lib name'),same_name]
-    simp only [readTarget,v,bind_ok,pure_ok,require_ok]
-    exact ⟨_,rfl,(),by simp,_,s,by simp [same_name,known.2]; omega⟩
+    rw [readExport_ok _ whole (by cases thread <;> decide) (by omega) (t := .reexport lib name' thread),same_name]
+    cases thread <;> simp only [Bool.toNat_false,Bool.toNat_true,readTarget] at v s ⊢ <;>
+      simp only [v,bind_ok,pure_ok,require_ok] <;>
+      exact ⟨_,rfl,(),by simp,_,s,by simp [same_name,known.2]; omega⟩
   | resolver stub function =>
     simp only [bind_ok,pure_ok] at bytes
     obtain ⟨o,ho,f,hf,rfl⟩ := bytes

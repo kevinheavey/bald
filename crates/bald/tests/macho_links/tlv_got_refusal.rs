@@ -34,6 +34,29 @@ fn got_load_of_thread_local_definition_is_refused() {
     assert_success(&out, "TLVP load of a TLV");
 }
 
+/// `section$end$` of the section before the descriptors has the address of the
+/// first one, and `section$start$` of their own does too. Neither is a variable.
+#[test]
+fn section_bounds_beside_thread_local_descriptors_are_addresses() {
+    let Some(t) = Md::with_tools() else { return };
+    let object = t.cc(
+        "bounds.s",
+        &format!(
+            ".section __DATA,__before\n.p2align 3\n_before: .quad 1\n{TLV}.globl _main\n.p2align 2\n_main:\n\
+             adrp x0, section$end$__DATA$__before@GOTPAGE\nldr x0, [x0, section$end$__DATA$__before@GOTPAGEOFF]\n\
+             adrp x1, section$start$__DATA$__thread_vars@PAGE\n\
+             add x1, x1, section$start$__DATA$__thread_vars@PAGEOFF\nret\n.no_dead_strip _before\n"
+        ),
+    );
+    let (image, out) = t.link_to("bounds.out", &[&object], &["--no-fork", "-static", "-e", "_main"]);
+    assert_success(&out, "bounds beside thread-local descriptors");
+    let bytes = std::fs::read(&image).unwrap();
+    let (_, sections) = bald_test_support_macho::image::macho_sections(&bytes);
+    let section = |name: &str| sections.iter().find(|s| s.name == name).unwrap();
+    let before = section("__before");
+    assert_eq!(before.address + before.size, section("__thread_vars").address, "the sections must touch");
+}
+
 /// A bundle's references to its `-bundle_loader`'s exports are checked as
 /// a dylib's are: a GOT load of the loader's thread-local variable, or a TLV
 /// load of its function, is refused as ld64.lld refuses it. Unchecked, the

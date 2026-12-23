@@ -12,7 +12,7 @@ from link_dynamic_needed import needed
 from link_dynamic_relr import decode
 from link_libc import ARGS
 from link_libc_throw import execute
-from link_reference_tools import at, rela_entries, require, run
+from link_reference_tools import at, compare_linked, refuse_linked, rela_entries, require, run, symbols
 
 
 # These commands link the whole Rust staticlib. A packed link can take
@@ -64,21 +64,12 @@ def check(ref, path, args, packed):
     run(ref, "--check", "bad", *args, failure="uncaught exception", timeout=STD_TIMEOUT)
 
 
-def compare(ref, path, inputs):
-    args = ["--gc-sections", *ARGS, *inputs]
-    run(ref, "--compare-unwind", path, *args, timeout=STD_TIMEOUT)
-    # Some versions of GNU ld also retain hidden weak definitions
-    # shared with libgcc_s. Keep their symbol and FDE, change the body.
-    for line in run("readelf", "-Ws", path).splitlines():
-        fields = line.split()
-        if (len(fields) == 8 and fields[3:6] == ["FUNC", "WEAK", "HIDDEN"] and
-                fields[7] in {"__udivti3", "__extendhfsf2", "__truncsfhf2"}):
-            bad = bytearray(path.read_bytes())
-            bad[at(bad, int(fields[1], 16))] ^= 1
-            Path("changed").write_bytes(bad)
-            run(ref, "--compare-unwind", "changed", *args,
-                failure="unmatched candidate frame", timeout=STD_TIMEOUT)
-            break
+def compare(ref, path):
+    compare_linked(ref, path)
+    bad = bytearray(path.read_bytes())
+    bad[at(bad, symbols(path)["guarded"][0])] ^= 1
+    Path("changed").write_bytes(bad)
+    refuse_linked(ref, "changed")
 
 
 def main():
@@ -103,7 +94,7 @@ def main():
             run("gcc", driver, "-pie", "-pthread", "-Wl,--gc-sections", *inputs,
                 "-ldl", "-lm", "-lgcc_s", "-o", "other")
             execute(Path("other"), [42])
-            compare(ref, Path("other"), inputs)
+            compare(ref, Path("other"))
         for packed in [False, True]:
             flags = ["-z", "pack-relative-relocs"] if packed else []
             check(ref, Path("packed" if packed else "plain"), ["--gc-sections", *flags, *ARGS, *inputs],

@@ -28,6 +28,7 @@ fn explicit_sparse_output_keeps_unwritten_pages_unallocated() {
                         upfront: &[],
                         upfront_code: (&[], bald_elf_types::Arch::X86_64, false),
                         stored: &[],
+                        tail: None,
                     },
                 )
             })

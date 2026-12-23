@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-output-split-map.workspace = true
 bald-process-lifetime.workspace = true
 bald-par.workspace = true
 bald-output-unmap.workspace = true

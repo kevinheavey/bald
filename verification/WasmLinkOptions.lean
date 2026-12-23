@@ -10,8 +10,9 @@ open CoreLink
 
 /-- An input as the command line gives it. -/
 inductive Named where
-  | file (path : String) (whole : Bool)
-  | library (name : String) (whole : Bool)
+  /-- `dynamic` is the last `-Bdynamic` or `-Bstatic`. The first lets a link use shared libraries. -/
+  | file (path : String) (whole : Bool) (dynamic : Option Bool)
+  | library (name : String) (whole : Bool) (dynamic : Option Bool)
   /-- A `--start-lib` file, which acts like an archive member. -/
   | member (path : String)
   deriving Repr, Inhabited
@@ -45,14 +46,20 @@ structure Settings where
   initialHeap : Nat := 0
   maxMemory : Option Nat := none
   growableMemory : Bool := true
-  sharedMemory : Bool := false
-  /-- 64-bit addresses. -/
-  wide : Bool := false
   stackFirst : Bool := true
   globalBase : Option Nat := none
   tableBase : Nat := 1
   mergeSegments : Bool := true
   relocatable : Bool := false
+  shared : Bool := false
+  pie : Bool := false
+  /-- Whether shared libraries have to use the types that files declare. -/
+  checkLibraries : Bool := true
+  dynamicInputs : Option Bool := none
+  /-- Where a loader looks for libraries. -/
+  runpaths : List String := []
+  /-- What the module calls itself. -/
+  soname : Option String := none
   strip : Strip := .nothing
   keepSections : List String := []
   compress : Bool := false
@@ -73,9 +80,8 @@ namespace Settings
 the linker runs, how it prints, or something that is so in any case. -/
 def ignored : List String :=
   ["verbose", "demangle", "no-demangle", "start-group", "end-group", "incremental", "no-incremental", "stats",
-   "Bstatic", "Bdynamic", "static", "dn", "dy", "non_shared", "call_shared", "Bsymbolic", "no-pie",
    "color-diagnostics", "no-color-diagnostics", "no-print-gc-sections", "no-allow-multiple-definition",
-   "no-shlib-sigcheck", "experimental-pic", "error-unresolved-symbols", "lto-debug-pass-manager"]
+   "experimental-pic", "error-unresolved-symbols", "lto-debug-pass-manager"]
 
 /-- Options with a value that have no effect here. -/
 def ignoredValue : List String :=
@@ -121,7 +127,7 @@ def flag? (s : Settings) : String → Option Settings
   | "E" | "export-dynamic" => some {s with options.exportDynamic := true}
   | "no-export-dynamic" => some {s with options.exportDynamic := false}
   | "export-all" => some {s with options.exportAll := true}
-  | "allow-undefined" => some {s with options.allowUndefined := true, ignoreUndefined := true}
+  | "allow-undefined" => some {s with options.allowUndefined := true, options.ignoreExports := true, ignoreUndefined := true}
   | "import-undefined" => some {s with options.allowUndefined := true}
   | "gc-sections" => some {s with options.gc := true}
   | "no-gc-sections" => some {s with options.gc := false}
@@ -135,11 +141,19 @@ def flag? (s : Settings) : String → Option Settings
   | "export-table" => some {s with exportTable := true}
   | "growable-table" => some {s with growableTable := true}
   | "no-growable-memory" => some {s with growableMemory := false}
-  | "shared-memory" => some {s with sharedMemory := true}
+  | "shared-memory" => some {s with options.shared := true}
   | "stack-first" => some {s with stackFirst := true}
   | "no-stack-first" => some {s with stackFirst := false}
   | "merge-data-segments" => some {s with mergeSegments := true}
   | "no-merge-data-segments" => some {s with mergeSegments := false}
+  | "shared" | "Bshareable" => some {s with shared := true}
+  | "pie" | "pic-executable" => some {s with pie := true}
+  | "no-pie" => some {s with pie := false}
+  | "Bsymbolic" => some {s with options.symbolic := true}
+  | "Bdynamic" | "dy" | "call_shared" => some {s with dynamicInputs := some true}
+  | "Bstatic" | "static" | "dn" | "non_shared" => some {s with dynamicInputs := some false}
+  | "shlib-sigcheck" => some {s with checkLibraries := true}
+  | "no-shlib-sigcheck" => some {s with checkLibraries := false}
   | "r" | "relocatable" => some {s with relocatable := true}
   | "s" | "strip-all" => some {s with strip := .all}
   | "S" | "strip-debug" => some (if s.strip = .all then s else {s with strip := .debug})
@@ -163,8 +177,8 @@ def value? (s : Settings) (name : String) : Option (String → Result Settings) 
   | "export-if-defined" => some fun v => .ok {s with options.exportsIfDefined := s.options.exportsIfDefined ++ [named v]}
   | "wrap" => some fun v => .ok {s with options.wraps := s.options.wraps ++ [named v]}
   | "L" => some fun v => .ok {s with directories := s.directories ++ [v]}
-  | "l" => some fun v => .ok {s with inputs := s.inputs ++ [.library v s.whole]}
-  | "m" => some fun v => if v == "wasm32" || v == "wasm64" then .ok {s with wide := v == "wasm64"} else
+  | "l" => some fun v => .ok {s with inputs := s.inputs ++ [.library v s.whole s.dynamicInputs]}
+  | "m" => some fun v => if v == "wasm32" || v == "wasm64" then .ok {s with options.wide := v == "wasm64"} else
       .error s!"unsupported emulation {v}"
   | "z" => some fun v => match v.splitOn "=" with
     | ["stack-size", n] => return {s with options.stackSize := ← anyNumber n}
@@ -179,8 +193,12 @@ def value? (s : Settings) (name : String) : Option (String → Result Settings) 
   | "keep-section" => some fun v => .ok {s with keepSections := s.keepSections ++ [named v]}
   | "features" => some fun v => .ok {s with features := some (commas (named v))}
   | "extra-features" => some fun v => .ok {s with extraFeatures := s.extraFeatures ++ commas (named v)}
-  | "unresolved-symbols" => some fun v => if v == "report-all" then .ok s else
-      .error s!"unsupported option --unresolved-symbols={v}"
+  | "unresolved-symbols" => some fun v => match v with
+    | "report-all" => .ok {s with options.dynamic := false, options.ignoreExports := false}
+    | "import-dynamic" => .ok {s with options.dynamic := true, options.ignoreExports := true}
+    | _ => .error s!"unsupported option --unresolved-symbols={v}"
+  | "rpath" => some fun v => .ok {s with runpaths := s.runpaths ++ [named v]}
+  | "soname" => some fun v => .ok {s with soname := some (named v)}
   | "rsp-quoting" => some fun v => if v == "posix" then .ok s else .error "unsupported option --rsp-quoting"
   | _ => if ignoredValue.contains name then some fun _ => .ok s else none
 
@@ -201,14 +219,22 @@ def joined? (s : Settings) (name value : String) : Option (Result Settings) :=
 /-- Options that contradict each other. -/
 def conflicts (s : Settings) : Result Unit := do
   require (!(s.importTable && s.exportTable)) "--import-table and --export-table may not be used together"
+  require (!(s.relocatable && s.options.shared)) "-r and --shared-memory may not be used together"
   require (s.growableMemory || s.maxMemory.isNone) "--max-memory is incompatible with --no-growable-memory"
+  if !s.relocatable then
+    require (!(s.shared && s.pie)) "-shared and -pie may not be used together"
+    require (!s.shared || s.exportMemory.isNone) "--export-memory is incompatible with --shared"
+    if s.shared || s.pie then
+      require (!s.exportTable) "-shared/-pie is incompatible with --export-table"
+      for name in ["global-base", "table-base"] do
+        require (!s.given.contains name) s!"--{name} may not be used with -shared/-pie"
 
 /-- Letters that a value may follow directly. -/
 def letters : List Char := ['e', 'L', 'l', 'm', 'o', 'u', 'z']
 
 def step (s : Settings) (arg : String) (rest : List String) : Result (Settings × List String) := do
   if !arg.startsWith "-" ∨ arg = "-" then
-    return ({s with inputs := s.inputs ++ [if s.lib then .member arg else .file arg s.whole]}, rest)
+    return ({s with inputs := s.inputs ++ [if s.lib then .member arg else .file arg s.whole s.dynamicInputs]}, rest)
   let body := (arg.drop (if arg.startsWith "--" then 2 else 1)).toString
   let name := (body.splitOn "=").head!
   let s := {s with given := name :: s.given}
@@ -222,6 +248,11 @@ def step (s : Settings) (arg : String) (rest : List String) : Result (Settings �
       match rest with
       | v :: rest => return (← f v, rest)
       | [] => throw s!"{arg} needs a value"
+  -- The level can also be the next argument, as `wasm-component-ld` passes it.
+  if arg = "-O" then
+    match rest with
+    | _ :: rest => return (s, rest)
+    | [] => throw "-O needs a value"
   if body.startsWith "O" ∨ body.startsWith "lto-" then return (s, rest)
   if !arg.startsWith "--" then if let c :: _ := body.toList then
     if letters.contains c then if let some f := s.value? c.toString then
@@ -242,9 +273,26 @@ def memoryNames (s : Settings) : List String :=
   | some name => [name]
   | none => if s.importMemory.isSome then [] else ["memory"]
 
+/-- What follows from the kind of output. -/
+def complete (s : Settings) : Settings :=
+  if s.relocatable then s else
+  let given (names : List String) := names.any s.given.contains
+  let s := if !s.shared then s else {s with
+    options.output := .library
+    options.exportDynamic := s.options.exportDynamic || !given ["no-export-dynamic"]
+    -- A loader runs the constructors.
+    options.entry := if given ["e", "entry", "no-entry"] then s.options.entry else some "__wasm_call_ctors"
+    importMemory := s.importMemory <|> some ("env", "memory")}
+  let s := if s.pie then {s with options.output := .pie} else s
+  let s := if s.options.movable then {s with tableBase := 0} else s
+  -- A module that a loader places can leave anything to it.
+  if s.options.movable ∧ s.ignoreUndefined then {s with options.dynamic := true} else s
+
 def parse (args : List String) : Result Settings := do
   let s ← ({} : Settings).parseFrom args.length args
   s.conflicts
+  let s := s.complete
+  require (!(s.options.shared && (s.options.movable || s.options.dynamic))) "--shared-memory is not supported in modules that need a loader"
   return {s with options.memoryNames := s.memoryNames}
 
 end Settings
@@ -284,7 +332,7 @@ def Settings.takeStubs [Disk m] (s : Settings) : m Settings := do
   let mut s := s
   let mut inputs := []
   for input in s.inputs do
-    if let .file path _ := input then
+    if let .file path .. := input then
       if let some stubs := stubs? (← Disk.read path) then
         let known := stubs.foldl (fun m (name, needs) => m.insertIfNew name needs) s.options.stubs
         s := {s with options.stubs := known}
@@ -293,15 +341,28 @@ def Settings.takeStubs [Disk m] (s : Settings) : m Settings := do
   return {s with inputs}
 
 def Settings.load [Disk m] (s : Settings) : Named → m Input
-  | .file path whole => loadFile path whole
+  | .file path whole dynamic => do
+    let i ← loadFile path whole
+    if let .shared .. := i then if !usesLibraries dynamic then
+      Disk.fail s!"attempted static link of dynamic object {path}"
+    if let .shared .. := i then if s.options.shared then
+      Disk.fail s!"--shared-memory is not supported with shared libraries: {path}"
+    return i
   | .member path => do
     match ← loadFile path false with
     | .object o => return .archive "" #[o] false
     | i => return i
-  | .library name whole => do
+  | .library name whole dynamic => do
     for d in s.directories do
+      if usesLibraries dynamic then
+        let path := s!"{d}/lib{name}.so"
+        if ← Disk.present path then
+          if s.options.shared then Disk.fail s!"--shared-memory is not supported with shared libraries: {path}"
+          return ← loadFile path whole
       let path := s!"{d}/lib{name}.a"
       if ← Disk.present path then return ← loadFile path whole
     Disk.fail s!"unable to find library -l{name}"
+where
+  usesLibraries (dynamic : Option Bool) : Bool := !s.relocatable && dynamic.getD s.options.movable
 
 end WasmLink

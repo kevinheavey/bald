@@ -367,12 +367,12 @@ pub struct RunOutput<'link> {
     pub plugin: Option<Plugins<'link>>,
     pub excluded_symbols: ExcludedLtoSymbols,
     pub lto_objects: Objects<'link>,
-    pub trace: bald_elf_reports::symbol_trace::Deferred,
+    pub trace: bald_elf_symbol_trace::Deferred,
 }
 impl<'link> RunOutput<'link> {
     fn unchanged(
         raw_inputs: Vec<RawInput<'link>>,
-        trace: bald_elf_reports::symbol_trace::Deferred,
+        trace: bald_elf_symbol_trace::Deferred,
         provenance: Option<Box<bald_lto_extraction_history::Provenance<'link>>>,
         version_definitions: Vec<&'link [u8]>,
     ) -> Self {
@@ -463,7 +463,7 @@ pub fn run<'link: 'options, 'options>(
         &raw,
         options.symbols.extraction.ld_lld && options.symbols.version_script.is_some(),
     );
-    let (mut trace, mut history) = (bald_elf_reports::symbol_trace::Deferred::default(), None);
+    let (mut trace, mut history) = (bald_elf_symbol_trace::Deferred::default(), None);
     let (mut raw, mut selection, pending_fat) = select_archive_ir(
         par,
         input_context,

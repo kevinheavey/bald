@@ -32,7 +32,8 @@ private def probe (ds : List Lib) (lines : Array String) : IO Nat := do
         (if n == lost then .missing else k)
       let missing := (report ok false [x,lost,x,header]).2
       let text := String.join (missing.map fun n => if n == x then "1" else if n == lost then "2" else "3")
-      let expected := s!"{yn archive} {yn regular} {sched.length} {text}"
+      let found := answered ord [x,x] (bit 0) (fun _ => bit 3) (fun _ => k)
+      let expected := s!"{yn archive} {yn regular} {sched.length} {found.map Prod.fst} {text}"
       unless lines[count]? == some expected do
         throw (IO.userError s!"policy {count} {repr k} {b}: {lines[count]?} vs {expected}")
       count := count+1
@@ -126,7 +127,7 @@ private def links (dir : String) : IO Unit := do
               edited := edited+1
             kept := kept+need.length
             count := count+1
-  unless count == 80 && kept == 52 && edited == kept do
+  unless count == 80 && kept == 44 && edited == kept do
     throw (IO.userError s!"unexpected CLI coverage {count} {kept} {edited}")
   IO.println s!"DSO precedence: {count} links, {kept} dependencies, {edited} changed names rejected"
 

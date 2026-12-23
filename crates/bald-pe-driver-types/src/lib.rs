@@ -120,16 +120,13 @@ pub struct LinkRequest<'view, 'arg> {
 }
 
 impl<'view> LinkRequest<'view, '_> {
-    /// GNU ld: the names a script or an implicit script assigns, inside
-    /// output sections too, which open_input_bfds folds before choosing
-    /// archive members that follow, so no member is extracted to define them.
-    /// PROVIDE is left out: it defines a name only if something already
-    /// refers to it there.
-    pub fn script_definitions(&self, implicit: &[bald_script_expr::Assign], gnu: bool) -> Vec<Vec<u8>> {
+    /// The assignments of a script and of implicit scripts, inside output
+    /// sections too.
+    fn script_assignments<'s>(
+        &'s self,
+        implicit: &'s [bald_script_expr::Assign],
+    ) -> impl Iterator<Item = &'s bald_script_expr::Assign> {
         use bald_script_sections::{Command, SecCommand};
-        if !gnu {
-            return Vec::new();
-        }
         let commands = self.script_sections.into_iter().flat_map(|script| script.commands().iter());
         let scripted = commands.flat_map(|command| {
             let (top, body) = match command {
@@ -142,8 +139,27 @@ impl<'view> LinkRequest<'view, '_> {
                 SecCommand::Input(_) | SecCommand::Data(_) | SecCommand::Fill(_) => None,
             }))
         });
-        let assigned = scripted.chain(implicit).filter(|a| !a.provide && !a.is_dot());
+        scripted.chain(implicit)
+    }
+
+    /// GNU ld: the names a script or an implicit script assigns, which
+    /// open_input_bfds folds before choosing archive members that follow, so
+    /// no member is extracted to define them. PROVIDE is left out: it defines
+    /// a name only if something already refers to it there.
+    pub fn script_definitions(&self, implicit: &[bald_script_expr::Assign], gnu: bool) -> Vec<Vec<u8>> {
+        let assigned = self.script_assignments(implicit).filter(|a| gnu && !a.provide && !a.is_dot());
         assigned.map(|a| a.name.as_bytes().to_vec()).collect()
+    }
+
+    /// GNU ld: the names whose values those assignments read and no script
+    /// defines, which it then wants from libraries.
+    pub fn script_requests(&self, implicit: &[bald_script_expr::Assign], gnu: bool) -> Vec<Vec<u8>> {
+        let mut names = Vec::new();
+        for assignment in self.script_assignments(implicit).filter(|a| gnu && !a.provide) {
+            assignment.expr.value_refs(&mut names);
+        }
+        names.retain(|&name| !self.script_assignments(implicit).any(|a| a.name.as_bytes() == name));
+        names.into_iter().map(<[u8]>::to_vec).collect()
     }
 
     /// Resolve the same CodeView policy for fresh and incremental links.

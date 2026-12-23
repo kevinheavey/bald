@@ -1,128 +1,147 @@
-import MachoLinkRead
+import MachoLinkReadAtoms
+import MachoLinkReloc
 import MachoLinkRuntimeFrames
-import CoreLinkPatch
 
-/-! DWARF unwind records in objects. A function has one if the compact
-encodings cannot describe it. Its addresses count from their own fields, and
-assemblers leave out the relocations for them or name symbols that other files
-can replace. `ObjectFile.settle` gives each such field a relocation to this
-file's own function, so that records are data like any other from then on. -/
+/-! The unwind records in an object's `__eh_frame`. They name their CIE,
+function and exception table by distances, some of which have no relocation, as
+the assembler already knew them. `ObjectFile.explicit` gives each of these fields
+a relocation between two symbols, so that the linker can move, drop and
+check the records like any other data. -/
 namespace MachoLink
-open CoreLink
-open MachoLink.Runtime (Table)
+open CoreLink Relr.Elf
 
-namespace Dwarf
-open MachoLink.Runtime.Frames (Frame Record leb width common)
-open Relr.Elf (number)
+namespace Frames
 
-/-- ARM64_RELOC_POINTER_TO_GOT and X86_64_RELOC_GOT, which personality functions have. -/
-def gotCode (arch : Arch) : Nat := if arch == .x64 then 4 else 7
+/-- A name for an address, which neither divides a section nor starts a function. -/
+def mark (section_ address : Nat) : Symbol := ⟨"",.inside section_,address,false,false,0x200⟩
 
-private def symbolAddress (f : ObjectFile) (i : Nat) : Result Int :=
-  match f.symbols[i]? with
-  | some s => match s.location with
-    | .inside _ => .ok s.value
-    | _ => .error s!"an unwind record is about {s.name}, which is in another file"
-  | none => .error "an unwind record names no symbol"
+/-- A CIE, with its own symbol and that of its personality function. -/
+structure Common where
+  start : Nat
+  personality : Option Nat
+  contents : Runtime.Frames.Common
 
-/-- The difference that a field stands for in the object's own address space. -/
-def difference (f : ObjectFile) (q : Fixup) (minus : Target) (stored : Nat) : Result Int := do
-  let addend := (BitVec.ofNat (8*q.kind.width) stored).toInt+q.addend
-  let start := fun (k : Nat) => (((f.sections[k]?).map (·.address)).getD 0 : Int)
-  let (base,from_) ← match minus with
-    | .symbol i => pure ((0 : Int),← symbolAddress f i)
-    | .section_ k => pure (start k,start k)
-  match q.target with
-  | .symbol i => return (← symbolAddress f i)+addend+base-from_
-  | .section_ _ => return addend+base-from_
+structure State where
+  symbols : Array Symbol
+  /-- The fixups that this module adds. -/
+  added : Array Fixup := #[]
+  commons : Std.HashMap Nat Common := {}
+  records : Array FrameRecord := #[]
 
-/-- The records with their differences filled in, and the other fixups. -/
-def fill (f : ObjectFile) (s : Section) : Result (ByteArray × Array Fixup) :=
-  s.fixups.foldlM (init := (s.data,#[])) fun (b,rest) q => do
-    match q.kind.minus with
-    | some m =>
-      require (q.kind.code == 0) "unsupported relocation in an unwind record"
-      let v ← difference f q m (← field b q.offset q.kind.width)
-      return (← Patch.put b q.offset (le q.kind.width (Patch.word q.kind.width v)),rest)
-    | none =>
-      require (q.kind.code == gotCode f.arch && q.target matches .symbol _) "unsupported relocation in an unwind record"
-      return (b,rest.push q)
+/-- Where an end of a distance is, not counting the addend. That of a
+section is an address already. -/
+def place (f : ObjectFile) : Target → Result Int
+  | .section_ _ => .ok 0
+  | .symbol i => match f.symbols[i]?.filter (·.location matches .inside _) with
+    | some y => .ok y.value
+    | none => .error "an unwind record is about a symbol of another file"
 
-/-- The records of a section without other relocations than those of the
-personality functions, which become numbers of symbols. -/
-def read (f : ObjectFile) (s : Section) (data : ByteArray) (personalities : Array Fixup) : Result (List Record) := do
-  let b ← personalities.foldlM (init := data) fun b q => do
-    let .symbol i := q.target | return b
-    Patch.put b q.offset (le q.kind.width (Patch.word q.kind.width ((i : Int)-(s.address+q.offset : Nat))))
-  let records ← Runtime.Frames.read b ⟨0,s.address,s.size⟩
-  for r in records do
-    if let some i := r.frame.bind (·.personality) then
-      require (i < f.symbols.size) "a personality function has no symbol"
-  return records
+/-- The distance in a field, as the object states it. -/
+def distance (f : ObjectFile) (s : Section) (fixups : Std.HashMap Nat Fixup) (p width : Nat) : Result Int := do
+  let stored := Reloc.implicit f.arch 0 (.number width) (← field s.data p width)
+  let some q := fixups[p]? | return stored
+  let some minus := q.kind.minus | throw s!"the unwind record's field at {p} is not a distance"
+  require (q.kind.code == 0 && q.kind.width == width) s!"the unwind record's field at {p} has another size"
+  return stored+q.addend+(← place f q.target)-(← place f minus)
 
-/-- The section that holds an address of the object. -/
-def sectionAt (f : ObjectFile) (address : Nat) : Result Nat :=
-  match f.sections.findIdx? fun s => s.address ≤ address && address < s.address+s.size with
-  | some k => .ok k
-  | none => .error s!"an unwind record refers to {address}, which is in no section"
+/-- Say with a relocation that a field holds the distance to `target` from `from_`. -/
+def State.relate (x : State) (p width target from_ : Nat) : State :=
+  { x with added := x.added.push ⟨p,⟨0,width,false,some (.symbol from_)⟩,.symbol target,0⟩ }
 
-/-- A field that holds the distance to `target` from the address `origin`. -/
-structure Distance where
-  offset : Nat
-  width : Nat
-  target : Nat
-  origin : Nat
+def State.name (x : State) (section_ address : Nat) : State × Nat :=
+  ({ x with symbols := x.symbols.push (mark section_ address) },x.symbols.size)
 
-/-- The distances in the record of a function: its first record, which counts
-backwards, its start, and its exception table. -/
-def distances (b : ByteArray) (address size offset : Nat) (g : Frame) : Result (List Distance) := do
-  let start := offset+4-number b (offset+4) 4
-  let stop := offset+4+number b offset 4
-  let c ← common b ⟨0,address,size⟩ (start+8) (start+4+number b start 4)
-  require (c.pointer/16 == 1) "unsupported pointers in an unwind record"
-  let n ← width (c.pointer%16)
-  let here := fun offset width target => (⟨offset,width,target,address+offset⟩ : Distance)
-  let always := [⟨offset+4,4,address+offset+4,address+start⟩,here (offset+8) n g.start]
-  let some lsda := g.lsda | return always
-  require (c.lsda/16 == 1) "unsupported pointers in an unwind record"
-  let (_,p) ← leb b stop (offset+8+2*n)
-  return always ++ [here p (← width (c.lsda%16)) lsda]
+/-- A symbol for whatever is at an address of the object. -/
+def State.find (x : State) (f : ObjectFile) (address : Int) : Result (State × Nat) := do
+  let some k := f.sections.findIdx? fun s => s.address ≤ address && address < s.address+s.size
+    | throw s!"an unwind record is about {address}, which is outside every section"
+  return x.name k address.toNat
 
-/-- Give each distance a relocation, with a nameless symbol where it counts from. -/
-def explicit (f : ObjectFile) (k : Nat) : Result ObjectFile := do
+/-- Make a pointer that counts from its own field explicit, and return its target. -/
+def State.point (x : State) (f : ObjectFile) (k : Nat) (fixups : Std.HashMap Nat Fixup) (p encoding : Nat) :
+    Result (State × Nat) := do
   let s := f.sections[k]!
-  let (data,personalities) ← fill f s
-  let mut symbols := f.symbols
-  let mut fixups := personalities
-  for r in ← read f s data personalities do
-    let some g := r.frame | continue
-    for d in ← distances data s.address s.size r.offset g do
-      let stored := (BitVec.ofNat (8*d.width) (← field data d.offset d.width)).toInt
-      fixups := fixups.push
-        { offset := d.offset, kind := ⟨0,d.width,false,some (.symbol symbols.size)⟩
-          target := .section_ (← sectionAt f d.target), addend := d.target-stored }
-      symbols := symbols.push
-        { name := "", location := .inside k, value := d.origin, external := false, hidden := false, desc := 0 }
-  return { f with symbols, sections := f.sections.set! k { s with data, fixups } }
+  let width ← Runtime.Frames.width (encoding%16)
+  require (encoding/16 == 1) s!"unsupported unwind pointer encoding {encoding}"
+  let (x,target) ← x.find f (s.address+p+(← distance f s fixups p width))
+  let (x,here) := x.name k (s.address+p)
+  return (x.relate p width target here,target)
 
-end Dwarf
+/-- The CIE from `p` to `next`. -/
+def State.common (x : State) (f : ObjectFile) (k : Nat) (p next : Nat) : Result State := do
+  let s := f.sections[k]!
+  let contents ← Runtime.Frames.common s.data ⟨0,0,s.data.size⟩ (p+8) next
+  -- Its only fixup is for the cell of the personality function.
+  let personality ← match (s.fixups.filter fun q => p ≤ q.offset && q.offset < next).toList, contents.personality with
+    | [], none => pure none
+    | [q], some _ =>
+      require (q.kind.code == if f.arch == .x64 then 4 else 7) "a personality function is not named by its cell"
+      let .symbol i := q.target | throw "a personality function has no symbol"
+      pure (some i)
+    | _, _ => throw s!"the CIE at {p} has unexpected relocations"
+  let (x,start) := x.name k (s.address+p)
+  return { x with commons := x.commons.insert p ⟨start,personality,contents⟩ }
 
-/-- Whether a section has unwind records. -/
-def Section.frames (s : Section) : Bool := Read.isFrames s && s.size != 0
+/-- The record of a function from `p` to `next`. -/
+def State.frame (x : State) (f : ObjectFile) (k : Nat) (fixups : Std.HashMap Nat Fixup) (p next : Nat) :
+    Result State := do
+  let s := f.sections[k]!
+  let b := s.data
+  let back := (p+4 : Int)-(← distance f s fixups (p+4) 4)
+  let some c := if back < 0 then none else x.commons[back.toNat]? | throw s!"the unwind record at {p} has no CIE"
+  let (x,here) := x.name k (s.address+p+4)
+  let x := x.relate (p+4) 4 here c.start
+  let width ← Runtime.Frames.width (c.contents.pointer%16)
+  let (x,function) ← x.point f k fixups (p+8) c.contents.pointer
+  let size := p+8+width
+  require (!fixups.contains size) "the size of a function has a relocation"
+  let length ← field b size width
+  let after := size+width
+  let mut x := x
+  let mut lsda := none
+  let mut rest := after
+  if c.contents.augmented then
+    let (n,q) ← Runtime.Frames.leb b next after
+    rest := q+n
+    if c.contents.lsda != 255 then
+      let width ← Runtime.Frames.width (c.contents.lsda%16)
+      -- A function without an exception table has zero here.
+      if fixups.contains q || (← field b q width) != 0 then
+        let (y,target) ← x.point f k fixups q c.contents.lsda
+        x := y
+        lsda := some target
+  require (after ≤ next && rest ≤ next) s!"truncated unwind record at {p}"
+  let program := c.contents.program ++ b.extract rest next
+  return { x with records := x.records.push ⟨k,p,function,c.personality,lsda,length,program⟩ }
 
-def ObjectFile.settle (f : ObjectFile) : Result ObjectFile := label f.path do
-  (List.range f.sections.size).foldlM (init := f) fun g k =>
-    if (g.sections[k]!).frames then label "__TEXT,__eh_frame" (Dwarf.explicit g k) else return g
+/-- All records of section `k`. A length of zero ends them. -/
+def section_ (f : ObjectFile) (k : Nat) (x : State) : Result (State × Section) := do
+  let s := f.sections[k]!
+  let fixups := s.fixups.foldl (fun (m : Std.HashMap Nat Fixup) q => m.insert q.offset q) {}
+  let mut x := { x with commons := {}, added := #[] }
+  for p in ← Read.frameCuts s.data do
+    let size ← field s.data p 4
+    if size == 0 then break
+    require (4 < size && size < 0xfffffff0) s!"unsupported size of the unwind record at {p}"
+    let next := p+4+size
+    if !fixups.contains (p+4) && (← field s.data (p+4) 4) == 0 then x ← x.common f k p next
+    else x ← x.frame f k fixups p next
+  -- The new relocations say everything that the fields did.
+  let replaced := x.added.foldl (fun (m : Std.HashSet Nat) q => m.insert q.offset) {}
+  let data := x.added.foldl (fun b q => (List.range q.kind.width).foldl (fun b i => b.set! (q.offset+i) 0) b) s.data
+  return (x,{ s with data, fixups := s.fixups.filter (!replaced.contains ·.offset) ++ x.added })
 
-/-- The unwind records of a settled object: the section and the address of each,
-and what it says. Its personality is the number of a symbol. -/
-def ObjectFile.frames (f : ObjectFile) : Result (List (Nat × Nat × Runtime.Frames.Frame)) := do
-  let mut out := []
+end Frames
+
+/-- Give every reference of an unwind record a relocation, and list the records. -/
+def ObjectFile.explicit (f : ObjectFile) : Result ObjectFile := label f.path do
+  let mut x : Frames.State := { symbols := f.symbols }
+  let mut sections := f.sections
   for k in [0:f.sections.size] do
-    let s := f.sections[k]!
-    if !s.frames then continue
-    for r in ← Dwarf.read f s s.data (s.fixups.filter (·.kind.minus.isNone)) do
-      if let some g := r.frame then out := (k,s.address+r.offset,g) :: out
-  return out.reverse
+    if Read.isFrames f.sections[k]! then
+      let (y,s) ← label "__eh_frame" (Frames.section_ f k x)
+      x := y
+      sections := sections.set! k s
+  return { f with symbols := x.symbols, sections, frames := x.records }
 
 end MachoLink

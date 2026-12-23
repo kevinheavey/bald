@@ -6,14 +6,25 @@ use rustc_hash::FxHashSet;
 
 /// Issued once per member by the first successful insertion into `pulled`.
 /// The handle travels down the reference stack until all dependencies finish.
-pub struct Selected(usize);
+pub struct Selected {
+    member: usize,
+    read: usize,
+}
 
 impl Selected {
     pub fn take<T>(self, members: &mut [Option<T>]) -> T {
-        members[self.0].take().expect("first load owns the member")
+        members[self.member].take().expect("first load owns the member")
+    }
+
+    /// How many members were loaded before this one. The first weak copy of a
+    /// name in this order is the one that ld64 and ld64.lld keep.
+    pub fn read(&self) -> usize {
+        self.read
     }
 }
 
+/// The members to load, in the order in which ld64.lld places them: each after
+/// those that its references load.
 pub fn extract(
     symbol_count: usize,
     defined: impl IntoIterator<Item = usize>,
@@ -37,10 +48,11 @@ pub fn extract(
     let mut ordered = Vec::new();
     let mut pull = |name, state: &mut IdState, pulled: &mut FxHashSet<_>, stack: &mut Vec<_>| {
         let member = definers[name];
+        let read = pulled.len();
         if member != usize::MAX && pulled.insert(member) {
             let Symbols { defined, undefined } = load(member, name)?;
             state.add_definitions(defined)?;
-            stack.push((Selected(member), undefined.into_iter()));
+            stack.push((Selected { member, read }, undefined.into_iter()));
         }
         Ok::<_, anyhow::Error>(())
     };
@@ -100,6 +112,7 @@ mod tests {
             Ok(Symbols { defined: members[member].0.clone(), undefined: members[member].1.clone() })
         })
         .unwrap();
+        assert_eq!(order.iter().map(super::Selected::read).collect::<Vec<_>>(), [1, 0, 2]);
         let mut storage = [Some(0), Some(1), Some(2)];
         assert_eq!(order.into_iter().map(|member| member.take(&mut storage)).collect::<Vec<_>>(), [1, 0, 2]);
     }

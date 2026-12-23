@@ -1,5 +1,5 @@
 import MachoLinkRuntimeHeader
-import MachoLinkRuntimeSha
+import CoreLinkSha
 
 /-! The code signature, read as the kernel reads it before it maps a page. -/
 namespace MachoLink.Runtime

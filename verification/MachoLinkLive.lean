@@ -1,3 +1,4 @@
+import MachoLinkFrames
 import MachoLinkInputs
 import MachoLinkReloc
 import CoreLinkLive
@@ -28,7 +29,7 @@ structure Piece where
   symbols : Array Nat
   deriving Inhabited
 
-/-- What `__compact_unwind` says about one function. -/
+/-- What `__compact_unwind` or `__eh_frame` says about one function. -/
 structure Function where
   file : Nat
   /-- The function's piece, and where it starts in it. -/
@@ -39,9 +40,14 @@ structure Function where
   encoding : Nat
   personality : Option Referent
   lsda : Option (Nat × Nat)
-  /-- The piece with its record in `__eh_frame`, and the unwind program there. -/
+  /-- For a function with a record in `__eh_frame`, the record's piece and its unwind program. -/
   frame : Option (Nat × ByteArray) := none
   deriving Inhabited, DecidableEq
+
+/-- The compact mode that sends the unwinder to `__eh_frame`. -/
+def dwarfMode (arch : Arch) : Nat := if arch == .x64 then 4 else 3
+
+def Piece.isFrame (p : Piece) : Bool := p.segment == "__TEXT" && p.name == "__eh_frame"
 
 structure Pieces where
   all : Array Piece := #[]
@@ -51,9 +57,6 @@ structure Pieces where
   commons : HashMap String Nat := {}
   functions : Array Function := #[]
   deriving Inhabited
-
-/-- Unwind records are never needed for themselves, only by their functions. -/
-def Piece.frames (p : Piece) : Bool := p.segment == "__TEXT" && p.name == "__eh_frame"
 
 def Section.type (s : Section) : Nat := s.flags%256
 
@@ -74,8 +77,7 @@ def ObjectFile.supported (f : ObjectFile) : Result Unit := label f.path do
     let name := s!"{s.segment},{s.name}"
     require (known.contains s.type) s!"{name}: unsupported section type {s.type}"
   for s in f.symbols do
-    require (!s.resolver) s!"{s.name}: symbol resolvers are unsupported"
-    if let .alias target := s.location then throw s!"{s.name}: an alias of {target} is unsupported"
+    if let .alias target := s.location then require (!s.weak) s!"{s.name}: a weak alias of {target} is unsupported"
 
 namespace Pieces
 
@@ -94,6 +96,19 @@ def of (x : Pieces) (r : Resolved) : Home → Option (Nat × Nat)
   | .inside f s a => x.locate r f s a
   | .common name => (x.commons[name]?).map (·,0)
   | _ => none
+
+/-- The same from a record in `__eh_frame`. -/
+private def readFrame (x : Pieces) (r : Resolved) (file : Nat) (f : ObjectFile) (y : FrameRecord) : Result Function := do
+  let place := fun (symbol : Nat) => x.of r (Resolved.symbolHome file f.symbols[symbol]!)
+  let some (piece,offset) := place y.function | throw s!"the function of the unwind record at {y.start} is not in the output"
+  let some (record,0) := x.locate r file y.section_ (f.sections[y.section_]!.address+y.start)
+    | throw s!"the unwind record at {y.start} is not in the output"
+  let lsda ← match y.lsda with
+    | none => pure none
+    | some symbol => do
+      let some p := place symbol | throw "an exception table is not in the output"
+      pure (some p)
+  return ⟨file,piece,offset,y.length,dwarfMode f.arch*2^24,y.personality.map (r.referent file),lsda,some (record,y.program)⟩
 
 /-- The function, personality and exception table of a record. -/
 private def readFunction (x : Pieces) (r : Resolved) (file : Nat) (f : ObjectFile) (a : Atom) (data : ByteArray) :
@@ -127,31 +142,19 @@ private def readFunction (x : Pieces) (r : Resolved) (file : Nat) (f : ObjectFil
       pure (some p)
   return some ⟨file,piece,offset,← field data (a.start+8) 4,encoding%2^28,personality,lsda,none⟩
 
-/-- The compact encoding that defers to `__eh_frame`. The low 24 bits say where. -/
-def dwarf : Nat := 3*2^24
-
-/-- Use the records in `__eh_frame` for the functions of a file that have no
-compact encoding, or one that asks for such a record. -/
-private def addFrames (x : Pieces) (r : Resolved) (file : Nat) (f : ObjectFile) : Result Pieces := do
-  let mut out := x.functions
-  let mut index := HashMap.ofList ((out.toList.zipIdx.filter (·.1.file == file)).map fun (g,i) => ((g.piece,g.offset),i))
-  let place := fun (a : Nat) => do return x.locate r file (← Dwarf.sectionAt f a) a
-  for (k,a,g) in ← f.frames do
-    let (some (piece,offset),some (record,_)) := (← place g.start,x.locate r file k a) | continue
-    let lsda ← match g.lsda with
-      | none => pure none
-      | some l => do
-        let some p ← place l | throw "an exception table is not in the output"
-        pure (some p)
-    let new : Function := ⟨file,piece,offset,g.stop-g.start,dwarf,g.personality.map (r.referent file),lsda,some (record,g.program)⟩
-    match index[(piece,offset)]? with
-    | none =>
-      index := index.insert (piece,offset) out.size
-      out := out.push new
-    | some i => if out[i]!.encoding/2^24 == 3 && out[i]!.frame.isNone then out := out.set! i new
-  for g in out do
-    require (g.file != file || g.encoding/2^24 != 3 || g.frame.isSome) "a function without its record in __eh_frame"
-  return { x with functions := out }
+/-- One record for each function. The compact one is enough if it says how to unwind. -/
+def combine (arch : Arch) (compact frames : Array Function) : Result (Array Function) := do
+  let place := fun (f : Function) => (f.piece,f.offset)
+  let framed := frames.foldl (fun (s : HashSet (Nat × Nat)) f => s.insert (place f)) {}
+  let mut done : HashSet (Nat × Nat) := {}
+  let mut out := #[]
+  for f in compact do
+    if f.encoding/2^24 == dwarfMode arch then
+      require (framed.contains (place f)) "a function has no record in __eh_frame, but its compact one refers to it"
+    else if f.encoding != 0 || !framed.contains (place f) then
+      out := out.push f
+      done := done.insert (place f)
+  return out ++ frames.filter fun f => !done.contains (place f)
 
 def make (r : Resolved) : Result Pieces := do
   let mut x : Pieces := {}
@@ -169,9 +172,8 @@ def make (r : Resolved) : Result Pieces := do
       for a in atoms[k]! do
         let data := if Read.zeroFilled s.flags then .empty else s.data.extract a.start (a.start+a.size)
         -- Clang can leave the descriptors of thread-local variables unaligned, but they hold pointers.
-        let align := if s.type == 0x13 then max s.align 8 else if Read.isFrames s then 4 else s.align
-        -- Unwinders stop at a gap between two records, so there must be none.
-        require (!Read.isFrames s || (a.start%4 == 0 && a.size%4 == 0)) s!"{f.path}: unaligned unwind records"
+        -- A gap between unwind records would end them.
+        let align := if s.type == 0x13 then max s.align 8 else if Read.isFrames s then 1 else s.align
         all := all.push ⟨some file,k,s.segment,s.name,s.flags,align,a.start,s.address+a.start,a.size,data,a.fixups,a.symbols⟩
     x := { x with all, first := x.first.push first, atoms := x.atoms.push atoms }
   for g in r.table.globals do
@@ -180,14 +182,15 @@ def make (r : Resolved) : Result Pieces := do
                     all := x.all.push ⟨none,0,"__DATA","__common",1,align,0,0,size,.empty,#[],#[]⟩ }
   for file in [0:r.files.size] do
     let f := r.files[file]!
+    let mut compact := #[]
     for k in [0:f.sections.size] do
       let s := f.sections[k]!
       if isUnwind s then
         for a in x.atoms[file]![k]! do
           if a.size == 0 then continue
-          if let some y ← label f.path (readFunction x r file f a s.data) then
-            x := { x with functions := x.functions.push y }
-    if f.sections.any (·.frames) then x ← label f.path (addFrames x r file f)
+          if let some y ← label f.path (readFunction x r file f a s.data) then compact := compact.push y
+    let frames ← label f.path (f.frames.mapM (readFrame x r file f))
+    x := { x with functions := x.functions ++ (← label f.path (combine f.arch compact frames)) }
   return x
 
 end Pieces
@@ -195,12 +198,15 @@ end Pieces
 /-! ### What a fixup refers to -/
 
 /-- The ends of a fixup's formula. A number with a symbol counts from the
-symbol, and one with a section is an address in the object. -/
-def ends (f : ObjectFile) (q : Fixup) (stored : Nat) : List (Target × Int) :=
-  let form : Reloc.Form := if q.kind.code == 0 then .number q.kind.width else .branch
+symbol, and one with a section is an address in the object, or for an x86-64
+instruction at `source` the distance to one. -/
+def ends (f : ObjectFile) (q : Fixup) (source stored : Nat) : List (Target × Int) :=
+  let form := ((Reloc.rule f.arch q.kind).map (·.form)).getD (.number q.kind.width)
   let addend := Reloc.implicit f.arch q.kind.code form stored+q.addend
   match q.kind.minus with
-  | none => [(q.target,addend)]
+  | none => match q.target, form with
+    | .section_ k, .relative _ => [(.section_ k,addend+source+4)]
+    | t, _ => [(t,addend)]
   | some (.symbol i) => [(q.target,addend),(.symbol i,0)]
   | some (.section_ k) =>
     let start : Int := ((f.sections[k]?).map (·.address)).getD 0
@@ -235,6 +241,31 @@ def visible (j : Job) (name : String) : Bool :=
 /-- Whether dyld may replace the definition by another image's. -/
 def shared (j : Job) (name : String) : Bool := (j.resolved.chosen name).any (·.claim.weak) && j.visible name
 
+/-- Whether the image exports a name of its own, or one from a library
+that it has under another name. -/
+def reexport (j : Job) (name : String) : Bool :=
+  let o := j.options
+  o.kind == .library && match j.resolved.chosen name with
+    | some _ => j.visible name || o.reexported.any (Options.matches_ · name)
+    | none => (o.exported ++ o.reexported).any (Options.matches_ · name)
+
+/-- The names that this image passes on from libraries, with the names there. -/
+def reexports (j : Job) : List (String × String × Provider) :=
+  let o := j.options
+  let r := j.resolved
+  let patterns := o.exported ++ o.reexported
+  -- Libraries have many names, so only look through them for patterns.
+  let names := if patterns.all Options.literal then patterns else patterns ++ r.offered.toList.map (·.1)
+  let aliases := (r.table.globals.toList.map (·.name)).filter (r.aliased · |>.isSome)
+  (((names ++ aliases).filter j.reexport).mergeSort (· ≤ ·)).eraseReps.filterMap fun name =>
+    let target := r.follow name
+    match r.home (.global target) with
+    | .outside p => some (name,target,p)
+    | _ => none
+
+/-- Whether unused code that other images can find has to stay. -/
+def keeps (j : Job) : Bool := j.options.kind != .program || j.options.offering || !j.options.exported.isEmpty
+
 /-- A piece whose global names were all defined elsewhere. -/
 def lost (j : Job) (p : Piece) : Bool :=
   match p.file with
@@ -246,43 +277,45 @@ def lost (j : Job) (p : Piece) : Bool :=
 /-- REFERENCED_DYNAMICALLY, or `.no_dead_strip`. -/
 private def pinned (s : Symbol) : Bool := s.kept || s.desc &&& 0x10 != 0
 
-/-- Whether a piece stays although nothing refers to it. -/
+/-- Whether a piece stays although nothing refers to it. A frame record never does. -/
 def root (j : Job) (p : Piece) : Bool :=
-  if j.lost p || p.frames then false
+  if j.lost p || p.isFrame then false
   else if !j.options.collect then true
   else
     let type := p.flags%256
-    let keep := j.options.kind != .program || j.options.offering || !j.options.exported.isEmpty
     [9,0xa,0xd,0x15].contains type || p.flags &&& 0x10000000 != 0 ||
       match p.file with
       | none => false
       | some file =>
         let f := j.resolved.files[file]!
-        !f.atoms || p.symbols.any fun i => (f.symbols[i]?).any fun s => pinned s || keep && s.external && j.visible s.name
+        !f.atoms || p.symbols.any fun i => (f.symbols[i]?).any fun s => pinned s || j.keeps && s.external && j.visible s.name
 
-/-- The pieces that define the names which the command line asks for. -/
+/-- The pieces that define the names which the command line asks for, and
+those that other images find by an alias. -/
 def asked (j : Job) (x : Pieces) : List Nat :=
-  (roots j.options).filterMap fun name => (x.of j.resolved (j.resolved.home (.global name))).map (·.1)
+  let aliases := if !j.keeps then [] else
+    (j.resolved.table.globals.toList.map (·.name)).filter fun name => (j.resolved.aliased name).isSome && j.visible name
+  (roots j.options ++ aliases).filterMap fun name => (x.of j.resolved (j.resolved.home (j.resolved.named name))).map (·.1)
 
 /-- The pieces that each one's fixups lead to. -/
 def targets (j : Job) (x : Pieces) (p : Piece) : List Nat :=
   match p.file with
   | none => []
   | some file => p.fixups.toList.flatMap fun q =>
-    (ends j.resolved.files[file]! q ((field p.data q.offset q.kind.width).toOption.getD 0)).filterMap fun e =>
+    (ends j.resolved.files[file]! q (p.address+q.offset) ((field p.data q.offset q.kind.width).toOption.getD 0)).filterMap fun e =>
       (x.reach j.resolved file e).map (·.1)
 
-/-- What each piece needs. A function needs its personality, exception table
-and unwind record. S_ATTR_LIVE_SUPPORT turns the arrow round: whatever such a piece
-refers to needs the piece. -/
+/-- What each piece needs. A function needs its personality, exception
+table and record in `__eh_frame`. S_ATTR_LIVE_SUPPORT turns the arrow round: whatever
+such a piece refers to needs the piece. Frame records have it, but only their function needs them. -/
 def edges (j : Job) (x : Pieces) : Array (List Nat) := Id.run do
   let mut out := x.all.map (j.targets x)
   for i in [0:x.all.size] do
-    if x.all[i]!.flags &&& 0x8000000 != 0 && !x.all[i]!.frames then
+    if x.all[i]!.flags &&& 0x8000000 != 0 && !x.all[i]!.isFrame then
       for t in out[i]! do out := out.modify t (i :: ·)
   for f in x.functions do
     let more := (f.personality.bind fun p => x.of j.resolved (j.resolved.home p)).toList ++ f.lsda.toList
-    out := out.modify f.piece (more.map (·.1) ++ (f.frame.map (·.1)).toList ++ ·)
+    out := out.modify f.piece ((f.frame.map (·.1)).toList ++ more.map (·.1) ++ ·)
   return out
 
 def starts (j : Job) (x : Pieces) : List Nat :=

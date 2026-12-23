@@ -6,11 +6,6 @@ Addresses are relative to the image base unless they say otherwise. -/
 namespace PeLink
 open CoreLink
 
-/-- Bytes in a pointer. -/
-def Machine.width : Machine → Nat
-  | .i386 => 4
-  | .x64 | .arm64 => 8
-
 structure Import where
   library : String
   /-- Loaded at the first call and not at startup. -/

@@ -16,9 +16,11 @@ and the [selection walk](../crates/bald-layout-dyn-select/src/selection.rs).
   wrapper suppresses that request. In GNU positional mode the request
   enters the schedule at zero. In nonpositional mode it requires an
   export and either no global or a dynamic global with a provider.
-  The two demand bits can therefore differ. In the GNU CLI fixtures
-  `-u x` keeps the DSO even when an earlier regular definition of x
-  prevents the archive bit. The regular definition still supplies x.
+  The two demand bits can therefore differ. `answer` proves that in
+  positional mode an object that defines a requested name also schedules
+  that definition, once, at the object's position. As in GNU ld, the DSO
+  is then unneeded if the object comes first. If it comes later, `-u x`
+  keeps the DSO, although the object still supplies x.
 * Unchecked COMMON displacement requires default visibility and
   strong data. TLS, IFUNC, ordinary functions, COMMON and nonempty
   NOBITS definitions cannot displace it. A recorded COMMON history
@@ -65,7 +67,7 @@ COMMON, strong references, missing names and forced requests. GNU
 cases include an actual shared object in an indexed archive and
 `--require-defined`. LLD cases use a direct shared library. Lean reads
 the archive payload, object symbols and DSO exports and checks the
-complete DT_NEEDED list. All 52 altered dependency names are rejected.
+complete DT_NEEDED list. All 44 altered dependency names are rejected.
 
 The general results assume resolved globals, ranks, wrapper status,
 history, event order, visibility and available providers. The CLI

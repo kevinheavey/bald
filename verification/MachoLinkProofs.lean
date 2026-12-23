@@ -70,7 +70,7 @@ theorem number_memory (b : ByteArray) : ∀ (n p a : Nat) (m : Memory), p+n ≤ 
     simp only [ByteArray.get!,ByteArray.get,getElem!_pos b.data p (by simpa using (by omega : p < b.size))]
 
 namespace Output
-variable {x : Output} {b : ByteArray} {v : View} {c : Runtime.Contents} {es : List Effect} {rows : List (Unwind × Option ByteArray) × Nat}
+variable {x : Output} {b : ByteArray} {v : View} {c : Runtime.Contents} {es : List Effect} {rows : List Rule × Nat}
 
 /-- **The linker delivers only sound images.** -/
 theorem link_sound (ok : x.link = .ok b) : x.Sound b := by
@@ -319,6 +319,37 @@ theorem resolve_natural (r : Referent) (t : Int) (home : (x.resolve r).map Reloc
     obtain ⟨q,_,eq⟩ := Option.bind_eq_some_iff.mp eq
     cases eq; cases home; omega
 
+/-- So are those of stubs. -/
+theorem resolve_stub {r : Referent} {d : Reloc.Resolved} (h : x.resolve r = some d) : d.stub = (x.stub r).map Int.ofNat := by
+  unfold resolve at h
+  dsimp only at h
+  split at h
+  · cases h
+  · cases h; rfl
+  · cases h; rfl
+  · cases h; rfl
+  · obtain ⟨p,_,eq⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨q,_,eq⟩ := Option.bind_eq_some_iff.mp eq
+    cases eq; rfl
+
+/-- The thunk of a call jumps to where the call has to arrive. -/
+theorem detour_jumps (H : x.Facts b v c es rows) {f : Field} {r : Referent} {t a : Nat} (around : f.detour x r = some t)
+    (goes : x.landing r = some a) :
+    ∃ at_, v.position t Layout.thunkSize = some at_ ∧ Thunks.target b t at_ = some a := by
+  unfold Field.detour at around
+  split at around
+  · cases around
+  split at around
+  next all _ known _ =>
+    split at around
+    · cases around
+    have mem : (r,t) ∈ x.thunks := List.mem_flatMap.mpr
+      ⟨(r,all),Std.HashMap.mem_toList_iff_getElem?_eq_some.mpr known,List.mem_map.mpr ⟨t,List.mem_of_find?_eq_some around,rfl⟩⟩
+    obtain ⟨_,a',ha,at_,hp,jumps⟩ := H.thunks _ mem
+    simp only [goes,Option.mem_def,Option.some.injEq] at ha
+    exact ⟨at_,hp,ha ▸ jumps⟩
+  next => cases around
+
 theorem target_image (l : Loader) {r : Referent} {t : Int}
     (other : ∀ name p, r = .global name → x.job.resolved.home r = .outside p → False)
     (home : (x.resolve r).map Reloc.Resolved.home = some (.image t)) :
@@ -439,29 +470,33 @@ theorem ask_exact {e : Effect} (he : e ∈ es) {a : Nat} {r : Referent} {n : Int
   · rw [one_exact H ok h l he one start value,eq]
   · rw [two_exact H ok h l he two start later same value,eq]
 
+omit H ok h in
+/-- A field is as far into the output as into its piece. -/
+theorem field_start {f : Field} (mem : f ∈ x.fields) : f.fixup.offset ≤ f.address := by
+  unfold fields at mem
+  obtain ⟨i,_,mem⟩ := List.mem_flatMap.mp mem
+  dsimp only at mem
+  split at mem
+  · obtain ⟨q,_,rfl⟩ := List.mem_map.mp mem
+    dsimp only
+    omega
+  · simp at mem
+
 /-- **Every field with a relocation means what its formula says.** Its value
 follows from `Reloc.aim`, and the memory of the running program holds it: as
 the instruction's operand or number, or as a pointer that dyld filled in. -/
 theorem field_exact (plain : x.job.arch ≠ .arm64e) {f : Field} (mem : f ∈ x.fields) :
     ∃ stored r aim, field (f.source x).data f.fixup.offset f.fixup.kind.width = .ok stored ∧
-      Reloc.aim (x.context f.file) (f.site x) f.fixup stored = .ok (r,aim) ∧
+      Reloc.aim (f.context x) (f.site x) f.fixup stored = .ok (r,aim) ∧
       ((∃ value, aim.states (f.site x) value ∧
           r.form.read ((l.memory b v []).read f.address r.form.width) f.address = some (r.form.expects value)) ∨
-        (∃ t direct, aim = .address t direct ∧ (l.memory b v []).read f.address 8 = ((t+l.slide)%2^64).toNat) ∨
-        ∃ i n, aim = .bound i n ∧ (l.memory b v []).read f.address 8 = x.held l (x.job.resolved.referent f.file i) n) := by
+        (∃ t direct, r.form = .number 8 ∧ aim = .address t direct ∧ (l.memory b v []).read f.address 8 = ((t+l.slide)%2^64).toNat) ∨
+        ∃ i n, r.form = .number 8 ∧ aim = .bound i n ∧ (l.memory b v []).read f.address 8 = x.held l (x.job.resolved.referent f.file i) n) := by
   obtain ⟨e,he,done⟩ := field_effect ok mem
   obtain ⟨out,result,done⟩ := bind_ok.mp (label_ok done)
   obtain ⟨_,stored,r,aim,read,aimed,_,means⟩ := Reloc.apply_means result
   refine ⟨stored,r,aim,read,aimed,?_⟩
-  have start : f.address-f.fixup.offset+f.fixup.offset = f.address := by
-    unfold fields at mem
-    obtain ⟨i,_,mem⟩ := List.mem_flatMap.mp mem
-    dsimp only at mem
-    split at mem
-    · obtain ⟨q,_,rfl⟩ := List.mem_map.mp mem
-      dsimp only
-      omega
-    · simp at mem
+  have start : f.address-f.fixup.offset+f.fixup.offset = f.address := by have := field_start mem; omega
   cases out with
   | store patches =>
     cases done
@@ -474,20 +509,123 @@ theorem field_exact (plain : x.job.arch ≠ .arm64e) {f : Field} (mem : f ∈ x.
     rw [this]
     exact reads
   | pointer p =>
-    obtain ⟨_,_,shape⟩ := means
+    obtain ⟨_,wide,shape⟩ := means
     have unsigned : p.auth = none := Reloc.apply_plain result plain
     rcases shape with ⟨t,direct,rfl,to⟩ | ⟨i,n,rfl,to⟩
-    · refine .inr (.inl ⟨t,direct,rfl,?_⟩)
+    · refine .inr (.inl ⟨t,direct,wide,rfl,?_⟩)
       simp only [to] at done
       cases done
       obtain ⟨m,value,eq⟩ := to_value l f.address t
       rw [← eq]
       exact one_exact H ok h l he rfl rfl (by rw [unsigned]; exact value)
-    · refine .inr (.inr ⟨i,n,rfl,?_⟩)
+    · refine .inr (.inr ⟨i,n,wide,rfl,?_⟩)
       simp only [to] at done
       obtain ⟨ps,asked,done⟩ := bind_ok.mp done
       cases done
       exact ask_exact H ok h l he asked
+
+/-- **An x86-64 load without a cell puts the symbol's address in the register.**
+Its opcode is now that of `leaq`, and its operand leads to the symbol wherever the
+image is. `memory` is what a `movq` would load from. -/
+theorem load_exact {f : Field} (mem : f ∈ x.fields) (arch : x.job.arch = .x64) {stored : Nat} {r : Reloc.Rule} {t : Int}
+    (read : field (f.source x).data f.fixup.offset f.fixup.kind.width = .ok stored)
+    (aimed : Reloc.aim (f.context x) (f.site x) f.fixup stored = .ok (r,.address t true)) (form : r.form = .relative 4)
+    (memory : Reloc.Memory) :
+    Reloc.moveValue memory ((l.memory b v []).read (f.address-2) 1) ((l.memory b v []).read f.address 4) (f.address+l.slide) =
+      some (t+l.slide) := by
+  obtain ⟨e,he,done⟩ := field_effect ok mem
+  obtain ⟨out,result,done⟩ := bind_ok.mp (label_ok done)
+  obtain ⟨room,word,rfl,reads⟩ := Reloc.apply_opcode result arch read aimed form
+  have start := field_start mem
+  cases done
+  have opcode := stored_exact H ok h l he List.mem_cons_self
+  have operand := stored_exact H ok h l he (List.mem_cons_of_mem _ List.mem_cons_self)
+  dsimp only at opcode operand
+  rw [show f.address-f.fixup.offset+(f.fixup.offset-2) = f.address-2 by omega] at opcode
+  rw [show f.address-f.fixup.offset+f.fixup.offset = f.address by omega] at operand
+  rw [opcode,operand]
+  simp only [Reloc.Form.read,Field.site,Option.some.injEq] at reads
+  simp [Reloc.moveValue,Reloc.Form.read]
+  omega
+
+/-- **A call arrives at its symbol**, or at the symbol's stub. The instruction
+names that address, or a thunk whose code jumps there. `text` and `code` say that the
+call is not in a thread-local variable and that its symbol is not in a section of strings. -/
+theorem call_exact (arch : x.job.arch = .arm64) {f : Field} (mem : f ∈ x.fields) (call : f.fixup.kind.code = 2) {i : Nat}
+    (text : (f.source x).flags%256 ≠ 0x13) (to : f.fixup.target = .symbol i) (whole : f.fixup.addend = 0)
+    (code : (x.context f.file).apart i 0 = none) {a : Nat}
+    (goes : x.landing (x.job.resolved.referent f.file i) = some a) :
+    ∃ t : Nat, Reloc.Form.branch.read ((l.memory b v []).read f.address 4) f.address = some (t : Int) ∧
+      (t = a ∨ ∃ at_, v.position t Layout.thunkSize = some at_ ∧ Thunks.target b t at_ = some a) := by
+  obtain ⟨stored,r,aim,_,aimed,means⟩ := field_exact H ok h l (by simp [arch]) mem
+  suffices ∃ t : Nat, r = ⟨.call,.branch,false⟩ ∧ aim = .address t false ∧
+      (t = a ∨ ∃ at_, v.position t Layout.thunkSize = some at_ ∧ Thunks.target b t at_ = some a) by
+    obtain ⟨t,rfl,rfl,arrives⟩ := this
+    refine ⟨t,?_,arrives⟩
+    rcases means with ⟨value,states,reads⟩ | ⟨_,_,wide,_⟩ | ⟨_,_,wide,_⟩
+    · have here : (f.site x).template = none := by simp [Field.site,text]
+      rcases states with no | ⟨_,same⟩ | ⟨_,_,_,within⟩
+      · cases no
+      · cases same; exact reads
+      · simp [Reloc.Site.within,here] at within
+    · cases wide
+    · cases wide
+  have rule : Reloc.rule (f.context x).arch f.fixup.kind = some ⟨.call,.branch,false⟩ := by
+    have : (f.context x).arch = .arm64 := arch
+    simp [Reloc.rule,this,call]
+  unfold Reloc.aim at aimed
+  simp only [rule,to,whole,Reloc.implicit,Int.add_zero] at aimed
+  split at aimed
+  · obtain ⟨no,_⟩ := Reloc.require_then aimed
+    simp [call] at no
+  generalize refers : x.job.resolved.referent f.file i = s at *
+  unfold landing at goes
+  split at goes
+  next => cases goes
+  next d resolved =>
+  have named : (f.context x).symbol i = some (match f.detour x s with
+      | some a => { d with stub := some (a : Int) }
+      | none => d) := by
+    simp only [Field.context,refers,resolved,Option.map_some]
+    cases f.detour x s <;> rfl
+  simp only [named] at aimed
+  obtain ⟨_,aimed⟩ := Reloc.require_then aimed
+  cases around : f.detour x s with
+  | some t =>
+    simp only [around,ite_true] at aimed
+    cases aimed
+    exact ⟨t,rfl,rfl,.inr (detour_jumps H around (by unfold landing; simp only [resolved]; exact goes))⟩
+  | none =>
+    simp only [around] at aimed named
+    cases stub : d.stub with
+    | some s' =>
+      simp only [stub,ite_true] at aimed
+      cases aimed
+      simp only [stub] at goes
+      cases goes
+      refine ⟨_,rfl,?_,.inl rfl⟩
+      rw [resolve_stub resolved] at stub
+      obtain ⟨_,_,rfl⟩ := Option.map_eq_some_iff.mp stub
+      rfl
+    | none =>
+      simp only [stub] at aimed
+      obtain ⟨to,placed,aimed⟩ := bind_ok.mp aimed
+      cases aimed
+      simp only [stub] at goes
+      cases home : d.home with
+      | image t =>
+        simp only [home,Option.some.injEq] at goes
+        subst goes
+        simp only [Reloc.Context.place,named,home] at placed
+        obtain ⟨_,placed⟩ := Reloc.require_then placed
+        cases placed
+        have same : (f.context x).offset i t 0 = t := by
+          have : (f.context x).apart i 0 = none := code
+          simp [Reloc.Context.offset,this]
+        have := resolve_natural (x := x) s t (by simp [resolved,home])
+        exact ⟨t.toNat,rfl,by rw [same]; congr 1; omega,.inl rfl⟩
+      | constant => simp [home] at goes
+      | outside => simp [home] at goes
 
 /-- **Each cell holds the address of its symbol**, or the number that an
 absolute symbol stands for. -/
@@ -514,7 +652,7 @@ theorem cell_exact {a : Nat} {r : Referent} (mem : (a,r) ∈ x.cells) :
 /-- **A call through a stub reaches the symbol.** The stub's code jumps to
 the address in a cell, and the cell holds the symbol's. -/
 theorem stub_exact {r : Referent} (mem : r ∈ x.plan.stubs.all.toList) :
-    ∃ a at_ s, x.stub r = some a ∧ v.position a 12 = some at_ ∧ stubSlot b x.job.arch a at_ = some (s,none) ∧
+    ∃ a at_ s, x.stub r = some a ∧ v.position a (Tables.stubSize x.job.arch) = some at_ ∧ stubSlot b x.job.arch a at_ = some (s,none) ∧
       (l.memory b v []).read s 8 = match (x.resolve r).map Reloc.Resolved.home with
         | some (.constant n) => (n%2^64).toNat
         | _ => x.held l r 0 := by
@@ -530,25 +668,22 @@ section
 variable (H : x.Facts b v c es rows) (h : MachoLink.Facts b v) (l : Loader)
 include H
 
-/-- **Bytes of the inputs between the fields arrive in memory unchanged.** -/
+/-- **Bytes of the inputs arrive in memory unchanged**, except for the fields and the
+opcodes that become `leaq`. -/
 theorem byte_exact {i a k : Nat} (lt : i < x.plan.pieces.all.size) (placed : (x.layout.places[i]?).join = some a)
     (inside : k < (x.plan.pieces.all[i]!).data.size)
-    (between : ∀ f ∈ (x.plan.pieces.all[i]!).fixups, k < f.offset ∨ f.offset+f.kind.width ≤ k)
+    (between : ∀ s ∈ x.covered x.plan.pieces.all[i]!, k < s.1 ∨ s.1+s.2 ≤ k)
     (out : ∀ p ∈ v.pointers.toList, a+k < p.address ∨ p.address+8 ≤ a+k) (h : MachoLink.Facts b v) :
     l.memory b v [] (a+k) = (x.plan.pieces.all[i]!).data.get! k := by
   rw [MachoLink.byte_exact l (by simp [MachoLink.Calls]) out]
   have copied := H.copied i (List.mem_range.mpr lt) a placed
   dsimp only at copied
   generalize x.plan.pieces.all[i]! = p at *
-  have free : ∀ s ∈ covered p, k < s.1 ∨ s.1+s.2 ≤ k := by
-    intro s hs
-    obtain ⟨f,hf,rfl⟩ := List.mem_map.mp hs
-    exact between f (Array.mem_toList_iff.mp hf)
   rcases copied with none | ⟨size,at_,here,same⟩ | ⟨none,_⟩
   · omega
   · rw [mapped_position h here (by omega)]
     have same := congrArg (·[k]?) same
-    simp only [Patch.wipe_outside _ _ _ free] at same
+    simp only [Patch.wipe_outside _ _ _ between] at same
     have fits : at_+p.size ≤ b.size := by
       obtain ⟨t,ht,found⟩ := List.exists_of_findSome?_eq_some here
       have := (h.fits t ht).2.1
@@ -579,11 +714,36 @@ theorem live_exact {i : Nat} (lt : i < x.plan.pieces.all.size) :
   rw [H.placed i (List.mem_range.mpr lt),H.live,← Job.live_exact lt]
   simp [lt]
 
-/-- **From every address in a function, the unwinder finds its record**, with the
-program in the input's `__eh_frame` if that has it, or that it has none. -/
-theorem unwind_exact {ps : List Pointer} (valid : c.Valid b ps) {u : Unwind × Option ByteArray} (mem : u ∈ rows.1) :
+/-- **An alias means the same as its target.** Any file's reference to the
+alias reaches the address that the target's name does. -/
+theorem alias_exact {g : Global Claim} (mem : g ∈ x.job.resolved.table.globals) {name : String}
+    (alias : x.job.resolved.aliased g.name = some name) {file symbol : Nat} {s : Symbol}
+    (there : (x.job.resolved.files[file]?).bind (·.symbols[symbol]?) = some s)
+    (uses : s.name = g.name ∧ s.external = true ∧ s.location = .undefined) :
+    x.target l (x.job.resolved.referent file symbol) = x.target l (x.job.resolved.named name) := by
+  have same : x.job.resolved.referent file symbol = x.job.resolved.named g.name := by
+    simp [Resolved.referent,there,uses.1,uses.2.1,uses.2.2]
+  rw [same,H.follows g (Array.mem_toList_iff.mpr mem) name alias]
+
+/-- **dyld finds the names that the image passes on from a library**, and
+goes on to that library with the name there. `lookup_exact` turns this into its search of the trie. -/
+theorem reexport_exact {name there : String} {p : Provider} (mem : (name,there,p) ∈ x.job.reexports) {k : Nat}
+    (library : x.plan.origin p = .library k) : ⟨name,.reexport k there p.threadLocal,p.weak⟩ ∈ v.exports := by
+  have all := H.exports
+  cases listed : x.exports with
+  | error => simp [listed,Except.toOption] at all
+  | ok es =>
+    simp only [listed,Except.toOption,Option.some.injEq] at all
+    obtain ⟨own,_,done⟩ := bind_ok.mp listed
+    cases done
+    rw [← Array.mem_toList_iff,← (List.mergeSort_perm v.exports.toList _).mem_iff,← all,(List.mergeSort_perm _ _).mem_iff]
+    exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨_,mem,by simp [library]⟩)
+
+/-- **From every address in a function, the unwinder finds its record**, or
+that it has none. With `seen r = u`, this includes the unwind program of a record in `__eh_frame`. -/
+theorem unwind_exact {ps : List Pointer} (valid : c.Valid b ps) {u : Rule} (mem : u ∈ rows.1) :
     ∃ t r, Runtime.Tables.read b c.header = .ok t ∧ r ∈ c.unwind ∧ seen r = u ∧
-      ∀ pc, u.1.start ≤ pc → pc < r.stop → t.find pc = some r.found := by
+      ∀ pc, u.row.start ≤ pc → pc < u.stop → t.find pc = some r.found := by
   obtain ⟨t,read,finds⟩ := valid.unwinds
   rw [← H.unwind] at mem
   obtain ⟨r,hr,rfl⟩ := List.mem_map.mp mem
@@ -599,8 +759,10 @@ theorem command_sound {plan : Plan} (made : Write.arrange plan = .ok x) (ok : x.
   split at made
   · obtain ⟨_,_,made⟩ := bind_ok.mp made
     obtain ⟨_,_,made⟩ := bind_ok.mp made
+    obtain ⟨_,_,made⟩ := bind_ok.mp made
     cases made; rfl
   · obtain ⟨_,_,made⟩ := bind_ok.mp made
+    obtain ⟨_,_,made⟩ := bind_ok.mp made
     obtain ⟨_,_,made⟩ := bind_ok.mp made
     obtain ⟨_,_,made⟩ := bind_ok.mp made
     obtain ⟨_,_,made⟩ := bind_ok.mp made

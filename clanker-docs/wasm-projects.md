@@ -2,11 +2,11 @@
 
 [`difftest-wasm-projects.py`](../scripts/difftest-wasm-projects.py) builds [real projects](../scripts/wasm_projects.py)
 in C, C++ and Rust, records each `wasm-ld` command and its inputs, and links them again
-with LLD and Bald. It is for finding bugs in Bald, and too slow for CI.
+with LLD, Bald and [the Lean linker](link-wasm.md). It is for finding bugs in Bald and Lean, and too slow for CI.
 
 ```sh
 export LEAN_PATH=$(mktemp -d)
-(cd verification && python3 ../scripts/compile-lean.py --opt 2 --deps WasmLinkValidMain --exe WasmLinkMeaningReplay --exe WasmLinkValidMain)
+(cd verification && python3 ../scripts/compile-lean.py --opt 2 --deps WasmLinkValidMain --exe WasmLinkMain --exe WasmLinkMeaningReplay --exe WasmLinkValidMain)
 cargo build --release -p bald-wasm --no-default-features
 scripts/difftest-wasm-projects.py /tmp/wasm --only 'sqlite|lua'
 ```
@@ -23,9 +23,13 @@ Then for the file of each linker:
 
 - [`WasmLinkValidMain`](link-wasm.md#checking-validity) and Node have to accept it.
 - [`WasmLinkMeaningReplay`](wasm-link-meaning.md) has to find that it preserves its inputs. It cannot judge
-  shared modules, shared memory or `-r`. The script expects its refusal there.
+  shared modules or `-r`. The script expects its refusal there. It also expects one of wasm-ld's `em-threads`, which
+  [leaves an offset where an address belongs](wasm-link-meaning.md#behavior-worth-knowing).
 - With `--no-incremental`, Bald's sections have to be the same bytes as LLD's.
 - Programs run in Node, print what they should, and print the same.
+
+Without `WasmLinkMain` in `LEAN_PATH`, the script leaves the Lean linker out. It also does that for shared
+modules and shared memory, which Lean does not support yet.
 
 ## What is in it
 
@@ -68,6 +72,8 @@ built takes 10 minutes on four cores. The last one, with all fixes, found nothin
   and the libraries of Rust, GCC and LLVM showed three more such bugs. All are fixed, with tests in
   [`llvm.rs`](../crates/bald-itanium-demangle/tests/llvm.rs). Ten names still differ: GCC writes
   `srSt` in them, which LLVM leaves mangled.
+- **The Lean linker** links the C++ projects (`wasi-libraries`, `wasi-wabt`, `wasi-partial`, `em-libraries` and
+  `em-libraries-js`) in all variants. Nothing was wrong. The slowest link takes 13 seconds. The others have not been tried.
 - **The checkers** took minutes or too much memory for large programs, refused stub libraries, and did not
   know subsection 9 of `linking`. Now the slowest file, Boa
   with `--no-gc-sections` (190 MB), takes 40 seconds.

@@ -12,7 +12,7 @@ from link_libc import ARGS
 from link_libc_rtti import sym
 from link_libc_throw import compare, execute
 from link_libc_virtual import cross_dso
-from link_reference_tools import at, require, run
+from link_reference_tools import at, compare_linked, refuse_linked, require, run
 
 
 TYPES = """
@@ -98,8 +98,7 @@ def names(ref, out, options, local):
         Path("changed").write_bytes(changed)
         if local:
             run(ref, "--check", "changed", *options, failure="changed ELF field or payload")
-        run(ref, "--compare-unwind", "changed", *options,
-            failure="missing or ambiguous runtime class descriptor")
+        refuse_linked(ref, "changed")
 
 
 def main():
@@ -125,7 +124,7 @@ def main():
             out = Path(a+"-templates")
             options = [*ARGS, *inputs]
             compare(ref, bald, out, options, inputs, EXPECTED)
-            run(ref, "--compare-unwind", out, *options)
+            compare_linked(ref, out)
             names(ref, out, options, True)
             names(ref, Path("other"), options, False)
             cross_dso(ref, bald, out, inputs, EXPECTED)

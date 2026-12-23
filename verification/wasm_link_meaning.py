@@ -15,7 +15,7 @@ import subprocess
 import sys
 import tempfile
 
-REPLAY = Path(os.environ["LEAN_PATH"], "WasmLinkMeaningReplay")
+REPLAY, VALID = (Path(os.environ["LEAN_PATH"], x) for x in ("WasmLinkMeaningReplay", "WasmLinkValidMain"))
 LINKERS = {"lld": Path(os.environ["LLD_DIR"], "wasm-ld"), "bald": Path(os.environ["BALD_DIR"], "wasm-ld")}
 CLANG = os.environ.get("CLANG", "clang")
 AR = shutil.which("llvm-ar") or "llvm-ar-18"
@@ -139,6 +139,35 @@ int _Unwind_CallPersonality(void *) { return 0; }
 namespace std { void terminate() noexcept { __builtin_trap(); } }
 """
 
+APP = """
+int left(int), right(int);
+int entry(void) { return left(4) + right(7); }
+int unused(void) { return right(3); }
+"""
+LIB = """
+int left(int x) { return x + 3; }
+int right(int x) { return x * 2; }
+int spare(int x) { return x - 1; }
+"""
+# These two only call each other. Nothing else does in the link of `WIDE`.
+CYCLE = """
+int odd(int);
+__attribute__((noinline)) int even(int x) { return x ? odd(x - 1) : 11; }
+__attribute__((noinline)) int odd(int x) { return x ? even(x - 1) : 13; }
+"""
+READ = """
+extern const unsigned char table[];
+int consume(const unsigned char *);
+int entry(void) { return consume(table); }
+"""
+CONSUME = "int consume(const unsigned char *p) { return p[0] + p[4]; }"
+TABLE = 'const unsigned char table[] = "AbCdEfGh";'
+FIXED = """
+int at(const unsigned char *);
+int entry(void) { return at((const unsigned char *)1024) + 9; }
+"""
+AT = "int at(const unsigned char *p) { return p[3]; }"
+
 HELLO = r"""
 #include <stdio.h>
 #include <stdlib.h>
@@ -176,6 +205,33 @@ fn main() {
 }
 """
 
+# Thread-locals with and without initial values, ordinary data, a constructor, and pointers to all.
+THREADS = r"""
+#define HIDDEN __attribute__((visibility("hidden")))
+extern HIDDEN _Thread_local int counter;
+extern HIDDEN _Thread_local char zeros[40];
+_Thread_local __attribute__((aligned(64))) int wide = 9;
+int table[4] = {3, 1, 4, 1};
+int clear[300];
+int (*volatile pick)(int);
+int bump(int);
+__attribute__((constructor)) static void prepare(void) { pick = bump; clear[7] = 2; }
+__attribute__((export_name("start"))) int start(int x) {
+  int *volatile p = &wide;
+  *p += x;
+  zeros[x] += 3;
+  return pick(x) + *p * 10 + zeros[x] + table[x & 3] + clear[7] + ((unsigned long) p & 63);
+}
+"""
+THREADS2 = r"""
+_Thread_local int counter = 5;
+_Thread_local __attribute__((aligned(8))) char zeros[40];
+int calls = 1;
+int bump(int x) { __atomic_fetch_add(&calls, 1, 5); return counter += x; }
+"""
+ATOMIC = ("-matomics", "-mbulk-memory")
+# Memory that `node` can supply to a module that imports it.
+OUTER = ["--shared-memory", "--import-memory", "--initial-memory=2621440", "--max-memory=3276800"]
 ERRORS = []
 
 
@@ -315,6 +371,17 @@ def replaced(data, p, new):
     return data[:p] + new + data[p + len(new):]
 
 
+def exchanged(data, a, b):
+    """Exchange two ranges of one size."""
+    return replaced(replaced(data, a[0], data[slice(*b)]), b[0], data[slice(*a)])
+
+
+def operands(data, opcode):
+    """The ranges of the five-byte operands of an instruction, in order."""
+    return [(p + 1, p + 6) for a, b in bodies(data) for p in range(a, b - 5)
+            if data[p] == opcode and all(c >= 128 for c in data[p + 1:p + 5]) and data[p + 5] < 128]
+
+
 # Calls an export with a number and prints what it returns.
 CALL = """
 const fs = require('fs');
@@ -354,12 +421,21 @@ def damage(work, output, args):
     other = next(p for p, value in calls if value == h)
     cases["two calls exchanged"] = replaced(replaced(data, call, padded(h)), other, padded(g))
 
-    # Then any single bit in the sections that hold the program. The first
-    # bytes of each give only sizes and counts, which the decoder needs.
-    names = {6: "global", 7: "export", 9: "element", 10: "code", 11: "data"}
+    damage_bits(work, output, args, cases)
+
+
+def damage_bits(work, output, args, cases, free=()):
+    """Changes that the checker has to refuse: `cases`, and then any single bit in the sections that
+    hold the program. The first bytes of each give only sizes and counts, which the decoder needs. Bytes in `free` mean
+    nothing, each given by its section and place."""
+    data = output.read_bytes()
+    code = bodies(data)
+    names = {6: "global", 7: "export", 8: "start", 9: "element", 10: "code", 11: "data"}
     for id_, name in names.items():
         a, b = sections(data).get(id_, (0, 0))
         for p in range(a, b):
+            if (name, p - a) in free:
+                continue
             if id_ == 10 and data[p] == 1 and any(data[p:e].strip(b"\x01") == b"\x0b" for s, e in code if s <= p < e):
                 continue  # room for later edits
             for bit in (0, 6) if id_ == 10 else (0, 1, 3, 6):
@@ -370,7 +446,8 @@ def damage(work, output, args):
         i, (what, changed) = item
         path = work / f"{output.stem}-damaged-{i}.wasm"
         path.write_bytes(changed)
-        if not verify(path, args).returncode:
+        # The meaning is only checked for modules that are valid.
+        if not verify(path, args).returncode and run(VALID, path).strip() == "valid":
             accepted.append(what)
         path.unlink()
 
@@ -440,15 +517,52 @@ def freestanding(work):
     accept("relative-null", "bald", output, args)
 
 
-def random_sources(rnd):
-    """Files that define a few names, some weakly or in COMDAT groups."""
+def threads(work):
+    """Shared memory, which one thread fills, and a block of thread-locals for each."""
+    c = lambda name, source, *flags, **kwargs: compile_(work, name, source, "-O1", "-ffreestanding", "-fno-inline", *ATOMIC, *flags, **kwargs)
+    objects = [c("threads", THREADS), c("threads2", THREADS2)]
+    pic = [c("pic-threads", THREADS.replace("_Thread_local __attr", "HIDDEN _Thread_local __attr"), "-fPIC"), c("pic-threads2", THREADS2, "-fPIC")]
+    shared = ["--no-entry", "--shared-memory"]
+    link(work, "threads", [*shared, *objects])
+    link(work, "threads-pic", [*shared, *pic])
+    link(work, "threads-all", [*shared, *objects, "--export-all", "--no-gc-sections"])
+    link(work, "threads-apart", [*shared, *objects, "--no-merge-data-segments", "--no-stack-first"])
+    link(work, "threads-small", [*shared, *objects, "--strip-all", "--compress-relocations", "--max-memory=1048576"])
+    link(work, "threads-outer", ["--no-entry", *OUTER, *objects, "--export=wide", "--export=__tls_base", "--export=__wasm_init_tls"])
+    link(work, "threads-no-locals", [*shared, c("calls", CALLS), c("helpers", HELPERS), "--export=__tls_size"])
+    link(work, "threads-empty", [*shared, c("own", OWN)])
+    far = [c(f"far-{o.stem}", source, target="wasm64") for o, source in zip(objects, (THREADS, THREADS2))]
+    link(work, "threads-far", ["-mwasm64", "--no-entry", *OUTER, *far, "--export=wide", "--export=__tls_size", "--export=__wasm_init_tls"])
+    # Without shared memory there is one block, at a fixed address.
+    link(work, "locals", ["--no-entry", *objects, "--export=wide", "--export=__tls_base"])
+    # The start function clears an imported memory where segments have no bytes.
+    for i, flags in enumerate(([], ["--export-all"])):
+        link(work, f"cleared{i}", ["--no-entry", *objects, "--import-memory", *flags])
+
+    # wasm-ld 23 finds these through a global that holds an offset instead of an address.
+    source = THREADS.replace("extern HIDDEN", "extern")
+    for arch in ("wasm32", "wasm64"):
+        files = [c(f"got{i}-{arch}", text, "-fPIC", target=f"{arch}-unknown-emscripten") for i, text in enumerate((source, THREADS2))]
+        args = [f"-m{arch}", *shared, *files, "--export=__wasm_init_tls"]
+        output = work / f"got-{arch}.wasm"
+        run(LINKERS["bald"], *args, "-o", output)
+        accept(f"threads-got {arch}", "bald", output, args)
+    # All that a new thread needs is exported, and memory can hold anything at first.
+    args = ["--no-entry", *OUTER, *objects, *(f"--export={x}" for x in ("wide", "__wasm_init_tls", "__tls_size", "__tls_align", "__stack_high"))]
+    for output in link(work, "threads-damaged", args):
+        damage_bits(work, output, args, {}, free=[("global", 11)])  # `__tls_base` before start-up code sets it
+
+
+def random_sources(rnd, local=False):
+    """Files that define a few names, some weakly or in COMDAT groups. With `local`, one is thread-local."""
+    local = "_Thread_local " if local else ""
     files, names = rnd.randrange(3, 7), range(rnd.randrange(3, 8))
     strong = {n: rnd.randrange(files) for n in names if rnd.random() < 0.8}
     for i in range(files):
         lines = ["template <class T> struct C { static int v; int m(int); };",
                  "template <class T> int C<T>::v = T(5);",
                  "template <class T> __attribute__((noinline)) int C<T>::m(int x) { return v++ + x; }",
-                 'extern "C" { extern int seen;']
+                 f'extern "C" {{ extern {local}int seen;']
         defined = {n: "" if strong.get(n) == i else "__attribute__((weak)) " for n in names
                    if strong.get(n) == i or rnd.random() < 0.3}
         lines += [f"{'__attribute__((weak)) ' if n not in defined and rnd.random() < 0.3 else ''}int s{n}(int);" for n in names]
@@ -460,7 +574,7 @@ def random_sources(rnd):
             lines.append(f"__attribute__((constructor{rnd.choice(['', '(200)', '(300)'])})) static void c{k}() "
                          f"{{ seen = seen * 3 + {i * 10 + k}; }}")
         if i == 0:
-            lines.append('} int seen; extern "C" { __attribute__((export_name("start"))) int start(int x) '
+            lines.append(f'}} {local}int seen; extern "C" {{ __attribute__((export_name("start"))) int start(int x) '
                          "{ return s0(x) + s1(x) + s2(x) + seen; }")
         yield "\n".join([*lines, "}"])
 
@@ -469,13 +583,13 @@ def resolution(work):
     """Random definitions, archives and constructors, to compare how
     `resolve` and the linkers choose."""
     accepted = 0
-    for seed in range(40):
-        rnd = random.Random(seed)
-        objects = [compile_(work, f"random{seed}-{i}", source, "-O1", "-ffreestanding", "-fno-inline", cxx=True)
-                   for i, source in enumerate(random_sources(rnd))]
+    for seed in range(60):
+        rnd, shared = random.Random(seed), seed >= 40
+        objects = [compile_(work, f"random{seed}-{i}", source, "-O1", "-ffreestanding", "-fno-inline", *ATOMIC[:2 * shared], cxx=True)
+                   for i, source in enumerate(random_sources(rnd, shared))]
         first = objects[0]
         rnd.shuffle(objects)
-        args = ["--no-entry"]
+        args = ["--no-entry", *["--shared-memory"][:shared]]
         while objects:
             n = rnd.randrange(1, 4)
             part, objects = objects[:n], objects[n:]
@@ -492,7 +606,7 @@ def resolution(work):
             if not subprocess.run([path, *args, "-o", output], stdout=subprocess.PIPE, stderr=subprocess.STDOUT).returncode:
                 accepted += not accept(f"random {seed}", linker, output, args).returncode
     print(f"random links: {accepted} accepted")
-    if accepted < 40:
+    if accepted < 60:
         ERRORS.append("too few random links succeeded")
 
 
@@ -548,6 +662,184 @@ def damaged(work):
         damage(work, output, args)
 
 
+def reject(what, work, data, args, why):
+    """Check that a damaged or stale module is refused, and for the right reason."""
+    with tempfile.NamedTemporaryFile(dir=work, suffix=".wasm") as file:
+        file.write(data)
+        file.flush()
+        result = verify(file.name, args)
+    if not result.returncode or why not in result.stdout:
+        ERRORS.append(f"{what}: expected '{why}', got: {result.stdout}")
+
+
+def variants(work, name, args, expected, functions=None):
+    """Link with LLD, Bald, and Bald with room for edits. Check each
+    module and what its `entry` returns, then give its linker and contents."""
+    for kind, linker, options in (("lld", "lld", []), ("bald", "bald", ["--no-incremental"]),
+                                  ("room", "bald", ["--incremental", "--stats"])):
+        output = work / f"{name}-{kind}.wasm"
+        env = {**os.environ, "BALD_CACHE": str(work / f"{name}-{kind}-cache")}
+        log = run(LINKERS[linker], *options, *args, "-o", output, env=env)
+        result = accept(f"{name} {kind}", linker, output, args)
+        if functions is not None and not result.stdout.startswith(f"{functions} functions"):
+            ERRORS.append(f"{name} {kind}: expected {functions} functions, got: {result.stdout}")
+        value = run("node", "-e", CALL, output, "entry").strip()
+        if value != str(expected):
+            ERRORS.append(f"{name} {kind}: entry returned {value} instead of {expected}")
+        yield f"{name} {kind}", output.read_bytes(), log
+
+
+def calls(work):
+    """Direct calls. All damaged modules here are valid."""
+    c = lambda name, source, **kwargs: compile_(work, name, source, "-O2", "-ffreestanding", **kwargs)
+    app, lib = c("app", APP), c("lib", LIB)
+    both = "contents differ outside relocated fields"
+    for i, gc in enumerate(("--gc-sections", "--no-gc-sections")):
+        args = ["--no-entry", "--export=entry", gc, app, lib]
+        for name, data, _ in variants(work, f"calls{i}", args, 21, 3):
+            first, second = operands(data, 0x10)[:2]
+            reject(f"{name}: wrong call", work, replaced(data, first[0], data[slice(*second)]), args, both)
+            start, end = sections(data)[7]
+            renamed = data[start:end].replace(b"entry", b"other")
+            reject(f"{name}: wrong export", work, replaced(data, start, renamed), args, "export other is not what")
+            if name.endswith("room"):
+                # In the place of the last `nop`, this traps before the function returns.
+                body = bodies(data)[exported(data)["entry"]]
+                if data[body[1] - 2] != 1:
+                    ERRORS.append(f"{name}: no room in a function")
+                reject(f"{name}: trap in the room", work, replaced(data, body[1] - 2, b"\0"), args, both)
+
+    # Objects with damaged relocations, which start after an index and a count.
+    # Each has a type, an offset and a symbol. The last is in the unused function.
+    good = app.read_bytes()
+    at = good.index(b"reloc.CODE") + len("reloc.CODE")
+    args = ["--no-entry", "--export=entry", app, lib]
+    # The section starts with its kind, a five-byte size and the length of its name.
+    start = at - len("reloc.CODE") - 7
+    size, contents = leb(good, start + 1)
+    for what, bad, why in (
+        ("repeated", replaced(good, at + 6, good[at + 3:at + 4]), "out of order"),
+        ("without a symbol", replaced(good, at + 4, b"\x7f"), "invalid target"),
+        ("outside unused code", replaced(good, at + 9, b"\x7f"), "outside its contents"),
+        ("missing", good[:start] + good[contents + size:], "contents differ"),
+    ):
+        path = work / "bad.o"
+        path.write_bytes(bad)
+        reject(f"relocation {what}", work, (work / "calls0-lld.wasm").read_bytes(), [*args[:2], path, lib], why)
+
+    # Edits. The last one makes a function unused.
+    args = ["--no-entry", "--export=entry", app, lib]
+    stale = {}
+    for i, (source, target, expected, functions) in enumerate(((LIB, "lib", 21, 3), (LIB.replace("+ 3", "+ 5"), "lib", 23, 3),
+                                                               (APP.replace("left(4)", "right(4)"), "app", 22, 2))):
+        c(target, source)
+        for name, data, log in variants(work, "edited", args, expected, functions):
+            if name in stale:
+                reject(f"{name} {i}: stale", work, stale[name], args, "contents differ")
+            if i == 1 and name.endswith("room") and "patch-link:" not in log:
+                ERRORS.append(f"{name} {i}: not a patch: {log}")
+            stale[name] = data
+
+
+def indices(work):
+    """Function numbers on both sides of 127, and functions that call each other."""
+    c = lambda name, source: compile_(work, name, source, "-O2", "-ffreestanding")
+    lib = c("lib", "".join(f"int f{i}(int x) {{ return x {'* 2' if i == 129 else '+ 1'}; }}\n" for i in range(130)) + CYCLE)
+    app = c("app", "".join(f"int f{i}(int);\n" for i in range(130)) + "int entry(void) { int x = 4;"
+            + "".join(f" x = f{i}(x);" for i in range(130)) + " return x; }")
+    for i, gc in enumerate(("--gc-sections", "--no-gc-sections")):
+        args = ["--no-entry", "--export=entry", gc, app, lib]
+        for name, data, _ in variants(work, f"indices{i}", args, 266, 131):
+            first, last = operands(data, 0x10)[0], operands(data, 0x10)[129]
+            a, b = leb(data, first[0])[0], leb(data, last[0])[0]
+            if not a < 128 <= b:
+                ERRORS.append(f"{name}: functions {a} and {b} are not on both sides of 127")
+            swapped = exchanged(data, first, last)
+            reject(f"{name}: two calls exchanged", work, swapped, args, "contents differ")
+            # With the bodies exchanged too, it is the same program.
+            moved = work / f"{name}-moved.wasm"
+            moved.write_bytes(exchanged(swapped, bodies(data)[a], bodies(data)[b]))
+            accept(f"{name} moved", "a permuted", moved, args)
+    cycle = c("cycle", "int even(int); int entry(void) { return even(3); }")
+    for _ in variants(work, "cycle", ["--no-entry", "--export=entry", cycle, lib], 13, 3):
+        pass
+
+
+def arrays(work):
+    """An address in code and the bytes there."""
+    c = lambda name, source: compile_(work, name, source, "-O2", "-ffreestanding")
+    app, lib, table = c("app", READ), c("lib", CONSUME), c("table", TABLE)
+    for i, gc in enumerate(("--no-gc-sections", "--gc-sections")):
+        args = ["--no-entry", "--export=entry", gc, app, lib, table]
+        for name, data, _ in variants(work, f"arrays{i}", args, 134, 2):
+            (address, end), = operands(data, 0x41)
+            # The program never reads the last byte, but it could.
+            last = data.index(b"AbCdEfGh\0", sections(data)[11][0]) + 8
+            reject(f"{name}: wrong byte", work, replaced(data, last, b"\1"), args, "contents differ")
+            reject(f"{name}: wrong address", work, replaced(data, address, bytes([data[address] + 1])), args, "contents differ")
+            # The same address in four bytes, then a `nop`.
+            short = replaced(data, end - 2, bytes([data[end - 2] & 127, 1]))
+            reject(f"{name}: extra instruction", work, short, args, "contents differ")
+        good = (work / f"arrays{i}-bald.wasm").read_bytes()
+        reject("missing array", work, good, args[:-1], "undefined symbol table")
+        reject("two arrays", work, good, [*args, table], "table")
+        bytes_ = app.read_bytes()
+        at = bytes_.index(b"reloc.CODE") + len("reloc.CODE")
+        # The first relocation's offset, symbol and addend.
+        for what, p, new, why in (("offset", 3, 5, "contents differ"), ("symbol", 4, 0, "invalid target"),
+                                  ("addend", 5, 1, "contents differ")):
+            bad = work / "bad.o"
+            bad.write_bytes(replaced(bytes_, at + p, bytes([new])))
+            reject(f"wrong {what} of an address", work, good, [*args[:3], bad, lib, table], why)
+    args = ["--no-entry", "--export=entry", app, lib, table]
+    stale = {}
+    for i, (source, expected) in enumerate(((TABLE, 134), (TABLE.replace("Ab", "Fb"), 139),
+                                            (TABLE.replace("Ab", "Fb").replace("Gh", "Gh" * 60), 139))):
+        c("table", source)
+        for name, data, log in variants(work, "edited", args, expected, 2):
+            if name in stale:
+                reject(f"{name} {i}: stale", work, stale[name], args, "contents differ")
+            if i == 1 and name.endswith("room") and "patch-link:" not in log:
+                ERRORS.append(f"{name} {i}: not a patch: {log}")
+            stale[name] = data
+
+
+def widths(work):
+    """The host sees the type of an exported memory or address, which the
+    code of these programs does not depend on."""
+    c = lambda name, source, bits: compile_(work, f"{name}{bits}", source, "-O2", "-ffreestanding", target=f"wasm{bits}")
+    for bits in (32, 64):
+        app, lib = c("app", APP, bits), c("lib", LIB, bits)
+        other = c("lib", LIB, 96 - bits)
+        mixed = "can't be linked in wasm64 mode" if bits == 64 else "must specify -mwasm64"
+        for i, gc in enumerate(("--gc-sections", "--no-gc-sections")):
+            args = ["-m", f"wasm{bits}", "--no-entry", "--export=entry", gc]
+            at = [c("fixed", FIXED, bits), c("at", AT, bits)]
+            for name, data, _ in variants(work, f"fixed{bits}-{i}", [*args, *at], 9, 2):
+                address = data.index(bytes([0x42 if bits == 64 else 0x41, 0x80, 8, 0x10])) + 1
+                reject(f"{name}: wrong constant", work, replaced(data, address, b"\x81"), [*args, *at], "contents differ")
+            # Another width is valid here, as no instruction uses an address.
+            args += ["--export=__stack_pointer", "--export=__heap_base", app, lib]
+            for name, data, _ in variants(work, f"widths{bits}-{i}", args, 21, 3):
+                start, _ = sections(data)[5]
+                reject(f"{name}: memory", work, replaced(data, start + 1, bytes([data[start + 1] ^ 4])), args,
+                       "not one memory of the right width")
+                reject(f"{name}: input", work, data, [*args[:-1], other], mixed)
+                reject(f"{name}: option", work, data, ["-m", f"wasm{96 - bits}", *args[2:]], "wasm64")
+                for export, why in (("__stack_pointer", "does not start at"), ("__heap_base", "export __heap_base is not what")):
+                    # The type, mutability, instruction and value of each global.
+                    p = sections(data)[6][0] + 1
+                    for _ in range(exported(data)[export]):
+                        p = leb(data, p + 3)[1] + 1
+                    changed = replaced(data, p, bytes([data[p] ^ 1]))
+                    changed = replaced(changed, p + 2, bytes([data[p + 2] ^ 3]))
+                    reject(f"{name}: type of {export}", work, changed, args, why)
+                if data[sections(data)[6][0] + 4] != 0x80:
+                    ERRORS.append(f"{name}: unexpected stack pointer")
+                p = sections(data)[6][0] + 4
+                reject(f"{name}: stack", work, replaced(data, p, b"\x81"), args, "no room for a stack")
+
+
 def wasi(work):
     if not SYSROOT.is_dir():
         print("skipped programs with WASI libraries")
@@ -597,7 +889,7 @@ def main():
     if sys.argv[1:2] == ["--linker"]:
         return as_linker(sys.argv[2:])
     with tempfile.TemporaryDirectory() as root:
-        parts = [freestanding, resolution, relinked, stubs, damaged, wasi, rust]
+        parts = [freestanding, threads, resolution, relinked, stubs, damaged, calls, indices, arrays, widths, wasi, rust]
         with ThreadPoolExecutor(len(parts)) as pool:
             tasks = []
             for part in parts:

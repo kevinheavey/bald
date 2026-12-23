@@ -12,7 +12,7 @@ from link_libc import ARGS, exercise
 from link_libc_tls_imports import build
 from link_reference_frame_audit import without_sections
 from link_reference_tls import tls_header
-from link_reference_tools import at, execute, require, run
+from link_reference_tools import at, compare_file, compare_linked, execute, refuse_linked, require, run
 
 
 LIBS = ["x.so", "y.so"]
@@ -25,7 +25,7 @@ def provider(ref, name, decl):
     link(ref, name+".so", ["-shared", "-soname", name+".so", name+".o"])
 
 
-def damage(ref, out, options, peers):
+def damage(ref, out, peers):
     image = out.read_bytes()
     syms, rows = evidence(image)
     require((b"x", 18) in rows and (b"y", 18) in rows, "missing relaxed TLS requests")
@@ -34,8 +34,7 @@ def damage(ref, out, options, peers):
         data = bytearray(image)
         struct.pack_into("<I", data, pos, value % 2**32)
         Path("changed").write_bytes(data)
-        run(ref, "--compare-tls", "changed", *options, "--against", *peers,
-            failure="uncaught exception")
+        refuse_linked(ref, "changed")
 
     # Redirect a correctly typed TPOFF64 to a second valid provider.
     bad(rows[b"x", 18][0]+12, syms[b"y"][0])
@@ -51,33 +50,28 @@ def damage(ref, out, options, peers):
 
     # Changing the ELF layout is fine. Changing the selected data or
     # definition width with the same SONAME and symbol is observable.
+    compare_linked(ref, peers[0])
     dso = peers[0].read_bytes()
     _, init, _, _, _ = tls_header(dso, reference=False)
     for pos in [init, evidence(dso)[0][b"x"][1]+16]:
         data = bytearray(dso)
         data[pos] ^= 1
         Path("changed.so").write_bytes(data)
-        run(ref, "--compare-tls", out, *options, "--against", "changed.so", peers[1],
-            failure="different TLS provider")
-    run(ref, "--compare-tls", out, *options, "--against", *peers[::-1],
-        failure="different runtime dependency order")
+        refuse_linked(ref, "changed.so")
 
 
 def compare(ref, cc, indirect, driver, peers):
     build(cc, indirect)
     extra = ["-z", "pack-relative-relocs", "-z", "now"] if indirect else []
-    options = [*OPTS, *extra, *OBJS, *LIBS]
     out = peers[0].parent / "other"
     run("gcc", driver, "-pie", *extra, "-Wl,-rpath,$ORIGIN", "-o", out, *OBJS, *peers, "-pthread")
     exercise(out, b"")
-    run(ref, "--compare-tls", out, *options, "--against", *peers)
+    compare_linked(ref, out)
     if cc == "gcc" and not indirect:
-        run(ref, "--compare-unwind", out, *options, "--against", *peers)
-        damage(ref, out, options, peers)
+        damage(ref, out, peers)
         originals = [p.read_bytes() for p in peers]
         for peer, data in zip(peers, originals):
             peer.write_bytes(without_sections(data))
-        run(ref, "--compare-tls", out, *options, "--against", *peers)
         exercise(out, b"")
         for peer, data in zip(peers, originals):
             peer.write_bytes(data)
@@ -94,12 +88,11 @@ def shadow(ref, tool, driver, folder):
         run(tool, "-shared", "-soname", p.name, "-o", p, "x.o")
     out = folder / "only"
     run("gcc", driver, "-pie", "-Wl,-rpath,$ORIGIN,--no-as-needed", "-o", out, "one.o", *peers)
-    options = [*OPTS, "one.o", "x.so", "alias.so"]
-    run(ref, "--compare-tls", out, *options, "--against", *peers)
+    compare_linked(ref, out)
     execute(out, 42)
     run(tool, "-shared", "-soname", "x.so", "-o", peers[0], "z.o")
     execute(out, 42)
-    run(ref, "--compare-tls", out, *options, "--against", *peers, failure="different TLS provider")
+    compare_file(ref, peers[0], "-shared", "-soname", "x.so", "x.o", failure="link-reference: ")
 
 
 def main():

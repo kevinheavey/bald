@@ -105,7 +105,7 @@ runs:
         bash .github/actions/pinned-ubuntu/prefetch-packages.sh zstd
         apt-get -qq --download-only install -y zstd
     - name: Save apt indexes and package cache decompressor
-      if: steps.indexes.outputs.cache-hit != 'true'
+      if: github.event_name != 'pull_request' && steps.indexes.outputs.cache-hit != 'true'
       uses: actions/cache/save@v5
       with:
         path: |
@@ -179,7 +179,7 @@ runs:
         mkdir -p "$RUNNER_TEMP/apt-archives/partial"
         git config --global --add safe.directory '*'
     - name: Save pinned apt archives
-      if: steps.apt-cache.outputs.cache-hit != 'true'
+      if: github.event_name != 'pull_request' && steps.apt-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@v5
       with:
         path: ${{ runner.temp }}/apt-archives

@@ -21,9 +21,23 @@ it must accept each file.
 `PeLinkMain`, as it does in `scripts/check-lean-formats.py`. `LATER` in the test lists the
 cases it cannot link yet, by the stream that adds them. `--lean PATH` runs them too.
 
-It takes about 20 seconds after the build, and CI runs it in the `formats`
+It takes about two minutes after the build, and CI runs it in the `formats`
 job. It needs Clang, the LLVM tools, MinGW-w64 with both thread models, and Wine
 with its 32-bit side. A missing tool is an error.
+
+## ARM64
+
+Cases that end in `-arm64` need `qemu-aarch64-static` too, from the package `qemu-user-static`.
+[A script](../scripts/arm64_windows.py) fetches the other tools, 160 MB, into the target directory: LLVM-MinGW to
+compile, and Debian's ARM64 Wine 10, which runs under QEMU. It can also run any program:
+
+```sh
+python3 scripts/arm64_windows.py hello.exe
+```
+
+Ubuntu's ARM64 Wine 9 is no use, since functions with variable arguments get wrong values. Wine 10 loops
+when it unwinds signed return addresses, so QEMU emulates a processor without them.
+No GNU ld here writes ARM64, so only LLD, Bald and Lean are compared.
 
 ## How a program is linked
 
@@ -43,18 +57,18 @@ every `.exe` and `.dll` below `DIR`.
 
 | Cases | Contents |
 | --- | --- |
-| `bare*` | No C runtime: import slots and thunks, base relocations, COMDATs, `$` section order, weak symbols. Also in MSVC style, with short import records, `/alternatename` and a DLL |
-| `hello*` | The C runtime on x64 and i386: startup, constructors, `--gc-sections`, `-s`, debug information, a fixed base |
+| `bare*` | No C runtime, on each machine: import slots and thunks, base relocations, COMDATs, `$` section order, weak symbols. Also in MSVC style, with short import records, `/alternatename` and a DLL |
+| `hello*` | The C runtime on each machine: startup, constructors, `--gc-sections`, `-s`, debug information, a fixed base |
 | `wide*` | `-municode` and `-mwindows` |
 | `archives*` | Groups, common and weak symbols, a member that must not be loaded |
 | `dll*` | Exported code and data, automatic imports and exports, `.def` files with ordinals and forwarders, delayed loading, two DLLs with the same base |
-| `threads` | The thread-local directory and its callbacks |
+| `threads*` | The thread-local directory and its callbacks |
 | `structured` | `__try`, `__except` and `__finally`, with unwinding |
 | `frames` | A stack walk and an exception through frames with saved vectors, a frame register, a large allocation and a handler named in assembly. A vectored handler that resumes |
-| `throws*` | Templates that throw in two files, nested and kept exceptions, half-built objects, frames of the C library, `terminate`. Also Clang's objects with GCC's static library |
+| `throws*` | Templates that throw in two files, nested and kept exceptions, half-built objects, frames of the C library (only on x64, as i386 has no rows for them), `terminate`. Also Clang's objects with GCC's static library |
 | `cxx-msvc*` | C++ exceptions and `__try` in Microsoft's ABI, also with `.pdata` and `.rdata` merged either way |
-| `resources` | Numbered and named resources and strings |
-| `cxx*` | Streams, containers, destructor order, exceptions within a program and across a DLL, `std::thread` and `std::async` |
+| `resources*` | Numbered and named resources and strings |
+| `cxx*` | Streams, containers, destructor order, exceptions within a program and across a DLL, `std::thread` and `std::async`. On i386 the unwinder finds call frames by its own symbols and not through the headers |
 
 Each case also lists lines its output must contain, so that linkers which
 agree on a wrong answer still fail.
@@ -65,14 +79,13 @@ agree on a wrong answer still fail.
   directory entry for exports, exceptions, base relocations or TLS makes programs fail.
   Clearing the one for delayed imports does not, because the helper
   finds its data without it. Streams 15 and 16 check the tables themselves.
-- Wine 9 aligns thread-local blocks to 16 bytes at most, so the test
+- Wine 9 aligns thread-local blocks to 16 bytes at most, and to 8 on i386, so the test
   asks for no more.
-- LLD rejects `cxx-i386`. Every object that includes `<iostream>` names
+- LLD rejects the `cxx-i386` programs. Every object that includes `<iostream>` names
   `_ZSt21ios_base_library_initv`, which GCC's i386 library spells with another
   underscore. No relocation uses it, so GNU ld ignores it. Bald does as well when
   called `ld`, and reports it as LLD does when called `ld.lld`.
 - MinGW GCC turns an undefined weak symbol into an ordinary undefined one, so
   only Clang's `archives` case has one.
 - Wine 9 gives `_exception_code()` as 0 inside an `__except` block, so programs save it in the filter.
-- ARM64 programs cannot run here, and Rust programs are not included yet.
-  Streams 37 and 38 add them.
+- Rust programs are not included yet. Stream 37 adds them.

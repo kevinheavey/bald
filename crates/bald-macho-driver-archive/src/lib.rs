@@ -48,6 +48,7 @@ pub fn extract_archive_members_in<'link>(
     (shadow, order): (Option<Shadow<'_>>, Option<&ArchiveOrder>),
 ) -> Result<Vec<ArchiveMember<'link>>> {
     if members.is_empty() {
+        keep_places(objects)?;
         return Ok(members);
     }
     let eager = objects.len();
@@ -216,8 +217,19 @@ pub fn extract_archive_members_in<'link>(
     // Preserve definition-read order through parallel materialization. Original
     // file ordinals separately control section placement for interleaved inputs.
     let mut members: Vec<_> = members.into_iter().map(Some).collect();
+    let mut suffix_places = Vec::new();
     let (selected, interleaved) = match load_order {
-        Selection::Suffix(handles) => {
+        Selection::Suffix(mut handles) => {
+            // Keep the objects in the order they were read, which decides
+            // between weak copies, and number them in the order of placement.
+            if !handles.is_sorted_by_key(selection::Selected::read) {
+                let first = place_last(objects)? + 1;
+                let mut placed: Vec<_> = handles.into_iter().zip(first..).collect();
+                placed.sort_unstable_by_key(|(handle, _)| handle.read());
+                let (sorted, places): (Vec<_>, Vec<u32>) = placed.into_iter().unzip();
+                handles = sorted;
+                suffix_places = places;
+            }
             let selected = handles.into_iter().map(|handle| handle.take(&mut members)).collect();
             (selected, None)
         }
@@ -248,7 +260,30 @@ pub fn extract_archive_members_in<'link>(
     } else {
         objects.extend(par_collect_ok(par, par.into_iter(selected).map(ArchiveMember::materialize))?);
     }
+    for (object, place) in objects[eager..].iter_mut().zip(suffix_places) {
+        object.layout_order = place;
+    }
+    keep_places(objects)?;
     Ok(remaining)
+}
+
+/// Place the objects that have no `layout_order` yet after the others, and
+/// return the last place.
+fn place_last(objects: &mut [macho_input::MachoObject<'_>]) -> Result<u32> {
+    let mut last = objects.iter().map(|object| object.layout_order).max().unwrap_or(0);
+    for object in objects.iter_mut().filter(|object| object.layout_order == 0) {
+        last = last.checked_add(1).ok_or_else(|| anyhow::anyhow!("too many input files"))?;
+        object.layout_order = last;
+    }
+    Ok(last)
+}
+
+/// Objects added since places were given out would otherwise come first.
+fn keep_places(objects: &mut [macho_input::MachoObject<'_>]) -> Result<()> {
+    if objects.iter().any(|object| object.layout_order != 0) {
+        place_last(objects)?;
+    }
+    Ok(())
 }
 
 #[expect(clippy::wildcard_enum_match_arm)]

@@ -29,16 +29,19 @@ variable (x : Plan)
 def headerBytes (names : List String) (places : List Nat) (symbols : Nat) : ByteArray :=
   let j := x.job
   let sum := fun (mask : Nat) => (x.outputs.toList.filter (·.flags &&& mask != 0)).foldl (fun n o => n+up j.fileAlign o.size) 0
+  let m := j.target
+  let word := le m.width
   let pair := fun (p : Nat × Nat) => le 2 p.1 ++ le 2 p.2
   let dos := pad 0x3c (le 2 0x5a4d) ++ le 4 0x40
-  let file := join [le 4 0x4550,le 2 Machine.x64.code,le 2 x.outputs.size,le 4 0,le 4 symbols,le 4 0,le 2 240,
-    le 2 (2 + (if j.fixed then 1 else 0) + if j.large then 0x20 else 0)]
+  let file := join [le 4 0x4550,le 2 m.code,le 2 x.outputs.size,le 4 0,le 4 symbols,le 4 0,le 2 (optionalSize m),
+    le 2 (2 + (if j.fixed then 1 else 0) + (if j.large.getD (m.width == 8) then 0x20 else 0) + if m.width == 4 then 0x100 else 0)]
   let code := (x.outputs.toList.find? (·.flags &&& 0x20 != 0)).map (·.address)
   let image := up j.sectionAlign ((x.outputs.back?.map fun o => o.address+o.size).getD x.headerSize)
-  let optional := join [le 2 0x20b,le 2 14,le 4 (sum 0x20),le 4 (sum 0x40),le 4 (sum 0x80),le 4 x.entry,le 4 (code.getD 0),
-    le 8 j.base,le 4 j.sectionAlign,le 4 j.fileAlign,pair j.system,pair j.image,pair j.version,le 4 0,
+  let optional := join [le 2 (if m.width == 4 then 0x10b else 0x20b),le 2 14,le 4 (sum 0x20),le 4 (sum 0x40),le 4 (sum 0x80),le 4 x.entry,le 4 (code.getD 0),
+    -- Only 32-bit images give the start of their data.
+    if m.width == 4 then le 4 0 else .empty,word j.base,le 4 j.sectionAlign,le 4 j.fileAlign,pair (j.system.getD j.version),pair j.image,pair j.version,le 4 0,
     le 4 image,le 4 x.headerSize,le 4 0,le 2 (j.subsystem.getD 3),le 2 j.protections,
-    le 8 j.stack.1,le 8 j.stack.2,le 8 j.heap.1,le 8 j.heap.2,le 4 0,le 4 16] ++
+    word j.stack.1,word j.stack.2,word j.heap.1,word j.heap.2,le 4 0,le 4 16] ++
     join (x.directories.map fun d => le 4 d.1 ++ le 4 d.2)
   let rows := (x.outputs.toList.zip (names.zip places)).map fun (o,name,place) =>
     join [pad 8 (plain name),le 4 o.size,le 4 o.address,le 4 (up j.fileAlign o.filled),le 4 place,le 8 0,le 4 0,le 4 o.flags]
@@ -61,7 +64,7 @@ def write : Result ByteArray := do
     | none => .error s!"address {a} is in no section"
   let mut b ← Patch.put blank 0 header
   for p in x.parts do
-    if !p.section_.data.isEmpty && !x.isUnwind p then
+    if !p.section_.data.isEmpty && !x.isTable p then
       b ← Patch.put b (← position p.address) (← x.contents p)
   let mut tables := []
   if !x.rebased.isEmpty then tables := (← Tables.writeRelocations x.relocations.1 x.rebased).pieces
@@ -69,7 +72,10 @@ def write : Result ByteArray := do
   if !rows.isEmpty then
     if let some (a,_) := (rows.zip (rows.drop 1)).find? fun (a,b) => b.start < a.stop then
       throw s!"{x.owner a.start}: exception rows overlap, so Windows could miss a function's record"
-    tables := tables ++ (← Tables.writeUnwind .x64 x.exceptions.1 rows).pieces
+    tables := tables ++ (← Tables.writeUnwind x.job.target x.exceptions.1 rows).pieces
+  let handlers ← x.handlers
+  if !handlers.isEmpty then
+    b ← Patch.put b (← position (x.output handlerList).1) (join (handlers.map (le 4)))
   for t in tables do b ← Patch.put b (← position t.address) t.data
   return if long then b ++ strings else b
 

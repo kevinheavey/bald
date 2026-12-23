@@ -12,7 +12,7 @@ from link_dynamic_tls_compare import evidence
 from link_dynamic_tls_indirect import build
 from link_libc import ARGS
 from link_libc_interop import execute
-from link_reference_tools import assemble, rela_entries, require, run
+from link_reference_tools import assemble, compare_linked, refuse_linked, rela_entries, require, run
 
 
 PROVIDER = """
@@ -98,7 +98,7 @@ def inspect(ref, out, options):
     changed = bytearray(image)
     struct.pack_into("<I", changed, field+12, syms[b"_ZTIPDs"][0])
     Path("bad").write_bytes(changed)
-    run(ref, "--compare-unwind", "bad", *options, failure="uncaught exception")
+    refuse_linked(ref, "bad")
     # Even the second word written by the TLS resolver must stay
     # clear of the loaded handler pointer.
     changed = bytearray(image)
@@ -138,7 +138,7 @@ def conditional(ref, out, opts):
         else:
             bad[i] ^= {q-4: 4, q-2: 1, q-1: 8}[i]
         Path("bad").write_bytes(bad)
-        run(ref, "--compare-unwind", "bad", *opts, failure="uncaught exception")
+        refuse_linked(ref, "bad")
 
 
 def main():
@@ -176,8 +176,7 @@ def main():
             for driver in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
                 run("g++", driver, "-pie", "-pthread", "-Wl,-rpath,$ORIGIN", "-o", "other", *files)
                 execute(Path("other"))
-                run(ref, "--compare-tls", "other", *opts)
-                run(ref, "--compare-unwind", "other", *opts)
+                compare_linked(ref, "other")
     print("Checked thread-specific pointer and null catches through three imported TLS access models")
 
 

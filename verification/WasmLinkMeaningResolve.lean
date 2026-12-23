@@ -1,6 +1,6 @@
 import Std.Data.HashMap
 import CoreLinkWalk
-import WasmLinkInput
+import WasmLinkMeaningModule
 
 /-! Which files enter a link and which definition each name gets, as
 wasm-ld decides. Inputs are read in order. A strong reference to a name
@@ -18,7 +18,22 @@ def Symbol.exported (s : Symbol) : Bool := s.flags &&& 0x20 ≠ 0
 def Symbol.noStrip (s : Symbol) : Bool := s.flags &&& 0x80 ≠ 0
 def Symbol.explicit (s : Symbol) : Bool := s.flags &&& 0x40 ≠ 0
 
+/-- What a link makes. -/
+inductive Output where
+  /-- A program at a fixed address. -/
+  | program
+  /-- A program that a loader places. -/
+  | pie
+  /-- A library that a loader places. Other modules can replace what it defines. -/
+  | library
+  deriving DecidableEq, Repr, Inhabited
+
 structure Options where
+  output : Output := .program
+  /-- Leave names that nothing defines to a loader, as `--unresolved-symbols=import-dynamic` asks. -/
+  dynamic : Bool := false
+  /-- -Bsymbolic: a library uses its own definitions. -/
+  symbolic : Bool := false
   /-- Exported and required to exist, unless there is no entry. -/
   entry : Option String := some "_start"
   /-- -u -/
@@ -29,16 +44,25 @@ structure Options where
   exportDynamic : Bool := false
   exportAll : Bool := false
   allowUndefined : Bool := false
+  /-- Pass over names to export that nothing defines. -/
+  ignoreExports : Bool := false
   /-- --wrap -/
   wraps : List String := []
   gc : Bool := true
   stackSize : Nat := 65536
+  /-- 64-bit addresses. -/
+  wide : Bool := false
   /-- What stub libraries say the host supplies, and the exports that each name needs
   in return. -/
   stubs : Std.HashMap String (List String) := {}
+  /-- --shared-memory -/
+  shared : Bool := false
   /-- The names that memory is exported by. -/
   memoryNames : List String := ["memory"]
   deriving Repr, Inhabited
+
+/-- Whether a loader chooses where data and table entries go. -/
+def Options.movable (o : Options) : Bool := o.output != .program
 
 /-- The name that a reference to `name` means, which `--wrap` changes. -/
 def Options.means (o : Options) (name : String) : String :=
@@ -46,6 +70,27 @@ def Options.means (o : Options) (name : String) : String :=
   else match o.wraps.find? fun w => name == "__real_" ++ w with
     | some w => w
     | none => name
+
+/-- What a shared library exports by a name. -/
+inductive Supplied where
+  | func (type : FuncType)
+  | data
+  deriving DecidableEq, Repr, Inhabited
+
+/-- What a shared library supplies. An immutable global holds an address, counted from the
+start of the library's data. -/
+def supplies (m : Module) : List (String × Supplied) :=
+  m.exports.toList.filterMap fun e => match e.space with
+    | .func => ((defined? m isFunc m.functions e.index).bind fun f =>
+        typeAt m f.type).map (e.name, .func ·)
+    | .global => match defined? m isGlobal m.globals e.index with
+      | some g => if g.type.mutable then none else some (e.name, .data)
+      | none => none
+    | _ => none
+
+def Supplied.kind : Supplied → SymbolKind
+  | .func _ => .func
+  | .data => .data
 
 /-- A symbol of a loaded file. -/
 abbrev Row := Nat × Nat
@@ -66,7 +111,18 @@ structure Link where
   /-- The first reference to each name that is not weak. If nothing defines the
   name, weak references to it get what this one imports. -/
   wanted : Std.HashMap String Row := {}
+  /-- What shared libraries supply, unless a file's definition comes before them or is strong. -/
+  supplied : Std.HashMap String Supplied := {}
+  /-- The file names of those libraries. -/
+  needed : List String := []
   deriving Inhabited
+
+/-- A complaint about the first file whose memory has another width than the options say. -/
+def Link.wrongWidth (l : Link) : Option String :=
+  (l.files.find? fun o => (o.module.memories.toList ++ o.module.imports.toList.filterMap fun i =>
+      match i.item with | .memory m => some m | _ => none).any (·.wide != l.options.wide)).map fun o =>
+    if l.options.wide then s!"{o.path}: wasm32 object file can't be linked in wasm64 mode"
+    else s!"{o.path}: must specify -mwasm64 to process wasm64 object files"
 
 def Link.symbol? (l : Link) (r : Row) : Option Symbol := l.files[r.1]?.bind (·.symbols[r.2]?)
 
@@ -94,12 +150,14 @@ def Link.offers (l : Link) (name : String) (r : Row) : Bool :=
 
 /-- What it means to have chosen one definition of each name. A strong
 definition is the only strong one. A weak one is chosen only if there is no
-strong one. `resolve` takes the first that it reads. -/
+strong one. `resolve` takes the first that it reads. A shared library can take the
+place of a weak one. -/
 structure Chosen (l : Link) : Prop where
   offered : ∀ name r, l.chosen[name]? = some r → l.offers name r = true
   best : ∀ name r s, l.offers name r = true → l.symbol? r = some s →
-    ∃ c d, l.chosen[name]? = some c ∧ l.symbol? c = some d ∧ d.kind = s.kind ∧
-      (Symbol.weak s = false → c = r)
+    (∃ c d, l.chosen[name]? = some c ∧ l.symbol? c = some d ∧ d.kind = s.kind ∧
+      (Symbol.weak s = false → c = r)) ∨
+    Symbol.weak s = true ∧ (l.supplied[name]?).isSome = true
 
 def Link.rows (l : Link) : List Row :=
   (List.range l.files.size).flatMap fun f =>
@@ -107,7 +165,7 @@ def Link.rows (l : Link) : List Row :=
 
 def bestOk (l : Link) (name : String) (r : Row) (s : Symbol) : Bool :=
   match l.chosen[name]? with
-  | none => false
+  | none => Symbol.weak s && (l.supplied[name]?).isSome
   | some c => match l.symbol? c with
     | none => false
     | some d => d.kind = s.kind ∧ (Symbol.weak s = false → c = r)
@@ -138,13 +196,13 @@ theorem Link.chosen_sound {l : Link} (h : l.chosenOk = true) : Chosen l := by
     simp only [hs, Option.all_some, hn, ho, Bool.not_true, Bool.false_or] at this
     unfold bestOk at this
     split at this
-    · cases this
+    · exact .inr (by simpa using this)
     rename_i c hc
     split at this
     · cases this
     rename_i d hd
     simp only [decide_eq_true_eq] at this
-    exact ⟨c, d, hc, hd, this⟩
+    exact .inl ⟨c, d, hc, hd, this⟩
 
 /-- What reading the inputs has found out about a name. -/
 structure Known where
@@ -153,7 +211,11 @@ structure Known where
   /-- The first archive member that defines it. -/
   member : Option Nat := none
   row : Option Row := none
+  /-- What a shared library supplies, if no row takes its place. -/
+  supplied : Option Supplied := none
   deriving Inhabited
+
+def Known.found (k : Known) : Bool := k.row.isSome || k.supplied.isSome
 
 structure Loading where
   files : Array ObjectFile := #[]
@@ -176,6 +238,8 @@ inductive Task where
   | finish
   /-- An archive member defines a name. -/
   | offer (name : String) (member : Nat)
+  /-- A shared library exports a name. -/
+  | supply (name : String) (what : Supplied)
   | need (name : String)
   /-- `--wrap`, if anything mentioned the name. -/
   | wrap (name : String)
@@ -190,7 +254,7 @@ namespace Loading
 def need (s : Loading) (name : String) : Loading × List Nat :=
   let known := s.names.getD name {}
   ({s with names := s.names.insert name {known with needed := true}},
-    if known.row.isNone then known.member.toList else [])
+    if known.found then [] else known.member.toList)
 
 def start (s : Loading) (o : ObjectFile) (direct : Bool) : Loading :=
   let f := s.files.size
@@ -208,21 +272,30 @@ def symbol (s : Loading) (i : Nat) : Result (Loading × List Nat) := do
   if l.defines (f, i) then
     let known := s.names.getD sym.name {}
     let replace ← match known.row with
-      | none => pure true
+      | none => match known.supplied with
+        | none => pure true
+        | some old =>
+          require (old.kind = sym.kind) s!"{sym.name} has two kinds of definition"
+          pure (!Symbol.weak sym)
       | some r =>
         let some old := l.symbol? r | throw "missing symbol"
         if old.kind ≠ sym.kind then throw s!"{sym.name} has two kinds of definition"
         if Symbol.weak sym then pure false
         else if Symbol.weak old then pure true
         else throw s!"duplicate symbol {sym.name} in {s.files[r.1]!.path} and {s.files[f]!.path}"
-    return (if replace then {s with names := s.names.insert sym.name {known with row := some (f, i)}} else s, [])
+    return (if replace then {s with names := s.names.insert sym.name {known with row := some (f, i), supplied := none}} else s, [])
   else if Symbol.weak sym then return (s, [])
   else return {s with wanted := s.wanted.insertIfNew sym.name (f, i)}.need sym.name
 
 def offer (s : Loading) (name : String) (member : Nat) : Loading × List Nat :=
   let known := s.names.getD name {}
-  if known.row.isSome ∨ known.member.isSome then (s, [])
+  if known.found ∨ known.member.isSome then (s, [])
   else ({s with names := s.names.insert name {known with member := some member}}, if known.needed then [member] else [])
+
+/-- The first library to supply a name counts, and archives are not searched for it then. -/
+def supply (s : Loading) (name : String) (what : Supplied) : Loading :=
+  let known := s.names.getD name {}
+  if known.found then s else {s with names := s.names.insert name {known with supplied := some what}}
 
 def step (s : Loading) : Task → Result (Loading × List Nat)
   | .start o direct => .ok (s.start o direct, [])
@@ -231,6 +304,7 @@ def step (s : Loading) : Task → Result (Loading × List Nat)
     | [] => .error "no file is being read"
     | f::outer => .ok ({s with listed := s.listed.push f, reading := outer}, [])
   | .offer name member => .ok (s.offer name member)
+  | .supply name what => .ok (s.supply name what, [])
   | .need name => .ok (s.need name)
   | .wrap w => .ok (if s.names.contains w then s.need ("__wrap_" ++ w) else (s, []))
 
@@ -247,7 +321,7 @@ def shelve (pool : Pool Task) : Input → Result (Pool Task × List Task)
       (members.toList.mapIdx fun k o => (o.symbols.toList.filter fun sym =>
         !Symbol.isLocal sym && sym.definition != .undefined && sym.kind != .section_).map
           fun sym => .offer sym.name (pool.size + k)).flatten)
-  | .shared path .. => .error s!"{path}: shared modules are not supported"
+  | .shared _ module _ => .ok (pool, (supplies module).map fun (name, what) => .supply name what)
 
 /-- Load the exports that a used stub needs, and return them too. A weak reference is a
 use, though it does not import the stub. Each round but the last uses another stub. -/
@@ -259,7 +333,7 @@ def loadStubs (stubs : Std.HashMap String (List String)) : Nat → Std.HashSet S
     for o in s.files do
       for sym in o.symbols do
         if sym.definition ≠ .undefined ∨ Symbol.isLocal sym then continue
-        if (s.names.getD sym.name {}).row.isSome then continue
+        if (s.names.getD sym.name {}).found then continue
         let outer := (sym.import_.bind (o.module.imports[·]?)).map (·.name)
         for name in sym.name :: outer.toList do
           if stubs.contains name ∧ !done.contains name ∧ !used.contains name then used := name :: used
@@ -281,7 +355,15 @@ def resolve (options : Options) (inputs : List Input) : Result Link := do
   let chosen := s.names.fold (fun c name k => match k.row with
     | some r => c.insert name r
     | none => c) {}
+  let supplied := s.names.fold (fun c name k => match k.supplied with
+    | some x => c.insert name x
+    | none => c) {}
+  let needed := inputs.filterMap fun
+    | .shared path .. => (path.splitOn "/").getLast?
+    | _ => none
   let options := {options with exports := options.exports ++ stubbed.filter (!options.exports.contains ·)}
-  return {options, files := s.files, listed := s.listed.toList, direct := s.direct, groups := s.groups, chosen, wanted := s.wanted}
+  return {
+    options, files := s.files, listed := s.listed.toList, direct := s.direct, groups := s.groups, chosen, wanted := s.wanted
+    supplied, needed }
 
 end WasmLink.Meaning

@@ -16,6 +16,7 @@ bald-execution.workspace = true
 bald-output-populate.workspace = true
 bald-output-populate-write.workspace = true
 bald-output-prepopulate.workspace = true
+bald-output-split-map.workspace = true
 bald-bucket-sort.workspace = true
 bald-elf-types.workspace = true
 bald-elf-code-fill.workspace = true

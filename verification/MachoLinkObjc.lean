@@ -60,11 +60,13 @@ def needs (files : List ObjectFile) : Result Needs := do
   if all.isEmpty && selectors.isEmpty then return {}
   return ⟨selectors,some (← combine all)⟩
 
-/-- `adrp x1, reference; ldr x1, [x1, reference]`, then a jump to the dispatcher: through its
-cell, or as a plain branch for a small stub. -/
-def code (small : Bool) : List Nat :=
-  if small then [0x90000001,0xf9400021,0x14000000]
-  else [0x90000001,0xf9400021,0x90000010,0xf9400210,0xd61f0200,0xd4200020,0xd4200020,0xd4200020]
+/-- On arm64 `adrp x1, reference; ldr x1, [x1, reference]`, then a jump to the dispatcher: through its
+cell, or as a plain branch for a small stub. x86-64 has only one size:
+`movq reference(%rip), %rsi; jmpq *cell(%rip)`. -/
+def code (arch : Arch) (small : Bool) : ByteArray :=
+  if arch == .x64 then ⟨#[0x48,0x8b,0x35,0,0,0,0,0xff,0x25,0,0,0,0,0xcc,0xcc,0xcc]⟩
+  else join <| (if small then [0x90000001,0xf9400021,0x14000000]
+    else [0x90000001,0xf9400021,0x90000010,0xf9400210,0xd61f0200,0xd4200020,0xd4200020,0xd4200020]).map (le 4)
 
 /-- Three symbols for each selector: its name, the reference to it, and the stub. -/
 def nameOf (i : Nat) : Nat := 3*i
@@ -72,21 +74,22 @@ def referenceOf (i : Nat) : Nat := 3*i+1
 def stubOf (i : Nat) : Nat := 3*i+2
 
 def object (arch : Arch) (small : Bool) (n : Needs) : Result ObjectFile := do
-  require (arch == .arm64 || n.selectors.isEmpty) "selector stubs for this architecture are unsupported"
+  require (arch != .arm64e || n.selectors.isEmpty) "selector stubs for this architecture are unsupported"
   let count := n.selectors.length
   let names := n.selectors.map fun s => (plain s).push 0
   let strings := join names
   let starts := (names.foldl (fun (at_,out) b => (at_+b.size,at_ :: out)) (0,[])).2.reverse
   let references := (strings.size+7)/8*8
-  let size := 4*(code small).length
-  let align := if small then 4 else 32
+  let body := code arch small
+  let size := body.size
+  let align := if arch == .x64 then 16 else if small then 4 else 32
   let stubs := (references+8*count+align-1)/align*align
   let info := stubs+size*count
-  let body := join ((code small).map (le 4))
-  -- PAGE21 and PAGEOFF12, then BRANCH26 or the two that load from a cell.
+  -- SIGNED and GOT on x86-64. PAGE21 and PAGEOFF12, then BRANCH26 or the two that load from a cell on arm64.
   let fixups := fun i =>
     let at_ := size*i
     let here := fun (offset code_ : Nat) (pcrel : Bool) (target : Nat) => (⟨at_+offset,⟨code_,4,pcrel,none⟩,.symbol target,0⟩ : Fixup)
+    if arch == .x64 then [here 3 1 true (referenceOf i),here 9 4 true (3*count)] else
     [here 0 3 true (referenceOf i),here 4 4 false (referenceOf i)] ++
       if small then [here 8 2 true (3*count)] else [here 8 5 true (3*count),here 12 6 false (3*count)]
   let section_ := fun segment name flags align address (data : ByteArray) fixups =>

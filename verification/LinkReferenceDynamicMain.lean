@@ -8,11 +8,9 @@ open LinkReference LinkReference.Command LinkReference.Dynamic
 private def synopsis := "usage: LinkReferenceDynamicMain [--flavor ld.bfd|ld.lld] ([--repair PREVIOUS] -o|--check|--compare-ASPECT) FILE [OPTION | INPUT]... [--runtime LIBRARY...] [--against LIBRARY...] " ++
   "| --compare-publication FILE [--max-steps N] ... | --compare-exit FILE STATUS [--max-steps N|--until-exit] ... | --check-resolvers FILE STEPS [--bind-not] [--bind-site SITE]... ..."
 
-/-- These comparisons can fall back to the libraries of the job. The
-other independent ones need libraries for the second image. -/
-private def selfContained := ["--compare-tls","--compare-startup","--compare-unwind",
-  "--compare-publication"]
-private def independent := selfContained ++ ["--compare-exit","--compare-code","--compare-scope"]
+/-- These comparisons need the libraries of the second image. The first can
+fall back to the libraries of the job. -/
+private def independent := ["--compare-publication","--compare-exit","--compare-code","--compare-scope"]
 private def modes := independent ++ ["-o","--check","--check-resolvers"]
 
 private def request (mode : String) (args : List String) :
@@ -67,7 +65,7 @@ def main (args : List String) : IO Unit := do
   let (r,rest) ← IO.ofExcept (request mode rest)
   let (rest,against) ← match rest.splitOn "--against" with
     | [rest] => do
-      if independent.contains mode && !selfContained.contains mode then throw (IO.userError synopsis)
+      if independent.contains mode && mode != "--compare-publication" then throw (IO.userError synopsis)
       pure (rest,[])
     | [rest,libs] => do
       unless independent.contains mode && !libs.isEmpty do throw (IO.userError synopsis)

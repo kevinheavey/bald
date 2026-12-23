@@ -9,7 +9,8 @@ in memory. They never mention a format, and `scripts/check-lean-formats.py --imp
 | --- | --- | --- |
 | [`CoreLink`](../verification/CoreLink.lean) | Errors, byte fields, names and the types that formats share | `plain_spell`: a name keeps every byte. `findZero_exact`: a name ends at the first NUL |
 | [`CoreLinkCodec`](../verification/CoreLinkCodec.lean) | Descriptions of binary formats that both write and read, with LEB128 and fixed-width numbers | `Codec.exact`, `Block.exact`: reading gives back what was written. `getUnsigned_iff`: the spellings of a number that are read |
-| [`CoreLinkDisk`](../verification/CoreLinkDisk.lean) | File access, in IO or on a fixed set of files | |
+| [`CoreLinkDisk`](../verification/CoreLinkDisk.lean) | File access, in IO or on a fixed set of files | `Snapshot.steady`: a result does not depend on files of which the set says nothing |
+| [`CoreLinkSha`](../verification/CoreLinkSha.lean) | SHA-256 | |
 | [`CoreLinkArchive`](../verification/CoreLinkArchive.lean) | Archive files | `read_exact`: members are parts of the file that share no bytes |
 | [`CoreLinkTable`](../verification/CoreLinkTable.lean) | Global names, who needs them and the chosen definition | `add_sound`: every choice is a definition of that name in a file, and every defined name has one. `resolved`: without undefined names, each strict demand is met |
 | [`CoreLinkSearch`](../verification/CoreLinkSearch.lean) | Which archive members and optional libraries take part | `settle_exact`: nothing left in a group is wanted, and what was loaded was wanted at the time. `run_exact`: nothing is loaded twice |
@@ -98,10 +99,9 @@ files that define the same names. The `*_link_order.py` tests compare which defi
 reach the output, and the order of constructors, with LLD and Bald. Contents may
 otherwise be in any order.
 
-Bald's Mach-O linker can run constructors of archive members in another order than
-`ld64.lld`, as it did in 33 of 400 such links. C++ does not promise an order between files, so the
-test allows it. In one of them Bald also kept another weak definition, because one member
-asked for the other and both define the name. That case is listed as `KNOWN`.
+If an object follows an archive, Bald's Mach-O linker places files
+[as ld64 does](compatibility.md). Constructors can then run in another order than with
+`ld64.lld`, which the test allows. C++ does not promise an order between files.
 
 ### In the order of the archive
 

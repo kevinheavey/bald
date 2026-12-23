@@ -1,3 +1,4 @@
+import MachoLinkImageBytes
 import MachoLinkReadTbd
 
 /-! The command line. An option that cannot change what the output means is
@@ -59,9 +60,17 @@ structure Options where
   exportedFiles : List String := []
   unexported : List String := []
   unexportedFiles : List String := []
+  /-- Names from libraries to pass on. -/
+  reexported : List String := []
+  reexportedFiles : List String := []
+  /-- A symbol, and another name for it. -/
+  aliases : List (String × String) := []
+  aliasFiles : List String := []
   padding : Nat := 32
   longNames : Bool := false
   chains : Option Bool := none
+  /-- An ad-hoc signature. -/
+  signed : Option Bool := none
   stack : Nat := 0
   strippable : Bool := false
   /-- -export_dynamic: keep all that a program exports. -/
@@ -100,10 +109,10 @@ def loadings : List (String × Loading) :=
   [("",.regular),("needed",.regular),("weak",.weak),("reexport",.reexport),("upward",.upward)]
 
 /-- Options without an argument that make no difference to what the output
-does. `-dynamic` and the ad-hoc signature are the default. The others are for messages,
+does. `-dynamic` is the default. The others are for messages,
 for speed, or for smaller outputs. -/
 def quiet : List String := [
-  "-demangle","-dynamic","-w","-no_deduplicate","-deduplicate","-search_paths_first","-adhoc_codesign","-no_eh_labels",
+  "-demangle","-dynamic","-w","-no_deduplicate","-deduplicate","-search_paths_first","-no_eh_labels",
   "-function_starts","-data_in_code_info","-no_weak_imports_warning","-no_warn_duplicate_libraries",
   "-noall_load","-ignore_auto_link_option_errors",
   "-objc_category_merging","-no_objc_category_merging","-objc_relative_method_lists","-no_objc_relative_method_lists"]
@@ -187,10 +196,17 @@ def step (o : Options) (arg : String) (rest : List String) : Result (Options × 
   | "-exported_symbols_list" => value fun x => return { o with exportedFiles := o.exportedFiles ++ [x] }
   | "-unexported_symbol" => value fun x => return { o with unexported := o.unexported ++ [named x] }
   | "-unexported_symbols_list" => value fun x => return { o with unexportedFiles := o.unexportedFiles ++ [x] }
+  | "-reexported_symbols_list" => value fun x => return { o with reexportedFiles := o.reexportedFiles ++ [x] }
+  | "-alias" => match rest with
+    | target::name::rest => return ({ o with aliases := o.aliases ++ [(named target,named name)] },rest)
+    | _ => throw "missing argument of -alias"
+  | "-alias_list" => value fun x => return { o with aliasFiles := o.aliasFiles ++ [x] }
   | "-headerpad" => value fun x => return { o with padding := ← hexadecimal x }
   | "-headerpad_max_install_names" => flag { o with longNames := true }
   | "-fixup_chains" => flag { o with chains := some true }
   | "-no_fixup_chains" => flag { o with chains := some false }
+  | "-adhoc_codesign" => flag { o with signed := some true }
+  | "-no_adhoc_codesign" => flag { o with signed := some false }
   | "-stack_size" => value fun x => return { o with stack := ← hexadecimal x }
   | "-mark_dead_strippable_dylib" => flag { o with strippable := true }
   | "-export_dynamic" => flag { o with offering := true }
@@ -216,14 +232,15 @@ def from_ (o : Options) : Nat → List String → Result Options
 /-- Reject options that contradict each other or the kind of the output. -/
 def settle (o : Options) : Result Options := do
   let some arch := o.arch | throw "missing -arch"
-  require (arch == .arm64) s!"linking for {archName arch} is unsupported"
+  require (arch != .arm64e) s!"linking for {archName arch} is unsupported"
   require o.platform.isSome "missing -platform_version"
   require (o.exported.isEmpty && o.exportedFiles.isEmpty || o.unexported.isEmpty && o.unexportedFiles.isEmpty)
     "names can be exported or unexported, not both"
+  require (o.kind == .library || o.reexportedFiles.isEmpty) "only a dylib can pass on symbols of other libraries"
   require (o.loader.isNone || o.kind == .bundle) "-bundle_loader needs -bundle"
   require (o.kind == .library || o.install.isNone && !o.strippable) "the output is not a dylib"
   require (o.kind == .program || o.stack == 0) "-stack_size needs a program"
-  require (o.stack%0x4000 == 0) "the stack size is not a multiple of the page size"
+  require (o.stack%arch.page == 0) "the stack size is not a multiple of the page size"
   return o
 
 def parse (args : List String) : Result Options := do settle (← ({} : Options).from_ args.length args)
@@ -272,11 +289,18 @@ def patterns (text : String) : List String :=
     let line := ((line.splitOn "#").headD "").trimAscii.toString
     if line.isEmpty then none else some (named line)
 
+/-- Two names on each line: a symbol and its alias. -/
+def aliasList (text : String) : Result (List (String × String)) :=
+  (patterns text).mapM fun line =>
+    match (line.split Char.isWhitespace).toList.map (·.toString) |>.filter (!·.isEmpty) with
+    | [target,name] => .ok (target,name)
+    | _ => .error s!"expected a symbol and its alias, not {line}"
+
 /-- Whether chained fixups are the default. Older systems cannot read them. -/
-def chained (p : Platform) : Bool :=
+def chained (arch : Arch) (p : Platform) : Bool :=
   let major := p.minimum/2^16
   match p.id with
-  | 1 => major ≥ 12
+  | 1 => major ≥ if arch == .x64 then 13 else 12
   | 2 => p.minimum ≥ 0xd0400
   | 3 => major ≥ 14
   | 4 => major ≥ 7

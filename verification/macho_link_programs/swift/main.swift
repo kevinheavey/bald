@@ -6,10 +6,16 @@ for thing in things { print((thing as? Shape)?.describe() ?? "no shape") }
 print(Mirror(reflecting: Square(side: 2)).children.map { "\($0.label!)=\($0.value)" })
 
 func pair() {
-    let first = Circle(radius: 2), second = Circle(radius: 4)
-    first.friend = second
-    second.friend = first
-    print(first.friend!, second[keyPath: \Circle.radius])
+    // Otherwise the optimizer may free an object as soon as nothing uses it any more.
+    let second = Circle(radius: 4)
+    withExtendedLifetime(second) {
+        let first = Circle(radius: 2)
+        withExtendedLifetime(first) {
+            first.friend = second
+            second.friend = first
+            print(first.friend!, second[keyPath: \Circle.radius])
+        }
+    }
 }
 pair()
 

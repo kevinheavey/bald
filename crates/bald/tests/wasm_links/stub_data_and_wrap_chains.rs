@@ -1,7 +1,7 @@
 //! Stub-library data in PIC links, and --wrap names that chain or name a
 //! lazy symbol, compared with wasm-ld.
 
-use crate::harness::{BALD, LLD, W, execute, listing, p};
+use crate::harness::{BALD, LLD, W, execute, export_kinds, listing, node_json, p};
 
 /// A `#STUB` library declares the data symbols a loader provides, as it
 /// does functions: `-pie` and `-shared` import such data through GOT.mem.
@@ -164,5 +164,181 @@ fn a_member_that_a_later_definition_replaces_is_still_wrapped() {
         let inputs = [p(&start), "late_wrap.a", p(&later), p(&wrapper)];
         t.run_ok(linker, &[&inputs[..], &["--wrap=s", "--export=_start", "-o", p(&out)]].concat());
         assert_eq!(execute(&out, "e._start()"), 13, "{linker:?}");
+    }
+}
+
+/// With --wrap=f, calls to `__real_f` go to `f` even where the calling
+/// object defines `__real_f` itself. If `f` is a missing weak function, they
+/// trap as any call to one does.
+#[test]
+fn a_defined_real_function_gives_way_to_a_missing_weak_original() {
+    let Some(t) = W::new() else { return };
+    let real = t.obj(
+        "defined_real",
+        "__attribute__((noinline)) int __real_f(int x){__asm__ volatile(\"\"); return 21;}\n\
+         __attribute__((export_name(\"real\"))) int real(int x){return __real_f(x);}",
+        &[],
+    );
+    let weak = t.obj(
+        "weak_original",
+        "__attribute__((weak)) int f(int);\n\
+         __attribute__((export_name(\"wrapped\"))) int wrapped(int x){return f(x);}",
+        &[],
+    );
+    let wrapper = t.obj("weak_wrapper", "int __wrap_f(int x){return x+1;}", &[]);
+    for inputs in [[&real, &weak, &wrapper], [&weak, &wrapper, &real]] {
+        for gc in ["--gc-sections", "--no-gc-sections"] {
+            for linker in [BALD, LLD] {
+                let out = t.path(&format!("defined_real_{linker:?}.wasm"));
+                let mut args = vec!["--no-entry", "--wrap=f", gc, "-o", p(&out)];
+                args.extend(inputs.iter().map(|input| p(input)));
+                t.run_ok(linker, &args);
+                assert_eq!(execute(&out, "e.wrapped(4)"), 5, "{linker:?} {gc}");
+                let trapped =
+                    "(()=>{try{e.real(1);return 0}catch(x){return x instanceof WebAssembly.RuntimeError?1:2}})()";
+                assert_eq!(execute(&out, trapped), 1, "{linker:?} {gc}");
+            }
+        }
+    }
+}
+
+/// An input's own `__real_f` that nothing calls does not make the original
+/// `f` needed without garbage collection: every reference to it is wrapped.
+#[test]
+fn an_unused_real_function_does_not_need_the_original() {
+    let Some(t) = W::new() else { return };
+    let caller =
+        t.obj("wrapped_caller", "int f(int); __attribute__((export_name(\"x\"))) int x(void){return f(1);}", &[]);
+    let wrapper = t.obj("own_real", "int __wrap_f(int x){return 5;} int __real_f(int x){return 7;}", &[]);
+    for linker in [BALD, LLD] {
+        let out = t.path(&format!("own_real_{linker:?}.wasm"));
+        t.run_ok(linker, &["--no-entry", "--wrap=f", "--no-gc-sections", p(&caller), p(&wrapper), "-o", p(&out)]);
+        assert_eq!(execute(&out, "e.x()"), 5, "{linker:?}");
+    }
+}
+
+/// wasm-ld moves the names of each --wrap in turn, so where one --wrap names
+/// another's wrapper, an --export follows the moves in command-line order.
+#[test]
+fn exports_follow_chained_wraps_in_order() {
+    let Some(t) = W::new() else { return };
+    let original = t.obj("chained_original", "int f(void){return 9;}", &[]);
+    let wrapper = t.obj("chained_wrapper", "int __wrap_f(void){return 5;}", &[]);
+    let outer = t.obj("chained_outer", "int __wrap___wrap_f(void){return 33;}", &[]);
+    let caller = t.obj(
+        "chained_exports_caller",
+        "int f(void), __wrap_f(void); __attribute__((export_name(\"y\"))) int y(void){return f()*100+__wrap_f();}",
+        &[],
+    );
+    let (inner, both) = ("__wrap_f:function".to_owned(), "__wrap___wrap_f:function".to_owned());
+    for (wraps, export, expected) in [
+        (["--wrap=f", "--wrap=__wrap_f"], "f", (&inner, 5)),
+        (["--wrap=__wrap_f", "--wrap=f"], "f", (&both, 33)),
+        (["--wrap=f", "--wrap=__wrap_f"], "__wrap_f", (&both, 33)),
+        (["--wrap=__wrap_f", "--wrap=f"], "__wrap_f", (&both, 33)),
+    ] {
+        for flag in ["--export", "--export-if-defined"] {
+            for inputs in [&[&original, &wrapper, &outer][..], &[&original, &wrapper, &outer, &caller]] {
+                for linker in [BALD, LLD] {
+                    let out = t.path(&format!("chained_exports_{linker:?}.wasm"));
+                    let request = format!("{flag}={export}");
+                    let mut args = vec!["--no-entry", wraps[0], wraps[1], request.as_str(), "-o", p(&out)];
+                    args.extend(inputs.iter().map(|input| p(input)));
+                    t.run_ok(linker, &args);
+                    let exports = export_kinds(&out);
+                    let wraps_exported: Vec<_> = exports.iter().filter(|e| e.contains("f:")).collect();
+                    assert_eq!(wraps_exported, [expected.0], "{linker:?} {args:?}");
+                    let call = format!("e.{}()", expected.0.trim_end_matches(":function"));
+                    assert_eq!(execute(&out, &call), expected.1, "{linker:?} {args:?}");
+                }
+            }
+        }
+    }
+}
+
+/// Each --wrap moves a reference once, also to a wrapper that nothing
+/// defines: `f` imports `__wrap_f` and `__wrap_f` imports `__wrap___wrap_f`.
+#[test]
+fn chained_wraps_import_each_missing_wrapper() {
+    let Some(t) = W::new() else { return };
+    let source = |callee: &str, export: &str| {
+        format!(
+            "int {callee}(void); __attribute__((export_name(\"{export}\"))) int {export}(void){{return {callee}();}}"
+        )
+    };
+    let first = t.obj("chain_calls_f", &source("f", "x"), &[]);
+    let second = t.obj("chain_calls_wrapper", &source("__wrap_f", "y"), &[]);
+    let real = t.obj("chain_calls_real", &source("__real___wrap_f", "z"), &[]);
+    let js = "const m=new WebAssembly.Module(require('fs').readFileSync(process.argv[1]));\
+              const e=new WebAssembly.Instance(m,{env:{f:()=>1,__wrap_f:()=>2,__wrap___wrap_f:()=>3}}).exports;\
+              console.log(JSON.stringify([e.x(),e.y(),e.z()]))";
+    for wraps in [["--wrap=f", "--wrap=__wrap_f"], ["--wrap=__wrap_f", "--wrap=f"]] {
+        for inputs in [[&first, &second, &real], [&real, &second, &first]] {
+            for linker in [BALD, LLD] {
+                let out = t.path(&format!("chained_missing_{linker:?}.wasm"));
+                let mut args = vec!["--no-entry", "--allow-undefined", wraps[0], wraps[1], "-o", p(&out)];
+                args.extend(inputs.iter().map(|input| p(input)));
+                t.run_ok(linker, &args);
+                assert_eq!(node_json(&[], js, &[&out]), serde_json::json!([2, 3, 2]), "{linker:?} {args:?}");
+            }
+        }
+    }
+    // No input names `__wrap_f`: only the first --wrap does.
+    let js = js.replace("e.y(),", "");
+    for inputs in [[&first, &real], [&real, &first]] {
+        for linker in [BALD, LLD] {
+            let out = t.path(&format!("chained_missing_{linker:?}.wasm"));
+            let wraps = ["--wrap=f", "--wrap=__wrap_f"];
+            let objects = inputs.map(|input| p(input));
+            t.run_ok(linker, &[&["--no-entry", "--allow-undefined", "-o", p(&out)][..], &wraps, &objects].concat());
+            assert_eq!(node_json(&[], &js, &[&out]), serde_json::json!([2, 2]), "{linker:?}");
+        }
+    }
+}
+
+/// `-r` output names each function once when one --wrap names another's
+/// wrapper, and does not turn an input's own `__real_f` into `f`.
+#[test]
+fn partial_links_keep_chained_and_displaced_wrap_names_apart() {
+    let Some(t) = W::new() else { return };
+    let source = |callee: &str, export: &str| {
+        format!(
+            "int {callee}(void); __attribute__((export_name(\"{export}\"))) int {export}(void){{return {callee}();}}"
+        )
+    };
+    let first = t.obj("partial_calls_f", &source("f", "x"), &[]);
+    let second = t.obj("partial_calls_wrapper", &source("__wrap_f", "y"), &[]);
+    let wrapper = t.obj("partial_wrapper", "int __wrap_f(void){return 5;}", &[]);
+    let real = t.obj(
+        "partial_own_real",
+        "int __real_f(void){return 21;} __attribute__((weak)) int f(void);\n\
+         __attribute__((export_name(\"x\"))) int x(void){return __real_f();}\n\
+         __attribute__((export_name(\"y\"))) int y(void){return f();}",
+        &["-O0"],
+    );
+    let original = t.obj("partial_original", "int f(void){return 9;}", &[]);
+    let js = "const m=new WebAssembly.Module(require('fs').readFileSync(process.argv[1]));\
+              const e=new WebAssembly.Instance(m,{env:{f:()=>1,__wrap_f:()=>2,__wrap___wrap_f:()=>3}}).exports;\
+              console.log(JSON.stringify([e.x(),e.y()]))";
+    let chained = ["--wrap=f", "--wrap=__wrap_f"];
+    for (wraps, inputs, last, expected) in [
+        (&chained[..], &[&first, &second][..], None, [2, 3]),
+        (&chained, &[&wrapper, &first, &second], None, [5, 3]),
+        (&chained[..1], &[&real], Some(&original), [9, 2]),
+    ] {
+        for linker in [BALD, LLD] {
+            let partial = t.path(&format!("partial_wraps_{linker:?}.o"));
+            let mut args = vec!["-r", "-o", p(&partial)];
+            args.extend(wraps);
+            args.extend(inputs.iter().map(|input| p(input)));
+            t.run_ok(linker, &args);
+            for last_linker in [BALD, LLD] {
+                let out = t.path("partial_wraps.wasm");
+                let mut args = vec!["--no-entry", "--allow-undefined", p(&partial), "-o", p(&out)];
+                args.extend(last.map(|input| p(input)));
+                t.run_ok(last_linker, &args);
+                assert_eq!(node_json(&[], js, &[&out]), serde_json::json!(expected), "{linker:?} {last_linker:?}");
+            }
+        }
     }
 }

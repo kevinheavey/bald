@@ -59,6 +59,9 @@ fn code_and_its_room_take_a_stepped_span() {
         assert!(span <= 2 * (len + len / 4 + (64 << 10)), "{len}: {span}");
         assert_eq!(super::code_room(len) + len + super::FRAMING, span);
     }
+    // The longest section of the first step, and one byte more.
+    assert_eq!((super::code_span(13107), super::code_span(13108)), (81920, 98304));
+    assert_eq!(super::code_span(u32::MAX as usize), 6 << 30);
     // Growth within a step keeps the span.
     assert_eq!(super::code_span(10_285_985), super::code_span(10_285_985 + 1000));
 }

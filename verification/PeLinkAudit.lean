@@ -27,7 +27,7 @@ structure Relocated (x : Plan) (p : Part) (d : ByteArray) : Prop where
   fields : ∃ fs, x.fields p = .ok fs ∧
     (wipe d (fs.map (·.span))).data = (wipe p.section_.data (fs.map (·.span))).data ∧
     (∀ f ∈ fs, f.offset+f.width ≤ d.size ∧ Elf.number d f.offset f.width = f.value) ∧
-    (fs.map (·.span)).Pairwise Apart ∧ ∀ f ∈ fs, f.rebase.isSome = true → x.job.fixed = true ∨ f.width = 8
+    (fs.map (·.span)).Pairwise Apart ∧ ∀ f ∈ fs, f.rebase.isSome = true → x.job.fixed = true ∨ f.width = x.job.target.width
 
 /-- What a section of the image must allow, by the flags of an input section. -/
 def allows (flags : Nat) (r : Region) : Bool :=
@@ -50,7 +50,11 @@ structure HeldIn (x : Plan) (b : ByteArray) (v : View) (p : Part) (r : Region) :
 
 /-- The slots that an input import table asks to be filled. -/
 def SlotsFilled (b : ByteArray) (v : View) (p : Part) : Prop :=
-  ∀ i ∈ List.range (p.section_.size/8), (v.mapped b).number (p.address+8*i) 8 ≠ 0 → p.address+8*i ∈ v.slots false
+  let w := v.machine.width
+  ∀ i ∈ List.range (p.section_.size/w), (v.mapped b).number (p.address+w*i) w ≠ 0 → p.address+w*i ∈ v.slots false
+
+instance (b : ByteArray) (v : View) (p : Part) : Decidable (SlotsFilled b v p) :=
+  inferInstanceAs (Decidable (∀ i ∈ List.range _, _ → _))
 
 /-- Whether the loader's view imports what a short record asks for, in the
 slot that `__imp_` names. -/
@@ -58,14 +62,15 @@ def imports (x : Plan) (v : View) (r : Record) : Bool :=
   (x.index[(r.file,slotSection)]?).any fun a => v.imports.toList.any fun m =>
     m.library == r.source.library && m.delayed == false && m.slots.toList.contains (a,r.source.source)
 
-/-- Two parts of one output section are in order of their full names. -/
-def Sorted (p q : Part) : Prop := p.group < q.group ∨ p.group = q.group ∧ p.section_.name ≤ q.section_.name
+/-- Two parts of one output section are in order of their names. -/
+def Sorted (j : Job) (p q : Part) : Prop :=
+  p.group < q.group ∨ p.group = q.group ∧ orderName j p.section_ ≤ orderName j q.section_
 
-instance (p q : Part) : Decidable (Sorted p q) := inferInstanceAs (Decidable (_ ∨ _))
+instance (j : Job) (p q : Part) : Decidable (Sorted j p q) := inferInstanceAs (Decidable (_ ∨ _))
 
 /-- What the headers have to say. -/
 structure Headed (x : Plan) (v : View) : Prop where
-  machine : v.machine = .x64
+  machine : v.machine = x.job.target
   program : v.library = false
   base : v.base = x.job.base
   entry : v.entry = some x.entry
@@ -76,7 +81,7 @@ structure Headed (x : Plan) (v : View) : Prop where
   heap : v.heap = x.job.heap
 
 instance (x : Plan) (v : View) : Decidable (Headed x v) :=
-  decidable_of_iff (v.machine = .x64 ∧ v.library = false ∧ v.base = x.job.base ∧ v.entry = some x.entry ∧
+  decidable_of_iff (v.machine = x.job.target ∧ v.library = false ∧ v.base = x.job.base ∧ v.entry = some x.entry ∧
       some v.subsystem = x.job.subsystem ∧ v.protections = x.job.protections ∧ v.fixed = x.job.fixed ∧
       v.stack = x.job.stack ∧ v.heap = x.job.heap)
     ⟨fun ⟨a,b,c,d,e,f,g,h,i⟩ => ⟨a,b,c,d,e,f,g,h,i⟩,fun ⟨a,b,c,d,e,f,g,h,i⟩ => ⟨a,b,c,d,e,f,g,h,i⟩⟩
@@ -96,7 +101,7 @@ def Part.isSlots (p : Part) : Bool := p.section_.name.startsWith ".idata$5"
 relocation refers to a row, so nothing else would notice that one is gone. A
 row starts with the address of its function. -/
 def RowsKept (x : Plan) (f : Nat) (o : ObjectFile) (n : Nat) (s : Section) : Prop :=
-  isRows x.job s.name = true → ∀ q ∈ s.fixups.toList, q.offset%12 = 0 → ∀ t ∈ o.symbols[q.target]?,
+  isRows x.job s.name = true → ∀ q ∈ s.fixups.toList, q.offset%x.job.target.unwindStride = 0 → ∀ t ∈ o.symbols[q.target]?,
     match t.location with
     | .inside m => (x.index[(f,m)]?).isSome → (x.index[(f,n)]?).isSome
     | _ => True
@@ -127,21 +132,25 @@ structure Facts (x : Plan) (b : ByteArray) (v : View) (r : Runtime) : Prop where
   sized : ∀ p ∈ x.parts.toList, p.section_.data.size ≤ p.section_.size ∧ (p.section_.size = 0 → p.section_.fixups.size = 0)
   apart : Layout.separate 0 (x.parts.toList.map fun p => (p.address,p.section_.size)) = true
   aligned : ∀ p ∈ x.parts.toList, alignOf x.job p.section_ ∣ p.address
-  held : ∀ p ∈ x.parts.toList, p.section_.size ≠ 0 → x.isUnwind p = false → ∃ r, HeldIn x b v p r
+  held : ∀ p ∈ x.parts.toList, p.section_.size ≠ 0 → x.isTable p = false → ∃ r, HeldIn x b v p r
   names : x.names.toList.Nodup ∧ ∀ p ∈ x.parts.toList, x.names[p.group]? = some (outputName x.job p.section_.name)
-  sorted : Ascending Sorted x.parts.toList
+  sorted : Ascending (Sorted x.job) x.parts.toList
   /-- Exactly the pointers of the inputs follow the image when it moves. -/
   rebased : if x.job.fixed then v.relocations.toList = [] else x.rebases = .ok v.relocations.toList
   /-- The exception directory has exactly the rows of the inputs. -/
-  rows : (∀ p ∈ x.parts.toList, x.isUnwind p = true → ∃ d, x.contents p = .ok d ∧ Relocated x p d) ∧
-    x.rows = .ok v.unwind.toList
+  rows : x.rows = .ok v.unwind.toList
   guarded : ∀ f o, x.resolved.files[f]? = some (.object o) → ∀ n s, o.sections[n]? = some s → RowsKept x f o n s
+  /-- Tables that are sorted have the relocated contents of the inputs. -/
+  tables : ∀ p ∈ x.parts.toList, x.isTable p = true → ∃ d, x.contents p = .ok d ∧ Relocated x p d
+  /-- Windows finds exactly the handlers that the inputs register, if the
+  load configuration names any. -/
+  handlers : ∃ hs, x.handlers = .ok hs ∧ (hs = [] ∨ ∀ c ∈ r.config, c.handlers = #[] ∨ c.handlers.toList = hs)
   slots : ∀ p ∈ x.parts.toList, p.isSlots = true → SlotsFilled b v p
   /-- Imports are written nowhere else. -/
-  slotted : ∀ a ∈ v.slots false, ∃ p ∈ x.parts.toList, p.isSlots = true ∧ p.address ≤ a ∧ a+8 ≤ p.stop
+  slotted : ∀ a ∈ v.slots false, ∃ p ∈ x.parts.toList, p.isSlots = true ∧ p.address ≤ a ∧ a+v.machine.width ≤ p.stop
   imported : ∀ i ∈ x.records.toList, imports x v i = true
   /-- The directory that the C runtime defines is the one that Windows uses. -/
-  threads : v.directory 9 = ((x.named "_tls_used").map (·,40)).getD (0,0)
+  threads : v.directory 9 = x.threads
   template : ∀ p ∈ x.parts.toList, TlsHeld v p
 
 /-- Check something for each element. -/
@@ -173,12 +182,12 @@ private def heldIn (x : Plan) (b : ByteArray) (v : View) (p : Part) : Result (PL
     let zeros ← rule _ "zeros were changed"
     return ⟨r,h,access.down,stored.down,contents.down,zeros.down⟩
 
-private def unwindPart (x : Plan) (p : Part) :
-    Result (PLift (x.isUnwind p = true → ∃ d, x.contents p = .ok d ∧ Relocated x p d)) := do
-  if u : x.isUnwind p = true then
+private def tablePart (x : Plan) (p : Part) :
+    Result (PLift (x.isTable p = true → ∃ d, x.contents p = .ok d ∧ Relocated x p d)) := do
+  if u : x.isTable p = true then
     let some ⟨d,h⟩ := (match _h : x.contents p with
       | .ok d => some ⟨d,rfl⟩
-      | .error _ => none : Option {d // x.contents p = .ok d}) | throw "bad exception rows"
+      | .error _ => none : Option {d // x.contents p = .ok d}) | throw "bad table"
     let ok ← relocated x p d
     return ⟨fun _ => ⟨d,h,ok.down⟩⟩
   else return ⟨fun a => absurd a u⟩
@@ -223,26 +232,28 @@ def audit (x : Plan) (b : ByteArray) : Result {y : View × Runtime // Facts x b 
   let apart ← rule (Layout.separate 0 (x.parts.toList.map fun p => (p.address,p.section_.size)) = true) "sections overlap"
   let aligned ← every (fun p => named x p (rule (alignOf x.job p.section_ ∣ p.address) "misaligned"))
     x.parts.toList
-  let held ← every (fun p => if h : p.section_.size ≠ 0 ∧ x.isUnwind p = false then do
+  let held ← every (fun p => if h : p.section_.size ≠ 0 ∧ x.isTable p = false then do
       let ok ← named x p (heldIn x b v p)
       return ⟨fun _ _ => ok.down⟩
     else .ok ⟨fun a c => absurd ⟨a,c⟩ h⟩) x.parts.toList
   let names ← rule (x.names.toList.Nodup ∧ ∀ p ∈ x.parts.toList, x.names[p.group]? = some (outputName x.job p.section_.name))
     "output sections are mixed up"
-  let sorted ← rule (Ascending Sorted x.parts.toList) "sections are out of order"
+  let sorted ← rule (Ascending (Sorted x.job) x.parts.toList) "sections are out of order"
   let rebased ← rule (if x.job.fixed then v.relocations.toList = [] else x.rebases.toOption = some v.relocations.toList)
     "wrong base relocations"
-  let rows ← every (fun p => named x p (unwindPart x p)) x.parts.toList
+  let tables ← every (fun p => named x p (tablePart x p)) x.parts.toList
   let all ← rule (x.rows.toOption = some v.unwind.toList) "wrong exception directory"
   let guarded ← guarded x
-  let slots ← rule (∀ p ∈ x.parts.toList, p.isSlots = true →
-    ∀ i ∈ List.range (p.section_.size/8), (v.mapped b).number (p.address+8*i) 8 ≠ 0 → p.address+8*i ∈ v.slots false)
+  let hs ← x.handlers
+  let handlers ← rule (x.handlers.toOption = some hs ∧ (hs = [] ∨ ∀ c ∈ r.config, c.handlers = #[] ∨ c.handlers.toList = hs))
+    "wrong list of exception handlers"
+  let slots ← rule (∀ p ∈ x.parts.toList, p.isSlots = true → SlotsFilled b v p)
     "the loader misses an import"
-  let tables := x.parts.toList.filter (·.isSlots)
-  let slotted ← rule (∀ a ∈ v.slots false, tables.any (fun p => decide (p.address ≤ a ∧ a+8 ≤ p.stop)) = true)
+  let filled := x.parts.toList.filter (·.isSlots)
+  let slotted ← rule (∀ a ∈ v.slots false, filled.any (fun p => decide (p.address ≤ a ∧ a+v.machine.width ≤ p.stop)) = true)
     "an import is written outside the import tables"
   let imported ← rule (∀ i ∈ x.records.toList, imports x v i = true) "an import has the wrong slot"
-  let threads ← rule (v.directory 9 = ((x.named "_tls_used").map (·,40)).getD (0,0)) "wrong thread-local directory"
+  let threads ← rule (v.directory 9 = x.threads) "wrong thread-local directory"
   let template ← every (fun p => named x p (rule (TlsHeld v p) "outside the thread-local template")) x.parts.toList
   have exact {α : Type} {y : Result α} {a : α} (h : y.toOption = some a) : y = .ok a := by
     cases y <;> simp_all [Except.toOption]
@@ -252,7 +263,7 @@ def audit (x : Plan) (b : ByteArray) : Result {y : View × Runtime // Facts x b 
       split at h
       · rename_i f; simp only [f,ite_true]; exact h
       · rename_i f; simp only [f]; exact exact h,
-    ⟨rows.down,exact all.down⟩,guarded.down,slots.down,fun a h => by
+    exact all.down,guarded.down,tables.down,⟨hs,exact handlers.down.1,handlers.down.2⟩,slots.down,fun a h => by
       obtain ⟨p,hp,le⟩ := List.any_eq_true.mp (slotted.down a h)
       exact ⟨p,(List.mem_filter.mp hp).1,(List.mem_filter.mp hp).2,of_decide_eq_true le⟩,imported.down,threads.down,template.down⟩
 

@@ -49,8 +49,22 @@ pub fn check(
 }
 
 fn is_tlv(context: &RelocContext<'_>, definition: Option<Def>) -> bool {
-    matches!(definition, Some(Def::Section { obj, sect, .. })
-        if context.objects[obj.index()].sections[sect.index()].sect_type() == S_THREAD_LOCAL_VARIABLES)
+    match definition {
+        Some(Def::Section { obj, sect, .. }) => {
+            context.objects[obj.index()].sections[sect.index()].sect_type() == S_THREAD_LOCAL_VARIABLES
+        }
+        // What a patch knows of a definition in an unchanged object.
+        Some(Def::Common { addr }) => context.out_secs.iter().any(|section| {
+            section.flags & bald_macho_types::SECTION_TYPE == S_THREAD_LOCAL_VARIABLES
+                && addr.checked_sub(section.addr).is_some_and(|offset| offset < section.extent.allocated())
+        }),
+        _ => false,
+    }
+}
+
+/// Whether a name is for where a section or segment starts or ends.
+fn is_bound(name: &[u8]) -> bool {
+    name.starts_with(b"section$") || name.starts_with(b"segment$")
 }
 
 fn check_section(
@@ -101,10 +115,13 @@ fn check_section(
         // An external symbol resolves to its global definition, else its own.
         let thread_local = match name {
             Some(name) if external && own_tlv => is_tlv(context, context.globals.get(&name).copied().or(own)),
-            Some(name) if external => tlv_globals.contains(&name),
+            // A bound of a section is a place, not a variable that may be there.
+            Some(name) if external => tlv_globals.contains(&name) && !is_bound(object.sym_name(symbol)),
             _ => !external && own_tlv,
         };
-        if thread_local {
+        // The end of a section is where the next begins, so the address of
+        // `section$end$` can be a descriptor's, but it names no variable.
+        if thread_local && (own_tlv || !bald_macho_names::unreported_undefined(object.sym_name(symbol))) {
             // A GOT load of a local definition takes no slot, so this
             // is where it meets the variable: worded as lld's GOT_LOAD.
             use bald_macho_types::{ARM64_RELOC_GOT_LOAD_PAGE21, ARM64_RELOC_GOT_LOAD_PAGEOFF12};

@@ -356,13 +356,13 @@ where
     })?;
     timer.phase("extract");
     let (start, count) = options.trace_inputs.unwrap_or((0, units.len()));
-    bald_elf_reports::symbol_trace::command_line(
+    bald_elf_symbol_trace::command_line(
         options.trace_symbols,
         options.roots.undefined.iter().map(|name| name.as_bytes()),
         options.roots.ld_lld,
     )
     .context("cannot write --trace-symbol report")?;
-    bald_elf_reports::symbol_trace::report(
+    bald_elf_symbol_trace::report(
         par,
         &units[start..start + count],
         &live[start..start + count],

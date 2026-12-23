@@ -71,6 +71,45 @@ fn parallel_and_serial_debug_files_match_across_unaligned_sections() {
     assert!(serial_debug == parallel_debug);
 }
 
+/// Several workers write a large debug file as they write the program, one
+/// worker splits it off afterwards, and a relink writes over the old program.
+/// The first debug section starts inside the program's last page.
+#[test]
+fn a_debug_file_written_with_the_program_matches_one_split_off_later() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let input = t.object(
+        "large.s",
+        ".text\n.globl _start\n.type _start,@function\n_start: ret\n.data\n.fill 5000,1,3\n\
+         .section .comment,\"MS\",@progbits,1\n.asciz \"one\"\n\
+         .section .debug_first,\"\",@progbits\n.fill 41000003,1,93\n\
+         .section .debug_last,\"\",@progbits\n.p2align 4\n.fill 30000001,1,41\n\
+         .section .note.GNU-stack,\"\",@progbits\n",
+    );
+    for personality in ["ld.bfd", "ld.lld"] {
+        let program = t.path(personality);
+        let debug = t.path(&format!("{personality}.dbg"));
+        let link = |workers: &str| {
+            uncached(bald_bfd_executable())
+                .args(["-flavor", personality, "--build-id=sha1", "--separate-debug-file"])
+                .arg(format!("--threads={workers}"))
+                .arg("-o")
+                .arg(&program)
+                .arg(&input)
+                .checked_output();
+            (std::fs::read(&program).unwrap(), std::fs::read(&debug).unwrap())
+        };
+        let split = link("1");
+        assert!(split.1.len() > 71_000_000 && split.0.len() < 100_000);
+        let relinked = link("8");
+        assert!(split == relinked, "{personality}: over an old program");
+        std::fs::remove_file(&program).unwrap();
+        std::fs::remove_file(&debug).unwrap();
+        assert!(split == link("8"), "{personality}: from nothing");
+        let link = readelf_stdout(&["-p", ".gnu_debuglink"], &program);
+        assert!(link.contains(&format!("{personality}.dbg")), "{link}");
+    }
+}
+
 /// GNU ld's layout puts `.note.ABI-tag` after the code. The debug file kept it
 /// at that offset, and with it a hole as large as the program.
 #[test]

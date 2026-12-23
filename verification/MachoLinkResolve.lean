@@ -9,11 +9,10 @@ namespace MachoLink
 open CoreLink
 open Std
 
-/-- N_WEAK_REF, N_WEAK_DEF, N_NO_DEAD_STRIP and N_SYMBOL_RESOLVER. -/
+/-- N_WEAK_REF, N_WEAK_DEF and N_NO_DEAD_STRIP. -/
 def Symbol.weakReference (s : Symbol) : Bool := s.desc &&& 0x40 != 0
 def Symbol.weak (s : Symbol) : Bool := s.desc &&& 0x80 != 0
 def Symbol.kept (s : Symbol) : Bool := s.desc &&& 0x20 != 0
-def Symbol.resolver (s : Symbol) : Bool := !(s.location matches .undefined) && s.desc &&& 0x100 != 0
 
 /-- N_WEAK_DEF and N_WEAK_REF together: every user has its own copy, so
 the linker may hide it. -/
@@ -53,7 +52,9 @@ def Claim.join : Join Claim := fun name old new =>
 def Symbol.claim (s : Symbol) : Option Claim :=
   if !s.external then none else
   match s.location with
-  | .undefined | .alias _ => none
+  | .undefined => none
+  -- A strong definition of the name, although it is somewhere else.
+  | .alias _ => some { hidden := s.hidden }
   | .common size align => some { common := some (size,commonAlign size align), hidden := s.hidden }
   | .absolute | .inside _ => some { weak := s.weak, hidden := s.hidden || s.automatic }
 
@@ -61,7 +62,10 @@ def ObjectFile.summary (f : ObjectFile) : Summary Claim where
   path := f.path
   offers := (f.symbols.mapIdx fun i s => s.claim.map fun c => ⟨s.name,i,c⟩).filterMap id
   demands := (f.symbols.mapIdx fun i s =>
-    if s.external && s.location matches .undefined then some ⟨s.name,i,true,!s.weakReference⟩ else none).filterMap id
+    match s.location with
+    | .undefined => if s.external then some ⟨s.name,i,true,!s.weakReference⟩ else none
+    | .alias target => some ⟨target,i,true,true⟩
+    | _ => none).filterMap id
 
 /-- What only a library or a program that loads this image can say. -/
 structure Provider where
@@ -200,13 +204,37 @@ def headerNames : List String := ["__mh_execute_header","__mh_dylib_header","__m
 
 namespace Resolved
 
+def chosen (r : Resolved) (name : String) : Option (Choice Claim) := (r.table.find? name).bind (·.chosen)
+
+/-- What a name is an alias of. -/
+def aliased (r : Resolved) (name : String) : Option String := do
+  let c ← r.chosen name
+  match (← (← r.files[c.file]?).symbols[c.symbol]?).location with
+  | .alias target => some target
+  | _ => none
+
+private def followFrom (r : Resolved) : Nat → String → String
+  | 0, name => name
+  | fuel+1, name => match r.aliased name with
+    | some target => followFrom r fuel target
+    | none => name
+
+/-- The name at the end of a chain of aliases. No other name is ever
+bound, so that an alias and its target have the same stub, cell and address.
+Aliases of each other lead to one of them, which has no address. -/
+def follow (r : Resolved) (name : String) : String := followFrom r r.table.globals.size name
+
+def named (r : Resolved) (name : String) : Referent := .global (r.follow name)
+
 /-- The files that the linker did not make. -/
 def given (r : Resolved) : List ObjectFile :=
   (r.files.toList.zipIdx.filter fun (_,i) => r.made != some i).map (·.1)
 
 def referent (r : Resolved) (file symbol : Nat) : Referent :=
   match (r.files[file]?).bind (·.symbols[symbol]?) with
-  | some s => if s.external then .global s.name else .own file symbol
+  | some s => match s.location with
+    | .alias target => r.named target
+    | _ => if s.external then r.named s.name else .own file symbol
   | none => .own file symbol
 
 def symbolHome (file : Nat) (s : Symbol) : Home :=
@@ -216,8 +244,7 @@ def symbolHome (file : Nat) (s : Symbol) : Home :=
   | .common .. => .common s.name
   | .undefined | .alias _ => .missing
 
-def chosen (r : Resolved) (name : String) : Option (Choice Claim) := (r.table.find? name).bind (·.chosen)
-
+/-- For a name that is not an alias. `named` finds the one that an alias stands for. -/
 def home (r : Resolved) : Referent → Home
   | .own file symbol =>
     match (r.files[file]?).bind (·.symbols[symbol]?) with
@@ -234,6 +261,11 @@ def home (r : Resolved) : Referent → Home
       else match r.offered[name]? with
         | some o => .outside o.provider
         | none => if r.lookup || r.dynamic.contains name then .outside ⟨.flat,false,false⟩ else .missing
+
+/-- An alias means the same as its target, in every file. -/
+def Follows (r : Resolved) (g : Global Claim) : Prop := ∀ target ∈ r.aliased g.name, r.named g.name = r.named target
+
+instance (r : Resolved) (g : Global Claim) : Decidable (r.Follows g) := inferInstanceAs (Decidable (∀ _ ∈ _, _))
 
 /-- Each choice in the table is a definition of that name. -/
 def Honest (r : Resolved) (g : Global Claim) : Prop :=

@@ -1,9 +1,9 @@
-import MachoLinkOutput
+import MachoLinkThunks
 import MachoLinkTablesChain
 import MachoLinkTablesExport
 import MachoLinkTablesSign
 import MachoLinkTablesUnwind
-import MachoLinkRuntimeSha
+import CoreLinkSha
 import CoreLinkPatch
 
 /-! Encode the output. The audit reads the result again, so nothing here
@@ -109,22 +109,29 @@ def commands (x : Output) (segments : List Segment) (t : Tables_) (uuid : List U
   let runpaths ← x.job.options.runpaths.mapM (namedCommand 0x8000001c [] <| named ·)
   return segments ++ own ++ fixups ++ [symtab,dysymtab] ++ loader ++ [← command 0x1b uuid,← versionCommand x.job.platform,
       ← command 0x2a (← record [(8,0)])] ++ main ++ libraries ++ runpaths ++
-    [← linkedit 0x26 t.starts,← linkedit 0x29 t.data,← linkedit 0x1d t.signature]
+    [← linkedit 0x26 t.starts,← linkedit 0x29 t.data] ++ (← (if x.job.signed then [t.signature] else []).mapM (linkedit 0x1d))
 
 /-- MH_* flags. -/
 def flags (x : Output) (externals : List OutputSymbol) (pointers : List Pointer) : Nat :=
   let o := x.job.options
   let bit := fun (test : Bool) (value : Nat) => if test then value else 0
   bit (!o.lookup && o.dynamic.isEmpty) 1+4+0x80+
-    bit (externals.any (·.desc &&& 0x80 != 0) || !x.replacing.isEmpty) 0x8000+
+    bit (externals.any (·.desc &&& 0x80 != 0) || x.reexports.any (·.weak) || !x.replacing.isEmpty) 0x8000+
     bit (pointers.any fun p => p.word matches .bind .weak ..) 0x10000+
     bit (o.kind == .library && x.plan.dependencies.all (·.loading != .reexport)) 0x100000+
     bit (o.kind == .program) 0x200000+bit o.strippable 0x400000+
     bit (x.layout.sections.any (·.flags%256 == 0x13)) 0x800000
 
-/-- `n` MH_MAGIC_64, for CPU_TYPE_ARM64. -/
+/-- CPU_TYPE_* and CPU_SUBTYPE_*. Intel programs for macOS have CPU_SUBTYPE_LIB64. -/
+def machine (x : Output) : Nat × Nat :=
+  match x.job.arch with
+  | .x64 => (0x01000007,if x.job.options.kind == .program && x.job.platform.id == 1 then 0x80000003 else 3)
+  | .arm64 => (0x0100000c,0)
+  | .arm64e => (0x0100000c,2)
+
+/-- MH_MAGIC_64. -/
 def header (x : Output) (flags : Nat) (commands : List (List UInt8)) : Result (List UInt8) := do
-  return (← record [(4,0xfeedfacf),(4,0x0100000c),(4,0),(4,x.job.options.kind.code),(4,commands.length),
+  return (← record [(4,0xfeedfacf),(4,(machine x).1),(4,(machine x).2),(4,x.job.options.kind.code),(4,commands.length),
     (4,commands.flatten.length),(4,flags),(4,0)]) ++ commands.flatten
 
 /-- Room for the header, its commands and what `install_name_tool` may add. -/
@@ -199,8 +206,9 @@ def functionStarts (base : Nat) (starts : List Nat) : List UInt8 :=
 
 def unwindTable (x : Output) : Result (List UInt8) := do
   let (rows,finish) ← x.unwindRows
-  -- Records in `__eh_frame` have their own personality and exception table.
-  let rows := rows.map fun (r,program) => if program.isSome then { r with personality := none, lsda := none } else r
+  -- The unwinder takes the personality and exception table from the record in `__eh_frame`, if there is
+  -- one. Leaving them out here leaves more of the three numbers for other personalities.
+  let rows := rows.map fun r => if r.program.isSome then { r.row with personality := none, lsda := none } else r.row
   if rows.isEmpty then return [] else Tables.writeUnwind x.layout.base ⟨rows,finish⟩
 
 def aligned (n : Nat) (b : ByteArray) : ByteArray := b ++ ⟨Array.replicate ((n-b.size%n)%n) 0⟩
@@ -231,7 +239,7 @@ def emit (x : Output) : Result ByteArray := do
   let pointers := Pointer.sorted (effects.flatMap (·.pointers))
   let stored := effects.flatMap (·.stored)
   let start := pointers.filter (·.stage == .start)
-  let regions := l.segments.toList.map (·.region) ++ [⟨"__LINKEDIT",l.address,Layout.page,l.offset,0,true,false,false⟩]
+  let regions := l.segments.toList.map (·.region) ++ [⟨"__LINKEDIT",l.address,x.job.arch.page,l.offset,0,true,false,false⟩]
   let (chains,words) ← if x.plan.chained then Tables.writeFixups ⟨x.job.arch,l.base,regions⟩ start else pure ([],[])
   let old := !x.plan.chained
   let rebase ← if old then rebases x start else pure []
@@ -254,13 +262,13 @@ def emit (x : Output) : Result ByteArray := do
     link := link ++ b
   link := aligned 16 link
   let limit := l.offset+link.size
-  let size := signatureSize (identifier x) limit
+  let size := if x.job.signed then signatureSize (identifier x) limit else 0
   let t : Tables_ := {
     chains := spans[0]!, rebase := spans[1]!, bind := spans[2]!, weak := spans[3]!, exports := spans[4]!, starts := spans[5]!
     data := (spans[6]!.1,8*x.dataInCode.length), symbols := spans[7]!
     indirect := (spans[8]!.1,4*x.indirect.length), names := spans[9]!, signature := (limit,size) }
   let last := link.size+size
-  let segments := l.segments.toList ++ [Layout.segment "__LINKEDIT" l.address (Layout.alignUp last Layout.page) l.offset last]
+  let segments := l.segments.toList ++ [Layout.segment "__LINKEDIT" l.address (Layout.alignUp last x.job.arch.page) l.offset last]
   let head := fun uuid => do
     header x (flags x externals pointers) (← commands x segments t uuid (locals.length,externals.length,imports.length) (← x.entry))
   let blank ← head (List.replicate 16 0)
@@ -275,6 +283,9 @@ def emit (x : Output) : Result ByteArray := do
       | some a => .ok a
       | none => .error "a stub has no cell"
     b ← Patch.put b (← position x s.address) (Tables.file (← Tables.writeStubs x.job.arch s.address cells))
+  for (r,a) in x.thunks do
+    let some target := x.landing r | throw "a thunk has no target"
+    b ← Patch.put b (← position x a) (← Thunks.write a target)
   if let some s := l.find? "__TEXT" "__unwind_info" then
     let table ← unwindTable x
     require (table.length == s.size) "the unwind table changed its size"
@@ -290,6 +301,7 @@ def emit (x : Output) : Result ByteArray := do
   let digest := (Sha.sha256 b).extract 0 16
   let uuid := (digest.set! 6 (digest.get! 6 &&& 0x0f ||| 0x50)).set! 8 (digest.get! 8 &&& 0x3f ||| 0x80)
   b ← Patch.put b 0 (Tables.file (← head uuid.data.toList))
+  if !x.job.signed then return b
   let signature ← sign x b
   require (signature.size == size) "the signature has another size"
   return b ++ signature
@@ -300,6 +312,7 @@ def arrange (plan : Plan) : Result Output := do
   let place := fun (unwind : Nat) => do
     let parts ← Layout.arrange plan unwind
     let headers ← headerSize ⟨plan,Layout.make plan parts 0⟩
+    let parts ← Thunks.add ⟨plan,Layout.make plan parts headers⟩
     return (⟨plan,Layout.make plan parts headers⟩ : Output)
   if plan.functions.isEmpty then place 0
   else place (← unwindTable (← place 4)).length

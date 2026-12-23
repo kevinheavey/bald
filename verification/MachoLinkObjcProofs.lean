@@ -5,7 +5,7 @@ namespace MachoLink
 open CoreLink
 
 namespace Output
-variable {x : Output} {b : ByteArray} {v : View} {c : Runtime.Contents} {es : List Effect} {rows : List (Unwind × Option ByteArray) × Nat}
+variable {x : Output} {b : ByteArray} {v : View} {c : Runtime.Contents} {es : List Effect} {rows : List Rule × Nat}
 
 /-- dyld changes nothing in a segment that cannot be written. -/
 theorem constant_exact (h : MachoLink.Facts b v) (l : Loader) {s : Segment} (hs : s ∈ v.segments.toList)
@@ -45,10 +45,10 @@ dispatcher: directly, or to the address in a cell, which is the dispatcher's. -/
 theorem message_exact {ms : List Message} (H : x.Facts b v c es rows) (ok : x.effects = .ok es) (h : MachoLink.Facts b v)
     (D : x.Dispatches b v ms x.dispatcher (references ms)) (l : Loader) {m : Message} (mem : m ∈ ms) :
     x.address (.global s!"_objc_msgSend${m.selector}") = some m.stub ∧
-    (∃ at_ jump, x.dispatcher = some jump ∧ Objc.dispatch b m.stub at_ = some (m.reference,jump) ∧
-      ∀ a, jump = .cell a → (l.memory b v []).read a 8 = match (x.resolve (.global Objc.dispatcher)).map Reloc.Resolved.home with
+    (∃ at_ jump, x.dispatcher = some jump ∧ Objc.dispatch b x.job.arch m.stub at_ = some (m.reference,jump) ∧
+      ∀ a, jump = .cell a → (l.memory b v []).read a 8 = match (x.resolve (x.job.resolved.named Objc.dispatcher)).map Reloc.Resolved.home with
         | some (.constant n) => (n%2^64).toNat
-        | _ => x.held l (.global Objc.dispatcher) 0) ∧
+        | _ => x.held l (x.job.resolved.named Objc.dispatcher) 0) ∧
     (l.memory b v []).read m.reference 8 = (m.text+l.slide)%2^64 ∧
     ∀ k ≤ (plain m.selector).size, l.memory b v [] (m.text+k) = ((plain m.selector).push 0).get! k := by
   have S := D.sends m mem

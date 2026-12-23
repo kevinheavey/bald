@@ -7,7 +7,7 @@ use bald_input_cache_state as cache;
 use bald_input_storage::LinkStorage;
 use bald_input_types::FileRef;
 use bald_layout_merge_types::MergeWritePlan;
-use bald_layout_placement::{shdr_size, sym_size};
+use bald_layout_placement::{ehdr_size, phdr_size, shdr_size, sym_size};
 use bald_layout_types::Layout;
 use bald_output_apply_eh::{EhLayout, write_eh_frame};
 use bald_output_apply_types::{Job, JobGap, JobSpan};
@@ -76,6 +76,9 @@ pub struct WriteRequest<'a, 'link> {
     /// and `build_jobs` skips them, so nothing else writes those bytes.
     pub debug_blobs: &'a [DebugBlob],
     pub prepared_output: Option<LayoutPrepopulate>,
+    /// The debug file to split off afterwards. If it can take the image's
+    /// end as it is written, the finished mapping is retained for the split.
+    pub debug_file: Option<&'a bald_output_split_map::Request<'a>>,
     /// A post-link step rewrites the ELF tail and sets the final length.
     pub tail_follows: bool,
     /// Receives a hashed build ID's state when a post-link step follows.
@@ -573,6 +576,7 @@ fn write_inner(
         dynamic_linker: interp_path,
         debug_blobs,
         prepared_output,
+        debug_file,
         tail_follows,
         retained_build_id,
         final_bytes,
@@ -773,6 +777,20 @@ fn write_inner(
     if output_transaction.staging().prefers_fresh_sparse() {
         bald_output_prepare::allocate_sections(&file, &layout.sections.outsecs, (symtab_off, total_size))?;
     }
+    let debug_tail = match debug_file.filter(|_| !layout.image.incremental.enabled()) {
+        Some(request) => request.open(
+            par,
+            output_transaction,
+            &bald_output_split_map::Shape {
+                outsecs: &layout.sections.outsecs,
+                order: &layout.sections.order,
+                headers_end: ehdr_size(layout.target.arch) + layout.image.phnum * phdr_size(layout.target.arch),
+                tables: [(symtab_off, symtab_size), (strtab_off, strtab_size)],
+                total_size,
+            },
+        )?,
+        None => None,
+    };
     // The x86-64 launcher's heap policy also blocks large folios on
     // ext4. Keep the restriction lifted through the faults, including
     // streaming writes to retained outputs. Otherwise workers contend
@@ -797,6 +815,7 @@ fn write_inner(
             upfront: &upfront,
             upfront_code: (&upfront_code, layout.target.arch, layout.target.lld),
             stored: &bald_output_prepare::stored_ranges(&layout.sections.outsecs, (symtab_off, total_size)),
+            tail: debug_tail,
         },
     )?;
     let (map, written) = par.in_place_scope(|_, scope| {
@@ -937,7 +956,7 @@ fn write_inner(
 
     bald_relink_lazy_capture::capture(cache, files, layout, out, final_bytes && !tail_follows);
 
-    if let Some(image) = image {
+    if let Some(image) = image.filter(|_| debug_file.is_none() || debug_tail.is_some()) {
         let finished = bald_output_unmap::FinishedImage { file, map, len: total_size as usize };
         image.set(finished).map_err(|_| anyhow::anyhow!("output mapping already retained"))?;
         return Ok(None);

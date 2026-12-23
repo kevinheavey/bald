@@ -103,7 +103,7 @@ def expand [Disk m] (style : Style) : Nat → List String → m (List String)
   | fuel+1,args => do
     let parts ← args.mapM fun arg => do
       let path := (arg.drop 1).toString
-      if arg.startsWith "@" && (← Disk.present path) then
+      if ← pure (arg.startsWith "@") <&&> Disk.present path then
         let some text := style.text (← Disk.read path) | Disk.fail s!"{path} is not UTF-8 text"
         expand style fuel (style.split text)
       else pure [arg]

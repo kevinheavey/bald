@@ -37,7 +37,7 @@ theorem zero_fallback (ok : prepare r = .ok j) (host : InMemory r)
   exact ⟨refuse,declined refuse u⟩
 
 def nullTarget : _root_.bald_elf_replace_reloc.Target :=
-  ⟨0#u64,0#u64,true,none,none,false,false,false,false,none⟩
+  ⟨0#u64,0#u64,true,none,none,false,false,false,false,false,none⟩
 
 theorem zero_fresh (ok : prepare r = .ok j) (file : Implements j l out)
     (live : a ∈ sites j.source (oracle j.source.input))

@@ -8,7 +8,7 @@ if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --control && ${2-
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=cb487a28acf6a62f09d9e11812cdf171206593ab
+pin=0a0446f664dd2153a1e7d36574ebe794b41264f5
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -441,7 +441,7 @@ slot_assignment() {
         --dest-file "$PWD/global_slot.llbc" \
         -- --locked -p bald-layout-assign-locals --lib --no-default-features
     mkdir GlobalSlot
-    OCAMLRUNPARAM=o=25 "$aeneas" -backend lean -all-computable -sequential -no-progress-bar \
+    "$aeneas" -backend lean -all-computable -sequential -no-progress-bar \
         -abort-on-error -split-files -impl-namespace -checks -namespace Slots -no-name-hints \
         -max-heartbeats 12000000 -max-recdepth 16384 -dest GlobalSlot global_slot.llbc
     cp "$src"/GlobalSlot/{TypesExternal,FunsExternal}.lean GlobalSlot/
@@ -453,7 +453,7 @@ occurrence_data() {
         --start-from 'crate::_::set_local' --start-from 'crate::_::local' --start-from 'crate::_::wrapped' \
         --dest-file "$PWD/occ_data.llbc" -- --locked -p bald-resolve-occ --lib --no-default-features
     mkdir -p OccData
-    OCAMLRUNPARAM=o=25 "$aeneas" -backend lean -all-computable -sequential -no-progress-bar \
+    "$aeneas" -backend lean -all-computable -sequential -no-progress-bar \
         -abort-on-error -split-files -impl-namespace -checks -namespace OccData -no-name-hints \
         -max-heartbeats 12000000 -max-recdepth 16384 -dest OccData occ_data.llbc
     cp "$src"/OccData/{TypesExternal,FunsExternal}.lean OccData/
@@ -554,7 +554,7 @@ contribution_placement() {
     # Serial inputs and parallel chunks share the same checked cursor step.
     frontend --start-from crate::place --include bald_arithmetic::Pow2Alignment \
         --include 'bald_arithmetic::_::checked_align_up' --include 'bald_arithmetic::_::align_down' \
-        --dest-file "$PWD/contribution.llbc" -- --locked --lib --no-default-features -p bald-layout-bin-core
+        --dest-file "$PWD/contribution.llbc" -- --locked --lib --no-default-features -p bald-layout-bin-serial
     extract contribution -impl-namespace -checks -namespace Contribution
     # Encode the packed output number with the production From trait.
     frontend --start-from '{impl core::convert::From for crate::PlacementTarget}::from' \
@@ -607,7 +607,7 @@ local_assignment() {
         --dest-file "$PWD/local_value.llbc" \
         -- --locked -p bald-layout-local-value --lib --no-default-features
     mkdir LocalValue
-    OCAMLRUNPARAM=o=25 "$aeneas" -backend lean -all-computable -sequential -no-progress-bar \
+    "$aeneas" -backend lean -all-computable -sequential -no-progress-bar \
         -abort-on-error -split-files -impl-namespace -checks -namespace Locals -no-name-hints \
         -max-heartbeats 12000000 -max-recdepth 16384 -dest LocalValue local_value.llbc
     cp "$src"/LocalValue/{TypesExternal,FunsExternal}.lean LocalValue/
@@ -648,7 +648,7 @@ global_assignment() {
         --dest-file "$PWD/global_fast.llbc" \
         -- --locked -p bald-layout-assign-values --lib --no-default-features
     mkdir GlobalFast
-    OCAMLRUNPARAM=o=25 "$aeneas" -backend lean -all-computable -sequential -no-progress-bar \
+    "$aeneas" -backend lean -all-computable -sequential -no-progress-bar \
         -abort-on-error -split-files -impl-namespace -checks -namespace Globals -no-name-hints \
         -max-heartbeats 12000000 -max-recdepth 16384 -dest GlobalFast global_fast.llbc
     cp "$src"/GlobalFast/{TypesExternal,FunsExternal}.lean GlobalFast/
@@ -1019,7 +1019,7 @@ fresh_extract() (
         --dest-file "$PWD/apply_x86.llbc" \
         -- --locked -p bald-output-apply-x86-64 --lib --no-default-features
     mkdir ApplyX86
-    OCAMLRUNPARAM=o=25 "$aeneas" -backend lean -all-computable -sequential -no-progress-bar \
+    "$aeneas" -backend lean -all-computable -sequential -no-progress-bar \
         -abort-on-error -split-files -impl-namespace -namespace Direct -no-name-hints \
         -max-heartbeats 14000000 -max-recdepth 16384 \
         -dest ApplyX86 apply_x86.llbc

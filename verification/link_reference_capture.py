@@ -1,0 +1,262 @@
+"""Replay recorded links with the Lean linker, after their build directories are gone.
+
+`bald-validate-capture` records links by GNU ld, LLD and Bald. Each has to replay from
+the capture alone. A changed byte in any file of a capture is an error. So is
+a lookup that was not recorded, even in a manifest with a valid digest.
+"""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from link_reference_tools import require, run
+from system_link import Bench, compile_all
+
+ROOT = Path(__file__).resolve().parent.parent
+MAIN = """
+#include <errno.h>
+#include <stdlib.h>
+#include <string.h>
+int near(int), far(int);
+int main(int argc, char **argv) {
+    char *text = strdup(argv[0]);
+    size_t n = strlen(text);
+    free(text);
+    errno = 0;
+    return n == 0 || near(argc)+far(argc) != 5 || errno;
+}
+"""
+NEAR = "int far(int); int near(int n) { return n+1; } int (*saved)(int) = far;"
+# The second version has another constant and a longer body.
+FAR = "int far(int n) { return n+2; }"
+EDITED = "int far(int n) { volatile int k = n; for (int i = 0; i < 9; i++) k += i; return k-34; }"
+STATUS = {0: "verified", 1: "contradiction", 2: "unsupported", 3: "missing_or_invalid_evidence"}
+
+
+def schema():
+    """The function that the scripts for large programs read verdicts with."""
+    path = ROOT/"scripts/validator-corpus.py"
+    sys.path.append(str(path.parent))
+    spec = importlib.util.spec_from_file_location("validator_corpus", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.verdict
+
+
+class Replay:
+    def __init__(self, tool, snapshot):
+        self.tool, self.snapshot, self.verdict = tool, snapshot, schema()
+
+    def record(self, dest, linker, args, cwd, operation="run"):
+        env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME")}
+        p = subprocess.run([self.snapshot, operation, dest, linker, *args], cwd=cwd, env=env, text=True,
+                           capture_output=True, timeout=120)
+        require(p.returncode == 0, (linker, args, p.stderr))
+        return p.stdout.split()[-1]
+
+    def check(self, *captures, code=0, reason=""):
+        """Replay captures, latest first and then oldest to newest."""
+        (last, pin), *prior = captures
+        command = [self.tool, "--json", "--replay-capture", last, pin]
+        for path, digest in prior:
+            command += ["--after", path, digest]
+        p = subprocess.run(command, cwd="/", env={}, text=True, capture_output=True, timeout=60)
+        require(p.returncode == code, (command, p.returncode, p.stdout, p.stderr))
+        record = self.verdict(p, [digest for _, digest in prior]+[pin])
+        require(record["status"] == STATUS[code] and reason in (record["first_failure"] or ""), record)
+        return record
+
+
+def edit(source, dest, change):
+    """Copy a capture, change its manifest and give it the matching digest."""
+    shutil.copytree(source, dest)
+    path = dest/"manifest.json"
+    manifest = json.loads(path.read_bytes())
+    change(manifest)
+    data = json.dumps(manifest).encode()
+    path.write_bytes(data)
+    return dest, hashlib.sha256(data).hexdigest()
+
+
+def project(where):
+    """A program that finds one part in a script and one in the second search directory."""
+    for name in ("first", "second"):
+        (where/name).mkdir(parents=True)
+    [main, near, far, edited] = compile_all("gcc", [MAIN, NEAR, FAR, EDITED], ["-O1", "-fPIE", "-ffunction-sections"], where)
+    (where/"near.o").symlink_to(near)
+    shutil.copy(near, where/"first/part.o")
+    # A name in a library script is looked for beside the script first.
+    shutil.copy(main, where/"part.o")
+    (where/"first/libnear.so").write_text("/* A script */ INPUT(part.o)")
+    run("ar", "rcs", str(where/"second/libfar.a"), far)
+    run("ar", "rcs", str(where/"edited.a"), edited)
+    (where/"libraries").write_text("-L first -L./second -lnear '-lfar'")
+    return ["gcc", main, "-Wl,@libraries"]
+
+
+def damages(replay, good, pin, where):
+    """Every file of a capture matters, whether the link needed it or not."""
+    def flip(name):
+        bad = where/f"flip-{name}"
+        shutil.copytree(good, bad)
+        data = bytearray((bad/name).read_bytes())
+        require(data, (name, "empty file"))
+        data[len(data)//2] ^= 1
+        (bad/name).write_bytes(data)
+        replay.check((bad, pin), code=3, reason="SHA-256 mismatch")
+        (bad/name).unlink()
+        replay.check((bad, pin), code=3, reason=name)
+        shutil.rmtree(bad)
+
+    names = [p.name for p in good.iterdir()]
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(flip, names))
+    replay.check((good, "0"*64), code=3, reason="SHA-256 mismatch")
+    return len(names)
+
+
+def manifests(replay, good, output, where):
+    """Manifests with their own digest that do not belong to the link."""
+    def file(manifest, ending):
+        found = [row for row in manifest["files"] if row["path"].endswith(ending)]
+        require(len(found) == 1, (ending, found))
+        return found[0]
+
+    def case(name, change, code, reason):
+        replay.check(edit(good, where/name, change), code=code, reason=reason)
+
+    case("unchanged", lambda m: None, 0, "")
+    for ending in ("/first/libnear.so", "/first/part.o", "/first/libfar.so", "/second/libfar.a", "/libraries"):
+        case("dropped"+ending.replace("/", "-"), lambda m: m["files"].remove(file(m, ending)), 3, "unrecorded lookup")
+    # A library that appears, and one that was never there.
+    case("vanished", lambda m: file(m, "/first/libnear.so").update(sha256=None), 3, "unrecorded lookup")
+    case("appeared", lambda m: file(m, "/first/libfar.so").update(sha256=file(m, "/first/part.o")["sha256"]), 2, "")
+    case("command", lambda m: m["record"]["argv"].append("another.o"), 3, "unrecorded lookup")
+    case("directory", lambda m: m["record"].update(cwd="/elsewhere"), 3, "unrecorded lookup")
+
+    def twice(m):
+        row = file(m, "/second/libfar.a")
+        m["files"].append({"path": row["path"].replace("/second/", "/./second//"), "sha256": None})
+    case("inconsistent", twice, 3, "inconsistent observations")
+    case("undefined", lambda m: file(m, "/second/libfar.a").pop("sha256"), 3, "missing field sha256")
+    case("surplus", lambda m: m.update(note="x"), 3, "unknown field note")
+    case("version", lambda m: m.update(version=2), 3, "version")
+    case("setting", lambda m: m["record"]["environment"].update(LD_RUN_PATH="/x"), 3, "LD_RUN_PATH")
+    case("option", lambda m: m["record"]["argv"].append("--no-such-option"), 2, "--no-such-option")
+    case("linker", lambda m: m.update(driver="/usr/bin/mold"), 2, "unknown linker")
+
+    def interpreter(m):
+        """The digest of a wrong output is right. The output still is not."""
+        data = output.replace(b"/ld-linux-x86-64.so.2\0", b"/ld-linux-x86-64.so.3\0")
+        require(data != output, "missing interpreter")
+        name = hashlib.sha256(data).hexdigest()
+        (where/"wrong"/name).write_bytes(data)
+        m["output_sha256"] = name
+    case("wrong", interpreter, 1, "different interpreter")
+
+
+def usage(replay, good, pin):
+    for args in ([], ["--replay-capture"], ["--replay-capture", good, "x"], ["--replay-capture", good, pin, "--after", good],
+                 ["--replay-capture", good, pin, good, pin]):
+        p = subprocess.run([replay.tool, *args], text=True, capture_output=True, timeout=20)
+        require(p.returncode == 3 and "usage" in p.stderr and not p.stdout, (args, p))
+    text = run(replay.tool, "--replay-capture", good, pin)
+    require(text.startswith("verified ") and " 0 sections" not in text, text)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("tool", type=Path, help="LinkReferenceCaptureMain")
+    parser.add_argument("--bald", type=Path, required=True)
+    parser.add_argument("--snapshot", type=Path, required=True, help="the link_snapshot example of bald-validate-capture")
+    options = parser.parse_args()
+    bench = Bench("unused", str(options.bald.resolve()))
+    replay = Replay(options.tool.resolve(), options.snapshot.resolve())
+
+    with tempfile.TemporaryDirectory(prefix="link-capture-") as root, ThreadPoolExecutor(4) as pool:
+        root = Path(root)
+        tools, build, saved = root/"tools", root/"build", root/"saved"
+        for folder in (tools, saved):
+            folder.mkdir()
+        # The recorder hashes its linker each time, and a debug build of Bald takes 2 GB.
+        run("strip", "-o", str(tools/"bald"), bench.linkers["bald"])
+        # The name selects the behavior, for Bald as for the others.
+        linkers = {"gnu": ("gnu/ld.bfd", bench.linkers["gnu"]), "lld": ("lld/ld.lld", bench.linkers["lld"]),
+                   "bald-gnu": ("bald-gnu/ld.bfd", tools/"bald"), "bald-lld": ("bald-lld/ld.lld", tools/"bald")}
+        for name, target in linkers.values():
+            (tools/name).parent.mkdir()
+            (tools/name).symlink_to(Path(target).resolve())
+        driver = project(build)
+
+        def argv(*extra):
+            return bench.argv(*driver, *extra)
+
+        def link(who, kind, flags):
+            name = f"{who}-{kind}"
+            args = argv(*flags, "-o", name)
+            if "lld" in who and args[0] == "-plugin":
+                # Clang passes LLD no plugin, and the recorder accepts none.
+                args = [arg for arg in args[2:] if not arg.startswith("-plugin-opt=")]
+            pin = replay.record(saved/name, tools/linkers[who][0], args, build)
+            if kind != "shared":
+                run(build/name)
+            return name, pin
+        kinds = {"pie": ["-pie"], "fixed": ["-no-pie", "-Wl,--gc-sections"], "shared": ["-shared", "-Wl,-soname=libcapture.so"]}
+        jobs = [pool.submit(link, who, kind, flags) for who in linkers for kind, flags in kinds.items()]
+        pins = dict(job.result() for job in jobs)
+
+        # One history of an incremental link.
+        bald = tools/linkers["bald-gnu"][0]
+        history = []
+        for n, library in enumerate((build/"second/libfar.a", build/"edited.a", build/"edited.a")):
+            if n == 1:
+                shutil.copy(library, build/"second/libfar.a")
+            args = argv("-pie", "-Wl,--incremental", "-o", "edited")
+            history.append((saved/f"edit{n}", replay.record(saved/f"edit{n}", bald, args, build, "run-edits")))
+            run(build/"edited")
+        run("gcc", "-c", "-x", "assembler", "-o", str(build/"start.o"), "-", source=".globl _start\n_start: ret\n")
+        static = replay.record(saved/"static", tools/linkers["gnu"][0], ["-static", "start.o", "-o", "static"], build)
+
+        output = (build/"gnu-pie").read_bytes()
+        shutil.rmtree(build)
+        shutil.rmtree(tools)
+        moved = root/"moved"
+        saved.rename(moved)
+        history = [(moved/path.name, pin) for path, pin in history]
+
+        records = list(pool.map(lambda item: replay.check((moved/item[0], item[1])), pins.items()))
+        for record in records:
+            counts = record["counts"]
+            require(counts["sections"] > 3 and counts["relocation_fields"] and counts["unwind_records"], record)
+            require(all(row["path"].startswith("/") for row in json.loads((moved/"gnu-pie/manifest.json").read_text())["files"]), record)
+        good, pin = moved/"gnu-pie", pins["gnu-pie"]
+        files = damages(replay, good, pin, root)
+        manifests(replay, good, output, root)
+        usage(replay, good, pin)
+        replay.check((moved/"static", static), code=2, reason="static")
+
+        full = replay.check(history[2], *history[:2])
+        require(full["verified_links"] == 3 and [s["stage"] for s in full["stages"]] == [1, 2, 3], full)
+        other = moved/"lld-pie", "0"*64
+        require(replay.check(history[2], history[0], other, code=3)["failed_capture"] == 2, "wrong capture blamed")
+
+        def stale(manifest):
+            """The output of the link before the edit."""
+            old = json.loads((history[0][0]/"manifest.json").read_text())["output_sha256"]
+            shutil.copy(history[0][0]/old, root/"stale"/old)
+            manifest["output_sha256"] = old
+        bad = edit(history[1][0], root/"stale", stale)
+        require(replay.check(history[2], history[0], bad, code=1)["failed_capture"] == 2, "wrong capture blamed")
+    print(f"replayed {len(pins)} links by three linkers and a history of 3, and rejected each of {files} damaged files")
+
+
+if __name__ == "__main__":
+    main()

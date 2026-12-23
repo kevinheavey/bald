@@ -10,7 +10,7 @@ import tempfile
 from link_dynamic import damaged, frame_index, sections
 from link_dynamic_objects import link
 from link_libc import ARGS
-from link_reference_tools import rela_entries, require, run, symbol_name, symbol_table_header
+from link_reference_tools import compare_linked, rela_entries, require, run, symbol_name, symbol_table_header
 
 
 INLINE = """
@@ -182,7 +182,7 @@ def main():
             for option in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
                 run("g++", "-pie", option, "-o", "other", *files)
                 execute(Path("other"))
-                run(ref, "--compare-unwind", "other", *options)
+                compare_linked(ref, "other")
             if i < 2:
                 malformed(ref, files)
     print("C++ inline functions, grouped frame elimination, destructor cleanup and termination passed")

@@ -75,3 +75,16 @@ fn malformed_record_framing_reports_one_error_and_terminates() {
         assert!(iter.next().is_none());
     }
 }
+
+#[test]
+fn friend_classes_and_virtual_function_offsets_have_their_own_sizes() {
+    let mut friend = vec![0x0a, 0x14, 0, 0]; // LF_FRIENDCLS: reserved halfword, type.
+    friend.extend(0x1000u32.to_le_bytes());
+    let mut table = vec![0x0c, 0x14, 0, 0]; // LF_VFUNCOFF: reserved halfword, type, offset.
+    table.extend(0x1001u32.to_le_bytes());
+    table.extend(8u32.to_le_bytes());
+    let bytes = record(&[friend, table, member(b"last")].concat());
+    let mut references = Vec::new();
+    let parsed = parse_record(&bytes, &mut references).unwrap();
+    assert_eq!(parsed.references(&references).iter().map(|r| r.at).collect::<Vec<_>>(), [8, 16, 28]);
+}

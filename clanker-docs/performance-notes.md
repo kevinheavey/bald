@@ -8667,8 +8667,8 @@ Still serial, a few ms each: `replay_script_section` (3.6 ms, two walks that
 write every placement) and parts of the string merge.
 
 Left alone: `--verbose` runs on one worker to report file opens in order
-(500 ms); `--trace-symbol` (+80 ms) and `--why-live` replay the link's
-decisions serially for a person to read.
+(500 ms); `--why-live` replays the link's decisions serially for a person to
+read, as `--trace-symbol` did until it was reduced (see below).
 
 ### Symbol order files (`--symbol-ordering-file`)
 
@@ -8842,6 +8842,36 @@ Godot and 3% less on Firefox.
 The hash table still compares both hashes and the length, and its slots keep 24
 bytes. They hold distinct strings only, a few percent of Clang's.
 
+## After the smaller merge tables: what did not help (7950X3D, 2026-12-23)
+
+Same host and README debug links, fresh ext4 outputs, no cache. Each row was
+a prototype at `27b54937d0` or `8b497b55e5`; none was kept.
+
+| Change | Result |
+|---|---|
+| 6, 8, 12 or 16 output preparation helpers instead of 4 (6 rounds) | Up to 58% more pages ready when layout ends, write at most 5% shorter, but layout longer by as much: totals level to +2% |
+| Write on all 32 CPUs, on 16 physical cores, or on the smaller-cache CCD instead of the 96 MB one (9 rounds) | PyTorch +15%, +15%, +8%; Godot +4 to +6%; no link faster |
+| `MADV_POPULATE_WRITE` over each copy piece and run of merged strings of a fresh output (7 rounds) | PyTorch +5 to +6%, ClickHouse +6%, Clang +2 to +5%, Blender +1 to +5%, Godot level |
+| Prefetch the string lookups of debug relocations, 16 ahead in the radix and 8 ahead in the starts (15 rounds) | Level: Godot -1.1%, Firefox +1.6%, others within noise |
+| Keep each worker's merge-scan staging buffers for the next section (9 rounds) | Level, as are page faults and Clang's `extract` phase: the allocator already reuses them |
+
+Shrinking a symbol or relocation table as the merge records were shrunk has
+no comparable target: on the release links page faults are spread out, and
+the largest table (`GsymMeta`, 14-15 MB on Clang and Godot) takes about 6%.
+
+What the profiles say about the write of a debug link:
+
+- 41-56% of its CPU is in the kernel, mostly on output pages. All workers
+  are busy, yet 16 workers finish it only 6-10% sooner than 8, on tmpfs
+  too (7-11%), so the ext4 lock is not the whole limit.
+- Every lookup from `.debug_info` into `.debug_str` in the objects sampled
+  hits the start of a string. On Clang, Godot, PyTorch and Blender 97-98%
+  are more than 64 strings from the previous one (Firefox 63%). In ClickHouse's
+  `.debug_str_offsets` each hits the next string.
+- To test placement, change the mask inside `enter_output_placement`. Under
+  `taskset`, the write still narrows itself to one CCD, so eight threads
+  on `0-3,8-11` end up on four CPUs and look 80% slower.
+
 ## Options that still ran on one thread (i9-14900K, 2026-12-23)
 
 A sweep of about 90 options over the README links, in both modes, looking for
@@ -8873,8 +8903,8 @@ all outputs and reports are byte-identical except where noted.
 - **Debug files in GNU mode** were as large as the program (220 MB for Clang,
   now 27 MB): GNU ld's layout has `.note.ABI-tag` after the code, and the file
   kept it at that offset behind a hole that was written out. Such notes now
-  move towards the start, as objcopy does. Mold wins Godot because it writes
-  the debug file in the background after the link has returned.
+  move towards the start, as objcopy does. Mold still won
+  Godot; see "Debug files written with the program" below.
 - **Map files** gathered their rows, symbols and extras serially.
 - **Sorting by section name** looked up two cold section headers for each
   comparison. The names are now looked up once, in parallel. The sort of GNU
@@ -8883,8 +8913,26 @@ all outputs and reports are byte-identical except where noted.
   tables are now built in 64 shards by name and printed in parts. In GNU mode
   the shared libraries' names are still added on one thread.
 
-**Left.** `-y` in ld.lld mode replays symbol resolution serially to print in
-LLD's order (218 ms for Clang). A plain Godot debug link gains nothing here.
+### Tracing symbols in LLD's order (`-y`)
+
+ld.lld mode prints a trace in the order LLD meets the symbols, which follows
+its walk through the inputs and into each archive member at the reference that
+pulls it in. Bald replayed that walk over every symbol with string-keyed sets
+on one thread: 320 ms for Godot debug, the one option that lost to Mold.
+
+The order turns only on the names that a linked archive member defines and
+something strongly refers to. These and the traced names are now found and
+numbered in parallel (`plan.rs` in `bald-elf-symbol-trace`), and the replay
+visits their events alone, with arrays. Medians in ms:
+
+| link | before | now | Mold 3.0 | without `-y` |
+|---|---:|---:|---:|---:|
+| Godot debug | 749 | 462 | 667 | 431 |
+| Clang release | 183 | 106 | 192 | 91 |
+
+Every line is the same as before: up to 200,000 names traced over nine of the
+README links, and 12,000 random links of archives, commons, weak references
+and shared libraries.
 
 ## Partial links (i9-14900K, 2026-12-23)
 
@@ -8916,9 +8964,62 @@ is byte-identical, also under 25 option sets in both modes on three of them.
 - The output's mapping is left to process exit, as for other outputs (58 ms
   for Godot debug).
 
-**Left.** Binning (110 ms for Godot debug's sections, one at a time) and the
-planning loop of the content copy (24 ms) are still serial. More than eight
-writers were not tried again.
+Later the same day, Godot debug went from 1,191 to 1,099 ms, and in GNU mode
+from 1,367 to 1,234 (Blender 313 to 288):
+
+- Binning reads each section's header, name and rules in parallel first and
+  assigns output sections in input order after (about 100 to 60 ms).
+- The output is faulted in large folios, which the `-r` writer had never asked
+  for. Eight writers are still the most that pay: with all threads Godot debug
+  takes 1,199 ms.
+  Not with compressed debug sections, whose tables leave holes in the mapping
+  that a folio dirties: that took Godot debug from 1.5 to 2.3 s.
+
+**Left.** Assigning output sections, and the planning loop of the content copy
+(24 ms), are serial.
+
+## Debug files written with the program (i9-14900K, 2026-12-23)
+
+`--separate-debug-file` wrote the whole image to the program, copied a
+gigabyte of debug sections to the debug file and dropped them from the
+program's page cache again: 240 ms on top of Godot debug's 440. Mold hides
+this by finishing the file in the background after it has reported success; a
+build may read the file by then, so Bald does not.
+
+The image is still written through one mapping, but the part that is not
+loaded, the debug sections and the symbol table, is now backed by the debug
+file (`bald-output-split-map`). The split afterwards stores only headers,
+notes and the program's copy of the symbol table. `--gdb-index` with it builds
+the index from the same mapping and puts it in the debug file directly; it
+used to rebuild the image twice on one thread. Medians in ms, ext4:
+
+| Godot debug | before | now | Mold 3.0 |
+|---|---:|---:|---:|
+| `--separate-debug-file` | 678 | 482 | 657 |
+| the same, GNU mode | 707 | 515 | |
+| with `--gdb-index` | 1,547 | 569 | 686 |
+| with `--gdb-index`, zstd debug sections | 1,150 | 749 | |
+
+- **The move must be by 2 MiB.** With 64 KiB the links took 2.4 s: ext4 caches
+  the file in 2 MiB folios, which the kernel maps at once only where address
+  and file offset agree modulo 2 MiB. Elsewhere each 4 KiB page faults and
+  dirties the whole folio under its lock. So `block_shift` leaves up to 2 MiB
+  of zeros after the headers of a debug file with 64 MiB of contents or more.
+- **One layout for every route.** One thread, a file system or an option that
+  splits the image afterwards gives the same bytes: the layout of the debug
+  file depends on the image alone, and the split stores whatever is not where
+  it belongs already.
+- With `--gdb-index` the build ID no longer covers the index, which only the
+  debug file holds and which follows from sections that the ID covers.
+- With `--gdb-index` the inputs' `.debug_gnu_pubnames` and `pubtypes` stay out of
+  the debug file even when no index can be made of them, as they already stayed
+  out of an unsplit output: libmergedlo's is 542 MB instead of 1,747.
+- `--incremental` leaves room between debug sections; those are still packed
+  into the debug file afterwards.
+
+**Benchmark.** `scripts/bench-elf-options.py` now times options, `-r` and GNU
+mode, which is how these had gone unnoticed. Its first run found the
+`--gdb-index` combination above.
 
 ## Many ELF links at once (Ryzen 9 7950X3D, 2026-12-22)
 

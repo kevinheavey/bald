@@ -13,7 +13,7 @@ from link_dynamic_needed import needed
 from link_dynamic_objects import link
 from link_dynamic_tls_indirect import build
 from link_libc import ARGS, INTERP, exercise
-from link_reference_tools import execute, rela_entries, require, run, symbol_name
+from link_reference_tools import compare_linked, execute, rela_entries, require, run, symbol_name
 
 
 # The array is large enough to distinguish a COPY from an ordinary GOT word.
@@ -49,7 +49,7 @@ def native(ref, bald, opts, files, status=42):
     for flag in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
         run("gcc", flag, "-pie", "-Wl,-rpath,$ORIGIN", "-Wl,-rpath-link,.", "-o", "other", *files)
         execute(Path("other"), status)
-        run(ref, "--compare-unwind", "other", *opts)
+        compare_linked(ref, "other")
 
 
 def regular(ref, bald, cc):
@@ -94,8 +94,7 @@ def regular(ref, bald, cc):
                 for tool in ["ld.bfd"] + ([bald] if bald else []):
                     run(tool, "-o", "other.so", "--eh-frame-hdr", "-shared", "-soname", "client.so",
                         "-rpath", "$ORIGIN", *now, *inputs, INTERP)
-                    run(ref, "--compare-tls", "other.so", *options, "--against", *libs)
-                    run(ref, "--compare-unwind", "other.so", *options)
+                    compare_linked(ref, "other.so")
                     run(sys.executable, "-c", LOAD, Path("other.so").resolve())
 
 
@@ -135,7 +134,7 @@ def functions(ref, bald, cc):
     require(needed(lib) == files[1:], needed(lib))
     for tool in ["ld.bfd"] + ([bald] if bald else []):
         run(tool, "-o", "other.so", "--eh-frame-hdr", *opts)
-        run(ref, "--compare-unwind", "other.so", *opts)
+        compare_linked(ref, "other.so")
     result = run(sys.executable, "-c", "import ctypes,sys; print(ctypes.CDLL(sys.argv[1]).answer())", lib)
     require(int(result) == 42, result)
 
@@ -153,7 +152,7 @@ def chain(ref, bald, cc):
     require(needed(out) == ["libc.so.6", "outer.so", "state.so"], needed(out))
     exercise(out, b"")
     native(ref, bald, opts, files)
-    run(ref, "--compare-unwind", "other", *opts, "--against", "outer.so", "state.so")
+    compare_linked(ref, "other")
     run(ref, "-o", "missing", *ARGS, *files, failure="uncaught exception")
     library(ref, cc, "wrong", "int more(void){return 9;}")
     run(ref, "--check", out, "-rpath", "$ORIGIN", *ARGS, *files, "--runtime", "wrong.so",
@@ -173,7 +172,7 @@ def owner(ref, bald, cc):
     require(needed(out) == ["libc.so.6", "owner.so"], needed(out))
     exercise(out, b"")
     native(ref, bald, opts, files)
-    run(ref, "--compare-unwind", "other", *opts, "--against", "owner.so")
+    compare_linked(ref, "other")
     # A later command-line copy of the DT_NEEDED edge is available
     # for runtime lookup, without becoming a second direct dependency.
     again, _ = reference(ref, "retained", *ARGS, "--as-needed", *files, "inner.so")

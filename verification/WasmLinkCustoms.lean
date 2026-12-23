@@ -45,13 +45,18 @@ def Link.joins (l : Link) (strip : Strip) : Array Join := Id.run do
       found := found.insert c.name (parts.push ⟨f, i, size⟩, size+c.data.size)
   return names.map fun n => ⟨n, (found.getD n (#[], 0)).1⟩
 
+/-- Where each part of the joined sections starts, by its file and its position there. -/
+def partStarts (joins : Array Join) : Std.HashMap (Nat × Nat) Nat :=
+  joins.foldl (fun m j => j.parts.foldl (fun m x => m.insert (x.file, x.custom) x.start) m) {}
+
 /-- Where the pieces of the finished file are. -/
 structure Positions where
   /-- The functions that the output imports, which come first in the index space. -/
   imported : Nat
   /-- The start of each body in the contents of the code section. -/
   bodies : Array Nat
-  joins : Array Join
+  /-- `partStarts` of the joined sections. -/
+  parts : Std.HashMap (Nat × Nat) Nat
 
 /-- What a field of a custom section stands for. A thing without a number is
 not in the output. -/
@@ -64,8 +69,8 @@ def Positions.request (p : Positions) (l : Link) (im : Image) (f : Nat) (section
   let gone := {q with found := .dropped}
   if s.kind = .section_ then
     let .custom c := s.definition | throw "a section symbol without a section"
-    return match p.joins.findSome? fun j => j.parts.find? fun x => x.file = f ∧ x.custom = c with
-      | some x => {q with meaning.position := x.start}
+    return match p.parts[(f, c)]? with
+      | some start => {q with meaning.position := start}
       | none => gone
   match l.referent f i with
   | .ok (.number a) => return {q with meaning.address := a}
@@ -140,25 +145,6 @@ theorem checkPart_sound {p l im name data x} (h : checkPart p l im name data x =
 
 /-! ## Sections of the linker's own -/
 
-/-- The features that inputs use, and complaints about combinations that do not go together. -/
-def Link.features (l : Link) (s : Settings) : List String × List String :=
-  let files := l.listed.filterMap (l.files[·]?)
-  let used := files.flatMap fun o => o.features.filterMap fun (c, n) => if c = '+' ∨ c = '=' then some (n, o.path) else none
-  let allowed := s.features.getD (used.map (·.1))
-  let errors := if !s.checkFeatures then [] else
-    (used.filterMap fun (n, path) =>
-      if allowed.contains n then none else some s!"Target feature '{n}' used by {path} is not allowed.") ++
-    (files.flatMap fun o => o.features.filterMap fun (c, n) =>
-      if c ≠ '-' then none else (used.find? (·.1 = n)).map fun (_, path) =>
-        s!"Target feature '{n}' used in {path} is disallowed by {o.path}. Use --no-check-features to suppress.") ++
-    (if s.sharedMemory then ["atomics", "bulk-memory"].filterMap fun n => if allowed.contains n then none else
-        some s!"'{n}' feature must be used in order to use shared memory" else []) ++
-    (files.flatMap fun o => o.features.filterMap fun (c, n) =>
-      if c ≠ '=' then none else (files.find? fun p => p.features.all (· ≠ ('+', n)) ∧ p.features.all (· ≠ ('=', n))).map fun p =>
-        s!"Missing target feature '{n}' in {p.path}, required by {o.path}. Use --no-check-features to suppress.")
-  let sorted := (allowed ++ s.extraFeatures).mergeSort fun a b => a ≤ b
-  (sorted.foldr (fun n out => if out.head? = some n then out else n :: out) [], errors)
-
 /-- The tools and languages of all inputs. -/
 def Link.producers (l : Link) : Result (List (String × List (String × String))) := do
   let mut out : List (String × List (String × String)) := []
@@ -188,6 +174,7 @@ def Writer.names (w : Writer) (groups : Array String) : Names := Id.run do
       if let some t := t? then known := known.insertIfNew t s.name
   let name (t : Thing) := match t with
     | .made n => n
+    | .outside _ n _ => known.getD t n
     | .command t => (known.getD t "") ++ ".command_export"
     | t => known.getD t ""
   let of (space : Space) := (w.imports.filter fun
@@ -196,10 +183,12 @@ def Writer.names (w : Writer) (groups : Array String) : Names := Id.run do
   let map (items : Array String) : NameMap := (items.zipIdx.map fun (n, i) => (i, n)).filter (·.2 != "")
   let own := if w.settings.importTable then #[tableName] else #[]
   return {
-    module := some (named (w.settings.output.splitOn "/").getLast!)
+    module := some (w.settings.soname.getD (named (w.settings.output.splitOn "/").getLast!))
     functions := map (of .func ++ w.functions.map fun
       | .thing t => name t
-      | .trap _ => "undefined_stub")
+      | .trap _ => "undefined_stub"
+      | .start => "__wasm_apply_global_relocs"
+      | .relocator => relocator)
     globals := map (of .global ++ w.globals.map name)
     tables := map (own ++ of .table ++ (if w.hasTable ∧ !w.settings.importTable then #[tableName] else #[]) ++ w.tables.map name)
     tags := map (of .tag ++ w.tags.map name)
@@ -218,13 +207,33 @@ def _root_.WasmLink.Settings.buildIdSection (s : Settings) (file : Result ByteAr
   | some (.bytes b) => return #[⟨"build_id", Codec.blob.put ⟨b.toArray⟩⟩]
   | some .hash => return #[⟨"build_id", Codec.blob.put ⟨(fingerprint (← file)).toArray⟩⟩]
 
+/-- What the module says to a loader. A weak import may be missing. -/
+def Writer.dylink (w : Writer) : Dylink :=
+  let l := w.link
+  let weak := (w.imports.toList.filterMap fun
+    | .outside module name shape =>
+      if (module = "env" ∨ (Thing.outside module name shape).isLoaderAddress) ∧ l.optional name then some name else none
+    | _ => none).eraseDups
+  let movable := l.options.movable
+  { memorySize := if movable then (w.groups.back?.map (·.stop)).getD 0 else 0
+    memoryAlign := if !movable then 0 else w.groups.foldl (fun a g => g.parts.foldl (fun a (f, s, _) =>
+      max a (((l.segment? f s).map (·.1.align)).getD 0)) a) 0
+    tableSize := if movable then w.slots.size else 0
+    tableAlign := 0
+    needed := l.needed
+    exports := []
+    imports := weak.map fun n => ("env", n, 0x11)
+    runpaths := w.settings.runpaths }
+
 /-- All custom sections, in wasm-ld's order. -/
 def Writer.customs (w : Writer) (m : Module) (groups : Array String) (joins : Array Join) : Result (Array Custom) := do
   let l := w.link
   let s := w.settings
   let bodies := bodyStarts (m.functions.map (·.body))
-  let positions : Positions := ⟨(importsOf m isFunc).size, bodies, joins⟩
-  let mut out ← joins.mapM (putJoin positions l w.image)
+  let positions : Positions := ⟨(importsOf m isFunc).size, bodies, partStarts joins⟩
+  let mut out := #[]
+  if l.loads then out := out.push (← Tables.dylink.custom "dylink.0" w.dylink)
+  out := out ++ (← joins.mapM (putJoin positions l w.image))
   let wanted (name : String) (stripped : Bool) := !stripped || s.keepSections.contains name
   if wanted "name" (s.strip != .nothing) then out := out.push (← Tables.names.custom "name" (w.names groups))
   let tools ← l.producers

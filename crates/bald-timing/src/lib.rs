@@ -334,19 +334,23 @@ impl std::fmt::Display for TraceName<'_> {
 // a temporary string for the phase or for each escaped control.
 fn json_escape(name: impl IntoIterator<Item = char>, out: &mut impl std::fmt::Write) -> std::fmt::Result {
     for c in name {
-        match c {
-            '"' => out.write_str("\\\"")?,
-            '\\' => out.write_str("\\\\")?,
-            '\n' => out.write_str("\\n")?,
-            '\t' => out.write_str("\\t")?,
-            c if c < ' ' => {
-                // All remaining controls are U+0000..U+001F.
-                const HEX: &[u8; 16] = b"0123456789abcdef";
-                out.write_str("\\u00")?;
-                out.write_char(char::from(HEX[c as usize >> 4]))?;
-                out.write_char(char::from(HEX[c as usize & 15]))?;
-            }
-            c => out.write_char(c)?,
+        let code = u32::from(c);
+        if c == '"' {
+            out.write_str("\\\"")?;
+        } else if c == '\\' {
+            out.write_str("\\\\")?;
+        } else if c == '\n' {
+            out.write_str("\\n")?;
+        } else if c == '\t' {
+            out.write_str("\\t")?;
+        } else if code < 0x20 {
+            // All remaining controls are U+0000..U+001F.
+            const HEX: [u8; 16] = *b"0123456789abcdef";
+            out.write_str("\\u00")?;
+            out.write_char(char::from(HEX[code as usize >> 4]))?;
+            out.write_char(char::from(HEX[code as usize & 15]))?;
+        } else {
+            out.write_char(c)?;
         }
     }
     Ok(())
@@ -355,9 +359,6 @@ fn json_escape(name: impl IntoIterator<Item = char>, out: &mut impl std::fmt::Wr
 fn wall_duration_ns(duration: Duration) -> u64 {
     duration.as_nanos().min(u64::MAX as u128) as u64
 }
-
-#[cfg(kani)]
-mod proofs;
 
 #[cfg(target_os = "linux")]
 #[test]

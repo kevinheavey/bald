@@ -92,7 +92,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 154 Kani harnesses:
+The suite replaced 159 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -304,6 +304,18 @@ The suite replaced 154 Kani harnesses:
   reads back, and the reader rejects a field with any one byte changed.
   [CommandStamp](../verification/aeneas/CommandStamp.lean): a cache is certified only for
   the command whose hash is both hashes of the link.
+- [ExactRead](../verification/aeneas/ExactRead.lean): a cache candidate is used only if
+  exactly the expected bytes were read, for any number of short reads and interruptions
+  (Kani checked three). It takes from rustix that a read appends the bytes it counts.
+- [PathSpelling](../verification/aeneas/PathSpelling.lean): a file name of any bytes
+  encodes to text which decodes to the same bytes (Kani checked the decoder on one byte).
+- [IndexList](../verification/aeneas/IndexList.lean): of any requests to stop after
+  ThinLTO indexing, the last with an operand sets the list, and an empty one clears it.
+- [StandaloneShape](../verification/aeneas/StandaloneShape.lean): the exact shape of an
+  object with one collectable function, for any sections and names (Kani checked three
+  sections).
+- [JsonName](../verification/aeneas/JsonName.lean): a name of any length in the timing
+  trace reads back from its JSON string (Kani checked four characters).
 - [ScatterSlots](../verification/aeneas/ScatterSlots.lean): the stable parallel
   scatter gives every item its own slot. The slots cover the output, buckets are in
   order, and equal buckets keep the input order, for any number of chunks, items and
@@ -383,8 +395,11 @@ reads [crates-aeneas-wasm.toml](../scripts/crates-aeneas-wasm.toml) and
 [crates-aeneas-wasm-mutations.tsv](../scripts/crates-aeneas-wasm-mutations.tsv).
 The other formats are `pe` and `macho`. Three more catalogs use the same option
 for parts of Bald: `args` for command lines, `elf` for fresh ELF links and `relink`
-for incremental ones. Each is a CI job, so add new crates to one of
-these rather than to `crates-aeneas.toml`, whose job is the slowest.
+for incremental ones. Add new crates to one of these rather than to
+`crates-aeneas.toml`. CI splits the larger catalogs into several jobs and checks the
+smallest ones in one.
+`--shard I/N` checks one of N parts of a catalog. To split another
+job, add its shards to the matrix in [aeneas.yml](../.github/workflows/aeneas.yml).
 
 - A proof can import any module of `verification/`. The script compiles those once
   for both overflow modes. A module name must not exist in both directories.
@@ -1000,7 +1015,7 @@ lookup. Stored strings must fit the native size.
 
 The [argument tests](../crates/bald-wasm-args/tests/wasm_arguments/runtime.rs)
 use the real parser and standard collections. Each of the
-[20 edits](../scripts/wasm-runtime-aeneas-mutations.tsv) must exhibit
+[21 edits](../scripts/wasm-runtime-aeneas-mutations.tsv) must exhibit
 the predicted behavior change and then break its named proof in both
 overflow modes.
 

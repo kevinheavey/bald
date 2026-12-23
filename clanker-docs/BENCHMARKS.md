@@ -188,6 +188,11 @@ under [scripts/](../scripts/README.md).
   understate the uncertainty (19 of 84 first-session estimates lay outside the
   second session's interval, up to 29% for one case). `scripts/bench-qualify.sh`
   runs a host's share (`SESSIONS=2` for publication).
+- The suites time one ordinary link of each program. `scripts/bench-elf-options.py`
+  times what they leave out: single options, `-r` and GNU mode, each beside the
+  same arm's plain link. `bench-qualify.sh` ends with it (`OPTIONS=0` skips it;
+  `OPTIONS_BASE=OLD` compares with an earlier build). A new option with work of
+  its own belongs in its list.
 - The i9 excludes TensorFlow debug: its reused-output links are swap-bound
   there, which measures the host.
 - Keep non-LTO, ThinLTO, full-LTO and unknown-LTO populations separate.

@@ -70,11 +70,11 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [20 to 25](#webassembly-streams-20-to-25) | Parts of the WebAssembly linker | Finished |
 | [26 to 31](#mach-o-streams-26-to-31) | Parts of the Mach-O linker | Finished |
 | [32 to 34](#streams-32-to-34-basic-linkers) | A basic linker for each format | Finished |
-| [35 to 47](#streams-35-to-47-features) | Features of each format | After the format's basic linker. 36 is finished |
+| [35 to 47](#streams-35-to-47-features) | Features of each format | After the format's basic linker. 36, 38, 40, 41, 43, 44 and 47 are finished |
 | **Bald's own code** | | |
 | [48 to 56](#streams-48-to-56-prove-balds-rust) | Prove Bald's PE, Wasm and Mach-O code against the reference | Now. 48, 50, 52 to 54 and 56 are finished |
 | [57 to 65](#streams-57-to-65-hunt-for-bugs-in-bald) | Find Bald bugs with the finished checkers | Now, all at once. 57, 58, 60, 61, 64 and 65 are finished |
-| [66 to 74](#streams-66-to-74-replace-the-rust-validators) | Replace the Rust validators with Lean checkers | Now, all at once except 74 |
+| [66 to 74](#streams-66-to-74-replace-the-rust-validators) | Replace the Rust validators with Lean checkers | Now, all at once except 74. 66 and 71 are finished |
 | **Shared work** | | |
 | [96 to 106](#streams-96-to-106-move-kani-proofs-to-lean) | Replace the remaining Kani proofs | Now, all at once |
 | [107](#stream-107-merging-and-ci) | Merge the proof streams and keep CI passing | Now |
@@ -103,11 +103,12 @@ TLS provider, TLS consumer, glibc startup and language library.
 - Share symbol resolution, GC and section placement between static
   executables and the system link stages.
 - Base the `--compare` audits on a planned `SystemLink.Image` instead of a
-  profile, one aspect at a time. About 100 test scripts and the C++, Rust and TLS proofs
-  depend on the profiles. [`LinkReferenceCompare`](system-link.md#comparing-other-linkers)
-  has replaced `--compare-plt`, `--compare-got`, `--compare-data` and
-  `--compare-pointers`. It also compares unwind tables and thread-local accesses.
-  Move the scripts that use `--compare-tls` and `--compare-unwind` to it.
+  profile, one aspect at a time. The C++, Rust and TLS proofs depend on the profiles, and so do
+  the test scripts that run `--compare-scope`, `--compare-code`, `--compare-exit` and
+  `--compare-publication`. [`LinkReferenceCompare`](system-link.md#comparing-other-linkers)
+  has replaced the other modes. The audit of [clients of an incremental library](link-dynamic-history.md)
+  in `LinkHistoryClientsElf.lean` still uses the old comparison of thread-local
+  accesses, handlers and frames.
   [Streams 68 to 70](#streams-66-to-74-replace-the-rust-validators) edit this
   comparison too. Then remove each profile that no audit uses.
 - With the last startup audit, remove the synthesized glibc stub and the
@@ -312,7 +313,7 @@ output types (`*View.lean`) have only been compiled. Expect to correct them.
 Own `CoreLink*`. Move general code out of the ELF system linker into the
 core, with ELF as its first user.
 
-**Finished.** [The core](lean-link-core.md) has names, file access, archives, the
+**Finished.** [The core](lean-link-core.md) has names, file access, archives, SHA-256, the
 table of global names, two ways to load archive members, live code, layout, patching and
 response files. The ELF system linker uses all of it, and so does
 [a small PE link](link-pe.md#choosing-definitions-and-live-sections) that is
@@ -371,7 +372,7 @@ Links can be checked on Linux, where an emulator runs the simpler programs. The
 | 28 Runtime checker | `MachoLinkRuntime*` | **Finished.** [A proved check](macho-runtime.md) of compact unwind, `__eh_frame`, thread-locals, function starts and the code signature. It takes dyld's pointers from 27 | A proved check accepts LLD and Bald images and rejects damaged ones, including every page hash |
 | 29 Relocations | `MachoLinkReloc*` | [Formula and encoding](macho-link-relocations.md) of each type on arm64 and x86-64, with paired records and GOT relaxation | Finished |
 | 30 Tables | `MachoLinkTables*` | **Finished.** [Writers and readers](macho-tables.md) of chained fixups, the export trie, stubs, unwind info and an ad-hoc signature. The readers also accept what LLD and Bald write, so 27 can use them | As 24 |
-| 31 Programs | `macho_link_programs*` | **Finished.** [The corpus](macho-programs.md): programs linked from the commands of `clang`, `rustc` and `swiftc`. Streams 34 and 44 to 47 add to it | CI runs what an emulator can on Linux and everything on a Mac, and compares LLD, Bald and Apple's linker |
+| 31 Programs | `macho_link_programs*` | **Finished.** [The corpus](macho-programs.md): programs linked from the commands of `clang`, `rustc` and `swiftc` | CI runs what an emulator can on Linux and everything on a Mac, and compares LLD, Bald and Apple's linker |
 
 ### Streams 32 to 34: basic linkers
 
@@ -392,15 +393,17 @@ ELF. Two things helped, and the other formats could copy them:
   whole command then only unfolds them.
 
 **Stream 33 is finished.** [The WebAssembly linker](link-wasm.md#linking) links the corpus's C
-programs for wasm32, including `-r`. The C++ cases and the Rust ones without threads already pass too,
-so streams 40 and 41 start from there. Streams 42 and 43 take their programs out of `LATER` in
-`verification/wasm_link_programs.py`.
+programs for wasm32, including `-r`. Streams 40, 41 and 43 are
+finished too. The linker rejects nothing in the corpus any more.
 
 **Stream 34 is finished.** [The Mach-O linker](macho-linker.md) links the corpus's C programs for
 arm64, and theorems say what they do once dyld has loaded them. Dylibs, thread-locals and
-the C++ programs that Linux can run already pass too. Left are single
-re-exported symbols, aliases and resolvers in 44, and range extension thunks in 45. No stream has the debug map for `-g` or the merging of equal
-literals yet.
+the C++ programs that Linux can run already pass too, and so does Objective-C. **Stream 44** added
+symbols passed on from other libraries, aliases and resolvers. Swift is left for 46. No stream has the
+debug map for `-g` or the merging of equal literals yet.
+
+**Stream 47 is finished.** [The Mach-O linker](macho-linker.md) links every C and C++ program for x86-64 that
+it links for arm64. The rest of the corpus waits for stream 46 on both machines.
 
 ### Streams 35 to 47: features
 
@@ -409,16 +412,33 @@ its programs in the corpus link, run and pass in CI.
 
 | PE/COFF | WebAssembly | Mach-O |
 | --- | --- | --- |
-| 35 DLLs, exports and import libraries | 40 C++ and exceptions | 44 Dylibs and bundles |
-| 36 Exceptions and unwinding | 41 Rust | 45 C++ and unwinding |
+| 35 DLLs, exports and import libraries | 40 C++ and exceptions (finished) | 44 Dylibs and bundles (finished) |
+| 36 Exceptions and unwinding | 41 Rust (finished) | 45 C++ and unwinding |
 | 37 Thread-locals, the MinGW and MSVC runtimes, C++ and Rust | 42 Threads and shared memory | 46 Thread-locals, Objective-C and Swift |
-| 38 ARM64 | 43 Shared modules and wasm64 | 47 x86-64 |
+| 38 ARM64 (finished) | 43 Shared modules and wasm64 (finished) | 47 x86-64 (finished) |
 | 39 i386 | | |
 
 **Stream 36 is finished** for x64. [The PE linker](pe-linker.md#exceptions) links programs with C++
 exceptions in both ABIs, `__try`, and every kind of frame, and theorems say that Windows finds the
-rows and handlers that the inputs name. ARM64 records belong to 38, and i386, which has no
-exception directory, to 39.
+rows and handlers that the inputs name. i386, which has no exception directory, belongs to 39.
+
+**Stream 38 is finished.** [The PE linker](pe-linker.md#arm64) links the corpus's C and static C++
+programs for ARM64 in both styles, with stubs for branches that are too far, and they run
+under Wine and QEMU. Theorems say where branches, address pairs and stubs lead. The ARM64 DLLs
+of the corpus wait for 35, and shared libc++ for 37.
+
+**Stream 40 is finished.** [C++ programs](link-wasm.md#c-and-exceptions) link with both encodings of exceptions and
+with those that go through JavaScript. Theorems say that code throws and catches by the right tag. Real projects from
+wasi-sdk and Emscripten [link too](wasm-projects.md), with threads as well.
+
+**Stream 42** has the corpus's programs. [The WebAssembly linker](link-wasm.md) takes `--shared-memory` for wasm32 and
+wasm64. [Theorems](wasm-link-meaning.md#start-up-and-threads) say what the start function and `__wasm_init_tls` do in each
+thread. The checker accepts what LLD and Bald make of threaded programs, and fuzzers use it. Left are shared
+memory and thread-locals in modules that a loader places.
+
+**Stream 43 is finished.** [The WebAssembly linker](link-wasm.md#shared-modules) makes shared libraries and
+position-independent programs, for wasm32 and wasm64. The theorem covers what a module does with the addresses that a
+loader gives it.
 
 ### Streams 48 to 56: prove Bald's Rust
 
@@ -452,7 +472,7 @@ Rules for these streams, besides [the ones above](#rules-for-these-streams):
 | 51 | Mach-O relocations | `bald-macho-reloc`, `bald-macho-reloc-target` | `MachoLinkReloc*` |
 | 52 | **Finished.** Mach-O chained fixups and export trie | `bald-macho-chain-encoding`, `bald-macho-export-trie` | `MachoLinkTablesChain*`, `MachoLinkTablesTrie`, `MachoLinkImage*` |
 | 53 | **Finished.** Mach-O unwind info | `bald-macho-unwind-write`, `bald-macho-unwind-table` | `MachoLinkTablesUnwind`, `MachoLinkRuntime*` |
-| 54 | **Finished.** Mach-O stubs, thunks and signing | `bald-macho-stubs`, `bald-macho-thunks`, `bald-macho-sign` | `MachoLinkTablesStubs`, `MachoLinkTablesSign`, `MachoLinkRuntimeSha` |
+| 54 | **Finished.** Mach-O stubs, thunks and signing | `bald-macho-stubs`, `bald-macho-thunks`, `bald-macho-sign` | `MachoLinkTablesStubs`, `MachoLinkTablesSign`, `CoreLinkSha` |
 | 55 | Wasm relocations and number encoding | `bald-wasm-input-relocs`, `bald-wasm-code-relocs` | `WasmLinkReloc*`, `CoreLink*` |
 | 56 | **Finished.** Wasm types, imports and index spaces | `bald-wasm-types`, `bald-wasm-imports` | `WasmLinkTables*`, `WasmLinkMeaning*` |
 
@@ -491,7 +511,7 @@ output than the tests do. No Lean linker is needed.
 
 | | PE/COFF | WebAssembly | Mach-O |
 | --- | --- | --- | --- |
-| Long histories of incremental edits | [57, finished](pe-relink-histories.md) | [60, finished](wasm-relink-histories.md) | 63 |
+| Long histories of incremental edits | [57, finished](pe-relink-histories.md) | [60, finished](wasm-relink-histories.md) | [63, finished](macho-relink-histories.md) |
 | Large real programs | [58, finished](pe-real-programs.md) | 61 | [64, finished](macho-apps.md) |
 | Unusual options and generated inputs | 59 | 62 | [65, finished](macho-fuzzing.md) |
 
@@ -527,16 +547,16 @@ Move the rest to Lean and delete each Rust crate when nothing depends on it.
 [The validator plan](translation-validation-plan.md) and [contract](../crates/bald-validate/README.md)
 say what the Rust side checks today. Add nothing new there: new checks go here.
 
-All but 74 can start now, each in its own session.
+66 is finished. All others but 74 can start now, each in its own session.
 
 | Stream | Goal | Owns | Deletes |
 | --- | --- | --- | --- |
-| [66](#stream-66-webassembly) | WebAssembly | `verification/wasm_link_meaning.py`, `WasmLinkMeaning*` | `bald-validate-wasm` |
+| [66](#stream-66-webassembly) | WebAssembly | `verification/wasm_link_meaning.py`, `WasmLinkMeaning*` | Finished |
 | [67](#stream-67-freestanding-aarch64-and-rv64) | Freestanding AArch64 and RV64 | `link_arch_audit.py`, `LinkReferenceArch*Audit*` | `bald-validate-aarch64`, `-riscv64` |
 | [68](#stream-68-real-dynamic-programs) | Real dynamic x86-64 programs | `SystemLinkCompare.lean`, `LinkReferenceCompare.lean` | |
 | [69](#stream-69-static-programs) | Static x86-64 programs | `SystemLinkCompareStatic*` | |
 | [70](#stream-70-relinked-images) | Images that Bald has patched | `SystemLinkCompareMoved*` | |
-| [71](#stream-71-replay-captured-links) | Replay captured links | `LinkReferenceCapture*` | |
+| [71](#stream-71-replay-captured-links) | Replay captured links | `LinkReferenceCapture*` | Finished |
 | [72](#stream-72-pe-files-against-their-inputs) | PE files against their inputs | `PeLinkMeaning*` | Most of `bald-validate-pe` and `-coff` |
 | [73](#stream-73-build-ids-and-debug-information) | Build IDs and debug information | `SystemLinkCompareDebug*` | |
 | [74](#stream-74-retire-the-x86-64-validator) | Switch the large tests over | The `verify-validator-*` scripts and `validator-*` workflows | The x86-64 crates |
@@ -566,18 +586,9 @@ The failures below were seen on 2026-12-23 at `9861d2a9`, on Ubuntu 24.04 with G
 
 #### Stream 66: WebAssembly
 
-**Now:** `WasmLinkMeaningReplay` accepts the direct-call programs of the Rust
-crate's tests, for wasm32 and wasm64, with and without `--gc-sections` and with `--incremental`. It
-rejects a call that was pointed at the wrong function, and an old file after an edit.
-
-**Next**
-- Go through the remaining tests in `crates/bald-validate-wasm/tests`: arrays, wide indices,
-  recursion and memory64. Move what `wasm_link_meaning.py` lacks.
-- The Rust crate also checks the exact room Bald leaves for edits (`src/reserved.rs`) and
-  that no unused function is kept. Lean allows any. Move these to a Bald test if none covers them.
-- Delete the crate and its step in `deep-validation.yml`.
-
-**Done when** the crate is gone and CI's `formats` job covers its cases.
+**Finished.** [`wasm_link_meaning.py`](wasm-link-meaning.md) links the programs that `bald-validate-wasm` tested and
+rejects the same damage, except where no program or host can tell. CI's `formats` job runs it. A Bald test
+checks the exact room for edits and that no unused function is kept.
 
 #### Stream 67: Freestanding AArch64 and RV64
 
@@ -598,18 +609,10 @@ supports them.
 #### Stream 68: Real dynamic programs
 
 **Now:** [`LinkReferenceCompare`](system-link.md#comparing-other-linkers) accepts small C and C++
-programs, including one with `--icf=all`. It wrongly rejects Rust release programs from every linker
-that was tried. `rustc -O` on a hello world, linked by Bald, is enough (names demangled):
-
-> `(.text.main): missing relocation for 'std::rt::lang_start_internal'`
-
-A larger program (`bald-validate` itself) gives that message for Bald, `GOT or PLT reference to
-'std::panicking::HOOK' differs` for GNU ld, and `reference to '.Lanon…' differs` in a
-switch table for LLD and for the Lean linker's own file. Each stops at the first error, so
-there may be more behind it.
+programs, including one with `--icf=all`, and small Rust programs that use the standard library, with
+and without optimization. Larger programs may still fail. Each stops at the first error.
 
 **Next**
-- Fix these three, each with a small test.
 - Take in shared libraries, C++ release programs, ripgrep and Ninja, then a development build of Bald
   (2.4 million relocations). Measure time and memory. Comparing a 37 MB program took about a second up to
   the first error. The Rust validator took 73 to 104 seconds on links of Bald.
@@ -634,6 +637,7 @@ freestanding static programs and refuses those with C library startup files.
   There are no exports or loader relocations to start from, so follow the entry point,
   initializers and IRELATIVE table.
 - Add thread-local storage, exceptions, IFUNCs and placement scripts.
+- Let [`judge`](../verification/LinkReferenceCapture.lean) replay captures of static programs.
 - Move the damaged files of `musl.rs`, `glibc.rs`, `static_cpp.rs`, `exceptions.rs` and
   `scripts.rs` in `crates/bald-validate/tests`.
 
@@ -643,22 +647,16 @@ freestanding static programs and refuses those with C library startup files.
 
 An incremental link may move a function, leave a jump at its old address and keep retired bytes.
 
-**Now:** the [history checkers](link-certificate.md) accept such files with recorded evidence, for a
-restricted set of programs. The general checkers reject them. After an edit that makes one
-function larger, so that Bald re-places it:
-
-- a static program fails `--audit` with `invalid unwind PC range`. The Rust validator accepts it.
-- a dynamic program fails `LinkReferenceCompare` with `relocated field is not in the file`.
+**Now:** `LinkReferenceCompare` accepts [moved functions](system-link.md#moved-functions) in dynamic
+programs and libraries from their current inputs alone. A static program still fails `--audit`
+with `invalid unwind PC range` after an edit that makes one function larger.
+The Rust validator accepts it. The [history checkers](link-certificate.md) accept such files with recorded evidence,
+for a restricted set of programs.
 
 To force a re-place on the first edit, set `BALD_INTERNAL_REPLACE_SPACING=0`.
 
 **Next**
-- Define when a moved function means the same: a jump at the old entry must lead to the current
-  body, function pointers must agree on one address, and retired code must not be reachable.
-- Accept inactive unwind rows and spare program headers that no loader or unwinder uses.
-- Judge a file from its current inputs alone if possible. The Rust validator needs the earlier links to explain
-  retired bytes. If a theorem shows that they cannot be observed, no history is needed.
-- Start with dynamic files. Take static ones after stream 69, or with `--audit` before it.
+- Take static files after stream 69, or with `--audit` before it.
 - Add the checker to the ELF [relink fuzzers](../scripts/README.md#relink-fuzzing).
 
 **Done when** long random histories pass, and every stale image with a visible difference fails.
@@ -668,21 +666,13 @@ To force a re-place on the first edit, set `BALD_INTERNAL_REPLACE_SPACING=0`.
 `bald-validate-capture` records a link: the command, every file it looked for, including missing ones, and the output.
 It runs the real linker, so it stays in Rust. Only the replay moves.
 
-**Now:** the Lean linker's read stage already runs on a [`Snapshot`](../verification/CoreLinkDisk.lean) of
-files instead of the disk. No command reads a capture.
+**Finished.** [`LinkReferenceCaptureMain`](link-capture.md) takes the arguments of `bald-validate --replay-capture`
+and prints the same kind of JSON summary. It checks every digest, then compares the output with
+our plan of the recorded command. It opens nothing outside the captures, and a lookup that was not recorded is an error.
 
-**Next**
-- Write a command that takes a capture directory and the SHA-256 of its manifest, checks every
-  digest, and compares the recorded output with the recorded command. Lookups that were not recorded are errors.
-- The SHA-256 in `MachoLinkRuntimeSha` cannot be imported by ELF. Move it to `CoreLink*`, which
-  reopens [stream 12](#stream-12-shared-core).
-- Accept several captures in order, as `--after` does now, and print the same kind of
-  JSON summary, since the scripts of stream 74 read it. Tell unsupported links from wrong ones by exit status.
-- Remove `bald-validate-capture`'s dependency on `bald-validate-invocation` if a plain record of
-  the lookups is enough.
-
-**Done when** a capture that was moved to another directory replays without the original files,
-and a changed byte in any of its files is an error.
+It judges what `LinkReferenceCompare` can, so static programs are unsupported (exit status 2) until
+stream 69. The recorder keeps `bald-validate-invocation`, which
+[knows the lookups](link-capture.md#the-recorder).
 
 #### Stream 72: PE files against their inputs
 
@@ -727,11 +717,13 @@ Nothing here affects a running program, so a failure must say which part of the 
 - Compare time and memory on Bald's own link, and report them before switching. Send anything
   too slow for CI back to stream 68.
 - Point the scripts, fuzzers and workflows at Lean, one at a time.
+- Remove `replay` from `bald-validate-capture` once only Lean replays, with what only the validators use of
+  `bald-validate-invocation`. Keep [the lookups](link-capture.md#the-recorder).
 - Delete the x86-64 crates, their Kani harnesses, and `scripts/check-validators-aeneas.sh` with its
   proofs, which only show that parts of the Rust validators are right.
 - Turn the validator plan and pilot into a short record.
 
-**Done when** only the recorder, the LTO and PDB checks and, until stream 9 is done, `bald-validate-elf32` remain in Rust.
+**Done when** only the recorder with its list of lookups, the LTO and PDB checks and, until stream 9 is done, `bald-validate-elf32` remain in Rust.
 
 ## Streams 75 to 95: prove an ELF link
 
@@ -793,7 +785,7 @@ diagnosed.
 | 80 | Archives: indexes, and which members to load | `bald-input-archive-index`, `bald-resolve-extract-worklist`, then `bald-resolve-extract-drain` |
 | 81 | Names: the winning definition, COMMON and COMDAT groups | `bald-resolve-binding`, `bald-resolve-comdat`, then `bald-resolve-shards` |
 | 82 | Live sections | `bald-gc-section-scan`, `bald-gc-closure`, then `bald-gc-mark` |
-| 83 | Output sections and the order of inputs in them | `bald-layout-bin-chunks`, `bald-layout-bin-classify`, then `bald-layout-bin-core` |
+| 83 | Output sections and the order of inputs in them | `bald-layout-bin-chunks`, `bald-layout-bin-classify`, `bald-layout-bin-serial`, then `bald-layout-bin-core` |
 | 84 | Merged strings and constants | `bald-merge-starts`, `bald-layout-bin-merge-core`, then `bald-layout-bin-merge-dedup` |
 | 85 | Addresses, segments and symbol values | `bald-layout-builtin-step`, `bald-layout-segments`, then `bald-layout-assign-values` |
 | 86 | Relocation scan: GOT, PLT and TLS slots | `bald-reloc-scan-x86-64-classes`, then `bald-reloc-scan-x86-64` |
@@ -827,7 +819,7 @@ Counts are from 2026-12-23. Count again with
 
 | Stream | Part | Catalog | Proofs | Crates, without `bald-` |
 | --- | --- | --- | --- | --- |
-| 96 | Input reading, caches, memory and writes | `elf` | 59 | `archive-providers`, `atomic-write`, `input-cache-index`, `input-cache-io`, `input-cache-merge-scan`, `input-dedup`, `input-facts`, `input-file-name`, `input-name`, `input-patch-relocs`, `input-selection`, `llvm-lto-types`, `lto-assembly`, `lto-control`, `lto-index`, `output-build`, `output-record-copy`, `parallel-write`, `reproduce`, `section-hints`, `special-output`, `timing` |
+| 96 | Input reading, caches, memory and writes | `elf` | 54 | `archive-providers`, `atomic-write`, `input-cache-index`, `input-cache-merge-scan`, `input-dedup`, `input-name`, `input-patch-relocs`, `input-selection`, `lto-assembly`, `lto-control`, `lto-index`, `output-build`, `output-record-copy`, `parallel-write`, `reproduce`, `section-hints`, `special-output` |
 | 97 | Command-line state and shared options | `args` | 49 | `args-build-elf`, `args-build-id`, `args-common`, `args-diagnostics`, `args-last-wins`, `args-output-mode`, `args-parser`, `args-script-command`, `args-spelling`, `args-state`, `args-values` |
 | 98 | Option tables, response files and native commands | `args` | 47 | `args-native`, `driver-options`, `native-argv`, `relink-args`, `response-bytes` |
 | 99 | ELF and Mach-O option parsing | `args` | 28 | `args-macho`, `args-parse-a`, `args-parse-b`, `args-parse-macho`, `lld-lto-options`, `macho-driver-ld64` |
@@ -862,12 +854,14 @@ Own the merges of streams 10, 11 and 75 to 106, and the proof jobs of
   message, unless their session was told to push to `main`. Find them as
   [stream 13](#stream-13-integration) does. Merge several finished branches at a time, run the
   affected proof suites on the result, then push it to `main`.
-- Get every proof job passing on `main` and keep it so. GitHub replaces a waiting run when
-  a newer push arrives, so a break can go unseen: check each run that finishes, and find the
-  commit behind a failure.
+- Get every proof job passing on `main` and keep it so. Pushes to `main` don't start the
+  workflows. They run nightly, so also start them by hand after merges and repairs
+  (`gh api -X POST repos/kevinheavey/bald/actions/workflows/aeneas.yml/dispatches -f ref=main`),
+  and find the commit behind a failure. An `aeneas.yml` run replaces one still waiting on `main`.
 - Return a broken branch to its stream with the error. Repair a proof on `main` yourself if a
   change to Bald broke it.
-- Split a job before it nears its time limit.
+- Split a job before it nears its time limit. For a catalog of crates, add
+  [shards](aeneas.md#crates-against-the-reference-linkers) to the matrix.
 
 **Done when** the streams it merges are finished.
 

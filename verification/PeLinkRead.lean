@@ -293,6 +293,13 @@ def ObjectFile.check (o : ObjectFile) : Bool :=
     | .inside i => i < o.sections.size
     | _ => true
 
+/-- The symbols that `.sxdata` sections list. -/
+def handlersOf (sections : Array Section) (rows : Array Row) (numbers : Array Nat) : Result (Array Nat) := do
+  let all ← (sections.filter (·.name == ".sxdata")).mapM fun s => label s.name do
+    require (s.data.size%4 == 0) "incomplete list of exception handlers"
+    (Array.range (s.data.size/4)).mapM fun i => do symbolOf rows numbers (← field s.data (4*i) 4)
+  return all.flatten
+
 def readObject (path : String) (b : ByteArray) : Result ObjectFile := do
   let h ← header b
   let found ← (Array.range h.sections).mapM (sectionAt b h)
@@ -304,8 +311,9 @@ def readObject (path : String) (b : ByteArray) : Result ObjectFile := do
     (Array.mkEmpty rows.size,h.sections)).1
   let symbols ← (Array.range rows.size).mapM (symbolAt b h rows numbers slots)
   let sections ← (Array.range h.sections).mapM (finishSection found rows numbers comdats)
+  let handlers ← handlersOf sections rows numbers
   let o : ObjectFile := {
-    path, machine := h.machine, symbols
+    handlers, path, machine := h.machine, symbols
     sections := sections ++ (rows.filter Row.declares).map declared
     directives := (sections.filter (·.name == ".drectve")).toList.map (spell ·.data)
     features := rows.foldl (fun v r => if r.sect == -1 && r.name == "@feat.00" then r.value else v) 0 }
