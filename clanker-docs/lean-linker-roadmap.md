@@ -293,11 +293,6 @@ pass between them. It leaves these to other streams:
   mark (`Faithful.overlap`). The driver tests for this first, for example with `versions_bind_no_sections`. Stream 82.
 - The threads that write the file write different bytes (`Faithful.apart`), and none reads what another writes. The `SAFETY`
   comments in `write_parallel` say so, but the compiler does not check it. Streams 87 to 89.
-- `JobWriter::run` writes through a raw pointer, which Aeneas cannot translate. It copies the input section to the range
-  of its job, lets the relocation loop change that copy, and writes nothing else. [The jobs do not
-  overlap](link-reference.md#relocated-contents), with or without a plan. Stream 87.
-- `Lookups` in `bald-output-apply-x86-64-section` returns what [the cache](../verification/aeneas/MergeLookup.lean) in
-  `bald-output-apply-merge` answers for a merged symbol. `MergeState`, which connects them, does not translate. Stream 87.
 
 It also assumes these, which no stream proves yet:
 
@@ -339,6 +334,26 @@ about the relocations of one section. Stream 86 should remove the first four:
 - `ehdr_bytes`, `phdr_bytes` and `shdr_bytes` give the bytes of the C structures. Rust tests compare them.
 - `dynamic_links`, `relations` and `add_property` return. The first two choose fields that loaders ignore, and
   `add_property` adds as many bytes as the property has.
+
+**Assumptions about relocated contents.** [ApplyClaims](../verification/aeneas/ApplyClaims.lean) proves `ApplyClaim` from
+`Supplied`:
+
+- The writer (`writer`). `JobWriter::run` writes through a raw pointer, which Aeneas cannot translate. For each section with
+  fields it copies the input to the section's place, runs the relocation loop on the copy with `INSPECT` off, and returns the
+  loop's error. It writes nothing else except padding that the reference reads as no-ops (`Padded`), and nothing else makes
+  it fail. [The parts that translate](link-reference.md#relocated-contents) are proved: the jobs do not overlap, and
+  the filler is whole no-ops.
+- The tables (`Follows`, `Planned` and `listed` in `Loop`). The relocations of a section are the reference's fields, and `Section::new` got the
+  values that streams 81 and 83 to 86 decided. For a static executable in GNU mode, `new_settled` and `static_known` prove the
+  step from the file's own table to the loop. LLD mode, merged symbols and weak ones have no such theorem.
+- `Lookups` returns what [the cache](../verification/aeneas/MergeLookup.lean) in `bald-output-apply-merge` answers for a merged
+  symbol. `MergeState`, which connects them, does not translate.
+- The plan (`Ready`): the fields of a section lie inside it, apart from each other, and their numbers have 64 bits. The file
+  holds each section with fields, thread-local parts do not overlap, new entries have new names, and the plan
+  has no part that the link leaves out. Streams 83 and 84 should prove these with the reference's own checks.
+- The functions that write the text of an error return (`Speaks`).
+- No field is one of [those where Bald takes more than the reference](link-reference.md#relocated-contents) (`Strict`). For them
+  `ApplyClaim` is false, so whoever joins the claims has to exclude them or change the reference.
 
 **Assumption about names.** Bald's tables compare the length and a 64-bit hash of a name, never the
 name itself. The keys of the hash are random for each link. So the theorem is about links in which no
@@ -901,7 +916,7 @@ For nested borrows, recursion, `dyn`, function pointers and pointers used as num
 | 84 | Merged strings and constants | `bald-merge-starts`, `bald-layout-bin-merge-core`, then `bald-layout-bin-merge-dedup` |
 | 85 | Addresses, segments and symbol values | [Proved](aeneas.md): the LOADs and addresses of a default layout (`bald-layout-segments`, `bald-layout-builtin-step::plain`), also in the terms of `Addressed` (`LoadStage`); the values of symbols in copied and merged sections (`bald-layout-assign-symbols`). Left: the [open parts](#open-parts-of-stream-85) |
 | 86 | Relocation scan: GOT, PLT and TLS slots | `bald-reloc-scan-x86-64-classes`, then `bald-reloc-scan-x86-64` |
-| 87 | Relocated section contents. [What is proved and what is missing](link-reference.md#relocated-contents) | Prove the loop over a file's sections in `run_fresh` and the copy in `JobWriter::run` (`bald-output-content`), which write through raw pointers |
+| 87 | Relocated section contents | **Finished.** [The theorem](link-reference.md#relocated-contents) and [what it assumes](#stream-10-rust-equivalence). Its part of `Faithful.apart` is in the assumption about the writer, since `run_fresh` and `JobWriter::run` write through raw pointers |
 | 88 | Unwind records and `.eh_frame_hdr` | `bald-eh-frame-rewrite`, then `bald-eh-frame-plan` |
 | 89 | Headers, symbol tables and the written file | **Finished.** [The theorem](aeneas.md#headers-of-an-ordinary-elf-file) and [what it assumes](#stream-10-rust-equivalence). Its part of `Faithful.apart` is `HeaderStage.leaves`: these writers change only `headerZone` and the end of the file |
 | 90 | From arguments to the inputs and options of a link | `bald-args-parser`, `bald-args-build-elf`, then `bald-elf-driver-inputs` |

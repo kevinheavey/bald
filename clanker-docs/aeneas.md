@@ -473,6 +473,9 @@ The suite replaced 377 Kani harnesses:
   - [ApplyAbsent](../verification/aeneas/ApplyAbsent.lean): that it passes over `R_X86_64_NONE`, and that a weak symbol
     that no input defines counts as zero.
   - [ApplyRun](../verification/aeneas/ApplyRun.lean): the loop, given what each turn stores.
+  - [ApplyRefuse](../verification/aeneas/ApplyRefuse.lean) and [ApplyDecide](../verification/aeneas/ApplyDecide.lean): for the types of a
+    static executable, the loop returns an error exactly when some value does not fit its field.
+  - [ApplyClaims](../verification/aeneas/ApplyClaims.lean): [stage 87](link-reference.md#relocated-contents) of a static link.
 
   The tables are arbitrary foreign functions, so theorems about slots assume what a lookup returns.
   The reference has no form for the x32 rewrites and none for the instructions of codes 47, 48 and 51.

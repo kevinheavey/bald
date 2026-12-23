@@ -371,7 +371,9 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
 
 ### Relocated contents
 
-Claim 87 is not proved yet. [applied](../verification/aeneas/BaldStageFields.lean) derives its `Applied` from what
+[ApplyClaims.claim](../verification/aeneas/ApplyClaims.lean) proves claim 87 from `Supplied`, which lists
+[what is assumed](lean-linker-roadmap.md#stream-10-rust-equivalence). `sound` holds because the loop refuses every value that
+does not fit, and `complete` because it refuses no other. [applied](../verification/aeneas/BaldStageFields.lean) derives `Applied` from what
 the writer does. `Fillings` says that each section was copied and then took the reference's step for each of its
 relocations, that every value fits, and that the fields of a section lie inside it, apart from each other. `Padded` says that no-ops
 fill the gaps in `.init` and `.fini`. `Touches` says that nothing else changed. Its assumption `Sited` is proved above.
@@ -380,7 +382,8 @@ These functions of Bald have a theorem, with both settings of overflow checks:
 
 | Function | Theorem | What it says |
 | --- | --- | --- |
-| `x86_64::run`, the loop over the relocations of a section | [section_planned](../verification/aeneas/ApplySection.lean) | It writes the fields that the reference plans for the section. These are `run` and `holds` of `Relocated` |
+| `x86_64::run`, the loop over the relocations of a section | [section_planned](../verification/aeneas/ApplySection.lean) | If all values fit, it writes the fields that the reference plans for the section. This is `run` of `Relocated` |
+| The same | [section_decided](../verification/aeneas/ApplyDecide.lean) | It returns without an error if and only if every value fits. The proof goes through every type of relocation (`refused`) |
 | `Cache::resolve`, the address of a merged symbol | [resolve_exact](../verification/aeneas/MergeLookup.lean) | It looks the offset up in the fragment map of the symbol's own section, whatever it remembers from earlier lookups |
 | `PreparedFragments::map_offset` | [offset_placed](../verification/aeneas/MergePlaces.lean) | An offset inside a fragment goes to the same offset inside the copy, for any table and any bucket index |
 | `code_fill_for` | [decodes](../verification/aeneas/CodeFill.lean) | GNU ld's padding for x86-64 is whole no-ops, for a gap of any length |
@@ -400,19 +403,26 @@ thread pointer (codes 18 and 23). The symbol can be an ordinary one, a merged on
 passes over `R_X86_64_NONE`. For rewritten code, such as a GOT load that becomes a `lea`,
 [the loop's theorem](aeneas.md#small-crates-from-one-catalog) compares with the system reference.
 
-What is missing:
+Bald takes some values that the reference refuses, like the linkers that it follows (compared with GNU ld 2.42 and LLD 18):
 
-* The writer around the loop. `JobWriter::run` in `bald-output-content` copies a section into a shared buffer
-  through raw pointers, which Aeneas cannot translate. So `Touches`, `Relocated.copied` and `Relocated.stored` are assumptions about it,
-  which [stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists.
+* In GNU mode, 8-bit and 16-bit absolute fields and `R_X86_64_PC16` take one bit more: `-0x10000` to `0xffff` for
+  16 bits.
+* In LLD mode, `R_X86_64_SIZE32` takes a negative sum of size and addend, and refuses one of 2 GiB or more, which the
+  reference takes.
+
+`Supplied` excludes these fields (`Strict`, and `Finds` for a sum of 2 GiB or more). `ApplyClaim` itself does not, so it is false for a link that has one.
+
+What stays outside of the theorem:
+
+* `JobWriter::run` in `bald-output-content` copies a section into a shared buffer through raw pointers, which Aeneas cannot
+  translate. So `Touches`, `Relocated.copied` and `Relocated.stored` are assumptions about it.
 * The tables that the loop reads. For a static executable, `Section::new` takes
-  [those of the section's own file](../verification/aeneas/ApplyImage.lean) (`new_settled`), and an ordinary symbol gets its address from
+  [those of the section's own file](../verification/aeneas/ApplyImage.lean) (`new_settled`), and in GNU mode an ordinary symbol gets its address from
   them (`static_known`). That they hold what the earlier stages decided is an assumption. A merged symbol gets the address of
   the copy of its fragment, by [resolve_exact](../verification/aeneas/MergeLookup.lean): the caches in
-  `bald-output-apply-merge` never change an answer. This is not yet joined to the loop's theorem, which takes what `Lookups` returns
+  `bald-output-apply-merge` never change an answer. This is not joined to the loop's theorem, which takes what `Lookups` returns
   as an assumption: `MergeState` holds its cache by `&mut`, which Aeneas cannot translate. Also assumed are the slow path for a
   merged global symbol (`global_section_value`) and what discarded symbols get.
-* `complete`: that the loop reports an error only if a field is out of reach.
 
 Two parts of the crate do not matter for the claim, since they are only for debug sections: the shares of one huge
 section (`parts.rs`), and tombstones.
