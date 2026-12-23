@@ -118,7 +118,7 @@ LegacyAfter	args-macho	src/lib.rs	if self.source != PlatformSource::Explicit {	i
 LegacySdk	args-macho	src/lib.rs	self.sdk_version.unwrap_or(minos)	minos	some ((2, 60, 9), none)	some ((2, 60, 60), none)	PlatformVersions	history
 SegmentOrder	args-macho	src/obsolete.rs	| "-Y" => 1,	| "-Y" => 2,	some (some 1)	some (some 2)	IgnoredOperands	operands
 SectionOrder	args-macho	src/obsolete.rs	"-seg_page_size" => 2,	"-seg_page_size" => 1,	some (some 2)	some (some 1)	IgnoredOperands	operands
-GnuShort	args-macho	src/obsolete.rs	"-m" | "-Y" | "-X")	"-m" | "-X")	[some (some 1), some none]	[some (some 1), some (some 1)]	IgnoredOperands	operands
+GnuShort	args-macho	src/obsolete.rs	"-M" | "-Y" | "-X")	"-M" | "-X")	[some (some 1), some none]	[some (some 1), some (some 1)]	IgnoredOperands	operands
 SectionObject	args-macho	src/option_policy.rs	"-sectobjectsymbols" => (2,	"-sectobjectsymbols" => (1,	some (some 2)	some (some 1)	IgnoredOperands	operands
 OctalLinker	lld-lto-options	src/wasm.rs	llvm_unsigned(value, 0)	llvm_unsigned(value, 10)	some (some 8)	some (some 10)	WorkerCounts	linker_exact
 LinkerLimit	lld-lto-options	src/wasm.rs	if workers > LIMIT {	if workers >= LIMIT {	[some (some 16), some (some 1000000)]	[some (some 1000000), some (some 1000000)]	WorkerCounts	linker_exact
