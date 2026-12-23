@@ -185,10 +185,8 @@ pub fn plan<'view, 'a>(
         .filter(|&(oi, si)| {
             let s = &objects[oi].symbols[si];
             s.kind != 3
-                || objects[oi]
-                    .custom
-                    .iter()
-                    .any(|c| c.section == s.index as usize && !c.chunk.discarded && opts.keep_custom(&c.name))
+                || (objects[oi].custom_at(s.index as usize).map(|at| &objects[oi].custom[at]))
+                    .is_some_and(|c| !c.chunk.discarded && opts.keep_custom(&c.name))
         })
         .collect();
     // Where the output's symbol table names a table that only legacy inputs

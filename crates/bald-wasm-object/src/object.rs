@@ -488,8 +488,14 @@ impl<'a> Object<'a> {
             ComdatKind::Function => self.code.get(index.checked_sub(self.imports.len())?)?.discarded,
             ComdatKind::Global => self.defined_globals.get(index.checked_sub(self.globals.len())?)?.discarded,
             ComdatKind::Tag => *self.discarded_tags.get(index.checked_sub(self.tag_imports.len())?)?,
-            ComdatKind::Custom => self.custom.iter().find(|c| c.section == index)?.chunk.discarded,
+            ComdatKind::Custom => self.custom[self.custom_at(index)?].chunk.discarded,
         })
+    }
+
+    /// The custom section that is the object's `section`th section. The
+    /// parser adds them in that order.
+    pub fn custom_at(&self, section: usize) -> Option<usize> {
+        self.custom.binary_search_by_key(&section, |c| c.section).ok()
     }
 }
 

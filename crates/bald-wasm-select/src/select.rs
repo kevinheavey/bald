@@ -91,8 +91,8 @@ pub fn select_comdats<'a>(objects: &mut [Object<'a>], active: &[bool], selected:
                     // Linker metadata sections (name, producers, ...) are not
                     // input chunks and have nothing to discard.
                     ComdatKind::Custom => {
-                        for custom in o.custom.iter_mut().filter(|c| c.section == index as usize) {
-                            custom.chunk.discarded = discard;
+                        if let Some(at) = o.custom_at(index as usize) {
+                            o.custom[at].chunk.discarded = discard;
                         }
                     }
                 }

@@ -132,11 +132,11 @@ pub(crate) fn plan(
                             None => tombstone,
                         }
                     }
-                    9 => match object.custom.iter().find(|c| c.section == symbol.index as usize && c.name == STR) {
+                    9 => match object.custom_at(symbol.index as usize).filter(|&at| object.custom[at].name == STR) {
                         Some(pool) => {
                             let at = usize::try_from(r.addend).map_err(|_| "a debug string is out of range")?;
                             let strings = strings.as_mut().ok_or("no .debug_str")?;
-                            strings.place(pool.chunk.bytes, at).ok_or("a debug string does not end")?
+                            strings.place(object.custom[pool].chunk.bytes, at).ok_or("a debug string does not end")?
                         }
                         None => {
                             let base = bases.get(&(symbol.index as usize)).copied();
