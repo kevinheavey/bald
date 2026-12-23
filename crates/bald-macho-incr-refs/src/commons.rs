@@ -10,10 +10,16 @@ use std::hash::{Hash, Hasher};
 
 /// Suppressed declarations have no allocation to preserve. A digest is zero
 /// when none of this object's common declarations allocate image storage.
+///
+/// A local absolute symbol counts too. The old image's entry for one names
+/// no object, so a patch could not tell whose to replace: see [`check`].
 pub fn shape(object: &MachoObject<'_>, mut active: impl FnMut(&[u8]) -> bool) -> u64 {
     let mut hash = FxHasher::default();
     let mut found = false;
     for symbol in &object.symbols {
+        if local_absolute(symbol) {
+            found = true;
+        }
         if !symbol.is_stab() && symbol.is_common() && active(object.sym_name(symbol)) {
             found = true;
             object.sym_name(symbol).hash(&mut hash);
@@ -23,6 +29,10 @@ pub fn shape(object: &MachoObject<'_>, mut active: impl FnMut(&[u8]) -> bool) ->
         }
     }
     if found { hash.finish().max(1) } else { 0 }
+}
+
+fn local_absolute(symbol: &Nlist64) -> bool {
+    symbol.is_absolute() && !symbol.is_ext() && !symbol.is_stab()
 }
 
 /// The full link allocates tentative definitions past their section's own
@@ -80,9 +90,12 @@ pub fn check(
         if after != before {
             return Err(format!("{} changes common allocation declarations", object.name));
         }
+        if object.symbols.iter().any(local_absolute) {
+            return Err(format!("{} has local absolute symbols", object.name));
+        }
     }
     if removed.iter().any(|&index| state.object_commons(index) != 0) {
-        return Err("an archive lost common allocation declarations".into());
+        return Err("an archive lost common allocation declarations or local absolute symbols".into());
     }
     Ok(())
 }
