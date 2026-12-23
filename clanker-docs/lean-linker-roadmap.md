@@ -101,6 +101,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [110](#stream-110-thread-local-proofs) | Port its proofs about thread-local accesses | Now |
 | [111](#stream-111-unwinding-proofs) | Port its proofs about unwinding, exceptions and class descriptors | Now |
 | [112](#stream-112-input-selection-proofs) | Port its proofs about input selection and collection | Now |
+| [113](#stream-113-faults-that-other-streams-found) | Fix faults that streams 9 and 73 found | Now |
 
 Stream 1 moves code the other streams edit, so it should land in small
 steps and leave behavior unchanged in each one. Streams 10 and 11 join
@@ -925,6 +926,26 @@ Port the theorems about selecting inputs, collection and archives. Many use no p
 same statement about `SystemLinkResolve` and `SystemLinkLive`. Start by listing the modules here, since no other stream names them.
 
 **Done when** each of them holds for planned images and none of these modules uses `Job`.
+
+## Stream 113: faults that other streams found
+
+Streams 9 and 73 reported these on 2026-12-23 and left them. Reproduce each one first, since some may be
+fixed by now. Then fix it with a test, or record here why it stays.
+
+In Bald:
+- An i386 PIE crashes when a library calls the program's own indirect function by address. LLD's crashes too.
+- Two x32 PIEs with a C++ library crash.
+- x32 programs at a fixed address cannot take the address of a library function. LLD refuses this too,
+  so find out what GNU ld does.
+- As `ld.lld`, Bald can pick another weak definition than LLD. When two archive members that need each other both
+  define a weak name, LLD keeps the one that it read first and Bald the one that comes first in the archives.
+
+In the Lean tools:
+- The `scan` case of `system_link_compare_debug` misses 17 single-bit changes to section headers. Reject each one, or
+  say why it does no harm.
+- `macho_link_fuzz.py` fails on seed 69 with a GOT relocation error. The fault may be in Bald or in Lean.
+
+**Done when** each fault is fixed and tested, or has a recorded reason to stay.
 
 ## Not planned
 
