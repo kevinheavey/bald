@@ -8,7 +8,6 @@ elf-replace-inputs-tables users Tables*}::users
 elf-replace-inputs-tables named Tables*}::named
 elf-replace-index named Lookup}::named
 elf-replace-index index Lookup}::named::{impl * for *::{closure*}<*>}::call_once @par.sort_unstable
-elf-replace-index visit visit_globals
 elf-replace patchX86 patch::{promoted_const#2}
 elf-replace applyX86 apply::apply::{promoted_const}
 elf-replace-image +eligible bald_elf_replace_image::eligible

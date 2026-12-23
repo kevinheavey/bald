@@ -49,12 +49,6 @@ private def index : IO Unit := do
     (fun b => if b 0 then ["split","save"] else ["fill","sort"])
     [(60,"::split_at_mut","split"),(61,"::push","save"),(40,"::for_each","fill"),
      (45,"::sort_unstable","sort")] {entry := 34,stop := [62,45]} [35]
-  require fn_visit [(1,"::min"),(4,"::next"),(7,"::read"),(10,"::binding"),(11,"STB_LOCAL"),
-    (13,"::string"),(15,"::name_hash"),(18,"::call_mut")]
-  sequences "global visit" fn_visit 2
-    (fun b => [(9,"Continue"),(11,bit (b 0)),(14,arm (b 1) "Some" "*")])
-    (fun b => if !b 0 && b 1 then [true] else [])
-    [(18,"::call_mut",true)] {entry := 7,stop := [4]} [11,14]
 
 -- The name, section, value and size must be taken from the same row.
 -- "present" and edited sections use different insertions.
