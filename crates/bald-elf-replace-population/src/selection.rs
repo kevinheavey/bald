@@ -324,7 +324,7 @@ pub fn read<'a>(
         }
     }
     // analyze preserves the order of the selected inputs.
-    let owners: Vec<_> = bald_elf_replace_reach::archive::SelectedOwner::positions(&selected).collect();
+    let owners = bald_elf_replace_reach::archive::SelectedOwner::positions(&selected);
     let definitions: FxHashMap<_, _> =
         providers.into_iter().filter_map(|(name, i)| owners[i].map(|owner| (name, owner))).collect();
     let winners: FxHashMap<_, _> = contested.into_iter().filter_map(|n| definitions.get(n).map(|&i| (n, i))).collect();

@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 
 from elf_facts import Elf
-from static_elf_verification import require, section, verify_policy_harnesses
+from static_elf_verification import require, section
 from verify_static_relink_image import compare
 from static_relink_benchmark import timings
 
@@ -536,18 +536,6 @@ def proofs():
         checked = subprocess.run(["z3", root / "verification" / (model + ".smt2")],
                                  capture_output=True, text=True, check=True)
         require(checked.stdout.splitlines() == answers, f"{model}: {checked.stdout}")
-    for crate, target, harnesses, covers in [
-        ("bald-elf-replace-moves", "--tests", ["archive_patch_matches_fresh_scans_after_two_edits",
-         "weak_pointer_bytes_follow_archive_selection_across_edits", "selected_symbol_owners_survive_population_compaction",
-         "saved_selection_round_trips", "elf_archive_edit_selects_the_live_weak_provider",
-         "weak_provider_transition_matches_fresh_relocation"], ["both members return after retirement",
-         "retired pointer is rewritten", "a surviving provider follows a discarded owner",
-         "demand in dead code extracts the member and the weak observer keeps its definition live"]),
-        ("bald-elf-replace-resolve", "--lib", ["symbol_bindings_reach_the_serialized_pointer"],
-         ["replaced definition overrides stale address"]),
-    ]:
-        verify_policy_harnesses(harnesses, covers, package=crate, target=target,
-                                extra_args=("--no-assertion-reach-checks",))
 
 
 def main():
@@ -555,7 +543,7 @@ def main():
     parser.add_argument("linker", type=Path)
     parser.add_argument("--benchmark-against", type=Path)
     parser.add_argument("--commit-crash", action="store_true", help="also interrupt real commits (requires bald-env/test-hooks)")
-    parser.add_argument("--proofs", action="store_true", help="also check the Kani and SMT obligations")
+    parser.add_argument("--proofs", action="store_true", help="also check the SMT obligations")
     parser.add_argument("--graph-histories", action="store_true", help="also check every edit edge in a four-bit ELF input graph")
     parser.add_argument("--benchmark-layout", choices=("direct", "archive", "debug-strings"), default="direct")
     parser.add_argument("--calibrate", nargs="?", type=int, const=0, dest="calibration_pairs", metavar="PAIRS",

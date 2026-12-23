@@ -603,6 +603,24 @@ The suite replaced 349 Kani harnesses:
   uses noted for it, and they count until the object changes. What those uses keep alive follows from
   the proofs of [binding](../verification/aeneas/LinkBindingRefines.lean) and of
   [relocation fields](link-repair-mir.md). A native test follows such a call through a moved callee.
+- [ArchiveEdits](../verification/aeneas/ArchiveEdits.lean): as edits load and drop an archive member,
+  a weak pointer to its symbol holds after each what a fresh link would store, for any number of
+  edits and even for a definition at address zero (Kani checked two edits).
+  [SelectedMembers](../verification/aeneas/SelectedMembers.lean): the provider of a symbol names the
+  same object once the inputs that are not loaded are gone, for any number of inputs (Kani checked three).
+  [SymbolDemand](../verification/aeneas/SymbolDemand.lean): only a strong undefined symbol loads a
+  member. That the callers of a function which moves are found and repaired follows from
+  [CopyOwners](../verification/aeneas/CopyOwners.lean),
+  [exact_matching](../verification/aeneas/LinkClosureRefines.lean) and
+  [writer](../verification/aeneas/LinkRepairRefines.lean).
+  In the same way [placed](../verification/aeneas/LinkTarget.lean),
+  [pinned](../verification/aeneas/LinkTargetLookup.lean) and
+  [weak_zero](../verification/aeneas/LinkTargetSource.lean) replace the Kani proof of
+  `bald-elf-replace-resolve`: a relocation gets the address of its local section, of a changed
+  definition before the old one, or zero.
+  Which members an edit loads, which of them a weak reference keeps and which definition it uses
+  follow from [ArchiveSelect](../verification/aeneas/ArchiveSelect.lean),
+  [ReachRows](../verification/aeneas/ReachRows.lean) and [Walk](../verification/aeneas/Walk.lean).
 - [FilteeErrors](../verification/aeneas/FilteeErrors.lean): `-F` and `-f` without
   `-shared` are reported in the order and up to the limit of each driver.
 - [RepairRows](../verification/aeneas/RepairRows.lean): code and name repairs are

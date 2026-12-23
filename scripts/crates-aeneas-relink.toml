@@ -125,3 +125,9 @@ roots = ["crate::rescue::walk", "crate::record_uses", "crate::retained_uses", "c
 include = ["bald_elf_replace_state::Object"]
 cases = "BrokenChainCases"
 modules = { Straight = [], BrokenChain = ["next_exact", "walk_exact"], RecordedUses = ["recorded", "retained", "holds_exact"] }
+
+[elf-replace-population]
+roots = ["crate::selection::membership::weak_change", "crate::selection::membership::Change::between", "bald_elf_replace_reach::archive::SelectedOwner::positions", "bald_elf_replace_reach::archive::SelectedOwner::index", "bald_elf_replace_reach::input::external"]
+include = ["bald_elf_types::_", "bald_elf_replace_elf::_", "bald_elf_replace_reach::archive::SelectedOwner", "bald_elf_replace_reach::archive::_::positions", "bald_elf_replace_reach::archive::_::index", "bald_elf_replace_reach::archive::ordered::Binding", "bald_elf_replace_reach::input::External", "bald_elf_replace_reach::input::external", "bald_elf_replace_plan::WeakBinding"]
+cases = "SelectedMembersCases"
+modules = { Straight = [], ArchiveEdits = ["between_exact", "weak_history"], SelectedMembers = ["positions_exact", "compacted"], SymbolDemand = ["external_exact"] }

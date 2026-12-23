@@ -66,3 +66,7 @@ ChainCaller	elf-replace-imports-kept	src/rescue.rs	if owner == u32::MAX || other
 ChainDuplicate	elf-replace-imports-kept	src/rescue.rs	while let Some(section @ (_, owner, at)) = self.pending.pop() {	if let Some(section @ (_, owner, at)) = self.pending.pop() {	some 3	none	BrokenChain	next_exact
 ChainOwner	elf-replace-imports-kept	src/rescue.rs	self.pending.push(caller);	self.pending.push((caller.0, 0, caller.2));	[(2, 2, 5)]	[(2, 0, 5)]	BrokenChain	walk_exact
 UseRetained	elf-replace-imports-kept	src/lib.rs	self.holds(name) || named()	(self.current)(name) || named()	some true	some false	RecordedUses	holds_exact
+MemberRetired	elf-replace-population	src/selection/membership.rs	(true, false) => Self::Retire,	(true, false) => Self::Add,	some 1	some 0	ArchiveEdits	between_exact
+MemberUnbound	elf-replace-population	src/selection/membership.rs	Change::Retire => Some(WeakBinding::Undefined),	Change::Retire => None,	some true	some false	ArchiveEdits	weak_history
+MemberPlaces	elf-replace-population	elf-replace-reach:src/archive.rs	count += usize::from(live);	count += 1;	[some 0, none, some 1]	[some 0, none, some 2]	SelectedMembers	positions_exact
+MemberWeak	elf-replace-population	elf-replace-reach:src/input.rs	(0, Binding::Weak) => External::WeakReference,	(0, Binding::Weak) => External::Demand,	some 1	some 0	SymbolDemand	external_exact
