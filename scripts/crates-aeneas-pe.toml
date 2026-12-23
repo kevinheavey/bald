@@ -43,8 +43,15 @@ include = ["bstr::bstring::_", "bstr::impls::_", "bald_binary_read::endian::_"]
 cases = "ExportCases"
 modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], ExportStore = [], ExportWrites = ["names_run", "functions_run"], ExportEncode = ["encode_run"], ExportTables = ["encode_total", "encode_reads"] }
 
+[pe-delay-import]
+roots = ["crate::write::tables", "crate::write::slots", "crate::write::code", "crate::write::unwind", "crate::write::moved"]
+include = ["bstr::bstring::_", "bstr::impls::_", "bald_aarch64_encoding::_", "bald_pe_write_plan::IMAGE_REL_BASED_DIR64", "bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW"]
+cases = "DelayCases"
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], DelayStore = ["rel_runs"], DelayArm64 = ["address_runs"], DelayCode = [], DelayWrites = ["stubs_runs", "row_runs", "thunks_runs"], DelayRead = [], DelayTables = ["write_total", "write_reads"], DelayLists = ["unwind_row_adds", "unwind_refines", "moved_code_adds", "moved_adds"] }
+
 [pe-fast-reloc]
-roots = ["crate::loaded_amd64", "crate::apply_fast", "crate::finish_absolute_sections"]
-include = ["bald_binary_read::endian::_", "bald_coff_types::IMAGE_REL_AMD64_ADDR64", "bald_coff_types::IMAGE_REL_AMD64_ADDR32NB", "bald_coff_types::IMAGE_REL_AMD64_REL32", "bald_coff_types::IMAGE_REL_AMD64_REL32_5", "bald_pe_write_plan::IMAGE_REL_BASED_DIR64"]
+roots = ["crate::loaded_amd64", "crate::apply_fast", "crate::write_local_rva", "crate::add_wrapping", "crate::write_address", "crate::finish_absolute_sections", "crate::thunk::write_import_thunk", "crate::thunk::write_i386", "crate::thunk::write_check"]
+include = ["bald_binary_read::endian::_", "bald_aarch64_encoding::_", "bald_coff_types::IMAGE_REL_AMD64_ADDR64", "bald_coff_types::IMAGE_REL_AMD64_ADDR32NB", "bald_coff_types::IMAGE_REL_AMD64_REL32", "bald_coff_types::IMAGE_REL_AMD64_REL32_5", "bald_pe_write_plan::IMAGE_REL_BASED_DIR64"]
+uses = ["pe-delay-import"]
 cases = "FastCases"
-modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], FastStore = [], FastRelocs = ["apply_refines", "loaded_means", "one_more", "finish_counts"] }
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], FastStore = [], FastRelocs = ["apply_refines", "loaded_means", "one_more", "finish_counts"], FastFields = ["local_links", "wrapping_links", "address_stored"], FastThunks = ["load_run", "amd64_writes", "import_writes", "i386_writes", "check_writes"] }

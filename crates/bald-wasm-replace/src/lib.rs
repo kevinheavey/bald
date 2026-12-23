@@ -7,7 +7,7 @@ mod dwarf;
 pub mod pull;
 
 use bald_wasm_object::object::{Object, Reloc};
-use bald_wasm_replace_check::BindingStrength;
+use bald_wasm_replace_selection::BindingStrength;
 use bald_wasm_replace_check::indices::{BodyIndex, FunctionIndex, Placement, SegmentPlacement, TableSlot, TypeIndex};
 use bald_wasm_replace_image::Image;
 use bald_wasm_replace_old::Old;
@@ -125,11 +125,7 @@ impl Resolver<'_, '_> {
                 if s.local() {
                     return Err("a local global cannot be resolved by name".into());
                 }
-                self.image
-                    .globals
-                    .get(s.name)
-                    .map(|&g| u64::from(g))
-                    .ok_or_else(|| format!("{} is not a global the link has", s.name))
+                self.image.global(s.name).map(u64::from)
             }
             20 if symbol()?.name == "__indirect_function_table" => Ok(0),
             kind => Err(format!("relocation kind {kind} is not re-placed")),

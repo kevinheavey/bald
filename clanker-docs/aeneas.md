@@ -384,8 +384,24 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
   of loaded x64 fields is the one of their type. The callers choose the forms for DWARF, which
   the theorem describes but does not cover. SECTION fields of absolute
   symbols count `.reloc` once it exists.
+  [FastFields](../verification/aeneas/FastFields.lean): the writers of one RVA or
+  wrapping address do the same.
+- [FastThunks](../verification/aeneas/FastThunks.lean): the import thunks of
+  x64, ARM64 and x86, and both forms of ARM64EC's check thunk, are fixed
+  instructions with the values that the reference's relocations put in their
+  fields. A refused thunk leaves the output unchanged.
+- [DelayTables](../verification/aeneas/DelayTables.lean): the reader of delay
+  import directories, which is what the load helper sees, finds each
+  library, its handle, its imports and the copy of its slots. Every slot starts at its
+  thunk, and each thunk and resolver is the planned code with the values that the reference's
+  relocations put in its fields, for x64, ARM64 and x86.
+  [DelayLists](../verification/aeneas/DelayLists.lean): the exception rows are
+  the bytes of the reference's `writeUnwind`, and the base relocations are
+  exactly the fields that hold an address. `write` itself only allocates the
+  buffers and calls the proved functions. What the resolvers' instructions do is not
+  part of the theorem.
 
-The theorems on imports and exports assume that the plan is sound: its parts are inside the table and do not overlap,
+The theorems on imports, delay imports and exports assume that the plan is sound: its parts are inside the table and do not overlap,
 strings have no zero byte, export names are sorted and distinct, and addresses fit. The
 planners fill hash maps that the fork cannot model, so their layouts are not
 proved, but an `example` in each file shows a plan that meets the conditions.
@@ -394,6 +410,21 @@ The hash map lookup of an export's address in `addresses` is outside the theorem
 stored one after another and do not overlap are all there in the end.
 To translate, a writer returns its errors as plain data, which only `Diagnostic::from`
 formats.
+
+These parts of PE imports, exports and base relocations have no theorem:
+
+- `bald-pe-write-exports` and `bald-pe-write-native-imports` write no bytes. They
+  choose names and ordinals, or find spans, for the writers above, and work on whole
+  `Prepared` links and hash maps.
+- `bald-pe-image-relocations` runs sections in parallel through shared raw memory and
+  looks symbols up in hash maps, which the fork cannot model. Each field it stores is
+  written by `bald-pe-fast-reloc` or, for range thunks and
+  every other relocation, `bald-pe-write-reloc`.
+- The callers in `bald-pe-write-image`, `bald-pe-image-metadata`, `bald-pe-local-imports` and
+  `bald-pe-arm64ec-import-layout` look up addresses and copy finished tables and
+  thunks into place.
+- MinGW's auto-import and pseudo-relocation tables (`bald-pe-auto-import-loader`,
+  `bald-pe-pseudo-reloc`) are read by its runtime, which the reference does not describe.
 
 #### Mach-O unwind tables and frames
 

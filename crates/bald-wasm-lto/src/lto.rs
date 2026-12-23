@@ -263,7 +263,11 @@ impl<'a> Lto<'a> {
         let opened = self.session(opts, bytes)?;
         let version = opened.session.runtime().version().to_owned();
         let read = || -> Result<Metadata<'a>> {
-            Ok(match opened.metadata_reader.read(bytes)? {
+            let metadata = match opened.metadata_reader.read(bytes)? {
+                Some(metadata) => Some(metadata),
+                None => opened.metadata_reader.rebuilt(bytes)?,
+            };
+            Ok(match metadata {
                 Some(metadata) => metadata,
                 None => {
                     let mut metadata: Metadata<'a> = opened.session.metadata(bytes)?.map_names(Cow::Owned);

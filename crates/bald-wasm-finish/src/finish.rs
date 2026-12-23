@@ -102,7 +102,10 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
                 name.get_or_insert(Cow::Borrowed(import.name));
             }
             let literal_functions = if let Some(pool) = archive_pool.as_deref().filter(|pool| {
-                functions.len() >= 4096
+                // After signature stubs come the linker's own functions, so
+                // the inputs' indices are not contiguous.
+                function_layout.signature_prefix == 0
+                    && functions.len() >= 4096
                     && functions.is_sorted()
                     && pool.current_num_threads() > 1
                     && functions.first().zip(functions.last()).is_some_and(|(a, b)| a.0 != b.0)

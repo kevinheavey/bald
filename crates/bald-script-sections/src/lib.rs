@@ -24,6 +24,9 @@ pub struct InputSpec {
     sections: Vec<Pattern>,
     /// `*(COMMON)`: this spec also claims allocated common symbols.
     pub common: bool,
+    /// Whether it also claims the common symbols of files no spec matches:
+    /// GNU ld puts those in the first section that names `COMMON`.
+    pub common_default: bool,
     /// `KEEP(...)`: the sections it matches survive `--gc-sections`.
     pub keep: bool,
     /// `SORT...(...)`: how the matched sections are ordered.
@@ -44,6 +47,7 @@ impl InputSpec {
             exclude: vec![],
             sections: vec![],
             common: false,
+            common_default: false,
             keep: false,
             sort: SortKind::None,
             pattern_sorts: vec![],
@@ -61,6 +65,7 @@ impl InputSpec {
             exclude: vec![],
             sections: vec![Pattern::Any],
             common,
+            common_default: common,
             keep: false,
             sort: SortKind::None,
             pattern_sorts: vec![(SortKind::None, false)],
@@ -137,6 +142,15 @@ impl InputSpec {
     #[inline]
     pub fn matches_common_file(&self, file: Source<'_>) -> bool {
         self.matches_file(file) && self.file.scopes().is_none_or(|scope| scope.common_matches(file))
+    }
+    /// Whether it claims the common symbols of every file, or of those left over.
+    pub fn takes_other_commons(&self) -> bool {
+        let every = || {
+            self.file.is_any()
+                && self.exclude.is_empty()
+                && !self.file.scopes().is_some_and(|scope| scope.common_is_selected())
+        };
+        self.common_default || every()
     }
 }
 const _: () = assert!(size_of::<InputSpec>() == size_of::<FilePattern>() + 3 * size_of::<Vec<Pattern>>() + 32);

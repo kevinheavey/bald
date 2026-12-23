@@ -136,6 +136,9 @@ pub struct State {
     /// constructors or retained data wait for a live definition, or None
     /// if one has none.
     pub witnesses: Option<Vec<Witness>>,
+    /// The archive members whose place among the inputs shows in the image:
+    /// an edit must select them in the same order.
+    pub ordered: Vec<String>,
     /// The full link's merged string pools (address, length): no input's
     /// place, so their bytes stay until a full link.
     pub strings: Vec<(u64, u64)>,
@@ -146,10 +149,11 @@ pub struct State {
 #[derive(Clone, Debug, Default)]
 pub struct Facts {
     pub witnesses: Option<Vec<Witness>>,
+    pub ordered: Vec<String>,
     pub strings: Vec<(u64, u64)>,
 }
 
-const MAGIC: &[u8; 8] = b"BWAREPLB";
+const MAGIC: &[u8; 8] = b"BWAREPLC";
 const ROOTS: [Root; 4] = [Root::Option, Root::Export, Root::Constructor, Root::Retained];
 type Checksum = bald_cache_codec::Checksum<0>;
 
@@ -157,8 +161,8 @@ impl State {
     /// Which object left out each definition its `dead` names; None when
     /// several did, as the link would choose among them by strength, which
     /// the state does not record.
-    pub fn left_out(&self) -> std::collections::HashMap<&str, Option<usize>> {
-        let mut dead = std::collections::HashMap::new();
+    pub fn left_out(&self) -> hashbrown::HashMap<&str, Option<usize>> {
+        let mut dead = hashbrown::HashMap::new();
         for (o, object) in self.objects.iter().enumerate() {
             for name in &object.dead {
                 dead.entry(name.as_str())
@@ -171,8 +175,8 @@ impl State {
 
     /// The objects but those `skip` names that define each global name,
     /// placed or left out.
-    pub fn definers(&self, skip: impl Fn(usize) -> bool) -> std::collections::HashMap<&str, Vec<usize>> {
-        let mut definers: std::collections::HashMap<&str, Vec<usize>> = std::collections::HashMap::new();
+    pub fn definers(&self, skip: impl Fn(usize) -> bool) -> hashbrown::HashMap<&str, Vec<usize>> {
+        let mut definers: hashbrown::HashMap<&str, Vec<usize>> = hashbrown::HashMap::new();
         for (o, r) in self.objects.iter().enumerate().filter(|&(o, _)| !skip(o)) {
             let functions = r.functions.iter().filter(|f| !f.local).map(|f| f.name.as_str());
             let data = r.data.iter().filter(|d| !d.local).map(|d| d.name.as_str());
@@ -196,6 +200,8 @@ impl State {
         out.word(u64::from(self.replaced));
         out.num(self.strings.len());
         self.strings.iter().for_each(|&(at, len)| [at, len].into_iter().for_each(|w| out.word(w)));
+        out.num(self.ordered.len());
+        self.ordered.iter().for_each(|name| out.blob(name.as_bytes()));
         out.num(self.objects.len());
         for object in &self.objects {
             out.blob(object.name.as_bytes());
@@ -242,7 +248,7 @@ impl State {
         // Chains share their units' and symbols' long names: each is kept
         // once, and the chains name them by their place in that table.
         let witnesses = self.witnesses.as_deref().unwrap_or_default();
-        let (mut table, mut ids, mut body) = (Vec::new(), std::collections::HashMap::new(), Vec::new());
+        let (mut table, mut ids, mut body) = (Vec::new(), hashbrown::HashMap::new(), Vec::new());
         let mut text = |body: &mut Vec<u8>, text: &'_ str| {
             let id = *ids.entry(text.to_owned()).or_insert_with(|| {
                 table.push(text.to_owned());
@@ -280,6 +286,7 @@ impl State {
         let memory = bald_wasm_room::DataExtent::restore(input.word()?, input.word()?)?;
         let replaced = input.word()? != 0;
         let strings = input.list::<16, _>(|input| Some((input.word()?, input.word()?)))?;
+        let ordered = input.list::<8, _>(Cursor::string)?;
         let objects = input.list::<32, _>(|input| {
             let name = input.string()?;
             let functions = input.list::<16, _>(|input| {
@@ -353,7 +360,7 @@ impl State {
             Some(Witness { target, root, nodes, import, broken })
         })?;
         let witnesses = complete.then_some(witnesses);
-        input.is_done().then_some(Self { output, memory, replaced, objects, witnesses, strings })
+        input.is_done().then_some(Self { output, memory, replaced, objects, witnesses, ordered, strings })
     }
 
     /// Where the state of the link whose cache is at `cache` is kept.
@@ -481,7 +488,7 @@ pub fn follow_patch(cache: &std::path::Path, before: (u64, u64), output: &std::p
         return follow(cache, before, output);
     }
     let Some(mut state) = State::load(cache).filter(|state| state.output == before) else { return };
-    let mut keys = std::collections::HashMap::new();
+    let mut keys = hashbrown::HashMap::new();
     for (o, object) in state.objects.iter().enumerate() {
         if let Some(key) = member_key(&object.name) {
             keys.entry(key).and_modify(|first: &mut Option<usize>| *first = None).or_insert(Some(o));
@@ -518,7 +525,7 @@ pub fn record(
     output: &std::path::Path,
     cache: &std::path::Path,
     objects: Option<Vec<(String, Object)>>,
-    Facts { witnesses, strings }: Facts,
+    Facts { witnesses, ordered, strings }: Facts,
     (global_base, stack_first, room): (Option<u64>, Option<u64>, Option<(u64, u64)>),
 ) {
     let memory = match room {
@@ -533,7 +540,7 @@ pub fn record(
             let objects = (objects.into_iter())
                 .map(|(name, object)| Object { name: bald_input_name::stable_input_name(&name).into_owned(), ..object })
                 .collect();
-            State { output, memory, replaced: false, objects, witnesses, strings }.save(cache);
+            State { output, memory, replaced: false, objects, witnesses, ordered, strings }.save(cache);
         }
         None => {
             let _ = std::fs::remove_file(State::path(cache));
@@ -573,6 +580,7 @@ mod tests {
                 features: vec!["simd128".into()],
                 producers: 99,
             }],
+            ordered: vec!["lib.a(at 8:m.o)".into()],
             witnesses: Some(vec![
                 Witness {
                     target: Target::Import { module: "wasi_snapshot_preview1".into(), name: "fd_write".into() },

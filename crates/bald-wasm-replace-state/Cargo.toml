@@ -16,6 +16,7 @@ bald-input-cache-io.workspace = true
 bald-input-fingerprint.workspace = true
 bald-input-name.workspace = true
 bald-wasm-room.workspace = true
+hashbrown.workspace = true
 
 [lints]
 workspace = true

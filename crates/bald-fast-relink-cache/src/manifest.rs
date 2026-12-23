@@ -64,7 +64,8 @@ pub(crate) fn decode<'arg: 'link, 'link>(
     let mut null_only = false;
     let mut names_inputs = false;
     for _ in 0..counts.misses {
-        let path = cursor.next_path()?.path;
+        let record = cursor.next_path()?;
+        let path = record.path;
         if bald_input_cache_notes::environment::is_probe(path) {
             continue;
         }
@@ -77,11 +78,11 @@ pub(crate) fn decode<'arg: 'link, 'link>(
                 warnings.push(warning);
                 names_inputs |= dependency != bald_args_diagnostics::WarningDependency::Command;
             }
-            None => misses.push(disk_path(root, path)),
+            None => misses.push((Cow::Borrowed(path), record.field_offset)),
         }
     }
 
-    let rename = if let CommandMatch::Rename { args_hash, rename_args_hash } = command {
+    let mut rename = if let CommandMatch::Rename { args_hash, rename_args_hash } = command {
         Some(decode_rename(
             loaded,
             &mut files,
@@ -94,6 +95,15 @@ pub(crate) fn decode<'arg: 'link, 'link>(
     } else {
         None
     };
+    if let Some(plan) = &mut rename {
+        rename_import_lists(plan, &mut misses)?;
+    }
+    let misses = (misses.into_iter())
+        .map(|(path, _)| match path {
+            Cow::Borrowed(path) => disk_path(root, path),
+            Cow::Owned(path) => Cow::Owned(disk_path(root, &path).into_owned()),
+        })
+        .collect();
     // A reused link repeats its warnings verbatim, and one about an input
     // (`>>> a.o:(main)`) names it as it was: renamed, it would name a file
     // this link did not read. Warnings about inputs that kept their names
@@ -112,6 +122,33 @@ pub(crate) fn decode<'arg: 'link, 'link>(
         file.disk_path = disk_path(root, file.path);
     }
     Some(InputManifest { files, misses, warnings, rename, null_only })
+}
+
+/// A WebAssembly link looks for a stub list beside each archive, by the
+/// archive's name: where it found none, a renamed archive must have none
+/// beside its new name, now and in later links.
+fn rename_import_lists(plan: &mut CacheRenamePlan, misses: &mut [(Cow<'_, str>, usize)]) -> Option<()> {
+    let list = |path: &str| Path::new(path).with_extension("imports").into_os_string().into_string().ok();
+    let mut lists: rustc_hash::FxHashMap<String, Vec<usize>> = Default::default();
+    for (i, (path, _)) in misses.iter().enumerate().filter(|(_, (path, _))| path.ends_with(".imports")) {
+        lists.entry(path.clone().into_owned()).or_default().push(i);
+    }
+    if lists.is_empty() {
+        return Some(());
+    }
+    for (old, new) in &plan.renamed {
+        let Some(at) = list(old).and_then(|old| lists.get(&old)) else { continue };
+        let new = list(new)?;
+        for &i in at {
+            let (path, field_offset) = &mut misses[i];
+            if path.len() != new.len() {
+                return None;
+            }
+            *path = Cow::Owned(new.clone());
+            plan.writes.push((*field_offset, new.clone()));
+        }
+    }
+    Some(())
 }
 
 fn decode_rename<'arg: 'link, 'link>(

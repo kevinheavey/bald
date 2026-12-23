@@ -901,6 +901,20 @@ name it as a C identifier, or link with `--no-incremental`. Nor may code of
 one input section run on into the next section's: incremental layouts put
 room between them.
 
+A Wasm re-place declines, and the link runs in full, when an edit could
+make a full link bind, extract or run something else. A new strong
+reference may load an earlier archive's member. A dropped one may leave a
+member unselected, also one still used by a name several inputs define:
+alone, that use extracts the first archive's. Thin or unindexed archives,
+`--start-lib` files, shared libraries and bitcode are not searched, so
+they may define any name nothing defined strongly before. A pulled member
+the link had nothing of must bring no constructors, exports or retained
+data, nor request, even in dead code, a member the link has not loaded. Nor may an edit move the loading of a member whose place shows
+(constructors of equal priority, or data in a section with `__start_` and
+`__stop_`), or of one that requests a name several inputs define. An
+import, or a member with constructors or retained data, that only a weak
+reference keeps live has no witness: such a link's edits all run in full.
+
 Gold's `--incremental-full` and other `--incremental-*` modes are rejected;
 they do not map to Bald's relink cache. Use `--incremental` to enable Bald's
 incremental linking.

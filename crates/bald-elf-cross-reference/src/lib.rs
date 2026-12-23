@@ -115,19 +115,16 @@ pub fn render(
             }
         }
     }
-    // Sort by the original symbol bytes before applying GNU demangling.
-    let mut rows: Vec<_> = table.0.into_iter().flatten().collect();
-    par.sort_unstable_by(&mut rows, |a, b| a.0.cmp(&b.0));
+    let rows = sorted_rows(par, table.0, demangle);
     print_rows(par, &rows, |rows, out| {
-        for (name, Uses { definitions, references, winner }) in rows {
+        for (name, _, Uses { definitions, references, winner }) in rows {
             // The definition the link kept comes first.
             let kept = winner.and_then(|(file, _)| definitions.iter().position(|&at| at == file)).unwrap_or(0);
             let (before, from) = definitions.split_at(kept);
             let (kept, after) = from.split_at(from.len().min(1));
             let mut users = [kept, before, after, references].into_iter().flatten().copied();
             let Some(first) = users.next() else { continue };
-            let demangled = demangle.then(|| bald_demangle::gnu(name)).flatten();
-            push_line(out, demangled.as_ref().map_or(name.as_ref(), |s| s.as_bytes()), &names[first]);
+            push_line(out, name, &names[first]);
             for file in users {
                 push_line(out, b"", &names[file]);
             }
@@ -205,6 +202,26 @@ fn by_shard<'a, T: Send>(
         .collect()
 }
 
+/// The names as the table prints them, any mangled spelling, and their uses.
+type ShownRow<'a> = (Cow<'a, [u8]>, Option<Cow<'a, [u8]>>, Uses);
+
+/// GNU ld sorts by the names it prints, which it demangles first.
+fn sorted_rows<'a>(par: &bald_par::Par, shards: Vec<Shard<'a>>, demangle: bool) -> Vec<ShownRow<'a>> {
+    use rayon::iter::ParallelIterator;
+    fn shown<'a>(demangle: bool, (name, uses): (Cow<'a, [u8]>, Uses)) -> ShownRow<'a> {
+        match demangle.then(|| bald_demangle::gnu(&name)).flatten() {
+            Some(demangled) => (Cow::Owned(demangled.into_bytes()), Some(name), uses),
+            None => (name, None, uses),
+        }
+    }
+    let mut rows: Vec<ShownRow<'a>> = par
+        .into_iter(shards)
+        .flat_map_iter(|shard| shard.into_iter().map(move |entry| shown(demangle, entry)))
+        .collect();
+    par.sort_unstable_by(&mut rows, |a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+    rows
+}
+
 /// Print runs of rows in parallel, below the table's heading.
 fn print_rows<T: Sync>(par: &bald_par::Par, rows: &[T], print: impl Fn(&[T], &mut Vec<u8>) + Sync) -> Vec<u8> {
     use rayon::iter::ParallelIterator;
@@ -219,9 +236,10 @@ fn print_rows<T: Sync>(par: &bald_par::Par, rows: &[T], print: impl Fn(&[T], &mu
     bald_parallel_write::par_flatten(par, parts)
 }
 
+/// Both linkers pad the symbol to 50 columns, with a space at least.
 fn push_line(out: &mut Vec<u8>, symbol: &[u8], file: &[u8]) {
     out.extend_from_slice(symbol);
-    out.resize(out.len() + 50usize.saturating_sub(symbol.len()), b' ');
+    out.resize(out.len() + 50usize.saturating_sub(symbol.len()).max(1), b' ');
     out.extend_from_slice(file);
     out.push(b'\n');
 }

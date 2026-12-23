@@ -2,7 +2,7 @@ use crate::Options;
 use anyhow::{Context, Result, ensure};
 use bald_wasm_incr_snapshot::record::{InputFile, InputKind};
 use bald_wasm_inputs::inputs::{ArchivePool, EagerInputs, LazyInputs, PARSE_MIN_BYTES, parse_native_inputs};
-use hashbrown::HashMap;
+use hashbrown::{HashMap, HashSet};
 use std::borrow::Cow;
 
 pub struct LoadedInputs<'ctx, 'a> {
@@ -50,6 +50,8 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: LoadedInputs<'ctx, 'a>) -> Resu
     // Lookup-only maps: input/library order decides winners, not iteration.
     let mut shared_definitions = HashMap::new();
     let mut stubs = HashMap::<String, Vec<String>>::new();
+    // The symbols a stub library listed: its dependencies are the first one's.
+    let mut listed = HashSet::<String>::new();
     let mut preloaded = crate::heap::preload(par, context, opts, environment);
     let mut archive_pool = None;
     let mut archive_work = 0usize;
@@ -115,6 +117,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: LoadedInputs<'ctx, 'a>) -> Resu
         });
         if bytes.starts_with(b"#STUB") {
             flush!()?;
+            let mut own = HashMap::new();
             for line in std::str::from_utf8(bytes)?
                 .lines()
                 .skip(1)
@@ -125,13 +128,14 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: LoadedInputs<'ctx, 'a>) -> Resu
             {
                 // As in wasm-ld, a symbol without a colon has no dependencies.
                 let (symbol, deps) = line.split_once(':').unwrap_or((line, ""));
-                stubs.insert(
+                own.insert(
                     symbol.trim_matches(' ').to_owned(),
                     // Empty leading/interior slots are mandatory dependencies;
                     // an empty list or one trailing delimiter adds no slot.
                     deps.split_terminator(',').map(|name| name.trim_matches(' ')).map(str::to_owned).collect(),
                 );
             }
+            stubs.extend(own.into_iter().filter(|(symbol, _): &(String, _)| listed.insert(symbol.clone())));
             continue;
         }
         let library = crate::dso::Library::parse(path, bytes).with_context(|| format!("reading {}", path.display()));

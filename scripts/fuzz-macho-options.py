@@ -70,7 +70,13 @@ EXPECTED = [
     (r"^view: image: \+\('library', 'MachoLink.Loading.weak', '/usr/lib/libSystem.B.dylib'[^)]*\) "
      r"-\('library', 'MachoLink.Loading.regular', '/usr/lib/libSystem.B.dylib'[^)]*\)$",
      'only optional names come from it, but ld64.lld also asks it for dyld_stub_binder'),
-    (r"^view: exports: (-\('\w+', '-', 'reexport'.*?\) ?)+$", 'ld64.lld re-exports names from programs'),
+    (r"^view: exports: (-\('\w+', '(-|weak)', 'reexport'.*?\) ?)+$", 'ld64.lld re-exports names from programs'),
+    (r'^refused: .*input section \S+__got conflicts with a synthetic section',
+     'ld64.lld refuses it too, or leaves the slots of that section empty'),
+    (r"^view: image: \+\('library', 'MachoLink.Loading.reexport', '/usr/lib/libgen.dylib'[^)]*\)$",
+     'ld64.lld drops an unused library that allows it, even if told to re-export it'),
+    (r"^view: pointers: \('_zq\d+', 0\): \('\w+', 0\) not \('\w+', 0\)$",
+     'they lead past the end of an array, and the program checks them'),
 ]
 
 
@@ -273,6 +279,8 @@ class Case:
     def __init__(self, seed, wd, linkers):
         self.seed, self.wd, self.linkers = seed, wd, linkers
         self.found, self.step = [], 0
+        # Whether the programs of both linkers must do the same.
+        self.runs_alike = True
 
     def complain(self, kind, message, **more):
         for match, _ in EXPECTED:
@@ -297,6 +305,10 @@ class Case:
                 self.complain('crash', text[:800], args=args)
             if name == 'bald':
                 ours = text
+        if ok['bald'] and not ok['lld'] and '-dead_strip' in args and any(a.startswith('-exported_symbol') for a in args) \
+                and all('undefined symbol' in x for x in text.splitlines() if 'error:' in x):
+            # An export list that names a hidden symbol keeps it, and what it uses, only in ld64.lld.
+            return False
         if ok['bald'] != ok['lld']:
             what = ours if ok['lld'] else 'only bald links: ' + text
             self.complain('refused' if ok['lld'] else 'accepted', what[:800], args=args)
@@ -362,6 +374,10 @@ def one(seed, work, linkers):
             case.complain('refused', '-r: ' + out[:800], args=joined)
             return dict(seed=seed, status='diff', arch=arch, style=style, shape='-r', version=version, flags=flags, found=case.found)
         objs.insert(r.randint(0, len(objs)), 'joined.o')
+        with open(os.path.join(wd, 'joined.o'), 'rb') as f:
+            # MH_SUBSECTIONS_VIA_SYMBOLS. Without it, ld64.lld gives every
+            # function the first exception table.
+            case.runs_alike = style == 'c' or bool(int.from_bytes(f.read(28)[24:], 'little') & 0x2000)
 
     def grouped(objects, tag):
         """Command-line arguments for some objects: plain or in archives."""
@@ -427,7 +443,7 @@ def one(seed, work, linkers):
                 a, b = (behaviour(ran[n], folds) for n in ('bald', 'lld'))
                 if a['error'] and b['error'] and not (a['error'] == b['error'] == 'import'):
                     a, b = dict(error='both'), dict(error='both')
-                if a != b and not only_lld_wrong(a, b, extra) and not reordered(linkers.checkers, wd):
+                if case.runs_alike and a != b and not only_lld_wrong(a, b, extra) and not reordered(linkers.checkers, wd):
                     case.complain('run', diff(a, b), args=args + extra)
     if not case.found:
         shutil.rmtree(wd, ignore_errors=True)

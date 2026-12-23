@@ -1,5 +1,6 @@
 // LLVM supplies runtime-symbol hints, including upgrades of older bitcode.
 // Resolution metadata extraction and decoding are implemented in Rust.
+#include "targets.h"
 #include "llvm/Config/llvm-config.h"
 #include "llvm/Bitcode/BitcodeReader.h"
 #include "llvm/Object/IRSymtab.h"
@@ -67,6 +68,7 @@ BALD_EXPORT uint32_t bald_wasm_bitcode_symbols(const char *bytes, size_t size,
   auto contents = llvm::getBitcodeFileContents(
       llvm::MemoryBufferRef(llvm::StringRef(bytes, size), ""));
   if (!contents) { llvm::consumeError(contents.takeError()); return 0; }
+  registerTargets();
   auto file = llvm::irsymtab::readBitcode(*contents);
   if (!file) { llvm::consumeError(file.takeError()); return 0; }
   for (const auto &symbol : file->TheReader.symbols()) {
@@ -91,6 +93,7 @@ BALD_EXPORT uint32_t bald_wasm_bitcode_comdats(const char *bytes, size_t size,
   auto contents = llvm::getBitcodeFileContents(
       llvm::MemoryBufferRef(llvm::StringRef(bytes, size), ""));
   if (!contents) { llvm::consumeError(contents.takeError()); return 0; }
+  registerTargets();
   auto file = llvm::irsymtab::readBitcode(*contents);
   if (!file) { llvm::consumeError(file.takeError()); return 0; }
   for (const auto &symbol : file->TheReader.symbols()) {
@@ -107,6 +110,7 @@ BALD_EXPORT uint32_t bald_lto_ir_tables(const char *bytes, size_t size,
   auto contents = llvm::getBitcodeFileContents(
       llvm::MemoryBufferRef(llvm::StringRef(bytes, size), ""));
   if (!contents) { llvm::consumeError(contents.takeError()); return 0; }
+  registerTargets();
   auto file = llvm::irsymtab::readBitcode(*contents);
   if (!file) { llvm::consumeError(file.takeError()); return 0; }
   // Compatible tables borrow the input; rebuilt ones own their buffers.

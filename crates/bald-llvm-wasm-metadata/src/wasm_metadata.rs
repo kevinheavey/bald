@@ -53,12 +53,25 @@ impl Reader {
         self.runtime.comdats(bytes)
     }
 
-    /// Absent or mismatched LLVM symbol tables require libLTO metadata parsing.
+    /// None for an absent or mismatched LLVM symbol table ([`Reader::rebuilt`]).
     pub fn read<'a>(&self, bytes: &'a [u8]) -> Result<Option<Metadata<'a>>> {
         let tables = bald_llvm_irsymtab::bitstream::extract(bytes)?;
         if bald_env::get(bald_env::Var::LlvmOverrideProducer).is_some() {
             return Ok(None);
         }
         crate::symtab::read(tables.symbols, tables.strings, &self.producer, tables.modules)
+    }
+
+    /// The metadata of bitcode another LLVM wrote, from the symbol table
+    /// this one rebuilds for it: libLTO's own symbol list has another order
+    /// and loses weak assembly symbols and hidden references. None if the
+    /// helper predates the query.
+    pub fn rebuilt<'a>(&self, bytes: &[u8]) -> Result<Option<Metadata<'a>>> {
+        let _operation = bald_llvm_lto_core::runtime::operation();
+        let Some((table, strings)) = self.runtime.tables(bytes)? else { return Ok(None) };
+        let modules = bald_llvm_irsymtab::bitstream::extract(bytes)?.modules;
+        let producer = bald_llvm_irsymtab::range::<4, 1>(&table, &strings)?;
+        let metadata = crate::symtab::read(&table, &strings, producer, modules)?;
+        Ok(metadata.map(|metadata| metadata.map_names(|name| Cow::Owned(name.into_owned()))))
     }
 }

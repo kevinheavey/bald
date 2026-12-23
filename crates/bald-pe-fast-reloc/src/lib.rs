@@ -1,6 +1,8 @@
 //! Relocations that touch only their field, and fields of debug sections
 //! that wait for the final section count.
 
+pub mod thunk;
+
 use bald_binary_read::endian::{ByteOrder, Endian, Le};
 use bald_coff_types::{
     IMAGE_REL_AMD64_ADDR32NB, IMAGE_REL_AMD64_ADDR64, IMAGE_REL_AMD64_REL32, IMAGE_REL_AMD64_REL32_5,
@@ -79,6 +81,46 @@ pub fn apply_fast(
             Le::put_at::<u32>(file, at, value);
         }
         Fast::No => return false,
+    }
+    true
+}
+
+/// The RVA field of an ordinary section, whose sum with its addend may also
+/// be below zero. Leaves a field that does not fit to the full path.
+pub fn write_local_rva(file: &mut [u8], field: usize, target: u64) -> bool {
+    let Ok(target) = u32::try_from(target) else { return false };
+    let Some(addend) = Endian::Little.read::<i32>(file, field) else { return false };
+    let value = i64::from(target) + i64::from(addend);
+    if value > i64::from(u32::MAX) {
+        return false;
+    }
+    Le::put_at::<u32>(file, field, value as u32);
+    true
+}
+
+/// Add to a 32-bit field modulo 4 GiB, if the image has it.
+#[must_use]
+pub fn add_wrapping(file: &mut [u8], field: usize, value: u32) -> bool {
+    let Some(addend) = Endian::Little.read::<u32>(file, field) else { return false };
+    Le::put_at::<u32>(file, field, addend.wrapping_add(value));
+    true
+}
+
+/// Store the address `value`, of four bytes in a PE32 image, if the image has
+/// the field.
+#[must_use]
+pub fn write_address(file: &mut [u8], field: usize, value: u64, pe32: bool) -> bool {
+    if pe32 {
+        let Ok(value) = u32::try_from(value) else { return false };
+        if Endian::Little.read::<u32>(file, field).is_none() {
+            return false;
+        }
+        Le::put_at::<u32>(file, field, value);
+    } else {
+        if Endian::Little.read::<u64>(file, field).is_none() {
+            return false;
+        }
+        Le::put_at::<u64>(file, field, value);
     }
     true
 }

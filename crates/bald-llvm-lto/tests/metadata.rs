@@ -246,6 +246,7 @@ fn resolution_fields_match_liblto_reader() {
     .unwrap();
     for width in [32, 64] {
         for mode in ["full", "thin"] {
+            let mut matching = None;
             for mismatch in [false, true] {
                 let object = directory.path().join("symbols.bc");
                 let mut command = Command::new(&clang_path);
@@ -276,6 +277,15 @@ fn resolution_fields_match_liblto_reader() {
                 assert!(!old.adapter_symbols_ordered);
                 let new = reader.read(&bytes).unwrap();
                 assert_eq!(new.is_none(), mismatch, "producer routing");
+                // What LLVM rebuilds for another's bitcode is what its own
+                // has: the same symbols and flags, in the same order.
+                let rebuilt = reader.rebuilt(&bytes).unwrap().unwrap();
+                assert!(rebuilt.adapter_symbols_ordered);
+                if let Some(metadata) = &new {
+                    matching = Some(metadata.symbols.iter().map(|(n, f)| (n.to_vec(), *f)).collect::<Vec<_>>());
+                }
+                let symbols: Vec<_> = rebuilt.symbols.iter().map(|(n, f)| (n.to_vec(), *f)).collect();
+                assert_eq!(Some(&symbols), matching.as_ref(), "wasm{width} {mode} mismatch={mismatch}");
                 // The Rust block reader handles wrappers and concatenation.
                 let mut wrapped = Vec::new();
                 for word in [0x0b17c0deu32, 0, 20, bytes.len() as u32, 0] {

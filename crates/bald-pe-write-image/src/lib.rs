@@ -8,7 +8,7 @@ use bald_error::implementation::integer_context as int_context;
 use bald_pe_import as import;
 use bald_pe_write_plan::{aligned_size, output_range};
 use bald_pe_write_prepare::{IdataSection, Prepared};
-use bald_pe_write_reloc::imports::write_import_thunk;
+use bald_pe_fast_reloc::thunk::{write_i386, write_import_thunk};
 
 use bald_pe_image_layout::symbols::ImportAddresses;
 use bald_pe_image_section_layout::ImageLayout;
@@ -173,9 +173,7 @@ pub fn write_imports(
                 // moves with the image.
                 let slot = u32::try_from(image_base + *slot_rva)
                     .map_err(|error| int_context(error, "a 32-bit import slot's address exceeds u32"))?;
-                let thunk = &mut file[range];
-                thunk[..2].copy_from_slice(&[0xff, 0x25]);
-                Le::put_at::<u32>(thunk, 2, slot);
+                write_i386(&mut file[range], slot)?;
                 base_relocations.push((thunk_rva + 2, bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW));
                 continue;
             }

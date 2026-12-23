@@ -9,13 +9,12 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-binary-read.workspace = true
 bald-pe-import.workspace = true
+bald-pe-write-plan.workspace = true
 bstr.workspace = true
 bald-aarch64-encoding.workspace = true
 anyhow.workspace = true
 bald-arithmetic.workspace = true
-bald-error.workspace = true
 rustc-hash.workspace = true
 
 [lints]
@@ -24,3 +23,6 @@ workspace = true
 [[bench]]
 name = "plan"
 harness = false
+
+[dev-dependencies]
+bald-binary-read.workspace = true

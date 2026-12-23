@@ -8,11 +8,11 @@
 //! into it; its x64 thunk follows the x64 code, and the delay-load code
 //! follows the x64 thunks.
 use anyhow::{Context, Result, ensure};
-use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff::CoffObject;
 use bald_coff_archive::ShortImport;
 use bald_pe_arm64ec_imports::{CODE, ICALL_HELPER};
 use bald_pe_arm64ec_order::{RANGE_ALIGNMENT, Range};
+use bald_pe_fast_reloc::thunk::{self, write_check, write_import_thunk};
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
 use bald_pe_write_plan::{Def, IMAGE_REL_BASED_DIR64, OutSec};
 use bald_pe_write_prepare::Prepared;
@@ -29,10 +29,10 @@ const AUX_DELAY_IAT: &[u8] = b".didat$9";
 const X64_THUNK: u64 = 6;
 const X64_ALIGNMENT: u64 = 16;
 const AUX_THUNK: u64 = 12;
-const CHECK: u64 = 20;
+const CHECK: u64 = thunk::CHECK as u64;
 /// A check thunk whose helper a branch cannot reach ends in a range
 /// extension instead (`ImportThunkChunkARM64EC::extendRanges`).
-const CHECK_EXTENDED: u64 = 28;
+const CHECK_EXTENDED: u64 = thunk::CHECK_EXTENDED as u64;
 const BRANCH_REACH: i64 = 1 << 27;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -360,14 +360,14 @@ impl Imports {
             let mut code = [0u8; CHECK_EXTENDED as usize];
             let code = &mut code[..thunk.size as usize];
             match thunk.kind {
-                Kind::X64 => bald_pe_write_reloc::imports::write_import_thunk(code, false, rva, iat)?,
-                Kind::Aux => bald_pe_write_reloc::imports::write_import_thunk(code, true, rva, aux)?,
+                Kind::X64 => write_import_thunk(code, false, rva, iat)?,
+                Kind::Aux => write_import_thunk(code, true, rva, aux)?,
                 Kind::Check => {
                     let helper = helper.with_context(|| {
                         bald_error::resolution(bald_pe_names::undefined_symbol(ICALL_HELPER, None, false, false))
                     })?;
                     let exit = self.exits.get(&thunk.import).and_then(|exit| symbols.definitions.get(exit.as_slice()));
-                    check_thunk(code, rva, iat, exit.map_or(0, |exit| exit.rva), helper)?;
+                    write_check(code, rva, iat, exit.map_or(0, |exit| exit.rva), helper)?;
                     // Each auxiliary entry starts out at its check thunk.
                     let tables = self.tables(import);
                     for (at, (out, offset)) in [(aux, (tables.aux, 0)), (copy, tables.copy)] {
@@ -560,33 +560,6 @@ fn text_layout(contributions: &[Contribution], size: u64, thunks: &mut [Thunk], 
     let delay = delay.map(|size| (x64_end.unwrap_or(if x64_start.is_some() { end } else { x64_at }), size));
     let size = (x64_end.into_iter().chain(delay.map(|(offset, size)| offset + size))).fold(end, u64::max);
     TextLayout { at, shift, x64_shift, size, delay }
-}
-
-/// A check thunk at `rva`: it loads the regular table's entry `iat` and the
-/// exit thunk's address, and goes to the call helper, by a branch or, out of
-/// its reach, a range extension.
-fn check_thunk(code: &mut [u8], rva: u64, iat: u64, exit: u64, helper: u64) -> Result<()> {
-    let page = |target: u64, at: u64| ((target >> 12) as i64) - ((at >> 12) as i64);
-    let adrp = |register: u32, target: u64, at: u64| {
-        bald_aarch64_encoding::patch_adr(0x9000_0000 | register, page(target, at))
-    };
-    let add = |register: u32, target: u64| {
-        bald_aarch64_encoding::patch_field(0x9100_0000 | register << 5 | register, 10, 12, (target & 0xfff) as u32)
-    };
-    ensure!(iat.is_multiple_of(8), "ARM64EC import table entry is not eight-byte aligned");
-    let ldr = bald_aarch64_encoding::patch_field(0xf940_016b, 10, 12, ((iat & 0xfff) >> 3) as u32);
-    let mut words = vec![adrp(11, iat, rva), ldr, adrp(10, exit, rva + 8), add(10, exit)];
-    let reach = helper as i64 - (rva as i64 + 16);
-    if code.len() as u64 == CHECK {
-        ensure!((-BRANCH_REACH..BRANCH_REACH).contains(&reach), "ARM64EC check thunk cannot reach its call helper");
-        words.push(bald_aarch64_encoding::patch_field(0x1400_0000, 0, 26, (reach >> 2) as u32 & 0x03ff_ffff));
-    } else {
-        words.extend([adrp(16, helper, rva + 16), add(16, helper), 0xd61f_0200]);
-    }
-    for (at, word) in words.into_iter().enumerate() {
-        Le::put_at::<u32>(code, at * 4, word);
-    }
-    Ok(())
 }
 
 /// Where an input section lies: its output section (a merge's target) and

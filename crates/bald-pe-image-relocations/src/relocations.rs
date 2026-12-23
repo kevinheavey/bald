@@ -190,7 +190,7 @@ fn apply_section(
         && opts.interiors.is_none()
         && symbols.local_rvas.get(oi).is_some_and(|local| {
             bald_pe_resolve_target::import_rva::local(object, si, machine, local)
-                .is_some_and(|(field, target)| bald_pe_write_reloc::imports::write_local_rva(file, field, target))
+                .is_some_and(|(field, target)| bald_pe_fast_reloc::write_local_rva(file, field, target))
         })
     {
         return Ok(());

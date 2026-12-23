@@ -178,7 +178,7 @@ pub fn apply<'a>(
         // As in wasm-ld, __real_ of an undefined name is that symbol, bound
         // as every reference to it before wrapping merges: weak only if all
         // are. The __real_ references' own binding plays no part.
-        let weak = (defined.is_none() && !relocatable).then(|| {
+        let weak = defined.is_none().then(|| {
             primary.clone().all(|(_, _, s)| !s.undefined() || s.weak())
         });
         let Some(original) = original else {
@@ -208,7 +208,7 @@ pub fn apply<'a>(
         let target = defs.get(wrapper.as_str()).copied().or_else(|| find_global(objects, active, &wrapper));
         // wasm-ld adds the wrapper as a strong undefined symbol: a weak
         // declaration of a missing one no longer reads as null.
-        if !relocatable && target.is_some_and(|(o, s)| objects[o].symbols[s].undefined()) {
+        if target.is_some_and(|(o, s)| objects[o].symbols[s].undefined()) {
             for (object, _) in objects.iter_mut().zip(&*active).filter(|(_, a)| **a) {
                 let references = object.symbols.iter_mut().filter(|s| s.undefined() && !s.local() && s.name == wrapper);
                 references.for_each(|s| s.flags &= !1);

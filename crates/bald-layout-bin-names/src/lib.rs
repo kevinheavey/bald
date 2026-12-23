@@ -286,6 +286,20 @@ pub fn scripted_orphan_name<'link>(
         _ => name,
     }
 }
+/// `scripted_orphan_name`, but `.bss` for the COMMON symbols of a file that
+/// no script description claims.
+#[inline(always)]
+pub fn unclaimed_name<'link, const COMMON: bool>(
+    object: &ObjectFile<'link>,
+    name: &'link [u8],
+    shdr: &Shdr,
+    naming: OrphanNaming,
+) -> &'link [u8] {
+    if COMMON && object.common_storage.is_some() && name == b"COMMON" {
+        return b".bss";
+    }
+    scripted_orphan_name(object, name, shdr, naming)
+}
 /// Built-in destination without consulting script claims or section headers.
 #[inline(always)]
 pub fn default_orphan_name<'name>(

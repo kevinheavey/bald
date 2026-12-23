@@ -101,6 +101,26 @@ theorem read64 (file : Slice Std.U8) (k : Std.Usize) :
         U64.Insts.Bald_binary_readEndianIntArrayU88TryFromSliceError.SIZE,core.option.FromResidual.from_residual]
     simp only [get,bind_ok]
 
+/-- An unsigned 32-bit number, if the buffer has it. -/
+theorem read_word (file : Slice Std.U8) (k : Std.Usize) :
+    if k.val+4 ≤ file.val.length then
+      ∃ v, Endian.read U32.Insts.Bald_binary_readEndianIntArrayU84TryFromSliceError .Little file k = ok (some v) ∧
+        v.val = word file.val k.val 4
+    else Endian.read U32.Insts.Bald_binary_readEndianIntArrayU84TryFromSliceError .Little file k = ok none := by
+  have h := cut file k 4#usize
+  simp only [show (4#usize).val = 4 from rfl] at h
+  split_ifs at h ⊢ with room
+  · obtain ⟨e,s,add,get,is⟩ := h
+    obtain ⟨a,arr,same⟩ := array (n := 4#usize) s (by rw [is,PeStore.field_length room]; rfl)
+    refine ⟨core.num.U32.from_le_bytes a,?_,by rw [Stub.word32,same,is]; rfl⟩
+    simp only [Endian.read,lift,bind_ok,add,core.option.Try.branch,get,arr,core.result.Result.ok,
+        U32.Insts.Bald_binary_readEndianIntArrayU84TryFromSliceError.SIZE,
+        U32.Insts.Bald_binary_readEndianIntArrayU84TryFromSliceError.from_bytes]
+  · rcases h with add | ⟨e,add,get⟩ <;>
+      simp only [Endian.read,lift,bind_ok,add,core.option.Try.branch,
+        U32.Insts.Bald_binary_readEndianIntArrayU84TryFromSliceError.SIZE,core.option.FromResidual.from_residual]
+    simp only [get,bind_ok]
+
 /-- A 16-bit number that the buffer has. -/
 theorem get16 (file : Slice Std.U8) (k : Std.Usize) (room : k.val+2 ≤ file.val.length) :
     ∃ v, ByteOrder.get_at.default (Order.Insts.Bald_binary_readEndianByteOrder false)

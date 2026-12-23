@@ -401,3 +401,39 @@ fn exception_reference_function_type() {
         assert!(bytes.windows(5).any(|w| w == [0x60, 1, 0x69, 1, 0x69]));
     }
 }
+
+/// A large link names its functions from many threads. A signature stub
+/// for the first of them puts the linker's own functions between it and
+/// the rest.
+#[test]
+fn functions_after_a_first_signature_stub_keep_their_names() {
+    let Some(t) = crate::support::wasm_setup() else { return };
+    let dir = t.path();
+    let flags = ["-O1", "-ffunction-sections"];
+    let mut inputs = vec![
+        crate::support::compile(dir, "a", "int f(int); int (*p)(int) = f; void unused(void) { f(1); }", &flags),
+        crate::support::compile(
+            dir,
+            "b",
+            "int f(void) { return 7; } __attribute__((weak)) void w(void); extern int (*p)(int);\n\
+             __attribute__((export_name(\"go\"))) int go(void) { w(); return p != 0; }",
+            &flags,
+        ),
+    ];
+    for unit in ["m0", "m1"] {
+        use std::fmt::Write as _;
+        // The data makes the inputs large enough for a link to start threads.
+        let mut source = format!("char pad_{unit}[1 << 20] = {{1}};\n");
+        for i in 0..2200 {
+            writeln!(source, "__attribute__((export_name(\"{unit}_{i}\"))) int {unit}_{i}(int x) {{ return x + {i}; }}")
+                .unwrap();
+        }
+        inputs.push(crate::support::compile(dir, unit, &source, &flags));
+    }
+    let (reference, bald) = crate::support::link_both(dir, &["--no-entry"], &inputs);
+    let names = |module: &[u8]| crate::support::names(module, 1);
+    // Only Bald makes the stub (see PARITY.md), before every other function.
+    let mut named = names(&bald);
+    assert_eq!(named.remove(0), "signature_mismatch:f");
+    assert!(named == names(&reference), "the function names differ");
+}

@@ -153,6 +153,12 @@ class Checkers:
         # Bald marks an image with selector stubs as an Objective-C one, or the
         # runtime would not register the selectors.
         a['sections'] -= {x for x in a['words'] - b['sections'] if x[1] == '__objc_imageinfo'}
+        # `-rename_segment` also moves ld64.lld's lazy pointers, perhaps alone.
+        named = {x[1] for x in a['image'] if x[0] == 'segment'}
+        b['image'] = {x for x in b['image'] if x[:2] != ('segment', '__MYDATA') or x[1] in named}
+        if '-no_data_const' in args:
+            # ld64.lld still puts the initializers of some objects there.
+            b['image'] = {x for x in b['image'] if x[:2] != ('segment', '__DATA_CONST') or x[1] in named}
         # ld64.lld counts weak definitions, and definitions that override weak
         # ones, even if they are hidden, where dyld cannot find them.
         public = {x[0] for x in b['exports']}
@@ -181,8 +187,9 @@ class Checkers:
             # ld64.lld marks a name optional for the sake of whichever library
             # it found it in, though any library can then define it. And it
             # looks a weak definition up twice.
+            both = {x[1] for x in a['binds'] if x[0] == 'weak'} & {x[1] for x in b['binds'] if x[0] == 'weak'}
             for v in (a, b):
-                v['binds'] = {x[:3] for x in v['binds'] if x[0] != 'weak'}
+                v['binds'] = {x[:3] for x in v['binds'] if x[0] != 'weak' and x[1] not in both}
                 v['undefined'] = {x[:2] for x in v['undefined']}
         bound = {x[1] for x in b['binds']}
         b['undefined'] = {u for u in b['undefined'] if u in a['undefined'] or u[0] in bound}
@@ -251,7 +258,7 @@ def leads(a, b):
     wrong = [f'{k}: {ours[k]} not {theirs[k]}' for k in sorted(ours.keys() & theirs.keys())
              if ours[k] and theirs[k] and ours[k] != theirs[k]
              # Far from a name, the data in between can be laid out differently.
-             and (0 == ours[k][1] == theirs[k][1] or len(ours[k]) != len(theirs[k]))]
+             and (0 == ours[k][1] == theirs[k][1] or len(ours[k]) != len(theirs[k]) and k[1] < 64)]
     return ['pointers: ' + ' '.join(wrong[:5])] if wrong else []
 
 

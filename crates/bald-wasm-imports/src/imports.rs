@@ -12,7 +12,7 @@ use bald_wasm_import_names::{
 };
 use bald_wasm_metadata::metadata::display_name;
 use bald_wasm_object::object::Object;
-use bald_wasm_options::SyntheticGlobal;
+use bald_wasm_options::{RuntimeExport, SyntheticGlobal};
 use bald_wasm_resolution::link::{function_type_index, symbol_ref};
 use bald_wasm_select::select::add_export;
 use bald_wasm_signature_stubs::function_signature_is;
@@ -165,7 +165,10 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             && s.undefined()
             && traits_cell.get_or_init(|| undefined_function_traits(objects, active, ir_references))[i].contains(s.name)
     };
-    let hidden = |s: &bald_wasm_object::object::Symbol<'_>| traits(0, s);
+    // A library's definition replaces the reference and its visibility.
+    let hidden = |s: &bald_wasm_object::object::Symbol<'_>| {
+        traits(0, s) && !shared_definitions.contains_key(output_name(opts, s.name))
+    };
     let absolute = std::cell::OnceCell::new();
     let mut values = crate::values::SymbolValues::for_sorted_keys(objects.len(), &symbols);
     let mut synthetic_globals = Vec::new();
@@ -781,16 +784,18 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             }
         }
     }
-    // An export can name the non-PIC stack pointer even when no code uses
-    // it. Without garbage collection wasm-ld keeps it anyway.
+    // An export or a stub library can name the non-PIC stack pointer when no
+    // code uses it. Without garbage collection wasm-ld keeps it anyway.
     let named = |name| {
         opts.module.entry.as_deref() == Some(name)
             || (opts.exports.iter().chain(&opts.export_if_defined)).any(|n| n == name)
     };
+    let runtime = &selection.runtime_exports;
+    let exported = |g: SyntheticGlobal| named(g.name()) || runtime.contains(&RuntimeExport::Global(g));
     let stack_pointer = opts.stack_pointer();
     if !opts.pic()
         && !opts.relocatable()
-        && (named(stack_pointer.name()) || opts.export_all || opts.export_dynamic || !opts.module.gc.enabled())
+        && (exported(stack_pointer) || opts.export_all || opts.export_dynamic || !opts.module.gc.enabled())
         && !defs.contains_key(stack_pointer.name())
         && !synthetic_global_ids.contains_key(&stack_pointer)
     {
@@ -802,7 +807,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     for base in [SyntheticGlobal::MemoryBase, SyntheticGlobal::TableBase] {
         if !opts.pic()
             && !opts.relocatable()
-            && (opts.export_all || named(base.name()))
+            && (opts.export_all || exported(base))
             && !defs.contains_key(base.name())
             && !synthetic_global_ids.contains_key(&base)
         {

@@ -126,6 +126,7 @@ pub(crate) fn side_effects(opts: &Options) -> bool {
         || opts.dependency_file.as_deref().is_some_and(bald_special_output::is_special)
         || opts.lto_object.is_some()
         || opts.lto_adapter.save_temps
+        || opts.lto_adapter.debug_pass_manager
         || bald_wasm_options::thin_outputs::requested(&opts.lto_adapter)
         || matches!(opts.build_id, Some(bald_wasm_binary::build_id::BuildId::Uuid))
 }
@@ -226,7 +227,7 @@ pub fn try_fast(
                     if opts.stats {
                         let _ = writeln!(std::io::stderr(), "bald: fast relink declined: {reason}");
                     }
-                    if bald_wasm_replace_relink::after_decline(par, cache, opts, &changes, &current) {
+                    if bald_wasm_replace_relink::after_decline(par, cache, opts, &changes) {
                         timer.phase("replace-link");
                         return true;
                     }

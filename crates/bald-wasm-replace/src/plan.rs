@@ -2,7 +2,7 @@
 //! it replaces goes, and the bytes to write.
 use crate::{BodyIndex, FunctionIndex, Old, Placement, Placing, Plan, Resolver, SegmentPlacement};
 use bald_wasm_object::object::{Chunk, Object};
-use bald_wasm_replace_check::{producers, used_features};
+use bald_wasm_replace_facts::{producers, used_features};
 use bald_wasm_replace_image::{Image, append::padded, append::thunk, find_local};
 use bald_wasm_replace_state::State;
 use hashbrown::HashSet;
@@ -31,7 +31,7 @@ pub fn plan<'a>(
     state: &State,
     replaced: &HashSet<&str>,
     inputs: &[(String, &'a [u8])],
-    pull_from: &dyn bald_wasm_replace_check::Inputs<'a>,
+    pull_from: &dyn bald_wasm_replace_selection::Inputs<'a>,
 ) -> Result<Plan, String> {
     let image = Image::read(bytes)?;
     let old = Old::of(state, replaced, &image);
@@ -52,14 +52,15 @@ pub fn plan<'a>(
             want: (vec![true; code], vec![true; data]),
         });
     }
-    let named: Vec<&str> = opts.exports.iter().chain(&opts.export_if_defined).map(String::as_str).collect();
+    // The entry is exported too, and must be defined.
+    let named = opts.exports.iter().chain(&opts.export_if_defined).map(String::as_str);
+    let named: Vec<&str> = named.chain(opts.module.entry.as_deref()).collect();
     let objects = old.roots_keep_their_slots(placings.iter().map(|p| &p.object).collect())?;
     let dynamic = opts.export_dynamic.then_some(&image.export_names);
     let witnesses = bald_wasm_replace_check::bindings(
         state,
         replaced,
         &objects,
-        image.import_count != 0,
         (opts.export_all, &named, dynamic),
         pull_from,
     )?;
@@ -94,7 +95,7 @@ pub fn plan<'a>(
                     // Local data keeps its place only in a segment the link
                     // bounds, where moving it would leave its bounds.
                     let bounded =
-                        || object.data_names.get(s.index as usize).is_some_and(|n| bald_wasm_replace_check::bounded(n));
+                        || object.data_names.get(s.index as usize).is_some_and(|n| bald_wasm_replace_facts::bounded(n));
                     let address = match s.local() {
                         false => old.owned_data.get(s.name).copied(),
                         true if bounded() => old.local_data.get(s.name).copied().flatten(),
@@ -429,7 +430,7 @@ pub fn plan<'a>(
     let uses = (code(|o| o.code_ref_funcs), code(|o| !o.tables.is_empty()));
     bald_wasm_replace_image::edit::prefix(&image, bytes, prefix, uses, &wrappers, &mut writes)?;
     let mut state = updated(state, replaced, &placings, inputs, customs, &resolver);
-    (state.memory, state.witnesses) = (memory, witnesses);
+    (state.memory, state.witnesses) = (memory, Some(witnesses));
     Ok(Plan { writes, size, state })
 }
 
@@ -450,7 +451,7 @@ fn updated(
         let segments = bald_wasm_replace_old::owned(&placing.segments);
         let (functions, data) = bald_wasm_replace_check::placed(&placing.object, &placing.bodies, &segments);
         let name = bald_input_name::stable_input_name(path).into_owned();
-        let (interface, uses, weak_uses) = bald_wasm_replace_check::link_facts(&placing.object);
+        let (interface, uses, weak_uses) = bald_wasm_replace_facts::link_facts(&placing.object);
         let record = Record { name, functions, data, customs, interface, uses, weak_uses, ..Default::default() };
         let (features, producers) = (used_features(&placing.object), producers(&placing.object));
         let record = Record { features, producers, ..record };
@@ -462,5 +463,6 @@ fn updated(
         let parts = (&p.object, &p.bodies[..], &p.segments[..], &p.want);
         bald_wasm_replace_check::update_pull(&mut objects, &pull.name, parts, customs);
     }
-    State { output: state.output, replaced: true, objects, strings: state.strings.clone(), ..Default::default() }
+    let (ordered, strings) = (state.ordered.clone(), state.strings.clone());
+    State { output: state.output, replaced: true, objects, ordered, strings, ..Default::default() }
 }

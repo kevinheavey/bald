@@ -440,7 +440,7 @@ Rules for these streams, besides [the ones above](#rules-for-these-streams):
 | --- | --- | --- | --- |
 | 48 | Shared setup and lemmas (finished, see below) | | `CoreLink*` |
 | 49 | PE relocations | `bald-pe-write-reloc` | `PeLinkReloc*` |
-| 50 | PE imports, exports and base relocations | `bald-pe-write-exports`, `bald-pe-import`, `bald-pe-image-relocations` | `PeLinkTables*`, `PeLinkImage*` |
+| 50 | PE imports, exports and base relocations ([finished](aeneas.md#crates-against-the-reference-linkers)) | | `PeLinkTables*`, `PeLinkReloc*` |
 | 51 | Mach-O relocations | `bald-macho-reloc`, `bald-macho-reloc-target` | `MachoLinkReloc*` |
 | 52 | Mach-O chained fixups and export trie | `bald-macho-chain-encoding`, `bald-macho-export-trie` | `MachoLinkTablesChain*`, `MachoLinkTablesTrie`, `MachoLinkImage*` |
 | 53 | **Finished.** Mach-O unwind info | `bald-macho-unwind-write`, `bald-macho-unwind-table` | `MachoLinkTablesUnwind`, `MachoLinkRuntime*` |

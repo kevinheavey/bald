@@ -21,9 +21,11 @@ bald-wasm-object.workspace = true
 bald-wasm-options.workspace = true
 bald-wasm-parse.workspace = true
 bald-wasm-patch.workspace = true
+bald-wasm-replace-selection.workspace = true
 bald-wasm-replace-state.workspace = true
 bald-wasm-room.workspace = true
 hashbrown.workspace = true
+bald-wasm-replace-facts.workspace = true
 
 [lints]
 workspace = true

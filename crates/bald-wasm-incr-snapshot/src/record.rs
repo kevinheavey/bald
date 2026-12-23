@@ -224,7 +224,7 @@ fn replace_symbols(
         (0..object.code.len()).filter(|&ci| body(ci).is_none()).map(|ci| ci as u32).collect(),
         (0..object.data.len()).filter(|&di| matches!(data(di), Spot::Dead)).map(|di| di as u32).collect(),
     );
-    let (interface, uses, weak_uses) = bald_wasm_replace_check::link_facts(object);
+    let (interface, uses, weak_uses) = bald_wasm_replace_facts::link_facts(object);
     let (name, data) = (String::new(), placed_data);
     bald_wasm_replace_state::Object {
         name,
@@ -238,8 +238,8 @@ fn replace_symbols(
         weak_uses,
         content: 0,
         bound,
-        features: bald_wasm_replace_check::used_features(object),
-        producers: bald_wasm_replace_check::producers(object),
+        features: bald_wasm_replace_facts::used_features(object),
+        producers: bald_wasm_replace_facts::producers(object),
     }
 }
 

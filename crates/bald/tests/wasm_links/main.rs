@@ -49,6 +49,7 @@ mod undefined_import_identities;
 mod variant_exports_and_declarations;
 mod w10_strings_and_constructors;
 mod w11_lto_inputs;
+mod w12_input_resolution;
 mod w1_dynamic_library_inputs;
 mod w1_parallel_input_order;
 mod w1_pie_and_pic_imports;

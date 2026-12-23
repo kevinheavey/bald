@@ -114,6 +114,12 @@ impl Search<'_, '_> {
     }
 }
 
+/// Whether `s` is a local symbol marked `NO_STRIP`, which Bald retains with
+/// the live file that has it.
+fn used(s: &Symbol<'_>) -> bool {
+    s.local() && s.flags & 0x80 != 0
+}
+
 /// The symbols that name `object`'s retained live data.
 fn retained<'o>(
     object: &'o Object<'_>,
@@ -124,7 +130,7 @@ fn retained<'o>(
         .filter(move |(_, s)| s.kind == 1 && !s.undefined() && !s.name.is_empty())
         .filter(move |(_, s)| {
             let di = s.index as usize;
-            object.data.get(di).is_some_and(|d| d.retain && !d.discarded) && live(oi, di)
+            object.data.get(di).is_some_and(|d| (d.retain || used(s)) && !d.discarded) && live(oi, di)
         })
         .map(|(si, _)| si)
 }
@@ -230,6 +236,28 @@ fn explore<'s, 'a>(
 /// reference out of it: an edit that drops one such reference may keep
 /// another.
 const ROUNDS: usize = 4;
+
+/// The archive members whose place among the link's `active` inputs shows
+/// in its image: another input has constructors of the same priority, or
+/// data in the same section with `__start_` and `__stop_` symbols.
+pub fn ordered(objects: &[Object<'_>], active: &[bool]) -> Vec<String> {
+    let mut sharing: HashMap<(u32, &str), Vec<usize>> = HashMap::new();
+    for (oi, object) in objects.iter().enumerate().filter(|&(oi, _)| active[oi]) {
+        let constructors = object.constructors.iter().map(|&(priority, _)| (priority, ""));
+        let bounded = object.data_names.iter().filter(|name| bald_wasm_replace_facts::bounded(name));
+        for key in constructors.chain(bounded.map(|&name| (0, name))) {
+            let inputs = sharing.entry(key).or_default();
+            if inputs.last() != Some(&oi) {
+                inputs.push(oi);
+            }
+        }
+    }
+    let shared = sharing.into_values().filter(|inputs| inputs.len() > 1).flatten();
+    let mut members: Vec<usize> = shared.filter(|&oi| objects[oi].name.ends_with(')')).collect();
+    members.sort_unstable();
+    members.dedup();
+    members.into_iter().map(|oi| bald_input_name::stable_input_name(&objects[oi].name).into_owned()).collect()
+}
 
 /// A witness for each of `imports` (module and name), from the roots of a
 /// link of `objects`: its `exports`, `constructors` and retained data
@@ -400,7 +428,7 @@ fn root_holds(root: Root, object: &Object<'_>, si: usize) -> bool {
             s.flags & 0x20 != 0 || (s.kind == 0 && named())
         }
         Root::Constructor => object.constructors.iter().any(|&(_, c)| c == si),
-        Root::Retained => s.kind == 1 && object.data.get(s.index as usize).is_some_and(|d| d.retain),
+        Root::Retained => s.kind == 1 && object.data.get(s.index as usize).is_some_and(|d| d.retain || used(s)),
     }
 }
 
