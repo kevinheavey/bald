@@ -309,3 +309,7 @@ FramePcRange	eh-frame-pc-begin	src/lib.rs	let at = record + 8 + size;	let at = r
 FrameHeaderStart	eh-frame-hdr	src/lib.rs	address.wrapping_add(4)	address	[252, 15, 0, 0]	[0, 16, 0, 0]	FrameHeader	refers
 FrameHeaderCode	eh-frame-hdr	src/lib.rs	word::<WRAPS>(code.wrapping_sub(address))	word::<WRAPS>(record.wrapping_sub(address))	[0, 240, 255, 255]	[16, 16, 0, 0]	FrameHeader	written
 FrameHeaderStep	eh-frame-hdr	src/lib.rs	put::<BIG>(out, row * 8 + 4, fde)	put::<BIG>(out, row * 8, fde)	[64, 240, 255, 255, 0, 16, 0, 0]	[0, 16, 0, 0, 0, 0, 0, 0]	FrameHeader	written
+FrameFieldRelative	output-eh-reloc	src/lib.rs	absolute.wrapping_sub(place)	absolute.wrapping_add(place)	some 4294963196	some 12284	FrameField	agrees
+FrameFieldHalf	output-eh-reloc	src/lib.rs	Some(value as u64 & 0xffff)	Some(value as u64 & 0xff)	some 65520	some 240	FrameField	agrees
+FrameFieldCarry	output-eh-reloc	src/lib.rs	EhReloc::Abs64 => symbol.checked_add_signed(addend)	EhReloc::Abs64 => Some(absolute)	none	some 18446744073709551615	FrameField	agrees
+FrameFieldBack	output-eh-reloc	src/lib.rs	fde.checked_add(4)?	fde.checked_add(0)?	some 28	some 24	FrameField	points_back

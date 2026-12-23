@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-binary-write.workspace = true
 bald-elf-amdgpu.workspace = true
 bald-elf-types.workspace = true
 bald-elf-sh4.workspace = true

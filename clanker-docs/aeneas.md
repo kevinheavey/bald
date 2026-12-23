@@ -1105,6 +1105,16 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   a little-endian `.eh_frame_hdr` with the value that `Frames.encodeGroups` gives it, for any number
   of threads. The theorem takes the rows in the order of the reference's index, and offsets that the
   reference accepts.
+- [FrameField](../verification/aeneas/FrameField.lean): `EhReloc::value` gives each x86-64 field the
+  bits that `LinkLayout.Form` gives it, and refuses the values that the reference refuses. It also
+  refuses an absolute sum outside 64 bits, which the reference wraps. `cie_pointer` counts back to
+  the CIE as the reference does.
+- [FrameCells](../verification/aeneas/FrameCells.lean): the cells of `Frames.encodeGroups`,
+  without loops.
+- [FrameImage](../verification/aeneas/FrameImage.lean): `image` joins these. If the reference
+  encodes some CIEs with their live FDEs, Bald's `.eh_frame` and `.eh_frame_hdr` hold every cell that it writes.
+  [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists what this assumes of the
+  Rust between the proved functions.
 
 For Mach-O, `--format macho` reads [crates-aeneas-macho.toml](../scripts/crates-aeneas-macho.toml)
 and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations.tsv):
