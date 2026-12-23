@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 
 SOURCES = {
     "stream.cc": r"""
@@ -337,6 +338,8 @@ fn main() {
 }
 
 LINKERS = {}
+# The object files by the command that made them.
+OBJECTS, LOCK = {}, threading.Lock()
 
 
 def run(args, status=0, env=None):
@@ -352,6 +355,25 @@ def run(args, status=0, env=None):
 def tools(linker, flavor):
     """The arguments that make a C compiler call this linker by its usual name."""
     return [f"-B{LINKERS[linker]}/", f"-fuse-ld={flavor}"]
+
+
+def compiled(command, source, root=Path()):
+    """The object file of a C++ source, which a driver compiles once for all linkers.
+
+    That takes over nine tenths of a build. A linker gets the same object from a driver that also compiles."""
+    key = *map(str, command), str(source)
+    with LOCK:
+        mine = key not in OBJECTS
+        if mine:
+            OBJECTS[key] = concurrent.futures.Future(), root / f"{Path(source).stem}-{len(OBJECTS)}.o"
+        done, path = OBJECTS[key]
+    if mine:
+        try:
+            done.set_result(run([*command, "-c", source, "-o", path]))
+        except BaseException as e:
+            done.set_exception(e)
+    done.result()
+    return path
 
 
 def rust(linker, flavor):
@@ -409,7 +431,7 @@ def cases(clang):
     }
     for name, command in streams.items():
         def build(linker, where, command=command):
-            run([*command, *tools(linker, flavor(linker)), "stream.cc", "-o", where / "out"])
+            run([*command, *tools(linker, flavor(linker)), compiled(command, "stream.cc"), "-o", where / "out"])
             if linker == "lean":
                 audit(where / "out")
         others = everyone if name in ("default", "fixed") else ["lean", "gnu"]
@@ -419,7 +441,7 @@ def cases(clang):
         yield f"stream-{name}", build, lambda w: run([w / "out"], 3), others
 
     def lldflavor(linker, where):
-        run(["g++", *tools(linker, "lld"), "stream.cc", "-O2", "-o", where / "out"])
+        run(["g++", *tools(linker, "lld"), compiled(["g++", "-O2"], "stream.cc"), "-O2", "-o", where / "out"])
         audit(where / "out")
     yield "stream-as-lld", lldflavor, lambda w: run([w / "out"], 3), ["lean", "lld"]
 
@@ -435,9 +457,9 @@ def cases(clang):
     for name, (compile_, link, library) in shares.items():
         def build(linker, where, compile_=compile_, link=link, library=library):
             b = tools(linker, flavor(linker))
-            run(["g++", "-shared", "-fPIC", *b, *library, "-Wl,-soname,libshared.so", "library.cc",
-                 "-o", where / "libshared.so"])
-            run(["g++", *compile_, *b, *link, "user.cc", f"-L{where}", "-lshared", "-Wl,-rpath,$ORIGIN",
+            run(["g++", "-shared", "-fPIC", *b, *library, "-Wl,-soname,libshared.so",
+                 compiled(["g++", "-shared", "-fPIC", *library], "library.cc"), "-o", where / "libshared.so"])
+            run(["g++", *compile_, *b, *link, compiled(["g++", *compile_, *link], "user.cc"), f"-L{where}", "-lshared", "-Wl,-rpath,$ORIGIN",
                  "-o", where / "out"])
             if linker == "lean":
                 audit(where / "out")
