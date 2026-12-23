@@ -55,7 +55,10 @@ mode included; nothing here needs to grant it first (see
      including the order of same-address, same-sized function aliases, so
      symbolizers may print a different (equally correct) alias than with LLD;
    - GOT, PLT, `.got.plt` and IPLT slot numbering;
-   - dynamic-relocation order, except IRELATIVE;
+   - dynamic-relocation order, except IRELATIVE, and except the relative
+     relocations of an image made with a linker script, which ascend by
+     address (`bald-output-dyn`'s `ordered`): Linux's `sorttable` edits an
+     arm64 kernel's `.rela.dyn` on that assumption;
    - the placement order of extracted archive members, as long as requirement 1
      decides which members load and requirement 2 decides section order where a
      rule exists;

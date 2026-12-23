@@ -14,7 +14,7 @@ use bald_output_apply_types::{Job, JobGap, JobSpan};
 use bald_output_build::DebugBlob;
 use bald_output_build::symbol_metadata::{SymbolMetadata, symbol_metadata};
 use bald_output_digest::{DIGEST_CHUNK, DigestPartial, digest_chunk_partial};
-use bald_output_dyn::{DynamicInputs, write_dynamic};
+use bald_output_dyn::DynamicInputs;
 use bald_output_image_edits::ImageEdits;
 use bald_output_io::OutputTransaction;
 use bald_output_patch::write_elf_headers;
@@ -248,7 +248,7 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
             thunk_targets.sort_unstable();
             thunk_targets.dedup();
         }
-        write_dynamic(
+        bald_output_dyn::ordered::write(
             par,
             cache,
             out,
