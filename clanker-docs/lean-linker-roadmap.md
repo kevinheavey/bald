@@ -767,7 +767,7 @@ For nested borrows, recursion, `dyn`, function pointers and pointers used as num
 | Stream | Stage | Start with |
 | --- | --- | --- |
 | 79 | Read objects: sections, symbols, relocations and names | `bald-input-section-classify`, then `bald-input-parse::parse_object` |
-| 80 | Archives: indexes, and which members to load | `bald-input-archive-index`, `bald-resolve-extract-worklist`, then `bald-resolve-extract-drain` |
+| 80 | Archives: indexes, and which members to load | `bald-input-archive-index`, `bald-resolve-extract-worklist`, then `bald-resolve-extract-drain`. [Loading order](link-resolve.md#proof-structure) and `ScanOrder::key` are proved. `bald-resolve-lazy-providers`, `-lazy-table` and `-extract-queue` translate and are next. Loops and closures over borrows stop the index reader, the symbol walk and the drain |
 | 81 | Names: the winning definition, COMMON and COMDAT groups | `bald-resolve-binding`, `bald-resolve-comdat`, then `bald-resolve-shards` |
 | 82 | Live sections | `bald-gc-section-scan`, `bald-gc-closure`, then `bald-gc-mark` |
 | 83 | Output sections and the order of inputs in them | `bald-layout-bin-chunks`, `bald-layout-bin-classify`, `bald-layout-bin-serial`, then `bald-layout-bin-core` |

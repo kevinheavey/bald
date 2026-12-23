@@ -378,3 +378,8 @@ types = [
 ]
 cases = "StackPolicyCases"
 modules = { Straight = [], LoopRounds = [], StackPolicy = ["verdict_exact", "note_exact", "default_exact"] }
+
+[resolve-scan-order]
+roots = ["crate::_::key", "crate::_::backward", "crate::_::blocks"]
+cases = "ScanReachCases"
+modules = { Straight = [], ScanReach = ["key_order", "backward_exact", "blocks_never", "passed_last"] }

@@ -395,6 +395,10 @@ The suite replaced 276 Kani harnesses:
   first member that defines the symbol and is not selected, whatever was selected or released
   before (Kani checked two fixed indexes of three members). A list of rows stands for
   `RaggedTable`, and the heap in `IdProviderQueue` is outside the theorems.
+- [ScanReach](../verification/aeneas/ScanReach.lean): of two inputs, the one with the smaller
+  `ScanOrder::key` is the one that GNU ld's archive scan reaches first from the file with the
+  reference: the rest of its archive and group, then the start of the group, then later
+  inputs. Archives that it has passed for good come last. The ranks are inputs of the theorem.
 - [NameLookup](../verification/aeneas/NameLookup.lean): `c_str_hash2` returns the bytes before
   the first NUL, with the key that `name_key` gives those bytes, for any table and offset (Kani
   checked one table of six bytes). A search by bytes stands for the SIMD scan `nul_len`.
