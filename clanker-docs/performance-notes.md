@@ -9129,6 +9129,16 @@ Chrome x86-64 release with `-r` did not lose, but went from 2,281 to 1,879
 - **Compact relocations (CREL)** kept partial links' relocation rewrite on one
   thread; they are decoded first now.
 
+**`--unique` on AArch64 did not finish.** Mold has no such option, but the
+sweep found Bald at it for 37 minutes on Firefox debug before it was stopped;
+now it takes 12 s, most of it five layout passes. The veneer planner had been
+written for a few outputs, and `--unique` gives every input its own: it
+searched a list of outputs for each branch, read all inputs for each output
+(for the boundary index, for each boundary query and to move the inputs), and
+compared each veneer group's output with all others. More than 16 outputs now
+get a sorted list of their inputs' starts from one pass. Ordinary links are
+byte-identical, as are 150 random ARM and AArch64 links of 20 to 60 outputs.
+
 **Left: GNU mode with many shared libraries.** Blender 360 against Mold's 266,
 libmergedlo 293 against 246, ClickHouse 806 against 776. Default mode takes 166,
 158 and 548. Of Blender's difference, 140 ms is archive selection: GNU ld's
