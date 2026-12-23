@@ -376,7 +376,7 @@ bald-elf-stack-policy = { path = "crates/bald-elf-stack-policy", version = "18.0
 bald-elf-target-defaults = { path = "crates/bald-elf-target-defaults", version = "24.0.0" }
 bald-elf-types = { path = "crates/bald-elf-types", version = "3.1.0" }
 bald-elf-x86-64 = { path = "crates/bald-elf-x86-64", version = "1.0.0" }
-bald-elf64-view = { path = "crates/bald-elf64-view", version = "3.1.0" }
+bald-elf64-view = { path = "crates/bald-elf64-view", version = "3.2.0" }
 bald-default-cache = { path = "crates/bald-default-cache", version = "3.0.0" }
 bald-env = { path = "crates/bald-env", version = "2.13.0" }
 bald-error = { path = "crates/bald-error", version = "1.1.0" }
