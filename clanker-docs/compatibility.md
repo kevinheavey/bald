@@ -412,6 +412,12 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   drop it), unless an object defines SYM (in GNU mode, an earlier one). No
   `.dynsym` import is added for it in LLD mode. Under `--wrap=SYM` with a
   defined `__wrap_SYM` the wrapper answers it instead.
+- A shared library's definition does not answer a name an object refers to
+  with non-default visibility, even weakly: the name's other references
+  extract an archive's definition. Known gap: where the only such reference
+  is a weak one in an archive member, Bald fails with "hidden symbol ...
+  isn't defined" (GNU ld links; LLD 23 does if the member comes before the
+  library).
 - GNU mode reconsiders an `--as-needed` library in a group on each of its
   passes, as GNU ld does (`elf_gnu_resolution/group_pass_shapes.rs`). Known
   gaps, each needing one name defined several times: of two such libraries

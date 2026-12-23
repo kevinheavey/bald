@@ -56,7 +56,8 @@ pub struct FileSeed<'link, 'table> {
     pub ordered_dso: Vec<DefinitionSeed<'table>>,
     pub definitions: Vec<DefinitionSeed<'table>>,
     pub weak_undefined: Vec<EntryRef<'table>>,
-    /// Rare non-default-visibility references keep LLD's name local.
+    /// Rare non-default-visibility references keep LLD's name local, and
+    /// weak ones hide shared definitions from GNU ld's.
     pub local_undefined: Option<Box<Vec<EntryRef<'table>>>>,
     /// GNU archive-map history, or LLD weak preservation for DSO references.
     pub track_weak: bool,
@@ -345,7 +346,7 @@ fn weak_reference<'table>(
     local: bool,
     seed: &mut FileSeed<'_, 'table>,
 ) {
-    if local && lazy.order().is_lld() && seed.track_weak {
+    if local && seed.track_weak {
         seed.local_undefined.get_or_insert_with(Default::default).push(target);
     }
     if seed.track_weak

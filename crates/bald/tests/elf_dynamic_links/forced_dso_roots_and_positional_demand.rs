@@ -73,6 +73,37 @@ fn an_earlier_object_answers_a_request_before_an_as_needed_library() {
 }
 
 #[test]
+fn a_weak_hidden_reference_leaves_an_archives_definition_to_other_references() {
+    // GNU ld ignores a library's `foo` once an input refers to it with
+    // non-default visibility, so the other object's plain reference
+    // extracts the archive's. Bald took the library to answer it, then
+    // failed with "hidden symbol `foo' isn't defined".
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let a = t.object("a.s", ".globl foo\n.type foo,@function\nfoo: mov $9,%eax\nret\n");
+    let lib = link(&t, "libA.so", &[&a], &["-shared", "-soname", "libA.so"]);
+    let member = t.object("member.s", ".globl foo\n.hidden foo\nfoo: mov $7,%eax\nret\n");
+    let archive = t.path("libfoo.a");
+    Command::new("ar").arg("rc").arg(&archive).arg(&member).checked_output();
+    let plain = t.object("plain.s", ".globl call_foo\ncall_foo: jmp foo\n");
+    for visibility in ["hidden", "protected"] {
+        let main = t.object(
+            "main.s",
+            &format!(
+                ".weak foo\n.{visibility} foo\n.globl _start\n_start: call foo\nmov %eax,%edi\nmov $60,%eax\nsyscall\n"
+            ),
+        );
+        for inputs in [[&main, &plain, &lib, &archive], [&plain, &lib, &main, &archive]] {
+            for as_needed in ["--no-as-needed", "--as-needed"] {
+                let flags = [as_needed, "-rpath", "$ORIGIN", "-dynamic-linker", "/lib64/ld-linux-x86-64.so.2"];
+                let out = link(&t, "out", &inputs.map(|input| input.as_path()), &flags);
+                let status = uncached(&out).status().unwrap();
+                assert_eq!(status.code(), Some(7), "{visibility} {as_needed} {inputs:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn earlier_script_scoped_plain_definition_stays_separate() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let v = script(&t, "v.map", "VE { global: get; local: *; }; V {};");
