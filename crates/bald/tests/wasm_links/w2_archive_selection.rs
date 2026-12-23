@@ -1,4 +1,4 @@
-use crate::harness::{BALD, LLD, W, execute, execute_with, function_names, lto_helper, p, read};
+use crate::harness::{BALD, LLD, W, execute, execute_with, function_names, listing, lto_helper, p, read};
 use bald_test_support_wasm_objects::execute_modules;
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -380,5 +380,32 @@ fn the_first_weak_definition_wins_over_a_mismatched_one() {
     for (order, expected) in [([&bitcode, &native], json!([2, "trap"])), ([&native, &bitcode], json!(["trap", 103]))] {
         let out = w.link(&order, &["--export=narrow", "--export=wide"], BALD);
         assert_eq!(execute(&out, expression), expected, "{order:?}");
+    }
+}
+
+/// `-u g` alone would extract `first`, and it two members that need each
+/// other. `both` defines `f` and `g`, so wasm-ld extracts nothing else.
+#[test]
+fn members_that_need_each_other_stay_out_with_what_needed_them() {
+    let Some(t) = W::new() else { return };
+    let start = t.obj("cycle_start", "int f(void); int _start(void){return f();}", &[]);
+    let members = [
+        ("cycle_first", "int h(void); __attribute__((weak)) int g(void){return h();}"),
+        ("cycle_h", "int i(int); int h(void){return i(0);}"),
+        ("cycle_i", "int h(void); int host(void); int i(int x){return x ? h() : host();}"),
+        ("cycle_both", "int f(void){return 7;} int g(void){return 8;}"),
+    ]
+    .map(|(name, source)| t.obj(name, source, &[]));
+    let inputs = [&[p(&start), "--start-lib"][..], &members.each_ref().map(|m| p(m)), &["--end-lib"]].concat();
+    for gc in ["--gc-sections", "--no-gc-sections"] {
+        let flags = ["-u", "g", "--export=_start", "--allow-undefined", gc];
+        let [bald, lld] = [BALD, LLD].map(|linker| {
+            let out = t.path(&format!("cycle_{linker:?}.wasm"));
+            t.run_ok(linker, &[&inputs[..], &flags, &["-o", p(&out)]].concat());
+            assert_eq!(execute(&out, "e._start()"), 7, "{linker:?}");
+            listing(&out)
+        });
+        assert_eq!(lld.0, Vec::<String>::new());
+        assert_eq!(bald, lld, "{gc}");
     }
 }

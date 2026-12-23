@@ -480,17 +480,16 @@ fn unreached(input: &Input<'_>, providers: &[Member], state: &[Name]) -> Vec<usi
         }
     }
     if !waiting.is_empty() {
-        // How many files that refer to each waiting name are not yet
-        // unreached members, and the names each such file refers to. A
-        // file that is not a member keeps its names' members.
+        // The waiting names each member refers to, and the members that refer
+        // to each. A file that is not a member keeps its names' members.
         let mut members = vec![usize::MAX; objects + input.bitcode_members.len()];
         for member in 0..unreached.len() {
             if let Some(file) = file(member).filter(|&file| file < members.len()) {
                 members[file] = member;
             }
         }
-        let mut live: HashMap<usize, usize> = HashMap::new();
         let mut pinned = std::collections::HashSet::new();
+        let mut referrers: HashMap<usize, Vec<usize>> = HashMap::new();
         let mut refers: HashMap<usize, Vec<usize>> = HashMap::new();
         for (file, &member) in members.iter().enumerate() {
             let symbols = match file.checked_sub(objects) {
@@ -503,23 +502,35 @@ fn unreached(input: &Input<'_>, providers: &[Member], state: &[Name]) -> Vec<usi
                 } else if member == usize::MAX {
                     pinned.insert(id);
                 } else {
-                    *live.entry(id).or_default() += 1;
-                    refers.entry(file).or_default().push(id);
+                    referrers.entry(id).or_default().push(member);
+                    refers.entry(member).or_default().push(id);
                 }
             }
         }
+        // Members selected for what `member` refers to.
+        let extracted = |member: usize| {
+            refers.get(&member).into_iter().flatten().flat_map(|id| &waiting[id]).copied().collect::<Vec<_>>()
+        };
+        // Drop all that these members extract in turn. Then put back what a
+        // file that is left refers to: members can refer to each other.
         let mut gone: Vec<usize> = (0..unreached.len()).filter(|&m| unreached[m]).collect();
+        let mut dropped = Vec::new();
         while let Some(member) = gone.pop() {
-            for &id in file(member).and_then(|file| refers.get(&file)).into_iter().flatten() {
-                let count = live.get_mut(&id).expect("counted referrer");
-                *count -= 1;
-                if *count == 0 && !pinned.contains(&id) {
-                    for &waiting in &waiting[&id] {
-                        if !std::mem::replace(&mut unreached[waiting], true) {
-                            gone.push(waiting);
-                        }
-                    }
+            for next in extracted(member) {
+                if !std::mem::replace(&mut unreached[next], true) {
+                    dropped.push(next);
+                    gone.push(next);
                 }
+            }
+        }
+        let needed = |&member: &usize| {
+            let id = input.selected_for[member].expect("waiting for a name");
+            pinned.contains(&id) || referrers[&id].iter().any(|&referrer| !unreached[referrer])
+        };
+        let mut kept: Vec<usize> = dropped.iter().copied().filter(needed).collect();
+        while let Some(member) = kept.pop() {
+            if std::mem::replace(&mut unreached[member], false) {
+                kept.extend(extracted(member));
             }
         }
     }
