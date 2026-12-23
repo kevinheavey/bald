@@ -14,6 +14,8 @@ pub(super) struct Runtime {
     libcalls: Libcalls,
     bitcode_symbols: Read,
     bitcode_comdats: Read,
+    /// Null in a helper that predates it.
+    tables: Option<Read>,
     intrinsic: Intrinsic,
 }
 impl Runtime {
@@ -27,6 +29,7 @@ impl Runtime {
             libcalls: bald_dynamic_library::symbol!(library, "bald_wasm_runtime_libcalls", Libcalls),
             bitcode_symbols: bald_dynamic_library::symbol!(library, "bald_wasm_bitcode_symbols", Read),
             bitcode_comdats: bald_dynamic_library::symbol!(library, "bald_wasm_bitcode_comdats", Read),
+            tables: bald_dynamic_library::optional_symbol!(library, c"bald_lto_ir_tables", Read),
             intrinsic,
         })
     }
@@ -41,6 +44,25 @@ impl Runtime {
         let mut names = Names::default();
         anyhow::ensure!(Self::read(self.bitcode_comdats, bytes, &mut names), "cannot read bitcode COMDATs");
         Ok(names.values)
+    }
+    /// The symbol table and its strings, as this LLVM writes them.
+    pub fn tables(&self, bytes: &[u8]) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
+        unsafe extern "C" fn emit(context: *mut c_void, kind: u32, data: *const c_char, len: usize, _: u32) {
+            // SAFETY: LLVM calls synchronously with these tables and readable bytes.
+            let (tables, bytes) = unsafe { callback_parts::<(Vec<u8>, Vec<u8>)>(context, data, len) };
+            match kind {
+                1 => tables.0 = bytes.to_vec(),
+                2 => tables.1 = bytes.to_vec(),
+                _ => {}
+            }
+        }
+        let Some(query) = self.tables else { return Ok(None) };
+        let mut tables = (Vec::new(), Vec::new());
+        // SAFETY: the synchronous callback borrows live buffers and retains
+        // only copies; the caller's Reader keeps LLVM loaded.
+        let status = unsafe { query(bytes.as_ptr().cast(), bytes.len(), (&raw mut tables).cast(), emit) };
+        anyhow::ensure!(status == 1, "cannot read bitcode symbols");
+        Ok(Some(tables))
     }
     pub fn symbols(&self, triple: &[u8], inputs: &[&[u8]], producer: &[u8]) -> Result<Vec<String>> {
         let mut names = Names::default();

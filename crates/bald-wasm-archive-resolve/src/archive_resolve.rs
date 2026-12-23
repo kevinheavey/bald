@@ -118,7 +118,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
         || !opts.export_if_defined.is_empty();
     let mut lazy_symbol_order = false;
     let mut referenced = Vec::new();
-    let mut weak_stubs = HashSet::new();
+    let (mut weak_stubs, mut stub_requests) = (HashSet::new(), Vec::new());
     let record_lazy_data = !lazy.is_empty() && opts.import_dynamic() && !opts.pic();
     let mut weak_data = Vec::new();
     let mut ctors_used = false;
@@ -308,7 +308,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                 &mut stubs,
                 wraps.names(),
                 (&weak_stubs, &lto, &shared_definitions),
-                &mut roots,
+                (&mut roots, &mut stub_requests),
                 &mut names,
                 &native,
                 &mut needed,
@@ -592,8 +592,8 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                 // wasm-ld meets it once the objects listed before it finished.
                 let met_positions: Vec<_> = (0..lto.input_count())
                     .map(|i| {
-                        (bitcode_positions.get(i).copied())
-                            .or_else(|| bitcode_met.0.get(i).copied().flatten().map(|(at, _)| (at, 0)))
+                        (bitcode_met.0.get(i).copied().flatten().map(|(at, _)| (at, 0)))
+                            .or_else(|| bitcode_positions.get(i).copied())
                             .unwrap_or((objects.len(), 0))
                     })
                     .collect();
@@ -623,12 +623,13 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
     };
     bald_wasm_archive_lto::save_generated(par, opts, &lto, &objects)?;
     bald_wasm_archive_lto::shared::resolve(opts, &lto, &mut objects, &mut active, &mut defs)?;
+    bald_wasm_archive_lto::stubs::retire(opts, &lto, stub_requests, (&objects, &active), &mut roots);
     reports::archives(opts, &report_order, &lazy, &objects, &lto.named_inputs(), &mut extraction_rows);
     let mut ir_references = HashMap::new();
-    // An archive member's bitcode has no command-line position: it is met
-    // where the replay met it.
+    // Where the replay met it, counting the members listed by then, which a
+    // command-line position does not.
     let met = |i: usize| {
-        (bitcode_positions.get(i).map(|p| p.0)).or_else(|| met_bitcode.get(i).copied().flatten().map(|(at, _)| at))
+        (met_bitcode.get(i).copied().flatten().map(|(at, _)| at)).or_else(|| bitcode_positions.get(i).map(|p| p.0))
     };
     for (i, (_, symbols)) in lto.named_inputs().iter().enumerate() {
         // Unknown without a replay: after the objects, as LTO's own are.

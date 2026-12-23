@@ -59,8 +59,7 @@ static uint32_t report(Error error, void *context, Emit emit) {
 // failures. Declaration order ensures files die before their backing buffers.
 BALD_EXPORT Inputs *bald_lto_inputs_create(const ModuleInput *modules, size_t count,
                                           void *context, Emit emit) {
-  InitializeAllTargetInfos(); InitializeAllTargets(); InitializeAllTargetMCs();
-  InitializeAllAsmPrinters(); InitializeAllAsmParsers();
+  registerTargets();
   auto inputs = std::make_unique<Inputs>();
   for (size_t i=0; i<count; ++i) {
     auto buffer = MemoryBuffer::getMemBuffer(wire::view(modules[i].bytes),

@@ -82,6 +82,7 @@ static Error pruneBaldCache(StringRef active, CachePruningPolicy policy,
 }
 
 #include "coff_prefix.h"
+#include "targets.h"
 #include "native.h"
 #include "selection.h"
 #include "abi.h"

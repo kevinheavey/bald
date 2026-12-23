@@ -9,7 +9,7 @@ pub fn activate(
     stubs: &mut HashMap<String, Vec<String>>,
     wrapped: &[String],
     (weak, lto, shared): (&HashSet<usize>, &bald_wasm_lto::lto::Lto<'_>, &HashMap<String, usize>),
-    roots: &mut Vec<String>,
+    (roots, requests): (&mut Vec<String>, &mut Vec<Request>),
     names: &mut Names<'_>,
     native: &IdState,
     needed: &mut HashSet<usize>,
@@ -34,6 +34,7 @@ pub fn activate(
                 .filter(|name| wrapped.iter().any(|wrapped| wrapped == name))
                 .unwrap_or(name);
             if let Some(pending) = stubs.get_mut(name) {
+                requests.extend(pending.iter().map(|dependency| (name.to_owned(), dependency.clone())));
                 dependencies.append(pending);
             }
         }
@@ -52,6 +53,51 @@ pub fn activate(
             break;
         }
     }
+}
+
+/// A stub symbol a link used, and a dependency it asked for.
+pub type Request = (String, String);
+
+/// Drop the roots only stub symbols asked for whose every use LTO removed:
+/// wasm-ld reads stub libraries against the symbols LTO leaves.
+pub fn retire(
+    opts: &bald_wasm_options::Options,
+    lto: &bald_wasm_lto::lto::Lto<'_>,
+    mut requests: Vec<Request>,
+    (objects, active): (&[bald_wasm_object::object::Object<'_>], &[bool]),
+    roots: &mut Vec<String>,
+) {
+    if requests.is_empty() || lto.input_count() == 0 || !opts.wrap.is_empty() {
+        return;
+    }
+    let mut used = HashSet::new();
+    for (object, _) in objects.iter().zip(active).filter(|(_, active)| **active) {
+        for symbol in object.symbols.iter().filter(|s| s.undefined()) {
+            used.insert(symbol.name);
+            // A stub may go by the import's name (`inherit`).
+            if symbol.kind == 0 {
+                used.insert(object.imports[symbol.index as usize].name);
+            }
+        }
+    }
+    let mut kept: HashSet<String> = opts.exports.iter().cloned().collect();
+    kept.extend(opts.module.entry.as_deref().map(str::to_owned));
+    let requested: HashSet<String> = requests.iter().map(|(_, dependency)| dependency.clone()).collect();
+    // A kept dependency may be a stub symbol with its own.
+    loop {
+        let before = requests.len();
+        requests.retain(|(stub, dependency)| {
+            let live = used.contains(stub.as_str()) || kept.contains(stub);
+            if live {
+                kept.insert(dependency.clone());
+            }
+            !live
+        });
+        if requests.len() == before {
+            break;
+        }
+    }
+    roots.retain(|root| kept.contains(root) || !requested.contains(root));
 }
 
 /// Stub spellings can name an explicit import field instead of its IR symbol.
