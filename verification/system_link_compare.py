@@ -12,6 +12,7 @@ import struct
 import tempfile
 
 from link_dynamic import sections
+from link_dynamic_unwind import records
 from link_reference_tools import require, run
 from system_link import Bench, OLD, compile_all, programs
 
@@ -71,6 +72,11 @@ def calls(data, code):
     return found
 
 
+def data_offset(data, code):
+    """How far the code is from the start of .text."""
+    return data.index(code)-address(data, ".text")[1]
+
+
 def damages(bench, check, where):
     [obj] = compile_all("gcc", [CALLER], ["-O0", "-fPIE"], where)
     pos, _ = sections(Path(obj).read_bytes())[".text"]
@@ -116,6 +122,22 @@ def damages(bench, check, where):
                 if struct.unpack_from("<II", good, p) == (1, 5):
                     data[p+4] |= 2
         reject(writable, "unmapped or writable code", "permission")
+
+        rows = {pc: (key, fde) for pc, key, fde in records(good)}
+        main = address(good, ".text")[0]+data_offset(good, code)
+        key, fde = rows[main]
+
+        def range_(data):
+            data[fde+12] ^= 1
+        reject(range_, "different frame record", "frame size")
+
+        def rule(data):
+            data[fde+17] ^= 1
+        reject(rule, "different frame record", "frame instruction")
+
+        def table(data):
+            data[key+4] ^= 4
+        reject(table, "unwind information", "search table")
 
         def path(data):
             at = good.index(b"/first\0")
