@@ -1190,6 +1190,7 @@ bald-pe-incr-export-state = { path = "crates/bald-pe-incr-export-state", version
 bald-pe-incr-state-codec = { path = "crates/bald-pe-incr-state-codec", version = "7.0.0" }
 bald-pe-incr-symbol-policy = { path = "crates/bald-pe-incr-symbol-policy", version = "7.0.0" }
 bald-pe-incr-symtab = { path = "crates/bald-pe-incr-symtab", version = "1.0.0" }
+bald-pe-incr-symtab-owners = { path = "crates/bald-pe-incr-symtab-owners", version = "1.0.0" }
 bald-pe-incr-synthetic = { path = "crates/bald-pe-incr-synthetic", version = "5.0.0" }
 bald-pe-incr-tables = { path = "crates/bald-pe-incr-tables", version = "4.1.0" }
 bald-pe-incr-weak-frontier = { path = "crates/bald-pe-incr-weak-frontier", version = "8.0.0" }

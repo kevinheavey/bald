@@ -19433,9 +19433,19 @@ dependencies = [
  "bald-pe-incr-place",
  "bald-pe-incr-state",
  "bald-pe-incr-symbol-policy",
+ "bald-pe-incr-symtab-owners",
  "bald-pe-incr-tables",
  "bald-pe-write-plan",
  "bald-test-support-par",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-pe-incr-symtab-owners"
+version = "1.0.0"
+dependencies = [
+ "bald-pe-incr-model",
+ "bald-pe-incr-state",
  "rustc-hash",
 ]
 

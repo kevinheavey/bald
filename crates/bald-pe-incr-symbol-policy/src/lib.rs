@@ -28,7 +28,7 @@ pub fn encode(opts: &bald_pe_write_plan::PeOptions) -> Vec<u8> {
             out.extend_from_slice(name);
         }
     }
-    out.extend_from_slice(&[0; 8]);
+    out.extend_from_slice(&[0; 12]);
     out
 }
 
@@ -38,6 +38,7 @@ pub fn encode(opts: &bald_pe_write_plan::PeOptions) -> Vec<u8> {
 pub fn record(
     par: &bald_par::Par,
     initial: &[u8],
+    objects: &[CoffObject<'_>],
     definitions: &NameMap<'_, Def>,
     name_key: impl Fn(&[u8]) -> u128 + Sync,
     direct: impl IntoIterator<Item = u128>,
@@ -47,7 +48,7 @@ pub fn record(
         return Vec::new();
     }
     let flags = initial[0];
-    let mut out = initial[..initial.len() - 8].to_vec();
+    let mut out = initial[..initial.len() - 12].to_vec();
     let mut linker = Vec::new();
     let mut absolute = Vec::new();
     if flags & 1 != 0 {
@@ -82,7 +83,74 @@ pub fn record(
             out.extend_from_slice(&key.to_le_bytes());
         }
     }
+    let labels: Vec<_> = if lists_locals(flags) {
+        par.iter(objects).enumerate().flat_map_iter(|(owner, object)| labels(owner, object, &name_key)).collect()
+    } else {
+        Vec::new()
+    };
+    write_labels(&mut out, &labels);
     out
+}
+
+fn lists_locals(flags: u8) -> bool {
+    flags & 3 == 1
+}
+
+/// The local labels of `object` at the end of a section, as an empty
+/// section's all are. Their addresses belong to what follows.
+fn labels(owner: usize, object: &CoffObject<'_>, name_key: impl Fn(&[u8]) -> u128) -> Vec<(u32, u128)> {
+    let mut labels = Vec::new();
+    let mut at = 0;
+    while let Some(symbol) = object.symbols.get(at) {
+        at += 1 + usize::from(symbol.aux_count);
+        if symbol.storage_class != bald_coff_types::IMAGE_SYM_CLASS_STATIC
+            || symbol.section_number <= 0
+            || symbol.aux_count != 0 && symbol.sym_type == 0
+        {
+            continue;
+        }
+        let section = object.sections.get(symbol.section_number as usize - 1);
+        if section.is_some_and(|s| symbol.value >= s.size_of_raw_data.max(s.virtual_size)) {
+            labels.push((owner as u32, name_key(object.symbol_name(symbol))));
+        }
+    }
+    labels
+}
+
+fn write_labels(out: &mut Vec<u8>, labels: &[(u32, u128)]) {
+    out.extend_from_slice(&(labels.len() as u32).to_le_bytes());
+    for (owner, key) in labels {
+        out.extend_from_slice(&owner.to_le_bytes());
+        out.extend_from_slice(&key.to_le_bytes());
+    }
+}
+
+/// Record what a patch's `objects` now hold.
+pub fn refresh(
+    policy: &mut Vec<u8>,
+    shapes: &mut Vec<[u8; 16]>,
+    count: usize,
+    objects: &[(usize, CoffObject<'_>)],
+    name_key: impl Fn(&[u8]) -> u128,
+) -> Result<(), String> {
+    let Some(&flags) = policy.first().filter(|&&flags| flags & 1 != 0) else {
+        return Ok(());
+    };
+    shapes.resize(count, [0; 16]);
+    for (index, object) in objects {
+        shapes[*index] = symbol_shape(object);
+    }
+    if lists_locals(flags) {
+        let old = decode(policy)?.labels;
+        let kept = old.iter().filter(|(owner, _)| objects.iter().all(|(index, _)| *index as u32 != *owner));
+        let mut now: Vec<_> = kept.copied().collect();
+        now.extend(objects.iter().flat_map(|(index, object)| labels(*index, object, &name_key)));
+        if now != old {
+            policy.truncate(policy.len() - 4 - 20 * old.len());
+            write_labels(policy, &now);
+        }
+    }
+    Ok(())
 }
 /// Only linker definitions and explicitly declared absolute symbols need
 /// exceptions to ordinary source ownership and reference-based listing.
@@ -91,6 +159,8 @@ pub struct Policy<'a> {
     pub retain: FxHashSet<&'a [u8]>,
     pub linker: FxHashSet<u128>,
     pub absolute: FxHashSet<u128>,
+    /// The local labels at a section's end: (object, name).
+    pub labels: Vec<(u32, u128)>,
 }
 fn keys(rest: &mut &[u8]) -> Result<FxHashSet<u128>, String> {
     let count = u32_at::<0>(rest).ok_or("short COFF identity count")? as usize;
@@ -107,6 +177,7 @@ pub fn decode(bytes: &[u8]) -> Result<Policy<'_>, String> {
             retain: FxHashSet::default(),
             linker: FxHashSet::default(),
             absolute: FxHashSet::default(),
+            labels: Vec::new(),
         });
     };
     if flags & !31 != 0 {
@@ -123,10 +194,16 @@ pub fn decode(bytes: &[u8]) -> Result<Policy<'_>, String> {
     }
     let linker = keys(&mut rest)?;
     let absolute = keys(&mut rest)?;
-    if !rest.is_empty() {
+    let count = u32_at::<0>(rest).ok_or("short COFF label count")? as usize;
+    let (rows, rest) = rest[4..].as_chunks::<20>();
+    if rows.len() != count || !rest.is_empty() {
         return Err("trailing COFF symbol policy bytes".into());
     }
-    Ok(Policy { flags, retain, linker, absolute })
+    let labels = rows.iter().map(|row| {
+        let (owner, key) = row.split_first_chunk::<4>().unwrap();
+        (u32::from_le_bytes(*owner), u128::from_le_bytes(key.try_into().unwrap()))
+    });
+    Ok(Policy { flags, retain, linker, absolute, labels: labels.collect() })
 }
 
 /// The source symbols which can appear in a COFF debugger overlay. Code and

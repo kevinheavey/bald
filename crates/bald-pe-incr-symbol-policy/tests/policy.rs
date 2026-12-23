@@ -13,11 +13,15 @@ fn retained_names_and_linker_identities_have_separate_bounds() {
         ..PeOptions::default()
     };
     let mut bytes = encode(&opts);
-    bytes.truncate(bytes.len() - 8);
+    bytes.truncate(bytes.len() - 12);
     bytes.extend_from_slice(&1u32.to_le_bytes());
     bytes.extend_from_slice(&91u128.to_le_bytes());
     bytes.extend_from_slice(&0u32.to_le_bytes());
+    bytes.extend_from_slice(&1u32.to_le_bytes());
+    bytes.extend_from_slice(&3u32.to_le_bytes());
+    bytes.extend_from_slice(&17u128.to_le_bytes());
     let policy = decode(&bytes).unwrap();
+    assert_eq!(policy.labels, [(3, 17)]);
     let (flags, retain, identities) = (policy.flags, policy.retain, policy.linker);
     assert_eq!(flags & 21, 21);
     assert_eq!(retain.len(), 2);
