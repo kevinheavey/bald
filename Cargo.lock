@@ -20274,6 +20274,7 @@ dependencies = [
  "bald-pe-icf-candidates",
  "bald-pe-icf-refine",
  "bald-pe-icf-targets",
+ "bald-pe-icf-types",
  "bald-pe-section-gc",
  "bald-pe-write-plan",
  "bald-pe-write-types",

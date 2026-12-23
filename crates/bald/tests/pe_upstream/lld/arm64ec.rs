@@ -674,3 +674,45 @@ fn calls_use_the_exit_thunk_when_another_object_takes_the_address_first() {
         assert!(after(&format!("{target}:")).contains("brk #0x77"), "{objects:?}\n{code}");
     }
 }
+
+/// Functions whose entry thunks differ stay apart, so their equal unwind rows
+/// do too: folding the rows would leave one function without any.
+#[test]
+fn functions_with_distinct_entry_thunks_keep_their_unwind_rows() {
+    let Some(mut test) = Case::start("COFF/arm64ec-codemap.test", &["aarch64", "x86"], &[]) else { return };
+    test.exec(&["split-file", "%s", "%t.dir"]);
+    test.cd("%t.dir");
+    let mut source = String::new();
+    for (name, immediate) in [("first", 1), ("second", 2)] {
+        source += &format!(
+            ".section .text,\"xr\",discard,\"#{name}\"\n.globl \"#{name}\"\n.p2align 2\n.seh_proc \"#{name}\"\n\
+             \"#{name}\":\n stp x29, x30, [sp, #-16]!\n .seh_save_fplr_x 16\n .seh_endprologue\n nop\n \
+             .seh_startepilogue\n ldp x29, x30, [sp], #16\n .seh_save_fplr_x 16\n .seh_endepilogue\n ret\n\
+             .seh_endproc\n.section .wowthk$aa,\"xr\",discard,\"thunk_{name}\"\n.globl thunk_{name}\n.p2align 2\n\
+             thunk_{name}:\n mov w0, #{immediate}\n ret\n\
+             .section .hybmp$x,\"yi\"\n.symidx \"#{name}\"\n.symidx thunk_{name}\n.word 1\n"
+        );
+    }
+    std::fs::write(test.path("functions.s"), source).unwrap();
+    test.assemble("-triple=arm64ec-windows", "functions.s", "functions.obj");
+    test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+    let mut sizes = Vec::new();
+    for folding in ["-opt:noicf", "-opt:icf"] {
+        test.link(&[
+            "-out:out.dll",
+            "-machine:arm64ec",
+            "-dll",
+            "-noentry",
+            "functions.obj",
+            "loadconfig-arm64ec.obj",
+            "-include:#first",
+            "-include:#second",
+            "-opt:ref",
+            folding,
+        ]);
+        let config = normalized(&mut test, &["llvm-readobj", "--coff-load-config", "out.dll"]);
+        let size = config.lines().find_map(|line| line.strip_prefix("ExtraRFETableSize: ")).expect("no table");
+        sizes.push(size.to_owned());
+    }
+    assert_eq!(sizes, ["0x10", "0x10"]);
+}
