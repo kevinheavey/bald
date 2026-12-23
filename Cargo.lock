@@ -22549,6 +22549,7 @@ dependencies = [
 name = "bald-resolve-extract-queue"
 version = "16.0.0"
 dependencies = [
+ "bald-input-types",
  "bald-resolve-extract-types",
  "bald-resolve-lazy-providers",
  "bald-resolve-lazy-table",

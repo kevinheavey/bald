@@ -15,7 +15,7 @@ pub mod lists;
 use anyhow::Result;
 use bald_input_types::{GsymMeta, LazySym};
 use bald_resolve_extract_chosen::{Chosen, MemberSymbols};
-use bald_resolve_extract_queue::{Cause, QueueEntry};
+use bald_resolve_extract_queue::{Cause, QueueEntry, defines};
 use bald_resolve_lazy_table::{Definition, EntryRef, LazyTable};
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -178,18 +178,12 @@ fn split<'table>(
     out: &mut Chunk<'table>,
 ) -> bool {
     for (index, (symbol, &entry)) in symbols.iter().zip(resolved).enumerate() {
-        let state = match symbol {
-            LazySym::Common(_) => Definition::Common,
-            LazySym::Def(_) => Definition::Weak,
-            LazySym::StrongDef(_) => Definition::Real,
-            LazySym::StrongUndef(_) => {
-                if let Some(entry) = entry {
-                    let local = metadata.get(index).is_some_and(|meta| meta.flags & GsymMeta::LOCAL_REFERENCE != 0);
-                    out.references.push(Reference { entry, common: false, local });
-                }
-                continue;
+        let Some(state) = defines(symbol) else {
+            if let (LazySym::StrongUndef(_), Some(entry)) = (symbol, entry) {
+                let local = metadata.get(index).is_some_and(|meta| meta.flags & GsymMeta::LOCAL_REFERENCE != 0);
+                out.references.push(Reference { entry, common: false, local });
             }
-            LazySym::WeakUndef(_) => continue,
+            continue;
         };
         match entry {
             Some(entry) => out.definitions.push((entry, state)),

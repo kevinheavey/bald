@@ -3,11 +3,23 @@
 
 pub mod order;
 pub mod repeats;
+use bald_input_types::LazySym;
 use bald_resolve_extract_types::WhyReferrer;
 use bald_resolve_lazy_providers::MemberIndex;
 use bald_resolve_lazy_table::{Definition, EntryRef, LazyTable};
 
 pub type Cause<'link> = (&'link [u8], WhyReferrer);
+
+/// How a member's symbol defines its name, if it does.
+#[inline(always)]
+pub fn defines(symbol: &LazySym<'_>) -> Option<Definition> {
+    match symbol {
+        LazySym::Def(_) => Some(Definition::Weak),
+        LazySym::Common(_) => Some(Definition::Common),
+        LazySym::StrongDef(_) => Some(Definition::Real),
+        LazySym::StrongUndef(_) | LazySym::WeakUndef(_) => None,
+    }
+}
 
 /// Borrow a queue with its optional parallel trace. Eager seed collection
 /// retains names only for reports. Ordered replay needs causes even when

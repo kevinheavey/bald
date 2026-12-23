@@ -3,7 +3,7 @@
 use anyhow::Result;
 use bald_input_types::{FileId, GsymMeta, LazySym};
 use bald_resolve_extract_chosen::{Chosen, MemberSymbols};
-use bald_resolve_extract_queue::{Cause, QueueEntry};
+use bald_resolve_extract_queue::{Cause, QueueEntry, defines};
 use bald_resolve_extract_types::WhyReferrer;
 use bald_resolve_lazy_table::Definition;
 use bald_resolve_lazy_table::{EntryRef, LazyTable};
@@ -63,11 +63,8 @@ fn raise_with<'table, const SHARED: bool>(
         if let Some(Some(ahead)) = resolved.get(index + 8) {
             ahead.prefetch(lazy);
         }
-        let state = match *symbol {
-            LazySym::Common(_) => Definition::Common,
-            LazySym::Def(_) => Definition::Weak,
-            LazySym::StrongDef(_) => Definition::Real,
-            LazySym::StrongUndef(_) | LazySym::WeakUndef(_) => continue,
+        let Some(state) = defines(symbol) else {
+            continue;
         };
         let Some(entry) = entry else {
             if metadata.get(index).is_some_and(|meta| lazy.definition_is_unused(meta)) {
@@ -143,19 +140,11 @@ where
         // Ordered extraction processes these references only after this entire
         // walk. A definition later in this member settles any earlier queued
         // self-reference at pop, including aliases introduced by --wrap.
-        if LLD {
-            let state = match symbol {
-                LazySym::Common(_) => Some(Definition::Common),
-                LazySym::Def(_) => Some(Definition::Weak),
-                LazySym::StrongDef(_) => Some(Definition::Real),
-                LazySym::StrongUndef(_) | LazySym::WeakUndef(_) => None,
-            };
-            if let Some(state) = state {
-                if entry.is_none() && metadata.get(index).is_some_and(|m| lazy.definition_is_unused(m)) {
-                    continue;
-                }
-                entry.ok_or_else(missing_lazy_definition)?.raise_definition(lazy, state);
+        if LLD && let Some(state) = defines(symbol) {
+            if entry.is_none() && metadata.get(index).is_some_and(|m| lazy.definition_is_unused(m)) {
+                continue;
             }
+            entry.ok_or_else(missing_lazy_definition)?.raise_definition(lazy, state);
         }
         match *symbol {
             LazySym::StrongUndef(name) => {

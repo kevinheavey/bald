@@ -439,10 +439,16 @@ The suite replaced 377 Kani harnesses:
   drain drops an ordinary reference (`QueueEntry::wanted`) exactly if a loaded file serves
   it, and `EntryRef::unmet` holds for a loaded member's name exactly if none does. Atomic writes
   do not show in the translation, so these theorems take what the table holds as given.
+  [TableWrites](../verification/aeneas/TableWrites.lean): after a member's definitions have been
+  written, the byte of a name again records the strongest loaded one, if each write stores what
+  `Definition::promotion` returns.
   [DrainRun](../verification/aeneas/DrainRun.lean): a drain that makes these decisions loads
-  the members that the reference linker loads, in any queue order, if each needed name has one
-  provider. Its steps are written by hand after `serial_step` and `append_rows`, which do not
-  translate, and it takes the contents of the table and of the live flags as given.
+  the members that the reference linker loads, in any queue order, if the loaded members
+  [agree with GNU ld's scan](link-resolve.md#proof-structure). Its steps are written by hand
+  after `serial_step` and `append_rows`, which do not translate, and it takes the contents of
+  the table and of the live flags as given.
+  [SeedRun](../verification/aeneas/SeedRun.lean) starts it from the references of the named
+  files that `keeps_seed` keeps.
   [LoadRanks](../verification/aeneas/LoadRanks.lean): `bald_resolve_load_order::ranks` gives
   each loaded file of a GNU link a number of its own, and the smaller one to the file that GNU
   ld's scan loads first. The visits and the order of extraction are inputs of the theorem.

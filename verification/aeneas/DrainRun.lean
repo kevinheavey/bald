@@ -1,5 +1,5 @@
 import DrainChoice
-import LinkResolveOrder
+import LinkResolveAgreed
 
 /-! The drain as a whole. Each step takes a reference from the queue. It
 drops the reference or loads its member, and then queues what that member
@@ -7,11 +7,12 @@ needs. The decisions are those of the Rust functions. The steps around them
 (`Drain`) are written by hand after `serial_step` and `append_rows`, for a
 link in which no name is contested. They assume that the table was built
 from the archives (`Built`), and that the table and the flags record the
-loaded files at each step (`At`). If each needed name has one provider, the
-drain loads the members that the reference linker loads, whatever the order
-of the queue. -/
+loaded files at each step (`At`). The drain then loads the members that the
+reference linker loads, whatever the order of the queue, if these agree with
+GNU ld's scan: each name that a loaded file wants has one loaded provider,
+and the scan reaches that one first (`Agreed`). -/
 open Aeneas Aeneas.Std Result bald_resolve_extract_worklist
-open LinkResolve (Object Demand Served Offers Needed Alone Queued demands demands_of)
+open LinkResolve (Object Demand Served Offers Agreed Queued demands demands_of)
 namespace DrainRun
 
 open SeedNeeds (Table Entry Records state strongest strongest_le state_exact served_iff)
@@ -55,7 +56,8 @@ structure Built (a : Archives) (t : Table) : Prop where
   plain : t.default_guards.entries = []
   free : t.order.skip_backward = false
   source : ∀ i o, a.member i = some o → o ∈ a.pool
-  ready : ∃ inputs, ProviderPick.Ready t inputs ∧ ∀ i o, a.member i = some o → i < inputs
+  ready : ProviderPick.Ready t t.order.rank.val.length
+  within : ∀ i o, a.member i = some o → i < t.order.rank.val.length
   missing : ∀ k, a.entry k = none → ∀ o ∈ a.pool, ∀ x ∈ o.defs, x.key ≠ k
   listed : ∀ k e, a.entry k = some e → Listed a t k e
   /-- No archive that the scan has passed has a strong definition for a tentative one. -/
@@ -63,16 +65,17 @@ structure Built (a : Archives) (t : Table) : Prop where
     t.pick_strong e i = ok (some m) → m.index = ok j → t.order.common_backward j i = ok false
 
 /-- A reference of a member leads to a member that defines the name. -/
-theorem Built.pick {a : Archives} {t : Table} (b : Built a t) {k : Nat} {e : Name} {i : Std.Usize} {o : Object}
-    (entry : a.entry k = some e) (here : a.member i.val = some o) :
+theorem Built.pick {a : Archives} {t : Table} (b : Built a t) {k : Nat} {e : Name} {i : Std.Usize}
+    (entry : a.entry k = some e) (here : i.val < t.order.rank.val.length) :
     ∃ m p, t.pick e i = ok m ∧ a.member (number m) = some p ∧ ∃ x ∈ p.defs, x.key = k := by
-  obtain ⟨inputs,ready,within⟩ := b.ready
+  have ready := b.ready
+  have within := b.within
   obtain ⟨some_,one,stored,rest⟩ := b.listed k e entry
   cases many : ProviderPick.several e with
   | true =>
     rw [ite_eq_left many] at rest
     obtain ⟨ps,row,any,each,_⟩ := rest
-    obtain ⟨m,run,⟨p,mem,eq⟩,_⟩ := ProviderPick.pick_first ready b.plain stored some_ many i (within _ _ here) row any
+    obtain ⟨m,run,⟨p,mem,eq⟩,_⟩ := ProviderPick.pick_first ready b.plain stored some_ many i here row any
       (fun p mem => by obtain ⟨o,place,_⟩ := (each p mem).1; exact within _ _ place)
     obtain ⟨o,place,x⟩ := (each p mem).1
     rw [eq] at place
@@ -83,17 +86,18 @@ theorem Built.pick {a : Archives} {t : Table} (b : Built a t) {k : Nat} {e : Nam
     exact ⟨_,o,(ProviderPick.pick_only stored some_ many i).1,place,x⟩
 
 /-- A tentative definition leads to a strong one, if a member has one. -/
-theorem Built.strong {a : Archives} {t : Table} (b : Built a t) {k : Nat} {e : Name} {i : Std.Usize} {o : Object}
-    (entry : a.entry k = some e) (here : a.member i.val = some o) :
+theorem Built.strong {a : Archives} {t : Table} (b : Built a t) {k : Nat} {e : Name} {i : Std.Usize}
+    (entry : a.entry k = some e) (here : i.val < t.order.rank.val.length) :
     (t.pick_strong e i = ok none ∧ ∀ p ∈ a.pool, ¬Replaces k p) ∨
       ∃ m p, t.pick_strong e i = ok (some m) ∧ a.member (number m) = some p ∧ Replaces k p := by
-  obtain ⟨inputs,ready,within⟩ := b.ready
+  have ready := b.ready
+  have within := b.within
   obtain ⟨some_,one,stored,rest⟩ := b.listed k e entry
   cases many : ProviderPick.several e with
   | true =>
     rw [ite_eq_left many] at rest
     obtain ⟨ps,row,_,each,all⟩ := rest
-    obtain ⟨res,run,best⟩ := ProviderPick.pick_upgrade ready many i (within _ _ here) row
+    obtain ⟨res,run,best⟩ := ProviderPick.pick_upgrade ready many i here row
       (fun p mem m eq => by obtain ⟨o,place,_⟩ := (each p mem).2 m eq; exact within _ _ place)
     cases res with
     | none =>
@@ -173,7 +177,7 @@ structure Stands (a : Archives) (reg live : List Object) (q : Entry) (d : Demand
   missing : d.upgrade = false → ¬Served reg d
   entry : a.entry d.ref.key = some q.entry
   kind : q.upgrade_common = d.upgrade
-  waits : q.blocked = false ∧ (d.upgrade = true → q.local = false)
+  waits : (d.upgrade = false → q.blocked = false) ∧ (d.upgrade = true → q.local = false)
   provider : match q.member with
     | none => d.upgrade = true ∧ ∀ o ∈ a.pool, ¬Offers .gnu d o
     | some m => ∃ o, a.member (number m) = some o ∧ Offers .gnu d o
@@ -257,15 +261,14 @@ theorem drop_exact (at_ : At a t live flags) (s : Stands a reg live q d) (res : 
       cases ok_same (run'.symm.trans run)
       have : r = none := by cases r <;> simp_all
       rcases why.mp this with (h | h) | h
-      · rw [s.waits.1] at h; cases h
+      · rw [s.waits.1 up] at h; cases h
       · exact .inl h.2
       · obtain ⟨x,row,hit⟩ := offer.answers
         exact .inl ⟨o,(at_.flag _ o place).mp h,x,row,hit⟩
 
 /-- A reference that loads a member is open, and the member serves it. -/
-theorem load_exact (alone : Alone .gnu reg a.pool) (sound : ∀ o ∈ live, Needed .gnu reg a.pool o)
-    (source : ∀ o ∈ live, o ∈ reg ∨ o ∈ a.pool) (at_ : At a t live flags) (s : Stands a reg live q d)
-    {i : Nat} (res : Chooses t flags q (some i)) {o : Object} (here : a.member i = some o) :
+theorem load_exact {xs : List Object} (agreed : Agreed reg a.pool xs) (inside : ∀ o ∈ live, o ∈ reg ++ xs) (at_ : At a t live flags) (s : Stands a reg live q d)
+    {i : Nat} (res : Chooses t flags q (some i)) {o : Object} (here : a.member i = some o) (chosen : o ∈ xs) :
     ¬Served live d ∧ Offers .gnu d o := by
   have records := at_.bytes _ q s.entry
   have offered := s.provider
@@ -330,9 +333,9 @@ theorem load_exact (alone : Alone .gnu reg a.pool) (sound : ∀ o ∈ live, Need
       obtain ⟨w,mem,x,row,hit⟩ := served
       obtain ⟨p',owner,one⟩ := demands_of.mp s.ask
       have loaded : o ∈ live := by
-        rcases source w mem with h | h
+        rcases List.mem_append.mp (inside w mem) with h | h
         · exact (s.missing up ⟨w,h,x,row,hit⟩).elim
-        · exact alone p' (sound p' owner) d one s.hard (s.missing up) o (at_.source _ o place) offer w h ⟨x,row,hit⟩ ▸ mem
+        · exact agreed.once p' (inside p' owner) d one s.hard (s.missing up) o chosen offer.answers w h ⟨x,row,hit⟩ ▸ mem
       have : r = none := why.mpr (.inr ((at_.flag _ o place).mpr loaded))
       rw [rj] at this
       cases this
@@ -363,10 +366,10 @@ theorem appends_exact (at_ : At a t live flags) (first : ∀ o ∈ reg, o ∈ li
         obtain ⟨_,p,mem,x⟩ := tentative mine up
         cases List.mem_singleton.mp mem
         exact x
-      refine ⟨[d],.cons ⟨ask,hard,(fun h => by rw [up] at h; cases h),by rw [e,new.entry],new.kind.trans up.symm,⟨new.waits.1,fun _ => new.waits.2⟩,?_⟩ .nil,
+      refine ⟨[d],.cons ⟨ask,hard,(fun h => by rw [up] at h; cases h),by rw [e,new.entry],new.kind.trans up.symm,⟨fun _ => new.waits.1,fun _ => new.waits.2⟩,?_⟩ .nil,
         by simp,.inr (.inl (by simp))⟩
       rw [new.member]
-      rcases at_.strong e here with ⟨no,none_⟩ | ⟨m',p,yes,place,strong⟩
+      rcases at_.strong e (at_.within _ o here) with ⟨no,none_⟩ | ⟨m',p,yes,place,strong⟩
       · cases ok_same (no.symm.trans pick)
         cases rest
         exact ⟨up,fun p mem offer => none_ p mem ((offers_upgrade up).mp offer)⟩
@@ -389,14 +392,14 @@ theorem appends_exact (at_ : At a t live flags) (first : ∀ o ∈ reg, o ∈ li
         rw [ite_eq_left rfl] at rest
         obtain ⟨l,r,made,rfl⟩ := rest
         have open_ := why.mp rfl
-        obtain ⟨m,p,pick,place,offer⟩ := at_.pick e here
+        obtain ⟨m,p,pick,place,offer⟩ := at_.pick e (at_.within _ o here)
         obtain ⟨r',made',shape⟩ := MemberReference.queued flags l pick (at_.inside _ p place) at_.free
         cases ok_same (made'.symm.trans made)
         rcases shape with ⟨on,rfl⟩ | ⟨_,q,rfl,new⟩
         · obtain ⟨x,row,key⟩ := offer
           exact (open_ ⟨p,(at_.flag _ p place).mp on,x,row,key,.inl up⟩).elim
         · refine ⟨[d],.cons ⟨ask,hard,fun _ h => open_ (h.mono first),by rw [e,new.entry],new.ordinary.trans up.symm,
-            ⟨new.waits.1,fun h => by rw [up] at h; cases h⟩,?_⟩ .nil,by simp,.inr (.inl (by simp))⟩
+            ⟨fun _ => new.waits.1,fun h => by rw [up] at h; cases h⟩,?_⟩ .nil,by simp,.inr (.inl (by simp))⟩
           rw [new.member]
           exact ⟨p,place,(offers_plain up).mpr offer⟩
 
@@ -419,51 +422,51 @@ theorem appended_exact (at_ : At a t live flags) (first : ∀ o ∈ reg, o ∈ l
       · exact (all2 e h).imp id (Or.imp (by simp +contextual) id)
 end
 
+theorem Drain.keeps {a : Archives} {live result : List Object} {queue : List Entry} (t : Drain a live queue result) :
+    ∀ o ∈ live, o ∈ result := by
+  induction t with
+  | done => exact fun _ h => h
+  | order _ _ ih => exact ih
+  | drop _ _ _ ih => exact ih
+  | load _ _ _ _ _ _ ih => exact fun o h => ih o (by simp [h])
+
 /-- The drain is a queue of demands. -/
-theorem run_exact {a : Archives} {reg live result : List Object} {queue : List Entry} (alone : Alone .gnu reg a.pool)
-    (t : Drain a live queue result) (first : ∀ o ∈ reg, o ∈ live) (sound : ∀ o ∈ live, Needed .gnu reg a.pool o)
-    (source : ∀ o ∈ live, o ∈ reg ∨ o ∈ a.pool) {ds : List Demand} (stands : List.Forall₂ (Stands a reg live) queue ds) :
-    Queued .gnu a.pool live ds result := by
+theorem run_exact {a : Archives} {reg xs live result : List Object} {queue : List Entry} (agreed : Agreed reg a.pool xs)
+    (apart : ∀ o ∈ reg, o ∉ a.pool) (t : Drain a live queue result) (all : result = reg ++ xs) (first : ∀ o ∈ reg, o ∈ live)
+    {ds : List Demand} (stands : List.Forall₂ (Stands a reg live) queue ds) : Queued .gnu a.pool live ds result := by
   induction t generalizing ds with
   | done => cases stands; exact .done
   | order same _ ih =>
     obtain ⟨es,f,p⟩ := (List.perm_comp_forall₂ same.symm stands : _)
-    exact .order p.symm (ih first sound source f)
+    exact .order p.symm (ih all first f)
   | drop at_ res _ ih =>
     cases stands with
-    | cons s rest => exact .drop (drop_exact at_ s res) (ih first sound source rest)
-  | @load t live flags q queue i o later flags' more result at_ res here next grown _ ih =>
+    | cons s rest => exact .drop (drop_exact at_ s res) (ih all first rest)
+  | @load t live flags q queue i o later flags' more result at_ res here next grown go ih =>
     cases stands with
     | @cons _ d _ ds s rest =>
-      obtain ⟨missing,offer⟩ := load_exact alone sound source at_ s res here
-      have grow : ∀ x ∈ live, x ∈ live ++ [o] := by simp +contextual
       have member := at_.source _ o here
-      obtain ⟨es,f,sub,all⟩ := appended_exact (reg := reg) next (fun x h => grow x (first x h)) here (by simp) grown
+      have chosen : o ∈ xs := (List.mem_append.mp (all ▸ go.keeps o (by simp))).resolve_left fun h => apart o h member
+      obtain ⟨missing,offer⟩ := load_exact agreed (fun x h => all ▸ go.keeps x (by simp [h])) at_ s res here chosen
+      have grow : ∀ x ∈ live, x ∈ live ++ [o] := by simp +contextual
+      obtain ⟨es,f,sub,every⟩ := appended_exact (reg := reg) next (fun x h => grow x (first x h)) here (by simp) grown
         (fun e m => by simpa [hard] using m)
-      refine .load s.ask s.hard missing member offer (fun e m => by simpa [hard] using sub e m)
-        (fun e m h => all e (by simp [hard,m,h])) (ih (fun x h => grow x (first x h)) ?_ ?_ ?_)
-      · intro x h
-        rcases List.mem_append.mp h with h | h
-        · exact sound x h
-        · cases List.mem_singleton.mp h
-          obtain ⟨p,owner,one⟩ := demands_of.mp s.ask
-          exact .pulled (sound p owner) one s.hard (fun h => missing (h.mono first)) member offer
-      · intro x h
-        rcases List.mem_append.mp h with h | h
-        · exact source x h
-        · cases List.mem_singleton.mp h; exact .inr member
-      · exact List.rel_append (rest.imp fun _ _ s => s.mono grow) f
+      exact .load s.ask s.hard missing member offer (fun e m => by simpa [hard] using sub e m)
+        (fun e m h => every e (by simp [hard,m,h]))
+        (ih all (fun x h => grow x (first x h)) (List.rel_append (rest.imp fun _ _ s => s.mono grow) f))
 
-/-- With one provider for each needed name, the drain loads the members that
-the reference linker loads. The queue starts with every open reference of
-the named files. -/
-theorem drain_exact {a : Archives} {reg result : List Object} {queue : List Entry} (alone : Alone .gnu reg a.pool)
-    (apart : ∀ o ∈ reg, o ∉ a.pool) (t : Drain a reg queue result) {ds : List Demand}
+/-- The drain loads the members that the reference linker loads, if they
+agree with GNU ld's scan. The queue starts with every open reference of the
+named files. -/
+theorem drain_exact {a : Archives} {reg xs : List Object} {queue : List Entry} (agreed : Agreed reg a.pool xs)
+    (distinct : a.pool.Nodup) (apart : ∀ o ∈ reg, o ∉ a.pool) (t : Drain a reg queue (reg ++ xs)) {ds : List Demand}
     (stands : List.Forall₂ (Stands a reg reg) queue ds)
     (covers : ∀ d ∈ demands .gnu reg, d.ref.weak = false → Served reg d ∨ d ∈ ds ∨ ∀ o ∈ a.pool, ¬Offers .gnu d o) (o : Object) :
-    o ∈ result ↔ o ∈ LinkResolve.select ⟨reg,a.pool,.gnu⟩ :=
-  LinkResolve.Queued.same (i := ⟨reg,a.pool,.gnu⟩) alone apart
-    (run_exact alone t (fun _ h => h) (fun _ h => .regular h) (fun _ h => .inl h) stands) covers o
+    o ∈ reg ++ xs ↔ o ∈ LinkResolve.select ⟨reg,a.pool,.gnu⟩ := by
+  classical
+  have run := (run_exact agreed apart t rfl (fun _ h => h) stands).run covers
+  rw [List.filter_eq_self.mpr fun x h => by simpa using fun r => apart x r h] at run
+  exact agreed.same distinct apart run o
 
 #print axioms run_exact
 #print axioms drain_exact
