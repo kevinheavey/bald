@@ -97,10 +97,17 @@ Bald is designed to be a drop-in replacement for existing linkers. For most use 
 
 | Compiler and target | How to select Bald |
 | --- | --- |
-| Clang targeting ELF, Mach-O, or MinGW | Use `--ld-path=/path/to/bald`. |
+| Clang targeting ELF, Mach-O, or MinGW | Use `--ld-path=/path/to/ld.bald`, a link to `bald`. |
 | Clang targeting WebAssembly | Use `-fuse-ld=/path/to/bald-wasm` (or point it at `bald`). |
 | Clang targeting MSVC | Use `-fuse-ld=lld -B<dir>`, with `lld-link` in that directory pointing to `bald-pe` or `bald`. |
 | GCC targeting ELF | Use `-B<dir>`, with `ld` in that directory pointing to `bald-elf` or `bald`. |
+
+Give Clang a link whose name starts with `ld`, as above
+(`ln -s "$(command -v bald)" /path/to/ld.bald`), not `bald` itself. CMake
+finds the compiler's library directories by looking for a linker of such a
+name in `clang -v`. Without one, `find_library` and `find_package` miss
+libraries in Debian's and Ubuntu's `/usr/lib/x86_64-linux-gnu`. If
+`ld.bald` is on `PATH`, `-fuse-ld=bald` also selects it.
 
 For ELF, Bald behaves like LLD by default. To make it behave like GNU ld,
 run it under the name `ld.bfd`. With GCC, put a link named `ld.bfd` that

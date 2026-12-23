@@ -61,3 +61,36 @@ fn tempfile_dir() -> std::path::PathBuf {
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
+
+/// CMake reads the compiler's implicit library directories, and from them
+/// `CMAKE_LIBRARY_ARCHITECTURE`, off the `clang -v` line whose program name
+/// it takes for a linker's (`CMakeParseImplicitLinkInfo.cmake`): `ld`, or a
+/// name that starts so. `find_library` misses Debian's multiarch directory
+/// without it. The README has Clang run bald as `ld.bald` for this.
+#[test]
+fn cmake_reads_implicit_link_directories_past_the_name_the_readme_gives_clang() {
+    let readme = include_str!("../../../../README.md");
+    assert!(readme.contains("`--ld-path=/path/to/ld.bald`"), "the README names another link");
+    if ["cmake", "clang"].iter().any(|tool| Command::new(tool).arg("--version").output().is_err()) {
+        eprintln!("skipping: needs cmake and clang");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let ld = dir.path().join("ld.bald");
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_bald"), &ld).unwrap();
+    std::fs::write(
+        dir.path().join("CMakeLists.txt"),
+        "cmake_minimum_required(VERSION 3.10)\nproject(p C)\n\
+         message(STATUS \"directories=${CMAKE_C_IMPLICIT_LINK_DIRECTORIES}\")\n",
+    )
+    .unwrap();
+    let output = Command::new("cmake")
+        .args(["-S", ".", "-B", "build", "-G", "Unix Makefiles", "-DCMAKE_C_COMPILER=clang"])
+        .arg(format!("-DCMAKE_C_FLAGS=--ld-path={}", ld.display()))
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    let log = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{log}{}", String::from_utf8_lossy(&output.stderr));
+    assert!(log.lines().any(|line| line.contains("directories=/")), "{log}");
+}
