@@ -102,6 +102,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [111](#stream-111-unwinding-proofs) | Port its proofs about unwinding, exceptions and class descriptors | Finished |
 | [112](#stream-112-input-selection-proofs) | Port its proofs about input selection and collection | Finished |
 | [113](#stream-113-faults-that-other-streams-found) | Fix faults that streams 9 and 73 found | Finished |
+| [114](#stream-114-dynamic-links-like-gnu-ld-and-lld) | Make the Lean linker agree with GNU ld and LLD on dynamic links | Now |
 
 Stream 1 moves code the other streams edit, so it should land in small
 steps and leave behavior unchanged in each one. Streams 10 and 11 join
@@ -1038,29 +1039,12 @@ use `SystemLinkRunMain` for host programs and resolvers. Bald's loop over the li
 - Delete the older command, `Job`, the profiles, the synthesized glibc stub and the fixed import list. Nothing outside
   `LinkReferenceDynamic*` and `LinkDeltaDynamic*` depends on `Job` now, which a script checked for each declaration, theorems included.
   Every theorem that depends on it is in the table below. What the rows say comes from reading both statements.
-- Ask Kevin before deleting the few whose replacement says something else: `ImportProofs.importedAddress`, `Archives.indexed`,
-  `GcTables.*`, `GcRuntime.cell` and `Pie.reachable`. The first is about a rewrite that the linker does not make. The older command turns
+- Kevin agreed that `ImportProofs.importedAddress` can go. It is about a rewrite that the linker does not make: the older command turns
   `lea` of an imported name into a load from the GOT. A planned program copies the variable or takes the address of a PLT entry instead,
-  like the other linkers.
+  like the other linkers. `Archives.indexed`, `GcTables.*`, `GcRuntime.cell` and `Pie.reachable` do not depend on `Job` and stay.
 - Then remove the options that only that command has, such as `--glibc` and `--rust-std`, and rewrite [its document](link-dynamic.md).
 
-The moved tests found these differences, most of which the tests now expect. Each can be fixed on its own.
-
-In the linker, compared with GNU ld or LLD:
-- A library's undefined symbols. GNU ld also looks in the libraries that it needs, through `-rpath-link` and `DT_NEEDED`, and refuses
-  what none of them has. We ignore indirect libraries. So we link a program whose indirect library or version is missing, and
-  refuse one whose library gets `_Unwind_Resume` through another library. A library that `--as-needed` drops turns the check off.
-- GNU ld exports a program's symbol that only an indirect library needs. We do not, so such a program does not start.
-- GNU ld extracts an archive member that defines a tentative name. We do not.
-- Archive members and libraries with versions, where `gap` in [`link_dynamic_archives.py`](../verification/link_dynamic_archives.py) lists each case.
-- GNU ld copies the whole variable for a larger alias at the same address, and does not export an alias that an earlier library defines.
-- GNU ld refuses some inputs that we and LLD take: a wrong archive index, an odd section group, an address of an indirect function
-  plus an offset, `.preinit_array` in a shared object, and TLS code whose sequence is damaged.
-
-In the comparison:
-- It accepts a writable segment that is also executable.
-- It refuses a GNU ld file that names a protected thread-local variable in its own requests.
-- Unwinding accepts a record without augmentation data whose CIE says that it has some.
+The moved tests also found differences from GNU ld and LLD, which are [stream 114](#stream-114-dynamic-links-like-gnu-ld-and-lld).
 
 [Streams 68 to 70](#streams-66-to-74-replace-the-rust-validators) edit the comparison too,
 so make small commits.
@@ -1314,6 +1298,42 @@ Streams 9 and 73 reported six faults on 2026-12-23. A stream that finds another 
 - **Section headers.** [The checker](link-debug-check.md) rejects every change of a bit but those that do no harm.
 - **Mach-O seed 69.** Bald refused a GOT load of `section$end$` in front of thread-local variables. That was fixed
   before this stream began, and `tlv_got_refusal.rs` tests it.
+
+## Stream 114: dynamic links like GNU ld and LLD
+
+Moving the tests of [stream 108](#stream-108-the-older-dynamic-linker) to the one Lean linker found these differences. Where a test
+expects one, change the test with the linker. All test names are in `verification/`.
+
+**Now**, programs that GNU ld or LLD links and that do not link or start with ours:
+- **Names that libraries take from their own libraries.** GNU ld follows `DT_NEEDED` and `-rpath-link` to them. We ignore them, so
+  we refuse a program whose library gets `_Unwind_Resume` or `__tls_get_addr` through another one. `link_libc_gc.py`, `link_libc_interop.py`
+  and the TLS tests pass `-lgcc_s` or the loader for this reason.
+- **Names that only an indirect library needs from the program.** GNU ld exports them. Without that the program does not start.
+  LLD does not export them either. `link_libc_gc.py` passes `--export-dynamic-symbol=hook`.
+- **Tentative names.** GNU ld extracts an archive member that defines one. Then the program has another value. `archives` in
+  `link_dynamic_common.py` expects 42 instead of 59 from us.
+- **Copies.** GNU ld copies the whole variable for a larger alias at the same address, and does not export an alias that an earlier library
+  defines. `link_dynamic_copy_alias.py` skips the case `earlier` for us and does not run our `alias-sizes`. LLD does what we do.
+- **Archive members and libraries with versions.** `gap` in `link_dynamic_archives.py` lists each case. In some of them the program
+  calls another function than LLD's.
+
+Links that others refuse, or files that differ without another result:
+- GNU ld refuses a program if a library's name or version is in none of the libraries that it can find. We link it, and also
+  one that needs a library which `--as-needed` dropped, which LLD refuses. `chain` in `link_dynamic.py`, `link_dynamic_app.py` and
+  `link_dynamic_tls_mixed.py` find such names with `SystemLinkRunMain` or the loader instead.
+- LLD exports a program's definitions that only a dropped `--as-needed` library mentions, from [stream 112](#stream-112-input-selection-proofs). No test has it.
+- GNU ld refuses a wrong archive index. We ignore the index, like LLD.
+  `link_runtime_archives.py` expects the same output for a wrong index.
+- GNU ld refuses a section group with member 0 or a member without `SHF_GROUP`, the address of an indirect function plus an offset,
+  `.preinit_array` in a shared object, `R_X86_64_NONE` for a dynamic name, a name that is thread-local in one library and data in a later
+  one, and TLS code whose sequence is damaged. LLD takes most of them. No test has them.
+- LLD refuses a relocation to a strong definition in a dropped COMDAT group. `link_libc_inline.py` expects the same output as without the change.
+
+In the comparison:
+- It accepts a writable segment that is also executable. `link_dynamic_objects.py` takes away write access instead.
+- It refuses a GNU ld file that names a protected thread-local variable in its own requests. `link_dynamic_tls_public.py` compares only our file.
+- `SystemLinkUnwindMain` accepts a record without augmentation data whose CIE says that it has some. `link_libc_mixed.py` uses
+  the comparison for that case.
 
 ## Not planned
 
