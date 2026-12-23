@@ -211,10 +211,10 @@ theorem sframe (st : Static l) : ∃ o, sframe_row l = ok (.Ok o) ∧ one o = on
     rintro r ⟨⟩ p
     exact ⟨by simp [Quiet,bald_elf_types.PT_GNU_SFRAME],fun n fits => fits.sections id _ (.inr (.inr h)) (List.getElem?_eq_getElem _)⟩
 
-/-- PT_GNU_EH_FRAME describes the section with the index of the unwind records. -/
+/-- PT_GNU_EH_FRAME describes the section with the index of the unwind records, which is read-only. -/
 def indexRow (l : ElfHeaderLayout) (r : Phdr) : Prop :=
   ∃ (id : Std.U32) (x : Section), l.eh_hdr_sec = some id ∧ l.outsecs.val[id.val]? = some x ∧ r.p_type.val = 0x6474e550 ∧ r.p_offset = x.offset ∧
-    r.p_vaddr = x.addr ∧ r.p_filesz = x.size ∧ r.p_memsz = x.size
+    r.p_vaddr = x.addr ∧ r.p_filesz = x.size ∧ r.p_memsz = x.size ∧ r.p_flags.val = 4
 
 theorem index (st : Static l) : ∃ o, eh_frame_row l = ok (.Ok o) ∧ one o = one l.eh_hdr_sec ∧
     ∀ r, o = some r → ∀ p, indexRow l {r with p_paddr := p} := by
@@ -228,7 +228,7 @@ theorem index (st : Static l) : ∃ o, eh_frame_row l = ok (.Ok o) ∧ one o = o
     simp only [bind_ok,core.result.Result.Insts.CoreOpsTry.branch,described,lift]
     refine ⟨some _,rfl,rfl,?_⟩
     rintro r ⟨⟩ p
-    exact ⟨id,_,h,List.getElem?_eq_getElem (st.present id (.inr (.inl h))),by simp [bald_elf_types.PT_GNU_EH_FRAME],rfl,rfl,rfl,rfl⟩
+    exact ⟨id,_,h,List.getElem?_eq_getElem (st.present id (.inr (.inl h))),by simp [bald_elf_types.PT_GNU_EH_FRAME],rfl,rfl,rfl,rfl,rfl⟩
 
 def threadRow (t : bald_layout_types.TlsInfo) : Phdr :=
   ⟨7#u32,4#u32,t.offset,t.vaddr,t.paddr,t.filesz,t.memsz,t.align⟩

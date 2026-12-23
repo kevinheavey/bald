@@ -14,10 +14,11 @@ theorem planned {d : Demand} {raw : List ByteArray} {m : Match} {s : Sections} {
   · intro h hm load
     have : h ∈ a.loads := by rw [← table.loaded]; exact List.mem_filter.mpr ⟨hm,by simp [load]⟩
     have ok := addressed.segments h this
-    have := ok.file; have := ok.room; have := ok.low
+    have := ok.room; have := ok.low
     simp only [limit] at small
     refine decide_eq_true ?_
     simp only [limit]
+    have := addressed.extent h ‹h ∈ a.loads›
     omega
   · have load : ∀ h ∈ a.loads, h.segment.kind = 1 := by
       intro h hm

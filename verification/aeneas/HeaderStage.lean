@@ -112,7 +112,7 @@ theorem table (h : Described l a) {rows : List HeaderRows.Phdr} (t : HeaderRows.
   · rw [pick,filtered _ _ w (fun r m => by simpa [program] using (qw r m).2.2.2.2.1),filtered _ _ ls (fun r m => by simp [program,ones r m]),filtered _ _ x (fun r m => by simpa [program] using (qx r m).2.2.2.2.1),
       filtered _ _ _ (by simp [program,threadRow]),filtered _ _ y (fun r m => by simpa [program] using (qy r m).2.2.2.2.1),
       whole _ _ index (fun r m => by simp [program,idx r m]),filtered _ _ z (fun r m => by simpa [program] using (qz r m).2.2.2.2.1)]
-    rcases index_ with ⟨none_,rfl⟩ | ⟨r,rfl,id,s,some_,there,k,o,v,f,m⟩
+    rcases index_ with ⟨none_,rfl⟩ | ⟨r,rfl,id,s,some_,there,k,o,v,f,m,mode⟩
     · rcases h.index with ⟨_,e⟩ | ⟨id,_,_,e,_⟩
       · simp [e]
       · rw [none_] at e; cases e
@@ -120,7 +120,7 @@ theorem table (h : Described l a) {rows : List HeaderRows.Phdr} (t : HeaderRows.
       · rw [some_] at e; cases e
       · rw [some_] at e; cases e
         rw [there] at there'; cases there'
-        simp [is,program,k,o,v,f,m,o',v',f',m']
+        simp [is,program,k,o,v,f,m,mode,o',v',f',m']
   · intro p mem
     rw [read] at mem
     obtain ⟨r,m,rfl⟩ := List.mem_map.mp mem

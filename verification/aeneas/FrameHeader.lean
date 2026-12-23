@@ -188,7 +188,7 @@ theorem table_written (par : Par) (out : Slice Std.U8) (table : Slice (Std.U64 �
       (rayon.slice.chunks.ChunksMut.Insts.RayonIterIndexedParallelIteratorMutSlice Std.U8)
       (rayon.slice.chunks.Chunks.Insts.RayonIterIndexedParallelIteratorSharedSlice (Std.U64 × Std.U64)))
     (fn := write.closure.Insts.CoreOpsFunctionFnTuplePairMut3SliceU8Shared4SlicePairU64U64ResultTupleFar false false)
-    (try_ := core.result.Result.Insts.RayonIterPrivateTryTResultNeverE Unit Far) base
+    (stops := core.result.Result.Insts.RayonIterPrivateTryTResultNeverE Unit Far) base
     (ParLaws.gives_zip (left := rayon.slice.chunks.ChunksMut.Insts.RayonIterIndexedParallelIteratorMutSlice Std.U8)
       (right := rayon.slice.chunks.Chunks.Insts.RayonIterIndexedParallelIteratorSharedSlice (Std.U64 × Std.U64))
       (ParLaws.gives_chunks_mut par out n) (ParLaws.gives_chunks par table RUN)) run
