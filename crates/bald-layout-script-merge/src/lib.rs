@@ -130,6 +130,10 @@ fn plan_in<'link>(
         } else {
             par.iter(&plan.items).enumerate().with_min_len(PARALLEL / 8).filter_map(mergeable).collect::<Result<_>>()?
         };
+        if inputs.is_empty() {
+            continue;
+        }
+        let far = ends_past_4_gib(plan, script);
         for (index, section, key, data) in inputs {
             let class = *classes.entry(key).or_insert_with(|| {
                 let ClassKey { entsize, align, strings, scripted } = key;
@@ -145,6 +149,14 @@ fn plan_in<'link>(
             // ld.lld places the merged section at its first statement.
             let first = class.members.iter().map(|&(item, ..)| item).min().filter(|_| script.lld);
             let item = first.unwrap_or(class.members[0].0);
+            // A fragment's offset has 32 bits. Merging is optional: a block
+            // that could end past them keeps its inputs apart, as at -O0.
+            if let Some(ends) = &far {
+                let bytes = class.members.iter().map(|(.., data)| data.len() as u64).sum();
+                if ends[item].saturating_add(bytes) > u64::from(u32::MAX) {
+                    continue;
+                }
+            }
             for &(other, _, _) in class.members.iter().filter(|&&(other, ..)| other != item) {
                 gone[other] = true;
                 compact = true;
@@ -196,6 +208,38 @@ fn plan_in<'link>(
         });
     }
     Ok(blocks)
+}
+
+/// Where each item of a body of over 4 GiB ends before anything merges.
+#[expect(clippy::wildcard_enum_match_arm)]
+fn ends_past_4_gib(plan: &ScriptSecPlan, script: &bald_script_sections::Sections) -> Option<Vec<u64>> {
+    let place = |at: u64, item: &ScriptItem| {
+        let (align, size) = match *item {
+            ScriptItem::Input { align, advance, .. } => (plan.subalign.unwrap_or(align), advance),
+            ScriptItem::DynamicRelocations { align, size, .. } | ScriptItem::Commons { align, size } => {
+                (plan.subalign.unwrap_or(align), size)
+            }
+            ScriptItem::Align(align) => return at.checked_next_multiple_of(align.max(1)).unwrap_or(u64::MAX),
+            ScriptItem::Advance(size) => (1, size),
+            // Only the layout knows any other value.
+            ScriptItem::SetDot { id } => {
+                let mut assignments = script.commands().iter().flat_map(bald_script_sections::Command::assignments);
+                let expr = assignments.find(|assignment| assignment.id == id).map(|assignment| &assignment.expr);
+                return if let Some(&bald_script_expr::Expr::Num(offset)) = expr { at.max(offset) } else { at };
+            }
+            _ => return at,
+        };
+        at.checked_next_multiple_of(align.max(1)).and_then(|start| start.checked_add(size)).unwrap_or(u64::MAX)
+    };
+    if plan.items.iter().fold(0, place) <= u64::from(u32::MAX) {
+        return None;
+    }
+    let mut at = 0;
+    let ends = plan.items.iter().map(|item| {
+        at = place(at, item);
+        at
+    });
+    Some(ends.collect())
 }
 
 /// The class `section` merges in and its contents, if ld merges it.

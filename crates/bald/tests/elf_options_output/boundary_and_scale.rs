@@ -439,3 +439,44 @@ fn strings_merge_into_a_section_larger_than_4_gib() {
         assert!(address(&map, "after") > address(&map, "big") + 0x100000100, "{personality}: {map}");
     }
 }
+
+/// The same behind 4 GiB of one script section, from its inputs or from an
+/// assignment to `.`: Bald stopped with "internal error: merged block offset
+/// overflows".
+#[test]
+fn strings_follow_4_gib_in_a_script_section() {
+    skip_unless!(available("llvm-mc"), "skipping: llvm-mc is missing");
+    let dir = scratch("huge-script-rodata");
+    let object = assemble(
+        &dir,
+        "x86_64-linux-gnu",
+        "a",
+        ".text\n.globl _start\n_start: ret\n\
+         .section .rodata.big,\"a\",@nobits\n.globl big\nbig: .skip 0x100000100\n\
+         .section .rodata.str1.1,\"aMS\",@progbits,1\n.string \"hello\"\n.globl text\ntext: .string \"lo\"\n\
+         .section .rodata.cst8,\"aM\",@progbits,8\n.globl number\nnumber: .quad 1\n\
+         .section .data.x,\"aw\"\n.globl after\nafter: .quad text, number\n",
+    );
+    // The assertion ends the link once every address is known, before 4 GiB
+    // of output would be stored.
+    let last = "*(.rodata.str*) *(.rodata.cst8)";
+    for body in
+        ["*(.rodata.big) *(.rodata.*)", &format!(". += 0x100000100; {last}"), &format!(". = 0x140000000; {last}")]
+    {
+        let script = format!(
+            "SECTIONS {{ .text 0x400000 : {{ *(.text) }} .rodata 0x500000 : {{ {body} }}\n\
+             .data : {{ *(.data.x) }} /DISCARD/ : {{ *(.rodata.big) }}\n\
+             ASSERT(after < 0x100500100, \"laid out\") }}\n"
+        );
+        std::fs::write(dir.join("t.ld"), script).unwrap();
+        for personality in ["ld.bfd", "ld.lld"] {
+            let out = uncached_in(bald_as(&dir, personality), &dir)
+                .args(["-T", "t.ld", "-o", "out"])
+                .arg(&object)
+                .output()
+                .unwrap();
+            let errors = String::from_utf8_lossy(&out.stderr);
+            assert!(errors.contains("laid out"), "{personality}, {body}: {errors}");
+        }
+    }
+}
