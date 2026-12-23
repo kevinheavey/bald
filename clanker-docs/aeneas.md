@@ -1104,7 +1104,8 @@ Rust test for each fix. Bald's scripts use those fixes once the pin includes tha
 
 **Rewrites.** Aeneas translates each of these and Lean accepts the result, on a small program with
 the same shape. The first two were also tried on a copy of the function itself.
-None is applied to Bald, so check behavior and speed when you do.
+They are for code where they cost nothing. Otherwise [fix the fork](lean-linker-roadmap.md#streams-75-to-95-prove-an-elf-link)
+and leave Bald's faster code as it is.
 
 | Rust that fails | Functions | Write instead |
 | --- | --- | --- |

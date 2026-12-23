@@ -664,9 +664,8 @@ Rules for these streams, besides [the ones above](#rules-for-these-streams):
   definition written to match the Rust shows nothing.
 - **Start with one small function** and take it through translation, theorem
   and [mutation check](aeneas.md#small-crates-from-one-catalog) before planning the rest.
-- **Record what does not translate.** If Aeneas rejects a function, look for a
-  simple rewrite. Otherwise note the cause here and take the next function. Changes to
-  the fork go through stream 48, because every suite shares its pin.
+- **Fix what does not translate** in our Aeneas fork, or with a rewrite that costs nothing. The rules are
+  [the same as for ELF links](#streams-75-to-95-prove-an-elf-link).
 - **Fix the bugs you find** in a separate commit with a Rust test.
 
 | Stream | Goal | Start with | Reference |
@@ -883,9 +882,12 @@ that waits for 75 or 76 can prove its other functions first.
   `scripts/check-crates-aeneas.py --try ~/aeneas gc-closure crate::drain_pre`
   lists what Aeneas rejects. `--include` adds bodies from other crates, and `--labels` saves
   memory where conditions are nested.
-- **Restructure Rust only if behavior and speed stay the same.** Benchmark a hot path
-  before and after. If neither that nor the tool can help, leave a stated assumption
-  and list it in stream 10.
+- **Fix our Aeneas fork first.** If Aeneas rejects Bald's code, reduce the error to a small
+  program and fix it in the [fork](aeneas.md), with that program as a test. Agree with stream 75, which owns
+  the pin. Restructure Rust instead only if it is as clear as before and costs nothing.
+- **Never slow Bald down for a proof.** Compare the instruction counts of large links before and after
+  each change to a hot path. If a change costs any, don't push it. Until the fork can translate
+  the faster code, state an assumption and list it in stream 10.
 - **Use the `elf` catalog** for fresh links and `relink` for incremental ones.
 
 ### What Aeneas rejects
