@@ -311,16 +311,12 @@ Own `CoreLink*`. Move general code out of the ELF system linker into the
 core, with ELF as its first user.
 
 **Finished.** [The core](lean-link-core.md) has names, file access, archives, the
-table of global names, the archive search loop, live code, layout, patching and
+table of global names, two ways to load archive members, live code, layout, patching and
 response files. The ELF system linker uses all of it, and so does
 [a small PE link](link-pe.md#choosing-definitions-and-live-sections) that is
-compared with LLD and run. Reopen this stream when stream 13 finds the same code
-in two formats.
-
-**Open:** a search that loads members in the order names ask for them, as LLD does.
-[PE and WebAssembly](lean-link-core.md#names-and-files) both need it. Agree on it with
-streams 32 and 33 first, since it replaces `resolve` in `WasmLinkMeaningResolve` and
-the use of `Search` in `PeLinkResolve`.
+compared with LLD and run. PE, WebAssembly and Mach-O load archive members
+[in the order in which names ask for them](lean-link-core.md#in-the-order-of-demand), as
+LLD does. Reopen this stream when stream 13 finds the same code in two formats.
 
 ### Stream 13: Integration
 

@@ -97,9 +97,13 @@ else to read while it links runs the walk again from the start with the new file
 files that define the same names. The `*_link_order.py` tests compare which definitions
 reach the output, and in which order, with LLD and Bald.
 
+Bald's Mach-O linker is not compared, since it does not always follow `ld64.lld`. In 33 of 400
+such links it put members in another order when one asked for the next, and in one of
+them it also kept another weak definition (`Case("macho", 175)`).
+
 ### In the order of the archive
 
-`Search` goes through each archive in order, as the ELF linker does. The format
+`Search` goes through each archive in order. Only the ELF linker uses it. The format
 supplies when a candidate is wanted, and
 what loading it does to the state. `Table.wants` is the usual answer for an
 archive member. A file that must be linked is always wanted, so objects,

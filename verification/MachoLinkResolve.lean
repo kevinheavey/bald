@@ -1,10 +1,9 @@
 import MachoLinkView
 import MachoLinkOptions
-import CoreLinkTable
-import CoreLinkSearch
+import CoreLinkWalk
 
 /-! Choose the files that take part and one definition for each global name.
-The core keeps the table and searches the archives. This module says what
+The core keeps the table and loads archive members when names ask for them. This module says what
 Mach-O symbols offer, and what a name means that only a library defines. -/
 namespace MachoLink
 open CoreLink
@@ -101,25 +100,80 @@ structure Resolved where
 
 namespace Resolved
 
-/-- A member supplies a name that is still missing, unless a library that
-comes earlier has it. A member that cannot be read supplies nothing. -/
-def wants (r : Resolved) (c : Candidate) : Bool :=
-  c.always || c.summary.offers.any fun o =>
-    (r.table.find? o.name).any Global.missing && !(r.offered[o.name]?).any fun x => decide (x.position < c.position)
-
-def load (r : Resolved) (c : Candidate) : Result Resolved := do
-  let f ← c.file
-  return { r with table := ← r.table.add Claim.join c.summary, files := r.files.push f }
-
-def search : Search Resolved Candidate := ⟨wants,load⟩
-
-/-- Resolve everything as one group: Apple's linkers go back to earlier
-archives. `roots` are names that the command line asks for. -/
-def run (start : Resolved) (pools : List (List Candidate)) (roots : List String) : Result Resolved := do
-  let table ← start.table.need (roots.map fun name => ⟨name,0,true,true⟩)
-  search.run { start with table } [pools]
+/-- Number the files in the order of `order`, which has each number once. -/
+def reorder (r : Resolved) (order : Array Nat) : Resolved :=
+  let rank := order.zipIdx.foldl (fun (a : Array Nat) (old,new) => a.setIfInBounds old new) (Array.replicate r.files.size 0)
+  { r with
+    files := order.filterMap (r.files[·]?)
+    table := { r.table with
+      files := order.filterMap (r.table.files[·]?)
+      globals := r.table.globals.map fun g =>
+        { g with chosen := g.chosen.map fun c => { c with file := rank.getD c.file c.file } } } }
 
 end Resolved
+
+/-- A piece of work. One reference can load a member in the middle of a file,
+so each symbol is a piece. -/
+inductive Task where
+  /-- Read a file and enter its definitions. -/
+  | start (c : Candidate)
+  /-- A reference by the file that is being read, or by the command line. -/
+  | need (d : Demand)
+  | finish
+  /-- An archive member defines a name. -/
+  | offer (name : String) (member position : Nat)
+
+def Candidate.tasks (c : Candidate) : List Task :=
+  .start c :: c.summary.demands.toList.map .need ++ [.finish]
+
+structure Choosing where
+  resolved : Resolved
+  suppliers : Suppliers := {}
+  /-- Files that are being read, innermost first. -/
+  reading : List Nat := []
+  /-- The others, in the order in which reading them ended. LLD puts their contents
+  in this order, so a member comes before the file that asked for it. -/
+  done : Array Nat := #[]
+
+namespace Choosing
+
+/-- Whether a library that comes earlier has the name. A weak definition in
+a library gives way to any archive member. -/
+def provided (c : Choosing) (name : String) (position : Nat) : Bool :=
+  (c.resolved.offered[name]?).any fun x => !x.provider.weak && decide (x.position < position)
+
+def step (c : Choosing) : Task → Result (Choosing × List Nat)
+  | .start x => do
+    let f ← x.file
+    let r := c.resolved
+    let table ← r.table.add Claim.join { x.summary with demands := #[] }
+    return ({ c with resolved := { r with table, files := r.files.push f }, reading := r.files.size :: c.reading },[])
+  | .need d => do
+    let table ← c.resolved.table.need [d]
+    return ({ c with resolved := { c.resolved with table } },table.supplier c.suppliers d.name)
+  | .finish =>
+    match c.reading with
+    | [] => .error "no file is being read"
+    | f::outer => .ok ({ c with reading := outer, done := c.done.push f },[])
+  | .offer name member position =>
+    if c.provided name position then .ok (c,[]) else
+    let (suppliers,asked) := c.resolved.table.offer c.suppliers [(name,member)]
+    .ok ({ c with suppliers },asked)
+
+def walk : Walk Choosing Task := ⟨step,true⟩
+
+end Choosing
+
+/-- Read all files, going back to earlier archives as Apple's linkers do. `roots` are
+names that the command line asks for, which comes first. A member that cannot
+be read supplies nothing. -/
+def Resolved.run (start : Resolved) (pools : List (List Candidate)) (roots : List String) : Result Resolved := do
+  let (pool,work) := pools.flatten.foldl (init := (#[],[])) fun (pool,work) c =>
+    if c.always then (pool,c.tasks :: work)
+    else (pool.push (some c.tasks),(c.summary.offers.toList.map fun o => .offer o.name pool.size c.position) :: work)
+  let names := roots.map fun name => .need ⟨name,0,true,true⟩
+  let (c,_) ← Choosing.walk.run { resolved := start } pool (names ++ work.reverse.flatten)
+  return c.resolved.reorder c.done
 
 /-- What a symbol of some file means to the whole link. -/
 inductive Referent where
