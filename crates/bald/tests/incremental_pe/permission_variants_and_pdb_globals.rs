@@ -221,3 +221,29 @@ fn alias_publics_name_a_moved_function() {
     assert_eq!(publics["alias"].1, 2, "{publics:?}");
     assert_eq!(publics["alias"], publics["body"], "{publics:?}");
 }
+
+/// LLD leaves out a section flagged as a comment (`IMAGE_SCN_LNK_INFO`)
+/// and refuses references to it. The patch linked it as any other.
+#[test]
+fn a_section_that_becomes_a_comment_is_left_out() {
+    let Some(t) = AsmLinks::ready(&["clang"], false) else { return };
+    let cache = t.path("cache").into_os_string();
+    for (version, flags, links) in [(0, "dw", true), (1, "dwi", false), (2, "dw", true)] {
+        let object = t.obj_for(
+            "change",
+            "x86_64-windows-msvc",
+            &[],
+            &format!(
+                ".text\n.globl entry\nentry: mov plain(%rip),%eax\nret\n.section .data$a,\"{flags}\"\nplain: .long 1\n"
+            ),
+        );
+        let args =
+            ["/incremental", "/entry:entry", "/subsystem:console", "/nodefaultlib", "/opt:noref", "--stats", &object];
+        for (cache, out) in [(cache.as_os_str(), "/out:out"), (OsStr::new("0"), "/out:fresh")] {
+            let output = t.run_cached(&t.bald("lld-link"), &[&args[..], &[out]].concat(), cache);
+            let log = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(output.status.success(), links, "{version}: {log}");
+            assert!(links || log.contains("in a discarded section"), "{version}: {log}");
+        }
+    }
+}
