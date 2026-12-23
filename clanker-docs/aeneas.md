@@ -168,10 +168,6 @@ The suite replaced 77 Kani harnesses:
 - [DriftPadding](../verification/aeneas/DriftPadding.lean): alignment padding
   keeps the bytes it needs and erases every later live byte, for any sorted
   deletions (Kani checked two within eight bytes).
-- [MachoStubReach](../verification/aeneas/MachoStubReach.lean): Mach-O import and
-  selector stubs reach their slots from any address, at any offset of the output,
-  and change no other byte. [LeFields](../verification/aeneas/LeFields.lean) reads
-  back the words they write.
 - [MachoBranch](../verification/aeneas/MachoBranch.lean): an ARM or Thumb branch
   keeps its link bit and condition when it is redirected, for any displacement,
   and changes instruction set only as a call.
@@ -255,7 +251,9 @@ The other formats are `pe` and `macho`.
   proofs the entry's modules can import. Two translations of one function are
   equal by `rfl`, unless its types are generated structures.
 - `[models]` defines foreign items. All `anyhow` errors are the same value.
-  `"fail"` marks an item that no proof reaches.
+  `"fail"` marks an item that no proof reaches. An entry can instead leave foreign
+  functions arbitrary by naming them under `functions`, so that its theorems hold
+  for any of them.
 - A mutation can edit another crate with `crate:path` in its `file` column.
 
 [LinkBytes](../verification/aeneas/LinkBytes.lean) relates Rust's byte vectors to
@@ -286,6 +284,24 @@ and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations
   record has the reference's bytes.
   [MachoChainFormat](../verification/aeneas/MachoChainFormat.lean): the table's
   format is the narrowest in which the reference can write every record.
+
+[MachoBytes](../verification/aeneas/MachoBytes.lean) relates writes into a Rust slice to
+the byte lists of the Mach-O reference, and
+[MachoWords](../verification/aeneas/MachoWords.lean) gives the words that its arm64
+relocations store.
+
+- [MachoStubReach](../verification/aeneas/MachoStubReach.lean): Mach-O import and
+  selector stubs reach their slots from any address, at any offset of the output,
+  and change no other byte. [LeFields](../verification/aeneas/LeFields.lean) reads
+  back the words they write.
+- [MachoStubTable](../verification/aeneas/MachoStubTable.lean): for addresses
+  below 2^63, the arm64 and x86-64 import stubs are the bytes that
+  `MachoLink.Tables.stub` lists, and both refuse the same slots.
+- [MachoSelectorStub](../verification/aeneas/MachoSelectorStub.lean): the reference
+  has no selector stubs, so each field holds what the reference's relocation
+  would store there. The compact arm64 stub is refused exactly when one of its
+  relocations is. The reference has no 32-bit ARM either, so the theorems for
+  those stubs give the address that the instructions compute.
 
 ### WebAssembly inline operands
 

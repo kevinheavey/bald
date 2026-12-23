@@ -85,13 +85,32 @@ pub fn write_objc_stub(out: &mut [u8], field: usize, stub_addr: u64, selector_re
 
 /// The compact arm64 selector stub: load x1, then tail-branch to msgSend.
 pub fn write_objc_stub_small(out: &mut [u8], field: usize, pc: u64, selref: u64, dispatcher: u64) -> Result<()> {
+    encode_objc_stub_small(out, field, pc, selref, dispatcher).map_err(|error| match error {
+        OutOfReach::Selector => anyhow::anyhow!("Objective-C selector reference out of ADRP range"),
+        OutOfReach::Dispatcher => anyhow::anyhow!("Objective-C dispatcher out of branch range"),
+    })
+}
+
+enum OutOfReach {
+    Selector,
+    Dispatcher,
+}
+
+fn encode_objc_stub_small(
+    out: &mut [u8],
+    field: usize,
+    pc: u64,
+    selref: u64,
+    dispatcher: u64,
+) -> Result<(), OutOfReach> {
     let page = Pc::at(pc, 0).pages(selref);
-    anyhow::ensure!((-0x10_0000..0x10_0000).contains(&page), "Objective-C selector reference out of ADRP range");
+    if !(-0x10_0000..0x10_0000).contains(&page) {
+        return Err(OutOfReach::Selector);
+    }
     let branch = Pc::at(pc, 8).displacement(dispatcher);
-    anyhow::ensure!(
-        branch % 4 == 0 && (-0x800_0000..0x800_0000).contains(&branch),
-        "Objective-C dispatcher out of branch range"
-    );
+    if branch & 3 != 0 || !(-0x800_0000..0x800_0000).contains(&branch) {
+        return Err(OutOfReach::Dispatcher);
+    }
     Le::put_at::<u32>(out, field, bald_aarch64_encoding::patch_adr(0x9000_0001, page));
     Le::put_at::<u32>(
         out,
@@ -100,6 +119,31 @@ pub fn write_objc_stub_small(out: &mut [u8], field: usize, pc: u64, selref: u64,
     );
     Le::put_at::<u32>(out, field + 8, 0x1400_0000 | ((branch >> 2) as u32 & 0x3ff_ffff));
     Ok(())
+}
+
+/// An x86-64 selector stub, as ld64.lld writes it: load the selector
+/// reference into %rsi, then jump through `_objc_msgSend`'s GOT slot. The
+/// caller checks that both are in reach.
+pub fn write_objc_stub_x86_64(out: &mut [u8], field: usize, stub: u64, selref: u64, msg_send_slot: u64) {
+    // movq selref(%rip), %rsi: 48 8b 35 <rel32>; jmpq *slot(%rip): ff 25 <rel32>.
+    out[field] = 0x48;
+    Le::put_at::<u16>(out, field + 1, 0x358b);
+    Le::put_at::<u32>(out, field + 3, Pc::at(stub, 7).displacement(selref) as u32);
+    Le::put_at::<u16>(out, field + 7, 0x25ff);
+    Le::put_at::<u32>(out, field + 9, Pc::at(stub, 13).displacement(msg_send_slot) as u32);
+}
+
+/// An ARM selector stub. It materializes the PC-relative addresses of the
+/// selector and dispatcher slots, whose distances follow the code.
+pub fn write_objc_stub_arm(out: &mut [u8], field: usize, stub: u64, selref: u64, msg_send_slot: u64) {
+    Le::put_at::<u32>(out, field, 0xe59f_1010); // ldr r1, [pc, #16]
+    Le::put_at::<u32>(out, field + 4, 0xe08f_1001); // add r1, pc, r1
+    Le::put_at::<u32>(out, field + 8, 0xe591_1000); // ldr r1, [r1]
+    Le::put_at::<u32>(out, field + 12, 0xe59f_c008); // ldr r12, [pc, #8]
+    Le::put_at::<u32>(out, field + 16, 0xe08f_c00c); // add r12, pc, r12
+    Le::put_at::<u32>(out, field + 20, 0xe59c_f000); // ldr pc, [r12]
+    Le::put_at::<u32>(out, field + 24, Pc::at(stub, 12).displacement(selref) as u32);
+    Le::put_at::<u32>(out, field + 28, Pc::at(stub, 24).displacement(msg_send_slot) as u32);
 }
 
 #[test]
@@ -112,6 +156,29 @@ fn displacements_wrap_before_becoming_signed() {
     let mut out = [0; 16];
     write_stub(&mut out, Arch::Arm, 0, u64::MAX - 11, 4).unwrap();
     assert_eq!(Le::get_at::<u32>(&out, 12), 4);
+}
+
+#[test]
+fn selector_stubs_hold_both_distances() {
+    let mut out = [0; 14];
+    write_objc_stub_x86_64(&mut out, 1, 0x1000, 0x3007, 0x100d);
+    assert_eq!(out, [0, 0x48, 0x8b, 0x35, 0, 0x20, 0, 0, 0xff, 0x25, 0, 0, 0, 0]);
+    let mut out = [0; 32];
+    write_objc_stub_arm(&mut out, 0, 0x1000, 0x300c, 0x1000);
+    let words: Vec<u32> = (0..8).map(|i| Le::get_at(&out, i * 4)).collect();
+    assert_eq!(words[..6], [0xe59f_1010, 0xe08f_1001, 0xe591_1000, 0xe59f_c008, 0xe08f_c00c, 0xe59c_f000]);
+    assert_eq!(words[6..], [0x2000, 0xffff_ffe8]);
+}
+
+#[test]
+fn compact_selector_stubs_refuse_distant_targets() {
+    let mut out = [0; 12];
+    write_objc_stub_small(&mut out, 0, 0x1_0000_0000, 0x1_ffff_f000, 0x1_0800_0004).unwrap();
+    for (selref, dispatcher) in
+        [(0x2_0000_0000, 0x1_0000_0000), (0x1_0000_0000, 0x1_0800_0008), (0x1_0000_0000, 0x1_0000_000a)]
+    {
+        write_objc_stub_small(&mut out, 0, 0x1_0000_0000, selref, dispatcher).unwrap_err();
+    }
 }
 
 #[test]

@@ -3,8 +3,8 @@
 # Each entry names the functions to extract, any foreign items they need, a
 # module of observations for the mutation checks, and the audited theorems of
 # each proof module in import order. `types` names foreign types without a
-# model, which become arbitrary parameters of the translation. `exclude` names
-# items to leave out of it.
+# model, which become arbitrary parameters of the translation. `functions` does
+# the same for foreign functions. `exclude` names items to leave out of it.
 
 [bumpalloc-classes]
 roots = ["crate::class_of", "crate::bucket_size"]

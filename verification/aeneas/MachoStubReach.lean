@@ -45,6 +45,11 @@ theorem distance_value (pc target : Std.U64) :
   rw [value,BitVec.toInt_eq_toNat_cond,sub]
   split_ifs <;> omega
 
+theorem start (stub : Std.U64) : Pc.at stub 0#u64 = ok stub := by
+  simp only [Pc.at,core.num.wrapping.WrappingU64.add,core.num.wrapping.add,bind_ok]
+  congr 1
+  exact (UScalar.eq_equiv_bv_eq _ _).mpr (by change stub.bv + 0#64 = stub.bv; simp)
+
 theorem pages_run (pc target : Std.U64) : Pc.pages pc target = ok (distance pc target) := by
   straight [Pc.pages,core.num.wrapping.WrappingU64.bitand,core.num.wrapping.WrappingU64.sub,
     core.num.wrapping.bitand,core.num.wrapping.sub]
@@ -62,7 +67,7 @@ def near (pc target : Std.U64) : Prop :=
 
 instance (pc target : Std.U64) : Decidable (near pc target) := inferInstanceAs (Decidable (_ ∧ _))
 
-private theorem window (pc target : Std.U64) (a b : Std.I64) (low : a.val = -1048576) (high : b.val = 1048576) :
+theorem window (pc target : Std.U64) (a b : Std.I64) (low : a.val = -1048576) (high : b.val = 1048576) :
     core.ops.range.Range.contains core.cmp.PartialOrdI64 core.cmp.PartialOrdI64 core.cmp.PartialOrdI64
       {start := a, «end» := b} (distance pc target) = ok (decide (near pc target)) := by
   by_cases l : -1048576 ≤ (distance pc target).val <;>
@@ -144,10 +149,7 @@ theorem arm64 (out : Slice Std.U8) (field : Std.Usize) (stub slot : Std.U64)
   obtain ⟨n8,a8,w8,is8⟩ := Straight.plusSize field 8#usize (by change field.val + 8 ≤ _; omega)
   replace is4 : n4.val = field.val + 4 := is4
   replace is8 : n8.val = field.val + 8 := is8
-  have start : Pc.at stub 0#u64 = ok stub := by
-    simp only [Pc.at,core.num.wrapping.WrappingU64.add,core.num.wrapping.add,bind_ok]
-    congr 1
-    exact (UScalar.eq_equiv_bv_eq _ _).mpr (by change stub.bv + 0#64 = stub.bv; simp)
+  have start := start stub
   obtain ⟨w0,adr,first⟩ := adrp 2415919120#u32 16 stub slot (by decide)
   obtain ⟨o1,p1,e1⟩ := put_at out field w0 (by omega)
   let w1 : Std.U32 := 4181721616#u32 |||
@@ -201,7 +203,7 @@ theorem displaced (stub target bias : Std.U64) :
 /-- The two's complement value of a field. -/
 def signed (w : Nat) : Int := if w < 2147483648 then w else w - 4294967296
 
-private theorem field_signed (v : Std.I32) : signed (IScalar.hcast .U32 v).val = v.val := by
+theorem field_signed (v : Std.I32) : signed (IScalar.hcast .U32 v).val = v.val := by
   have small : v.bv.toNat < 2 ^ 32 := v.bv.isLt
   change signed (v.bv.signExtend 32).toNat = v.bv.toInt
   rw [BitVec.signExtend_eq,signed,BitVec.toInt_eq_toNat_cond]
@@ -316,7 +318,7 @@ private theorem call_adrp (out : Slice Std.U8) (k : Std.Usize) (reg : Std.U32) (
   rw [is]
   exact (Straight.pass patch _).trans write
 
-private theorem patch_ldr (base : Std.U32) (target : Std.U64) (x : Std.U32)
+theorem patch_ldr (base : Std.U32) (target : Std.U64) (x : Std.U32)
     (is : x.bv = ((target.bv &&& 4095#64) >>> 3).setWidth 32) (aligned : target.val % 8 = 0) :
     ∃ r, bald_aarch64_encoding.patch_field base 10#u32 12#u32 x = ok r ∧
       ldrTo r.val (base.bv &&& 0xffc003ff#32) target := by
@@ -366,10 +368,7 @@ theorem objc (out : Slice Std.U8) (field : Std.Usize) (stub selector slot : Std.
   replace is24 : n24.val = field.val + 24 := is24
   replace is28 : n28.val = field.val + 28 := is28
   let next : Std.U64 := ⟨stub.bv + 8#64⟩
-  have start : Pc.at stub 0#u64 = ok stub := by
-    simp only [Pc.at,core.num.wrapping.WrappingU64.add,core.num.wrapping.add,bind_ok]
-    congr 1
-    exact (UScalar.eq_equiv_bv_eq _ _).mpr (by change stub.bv + 0#64 = stub.bv; simp)
+  have start := start stub
   have second : Pc.at stub 8#u64 = ok next := by
     straight [Pc.at,core.num.wrapping.WrappingU64.add,core.num.wrapping.add]
   obtain ⟨x0,q0,t0⟩ := adrp 0x90000001#u32 1 stub selector (by decide)

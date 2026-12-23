@@ -25,4 +25,18 @@ def StubDispatcher : Option Nat :=
   | .ok out => some (word out.val 8)
   | _ => none
 
+/-- The word at `k` of a selector stub. -/
+def selector (made : Result (Slice Std.U8)) (k : Nat) : Option Nat :=
+  match made.match with
+  | .ok out => some (word out.val k)
+  | _ => none
+
+def SelectorBranch : Option (Option Nat) :=
+  match (encode_objc_stub_small buffer 0#usize 0#u64 0#u64 10#u64).match with
+  | .ok (.Ok _,out) => some (some (word out.val 8))
+  | .ok _ => some none
+  | _ => none
+def SelectorNext := selector (write_objc_stub_x86_64 buffer 0#usize 0#u64 7#u64 13#u64) 3
+def SelectorPool := selector (write_objc_stub_arm buffer 0#usize 0#u64 12#u64 24#u64) 28
+
 end MachoStubCases

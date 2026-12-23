@@ -6,14 +6,16 @@ use bald_macho_core::{Arch, Def, Imports, OutSec};
 use bald_macho_input::MachoObject;
 use bald_macho_link_synthetics::common::Symbol as CommonSymbol;
 use bald_macho_reloc_target::final_addr;
-use bald_macho_stubs::{write_objc_stub, write_stub};
+use bald_macho_stubs::{
+    write_objc_stub, write_objc_stub_arm, write_objc_stub_small, write_objc_stub_x86_64, write_stub,
+};
 use rustc_hash::FxHashMap;
 
 use crate::addresses::ResolvedAddresses;
 use bald_arithmetic::align_up_pow2 as align_up;
 use bald_macho_core::MachoPlacements;
 use bald_macho_ids::{DylibOrdinal, InputSymbolId, OutputSectionId, TlvpSlotId};
-use bald_macho_link_synthetics::{OBJC_STUB_SIZE_X86_64, ObjcEncoding, SyntheticSections};
+use bald_macho_link_synthetics::{ObjcEncoding, SyntheticSections};
 use bald_macho_names::{NameId, NameTable, diagnostic_symbol};
 
 pub struct ImageRequest<'a> {
@@ -407,50 +409,16 @@ fn emit_objc(plan: ObjcStubs<'_>, output: &mut [u8], name_table: &NameTable, out
         reach(selref_address)?;
         reach(target)?;
         match encoding {
-            ObjcEncoding::X86 => {
-                write_objc_stub_x86_64(
-                    &mut output[stub_field..stub_field + OBJC_STUB_SIZE_X86_64],
-                    stub_address,
-                    selref_address,
-                    target,
-                );
-            }
+            ObjcEncoding::X86 => write_objc_stub_x86_64(output, stub_field, stub_address, selref_address, target),
             ObjcEncoding::Arm64Small => {
-                bald_macho_stubs::write_objc_stub_small(output, stub_field, stub_address, selref_address, target)?;
+                write_objc_stub_small(output, stub_field, stub_address, selref_address, target)?;
             }
             ObjcEncoding::Arm64Full => write_objc_stub(output, stub_field, stub_address, selref_address, target),
-            ObjcEncoding::Arm => {
-                // Materialize PC-relative addresses for the selector and dispatcher slots.
-                for (word, value) in [
-                    0xe59f_1010,
-                    0xe08f_1001,
-                    0xe591_1000,
-                    0xe59f_c008,
-                    0xe08f_c00c,
-                    0xe59c_f000,
-                    selref_address.wrapping_sub(stub_address + 12) as u32,
-                    target.wrapping_sub(stub_address + 24) as u32,
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    Le::put_at(output, stub_field + word * 4, value);
-                }
-            }
+            ObjcEncoding::Arm => write_objc_stub_arm(output, stub_field, stub_address, selref_address, target),
         }
         meth_offset += selector.len() + 1;
     }
     Ok(rebases)
-}
-
-/// An x86-64 selector stub, as ld64.lld writes it: load the selector
-/// reference into %rsi, then jump through `_objc_msgSend`'s GOT slot.
-pub fn write_objc_stub_x86_64(out: &mut [u8], stub: u64, selref: u64, msg_send_slot: u64) {
-    out[..3].copy_from_slice(&[0x48, 0x8b, 0x35]);
-    out[7..9].copy_from_slice(&[0xff, 0x25]);
-    let rip_relative = |end: u64, target: u64| (target.wrapping_sub(stub + end) as u32).to_le_bytes();
-    out[3..7].copy_from_slice(&rip_relative(7, selref));
-    out[9..13].copy_from_slice(&rip_relative(13, msg_send_slot));
 }
 
 fn write_local_got(

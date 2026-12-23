@@ -7,10 +7,10 @@ cases = "UnwindMergeCases"
 modules = { Straight = [], UnwindMerge = ["keep_run", "prefix_run", "complete", "ordered", "winner"] }
 
 [macho-stubs]
-roots = ["crate::encode_stub", "crate::write_objc_stub"]
+roots = ["crate::encode_stub", "crate::write_objc_stub", "crate::encode_objc_stub_small", "crate::write_objc_stub_x86_64", "crate::write_objc_stub_arm"]
 include = ["bald_aarch64_encoding::_", "bald_binary_read::endian::_", "bald_macho_core::Arch"]
 cases = "MachoStubCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], MachoStubReach = ["arm64", "x86_64", "arm", "objc"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], MachoStubReach = ["arm64", "x86_64", "arm", "objc"], MachoBytes = [], MachoWords = [], MachoStubTable = ["import_arm64", "import_x86_64"], MachoSelectorStub = ["selector_arm64", "selector_small", "selector_x86_64", "selector_arm"] }
 
 [macho-arm]
 roots = ["crate::arm_branch_disp", "crate::arm_set_branch_disp", "crate::branch_bias", "crate::branch_opcode", "crate::branch_pc", "crate::import_entry", "crate::thumb_tail_entry"]

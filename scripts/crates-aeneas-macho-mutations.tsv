@@ -21,3 +21,6 @@ ChainStride	macho-chain-encoding	src/lib.rs	if arm64e { 0x7ff } else { 0xfff }	i
 ChainLink	macho-chain-encoding	src/lib.rs	(word & !mask, (word & mask) >> NEXT_SHIFT)	(word & !mask, word >> NEXT_SHIFT)	some (0x4000000000000001,1)	some (0x4000000000000001,2049)	MachoChainLinks	relinked
 ImportOptional	macho-chain-encoding	src/imports.rs	(u32::from(row.weak) << 8)	(u32::from(row.weak) << 7)	some [255,3,0,0]	some [255,2,0,0]	MachoChainImports	put
 ImportMany	macho-chain-encoding	src/imports.rs	row.ordinal > 240	row.ordinal > 255	some 3	some 1	MachoChainFormat	widen
+SelectorBranch	macho-stubs	src/lib.rs	if branch & 3 != 0 ||	if branch & 1 != 0 ||	some none	some (some 335544320)	MachoSelectorStub	selector_small
+SelectorNext	macho-stubs	src/lib.rs	Pc::at(stub, 7)	Pc::at(stub, 8)	some 0	some 4294967295	MachoSelectorStub	selector_x86_64
+SelectorPool	macho-stubs	src/lib.rs	Pc::at(stub, 24)	Pc::at(stub, 20)	some 0	some 4	MachoSelectorStub	selector_arm
