@@ -855,63 +855,15 @@ indirect calls, and Bald's incremental links. Its test rejects a type-correct ca
 the wrong function, and accepts two functions that changed places along with their
 calls. Shared modules remain open.
 
-**P1 evidence.** The [Windows x64 profile](../crates/bald-validate-pe)
-checks direct COFF objects, COMDATs, both import-library indexes, named
-imports and exports, TLS, unwind and base relocations. It applies the
-image's fixups and rechecks all fields at another base. In the
-[zlib campaign](../scripts/verify-validator-pe.py), LLD, fresh Bald and
-incremental Bald each published five DLL/EXE pairs. All 30 images passed
-and all 15 pairs ran under Wine. The checks rejected 75 negative controls
-and 15 stale images, including swapped calls with identical checksums.
-The incremental history used five patch links and three no-ops across
-both images.
+**P1 evidence.** [The Lean checker](pe-link-meaning.md) replaced the Rust one. It checks x64,
+i386 and ARM64 programs from LLD, GNU ld and Bald. [`bald-validate-pdb`](../crates/bald-validate-pdb/README.md)
+compares a PDB's identity, section headers and contributions with the places that Lean verified.
+Debug symbols, types and lines remain open.
 
-The [PDB check](../crates/bald-validate-pe/src/pdb.rs) passed the same
-15 EXE publications with CodeView enabled. It checks RSDS and DBI
-identity, PE section headers, section maps and attribution of direct
-object ranges and CRCs. All 36 PDB controls failed as required, including
-six stale files carrying the current GUID and ages. Debug symbols, types
-and lines remain open.
-
-The [Windows application campaign](../scripts/verify-validator-pe-app.py)
-uses C and C++ inputs, four static archives, zlib, MSVCRT and Kernel32.
-On Linux with each of LLVM 18 and 19, 24 EXE/PDB pairs passed across
-LLD, fresh Bald and incremental Bald. Wine passed 117 execution checks
-per toolchain. Each campaign rejected 15 stale images and 18 controls,
-including consistently wrong archive indexes and swapped CRT thunk
-destinations. Three edits to a dormant member correctly preserved validity.
-Removing compression leaves six live members and, only on the patch
-route, three verified retained ones. The incremental sequence includes
-four patches, two full relinks and a no-op after the initial link.
-
-The [native Windows job](../.github/workflows/validator-windows.yml)
-runs both the explicit gzip campaign and a compiler-driven variant.
-Clang in clang-cl mode supplies three direct objects and six default
-libraries via directives. Eleven extracted members include MinGW-w64's
-compiled cinitexe.o, fixture startup code and a COFF weak alias.
-The checker follows both that alias and a directive fallback, including
-a strong override, and checks the order of two C++ constructors before
-and after rebasing. MSVCRT runs the SDK arrays. The additional history
-requires 24 accepted EXE/PDB pairs, 18 stale rejections, 16 targeted
-controls and 120 executions. The incremental run has six full links,
-one patch and one no-op. The checker trusts the supplied resolution of
-library basenames to files. The complete Microsoft startup libraries
-and arbitrary compiler driver search paths remain open.
-
-Fresh optimized driver links cover `/opt:ref` with and without `/opt:icf`.
-The checker tracks associative unwind data, references through cycles,
-the live thunk subset and exact folding of relocation-free leaf code and
-unwind records. On LLD it additionally checks the narrow string pool,
-including the shared empty suffix. Four six-step histories require
-24 EXE/PDB pairs, 16 stale rejections, four accepted dormant edits,
-eight negative controls and 120 executions. The ICF edit that leaves
-both surviving bodies unchanged must fail on the stale call to middle.
-The [bounded reachability test](../crates/bald-validate-coff/tests/reachability.rs)
-compares every three-node dependency graph and entry root subset against
-paths of length at most three.
-
-Next expand to general ICF with relocations, C++ exception handling
-and larger application captures. ARM64 and i386 remain separate targets.
+The [Windows application campaign](../scripts/verify-pe-app.py) edits a C++ gzip with zlib,
+MSVCRT and Kernel32, linked with explicit inputs and through clang-cl. It runs under Wine with both checkers, and
+[natively](../.github/workflows/validator-windows.yml) without them. The complete Microsoft
+startup libraries remain open.
 
 Start a second format only after A2 and the first end-to-end ELF
 application, unless a concrete regression warrants pulling one forward.
