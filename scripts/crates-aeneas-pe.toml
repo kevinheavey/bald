@@ -24,3 +24,9 @@ roots = [
 include = ["bald_binary_read::endian::_"]
 cases = "WeakChoiceCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], WeakRecord = ["restored"], WeakChoice = ["ordered", "edited", "elected"] }
+
+[pe-write-reloc]
+roots = ["crate::base_blocks"]
+include = ["bald_pe_write_plan::IMAGE_REL_BASED_ABSOLUTE"]
+cases = "BaseBlockCases"
+modules = { Straight = [], StubBytes = [], PeBytes = [], BaseBlocks = ["base_blocks_refines", "loader_finds_sites"] }

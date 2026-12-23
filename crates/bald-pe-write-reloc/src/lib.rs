@@ -718,18 +718,29 @@ pub fn build_reloc(par: &bald_par::Par, sites: &[(u64, u16)]) -> Result<Vec<u8>>
     let mut sorted = sites.to_vec();
     // Stable, like sort_by_key.
     par.sort_by_key(&mut sorted, |&(rva, _)| rva);
+    base_blocks(&sorted).map_err(|error| match error {
+        BlockError::Kind(kind) => anyhow::anyhow!("PE base relocation kind {kind:#x} exceeds four bits"),
+        BlockError::Size => anyhow::anyhow!("PE base-relocation block size exceeds usize"),
+        BlockError::Page(e) => int_context(e, "PE base-relocation RVA exceeds u32"),
+        BlockError::Length(e) => int_context(e, "PE base-relocation block size exceeds u32"),
+    })
+}
+
+enum BlockError {
+    Kind(u16),
+    Size,
+    Page(std::num::TryFromIntError),
+    Length(std::num::TryFromIntError),
+}
+
+/// The blocks of `sorted` sites. Proved in `verification/aeneas/BaseBlocks.lean`.
+fn base_blocks(sorted: &[(u64, u16)]) -> Result<Vec<u8>, BlockError> {
     let mut i = 0;
     let mut out = Vec::new();
     let mut entries = Vec::new();
     while i < sorted.len() {
         entries.clear();
-        let (page, block_size) = next_block(&sorted, &mut i, |e| entries.push(e)).map_err(|error| match error {
-            BlockError::Kind(kind) => anyhow::anyhow!("PE base relocation kind {kind:#x} exceeds four bits"),
-            BlockError::Offset(e) => int_context(e, "PE base relocation page offset exceeds 12 bits"),
-            BlockError::Size => anyhow::anyhow!("PE base-relocation block size exceeds usize"),
-            BlockError::Page(e) => int_context(e, "PE base-relocation RVA exceeds u32"),
-            BlockError::Length(e) => int_context(e, "PE base-relocation block size exceeds u32"),
-        })?;
+        let (page, block_size) = next_block(sorted, &mut i, &mut entries)?;
         out.extend_from_slice(&page.to_le_bytes());
         out.extend_from_slice(&block_size.to_le_bytes());
         for &e in &entries {
@@ -739,35 +750,50 @@ pub fn build_reloc(par: &bald_par::Par, sites: &[(u64, u16)]) -> Result<Vec<u8>>
     Ok(out)
 }
 
-enum BlockError {
-    Kind(u16),
-    Offset(std::num::TryFromIntError),
-    Size,
-    Page(std::num::TryFromIntError),
-    Length(std::num::TryFromIntError),
+/// Append the entries of the block at `cursor` and step past its sites.
+#[inline(always)]
+fn next_block(sorted: &[(u64, u16)], cursor: &mut usize, entries: &mut Vec<u16>) -> Result<(u32, u32), BlockError> {
+    let page = sorted[*cursor].0 & !0xFFF;
+    let end = page_entries(sorted, *cursor, page, entries)?;
+    let mut count = end - *cursor;
+    if count % 2 == 1 {
+        count += 1;
+        entries.push(IMAGE_REL_BASED_ABSOLUTE << 12); // pad to 4-byte
+    }
+    let Some(words) = count.checked_mul(2) else { return Err(BlockError::Size) };
+    let Some(block_size) = words.checked_add(8) else { return Err(BlockError::Size) };
+    let page = match u32::try_from(page) {
+        Ok(page) => page,
+        Err(e) => return Err(BlockError::Page(e)),
+    };
+    let block_size = match u32::try_from(block_size) {
+        Ok(block_size) => block_size,
+        Err(e) => return Err(BlockError::Length(e)),
+    };
+    *cursor = end;
+    Ok((page, block_size))
 }
 
+/// Append the entries of the sites from `start` on that are in `page`, and
+/// return the index after the last of them.
 #[inline(always)]
-fn next_block(sorted: &[(u64, u16)], cursor: &mut usize, mut emit: impl FnMut(u16)) -> Result<(u32, u32), BlockError> {
-    let mut i = *cursor;
-    let page = sorted[i].0 & !0xFFF;
-    while i < sorted.len() && (sorted[i].0 & !0xFFF) == page {
+fn page_entries(
+    sorted: &[(u64, u16)],
+    start: usize,
+    page: u64,
+    entries: &mut Vec<u16>,
+) -> Result<usize, BlockError> {
+    let mut i = start;
+    while i < sorted.len() {
         let (rva, kind) = sorted[i];
+        if rva & !0xFFF != page {
+            break;
+        }
         if kind > 0xf {
             return Err(BlockError::Kind(kind));
         }
-        let offset = u16::try_from(rva - page).map_err(BlockError::Offset)?;
-        emit((kind << 12) | offset);
+        entries.push((kind << 12) | (rva & 0xFFF) as u16);
         i += 1;
     }
-    let mut count = i - *cursor;
-    if count % 2 == 1 {
-        count += 1;
-        emit(IMAGE_REL_BASED_ABSOLUTE << 12); // pad to 4-byte
-    }
-    let block_size = count.checked_mul(2).and_then(|size| size.checked_add(8)).ok_or(BlockError::Size)?;
-    let page = u32::try_from(page).map_err(BlockError::Page)?;
-    let block_size = u32::try_from(block_size).map_err(BlockError::Length)?;
-    *cursor = i;
-    Ok((page, block_size))
+    Ok(i)
 }

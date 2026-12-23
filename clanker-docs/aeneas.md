@@ -313,6 +313,18 @@ relocations store.
   relocations is. The reference has no 32-bit ARM either, so the theorems for
   those stubs give the address that the instructions compute.
 
+For PE, `--format pe` reads [crates-aeneas-pe.toml](../scripts/crates-aeneas-pe.toml)
+and [crates-aeneas-pe-mutations.tsv](../scripts/crates-aeneas-pe-mutations.tsv).
+[PeBytes](../verification/aeneas/PeBytes.lean) turns a Rust buffer into the bytes
+and memory of the [PE reference](link-pe.md), whose loader then reads what Bald wrote:
+
+- [BaseBlocks](../verification/aeneas/BaseBlocks.lean): `.reloc` is byte for byte
+  what the reference writes for the same fields, for any number of them, and a
+  loader finds each field with its type. The only refusals are an address over
+  32 bits, a type over four bits and a block over 4 GiB. It starts from sorted
+  sites. The parallel sort in `build_reloc` is trusted, since the fork has no
+  model of it.
+
 ### WebAssembly inline operands
 
 `scripts/check-wasm-spelling-aeneas.sh` extracts `flag_only` and `with_value`

@@ -14,3 +14,5 @@ WeakNonzero	pe-incr-weak-frontier	src/lib.rs	candidate.is_some_and(|c| !c.source
 WeakStrong	pe-incr-weak-frontier	src/lib.rs	first.public && strong(first.fallback)?	first.public || strong(first.fallback)?	some (4, 2)	some (3, 1)	WeakChoice	elected
 WeakLast	pe-incr-weak-frontier	src/lib.rs	rows.iter().min_by_key(|row| policy.key(row.0))	rows.iter().min_by_key(|row| row.0)	some (4, 2)	some (3, 1)	WeakChoice	elected
 WeakSkip	pe-incr-weak-frontier	src/lib.rs	rows.iter().filter(|row| !row.1.source.zero())	rows.iter().filter(|row| row.1.source.zero())	some (4, 2)	some (3, 1)	WeakChoice	elected
+BlockPadding	pe-write-reloc	src/lib.rs	count += 1;	count += 2;	some [0, 16, 0, 0, 16, 0, 0, 0, 8, 160, 16, 160, 24, 160, 0, 0]	some [0, 16, 0, 0, 18, 0, 0, 0, 8, 160, 16, 160, 24, 160, 0, 0]	BaseBlocks	base_blocks_refines
+BlockPage	pe-write-reloc	src/lib.rs	if rva & !0xFFF != page {	if rva >> 13 != page >> 13 {	some [0, 32, 0, 0, 12, 0, 0, 0, 8, 160, 0, 0, 0, 48, 0, 0, 12, 0, 0, 0, 16, 48, 0, 0]	some [0, 32, 0, 0, 12, 0, 0, 0, 8, 160, 16, 48]	BaseBlocks	loader_finds_sites

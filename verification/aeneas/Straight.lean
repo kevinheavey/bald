@@ -36,6 +36,12 @@ private theorem count (s : Std.I32) (n : Nat) (h : 0 ≤ s.val ∧ s.toNat < n) 
   rw [IScalar.hcast_val_eq,Int.emod_eq_of_lt h.1 hi]
   exact Nat.mod_eq_of_lt h.2
 
+theorem shlU16 (x : Std.U16) (s : Std.I32) (h : 0 ≤ s.val ∧ s.toNat < 16) :
+    Std.U16.wrapping_shl x (IScalar.hcast .U32 s) = ⟨x.bv <<< s.toNat⟩ := by
+  apply (UScalar.eq_equiv_bv_eq _ _).mpr
+  change x.bv.shiftLeft _ = _
+  exact congrArg x.bv.shiftLeft (count s 16 h)
+
 theorem shlU32 (x : Std.U32) (s : Std.I32) (h : 0 ≤ s.val ∧ s.toNat < 32) :
     Std.U32.wrapping_shl x (IScalar.hcast .U32 s) = ⟨x.bv <<< s.toNat⟩ := by
   apply (UScalar.eq_equiv_bv_eq _ _).mpr

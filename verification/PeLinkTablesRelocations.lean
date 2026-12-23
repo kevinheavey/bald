@@ -129,6 +129,27 @@ private theorem read_blocks {m : Memory} {fuel a : Nat} {blocks : List (Nat × L
       require,ite_true,half,show a+8 = a+(4+4) by omega,e2,all,Nat.add_sub_cancel_left,rest,
       pure,Except.pure,List.map_cons,fields]
 
+/-- Reading blocks gives back their fields, in any order and with any repeated. -/
+theorem relocations_held {a : Nat} {fields : List (Nat × Nat)} {m : Memory}
+    (good : ∀ f ∈ fields, f.1 < 2^32 ∧ 0 < f.2 ∧ f.2 < 16 ∧ f.2 ≠ 4)
+    (small : ((pages fields).flatMap blockBytes).length < 2^32)
+    (h : m.Holds a ((pages fields).flatMap blockBytes)) :
+    m.relocations a ((pages fields).flatMap blockBytes).length = .ok fields := by
+  have count (gs : List (Nat × List (Nat × Nat))) : gs.length ≤ (gs.flatMap blockBytes).length := by
+    induction gs with
+    | nil => simp
+    | cons g r ih =>
+      have : 0 < (blockBytes g).length := by simp only [blockBytes,List.length_append,leBytes_length]; omega
+      simp only [List.flatMap_cons,List.length_append,List.length_cons]; omega
+  have := read_blocks (fuel := ((pages fields).flatMap blockBytes).length+1)
+    (blocks := pages fields) (by have := count (pages fields); omega)
+    (fun g hg => ⟨(pages_page fields g hg).1,fun f hf => by
+      have hm : f ∈ fields := by
+        rw [← pages_flat fields]; exact List.mem_flatMap.mpr ⟨g,hg,hf⟩
+      exact ⟨(pages_page fields g hg).2 f hf,good f hm⟩⟩) small h
+  simp only [relocations,this,Functor.map,Except.map]
+  rw [← List.flatMap_def,pages_flat]
+
 /-- Reading written base relocations gives back the fields. -/
 theorem read_relocations {address : Nat} {fields : List (Nat × Nat)} {t : Table} {m : Memory}
     (ok : writeRelocations address fields = .ok t) (h : t.In m) :
@@ -148,21 +169,7 @@ theorem read_relocations {address : Nat} {fields : List (Nat × Nat)} {t : Table
   have small := require_ok.mp small
   have good := each_ok good
   simp only [decide_eq_true_eq,Bool.and_eq_true] at small good
-  have count (gs : List (Nat × List (Nat × Nat))) : gs.length ≤ (gs.flatMap blockBytes).length := by
-    induction gs with
-    | nil => simp
-    | cons g r ih =>
-      have : 0 < (blockBytes g).length := by simp only [blockBytes,List.length_append,leBytes_length]; omega
-      simp only [List.flatMap_cons,List.length_append,List.length_cons]; omega
-  have := read_blocks (m := m) (a := address) (fuel := ((pages fields).flatMap blockBytes).length+1)
-    (blocks := pages fields) (by have := count (pages fields); omega)
-    (fun g hg => ⟨(pages_page fields g hg).1,fun f hf => by
-      have hm : f ∈ fields := by
-        rw [← pages_flat fields]; exact List.mem_flatMap.mpr ⟨g,hg,hf⟩
-      have := good f hm
-      exact ⟨(pages_page fields g hg).2 f hf,this.1.1.1,this.1.1.2,this.1.2,this.2⟩⟩)
-    (by omega) (Piece.ofList_in.mp (h _ List.mem_cons_self))
-  simp only [relocations,this,Functor.map,Except.map]
-  rw [← List.flatMap_def,pages_flat]
+  exact relocations_held (fun f hf => by have := good f hf; omega) (by omega)
+    (Piece.ofList_in.mp (h _ List.mem_cons_self))
 
 end PeLink.Tables
