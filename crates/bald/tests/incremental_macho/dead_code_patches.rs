@@ -155,3 +155,25 @@ fn hidden_functions_a_dylib_stops_calling_release_their_imports() {
         }
     }
 }
+
+/// An object's weak copy of a function lost to a strong definition, and
+/// was all that used it. An edit that dropped the copy left the function
+/// in the image, and what only it imported bound.
+#[test]
+fn a_dropped_weak_copy_releases_the_definition_it_used() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    let flags = ["-dead_strip", "-exported_symbol", "_ea", "-undefined", "dynamic_lookup"];
+    let t = Md::new();
+    std::fs::create_dir(t.path("fresh")).unwrap();
+    let assemble = |name: &str, source: &str| {
+        t.cc_for("arm64-apple-macos11", name, &format!(".text\n{source}\n.subsections_via_symbols\n"))
+    };
+    let strong = assemble("a.s", ".globl _f\n.p2align 2\n_f: bl _puts\nret");
+    let copy = ".globl _f\n.weak_definition _f\n.p2align 2\n_f: ret";
+    for (body, copy) in [("bl _f", copy), ("nop\nbl _f", copy), ("nop", "")] {
+        let object = assemble("b.s", &format!(".globl _ea\n.p2align 2\n_ea: {body}\nret\n{copy}"));
+        link(&t, &[&strong, &object], &flags, false);
+        link(&t, &[&strong, &object], &flags, true);
+        assert_eq!(names(&t, "out"), names(&t, "fresh/out"), "{body}");
+    }
+}
