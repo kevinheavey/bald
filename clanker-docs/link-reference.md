@@ -234,6 +234,7 @@ mixes the stages. [The driver](aeneas.md#the-elf-driver) gives the same result o
 Part of 90 [is proved](aeneas.md#command-lines-of-an-ordinary-elf-link), for the common options.
 Of 79, [object_file_reads](../verification/aeneas/ParseReads.lean) proves `ReadsTables` for Bald's parser:
 everything in `Reads` except the relocations.
+For 86, the scan of one relocation [is proved](aeneas.md#small-crates-from-one-catalog).
 
 Most claims have a `sound` half and a `complete` half, which says that the stage succeeds if
 the reference links the command. 83 and 84 share the function `arrange`, so they share `complete`.
@@ -264,7 +265,7 @@ versions were wrong, and the same cases can come up in the proofs:
 * The parser of neither program requires locals to come first. The reference checks it later.
 * The reference defines `__start_x` as zero if no section `x` is live, while Bald leaves the
   name undefined or gives it an address. Claims about values are only about names that live fields use.
-* Bald reserves GOT entries that no field of the reference uses.
+* Bald reserves GOT entries that no field of the reference uses, for relocations in sections that only Bald keeps.
 * Three facts about an object were too strong. Bald replaces a section alignment that is not a power
   of two with its lowest set bit, and turns large COMMON symbols into ordinary ones. It also reads CREL
   tables, which the reference first expands into RELA records, so `Reads` compares the rows after that.

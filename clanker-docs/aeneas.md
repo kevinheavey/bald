@@ -423,6 +423,15 @@ The suite replaced 349 Kani harnesses:
   first member that defines the symbol and is not selected, whatever was selected or released
   before (Kani checked two fixed indexes of three members). A list of rows stands for
   `RaggedTable`, and the heap in `IdProviderQueue` is outside the theorems.
+- [ScanForms](../verification/aeneas/ScanForms.lean), [ScanLocal](../verification/aeneas/ScanLocal.lean),
+  [ScanLoads](../verification/aeneas/ScanLoads.lean) and [ScanEvex](../verification/aeneas/ScanEvex.lean): the
+  x86-64 relocation scan recognizes exactly the thread-local accesses that the reference rewrites to
+  local-exec. The writer decides with the same functions.
+  [ScanClasses](../verification/aeneas/ScanClasses.lean) gives the class of each relocation type in a
+  position-dependent executable. [ScanTypes](../verification/aeneas/ScanTypes.lean) joins these: in a static
+  link at fixed addresses, one relocation that the reference accepts is accepted, needs no GOT slot, and a call
+  to `__tls_get_addr` also takes the relocation of the call (`no_slot`).
+  [What it assumes](lean-linker-roadmap.md#stream-10-rust-equivalence).
 - [ScanReach](../verification/aeneas/ScanReach.lean): of two inputs, the one with the smaller
   `ScanOrder::key` is the one that GNU ld's archive scan reaches first from the file with the
   reference: the rest of its archive and group, then the start of the group, then later

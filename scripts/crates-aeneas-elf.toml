@@ -11,7 +11,6 @@
 "core.slice.SliceArray.as_flattened" = "fun s => if h : (s.val.flatMap (·.val)).length ≤ Std.Usize.max then ok (.from _ h) else fail .panic"
 "U32.Insts.CoreHashHash.hash" = "fail"
 "core.intrinsics.size_of" = "fail .undef"
-"alloc.string.String.Insts.CoreFmtDebug.fmt" = "fail"
 "anyhow.error.Error.msg" = "fail"
 "bald_par.Once" = "T"
 "bald_output_apply_merge.undefined" = "fail"
@@ -112,6 +111,8 @@ fun places hash same => do
 "std.ffi.os_str.OsString.Insts.CoreConvertFromShared0T.from" = "coreconvertAsRefTOsStrInst.as_ref"
 "Str.Insts.CoreConvertAsRefOsStr.as_ref" = "fun s => ok s.val"
 "std.path.PathBuf.Insts.CoreDefaultDefault.default" = "ok []"
+"Shared0Slice.Insts.CoreDefaultDefault.default" = "ok (Slice.new T)"
+"alloc.string.String.Insts.CoreFmtDebug.fmt" = "fail"
 "alloc.string.String.Insts.CoreDefaultDefault.default" = 'ok ""'
 "std.path.PathBuf.Insts.CoreConvertFromShared0T.from" = "coreconvertAsRefTOsStrInst.as_ref"
 "std.path.PathBuf.Insts.CoreConvertFromOsString.from" = "fun s => ok s"
@@ -834,3 +835,20 @@ modules = { Straight = [], ConstructorOrder = ["Below.away", "sorted_first"], Co
 roots = ["crate::init_priority_of"]
 cases = "InitPrioritiesCases"
 modules = { Straight = [], LoopRounds = [], InitPriorities = ["decimal_exact", "priority_exact", "suffix_exact", "number_read"] }
+
+[reloc-scan-x86-64-classes]
+roots = ["crate::build_rclass"]
+include = ["bald_elf_types::_"]
+cases = "ScanClassCases"
+modules = { Straight = [], LoopRounds = [], ScanClasses = ["static_class"] }
+
+# The error messages, and what a symbol of another module needs, stay arbitrary.
+[reloc-scan-x86-64]
+uses = ["reloc-scan-x86-64-classes"]
+labels = true
+roots = ["crate::_::site", "crate::_::class_of"]
+include = ["bald_reloc_scan::_", "bald_reloc_scan_loop::_", "bald_x86_got_relax::_", "bald_elf_types::_", "bald_elf_abi::_", "bald_input_types::_", "bald_got_key::_", "bald_resolve_types::_", "bald_reloc_records::_", "bald_reloc_scan_x86_64_classes::RC_KNOWN", "bald_reloc_scan_x86_64_classes::RC_PIE_ABS", "bald_reloc_scan_x86_64_classes::RC_FULL", "bald_reloc_scan_x86_64_classes::RK_SHIFT", "bald_reloc_scan_x86_64_classes::RK_PLTCALL", "bald_reloc_scan_x86_64_classes::RK_MASK"]
+opaque = ["bald_reloc_scan::pic_error", "bald_reloc_scan::absolute_pc_error", "bald_input_types::_::sym_display_name", "bald_input_types::_::section_name", "bald_input_types::_::section_bytes", "bald_reloc_scan::import_filter::_", "crate::direct_binding_error", "crate::unsupported_imported_tls", "bald_reloc_scan::x86_errors::shared_local_exec", "bald_reloc_scan::x86_errors::unsupported_relocation", "bald_reloc_scan::x86_errors::symbol_name", "bald_reloc_scan::symbol_name", "crate::fixed_target", "crate::record_interposable_import", "crate::_::import_need", "bald_reloc_scan_loop::demands::_::import", "bald_reloc_scan_loop::demands::_::local_call"]
+arbitrary = true
+cases = "ScanCases"
+modules = { ScanForms = ["tlsgd_exact"], ScanLocal = ["tlsld_exact"], ScanLoads = ["gottpoff_exact", "tlsdesc_exact"], ScanEvex = ["evex_exact"], ScanStatic = [], ScanCalls = ["call"], ScanFull = [], ScanAccess = ["access"], ScanSite = [], ScanTypes = ["no_slot"] }

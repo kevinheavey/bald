@@ -307,6 +307,16 @@ It also assumes these, which no stream proves yet:
   a `ResolveMid`, for example. Where two functions test one condition, it takes them to see the same value.
 - Panics are left out, as in the other [control checks](aeneas.md#what-connects-the-proofs-to-rust).
 
+**Assumptions about the relocation scan.** `no_slot` in [ScanTypes](../verification/aeneas/ScanTypes.lean) is
+about one relocation. Stream 86 should remove the first three:
+
+- `scan_sections` calls `classify` and `scan` for each relocation of each live allocated section, in order, and
+  skips the ones that `scan` consumed. Nothing else in the loop asks for a slot if the link has no IFUNC.
+- `scan_file_x86_64` picks the table that `build_rclass(false, false, symbols, false, absolute)` makes.
+- `Demands::local_call` leaves the slots alone.
+- The section with the relocation is at least 32 bytes shorter than the address space, and section and
+  relocation numbers are below 2^32.
+
 **Assumption about names.** Bald's tables compare the length and a 64-bit hash of a name, never the
 name itself. The keys of the hash are random for each link. So the theorem is about links in which no
 two names share both (`Clear` in [BaldStages](../verification/aeneas/BaldStages.lean)).
@@ -844,6 +854,16 @@ Some streams have a second statement, about how the [driver](aeneas.md#the-elf-d
 A stage is finished when its statement is proved for the shipped code, apart from
 assumptions that stream 10 lists. Existing proofs cover parts of 80, 81, 86, 87 and 90:
 read [what connects them to Rust](aeneas.md#what-connects-the-proofs-to-rust) first.
+
+**Stream 86, now:** for one relocation, Bald [accepts what the reference accepts](aeneas.md#small-crates-from-one-catalog)
+and asks for no GOT slot. `ScanClaim` itself is open.
+
+**Next**
+- Prove the loop in `bald-reloc-scan-loop`. Aeneas rejects the trait `RelocScan` because its type `Section<'a>`
+  has a lifetime. Moving that lifetime to the trait changes 15 architecture crates and a hot loop, so measure it.
+- Prove `ScanClaim`. A name without a definition is refused by `diagnose_live_undefined` in `bald-resolve-run`
+  and `collect` in `bald-undefined-references`, before the scan. Both use closures that wait for stream 75. The proof
+  also needs the strong references and ranks of names from stream 81, which `Bound` does not mention yet.
 
 **Stream 90, now:** for [the common options](aeneas.md#command-lines-of-an-ordinary-elf-link), Bald and the
 reference read the same inputs, directories, output and options from a line of any length, and both find

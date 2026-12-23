@@ -312,3 +312,11 @@ InitNames	layout-bin-constructors	src/lib.rs	Some(Equal) if !sort_names && a == 
 InitDefault	layout-bin-constructors	src/lib.rs	Some(Equal) if !sort_names && a == InitPriority::GNU_DEFAULT => Equal	Some(Equal) if sort_names => Equal	some [4, 3, 1, 2]	some [4, 3, 2, 1]	ConstructorSort	sort_exact
 InitDigits	layout-script-input-order	src/lib.rs	if !digit.is_ascii_digit() {	if digit < b'0' {	[some 101, some 101, none, none]	[some 101, some 101, some 59, none]	InitPriorities	decimal_exact
 InitLegacy	layout-script-input-order	src/lib.rs	65535u64.wrapping_sub(value)	65536u64.wrapping_sub(value)	[some 101, some 65534, some 7]	[some 102, some 65535, some 7]	InitPriorities	priority_exact
+ScanClass	reloc-scan-x86-64-classes	src/lib.rs	set!(full[index], RC_FULL, RK_NONE);	set!(full[index], RC_FULL, RK_DIRECT);	some [some 17, some 49, some 9, some 113]	some [some 17, some 49, some 25, some 113]	ScanClasses	static_class
+ScanCall	reloc-scan-x86-64	src/lib.rs	Some(bald_reloc_scan::LdForm::Direct) => (5, false, false),	Some(bald_reloc_scan::LdForm::Direct) => (6, false, false),	some (1, 0)	none	ScanCalls	call
+ScanDescriptor	reloc-scan-x86-64	src/lib.rs	if interposable || initial_exec {	if interposable || !initial_exec {	some (0, 0)	some (0, 1)	ScanAccess	access
+ScanJump	reloc-scan-x86-64	reloc-scan:src/lib.rs	sec[off - 4] == 0xd5 && rex & 0xbb == 0x08	sec[off - 4] == 0xd5 && rex & 0x08 != 0	[some true, some false]	[some true, some true]	ScanLoads	tlsdesc_exact
+ScanLoad	reloc-scan-x86-64	reloc-scan:src/lib.rs	off + 4 > sec.len() || sec[off - 1] & 0xc7 != 0x05	off + 4 > sec.len() || sec[off - 1] & 0xc2 != 0	[some true, some false]	[some true, some true]	ScanLoads	gottpoff_exact
+ScanPrefix	reloc-scan-x86-64	reloc-scan:src/lib.rs	(x32 || off >= 4 && sec[off - 4] == 0x66)	(x32 || off >= 4 && sec[off - 4] != 0)	[some true, some false]	[some true, some true]	ScanForms	tlsgd_exact
+ScanCut	reloc-scan-x86-64	reloc-scan:src/lib.rs	if sec[off + 4] == 0xe8 && off + 9 <= sec.len()	if sec[off + 4] == 0xe8 && off + 8 <= sec.len()	some false	some true	ScanLocal	tlsld_exact
+ScanAdd	reloc-scan-x86-64	x86-got-relax:src/lib.rs	p2 & 0xf3 != 0x10	p2 & 0xe3 != 0x00	[some true, some false]	[some true, some true]	ScanEvex	evex_exact
