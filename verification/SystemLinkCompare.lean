@@ -385,10 +385,10 @@ inductive Step (c : Context) where
 def noRule := "unsupported "
 
 /-- Name the place of an error, and keep `noRule` in front. -/
-private def within (place : String) (r : Result α) : Result α :=
+private def within (place : Unit → String) (r : Result α) : Result α :=
   r.mapError fun e => match e.dropPrefix? noRule with
-    | some what => s!"{noRule}{what} in {place}"
-    | none => s!"{place}: {e}"
+    | some what => s!"{noRule}{what} in {place ()}"
+    | none => s!"{place ()}: {e}"
 
 private def describe (c : Context) (k : Key) : String := s!"`{c.x.plan.label k}'"
 
@@ -437,7 +437,7 @@ private def Context.finds (c : Context) (k : Key) (site : Nat) : Bool :=
 only for a call, the program does not see the address. -/
 def Context.direct (c : Context) (k : Key) (a : Nat) (addend : Int) (taken : Bool := true) : Result (Step c) := do
   let p := c.x.plan
-  let differs := s!"reference to {describe c k} differs"
+  let differs := fun (_ : Unit) => s!"reference to {describe c k} differs"
   let published := fun (_ : Unit) => (c.rows.getD (c.x.wantedSymbol k).name []).any fun i =>
     (c.v.symbol c.b i).any fun s => s.value == a && a != 0 && s.version == (c.x.wantedSymbol k).version
   match p.place k with
@@ -451,29 +451,29 @@ def Context.direct (c : Context) (k : Key) (a : Nat) (addend : Int) (taken : Boo
       -- the end of its instruction.
       let addend := if p.kind k == 3 then max 0 addend else 0
       let at_ := (off+addend).toNat
-      require (at_ < d.size && c.same d at_ (((a : Int)+addend) % 2^64).toNat) differs
+      require (at_ < d.size && c.same d at_ (((a : Int)+addend) % 2^64).toNat) (differs ())
       return .settled
     if c.indirect k then
       let site ← c.entry a taken
       if let some start := c.resolver site then return c.enter i off start false
       if h : c.finds k site ∧ Bound c.x c.v c.b .address k 0 site then return .bound ⟨a,.address,k,0,site,h.2⟩
-      throw differs
+      throw (differs ())
     let (to,place) := (((a : Int)+addend) % 2^64,(off : Int)+addend)
     if (origin c.x i).code && 0 ≤ place && place < d.size then return c.enter i place.toNat to.toNat taken
-    require (off ≤ a) differs
+    require (off ≤ a) (differs ())
     return .section_ i (a-off)
   | .shared l i =>
-    require (published ()) differs
+    require (published ()) (differs ())
     let lib := p.link.source.libraries[l]!
     let s := lib.symbols[i]!
     if p.function k then
       -- The PLT entry stands for the function in every module.
       let site ← c.entry a taken
       if h : Bound c.x c.v c.b .address k 0 site then return .bound ⟨a,.address,k,0,site,h⟩
-      throw differs
+      throw (differs ())
     -- The loader copies the variable here, perhaps by another of its names.
     let some e := c.v.sites[a]? | throw s!"missing copy of {describe c k}"
-    let some copied := c.v.symbol c.b e.row | throw differs
+    let some copied := c.v.symbol c.b e.row | throw (differs ())
     -- LLD can ask by a short name of a longer variable, which loses the rest.
     let rest := c.x.tables.rows.any fun r => match r.source with
       | .copy n => p.copies[n]!.library == l && p.copies[n]!.value == s.value && r.size > c.v.written c.b e
@@ -487,9 +487,9 @@ def Context.direct (c : Context) (k : Key) (a : Nat) (addend : Int) (taken : Boo
     require (if constant then !hardened c.x c.v || shields c.v a (c.v.written c.b e) else open_ c.v a (c.v.written c.b e))
       s!"different protection of the copy of {describe c k}"
     return .settled
-  | .absolute n => require (a == n) differs; return .settled
+  | .absolute n => require (a == n) (differs ()); return .settled
   -- A missing optional symbol is a null pointer, unless the loader may find it.
-  | .missing => require (a == 0 || p.dynamic k && !p.options.static) differs; return .settled
+  | .missing => require (a == 0 || p.dynamic k && !p.options.static) (differs ()); return .settled
   | .layout _ => return .edge (p.label k) a
 
 /-- The word at `site` holds the address of the symbol after loading. -/
@@ -696,7 +696,7 @@ private def Context.access (c : Context) (base file : Nat) (d : Contribution) (r
   let before := fun n => if n ≤ r.offset then old (r.offset-n) n else []
   let field := base+r.offset
   let far := fun q => ((base+q+4 : Nat)+displacement c.b (p+q) 4) % 2^64 |>.toNat
-  let differs := s!"thread-local reference to {describe c k} differs"
+  let differs := fun (_ : Unit) => s!"thread-local reference to {describe c k} differs"
   -- The value in the immediate of a replacement, if the rest is there.
   let value := fun (f : Form) =>
     let at_ := r.offset-f.back
@@ -710,7 +710,7 @@ private def Context.access (c : Context) (base file : Nat) (d : Contribution) (r
     y.offset == r.offset+delta && codes.contains y.code && c.x.plan.label (c.x.plan.link.key file y.symbol) == "__tls_get_addr"
   let single := fun (form : Option Form) => do
     let some f := form | throw "unsupported thread-local instruction"
-    let some t := value f | throw differs
+    let some t := value f | throw (differs ())
     return (r.offset-f.back,f.code.length,(tp : Int)+t)
   let rest := r.addend+4
   match r.code with
@@ -723,13 +723,13 @@ private def Context.access (c : Context) (base file : Nat) (d : Contribution) (r
     if let some t := value f then return {out with steps := #[← c.own k ((tp : Int)+t) 0]}
     -- Add the word in the GOT to the thread pointer.
     let add := {f with code := loadTP ++ [0x48,0x03,0x05,0,0,0,0] ++ f.code.drop 16}
-    let some _ := value add | throw differs
+    let some _ := value add | throw (differs ())
     return {out with steps := #[← c.thread field (far (r.offset-f.back+12)) k 0]}
   | 20 =>
     if kept 3 then
       let site := far r.offset
-      let some m := c.v.word c.b site | throw differs
-      require ((m == .module 0 || !c.shared && m == .fixed 1) && c.v.word c.b (site+8) == some (.fixed 0)) differs
+      let some m := c.v.word c.b site | throw (differs ())
+      require ((m == .module 0 || !c.shared && m == .fixed 1) && c.v.word c.b (site+8) == some (.fixed 0)) (differs ())
       return {first := r.offset, count := 4, module := some start}
     let after := old (r.offset+4) (min 15 (d.size-(r.offset+4)))
     for (form,at_) in [(ldForm (before 3) after,tp),(subForm 0 (before 3) after,tp),(subForm (tp-start) (before 3) after,start)] do
@@ -737,7 +737,7 @@ private def Context.access (c : Context) (base file : Nat) (d : Contribution) (r
       if (value f).isNone then continue
       require (called callee.delta callee.codes && !c.shared) "unsupported thread-local call"
       return {first := r.offset-f.back, count := f.code.length, module := some at_, pair := true}
-    throw differs
+    throw (differs ())
   | 22 | 44 | 50 =>
     let (n,form) := match r.code with
       | 22 => (3,ieForm (before 3))
@@ -754,8 +754,8 @@ private def Context.access (c : Context) (base file : Nat) (d : Contribution) (r
       let out : Access c := {first := r.offset, count := 4, descriptor := some true}
       if h : c.finds k site ∧ Bound c.x c.v c.b .descriptor k rest site then
         return {out with steps := #[.bound ⟨field,.descriptor,k,rest,site,h.2⟩]}
-      let some e := c.v.sites[site]? | throw differs
-      require (c.v.machine.request e.code == some .descriptor && e.row == 0) differs
+      let some e := c.v.sites[site]? | throw (differs ())
+      require (c.v.machine.request e.code == some .descriptor && e.row == 0) (differs ())
       if base_ then return {out with module := some (start+e.addend)}
       return {out with steps := #[← c.own k (start+e.addend) rest]}
     -- A load of the offset has the same operands.
@@ -791,7 +791,7 @@ private def threadCode (n : Nat) : Bool := [17,18,19,20,21,22,23,34,35,44,45,47,
 def Context.atom (c : Context) (i base : Nat) : Result (Array (Step c) × Contents c.x c.v c.b) := do
   let a := c.x.plan.atoms[i]!
   let d := origin c.x i
-  let named := s!"{(c.x.plan.link.source.files[a.file]!).path}:({a.data.name})"
+  let named := fun (_ : Unit) => s!"{(c.x.plan.link.source.files[a.file]!).path}:({a.data.name})"
   within named do
     let mut steps := #[]
     let mut loose : Array (Loose (origin c.x i)) := #[]
@@ -897,7 +897,7 @@ def Context.unwind (c : Context) (i base : Nat) : Result (Array (Step c) × Arra
     let first ← Frames.instructions a.data.data cie encoding record.start
     if size == 0 then continue
     let code := (((base+off : Nat) : Int)+subject.addend).toNat
-    let (more,frame) ← within s!"unwind information at offset {code-base} of {(c.x.plan.link.source.files[a.file]!).path}:({c.x.plan.atoms[i]!.data.name})" do
+    let (more,frame) ← within (fun _ => s!"unwind information at offset {code-base} of {(c.x.plan.link.source.files[a.file]!).path}:({c.x.plan.atoms[i]!.data.name})") do
       let hit : PLift (c.table.size ≠ 0 ∧ Unwind.lookup c.table code = (code,(Unwind.lookup c.table code).2)) ← need _ "missing frame"
       let next : PLift (alone c.table code size = true) ← need _ "another frame starts in the function"
       have alone := alone_spec c.sorted (by rw [hit.down.2]) next.down
@@ -933,9 +933,9 @@ private def Context.framed (c : Context) (i off : Nat) : Bool :=
 /-- Where the section starts that a reference leads to, and whether the
 reference goes through a relay. A function can also start with a jump of its own. -/
 private def Context.home (c : Context) (known : Option Nat) (e : Entry c.v c.b (SystemLink.Compare.writes c.v c.b)) : Result (Nat × Bool) := do
-  let differs := s!"reference to a place outside ({c.x.plan.atoms[e.atom]!.data.name})"
+  let differs := fun (_ : Unit) => s!"reference to a place outside ({c.x.plan.atoms[e.atom]!.data.name})"
   let some ⟨r,_⟩ := e.relay | do
-    require (!e.forced && e.off ≤ e.at_) differs
+    require (!e.forced && e.off ≤ e.at_) (differs ())
     return (e.at_-e.off,false)
   let d := origin c.x e.atom
   let here := if e.off ≤ e.at_ then some (e.at_-e.off) else none
@@ -948,7 +948,7 @@ private def Context.home (c : Context) (known : Option Nat) (e : Entry c.v c.b (
     else if c.framed e.atom e.off && row e.at_ != row r.body then row r.body
     else !here.any (c.resembles e.atom · e.off)
   if !relayed then return (here.getD 0,false)
-  let some base := there | throw differs
+  let some base := there | throw (differs ())
   if e.taken && c.features.val &&& 1 == 1 then require r.guarded "missing ENDBR64 at the old address of a function"
   let _ ← c.covered r.start false
   return (base,true)
