@@ -1155,6 +1155,9 @@ prefix and takes three bytes when replaced by a NOP.
   preserved, losing weak copies dropped, `-x` renames locals).
 - `-ld_classic` and `-ld_new` are ignored.
 - `-no_weak_imports` and `-no_inits` refuse with ld64's messages.
+- Mach-O `-O` takes any spelling, because Apple clang 21 forwards its own
+  `-O` argument (`-Os`, `-Oz`, `-Ofast`). As in ld-1267, every level except
+  `-O0` deduplicates identical functions, and the last one wins.
   `-image_base`/`-seg1addr` moves a dylib or bundle with classic fixups (a
   warning for PIE or chained fixups; refused for `-no_pie`/`-static`
   executables). `-lazy-l`, `-lazy_library` and `-lazy_framework` link as

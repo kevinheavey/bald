@@ -881,7 +881,13 @@ fn optimized_links_deduplicate_unobservable_functions() {
          int main(int c, char **v){ (void)v;\n\
            return h1(c) + h2(c) + h3(c) + h4(c) == 72 && p1(c) + p2(c) == 44 ? 0 : 1; }",
     );
-    for (flags, folded) in [(vec!["-O2"], true), (vec!["-O2", "-no_deduplicate"], false), (vec![], false)] {
+    for (flags, folded) in [
+        (vec!["-O2"], true),
+        (vec!["-Os"], true),
+        (vec!["-Os", "-O0"], false),
+        (vec!["-O2", "-no_deduplicate"], false),
+        (vec![], false),
+    ] {
         let exe = t.link_ok(&[&main, &functions], &sdk.with(&flags));
         check_exit(&exe, 0);
         let address = |name: &str| sym_addr(&exe, name);
