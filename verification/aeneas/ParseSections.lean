@@ -1,4 +1,5 @@
 import ParseTables
+import ParseLoops
 
 /-! The walk over the section headers finds the symbol table, its table of
 extended section indices and whether any section holds relocations. -/
@@ -9,51 +10,6 @@ open Relr.Elf (number)
 open bald_elf_abi (Shdr)
 open bald_input_parse_tables (SectionScan)
 variable {σ : Type} [Foreign σ] [Calls σ]
-
-/-- To prove something about the result of a loop, keep an invariant while
-some number goes down. -/
-theorem loop_ok {α β : Type} {body : α → Result (ControlFlow α β)} (Inv : α → Prop) (left : α → Nat) (Post : β → Prop)
-    (goes : ∀ x y, Inv x → body x = ok (.cont y) → Inv y ∧ left y < left x)
-    (stops : ∀ x z, Inv x → body x = ok (.done z) → Post z) :
-    ∀ x z, Inv x → loop body x = ok z → Post z := by
-  intro x
-  induction h : left x using Nat.strongRecOn generalizing x with
-  | _ n ih =>
-    intro z inv run
-    rw [loop] at run
-    peel run with r step
-    cases r with
-    | cont y =>
-      obtain ⟨inv,less⟩ := goes x y inv step
-      exact ih _ (h ▸ less) y rfl z inv run
-    | done y =>
-      obtain rfl := same run
-      exact stops x _ inv step
-
-/-- An iterator over a slice and its positions, before position `k`. -/
-def Before {T : Type} (l : Slice T) (k : Nat) (it : core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter T)) : Prop :=
-  it.iter = ⟨l,k⟩ ∧ it.count.val = k
-
-theorem next_ok {T : Type} {l : Slice T} {k it o it'} (at_ : Before l k it)
-    (h : core.iter.adapters.enumerate.IteratorEnumerate.next (core.iter.traits.iterator.IteratorSliceIter T) it = ok (o,it')) :
-    (o = none ∧ l.val.length ≤ k) ∨ ∃ i x, o = some (i,x) ∧ i.val = k ∧ l.val[k]? = some x ∧ Before l (k+1) it' := by
-  obtain ⟨iter,count⟩ := at_
-  unfold core.iter.adapters.enumerate.IteratorEnumerate.next at h
-  simp only [core.slice.iter.IteratorSliceIter.next,iter] at h
-  by_cases lt : k < l.val.length
-  · simp only [show k < l.len.val from lt,_root_.dite_true] at h
-    replace h := bind_ok.mp h
-    obtain ⟨r,first,h⟩ := h
-    cases same first
-    peel h with n sum
-    cases same h
-    exact .inr ⟨_,_,rfl,count,List.getElem?_eq_getElem lt,rfl,by dsimp only; rw [plus sum,count]; rfl⟩
-  · simp only [show ¬k < l.len.val from lt,_root_.dite_false] at h
-    replace h := bind_ok.mp h
-    obtain ⟨r,first,h⟩ := h
-    cases same first
-    cases same h
-    exact .inl ⟨rfl,by omega⟩
 
 /-- What the scan knows about the sections before `k`. -/
 structure Seen (l : List Shdr) (k : Nat) (s : SectionScan (σ := σ)) : Prop where
