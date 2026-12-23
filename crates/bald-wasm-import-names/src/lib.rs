@@ -532,3 +532,30 @@ pub fn reached_absolutely(
     }
     reached
 }
+
+/// As in wasm-ld, a function or tag of a shared library cannot share its name
+/// with an object's definition of another kind: the library would call it.
+pub fn check_library_kinds(
+    libraries: &[bald_wasm_dso::dso::Library],
+    objects: &[Object<'_>],
+    defs: &Definitions<'_>,
+) -> Result<()> {
+    for library in libraries {
+        for (name, export) in &library.exports {
+            let kind = match export.kind {
+                bald_wasm_dso::dso::ExportType::Function(_) => 0,
+                bald_wasm_dso::dso::ExportType::Tag(_) => 4,
+                bald_wasm_dso::dso::ExportType::Global(_) => continue,
+            };
+            let Some(&(o, s)) = defs.get(name.as_str()) else { continue };
+            let symbol = &objects[o].symbols[s];
+            ensure!(
+                symbol.undefined() || symbol.kind == kind,
+                "symbol type mismatch for {name} in {} and {}",
+                member(&objects[o].name),
+                library.name
+            );
+        }
+    }
+    Ok(())
+}

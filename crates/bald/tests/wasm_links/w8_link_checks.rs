@@ -75,6 +75,26 @@ fn table_bases_past_the_signed_range_are_refused() {
     }
 }
 
+/// A shared library's function and an object's variable of the same name are
+/// a type mismatch in either order; Bald linked them, and the library's
+/// calls to its function would have found an address.
+#[test]
+fn shared_library_functions_do_not_share_names_with_data() {
+    let Some(t) = W::new() else { return };
+    let function = t.pic("kind_function", "int f0(void) { return 1; }");
+    let library = t.link_named(&[&function], &["-shared", "--no-entry", "--export=f0"], LLD, "libkind.so");
+    let data = t.pic("kind_variable", "int f0 = 7;\nint *run(void) { return &f0; }");
+    let same = t.pic("kind_same", "int f0(void) { return 2; }\nint run(void) { return f0(); }");
+    for linker in [BALD, LLD] {
+        for inputs in [[&data, &library], [&library, &data]] {
+            let out = t.try_link(linker, &inputs, &["-pie", "--no-entry", "--export=run"], &t.path("kinds.wasm"));
+            assert!(!out.ok(), "{linker:?} linked");
+            assert!(out.stderr.contains("symbol type mismatch"), "{linker:?}: {}", out.stderr);
+        }
+        t.link(&[&same, &library], &["-pie", "--no-entry", "--export=run"], linker);
+    }
+}
+
 /// The room an incremental link leaves after its data stops below 4 GiB:
 /// data that fits links, as without the room.
 #[test]

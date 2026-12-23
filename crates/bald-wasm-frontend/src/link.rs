@@ -335,6 +335,9 @@ fn link_impl<'a>(
             }
         }
     }
+    if !opts.relocatable() {
+        bald_wasm_import_names::check_library_kinds(&libraries, &objects, &defs)?;
+    }
     roots.retain(|name| !suppressed_exports.contains(name));
     // LLD checks the original declarations before wrapping redirects them,
     // after a call of another type reset the declarations met before it.
