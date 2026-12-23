@@ -198,3 +198,20 @@ fn a_weak_reference_loads_no_member_when_its_definition_goes() {
         }
     }
 }
+
+/// `--defsym` gives a thread-local another name, which unchanged objects
+/// read through. A patch that laid the template out again left that name
+/// out of the symbol table and its readers at the old offset.
+#[test]
+fn another_name_for_a_thread_local_follows_it() {
+    let main = "#include <stdio.h>\nextern __thread int alias; int f(int);\n\
+        int main(void) { printf(\"%d %d\\n\", alias, f(3)); return 0; }";
+    let alone = "__thread int own = 7; int f(int x) { return own + x; }";
+    let after = "__thread long before = 9; long peek(void) { return before; } \
+        __thread int own = 7; int f(int x) { return own + x; }";
+    let link = ["-Wl,--defsym=alias=own"];
+    let files = [("main.c", main), ("f.c", alone)];
+    compare((&["-O1"], &link), &files, &[("f.c", after), ("f.c", alone)], |image, _| {
+        (printed(image), told("nm", &[], image).contains(" alias\n"))
+    });
+}

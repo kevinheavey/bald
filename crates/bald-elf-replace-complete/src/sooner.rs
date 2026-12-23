@@ -5,7 +5,7 @@ use bald_elf_replace_inputs::Shelf;
 use bald_elf_replace_inputs_tables::Tables;
 use bald_elf_replace_moves::Closure;
 use bald_elf_replace_refused::Movement;
-use bald_elf_types::{SHF_TLS, SHT_FINI_ARRAY, SHT_INIT_ARRAY, SHT_PREINIT_ARRAY};
+use bald_elf_types::{SHF_TLS, SHT_FINI_ARRAY, SHT_INIT_ARRAY, SHT_PREINIT_ARRAY, STT_TLS};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::OnceCell;
 
@@ -88,7 +88,24 @@ impl<'a> TemplateChecked<'a> {
 }
 /// Check the previous link's template backoff once, before planning can
 /// record a new attempt and restart with the template's other users.
-pub fn template<'a>(changed: Vec<Changed<'a>>, shelf: &Shelf<'_, '_, '_>) -> Result<TemplateChecked<'a>, String> {
+///
+/// Another name the link gave a thread-local (`required` has its target)
+/// would keep the old offset, and unchanged objects read through it.
+pub fn template<'a>(
+    changed: Vec<Changed<'a>>,
+    shelf: &Shelf<'_, '_, '_>,
+    (par, image, required): (&bald_par::Par, &Image<'_>, &FxHashSet<Vec<u8>>),
+) -> Result<TemplateChecked<'a>, String> {
+    let thread_local = |c: &Changed<'_>| {
+        c.old.tls_shape.is_some() || c.object.elf.sections.iter().any(|section| section.flags & SHF_TLS != 0)
+    };
+    let names = || required.iter().map(Vec::as_slice).collect();
+    if !required.is_empty()
+        && edited(&changed).any(thread_local)
+        && image.globals(par, &names()).values().any(|symbol| symbol.is_none_or(|symbol| symbol.kind() == STT_TLS))
+    {
+        return Err("a thread-local name the link itself refers to may move".into());
+    }
     let new = |c: &Changed<'_>| c.old.tls_shape.is_none() && c.old.ranges.is_empty() && c.old.globals.is_empty();
     let reshaped = |c: &Changed<'_>| {
         let has = c.object.elf.sections.iter().any(|section| section.flags & SHF_TLS != 0);

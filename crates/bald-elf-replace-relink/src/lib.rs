@@ -545,7 +545,7 @@ fn place(
     if attempt.gc.enabled() && !matches!(gc, complete::gc::Collection::Archive(_)) {
         competitors(par, &parsed, &mut changed, &shelf)?;
     }
-    let mut checked = complete::sooner::template(changed, &shelf)?;
+    let mut checked = complete::sooner::template(changed, &shelf, (par, &parsed, &attempt.required))?;
     let live_only = attempt.gc.enabled() && attempt.exports.is_none() && !shared;
     let (mut patched, bounds_unused) = 'round: loop {
         let grows = attempt.exports.as_ref().is_some_and(|policy| policy.grows);
