@@ -3,7 +3,8 @@
 The [relink fuzzer](../scripts/README.md#relink-fuzzing) edits a generated
 program hundreds of times, relinks it through the cache after each edit and
 compares the result with a link from scratch. On 2026-12-22 and 23 it ran on PE
-files with the [Lean checker](link-pe-image.md) judging every cached image.
+files with the [Lean image checker](link-pe-image.md) judging every cached image, and then with
+the one that [compares a file with its inputs](pe-link-meaning.md).
 
 ## What it covers
 
@@ -31,10 +32,17 @@ runs leave them out.
 | A patch moved `__delayLoadHelper2` but not the linker's calls to it | The program crashed at its next delay-loaded call | `a_moved_delay_load_helper_still_serves_its_thunks` |
 | A patch in place kept a PDB's old x86 frame data | Debuggers unwound an edited i386 function by its old size | `i386_patches_in_place_rewrite_fpo_frame_data` |
 | A patch adding an import used only through `__imp_` made no jump | The PDB lacked the function's name | `an_import_a_patch_adds_by_its_address_slot_gets_a_jump` |
+| A patch gave the thread-local template only the alignment of the changed files | Windows could misalign each thread's copy | `patches_keep_the_tls_alignment_of_a_full_link` |
+| Under GNU ld's rules, Bald did not search a library past a member that defines a name weakly | The program got another definition than with GNU ld | `members_with_weak_definitions_do_not_end_the_archive_search` |
+| A patch dropped or repeated i386 frame data that name another object's code | The PDB differed from a full link's | `i386_patches_keep_the_frame_data_of_overridden_functions` |
 
-The checker refused none of Bald's images. All three bugs left a well-formed image,
+The checker of inputs found the alignment and the library search. The comparison with a fresh link had missed them, since
+the programs ran all the same, and a fresh link searched wrongly too. This checker also sees where a moved function's jump leads and that pointers to it stay
+equal. CI runs a few edits with it on all five targets, in the `histories-pe` job.
+
+The image checker refused none of Bald's images. The first three bugs left a well-formed image,
 which the comparison with a fresh link caught and the checker cannot. Short runs
-with the checker would therefore add little to CI, which already runs the fuzzer
+with it would therefore add little to CI, which already runs the fuzzer
 on all five targets.
 
 One difference is allowed. A patch appends its types to the PDB, so two modules
@@ -52,6 +60,9 @@ Each seed is 300 edits. The seeds after each fix are new ones.
 | 25 | 9 | Nothing | 384 | The x86 frame data |
 | 64 | 41 | The same as the first | 5,037 | Nothing |
 | 37 | 14 | Nothing | 864 | Nothing |
+
+Runs with the checker of inputs also left out `/guard:cf`. The first two, with 6 seeds for each target and up to 200 edits, found
+the last three bugs. After the fixes, 8 seeds of 300 edits for each target found nothing.
 
 They ran on four cores. The first run stopped a seed at its first difference.
 The delay-load bug was found and fixed before it, while the generator was being extended.
