@@ -16873,8 +16873,8 @@ dependencies = [
  "bald-aarch64-encoding",
  "bald-arithmetic",
  "bald-binary-read",
- "bald-error",
  "bald-pe-import",
+ "bald-pe-write-plan",
  "bstr",
  "rustc-hash",
 ]

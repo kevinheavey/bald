@@ -26,3 +26,10 @@ ExportName	pe-export	src/lib.rs	ordinal + i * 2, name.ordinal_index)	ordinal + i
 FastTail	pe-fast-reloc	src/lib.rs	i64::from(rva) - 4 - i64::from(	i64::from(rva) - 3 - i64::from(	some (true, ([27, 0, 0, 0], []))	some (true, ([28, 0, 0, 0], []))	FastRelocs	loaded_means
 FastAddress	pe-fast-reloc	src/lib.rs	field.wrapping_add(address)	field.wrapping_add(address & 0xffff_ffff)	some (true, ([34, 16, 0, 64, 1, 0, 0, 0], [(4096, 10)]))	some (true, ([34, 16, 0, 64, 0, 0, 0, 0], [(4096, 10)]))	FastRelocs	apply_refines
 FastCount	pe-fast-reloc	src/lib.rs	value.wrapping_add(1)	value.saturating_add(1) & 0xff	some [0, 1, 9, 8, 0]	some [0, 0, 9, 8, 0]	FastRelocs	finish_counts
+DelayRow	pe-delay-import	src/write.rs	sum(places.writable, dll.module)?	sum(places.data, dll.module)?	some [0, 32, 0, 0]	some [0, 16, 0, 0]	DelayWrites	row_runs
+DelayStub	pe-delay-import	src/write.rs	sum(places.base, sum(places.text, import.thunk)?)?	sum(places.base, import.thunk)?	some [120, 48, 64, 0, 0, 0, 0, 0]	some [120, 0, 64, 0, 0, 0, 0, 0]	DelayWrites	stubs_runs
+DelayReach	pe-delay-import	src/write.rs	sum(sum(rva, at)?, 4)?	sum(sum(rva, at)?, 5)?	some [72, 141, 5, 137, 239, 255, 255, 233, 124, 255, 255, 255]	some [72, 141, 5, 136, 239, 255, 255, 233, 123, 255, 255, 255]	DelayStore	rel_runs
+DelaySlot	pe-delay-import	src/write.rs	slot = sum(slot, width(machine))?;	slot = sum(slot, 8)?;	some [184, 12, 32, 64, 0]	some [184, 16, 32, 64, 0]	DelayWrites	thunks_runs
+DelayPage	pe-delay-import	src/arm64.rs	0x9000_0000 | register, page)	0x9000_0000 | register, page + 1)	some [241, 255, 255, 240]	some [17, 0, 0, 144]	DelayArm64	address_runs
+DelayUnwind	pe-delay-import	src/write.rs	sum(start, x86::RESOLVER.len() as u64)?	sum(start, x86::TAIL_MERGE.len() as u64)?	some [0, 48, 0, 0, 119, 48, 0, 0, 0, 64, 0, 0]	some [0, 48, 0, 0, 17, 48, 0, 0, 0, 64, 0, 0]	DelayLists	unwind_row_adds
+DelayMoved	pe-delay-import	src/write.rs	sum(import.thunk, 1)?	sum(import.thunk, 2)?	some [12292, 12409, 12421]	some [12292, 12410, 12422]	DelayLists	moved_code_adds

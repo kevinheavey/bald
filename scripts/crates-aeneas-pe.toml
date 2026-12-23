@@ -48,3 +48,9 @@ roots = ["crate::loaded_amd64", "crate::apply_fast", "crate::finish_absolute_sec
 include = ["bald_binary_read::endian::_", "bald_coff_types::IMAGE_REL_AMD64_ADDR64", "bald_coff_types::IMAGE_REL_AMD64_ADDR32NB", "bald_coff_types::IMAGE_REL_AMD64_REL32", "bald_coff_types::IMAGE_REL_AMD64_REL32_5", "bald_pe_write_plan::IMAGE_REL_BASED_DIR64"]
 cases = "FastCases"
 modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], FastStore = [], FastRelocs = ["apply_refines", "loaded_means", "one_more", "finish_counts"] }
+
+[pe-delay-import]
+roots = ["crate::write::tables", "crate::write::slots", "crate::write::code", "crate::write::unwind", "crate::write::moved"]
+include = ["bstr::bstring::_", "bstr::impls::_", "bald_aarch64_encoding::_", "bald_pe_write_plan::IMAGE_REL_BASED_DIR64", "bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW"]
+cases = "DelayCases"
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], DelayStore = ["rel_runs"], DelayArm64 = ["address_runs"], DelayCode = [], DelayWrites = ["stubs_runs", "row_runs", "thunks_runs"], DelayRead = [], DelayTables = ["write_total", "write_reads"], DelayLists = ["unwind_row_adds", "unwind_refines", "moved_code_adds", "moved_adds"] }

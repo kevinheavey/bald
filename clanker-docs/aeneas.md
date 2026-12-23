@@ -380,8 +380,18 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
   of loaded x64 fields is the one of their type. The callers choose the forms for DWARF, which
   the theorem describes but does not cover. SECTION fields of absolute
   symbols count `.reloc` once it exists.
+- [DelayTables](../verification/aeneas/DelayTables.lean): the reader of delay
+  import directories, which is what the load helper sees, finds each
+  library, its handle, its imports and the copy of its slots. Every slot starts at its
+  thunk, and each thunk and resolver is the planned code with the values that the reference's
+  relocations put in its fields, for x64, ARM64 and x86.
+  [DelayLists](../verification/aeneas/DelayLists.lean): the exception rows are
+  the bytes of the reference's `writeUnwind`, and the base relocations are
+  exactly the fields that hold an address. `write` itself only allocates the
+  buffers and calls the proved functions. What the resolvers' instructions do is not
+  part of the theorem.
 
-The theorems on imports and exports assume that the plan is sound: its parts are inside the table and do not overlap,
+The theorems on imports, delay imports and exports assume that the plan is sound: its parts are inside the table and do not overlap,
 strings have no zero byte, export names are sorted and distinct, and addresses fit. The
 planners fill hash maps that the fork cannot model, so their layouts are not
 proved, but an `example` in each file shows a plan that meets the conditions.
