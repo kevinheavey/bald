@@ -291,14 +291,18 @@ fn patches_do_not_hide_warnings_a_changed_object_brings() {
     assert!(log.contains("newer than target minimum"), "{log}");
 }
 
-/// Nor does it repeat one that it finds in the command line for itself.
+/// Nor does it repeat one that the edit put right, or that it reads the
+/// command line for itself.
 #[test]
 fn relinks_report_each_warning_that_still_holds_once() {
     let warnings =
         |log: &str| log.lines().filter(|line| line.contains("warning: ")).map(str::to_owned).collect::<Vec<_>>();
     let without = ".text\n.globl _f\n_f: mov w0,#1\nret\n.subsections_via_symbols\n";
     let with = ".text\n.globl _f\n_f: mov w0,#2\nret\n.globl _base\n_base: mov w0,#3\nret\n.subsections_via_symbols\n";
-    for (options, before, after) in [(["-rpath", "/a", "-rpath", "/a"].as_slice(), "duplicate -rpath", 1)] {
+    for (options, before, after) in [
+        (["-alias", "_base", "_alias"].as_slice(), "undefined base symbol", 0),
+        (&["-rpath", "/a", "-rpath", "/a"], "duplicate -rpath", 1),
+    ] {
         let p = Project::new();
         let flags = [DYLIB, options].concat();
         p.compile("edit", without);

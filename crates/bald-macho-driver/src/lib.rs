@@ -971,14 +971,11 @@ fn diagnostics_change(
     args: &bald_args_macho::MachoArgs,
 ) -> Option<String> {
     let (platform, target) = (args.platform.version.0, args.platform.version.1);
+    // An alias warning goes once any input defines the name.
     for file in &changes.files {
-        if changes
-            .cache
-            .warnings
-            .iter()
-            .any(|warning| warning.contains(&file.path) || warning.contains(&file.cache_path))
-        {
-            return Some(format!("a cached warning names {}, which changed", file.path));
+        let dated = [&*file.path, &*file.cache_path, "undefined base symbol '"];
+        if changes.cache.warnings.iter().any(|warning| dated.iter().any(|text| warning.contains(text))) {
+            return Some(format!("a cached warning may no longer hold, as {} changed", file.path));
         }
         if bald_macho_read::is_macho(file.data)
             && bald_macho_read::filetype(file.data) == bald_macho_types::MH_OBJECT
