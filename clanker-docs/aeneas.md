@@ -381,8 +381,9 @@ The gaps between the objects' parts of `__eh_frame`, from `bald-macho-unwind`:
 
 - [UnwindPad](../verification/aeneas/UnwindPad.lean): if the reference reads each
   part, then after the padding it reads the whole section, and every address
-  finds the frame that it had, up to added `DW_CFA_nop`s. A part without a
-  record must fill its space or leave room for a CIE, 13 bytes.
+  finds the frame that it had, up to added `DW_CFA_nop`s. The first part that takes
+  any space must have a record or 13 bytes, which is room for a CIE. The proof
+  found that a part with only a terminator hid all the later ones.
 
 ### WebAssembly inline operands
 

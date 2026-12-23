@@ -238,37 +238,47 @@ pub fn padding_cie(gap: &mut [u8]) -> bool {
 /// slack, and an input's own terminator or alignment leaves a few bytes.
 /// The gap starts where the contribution's records, walked by their
 /// lengths, end or a zero terminator stands. One too small for a CIE grows
-/// the contribution's last record over it instead: trailing zeros there
-/// are DW_CFA_nop. The last contribution's gap runs to the end of the
-/// section, where a terminator is right.
+/// the last record before it instead: trailing zeros there are DW_CFA_nop.
+/// That can be an earlier contribution's, if this one is only a terminator.
+/// The last contribution's gap runs to the end of the section, where a
+/// terminator is right.
 pub fn pad_contribution_gaps(section: &mut [u8], starts: &[usize]) {
+    let mut last = None;
     let mut next = 1;
     while next < starts.len() {
         let end = starts[next].min(section.len());
-        pad_gap(section, starts[next - 1], end);
+        last = pad_gap(section, starts[next - 1], end, last);
         next += 1;
     }
 }
 
 /// Pad what the contribution at `start` leaves before `end`, if it is zero.
-fn pad_gap(section: &mut [u8], start: usize, end: usize) {
-    let (at, last) = records_end(section, start, end);
-    if at >= end || !is_zero(&section[at..end]) || padding_cie(&mut section[at..end]) {
-        return;
+/// Takes the record that ends at `start`, if there is one, and returns the
+/// one that then ends at `end`.
+fn pad_gap(section: &mut [u8], start: usize, end: usize, before: LastRecord) -> LastRecord {
+    let (at, last) = records_end(section, start, end, before);
+    if at >= end {
+        return last;
     }
-    if let Some((record, length)) = last
-        && let Ok(gap) = u32::try_from(end - at)
-        && let Some(length) = length.checked_add(gap)
-        && length != u32::MAX
-    {
-        section[record..record + 4].copy_from_slice(&length.to_le_bytes());
+    if !is_zero(&section[at..end]) {
+        return None;
     }
+    let gap = u32::try_from(end - at).ok()?;
+    if padding_cie(&mut section[at..end]) {
+        return Some((at, gap - 4));
+    }
+    let (record, length) = last?;
+    let length = length.checked_add(gap).filter(|&length| length != u32::MAX)?;
+    section[record..record + 4].copy_from_slice(&length.to_le_bytes());
+    Some((record, length))
 }
 
+/// A record's offset and length field.
+type LastRecord = Option<(usize, u32)>;
+
 /// Where the records from `at` stop: at `end`, or at a word that no record
-/// before it starts with. Also the last record and its length.
-fn records_end(section: &[u8], mut at: usize, end: usize) -> (usize, Option<(usize, u32)>) {
-    let mut last = None;
+/// before it starts with. Also the last record, or `last` if there is none.
+fn records_end(section: &[u8], mut at: usize, end: usize, mut last: LastRecord) -> (usize, LastRecord) {
     while let Some(length) = bald_binary_read::read_u32_le(section, at) {
         let next = at.saturating_add(4).saturating_add(length as usize);
         if length == 0 || length == u32::MAX || next > end {
@@ -309,6 +319,30 @@ mod tests {
         out.extend_from_slice(&delta.to_le_bytes());
         out.extend_from_slice(&4u32.to_le_bytes());
         u32::try_from(fde_at).unwrap()
+    }
+
+    #[test]
+    fn a_contribution_of_only_a_terminator_hides_no_later_record() {
+        let mut eh = Vec::new();
+        append_cie_and_fde(&mut eh, 0x1000);
+        // Pruning can leave an input nothing but its terminator.
+        let empty = eh.len();
+        eh.extend_from_slice(&[0; 8]);
+        let second = eh.len();
+        append_cie_and_fde(&mut eh, 0x2000);
+
+        pad_contribution_gaps(&mut eh, &[0, empty, second]);
+
+        let mut starts = Vec::new();
+        let mut at = 0;
+        while at < eh.len() {
+            let length = bald_binary_read::read_u32_le(&eh, at).unwrap() as usize;
+            assert_ne!(length, 0, "a terminator at {at} hides what follows");
+            starts.push(at);
+            at += 4 + length;
+        }
+        assert_eq!(at, eh.len());
+        assert!(starts.contains(&second));
     }
 
     #[test]

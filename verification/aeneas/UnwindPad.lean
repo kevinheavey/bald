@@ -360,20 +360,8 @@ theorem follows {b : ByteArray} {t : Table} {s : Slice Std.U8} {e : Std.Usize} {
           obtain ⟨_,a,b,c⟩ := tail
           exact ⟨by simp,by rw [List.getLast_cons some]; exact a,b,c⟩
 
-theorem finds {b : ByteArray} {t : Table} {s : Slice Std.U8} {st e : Std.Usize} {z : Nat} {C D : Commons}
-    {rs : List Record} (small : s.val.length < 0xfffffff0) (le : e.val ≤ s.val.length)
-    (shows : Shows b t.offset s.val st.val e.val) (r : Run b t (t.offset+st.val) C rs (t.offset+z) D) (inside : z ≤ e.val)
-    (stop : z = e.val ∨ z+4 ≤ e.val ∧ LeFields.word s.val z = 0) :
-    ∃ (at_ : Std.Usize) (last : Option (Std.Usize × Std.U32)), records_end s st e = ok (at_,last) ∧ at_.val = z ∧
-      Ends s.val rs z last := by
-  obtain ⟨at_,last,is,run,tail⟩ := follows small le shows r st none z rfl rfl (Nat.le_refl _) inside
-  refine ⟨at_,last,run.trans (stops last small le (by rw [is]; exact stop)),is,?_⟩
-  rcases tail with ⟨rfl,rfl⟩ | ⟨_,tail⟩
-  · rfl
-  · exact tail
-
-theorem no_gap {s : Slice Std.U8} {st e a : Std.Usize} {last : Option (Std.Usize × Std.U32)}
-    (run : records_end s st e = ok (a,last)) (none : e.val ≤ a.val) : pad_gap s st e = ok s := by
+theorem no_gap {s : Slice Std.U8} {st e a : Std.Usize} {old last : Option (Std.Usize × Std.U32)}
+    (run : records_end s st e old = ok (a,last)) (none : e.val ≤ a.val) : pad_gap s st e old = ok (last,s) := by
   unfold pad_gap
   exact (Straight.pass run _).trans (ite_eq_left none)
 
@@ -399,11 +387,21 @@ theorem check_zero {s : Slice Std.U8} {e a : Std.Usize} (some : a.val < e.val) (
   simp only [List.getElem_take,List.getElem_drop]
   exact zero _ (by omega) (by omega) _
 
-theorem fills {s : Slice Std.U8} {st e a : Std.Usize} {last : Option (Std.Usize × Std.U32)}
-    (run : records_end s st e = ok (a,last)) (some : a.val + 13 ≤ e.val) (le : e.val ≤ s.val.length)
+theorem gap_size {e a : Std.Usize} (some : a.val < e.val) (small : e.val < 2^32) : ∃ (k : Std.Usize) (n : Std.U32),
+    e - a = ok k ∧ Std.Usize.wrapping_sub e a = k ∧
+    core.convert.num.ptr_try_from_impls.TryFromU32Usize.try_from k = ok (.Ok n) ∧ n.val = e.val - a.val := by
+  obtain ⟨k,sub,wsub,isk⟩ := Straight.minusSize e a (by omega)
+  have top : Std.U32.max = 2^32 - 1 := by scalar_tac
+  obtain ⟨r,narrow,good,_⟩ := Straight.result (core.convert.num.ptr_try_from_impls.TryFromU32Usize.try_from.step_spec k)
+  obtain ⟨n,rfl,isn⟩ := good (by omega)
+  exact ⟨k,n,sub,wsub,narrow,isn.trans isk⟩
+
+theorem fills {s : Slice Std.U8} {st e a : Std.Usize} {old last : Option (Std.Usize × Std.U32)}
+    (run : records_end s st e old = ok (a,last)) (large : a.val + 13 ≤ e.val) (le : e.val ≤ s.val.length)
     (small : s.val.length < 0xfffffff0)
     (zero : ∀ i, a.val ≤ i → i < e.val → ∀ h : i < s.val.length, s.val[i].val = 0) :
-    ∃ r, pad_gap s st e = ok r ∧ r.val.length = s.val.length ∧ LeFields.word r.val a.val = e.val - a.val - 4 ∧
+    ∃ r m, pad_gap s st e old = ok (some (a,m),r) ∧ m.val = e.val - a.val - 4 ∧
+      r.val.length = s.val.length ∧ LeFields.word r.val a.val = e.val - a.val - 4 ∧
       (∀ i, a.val + 4 ≤ i → i < e.val → ∀ h : i < r.val.length, r.val[i].val = body (i - a.val)) ∧
       ∀ i, ¬ (a.val ≤ i ∧ i < e.val) → r.val[i]? = s.val[i]? := by
   obtain ⟨g,back,cut,len,put,_⟩ := to_gap (s := s) (a := a) (e := e) (by omega) le
@@ -411,11 +409,16 @@ theorem fills {s : Slice Std.U8} {st e a : Std.Usize} {last : Option (Std.Usize 
   obtain ⟨r,pad,rlen,word,rest⟩ := large_gap g (by omega) (by omega)
   have get := fun i => set_get s.val r.val a.val i (by omega)
   have size : (back r).val.length = s.val.length := by rw [put]; simp
-  refine ⟨back r,?_,size,?_,?_,?_⟩
+  obtain ⟨k,k',sub,wsub,narrow,isk'⟩ := gap_size (a := a) (e := e) (by omega) (by omega)
+  obtain ⟨m,less,wless,ism⟩ := Straight.minus32 k' 4#u32 (by change 4 ≤ k'.val; omega)
+  have ism : m.val = e.val - a.val - 4 := by rw [ism,isk']; rfl
+  refine ⟨back r,m,?_,ism,size,?_,?_,?_⟩
   · unfold pad_gap
     refine (Straight.pass run _).trans ((ite_eq_right (by change ¬ e.val ≤ a.val; omega)).trans ?_)
     refine (Straight.pass cut' _).trans ((Straight.pass all _).trans ((ite_eq_left rfl).trans ?_))
-    refine (Straight.pass cut _).trans ((Straight.pass pad _).trans (ite_eq_left rfl))
+    simp only [step_eq,lift,sub,wsub,bind_ok,narrow,core.result.Result.ok,core.option.Try.branch]
+    refine (Straight.pass cut _).trans ((Straight.pass pad _).trans ((ite_eq_left rfl).trans ?_))
+    simp only [step_eq,lift,less,wless,bind_ok]
   · have : LeFields.word (back r).val a.val = LeFields.word r.val 0 := by
       unfold LeFields.word
       congr 1
@@ -444,22 +447,20 @@ theorem back_same (l : List Std.U8) (a e : Nat) (le : a ≤ e) (fit : e ≤ l.le
   next h => rw [List.getElem?_take_of_lt (by omega),List.getElem?_drop]; congr 1; omega
   next => rfl
 
-theorem grows {s : Slice Std.U8} {st e a y : Std.Usize} {n : Std.U32}
-    (run : records_end s st e = ok (a,some (y,n))) (some : a.val < e.val) (few : e.val < a.val + 13)
-    (le : e.val ≤ s.val.length) (room : y.val + 4 ≤ s.val.length) (fits : n.val + (e.val - a.val) < 2^32 - 1)
+theorem grows {s : Slice Std.U8} {st e a y : Std.Usize} {n : Std.U32} {old : Option (Std.Usize × Std.U32)}
+    (run : records_end s st e old = ok (a,some (y,n))) (more : a.val < e.val) (few : e.val < a.val + 13)
+    (le : e.val ≤ s.val.length) (small : s.val.length < 0xfffffff0) (room : y.val + 4 ≤ s.val.length) (fits : n.val + (e.val - a.val) < 2^32 - 1)
     (zero : ∀ i, a.val ≤ i → i < e.val → ∀ h : i < s.val.length, s.val[i].val = 0) :
-    ∃ r m, pad_gap s st e = ok r ∧ m.val = n.val + (e.val - a.val) ∧ r.val = LeFields.set s.val y.val m := by
-  obtain ⟨g,back,cut,len,put,isg⟩ := to_gap some le
-  obtain ⟨g',cut',all⟩ := check_zero some le zero
+    ∃ r m, pad_gap s st e old = ok (some (y,m),r) ∧ m.val = n.val + (e.val - a.val) ∧ r.val = LeFields.set s.val y.val m := by
+  obtain ⟨g,back,cut,len,put,isg⟩ := to_gap more le
+  obtain ⟨g',cut',all⟩ := check_zero more le zero
   have pad := small_gap g (by omega)
   have same : back g = s := by
     apply Slice.eq_iff _ _ |>.mpr
     rw [put,isg]
     exact back_same _ _ _ (by omega) le
-  obtain ⟨k,sub,wsub,isk⟩ := Straight.minusSize e a (by omega)
+  obtain ⟨k,k',sub,wsub,narrow,isk'⟩ := gap_size (a := a) (e := e) (by omega) (by omega)
   have top : Std.U32.max = 2^32 - 1 := by scalar_tac
-  obtain ⟨r1,narrow,good,_⟩ := Straight.result (core.convert.num.ptr_try_from_impls.TryFromU32Usize.try_from.step_spec k)
-  obtain ⟨k',rfl,isk'⟩ := good (by omega)
   have add := Std.U32.checked_add_bv_spec n k'
   cases sum : Std.U32.checked_add n k' with
   | none => rw [sum] at add; have add : Std.U32.max < n.val + k'.val := add; omega
@@ -474,12 +475,12 @@ theorem grows {s : Slice Std.U8} {st e a y : Std.Usize} {n : Std.U32}
   unfold pad_gap
   refine (Straight.pass run _).trans ((ite_eq_right (by change ¬ e.val ≤ a.val; omega)).trans ?_)
   refine (Straight.pass cut' _).trans ((Straight.pass all _).trans ((ite_eq_left rfl).trans ?_))
+  simp only [step_eq,lift,sub,wsub,bind_ok,narrow,core.result.Result.ok,core.option.Try.branch]
   refine (Straight.pass cut _).trans ((Straight.pass pad _).trans ((ite_eq_right (by decide)).trans ?_))
-  dsimp only
-  simp only [step_eq,lift,sub,wsub,bind_ok,narrow,same]
-  simp only [uncurry,sum,not_max,ite_true,plus,wplus,bind_ok]
+  simp only [step_eq,lift,bind_ok,sum,core.option.Option.filter,
+    pad_gap.closure.Insts.CoreOpsFunctionFnOnceTupleShared1U32Bool.call_once,not_max,ite_true,same,uncurry,plus,wplus]
   refine (Straight.pass cut4 _).trans ?_
-  refine (Straight.pass copy _).trans (congrArg ok isr)
+  refine (Straight.pass copy _).trans (congrArg (fun r => ok (some (y,m),r)) isr)
 
 /-! What the reference reads -/
 
@@ -498,31 +499,81 @@ theorem number_zero {b : ByteArray} : ∀ n p, (∀ i, p ≤ i → i < p+n → b
   | n+1, p, h => by
     rw [MachoLink.Tables.number_succ,h p (Nat.le_refl _) (by omega),number_zero n (p+1) fun i l r => h i (by omega) (by omega)]
 
-/-- One object's part. The reference reads its records before, and after
-that they reach to the next part. -/
-theorem joins {b : ByteArray} {t : Table} {s : Slice Std.U8} {st e : Std.Usize} {all : Array Record}
+/-- Some file has these bytes. -/
+theorem shown (s : List Std.U8) (o j : Nat) : ∃ c, Shows c o s 0 j := by
+  have size : (List.replicate o (0 : UInt8) ++ s.map fun x => UInt8.ofNat x.val).length = o + s.length := by simp
+  refine ⟨MachoLink.Tables.file (List.replicate o 0 ++ s.map fun x => UInt8.ofNat x.val),
+    by rw [MachoLink.Tables.file_size,size],fun k _ _ h => ?_⟩
+  rw [MachoLink.Tables.file_byte (by omega),List.getElem_append_right (by simp)]
+  have := s[k].hBounds
+  have : s[k].val < 256 := this
+  simp [Nat.mod_eq_of_lt this]
+
+/-- The last record that the loop knows ends at `z`. -/
+def Tail (s : List Std.U8) (z : Nat) : Option (Std.Usize × Std.U32) → Prop
+  | none => True
+  | some (y,n) => y.val+4+n.val = z ∧ n.val = LeFields.word s y.val
+
+/-- It is the last one that the reference reads. -/
+def Last (ss : List Record) : Option (Std.Usize × Std.U32) → Prop
+  | none => ss = []
+  | some (y,_) => ∃ h : ss ≠ [], (ss.getLast h).offset = y.val
+
+/-- The reference reads the section up to `z`, with the records `rs`. -/
+def Reads (t : Table) (s : List Std.U8) (z : Nat) (rs : List Record) (last : Option (Std.Usize × Std.U32)) : Prop :=
+  ∀ c, Shows c t.offset s 0 z → ∃ ss D, Run c t t.offset [] ss (t.offset+z) D ∧ Padded rs ss ∧ Last ss last
+
+/-- One object's part, after all those before it. The reference reads its
+records before, and after that they reach to the next part. -/
+theorem joins {b : ByteArray} {t : Table} {s : Slice Std.U8} {st e : Std.Usize} {rs before : List Record}
+    {old : Option (Std.Usize × Std.U32)}
     (small : s.val.length < 0xfffffff0) (le : st.val ≤ e.val) (fit : e.val ≤ s.val.length)
     (shows : Shows b t.offset s.val st.val e.val)
-    (ok : walk b t (t.offset+e.val) (t.offset+st.val) [] #[] = .ok all)
-    (cover : all ≠ #[] ∨ st.val+13 ≤ e.val ∨ st.val = e.val) :
-    ∃ r, pad_gap s st e = .ok r ∧ r.val.length = s.val.length ∧
-      (∀ i, ¬ (st.val ≤ i ∧ i < e.val) → r.val[i]? = s.val[i]?) ∧
-      ∀ c, Shows c t.offset r.val st.val e.val → ∃ ss E, Run c t (t.offset+st.val) [] ss (t.offset+e.val) E ∧
-        Padded all.toList ss := by
+    (ok : walk b t (t.offset+e.val) (t.offset+st.val) [] #[] = .ok rs.toArray)
+    (known : Tail s.val st.val old) (reads : Reads t s.val st.val before old)
+    (cover : old = none → rs ≠ [] ∨ st.val+13 ≤ e.val ∨ st.val = e.val) :
+    ∃ r new, pad_gap s st e old = .ok (new,r) ∧ r.val.length = s.val.length ∧
+      (∀ i, e.val ≤ i → r.val[i]? = s.val[i]?) ∧ Tail r.val e.val new ∧ Reads t r.val e.val (before ++ rs) new ∧
+      (new = none → old = none ∧ rs = [] ∧ st.val = e.val) := by
   have room := shows.1
-  obtain ⟨rs,q,D,run,rfl,inside,stop⟩ := MachoLink.Runtime.Frames.walk_run (by omega) (by omega) ok
+  obtain ⟨rs',q,D,run,same_rs,inside,stop⟩ := MachoLink.Runtime.Frames.walk_run (by omega) (by omega) ok
+  have same_rs : rs = rs' := by simpa using congrArg Array.toList same_rs
+  subst same_rs
   have low := run.le
   obtain ⟨z,rfl⟩ : ∃ z, q = t.offset+z := ⟨q-t.offset,by omega⟩
-  have listed : ((#[] : Array Record) ++ rs).toList = rs := by simp
-  have cover : rs ≠ [] ∨ st.val+13 ≤ e.val ∨ st.val = e.val := by simpa using cover
-  rw [listed]
+  obtain ⟨a,last,isa,go,kind⟩ := follows small fit shows run st old z rfl rfl (Nat.le_refl _) (by omega)
+  have known' : Tail s.val z last := by
+    rcases kind with ⟨rfl,rfl⟩ | ⟨some,ends⟩
+    · have := run.empty
+      rwa [show z = st.val by omega]
+    · cases last with
+      | none => trivial
+      | some l => obtain ⟨_,_,x,y⟩ := ends; exact ⟨x,y⟩
+  have fresh : last = none → old = none ∧ rs = [] := by
+    rintro rfl
+    rcases kind with ⟨rfl,h⟩ | ⟨some,ends⟩
+    · exact ⟨h.symm,rfl⟩
+    · exact absurd ends some
+  have reads' : Reads t s.val z (before ++ rs) last := fun c again => by
+    obtain ⟨ss,E,first,pad,ends⟩ := reads c ⟨again.1,fun i l r => again.2 i l (by omega)⟩
+    have next := (run.same (c := c) (by have := again.1; omega) fun i l r => by
+      obtain ⟨k,rfl⟩ : ∃ k, i = t.offset+k := ⟨i-t.offset,by omega⟩
+      rw [shows.2 k (by omega) (by omega) (by omega),again.2 k (by omega) (by omega) (by omega)]).extend E
+    refine ⟨ss ++ rs,_,first.append next,pad.append (Padded.refl rs),?_⟩
+    rcases kind with ⟨rfl,rfl⟩ | ⟨some,tail⟩
+    · simpa using ends
+    · cases last with
+      | none => exact absurd tail some
+      | some l =>
+        obtain ⟨h,x,_⟩ := tail
+        exact ⟨by simp [h],by rw [List.getLast_append_of_ne_nil _ h]; exact x⟩
   by_cases done : z = e.val
-  · obtain ⟨a,last,found,is,_⟩ := finds small fit shows run (by omega) (.inl done)
-    refine ⟨s,no_gap found (by omega),rfl,fun _ _ => rfl,fun c again => ⟨rs,D,?_,Padded.refl rs⟩⟩
+  · have found : records_end s st e old = .ok (a,last) := go.trans (stops last small fit (.inl (by omega)))
     subst done
-    refine run.same (by have := again.1; omega) fun i l r => ?_
-    obtain ⟨k,rfl⟩ : ∃ k, i = t.offset+k := ⟨i-t.offset,by omega⟩
-    exact shows.carry again (by omega) (by omega) (by omega) rfl
+    refine ⟨s,last,no_gap found (by omega),rfl,fun _ _ => rfl,known',reads',fun h => ?_⟩
+    obtain ⟨x,y⟩ := fresh h
+    subst y
+    exact ⟨x,rfl,by have := run.empty; omega⟩
   · obtain ⟨four,zeros⟩ : t.offset+z+4 ≤ t.offset+e.val ∧ ∀ i, t.offset+z ≤ i → i < t.offset+e.val → bytes b i = 0 := by
       rcases stop with h | h
       · omega
@@ -530,21 +581,24 @@ theorem joins {b : ByteArray} {t : Table} {s : Slice Std.U8} {st e : Std.Usize} 
     have word : LeFields.word s.val z = 0 := by
       rw [← shows.word (by omega) (by omega) (by omega)]
       exact number_zero 4 _ fun i l r => zeros i l (by omega)
-    obtain ⟨a,last,found,is,ends⟩ := finds small fit shows run (by omega) (.inr ⟨by omega,word⟩)
+    have found : records_end s st e old = .ok (a,last) :=
+      go.trans (stops last small fit (.inr ⟨by omega,by rw [isa]; exact word⟩))
     have zero : ∀ i, a.val ≤ i → i < e.val → ∀ h : i < s.val.length, s.val[i].val = 0 := fun i l r h => by
       rw [← shows.2 i (by omega) r h]; exact zeros _ (by omega) (by omega)
     by_cases large : a.val+13 ≤ e.val
-    · obtain ⟨r,go,len,length,rest,same⟩ := fills found large fit small zero
-      refine ⟨r,go,len,fun i out => same i (by omega),fun c again => ?_⟩
-      have old := run.same (c := c) (by have := again.1; omega) fun i l r => by
-        obtain ⟨k,rfl⟩ : ∃ k, i = t.offset+k := ⟨i-t.offset,by omega⟩
-        exact shows.carry again (by omega) (by omega) (by omega) (same k (by omega))
+    · obtain ⟨r,m,go,ism,len,length,rest,same⟩ := fills found large fit small zero
+      refine ⟨r,some (a,m),go,len,fun i out => same i (by omega),⟨by omega,by omega⟩,fun c again => ?_,nofun⟩
+      obtain ⟨ss,E,old',pad,_⟩ := reads' c ⟨by have := again.1; omega,fun i l r' h => by
+        rw [again.2 i l (by omega) (by omega)]
+        have := same i (by omega)
+        rw [List.getElem?_eq_getElem h,List.getElem?_eq_getElem (by omega)] at this
+        rw [Option.some.inj this]⟩
       have new : ∀ i, 4 ≤ i → i < e.val-z → bytes c (t.offset+z+i) = body i := fun i l r => by
         rw [Nat.add_assoc,again.2 (z+i) (by omega) (by omega) (by omega),rest (z+i) (by omega) (by omega)]
         congr 1; omega
-      obtain ⟨m,gap⟩ := MachoLink.Runtime.Frames.gap_run (c := c) (t := t) (C := D) (g := e.val-z) (z := t.offset+z)
+      obtain ⟨m',gap⟩ := MachoLink.Runtime.Frames.gap_run (c := c) (t := t) (C := E) (g := e.val-z) (z := t.offset+z)
         (by omega) (by omega) (by have := again.1; omega)
-        (by rw [again.word (by omega) (by omega) (by omega),← is]; omega)
+        (by rw [again.word (by omega) (by omega) (by omega),← isa]; omega)
         (number_zero 4 _ fun i l r => by
           obtain ⟨k,rfl⟩ : ∃ k, i = t.offset+z+k := ⟨i-(t.offset+z),by omega⟩
           rw [new k (by omega) (by omega)]
@@ -554,59 +608,60 @@ theorem joins {b : ByteArray} {t : Table} {s : Slice Std.U8} {st e : Std.Usize} 
         (new 8 (by omega) (by omega)) (new 9 (by omega) (by omega)) (new 10 (by omega) (by omega))
         (new 11 (by omega) (by omega))
       rw [show t.offset+z+(e.val-z) = t.offset+e.val by omega] at gap
-      refine ⟨_,_,old.append gap,?_⟩
-      have := (Padded.refl rs).append (Padded.extra (o := t.offset+z-t.offset) .nil)
+      refine ⟨_,_,old'.append gap,?_,by simp,by simp; omega⟩
+      have := pad.append (Padded.extra (o := t.offset+z-t.offset) .nil)
       simpa using this
     · cases last with
       | none =>
-        have none' : rs = [] := ends
-        subst none'
+        obtain ⟨x,rfl⟩ := fresh rfl
         have := run.empty
-        simp only [ne_eq,not_true_eq_false,false_or] at cover; omega
+        have := cover x
+        simp only [ne_eq,not_true_eq_false,false_or] at this; omega
       | some l =>
       obtain ⟨y,n⟩ := l
-      obtain ⟨some,offset,length,value⟩ := ends
-      obtain ⟨y',E',init,f,before,_,over,long,_,_,parts⟩ := run.last some
-      have := before.le
-      have here : y' = t.offset+y.val := by
-        have : (rs.getLast some).offset = y'-t.offset := by simp [parts]
-        omega
-      subst here
+      obtain ⟨length,value⟩ := known'
       have reach : n.val < 2^32 := n.hBounds
-      obtain ⟨r,m,go,ism,isr⟩ := grows found (by omega) (by omega) fit (by omega) (by omega) zero
+      obtain ⟨r,m,go,ism,isr⟩ := grows found (by omega) (by omega) fit small (by omega) (by omega) zero
       have len : r.val.length = s.val.length := by rw [isr,LeFields.set_length]
       have other : ∀ i, ¬ (y.val ≤ i ∧ i < y.val+4) → r.val[i]? = s.val[i]? := fun i out => by
         rw [isr]; exact LeFields.set_other _ _ _ _ (by omega) (by omega)
-      refine ⟨r,go,len,fun i out => other i (by omega),fun c again => ?_⟩
-      obtain ⟨ss,E,grown,pad⟩ := run.grow (c := c) (k := e.val-z) some (by have := again.1; omega)
+      have wordr : LeFields.word r.val y.val = m.val := by rw [isr]; exact LeFields.word_self _ _ _ (by omega)
+      refine ⟨r,some (y,m),go,len,fun i out => other i (by omega),⟨by omega,wordr.symm⟩,fun c again => ?_,nofun⟩
+      obtain ⟨d,shows'⟩ := shown s.val t.offset e.val
+      obtain ⟨ss,E,run',pad,some,offset⟩ := reads' d ⟨shows'.1,fun i l r => shows'.2 i l (by omega)⟩
+      obtain ⟨ss',E',grown,pad',some',offset'⟩ := run'.grow (c := c) (k := e.val-z) some (by have := again.1; omega)
         (fun x hx hp h => by
           have : x = t.offset+y.val := by
-            have : (rs.getLast some).offset = x-t.offset := by rw [h]
+            have : (ss.getLast some).offset = x-t.offset := by rw [h]
             omega
           subst this
           refine ⟨?_,?_,fun i l r out => ?_⟩
-          · rw [again.word (by omega) (by omega) (by omega),shows.word (by omega) (by omega) (by omega),isr,
-              LeFields.word_self _ _ _ (by omega)]
+          · rw [again.word (by omega) (by omega) (by omega),shows'.word (by omega) (by omega) (by omega),wordr]
             omega
-          · rw [shows.word (by omega) (by omega) (by omega)]; omega
+          · rw [shows'.word (by omega) (by omega) (by omega)]; omega
           · obtain ⟨k,rfl⟩ : ∃ k, i = t.offset+k := ⟨i-t.offset,by omega⟩
-            exact shows.carry again (by omega) (by omega) (by omega) (other k (by omega)))
+            exact shows'.carry again (by omega) (by omega) (by omega) (other k (by omega)))
         (fun i l r => by
           obtain ⟨k,rfl⟩ : ∃ k, i = t.offset+k := ⟨i-t.offset,by omega⟩
-          rw [shows.carry again (by omega) (by omega) (by omega) (other k (by omega))]
-          exact zeros _ (by omega) (by omega))
+          rw [shows'.carry again (by omega) (by omega) (by omega) (other k (by omega)),
+            shows'.2 k (by omega) (by omega) (by omega)]
+          exact zero _ (by omega) (by omega) _)
       rw [show t.offset+z+(e.val-z) = t.offset+e.val by omega] at grown
-      exact ⟨ss,E,grown,pad⟩
+      exact ⟨ss',E',grown,pad.trans pad',some',offset'.trans offset⟩
 
 /-- The reference reads each object's part, which goes from one start to the
-next, or to the end of the section. A part that does not reach the next one
-has a record or room for a CIE. -/
+next, or to the end of the section. -/
 def Parts (b : ByteArray) (t : Table) : List Std.Usize → List (List Record) → Prop
   | [s], [rs] => s.val ≤ t.size ∧ walk b t (t.offset+t.size) (t.offset+s.val) [] #[] = .ok rs.toArray
   | s :: e :: rest, rs :: more => s.val ≤ e.val ∧ e.val ≤ t.size ∧
-    walk b t (t.offset+e.val) (t.offset+s.val) [] #[] = .ok rs.toArray ∧
-    (rs ≠ [] ∨ s.val+13 ≤ e.val ∨ s.val = e.val) ∧ Parts b t (e :: rest) more
+    walk b t (t.offset+e.val) (t.offset+s.val) [] #[] = .ok rs.toArray ∧ Parts b t (e :: rest) more
   | _, _ => False
+
+/-- The first part that takes any space has a record or room for a CIE, if
+another part comes after it. -/
+def Opens : List Std.Usize → List (List Record) → Prop
+  | s :: e :: rest, rs :: more => rs ≠ [] ∨ s.val+13 ≤ e.val ∨ s.val = e.val ∧ Opens (e :: rest) more
+  | _, _ => True
 
 theorem min_run (a : Std.Usize) (s : Slice Std.U8) (le : a.val ≤ s.val.length) :
     core.cmp.impls.OrdUsize.min a (Slice.len s) = a := by
@@ -620,25 +675,25 @@ theorem min_run (a : Std.Usize) (s : Slice Std.U8) (le : a.val ≤ s.val.length)
 theorem onward {b : ByteArray} {t : Table} {s : Slice Std.U8} {starts : Slice Std.Usize}
     (size : t.size = s.val.length) (small : t.size < 0xfffffff0) (shows : Shows b t.offset s.val 0 t.size) :
     ∀ (l : List Std.Usize) (parts : List (List Record)) (first : Std.Usize) (rest : List Std.Usize) (k : Nat)
-      (next : Std.Usize) (now : Slice Std.U8) (before : List Record), l = first :: rest → starts.val.drop k = l →
+      (next : Std.Usize) (now : Slice Std.U8) (before : List Record) (old : Option (Std.Usize × Std.U32)), l = first :: rest → starts.val.drop k = l →
       next.val = k+1 → Parts b t l parts → now.val.length = s.val.length →
       (∀ i, first.val ≤ i → now.val[i]? = s.val[i]?) →
-      (∀ c, Shows c t.offset now.val 0 first.val → ∃ ss D, Run c t t.offset [] ss (t.offset+first.val) D ∧ Padded before ss) →
-      ∃ r, pad_contribution_gaps_loop now starts next = .ok r ∧ r.val.length = s.val.length ∧
+      Tail now.val first.val old → Reads t now.val first.val before old → (old = none → Opens l parts) →
+      ∃ r, pad_contribution_gaps_loop now starts old next = .ok r ∧ r.val.length = s.val.length ∧
         ∀ c, Shows c t.offset r.val 0 t.size → ∃ all, MachoLink.Runtime.Frames.read c t = .ok all ∧
           Padded (before ++ parts.flatten) all := by
   intro l
   induction l with
-  | nil => intro _ _ _ _ _ _ _ h; cases h
+  | nil => intro _ _ _ _ _ _ _ _ h; cases h
   | cons st tail ih =>
-    intro parts first rest k next now before shape here isn read len same sofar
+    intro parts first rest k next now before old shape here isn read len same known sofar opens
     cases shape
     have count := congrArg List.length here
     simp only [List.length_drop,List.length_cons] at count
     have slen : (Slice.len starts).val = starts.val.length := by simp
     match tail, parts, read with
     | [], [rs], ⟨inside,ok⟩ =>
-      have stop : pad_contribution_gaps_loop.body starts now next = .ok (done now) :=
+      have stop : pad_contribution_gaps_loop.body starts now old next = .ok (done now) :=
         ite_eq_right (by change ¬ next.val < (Slice.len starts).val; simp only [List.length_nil] at count; omega)
       refine ⟨now,?_,len,fun c again => ?_⟩
       · unfold pad_contribution_gaps_loop
@@ -646,7 +701,7 @@ theorem onward {b : ByteArray} {t : Table} {s : Slice Std.U8} {starts : Slice St
         dsimp only
         rw [stop]
         exact Straight.pass rfl _
-      · obtain ⟨ss,D,old,pad⟩ := sofar c ⟨again.1,fun i l r => again.2 i l (by omega)⟩
+      · obtain ⟨ss,D,first,pad,_⟩ := sofar c ⟨again.1,fun i l r => again.2 i l (by omega)⟩
         have room := shows.1
         obtain ⟨rs',q,E,run,e,le,ends⟩ := MachoLink.Runtime.Frames.walk_run (by omega) (by omega) ok
         have e : rs = rs' := by simpa using congrArg Array.toList e
@@ -658,12 +713,12 @@ theorem onward {b : ByteArray} {t : Table} {s : Slice Std.U8} {starts : Slice St
         have new := (run.same (c := c) (by have := again.1; omega) fun i l r => carry i l (by omega)).extend D
         refine ⟨ss ++ rs,?_,by simpa using pad.append (Padded.refl rs)⟩
         unfold MachoLink.Runtime.Frames.read
-        rw [(old.append new).walk le,MachoLink.Runtime.Frames.walk_end (by
+        rw [(first.append new).walk le,MachoLink.Runtime.Frames.walk_end (by
           rcases ends with h | ⟨h,z⟩
           · exact .inl h
           · exact .inr ⟨h,fun i l r => by rw [carry i (by omega) r]; exact z i l r⟩)]
         simp
-    | e :: rest, rs :: more, ⟨le,inside,ok,cover,onto⟩ =>
+    | e :: rest, rs :: more, ⟨le,inside,ok,onto⟩ =>
       simp only [List.length_cons] at count
       have at0 : starts.val[k]? = some st := by
         have := congrArg (·[0]?) here; simpa using this
@@ -682,27 +737,26 @@ theorem onward {b : ByteArray} {t : Table} {s : Slice Std.U8} {starts : Slice St
       have most : starts.val.length ≤ Std.Usize.max := starts.property
       obtain ⟨after,add,wadd,isa⟩ := Straight.plusSize next 1#usize (by change next.val + 1 ≤ _; omega)
       have isa : after.val = next.val + 1 := isa
-      obtain ⟨r,pad,rlen,rest_same,joined⟩ := joins (b := b) (t := t) (s := now) (by omega) le (by omega)
+      obtain ⟨r,new,pad,rlen,rest_same,known',joined,fresh⟩ := joins (b := b) (t := t) (s := now) (by omega) le (by omega)
         ⟨by rw [len]; exact shows.1,fun i l r h => by
           rw [shows.2 i (by omega) (by omega) (by omega)]
           have := same i l
           rw [List.getElem?_eq_getElem h,List.getElem?_eq_getElem (by omega : i < s.val.length)] at this
-          rw [Option.some.inj this]⟩ ok (by simpa using cover)
-      have go : pad_contribution_gaps_loop.body starts now next = .ok (cont (r,after)) := by
+          rw [Option.some.inj this]⟩ ok known sofar
+        (fun h => by rcases opens h with h | h | h; exacts [.inl h,.inr (.inl h),.inr (.inr h.1)])
+      have go : pad_contribution_gaps_loop.body starts now old next = .ok (cont (r,new,after)) := by
         unfold pad_contribution_gaps_loop.body
         refine (ite_eq_left (by change next.val < (Slice.len starts).val; omega)).trans ?_
         refine (Straight.pass get1 _).trans ?_
-        simp only [step_eq,lift,bind_ok,min_run _ now (by omega : e'.val ≤ now.val.length),sub,wsub,get0,pad,add,wadd]
-      obtain ⟨last,run,length,final⟩ := ih more e' rest (k+1) after r (before ++ rs) rfl (by
+        simp only [step_eq,lift,bind_ok,min_run _ now (by omega : e'.val ≤ now.val.length),sub,wsub,get0,pad,add,wadd,uncurry]
+      obtain ⟨last,run,length,final⟩ := ih more e' rest (k+1) after r (before ++ rs) new rfl (by
           rw [← List.drop_drop,here]; rfl) (by omega) onto (by omega)
-        (fun i l => (rest_same i (by omega)).trans (same i (by omega))) (fun c again => by
-          obtain ⟨ss,D,old,pads⟩ := sofar c ⟨by have := again.1; omega,fun i l r h => by
-            rw [again.2 i l (by omega) (by omega)]
-            have := rest_same i (by omega)
-            rw [List.getElem?_eq_getElem h,List.getElem?_eq_getElem (by omega)] at this
-            rw [Option.some.inj this]⟩
-          obtain ⟨ss',D',new,pads'⟩ := joined c ⟨again.1,fun i l r => again.2 i (by omega) r⟩
-          exact ⟨_,_,old.append (new.extend D),pads.append (by simpa using pads')⟩)
+        (fun i l => (rest_same i l).trans (same i (by omega))) known' joined (fun h => by
+          obtain ⟨x,y,z⟩ := fresh h
+          rcases opens x with h | h | h
+          · exact absurd y h
+          · omega
+          · exact h.2)
       refine ⟨last,?_,length,fun c again => by simpa using final c again⟩
       rw [← run]
       conv => lhs; unfold pad_contribution_gaps_loop
@@ -716,7 +770,8 @@ reads the whole section. It finds the same records, where a program may end
 in more instructions that do nothing, and perhaps CIEs without functions. -/
 theorem padded {b : ByteArray} {t : Table} {s : Slice Std.U8} {starts : Slice Std.Usize} {parts : List (List Record)}
     (size : t.size = s.val.length) (small : t.size < 0xfffffff0) (shows : Shows b t.offset s.val 0 t.size)
-    (first : starts.val.head? = some 0#usize) (read : Parts b t starts.val parts) :
+    (first : starts.val.head? = some 0#usize) (read : Parts b t starts.val parts)
+    (opens : Opens starts.val parts) :
     ∃ r, pad_contribution_gaps s starts = .ok r ∧ r.val.length = s.val.length ∧
       ∀ c, Shows c t.offset r.val 0 t.size → ∃ all, MachoLink.Runtime.Frames.read c t = .ok all ∧
         Padded parts.flatten all ∧
@@ -726,8 +781,8 @@ theorem padded {b : ByteArray} {t : Table} {s : Slice Std.U8} {starts : Slice St
     cases h : starts.val with
     | nil => simp [h] at first
     | cons a l => simp [h] at first; exact ⟨l,by rw [first]⟩
-  obtain ⟨r,run,len,final⟩ := onward size small shows starts.val parts 0#usize rest 0 1#usize s [] shape rfl rfl read rfl
-    (fun _ _ => rfl) (fun c _ => ⟨[],[],.none,.nil⟩)
+  obtain ⟨r,run,len,final⟩ := onward size small shows starts.val parts 0#usize rest 0 1#usize s [] none shape rfl rfl read rfl
+    (fun _ _ => rfl) trivial (fun c _ => ⟨[],[],.none,.nil,rfl⟩) (fun _ => opens)
   refine ⟨r,run,len,fun c again => ?_⟩
   obtain ⟨all,ok,pad⟩ := final c again
   exact ⟨all,ok,pad,pad.scan⟩

@@ -606,6 +606,28 @@ theorem Padded.append (h : Padded rs ss) (k : Padded rs' ss') : Padded (rs ++ rs
   | keep n _ ih => exact .keep n ih
   | extra _ ih => exact .extra ih
 
+theorem nops_append (m n : Nat) : nops m ++ nops n = nops (m+n) := by
+  apply ext_bytes
+  · simp only [ByteArray.size_append,nops_size]
+  · intro i _
+    rw [bytes_append]
+    split <;> simp only [nops_byte]
+
+theorem Padded.trans (h : Padded rs ss) (k : Padded ss ts) : Padded rs ts := by
+  induction k generalizing rs with
+  | nil => exact h
+  | @keep ss ts o f n _ ih =>
+    cases h with
+    | @keep rs _ _ f m h =>
+      have twice : (f.map (Frame.grown m)).map (Frame.grown n) = f.map (Frame.grown (m+n)) := by
+        cases f with
+        | none => rfl
+        | some f => simp only [Option.map_some,Frame.grown,ByteArray.append_assoc,nops_append]
+      rw [twice]
+      exact .keep _ (ih h)
+    | extra h => exact .extra (ih h)
+  | extra _ ih => exact .extra (ih h)
+
 /-- Every address finds its frame as before. -/
 theorem Padded.scan (h : Padded rs ss) (pc : Nat) : ∃ k, scan ss pc = (scan rs pc).map (Frame.grown k) := by
   induction h with
@@ -628,7 +650,8 @@ theorem Run.grow (r : Run b t p C rs q D) (some : rs ≠ []) {k : Nat} (room : q
     (word : ∀ y, y+4+number b y 4 = q → p ≤ y → rs.getLast some = ⟨y-t.offset,(rs.getLast some).frame⟩ →
       number c y 4 = number b y 4+k ∧ number b y 4+k < 0xfffffff0 ∧
         ∀ i, p ≤ i → i < q → ¬ (y ≤ i ∧ i < y+4) → bytes c i = bytes b i)
-    (zero : ∀ i, q ≤ i → i < q+k → bytes c i = 0) : ∃ ss E, Run c t p C ss (q+k) E ∧ Padded rs ss := by
+    (zero : ∀ i, q ≤ i → i < q+k → bytes c i = 0) : ∃ ss E, Run c t p C ss (q+k) E ∧ Padded rs ss ∧
+      ∃ h : ss ≠ [], (ss.getLast h).offset = (rs.getLast some).offset := by
   obtain ⟨y,E,init,f,run,one,is,long,small,inside,rfl⟩ := r.last some
   obtain ⟨n,fits,same⟩ := word y is.symm run.le (by simp)
   obtain ⟨g,E',again,rfl,_⟩ := record_grown (c := c) (last := q+k)
@@ -636,7 +659,7 @@ theorem Run.grow (r : Run b t p C rs q D) (some : rs ≠ []) {k : Nat} (room : q
   have here : y+4+number c y 4 = q+k := by omega
   refine ⟨_,E',(run.same (by omega) fun i l r => same i l (by omega) (by omega)).append
     (.some ⟨by omega,by omega⟩ (by omega) (by rw [here]; exact again) (by rw [here]; exact .none)),?_⟩
-  exact (Padded.refl init).append (.keep _ .nil)
+  exact ⟨(Padded.refl init).append (.keep _ .nil),by simp,by simp⟩
 
 /-- Bald's CIE for a gap: no letters, code alignment 1, data alignment -8
 and return address register 16. -/
