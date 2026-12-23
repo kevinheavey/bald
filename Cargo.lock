@@ -13125,6 +13125,7 @@ dependencies = [
  "bald-macho-finish",
  "bald-macho-finish-emit",
  "bald-macho-ids",
+ "bald-macho-incremental-fits",
  "bald-macho-input",
  "bald-macho-layout",
  "bald-macho-link-image",

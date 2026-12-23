@@ -58,6 +58,13 @@ pub fn incremental_fits(objects: &[bald_macho_input::MachoObject<'_>], arm64: bo
     code + image < IMAGE_BUDGET_MIB << 20 && zeros < reach - MARGIN - (code + image)
 }
 
+/// Whether an image of `sections` sections has room for the empty ones kept
+/// for a patch's first static or constant, and for the stubs, pointers and
+/// unwind sections to come: symbols can number 255.
+pub fn empty_sections_fit(sections: usize) -> bool {
+    sections + 20 <= usize::from(u8::MAX)
+}
+
 /// The largest atom of an object's code section: the whole section unless
 /// symbols split it.
 fn largest_atom(

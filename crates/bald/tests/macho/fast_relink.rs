@@ -435,6 +435,23 @@ fn huge_zero_filled_data_links_without_incremental_room() {
     assert!(stats.contains("too large to keep incremental room"), "{stats}");
 }
 
+/// The empty sections reserved for a patch's first static or constant took
+/// the image past the 255 sections a symbol can number.
+#[test]
+fn incremental_images_of_nearly_255_sections_link() {
+    let Some(p) = Project::new() else { return };
+    // Clang takes no more than 255 sections in one object.
+    let source = |range: std::ops::Range<u32>| {
+        range
+            .map(|i| format!("__attribute__((used, section(\"__DATA,__d{i}\"))) int d{i} = {i};\n"))
+            .collect::<String>()
+    };
+    let first = p.object("first.c", &(source(0..120) + "int main(void) { return d1; }\n"));
+    let second = p.object("second.c", &source(120..250));
+    let (out, _) = link_incremental(&p, &[&first, &second], true);
+    assert!(nm_with(&["-m"], &out).contains("(__DATA,__d249) external _d249"));
+}
+
 #[test]
 fn incremental_links_record_where_every_name_is() {
     let Some(p) = Project::new() else { return };

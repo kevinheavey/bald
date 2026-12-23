@@ -34,6 +34,7 @@ bald-macho-unwind-table.workspace = true
 bald-macho-discover.workspace = true
 bald-macho-exports.workspace = true
 rayon.workspace = true
+bald-macho-incremental-fits.workspace = true
 bald-macho-input.workspace = true
 bald-macho-finish.workspace = true
 bald-macho-finish-emit.workspace = true
