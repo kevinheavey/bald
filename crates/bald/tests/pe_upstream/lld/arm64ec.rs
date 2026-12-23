@@ -770,3 +770,26 @@ fn empty_x64_code_is_inside_the_section_of_a_debug_link() {
     let size = u32::from_str_radix(text.strip_prefix("VirtualSize: 0x").unwrap(), 16).unwrap();
     assert!(size >= 0x1000, "{headers}");
 }
+
+/// An exported inline function a library offers too takes the selection of
+/// members another pass, which must load the import the first pass did.
+#[test]
+fn an_exported_function_a_library_offers_keeps_the_imports() {
+    let Some(mut test) = delay_import_inputs() else { return };
+    let inline = ".section .drectve,\"yni\"\n.ascii \" /EXPORT:#inl,EXPORTAS,inl\"\n\
+                  .section .text,\"xr\",discard,\"#inl\"\n.globl \"#inl\"\n\"#inl\":\n ret\n\
+                  .weak_anti_dep inl\n.set inl, \"#inl\"\n";
+    let user = ".text\n.globl \"#user\"\n\"#user\":\n b \"#func\"\n.weak_anti_dep func\n.set func, \"#func\"\n\
+                .weak_anti_dep \"#func\"\n.set \"#func\", \"#func$exit_thunk\"\n\
+                .section .wowthk$aa,\"xr\",discard,\"#func$exit_thunk\"\n.globl \"#func$exit_thunk\"\n\
+                \"#func$exit_thunk\":\n adrp x10, func\n ret\n\
+                .text\n.globl __icall_helper_arm64ec\n__icall_helper_arm64ec:\n ret\n";
+    std::fs::write(test.path("inline.s"), inline).unwrap();
+    std::fs::write(test.path("user.s"), format!("{inline}{user}")).unwrap();
+    test.assemble("-triple=arm64ec-windows", "inline.s", "inline.obj");
+    test.assemble("-triple=arm64ec-windows", "user.s", "user.obj");
+    test.exec(&["llvm-lib", "-machine:arm64ec", "-out:inline.lib", "inline.obj"]);
+    test.link(&[&EC_DLL[..], &["user.obj", "inline.lib", "test.lib"]].concat());
+    let imports = normalized(&mut test, &["llvm-readobj", "--coff-imports", "out.dll"]);
+    assert!(imports.contains("Symbol: func"), "{imports}");
+}

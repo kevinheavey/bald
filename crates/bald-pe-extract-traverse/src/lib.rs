@@ -427,8 +427,14 @@ pub fn extract<'a>(
                 .flat_map(|i| summaries[i].weak_ids.get().into_iter().flatten().copied())
                 .chain(weak_defined.iter().copied())
                 .collect();
+            // An import an earlier pass loaded is loaded again: were its
+            // names defined ahead, an ARM64EC one's `f` would keep its
+            // library from offering `#f`.
+            let loaded: rustc_hash::FxHashSet<usize> =
+                (import_ids[eager_imports.len()..].iter()).flat_map(|&(public, slot)| [public, slot]).collect();
+            let ahead = |id: &usize| !archive_claims.contains(id) && !weak.contains(id) && !loaded.contains(id);
             let defined: Vec<usize> = (eager.defined.iter().copied())
-                .filter(|id| !archive_claims.contains(id) && !weak.contains(id))
+                .filter(ahead)
                 .chain(retained.iter().flat_map(|(_, parsed)| {
                     let symbols = &parsed.symbols;
                     symbols.defined.iter().chain(symbols.additional_defined()).copied()
