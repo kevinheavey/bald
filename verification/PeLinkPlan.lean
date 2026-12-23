@@ -97,12 +97,12 @@ def endsFrames (d : ByteArray) : Nat → Nat → Bool
 
 /-- The name that decides the order within an output section. MinGW compilers
 name the section of a COMDAT group after its function or variable, which says nothing
-about the order. The end of all call frame information, from `crtend.o`, goes last. -/
+about the order. In `.tls` and `.CRT` it still has to come after the start of the table. The end of all call frame information, from `crtend.o`, goes last. -/
 def orderName (j : Job) (s : Section) : String :=
   if j.style == .microsoft then s.name
   else if s.name == ".eh_frame" && endsFrames s.data s.data.size 0 then ".eh_frame~"
   else match s.name.splitOn "$" with
-    | first::_::_ => if s.flags &&& 0x1000 != 0 && (".eh_frame"::families).contains first then first else s.name
+    | first::_::_ => if s.flags &&& 0x1000 != 0 && (".eh_frame"::families).contains first && ![".tls",".CRT"].contains first then first else s.name
     | _ => s.name
 
 /-- The order within an output section. Import tables work because each DLL's

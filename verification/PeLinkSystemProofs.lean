@@ -16,9 +16,9 @@ private theorem lift_run {x : Result α} {files : Files} {y : α} :
   cases x <;> simp [Disk.lift,Disk.fail,pure]
 
 /-- The definitions come from one run of symbol resolution. -/
-private theorem gather_from {files : Files} {g : Gathered} : ∀ {inputs : List Input} {paths : List String} {j : Job} {fuel : Nat}
+private theorem gather_from {files : Files} {g : Gathered} {rules : Rules Snapshot} : ∀ {inputs : List Input} {paths : List String} {j : Job} {fuel : Nat}
     {libraries : List (String × Input)} {names : List Named},
-    (gatherFrom inputs paths j fuel libraries names : Snapshot Gathered).run files = .ok g →
+    (gatherFrom rules inputs paths j fuel libraries names : Snapshot Gathered).run files = .ok g →
       ∃ q, Resolved.run q = .ok g.resolved
   | _, _, _, 0, _, _, h => by cases h
   | _, _, _, fuel+1, _, _, h => by

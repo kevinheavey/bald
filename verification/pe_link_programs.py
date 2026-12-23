@@ -74,6 +74,10 @@ LATER = {
     39: ("dll-i386",),
 }
 
+# GNU ld gives offsets in thread-local storage base relocations, which break
+# them if the image moves.
+REFUSED = {"threads": ("gnu",), "threads-i386": ("gnu",)}
+
 # Options that must not change what a program does. Each group is used with
 # the given chance, and one of its members is then picked.
 VARIED = {
@@ -212,7 +216,7 @@ def cases():
                                        ("-arm64", ARM, ARM, ARMWINDRES)]:
         yield Case(f"threads{suffix}", [f"{clang} -c S/threads.c -o threads.o", f"{clang} -c S/threads_other.c -o other.o"],
                    [f"{clang} ../threads.o ../other.o -o out.exe"], linkers=supported(clang),
-                   expect=("8142 1", "9142 1", "10142 1", "50 0 21", "1"))
+                   expect=("8142 1", "9142 1", "10142 1", "50 0 21", "shared 33", "1"))
         if cc != GCC32:
             yield Case(f"structured{suffix}", [f"{clang} -fms-extensions -O1 -c S/seh.c -o seh.o"], [f"{clang} ../seh.o -o out.exe"],
                        linkers=supported(clang), expect=("filter c0000005", "unwind 0", "unwind 1", "unwind 2", "caught c0000005",
@@ -401,6 +405,29 @@ def examine(where):
             succeed([Path(os.environ["LEAN_PATH"], "PeLinkRuntimeReplay"), image], where)
 
 
+def output(command):
+    """The file that a link command writes."""
+    for word, following in zip(command, [*command[1:], ""]):
+        if word == "-o":
+            return following
+        if word.lower().startswith(("-out:", "/out:")):
+            return word[5:]
+    raise AssertionError(f"no output in {shlex.join(command)}")
+
+
+def compare(case, linker, command, linked, where, env):
+    """Require PeLinkMeaningReplay to find the inputs' meaning in the output, if it is built."""
+    if "LEAN_PATH" not in os.environ or linker in REFUSED.get(case.name, ()):
+        return
+    # Lean's linker searches libraries as LLD does, whatever its name.
+    name = "ld.lld" if linker == "lean" and Path(linked).name == "ld" else Path(linked).name
+    result = succeed([Path(os.environ["LEAN_PATH"], "PeLinkMeaningReplay"), output(command), name,
+                      *command[1:]], where, env, 300)
+    # Only LLD loses the rows of nameless COMDAT sections.
+    if linker != "lld" and b" 0 lost exception rows" not in result.stdout:
+        raise AssertionError(f"{output(command)}: {result.stdout.decode()}")
+
+
 def check(case, root, linkers, wine, libraries):
     """Build once per linker, require what the case expects, and compare."""
     home = root / case.name
@@ -428,7 +455,9 @@ def check(case, root, linkers, wine, libraries):
                 commands.append(command)
                 (where / "links.json").write_text(json.dumps(commands, indent=1))
                 # The Lean linker needs several seconds, and more if other tests run too.
-                succeed([program(linker, command, linkers), *command[1:]], where, setting, 300)
+                linked = program(linker, command, linkers)
+                succeed([linked, *command[1:]], where, setting, 300)
+                compare(case, linker, command, linked, where, setting)
             if case.seed is not None:
                 examine(where)
             env = {**wine, "WINEPATH": runtime(commands[-1]), "PE_LINK_WORD": "a word"}

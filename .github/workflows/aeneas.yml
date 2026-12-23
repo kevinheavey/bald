@@ -150,9 +150,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {formats: shared, shard: 1/3}
-          - {formats: shared, shard: 2/3}
-          - {formats: shared, shard: 3/3}
+          - {formats: shared, shard: 1/4}
+          - {formats: shared, shard: 2/4}
+          - {formats: shared, shard: 3/4}
+          - {formats: shared, shard: 4/4}
           - {formats: macho, shard: 1/3}
           - {formats: macho, shard: 2/3}
           - {formats: macho, shard: 3/3}

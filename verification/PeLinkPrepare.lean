@@ -45,21 +45,22 @@ def handlerList : String := ".sxdata"
 /-- The file that every link starts with. -/
 def linker (style : Style) (m : Machine) : ObjectFile :=
   let common := [piece headers constant 1 .empty,piece ".idata$3" writable 4 (le 20 0),piece handlerList constant 4 .empty]
+  -- Control flow guard is off. The C runtime asks for its tables anyway.
+  let zeros := ["__guard_fids_count","__guard_fids_table","__guard_flags","__guard_iat_count","__guard_iat_table",
+    "__guard_longjmp_count","__guard_longjmp_table","__guard_eh_cont_count","__guard_eh_cont_table",
+    -- `lowerHandlers` changes these two.
+    "__safe_se_handler_table","__safe_se_handler_count","__enclave_config","__dynamic_value_reloc_table"].map fun name =>
+      -- LLD has IMAGE_GUARD_CF_INSTRUMENTED here even without the tables.
+      { global (m.decorate name) .absolute with value := if name == "__guard_flags" then 0x100 else 0 }
   match style with
-  | .microsoft => object "<linker>" common
-    ([global (m.decorate "__ImageBase") (.inside 0)] ++
-      -- Control flow guard is off. The C runtime asks for its tables anyway.
-      ["__guard_fids_count","__guard_fids_table","__guard_flags","__guard_iat_count","__guard_iat_table",
-       "__guard_longjmp_count","__guard_longjmp_table","__guard_eh_cont_count","__guard_eh_cont_table",
-       -- `lowerHandlers` changes these two.
-       "__safe_se_handler_table","__safe_se_handler_count","__enclave_config","__dynamic_value_reloc_table"].map fun name => global (m.decorate name) .absolute)
+  | .microsoft => object "<linker>" common (global (m.decorate "__ImageBase") (.inside 0) :: zeros)
   | .gnu => object "<linker>" (common ++ constructors m.width)
     -- The lists have both names on every machine.
-    [global (m.decorate "__ImageBase") (.inside 0),global "__image_base__" (.inside 0),
+    ([global (m.decorate "__ImageBase") (.inside 0),global "__image_base__" (.inside 0),
      global "__CTOR_LIST__" (.inside 3),global "___CTOR_LIST__" (.inside 3),
      global "__DTOR_LIST__" (.inside 5),global "___DTOR_LIST__" (.inside 5),
      global (m.decorate "__RUNTIME_PSEUDO_RELOC_LIST__") (.inside 7),
-     global (m.decorate "__RUNTIME_PSEUDO_RELOC_LIST_END__") (.inside 8)]
+     global (m.decorate "__RUNTIME_PSEUDO_RELOC_LIST_END__") (.inside 8)] ++ zeros)
 
 /-! ### Short import records
 

@@ -376,9 +376,12 @@ def Plan.target (p : Plan) : ResultOf Target := do
   | .inl (r,.ordinary) => return .image (.regular r .ordinary)
   | .inr x => return .image (.arch x)
 
-/-- `-r` writes an object. Layout and run-time options do not apply. The
-entry point selects no archive members unless it was named. -/
-private def join [Disk m] (job : Command.Job) : m (Target × Notes) := do
+/-- The objects that `-r` combines, in order, with a name for each. Layout and
+run-time options do not apply. The entry point selects no archive members
+unless it was named. `pick` can choose the members in place of the usual search. -/
+def _root_.LinkReference.Command.Job.members [Disk m] (job : Command.Job)
+    (pick : Option (LinkOptions → List (Sequence.Tree Sequence.Item) → ResultOf (List ByteArray)) := none) :
+    m (List ByteArray × (ByteArray → String) × Notes) := do
   Disk.lift (job.refuse (dynamicOnly ++ Command.loaderSettings))
   let (src,source) ← job.read
   if source.isSome then Disk.fail "linker scripts are unsupported with -r"
@@ -388,11 +391,18 @@ private def join [Disk m] (job : Command.Job) : m (Target × Notes) := do
   if src.files.isEmpty then Disk.fail ("no input files\n" ++ usage)
   let opt := if job.explicitEntry then job.options else
     {job.options with start := ⟨[1],by simp,by simp,by simp⟩}
+  let notes : Notes := {files := src.scripts.toList ++ ScriptSource.pathsOf src.files}
+  if let some pick := pick then
+    let (items,known) ← (readTrees (some job.finish) src.files).run {}
+    return (← Disk.lift (pick opt items),fun b => known.names.getD b "input",notes)
   let (inputs,known) ← (src.files.mapM (readBundle (some job.finish) (opt.archiveMode == .gnu))).run {}
-  let b ← Disk.lift do
-    let (files,name) ← selected opt known inputs
-    LinkRelocatable.run job.finish name files
-  return (.object b,{files := src.scripts.toList ++ ScriptSource.pathsOf src.files})
+  let (files,name) ← Disk.lift (selected opt known inputs)
+  return (files,name,notes)
+
+/-- `-r` writes an object. -/
+private def join [Disk m] (job : Command.Job) : m (Target × Notes) := do
+  let (files,name,notes) ← job.members
+  return (.object (← Disk.lift (LinkRelocatable.run job.finish name files)),notes)
 
 /-- Stages 1 to 4 and the plan of the last one. -/
 def prepare [Disk m] (job : Command.Job) : m (Target × LinkFinish.Stage × Notes) := do

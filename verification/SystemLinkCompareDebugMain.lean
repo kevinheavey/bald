@@ -65,6 +65,19 @@ def run (args : List String) : Go Unit := do
     if CoreLink.hex (CoreLink.Sha.sha256 (← IO.FS.readBinFile file)) != digest then throw (.unsupported s!"changed input {file}")
   let args ← (CoreLink.Command.expand .gnu 16 args : IO _)
   let r ← pull (Request.read o.linker args)
+  if let some (state,names,inputs) ← ExceptT.mk (partialInputs r.linker r.rest) then
+    if r.style.isSome || r.map.isSome || r.debug.isSome then throw (.unsupported "a build ID, map or separate debug file with -r")
+    let f ← pull (File.read (← IO.FS.readBinFile path))
+    let test := fun free => Partial.check f r.linker state.job.options.flavor state.job.finish names inputs free
+    let x : Partial.Report ← match test false with
+      | .ok x => pure x
+      | .error e =>
+        -- Bald can arrange a section in another order. The first message is the clearer one.
+        let some x := if r.linker == .bald then (test true).toOption else none | throw e
+        pure x
+    IO.println s!"Placed {x.pair.spots.size} sections of {x.pair.inputs.size} objects, with {x.symbols} symbols and {x.groups} groups."
+    IO.println s!"Compared {x.records} relocations, and the unwind records of {x.unwind} functions."
+    return
   let program ← pull (File.read (← IO.FS.readBinFile path))
   -- Undo the split first: the linker made its file and named it before.
   let f ← match r.debug with

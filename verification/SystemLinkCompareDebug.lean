@@ -4,6 +4,8 @@ import SystemLinkCompareDebugHeaders
 import SystemLinkCompareDebugId
 import SystemLinkCompareDebugMap
 import SystemLinkCompareDebugOrder
+import SystemLinkCompareDebugPartial
+import SystemLinkCompareDebugPick
 import SystemLinkCompareDebugSplit
 import SystemLinkCompareDebugSymbols
 import SystemLinkCompareDebugUnits
@@ -74,6 +76,23 @@ def plan (linker : Linker) (args : List String) : IO (Check Plan) := do
       -- An entry in an archive is the only name that no input needs.
       | .ok units => return .ok ⟨state,← linker.order units [ascii "_start"],symbols,kind,
         (symbols.toList.filter fun s => s.sect != 0 && !s.isLocal && s.value == entry && entry != 0).map (·.name)⟩
+  catch e => return .error (.unsupported (toString e))
+
+/-- The objects that `-r` combines, or none if the command writes a program. -/
+def partialInputs (linker : Linker) (args : List String) : IO (Check (Option (State × Array String × Array Object))) := do
+  try
+    -- GNU ld and LLD choose other archive members.
+    let state ← LinkReference.Command.interpret (match linker with
+      | .gnu => "--flavor=ld.bfd"::args
+      | .lld => "--flavor=ld.lld"::args
+      | .bald => args)
+    let job := state.job
+    if !job.finish.relocatable then return .ok none
+    let start := if job.explicitEntry then some job.options.start else none
+    let (files,name,_) ← job.members (some (Pick.pick (job.options.flavor == some .lld) start))
+    match files.mapM fun b => (LinkEdit.decode b).mapError fun e => s!"{name b}: {e}" with
+    | .error e => return .error (.unsupported e)
+    | .ok os => return .ok (some (state,(files.map name).toArray,os.toArray))
   catch e => return .error (.unsupported (toString e))
 
 /-- What was checked. -/
