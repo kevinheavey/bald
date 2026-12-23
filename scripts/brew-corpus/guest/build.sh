@@ -6,7 +6,16 @@ formula=$1 mode=$2 xcode=${3:-}
 work=/private/tmp/corpus
 rm -rf $work; mkdir -p $work/logs; rm -f /opt/corpus/mode
 cp "/Volumes/My Shared Files/input/bald" /opt/corpus/ld64.lld; chmod 755 /opt/corpus/ld64.lld
-[ "$xcode" = xcode ] && sudo xcode-select -s /Applications/Xcode.app
+if [ "$xcode" = xcode ]; then
+    sudo xcode-select -s /Applications/Xcode.app
+    # Swift's package manager reads the system's proxy, and needs an address to
+    # believe that it is online. The card still leads nowhere (vm.py).
+    networksetup -listallnetworkservices | sed 1d | while read -r service; do
+        sudo networksetup -setmanual "$service" 192.168.64.2 255.255.255.0 192.168.64.1
+        sudo networksetup -setwebproxy "$service" 127.0.0.1 3128
+        sudo networksetup -setsecurewebproxy "$service" 127.0.0.1 3128
+    done >/dev/null 2>&1
+fi
 step() {
     local name=$1 start=$SECONDS; shift
     "$@" >"$work/logs/$name.log" 2>&1 </dev/null
