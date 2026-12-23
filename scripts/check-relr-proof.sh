@@ -140,6 +140,16 @@ prepare_mir() {
         cargo build --locked -p bald-elf --no-default-features
 }
 
+# Lean still compiles when the linker for the MIR is ready. Build meanwhile what
+# check_dynamic_mir and prepare_images ask Cargo for later.
+build_ahead() {
+    cargo test --locked --no-run -p bald-output-dyn-meta --test version_writer
+    cargo test --locked --no-run -p bald-layout-dyn-strings --lib
+    cargo test --locked --no-run -p bald-resolve-extract-drain --test equivalence
+    cargo build --locked -p bald-validate-capture --example link_snapshot
+    cargo build --locked -p bald-elf --features lto
+}
+
 check_dynamic_mir() {
     python3 verification/dyn_writer_native.py
     cargo test --locked -p bald-layout-dyn-strings --lib version_probe
@@ -229,6 +239,7 @@ check_dynamic_programs() {
     python3 verification/link_libc_repeated.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/link_dynamic_ifunc.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/dyn_namespace_lookup.py "$out/LinkReferenceLinker" --bald "$linker"
+    python3 verification/link_dynamic_behind.py "$out/LinkReferenceLinker"
     python3 verification/link_libc_tls_relax.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/link_libc_catch.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/link_dynamic_host.py "$out/LinkReferenceLinker" --bald "$linker"
@@ -335,7 +346,6 @@ check_dynamic_programs() {
     python3 verification/dyn_hash_native.py --linker "$linker"
     python3 verification/dyn_search.py --linker "$linker"
     python3 verification/link_dynamic_admission.py "$out/LinkReferenceLinker" --bald "$linker"
-    python3 verification/link_dynamic_behind.py "$out/LinkReferenceLinker"
     python3 verification/link_dynamic_soname.py "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/dyn_lifecycle.py --linker "$linker"
     python3 verification/dyn_ifunc.py --linker "$linker"
@@ -439,6 +449,7 @@ if [[ "$mode" == --dynamic ]]; then
     ) &
     modules=$!
     prepare_mir
+    build_ahead
     wait "$modules"
     check_dynamic_mir
     prepare_images
@@ -607,6 +618,13 @@ check_static_images() (
     python3 verification/link_static_libc.py "$out/LinkReferenceMain" --bald "$linker" --clang "$clang"
     python3 verification/link_reference_layout.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_arch.py "$out/LinkReferenceMain" --bald "$linker" --lld "$reference_lld"
+    python3 verification/link_partial.py --linker "$linker"
+    python3 verification/link_retained_history.py --linker "$linker"
+    python3 verification/link_transaction.py --linker "$linker"
+    python3 verification/link_thin_history.py "$out/LinkReferenceMain" --linker "$linker"
+    python3 verification/link_demand.py --linker "$linker"
+    python3 verification/link_rollback.py
+    python3 verification/link_prefilter.py
     lean -DwarningAsError=true --run verification/LinkResolveNative.lean | python3 verification/link_resolve_cases.py --linker "$linker"
     "$out/LinkReferenceExtendedOutput"
     python3 verification/link_static_repair.py "$out/LinkReferenceMain"
@@ -640,8 +658,6 @@ check_static_histories() (
     trap wait EXIT
     local linker=$1
     python3 verification/link_history.py --linker "$linker" --lean --manifest "$out/links"
-    python3 verification/link_retained_history.py --linker "$linker"
-    python3 verification/link_thin_history.py "$out/LinkReferenceMain" --linker "$linker"
     # Both consumers read the completed history and work in private directories.
     python3 verification/link_driver.py --linker "$linker" "$out/links" &
     driver=$!
@@ -650,11 +666,6 @@ check_static_histories() (
     python3 verification/link_inputs.py "$out/links"
     python3 verification/link_discovery.py --linker "$linker" "$out/links"
     python3 verification/link_closure.py --manifest "$out/links"
-    python3 verification/link_demand.py --linker "$linker"
-    python3 verification/link_transaction.py --linker "$linker"
-    python3 verification/link_rollback.py
-    python3 verification/link_partial.py --linker "$linker"
-    python3 verification/link_prefilter.py
     wait "$driver"
     wait "$observed"
 )
