@@ -1105,6 +1105,11 @@ A symbolic `.quad` with a nonzero addend keeps `R_X86_64_64` because
 addition can affect the upper word. GNU ld uses `R_X86_64_32` when the
 addend is zero.
 
+A library's function or variable that code or read-only data names gets a PLT entry or a
+copy, as on x86-64, and a PIE's pointer to its own IFUNC gets `R_X86_64_IRELATIVE`. A
+PIE's code that takes such a function's address gets the PLT entry too, so that all its
+pointers are equal. GNU ld 2.42 gives them different addresses.
+
 The Linux x32 vDSO places its data pages below the image. A script symbol
 set to `. - 4096` at address zero stays negative for RIP-relative arithmetic
 and appears as `0xfffff000` in the ELF32 symbol table. An explicit positive
@@ -1149,9 +1154,11 @@ prefix and takes three bytes when replaced by a NOP.
   %ebx, so its address is useless elsewhere); only an executable's read-only
   reference gets a canonical PLT entry or copy. GNU mode's `-z nocopyreloc`
   uses symbolic records instead.
-- A PIC image's pointer to its own IFUNC is `R_386_IRELATIVE` (with an addend,
-  the stub's address, as lld); `R_386_GOTOFF` or PC-relative references to it
-  are refused in both modes (lld uses the `.iplt` stub).
+- A PIC image's pointer to its own IFUNC is `R_386_IRELATIVE` in GNU mode (with an
+  addend, the stub's address), and `R_386_GOTOFF` or PC-relative references to it are
+  refused. As ld.lld, Bald makes the `.iplt` stub the address, which `@GOTOFF` code from
+  Clang needs. lld's stub finds its slot through %ebx, so calls from another module
+  crash (LLD 23). Bald's finds it by its own address, and keeps all registers.
 - Non-PIC code's `R_386_PC32` to a shared library's function in a PIE is a
   dynamic `R_386_PC32` text relocation (needs `-z notext`); `PC16`/`PC8`/
   `GOTOFF` there are refused ("recompile with -fPIE").
