@@ -2229,7 +2229,7 @@ both overflow modes.
 
 ### Merged strings and constants
 
-These are in the `elf` catalog, as `merge-eligibility`, `layout-bin-merge-dedup`, `layout-bin-merge-parts` and `layout-bin-merge-finish`. The second translates
+These are in the `elf` catalog, as `merge-eligibility`, `layout-bin-merge-equal`, `layout-bin-merge-dedup`, `layout-bin-merge-parts` and `layout-bin-merge-finish`. The second translates
 functions of six crates together, since one table passes through all of them.
 
 - [MergeEligible](../verification/aeneas/MergeEligible.lean): exactly which sections Bald merges.
@@ -2251,7 +2251,8 @@ functions of six crates together, since one table passes through all of them.
   lookup answers, the answer is right, whatever the radix index says. That it answers for each offset is not proved.
 - [MergeClasses](../verification/aeneas/MergeClasses.lean): sections share a table exactly if they have one representative.
   After the garbage collector has dropped some of them, that is the first one left of the same class. That the
-  sections of a class have equal bytes is not covered.
+  sections of a class have equal bytes is in [MergeEqual](../verification/aeneas/MergeEqual.lean), for a hash table
+  that calls `WholeKey::same` before it reports an earlier section.
 - [MergeRows](../verification/aeneas/MergeRows.lean) puts these together: two rows either do not overlap or
   share a place and have equal bytes.
 - [ShardRegions](../verification/aeneas/ShardRegions.lean): `lay_shards` puts the shards of a name one after another, each

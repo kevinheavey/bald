@@ -970,6 +970,18 @@ parallel = true
 cases = "ContentRangesCases"
 modules = { Straight = [], LoopRounds = [], ContentRanges = ["misplaced", "outside", "jobs_apart", "jobs_placed", "one_job"], ContentPlaced = ["placed", "placed_apart"] }
 
+# Two names are equal if their bytes are. Bald compares the pointers first.
+[layout-bin-merge-equal]
+uses = ["layout-bin-merge-dedup"]
+roots = ["crate::group_equal", "crate::_::same"]
+include = ["bald_layout_bin_merge_core::MergeInputId", "bald_layout_bin_merge_core::_::index", "bald_layout_bin_merge_core::_::from_usize_unchecked"]
+opaque = ["crate::same_bytes"]
+cases = "MergeEqualCases"
+modules = { MergeEqual = ["same_sound", "group_equal_sound"] }
+
+[layout-bin-merge-equal.models]
+"same_bytes" = "fun a b => ok (a.val = b.val)"
+
 [layout-bin-merge-parts]
 uses = ["layout-bin-merge-dedup"]
 roots = ["crate::cut"]

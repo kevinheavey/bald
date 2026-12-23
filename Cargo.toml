@@ -572,6 +572,7 @@ bald-layout-bin-hinted = { path = "crates/bald-layout-bin-hinted", version = "8.
 bald-layout-bin-hosted = { path = "crates/bald-layout-bin-hosted", version = "2.0.0" }
 bald-layout-bin-merge-core = { path = "crates/bald-layout-bin-merge-core", version = "18.0.0" }
 bald-layout-bin-merge-dedup = { path = "crates/bald-layout-bin-merge-dedup", version = "2.0.0" }
+bald-layout-bin-merge-equal = { path = "crates/bald-layout-bin-merge-equal", version = "1.0.0" }
 bald-layout-bin-merge-finish = { path = "crates/bald-layout-bin-merge-finish", version = "2.0.0" }
 bald-layout-bin-merge-grouped = { path = "crates/bald-layout-bin-merge-grouped", version = "5.0.0" }
 bald-layout-bin-merge-names = { path = "crates/bald-layout-bin-merge-names", version = "12.0.0" }

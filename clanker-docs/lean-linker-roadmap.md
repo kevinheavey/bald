@@ -950,7 +950,7 @@ Two sessions share what is left. **84a** has `rests`, `cut`, how equal sections 
   give `merge_shard` empty tables and separate results, and expand these. `merge_shard_sound` and `lay_shards_sound`
   cover the loops. `dedup_frags` needs the closures of stream 75, and `FragScan` in the `include` of its entry.
 - `cut` needs that the bytes, flags and entry size of a part are those of the section that Bald reads. That is stream 79's claim.
-- Cover the removal of dead fragments, how `scan_merge_sections` finds whole sections that are equal, the grouped route, and `bucket` in
+- Cover the removal of dead fragments, the grouped route, and `bucket` in
   `bald-layout-bin-merge-parts`, which sorts the fragments of a parallel scan.
 - The theorems say what a function returns, if it returns. Prove that it does (`complete`).
 

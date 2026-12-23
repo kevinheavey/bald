@@ -8211,6 +8211,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-layout-bin-merge-equal"
+version = "1.0.0"
+dependencies = [
+ "bald-layout-bin-merge-core",
+ "bald-parallel-write",
+ "hashbrown 0.15.5",
+]
+
+[[package]]
 name = "bald-layout-bin-merge-finish"
 version = "2.0.0"
 dependencies = [
@@ -8295,6 +8304,7 @@ dependencies = [
  "bald-input-storage",
  "bald-input-types",
  "bald-layout-bin-merge-core",
+ "bald-layout-bin-merge-equal",
  "bald-layout-bin-merge-parts",
  "bald-layout-bin-names",
  "bald-memory-advice",
@@ -8306,7 +8316,6 @@ dependencies = [
  "bald-test-support-par",
  "bytemuck",
  "fearless_simd",
- "hashbrown 0.15.5",
  "rustc-hash",
  "tempfile",
 ]
