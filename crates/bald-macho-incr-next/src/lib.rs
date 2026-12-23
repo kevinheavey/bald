@@ -158,7 +158,9 @@ pub fn next_state(
             continue;
         };
         let spelled = String::from_utf8_lossy(mini.names.get(name)).into_owned();
-        let mut flags = state.global(&spelled).map_or(GlobalState::SEEN_OUTSIDE, |global| global.flags);
+        // What else supplies a name the state does not hold is not known.
+        let mut flags =
+            state.global(&spelled).map_or(GlobalState::SEEN_OUTSIDE | GlobalState::SUPPLIED, |global| global.flags);
         // Definition kinds are current facts, not persistent address proofs.
         flags &= !(GlobalState::WEAK | GlobalState::ABSOLUTE | GlobalState::COMMON | GlobalState::PRIVATE);
         if private.contains(&(obj.index(), name)) {

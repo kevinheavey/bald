@@ -701,3 +701,70 @@ fn unused_members_can_start_overriding_a_common() {
         }
     }
 }
+
+/// A member loaded for one name defines a second that a library, or a loose
+/// object's common, supplied first. When the first is no longer used the
+/// second alone does not load the member: a patch took it for a demand.
+#[test]
+fn a_name_something_earlier_supplies_does_not_keep_a_member() {
+    let Some(t) = have_arm64_clang().then(Project::new) else { return };
+    t.compile("library", "arm64", ".text\n.globl _shared\n_shared: ret\n");
+    t.dylib("library.o", "liblibrary.dylib", "/test/library.dylib");
+    t.compile("common", "arm64", ".comm _shared,8,3\n");
+    t.compile("unused", "arm64", ".text\n.globl _only\n_only: ret\n.globl _shared\n_shared: ret\n");
+    t.archive();
+    for earlier in [&["liblibrary.dylib"][..], &["liblibrary.dylib", "-dead_strip_dylibs"], &["common.o"]] {
+        for word in ["_only", "0"] {
+            let data = format!(".data\n.p2align 3\n.globl _anchor\n_anchor: .quad _shared\n.quad {word}\n");
+            t.compile("anchor", "arm64", &data);
+            t.agrees(&[&["anchor.o"][..], earlier, &["libunused.a"]].concat(), true);
+        }
+    }
+}
+
+/// `-dead_strip` leaves out an absolute symbol nothing uses. An edit that
+/// uses it was patched to import the name from a library instead, and one
+/// that defines the name again linked where a full link reports a duplicate.
+#[test]
+fn edits_see_the_absolute_symbols_and_commons_the_link_left_out() {
+    let Some(t) = have_arm64_clang().then(Project::new) else { return };
+    t.compile("library", "arm64", ".text\n.globl _value\n_value: ret\n");
+    t.dylib("library.o", "liblibrary.dylib", "/test/library.dylib");
+    let args = ["anchor.o", "holder.o", "liblibrary.dylib", "-dead_strip", "-exported_symbol", "_anchor"];
+    for (definition, address) in [(".globl _value\n_value = 42\n", Some(42)), (".comm _value,8,3\n", None)] {
+        t.compile("holder", "arm64", &format!("{definition}.subsections_via_symbols\n"));
+        for word in ["0", "_value"] {
+            let data = format!(".data\n.p2align 3\n.globl _anchor\n_anchor: .quad {word}\n.quad 1\n");
+            t.compile("anchor", "arm64", &format!("{data}.subsections_via_symbols\n"));
+            let log = success(t.link(&args, true, false)).stderr;
+            let image = std::fs::read(t.path().join("out")).unwrap();
+            let symbols = bald_test_support_macho::image::symbol_table(&image);
+            let value = symbols.iter().find(|symbol| symbol.name == "_value");
+            let log = String::from_utf8_lossy(&log);
+            assert_eq!(value.is_some_and(|value| value.n_type & 0xe != 0), word == "_value", "{definition}: {log}");
+            assert!(value.is_none() || address.is_none_or(|address| value.unwrap().n_value == address), "{log}");
+        }
+    }
+    t.compile("holder", "arm64", ".globl _value\n_value = 42\n.subsections_via_symbols\n");
+    for (extra, links) in [("", true), (".globl _value\n_value: .quad 2\n", false)] {
+        let data = format!(".data\n.p2align 3\n.globl _anchor\n_anchor: .quad 1\n{extra}");
+        t.compile("anchor", "arm64", &format!("{data}.subsections_via_symbols\n"));
+        assert_eq!(t.link(&args, true, false).status.success(), links, "{extra}");
+    }
+}
+
+/// A new reference to a member the image already links can load it before
+/// the one whose weak copy won, and its own then wins.
+#[test]
+fn a_new_reference_can_change_which_weak_copy_is_read_first() {
+    let Some(t) = have_arm64_clang().then(Project::new) else { return };
+    let weak = |value: u32| format!(".globl _w\n.private_extern _w\n.weak_definition _w\n_w: .quad {value}\n");
+    t.compile("unused", "arm64", &format!(".data\n.p2align 3\n.globl _member\n_member: .quad 1\n{}", weak(1)));
+    t.archive();
+    let user = |data: &str| format!(".data\n.p2align 3\n.globl _user\n_user: .quad _member\n{data}");
+    t.compile("user", "arm64", &user(&weak(2)));
+    for word in ["0", "_member"] {
+        t.compile("anchor", "arm64", &format!(".data\n.p2align 3\n.globl _anchor\n_anchor: .quad {word}\n"));
+        t.agrees(&["anchor.o", "libunused.a", "user.o"], true);
+    }
+}

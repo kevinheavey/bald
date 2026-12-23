@@ -56,27 +56,31 @@ pub struct GlobalState {
     pub addr: u64,
     /// None (stored as `u32::MAX`) for a linker-made definition.
     pub definer: Option<NonMaxU32>,
-    pub flags: u8,
+    pub flags: u16,
 }
 
 impl GlobalState {
     /// Some object other than the definer refers to it.
-    pub const SEEN_OUTSIDE: u8 = 1;
-    pub const WEAK: u8 = 2;
+    pub const SEEN_OUTSIDE: u16 = 1;
+    pub const WEAK: u16 = 2;
     /// Its address holds a thunk to its code, which a patch moved: a
     /// 12-byte branch a later patch may point elsewhere.
-    pub const THUNK: u8 = 4;
+    pub const THUNK: u16 = 4;
     /// An `N_ABS` symbol: `addr` is its value, which no slide moves.
-    pub const ABSOLUTE: u8 = 8;
+    pub const ABSOLUTE: u16 = 8;
     /// A retained relocation uses a nonzero displacement from this address.
     /// Its code must remain here: an entry thunk cannot preserve that offset.
-    pub const INTERIOR: u8 = 16;
+    pub const INTERIOR: u16 = 16;
     /// Storage allocated for tentative input definitions.
-    pub const COMMON: u8 = 32;
+    pub const COMMON: u16 = 32;
     /// An original IR definition, including names optimized out of codegen.
-    pub const LTO: u8 = 64;
+    pub const LTO: u16 = 64;
     /// Its definition is private extern, which no export keeps alive.
-    pub const PRIVATE: u8 = 128;
+    pub const PRIVATE: u16 = 128;
+    /// An archive member defines it, and so does a library the link read, or
+    /// an object declares it tentatively. A reference to it may have needed
+    /// no member, whatever the order they were read in.
+    pub const SUPPLIED: u16 = 256;
 }
 
 /// A name bound to a dylib, with the image's slots for it. The state
@@ -535,7 +539,7 @@ pub struct Global<'a> {
     pub name: &'a str,
     pub addr: u64,
     pub definer: Option<NonMaxU32>,
-    pub flags: u8,
+    pub flags: u16,
 }
 
 /// An unchanged common has image storage but no defining object.
@@ -700,7 +704,7 @@ impl<'a> StateView<'a> {
             name: self.name(record),
             addr: u64_at(record, 8),
             definer: NonMaxU32::new(u32_at(record, 16)),
-            flags: u32_at(record, 20) as u8,
+            flags: u32_at(record, 20) as u16,
         }
     }
 
