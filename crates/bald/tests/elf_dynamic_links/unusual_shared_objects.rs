@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 
-use crate::support::{link, linked, x86_64_assemble};
+use crate::support::{link, linked, llvm_mc, x86_64_assemble};
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::CheckedCommand;
 use std::path::{Path, PathBuf};
@@ -80,6 +80,31 @@ fn gnu_refuses_a_shared_library_without_section_headers() {
         "GNU ld refuses a shared library without section headers (file in wrong format); bald linked, DT_NEEDED {:?}",
         needed(&dir.join("e.out"))
     );
+}
+
+/// LLD 23 links against such a library whatever its class and byte order:
+/// it defines nothing and, without a DT_SONAME to read, goes by its name.
+#[test]
+fn lld_reads_no_symbols_without_section_headers_in_any_elf_format() {
+    let Some(dir) = scratch("noshdr-formats") else { return };
+    bald_test_support_host_tools::skip_unless!(available("llvm-objcopy"), "skipping: llvm-objcopy missing");
+    for (triple, instruction) in [
+        ("x86_64-linux-gnu", "ret"),
+        ("i386-linux-gnu", "ret"),
+        ("armv7-linux-gnueabihf", "bx lr"),
+        ("s390x-linux-gnu", "br %r14"),
+        ("powerpc-linux-gnu", "blr"),
+    ] {
+        llvm_mc(&dir, triple, "l", &format!(".globl fa\n.type fa,%function\nfa: {instruction}\n"));
+        llvm_mc(&dir, triple, "e", &format!(".globl _start\n_start: {instruction}\n"));
+        linked(&dir, "ld.lld", &["-shared", "-soname", "libl.so", "l.o", "-o", "libl.so"]);
+        Command::new("llvm-objcopy").current_dir(&dir).args(["--strip-sections", "libl.so", "ns.so"]).checked_output();
+        linked(&dir, "ld.lld", &["e.o", "ns.so", "-o", "e.out"]);
+        assert_eq!(needed(&dir.join("e.out")), ["ns.so"], "{triple}");
+        let out = link(&dir, "ld", &["e.o", "ns.so", "-o", "e.out"]);
+        let message = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && message.contains("file in wrong format"), "{triple}: {message}");
+    }
 }
 
 /// An absolute DSO export has no relocatable storage for a COPY. GNU's

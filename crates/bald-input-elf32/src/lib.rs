@@ -233,10 +233,13 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
     let e_shentsize = u16_at::<BE, 46>(data)? as usize;
     let mut shnum = u16_at::<BE, 48>(data)? as usize;
     let mut shstrndx = u16_at::<BE, 50>(data)? as usize;
-    if e_shoff < EHDR32 {
+    // LLD reads no symbols from a shared library whose section headers were
+    // stripped; the caller refuses it for GNU ld.
+    let sectionless = e_type == ET_DYN && e_shoff == 0 && shnum == 0;
+    if e_shoff < EHDR32 && !sectionless {
         bail!("{name}: section header table is missing or overlaps the ELF header");
     }
-    if e_shentsize != SHDR32 {
+    if e_shentsize != SHDR32 && !sectionless {
         bail!("{name}: unexpected 32-bit section header size {e_shentsize}");
     }
     let shdr = |i: usize| -> Result<[u32; 10]> {
@@ -253,7 +256,7 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
         Ok(out)
     };
     // The escape hatches for more than 65,279 sections, same as at 64 bits.
-    let first = shdr(0)?;
+    let first = if sectionless { [0; 10] } else { shdr(0)? };
     if shnum == 0 {
         shnum = first[5] as usize;
     }
@@ -583,7 +586,7 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
         e_version: 1,
         e_entry: 0,
         e_phoff: if relro.is_empty() { 0 } else { size_of::<Ehdr>() as u64 },
-        e_shoff: shoff,
+        e_shoff: if sectionless { 0 } else { shoff },
         e_flags,
         e_ehsize: size_of::<Ehdr>() as u16,
         e_phentsize: size_of::<Phdr>() as u16,
