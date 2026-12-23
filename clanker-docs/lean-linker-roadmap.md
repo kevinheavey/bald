@@ -809,8 +809,8 @@ the same library for a name.
   start by moving its choice of files and groups into pure functions.
 - Prove that `parse_options` gives each covered word to `step` or `push_file`. The function is too
   large to translate, so split off the choice of a handler.
-- Cover the other options of `LinkReferenceOptions`, 107 of its 148 long names: first other values of
-  `-m`, `-z` and `--build-id=`, then `--defsym`, `--dynamic-linker` and GCC's `-plugin`. For more keywords of `-z`,
+- Cover the other options of `LinkReferenceOptions`, 106 of its 148 long names: first other values of
+  `-m`, `-z` and `--build-id=`, then `--defsym`, `--no-dynamic-linker` and GCC's `-plugin`. For more keywords of `-z`,
   extend `keywords` and `Switches` in `CommandOptions`. Then state `ArgumentsClaim` for all.
 
 ### Parts of an incremental link
