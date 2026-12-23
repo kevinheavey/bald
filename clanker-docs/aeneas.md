@@ -552,6 +552,10 @@ The suite replaced 377 Kani harnesses:
   offsets that binning would give them in the new order. If its padding no longer fits in 64 bits,
   the link fails. LLD 18 wraps the size and writes overlapping symbols.
   [CommonPack](../verification/aeneas/CommonPack.lean): the same for COMMON symbols in one block.
+  [OutputNames](../verification/aeneas/OutputNames.lean): `output_name` gives an input section the
+  output section of the reference linker, for every name but the ones in `Odd`. Among those, Bald
+  joins `.srodata.*` on every target, and in GNU mode `.gnu.linkonce.s.*` and `.sb.*` go to `.data` and
+  `.bss`. GNU ld for x86-64 keeps each of these apart. This changes no address that a program can rely on.
 - [InitPriorities](../verification/aeneas/InitPriorities.lean) and
   [ConstructorSort](../verification/aeneas/ConstructorSort.lean): in GNU mode Bald reads the priority of a
   constructor section as the reference does, and sorts by priority, then name, then input order. A

@@ -709,6 +709,11 @@ functions = ["bald_section_hints.HintedName.bytes"]
 cases = "HintedNamesCases"
 modules = { Straight = [], HintedNames = ["lookup_exact", "new_exact", "section_exact", "requests_exact", "same_as_ordinary"] }
 
+[layout-default-names]
+roots = ["crate::output_name"]
+cases = "OutputNamesCases"
+modules = { Straight = [], OutputNames = ["collector_exact", "output_name_exact", "canonical_exact"] }
+
 [layout-common-storage]
 roots = ["crate::pack_checked"]
 include = ["bald_arithmetic::_", "bald_input_types::GlobalId"]
