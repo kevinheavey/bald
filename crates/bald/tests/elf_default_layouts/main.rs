@@ -8,6 +8,7 @@ mod default_statement_bounds;
 mod early_header_provide_readiness;
 mod empty_insert_markers;
 mod empty_label_sections;
+mod empty_load_alignment;
 mod empty_output_logical_bounds;
 mod empty_text_start_bounds;
 mod glibc_script_verbose_sweep;

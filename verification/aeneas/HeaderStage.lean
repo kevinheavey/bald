@@ -40,14 +40,14 @@ theorem same_step (h : Described l a) (s : Segment) : a.step (segment s) = step 
   simp only [Addresses.step,step,h.page,segment]
 
 theorem same_start (h : Described l a) (s : Segment) :
-    a.start (segment s) = if s.filesz.val ≠ 0 then s.offset.val else hollow l.segments.val s (step l s) := by
+    a.start (segment s) = if s.filesz.val ≠ 0 then s.offset.val else hollow l.segments.val s l.load_align.val (step l s) := by
   unfold Addresses.start hollow
-  rw [same_step h,h.segments,List.filter_map,List.getLast?_map]
+  rw [same_step h,h.segments,h.page,List.filter_map,List.getLast?_map]
   have e : ((fun t : bald_output_apply_types.bald_layout_placement.Segment => decide (t.filesz.val ≠ 0 ∧ t.vaddr.val < (segment s).vaddr.val ∧
-      (segment s).vaddr.val / step l s * step l s < t.vaddr.val + t.filesz.val)) ∘ segment) = fun t => decide (Shares s (step l s) t) := by
+      (segment s).vaddr.val / l.load_align.val * l.load_align.val < t.vaddr.val + t.filesz.val)) ∘ segment) = fun t => decide (Shares s l.load_align.val t) := by
     funext t; exact decide_eq_decide.mpr Iff.rfl
   rw [e]
-  cases (l.segments.val.filter fun t => decide (Shares s (step l s) t)).getLast? <;> rfl
+  cases (l.segments.val.filter fun t => decide (Shares s l.load_align.val t)).getLast? <;> rfl
 
 theorem load_row (h : Described l a) {s : Segment} {r : HeaderRows.Phdr} (row : LoadRow l s r) : program r = a.program (segment s) := by
   unfold program Addresses.program

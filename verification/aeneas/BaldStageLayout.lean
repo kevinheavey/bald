@@ -176,12 +176,12 @@ def Addresses.step (a : Addresses) (s : bald_layout_placement.Segment) : Nat :=
 
 /-- The file offset that the program header of a segment states. A segment
 without bytes in the file can share a page with the bytes of an earlier one. The loader
-maps the same page of the file for both. Otherwise it has the lowest offset
+maps the same page of the file for both, whatever alignment a section asks for. Otherwise it has the lowest offset
 that fits its address. -/
 def Addresses.start (a : Addresses) (s : bald_layout_placement.Segment) : Nat :=
   if s.filesz.val ≠ 0 then s.offset.val else
     match (a.segments.filter fun t => decide (t.filesz.val ≠ 0 ∧ t.vaddr.val < s.vaddr.val ∧
-        s.vaddr.val / a.step s * a.step s < t.vaddr.val + t.filesz.val)).getLast? with
+        s.vaddr.val / a.page * a.page < t.vaddr.val + t.filesz.val)).getLast? with
     | some t => t.offset.val + (s.vaddr.val - t.vaddr.val)
     | none => s.vaddr.val % a.step s
 
