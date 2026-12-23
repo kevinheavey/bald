@@ -242,9 +242,28 @@ the traversal, some input decoding and the glue between crates.
   assumption as its stream lands.
 - Prove that Bald's driver runs those stages in that order on each route,
   including the two-stage and pipelined ones.
-- List each remaining assumption in one place, with the reason for it.
+- Add each remaining assumption to the list below, with the reason for it.
 - Extend the theorem to static PIE, then dynamic output, and add the streams
   that this needs.
+
+**Assumptions about parallel code.** The [model of `bald-par`](aeneas.md#parallel-code)
+cannot prove these about Rust:
+
+- Rayon runs a parallel iterator, reduction, sort or join in one of the ways that a `Par`
+  describes: it cuts the items into neighbouring runs, calls the closure for each item, puts the
+  results in order, and returns when every call has. Rayon has no proof of this.
+- Rayon's sorts meet their documentation: a sorted permutation, which keeps equal items in order
+  if the sort is stable. Nothing is assumed for an order that is not a strict weak one.
+- `scope` runs each spawned job exactly once and returns after the last one. Aeneas rejects the
+  signatures of `scope` and `Scope::spawn`, so this is about the scope itself and not a model of it.
+- Atomic operations on one word happen in one order. `fetch_or` returns the word just before its own
+  write, and a load returns some earlier value. Rust promises this for `Relaxed` too.
+- A closure writes only what it returns, what it was given by `&mut`, and atomics. The borrow
+  checker ensures this for safe Rust. The translation does not show a write through an atomic,
+  lock, `Once` cell or raw pointer, so a proof about such a closure must say what it does there.
+- `install_in` and the size of a pool change who does the work, never the result. A closure that
+  asks for the number of threads or its own index is outside the model.
+- rustc and LLVM keep the meaning of the Rust that Aeneas translated, on every thread.
 
 **Done when** one theorem covers a complete static x86-64 link and its
 assumptions concern only the compiler, OS, libraries and translation tool.
@@ -741,9 +760,9 @@ These split [stream 10](#stream-10-rust-equivalence) and
 the default layout. The [rules for proving Bald's Rust](#streams-48-to-56-prove-balds-rust)
 apply, with `CoreLink*` and `LinkReference*` as the reference.
 
-**Order.** Start 75 to 78, 85, 87, 88 and 90 now. Start the other fresh link streams when 78
+**Order.** Start 75, 76, 78, 85, 87, 88 and 90 now. Start the other fresh link streams when 78
 has stated their stage. Start 91 to 95 after that. A stream that waits for
-75 to 77 can prove its functions without parallel code first.
+75 or 76 can prove its other functions first.
 
 - **Prove the stage statement.** Stream 78 owns them. If one is wrong or cannot be
   proved, agree on a change with 78 instead of proving something nearby.
@@ -783,7 +802,7 @@ diagnosed.
 | --- | --- | --- | --- |
 | 75 Closures in Aeneas | Translate closures that keep or receive borrows | The first two rows above, in the [fork](aeneas.md)'s `lean-fixes` branch. Owns the pin: others send it their changes to the fork | `drain_pre::go` apart from its recursion, `group` and `record_and_dedup` have no error from those rows |
 | 76 Other gaps in Aeneas | The remaining rows, and memory use | Each as a small Rust test in the fork, then the fix. For function pointers, recursion and `dyn`, first see whether a rewrite of the few uses in Bald is simpler | Every row is fixed or has a recommended rewrite |
-| 77 Parallel code | Parallel work gives the sequential result | All parallel work goes through `bald-par`. Model its operations in Lean as sequential ones, for closures that write only their own part. State what that assumes of Rayon and the compiler. Cover reductions, sorts, `scope` and the atomic bit sets of GC | A translated caller of each operation has a proof, and stream 10 lists the assumptions |
+| 77 Parallel code | Parallel work gives the sequential result | **Finished.** [A model of `bald-par`](aeneas.md#parallel-code) and [what it assumes](#stream-10-rust-equivalence). Add an operation to the model when a proof first needs it | A translated caller of each operation has a proof, and stream 10 lists the assumptions |
 | 78 Stage statements | One Lean statement for each stage below | Say what Bald's data after the stage means in terms of the reference's, as relations on the translated types, in `verification/aeneas/BaldStage*.lean`. Prove that together they imply `Equivalent`. Publish each as soon as it is ready | Streams 79 to 90 each have a statement, and the join is proved from them |
 
 ### Stages of a fresh link

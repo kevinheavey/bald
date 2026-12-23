@@ -14,8 +14,9 @@ candidates is seen first. A theorem about every `Par` holds however the work is
 scheduled. `ParLaws` proves when an operation gives the sequential result.
 
 A model may fail where Rust would return, and never the other way round: `any` runs
-its closure on every item, while Rayon stops early. `clanker-docs/aeneas.md` lists
-what this module assumes of Rayon and the compiler. -/
+its closure on every item, while Rayon stops early. Stream 10 in
+`clanker-docs/lean-linker-roadmap.md` lists what this module assumes of Rayon and
+the compiler. -/
 open Aeneas Aeneas.Std Result
 set_option linter.style.nameCheck false
 set_option linter.dupNamespace false

@@ -1,4 +1,5 @@
 case	crate	file	before	after	clean	mutant	module	theorem
+HeaderRows	elf-replace-eh	src/lib.rs	    par.sort_unstable(table.as_mut_slice());	    let _ = par;	some [5, 0, 0, 0, 108, 0, 0, 0, 9, 0, 0, 0, 100, 0, 0, 0]	some [9, 0, 0, 0, 100, 0, 0, 0, 5, 0, 0, 0, 108, 0, 0, 0]	EhHeaderSort	header_sorted
 SameLength	pe-incr-selection	src/lib.rs	a.len() == b.len() && par.chunks(a, PIECE)	a.len() >= b.len() && par.chunks(a, PIECE)	some false	some true	ImageSame	same_exact
 MemberCount	elf-replace-state	src/lib.rs	write(&(members.len() as u64).to_le_bytes());	write(&(members.len() as u64 + 1).to_le_bytes());	[1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 7, 9]	[2, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 7, 9]	MemberTrailer	write_exact
 MemberLength	elf-replace-state	src/lib.rs	write(&(bytes.len() as u64).to_le_bytes());	write(&(bytes.len() as u64 + 8).to_le_bytes());	[1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 7, 9]	[1, 0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 7, 9]	MemberTrailer	write_exact
