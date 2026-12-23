@@ -454,6 +454,17 @@ pub fn prepare(
     // A patch keeps what the image kept; a fresh link would strip what is
     // no longer reached, and with it exports and binds others can see.
     if split.dead_strip {
+        let (exported, unexported) = (
+            visibility.0.map(bald_symbol_pattern::bytes::PatternSet::new),
+            visibility.1.map(bald_symbol_pattern::bytes::PatternSet::new),
+        );
+        // A list names a hidden definition too, but does not export it, nor
+        // so keep it.
+        let root = |name: &[u8], global: Option<usize>| {
+            std::str::from_utf8(name).is_ok_and(required)
+                && !(global.is_some_and(|global| state.global_at(global).flags & GlobalState::PRIVATE != 0)
+                    && exported.as_ref().is_some_and(|patterns| patterns.matches(name)))
+        };
         let fresh = live_atoms(
             par,
             &objects,
@@ -464,7 +475,8 @@ pub fn prepare(
             &keys,
             &dropped,
             &|name| {
-                global_index(name).is_some_and(live_used) || std::str::from_utf8(names.get(name)).is_ok_and(required)
+                let global = global_index(name);
+                global.is_some_and(live_used) || root(names.get(name), global)
             },
             state,
             &old.unrecorded(),
@@ -472,10 +484,6 @@ pub fn prepare(
             split.keep_all_globals,
             visibility,
             (&weak.chosen, &weak.hidden),
-        );
-        let (exported, unexported) = (
-            visibility.0.map(bald_symbol_pattern::bytes::PatternSet::new),
-            visibility.1.map(bald_symbol_pattern::bytes::PatternSet::new),
         );
         // Exporting keeps only what this image defines and shows: an import
         // or a hidden definition nothing reaches any more is still stale.
@@ -488,7 +496,7 @@ pub fn prepare(
             global.definer.is_some() && (public || weak && state.weak_copy_counts(index).1 != 0)
         };
         let rooted = |name: &[u8], global: Option<usize>| {
-            std::str::from_utf8(name).is_ok_and(required)
+            root(name, global)
                 || ((split.keep_all_globals || exported.is_some())
                     && global.is_some_and(shown)
                     && exported.as_ref().is_none_or(|patterns| patterns.matches(name))

@@ -156,6 +156,30 @@ fn hidden_functions_a_dylib_stops_calling_release_their_imports() {
     }
 }
 
+/// An export list that names a hidden function does not export it, and so
+/// does not keep it: a patch took a name listed without wildcards for a
+/// root.
+#[test]
+fn a_listed_hidden_function_nothing_calls_dies() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    for listed in ["_f", "_*"] {
+        let flags =
+            ["-dead_strip", "-exported_symbol", "_ea", "-exported_symbol", listed, "-undefined", "dynamic_lookup"];
+        let t = Md::new();
+        std::fs::create_dir(t.path("fresh")).unwrap();
+        let assemble = |name: &str, source: &str| {
+            t.cc_for("arm64-apple-macos11", name, &format!(".text\n{source}\n.subsections_via_symbols\n"))
+        };
+        let hidden = assemble("a.s", ".private_extern _f\n.p2align 2\n_f: bl _puts\nret");
+        for body in ["bl _f", "nop\nbl _f", "nop"] {
+            let object = assemble("b.s", &format!(".globl _ea\n.p2align 2\n_ea: {body}\nret"));
+            link(&t, &[&hidden, &object], &flags, false);
+            link(&t, &[&hidden, &object], &flags, true);
+            assert_eq!(names(&t, "out"), names(&t, "fresh/out"), "{listed}: {body}");
+        }
+    }
+}
+
 /// An object's weak copy of a function lost to a strong definition, and
 /// was all that used it. An edit that dropped the copy left the function
 /// in the image, and what only it imported bound.
