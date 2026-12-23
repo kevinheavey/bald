@@ -11399,6 +11399,7 @@ version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-error-core",
+ "bald-input-file-name",
  "bald-macho-input",
  "bald-macho-load-types",
  "bald-macho-types",
@@ -12559,6 +12560,7 @@ name = "bald-macho-incr-pull"
 version = "5.0.0"
 dependencies = [
  "bald-input-archive",
+ "bald-input-file-name",
  "bald-input-load",
  "bald-macho-incr-changed",
  "bald-macho-incr-state",
@@ -13074,6 +13076,7 @@ version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-error-core",
+ "bald-input-file-name",
  "bald-llvm-lto",
  "bald-macho-input",
  "bald-macho-load-types",
