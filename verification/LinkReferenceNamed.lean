@@ -159,6 +159,12 @@ def store (j : Job) (ids : List Nat) : Job :=
     parts := j.parts.map (stored ids)
     source := {j.source with blocks := j.source.blocks.map fun b => (filled.find? (·.id == b.id)).getD b}}
 
+/-- The job without its unwind records. Linkers join equal headers of the
+records, and only an index that the command asks for leads to them. -/
+def unframed (j : Job) : Job :=
+  let ps := j.parts.filter (!·.block.unwind)
+  {j with parts := ps, source := {j.source with blocks := ps.map Part.block, gc := false}}
+
 /-- Sections of one name share an output section, so read-only data gets the
 permissions of its writable or executable namesakes. The linker chooses
 which sections it joins. -/
