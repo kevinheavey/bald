@@ -711,6 +711,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
 - Every option in GNU ld's, gold's and lld's `--help` is implemented,
   accepted as a no-op, or refused by name with a reason (MRI scripts,
   `--split-by-reloc`, options for architectures bald does not target).
+- `ld.lld --help` and `ld.bfd --help` (`bald --help-all`) name the options
+  that LLD's help lists and Bald implements, because configure scripts search
+  this text before using an option (Limine requires
+  `--fix-cortex-a53-843419`). Refused options and no-ops are not listed.
 - `bald`, `bald-elf`, `ld` and `ld.lld` report Bald's version and LLD
   compatibility for build-tool probes. `ld.bfd` retains the GNU ld probe
   banner. The Mach-O, MSVC and WebAssembly LLD drivers report LLD compatibility
