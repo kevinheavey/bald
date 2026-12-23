@@ -110,15 +110,15 @@ private def Reasons (live : List Object) (own : Owners) : Prop :=
 
 variable {t}
 
-private theorem has_offers {xs : List Object} (right : t.Right xs) {p : Object} (mp : p ∈ t.reg ++ xs) {d : Demand}
+theorem has_offers {xs : List Object} (right : t.Right xs) {p : Object} (mp : p ∈ t.reg ++ xs) {d : Demand}
     (ask : d ∈ demands .gnu [p]) {o : Object} : Has o d ↔ Offers .gnu d o :=
   ⟨fun ⟨x,row,hit⟩ => ⟨.inl (by decide),x,row,hit,.inl (right.plain p mp d ask)⟩,fun h => h.answers⟩
 
-private theorem provides_has {xs : List Object} (right : t.Right xs) {p : Object} (mp : p ∈ t.reg ++ xs) {d : Demand}
+theorem provides_has {xs : List Object} (right : t.Right xs) {p : Object} (mp : p ∈ t.reg ++ xs) {d : Demand}
     (ask : d ∈ demands .gnu [p]) {o : Object} : Provides d.ref.key o ↔ Has o d :=
   ⟨fun ⟨x,row,key⟩ => ⟨x,row,key,.inl (right.plain p mp d ask)⟩,fun ⟨x,row,key,_⟩ => ⟨x,row,key⟩⟩
 
-private theorem lazy_reg {xs : List Object} (right : t.Right xs) {o : Object} (z : Lazy t.units o) : o ∉ t.start := by
+theorem lazy_reg {xs : List Object} (right : t.Right xs) {o : Object} (z : Lazy t.units o) : o ∉ t.start := by
   obtain ⟨u,mu,b,mb,_,row⟩ := z
   exact fun s => right.distinct.2 o s (List.mem_flatMap.mpr ⟨b,List.mem_flatten.mpr ⟨u,mu,mb⟩,row⟩)
 
@@ -143,7 +143,7 @@ private theorem AsksAll.each {live own o ds more} (h : AsksAll t live own o ds m
       · obtain ⟨d,md,ws,a,b⟩ := ih.2 w m
         exact ⟨d,by simp [md],ws,a,b⟩
 
-private theorem split_last {α} {xs a b : List α} {x y : α} (h : xs ++ [y] = a ++ x :: b) :
+theorem split_last {α} {xs a b : List α} {x y : α} (h : xs ++ [y] = a ++ x :: b) :
     (b = [] ∧ x = y ∧ a = xs) ∨ ∃ c, b = c ++ [y] ∧ xs = a ++ x :: c := by
   rcases List.eq_nil_or_concat b with rfl | ⟨c,z,rfl⟩
   · have := List.append_inj' h rfl

@@ -64,7 +64,11 @@ assume the site's role as a call or pointer and the supplied placement.
   Bald's rule for the first provider of a name (`ScanOrder::key`).
   [Claims.exact](../verification/LinkResolveClaims.lean) gets it from a queue in
   which each name of several archives has an owner, as in
-  `bald-resolve-extract-chosen`, if Bald reports no contested name. Both leave
+  `bald-resolve-extract-chosen`, if Bald reports no contested name. If it does,
+  Bald starts again and takes the references in the order in which GNU ld visits
+  their providers (`settle_in_scan_order`).
+  [Replay.exact](../verification/LinkResolveReplay.lean) proves that such a run
+  loads the reference's members, in the same order. All three leave
   out tentative (COMMON) definitions, and archives with a name in two members.
   [finish_passes](../verification/LinkReferenceArchives.lean) says that
   `finish` makes these searches, if the group has no group in it. The
