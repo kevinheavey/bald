@@ -160,3 +160,26 @@ fn a_single_dash_names_a_file() {
         assert_eq!(files, words, "{program}");
     }
 }
+
+#[test]
+fn gnu_ld_reads_lldmingw_as_a_library() {
+    for (program, library) in [("ld.bfd", true), ("bald", false), ("lld-link", false)] {
+        let selected = ParserDriver::select(Some(program.as_ref()), &[], false, None);
+        let parsed = parse_options(
+            &Diagnostics::default(),
+            (None, Default::default(), selected),
+            Default::default(),
+            None,
+            None,
+            None,
+            (&["-lldmingw"], bald_args_parse_macho::dylib_versions::Target::Options, None),
+        );
+        let Ok(ControlFlow::Continue(state)) = parsed else { panic!("{program}") };
+        assert_eq!(state.pe.lld_mingw, !library, "{program}");
+        assert_eq!(
+            state.input.inputs.iter().any(|input| matches!(&input.kind, InputKind::Lib(name) if name == "ldmingw")),
+            library,
+            "{program}"
+        );
+    }
+}
