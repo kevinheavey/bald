@@ -903,6 +903,7 @@ work the same way, with `Caller` instances.
 [`SystemLinkCopy`](../verification/SystemLinkCopy.lean) has those of `Copy*`, and [`SystemLinkDirectory`](../verification/SystemLinkDirectory.lean)
 those of `Path*`, `Hash*`, `Weak*` and most of `Array*` and `Relr*`.
 The old modules of `Host*` and `Resolver*` take only what a link asks of the loader (`Host.Asked`, `Extended.Object`), and a `Job` converts to both.
+The audits of incremental links no longer use the older linker: [one policy](link-dynamic-history.md) links each recorded command as planned.
 
 About 670 of the 1070 theorem declarations in `LinkReferenceDynamic*` still depend on `Job`, the older description of a
 link. The others do not mention it, but some are about functions that only the older command uses. No theorem has
@@ -911,12 +912,7 @@ been dropped.
 **Next**
 - The older command only links and checks its own output now: `LinkReferenceCompare` and `SystemLinkRunMain` have
   replaced its `--compare` modes.
-- Find a planned counterpart for what is not in the table below: stack guards (`Guard*`), registration of frames
-  (`RuntimeRegistration*`), and the captured commands of `Capture*`, `Program*` and `Publication*`.
-- Move the incremental audits off `LinkDelta.Dynamic.Target`: `LinkHistoryClients*` ([clients of an incremental
-  library](link-dynamic-history.md)), `LinkHistoryDynamic*`, `LinkHistoryTls*`, `LinkHistoryStartup*` and `LinkGuardDynamic*`.
-  `Command.interpret` and `System.plan` run on a `CoreLink.Snapshot`, so an audit can link a recorded command itself.
-  `Compare.programs` compares the results with the libraries of each side, and `LinkDelta.System.repair` updates a planned file.
+- Find a planned counterpart for the captured commands of `Capture*`, `Program*` and `Publication*`.
 - The comparison of libraries no longer depends on a profile. What still does is in `RuntimeAgreed`, `RuntimeBindings`,
   `RuntimeScope` and `RuntimeProviders`.
 - Once stream 112 is finished, port what is left and remove each profile. For vtables, `RuntimeVtable*`, start from
@@ -971,6 +967,10 @@ This is what replaces each old theorem. The old names are in `LinkReference.Dyna
 | `RuntimeCompare.Application.Library.sameImports`, `accounted` | `Compare.Programs.library_imports`, the same `accounted` |
 | `RuntimeCompare.Application.Initializers.sameCallbacks`, `Routines.sameProvider`, `loadedPair` | `Compare.Programs.library_callbacks`, `library_routines`, `library_words` |
 | `RuntimeCompare.Application.PrivateTls.both`, `sameProperties`, `runtimeReplaced` | `Compare.Programs.library_threads`, `library_properties`, `same_order` |
+| `RuntimeCompare.Unwind.fixedSpan`, `sameGuard` | `Compare.same_code` |
+| `RuntimeCompare.Unwind.runtimeCall`, `versionedCalls` | `Thread.call_entry`, `call_lands`, `indirect_imports`; in a compared file `Compare.SameLoads.same_address` |
+| `RuntimeCompare.Unwind.separateRuntimeCalls` | `calls_apart` |
+| `RuntimeCompare.Unwind.handleWords`, `handleAccess`, `handleLoad`, `handleCompare` | `Sight.Points.loaded`, `pointer_loaded` with `field_loaded` |
 | `Publication.MixedPair.copies`, `executions`, `bindings` | `Compare.Both.same_copy`, `Compare.SameResolvers`, `Compare.Both.same_lookup` |
 
 **Done when** no profile remains and each of its theorems holds for planned images.

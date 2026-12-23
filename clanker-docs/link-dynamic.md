@@ -125,16 +125,13 @@ after damaging the unwind index must restore that index. These are live
 runtime tests. The file equivalence theorem below does not model language
 exception handling.
 
-[The project theorem](../verification/LinkDeltaWorkspace.lean) proves
+[The project theorem](../verification/LinkDeltaPlanned.lean) proves
 that each finite sequence of edits gives the same complete files and
 diagnostics as rebuilding from scratch. Each edit gets the entire set
 of files from the preceding step. It can choose a different output,
 change the layout or read any earlier library. A refusal changes no file.
-[Ordinary requests](../verification/LinkDeltaRequest.lean) specialize this
-to the reference linker's multi-object input selection, version scripts,
-as-needed policy, direct dependencies and runtime-only providers.
-[Native history replay](link-dynamic-history.md) compares repaired Bald
-images against the independent Lean tree, including after a null hit.
+[A replay of whole projects](link-dynamic-history.md) compares repaired Bald
+images with an independent tree of the Lean linker, including after a null hit.
 
 ### Calling the library from C
 

@@ -91,12 +91,12 @@ def controls(p, replay, tool, first, initial, patch, updated, failure):
         return plan[:-8] + struct.pack("<Q", 37)
 
     resolver(p, tool, replay, initial)
-    tamper(initial, "warm", body, "changed TLS caller, slot or resolver")
-    tamper(initial, "obs-unit-4", lambda b: b[:-1], "different glibc loader input")
-    tamper(patch, "obs-patch-plan", stale, "different TLS symbols or template")
-    tamper(patch, "warm", lambda _: (first / "warm").read_bytes(), "TLS stores differ")
-    tamper(updated, "inputs/lib1.so", lambda _: (first / "warm").read_bytes(), "stale TLS provider")
-    tamper(failure, "before", lambda b: b[:-1], "invalid TLS rollback")
+    tamper(initial, "warm", body, "main.o:(.text.gd_x): changed caller instructions")
+    tamper(initial, "obs-unit-4", lambda b: b[:-1], "different glibc inputs")
+    tamper(patch, "obs-patch-plan", stale, "main.o:(.tdata): changed contents")
+    tamper(patch, "warm", lambda _: (first / "warm").read_bytes(), "different native publication")
+    tamper(updated, "inputs/lib1.so", lambda _: (first / "warm").read_bytes(), "stale input DSO or runtime snapshot")
+    tamper(failure, "before", lambda b: b[:-1], "inconsistent dynamic refusal or rollback")
 
 
 def history(p, tool, replay, repaired):

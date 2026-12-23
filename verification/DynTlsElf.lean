@@ -28,7 +28,8 @@ def symbols (b : ByteArray) (d : DynDir) : Except String (List DynSym) := do
   need (checkHashes b d.ss d.ts (syms.map DynSym.name) ids) "invalid TLS name index"
   return syms
 
-private def permitted := [4,5,6,10,11,14,30,0x6ffffef5,0x6ffffffb]
+/-- DT_PLTGOT (3) is among these, since the loader only uses it with relocations for a PLT. -/
+private def permitted := [3,4,5,6,10,11,14,30,0x6ffffef5,0x6ffffffb]
 
 def provider (b : ByteArray) (id delta : Nat) : Except String Module := do
   let d ← readDir b

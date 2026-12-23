@@ -109,7 +109,6 @@ structure Programs (x : Image) (one two : ByteArray) (folding : Option Folding) 
   threads : ∀ n ∈ left.threads, SameThread left right n
   imports : Application.Library.Covers left.group right.group ∧ Application.Library.Covers right.group left.group
   callbacks : Application.Initializers.Same left.group right.group
-  routines : Application.Routines.Same left.group right.group
   properties : LinkReference.Dynamic.Ibt.Same left.group.libs right.group.libs
   hidden : Application.PrivateTls.Same left.group.libs right.group.libs
 
@@ -127,11 +126,19 @@ def programs (x : Image) (one two : ByteArray) (freedom : Freedom) (ls rs : List
   let threads ← need _ "a thread-local import has another place or value"
   let imports ← need _ "an import of a library finds another definition"
   let callbacks ← need _ "the libraries run different imported functions at startup or exit"
-  let routines ← need _ "the libraries run different functions of their own at startup or exit"
   let properties ← need _ "the libraries have different GNU properties or procedure linkage tables"
   let hidden ← need _ "a library uses other thread-local variables of its own"
   return ⟨first,second,left,right,order.down,edges.down,asks.down,answers.down,copies.down,others.down,threads.down,
-    imports.down,callbacks.down,routines.down,properties.down,hidden.down⟩
+    imports.down,callbacks.down,properties.down,hidden.down⟩
+
+/-- The libraries run the same functions of their own at startup and exit. Each of these needs a symbol with a size, or a
+frame of its own. A comparison of each library with its plan (`SameStart`) covers the others. -/
+def Programs.SameRoutines (p : Programs x one two f ls rs) : Prop := Application.Routines.Same p.left.group p.right.group
+
+instance (p : Programs x one two f ls rs) : Decidable p.SameRoutines := by unfold Programs.SameRoutines; infer_instance
+
+def Programs.routines (p : Programs x one two f ls rs) : Result (PLift p.SameRoutines) :=
+  need _ "the libraries run different functions of their own at startup or exit"
 
 /-! ## Results -/
 
@@ -201,18 +208,18 @@ theorem library_callbacks : (Application.Initializers.sites p.left.group).length
   Application.Initializers.paired p.callbacks
 
 /-- A library of the first program has one of the same name in the second, with the same functions of its own to run. -/
-theorem library_routines {o : Object} {i : Nat} (row : p.left.group.libs[i]? = some o) :
-    ∃ t, p.right.group.libs[i]? = some t ∧ Application.Routines.Equivalent o t := Application.Routines.provided p.routines row
+theorem library_routines (same : p.SameRoutines) {o : Object} {i : Nat} (row : p.left.group.libs[i]? = some o) :
+    ∃ t, p.right.group.libs[i]? = some t ∧ Application.Routines.Equivalent o t := Application.Routines.provided same row
 
 /-- If the files of such a library differ, a private function at one position of an array still has its
 counterpart there. Both words hold the right address, wherever each library is loaded. -/
-theorem library_words {o t : Object} {i : Nat} (left : p.left.group.libs[i]? = some o) (right : p.right.group.libs[i]? = some t)
+theorem library_words (same : p.SameRoutines) {o t : Object} {i : Nat} (left : p.left.group.libs[i]? = some o) (right : p.right.group.libs[i]? = some t)
     (changed : o.src.bytes ≠ t.src.bytes) {rows : List Record} (read : records o = .ok rows) {init : Bool} {j : Nat} {c : Record}
     (row : (Application.Routines.slots ⟨o,rows⟩ init)[j]? = some c) (kind : c.kind = 8) :
     ∃ ts d, records t = .ok ts ∧ (Application.Routines.slots ⟨t,ts⟩ init)[j]? = some d ∧
       Application.Routines.Corresponds ⟨o,rows⟩ ⟨t,ts⟩ c.addend d.addend ∧
       Application.Routines.WordAt p.left.group.batches.flatten o c ∧ Application.Routines.WordAt p.right.group.batches.flatten t d :=
-  Application.Routines.loaded p.routines left right changed read row kind
+  Application.Routines.loaded same left right changed read row kind
 
 /-- The libraries advertise the same GNU properties. -/
 theorem library_properties {o : Object} {i : Nat} (row : p.left.group.libs[i]? = some o) :

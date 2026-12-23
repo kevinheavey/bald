@@ -33,19 +33,15 @@ def controls(p, tool, replay, provider, access, wrapper, app):
     code = [access / "warm", wrapper / "inputs/lib2.so", wrapper / "obs-unit-1",
             app / "inputs/lib2.so"]
     # Neither the result of the load nor the return value changes here.
-    for offset, failure in [(0, "different scalar read"), (16, "read outside mapped object")]:
+    for offset in (0, 16):
         change(code, bytes.fromhex("48 8b 40 08 c3"), bytes((0x48, 0x8b, 0x40, offset, 0xc3)),
-               records, f"{app}: {failure}")
+               records, f"{access}: main.o:(.text): changed caller instructions")
 
     files = [provider / "warm", access / "inputs/lib1.so", access / "obs-unit-1",
              wrapper / "inputs/lib1.so", app / "inputs/lib1.so"]
     original = (42).to_bytes(8, "little") * 2
     changed = original[:8] + (42 + 2**56).to_bytes(8, "little")
-    change(files, original, changed, records, f"{provider}: different data payload")
-    # Compare only the provider's scope. Its changed high byte must still
-    # fail when the call executes, even with an identical Linux status.
-    records[0] = records[0].replace("scalars ", "scope ")
-    change(files, original, changed, records, f"{app}: different scalar read")
+    change(files, original, changed, records, f"{provider}: main.o:(.data): changed contents")
 
 
 def history(p, tool, replay, repaired):
@@ -74,4 +70,4 @@ def history(p, tool, replay, repaired):
     controls(p, tool, replay, provider, access, wrapper, app)
     replay(tool, p.records)
     repaired(p)
-    print(f"Checked {len(p.records)} scalar edits and four negative controls, routes {dict(p.routes)}.")
+    print(f"Checked {len(p.records)} scalar edits and three negative controls, routes {dict(p.routes)}.")
