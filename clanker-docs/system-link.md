@@ -444,9 +444,21 @@ compares each file with the current and neighboring versions of the inputs. It a
 jumps, changes one of two equal pointers, and compares files from all four linkers with inputs that have lost an
 export, a library function, a resolver or a table entry.
 
+### Random histories
+
 [`check-relinked-elf.py`](../scripts/check-relinked-elf.py) lets the relink fuzzer use the comparison
 for [long random histories](../scripts/README.md#relink-fuzzing). It also compares the file
 from before each edit. If that prints something else than the current one, it has to be rejected.
+
+`--shuffle-sections` leaves the order of the pieces of a table open. An older file with another
+order prints something else and can still be right, so nothing is demanded of it in such links.
+`-z start-stop-gc` with `--gc-sections` is not checked.
+
+On 2026-12-23, 1,084 histories of 40 edits each ran on static, PIE and shared programs in the modes of
+GNU ld and LLD, with and without `--incremental`, and on probed programs with it. All links were accepted,
+and 14,860 older files were rejected, each for a difference and none as unsupported. Two histories first failed because
+the script demanded a rejection with `--shuffle-sections`, and pass without that demand. No bug in Bald was found. Shorter
+runs before had found a false rejection of `switch` tables, which the test above now covers.
 
 ### Static files of other machines
 

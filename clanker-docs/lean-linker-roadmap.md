@@ -600,14 +600,14 @@ Move the rest to Lean and delete each Rust crate when nothing depends on it.
 [The validator plan](translation-validation-plan.md) and [contract](../crates/bald-validate/README.md)
 say what the Rust side checks today. Add nothing new there: new checks go here.
 
-66 to 69, 71, 72 and 109 are finished. All others but 74 can start now, each in its own session.
+All but 74 are finished, and it can start now.
 
 | Stream | Goal | Owns | Deletes |
 | --- | --- | --- | --- |
 | [66](#stream-66-webassembly) | WebAssembly | `verification/wasm_link_meaning.py`, `WasmLinkMeaning*` | Finished |
 | [68](#stream-68-real-dynamic-programs) | Real dynamic x86-64 programs | `SystemLinkCompare.lean`, `LinkReferenceCompare.lean` | Finished |
 | [69](#stream-69-static-programs) | Static x86-64 programs | `SystemLinkCompareStatic*` | Finished |
-| [70](#stream-70-relinked-images) | Images that Bald has patched | `SystemLinkCompareMoved*` | |
+| [70](#stream-70-relinked-images) | Images that Bald has patched | `SystemLinkCompareMoved*` | Finished |
 | [71](#stream-71-replay-captured-links) | Replay captured links | `LinkReferenceCapture*` | Finished |
 | [72](#stream-72-pe-files-against-their-inputs) | PE files against their inputs | `PeLinkMeaning*` | Finished |
 | [73](#stream-73-build-ids-and-debug-information) | Build IDs and debug information | `SystemLinkCompareDebug*` | Finished |
@@ -660,13 +660,9 @@ and [captures](link-capture.md) of them replay. CI's `dynamic` job rejects the d
 
 An incremental link may move a function, leave a jump at its old address and keep retired bytes.
 
-**Now:** `LinkReferenceCompare` accepts [moved functions](system-link.md#moved-functions) in static and dynamic
-files from their current inputs alone. The [relink fuzzer](../scripts/README.md#relink-fuzzing) can use it as its checker.
-
-**Next**
-- Run long random histories for all shapes and flags.
-
-**Done when** long random histories pass, and every stale image with a visible difference fails.
+**Finished.** `LinkReferenceCompare` accepts [moved functions](system-link.md#moved-functions) in static and dynamic
+files from their current inputs alone. [Long random histories](system-link.md#random-histories) of every x86-64 shape
+of the relink fuzzer pass, and files from before an edit that changed the output fail. The long runs are done by hand.
 
 #### Stream 71: Replay captured links
 
@@ -707,8 +703,6 @@ deleted scripts rejected. They reject the same ones, except for changes that do 
 an import library. `pe_link_meaning.py` and `pe_link_pdb.py` keep the damaged files, and CI's `formats` job runs both.
 
 #### Stream 74: Retire the x86-64 validator
-
-**Start after** 68 to 70.
 
 - Run both validators on the same captures: the Cargo, ripgrep, Ninja, minigzip and musl scripts
   (`scripts/verify-validator-*.py`), the corpus and the generated histories in `crates/bald-test-support-fuzz`. Explain
