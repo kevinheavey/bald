@@ -14,6 +14,7 @@ use bald_elf_replace::Changed;
 use bald_elf_replace_elf::{Elf, Section};
 use bald_elf_replace_image::Image;
 use bald_elf_replace_inputs::Shelf;
+use bald_elf_replace_kept_loaded::Edited;
 use bald_elf_replace_old::stable;
 use bald_elf_replace_state::State;
 use bald_elf_types::{ET_REL, SHF_ALLOC, SHN_UNDEF, SHT_FINI_ARRAY, SHT_INIT_ARRAY, SHT_PREINIT_ARRAY, STB_LOCAL};
@@ -71,12 +72,19 @@ pub fn unchanged(
     let mut requests: Vec<(Vec<Key>, Vec<Key>)> = Vec::new();
     let mut dropped: FxHashSet<Key> = FxHashSet::default();
     let mut interleaved = FxHashMap::default();
-    let mut current: FxHashMap<&str, Vec<Key>> = FxHashMap::default();
+    let mut current: FxHashMap<&str, Edited> = FxHashMap::default();
     for c in changed.iter().filter(|c| c.old.present.is_none()) {
         let now: Vec<Key> = bald_elf_replace_demand::requests(&c.object).map(&key).collect();
-        current.insert(c.key.as_str(), now.clone());
         let defined = 1 << 19 | 1 << 20 | GsymMeta::REPLACE_FULL_LINK;
         let placed = state.and_then(|state| state.objects.iter().find(|object| object.key == c.key));
+        let globals = c.object.symbols.iter().enumerate();
+        let globals = globals.filter(|(_, s)| s.binding() != STB_LOCAL && s.shndx != u32::from(SHN_UNDEF));
+        let edited = Edited {
+            asks: now.clone(),
+            defines: globals.map(|(i, _)| key(c.object.symbol_name(i))).collect(),
+            defined: placed.iter().flat_map(|object| &object.names).map(|name| key(&name.name)).collect(),
+        };
+        current.insert(c.key.as_str(), edited);
         let was: Vec<Key> = match (placed, entries.get(&c.key)) {
             (Some(object), _) => bald_elf_replace_demand::strong_requests(object).map(&key).collect(),
             (None, Some(entry)) => {
@@ -112,12 +120,13 @@ pub fn unchanged(
     // followed through the selection the link made). One a name the edit
     // asks for no longer had loaded may not be loaded by a full link, and
     // a weak reference to what it defines would then find nothing.
-    // (Nor is one this patch lays out again or drops: a codegen unit rustc
-    // stopped making is no longer on the command line, yet was never asked for.)
+    // (A codegen unit rustc stopped making, whose bytes have no hash, is no
+    // longer on the command line, yet was never asked for.)
+    let gone: FxHashSet<&str> = changed.iter().filter(|c| c.hash == 0).map(|c| c.key.as_str()).collect();
     let asked_for = |path: &[u8]| {
         std::str::from_utf8(path).is_ok_and(|path| {
             let key = stable(path);
-            !path.ends_with(')') && !eager.contains_key(key.as_str()) && !wanted.contains(key.as_str())
+            !path.ends_with(')') && !eager.contains_key(key.as_str()) && !gone.contains(key.as_str())
         })
     };
     let patched = |k: &str| {

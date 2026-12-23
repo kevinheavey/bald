@@ -1642,6 +1642,43 @@ fn a_dropped_comdat_copy_is_no_lost_archive_demand() {
     relink_and_compare(&t, &inputs, "replace");
 }
 
+/// An edit drops the last call that had a member of a thin archive, or an
+/// object between `--start-lib` and `--end-lib`, loaded, and changes that
+/// input too. A full link no longer loads it, and a weak reference to it
+/// finds nothing; one still asked for stays loaded.
+#[test]
+fn an_edited_input_nothing_asks_for_any_more_is_not_kept() {
+    for thin in [false, true] {
+        let mut t = TestDir::new();
+        bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
+        let main = t.pie(
+            "main.c",
+            "#include <stdio.h>\nint own(int);\nint asked(int) __attribute__((weak));\n\
+             int main(int argc, char **argv) { printf(\"%d %d\\n\", asked ? asked(argc) : -1, own(argc)); return 0; }\n",
+        );
+        let own = |body: &str| format!("int asked(int), other(int);\nint own(int x) {{ return {body}; }}\n");
+        let member = |add: i32| {
+            format!("int asked(int x) {{ return x + {add}; }}\nint other(int x) {{ return x * {add} - 1; }}\n")
+        };
+        let objects = [main, t.pie("own.c", &own("asked(x) + other(x)"))];
+        let mut inputs = objects.to_vec();
+        let asked = t.pie("asked.c", &member(5));
+        if thin {
+            let archive = t.path("libasked.a");
+            output_ok(Command::new("ar").arg("rcsT").arg(&archive).arg(&asked), "pack the thin archive");
+            inputs.push(archive);
+        } else {
+            inputs.extend(["-Wl,--start-lib".into(), asked, "-Wl,--end-lib".into()]);
+        }
+        let inputs = initial_link(inputs, &t);
+        for (body, add, verdict) in [("other(x)", 60, "replace"), ("x + 9", 700, "full")] {
+            t.pie("asked.c", &member(add));
+            t.pie("own.c", &own(body));
+            relink_and_compare(&t, &inputs, verdict);
+        }
+    }
+}
+
 /// An edit stops calling one of an archive member's functions but still
 /// calls another: a full link selects the member still, so the edit is
 /// re-placed.
