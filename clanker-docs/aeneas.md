@@ -426,6 +426,24 @@ The suite replaced 349 Kani harnesses:
 - [MovFallback](../verification/aeneas/MovFallback.lean): an x86-64 `mov` through the GOT that
   may be out of reach becomes exactly a `lea` or is given back unchanged, and skipping
   that slow path changes nothing. It covers the forms without an assembler's promise.
+- [ApplySection](../verification/aeneas/ApplySection.lean): the loop over the relocations of an
+  x86-64 section writes what the reference's `Image.body` writes for the same fields. This holds for
+  any number of relocations and any symbols, ordinary or in merged sections, in both shapes of
+  the loop. [ApplyImage](../verification/aeneas/ApplyImage.lean) derives the conditions from the
+  linker's tables for a static executable. The parts can be used alone:
+  - [ApplyRule](../verification/aeneas/ApplyRule.lean): one field of every relocation type in
+    the reference's `X86.rule`, from the values that the applier looks up.
+  - [ApplyTls](../verification/aeneas/ApplyTls.lean), `ApplyTlsWritten`, `ApplyTlsModule`,
+    `ApplyTlsSlot` and [ApplyGot](../verification/aeneas/ApplyGot.lean): the instructions
+    that a thread-local or GOT access becomes are those of the reference's `Lower`.
+  - [ApplyMerged](../verification/aeneas/ApplyMerged.lean): what the loop does with a merged
+    symbol, an erased relocation, a flipped branch and a call that its predecessor covers.
+  - [ApplyRun](../verification/aeneas/ApplyRun.lean): the loop, given what each turn stores.
+
+  The tables are arbitrary foreign functions, so theorems about slots assume what a lookup returns.
+  The reference has no form for the x32 rewrites and none for the instructions of codes 47, 48 and 51.
+  Not translated: the split into Rayon parts (`parts.rs`), `relas_scratch`, the caches behind
+  `Lookups`, what replaces a discarded symbol, and the loop for other architectures.
 - [Got32Write](../verification/aeneas/Got32Write.lean): the bytes of every rewritten i386 GOT32X
   instruction, at any offset of any section. A direct branch reaches its target wherever the
   image is loaded, and an instruction that keeps its slot addresses the slot.

@@ -154,6 +154,33 @@ def reads_code(module, generated, known):
     return known[module]
 
 
+def late_calls(text, types, functions):
+    """Give foreign functions a class of their own, before their first use, if
+    their signatures name translated types. Those follow the class for foreign types."""
+    axioms = {name: re.search(rf"\naxiom {re.escape(name)}\s*:(\s*(?:.+\n)+)", text) for name in functions}
+    declared = set(re.findall(r"^(?:structure|inductive|def) ([\w.]+)", text, re.M))
+    if not all(axioms.values()) or not any(
+            word in declared for match in axioms.values() for word in re.findall(r"[\w.]+", match[1])):
+        return None
+    for match in axioms.values():
+        # Its documentation and attributes start after a blank line.
+        start = text.rindex("\n\n", 0, text.index(match[0]) + 1)
+        text = text[:start + 1] + text[text.index(match[0]) + len(match[0]):]
+    names = "|".join(map(re.escape, functions))
+    code = re.sub(r"/--.*?-/", lambda doc: " " * len(doc[0]), text, flags=re.S)
+    use = re.search(rf"(?<![\w.])(?:{names})(?![\w.])", code)
+    if not use:
+        raise ValueError("no use of the foreign functions")
+    at = text.rindex("\n\n", 0, use.start()) + 2
+    calls = [re.sub(r"[\w.]+", lambda word: f"Foreign.type{types.index(word[0])}" if word[0] in types else word[0],
+                    match[1].rstrip()) for match in axioms.values()]
+    fields = "".join(f"  function{i} :{call}\n" for i, call in enumerate(calls))
+    bodies = "".join(f"def {name} :{call} :=\n  ForeignCalls.function{i}\n\n"
+                     for i, (name, call) in enumerate(zip(functions, calls)))
+    return (f"{text[:at]}class ForeignCalls (model : outParam Type) [Foreign model] where\n{fields}"
+            f"variable [ForeignCalls σ]\n\n{bodies}{text[at:]}")
+
+
 def bind_foreign(path, types, functions):
     """Make undeclared foreign types and functions arbitrary parameters of the translation."""
     if not types and not functions:
@@ -172,11 +199,14 @@ def bind_foreign(path, types, functions):
         for i, name in enumerate(types):
             signature = re.sub(rf"(?<![\w.]){re.escape(name)}(?![\w.])", f"type{i}", signature)
         return signature
+    calls = late_calls(text, types, functions)
+    if calls:
+        text, functions = calls, []
     for i, name in enumerate(functions):
         # A signature ends at the blank line before the next declaration.
-        text, count = re.subn(rf"\naxiom {re.escape(name)}\s*:\s*((?:.+\n)+)",
-                              lambda match: fields.append(f"  function{i} : {own(match[1])}")
-                              or f"\ndef {name} : {match[1].rstrip()} :=\n  Foreign.function{i}\n", text)
+        text, count = re.subn(rf"\naxiom {re.escape(name)}\s*:(\s*(?:.+\n)+)",
+                              lambda match: fields.append(f"  function{i} :{own(match[1])}")
+                              or f"\ndef {name} :{match[1].rstrip()} :=\n  Foreign.function{i}\n", text)
         if count != 1:
             raise ValueError(f"expected one undeclared function {name} in {path.name}")
     parameters = ("class Foreign (model : outParam Type) where\n" + "".join(fields)

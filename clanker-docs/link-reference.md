@@ -4679,14 +4679,15 @@ and complete mutated buffer.
 [LinkFastScalar](../verification/aeneas/LinkFastScalar.lean) checks
 the PC32 and PLT32 shortcut in the outer relocation loop. At a site
 eligible for scalar writes it uses the translated
-[kind test and store](../crates/bald-output-apply/src/scalar.rs).
+[kind test and store](../crates/bald-output-apply-x86-64-section/src/scalar.rs).
 PC32 qualifies unconditionally. PLT32 requires a nonzero target and
 no branch routes. `scalarChecked` establishes that a short field
 takes precedence over a displacement error. Both failures preserve
 the buffer. `scalar_agrees` shows that choosing between these helpers
 and the full dispatcher gives the same result as the dispatcher on
-every supported static site. The section-level eligibility test
-remains outside the translation.
+every supported static site. The section-level eligibility test is in
+[ApplySection](../verification/aeneas/ApplySection.lean), which covers the
+whole loop against the reference linker's writer.
 
 Formatting, inspection mode and dynamic size bookkeeping are outside the proof.
 Handlers for unsupported routes fail in the model if reached. The

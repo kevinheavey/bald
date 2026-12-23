@@ -820,7 +820,7 @@ For nested borrows, recursion, `dyn`, function pointers and pointers used as num
 | 84 | Merged strings and constants | `bald-merge-starts`, `bald-layout-bin-merge-core`, then `bald-layout-bin-merge-dedup` |
 | 85 | Addresses, segments and symbol values | `bald-layout-segments`, `bald-layout-builtin-segments`, then `bald-layout-assign-values` (`bald-layout-builtin-step` is proved) |
 | 86 | Relocation scan: GOT, PLT and TLS slots | `bald-reloc-scan-x86-64-classes`, then `bald-reloc-scan-x86-64` |
-| 87 | Relocated section contents | `bald-output-apply-x86-64`, then `bald-output-apply` |
+| 87 | Relocated section contents. [What is proved and what is missing](aeneas.md#small-crates-from-one-catalog) | Proved: the loop over the relocations of one x86-64 section ([ApplySection](../verification/aeneas/ApplySection.lean)). Next, the fields of the whole image from the contents of its sections, then the driver in `bald-output-apply` that copies and splits them |
 | 88 | Unwind records and `.eh_frame_hdr` | `bald-eh-frame-rewrite`, then `bald-eh-frame-plan` |
 | 89 | Headers, symbol tables and the written file | `bald-output-header-layout`, `bald-output-symbols64`, then `bald-output-content` |
 | 90 | From arguments to the inputs and options of a link | `bald-args-parser`, `bald-args-build-elf`, then `bald-elf-driver-inputs` |

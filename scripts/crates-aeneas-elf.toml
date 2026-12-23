@@ -6,6 +6,12 @@
 "core.char.methods.Char.is_digit" = "fun c r => do let d ← core.char.methods.Char.to_digit c r; ok d.isSome"
 "core.slice.Slice.last" = "fun s => ok s.val.getLast?"
 "core.slice.SliceArray.as_flattened" = "fun s => if h : (s.val.flatMap (·.val)).length ≤ Std.Usize.max then ok (.from _ h) else fail .panic"
+"U32.Insts.CoreHashHash.hash" = "fail"
+"core.intrinsics.size_of" = "fail .undef"
+"alloc.string.String.Insts.CoreFmtDebug.fmt" = "fail"
+"anyhow.error.Error.msg" = "fail"
+"bald_par.Once" = "T"
+"bald_output_apply_merge.undefined" = "fail"
 "I64.Insts.CoreConvertFromU8.from" = "fun x => ok (IScalar.mk (x.bv.setWidth 64))"
 "core.mem.size_of" = "Result.fail .undef"
 "core.num.Usize.checked_ilog2" = "fun x => if x.val = 0 then ok none else do let i ← core.num.Usize.ilog2 x; ok (some i)"
@@ -621,3 +627,121 @@ roots = ["crate::append"]
 include = ["bald_arithmetic::_", "bald_elf_types::_", "bald_layout_merge_types::_", "bald_address_domains::_", "bald_output_section_bits::_"]
 cases = "SectionAppendCases"
 modules = { Straight = [], RunPacking = ["placeAll_exact"], SectionAppend = ["append_exact", "filled_apart"] }
+
+[output-apply-x86-64-section]
+roots = ["crate::run", "crate::_::new"]
+include = [
+    "bald_elf_types::_",
+    "bald_x86_got_relax::_",
+    "bald_output_apply_util::_",
+    "bald_arithmetic::signed_word32",
+    "bald_binary_read::endian::_",
+    "bald_input_types::_",
+    "bald_elf_abi::_",
+    "bald_reloc_scan::_",
+    "bald_output_apply_types::_",
+    "bald_output_apply_routing::got_addr_offset",
+    "bald_output_apply_routing::plt_address",
+    "bald_output_apply_routing::tls::tls_base",
+    "bald_output_apply_routing::tls::weak_dtp_base",
+    "bald_output_apply_routing::tls::absent_weak",
+    "bald_output_apply_x86_64_errors::range_error",
+    "bald_resolve_types::_",
+    "bald_reloc::got_target",
+    "bald_iplt_table::_",
+    "bald_id::_",
+    "core::mem",
+    "bald_got_key::GotTarget",
+    "bald_got_key::_::global",
+    "bald_got_key::_::local",
+    "bald_got_key::GotEntry",
+    "bald_output_apply_x86_64::_",
+    "bald_reloc_records::_",
+    "bald_output_apply_merge::symbol_value",
+]
+opaque = ["bald_output_apply_types::_::plt_addr", "bald_output_apply_types::_::size_in_place",
+    "bald_output_apply_util::discarded_field",
+    "crate::Caches",
+]
+types = [
+    "bald_aarch64_memtag.relocations.Tags",
+    "bald_address_domains.Lma",
+    "bald_address_domains.FileOffset",
+    "bald_args_diagnostics.Diagnostics",
+    "bald_comdat_twins.index.TwinIndex",
+    "bald_folded_sections.FoldedSections",
+    "bald_gc_edges.parent.ParentWord",
+    "bald_global_name.ShortBytes",
+    "bald_got_types.GotTable",
+    "bald_got_types.GotOffset",
+    "bald_input_decompress.sections.Overrides",
+    "bald_input_facts.section_sizes.SectionSizes",
+    "bald_input_facts.symbol_features.SymbolFeatures",
+    "bald_input_name.NameHashKeys",
+    "bald_input_origin.Origin",
+    "bald_input_relocations.lazy.LazyRelocations",
+    "bald_input_relocations.RelaTables",
+    "bald_input_storage.LinkStorage",
+    "bald_input_storage.ArenaAlloc",
+    "bald_section_class.SectionClass",
+    "bald_section_class.features.NameFlags",
+    "bald_section_class.features.SectionFeatures",
+    "bald_layout_merge_types.OutputSectionId",
+    "bald_layout_merge_types.SectionOrigin",
+    "bald_output_section_bits.ScriptInputPolicy",
+    "bald_output_section_bits.BackendMetadata",
+    "bald_output_section_bits.HostedInputs",
+    "bald_layout_merge_types.FragMap",
+    "bald_layout_placement.PlacementTarget",
+    "bald_layout_placement.Deletions",
+    "bald_layout_types.PltSlotId",
+    "bald_resolve_names.KeyedNames",
+    "bald_resolve_names.ShardEntry",
+    "bald_veneer_routes.VeneerRoutes",
+    "bald_veneer_routes.calls.CallRoutes",
+    "bald_reloc_recovery_records.DirectSites",
+    "bald_veneer_routes.ShardedLookup",
+    "bald_layout_placement.SectionDels",
+    "bald_output_debug_relocs.Tombstones",
+    "bald_output_apply_routing.tls.DtpRelocations",
+]
+functions = [
+    "bald_got_types.GotTable.get",
+    "bald_got_types.GotTable.offset_of",
+    "bald_got_types.GotTable.global_addr_offset",
+    "bald_layout_types.GlobalSet.contains",
+    "bald_output_apply_types.DynamicLayout.plt_addr",
+    "bald_output_apply_types.RelocationLayout.size_in_place",
+    "bald_output_apply_routing.ifunc_address_slot",
+    "bald_reloc.symbolic_word_gidx",
+    "bald_output_apply_x86_64_errors.report_range_error",
+    "bald_output_apply_x86_64_errors.located_reloc_err",
+    "bald_output_apply_x86_64_errors.reloc_err",
+    "bald_output_apply_x86_64_errors.unsupported_relocation",
+    "bald_veneer_routes.ShardedLookup.get",
+    "bald_elf_error_policy.report",
+    "bald_folded_sections.FoldedSections.is_empty",
+    "bald_layout_placement.SectionDels.erased",
+    "bald_layout_placement.SectionDels.first_edit",
+    "bald_layout_placement.Deletions.remap_addend",
+    "bald_layout_placement.Deletions.section",
+    "bald_layout_placement.Deletions.is_empty",
+    "bald_output_apply_errors.reloc_err",
+    "bald_output_apply_routing.discarded.tombstone",
+    "bald_output_apply_routing.discarded.check",
+    "bald_output_apply_routing.weak_call_plt",
+    "bald_output_apply_routing.forced_import_field",
+    "bald_output_debug_relocs.Tombstones.new",
+    "bald_output_debug_relocs.Tombstones.value",
+    "bald_output_debug_relocs.Tombstones.write",
+    "bald_reloc_recovery.preflight.none",
+    "bald_veneer_routes.VeneerRoutes.lookup",
+    "bald_output_apply_routing.tls.DtpRelocations.write_tombstone",
+    "bald_output_apply_routing.tls.DtpRelocations.new",
+    "bald_output_apply_routing.tls.absolute",
+    "bald_output_apply_util.discarded_field",
+    "bald_output_apply_errors.outside_section",
+    "bald_output_apply_errors.bad_symbol",
+]
+cases = "X86ApplyCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], ApplyStore = [], ApplyValue = [], ApplyFields = [], ApplyRule = ["written"], ApplyEdit = [], ApplyTls = ["gd_small", "gd_large", "gd_form", "general_dynamic"], ApplyTlsForms = [], ApplyTlsWritten = ["initial_exec", "descriptor", "descriptor_call"], ApplyTlsModule = ["local_dynamic"], ApplyTlsSlot = ["keeps_offset", "keeps_index", "keeps_descriptor", "general_dynamic_slot", "descriptor_slot"], ApplyGot = ["relax_load", "relax_call", "relax_jump", "relax_immediate", "relax_load_immediate", "keep_load", "keep_arithmetic", "keep_branch", "direct_written"], ApplyStatic = ["fixed_finds"], ApplyRow = ["store_written"], ApplyPlain = ["field_step"], ApplyMerged = ["general_merged", "merged_written", "row_erased", "row_flipped", "row_applied"], LinkBytes = [], LinkFields = [], ApplyRun = ["Turns.run"], ApplySection = ["section_written"], ApplyImage = ["new_settled", "static_known"] }

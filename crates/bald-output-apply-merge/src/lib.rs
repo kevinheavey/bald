@@ -68,13 +68,18 @@ pub fn symbol_value<const MERGE_FIRST: bool>(
         (value, symbol_flags[sym_idx])
     };
     let Some(value) = value.get(flags) else {
-        return Err(bald_error::resolution(format!(
-            "{}: undefined symbol {} (reference survived TLS relaxation)",
-            obj.name,
-            String::from_utf8_lossy(obj.sym_name(&obj.symbols[sym_idx]))
-        )));
+        return Err(undefined(obj, symbol));
     };
     Ok((value, flags & bald_input_types::symbol_flags::MERGE != 0))
+}
+
+#[cold]
+fn undefined(obj: &ObjectFile<'_>, symbol: SymbolId) -> anyhow::Error {
+    bald_error::resolution(format!(
+        "{}: undefined symbol {} (reference survived TLS relaxation)",
+        obj.name,
+        String::from_utf8_lossy(obj.sym_name(&obj.symbols[symbol.index()]))
+    ))
 }
 
 /// Reusable stack space. Binding installs a fresh cache, even when two

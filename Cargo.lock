@@ -14189,10 +14189,8 @@ name = "bald-output-apply"
 version = "3.0.0"
 dependencies = [
  "anyhow",
- "bald-elf-abi",
  "bald-elf-amdgpu",
  "bald-elf-arm",
- "bald-elf-error-policy",
  "bald-elf-types",
  "bald-i386-tls",
  "bald-input-types",
@@ -14214,11 +14212,9 @@ dependencies = [
  "bald-output-apply-sparc64",
  "bald-output-apply-types",
  "bald-output-apply-util",
- "bald-output-apply-x86-64",
- "bald-output-apply-x86-64-errors",
+ "bald-output-apply-x86-64-section",
  "bald-output-debug-relocs",
  "bald-par",
- "bald-rayon",
  "bald-reloc-recovery",
  "bald-resolve-types",
  "bald-veneer-routes",
@@ -14668,7 +14664,6 @@ dependencies = [
  "bald-elf-types",
  "bald-got-key",
  "bald-input-types",
- "bald-layout-merge-types",
  "bald-output-apply-routing",
  "bald-output-apply-types",
  "bald-output-apply-util",
@@ -14690,6 +14685,33 @@ dependencies = [
  "bald-error",
  "bald-input-types",
  "bald-output-apply-types",
+]
+
+[[package]]
+name = "bald-output-apply-x86-64-section"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-elf-abi",
+ "bald-elf-error-policy",
+ "bald-elf-types",
+ "bald-input-types",
+ "bald-layout-placement",
+ "bald-layout-types",
+ "bald-output-apply-errors",
+ "bald-output-apply-merge",
+ "bald-output-apply-routing",
+ "bald-output-apply-types",
+ "bald-output-apply-util",
+ "bald-output-apply-x86-64",
+ "bald-output-apply-x86-64-errors",
+ "bald-output-debug-relocs",
+ "bald-par",
+ "bald-rayon",
+ "bald-reloc-records",
+ "bald-reloc-recovery",
+ "bald-resolve-types",
+ "bald-veneer-routes",
 ]
 
 [[package]]

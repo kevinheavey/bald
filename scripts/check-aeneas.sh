@@ -980,7 +980,8 @@ fresh_extract() (
         --opaque 'bald_output_apply_types::_::applied_symbolic_word::_::call_once' \
         --include bald_output_apply_types::_::size_in_place --include bald_elf_abi::Sym \
         --include bald_reloc_scan::GF_DYNAMIC --include bald_reloc_scan::GF_BASE_REL \
-        --include bald_reloc_scan::GF_STATIC_SIZE --include bald_resolve_types::_::visibility \
+        --include bald_reloc_scan::GF_STATIC_SIZE \
+        --include bald_reloc_scan::GF_INTERPOSABLE --include bald_resolve_types::_::visibility \
         --include bald_reloc::size_in_place --include bald_reloc::symbol_size \
         --include bald_resolve_types::_::is_defsym_alias \
         --include bald_layout_placement::Deletions --include bald_layout_placement::_::is_empty \
@@ -1017,7 +1018,7 @@ fresh_extract() (
     cp "$src"/SiteValue/{TypesExternal,FunsExternal}.lean SiteValue/
     # The outer loop bypasses the x86-64 dispatcher at some PC32 and PLT32 sites.
     frontend --no-code-duplication --start-from crate::scalar --include bald_elf_types \
-        --dest-file "$PWD/scalar.llbc" -- --locked -p bald-output-apply --lib --no-default-features
+        --dest-file "$PWD/scalar.llbc" -- --locked -p bald-output-apply-x86-64-section --lib --no-default-features
     mkdir Scalar
     "$aeneas" -backend lean -all-computable -sequential -no-progress-bar -abort-on-error \
         -split-files -impl-namespace -checks -strict-joins -dest Scalar scalar.llbc
