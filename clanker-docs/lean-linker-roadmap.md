@@ -933,7 +933,7 @@ Counts are from 2026-12-23. Count again with
 | 96 | Input reading, caches, memory and writes | `elf` | 2 | `section-hints` |
 | 97 | **Finished.** [Command-line state and shared options](aeneas.md#small-crates-from-one-catalog) | `args` | 0 | `args-build-elf`, `args-build-id`, `args-common`, `args-diagnostics`, `args-last-wins`, `args-output-mode`, `args-parser`, `args-script-command`, `args-spelling`, `args-state`, `args-values` |
 | 98 | **Finished.** [Option tables, response files and native commands](aeneas.md#option-tables-and-response-files) | `args` | 1 stays | `args-native`, `driver-options`, `native-argv`, `relink-args`, `response-bytes` |
-| 99 | ELF and Mach-O option parsing | `args` | 28 | `args-macho`, `args-parse-a`, `args-parse-b`, `args-parse-macho`, `lld-lto-options`, `macho-driver-ld64` |
+| 99 | **Finished.** [ELF and Mach-O option parsing](aeneas.md#small-crates-from-one-catalog) | `args` | 0 | `args-macho`, `args-parse-a`, `args-parse-b`, `args-parse-macho`, `lld-lto-options`, `macho-driver-ld64` |
 | 100 | PE option parsing | `args` | 0 | Finished |
 | 101 | **Finished.** [PE, PDB and CodeView](aeneas.md#small-crates-from-one-catalog) | `pe` | 0 | `codeview-reindex`, `pdb-msf`, `pdb-msf-write`, `pe-incr-gaps`, `pe-incr-ordered-state`, `pe-write-headers` and others |
 | 102 | **Finished.** [Mach-O and WebAssembly](aeneas.md#small-crates-from-one-catalog) | `macho` or `wasm` | 0 | `macho-commands`, `macho-core`, `macho-dylib-plan`, `macho-fat`, `macho-incr-chain-pages`, `macho-linkedit`, `macho-patch-saved`, `wasm-compress` and others |

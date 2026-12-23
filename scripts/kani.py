@@ -29,13 +29,6 @@ from kani_coverage import REQUIRED, verify
 from static_elf_verification import kani_environment
 
 KANI_VERSION = "0.68.0"
-# Variable elimination over overlapping reads and paired branch targets
-# can exhaust memory. Use the same solver for proofs and fault replays.
-MINISAT = ("--solver", "minisat", "-Z", "unstable-options", "--cbmc-args", "--no-sat-preprocessor")
-# Use the same MiniSat settings in both full proofs and fault replays.
-MINISAT_CRATES = {
-    "bald-args-parse-a", "bald-args-parse-b",
-}
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -73,13 +66,8 @@ def mutation_groups(cases):
 # These short suites leave most of Kani's workers idle on their own.
 # Keep heavy suites and crates with custom verifier flags isolated.
 SHARED_RUN = {
-    "bald-lld-lto-options",
     "bald-validate-slots",
 }
-
-
-def minisat_options(crate):
-    return MINISAT
 
 
 def crate_groups(crates):
@@ -188,22 +176,7 @@ def main() -> int:
             command.extend(["-p", package])
         crate = group[0] if len(group) == 1 else None
         expected = REQUIRED.get(crate, {})
-        if crate == "bald-args-parse-macho":
-            # Without backtrace symbolization the parser tests fit in two
-            # compiler processes, followed by three verifier workers.
-            jobs = ["--jobs", "3", "--output-format=terse"] if args.parallel else []
-            build_env = dict(env, CARGO_BUILD_JOBS="2" if args.parallel else "1")
-            rc = verify([*command, *jobs], ROOT, build_env, expected)
-        elif crate in MINISAT_CRATES:
-            # Two workers unless a suite is known to fit more: each MiniSat
-            # proof can use several GiB.
-            workers = {
-                "bald-args-parse-a": "4", "bald-args-parse-b": "3",
-            }.get(crate, "2")
-            jobs = ["--jobs", workers, "--output-format=terse"] if args.parallel else []
-            rc = verify([*command, *jobs, *minisat_options(crate)], ROOT, env, expected)
-        else:
-            rc = verify([*command, *flags], ROOT, env, expected)
+        rc = verify([*command, *flags], ROOT, env, expected)
         results.append((label, rc, time.monotonic() - start))
         if github:
             print("::endgroup::", flush=True)

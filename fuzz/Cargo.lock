@@ -198,6 +198,7 @@ dependencies = [
  "bald-args-elf",
  "bald-args-state",
  "bald-args-unresolved",
+ "bald-args-z-loader",
 ]
 
 [[package]]
@@ -366,6 +367,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-args-macho-switches"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-args-common",
+ "bald-args-macho",
+ "bald-args-state",
+ "bald-args-values",
+]
+
+[[package]]
 name = "bald-args-native"
 version = "18.0.0"
 dependencies = [
@@ -502,6 +514,7 @@ dependencies = [
  "bald-args-common",
  "bald-args-elf",
  "bald-args-macho",
+ "bald-args-macho-switches",
  "bald-args-output-mode",
  "bald-args-spelling",
  "bald-args-state",
@@ -886,6 +899,7 @@ dependencies = [
  "bald-args-gnu-defaults",
  "bald-args-spelling",
  "bald-args-state",
+ "bald-args-z-loader",
  "bald-args-z-switches",
  "bald-elf-types",
  "bald-error",
@@ -893,6 +907,15 @@ dependencies = [
  "bald-layout-control",
  "bald-lto-control",
  "twox-hash",
+]
+
+[[package]]
+name = "bald-args-z-loader"
+version = "1.0.0"
+dependencies = [
+ "bald-args-spelling",
+ "bald-args-state",
+ "bald-elf-types",
 ]
 
 [[package]]

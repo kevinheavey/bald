@@ -4,6 +4,7 @@ use bald_driver_options::macho_arity as arity;
 
 use crate::State;
 use bald_args_macho::option_policy::{already, ignored, unsupported};
+use bald_args_macho_switches::UNKNOWN_ICF;
 
 pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
     arg: &str,
@@ -269,5 +270,3 @@ pub(crate) fn reject_misread_prefix(arg: &str, ld64_syntax: bool) -> Result<()> 
     }
     Ok(())
 }
-
-pub(crate) const UNKNOWN_ICF: &str = "unknown --icf=OPTION ";

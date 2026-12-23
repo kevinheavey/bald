@@ -68,21 +68,12 @@ impl<'a> BackendErrors<'a> {
 impl<'a> Requests<'a> {
     #[inline]
     pub fn linker_workers<const LIMIT: usize>(&self) -> Result<Option<usize>, ThreadError<'a>> {
-        self.parse_linker_workers(|workers| workers > LIMIT)
-    }
-
-    #[inline]
-    fn parse_linker_workers(
-        &self,
-        exceeds_limit: impl FnOnce(usize) -> bool,
-    ) -> Result<Option<usize>, ThreadError<'a>> {
         let Some(value) = self.threads else { return Ok(None) };
         let workers = llvm_unsigned(value, 0)
             .and_then(|n| u32::try_from(n).ok())
-            .and_then(NonZeroU32::new)
-            .ok_or(ThreadError::Invalid(value))?;
-        let workers = workers.get() as usize;
-        if exceeds_limit(workers) {
+            .filter(|&n| n != 0)
+            .ok_or(ThreadError::Invalid(value))? as usize;
+        if workers > LIMIT {
             return Err(ThreadError::AboveLimit(value));
         }
         Ok(Some(workers))
@@ -90,15 +81,28 @@ impl<'a> Requests<'a> {
 
     #[inline]
     pub fn partition_count(&self) -> Result<Partitions, &'a str> {
-        self.partitions.map(|text| super::partition_count(text).ok_or(text)).transpose().map(Partitions)
+        let Some(text) = self.partitions else { return Ok(Partitions(None)) };
+        match super::read_partitions(text) {
+            Some(count) => Ok(Partitions(Some(count))),
+            None => Err(text),
+        }
     }
 
     #[inline]
     pub fn backend(&self, partitions: Partitions) -> Result<Backend, BackendErrors<'a>> {
-        match (partitions.0, self.thin_jobs()) {
-            (Some(0), jobs) => Err(BackendErrors::ZeroPartitions { invalid_jobs: jobs.err() }),
-            (_, Err(text)) => Err(BackendErrors::InvalidJobs(text)),
-            (n, Ok(jobs)) => Ok(Backend { partitions: n.and_then(NonZeroU32::new), jobs }),
+        let jobs = self.thin_jobs();
+        let partitions = match partitions.0 {
+            None => None,
+            Some(count) => {
+                let Some(count) = NonZeroU32::new(count) else {
+                    return Err(BackendErrors::ZeroPartitions { invalid_jobs: jobs.err() });
+                };
+                Some(count)
+            }
+        };
+        match jobs {
+            Ok(jobs) => Ok(Backend { partitions, jobs }),
+            Err(text) => Err(BackendErrors::InvalidJobs(text)),
         }
     }
 
@@ -121,6 +125,3 @@ impl<'a> Requests<'a> {
 pub fn cache_policy(value: &str) -> anyhow::Result<&str> {
     super::cache_policy::lld_operand(value)
 }
-
-#[cfg(kani)]
-mod proofs;

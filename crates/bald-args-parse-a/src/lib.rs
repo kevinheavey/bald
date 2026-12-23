@@ -1,10 +1,7 @@
 mod driver;
 mod elf;
 mod reporting;
-#[cfg(not(kani))]
 mod unresolved_action;
-#[cfg(kani)]
-pub mod unresolved_action;
 use anyhow::{Result, bail};
 use bald_args_common::{Input, InputKind};
 use bald_args_elf::{Bsymbolic, SectionOrder};

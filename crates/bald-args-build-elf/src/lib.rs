@@ -56,7 +56,7 @@ pub fn build_elf_args(
     Ok(ElfArgs {
         output_kind,
         layout: LayoutArgs {
-            execstack: if z.flags.execstack_if_needed && z.execstack != Some(true) { None } else { z.execstack },
+            execstack: bald_args_z_loader::stack_permission(&z),
             no_section_headers: z.no_section_headers,
             build_id,
             relro,

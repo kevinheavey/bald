@@ -12,20 +12,14 @@ the archive link and reject the DSO link. A later `-r` can change which
 provider is selected even after the operand has been read. GNU and LLD also
 disagree on whether forced output survives a fatal warning.
 
-Four Kani harnesses check this decision as one contract for both drivers.
-The base case uses the parser defaults after the entry object. One induction step per driver selects an arbitrary state of its production
-ELF output type and one more option or operand. Kani checks the mode
-invariants on those states without a validity assumption.
-It compares the production state to an independent model after each accepted
-step. That includes the search setting at each library operand, the saved
-settings restored by successive pops, and both sources' unresolved policies.
-The final harness checks mode conflicts, each operand's effective search
-after finalization, which providers' undefined references require reporting,
-and whether their combined diagnostics block an otherwise successful output.
-Kani must reach a pop that preserves four operands and a mix of archive and
-DSO providers that produces two warnings. It must also reach a partial link
-overriding an earlier dynamic search, GNU shared-mode history, and LLD
-promoting a forced-output warning.
+[LinkContract](../verification/aeneas/LinkContract.lean) proves this decision as one
+contract for both drivers. A small machine of flags describes the options. From the
+parser's defaults, any run of options, libraries and scopes takes the production state
+to the machine's state: the output kind, the search setting at each library operand,
+the settings that each pop restores, and both sources' unresolved policies. The theorem
+ends with the verdict of the link: a mode conflict, each operand's effective search after
+finalization, which undefined references are reported, and whether the diagnostics block
+an otherwise successful output.
 
 | Modeled events | Canonical switches |
 | --- | --- |
@@ -34,28 +28,26 @@ promoting a forced-output warning.
 | Diagnostic and output policy | `--warn-unresolved-symbols`, `--error-unresolved-symbols`, `--noinhibit-exec`, `--fatal-warnings`, `--no-fatal-warnings`, `-w` |
 | Position and scope | `--push-state`, `--pop-state`, a required `-l` operand |
 
-The induction covers arbitrary finite interleavings of these 23 switch effects
-after the entry object, with up to four library operands and up to four
-simultaneously open scopes. The number of times scopes can open and close is
-unbounded. The proof checks an empty-stack pop and both drivers' mode
-conflicts. Each library has compatible archive and DSO providers, its archive
+The number of libraries, open scopes and reports is unbounded. A pop without a push is
+an error. Each library has compatible archive and DSO providers, its archive
 member is required, and its selected provider contributes one distinct,
 ordinary, default-visible undefined reference. The output filename is fresh
-and there are no unrelated diagnostics or link failures. The proof starts
+and there are no unrelated diagnostics or link failures. The theorem starts
 at the semantic handlers for normalized options and ends at the output
 policy. The order of diagnostic messages, filesystem lookup and emitted
-bytes are outside that proof. The native checks exercise those links from
+bytes are outside it. The native checks exercise those links from
 argv through execution.
 
-Run the full check on x86-64 Linux with Kani 0.68.0, GNU binutils, LLD and
+Run the full check on x86-64 Linux with GNU binutils, LLD and
 the glibc interpreter at `/lib64/ld-linux-x86-64.so.2`:
 
 ```sh
 python3 scripts/verify-elf-cli-contract.py
 ```
 
-The checker runs the four contract harnesses and the search-path proof
-below. Its 5,760 single-library link invocations cross five mode histories, both
+The theorem is part of the `args` catalog
+(`scripts/check-crates-aeneas.py --format args ~/aeneas args-parse-a`).
+The checker's 5,760 single-library link invocations cross five mode histories, both
 search settings, all nine object/DSO policy pairs, and all 16 combinations
 of warning severity, promotion, suppression and forced output on each of four
 drivers. It checks ELF type, the PIE flag, the provider's symbol and dynamic
@@ -138,28 +130,20 @@ cargo kani --tests -p bald-args-parse-a --harness gnu_library_search_after_mode_
 
 ### Coverage and reproduction
 
-The defaults and transition harnesses call the production handlers for
-`-r`, `-shared`, `-pie`, `-no-pie`, `-static`, `-Bstatic` and `-Bdynamic`.
-GNU stores a single current output kind. Every shared state carries the fact
+The contract above covers `-r`, `-shared`, `-pie`, `-no-pie`, `-static`, `-Bstatic` and
+`-Bdynamic`. GNU stores a single current output kind. Every shared state carries the fact
 that `-shared` occurred, and a later kind can retain that history. LLD stores
 three pending requests so a later `-no-pie` can repair a conflict. Both
-representations belong to the production parser.
+representations belong to the production parser. A rejected GNU mode transition
+preserves the preceding mode and library search.
 
-The transition proof starts from every value of each driver's ELF mode type.
-It compares the next state and finalization result with an independent switch
-table. Together with the default case this covers any finite ordering of the
-seven switches. A rejected GNU mode transition preserves the preceding mode
-and library search. The proof also checks the GNU leading-static marker,
-shared-mode history and the effective search for an earlier and a later
-operand. A third harness captures operands inside and after a scope containing
-`-r`, with or without a later `-no-pie` and `-Bdynamic`.
-
-A fourth harness checks the effects of clearing PIE for gold, suppressing
-dynamic output for GNU raw formats, and entering platform-specific mode
-through a PE shared setting or a Mach-O output selection. It checks the
-result of that transition from every ELF mode, including a Mach-O dylib with
-PIE and no earlier ELF `-shared`. The input-scope harnesses below cover the
-stack operations.
+[OutputPlatform](../verification/aeneas/OutputPlatform.lean) lists everything that one
+accepted switch changes, for any frontend and any earlier settings. It also covers
+clearing PIE for gold, suppressing dynamic output for GNU raw formats, and
+platform-specific modes through a PE shared setting or a Mach-O output selection, from
+every state. None of these counts as an ELF `-shared`, and a Mach-O dylib may ask for PIE.
+A [native test](../crates/bald-args-plain/tests/link_mode_apply.rs) checks that the
+parser stores each setting in its place.
 
 | CLI operation | Spellings exercised in complete links |
 | --- | --- |
@@ -385,18 +369,12 @@ To replay the original failing assertion at that commit:
 cargo kani --tests -p bald-args-parse-a --harness gnu_unresolved_severity_pair -Z concrete-playback --concrete-playback print
 ```
 
-The fixed default and transition harnesses use the production option handler,
-ordinary-reference diagnostic classification, and fatal-warning publication
-check. They start from every typed combination of requested severity and output
-retention and check one option step against the independent model. Together
-with the default, this covers every finite sequence of the six switches in both
-drivers. The transition also checks the `--no-warnings` spelling and the GNU
-`--noinhibit_exec` alias, including rejection by LLD. The reporting decision is
-symbolic, so each state is checked with a reported and an ignored reference. Both
-dialects' outcomes for an otherwise fatal warning under forced output have
-explicit reachability checks. As a sensitivity check, mapping every forced
-output to `ReportOnly` makes the transition proof fail for GNU warning mode.
-The proof assumes one ordinary reference and no independent cause of link failure.
+[LinkContract](../verification/aeneas/LinkContract.lean) covers any run of the six switches
+in both drivers, through ordinary-reference diagnostic classification and the
+fatal-warning publication check, for any number of reports.
+[DiagnosticEffects](../verification/aeneas/DiagnosticEffects.lean) adds the diagnostics that
+the link shares, the `--no-warnings` spelling and the GNU `--noinhibit_exec` alias, which LLD
+rejects. The theorems assume ordinary references and no independent cause of link failure.
 
 Run `python3 scripts/verify-elf-unresolved-severity.py` with the same x86-64
 Linux toolchain. Pass `--linker PATH` for native checks only. The 1,484 links

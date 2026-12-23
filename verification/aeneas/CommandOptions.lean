@@ -339,7 +339,8 @@ theorem took_mode {a : Str} {ws : List Str} {b : Bald σ} {s : State} {k : Nat} 
     simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,leave_none later.removal,bind_ok,
       core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2.1,later.forced.2.2.1,later.forced.2.2.2,ld64,out,gnu]
     simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,p,common,
-      core.option.Try.branch,bald_args_plain.link_mode.apply,ld64,out,whole,alloc.vec.Vec.is_empty,core.result.Result.Insts.CoreOpsTry.branch]
+      core.option.Try.branch,bald_args_plain.link_mode.apply,bald_args_plain.link_mode.settle,
+        bald_args_macho.MachoArgs.uses_macho_options,core.option.Option.is_some,ld64,out,whole,alloc.vec.Vec.is_empty,core.result.Result.Insts.CoreOpsTry.branch]
   | Archive =>
     refine ⟨⟨{input with link_static := true},stack,common g,
       {layout with static_mode := layout.static_mode || decide (input.inputs.length = 0)},link,dynamic,macho⟩,
@@ -348,15 +349,19 @@ theorem took_mode {a : Str} {ws : List Str} {b : Bald σ} {s : State} {k : Nat} 
     simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,leave_none later.removal,bind_ok,
       core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2.1,later.forced.2.2.1,later.forced.2.2.2,ld64,out,gnu]
     simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,p,common,
-      core.option.Try.branch,bald_args_plain.link_mode.apply,ld64,out,core.result.Result.Insts.CoreOpsTry.branch,
+      core.option.Try.branch,bald_args_plain.link_mode.apply,bald_args_plain.link_mode.settle,
+        bald_args_macho.MachoArgs.uses_macho_options,core.option.Option.is_some,ld64,out,core.result.Result.Insts.CoreOpsTry.branch,
       bald_args_output_mode.OutputMode.lld,alloc.vec.Vec.is_empty]
+    cases macho; simp_all
   | Dynamic =>
     refine ⟨⟨{input with link_static := false},stack,common g,layout,link,dynamic,macho⟩,start fun it j => ?_,
       ⟨loud,⟨ld64,out,packs⟩,⟨g,rfl,kind⟩,output,entry,dirs,forced,gc,header,finish,switches,loader⟩,⟨room' _,r1,r2⟩⟩
     simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,leave_none later.removal,bind_ok,
       core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2.1,later.forced.2.2.1,later.forced.2.2.2,ld64,out,gnu]
     simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,p,common,
-      core.option.Try.branch,bald_args_plain.link_mode.apply,ld64,out,core.result.Result.Insts.CoreOpsTry.branch]
+      core.option.Try.branch,bald_args_plain.link_mode.apply,bald_args_plain.link_mode.settle,
+        bald_args_macho.MachoArgs.uses_macho_options,core.option.Option.is_some,alloc.vec.Vec.is_empty,ld64,out,core.result.Result.Insts.CoreOpsTry.branch]
+    cases macho; simp_all
   | Pie =>
     refine ⟨⟨input,stack,common (.Pie y),layout,link,dynamic,
       {macho with pie := true}⟩,start fun it j => ?_,
@@ -364,17 +369,19 @@ theorem took_mode {a : Str} {ws : List Str} {b : Bald σ} {s : State} {k : Nat} 
     simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,leave_none later.removal,bind_ok,
       core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2.1,later.forced.2.2.1,later.forced.2.2.2,ld64,out,gnu]
     simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,p,common,pie,
-      core.option.Try.branch,bald_args_plain.link_mode.apply,ld64,out,core.result.Result.Insts.CoreOpsTry.branch,
+      core.option.Try.branch,bald_args_plain.link_mode.apply,bald_args_plain.link_mode.settle,
+        bald_args_macho.MachoArgs.uses_macho_options,core.option.Option.is_some,alloc.vec.Vec.is_empty,ld64,out,core.result.Result.Insts.CoreOpsTry.branch,
       bald_args_output_mode.OutputMode.select]
-    split <;> simp_all
   | Executable =>
     refine ⟨⟨input,stack,common (.Executable x),layout,link,dynamic,macho⟩,start fun it j => ?_,
       ⟨same _,⟨ld64,out,packs⟩,⟨_,rfl,.executable x⟩,output,entry,dirs,forced,gc,header,finish,switches,loader⟩,⟨room,r1,r2⟩⟩
     simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,leave_none later.removal,bind_ok,
       core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2.1,later.forced.2.2.1,later.forced.2.2.2,ld64,out,gnu]
     simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,p,common,ex,
-      core.option.Try.branch,bald_args_plain.link_mode.apply,ld64,out,core.result.Result.Insts.CoreOpsTry.branch,
+      core.option.Try.branch,bald_args_plain.link_mode.apply,bald_args_plain.link_mode.settle,
+        bald_args_macho.MachoArgs.uses_macho_options,core.option.Option.is_some,alloc.vec.Vec.is_empty,ld64,out,core.result.Result.Insts.CoreOpsTry.branch,
       bald_args_output_mode.OutputMode.select]
+    cases macho; simp_all
   | Shared dll =>
     cases dll
     · refine ⟨⟨input,stack,common .Shared,layout,link,dynamic,macho⟩,start fun it j => ?_,
@@ -382,8 +389,10 @@ theorem took_mode {a : Str} {ws : List Str} {b : Bald σ} {s : State} {k : Nat} 
       simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,leave_none later.removal,bind_ok,
         core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2.1,later.forced.2.2.1,later.forced.2.2.2,ld64,out,gnu]
       simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,p,common,shared,
-        core.option.Try.branch,bald_args_plain.link_mode.apply,ld64,out,core.result.Result.Insts.CoreOpsTry.branch,
+        core.option.Try.branch,bald_args_plain.link_mode.apply,bald_args_plain.link_mode.settle,
+        bald_args_macho.MachoArgs.uses_macho_options,core.option.Option.is_some,alloc.vec.Vec.is_empty,ld64,out,core.result.Result.Insts.CoreOpsTry.branch,
         bald_args_output_mode.OutputMode.select]
+      cases macho; simp_all
     · exact (plain.1 rfl).elim
   | Relocatable c => exact (plain.2 c rfl).elim
 

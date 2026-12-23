@@ -3,13 +3,10 @@ use bald_args_diagnostics::Diagnostics;
 use bald_args_elf::{DebugCompress, HashStyle, OrphanHandling, Unresolved};
 use bald_args_state::ElfLayoutState;
 use bald_args_state::{PrintRequest, ZOptions};
-use bald_elf_types::{
-    DF_1_GLOBAL, DF_1_INITFIRST, DF_1_INTERPOSE, DF_1_LOADFLTR, DF_1_NODEFLIB, DF_1_NODELETE, DF_1_NODUMP, DF_1_NOOPEN,
-    DF_1_ORIGIN, DF_ORIGIN,
-};
 use bald_error::implementation::{literal, message as msg, missing_message as missing_msg};
 use bald_layout_control::{InvalidSectionAddress, SeparateCode};
 use std::path::{Path, PathBuf};
+
 /// Consume the next option value, retaining the flag in missing-value errors.
 #[inline]
 pub fn required_value<'arg>(argv: &mut impl Iterator<Item = &'arg str>, flag: &str) -> Result<&'arg str> {
@@ -104,6 +101,9 @@ pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored:
         switch.set(z, on);
         return Ok(());
     }
+    if bald_args_z_loader::request(kw, z, lld).map_err(|_| msg(format!("-z '{kw}': bad value")))? {
+        return Ok(());
+    }
     let number = |text| {
         if lld {
             bald_args_spelling::numbers::llvm_unsigned(text, 0)
@@ -117,11 +117,6 @@ pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored:
             return Err(msg(format!("invalid {kw}: ")));
         }
         "memory-seal" | "nomemory-seal" if !lld => z.flags.memory_seal = Some(kw == "memory-seal"),
-        // Executable only when an input's .note.GNU-stack asks — bald's
-        // default decision — but asked for, so not worth a warning. As in
-        // mold, it outlasts a later `-z noexecstack` and yields to
-        // `-z execstack`.
-        "execstack-if-needed" => z.flags.execstack_if_needed = true,
         s if s.starts_with("start-stop-visibility=") => {
             z.flags.symbols.start_stop_visibility = Some(match &s["start-stop-visibility=".len()..] {
                 "default" => 0,
@@ -151,11 +146,6 @@ pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored:
             }
             z.max_page_size = (v != 0).then_some(v);
         }
-        "global" => z.flags.dt_flags_1 |= DF_1_GLOBAL,
-        // DF_1_GLOBAUDIT: DT_AUDIT applies to every object the process loads.
-        "globalaudit" => z.flags.dt_flags_1 |= 0x0100_0000,
-        // DF_GNU_1_UNIQUE: the loader loads this object at most once.
-        "unique" => z.flags.gnu_flags_1 |= 1,
         s if s.starts_with("call-nop=") => {
             let value = &s["call-nop=".len()..];
             z.flags.call_nop = match value {
@@ -178,27 +168,6 @@ pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored:
         "noreloc-overflow" => z.flags.no_reloc_overflow = true,
         "common" | "nocommon" => z.flags.common_type = Some(kw == "common"),
         "unique-symbol" | "nounique-symbol" => z.flags.unique_locals = kw == "unique-symbol",
-        "nounique" => z.flags.gnu_flags_1 &= !1,
-        "initfirst" => z.flags.dt_flags_1 |= DF_1_INITFIRST,
-        "interpose" => z.flags.dt_flags_1 |= DF_1_INTERPOSE,
-        "loadfltr" => z.flags.dt_flags_1 |= DF_1_LOADFLTR,
-        "nodefaultlib" => z.flags.dt_flags_1 |= DF_1_NODEFLIB,
-        "nodelete" => z.flags.dt_flags_1 |= DF_1_NODELETE,
-        "nodlopen" => z.flags.dt_flags_1 |= DF_1_NOOPEN,
-        "nodump" => z.flags.dt_flags_1 |= DF_1_NODUMP,
-        // ld sets the old flag as well: a loader that predates DT_FLAGS_1
-        // still has to know it must expand $ORIGIN.
-        "origin" => {
-            z.flags.dt_flags_1 |= DF_1_ORIGIN;
-            z.flags.dt_flags |= DF_ORIGIN;
-        }
-        s if s.starts_with("stack-size=") => {
-            z.flags.stack_size = Some(
-                number(&s["stack-size=".len()..])
-                    .filter(|value| lld || *value <= i64::MAX as u64)
-                    .ok_or_else(|| msg(format!("-z '{s}': bad value")))?,
-            );
-        }
         "ibt" | "force-ibt" => {
             // lld refuses a forced IBT mark over a PLT without landing pads.
             if z.flags.cet.retpoline_plt {
@@ -322,9 +291,6 @@ pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored:
         // GC roots, or dynamic-symbol policy. None is safe to consume as a
         // compatibility no-op.
         "execute-only" => ignored(kw),
-        // lld's: no PT_GNU_STACK header at all; the loader's default
-        // stack (executable on some old kernels) applies.
-        "nognustack" => z.flags.nognustack = true,
         // lld's tombstone for a dead reference from a non-allocated section.
         s if s.starts_with("dead-reloc-in-nonalloc=") => {
             let rule = &s["dead-reloc-in-nonalloc=".len()..];
@@ -397,9 +363,11 @@ pub fn lld_ignores_z(kw: &str) -> bool {
             | "report-relative-reloc"
             | "rewrite-endbr"
             | "norewrite-endbr"
-    ) || ["call-nop=", "isa-level-report=", "lam-report=", "lam-u48-report=", "lam-u57-report="]
-        .iter()
-        .any(|prefix| kw.starts_with(prefix))
+    ) || kw.starts_with("call-nop=")
+        || kw.starts_with("isa-level-report=")
+        || kw.starts_with("lam-report=")
+        || kw.starts_with("lam-u48-report=")
+        || kw.starts_with("lam-u57-report=")
 }
 /// The `=none|warning|error` of `-z bti-report`, `-z gcs-report` or `-z
 /// gcs-report-dynamic`; GNU ld reads the bare option as `=warning`.
