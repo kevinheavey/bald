@@ -772,6 +772,27 @@ fn a_used_duplicate_keeps_the_selected_bitcode_comdat() {
     }
 }
 
+/// A data import defines `__imp_X` alone, so `/alternatename` still supplies
+/// X, and GC keeps the section that does. LTO gives each variable its own.
+#[test]
+fn an_alternate_name_beside_a_data_import_survives_gc() {
+    let Some(library) = library() else {
+        return;
+    };
+    let t = P::new();
+    let target = "x86_64-pc-windows-msvc";
+    let definition = write_fixture(t.path("ext.def"), "LIBRARY ext.dll\nEXPORTS\n  value DATA\n");
+    let import = t.path("ext.lib");
+    run(Command::new("llvm-dlltool").args(["-m", "i386:x86-64", "-d"]).arg(&definition).arg("-l").arg(&import));
+    let source = "int fallback = 42; extern int value; int entry(void) { return value; }\n\
+        #pragma comment(linker, \"/alternatename:value=fallback\")\n";
+    for mode in ["-fno-lto", "-flto", "-flto=thin"] {
+        let object = t.cc_flags(target, "entry.c", source, &[mode, "-fdata-sections", "-O2"]);
+        run(command(&t, &library, "x64").arg("/include:__imp_value").args([&object, &import]).env("BALD_CACHE", "0"));
+        assert!(pe_section_bytes(&t.path("app.exe"), b".data").starts_with(&[42, 0, 0, 0]), "{mode}");
+    }
+}
+
 /// lld-link's LTO tuning, which Chromium-style Windows ThinLTO builds pass:
 /// `/opt:lldltojobs=`, `/opt:lldltocgo=` (the code-generation level),
 /// `/opt:lldltopartitions=`, `/lldltocachepolicy:` and `-mllvm:` with a
