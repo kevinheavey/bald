@@ -630,7 +630,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe-gnu"
-version = "21.0.0"
+version = "21.1.0"
 dependencies = [
  "bald-args-common",
  "bald-args-elf",
@@ -4235,7 +4235,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-unmap"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "bald-execution",
  "bald-output-digest",

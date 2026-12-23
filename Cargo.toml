@@ -88,7 +88,7 @@ bald-args-parser = { path = "crates/bald-args-parser", version = "5.0.0" }
 bald-args-pe = { path = "crates/bald-args-pe", version = "20.0.0" }
 bald-args-pe-compat = { path = "crates/bald-args-pe-compat", version = "38.0.0" }
 bald-args-pe-defaults = { path = "crates/bald-args-pe-defaults", version = "37.0.0" }
-bald-args-pe-gnu = { path = "crates/bald-args-pe-gnu", version = "21.0.0" }
+bald-args-pe-gnu = { path = "crates/bald-args-pe-gnu", version = "21.1.0" }
 bald-args-pe-conflicts = { path = "crates/bald-args-pe-conflicts", version = "31.0.0" }
 bald-args-pe-lld = { path = "crates/bald-args-pe-lld", version = "13.0.0" }
 bald-args-pe-mingw = { path = "crates/bald-args-pe-mingw", version = "37.0.0" }
@@ -1032,7 +1032,7 @@ bald-output-synthetic = { path = "crates/bald-output-synthetic", version = "3.0.
 bald-output-tail = { path = "crates/bald-output-tail", version = "17.0.0" }
 bald-output-strtab = { path = "crates/bald-output-strtab", version = "7.0.0" }
 bald-output-tail-compare = { path = "crates/bald-output-tail-compare", version = "2.0.0" }
-bald-output-unmap = { path = "crates/bald-output-unmap", version = "5.0.0" }
+bald-output-unmap = { path = "crates/bald-output-unmap", version = "5.1.0" }
 bald-output-windows-map = { path = "crates/bald-output-windows-map", version = "2.0.0" }
 bald-par = { path = "crates/bald-par", version = "2.0.0" }
 bald-thread-reservoir = { path = "crates/bald-thread-reservoir", version = "1.0.0" }
