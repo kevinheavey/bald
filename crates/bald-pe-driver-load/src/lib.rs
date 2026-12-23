@@ -442,7 +442,7 @@ pub fn load<'link>(
     let (optional_start, imported_directives) = (command_directives.len(), whole_directives.len());
     for (name, object) in inputs::driver_optional_includes(
         par,
-        lld,
+        (lld, pe_args.auto_import.unwrap_or(true)),
         &pe_args.include_optional,
         undefined.iter().map(|name| name.as_bytes()).chain(script_requests.iter().map(Vec::as_slice)),
         &pe_args.include_glob,

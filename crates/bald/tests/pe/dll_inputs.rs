@@ -562,7 +562,8 @@ fn lld_reads_dll_inputs_in_their_place() {
 }
 
 /// An optional reference to a DLL's data takes the address auto-import gives
-/// the name once another object needs it.
+/// the name once something else needs it: another object, or GNU ld's `-u`.
+/// `ld.lld` leaves optional references null.
 #[test]
 fn optional_data_references_follow_an_auto_import() {
     for triple in ["i686-w64-mingw32", "x86_64-w64-mingw32"] {
@@ -583,10 +584,13 @@ fn optional_data_references_follow_an_auto_import() {
         let strong = mingw.cc(&t, "strong", "extern int value; int other(void) { return value - 38; }");
         let none = mingw.cc(&t, "none", "int other(void) { return 2; }");
         // GCC reads it through a strong `.refptr.value` on x64.
-        let unneeded = if triple.starts_with("i686") { 3 } else { 42 };
+        let (undefined, unneeded) = if triple.starts_with("i686") { ("_value", 3) } else { ("value", 42) };
         for provider in [&library, &dll] {
-            for (other, expected) in [(&strong, 42), (&none, unneeded)] {
-                let args = [main.as_os_str(), other.as_os_str(), provider.as_os_str()];
+            for (other, options, expected) in
+                [(&strong, &[][..], 42), (&none, &["-u", undefined][..], 42), (&none, &[][..], unneeded)]
+            {
+                let mut args = os(options);
+                args.extend([main.as_os_str(), other.as_os_str(), provider.as_os_str()]);
                 let (image, _, _) = mingw.link_both(&t, &args);
                 assert_exit(&image, expected);
             }

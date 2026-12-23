@@ -220,10 +220,11 @@ fn import_helper(bytes: &[u8]) -> bool {
 /// driver passes `-u` as /includeoptional, which roots library members only.
 /// A name is paired with `true` when a plain object defines it: lld-link's
 /// /INCLUDEGLOB roots such a definition as /INCLUDE does.
+/// With `auto_import`, a library's `__imp_x` also provides GNU ld's `-u x`.
 #[inline(always)]
 pub fn driver_optional_includes<'a>(
     par: &bald_par::Par,
-    lld: bool,
+    (lld, auto_import): (bool, bool),
     requested: &'a [String],
     undefined: impl Iterator<Item = &'a [u8]>,
     globs: &[String],
@@ -231,23 +232,23 @@ pub fn driver_optional_includes<'a>(
 ) -> Result<Vec<(Vec<u8>, bool)>> {
     let optional: Vec<&[u8]> = requested.iter().map(String::as_bytes).chain(undefined).collect();
     let object_roots = if lld { &[][..] } else { &optional[requested.len()..] };
-    optional_roots(par, (&optional, object_roots), globs, datas)
+    optional_roots(par, (&optional, object_roots, auto_import && !lld), globs, datas)
 }
 
 /// Names defined by a library or matched by `/INCLUDEGLOB`, and the
 /// `object_roots` (GNU ld's `-u`) that a plain object defines.
 pub fn optional_includes(
     par: &bald_par::Par,
-    optional: (&[&[u8]], &[&[u8]]),
+    (optional, object_roots): (&[&[u8]], &[&[u8]]),
     globs: &[String],
     datas: &[&[u8]],
 ) -> Result<Vec<Vec<u8>>> {
-    Ok(optional_roots(par, optional, globs, datas)?.into_iter().map(|(name, _)| name).collect())
+    Ok(optional_roots(par, (optional, object_roots, false), globs, datas)?.into_iter().map(|(name, _)| name).collect())
 }
 
 fn optional_roots(
     par: &bald_par::Par,
-    (optional, object_roots): (&[&[u8]], &[&[u8]]),
+    (optional, object_roots, slots): (&[&[u8]], &[&[u8]], bool),
     globs: &[String],
     datas: &[&[u8]],
 ) -> Result<Vec<(Vec<u8>, bool)>> {
@@ -276,6 +277,9 @@ fn optional_roots(
         if coff_archive::is_archive(data) {
             for (name, _) in coff_archive::Archive::parse(par, data)?.index {
                 if let Some(found) = library.get_mut(name) {
+                    *found = true;
+                }
+                if slots && let Some(found) = name.strip_prefix(b"__imp_").and_then(|name| library.get_mut(name)) {
                     *found = true;
                 }
                 consider(name, false, false, &mut matched);
@@ -331,7 +335,9 @@ impl<'a> DefaultIncludes<'a> {
             }
         }
         self.scanned = requests.len();
-        for (name, _) in driver_optional_includes(par, true, self.names, std::iter::empty(), self.globs, &libraries)? {
+        for (name, _) in
+            driver_optional_includes(par, (true, false), self.names, std::iter::empty(), self.globs, &libraries)?
+        {
             roots.push(name);
         }
         Ok(())
