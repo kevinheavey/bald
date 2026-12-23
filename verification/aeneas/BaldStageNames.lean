@@ -1,4 +1,5 @@
 import BaldStage
+import LinkReferenceTargets
 
 /-! Stages 79 to 82, 86 and 90: which objects, definitions and sections
 take part in a link. The reference has several names of its own to choose
@@ -177,15 +178,11 @@ structure Knows (x : Settings) (d : Demand) (raw : List ByteArray) (us : List (P
 
 /-! ## Stage 86: relocations -/
 
-/-- Any layout of these parts that puts nothing anywhere. It has the right
-IDs, which is all that decides whether each field has a target. -/
-def blank (j : LinkObjects.Job) (parts : List Part) : Layout :=
-  parts.map (fun p => ⟨p.block.id,0,0⟩) ++ j.absoluteBases
+export LinkReference.Targets (blank)
 
-/-- Stage 86. Each live field has a target in the program, also in
-thread-local data. Bald can still
-reserve entries of tables, such as the GOT. No field of the reference
-refers to those, so nothing is claimed about them. -/
+/-- Each live field has a target in the program, also in thread-local data. The
+reference checks this while it selects the program, so it holds for every
+target (`Selects.scanned`). -/
 structure Scanned (t : Target) : Prop where
   sound : LinkResolve.Sound t.job.source.input
   covered : covers t.all.source (blank t.job (t.job.parts ++ t.tls)) (oracle t.job.source.input) = true

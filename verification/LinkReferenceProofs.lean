@@ -83,6 +83,7 @@ import LinkReferenceRiscVReturnProofs
 import LinkReferenceIntervals
 import LinkReferenceSequenceProofs
 import LinkReferenceEquivalence
+import LinkReferenceTargets
 import LinkReferenceWholeProofs
 import LinkReferenceReplay
 import LinkReferenceFold
@@ -467,7 +468,7 @@ run_cmd do
       ``ScriptOrigins.pick_exact, ``Sequence.once, ``selected_member_slot, ``inspected_inputs, ``Sequence.advance_exact, ``Sequence.advance_success, ``Sequence.occurrence, ``Sequence.lower_exact,
       ``Whole.physical, ``Whole.expand_iff, ``Whole.interval, ``Whole.prepared_slot,
       ``Equivalence.reference_equivalent, ``Named.Placed.loads,
-      ``Equivalence.audited, ``Equivalence.audited_runtime,
+      ``Equivalence.audited, ``Equivalence.audited_runtime, ``Targets.ordinary, ``Targets.runtime,
       ``linked, ``executable_entry, ``verifyAt_iff, ``auditImage_iff, ``audited_link,
       ``audit_agrees, ``revision_agrees, ``LinkReference.compare, ``LinkPlan.Correct.targets, ``LinkObjects.archive_exact,
       ``LinkFinish.finish_loaded, ``LinkFinish.Stage.run_extends, ``LinkFinish.debugSections_hold, ``LinkZlib.deflate_sound,

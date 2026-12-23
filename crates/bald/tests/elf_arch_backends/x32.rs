@@ -182,3 +182,88 @@ fn tls_rewrites_respect_x32_instruction_lengths() {
         assert_eq!(t.dump(".text"), expected);
     }
 }
+
+/// A library for an x32 program: a function, a variable and what a program
+/// needs to compare addresses.
+fn x32_library(t: &AsmLinks) -> String {
+    let lib = t.obj_for(
+        "lib",
+        TARGET,
+        &[],
+        ".text\n.globl f\n.type f, @function\nf: ret\n.size f, .-f\n\
+         .data\n.globl d\n.type d, @object\n.size d, 4\nd: .long 7\n",
+    );
+    t.link_to_ok(&gnu_ld(), "lib.so", &["-melf32_x86_64", "-shared", "-soname", "lib.so", &lib], false);
+    t.path("lib.so").to_str().unwrap().to_owned()
+}
+
+/// The dynamic relocations of the last output, by type.
+fn relocation_types(t: &AsmLinks) -> Vec<u8> {
+    let mut found: Vec<u8> = [".rela.dyn", ".rela.plt"]
+        .iter()
+        .flat_map(|name| t.dump(name).chunks(12).map(|r| r[4]).collect::<Vec<_>>())
+        .collect();
+    found.sort_unstable();
+    found
+}
+
+/// Code and read-only data at a fixed address name a library's function and
+/// variable by 32-bit words. The program answers with a PLT entry and a copy,
+/// as x86-64 does for its own pointers. Bald asked for a text relocation.
+#[test]
+fn fixed_address_words_naming_a_library_take_a_plt_entry_or_a_copy() {
+    let Some(t) = AsmLinks::ready(&["clang", "llvm-objcopy", "readelf"], true) else { return };
+    let lib = x32_library(&t);
+    let obj = t.obj_for(
+        "main",
+        TARGET,
+        &[],
+        ".text\n.globl _start\n_start: movl $f, %eax\nmovl $d, %eax\nret\n.section .rodata,\"a\"\n.long f\n",
+    );
+    for linker in [gnu_ld(), t.bald("ld.bfd"), t.bald("ld.lld")] {
+        t.link_ok(
+            &linker,
+            &["-melf32_x86_64", "-z", "text", "-dynamic-linker", "/libx32/ld-linux-x32.so.2", &obj, &lib],
+        );
+        assert_eq!(relocation_types(&t), [5, 7], "a copy and a jump slot from {linker:?}");
+        let code = t.dump(".text");
+        assert_eq!(word(&t.dump(".rodata")), word(&code[1..]), "one address for f");
+        assert_ne!(word(&code[1..]), 0);
+        assert_ne!(word(&code[6..]), 0);
+    }
+}
+
+/// PC-relative accesses of a PIE to a library's function and variable also
+/// take a PLT entry and a copy. Bald left the code to the loader, whose
+/// relocation cannot reach a library loaded far away.
+#[test]
+fn pie_code_naming_a_library_has_no_text_relocations() {
+    let Some(t) = AsmLinks::ready(&["clang", "llvm-objcopy", "readelf"], true) else { return };
+    let lib = x32_library(&t);
+    let obj = t.obj_for("main", TARGET, &[], ".text\n.globl _start\n_start: movl d(%rip), %eax\ncall f@PLT\nret\n");
+    for linker in [gnu_ld(), t.bald("ld.bfd"), t.bald("ld.lld")] {
+        t.link_ok(&linker, &["-melf32_x86_64", "-pie", "-dynamic-linker", "/libx32/ld-linux-x32.so.2", &obj, &lib]);
+        assert_eq!(relocation_types(&t), [5, 7], "a copy and a jump slot from {linker:?}");
+    }
+}
+
+/// A PIE's pointer to its own indirect function needs R_X86_64_IRELATIVE.
+/// Bald stored the link-time address of the PLT entry and no relocation.
+#[test]
+fn pie_pointers_to_own_ifuncs_are_relocated() {
+    let Some(t) = AsmLinks::ready(&["clang", "llvm-objcopy", "readelf"], true) else { return };
+    let obj = t.obj_for(
+        "main",
+        TARGET,
+        &[],
+        ".text\n.globl _start\n_start: movq pick@GOTPCREL(%rip), %rax\nret\n\
+         .globl pick\n.type pick, @gnu_indirect_function\npick: ret\n.data\n.balign 4\n.globl pointer\npointer: .long pick\n",
+    );
+    for linker in [gnu_ld(), t.bald("ld.bfd"), t.bald("ld.lld")] {
+        t.link_ok(&linker, &["-melf32_x86_64", "-pie", "-dynamic-linker", "/libx32/ld-linux-x32.so.2", &obj]);
+        let pointer = t.symbol_value("pointer") as u32;
+        let records = t.dump(".rela.dyn");
+        let kinds: Vec<u8> = records.chunks(12).filter(|r| word(r) == pointer).map(|r| r[4]).collect();
+        assert!(kinds == [37] || kinds == [8], "{linker:?} leaves the pointer to {kinds:?}");
+    }
+}

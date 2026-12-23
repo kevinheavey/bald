@@ -132,7 +132,7 @@ The first version asked for more, and Bald, GNU ld and LLD all broke it:
   merged strings next to gigabytes of other data. LLD refuses writable ones and
   strings without a terminator, too (`Unmergeable`).
 * With `--gc-sections`, GNU ld and Bald also keep what the relocations of an unloaded
-  note refer to, `_init` and `_fini`, and the names under `KEEP` in GNU ld's script,
+  note or `SHF_GNU_RETAIN` section refer to, `_init` and `_fini`, and the names under `KEEP` in GNU ld's script,
   such as `.jcr`. The reference drops these unless something else needs them, so it links a
   program where such a section uses an undefined name, and the others refuse it
   ([Strands](../verification/LinkReferenceSpared.lean),
@@ -161,6 +161,13 @@ The first version asked for more, and Bald, GNU ld and LLD all broke it:
   about GNU mode. On 2026-12-23, 809 random links with archives, groups, weak
   definitions, COMMON and COMDAT groups selected the same files and
   definitions in GNU mode as in the reference.
+* In GNU mode Bald goes back to an archive that GNU ld has already searched
+  (`x.a main.o`, where `main.o` needs a name from `x.a`). That is
+  [deliberate](compatibility.md), but the reference leaves the name undefined. `Asks` leaves
+  out commands in which a selected file strongly needs a name that only an
+  unselected file or member defines (`Passed`). On 2026-12-23, 1,600 random
+  links with weak and COMDAT copies of six names, archives and groups gave the same winners
+  in Bald and GNU ld, or were refused by GNU ld for this reason alone.
 * Nested groups are left out (`Flat`). Bald rejects them on the command line
   and joins the `GROUP` of a library script to a group around it.
 * Sections with one name share an output section, so read-only data can
@@ -206,7 +213,7 @@ not proved yet that the driver runs these functions, which is part of stream 10.
 | 83 | `ArrangeClaim.whole` | `Arranged`: each part has room of its own in an output section, in the right order |
 | 84 | `ArrangeClaim.entries` | `Merged`: each entry of a divided section has its bytes in a pool |
 | 85 | `AssignClaim` | `Addressed`: segments that a loader accepts, and symbols at their definitions |
-| 86 | `ScanClaim` | `Scanned`: each live field has a target. A missing definition is refused |
+| 86 | `ScanClaim` | A missing definition is refused, and the scan accepts what the reference links |
 | 87 | `ApplyClaim` | `Applied`: each field has its final value |
 | 88 | `UnwindClaim` | `Unwound`: the index leads from each function to its record |
 | 89 | `HeaderClaim` | `Headed`: the headers describe the layout, and the last stage only `Extends` it |
@@ -224,6 +231,10 @@ the reference links the command. 83 and 84 share the function `arrange`, so they
 * Rust passes on more than these records, for example the write plan for merged strings. A stage
   can compute the rest again from the inputs, so each claim also assumes that its inputs are
   the results of the earlier stages.
+* Later stages also need `Scanned`: each live field has a target, and thread-local fields lie inside
+  their parts. This is no claim about Bald, since the reference checks it while it selects the program.
+  [LinkReferenceTargets.lean](../verification/LinkReferenceTargets.lean) proves it for every program that
+  the reference can select, whatever values the linker gives to names such as `_end`.
 * The reference chooses names such as `_end` several times, with different
   options. Claims 81 and 82 hold for every choice in `Offers`.
 * The writers fill separate zones of one buffer. A claim about contents holds for
@@ -259,6 +270,30 @@ versions were wrong, and the same cases can come up in the proofs:
 from two assumptions. `MergeTables` says what Bald's tables contain: rows that cut each merged section
 into its strings or constants, equal places only for equal bytes, and room in the output section.
 `Sited` says that the parts of the reference keep the form in which it reads them.
+
+### Live sections
+
+Claim 82 is not proved yet. [LiveTables](../verification/aeneas/LiveTables.lean) derives it from facts
+about the tables of section GC: which roots and edges they hold, and what the sweep drops. These
+functions of Bald have a theorem, for any input:
+
+| Function | Theorem | What it says |
+| --- | --- | --- |
+| `EdgeFilter` | [keeps_edges](../verification/aeneas/EdgeFilter.lean) | The scan drops an edge only if the section already has it |
+| `rank_and_renumber_inner` | [renumber_exact](../verification/aeneas/DenseRank.lean) | Each symbol that an edge uses has its own slot in the table of targets |
+| `group_ring` | [ring_exact](../verification/aeneas/GroupRing.lean) | The ring leads from each member of a COMDAT group to all others, if no section is in two groups |
+| `link_order_group` | [group_exact](../verification/aeneas/OwnedSections.lean) | Each section with `SHF_LINK_ORDER` hangs off the one that it describes |
+| `expand_batch` | [batch_exact](../verification/aeneas/GcExpand.lean) | The drain follows every edge and ring of the sections it is given |
+| `expand_live_dependents` | [one_pass](../verification/aeneas/UnwindPass.lean) | A pass over the conditional edges reports each change |
+| `sweep_file` | [sweep_exact](../verification/aeneas/SweepFile.lean) | The sweep drops exactly the candidates without a mark |
+
+[The drain itself](aeneas.md#parallel-code) reaches the closure of these edges in any interleaving. Still missing:
+
+* `scan_section`, which turns relocations into edges. Aeneas rejects it.
+* `prepare_gc`, which finds the section of each symbol and the roots. It is one parallel closure over
+  several tables.
+* `StartStop`, for references to `__start_x`.
+* That `gc_early`, `gc_drain` and `gc_finish` run these parts in this order.
 
 ## Static links and audits
 
@@ -4696,8 +4731,9 @@ upgrade. Script options inside a command-line group remain unsupported.
 
 The proofs use the little-endian integer reader, ABI relocation
 codes and decoding of GNU archive filenames. For large section tables
-[the compiled field reader](../verification/RelrNumber.lean) accumulates
-bytes directly without allocating a list for each field. Its equality to
+[the compiled field reader](../verification/RelrNumber.lean) reads fields of
+four and eight bytes in machine words, and accumulates the bytes of others
+directly without allocating a list for each field. Its equality to
 the list decoder holds for every offset and field width. They check
 the decoded ELF64 directory and symbol slots against the input bytes.
 Conformance with the entire ELF ABI, the Linux kernel's execution of

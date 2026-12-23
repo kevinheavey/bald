@@ -62,3 +62,22 @@ pub fn array_type(name: &[u8], sh_type: u32) -> u32 {
         _ => sh_type,
     }
 }
+
+/// INFO-like descriptions use the default type implied by the output name.
+pub fn nonallocated_output_type(name: &[u8]) -> u32 {
+    array_type(
+        name,
+        if name == b".rela" || name.starts_with(b".rela.") {
+            bald_elf_types::SHT_RELA
+        } else if name == b".rel" || name.starts_with(b".rel.") {
+            bald_elf_types::SHT_REL
+        } else {
+            bald_elf_types::SHT_PROGBITS
+        },
+    )
+}
+
+/// Rebuilt attributes have no allocation flags of their own; scripts add storage.
+pub fn backend_flags(name: &[u8], flags: u64) -> u64 {
+    if matches!(name, b".riscv.attributes" | b".ARM.attributes" | b".gnu.attributes") { 0 } else { flags }
+}

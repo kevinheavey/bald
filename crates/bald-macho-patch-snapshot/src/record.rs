@@ -103,12 +103,37 @@ pub fn record(
     for (index, object) in linked.objects.iter().enumerate() {
         by_name.entry(object.name.as_str()).and_modify(|index| *index = None).or_insert(Some(index));
     }
+    // The linked objects of a repeated name, by where their bytes are.
+    let mut repeated: FxHashMap<(&str, usize), Option<usize>> = FxHashMap::default();
+    if by_name.values().any(Option::is_none) {
+        for (index, object) in linked.objects.iter().enumerate() {
+            if by_name.get(object.name.as_str()) == Some(&None) {
+                (repeated.entry((object.name.as_str(), object.data.as_ptr() as usize)))
+                    .and_modify(|index| *index = None)
+                    .or_insert(Some(index));
+            }
+        }
+    }
+    // The object a member of `archive` was linked as. Members may share a
+    // name, and the link may have left some of them out.
+    let linked_as = |name: &str, data: &[u8], archive: Option<&[u8]>| -> Option<Option<usize>> {
+        let found = *by_name.get(name)?;
+        let Some(archive) = archive else { return Some(found) };
+        let Some(index) = found else {
+            return Some(repeated.get(&(name, data.as_ptr() as usize)).copied().flatten());
+        };
+        let object = linked.objects[index].data;
+        let same = std::ptr::eq(object.as_ptr(), data.as_ptr())
+            // A thin archive's member, or a copy, lies elsewhere.
+            || !archive.as_ptr_range().contains(&object.as_ptr()) && object == data;
+        same.then_some(found)
+    };
     let folded: FxHashSet<AtomId> =
         (linked.folds.iter()).flat_map(|(&atom, &representative)| [atom, representative]).collect();
-    let member = |name: &str, member: String, data: &[u8], archive: bool| -> MemberRecord {
+    let member = |name: &str, member: String, data: &[u8], archive: Option<&[u8]>| -> MemberRecord {
         let mut providers = Providers::default();
-        let kind = match by_name.get(name) {
-            Some(&Some(index)) => MemberKind::Linked(object_record(index, linked, &folded)),
+        let kind = match linked_as(name, data, archive) {
+            Some(Some(index)) => MemberKind::Linked(object_record(index, linked, &folded)),
             // One input name cannot identify multiple output contributions.
             // Unchanged copies can still null-link; an edit must replan all.
             Some(None) => MemberKind::Linked(ObjectRecord { structure: None, sections: Vec::new() }),
@@ -118,7 +143,7 @@ pub fn record(
             name: member,
             // Inspection already identifies changed loose files. Only the
             // general archive placer needs a member-level equality shortcut.
-            content: if !archive || (linked.incremental.is_none() && can_omit_member_hash(&kind, data)) {
+            content: if archive.is_none() || (linked.incremental.is_none() && can_omit_member_hash(&kind, data)) {
                 0
             } else {
                 probe_hash(data)
@@ -134,13 +159,13 @@ pub fn record(
                 None => FileRecord {
                     path: file.path.clone(),
                     archive: false,
-                    members: vec![member(&file.path, String::new(), file.data, false)],
+                    members: vec![member(&file.path, String::new(), file.data, None)],
                 },
                 Some(members) => FileRecord {
                     path: file.path.clone(),
                     archive: true,
                     members: (par.iter(members))
-                        .map(|&(name, data)| member(name, member_name(&file.path, name), data, true))
+                        .map(|&(name, data)| member(name, member_name(&file.path, name), data, Some(file.data)))
                         .collect(),
                 },
             })

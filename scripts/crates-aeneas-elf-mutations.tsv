@@ -20,6 +20,12 @@ ExpandedBatch	gc-closure	src/lib.rs	        expand_pre(graph, live, section, &mu
 ExpandedSection	gc-closure	src/lib.rs	let hi = offsets[input + 1] as usize;	let hi = offsets[input + 1] as usize - 2;	some [(0,2),(1,5),(0,3)]	some [(0,2),(0,3)]	GcExpand	expand_exact
 GroupMember	gc-closure	gc-state:src/lib.rs	(next != u32::MAX).then(	(next == u32::MAX).then(	some [(0,2),(1,5),(0,3)]	some [(0,2),(1,5)]	GcExpand	expand_exact
 PackedTarget	gc-closure	src/lib.rs	Self(((u64::from(section.file().get()) << 32)	Self(((u64::from(section.file().get()) << 31)	some (some (7,4294967295))	some (some (3,4294967295))	GcExpand	resolved_section
+DenseSlots	gc-closure	gc-pre:src/lib.rs	(bits << (63 - (symbol % 64))) << 1	(bits << (63 - (symbol % 64)))	some ([0,2,3],[7,2147483649,2147483650])	some ([0,2,3],[7,2147483650,2147483651])	DenseRank	renumber_exact
+SweptSections	gc-closure	gc-state:src/lib.rs	if live.get(InputSectionId::new(file, section)) {	if !live.get(InputSectionId::new(file, section)) {	some ((3,2),some [false,true,false,true])	some ((3,1),some [false,false,true,false])	SweepFile	sweep_exact
+CollidingEdges	gc-section-scan	src/lib.rs	if *key == edge {	if key.word() % 34 == edge.word() % 34 {	some [true,false,true,true,true]	some [true,false,true,false,false]	EdgeFilter	keeps_edges
+GroupMembers	gc-state	src/lib.rs	members[(index + 1) % members.len()].get()	members[index].get()	some [none,some 3,none,some 4,some 1]	some [none,some 1,none,some 3,some 4]	GroupRing	members_exact
+OwnedRuns	gc-unwind	src/lib.rs	last.func == func	last.func != func	some ([(1,0,2),(2,2,1)],[2,3,4])	some ([(1,0,1),(1,1,2)],[2,3,4])	OwnedSections	add_exact
+OwnerOfNone	gc-unwind	src/lib.rs	if link == 0 || link >=	if link >=	some ([(1,0,2),(2,2,1)],[2,3,4])	some ([(1,0,2),(2,2,1),(0,3,1)],[2,3,4,5])	OwnedSections	add_section_exact
 EachLibrary	resolve-demand-state	src/lib.rs	par.iter(slots).map(|slots| (never	par.iter(&slots[1..]).map(|slots| (never	some (2, 2)	some (1, 1)	FocusLibraries	in_order
 OnPool	resolve-extract-speculate	src/lib.rs	Some(pool) => par.install_in(pool, work),	Some(_pool) => unreachable!(),	some 7	none	DrainPool	same_result
 BothFiles	resolve-dso-types	src/lib.rs	.reduce(|| 0, |a, b| a | b)	.reduce(|| 0, |a, b| a & b)	some 6	some 0	DefinedTypes	all_types
@@ -145,6 +151,8 @@ StaticShared	args	args-output-mode:src/lib.rs	&& !args.common.shared	&& args.com
 IdentityOff	args	args-plain:src/lib.rs	layout.build_id.apply(BuildId::Disable, false)	layout.build_id.apply(BuildId::DefaultStyle, false)	some true	some false	CommandOptions	took_section
 KeywordLast	args	args-z-switches:src/lib.rs	"lazy" => (Self::Now, false)	"lazy" => (Self::Now, true)	some (false, true, false)	some (true, true, false)	CommandOptions	parse_switch
 RelroOff	args	args-z-switches:src/lib.rs	z.relro = on;	z.relro |= on;	some (true, false, true)	some (true, true, true)	CommandOptions	set_switch
+LoaderNamed	args	args-plain:src/lib.rs	layout.args.dynamic_linker_given = true;	layout.args.dynamic_linker_given = arg.is_empty();	some (true, [99])	some (false, [99])	CommandOptions	took_loader
+StackKeyword	args	args-z-switches:src/lib.rs	z.execstack = Some(on);	z.execstack = z.execstack.or(Some(on));	some false	some true	CommandOptions	set_switch
 ProviderCount	archive-providers	src/lib.rs	counts.iter().all(|&count| count <= 1)	counts.iter().all(|&count| count <= 2)	some (some [[some 1], [some 0, some 2]])	some (some [[some 1], [some 2]])	ProviderLists	group_exact
 ProviderDomain	archive-providers	src/lib.rs	if id >= counts.len() {	if id > counts.len() {	some none	none	ProviderLists	group_exact
 ProviderOutside	archive-providers	src/lib.rs	if id >= providers.len() {	if id > providers.len() {	some (1, [none, some 0])	none	ProviderLists	unique_exact
@@ -253,3 +261,16 @@ ErrataEnd	aarch64-errata	src/lib.rs	end - off >= 16	end - off > 16	some [(0, 12)
 ErrataFilter	aarch64-errata	src/lib.rs	at % 4 == 0 &&	at % 8 == 0 &&	some [8]	some []	ErrataScan	scan_835769_exact
 ErrataBack	aarch64-errata	src/lib.rs	branch(patch.stub + 4, patch.site + 4)	branch(patch.stub + 4, patch.site)	some [2, 0, 0, 20, 0, 0, 0, 0, 2, 0, 64, 249, 254, 255, 255, 23]	some [2, 0, 0, 20, 0, 0, 0, 0, 2, 0, 64, 249, 253, 255, 255, 23]	ErrataStub	write_exact
 ErrataAdr	aarch64-errata	src/lib.rs	(1 << 20)..1 << 20)	(1 << 20)..1 << 21)	some false	some true	ErrataStub	adr_fix_exact
+RES4	icf-refine	src/lib.rs	classes[left.index()] == classes[right.index()] && left_offset == right_offset	classes[left.index()] == classes[right.index()] || left_offset == right_offset	some false	some true	TargetRecords	equal_exact
+RES4.inline	icf-refine	icf-types:src/target_record.rs	self.head == other.head && self.value == other.value	self.head == other.head	some false	some true	TargetRecords	equal_exact
+RES4.pool	icf-refine	icf-types:src/target_record.rs	context.wide_identity(self.head >> 4)	context.wide_identity(self.head >> 5)	some false	some true	TargetRecords	equal_exact
+TargetExtra	icf-refine	icf-types:src/target_record.rs	(4 | (u64::from(namespace) << 4) | (extra << 36), offset)	(4 | (u64::from(namespace) << 4) | (extra << 37), offset)	some 18446743936270598164	some 18446743798831644692	TargetRecords	view_exact
+LAY5	script-number	src/lib.rs	run.iter().rposition(	run.iter().position(	some (1, 3)	some (1, 2)	ScriptNumbers	inner_exact
+NumberLonger	script-number	src/lib.rs	suffix_form.1 > c_form.1	suffix_form.1 < c_form.1	some (15, 3)	some (17, 2)	ScriptNumbers	gnu_exact
+NumberOctal	script-number	src/lib.rs	if end > 1 && src[0] == b'0' { 8 }	if end > 1 && src[0] == b'0' { 10 }	some (8, 3)	some (10, 3)	ScriptNumbers	c_exact
+NumberName	script-number	src/lib.rs	if src.get(len).is_some_and	if src.get(end).is_some_and	some (1024, 3)	none	ScriptNumbers	dollar_exact
+NumberLarge	script-number	src/lib.rs	unwrap_or(u64::MAX)	unwrap_or(0)	some (18446744073709551615, 18)	some (0, 18)	ScriptNumbers	strtoul_exact
+NumberWord	script-number	src/lib.rs	if len < text.len()	if len + 1 < text.len()	none	some (1, 2)	ScriptNumbers	digits_exact
+HintedStore	layout-bin-hinted	src/lib.rs	self.0[name.index()] = Some(id);	self.0[name.index()] = Some(OutputSectionId::from_u32(0));	some 1	some 0	HintedNames	section_exact
+HintedType	layout-bin-hinted	src/lib.rs	out.secs[id.index()].sh_type == sh_type	out.secs[id.index()].sh_type <= sh_type	some [1]	some [8]	HintedNames	section_exact
+LldAdded	layout-bin-hinted	layout-script-types:src/lib.rs	if index == added {	if index != added {	some 1	none	HintedNames	lookup_exact

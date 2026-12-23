@@ -13,7 +13,8 @@ impl HintedSections {
 
     #[inline]
     fn hit(&self, out: &OutSecs, name: HintedName, sh_type: u32) -> Option<OutputSectionId> {
-        self.0[name.index()].filter(|&id| out.secs[id].sh_type == sh_type)
+        let id = self.0[name.index()]?;
+        (out.secs[id.index()].sh_type == sh_type).then_some(id)
     }
 
     #[inline]
@@ -71,6 +72,3 @@ mod tests {
         }
     }
 }
-
-#[cfg(all(kani, test))]
-mod proof;

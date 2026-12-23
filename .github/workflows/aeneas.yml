@@ -191,13 +191,9 @@ jobs:
           FORMATS: ${{ matrix.formats }}
           SHARD: ${{ matrix.shard }}
         run: |
-          status=0
-          for format in $FORMATS; do
-            args=(--shard "$SHARD")
-            [[ $format == shared ]] || args+=(--format "$format")
-            scripts/check-crates-aeneas.py "${args[@]}" "$RUNNER_TEMP/aeneas" || status=$?
-          done
-          exit "$status"
+          args=(--shard "$SHARD")
+          for format in $FORMATS; do args+=(--format "$format"); done
+          scripts/check-crates-aeneas.py "${args[@]}" "$RUNNER_TEMP/aeneas"
 
   wasm-inputs:
     runs-on: ubuntu-24.04

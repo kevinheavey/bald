@@ -80,6 +80,15 @@ pub fn step<'arg>(
         dynamic.args.undefined.push(name.into());
         return Ok(Step::Handled);
     }
+    if matches!(arg, "-dynamic-linker" | "--dynamic-linker") {
+        let Some(path) = argv.next() else {
+            let single = arg == "-dynamic-linker";
+            return Err(Refusal::Missing(if single { "-dynamic-linker" } else { "--dynamic-linker" }));
+        };
+        layout.args.dynamic_linker = path.into();
+        layout.args.dynamic_linker_given = true;
+        return Ok(Step::Handled);
+    }
     let ld64 = macho.ld64_syntax;
     let platform = macho.output_option.is_some();
     match link_mode::route(&mut common.mode, arg, argv, grammar.llvm, ld64, platform) {

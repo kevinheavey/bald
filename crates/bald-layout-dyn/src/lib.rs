@@ -477,7 +477,7 @@ pub fn build_dynamic_shape(
         &iplt,
         ifunc_routing,
         output.arch,
-        lld,
+        (lld, pic),
         output.retpoline_plt,
         output.ibt_plt,
         output.pac_plt,

@@ -99,6 +99,23 @@ select another member than GNU ld and the reference do. -/
 def Flat (xs : List ScriptSource.Argument) : Prop :=
   ∀ ys, .group ys ∈ xs → ∀ zs, .group zs ∉ ys
 
+/-- A file with contents `b` is this object, or an archive with this
+member. The paths of a thin archive can have any contents here. -/
+inductive Stored (b : ByteArray) : ByteArray → Prop
+  | file : Stored b b
+  | member {a : Archive} {base mode ms m} : (a = .regular b ∨ a = .bsd b ∨ ∃ fs, a = .thin b fs) →
+      a.lazyMembers base mode = .ok ms → m ∈ ms → Stored b m
+
+/-- A selected file needs a name that no selected file defines, but some
+file of the command does. GNU ld and the reference search an archive once,
+so they do not go back to it. In GNU mode Bald does, which links circular
+libraries without `--start-group`. That can add members and definitions. -/
+def Passed (files : Files) (xs : List ScriptSource.Argument) (opt : LinkOptions) (i : LinkResolve.Input) : Prop :=
+  ∃ o ∈ LinkResolve.select i, ∃ r ∈ o.refs, r.weak = false ∧
+    (∀ x ∈ LinkResolve.select i, LinkResolve.provides r.key x = false) ∧
+    ∃ f ∈ ScriptSource.filesOf xs, ∃ b m rm j ps a, files.read f.1 = some b ∧ Stored b m ∧
+      decodeWith [] [m] opt rm = .ok (j,ps,a) ∧ ∃ x ∈ j.archive, LinkResolve.provides r.key x = true
+
 /-- What one command asks for. -/
 structure Demand where
   mode : LinkDelta.Frontend.Mode
@@ -130,7 +147,7 @@ inductive Asks (files : Files) (args : List String) : Demand → Prop
       p.image = .static (.image (.regular r mode)) → r.options.script = none →
       (∀ ms rm i ps a, decodeWith r.regular ms r.options rm = .ok (i,ps,a) →
         (∀ o ∈ LinkResolve.select i, ∀ x ∈ o.refs, x.key ≠ etext) ∧ Separate ps ∧ Unread i ps ∧
-          Unpooled r.options i ps) →
+          Unpooled r.options i ps ∧ ¬Passed files src.files r.options i) →
       Asks files args ⟨mode,r,s.job.frameHeader,p.notes.named⟩
 
 /-- The last stage can move the section headers, add symbols and debug

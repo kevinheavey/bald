@@ -2,7 +2,8 @@
 //! entries that reach their target through a retpoline (a `call` whose
 //! return address is replaced with the target, so a mispredicted `ret`
 //! spins in a `pause; lfence` loop) instead of an indirect `jmp`, and the
-//! `.iplt` stubs that do the same for IFUNCs.
+//! `.iplt` stubs that do the same for IFUNCs. Also the i386 stubs that any
+//! module can call.
 //!
 //! The PLT is lld 18's byte for byte: x86-64's lazy form (`Retpoline`) and
 //! its `-z now` form (`RetpolineZNow`), whose entries carry no lazy path,
@@ -180,6 +181,40 @@ pub fn write_i386_iplt_stub(out: &mut [u8], endbr: bool, pic: bool, [stub, slot,
     put32(out, at + 5, thunk.wrapping_sub(stub + at as u64 + 9));
 }
 
+/// Where the tail of [`write_i386_any_caller_stub`] learns its own address.
+const ANY_CALLER_PC: u64 = 6;
+
+/// An i386 `.iplt` stub at `stub` for a PIC image whose stubs are the
+/// addresses of its IFUNCs: `[endbr32] push $distance; jmp tail`. Another
+/// module calls it with its own GOT base in %ebx, or none.
+pub fn write_i386_any_caller_stub(out: &mut [u8], endbr: bool, [stub, slot, tail]: [u64; 3]) {
+    out[..16].fill(0xcc);
+    let at = 4 * usize::from(endbr);
+    out[..at].copy_from_slice(&[0xf3, 0x0f, 0x1e, 0xfb][..at]);
+    out[at] = 0x68;
+    put32(out, at + 1, slot.wrapping_sub(tail + ANY_CALLER_PC));
+    out[at + 5] = 0xe9;
+    put32(out, at + 6, tail.wrapping_sub(stub + at as u64 + 10));
+}
+
+/// The end of those stubs, [`IPLT_THUNK_SIZE`] bytes: it replaces the pushed
+/// distance with the function's address and returns to it. All registers keep
+/// their values, since a function can have its arguments in them.
+pub fn write_i386_any_caller_tail(out: &mut [u8]) {
+    const CODE: [u8; 19] = [
+        0x50, // push %eax
+        0xe8, 0, 0, 0, 0,    // call next
+        0x58, // next: pop %eax
+        0x03, 0x44, 0x24, 0x04, // add 4(%esp), %eax
+        0x8b, 0x00, // mov (%eax), %eax
+        0x89, 0x44, 0x24, 0x04, // mov %eax, 4(%esp)
+        0x58, // pop %eax
+        0xc3, // ret
+    ];
+    out[..IPLT_THUNK_SIZE as usize].fill(0xcc);
+    out[..CODE.len()].copy_from_slice(&CODE);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -252,6 +287,21 @@ mod tests {
             assert_eq!(out[at..at + 3], [0x50, 0x8b, 0x83]);
             let jmp = i32::from_le_bytes(out[at + 8..at + 12].try_into().unwrap());
             assert_eq!(0x1000 + at as i64 + 12 + i64::from(jmp), 0x1020);
+        }
+    }
+    #[test]
+    fn any_caller_stubs_find_their_slot_from_the_tail() {
+        let mut tail = [0; 32];
+        write_i386_any_caller_tail(&mut tail);
+        assert_eq!(tail[ANY_CALLER_PC as usize], 0x58);
+        for endbr in [false, true] {
+            let mut out = [0; 16];
+            write_i386_any_caller_stub(&mut out, endbr, [0x1000, 0x3000, 0x1020]);
+            let at = 4 * usize::from(endbr);
+            let word = |at: usize| i64::from(i32::from_le_bytes(out[at..at + 4].try_into().unwrap()));
+            assert_eq!((out[at], out[at + 5]), (0x68, 0xe9));
+            assert_eq!(0x1020 + ANY_CALLER_PC as i64 + word(at + 1), 0x3000);
+            assert_eq!(0x1000 + at as i64 + 10 + word(at + 6), 0x1020);
         }
     }
 }

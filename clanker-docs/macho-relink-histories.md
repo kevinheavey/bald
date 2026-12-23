@@ -38,9 +38,15 @@ as does a program when its dylib changed.
 | Bald opened its output while it held a lease on it | SIGIO ended the link without a message, about once in thousands | `opening_a_file_while_it_is_checked_does_not_end_the_process` |
 | A weak definition became strong, and lookups of the weak one stayed | The image's flags no longer named weak definitions, which dyld's weak lookup needs | `a_definition_weak_no_longer_leaves_no_weak_lookups` |
 | A patch left zeros in the slack of `__eh_frame` | Debuggers that walk the section missed later functions | `frames_walk_through_slack_and_moved_functions_keep_one_fde` |
+| Of two archive members with one name, the one the link left out was recorded as the linked one | Editing the unused member put its code in the image | `archive_members_of_one_name_are_patched_apart` |
 
 The lease is taken in links of every format, and another program that opened the
 output at that moment could end the link too.
+
+These histories name every member differently, so another fuzzer found the last
+one. Members are told apart by where their bytes lie in the archive. If the link
+took several members of one name, an edit to one of them that changes more than
+plain bytes still links in full; edits to other objects patch.
 
 The image checker found the weak definition and the runtime checker the
 frames. The comparison with a fresh link found the selectors.

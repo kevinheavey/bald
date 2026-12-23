@@ -2,6 +2,7 @@
 //! reference extracts.
 
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
+use rustc_hash::FxHashSet;
 
 /// Each input's `Origin::rank` and the first input of its archive.
 pub struct ScanOrder {
@@ -22,6 +23,37 @@ pub struct ScanOrder {
     skip_backward: bool,
     /// Only a shared library's references do not extract backward.
     skip_backward_from_dsos: bool,
+}
+
+/// The members that load at one time, in the order that lld reads them.
+/// `own` is the member that lld reads at that time, if it is one of them.
+/// `reference(from, row)` gives the references of a member, or with no member
+/// those that objects and the command line make at that time, and
+/// `loads(reference, read)` the member that one loads if `read` are read.
+pub fn depth_first<R>(
+    own: Option<usize>,
+    reference: impl Fn(Option<usize>, usize) -> Option<R>,
+    loads: impl Fn(R, &FxHashSet<usize>) -> Option<usize>,
+) -> Vec<usize> {
+    let mut order: Vec<usize> = own.into_iter().collect();
+    let mut read: FxHashSet<usize> = order.iter().copied().collect();
+    // Whose references lld is at, and how many it has taken up.
+    let mut walk = vec![(None, 0)];
+    walk.extend(own.map(|member| (Some(member), 0)));
+    while let Some((from, row)) = walk.last_mut() {
+        let Some(next) = reference(*from, *row) else {
+            walk.pop();
+            continue;
+        };
+        *row += 1;
+        if let Some(member) = loads(next, &read)
+            && read.insert(member)
+        {
+            order.push(member);
+            walk.push((Some(member), 0));
+        }
+    }
+    order
 }
 
 impl ScanOrder {

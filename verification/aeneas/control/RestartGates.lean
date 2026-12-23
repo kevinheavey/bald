@@ -40,7 +40,7 @@ private def partitioned (w : Write) :=
 
 def direct : Region where
   entry := 306
-  stop := output 336 "_749"
+  stop := output 336 "_750"
   inputs := [("_89",.input "lld"),("_633",.input "loads"),("_536",.input "providers")]
   external pc w := match pc, w.value with
     | 308,_ => empty w "groups"
@@ -54,7 +54,7 @@ def direct : Region where
 
 def compact : Region where
   entry := 283
-  stop := output 294 "_713"
+  stop := output 294 "_714"
   inputs := [("_89",.input "lld")]
   external pc w := match pc, w.value with
     | 283,.call "core::option::{core::option::Option<T>}::is_some" [_] => some (.input "globs")
@@ -64,8 +64,8 @@ def compact : Region where
 
 def small : Region where
   entry := 339
-  stop := output 350 "_782"
-  inputs := [("_713",.input "compact"),("_719",.input "conditional"),("_633",.input "loads")]
+  stop := output 350 "_783"
+  inputs := [("_714",.input "compact"),("_720",.input "conditional"),("_633",.input "loads")]
   external pc w := match pc with
     | 341 => partitioned w
     | 344 => unforced w
@@ -121,10 +121,10 @@ def provider : Region where
     | _,_ => none
 
 def finish : Region where
-  entry := 242
-  inputs := [("_372",.input "released")]
-  stop := branchTo 247 246
-  external pc w := if pc == 242 then getCall w (chosen "needs_restart") "abort" else none
+  entry := 247
+  inputs := [("_387",.input "released")]
+  stop := branchTo 252 251
+  external pc w := if pc == 247 then getCall w (chosen "needs_restart") "abort" else none
 
 variable (r : String → Bool)
 

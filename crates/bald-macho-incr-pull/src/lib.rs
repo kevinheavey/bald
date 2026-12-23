@@ -20,7 +20,7 @@ pub fn load_objects(
         let map = unsafe { memmap2::Mmap::map(&file) }.map_err(|_| format!("{path} cannot be read"))?;
         Ok(&Box::leak(Box::new(map))[..])
     };
-    let mut archives: rustc_hash::FxHashMap<String, rustc_hash::FxHashMap<String, &'static [u8]>> =
+    let mut archives: rustc_hash::FxHashMap<String, rustc_hash::FxHashMap<String, Option<&'static [u8]>>> =
         rustc_hash::FxHashMap::default();
     let mut loaded = Vec::with_capacity(indices.len());
     for &index in indices {
@@ -38,15 +38,17 @@ pub fn load_objects(
             let members = bald_input_archive::parse_archive::<false>(par, context, path, data)
                 .map_err(|_| format!("{archive} does not parse"))?;
             // Each member's bytes, as a slice of the mapping, which lives on.
-            let by_name = (members.iter())
-                .filter_map(|member| {
-                    let start = (member.data.as_ptr() as usize).checked_sub(data.as_ptr() as usize)?;
-                    Some((member.name.to_owned(), data.get(start..start + member.data.len())?))
-                })
-                .collect();
+            // Of members that share a name, the one that was linked is unknown.
+            let mut by_name = rustc_hash::FxHashMap::default();
+            for member in &members {
+                let start = (member.data.as_ptr() as usize).checked_sub(data.as_ptr() as usize);
+                let bytes = start.and_then(|start| data.get(start..start + member.data.len()));
+                by_name.entry(member.name.to_owned()).and_modify(|bytes| *bytes = None).or_insert(bytes);
+            }
             archives.insert(archive.to_owned(), by_name);
         }
-        let data = *archives[archive].get(&name).ok_or_else(|| format!("{name} is no longer in its archive"))?;
+        let found = archives[archive].get(&name).ok_or_else(|| format!("{name} is no longer in its archive"))?;
+        let data = found.ok_or_else(|| format!("{name} names several members of its archive"))?;
         loaded.push(Changed { index, name, data });
     }
     Ok(loaded)

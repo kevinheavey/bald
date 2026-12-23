@@ -271,21 +271,24 @@ class Shared:
 class Mode:
     """One overflow setting, with its own view of the workspace and Cargo cache."""
 
-    def __init__(self, checks, tools, out, reference, shared=None):
+    def __init__(self, checks, tools, out, reference, shared=None, home=None):
         self.checks, self.tools, self.reference = checks, tools, reference
         # The code of each translated crate, once its proofs are checked.
         self.shared, self.clean = shared or Shared(out), {}
         self.out = out / ("checked" if checks else "unchecked")
-        self.tree = self.out / "tree"
-        (self.tree / "crates").mkdir(parents=True)
+        # Catalogs that run in turn share a tree and what Cargo compiled from it.
+        home = (home or out) / self.out.name
+        self.tree = home / "tree"
         # Cargo joins these paths without resolving them. Only a crate
         # under mutation is a real copy.
-        for entry in ROOT.iterdir():
-            if entry.name not in {"crates", "target", ".git"}:
-                (self.tree / entry.name).symlink_to(entry)
-        for entry in (ROOT / "crates").iterdir():
-            (self.tree / "crates" / entry.name).symlink_to(entry)
-        base = Path(tools["cargo_target"]) if tools["cargo_target"] else self.out
+        if not self.tree.exists():
+            (self.tree / "crates").mkdir(parents=True)
+            for entry in ROOT.iterdir():
+                if entry.name not in {"crates", "target", ".git"}:
+                    (self.tree / entry.name).symlink_to(entry)
+            for entry in (ROOT / "crates").iterdir():
+                (self.tree / "crates" / entry.name).symlink_to(entry)
+        base = Path(tools["cargo_target"]) if tools["cargo_target"] else home
         flag = str(checks).lower()
         self.env = dict(
             os.environ, RUSTUP_TOOLCHAIN=TOOLCHAIN, RUSTFLAGS="-Zalways-encode-mir -Zno-codegen",
@@ -578,7 +581,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("fork", type=Path, nargs="?")
     parser.add_argument("crates", nargs="*")
-    parser.add_argument("--format", choices=FORMATS, help="use the catalog of this format")
+    parser.add_argument("--format", action="append", choices=["shared", *FORMATS],
+                        help="use the catalog of this format; repeat it to share one build of the workspace")
     parser.add_argument("--shard", type=shard_number, metavar="I/N", help="check part I of N of the catalog")
     parser.add_argument("--check", action="store_true", help="validate the catalogs without running the tools")
     parser.add_argument("--clean-only", action="store_true", help="skip the mutations")
@@ -607,22 +611,33 @@ def main():
             if not args.keep:
                 shutil.rmtree(out)
         sys.exit(not worked)
-    crates, rows = catalog(args.format)
+    formats = list(dict.fromkeys(args.format or ["shared"]))
+    catalogs = [catalog(None if name == "shared" else name) for name in formats]
     if args.check:
         return
     if not args.fork:
         parser.error("the path to a built Aeneas fork is required")
-    if unknown := set(args.crates) - set(crates):
-        parser.error(f"unknown crates {sorted(unknown)}")
+    if args.crates and len(catalogs) > 1:
+        parser.error("name crates of one catalog at a time")
     if args.shard and args.crates:
         parser.error("--shard selects the crates itself")
-    wanted = shard(crates, rows, *args.shard) if args.shard else set(args.crates or crates)
-    # The proofs of a wanted crate import those of the crates it uses.
-    needed = wanted | {used for name in wanted for used in crates[name]["uses"]}
-    selected = {name: crate for name, crate in crates.items() if name in needed}
+    if unknown := set(args.crates) - set(catalogs[0][0]):
+        parser.error(f"unknown crates {sorted(unknown)}")
     found = tools(args.fork)
 
-    def run(out):
+    def run_all(home):
+        failed = False
+        for name, (crates, rows) in zip(formats, catalogs):
+            out = home / name
+            out.mkdir()
+            failed |= run(home, out, crates, rows)
+        return failed
+
+    def run(home, out, crates, rows):
+        wanted = shard(crates, rows, *args.shard) if args.shard else set(args.crates or crates)
+        # The proofs of a wanted crate import those of the crates it uses.
+        needed = wanted | {used for name in wanted for used in crates[name]["uses"]}
+        selected = {name: crate for name, crate in crates.items() if name in needed}
         # The reference's definitions do not depend on a translation.
         reference = out / "reference"
         reference.mkdir()
@@ -631,10 +646,10 @@ def main():
                            env={**os.environ, "LEAN_PATH": str(reference)}, check=True)
         shared = Shared(out, crates)
         if any(crate.get("parallel") for crate in selected.values()):
-            Mode(True, found, out / "parallel", reference, shared).prove(out, {"uses": []}, PARALLEL)
+            Mode(True, found, out / "parallel", reference, shared, home).prove(out, {"uses": []}, PARALLEL)
 
         def check(checks, workers):
-            mode, proofs, edits = Mode(checks, found, out, reference, shared), [], []
+            mode, proofs, edits = Mode(checks, found, out, reference, shared, home), [], []
             if checks:
                 # These do not wait for a translation.
                 proofs += [workers.submit(mode.prove, out, crate, [
@@ -664,9 +679,9 @@ def main():
 
     if args.keep:
         args.keep.mkdir(parents=True)
-        sys.exit(run(args.keep.resolve()))
+        sys.exit(run_all(args.keep.resolve()))
     with tempfile.TemporaryDirectory() as temp:
-        sys.exit(run(Path(temp)))
+        sys.exit(run_all(Path(temp)))
 
 
 if __name__ == "__main__":

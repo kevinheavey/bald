@@ -89,7 +89,7 @@ fn clear<const SPARC: bool, const M68K: bool>(
             .is_some()
                 || layout.pie && bald_reloc_scan::tp_word(layout.arch, rela.rtype())
                 || (layout.pie
-                    && layout.arch == Arch::X86_64
+                    && layout.arch.is_x86_64()
                     && bald_reloc::irelative_site(obj, resolution, (layout.global_flags, Some(layout.iplt)), target)
                         .is_some())
         };

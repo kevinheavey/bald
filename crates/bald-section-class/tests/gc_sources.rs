@@ -1,11 +1,11 @@
 use bald_elf_abi::Shdr;
 use bald_elf_types::{SHF_ALLOC, SHF_GROUP, SHF_MERGE, SHT_NOTE, SHT_PROGBITS};
-use bald_section_class::{SectionClass, gc_source_header};
+use bald_section_class::{SHF_GNU_RETAIN, SectionClass, gc_source_header};
 
 #[test]
 fn compact_gc_sources_match_the_relocation_capacity_contract_after_name_caching() {
     for kind in [SHT_NOTE, SHT_PROGBITS] {
-        for flags in [0, SHF_ALLOC, SHF_GROUP, SHF_ALLOC | SHF_GROUP, SHF_MERGE] {
+        for flags in [0, SHF_ALLOC, SHF_GROUP, SHF_ALLOC | SHF_GROUP, SHF_MERGE, SHF_GNU_RETAIN] {
             let header = Shdr {
                 sh_type: kind,
                 sh_flags: flags,

@@ -341,32 +341,49 @@ def everything(check, where, clang):
     require(not failed, "\n".join(map(str, failed)))
 
 
+def harmless(data, row, at, bit):
+    """Whether this bit of a section header can change without any effect."""
+    size = row[5]
+    # The alignments 0 and 1 mean the same.
+    if at == 48 and bit == 1 and row[8] < 2:
+        return True
+    # An empty section holds nothing, wherever it is and whatever its name.
+    if size == 0 and (at < 4 or 16 <= at < 32 or at == 8 and bit == 1):
+        return True
+    # Zeros at the end are padding, empty strings or the end of `.eh_frame`.
+    if 32 <= at < 40 and size:
+        new = size ^ bit << 8*(at-32)
+        start, stop = row[4]+min(size, new), row[4]+max(size, new)
+        return new > 0 and stop <= len(data) and not any(data[start:stop])
+    return False
+
+
 def scan(check, where):
-    """Change single bytes everywhere. Some of the file only runs."""
+    """Change single bits: some everywhere, and two in each byte of the section
+    headers. Some of the file only runs, which other checks cover."""
     objects = compiled(where, "gcc", "-g")
     argv = [*PLAIN, *objects]
     data = link(check, "bald", where/"app", *argv)
     runs = [span(data, ".eh_frame"), (64, 0x1000), (0x1000, 0x2000)]
-    skip = set()
-    # The alignments 0 and 1 mean the same.
-    for r in rows(data):
-        skip.update((r[10]+48, r[10]+49) if r[8] < 2 else ())
     text = span(data, ".text")
-    places = [p for p in range(16, len(data), 7)
-              if p not in skip and (text[0] <= p < text[1] or not any(a <= p < b for a, b in runs))]
+    headers = {row[10]+at: (row, at) for row in rows(data) for at in range(64)}
+    places = [(p, 1) for p in range(16, len(data), 7)
+              if p not in headers and (text[0] <= p < text[1] or not any(a <= p < b for a, b in runs))]
+    places += [(p, bit) for p, (row, at) in headers.items() for bit in sorted({1, 1 << (row[10]//64+at) % 8})
+               if not harmless(data, row, at, bit)]
     with ThreadPoolExecutor(os.cpu_count()) as pool:
-        def one(p):
-            path = where/f"byte{p}"
-            path.write_bytes(flipped(data, p))
+        def one(place):
+            path = where/"byte{}-{}".format(*place)
+            path.write_bytes(flipped(data, *place))
             try:
                 check(path, argv, wrong="")
             except AssertionError as e:
-                return p, e.args[0][1][:3]
+                return place, e.args[0][1][:3]
             finally:
                 path.unlink()
         missed = [m for m in pool.map(one, places) if m]
     require(not missed, missed)
-    require(len(places) > 400, len(places))
+    require(len(places) > 1500, len(places))
 
 
 def separate(check, where, cc):
@@ -861,6 +878,18 @@ def orders(check, where):
                 check("out", [*flavor, "-r", *inputs], check.style(who), cwd=here)
                 done += 1
         return done
+
+    # Members that need each other. LLD keeps the weak definition of the one that it reads first.
+    cycle = where/"cycle"
+    cycle.mkdir()
+    for i, (name, needed) in enumerate((("start", "last"), ("first", "last"), ("last", "first"))):
+        weak = "" if name == "start" else f".weak shared\nshared: .byte {i}\n"
+        assembled(cycle, i, f".text\n.globl {name}\n{name}: .byte {i+100}\n{weak}.quad {needed}\n"+STACK)
+    subprocess.run(["ar", "crs", "cycle.a", "1.o", "2.o"], cwd=cycle, check=True)
+    for who in ("gnu", "lld", "ld.bfd", "ld.lld"):
+        tool = [str(where/"bin"/who), "--no-incremental", "--no-fork"] if who.startswith("ld") else [check.bench.linkers[who]]
+        run(*tool, "-r", str(cycle/"0.o"), str(cycle/"cycle.a"), "-o", str(cycle/who))
+        check(cycle/who, [*(["--flavor=ld.lld"] if who == "ld.lld" else []), "-r", str(cycle/"0.o"), str(cycle/"cycle.a")], check.style(who))
 
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         require(sum(pool.map(project, range(60))) > 80, "few links")

@@ -168,10 +168,14 @@ private def readSection (m : Machine) (b : ByteArray) (f : FileInfo) (tables : S
   require (s.kind != 8 || relocs.isEmpty) s!"relocation in zero-filled section {name}"
   return ⟨s.index,name,s.kind,if live then s.flags else s.flags ^^^ (s.flags &&& 2),align,s.size,s.stride,s.link,data,relocs⟩
 
+-- Compiled code parses a literal this large at each use, and a constant once.
+@[noinline] private def absolute : Nat := 0x10000fff1
+@[noinline] private def common : Nat := 0x10000fff2
+@[noinline] private def largeCommon : Nat := 0x10000ff02
 private def location (raw : Nat) : Location :=
   if raw == 0 then .undefined
-  else if raw == 0x10000fff1 then .absolute
-  else if raw == 0x10000fff2 || raw == 0x10000ff02 then .common
+  else if raw == absolute then .absolute
+  else if raw == common || raw == largeCommon then .common
   else .inside raw
 
 private def readSymbol' (m : Machine) (sections : Array Contribution) (i : Nat) (s : Symbol) : Result InputSymbol := do

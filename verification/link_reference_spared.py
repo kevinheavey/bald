@@ -19,6 +19,7 @@ EXTRA = """
 CASES = {
     "nothing": ("", False),
     "unloaded": ('.section .other,"",@progbits\n.quad extra', False),
+    "retained": ('.section .other,"R",@progbits\n.quad extra', True),
     "note": ('.section .note.probe,"",@note\n.long 4, 8, 1\n.asciz "abc"\n.quad extra', True),
     "jcr": ('.section .jcr,"aw",@progbits\n.quad extra', True),
     "init": ('.global _init\n.section .text.init,"ax",@progbits\n_init: jmp extra', True),

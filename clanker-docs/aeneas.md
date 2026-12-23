@@ -113,6 +113,8 @@ more things keep a catalog short:
   for the shipped one. Cargo itself takes one second or more for each of its two
   runs, because it reads all 1,600 packages of the workspace. An edit in another crate than
   the translated one still goes through Cargo.
+- `--format A --format B` checks catalogs in turn with one build of the workspace,
+  which takes minutes on a CI machine.
 - At most four processes run at once, but more jobs than that may wait for each
   other.
 
@@ -121,7 +123,7 @@ load Aeneas and Mathlib before it reads a proof.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 340 Kani harnesses:
+The suite replaced 349 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -679,6 +681,17 @@ The suite replaced 340 Kani harnesses:
   that reading one gives the symbol back.
   Together with `HashedNames` they replace the Kani proofs of a whole
   [export lookup](kani-gnu-lookup.md).
+- [TargetRecords](../verification/aeneas/TargetRecords.lean): code folding tells two relocation
+  targets apart exactly if they differ, for any targets (Kani checked two candidates and small files).
+  The proof sees the locked pool as the value it holds at each comparison.
+- [ScriptNumbers](../verification/aeneas/ScriptNumbers.lean): a linker script's integer literals. For
+  GNU ld the scanner takes the longest text that a rule of its lexer matches, with the value that
+  `strtoul` gives; for lld it takes one word, and fails exactly on the words that lld refuses.
+  [ScriptTokens](../verification/aeneas/ScriptTokens.lean) states the rules.
+- [HintedNames](../verification/aeneas/HintedNames.lean): the cache of output sections for the names
+  that parsing hints at changes nothing. Any run of hinted and other lookups gives the sections, and
+  leaves the table, that lld's lookup by name gives, even if section headers change in between. The
+  hash map of names is a model: a list that binds each name to one section.
 
 - PE command lines, from the 34 Kani harnesses of eleven crates:
   - [PeSwitch](../verification/aeneas/PeSwitch.lean): a slash switch such as `/nxcompat:no` replaces its own setting, and a
@@ -804,6 +817,8 @@ Keep the body of a spawned job in a function that takes what it spawns with as a
   exactly what the roots reach.
 
 No theorem says that the shipped `drain_pre` takes the steps of `Drain`, because `go` spawns itself through `scope`.
+
+[Live sections](link-reference.md#live-sections) lists the proofs about the tables that the drain reads.
 
 These have no model, since no proof has needed them:
 
@@ -1896,8 +1911,8 @@ The entry `args` of the `elf` catalog proves part of stream 90's
 [claim](link-reference.md#the-stages-of-bald), that Bald reads a command as the reference does.
 `parse_options` and the handlers `bald-args-parse-a` to `-c` are not translated. They reach the state of every
 format, and Charon alone writes 2 to 7 GB for each handler. The options that name inputs, search directories,
-the output, its kind, the entry, forced names, kept sections, stripping and the build ID are therefore in a small crate,
-`bald-args-plain`, whose only entry point is `step`.
+the output, its kind, the entry, the dynamic linker, forced names, kept sections, stripping and the build ID are
+therefore in a small crate, `bald-args-plain`, whose only entry point is `step`.
 
 - [CommandWords](../verification/aeneas/CommandWords.lean): each word selects the same option as in Rust, and
   [CommandRead](../verification/aeneas/CommandRead.lean) says what the reference does with it.
@@ -1911,13 +1926,16 @@ the output, its kind, the entry, forced names, kept sections, stripping and the 
   of output, and `builds` shows that `build_elf_args` cannot fail and hands the options on. An incremental
   link gets a search table for unwind records that nobody asked for. `options` is the claim's `SameOptions`,
   for a command after its response files are expanded. `archives` covers a leading `-static`: Bald only searches for
-  archives alone, even after `-Bdynamic`, if the reference makes a static executable.
+  archives alone, even after `-Bdynamic`, if the reference makes a static executable. A command that names a
+  dynamic linker does not get one.
 - [CommandPlain](../verification/aeneas/CommandPlain.lean): covered words leave every other option of the
   reference at its default. `options` therefore uses constants for definitions and for those finishing options that
   neither leave out symbols nor choose the build ID. It does not say what Bald's code does with them.
 - [CommandSpelled](../verification/aeneas/CommandSpelled.lean): the reference reads `-L/usr/lib` and `--output=x`
-  like two words. Bald splits them before `step`. `clang_spelled` shows that the whole command that Clang 18 runs for
-  `clang -static main.o` on Ubuntu is covered. GCC also passes `-plugin` and `-plugin-opt`, which are not.
+  like two words. Bald splits them before `step`. `clang_spelled`, `clang_pie_spelled` and `rust_debug_spelled`
+  show that the whole commands that Clang 18 runs on Ubuntu for `clang -static main.o`, `clang main.o` and
+  `rustc main.rs` are covered. GCC also passes `-plugin` and `-plugin-opt`, and `rustc -O` passes `-O1`, which are
+  not.
 - [LibraryReference](../verification/aeneas/LibraryReference.lean) in the entry `input-selection`: `find` gives the
   library that the reference gives, for `-lNAME` and `-l:FILE`. If that is not a shared library, a search
   for archives alone gives the same file. The reference refuses a shared library in a static executable.

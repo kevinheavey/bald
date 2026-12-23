@@ -94,4 +94,18 @@ def PackedTarget : Option (Option (Nat × Nat)) :=
   | .ok found => some (found.map fun s => (s.file.val,s.section.val))
   | _ => none
 
+/-- Symbols 3, 5 and 64 have slots. The table of counts, and the edges to section 7 and to symbols 5 and 64. -/
+def DenseSlots : Option (List Nat × List Nat) :=
+  match (bald_gc_pre.rank_and_renumber_inner (.from [40#u64,1#u64] (by simp; scalar_tac)) (.from [0#u32,0#u32,0#u32] (by simp; scalar_tac))
+    (.from [7#u32,2147483653#u32,2147483712#u32] (by simp; scalar_tac))).match with
+  | .ok (rank,edges) => some (rank.val.map (·.val),edges.val.map fun e => (show Std.U32 from e).val)
+  | _ => none
+
+/-- Sections 1 to 3 of four can go, and only 2 has a mark. The counts, and the table that lists what goes. -/
+def SweptSections : Option ((Nat × Nat) × Option (List Bool)) :=
+  match (bald_gc_state.sweep_file ⟨.from [0#u32,4#u32] (by simp; scalar_tac),.from [(4#u64,id)] (by simp; scalar_tac),.from [] (by simp)⟩
+    0#u32 4#usize (.from [14#u64] (by simp; scalar_tac)) none).match with
+  | .ok ((total,swept),table) => some ((total.val,swept.val),table.map (·.val))
+  | _ => none
+
 end GcClosureCases

@@ -278,8 +278,11 @@ pub fn changed_objects(
     snapshot: &Snapshot,
     changes: &ForeignChanges,
 ) -> Result<Changes, String> {
-    let index_of =
-        |name: &str| -> Option<usize> { (0..state.object_count()).find(|&index| state.object_name(index) == name) };
+    // `None` too for a name that several linked archive members share.
+    let index_of = |name: &str| -> Option<usize> {
+        let mut named = (0..state.object_count()).filter(|&index| state.object_name(index) == name);
+        named.next().filter(|_| named.next().is_none())
+    };
     let (mut removed, mut objects) = churn::units(state, snapshot, changes, &index_of)?;
     let mut candidates = Vec::new();
     let mut archives = Vec::new();
@@ -492,7 +495,8 @@ pub fn changed_objects(
                 }
                 MemberKind::Linked(_) => {
                     objects.push(Changed {
-                        index: index_of(&old).ok_or("a changed member was not linked")?,
+                        index: index_of(&old)
+                            .ok_or("a changed member was not linked, or shares its name with another that was")?,
                         name: member.name.to_owned(),
                         data: bytes()?,
                     });
@@ -506,7 +510,9 @@ pub fn changed_objects(
             }
             if !matched[index] && matches!(recorded.kind, MemberKind::Linked(_)) {
                 let old = format!("{}({})", file.path, recorded.name);
-                removed.push(index_of(&old).ok_or("a lost member was not linked")?);
+                removed.push(
+                    index_of(&old).ok_or("a lost member was not linked, or shares its name with another that was")?,
+                );
             }
         }
         archives.push((file.path.clone(), now_members));

@@ -5551,6 +5551,7 @@ dependencies = [
 name = "bald-gc-unwind"
 version = "5.0.0"
 dependencies = [
+ "bald-elf-abi",
  "bald-elf-types",
  "bald-gc-pre",
  "bald-input-types",
@@ -7938,7 +7939,6 @@ dependencies = [
  "bald-elf-types",
  "bald-layout-merge-types",
  "bald-layout-script-types",
- "bald-layout-section-init",
  "bald-section-hints",
 ]
 
@@ -16256,6 +16256,7 @@ dependencies = [
  "bald-elf-types",
  "bald-error",
  "bald-error-core",
+ "bald-iplt-table",
  "bald-layout-merge-types",
  "bald-layout-records",
  "bald-layout-script-types",
@@ -22140,6 +22141,7 @@ dependencies = [
  "bald-resolve-extract-types",
  "bald-resolve-scan-order",
  "hashbrown 0.15.5",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -22330,6 +22332,7 @@ dependencies = [
  "bald-resolve-extract-queue",
  "bald-resolve-extract-types",
  "bald-resolve-lazy-table",
+ "bald-resolve-scan-order",
  "rustc-hash",
 ]
 
@@ -22645,6 +22648,7 @@ name = "bald-resolve-scan-order"
 version = "17.0.0"
 dependencies = [
  "bald-resolve-extract-types",
+ "rustc-hash",
 ]
 
 [[package]]

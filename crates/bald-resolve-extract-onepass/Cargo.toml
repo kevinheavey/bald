@@ -21,6 +21,7 @@ bald-performance-policy.workspace = true
 bald-resolve-extract-types.workspace = true
 bald-resolve-scan-order.workspace = true
 hashbrown.workspace = true
+rustc-hash.workspace = true
 rayon.workspace = true
 bald-par.workspace = true
 

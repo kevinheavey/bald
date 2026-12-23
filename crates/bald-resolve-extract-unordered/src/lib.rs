@@ -7,10 +7,12 @@
 //! which parallel relaxation finds without lld's serial depth-first walk.
 //!
 //! The order members are loaded in may differ from lld's (see
-//! docs/output-order-policy.md); which members load does not. Where this
+//! clanker-docs/output-order-policy.md), except among those that load at one
+//! time and define the same weak name; which members load does not. Where this
 //! formulation cannot prove it matches lld's decisions, it changes nothing
 //! and the caller drains in order:
 //! - two providers of one name load at the same time;
+//! - members only need each other, and no root leads to them;
 //! - a binding or definition event falls at exactly the time a reference
 //!   that depends on it is taken up.
 
@@ -22,7 +24,7 @@ use bald_resolve_extract_queue::{Cause, QueueEntry, ReadDefinition};
 use bald_resolve_extract_types::WhyReferrer;
 use bald_resolve_lazy_table::{Definition, EntryRef, LazyTable, raise_definition_state};
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
 
 const UNLOADED: usize = usize::MAX;
@@ -560,7 +562,17 @@ where
     let cause_rank: Vec<AtomicU64> = (0..end).map(|_| AtomicU64::new(u64::MAX)).collect();
     let consistent = AtomicBool::new(true);
     let ties = Mutex::new(Vec::new());
-    let check = |r: Reference<'table>, rank: u64| match unmet((lazy, &events, &definers), &time, live_before, r) {
+    // Members whose own time a root or an earlier member's reference gives.
+    let led: Vec<AtomicBool> = (0..end).map(|_| AtomicBool::new(false)).collect();
+    // Whether another definer meets a reference to a loaded provider: that
+    // reference may have proposed the provider before the definer loaded.
+    let rivals = AtomicBool::new(false);
+    let check = |r: Reference<'table>, rank: u64, referrer: Option<usize>| match unmet(
+        (lazy, &events, &definers),
+        &time,
+        live_before,
+        r,
+    ) {
         Some(true) => {
             let loaded = time[r.provider].load(Relaxed);
             if loaded == UNLOADED {
@@ -569,9 +581,16 @@ where
             lower(&best[r.provider], r.at);
             if r.at == loaded {
                 lower_rank(&cause_rank[r.provider], rank);
+                if referrer.is_none_or(|at| at < loaded) && !led[r.provider].load(Relaxed) {
+                    led[r.provider].store(true, Relaxed);
+                }
             }
         }
-        Some(false) => {}
+        Some(false) => {
+            if r.shared && !rivals.load(Relaxed) && time[r.provider].load(Relaxed) != UNLOADED {
+                rivals.store(true, Relaxed);
+            }
+        }
         // Whether its own order meets it is lld's alone; settled below.
         None => ties.with(|ties| ties.push((r.provider, r.at))),
     };
@@ -580,7 +599,7 @@ where
     // and each loaded member's references that were unmet when it was walked
     // (pushed, then popped); ambiguous pushes only if they could move it.
     let (loaded, fixed, (pushed_end, unsure_end)) = on_plan_pool(par, |par| {
-        par.iter(&roots).for_each(|&(position, r)| check(r, position as u64));
+        par.iter(&roots).for_each(|&(position, r)| check(r, position as u64, None));
         let loaded: Vec<usize> =
             par.into_iter(0..end).filter(|&member| time[member].load(Relaxed) != UNLOADED).collect();
         let ends = (par.iter(&loaded))
@@ -591,7 +610,7 @@ where
                 for &member_ref in refs_of(member) {
                     let r = member_ref.reference(walked);
                     let (entry, provider, local) = (r.entry, r.provider, r.local);
-                    check(r, (rank << 24) | (member_ref.index as usize).min(0xff_ffff) as u64);
+                    check(r, (rank << 24) | (member_ref.index as usize).min(0xff_ffff) as u64, Some(walked));
                     // Any provider loaded before this walk defines the name.
                     let mut loaded_before = time[provider].load(Relaxed) < walked;
                     if r.shared {
@@ -627,6 +646,34 @@ where
     if !consistent.load(Relaxed) || !fixed || !decided {
         return Ok(false);
     }
+    // Members that need each other keep each other's times even if what
+    // proposed the first of them was met after all. Then lld loads none.
+    let unled = || loaded.iter().any(|&member| !led[member].load(Relaxed));
+    if (rivals.load(Relaxed) || !ties.is_empty()) && unled() {
+        let mut frontier: Vec<usize> = loaded.iter().copied().filter(|&member| led[member].load(Relaxed)).collect();
+        while !frontier.is_empty() {
+            frontier = on_plan_pool(par, |par| {
+                (par.iter(&frontier))
+                    .flat_map_iter(|&member| {
+                        let mut next = Vec::new();
+                        references(member, time[member].load(Relaxed), &mut |r| {
+                            if time[r.provider].load(Relaxed) == r.at
+                                && !led[r.provider].load(Relaxed)
+                                && unmet((lazy, &events, &definers), &time, live_before, r) == Some(true)
+                                && !led[r.provider].swap(true, Relaxed)
+                            {
+                                next.push(r.provider);
+                            }
+                        });
+                        next
+                    })
+                    .collect()
+            });
+        }
+        if unled() {
+            return Ok(false);
+        }
+    }
     let now = roots_end.unwrap_or(0).max(pushed_end);
     // lld raises events up to its last reference's own point; within a
     // library's input that point depends on which reference came last.
@@ -645,34 +692,44 @@ where
     // maximum atomically, which no order of writers changes.
     let missing = AtomicBool::new(false);
     let contested = AtomicBool::new(false);
-    on_plan_pool(par, |par| {
-        (par.iter(&loaded)).for_each(|&member| {
-            {
-                if let Some((symbols, metadata, resolved)) = members(member) {
-                    for (index, entry) in resolved.iter().enumerate().take(symbols.len()) {
-                        let Some(kind) = LazyKind::of(LazyRows::Ready(symbols), metadata, index) else { continue };
-                        let state = match kind {
-                            LazyKind::Common => Definition::Common,
-                            LazyKind::Def => Definition::Weak,
-                            LazyKind::StrongDef => Definition::Real,
-                            LazyKind::StrongUndef | LazyKind::WeakUndef => continue,
-                        };
-                        match entry {
-                            // Shared states, including a default version's plain spelling.
-                            Some(entry) if definers.shared(lazy, *entry) || entry.default_plain(lazy).is_some() => {
-                                entry.raise_definition_shared(lazy, state)
+    // Each weak definition of a name that several members define.
+    let mut weak: Vec<(usize, usize)> = on_plan_pool(par, |par| {
+        (par.iter(&loaded))
+            .flat_map_iter(|&member| {
+                let mut weak = Vec::new();
+                {
+                    if let Some((symbols, metadata, resolved)) = members(member) {
+                        for (index, entry) in resolved.iter().enumerate().take(symbols.len()) {
+                            let Some(kind) = LazyKind::of(LazyRows::Ready(symbols), metadata, index) else { continue };
+                            let state = match kind {
+                                LazyKind::Common => Definition::Common,
+                                LazyKind::Def => Definition::Weak,
+                                LazyKind::StrongDef => Definition::Real,
+                                LazyKind::StrongUndef | LazyKind::WeakUndef => continue,
+                            };
+                            if let (LazyKind::Def, Some(entry)) = (kind, entry)
+                                && definers.shared(lazy, *entry)
+                            {
+                                weak.push((time[member].load(Relaxed), entry.key()));
                             }
-                            Some(entry) => entry.raise_definition(lazy, state),
-                            None if metadata.get(index).is_some_and(|meta| lazy.definition_is_unused(meta)) => {}
-                            None => missing.store(true, Relaxed),
-                        }
-                        if kind == LazyKind::Common && entry.is_some_and(|entry| entry.dup()) {
-                            contested.store(true, Relaxed);
+                            match entry {
+                                // Shared states, including a default version's plain spelling.
+                                Some(entry) if definers.shared(lazy, *entry) || entry.default_plain(lazy).is_some() => {
+                                    entry.raise_definition_shared(lazy, state)
+                                }
+                                Some(entry) => entry.raise_definition(lazy, state),
+                                None if metadata.get(index).is_some_and(|meta| lazy.definition_is_unused(meta)) => {}
+                                None => missing.store(true, Relaxed),
+                            }
+                            if kind == LazyKind::Common && entry.is_some_and(|entry| entry.dup()) {
+                                contested.store(true, Relaxed);
+                            }
                         }
                     }
                 }
-            }
-        })
+                weak
+            })
+            .collect()
     });
     if contested.load(Relaxed) {
         chosen.contest();
@@ -687,6 +744,50 @@ where
 
     let mut order: Vec<(usize, usize)> = loaded.iter().map(|&member| (time[member].load(Relaxed), member)).collect();
     par.sort_unstable(&mut order);
+    // lld keeps the first weak definition that it reads, and members that need
+    // each other load at one time: walk those as lld does.
+    par.sort_unstable(&mut weak);
+    let mut times: Vec<usize> = weak.windows(2).filter(|pair| pair[0] == pair[1]).map(|pair| pair[0].0).collect();
+    times.dedup();
+    if !times.is_empty() {
+        let mut starts: Vec<Vec<Reference<'table>>> = vec![Vec::new(); times.len()];
+        for &(_, root) in &roots {
+            if let Ok(slot) = times.binary_search(&root.at) {
+                starts[slot].push(root);
+            }
+        }
+        let mut groups: Vec<&mut [(usize, usize)]> =
+            order.chunk_by_mut(|a, b| a.0 == b.0).filter(|group| times.binary_search(&group[0].0).is_ok()).collect();
+        on_plan_pool(par, |par| {
+            par.iter_mut(&mut groups).zip(&starts).for_each(|(group, starts)| {
+                let at = group[0].0;
+                let loads = |r: Reference<'table>, read: &FxHashSet<usize>| {
+                    let unread = |member: usize| time[member].load(Relaxed) >= at && !read.contains(&member);
+                    let mut loads = time[r.provider].load(Relaxed) == at && !r.met && unread(r.provider);
+                    if loads && r.shared {
+                        definers.visit(lazy, r.entry, |member| loads &= unread(member));
+                    }
+                    (loads && !(r.eventful && events.defined(lazy, r.entry, at, r.local) != Some(false)))
+                        .then_some(r.provider)
+                };
+                let own = group.iter().any(|&(_, member)| member == at).then_some(at);
+                let read = bald_resolve_scan_order::depth_first(
+                    own,
+                    |from, row| match from {
+                        Some(member) => refs_of(member).get(row).map(|r| r.reference(at)),
+                        None => starts.get(row).copied(),
+                    },
+                    loads,
+                );
+                debug_assert_eq!(read.len(), group.len());
+                if read.len() == group.len() {
+                    for (slot, member) in group.iter_mut().zip(read) {
+                        slot.1 = member;
+                    }
+                }
+            });
+        });
+    }
     let symbol_name = |member: usize, index: usize| -> Option<&'link [u8]> {
         let (symbols, _, _) = members(member)?;
         match symbols.get(index)? {

@@ -101,7 +101,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [110](#stream-110-thread-local-proofs) | Port its proofs about thread-local accesses | Finished |
 | [111](#stream-111-unwinding-proofs) | Port its proofs about unwinding, exceptions and class descriptors | Finished |
 | [112](#stream-112-input-selection-proofs) | Port its proofs about input selection and collection | Now |
-| [113](#stream-113-faults-that-other-streams-found) | Fix faults that streams 9 and 73 found | Now |
+| [113](#stream-113-faults-that-other-streams-found) | Fix faults that streams 9 and 73 found | Finished |
 
 Stream 1 moves code the other streams edit, so it should land in small
 steps and leave behavior unchanged in each one. Streams 10 and 11 join
@@ -786,7 +786,7 @@ For nested borrows, recursion, `dyn`, function pointers and pointers used as num
 | 79 | Read objects: sections, symbols, relocations and names | `bald-input-section-classify`, then `bald-input-parse::parse_object` |
 | 80 | Archives: indexes, and which members to load | `bald-input-archive-index`, `bald-resolve-extract-worklist`, then `bald-resolve-extract-drain`. [Loading order](link-resolve.md#proof-structure), `ScanOrder::key`, `LazyTable::pick` and `keeps_seed` are proved, but nothing yet about the drain that uses them, so `ExtractClaim` is open. `insert` in `bald-resolve-lazy-providers` waits for a newer Aeneas, since the pinned model of `Vec::insert` cannot append. Next are `QueueEntry::settled` and `bald-resolve-load-order`. Loops and closures over borrows stop the index reader, the symbol walk and `serial_step`, and a `break` to an outer loop stops `take_late_references` |
 | 81 | Names: the winning definition, COMMON and COMDAT groups | `bald-resolve-binding`, `bald-resolve-comdat`, then `bald-resolve-shards` |
-| 82 | Live sections | `bald-gc-section-scan`, `bald-gc-closure`, then `bald-gc-mark` |
+| 82 | Live sections. [What is proved and what is missing](link-reference.md#live-sections) | `scan_section` in `bald-gc-section-scan`, then `prepare_gc` in `bald-gc-mark` |
 | 83 | Output sections and the order of inputs in them | `bald-layout-bin-chunks`, `bald-layout-bin-classify`, `bald-layout-bin-serial`, then `bald-layout-bin-core` |
 | 84 | Merged strings and constants | `bald-merge-starts`, `bald-layout-bin-merge-core`, then `bald-layout-bin-merge-dedup` |
 | 85 | Addresses, segments and symbol values | `bald-layout-segments`, `bald-layout-builtin-segments`, then `bald-layout-assign-values` (`bald-layout-builtin-step` is proved) |
@@ -809,9 +809,9 @@ the same library for a name.
   start by moving its choice of files and groups into pure functions.
 - Prove that `parse_options` gives each covered word to `step` or `push_file`. The function is too
   large to translate, so split off the choice of a handler.
-- Cover the other options of `LinkReferenceOptions`, 107 of its 148 long names: first other values of
-  `-m`, `-z` and `--build-id=`, then `--defsym`, `--dynamic-linker` and GCC's `-plugin`. For more keywords of `-z`,
-  extend `keywords` and `Switches` in `CommandOptions`. Then state `ArgumentsClaim` for all.
+- Cover the other options of `LinkReferenceOptions`, 106 of its 148 long names: first other values of `-m`, `-z`
+  and `--build-id=`, then `-O1`, `--defsym`, `--no-dynamic-linker` and GCC's `-plugin`. For more keywords of
+  `-z`, extend `keywords` and `Switches` in `CommandOptions`. Then state `ArgumentsClaim` for all.
 
 ### Parts of an incremental link
 
@@ -843,7 +843,7 @@ Counts are from 2026-12-23. Count again with
 | 102 | Mach-O and WebAssembly | `macho` or `wasm` | 7 | `macho-commands`, `macho-core`, `macho-dylib-plan`, `macho-fat`, `wasm-compress` |
 | 103 | ELF patches: relocations and unwind records | `relink` | 0 | Finished |
 | 104 | ELF patches: symbols, imports and tables | `relink` | 24 | `elf-incr-endbr`, `elf-replace-arch`, `elf-replace-elf`, `elf-replace-first`, `elf-replace-imports-kept`, `elf-replace-index`, `elf-replace-population`, `elf-replace-resolve`, `elf-replace-symtab` |
-| 105 | ELF layout, scripts and dynamic tables | `elf` | 9 | `icf-refine`, `layout-bin-hinted`, `script-number` |
+| 105 | **Finished.** [ELF layout, scripts and dynamic tables](aeneas.md#small-crates-from-one-catalog) | `elf` | 0 | `dso-gnu-hash`, `dso-selection-policy`, `elf-map`, `elf-stack-policy`, `gc-edges`, `gc-unwind`, `icf-refine`, `input-elf32`, `layout-assign-symbols`, `layout-bin-chunks`, `layout-bin-hinted`, `layout-bin-sframe`, `layout-dyn-gnu-order`, `layout-dyn-strings`, `script-dot-offset`, `script-number` |
 | 106 | **Finished.** [ELF relocations and unwind records](aeneas.md#small-crates-from-one-catalog) | `elf` | 0 | `aarch64-errata`, `android-relocs`, `arm-be8`, `arm-exidx`, `binary-write`, `eh-frame-read`, `eh-frame-rewrite`, `output-apply-i386`, `output-apply-x86-64`, `output-patch` |
 
 - **Only your own crates.** If a theorem needs a change in another stream's crate, tell that
@@ -1093,23 +1093,20 @@ The modules, without `LinkReferenceDynamic` in front:
 
 ## Stream 113: faults that other streams found
 
-Streams 9 and 73 reported these on 2026-12-23 and left them. Reproduce each one first, since some may be
-fixed by now. Then fix it with a test, or record here why it stays.
+Streams 9 and 73 reported six faults on 2026-12-23. A stream that finds another one can add it here.
 
-In Bald:
-- An i386 PIE crashes when a library calls the program's own indirect function by address. LLD's crashes too.
-- Two x32 PIEs with a C++ library crash.
-- x32 programs at a fixed address cannot take the address of a library function. LLD refuses this too,
-  so find out what GNU ld does.
-- As `ld.lld`, Bald can pick another weak definition than LLD. When two archive members that need each other both
-  define a weak name, LLD keeps the one that it read first and Bald the one that comes first in the archives.
+**Finished.**
 
-In the Lean tools:
-- The `scan` case of `system_link_compare_debug` misses 17 single-bit changes to section headers. Reject each one, or
-  say why it does no harm.
-- `macho_link_fuzz.py` fails on seed 69 with a GOT relocation error. The fault may be in Bald or in Lean.
-
-**Done when** each fault is fixed and tested, or has a recorded reason to stay.
+- **i386.** As ld.lld, Bald gave a PIE's own indirect function an address that only works with the program's
+  `%ebx`, like LLD. [The stub](compatibility.md#32-bit-x86) now works for every caller.
+- **x32.** [Programs](compatibility.md#x32) at a fixed address and PIEs take a PLT entry or a copy for a library's names,
+  and a PIE's pointers to its own indirect functions are relocated. The C and C++ programs of `system_link_arch.py` and
+  `system_link_arch_languages.py` ran on a Debian kernel in QEMU.
+- **Archives.** As ld.lld, Bald keeps [the weak definition](output-order-policy.md#requirements) that LLD reads first. It also no
+  longer loads members that only need each other, which could end in a duplicate symbol.
+- **Section headers.** [The checker](link-debug-check.md) rejects every change of a bit but those that do no harm.
+- **Mach-O seed 69.** Bald refused a GOT load of `section$end$` in front of thread-local variables. That was fixed
+  before this stream began, and `tlv_got_refusal.rs` tests it.
 
 ## Not planned
 
