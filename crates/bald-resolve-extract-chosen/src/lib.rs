@@ -541,6 +541,15 @@ impl<'tracking> Chosen<'tracking> {
         }
     }
 
+    /// Whether a walk set up as `self` starts as the one that ended as
+    /// `walked` did, given that nothing but the active shared libraries
+    /// changed in between: these alone follow them, and no walk alters them.
+    pub fn starts_as(&self, walked: &Self) -> bool {
+        self.library_passes == walked.library_passes
+            && self.group_shadows == walked.group_shadows
+            && self.shared_commons.same_providers(&walked.shared_commons, self.map_walk.commons())
+    }
+
     pub fn start_drain(&mut self, queued: usize) {
         if let Some(index) = &mut self.reasons {
             index.clear();

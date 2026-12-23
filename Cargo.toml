@@ -1330,6 +1330,7 @@ bald-resolve-extract-demand-interest = { path = "crates/bald-resolve-extract-dem
 bald-resolve-extract-drain = { path = "crates/bald-resolve-extract-drain", version = "6.0.0" }
 bald-resolve-extract-expressions = { path = "crates/bald-resolve-extract-expressions", version = "11.0.0" }
 bald-resolve-extract-globs = { path = "crates/bald-resolve-extract-globs", version = "17.0.0" }
+bald-resolve-extract-replay = { path = "crates/bald-resolve-extract-replay", version = "1.0.0" }
 bald-resolve-extract-held = { path = "crates/bald-resolve-extract-held", version = "7.0.0" }
 bald-resolve-extract-members = { path = "crates/bald-resolve-extract-members", version = "3.0.0" }
 bald-resolve-extract-queue = { path = "crates/bald-resolve-extract-queue", version = "15.0.0" }
