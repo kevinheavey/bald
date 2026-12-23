@@ -98,6 +98,9 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [96 to 106](#streams-96-to-106-move-kani-proofs-to-lean) | Replace the remaining Kani proofs | Now, all at once |
 | [107](#stream-107-merging-and-ci) | Merge the proof streams and keep CI passing | Now |
 | [108](#stream-108-the-older-dynamic-linker) | Remove the profiles of the older dynamic linker, keeping its proofs | Now |
+| [110](#stream-110-thread-local-proofs) | Port its proofs about thread-local accesses | Now |
+| [111](#stream-111-unwinding-proofs) | Port its proofs about unwinding, exceptions and class descriptors | Now |
+| [112](#stream-112-input-selection-proofs) | Port its proofs about input selection and collection | Now |
 
 Stream 1 moves code the other streams edit, so it should land in small
 steps and leave behavior unchanged in each one. Streams 10 and 11 join
@@ -895,26 +898,52 @@ been dropped.
 **Next**
 - See what stream 1 landed last. It was moving the scripts that run `--compare-scope`,
   `--compare-code`, `--compare-exit` and `--compare-publication`.
-- Port the other proofs from profiles to a planned `SystemLink.Image`, one aspect at a time. Keep every
-  theorem, above all those that two programs run the same way. Don't replace a proof with a test.
-  If one cannot be ported, ask before dropping it. First see how much of a module really uses `Job`. In `Chain*`
-  it was two lines, so replacing them by a parameter kept every proof. A good order is:
-  1. Symbol search: tie `View.Choice.find` to the breadth-first search of `Relr.Dynamic.resolve`, so that `Agree` in
-     `same_memory` follows from the libraries, and port `Version*`, `Visibility*` and `Host*`. `SameRun.found` has the
-     result for whole programs. The smaller interpreters in `CompareCode*` and `Exit*` need only their caller replaced.
-  2. Thread-local accesses in code (`Tls*`, `RuntimeTls*`, `RuntimePrivate*`, `RuntimeStatic*`).
-  3. Unwinding, exceptions and class descriptors (`RuntimeRange*`, `RuntimeHandler*`, `Catch*`, `Rtti*`, `Search*`).
-  4. Selection of inputs, collection and archives. Many of these theorems use no profile, and
-     need the same statement about `SystemLinkResolve` and `SystemLinkLive`.
+- Port symbol search under the [rules below](#rules-for-porting-these-proofs): tie `View.Choice.find` to the breadth-first
+  search of `Relr.Dynamic.resolve`, so that `Agree` in `same_memory` follows from the libraries, and port
+  `Version*`, `Visibility*` and `Host*`. `SameRun.found` has the result for whole programs.
+  The smaller interpreters in `CompareCode*` and `Exit*` need only their caller replaced.
 - Move the audit of [clients of an incremental library](link-dynamic-history.md) in
   `LinkHistoryClientsElf.lean` off the old comparison of thread-local accesses, handlers and frames.
-- Remove each profile that nothing uses. With the last startup audit, remove the synthesized glibc stub
-  and the fixed import list in `LinkReferenceDynamicLibcInput.lean`.
+- Once streams 110 to 112 are finished, port what is left and remove each profile.
+  With the last startup audit, remove the synthesized glibc stub and the fixed import list in `LinkReferenceDynamicLibcInput.lean`.
 
 [Streams 68 to 70](#streams-66-to-74-replace-the-rust-validators) edit the comparison too,
 so make small commits.
 
 **Done when** no profile remains and each of its theorems holds for planned images.
+
+### Rules for porting these proofs
+
+Streams 108 and 110 to 112 port proofs from profiles to a planned `SystemLink.Image`.
+
+- **Keep every theorem**, above all those that two programs run the same way. Don't replace a proof
+  with a test. If one cannot be ported, ask before dropping it.
+- **First see how much of a module really uses `Job`.** In `Chain*` it was two lines, so replacing them by a
+  parameter kept every proof.
+- **Only your own modules.** Stream 108 owns `Job`, the profiles, `SystemLinkMemoryProofs` and `SystemLinkRun`.
+  Ask it for changes there. It removes the profiles, so leave them in place.
+- **Check with stream 1** before editing the comparison of thread-local accesses, handlers or frames, until
+  its last change to it is on `main`.
+
+### Stream 110: thread-local proofs
+
+Port the theorems about thread-local accesses in code: `Tls*`, `RuntimeTls*`, `RuntimePrivate*` and `RuntimeStatic*`.
+
+**Done when** each of them holds for planned images and none of these modules uses `Job`.
+
+### Stream 111: unwinding proofs
+
+Port the theorems about unwinding, exceptions and class descriptors: `RuntimeRange*`, `RuntimeHandler*`,
+`Catch*`, `Rtti*` and `Search*`.
+
+**Done when** each of them holds for planned images and none of these modules uses `Job`.
+
+### Stream 112: input selection proofs
+
+Port the theorems about selecting inputs, collection and archives. Many use no profile, and need the
+same statement about `SystemLinkResolve` and `SystemLinkLive`. Start by listing the modules here, since no other stream names them.
+
+**Done when** each of them holds for planned images and none of these modules uses `Job`.
 
 ## Not planned
 
