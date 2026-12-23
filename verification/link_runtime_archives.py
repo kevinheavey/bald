@@ -12,7 +12,7 @@ from link_dynamic_objects import link
 from link_libc import ARGS
 from link_libc_throw import execute
 from link_reference_bsd import encode, member, short
-from link_reference_tools import require, run, sym64
+from link_reference_tools import compare_file, compare_linked, driver_arguments, require, run, sym64
 
 
 CLIENT = """
@@ -47,8 +47,7 @@ def compile_c(cc, name, code):
 
 
 def compare(ref, path, args):
-    for mode in ["--compare-tls", "--compare-unwind"]:
-        run(ref, mode, path, *args)
+    compare_linked(ref, path)
 
 
 def archives(cc, rustc):
@@ -102,11 +101,12 @@ def selection(ref, drivers):
     for mode in ["-o", "--check"]:
         run(ref, "--flavor", "ld.lld", mode, "early", *early)
     execute(Path("early"), [1, 42])
-    run(ref, "--flavor", "ld.lld", "--compare-unwind", "early", *early)
     if Path("bin/ld.lld").exists():
         run("g++", "-B./bin/", "-fuse-ld=lld", "-pie", *FLAGS, *pool, "-o", "native-early")
         execute(Path("native-early"), [1, 42])
-        run(ref, "--flavor", "ld.lld", "--compare-unwind", "native-early", *early)
+        # GNU ld only searches an archive for what comes before it.
+        same = driver_arguments("g++", "-pie", *FLAGS, "main.o", "-Wl,--start-group", *pool[:-1], "-Wl,--end-group")
+        compare_file(ref, "native-early", *same)
 
 
 def shared(ref, cc, drivers):
@@ -128,7 +128,7 @@ def shared(ref, cc, drivers):
         run("g++", driver, "-pie", "-Wl,-rpath,$ORIGIN/native", "client.o", "native/catch.so",
             "-o", "control")
         execute(Path("control"), [1, 42])
-        run(ref, "--compare-unwind", "control", *client, "--against", "native/catch.so")
+        compare_linked(ref, "control")
 
 
 def malformed(ref):

@@ -10,7 +10,7 @@ import tempfile
 from link_dynamic import damaged, frame_groups, sections
 from link_dynamic_objects import link
 from link_libc import ARGS
-from link_reference_tools import rela_entries, require, run, symbol_name
+from link_reference_tools import compare_linked, refuse_linked, rela_entries, require, run, symbol_name
 
 
 RUST = Path(__file__).with_suffix(".rs").resolve()
@@ -37,13 +37,13 @@ def inspect(ref, path, args, names, *, compare=False):
             slots[0] != slots[1], "missing, duplicate or crossed personalities")
 
     if compare:
-        run(ref, "--compare-unwind", path, *args)
+        compare_linked(ref, path)
 
     def refuse(changed):
         Path("crossed").write_bytes(changed)
         run(ref, "--check", "crossed", *args, failure="uncaught exception")
         if compare:
-            run(ref, "--compare-unwind", "crossed", *args, failure="uncaught exception")
+            refuse_linked(ref, "crossed")
 
     # Both CIEs have the same format. A backlink to the earlier CIE
     # or a pointer to the other valid slot must still be rejected.
@@ -88,7 +88,7 @@ def replay(ref, bald, clang, rustc, libdir, runtime):
                 run("g++", option, "-pie", "-pthread", "-Wl,-rpath,"+str(libdir), "-o", "other",
                     *files, runtime, "-lgcc_s")
                 execute(Path("other"))
-                run(ref, "--compare-unwind", "other", *args)
+                compare_linked(ref, "other")
 
 
 def main():

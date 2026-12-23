@@ -9,7 +9,9 @@ import tempfile
 from link_dynamic import sections
 from link_dynamic_objects import link
 from link_libc import ARGS, exercise
-from link_reference_tools import assemble, at, rela_entries, require, run, symbol_name
+from link_reference_tools import (
+    assemble, at, compare_linked, refuse_linked, rela_entries, require, run, symbol_name,
+)
 
 
 GLOBALS = """
@@ -96,7 +98,7 @@ def corrupt(ref, path, args):
         for q, payload in [(p, data), *edits]:
             bad[q:q+len(payload)] = payload
         Path("changed").write_bytes(bad)
-        run(ref, "--compare-unwind", "changed", *args, failure="different frame or caller main")
+        refuse_linked(ref, "changed")
 
     # Keep every function and frame intact. Change only the initializer.
     reject(at(image, names["value"]), b"\x04")
@@ -142,14 +144,14 @@ def main():
         opts = ["--gc-sections", *ARGS, obj]
         link(ref, "lean", opts)
         exercise(Path("lean"), b"")
-        run(ref, "--compare-unwind", "lean", *opts)
+        compare_linked(ref, "lean")
         path = Path("other")
         for driver in drivers:
             for packed in (False, True):
                 flags = ["-Wl,-z,pack-relative-relocs"] if packed else []
                 run("gcc", driver, "-pie", "-Wl,--gc-sections", *flags, obj, "-o", path)
                 exercise(path, b"")
-                run(ref, "--compare-unwind", path, *opts)
+                compare_linked(ref, path)
                 if not packed:
                     corrupt(ref, path, opts)
     print("PIC globals, zero-fill, function pointer and private table checks passed")

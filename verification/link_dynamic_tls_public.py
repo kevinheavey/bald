@@ -12,7 +12,7 @@ from link_dynamic_objects import link
 from link_dynamic_tls_indirect import build
 from link_dynamic_tls_private import DATA, USE, SLOTS, OPTIONS, inspect, observe
 from link_libc import INTERP
-from link_reference_tools import rela_entries, require, run, symbol_name
+from link_reference_tools import compare_linked, refuse_linked, rela_entries, require, run, symbol_name
 
 
 AGREEMENT = """
@@ -40,10 +40,10 @@ def publication(ref, out, args, public):
         if pos == sym+6:
             # The loader treats both ordinary section numbers as
             # defined. Only SHN_UNDEF changes this lookup.
-            run(ref, "--compare-tls", "changed", *args)
+            compare_linked(ref, "changed")
             struct.pack_into("<H", bad, pos, 0)
             Path("changed").write_bytes(bad)
-        run(ref, "--compare-tls", "changed", *args, failure="uncaught exception")
+        refuse_linked(ref, "changed")
 
 
 def replay(ref, out, objects, trace, override):
@@ -79,8 +79,7 @@ assert c.c_int.in_dll(lib, "item").value == 42 and lib.f() == 18
     run(sys.executable, "-c", code)
     for tool in tools:
         run(tool, "-o", "other.so", "--eh-frame-hdr", *args)
-        run(ref, "--compare-tls", "other.so", *args)
-        run(ref, "--compare-unwind", "other.so", *args)
+        compare_linked(ref, "other.so")
     for attr in ["weak", 'visibility("protected")']:
         build("gcc", "own.o", [], f"__attribute__(({attr})) __thread int item; int *f(void) {{ return &item; }}")
         run(ref, "-o", "bad.so", *args, failure="uncaught exception")
@@ -121,8 +120,7 @@ def main():
                 image = Path(f"root-{public}-{Path(tool).name}.so")
                 runtime = [] if tool == ref else ["--eh-frame-hdr", INTERP]
                 run(tool, "-o", image, *options, *runtime)
-                run(ref, "--compare-tls", image, *options)
-                run(ref, "--compare-unwind", image, *options)
+                compare_linked(ref, image)
                 if tool == ref:
                     run(ref, "--check", image, *options)
                     publication(ref, image, options, public)

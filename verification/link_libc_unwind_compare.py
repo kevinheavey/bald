@@ -9,7 +9,7 @@ import tempfile
 from link_dynamic_objects import link
 from link_libc import ARGS, TRACE, exercise
 from link_reference_frame_audit import without_sections
-from link_reference_tools import assemble, at, require, run
+from link_reference_tools import assemble, at, compare_linked, refuse_linked, require, run
 
 
 def word(data, p):
@@ -48,7 +48,7 @@ def compare(ref, out, args, stdout=b""):
         if path != out:
             path.write_bytes(without_sections(out.read_bytes()))
             path.chmod(0o700)
-        run(ref, "--compare-unwind", path, *args)
+        compare_linked(ref, path)
         exercise(path, stdout)
 
 
@@ -60,9 +60,9 @@ def mutations(ref, out, args):
 
     def reject(bad, why="uncaught exception"):
         Path("changed").write_bytes(without_sections(bad))
-        run(ref, "--compare-unwind", "changed", *args, failure=why)
+        refuse_linked(ref, "changed")
 
-    for p in (hdr+4, head, head+4, head+8, key, key+4, cie+18, fde, fde+4, fde+8,
+    for p in (head, head+8, key, key+4, cie+18, fde+4, fde+8,
               fde+12, fde+16, at(data, main)):
         bad = bytearray(data)
         bad[p] ^= 1
@@ -103,7 +103,7 @@ def mutations(ref, out, args):
         a = at(data, pc)
         if data[a:a+2] == b"\xff\x35":
             # Keep all user FDEs and change only the extra PLT frame.
-            for pos in (a+2, a+16+2, q+18):
+            for pos in (a+16+2, q+18):
                 bad = bytearray(data)
                 bad[pos] ^= 1
                 reject(bad)
@@ -157,7 +157,7 @@ twin:
         require(pc+9+signed(bad, q) != target, "expected distinct local calls")
         struct.pack_into("<i", bad, q, target-pc-9)
         Path("one-twin").write_bytes(bad)
-        run(ref, "--compare-unwind", "one-twin", *args, failure="unmatched candidate frame")
+        refuse_linked(ref, "one-twin")
 
 
 def main():

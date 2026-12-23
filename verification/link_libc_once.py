@@ -11,7 +11,7 @@ from link_dynamic import sections
 from link_dynamic_objects import link
 from link_dynamic_tls_compare import evidence
 from link_libc import ARGS
-from link_reference_tools import require, run
+from link_reference_tools import compare_linked, refuse_linked, require, run
 
 
 HEADER = """
@@ -118,7 +118,7 @@ def inspect(ref, path, opts, kind):
     for dest, source in [(abort, release), (release, abort)]:
         struct.pack_into("<I", changed, rows[dest, kind][0]+12, syms[source][0])
     Path("bad").write_bytes(changed)
-    run(ref, "--compare-unwind", "bad", *opts, failure="uncaught exception")
+    refuse_linked(ref, "bad")
     version = sections(data)[".gnu.version"][0]
     other = version + 2*syms[abort][0]
     for name in [counter, b"__cxa_call_terminate"]:
@@ -155,7 +155,7 @@ def main():
             for driver in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
                 run("g++", driver, "-pie", "-pthread", "-Wl,--gc-sections", *files, "-o", "other")
                 execute(Path("other"))
-                run(ref, "--compare-unwind", "other", *opts)
+                compare_linked(ref, "other")
     print("Checked shared guard abort, retry, nested TLS exception counts and single destruction")
 
 

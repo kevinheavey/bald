@@ -10,7 +10,7 @@ import tempfile
 
 from link_dynamic import damaged, sections
 from link_libc import ARGS
-from link_reference_tools import at, require, run
+from link_reference_tools import at, compare_linked, require, run
 
 
 SOURCE = """
@@ -151,7 +151,7 @@ def replay(ref, bald, name, flags, source, call):
         other = Path(name+"-"+linker)
         run("g++", *extra, "-pie", "-o", other, obj)
         execute(other)
-        run(ref, "--compare-unwind", other, *ARGS, obj)
+        compare_linked(ref, other)
     return obj
 
 

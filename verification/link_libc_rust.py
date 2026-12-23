@@ -10,7 +10,7 @@ import tempfile
 
 from link_dynamic import damaged, frame_index, sections
 from link_libc import ARGS
-from link_reference_tools import at, require, run
+from link_reference_tools import at, compare_linked, require, run
 from link_reference_tls import tls_header
 
 
@@ -159,7 +159,7 @@ def replay(ref, bald, rustc, libdir, runtime, report, standard):
         other = path.with_suffix("."+linker)
         run("gcc", *extra, "-pie", "-Wl,-rpath,"+str(libdir), "-o", other, obj, runtime, "-lgcc_s")
         execute(other, report)
-        run(ref, "--compare-unwind", other, *args)
+        compare_linked(ref, other)
     if not report and not standard:
         invalid(ref, args, obj, runtime)
 

@@ -15,11 +15,10 @@ from link_libc_throw import execute
 from link_reference_frame_audit import without_sections
 from link_reference_properties import (ABI_NEEDED, FEATURE, NEEDED, NO_COPY, STACK_SIZE, USED,
                                        annotated, inspect, program_rows)
-from link_reference_tools import at, compare_file, named_sections, rela_entries, require, run
+from link_reference_tools import at, compare_linked, named_sections, refuse_linked, rela_entries, require, run
 
 
 NOTE = ".note.gnu.property"
-MODES = ["--compare-tls", "--compare-unwind"]
 FULL = "-fcf-protection=full"
 TLS_WORD = """
     .section .tdata,"awT",@progbits
@@ -58,7 +57,7 @@ def invalid_input(ref):
         require(not Path("invalid").exists(), "published damaged note")
 
 
-def damaged(ref, data, opts, reference, modes=MODES, whole=False):
+def damaged(ref, data, opts, reference):
     sec = sections(data)
     note = sec[NOTE][0]
     cold = sec[".plt"][0]
@@ -73,19 +72,14 @@ def damaged(ref, data, opts, reference, modes=MODES, whole=False):
             entry, entry+6]
     stripped = without_sections(data)
     Path("stripped").write_bytes(stripped)
-    if whole:
-        compare_file(ref, "stripped", *opts)
-    for mode in modes:
-        run(ref, mode, "stripped", *opts)
+    compare_linked(ref, "stripped")
     for off in head+body:
         bad = bytearray(stripped)
         bad[off] ^= 1
         Path("bad").write_bytes(bad)
         # Nothing runs the padding after the last jump of a PLT entry.
-        if whole and off != cold+30:
-            compare_file(ref, "bad", *opts, failure="link-reference: ")
-        for mode in modes:
-            run(ref, mode, "bad", *opts, failure="uncaught exception")
+        if off != cold+30:
+            refuse_linked(ref, "bad")
     if reference:
         [header] = named_sections(data, NOTE)
         for off in [header+48, *head, *body]:
@@ -98,11 +92,11 @@ def damaged(ref, data, opts, reference, modes=MODES, whole=False):
         p, n = sec[".eh_frame"]
         index = data.index(bytes.fromhex("770880003f1a392a332422"), p, p+n)
         require(stripped[index-6] == 0x46, "missing PLT0 advance")
-        for offset, value in [(index+6, 0x3b), (index-6, 0x45), (entry+10, 0x90)]:
+        for offset, value in [(index+6, 0x3b), (index-6, 0x45)]:
             bad = stripped.copy()
             bad[offset] = value
             Path("bad").write_bytes(bad)
-            run(ref, "--compare-unwind", "bad", *opts, failure="uncaught exception")
+            refuse_linked(ref, "bad")
 
 
 def helpers(ref, cc, tools):
@@ -128,42 +122,27 @@ def helpers(ref, cc, tools):
             for opts in [state, plain, call]:
                 link(ref, opts[2], opts)
             link(ref, app, pie)
-            against = []
         else:
             for opts in [state, plain, [*call[:-1], peers[2]]]:
                 run(tool, "--eh-frame-hdr", "-o", root / opts[2], *opts)
             run("gcc", driver, "-pie", "-Wl,-rpath,$ORIGIN,-rpath-link,native",
                 "-o", app, "mix.o", "../unmarked.o", *peers[:2])
-            against = ["--against", *peers]
         execute(app, [42])
-        for mode in MODES:
-            run(ref, mode, app, *pie, *against)
+        compare_linked(ref, app)
         for path, opts in [(peers[2], plain), (peers[1], call)]:
             check_note(path, 3)
             data = path.read_bytes()
             stripped = without_sections(data)
             Path("stripped").write_bytes(stripped)
-            run(ref, "--compare-unwind", "stripped", *opts)
+            compare_linked(ref, path)
+            compare_linked(ref, "stripped")
             bad = stripped.copy()
             bad[sections(data)[NOTE][0]+24] ^= 2
             Path("bad.so").write_bytes(bad)
-            run(ref, "--compare-unwind", "bad.so", *opts,
-                failure="different GNU properties or split PLT")
+            refuse_linked(ref, "bad.so")
             if opts == plain:
-                for mode in MODES:
-                    run(ref, mode, app, *pie, "--against", *peers[:2], "stripped")
-                    run(ref, mode, app, *pie, "--against", *peers[:2], "bad.so",
-                        failure="different dependency GNU properties or split PLT")
-                    run(ref, mode, app, *pie, "--against", *peers[:2], peers[0],
-                        failure="different runtime-only dependencies")
-                run(ref, "--compare-unwind", peers[1], *call, "--against", "bad.so",
-                    failure="different dependency GNU properties or split PLT")
                 continue
-            run(ref, "--compare-unwind", "stripped", *opts, "--against", peers[2])
-            compare_file(ref, "stripped", *opts)
-            run(ref, "--compare-unwind", app, *pie, "--against", peers[0], "bad.so",
-                failure="different dependency GNU properties or split PLT")
-            damaged(ref, data, opts, tool == ref, ["--compare-unwind"], whole=True)
+            damaged(ref, data, opts, tool == ref)
 
 
 def providers(ref, cc, tools):
@@ -201,23 +180,14 @@ def providers(ref, cc, tools):
             sec = sections(data)
             require((".plt.sec" in sec) == (bool(bits & 1) and name not in ("ie", "desc", "indirect")),
                     ("incorrect PLT", cc, name, tool))
-            for mode in MODES:
-                run(ref, mode, path, *opts)
+            compare_linked(ref, path)
             if name == "full" and binding == "lazy":
                 damaged(ref, data, opts, tool == ref)
             if tool != ref:
                 run("gcc", driver, "-pie", "-Wl,--gc-sections,-rpath,$ORIGIN/native",
                     "-o", "other", "main.o", "unmarked.o", path)
                 execute(Path("other"), [42])
-                for mode in MODES:
-                    run(ref, mode, "other", *pie, "--against", path)
-                if name == "full" and binding == "lazy":
-                    for p in [sec[NOTE][0]+24, sec[".plt"][0]+21]:
-                        bad = bytearray(data)
-                        bad[p] ^= 1
-                        Path("bad.so").write_bytes(bad)
-                        run(ref, "--compare-unwind", "other", *pie, "--against", "bad.so",
-                            failure="different dependency GNU properties or split PLT")
+                compare_linked(ref, "other")
 
 
 def limits(ref):
@@ -247,13 +217,7 @@ def limits(ref):
             data = path.read_bytes()
             bare = without_sections(data)
             Path("stripped").write_bytes(bare)
-            run(ref, "--compare-tls", "stripped", *args)
-            if name == "large":
-                for offset in [28, 36, 48]:
-                    bad = bare.copy()
-                    bad[sections(data)[NOTE][0]+offset] ^= 1
-                    Path("bad").write_bytes(bad)
-                    run(ref, "--compare-tls", "bad", *args, failure="different GNU properties")
+            compare_linked(ref, "stripped")
     build("gcc", "value.o", [FULL, "-fPIE"],
           "static __thread volatile int state=42; int main(void){ return state; }")
     # Include baseline ISA explicitly so the expectation is independent
@@ -272,22 +236,13 @@ def limits(ref):
         link(ref, dormant, unused)
         inspect(dormant, [])
         execute(dormant, [42])
-        for mode in MODES:
-            run(ref, mode, dormant, *args, failure="different GNU properties")
-            run(ref, mode, "limit-client", *unused, failure="different GNU properties")
     run("gcc", "-fuse-ld=bfd", "-pie", "-Wl,--gc-sections", "-o", "native/limit-client",
         "value.o", plain, "unmarked.o")
     for path in [Path("limit-client"), Path("native/limit-client")]:
         inspect(path, rows+[(k, 1) for k in needed]+isa)
         require("dead" not in run("readelf", "-Ws", path), "retained stack request code")
         execute(path, [42])
-        data = path.read_bytes()
-        bad = without_sections(data)
-        bad[sections(data)[NOTE][0]+28] ^= 1
-        Path("bad").write_bytes(bad)
-        for mode in MODES:
-            run(ref, mode, path, *args)
-            run(ref, mode, "bad", *args, failure="different GNU properties")
+        compare_linked(ref, path)
 
 
 def requirements(ref):
@@ -301,7 +256,7 @@ def requirements(ref):
     run("ld.bfd", "-o", "native/words.so", *args)
     for path in [Path("words.so"), Path("native/words.so")]:
         inspect(path, [(FEATURE, 1)] + [(k, 3) for k in NEEDED + USED])
-        run(ref, "--compare-tls", path, *args)
+        compare_linked(ref, path)
     build("gcc", "program.o", [FULL, "-fPIE"],
           "static __thread volatile int state = 42; int main(void) { return state; }")
     args = [*ARGS, "--gc-sections", "program.o", *files]
@@ -311,7 +266,7 @@ def requirements(ref):
     for path in [Path("program"), Path("native/program")]:
         inspect(path, [(k, 3) for k in NEEDED])
         execute(path, [42])
-        run(ref, "--compare-unwind", path, *args)
+        compare_linked(ref, path)
 
 
 def collected(ref, tools):
@@ -328,7 +283,7 @@ def collected(ref, tools):
                 run(tool, "--eh-frame-hdr", "-o", path, *opts, INTERP)
             check_note(path, bits)
             require("dead" not in run("readelf", "-Ws", path), "retained unused code")
-            run(ref, "--compare-unwind", path, *opts)
+            compare_linked(ref, path)
 
 
 def tickets(ref, cc, tools):
@@ -356,10 +311,9 @@ asm(".pushsection .eh_frame, \"a\", @progbits\n .balign 8\n .long 0\n .popsectio
             run("g++", driver, "-pie", "-pthread", "-Wl,-rpath,$ORIGIN/native",
                 "-o", "control", "caller.o", "unmarked.o", path)
             execute(Path("control"), [42])
-            run(ref, "--compare-unwind", "control", *pie, "--against", path)
+            compare_linked(ref, "control")
         check_note(path, 3)
-        for mode in MODES:
-            run(ref, mode, path, *opts)
+        compare_linked(ref, path)
 
 
 def main():

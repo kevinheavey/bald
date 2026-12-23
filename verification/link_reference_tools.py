@@ -1,8 +1,14 @@
 """Shared ELF64 fixture and inspection helpers for reference linker tests."""
 
 from pathlib import Path
+import re
+import shlex
 import struct
 import subprocess
+
+
+# The directory and command that made each linked file, and the file compared last.
+LINKS = {}
 
 
 def require(ok, reason):
@@ -21,7 +27,64 @@ def run(*args, source=None, failure=None, timeout=60):
         require(p.returncode > 0 and failure in p.stderr, (args, p.returncode, p.stdout, p.stderr))
     else:
         require(p.returncode == 0, (args, p.returncode, p.stdout, p.stderr))
+        if "-o" in args[1:-1]:
+            LINKS[Path(args[args.index("-o")+1]).resolve()] = Path.cwd(), args
     return p.stdout
+
+
+def driver_arguments(*driver):
+    """The arguments that a compiler driver passes to its linker."""
+    p = subprocess.run([*driver, "-###"], text=True, capture_output=True)
+    require(p.returncode == 0, (driver, p.stderr))
+    # GCC escapes characters such as $ and ? even inside its quotes.
+    rows = [shlex.split(re.sub(r'\\([^\\"])', r"\1", row)) for row in p.stderr.splitlines() if row.startswith((" ", '"', "/"))]
+    rows = [row for row in rows if row and re.fullmatch(r"(.*/)?(collect2|([\w-]+-)?ld(\.\w+)?)", row[0])]
+    require(len(rows) == 1, (driver, p.stderr))
+    # GCC's own wrapper takes this one.
+    return [a for a in rows[0][1:] if not a.startswith("-fuse-ld=")]
+
+
+def original(path):
+    copy = path.read_bytes()
+    changes = {}
+    for other in LINKS:
+        if other.exists() and other.stat().st_size == len(copy):
+            changes[other] = sum(a != b for a, b in zip(copy, other.read_bytes()))
+    require(changes and 8*min(changes.values()) < len(copy), (path, "is not a copy of any output"))
+    return min(changes, key=changes.get)
+
+
+def compare_linked(reference, path, refuse=False):
+    """Compare a file with the plan for the command that made it.
+
+    If no command made it, it is a changed copy of the closest file that has one.
+    The older dynamic command takes options that no linker has. Its files are
+    compared when it writes them, and its `--check` reads the changed copies."""
+    path = Path(path).resolve()
+    folder, command = LINKS.get(path) or LINKS[original(path)]
+    if Path(command[0]).name == "LinkReferenceDynamicMain":
+        if refuse:
+            i = command.index("-o")
+            args = [*command[1:i], "--check", path, *command[i+2:]]
+            p = subprocess.run([command[0], *args], cwd=folder, text=True, capture_output=True, timeout=300)
+            require(p.returncode == 1 and "uncaught exception" in p.stderr, (path, command, p))
+        return
+    driver = re.search(r"(gcc|g\+\+|clang)[^/]*$", str(command[0]))
+    args = driver_arguments(*command) if driver else command[1:]
+    tool = Path(reference).with_name("LinkReferenceCompare")
+    p = subprocess.run([tool, path, *args], cwd=folder, text=True, capture_output=True, timeout=300)
+    if refuse:
+        # A file that the tool cannot handle, or a wrong command, proves nothing.
+        require(p.returncode == 1 and p.stderr.startswith("link-reference: ") and
+                not re.search("unsupported|unknown option|no such file|cannot find|undefined reference", p.stderr),
+                (path, command, p.returncode, p.stdout, p.stderr))
+    else:
+        require(p.returncode == 0, (path, command, p.returncode, p.stdout, p.stderr))
+
+
+def refuse_linked(reference, path):
+    """Check that `compare_linked` finds a difference."""
+    compare_linked(reference, path, refuse=True)
 
 
 def compare_file(reference, path, *args, failure=None):

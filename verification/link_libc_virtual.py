@@ -12,7 +12,7 @@ from link_libc import ARGS
 from link_libc_rtti import sym
 from link_libc_throw import compare, execute
 from link_libc_unwind_compare import main_pc
-from link_reference_tools import at, rela_entries, require, run
+from link_reference_tools import at, compare_linked, refuse_linked, rela_entries, require, run
 
 
 TYPES = """
@@ -139,7 +139,7 @@ def changed_tables(ref, path, options):
         changed = bytearray(data)
         struct.pack_into("<Q", changed, pos, value)
         Path("changed").write_bytes(changed)
-        run(ref, "--compare-unwind", "changed", *options, failure=why)
+        refuse_linked(ref, "changed")
 
     table = address(b"_ZTV1D")
     # Shift one arm of the diamond, then replace its class pointer by
@@ -201,11 +201,11 @@ def cross_dso(ref, bald, out, inputs, expected):
     native = Path("native") / lib
     for i, driver in enumerate(["-fuse-ld=bfd"] + (["-B./bin/"] if bald else [])):
         run("g++", driver, "-shared", "-Wl,-soname,"+lib.name, "-o", native, inputs[0])
-        run(ref, "--compare-unwind", native, *shared)
+        compare_linked(ref, native)
         run("g++", driver, "-pie", "-Wl,-rpath,$ORIGIN/native",
             "-o", "control", inputs[1], native)
         execute(Path("control"), expected)
-        run(ref, "--compare-unwind", "control", *opts, "--against", native)
+        compare_linked(ref, "control")
         local = native.with_suffix(f".client-{i}")
         link(ref, local, [*opts[:-1], native])
         execute(local, expected)
@@ -240,7 +240,7 @@ def main():
                 if opt == "0":
                     inspect(ref, out, options, a)
                     if a == "gcc":
-                        run(ref, "--compare-unwind", out, *options)
+                        compare_linked(ref, out)
                         changed_tables(ref, Path("other"), options)
                 cross_dso(ref, bald, out, inputs, EXPECTED)
                 packed = out.with_suffix(".packed")
