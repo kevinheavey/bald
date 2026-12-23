@@ -69,11 +69,10 @@ private theorem archive_opened {r : Reader} {path : String} {b : ByteArray} {who
   obtain ⟨ms,load,ok⟩ := snap_ok.mp ok
   obtain ⟨fs,ran,ok⟩ := snap_ok.mp ok
   cases Except.ok.inj ok
-  rw [snap_mapM] at ran
   simp only [Input.objects]
   intro f hf
-  obtain ⟨m,hm,read⟩ := SystemLink.list_mapM ran f (by simpa using hf)
-  exact ⟨m.path,_,m.data,.member found load (Array.mem_toList_iff.mp (List.mem_filter.mp hm).1) ⟨rfl,rfl⟩,lift_ok.mp read⟩
+  obtain ⟨m,hm,read⟩ := SystemLink.list_mapM (lift_ok.mp ran) f (by simpa using hf)
+  exact ⟨m.path,_,m.data,.member found load (Array.mem_toList_iff.mp (List.mem_filter.mp hm).1) ⟨rfl,rfl⟩,read⟩
 
 private theorem go_member {f : ObjectFile} {xs : List Input} (mem : .object f ∈ xs) : f ∈ Input.objects.go xs := by
   induction xs with

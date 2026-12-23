@@ -2,6 +2,7 @@ import SystemLinkTidy
 import SystemLinkScriptSelect
 import CoreLinkTable
 import CoreLinkSearch
+import CoreLinkSplit
 
 /-! Choose the files that take part and one owner for each global name.
 The core keeps the table of names and searches the archives. This module
@@ -456,6 +457,27 @@ def identifier (s : String) : Bool :=
   | c::cs =>
     let first := fun (c : Char) => c.isAlpha || c == '_'
     first c && cs.all fun c => first c || c.isDigit
+
+/-- Most section names start with a dot, so look at the first character before listing them all. -/
+def identifierFast (s : String) : Bool :=
+  let c := String.Pos.Raw.get s 0
+  if c.isAlpha || c == '_' then identifier s else false
+
+@[csimp] theorem identifier_fast : identifier = identifierFast := by
+  funext s
+  unfold identifierFast
+  dsimp only
+  split
+  · rfl
+  · rename_i no
+    cases h : s.toList with
+    | nil => simp [identifier,h]
+    | cons c cs =>
+      have : String.Pos.Raw.get s 0 = c := by simp [String.Pos.Raw.get,String.Pos.Raw.utf8GetAux,h]
+      rw [this] at no
+      simp only [identifier,h]
+      simp [Bool.not_eq_true] at no ⊢
+      simp [no]
 
 /-- Names with a value even when the script does not define them. -/
 def scriptNames : List String :=

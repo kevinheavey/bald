@@ -97,6 +97,16 @@ private theorem run_mapM {α β : Type} {f : α → Snapshot β} {files : Files}
     cases ok
     exact .cons (each x List.mem_cons_self y one) (run_mapM (fun x h => each x (List.mem_cons_of_mem _ h)) more)
 
+private theorem result_mapM {α β : Type} {f : α → CoreLink.Result β} : ∀ {xs : List α} {ys : List β}, xs.mapM f = .ok ys →
+    Pairs (fun x y => f x = .ok y) xs ys
+  | [], _, ok => by cases ok; exact .nil
+  | x::xs, ys, ok => by
+    rw [List.mapM_cons] at ok
+    obtain ⟨y,one,ok⟩ := bind_ok.mp ok
+    obtain ⟨zs,more,ok⟩ := bind_ok.mp ok
+    cases ok
+    exact .cons one (result_mapM more)
+
 /-- The candidates of an archive are its ELF members, in the order of the
 archive. Each is read from the bytes of its member, with the options that change names. -/
 theorem archive_members {files : Files} {r : LinkReference.System.Reader} {path : String} {b : ByteArray} {whole : Bool} {i : Input}
@@ -113,7 +123,7 @@ theorem archive_members {files : Files} {r : LinkReference.System.Reader} {path 
   obtain ⟨ms',got,eq⟩ := run_bind.mp load
   cases eq
   exact ⟨es,ms',fs,read,run_mapM (fun e he m h => fetch_held (file := path) (dir := ((System.FilePath.mk path).parent.getD ".").toString) read he h) got,rfl,
-    run_mapM (fun m _ f h => run_lift.mp h) made⟩
+    result_mapM (run_lift.mp made)⟩
 
 /-- An object remembers its file. -/
 theorem ObjectFile.read_bytes {path : String} {b : ByteArray} {f : ObjectFile} (ok : ObjectFile.read path b = .ok f) : f.path = path ∧ f.bytes = b := by

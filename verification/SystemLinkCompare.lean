@@ -4,6 +4,7 @@ import SystemLinkCompareNear
 import SystemLinkCompareFold
 import LinkReferenceCfa
 import LinkTlsForms
+import CoreLinkTasks
 
 /-! Compare an x86-64 file that another linker made with the plan of our own link
 of the same inputs. Placement, the PLT and the GOT can differ, and so can the
@@ -1018,20 +1019,47 @@ private def Context.notes (c : Context) (r : Report c.x c.v c.b c.table) (steps 
     next := found ++ next
   return (r,next)
 
-/-- Follow sections until there are no new ones. Each is compared once. -/
+/-- A section that agrees, with its unwind records, and what they refer to. -/
+private structure Met (c : Context) where
+  contents : Contents c.x c.v c.b
+  frames : Array (Frame c.x c.v c.b c.table)
+  steps : Array (Step c)
+
+private def Context.meet (c : Context) (at_ : Nat × Nat) : Result (Met c) := do
+  let (steps,contents) ← c.atom at_.1 at_.2
+  let (more,frames) ← c.unwind at_.1 at_.2
+  return ⟨contents,frames,steps ++ more⟩
+
+/-- Note the place of each section, and keep those that are new. -/
+private def Context.place (c : Context) (sections : HashMap Nat Nat) (at_ : List (Nat × Nat)) :
+    Result (HashMap Nat Nat × Array (Nat × Nat)) := do
+  let mut sections := sections
+  let mut fresh := #[]
+  for (i,base) in at_ do
+    match sections[i]? with
+    | some old =>
+      require (old == base) s!"two addresses for {(c.x.plan.link.source.files[c.x.plan.atoms[i]!.file]!).path}:({c.x.plan.atoms[i]!.data.name})"
+    | none =>
+      sections := sections.insert i base
+      fresh := fresh.push (i,base)
+  return (sections,fresh)
+
+/-- Follow sections until there are no new ones. Each is compared once. Comparing one does not depend
+on the others, so many are compared at a time. More would keep too many references in memory. -/
 private def follow (c : Context) : Nat → List (Nat × Nat) → Report c.x c.v c.b c.table → Result (Report c.x c.v c.b c.table)
   | _, [], r => .ok r
   | 0, _, _ => .error "too many references"
-  | fuel+1, (i,base)::rest, r => do
-    if let some old := r.sections[i]? then
-      require (old == base) s!"two addresses for {(c.x.plan.link.source.files[c.x.plan.atoms[i]!.file]!).path}:({c.x.plan.atoms[i]!.data.name})"
-      return ← follow c fuel rest r
-    let (steps,contents) ← c.atom i base
-    let (more,frames) ← c.unwind i base
-    let r := {r with sections := r.sections.insert i base, contents := r.contents.push contents
-                     frames := r.frames ++ frames}
-    let (r,next) ← c.notes r (steps ++ more) rest
-    follow c fuel next r
+  | fuel+1, next, r => do
+    let (sections,fresh) ← c.place r.sections (next.take 8192)
+    let mut r := {r with sections}
+    let mut rest := next.drop 8192
+    for part in ← CoreLink.separately (·.mapM c.meet) (CoreLink.chunks 128 fresh) do
+      for m in part do
+        r := {r with contents := r.contents.push m.contents, frames := r.frames ++ m.frames}
+        let (more,found) ← c.notes r m.steps rest
+        r := more
+        rest := found
+    follow c fuel rest r
 
 /-- Find an order in which the pieces fill a table from `p` to `stop`. -/
 private def Context.arrange (c : Context) (r : Report c.x c.v c.b c.table) (stop : Nat) :
