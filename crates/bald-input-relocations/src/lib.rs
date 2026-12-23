@@ -2,7 +2,10 @@ mod decoded;
 pub mod lazy;
 use anyhow::{Context, Result};
 use bald_elf_abi::{Rela, Shdr};
-use bald_elf_types::{SHF_ALLOC, SHT_CREL, SHT_LLVM_CALL_GRAPH_PROFILE, SHT_NOBITS, SHT_REL, SHT_RELA, SHT_SYMTAB};
+use bald_elf_types::{
+    SHF_ALLOC, SHT_CREL, SHT_LLVM_CALL_GRAPH_PROFILE, SHT_NOBITS, SHT_NULL, SHT_REL, SHT_RELA, SHT_STRTAB, SHT_SYMTAB,
+    SHT_SYMTAB_SHNDX,
+};
 use bald_error::implementation::message as msg;
 use bald_input_storage::LinkStorage;
 use bald_par::Par;
@@ -397,9 +400,11 @@ fn read_table<'link, const LLD: bool>(source: Source<'link, '_>, index: usize, p
     let verdict = check_rows(source, header, rows, false, policy)?;
     Ok(header.read(rows, verdict))
 }
-/// Whether the table at `index` can name `target` as its section.
+/// Whether the table at `index` can name `target`, a section whose bytes a linker copies.
 fn relocates(sections: &[Shdr], index: usize, target: usize) -> bool {
-    target != 0 && target != index && sections.get(target).is_some_and(|header| !is_relocation_table(header.sh_type))
+    let kind = sections.get(target).map_or(SHT_NULL, |header| header.sh_type);
+    let table = is_relocation_table(kind) || matches!(kind, SHT_NULL | SHT_SYMTAB | SHT_STRTAB | SHT_SYMTAB_SHNDX);
+    target != 0 && target != index && !table
 }
 fn links_symbols(source: Source<'_, '_>, table: &Shdr) -> bool {
     let link = table.sh_link as usize;
