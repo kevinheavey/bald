@@ -13,6 +13,7 @@ open CoreLink
 def verify (path : String) (args : List String) : IO Unit := do
   let s ← CoreLink.get (Settings.parse args)
   CoreLink.get (require (!s.relocatable && !s.sharedMemory) "relocatable files and shared memory are not supported")
+  let s ← s.takeStubs
   let inputs ← s.inputs.mapM s.load
   let link ← CoreLink.get (resolve s.options inputs)
   let out ← CoreLink.get (readView path (← IO.FS.readBinFile path))

@@ -1,4 +1,4 @@
-import WasmLinkMeaning
+import WasmLinkMeaningMemory
 
 /-! Decide `Preserves` for given numbers. `check_sound` says that a module
 which passes does preserve its inputs. -/
@@ -278,7 +278,8 @@ theorem Link.commandCode_sound {l : Link} {im t type constructs code}
       obtain ⟨n, hn, ha⟩ := Option.map_eq_some_iff.mp ha
       exact ⟨n, hn, ha.symm⟩
 
-def Link.checkPlaced (l : Link) (out : Module) (im : Image) (t : Thing) (n : Nat) : Result Unit :=
+/-- `memory` is `startMemory out`, which the caller makes once. -/
+def Link.checkPlaced (l : Link) (out : Module) (memory : ByteArray) (im : Image) (t : Thing) (n : Nat) : Result Unit :=
   match t with
   | .func f i => do
     let o ← must l.files[f]? "no such file"
@@ -299,7 +300,7 @@ def Link.checkPlaced (l : Link) (out : Module) (im : Image) (t : Thing) (n : Nat
       require (p = 0 → n%2^info.align = 0) "misaligned"
       require (Segment.strings info = true → fixups = []) "string with relocations"
       l.checkContents out im false f n (bytes.toList.drop p |>.take size) fixups
-        ((List.range size).map fun i => byteAt out (n+i))
+        (readBytes memory n size)
   | .global f i => do
     let o ← must l.files[f]? "no such file"
     let g ← must (defined? o.module isGlobal o.module.globals i) "not defined"
@@ -340,7 +341,7 @@ def Link.checkPlaced (l : Link) (out : Module) (im : Image) (t : Thing) (n : Nat
   | .made name => label s!"{name} at {n}" (l.checkMade out im n name)
 
 theorem Link.checkPlaced_sound {l : Link} {out im t n}
-    (h : l.checkPlaced out im t n = .ok ()) : l.Placed out im n t := by
+    (h : l.checkPlaced out (startMemory out) im t n = .ok ()) : l.Placed out im n t := by
   cases t with
   | func f i =>
     obtain ⟨o, ho, h⟩ := bind_ok.mp h
@@ -359,6 +360,7 @@ theorem Link.checkPlaced_sound {l : Link} {out im t n}
     obtain ⟨_, h2, h⟩ := bind_ok.mp h
     obtain ⟨_, h3, h⟩ := bind_ok.mp h
     obtain ⟨_, h4, h⟩ := bind_ok.mp h
+    rw [startMemory_bytes (require_iff h2)] at h
     exact ⟨info, bytes, fixups, must_ok hs, require_iff h1, require_iff h2, require_iff h3,
       require_iff h4, Link.checkContents_sound h⟩
   | global f i =>
@@ -532,7 +534,8 @@ def check (l : Link) (out : Module) (im : Image) : Result Unit := do
   require l.chosenOk "wrong choice of definitions"
   require (out.start = none) "unexpected start function"
   require (memory? out).isSome "not one memory"
-  checkAll (fun (t, n) => l.checkPlaced out im t n) im.place.toList
+  let memory := startMemory out
+  checkAll (fun (t, n) => l.checkPlaced out memory im t n) im.place.toList
   checkDistinct im
   l.checkApart im
   require (l.direct.all im.live.contains) "a file's constructors do not run"

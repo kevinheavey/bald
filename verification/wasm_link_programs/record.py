@@ -8,14 +8,14 @@ Each link gets the next `link-N` directory in DIRECTORY.
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
 
 
 def main(where, linker, *args):
-    if any(a.startswith("@") for a in args):
-        sys.exit("the recorder does not read response files")
+    args = [word for a in args for word in expand(a)]
     n = 0
     while (place := Path(where, f"link-{n}")).exists():
         n += 1
@@ -38,6 +38,13 @@ def main(where, linker, *args):
     if output and os.path.isfile(output):
         shutil.copyfile(output, place / os.path.basename(output))
     sys.exit(code)
+
+
+def expand(argument):
+    """The arguments in a response file, which drivers use for long commands."""
+    if not argument.startswith("@"):
+        return [argument]
+    return [word for a in shlex.split(Path(argument[1:]).read_text()) for word in expand(a)]
 
 
 def copy(source, place, position):

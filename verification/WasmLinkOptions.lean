@@ -263,6 +263,34 @@ def loadFile [Disk m] (path : String) (whole : Bool) : m Input := do
     if module.customs.any (·.name = "linking") then some <$> readObject f.path f.data else return none)
   return .archive path files whole
 
+/-- A stub library is text that starts with `#STUB`. A line names a function and,
+after a colon, what must be exported if it is used. -/
+def stubs? (b : ByteArray) : Option (List (String × List String)) := do
+  guard (b.extract 0 5 = "#STUB".toUTF8)
+  let text ← String.fromUTF8? b
+  return (text.splitOn "\n").filterMap fun line =>
+    let line := line.trimAscii.toString
+    if line.isEmpty ∨ line.startsWith "#" then none else
+      match line.splitOn ":" with
+      | [name] => some (name, [])
+      | name :: rest => some (name.trimAscii.toString,
+          ((":".intercalate rest).splitOn ",").map (·.trimAscii.toString) |>.filter (· ≠ ""))
+      | [] => none
+
+/-- Move the stub libraries among the inputs to the options. The first to
+name a function counts. -/
+def Settings.takeStubs [Disk m] (s : Settings) : m Settings := do
+  let mut s := s
+  let mut inputs := []
+  for input in s.inputs do
+    if let .file path _ := input then
+      if let some stubs := stubs? (← Disk.read path) then
+        let known := stubs.foldl (fun m (name, needs) => m.insertIfNew name needs) s.options.stubs
+        s := {s with options.stubs := known}
+        continue
+    inputs := inputs ++ [input]
+  return {s with inputs}
+
 def Settings.load [Disk m] (s : Settings) : Named → m Input
   | .file path whole => loadFile path whole
   | .member path => do

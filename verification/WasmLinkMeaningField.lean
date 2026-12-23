@@ -48,6 +48,12 @@ def Format.read (f : Format) (b : Bytes) : Option (Nat × Bytes) :=
       if -2^(f.bits-1) ≤ v ∧ v < 2^(f.bits-1) then some ((v % 2^f.bits).toNat, r) else none
   | .fixed => Meaning.fixed (f.bits/8) b
 
+/-- How many bytes `read` takes, found without measuring what follows. -/
+def Format.length (f : Format) (b : Bytes) : Nat :=
+  match f.encoding with
+  | .fixed => f.bits/8
+  | _ => (b.takeWhile (128 ≤ ·.toNat)).length+1
+
 /-- What a relocated field holds. -/
 inductive Role where
   /-- An index in the space of the symbol's kind. A global index of a function
@@ -130,7 +136,7 @@ def same (code : Bool) : Nat → Bytes → List Fixup → Bytes → Result (List
     let f ← must ((field? fx.kind).map (·.1)) s!"unsupported relocation type {fx.kind}"
     let old ← must (f.read (input.drop n)) s!"malformed input field at {fx.offset}"
     let new ← must (f.read (output.drop n)) s!"malformed field at {fx.offset}"
-    let values ← same code (fx.offset+((input.drop n).length-old.2.length)) old.2 fixups new.2
+    let values ← same code (fx.offset+f.length (input.drop n)) old.2 fixups new.2
     .ok ((fx, new.1) :: values)
 
 theorem uleb_split {n b v r} (h : uleb n b = some (v, r)) :
@@ -201,6 +207,75 @@ theorem Format.read_split {f : Format} {b v r} (h : f.read b = some (v, r)) :
     exact ⟨p, hp, by simp [*]⟩
   · exact fixed_split h
 
+theorem uleb_length {n b v r} (h : uleb n b = some (v, r)) :
+    (b.takeWhile (128 ≤ ·.toNat)).length+1+r.length = b.length := by
+  induction n generalizing b v with
+  | zero => simp [uleb] at h
+  | succ n ih =>
+    cases b with
+    | nil => simp [uleb] at h
+    | cons c rest =>
+      by_cases hc : c.toNat < 128
+      · simp only [uleb, hc, ite_true, Option.some.injEq, Prod.mk.injEq] at h
+        simp [Nat.not_le.mpr hc, h.2, Nat.add_comm]
+      · simp only [uleb, hc, ite_false, Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at h
+        obtain ⟨w, s, hw, -, rfl⟩ := h
+        have := ih hw
+        simp only [List.takeWhile_cons, Nat.not_lt.mp hc, decide_true, ite_true, List.length_cons]
+        omega
+
+theorem sleb_length {n b v r} (h : sleb n b = some (v, r)) :
+    (b.takeWhile (128 ≤ ·.toNat)).length+1+r.length = b.length := by
+  induction n generalizing b v with
+  | zero => simp [sleb] at h
+  | succ n ih =>
+    cases b with
+    | nil => simp [sleb] at h
+    | cons c rest =>
+      by_cases ha : c.toNat < 64
+      · simp only [sleb, ha, ite_true, Option.some.injEq, Prod.mk.injEq] at h
+        simp [show ¬ 128 ≤ c.toNat by omega, h.2, Nat.add_comm]
+      by_cases hc : c.toNat < 128
+      · simp only [sleb, ha, hc, ite_true, ite_false, Option.some.injEq, Prod.mk.injEq] at h
+        simp [Nat.not_le.mpr hc, h.2, Nat.add_comm]
+      · simp only [sleb, ha, hc, ite_false, Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at h
+        obtain ⟨w, s, hw, -, rfl⟩ := h
+        have := ih hw
+        simp only [List.takeWhile_cons, Nat.not_lt.mp hc, decide_true, ite_true, List.length_cons]
+        omega
+
+theorem fixed_length {n b v r} (h : fixed n b = some (v, r)) : n+r.length = b.length := by
+  induction n generalizing b v with
+  | zero =>
+    simp only [fixed, Option.some.injEq, Prod.mk.injEq] at h
+    simp [h.2]
+  | succ n ih =>
+    cases b with
+    | nil => simp [fixed] at h
+    | cons c rest =>
+      simp only [fixed, Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at h
+      obtain ⟨w, s, hw, -, rfl⟩ := h
+      have := ih hw
+      simp only [List.length_cons]
+      omega
+
+theorem Format.read_length {f : Format} {b v r} (h : f.read b = some (v, r)) :
+    f.length b+r.length = b.length := by
+  unfold Format.read at h
+  unfold Format.length
+  split at h
+  · simp only [Option.bind_eq_some_iff, Prod.exists] at h
+    obtain ⟨w, s, hw, h⟩ := h
+    split at h <;> simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
+    obtain ⟨-, rfl⟩ := h
+    simpa [*] using uleb_length hw
+  · simp only [Option.bind_eq_some_iff, Prod.exists] at h
+    obtain ⟨w, s, hw, h⟩ := h
+    split at h <;> simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
+    obtain ⟨-, rfl⟩ := h
+    simpa [*] using sleb_length hw
+  · simpa [*] using fixed_length h
+
 theorem same_sound {code start input fixups output values}
     (h : same code start input fixups output = .ok values) : Same code start input fixups output values := by
   induction fixups generalizing start input output values with
@@ -228,8 +303,11 @@ theorem same_sound {code start input fixups output values}
       rw [List.append_assoc, ← hold, List.take_append_drop]
     have hout : output = input.take (fx.offset-start) ++ new ++ output' := by
       rw [hgap.2, List.append_assoc, ← hnew, List.take_append_drop]
-    have hlen : (input.drop (fx.offset-start)).length-input'.length = old.length := by
-      rw [hold]; simp
+    have hlen : f.length (input.drop (fx.offset-start)) = old.length := by
+      have := Format.read_length (must_ok hi)
+      have h2 := congrArg List.length hold
+      rw [List.length_append] at h2
+      omega
     have hrest' := ih hrest
     simp only [hlen] at hrest'
     have := Same.field (gap := input.take (fx.offset-start)) (start := start) (fx := fx)

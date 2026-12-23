@@ -20,8 +20,9 @@ wasm-ld --no-entry main.o -L lib -lhelpers -o out.wasm
 [the test](../verification/wasm_link_meaning.py). It links C, C++ and Rust programs
 and random archives with LLD and Bald, and includes Bald's incremental relinks. In a small
 module from each linker it then flips more than 800 single bits, and each of those must be
-rejected. A C++ program using
-iostreams, with 700 live functions, takes about three seconds.
+rejected. For large programs, compile the checker
+with `compile-lean.py --opt 2`. SQLite then takes two seconds, and a Rust program with
+7 MB of code about ten.
 
 ## The statement
 
@@ -71,6 +72,11 @@ so stripped output is no different.
 - wasm-ld runs the constructors of every object named on the command line and of
   `--whole-archive` members. Those of a member that was loaded to supply a symbol run only if
   something in it is live after garbage collection. `Image.live` is that set of files.
+- One strong reference to a missing name makes all its weak references strong. They
+  then get the import too, instead of null. `Link.wanted` holds the strong one.
+- A stub library, which is text that starts with `#STUB`, lists functions that the host
+  supplies and what each needs exported in return. A weak use is enough to load and export those, but
+  only a strong use imports the function.
 - For a missing function's relative table index, wasm-ld 23 writes 0, which code turns into
   the first table entry. The checker rejects that. Bald writes the null address.
 - An archive member is loaded in the middle of the file that needs it. "First weak
@@ -80,7 +86,8 @@ so stripped output is no different.
 
 - Which archive members are loaded, and which of several weak definitions wins.
   `resolve` follows wasm-ld, and the tests compare it with both linkers on random inputs. `Chosen`
-  proves only that the choice is a definition, and the strong one if there is one.
+  proves only that the choice is a definition, and the strong one if there is one. The same
+  goes for which missing names have a strong reference, and for what stub libraries say.
 - The [readers](link-wasm.md#reading-files) of objects and modules, as far as they are not proved.
 - Every index in an input's code has a relocation, except memory 0 and, in objects
   without table symbols, table 0. LLVM's objects do.
