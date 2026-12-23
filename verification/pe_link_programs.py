@@ -131,21 +131,24 @@ def cases():
     hello = [("gcc", GCC, "", ""), ("clang", CLANG, "", ""), ("optimized", GCC, "-O2", "-s"),
              ("collected", GCC, "-O2 -ffunction-sections -fdata-sections", "-Wl,--gc-sections -static"),
              ("debug", CLANG, "-g", ""), ("fixed", GCC, "", "-Wl,--disable-dynamicbase,--image-base,0x400000"),
-             ("i386", GCC32, "-O1", ""), ("i386-clang", CLANG32, "", "")]
+             ("i386", GCC32, "-O1", ""), ("i386-clang", CLANG32, "", ""),
+             ("i386-collected", GCC32, "-O2 -ffunction-sections -fdata-sections", "-Wl,--gc-sections -s -static"),
+             ("i386-fixed", CLANG32, "-g", "-Wl,--disable-dynamicbase,--image-base,0x10000000")]
     for name, cc, compile_, link in hello:
         yield Case(f"hello-{name}", [f"{cc} {compile_} -c S/hello.c -o hello.o"],
                    [f"{cc} {link} ../hello.o -lm -o out.exe"], 42, ["out.exe", "a", "b c"],
                    expect=("before", "3 arguments, last b c", "-3 0 2 5 9", "1.414214 1.000e+20 text 1234567890123",
                            "99999 0", "a word", "1 1", "out.exe", "leaving", "after"))
-    yield Case("wide-console", [f"{GCC} -municode -c S/wide.c -o wide.o"], [f"{GCC} -municode ../wide.o -o out.exe"],
-               run=["out.exe", "\u03b1\u03b2"], expect=("2 0", "subsystem 3"))
-    yield Case("wide-window", [f"{GCC} -municode -DGUI -c S/wide.c -o wide.o"],
-               [f"{GCC} -municode -mwindows ../wide.o -o out.exe"], run=["out.exe", "word"],
-               expect=("1 1 word", "subsystem 2"))
+    for name, cc in ("", GCC), ("-i386", GCC32):
+        yield Case(f"wide-console{name}", [f"{cc} -municode -c S/wide.c -o wide.o"], [f"{cc} -municode ../wide.o -o out.exe"],
+                   run=["out.exe", "\u03b1\u03b2"], expect=("2 0", "subsystem 3"))
+        yield Case(f"wide-window{name}", [f"{cc} -municode -DGUI -c S/wide.c -o wide.o"],
+                   [f"{cc} -municode -mwindows ../wide.o -o out.exe"], run=["out.exe", "word"],
+                   expect=("1 1 word", "subsystem 2"))
 
     # Symbol resolution over objects and archives.
     parts = ["main", "strong", "weak", "deep", "unused"]
-    for name, cc in ("gcc", GCC), ("clang", CLANG):
+    for name, cc in ("gcc", GCC), ("clang", CLANG), ("i386", GCC32):
         compile_ = [f"{cc} -fcommon -c S/{'parts' if p == 'main' else 'parts_' + p}.c -o {p}.o" for p in parts]
         yield Case(f"archives-{name}", compile_ + ["llvm-ar rcs libone.a weak.o unused.o", "llvm-ar rcs libtwo.a deep.o"],
                    [f"{cc} ../main.o ../strong.o -L.. -Wl,--start-group -lone -ltwo -Wl,--end-group -o out.exe"],
@@ -178,14 +181,16 @@ def cases():
                + [f"{GCC} ../plugins.o -o out.exe"], 42, expect=("11 22", "21 42", "1 1"))
 
     # Other tables the loader reads.
-    yield Case("threads", [f"{CLANG} -c S/threads.c -o threads.o", f"{CLANG} -c S/threads_other.c -o other.o"],
-               [f"{CLANG} ../threads.o ../other.o -o out.exe"],
-               expect=("8142 1", "9142 1", "10142 1", "50 0 21", "1"))
+    for name, cc in ("", CLANG), ("-i386", CLANG32):
+        yield Case(f"threads{name}", [f"{cc} -c S/threads.c -o threads.o", f"{cc} -c S/threads_other.c -o other.o"],
+                   [f"{cc} ../threads.o ../other.o -o out.exe"],
+                   expect=("8142 1", "9142 1", "10142 1", "50 0 21", "1"))
     yield Case("structured", [f"{CLANG} -fms-extensions -O1 -c S/seh.c -o seh.o"], [f"{CLANG} ../seh.o -o out.exe"],
                expect=("filter c0000005", "unwind 0", "unwind 1", "unwind 2", "caught c0000005", "filter e0000001",
                        "outer e0000001", "row 1 1"))
-    yield Case("resources", [f"{WINDRES} S/resource.rc resource.o", f"{GCC} -c S/resource.c -o main.o"],
-               [f"{GCC} ../main.o ../resource.o -o out.exe"], expect=("seven12", "by name", "a string", "1"))
+    for name, cc, windres in ("", GCC, WINDRES), ("-i386", GCC32, WINDRES.replace("x86_64", "i686")):
+        yield Case(f"resources{name}", [f"{windres} S/resource.rc resource.o", f"{cc} -c S/resource.c -o main.o"],
+                   [f"{cc} ../main.o ../resource.o -o out.exe"], expect=("seven12", "by name", "a string", "1"))
 
     # Exceptions and unwinding.
     yield Case("frames", [f"{CLANG} -fms-extensions -O1 -c S/frames.c -o frames.o", f"{GCC} -O2 -c S/frames_more.c -o more.o"],

@@ -48,12 +48,12 @@ every `.exe` and `.dll` below `DIR`.
 | `wide*` | `-municode` and `-mwindows` |
 | `archives*` | Groups, common and weak symbols, a member that must not be loaded |
 | `dll*` | Exported code and data, automatic imports and exports, `.def` files with ordinals and forwarders, delayed loading, two DLLs with the same base |
-| `threads` | The thread-local directory and its callbacks |
+| `threads*` | The thread-local directory and its callbacks |
 | `structured` | `__try`, `__except` and `__finally`, with unwinding |
 | `frames` | A stack walk and an exception through frames with saved vectors, a frame register, a large allocation and a handler named in assembly. A vectored handler that resumes |
 | `throws*` | Templates that throw in two files, nested and kept exceptions, half-built objects, frames of the C library, `terminate`. Also Clang's objects with GCC's static library |
 | `cxx-msvc*` | C++ exceptions and `__try` in Microsoft's ABI, also with `.pdata` and `.rdata` merged either way |
-| `resources` | Numbered and named resources and strings |
+| `resources*` | Numbered and named resources and strings |
 | `cxx*` | Streams, containers, destructor order, exceptions within a program and across a DLL, `std::thread` and `std::async`. On i386 the unwinder finds call frames by its own symbols and not through the headers |
 
 Each case also lists lines its output must contain, so that linkers which
@@ -65,7 +65,7 @@ agree on a wrong answer still fail.
   directory entry for exports, exceptions, base relocations or TLS makes programs fail.
   Clearing the one for delayed imports does not, because the helper
   finds its data without it. Streams 15 and 16 check the tables themselves.
-- Wine 9 aligns thread-local blocks to 16 bytes at most, so the test
+- Wine 9 aligns thread-local blocks to 16 bytes at most, and to 8 on i386, so the test
   asks for no more.
 - LLD rejects the `cxx-i386` programs. Every object that includes `<iostream>` names
   `_ZSt21ios_base_library_initv`, which GCC's i386 library spells with another
