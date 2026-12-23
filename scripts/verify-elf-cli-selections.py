@@ -708,10 +708,6 @@ def main():
                                 ("mode == ParserDriver::Native && policy == ScriptSearch::AtExplicitScript",),
                                 package="bald-args-pe-gnu")
         verify_policy_harnesses(("lld_search_path_operand_role",), (), package="bald-driver-options")
-        verify_policy_harnesses(("first_existing_candidate_and_miss_prefix",),
-                                ("actual == Some(5) && exact",), package="bald-input-selection")
-        verify_policy_harnesses(("rooted_native_exact_library_keeps_each_search_directory",),
-                                ("actual == Some(b'b')",), package="bald-input-selection")
         verify_output_conflict_harnesses()
         verify_loader_string_harnesses()
         linker = build_linker("bald")

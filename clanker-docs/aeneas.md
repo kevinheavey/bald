@@ -95,7 +95,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 170 Kani harnesses:
+The suite replaced 178 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -334,6 +334,14 @@ The suite replaced 170 Kani harnesses:
   covers tables without branches and instruction windows.
   [FieldOverlap](../verification/aeneas/FieldOverlap.lean) is the overlap test, whether or
   not the fields are in order.
+- [LibrarySearch](../verification/aeneas/LibrarySearch.lean) and
+  [BinaryScope](../verification/aeneas/BinaryScope.lean): a library is the first file found
+  when every directory is tried in order with each of its names, for any directories, any
+  name and any lookup, and each file name keeps the bytes of the operand. After a failed
+  native parse only the inputs outside binary scopes count, for any run of options and
+  inputs. How a rooted name joins its directory depends on `std::path`, which has no Lean
+  model. Plain tests check every input that the two path harnesses allowed: they fixed the
+  directories and left one byte free.
 - [JobSchedule](../verification/aeneas/JobSchedule.lean): every copy into the output gets
   the slot that a serial walk over the output sections and then the files gives it, for
   any files, sections and chunks (Kani checked two files with two copies each).

@@ -451,7 +451,7 @@ Kani selects between the output names `result` and `-rpath` on the real native-w
 
 ```sh
 cargo kani --tests -Z stubbing -p bald-native-argv --harness native_transport_preserves_output_operand_boundaries
-python3 scripts/kani.py bald-input-format bald-input-selection
+python3 scripts/kani.py bald-input-format
 python3 scripts/verify-cli-auto-handoff.py --linker target/release/bald
 ```
 

@@ -102,6 +102,3 @@ pub fn operand<'a>(
         None => Err(OperandError::JoinedOnly),
     }
 }
-
-#[cfg(kani)]
-mod proofs;
