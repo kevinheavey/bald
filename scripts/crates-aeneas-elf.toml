@@ -227,6 +227,15 @@ fun pieces piece width =>
       ok (.from (pieces.val ++ [(piece, width)]) (by simp; omega),
         fun v => (.from v.val.dropLast (by have := v.property; simp; omega), (v.val.getLast?.map (·.1)).getD piece))
     else fail .panic"""
+"anyhow.Error.Insts.CoreConvertFrom.from" = "fun _ => ok ()"
+"anyhow.Ok" = "fun x => ok (.Ok x)"
+"bald_error_core.Error" = "Unit"
+"bald_error.message" = "fun _ _ => ok ()"
+"bald_error.unsupported" = "fun _ => ok ()"
+"bald_error_core.Error.into_anyhow" = "fun _ => ok ()"
+"bald_error_core.Error.Insts.CoreFmtDisplay.fmt" = "fun _ f => ok (.Ok (), f)"
+"bald_error_core.Error.Insts.CoreFmtDebug.fmt" = "fun _ f => ok (.Ok (), f)"
+"U8.Insts.CoreFmtLowerHex.fmt" = "fun _ f => ok (.Ok (), f)"
 
 [bucket-sort]
 roots = ["crate::prefixes", "crate::advance"]
@@ -1002,3 +1011,16 @@ modules = { Straight = [], PartialLoop = [], MergePlaces = ["offset_placed"], Me
 
 [output-apply-merge.models]
 "core.slice.Slice.split_last" = "fun s => ok (s.val.getLast?.map fun x => (x, Slice.from s.val.dropLast (by have := s.property; simp only [List.length_dropLast]; omega)))"
+
+[eh-frame-pc-begin]
+roots = ["crate::decode_pc_begin_in", "crate::range_extent"]
+include = ["bald_binary_read::_"]
+cases = "FramePcCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], FramePc = ["decodes", "covers"] }
+
+[eh-frame-hdr]
+roots = ["crate::write"]
+include = ["bald_binary_write::signed32"]
+parallel = true
+cases = "FrameHeaderCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], FrameHeader = ["written", "refers"] }

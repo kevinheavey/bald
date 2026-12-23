@@ -953,6 +953,11 @@ These parts have no proof about Rust yet:
 - **Fields of `Addressed` without a theorem.** `linked`, `entry` (`bald-layout-assign-finish`),
   `placed` and `compact`.
 
+**Stream 88 so far.** [Proved](aeneas.md#small-crates-from-one-catalog): how the code address and size of
+an FDE are read, and every byte of a narrow `.eh_frame_hdr` for a sorted table. Left: which records
+are kept and where they go, their relocated fields, the sorted table itself, the rewriting of absolute
+encodings, and the stage statement.
+
 ### Parts of an incremental link
 
 91 and 92 are about Bald's own checks and cache, so they do not wait for 79 to 90. They have no Lean

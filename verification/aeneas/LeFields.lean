@@ -47,7 +47,7 @@ def set (l : List Std.U8) (k : Nat) (v : Std.U32) : List Std.U8 := l.setSlice! k
 theorem set_length (l : List Std.U8) (k : Nat) (v : Std.U32) : (set l k v).length = l.length := by
   simp [set]
 
-private theorem split (l : List Std.U8) (k : Nat) (v : Std.U32) (room : k + 4 ≤ l.length) :
+theorem split (l : List Std.U8) (k : Nat) (v : Std.U32) (room : k + 4 ≤ l.length) :
     set l k v = l.take k ++ (bytes v).val ++ l.drop (k + 4) := by
   have four := bytes_length v
   have fits : min (bytes v).val.length (l.length - k) = 4 := by omega
