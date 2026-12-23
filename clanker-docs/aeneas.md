@@ -88,7 +88,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 77 Kani harnesses:
+The suite replaced 83 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -223,11 +223,21 @@ The suite replaced 77 Kani harnesses:
 - [CliTrieLookup](../verification/aeneas/CliTrieLookup.lean): each option
   vocabulary keeps its longest match, for any table and argument. The
   command-line suite uses the same proof with overflow checks on.
+- [EhFrameRecords](../verification/aeneas/EhFrameRecords.lean): every item of an
+  unwind section, in both DWARF formats and byte orders, for sections of any
+  length (Kani checked 36 bytes).
+- [IndexRows](../verification/aeneas/IndexRows.lean) and
+  [LinkClosureRefines](../verification/aeneas/LinkClosureRefines.lean): which rows
+  of a symbol table the relinker indexes, that its keys sort by hash, table and
+  position, and that a lookup finds every colliding row. They hold for tables of
+  any size (Kani checked two symbols and four keys). The hash function is an
+  arbitrary parameter which must not panic.
 
 Lean models only what the fork declares. If the caller of such a closure reads
 the captured variables afterwards, the generated Lean does not type-check.
 `bald-input-rank` needs `types = ["std.path.PathBuf"]` in the catalog,
-which makes the path type an arbitrary parameter. Do not model `PathBuf` in the
+which makes the path type an arbitrary parameter. `functions` does the same for
+foreign functions, and their signatures can use those types. Do not model `PathBuf` in the
 fork: the CLI proofs define it themselves. Negation without overflow checks is
 supported for Lean only.
 

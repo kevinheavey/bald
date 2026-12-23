@@ -9,7 +9,7 @@ if [[ -n ${RUSTC_HASH_ARCHIVE:-} ]]; then
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "${1:?usage: check-simd-aeneas.sh PATH_TO_BUILT_AENEAS_FORK}" && pwd)
-pin=c2d9e9320592007b68eedce16499d3605b06e13f
+pin=03c1b394fc2d1ce36a39925d0bf50710ebdc29bc
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2

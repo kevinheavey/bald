@@ -1,4 +1,4 @@
-use super::{SortedIndex, Symbols, matching, name_hash, visit_globals};
+use super::{SortedIndex, Symbols, indexed, matching, name_hash};
 use bald_elf_replace_elf::{RELA_SIZE, Rela, SYMBOL_SIZE};
 
 // The ELF parser's platform-dispatched memchr is a trusted primitive.
@@ -11,63 +11,6 @@ fn terminated(table: &[u8], at: u32) -> Option<&[u8]> {
 #[allow(dead_code, reason = "called through kani::stub")]
 fn collision(_: &[u8]) -> u64 {
     7
-}
-
-#[kani::proof]
-#[kani::unwind(5)]
-#[kani::stub(bald_elf_replace_elf::string, terminated)]
-#[kani::stub(super::name_hash, collision)]
-fn recorded_reference_is_in_the_global_index() {
-    let names = b"\0a\0b\0";
-    let mut rows = [0; 2 * SYMBOL_SIZE];
-    // Two ELF64 symbol records in either name order, with arbitrary bindings and sections.
-    let swapped: bool = kani::any();
-    rows[0] = if swapped { 3 } else { 1 };
-    rows[SYMBOL_SIZE] = if swapped { 1 } else { 3 };
-    for i in [0, SYMBOL_SIZE] {
-        rows[i + 4] = kani::any();
-        rows[i + 6..i + 8].copy_from_slice(&kani::any::<[u8; 2]>());
-    }
-    let mut site = [0; RELA_SIZE];
-    site[12] = u8::from(kani::any::<bool>());
-    let record = Rela::read(&site, 0).unwrap();
-    let first = usize::from(kani::any::<bool>());
-    kani::assume(first <= record.sym as usize);
-    let at = record.sym as usize * SYMBOL_SIZE;
-    kani::assume(rows[at + 4] >> 4 != 0);
-    let expected = if (record.sym == 1) ^ swapped { b"b" } else { b"a" }.as_slice();
-    let table = Symbols { symtab: &rows, strtab: names, first_global: first, archive: false };
-    let mut found = None;
-    visit_globals(&table, |g| {
-        if g.symbol == record.sym {
-            assert!(found.replace(g).is_none());
-        }
-    })
-    .unwrap();
-    let g = found.unwrap();
-    assert_eq!(g.hash, name_hash(expected));
-    assert_eq!(g.name(&rows, names), Some(expected));
-    assert_eq!(g.defined, rows[at + 6..at + 8] != [0, 0]);
-    assert_eq!(g.weak, rows[at + 4] >> 4 == 2);
-    kani::cover!(record.sym == 1 && g.weak && !g.defined, "undefined weak user");
-}
-
-#[kani::proof]
-#[kani::unwind(8)]
-fn sorted_hash_lookup_preserves_each_collision() {
-    let hashes: [u64; 4] = kani::any();
-    let query: u64 = kani::any();
-    kani::assume(hashes.windows(2).all(|w| w[0] <= w[1]));
-    let index = std::array::from_fn::<_, 4, _>(|i| super::key(hashes[i], i as u32, (3 - i) as u32));
-    let index = SortedIndex(index);
-    let mut matches = matching(&index, query);
-    for (i, hash) in hashes.into_iter().enumerate() {
-        if hash == query {
-            assert_eq!(matches.next(), Some((i, 3 - i)));
-        }
-    }
-    assert_eq!(matches.next(), None);
-    kani::cover!(hashes[0] == query && hashes[3] == query, "four colliding global records");
 }
 
 /// The bytes an unchanged object's direct call and stored pointer expose after
@@ -108,9 +51,7 @@ fn moved_entry_through_symbol_lookup_to_caller_bytes() {
     row[0] = if refers { 1 } else { 3 };
     row[4] = if kani::any() { 0x10 } else { 0x20 };
     let table = Symbols { symtab: &row, strtab: names, first_global: 0, archive: false };
-    let mut global = None;
-    visit_globals(&table, |g| global = Some(g)).unwrap();
-    let g = global.unwrap();
+    let g = indexed(&table).unwrap()[0];
     // With one row the sorted index is its singleton. Actual name recovery
     // uses the symbol index in the ELF64 Rela, independent of its hash.
     let mut raw = [0; RELA_SIZE];
@@ -141,17 +82,4 @@ fn moved_entry_through_symbol_lookup_to_caller_bytes() {
     assert_eq!(repaired, refers);
     kani::cover!(refers && repaired, "both unchanged fields reach moved body");
     kani::cover!(!refers && !repaired, "unrelated hash collision retains both fields");
-}
-
-#[kani::proof]
-#[kani::unwind(4)]
-fn index_keys_preserve_tuple_order_and_both_ordinals() {
-    let a: (u64, u32, u32) = kani::any();
-    let b: (u64, u32, u32) = kani::any();
-    let first = super::key(a.0, a.1, a.2);
-    let second = super::key(b.0, b.1, b.2);
-    assert_eq!(first < second, a < b);
-    assert_eq!(first == second, a == b);
-    let index = SortedIndex([first]);
-    assert_eq!(matching(&index, a.0).next(), Some((a.1 as usize, a.2 as usize)));
 }

@@ -132,3 +132,13 @@ TermLast	args-diagnostics	src/terminal.rs	b"linux"	b"lynx"	some true	some false	
 TermPrefix	args-diagnostics	src/terminal.rs	starts_with(b"vt100")	ends_with(b"vt100")	some true	some false	TermNames	colors
 TermSuffix	args-diagnostics	src/terminal.rs	ends_with(b"color")	starts_with(b"color")	some true	some false	TermNames	colors
 DRV2	driver-options-trie	src/lib.rs	short & !node.2	short	some (1, 0)	some (1, 1)	CliTrieLookup	recognize
+DRV5	eh-frame-read	src/lib.rs	self.offset = end;	self.offset = total;	some (13, some 513)	some (9, some 513)	EhFrameRecords	step
+EhFrameWide	eh-frame-read	src/lib.rs	(Format::Dwarf64, length, length_offset + 8)	(Format::Dwarf64, length, length_offset + 4)	some (20, some 258)	some (16, some 34359738368)	EhFrameRecords	step
+EhFrameShort	eh-frame-read	src/lib.rs	if length < id_size as u64 {	if length + 1 < id_size as u64 {	none	some (7, some 513)	EhFrameRecords	step
+EhFrameZero	eh-frame-read	src/lib.rs	self.offset += 4;	self.offset += 3;	some (4, none)	some (3, none)	EhFrameRecords	step
+EhFrameBody	eh-frame-read	src/lib.rs	self.id_offset - self.offset + self.format.id_size()	self.format.id_size()	[9]	[1, 2, 0, 0, 9]	EhFrameRecords	contents
+IndexBinding	elf-replace-index	src/lib.rs	symbol.binding() == STB_LOCAL	symbol.binding() != STB_LOCAL	[(1, false, true), (3, true, false)]	[(0, true, false)]	IndexRows	recorded
+IndexFirst	elf-replace-index	src/lib.rs	table.first_global.min(count)..count	0..count	[(3, true, false)]	[(1, false, true), (3, true, false)]	IndexRows	recorded
+IndexName	elf-replace-index	src/lib.rs	self.symbol as usize * SYMBOL_SIZE	0 * SYMBOL_SIZE	[98]	[97]	IndexRows	recorded
+IndexKey	elf-replace-index	src/lib.rs	(u128::from(table) << 32)	(u128::from(table) << 33)	[1, 2, 3]	[1, 4, 3]	LinkClosureRefines	key_order
+IndexMatch	elf-replace-index	src/lib.rs	|&row| row < start	|&row| row <= start	some (0, 0)	some (4, 5)	LinkClosureRefines	exact_matching

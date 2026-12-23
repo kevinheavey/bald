@@ -147,11 +147,6 @@ pub fn name_hash(name: &[u8]) -> u64 {
 /// `table`'s globals, or `None` if one cannot be read.
 fn indexed(table: &Symbols<'_>) -> Option<Vec<Global>> {
     let mut found = Vec::new();
-    visit_globals(table, |g| found.push(g))?;
-    Some(found)
-}
-
-fn visit_globals(table: &Symbols<'_>, mut visit: impl FnMut(Global)) -> Option<()> {
     let count = table.symtab.len() / SYMBOL_SIZE;
     for index in table.first_global.min(count)..count {
         let symbol = Symbol::read(table.symtab, index * SYMBOL_SIZE)?;
@@ -161,14 +156,14 @@ fn visit_globals(table: &Symbols<'_>, mut visit: impl FnMut(Global)) -> Option<(
         let Some(name) = string(table.strtab, symbol.name) else {
             continue;
         };
-        visit(Global {
+        found.push(Global {
             hash: name_hash(name),
             symbol: index as u32,
             defined: symbol.shndx != u32::from(SHN_UNDEF),
             weak: symbol.binding() == bald_elf_types::STB_WEAK,
         });
     }
-    Some(())
+    Some(found)
 }
 
 #[cfg(test)]

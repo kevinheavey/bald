@@ -110,10 +110,8 @@ def proofs():
     require(len(answers) == 10 and answers[1::2] == ["unsat"] * 5, "incomplete induction proof")
     verify_policy_harnesses(["captured_global_survives_the_dependency_prefilter"], ["embedded nonempty symbol name"],
                             package="bald-input-name", target="--lib", extra_args=("-Z", "stubbing"))
-    verify_policy_harnesses(["recorded_reference_is_in_the_global_index", "sorted_hash_lookup_preserves_each_collision",
-                             "moved_entry_through_symbol_lookup_to_caller_bytes"],
-                            ["undefined weak user", "four colliding global records", "both unchanged fields reach moved body",
-                             "unrelated hash collision retains both fields"],
+    verify_policy_harnesses(["moved_entry_through_symbol_lookup_to_caller_bytes"],
+                            ["both unchanged fields reach moved body", "unrelated hash collision retains both fields"],
                             package="bald-elf-replace-index", extra_args=("-Z", "stubbing"))
     verify_policy_harnesses(["unique_owner_step_agrees_with_full_link_binding"],
                             ["strong definition displaces weak prefix", "duplicate strong definitions decline"],

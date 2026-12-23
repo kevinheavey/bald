@@ -2,6 +2,7 @@ import ElfReplaceIndex
 import LinkClosureMir
 
 open Aeneas Aeneas.Std Result bald_elf_replace_index
+set_option linter.unusedSimpArgs false
 namespace LinkClosure.Extracted
 
 -- The high 64 bits select the run. The two low fields identify the source row.
@@ -22,7 +23,10 @@ private theorem pack (h : Std.U64) (t g : Std.U32) : key h t g = ok (packed h t 
   have s32 (x : Row) : x <<< 32#i32 = ok (⟨x.bv.shiftLeft 32⟩ : Row) := by
     change UScalar.shiftLeft_IScalar x 32#i32 = _
     rfl
-  simp only [key, lift, bind_ok, s64, s32]
+  -- The shifts of a build without overflow checks.
+  have w64 (x : Row) : Std.U128.wrapping_shl x (IScalar.hcast .U32 64#i32) = (⟨x.bv.shiftLeft 64⟩ : Row) := rfl
+  have w32 (x : Row) : Std.U128.wrapping_shl x (IScalar.hcast .U32 32#i32) = (⟨x.bv.shiftLeft 32⟩ : Row) := rfl
+  simp only [key, lift, bind_ok, s64, s32, w64, w32]
   rfl
 
 private theorem fields (h : BitVec 64) (t g : BitVec 32) :
@@ -44,6 +48,36 @@ theorem key_fields (h : Std.U64) (t g : Std.U32) :
   refine ⟨_, pack h t g, ?_⟩
   exact Prod.ext (congrArg BitVec.toNat hh)
     (Prod.ext (congrArg BitVec.toNat ht) (congrArg BitVec.toNat hg))
+
+private theorem value (x : Row) :
+    x.val = (row x).1 * 2^64 + (row x).2.1 * 2^32 + (row x).2.2 := by
+  have bound : x.bv.toNat < 2^128 := x.bv.isLt
+  change x.bv.toNat = ((x.bv >>> 64).setWidth 64).toNat * 2^64 + ((x.bv >>> 32).setWidth 32).toNat * 2^32 +
+    (x.bv.setWidth 32).toNat
+  simp only [BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  omega
+
+/-- Keys sort by hash, then table, then position, and distinct rows have distinct keys. -/
+theorem key_order (h h' : Std.U64) (t g t' g' : Std.U32) :
+    ∃ x y, key h t g = ok x ∧ key h' t' g' = ok y ∧
+      (x < y ↔ h.val < h'.val ∨ h = h' ∧ (t.val < t'.val ∨ t = t' ∧ g.val < g'.val)) ∧
+      (x = y ↔ h = h' ∧ t = t' ∧ g = g') := by
+  obtain ⟨x,kx,rx⟩ := key_fields h t g
+  obtain ⟨y,ky,ry⟩ := key_fields h' t' g'
+  have vx := value x
+  have vy := value y
+  rw [rx] at vx
+  rw [ry] at vy
+  have bounds := And.intro t.hBounds (And.intro g.hBounds (And.intro t'.hBounds g'.hBounds))
+  simp only [UScalarTy.numBits] at bounds
+  refine ⟨x,y,kx,ky,?_,?_⟩
+  · change x.val < y.val ↔ _
+    simp only [UScalar.eq_equiv]
+    dsimp only at vx vy
+    omega
+  · simp only [UScalar.eq_equiv]
+    dsimp only at vx vy
+    omega
 
 private theorem high_lt (x : BitVec 128) (k : BitVec 64) :
     x < (k.setWidth 128 <<< 64) ↔ (x >>> 64).setWidth 64 < k := by
@@ -165,17 +199,19 @@ private theorem consume (s : Slice Row) (k : Std.U64)
       have sh32 : x >>> 32#i32 = ok (⟨x.bv.ushiftRight 32⟩ : Row) := by
         change UScalar.shiftRight_IScalar x 32#i32 = _
         rfl
+      have w64 : Std.U128.wrapping_shr x (IScalar.hcast .U32 64#i32) = (⟨x.bv.ushiftRight 64⟩ : Row) := rfl
+      have w32 : Std.U128.wrapping_shr x (IScalar.hcast .U32 32#i32) = (⟨x.bv.ushiftRight 32⟩ : Row) := rfl
       have predicate :
           matching.closure_1.Insts.CoreOpsFunctionFnMutTupleShared2Shared1U128Bool.call_mut read k x =
             ok (decide (hashPart x = k), k) := by
         simp only [matching.closure_1.Insts.CoreOpsFunctionFnMutTupleShared2Shared1U128Bool.call_mut,
-          sh64, lift, bind_ok, hashPart]
+          sh64, w64, lift, bind_ok, hashPart]
         rfl
       have decode :
           matching.closure_2.Insts.CoreOpsFunctionFnMutTupleShared1U128PairUsizeUsize.call_mut read () x =
             ok ((UScalar.cast .Usize (tablePart x), UScalar.cast .Usize (globalPart x)), ()) := by
         simp only [matching.closure_2.Insts.CoreOpsFunctionFnMutTupleShared1U128PairUsizeUsize.call_mut,
-          sh32, lift, bind_ok, tablePart, globalPart]
+          sh32, w32, lift, bind_ok, tablePart, globalPart]
       by_cases eq : hashPart x = k <;> simp [predicate, decode, eq]
     by_cases equal : (hashPart x).val = k.val
     · have he : hashPart x = k := UScalar.eq_of_val_eq equal
@@ -214,6 +250,7 @@ theorem exact_matching (index : SortedIndex T) (k : Std.U64) (s : Slice Row)
     exact consume read rest k (s.val.drop n) 0 (by simpa using drop)
 
 #print axioms key_fields
+#print axioms key_order
 #print axioms exact_matching
 
 end LinkClosure.Extracted

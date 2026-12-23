@@ -6,6 +6,10 @@
 # model, which become arbitrary parameters of the translation. `functions` does
 # the same for foreign functions. `exclude` names items to leave out of it.
 
+# Foreign functions by what they compute.
+[models]
+"memchr_1.memchr.memchr" = "fun x s => ok (if h : s.val.findIdx (· == x) < s.val.length then some (Usize.ofNatCore (s.val.findIdx (· == x)) (by have := h.le.trans s.property; scalar_tac)) else none)"
+
 [bumpalloc-classes]
 roots = ["crate::class_of", "crate::bucket_size"]
 cases = "ClassCases"
@@ -212,3 +216,17 @@ modules = { TermNames = ["colors"] }
 roots = ["crate::transition", "crate::exact", "crate::lookup"]
 cases = "TrieCases"
 modules = { IteratorStream = [], CliText = [], Straight = [], CliTrieEdge = [], CliTrieExact = [], CliTrieChoice = [], CliTrieLookup = ["recognize"], CliTriePolicy = ["exactWins"] }
+
+[eh-frame-read]
+roots = ["crate::records", "{impl core::iter::traits::iterator::Iterator for crate::Records}::next", "crate::Record::body", "crate::Record::end"]
+include = ["bald_binary_read::_", "core::convert::num::{impl core::convert::From<_> for _}::{impl core::ops::function::FnOnce<_> for _}::call_once"]
+cases = "EhFrameCases"
+modules = { Straight = [], StubBytes = [], EhFrameWords = [], EhFrameRecords = ["step", "contents", "final", "start"] }
+
+[elf-replace-index]
+roots = ["crate::key", "crate::matching", "crate::indexed", "crate::Global::name"]
+include = ["bald_elf_replace_elf::_", "bald_elf_types::SHN_UNDEF", "bald_elf_types::STB_LOCAL", "bald_elf_types::STB_WEAK", "rustc_hash::{impl core::hash::BuildHasher for rustc_hash::FxBuildHasher}::build_hasher"]
+types = ["rustc_hash.FxHasher"]
+functions = ["rustc_hash.FxHasher.Insts.CoreHashHasher.write", "rustc_hash.FxHasher.Insts.CoreHashHasher.finish", "rustc_hash.FxHasher.default"]
+cases = "IndexCases"
+modules = { Straight = [], StubBytes = [], LinkClosureRefines = ["key_fields", "key_order", "exact_matching"], IndexRows = ["recorded"] }

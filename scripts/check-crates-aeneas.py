@@ -122,10 +122,16 @@ def bind_foreign(path, types, functions):
             raise ValueError(f"expected one undeclared type {name} in {path.name}")
         text = text.replace(axiom, f"\nabbrev {name} := Foreign.type{i}\n")
         fields.append(f"  type{i} : Type\n")
+
+    def own(signature):
+        # The class precedes the names of its types.
+        for i, name in enumerate(types):
+            signature = re.sub(rf"(?<![\w.]){re.escape(name)}(?![\w.])", f"type{i}", signature)
+        return signature
     for i, name in enumerate(functions):
         # A signature ends at the blank line before the next declaration.
         text, count = re.subn(rf"\naxiom {re.escape(name)}\s*:((?:.+\n)+)",
-                              lambda match: fields.append(f"  function{i} :{match[1]}")
+                              lambda match: fields.append(f"  function{i} :{own(match[1])}")
                               or f"\ndef {name} :{match[1].rstrip()} :=\n  Foreign.function{i}\n", text)
         if count != 1:
             raise ValueError(f"expected one undeclared function {name} in {path.name}")
