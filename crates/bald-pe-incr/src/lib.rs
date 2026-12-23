@@ -514,6 +514,9 @@ fn finish(
     let mut private = bald_pe_incr_root_patch::private::prepare(par, &mut state, &objects)?;
     let mut layouts = Vec::with_capacity(objects.len());
     let mut root_values = tables.absolute.replay.clone();
+    // An object's first edit retires the names it drops before layout: so may an export's provider go.
+    root_values
+        .extend(state.roots.iter().flat_map(|roots| tables.retired.iter().filter(|&&key| roots.value_cell(key))));
     tables.retired.extend(tables.absolute.values.iter().map(|&(key, _)| key));
     // Placement keeps each `$` section a reflow does not in its suffix order
     // (`bald_pe_incr_suffix_order`), among the sections of the objects it
