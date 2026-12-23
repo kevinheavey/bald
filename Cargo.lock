@@ -13171,7 +13171,9 @@ dependencies = [
  "bald-macho-patch-snapshot",
  "bald-macho-prepare",
  "bald-macho-reloc-target",
+ "bald-macho-symbol-errors",
  "bald-macho-thunks",
+ "bald-macho-tls-check",
  "bald-macho-types",
  "bald-macho-unwind-bound",
  "bald-macho-unwind-table",
@@ -13600,6 +13602,7 @@ dependencies = [
  "bald-macho-order-file",
  "bald-macho-profile-chain",
  "bald-macho-section-renames",
+ "bald-macho-symbol-errors",
  "bald-macho-symbol-plan",
  "bald-macho-types",
  "bald-macho-why-live",
@@ -13796,6 +13799,7 @@ dependencies = [
  "bald-macho-read",
  "bald-macho-reloc-field",
  "bald-macho-reloc-target",
+ "bald-macho-symbol-errors",
  "bald-macho-thunks",
  "bald-macho-types",
  "bald-parallel-write",
@@ -13898,6 +13902,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-macho-symbol-errors"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-error",
+ "bald-macho-ids",
+ "bald-macho-input",
+ "bald-macho-live-state",
+ "bald-macho-names",
+ "bald-macho-sans-debug",
+ "bald-macho-types",
+ "bald-par",
+ "bald-rayon",
+ "gimli",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-macho-symbol-plan"
 version = "5.0.0"
 dependencies = [
@@ -13911,6 +13933,7 @@ dependencies = [
  "bald-macho-link-synthetics",
  "bald-macho-live-state",
  "bald-macho-names",
+ "bald-macho-symbol-errors",
  "bald-macho-types",
  "bald-par",
  "bald-rayon",
@@ -13993,6 +14016,20 @@ dependencies = [
  "bald-par",
  "bald-parallel-write",
  "bald-rayon",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-macho-tls-check"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-macho-core",
+ "bald-macho-dylib",
+ "bald-macho-ids",
+ "bald-macho-input",
+ "bald-macho-names",
+ "bald-macho-types",
  "rustc-hash",
 ]
 

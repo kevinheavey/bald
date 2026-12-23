@@ -661,7 +661,10 @@ fn undefined_thread_local_is_an_error() {
         let flags = sdk.with(&["-arch", arch, "-platform_version", "macos", "13", "13"]);
         let (_, output) = t.link_to("tlv.out", &[&object], &flags);
         let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(!output.status.success() && stderr.contains("undefined symbol _x"), "{arch}: {stderr}");
+        assert!(
+            !output.status.success() && stderr.contains("undefined symbol: _x\n>>> referenced by "),
+            "{arch}: {stderr}"
+        );
         // A name the link may leave to dyld is bound instead.
         let mut lookup = flags.clone();
         lookup.extend(["-U", "_x"]);
@@ -688,7 +691,7 @@ fn undefined_compact_unwind_personality_is_an_error() {
     }
     let (_, output) = t.link_to("personality.dylib", &[&object], &flags);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success() && stderr.contains("undefined symbol ___gxx_personality_v0"), "{stderr}");
+    assert!(!output.status.success() && stderr.contains("undefined symbol: ___gxx_personality_v0"), "{stderr}");
     flags.extend(["-U", "___gxx_personality_v0"]);
     t.link_to_ok("personality-lookup.dylib", &[&object], &flags);
 }
@@ -771,4 +774,110 @@ fn links_of_many_symbols_print_nothing() {
     let (_, output) = t.link_to("many.out", &[&object], &["-static", "-e", "_main", "--threads=4"]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success() && output.stdout.is_empty() && stderr.is_empty(), "{stderr}");
+}
+
+fn error_text(output: &std::process::Output) -> String {
+    assert!(!output.status.success(), "the link succeeded");
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+/// Every undefined symbol is reported, up to `--error-limit`, with the
+/// functions and source lines referring to it, the entry point and `-u`
+/// included, as ld64.lld does.
+#[test]
+fn every_undefined_symbol_is_reported_with_its_references() {
+    let Some(t) = Md::with_tools() else { return };
+    let sdk = Sdk::stand_in();
+    let source = "extern int zero(void), one(void), two(void);\nint f(void) {\n  return zero();\n}\n\
+                  int g(void) {\n  return two() + one() + one() + one() + one();\n}\n";
+    for arch in ["arm64", "x86_64"] {
+        let target = format!("--target={arch}-apple-macos13");
+        let debug = t.cc_with("lines.c", source, &[&target, "-g", "-O0"]);
+        let plain = t.cc_with("plain.c", "extern int three(void);\nint h(void) { return three(); }\n", &[&target]);
+        let base = sdk.with(&["-arch", arch, "-platform_version", "macos", "13", "13", "-u", "_root"]);
+        let error = error_text(&t.link_to("undefined.out", &[&debug, &plain], &base).1);
+        let place = |text: &str| error.find(text).unwrap_or_else(|| panic!("{arch}: no {text:?} in {error}"));
+        let order = [
+            place("undefined symbol: _main\n>>> referenced by the entry point"),
+            place("undefined symbol: _root\n>>> referenced by -u"),
+            place("undefined symbol: _zero\n>>> referenced by lines.c:3"),
+            place("undefined symbol: _three\n>>> referenced by "),
+        ];
+        assert!(order.is_sorted(), "{arch}: {error}");
+        place("undefined symbol: _one\n>>> referenced by lines.c:6");
+        place("undefined symbol: _two\n>>> referenced by lines.c:6");
+        assert!(error.contains("lines.o:(symbol _f+0x") && error.contains("plain.o:(symbol _h+0x"), "{arch}: {error}");
+        assert!(error.contains(">>> referenced 1 more times"), "{arch}: {error}");
+        for threads in ["--threads=1", "--threads=4"] {
+            let again = [&base[..], &[threads]].concat();
+            assert_eq!(error, error_text(&t.link_to("undefined.out", &[&debug, &plain], &again).1), "{arch}");
+        }
+        let limited = [&base[..], &["--error-limit=2"]].concat();
+        let limited = error_text(&t.link_to("undefined.out", &[&debug, &plain], &limited).1);
+        assert_eq!(limited.matches("undefined symbol: ").count(), 2, "{arch}: {limited}");
+        assert!(limited.contains("too many errors emitted"), "{arch}: {limited}");
+    }
+}
+
+/// Every symbol defined twice is reported, with each file, archive members
+/// included, that defines it.
+#[test]
+fn every_duplicate_symbol_is_reported_with_its_definitions() {
+    skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
+    let t = Md::new();
+    let main =
+        t.cc_with("dup_main.c", "int a = 1;\nint b(void) { return 2; }\nint main(void) { return 0; }\n", &["-g"]);
+    let other = t.cc("dup_other.c", "int a = 3;\nint b(void) { return 4; }\n");
+    let archive = t.archive("libdup.a", &[&other]);
+    let flags = ["-static", "-e", "_main", "-force_load", archive.to_str().unwrap()];
+    let error = error_text(&t.link_to("dup.out", &[&main], &flags).1);
+    assert!(error.contains("duplicate symbol: _a\n>>> defined in "), "{error}");
+    assert!(error.contains("duplicate symbol: _b\n>>> defined in ") && error.contains("dup_main.c:2\n"), "{error}");
+    assert_eq!(error.matches("libdup.a(dup_other.o)").count(), 2, "{error}");
+    let limited = error_text(&t.link_to("dup.out", &[&main], &[&flags[..], &["--error-limit=1"]].concat()).1);
+    assert_eq!(limited.matches("duplicate symbol: ").count(), 1, "{limited}");
+}
+
+/// A library an object asks for that is not found may be why a symbol is
+/// undefined: ld64.lld warns about it then, without `--strict-auto-link`.
+#[test]
+fn undefined_symbols_name_the_missing_auto_linked_libraries() {
+    skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
+    let t = Md::new();
+    let sdk = Sdk::stand_in();
+    let object = t.cc(
+        "auto.c",
+        "__asm__(\".linker_option \\\"-lgone\\\"\");\nint gone(void);\nint main(void) { return gone(); }\n",
+    );
+    let flags = sdk.with(&["-arch", "arm64", "-platform_version", "macos", "13", "13"]);
+    let error = error_text(&t.link_to("auto.out", &[&object], &flags).1);
+    assert!(error.contains("undefined symbol: _gone"), "{error}");
+    assert_eq!(error.matches("auto-linked library not found for -lgone").count(), 1, "{error}");
+}
+
+/// Every library and framework that is not found is reported, as ld64.lld
+/// does, not the first alone.
+#[test]
+fn every_missing_library_is_reported() {
+    skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
+    let t = Md::new();
+    let object = t.cc("missing_libs.c", "int main(void) { return 0; }\n");
+    let error = error_text(&t.link_to("missing.out", &[&object], &["-lgone1", "-lgone2", "-framework", "Gone3"]).1);
+    for name in ["library -lgone1 not found", "library -lgone2 not found", "framework Gone3 not found"] {
+        assert_eq!(error.matches(name).count(), 1, "{error}");
+    }
+}
+
+/// A thread-local reference to an ordinary variable names both the object
+/// making it and the variable.
+#[test]
+fn a_thread_local_mismatch_names_the_symbol_and_the_object() {
+    skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
+    let t = Md::new();
+    let sdk = Sdk::stand_in();
+    let user = t.cc("tlv_user.c", "extern __thread int v;\nint main(void) { return v; }\n");
+    let plain = t.cc("tlv_plain.c", "int v = 1;\n");
+    let flags = sdk.with(&["-arch", "arm64", "-platform_version", "macos", "13", "13"]);
+    let error = error_text(&t.link_to("tlv_mismatch.out", &[&user, &plain], &flags).1);
+    assert!(error.contains("tlv_user.o: TLV relocation requires that symbol _v be thread-local"), "{error}");
 }

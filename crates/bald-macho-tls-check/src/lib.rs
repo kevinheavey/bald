@@ -1,3 +1,5 @@
+//! Whether references to a dylib's symbols agree with it on which are
+//! thread-local.
 use anyhow::{Result, bail};
 use bald_macho_core::{Arch, Def, MachoPlacements, is_tlvp_reloc};
 use bald_macho_dylib::MachoDylib;

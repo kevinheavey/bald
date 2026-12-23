@@ -1,4 +1,4 @@
-use bald_error::{implementation::integer_context as int_context, resolution};
+use bald_error::implementation::integer_context as int_context;
 use bald_macho_link_synthetics::common::Definition as CommonDefinition;
 mod atoms;
 mod sections;
@@ -39,6 +39,8 @@ pub struct Prepared<'link> {
     pub weak_imports: FxHashSet<NameId>,
     pub resolved_imports: Vec<NameId>,
     pub hidden_weak: FxHashSet<NameId>,
+    /// Undefined names the command line asks for, which the link must report.
+    pub undefined_roots: Vec<bald_macho_symbol_errors::Root>,
     /// `--print-symbol-order`'s text, when asked for.
     pub symbol_order: Option<Vec<u8>>,
 }
@@ -212,6 +214,7 @@ pub fn prepare<'link>(
                     names: &mut names,
                     object_names: &object_names,
                     demangle: args.demangle,
+                    error_limit: opts.error_limit,
                     live: live.as_ref(),
                     track_resolved_imports: (args.dead_strip || args.dead_strip_dylibs || args.warn_unused_dylibs)
                         && !dylib_plan.dylibs.is_empty(),
@@ -269,6 +272,7 @@ pub fn prepare<'link>(
             }
         }
     }
+    let mut undefined_roots = Vec::new();
     // Initial undefined names follow the same policy as object references.
     for (name, source) in opts.undefined.iter().map(|name| (name.as_bytes(), "-u")).chain(
         opts.exported_symbols
@@ -306,8 +310,8 @@ pub fn prepare<'link>(
                 continue;
             }
             if !args.undefined.dynamic() {
-                let name = String::from_utf8_lossy(name);
-                return Err(resolution(format!("undefined symbol {name}, referenced from {source}")));
+                undefined_roots.push((name.to_vec(), source));
+                continue;
             }
             if args.undefined == bald_args_macho::UndefinedTreatment::Warning {
                 let name = bald_macho_names::diagnostic_symbol(name, args.demangle);
@@ -331,10 +335,8 @@ pub fn prepare<'link>(
                     || import_aliases.contains_key(&id)
             }) {
                 if !args.undefined.dynamic() {
-                    let name = bald_macho_names::diagnostic_symbol(name.as_bytes(), args.demangle);
-                    return Err(resolution(format!(
-                        "undefined symbol {name}, referenced from -exported_symbol(s_list)"
-                    )));
+                    undefined_roots.push((name.as_bytes().to_vec(), "-exported_symbol(s_list)"));
+                    continue;
                 }
                 if warned.insert(name.as_bytes()) {
                     let name = bald_macho_names::diagnostic_symbol(name.as_bytes(), args.demangle);
@@ -376,6 +378,7 @@ pub fn prepare<'link>(
         weak_imports,
         resolved_imports,
         hidden_weak,
+        undefined_roots,
         symbol_order,
     })
 }

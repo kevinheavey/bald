@@ -439,9 +439,9 @@ pub struct MachoOpts<'a> {
     pub reexported_symbols: Option<&'a [BytePattern]>,
     /// `-order_file`: target-selected symbols and object constraints for atom order.
     pub order_file: Option<&'a [BytePattern]>,
-    /// `--icf`: fold identical code atoms. `Safe` folds nothing on Mach-O —
-    /// there is no address-significance table to prove it by (see
-    /// bald-macho-icf).
+    /// `--error-limit`: symbol errors reported before the rest are counted.
+    pub error_limit: usize,
+    /// `--icf`: fold identical code atoms.
     pub icf: bald_macho_atoms::IcfMode,
     /// The opened output, for writing the image's segments while its
     /// symbol table is still being built.

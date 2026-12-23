@@ -778,7 +778,7 @@ fn bundle_defines_its_own_header_symbol() {
     let execute_ref = t.cc("exec.c", "extern char _mh_execute_header; char *h(void) { return &_mh_execute_header; }");
     let (_, out) = t.link_to("b.bundle", &[&execute_ref], &[&base[..], &["-bundle"]].concat());
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success() && stderr.contains("undefined symbol __mh_execute_header"), "{stderr}");
+    assert!(!out.status.success() && stderr.contains("undefined symbol: __mh_execute_header"), "{stderr}");
 }
 
 /// A dylib's exported weak definitions are bound by name (weakly, so dyld
@@ -1082,7 +1082,7 @@ fn empty_dylib_export_commands_do_not_leak_symbol_table_definitions() {
                 let (_, refused) = t.link_to("user.dylib", &[&user, &library], &flags);
                 let stderr = String::from_utf8_lossy(&refused.stderr);
                 assert!(
-                    !refused.status.success() && stderr.contains("undefined symbol _hidden"),
+                    !refused.status.success() && stderr.contains("undefined symbol: _hidden"),
                     "{arch}: chains={chains}, size={size}: {stderr}"
                 );
                 assert_eq!(std::fs::read(&output).unwrap(), b"existing output");

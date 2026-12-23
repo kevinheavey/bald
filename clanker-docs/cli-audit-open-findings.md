@@ -112,8 +112,7 @@ not only a fix.
   found" messages are missing.
 - Under `--error-limit`, ELF and wasm undefined symbols are sorted by name
   (u1, u10, u11) where LLD keeps reference order (u1, u2, u3); warnings
-  promoted by `--fatal-warnings` do not count toward the limit. Mach-O reports
-  one undefined symbol only, so the limit has no effect there.
+  promoted by `--fatal-warnings` do not count toward the limit.
 - Only the first missing input is reported (GNU, wasm-ld, lld-link). A code
   comment says this is deliberate.
 - `-y` misses trace lines with `--wrap` or an unused `--as-needed` library.
@@ -124,8 +123,7 @@ not only a fix.
   `-hidden-l`; the `-application_extension` warning names the install name;
   only the first unmatched `-sub_library`/`-sub_umbrella` is reported; a
   wrong-architecture `-bundle_loader` is an error where a wrong-architecture
-  dylib is not; the missing-entry message differs from ld64.lld's
-  "undefined symbol: _start".
+  dylib is not.
 - lld-link `/time`, `/summary`, `/verbose`, ld.lld `--verbose` and some
   `--help`/`--version` combinations differ in wording or stream.
 - ld.lld's `--symbol-ordering-file` warning lacks the file name.

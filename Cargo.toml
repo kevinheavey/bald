@@ -885,12 +885,14 @@ bald-macho-section-renames = { path = "crates/bald-macho-section-renames", versi
 bald-macho-sign = { path = "crates/bald-macho-sign", version = "3.1.0" }
 bald-macho-strtab = { path = "crates/bald-macho-strtab", version = "7.0.0" }
 bald-macho-stubs = { path = "crates/bald-macho-stubs", version = "8.0.0" }
+bald-macho-symbol-errors = { path = "crates/bald-macho-symbol-errors", version = "1.0.0" }
 bald-macho-symbol-plan = { path = "crates/bald-macho-symbol-plan", version = "5.0.0" }
 bald-macho-symtab-events = { path = "crates/bald-macho-symtab-events", version = "10.0.0" }
 bald-macho-tbd-cache = { path = "crates/bald-macho-tbd-cache", version = "13.0.0" }
 bald-macho-tbd-json-schema = { path = "crates/bald-macho-tbd-json-schema", version = "2.0.0" }
 bald-macho-tbd-policy = { path = "crates/bald-macho-tbd-policy", version = "2.0.0" }
 bald-macho-tbd-syntax = { path = "crates/bald-macho-tbd-syntax", version = "2.0.0" }
+bald-macho-tls-check = { path = "crates/bald-macho-tls-check", version = "1.0.0" }
 bald-macho-thunks = { path = "crates/bald-macho-thunks", version = "7.0.0" }
 bald-macho-types = { path = "crates/bald-macho-types", version = "4.2.0" }
 bald-macho-unwind = { path = "crates/bald-macho-unwind", version = "5.0.0" }

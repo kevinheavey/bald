@@ -267,6 +267,15 @@ pub fn apply(
     Ok(Ld64 { no_pie, string_commands: clients.chain(environment).collect(), image_base })
 }
 
+/// Warn about the auto-linked libraries a link did not find when `error` is
+/// about undefined symbols: one of them may define those.
+#[cold]
+pub fn warn_left_out(diagnostics: &Diagnostics, args: &MachoArgs, missing: &[String], error: &anyhow::Error) {
+    if !args.strict_auto_link && error.to_string().starts_with("undefined symbol: ") {
+        missing.iter().for_each(|missing| diagnostics.warn(format_args!("{missing}")));
+    }
+}
+
 /// `-image_base`/`-seg1addr`: where a dylib or bundle prefers to load,
 /// rounded up to a page as ld64 rounds it. ld64 drops it, warning, for a
 /// PIE executable and for an image dyld loads through chained fixups;

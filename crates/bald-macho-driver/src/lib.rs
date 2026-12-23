@@ -713,6 +713,7 @@ fn link_inner<'scope, 'link: 'scope>(
         bald_relink_reuse::Session::open_derived(input_context.cache_read(), bald_relink_reuse::ReuseStore::Macho);
     let mut options = MachoOpts {
         args: macho_args,
+        error_limit: diagnostics.error_limit(),
         lto_hidden_definitions: &lto_hidden_definitions,
         lto_strong_references: &lto_strong_references,
         lto_facts: &lto_facts,
@@ -854,9 +855,7 @@ fn link_inner<'scope, 'link: 'scope>(
                 .flatten()
         });
     let map_libraries = map_file.map(|_| {
-        dylibs
-            .iter()
-            .zip(&dylib_paths)
+        (dylibs.iter().zip(&dylib_paths))
             .map(|(library, (path, ..))| {
                 (library.install_name.clone(), bald_input_file_name::of_path(path).into_owned())
             })
@@ -871,7 +870,8 @@ fn link_inner<'scope, 'link: 'scope>(
     let mut linked = match &wide_pool {
         Some(pool) => bald_par::Par::install(pool, run),
         None => run(par),
-    }?;
+    }
+    .inspect_err(|error| bald_macho_driver_ld64::warn_left_out(diagnostics, macho_args, &missing_autolinks, error))?;
     if let (Some(map), Some(libraries)) = (&mut linked.map, &map_libraries) {
         bald_macho_map::input_library_names(map, libraries);
     }
