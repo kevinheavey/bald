@@ -47,6 +47,7 @@ fn states_round_trip_and_reject_truncation() {
             selector_refs: Default::default(),
             refs: vec!["_main".into(), "_absent".into(), "_printf".into()],
             weak_copies: vec![("_main".into(), true), ("_absent".into(), false)],
+            tentative: Vec::new(),
             atoms: vec![AtomState {
                 section_attrs: 0x8000_0400,
                 key: key(b"_main"),

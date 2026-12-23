@@ -40,14 +40,17 @@ as does a program when its dylib changed.
 | A patch left zeros in the slack of `__eh_frame` | Debuggers that walk the section missed later functions | `frames_walk_through_slack_and_moved_functions_keep_one_fde` |
 | Of two archive members with one name, the one the link left out was recorded as the linked one | Editing the unused member put its code in the image | `archive_members_of_one_name_are_patched_apart` |
 | A definition moved from an object before an archive to one after it, and a patch did not ask the archive for it | The image lacked the member a full link loads | `a_definition_moved_past_an_archive_selects_its_member` |
+| A weak or tentative copy that a later strong definition beat was edited, and a patch looked only at the winner | The image kept or lacked a member a full link leaves out or loads | `copies_that_lost_decide_what_archives_load` |
+| A variable became a function, and a patch left a branch where the variable was | Other objects read an instruction as data | `a_variable_that_becomes_a_function_leaves_no_thunk` |
 
 The lease is taken in links of every format, and another program that opened the
 output at that moment could end the link too.
 
-These histories name every member differently, so other fuzzers found the last
-two. Members are told apart by where their bytes lie in the archive. If the link
-took several members of one name, an edit to one of them that changes more than
-plain bytes still links in full; edits to other objects patch.
+These histories name every member differently, and never change what kind of
+symbol a name is, so other fuzzers found the last four. Members are told apart
+by where their bytes lie in the archive. If the link took several members of one
+name, an edit to one of them that changes more than plain bytes still links in
+full; edits to other objects patch.
 
 The image checker found the weak definition and the runtime checker the
 frames. The comparison with a fresh link found the selectors.

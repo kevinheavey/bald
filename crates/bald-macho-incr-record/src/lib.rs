@@ -158,6 +158,7 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
                     (name_string(link, name), hidden)
                 })
                 .collect(),
+            tentative: bald_macho_incr_refs::commons::declared(object),
         });
     }
     // Codegen may remove an IR declaration while its source still determines
