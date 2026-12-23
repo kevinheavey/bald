@@ -5,8 +5,8 @@ import Control_bald_resolve_walk
 /-! Follow a definition in `resolve_symbol`. COMMON supplies size and
 alignment. Other definitions use the compact file number and absolute
 symbol index. The section cache records a selection only for that source.
-SymbolStep proves what this does to a global under GNU rules, and ShardWalk
-proves which symbols it gets. This also covers LLD's rules. -/
+SymbolStep proves what this does to a global, and ShardWalk proves which
+symbols it gets. This also covers GNU unique symbols in LLD mode. -/
 open Aeneas.Control Aeneas.Control.Data Observe Control_bald_resolve_walk
 namespace ShardBinding
 

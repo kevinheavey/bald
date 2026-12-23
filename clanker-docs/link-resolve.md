@@ -85,18 +85,18 @@ load order. [ReferenceState](../verification/aeneas/ReferenceState.lean)
 covers the undefined references that arrive between definitions.
 
 The walk of a shard is proved in [bald-resolve-walk](../crates/bald-resolve-walk/src/lib.rs),
-under GNU ld's rules:
+in GNU and LLD mode:
 
 * [SymbolStep](../verification/aeneas/SymbolStep.lean): what one symbol does to the
   global of its name.
 * [ShardWalk](../verification/aeneas/ShardWalk.lean): the shipped loop over all files and
-  symbols gives each global exactly the symbols with its name, in order. It reports
-  exactly the globals with a second strong definition.
+  symbols gives each global exactly the symbols with its name, in order. Without
+  `--allow-multiple-definition` it reports exactly the globals with a second strong definition.
 * [SymbolWalk](../verification/aeneas/SymbolWalk.lean): the result of any number of steps,
   also if files are not visited in load order.
 * [ShardWinner](../verification/aeneas/ShardWinner.lean): after the loop, every global has the
-  definition that the reference linker picks. Bald reports a name exactly if the reference
-  has two strong definitions of it.
+  definition that the reference linker picks, unless the reference has two strong ones. Bald
+  reports exactly those names.
 
 The theorems say what the loop returns, not that it never panics. They assume:
 
@@ -112,8 +112,9 @@ The theorems say what the loop returns, not that it never panics. They assume:
   [ShardSpelling](../verification/aeneas/control/ShardSpelling.lean) check its compiled code, and
   [these proofs](link-reference.md) cover a model of the numbering and of the first writes.
 
-LLD's rules, `--allow-multiple-definition` and GNU unique symbols have no such proof. What a
-report prints, and the cases in which `Clashes::report` stays silent, such as two equal absolute
+GNU unique symbols are left out in LLD mode, which has rules of its own for them. In GNU mode they
+count as strong. Which of several strong definitions `--allow-multiple-definition` keeps is not
+compared with the reference. What a report prints, and the cases in which `Clashes::report` stays silent, such as two equal absolute
 definitions, are not proved either.
 
 The [archive queue](../crates/bald-resolve-extract-drain/src/lib.rs),

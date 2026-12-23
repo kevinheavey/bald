@@ -60,11 +60,17 @@ def nameAt (on : Contents) (p : Place) : Nat := (show Std.U32 from (on.at_ p.1 p
 def symbolsOf (inputs : Inputs (σ := σ)) (on : Contents) (done : List Place) (n : Nat) : List (Visit σ) :=
   (done.filter fun p => nameAt on p == n).filterMap (row inputs on)
 
-/-- After these places every global is what the steps of its symbols make of it. -/
+/-- LLD gives GNU unique symbols rules of their own, which are left out. -/
+def Plain (inputs : Inputs (σ := σ)) : Prop :=
+  inputs.policy.lld_duplicates = true → ∀ f ∈ inputs.files.val, ∀ x ∈ f.symbols.val, x.st_info.val / 16 ≠ 10
+
+/-- After these places every global is what the steps of its symbols make of it.
+A second strong definition is reported unless --allow-multiple-definition was given. -/
 def Settles (inputs : Inputs (σ := σ)) (on : Contents) (shown : Nat → Option (Global (σ := σ))) (done : List Place)
     (ids : List Nat) (n : Nat) : Prop :=
   ((∀ p ∈ done, nameAt on p ≠ n) ∧ shown n = none ∧ n ∉ ids) ∨
-    ∃ g c clash, shown n = some g ∧ Holds g c ∧ Steps inputs.files (symbolsOf inputs on done n) c clash ∧ (clash = true ↔ n ∈ ids)
+    ∃ g c clash, shown n = some g ∧ Holds g c ∧ Steps inputs.files (symbolsOf inputs on done n) c clash ∧
+      ((clash && !inputs.policy.allow_multiple_def) = true ↔ n ∈ ids)
 
 private theorem bound {α β : Type} {m : Result α} {f : α → Result β} {out : β} (h : (m >>= f) = ok out) :
     ∃ x, m = ok x ∧ f x = ok out := by
@@ -113,7 +119,7 @@ private theorem small (n : Nat) (h : n < 2^32) : (⟨BitVec.ofNat 32 n⟩ : Std.
 /-- One symbol. -/
 private theorem visit_exact {inst : Table (σ := σ) T} {hears : Report (σ := σ) R} {on : Contents}
     {shows : T → Nat → Option (Global (σ := σ))} {Inv : T → Option Nat → List Place → Prop} (laws : Lawful inst on shows Inv)
-    {inputs : Inputs (σ := σ)} (policy : inputs.policy = gnu) (few : inputs.files.val.length ≤ 2^32)
+    {inputs : Inputs (σ := σ)} (plain : Plain inputs) (few : inputs.files.val.length ≤ 2^32)
     {f a : Std.Usize} {file : ObjectFile (σ := σ)} (readf : inputs.files.val[f.val]? = some file)
     {excludes : Bool} (leaves : excludes = on.leaves f.val) {t : T} {done : List Place}
     (inv : Inv t (some f.val) done) (new : (f.val,a.val) ∉ done) {ids : List Nat} (good : ∀ n, Settles inputs on (shows t) done ids n)
@@ -132,7 +138,8 @@ private theorem visit_exact {inst : Table (σ := σ) T} {hears : Report (σ := �
   rw [← idv] at start_ after
   have named : nameAt on (f.val,a.val) = id := by rw [nameAt,← is,idv]
   -- What the global was before this symbol.
-  have before : ∃ c clash, Holds g c ∧ Steps inputs.files (symbolsOf inputs on done id) c clash ∧ (clash = true ↔ id ∈ ids) := by
+  have before : ∃ c clash, Holds g c ∧ Steps inputs.files (symbolsOf inputs on done id) c clash ∧ 
+      ((clash && !inputs.policy.allow_multiple_def) = true ↔ id ∈ ids) := by
     rcases good id with ⟨none_,empty,quiet⟩ | ⟨g',c,clash,has,h,walk,report⟩
     · refine ⟨start,false,?_,?_,by simp [quiet]⟩
       · rcases start_ with some_ | ⟨_,fresh⟩
@@ -145,22 +152,22 @@ private theorem visit_exact {inst : Table (σ := σ) T} {hears : Report (σ := �
       · rw [has] at some_; cases some_; exact ⟨c,clash,h,walk,report⟩
       · rw [has] at none_; cases none_
   obtain ⟨c,clash,holds,walk,report⟩ := before
-  rw [policy] at step
-  obtain ⟨x,next,readx,holds',taken⟩ := step_exact inputs.files f o.symbol file (maskOf inputs f.val) excludes o.wrapped g c holds
-    (steps_valid walk) ⟨here,narrow⟩ o.id s notes _ step
+  obtain ⟨x,next,second,readx,holds',taken,told_⟩ := step_exact inputs.files f o.symbol file (maskOf inputs f.val) excludes o.wrapped g c holds
+    (steps_valid walk) inputs.policy
+    (fun l x at_ => plain l file (List.mem_of_getElem? readf) x (List.mem_of_getElem? at_)) ⟨here,narrow⟩ o.id s notes _ step
   have seen : row inputs on (f.val,a.val) = some ⟨⟨(⟨BitVec.ofNat 32 f.val⟩ : Std.U32),(⟨BitVec.ofNat 32 o.symbol.val⟩ : Std.U32)⟩,
       file,x,lost file (maskOf inputs f.val) excludes o.symbol.val⟩ := by
     simp only [row,readf,← is,readx,Option.bind_eq_bind,Option.bind_some,leaves]
   have grown : symbolsOf inputs on (done ++ [(f.val,a.val)]) id = symbolsOf inputs on done id ++ [⟨⟨(⟨BitVec.ofNat 32 f.val⟩ : Std.U32),
       (⟨BitVec.ofNat 32 o.symbol.val⟩ : Std.U32)⟩,file,x,lost file (maskOf inputs f.val) excludes o.symbol.val⟩] := by
     simp [symbolsOf,List.filter_append,named,seen]
-  have more : Steps inputs.files (symbolsOf inputs on (done ++ [(f.val,a.val)]) id) next (clash || hit.isSome) := by
+  have more : Steps inputs.files (symbolsOf inputs on (done ++ [(f.val,a.val)]) id) next (clash || second) := by
     rw [grown]
     refine .snoc walk ?_
     change Step inputs.files (⟨BitVec.ofNat 32 f.val⟩ : Std.U32).val file x _ (⟨BitVec.ofNat 32 o.symbol.val⟩ : Std.U32).val c next _
     rw [small _ here,small _ narrow]
     exact taken
-  have finish (ids' : List Nat) (mine : (clash || hit.isSome) = true ↔ id ∈ ids') (others : ∀ n, n ≠ id → (n ∈ ids' ↔ n ∈ ids)) :
+  have finish (ids' : List Nat) (mine : ((clash || second) && !inputs.policy.allow_multiple_def) = true ↔ id ∈ ids') (others : ∀ n, n ≠ id → (n ∈ ids' ↔ n ∈ ids)) :
       ∀ n, Settles inputs on (shows (back g1)) (done ++ [(f.val,a.val)]) ids' n := by
     intro n
     rw [(after g1).2]
@@ -182,12 +189,14 @@ private theorem visit_exact {inst : Table (σ := σ) T} {hears : Report (σ := �
   | none =>
     have ran := same ran
     subst ran
-    exact ⟨ids,(after g1).1,finish ids (by simpa using report) (fun _ _ => Iff.rfl),heard⟩
+    exact ⟨ids,(after g1).1,finish ids (by
+      rw [Bool.and_or_distrib_right,← told_]; simpa using report) (fun _ _ => Iff.rfl),heard⟩
   | some collision =>
     obtain ⟨r',told,ran⟩ := bound ran
     have ran := same ran
     subst ran
-    exact ⟨ids ++ [id],(after g1).1,finish _ (by simp) (fun n e => by simp [e]),.snoc id heard told⟩
+    exact ⟨ids ++ [id],(after g1).1,finish _ (by
+      rw [Bool.and_or_distrib_right,← told_]; simp) (fun n e => by simp [e]),.snoc id heard told⟩
 
 private theorem stop (lo hi : Std.Usize) (h : ¬ lo.val < hi.val) :
     core.iter.range.IteratorRange.next core.iter.range.StepUsize ⟨lo,hi⟩ = ok (none,⟨lo,hi⟩) := by
@@ -240,7 +249,7 @@ private theorem spots_none {f lo hi : Nat} (h : ¬ lo < hi) : spots f lo hi = []
 variable {inst : Table (σ := σ) T} {hears : Report (σ := σ) R} {on : Contents}
   {shows : T → Nat → Option (Global (σ := σ))} {Inv : T → Option Nat → List Place → Prop} {inputs : Inputs (σ := σ)}
 
-private theorem file_loop (laws : Lawful inst on shows Inv) (policy : inputs.policy = gnu) (few : inputs.files.val.length ≤ 2^32)
+private theorem file_loop (laws : Lawful inst on shows Inv) (plain : Plain inputs) (few : inputs.files.val.length ≤ 2^32)
     {f : Std.Usize} {file : ObjectFile (σ := σ)} (readf : inputs.files.val[f.val]? = some file)
     {excludes : Bool} (leaves : excludes = on.leaves f.val) (n : Nat) {lo hi : Std.Usize}
     (left : hi.val - lo.val = n) {t : T} {done : List Place} (inv : Inv t (some f.val) done)
@@ -271,7 +280,7 @@ private theorem file_loop (laws : Lawful inst on shows Inv) (policy : inputs.pol
     obtain ⟨⟨t1,s1,notes1,c1⟩,one,body⟩ := bound body
     have body := same body
     subst body
-    obtain ⟨ids1,inv1,good1,heard1⟩ := visit_exact laws policy few readf leaves inv
+    obtain ⟨ids1,inv1,good1,heard1⟩ := visit_exact laws plain few readf leaves inv
       (fun m => by rcases new _ m with h | ⟨_,h⟩ <;> simp at h) good heard one
     obtain ⟨ids2,rest⟩ := ih (lo := j) (by omega) inv1 (by
       intro p m
@@ -284,7 +293,7 @@ private theorem file_loop (laws : Lawful inst on shows Inv) (policy : inputs.pol
     rw [spots_step some_,← val]
     simpa using rest
 
-private theorem file_exact (laws : Lawful inst on shows Inv) (policy : inputs.policy = gnu) (few : inputs.files.val.length ≤ 2^32)
+private theorem file_exact (laws : Lawful inst on shows Inv) (plain : Plain inputs) (few : inputs.files.val.length ≤ 2^32)
     {f : Std.Usize} {t : T} {cur : Option Nat} {done : List Place} (inv : Inv t cur done) (new : ∀ p ∈ done, p.1 < f.val) {ids : List Nat}
     (good : ∀ n, Settles inputs on (shows t) done ids n) {s : Slice Std.U32} {notes : ShardNotes} {r0 r : R}
     (heard : Heard hears r0 ids r) {out : T × Slice Std.U32 × ShardNotes × R}
@@ -316,9 +325,9 @@ private theorem file_exact (laws : Lawful inst on shows Inv) (policy : inputs.po
         obtain ⟨_,x,deref⟩ := bound deref
         rw [← same deref,← same x]
     subst masks
-    exact file_loop laws policy few (indexed readf) (laws.excludes _ _ _ _ inv leaves) _ rfl inv (fun p m => .inl (new p m)) good heard ran
+    exact file_loop laws plain few (indexed readf) (laws.excludes _ _ _ _ inv leaves) _ rfl inv (fun p m => .inl (new p m)) good heard ran
 
-private theorem shard_loop (laws : Lawful inst on shows Inv) (policy : inputs.policy = gnu) (few : inputs.files.val.length ≤ 2^32)
+private theorem shard_loop (laws : Lawful inst on shows Inv) (plain : Plain inputs) (few : inputs.files.val.length ≤ 2^32)
     (n : Nat) {lo hi : Std.Usize} (left : hi.val - lo.val = n) (order : lo.val ≤ hi.val) {t : T} {cur : Option Nat} (inv : Inv t cur (places on lo.val))
     {ids : List Nat} (good : ∀ n, Settles inputs on (shows t) (places on lo.val) ids n) {s : Slice Std.U32} {notes : ShardNotes}
     {r0 r : R} (heard : Heard hears r0 ids r) {out : T × Slice Std.U32 × ShardNotes × R}
@@ -345,7 +354,7 @@ private theorem shard_loop (laws : Lawful inst on shows Inv) (policy : inputs.po
     obtain ⟨⟨t1,s1,notes1,c1⟩,one,body⟩ := bound body
     have body := same body
     subst body
-    obtain ⟨ids1,inv1,good1,heard1⟩ := file_exact laws policy few inv (by
+    obtain ⟨ids1,inv1,good1,heard1⟩ := file_exact laws plain few inv (by
       intro p m
       obtain ⟨g,mg,m⟩ := List.mem_flatMap.mp m
       obtain ⟨_,_,rfl⟩ := List.mem_map.mp m
@@ -357,12 +366,13 @@ private theorem shard_loop (laws : Lawful inst on shows Inv) (policy : inputs.po
 
 /-- After the walk over a shard, each global is the result of the steps of
 exactly the symbols with its name, in order. A name without a symbol has no
-global. The reports name exactly the globals with a second strong definition. -/
-theorem walk_exact (laws : Lawful inst on shows Inv) (policy : inputs.policy = gnu) (few : inputs.files.val.length ≤ 2^32)
+global. Without --allow-multiple-definition the reports
+name exactly the globals with a second strong definition. -/
+theorem walk_exact (laws : Lawful inst on shows Inv) (plain : Plain inputs) (few : inputs.files.val.length ≤ 2^32)
     {t : T} (inv : Inv t none []) (empty : ∀ n, shows t n = none) {s : Slice Std.U32} {notes : ShardNotes} {r : R}
     {out : T × Slice Std.U32 × ShardNotes × R} (ran : walk_shard inst hears inputs t s notes r = ok out) :
     ∃ ids, (∀ n, Settles inputs on (shows out.1) (places on inputs.files.val.length) ids n) ∧ Heard hears r ids out.2.2.2 :=
-  shard_loop laws policy few _ rfl (Nat.zero_le _) inv (fun n => .inl ⟨by simp [places],empty n,by simp⟩) .nil ran
+  shard_loop laws plain few _ rfl (Nat.zero_le _) inv (fun n => .inl ⟨by simp [places],empty n,by simp⟩) .nil ran
 
 #print axioms walk_exact
 end bald_resolve_walk

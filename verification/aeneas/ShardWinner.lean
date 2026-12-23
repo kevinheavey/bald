@@ -32,27 +32,28 @@ structure Named (inputs : Inputs (σ := σ)) (os : List (Visit σ)) (i : LinkRes
     bald_input_origin.Origin.loaded_before o.file.origin p.file.origin = ok (decide (turn o < turn p))
   powers : ∀ o ∈ os, o.tentative = true → ∃ k < 64, o.sym.st_value.val = 2^k
 
-/-- Bald reports the name exactly if the reference has two strong definitions
-of it. Otherwise its global has the definition that the reference picks. -/
+/-- Without --allow-multiple-definition, Bald reports the name exactly if the
+reference has two strong definitions of it. If there are not two, its global
+has the definition that the reference picks. This holds in GNU and LLD mode. -/
 theorem shard_exact {inst : Table (σ := σ) T} {hears : Report (σ := σ) R} {on : Contents}
     {shows : T → Nat → Option (Global (σ := σ))} {Inv : T → Option Nat → List Place → Prop} (laws : Lawful inst on shows Inv)
-    {inputs : Inputs (σ := σ)} (policy : inputs.policy = gnu) (few : inputs.files.val.length ≤ 2^32)
+    {inputs : Inputs (σ := σ)} (plain : Plain inputs) (few : inputs.files.val.length ≤ 2^32)
     {t : T} (inv : Inv t none []) (empty : ∀ n, shows t n = none) {s : Slice Std.U32} {notes : ShardNotes} {r : R}
     {out : T × Slice Std.U32 × ShardNotes × R} (ran : walk_shard inst hears inputs t s notes r = ok out) :
     ∃ ids, Heard hears r ids out.2.2.2 ∧ ∀ p ∈ places on inputs.files.val.length, ∀ i turn row k,
       Named inputs (symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p)) i turn row k →
-        (nameAt on p ∈ ids ↔ 2 ≤ (LinkResolve.strong (rows (ordinaryDefs (unmasked i)) k)).length) ∧
-        (nameAt on p ∉ ids → ∃ g c, shows out.1 (nameAt on p) = some g ∧ Holds g c ∧
+        (nameAt on p ∈ ids ↔ inputs.policy.allow_multiple_def = false ∧ 2 ≤ (LinkResolve.strong (rows (ordinaryDefs (unmasked i)) k)).length) ∧
+        (¬2 ≤ (LinkResolve.strong (rows (ordinaryDefs (unmasked i)) k)).length → ∃ g c, shows out.1 (nameAt on p) = some g ∧ Holds g c ∧
           Agree row (symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p)) k c (LinkPlan.oracle i k)) := by
-  obtain ⟨ids,good,heard⟩ := walk_exact laws policy few inv empty ran
+  obtain ⟨ids,good,heard⟩ := walk_exact laws plain few inv empty ran
   refine ⟨ids,heard,fun p here i turn row k named => ?_⟩
   rcases good (nameAt on p) with ⟨none_,_⟩ | ⟨g,c,clash,has,holds,steps,report⟩
   · exact absurd rfl (none_ p here)
   · obtain ⟨twice,agrees⟩ := winner_exact inputs.files turn row steps (own few) named.order named.powers i k named.lists
-    refine ⟨report.symm.trans twice,fun quiet => ⟨g,c,has,holds,agrees ?_⟩⟩
+    refine ⟨by rw [← report,← twice]; simp [and_comm],fun quiet => ⟨g,c,has,holds,agrees ?_⟩⟩
     cases clash with
     | false => rfl
-    | true => exact absurd (report.mp rfl) quiet
+    | true => exact absurd (twice.mp rfl) quiet
 
 #print axioms shard_exact
 end bald_resolve_walk

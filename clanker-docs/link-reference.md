@@ -3855,7 +3855,7 @@ placements from the entry and relocation graph alone.
    and type. It follows the section cache write when the slot exists
    and the selected source matches, and what a selection displaces.
    [SymbolStep](../verification/aeneas/SymbolStep.lean) proves what the
-   function does to a global under GNU ld's rules.
+   function does to a global in both modes.
 
    [Counting one shard](../verification/aeneas/LinkKeyCensus.lean)
    in the permutation of distinct spellings gives the actual sum of

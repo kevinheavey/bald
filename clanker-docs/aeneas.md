@@ -527,7 +527,7 @@ The suite replaced 377 Kani harnesses:
   that the reference linker discards ([details](link-comdat.md)).
 - [SymbolStep](../verification/aeneas/SymbolStep.lean) and
   [ShardWalk](../verification/aeneas/ShardWalk.lean): the loop over all symbols of a resolution
-  shard, under GNU ld's rules, including lost and excluded sections, tentative definitions and
+  shard, in GNU and LLD mode, including lost and excluded sections, tentative definitions and
   archive members that were loaded out of order.
   [ShardWinner](../verification/aeneas/ShardWinner.lean): every global then has the definition that
   the reference linker picks ([what is assumed](link-resolve.md#connection-to-bald-and-limits)).
