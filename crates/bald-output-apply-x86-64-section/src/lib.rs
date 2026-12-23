@@ -135,7 +135,10 @@ impl<const PREPARED: bool> Lookups for Caches<'_, '_, '_, '_, PREPARED> {
 }
 
 /// Apply the relocations `first..end` in order.
-#[inline(always)]
+///
+/// Forced inlining makes one large loop, which release builds need. Without optimization every
+/// temporary would get its own stack slot, 2 MB in total, so debug builds keep the calls.
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn run<L: Lookups, const MERGE_FIRST: bool, const LLD: bool, const INSPECT: bool>(
     section: &Section<'_, '_>,
     lookups: &mut L,
@@ -197,7 +200,7 @@ struct Section<'a, 'link> {
 }
 
 impl<'a, 'link> Section<'a, 'link> {
-    #[inline(always)]
+    #[cfg_attr(not(debug_assertions), inline(always))]
     fn new<const MERGE_FIRST: bool, const LLD: bool>(
         job: &'a Job,
         obj: &'a ObjectFile<'link>,

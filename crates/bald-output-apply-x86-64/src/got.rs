@@ -16,7 +16,7 @@ pub(crate) enum Kind {
     GotPcRelative,
     GotPcRelative64,
 }
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>, kind: Kind) -> Result<bool> {
     let ApplyInput { job, obj, resolution, layout, off, rtype, sym_idx, symbol: s, addend: a, place: p, .. } = input;
     let target = InputSymbolId::new(job.section.file(), SymbolId::from_usize_unchecked(sym_idx));
@@ -77,7 +77,7 @@ pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
 /// Write a direct form of the instruction around a GOTPCREL field, or return
 /// false for one that keeps its GOT slot. `immediate` prefers the value itself
 /// to its distance in a MOV, and says that an operand of arithmetic is absolute.
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn relax(
     dst: &mut [u8],
     off: usize,

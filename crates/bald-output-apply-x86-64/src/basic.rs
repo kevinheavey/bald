@@ -17,7 +17,7 @@ pub(crate) enum Kind {
     Size32,
     Size64,
 }
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>, kind: Kind) -> Result<bool> {
     let ApplyInput { job, obj, resolution, layout, off, sym_idx, symbol: s, addend: a, place: p, .. } = input;
     match kind {

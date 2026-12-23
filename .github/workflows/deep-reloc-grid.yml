@@ -221,6 +221,9 @@ jobs:
         env:
           GRID_SHARD: ${{ matrix.shard }}
           RELOC_GRID_WORK: ${{ runner.temp }}/reloc-grid
+          # Half of the default for threads. Without optimization, one inlined
+          # relocation loop can need megabytes: fail here before users' links do.
+          RUST_MIN_STACK: "1048576"
         run: |
           # The big-endian cases and RV32 borrow triage from their twins.
           # Gate them in the family report once both sets of results exist.
