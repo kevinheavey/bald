@@ -1,6 +1,6 @@
 //! What an object brings to a WebAssembly link beyond its symbols' places:
 //! the facts a re-placing patch must find unchanged, or records.
-use bald_wasm_object::object::{Object, Symbol};
+use bald_wasm_object::object::{Custom, Object, Symbol};
 use hashbrown::{HashMap, HashSet};
 
 fn hash(parts: &[&[u8]]) -> u64 {
@@ -10,6 +10,16 @@ fn hash(parts: &[&[u8]]) -> u64 {
         bytes.extend_from_slice(part);
     }
     twox_hash::XxHash3_128::oneshot(&bytes) as u64
+}
+
+/// The object's custom sections that a link joins with other inputs' of the
+/// name as they are: all but debug information and what tools of the link read.
+pub fn customs<'o, 'a>(object: &'o Object<'a>) -> impl Iterator<Item = &'o Custom<'a>> {
+    object.custom.iter().filter(|c| {
+        !c.name.starts_with(".debug_")
+            && !c.name.starts_with("reloc.")
+            && !matches!(c.name.as_str(), "linking" | "name" | "producers" | "target_features")
+    })
 }
 
 /// Whether the link bounds data segment `name` with `__start_` and
@@ -72,13 +82,7 @@ pub fn interface(object: &Object<'_>) -> Vec<u64> {
     });
     // A patch writes neither custom sections (other than DWARF, which it
     // rewrites itself) nor imports: an edit to either must link in full.
-    let custom = (object.custom.iter())
-        .filter(|c| {
-            !c.name.starts_with(".debug_")
-                && !c.name.starts_with("reloc.")
-                && !matches!(c.name.as_str(), "linking" | "name" | "producers" | "target_features")
-        })
-        .map(|c| hash(&[b"custom", c.name.as_bytes(), c.chunk.bytes]));
+    let custom = customs(object).map(|c| hash(&[b"custom", unit.as_bytes(), c.name.as_bytes(), c.chunk.bytes]));
     // WASM_SYM_EXPLICIT_NAME: an import's identity is not its symbol's name.
     let imports = (object.symbols.iter())
         .filter(|s| s.kind == 0 && s.undefined() && s.flags & 0x40 != 0)

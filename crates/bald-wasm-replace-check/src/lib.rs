@@ -3,7 +3,7 @@
 //! beyond their symbols' places, and the bindings other inputs have.
 pub mod indices;
 use bald_wasm_object::object::Object;
-use bald_wasm_replace_facts::{adds_exports, bounded, interface, link_facts, producers, used_features, uses};
+use bald_wasm_replace_facts::{adds_exports, bounded, customs, interface, link_facts, producers, used_features, uses};
 use bald_wasm_replace_selection as selection;
 use bald_wasm_replace_selection::{BindingStrength, Definers, Inputs, definitions, strengths};
 use bald_wasm_replace_state::State;
@@ -284,12 +284,7 @@ fn exported_dynamic(
 
 /// Whether the edit defines no name another input uses that the link left
 /// to an import or undefined: those uses would bind to the definition.
-fn imported(
-    state: &State,
-    replaced: &HashSet<&str>,
-    inputs: &[&Object<'_>],
-    had: &Definers<'_>,
-) -> Result<(), String> {
+fn imported(state: &State, replaced: &HashSet<&str>, inputs: &[&Object<'_>], had: &Definers<'_>) -> Result<(), String> {
     let new: HashSet<&str> =
         inputs.iter().flat_map(|o| defined(o)).map(|(name, _)| name).filter(|n| !had.contains_key(n)).collect();
     if new.is_empty() {
@@ -304,7 +299,7 @@ fn imported(
 
 /// Whether a member a patch pulls from comes with nothing but the chunks
 /// used: one the link had nothing of, whether or not it extracted it,
-/// brings its constructors, exports and retained data once a definition is
+/// brings its constructors, exports, custom sections and retained data once a definition is
 /// live, and one it did not extract its COMDATs too.
 pub fn pulls_chunks_alone(
     object: &Object<'_>,
@@ -322,10 +317,11 @@ pub fn pulls_chunks_alone(
             && object.constructors.is_empty()
             && (record.is_some() || object.comdats.is_empty())
             && !object.data_names.iter().any(|name| bounded(name))
+            && customs(object).next().is_none()
     {
         return Ok(());
     }
-    Err(format!("{name} would bring constructors, exports, bounded data or COMDATs"))
+    Err(format!("{name} would bring constructors, exports, custom sections, bounded data or COMDATs"))
 }
 
 /// A name besides `name` that `object`, the archive `member` a patch loads
