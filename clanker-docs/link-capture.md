@@ -61,7 +61,7 @@ the Lean linker does its own search, and fails if the two differ on a name that 
 
 ## Limits
 
-- Static programs, `-r` and other machines are unsupported.
+- `-r` and other machines are unsupported.
 - `--chroot` is unsupported.
 - Each output of an incremental link is compared with a new link of its current inputs. A function that Bald moved
   may leave [a jump at its old address](system-link.md#moved-functions).

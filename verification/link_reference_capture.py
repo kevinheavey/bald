@@ -95,7 +95,9 @@ def project(where):
     shutil.copy(near, where/"first/part.o")
     # A name in a library script is looked for beside the script first.
     shutil.copy(main, where/"part.o")
-    (where/"first/libnear.so").write_text("/* A script */ INPUT(part.o)")
+    # A static link does not look for the first of these.
+    for name in ("libnear.so", "libnear.a"):
+        (where/"first"/name).write_text("/* A script */ INPUT(part.o)")
     run("ar", "rcs", str(where/"second/libfar.a"), far)
     run("ar", "rcs", str(where/"edited.a"), edited)
     (where/"libraries").write_text("-L first -L./second -lnear '-lfar'")
@@ -209,7 +211,8 @@ def main():
             if kind != "shared":
                 run(build/name)
             return name, pin
-        kinds = {"pie": ["-pie"], "fixed": ["-no-pie", "-Wl,--gc-sections"], "shared": ["-shared", "-Wl,-soname=libcapture.so"]}
+        kinds = {"pie": ["-pie"], "fixed": ["-no-pie", "-Wl,--gc-sections"], "shared": ["-shared", "-Wl,-soname=libcapture.so"],
+                 "static": ["-static"], "static-pie": ["-static-pie"]}
         jobs = [pool.submit(link, who, kind, flags) for who in linkers for kind, flags in kinds.items()]
         pins = dict(job.result() for job in jobs)
 
@@ -223,7 +226,7 @@ def main():
             history.append((saved/f"edit{n}", replay.record(saved/f"edit{n}", bald, args, build, "run-edits")))
             run(build/"edited")
         run("gcc", "-c", "-x", "assembler", "-o", str(build/"start.o"), "-", source=".globl _start\n_start: ret\n")
-        static = replay.record(saved/"static", tools/linkers["gnu"][0], ["-static", "start.o", "-o", "static"], build)
+        partial = replay.record(saved/"partial", tools/linkers["gnu"][0], ["-r", "start.o", "-o", "partial"], build)
 
         output = (build/"gnu-pie").read_bytes()
         shutil.rmtree(build)
@@ -241,7 +244,7 @@ def main():
         files = damages(replay, good, pin, root)
         manifests(replay, good, output, root)
         usage(replay, good, pin)
-        replay.check((moved/"static", static), code=2, reason="static")
+        replay.check((moved/"partial", partial), code=2, reason="relocatable")
 
         full = replay.check(history[2], *history[:2])
         require(full["verified_links"] == 3 and [s["stage"] for s in full["stages"]] == [1, 2, 3], full)
