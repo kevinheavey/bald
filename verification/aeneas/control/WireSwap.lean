@@ -29,12 +29,12 @@ def table (t : Table) (base : String) (n : Int) :=
        .move "_13" .other,.move "_16" .other,.move "_19" .other,.move "_22" .other,.int .usize n])]
 
 def order (t : Table) := writes t [
-  (4,"_10",.use (.copy "(*_7).rela" .other)), (5,"_13",.use (.copy "(*_7).rel" .other)),
-  (5,"_10",.other "&(*_13) with_metadata(read _13.metadata)"),
-  (16,"_84",.use (.copy "(*_5).rela_plt_sec" .other)),
-  (16,"_90",.other "&(*_10) with_metadata(read _10.metadata)"),
-  (18,"_96",.use (.copy "(*_5).rela_dyn_sec" .other)),
-  (18,"_102",.other "&(*_10) with_metadata(read _10.metadata)")]
+  (4,"_12",.use (.copy "(*_9).rela" .other)), (5,"_15",.use (.copy "(*_9).rel" .other)),
+  (5,"_12",.other "&(*_15) with_metadata(read _15.metadata)"),
+  (16,"_87",.use (.copy "(*_5).rela_plt_sec" .other)),
+  (16,"_93",.other "&(*_12) with_metadata(read _12.metadata)"),
+  (18,"_99",.use (.copy "(*_5).rela_dyn_sec" .other)),
+  (18,"_105",.other "&(*_12) with_metadata(read _12.metadata)")]
 
 def whole (t : Table) := writes t [
   (4,"_9",.binary (.rem .panic) (.move "_10" .usize) (.move "_12" .usize)),
@@ -80,8 +80,8 @@ def verify : IO Unit := do
   check "reverse and copy" fn_flip [[0,1,2,3,4,5]]
     [(0,"::index",0),(1,"::try_into",1),(2,"::unwrap",2),(3,"::reverse",3),
      (4,"::index_mut",4),(5,"::copy_from_slice",5)] [] {}
-  rejectChanges data_fn_swap order [(4,"_10",.use (.copy "(*_7).rel" .other)),
-    (18,"_96",.use (.copy "(*_5).rela_plt_sec" .other))]
+  rejectChanges data_fn_swap order [(4,"_12",.use (.copy "(*_9).rel" .other)),
+    (18,"_99",.use (.copy "(*_5).rela_plt_sec" .other))]
   rejectChanges data_fn_records whole
     [(4,"_14",.binary (.add .panic) (.copy "_7" .usize) (.copy "_9" .usize))]
   IO.println "Packed relocation layouts, field widths and byte-swap paths checked"
