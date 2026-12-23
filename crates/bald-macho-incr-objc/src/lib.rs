@@ -160,6 +160,10 @@ fn keep_cells(mini: &mut Mini, span: u64) -> Result<(), String> {
             }
         }
     }
+    // The fixups of those cells are found by the same offsets.
+    for (_, offset) in &mut mini.out_secs[refs].parts {
+        *offset += span;
+    }
     Ok(())
 }
 

@@ -130,6 +130,10 @@ fn selectors_a_patch_adds_leave_the_edited_objects_own_reference() {
             found.sort_unstable();
             wanted.sort_unstable();
             assert_eq!(found, wanted, "{arch}, {added:?}: {references}");
+            // dyld slides every one of them.
+            let rebases = objdump(&["--macho", "--rebase"], &dir.join("out"));
+            let slid = rebases.lines().filter(|line| line.contains("__objc_selrefs")).count();
+            assert_eq!(slid, wanted.len(), "{arch}, {added:?}: {rebases}");
         }
     }
 }
