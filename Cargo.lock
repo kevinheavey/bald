@@ -12130,6 +12130,7 @@ dependencies = [
  "bald-macho-core",
  "bald-macho-dyld",
  "bald-macho-exports",
+ "bald-macho-incr-gone",
  "bald-macho-incr-place",
  "bald-macho-incr-refs",
  "bald-macho-incr-state",

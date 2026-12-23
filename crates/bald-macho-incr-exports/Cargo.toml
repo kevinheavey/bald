@@ -20,6 +20,7 @@ bald-macho-trie-node.workspace = true
 bald-macho-trie-splice.workspace = true
 bald-macho-exports.workspace = true
 bald-macho-link-synthetics.workspace = true
+bald-macho-incr-gone.workspace = true
 bald-macho-incr-place.workspace = true
 bald-macho-incr-state.workspace = true
 rustc-hash.workspace = true

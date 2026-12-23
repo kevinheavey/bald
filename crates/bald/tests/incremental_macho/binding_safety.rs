@@ -575,3 +575,62 @@ fn a_weak_definition_an_edit_exports_is_bound_where_unchanged_objects_use_it() {
         }
     }
 }
+
+/// A definition that is weak no longer is not coalesced: what refers to it
+/// from unchanged objects, or through a slot an earlier link made, goes to
+/// it and not through dyld's weak lookup, which passes over an image whose
+/// flags name no weak definitions.
+#[test]
+fn a_definition_weak_no_longer_leaves_no_weak_lookups() {
+    skip_unless!(have_tools());
+    for arch in ["arm64", "x86_64"] {
+        for chained in [false, true] {
+            let data = |weak: &str| format!(".data\n.globl _v\n{weak}.p2align 3\n_v: .quad 7\n");
+            let thread_local = |weak: &str| {
+                format!(
+                    ".section __DATA,__thread_data,thread_local_regular\n_v$tlv$init: .quad 7\n\
+                     .section __DATA,__thread_vars,thread_local_variables\n.globl _v\n{weak}_v: \
+                     .quad __tlv_bootstrap\n.quad 0\n.quad _v$tlv$init\n"
+                )
+            };
+            let load = if arch == "arm64" {
+                "adrp x0,_v@TLVPPAGE\nldr x0,[x0,_v@TLVPPAGEOFF]\nret"
+            } else {
+                "movq _v@TLVP(%rip),%rdi\nretq"
+            };
+            let user = format!(".text\n.globl _user\n_user: {load}\n");
+            let pointer = ".data\n.globl _user\n.p2align 3\n_user: .quad _v\n".to_owned();
+            let weak = ".weak_definition _v\n";
+            for (kind, user, [before, after]) in
+                [("a thread-local", user, [weak, ""].map(thread_local)), ("a pointer", pointer, [weak, ""].map(data))]
+            {
+                let p = Project::with_entry(arch, chained, "");
+                std::fs::write(
+                    p.t.path("libSystem.tbd"),
+                    format!(
+                        "--- !tapi-tbd\ntbd-version: 4\ntargets: [ {arch}-macos ]\n\
+                         install-name: '/usr/lib/libSystem.B.dylib'\nexports:\n  - targets: [ {arch}-macos ]\n    \
+                         symbols: [ __tlv_bootstrap ]\n...\n"
+                    ),
+                )
+                .unwrap();
+                p.object("user", &user);
+                p.object("v", &before);
+                let inputs = ["entry.o", "user.o", "v.o", "libSystem.tbd"];
+                let weak_lookups = |image: &Path| {
+                    let binds =
+                        objdump(&["--macho", "--weak-bind"], image) + &objdump(&["--macho", "--dyld-info"], image);
+                    let names = |line: &&str| line.split_whitespace().any(|word| word == "_v");
+                    binds.lines().filter(names).count()
+                };
+                let (cached, _) = p.link(&inputs, false);
+                assert_ne!(weak_lookups(&cached), 0, "{arch}, chained={chained}: {kind}");
+                p.object("v", &after);
+                let (cached, log) = p.link(&inputs, false);
+                let (fresh, _) = p.link(&inputs, true);
+                assert_eq!(weak_lookups(&fresh), 0, "{arch}, chained={chained}: {kind}");
+                assert_eq!(weak_lookups(&cached), 0, "{arch}, chained={chained}: {kind}: {log}");
+            }
+        }
+    }
+}

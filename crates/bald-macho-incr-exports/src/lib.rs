@@ -63,7 +63,7 @@ impl ExportBinding {
         next: Self,
         name: &[u8],
         weak_defines: bool,
-        local_got: impl FnOnce() -> bool,
+        weakly_bound: impl FnOnce() -> bool,
     ) -> Result<(), String> {
         match (self, next) {
             (Self::Weak, Self::Absent) => Err(format!("{} loses its weak export", String::from_utf8_lossy(name))),
@@ -74,7 +74,7 @@ impl ExportBinding {
             (Self::Absent | Self::Strong, Self::Weak) => {
                 Err("a new weak export needs fresh dyld coalescing bindings".into())
             }
-            (Self::Weak, Self::Strong) if local_got() => {
+            (Self::Weak, Self::Strong) if weakly_bound() => {
                 Err("a former weak export needs fresh dyld coalescing bindings".into())
             }
             (Self::Weak, Self::Weak | Self::Strong) | (Self::Absent | Self::Strong, Self::Absent | Self::Strong) => {
@@ -195,9 +195,8 @@ pub fn rewrite(
             {
                 return Err(format!("alias {} would lose its weak export", String::from_utf8_lossy(name)));
             }
-            ExportBinding::of(old).check(ExportBinding::of(new), name, request.weak_defines, || {
-                request.state.local_got().any(|(used, _)| used.as_bytes() == name)
-            })?;
+            ExportBinding::of(old)
+                .check(ExportBinding::of(new), name, request.weak_defines, || keeps_weak_binds(request, name))?;
             Ok((old != new).then_some((name, old, new)))
         })
         .collect();
@@ -240,6 +239,21 @@ pub fn rewrite(
         None => Vec::new(),
     };
     Ok(Some(Rewritten { trie: bald_macho_dyld::encode_exports_slotted(par, exports), weak, overrides }))
+}
+
+/// Whether the image binds something to the weak definition `name` that the
+/// patch does not write: a slot, or a pointer in an unchanged object.
+fn keeps_weak_binds(request: &Request<'_>, name: &[u8]) -> bool {
+    let (state, mini) = (request.state, request.mini);
+    if state.local_got().any(|(used, _)| used.as_bytes() == name) {
+        return true;
+    }
+    let slot = std::str::from_utf8(name).ok().and_then(|name| state.import(name)).and_then(|import| import.tlv);
+    slot.is_some()
+        || state.global_index_bytes(name).is_some_and(|global| {
+            let changed = bald_macho_incr_gone::ref_counts(state, mini.old.recorded().chain(&mini.removed), false);
+            state.users(global) > changed.get(&global).copied().unwrap_or(0)
+        })
 }
 
 /// A name whose entry changes: its old one, then its new.
