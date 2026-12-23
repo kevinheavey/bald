@@ -424,11 +424,11 @@ private def Context.enter (c : Context) (atom off a : Nat) (taken : Bool) : Step
 private def Context.shared (c : Context) : Bool := c.x.plan.options.kind == .shared
 
 /-- What the loader finds for this word is right. If the link has already chosen a
-definition, that must be the first one that the loader sees. -/
+definition, that must be the first one that the loader sees, or a protected one, which it takes in any case. -/
 private def Context.finds (c : Context) (k : Key) (site : Nat) : Bool :=
   let first := !c.shared || (c.v.tags.lookup 16).isSome || (c.v.tags.lookup 30).getD 0 &&& 2 != 0
-  c.x.plan.dynamic k || first && match c.v.sites[site]? with
-    | some e => (c.v.symbol c.b e.row).any (·.defined)
+  c.x.plan.dynamic k || match c.v.sites[site]? with
+    | some e => (c.v.symbol c.b e.row).any (·.defined) && (first || (c.v.attributes c.b e.row).any (·.2.1 % 4 == 3))
     | none => false
 
 /-- `a` is where a direct reference to the symbol leads, less the addend. If it is

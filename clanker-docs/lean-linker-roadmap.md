@@ -102,7 +102,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [111](#stream-111-unwinding-proofs) | Port its proofs about unwinding, exceptions and class descriptors | Finished |
 | [112](#stream-112-input-selection-proofs) | Port its proofs about input selection and collection | Finished |
 | [113](#stream-113-faults-that-other-streams-found) | Fix faults that streams 9, 73 and 108 found | Finished, except for one found since |
-| [114](#stream-114-dynamic-links-like-gnu-ld-and-lld) | Make the Lean linker agree with GNU ld and LLD on dynamic links | Now |
+| [114](#stream-114-dynamic-links-like-gnu-ld-and-lld) | Make the Lean linker agree with GNU ld and LLD on dynamic links | Finished |
 
 Streams 10 and 11 join
 the proofs of 75 to 95, so they finish last. Keep the existing proofs passing.
@@ -1287,7 +1287,8 @@ value, although `.bald.data` now lies behind it. Stream 74 found this while repl
 Moving the tests of [stream 108](#stream-108-the-older-dynamic-linker) to the one Lean linker found these differences. Where a test
 expects one, change the test with the linker. All test names are in `verification/`.
 
-**Finished**, the programs that GNU ld or LLD links and that did not link or start with ours. `--flavor` decides whose rules apply:
+**Finished.** Every program of the tests that GNU ld or LLD links also links and starts with ours, or fails to start in the same way.
+`--flavor` decides whose rules apply:
 
 - **[Libraries behind others](system-link.md#libraries-behind-others).** Like GNU ld, the linker follows DT_NEEDED through `-rpath-link`,
   `-rpath` and the paths in the files. It exports the names that these libraries need from the program. In LLD's mode it does not look for files,
@@ -1297,26 +1298,23 @@ expects one, change the test with the linker. All test names are in `verificatio
 - **Archives.** In LLD's mode, an archive lists a member that defines `x@@V` only as `x`, and a program exports it without the version.
   Of the 432 cases in `link_dynamic_archives.py`, 48 differed from GNU ld or LLD. Now 2 do, for one reason that is listed below.
 - **Copies.** In GNU ld's mode, the linker already kept a name with the earlier library. `link_dynamic_copy_alias.py` now tests both modes.
+- **The comparison** takes a GNU ld file that names its own protected thread-local variable. `SystemLinkUnwindMain` refuses a record
+  without the exception data that its CIE announces.
 
 Theorems that say something else than before: `exported_program` and `settleNames_exact` also speak of
 the libraries outside the link, and `Lazy.pass_chooses` of the names that an archive lists. `program_around`,
 `complete_exact` and `Needed.libraries_exact` are new.
 
-**Next**, links that others refuse, or files that differ without another result:
-- If GNU ld does not find a library that another one needs, it refuses the program when a name is still open. We link it. To find
-  the same files, the linker would also have to read `/etc/ld.so.conf`, LD_LIBRARY_PATH and LD_RUN_PATH.
-- GNU ld overlooks an archive member that defines `x@@V` if a library before it has an old `x@V`, and refuses the program (`missed` in
+These differences are left. Another linker refuses each of these links, and we make a file:
+- If GNU ld does not find a library that another one needs, it refuses the program when a name is still open. To find
+  the same files, our linker would also have to read `/etc/ld.so.conf`, LD_LIBRARY_PATH and LD_RUN_PATH.
+- GNU ld overlooks an archive member that defines `x@@V` if a library before it has an old `x@V` (`missed` in
   `link_dynamic_archives.py`).
 - GNU ld refuses a wrong archive index. We ignore the index, like LLD.
   `link_runtime_archives.py` expects the same output for a wrong index.
 - GNU ld refuses a section group with member 0 or a member without `SHF_GROUP`, the address of an indirect function plus an offset,
   `R_X86_64_NONE` for a dynamic name, and TLS code whose sequence is damaged. LLD takes most of them. No test has them.
 - LLD refuses a relocation to a strong definition in a dropped COMDAT group. `link_libc_inline.py` expects the same output as without the change.
-
-In the comparison:
-- It refuses a GNU ld file that names a protected thread-local variable in its own requests. `link_dynamic_tls_public.py` compares only our file.
-- `SystemLinkUnwindMain` accepts a record without augmentation data whose CIE says that it has some. `link_libc_mixed.py` uses
-  the comparison for that case.
 
 Bald differs from LLD in these cases, which nobody has looked at yet:
 - As ld.lld, it exports a definition `x@@V` that a library only asks for as `x@V`. LLD does not.
