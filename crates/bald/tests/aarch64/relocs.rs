@@ -754,3 +754,72 @@ fn code_that_runs_on_into_the_next_section_stays_next_to_it() {
         }
     }
 }
+
+/// The room an incremental link leaves for patches may not fit the addresses
+/// options give sections, or a script's regions, addresses and assertions:
+/// the image is laid out again without it.
+#[test]
+fn incremental_links_fit_the_addresses_and_regions_given() {
+    skip_unless!(tools(), "skipping: tools unavailable");
+    let Some(qemu) = ["qemu-aarch64-static", "qemu-aarch64"].into_iter().find(|qemu| available(qemu)) else { return };
+    let t = A::new();
+    let object = |nops: usize| {
+        let parts: String = (0..40)
+            .map(|i| {
+                let nops = " nop\n".repeat(if i == 7 { nops } else { 60 });
+                format!(
+                    ".section .text.f{i},\"ax\"\n.globl f{i}\n.type f{i}, %function\nf{i}: .cfi_startproc\n{nops} \
+                     ret\n.cfi_endproc\n.size f{i}, .-f{i}\n"
+                )
+            })
+            .collect();
+        let source = format!(
+            ".text\n.globl _start\n_start: .cfi_startproc\n bl f7\n adrp x1, value\n ldr w0, [x1, :lo12:value]\n \
+             mov x8, #93\n svc #0\n ret\n.cfi_endproc\n{parts}.data\nvalue: .word 42\n.section .rodata\n.word 1\n\
+             .section .note.GNU-stack,\"\",%progbits\n"
+        );
+        clang_object(&t.path("placed.s"), &source, &["-target", "aarch64-linux-gnu"])
+    };
+    // 40 functions of 244 bytes, and 60 more nops at most; the region has no
+    // space for an .eh_frame_hdr either, which nobody asked for.
+    let text = "*(.text .text.*)";
+    let rest = ". = 0x420000; .eh_frame : { *(.eh_frame) } .rodata : { *(.rodata) } .data : { *(.data) }";
+    let scripts = [
+        format!(
+            "MEMORY {{ F (rx) : ORIGIN = 0x400000, LENGTH = 0x2780\n R (rw) : ORIGIN = 0x420000, LENGTH = 0x4000 }}\n\
+             SECTIONS {{ .text : {{ {text} }} >F\n .eh_frame : {{ *(.eh_frame) }} >R\n .rodata : {{ *(.rodata) }} >R\n \
+             .data : {{ *(.data) }} >R\n }}"
+        ),
+        format!("SECTIONS {{ .text 0x400000 : {{ {text} . = 0x2c00; }} {rest} }}"),
+        format!("SECTIONS {{ .text 0x400000 : {{ {text} }} ASSERT(SIZEOF(.text) < 0x2c00, \"big\") {rest} }}"),
+        format!("SECTIONS {{ .text 0x400000 : {{ {text} }} .fixed 0x402c00 : {{ QUAD(1) }} {rest} }}"),
+    ];
+    for (i, script) in scripts.iter().enumerate() {
+        std::fs::write(t.path(&format!("{i}.ld")), script).unwrap();
+    }
+    let paths: Vec<_> = (0..scripts.len()).map(|i| format!("-T{}", t.path(&format!("{i}.ld")).display())).collect();
+    let (exe, cache) = (t.path("placed"), t.path("cache"));
+    for linker in both_linkers(&t) {
+        let mut links = vec![
+            vec!["-Ttext=0x410000", "-Tdata=0x420000", "--eh-frame-hdr"],
+            vec!["-Ttext=0x410000", "-Tdata=0x420000"],
+        ];
+        // LLD maps `.fixed` over the page of the code, without execution.
+        let shared = usize::from(linker.ends_with("ld.lld"));
+        links.extend(paths[..paths.len() - shared].iter().map(|path| vec![path.as_str()]));
+        for options in links {
+            for nops in [60, 60, 61, 120, 2] {
+                uncached(&linker)
+                    .env("BALD_CACHE", &cache)
+                    .args(["--no-fork", "--incremental", "-o"])
+                    .arg(&exe)
+                    .args(&options)
+                    .arg(object(nops))
+                    .checked_output();
+                let status = Command::new(qemu).arg(&exe).status().unwrap();
+                assert_eq!(status.code(), Some(42), "{options:?} {nops}: {status:?}");
+            }
+            std::fs::remove_file(&exe).unwrap();
+        }
+    }
+}

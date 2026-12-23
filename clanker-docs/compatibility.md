@@ -909,6 +909,12 @@ move a function the code before it runs on into. Elsewhere the end of code
 cannot be read backwards: there, `--no-incremental` keeps such code
 together.
 
+Slots and the room for patches may not fit a linker script's memory regions,
+assertions and addresses, nor those of `-Ttext`, `-Tdata`, `--section-start`
+and the like. Where the layout with room fails, the link lays the image out
+again as `--no-incremental` does, and only an error of that layout is
+reported.
+
 A Wasm re-place declines, and the link runs in full, when an edit could
 make a full link bind, extract or run something else. A new strong
 reference may load an earlier archive's member. A dropped one may leave a
