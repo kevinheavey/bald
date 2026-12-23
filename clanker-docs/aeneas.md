@@ -92,6 +92,13 @@ add a crate, list its roots and theorems in
 must change the named observation to the predicted value and leave the named
 theorem resting on `sorryAx`, which is how Lean records a step that failed, or
 on a lemma that Lean gave up on, which its axiom report lists by name.
+The proofs of the edited copy that this theorem does not rest on are skipped:
+Lean lists its lemmas in the clean build
+([aeneas-unused-theorems.lean](../scripts/aeneas-unused-theorems.lean)) and
+`debug.byAsSorry` replaces the others. An error must come from a proof that was
+not skipped. Hence an edit can break other theorems without a report. Lean
+takes about 80% of the time of a catalog, Charon 17% and Aeneas 3%, so a faster
+translator does not make these jobs shorter.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 

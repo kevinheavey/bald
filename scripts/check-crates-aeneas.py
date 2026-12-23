@@ -8,7 +8,8 @@ modules. Charon reads the crates through Cargo, so the source is the shipped
 one, in two builds: with overflow checks and debug assertions, and with
 neither. Each edit in scripts/crates-aeneas-mutations.tsv is applied to a
 copy of its crate, must change the named observation as predicted and must
-leave the named theorem without a proof. With --format, the catalog is
+leave the named theorem without a proof. The proofs that this theorem does not
+rest on are skipped there. With --format, the catalog is
 scripts/crates-aeneas-F.toml and the edits are in its own mutation file.
 --shard I/N checks one of N parts of a catalog, with about as many edits in each.
 
@@ -35,6 +36,9 @@ SRC = ROOT / "verification/aeneas"
 REFERENCE = ROOT / "verification"
 # What parallel operations do, and lemmas about them, for entries with `parallel = true`.
 PARALLEL = ["ParModel", "ParLaws"]
+UNUSED = ROOT / "scripts/aeneas-unused-theorems.lean"
+# A skipped proof is `sorry`, whose hypotheses and tactics are then unused.
+SKIPPING = ["-Dwarn.sorry=false", "-Dweak.linter.all=false", "-Dweak.linter.unusedTactic=false"]
 FORMATS = ["pe", "macho", "wasm", "args", "elf", "relink"]
 FIELDS = ["case", "crate", "file", "before", "after", "clean", "mutant", "module", "theorem"]
 TOOLCHAIN = "nightly-2026-11-25"
@@ -235,6 +239,7 @@ class Mode:
             CARGO_PROFILE_DEV_OVERFLOW_CHECKS=flag, CARGO_PROFILE_DEV_DEBUG_ASSERTIONS=flag,
         )
         self.env.pop("CARGO_ENCODED_RUSTFLAGS", None)
+        self.unused = {}
 
     def run(self, cwd, *cmd, **env):
         done = subprocess.run([str(part) for part in cmd], cwd=cwd, env={**self.env, **env}, text=True,
@@ -277,8 +282,8 @@ class Mode:
             raise ValueError(f"unexpected external definition in {module}")
         self.lean(cwd, crate, module)
 
-    def lean(self, cwd, crate, module, output=True):
-        extra = ["-o", f"{module}.olean"] if output else []
+    def lean(self, cwd, crate, module, output=True, flags=()):
+        extra = [*flags, "-o", f"{module}.olean"] if output else [*flags]
         return self.run(cwd, self.tools["lean"], "-DwarningAsError=true", *extra, f"{module}.lean",
                         LEAN_PATH=self.path(cwd, crate))
 
@@ -291,6 +296,27 @@ class Mode:
             (cwd / f"{module}.lean").write_text(text)
             report += self.lean(cwd, crate, module)
         return report
+
+    def find_unused(self, name, crate, rows):
+        """Record which theorems the ones named by the edits do not rest on."""
+        cwd = self.out / name / "clean"
+        self.unused[name] = {row["theorem"]: {} for row in rows}
+        report = self.run(cwd, self.tools["lean"], "--run", UNUSED, ",".join(crate["modules"]), *self.unused[name],
+                          LEAN_PATH=self.path(cwd, crate))
+        for line in report.splitlines():
+            theorem, module, first, last = line.split()
+            self.unused[name][theorem].setdefault(module, []).append((int(first), int(last)))
+
+    def skip_unused(self, cwd, module, unused):
+        """Write a proof module without the proofs of unused theorems. Return the lines of the latter."""
+        lines, skipped = (SRC / f"{module}.lean").read_text().split("\n"), set()
+        ranges = sorted(set(unused.get(module, [])))
+        for i, (first, last) in reversed(list(enumerate(ranges))):
+            lines.insert(first - 1, "set_option debug.byAsSorry true in")
+            # The options before it move a declaration down.
+            skipped |= set(range(first + i, last + i + 2))
+        (cwd / f"{module}.lean").write_text("\n".join(lines))
+        return skipped
 
     def observe(self, cwd, crate, guards):
         text = (SRC / f"{crate['cases']}.lean").read_text()
@@ -332,9 +358,11 @@ class Mode:
         self.translate(name, crate, cwd)
         case, module, theorem = row["case"], row["module"], row["theorem"]
         self.observe(cwd, crate, f"#guard {case} == {row['mutant']} && {case} != {row['clean']}\n")
-        self.prove(cwd, crate, dependencies(module, list(crate["modules"])))
-        text = (SRC / f"{module}.lean").read_text()
-        (cwd / f"{module}.lean").write_text(text)
+        unused = self.unused[name][theorem]
+        for used in dependencies(module, list(crate["modules"])):
+            self.skip_unused(cwd, used, unused)
+            self.lean(cwd, crate, used, flags=SKIPPING)
+        skipped = self.skip_unused(cwd, module, unused)
         done = subprocess.run([self.tools["lean"], f"{module}.lean"], cwd=cwd, text=True, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, env={**self.env, "LEAN_PATH": self.path(cwd, crate)})
         # Lean fills a failed step with sorryAx and lists a lemma that it
@@ -342,7 +370,9 @@ class Mode:
         # the theorem rests on.
         report = re.search(rf"^'(?:[\w.]+\.)?{re.escape(theorem)}' depends on axioms: \[([^\]]*)\]", done.stdout, re.M)
         lost = report and set(re.split(r",\s*", report[1])) - {"propext", "Classical.choice", "Quot.sound"}
-        if done.returncode <= 0 or not lost:
+        # An edited proof can also find a skipped theorem, which is no failure.
+        errors = {int(line) for line in re.findall(rf"^{module}\.lean:(\d+):\d+: error", done.stdout, re.M)}
+        if done.returncode <= 0 or not lost or errors <= skipped:
             raise ValueError(f"expected {case} to invalidate {module}.{theorem}\n{done.stdout}")
         print(f"Rejected {case} in {module}.{theorem} (overflow checks {self.checks})", flush=True)
 
@@ -453,7 +483,8 @@ def main():
                 for name, crate in selected.items():
                     cases = [row for row in rows if row["crate"] == name]
                     mode.baseline(name, crate, cases)
-                    if not args.clean_only and name in wanted:
+                    if cases and not args.clean_only and name in wanted:
+                        mode.find_unused(name, crate, cases)
                         jobs += [mode.mutate(name, crate, row, pool) for row in cases]
                 for job in jobs:
                     job.result()
