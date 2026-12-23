@@ -1350,6 +1350,8 @@ Theorems that say something else than before: `exported_program` and `settleName
 the libraries outside the link, and `Lazy.pass_chooses` of the names that an archive lists. `program_around`,
 `complete_exact` and `Needed.libraries_exact` are new.
 
+Not run with these changes: the UEFI test (`system_link_efi.py`), `system_link_compare_plain.py` and CI.
+
 These differences are left. Another linker refuses each of these links, and we make a file:
 - If GNU ld does not find a library that another one needs, it refuses the program when a name is still open. To find
   the same files, our linker would also have to read `/etc/ld.so.conf`, LD_LIBRARY_PATH and LD_RUN_PATH.
