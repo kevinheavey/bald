@@ -50,6 +50,9 @@ every `.exe` and `.dll` below `DIR`.
 | `dll*` | Exported code and data, automatic imports and exports, `.def` files with ordinals and forwarders, delayed loading, two DLLs with the same base |
 | `threads` | The thread-local directory and its callbacks |
 | `structured` | `__try`, `__except` and `__finally`, with unwinding |
+| `frames` | A stack walk and an exception through frames with saved vectors, a frame register, a large allocation and a handler named in assembly. A vectored handler that resumes |
+| `throws*` | Templates that throw in two files, nested and kept exceptions, half-built objects, frames of the C library, `terminate`. Also Clang's objects with GCC's static library |
+| `cxx-msvc*` | C++ exceptions and `__try` in Microsoft's ABI, also with `.pdata` and `.rdata` merged either way |
 | `resources` | Numbered and named resources and strings |
 | `cxx*` | Streams, containers, destructor order, exceptions within a program and across a DLL, `std::thread` and `std::async` |
 
@@ -70,5 +73,6 @@ agree on a wrong answer still fail.
   called `ld`, and reports it as LLD does when called `ld.lld`.
 - MinGW GCC turns an undefined weak symbol into an ordinary undefined one, so
   only Clang's `archives` case has one.
+- Wine 9 gives `_exception_code()` as 0 inside an `__except` block, so programs save it in the filter.
 - ARM64 programs cannot run here, and Rust programs are not included yet.
   Streams 37 and 38 add them.

@@ -70,7 +70,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [20 to 25](#webassembly-streams-20-to-25) | Parts of the WebAssembly linker | Finished |
 | [26 to 31](#mach-o-streams-26-to-31) | Parts of the Mach-O linker | Finished |
 | [32 to 34](#streams-32-to-34-basic-linkers) | A basic linker for each format | Finished |
-| [35 to 47](#streams-35-to-47-features) | Features of each format | After the format's basic linker |
+| [35 to 47](#streams-35-to-47-features) | Features of each format | After the format's basic linker. 36 is finished |
 | **Bald's own code** | | |
 | [48 to 56](#streams-48-to-56-prove-balds-rust) | Prove Bald's PE, Wasm and Mach-O code against the reference | Now. 48, 50, 52 to 54 and 56 are finished |
 | [57 to 65](#streams-57-to-65-hunt-for-bugs-in-bald) | Find Bald bugs with the finished checkers | Now, all at once. 57, 58, 60, 61, 64 and 65 are finished |
@@ -346,7 +346,7 @@ Own the merges, `scripts/check-lean-formats.py` and the `formats` job in
 | 16 Runtime checker | `PeLinkRuntime*` | [Unwind records, TLS, load configuration and resources](pe-runtime.md) | Finished |
 | 17 Relocations | `PeLinkReloc*` | [The meaning of every type](pe-relocations.md) on x64, ARM64 and i386 | Finished. Every type Bald accepts is covered or listed with a reason, and agrees with LLD on examples |
 | 18 Tables | `PeLinkTables*` | [Writers and readers](link-pe.md#writing-tables) of import, delayed import, export, base relocation and exception tables, and import thunks. Other streams can use the readers | Finished |
-| 19 Programs | `pe_link_programs*` | [The corpus](pe-link-programs.md): 38 programs linked from the commands of `clang` and MinGW `gcc`, then run under Wine. Streams 32 and 35 to 39 add to it | Finished. CI compares LLD, GNU ld and Bald |
+| 19 Programs | `pe_link_programs*` | [The corpus](pe-link-programs.md): 46 programs linked from the commands of `clang` and MinGW `gcc`, then run under Wine. Streams 32 and 35 to 39 add to it | Finished. CI compares LLD, GNU ld and Bald |
 
 ### WebAssembly: streams 20 to 25
 
@@ -415,6 +415,11 @@ its programs in the corpus link, run and pass in CI.
 | 37 Thread-locals, the MinGW and MSVC runtimes, C++ and Rust | 42 Threads and shared memory | 46 Thread-locals, Objective-C and Swift |
 | 38 ARM64 | 43 Shared modules and wasm64 | 47 x86-64 |
 | 39 i386 | | |
+
+**Stream 36 is finished** for x64. [The PE linker](pe-linker.md#exceptions) links programs with C++
+exceptions in both ABIs, `__try`, and every kind of frame, and theorems say that Windows finds the
+rows and handlers that the inputs name. ARM64 records belong to 38, and i386, which has no
+exception directory, to 39.
 
 ### Streams 48 to 56: prove Bald's Rust
 

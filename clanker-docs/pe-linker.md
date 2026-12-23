@@ -48,7 +48,9 @@ written that failed the audit. The audit reads the file from its headers on, as 
   parts after `$` in order.
 - The base relocations are exactly the absolute pointers of the inputs, or
   there are none if the base is fixed.
-- The exception directory has exactly the rows of the inputs, sorted.
+- The exception directory has exactly the rows of the live sections, sorted. A function
+  in the image that has a row in its object file still has it. No relocation refers to
+  a row, so nothing else would notice a lost one.
 - The loader fills every import slot and writes no import anywhere else. Each
   import record gets the name and library that it asks for.
 - `_tls_used` is the thread-local directory, and its template holds every `.tls` section.
@@ -69,13 +71,17 @@ from the inputs, with none missing. The rest follows from that:
 | `target_exact` | S is where the image has the section of the chosen definition |
 | `order_exact` | In an output section, a smaller name comes first, so `.CRT$XCA` is before `.CRT$XCU` |
 | `unwind_exact` | Windows finds each function's own exception row, and its record is sound |
+| `guarded_exact` | That holds for every function in the image that has a row in its object file. The row's start, end and record are S + A of its relocations |
+| `handler_exact` | The routine that a record names, such as `__C_specific_handler`, is the chosen definition |
+
+The last two are in [PeLinkUnwindProofs](../verification/PeLinkUnwindProofs.lean).
 
 These trust the model of the loader in [PeLinkImageProofs](link-pe-image.md) and the `sectionAt`
 meaning of input files. It is tested and not proved that:
 
 - option parsing, library search and `/alternatename` do what LLD does
 - the choice of live sections is right. An omitted section that something refers to is an
-  error, but one that nothing refers to would go unnoticed
+  error, but one that nothing refers to would go unnoticed, unless it holds exception rows
 - `PeLinkPrepare` builds the right sections for an import record. The audit does check the resulting import
 
 ## Tests
@@ -85,6 +91,17 @@ meaning of input files. It is tested and not proved that:
 programs. Their headers must be as LLD writes them, or GNU ld for its command line, and
 all linkers' programs must return the same number.
 
+## Exceptions
+
+Rows are the sections that are called `.pdata` before `/merge`. They stay rows in
+whatever section they end up, and nothing that is merged into `.pdata` becomes one. The
+directory covers only them. Both ways of merging once broke: the first left
+out the directory, so that no exception was caught.
+
+The corpus covers C++ exceptions of GCC and Clang, those of Microsoft's ABI with
+their handlers in `vcruntime140.dll`, `__try`, and unwinding through every kind of frame.
+Programs that throw across a DLL need stream 35, and shared libstdc++ needs stream 37.
+
 ## Limits
 
 These are errors:
@@ -93,6 +110,9 @@ These are errors:
 - Data of a DLL that is used without `dllimport`. Shared libstdc++ needs this, so
   C++ programs link only with `-static` (stream 37).
 - `/debug`, since PDB files are not planned. DWARF sections are kept.
+- Exception rows that overlap, as LLVM 18 writes for `.seh_startchained`. Windows' binary
+  search then misses part of the outer function. LLD and Bald copy them.
+- `/guard:cf` and `/guard:ehcont`.
 - A 32-bit absolute address in an image that can move. LLD accepts it, but the
   program breaks if Windows loads it above 4 GiB.
 
