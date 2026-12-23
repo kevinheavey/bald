@@ -374,6 +374,25 @@ are about single functions. Stream 84 should remove the last of these:
   a scan of its own section, and each row is the result of its fragment, moved by the base of its shard. This also covers
   the parallel scan of a large section (`bald-layout-bin-merge-parts`) and the grouped route (`bald-layout-bin-merge-grouped`).
 
+**Assumptions about unwind records.** `image` in
+[FrameImage](../verification/aeneas/FrameImage.lean) assumes these of the Rust around the
+functions it proves. Aeneas does not translate the first two functions, which hold borrows of the
+inputs in tables or across a loop:
+
+- `collect_serial` and `collect_parallel` in `bald-eh-frame` keep the live FDEs and the CIEs that they use,
+  without gaps, and each FDE's bytes are those of its input record. The FDEs of a CIE follow it
+  directly, as in the reference. Bald keeps the input's order, so this fails when a file reuses
+  the CIE of an earlier file after other CIEs. The theorem says nothing about such links yet.
+- `write_run` in `bald-output-apply-eh` copies each record, then stores what `EhReloc::value` and
+  `cie_pointer` return at offsets 8 and 4, and nothing else.
+  `section_target` gives it the address of the code.
+- The only relocation of an FDE is that of its code address, so exception tables (LSDA pointers) are not covered.
+  Each CIE's bytes in the output, with its personality pointer, are taken to be the reference's.
+- The layout reserves room for exactly these records and the header, at addresses that reach each other.
+- `sort_by_position` in `bald-bucket-sort` leaves a sorted permutation of the rows. It scatters
+  into uninitialized memory. [ScatterSlots](../verification/aeneas/ScatterSlots.lean) proves the slots.
+- No live FDE has an empty range. Bald leaves those out of the header, but the reference does not.
+
 **Done when** one theorem covers a complete static x86-64 link and its
 assumptions concern only the compiler, OS, libraries and translation tool.
 
@@ -957,6 +976,13 @@ These parts have no proof about Rust yet:
 an FDE are read, and every byte of a narrow `.eh_frame_hdr` for a sorted table. Left: which records
 are kept and where they go, their relocated fields, the sorted table itself, the rewriting of absolute
 encodings, and the stage statement.
+
+**Stream 88 so far.** Its claim, `UnwindClaim` in [BaldStages](../verification/aeneas/BaldStages.lean), is not proved.
+[FrameImage](../verification/aeneas/FrameImage.lean) proves that the bytes of `.eh_frame` and `.eh_frame_hdr` hold the
+cells of the reference's encoder, under the [assumptions about unwind records](#stream-10-rust-equivalence).
+Left: derive `Frames.Audit.Indexed` from these cells, prove the rest of the claim (sizes and completeness), and replace
+the assumptions with proofs, starting with `write_run` and `parse_records`. Bald only rewrites absolute encodings
+(`bald-eh-frame-rewrite`) in position-independent output, so static links don't need that crate.
 
 ### Parts of an incremental link
 

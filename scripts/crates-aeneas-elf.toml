@@ -1024,3 +1024,10 @@ include = ["bald_binary_write::signed32"]
 parallel = true
 cases = "FrameHeaderCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], FrameHeader = ["written", "refers"] }
+
+[output-eh-reloc]
+uses = ["eh-frame-hdr"]
+roots = ["crate::_::value", "crate::cie_pointer"]
+include = ["bald_binary_write::signed32", "bald_binary_write::unsigned32"]
+cases = "FrameFieldCases"
+modules = { FrameField = ["agrees", "points_back"], FrameCells = ["encoded"], FrameImage = ["image"] }
