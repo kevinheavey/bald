@@ -331,8 +331,8 @@ inputs in tables or across a loop:
 - `collect_serial` calls the proved steps in the order of the records. Its hash map returns
   the number of the CIE that has the same bytes and relocations. `collect_parallel`, for large links, gives the same
   result, which a test compares.
-- `write_run` in `bald-output-apply-eh` copies each record, then stores what `EhReloc::value` and
-  `cie_pointer` return at offsets 8 and 4, and nothing else.
+- `Renderer` in `bald-output-apply-eh` copies a record into its slice, then stores what `EhReloc::value` and
+  `cie_pointer` return at offsets 8 and 4, and nothing else. `Written` gives the offset and length of each record.
   `section_target` gives it the address of the code.
 - The only relocation of an FDE is that of its code address, so exception tables (LSDA pointers) are not covered.
   Each CIE's bytes in the output, with its personality pointer, are taken to be the reference's.
@@ -887,9 +887,10 @@ cells of the reference's encoder, under the [assumptions about unwind records](#
 [FrameIndexed](../verification/aeneas/FrameIndexed.lean) derives `Frames.Audit.Indexed` from these cells, the main part of
 `sound`. [FrameCovers](../verification/aeneas/FrameCovers.lean) proves `covers`.
 [FrameRuns](../verification/aeneas/FrameRuns.lean) proves that, for a given list of record offsets and lengths, the runs
-that threads write are separate. Left: show that the loads of the plan hold both sections and that the displacements
+that threads write are separate, and [FrameFill](../verification/aeneas/FrameFill.lean) that writing a run changes only
+its records and gaps. Left: show that the loads of the plan hold both sections and that the displacements
 reach, prove the rest of the claim (`touches`, `sizes` and `complete`), and replace the assumptions with proofs, starting
-with `write_run` and `parse_records`. Bald only rewrites absolute encodings (`bald-eh-frame-rewrite`) in
+with `Renderer` and `parse_records`. Bald only rewrites absolute encodings (`bald-eh-frame-rewrite`) in
 position-independent output, so static links don't need that crate.
 
 ### Parts of an incremental link

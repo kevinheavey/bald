@@ -313,6 +313,9 @@ FrameRunOverlap	eh-frame-runs	src/lib.rs	if start < end {	if start + 1 < end {	s
 FrameRunOverrun	eh-frame-runs	src/lib.rs	end <= size	end <= size + 1	some false	some true	FrameRuns	in_order_exact
 FrameRunEnd	eh-frame-runs	src/lib.rs	end: offset + len	end: offset + len / 2	some (2, 0, 32)	some (2, 0, 28)	FrameRuns	run_exact
 FrameRunStart	eh-frame-runs	src/lib.rs	let (start, _) = records.span(first);	let (start, _) = records.span(0);	some (3, 24, 48)	some (3, 0, 48)	FrameRuns	run_exact
+FrameFillKeeps	eh-frame-runs	src/lib.rs	previous = end;	previous = at;	[0, 1, 1, 0, 0, 2, 2, 0]	[0, 0, 0, 0, 0, 0, 0, 0]	FrameFill	fill_exact
+FrameFillPlace	eh-frame-runs	src/lib.rs	out.get_mut(at..end)	out.get_mut(at - 1..end - 1)	[9, 1, 1, 9, 9, 2, 2, 9]	[1, 1, 9, 9, 2, 2, 9, 9]	FrameFill	fill_exact
+FrameFillTail	eh-frame-runs	src/lib.rs	W::clear(&mut out[previous..]);	W::clear(&mut out[previous + 1..]);	[0, 1, 1, 0, 0, 2, 2, 0]	[0, 1, 1, 0, 0, 2, 2, 9]	FrameFill	fill_exact
 FrameCollectOffset	eh-frame	src/lib.rs	out_off: self.size, kind	out_off: self.frags.len() as u64, kind	some [0, 24, 52, 72]	some [0, 1, 2, 3]	FrameCollect	cie_kept
 FrameCollectNumber	eh-frame	src/lib.rs	try_from_usize(self.frags.len())?	try_from_usize(self.local_cies.len())?	some 2	some 1	FrameCollect	cie_kept
 FrameCollectOwner	eh-frame	src/lib.rs	self.local_cies.get(rec.payload.0 as usize)	self.local_cies.get(rec.payload.0 as usize / 2)	some 2	some 0	FrameCollect	fde_kept
