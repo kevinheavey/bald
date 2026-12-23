@@ -117,6 +117,26 @@ the section headers (`Stage.run_extends`). In particular:
 The pointer and TLS theorems assume that the loader follows the ELF rules for
 bias and symbol search, with the executable first (`Bound`, `Threaded`).
 
+### In memory
+
+[This model](../verification/SystemLinkLoaded.lean) maps the segments of a finished file at any address,
+writes every relocation, and binds late functions at their first call in any order. It uses only the
+`View`, so it holds for the files of every linker. `read` refuses a file in which two relocations write the
+same byte. [The results](../verification/SystemLinkMemoryProofs.lean), after any sequence of first calls, are:
+
+- Sections that the program does not write have their input bytes outside relocated fields (`section_loaded`),
+  and each relocated field in them its ABI value (`field_loaded`).
+- Pointers and GOT words hold the address of their symbol (`pointer_loaded`, `slot_loaded`), and thread-local GOT
+  entries the module and offsets (`general_loaded`, `thread_loaded`).
+- On x86-64, running a PLT entry leads to the loader's choice of function once that is bound
+  (`call_loaded`, `call_goes`). Before that, the slot has its first value (`pending_word`), and the entry leads to
+  the loader's code with the module and the number of the function on the stack (`first_call`).
+- Only the slots of late functions ever change (`View.settled`), so the RELRO range does not (`relro_stable`).
+- Two files that compare equal to one plan have the same value for each reference (`same_memory`), each with
+  its own layout, load address and order of calls. This assumes that both loads choose the same definitions (`Agree`).
+
+What the loader's own code does, the program's writes and symbol search are not modelled here.
+
 These choices are inputs to the theorem, not conclusions. Tests cover
 them by comparing programs with the other linkers:
 
