@@ -27,6 +27,7 @@ pub struct GlobalPrep {
     pub bss_start: u64,
     pub exec_end: u64,
     pub empty_statement_dots: [u64; 3],
+    pub data_start: u64,
     pub gp_anchor: u64,
     pub gp_addr: Option<u64>,
     pub emit_symtab: bool,
@@ -472,23 +473,21 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
     } else {
         [None; 4]
     };
-    // riscv64's GP anchor, shared by the two places that need it: the value
-    // of `__global_pointer$` itself, and the relaxation pass, which may only
-    // turn an absolute access into a gp-relative one when the link really
-    // does define the register's contents.
+    // riscv64's GP anchor: the value of `__global_pointer$`, and the base of the
+    // relaxation pass, which may only turn an absolute access into a gp-relative
+    // one when the link really does define the register's contents.
     // A script's own value is the one the startup code loads into `gp`.
+    let data_start = bald_layout_script_bounds::data_start(outsecs).map_or(bss_start, |id| outsecs[id].addr);
     let gp_anchor = script_gp.unwrap_or_else(|| {
         let sdata = by_name.get(b".sdata".as_slice()).map(|id| &outsecs[*id]);
         if lld {
             return sdata.map_or(base, |section| section.addr).wrapping_add(0x800);
         }
-        let data = by_name.get(b".data".as_slice()).map(|id| &outsecs[*id]);
-        let data_begin = data.map_or(bss_start, |section| section.addr);
         let sdata_begin = sdata.map_or(file_backed_end, |section| section.addr);
         // GNU's script measures from `__BSS_END__`, the word-aligned end.
         let gnu_end = !lld && script.is_none_or(|script| script.default_precedes || script.insert().is_some());
         let bss_end = bald_layout_symbol_range::end_value(image_end, arch, gnu_end);
-        sdata_begin.wrapping_add(0x800).min(data_begin.wrapping_add(0x800).max(bss_end.saturating_sub(0x800)))
+        sdata_begin.wrapping_add(0x800).min(data_start.wrapping_add(0x800).max(bss_end.saturating_sub(0x800)))
     });
     let gp_addr = (arch.is_riscv()
         && relax_gp
@@ -601,6 +600,7 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
         bss_start,
         exec_end,
         empty_statement_dots,
+        data_start,
         gp_anchor,
         gp_addr,
         emit_symtab,

@@ -98,6 +98,21 @@ fn named(outsecs: &[OutputSection], name: &[u8]) -> Option<OutputSectionId> {
         .map(OutputSectionId::from_usize_unchecked)
 }
 
+/// Where GNU ld's data segment starts: `.data`, else the first writable
+/// section its default script puts after `.data`, by the layout's own ranks.
+#[cold]
+pub fn data_start(outsecs: &[OutputSection]) -> Option<OutputSectionId> {
+    const DATA_RANK: u16 = 36;
+    let sections = allocated(outsecs).filter(|(_, section)| {
+        section.flags & (SHF_WRITE | SHF_TLS) == SHF_WRITE
+            && section.script_index().is_none()
+            && section.rank >= DATA_RANK
+    });
+    sections
+        .min_by_key(|(_, section)| (section.rank != DATA_RANK, section.addr))
+        .map(|(index, _)| OutputSectionId::from_usize_unchecked(index))
+}
+
 /// The bound `name` names, if the linker defines it: `base` is the image
 /// base. `__start_SEC`/`__stop_SEC` need an allocated output section `SEC`.
 pub fn bound(name: &[u8], outsecs: &[OutputSection], base: u64) -> Option<Bound> {

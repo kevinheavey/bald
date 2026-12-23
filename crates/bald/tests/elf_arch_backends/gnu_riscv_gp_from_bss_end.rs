@@ -31,3 +31,43 @@ fn gp_is_measured_from_the_aligned_bss_end() {
     assert_eq!(bss_end, edata.next_multiple_of(8));
     assert_eq!(symbol(&exe, "__global_pointer$"), bss_end - 0x800);
 }
+
+/// Without `.data` its start is the next writable section's, `.bss` at the
+/// last. Any script beside the default one used to give the image base.
+#[test]
+fn data_start_without_data_is_the_next_writable_section() {
+    for (triple, emulation, name) in [
+        ("riscv64-linux-gnu", "elf64lriscv", "__DATA_BEGIN__"),
+        ("aarch64-linux-gnu", "aarch64linux", "__data_start"),
+        ("arm-linux-gnueabihf", "armelf_linux_eabi", "__data_start"),
+    ] {
+        if Command::new(format!("{triple}-as")).arg("--version").output().is_err() {
+            eprintln!("skipping: no {triple}-as");
+            continue;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = |name: &str| dir.path().join(name);
+        std::fs::write(path("assign.ld"), "five = 5;\n").unwrap();
+        std::fs::write(path("insert.ld"), "SECTIONS { .mine : { *(.mine) } } INSERT AFTER .text;\n").unwrap();
+        for section in [".bss", ".section .data1,\"aw\"", ".section .sdata,\"aw\"", ".section .other,\"aw\""] {
+            let source = format!(
+                ".globl _start\n_start: nop\n.section .note.x,\"\"\n.word {name}\n.weak __global_pointer$\n.word __global_pointer$\n\
+                 {section}\n.globl first\nfirst: .space 40\n.bss\n.space 13\n"
+            );
+            std::fs::write(path("a.s"), source).unwrap();
+            Command::new(format!("{triple}-as")).input_output(path("a.s"), path("a.o")).checked_output();
+            Command::new(format!("{triple}-objcopy")).arg("--remove-section=.data").arg(path("a.o")).checked_output();
+            for script in [&[][..], &["assign.ld"], &["-T", "insert.ld"], &["--defsym=four=4+(_end-_end)"]] {
+                let mut link = bald_ld();
+                link.current_dir(dir.path()).args(["-flavor", "ld.bfd", "-m", emulation]);
+                link.args(["a.o", "-o", "exe"]).args(script).checked_output();
+                let start = symbol(&path("exe"), name);
+                assert_eq!(start, symbol(&path("exe"), "first"), "{emulation} {section} {script:?}");
+                if name == "__DATA_BEGIN__" {
+                    // GNU ld's __global_pointer$ never passes that start by more.
+                    assert_eq!(symbol(&path("exe"), "__global_pointer$"), start + 0x800, "{section} {script:?}");
+                }
+            }
+        }
+    }
+}

@@ -343,11 +343,11 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             &self.layout.sections.outsecs,
             &self.symbols.by_name,
             name,
-            // ld.lld defines a missing array's bounds at the start of .text,
-            // within reach of PC-relative references, else at the headers.
+            // ld.lld puts a missing array's bounds at .text, in PC-relative reach, else at the headers.
             match self.symbols.by_name.get(b".text".as_slice()) {
                 Some(text) if self.lld => self.layout.sections.outsecs[*text].addr,
                 _ if self.lld => self.headers.address.unwrap_or(self.layout.image.base),
+                _ if name == b".data" => self.prep.data_start,
                 _ => self.layout.image.base,
             },
             self.gnu_arrays.then_some((self.prep.image_end, self.prep.empty_statement_dots[0])),
