@@ -1,5 +1,6 @@
 pub mod elf_output;
 pub mod information;
+pub mod macho_platform;
 pub mod rejected;
 use bald_args_elf::OptimizationArgs;
 use bald_args_state::ParseState;

@@ -542,6 +542,8 @@ dependencies = [
  "bald-args-values",
  "bald-elf-error-policy",
  "bald-input-format",
+ "bald-macho-read",
+ "bald-macho-types",
  "bald-native-argv",
  "bald-par",
 ]

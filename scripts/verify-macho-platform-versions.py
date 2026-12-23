@@ -241,8 +241,13 @@ def target_diagnostic_survey(commands, work):
             # With a target, this matrix isolates option diagnostics from missing input.
             for inputs in ([obj],) if target else ([], [obj]):
                 args = ["-arch", arch, mode, *target, *inputs, "-o", image, *tail]
-                status, messages, help_printed, header = link_outcome(reference[0], args, image)
-                if not target and not help_printed:
+                # Bald, as Apple's ld, takes a missing platform from the object; ld64.lld needs it
+                # stated. Bald still reports the platform before a bad version.
+                bad_version = tail[:1] == ["-current_version"] and "-dylib_current_version" not in tail
+                stated = target or not inputs or bad_version
+                compared = args if stated else ["-arch", arch, mode, *platform, *inputs, "-o", image, *tail]
+                status, messages, help_printed, header = link_outcome(reference[0], compared, image)
+                if stated and not target and not help_printed:
                     # Pinned ld64 also names this supported CPU as unsupported when the platform is missing.
                     suffix = ("must specify -platform_version", f"missing or unsupported -arch {arch}")
                     if messages[-2:] != suffix:
@@ -258,11 +263,15 @@ def target_diagnostic_survey(commands, work):
                         raise ValueError((command, args, actual, expected))
                     comparisons += 1
         for command, _ in candidates:
-            # An object can also select Mach-O after parsing, with no target or output selector.
-            for flags in (["-undefined", "suppress"], ["-current_version", "2"]):
+            # Without a target or output selector, the named driver uses the object's
+            # platform too and reaches a later check. The automatic one needs the option.
+            named = command[0].name == "ld64.lld"
+            for flags, message in ((["-undefined", "suppress"], "'-undefined suppress' only valid with '-flat_namespace'"),
+                                   (["-current_version", "2"], NO_LIBSYSTEM)):
                 args = [*flags, obj, "-o", image]
+                expected = message if named else "must specify -platform_version"
                 actual = link_outcome(command, args, image)
-                if actual != (1, ("must specify -platform_version",), False, None):
+                if actual != (1, (expected,), False, None):
                     raise ValueError((command, args, actual))
                 rejected += 1
             # libtool partial links and older clang drivers use these Bald-supported forms.
@@ -372,7 +381,7 @@ if __name__ == "__main__":
         print(f"Verified {images} Mach-O deployment targets, {errors} rejected links and {selections} architecture selections.")
         print(f"Verified {dylib_version_survey(commands, work)} Mach-O dylib-version comparisons.")
         comparisons, accepted, rejected = target_diagnostic_survey(commands, work)
-        print(f"Verified {comparisons} Mach-O target diagnostic comparisons, {accepted} inferred or legacy links and {rejected} missing targets.")
+        print(f"Verified {comparisons} Mach-O target diagnostic comparisons, {accepted} inferred or legacy links and {rejected} links without selectors.")
         providers, consumers, explicit, system = dylib_dependency_survey(commands, work)
         print(f"Verified {providers} dylib providers, {consumers} cross-linker consumers, "
               f"{explicit} explicit dependency links and {system} system-library cases.")
