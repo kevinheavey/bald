@@ -402,6 +402,11 @@ the C++ programs that Linux can run already pass too, and so does Objective-C. *
 symbols passed on from other libraries, aliases and resolvers. Swift is left for 46. No stream has the
 debug map for `-g` or the merging of equal literals yet.
 
+**Stream 45 is finished.** [The Mach-O linker](macho-linker.md#unwinding) keeps DWARF unwind records, so
+the corpus's C++ and Rust programs link and run, on a Mac too. Calls over more than 128 MB
+[go through thunks](macho-linker.md#calls-over-128-mb). Theorems say that the unwinder finds each function's own
+program, and that such a call arrives.
+
 **Stream 47 is finished.** [The Mach-O linker](macho-linker.md) links every C and C++ program for x86-64 that
 it links for arm64. The rest of the corpus waits for stream 46 on both machines.
 
@@ -413,7 +418,7 @@ its programs in the corpus link, run and pass in CI.
 | PE/COFF | WebAssembly | Mach-O |
 | --- | --- | --- |
 | 35 DLLs, exports and import libraries | 40 C++ and exceptions (finished) | 44 Dylibs and bundles (finished) |
-| 36 Exceptions and unwinding | 41 Rust (finished) | 45 C++ and unwinding |
+| 36 Exceptions and unwinding | 41 Rust (finished) | 45 C++ and unwinding (finished) |
 | 37 Thread-locals, the MinGW and MSVC runtimes, C++ and Rust (finished) | 42 Threads and shared memory | 46 Thread-locals, Objective-C and Swift |
 | 38 ARM64 (finished) | 43 Shared modules and wasm64 (finished) | 47 x86-64 (finished) |
 | 39 i386 | | |
