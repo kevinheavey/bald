@@ -22150,6 +22150,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-resolve-assign"
+version = "1.0.0"
+dependencies = [
+ "bald-input-name",
+ "bald-input-storage",
+ "bald-input-types",
+ "bald-resolve-types",
+ "bald-script-name",
+]
+
+[[package]]
 name = "bald-resolve-bind-undefined"
 version = "10.0.0"
 dependencies = [
@@ -22214,6 +22225,7 @@ dependencies = [
  "bald-input-name",
  "bald-input-storage",
  "bald-input-types",
+ "bald-resolve-assign",
  "bald-resolve-section-names",
  "bald-resolve-types",
  "bald-script-early",
@@ -23034,6 +23046,7 @@ dependencies = [
  "bald-lto-abi",
  "bald-par",
  "bald-rayon",
+ "bald-resolve-assign",
  "bald-resolve-bind-undefined",
  "bald-resolve-defsym",
  "bald-resolve-section-names",

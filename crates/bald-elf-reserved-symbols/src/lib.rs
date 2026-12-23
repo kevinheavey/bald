@@ -14,143 +14,236 @@ pub struct Policy {
 
 impl Policy {
     pub fn defines_image(self, name: &[u8], dynamic: bool, shared: bool, pic: bool) -> bool {
-        self.defines(name)
-            && (name != b"_DYNAMIC" || dynamic)
-            && (!shared || name != b"__global_pointer$")
-            && !(shared
-                && !self.lld
-                && (name == b"__tdata_start"
-                    || self.arch.is_some_and(Arch::is_riscv)
-                        && matches!(name, b"__DATA_BEGIN__" | b"__SDATA_BEGIN__" | b"__BSS_END__")))
-            && !(shared
-                && !self.lld
-                && self.arch == Some(Arch::Ppc32)
-                && matches!(name, b"__sbss_start" | b"___sbss_start" | b"__sbss_end" | b"___sbss_end"))
-            && (!(shared || pic)
-                || !matches!(name, b"__rela_iplt_start" | b"__rela_iplt_end" | b"__rel_iplt_start" | b"__rel_iplt_end"))
-            && (!(shared && !self.lld)
-                || !matches!(
-                    name,
-                    b"__executable_start"
-                        | b"__dso_handle"
-                        | b"__preinit_array_start"
-                        | b"__preinit_array_end"
-                        | b"__init_array_start"
-                        | b"__init_array_end"
-                        | b"__fini_array_start"
-                        | b"__fini_array_end"
-                ))
+        if !self.defines(name) || name == b"_DYNAMIC" && !dynamic || shared && name == b"__global_pointer$" {
+            return false;
+        }
+        if (shared || pic)
+            && one_of(name, &[b"__rela_iplt_start", b"__rela_iplt_end", b"__rel_iplt_start", b"__rel_iplt_end"])
+        {
+            return false;
+        }
+        !(shared && !self.lld && self.leaves_to_executable(name))
+    }
+
+    /// Names that GNU ld's script defines in an executable but not in a shared library.
+    fn leaves_to_executable(self, name: &[u8]) -> bool {
+        one_of(
+            name,
+            &[
+                b"__tdata_start",
+                b"__executable_start",
+                b"__dso_handle",
+                b"__preinit_array_start",
+                b"__preinit_array_end",
+                b"__init_array_start",
+                b"__init_array_end",
+                b"__fini_array_start",
+                b"__fini_array_end",
+            ],
+        ) || matches!(self.arch, Some(arch) if arch.is_riscv())
+            && one_of(name, &[b"__DATA_BEGIN__", b"__SDATA_BEGIN__", b"__BSS_END__"])
+            || matches!(self.arch, Some(Arch::Ppc32))
+                && one_of(name, &[b"__sbss_start", b"___sbss_start", b"__sbss_end", b"___sbss_end"])
     }
 
     pub fn defines(self, name: &[u8]) -> bool {
-        if !self.lld && self.standard && gnu_bound(name).is_some() {
+        if !may_be_linker_defined(name) {
+            return false;
+        }
+        if !self.lld && self.standard && is_gnu_bound(name) {
             return gnu_target(name, self.arch);
         }
-        if !is_linker_defined(name) {
-            return false;
+        is_linker_defined(name)
+            && !self.is_other_iplt_bound(name)
+            && self.on_target(name)
+            && self.on_linker(name)
+            && (self.standard || !one_of(name, &STANDARD_LINKER_SYMBOLS))
+    }
+
+    /// Does the target name its IRELATIVE bounds in another way?
+    fn is_other_iplt_bound(self, name: &[u8]) -> bool {
+        let Some(arch) = self.arch else {
+            return is_other_iplt_bound(name, true);
+        };
+        is_other_iplt_bound(name, arch.uses_rela()) && (self.lld || !arch.is_arm())
+    }
+
+    /// Some of the names exist on one architecture only.
+    fn on_target(self, name: &[u8]) -> bool {
+        if one_of(name, &[b"__exidx_start", b"__exidx_end"]) {
+            return matches!(self.arch, Some(arch) if arch.is_arm());
         }
-        let rela = self.arch.is_none_or(Arch::uses_rela);
-        let arm = self.arch.is_some_and(Arch::is_arm);
-        if is_other_iplt_bound(name, rela) && !(arm && !self.lld) {
-            return false;
+        if one_of(name, &[b"_SDA_BASE_", b"_SDA2_BASE_"]) {
+            return matches!(self.arch, Some(Arch::Ppc32));
         }
-        if !self.standard && (STANDARD_LINKER_SYMBOLS.contains(&name) || name == b"__etext") {
-            return false;
+        if name == b".TOC." {
+            return matches!(self.arch, Some(arch) if arch.is_ppc64());
         }
-        match name {
-            b"__exidx_start" | b"__exidx_end" => arm,
-            b"_SDA_BASE_" => self.arch == Some(Arch::Ppc32),
-            b"_SDA2_BASE_" => !self.lld && self.arch == Some(Arch::Ppc32),
-            b".TOC." => self.arch.is_some_and(Arch::is_ppc64),
-            b"__global_pointer$" => self.arch.is_some_and(Arch::is_riscv),
-            b"__init_array_start"
-            | b"__init_array_end"
-            | b"__fini_array_start"
-            | b"__fini_array_end"
-            | b"__preinit_array_start"
-            | b"__preinit_array_end" => self.lld || self.standard,
-            b"__dso_handle" => self.lld,
-            // Only GNU's default script provides it; ld.lld always does.
-            b"__executable_start" => self.lld || self.standard,
-            b"_TLS_MODULE_BASE_" => self.lld || self.tls,
-            b"__etext" => !self.lld,
-            _ => true,
+        if name == b"__global_pointer$" {
+            return matches!(self.arch, Some(arch) if arch.is_riscv());
         }
+        true
+    }
+
+    /// Others are defined by only one of GNU ld and LLD, or by their default script.
+    fn on_linker(self, name: &[u8]) -> bool {
+        if name == b"__dso_handle" {
+            return self.lld;
+        }
+        if name == b"_TLS_MODULE_BASE_" {
+            return self.lld || self.tls;
+        }
+        if name == b"_SDA2_BASE_" {
+            return !self.lld;
+        }
+        if name == b"__etext" {
+            return self.standard && !self.lld;
+        }
+        // Only GNU's default script provides these; ld.lld always does.
+        self.lld
+            || self.standard
+            || !one_of(
+                name,
+                &[
+                    b"__executable_start",
+                    b"__init_array_start",
+                    b"__init_array_end",
+                    b"__fini_array_start",
+                    b"__fini_array_end",
+                    b"__preinit_array_start",
+                    b"__preinit_array_end",
+                ],
+            )
     }
 }
 
-fn gnu_target(name: &[u8], arch: Option<Arch>) -> bool {
-    match name {
-        b"__tdata_start" => true,
-        b"__data_start" => arch.is_some_and(|a| a.is_arm() || a.is_aarch64() || a.is_sh4()),
-        b"__bss_start__" | b"__bss_end__" | b"_bss_end__" | b"__end__" => {
-            arch.is_some_and(|a| a.is_arm() || a.is_aarch64())
-        }
-        b"__DATA_BEGIN__" | b"__SDATA_BEGIN__" | b"__BSS_END__" => arch.is_some_and(Arch::is_riscv),
-        b"__sbss_start" | b"___sbss_start" | b"__sbss_end" | b"___sbss_end" => arch == Some(Arch::Ppc32),
-        _ => false,
+/// Rejects most names, C++ ones among them, before they are compared with each name below.
+fn may_be_linker_defined(name: &[u8]) -> bool {
+    if name.len() < 3 || name.len() > 21 {
+        return false;
     }
+    if name[0] == b'_' { name[1] != b'Z' } else { name[0] == b'e' || name[0] == b'.' }
+}
+
+/// The names that `gnu_bound` places.
+fn is_gnu_bound(name: &[u8]) -> bool {
+    one_of(
+        name,
+        &[
+            b"__tdata_start",
+            b"__data_start",
+            b"__DATA_BEGIN__",
+            b"__SDATA_BEGIN__",
+            b"__bss_start__",
+            b"__bss_end__",
+            b"_bss_end__",
+            b"__end__",
+            b"__BSS_END__",
+            b"__sbss_start",
+            b"___sbss_start",
+            b"__sbss_end",
+            b"___sbss_end",
+        ],
+    )
+}
+
+fn one_of(name: &[u8], names: &[&[u8]]) -> bool {
+    for candidate in names {
+        if name == *candidate {
+            return true;
+        }
+    }
+    false
+}
+
+fn gnu_target(name: &[u8], arch: Option<Arch>) -> bool {
+    if name == b"__tdata_start" {
+        return true;
+    }
+    let Some(arch) = arch else { return false };
+    if name == b"__data_start" {
+        return arch.is_arm() || arch.is_aarch64() || arch.is_sh4();
+    }
+    (arch.is_arm() || arch.is_aarch64()) && one_of(name, &[b"__bss_start__", b"__bss_end__", b"_bss_end__", b"__end__"])
+        || arch.is_riscv() && one_of(name, &[b"__DATA_BEGIN__", b"__SDATA_BEGIN__", b"__BSS_END__"])
+        || matches!(arch, Arch::Ppc32)
+            && one_of(name, &[b"__sbss_start", b"___sbss_start", b"__sbss_end", b"___sbss_end"])
 }
 
 /// The default script location of a provided section marker.
 pub fn gnu_bound(name: &[u8]) -> Option<(&'static [u8], bool)> {
-    Some(match name {
-        b"__tdata_start" => (b".tdata", false),
-        b"__data_start" | b"__DATA_BEGIN__" => (b".data", false),
-        b"__SDATA_BEGIN__" => (b".sdata", false),
-        b"__bss_start__" => (b".bss", false),
-        b"__bss_end__" | b"_bss_end__" | b"__end__" | b"__BSS_END__" => (b".bss", true),
-        b"__sbss_start" | b"___sbss_start" => (b".sbss", false),
-        b"__sbss_end" | b"___sbss_end" => (b".sbss", true),
-        _ => return None,
-    })
+    if name == b"__tdata_start" {
+        return Some((b".tdata", false));
+    }
+    if one_of(name, &[b"__data_start", b"__DATA_BEGIN__"]) {
+        return Some((b".data", false));
+    }
+    if name == b"__SDATA_BEGIN__" {
+        return Some((b".sdata", false));
+    }
+    if name == b"__bss_start__" {
+        return Some((b".bss", false));
+    }
+    if one_of(name, &[b"__bss_end__", b"_bss_end__", b"__end__", b"__BSS_END__"]) {
+        return Some((b".bss", true));
+    }
+    if one_of(name, &[b"__sbss_start", b"___sbss_start"]) {
+        return Some((b".sbss", false));
+    }
+    if one_of(name, &[b"__sbss_end", b"___sbss_end"]) {
+        return Some((b".sbss", true));
+    }
+    None
 }
 
 pub fn is_linker_defined(name: &[u8]) -> bool {
-    matches!(
-        name,
-        b"__ehdr_start"
-            | b"__dso_handle"
-            | b"__executable_start"
-            | b"__bss_start"
-            | b"_edata"
-            | b"edata"
-            | b"etext"
-            | b"_etext"
-            | b"__etext"
-            | b"_end"
-            | b"end"
-            | b"_GLOBAL_OFFSET_TABLE_"
-            // The anchor a local-dynamic sequence names instead of a
-            // variable: its address is the module's TLS block, and each
-            // variable is reached from it by a DTPOFF addend. GCC's gnu2
-            // dialect emits TLSDESC against it, and without a definition
-            // every such link failed on an undefined symbol.
-            | b"_TLS_MODULE_BASE_"
-            | b"__global_pointer$"
-            // ppc32's small-data base, which glibc's crt1.o names (r13).
-            | b"_SDA_BASE_"
-            | b"_SDA2_BASE_"
-            // ppc64's TOC pointer: `.got` + 0x8000, what r2 holds.
-            | b".TOC."
-            | b"_DYNAMIC"
-            | b"__rela_iplt_start"
-            | b"__rela_iplt_end"
-            // The REL spellings: glibc's static startup walks
-            // `__rel_iplt_start..end` on i386, where the records are REL.
-            | b"__rel_iplt_start"
-            | b"__rel_iplt_end"
-            | b"__init_array_start"
-            | b"__init_array_end"
-            | b"__fini_array_start"
-            | b"__fini_array_end"
-            | b"__preinit_array_start"
-            | b"__preinit_array_end"
-            // 32-bit ARM's unwind index table, which a static libgcc
-            // searches between these.
-            | b"__exidx_start"
-            | b"__exidx_end"
-    )
+    may_be_linker_defined(name)
+        && one_of(
+            name,
+            &[
+                b"__ehdr_start",
+                b"__dso_handle",
+                b"__executable_start",
+                b"__bss_start",
+                b"_edata",
+                b"edata",
+                b"etext",
+                b"_etext",
+                b"__etext",
+                b"_end",
+                b"end",
+                b"_GLOBAL_OFFSET_TABLE_",
+                // The anchor a local-dynamic sequence names instead of a
+                // variable: its address is the module's TLS block, and each
+                // variable is reached from it by a DTPOFF addend. GCC's gnu2
+                // dialect emits TLSDESC against it, and without a definition
+                // every such link failed on an undefined symbol.
+                b"_TLS_MODULE_BASE_",
+                b"__global_pointer$",
+                // ppc32's small-data base, which glibc's crt1.o names (r13).
+                b"_SDA_BASE_",
+                b"_SDA2_BASE_",
+                // ppc64's TOC pointer: `.got` + 0x8000, what r2 holds.
+                b".TOC.",
+                b"_DYNAMIC",
+                b"__rela_iplt_start",
+                b"__rela_iplt_end",
+                // The REL spellings: glibc's static startup walks
+                // `__rel_iplt_start..end` on i386, where the records are REL.
+                b"__rel_iplt_start",
+                b"__rel_iplt_end",
+                b"__init_array_start",
+                b"__init_array_end",
+                b"__fini_array_start",
+                b"__fini_array_end",
+                b"__preinit_array_start",
+                b"__preinit_array_end",
+                // 32-bit ARM's unwind index table, which a static libgcc
+                // searches between these.
+                b"__exidx_start",
+                b"__exidx_end",
+            ],
+        )
 }
 
 /// GNU's header marker exists only when an input EH frame can make a header.

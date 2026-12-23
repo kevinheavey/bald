@@ -879,6 +879,14 @@ types = ["bald_global_name.ShortBytes", "bald_input_decompress.sections.Override
 cases = "SymbolStepCases"
 modules = { Straight = [], SymbolStep = ["step_exact"], SymbolWalk = ["settled"], SymbolWinner = ["winner_exact"], ShardWalk = ["walk_exact"], ShardWinner = ["shard_exact"] }
 
+[resolve-bind-undefined]
+roots = ["crate::bind::bind_all", "crate::bind::pending"]
+include = ["bald_resolve_types::_", "bald_elf_reserved_symbols::_", "bald_elf_types::_", "bald_input_types::_", "bald_resolve_section_names::marker_visibility"]
+types = ["bald_global_name.ShortBytes"]
+functions = ["bald_global_name.ShortBytes.get", "bald_byte_search.find", "core.num.U8.is_ascii_alphabetic", "core.num.U8.is_ascii_alphanumeric"]
+cases = "UndefinedNamesCases"
+modules = { Straight = [], LoopRounds = [], UndefinedNames = ["pending_exact", "bind_exact", "all_exact"] }
+
 [layout-bin-constructors]
 roots = ["crate::sort_gnu_inits"]
 include = ["bald_layout_bin_names::InitPriority", "bald_layout_bin_names::_::gnu_compare", "bald_layout_bin_names::_::cmp", "bald_layout_bin_names::_::eq", "bald_layout_bin_names::_::clone", "bald_layout_bin_names::_::GNU_DEFAULT", "bald_input_types::InputSectionId", "bald_input_types::FileId", "bald_input_types::SectionId", "bald_input_types::_::cmp", "bald_input_types::_::clone"]

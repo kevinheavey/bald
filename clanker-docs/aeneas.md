@@ -964,6 +964,11 @@ much. These tests replaced five harnesses:
 The two harnesses in [kept_text.rs](../crates/bald-section-hints/tests/kept_text.rs) are still on
 Kani: their names have twelve arbitrary bytes. Aeneas can translate the code since `32e45c4a` in
 the fork, which lets a function return a byte string literal.
+- [UndefinedNames](../verification/aeneas/UndefinedNames.lean): what Bald binds a name to if no object defines it, for a
+  static x86-64 link without libraries. `pending` lists exactly the candidates that nothing has defined. For each of them
+  `bind_all` takes one step and changes no other global. The name then stays undefined, is left to TLS relaxation, or is
+  defined by Bald, which happens only for names that the reference lets a linker define. The theorems assume distinct
+  numbers and a trait that answers questions about the script, sections and libraries of the link.
 
 ### Parallel code
 

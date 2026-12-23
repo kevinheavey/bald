@@ -413,7 +413,7 @@ pub fn resolve_finish<'link>(
         bald_resolve_wrap_metadata::apply(par, files, wrap, &file_globals, &mut shards, name_hash_keys, &mut globals);
     }
     let default_bounds = gnu_bounds.then(|| {
-        bald_resolve_defsym::default_bounds(
+        bald_resolve_assign::default_bounds(
             &mut shards,
             &mut globals,
             name_hash_keys,
