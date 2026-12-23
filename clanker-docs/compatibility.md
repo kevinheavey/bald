@@ -2297,8 +2297,11 @@ refused.
   entries). IFUNC stubs are 36 bytes with `R_PPC_IRELATIVE` in `.rela.dyn`;
   a PIC word naming an IFUNC points at its stub (GNU ld puts the IRELATIVE on
   the word).
-- **TLS**: No sequences are rewritten (as mold; GNU ld relaxes GD/LD in
-  executables); static `tls_index` names module 1.
+- **TLS**: GNU mode rewrites no sequences (as mold; GNU ld relaxes GD/LD in
+  executables). LLD mode rewrites GD and IE accesses to local variables in
+  executables, but not `-fno-plt` GD calls, which it refuses. Like LLD, it
+  breaks GD calls that lack an `R_PPC_TLSGD` marker. Static `tls_index`
+  names module 1.
 - **Not supported** (nor in mold): BSS PLT (`-mbss-plt`), small data
   (`R_PPC_SDAREL16`, `-msdata`), `SECTOFF*`, `GOT_DTPREL16*`, `R_PPC_EMB_*`.
   C++ and static PIE are untested.
