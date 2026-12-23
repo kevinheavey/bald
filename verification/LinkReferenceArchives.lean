@@ -130,21 +130,18 @@ private theorem pass_eq {bs : List Batch} (nodup : (bs.flatMap Batch.rows).Nodup
     simp only [one]
     rw [ite_eq_right_iff.mpr (fun h => (same (by simpa using h)).elim)]
 
-/-- A group of the reference, with files and archives in any order, loads
-the members that fit the order of the visits. -/
-theorem finish_fits {start xs : List Object} {bs : List Batch} (fits : Fits start (bs.map Batch.shelf) xs) (o : Object) :
-    o ∈ (finish .gnu start (bs.map .leaf)).live ↔ Loaded start (bs.map Batch.shelf) xs o := by
-  have flat : (bs.map Batch.shelf).flatMap Shelf.rows = bs.flatMap Batch.rows := by simp [List.flatMap_map,Batch.shelf]
-  have distinct := fits.distinct
-  rw [flat] at distinct
-  obtain ⟨_,nodup,apart⟩ := List.nodup_append.mp distinct
+/-- A group of the reference, with files and archives in any order, is
+searched in passes. -/
+theorem finish_passes {start : List Object} {bs : List Batch} (nodup : (bs.flatMap Batch.rows).Nodup)
+    (apart : ∀ o ∈ start, o ∉ bs.flatMap Batch.rows) :
+    Passes (bs.map Batch.shelf) true start (finish .gnu start (bs.map .leaf)).live := by
   have fresh : bs.map (Tree.leaf (α := Batch)) = bs.map fun b => .leaf (view true start b) := by
     refine List.map_congr_left fun b m => congrArg _ ?_
     unfold view
     split
     · rfl
     · have : b.rows.filter (fun o => decide (o ∉ start)) = b.rows := List.filter_eq_self.mpr fun o h => by
-        simpa using fun s => apart o s o (List.mem_flatMap.mpr ⟨b,m,h⟩) rfl
+        simpa using fun s => apart o s (List.mem_flatMap.mpr ⟨b,m,h⟩)
       cases b; simpa using this.symm
   obtain ⟨k,enough,steps_⟩ : ∃ k, (rows (bs.map (Tree.leaf (α := Batch)))).length ≤ k ∧ steps (bs.map .leaf) = k + 1 := by
     refine ⟨steps (bs.map .leaf) - 1,?_,?_⟩ <;>
@@ -168,7 +165,15 @@ theorem finish_fits {start xs : List Object} {bs : List Batch} (fits : Fits star
     simp only [search]
     exact select_settled settled
   rw [whole]
-  exact passes.exact fits o
+  exact passes
+
+/-- So it loads the members that fit the order of the visits. -/
+theorem finish_fits {start xs : List Object} {bs : List Batch} (fits : Fits start (bs.map Batch.shelf) xs) (o : Object) :
+    o ∈ (finish .gnu start (bs.map .leaf)).live ↔ Loaded start (bs.map Batch.shelf) xs o := by
+  have flat : (bs.map Batch.shelf).flatMap Shelf.rows = bs.flatMap Batch.rows := by simp [List.flatMap_map,Batch.shelf]
+  have distinct := fits.distinct
+  rw [flat] at distinct
+  exact (finish_passes distinct.1 distinct.2).exact fits o
 
 #print axioms finish_fits
 end LinkReference.Sequence.Mixed

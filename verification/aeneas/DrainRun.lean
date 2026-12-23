@@ -1,5 +1,5 @@
 import DrainChoice
-import LinkResolveAgreed
+import LinkResolveArchives
 
 /-! The drain as a whole. Each step takes a reference from the queue. It
 drops the reference or loads its member, and then queues what that member
@@ -7,13 +7,11 @@ needs. The decisions are those of the Rust functions. The steps around them
 (`Drain`) are written by hand after `serial_step` and `append_rows`, for a
 link in which no name is contested. They assume that the table was built
 from the archives (`Built`), and that the table and the flags record the
-loaded files at each step (`At`). The drain then loads the members that one
-search of the reference linker loads (`select`), whatever the order of the
-queue, if these agree with GNU ld's scan: each name that a loaded file wants has one loaded provider,
-and the scan reaches that one first (`Agreed`). The reference searches each
-archive on its own, so this is its result for a link with one archive. -/
+loaded files at each step (`At`). The drain then loads the members that the
+reference linker loads (`Links`), whatever the order of the queue, if these
+agree with the order in which GNU ld visits the archives (`Agrees`). -/
 open Aeneas Aeneas.Std Result bald_resolve_extract_worklist
-open LinkResolve (Object Demand Served Offers Agreed Queued demands demands_of)
+open LinkResolve (Object Demand Served Offers Sole Agrees Links Queued demands demands_of)
 namespace DrainRun
 
 open SeedNeeds (Table Entry Records state strongest strongest_le state_exact served_iff)
@@ -268,7 +266,7 @@ theorem drop_exact (at_ : At a t live flags) (s : Stands a reg live q d) (res : 
         exact .inl ⟨o,(at_.flag _ o place).mp h,x,row,hit⟩
 
 /-- A reference that loads a member is open, and the member serves it. -/
-theorem load_exact {xs : List Object} (agreed : Agreed reg a.pool xs) (inside : ∀ o ∈ live, o ∈ reg ++ xs) (at_ : At a t live flags) (s : Stands a reg live q d)
+theorem load_exact {xs : List Object} (sole : Sole reg xs) (inside : ∀ o ∈ live, o ∈ reg ++ xs) (at_ : At a t live flags) (s : Stands a reg live q d)
     {i : Nat} (res : Chooses t flags q (some i)) {o : Object} (here : a.member i = some o) (chosen : o ∈ xs) :
     ¬Served live d ∧ Offers .gnu d o := by
   have records := at_.bytes _ q s.entry
@@ -336,7 +334,7 @@ theorem load_exact {xs : List Object} (agreed : Agreed reg a.pool xs) (inside : 
       have loaded : o ∈ live := by
         rcases List.mem_append.mp (inside w mem) with h | h
         · exact (s.missing up ⟨w,h,x,row,hit⟩).elim
-        · exact agreed.once p' (inside p' owner) d one s.hard (s.missing up) o chosen offer.answers w h ⟨x,row,hit⟩ ▸ mem
+        · exact sole p' (inside p' owner) d one s.hard (s.missing up) o chosen offer.answers w h ⟨x,row,hit⟩ ▸ mem
       have : r = none := why.mpr (.inr ((at_.flag _ o place).mpr loaded))
       rw [rj] at this
       cases this
@@ -432,7 +430,7 @@ theorem Drain.keeps {a : Archives} {live result : List Object} {queue : List Ent
   | load _ _ _ _ _ _ ih => exact fun o h => ih o (by simp [h])
 
 /-- The drain is a queue of demands. -/
-theorem run_exact {a : Archives} {reg xs live result : List Object} {queue : List Entry} (agreed : Agreed reg a.pool xs)
+theorem run_exact {a : Archives} {reg xs live result : List Object} {queue : List Entry} (sole : Sole reg xs)
     (apart : ∀ o ∈ reg, o ∉ a.pool) (t : Drain a live queue result) (all : result = reg ++ xs) (first : ∀ o ∈ reg, o ∈ live)
     {ds : List Demand} (stands : List.Forall₂ (Stands a reg live) queue ds) : Queued .gnu a.pool live ds result := by
   induction t generalizing ds with
@@ -448,7 +446,7 @@ theorem run_exact {a : Archives} {reg xs live result : List Object} {queue : Lis
     | @cons _ d _ ds s rest =>
       have member := at_.source _ o here
       have chosen : o ∈ xs := (List.mem_append.mp (all ▸ go.keeps o (by simp))).resolve_left fun h => apart o h member
-      obtain ⟨missing,offer⟩ := load_exact agreed (fun x h => all ▸ go.keeps x (by simp [h])) at_ s res here chosen
+      obtain ⟨missing,offer⟩ := load_exact sole (fun x h => all ▸ go.keeps x (by simp [h])) at_ s res here chosen
       have grow : ∀ x ∈ live, x ∈ live ++ [o] := by simp +contextual
       obtain ⟨es,f,sub,every⟩ := appended_exact (reg := reg) next (fun x h => grow x (first x h)) here (by simp) grown
         (fun e m => by simpa [hard] using m)
@@ -456,18 +454,20 @@ theorem run_exact {a : Archives} {reg xs live result : List Object} {queue : Lis
         (fun e m h => every e (by simp [hard,m,h]))
         (ih all (fun x h => grow x (first x h)) (List.rel_append (rest.imp fun _ _ s => s.mono grow) f))
 
-/-- The drain loads the members that one search of the reference linker
-loads, if they agree with GNU ld's scan. The queue starts with every open reference of the
-named files. -/
-theorem drain_exact {a : Archives} {reg xs : List Object} {queue : List Entry} (agreed : Agreed reg a.pool xs)
-    (distinct : a.pool.Nodup) (apart : ∀ o ∈ reg, o ∉ a.pool) (t : Drain a reg queue (reg ++ xs)) {ds : List Demand}
+/-- The drain loads the members that the reference linker loads as it goes
+through the archives and groups of the command, if they agree with the order
+of its visits. The queue starts with every open reference of the named files. -/
+theorem drain_exact {a : Archives} {start reg xs linked : List Object} {us : List (List LinkResolve.Shelf)} {queue : List Entry}
+    (agrees : Agrees start us reg xs) (reference : Links start us linked) (apart : ∀ o ∈ reg, o ∉ a.pool) (t : Drain a reg queue (reg ++ xs)) {ds : List Demand}
     (stands : List.Forall₂ (Stands a reg reg) queue ds)
     (covers : ∀ d ∈ demands .gnu reg, d.ref.weak = false → Served reg d ∨ d ∈ ds ∨ ∀ o ∈ a.pool, ¬Offers .gnu d o) (o : Object) :
-    o ∈ reg ++ xs ↔ o ∈ LinkResolve.select ⟨reg,a.pool,.gnu⟩ := by
+    o ∈ linked ↔ o ∈ reg ++ xs := by
   classical
-  have run := (run_exact agreed apart t rfl (fun _ h => h) stands).run covers
+  have run := (run_exact agrees.once apart t rfl (fun _ h => h) stands).run covers
   rw [List.filter_eq_self.mpr fun x h => by simpa using fun r => apart x r h] at run
-  exact agreed.same distinct apart run o
+  obtain ⟨ys,eq,asked⟩ := run.asked
+  cases List.append_cancel_left eq
+  exact agrees.exact asked reference o
 
 #print axioms run_exact
 #print axioms drain_exact
