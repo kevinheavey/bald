@@ -29,6 +29,7 @@ mod gnu_mixed_defsym_address_options;
 mod gnu_script_empty_after_removed_section;
 mod gnu_script_empty_section_load;
 mod gnu_script_origin_of_undeclared_region;
+mod gnu_script_padded_startup_arrays;
 mod gnu_script_tdata_without_tls_inputs;
 mod gnu_second_text_and_insert_end;
 mod gnu_testsuite_and_script_fuzzer_findings;

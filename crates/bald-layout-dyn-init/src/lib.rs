@@ -42,8 +42,15 @@ pub fn configure_init_fini(
     resolution: &Resolution,
     init: Option<&str>,
     fini: Option<&str>,
+    lld: bool,
 ) -> InitFiniLayout {
-    let find = |name: &[u8]| outsecs.by_name.get(name).copied();
+    // A script's assignments can make one of these without input. GNU ld then
+    // writes no tag: the loader would call the zero padding. LLD writes it.
+    let array = |&id: &OutputSectionId| {
+        let output = &outsecs.secs[id];
+        lld || output.inputs.any() || output.script_index().is_none()
+    };
+    let find = |name: &[u8]| outsecs.by_name.get(name).copied().filter(array);
     let init_array = find(b".init_array");
     let fini_array = find(b".fini_array");
     let preinit_array = find(b".preinit_array");
