@@ -1798,9 +1798,12 @@ See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
 
 **riscv64**:
 
-- GNU ld's rewrites for targets beyond `auipc`'s reach: `lui` for an undefined
-  weak's 0 in position-dependent images, and `jalr ra, 0(zero)` for a call to
-  one that nothing can bind, in every output.
+- GNU ld's rewrites for targets beyond `auipc`'s reach, in both modes: `lui`
+  for an undefined weak's 0 in position-dependent images (LLD refuses it), and
+  `jalr ra, 0(zero)` for a call to one that nothing can bind, in every output.
+  GNU mode uses `lui` for any low address out of reach, as GNU ld does.
+- An `lla` of a hidden undefined weak in a PIE or a library is `lui` too: 0.
+  GNU ld and LLD give the image's load address.
 - An `R_RISCV_32_PCREL` word naming an undefined weak more than 2 GiB from 0
   fails the link (GNU ld truncates it to a wrong non-zero address).
 - Code padding is zeros.
