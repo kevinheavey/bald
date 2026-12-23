@@ -398,6 +398,10 @@ The suite replaced 315 Kani harnesses:
   `ScanOrder::key` is the one that GNU ld's archive scan reaches first from the file with the
   reference: the rest of its archive and group, then the start of the group, then later
   inputs. Archives that it has passed for good come last. The ranks are inputs of the theorem.
+  [ProviderPick](../verification/aeneas/ProviderPick.lean): `LazyTable::pick` returns the
+  provider that this scan reaches first, for any number of archives, and `pick_strong` the first
+  with a strong definition, if any. The rows of the table are inputs of the theorem, and names
+  with a default version (`foo@@V`) are left out.
 - [NameLookup](../verification/aeneas/NameLookup.lean): `c_str_hash2` returns the bytes before
   the first NUL, with the key that `name_key` gives those bytes, for any table and offset (Kani
   checked one table of six bytes). A search by bytes stands for the SIMD scan `nul_len`.

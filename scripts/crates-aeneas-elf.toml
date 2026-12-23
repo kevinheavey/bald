@@ -34,11 +34,13 @@
 "core.num.nonzero.NonZeroU32NonZeroU32Inner.MAX" = "ok ⟨⟨4294967295#u32, by decide⟩⟩"
 "core.result.Result.map_or" = "fun r u f => match r with | .Ok x => opsfunctionFnOnceFTupleTUInst.call_once f x | .Err _ => ok u"
 "core.iter.adapters.filter.Filter.Insts.CoreIterTraitsIteratorIterator.fold" = "fun i acc f => core.iter.traits.iterator.Iterator.fold.default (core.iter.traits.iterator.IteratorFilter traitsiteratorIteratorInst opsfunctionFnMutPTupleSharedClause0_ItemBoolInst) opsfunctionFnMutFoldPairAccInst i acc f"
+"core.sync.atomic.private.Align1" = "T"
 "core.sync.atomic.private.Align4" = "T"
 "core.sync.atomic.private.Align8" = "T"
 # What one call sees of a shared word: its load, and what each read-modify-write would find.
 "core.sync.atomic.Atomic" = "T × (T → T)"
 "core.sync.atomic.AtomicU64Align8U64.load" = "fun word _ => ok word.1"
+"core.sync.atomic.AtomicU8Align1U8.load" = "fun word _ => ok word.1"
 "core.sync.atomic.AtomicU64Align8U64.fetch_or" = "fun word bits _ => ok (word.2 bits)"
 "alloc.vec.Vec.split_off" = "fun v i => if i.val ≤ v.val.length then ok (.from (v.val.drop i.val) (Nat.le_trans (by simp) v.property), .from (v.val.take i.val) (Nat.le_trans (by simp) v.property)) else fail .panic"
 "lookup.same_name" = "fun a b => ok (decide (a = b))"
@@ -62,6 +64,8 @@ fun places hash same => do
     | none => ok (none, fun _ => places)
     | some (place, i) => ok (some place, fun new => places.set i (hash, new.getD place))"""
 "add_place" = "fun places hash place => ok ((hash, place) :: places)"
+# A filter for names that no input refers to. Providers are chosen without it.
+"bald_resolve_queries.NameQueries" = "Unit"
 # The first NUL, whichever SIMD path finds it.
 "nul_len" = "fun s => ok (Std.Usize.ofNatCore (s.val.findIdx (·.val = 0)) (by have := s.property; have := List.findIdx_le_length (p := fun x : Std.U8 => decide (x.val = 0)) (xs := s.val); scalar_tac))"
 # A ragged table is the list of its rows, which always fit in memory.
@@ -383,3 +387,10 @@ modules = { Straight = [], LoopRounds = [], StackPolicy = ["verdict_exact", "not
 roots = ["crate::_::key", "crate::_::backward", "crate::_::blocks"]
 cases = "ScanReachCases"
 modules = { Straight = [], ScanReach = ["key_order", "backward_exact", "blocks_never", "passed_last"] }
+
+[resolve-lazy-table]
+roots = ["crate::_::pick", "crate::_::pick_strong"]
+include = ["bald_resolve_scan_order::ScanOrder", "bald_resolve_scan_order::_::key", "bald_resolve_lazy_providers::MemberIndex", "bald_resolve_lazy_providers::_::index", "bald_resolve_lazy_providers::_::clone", "bald_resolve_lazy_buffers::NameOrdinal", "bald_resolve_lazy_buffers::Slots", "bald_resolve_lazy_buffers::_::index", "bald_resolve_lazy_buffers::_::key", "bald_resolve_lazy_buffers::_::multi", "bald_resolve_lazy_buffers::_::state", "bald_resolve_lazy_buffers::_::metadata"]
+uses = ["resolve-scan-order"]
+cases = "ProviderPickCases"
+modules = { IteratorStream = [], LeastKey = [], ProviderPick = ["pick_only", "pick_first", "pick_upgrade"] }
