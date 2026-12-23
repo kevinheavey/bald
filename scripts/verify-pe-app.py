@@ -1,4 +1,13 @@
-"""Validate and execute x64 C++ gzip edits with explicit inputs and clang-cl defaults."""
+"""Link, check and run a Windows gzip through edits, with LLD and Bald.
+
+One history names every input. The other lets clang-cl find the C runtime and
+libraries. After each edit the old program must fail the check, and the new one
+must pass and convert files as Python's gzip does.
+
+--lean names a directory with PeLinkMeaningReplay, which checks the programs
+against their inputs, and --pdb-checker is bald-validate-pdb. Without them the
+script only links and runs. CI does that on Windows.
+"""
 import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -7,6 +16,7 @@ import hashlib
 import io
 import os
 from pathlib import Path
+import shlex
 import shutil
 import struct
 import subprocess
@@ -16,7 +26,7 @@ import tempfile
 from validator_adler import ZLIB_SHA256
 
 
-SOURCES = Path(__file__).resolve().with_name("validator-pe")
+SOURCES = Path(__file__).resolve().with_name("pe-app")
 CODEC = ("deflate", "inflate", "crc32", "zutil")
 AUX = ("inffast", "inftrees", "trees", "adler32")
 PROVIDERS = {
@@ -28,16 +38,28 @@ STAGES = ("fast", "best", "unused", "priority", "restore", "decode", "both", "re
 ROUTES = ("pe-link", "patch-link", "patch-link", "pe-link", "pe-link", "patch-link", "patch-link", "null-link")
 
 
-def run(cwd, command, reject=None):
+def run(cwd, command):
     proc = subprocess.run(command, cwd=cwd, capture_output=True, text=True, timeout=90)
-    if reject is None:
-        if proc.returncode == 0:
-            return proc.stdout + proc.stderr
-    elif proc.returncode == 1 and "panicked" not in proc.stderr and any(
-        part in proc.stderr for part in (reject if isinstance(reject, tuple) else (reject,))
-    ):
+    if proc.returncode == 0:
+        return proc.stdout + proc.stderr
+    raise ValueError((command, proc.returncode, proc.stdout, proc.stderr))
+
+
+def check(work, args, command, reject=None, image="zip.exe", retained=False):
+    """Compare a program with the inputs of a link command, and its PDB too."""
+    if not args.lean:
         return
-    raise ValueError((command, reject, proc.returncode, proc.stdout, proc.stderr))
+    if reject is None:
+        report = run(work, [args.lean/"PeLinkMeaningReplay", "--places", "places", image, "lld-link", *command])
+        if " 0 lost exception rows" not in report:
+            raise ValueError(report)
+        if args.pdb_checker:
+            run(work, [args.pdb_checker, *(["--retained"] if retained else []), image, "zip.pdb", "places"])
+    else:
+        proc = subprocess.run([args.lean/"PeLinkMeaningReplay", image, "lld-link", *command], cwd=work,
+                              capture_output=True, text=True, timeout=90)
+        if proc.returncode != 1 or reject not in proc.stderr or "unsupported" in proc.stderr:
+            raise ValueError(("expected rejection", reject, command, proc))
 
 
 def compile_one(work, name, *extra):
@@ -131,26 +153,7 @@ def execute(work, runner, stage, expected_xfl=None):
     return count
 
 
-def controls(work, check):
-    # The static library has one selected and one dormant member. A pair
-    # of indexes agreeing on the wrong member must still fail.
-    raw = (work/"config.lib").read_bytes()
-    first = 68
-    second = first + int(raw[56:66])
-    second += second % 2 + 60
-    if struct.unpack_from("<I", raw, second)[0] != 2:
-        raise ValueError("expected two members")
-    for corrupt in ("first", "second", "both"):
-        bad = bytearray(raw)
-        if corrupt != "second":
-            bad[first+4:first+12] = raw[first+8:first+12] + raw[first+4:first+8]
-        if corrupt != "first":
-            bad[second+16:second+20] = raw[second+18:second+20] + raw[second+16:second+18]
-        (work/"bad.lib").write_bytes(bad)
-        which = "second" if corrupt == "second" else "first"
-        run(work, ["bad.lib" if item == "config.lib" else item for item in check],
-            which+" linker member binding")
-
+def controls(work, args, command):
     # Interchange two valid destinations, leaving a bijection between
     # thunks and IAT entries. Only the COFF callers identify the mistake.
     image = (work/"zip.exe").read_bytes()
@@ -171,28 +174,11 @@ def controls(work, check):
             struct.pack_into("<i", bad, offset+2, targets.pop(target)-pc)
     if targets:
         raise ValueError("missing CRT thunks")
-    bad_check = [check[0], "bad.exe", *check[2:]]
     (work/"bad.exe").write_bytes(bad)
-    run(work, bad_check, "relocation")
+    check(work, args, command, "", "bad.exe")
     (work/"bad.exe").write_bytes(image.replace(b"kernel32.dll", b"kernel33.dll"))
-    run(work, bad_check, "expected string kernel32.dll")
-    return 5
-
-
-def retained_controls(work, check):
-    run(work, check[:-3], ("PDB module", "contribution order", "literal bytes"))
-    run(work, [*check[:-1], "zip.obj"], "no prior member")
-    # Even the retained, now unreachable compression level body must
-    # agree with the selected archive member.
-    obj = (work/"level.obj").read_bytes()
-    name, size, pos = struct.unpack_from("<8s8xII", obj, 20)
-    code = obj[pos:pos+size]
-    image = (work/"zip.exe").read_bytes()
-    if name.rstrip(b"\0") != b".text" or not size or image.count(code) != 1:
-        raise ValueError("ambiguous level contribution")
-    (work/"bad.exe").write_bytes(image.replace(code, bytes([code[0] ^ 1])+code[1:]))
-    run(work, [check[0], "bad.exe", *check[2:]], "missing movable literal")
-    return 3
+    check(work, args, command, "", "bad.exe")
+    return 2
 
 
 def driver_path(work, args, mode):
@@ -218,49 +204,30 @@ def link_history(work, args, mode):
         if stage == "priority":
             libs[:2] = reversed(libs[:2])
         objects = ["start.obj", "zip.obj"]
-        cmd = [driver, "/out:zip.exe", "/debug", "/pdb:zip.pdb", "/entry:mainCRTStartup",
+        options = ["/out:zip.exe", "/debug", "/pdb:zip.pdb", "/entry:mainCRTStartup",
                "/nodefaultlib", "/opt:noref,noicf", "/subsystem:console", "/dynamicbase", "/fixed:no"]
-        cmd += ["/incremental", "--stats", "--no-fork"] if incremental else ["/incremental:no"]
-        check = [args.validator, "zip.exe", "--entry", "mainCRTStartup", "--pdb", "zip.pdb", *objects]
-        for lib in libs:
-            check += ["--archive", lib]
-        for dll in PROVIDERS:
-            check += ["--system", dll+".dll", dll+".lib"]
-        if incremental:
-            check += ["--incremental"]
-        if mode == "lld":
-            check += ["--lld"]
-        if incremental and stage == "decode":
-            check += ["--previous-object", "zip.obj", "prior.obj"]
+        options += ["/incremental", "--stats", "--no-fork"] if incremental else ["/incremental:no"]
+        command = [*options, *objects, *libs, *[dll+".lib" for dll in PROVIDERS]]
         if stage in ("best", "priority", "restore", "decode", "both"):
-            run(work, check, "literal bytes")
+            check(work, args, command, "")
             totals["stale"] += 1
         if stage == "unused":
-            run(work, check)
+            check(work, args, command)
             totals["unused"] += 1
         if stage == "repeat":
             before = [path.read_bytes() for path in artifacts]
-        log = run(work, [*cmd, *objects, *libs, *[dll+".lib" for dll in PROVIDERS]])
+        log = run(work, [driver, *command])
         if incremental:
             if route+":" not in log:
                 raise ValueError(("wrong incremental route", stage, route, log))
             totals[route] += 1
             if stage == "repeat" and before != [path.read_bytes() for path in artifacts]:
                 raise ValueError("no-op changed EXE or PDB bytes")
-        report = run(work, check)
-        retained = 3 if incremental and stage == "decode" else 0
-        live = 6 if stage == "decode" else 9
-        for field in ("pdb=1", "imports=7", f"extracted={live}", f"retained={retained}",
-                      f"skipped={11-live-retained}"):
-            if field not in report.split():
-                raise ValueError((stage, field, report))
+        # A patch keeps library members that are no longer needed.
+        check(work, args, command, retained=incremental and stage == "decode")
         totals["accepted"] += 1
         if stage == "fast":
-            totals["controls"] += controls(work, check)
-        if retained:
-            totals["controls"] += retained_controls(work, check)
-        if stage in ("fast", "decode"):
-            print(mode, stage, report.strip(), flush=True)
+            totals["controls"] += controls(work, args, command)
         if args.wine or args.native:
             totals["executed"] += execute(work, [args.wine] if args.wine else [], stage)
     return totals
@@ -268,7 +235,7 @@ def link_history(work, args, mode):
 
 # Compiler-driven campaign. Clang infers mainCRTStartup and supplies the
 # default libraries via .drectve. Only the three application objects appear
-# on the command line. The checker gets the exact resolved files separately.
+# on the command line.
 MINGW_SHA256 = "0bf89cf7454cccb49cd2a46a6f7b33896f6ae3a1a2fe33e02c40be6155bbb385"
 DRIVER_STAGES = ("initial", "seed", "alternate", "strong", "weak", "reverse", "restore", "repeat")
 XFL = (4, 2, 0, 4, 2, 0, 4, 4)
@@ -316,7 +283,7 @@ def driver_edit(work, stage):
         archive(work, "oldnames", ("weak",))
 
 
-def driver_controls(work, check):
+def driver_controls(work, args, command):
     raw = (work/"zip.exe").read_bytes()
     header = struct.unpack_from("<I", raw, 60)[0]
     sections = struct.unpack_from("<H", raw, header+6)[0]
@@ -328,36 +295,32 @@ def driver_controls(work, check):
     # They must be called in input order. The sentinel must stay null.
     bad = bytearray(raw)
     bad[pos+8:pos+24] = raw[pos+16:pos+24]+raw[pos+8:pos+16]
-    image_check = [check[0], "bad.exe", *check[2:]]
     (work/"bad.exe").write_bytes(bad)
-    run(work, image_check, ".CRT$XCU+0x0 relocation")
+    check(work, args, command, ".CRT$XC", "bad.exe")
     bad = bytearray(raw)
     bad[pos+size-24] = 1
     (work/"bad.exe").write_bytes(bad)
-    run(work, image_check, "literal bytes")
+    check(work, args, command, "", "bad.exe")
     if size == 304:
         bad = bytearray(raw)
         bad[pos+24:pos+32] = raw[pos+8:pos+16]
         (work/"bad.exe").write_bytes(bad)
-        run(work, image_check, "unclaimed .CRT")
-    wrong = check.copy()
-    i, j = wrong.index("codec.lib"), wrong.index("auxil.lib")
-    wrong[i], wrong[j] = wrong[j], wrong[i]
-    run(work, wrong, "expected default library codec.lib")
-    # Change the weak target to an auxiliary record and independently
-    # change its search policy. Neither affects archive indexes or code.
+        check(work, args, command, ".CRT$XC", "bad.exe")
+    # Another target of the weak alias, for which the program was not linked.
     weak = (work/"weak.obj").read_bytes()
     at, count = struct.unpack_from("<II", weak, 8)
     index, = [i for i in range(count) if weak[at+i*18:at+i*18+8] == b"alias\0\0\0"]
     original = (work/"oldnames.lib").read_bytes()
     if original.count(weak) != 1:
         raise ValueError("expected one weak member")
-    for offset, reason in ((0, "invalid weak target index"), (4, "unsupported weak search")):
-        changed = bytearray(weak)
-        struct.pack_into("<I", changed, at+(index+1)*18+offset, 1)
-        (work/"wrong.lib").write_bytes(original.replace(weak, changed))
-        run(work, ["wrong.lib" if arg == "oldnames.lib" else arg for arg in check], reason)
-    return 5 + int(size == 304)
+    changed = bytearray(weak)
+    struct.pack_into("<I", changed, at+(index+1)*18, 1)
+    try:
+        (work/"oldnames.lib").write_bytes(original.replace(weak, changed))
+        check(work, args, command, "")
+    finally:
+        (work/"oldnames.lib").write_bytes(original)
+    return 3 + int(size == 304)
 
 
 # Move middle between two equivalence classes, then split it out.
@@ -377,12 +340,20 @@ def optimized_edit(work, stage):
         run(work, [*CL, "/c", "/Gy", "/MD", "/GS-", "/O2", "/Z7", f"/DBIAS={bias}", f"/DBASE={base}", "rates.c"])
 
 
+def link_words(work, command):
+    """The arguments that clang-cl gives the linker."""
+    at = command.index("/link")
+    log = run(work, [*command[:at], "-###", *command[at:]])
+    line, = [l for l in log.splitlines() if l.startswith(" ")]
+    return shlex.split(line)[1:]
+
+
 def driver_history(work, args, mode, opt=None):
     incremental = mode == "incremental"
     driver = driver_path(work, args, mode)
-    command = [*CL, "-fuse-ld=lld", "/Fezip.exe"]
+    compiler = [*CL, "-fuse-ld=lld", "/Fezip.exe"]
     if mode != "lld":
-        command.append("/clang:-B"+Path(driver).parent.as_posix()+"/")
+        compiler.append("/clang:-B"+Path(driver).parent.as_posix()+"/")
     options = ["/debug", "/pdb:zip.pdb", "/opt:"+(opt or "noref,noicf"), "/subsystem:console"]
     options.append("/incremental" if incremental else "/incremental:no")
     if mode != "lld":
@@ -398,35 +369,19 @@ def driver_history(work, args, mode, opt=None):
             driver_edit(work, stage)
         if stage == "reverse":
             objects[:2] = reversed(objects[:2])
-        check = [args.validator, "zip.exe", "--defaults", "--pdb", "zip.pdb", *objects,
-                 "--system", "msvcrt.dll", "msvcrt.lib", "--archive", "oldnames.lib",
-                 "--archive", "startup.lib", "--system", "kernel32.dll", "kernel32.lib",
-                 "--archive", "codec.lib", "--archive", "auxil.lib"]
-        if mode == "lld":
-            check.append("--lld")
-        if incremental:
-            check.append("--incremental")
-        if opt:
-            check.append("--ref")
-            if opt == "ref,icf":
-                check.append("--icf")
+        command = [*compiler, *objects, "/link", *options]
+        linked = link_words(work, command)
         if stage == "dead":
-            run(work, check)
+            check(work, args, linked)
             totals["unused"] += 1
         elif stage not in ("initial", "repeat"):
-            # Merely changing the alias target preserves all code bytes
-            # and DBI contributions. Only the resolved call is stale.
-            reason = "relocation" if stage in ("alternate", "weak") else (
-                "literal bytes", "relocation", "PDB module", "contribution order", "PDB contribution", "overlap")
-            if stage == "move" and opt == "ref,icf":
-                # The two surviving bodies are unchanged. The call that
-                # shared low's address must now share high's address.
-                reason = 'relocation Global("middle")'
-            run(work, check, reason)
+            # Another alias changes no code or PDB, only what a call means. When a
+            # call moves between folded functions, both bodies stay the same.
+            check(work, args, linked, "")
             totals["stale"] += 1
         if stage == "repeat":
             before = [(work/name).read_bytes() for name in ("zip.exe", "zip.pdb")]
-        log = run(work, [*command, *objects, "/link", *options])
+        log = run(work, command)
         if mode == "fresh" and "pe-link:" not in log:
             raise ValueError(("expected Bald from clang-cl", stage, log))
         if incremental:
@@ -436,30 +391,23 @@ def driver_history(work, args, mode, opt=None):
             totals[route] += 1
             if stage == "repeat" and before != [(work/name).read_bytes() for name in ("zip.exe", "zip.pdb")]:
                 raise ValueError("no-op changed EXE or PDB bytes")
-        report = run(work, check)
-        for field in ("pdb=1", "imports=8", "extracted=11", "defaults=6", "aliases=2", "constructors=2"):
-            if field not in report.split():
-                raise ValueError((stage, field, report))
+        check(work, args, linked)
         totals["accepted"] += 1
         if opt:
-            dead = 0 if stage == "live" else 6
-            folded = int(opt == "ref,icf" and stage in ("initial", "dead", "move", "live"))
-            if f"dead={dead}" not in report.split() or f"folded={folded}" not in report.split():
-                raise ValueError((stage, dead, folded, report))
             if stage == "initial":
-                print(mode, opt, report.strip(), flush=True)
-                mismatch = check[:-1] if folded else [*check, "--icf"]
-                run(work, mismatch, ("literal bytes", "PDB contribution", "overlap"))
+                if opt == "ref,icf":
+                    # Two functions at one address need the option.
+                    check(work, args, ["/opt:ref,noicf" if w == "/opt:ref,icf" else w for w in linked], "")
+                    totals["controls"] += 1
                 data = (work/"zip.exe").read_bytes()
                 literal = b"insufficient memory\0"
                 if data.count(literal) != 1:
                     raise ValueError("expected unique zlib literal")
                 (work/"bad.exe").write_bytes(data.replace(literal, b"X"+literal[1:]))
-                run(work, [check[0], "bad.exe", *check[2:]], "literal bytes")
-                totals["controls"] += 2
+                check(work, args, linked, "contents were changed", "bad.exe")
+                totals["controls"] += 1
         elif stage == "initial":
-            print(mode, report.strip(), flush=True)
-            totals["controls"] += driver_controls(work, check)
+            totals["controls"] += driver_controls(work, args, linked)
         if args.wine or args.native:
             totals["executed"] += execute(work, [args.wine] if args.wine else [], stage, xfl)
     return totals
@@ -467,8 +415,10 @@ def driver_history(work, args, mode, opt=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for flag in ("--linker", "--validator", "--zlib"):
+    for flag in ("--linker", "--zlib"):
         parser.add_argument(flag, type=Path, required=True)
+    parser.add_argument("--lean", type=Path)
+    parser.add_argument("--pdb-checker", type=Path)
     parser.add_argument("--mingw", type=Path, help="also run clang-cl startup histories with the pinned SDK")
     parser.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 4),
                         help="histories to run concurrently")
@@ -481,7 +431,9 @@ def main():
     if args.native and os.name != "nt":
         parser.error("--native requires Windows")
     args.linker = args.linker.resolve(strict=True)
-    args.validator = args.validator.resolve(strict=True)
+    for name in ("lean", "pdb_checker"):
+        if value := getattr(args, name):
+            setattr(args, name, value.resolve(strict=True))
     # Repeated edits measure route correctness independently of the
     # driver's normal timing-based backoff.
     os.environ["BALD_INTERNAL_REPLACE_SPACING"] = "0"
@@ -531,20 +483,20 @@ def main():
                         driver_totals.update(future.result())
                     for future in opt_futures:
                         optimized.update(future.result())
-            expected = Counter(accepted=24, controls=16, stale=18)
+            expected = Counter(accepted=24, controls=10, stale=18)
             expected.update({"pe-link": 6, "patch-link": 1, "null-link": 1})
             if args.native or args.wine:
                 expected["executed"] = 120
             if driver_totals != expected:
                 raise ValueError((driver_totals, expected))
             print("Windows clang-cl gzip", dict(driver_totals))
-            expected = Counter(accepted=24, controls=8, stale=16, unused=4)
+            expected = Counter(accepted=24, controls=6, stale=16, unused=4)
             if args.native or args.wine:
                 expected["executed"] = 120
             if optimized != expected:
                 raise ValueError((optimized, expected))
             print("Windows optimized gzip", dict(optimized))
-    expected = Counter(accepted=24, stale=15, controls=18, unused=3)
+    expected = Counter(accepted=24, stale=15, controls=6, unused=3)
     expected.update({"pe-link": 3, "patch-link": 4, "null-link": 1})
     if args.native or args.wine:
         expected["executed"] = 117

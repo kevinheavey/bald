@@ -20,12 +20,19 @@ The name decides how the arguments are read and which library members are loaded
 or GNU's `ld`. The command prints how many sections and imports it followed. An option or input that it does
 not know is an error that says so.
 
-Two tests run in `scripts/check-lean-formats.py --format pe`:
+Three tests run in `scripts/check-lean-formats.py --format pe`:
 
 - [`pe_link_programs.py`](pe-link-programs.md) checks every link of its programs by LLD, GNU ld, Bald and the
   Lean linker.
 - [`pe_link_meaning.py`](../verification/pe_link_meaning.py) changes small programs for each machine, by hand and by flipping
-  single bits. Each change must be refused, as must a program from before an edit, and a good program with other inputs.
+  single bits. Each change must be refused, as must a program from before an edit, and a good program with other inputs. Some of
+  Bald's links are patches of the last one.
+- [`pe_link_pdb.py`](../verification/pe_link_pdb.py) does the same with debug information and changes the PDB.
+  With `--places FILE` the checker also writes where each input section is, and
+  [`bald-validate-pdb`](../crates/bald-validate-pdb/README.md) compares that with the PDB.
+
+[`verify-pe-app.py`](../scripts/verify-pe-app.py) checks a C++ gzip after each of a series of edits, with LLD and Bald, and runs it
+under Wine. `deep-validation.yml` does this at night. The [relink fuzzer](pe-relink-histories.md) can check every link.
 
 ## The statement
 
@@ -94,4 +101,5 @@ Neither reads symbol tables or debug information, so stripped files are no diffe
 - The [readers](link-pe.md) of objects and libraries, as far as they are not proved.
 - An input's code has a relocation wherever it depends on an address.
 
-`/guard`, compiled resource files (`.res`) and LTO are errors. Debug information is not compared.
+`/guard`, compiled resource files (`.res`) and LTO are errors.
+Symbols, types and line numbers in debug information are not compared.

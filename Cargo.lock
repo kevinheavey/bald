@@ -24341,24 +24341,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bald-validate-coff"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "bald-validate-coff-policy",
- "crc32fast",
- "object",
-]
-
-[[package]]
-name = "bald-validate-coff-policy"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "object",
-]
-
-[[package]]
 name = "bald-validate-compression"
 version = "0.1.0"
 dependencies = [
@@ -24608,11 +24590,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "bald-validate-pe"
+name = "bald-validate-pdb"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "bald-validate-coff",
 ]
 
 [[package]]
