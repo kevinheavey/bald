@@ -130,3 +130,44 @@ fn gnu_textrel_policy_is_last_wins() {
     assert!(output.status.success(), "{stderr}");
     assert!(stderr.contains("enabling an executable stack because of -z execstack command line option"), "{stderr}");
 }
+
+/// A shared library's `.gnu.warning.SYM` is reported at the reference, as an
+/// object's is: a dynamic link of `mktemp` or `tmpnam` gets its warning so.
+#[test]
+fn a_shared_library_warning_names_the_reference() {
+    let triple = "x86_64-linux-gnu";
+    if !available(&format!("{triple}-gcc")) {
+        eprintln!("skipping: no {triple}-gcc");
+        return;
+    }
+    let t = TestDir::new();
+    let library = "__asm__(\".section .gnu.warning.helper\\n.string \\\"helper is bad\\\"\\n.text\");\n\
+                   int helper(void) { return 1; }\n";
+    let library = cc(&t, triple, "library.c", library, &["-fPIC"]);
+    let user = cc(&t, triple, "user.c", "int helper(void);\nvoid _start(void) {\n  helper(); }\n", &["-g"]);
+    assert!(bald(&t, triple, &["-shared", "-o", "lib.so", &library]).status.success());
+    let output = bald(&t, triple, &["-o", "out", &user, "lib.so"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(stderr.contains(&format!("{user}: in function `_start':")), "{stderr}");
+    assert!(stderr.contains("user.c:3:(.text+0x"), "{stderr}");
+    assert!(stderr.contains("): warning: helper is bad\n"), "{stderr}");
+}
+
+/// Objects whose header flags cannot be combined: the report names the one
+/// that disagrees with those before it.
+#[test]
+fn an_incompatible_float_abi_names_its_object() {
+    let triple = "riscv64-linux-gnu";
+    if !available(&format!("{triple}-gcc")) {
+        eprintln!("skipping: no {triple}-gcc");
+        return;
+    }
+    let t = TestDir::new();
+    let hard = cc(&t, triple, "hard.c", "int f(void) { return 1; }\n", &["-march=rv64gc", "-mabi=lp64d"]);
+    let soft = cc(&t, triple, "soft.c", "void _start(void) {}\n", &["-march=rv64imac", "-mabi=lp64"]);
+    let output = bald(&t, triple, &["-o", "out", &hard, &soft]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(stderr.contains(&format!("{soft}: incompatible RISC-V floating-point ABIs")), "{stderr}");
+}

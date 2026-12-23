@@ -259,6 +259,7 @@ bald-elf-incr-errata-state = { path = "crates/bald-elf-incr-errata-state", versi
 bald-elf-incr-geometry = { path = "crates/bald-elf-incr-geometry", version = "11.0.0" }
 bald-elf-incr-loader = { path = "crates/bald-elf-incr-loader", version = "11.0.0" }
 bald-elf-incr-route = { path = "crates/bald-elf-incr-route", version = "3.0.0" }
+bald-elf-eflags = { path = "crates/bald-elf-eflags", version = "1.0.0" }
 bald-elf-link-options = { path = "crates/bald-elf-link-options", version = "2.0.0" }
 bald-elf-loongarch = { path = "crates/bald-elf-loongarch", version = "2.0.0" }
 bald-elf-lto-diagnostics = { path = "crates/bald-elf-lto-diagnostics", version = "24.0.0" }

@@ -2755,6 +2755,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-elf-eflags"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+]
+
+[[package]]
 name = "bald-elf-equiv"
 version = "3.0.0"
 dependencies = [
@@ -3286,6 +3293,7 @@ dependencies = [
  "bald-elf-amdgpu",
  "bald-elf-arm",
  "bald-elf-common-policy",
+ "bald-elf-eflags",
  "bald-elf-error-policy",
  "bald-elf-loongarch",
  "bald-elf-m68k",

@@ -7,6 +7,7 @@ use bald_input_types::FileRef;
 use bald_layout_placement::Placement;
 use bald_layout_types::LinkWarning;
 use bald_resolve_types::{Definition, Resolution};
+use bald_undefined_references::lines::LineCache;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
@@ -47,7 +48,7 @@ pub fn report(
     // `.gnu.warning.SYM`: report a warning only when some other input
     // references the symbol, not merely because its defining object exists.
     let references = References::of(par, files, warnings.iter().map(|warning| warning.symbol), live);
-    let lines = bald_undefined_references::lines::LineCache::new(false);
+    let lines = LineCache::new(false);
     for warning in warnings {
         let symbol = warning.symbol;
         let (referenced, site) = references.to(symbol);
@@ -57,21 +58,26 @@ pub fn report(
                 .lookup(symbol)
                 .is_some_and(|global| global.strong_reference() == Some(bald_resolve_types::StrongReference::Forced));
         if referenced {
-            let text = String::from_utf8_lossy(warning.text);
-            let text = text.trim_end_matches('\0');
-            // GNU ld names the first reference in input order, as for an
-            // undefined reference; one only `-u` or the entry makes has none.
-            match site {
-                Some(site) => {
-                    let symbol = |name: &[u8]| diagnostics.symbol(name).into_owned();
-                    let at = bald_undefined_references::gnu_located((files, &lines), site, symbol, &mut None);
-                    diagnostics.warn(format_args!("{at}: warning: {text}"));
-                }
-                None => diagnostics.warn(format_args!("{text}")),
-            }
+            deliver(files, &lines, site, warning.text, diagnostics);
         }
     }
     Ok(())
+}
+
+/// Print a warning's text at the first reference in input order, where GNU ld
+/// names it as for an undefined reference; one only `-u` or the entry makes
+/// has none.
+fn deliver(files: &[FileRef<'_>], lines: &LineCache, site: Option<Site>, text: &[u8], diagnostics: &Diagnostics) {
+    let text = String::from_utf8_lossy(text);
+    let text = text.trim_end_matches('\0');
+    match site {
+        Some(site) => {
+            let symbol = |name: &[u8]| diagnostics.symbol(name).into_owned();
+            let at = bald_undefined_references::gnu_located((files, lines), site, symbol, &mut None);
+            diagnostics.warn(format_args!("{at}: warning: {text}"));
+        }
+        None => diagnostics.warn(format_args!("{text}")),
+    }
 }
 
 /// A (file, section, offset) that refers to a symbol.
@@ -192,7 +198,16 @@ fn collect_link_warnings<'link>(files: &[FileRef<'link>]) -> Result<Vec<LinkWarn
     Ok(warnings)
 }
 
-pub fn report_dso(dsos: &[SharedObject<'_>], resolution: &Resolution<'_>, diagnostics: &Diagnostics) {
+/// Report each shared library's `.gnu.warning.SYM` whose definition of SYM the
+/// link's inputs reference.
+pub fn report_dso(
+    par: &bald_par::Par,
+    (files, dsos): (&[FileRef<'_>], &[SharedObject<'_>]),
+    resolution: &Resolution<'_>,
+    live: Option<&[&mut [Placement]]>,
+    diagnostics: &Diagnostics,
+) {
+    let mut warnings = Vec::new();
     for (index, dso) in dsos.iter().enumerate() {
         for &(symbol, text) in dso.link_warnings() {
             let Some(global) = resolution.lookup(symbol) else {
@@ -204,8 +219,16 @@ pub fn report_dso(dsos: &[SharedObject<'_>], resolution: &Resolution<'_>, diagno
                 && matches!(global.def, Definition::Dynamic { source, .. }
                     if source.dso().is_some_and(|id| id.index() == index))
             {
-                diagnostics.warn(format_args!("{}", String::from_utf8_lossy(text).trim_end_matches('\0')));
+                warnings.push((symbol, text));
             }
         }
+    }
+    if warnings.is_empty() {
+        return;
+    }
+    let references = References::of(par, files, warnings.iter().map(|&(symbol, _)| symbol), live);
+    let lines = LineCache::new(false);
+    for (symbol, text) in warnings {
+        deliver(files, &lines, references.to(symbol).1, text, diagnostics);
     }
 }
