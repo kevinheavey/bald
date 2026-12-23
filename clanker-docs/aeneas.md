@@ -2299,6 +2299,9 @@ runs 2 to 4% more instructions:
   inlined the probe, and the loop took 65% longer.
 - `LinkStorage` has methods for what `with_arena` closures did, and `in_order` returns a struct instead of a closure.
 
+`seconds` in a catalog entry is the time that a crate added to its CI job in a measured run. Only crates with much slower
+proofs than their size suggests need it. `--shard` estimates the others from their edits, proofs and imports.
+
 `zeroed` in a catalog entry lists structures that Rust can allocate zeroed. The script derives `Inhabited` for them, so that
 a model of the allocation can fill it.
 
