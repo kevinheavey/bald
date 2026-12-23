@@ -1,0 +1,162 @@
+import LinkReferenceEntityImage
+
+/-! Names that stand for places in the image, such as _end. Linkers agree
+about what each name is for, not about its exact value. GNU ld, LLD and
+Bald align __bss_start to the first zero-filled section, the reference does
+not. Any value that serves the purpose is accepted here. -/
+namespace LinkReference.Named
+open LinkObjects LinkPlan LinkResolve Relr.Elf
+
+/-- Like Boundaries.supply, with the values chosen by the linker. -/
+def supply (r : Request) (xs : List Boundaries.Symbol) (value : Boundaries.Symbol → Nat) : Request :=
+  { r with options := { r.options with
+    definitions := r.options.definitions ++ xs.map fun s => ⟨s.name,value s,none⟩
+    markers := xs.filterMap Boundaries.marker? ++ r.options.markers
+    hidden := if xs.any (fun s => s.name.bytes == Boundaries.dsoHandle.name.bytes) then
+      Boundaries.dsoHandle.name.bytes :: r.options.hidden else r.options.hidden } }
+
+theorem supply_value (r : Request) (xs : List Boundaries.Symbol) (ps : List Program) :
+    Boundaries.supply r xs ps = supply r xs fun s => Boundaries.value ps s.kind := rfl
+
+/-- The names that one link defines, with their values. -/
+structure Choice where
+  symbols : List Boundaries.Symbol := []
+  value : Boundaries.Symbol → Nat := fun _ => 0
+  /-- __start_ and __stop_ of sections in the image. -/
+  bounds : List SectionBounds.Binding := []
+  /-- The same for sections that no live code asks for or that do not exist. -/
+  omitted : List SectionBounds.Edge := []
+  /-- A weak use of _DYNAMIC. A static image has no dynamic table. -/
+  dynamic : Bool := false
+
+def Choice.sections (c : Choice) (r : Request) : Request :=
+  SectionBounds.supply (WeakDynamic.supply r c.dynamic) c.omitted c.bounds
+
+def Choice.request (c : Choice) (r : Request) : Request := supply (c.sections r) c.symbols c.value
+
+/-- The choice defines exactly the names that the selected inputs use and
+do not define, and it changes no selection. -/
+inductive Resolves (r : Request) (c : Choice) : Job → Prop
+  | intro {ms i ps a ms' i' ps' a' j} :
+      r.members = .ok ms → decodeWith r.regular ms r.options .reference = .ok (i,ps,a) →
+      c.dynamic = WeakDynamic.missing r.options i →
+      (let es := SectionBounds.requests r.options i ps
+       let enabled := SectionBounds.active r i ps es
+       c.bounds.map SectionBounds.Binding.edge = enabled ∧
+       c.omitted = (es.filter fun s => !enabled.any fun e => e.name.bytes == s.name.bytes) ++
+         SectionBounds.Absent.find r.options i ps es) →
+      (c.sections r).members = .ok ms' →
+      decodeWith r.regular ms' (c.sections r).options .reference = .ok (i',ps',a') →
+      c.symbols = Boundaries.missing (c.sections r) i' ps' →
+      decodedJob (c.request r) = .ok j →
+      (select j.source.input).map Object.fileSlot = (select i).map Object.fileSlot →
+      Resolves r c j
+
+/-- Between the initialized data and the zero-filled data. A program can
+clear everything from here to _end. -/
+def Divides (j : Job) (l : Layout) (v : Nat) : Prop :=
+  ∀ p ∈ j.parts, partPermissions p = 6 ∧ 0 < p.size ∧ isTls p.flags = false →
+    if p.zeroFill then v ≤ (atId l p.block.id).address else (atId l p.block.id).address + p.size ≤ v
+
+instance (j l v) : Decidable (Divides j l v) := by unfold Divides; infer_instance
+
+def Serves (j : Job) (l : Layout) (ps : List Program) (k : Boundaries.Kind) (v : Nat) : Prop :=
+  let last := Boundaries.value ps .memoryEnd
+  match k with
+  | .header | .textEnd => v = Boundaries.value ps k
+  | .dataEnd | .bssStart => Divides j l v ∧ v ≤ up last
+  -- Without any data, the end can be the start of an empty segment.
+  | .memoryEnd => last ≤ v ∧ v ≤ up last
+  -- Only the length of an empty range matters, see Together.
+  | .empty _ | .iplt _ => v < 2^47
+
+instance (j l ps k v) : Decidable (Serves j l ps k v) := by
+  unfold Serves
+  cases k <;> infer_instance
+
+/-- Both ends of one empty range. -/
+def paired : Boundaries.Kind → Boundaries.Kind → Bool
+  | .empty x, .empty y => decide (x.family = y.family)
+  | .iplt _, .iplt _ => true
+  | _, _ => false
+
+/-- The parts lie from start to stop with no gaps besides alignment. -/
+def Packed (l : Layout) : Nat → List Part → Nat → Prop
+  | start, [], stop => start = stop
+  | start, p :: ps, stop =>
+    (atId l p.block.id).address = Packing.roundTo (max 1 p.alignment) start ∧
+      Packed l ((atId l p.block.id).address + p.size) ps stop
+
+instance decidePacked (l : Layout) : (start : Nat) → (ps : List Part) → (stop : Nat) →
+    Decidable (Packed l start ps stop)
+  | start, [], stop => inferInstanceAs (Decidable (start = stop))
+  | _, p :: ps, stop =>
+    have := decidePacked l ((atId l p.block.id).address + p.size) ps stop
+    inferInstanceAs (Decidable (_ ∧ _))
+
+/-- A program can walk all inputs of the section between the two names.
+The linker chooses their order. -/
+def Spans (j : Job) (l : Layout) (x : SectionBounds.Binding) : Prop :=
+  ∃ qs start stop, qs.Perm (j.parts.filter fun p => x.edge.ids.contains p.block.id) ∧
+    (∀ p ∈ qs, start % max 1 p.alignment = 0) ∧ Packed l start qs stop ∧
+    x.target.value = (if x.edge.stop then stop else start) ∧
+    x.target.bases = x.edge.ids.map fun id => (id,(atId l id).address)
+
+/-- Every value serves its purpose in the image with these segments. -/
+def Placed (c : Choice) (j : Job) (l : Layout) (ps : List Program) : Prop :=
+  (∀ s ∈ c.symbols, Boundaries.defined ps s = true ∧ Serves j l ps s.kind (c.value s)) ∧
+  (∀ s ∈ c.symbols, ∀ t ∈ c.symbols, paired s.kind t.kind = true → c.value s = c.value t) ∧
+  ∀ x ∈ c.bounds, Spans j l x
+
+/-- Only the loadable segments matter. -/
+theorem Placed.loads {c j l ps qs} (same : ps.filter (·.segment.kind == 1) = qs.filter (·.segment.kind == 1))
+    (ok : Placed c j l ps) : Placed c j l qs := by
+  have nested (xs : List Program) (f : Program → Bool) :
+      (xs.filter (·.segment.kind == 1)).filter f = xs.filter fun p => p.segment.kind == 1 && f p := by
+    rw [List.filter_filter]
+    congr 1
+    funext p
+    exact Bool.and_comm ..
+  have header : EmptyArrays.headerLoad ps = EmptyArrays.headerLoad qs := by
+    have step (xs : List Program) : EmptyArrays.headerLoad xs =
+        (xs.filter (·.segment.kind == 1)).find? fun p => p.segment.offset == 0 && p.segment.filesz ≥ 64 := by
+      unfold EmptyArrays.headerLoad
+      rw [List.find?_filter]
+      congr 1
+      funext p
+      apply Bool.eq_iff_iff.mpr
+      simp [and_assoc]
+    rw [step,step,same]
+  have live : (ps.filter fun p => p.segment.kind == 1 && p.segment.memsz != 0) =
+      qs.filter fun p => p.segment.kind == 1 && p.segment.memsz != 0 := by
+    rw [← nested,← nested,same]
+  have value (k : Boundaries.Kind) : (match k with | .empty _ | .iplt _ => False | _ => True) →
+      Boundaries.value ps k = Boundaries.value qs k := by
+    intro simple
+    cases k <;> first | exact simple.elim | simp only [Boundaries.value,header,live]
+  refine ⟨fun s m => ?_,ok.2⟩
+  obtain ⟨here,serves⟩ := ok.1 s m
+  constructor
+  · rw [← here]
+    unfold Boundaries.defined
+    rw [header]
+  · unfold Serves at serves ⊢
+    rw [← value .memoryEnd trivial]
+    cases h : s.kind <;> simp only [h] at serves ⊢ <;>
+      first | exact serves | (rw [← value _ trivial]; exact serves)
+
+/-- Zero-filled data can also be stored in the file, for example next to
+initialized data in an output section of the same name. -/
+def stored (ids : List Nat) (p : Part) : Part :=
+  if p.zeroFill && ids.contains p.block.id then
+    {p with zeroFill := false, block := {p.block with sites := (List.range p.size).map (Sharing.zeroSite p.block.id)}}
+  else p
+
+def store (j : Job) (ids : List Nat) : Job :=
+  if ids.isEmpty then j else
+  let filled := (j.parts.map (stored ids)).map Part.block
+  {j with
+    parts := j.parts.map (stored ids)
+    source := {j.source with blocks := j.source.blocks.map fun b => (filled.find? (·.id == b.id)).getD b}}
+
+end LinkReference.Named

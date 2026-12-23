@@ -1,0 +1,60 @@
+import LinkStartupAudit
+
+/-! The few sections whose order a program depends on. Constructors run in
+the order of their array, and the pieces of .init and .fini form one
+routine. Elsewhere the linker chooses. -/
+namespace LinkReference.Order
+open LinkObjects LinkPlan Relr.Elf
+
+/-- Command-line objects and the sections of one file keep their order.
+Linkers extract archive members in different orders. -/
+def before (regular : Nat) (p q : Part) : Prop :=
+  let f := p.block.id / LinkIndex.stride
+  let g := q.block.id / LinkIndex.stride
+  if f = g then p.block.id < q.block.id else f < g ∧ g < regular
+
+instance (n p q) : Decidable (before n p q) := by unfold before; infer_instance
+
+/-- An empty section has no contents to order. -/
+def precedes (l : Layout) (p q : Part) : Prop :=
+  p.size = 0 ∨ q.size = 0 ∨ (atId l p.block.id).address + p.size ≤ (atId l q.block.id).address
+
+instance (l p q) : Decidable (precedes l p q) := by unfold precedes; infer_instance
+
+/-- Lower priorities come first, then the input order. -/
+def Arrays (regular : Nat) (j : Job) (l : Layout) : Prop :=
+  ∀ p ∈ j.parts, (LinkArrays.family p.name).isSome →
+    ∀ q ∈ j.parts, LinkArrays.family q.name = LinkArrays.family p.name →
+      LinkArrays.order p.name < LinkArrays.order q.name ∨
+        (LinkArrays.order p.name = LinkArrays.order q.name ∧ before regular p q) → precedes l p q
+
+instance (n j l) : Decidable (Arrays n j l) := by unfold Arrays; infer_instance
+
+/-- A SHF_LINK_ORDER table follows the order of the sections it describes. -/
+def Linked (j : Job) (l : Layout) : Prop :=
+  ∀ p ∈ j.parts, ∀ o ∈ p.block.linkOrder, ∀ q ∈ j.parts, ∀ r ∈ q.block.linkOrder,
+    p.name = q.name → (atId l o).address < (atId l r).address → precedes l p q
+
+instance (j l) : Decidable (Linked j l) := by unfold Linked; infer_instance
+
+/-- Control falls through from p to q. -/
+def Falls (l : Layout) (b : ByteArray) (p q : Part) : Prop :=
+  let start := (atId l p.block.id).file + p.size
+  let stop := (atId l q.block.id).file
+  precedes l p q ∧ start ≤ stop ∧ stop ≤ b.size ∧
+    (atId l q.block.id).address + (atId l p.block.id).file = (atId l p.block.id).address + stop ∧
+    StartupAudit.decode (stop - start) (Relr.Store.read (bytes b) start (stop - start)) = true
+
+instance (l b p q) : Decidable (Falls l b p q) := by unfold Falls; infer_instance
+
+def Routine (regular : Nat) (l : Layout) (b : ByteArray) (ps : List Part) : Prop :=
+  ∃ qs : List Part, qs.Perm (ps.filter (0 < ·.size)) ∧ qs.Pairwise (fun p q => ¬before regular q p) ∧
+    ∀ x ∈ qs.zip qs.tail, Falls l b x.1 x.2
+
+structure Kept (regular : Nat) (j : Job) (l : Layout) (b : ByteArray) : Prop where
+  arrays : Arrays regular j l
+  linked : Linked j l
+  routines : ∀ name ∈ [".init",".fini"].map LinkReserved.ascii, Routine regular l b
+    (j.parts.filter fun p => startup p.name p.flags && p.name == name)
+
+end LinkReference.Order

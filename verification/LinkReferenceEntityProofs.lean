@@ -122,16 +122,22 @@ theorem target_entry (safe : Safe j es) (m : a ∈ sites j.source (oracle j.sour
     (win : a.key.bind (oracle j.source.input) = some d) (ordinary : a.kind.isSize = false)
     (cut : divided es d.sectionId) :
     ∃ e ∈ es, ∃ pos, destination es a d = some e ∧ offset a d = some pos ∧
-      e.owner = d.sectionId ∧ e.span.start ≤ pos ∧ pos < e.span.stop := by
+      e.owner = d.sectionId ∧ e.span.start ≤ pos ∧ pos ≤ e.span.stop := by
   have active := (safe.2.2.2.2.1 a m).1.2
   simp only [win,Option.all_some,ordinary,cut,Bool.not_true,Bool.false_or] at active
   obtain ⟨chunk,found⟩ := Option.isSome_iff_exists.mp active
   have test := found
   simp [destination,ordinary,Option.bind_eq_some_iff] at test
   obtain ⟨_,pos,off,yes⟩ := test
-  have hit := List.find?_some yes
-  simp only [Span.has,Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at hit
-  exact ⟨chunk,List.mem_of_find?_eq_some yes,pos,found,off,hit⟩
+  rcases yes with yes | ⟨_,yes⟩
+  · have hit := List.find?_some yes
+    simp only [Span.has,Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at hit
+    exact ⟨chunk,List.mem_of_find?_eq_some yes,pos,found,off,hit.1,hit.2.1,Nat.le_of_lt hit.2.2⟩
+  · have hit := List.find?_some yes
+    simp only [Bool.and_eq_true,beq_iff_eq] at hit
+    have mem := List.mem_of_find?_eq_some yes
+    obtain ⟨_,_,_,_,_,order,_⟩ := (safe.2.2.1 _ mem).2
+    exact ⟨chunk,mem,pos,found,off,hit.1,by omega,by omega⟩
 
 private theorem shifted {n : Nat} (ok : offset a d = some n) :
     (n : Int) + (if d.kind = 3 then 0 else a.addend) = d.value + a.addend := by
@@ -154,7 +160,7 @@ theorem relocated (safe : Safe j es) (file : SectionBounds.Loaded (lower j es) l
     (win : a.key.bind (oracle j.source.input) = some d) (ordinary : a.kind.isSize = false)
     (cut : divided es d.sectionId) :
     ∃ e ∈ es, ∃ pos, offset a d = some pos ∧ e.owner = d.sectionId ∧
-      e.span.start ≤ pos ∧ pos < e.span.stop ∧
+      e.span.start ≤ pos ∧ pos ≤ e.span.stop ∧
       let f := expected l a d e pos
       memory out f.place f.width = f.write.bytes.map some := by
   obtain ⟨chunk,member,pos,found,off,id,lo,hi⟩ := target_entry safe m win ordinary cut
@@ -200,8 +206,13 @@ theorem unchanged (safe : Safe j es) (file : SectionBounds.Loaded (lower j es) l
       have skip : destination es a d = none := by
         rcases outside d use with size | uncut
         · simp [destination,size,guard]
-        · cases k : offset a d <;> cases size : a.kind.isSize <;>
-            simp [destination,guard,size,k,missing uncut]
+        · have past (n : Nat) :
+              (es.find? fun e => e.owner == d.sectionId && e.span.stop == n) = none := by
+            simp only [divided,List.any_eq_false] at uncut
+            exact List.find?_eq_none.mpr fun e inside cond =>
+              uncut e inside ((Bool.and_eq_true _ _).mp cond).1
+          cases k : offset a d <;> cases size : a.kind.isSize <;>
+            simp [destination,guard,size,k,missing uncut,past]
       simp [move,missing fixed,use,skip]
   have readback := read safe file m
   simpa only [stay,place,(safe.2.2.2.2.1 a m).2] using readback

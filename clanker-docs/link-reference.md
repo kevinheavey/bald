@@ -110,14 +110,39 @@ arguments to output bytes. Only `--build-id=uuid` also needs random bytes.
 [Equivalent](../verification/LinkReferenceEquivalence.lean) is the claim
 that Bald and the reference make the same program out of the same command.
 It runs from the arguments and input files to the output file. For every
-static x86-64 link with the default layout it says two things:
+static x86-64 link with the default layout it says three things:
 
-* `accepts`: Bald succeeds exactly when the reference does.
+* `accepts`: Bald links what the reference links.
+* `refuses`: Bald refuses [inputs that contradict each other](../verification/LinkReferenceBroken.lean),
+  such as two definitions of a name or a live use of a name without one.
 * `agrees`: each output *realizes* the request. At some placement, a loader
   finds every live section in memory with its relocations resolved to the
   prescribed definitions, zeros in BSS, the right permissions and the
-  requested entry point. Links with thread-local storage or a compacted
-  unwind index also supply the TLS block and one index entry for each function.
+  requested entry point. [Links with thread-local storage or unwind records](../verification/LinkReferenceFramePool.lean)
+  also supply the TLS block and, with `--eh-frame-hdr`, one index entry for each function.
+
+The first version asked for more, and Bald, GNU ld and LLD all broke it:
+
+* Acceptance cannot be equal. The reference refuses some working programs, for
+  example without an entry point. Bald can also refuse where the reference
+  succeeds, if a 16-bit field reaches its target only in the reference's order of
+  sections (`Crowded`). Like LLD, it refuses writable mergeable sections,
+  strings without a terminator and uses past the end (`Unmergeable`).
+* Linkers disagree about the exact value of `_end`, `__bss_start` and similar
+  names. [Named](../verification/LinkReferenceNamed.lean) says what each name
+  is for, and any value that serves the purpose will do. For example,
+  `__bss_start` lies between the initialized and the zero-filled data.
+* Only GNU ld and the reference define `__etext`, so `Asks` leaves out its users.
+  It also leaves out `--icf`, where each linker picks its own folds, and options
+  that only one of the two knows (`unshared`).
+* Unused strings of a mergeable section can move, too. The reference divides
+  a section only if every entry is used.
+* Bald and LLD store zero-filled sections in the file if an output section
+  also has initialized data (`Named.store`).
+
+It also asked for too little: any [order](../verification/LinkReferenceOrder.lean)
+of constructors and `.init` fragments met it. The audit checks the order while
+it locates the sections, but no theorem says so yet.
 
 The file may also hold what the output stage adds, as long as the loaded part
 only changes in the build ID and the place of the section directory (`Extends`).
@@ -128,7 +153,7 @@ Layouts can differ, so equal bytes are not required. The statement is not
 proved for Bald. [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence)
 does that. `reference_equivalent` proves it for the reference itself, which
 shows that the statement can be satisfied. `audited` proves that a file which
-passes `--audit` realizes its request, so the tests against
+passes `--audit` realizes its request, given that order, so the tests against
 other linkers check the same property on each input.
 
 ## Static links and audits
@@ -971,10 +996,11 @@ Public arrays, labels spanning entries and sections with ambiguous
 references keep their original internal layout. Script placement and
 generated named section ranges also keep contributions intact.
 
-For an absolute 64-, 32- or signed 32-bit relocation to a section symbol,
-the addend selects a byte in the original section. For a local label,
-the addend applies to the moved label, including for PC-relative uses.
-PC-relative references to a section symbol keep the section together.
+For a relocation to a section symbol, the addend selects a byte in the
+original section. PC-relative fields count the distance to the next
+instruction as part of it, as in GNU ld, LLD and Bald. For a local label,
+the addend applies to the moved label. An address at the end of the section
+moves with its last entry.
 The [entry checks](../verification/LinkReferenceEntityLink.lean) verify
 the boundaries, symbol resolution and transformed fields. The
 [byte proofs](../verification/LinkReferenceEntityProofs.lean) recover
