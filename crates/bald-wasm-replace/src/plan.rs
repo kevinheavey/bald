@@ -386,12 +386,7 @@ pub fn plan<'a>(
     let (size, names_end) =
         bald_wasm_replace_names::rename(&image, bytes, image.body_count() as u64, &names, &mut writes)?;
     // Each body's code offset, an outgrown one's where it went.
-    let code_payload = image.section::<10>().ok_or("no CODE")?.payload;
-    let offset = |body: u32| -> Option<u64> {
-        let body = outgrown.get(&body).copied().unwrap_or(body);
-        let at = placed_at.get(&body).copied().or_else(|| image.body(BodyIndex(body)).map(|b| b.0))?;
-        Some((at - code_payload) as u64)
-    };
+    let offset = |body: u32| image.code_offset(&placed_at, BodyIndex(outgrown.get(&body).copied().unwrap_or(body)));
     let kept = state.objects.iter().filter(|o| !replaced.contains(o.name.as_str()));
     bald_wasm_replace_old::features::check(opts, &state.objects, kept, placings.iter().map(|p| &p.object))?;
     // Nor does it merge producers: they must be those the link had.

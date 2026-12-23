@@ -44,7 +44,7 @@ pub fn code(
     bytes: &[u8],
     bodies: &[(u32, Vec<u8>, u32)],
     writes: &mut Writes,
-    placed_at: &mut hashbrown::HashMap<u32, usize>,
+    placed_at: &mut hashbrown::HashMap<u32, (usize, usize)>,
 ) -> Result<(), String> {
     if bodies.is_empty() {
         return Ok(());
@@ -66,7 +66,7 @@ pub fn code(
         let slot = bald_wasm_incr_fingerprint::slot(body.len() as u64) as usize;
         let body = padded(body, slot).ok_or("a function does not end")?;
         leb(&mut tail, body.len() as u64);
-        placed_at.insert(*ordinal, code.end + tail.len());
+        placed_at.insert(*ordinal, (code.end + tail.len(), slot));
         tail.extend(body);
     }
     let left =

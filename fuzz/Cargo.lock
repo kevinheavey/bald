@@ -6772,6 +6772,7 @@ dependencies = [
  "bald-wasm-binary",
  "bald-wasm-compress",
  "bald-wasm-definitions",
+ "bald-wasm-incr-fingerprint",
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-reloc-field",
@@ -6852,6 +6853,7 @@ version = "11.0.0"
 dependencies = [
  "bald-input-name",
  "bald-wasm-import-witness",
+ "bald-wasm-incr-fingerprint",
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-replace-facts",

@@ -124,6 +124,12 @@ impl<'a> Image<'a> {
     pub fn body(&self, index: BodyIndex) -> Option<(usize, usize)> {
         self.bodies.get(index.0 as usize).copied()
     }
+    /// Where body `index` starts among CODE's contents, as debug information
+    /// counts, and how long it is: a patch's own (`placed`), else the image's.
+    pub fn code_offset(&self, placed: &HashMap<u32, (usize, usize)>, index: BodyIndex) -> Option<(u64, u64)> {
+        let (at, span) = placed.get(&index.0).copied().or_else(|| self.body(index))?;
+        Some(((at - self.section::<10>()?.payload) as u64, span as u64))
+    }
     pub fn body_type(&self, index: BodyIndex) -> Option<u32> {
         self.function_types.get(index.0 as usize).copied()
     }

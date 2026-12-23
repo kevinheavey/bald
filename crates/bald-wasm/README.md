@@ -90,6 +90,8 @@ Null relinks and in-place patches can recreate it from the cached input list.
 
 An `--incremental` image (not `-r`, PIC, `--emit-relocs` or `--Map`) pads
 each body with `nop`s and carries zero-filled `bald.room` custom sections.
+Debug ranges of whole functions cover that padding, so that Binaryen, which
+finds a function's end by its body's, can rewrite them.
 With the stack first and no `--initial-memory` or `--max-memory`, it also
 leaves room in memory after the data, so its memory (or the minimum of an
 `--import-memory` import) can be larger than wasm-ld's. The room stops short
