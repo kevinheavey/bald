@@ -90,6 +90,12 @@ def Context.headers (c : Context) (at_ : Std.HashMap Key Nat) : Check Unit := do
   let covered := (f.rows.toList.filter fun r => r.kind != 8 && r.kind != 0 && r.size > 0).map fun r => (r.start,r.size)
   let sorted := ((64,56*number b 56 2)::(null,64*f.rows.size)::covered).mergeSort fun s t => s.1 ≤ t.1
   must (CoreLink.Layout.separate 64 sorted) part "sections or headers share bytes of the file"
+  -- A string table is what refers to it. By their types alone, two of them could swap names.
+  let tables := (Objects.sectionNames b,".shstrtab")::
+    f.rows.toList.filterMap fun r => if r.kind == 2 && !r.allocated then some (r.link,".strtab") else if r.kind == 11 then some (r.link,".dynstr") else none
+  for (i,name) in tables do
+    must ((f.rows[i]?).any (·.name == ascii name)) part s!"{name} has another name"
+  must (f.rows.toList.zipIdx.all fun (r,i) => r.kind != 3 || tables.any (·.1 == i) || inputs.contains r.name) part "nothing refers to a string table"
   let mut held := 0
   for r in f.rows.toList.drop 1 do
     let name := text r.name

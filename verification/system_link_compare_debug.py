@@ -387,9 +387,10 @@ def harmless(data, row, at, bit):
 
 
 def scan(check, where):
-    """Change single bits: some everywhere, and two in each byte of the section
-    headers. Some of the file only runs, which other checks cover."""
-    objects = compiled(where, "gcc", "-g")
+    """Change single bits: some everywhere, and each one of the section headers.
+    Some of the file only runs, which other checks cover."""
+    # The folder's name would change the layout, and with it which bits matter.
+    objects = compiled(where, "gcc", "-g", f"-ffile-prefix-map={where}=.", f"-ffile-prefix-map={Path.cwd()}=.")
     argv = [*PLAIN, *objects]
     data = link(check, "bald", where/"app", *argv)
     runs = [span(data, ".eh_frame"), (64, 0x1000), (0x1000, 0x2000)]
@@ -397,7 +398,7 @@ def scan(check, where):
     headers = {row[10]+at: (row, at) for row in rows(data) for at in range(64)}
     places = [(p, 1) for p in range(16, len(data), 7)
               if p not in headers and (text[0] <= p < text[1] or not any(a <= p < b for a, b in runs))]
-    places += [(p, bit) for p, (row, at) in headers.items() for bit in sorted({1, 1 << (row[10]//64+at) % 8})
+    places += [(p, bit) for p, (row, at) in headers.items() for bit in (1 << n for n in range(8))
                if not harmless(data, row, at, bit)]
     missed = check.missed(where/"app", [(p, flipped(data, *p), "") for p in places], argv)
     require(not missed, missed)

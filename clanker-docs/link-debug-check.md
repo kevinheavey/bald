@@ -116,7 +116,7 @@ with GNU ld, LLD and Bald, as PIE, fixed and static programs, and accepts them a
 projects with archives, and a program with all that it needs from `libc.a`. For `--emit-relocs`, it links libraries and C++ programs too, and changes the first and last byte of
 each field of every record. It then damages files in every way that the
 tests of `bald-validate-build-id` and `bald-validate-debug` do, and changes every seventh byte of a small
-program outside its loaded headers, padding and unwind table, two bits in each byte of its section headers, and every fifth byte of small
+program outside its loaded headers, padding and unwind table, every bit of its section headers, and every fifth byte of small
 objects from `-r`. Each one has to fail with status 1. Three changes to section headers do no harm, and `harmless` in the test skips them:
 an alignment of 0 instead of 1, the name, place or write permission of an empty section, and a size that differs by zeros at the end.
 `scripts/check-relr-proof.sh --dynamic` runs it and the test of link-time optimization, which needs a Bald with the `lto` feature.
