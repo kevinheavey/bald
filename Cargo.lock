@@ -16539,6 +16539,7 @@ dependencies = [
  "bald-process-lifetime",
  "libc",
  "nix",
+ "rustix",
  "tempfile",
  "windows-sys",
 ]

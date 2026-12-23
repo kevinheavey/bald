@@ -128,3 +128,80 @@ fn the_default_script_of_a_relocatable_link_makes_an_object() {
         assert!(sections.split_whitespace().any(|word| word == name), "no {name}:\n{sections}");
     }
 }
+
+/// A container is often given one file of its host's as the output (`docker
+/// run -v $PWD/app:/work/app`). No rename can replace a mounted file; GNU ld
+/// and LLD write it.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_output_that_is_a_mount_point_is_written_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    assemble(dir.path(), "a", ".globl _start\n_start: ret\n");
+    for name in ["host", "out", "host.map", "out.map", "host.d", "out.d"] {
+        std::fs::write(dir.path().join(name), "old").unwrap();
+    }
+    let inside = "mount --bind host out && mount --bind host.map out.map && mount --bind host.d out.d || exit 77\n\
+                  for i in 1 2 3; do \"$0\" --incremental -Map=out.map --dependency-file=out.d a.o -o out || exit 1; done";
+    for name in ["ld.lld", "ld.bfd"] {
+        let ld = dir.path().join(name);
+        std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_bald"), &ld).unwrap();
+        let output = Command::new("unshare")
+            .args(["-r", "-m", "sh", "-c", inside])
+            .arg(&ld)
+            .env("BALD_CACHE", dir.path().join("cache"))
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr);
+        if output.status.code() == Some(77) || errors.starts_with("unshare:") {
+            eprintln!("skipping: no mount namespace here: {errors}");
+            return;
+        }
+        assert!(output.status.success(), "{name}: {errors}");
+        assert!(std::fs::read(dir.path().join("host")).unwrap().starts_with(b"\x7fELF"), "{name}");
+        for report in ["host.map", "host.d"] {
+            assert_ne!(std::fs::read(dir.path().join(report)).unwrap(), b"old", "{name} {report}");
+        }
+        let left: Vec<_> = (std::fs::read_dir(&dir).unwrap())
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name.contains(".bald-") && !name.contains("cache"))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+        for file in ["host", "host.map", "host.d"] {
+            std::fs::write(dir.path().join(file), "old").unwrap();
+        }
+    }
+}
+
+/// GNU ld writes an output it may write where it may not replace it: another
+/// user's file in another user's directory. Only a file's owner may lease
+/// it, so bald could not tell that no program had it mapped, and refused.
+#[cfg(target_os = "linux")]
+#[test]
+fn another_users_writable_output_is_written_where_its_directory_is_not() {
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::os::unix::process::CommandExt as _;
+    if std::fs::metadata("/proc/self").map(|own| std::os::unix::fs::MetadataExt::uid(&own)).unwrap_or(1) != 0 {
+        eprintln!("skipping: needs root to act as two users");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    assemble(dir.path(), "a", ".globl _start\n_start: ret\n");
+    let ld = dir.path().join("ld.bfd");
+    let bald = env!("CARGO_BIN_EXE_bald");
+    std::fs::hard_link(bald, &ld).or_else(|_| std::fs::copy(bald, &ld).map(drop)).unwrap();
+    let out = dir.path().join("out");
+    std::fs::write(&out, "old").unwrap();
+    std::fs::set_permissions(&out, std::fs::Permissions::from_mode(0o666)).unwrap();
+    let output = Command::new(&ld)
+        .args(["a.o", "-o", "out"])
+        .env("BALD_CACHE", "0")
+        .current_dir(&dir)
+        .uid(65534)
+        .gid(65534)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(std::fs::read(&out).unwrap().starts_with(b"\x7fELF"));
+}
