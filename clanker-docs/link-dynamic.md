@@ -42,7 +42,7 @@ with `cargo build --locked -p bald-elf` or omit each `--bald PATH` pair.
 ```sh
 export LEAN_PATH=$(mktemp -d)
 (cd verification && python3 ../scripts/compile-lean.py --deps \
-    --exe LinkReferenceDynamicMain --exe LinkReferenceCompare LinkDeltaDynamicProofs LinkReferenceDynamicAgreement \
+    --exe LinkReferenceDynamicMain --exe LinkReferenceLinker --exe LinkReferenceCompare LinkDeltaDynamicProofs LinkReferenceDynamicAgreement \
     LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs LinkReferenceDynamicPathProofs DynSearchVerify \
     LinkReferenceDynamicTlsStartupProofs LinkReferenceDynamicImportProofs LinkReferenceDynamicPackProofs \
     LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs LinkReferenceDynamicCompareLocalProofs \
@@ -383,8 +383,8 @@ with both definitions in one library.
 python3 -c 'import ctypes as c; print(c.POINTER(c.c_long).in_dll(c.CDLL("./pair.so"), "ptr")[0])'
 python3 verification/link_dynamic_objects.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_dynamic_got.py "$ref" --bald target/debug/bald-elf
-python3 verification/link_dynamic_local.py "$ref" --bald target/debug/bald-elf
-python3 verification/link_dynamic_visibility.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_dynamic_local.py "$LEAN_PATH/LinkReferenceLinker" --bald target/debug/bald-elf
+python3 verification/link_dynamic_visibility.py "$LEAN_PATH/LinkReferenceLinker" --bald target/debug/bald-elf
 python3 verification/link_dynamic_weak.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_dynamic_needed.py "$ref" --bald target/debug/bald-elf
 ```
@@ -523,7 +523,7 @@ The [replay](../verification/link_dynamic_symbolic.py) combines a weak
 function, data and a dependency under version scripts and preloads.
 
 ```sh
-python3 verification/link_dynamic_symbolic.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_dynamic_symbolic.py "$LEAN_PATH/LinkReferenceLinker" --bald target/debug/bald-elf
 ```
 
 Locally bound GOT operands use [relative slots](../verification/LinkReferenceDynamicFixedProofs.lean),
@@ -937,7 +937,7 @@ The default is `-z norelro`.
 ```sh
 "$ref" -o sealed -z relro -z now -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so
 readelf -Wl sealed
-python3 verification/link_dynamic_relro.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_dynamic_relro.py "$LEAN_PATH/LinkReferenceLinker" --bald target/debug/bald-elf
 ```
 
 The [checker](../verification/LinkReferenceDynamicProtection.lean)
@@ -1243,7 +1243,7 @@ symbol contributes zero. Relative relocations have no symbol lookup.
 This comparison alone makes no claim about implementation bytes.
 
 ```sh
-python3 verification/link_dynamic_scope.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_dynamic_scope.py "$LEAN_PATH/LinkReferenceLinker" --bald target/debug/bald-elf
 ```
 
 The [diamond replay](../verification/link_dynamic_scope.py) rebuilds

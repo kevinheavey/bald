@@ -72,11 +72,7 @@ def diamond(tool, ref, base, when):
         build(tool, ref, path, prefix+args)
     app = base/"app"
     options = OPTS+[left, right]
-    if tool == ref:
-        args = options+["--runtime", common]
-    else:
-        args = ["-rpath-link", base, *options]
-    build(tool, ref, app, prefix+args)
+    build(tool, ref, app, ["-rpath-link", base, *prefix, *options])
     # Each file publishes and requests what its inputs ask for, so the loader
     # makes the same choices in the whole group.
     for path, args in {**outputs, app: ["-rpath-link", base, *options]}.items():
