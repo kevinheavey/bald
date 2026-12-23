@@ -49,24 +49,25 @@ fn matching_pair<A: Abi>(
         R_PPC64_REL16_LO if index > 0 => index - 1,
         _ => return None,
     };
+    Some((pair_at::<A>(bytes, relas, high, is_toc)?, index == high))
+}
+
+/// The first instruction's offset, if the pair starts at `relas[high]`.
+fn pair_at<A: Abi>(bytes: &[u8], relas: Relocations<'_>, high: usize, is_toc: impl Fn(u32) -> bool) -> Option<usize> {
     let (ha, lo) = (relas.get(high)?, relas.get(high + 1)?);
     if ha.rtype() != R_PPC64_REL16_HA
         || lo.rtype() != R_PPC64_REL16_LO
         || ha.sym() != lo.sym()
-        || lo.r_offset != ha.r_offset + 4
+        || lo.r_offset.wrapping_sub(ha.r_offset) != 4
         || (ha.r_addend, lo.r_addend) != (0, 4)
         || !is_toc(ha.sym())
     {
         return None;
     }
     let first = insn(ha.r_offset as usize);
-    if bytes.len() < first + 8 {
+    if first > bytes.len().checked_sub(8)? {
         return None;
     }
     let (one, two) = (read32::<A>(bytes, first), read32::<A>(bytes, first + 4));
-    (matches!(one & 0xffff_0000, ADDIS_R2_R12 | LIS_R2) && two & 0xffff_0000 == ADDI_R2_R2)
-        .then_some((first, index == high))
+    (matches!(one & 0xffff_0000, ADDIS_R2_R12 | LIS_R2) && two & 0xffff_0000 == ADDI_R2_R2).then_some(first)
 }
-
-#[cfg(kani)]
-mod proofs;

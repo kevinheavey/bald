@@ -13,15 +13,18 @@ use rustc_hash::FxHashMap;
 /// x16, which a call may clobber.
 pub fn code(arch: bald_macho_core::Arch, at: u64, target: u64) -> Result<Vec<u8>, String> {
     if arch == bald_macho_core::Arch::X86_64 {
-        let delta =
-            i32::try_from(i128::from(target) - i128::from(at) - 5).map_err(|_| "an x86-64 thunk is out of range")?;
-        let mut code = vec![0xcc; THUNK_SIZE as usize];
-        code[0] = 0xe9;
-        Le::put_at(&mut code, 1, delta);
-        return Ok(code);
+        return Ok(x86_jump(at, target).ok_or("an x86-64 thunk is out of range")?.to_vec());
     }
     const _: () = assert!(bald_macho_thunks::THUNK_SIZE == THUNK_SIZE);
     bald_macho_thunks::code(at, target).map(|bytes| bytes.to_vec()).map_err(|error| error.to_string())
+}
+
+/// `jmp target` at `at`, with traps in the rest of the thunk.
+fn x86_jump(at: u64, target: u64) -> Option<[u8; THUNK_SIZE as usize]> {
+    let delta = i32::try_from(i128::from(target) - i128::from(at) - 5).ok()?;
+    let mut code = [0xe9, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc];
+    code[1..5].copy_from_slice(&delta.to_le_bytes());
+    Some(code)
 }
 
 /// Send each changed object's references to a thunked function it defines
@@ -189,6 +192,3 @@ mod tests {
         }
     }
 }
-
-#[cfg(kani)]
-mod proofs;

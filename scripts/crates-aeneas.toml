@@ -292,3 +292,27 @@ modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFi
 roots = ["crate::Ranges::new", "crate::Ranges::gaps", "crate::Ranges::contains", "crate::Ranges::ascending"]
 cases = "RangeGapsCases"
 modules = { Straight = [], PairSort = [], RangeMerge = [], RangeGaps = ["new_exact", "contains_exact", "gaps_exact", "ascending_exact"] }
+
+[macho-incr-slots]
+roots = ["crate::take_entry"]
+cases = "SlotTakeCases"
+modules = { Straight = [], SlotTake = ["take_entry_exact", "take_entry_next"] }
+
+[macho-incr-thunks]
+roots = ["crate::x86_jump"]
+include = ["bald_macho_incr_place::place::THUNK_SIZE"]
+cases = "JumpThunkCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], JumpThunk = ["x86_jump_exact"] }
+
+[macho-incr-clear]
+roots = ["crate::clear_slot"]
+include = ["bald_macho_incr_ranges::_", "bald_macho_incr_state::AtomState"]
+uses = ["macho-incr-ranges"]
+cases = "ClearSlotCases"
+modules = { ClearSlot = ["clear_gaps_exact", "clear_slot_exact"] }
+
+[ppc64-toc-setup]
+roots = ["crate::absolute_pair", "crate::rewritten", "{impl bald_elf_ppc64::Abi for bald_elf_ppc64::V2}", "{impl bald_elf_ppc64::Abi for bald_elf_ppc64::V2Be}"]
+include = ["bald_elf_ppc64::field::_", "bald_elf_ppc64::R_PPC64_REL16_HA", "bald_elf_ppc64::R_PPC64_REL16_LO", "bald_elf_ppc64::Abi", "bald_elf_ppc64::LD_R2_40_R1", "bald_elf_ppc64::LD_R2_24_R1", "bald_elf_ppc64::V2", "bald_elf_ppc64::V2Be", "bald_elf_ppc64::{impl core::clone::Clone for _}::clone", "bald_elf_ppc64::{impl bald_elf_ppc64::Abi for _}::V1", "bald_elf_ppc64::{impl bald_binary_read::endian::ByteOrder for _}::ENDIAN", "bald_reloc_records::_", "bald_elf_abi::Rela", "bald_elf_abi::_", "bald_binary_read::endian::_"]
+cases = "TocSetupCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], TocWords = [], TocSetup = ["rewritten_exact", "absolute_pair_exact", "still_pair", "abis"] }

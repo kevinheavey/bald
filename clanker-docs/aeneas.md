@@ -88,7 +88,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 121 Kani harnesses:
+The suite replaced 127 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -236,6 +236,16 @@ The suite replaced 121 Kani harnesses:
   row in the output (Kani checked one). They trust Rust to sort by key.
   [LoaderRepair](../verification/aeneas/LoaderRepair.lean): a repair needs the
   exact old relocation and names only its addend, for an image of any size.
+- [SlotTake](../verification/aeneas/SlotTake.lean): a Mach-O patch gives out stub and
+  GOT entries of any width in order, aligned and inside their section.
+  [JumpThunk](../verification/aeneas/JumpThunk.lean): an x86-64 thunk jumps to its
+  target exactly when a 32-bit displacement reaches it.
+  [ClearSlot](../verification/aeneas/ClearSlot.lean): clearing a freed slot writes
+  exactly its bytes that the new image did not write, however many writes there were
+  (Kani checked one). Which slots `clear_slot` is called for is not proved.
+- [TocSetup](../verification/aeneas/TocSetup.lean): both relocations of a ppc64 TOC
+  setup agree on whether it is rewritten, in either byte order and for full and
+  compact relocation tables. The rewrite changes only the first instruction.
 - [ScalarEdits](../verification/aeneas/ScalarEdits.lean): the edits deferred by an
   incremental link name exactly the RELA records which differ, and replaying them
   gives the new records, for tables of any size (Kani checked two records).

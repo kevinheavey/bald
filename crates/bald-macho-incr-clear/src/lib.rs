@@ -209,12 +209,20 @@ fn clear_slot<F: FnMut(u64, u64) -> Option<()>>(
         return Ok(());
     }
     let at = file_offset(atom.addr).ok_or("a freed atom lies outside the file")?;
-    let mut write = fill();
-    for (from, to) in covered.gaps(at, at.checked_add(atom.slot).ok_or("an old slot overflows")?) {
-        write(from, to - from).ok_or("a freed atom cannot be cleared")?;
-    }
-    Ok(())
+    let end = at.checked_add(atom.slot).ok_or("an old slot overflows")?;
+    clear_gaps(covered, at, end, fill()).ok_or("a freed atom cannot be cleared")
 }
 
-#[cfg(kani)]
-mod proofs;
+/// Fill each part of `[at, end)` that `covered` leaves free, until one fails.
+#[inline(always)]
+fn clear_gaps(
+    covered: &bald_macho_incr_ranges::Ranges,
+    at: u64,
+    end: u64,
+    mut fill: impl FnMut(u64, u64) -> Option<()>,
+) -> Option<()> {
+    for (from, to) in covered.gaps(at, end) {
+        fill(from, to - from)?;
+    }
+    Some(())
+}

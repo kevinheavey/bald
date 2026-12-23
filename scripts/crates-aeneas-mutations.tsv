@@ -202,3 +202,12 @@ LoaderPacked	elf-incr-loader	src/lib.rs	None => u64::MAX	None => 0	true	false	Lo
 LoaderRun	elf-incr-loader	src/capture.rs	index.0 >= self.count	index.0 > self.count	true	false	LoaderRepair	offset_exact
 LoaderAddend	elf-incr-loader	src/lib.rs	offset: offset + 16	offset: offset + 8	true	false	LoaderRepair	repair_exact
 LoaderStale	elf-incr-loader	src/lib.rs	|| number(&row[16..]) != old	|| number(&row[16..]) == old	true	false	LoaderRepair	repair_exact
+SlotRoom	macho-incr-slots	src/lib.rs	at + width > size	at + width >= size	some (some 4104, 16)	some (none, 8)	SlotTake	take_entry_exact
+SlotPadding	macho-incr-slots	src/lib.rs	Some(addr + at)	Some(addr + at - at % 4)	some (some 4102, 12)	some (some 4100, 12)	SlotTake	take_entry_exact
+JumpEnd	macho-incr-thunks	src/lib.rs	i128::from(at) - 5)	i128::from(at) - 1)	some (some [233, 0, 1, 0, 0, 204, 204, 204, 204, 204, 204, 204])	some (some [233, 4, 1, 0, 0, 204, 204, 204, 204, 204, 204, 204])	JumpThunk	x86_jump_exact
+JumpTrap	macho-incr-thunks	src/lib.rs	0xcc, 0xcc]	0xcc, 0x90]	some (some (some 204))	some (some (some 144))	JumpThunk	x86_jump_exact
+ClearLength	macho-incr-clear	src/lib.rs	fill(from, to - from)?	fill(from, to - at)?	some true	some false	ClearSlot	clear_gaps_exact
+ClearShared	macho-incr-clear	src/lib.rs	(atom.shared && !starts(atom.addr)) ||	(atom.shared && starts(atom.addr)) ||	some true	some false	ClearSlot	clear_slot_exact
+TocHalf	ppc64-toc-setup	src/lib.rs	if index > 0 => index - 1	if index > 1 => index - 1	some true	some false	TocSetup	rewritten_exact
+TocLis	ppc64-toc-setup	src/lib.rs	LIS_R2 | (one & 0xffff)	ADDIS_R2_R12 | (one & 0xffff)	some [60, 64, 18, 52]	some [60, 76, 18, 52]	TocSetup	absolute_pair_exact
+TocAddend	ppc64-toc-setup	src/lib.rs	(ha.r_addend, lo.r_addend) != (0, 4)	(ha.r_addend, 4) != (0, 4)	some false	some true	TocSetup	rewritten_exact

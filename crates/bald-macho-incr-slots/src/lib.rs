@@ -275,18 +275,17 @@ pub fn allocate(
 /// The next free `width`-byte entry of output section `index`.
 fn take(mini: &mut Mini, index: usize, width: u64) -> Result<u64, String> {
     let section = &mini.out_secs[index];
-    take_entry(&mut mini.cursors[index], section, width).ok_or_else(|| format!("{} has no room left", section.sectname))
+    take_entry(&mut mini.cursors[index], section.addr, section.extent.allocated(), width)
+        .ok_or_else(|| format!("{} has no room left", section.sectname))
 }
 
+/// The next free entry of a section with `size` bytes at `addr`. Entries are aligned to their width in the section.
 #[inline(always)]
-fn take_entry(cursor: &mut u64, section: &bald_macho_core::OutSec, width: u64) -> Option<u64> {
+fn take_entry(cursor: &mut u64, addr: u64, size: u64, width: u64) -> Option<u64> {
     let at = cursor.next_multiple_of(width);
-    if at + width > section.extent.allocated() {
+    if at + width > size {
         return None;
     }
     *cursor = at + width;
-    Some(section.addr + at)
+    Some(addr + at)
 }
-
-#[cfg(kani)]
-mod proofs;
