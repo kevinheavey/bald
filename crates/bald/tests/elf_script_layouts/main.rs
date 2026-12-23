@@ -101,6 +101,7 @@ mod script_layouts_breaking_programs;
 mod script_ownership_and_empty_inputs;
 mod script_reductions;
 mod script_regions_orphans_phdrs_and_lmas;
+mod script_symbol_kinds;
 mod script_symbol_types;
 mod script_symbol_values;
 mod script_unwind_table_beside_data;

@@ -484,6 +484,22 @@ pub fn bin_finish<'link>(
         !property_inputs.is_empty(),
     );
     let mut arm_attributes = None;
+    // The objects' architecture still picks PLT and veneer code when a
+    // script discards their attributes.
+    if riscv_attribute_inputs.is_empty() && scripted && !relocatable && opts.arch.is_arm() {
+        let mut inputs = Vec::new();
+        for (file, object) in files.iter().enumerate() {
+            for (index, section) in object.sections.iter().enumerate() {
+                if object.section_name(section) == b".ARM.attributes" {
+                    inputs.push(bald_input_types::InputSectionId::from_usize_unchecked(file, index));
+                }
+            }
+        }
+        if !inputs.is_empty() {
+            let policy = (opts.lld, opts.no_warn_mismatch);
+            arm_attributes = Some(bald_arm_attributes::merge_output(files, &inputs, policy, |_, _| {})?.1);
+        }
+    }
     let riscv_attributes = if riscv_attribute_inputs.is_empty() {
         None
     } else {
