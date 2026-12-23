@@ -15967,6 +15967,7 @@ version = "4.1.0"
 dependencies = [
  "bald-execution",
  "bald-input-name",
+ "bald-output-lease",
  "bald-output-rename",
  "bald-output-reservation",
  "bald-par",

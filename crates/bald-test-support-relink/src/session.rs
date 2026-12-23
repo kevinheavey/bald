@@ -91,6 +91,9 @@ impl LinkRun {
                 self.stats_ms += crate::timing::stats_total(&stderr);
                 self.log.push_str(&format!("$ {command:?}\n{stderr}"));
                 self.ok = output.status.success();
+                if !self.ok {
+                    self.log.push_str(&format!("{}\n", output.status));
+                }
                 self.verdicts.push(verdict(&stderr));
             }
             Err(e) => {

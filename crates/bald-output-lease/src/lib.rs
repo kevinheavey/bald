@@ -4,7 +4,7 @@
 #![cfg(target_os = "linux")]
 
 use linux_raw_sys::general::{
-    BTRFS_SUPER_MAGIC, EXT4_SUPER_MAGIC, F_OWNER_TID, F_SETOWN_EX, TMPFS_MAGIC, XFS_SUPER_MAGIC, f_owner_ex,
+    BTRFS_SUPER_MAGIC, EXT4_SUPER_MAGIC, F_OWNER_TID, F_SETOWN_EX, F_SETSIG, TMPFS_MAGIC, XFS_SUPER_MAGIC, f_owner_ex,
 };
 use nix::errno::Errno;
 use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
@@ -16,6 +16,25 @@ use std::os::fd::{AsFd as _, AsRawFd as _};
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
+
+/// Take a write lease on `file` and release it at once: the kernel grants
+/// one only while nothing else has the file open or mapped.
+///
+/// Whoever opens the file in between waits, and the kernel signals this
+/// process: with SIGIO unless told otherwise, which would end it without a
+/// word (an editor's or an indexer's open is enough, as is one of the
+/// linker's own read-ahead threads). It sends SIGURG instead, ignored by
+/// default.
+pub fn check_exclusive(file: &File) -> io::Result<()> {
+    let fd = file.as_raw_fd();
+    // SAFETY: file owns fd, and each of these takes an integer.
+    let refused = unsafe {
+        libc::fcntl(fd, F_SETSIG as i32, libc::SIGURG) != 0
+            || libc::fcntl(fd, libc::F_SETLEASE, libc::F_WRLCK) != 0
+            || libc::fcntl(fd, libc::F_SETLEASE, libc::F_UNLCK) != 0
+    };
+    if refused { Err(io::Error::last_os_error()) } else { Ok(()) }
+}
 
 pub struct ReadLease {
     stop: UnixStream,

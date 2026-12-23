@@ -33,3 +33,6 @@ workspace = true
 bald-process-lifetime.workspace = true
 bald-execution.workspace = true
 nix = { workspace = true, features = ["fs", "signal"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+bald-output-lease.workspace = true
