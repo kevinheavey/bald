@@ -3698,6 +3698,7 @@ dependencies = [
  "bald-fast-relink-probe",
  "bald-file-ranges",
  "bald-input-cache-fingerprint",
+ "bald-input-cache-io",
  "bald-input-cache-patch",
  "bald-input-cache-state",
  "bald-input-load",

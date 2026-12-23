@@ -23,6 +23,7 @@ bald-elf-replace-old.workspace = true
 bald-relink-state-map.workspace = true
 bald-chroot.workspace = true
 bald-input-cache-fingerprint.workspace = true
+bald-input-cache-io.workspace = true
 bald-input-types.workspace = true
 bald-elf-image-headers.workspace = true
 bald-args-diagnostics.workspace = true

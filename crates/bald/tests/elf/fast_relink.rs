@@ -390,29 +390,48 @@ fn icf_relinks_refold_instead_of_patching() {
     assert_eq!(run(&exe).status.code(), Some(85));
 }
 
+const IBT: &str = ".section .note.gnu.property,\"a\"\n.p2align 3\n.long 4, 16, 5\n\
+    .asciz \"GNU\"\n.long 0xc0000002, 4, 3\n.p2align 3\n";
+
+/// `f`, whose address is never taken, so that `-z rewrite-endbr` makes its
+/// landing pad a NOP.
+fn padded_function(value: &str) -> String {
+    format!(
+        ".section .text.f,\"ax\",@progbits\n.globl f\n.type f,@function\n\
+             f: endbr64\nmovl ${value}, %eax\nret\n{IBT}"
+    )
+}
+
 #[test]
 fn rewrite_endbr_relinks_preserve_the_landing_pad_transformation() {
     skip_unless!(x86_64_host());
-    // f's address is never taken: replacing its bytes must retain the NOP
-    // transformation and publish the current pre-transformation facts.
-    const IBT: &str = ".section .note.gnu.property,\"a\"\n.p2align 3\n.long 4, 16, 5\n\
-        .asciz \"GNU\"\n.long 0xc0000002, 4, 3\n.p2align 3\n";
-    let function = |value: &str| {
-        format!(
-            ".section .text.f,\"ax\",@progbits\n.globl f\n.type f,@function\n\
-                 f: endbr64\nmovl ${value}, %eax\nret\n{IBT}"
-        )
-    };
-    let mut t = TestDir::new();
-    t.add_source("start.s", &format!("{FAST_START_ASM}{IBT}").replace("value", "f"));
-    t.add_source("f.s", &function("0x2a"));
-    let args = ["--no-fork", "--stats", "-z", "rewrite-endbr"];
-    expect_link(t.link(&args), Verdict::Full);
+    // Replacing f's bytes must retain the NOP transformation and publish the
+    // current pre-transformation facts, in an object and in an archive.
+    for archived in [false, true] {
+        let mut t = TestDir::new();
+        t.add_source("start.s", &format!("{FAST_START_ASM}{IBT}").replace("value", "f"));
+        let f = t.object("f.s", &padded_function("0x2a"));
+        let input = if archived { t.path("libf.a") } else { f.clone() };
+        let input = input.to_str().unwrap();
+        let pack = || {
+            if archived {
+                let _ = std::fs::remove_file(input);
+                assert!(Command::new("ar").args(["rcs", input]).arg(&f).status().unwrap().success());
+            }
+        };
+        pack();
+        // This precedes the start object, which refers to `f`.
+        let args = ["--no-fork", "--stats", "-z", "rewrite-endbr", "--undefined=f", input];
+        expect_link(t.link(&args), Verdict::Full);
 
-    t.object("f.s", &function("0x2b"));
-    let exe = expect_link(t.link(&args), Verdict::Patch);
-    assert_eq!(run(&exe).status.code(), Some(0x2b));
-    assert_eq!(read_output(&exe).unwrap(), link_image(&t, "scratch", &["--no-fork", "-z", "rewrite-endbr"], UNCACHED),);
+        t.object("f.s", &padded_function("0x2b"));
+        pack();
+        let exe = expect_link(t.link(&args), Verdict::Patch);
+        assert_eq!(run(&exe).status.code(), Some(0x2b));
+        let scratch = ["--no-fork", "-z", "rewrite-endbr", "--undefined=f", input];
+        let scratch = link_image(&t, "scratch", &scratch, UNCACHED);
+        assert!(read_output(&exe).unwrap() == scratch, "archived: {archived}");
+    }
 }
 
 #[test]
