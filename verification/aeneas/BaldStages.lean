@@ -93,7 +93,7 @@ structure Understood (s : Stages σ) (files : Files) (args : List String) (d : D
   read : SameReading p.files raw
   bound : ∀ opt i ps, Offers d p.binding.Own opt → Decoded d opt i ps →
     SameFiles p.settings d raw m i ∧ Bound d raw p.files m p.binding opt i ps
-  live : ∀ opt i ps, Offers d p.binding.Own opt → Decoded d opt i ps → Live d p.binding.Own opt m p.live i ps
+  live : ∀ opt i ps, Offers d p.binding.Own opt → Decoded d opt i ps → Live d p.files opt m p.live i ps
 
 /-- Stage 90, and that Bald knows every option that the reference knows. -/
 structure ArgumentsClaim (s : Stages σ) : Prop where
@@ -137,7 +137,7 @@ structure LiveClaim (s : Stages σ) : Prop where
     Extracted d x raw m → SameReading us raw →
     (∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps →
       SameFiles x d raw m i ∧ Bound d raw us m b opt i ps) → s.live x us b = some live →
-    ∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps → Live d b.Own opt m live i ps
+    ∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps → Live d us opt m live i ps
   complete : ∀ files args d x xs raw m us b, Asks files args d → Readable d → Read s files args x raw us → s.bind x us = some b → Arguments files args x xs →
     Extracted d x raw m → SameReading us raw →
     (∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps →
@@ -150,7 +150,7 @@ structure ScanClaim (s : Stages σ) : Prop where
   refuses : ∀ files args d xs raw m p n, Understood s files args d xs raw m p → s.scan p = some n →
     ∀ opt i ps, Supplied d p.binding.Own opt → Decoded d opt i ps → ¬Broken.Missing d.request.gc opt i ps
   complete : ∀ files args d xs raw m p, Understood s files args d xs raw m p →
-    Linked files args → (s.scan p).isSome
+    Linked files args → (s.scan p).isSome ∨ Spared.Strands d.reading d.request
 
 /-- The plan for one target, up to addresses. -/
 structure Planned (d : Demand) (raw : List ByteArray) (m : Match) (p : Program σ) (sizes : List Nat)

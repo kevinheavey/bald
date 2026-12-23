@@ -1,7 +1,7 @@
 import LinkReferenceCommand
 import LinkReferenceNamed
 import LinkReferenceFramePool
-import LinkReferenceBroken
+import LinkReferenceSpared
 
 /-! The end-to-end claim about static x86-64 links: Bald and the
 reference produce the same program from the same command and files.
@@ -184,10 +184,12 @@ fixed during a link, so files and arguments determine both outputs. Other
 linkers accept some programs that the reference refuses, such as one
 without an entry point, so acceptance is not symmetric. -/
 structure Equivalent (bald : Linker) : Prop where
-  /-- Bald links what the reference links, if every field can reach its target
-  and the mergeable sections are well formed. -/
+  /-- Bald links what the reference links, if every field can reach its target,
+  the mergeable sections are well formed, and nothing is missing from the
+  sections that only Bald and GNU ld keep. -/
   accepts : ∀ files args d, Asks files args d →
-    (reference files args).isSome → (bald files args).isSome ∨ Crowded d ∨ Unmergeable d
+    (reference files args).isSome → (bald files args).isSome ∨ Crowded d ∨ Unmergeable d ∨
+      Spared.Strands d.reading d.request
   /-- Bald refuses inputs that contradict each other. -/
   refuses : ∀ files args d, Asks files args d →
     Broken.Contradicts d.reading d.request → bald files args = none

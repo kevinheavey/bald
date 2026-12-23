@@ -130,6 +130,12 @@ The first version asked for more, and Bald, GNU ld and LLD all broke it:
   succeeds, if a 16-bit field reaches its target only in the reference's order of
   sections (`Crowded`). Like LLD, it refuses writable mergeable sections,
   strings without a terminator and uses past the end (`Unmergeable`).
+* With `--gc-sections`, GNU ld and Bald also keep what the relocations of an unloaded
+  note refer to, `_init` and `_fini`, and the names under `KEEP` in GNU ld's script,
+  such as `.jcr`. The reference drops these unless something else needs them, so it links a
+  program where such a section uses an undefined name, and the others refuse it
+  ([Strands](../verification/LinkReferenceSpared.lean),
+  [test](../verification/link_reference_spared.py)).
 * Linkers disagree about the exact value of `_end`, `__bss_start` and similar
   names. [Named](../verification/LinkReferenceNamed.lean) says what each name
   is for, and any value that serves the purpose will do. For example,
@@ -191,7 +197,7 @@ not proved yet that the driver runs these functions, which is part of stream 10.
 | 79 | `ParseClaim` | `Reads`: both parsers see the same sections, symbols, names and relocations |
 | 80 | `ExtractClaim` | `SameFiles`: both load the same objects |
 | 81 | `BindClaim` | `Bound`: each name has the same definition and the same COMDAT groups lose. Two definitions of a name are refused |
-| 82 | `LiveClaim` | `Live`: Bald keeps what the reference keeps |
+| 82 | `LiveClaim` | `Live`: Bald keeps what the reference keeps, and otherwise only what GNU ld keeps too |
 | 83 | `ArrangeClaim.whole` | `Arranged`: each part has room of its own in an output section, in the right order |
 | 84 | `ArrangeClaim.entries` | `Merged`: each entry of a divided section has its bytes in a pool |
 | 85 | `AssignClaim` | `Addressed`: segments that a loader accepts, and symbols at their definitions |
@@ -223,6 +229,8 @@ the reference links the command. 83 and 84 share the function `arrange`, so they
 The claims were compared with the Rust code by hand and are not tested on links. Some first
 versions were wrong, and the same cases can come up in the proofs:
 
+* The reference accepts undefined names in dead code. If Bald keeps such code, it refuses the
+  link. The first claim 82 said that this cannot happen, and claim 86 now allows it (`Strands`).
 * The parser of neither program requires locals to come first. The reference checks it later.
 * The reference defines `__start_x` as zero if no section `x` is live, while Bald leaves the
   name undefined or gives it an address. Claims about values are only about names that live fields use.

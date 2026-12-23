@@ -102,18 +102,19 @@ structure Bound (d : Demand) (raw : List ByteArray) (us : List (Parsed σ)) (m :
 def alive (gc : Bool) (opt : LinkOptions) (i : Input) (ps : List Part) (start : Defn) : List Part :=
   keptBy (Broken.rooted gc opt i ps start) (winners i).find Part.block ps
 
-/-- Stage 82. Bald keeps every section that the reference keeps. A
-section that only Bald keeps cannot make the link fail. Unwind records
-follow their functions, so they are the business of stage 88. -/
-structure Live (d : Demand) (own : List Nat → Prop) (opt : LinkOptions) (m : Match) (live : Nat → Nat → Bool)
+/-- Stage 82. Bald keeps every section that the reference keeps, and the
+others that GNU ld keeps. Unwind records follow their functions, so they are
+the business of stage 88. -/
+structure Live (d : Demand) (us : List (Parsed σ)) (opt : LinkOptions) (m : Match) (live : Nat → Nat → Bool)
     (i : Input) (ps : List Part) : Prop where
   kept : ∀ start, (winners i).find (key opt.start.bytes) = some start →
     ∀ p ∈ alive d.request.gc opt i ps start, p.block.unwind = false →
       ∀ file sec, file < m.slots.length → p.block.id = m.section file sec → live file sec = true
-  harmless : Supplied d own opt → ∀ start, (winners i).find (key opt.start.bytes) = some start →
-    ∀ p ∈ ps, p ∉ alive d.request.gc opt i ps start → p.block.unwind = false →
-      ∀ file sec, file < m.slots.length → p.block.id = m.section file sec → live file sec = true →
-        ∀ a ∈ p.block.sites, ∀ k, a.key = some k → a.weakUndef = false → (oracle i k).isSome
+  extra : d.request.gc = true → ∀ start, (winners i).find (key opt.start.bytes) = some start →
+    ∀ ms, archiveGroup d.request.regular.length d.request.archives d.reading = .ok ms →
+      ∀ p ∈ ps, p.block.unwind = false → ∀ file sec u, us[file]? = some u → sec < u.file.sections.val.length →
+        p.block.id = m.section file sec → live file sec = true →
+          Spared.Keeps (d.request.regular ++ ms) i ps (alive d.request.gc opt i ps start) p.block.id
 
 /-! ## The selected program -/
 
@@ -141,7 +142,7 @@ structure Knows (x : Settings) (d : Demand) (raw : List ByteArray) (us : List (P
     (b : Binding σ) (live : Nat → Nat → Bool) (t : Target) : Prop where
   selects : Selects d t
   world : ∃ opt i ps, Offers d b.Own opt ∧ Decoded d opt i ps ∧ t.job.source.input = i ∧
-    SameFiles x d raw m i ∧ Bound d raw us m b opt i ps ∧ Live d b.Own opt m live i ps ∧
+    SameFiles x d raw m i ∧ Bound d raw us m b opt i ps ∧ Live d us opt m live i ps ∧
     ∃ start, (winners i).find (key opt.start.bytes) = some start ∧ t.job.start = start ∧
       ∀ p ∈ t.job.parts ++ t.tls, p ∈ alive d.request.gc opt i ps start ∧ p.block.unwind = false
 
