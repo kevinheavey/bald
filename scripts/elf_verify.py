@@ -12,6 +12,7 @@ passed. Rules are named so that findings cluster by kind. Only the standard
 library is used (see elf_facts.py).
 """
 
+import re
 import struct
 
 from elf_facts import Elf, NotElf, PT, section_type
@@ -670,6 +671,7 @@ class Checker:
         if versym[0]["size"] // 2 != n:
             self.bad("versym", f".gnu.version has {versym[0]['size'] // 2} entries for {n} symbols")
         known = {0, 1}
+        weak = {}
         for s in self.by_type(SHT_VERDEF):
             strtab = elf.sections[s["link"]]
             off = s["offset"]
@@ -692,11 +694,13 @@ class Checker:
                 _, cnt, _, aux, nxt = elf.u("HHIII", off)
                 a = off + aux
                 for _ in range(cnt):
-                    h, _, other, name, anext = elf.u("IHHII", a)
+                    h, flags, other, name, anext = elf.u("IHHII", a)
                     known.add(other & 0x7FFF)
                     at = strtab["offset"] + name
                     if elf_hash(elf.cbytes(at)) != h:
                         self.bad("verneed", f"vernaux {elf.cstr(at)} hash {h:#x} != {elf_hash(elf.cbytes(at)):#x}")
+                    if flags & 2:
+                        weak[other & 0x7FFF] = elf.cstr(at)
                     if not anext:
                         break
                     a += anext
@@ -708,6 +712,9 @@ class Checker:
             v = elf.u("H", versym[0]["offset"] + 2 * i)[0] & 0x7FFF
             if v not in known:
                 self.bad("versym", f"{syms[i]['name']} has version index {v}, defined nowhere")
+            if v in weak and syms[i]["bind"] != 2 and not syms[i]["shndx"]:
+                self.bad("verneed-weak", f"{syms[i]['name']} needs version {weak[v]}, whose absence "
+                         "VER_FLG_WEAK excuses")
 
 
     def fde_encoding(self, body, at):
@@ -892,6 +899,35 @@ class Checker:
                     break
                 prev = fn
 
+    def riscv_compressed(self):
+        """Code whose mapping symbol names an ISA without C (as `.option
+        norvc` makes the assembler write) has four-byte instructions only."""
+        elf = self.elf
+        if elf.machine != EM_RISCV or not self.final:
+            return
+        marks: dict[int, list[tuple[int, str]]] = {}
+        for tab in self.by_type(SHT_SYMTAB):
+            for sym in elf.symbols(tab):
+                if sym["name"][:2] in ("$x", "$d") and not sym["bind"]:
+                    marks.setdefault(sym["shndx"], []).append((sym["value"], sym["name"]))
+        for index, found in marks.items():
+            if index >= len(elf.sections) or elf.sections[index]["type"] == SHT_NOBITS:
+                continue
+            s = elf.sections[index]
+            found.sort(key=lambda mark: mark[0])
+            ends = [value for value, _ in found[1:]] + [s["addr"] + s["size"]]
+            for (at, name), end in zip(found, ends, strict=True):
+                if not name.startswith("$xrv") or re.search(r"(^\$xrv\d+[a-bd-z]*|_)(c|zca)(\d|_|$)", name):
+                    continue
+                while at + 2 <= end:
+                    word = elf.u("H", s["offset"] + at - s["addr"])[0]
+                    if not word:  # Padding up to the next input section.
+                        break
+                    if word & 3 != 3:
+                        self.bad("riscv-norvc", f"{s['name']} has a compressed instruction at {at:#x}, under {name}")
+                        break
+                    at += 4
+
 
 def check(path):
     with open(path, "rb") as f:
@@ -902,7 +938,8 @@ def check(path):
         return None
     c = Checker(elf)
     for step in (c.structure, c.segments, c.symbols, c.dynamic, c.hashes,
-                 c.versions, c.eh_frame, c.static_relocs, c.groups, c.arm_exidx):
+                 c.versions, c.eh_frame, c.static_relocs, c.groups, c.arm_exidx,
+                 c.riscv_compressed):
         try:
             step()
         except (struct.error, IndexError, KeyError, ZeroDivisionError) as e:

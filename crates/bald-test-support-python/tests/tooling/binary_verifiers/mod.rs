@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use super::{evaluate, successful};
 
 mod elf;
+mod elf_inputs;
 mod macho;
 mod pe;
 
