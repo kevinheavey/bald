@@ -86,19 +86,28 @@ def Settled := match (do bald_args_output_mode.OutputMode.resolve (← start).co
   | _ => false
 
 /-- What the driver gets for one line, without an incremental link. -/
-def built (words : List Std.Str) (incremental : Bool) : Option (Bool × Bool) :=
+def built (words : List Std.Str) (incremental : Bool) : Option (Parser × bald_args_elf.ElfArgs (σ := Unit)) :=
   match (do
     let p ← steps 9 words (← start)
     let diagnostics ← bald_args_state.DiagnosticsState.Insts.CoreDefaultDefault.default
     let script ← bald_args_state.ScriptState.Insts.CoreDefaultDefault.default
     let optimization ← bald_args_state.OptimizationState.Insts.CoreDefaultDefault.default
     let link := {p.link with args := {p.link.args with incremental}}
-    bald_args_build_elf.build_elf_args ⟨none,false,p.layout,link,p.dynamic,diagnostics,script,optimization⟩
-      (.Executable,false) none 0#u64 (true,false) false false).match with
-  | .ok (.Ok a) => some (a.layout.gc_sections,a.layout.eh_frame_hdr)
+    let r ← bald_args_build_elf.build_elf_args ⟨none,false,p.layout,link,p.dynamic,diagnostics,script,optimization⟩
+      (.Executable,false) none 0#u64 (true,false) false false
+    ok (p,r)).match with
+  | .ok (p,.Ok a) => some (p,a)
   | _ => none
 
-def IndexRefused := built [toStr "--no-eh-frame-hdr"] true
+def IndexRefused := (built [toStr "--no-eh-frame-hdr"] true).map fun (_,a) => (a.layout.gc_sections,a.layout.eh_frame_hdr)
 
+/-- Whether only archives are searched, for an output with a dynamic linker by default. -/
+def StaticShared := (built [toStr "-static"] false).bind fun (p,a) =>
+  let elf := {a with layout := {a.layout with dynamic_linker := "ld.so"}}
+  let alone (shared : Bool) :=
+    match (bald_args_output_mode.static_output ⟨{p.common.args with shared},elf⟩).match with
+    | .ok b => some b
+    | _ => none
+  return [← alone false,← alone true]
 
 end CommandCases

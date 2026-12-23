@@ -1792,14 +1792,16 @@ the output, its kind, the entry, forced names, kept sections and stripping are t
 - [BaldStageCommand](../verification/aeneas/BaldStageCommand.lean): `command` joins these. `settles` gives the kind
   of output, and `builds` shows that `build_elf_args` cannot fail and hands the options on. An incremental
   link gets a search table for unwind records that nobody asked for. `options` is the claim's `SameOptions`,
-  for a command after its response files are expanded.
+  for a command after its response files are expanded. `archives` covers a leading `-static`: Bald only searches for
+  archives alone, even after `-Bdynamic`, if the reference makes a static executable.
 - [CommandPlain](../verification/aeneas/CommandPlain.lean): covered words leave every other option of the
   reference at its default. `options` therefore uses constants for definitions and for those finishing options that
   do not leave out symbols, such as `--build-id`. It does not say what Bald's code does with them.
 - [CommandSpelled](../verification/aeneas/CommandSpelled.lean): the reference reads `-L/usr/lib` and `--output=x`
   like two words. Bald splits them before `step`.
 - [LibraryReference](../verification/aeneas/LibraryReference.lean) in the entry `input-selection`: `find` gives the
-  library that the reference gives, for `-lNAME` and `-l:FILE`.
+  library that the reference gives, for `-lNAME` and `-l:FILE`. If that is not a shared library, a search
+  for archives alone gives the same file. The reference refuses a shared library in a static executable.
 
 The covered words are listed in the tables `scopes`, `sections`, `removals`, `kinds` and `operands`. [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists what
 connects the theorems to a whole command.

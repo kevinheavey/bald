@@ -273,7 +273,7 @@ start at the functions that read one option. Stream 90 should remove all of thes
 - It splits a joined value such as `-L/usr/lib` as the reference does.
   [CliJoinedRoute](../verification/aeneas/CliJoinedRoute.lean) proves this for three long options.
 - Both programs expand response files to the same words, and nothing in the environment adds options.
-- `bald-args` changes nothing between `step` and `build_elf_args`, and the driver starts at `_start`.
+- `bald-args` changes nothing between `step` and `build_elf_args` and copies `mode.shared()`. The driver starts at `_start`.
 - A path is its bytes, an `Arc` is its value, and a file exists if opening it finds one.
 
 **Done when** one theorem covers a complete static x86-64 link and its
@@ -801,7 +801,6 @@ the same library for a name.
 **Next**
 - Prove `Opens`: `bald_input::expand_inputs` opens the named files in order. It reads files in parallel, so
   start by moving its choice of files and groups into pure functions.
-- Prove `static_output` of `bald-elf-driver-inputs`, which decides whether shared libraries are searched.
 - Prove that `parse_options` gives each covered word to `step` or `push_file`. The function is too
   large to translate, so split off the choice of a handler.
 - Cover the other options of `LinkReferenceOptions`, 110 of its 148 long names: first `-m`, `-z`, `--build-id`,

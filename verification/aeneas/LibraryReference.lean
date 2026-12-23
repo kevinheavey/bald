@@ -67,6 +67,24 @@ theorem library_eq (yes : String → Bool) (h : ∀ p, Disk.present (m := m) p =
     simp only [archives,pure_bind,firstOf]
     cases (candidates dirs _).find? yes <;> rfl
 
+/-- If that is not a shared library, then a search for archives alone finds the same file. -/
+theorem archive_first {yes : String → Bool} {so a p : String} {dirs : List String}
+    (h : (candidates dirs [so,a]).find? yes = some p) (archive : p ∉ candidates dirs [so]) :
+    (candidates dirs [a]).find? yes = some p := by
+  induction dirs with
+  | nil => cases h
+  | cons d dirs ih =>
+    have split (files) : candidates (d::dirs) files = candidates [d] files ++ candidates dirs files := by
+      simp [candidates]
+    rw [split] at h archive ⊢
+    simp only [candidates,List.flatMap_cons,List.flatMap_nil,List.map_cons,List.map_nil,List.append_nil,
+      List.cons_append,List.nil_append,List.find?_cons,List.mem_cons,not_or] at h ih archive ⊢
+    cases e : yes (System.FilePath.mk d / System.FilePath.mk so).toString <;> simp only [e] at h
+    · cases f : yes (System.FilePath.mk d / System.FilePath.mk a).toString <;> simp only [f] at h ⊢
+      · exact ih h archive.2
+      · exact h
+    · cases h; exact (archive.1 rfl).elim
+
 /-- What it does for `-l:FILE`. -/
 theorem locate_eq (yes : String → Bool) (h : ∀ p, Disk.present (m := m) p = pure (yes p)) (dirs : List String)
     (file : String) (some_ : file.isEmpty = false) (nul : file.contains '\x00' = false)
@@ -224,4 +242,5 @@ theorem same_library {D T F I J : Type} (copy : core.marker.Copy D)
 #print axioms library_eq
 #print axioms locate_eq
 #print axioms same_library
+#print axioms archive_first
 end LibraryReference

@@ -137,6 +137,7 @@ Settled	args	args-output-mode:src/lib.rs	return Ok(gnu.kind());	let _ = gnu; ret
 IndexRefused	args	args-build-elf:src/lib.rs	&& !eh_frame_hdr_explicit	&& eh_frame_hdr_explicit	some (false, false)	some (false, true)	BaldStageCommand	builds
 StripLast	args	args-plain:src/lib.rs	common.args.strip_all &= ld64;	common.args.strip_all &= !ld64;	some [false, true]	some [true, true]	CommandOptions	took_removal
 DiscardLast	args	args-plain:src/lib.rs	common.args.temporaries = Temporaries::All;	common.args.temporaries = Temporaries::None;	some (false, true)	some (false, false)	CommandOptions	took_removal
+StaticShared	args	args-output-mode:src/lib.rs	&& !args.common.shared	&& args.common.shared	some [true, false]	some [false, true]	BaldStageCommand	archives
 ProviderCount	archive-providers	src/lib.rs	counts.iter().all(|&count| count <= 1)	counts.iter().all(|&count| count <= 2)	some (some [[some 1], [some 0, some 2]])	some (some [[some 1], [some 2]])	ProviderLists	group_exact
 ProviderDomain	archive-providers	src/lib.rs	if id >= counts.len() {	if id > counts.len() {	some none	none	ProviderLists	group_exact
 ProviderOutside	archive-providers	src/lib.rs	if id >= providers.len() {	if id > providers.len() {	some (1, [none, some 0])	none	ProviderLists	unique_exact

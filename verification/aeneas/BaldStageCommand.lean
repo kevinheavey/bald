@@ -207,6 +207,28 @@ theorem settles {t : State} {b : Bald σ} (h : Carries t b) (macho : Bool) :
   · exact ⟨.Pie,by simp [bald_args_output_mode.OutputMode.resolve,bald_args_output_mode.Gnu.kind],trivial⟩
   · exact ⟨.Shared,by simp [bald_args_output_mode.OutputMode.resolve,bald_args_output_mode.Gnu.kind],trivial⟩
 
+/-- A leading `-static` makes Bald search for archives alone, even after `-Bdynamic`. That only happens if
+the reference makes a static executable, which refuses a shared library. For any other library
+`LibraryReference.archive_first` says that both find the same file. `finish_plain` excludes a PIE. -/
+theorem archives {t : State} {b : Bald σ} (h : Carries t b) {args : bald_args_elf.LinkArgs (σ := σ)}
+    (shared : bald_args_output_mode.OutputMode.shared b.common.mode = ok args.common.shared)
+    (static : bald_args_output_mode.static_output args = ok true) (position : t.job.kind ≠ .pie) :
+    t.job.kind = .executable := by
+  have apart : args.common.shared = false := by
+    unfold bald_args_output_mode.static_output at static
+    cases e : args.common.shared
+    · rfl
+    · simp [e] at static
+  obtain ⟨g,mode,kind⟩ := h.kind
+  rw [mode,apart] at shared
+  generalize t.job.kind = q at kind position
+  cases kind
+  · rfl
+  · exact (position rfl).elim
+  · simp [bald_args_output_mode.OutputMode.shared,bald_args_output_mode.OutputMode.requests,
+      bald_args_output_mode.Gnu.kind,bald_args_elf.OutputKind.is_shared,bald_args_elf.OutputKind.is_pie,
+      bald_args_elf.OutputKind.is_relocatable] at shared
+
 /-- **The stage.** Bald accepts each covered command line that the reference
 accepts, whatever iterator holds its words. Every list of inputs, setting and
 option below then says the same as the reference's job, and no group is open. -/
@@ -300,4 +322,5 @@ theorem options {files : Files} {args raw words : List String}
 #print axioms options
 #print axioms builds
 #print axioms settles
+#print axioms archives
 end BaldStageCommand
