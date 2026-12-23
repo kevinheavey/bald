@@ -106,7 +106,7 @@ theorem finish (l : List Std.U8) (off : Nat) (x y z : Nat) (v : Int) (start : 3 
   exact (overlay l (codes [x, y, z]) (codes [0, 0, 0, 0]) [] (little 4 (CoreLink.Patch.word 4 v)) (off - 3) (off - 3 + 3) (by simp [codes]) (by simp [codes, little_length])).symm
 
 /-- What a rewritten first byte is, for a REX or a REX2 prefix. -/
-theorem bytes (r : Nat) (lt : r < 8) :
+theorem register_bytes (r : Nat) (lt : r < 8) :
     (⟨(byte (8 * r + 5)).bv >>> 3⟩ &&& 7#u8 : Std.U8) = byte r ∧ 192#u8 ||| byte r = byte (0xc0 + r) ∧
       (r = 4 → byte (0xc0 + r) = byte 0xc4) ∧ (byte (8 * r + 5) &&& 199#u8) = 5#u8 ∧
       128#u8 ||| ⟨(byte r).bv <<< 3⟩ ||| byte r = byte (0x80 + 9 * r) := by
@@ -144,7 +144,7 @@ theorem rewrite_run (s src : Slice Std.U8) (off o : Std.Usize) (kind : bald_relo
   simp only [UScalar.ofNatCore_val_eq] at a_is c_is x_is y_is z_is
   obtain ⟨t, u, v, one, two, three, v_is⟩ := triple s off x y z (byte q) (byte e) (byte m) start room x_is y_is z_is
   refine ⟨v, ?_, v_is⟩
-  obtain ⟨reg, mov, _, _, lea⟩ := bytes r lt
+  obtain ⟨reg, mov, _, _, lea⟩ := register_bytes r lt
   have base := has_p.read a a_is
   have mode := has_m.read c c_is
   have shift (b : Std.U8) := Straight.shr b 3#i32 (by decide)
@@ -186,7 +186,7 @@ theorem relaxable (src : Slice Std.U8) (at_ : Std.U64) (o : Std.Usize) (rtype : 
   simp only [UScalar.ofNatCore_val_eq] at a_is b_is c_is e_is
   have low : ¬ o < 3#usize := by simp [UScalar.lt_equiv]; omega
   have high : ¬ e > Slice.len src := by simp [UScalar.lt_equiv]; omega
-  obtain ⟨reg, _, _, rip_, _⟩ := bytes r lt
+  obtain ⟨reg, _, _, rip_, _⟩ := register_bytes r lt
   have one := has_p.read a a_is
   have two := has_op.read b b_is
   have three := has_m.read c c_is
@@ -278,7 +278,7 @@ theorem evex_run (src : Slice Std.U8) (at_ : Std.U64) {f : Form} (h : evexForm (
   have t0 : (byte p0 &&& 111#u8 != 100#u8) = false := by rw [show 111#u8 = byte 0x6f from rfl, masked _ _ _ m0]; decide
   have t1 : (byte p1 &&& 135#u8 != 132#u8) = false := by rw [show 135#u8 = byte 0x87 from rfl, masked _ _ _ m1]; decide
   have t2 : (byte p2 &&& 243#u8 != 16#u8) = false := by rw [show 243#u8 = byte 0xf3 from rfl, masked _ _ _ m2]; decide
-  obtain ⟨reg, mov, _, rip_, _⟩ := bytes r lt
+  obtain ⟨reg, mov, _, rip_, _⟩ := register_bytes r lt
   have t3 : (byte (8 * r + 5) &&& 199#u8 != 5#u8) = false := by rw [rip_]; decide
   have t4 : ((-4)#i64 != (-4)#i64) = false := by decide
   have s2 (b : Std.U8) : b >>> 2#i32 = ok ⟨b.bv >>> 2⟩ := Straight.shr b 2#i32 (by decide)

@@ -262,3 +262,28 @@ fn distances_from_addresses_between_sections() {
         }
     }
 }
+
+/// A reference by name to a symbol in a discarded section reported it as
+/// undefined. GNU ld clears the field, as for a reference by section.
+#[test]
+fn references_to_discarded_definitions_are_cleared() {
+    let Some(t) = mc_tools(&[]).then(P::new) else { return };
+    let script = "SECTIONS { /DISCARD/ : { *(.gone) } .text __image_base__ + 0x1000 : { *(.text) }
+         .data BLOCK(0x1000) : { *(.data) } .reloc BLOCK(0x1000) : { *(.reloc) } }";
+    let definition = "\t.section .gone,\"dw\"\n\t.long 0\n\t.globl gone\ngone:\n\t.long 7\n";
+    for (target, pointer) in TARGETS.into_iter().zip([".quad", ".long"]) {
+        let user = format!(
+            "\t.text\n\t.globl start\nstart:\n\tret\n\t.data\n\t.long 0x5a5a1234\n\t{pointer} gone\n\t.rva gone\n\
+             \t.long 0x5a5a5678\n"
+        );
+        let both = t.assemble("both", target, &format!("{user}{definition}"));
+        let (user, definition) = (t.assemble("user", target, &user), t.assemble("definition", target, definition));
+        for inputs in [&[&*both][..], &[&*user, &*definition], &[&*definition, &*user]] {
+            let image = std::fs::read(link(&t, target, script, &[], inputs)).unwrap();
+            let start = image.windows(4).position(|bytes| bytes == 0x5a5a_1234_u32.to_le_bytes()).unwrap() + 4;
+            let length = image[start..].windows(4).position(|bytes| bytes == 0x5a5a_5678_u32.to_le_bytes()).unwrap();
+            assert_eq!(length, if pointer == ".quad" { 12 } else { 8 }, "{target}");
+            assert!(image[start..start + length].iter().all(|&byte| byte == 0), "{target} {inputs:?}");
+        }
+    }
+}

@@ -424,7 +424,7 @@ opaque = ["bald_input_relocations::lazy::LazyRelocations"]
 types = ["bald_global_name.ShortBytes", "bald_input_decompress.sections.Overrides", "bald_input_facts.section_sizes.SectionSizes", "bald_input_facts.symbol_features.SymbolFeatures", "bald_input_relocations.lazy.LazyRelocations", "bald_input_storage.LinkStorage", "bald_section_class.SectionClass", "bald_section_class.features.NameFlags", "bald_section_class.features.SectionFeatures"]
 functions = ["bald_global_name.ShortBytes.get"]
 cases = "BaldStageCases"
-modules = { BaldStageTables = ["output_exact", "merge_exact"], BaldStage = [], BaldStageNames = [], BaldStageLayout = [], BaldStageOutput = [], FrameMap = ["read_only"], FrameStages = ["planned"], FrameTouches = ["records_within", "touches"], BaldStages = [], LiveTables = ["live_of_tables", "live_of_groups"], BaldStageEntries = ["merged_of_tables"], BaldStageSited = ["sited"], BaldJoinInputs = [], BaldJoinLayout = [], BaldJoinImage = [], BaldJoin = ["join"], SectionFields = [], BaldStageFields = ["places_apart", "fields_of_fillings", "applied"], BaldDriver = ["drives", "driver_equivalent"] }
+modules = { BaldStageTables = ["output_exact", "merge_exact"], BaldStage = [], BaldStageNames = [], BaldStageLayout = [], BaldStageOutput = [], FrameMap = ["read_only"], FrameStages = ["planned"], FrameTouches = ["records_within", "touches"], BaldStages = [], LiveTables = ["live_of_tables", "live_of_groups"], BaldStageEntries = ["merged_of_tables"], BaldStageSited = ["sited"], BaldJoinInputs = [], BaldJoinLayout = [], SectionFields = [], BaldStageFields = ["places_apart", "fields_of_fillings", "applied"], BaldJoinImage = [], BaldJoin = ["join"], BaldDriver = ["drives", "driver_equivalent"] }
 
 [output-section-headers]
 roots = ["crate::write", "crate::section_names", "crate::_::headers", "crate::_::file_size", "crate::_::count"]
@@ -969,6 +969,18 @@ functions = ["bald_input_types.ObjectFile.section_bytes", "bald_layout_placement
 parallel = true
 cases = "ContentRangesCases"
 modules = { Straight = [], LoopRounds = [], ContentRanges = ["misplaced", "outside", "jobs_apart", "jobs_placed", "one_job"], ContentPlaced = ["placed", "placed_apart"] }
+
+# Two names are equal if their bytes are. Bald compares the pointers first.
+[layout-bin-merge-equal]
+uses = ["layout-bin-merge-dedup"]
+roots = ["crate::group_equal", "crate::_::same"]
+include = ["bald_layout_bin_merge_core::MergeInputId", "bald_layout_bin_merge_core::_::index", "bald_layout_bin_merge_core::_::from_usize_unchecked"]
+opaque = ["crate::same_bytes"]
+cases = "MergeEqualCases"
+modules = { MergeEqual = ["same_sound", "group_equal_sound"] }
+
+[layout-bin-merge-equal.models]
+"same_bytes" = "fun a b => ok (a.val = b.val)"
 
 [layout-bin-merge-parts]
 uses = ["layout-bin-merge-dedup"]
