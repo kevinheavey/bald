@@ -140,16 +140,6 @@ prepare_mir() {
         cargo build --locked -p bald-elf --no-default-features
 }
 
-# Lean still compiles when the linker for the MIR is ready. Build meanwhile what
-# check_dynamic_mir and prepare_images ask Cargo for later.
-build_ahead() {
-    cargo test --locked --no-run -p bald-output-dyn-meta --test version_writer
-    cargo test --locked --no-run -p bald-layout-dyn-strings --lib
-    cargo test --locked --no-run -p bald-resolve-extract-drain --test equivalence
-    cargo build --locked -p bald-validate-capture --example link_snapshot
-    cargo build --locked -p bald-elf --features lto
-}
-
 check_dynamic_mir() {
     python3 verification/dyn_writer_native.py
     cargo test --locked -p bald-layout-dyn-strings --lib version_probe
@@ -169,7 +159,8 @@ check_dynamic_mir() {
 
 prepare_images() {
     if [[ $mode != --static ]]; then
-        cargo build --locked -p bald-elf --features lto
+        # The native codecs of the default features would rebuild almost every crate.
+        cargo build --locked -p bald-elf --no-default-features --features lto
         python3 verification/dyn_lto_native.py --linker "${CARGO_TARGET_DIR:-target}/debug/bald-elf"
         # The next build replaces this linker with one without LTO.
         python3 verification/system_link_compare_lto.py "$out/LinkReferenceLinker" \
@@ -449,7 +440,6 @@ if [[ "$mode" == --dynamic ]]; then
     ) &
     modules=$!
     prepare_mir
-    build_ahead
     wait "$modules"
     check_dynamic_mir
     prepare_images
