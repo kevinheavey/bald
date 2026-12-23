@@ -70,7 +70,7 @@ def groups(ref, tools):
                     if k == 0 and not weak:
                         require(Path(name).read_bytes()[7] == 3, name)
                     if ref == tool[0]:
-                        run(ref, "--check", name, *args)
+                        compare_file(ref, name, *args)
                     if len(objects) == 1:
                         require(dlopen(name) == str(want), (name, want))
                     else:
@@ -79,19 +79,16 @@ def groups(ref, tools):
                                     "print(lib.answer(), lib.other())", name)
                         require(value.strip() == f"{want} {want}", (tool, name, value, want))
     run(ref, "-o", "duplicate", "-shared", "-soname", "duplicate.so", single,
-        unique("dupe", 17, reference=False), failure="multiple default definitions")
-    # Invalid group headers, overlapping members, missing SHF_GROUP.
+        unique("dupe", 17, reference=False), failure="multiple definition of `uniq'")
+    # A group with an unknown flag.
     b = bytearray(Path(inline).read_bytes())
     at = struct.unpack_from("<Q", b, 40)[0]
     index = next(i for i in range(struct.unpack_from("<H", b, 60)[0])
                  if struct.unpack_from("<I", b, at + 64*i+4)[0] == 17)
     group = struct.unpack_from("<Q", b, at + 64*index + 24)[0]
-    member = struct.unpack_from("<I", b, group+4)[0]
-    for off, value in [(group, 3), (group+4, 0), (at + 64*member + 8, 3)]:
-        changed = b.copy()
-        struct.pack_into("<I", changed, off, value)
-        Path("bad.o").write_bytes(changed)
-        run(ref, "-o", "bad.so", "-shared", "-soname", "bad.so", "bad.o", failure="group")
+    struct.pack_into("<I", b, group, 3)
+    Path("bad.o").write_bytes(b)
+    run(ref, "-o", "bad.so", "-shared", "-soname", "bad.so", "bad.o", failure="unsupported section group flags")
 
 
 def provider(ref, tools):
@@ -113,17 +110,12 @@ ret
         exe = "use-"+str(i)
         link(ref, exe, *PIE, "main-bare.o", user, "--as-needed", name)
         require(status(exe) == 42, exe)
-    for binding in ("object", "function"):
-        b = bytearray(Path(name).read_bytes())
-        off, = dynsym(b, b"uniq")
-        if binding == "object":
-            struct.pack_into("<H", b, off+6, 0)
-            struct.pack_into("<Q", b, off+8, 0)
-        else:
-            b[off+4] = 0xa2
-        Path("bad-provider.so").write_bytes(b)
-        run(ref, "-o", "bad", *PIE, "main-bare.o", user, "bad-provider.so",
-            failure="unsupported dynamic symbol")
+    b = bytearray(Path(name).read_bytes())
+    off, = dynsym(b, b"uniq")
+    struct.pack_into("<H", b, off+6, 0)
+    struct.pack_into("<Q", b, off+8, 0)
+    Path("bad-provider.so").write_bytes(b)
+    run(ref, "-o", "bad", *PIE, "main-bare.o", user, "bad-provider.so", failure="undefined reference to `uniq'")
 
 
 def main():

@@ -1090,6 +1090,10 @@ private def Context.copies (c : Context) : Result Unit := do
           require (s.value == copied.value && bytes c.b (p+4) % 16 == t.kind && number c.b (p+16) 8 == t.size)
             s!"`{t.name}' is not the copied variable"
           require (s.version.isSome || index.all fun p => number c.b p 2 == 1) s!"different version of `{t.name}'"
+        for i in c.rows.getD (letters t.name) [] do
+          let some s := (c.v.symbol c.b i).filter fun s => s.defined && s.value == copied.value && s.version.isSome | continue
+          require (lib.symbols.any fun u => u.defined && u.value == home.value && u.name == t.name && s.version == version u.version)
+            s!"different version of `{t.name}'"
 
 /-- Places that the loader knows without following a reference. -/
 private def Context.seeds (c : Context) : Result (Array (Step c)) := do
@@ -1173,12 +1177,12 @@ private def ends (p : Nat → Bool) : Nat → Nat → Option Nat
   | fuel+1, i => if p i then some i else ends p fuel (i+1)
 
 /-- The number of dynamic symbols that the loader can find, from the hash
-table that it searches. Section headers may be gone. -/
-private def count (v : View) (b : ByteArray) : Nat := (do
+table that it searches. Section headers may be gone. A file has no room for more than `b.size` of anything. -/
+private def count (v : View) (b : ByteArray) : Nat := (Option.filter (· ≤ b.size) do
   let word := fun a => (v.offset b a 4).map fun p => number b p 4
   if let some table := v.tags.lookup 4 then return ← word (table+4)
   let table ← v.tags.lookup 0x6ffffef5
-  let buckets ← word table
+  let buckets ← (word table).filter (· ≤ b.size)
   let first ← word (table+4)
   let start := table+16+8*(← word (table+8))
   let last ← (List.range buckets).foldlM (fun m i => return max m (← word (start+4*i))) 0

@@ -6,9 +6,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from link_libc import ARGS
 from link_libc_rust import SOURCE, execute
-from link_reference_tools import at, compare_linked, require, run, unwind_linked
+from link_reference_tools import at, compare_linked, hosted, require, run, unwind_linked
 
 
 HOST = Path(__file__).with_suffix(".c").resolve()
@@ -67,7 +66,7 @@ def compare(ref, bald, rustc, runtime):
     run(rustc, "--edition=2024", "-Copt-level=2", "-Cprefer-dynamic", "-Cpanic=unwind",
         "-Crelocation-model=pie", "--emit=obj", "--cfg", "c_entry", "-Cforce-unwind-tables=n",
         SOURCE, "-o", obj)
-    args = ["-rpath", libdir, *ARGS, "--rust-std", runtime, obj]
+    args = hosted("-rpath", libdir, runtime, obj)
     out = Path("panic")
     run(ref, "-o", out, *args)
     execute(out, False)

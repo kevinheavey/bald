@@ -1010,7 +1010,7 @@ Split from [stream 1](#stream-1-one-linker). Own `LinkReferenceDynamic*` and the
 **Now:** the [older dynamic command](link-dynamic.md) remains as an auditor of other linkers'
 images. Its models still use profiles, such as TLS provider, TLS consumer, glibc startup and
 language library. The C++, Rust and TLS proofs depend on them.
-[`LinkReferenceCompare`](system-link.md#comparing-other-linkers) replaces most of its modes.
+[`LinkReferenceCompare`](system-link.md#comparing-other-linkers) replaces its modes.
 
 [`SystemLinkMemoryProofs`](../verification/SystemLinkMemoryProofs.lean) says what a planned
 image and the files compared with it [hold in memory](system-link.md#in-memory). It covers pointers, GOT words,
@@ -1030,22 +1030,38 @@ About 670 of the 1070 theorem declarations in `LinkReferenceDynamic*` still depe
 link, but about 170 of them are only fields of its structures. The others do not mention it, but some are about functions that only the
 older command uses. No theorem has been dropped.
 
+No test uses the older command any more. They link with `LinkReferenceLinker`, compare with `LinkReferenceCompare` and
+use `SystemLinkRunMain` for host programs and resolvers. Bald's loop over the libraries is still executed by
+[`dyn_proof.py`](../verification/dyn_proof.py), and `Choosing.executed` covers it for planned links.
+
 **Next**
-- The older command only links and checks its own output now: `LinkReferenceCompare` and `SystemLinkRunMain` have
-  replaced its `--compare` modes.
-- Every theorem of the captured commands (`Capture*`, `Program*`, `Publication*`) and of the list that used to be here has a row in the table now.
-  Those of `TlsScopeProofs` and `TlsCrtProofs` stay. A script has found every theorem that depends on `Job` in a table, apart from fields of
-  structures. What the rows say comes from reading both statements.
-- `link_dynamic_publication_graph.py` and `link_dynamic_publication.py` still run the older audits, which also run the Rust loop that keeps
-  libraries. [`system_link_graph.py`](../verification/system_link_graph.py) takes the same graphs without that loop. Give the loop's
-  use bits to `Choosing.executed` before deleting the older ones.
-- The comparison of libraries no longer depends on a profile. What still does is in `RuntimeAgreed`, `RuntimeBindings`,
-  `RuntimeScope` and `RuntimeProviders`.
-- `ImportProofs.importedAddress` is about a rewrite that the linker does not make. The older command turns `lea` of an imported name into a
-  load from the GOT. A planned program copies the variable or takes the address of a PLT entry instead, like the other linkers. Ask Kevin before deleting it.
-- Port what is left and remove each profile. For vtables, `RuntimeVtable*`, start from
-  `Points` in [`SystemLinkSight`](../verification/SystemLinkSight.lean), which says what a pointer in any compared file holds.
-  With the last startup audit, remove the synthesized glibc stub and the fixed import list in `LinkReferenceDynamicLibcInput.lean`.
+- Delete the older command, `Job`, the profiles, the synthesized glibc stub and the fixed import list. Nothing outside
+  `LinkReferenceDynamic*` and `LinkDeltaDynamic*` depends on `Job` now, which a script checked for each declaration, theorems included.
+  Every theorem that depends on it is in the table below. What the rows say comes from reading both statements.
+- Ask Kevin before deleting the few whose replacement says something else: `ImportProofs.importedAddress`, `Archives.indexed`,
+  `GcTables.*`, `GcRuntime.cell` and `Pie.reachable`. The first is about a rewrite that the linker does not make. The older command turns
+  `lea` of an imported name into a load from the GOT. A planned program copies the variable or takes the address of a PLT entry instead,
+  like the other linkers.
+- Then remove the options that only that command has, such as `--glibc` and `--rust-std`, and rewrite [its document](link-dynamic.md).
+
+The moved tests found these differences, most of which the tests now expect. Each can be fixed on its own.
+
+In the linker, compared with GNU ld or LLD:
+- A library's undefined symbols. GNU ld also looks in the libraries that it needs, through `-rpath-link` and `DT_NEEDED`, and refuses
+  what none of them has. We ignore indirect libraries. So we link a program whose indirect library or version is missing, and
+  refuse one whose library gets `_Unwind_Resume` through another library. A library that `--as-needed` drops turns the check off.
+- GNU ld exports a program's symbol that only an indirect library needs. We do not, so such a program does not start.
+- GNU ld extracts an archive member that defines a tentative name. We do not.
+- Archive members and libraries with versions, where `gap` in [`link_dynamic_archives.py`](../verification/link_dynamic_archives.py) lists each case.
+- GNU ld copies the whole variable for a larger alias at the same address, and does not export an alias that an earlier library defines.
+- A shared object or PIE with a request for an executable stack gets an ordinary one without a message.
+- GNU ld refuses some inputs that we and LLD take: a wrong archive index, an odd section group, an address of an indirect function
+  plus an offset, `.preinit_array` in a shared object, and TLS code whose sequence is damaged.
+
+In the comparison:
+- It accepts a writable segment that is also executable.
+- It refuses a GNU ld file that names a protected thread-local variable in its own requests.
+- Unwinding accepts a record without augmentation data whose CIE says that it has some.
 
 [Streams 68 to 70](#streams-66-to-74-replace-the-rust-validators) edit the comparison too,
 so make small commits.

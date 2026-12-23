@@ -251,7 +251,8 @@ def checkTarget (file : ObjectFile) (what : String) (k : Key) : Result Unit := d
   if p.link.isGlobal k then
     let g := p.link.source.globals[k]!
     if place == .missing then
-      require (!g.strong || (p.shared && !p.options.defs && g.visibility == 0))
+      -- Another file can supply a plain name later, but a version comes from a library of this link.
+      require (!(p.shared && g.name.contains '@') && (!g.strong || (p.shared && !p.options.defs && g.visibility == 0)))
         s!"{file.path}: undefined reference to `{g.name}'"
     if let .shared l _ := place then
       require (g.visibility == 0) s!"{file.path}: hidden symbol {g.name} is defined in {p.link.source.libraries[l]!.path}"

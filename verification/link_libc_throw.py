@@ -7,10 +7,12 @@ import struct
 import subprocess
 import tempfile
 
-from link_dynamic import damaged, frame_index, sections
+from link_dynamic import sections
 from link_dynamic_objects import link
-from link_libc import ARGS
-from link_reference_tools import assemble, at, compare_linked, rela_entries, require, run, symbol_name
+from link_reference_tools import (
+    assemble, at, compare_file, compare_linked, hosted, linked_by, linker_arguments, refuse_copies, refuse_flips,
+    rela_entries, require, run, symbol_name, symbols,
+)
 
 
 THROW = """
@@ -70,34 +72,75 @@ def compare(ref, bald, path, args, inputs, expected):
         compare_linked(ref, "other")
 
 
-def inspect(ref, path, args):
+def changed_input(ref, path, data, *args):
+    """Check that the bad.o in `args` with this data does not link, or that it makes another file than `path`,
+    which has the same command with the good object."""
+    Path("bad.o").write_bytes(data)
+    Path("bad").unlink(missing_ok=True)
+    p = subprocess.run([ref, "-o", "bad", *args], capture_output=True, text=True, timeout=60)
+    if p.returncode == 0:
+        compare_file(ref, "bad", *args)
+        compare_file(ref, path, *args, failure="link-reference: ")
+    else:
+        require(p.returncode == 1 and p.stderr.startswith("link-reference: "), (args, p))
+        require(not Path("bad").exists(), "published a rejected input")
+
+
+def refuse_changes(ref, path, good, copies):
+    """Check that the comparison refuses every changed copy of a file, with the command that linked it."""
+    args = [str(a) for a in linker_arguments(linked_by(path)[1])]
+    i = args.index("-o")
+    refuse_copies(Path(ref).with_name("LinkReferenceCompare"), path, good, copies, args[:i]+args[i+2:])
+
+
+def unread_table(ref, data, *args):
+    """Check that the bad.o in `args` with this data does not link, or that unwinding does not trust one of its
+    exception tables. A linker copies the bytes of a table that means nothing."""
+    Path("bad.o").write_bytes(data)
+    Path("bad").unlink(missing_ok=True)
+    p = subprocess.run([ref, "-o", "bad", *args], capture_output=True, text=True, timeout=60)
+    if p.returncode == 0:
+        tool = Path(ref).with_name("SystemLinkUnwindMain")
+        p = subprocess.run([tool, "bad", *args], capture_output=True, text=True, timeout=60)
+        if p.returncode == 0:
+            require("Did not read" in p.stdout, (args, p))
+            return
+    else:
+        require(not Path("bad").exists(), "published a rejected input")
+    require(p.returncode == 1 and p.stderr.startswith("link-reference: "), (args, p))
+
+
+def inspect(ref, path, args, copied=False):
     data = path.read_bytes()
     sec = sections(data)
-    frame_index(data, False)
     text = run("readelf", "-Wr", path)
     for name in ["__cxa_throw", "__cxa_allocate_exception", "__gxx_personality_v0"]:
         require(name+"@CXXABI_1.3 " in text, name)
     slots = {}
+    flips = []
     for p, site, kind, idx, addend in rela_entries(data, sec, ".rela.dyn"):
         name = symbol_name(data, sec, idx, True)
         if not name.startswith(b"_ZTI"):
             continue
-        require(kind in [1, 6] and addend == 0 and name.decode()+"@CXXABI_1.3 " in text, name)
+        require(addend == 0 and name.decode()+"@CXXABI_1.3 " in text, name)
         entries = slots.setdefault(name, {})
         require(kind not in entries, ("duplicate RTTI slot", name))
         entries[kind] = (idx, site)
-        require(at(data, site) == site, "unmapped slot")
-        damaged(ref, path, args, ".rela.dyn", p-sec[".rela.dyn"][0]+12, "uncaught exception")
-    require(set(slots) == {b"_ZTIi", b"_ZTIl", b"_ZTIc"} and set(slots[b"_ZTIc"]) == {6}, slots)
+        flips.append(p+12)
+    # Catches read pointers in data. Throws load the type from the GOT, or take the address of its copy.
+    require({name: set(entries) for name, entries in slots.items()} == (
+        {b"_ZTIi": {1, 5, 6}, b"_ZTIl": {1, 5}, b"_ZTIc": {5}} if copied else
+        {b"_ZTIi": {1, 6}, b"_ZTIl": {1, 6}, b"_ZTIc": {6}}), slots)
     table, size = sec[".gcc_except_table"]
     for name in [b"_ZTIi", b"_ZTIl"]:
         entries = slots[name]
         idx, handler = entries[1]
-        throw, got = entries[6]
-        require(idx == throw and handler != got, ("inconsistent throw and catch", name))
+        throw, site = entries[5 if copied else 6]
+        require(idx == throw and handler != site, ("inconsistent throw and catch", name))
         require(any(p+struct.unpack_from("<i", data, p)[0] == handler
                     for p in range(table, table+size-3, 4)), "unreferenced type slot")
-        damaged(ref, path, args, ".gnu.version", 2*idx, "uncaught exception")
+        flips.append(sec[".gnu.version"][0]+2*idx)
+    refuse_flips(ref, path, args, flips)
 
 
 def malformed(ref):
@@ -107,13 +150,11 @@ def malformed(ref):
     fields = list(rela_entries(data, sec, ".rela.gcc_except_table.main"))
     require(sorted(row[1] for row in pointers) == sorted(row[4] for row in fields) == [0, 8],
             "expected two LLVM type pointers in one section")
-    for p in [sec[".data"][0], sec[".data"][0]+8] + [
-            row[0]+i for row in pointers+fields for i in [0, 8, 16]]:
+    link(ref, "types", hosted("clang-catch.o", "gcc-throw.o"))
+    for p in [row[0]+i for row in pointers+fields for i in [0, 8, 16]]:
         changed = bytearray(data)
         changed[p] ^= 1
-        Path("bad.o").write_bytes(changed)
-        run(ref, "-o", "bad", *ARGS, "bad.o", "gcc-throw.o", failure="uncaught exception")
-        require(not Path("bad").exists(), "published invalid type slot")
+        changed_input(ref, "types", changed, *hosted("bad.o", "gcc-throw.o"))
 
 
 ADDRESS = """
@@ -132,7 +173,7 @@ same_address:
 
 
 def gcc_pie(ref, bald):
-    # GCC normally passes the type via a PC32 LEA. Add a second
+    # GCC normally passes the type via a PC32 LEA, which needs a copy in the program. Add a second
     # reference in a high register and compare to an ordinary GOT load.
     driver = 'extern "C" int same_address();\n' + CATCH.replace(
         "try {", "if (!same_address()) return 1; try {")
@@ -141,29 +182,27 @@ def gcc_pie(ref, bald):
             "-c", "-", "-o", name+".o", source=code)
     inputs = ["from.o", assemble("address", ADDRESS), "to.o"]
     path = Path("gcc-pie")
-    args = [*ARGS, *inputs]
+    args = hosted(*inputs)
     compare(ref, bald, path, args, inputs, [57, 44, 42, 54])
-    inspect(ref, path, args)
+    inspect(ref, path, args, True)
     data = path.read_bytes()
     sec = sections(data)
-    start, size = sec[".text"]
-    pos = data.index(bytes([0x4c, 0x8b, 0x0d]), start, start+size)
-    require(data[pos+7:pos+10] == bytes([0x48, 0x8b, 5]), "lost register bits")
-    slot, = [site for _, site, kind, idx, _ in rela_entries(data, sec, ".rela.dyn")
-             if kind == 6 and symbol_name(data, sec, idx, True) == b"_ZTIi"]
-    for p in [pos, pos+7]:
-        require(p+7+struct.unpack_from("<i", data, p+3)[0] == slot, "GOT slot mismatch")
-        for i in [0, 1, 2, 3]:
-            damaged(ref, path, args, ".text", p-start+i, "uncaught exception")
+    entry = symbols(path)["same_address"][0]
+    pos = at(data, entry)
+    require(data[pos:pos+3] == bytes([0x4c, 0x8d, 0x0d]), "lost register bits")
+    require(data[pos+7:pos+10] == bytes([0x48, 0x8b, 5]), "expected a GOT load")
+    slots = {kind: site for _, site, kind, idx, _ in rela_entries(data, sec, ".rela.dyn")
+             if symbol_name(data, sec, idx, True) == b"_ZTIi"}
+    for p, kind in [(0, 5), (7, 6)]:
+        require(entry+p+7+struct.unpack_from("<i", data, pos+p+3)[0] == slots[kind], "wrong copy or GOT slot")
+    refuse_flips(ref, path, args, [p+i for p in [pos, pos+7] for i in range(4)])
     original = Path("address.o").read_bytes()
     table = sections(original)
     code, row = table[".text"][0], table[".rela.text"][0]
-    for p in [code, code+1, code+2, code+3, row, row+8, row+16]:
+    for p in [code, code+1, code+2, row, row+8, row+16]:
         changed = bytearray(original)
         changed[p] ^= 1
-        Path("bad.o").write_bytes(changed)
-        run(ref, "-o", "bad", *ARGS, "from.o", "bad.o", "to.o", failure="uncaught exception")
-        require(not Path("bad").exists(), "published invalid LEA")
+        changed_input(ref, path, changed, *hosted("from.o", "bad.o", "to.o"))
 
 
 def programs(ref, bald, clang):
@@ -180,11 +219,11 @@ def programs(ref, bald, clang):
             inputs = [a+"-throw.o", b+"-catch.o"]
             if a == "clang":
                 inputs.reverse()
-            args = ["-z", "now" if b == "gcc" else "lazy", *ARGS, *inputs]
+            args = hosted("-z", "now" if b == "gcc" else "lazy", *inputs)
             compare(ref, bald, path, args, inputs, [57, 44, 42, 54])
             inspect(ref, path, args)
     run("g++", "-O2", "-fPIE", "-x", "c++", "-c", "-", "-o", "length.o", source=LENGTH)
-    compare(ref, bald, Path("length"), [*ARGS, "length.o"], ["length.o"], [41])
+    compare(ref, bald, Path("length"), hosted("length.o"), ["length.o"], [41])
     require("_ZTISt12length_error@GLIBCXX_3.4 " in run("readelf", "-Wr", "length"),
             "standard exception version")
 

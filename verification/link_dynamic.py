@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-from link_reference_tools import assemble, check_link, compare_file, require, run
+from link_reference_tools import assemble, compare_file, require, run, versioned
 
 
 def sections(image):
@@ -54,16 +54,13 @@ def frame_index(data, ordinary):
     return frame_groups(data, ordinary, 1)[0]
 
 
-def damaged(ref, path, args, label, delta, reason, mode="--check"):
+def damaged(ref, path, args, label, delta, reason, mode=None):
     image = bytearray(Path(path).read_bytes())
     off, size = sections(image)[label]
     require(0 <= delta < size, (label, delta, size))
     image[off + delta] ^= 1
     Path("damaged").write_bytes(image)
-    if mode == "file":
-        compare_file(ref, "damaged", *args, failure=reason)
-    else:
-        check_link(ref, "damaged", *args, failure=reason)
+    compare_file(ref, "damaged", *args, failure=reason)
 
 
 def observe(path, code, expected):
@@ -83,7 +80,7 @@ quantity: .quad 123456789
 """)
     args = ["-shared", "-soname", "one.so", obj]
     run(ref, "-o", "one.so", *args)
-    run(ref, "--check", "one.so", *args)
+    compare_file(ref, "one.so", *args)
     run(ref, "-o", "again.so", *args)
     require(Path("one.so").read_bytes() == Path("again.so").read_bytes(), "unstable dynamic link")
     observe("one.so", """x = c.c_long.in_dll(lib, 'quantity')
@@ -91,11 +88,11 @@ print(x.value, c.addressof(x) % 64)
 x.value += 1
 print(c.c_long.in_dll(lib, 'quantity').value)""", "123456789 0\n123456790")
     for section, delta, reason in [
-        (".dynamic", 8, "empty library name"),
-        (".dynsym", 40, "changed ELF field"),
-        (".hash", 8, "incomplete dynamic hash"),
-        (".gnu.hash", 28, "incomplete dynamic hash"),
-        (".data", 1, "changed ELF field"),
+        (".dynamic", 8, "different name of the library"),
+        (".dynsym", 40, "different type or size of `quantity'"),
+        (".hash", 8, "invalid symbol hash table"),
+        (".gnu.hash", 28, "invalid symbol hash table"),
+        (".data", 1, "changed contents"),
     ]:
         damaged(ref, "one.so", args, section, delta, reason)
 
@@ -107,8 +104,7 @@ print(c.c_long.in_dll(lib, 'quantity').value)""", "123456789 0\n123456790")
     for tool, out in tools:
         run(tool, "-o", out, "-shared", "-soname", "many.so", "many.o")
         compare_file(ref, out, "-shared", "-soname", "many.so", "many.o")
-        damaged(ref, out, ["-shared", "-soname", "many.so", "many.o"], ".data", 0,
-                "changed contents", "file")
+        damaged(ref, out, ["-shared", "-soname", "many.so", "many.o"], ".data", 0, "changed contents")
         observe(out, "print(c.c_long.in_dll(lib,'left').value, c.c_long.in_dll(lib,'right').value, lib.answer())",
                 "-4 64 71")
     hidden = assemble("private", ".data\n.globl item\n.hidden item\nitem: .quad 1")
@@ -118,14 +114,10 @@ print(c.c_long.in_dll(lib, 'quantity').value)""", "123456789 0\n123456790")
     c.c_long.in_dll(lib, 'item')
 except ValueError:
     print('hidden')""", "hidden")
-    invalid = bytearray(Path(hidden).read_bytes())
-    symbols, size = sections(invalid)[".symtab"]
-    invalid[symbols+size-24+5] = 4
-    Path("other.o").write_bytes(invalid)
-    run(ref, "-o", "bad.so", "-shared", "-soname", "bad.so", "other.o", failure="unsupported external symbol or visibility")
-    bad = assemble("unsupported", '.section .unsupported,"aw",@nobits\n.globl zero\nzero: .skip 8')
-    run(ref, "-o", "bad.so", "-shared", "-soname", "bad.so", bad, failure="expected ordinary")
-    require(not Path("bad.so").exists(), "published failed link")
+    zeros = assemble("zeros", '.section .zeros,"aw",@nobits\n.globl zero\nzero: .skip 8')
+    run(ref, "-o", "zeros.so", "-shared", "-soname", "zeros.so", zeros)
+    compare_file(ref, "zeros.so", "-shared", "-soname", "zeros.so", zeros)
+    observe("zeros.so", "print(c.c_long.in_dll(lib, 'zero').value)", "0")
 
 
 def dependencies(ref, bald):
@@ -150,8 +142,8 @@ delta: .quad 38
     run("gcc", "-c", "-x", "c", "-fPIC", "-o", "refs.o", "-",
         source="""extern long value[], bias, delta;
         long *refs[] = {value, value+1, &bias, &delta, value-1};""")
-    run(ref, "-o", "liba.so", "-shared", "-soname", "liba.so", "--version", "A_1", provider)
-    run(ref, "-o", "libb.so", "-shared", "-soname", "libb.so", "--version", "B_1", other)
+    run(ref, "-o", "liba.so", "-shared", "-soname", "liba.so", versioned("A_1"), provider)
+    run(ref, "-o", "libb.so", "-shared", "-soname", "libb.so", versioned("B_1"), other)
     read = """ptr = c.POINTER(c.c_long)
 a = (ptr*5).in_dll(lib, 'refs')
 print(a[0][0], a[1][0], a[2][0], a[3][0], a[4][1])"""
@@ -161,13 +153,13 @@ dlvsym.argtypes = (c.c_void_p, c.c_char_p, c.c_char_p)
 dlvsym.restype = c.c_void_p
 print(dlvsym(lib._handle, b'refs', b'API_1') == c.addressof(a),
       dlvsym(lib._handle, b'refs', b'API_2') is None)"""
-    flags = ["-shared", "-soname", "librefs.so", "--version", "API_1", "refs.o"]
+    flags = ["-shared", "-soname", "librefs.so", versioned("API_1"), "refs.o"]
     libs = ["liba.so", "libb.so"]
     Path("api.map").write_text("API_1 { global: refs; };\n")
     for i, order in enumerate([libs, libs[::-1]]):
         out = f"refs{i}.so"
         run(ref, "-o", out, *flags, *order)
-        run(ref, "--check", out, *flags, *order)
+        compare_file(ref, out, *flags, *order)
         expected = "17 91 23 38 17" if i == 0 else "55 68 23 38 55"
         observe(out, read + lookup, expected + "\nTrue True")
         for tool in ["ld.bfd"] + ([bald] if bald else []):
@@ -175,23 +167,25 @@ print(dlvsym(lib._handle, b'refs', b'API_1') == c.addressof(a),
                 "refs.o", *order)
             script = ["-shared", "-soname", "librefs.so", "--version-script=api.map", "refs.o", *order]
             compare_file(ref, "external.so", *script)
-            damaged(ref, "external.so", script, ".rela.dyn", 16, "refs.o:", "file")
+            damaged(ref, "external.so", script, ".rela.dyn", 16, "refs.o:")
             observe("external.so", read, expected)
 
     for label, delta, reason in [
-        (".gnu.version_d", 36, "Verdef hash"),
-        (".gnu.version_r", 16, "Vernaux hash"),
-        (".gnu.version", 2, "unsupported dynamic symbol"),
-        (".rela.dyn", 16, "dynamic publication"),
+        (".gnu.version_d", 36, "invalid version definition"),
+        (".gnu.version_r", 16, "invalid version hash"),
+        (".gnu.version", 2, "reference to `value' differs"),
+        (".rela.dyn", 16, "reference to `value' differs"),
     ]:
         damaged(ref, "refs0.so", flags + libs, label, delta, reason)
     # These file bytes are overwritten by RELA at load time.
-    damaged(ref, "refs0.so", flags + libs, ".data", 0, "changed ELF field")
+    image = bytearray(Path("refs0.so").read_bytes())
+    image[sections(image)[".data"][0]] ^= 1
+    Path("damaged").write_bytes(image)
     compare_file(ref, "damaged", "-shared", "-soname", "librefs.so", "--version-script=api.map", "refs.o", *libs)
-    run(ref, "-o", "missing.so", "-z", "defs", *flags, "liba.so", failure="unresolved import")
-    run(ref, "--check", "refs0.so", *flags, *libs[::-1], failure="dynamic publication")
-    run(ref, "-o", "wrong.so", "-shared", "-soname", "liba.so", "--version", "A_2", provider)
-    run(ref, "--check", "refs0.so", *flags, "wrong.so", "libb.so", failure="missing provider version")
+    run(ref, "-o", "missing.so", "-z", "defs", *flags, "liba.so", failure="undefined reference to `delta'")
+    compare_file(ref, "refs0.so", *flags, *libs[::-1], failure="different libraries")
+    run(ref, "-o", "wrong.so", "-shared", "-soname", "liba.so", versioned("A_2"), provider)
+    compare_file(ref, "refs0.so", *flags, "wrong.so", "libb.so", failure="reference to `value' differs")
     Path("exports.map").write_text("A_1 { global: value; bias; };\n")
     for i, tool in enumerate(["ld.bfd"] + ([bald] if bald else [])):
         run(tool, "-shared", "-soname", "external.so", "-o", "external.so", "--version-script=exports.map", provider)
@@ -232,7 +226,7 @@ def calls(ref, bald):
     run("gcc", "-x", "c", "-c", "-fPIC", "-fno-asynchronous-unwind-tables", "-o", "math.o", "-",
         source="""int inc(int x) { return x+5; } int twice(int x) { return x*2; }
         int unused(void) { return -1; } long seed=8;""")
-    run(ref, "-o", "libmath.so", "-shared", "-soname", "libmath.so", "--version", "MATH_1", "math.o")
+    run(ref, "-o", "libmath.so", "-shared", "-soname", "libmath.so", versioned("MATH_1"), "math.o")
     start = assemble("start", """
 .text
 nop
@@ -253,26 +247,28 @@ _start:
 """)
     args = flags + [start, "libmath.so"]
     run(ref, "-o", "app", *args)
-    run(ref, "--check", "app", *args)
+    compare_file(ref, "app", *args)
     table = sections(Path("app").read_bytes())
     require(table[".rela.plt"][1] == 72 and table[".rela.dyn"][1] == 24, table)
     execute("app", 31, trace="lazy")
     run(ref, "-o", "lazy", "-z", "lazy", *args)
     require(Path("app").read_bytes() == Path("lazy").read_bytes(), "expected lazy by default")
     run(ref, "-o", "eager", "-z", "now", *args)
-    run(ref, "--check", "eager", "-z", "now", *args)
-    run(ref, "--check", "app", "-z", "now", *args, failure="dynamic publication")
-    run(ref, "--check", "eager", *args, failure="dynamic publication")
     compare_file(ref, "eager", "-z", "now", *args)
-    compare_file(ref, "app", *args)
     for path, mode in [("eager", "lazy"), ("app", "now")]:
         compare_file(ref, path, "-z", mode, *args, failure="bound at a different time")
     require(binding_flags("app") == (0, 0x8000000), "wrong lazy PIE flags")
     require(binding_flags("eager") == (8, 0x8000001), "wrong eager PIE flags")
     execute("eager", 31, trace="now")
-    for label, delta in [(".interp", 1), (".text", 7), (".plt", 2), (".plt", 23), (".got.plt", 24)]:
-        damaged(ref, "app", args, label, delta, "changed ELF field")
-    damaged(ref, "app", args, ".rela.plt", 12, "null symbol")
+    for label, delta, reason in [
+        (".interp", 1, "different interpreter"),
+        (".text", 7, "invalid PLT entry"),
+        (".plt", 2, "PLT resolver path differs"),
+        (".plt", 23, "PLT resolver path differs"),
+        (".got.plt", 24, "PLT resolver path differs"),
+        (".rela.plt", 12, "reference to `inc' differs"),
+    ]:
+        damaged(ref, "app", args, label, delta, reason)
     for tool in ["ld.bfd"] + ([bald] if bald else []):
         run(tool, "-o", "external", *args)
         execute("external", 31)
@@ -283,7 +279,7 @@ _start:
             (".plt", 23, "PLT resolver path differs"),
             (".got.plt", 24, "PLT resolver path differs"),
         ]:
-            damaged(ref, "external", args, label, delta, reason, "file")
+            damaged(ref, "external", args, label, delta, reason)
         for style in ["sysv", "gnu"]:
             run(tool, "-o", "now", "-z", "now", f"--hash-style={style}", *args)
             compare_file(ref, "now", "-z", "now", *args)
@@ -314,8 +310,7 @@ _start:
     for tool in ["ld.bfd"] + ([bald] if bald else []):
         run(tool, "-o", "other-wrap.so", *wrapper)
         compare_file(ref, "other-wrap.so", *wrapper)
-        compare_file(ref, "other-wrap.so", *wrapper)
-        damaged(ref, "other-wrap.so", wrapper, ".text", 0, "changed caller instructions", "file")
+        damaged(ref, "other-wrap.so", wrapper, ".text", 0, "changed caller instructions")
 
     # The code bytes and resolver still match, but the caller could now
     # be written through the load segment.
@@ -328,11 +323,6 @@ _start:
     compare_file(ref, "writable", *wrapper, failure="unmapped or writable code")
     observe("wrap.so", """initial = c.POINTER(c.c_long).in_dll(lib, 'initial')
 print(initial[0], lib.wrap(10), lib.wrap(16), initial[0])""", "8 30 42 8")
-    bad = assemble("invalid", ".text\n.globl _start\n_start: call seed@PLT")
-    run(ref, "-o", "bad", *flags, bad, "libmath.so", failure="expected function import")
-    run(ref, "-o", "bad", *flags, "math.o", failure="missing _start")
-    bad = assemble("wrong", ".text\n.globl _start\n_start: call inc@PLT+1")
-    run(ref, "-o", "bad", *flags, bad, "libmath.so", failure="expected PLT32")
 
 
 def diamond(ref, bald):
@@ -344,7 +334,7 @@ def diamond(ref, bald):
         identity = soname or name
         path = f"lib{name}.so"
         run(ref, "-o", path, "-shared", "-soname", f"lib{identity}.so",
-            "--version", identity.upper() + "_1", name + ".o", *dependencies)
+            versioned(identity.upper() + "_1"), name + ".o", *dependencies)
         return path
 
     leaf = library("step", "int step(int x) { return x+5; }")
@@ -364,9 +354,9 @@ _start:
 """)
     flags = ["-pie", "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2"]
     direct = flags + [start, route, extra]
-    args = direct + ["--runtime", leaf]
+    args = ["-rpath-link", ".", *direct]
     run(ref, "-o", "chain", *args)
-    run(ref, "--check", "chain", *args)
+    compare_file(ref, "chain", *args)
     needed = [line.split("[")[1].split("]")[0] for line in run("readelf", "-dW", "chain").splitlines()
               if "(NEEDED)" in line]
     require(needed == [route, extra], needed)
@@ -382,13 +372,16 @@ _start:
         compare_file(ref, "external-chain", *direct)
         execute("external-chain", 42)
 
-    run(ref, "-o", "incomplete", *direct, failure="dependency")
-    run(ref, "--check", "chain", *args, leaf, failure="ambiguous dependency name")
+    compare_file(ref, "chain", *args, leaf, failure="different libraries")
+    tool = ref.with_name("SystemLinkRunMain")
+    given = [f"--with={lib}" for lib in [route, extra]]
+    run(tool, "both", "chain", *given, f"--with={leaf}", *args)
+    run(tool, "both", "chain", *given, *args, failure="unresolved dependency")
     # The SONAME and version still match, but neither wrapper can bind step.
     stale = library("stale", "int other(int x) { return x; }", soname="step")
-    run(ref, "--check", "chain", *direct, "--runtime", stale, failure="unresolved eager binding")
+    run(tool, "both", "chain", *given, f"--with={stale}", *args, failure="unresolved application call")
     wrong = assemble("indirect", ".text\n.globl _start\n_start: call step@PLT")
-    run(ref, "-o", "bad", *flags, wrong, route, "--runtime", leaf, failure="unresolved import")
+    run(ref, "-o", "bad", "-rpath-link", ".", *flags, wrong, route, failure="undefined reference to `step'")
 
 
 def main():

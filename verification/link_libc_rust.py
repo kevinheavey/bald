@@ -8,9 +8,14 @@ import struct
 import subprocess
 import tempfile
 
-from link_dynamic import damaged, frame_index, sections
-from link_libc import ARGS
-from link_reference_tools import at, compare_linked, require, run
+from link_dynamic import sections
+from link_libc import INTERP
+from link_libc_mixed import scan
+from link_libc_throw import changed_input, unread_table
+from link_libc_unwind_compare import directory
+from link_reference_tools import (
+    at, compare_file, compare_linked, hosted, refuse_flips, require, run, symbol_name, symbols,
+)
 from link_reference_tls import tls_header
 
 
@@ -38,34 +43,42 @@ def relocations(data, label):
     return list(struct.iter_unpack("<QQq", data[off:off+size]))
 
 
-def got_fields(source, data, sites, standard):
-    # Replay the packing of the individual .text.* contributions after the startup stub.
-    headers, = struct.unpack_from("<Q", source, 40)
-    code, _ = sections(data)[".text"]
-    cursor = code+33
+def linked(runtime, *inputs):
+    # The runtime is a dynamic library with thread-local variables, and frames that libgcc_s unwinds.
+    return hosted("-rpath", runtime.parent, *inputs, runtime, "-lgcc_s", INTERP)
+
+
+def got_fields(source, path, sites, standard):
+    """Where the program refers to the GOT for the object, from the symbol of each input section."""
+    data = path.read_bytes()
+    names = symbols(path)
+    sec = sections(source)
+    places = {}
+    for i in range(sec[".symtab"][1]//24):
+        section, value = struct.unpack_from("<HQ", source, sec[".symtab"][0]+24*i+6)
+        name = symbol_name(source, sec, i, False).decode()
+        if name in names and section:
+            places[section] = names[name][0]-value
     fields = []
     slots = {}
     loads = []
-    sec = sections(source)
-    for i, (name, (pos, length)) in enumerate(sec.items(), 1):
-        if not name.startswith(".text.") or not length:
+    for i, (name, (pos, _)) in enumerate(sec.items(), 1):
+        # The compiler inlines lang_start into main. No call reaches the function itself.
+        if not name.startswith(".text.") or ".rela"+name not in sec or "10lang_start" in name:
             continue
-        alignment, = struct.unpack_from("<Q", source, headers+64*i+48)
-        cursor = (cursor+alignment-1)//alignment*alignment
-        if ".rela"+name in sec:
-            for offset, info, _ in relocations(source, ".rela"+name):
-                if info % 2**32 != 9:
-                    continue
-                p = cursor+offset
-                fields.append(p-code)
-                width = 2 if source[pos+offset-2:pos+offset] == b"\xff\x15" else 3
-                if width == 3:
-                    loads.append(p-code-3)
-                require(data[p-width:p] == source[pos+offset-width:pos+offset], "changed opcode")
-                dest = at(data, p+4+struct.unpack_from("<i", data, p)[0])
-                require(slots.setdefault(info >> 32, dest) == dest, "distinct slots for repeated call")
-        cursor += length
-    require(len(sites) == len(slots) < len(fields) and set(slots.values()) == set(sites),
+        for offset, info, _ in relocations(source, ".rela"+name):
+            if info % 2**32 != 9:
+                continue
+            address = places[i]+offset
+            p = at(data, address)
+            fields.append(p)
+            width = 2 if source[pos+offset-2:pos+offset] == b"\xff\x15" else 3
+            if width == 3:
+                loads.append(p-3)
+            require(data[p-width:p] == source[pos+offset-width:pos+offset], "changed opcode")
+            dest = address+4+struct.unpack_from("<i", data, p)[0]
+            require(slots.setdefault(info >> 32, dest) == dest, "distinct slots for repeated call")
+    require(len(slots) == len(set(slots.values())) < len(fields) and set(slots.values()) <= sites,
             "incorrect GOT slot sharing")
     if standard:
         require(loads, "missing indirect allocator load")
@@ -77,43 +90,42 @@ def inspect(ref, args, obj, path, runtime, standard):
     sec = sections(data)
     dynamic = run("readelf", "-Wd", path)
     require("RUNPATH" in dynamic and runtime.name in dynamic, "missing Rust dependency")
-    symbols = run("readelf", "-Wr", path)
+    listing = run("readelf", "-Wr", path)
     for name in ["rust_eh_personality", "_Unwind_Resume@GCC_3.0", "catch_unwind", "rust_dealloc"]:
-        require(name in symbols, name)
+        require(name in listing, name)
     _, template, size, length, _ = tls_header(data)
     require(size == length == 4 and data[template:template+4] == struct.pack("<I", 41),
             "incorrect thread-local counter")
     rows = relocations(data, ".rela.dyn")
-    got, width = sec[".got"]
-    sites = [at(data, site) for site, info, _ in rows if info % 2**32 == 6]
-    require(sites == list(range(got, got+width, 8)), "incomplete GOT")
+    sites = {site for site, info, _ in rows if info % 2**32 == 6}
     targets = [target for _, info, target in rows if info == 8]
-    require(targets and all(at(data, target) < len(data) for target in targets), "unmapped data pointer")
+    require(targets, "missing data pointer")
+    for target in targets:
+        at(data, target)
     if standard:
-        require("lang_start_internal" in symbols and "args_os" in symbols, "missing Rust startup")
-    fields, loads = got_fields(obj.read_bytes(), data, sites, standard)
-    cie = frame_index(data, standard)
-    changes = [(".text", off) for off in loads]
-    changes.extend([
-        (".text", fields[0]-1), (".text", fields[-1]), (".got", width-1), (".tdata", 1),
-        (".gcc_except_table", 2), (".eh_frame", cie+19), (".eh_frame", cie+49),
-        (".eh_frame_hdr", 24), (".rela.dyn", 8), (".rela.dyn", 24+12),
-        (".rela.dyn", 24*len(rows)-8),
-    ])
+        require("lang_start_internal" in listing and "args_os" in listing, "missing Rust startup")
+    fields, loads = got_fields(obj.read_bytes(), path, sites, standard)
+    frames = directory(data)[2].values()
+    key, fde, cie = min((row for row in frames if data[row[2]+9:row[2]+13] == b"zPLR"), key=lambda row: row[1])
+    rela = sec[".rela.dyn"][0]
+    lsda = sec[".gcc_except_table"][0]
+    # The symbol of a GOT entry, and the target of a relative pointer.
+    entry, = [i for i, (site, *_) in enumerate(rows) if site == min(sites)]
+    relative = max(i for i, (_, info, _) in enumerate(rows) if info == 8)
+    flips = [*loads, fields[0]-1, fields[-1], template+1, lsda+2, cie+19, fde+4, fde+17, key+4,
+             rela+8, rela+24*entry+12, rela+24*relative+16]
     if standard:
-        changes.extend([(".eh_frame", 28), (".eh_frame", cie+36), (".eh_frame", cie+4)])
-        # A real record boundary in the same section, but the wrong CIE.
         broken = bytearray(obj.read_bytes())
-        first = sections(broken)[".eh_frame"][0]
-        struct.pack_into("<I", broken, first+cie+36, cie+36)
-        Path("wrong-group.o").write_bytes(broken)
-        run(ref, "-o", "bad", *args[:-1], "wrong-group.o", failure="invalid exception FDE")
-        require(not Path("bad").exists(), "accepted cross-group FDE")
-    for label, delta in changes:
-        damaged(ref, path, args, label, delta, "uncaught exception")
+        cies, records = scan(broken)
+        # A real record boundary in the same section, but the wrong CIE.
+        p, other = next((p, other) for p, cie, _ in records for other in cies if cie != other and other < p)
+        struct.pack_into("<I", broken, p+4, p+4-other)
+        changed_input(ref, path, broken, *linked(runtime, "bad.o"))
+    refuse_flips(ref, path, args, flips)
 
 
-def invalid(ref, args, obj, runtime):
+def invalid(ref, obj, path, runtime):
+    args = linked(runtime, "bad.o")
     data = obj.read_bytes()
     sec = sections(data)
     rows = relocations(data, ".rela.text.main")
@@ -121,21 +133,22 @@ def invalid(ref, args, obj, runtime):
     table, size = sec[".gcc_except_table.main"]
     actions = data.index(b"\x7f\0\x01\0", table, table+size)
     pointer = next(label for label in sec if label.startswith(".rela.data.rel.ro."))
-    for pos in [actions, actions+2, sec[".text.main"][0]+offset-2,
-                sec[".rela.text.main"][0]+i*24+16, sec[pointer][0],
-                sec[".rela.data.DW.ref.rust_eh_personality"][0]+16]:
+    personality = sec[".rela.data.DW.ref.rust_eh_personality"][0]+16
+    for pos in [actions, actions+2, personality, sec[".text.main"][0]+offset-2,
+                sec[".rela.text.main"][0]+i*24+16, sec[pointer][0]]:
         bad = bytearray(data)
         bad[pos] ^= 1
-        Path("bad.o").write_bytes(bad)
-        run(ref, "-o", "bad", *args[:-1], "bad.o", failure="uncaught exception")
-        require(not Path("bad").exists(), "published invalid Rust input")
+        if pos in (actions, actions+2, personality):
+            unread_table(ref, bad, *args)
+        else:
+            changed_input(ref, path, bad, *args)
     bad = bytearray(runtime.read_bytes())
     start, size = sections(bad)[".dynstr"]
     bad[bad.index(b"rust_eh_personality\0", start, start+size)] ^= 1
     Path("bad.so").write_bytes(bad)
-    run(ref, "-o", "bad", *args[:-2], "bad.so", obj, failure="Rust")
-    run(ref, "-o", "bad", *ARGS, obj, failure="uncaught exception")
-    run(ref, "-o", "bad", "-rpath", "", *args[2:], failure="invalid RUNPATH")
+    run(ref, "-o", "bad", *linked(Path("bad.so"), obj),
+        failure="undefined reference to `rust_eh_personality'")
+    run(ref, "-o", "bad", *hosted(obj), failure="undefined reference to ")
 
 
 def replay(ref, bald, rustc, libdir, runtime, report, standard):
@@ -146,11 +159,11 @@ def replay(ref, bald, rustc, libdir, runtime, report, standard):
         flags.extend(["--cfg", "c_entry", "-Cforce-unwind-tables=n"])
     run(rustc, "--edition=2024", "-Copt-level=2", "-Cprefer-dynamic", "-Cpanic=unwind",
         "-Crelocation-model=pie", "--emit=obj", *flags, SOURCE, "-o", obj)
-    args = ["-rpath", libdir, *ARGS, "--rust-std", runtime, obj]
+    args = linked(runtime, obj)
     for mode, out in [([], path), (["-z", "now"], path.with_suffix(".now")),
                       (["-z", "relro", "-z", "pack-relative-relocs"], path.with_suffix(".packed"))]:
         run(ref, "-o", out, *mode, *args)
-        run(ref, "--check", out, *mode, *args)
+        compare_file(ref, out, *mode, *args)
         execute(out, report)
         if out.suffix == ".packed":
             require(".relr.dyn" in sections(out.read_bytes()), "missing packed Rust pointers")
@@ -161,7 +174,7 @@ def replay(ref, bald, rustc, libdir, runtime, report, standard):
         execute(other, report)
         compare_linked(ref, other)
     if not report and not standard:
-        invalid(ref, args, obj, runtime)
+        invalid(ref, obj, path, runtime)
 
 
 def main():

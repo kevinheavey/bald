@@ -10,7 +10,7 @@ from link_dynamic_code import build
 from link_dynamic_objects import compile_c
 from link_dynamic_scope import execute, library
 from link_libc import INTERP
-from link_reference_tools import assemble, compare_file, run, same_run
+from link_reference_tools import assemble, compare_file, same_run
 
 
 START = """
@@ -65,16 +65,15 @@ def chain(tool, ref, d, variant, *, data=False, now=False, answer="answer.o", ex
     build(tool, ref, d/LEAF, flags+outputs[d/LEAF])
     deps = [d/LEAF, *deps]
     wrapper_deps = deps if direct else [d/LEAF]
-    runtime = ["--runtime", *leaf_deps] if leaf_deps and tool == ref else []
     outputs[d/WRAPPER] = library(WRAPPER, variant+".o", *wrapper_deps)
-    build(tool, ref, d/WRAPPER, flags+outputs[d/WRAPPER]+runtime)
+    build(tool, ref, d/WRAPPER, flags+outputs[d/WRAPPER])
     inputs = PIE+["start.o", d/WRAPPER]
-    opts = [*inputs, "--runtime", *deps] if tool == ref else ["-rpath-link", d, *inputs]
-    build(tool, ref, d/"app", flags+opts)
-    for path, args in {**outputs, d/"app": ["-rpath-link", d, *inputs]}.items():
+    outputs[d/"app"] = ["-rpath-link", d, *inputs]
+    build(tool, ref, d/"app", flags+outputs[d/"app"])
+    for path, args in outputs.items():
         compare_file(ref, path, *flags, *args)
     execute(d/"app", expected)
-    return [*inputs, "--runtime", *deps], [d/WRAPPER, *reversed(deps)]
+    return ["-rpath-link", d, *inputs], [d/WRAPPER, *reversed(deps)]
 
 
 def check(ref, args, alt, files, failure=None):

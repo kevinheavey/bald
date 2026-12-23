@@ -9,13 +9,12 @@ import tempfile
 from link_dynamic import sections
 from link_dynamic_objects import link
 from link_dynamic_tls_indirect import build
-from link_libc import ARGS
 from link_libc_routines import tags
 from link_libc_throw import execute
 from link_reference_frame_audit import without_sections
 from link_reference_tools import (
-    assemble, at, compare_file, compare_linked, driver_arguments, refuse_linked, rela_entries,
-    require, run, symbol_name,
+    assemble, at, compare_file, compare_linked, driver_arguments, hosted, refuse_linked, rela_entries, require, run,
+    symbol_name,
 )
 
 SOURCE = """
@@ -69,7 +68,7 @@ int main(void) { return local+relay(); }
 """)
     flags = ["-rpath", "$ORIGIN"]
     link(ref, "relay.so", [*flags, "-shared", "-soname", "relay.so", "relay.o", lib])
-    args = [*flags, *ARGS, "client.o", "relay.so", "--runtime", lib]
+    args = hosted(*flags, "client.o", "relay.so")
     link(ref, "client", args)
     execute(Path("client"), [42])
     for name in ["relay.so", "client"]:
@@ -89,9 +88,10 @@ int main(void) { return local+value(); }
     obj = assemble("calls", CALLS)
     inputs = [obj, "handlers.o"]
     lib = "calls.so"
-    flags = ["--gc-sections", "-z", "pack-relative-relocs"]
-    link(ref, lib, [*flags, "-shared", "-soname", lib, *inputs])
-    args = ["-rpath", "$ORIGIN", *ARGS, "read.o"]
+    # The compiler's startup files hold the ends of both routines.
+    shared = ["gcc", "-Wl,--gc-sections,-soname,"+lib, "-z", "pack-relative-relocs", "-shared"]
+    link(ref, lib, driver_arguments(*shared, *inputs))
+    args = hosted("-rpath", "$ORIGIN", "read.o")
     link(ref, "read", [*args, lib])
     execute(Path("read"), [42])
     # Both shared objects have the same exports and both use exactly
@@ -100,7 +100,7 @@ int main(void) { return local+value(); }
                        .replace("temp", "scale"))
     folder = Path("reversed")
     folder.mkdir()
-    link(ref, folder/lib, [*flags, "-shared", "-soname", lib, reverse, "handlers.o"])
+    link(ref, folder/lib, driver_arguments(*shared, reverse, "handlers.o"))
     app = folder/"read"
     app.write_bytes(Path("read").read_bytes())
     app.chmod(0o700)
@@ -111,8 +111,7 @@ int main(void) { return local+value(); }
         folder = Path(str(i))
         folder.mkdir(exist_ok=True)
         other = folder/lib
-        command = ["gcc", driver, "-Wl,--gc-sections,-soname,"+lib, "-z", "pack-relative-relocs",
-                   "-shared", "-o", other]
+        command = [*shared, driver, "-o", other]
         run(*command, reverse, "handlers.o")
         compare_file(ref, other, *driver_arguments(*command, *inputs), failure="link-reference: ")
         run(*command, *inputs)

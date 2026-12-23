@@ -1,18 +1,15 @@
-"""Follow captured Bald commands through a fresh Lean link and both loaded .data images."""
+"""Compare Bald's links of small data-only libraries with our own, and what their pointers hold once loaded."""
 
 import argparse
 from contextlib import chdir
 import itertools
-import json
 from pathlib import Path
-import subprocess
+import struct
 import sys
 import tempfile
 
-from dyn_proof import matrix as native_matrix
-from lean_replay import lean_command
-from link_reference_tools import assemble, require, run
-from proof_mir import emit_mir
+from link_dynamic import sections
+from link_reference_tools import assemble, compare_file, refuse_flips, rela_entries, require, run, versioned
 
 
 # Each invocation gets a fresh glibc namespace. Check actual pointers,
@@ -64,7 +61,7 @@ def inputs(ref):
         if lib == "tail":
             source += table("baz", "9", False)
         obj = assemble(lib, source)
-        run(ref, "-o", lib+".so", "-shared", "-soname", lib+".so", "--version", lib.upper()+"_1", obj)
+        run(ref, "-o", lib+".so", "-shared", "-soname", lib+".so", versioned(lib.upper()+"_1"), obj)
     for name, values in [("plain", "foo,foo,bar,bar"), ("added", "foo,bar+8,foo-8,bar"),
                          ("group", "node,foo,bar")]:
         assemble(name, table("anchor", values, False))
@@ -79,88 +76,61 @@ def inputs(ref):
     run("ar", "crs", "branch.a", "branch.o", "unused.o")
 
 
-def capture(i, bald, ref, driver, retain, reverse, mode, moved):
-    lld = driver == "ld.lld"
+def damaged(ref, path, args):
+    """Change what each symbol and relocation says."""
+    data = path.read_bytes()
+    sec = sections(data)
+    symbols, size = sec[".dynsym"]
+    positions = []
+    for i in range(1, size//24):
+        row = symbols+24*i
+        section, = struct.unpack_from("<H", data, row+6)
+        # The name, the version and the address of an export.
+        positions += [row, sec[".gnu.version"][0]+2*i] + ([row+8] if section else [])
+    for row, _, _, index, _ in rela_entries(data, sec, ".rela.dyn"):
+        positions += [row, row+12 if index else row+16]
+    refuse_flips(ref, path, args, positions)
+
+
+def check(ref, bald, driver, retain, reverse, mode, moved):
     libs = (["right.so", "left.so"] if reverse else ["left.so", "right.so"]) + ["tail.so"]
-    args = ["--flavor", driver]
-    native, reference = f"native{i}.so", f"lean{i}.so"
-    output = ["-shared", "--hash-style=both", "-soname", native]
     grouped = mode.startswith("group")
     report = mode == "group-report"
     if grouped:
-        obj = "group-reordered.o" if mode == "group-reordered" else "group.o"
-        roles = [obj, "--start-group", "branch.a", "node.a", "--end-group"]
-        files = [obj, "node.a", "branch.a", "node.o", "unused.o", *libs]
-        # LLD breaks equal arrival times by physical order unless the
-        # extraction report requires the ordered engine.
-        swapped = lld and not report
-        objects = [obj, *(["branch.o", "node.o"] if swapped else ["node.o", "branch.o"])]
+        inputs = ["group-reordered.o" if mode == "group-reordered" else "group.o",
+                  "--start-group", "branch.a", "node.a", "--end-group"]
     else:
-        objects = roles = [mode+".o"]
-        files = [*objects, *libs]
-        swapped = False
-    flags = ["--why-extract=why"] if report else []
-    if moved:
-        flags.append("--section-start=.data=0x7000")
-    argv = [*args, "--gc-sections", retain, *flags, *roles, *libs, *output, "-o", native]
-    run(bald, *argv)
-    # The standalone writer receives regular objects. The joint replay
-    # independently selects these same bytes from the captured command.
-    opts = ["--gc-sections", "-z", "relro", retain, *output, *objects, *libs]
-    run(ref, *args, "-o", reference, *opts)
-    run(ref, *args, "--check", reference, *opts)
-    for out in [reference, native]:
+        inputs = [mode+".o"]
+    args = ["--flavor", driver, "--gc-sections", retain, *inputs, *libs,
+            "-shared", "--hash-style=both", "-soname", "out.so"]
+    # The comparison does not depend on where a section is. Like LLD, Bald orders members that
+    # arrive together as they lie in the archives, unless it reports why it extracts them.
+    own = [*(["--section-start=.data=0x7000"] if moved else []), *(["--why-extract=why"] if report else [])]
+    for command, out, swap in [([bald, *args, *own], Path("native.so"), grouped and driver == "ld.lld" and not report),
+                               ([ref, *args], Path("lean.so"), False)]:
+        run(*command, "-o", out)
+        compare_file(ref, out, *args)
         actual = run("env", "-i", "LD_LIBRARY_PATH=.", sys.executable, "-c", OBSERVE,
-                     "./"+out, mode, "reverse" if swapped else "forward")
-        require(actual.strip() == f"{40 if reverse else 17} 2 True", (out, actual))
-    return dict(argv=argv, files=files, reference=reference,
-                moved=moved, reordered=lld and mode.endswith("reordered"),
-                nativeOrder=not moved and (mode == "plain" or (mode == "added" and not lld)))
-
-
-def replay(mir, path, mode):
-    cmd = lean_command("LinkReferenceDynamicPublicationReplay")
-    subprocess.run([*cmd, mir, path.name, mode], cwd=path.parent, check=True)
+                     "./"+out.name, mode, "reverse" if swap else "forward")
+        require(actual.strip() == f"{40 if reverse else 17} 2 True", (out, args, actual))
+        if not moved and not reverse:
+            damaged(ref, out, args)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("reference", nargs="?", type=Path)
-    parser.add_argument("--bald", type=Path)
-    parser.add_argument("--commands", type=Path, help="verify existing captured commands and images")
+    parser.add_argument("reference", type=Path)
+    parser.add_argument("--bald", type=Path, required=True)
     args = parser.parse_args()
-    if args.commands:
-        if args.reference or args.bald:
-            parser.error("--commands uses existing images and takes no linker arguments")
-        commands = args.commands.resolve()
-    else:
-        if not args.reference or not args.bald:
-            parser.error("the test matrix requires the reference linker and --bald")
-        ref, bald = args.reference.resolve(), args.bald.resolve()
+    ref, bald = args.reference.resolve(), args.bald.resolve()
     with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
-        root = Path.cwd()
-        mir = root / "retention.mir"
-        emit_mir("bald-layout-dyn-loader", mir)
-        if args.commands:
-            replay(mir, commands, "verify")
-            return
         inputs(ref)
-        cases = itertools.product(["ld.bfd", "ld.lld"], ["--as-needed", "--no-as-needed"],
-                                  [False, True], ["plain", "added", "group", "group-report",
-                                                  "reordered", "group-reordered"], [False, True])
-        captures = [capture(i, bald, ref, *case) for i, case in enumerate(cases)]
-        manifest = root / "commands.json"
-        manifest.write_text(json.dumps(captures))
-        replay(mir, manifest, "matrix")
-        # Also consume the original two-field capture format.
-        manifest.write_text(json.dumps([dict(argv=c["argv"], files=c["files"]) for c in captures[:4]]))
-        replay(mir, manifest, "verify")
-        # Feed the original native suite to the joint checker unchanged.
-        # It has a discarded .data.dead reference affecting GNU retention.
-        corpus = root/"native"
-        corpus.mkdir()
-        native_matrix(bald, corpus)
-        replay(mir, corpus/"commands.json", "verify")
+        modes = ["plain", "added", "group", "group-report", "reordered", "group-reordered"]
+        cases = list(itertools.product(["ld.bfd", "ld.lld"], ["--as-needed", "--no-as-needed"],
+                                       [False, True], modes, [False, True]))
+        for case in cases:
+            check(ref, bald, *case)
+    print(f"Compared and loaded {2*len(cases)} data-only libraries and refused changed symbols and relocations")
 
 
 if __name__ == "__main__":

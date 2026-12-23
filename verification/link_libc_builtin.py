@@ -8,10 +8,9 @@ import tempfile
 
 from link_dynamic import sections
 from link_dynamic_objects import link
-from link_libc import ARGS
 from link_libc_throw import compare, execute
 from link_libc_virtual import cross_dso
-from link_reference_tools import refuse_linked, rela_entries, require, run, symbol_name
+from link_reference_tools import hosted, refuse_linked, rela_entries, require, run, symbol_name
 
 
 TYPES = """
@@ -85,20 +84,22 @@ def inspect(ref, out, options):
     sec = sections(data)
     relocs = run("readelf", "-Wr", out)
     slots = {}
+    # GCC throws the address of a type, which is a copy in a PIE, or loads it from the GOT.
+    thrown = 5 if out.name == "gcc-pie" else 6
     for row, _, kind, idx, addend in rela_entries(data, sec, ".rela.dyn"):
         name = symbol_name(data, sec, idx, True).decode()
         if not name.startswith("_ZTI"):
             continue
         key = name[4:]
         require(name+"@CXXABI_"+VERSIONS[key]+" " in relocs, ("wrong ABI version", name))
-        require(kind in [1, 6] and addend == 0, ("bad RTTI request", name, kind, addend))
+        require(kind in [1, thrown] and addend == 0, ("bad RTTI request", name, kind, addend))
         slots[key, kind] = row, idx
     require({key for key, _ in slots} == VERSIONS.keys(), slots)
     if out.name == "gcc-pie":
         # A pointer to const is a separate type, even though the
         # personality may allow the qualification conversion.
-        for old, new in [(("PKi", 1), ("Pi", 6)), (("PDs", 6), ("PKDs", 1)),
-                         (("Dn", 6), ("n", 1))]:
+        for old, new in [(("PKi", 1), ("Pi", 5)), (("PDs", 5), ("PKDs", 1)),
+                         (("Dn", 5), ("n", 1))]:
             bad = bytearray(data)
             struct.pack_into("<I", bad, slots[old][0]+12, slots[new][1])
             Path("changed").write_bytes(bad)
@@ -148,7 +149,7 @@ def main():
         for tag, inputs in [("gcc-pie", pie), ("gcc", [gcc[0], clang[1]]),
                             ("clang", [clang[0], gcc[1]])]:
             out = Path(tag)
-            options = [*ARGS, *inputs]
+            options = hosted(*inputs)
             compare(ref, bald, out, options, inputs, EXPECTED)
             inspect(ref, out, options)
             packed = out.with_suffix(".packed")

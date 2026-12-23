@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 from link_dynamic import sections
-from link_reference_tools import assemble, compare_file, require, run
+from link_reference_tools import assemble, compare_file, require, run, versioned
 
 
 HERE = Path(__file__).resolve().parent
@@ -42,8 +42,8 @@ def mutations(ref, out, args, without_path, legacy):
         image = bytearray(original)
         struct.pack_into("<Q", image, field, value)
         Path("damaged").write_bytes(image)
-        run(ref, "--check", "damaged", *args, failure="dynamic publication differs")
-        compare_file(ref, "damaged", *without_path, failure="dynamic search paths differ")
+        for options in [args, without_path]:
+            compare_file(ref, "damaged", *options, failure="dynamic search paths differ")
 
 
 def check(directory, ref, tools, case):
@@ -58,7 +58,7 @@ def check(directory, ref, tools, case):
     env.mkdir()
     for target, answer in [(lib, 42), (env, 73)]:
         obj = function("dyn_path_step", f"mov ${answer},%eax\nret")
-        run(ref, "-o", target / LEAF, "-shared", "-soname", LEAF, "--version", "STEP_1", obj)
+        run(ref, "-o", target / LEAF, "-shared", "-soname", LEAF, versioned("STEP_1"), obj)
     # A child without a path can inherit an ancestor's RPATH.
     middle = function("dyn_path_read", "jmp dyn_path_step@PLT")
     paths = [] if case in {"missing", "inherited", "priority"} else ["-rpath", "${ORIGIN}"]
@@ -71,16 +71,13 @@ def check(directory, ref, tools, case):
     # DynSearchReplay checks the eagerly relocated dlmopen group.
     # The executable exercises both lazy and forced immediate binding.
     for out, flags, mode in [("main.so", shared, ["-z", "now"]), ("app", pie, [])]:
-        inputs = [*flags, "--runtime", lib / LEAF]
         linked = ["-rpath-link", lib, *flags]
         ours = [*mode, option, "-rpath", SEARCH, *linked]
-        args = [*mode, opposite, "-rpath", SEARCH, *inputs, option]
+        args = [*mode, opposite, "-rpath", SEARCH, *linked, option]
         run(ref, "-o", out, *args)
-        run(ref, "--check", out, *args)
+        compare_file(ref, out, *args)
         compare_file(ref, out, *ours)
         compare_file(ref, out, *ours, opposite, failure="dynamic search paths differ")
-        changed = [*mode, option, "-rpath", "$ORIGIN/env", *inputs]
-        run(ref, "--check", out, *changed, failure="dynamic publication differs")
         compare_file(ref, out, *mode, option, "-rpath", "$ORIGIN/env", *linked, failure="dynamic search paths differ")
         if case in {"direct", "inherited"}:
             mutations(ref, out, args, [*mode, option, *linked], legacy)
@@ -92,8 +89,15 @@ def check(directory, ref, tools, case):
                 paths = ["-rpath", first, "--rpath", second, "-rpath", first]
                 run(tool, "-o", "other", *mode, option, *paths, "-rpath-link", lib, *flags)
                 compare_file(ref, "other", "--flavor", tool, *mode, option, *paths, *linked)
-    run(ref, "-o", "bad", "-rpath", "", *pie, failure="invalid RUNPATH")
-    require(not Path("bad").exists(), "published an empty search path")
+    for tool in [ref, "ld.bfd"]:
+        run(tool, "-o", "empty", "-rpath", "", "-rpath-link", lib, *pie)
+        require("runpath: []" in run("readelf", "-dW", "empty"), "lost an empty search path")
+        compare_file(ref, "empty", "-rpath", "", "-rpath-link", lib, *pie)
+        compare_file(ref, "empty", "-rpath-link", lib, *pie, failure="dynamic search paths differ")
+    for tool in [[ref, "--flavor", "ld.lld"], ["ld.lld"]]:
+        run(*tool, "-o", "empty", "-rpath", "", "-rpath-link", lib, *pie)
+        require("runpath" not in run("readelf", "-dW", "empty"), "LLD writes no empty search path")
+        compare_file(ref, "empty", "--flavor", "ld.lld", "-rpath", "", "-rpath-link", lib, *pie)
 
     config = {k: v for k, v in os.environ.items() if not k.startswith("LD_")}
     if override:

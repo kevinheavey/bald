@@ -10,10 +10,9 @@ import tempfile
 
 from link_dynamic import sections
 from link_dynamic_exceptions import CLIENT, LIBRARY, compile_cpp
-from link_libc import ARGS
 from link_libc_interop import CPP, RUST
 from link_libc_throw import execute
-from link_reference_tools import require, run
+from link_reference_tools import compare_file, driver_arguments, hosted, require, run
 from link_repair_cli import History
 
 
@@ -42,7 +41,7 @@ def cpp():
     for value in (42, 42, 43, 57, 42, 42):
         body = LIBRARY.replace("{x}}", "{x+" + str(value-42) + "}}")
         compile_cpp("g++", "library.o", body, "-fPIC", "-ffunction-sections")
-        yield ["library.o"], ["library.o"], [1, value]
+        yield ["library.o"], [1, value]
 
 
 def rust():
@@ -62,8 +61,7 @@ def rust():
         run("rustc", "--edition=2024", "--crate-type=lib", "-Copt-level=2", "-Cprefer-dynamic",
             "-Cpanic=unwind", "-Crelocation-model=pic", "--emit=obj", "lib.rs", "-o", "rust.o")
         files = ["rust.o", "cpp.o"]
-        yield (["-rpath", libdir, "--rust-std", runtime, *files],
-               ["-Wl,-rpath," + str(libdir), *files, runtime, "-lgcc_s", "-pthread"], [value])
+        yield ["-Wl,-rpath," + str(libdir), *files, runtime, "-lgcc_s", "-pthread"], [value]
 
 
 def check(ref, bald, edits):
@@ -74,10 +72,10 @@ def check(ref, bald, edits):
         folder.mkdir()
     history = History(ref)
     last, routes = None, []
-    for args, inputs, expected in edits():
-        args = ["-shared", "-soname", SONAME, *args]
+    for inputs, expected in edits():
+        args = driver_arguments("g++", "-shared", "-Wl,--build-id=none,-soname," + SONAME, *inputs)
         if last is not None and last != expected:
-            run(ref, "--check", history.prior, *args, failure="uncaught exception")
+            compare_file(ref, history.prior, *args, failure="link-reference: ")
         repaired = history.edit(args, same=last == expected)
         shutil.copyfile(repaired, lean / SONAME)
         native(cold, inputs)
@@ -85,7 +83,7 @@ def check(ref, bald, edits):
         if last is None:
             require(route == "full", route)
             if edits is cpp:
-                run(ref, "-o", "app", "-rpath", "$ORIGIN", *ARGS, "client.o", "--as-needed", lean / SONAME)
+                run(ref, "-o", "app", *hosted("-rpath", "$ORIGIN", "client.o", "--as-needed", lean / SONAME))
             else:
                 run("gcc", "-pie", "-B./bin/", "-Wl,-rpath,$ORIGIN", "-o", "app", "client.o", cold / SONAME)
             for folder in (warm, cold, lean):
@@ -102,7 +100,7 @@ def check(ref, bald, edits):
     old = bytearray(history.prior.read_bytes())
     old[sections(old)[".eh_frame_hdr"][0]] ^= 1
     history.prior.write_bytes(old)
-    run(ref, "--check", history.prior, *args, failure="uncaught exception")
+    compare_file(ref, history.prior, *args, failure="link-reference: ")
     require(history.edit(args).read_bytes() == (lean / SONAME).read_bytes(), "lost unwind data")
     print(f"Unwound through {edits.__name__} updates {routes} and recovered a damaged frame index")
 

@@ -6,10 +6,9 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from link_libc import ARGS
 from link_libc_cxx import FLAGS, SOURCE
 from link_libc_rust import SOURCE as RUST_SOURCE
-from link_reference_tools import require, run
+from link_reference_tools import compare_file, hosted, require, run, versioned
 
 
 API = """
@@ -41,9 +40,11 @@ def libraries(ref):
     Path("lib").mkdir()
     run("gcc", "-O2", "-fPIC", "-x", "c", "-c", "-o", "step.o", "-",
         source="int step(int x) { return x+5; }")
-    run(ref, "-o", LEAF, "-shared", "-soname", "libstep.so", "--version", "STEP_1", "step.o")
+    run(ref, "-o", LEAF, "-shared", "-soname", "libstep.so", versioned("STEP_1"), "step.o")
     run("gcc", "-O2", "-fPIC", "-x", "c", "-c", "-o", "api.o", "-", source=API)
-    run(ref, "-o", LIBRARY, "-rpath", "$ORIGIN", "-shared", "-soname", "libapp.so", "api.o", LEAF)
+    Path("app.map").write_text("APP_1 { global: op; };\nAPP_2 { global: op; } APP_1;\n")
+    run(ref, "-o", LIBRARY, "--version-script=app.map", "-rpath", "$ORIGIN", "-shared",
+        "-soname", "libapp.so", "api.o", LEAF)
 
 
 def exercise(path, cleanup, trace=False):
@@ -71,16 +72,15 @@ def client(ref, bald, name, runtime=None):
     tool = "g++" if name == "cxx" else "gcc"
     obj = name + ".o"
     search = "$ORIGIN/lib" + (":" + str(runtime.parent) if runtime else "")
-    extra = ["--rust-std", runtime] if runtime else []
-    args = ["-rpath", search, *ARGS, *extra, obj, LIBRARY, "--runtime", LEAF]
+    extra = [runtime] if runtime else []
+    args = hosted("-rpath", search, "-rpath-link", "lib", obj, *extra, LIBRARY)
     for mode in ["lazy", "now"]:
         path = f"{name}-{mode}"
-        run(ref, "-o", path, "-z", mode, *args)
-        run(ref, "--check", path, "-z", mode, *args)
+        run(ref, "-o", path, *args, "-z", mode)
+        compare_file(ref, path, *args, "-z", mode)
         tags = run("readelf", "-Wd", path)
         needed = [line.split("[")[1].split("]")[0] for line in tags.splitlines() if "(NEEDED)" in line]
-        require(needed[0] == "libc.so.6" and needed[-1] == "libapp.so" and "libstep.so" not in needed,
-                needed)
+        require("libc.so.6" in needed and "libapp.so" in needed and "libstep.so" not in needed, needed)
         rels = run("readelf", "-Wr", path)
         kind = "R_X86_64_GLOB_DAT" if runtime else "R_X86_64_JUMP_SLOT"
         require(sum(kind in s and "op@APP_2" in s for s in rels.splitlines()) == 1, rels)
@@ -102,7 +102,7 @@ def interposition(ref):
         preload = Path(symbol + ".so").resolve()
         run("gcc", "-O2", "-fPIC", "-x", "c", "-c", "-o", "extra.o", "-",
             source=f"int {symbol}(int x) {{ return 33; }}")
-        run(ref, "-o", preload, "-shared", "-soname", preload.name, "--version", version, "extra.o")
+        run(ref, "-o", preload, "-shared", "-soname", preload.name, versioned(version), "extra.o")
         for name in ["c", "cxx", "rust"]:
             args, output = ([], f"answer={answer}\n") if name == "c" else (["throw"], "")
             for mode in ["lazy", "now"]:
@@ -119,18 +119,19 @@ def interposition(ref):
 
 
 def invalid(ref):
-    args = ["-rpath", "$ORIGIN/lib", *ARGS, "c.o"]
-    run(ref, "-o", "bad", *args, LIBRARY, failure="dependency")
-    run(ref, "-o", "bad", *args, "--runtime", LIBRARY, LEAF, failure="unresolved import")
-    run(ref, "-o", "bad", *args, LIBRARY, "--runtime", LEAF, LEAF, failure="ambiguous dependency")
+    def args(*libs):
+        return hosted("-rpath", "$ORIGIN/lib", "-rpath-link", "lib", "c.o", *libs)
+
+    run(ref, "-o", "bad", *args(LEAF), failure="undefined reference to `op")
+    compare_file(ref, "c-lazy", *args(LIBRARY, LEAF), failure="different libraries")
     # Correct identity and version, missing the function used by libapp.
     run("gcc", "-x", "c", "-fPIC", "-c", "-o", "stale.o", "-", source="int other(void){return 3;}")
-    run(ref, "-o", "stale.so", "-shared", "-soname", "libstep.so", "--version", "STEP_1", "stale.o")
-    run(ref, "--check", "c-lazy", *args, LIBRARY, "--runtime", "stale.so",
-        failure="unresolved mixed application call")
+    run(ref, "-o", "stale.so", "-shared", "-soname", "libstep.so", versioned("STEP_1"), "stale.o")
+    tool = ref.with_name("SystemLinkRunMain")
+    for leaf, reason in [(LEAF, None), ("stale.so", "unresolved application call")]:
+        run(tool, "both", "c-lazy", f"--with={LIBRARY}", f"--with={leaf}", "--libc", *args(LIBRARY), failure=reason)
     run(ref, "-o", "reserved.so", "-shared", "-soname", "libc.so.6", "step.o")
-    run(ref, "-o", "bad", *args, LIBRARY, "reserved.so", "--runtime", LEAF,
-        failure="reserved or incompatible application library")
+    run(ref, "-o", "bad", *args(LIBRARY, "reserved.so"), failure="undefined reference to `__libc_start_main'")
     require(not Path("bad").exists(), "published an invalid application")
 
 

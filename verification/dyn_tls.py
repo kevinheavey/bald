@@ -13,6 +13,7 @@ from threading import Barrier
 
 from dyn_native import sections
 from lean_replay import lean_command
+from link_reference_tools import compare_file
 
 MODULES = [("init", "zero", 101, 41), ("other", "more", 202, 53)]
 THREADS = 4
@@ -60,6 +61,26 @@ add $8,%rsp
 ret
 """
 
+# The replay expects the slots for TLS before those for functions.
+SCRIPT = """
+SECTIONS {
+  . = SIZEOF_HEADERS;
+  .hash : { *(.hash) }
+  .gnu.hash : { *(.gnu.hash) }
+  .dynsym : { *(.dynsym) }
+  .dynstr : { *(.dynstr) }
+  .rela.dyn : { *(.rela.dyn) }
+  .rela.plt : { *(.rela.plt) }
+  . = ALIGN(0x1000);
+  .plt : { *(.plt) *(.plt.sec) }
+  .text : { *(.text) }
+  . = ALIGN(0x1000);
+  .dynamic : { *(.dynamic) }
+  .got : { *(.got) }
+  .got.plt : { *(.got.plt) }
+}
+"""
+
 
 def names(i):
     return MODULES[i][:2]
@@ -69,14 +90,17 @@ def provider(i):
     return f"bald_tls_{i}.so"
 
 
+def arguments(work, name, deps):
+    return ["-z", "now", "--hash-style=both", "-shared", "-soname", name, work / (name + ".o"), *deps]
+
+
 def build(linker, work, reference=False):
     def link(source, name, deps=()):
-        obj = work / (name + ".o")
-        subprocess.run(["as", "--64", "-o", obj], input=source, check=True, text=True)
-        args = ["-z", "now", "--hash-style=both", "-shared", "-soname", name, obj, *deps]
+        subprocess.run(["as", "--64", "-o", work / (name + ".o")], input=source, check=True, text=True)
+        args = arguments(work, name, deps)
         subprocess.run([linker, "-o", work / name, *args], check=True)
         if reference:
-            subprocess.run([linker, "--check", work / name, *args], check=True)
+            compare_file(linker, work / name, *args)
 
     root = ".text\n.globl tls_tp\ntls_tp:\nmov %fs:0,%rax\nret\n"
     deps = []
@@ -84,7 +108,11 @@ def build(linker, work, reference=False):
         link(PROVIDER.format(first=first, second=second, marker=marker, value=value), provider(i))
         deps.append(work / provider(i))
         root += ACCESS.format(name=first) + ACCESS.format(name=second)
+    if reference:
+        (work / "slots.ld").write_text(SCRIPT)
+        deps += ["-T", work / "slots.ld"]
     link(root, "root.so", deps)
+    return arguments(work, "root.so", deps)
 
 
 def observe(work, reference):
@@ -108,7 +136,6 @@ def observe(work, reference):
         helper = ct.c_uint64.from_address(bias + plt).value
         if not helper or helper != ct.cast(ct.CDLL(None).__tls_get_addr, ct.c_void_p).value:
             raise RuntimeError("unexpected glibc resolver address")
-        print(bias, plt, helper)
     ids = [query(lib, 9) for lib in libs]
     calls = {name: getattr(root, name) for name in ["tls_tp"] + [
         f"{kind}_{n}" for kind in ("gd", "ie", "desc") for i in range(len(libs)) for n in names(i)]}
@@ -153,7 +180,7 @@ def observe(work, reference):
             print(tp, base, *initial, *addresses[0], *addresses[1], *final)
 
 
-def mutations(work):
+def mutations(work, reference, args):
     root = work / "root.so"
     raw = root.read_bytes()
     rela = sections(root)[".rela.dyn"][1]
@@ -162,6 +189,8 @@ def mutations(work):
         buf = bytearray(raw)
         buf[rela + offset] ^= 1
         (work / name).write_bytes(buf)
+        if reference:
+            compare_file(reference, work / name, *args, failure="link-reference: ")
     buf = bytearray((work / provider(0)).read_bytes())
     start, = struct.unpack_from("<Q", buf, 32)
     count, = struct.unpack_from("<H", buf, 56)
@@ -174,7 +203,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--linker", type=Path)
-    mode.add_argument("--reference", type=Path, help="build and audit the DSOs with LinkReferenceDynamicMain")
+    mode.add_argument("--reference", type=Path, help="build and audit the DSOs with LinkReferenceLinker")
     mode.add_argument("--observe", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--versioned", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -183,21 +212,19 @@ def main():
         return
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        build(args.reference or args.linker, work, args.reference is not None)
+        command = build(args.reference or args.linker, work, args.reference is not None)
         with (work / "trace").open("w") as out:
             info = ["--versioned"] if args.reference else []
             subprocess.run([sys.executable, __file__, "--observe", tmp, *info], check=True, stdout=out,
                            env={**os.environ, "LD_LIBRARY_PATH": tmp})
-        mutations(work)
-        flags = ["--reference"] if args.reference else []
-        replay = [*lean_command("DynTlsReplay"), *flags, tmp]
+        mutations(work, args.reference, command)
+        replay = [*lean_command("DynTlsReplay"), tmp]
         subprocess.run(replay, check=True)
         if args.reference:
             trace = work / "trace"
             lines = trace.read_text().splitlines()
-            for row, field, reason in [(0, 1, "wrong resolver slot"), (2, 2, "loaded TLS words"),
-                                       (6, 5, "loaded TLS words"), (7, 26, "thread address"),
-                                       (9, 34, "thread bytes")]:
+            for row, field, reason in [(1, 2, "loaded TLS words"), (5, 5, "loaded TLS words"),
+                                       (6, 26, "thread address"), (8, 34, "thread bytes")]:
                 values = lines[row].split()
                 values[field] = str(int(values[field]) ^ 1)
                 bad = lines.copy()

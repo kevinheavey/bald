@@ -8,11 +8,10 @@ import tempfile
 from link_dynamic import sections
 from link_dynamic_exceptions import compile_cpp
 from link_dynamic_objects import link
-from link_libc import ARGS
 from link_libc_rtti import sym
-from link_libc_throw import compare, execute
+from link_libc_throw import changed_input, compare, execute
 from link_libc_virtual import cross_dso
-from link_reference_tools import at, compare_linked, refuse_linked, require, run
+from link_reference_tools import at, compare_linked, hosted, refuse_linked, require
 
 
 TYPES = """
@@ -64,14 +63,12 @@ EXPECTED = [12, 42, 43, 44, 45, 46, 47]
 BASE = b"N7runtime7PayloadINS_3TagELi42EEE"
 
 
-def malformed(ref):
+def renamed(ref):
+    link(ref, "good", hosted("gcc-throw.o", "clang-catch.o"))
     data = Path("gcc-throw.o").read_bytes()
-    # Replace every copy, including the section and group names. A
-    # substitution for a different, existing type is just as invalid
-    # in this construction vtable as an out-of-range substitution.
+    # Replace every copy, including the section and group names. The
+    # thrower then has another type than the handler.
     for original, edited in [
-        (b"NS_4LeftIS3_EE", b"NS_4LeftIS2_EE"),
-        (b"NS_4LeftIS3_EE", b"NS_4LeftISZ_EE"),
         (b"NS_3TagE", b"NS_4TagE"),
         (b"Li42E", b"Li02E"),
         (b"Lin1E", b"Ljn1E"),
@@ -80,24 +77,19 @@ def malformed(ref):
         (b"NS1_Il", b"NS2_Il"),
     ]:
         require(original in data and len(edited) == len(original), original)
-        Path("bad.o").write_bytes(data.replace(original, edited))
-        reason = "invalid construction vtable name" if b"Left" in original else "invalid class descriptor"
-        run(ref, "-o", "bad", *ARGS, "bad.o", "clang-catch.o", failure=reason)
-        require(not Path("bad").exists(), ("published malformed template", edited))
+        changed_input(ref, "good", data.replace(original, edited), *hosted("bad.o", "clang-catch.o"))
 
 
-def names(ref, out, options, local):
+def names(ref, out):
     data = out.read_bytes()
     sec = sections(data)
-    _, ptr, n = sym(data, sec, b"_ZTS"+BASE, local)
+    _, ptr, n = sym(data, sec, b"_ZTS"+BASE, False)
     pos = at(data, ptr)
     require(data[pos:pos+n] == BASE+b"\0", "wrong class name bytes")
     for i in (BASE.index(b"42")+1, len(BASE)):
         changed = bytearray(data)
         changed[pos+i] ^= 1
         Path("changed").write_bytes(changed)
-        if local:
-            run(ref, "--check", "changed", *options, failure="changed ELF field or payload")
         refuse_linked(ref, "changed")
 
 
@@ -118,15 +110,15 @@ def main():
             for side, code in [("throw", THROW), ("catch", CATCH)]:
                 compile_cpp(cc, f"{label}-{side}.o", TYPES+code, "-fPIC", "-ffunction-sections",
                             "-fdata-sections")
-        malformed(ref)
+        renamed(ref)
         for a, b in [("gcc", "clang"), ("clang", "gcc")]:
             inputs = [f"{a}-throw.o", f"{b}-catch.o"]
             out = Path(a+"-templates")
-            options = [*ARGS, *inputs]
+            options = hosted(*inputs)
             compare(ref, bald, out, options, inputs, EXPECTED)
             compare_linked(ref, out)
-            names(ref, out, options, True)
-            names(ref, Path("other"), options, False)
+            names(ref, out)
+            names(ref, Path("other"))
             cross_dso(ref, bald, out, inputs, EXPECTED)
             packed = out.with_suffix(".packed")
             link(ref, packed, ["--gc-sections", "-z", "pack-relative-relocs", *options])

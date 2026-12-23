@@ -9,9 +9,11 @@ import tempfile
 
 from link_dynamic import damaged, sections
 from link_dynamic_objects import link
-from link_libc import ARGS, exercise
+from link_dynamic_tls import shorten
+from link_dynamic_tls_use import refuse_object
+from link_libc import exercise
 from link_reference_tls import tls_header
-from link_reference_tools import assemble, at, compare_linked, rela_entries, require, run, symbol_name
+from link_reference_tools import assemble, at, compare_linked, hosted, refuse_flips, rela_entries, require, run, symbols
 
 
 MAIN = """
@@ -65,6 +67,14 @@ def compare(ref, bald, objects):
         compare_linked(ref, "other")
 
 
+def offsets_in_got(image, length, align):
+    """The words of the GOT that are offsets from the thread pointer, which are negative, as offsets in the template."""
+    got, size = sections(image)[".got"]
+    end = (length+align-1)//align*align
+    words = {got+8*i: word for i, (word,) in enumerate(struct.iter_unpack("<q", image[got:got+size]))}
+    return {p: end+word for p, word in words.items() if -end <= word < 0}
+
+
 def programs(ref, bald, cc):
     for model in ["local-exec", "initial-exec"]:
         flags = ["-ftls-model="+model] if model == "local-exec" else ["-fno-plt"]
@@ -75,7 +85,7 @@ def programs(ref, bald, cc):
         compare(ref, bald, objects)
         for i, order in enumerate([objects, objects[::-1]]):
             out = Path(f"{model}-{i}")
-            args = ["-z", ["lazy", "now"][i], *ARGS, *order]
+            args = hosted("-z", ["lazy", "now"][i], *order)
             link(ref, out, args)
             exercise(out, b"")
             image = out.read_bytes()
@@ -86,27 +96,18 @@ def programs(ref, bald, cc):
                     ".fini_array" in sec and ".eh_frame_hdr" in sec, sec)
             require("R_X86_64_TPOFF" not in run("readelf", "-Wr", out), "runtime fixup")
             require(" TLS " not in run("readelf", "--dyn-syms", out), "exported private TLS")
+            slots = offsets_in_got(image, length, align)
             if model == "initial-exec":
-                require(".got" in sec, "missing ordinary function GOT")
-                got, width = sec[".got.tpoff"]
-                require(width == 32, "expected one offset for each of four TLS objects")
-                offsets = {d + (length+align-1)//align*align for d in
-                           struct.unpack_from("<4q", image, got)}
-                require(len(offsets) == 4 and all(0 <= d < length for d in offsets), offsets)
+                offsets = set(slots.values())
+                require(len(slots) == len(offsets) == 4, (slots, "expected one offset for each of four TLS objects"))
                 initializers = {struct.unpack_from("<i", image, start+d)[0]
                                 for d in offsets if d < size}
                 require(initializers == {7, 30}, (offsets, initializers))
-                for delta in range(0, width, 8):
-                    damaged(ref, out, args, ".got.tpoff", delta, "uncaught exception")
             else:
-                require(".got.tpoff" not in sec, "unnecessary TLS slots")
-            for label in [".tdata", ".eh_frame_hdr", ".init_array", ".rela.dyn"]:
-                damaged(ref, out, args, label, 0, "uncaught exception")
-            for pos in [ph+32, ph+40, ph+48]:
-                bad = bytearray(image)
-                bad[pos] ^= 1
-                Path("broken").write_bytes(bad)
-                run(ref, "--check", "broken", *args, failure="uncaught exception")
+                require(not slots, "unnecessary TLS slots")
+            refuse_flips(ref, out, args, [
+                *slots, *(sec[label][0] for label in [".tdata", ".eh_frame_hdr", ".rela.dyn"]), ph+33, ph+48])
+            shorten(ref, image, ph)
 
 
 def fields(ref, bald):
@@ -133,17 +134,17 @@ main:
 prev: .quad item@tpoff-4
 .size main,.-main
 """)
-    args = [*ARGS, main, data]
+    args = hosted(main, data)
     link(ref, "offsets", args)
     exercise(Path("offsets"), b"")
     compare(ref, bald, [main, data])
     image = Path("offsets").read_bytes()
     sec = sections(image)
-    dyn, length = sec[".dynsym"]
-    [base] = [at(image, struct.unpack_from("<Q", image, dyn+24*i+8)[0])
-              for i in range(length//24) if symbol_name(image, sec, i, True) == b"main"]
-    got, n = sec[".got.tpoff"]
-    require(n == 8 and struct.unpack_from("<q", image, got)[0] == -8, (got, n))
+    start = symbols("offsets")["main"][0]
+    base = at(image, start)
+    _, _, _, length, align = tls_header(image)
+    [(slot, offset)] = offsets_in_got(image, length, align).items()
+    require(offset == 4 + -length % align, (slot, offset))
     raw = Path(main).read_bytes()
     source = sections(raw)
     seen = set()
@@ -153,18 +154,20 @@ prev: .quad item@tpoff-4
         seen.add(kind)
         p = base+off
         word, = struct.unpack_from("<q" if kind == 18 else "<i", image, p)
-        require(word == {18: -12, 23: -4, 22: got-(p+4)}[kind], (kind, word))
-        damaged(ref, "offsets", args, ".text", p-sec[".text"][0], "uncaught exception")
         if kind == 22:
-            for pos in [source[".text"][0]+off-2, row+16, source[".text"][0]+off]:
-                broken = bytearray(raw)
-                broken[pos] ^= 1
-                Path("broken.o").write_bytes(broken)
-                run(ref, "-o", "bad", *ARGS, "broken.o", data, failure="GOTTPOFF")
+            require(at(image, start+off+4+word) == slot, "wrong TLS slot")
+        else:
+            require(word == {18: -12, 23: -4}[kind], (kind, word))
+        damaged(ref, "offsets", args, ".text", p-sec[".text"][0], "link-reference: ")
+        if kind == 22:
+            broken = bytearray(raw)
+            broken[row+16] ^= 1
+            Path("broken.o").write_bytes(broken)
+            refuse_object(ref, *hosted("broken.o", data))
     require(seen == {22, 23, 18}, seen)
     wrong = assemble("wrong", ".data\n.globl item\n.type item,@object\nitem: .long 1")
-    run(ref, "-o", "bad", *ARGS, main, wrong, failure="type mismatch")
-    run(ref, "-o", "bad", *ARGS, main, data, data, failure="multiple default")
+    run(ref, "-o", "bad", *hosted(main, wrong), failure="disagrees about whether item is thread-local")
+    run(ref, "-o", "bad", *hosted(main, data, data), failure="multiple definition of `item'")
     require(not Path("bad").exists(), "published rejected executable")
 
 

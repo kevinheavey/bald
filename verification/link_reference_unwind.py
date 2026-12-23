@@ -9,7 +9,7 @@ import tempfile
 
 from link_reference import named_sections
 from link_reference_frame_audit import audit
-from link_reference_tools import assemble, at, execute, require, run, symbols
+from link_reference_tools import assemble, at, check_link, execute, refuse_flips, require, run, symbols
 
 ROOT = Path(__file__).resolve().parent
 
@@ -32,14 +32,20 @@ def index(path, names, shared=False):
     # Walk record lengths independently from the sorted data-relative pointers.
     records = []
     cursor = 24
-    changes = [p+4, p+8, pos, pos+4, pos+8, off+8, off+size-4]
+    changes = [p+8, pos, pos+8, off+8]
+    if not shared:
+        # With the table, an unwinder needs neither the segment's flags nor where the records start and end.
+        changes.extend([p+4, pos+4, off+size-4])
     while cursor < size-4:
         r = off+cursor
         width, back, relative, span = struct.unpack_from("<IIiI", data, r)
         require(back == cursor+4 and width >= 16 and width % 4 == 0 and span, "malformed FDE")
         records.append((va+cursor+8+relative, va+cursor))
-        changes.extend([r, r+4, r+8, r+12, r+16, r+width+3])
+        changes.extend([r+4, r+8, r+12, r+16, r+width+3])
         cursor += 4+width
+        if not shared or cursor < size-4:
+            # Before the end, one more byte is only another DW_CFA_nop.
+            changes.append(r)
     require(cursor+4 == size and data[off+cursor:off+size] == bytes(4), "missing terminator")
     entries = []
     for i in range(n):
@@ -59,16 +65,19 @@ def index(path, names, shared=False):
 
 def checked(ref, out, args, names, shared=False):
     run(ref, "-o", out, *args)
-    run(ref, "--check", out, *args)
+    check_link(ref, out, *args)
     repeat = out.with_suffix(".repeat")
     run(ref, "-o", repeat, *args)
     data = out.read_bytes()
     require(data == repeat.read_bytes(), "unstable unwind table")
-    for offset in index(out, names, shared):
+    changes = index(out, names, shared)
+    if shared:
+        return refuse_flips(ref, out, args, changes)
+    for offset in changes:
         bad = bytearray(data)
         bad[offset] ^= 1
         Path("bad").write_bytes(bad)
-        run(ref, "--check", "bad", *args, failure="uncaught exception" if shared else "does not satisfy")
+        run(ref, "--check", "bad", *args, failure="does not satisfy")
 
 
 def mixed(ref):
@@ -123,14 +132,14 @@ def libraries(ref, bald):
                 ("librust.so", "rust.o", [], ["rust_step"]),
                 ("libcpp.so", "cpp.o", ["librust.so"], ["cpp_step", "discarded"]),
             ]:
-                inputs = ["-shared", "-soname", lib, "../"+obj]
+                inputs = ["-shared", "-soname", lib, "--eh-frame-hdr", "../"+obj]
                 args = [*inputs, *deps]
                 if tool == ref:
                     checked(ref, Path(lib), args, names, True)
                 else:
-                    run(tool, "--eh-frame-hdr", "--hash-style=both", "-o", lib, *args)
+                    run(tool, "--hash-style=both", "-o", lib, *args)
                 providers = [Path("..", ref.name, x) for x in deps]
-                compare(ref, Path(lib), ["--eh-frame-hdr", *inputs, *providers])
+                compare(ref, Path(lib), [*inputs, *providers])
             for env in [[], ["LD_BIND_NOW=1"]]:
                 for folder in [Path.cwd(), Path.cwd()/"bare"]:
                     run("env", f"LD_LIBRARY_PATH={folder}", *env,
@@ -177,7 +186,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ref", type=Path)
     parser.add_argument("--bald", type=Path)
-    parser.add_argument("--shared", action="store_true", help="test the dynamic front end via dlopen")
+    parser.add_argument("--shared", action="store_true", help="test shared libraries via dlopen")
     args = parser.parse_args()
     ref = args.ref.resolve()
     bald = args.bald.resolve() if args.bald else None

@@ -8,11 +8,10 @@ import tempfile
 
 from link_dynamic import sections
 from link_dynamic_objects import link
-from link_libc import ARGS
-from link_libc_throw import CATCH, THROW, execute
+from link_libc_throw import CATCH, THROW, execute, refuse_changes
 from link_libc_unwind_compare import directory, main_pc, signed
 from link_reference_frame_audit import without_sections
-from link_reference_tools import at, compare_linked, refuse_linked, rela_entries, require, run, symbol_name
+from link_reference_tools import at, compare_linked, hosted, rela_entries, require, run, symbol_name
 
 
 def handler(data, pc, row):
@@ -23,7 +22,7 @@ def handler(data, pc, row):
     return address, lsda
 
 
-def exercise(ref, out, args):
+def exercise(ref, out):
     data = out.read_bytes()
     bare = Path("stripped")
     bare.write_bytes(without_sections(data))
@@ -50,9 +49,10 @@ def exercise(ref, out, args):
     fields = {p: table+(p-start)+signed(data, p) for p in [end-8, end-4]}
     require(set(fields.values()) == {lo, hi}, "wrong catch targets")
 
-    def reject(changed, why="different runtime personality"):
-        Path("changed").write_bytes(without_sections(changed))
-        refuse_linked(ref, "changed")
+    copies = []
+
+    def reject(changed):
+        copies.append(without_sections(changed))
 
     # Swap two legitimate type requests without touching a call site.
     changed = bytearray(data)
@@ -75,11 +75,12 @@ def exercise(ref, out, args):
     struct.pack_into("<i", changed, cie+19, lo-cie_address-19)
     reject(changed)
     # Alias the thrower's cleanup table to main's typed table.
-    [other] = [pc for pc, row in rows.items() if pc != main and row[2] == cie]
+    [other] = [pc for pc, row in rows.items() if pc != main and data[row[2]+9:row[2]+13] == b"zPLR"]
     addr, _ = handler(data, other, rows[other])
     changed = bytearray(data)
     struct.pack_into("<i", changed, rows[other][1]+17, table-addr-17)
-    reject(changed, "overlapping runtime handlers")
+    reject(changed)
+    refuse_changes(ref, out, without_sections(data), copies)
 
 
 def main():
@@ -97,14 +98,14 @@ def main():
         for name, src in zip(inputs, [THROW, CATCH], strict=True):
             run("g++", "-O1", "-fPIC", "-ftls-model=initial-exec", "-ffunction-sections",
                 "-fdata-sections", "-x", "c++", "-c", "-", "-o", name, source=src)
-        options = ["--gc-sections", "-z", "pack-relative-relocs", *ARGS, *inputs]
+        options = hosted("--gc-sections", "-z", "pack-relative-relocs", *inputs)
         path = Path("reference")
         link(ref, path, options)
-        exercise(ref, path, options)
+        exercise(ref, path)
         for option in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
             run("g++", option, "-pie", "-Wl,--gc-sections,-z,pack-relative-relocs",
                 "-o", "other", *inputs)
-            exercise(ref, Path("other"), options)
+            exercise(ref, Path("other"))
     print("Stripped C++ handlers passed type, action, landing pad, overlap and personality checks")
 
 

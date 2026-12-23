@@ -65,15 +65,22 @@ use_beta: jmp beta@PLT
 """
 
 
-def trace(ref, path, args, *, sites=(), fuel=32, cache=True, failure=None):
-    flags = [v for p in sites for v in ("--bind-site", str(p))]
+def trace(ref, args, *libraries, sites=(), fuel=32, cache=True, host=None, libc=False, failure=None):
+    """Run the resolvers of the Lean linker's own link of `args`, whose libraries are these files. The rows
+    have the kind, site, resolver and result of each run, and the word at the site in the end."""
+    flags = [*(f"--with={p}" for p in libraries), *(f"--call={p}" for p in sites)]
     if not cache:
-        flags.insert(0, "--bind-not")
-    text = run(ref, "--check-resolvers", path, str(fuel), *flags, *args, failure=failure)
+        flags.append("--uncached")
+    if libc:
+        flags.append("--libc")
+    if host:
+        flags.append(f"--host={host}")
+    text = run(Path(ref).with_name("SystemLinkRunMain"), "resolves", str(fuel), *flags, *args, failure=failure)
     if failure:
         require(not text, "unexpected partial history")
         return []
-    return [(kind, *map(int, row)) for kind, *row in (line.split() for line in text.splitlines())]
+    return [("uncached" if kind == "lazy" and not cache else kind, *map(int, row))
+            for kind, *row in (line.split() for line in text.splitlines())]
 
 
 def slots(path):
@@ -126,7 +133,7 @@ def resolver_rows(ref, tools):
             for order in (["beta", "alpha", "alpha", "beta"], ["alpha", "beta", "alpha"]):
                 requests = [table[7, x] for x in order] if mode == "lazy" else []
                 for cache in (True, False):
-                    rows = trace(ref, path, args, sites=requests, cache=cache)
+                    rows = trace(ref, args, provider, sites=requests, cache=cache)
                     policy = [] if cache else ["LD_BIND_NOT=1"]
                     observed = run("env", "-u", "LD_BIND_NOW", "-u", "LD_BIND_NOT", *policy,
                                    sys.executable, __file__, directory.resolve(), *order)
@@ -159,14 +166,14 @@ def resolver_rows(ref, tools):
             # and provider addresses. Demand the same group transitively.
             outer = directory/("outer-"+mode+".so")
             obj2 = assemble("outer", ".text\n.globl outer\nouter: jmp use_alpha@PLT")
-            opts = ["-shared", "-soname", outer.name, obj2, path, "--runtime", provider]
+            opts = ["-shared", "-soname", outer.name, "-rpath-link", directory, obj2, path]
             link(ref, outer, opts)
             for cache in (True, False):
                 expected = [(k, s+origin, a+origin, v+origin, w+origin)
-                            for k, s, a, v, w in trace(ref, path, args, cache=cache)]
-                require(trace(ref, outer, opts, cache=cache) == expected, "transitive resolver history changed")
-            trace(ref, path, args, sites=[pointer], failure="expected a delayed IFUNC site")
-            trace(ref, path, args, fuel=1, failure="incomplete eager resolver execution")
+                            for k, s, a, v, w in trace(ref, args, provider, cache=cache)]
+                require(trace(ref, opts, path, provider, cache=cache) == expected, "transitive resolver history changed")
+            trace(ref, args, provider, sites=[pointer], failure="expected a delayed IFUNC site")
+            trace(ref, args, provider, fuel=1, failure="incomplete eager resolver execution")
             path.unlink()
 
 
@@ -199,12 +206,12 @@ chosen:
             args = ["-z", mode, "-shared", "-soname", "check.so", client, lib]
             link(ref, out, args)
             error = "invalid eager resolver target" if index == 3 and mode == "now" else "incomplete"
-            trace(ref, out, args, failure=error)
-    trace(ref, out, args, fuel=0, failure="incomplete lazy resolver execution")
-    trace(ref, out, args, sites=["bad"], failure="expected a decimal IFUNC site")
+            trace(ref, args, lib, failure=error)
+    trace(ref, args, lib, fuel=0, failure="incomplete lazy resolver execution")
+    trace(ref, args, lib, sites=["bad"], failure="expected an address")
     for cache in (True, False):
-        trace(ref, out, args, sites=[0], cache=cache, failure="expected a delayed IFUNC site")
-    trace(ref, lib, ["-shared", "-soname", lib.name, "bad-resolver.o"], failure="expected a resolver invocation")
+        trace(ref, args, lib, sites=[0], cache=cache, failure="expected a delayed IFUNC site")
+    trace(ref, ["-shared", "-soname", lib.name, "bad-resolver.o"], failure="expected a resolver invocation")
 
 
 if __name__ == "__main__":

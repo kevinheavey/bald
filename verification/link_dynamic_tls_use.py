@@ -4,6 +4,7 @@ import argparse
 from contextlib import chdir
 from pathlib import Path
 import struct
+import subprocess
 import sys
 import tempfile
 
@@ -11,8 +12,7 @@ from link_dynamic import sections
 from link_libc import INTERP
 from link_reference_frame_audit import without_sections
 from link_reference_tools import (
-    assemble, at, compare_file, compare_linked, refuse_linked, rela_entries, require, run,
-    symbol_name,
+    assemble, at, compare_file, compare_linked, refuse_flips, refuse_linked, rela_entries, require, run, symbol_name,
 )
 
 
@@ -118,14 +118,17 @@ def inspect(ref, output, obj, args):
     inp, out = sections(source), sections(image)
     got, size = out[".got"]
     require(image[got:got+size] == bytes(size), "unexpected TLS GOT initializer")
-    changes = [got, out[".dynsym"][0]+24, out[".dynamic"][0]+8]
+    changes = [out[".dynsym"][0]+24, out[".dynamic"][0]+8]
     slots = {}
     for p, site, kind, idx, a in rela_entries(image, out, ".rela.dyn"):
         name = symbol_name(image, out, idx, True)
         require(kind in [16, 17, 18, 36] and a == 0 and got <= site < got+size, "unexpected row")
         require((name, kind) not in slots, "duplicate relocation")
         slots[name, kind] = site
-        changes.extend([p, p+8, p+12, p+16])
+        changes.extend([p, p+8, p+12])
+        # The loader does not read a module ID's addend.
+        if kind != 16:
+            changes.append(p+16)
     needed = set()
     for _, off, kind, idx, _ in rela_entries(source, inp, ".rela.text"):
         if kind in [4, 35]:
@@ -149,11 +152,18 @@ def inspect(ref, output, obj, args):
         changes.append(out[".got.plt"][0]+24)
     ie = any(kind == 18 for _, kind in needed)
     require(("STATIC_TLS" in run("readelf", "-Wd", output)) == ie, "wrong DF_STATIC_TLS")
-    for p in changes:
-        bad = bytearray(image)
-        bad[p] ^= 1
-        Path("damaged").write_bytes(bad)
-        run(ref, "--check", "damaged", *args, failure="uncaught exception")
+    refuse_flips(ref, output, args, changes)
+
+
+def refuse_object(ref, *args):
+    """A damaged object cannot link, or the comparison finds that the output's thread-local accesses are wrong."""
+    out = Path("invalid")
+    p = subprocess.run([ref, "-o", out, *args], text=True, capture_output=True, timeout=60)
+    if p.returncode:
+        require(p.stderr.startswith("link-reference: ") and not out.exists(), (args, p))
+    else:
+        compare_file(ref, out, *args, failure="link-reference: ")
+        out.unlink()
 
 
 def corrupted_inputs(ref, obj, libs):
@@ -161,34 +171,35 @@ def corrupted_inputs(ref, obj, libs):
     sec = sections(data)
     changes = []
     for p, off, kind, idx, _ in rela_entries(data, sec, ".rela.text"):
-        changes.extend([p, p+8, p+16])
-        if kind in [4, 19, 22, 34]:
-            changes.append(sec[".text"][0]+off-1)
+        changes.append(p+8)
         if kind == 35:
-            changes.extend([p+12, sec[".text"][0]+off])
+            changes.extend([p, sec[".text"][0]+off])
         if kind in [19, 22, 34]:
-            changes.append(sec[".symtab"][0]+24*idx+4)
+            changes.extend([p+16, sec[".symtab"][0]+24*idx+4])
     for p in set(changes):
         bad = bytearray(data)
         bad[p] ^= 1
         Path("damaged.o").write_bytes(bad)
-        run(ref, "-o", "invalid", "-shared", "-soname", "bad.so", "damaged.o", *libs,
-            failure="uncaught exception")
-        require(not Path("invalid").exists(), "published malformed TLS access")
+        refuse_object(ref, "-shared", "-soname", "bad.so", "damaged.o", *libs)
+
+
+def complete(args):
+    return ["--eh-frame-hdr", *args, "--as-needed", INTERP]
 
 
 def compare_library(ref, tool, out, args, *, flags=(), same=None):
     """Link and compare. `same` has arguments with the same meaning in GNU ld."""
     # Only consumers with a GD/LD call need a versioned resolver.
-    inputs = args if tool == ref else ["--eh-frame-hdr", *args, "--as-needed", INTERP]
+    inputs = complete(args)
     run(tool, *flags, "-o", out, *inputs)
     if same and tool != ref:
-        compare_file(ref, out, "--eh-frame-hdr", *same, "--as-needed", INTERP)
+        compare_file(ref, out, *complete(same))
     else:
         compare_linked(ref, out)
+    return inputs
 
 
-def unsized(ref, out, args):
+def unsized(ref, out):
     data = out.read_bytes()
     sec = sections(data)
     start, size = sec[".dynsym"]
@@ -211,29 +222,28 @@ def unsized(ref, out, args):
 def compare(ref, tools, name, obj, libs, initial):
     for tool in tools:
         out = Path(f"{name}-{Path(tool).name}.so")
-        args = ["-shared", "-soname", "read.so", obj, *libs]
-        compare_library(ref, tool, out, args)
+        options = ["-shared", "-soname", "read.so", obj]
+        args = compare_library(ref, tool, out, [*options, *libs])
         if obj == "mixed.o":
-            unsized(ref, out, args)
+            unsized(ref, out)
         if tool == ref:
-            run(ref, "--check", out, *args)
             run(ref, "-o", name+".repeat", *args)
             require(out.read_bytes() == Path(name+".repeat").read_bytes(), "nondeterministic consumer")
             inspect(ref, out, obj, args)
             if name == "mixed":
                 eager = ["-z", "now", "-rpath", "$ORIGIN", *args]
                 run(ref, "-o", "eager.so", *eager)
-                run(ref, "--check", "eager.so", *eager)
-                unsized(ref, Path("eager.so"), eager)
-                run(ref, "--check", "eager.so", "-z", "now", *args, failure="wrong TLS consumer publication")
-                run(ref, "--check", "eager.so", *args, failure="uncaught exception")
+                compare_file(ref, "eager.so", *eager)
+                unsized(ref, Path("eager.so"))
+                compare_file(ref, "eager.so", "-z", "now", *args, failure="dynamic search paths differ")
+                compare_file(ref, "eager.so", "-rpath", "$ORIGIN", *args, failure="link-reference: ")
                 tags = run("readelf", "-Wd", "eager.so")
                 require(tags.count("(FLAGS)") == 1 and "BIND_NOW" in tags and "STATIC_TLS" in tags,
                         "DF_STATIC_TLS and DF_BIND_NOW must share one flags word")
                 run("env", "-u", "LD_LIBRARY_PATH", sys.executable, "-c", PROBE,
                     "./eager.so", str(initial), "1")
             if len(libs) > 1:
-                run(ref, "--check", out, *args[:4], *reversed(libs), failure="uncaught exception")
+                compare_file(ref, out, *complete([*options, *reversed(libs)]), failure="link-reference: ")
         for env in [[], ["LD_BIND_NOW=1"]]:
             run("env", f"LD_LIBRARY_PATH={Path.cwd()}", *env, sys.executable, "-c", PROBE,
                 str(out.resolve()), str(initial), str(int(obj == "mixed.o")))
@@ -269,9 +279,11 @@ def main():
         compare_file(ref, f"mixed-{ref.name}.so", "-shared", "-soname", "read.so", split,
                      "second.so", "first.so", failure="link-reference: ")
         corrupted_inputs(ref, obj, ["first.so"])
-        run(ref, "-o", "invalid", "-shared", "-soname", "bad.so", obj, failure="unresolved TLS")
-        run(ref, "-o", "invalid", "-shared", "-soname", "bad.so", obj, "first.so", "first.so",
-            failure="repeated TLS SONAME")
+        run(ref, "-o", "invalid", "-shared", "-z", "defs", obj, INTERP, failure="undefined reference to `x'")
+        # Naming a library twice changes nothing.
+        for libs in ["first.so"], ["first.so", "first.so"]:
+            run(ref, "-o", f"{len(libs)}.so", "-shared", obj, *libs)
+        require(Path("1.so").read_bytes() == Path("2.so").read_bytes(), "repeated library")
     print("Lean GD, IE and descriptor TLS consumers passed slot, thread and mutation checks")
 
 

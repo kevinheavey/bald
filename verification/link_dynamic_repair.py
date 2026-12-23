@@ -7,9 +7,9 @@ import tempfile
 from link_dynamic_tls_local import SOURCE as LOCAL
 from link_dynamic_tls_use import SOURCE as CONSUMER, PROBE
 from link_dynamic_tls_objects import compile_objects
-from link_libc import ARGS as LIBC, exercise
+from link_libc import exercise
 from link_libc_tls_imports import build as tls_executable
-from link_reference_tools import require, run
+from link_reference_tools import hosted, require, run
 from link_repair_cli import History
 
 
@@ -40,7 +40,7 @@ def check(ref):
         compile_c("reader", CONSUMER, "-fPIC", flag)
         args = ["-z", "now", *shared("reader"), "vars.so"]
         edit(args)
-        reject(shared("reader"), "unresolved TLS")
+        reject(["-z", "defs", *shared("reader")], "undefined reference")
         edit(args, same=True)
         old = prior.read_bytes()
     # Changing only the TLS initializer cannot alter this reader's code.
@@ -70,9 +70,9 @@ def check(ref):
         edit(shared("local"))
     edit(shared("local"), same=True)
     compile_c("main", "int main(void) { return 0; }", "-fPIE")
-    edit([*LIBC, "main.o"], execute=True)
-    edit(["-z", "now", *LIBC, "main.o"], execute=True)
-    edit(["-z", "now", *LIBC, "main.o"], same=True, execute=True)
+    edit(hosted("main.o"), execute=True)
+    edit([*hosted("main.o"), "-z", "now"], execute=True)
+    edit([*hosted("main.o"), "-z", "now"], same=True, execute=True)
     for name, decl in [("x", "int x = 37;"), ("y", "int y __attribute__((aligned(128)));")]:
         compile_c(name, "__thread "+decl, "-fPIC")
         edit(shared(name))
@@ -82,7 +82,7 @@ def check(ref):
     for indirect in (False, True):
         tls_executable("gcc", indirect)
         for mode in ("lazy", "now"):
-            args = ["-z", mode, "-z", "relro", "-rpath", "$ORIGIN", *LIBC, *objects, *libs]
+            args = hosted("-z", mode, "-rpath", "$ORIGIN", *objects, *libs)
             edit(args)
             edit(args, same=True)
             exercise(prior, b"")

@@ -110,25 +110,24 @@ def check(ref, tools):
     refs = assemble("refs", POINTERS)
     Path("api.map").write_text("API_1 {}; API_2 {} API_1;\n")
     library = "libapi.so"
-    shared = ["-shared", "-soname", library, provider]
+    shared = ["-shared", "-soname", library, "--version-script=api.map", provider]
     pie = ["-pie", "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", start, library]
     data = ["-shared", "-soname", "ptr.so", refs, library]
     for i, producer in enumerate([ref, *tools]):
-        opts = [] if producer == ref else ["--version-script=api.map"]
-        run(producer, "-o", library, *opts, *shared)
-        compare_file(ref, library, "--version-script=api.map", *shared)
+        run(producer, "-o", library, *shared)
+        compare_file(ref, library, *shared)
         observe(library, LOOKUP, "14 7\n20 1\n14 7")
         app, ptr = f"app{i}", f"ptr{i}.so"
         run(ref, "-o", app, *pie)
         run(ref, "-o", ptr, *data)
-        # Explicit API_2 and the default share a slot, unlike API_1.
-        require(sections(Path(app).read_bytes())[".rela.plt"][1] == 48, "expected two PLT slots")
+        # Explicit API_2 and the default are the same function, unlike API_1.
+        calls = {row.split()[4] for row in run("readelf", "-rW", app).splitlines() if "JUMP_SLOT" in row}
+        require(calls == {"op@API_1", "op@API_2"}, calls)
         execute(app, 42)
         observe(ptr, "print(*(p[0] for p in (c.POINTER(c.c_long)*3).in_dll(lib,'values')))", "1 7 7")
         compare_file(ref, swapped(app), *pie, failure="reference to `op")
         compare_file(ref, swapped(ptr), *data, failure="differs")
         if producer == ref:
-            run(ref, "--check", library, *shared)
             for tool in tools:
                 host(tool)
                 run(tool, "-o", "external", *pie)
@@ -137,13 +136,13 @@ def check(ref, tools):
                 run(tool, "-o", "other.so", *data)
                 compare_file(ref, "other.so", *data)
             unknown = assemble("unknown", CALLER.replace("op@API_1", "op@API_3"))
-            run(ref, "-o", "bad", *pie[:3], unknown, library, failure="unresolved import")
+            run(ref, "-o", "bad", *pie[:3], unknown, library, failure="undefined reference to `op@API_3'")
         Path(library).unlink()
 
     duplicate = assemble("duplicate", PROVIDER.replace("op@API_1", "op@@API_1"))
-    run(ref, "-o", "bad", *shared[:3], duplicate, failure="multiple default definitions")
+    run(ref, "-o", "bad", *shared[:4], duplicate, failure="multiple definition of `op'")
     clash = assemble("clash", PROVIDER.replace("op@API_1", "op@API_2"))
-    run(ref, "-o", "bad", *shared[:3], clash, failure="duplicate versioned definition")
+    run(ref, "-o", "bad", *shared[:4], clash, failure="multiple definition of `op@API_2'")
     require(not Path("bad").exists(), "published a rejected version")
 
 
