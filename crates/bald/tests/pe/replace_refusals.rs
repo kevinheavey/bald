@@ -4,6 +4,7 @@ use bald_pe_incr_state::state::State;
 use bald_test_support_base::bald_executable;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
+use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{
     P, assert_exit_in_prefix, has, header_field, hex, pe_data_directory, pe_section_bytes, read_at_rva, readobj, run,
     stderr, tools,
@@ -415,6 +416,93 @@ fn gnu_style_patches_flag_code_publics_as_functions() {
     let lines: Vec<&str> = publics.lines().map(str::trim).collect();
     let at = lines.iter().position(|line| line.ends_with("`untyped`")).unwrap_or_else(|| panic!("{publics}"));
     assert!(lines[at + 1].starts_with("flags = function"), "{publics}");
+}
+
+/// The PDB of a MinGW link with LLD's rules, `ld.lld -m i386pep --pdb=`,
+/// has no `S_COFFGROUP`s and flags only publics with the COFF function type
+/// as functions, in a full link and after a patch, as LLD's does.
+#[test]
+fn lld_mingw_pdbs_stay_lld_ones_when_patched() {
+    let Some(t) = P::with_extra_tools(&["llvm-pdbutil"]) else { return };
+    let dump = |command: &mut Command, name: &str, what: &str| {
+        let pdb = t.path(&format!("{name}.pdb"));
+        let out = command
+            .args(["-m", "i386pep", "-e", "entry", "-o"])
+            .arg(t.path(&format!("{name}.exe")))
+            .arg(format!("--pdb={}", pdb.display()))
+            .args([t.path("m.o"), t.path("a.o")])
+            .env_remove("BALD_CACHE")
+            .checked_output();
+        let text = Command::new("llvm-pdbutil").args(["dump", what]).arg(&pdb).checked_output();
+        (out, String::from_utf8_lossy(&text.stdout).into_owned())
+    };
+    let bald = |args: &[&str]| {
+        let mut command = Command::new(bald_executable());
+        command.args(["--flavor", "ld.lld", "--no-fork", "--stats"]).args(args);
+        command
+    };
+    let compile = |name: &str, src: &str| {
+        fs::write(t.path(&format!("{name}.c")), src).unwrap();
+        Command::new("clang")
+            .args(["--target=x86_64-w64-mingw32", "-g", "-gcodeview", "-O0", "-c", "-o"])
+            .arg(t.path(&format!("{name}.o")))
+            .arg(t.path(&format!("{name}.c")))
+            .checked_output();
+    };
+    let untyped = |publics: &str| {
+        let lines: Vec<&str> = publics.lines().map(str::trim).collect();
+        let at = lines.iter().position(|line| line.ends_with("`untyped`")).unwrap_or_else(|| panic!("{publics}"));
+        lines[at + 1].split(',').next().unwrap().to_owned()
+    };
+    compile("m", "int f(int);int entry(void){return f(3);}");
+    compile("a", "int f(int x){return x+1;}");
+    let (_, symbols) = dump(&mut bald(&["--incremental"]), "app", "-symbols");
+    assert!(symbols.contains("S_SECTION") && !symbols.contains("S_COFFGROUP"), "{symbols}");
+    compile("a", "int f(int x){return x+2;}\n__asm__(\".text\\n.globl untyped\\nuntyped: ret\\n\");");
+    let (out, publics) = dump(&mut bald(&["--incremental"]), "app", "-publics");
+    assert_patched(&out, "new untyped name");
+    assert_eq!(untyped(&publics), "flags = none");
+    let symbols = Command::new("llvm-pdbutil").args(["dump", "-symbols"]).arg(t.path("app.pdb")).checked_output();
+    assert!(!String::from_utf8_lossy(&symbols.stdout).contains("S_COFFGROUP"));
+    let lld = || reference_lld(Flavor::LdLld);
+    assert_eq!(untyped(&dump(&mut lld(), "lld", "-publics").1), "flags = none");
+    assert!(!dump(&mut lld(), "lld", "-symbols").1.contains("S_COFFGROUP"));
+}
+
+/// Whole section names, which an executable's headers cut to eight bytes,
+/// in the PDB's `S_SECTION`s, as lld-link writes them, and in a patched one.
+#[test]
+fn pdb_section_records_have_whole_names() {
+    let Some(t) = P::with_extra_tools(&["llvm-pdbutil"]) else { return };
+    let object = |value: u32| {
+        t.cc_flags(
+            X64,
+            "a.c",
+            &format!(
+                "#pragma section(\".longname1$a\", read)\n#pragma section(\".longname2\", read)\n\
+                 __declspec(allocate(\".longname1$a\")) const int p = 4;\n\
+                 __declspec(allocate(\".longname2\")) const int q = 5;\n\
+                 int entry(void) {{ return p + q + {value}; }}\n"
+            ),
+            &["-g", "-gcodeview", "-fms-extensions"],
+        )
+    };
+    let names = |exe: &str| {
+        let pdb = t.path(&format!("{exe}.pdb"));
+        let out = Command::new("llvm-pdbutil").args(["dump", "-symbols"]).arg(pdb).checked_output();
+        let mut names: Vec<String> = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter(|line| line.contains("S_SECTION") && line.contains(".long"))
+            .map(|line| line.split('`').nth(1).unwrap().to_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    let expected = [".longname1", ".longname2"];
+    link_to(&t, "app", &[&object(1)], &["/debug"]);
+    assert_eq!(names("app"), expected);
+    assert_patched(&link_to(&t, "app", &[&object(200)], &["/debug"]), "edited code");
+    assert_eq!(names("app"), expected);
 }
 
 /// A patch that drops `.reloc` (its object's last absolute pointer goes)

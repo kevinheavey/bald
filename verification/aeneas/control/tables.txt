@@ -10,6 +10,9 @@ elf-replace-tables live in_place::{impl * for *::{closure#8}<*>}::call_mut
 elf-replace-tables keep in_place::{impl * for *::{closure#3}<*>}::call_mut
 elf-replace-tables writeSlot in_place::{impl * for *::{closure#6}<*>}::call_mut
 elf-replace-tables eqTags in_place::{impl * for *::{closure#5}<*>}::call_once
+elf-replace-stage stage bald_elf_replace_stage::stage
+elf-replace-stage definesIfunc bald_elf_replace_stage::defines_ifunc
+elf-replace-stage resolversLast bald_elf_replace_stage::resolvers_last
 elf-replace-tables order Ordered<*>}::new
 elf-replace-tables member new::{impl * for *::{closure#1}<*>}::call_mut
 elf-replace-tables key new::{impl * for *::{closure}<*>}::call_mut

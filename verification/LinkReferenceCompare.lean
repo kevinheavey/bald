@@ -26,9 +26,17 @@ def comparison (args : List String) : IO (ByteArray → SystemLink.Result (List 
       (if known+others != 0 then [s!"Followed {known} of {known+others} thread-local accesses."] else []) ++
       r.missed.map fun m => s!"Did not reach {x.plan.link.source.files[m.file]!.path}:({m.data.name})."
 
-def compare (path : String) (args : List String) : IO Unit := do
+/-- The exit status says whether the file is right (0) or wrong (1). It is 2 without an
+answer, for example because of an option or relocation that is not supported. -/
+def compare (path : String) (args : List String) : IO UInt32 := do
   let check ← comparison args
-  for line in ← IO.ofExcept (check (← IO.FS.readBinFile path)) do IO.println line
+  match check (← IO.FS.readBinFile path) with
+  | .ok lines =>
+    for line in lines do IO.println line
+    return 0
+  | .error e =>
+    IO.eprintln s!"link-reference: {e}"
+    return if e.startsWith noRule then 2 else 1
 
 /-- Print one line for each file: whether it agrees, and the description or the error. -/
 def compareEach (paths args : List String) : IO Unit := do
@@ -47,9 +55,9 @@ def main (args : List String) : IO UInt32 := do
     | "--each"::rest =>
       let (paths,args) := rest.span (· != "--")
       LinkReference.Command.compareEach paths (args.drop 1)
+      return 0
     | path::rest => LinkReference.Command.compare path rest
     | [] => throw (IO.userError "usage: LinkReferenceCompare FILE [LINKER ARGUMENT]...\n       LinkReferenceCompare --each FILE... -- [LINKER ARGUMENT]...")
-    return 0
   catch e =>
     IO.eprintln s!"link-reference: {e}"
-    return 1
+    return 2

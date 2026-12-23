@@ -212,4 +212,22 @@ theorem Extends.stamped {b new : ByteArray} {x : Image} {p n : Nat} (read : Imag
     (same : ∀ i, i < p ∨ p+n ≤ i → new.data[i]? = b.data[i]?) : Extends b new :=
   .inr ⟨x,read,fun i _ _ apart => same i (apart p n note)⟩
 
+/-! ## The bytes of the note -/
+
+theorem push_four (v : Nat) (b : ByteArray) :
+    (push 4 v b).data.toList = b.data.toList ++ [v.toUInt8,(v/256).toUInt8,(v/256/256).toUInt8,(v/256/256/256).toUInt8] := by
+  unfold push
+  simp only [Std.Legacy.Range.forIn_eq_forIn_range',Std.Legacy.Range.size]
+  simp only [List.range',Id.run,Nat.sub_zero,Nat.add_sub_cancel,Nat.div_one]
+  change ((((b.data.push _).push _).push _).push _).toList = _
+  simp
+
+/-- The note for an ID of `n` bytes: its header, and zeros. -/
+theorem note_list (n : Nat) : (idNote n).data.toList = [4,0,0,0,n.toUInt8,(n/256).toUInt8,(n/256/256).toUInt8,(n/256/256/256).toUInt8,3,0,0,0,71,78,85,0] ++
+    List.replicate n 0 := by
+  unfold idNote
+  have front : ByteArray.empty.data.toList = [] := rfl
+  simp only [ByteArray.data_append,Array.toList_append,push_four,front,Array.toList_replicate]
+  rfl
+
 end LinkFinish

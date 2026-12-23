@@ -59,7 +59,7 @@ def within (c : Contribution) (r : Record) : Bool := 8 ≤ r.size && r.start+r.s
 
 /-- Whether a record is copied: a frame description that `keep` chooses, or a
 header that one of those uses. -/
-def stays (rs : Array Record) (keep : Record → Bool) : Record → Bool :=
+@[macro_inline] def stays (rs : Array Record) (keep : Record → Bool) : Record → Bool :=
   let live := rs.filter keep
   fun r => if r.cie.isSome then keep r else live.any (·.cie == some r.start)
 

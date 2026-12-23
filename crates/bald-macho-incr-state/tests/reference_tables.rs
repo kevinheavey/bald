@@ -112,3 +112,30 @@ fn dead_global_references_count_as_users_but_not_live_users() {
     assert_eq!((view.users(0), view.live_users(0)), (1, 0));
     assert_eq!((view.users(1), view.live_users(1)), (2, 2));
 }
+
+#[test]
+fn tentative_references_are_marked_and_flag_their_global() {
+    let mut tentative = object("tentative.o", &["_g", "_h"], &[]);
+    tentative.tentative.push("_h".into());
+    tentative.dead_refs.push("_h".into());
+    // A flag no object bears out any more goes.
+    let global = |name: &str| GlobalState {
+        name: name.into(),
+        addr: 0,
+        definer: bald_id::NonMaxU32::new(1),
+        flags: GlobalState::TENTATIVE,
+    };
+    let state = IncrState {
+        globals: vec![global("_g"), global("_h")],
+        objects: vec![tentative, object("other.o", &["_h"], &[])],
+        ..fixture::state([1; 16])
+    };
+    let bytes = bald_test_support_par::par(|par| state.encode(par));
+    let view = bald_test_support_par::par(|par| StateView::parse(par, &bytes)).unwrap();
+    assert_eq!(view.refs(0).collect::<Vec<_>>(), [0, 1]);
+    assert_eq!(view.live_refs(0).collect::<Vec<_>>(), [0]);
+    assert_eq!(view.dead_refs(0).collect::<Vec<_>>(), [1]);
+    assert_eq!(view.tentative(0).collect::<Vec<_>>(), [1]);
+    assert_eq!(view.tentative(1).count(), 0);
+    assert_eq!([0, 1].map(|index| view.global_at(index).flags), [0, GlobalState::TENTATIVE]);
+}

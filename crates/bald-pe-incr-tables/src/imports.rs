@@ -70,6 +70,8 @@ pub fn directory(existing: &[u8], added: &[Added<'_>], rva: u64, pe32: bool) -> 
             }
             slots[i] = rva + (address + entry * width) as u64;
         }
+        // An entry is of even length, its padding included.
+        bytes.resize(bytes.len().next_multiple_of(2), 0);
         let name = bytes.len();
         bytes.extend_from_slice(dll);
         bytes.push(0);
@@ -113,6 +115,12 @@ mod tests {
         }
         assert_eq!(u64_at(off(lookup) + 16), 0);
         assert_eq!(&d.bytes[off(u32_at(32) as u64)..][..6], b"a.dll\0");
+        // The DLL's name starts past the padding of the last hint/name entry,
+        // which the PDB's contribution for the entry spans.
+        let named = directory(&existing, &[Added { dll: b"a.dll", name: Some(b"memcpy"), hint: 0 }], 0x1000, false);
+        let named = named.unwrap().bytes;
+        let at = |field: usize| Le::get_at::<u32>(&named, field) as usize - 0x1000;
+        assert_eq!(at(32), (at(at(20)) + 2 + b"memcpy\0".len()).next_multiple_of(2));
         // b.dll: one ordinal.
         assert_eq!(u64_at(off(u32_at(40) as u64)), 1 << 63 | 9);
         assert_eq!(d.slots[1], u32_at(56) as u64);

@@ -91,10 +91,12 @@ pub fn apply(
         }
         Ok(())
     };
-    // Code nothing runs any more traps, as the full link's padding does.
+    // Code nothing runs any more traps, as the full link's padding does, and
+    // data nothing reads is zero: a full link would not write what it held.
     for &(start, size, executable) in &plan.freed {
-        if executable {
-            put(writes, start, &vec![machine.trap(); usize::try_from(size).unwrap_or(0)])?;
+        if executable || bald_elf_replace_own::clears(&image.elf, start, size) {
+            let fill = if executable { machine.trap() } else { 0 };
+            put(writes, start, &vec![fill; usize::try_from(size).unwrap_or(0)])?;
         }
     }
     let mut dynamics = Vec::new();

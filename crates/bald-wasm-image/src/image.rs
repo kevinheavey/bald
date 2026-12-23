@@ -882,6 +882,8 @@ pub fn image(
             function_layout,
             inputs: numbering.view(),
             archive_pool,
+            data: &data,
+            data_addrs: &data_addrs,
             features,
             native,
             global_imports,

@@ -1,10 +1,11 @@
 //! Fixed seeds and short prefixes of the incremental generator. A replay
-//! uses a fresh directory, a new process per link and a separate validator
-//! process for each current and stale image. Only the linker sees its cache.
+//! uses a fresh directory and a new process per link. Lean compares each
+//! current and stale image with the current objects. Only Bald sees its cache.
 use super::model::{Unit, add_foreign_call, apply_edit, entry_source, generate};
 use super::verdict;
-use anyhow::{Context, Result, ensure};
-use bald_test_support_fuzz::{Rng, checked, run};
+use anyhow::{Context, Result, bail, ensure};
+use bald_test_support_fuzz::{Rng, checked};
+use bald_test_support_incremental::lean;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -86,12 +87,24 @@ fn compile(dir: &Path, i: usize, source: &str) -> Result<()> {
     Ok(())
 }
 
-fn replay(linker: &Path, validator: &Path, seed: u64, steps: &[Step], threads: usize) -> Result<()> {
+fn replay(linker: &Path, seed: u64, steps: &[Step], threads: usize) -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let dir = tmp.path();
     let states = sequence(seed, steps);
     let objects: Vec<_> = (0..states[0].len()).map(|i| format!("{i}.o")).collect();
-    let mut history = String::new();
+    let options = [
+        "--no-fork",
+        "--incremental",
+        "--stats",
+        "-static",
+        "-e",
+        "_start",
+        "--gc-sections",
+        "--eh-frame-hdr",
+        "--build-id=none",
+        "-o",
+        "out",
+    ];
     for (n, (edit, expected)) in std::iter::once(("cold", "full")).chain(steps.iter().copied()).enumerate() {
         for (i, source) in states[n].iter().enumerate() {
             if n == 0 || states[n - 1][i] != *source {
@@ -104,19 +117,7 @@ fn replay(linker: &Path, validator: &Path, seed: u64, steps: &[Step], threads: u
                 .env("BALD_CACHE", dir.join("cache"))
                 .env("BALD_INTERNAL_REPLACE_SPACING", "0")
                 .arg(format!("--threads={threads}"))
-                .args([
-                    "--no-fork",
-                    "--incremental",
-                    "--stats",
-                    "-static",
-                    "-e",
-                    "_start",
-                    "--gc-sections",
-                    "--eh-frame-hdr",
-                    "--build-id=none",
-                    "-o",
-                    "out",
-                ])
+                .args(options)
                 .args(&objects),
             30,
             false,
@@ -127,67 +128,35 @@ fn replay(linker: &Path, validator: &Path, seed: u64, steps: &[Step], threads: u
             "step {n} ({edit}) expected {expected}\n{log}"
         );
 
-        let validate = |image: &str| {
-            let mut cmd = Command::new(validator);
-            cmd.current_dir(dir).args(["--gc-sections", "--replaced"]);
-            if n != 0 {
-                cmd.args(["--history", "prior.tsv"]);
-            }
-            cmd.arg(image).args(&objects);
-            cmd
-        };
-        checked(&mut validate("out"), 30, false).with_context(|| format!("step {n} ({edit})"))?;
+        let args = options.into_iter().chain(objects.iter().map(String::as_str)).collect::<Vec<_>>();
+        let wrong = |image: &str| lean::compare(dir, image, &args);
+        if let Some(why) = wrong("out")? {
+            bail!("step {n} ({edit}): {why}");
+        }
         if n > 0 {
             let previous = format!("{}-out", n - 1);
             if expected == "null" {
                 ensure!(fs::read(dir.join(&previous))? == fs::read(dir.join("out"))?, "null link changed bytes");
             }
-            if expected == "null" || edit == "add_data" {
-                checked(&mut validate(&previous), 30, false)?;
-            } else {
-                let stale = run(&mut validate(&previous), 30)?;
-                let why = match edit {
-                    "data_value" if seed == 847 => "nonzero materialized BSS",
-                    "data_value" | "const" => "unrelocated byte",
-                    "align" => "invalid contribution range",
-                    _ => "inconsistent placement anchor",
-                };
-                let log = String::from_utf8_lossy(&stale.stderr);
-                ensure!(
-                    stale.status.code() == Some(1) && log.contains(why),
-                    "stale image after step {n} ({edit}) expected {why}, got {}: {log}",
-                    stale.status
-                );
-            }
+            // Nothing refers to the new data, or to the end of the array that shrinks.
+            // A binding makes no difference in a finished static program.
+            let valid = expected == "null" || edit == "add_data" || matches!((seed, n), (54, 1 | 3));
+            let why = wrong(&previous)?;
+            ensure!(why.is_none() == valid, "step {n} ({edit}): the image from before the edit: {why:?}");
         }
-
-        // Copy the exact artifacts before a later patch can overwrite them.
-        // Hard links would alias the next generation's in-place edits.
-        if n < steps.len() {
-            for file in std::iter::once("out").chain(objects.iter().map(String::as_str)) {
-                let saved = format!("{n}-{file}");
-                fs::copy(dir.join(file), dir.join(&saved))?;
-                if file != "out" {
-                    history.push('\t');
-                }
-                history.push_str(&saved);
-            }
-            history.push('\n');
-            fs::write(dir.join("prior.tsv"), &history)?;
-        }
+        // A later patch overwrites the file.
+        fs::copy(dir.join("out"), dir.join(format!("{n}-out")))?;
     }
     Ok(())
 }
 
 #[test]
-#[ignore = "requires Bald, bald-validate, GCC and an executable temporary filesystem"]
+#[ignore = "requires Bald, LinkReferenceCompare, GCC and an executable temporary filesystem"]
 fn validate_generated_edits() -> Result<()> {
     let linker = fs::canonicalize(std::env::var("BALD_INTERNAL_TEST_GC_LINKER")?)?;
-    let validator = fs::canonicalize(std::env::var("BALD_INTERNAL_TEST_VALIDATOR")?)?;
     for &(seed, steps) in HISTORIES {
         for threads in [1, 4] {
-            replay(&linker, &validator, seed, steps, threads)
-                .with_context(|| format!("seed {seed}, threads {threads}"))?;
+            replay(&linker, seed, steps, threads).with_context(|| format!("seed {seed}, threads {threads}"))?;
         }
     }
     Ok(())

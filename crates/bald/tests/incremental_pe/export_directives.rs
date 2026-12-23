@@ -52,6 +52,12 @@ fn changed_export_directives_patch_the_table_and_import_library() {
             let library = |dir: &str| std::fs::read(t.path(dir).join("t.lib")).unwrap();
             assert!(library("app") == library("fresh"), "{target} {step}: the import libraries differ");
             let image = t.path("app").join("t.dll");
+            // The DLL's name heads an export table: none a patch replaced stays.
+            let tables = |dir: &str| {
+                let image = std::fs::read(t.path(dir).join("t.dll")).unwrap();
+                image.windows(6).filter(|bytes| bytes == b"t.dll\0").count()
+            };
+            assert_eq!(tables("app"), tables("fresh"), "{target} {step}: an old export table is left");
             if (2..4).contains(&step) {
                 let value = [4u32, 5][step - 2];
                 assert_eq!(read_at_rva(&image, export_rva(&image, "v"), 4), value.to_le_bytes(), "{target} {step}");

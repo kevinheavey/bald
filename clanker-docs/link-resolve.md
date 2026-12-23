@@ -84,21 +84,38 @@ summaries to the ordinary Rust selection transition. It assumes effective
 load order. [ReferenceState](../verification/aeneas/ReferenceState.lean)
 covers the undefined references that arrive between definitions.
 
-[SymbolStep](../verification/aeneas/SymbolStep.lean) proves the shipped
-`resolve_symbol`, which handles one symbol, under GNU ld's rules. The theorem
-says what the function returns, not that it never panics. It assumes that
-the numbers of the file and the symbol fit in 32 bits.
-[SymbolWalk](../verification/aeneas/SymbolWalk.lean) composes any number of
-these steps. It does not assume that files are visited in load order. It
-assumes that every definition of the name takes part once, that no other
-name shares its global, that `loaded_before` orders the weak definitions as
-they were loaded, and that the alignment of a tentative definition is a power
-of two. [winner_exact](../verification/aeneas/SymbolWinner.lean) compares the
-result with the reference linker for one name. If both list the same
-definitions, each in its own order, they pick the same one, and Bald reports
-a collision exactly if the reference has two strong ones. LLD's rules, `--allow-multiple-definition` and GNU unique symbols
-have no such proof, nor do the loop over the symbols of a shard, the maps
-that find a global by name, and Rust's scheduling.
+The walk of a shard is proved in [bald-resolve-walk](../crates/bald-resolve-walk/src/lib.rs),
+in GNU and LLD mode:
+
+* [SymbolStep](../verification/aeneas/SymbolStep.lean): what one symbol does to the
+  global of its name.
+* [ShardWalk](../verification/aeneas/ShardWalk.lean): the shipped loop over all files and
+  symbols gives each global exactly the symbols with its name, in order. Without
+  `--allow-multiple-definition` it reports exactly the globals with a second strong definition.
+* [SymbolWalk](../verification/aeneas/SymbolWalk.lean): the result of any number of steps,
+  also if files are not visited in load order.
+* [ShardWinner](../verification/aeneas/ShardWinner.lean): after the loop, every global has the
+  definition that the reference linker picks, unless the reference has two strong ones. Bald
+  reports exactly those names.
+
+The theorems say what the loop returns, not that it never panics. They assume:
+
+* **For each name** (`Named`): both linkers list the same definitions, each in its own order.
+  `loaded_before` orders the weak ones as they were loaded. The alignment of a tentative
+  definition is a power of two.
+* **For the table** (`Lawful`): the loop is generic over a trait that numbers a symbol and
+  finds the global of that number. The laws say that both results depend only on the place
+  of the symbol, and that a global changes only when the loop changes it. The
+  [real table](../crates/bald-resolve-walk/src/region.rs) uses atomics and uninitialized
+  memory, which do not translate. [ShardSlots](../verification/aeneas/control/ShardSlots.lean),
+  [ShardInit](../verification/aeneas/control/ShardInit.lean) and
+  [ShardSpelling](../verification/aeneas/control/ShardSpelling.lean) check its compiled code, and
+  [these proofs](link-reference.md) cover a model of the numbering and of the first writes.
+
+GNU unique symbols are left out in LLD mode, which has rules of its own for them. In GNU mode they
+count as strong. Which of several strong definitions `--allow-multiple-definition` keeps is not
+compared with the reference. What a report prints, and the cases in which `Clashes::report` stays silent, such as two equal absolute
+definitions, are not proved either.
 
 The [archive queue](../crates/bald-resolve-extract-drain/src/lib.rs),
 [group walk](../crates/bald-resolve-comdat/src/lib.rs),

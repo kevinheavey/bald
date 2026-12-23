@@ -223,6 +223,7 @@ theorem tables_of_computed {s : Sections} {m : Match} {t : Target} (c : Computed
     obtain ⟨sh',out',place',rests',_⟩ := c.rests q mq fr' mt'.here k' f' row' at' here'
     rw [← same] at place' rests'
     have := rows_apart (c.pool fr.output.val).distinct (c.pool fr.output.val).books (c.pool fr.output.val).laid rests rests'
+      (by rw [cut.length at_]; exact (cut.cut.pieces k f at_).1.some_) (by rw [cut'.length at']; exact (cut'.cut.pieces k' f' at').1.some_)
     rw [cut.length at_,cut'.length at',← length,← length',← place,← place'] at this
     rcases this with h | h | ⟨h,bytes⟩
     · exact .inl h

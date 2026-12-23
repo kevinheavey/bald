@@ -471,10 +471,10 @@ run_cmd do
       ``ScriptOrigins.pick_exact, ``Sequence.once, ``selected_member_slot, ``inspected_inputs, ``Sequence.advance_exact, ``Sequence.advance_success, ``Sequence.occurrence, ``Sequence.lower_exact,
       ``Whole.physical, ``Whole.expand_iff, ``Whole.interval, ``Whole.prepared_slot,
       ``Equivalence.reference_equivalent, ``Named.Placed.loads,
-      ``Equivalence.audited, ``Equivalence.audited_runtime, ``Targets.ordinary, ``Targets.runtime,
+      ``Equivalence.audited, ``Equivalence.audited_runtime, ``Targets.ordinary, ``Targets.runtime, ``Targets.note_sites, ``Targets.note_unnamed,
       ``linked, ``executable_entry, ``verifyAt_iff, ``auditImage_iff, ``audited_link,
       ``audit_agrees, ``revision_agrees, ``LinkReference.compare, ``LinkPlan.Correct.targets, ``LinkObjects.archive_exact,
-      ``LinkFinish.finish_loaded, ``LinkFinish.Stage.run_extends, ``LinkFinish.Readable.read, ``LinkFinish.identified, ``LinkFinish.Extends.stamped, ``LinkFinish.debugSections_hold, ``LinkZlib.deflate_sound,
+      ``LinkFinish.finish_loaded, ``LinkFinish.Stage.run_extends, ``LinkFinish.Readable.read, ``LinkFinish.identified, ``LinkFinish.Extends.stamped, ``LinkFinish.note_list, ``LinkFinish.debugSections_hold, ``LinkZlib.deflate_sound,
       ``LinkEdit.encode_sound, ``LinkRelocatable.link_complete, ``LinkIdentical.fold_equivalent,
       ``LinkIdentical.Equivalent.behavior] do
     for ax in ← Lean.collectAxioms name do

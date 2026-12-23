@@ -75,7 +75,7 @@ def check(stage, args, driver, digest, artifacts, case, previous):
             # current inputs. Never execute these negative controls.
             # A zero-valued return can use a shorter instruction. The
             # first shared edit can therefore change contribution sizes.
-            reason = "contradiction:" if case == "shared1" else "unrelocated byte"
+            reason = "contradiction:" if case == "shared1" else "changed"
             cases = [("stale " + name, reason, prev_bytes)]
             row["controls"] = floors.controls(bundle, manifest, cases, args)
         return name, app.read_bytes(), row

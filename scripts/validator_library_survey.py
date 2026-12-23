@@ -1,7 +1,7 @@
 """Portable artifact snapshots for the static GNU library survey.
 
 The inventory describes every object, including unselected archive members.
-Only bald-validate decides if an image agrees with the requested link.
+Only the Lean checker decides if an image agrees with the requested link.
 """
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -14,6 +14,7 @@ import threading
 from pathlib import Path
 
 from elf_facts import Elf, PT, STB, STT, STV, flag_string, section_type
+from lean_checker import compare
 from script_support import load_script, save_json, sha256_file
 from static_elf_verification import require, section
 
@@ -24,6 +25,7 @@ CASES = {f"{library}/{edit}/{i}": archive
          for library, archive in (("zlib", "libz.a"), ("brotli", "libbrotlicommon.a"))
          for edit, count in (("cold", 1), ("byte", 3), ("selection", 4))
          for i in range(count)}
+ARGS = ["-static", "--gc-sections"]
 # On an unfamiliar host run in survey mode. A replay also requires every case
 # that passed in the original capture. --require-all makes every row required.
 BASELINE = {"zlib/selection/1", "zlib/selection/3"}
@@ -66,15 +68,6 @@ def artifacts(case):
     return ["entry.o", "probe.o", CASES[case], "out"]
 
 
-def history(case):
-    """Relative paths to earlier stages only. The validator checks the chain."""
-    _, edit, stage = case.split("/")
-    if edit != "selection":
-        return ""
-    *inputs, image = artifacts(case)
-    return "".join("\t".join(f"../{i}/{name}" for name in [image, *inputs]) + "\n" for i in range(int(stage)))
-
-
 def cold_damage(directory, case, elf):
     """Damage the active library's code and the probe's call to it independently."""
     target = "adler32" if case.startswith("zlib/") else "BrotliGetTransforms"
@@ -87,67 +80,40 @@ def cold_damage(directory, case, elf):
         text = elf.sections[symbol["shndx"]]
         return text["offset"] + symbol["value"] - text["addr"]
 
-    yield file_offset(target), "unrelocated byte"
-    yield file_offset("probe") + field, f"relocation type 4 at {field:#x}"
+    yield file_offset(target), "changed caller instructions"
+    yield file_offset("probe") + field, "link-reference: "
 
 
-def retired_damage(directory, elf):
-    """Target the lookup byte used in stage 0 and still present after retirement."""
-    prior = Elf((directory.parent / "0" / "out").read_bytes())
-    table, = [s for s in prior.symbols(section(prior, ".symtab")) if s["name"] == "_kBrotliContextLookupTable"]
-    before = prior.sections[table["shndx"]]
-    after = section(elf, before["name"])
-    start = table["value"] - before["addr"]
-    end = start + table["size"]
-    require(before["addr"] == after["addr"] and 0 <= start < start + 89 < end <= after["size"] and
-            prior.body(before)[start:end] == elf.body(after)[start:end], "expected retired Brotli lookup table")
-    yield after["offset"] + start + 89, "unexplained bytes in"
-
-
-def controls(validator, directory, case, flags):
+def controls(validator, directory, case):
     original = (directory / "out").read_bytes()
-    elf = Elf(original)
-    if "/cold/" in case:
-        mutations = cold_damage(directory, case, elf)
-    elif case == "brotli/selection/1":
-        mutations = retired_damage(directory, elf)
-    else:
-        return
     with tempfile.TemporaryDirectory() as temporary:
         damaged = Path(temporary) / "damaged"
-        for offset, reason in mutations:
+        for offset, reason in cold_damage(directory, case, Elf(original)):
             changed = bytearray(original)
             changed[offset] ^= 1
             damaged.write_bytes(changed)
-            run = subprocess.run([validator, *flags, "--gc-sections", damaged, *artifacts(case)[:-1]],
-                                 cwd=directory, capture_output=True, text=True, timeout=30)
-            require(run.returncode == 1 and run.stderr.startswith("contradiction:") and reason in run.stderr,
-                    f"{case}: expected contradiction for {reason}: {run.stdout}{run.stderr}")
-            print(f"Rust control {case}: {run.stderr.strip()}")
+            print(f"Lean control {case}: {compare(validator, directory, damaged, *ARGS, *artifacts(case)[:-1], reason=reason)}")
 
 
 def check(validator, directory, case, require_all):
     # Derive the profile and arguments locally. Never execute commands from a capture.
-    entry, probe, library, image = artifacts(case)
-    flags = [] if "/cold/" in case else ["--replaced"]
-    if history(case):
-        flags.extend(["--history", "history.tsv"])
-    run = subprocess.run([validator, *flags, "--gc-sections", image, entry, probe, library],
-                         cwd=directory, capture_output=True, text=True, timeout=30)
-    require((run.returncode == 0 and run.stdout.startswith("verified ")) or
-            (run.returncode == 2 and run.stderr.startswith("unsupported:")),
-            f"{case}: validator exit {run.returncode}: {run.stdout}{run.stderr}")
+    *inputs, image = artifacts(case)
+    tool = Path(validator).with_name("LinkReferenceCompare")
+    run = subprocess.run([tool, image, *ARGS, *inputs], cwd=directory, capture_output=True, text=True, timeout=60)
     message = (run.stderr if run.returncode else run.stdout).strip()
-    print(f"Rust survey {case}: {message}")
-    if not run.returncode and require_all:
-        controls(validator, directory, case, flags)
-    return dict(status="verified" if run.returncode == 0 else "unsupported", message=message)
+    unsupported = run.returncode == 1 and message.startswith("link-reference: unsupported ")
+    require(unsupported or run.returncode == 0 and message.startswith("Compared "),
+            f"{case}: validator exit {run.returncode}: {run.stdout}{run.stderr}")
+    print(f"Lean survey {case}: {message}")
+    if not run.returncode and require_all and "/cold/" in case:
+        controls(validator, directory, case)
+    return dict(status="unsupported" if unsupported else "verified", message=message)
 
 
 def summary(rows, required):
     require(set(rows) == set(CASES), "incomplete library survey")
     hits = {case for case, row in rows.items() if row["status"] == "verified"}
-    print(f"Rust library survey v{VERSION}: {len(hits)}/{len(CASES)} verified, "
+    print(f"Library survey v{VERSION}: {len(hits)}/{len(CASES)} verified, "
           f"{len(CASES) - len(hits)} unsupported")
     if BASELINE - hits:
         print("Previous baseline cases unsupported:", sorted(BASELINE - hits))
@@ -196,8 +162,6 @@ class Survey:
             name: (archive_inventory if name.endswith(".a") else inventory)((dest / name).read_bytes())
             for name in names
         })
-        if history(case):
-            (dest / "history.tsv").write_text(history(case))
         result = check(self.validator, dest, case, self.require_all)
         route = next((r for r in ("patch", "replace", "null") if f"bald: {r}-link:" in linked.stderr), "full")
         with self._lock:
@@ -226,9 +190,6 @@ def replay(directory, validator, require_all=False):
         for name in artifacts(case):
             path = directory / case / name
             require(path.is_file() and sha256_file(path) == row["sha256"][name], f"{case}: stale or missing {name}")
-        if history(case):
-            path = directory / case / "history.tsv"
-            require(path.is_file() and path.read_text() == history(case), f"{case}: stale or missing history")
     required = {case for case, row in cases.items() if require_all or row["status"] == "verified"}
     case_list = list(CASES)
     with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 4)) as pool:

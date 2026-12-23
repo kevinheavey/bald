@@ -81,7 +81,7 @@ private def capture (t : Table) (pc : Nat) (lhs stem : String) (args : List Arg)
   | _ => false
 
 private def intern (t : Table) :=
-  let nested := "bald_resolve_shards::resolve_mid_exclusions::{closure#6}::{closure#"
+  let nested := "bald_resolve_shards::resolve_mid_exclusions::{closure#5}::{closure#"
   capture t 52 "_109" "()<usize, &" [.move "_110" .usize,.move "_111" .other] &&
   (match at? t 52 "_107" with
    | some (.call name args) =>

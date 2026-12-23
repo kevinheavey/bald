@@ -37,7 +37,7 @@ def choices (b : ByteArray) (d : Dual.Layouts) : Binding → Dual.Plan → List 
         mode :: choices b d (v.binding j) (v.request.proposal p) js
       else mode :: choices b d prior p js
 
-def byObject (b : ByteArray) (inputs : List ByteArray) (s : Start) (js : List Job) : Choice :=
+@[macro_inline] def byObject (b : ByteArray) (inputs : List ByteArray) (s : Start) (js : List Job) : Choice :=
   let modes := choices b s.layout (s.binding inputs) s.plan js
   fun n => modes[n]?.getD .full
 

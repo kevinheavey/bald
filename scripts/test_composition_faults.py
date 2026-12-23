@@ -73,13 +73,12 @@ class CompositionFaults(unittest.TestCase):
 
     def test_field_reason_and_output_must_match(self):
         check = runner["field_verdict"]
-        fault = runner["Fault"]("correct", "incorrect", "relocation type 1 at 0x1 ")
-        failure = ("ValueError: out: expected verified image, got contradiction: "
-                   "input 1, section 2: relocation type 1 at 0x1 (VA 0x2001)")
+        fault = runner["Fault"]("correct", "incorrect", "incremental and fresh images differ")
+        failure = "ValueError: right-7: incremental and fresh images differ"
         self.assertTrue(check(None, 0, "10 9"))
         self.assertTrue(check(fault, 1, failure))
-        for output in (failure.replace("out:", "fresh:"), failure.replace("contradiction", "unsupported"),
-                       failure.replace("0x1 ", "0x10 "), "Traceback"):
+        for output in (failure.replace("ValueError", "OSError"), failure.replace("images", "routes"),
+                       failure + " twice", "Traceback"):
             self.assertFalse(check(fault, 1, output))
 
     def test_restores_on_inconclusive_edit(self):

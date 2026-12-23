@@ -5,9 +5,9 @@ import os
 from pathlib import Path
 import re
 import subprocess
-import tempfile
 
 from elf_facts import Elf
+from lean_checker import compare
 from static_elf_verification import assemble, require, section
 
 
@@ -41,28 +41,6 @@ EDITS = [
 OBJECTS = ["start.o", "field.o"]
 
 
-def history_args(work):
-    path = work / "history.tsv"
-    return ["--history", path] if path.exists() else []
-
-
-def remember(work, image, inputs):
-    """Keep the exact operands and image after a successful stage.
-
-    An incremental publication may patch the original inode in place.
-    The validator rechecks every saved stage before relying on retired rows.
-    The caller owns the temporary directory containing this history.
-    """
-    stage = Path(tempfile.mkdtemp(dir=work))
-    (stage / "image").write_bytes(image)
-    paths = [stage / "image"]
-    for name, data in inputs:
-        (stage / name).write_bytes(data)
-        paths.append(stage / name)
-    with (work / "history.tsv").open("a") as out:
-        print(*(p.relative_to(work) for p in paths), sep="\t", file=out)
-
-
 def link(work, command, env, route):
     run = subprocess.run(command, cwd=work, env=env, capture_output=True, text=True, timeout=30)
     observed = re.findall(r"^bald:\s+(startup|null-link|patch-link|replace-link):", run.stderr, re.M)
@@ -72,16 +50,14 @@ def link(work, command, env, route):
 
 
 def validate(work, validator, image, reason=None):
-    result = subprocess.run([validator, "--reserved", image, *OBJECTS], cwd=work,
-                            capture_output=True, text=True, timeout=30)
-    if reason:
-        ok = result.returncode == 1 and result.stderr.startswith("contradiction:") and reason in result.stderr
-    else:
-        ok = result.returncode == 0 and result.stdout.startswith("verified 3 contributions, 3 relocation fields,")
-    require(ok, f"{image}: expected {reason or 'verified image'}, got {result.stdout}{result.stderr}")
+    if validator is None:
+        return
+    report = compare(validator, work, image, "-static", *OBJECTS, reason=reason)
+    require(reason or report == "Compared 0 dynamic and 4 local references in 3 sections and 0 frames.", report)
 
 
-def field_history(linker: Path, validator: Path, work: Path) -> Counter:
+def field_history(linker: Path, validator: Path | None, work: Path) -> Counter:
+    """Without the Lean checker, only compare the edited image with a fresh link and run it."""
     # GNU mode with the binding proof enabled admits scalar route changes.
     driver = work / "ld.bfd"
     driver.symlink_to(linker)
@@ -129,7 +105,8 @@ def field_history(linker: Path, validator: Path, work: Path) -> Counter:
             else:
                 stale = current[:at] + previous[at:at + 8] + current[at + 8:]
                 (work / "stale").write_bytes(stale)
-                validate(work, validator, "stale", "relocation type 1 at 0x1 ")
+                # The pointer leads to another place in the section of `left` and `right`.
+                validate(work, validator, "stale", "link-reference: ")
                 counts["stale absolute field rejected"] += 1
         previous = current
         for image in ("out", "fresh"):
@@ -142,6 +119,6 @@ def field_history(linker: Path, validator: Path, work: Path) -> Counter:
         damaged = bytearray(initial)
         damaged[at - 1 + guard] ^= 1
         (work / "damaged").write_bytes(damaged)
-        validate(work, validator, "damaged", f"unrelocated byte at {guard:#x} ")
+        validate(work, validator, "damaged", "field.o:(.data): changed contents")
         counts["field neighbor rejected"] += 1
     return counts

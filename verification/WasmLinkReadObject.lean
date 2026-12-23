@@ -105,7 +105,7 @@ def checkFields (file : ObjectFile) (size : Nat) : Nat → List Fixup → Result
         else .error s!"relocation type {f.kind} has an invalid target {repr f.target}"
       else .error s!"relocation at {f.offset} is out of order or outside its contents"
 
-private def importCounts (m : Module) : Space → Nat :=
+@[macro_inline] private def importCounts (m : Module) : Space → Nat :=
   let func := m.imported .func
   let table := m.imported .table
   let memory := m.imported .memory

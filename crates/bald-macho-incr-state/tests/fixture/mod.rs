@@ -10,6 +10,7 @@ pub fn object(name: impl Into<String>) -> ObjectState {
         dead_refs: Vec::new(),
         weak_refs: Vec::new(),
         weak_copies: Vec::new(),
+        tentative: Vec::new(),
     }
 }
 

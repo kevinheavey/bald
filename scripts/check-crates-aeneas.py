@@ -67,6 +67,8 @@ def catalog(form):
         crate["models"] = {item: body for item, body in own.items() if body != "arbitrary"}
         if not set(crate.setdefault("uses", [])) <= set(list(crates)[:i]):
             raise ValueError(f"{name} uses a crate without an earlier entry")
+        # The proofs of a used crate import those of the crates it uses itself.
+        crate["uses"] = list(dict.fromkeys(deep for used in crate["uses"] for deep in [*crates[used]["uses"], used]))
         if set(crate) - {"include", "exclude", "types", "functions", "uses", "models", "parallel", "opaque", "labels", "arbitrary", "zeroed"} != {"roots", "cases", "modules"}:
             raise ValueError(f"unexpected keys for {name}")
         if not any(row["crate"] == name for row in rows):
@@ -606,11 +608,13 @@ class Mode:
         if code or name in self.shared.compiled:
             # The proofs of another crate import these modules, or the user keeps them.
             code, separate = self.apart(cwd, crate, files)
-            if not code and alone:
+            if alone:
+                found = separate
+            if alone and not code:
                 code, lines = self.together(cwd, crate, [f"{file}!" for file in [generated, *own]], unused)
-                found = separate + lines
+                found += lines
             if code:
-                raise ValueError(f"the proofs of {name} failed\n{separate}")
+                raise ValueError(f"the proofs of {name} failed\n{found if alone else separate}")
         report += found
         for theorem, module, first, last in re.findall(r"^unused (\S+) (\S+) (\d+) (\d+)$", report, re.M):
             unused[theorem].setdefault(module, []).append((int(first), int(last)))

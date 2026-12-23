@@ -20,6 +20,34 @@ open LinkPlan LinkResolve LinkLayout Relr.Elf Relr.Elf.Objects
 abbrev ResultOf := Except String
 
 def key (name : List Nat) := name.foldl (fun n b => n * 257 + b + 1) 0
+
+/-- Gather seven characters in a machine word before each step of the large
+number: `done * scale + part` is the key so far. -/
+private def gather (done part scale : Nat) : List Nat → Nat
+  | [] => done * scale + part
+  | b::bs =>
+    if scale < 257^6 then gather done (part * 257 + b + 1) (scale * 257) bs
+    else gather (done * (scale * 257) + (part * 257 + b + 1)) 0 1 bs
+
+private theorem gather_eq (name : List Nat) (done part scale : Nat) :
+    gather done part scale name = name.foldl (fun n b => n * 257 + b + 1) (done * scale + part) := by
+  induction name generalizing done part scale with
+  | nil => rfl
+  | cons b bs ih =>
+    have step : done * (scale * 257) + (part * 257 + b + 1) = (done * scale + part) * 257 + b + 1 := by
+      rw [Nat.add_mul,Nat.mul_assoc]
+      omega
+    rw [gather,List.foldl_cons,← step]
+    split
+    · exact ih ..
+    · simpa using ih (done * (scale * 257) + (part * 257 + b + 1)) 0 1
+
+private def gathered (name : List Nat) := gather 0 0 1 name
+
+@[csimp] theorem key_gathered : key = gathered := by
+  funext name
+  simp [key,gathered,gather_eq]
+
 inductive ReadMode where
   | certificate
   | reference

@@ -10,6 +10,7 @@ import tempfile
 from time import perf_counter_ns
 
 from elf_facts import Elf
+import lean_checker as checker
 from verify_static_relink_image import compare, symbols
 from static_elf_verification import build_linker, require, section
 
@@ -118,7 +119,7 @@ def incremental(binary, work, objects):
 
 
 def validate(work, validator, objects, previous):
-    subprocess.run([validator, "--replaced", "out", *objects], cwd=work, check=True, capture_output=False)
+    checker.compare(validator, work, "out", "-static", "--eh-frame-hdr", *objects)
     if previous is None:
         return
     # Keep the new call, function bodies, public names and all other data.
@@ -130,9 +131,8 @@ def validate(work, validator, objects, previous):
     at = data["offset"] + pointer["value"] - data["addr"]
     image[at:at + 8] = previous.to_bytes(8, "little")
     (work / "stale").write_bytes(image)
-    result = subprocess.run([validator, "--replaced", "stale", *objects], cwd=work, text=True, capture_output=True)
-    require(result.returncode == 1 and "relocation type 1 at " in result.stderr
-            and f'VA {pointer["value"]:#x}' in result.stderr, f"stale pointer: {result}")
+    # The pointer and the call may disagree, or it leads to the wrong function.
+    checker.compare(validator, work, "stale", "-static", "--eh-frame-hdr", *objects, reason="link-reference: ")
 
 
 def verify(binary, work, count, reverse, compiled=False, history=False, validator=None):
@@ -303,7 +303,7 @@ if __name__ == "__main__":
         for future in [pool.submit(task) for task in tasks]:
             future.result()
     if validator:
-        print("Validator checked 37 ordinary images and rejected 14 stale pointers.")
+        print("The Lean checker accepted 37 ordinary images and rejected 14 stale pointers.")
     print("Checked the GOT fallback, 37 images, including 30 incremental edits, and seven duplicate-definition refusals.")
     if args.benchmark_against:
         with tempfile.TemporaryDirectory(dir=args.work_dir) as work:

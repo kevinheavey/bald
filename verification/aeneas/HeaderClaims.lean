@@ -1,4 +1,5 @@
-import HeaderImage
+import HeaderPlan
+import HeaderNote
 
 /-! Stage 89 as a whole. `Supplied` lists what is still assumed: facts that the
 stages before it have to prove, and that Bald runs these functions. -/
@@ -16,24 +17,22 @@ def Filled (w : Work) (a : Addresses) (own new : ByteArray) : Prop :=
     ∀ i, i < o.offset.val + 16 ∨ o.offset.val + 16 + v.value.val ≤ i → new.data[i]? = own.data[i]?
 
 /-- What layout supplies for one link. -/
-structure Ready (τ : Type) [bald_output_section_headers.Foreign τ] (w : Work) (m : Match) (s : BaldStage.Sections) (a : Addresses)
-    (t : Target) (g : Plan) (n : Nat) : Prop where
+structure Ready (τ : Type) [bald_output_section_headers.Foreign τ] (x : Settings) (w : Work) (s : BaldStage.Sections)
+    (a : Addresses) (n : Nat) : Prop where
   settled : Settled w s a n
-  ends : Ends w n
-  wired : Wired w n
+  shaped : HeaderPlan.Shaped w n
   within : Within w n
   labelled : Labelled w a
   returns : SectionRows.Returns τ w.tail
   mapped : n ≤ Std.Usize.max
-  /-- The reference's own note has the bytes that `Note` lists. -/
-  noted : ∀ b, Note w a b → ∀ block, Noted m (g.code t block) (g.layout a t) b
+  known : HeaderNote.Known x s w
 
 /-- Bald runs the translated functions with this input. -/
 structure Supplied (σ τ : Type) [bald_output_notes.Foreign σ] [bald_output_section_headers.Foreign τ] (s : Stages μ)
     (par : bald_output_program_headers.bald_par.Par) (work : BaldStage.Program μ → BaldStage.Sections → Addresses → Work) : Prop where
   grows : NoteBytes.Grows σ
   ready : ∀ files args d xs raw m p sizes o a t g, Placed s files args d xs raw m p sizes o a t g →
-    ∃ n, s.extent p o a = some n ∧ Ready τ (work p o a) m o a t g n
+    ∃ n, s.extent p o a = some n ∧ Ready τ p.settings (work p o a) o a n
   headers : ∀ p o a old new, s.headers p o a old = some new ↔
     ∃ x y, bytesOf x = old ∧ bytesOf y = new ∧ Made σ τ par (work p o a) x y
   identify : ∀ files args d xs raw m p sizes o a t g own, Placed s files args d xs raw m p sizes o a t g →
@@ -70,7 +69,7 @@ theorem claim {s : Stages μ} {par} {work} (h : Supplied σ τ s par work) : Hea
     obtain rfl := Option.some.inj (extent.symm.trans extent')
     obtain ⟨x,y,rfl,rfl,made⟩ := (h.headers ..).mp run
     rw [size_of] at size
-    exact headed par h.grows r.settled r.ends r.returns size blank made r.noted
+    exact headed par h.grows r.settled (HeaderPlan.gives r.shaped).1 r.returns size blank made (HeaderNote.noted placed r.known)
   identified := by
     intro files args d xs raw m p sizes o a t g n old own new placed extent size blank run _ last
     obtain ⟨n',extent',r⟩ := h.ready _ _ _ _ _ _ _ _ _ _ _ _ placed
@@ -79,13 +78,13 @@ theorem claim {s : Stages μ} {par} {work} (h : Supplied σ τ s par work) : Hea
     rw [size_of] at size
     obtain ⟨new',last',fill⟩ := h.identify _ _ _ _ _ _ _ _ _ _ _ _ (bytesOf y) placed
     obtain rfl := Option.some.inj (last.symm.trans last')
-    exact extended r.settled size ((leaves par h.grows r.settled r.ends r.returns x size).2 y made) r.ends r.wired r.within r.labelled fill
+    exact extended r.settled size ((leaves par h.grows r.settled (HeaderPlan.gives r.shaped).1 r.returns x size).2 y made) (HeaderPlan.gives r.shaped).1 (HeaderPlan.gives r.shaped).2 r.within r.labelled fill
   complete := by
     intro files args d xs raw m p sizes o a t g n old placed extent size blank
     obtain ⟨n',extent',r⟩ := h.ready _ _ _ _ _ _ _ _ _ _ _ _ placed
     obtain rfl := Option.some.inj (extent.symm.trans extent')
     obtain ⟨x,rfl,len⟩ := slice_of old (by rw [size]; exact r.mapped)
-    obtain ⟨y,made⟩ := (leaves par h.grows r.settled r.ends r.returns x (len.trans size)).1
+    obtain ⟨y,made⟩ := (leaves par h.grows r.settled (HeaderPlan.gives r.shaped).1 r.returns x (len.trans size)).1
     obtain ⟨new,last,_⟩ := h.identify _ _ _ _ _ _ _ _ _ _ _ _ (bytesOf y) placed
     exact ⟨_,new,(h.headers ..).mpr ⟨x,y,rfl,rfl,made⟩,last⟩
 

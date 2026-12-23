@@ -96,6 +96,12 @@ fn an_import_whose_last_use_goes_leaves_the_import_table() {
     let fresh = imported_names(&t.path("fresh.exe"));
     assert!(!fresh.iter().any(|line| line.starts_with("Symbol: two ")), "{fresh:?}");
     assert_eq!(imported_names(&t.path("app.exe")), fresh, "{log}");
+    // Nor does the image still hold its name, as a fresh link's does not.
+    let image = std::fs::read(t.path("app.exe")).unwrap();
+    for (name, present) in [("one", true), ("two", false), ("three", true)] {
+        let bytes = format!("\0{name}\0").into_bytes();
+        assert_eq!(image.windows(bytes.len()).any(|window| window == bytes), present, "{name}");
+    }
 }
 
 /// An archive member that stops using a name only it used, as an edit that

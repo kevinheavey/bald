@@ -103,6 +103,7 @@ fun places hash same => do
 # A cursor that only fetches memory early.
 "Ahead" = "Unit"
 "Ahead.step" = "fun ahead => ok ahead"
+"lld_order" = "fail"
 # The first NUL, whichever SIMD path finds it.
 "nul_len" = "fun s => ok (Std.Usize.ofNatCore (s.val.findIdx (·.val = 0)) (by have := s.property; have := List.findIdx_le_length (p := fun x : Std.U8 => decide (x.val = 0)) (xs := s.val); scalar_tac))"
 # A ragged table is the list of its rows, which always fit in memory.
@@ -449,7 +450,7 @@ opaque = ["crate::add_property"]
 functions = ["add_property"]
 uses = ["output-apply-types", "output-section-headers", "output-program-headers"]
 cases = "NoteCases"
-modules = { Straight = [], FileParts = [], NoteBytes = ["written"], HeaderRead = ["read_table", "read_header", "magic"], HeaderStage = ["table", "leaves", "headed"], HeaderImage = ["readable", "identified"], HeaderClaims = ["claim"] }
+modules = { Straight = [], FileParts = [], NoteBytes = ["written"], HeaderRead = ["read_table", "read_header", "magic"], HeaderStage = ["table", "leaves", "headed"], HeaderImage = ["readable", "identified"], HeaderPlan = ["gives"], HeaderNote = ["noted"], HeaderClaims = ["claim"] }
 
 [layout-segments]
 roots = ["crate::default_segments", "crate::has_load_payload", "crate::mapped_load_count", "crate::omit_empty_loads", "crate::own_indices", "crate::next_overlap", "crate::execute_only"]
@@ -610,10 +611,10 @@ cases = "ProviderPickCases"
 modules = { IteratorStream = [], LeastKey = [], ProviderPick = ["pick_only", "pick_first", "pick_upgrade"] }
 
 [resolve-extract-worklist]
-roots = ["crate::keeps_seed"]
-include = ["bald_resolve_extract_queue::QueueEntry", "bald_resolve_extract_queue::_::definition_state", "bald_resolve_extract_queue::_::settled", "bald_resolve_extract_queue::_::target", "bald_resolve_lazy_table::EntryRef", "bald_resolve_lazy_table::Definition", "bald_resolve_lazy_table::LazyTable", "bald_resolve_lazy_table::LazyEntry", "bald_resolve_lazy_table::_::definition_state", "bald_resolve_lazy_table::_::regular_state", "bald_resolve_lazy_table::_::needs_provider", "bald_resolve_lazy_table::_::is_defined", "bald_resolve_lazy_table::_::load", "bald_resolve_lazy_table::_::decode", "bald_resolve_lazy_table::_::cmp", "bald_resolve_lazy_table::_::eq", "bald_resolve_lazy_table::_::ne", "bald_resolve_lazy_table::_::partial_cmp", "bald_resolve_lazy_table::_::order", "bald_resolve_scan_order::ScanOrder", "bald_resolve_scan_order::_::is_lld", "bald_resolve_lazy_providers::MemberIndex", "bald_resolve_lazy_providers::Metadata", "bald_resolve_lazy_providers::Provider", "bald_resolve_lazy_providers::_::clone", "bald_resolve_lazy_buffers::StatePair", "bald_resolve_lazy_buffers::NameOrdinal", "bald_resolve_lazy_buffers::Slots", "bald_resolve_lazy_buffers::_::index", "bald_resolve_lazy_buffers::_::key", "bald_resolve_lazy_buffers::_::state"]
+roots = ["crate::keeps_seed", "bald_resolve_extract_queue::QueueEntry::settled"]
+include = ["bald_resolve_extract_queue::QueueEntry", "bald_resolve_extract_queue::_::definition_state", "bald_resolve_extract_queue::_::settled", "bald_resolve_extract_queue::_::target", "bald_resolve_lazy_table::EntryRef", "bald_resolve_lazy_table::Definition", "bald_resolve_lazy_table::LazyTable", "bald_resolve_lazy_table::LazyEntry", "bald_resolve_lazy_table::_::definition_state", "bald_resolve_lazy_table::_::regular_state", "bald_resolve_lazy_table::_::needs_provider", "bald_resolve_lazy_table::_::is_defined", "bald_resolve_lazy_table::_::load", "bald_resolve_lazy_table::_::decode", "bald_resolve_lazy_table::_::cmp", "bald_resolve_lazy_table::_::eq", "bald_resolve_lazy_table::_::ne", "bald_resolve_lazy_table::_::partial_cmp", "bald_resolve_lazy_table::_::order", "bald_resolve_lazy_table::_::default_blocked", "bald_resolve_lazy_table::_::key", "bald_resolve_lazy_providers::_::index", "bald_resolve_scan_order::ScanOrder", "bald_resolve_scan_order::_::is_lld", "bald_resolve_lazy_providers::MemberIndex", "bald_resolve_lazy_providers::Metadata", "bald_resolve_lazy_providers::Provider", "bald_resolve_lazy_providers::_::clone", "bald_resolve_lazy_buffers::StatePair", "bald_resolve_lazy_buffers::NameOrdinal", "bald_resolve_lazy_buffers::Slots", "bald_resolve_lazy_buffers::_::index", "bald_resolve_lazy_buffers::_::key", "bald_resolve_lazy_buffers::_::state"]
 cases = "SeedNeedsCases"
-modules = { Straight = [], SeedNeeds = ["keeps_exact"] }
+modules = { Straight = [], SeedNeeds = ["keeps_exact"], LateSettled = ["settled_exact"] }
 
 [dso-gnu-hash]
 roots = ["crate::_::find_hashed"]
@@ -826,12 +827,12 @@ types = ["bald_input_decompress.sections.Overrides", "bald_input_facts.section_s
 cases = "ComdatWalkCases"
 modules = { Straight = [], ComdatWalk = ["walk_exact", "mask_exact"], ComdatOwners = ["discarded_exact"] }
 
-[resolve-shards]
-roots = ["crate::resolve_symbol"]
+[resolve-walk]
+roots = ["crate::walk_shard"]
 include = ["bald_input_types::_", "bald_input_origin::Origin", "bald_input_origin::_::extraction_order", "bald_input_origin::_::loaded_before", "bald_input_origin::_::load_order", "bald_elf_types::_", "bald_elf_abi::_", "bald_arithmetic::_", "bald_resolve_types::_", "bald_resolve_binding::_", "bald_resolve_shard_state::_"]
 types = ["bald_global_name.ShortBytes", "bald_input_decompress.sections.Overrides", "bald_input_facts.section_sizes.SectionSizes", "bald_input_facts.symbol_features.SymbolFeatures", "bald_input_relocations.lazy.LazyRelocations", "bald_input_relocations.RelaTables", "bald_input_storage.LinkStorage", "bald_section_class.SectionClass", "bald_section_class.features.NameFlags", "bald_section_class.features.SectionFeatures"]
 cases = "SymbolStepCases"
-modules = { Straight = [], SymbolStep = ["step_exact"], SymbolWalk = ["settled"], SymbolWinner = ["winner_exact"] }
+modules = { Straight = [], SymbolStep = ["step_exact"], SymbolWalk = ["settled"], SymbolWinner = ["winner_exact"], ShardWalk = ["walk_exact"], ShardWinner = ["shard_exact"] }
 
 [layout-bin-constructors]
 roots = ["crate::sort_gnu_inits"]
@@ -918,3 +919,17 @@ functions = ["bald_input_types.ObjectFile.section_bytes", "bald_layout_placement
 parallel = true
 cases = "ContentRangesCases"
 modules = { Straight = [], LoopRounds = [], ContentRanges = ["misplaced", "outside", "jobs_apart", "jobs_placed", "one_job"] }
+
+[layout-bin-merge-finish]
+uses = ["layout-bin-merge-dedup"]
+roots = ["crate::lay_shards"]
+include = ["bald_arithmetic::_"]
+cases = "ShardRegionsCases"
+modules = { Straight = [], ShardRegions = ["lay_shards_sound", "laid_apart"] }
+
+[resolve-load-order]
+roots = ["crate::ranks"]
+include = ["bald_resolve_scan_order::Visit", "bald_resolve_scan_order::_::sweep_key"]
+opaque = ["crate::lld_order"]
+cases = "LoadRanksCases"
+modules = { Straight = [], LoopRounds = [], LoadRanks = ["ranks_exact"] }

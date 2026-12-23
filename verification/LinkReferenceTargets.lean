@@ -1,3 +1,4 @@
+import LinkFinish
 import LinkReferenceEquivalence
 import LinkReferenceWinners
 import LinkReferenceNames
@@ -357,6 +358,38 @@ private theorem catalogued {mode idx b f md} (static : Static mode) (file : read
   obtain ⟨_,_,_,_,_,_,_,_,short⟩ := table.symbol row
   exact short
 
+/-- A definition of a file comes from one of its symbols. -/
+private theorem defined_by {mode idx b f md} (static : Static mode) (file : readInfoAs 8 1 b = .ok f)
+    (ok : catalogue idx b mode f = .ok md) :
+    ∀ d ∈ md.object.defs, ∃ i s, f.symbols[i]? = some s ∧ Stands idx (i,s) d := by
+  have table := tables file
+  unfold catalogue declarationTable at ok
+  split at ok
+  case h_2 => cases ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨rows,read,ok⟩ := bind_read ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  obtain ⟨_,_,ok⟩ := bind_read ok
+  cases ok
+  intro d mem
+  obtain ⟨⟨x,r⟩,here,some_⟩ := List.mem_filterMap.mp mem
+  cases some_
+  obtain ⟨⟨i,s⟩,at_,made⟩ := (read_map read _).mp here
+  have stands : Stands idx (i,s) d := by
+    rcases static with rfl | rfl
+    · exact indexed table.2.1 made
+    · dsimp only at made
+      split at made
+      · exact runtimed table.2.1 made
+      · exact indexed table.2.1 made
+  have row := List.mk_mem_indexed_iff_getElem?.mp at_
+  rw [Array.getElem?_toList] at row
+  exact ⟨i,s,row,stands⟩
+
 private theorem split {mode live pool os} (trace : Trace mode live pool os) :
     ∃ rest, os = live ++ rest ∧ ∀ o ∈ rest, o ∈ pool := by
   induction trace with
@@ -538,6 +571,199 @@ theorem read {reg arc opt mode i ps xs} (static : Static mode)
     · obtain ⟨c,_,rfl⟩ := List.mem_map.mp h
       simp only [Common.defn,inputCommon] at zero
       omega
+
+/-- A part comes from a section of a file. The others hold COMMON symbols. -/
+private theorem origin {reg arc opt mode i ps xs} (static : Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs)) {p} (mem : p ∈ ps) :
+    p.block.id % LinkIndex.stride = inputCommon ∨ ∃ idx b f md s q extra, (reg ++ arc)[idx]? = some b ∧ readInfoAs 8 1 b = .ok f ∧
+      s ∈ f.sections.toList ∧ readPart idx b mode f md s = .ok (some (q,extra)) ∧ q.block = p.block ∧ q.size = p.size ∧ q.zeroFill = p.zeroFill ∧ q.flags = p.flags := by
+  obtain ⟨units,loaded,more⟩ := bind_read ok
+  obtain ⟨live,mapped,_⟩ := loaded_units loaded
+  obtain ⟨_,_,assembled⟩ := bind_read more
+  simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at assembled
+  obtain ⟨_,rfl,_⟩ := assembled
+  rcases List.mem_append.mp mem with h | h
+  case inr =>
+    obtain ⟨c,_,rfl⟩ := List.mem_map.mp h
+    left
+    simp only [commonPart,Common.defn]
+    unfold LinkIndex.stride inputCommon
+    omega
+  right
+  obtain ⟨q,here,rfl⟩ := List.mem_map.mp h
+  obtain ⟨u,unit,here⟩ := List.mem_flatMap.mp here
+  obtain ⟨⟨idx,b⟩,at_,parsed⟩ := (read_map mapped _).mp unit
+  obtain ⟨_,_,_,_,_,_,full,empty⟩ := input_facts parsed
+  have ok := full (by
+    cases h : live idx with
+    | true => rfl
+    | false => rw [empty h] at here; cases here)
+  obtain ⟨⟨unit,sizes⟩,read,rest⟩ := bind_read ok
+  obtain ⟨_,_,h⟩ := bind_read rest
+  cases h
+  obtain ⟨f,file,rest⟩ := bind_read read
+  obtain ⟨md,_,rest⟩ := bind_read rest
+  obtain ⟨rows,mapped,h⟩ := bind_read rest
+  have plain : (mode == .picRuntime) = false := by rcases static with rfl | rfl <;> rfl
+  simp only [plain,Bool.false_eq_true,ite_false,pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at h
+  obtain ⟨rfl,rfl⟩ := h
+  obtain ⟨⟨q,extra⟩,m,rfl⟩ := List.mem_map.mp here
+  obtain ⟨s,from_,made⟩ := (read_map mapped _).mp (by simpa using m : some (q,extra) ∈ rows)
+  exact ⟨idx,b,f,md,s,q,extra,List.mk_mem_indexed_iff_getElem?.mp at_,file,from_,made,rfl,rfl,rfl,rfl⟩
+
+/-- The part with the note for a build ID holds the header of the note and zeros, without a relocation. -/
+theorem note_sites {reg arc opt mode i ps xs} (static : Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs)) {p} (mem : p ∈ ps)
+    {n k b} (file : (reg ++ arc)[n]? = some b) (note : LinkFinish.noteReads b k = true) (id : p.block.id = 1 + LinkIndex.stride * n) :
+    p.zeroFill = false ∧ Sharing.eligible p = false ∧ p.size = (LinkFinish.idNote k).size ∧ ∀ a ∈ p.block.sites, ∃ i < p.size,
+      a = ⟨p.block.id,i,.literal,none,(bytes (LinkFinish.idNote k) i : Nat),false⟩ := by
+  rcases origin static ok mem with common | ⟨idx,c,f,md,s,q,extra,at_,info,from_,made,block,size,zero,flags⟩
+  · rw [id] at common
+    unfold LinkIndex.stride inputCommon at common
+    omega
+  obtain ⟨good,named⟩ := part_made static info from_ made
+  obtain ⟨m,_,low,same⟩ := good.id
+  rw [block,id] at named same
+  obtain ⟨rfl,one⟩ : idx = n ∧ s.index = 1 := by
+    unfold LinkIndex.stride at named same
+    omega
+  cases file.symm.trans at_
+  unfold LinkFinish.noteReads at note
+  rw [info] at note
+  obtain ⟨_,note⟩ := (Bool.and_eq_true _ _).mp note
+  obtain ⟨t,there,note⟩ := (Option.any_eq_true _ _).mp note
+  obtain rfl : t = s := by
+    obtain ⟨j,at'⟩ := List.mem_iff_getElem?.mp from_
+    rw [Array.getElem?_toList] at at'
+    have := ((tables info).2.2.1 j s at').2.1
+    obtain rfl : j = 1 := this.symm.trans one
+    exact Option.some.inj (there.symm.trans at')
+  simp only [Bool.and_eq_true,beq_iff_eq,List.isEmpty_iff,List.all_eq_true,List.mem_range] at note
+  obtain ⟨⟨⟨⟨kind,two⟩,length⟩,free⟩,same_⟩ := note
+  unfold readPart partFrom at made
+  rw [free] at made
+  split at made
+  · cases made
+  obtain ⟨name,_,made⟩ := bind_read made
+  split at made
+  · obtain ⟨_,_,made⟩ := bind_read made
+    cases made
+  obtain ⟨_,_,made⟩ := bind_read made
+  obtain ⟨⟨sites,sizes⟩,read,made⟩ := bind_read made
+  obtain ⟨_,_,made⟩ := bind_read made
+  cases made
+  rw [← zero,← size,← block]
+  refine ⟨by simp [kind],by simp [Sharing.eligible,← flags,two],length,?_⟩
+  have none_ : sites = completeSites b t (t.index + LinkIndex.stride * idx) [] [] := by
+    unfold readSites at read
+    rw [ite_eq_right (by simp [kind])] at read
+    obtain ⟨_,_,read⟩ := bind_read read
+    rcases static with rfl | rfl <;> cases read <;> rfl
+  rw [none_]
+  intro a mem
+  unfold completeSites at mem
+  simp only [List.nil_append,List.mem_map] at mem
+  obtain ⟨i,inside,rfl⟩ := mem
+  have lt := List.mem_range.mp (List.mem_filter.mp inside).1
+  exact ⟨i,lt,by rw [literal,same_ i lt]⟩
+
+private theorem number_top (b : ByteArray) (p n : Nat) : number b p n < 256 ^ n := by
+  have small : ∀ xs : List Nat, (∀ x ∈ xs, x < 256) → Relr.value xs < 256 ^ xs.length := by
+    intro xs
+    induction xs with
+    | nil => simp [Relr.value]
+    | cons x xs ih =>
+      intro h
+      have := ih fun y hy => h y (List.mem_cons_of_mem _ hy)
+      have := h x List.mem_cons_self
+      simp only [Relr.value,List.length_cons,Nat.pow_succ]
+      omega
+  have := small (Relr.Store.read (bytes b) p n) fun x mem => by
+    obtain ⟨i,_,rfl⟩ := List.mem_map.mp mem
+    unfold bytes
+    split
+    · exact UInt8.toNat_lt _
+    · omega
+  simpa [number,Relr.Store.read] using this
+
+private theorem index_small {b : ByteArray} {f : FileInfo} {i : Nat} {s : Objects.Symbol} (info : readInfoAs 8 1 b = .ok f) (row : f.symbols[i]? = some s) : s.sect < LinkIndex.stride := by
+  obtain ⟨st,_,_,_,_,_,_,row,_⟩ := (tables info).symbol row
+  have at_ := row.2.2.1
+  have two := number_top b (st.start + i*24 + 6) 2
+  unfold SymbolIndex at at_
+  unfold LinkIndex.stride
+  split at at_
+  · obtain ⟨extra,_,read⟩ := at_
+    have four (p) := number_top b p 4
+    unfold resolveIndex at read
+    dsimp only at read
+    have large : extra.elim 0 (fun t => number b (t.start + 4*i) 4) < 2^32 := by
+      cases extra with
+      | none => simp
+      | some t => exact four _
+    generalize extra.elim 0 (fun t => number b (t.start + 4*i) 4) = large' at *
+    generalize number b (st.start + i*24 + 6) 2 = raw at *
+    have done {x y : Nat} (h : (pure x : Except String Nat) = .ok y) (lt : x < 0x200000000) : y < 0x200000000 := by
+      simp only [pure,Except.pure,Except.ok.injEq] at h
+      omega
+    split at read
+    · obtain ⟨_,_,read⟩ := bind_read read
+      exact done read (by omega)
+    obtain ⟨_,_,read⟩ := bind_read read
+    split at read
+    · obtain ⟨_,_,read⟩ := bind_read read
+      exact done read (by omega)
+    obtain ⟨_,_,read⟩ := bind_read read
+    exact done read (by omega)
+  · omega
+
+/-- No name leads to the note for a build ID. -/
+theorem note_unnamed {reg arc opt mode i ps xs} (static : Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs))
+    {n k b} (file : (reg ++ arc)[n]? = some b) (note : LinkFinish.noteReads b k = true) {key_ d} (win : oracle i key_ = some d) :
+    d.sectionId ≠ 1 + LinkIndex.stride * n := by
+  obtain ⟨units,loaded,more⟩ := bind_read ok
+  obtain ⟨live,mapped,_⟩ := loaded_units loaded
+  obtain ⟨_,_,assembled⟩ := bind_read more
+  simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at assembled
+  obtain ⟨input,_,_⟩ := assembled
+  have extra : opt.extra mode = [opt.command] := by rcases static with rfl | rfl <;> rfl
+  have origin {o d} (chosen : o ∈ select i) (mem : d ∈ o.defs) : d.sectionId ≠ 1 + LinkIndex.stride * n := by
+    have pool : o ∈ i.regular ++ i.archive := select_subset chosen
+    rw [← input] at pool
+    simp only [unitInput,extra,List.mem_append,List.mem_cons,List.not_mem_nil,or_false,or_assoc] at pool
+    rcases pool with rfl | h | h
+    · obtain ⟨a,_,rfl⟩ := List.mem_map.mp mem
+      change (0 : Nat) ≠ _
+      omega
+    all_goals
+      have : o ∈ units.map UnitFile.object := by first | exact List.mem_of_mem_take h | exact List.mem_of_mem_drop h
+      obtain ⟨u,here,rfl⟩ := List.mem_map.mp this
+      obtain ⟨⟨idx,c⟩,at_,parsed⟩ := (read_map mapped _).mp here
+      obtain ⟨f,md,info,made,obj,_⟩ := input_facts parsed
+      obtain ⟨j,s,row,sect,rfl,_⟩ := defined_by static info made d (obj ▸ mem)
+      have small := index_small info row
+      intro same
+      simp only [fromSymbol] at same
+      dsimp only at sect
+      obtain ⟨rfl,one⟩ : idx = n ∧ s.sect = 1 := by
+        unfold LinkIndex.stride at same small
+        omega
+      cases file.symm.trans (List.mk_mem_indexed_iff_getElem?.mp at_)
+      unfold LinkFinish.noteReads at note
+      rw [info] at note
+      have all := Array.all_eq_true.mp ((Bool.and_eq_true _ _).mp note).1 j (Array.getElem?_eq_some_iff.mp row).choose
+      rw [(Array.getElem?_eq_some_iff.mp row).choose_spec] at all
+      exact sect (by simpa using all)
+  have mem : d ∈ candidates i key_ := by
+    unfold oracle at win
+    rcases Option.or_eq_some_iff.mp win with h | ⟨_,h⟩
+    · exact (List.mem_filter.mp (List.mem_of_mem_head? h)).1
+    · exact List.mem_of_mem_head? h
+  rcases List.mem_append.mp (List.mem_filter.mp mem).1 with h | h
+  · obtain ⟨o,chosen,here⟩ := List.mem_flatMap.mp (List.mem_filter.mp (List.mem_filter.mp h).1).1
+    exact origin chosen here
+  · obtain ⟨c,_,rfl⟩ := List.mem_map.mp h
+    simp only [Common.defn]
+    unfold LinkIndex.stride inputCommon
+    omega
 
 /-- What selecting the live parts of an input checks. -/
 structure Chosen (opt : LinkOptions) (i : Input) (ps : List Part) (xs : List Absolute) (j : Job) : Prop where

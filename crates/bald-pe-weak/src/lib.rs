@@ -262,9 +262,19 @@ impl<'a> Selection<'a> {
                 }
             }
             std::collections::hash_map::Entry::Occupied(mut entry) => {
-                if alias.search == IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY
-                    || self.msvc && alias.search != bald_coff_types::IMAGE_WEAK_EXTERN_SEARCH_ALIAS
-                {
+                if alias.search == IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY {
+                    // An object that only takes an ARM64EC function's address
+                    // aliases its name to the plain one, and an object that
+                    // calls it to its exit thunk. The plain name can be x64
+                    // code, which ARM64EC code cannot branch to.
+                    let plain = self.anti.get(alias.name).is_some_and(|(old, _, _)| {
+                        old.fallback != alias.fallback
+                            && bald_pe_arm64ec_names::demangled(alias.name).as_deref() == Some(old.fallback)
+                    });
+                    if !plain {
+                        return;
+                    }
+                } else if self.msvc && alias.search != bald_coff_types::IMAGE_WEAK_EXTERN_SEARCH_ALIAS {
                     return;
                 }
                 let replacement = if !self.anti.is_empty() { self.anti.remove(alias.name) } else { None };

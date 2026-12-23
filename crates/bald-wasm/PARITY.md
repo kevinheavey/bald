@@ -593,6 +593,11 @@ as well as numeric diagnostics and information requests.
   `__init_tls_base`, the main thread's block; Bald also sets the main
   thread's GOT entries at startup and stores each thread's pointers in its
   own block.
+- **Main-thread pointers to imported symbols.** Without PIC, a thread-local
+  pointer can hold the address of a symbol that
+  `--unresolved-symbols=import-dynamic` imports from the GOT. wasm-ld 23 leaves
+  it null in the main thread, for which nothing calls `__wasm_init_tls`; Bald's
+  `__wasm_init_memory` stores it, with cooperative threading and shared memory.
 - **Cooperative threading in wasm64.** wasm-ld 23 gives `__wasm_set_tls_base`
   and `__wasm_get_tls_base` `i32` values in wasm64 output too, so it rejects
   objects that pass the TLS base as an `i64` pointer, and Clang 23's

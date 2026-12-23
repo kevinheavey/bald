@@ -59,6 +59,12 @@ fn kind(image: &Elf<'_>, start: u64, size: u64) -> Option<usize> {
     (flags == wanted).then_some(kind)
 }
 
+/// Whether the whole range is plain data that the file has bytes for, of
+/// which a patch can clear what it does not use any more.
+pub fn clears(image: &Elf<'_>, start: u64, size: u64) -> bool {
+    matches!(kind(image, start, size), Some(CONSTANTS | RELOCATED | DATA | PATCHED))
+}
+
 /// The places among `ranges` (address, size, executable) that hold no
 /// address of `pinned`: a pinned name's section stays, or leaves a jump.
 pub fn places(image: &Elf<'_>, ranges: &[(u64, u64, bool)], pinned: impl Iterator<Item = u64>) -> Own {

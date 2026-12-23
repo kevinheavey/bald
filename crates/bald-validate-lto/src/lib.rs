@@ -1,15 +1,35 @@
 //! Check a narrow LLVM save-temps bundle. The ordered bitcode files,
 //! compiler and generated native objects are the trusted compiler boundary.
-//! Verify symbol resolution and the native link, never code generation.
+//! Verify symbol resolution, never code generation. The native link of the
+//! generated objects is for `LinkReferenceCompare` (clanker-docs/system-link.md).
 //! No plugins, compiler libraries or subprocesses execute here.
 #![forbid(unsafe_code)]
 
 use bald_validate_bitcode::{self as bitcode, Stage};
 pub mod driver;
+mod native;
 mod resolution;
 
-use bald_validate::{Coverage as Native, Error, Error::Unsupported, Options};
+use Error::Unsupported;
 use std::collections::BTreeSet;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Error {
+    /// The linker or the compiler did something else than the inputs ask for.
+    Contradiction(String),
+    Unsupported(String),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Contradiction(s) => write!(f, "contradiction: {s}"),
+            Unsupported(s) => write!(f, "unsupported: {s}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -35,7 +55,6 @@ pub struct Coverage {
     /// bitcode was supplied and checked.
     pub imports: Option<usize>,
     pub native_objects: usize,
-    pub native: Native,
 }
 
 /// Choose the save-temps convention before inspecting the resolution
@@ -52,8 +71,6 @@ pub struct Request<'a> {
     pub producer: Producer,
     /// Optional ordered .3.import.bc snapshots from the same ThinLTO run.
     pub post_import: Option<&'a [&'a [u8]]>,
-    /// Native static link options. No dynamic, ICF or incremental links.
-    pub native: Options<'a>,
 }
 
 /// Accept one native entry followed by ordered direct bitcode objects.
@@ -61,36 +78,15 @@ pub struct Request<'a> {
 /// input order. Capture these and the resolution file from the same
 /// successful link in a fresh directory.
 pub fn validate(
-    mode: Mode,
-    entry: &[u8],
-    files: &[(&str, &[u8])],
-    recorded: &[u8],
-    objects: &[&[u8]],
-    image: &[u8],
-) -> Result<Coverage, Error> {
-    validate_with(Request::default(), mode, entry, files, recorded, objects, image)
-}
-
-/// Check a declared plugin and native-link profile. The compiler's saved
-/// objects and function bodies remain trusted inputs to this check.
-pub fn validate_with(
     request: Request<'_>,
     mode: Mode,
     entry: &[u8],
     files: &[(&str, &[u8])],
     recorded: &[u8],
     objects: &[&[u8]],
-    image: &[u8],
 ) -> Result<Coverage, Error> {
-    let options = request.native;
-    if options.pie.is_some()
-        || options.reserved
-        || options.replaced
-        || options.icf.is_some()
-        || !options.keep_unique.is_empty()
-        || mode == Mode::Full && request.post_import.is_some()
-    {
-        return Err(Unsupported("incompatible LTO link options".into()));
+    if mode == Mode::Full && request.post_import.is_some() {
+        return Err(Unsupported("post-import modules of full LTO".into()));
     }
     if files.is_empty() || objects.len() != if mode == Mode::Full { 1 } else { files.len() } {
         return Err(Unsupported("wrong number of LTO modules or generated objects".into()));
@@ -100,16 +96,12 @@ pub fn validate_with(
     let resolutions = scope.decisions(request.producer, files, &modules, recorded)?;
     let imports = request.post_import.map(|saved| scope.imports(&modules, saved)).transpose()?;
     scope.generated(mode, &modules, objects)?;
-    let mut native = vec![entry];
-    native.extend_from_slice(objects);
-    let native = bald_validate::validate(&options, &native, image)?;
     Ok(Coverage {
         modules: modules.len(),
         resolutions,
         prevailing: scope.prevailing(),
         imports,
         native_objects: objects.len(),
-        native,
     })
 }
 

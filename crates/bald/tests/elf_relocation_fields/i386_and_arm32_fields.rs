@@ -107,19 +107,21 @@ fn i386_pc16_out_of_range_is_refused() {
 #[test]
 fn i386_ifunc_word_with_addend_is_relative_to_its_stub() {
     let Some(t) = i386_ready().then(TestDir::new) else { return };
-    let object = i386_object(
-        &t,
-        "ifunc.s",
-        ".globl _start\n_start: call 1f\n1: pop %ebx\n\
+    for lld in [false, true] {
+        // LLD mode's stub is f's address, which another module calls with its
+        // own GOT in %ebx, or none: it has to reach f whatever %ebx holds.
+        let clobber = if lld { "xor %ebx, %ebx\n" } else { "" };
+        let source = format!(
+            ".globl _start\n_start: call 1f\n1: pop %ebx\n\
          addl $_GLOBAL_OFFSET_TABLE_+(.-1b), %ebx\n\
-         mov word@GOTOFF(%ebx), %eax\nsub $8, %eax\ncall *%eax\n\
+         mov word@GOTOFF(%ebx), %eax\nsub $8, %eax\n{clobber}call *%eax\n\
          mov %eax, %ebx\nmov $1, %eax\nint $0x80\n\
          .type f, @gnu_indirect_function\nresolver:\nf: call 2f\n2: pop %eax\n\
          lea f_impl-2b(%eax), %eax\nret\n.balign 4\nf_impl: mov $42, %eax\nret\n\
          .data\n.globl word\nword: .long f+8\n.long f\n\
-         .section .note.GNU-stack,\"\",@progbits\n",
-    );
-    for lld in [false, true] {
+         .section .note.GNU-stack,\"\",@progbits\n"
+        );
+        let object = i386_object(&t, if lld { "ifunc-lld.s" } else { "ifunc.s" }, &source);
         assert_eq!(i386_run(&t, lld, &[&object], &["-pie", "-z", "notext"]), 42);
         let image = t.path(if lld { "prog.lld" } else { "prog.ld" });
         let word = sym_addr(&image, "word");
@@ -137,10 +139,18 @@ fn i386_ifunc_word_with_addend_is_relative_to_its_stub() {
         let kind = if lld { "R_386_RELATIVE" } else { "R_386_IRELATIVE" };
         assert!(at(word + 4).contains(kind), "{}", at(word + 4));
         assert_eq!(value(word + 4), if lld { stub } else { resolver }, "lld={lld}: zero-addend IFUNC word");
-        // The stub jumps through a distinct GOT slot, whose IRELATIVE invokes f's resolver.
-        assert_eq!(read_at_va(&image, stub, 2), [0xff, 0xa3]);
-        let displacement = i32::from_le_bytes(read_at_va(&image, stub + 2, 4).try_into().unwrap()) as i64;
-        let slot = sym_addr(&image, "_GLOBAL_OFFSET_TABLE_").checked_add_signed(displacement).unwrap();
+        // The stub reads a distinct GOT slot, whose IRELATIVE invokes f's
+        // resolver. LLD mode's finds it from its own address.
+        let word = |address: u64| i32::from_le_bytes(read_at_va(&image, address, 4).try_into().unwrap()) as i64;
+        let slot = if lld {
+            let code = read_at_va(&image, stub, 6);
+            assert_eq!((code[0], code[5]), (0x68, 0xe9), "push the distance, jump to the tail");
+            let tail = (stub + 10).checked_add_signed(word(stub + 6)).unwrap();
+            (tail + 6).checked_add_signed(word(stub + 1)).unwrap()
+        } else {
+            assert_eq!(read_at_va(&image, stub, 2), [0xff, 0xa3]);
+            sym_addr(&image, "_GLOBAL_OFFSET_TABLE_").checked_add_signed(word(stub + 2)).unwrap()
+        };
         assert!(at(slot).contains("R_386_IRELATIVE"), "{}", at(slot));
         assert_eq!(value(slot), resolver, "lld={lld}: stub's IFUNC resolver addend");
     }

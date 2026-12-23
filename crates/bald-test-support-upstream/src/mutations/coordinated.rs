@@ -1,6 +1,6 @@
 //! Keep independent descriptions of a wrong link in agreement. Restrict
 //! each plan to the specific x86-64 layouts we can recognize.
-use super::{Edit, Image, long, rotated, word};
+use super::{Dead, Edit, Image, long, rotated, word};
 use iced_x86::{Decoder, DecoderOptions, Mnemonic, Register};
 use object::{LittleEndian as Le, Object, ObjectSection, ObjectSymbol, SymbolKind, elf};
 
@@ -44,7 +44,7 @@ pub(super) fn startup(file: &Image<'_>, seed: usize) -> Option<Vec<Edit>> {
 
 // Shift the start of an FDE by one byte while preserving its end, and
 // update its search key. Neither sortedness nor index/FDE agreement breaks.
-pub(super) fn frame(file: &Image<'_>, seed: usize) -> Option<Vec<Edit>> {
+pub(super) fn frame(file: &Image<'_>, dead: &Dead, seed: usize) -> Option<Vec<Edit>> {
     let hdr = file.section_by_name(".eh_frame_hdr")?;
     let frames = file.section_by_name(".eh_frame")?;
     let text = file.section_by_name(".text")?;
@@ -66,6 +66,7 @@ pub(super) fn frame(file: &Image<'_>, seed: usize) -> Option<Vec<Edit>> {
         if word(data) < 12
             || word(&data[4..]) == 0
             || size <= 1
+            || dead.covers(pc)
             || (fde + 8).checked_add_signed(i64::from(delta)) != Some(pc)
             || text.data_range(pc, u64::from(size)).ok()?.is_none()
             || rows.get(i + 1).is_some_and(|next| relative(next).is_none_or(|limit| limit <= pc + 1))
@@ -85,7 +86,7 @@ pub(super) fn frame(file: &Image<'_>, seed: usize) -> Option<Vec<Edit>> {
 
 // Exchange the identities of two imported functions. Keep each name
 // paired with its original version and leave the relocation indices alone.
-pub(super) fn versions(file: &Image<'_>, seed: usize) -> Option<Vec<Edit>> {
+pub(super) fn versions(file: &Image<'_>, dead: &Dead, seed: usize) -> Option<Vec<Edit>> {
     let symbols = file.section_by_name(".dynsym")?;
     let versions = file.section_by_name(".gnu.version")?;
     let rows = symbols.data().ok()?.as_chunks::<24>().0;
@@ -93,8 +94,17 @@ pub(super) fn versions(file: &Image<'_>, seed: usize) -> Option<Vec<Edit>> {
     if keys.len() != rows.len() {
         return None;
     }
+    // The symbols of the imports that the program uses.
+    let used: Vec<_> = [".rela.plt", ".rela.dyn"]
+        .into_iter()
+        .filter_map(|name| file.section_by_name(name)?.data().ok())
+        .flat_map(|data| data.as_chunks::<24>().0)
+        .filter(|r| dead.uses(long(&r[..])))
+        .map(|r| word(&r[12..]) as usize)
+        .collect();
     let mut imports = rotated(rows, seed).filter(|(i, s)| {
-        s[4] == (elf::STB_GLOBAL << 4 | elf::STT_FUNC)
+        used.contains(i)
+            && s[4] == (elf::STB_GLOBAL << 4 | elf::STT_FUNC)
             && s[5..] == [0; 19]
             && (2..0x8000).contains(&u16::from_le_bytes(keys[*i]))
     });
@@ -113,7 +123,7 @@ pub(super) fn versions(file: &Image<'_>, seed: usize) -> Option<Vec<Edit>> {
 // Each stub still jumps through a valid slot, which initially points
 // back to that stub's push of the correct resolver index for the slot.
 // The mapping from caller-visible stub addresses to imports is wrong.
-pub(super) fn lazy(file: &Image<'_>, seed: usize) -> Option<Vec<Edit>> {
+pub(super) fn lazy(file: &Image<'_>, dead: &Dead, seed: usize) -> Option<Vec<Edit>> {
     let plt = file.section_by_name(".plt")?;
     let got = file.section_by_name(".got.plt")?;
     let rela = file.section_by_name(".rela.plt")?;
@@ -123,6 +133,9 @@ pub(super) fn lazy(file: &Image<'_>, seed: usize) -> Option<Vec<Edit>> {
             return None;
         }
         let slot = long(r);
+        if !dead.uses(slot) {
+            return None;
+        }
         let push = long(got.data_range(slot, 8).ok()??);
         let code = plt.data_range(push.checked_sub(6)?, 16).ok()??;
         if code[..2] != [0xff, 0x25]

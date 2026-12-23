@@ -37,9 +37,8 @@ def authKind (a : Arch) :=
   Mir.authenticated (a == .Aarch64 || a == .Aarch64Be) (layout a).codes.irel
 
 def keyFields (a : Arch) (m : Mode) (syms : Symbols) (sym kind site : Nat) : Key :=
-  let lld := lldSort m
   (Mir.category kind (layout a).t.relative (layout a).codes.irel (authKind a)
-    lld (resolver syms sym), Mir.rest lld m.combine sym site)
+    (resolver syms sym), Mir.rest (lldSort m) m.combine sym site)
 
 def key (a : Arch) (m : Mode) (syms : Symbols) (r : Record) :=
   keyFields a m syms (r.info / 2^32) (r.info % 2^32) r.site
@@ -58,7 +57,7 @@ theorem stage_fields (a : Arch) (m : Mode) (syms : Symbols) (bytes : List Nat) :
     let w := (layout a).t.width
     let lld := lldSort m
     fromStage a m syms bytes = some (Mir.usable lld m.combine
-      (Mir.full (layout a).t.relative (layout a).codes.irel (authKind a) lld syms w
+      (Mir.full (layout a).t.relative (layout a).codes.irel (authKind a) syms w
         (value ((bytes.drop w).take w)) (value (bytes.take w)))) := by
   unfold fromStage
   dsimp only
@@ -89,7 +88,7 @@ theorem category (a : Arch) (m : Mode) (syms : Symbols) (r : Record) :
     let defined := syms[sym]?.any fun s => s.1 == 10 && s.2 != 0
     let irel := kind == (layout a).codes.irel || kind == authKind a
     key a m syms r =
-      (if irel then 3 else if !lldSort m && defined then 2
+      (if irel then 3 else if defined then 2
        else if kind == (layout a).t.relative then 0 else 1,
        if lldSort m && m.combine then (sym,r.site) else (0,0)) := by
   have eq : Mir.ifunc = fun ty shndx => ty == 10 && shndx != 0 := by
@@ -153,6 +152,30 @@ theorem relative_run (a : Arch) (m : Mode) (syms : Symbols) (xs : List Record)
   refine ⟨leading _ _ ((ordered a m syms xs h).imp ?_),
     ((preserved a m syms xs).filter _).length_eq⟩
   intro x y cmp e
+  simp [compareBy,leKey] at cmp
+  simp at e ⊢
+  omega
+
+/-- In every mode, the records whose application runs a resolver of this
+image end the table, after every record that fills a word the resolver may
+read. -/
+theorem resolver_run (a : Arch) (m : Mode) (syms : Symbols) (xs : List Record)
+    (h : enabled m) :
+    let ys := reorder a m syms xs
+    let p := fun r =>
+      let kind := r.info % 2^32
+      !(kind == (layout a).codes.irel || kind == authKind a || resolver syms (r.info / 2^32))
+    ys = ys.filter p ++ ys.filter (fun r => !p r) := by
+  refine leading _ _ ((ordered a m syms xs h).imp ?_)
+  intro x y cmp e
+  dsimp only at e ⊢
+  have cat : ∀ r, (!(r.info % 2^32 == (layout a).codes.irel || r.info % 2^32 == authKind a ||
+      resolver syms (r.info / 2^32))) = decide ((key a m syms r).1 < 2) := by
+    intro r
+    simp only [key,keyFields,Mir.category]
+    repeat' split
+    all_goals simp_all
+  rw [cat] at e ⊢
   simp [compareBy,leKey] at cmp
   simp at e ⊢
   omega

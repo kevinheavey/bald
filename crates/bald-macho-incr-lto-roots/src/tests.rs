@@ -28,6 +28,7 @@ fn recorded(referenced: bool) -> Vec<u8> {
                 weak_refs: Vec::new(),
                 dead_refs: Vec::new(),
                 weak_copies: Vec::new(),
+                tentative: Vec::new(),
             }],
         }
         .encode(par)

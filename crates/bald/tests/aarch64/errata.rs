@@ -723,7 +723,7 @@ sym: .quad 42
         // ADRP at page offset 0xff8.
         let o = assemble(&t, "big.s", &src(8));
         let big = sym_addr(&link(&t, "unfixed", &[&o], &args, Some(1 << 16)), "big");
-        let org = (0xff8 - big) & 0xfff;
+        let org = 0xff8_u64.wrapping_sub(big) & 0xfff;
         let o = assemble(&t, "big.s", &src(if org < 4 { org + 0x1000 } else { org }));
         let args = [&args[..], &["--fix-cortex-a53-843419=adrp"]].concat();
         let exe = link(&t, name, &[&o], &args, Some(1 << 16));

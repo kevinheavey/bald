@@ -164,13 +164,15 @@ structure Lookup where
   hash : List Nat → Nat
   route : List Nat → Nat
 
-/-- The parsed form of one section group. -/
+/-- The parsed form of one section group. The parser takes the hash of a
+signature from the table of global names, so an unnamed section symbol among
+them would give another one. The reference refuses such an object. -/
 structure SameGroup (look : Lookup) (b : ByteArray) (f : Relr.Elf.Objects.FileInfo)
     (g : bald_input_types.ComdatGroup) (s : Relr.Elf.Objects.Section) : Prop where
   comdat : g.comdat = (number b s.start 4 % 2 == 1)
   members : g.members.val.map (fun m => (show Aeneas.Std.U32 from m).val) =
     (List.range (s.size/4 - 1)).map fun j => number b (s.start+4+j*4) 4
-  signature : ∀ sym n, f.symbols[s.info]? = some sym → groupName b f sym = .ok n →
+  signature : orderedBindings f = true → ∀ sym n, f.symbols[s.info]? = some sym → groupName b f sym = .ok n →
     g.confirm.val = look.hash n ∧ g.sig_len.val = n.length ∧ g.shard.val = look.route n
 
 /-- The tables that the parser prepares for binding. -/
@@ -231,6 +233,9 @@ structure SameFiles (x : Settings) (d : Demand) (raw : List ByteArray) (m : Matc
   /-- The files that the command names itself keep their order. -/
   ordered : (m.slots.filter (d.named.contains ·)).Pairwise (· < ·)
   note : m.note.isSome = x.finish.buildId.isSome
+  /-- The object with the note holds nothing else, and the ID is still zero. -/
+  identity : ∀ files : List ByteArray, Contents d files → ∀ n, m.note = some n → ∃ b id, files[n]? = some b ∧
+    x.finish.buildId = some id ∧ LinkFinish.noteReads b id.size = true
 
 /-- The object that the reference selects for a file of Bald. -/
 def Match.object (m : Match) (i : LinkResolve.Input) (file : Nat) : Option LinkResolve.Object :=

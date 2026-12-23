@@ -5,6 +5,7 @@ link in a directory: the command, every file that the linker looked for and whet
 output. `LinkReferenceCaptureMain` checks such a link later, without its original files.
 
 ```sh
+scripts/build-link-checkers.sh DIRECTORY  # LinkReferenceCaptureMain
 pin=$(link_snapshot run saved /path/to/ld.bfd ARGUMENT...)
 LinkReferenceCaptureMain --replay-capture saved "$pin"
 LinkReferenceCaptureMain --json --replay-capture third "$pin3" --after first "$pin1" --after second "$pin2"
@@ -42,8 +43,7 @@ their spelling, apart from `.` and repeated slashes, so an `INCLUDE` cycle throu
 
 ## The JSON record
 
-`--json` prints the fields of `bald-validate --json` that
-[the scripts](../scripts/validator-corpus.py) read, with `"checker": "lean"`.
+`--json` prints the fields that [the scripts](../scripts/validator-corpus.py) read.
 
 - `checked_relocations` counts all relocations of the compared sections by type, under `compared`.
 - `not_reached` lists the input sections of a stage that no reference led to. They were not compared.
@@ -62,7 +62,7 @@ the Lean linker does its own search, and fails if the two differ on a name that 
 ## Limits
 
 - `-r` and other machines are unsupported.
-- `--chroot` is unsupported.
+- `--chroot` is unsupported, and so are `INCLUDE` and `ASSERT` in a script found by `-l`.
 - Each output of an incremental link is compared with a new link of its current inputs. A function that Bald moved
   may leave [a jump at its old address](system-link.md#moved-functions).
 

@@ -34,7 +34,7 @@ def firstObject (stages : List Sequence.Stage) : Option ByteArray :=
       | .object b => some b
       | .archive a => probe a
 
-def reader (arch : Backend) (opt : LinkOptions) : Ar.Reader :=
+@[macro_inline] def reader (arch : Backend) (opt : LinkOptions) : Ar.Reader :=
   let rs := Packing.ScriptLayout.rules opt
   fun idx b _ => Prod.fst <$> readObject arch rs idx b
 

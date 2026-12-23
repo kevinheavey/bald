@@ -64,18 +64,16 @@ def shard_packages(selected, shard_index, shard_count):
 
 
 def build_tools():
+    checker = os.environ.get("UPSTREAM_CHECKER")
+    if not checker or not Path(checker).is_file():
+        raise SystemExit("Set UPSTREAM_CHECKER to LinkReferenceCompare, which scripts/build-link-checkers.sh builds")
     # Cargo can put the executable outside target/debug (e.g. CARGO_TARGET_DIR).
-    driver = "upstream-elf"
-    # Amortize an optimized validator build over thousands of checks.
-    profile = "ci-test" if os.environ.get("UPSTREAM_MUTATIONS") == "1" else "dev"
     output = subprocess.check_output(
-        ["cargo", "build", "--locked", "--profile", profile, "-p", "bald-validate",
-         "--bin", "bald-validate", "--example", driver, "--message-format=json-render-diagnostics"],
+        ["cargo", "build", "--locked", "-p", "bald-test-support-upstream", "--message-format=json-render-diagnostics"],
         cwd=HERE, text=True, env={**os.environ, "CARGO_PROFILE_DEV_DEBUG": "0"})
-    binaries = {item["target"]["name"]: item["executable"]
-                for item in map(json.loads, output.splitlines())
-                if item["reason"] == "compiler-artifact" and item["executable"]}
-    return binaries[driver], binaries["bald-validate"]
+    driver, = (item["executable"] for item in map(json.loads, output.splitlines())
+               if item["reason"] == "compiler-artifact" and item["target"]["name"] == "upstream-elf")
+    return driver, str(Path(checker).resolve())
 
 
 def check_digest(path, digest):
@@ -317,6 +315,13 @@ def cmake_project(package):
     return tests
 
 
+def without_reasons(result):
+    # They can name temporary objects, which differ in each run of Clang.
+    if isinstance(result, dict):
+        return {key: without_reasons(value) for key, value in result.items() if key != "reason"}
+    return result
+
+
 def verify_programs(directory, log, expected, linker):
     # Configure probes and test helpers are also linked. Only the pinned paths
     # count, and the last link of each must still match the file after testing.
@@ -324,7 +329,7 @@ def verify_programs(directory, log, expected, linker):
     for line in log.read_text().splitlines():
         name, digest, result = json.loads(line)
         path = Path(name).relative_to(directory).as_posix()
-        if path in expected and path in recorded and recorded[path][1] != result:
+        if path in expected and path in recorded and without_reasons(recorded[path][1]) != without_reasons(result):
             raise SystemExit(f"Inconsistent validation results after relinking {path}")
         recorded[path] = (digest, result)
     missing = set(expected) - recorded.keys()
@@ -447,7 +452,7 @@ def main():
             parser.error(f"no packages assigned to shard {args.shard}")
 
     # Overlap parallel source archive downloads and checksum verification with
-    # building the Rust driver and validator tools.
+    # building the Rust driver.
     archives = {}
     with ThreadPoolExecutor(max_workers=min(8, max(1, len(selected)))) as fetch_pool:
         fetch_futures = {}

@@ -150,7 +150,7 @@ class CargoGraph(unittest.TestCase):
 
     def programs(self, rebuilt):
         programs = {}
-        for kind, names in [("bin", graph.BINS), ("example", {graph.SNAPSHOT}),
+        for kind, names in [("bin", graph.BINS), ("example", graph.CONSUMERS),
                             ("custom-build", {"build-script"}), ("proc-macro", graph.MACROS)]:
             for name in names:
                 path = Path(f"lib{name}-1234.so" if kind == "proc-macro" else name)
@@ -158,7 +158,7 @@ class CargoGraph(unittest.TestCase):
         return programs
 
     def test_macro_edit_and_restore_must_rebuild_only_the_derive_and_its_consumers(self):
-        wanted = {"serde_derive", "bald-bench", "bald-validate", "link_snapshot"}
+        wanted = {"serde_derive", "bald-bench", "capture_lto", "link_snapshot"}
         libs = graph.LIBRARIES | {"serde", "bald_bench_support"}
         programs = self.programs(wanted)
         for label in ("macro", "restore"):
@@ -233,7 +233,7 @@ class CargoGraph(unittest.TestCase):
                     graph.check_delta(graph.DERIVE, label, wrong)
 
     def test_macro_deltas_require_direct_and_transitive_expansions(self):
-        for name, libs in [(graph.SNAPSHOT, {"bald_validate_capture"}), (graph.VALIDATOR, graph.LIBRARIES),
+        for name, libs in [(graph.SNAPSHOT, {"bald_validate_capture"}), (graph.LTO, graph.LIBRARIES),
                            (graph.BENCH, {"bald_bench_support"})]:
             inputs = [f"lib{lib}-1234.rlib" for lib in libs | {"serde"}]
             if name == graph.BENCH:
@@ -265,14 +265,14 @@ class CargoGraph(unittest.TestCase):
 
     def test_exact_native_input_changes_are_required(self):
         shared = "libbald_validate_capture-1234.rlib"
-        app = "bald_validate.hash-cgu.0.rcgu.o"
+        app = "capture_lto.hash-cgu.0.rcgu.o"
         graph.check_delta(graph.SNAPSHOT, "dependency", [shared])
-        graph.check_delta(graph.VALIDATOR, "leaf", [app])
+        graph.check_delta(graph.LTO, "leaf", [app])
         for name, label, changed in [(graph.SNAPSHOT, "dependency", []),
                                      (graph.SNAPSHOT, "dependency", [shared, app]),
-                                     (graph.VALIDATOR, "dependency", [shared]),
-                                     (graph.VALIDATOR, "leaf", [shared]),
-                                     (graph.VALIDATOR, "restart", [app])]:
+                                     (graph.LTO, "dependency", [shared]),
+                                     (graph.LTO, "leaf", [shared]),
+                                     (graph.LTO, "restart", [app])]:
             with self.subTest(stage=label), self.assertRaises(ValueError):
                 graph.check_delta(name, label, changed)
 

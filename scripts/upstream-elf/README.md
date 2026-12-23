@@ -6,6 +6,8 @@ Use CMake 3.21+ for CTest JUnit reports. From the repository root run
 
 ```sh
 CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked --no-default-features -p bald-elf
+scripts/build-link-checkers.sh target/lean-checkers
+export UPSTREAM_CHECKER="$PWD/target/lean-checkers/LinkReferenceCompare"
 python3 scripts/upstream-elf/run.py target/debug/bald-elf
 ```
 
@@ -16,8 +18,7 @@ command's process group on timeout and shows the end of its log.
 
 ## What counts as a linked program
 
-The runner builds a [Rust linker driver](../../crates/bald-validate/examples/upstream-elf/main.rs)
-as a test-only example of `bald-validate` and gives Clang its path.
+The runner builds a [linker driver](../../crates/bald-test-support-upstream/src/main.rs) and gives Clang its path.
 The driver hashes executables with `sha2` and invokes the linkers as
 separate processes. After each successful executable link
 the driver checks the ELF architecture, file type and entry point, then
@@ -33,23 +34,22 @@ distinct passing test names, no skips and the same names for both linkers.
 
 ## Independent validation
 
-The runner also builds [bald-validate](../../crates/bald-validate/README.md).
-For each listed Bald executable the Rust driver runs
-`bald-validate --json --invocation` in the link directory, with the same
-linker arguments, before Clang removes temporary objects. The Bald command
+For each listed Bald executable the driver
+[compares the file in Lean](../../clanker-docs/system-link.md#comparing-other-linkers) with a link of the same
+linker arguments, in the same directory, before Clang removes temporary objects. The Bald command
 explicitly selects `--no-incremental` to match the cold layout used throughout
-this suite. LLD is the reference for upstream tests. The validator checks
-Bald's outputs against their own inputs.
+this suite. LLD is the reference for upstream tests. The checker compares
+Bald's outputs with their own inputs.
 
-CI reports linked targets, validator results and upstream checks separately.
-Only `verified` counts toward validator coverage. An `unsupported` result is
+CI reports linked targets, the checker's results and upstream checks separately.
+Only `verified` counts toward its coverage. An `unsupported` result is
 reported with its reason and leaves the checks running. CI passes
 `--require-verified` so any unsupported program fails the job after the
 summary and per-program results are written. Omit the flag locally to
 survey coverage on a different toolchain. Contradictions and
-validator errors, including invalid inputs, malformed reports and inconsistent
-exit codes, fail the run after the upstream checks. Missing links, missing
-validator records and failed upstream tests remain hard failures.
+checker errors, such as unexpected output or exit codes,
+fail the run after the upstream checks. Missing links, missing
+records and failed upstream tests remain hard failures.
 
 CI uploads the per-program results as an `upstream-validation` artifact.
 Local results go to `target/upstream-validation/packages.json` (override
@@ -70,29 +70,25 @@ At least 77 must pass. With `--full` (or the manual workflow input) at least
 214 must pass. Both builds must report every selected test in order with
 identical outcomes, including unavailable tests for optional features.
 
-## Testing whether the validator detects wrong links
+## Testing whether the checker detects wrong links
 
 Nightly and extended manual runs enable mutation testing. For a local run
 with the same checks, set `UPSTREAM_MUTATIONS=1` on either runner.
-This builds the driver and validator with the optimized `ci-test` profile
-to amortize compilation across the campaign. The linker path is unchanged.
 
 ```sh
 UPSTREAM_MUTATIONS=1 python3 scripts/upstream-elf/run.py target/debug/bald-elf --project tiff
 UPSTREAM_MUTATIONS=1 bash scripts/upstream-elf/llvm-applications.sh target/debug/bald-elf
 ```
 
-After the regular CLI verifies a target, the [Rust driver](../../crates/bald-validate/examples/upstream-elf/mutations.rs)
-captures its invocation while the inputs still exist. It pins the original
-build ID as a literal when present and requires the clean executable to
-verify again with that policy. This prevents a stale checksum from
-accounting for a detection. Each trial changes a fresh in-memory copy and
-calls `bald_validate::validate_invocation` with the same captured inputs.
+After a target is verified, the [driver](../../crates/bald-test-support-upstream/src/mutations.rs)
+writes wrong copies of it while the inputs still exist. The checker plans the link
+once and compares the clean executable, which has to agree again, and then each copy.
+It does not read build IDs, so a stale checksum cannot account for a detection.
 Only original executables reach the upstream tests.
 
 The driver samples at most one case per family per executable. Words of the
 original SHA-256 select starting positions in the function and table scans.
-The same executable gives the same edits. The validator's answers never
+The same executable gives the same edits. The checker's answers never
 influence site selection.
 
 | Family | Deliberate error |
@@ -105,7 +101,7 @@ influence site selection.
 | `relative_pointers` | Exchange relative relocation addends and their matching initial pointer values. |
 | `unwind_index` | Swap two unwind record references, leaving the lookup keys sorted. |
 
-The [coordinated mutations](../../crates/bald-validate/examples/upstream-elf/mutations/coordinated.rs)
+The [coordinated mutations](../../crates/bald-test-support-upstream/src/mutations/coordinated.rs)
 exercise cases where several pieces of the executable agree with each other
 but disagree with the link inputs.
 
@@ -118,7 +114,7 @@ but disagree with the link inputs.
 | `startup_arrays` | Reverse the roles of equal-sized constructor and destructor arrays by exchanging their section names, types and dynamic pointers. |
 
 The job summary and JSON reports separate these trials from clean link
-coverage. Each program records its original digest, fixed build ID, file
+coverage. Each program records its original digest, file
 offsets, before and after bytes in hex, and first diagnostic. A coordinated
 edit counts as one trial. Only a contradiction counts as detected. A
 verified mutation survived. Unsupported results are inconclusive. Missing
@@ -194,7 +190,7 @@ A sparse checkout of the pinned LLVM test suite supplies the applications
 and test tools. The benchmark harness compiles once, then links the same
 objects with Bald and the Rust toolchain’s LLD. Application replay uses the
 joined spelling of `--hash-style` and drops Ninja’s dependency file output
-for both linkers. The same Rust driver validates each Bald replay before
+for both linkers. The same driver checks each Bald replay before
 running lit. All 25 application targets
 must pass their upstream lit checks with each linker. Captured inputs stay
 in a temporary directory and are removed on exit.

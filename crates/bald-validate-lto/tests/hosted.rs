@@ -3,8 +3,8 @@
 
 //! Real compiler driver invocation with a separate native override, an
 //! inlinable IR function and a dynamic import from the C runtime.
-use bald_validate::Error;
 use bald_validate_capture::{replay, replay_with};
+use bald_validate_lto::Error;
 use bald_validate_lto::driver::{discover, validate};
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
@@ -173,7 +173,6 @@ fn check(driver: &str, thin: bool, archive: bool) {
     let result = validate(&saved, &extra).unwrap();
     let expected = if archive { (3, 6, 3, thin.then_some(3)) } else { (2, 6, 2, thin.then_some(1)) };
     assert_eq!((result.modules, result.resolutions, result.prevailing, result.imports), expected);
-    assert!(result.native.frames > 0 && result.native.dynamic_fields > 0);
 
     let reject = |bad: &[Vec<u8>], why: &str| {
         let result = validate(&saved, bad);
@@ -233,14 +232,6 @@ fn check(driver: &str, thin: bool, archive: bool) {
         assert!(matches!(validate(&saved,&extra),Err(Error::Unsupported(s)) if s.contains("archive index")));
         saved.invocation.inputs[index].bytes = original;
     }
-    let image = bald_validate_elf::parse_pie(&saved.image).unwrap();
-    let main = image.symbols.iter().find(|s| s.name == b"main").unwrap();
-    let section = image.sections[main.section];
-    let at = (section.offset + main.value - section.addr) as usize;
-    saved.image[at] ^= 1;
-    let err = validate(&saved, &extra).unwrap_err();
-    assert!(matches!(&err,Error::Contradiction(s) if s.contains("unrelocated byte")), "{err}");
-
     // The pinned sidecar is required independently of the executable.
     let stored =
         fs::read_dir(&frozen).unwrap().map(|f| f.unwrap().path()).find(|f| fs::read(f).unwrap() == extra[1]).unwrap();

@@ -9,6 +9,9 @@ pub struct Finish<'ctx, 'a> {
     pub function_layout: &'ctx bald_wasm_memory_types::FinalFunctions,
     pub inputs: bald_wasm_object::numbering::FinalInputs<'ctx, 'a>,
     pub archive_pool: Option<bald_wasm_inputs::inputs::ArchivePool>,
+    /// The emitted data segments and their addresses.
+    pub data: &'ctx [(usize, usize)],
+    pub data_addrs: &'ctx bald_ragged_table::RaggedTable<Option<u64>>,
     pub features: BTreeSet<String>,
     pub native: bald_wasm_memory_types::NativeFunctions,
     pub global_imports: Vec<bald_wasm_object::object::Import<'a>>,
@@ -35,6 +38,8 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
         function_layout,
         inputs,
         archive_pool,
+        data,
+        data_addrs,
         features,
         native,
         global_imports,
@@ -260,6 +265,17 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
     crate::metadata::append(&mut output, objects, active, features, opts);
     if opts.print_map || opts.map.is_some() {
         let segment_index = crate::segments::AddressIndex::new(&output_segments);
+        let data_location = |value: u64| {
+            let segment = segment_index.containing(value).map(|i| &output_segments[i]);
+            let template = segment.is_some_and(|o| opts.cooperative_threading() && o.runtime.tls);
+            let (index, offset) = if opts.pic() && !opts.shared_memory() && !template {
+                (segment.filter(|s| s.runtime.index.is_some()).map(|_| passive_data.len() as u32), value)
+            } else {
+                (segment.and_then(|o| o.runtime.index), segment.map_or(0, |o| value - o.runtime.address))
+            };
+            crate::reports::Location::Data { segment: index, offset, address: value }
+        };
+        let mut unnamed: HashSet<(usize, usize)> = data.iter().copied().collect();
         let mut rows: Vec<_> = objects
             .iter()
             .enumerate()
@@ -269,8 +285,10 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
                 let s = &objects[r.0].symbols[r.1];
                 // Undefined data has no input storage, including weak zero
                 // values. Only its defining object's map row owns storage.
+                // Likewise a reference to a linker-made function, such as
+                // __wasm_call_ctors, does not own its body.
                 if !matches!(s.kind, 0..=2)
-                    || (s.kind == 1 && s.undefined())
+                    || (s.kind != 2 && s.undefined())
                     || objects[r.0].name.starts_with("<linker-")
                 {
                     return None;
@@ -285,24 +303,11 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
                         })
                         .flatten()
                 })?;
-                if s.kind == 0
-                    && s.undefined()
-                    && value >= u64::from(function_layout.weak_start)
-                    && value < u64::from(function_layout.weak_start) + weak_functions.len() as u64
-                {
-                    return None;
-                }
                 let location = if s.kind == 0 {
                     crate::reports::Location::Function(value as u32)
                 } else if s.kind == 1 {
-                    let segment = segment_index.containing(value).map(|i| &output_segments[i]);
-                    let template = segment.is_some_and(|o| opts.cooperative_threading() && o.runtime.tls);
-                    let (index, offset) = if opts.pic() && !opts.shared_memory() && !template {
-                        (segment.filter(|s| s.runtime.index.is_some()).map(|_| passive_data.len() as u32), value)
-                    } else {
-                        (segment.and_then(|o| o.runtime.index), segment.map_or(0, |o| value - o.runtime.address))
-                    };
-                    crate::reports::Location::Data { segment: index, offset, address: value }
+                    unnamed.remove(&(r.0, s.index as usize));
+                    data_location(value)
                 } else {
                     crate::reports::Location::Index(value)
                 };
@@ -320,6 +325,11 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
                 Some(row)
             })
             .collect();
+        rows.extend(data.iter().filter(|r| unnamed.contains(*r)).filter_map(|&(oi, di)| {
+            let address = data_addrs[oi][di]?;
+            let output = segment_index.containing(address).map_or(".bss", |i| output_segments[i].name.as_str());
+            Some(crate::reports::MapSymbol::segment(&objects[oi], di, data_location(address), output))
+        }));
         let mut internal = |name: String, index| {
             rows.push(crate::reports::MapSymbol::internal(name, crate::reports::Location::Function(index)))
         };

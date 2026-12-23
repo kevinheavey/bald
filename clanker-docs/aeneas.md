@@ -447,6 +447,12 @@ The suite replaced 377 Kani harnesses:
   file exactly when the reference linker finds no loaded definition that serves it. This
   assumes that the byte of the name records its strongest loaded definition and that no shared
   library defines it.
+  [LateSettled](../verification/aeneas/LateSettled.lean): under the same assumptions the drain
+  drops a queued reference (`QueueEntry::settled`) if it is blocked, or if it comes after its
+  provider's archive or from a script and a loaded definition serves it.
+  [LoadRanks](../verification/aeneas/LoadRanks.lean): `bald_resolve_load_order::ranks` gives
+  each loaded file of a GNU link a number of its own, and the smaller one to the file that GNU
+  ld's scan loads first. The visits and the order of extraction are inputs of the theorem.
 - [NameLookup](../verification/aeneas/NameLookup.lean): `c_str_hash2` returns the bytes before
   the first NUL, with the key that `name_key` gives those bytes, for any table and offset (Kani
   checked one table of six bytes). A search by bytes stands for the SIMD scan `nul_len`.
@@ -525,14 +531,12 @@ The suite replaced 377 Kani harnesses:
   shard, and which sections of a file they take with them. For all shards together
   [ComdatOwners](../verification/aeneas/ComdatOwners.lean) proves that these are the sections
   that the reference linker discards ([details](link-comdat.md)).
-- [SymbolStep](../verification/aeneas/SymbolStep.lean): what one symbol does to the global of
-  its name under GNU ld's rules, including lost and excluded sections, tentative definitions
-  and archive members that were loaded out of order.
-  [SymbolWalk](../verification/aeneas/SymbolWalk.lean): after any walk over the symbols of a
-  name, the strong definition wins, else the largest tentative size, else the weak definition
-  that was loaded first. A collision is reported exactly for a second strong definition.
-  [SymbolWinner](../verification/aeneas/SymbolWinner.lean): this is the definition that the
-  reference linker picks ([limits](link-resolve.md#connection-to-bald-and-limits)).
+- [SymbolStep](../verification/aeneas/SymbolStep.lean) and
+  [ShardWalk](../verification/aeneas/ShardWalk.lean): the loop over all symbols of a resolution
+  shard, in GNU and LLD mode, including lost and excluded sections, tentative definitions and
+  archive members that were loaded out of order.
+  [ShardWinner](../verification/aeneas/ShardWinner.lean): every global then has the definition that
+  the reference linker picks ([what is assumed](link-resolve.md#connection-to-bald-and-limits)).
 - [SectionStep](../verification/aeneas/SectionStep.lean): `place_label` gives an
   output section the address and file offset of the [placement model](dyn-place.md),
   and refuses exactly what overflows. The words reserved in a lazy GOT end on the
@@ -572,7 +576,9 @@ The suite replaced 377 Kani harnesses:
   comes before `.bss`, nothing but `.bss` and other NOBITS sections follows `.bss`, and no
   section is both writable and executable. It is not proved that the order has these
   properties. The large-model sections `.lrodata` and `.ldata` come after `.bss`, so such
-  links are not covered. Neither is a `.bss` input that is empty but aligned beyond its page. The theorem composes the calls; it does not translate the code between them.
+  links are not covered. With separate loadable segments, a LOAD without file bytes states an offset inside
+  the loaded part of the file, unless a section asks for more than a page (`Extent`). The theorem composes the
+  calls; it does not translate the code between them.
 - [SymbolValues](../verification/aeneas/SymbolValues.lean): `section_sym_value` for 64-bit
   files. An absolute symbol keeps its value. A symbol in a section that is copied whole moves
   with that section, if no symbol of the link moves with deleted `.eh_frame` bytes. A symbol in a
@@ -1055,7 +1061,7 @@ None is applied to Bald, so check behavior and speed when you do.
 | A function pointer that returns a borrow | None of the 22 | A generic `F: Fn(&T) -> &U` |
 | A loop with two parameters that share one named lifetime | `walk_shard` in `bald-resolve-comdat` | Elide the lifetimes |
 | An `Option<&[T]>` matched in a loop | `file_mask` | A helper function that gets the slice and the index |
-| A `match` arm that calls a method on an element of a slice ("Nested borrows") | `resolve_symbol` in `bald-resolve-shards` | A helper function |
+| A `match` arm that calls a method on an element of a slice ("Nested borrows") | `resolve_symbol` in `bald-resolve-walk` | A helper function |
 
 After a rewrite, a function can still fail for the closures that stream 75 owns.
 "Cannot destructure a projected shared borrow" is the error for the two rows about loops.
@@ -1063,6 +1069,10 @@ Compile the generated Lean before you rely on a rewrite: Aeneas can succeed and 
 result, for example for a generic function that receives a closure with a mutable capture.
 A closure that runs for each element, such as the body of a parallel loop, is easier to prove
 as a named function. `#[inline(always)]` keeps the machine code.
+If a loop uses types that hold several borrows, atomics or `unsafe` code, make it generic over a
+small trait instead of naming the types in `opaque`. Aeneas passes the trait as a record of
+functions, so a theorem can state the laws that it needs and hold for every implementation
+(`walk_shard` in `bald-resolve-walk`). The error for such types was "Could not match the contexts".
 
 ### Crates against the reference linkers
 
@@ -2128,8 +2138,8 @@ both overflow modes.
 
 ### Merged strings and constants
 
-These are in the `elf` catalog, as `merge-eligibility` and `layout-bin-merge-dedup`. The second translates functions
-of five crates together, since one table passes through all of them.
+These are in the `elf` catalog, as `merge-eligibility`, `layout-bin-merge-dedup` and `layout-bin-merge-finish`. The second translates
+functions of five crates together, since one table passes through all of them.
 
 - [MergeEligible](../verification/aeneas/MergeEligible.lean): exactly which sections Bald merges.
 - [MergeSplit](../verification/aeneas/MergeSplit.lean) and [MergeWide](../verification/aeneas/MergeWide.lean): `split`
@@ -2145,6 +2155,8 @@ of five crates together, since one table passes through all of them.
 - [MergeExpand](../verification/aeneas/MergeExpand.lean): a section's table has the result of each fragment in input order.
 - [MergeRows](../verification/aeneas/MergeRows.lean) puts these together: two rows either do not overlap or
   share a place and have equal bytes.
+- [ShardRegions](../verification/aeneas/ShardRegions.lean): `lay_shards` puts the shards of a name one after another, each
+  aligned. An empty shard gets no place, so `Laid` says nothing about it.
 - [MergeStage](../verification/aeneas/MergeStage.lean) reaches [stage 84](link-reference.md#the-stages-of-bald) from there. Its `Computed`
   lists what the callers of these functions still have to do right.
 
@@ -2214,10 +2226,12 @@ the theorems to a whole command.
 writers of notes, headers, section names and section headers. It covers x86-64 files without a linker script, in
 the styles of GNU ld and LLD. `Supplied` lists the assumptions:
 
-* `Ready`: what the layout has to settle, in `Settled`, `Ends`, `Wired`, `Within` and `Labelled`. For example, the
-  table has room for exactly `count` rows and the spare ones, no more than 1170 rows are needed, every header ends
-  inside the file, and one loaded section with the name `.note.gnu.build-id` starts with the build ID.
-* `noted`: the reference's own note consists of the bytes that `Note` lists.
+* `Ready`: what the layout has to settle, in `Settled`, `Within` and `Labelled`. For example, the table has room
+  for exactly `count` rows and the spare ones, no more than 1170 rows are needed, every header ends inside the
+  file, and one loaded section with the name `.note.gnu.build-id` starts with the build ID.
+* `Shaped`: Bald plans the section names and headers with `section_names`, `headers`, `count` and `file_size`, for a
+  file that is not too large. `HeaderPlan.gives` proves from it what the writers need.
+* `Known`: the note has room for an ID of the size that the options ask for, and input sections have 32-bit numbers.
 * Bald runs the functions in the order of `Made`, and `write_build_id` changes only the ID.
 
 Nothing is said about the contents of the symbol tables, which the reference does not have. The parts are:
@@ -2232,6 +2246,8 @@ Nothing is said about the contents of the symbol tables, which the reference doe
 * `SectionPlan.planned` and `sized`: the plan puts the table behind the names, and the file ends with it.
 * `NoteBytes.written`: every note goes to the start of its section, or behind the bytes of the inputs there. The header
   for a build ID comes last.
+* `HeaderNote.noted`: the note that the reference links has the same bytes. The reference checks its own object with
+  `noteReads` before it links it, for x86-64.
 * `HeaderRead` and `HeaderStage.table`: the reference reads the same headers back.
 * `HeaderStage.leaves` and `headed`: the writers succeed for any symbol tables, and leave what `Headed` asks for.
 * `HeaderImage.identified`: the reference can read the finished file, and finds the build ID in it.

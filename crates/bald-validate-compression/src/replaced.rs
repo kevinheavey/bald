@@ -11,6 +11,7 @@ use crate::Part;
 use crate::fields::Pending;
 use bald_validate_bindings::debug::is_debug;
 use bald_validate_elf::{Elf, ReadError, Section};
+use bald_validate_retired::{emptied, read};
 use std::collections::BTreeMap;
 
 type Id = (usize, usize);
@@ -121,12 +122,6 @@ fn field(data: &[u8], base: u64, r: &bald_validate_elf::Rela) -> Option<u64> {
 fn string(data: &[u8], at: u64) -> Option<&[u8]> {
     let tail = data.get(usize::try_from(at).ok()?..)?;
     tail.iter().position(|&b| b == 0).map(|end| &tail[..end])
-}
-
-fn read(data: &[u8], at: usize, width: usize) -> Option<u64> {
-    let mut bytes = [0; 8];
-    bytes[..width].copy_from_slice(data.get(at..at.checked_add(width)?)?);
-    Some(u64::from_le_bytes(bytes))
 }
 
 /// Place each part of the `deferred` output sections, which their cold layout
@@ -294,84 +289,4 @@ pub(crate) fn locate(
         return Err("a debug index names emptied units".into());
     }
     Ok(())
-}
-
-/// Check what `section` holds outside the contributions at `spans`: emptied
-/// units and records, or older bytes nothing reaches. Whether it has any
-/// emptied unit.
-fn emptied(section: &Section<'_>, spans: &[(u64, u64)], sections: &[Section<'_>]) -> Result<bool, ReadError> {
-    let header: Option<usize> = match section.name {
-        b".debug_info" => Some(0),
-        b".debug_aranges" => Some(12),
-        b".debug_pubnames" | b".debug_pubtypes" | b".debug_gnu_pubnames" | b".debug_gnu_pubtypes" => Some(14),
-        b".debug_frame" => Some(16),
-        _ => None,
-    };
-    let Some(keep) = header else { return Ok(false) };
-    let data = section.data;
-    let abbrev = sections.iter().find(|s| s.name == b".debug_abbrev").map_or(&[][..], |s| s.data);
-    let mut any = false;
-    let mut at = 0usize;
-    let mut next = spans.iter().peekable();
-    while at < data.len() {
-        if let Some(&&(start, end)) = next.peek() {
-            let start = usize::try_from(start).map_err(|_| "DWARF offset overflow")?;
-            if at >= start {
-                at = usize::try_from(end).map_err(|_| "DWARF offset overflow")?;
-                next.next();
-                continue;
-            }
-            // Alignment padding before a contribution.
-            if start - at < 8 && data[at..start].iter().all(|&b| b == 0) {
-                at = start;
-                continue;
-            }
-        }
-        let length = read(data, at, 4).ok_or("truncated DWARF record")? as usize;
-        let end = at.checked_add(4 + length).filter(|&e| e <= data.len()).ok_or("DWARF record overruns its section")?;
-        if next.peek().is_some_and(|&&(start, _)| (start as usize) < end) {
-            return Err("DWARF record overlaps a contribution".into());
-        }
-        let record = &data[at..end];
-        let empty = match section.name {
-            b".debug_info" => {
-                any = true;
-                retired_unit(record, abbrev)?
-            }
-            b".debug_frame" => {
-                length == 0 || record.get(4..8) == Some(&[0xff; 4]) || record.get(16..24) == Some(&[0; 8])
-            }
-            // The padding before an emptied set's first tuple keeps its
-            // bytes (LLVM writes 0xff); tuples align to the set or section.
-            b".debug_aranges" => {
-                let tuple = 2 * usize::from(record.get(10).copied().unwrap_or(0)).max(1);
-                [keep.next_multiple_of(tuple), (at + keep).next_multiple_of(tuple) - at].iter().any(|&first| {
-                    record.get(keep..first).is_some_and(|pad| pad.iter().all(|&b| b == 0 || b == 0xff))
-                        && record[first..].iter().all(|&b| b == 0)
-                })
-            }
-            _ => record.get(keep..).is_some_and(|rest| rest.iter().all(|&b| b == 0)),
-        };
-        if !empty {
-            let name = String::from_utf8_lossy(section.name);
-            return Err(format!("{name}+{at:#x}: a record outside every current contribution is not emptied").into());
-        }
-        at = end;
-    }
-    Ok(any)
-}
-
-/// An emptied unit keeps its length and version, names a one-entry
-/// abbreviation table (a compile unit with no attributes and no children)
-/// and holds that one entry, then zeros.
-fn retired_unit(unit: &[u8], abbrev: &[u8]) -> Result<bool, ReadError> {
-    let version = read(unit, 4, 2).ok_or("truncated DWARF unit")?;
-    let (table, entries) = match version {
-        2..=4 => (6, 11),
-        5 if matches!(unit.get(6), Some(1 | 3)) => (8, 12),
-        _ => return Ok(false),
-    };
-    let Some(offset) = read(unit, table, 4).and_then(|o| usize::try_from(o).ok()) else { return Ok(false) };
-    let stub = abbrev.get(offset..).and_then(|a| a.get(..6)) == Some(&[1, 0x11, 0, 0, 0, 0]);
-    Ok(stub && unit.get(entries) == Some(&1) && unit.get(entries + 1..).is_some_and(|r| r.iter().all(|&b| b == 0)))
 }

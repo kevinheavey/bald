@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import chdir
 from pathlib import Path
 import re
+import struct
 import tempfile
 
 from link_identical import ALWAYS, FLAGS, FUNCTIONS, NEVER, addresses
@@ -91,6 +92,25 @@ def metadata(bench):
         require(found and len(found[1]) == size and int(found[1], 16), (style, found))
         ids.add(found[1])
     require("000102030405060708090a0b" in ids and len(ids) == 5, ids)
+    # A program without a C library takes other stages, unless its ID is short.
+    (where/"start.s").write_text(".globl _start\n_start: mov $60, %eax\n mov $7, %edi\n syscall\n")
+    run("gcc", "-c", where/"start.s", "-o", where/"start.o")
+    for value in ("010203", "01020304", "0102030405"):
+        out = Path("bare")
+        run(bench.linkers["reference"], "-static", f"--build-id=0x{value}", "-o", out, where/"start.o")
+        data = bytes.fromhex(value)
+        require(struct.pack("<III4s", 4, len(data), 3, b"GNU")+data in out.read_bytes(), value)
+        require(observe(out.resolve())[0] == 7, value)
+    # Like GNU ld and LLD, a short ID has no padding. readelf warns about such a note.
+    for who in bench.linkers:
+        for kind in ("pie", "static"):
+            out = Path("short")
+            bench.link(who, out, "gcc", *KINDS[kind], *objects, "-Wl,--build-id=0x010203", "-lm", "-pthread")
+            place = re.search(r"\.note\.gnu\.build-id\s+NOTE\s+\w+ (\w+) (\w+)", run("readelf", "-SW", out))
+            require(place and int(place[2], 16) == 19, (who, kind, place))
+            at = int(place[1], 16)
+            require(out.read_bytes()[at:at+19] == b"\4\0\0\0\3\0\0\0\3\0\0\0GNU\0\1\2\3", (who, kind))
+            require(observe(out.resolve())[0] == 7, (who, kind))
     link("--build-id=none")
     require("Build ID" not in run("readelf", "-n", "out"), "unwanted build ID")
     link("-Map=map")

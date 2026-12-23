@@ -1,15 +1,13 @@
 import Decision
 import Operands
-import Control_bald_resolve_shards
+import Control_bald_resolve_walk
 
-/-! Follow a definition after the shard has published its ID and
-obtained its mutable global. `resolve_symbol` gets the file, symbol,
-mask and global of one record. COMMON supplies size and alignment.
-Other definitions use the compact file number and absolute symbol
-index. The section cache records a selection only for that source.
-SymbolStep proves what this does to a global under GNU rules. This also
-covers LLD's rules and the arguments of the call. -/
-open Aeneas.Control Aeneas.Control.Data Observe Control_bald_resolve_shards
+/-! Follow a definition in `resolve_symbol`. COMMON supplies size and
+alignment. Other definitions use the compact file number and absolute
+symbol index. The section cache records a selection only for that source.
+SymbolStep proves what this does to a global, and ShardWalk proves which
+symbols it gets. This also covers GNU unique symbols in LLD mode. -/
+open Aeneas.Control Aeneas.Control.Data Observe Control_bald_resolve_walk
 namespace ShardBinding
 
 private def sym (op arg : String) :=
@@ -22,22 +20,8 @@ private def index (arg : String) :=
 private def captured (t : Table) (pc : Nat) (lhs number : String) (args : List Arg) :=
   match at? t pc lhs with
   | some (.construct ty none xs) =>
-      ty.startsWith ("bald_resolve_shards::resolve_symbol::{closure#" ++ number ++ "}<") && xs == args
+      ty.startsWith ("bald_resolve_walk::resolve_symbol::{closure#" ++ number ++ "}<") && xs == args
   | _ => false
-
-private def called (t : Table) := writes t [
-  (125,"_152",.other "&(*(*_1)._1) with_metadata(read (*_1)._1.metadata)"),
-  (125,"_153",.use (.copy "(*(*_1)._9)" .other)),(125,"_155",.use (.copy "_43" .usize)),
-  (125,"_156",.other "&(*(*_44))"),(125,"_157",.use (.copy "_88" .usize)),
-  (125,"_158",.use (.copy "_65" .other)),(125,"_159",.use (.copy "_68" .bool)),
-  (125,"_95",.use (.copy "_97.0" .other)),(125,"_96",.use (.move "_97.1" .other)),
-  (129,"_163",.other "&two-phase-mut (*_96)"),(129,"_164",.use (.copy "_95" .other)),
-  (129,"_165",.other "&two-phase-mut (*_7) with_metadata(read _7.metadata)"),
-  (129,"_167",.other "&mut _28"),(129,"_166",.other "&two-phase-mut (*_167)"),
-  (129,"_151",.call "bald_resolve_shards::resolve_symbol" [
-    .move "_152" .other,.move "_153" .other,.move "_154" .other,.move "_157" .usize,
-    .move "_158" .other,.move "_159" .bool,.move "_160" .bool,.move "_163" .other,
-    .move "_164" .other,.move "_165" .other,.move "_166" .other])]
 
 private def common (t : Table) :=
   captured t 107 "_155" "2" [] &&
@@ -57,7 +41,7 @@ private def displaced (t : Table) :=
   let record := fun (pc : Nat) (dst slot loan old id : String) => [
     (pc,loan,Rhs.other "&mut (*_11).positional_history"),(pc,slot,.other ("&two-phase-mut (*" ++ loan ++ ")")),
     (pc,old,.use (.copy "_140" .other)),(pc,id,.use (.copy "_9" .other)),
-    (pc,dst,.call "bald_resolve_shards::record_displaced"
+    (pc,dst,.call "bald_resolve_walk::record_displaced"
       [.move slot .other,.move old .other,.move id .other])]
   writes t ([
     (102,"_141",.other "&(*_8)"),
@@ -133,10 +117,6 @@ def checkFlow : IO Unit := do
     {entry := 119,stop := [135]} [119,121,125,129]
 
 def checkInputs : IO Unit := do
-  rejectChanges data_fn_publish called [
-    (125,"_155",.use (.copy "_4" .usize)),(125,"_156",.other "&(*(*_1)._1)"),
-    (125,"_157",.use (.copy "_43" .usize)),(125,"_159",.use (.bool false)),
-    (129,"_163",.other "&two-phase-mut (*_6)"),(129,"_164",.use (.copy "_113" .other))]
   rejectChanges data_fn_symbol common [
     (103,"_142",sym "is_undef" "_143"),(105,"_147",.other "&two-phase-mut (*_10)"),
     (105,"_148",.use (.copy "(*_16).st_value" .u64)),(105,"_149",.use (.copy "(*_16).st_size" .u64)),

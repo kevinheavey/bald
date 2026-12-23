@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import tempfile
 
+from lean_checker import compare
 from script_support import load_script, save_json, sha256_file
 from static_elf_verification import require
 
@@ -31,6 +32,22 @@ def sidecars(archive, policy):
     units = archive_units(policy) if archive else ["strategy.o", "fixed.o", "huffman.o"]
     objects = [f"app.lto.o{i + 1}" for i in range(len(units))]
     return [TRANSCRIPT, *objects, *(f"{unit}.3.import.bc" for unit in units)]
+
+
+def compare_native(args, link, argv, policy, first=None, reason=None):
+    """Compare the program with a link that has the compiler's native objects in the place of the
+    files that it compiled. `first` replaces the first object."""
+    objects = [f for f in sidecars(args.archive, policy)[1:] if not f.endswith(".bc")]
+    if first:
+        objects[0] = first
+    bitcode = ["strategy.o", *([LIBRARY, LIMITS] if args.archive else ["fixed.o", "huffman.o"])]
+    at = argv.index("strategy.o")
+    require(argv[at:at + len(bitcode)] == bitcode, "unexpected order of bitcode")
+    words = [*argv[:at], *objects, *argv[at + len(bitcode):]]
+    # The compiler's plugin has nothing left to do.
+    words = [w for i, w in enumerate(words)
+             if not w.startswith("-plugin") and w != "--save-temps" and (i == 0 or words[i - 1] != "-plugin")]
+    return compare(args.validator, link, "app", *words, reason=reason)
 
 
 def backend_sources(link, policy):
@@ -181,7 +198,16 @@ def build(args, temp):
         require(gzip.decompress(compressed) == zlib.PAYLOAD, "invalid gzip stream")
         decoded = subprocess.check_output([link / "app", "-d"], input=compressed, env={}, timeout=10)
         require(decoded == zlib.PAYLOAD, "minigzip round trip failed")
-        results.append(dict(stage=stage, policy=policy, pin=pin,
+        argv = manifest["record"]["argv"]
+        native = [compare_native(args, link, argv, policy)]
+        backend = sidecars(args.archive, policy)[1]
+        if stage == "cold":
+            shutil.copyfile(link / backend, work / "cold-native.o")
+        elif stage == "edit":
+            # The importer's code from before the edit.
+            shutil.copyfile(work / "cold-native.o", link / "cold-native.o")
+            native.append(compare_native(args, link, argv, policy, "cold-native.o", "changed "))
+        results.append(dict(stage=stage, policy=policy, pin=pin, native=native,
                             compressed_sha256=hashlib.sha256(compressed).hexdigest()))
         plugins = {entry["sha256"] for entry in manifest["files"] if Path(entry["path"]).name == "LLVMgold.so"}
         require(len(plugins) == 1, "expected one pinned LLVMgold producer")
@@ -235,10 +261,11 @@ def stale(args, name, reason, source=None):
     new["sha256"] = old
     with tempfile.TemporaryDirectory(dir=args.destination) as tmp:
         dest = Path(tmp)
+        # Hard links would change the originals' times while another check reads them.
         for blob in current.iterdir():
             if blob.name != "manifest.json":
-                os.link(blob, dest / blob.name)
-        os.link(cold / old, dest / old)
+                shutil.copyfile(blob, dest / blob.name)
+        shutil.copyfile(cold / old, dest / old)
         record = dest / "manifest.json"
         save_json(record, manifest)
         return replay(args, dest, sha256_file(record), reason)
@@ -246,12 +273,13 @@ def stale(args, name, reason, source=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("linker", "capture", "zlib", "destination"):
+    for name in ("linker", "capture", "validator", "zlib", "destination"):
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--archive", choices=("full", "thin"), help="extract only the selected bitcode policy")
     args = parser.parse_args()
     args.linker = args.linker.resolve(strict=True)
     args.capture = args.capture.resolve(strict=True)
+    args.validator = args.validator.resolve(strict=True)
     args.destination = args.destination.resolve()
     args.destination.mkdir()
     with tempfile.TemporaryDirectory(dir=args.destination) as temp:
@@ -282,8 +310,7 @@ def main():
     require(cold["compressed_sha256"] == restored["compressed_sha256"] != edit["compressed_sha256"],
             "compression behavior did not change and return")
     controls = {}
-    backend = "app.lto.o" if args.archive == "full" else "app.lto.o1"
-    stale_files = [(TRANSCRIPT, "wrong plugin resolution"), (backend, "unrelocated byte")]
+    stale_files = [(TRANSCRIPT, "wrong plugin resolution")]
     if args.archive != "full":
         stale_files.append(("strategy.o.3.import.bc", "unrelated post-import symbol"))
     provider = f"{LIBRARY}(huffman.o).3.import.bc" if args.archive == "thin" else None

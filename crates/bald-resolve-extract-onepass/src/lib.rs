@@ -72,10 +72,8 @@ struct Entry {
     /// Index of its definers in the bucket's list when several members
     /// define it, else `NONE`.
     definers: u32,
-    /// Whether one member defines it weakly, and whether another does too:
-    /// the first of them that lld reads is kept.
-    weak: bool,
-    weak_again: bool,
+    /// How many definitions of it are weak, up to two.
+    weak: u8,
 }
 
 /// A group's definitions in `bucket`.
@@ -90,6 +88,8 @@ struct Bucket {
     /// The bucket's names in insertion order.
     entries: Vec<Entry>,
     definers: Vec<Vec<u32>>,
+    /// The names that two members define weakly: lld keeps the first that it reads.
+    weak: Vec<u32>,
 }
 
 /// A name as the map finds it: bucket and entry.
@@ -347,12 +347,13 @@ fn decide<'link, T: ExtractionInput<'link>>(
             for index in indices {
                 let Some((syms, meta)) = member(index) else { continue };
                 for (row, m) in meta.iter().enumerate() {
-                    if definition(syms, meta, row) && m.len != 0 {
+                    let kind = LazyKind::of(syms, meta, row);
+                    if matches!(kind, Some(LazyKind::Def | LazyKind::StrongDef | LazyKind::Common)) && m.len != 0 {
                         if !dso_refs.is_empty() && referenced_by_dso(m) {
                             blocked.store(true, Relaxed);
                         }
                         let at = &mut cursor[m.h as usize & (buckets - 1)];
-                        let weak = if LazyKind::of(syms, meta, row) == Some(LazyKind::Def) { WEAK } else { 0 };
+                        let weak = if kind == Some(LazyKind::Def) { WEAK } else { 0 };
                         lists[*at as usize] = (m.c, m.len, index as u32 | weak);
                         *at += 1;
                     }
@@ -372,6 +373,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
                 let mut table: hashbrown::HashTable<u32> = hashbrown::HashTable::with_capacity(count);
                 let mut entries: Vec<Entry> = Vec::with_capacity(count);
                 let mut definers: Vec<Vec<u32>> = Vec::new();
+                let mut weak_again = Vec::new();
                 for group in &groups {
                     for &(confirm, len, marked) in bucket_of(group, bucket) {
                         let (file, weak) = (marked & !WEAK, marked & WEAK != 0);
@@ -391,16 +393,19 @@ fn decide<'link, T: ExtractionInput<'link>>(
                                     shared: AtomicU32::new(NONE),
                                     local_ref: AtomicBool::new(false),
                                     definers: NONE,
-                                    weak: false,
-                                    weak_again: false,
+                                    weak: 0,
                                 });
                                 table.insert_unique(confirm, next as u32, |&i| entries[i as usize].confirm);
                                 next
                             }
                         };
                         let entry = &mut entries[index];
-                        entry.weak_again |= entry.weak && weak;
-                        entry.weak |= weak;
+                        if weak && entry.weak < 2 {
+                            entry.weak += 1;
+                            if entry.weak == 2 {
+                                weak_again.push(index as u32);
+                            }
+                        }
                         if entry.first != file {
                             if entry.definers == NONE {
                                 entry.definers = definers.len() as u32;
@@ -413,7 +418,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
                         }
                     }
                 }
-                Bucket { table, entries, definers }
+                Bucket { table, entries, definers, weak: weak_again }
             })
             .collect(),
     };
@@ -663,9 +668,14 @@ fn decide<'link, T: ExtractionInput<'link>>(
             }
             // Members that need each other keep each other's times even if what
             // proposed the first of them was met after all. Then lld loads none.
-            if (rivals.load(Relaxed) || !ties.is_empty()) && loaded.iter().any(|&index| !led[index].load(Relaxed)) {
+            let unled = |index: usize| !led[index].load(Relaxed);
+            if (rivals.load(Relaxed) || !ties.is_empty()) && loaded.iter().any(|&index| unled(index)) {
+                // What an earlier member's reference leads to is marked above:
+                // only members of the same time can lead to the others.
+                let at = |index: usize| time[index].load(Relaxed);
+                let open: FxHashSet<u32> = loaded.iter().copied().filter(|&index| unled(index)).map(at).collect();
                 let mut frontier: Vec<usize> =
-                    loaded.iter().copied().filter(|&index| led[index].load(Relaxed)).collect();
+                    loaded.iter().copied().filter(|&index| !unled(index) && open.contains(&at(index))).collect();
                 while !frontier.is_empty() {
                     frontier = par
                         .iter(&frontier)
@@ -687,7 +697,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
                         })
                         .collect();
                 }
-                if loaded.iter().any(|&index| !led[index].load(Relaxed)) {
+                if loaded.iter().any(|&index| unled(index)) {
                     return None;
                 }
             }
@@ -735,19 +745,32 @@ fn order_ties<'m>(
     roots: &[Reference<'_>],
     refs_of: &(dyn Fn(usize) -> &'m [Ref] + Sync),
 ) {
+    // Whether several members load at a time, and none of them is known yet to
+    // define the same name weakly as another. One such name is enough.
+    // What only `-u` or the entry asks for loads after the last input.
+    let open: Vec<AtomicBool> = (0..=time.len()).map(|_| AtomicBool::new(false)).collect();
+    for pair in by_time.windows(2).filter(|pair| pair[0].0 == pair[1].0) {
+        open[pair[0].0 as usize].store(true, Relaxed);
+    }
     // The times at which two members with such a name load.
     let mut contested: Vec<u32> = par
         .iter(&map.buckets)
         .flat_map_iter(|bucket| {
             let mut found = Vec::new();
-            for entry in bucket.entries.iter().filter(|entry| entry.weak_again && entry.definers != NONE) {
-                let mut times: Vec<u32> = bucket.definers[entry.definers as usize]
-                    .iter()
-                    .map(|&member| time[member as usize].load(Relaxed))
-                    .filter(|&at| at != NONE)
-                    .collect();
+            let mut times: Vec<u32> = Vec::new();
+            let entries = bucket.weak.iter().map(|&index| &bucket.entries[index as usize]);
+            for entry in entries.filter(|entry| entry.definers != NONE) {
+                times.clear();
+                let at = bucket.definers[entry.definers as usize].iter().map(|&at| time[at as usize].load(Relaxed));
+                times.extend(at.filter(|&at| at != NONE && open[at as usize].load(Relaxed)));
+                if times.len() < 2 {
+                    continue;
+                }
                 times.sort_unstable();
-                found.extend(times.windows(2).filter(|pair| pair[0] == pair[1]).map(|pair| pair[0]));
+                for pair in times.windows(2).filter(|pair| pair[0] == pair[1]) {
+                    open[pair[0] as usize].store(false, Relaxed);
+                    found.push(pair[0]);
+                }
             }
             found
         })

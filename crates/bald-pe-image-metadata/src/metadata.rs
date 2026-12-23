@@ -501,9 +501,11 @@ pub fn pdb<'a>(
             image,
             inputs: &contributions,
             library: &library,
-            groups: !options.gnu_symbols,
+            groups: !options.mingw_symbols(),
         },
     );
+    let section_names: Vec<(u16, &[u8])> =
+        prepared.outsecs.iter().filter_map(|out| Some((out.number?.get(), out.name.as_slice()))).collect();
     phase("pe-pdb-synthetic");
     let size_hint = writer.as_ref().map(|writers| writers.size_hint);
     let type_imports = ltcg.imports(&pdb_objects)?;
@@ -526,6 +528,7 @@ pub fn pdb<'a>(
             exe,
             pdb,
             command,
+            sections: &section_names,
         }),
     };
     // Without a mapped-output writer, the PDB is built in memory.

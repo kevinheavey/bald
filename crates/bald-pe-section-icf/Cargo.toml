@@ -23,6 +23,7 @@ bald-pe-comdat.workspace = true
 bald-pe-icf-candidates.workspace = true
 bald-pe-icf-refine.workspace = true
 bald-pe-icf-targets.workspace = true
+bald-pe-icf-types.workspace = true
 bald-pe-section-gc.workspace = true
 bald-pe-write-plan.workspace = true
 bald-pe-write-types.workspace = true

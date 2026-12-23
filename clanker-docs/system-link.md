@@ -350,6 +350,8 @@ first, then the linker arguments. It writes nothing. There are no profiles, so
 it takes the commands of `gcc` and `clang` unchanged. For a file from LLD, or from Bald in LLD's mode, put
 `--flavor=ld.lld` first if the link has archives or uses `--gc-sections`. LLD can choose other members, and another order.
 [Another checker](link-debug-check.md) compares debug information, symbols and the build ID.
+The exit status is 0 for a right file, 1 for a wrong one, and 2 without an answer, for example because of an option that
+we do not support. `scripts/build-link-checkers.sh DIRECTORY` builds this program and the one for [recorded links](link-capture.md).
 
 `LinkReferenceCompare --each FILE... -- ARGUMENT...` compares several files with one plan, and prints
 a line for each: `same` or `refused`, then the description or the error. Planning takes most of the
@@ -455,6 +457,7 @@ Not compared:
 - Which of two equal pieces of code a call leads to, unless something else shows where they are.
 - What says how a file was made: section headers and symbols, which [another checker](link-debug-check.md) reads, and
   relaxation or protection that the options turn off.
+- Imports that no relocation asks for, such as `__tls_get_addr` after all its calls are relaxed.
 - Bytes that never run, such as the padding of a PLT entry, padding between
   variables, and words that the loader overwrites.
 - GNU properties other than processor features. At most, a loader refuses a file because of them.
@@ -492,7 +495,7 @@ plan of the link. On four cores of a cloud machine, one comparison took:
 | Ninja 1.12.1, C++ release | 9 thousand | 1 s | 80 MB |
 | ripgrep 14.1.1, release | 99 thousand | 3 s | 270 MB |
 | ripgrep 14.1.1, debug | 209 thousand | 7 s | 400 MB |
-| Bald, development build | 4.5 million | 140 to 220 s | 6 GB |
+| Bald, development build | 5.1 million | 270 s | 10 GB |
 
 ### Static files
 

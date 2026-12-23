@@ -1,7 +1,7 @@
 //! Read a single existing save-temps bundle in the working directory.
 #![forbid(unsafe_code)]
 
-use bald_validate_lto::{Mode, Producer, Request, validate_with};
+use bald_validate_lto::{Mode, Producer, Request, validate};
 use std::fs;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -13,20 +13,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         match flag.as_str() {
             "--reference-lld18" => request.producer = Producer::Lld18,
             "--check-imports" => imports = true,
-            "--gc-sections" => request.native.gc_sections = true,
-            "--emit-relocs" => request.native.emit_relocs = true,
-            "--strip-all" => request.native.stripped = true,
-            "--eh-frame-hdr" => request.native.eh_frame_hdr = true,
-            s if s.starts_with("--build-id=") => request.native.build_id = s[11..].parse()?,
             _ => break,
         }
         args = rest;
     }
     let [mode, output, entry, modules @ ..] = args else {
-        return Err(
-            "verify_lto [--reference-lld18] [--check-imports] [native flags] full|thin IMAGE ENTRY.o MODULE.o..."
-                .into(),
-        );
+        return Err("verify_lto [--reference-lld18] [--check-imports] full|thin IMAGE ENTRY.o MODULE.o...".into());
     };
     let mode = match mode.as_str() {
         "full" if !imports => Mode::Full,
@@ -36,7 +28,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if args[1..].iter().any(|name| name.contains('/') || name.is_empty()) {
         return Err("use filenames in the current directory".into());
     }
-    let image = fs::read(output)?;
     let entry = fs::read(entry)?;
     let resolution = fs::read(format!("{output}.resolution.txt"))?;
     let inputs = modules.iter().map(fs::read).collect::<Result<Vec<_>, _>>()?;
@@ -53,13 +44,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let modules = modules.iter().zip(&inputs).map(|(name, data)| (name.as_str(), data.as_slice())).collect::<Vec<_>>();
     let generated = generated.iter().map(Vec::as_slice).collect::<Vec<_>>();
-    let result = validate_with(request, mode, &entry, &modules, &resolution, &generated, &image)?;
+    let result = validate(request, mode, &entry, &modules, &resolution, &generated)?;
     if let Some(count) = result.imports {
         println!("verified {count} ThinLTO import identities");
     }
-    println!(
-        "verified {} plugin decisions and {} native contributions, {} fields, {} bytes. Compiler output trusted.",
-        result.resolutions, result.native.sections, result.native.fields, result.native.bytes
-    );
+    println!("verified {} plugin decisions. Compiler output trusted, native link not compared.", result.resolutions);
     Ok(())
 }
