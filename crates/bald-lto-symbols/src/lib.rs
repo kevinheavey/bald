@@ -33,6 +33,7 @@ pub fn apply_bindings<'link>(
     if visibility.is_empty() && promote.is_empty() {
         return Ok(());
     }
+    let gnu_wrap: rustc_hash::FxHashSet<_> = gnu_wrap.iter().map(String::as_bytes).collect();
     for unit in raw {
         let Some(native) = Native::from_input(unit) else { continue };
         let data = native.data();
@@ -40,9 +41,7 @@ pub fn apply_bindings<'link>(
             None
         } else {
             constrain_visibility(data, |name, defined, current| match visibility.get(name) {
-                Some(&extra) if defined || !gnu_wrap.iter().any(|wrapped| wrapped.as_bytes() == name) => {
-                    merge_visibility(current, extra)
-                }
+                Some(&extra) if defined || !gnu_wrap.contains(name) => merge_visibility(current, extra),
                 _ => current,
             })
         };

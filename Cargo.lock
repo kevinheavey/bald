@@ -11122,6 +11122,7 @@ dependencies = [
  "bald-link-lto-generated",
  "bald-link-lto-plugin",
  "bald-lto-abi",
+ "bald-lto-comdat",
  "bald-lto-extraction-history",
  "bald-lto-index",
  "bald-lto-resolution",

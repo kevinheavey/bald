@@ -316,6 +316,8 @@ fn claim_inputs<'link: 'names, 'names>(
         |file| plugins[file.id.owner.0].plugin.comdat_keys(file.id.local),
         (&mut native, selection.map_or(&[], |selection| selection.runtime.call_members.as_slice())),
     )?;
+    let gnu = !symbol_options.extraction.ld_lld;
+    let ir_references = wrapping::References::new(&claimed, symbol_options.wrap, gnu);
     for name in symbol_options.wrap {
         // Wrapping redirects real references; listing a name alone does not
         // make an otherwise unused bitcode wrapper externally used (GNU ld PR
@@ -323,22 +325,13 @@ fn claim_inputs<'link: 'names, 'names>(
         // GCC lists no builtin (`malloc`) its IR calls, so there a wrapper
         // that calls `__real_` counts as used.
         // LLD wraps an object's calls to its own definition too.
-        let gnu = !symbol_options.extraction.ld_lld;
         let wrapper = storage.retain(format!("__wrap_{name}").into_bytes()).as_slice();
         let real = storage.retain(format!("__real_{name}").into_bytes()).as_slice();
-        let ir_reference = |wanted: &[u8]| {
-            claimed.iter().any(|file| {
-                file.symbols.iter().any(|symbol| {
-                    (symbol.kind == bald_lto_abi::LDPK_UNDEF || gnu && symbol.kind == bald_lto_abi::LDPK_WEAKUNDEF)
-                        && symbol.name == wanted
-                })
-            })
-        };
         if native.references.contains(name.as_bytes())
             || !gnu && native.defines(name.as_bytes(), true)
-            || ir_reference(name.as_bytes())
+            || ir_references.contains(name.as_bytes())
             || (gnu || plugins.iter().any(|plugin| plugin.gcc))
-                && (native.references.contains(real) || ir_reference(real))
+                && (native.references.contains(real) || ir_references.contains(real))
         {
             native.references.insert(wrapper);
         }

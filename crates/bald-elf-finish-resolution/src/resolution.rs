@@ -96,9 +96,10 @@ pub fn run<'link>(
     // ThinLTO can emit a weak copy of strong IR: LLD wrappers retain the IR binding.
     let wrapper_roots = if resolve.symbols.ld_lld && !resolve.wrap.is_empty() {
         let mut roots = Vec::new();
+        let wrapped: std::collections::HashSet<_> = resolve.wrap.iter().map(String::as_bytes).collect();
         for name in lto_undefined {
             if let Some(base) = name.as_bytes().strip_prefix(b"__wrap_")
-                && resolve.wrap.iter().any(|wrapped| wrapped.as_bytes() == base)
+                && wrapped.contains(base)
             {
                 if roots.is_empty() {
                     roots.extend_from_slice(force_undefined);

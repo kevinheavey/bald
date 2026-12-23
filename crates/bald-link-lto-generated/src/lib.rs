@@ -41,7 +41,9 @@ pub fn integrate_generated<'link>(
 ) -> Result<Vec<RawInput<'link>>> {
     let GeneratedInputs { objects, libraries, library_paths: extra_paths, .. } = generated;
     let storage = input_context.storage();
-    let strong_definitions = ir.map_or(&[][..], |ir| &ir.strong_wrapped_definitions[..]);
+    let wrapped: FxHashSet<_> = redirect_wrap.iter().map(String::as_bytes).collect();
+    let strong_definitions: FxHashSet<_> =
+        ir.into_iter().flat_map(|ir| &ir.strong_wrapped_definitions).map(Vec::as_slice).collect();
     let parse_generated = |par: &bald_par::Par, (index, path): (usize, &PathBuf)| -> Result<RawInput<'link>> {
         let mut data = bald_input_load::mmap_host_input(par, input_context, path)
             .with_context(|| format!("reading LTO-generated object {}", path.display()))?;
@@ -53,8 +55,9 @@ pub fn integrate_generated<'link>(
                 path.display()
             )));
         }
-        if !gcc_objects.contains(path)
-            && let Some(rewritten) = redirect_wrapped_references(data, redirect_wrap)
+        if !wrapped.is_empty()
+            && !gcc_objects.contains(path)
+            && let Some(rewritten) = redirect_wrapped_references(data, |name| wrapped.contains(name))
         {
             data = storage.retain(rewritten).as_slice();
         }
@@ -65,8 +68,7 @@ pub fn integrate_generated<'link>(
         }
         // The IR's strong binding of a wrapped definition, which LTO weakened.
         if !strong_definitions.is_empty()
-            && let Some(rewritten) =
-                strengthen_definitions(data, |name| strong_definitions.iter().any(|strong| strong == name))
+            && let Some(rewritten) = strengthen_definitions(data, |name| strong_definitions.contains(name))
         {
             data = storage.retain(rewritten).as_slice();
         }

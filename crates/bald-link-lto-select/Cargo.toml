@@ -30,5 +30,8 @@ bald-lto-resolution.workspace = true
 bald-resolve-types.workspace = true
 bald-input-scan.workspace = true
 
+[dev-dependencies]
+bald-lto-comdat = { path = "../bald-lto-comdat" }
+
 [lints]
 workspace = true
