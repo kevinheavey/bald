@@ -34,6 +34,8 @@ struct Unit {
     more: usize,
     data: usize,
     flags: usize,
+    /// The units whose main functions it points to.
+    points: BTreeSet<usize>,
     /// Uses of shared definitions, by variant, in a function nothing calls.
     idle: u32,
 }
@@ -41,6 +43,8 @@ struct Unit {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Shape {
     Pie,
+    /// At a fixed address, with shared libraries.
+    Fixed,
     Static,
     Shared,
 }
@@ -62,7 +66,8 @@ impl Unit {
     fn random(rng: &mut Rng) -> Self {
         let uses = (0..rng.range(1, 7)).map(|_| (rng.below(SHARED), rng.range(0, 6))).collect();
         let (ops, more, data) = (rng.below(5), rng.below(3), rng.below(3));
-        Unit { uses, base: rng.range(1, 90), ops, more, data, flags: rng.below(4), idle: rng.range(3, 8) }
+        let points = (0..rng.below(3)).map(|_| rng.below(4)).collect();
+        Unit { uses, base: rng.range(1, 90), ops, more, data, flags: rng.below(4), points, idle: rng.range(3, 8) }
     }
 
     /// Its copy of the definition `n`: statements that call it, on `a`.
@@ -179,11 +184,15 @@ impl Unit {
                 i + 2
             );
         }
+        self.points.iter().for_each(|to| text += &format!("unsigned u{to}(unsigned);\n"));
         let idle: Vec<_> = calls.extract_if(.., |(variant, _)| *variant >= self.idle).collect();
         let _ = writeln!(text, "unsigned q{id}(unsigned a) {{");
         idle.iter().for_each(|(_, call)| text += &format!("  {call}\n"));
         text += "  return a;\n}\n";
         let _ = writeln!(text, "unsigned u{id}(unsigned a) {{\n  a = a * 31u + {base}u;");
+        for to in &self.points {
+            let _ = writeln!(text, "  fuzz_same({}, u{to});", SHARED + to);
+        }
         for (_, call) in calls {
             let _ = writeln!(text, "  {call}");
         }
@@ -198,10 +207,12 @@ impl Unit {
 
 fn hub(units: usize) -> String {
     let mut text = format!(
-        "volatile unsigned fuzz_sink = 1;\nstatic unsigned (*kept[{SHARED}])(unsigned);\nstatic unsigned differ;\n\
+        "volatile unsigned fuzz_sink = 1;\nstatic unsigned (*kept[{}])(unsigned);\nstatic unsigned differ;\n\
          extern \"C\" int printf(const char *, ...);\n\
-         void fuzz_same(int n, unsigned (*f)(unsigned)) {{ if (kept[n] && kept[n] != f) ++differ; kept[n] = f; }}\n\
-         unsigned fuzz_through(int n, unsigned a) {{ return kept[n](a); }}\n"
+         void fuzz_same(int n, unsigned (*f)(unsigned)) {{\n  if (kept[n] && kept[n] != f) ++differ;\n\
+         \x20 kept[n] = f;\n}}\n\
+         unsigned fuzz_through(int n, unsigned a) {{ return kept[n](a); }}\n",
+        SHARED + units
     );
     (0..units).for_each(|i| text += &format!("unsigned u{i}(unsigned);\n"));
     text += "unsigned fuzz_check() {\n  unsigned h = 7;\n";
@@ -233,7 +244,7 @@ impl Session {
         let mut command = Command::new(format!("{}g++", self.config.prefix));
         command.args(["-std=c++17", "-w", level, "-c"]).arg(match self.config.shape {
             Shape::Pie => "-fPIE",
-            Shape::Static => "-fno-pic",
+            Shape::Static | Shape::Fixed => "-fno-pic",
             Shape::Shared => "-fPIC",
         });
         command.args(self.config.debug.then_some("-g"));
@@ -282,6 +293,7 @@ impl Session {
         command.args((self.config.archived > 0).then_some("libu.a"));
         match self.config.shape {
             Shape::Pie => command.args(["-pie", "main.o", "-o"]).arg(format!("{out}/prog")),
+            Shape::Fixed => command.args(["-no-pie", "main.o", "-o"]).arg(format!("{out}/prog")),
             Shape::Static => command.args(["-static", "main.o", "-o"]).arg(format!("{out}/prog")),
             Shape::Shared => command.args(["-shared", "-Wl,-soname,libfuzz.so", "-o"]).arg(format!("{out}/libfuzz.so")),
         };
@@ -320,8 +332,12 @@ impl Session {
         loads_like(&live, &fresh)?;
         let (held, wanted) = (names(&live)?, names(&fresh)?);
         // A patch may keep what a link that collects sections would not: a
-        // constructor whose second name nothing says has gone out of use.
-        let differ = held.symmetric_difference(&wanted).filter(|name| !self.config.collects || wanted.contains(*name));
+        // constructor whose second name nothing says has gone out of use. And
+        // where no object has small data, RISC-V's bound of it is anywhere.
+        let differ = held
+            .symmetric_difference(&wanted)
+            .filter(|name| !self.config.collects || wanted.contains(*name))
+            .filter(|name| !name.ends_with(" __SDATA_BEGIN__"));
         let differ: Vec<_> = differ.collect();
         if !differ.is_empty() {
             return Err(format!("symbols of one link only: {differ:?}"));
@@ -368,7 +384,7 @@ fn lines(live: &Path, fresh: &Path) -> Result<(), String> {
 /// Change one unit, or a shared definition in every unit that has it.
 fn edit(units: &mut [Unit], rng: &mut Rng) -> String {
     let at = rng.below(units.len());
-    let kind = rng.weighted(&[3, 2, 1, 6, 5, 3, 3, 1, 1]);
+    let kind = rng.weighted(&[4, 2, 1, 6, 5, 3, 3, 1, 1, 2]);
     let unit = &mut units[at];
     let picked = |unit: &Unit, rng: &mut Rng| {
         let uses: Vec<usize> = unit.uses.keys().copied().collect();
@@ -401,7 +417,13 @@ fn edit(units: &mut [Unit], rng: &mut Rng) -> String {
             }
         }
         7 => unit.data = rng.below(4),
-        _ => unit.flags += 1,
+        8 => unit.flags += 1,
+        _ => {
+            let to = rng.below(4);
+            if !unit.points.remove(&to) {
+                unit.points.insert(to);
+            }
+        }
     }
     format!("edit {kind} of u{at}")
 }
@@ -488,7 +510,7 @@ fn config(prefix: &'static str, shape: Shape) -> Option<Config> {
 }
 
 fn each(prefix: &'static str, steps: u64) {
-    for shape in [Shape::Pie, Shape::Shared, Shape::Static] {
+    for shape in [Shape::Pie, Shape::Shared, Shape::Fixed, Shape::Static] {
         let Some(config) = config(prefix, shape) else { return };
         for (lld, collects) in [(false, false), (true, false), (false, true), (true, true)] {
             fuzz(&Config { lld, collects, ..config.clone() }, steps);

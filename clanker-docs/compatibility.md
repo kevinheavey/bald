@@ -942,6 +942,12 @@ full where such a copy brings writable data of its own, a static variable,
 to an object the edit does not touch, and where the copies are weak
 definitions outside a COMDAT group and an edit adds one.
 
+In an executable at a fixed address, a patched object's pointers to a
+shared library's function hold what the image publishes for it, its
+canonical linkage entry; C++ unwind records point to the personality
+function so. A word of writable data the loader fills in, as in a full
+link. Code that is the first to need such an entry links in full.
+
 A changed object also links in full if it has a section no patch writes (one
 not loaded, other than debug information: SystemTap's `.note.stapsdt`), or if
 its part of a section the program names itself (`.cmds`) changed size: a first
