@@ -29,3 +29,6 @@ UnwindSentinel	macho-unwind-table	src/lib.rs	next > u64::from(end_off) + 1	next 
 UnwindSize	macho-unwind-table	src/lib.rs	.pages + 8 * u64::from(pages)	.pages + 4 * u64::from(pages)	some 68	some 64	UnwindRegular	regular_sized
 UnwindLocal	macho-unwind-table	src/plan.rs	indexes.push(known.len() as u8);	indexes.push(0);	some [0,1]	some [0,0]	UnwindPlan	pages_divide
 UnwindFoldLsda	macho-unwind-table	src/lib.rs	&& next.lsda_off.is_none()	&& true	some 2	some 1	UnwindCompressed	compressed_written
+UnwindRepeat	macho-unwind-write	src/lib.rs	is_empty(entry) && is_empty(&last)	is_empty(entry)	some 2	some 1	UnwindFinish	compacted
+UnwindNumber	macho-unwind-write	src/lib.rs	(personality << UNWIND_PERSONALITY_SHIFT)	(personality << 29)	some 268435456	some 536870912	UnwindEncoding	linked_loads
+UnwindFarFrame	macho-unwind-write	src/lib.rs	{ offset } else { 0 }	{ offset } else { offset }	some 50331648	some 50331649	UnwindEncoding	deferred_finds

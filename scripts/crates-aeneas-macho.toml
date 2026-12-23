@@ -1,11 +1,6 @@
 # Mach-O crates proved by scripts/check-crates-aeneas.py --format macho.
 # See scripts/crates-aeneas.toml and scripts/crates-aeneas-wasm.toml for the keys.
 
-[macho-unwind-write]
-roots = ["crate::merge_prefix", "crate::keep", "crate::entry_key"]
-cases = "UnwindMergeCases"
-modules = { Straight = [], UnwindMerge = ["keep_run", "prefix_run", "complete", "ordered", "winner"] }
-
 [macho-stubs]
 roots = ["crate::encode_stub", "crate::write_objc_stub", "crate::encode_objc_stub_small", "crate::write_objc_stub_x86_64", "crate::write_objc_stub_arm"]
 include = ["bald_aarch64_encoding::_", "bald_binary_read::endian::_", "bald_macho_core::Arch"]
@@ -36,3 +31,14 @@ UnwindTable = ["table_written"]
 UnwindRegular = ["regular_written", "regular_reads", "regular_sized"]
 UnwindPlan = ["pages_divide"]
 UnwindCompressed = ["compressed_written", "compressed_reads"]
+
+[macho-unwind-write]
+roots = ["crate::merge_prefix", "crate::keep", "crate::entry_key", "crate::compact", "crate::linked", "crate::deferred"]
+include = ["bald_macho_types::_"]
+cases = "UnwindMergeCases"
+
+[macho-unwind-write.modules]
+Straight = []
+UnwindMerge = ["keep_run", "prefix_run", "complete", "ordered", "winner"]
+UnwindFinish = ["compacted"]
+UnwindEncoding = ["linked_loads", "deferred_finds"]

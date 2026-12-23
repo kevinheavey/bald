@@ -159,10 +159,6 @@ The suite replaced 77 Kani harnesses:
   It trusts Rust to sort integers and to compare neighbours in `Vec::dedup`.
 - [RetpolineEntry](../verification/aeneas/RetpolineEntry.lean): every byte of an
   x86-64 retpoline PLT entry, and the target of each of its displacements.
-- [UnwindMerge](../verification/aeneas/UnwindMerge.lean): kept and added compact
-  unwind entries merge in the order of a stable sort, for any number of entries
-  (Kani checked one kept and two added). The first entry at each address is a
-  function if there is one.
 - [IcfCounters](../verification/aeneas/IcfCounters.lean): the duplicate filter
   keeps a hash exactly when both of its counters are shared, so a repeated hash
   always stays, for any table size and any number of hashes (Kani checked four).
@@ -366,6 +362,20 @@ within the end of the code.
 - [UnwindCompressed](../verification/aeneas/UnwindCompressed.lean): `readUnwind`
   reads back the entries left after folding, and every address finds the
   rules that it had before.
+
+The entries themselves, from `bald-macho-unwind-write`:
+
+- [UnwindMerge](../verification/aeneas/UnwindMerge.lean): kept and added compact
+  unwind entries merge in the order of a stable sort, for any number of entries
+  (Kani checked one kept and two added). The first entry at each address is a
+  function if there is one.
+- [UnwindFinish](../verification/aeneas/UnwindFinish.lean): of the sorted
+  entries, those that `compact` keeps have increasing offsets, and up to the end
+  every address finds the rules of the first entry at the last offset before it.
+- [UnwindEncoding](../verification/aeneas/UnwindEncoding.lean): the reference's
+  `load` finds the personality, the LSDA flag and the compiler's bits in an
+  encoding, and its `lookup` in `__eh_frame` starts at the given record, or reads
+  them all if the offset needs more than 24 bits.
 
 ### WebAssembly inline operands
 

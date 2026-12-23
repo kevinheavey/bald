@@ -123,6 +123,23 @@ fn dwarf_mode(arch: Arch64) -> u32 {
     }
 }
 
+/// A record's encoding with the bits that belong to the linker, whatever
+/// the compiler left there: the personality's index from one, or zero, and
+/// whether there is an LSDA.
+#[inline(always)]
+fn linked(encoding: u32, personality: u32, lsda: bool) -> u32 {
+    let kept = encoding & !(UNWIND_IS_NOT_FUNCTION_START | UNWIND_HAS_LSDA | UNWIND_PERSONALITY_MASK);
+    let lsda = if lsda { UNWIND_HAS_LSDA } else { 0 };
+    kept | (personality << UNWIND_PERSONALITY_SHIFT) | lsda
+}
+
+/// `encoding`, which defers to the FDE at `offset` in `__eh_frame`: its low
+/// 24 bits, which the compiler leaves zero, hold the offset.
+#[inline(always)]
+fn deferred(encoding: u32, offset: u32) -> u32 {
+    (encoding & !UNWIND_DWARF_OFFSET_MASK) | dwarf_offset_hint(offset)
+}
+
 fn dwarf_offset_hint(offset: u32) -> u32 {
     // With a zero hint, the unwinder searches from the start of __eh_frame.
     if offset <= UNWIND_DWARF_OFFSET_MASK { offset } else { 0 }
@@ -360,8 +377,7 @@ fn add_dwarf_entries(
         if covered(func_off) {
             continue;
         }
-        let hint = dwarf_offset_hint(fde.offset);
-        entries.push(UnwindEntry { func_off, encoding: dwarf_mode(arch) | hint, lsda_off: None });
+        entries.push(UnwindEntry { func_off, encoding: deferred(dwarf_mode(arch), fde.offset), lsda_off: None });
         if let Some(end) = u32::try_from(fde.length).ok().and_then(|length| func_off.checked_add(length)) {
             *end_off = (*end_off).max(end);
             entries.push(UnwindEntry { func_off: end, encoding: 0, lsda_off: None });
@@ -377,9 +393,37 @@ fn keep(entry: &UnwindEntry, end_off: u32) -> bool {
 /// Sorted `entries`, one per address, the first of each, and one for each
 /// run without unwind information; nothing past the last function.
 fn finish(mut entries: Vec<UnwindEntry>, end_off: u32) -> (Vec<UnwindEntry>, u32) {
-    entries.dedup_by(|entry, last| entry.func_off == last.func_off || is_empty(entry) && is_empty(last));
-    entries.retain(|entry| keep(entry, end_off));
+    let kept = compact(&mut entries, end_off);
+    entries.truncate(kept);
     (entries, end_off)
+}
+
+/// Move the entries that [`finish`] keeps to the front, and count them.
+fn compact(entries: &mut [UnwindEntry], end_off: u32) -> usize {
+    let mut last: Option<UnwindEntry> = None;
+    let mut kept = 0;
+    let mut at = 0;
+    while at < entries.len() {
+        let entry = entries[at];
+        at += 1;
+        if !repeats(&entry, last) {
+            last = Some(entry);
+            if keep(&entry, end_off) {
+                entries[kept] = entry;
+                kept += 1;
+            }
+        }
+    }
+    kept
+}
+
+/// Whether the entry before already says what `entry` does.
+#[inline(always)]
+fn repeats(entry: &UnwindEntry, last: Option<UnwindEntry>) -> bool {
+    match last {
+        Some(last) => entry.func_off == last.func_off || is_empty(entry) && is_empty(&last),
+        None => false,
+    }
 }
 
 /// The personality array: the image offset of each discovered
@@ -466,12 +510,11 @@ pub fn object_entries(inputs: &UnwindInfoInputs<'_>, oi: usize) -> Result<(Vec<U
             if length == 0 {
                 continue;
             }
-            let Some(mut encoding) = read_u32_le(cu, bebase + 12) else {
+            let Some(encoding) = read_u32_le(cu, bebase + 12) else {
                 bail!("truncated __compact_unwind record");
             };
-            // Clear any linker-owned bits the compiler left; we set them.
-            encoding &= !(UNWIND_IS_NOT_FUNCTION_START | UNWIND_HAS_LSDA | UNWIND_PERSONALITY_MASK);
-            // Personality (field +16): set the 1-based index in the encoding.
+            // Personality (field +16): its index from one, in the encoding.
+            let mut personality_number = 0;
             let personality_field = bebase
                 .checked_add(16)
                 .and_then(|offset| i64::try_from(offset).ok())
@@ -496,7 +539,7 @@ pub fn object_entries(inputs: &UnwindInfoInputs<'_>, oi: usize) -> Result<(Vec<U
                     if pi > UNWIND_PERSONALITY_MASK >> UNWIND_PERSONALITY_SHIFT {
                         bail!("Mach-O compact unwind supports at most three personalities");
                     }
-                    encoding |= pi << UNWIND_PERSONALITY_SHIFT;
+                    personality_number = pi;
                 }
             }
             // LSDA (field +24): image offset of the exception table, which
@@ -508,12 +551,8 @@ pub fn object_entries(inputs: &UnwindInfoInputs<'_>, oi: usize) -> Result<(Vec<U
             };
             let lsda_off =
                 lsda_off.map(u32::try_from).transpose().context("Mach-O compact-unwind LSDA offset exceeds u32")?;
-            if lsda_off.is_some() {
-                encoding |= UNWIND_HAS_LSDA;
-            }
-            // A DWARF-mode entry defers to an FDE, and its low 24 bits,
-            // which the compiler leaves zero, hold that FDE's offset in
-            // __eh_frame.
+            let mut encoding = linked(encoding, personality_number, lsda_off.is_some());
+            // A DWARF-mode entry defers to an FDE.
             if encoding & UNWIND_MODE_MASK == dwarf_mode(arch) {
                 let function_address =
                     func_off.checked_add(base).context("Mach-O compact-unwind function address overflows u64")?;
@@ -528,7 +567,7 @@ pub fn object_entries(inputs: &UnwindInfoInputs<'_>, oi: usize) -> Result<(Vec<U
                         function_address
                     );
                 };
-                encoding = (encoding & !UNWIND_DWARF_OFFSET_MASK) | dwarf_offset_hint(o);
+                encoding = deferred(encoding, o);
             }
             let func_off = u32::try_from(func_off)
                 .map_err(|error| int_context(error, "Mach-O compact-unwind function offset exceeds u32"))?;

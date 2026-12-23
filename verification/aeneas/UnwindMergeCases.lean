@@ -34,4 +34,18 @@ def UnwindKeep := match (keep ⟨7#u32,0#u32,none⟩ 7#u32).match with
   | .ok b => some b
   | _ => none
 
+/-- A function and its end. -/
+def UnwindRepeat : Option Nat :=
+  match (compact (.from [⟨4#u32,1#u32,none⟩,⟨8#u32,0#u32,none⟩] (by simp; scalar_tac)) 9#u32).match with
+  | .ok r => some r.1.val
+  | _ => none
+
+def word (r : Result Std.U32) : Option Nat := match r.match with
+  | .ok x => some x.val
+  | _ => none
+
+def UnwindNumber := word (linked 0#u32 1#u32 false)
+/-- An offset that needs 25 bits. -/
+def UnwindFarFrame := word (deferred 50331648#u32 16777217#u32)
+
 end UnwindMergeCases
