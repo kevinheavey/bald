@@ -10,6 +10,9 @@
 #include "llvm/IR/Mangler.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/Transforms/Utils/ModuleUtils.h"
+#if LLVM_VERSION_MAJOR >= 23
+#include "llvm/Transforms/Utils/AssignGUID.h"
+#endif
 struct DiscardedValue {
   GlobalValue *value;
   std::string group, name, replacement;
@@ -86,6 +89,11 @@ static Error discardComdats(size_t input, Inputs &inputs, void *policy, Rewrite 
     if (auto error = discardModule(input, module, policy, rewrite)) return error;
     std::optional<ModuleSummaryIndex> summary;
     ProfileSummaryInfo profile(module);
+#if LLVM_VERSION_MAJOR >= 23
+    // The summary is built from the GUIDs that LLVM 23 stores with values;
+    // bitcode of an older release has none.
+    if (info->HasSummary) AssignGUIDPass::runOnModule(module);
+#endif
     if (info->HasSummary) summary.emplace(buildModuleSummaryIndex(module, nullptr, &profile));
     writer.writeModule(module, false, summary ? &*summary : nullptr, true);
     modules.push_back(std::move(*parsed));
