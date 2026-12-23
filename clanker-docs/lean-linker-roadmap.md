@@ -429,7 +429,7 @@ finished too. The linker rejects nothing in the corpus any more.
 **Stream 34 is finished.** [The Mach-O linker](macho-linker.md) links the corpus's C programs for
 arm64, and theorems say what they do once dyld has loaded them. Dylibs, thread-locals and
 the C++ programs that Linux can run already pass too, and so does Objective-C. **Stream 44** added
-symbols passed on from other libraries, aliases and resolvers. Swift is left for 46. No stream has the
+symbols passed on from other libraries, aliases and resolvers. No stream has the
 debug map for `-g` or the merging of equal literals yet.
 
 **Stream 45 is finished.** [The Mach-O linker](macho-linker.md#unwinding) keeps DWARF unwind records, so
@@ -438,7 +438,7 @@ the corpus's C++ and Rust programs link and run, on a Mac too. Calls over more t
 program, and that such a call arrives.
 
 **Stream 47 is finished.** [The Mach-O linker](macho-linker.md) links every C and C++ program for x86-64 that
-it links for arm64. The rest of the corpus waits for stream 46 on both machines.
+it links for arm64.
 
 ### Streams 35 to 47: features
 
@@ -449,7 +449,7 @@ its programs in the corpus link, run and pass in CI.
 | --- | --- | --- |
 | 35 DLLs, exports and import libraries | 40 C++ and exceptions (finished) | 44 Dylibs and bundles (finished) |
 | 36 Exceptions and unwinding | 41 Rust (finished) | 45 C++ and unwinding (finished) |
-| 37 Thread-locals, the MinGW and MSVC runtimes, C++ and Rust (finished) | 42 Threads and shared memory | 46 Thread-locals, Objective-C and Swift |
+| 37 Thread-locals, the MinGW and MSVC runtimes, C++ and Rust (finished) | 42 Threads and shared memory | 46 Thread-locals, Objective-C and Swift (finished) |
 | 38 ARM64 (finished) | 43 Shared modules and wasm64 (finished) | 47 x86-64 (finished) |
 | 39 i386 | | |
 
@@ -477,6 +477,11 @@ memory and thread-locals in modules that a loader places.
 **Stream 43 is finished.** [The WebAssembly linker](link-wasm.md#shared-modules) makes shared libraries and
 position-independent programs, for wasm32 and wasm64. The theorem covers what a module does with the addresses that a
 loader gives it.
+
+**Stream 46 is finished.** [The Mach-O linker](macho-linker.md#objective-c) links the corpus's Objective-C and
+[Swift](macho-linker.md#swift) programs for both machines, and they run on a Mac. A theorem says that each selector stub
+sends its message. Thread-locals needed no code of their own. LLD's merging of categories and its relative method lists
+only make files smaller, so they are left out.
 
 ### Streams 48 to 56: prove Bald's Rust
 
