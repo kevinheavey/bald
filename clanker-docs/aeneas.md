@@ -1956,6 +1956,25 @@ the theorems to a whole command.
   `crate::_::default` matches only impls in the crate's root module.
 * Aeneas prints the type of a function argument without its parentheses. A model that starts with `: TYPE := ` replaces the type.
 
+### Headers of an ordinary ELF file
+
+These theorems are parts of `HeaderClaim` ([stage 89](link-reference.md#the-stages-of-bald)), for x86-64
+files without a linker script. They are not joined into the claim yet.
+
+* `HeaderRows.headers`: `write_elf_headers` makes one `PT_LOAD` for each segment of the layout, `PT_TLS` and
+  `PT_GNU_EH_FRAME` if the layout has them, and otherwise only rows that ask the kernel for nothing. `Static`
+  lists what the layout has to supply. The planned number of rows must be the number that `count` gives.
+* `HeaderBytes.wrote`: the file starts with these bytes, and the rest does not change.
+* `SectionNames.names`: each section header names a string that ends with a zero byte.
+* `SectionRows.table`: the header table has an empty row, a row for each output section with its offset and
+  size, the symbol tables and the names.
+* `SectionBytes.wrote`: the names, zeros as padding and the table fill the end of the file.
+* `SectionPlan.planned` and `sized`: the plan puts the table behind the names, and the file ends with it.
+
+`dynamic_links` and `relations` choose `sh_link`, `sh_info` and `sh_entsize`, which loaders ignore. The proofs
+only assume that they return. The records are `repr(C)`, and the models of `ehdr_bytes`, `phdr_bytes`
+and `shdr_bytes` state their layout. Rust tests compare it.
+
 ## What connects the proofs to Rust
 
 * For [ordinary symbol binding](link-binding-mir.md) the functional

@@ -127,28 +127,28 @@ pub fn section_names(outsecs: &[OutputSection], order: &[OutputSectionId], symbo
     let mut bytes = vec![0];
     let mut offsets = Vec::with_capacity(outsecs.len());
     for &i in order {
-        let section = &outsecs[i];
-        offsets.push(bytes.len() as u32);
-        bytes.extend_from_slice(&section.name);
-        bytes.push(0);
+        let section = &outsecs[i.index()];
+        offsets.push(add_name(&mut bytes, &section.name));
     }
-    let (symtab, strtab) = if symbol_tables {
-        let symtab = bytes.len() as u32;
-        bytes.extend_from_slice(b".symtab\0");
-        let strtab = bytes.len() as u32;
-        bytes.extend_from_slice(b".strtab\0");
-        (Some(symtab), Some(strtab))
-    } else {
-        (None, None)
-    };
-    let symtab_shndx = (symbol_tables && order.len() >= usize::from(SHN_LORESERVE)).then(|| {
-        let name = bytes.len() as u32;
-        bytes.extend_from_slice(b".symtab_shndx\0");
-        name
-    });
-    let shstrtab = bytes.len() as u32;
-    bytes.extend_from_slice(b".shstrtab\0");
+    let symtab = add_if(symbol_tables, &mut bytes, b".symtab");
+    let strtab = add_if(symbol_tables, &mut bytes, b".strtab");
+    let extended = symbol_tables && order.len() >= usize::from(SHN_LORESERVE);
+    let symtab_shndx = add_if(extended, &mut bytes, b".symtab_shndx");
+    let shstrtab = add_name(&mut bytes, b".shstrtab");
     SectionNames { bytes, offsets, symtab, strtab, symtab_shndx, shstrtab }
+}
+
+/// Add a name with its terminator, and return its offset.
+fn add_name(bytes: &mut Vec<u8>, name: &[u8]) -> u32 {
+    let at = bytes.len() as u32;
+    bytes.extend_from_slice(name);
+    bytes.push(0);
+    at
+}
+
+/// Add a name if the table needs it.
+fn add_if(needed: bool, bytes: &mut Vec<u8>, name: &[u8]) -> Option<u32> {
+    if needed { Some(add_name(bytes, name)) } else { None }
 }
 
 impl SectionHeaderPlan<'_> {
@@ -249,10 +249,10 @@ const BLANK: Shdr = Shdr {
     sh_entsize: 0,
 };
 
-/// What the row of any output section can refer to.
-struct Context {
+/// The headers that dynamic sections refer to.
+#[derive(Clone, Copy)]
+struct DynamicLinks {
     numbering: SectionNumbering,
-    links: Vec<SectionLinks>,
     dynsym: u32,
     dynstr: u32,
     plt_links: Option<(u32, u32)>,
@@ -269,45 +269,21 @@ fn headers(layout: &TailLayout<'_>, plan: &SectionHeaderPlan<'_>, tables: Symbol
         return Err(literal("output-section order contains an out-of-range index"));
     }
     let numbering = SectionNumbering::new(layout.order.len())?;
-    let context = context(layout, numbering)?;
+    let dynamic = dynamic_links(layout, numbering)?;
+    // --emit-relocs sections point at the static symbol table and at the
+    // section they describe, not at .dynsym like the loader's own.
+    let links = index_section_links(
+        layout.outsecs.len(),
+        layout.order,
+        numbering,
+        layout.emit_relocs,
+        layout.link_order_targets,
+    );
     let mut shdrs: Vec<Shdr> = Vec::with_capacity(layout.order.len() + 5);
     shdrs.push(BLANK);
-    for (k, &sh_name) in plan.name_offsets.iter().enumerate() {
-        shdrs.push(output_row(layout, &context, k, sh_name));
-    }
-    if let (Some(symtab_name), Some(strtab_name)) = (plan.symtab_name, plan.strtab_name) {
-        shdrs.push(Shdr {
-            sh_name: symtab_name,
-            sh_type: SHT_SYMTAB,
-            sh_offset: tables.symtab_off,
-            sh_size: tables.symtab_size,
-            sh_link: numbering.strtab,
-            sh_info: tables.first_global,
-            sh_addralign: layout.arch.word_size(),
-            sh_entsize: sym_size(layout.arch),
-            ..BLANK
-        });
-        shdrs.push(Shdr {
-            sh_name: strtab_name,
-            sh_type: SHT_STRTAB,
-            sh_offset: tables.strtab_off,
-            sh_size: tables.strtab_size,
-            sh_addralign: 1,
-            ..BLANK
-        });
-        if let Some(table) = plan.symtab_shndx {
-            shdrs.push(Shdr {
-                sh_name: table.name,
-                sh_type: SHT_SYMTAB_SHNDX,
-                sh_offset: table.offset,
-                sh_size: table.size,
-                sh_link: numbering.symtab,
-                sh_addralign: 4,
-                sh_entsize: 4,
-                ..BLANK
-            });
-        }
-    }
+    push_outputs(&mut shdrs, layout, (dynamic, &links), plan.name_offsets);
+    let names = (plan.symtab_name, plan.strtab_name, plan.symtab_shndx);
+    push_tables(&mut shdrs, layout.arch, numbering, names, tables);
     shdrs.push(Shdr {
         sh_name: plan.shstrtab_name,
         sh_type: SHT_STRTAB,
@@ -316,6 +292,7 @@ fn headers(layout: &TailLayout<'_>, plan: &SectionHeaderPlan<'_>, tables: Symbol
         sh_addralign: 1,
         ..BLANK
     });
+    // Counts that do not fit the ELF header are in the first row.
     let section_count = shdrs.len();
     let section_name_index = section_count - 1;
     if section_count >= usize::from(SHN_LORESERVE) {
@@ -328,6 +305,62 @@ fn headers(layout: &TailLayout<'_>, plan: &SectionHeaderPlan<'_>, tables: Symbol
     Ok(shdrs)
 }
 
+fn push_outputs(
+    shdrs: &mut Vec<Shdr>,
+    layout: &TailLayout<'_>,
+    (dynamic, links): (DynamicLinks, &[SectionLinks]),
+    names: &[u32],
+) {
+    for (k, &sh_name) in names.iter().enumerate() {
+        shdrs.push(output_row(layout, (dynamic, links), k, sh_name));
+    }
+}
+
+/// The rows of `.symtab`, `.strtab` and `.symtab_shndx`.
+fn push_tables(
+    shdrs: &mut Vec<Shdr>,
+    arch: Arch,
+    numbering: SectionNumbering,
+    (symtab_name, strtab_name, symtab_shndx): (Option<u32>, Option<u32>, Option<ShndxTable>),
+    tables: SymbolTables,
+) {
+    if let Some(sh_name) = symtab_name {
+        shdrs.push(Shdr {
+            sh_name,
+            sh_type: SHT_SYMTAB,
+            sh_offset: tables.symtab_off,
+            sh_size: tables.symtab_size,
+            sh_link: numbering.strtab,
+            sh_info: tables.first_global,
+            sh_addralign: arch.word_size(),
+            sh_entsize: sym_size(arch),
+            ..BLANK
+        });
+    }
+    if let Some(sh_name) = strtab_name {
+        shdrs.push(Shdr {
+            sh_name,
+            sh_type: SHT_STRTAB,
+            sh_offset: tables.strtab_off,
+            sh_size: tables.strtab_size,
+            sh_addralign: 1,
+            ..BLANK
+        });
+    }
+    if let Some(table) = symtab_shndx {
+        shdrs.push(Shdr {
+            sh_name: table.name,
+            sh_type: SHT_SYMTAB_SHNDX,
+            sh_offset: table.offset,
+            sh_size: table.size,
+            sh_link: numbering.symtab,
+            sh_addralign: 4,
+            sh_entsize: 4,
+            ..BLANK
+        });
+    }
+}
+
 fn in_range(layout: &TailLayout<'_>) -> bool {
     for section in layout.order {
         if section.index() >= layout.outsecs.len() {
@@ -337,31 +370,20 @@ fn in_range(layout: &TailLayout<'_>) -> bool {
     true
 }
 
-fn context(layout: &TailLayout<'_>, numbering: SectionNumbering) -> Result<Context> {
+fn dynamic_links(layout: &TailLayout<'_>, numbering: SectionNumbering) -> Result<DynamicLinks> {
     // Section metadata readers (readelf, gdb) expect: dynsym/rela link
     // to their string/symbol tables with the right entry sizes.
     let (dynsym, dynstr) = match layout.dynamic_tables {
         Some((symbols, strings)) => (table_index(layout, numbering, symbols), table_index(layout, numbering, strings)),
         None => (named(layout, numbering, b".dynsym"), named(layout, numbering, b".dynstr")),
     };
-    let plt_links = layout.plt_relocations.map(|(relocations, target)| {
-        (table_index(layout, numbering, relocations), table_index(layout, numbering, target))
-    });
-    // --emit-relocs sections point at the static symbol table and at the
-    // section they describe, not at .dynsym like the loader's own.
-    let links = index_section_links(
-        layout.outsecs.len(),
-        layout.order,
+    Ok(DynamicLinks {
         numbering,
-        layout.emit_relocs,
-        layout.link_order_targets,
-    );
-    Ok(Context {
-        numbering,
-        links,
         dynsym,
         dynstr,
-        plt_links,
+        plt_links: layout.plt_relocations.map(|(relocations, target)| {
+            (table_index(layout, numbering, relocations), table_index(layout, numbering, target))
+        }),
         verneed_count: u32::try_from(layout.verneed_count)
             .map_err(|e| int_context(e, "ELF version-need count exceeds u32"))?,
         verdef_count: u32::try_from(layout.verdef_count)
@@ -370,10 +392,15 @@ fn context(layout: &TailLayout<'_>, numbering: SectionNumbering) -> Result<Conte
 }
 
 /// The header of the output section at position `k`.
-fn output_row(layout: &TailLayout<'_>, context: &Context, k: usize, sh_name: u32) -> Shdr {
+fn output_row(
+    layout: &TailLayout<'_>,
+    (dynamic, links): (DynamicLinks, &[SectionLinks]),
+    k: usize,
+    sh_name: u32,
+) -> Shdr {
     let id = layout.order[k].index();
     let osec = &layout.outsecs[id];
-    let links = match context.links.get(id) {
+    let links = match links.get(id) {
         Some(links) => *links,
         None => SectionLinks::default(),
     };
@@ -385,7 +412,7 @@ fn output_row(layout: &TailLayout<'_>, context: &Context, k: usize, sh_name: u32
             sh_addr: 0,
             sh_offset: osec.offset.get(),
             sh_size: osec.size,
-            sh_link: context.numbering.symtab,
+            sh_link: dynamic.numbering.symtab,
             sh_info: target,
             sh_addralign: osec.align,
             // i386 emits REL here, eight bytes an entry; RV32
@@ -393,7 +420,7 @@ fn output_row(layout: &TailLayout<'_>, context: &Context, k: usize, sh_name: u32
             sh_entsize: layout.arch.reloc_entry_size(),
         };
     }
-    let (sh_link, sh_info, sh_entsize) = relations(layout, context, k, osec);
+    let (sh_link, sh_info, sh_entsize) = relations(layout, dynamic, k, osec);
     // SHF_LINK_ORDER survives into the output, pointing at the
     // output section this one describes — the header a reader
     // needs to know the two run in parallel.
@@ -421,8 +448,8 @@ fn output_row(layout: &TailLayout<'_>, context: &Context, k: usize, sh_name: u32
 }
 
 /// The sh_link, sh_info and sh_entsize that the type of a section asks for.
-fn relations(layout: &TailLayout<'_>, context: &Context, k: usize, osec: &OutputSection) -> (u32, u32, u64) {
-    let Context { numbering, dynsym, dynstr, plt_links, verneed_count, verdef_count, .. } = *context;
+fn relations(layout: &TailLayout<'_>, dynamic: DynamicLinks, k: usize, osec: &OutputSection) -> (u32, u32, u64) {
+    let DynamicLinks { numbering, dynsym, dynstr, plt_links, verneed_count, verdef_count } = dynamic;
     let word = layout.arch.word_size();
     match osec.sh_type {
         bald_elf_types::SHT_PROGBITS if osec.name.as_ref() == b".stab" => {

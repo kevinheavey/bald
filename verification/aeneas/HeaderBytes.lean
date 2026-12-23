@@ -3,13 +3,8 @@ import HeaderRows
 /-! `write_elf_headers` puts the ELF header and the program headers at the start of the file. -/
 open Aeneas Aeneas.Std Result
 namespace HeaderBytes
-open bald_output_program_headers HeaderRows
+open bald_output_program_headers FileParts HeaderRows
 set_option linter.unusedSimpArgs false
-
-/-- The little-endian bytes of a field. -/
-def little (n v : Nat) : List Std.U8 := (List.range n).map fun i => (⟨BitVec.ofNat 8 (v / 256 ^ i)⟩ : Std.U8)
-
-theorem little_length (n v : Nat) : (little n v).length = n := by simp [little]
 
 def ehdrBytes (h : bald_elf_abi.Ehdr) : List Std.U8 :=
   h.e_ident.val ++ little 2 h.e_type.val ++ little 2 h.e_machine.val ++ little 4 h.e_version.val ++ little 8 h.e_entry.val ++
@@ -175,25 +170,6 @@ theorem header {l : ElfHeaderLayout} (st : Static l) (shoff shnum : Std.U64) (so
   exact run fun x => ok (core.result.Result.Ok (⟨x,_,_,_,_,_,_,_,_,_,_,_,_,_⟩ : bald_elf_abi.Ehdr))
 
 /-! ## Writing both tables -/
-
-theorem copied (s t : Slice Std.U8) (h : s.val.length = t.val.length) :
-    core.slice.Slice.copy_from_slice core.marker.CopyU8 s t = ok t := by
-  unfold core.slice.Slice.copy_from_slice
-  rw [ite_eq_left]
-  exact UScalar.eq_of_val_eq (by simpa using h)
-
-/-- The first bytes of a slice, and what comes back when they change. -/
-theorem front (out : Slice Std.U8) (n : Std.Usize) (h : n.val ≤ out.val.length) : ∃ s back,
-    core.slice.Slice.get_mut (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8) out ⟨n⟩ = ok (some s,back) ∧
-      s.val = out.val.take n.val ∧ ∀ t : Slice Std.U8, t.val.length = n.val → (back (some t)).val = t.val ++ out.val.drop n.val := by
-  have h' : n ≤ out.length := by scalar_tac
-  refine ⟨_,_,by simp only [core.slice.Slice.get_mut,core.slice.index.SliceIndexRangeToUsizeSlice,
-    core.slice.index.SliceIndexRangeToUsizeSlice.get_mut,h',ite_true]; rfl,by simp [List.slice],?_⟩
-  intro t size
-  have size' : t.length = n := by scalar_tac
-  simp only [size',_root_.dite_true]
-  simp [List.setSlice!]
-  rw [Nat.min_eq_left (by omega),List.take_length,size]
 
 theorem cut (s : Slice Std.U8) (n : Std.Usize) (h : n.val ≤ s.val.length) : ∃ a b back,
     core.slice.Slice.split_at_mut s n = ok ((a,b),back) ∧ a.val.length = n.val ∧ b.val.length = s.val.length - n.val ∧
