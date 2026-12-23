@@ -733,6 +733,41 @@ fn linker_script_errors_name_what_they_cannot_do() {
     }
 }
 
+/// Every parse error says which line of which file it is on, counting
+/// comments, included scripts and the lines before a `VERSION` body.
+#[test]
+fn script_errors_name_their_line() {
+    let t = TestDir::new();
+    let included = t.write("inner.ld", "/* one\n two */\nENTRY(;\n");
+    let include = format!("\n\nINCLUDE {}\n", included.display());
+    let object = t.path("none.o");
+    for (option, text, needle) in [
+        ("-T", "\n\nfrobnicate { }\n", "unknown script command `frobnicate` at line 3"),
+        ("-T", "ENTRY(a)\nMEMORY { r : ORIGIN = 0 }\n", " at line 2"),
+        ("-T", "ENTRY(a)\n\nENTRY(\"open)\n\n", "expected a closing `\"` at line 3"),
+        ("-T", "ENTRY(a)\n/* open\nENTRY(b)\n", "unterminated comment in linker script) at line 2"),
+        ("-T", &include, "inner.ld: "),
+        ("-T", &include, " at line 3"),
+        ("-T", "\nVERSION {\n V1 { global: a };\n}\n", " at line 3"),
+        ("-T", "\nVERSION { V1 { global: a; }; }\n\nVERSION {\n V2 { global: b }; }\n", " at line 5"),
+        ("--version-script", "V1 {\n global: a;\n};\n/* x\n*/ V2 {\n global: b\n};\n", " at line 7"),
+        ("--version-script", "V1 {\n global: a;\n local: /* open\n*;\n};\n", " at line 3"),
+        ("--dynamic-list", "{\n a;\n b\n};\n", " at line 4"),
+    ] {
+        for flavor in ["ld.lld", "ld.bfd"] {
+            let path = t.write("bad.ld", text);
+            let out = bald_ld()
+                .args(["-flavor", flavor, "-shared", "-o", "/dev/null", option])
+                .args([&path, &object])
+                .output()
+                .unwrap();
+            let err = String::from_utf8_lossy(&out.stderr).into_owned();
+            assert!(!out.status.success(), "{flavor}: `{text}` should be rejected");
+            assert!(err.contains(needle), "{flavor}: `{text}`\nwanted `{needle}`, got: {err}");
+        }
+    }
+}
+
 #[test]
 fn linker_script_layout_errors_name_the_script_construct() {
     // Refusals that only a real layout can discover: undeclared program

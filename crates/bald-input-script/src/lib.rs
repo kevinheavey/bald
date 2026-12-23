@@ -190,7 +190,7 @@ pub fn parse_with_memory_and_dirs(
         return Ok(None);
     }
     if !lld && !script.version.is_empty() {
-        let text = script.version.join(&b'\n');
+        let text = bald_script_types::join_versions(&script.version);
         let Ok(checked) = ImplicitVersion::gnu(text) else {
             return Ok(None);
         };

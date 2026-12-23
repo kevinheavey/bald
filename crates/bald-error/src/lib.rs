@@ -84,6 +84,19 @@ impl Diagnostic {
         self
     }
 
+    /// Name the line of the text being parsed, unless the message does or
+    /// the failure is not in the text: that of the error's own position, else
+    /// the last one with text before `reached`.
+    pub fn in_text(self, text: &[u8], reached: usize) -> Self {
+        if self.source.is_some() || self.kind != ErrorKind::InvalidInput || self.message.contains(" at line ") {
+            return self;
+        }
+        let end = self.offset.unwrap_or_else(|| text[..reached.min(text.len())].trim_ascii_end().len());
+        let line = 1 + text[..end.min(text.len())].iter().filter(|&&byte| byte == b'\n').count();
+        let message = format!("{} at line {line}", self.message);
+        Self { message, ..self.at_if_missing(end) }
+    }
+
     /// Add subsystem context without discarding a retained source chain.
     pub fn context(mut self, context: impl fmt::Display) -> Self {
         let context = context.to_string();
