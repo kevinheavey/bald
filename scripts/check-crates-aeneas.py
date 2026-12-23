@@ -31,6 +31,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -364,7 +365,12 @@ class Mode:
         self.clean[name] = pool.submit(self.settle, name, crate, rows, edited, cwd)
         return self.clean[name]
 
+    def summary(self, start, ran):
+        """The end of a log line. The times include waiting for a processor, or for the other mode."""
+        return f"(overflow checks {self.checks}{'' if ran else ', same code'}) {time.monotonic() - start:.0f} s"
+
     def settle(self, name, crate, rows, edited, cwd):
+        start = time.monotonic()
         code = self.translate(name, crate, cwd)
         verdict, ran = self.shared.verdict((name, None, code), lambda: self.accept(name, crate, rows, edited, cwd))
         proved, self.unused[name] = verdict.result()
@@ -373,7 +379,7 @@ class Mode:
             for path in proved.iterdir():
                 if not (cwd / path.name).exists():
                     os.link(path, cwd / path.name)
-        print(f"Proved {name} (overflow checks {self.checks}{'' if ran else ', same code'})", flush=True)
+        print(f"Proved {name} {self.summary(start, ran)}", flush=True)
         return code
 
     def accept(self, name, crate, rows, edited, cwd):
@@ -408,13 +414,13 @@ class Mode:
         return pool.submit(self.judge, name, crate, row, cwd)
 
     def judge(self, name, crate, row, cwd):
+        start = time.monotonic()
         code = self.translate(name, crate, cwd)
         verdict, ran = self.shared.verdict((name, row["case"], code), lambda: self.reject(name, crate, row, cwd))
 
         def show(verdict):
             if not verdict.exception():
-                print(f"Rejected {row['case']} in {row['module']}.{row['theorem']} "
-                      f"(overflow checks {self.checks}{'' if ran else ', same code'})", flush=True)
+                print(f"Rejected {row['case']} in {row['module']}.{row['theorem']} {self.summary(start, ran)}", flush=True)
         verdict.add_done_callback(show)
         # The other mode may still be checking this code. Leave this worker free until then.
         return verdict
