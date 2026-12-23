@@ -12,8 +12,7 @@ import tempfile
 from elf_facts import Elf
 from elf_library_search_verification import gnu_library_survey, rooted_script_library_survey
 from reference_lld import reference_lld
-from static_elf_verification import (assemble, build_linker, require, verify_loader_string_harnesses,
-                                     verify_policy_harnesses)
+from static_elf_verification import assemble, build_linker, require, verify_policy_harnesses
 
 
 def outcome(work, driver, options):
@@ -697,7 +696,6 @@ def main():
                                 package="bald-args-state",
                                 extra_args=("-Z", "stubbing", "-Z", "restrict-vtable", "--solver", "minisat"),
                                 cbmc_args=("--arrays-uf-always", "--object-bits", "12"))
-        verify_loader_string_harnesses()
         linker = build_linker("bald")
     with tempfile.TemporaryDirectory(prefix="bald-selections-") as directory:
         work = Path(directory)

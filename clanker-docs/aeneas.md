@@ -109,7 +109,7 @@ translator does not make these jobs shorter.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 263 Kani harnesses:
+The suite replaced 276 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -523,6 +523,30 @@ The suite replaced 263 Kani harnesses:
   and keeps every byte of its operand (Kani checked names of four bytes).
   [ReportPaths](../verification/aeneas/ReportPaths.lean): where a garbage collection report,
   a time trace and a separate debug file go, for any names.
+- [MapDispatch](../verification/aeneas/MapDispatch.lean): where a link map goes, for any
+  renderer and destinations. The file is written first, and its error stops the link before
+  anything is printed, for both linkers.
+- [Walk](../verification/aeneas/Walk.lean): the worklist that section graphs share marks exactly
+  what its roots reach, and expands each section once, for any finite graph (Kani checked three
+  sections). It fails only at a section that it reached and could not read. The proof takes a
+  stack with the usual laws. `walk` and `drain` pass their closures on to `expand`.
+- [UnwindPass](../verification/aeneas/UnwindPass.lean): a pass over unwind records reports a
+  change exactly if it kept a new section, and passes that end without one reach the least fixed
+  point with the ordinary edges, for any records (Kani checked two and one ordinary edge).
+- [RequiredNames](../verification/aeneas/RequiredNames.lean): the names of `--require-defined`
+  that are missing are reported last to first, once for each time they were given.
+- [SframeRetired](../verification/aeneas/SframeRetired.lean): a merged SFrame table drops exactly
+  the input sections it took, for any placements (Kani checked two files with two sections each).
+- [SectionAssert](../verification/aeneas/SectionAssert.lean): a section `ASSERT` is recognized by
+  its lowered form alone, for any expression, and its value never moves the location counter or
+  becomes an offset. The evaluations are parameters.
+- [ChunkTypes](../verification/aeneas/ChunkTypes.lean): merging the types of any number of inputs
+  gives the same output type however ld.lld groups them, and folding `.ctors` into `.init_array`
+  does not change which output section either finds, for any name (Kani used one).
+- [StackPolicy](../verification/aeneas/StackPolicy.lean): GNU ld's stack header, permission and the
+  input that its warning names, for any inputs, every machine and any size (Kani checked three).
+- [LoaderNames](../verification/aeneas/LoaderNames.lean): each string added to `.dynstr` can be read
+  at the offset recorded for it, whatever is added later, for any names (Kani checked two).
 
 - PE command lines, from the 34 Kani harnesses of eleven crates:
   - [PeSwitch](../verification/aeneas/PeSwitch.lean): a slash switch such as `/nxcompat:no` replaces its own setting, and a
@@ -560,6 +584,11 @@ which makes the path type an arbitrary parameter. `functions` does the same for
 foreign functions, and their signatures can use those types. Do not model `PathBuf` in the
 fork: the CLI proofs define it themselves. Negation without overflow checks is
 supported for Lean only.
+
+A generic closure cannot take a `&mut` argument: the translated call does not return what it left
+there, and Lean rejects the caller. Pass a small trait with a `&mut` method instead, as
+`bald-gc-unwind` does. A closure passed by value also loses what it changed, so take it by `&mut` if a
+theorem is about its calls.
 
 A crate that uses `try_fold` needs `exclude = ["core::ops::try_trait::Residual"]`
 in the catalog. That breaks the recursion between `Try` and `Residual`. Aeneas

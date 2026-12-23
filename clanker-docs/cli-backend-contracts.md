@@ -580,14 +580,12 @@ The partial output can convey a missing note, a non-executable note or an execut
 
 ### GNU input aggregation and warning attribution
 
-The Kani harness calls the production GNU stack aggregator for every prefix of zero to three objects. Each object independently has a missing, plain or executable stack note, may contain metadata only, and is either regular, just-symbols, COMMON storage or a linker-created COMDAT holder. The target machine ranges over every 16-bit value, the requested size over every 64-bit value, and the notes-only policy over both settings. It checks header presence, executable permission and which input to name against an independent scan of the admitted set. A positive size can create a header without input notes. An executable note on an excluded input cannot grant permission. When missing notes imply permission, GNU policy names the last qualifying input.
+[StackPolicy](../verification/aeneas/StackPolicy.lean) proves the production GNU stack aggregator for any number of inputs, every 16-bit machine value, every 64-bit stack size and both notes-only settings. Regular objects with a section table count. Just-symbols files, COMMON storage and linker-created COMDAT holders do not, so an executable note on one of them cannot grant permission. A positive size can create a header without input notes. When missing notes imply permission, GNU policy names the last qualifying input. The checker rejects three faults: naming the first such input, counting COMMON storage and forgetting a machine without executable stacks.
 
-Each object has one real section. The fixture calls production section classification and supplies a fixed thread-local hash seed for an unused archive lookup table. The runner sets checked bounds of two for scanning that section, four for scanning three inputs and 17 for other loops. Kani reported zero failures in 1,382 checks (17 unreachable) and reached all five coverage probes. Removing the production COMMON exclusion failed all three output assertions. Changing the scan to retain the first missing input previously failed the filename assertion.
-
-The native suite exercises 442,368 combinations and independently checks all 65,536 machine values. An earlier symbolic counterexample involving two COMMON inputs was specific to the proof fixture. With the same production code, oracle, symbolic inputs and bounds, placing the three objects in separate local variables passed. Restoring `array::map` followed by `each_ref` in that fixture reproduced failures in all three output assertions. The exact native regression also passed as a Kani proof with separate locals.
+The native suite exercises 442,368 combinations and independently checks all 65,536 machine values.
 
 ```sh
-python3 scripts/kani.py bald-elf-stack-policy
+scripts/check-crates-aeneas.py --format elf ~/aeneas elf-stack-policy
 cargo test --locked -p bald-elf-stack-policy
 ```
 
@@ -947,7 +945,7 @@ On x86-64 Linux, three alternating Callgrind pairs compared production commit `3
 
 ```sh
 scripts/check-crates-aeneas.py --format args ~/aeneas args-output-mode
-python3 scripts/kani.py bald-layout-dyn-strings
+scripts/check-crates-aeneas.py --format elf ~/aeneas layout-dyn-strings
 python3 scripts/verify-elf-cli-selections.py --linker target/debug/bald
 ```
 

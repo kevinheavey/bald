@@ -9,6 +9,7 @@ use bald_layout_placement::{DROPPED, Placement};
 use bald_layout_script_types::OutSecs;
 use bald_layout_types::MetadataSection;
 use rayon::prelude::*;
+use std::ops::DerefMut;
 
 /// The merged `.sframe`, or `None` when there is none to merge: no inputs,
 /// a target without SFrame (`relocation` is `None`, as for `-r` and
@@ -64,11 +65,8 @@ fn tables<'a>(
 }
 
 #[inline(always)]
-fn retire(placements: &mut [&mut [Placement]], inputs: &[InputSectionId]) {
+fn retire<Row: DerefMut<Target = [Placement]>>(placements: &mut [Row], inputs: &[InputSectionId]) {
     for input in inputs {
-        placements[input.file().index()][input.section().index()].out_sec = DROPPED;
+        placements[input.file().index()].deref_mut()[input.section().index()].out_sec = DROPPED;
     }
 }
-
-#[cfg(kani)]
-mod proofs;

@@ -14,7 +14,6 @@
 # X106–X125. Rounded local Kani 0.68 estimates under concurrent load.
 # Include earlier harnesses when updating multi-proof suites.
 bald-macho-commands = 60
-bald-script-dot-offset = 20
 # Hosted Actions runs 48637741967 and 48781625870. Adjust the five
 # refactored suites using local measurements. PE gap, ordered state and Mach-O
 # estimates use local Kani 0.68.0 timings. The new COFF, Wasm, SFrame
@@ -25,7 +24,6 @@ bald-eh-frame-read = 90
 bald-eh-frame-rewrite = 120
 # Local solver costs for unwind table checks.
 bald-arm-exidx = 45
-bald-layout-bin-sframe = 15
 # Mach-O signature sizing and the PE padding checks (local Kani 0.68).
 bald-macho-linkedit = 50
 # Local suite time with two concurrent cache decoder checks.
@@ -55,7 +53,6 @@ bald-args-parse-macho = 120
 # the local time ratios after excluding backtrace formatting and tuning
 # worker counts (168 / 335, 100 / 195 and 144 / 228 respectively).
 bald-args-parse-b = 70
-bald-layout-dyn-strings = 120
 # Two checked map slots and a separate memcmp bound for X196.
 bald-elf-replace-eh = 150
 # Mean of 49670538548, 49746684828 and 49751306657, scaled by the
@@ -86,7 +83,6 @@ bald-elf-replace-symtab = 55
 bald-args-build-elf = 50
 bald-codeview-reindex = 5
 bald-elf-replace-reach = 50
-bald-gc-unwind = 40
 bald-lld-lto-options = 15
 bald-macho-core = 40
 bald-macho-fat = 60
@@ -98,8 +94,6 @@ bald-elf-replace-copies = 8
 bald-elf-replace-first = 8
 bald-elf-replace-reloc-aarch64 = 8
 bald-elf-replace-reloc-riscv64 = 8
-bald-gc-edges = 8
-bald-layout-bin-chunks = 8
 
 
 # Hosted runs 49137010382 and 49150304998, mean suite time rounded
@@ -141,7 +135,6 @@ default_insertion_reclassifies_cached_global_rows = 10
 discarded_input_keeps_its_definition_after_the_script = 10
 every_caller_closes_the_path_or_preserves_its_exact_next_section = 10
 explicit_cache_replacement_requires_a_complete_signature = 5
-failed_map_file_stops_both_linkers_before_stdout = 5
 gnu_low_must_fit_the_already_written_high = 10
 gnu_tails_terminate_without_a_shared_external = 10
 induction_keeps_every_unreachable_local_site = 10
@@ -268,7 +261,6 @@ long_names_compare_length_before_folded_bytes = 50
 malformed_origin_never_dispatches_record_slots = 15
 materialized_members_only_pass_strong_references = 10
 named_gaps_require_the_complete_discarded_prefix = 10
-newly_armed_sources_reach_the_least_closed_set = 40
 optional_records_preserve_order_and_origin = 25
 ordered_rows_require_the_exact_module_and_symbol_counts = 65
 ordinary_amd64_rel32_writes_only_representable_displacements = 70

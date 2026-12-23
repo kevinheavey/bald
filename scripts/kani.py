@@ -25,7 +25,7 @@ import tomllib
 from pathlib import Path
 
 from kani_coverage import COMPLETE, INCOMPLETE, REQUIRED, check_names, verify
-from static_elf_verification import kani_environment, verify_loader_string_harnesses
+from static_elf_verification import kani_environment
 
 KANI_VERSION = "0.68.0"
 # Variable elimination over overlapping reads and paired branch targets
@@ -76,8 +76,7 @@ def mutation_groups(cases):
 # Keep heavy suites and crates with custom verifier flags isolated.
 SHARED_RUN = {
     "bald-codeview-reindex", "bald-elf-replace-first",
-    "bald-elf-replace-reloc-aarch64", "bald-elf-replace-reloc-riscv64", "bald-gc-edges",
-    "bald-layout-bin-chunks", "bald-lld-lto-options",
+    "bald-elf-replace-reloc-aarch64", "bald-elf-replace-reloc-riscv64", "bald-lld-lto-options",
     "bald-validate-slots",
 }
 
@@ -161,13 +160,7 @@ def harness_options(harness, report, cbmc_args):
         args.append("--no-assertion-reach-checks")
     bounds = []
     for loop, function in LOOPS.findall(report):
-        if harness == "input_admission_controls_the_stack_header_and_warning_origin":
-            # Three files, with one section each.
-            if function == "bald_elf_stack_policy::gnu" or "closure@bald_elf_stack_policy::gnu::" in function:
-                bounds.append(f"{loop}:4")
-            elif "closure@bald_elf_stack_policy::contributes::" in function:
-                bounds.append(f"{loop}:2")
-        elif harness == "joined_operand_is_returned_once_before_any_following_input":
+        if harness == "joined_operand_is_returned_once_before_any_following_input":
             # split_once('=') needs one candidate for an ASCII delimiter.
             # The longest spelling is 17 bytes, so the two-word scan on
             # x86-64 can run just once. Keep the full bound on byte loops.
@@ -308,9 +301,6 @@ def main() -> int:
 
     github = "GITHUB_ACTIONS" in os.environ
     env = kani_environment()
-    bounded_checks = {
-        "bald-layout-dyn-strings": verify_loader_string_harnesses,
-    }
     flags = ["--jobs", "--output-format=terse"] if args.parallel else []
     results = []
     for group in verification_groups(selected, args.parallel):
@@ -347,17 +337,6 @@ def main() -> int:
                                          workers=4, cbmc_args=("--arrays-uf-never", "--no-sat-preprocessor"))
         elif crate in {"bald-args-spelling", "bald-pdb-msf"}:
             rc = verify_with_loop_bounds(command, env, expected=expected, parallel=args.parallel)
-        elif crate == "bald-elf-stack-policy":
-            rc = verify_with_loop_bounds(command, env, expected=expected)
-        elif crate in bounded_checks:
-            try:
-                if expected:
-                    raise ValueError(f"{crate} has its own named-witness checks in static_elf_verification.py")
-                bounded_checks[crate](env, parallel=args.parallel)
-                rc = 0
-            except (ValueError, subprocess.CalledProcessError) as error:
-                print(error, file=sys.stderr)
-                rc = 1
         else:
             rc = verify([*command, *flags], ROOT, env, expected)
         results.append((label, rc, time.monotonic() - start))

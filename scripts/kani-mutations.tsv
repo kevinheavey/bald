@@ -8,4 +8,3 @@ RES4	icf-refine	refinement_uses_semantic_identity	classes[left.index()] == class
 RES4.inline	icf-types/target_record.rs	refinement_uses_semantic_identity	self.head == other.head && self.value == other.value	self.head == other.head	coarse == left == right
 RES4.pool	icf-types/target_record.rs	separate_wide_slots_compare_the_original_values	context.wide_identity(self.head >> 4)	context.wide_identity(self.head >> 5)	same == (left == right)
 RES6	dso-gnu-hash	visible_chain_prefers_first_strong_then_first_weak	self.syms[index].binding() != STB_WEAK	self.syms[index].binding() == STB_WEAK	found == expected
-RES7	gc-unwind	newly_armed_sources_reach_the_least_closed_set	changed = true;	changed = !found.is_empty();	changed == (added != 0)

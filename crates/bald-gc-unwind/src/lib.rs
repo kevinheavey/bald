@@ -112,36 +112,49 @@ fn link_order_group(fi: usize, obj: FileRef<'_>) -> Option<ArmedFdeGroup> {
     (!group.fdes.is_empty()).then_some(group)
 }
 
+/// The sections that stay alive with the function of `fde`, a member of `group`.
+#[inline]
+fn dependents<'a>(group: &'a ArmedFdeGroup, fde: &Fde) -> &'a [InputSectionId] {
+    let start = fde.lsda_start as usize;
+    &group.lsdas[start..start + fde.lsda_len as usize]
+}
+
 /// Conditional dependents of live functions; dead sources need no LSDA walk.
 /// Each with the live section it depends on.
 pub fn live_dependents<'a>(
     group: &'a ArmedFdeGroup,
     live: impl Fn(InputSectionId) -> bool + 'a,
 ) -> impl Iterator<Item = (InputSectionId, InputSectionId)> + 'a {
-    group.fdes.iter().filter(move |fde| live(fde.func)).flat_map(move |fde| {
-        let start = fde.lsda_start as usize;
-        group.lsdas[start..start + fde.lsda_len as usize].iter().map(move |&dependent| (fde.func, dependent))
-    })
+    group
+        .fdes
+        .iter()
+        .filter(move |fde| live(fde.func))
+        .flat_map(move |fde| dependents(group, fde).iter().map(move |&dependent| (fde.func, dependent)))
+}
+
+/// The live sections of a link, as [`expand_live_dependents`] reads and extends them.
+pub trait Marks {
+    fn live(&self, section: InputSectionId) -> bool;
+    /// Mark `target`, which `source` keeps. Returns whether it is newly marked.
+    fn mark(&mut self, source: InputSectionId, target: InputSectionId) -> bool;
+    /// Mark what the newly marked `section` refers to, adding it to `found`.
+    fn expand(&mut self, section: InputSectionId, found: &mut Vec<InputSectionId>);
 }
 
 /// Expand a serial group's newly activated sources immediately. The flag
 /// retains another fixpoint round even when a source has no ordinary edges.
-pub fn expand_live_dependents(
-    group: &ArmedFdeGroup,
-    live: impl Fn(InputSectionId) -> bool,
-    mark: impl Fn(InputSectionId, InputSectionId) -> bool,
-    mut expand: impl FnMut(InputSectionId, &mut Vec<InputSectionId>),
-) -> (Vec<InputSectionId>, bool) {
+pub fn expand_live_dependents(group: &ArmedFdeGroup, marks: &mut impl Marks) -> (Vec<InputSectionId>, bool) {
     let mut found = Vec::new();
     let mut changed = false;
-    for (source, target) in live_dependents(group, live) {
-        if mark(source, target) {
-            changed = true;
-            expand(target, &mut found);
+    for fde in &group.fdes {
+        if marks.live(fde.func) {
+            for &target in dependents(group, fde) {
+                if marks.mark(fde.func, target) {
+                    changed = true;
+                    marks.expand(target, &mut found);
+                }
+            }
         }
     }
     (found, changed)
 }
-
-#[cfg(kani)]
-mod proofs;

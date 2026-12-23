@@ -22,6 +22,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 mod lookup;
 #[cfg(all(test, kani))]
 mod serial;
+pub mod suffixes;
 
 /// The positional tables over `.dynsym`, which index `i` reaches as
 /// `dynsyms[i - 1]` for its first `dynsyms.len()` symbols and as an alias
