@@ -1702,7 +1702,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff"
-version = "8.0.0"
+version = "8.1.0"
 dependencies = [
  "anyhow",
  "bald-ar",
@@ -6230,7 +6230,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-format"
-version = "24.0.0"
+version = "25.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-cache-output-identity",
@@ -6309,7 +6309,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-notes"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "bald-args-diagnostics",
  "bald-binary-read",
@@ -6872,7 +6872,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-origin"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "bald-input-file-name",
  "bald-par",
@@ -7106,7 +7106,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-rank"
-version = "20.0.0"
+version = "20.1.0"
 dependencies = [
  "bald-args-common",
  "bald-input-storage",
@@ -8178,7 +8178,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-bin-merge-core"
-version = "18.0.0"
+version = "19.0.0"
 dependencies = [
  "bald-arithmetic",
  "bald-binary-read",
@@ -8222,7 +8222,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-bin-merge-equal"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-layout-bin-merge-core",
  "bald-parallel-write",
@@ -8288,7 +8288,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-bin-merge-parts"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-input-storage",
  "bald-layout-bin-merge-core",
@@ -18286,7 +18286,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-gnu-defaults"
-version = "23.0.0"
+version = "23.1.0"
 dependencies = [
  "anyhow",
  "bald-args-pe",
