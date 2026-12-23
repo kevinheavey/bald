@@ -866,7 +866,10 @@ Unlike GNU ld and lld, a link leaves room in its output for relinks to
 patch, unless given `--no-incremental` or any of `-O1` and above, an LTO
 level of 1 and above, `-s`, ICF, `-r`, `-T` or a section address, or run by
 a GCC driver given `-O1` and above. With none of these, it does so only if
-its objects have debug information. So a clang release build with debug
+its objects have debug information. A MinGW link that keeps DWARF in its image
+(one without `-S` or `--pdb`) also leaves none unless given `--incremental`:
+a patch refuses a changed object with DWARF, and `strip` cannot take the room
+out, so a stripped hello-world stayed 2 MB instead of 15 KB. So a clang release build with debug
 information is incremental: pass `--no-incremental`, or set
 `BALD_INCREMENTAL=0` where the command line is out of reach
 (`BALD_INCREMENTAL=1` is `--incremental`). An incremental LTO
