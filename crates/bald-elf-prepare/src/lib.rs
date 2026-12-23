@@ -555,7 +555,7 @@ pub fn prepare_link_expanded<'link>(
             input_context.storage(),
             raw,
             args.elf.linking.ld_lld,
-            args.elf.output_kind.is_relocatable() && !args.elf.linking.ld_lld,
+            args.elf.output_kind.is_relocatable(),
         )?;
         timer.phase("parse");
         let mut prepared = bald_elf_archive_prepare::prepare_loaded(
