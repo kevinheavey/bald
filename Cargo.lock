@@ -3253,6 +3253,7 @@ dependencies = [
  "bald-lto-cache-dir",
  "bald-lto-control",
  "bald-par",
+ "bald-sha256",
  "bald-toolchain-proof",
 ]
 

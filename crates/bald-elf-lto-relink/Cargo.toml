@@ -21,6 +21,7 @@ bald-input-cache-notes.workspace = true
 bald-input-cache-state.workspace = true
 bald-input-load.workspace = true
 bald-llvm-locate.workspace = true
+bald-sha256.workspace = true
 
 [dev-dependencies]
 bald-input-file-name = { path = "../bald-input-file-name" }

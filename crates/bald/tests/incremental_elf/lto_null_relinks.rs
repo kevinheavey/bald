@@ -128,7 +128,12 @@ fn an_incremental_thinlto_link_keeps_a_cache_beside_its_relink_cache() {
             .checked_as("link fixture");
         assert_eq!(Command::new(t.path(out)).status().unwrap().code(), Some(2));
     };
-    let entries = |dir: PathBuf| std::fs::read_dir(dir).map_or(0, |entries| entries.count());
+    // Links with LLVM options of their own keep a subdirectory for them.
+    fn entries(dir: PathBuf) -> usize {
+        std::fs::read_dir(dir).map_or(0, |found| {
+            found.flatten().map(|entry| if entry.path().is_dir() { entries(entry.path()) } else { 1 }).sum()
+        })
+    }
     link("auto", &["-Wl,--incremental"]);
     assert!(entries(t.cache_dir("auto").join("auto.bald-cache.thinlto")) >= 2, "both modules are cached");
     link("plain", &[]);
@@ -139,6 +144,33 @@ fn an_incremental_thinlto_link_keeps_a_cache_beside_its_relink_cache() {
         entries(t.path("own")) >= 2 && !t.cache_dir("named").join("named.bald-cache.thinlto").exists(),
         "a named cache is used instead"
     );
+}
+
+/// LLVM's cache key leaves its command line options out: a relink that adds
+/// one must compile every module again, as a fresh link does.
+#[test]
+fn an_incremental_thinlto_relink_follows_a_changed_llvm_option() {
+    let t = TestDir::new();
+    let ld = t.path("ld.lld");
+    std::os::unix::fs::symlink(bald_executable(), &ld).unwrap();
+    let source = "__attribute__((noinline)) int a(int x){return x+1;}\n";
+    compile(&t, "a", source, &["-flto=thin"]);
+    compile(&t, "main", "int a(int);int main(int c,char**v){return a(c);}\n", &["-flto=thin"]);
+    let link = |out: &str, extra: &[&str]| {
+        command_in("clang", t.dir.path())
+            .env_remove("BALD_CACHE")
+            .arg(format!("--ld-path={}", ld.display()))
+            .args(["-flto=thin", "-Wl,--no-fork", "-Wl,--incremental", "main.o", "a.o", "-o", out])
+            .args(extra)
+            .checked_as("link fixture");
+        std::fs::read(t.path(out)).unwrap()
+    };
+    let plain = link("out", &[]);
+    let aligned = ["-Wl,-mllvm,-align-all-functions=8"];
+    let fresh = link("fresh", &aligned);
+    assert!(plain != fresh, "the option changes the code");
+    assert!(link("out", &aligned) == fresh, "the relink's code follows the option");
+    assert!(link("out", &[]) == plain, "and its removal");
 }
 
 /// A cached module skips the backend, so it would write none of the temporaries

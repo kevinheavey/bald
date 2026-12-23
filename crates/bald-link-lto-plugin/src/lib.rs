@@ -177,13 +177,13 @@ fn load_plugin<'link>(
     if config.save_temps && !gcc {
         options.push("save-temps".to_owned()); // As ld.lld: LLVM's stages beside the output.
     }
-    bald_elf_lto_relink::thinlto_cache(input_context, &mut options, gcc_wrapper.as_mut())?;
     if config.lld && !gcc {
         // A SECTIONS script places LTO code as it would native code (LLD #64573); explicit options still win.
         let split = if config.script { "=0" } else { "" };
         options.splice(0..0, ["-function-sections", "-data-sections"].map(|option| format!("{option}{split}")));
         options.push(Control::SectionPolicy.to_string());
     }
+    bald_elf_lto_relink::thinlto_cache(input_context, &mut options, gcc_wrapper.as_mut())?;
     if config.lld
         && !gcc
         && bald_lto_index::skipped::enabled(&options)

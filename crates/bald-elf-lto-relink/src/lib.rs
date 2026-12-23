@@ -161,7 +161,9 @@ pub fn thinlto_cache(
                     )
                 )
         });
-    let Some(name) = bald_lto_cache_dir::beside(wants, cache.cache_path()).and_then(|d| d.to_str().map(str::to_owned))
+    let Some(name) = bald_lto_cache_dir::beside(wants, cache.cache_path())
+        .and_then(|directory| options::cache_namespace(directory, options))
+        .and_then(|directory| directory.to_str().map(str::to_owned))
     else {
         return Ok(());
     };

@@ -5,6 +5,8 @@
 //! remarks, `dwo_dir=`, index-only links, `debug-pass-manager`), read a file
 //! this proof does not know about, or are not known at all, decline.
 
+use std::path::PathBuf;
+
 /// Options that only steer code generation.
 const PURE: &[&str] = &[
     "thinlto",
@@ -56,6 +58,25 @@ fn amdgpu_codegen(option: &str) -> bool {
         "kernarg-preload-count" => value.is_some_and(|n| n.parse::<u32>().is_ok()),
         _ => false,
     }
+}
+
+/// Where in the ThinLTO cache `directory` this link's modules go. LLVM's
+/// cache key omits its own command line options (`-inline-threshold=`,
+/// `-basic-block-sections=`), so modules compiled under others must not be
+/// found: links that pass any keep a subdirectory named for them.
+pub fn cache_namespace(directory: PathBuf, options: &[String]) -> Option<PathBuf> {
+    let mut key = Vec::new();
+    for option in options.iter().filter(|option| option.starts_with('-')) {
+        key.extend_from_slice(option.as_bytes());
+        key.push(0);
+    }
+    if key.is_empty() {
+        return Some(directory);
+    }
+    let digest: String = bald_sha256::sha256(&key).iter().map(|byte| format!("{byte:02x}")).collect();
+    let directory = directory.join(format!("bald-options-{digest}"));
+    std::fs::create_dir_all(&directory).ok()?;
+    Some(directory)
 }
 
 #[derive(Debug, PartialEq, Eq)]
