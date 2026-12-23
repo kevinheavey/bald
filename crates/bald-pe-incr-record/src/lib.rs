@@ -1,6 +1,6 @@
 pub mod fallback;
 use bald_coff::CoffObject;
-use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE, IMAGE_SYM_CLASS_EXTERNAL};
+use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE, IMAGE_SYM_CLASS_EXTERNAL, Symbol};
 use bald_par::ParIteratorExt;
 use bald_pe_incr_model::{ObjectDetail, ObjectState, OutputState, Pinned, Resolved, SectionState};
 use bald_pe_incr_record_types::Inputs;
@@ -337,6 +337,8 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
     if inputs.options.gnu_ld {
         new_names = new_names.by_type(inputs.objects, name_key);
     }
+    let kept_aliases = kept_aliases(par, inputs);
+    let exporters = exporters(par, inputs, &refs, new_names.exports_all, &kept_aliases);
     let merges = merges(par, inputs);
     if !inputs.options.auto_import
         && let Some(session) = &inputs.options.replan
@@ -469,13 +471,13 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
         shadowed: Vec::new(),
         section_keys: Default::default(),
         selection_dependencies: Default::default(),
-        kept_aliases: kept_aliases(par, inputs),
+        exporters,
+        kept_aliases,
         local_imports: local_imports(par, inputs),
         weak_defaults,
         missing_entry: (!inputs.entry.is_empty() && !inputs.definitions.contains_key(inputs.entry.as_bytes()))
             .then(|| name_key(inputs.entry.as_bytes())),
         chain_names: chain_names(inputs),
-        exporters: exporters(inputs, &refs),
         // As `codeview_guid_and_digests` mixes them.
         guid_imports: bald_pe_guid_policy::records(inputs.guid_imports, inputs.options),
         guid_imports_updated: false,
@@ -623,31 +625,36 @@ fn chain_bits<'o>(object: &'o CoffObject<'_>, names: &FxHashSet<&[u8]>) -> impl 
     bits.into_iter()
 }
 
-/// Each archive member with export directives, the names it defines, and
-/// the other objects that refer to them (`State::exporters`).
-fn exporters(inputs: &Inputs<'_, '_>, refs: &[(u64, u32)]) -> Vec<bald_pe_incr_state::state::Exporter> {
-    (inputs.objects.iter().enumerate())
-        .filter(|(_, object)| {
-            object.origin.archive_name_len() != 0
-                && object.directive_values(bald_coff_directive_option::DirectiveOption::Export).next().is_some()
-        })
+/// Each archive member that exports names (`all` do, or by directive), what it
+/// defines, and the other objects that refer to that but `weak`ly, which loads none.
+fn exporters(
+    par: &bald_par::Par,
+    inputs: &Inputs<'_, '_>,
+    refs: &[(u64, u32)],
+    all: bool,
+    weak: &[(u32, u128)],
+) -> Vec<bald_pe_incr_state::state::Exporter> {
+    let exports = |object: &CoffObject<'_>| {
+        all || object.directive_values(bald_coff_directive_option::DirectiveOption::Export).next().is_some()
+    };
+    par.iter(inputs.objects)
+        .enumerate()
+        .filter(|(_, object)| object.origin.archive_name_len() != 0 && exports(object))
         .map(|(oi, object)| {
-            let names: Vec<&[u8]> = (object.symbols.iter())
-                .filter(|s| s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.section_number > 0)
-                .map(|s| object.symbol_name(s))
-                .collect();
-            let mut users: Vec<u32> = (names.iter())
-                .flat_map(|name| {
-                    let hash = fx(name);
-                    let start = refs.partition_point(|r| r.0 < hash);
-                    refs[start..].iter().take_while(move |r| r.0 == hash)
-                })
-                .map(|r| r.1)
-                .filter(|&user| user != u32::MAX && user as usize != oi)
-                .collect();
+            let defined = |s: &&Symbol| s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.section_number > 0;
+            let (mut users, mut keys) = (Vec::new(), Vec::new());
+            for name in object.symbols.iter().filter(defined).map(|s| object.symbol_name(s)) {
+                let (hash, key) = (fx(name), name_key(name));
+                let start = refs.partition_point(|r| r.0 < hash);
+                users.extend(
+                    (refs[start..].iter().take_while(|r| r.0 == hash).map(|r| r.1))
+                        .filter(|&user| user != u32::MAX && user as usize != oi)
+                        .filter(|&user| weak.binary_search(&(user, key)).is_err()),
+                );
+                keys.push(key);
+            }
             users.sort_unstable();
             users.dedup();
-            let keys = names.into_iter().map(name_key).collect();
             (oi as u32, keys, Some(users))
         })
         .collect()
