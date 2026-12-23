@@ -573,7 +573,7 @@ fn place(
     let mut checked = complete::sooner::template(changed, &shelf, (par, &parsed, &attempt.required))?;
     let collects = attempt.gc.enabled();
     let live_only = collects && attempt.exports.is_none() && !shared;
-    let (mut patched, bounds_unused) = 'round: loop {
+    let (mut patched, bounds_unused, unimported) = 'round: loop {
         let grows = attempt.exports.as_ref().is_some_and(|policy| policy.grows);
         let mut exported = rustc_hash::FxHashSet::default();
         if let Some(policy) = &attempt.exports {
@@ -626,7 +626,7 @@ fn place(
             (keys, &eager),
             rebound.is_none() && !attempt.lld && !parsed.pie && parsed.dynamic.is_none(),
         )?;
-        let removable = state.as_ref().map_or(&[][..], |s| &s.imports);
+        let patched_in = state.as_ref().map_or(&[][..], |s| &s.imports);
         let complete::Bindings { bounds_unused, imports, unimported, exported_bounds } =
             complete::transitions(par, &parsed, changed, (&shelf, &tables), &wanted, attempt.localizes, &gc)?;
         unused.extend(relaid.borrow().unused.iter().cloned());
@@ -697,7 +697,7 @@ fn place(
                 let unnamed = bald_elf_replace_imports_kept::unnamed(par, &parsed, changed, &shelf, roots);
                 let kept = bald_elf_replace_resolve_kept::names(par, objects, plan, &unnamed);
                 let added: Vec<_> = imports.iter().map(|import| import.name.clone()).collect();
-                let names = (added.as_slice(), removable, unimported.as_slice());
+                let names = (added.as_slice(), patched_in, unimported.as_slice());
                 let found = bald_elf_replace_imports_kept::settle(
                     par,
                     &parsed,
@@ -756,7 +756,7 @@ fn place(
             let patched =
                 bald_elf_replace::patch(par, &parsed, state.clone(), changed, &options, loaded.generation, &replan);
             break 'plan match patched {
-                Ok(patched) => break 'round (patched, bounds_unused),
+                Ok(patched) => break 'round (patched, bounds_unused, unimported),
                 Err(Refused::GnuProperties) if !parsed.properties_verified() => {
                     bald_elf_replace_properties::verify(
                         par,
@@ -801,7 +801,13 @@ fn place(
     };
     let changed = checked.changes();
     shelf.others.none_wanted(par, &patched.unexported)?;
-    bald_elf_replace_needed::unchanged(par, &parsed, &shelf, changed)?;
+    bald_elf_replace_needed::unchanged(
+        par,
+        &parsed,
+        &shelf,
+        changed,
+        (&unimported, state.as_ref().map_or(&[][..], |s| &s.imports)),
+    )?;
     if !attempt.lld {
         let ctf_inputs: Vec<_> = changed.iter().map(|input| (input.key.as_str(), input.object.elf.data)).collect();
         bald_elf_ctf::relink::replace(par, context, &parsed.elf, &ctf_inputs, &mut patched)

@@ -66,6 +66,8 @@ mod checked {
 }
 use checked::{PrevailingWeak, UnreferencedSection};
 
+type Names = Vec<Vec<u8>>;
+
 /// The objects followed before the link runs in full instead.
 const MOST: usize = 8;
 
@@ -104,7 +106,8 @@ fn member_data<'link>(members: &[(&str, &'link [u8])], name: &str) -> Option<&'l
 /// stops using), is to a loader what the patch's is. `bound` holds the
 /// names the image imports or binds, `laid_out_uses` those the sections the patch
 /// lays out refer to, `skip` and `keys` tell the changed objects, and
-/// `known` the sections known to be kept.
+/// `known` the sections known to be kept. The imports that go with those
+/// sections, of those a patch can take out (`removable`), come last.
 pub fn harmless(
     par: &bald_par::Par,
     image: &Image<'_>,
@@ -112,7 +115,8 @@ pub fn harmless(
     names: Vec<Vec<u8>>,
     (bound, laid_out_uses): (&FxHashSet<&[u8]>, &FxHashSet<&[u8]>),
     (skip, keys, known): (&FxHashSet<usize>, &FxHashSet<&str>, &bald_elf_replace_inputs_tables::Kept<'_>),
-) -> Result<(Vec<String>, Vec<Vec<u8>>), String> {
+    removable: &dyn Fn(&[u8]) -> bool,
+) -> Result<(Vec<String>, Names, Names), String> {
     // The sections that go with what is followed, by their objects' keys:
     // the objects' other sections still use what they did (`core`'s
     // `panic_fmt` its panic handler, when a `Duration` printed no longer
@@ -126,6 +130,7 @@ pub fn harmless(
     // the global names they define.
     let mut loaded: Vec<(u64, u64, String)> = Vec::new();
     let mut gone: FxHashSet<Vec<u8>> = FxHashSet::default();
+    let mut unimported = Names::new();
     while let Some(name) = pending.pop() {
         let untold = || format!("{} loses its last use, and what a full link drops with it is not told", lossy(&name));
         if !followed.insert(name.clone()) {
@@ -252,6 +257,10 @@ pub fn harmless(
             for used in uses.into_iter().filter(|used| !live.contains(used) && !laid_out_uses.contains(used.as_slice()))
             {
                 if bound.contains(used.as_slice()) {
+                    if removable(&used) {
+                        unimported.push(used);
+                        continue;
+                    }
                     return Err(format!("{} loses its last use, and {} with it", lossy(&name), lossy(&used)));
                 }
                 pending.push(used);
@@ -277,7 +286,7 @@ pub fn harmless(
         return Err(format!("{} would go with what a full link drops, yet a section it keeps uses it", lossy(&name)));
     }
     let names = if relay.is_empty() { Vec::new() } else { gone.into_iter().collect() };
-    Ok((relay, names))
+    Ok((relay, names, unimported))
 }
 
 /// The address the full link loaded the byte at file `offset` at.

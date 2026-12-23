@@ -1,4 +1,4 @@
-use bald_elf_replace_dynsym::{GONE, renumbered};
+use bald_elf_replace_unbind::{GONE, renumbered};
 
 #[test]
 fn a_relocation_follows_its_symbol_or_fails_with_it() {

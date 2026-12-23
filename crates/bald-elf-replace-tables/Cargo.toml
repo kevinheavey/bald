@@ -14,6 +14,7 @@ bald-elf-replace-dynsym.workspace = true
 bald-elf-replace-elf.workspace = true
 bald-elf-replace-headers.workspace = true
 bald-elf-replace-image.workspace = true
+bald-elf-replace-unbind.workspace = true
 bald-elf-replace-object.workspace = true
 bald-elf-replace-plan.workspace = true
 bald-elf-replace-relr.workspace = true

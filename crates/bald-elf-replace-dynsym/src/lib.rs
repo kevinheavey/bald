@@ -8,10 +8,11 @@
 //! finds by name, are put in order again. The names the image has stay
 //! where they are in `.dynstr`, whose other users index it too.
 
-use bald_elf_replace_elf::{RELA_SIZE, Rela, Symbol, Writes, string};
+use bald_elf_replace_elf::{Symbol, Writes, string};
 use bald_elf_replace_image::Image;
 use bald_elf_replace_state::State;
-use bald_elf_types::{DT_GNU_HASH, DT_RELA, DT_STRSZ, DT_STRTAB, DT_SYMTAB, DT_VERSYM, SHF_ALLOC, SHN_UNDEF, SHT_RELA};
+use bald_elf_replace_unbind::GONE;
+use bald_elf_types::{DT_GNU_HASH, DT_STRSZ, DT_STRTAB, DT_SYMTAB, DT_VERSYM, SHN_UNDEF};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 mod arena;
@@ -21,9 +22,6 @@ use imports::NewImport;
 
 /// The moved sections, in the order of [`State::dynamic`].
 pub const NAMES: [&[u8]; 5] = [b".dynsym", b".dynstr", b".gnu.hash", b".gnu.version", b".gnu.version_r"];
-
-/// An index for an entry the patch removed.
-pub const GONE: u32 = u32::MAX;
 
 /// The end of the room constants can use without overwriting moved tables.
 pub fn rodata_limit(state: &State) -> Result<u64, String> {
@@ -309,13 +307,16 @@ pub fn rewrite(
             .map(|(_, version)| u16::from_le_bytes(*version) & 0x7fff);
         requirements.weaken(&strong.collect());
     }
+    if requirements.changed && requirements.is_empty() {
+        return Err("the image's last versioned import goes".into());
+    }
     let (required, versioned) = if requirements.changed { requirements.encode() } else { (Vec::new(), 0) };
     let hashes: Vec<u32> = entries.iter().map(|entry| entry.hash).collect();
     let table_bytes = shape.map(|shape| shape.build(&hashes)).unwrap_or_default();
     let strings = names.len() as u64 + appended.len() as u64;
     let sizes = [dynsym.len() as u64, strings, table_bytes.len() as u64, versions.len() as u64, required.len() as u64];
     let areas = arena::reserve(state, sizes)?;
-    relocations(image, table, &index, writes)?;
+    bald_elf_replace_unbind::relocations(image, table, (&symbols, &index, &gone), writes)?;
     // The names the image has are in the file: they move once.
     let strings_at = areas[1];
     if state.dynamic[1].used() == 0 {
@@ -394,37 +395,4 @@ fn symbol_indices(
     map_exports(&mut numbered, entries, exported, |entry| entry.numbered)?;
     index.extend(numbered);
     Some(index)
-}
-
-/// `sym` as `index` renumbers it.
-pub fn renumbered(index: &[u32], sym: u32) -> Result<u32, String> {
-    match index.get(sym as usize).copied() {
-        Some(GONE) | None => Err("a dynamic relocation names an export that goes".into()),
-        Some(now) => Ok(now),
-    }
-}
-
-/// Renumber the symbols of the dynamic relocations that stay where they
-/// are; the patch rewrites `.rela.dyn` itself.
-fn relocations(image: &Image<'_>, table: usize, index: &[u32], writes: &mut Writes) -> Result<(), String> {
-    let rewritten = image.dynamic.as_ref().and_then(|dynamic| dynamic.get(DT_RELA as u64)).map(|(_, at)| at);
-    for (i, section) in image.elf.sections.iter().enumerate() {
-        if section.kind != SHT_RELA
-            || section.flags & SHF_ALLOC == 0
-            || section.link as usize != table
-            || Some(section.addr) == rewritten
-        {
-            continue;
-        }
-        let bytes = image.elf.bytes(i).ok_or("a dynamic relocation table is malformed")?;
-        for at in (0..bytes.len() / RELA_SIZE).map(|n| n * RELA_SIZE) {
-            let rela = Rela::read(bytes, at).ok_or("a dynamic relocation is malformed")?;
-            let sym = renumbered(index, rela.sym)?;
-            if sym != rela.sym {
-                let info = (u64::from(sym) << 32) | u64::from(rela.kind);
-                writes.put(section.offset + at as u64 + 8, info.to_le_bytes().to_vec());
-            }
-        }
-    }
-    Ok(())
 }

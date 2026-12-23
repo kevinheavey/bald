@@ -297,7 +297,7 @@ pub fn transitions<'s>(
     gc: &gc::Collection<'_>,
 ) -> Result<Bindings, String> {
     let bounds_unused = shelf.state.map(|s| s.bounds_unused);
-    let removable = shelf.state.map_or(&[][..], |s| &s.imports);
+    let patched = shelf.state.map_or(&[][..], |s| &s.imports);
     let old_names = changed.iter().flat_map(|c| c.old.globals.keys().map(Vec::as_slice)).collect();
     if image.globals(par, &old_names).values().any(|s| s.is_some_and(|s| s.kind() == bald_elf_types::STT_GNU_IFUNC)) {
         return Err("an old indirect function needs a full link".into());
@@ -342,7 +342,7 @@ pub fn transitions<'s>(
         }
     }
     named.extend(undefined.iter().cloned());
-    let unimported = bald_elf_replace_imports::prove(par, image, changed, shelf, tables, &named, removable)?;
+    let unimported = bald_elf_replace_imports::prove(par, image, changed, shelf, tables, &named, patched)?;
     let named_before = |key: &str, name: &[u8]| previously_named(par, shelf, key, name);
     let others = |name: &[u8]| bald_elf_replace_weak::read_directly(par, image, shelf, changed, name);
     bald_elf_replace_weak::copies_still_read(par, image, changed, &named_before, &others)?;

@@ -102,8 +102,8 @@ pub fn owned(changed: &[Changed<'_>]) -> impl Fn(u64) -> bool {
     move |at| taken[..taken.partition_point(|&(start, _)| start <= at)].last().is_some_and(|&(_, end)| at < end)
 }
 
-/// Returns the imports among `removable` (those earlier patches added,
-/// which a patch can take out again) that nothing refers to any more.
+/// Returns the imports a patch can take out
+/// (`bald_elf_replace_unbind::removable`, with those earlier patches `added`) that nothing refers to any more.
 pub fn prove<'s>(
     par: &bald_par::Par,
     image: &Image<'_>,
@@ -111,7 +111,7 @@ pub fn prove<'s>(
     shelf: &'s Shelf<'_, '_, '_>,
     tables: &OnceCell<Tables<'s>>,
     undefined: &FxHashSet<Vec<u8>>,
-    removable: &[Vec<u8>],
+    added: &[Vec<u8>],
 ) -> Result<Vec<Vec<u8>>, String> {
     // A surviving strong changed reference proves the binding without scanning inputs.
     let strong: FxHashSet<&[u8]> = changed.iter().flat_map(|c| strong_names(&c.object)).collect();
@@ -149,7 +149,7 @@ pub fn prove<'s>(
         // One a patch can take out goes if no reference is left at all,
         // which the next proof finds.
         weakened.extend(candidates.into_iter().filter(|name| !remains(name)));
-        if weakened.iter().any(|name| !removable.contains(name)) {
+        if weakened.iter().any(|name| !bald_elf_replace_unbind::removable(par, image, added, name)) {
             return Err("an import lost its last strong reference".into());
         }
     }
@@ -207,7 +207,8 @@ pub fn prove<'s>(
             bald_elf_replace_drops::refers(par, shelf, &unchanged, name)
         };
         let lost = possibly_lost.into_iter().filter(|name| !uses(name) && !defined(name));
-        let (taken, kept): (Vec<_>, Vec<_>) = lost.partition(|name| removable.contains(name));
+        let (taken, kept): (Vec<_>, Vec<_>) =
+            lost.partition(|name| bald_elf_replace_unbind::removable(par, image, added, name));
         if let Some(name) = kept.first() {
             return Err(format!("{} loses its last import reference", String::from_utf8_lossy(name)));
         }

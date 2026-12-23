@@ -1,0 +1,117 @@
+#![cfg(target_os = "linux")]
+//! Edits that take away the last use of a name a shared library defines.
+use crate::elf_replace_discarded::{Session, patched};
+use crate::support::gnu_dir;
+use bald_test_support_base::bald_as;
+use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
+use std::path::Path;
+use std::process::Command;
+
+fn tool(name: &str, args: &[&str]) -> String {
+    let output = Command::new(name).env("LC_ALL", "C").args(args).output().unwrap();
+    assert!(output.status.success(), "{name}: {}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8(output.stdout).unwrap()
+}
+
+/// What the loader is asked for: the names imported, with their versions,
+/// the versions required and the libraries.
+fn asked(image: &Path) -> Vec<String> {
+    let image = image.to_str().unwrap();
+    let names = tool("nm", &["-D", "--undefined-only", "--with-symbol-versions", image]);
+    let mut asked: Vec<String> = names.lines().map(|line| line.trim().to_owned()).collect();
+    let needed = tool("readelf", &["-dVW", image]);
+    let needed = needed.lines().filter(|line| line.contains("(NEEDED)") || line.contains("Name: "));
+    // (Without its place, index and flags.)
+    asked.extend(needed.map(|line| match line.split_once("Name: ") {
+        Some((_, version)) => version.split_whitespace().next().unwrap().to_owned(),
+        None => line.split_once("(NEEDED)").unwrap().1.trim().to_owned(),
+    }));
+    asked.sort();
+    asked
+}
+
+const MAIN: &str = "#include <stdio.h>\nint value(int);\nint main(void) { printf(\"%d\\n\", value(3)); return 0; }\n";
+
+fn value(uses: &str) -> String {
+    format!("#include <stdlib.h>\n#include <string.h>\n#include <unistd.h>\nint value(int x) {{ {uses} }}\n")
+}
+
+/// An import goes with its last use, whether an earlier patch added it or
+/// the link had it, and may come back. The loader is then asked for what a
+/// full link's image asks for: no other name, version or library. Names
+/// still bound lazily bind as before, on their first call.
+#[test]
+fn an_import_goes_with_its_last_use() {
+    skip_unless!(available("gcc") && available("readelf"), "skipping: gcc or readelf not available");
+    let history = |more: &[&str]| {
+        let temp = gnu_dir();
+        let dir = temp.path();
+        bald_as(dir, "ld.lld");
+        // Every call stays one, by its own name.
+        let flags = [&["-fno-builtin", "-U_FORTIFY_SOURCE"], more].concat();
+        let session = Session { dir, driver: "gcc", flags: &flags, objects: &["main.o", "value.o", "other.o"] };
+        for (name, text) in [
+            ("main.c", MAIN),
+            ("other.c", "#include <string.h>\nint length(const char *s) { return (int)strlen(s); }\n"),
+        ] {
+            std::fs::write(dir.join(name), text).unwrap();
+            let output = Command::new("gcc").current_dir(dir).args(["-O1", "-c", name]).args(&flags).status().unwrap();
+            assert!(output.success());
+        }
+        let all = "int length(const char *); return x + atoi(\"4\") + abs(-5) + (getpid() > 0) + length(\"six\");";
+        session.step("value.c", &value(all), "16\n");
+        session.step("value.c", &value(&all.replace("\"4\"", "\"5\"")), "17\n");
+        for (uses, expected) in [
+            // One goes, then another; then one comes back, and one comes
+            // that the image never had.
+            ("int length(const char *); return x + abs(-5) + (getpid() > 0) + length(\"six\");", "12\n"),
+            ("int length(const char *); return x + (getpid() > 0) + length(\"six\");", "7\n"),
+            ("int length(const char *); return x + atoi(\"4\") + (getpid() > 0) + length(\"six\");", "11\n"),
+            ("return x + atoi(\"40\") + (getppid() >= 0) + (getpid() > 0);", "45\n"),
+            ("return x + atoi(\"41\") + (getpid() > 0);", "45\n"),
+            ("return x + 1;", "4\n"),
+            ("return x + 2 + abs(-1);", "6\n"),
+        ] {
+            let stats = session.step("value.c", &value(uses), expected);
+            patched(&stats);
+            assert_eq!(asked(&dir.join("out")), asked(&dir.join("fresh")), "{more:?} {uses}\n{stats}");
+        }
+    };
+    std::thread::scope(|scope| {
+        scope.spawn(|| history(&["-fPIE", "-pie", "-Wl,-z,lazy"]));
+        scope.spawn(|| history(&["-fPIE", "-pie", "-Wl,-z,now"]));
+        scope.spawn(|| history(&["-fPIE", "-pie", "-fno-plt"]));
+        scope.spawn(|| history(&["-fno-pie", "-no-pie", "-Wl,-z,lazy"]));
+        scope.spawn(|| history(&["-fPIE", "-pie", "-ffunction-sections", "-Wl,--gc-sections,-z,lazy"]));
+        scope.spawn(|| history(&["-fPIE", "-pie", "-fuse-ld=lld", "-Wl,-z,lazy"]));
+    });
+}
+
+/// A library taken only as needed goes with the last import it defines:
+/// the image would still load it, so the link runs in full. What a patch
+/// added does not keep the library in place of what the link had.
+#[test]
+fn a_librarys_last_import_takes_the_library_with_it() {
+    skip_unless!(available("gcc") && available("readelf"), "skipping: gcc or readelf not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    let flags = ["-fPIE", "-pie", "-fno-builtin", "-Wl,--as-needed", "-lm"];
+    let session = Session { dir, driver: "gcc", flags: &flags, objects: &["main.o", "value.o"] };
+    std::fs::write(dir.join("main.c"), MAIN).unwrap();
+    assert!(Command::new("gcc").current_dir(dir).args(["-c", "main.c", "-fPIE"]).status().unwrap().success());
+    let step = |value: &str, expected: &str| {
+        let text = format!("#include <math.h>\nint value(int x) {{ return (int)({value}); }}\n");
+        let stats = session.step("value.c", &text, expected);
+        assert_eq!(asked(&dir.join("out")), asked(&dir.join("fresh")), "{value}\n{stats}");
+        stats
+    };
+    step("sqrt(x + 6) + cbrt(x + 5)", "5\n");
+    step("sqrt(x + 6) + cbrt(x + 24)", "6\n");
+    patched(&step("sqrt(x + 22) + fmax(x, 4)", "9\n"));
+    patched(&step("sqrt(x + 13) + fmax(x, 5)", "9\n"));
+    let stats = step("fmax(x, 6)", "6\n");
+    assert!(stats.contains("the last import a shared library was linked for goes"), "{stats}");
+    let stats = step("x + 4", "7\n");
+    assert!(stats.contains("the last import a shared library was linked for goes"), "{stats}");
+}

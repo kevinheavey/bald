@@ -6,11 +6,11 @@ use bald_test_support_host_tools::skip_unless;
 use std::path::Path;
 use std::process::Command;
 
-struct Session<'a> {
-    dir: &'a Path,
-    driver: &'a str,
-    flags: &'a [&'a str],
-    objects: &'a [&'a str],
+pub(super) struct Session<'a> {
+    pub dir: &'a Path,
+    pub driver: &'a str,
+    pub flags: &'a [&'a str],
+    pub objects: &'a [&'a str],
 }
 
 impl Session<'_> {
@@ -30,7 +30,7 @@ impl Session<'_> {
 
     /// Compiles `name` as `text`, links through the cache and without one,
     /// and expects the same output of both. Returns the link's statistics.
-    fn step(&self, name: &str, text: &str, expected: &str) -> String {
+    pub fn step(&self, name: &str, text: &str, expected: &str) -> String {
         std::fs::write(self.dir.join(name), text).unwrap();
         self.run("0", &[&["-O1", "-c", name], self.flags].concat());
         let link = |out: &str, cache: &str, more: &[&str]| {
@@ -45,7 +45,7 @@ impl Session<'_> {
     }
 }
 
-fn patched(stats: &str) {
+pub(super) fn patched(stats: &str) {
     assert!(stats.contains("replace-link"), "the relink did not patch\n{stats}");
 }
 

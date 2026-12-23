@@ -231,10 +231,10 @@ fn rela_dyn(
     // A slot that bound an export the patch removes goes with it: nothing
     // refers to the name any more.
     let removed =
-        |sym: u32| renumbered.and_then(|index| index.get(sym as usize).copied()) == Some(bald_elf_replace_dynsym::GONE);
+        |sym: u32| renumbered.and_then(|index| index.get(sym as usize).copied()) == Some(bald_elf_replace_unbind::GONE);
     records.retain(|record| !removed(record.sym));
     for record in records.iter_mut().filter(|_| renumbered.is_some()) {
-        record.sym = bald_elf_replace_dynsym::renumbered(renumbered.unwrap_or_default(), record.sym)?;
+        record.sym = bald_elf_replace_unbind::renumbered(renumbered.unwrap_or_default(), record.sym)?;
     }
     let ordered = Ordered::new(&mut records, kinds.relative);
     let bytes = encode(par, ordered.records);
