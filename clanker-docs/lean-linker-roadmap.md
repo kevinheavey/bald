@@ -906,13 +906,19 @@ The old modules of `Host*` and `Resolver*` take only what a link asks of the loa
 The audits of incremental links no longer use the older linker: [one policy](link-dynamic-history.md) links each recorded command as planned.
 
 About 670 of the 1070 theorem declarations in `LinkReferenceDynamic*` still depend on `Job`, the older description of a
-link. The others do not mention it, but some are about functions that only the older command uses. No theorem has
-been dropped.
+link, but about 170 of them are only fields of its structures. The others do not mention it, but some are about functions that only the
+older command uses. No theorem has been dropped.
 
 **Next**
 - The older command only links and checks its own output now: `LinkReferenceCompare` and `SystemLinkRunMain` have
   replaced its `--compare` modes.
-- Find a planned counterpart for the captured commands of `Capture*`, `Program*` and `Publication*`.
+- Find a planned counterpart for the captured commands of `Capture*`, `Program*` and `Publication*`. A captured graph is a list of recorded
+  commands with two sets of outputs, which the [policy for incremental links](link-dynamic-history.md) already replays. What it lacks
+  is the origin of each relocation in an input, and the run of the Rust retention loop, whose proof (`ProgramRetention`) is stream 112's.
+- Compare these with the planned theorems, since none is in the tables yet: `Dtv.lean` (`dynamicAddress`, `firstDynamic`),
+  `descriptorStub`, `loadedName`, `sameType`, `classPointer`, `materialized`, `conditionalType`, `selectedType`, `entry`, `invokes`,
+  `startupAt`, `publishedRequest`, `bindingMode`, `guardWord`, `unsizedEntry`, `unsizedExtent`, `dispatchTls` and those of `ImportProofs`.
+  Those of `TlsScopeProofs` and `TlsCrtProofs` stay. `PieExportProofs` and `Selection.publishedTLS` are stream 112's.
 - The comparison of libraries no longer depends on a profile. What still does is in `RuntimeAgreed`, `RuntimeBindings`,
   `RuntimeScope` and `RuntimeProviders`.
 - Once stream 112 is finished, port what is left and remove each profile. For vtables, `RuntimeVtable*`, start from
@@ -971,6 +977,24 @@ This is what replaces each old theorem. The old names are in `LinkReference.Dyna
 | `RuntimeCompare.Unwind.runtimeCall`, `versionedCalls` | `Thread.call_entry`, `call_lands`, `indirect_imports`; in a compared file `Compare.SameLoads.same_address` |
 | `RuntimeCompare.Unwind.separateRuntimeCalls` | `calls_apart` |
 | `RuntimeCompare.Unwind.handleWords`, `handleAccess`, `handleLoad`, `handleCompare` | `Sight.Points.loaded`, `pointer_loaded` with `field_loaded` |
+| `publishedVersion`, `importRow`, `expectedVersion`, `expectedImport` | `Facts.import_version`, `Names.import_version` |
+| `LocalBinding.certified` | `Names.public_local`, `Compare.self_first` |
+| `Host.word`, `reachable`, `valid`, `Host.Indirect.forAnswers` | the same, which take a `Host.Asked` |
+| `Copies.assignment` | `Copied.loaded`, `aliases` |
+| `Compare.readAfter`, `Compare.payload` | `Compare.SameLoads.same_address`, `Compare.Agreement.section_loaded` |
+| `Compare.Chain.certifyComplete`, `searchComplete`, `sameExitAt`, `sameWrites` | `Twin.found`, `Twin.search`, `Twin.exits`, `Twin.writes` in `Compare.Chain`, for any `Program` |
+| `Compare.Unwind.sameRules`, `Scan.rule`, `Scan.coverage` | `Unwinding.rulesAt`, `matched`, `covered` |
+| `Compare.Unwind.called`, `Independent.sameOrder` | `Compare.SameCalls.functions`, `Compare.Both.libs`, `Compare.Programs.same_order` |
+| `RuntimeCompare.relative`, `body`, `loadedCode` | `Compare.same_code`, `Sight.Leads.loaded` |
+| `RuntimeCompare.Unwind.follows`, `sameRequest`, `localField` | `Compare.SameLoads.same_address`, `Sight.Leads.loaded` |
+| `RuntimeCompare.Unwind.dataAddress`, `fixedAddress`, `loadedFunctions`, `loadedData` | `Sight.Points.loaded`, `Sight.Leads.loaded` |
+| `RuntimeCompare.Unwind.loadedAddress`, `loadedWord`, `sameWord` (vtables) | `Sight.Points.loaded` for both files |
+| `RuntimeCompare.Unwind.resolved` | `Unwinding.loadedClasses`, `sameClasses` |
+| `RuntimeCompare.Startup.invokes`, `sameCalls`, `Crt.frame` | `Compare.SameStart.same_routines`, `Compare.same_code` |
+| `RuntimeCompare.site`, `service`, `sameImport`, `observe`, `observeAt`, and the same in `Shared` | `Compare.found_finds`, `equivalent`, as in the [thread-local table](link-tls.md#the-same-results-without-a-profile) |
+| `RuntimeCompare.operand`, `supplied`, `evaluated`, `localDynamic` | the same |
+| `RuntimeCompare.Application.chosen`, `requested`, `gotField`, `gotWord`, `bothGot` | `Compare.Programs.same_import`, `Compare.same_memory` |
+| `RuntimeCompare.Application.copied`, `copyField`, `copiedBytes` | `Compare.Programs.same_copy`, `Copied.loaded` |
 | `Publication.MixedPair.copies`, `executions`, `bindings` | `Compare.Both.same_copy`, `Compare.SameResolvers`, `Compare.Both.same_lookup` |
 
 **Done when** no profile remains and each of its theorems holds for planned images.
