@@ -6500,6 +6500,7 @@ dependencies = [
  "bald-input-storage",
  "bald-par",
  "bald-rayon",
+ "bald-test-support-alloc",
  "bald-test-support-par",
  "libdeflater",
  "memchr",
