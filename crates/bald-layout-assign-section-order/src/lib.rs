@@ -140,16 +140,14 @@ pub fn order_sections(
                 bald_layout_builtin_order::sort_large(outsecs, &mut order, control.lrodata_after_bss);
             }
             if !opts.lld {
-                bald_layout_gnu_notes::place(
-                    outsecs,
-                    &mut order,
-                    opts.shared,
-                    placements.iter().flat_map(|file| file.iter()).filter_map(|p| {
+                order = bald_layout_gnu_notes::place(outsecs, &order, opts.shared, || {
+                    let inputs = placements.iter().flat_map(|file| file.iter()).filter_map(|p| {
                         p.out_sec.output_section().or_else(|| {
                             (p.out_sec == bald_layout_placement::MERGE_SEC).then(|| merge[p.merge_map().index()].outsec)
                         })
-                    }),
-                );
+                    });
+                    bald_layout_gnu_notes::input_ranks(outsecs.len(), inputs)
+                });
                 if text_start
                     && opts.magic == Magic::Normal
                     && !opts.shared

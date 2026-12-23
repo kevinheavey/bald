@@ -756,6 +756,13 @@ parallel = true
 cases = "SectionOrderCases"
 modules = { Straight = [], SectionKeys = ["lld_key", "gnu_key"], SectionOrder = ["sort_exact", "sort_lld_exact", "read_only_first", "execute_only", "lld_order"] }
 
+[layout-gnu-notes]
+roots = ["crate::place", "crate::move_property_after_text"]
+include = ["bald_layout_section_init::default_statement", "bald_layout_merge_types::_", "bald_output_section_bits::_", "bald_elf_types::_", "bald_address_domains::_"]
+labels = true
+cases = "NotePlacesCases"
+modules = { Straight = [], LoopRounds = [], NotePlaces = ["position_exact", "place_exact", "property_exact"] }
+
 [layout-script-order]
 roots = ["crate::rank::section_rank"]
 include = ["bald_elf_types::_"]

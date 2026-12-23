@@ -495,3 +495,5 @@ FollowedShared	gc-closure	gc-unwind:src/chase.rs	&& !done[start] &&	&& done[star
 WaitingRows	gc-closure	gc-unwind:src/chase.rs	if !marks.live(func) {	if marks.live(func) {	some [(3,1)]	some [(1,0)]	ChaseSteps	waiting_exact
 LateSteps	gc-closure	gc-unwind:src/late.rs	            late.settle();	            late.metadata();	some [1,2,1,2]	some [1,2,2,2]	LateMarks	mark_late_exact
 RootsOnly	gc-closure	gc-unwind:src/roots.rs	roots.is_root(section) && roots.mark(section)	roots.is_root(section) || roots.mark(section)	some [1]	some [2]	RootMarks	mark_roots_exact
+NoteRodata	layout-gnu-notes	src/lib.rs	s.flags & SHF_ALLOC != 0 && s.name.as_ref() == b".rodata"	s.name.as_ref() == b".rodata"	some [0, 3, 1, 2]	some [0, 1, 2, 3]	NotePlaces	position_exact
+NoteProperty	layout-gnu-notes	src/lib.rs	for i in 1..end {	for i in 1..end + 1 {	some [1, 2, 0, 3]	some [1, 2, 3, 0]	NotePlaces	property_exact

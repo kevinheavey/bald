@@ -33,8 +33,8 @@ const SCRIPT_NOTES: [&[u8]; 7] = [
 /// Rank of the hand-placed sections (`--section-start`), which stay put.
 const HAND_PLACED: u16 = 99;
 
-/// Where a run of notes goes, in address order.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+/// Where a run of notes goes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Place {
     /// Ahead of everything, where the script names the build ID.
     Front,
@@ -51,6 +51,7 @@ enum Kind {
     BuildId,
     /// Index into [`SCRIPT_NOTES`].
     Script(usize),
+    Property,
     Orphan,
 }
 
@@ -61,72 +62,208 @@ struct Note {
     kind: Kind,
 }
 
-/// Move the allocated notes in `order` to where GNU ld 2.44 puts them.
+fn is_note(s: &OutputSection) -> bool {
+    s.sh_type == SHT_NOTE
+        && !bald_layout_section_init::default_statement(&s.name)
+        && s.flags & SHF_ALLOC != 0
+        && s.rank != HAND_PLACED
+        && s.script_index().is_none()
+}
+
+fn kind(name: &[u8]) -> Kind {
+    if name == b".note.gnu.build-id" {
+        Kind::BuildId
+    } else if name == b".note.gnu.property" {
+        Kind::Property
+    } else if let Some(i) = SCRIPT_NOTES.iter().position(|n| *n == name) {
+        Kind::Script(i)
+    } else {
+        Kind::Orphan
+    }
+}
+
+/// The output sections in `order`, with the allocated notes moved to where
+/// GNU ld 2.44 puts them.
 ///
 /// Orphans are taken in `order`'s order, except that `.note.gnu.property`
 /// comes first: ld merges every input's property note into the first
 /// one's, which glibc's start files carry. (GNU ld's `--rosegment -z
 /// separate-code`, which keeps orphan notes away from the build ID, is not
 /// modelled: bald's `--rosegment` means something else and is the default.)
+///
+/// `input_ranks` gives the number of each output section's first input. Only
+/// orphan notes of shared libraries need it.
 pub fn place(
     outsecs: &[OutputSection],
-    order: &mut Vec<OutputSectionId>,
+    order: &[OutputSectionId],
     shared: bool,
-    input_order: impl Iterator<Item = OutputSectionId>,
-) {
-    let is_note = |s: &OutputSection| {
-        s.sh_type == SHT_NOTE
-            && !bald_layout_section_init::default_statement(&s.name)
-            && s.flags & SHF_ALLOC != 0
-            && s.rank != HAND_PLACED
-            && s.script_index().is_none()
+    input_ranks: impl FnOnce() -> Vec<usize>,
+) -> Vec<OutputSectionId> {
+    let (rest, notes) = split(outsecs, order);
+    let (run, place, script) = plan(&notes, shared);
+    let ranks = if place == Place::AfterRodata { input_ranks() } else { Vec::new() };
+    let first = first_rank(&run, &ranks);
+    let at = position(outsecs, &rest, place, first, &ranks);
+    let end = if script.is_empty() { at } else { position(outsecs, &rest, Place::ReadOnlyEnd, 0, &ranks) };
+    splice(&rest, (at, &run), (end, &script))
+}
+
+/// The sections that stay, then the notes to place.
+fn split(outsecs: &[OutputSection], order: &[OutputSectionId]) -> (Vec<OutputSectionId>, Vec<Note>) {
+    let (mut rest, mut notes) = (Vec::with_capacity(order.len()), Vec::new());
+    for &id in order {
+        let section = &outsecs[id.index()];
+        if is_note(section) {
+            notes.push(Note { id, align: section.align, kind: kind(&section.name) });
+        } else {
+            rest.push(id);
+        }
+    }
+    (rest, notes)
+}
+
+/// The notes that the orphans join with the orphans, where they go, and the
+/// script's other notes, which go to the end of the read-only data.
+fn plan(notes: &[Note], shared: bool) -> (Vec<Note>, Place, Vec<Note>) {
+    let (mut run, mut script) = (Vec::new(), Vec::new());
+    for &note in notes {
+        match note.kind {
+            Kind::BuildId => run.push(note),
+            Kind::Script(_) => insert(&mut script, note),
+            Kind::Property | Kind::Orphan => {}
+        }
+    }
+    let (mut run, place, script) = if !run.is_empty() {
+        (run, Place::Front, script)
+    } else if !script.is_empty() {
+        (script, Place::ReadOnlyEnd, run)
+    } else {
+        (run, if shared { Place::AfterRodata } else { Place::AfterInterp }, script)
     };
-    if !order.iter().any(|id| is_note(&outsecs[*id])) {
-        return;
-    }
-    let mut notes: Vec<Note> = Vec::new();
-    order.retain(|id| {
-        let s = &outsecs[*id];
-        if !is_note(s) {
-            return true;
-        }
-        let name = s.name.as_ref();
-        let kind = if name == b".note.gnu.build-id" {
-            Kind::BuildId
-        } else if let Some(i) = SCRIPT_NOTES.iter().position(|n| *n == name) {
-            Kind::Script(i)
-        } else {
-            Kind::Orphan
-        };
-        let note = Note { id: *id, align: s.align, kind };
-        if name == b".note.gnu.property" {
-            let first_orphan = notes.iter().position(|n| n.kind == Kind::Orphan);
-            notes.insert(first_orphan.unwrap_or(notes.len()), note);
-        } else {
-            notes.push(note);
-        }
-        false
-    });
-    let planned = plan(&notes, shared);
-    // Only shared orphan notes need input order, including merged string inputs.
-    let mut input_ranks = Vec::new();
-    if planned.iter().any(|(place, _)| *place == Place::AfterRodata) {
-        input_ranks.resize(outsecs.len(), usize::MAX);
-        for (rank, id) in input_order.enumerate() {
-            input_ranks[id.index()] = input_ranks[id.index()].min(rank);
+    join(&mut run, notes, Kind::Property);
+    join(&mut run, notes, Kind::Orphan);
+    (run, place, script)
+}
+
+fn join(run: &mut Vec<Note>, notes: &[Note], kind: Kind) {
+    for &note in notes {
+        if note.kind == kind {
+            insert(run, note);
         }
     }
-    let mut runs: Vec<_> = planned
-        .into_iter()
-        .map(|(place, ids)| {
-            let first = ids.iter().map(|id| input_ranks.get(id.index()).copied().unwrap_or(0)).min().unwrap_or(0);
-            (position(outsecs, order, place, first, &input_ranks), place, ids)
-        })
-        .collect();
-    // Splice the last place first, so the earlier positions still hold.
-    runs.sort_by_key(|(at, place, _)| (*at, *place));
-    for (at, _, ids) in runs.into_iter().rev() {
-        order.splice(at..at, ids);
+}
+
+/// Put a note of the script where the script has it, and an orphan after the
+/// last note at least as aligned as it.
+fn insert(run: &mut Vec<Note>, note: Note) {
+    run.push(note);
+    let mut at = run.len() - 1;
+    while at > 0 && passes(note, run[at - 1]) {
+        run.swap(at - 1, at);
+        at -= 1;
+    }
+}
+
+fn passes(note: Note, other: Note) -> bool {
+    match (note.kind, other.kind) {
+        (Kind::Script(a), Kind::Script(b)) => a < b,
+        _ => other.align < note.align,
+    }
+}
+
+/// The number of the first input among these notes.
+fn first_rank(run: &[Note], ranks: &[usize]) -> usize {
+    let mut first = usize::MAX;
+    for note in run {
+        first = first.min(rank(note.id, ranks));
+    }
+    first
+}
+
+fn rank(id: OutputSectionId, ranks: &[usize]) -> usize {
+    match ranks.get(id.index()) {
+        Some(rank) => *rank,
+        None => usize::MAX,
+    }
+}
+
+/// The number of the first input of each of `count` output sections.
+pub fn input_ranks(count: usize, inputs: impl Iterator<Item = OutputSectionId>) -> Vec<usize> {
+    let mut ranks = vec![usize::MAX; count];
+    for (rank, id) in inputs.enumerate() {
+        ranks[id.index()] = ranks[id.index()].min(rank);
+    }
+    ranks
+}
+
+/// Where in `rest`, which has no notes, the notes for `place` go: after the
+/// last section that they follow.
+fn position(
+    outsecs: &[OutputSection],
+    rest: &[OutputSectionId],
+    place: Place,
+    first_note: usize,
+    ranks: &[usize],
+) -> usize {
+    let mut rodata = false;
+    for id in rest {
+        rodata = rodata || is_rodata(&outsecs[id.index()]);
+    }
+    let mut at = 0;
+    for i in 0..rest.len() {
+        if follows(&outsecs[rest[i].index()], place, rodata, rank(rest[i], ranks) < first_note) {
+            at = i + 1;
+        }
+    }
+    at
+}
+
+fn is_rodata(s: &OutputSection) -> bool {
+    s.flags & SHF_ALLOC != 0 && s.name.as_ref() == b".rodata"
+}
+
+/// Whether notes for `place` follow this section. `rodata` tells whether the
+/// link has a `.rodata`, and `earlier` whether an input of this section comes
+/// before those of the notes.
+fn follows(s: &OutputSection, place: Place, rodata: bool, earlier: bool) -> bool {
+    let read_only = s.flags & SHF_ALLOC != 0 && s.flags & SHF_WRITE == 0;
+    match place {
+        Place::Front => false,
+        Place::AfterInterp => s.flags & SHF_ALLOC != 0 && s.rank <= 3,
+        Place::AfterRodata => {
+            (if rodata { is_rodata(s) } else { read_only && s.rank < 27 })
+                || earlier && read_only && s.rank == 27 && !bald_layout_section_init::default_statement(&s.name)
+        }
+        Place::ReadOnlyEnd => read_only && s.rank <= 29,
+    }
+}
+
+/// `rest` with `run` before its section `at`, and `script` before `end`, which
+/// is not before `at`.
+fn splice(
+    rest: &[OutputSectionId],
+    (at, run): (usize, &[Note]),
+    (end, script): (usize, &[Note]),
+) -> Vec<OutputSectionId> {
+    let mut out = Vec::with_capacity(rest.len() + run.len() + script.len());
+    copy(&mut out, rest, 0, at);
+    add(&mut out, run);
+    copy(&mut out, rest, at, end);
+    add(&mut out, script);
+    copy(&mut out, rest, end, rest.len());
+    out
+}
+
+#[expect(clippy::needless_range_loop, reason = "Aeneas has no model of a loop over a part of a slice")]
+fn copy(out: &mut Vec<OutputSectionId>, rest: &[OutputSectionId], from: usize, to: usize) {
+    for i in from..to {
+        out.push(rest[i]);
+    }
+}
+
+fn add(out: &mut Vec<OutputSectionId>, notes: &[Note]) {
+    for note in notes {
+        out.push(note.id);
     }
 }
 
@@ -136,111 +273,50 @@ pub fn place(
 /// .text can still reach __ehdr_start. Leave hand placement and other
 /// sections that anchor the headers alone.
 pub fn move_property_after_text(outsecs: &[OutputSection], order: &mut [OutputSectionId]) {
-    let [first, text, ..] = order else { return };
-    let note = &outsecs[*first];
+    if order.len() < 2 {
+        return;
+    }
+    let (note, text) = (&outsecs[order[0].index()], &outsecs[order[1].index()]);
     if note.sh_type == SHT_NOTE
         && note.rank != HAND_PLACED
         && note.flags & (SHF_ALLOC | SHF_WRITE) == SHF_ALLOC
         && note.name.as_ref() == b".note.gnu.property"
-        && outsecs[*text].name.as_ref() == b".text"
+        && text.name.as_ref() == b".text"
     {
         let end = position(outsecs, order, Place::ReadOnlyEnd, 0, &[]);
-        if end > 1 {
-            order[..end].rotate_left(1);
+        for i in 1..end {
+            order.swap(i - 1, i);
         }
-    }
-}
-
-/// Each place's notes, in order.
-fn plan(notes: &[Note], shared: bool) -> Vec<(Place, Vec<OutputSectionId>)> {
-    let build_id = notes.iter().find(|n| n.kind == Kind::BuildId);
-    let mut script: Vec<&Note> = notes.iter().filter(|n| matches!(n.kind, Kind::Script(_))).collect();
-    script.sort_by_key(|n| match n.kind {
-        Kind::Script(i) => i,
-        Kind::BuildId | Kind::Orphan => 0,
-    });
-    // The first run of notes the orphans join, and where it is.
-    let (mut run, place): (Vec<&Note>, Place) = match build_id {
-        Some(b) => (vec![b], Place::Front),
-        _ if !script.is_empty() => (std::mem::take(&mut script), Place::ReadOnlyEnd),
-        _ if shared => (Vec::new(), Place::AfterRodata),
-        _ => (Vec::new(), Place::AfterInterp),
-    };
-    for orphan in notes.iter().filter(|n| n.kind == Kind::Orphan) {
-        let at = match run.iter().rposition(|n| n.align >= orphan.align) {
-            Some(i) => i + 1,
-            None => 0,
-        };
-        run.insert(at, orphan);
-    }
-    let ids = |notes: Vec<&Note>| notes.into_iter().map(|n| n.id).collect();
-    let mut runs = vec![(place, ids(run))];
-    if !script.is_empty() {
-        runs.push((Place::ReadOnlyEnd, ids(script)));
-    }
-    runs
-}
-
-/// Where in the note-free `order` the notes for `place` go.
-fn position(
-    outsecs: &[OutputSection],
-    order: &[OutputSectionId],
-    place: Place,
-    first_note: usize,
-    input_ranks: &[usize],
-) -> usize {
-    let read_only = |s: &OutputSection| s.flags & SHF_ALLOC != 0 && s.flags & SHF_WRITE == 0;
-    let after_last =
-        |pred: &dyn Fn(&OutputSection) -> bool| order.iter().rposition(|id| pred(&outsecs[*id])).map_or(0, |i| i + 1);
-    match place {
-        Place::Front => 0,
-        Place::AfterInterp => after_last(&|s| s.flags & SHF_ALLOC != 0 && s.rank <= 3),
-        Place::AfterRodata => {
-            let anchor = order
-                .iter()
-                .position(|id| outsecs[*id].name.as_ref() == b".rodata")
-                .map_or_else(|| after_last(&|s| read_only(s) && s.rank < 27), |index| index + 1);
-            let previous = order
-                .iter()
-                .rposition(|id| {
-                    let section = &outsecs[*id];
-                    input_ranks.get(id.index()).copied().unwrap_or(usize::MAX) < first_note
-                        && read_only(section)
-                        && section.rank == 27
-                        && !bald_layout_section_init::default_statement(&section.name)
-                })
-                .map_or(0, |index| index + 1);
-            anchor.max(previous)
-        }
-        Place::ReadOnlyEnd => after_last(&|s| read_only(s) && s.rank <= 29),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, Note, Place, plan};
+    use super::{Kind, Note, Place, place, plan};
     use bald_layout_merge_types::OutputSectionId;
 
     fn note(id: usize, align: u64, kind: Kind) -> Note {
         Note { id: OutputSectionId::from_usize_unchecked(id), align, kind }
     }
 
-    fn ids(runs: &[(Place, Vec<OutputSectionId>)]) -> Vec<(Place, Vec<usize>)> {
-        let ids = |v: &Vec<OutputSectionId>| v.iter().map(|id| id.index()).collect();
-        runs.iter().map(|(p, v)| (*p, ids(v))).collect()
+    /// The first run and its place, and the script's other notes.
+    fn planned(notes: &[Note], shared: bool) -> (Place, Vec<usize>, Vec<usize>) {
+        let ids = |v: Vec<Note>| v.iter().map(|note| note.id.index()).collect();
+        let (run, place, script) = plan(notes, shared);
+        (place, ids(run), ids(script))
     }
 
     #[test]
     fn orphans_join_the_build_id_sorted_by_alignment() {
         // property(8), extra4, extra8, build ID(4), ABI tag(4)
         let notes = [
-            note(0, 8, Kind::Orphan),
             note(1, 4, Kind::Orphan),
+            note(0, 8, Kind::Property),
             note(2, 8, Kind::Orphan),
             note(3, 4, Kind::BuildId),
             note(4, 4, Kind::Script(2)),
         ];
-        assert_eq!(ids(&plan(&notes, false)), [(Place::Front, vec![0, 2, 3, 1]), (Place::ReadOnlyEnd, vec![4])]);
+        assert_eq!(planned(&notes, false), (Place::Front, vec![0, 2, 3, 1], vec![4]));
     }
 
     #[test]
@@ -251,13 +327,31 @@ mod tests {
             note(5, 4, Kind::Script(3)),
             note(4, 4, Kind::Script(2)),
         ];
-        assert_eq!(ids(&plan(&notes, false)), [(Place::ReadOnlyEnd, vec![0, 4, 5, 1])]);
+        assert_eq!(planned(&notes, false), (Place::ReadOnlyEnd, vec![0, 4, 5, 1], vec![]));
     }
 
     #[test]
     fn with_no_note_placed_the_first_orphan_takes_the_default_place() {
         let notes = [note(1, 4, Kind::Orphan), note(0, 8, Kind::Orphan)];
-        assert_eq!(ids(&plan(&notes, true)), [(Place::AfterRodata, vec![0, 1])]);
-        assert_eq!(ids(&plan(&notes, false)), [(Place::AfterInterp, vec![0, 1])]);
+        assert_eq!(planned(&notes, true), (Place::AfterRodata, vec![0, 1], vec![]));
+        assert_eq!(planned(&notes, false), (Place::AfterInterp, vec![0, 1], vec![]));
+    }
+
+    #[test]
+    fn a_rodata_without_memory_holds_no_notes() {
+        let section = |name: &[u8], flags, sh_type, rank| {
+            let mut section = bald_layout_section_init::empty_section(name, flags, sh_type);
+            section.rank = rank;
+            section
+        };
+        let outsecs = [
+            section(b".gnu.hash", 2, bald_elf_types::SHT_PROGBITS, 5),
+            section(b".data", 3, bald_elf_types::SHT_PROGBITS, 60),
+            section(b".rodata", 0, bald_elf_types::SHT_PROGBITS, 90),
+            section(b".note.mine", 2, bald_elf_types::SHT_NOTE, 5),
+        ];
+        let id = OutputSectionId::from_usize_unchecked;
+        let order = place(&outsecs, &[id(3), id(0), id(1), id(2)], true, || vec![usize::MAX; 4]);
+        assert_eq!(order, [id(0), id(3), id(1), id(2)]);
     }
 }

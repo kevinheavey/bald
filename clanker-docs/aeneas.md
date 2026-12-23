@@ -634,9 +634,11 @@ The suite replaced 379 Kani harnesses:
   output section, which is also the rank of the dynamic merge proofs.
   [SectionKeys](../verification/aeneas/SectionKeys.lean) and [SectionOrder](../verification/aeneas/SectionOrder.lean): the final
   order for x86-64 without a linker script. Sections without memory come last and `.tbss` comes before other zero-filled data
-  (`Final`). `lld_order` covers the sorts of LLD mode. In GNU mode `sort_exact` covers the main sort, and does not cover where
-  `bald-layout-gnu-notes` moves notes. It assumes that no `.plt.got` or `.plt.sec` is without memory or zero-filled, because GNU
-  ld puts those names beside `.plt`. Both take from the inputs that zero-filled data is writable and that nothing is both writable
+  (`Final`). `lld_order` covers the sorts of LLD mode. In GNU mode `sort_exact` covers the main sort. Then
+  [NotePlaces](../verification/aeneas/NotePlaces.lean) moves the allocated notes: every section stays, those that are no notes
+  keep their order, and `Final` still holds (`place_exact`, `property_exact`). It does not say that the notes go where GNU ld has
+  them. Its proof found that a note of a shared library went behind a `.rodata` without memory. `sort_exact` assumes that no
+  `.plt.got` or `.plt.sec` is without memory or zero-filled, because GNU ld puts those names beside `.plt`. Both sorts take from the inputs that zero-filled data is writable and that nothing is both writable
   and code. They say nothing about `--section-start`, `--section-ordering-file` and headerless images.
 - [InitPriorities](../verification/aeneas/InitPriorities.lean) and
   [ConstructorSort](../verification/aeneas/ConstructorSort.lean): in GNU mode Bald reads the priority of a
