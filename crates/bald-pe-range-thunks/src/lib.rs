@@ -15,12 +15,11 @@ use bald_coff_types::{
     IMAGE_SCN_MEM_EXECUTE, IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL, align_of_characteristics,
 };
 use bald_parallel_write::SharedMut;
+use bald_pe_output_field::fits_signed;
+use bald_pe_reloc_field::arm64::{branch_addend, branch_bits, branch_offset_fits};
 use bald_pe_section_plan::SectionPlan;
 use bald_pe_write_plan::OutSec;
-use bald_pe_write_reloc::{
-    arm64_branch_addend, arm64_branch_bits, arm64_branch_offset_fits, fits_signed, write_arm64_absolute_thunk,
-    write_arm64_range_thunk,
-};
+use bald_pe_write_reloc::{write_arm64_absolute_thunk, write_arm64_range_thunk};
 use bald_pe_write_types::{BranchAddend, OutputSectionId, RangeThunk, RelocationSite};
 
 pub type RangeThunks = FxHashMap<RelocationSite, RangeThunk>;
@@ -175,7 +174,7 @@ pub fn sites<'a>(
             }
             let data = object.section_data(header);
             for (relocation_index, relocation) in object.relocs(section_index).enumerate() {
-                let Some(bits) = arm64_branch_bits(relocation.rtype) else {
+                let Some(bits) = branch_bits(relocation.rtype) else {
                     continue;
                 };
                 let at = relocation.virtual_address as usize;
@@ -183,7 +182,7 @@ pub fn sites<'a>(
                 if !thunkable(relocation.rtype, instruction) {
                     continue;
                 }
-                let immediate = BranchAddend::new(arm64_branch_addend(instruction, bits) as i32)
+                let immediate = BranchAddend::new(branch_addend(instruction, bits) as i32)
                     .context("unaligned ARM64 branch addend")?;
                 let site = RelocationSite::from_indices_unchecked(object_index, section_index, relocation_index);
                 let index = relocation.symbol.index();
@@ -548,7 +547,7 @@ pub fn route(
     let thunk_rva = outsecs[out.index()].rva + off;
     let thunk_delta = i64::try_from(i128::from(thunk_rva) - i128::from(site_rva))
         .map_err(|e| int_context(e, "PE ARM64 range-thunk delta exceeds i64"))?;
-    if !arm64_branch_offset_fits(thunk_delta, bits) {
+    if !branch_offset_fits(thunk_delta, bits) {
         bail!("ARM64 range-extension thunk is out of range of its branch");
     }
     // The generic relocation writer applies the original instruction addend.

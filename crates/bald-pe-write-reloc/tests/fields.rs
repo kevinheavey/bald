@@ -1,5 +1,6 @@
 use bald_pe_fast_reloc::write_local_rva;
-use bald_pe_write_reloc::{RelocInput, apply_reloc};
+use bald_pe_reloc_field::RelocInput;
+use bald_pe_write_reloc::apply_reloc;
 
 #[test]
 fn checked_rva_fields_match_general_relocations_at_boundaries() {
@@ -16,7 +17,7 @@ fn checked_rva_fields_match_general_relocations_at_boundaries() {
                     let used = write_local_rva(&mut fast, field, target);
                     let result = apply_reloc(
                         &mut general,
-                        RelocInput {
+                        &RelocInput {
                             target_absolute: false,
                             machine,
                             field,

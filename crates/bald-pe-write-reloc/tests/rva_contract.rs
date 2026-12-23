@@ -2,8 +2,9 @@ use bald_coff_types::{
     IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_I386, IMAGE_REL_AMD64_ADDR32NB,
     IMAGE_REL_ARM64_ADDR32NB, IMAGE_REL_I386_DIR32NB,
 };
+use bald_pe_reloc_field::RelocInput;
 use bald_pe_write_plan::RelocTarget;
-use bald_pe_write_reloc::{RelocInput, apply_reloc, apply_unresolved};
+use bald_pe_write_reloc::{apply_reloc, apply_unresolved};
 
 fn input(machine: u16, rtype: u16, base: u64, target: u64) -> RelocInput {
     RelocInput {
@@ -33,7 +34,7 @@ fn absolute_rvas_reconstruct_the_target_with_the_signed_addend() {
         ] {
             let mut bytes = addend.to_le_bytes();
             let mut bases = Vec::new();
-            apply_reloc(&mut bytes, input(machine, kind, base, target), &mut bases).unwrap();
+            apply_reloc(&mut bytes, &input(machine, kind, base, target), &mut bases).unwrap();
             let rva = u32::from_le_bytes(bytes);
             assert_eq!(rva, expected);
             assert_eq!(base + u64::from(rva), target.checked_add_signed(i64::from(addend)).unwrap());
@@ -50,7 +51,7 @@ fn absolute_rvas_reconstruct_the_target_with_the_signed_addend() {
         ] {
             let mut bytes = addend.to_le_bytes();
             let mut bases = Vec::new();
-            assert!(apply_reloc(&mut bytes, input(machine, kind, base, target), &mut bases).is_err());
+            assert!(apply_reloc(&mut bytes, &input(machine, kind, base, target), &mut bases).is_err());
             assert_eq!(bytes, addend.to_le_bytes());
             assert!(bases.is_empty());
         }
@@ -61,7 +62,7 @@ fn absolute_rvas_reconstruct_the_target_with_the_signed_addend() {
 fn explicit_unresolved_recovery_is_separate_from_strict_relocation() {
     let input = input(IMAGE_FILE_MACHINE_AMD64, IMAGE_REL_AMD64_ADDR32NB, 0x140000000, 0);
     let mut bytes = [0; 4];
-    assert!(apply_reloc(&mut bytes, input, &mut Vec::new()).is_err());
+    assert!(apply_reloc(&mut bytes, &input, &mut Vec::new()).is_err());
     assert!(!apply_unresolved(&mut bytes, input, RelocTarget::absolute_value(0)).unwrap());
     assert!(!apply_unresolved(&mut bytes, input, RelocTarget::placeholder(7)).unwrap());
     assert_eq!(bytes, [0; 4]);
@@ -75,7 +76,7 @@ fn explicit_unresolved_recovery_is_separate_from_strict_relocation() {
 #[test]
 fn i386_reconstructs_addresses_in_its_native_domain() {
     let mut bytes = [0; 4];
-    apply_reloc(&mut bytes, input(IMAGE_FILE_MACHINE_I386, IMAGE_REL_I386_DIR32NB, 0x400000, 0x1234), &mut Vec::new())
+    apply_reloc(&mut bytes, &input(IMAGE_FILE_MACHINE_I386, IMAGE_REL_I386_DIR32NB, 0x400000, 0x1234), &mut Vec::new())
         .unwrap();
     assert_eq!(0x400000u32.wrapping_add(u32::from_le_bytes(bytes)), 0x1234);
 }

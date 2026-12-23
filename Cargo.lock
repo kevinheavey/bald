@@ -17160,8 +17160,9 @@ dependencies = [
  "bald-coff",
  "bald-coff-types",
  "bald-error",
- "bald-output-field",
  "bald-pe-names",
+ "bald-pe-output-field",
+ "bald-pe-reloc-field",
  "bald-pe-resolve-target",
  "bald-pe-write-plan",
  "bald-pe-write-types",
@@ -18226,6 +18227,7 @@ dependencies = [
  "bald-pe-incr-refs",
  "bald-pe-names",
  "bald-pe-pseudo-reloc",
+ "bald-pe-reloc-field",
  "bald-pe-relocation-routing",
  "bald-pe-resolve-target",
  "bald-pe-write-plan",
@@ -18558,6 +18560,8 @@ dependencies = [
  "bald-pe-incr-refs",
  "bald-pe-incr-state",
  "bald-pe-incr-tables",
+ "bald-pe-output-field",
+ "bald-pe-reloc-field",
  "bald-pe-write-plan",
  "bald-pe-write-reloc",
  "bald-pe-write-types",
@@ -19222,6 +19226,7 @@ dependencies = [
  "bald-coff-types",
  "bald-pe-incr-model",
  "bald-pe-incr-state",
+ "bald-pe-reloc-field",
  "bald-pe-write-reloc",
 ]
 
@@ -19564,6 +19569,7 @@ dependencies = [
  "bald-pe-debug-relocations",
  "bald-pe-image-layout",
  "bald-pe-names",
+ "bald-pe-reloc-field",
  "bald-pe-relocation-routing",
  "bald-pe-resolve-target",
  "bald-pe-write-debug",
@@ -19811,6 +19817,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-output-field"
+version = "0.1.0"
+dependencies = [
+ "bald-aarch64-encoding",
+ "bald-binary-read",
+ "bald-coff-types",
+]
+
+[[package]]
 name = "bald-pe-pdb"
 version = "11.0.0"
 dependencies = [
@@ -19881,6 +19896,7 @@ dependencies = [
  "bald-pe-incr-ordered-state",
  "bald-pe-incr-pseudo-state",
  "bald-pe-names",
+ "bald-pe-reloc-field",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
  "bald-pe-write-reloc",
@@ -19903,6 +19919,8 @@ dependencies = [
  "bald-coff-types",
  "bald-error",
  "bald-parallel-write",
+ "bald-pe-output-field",
+ "bald-pe-reloc-field",
  "bald-pe-section-plan",
  "bald-pe-write-plan",
  "bald-pe-write-reloc",
@@ -19976,6 +19994,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-reloc-field"
+version = "0.1.0"
+dependencies = [
+ "bald-aarch64-encoding",
+ "bald-coff-types",
+ "bald-pe-output-field",
+]
+
+[[package]]
 name = "bald-pe-relocation-routing"
 version = "3.0.0"
 dependencies = [
@@ -19983,7 +20010,9 @@ dependencies = [
  "bald-coff-types",
  "bald-error",
  "bald-parallel-write",
+ "bald-pe-output-field",
  "bald-pe-range-thunks",
+ "bald-pe-reloc-field",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
  "bald-pe-write-reloc",
@@ -20671,9 +20700,10 @@ dependencies = [
  "bald-binary-read",
  "bald-coff-types",
  "bald-error",
- "bald-output-field",
  "bald-par",
  "bald-pe-fast-reloc",
+ "bald-pe-output-field",
+ "bald-pe-reloc-field",
  "bald-pe-write-plan",
  "bald-test-support-par",
 ]

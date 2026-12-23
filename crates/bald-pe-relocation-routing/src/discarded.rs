@@ -1,33 +1,16 @@
-//! Discarded i386 locals: GNU zeros the field; LLD preserves the input addend.
+//! Discarded i386 locals: GNU clears the field; LLD preserves the input addend.
 use anyhow::Result;
-use bald_coff_types::{
-    IMAGE_REL_I386_ABSOLUTE, IMAGE_REL_I386_DIR32, IMAGE_REL_I386_DIR32NB, IMAGE_REL_I386_REL32, IMAGE_REL_I386_SECREL,
-    IMAGE_REL_I386_SECTION, Reloc,
+use bald_coff_types::Reloc;
+use bald_pe_output_field::{
+    Failure,
+    discarded::{self, Erased},
 };
-
-enum I386Field {
-    Section,
-    Address,
-    Relative,
-}
-impl I386Field {
-    fn width_and_fixup(self) -> (usize, Option<u16>) {
-        match self {
-            Self::Section => (2, Some(2)),
-            Self::Address => (4, Some(3)),
-            Self::Relative => (4, None),
-        }
-    }
-}
 
 /// What GNU ld leaves in a discarded field of `section`. A pair of zeros ends
 /// a DWARF 4 range list, hiding the functions listed after a discarded one, so
 /// there GNU ld writes ones: an empty range.
-fn clear(section: &[u8], field: &mut [u8]) {
-    field.fill(0);
-    if field.len() >= 4 && matches!(section, b".debug_ranges" | b".zdebug_ranges") {
-        field[0] = 1;
-    }
+fn erased(section: &[u8]) -> Erased {
+    if matches!(section, b".debug_ranges" | b".zdebug_ranges") { Erased::Range } else { Erased::Zero }
 }
 
 /// `gnu`: in a GNU-style link, the name of the section holding the field.
@@ -41,59 +24,16 @@ pub fn field(
     site: u64,
     base: &mut Vec<(u64, u16)>,
 ) -> Result<()> {
-    if machine != bald_coff_types::IMAGE_FILE_MACHINE_I386 {
-        return address_field(bytes, relocation, machine, gnu);
-    }
-    let action = match relocation.rtype {
-        IMAGE_REL_I386_ABSOLUTE => return Ok(()),
-        IMAGE_REL_I386_SECTION => I386Field::Section,
-        IMAGE_REL_I386_DIR32 | IMAGE_REL_I386_SECREL => I386Field::Address,
-        IMAGE_REL_I386_DIR32NB | IMAGE_REL_I386_REL32 => I386Field::Relative,
-        other => {
-            return Err(bald_error::unsupported(format!("unsupported i386 relocation type {other:#x}")));
+    let (at, kind) = (relocation.virtual_address as usize, relocation.rtype);
+    discarded::clear(bytes, at, machine, kind, gnu.map(erased), unloaded, site, base).map_err(|failure| {
+        if let Failure::Outside(width) = failure {
+            return bald_pe_write_reloc::outside(at, width, bytes.len());
         }
-    };
-    let (width, fixup) = action.width_and_fixup();
-    let at = relocation.virtual_address as usize;
-    let len = bytes.len();
-    let field = bytes.get_mut(at..at.saturating_add(width)).ok_or_else(|| {
-        bald_error::implementation::missing_message(format!(
-            "relocation field at {at:#x} (+{width} bytes) is outside the {len:#x}-byte image"
-        ))
-    })?;
-    let Some(section) = gnu else {
-        return Ok(());
-    };
-    clear(section, field);
-    // BFD retains these ordinary loader fixups, including SECTION's HIGH16
-    // and SECREL's HIGHLOW. EH/debug tombstones must remain null under ASLR.
-    if !unloaded && let Some(kind) = fixup {
-        base.push((site, kind));
-    }
-    Ok(())
-}
-
-/// Non-i386 discarded address fields: GNU zeros, LLD retains the addend.
-#[cold]
-fn address_field(bytes: &mut [u8], relocation: Reloc, machine: u16, gnu: Option<&[u8]>) -> Result<()> {
-    use bald_coff_types::{IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64};
-    let width = match (machine, relocation.rtype) {
-        (_, 0) => return Ok(()),
-        (IMAGE_FILE_MACHINE_AMD64, 1) | (IMAGE_FILE_MACHINE_ARM64, 14) => 8,
-        (IMAGE_FILE_MACHINE_AMD64, 10) | (IMAGE_FILE_MACHINE_ARM64, 13) => 2,
-        (IMAGE_FILE_MACHINE_AMD64, 2..=9 | 11) | (IMAGE_FILE_MACHINE_ARM64, 1..=2 | 8 | 17) => 4,
-        _ => {
-            return Err(bald_error::unsupported("unsupported discarded PE address relocation"));
+        if machine == bald_coff_types::IMAGE_FILE_MACHINE_I386 {
+            return bald_error::unsupported(format!("unsupported i386 relocation type {kind:#x}"));
         }
-    };
-    let at = relocation.virtual_address as usize;
-    let field = bytes
-        .get_mut(at..at.saturating_add(width))
-        .ok_or_else(|| bald_error::invalid_invocation("discarded PE relocation field is outside its section"))?;
-    if let Some(section) = gnu {
-        clear(section, field);
-    }
-    Ok(())
+        bald_error::unsupported("unsupported discarded PE address relocation")
+    })
 }
 
 #[cfg(test)]

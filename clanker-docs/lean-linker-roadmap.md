@@ -572,7 +572,7 @@ Rules for these streams, besides [the ones above](#rules-for-these-streams):
 | Stream | Goal | Start with | Reference |
 | --- | --- | --- | --- |
 | 48 | Shared setup and lemmas (finished, see below) | | `CoreLink*` |
-| 49 | PE relocations | `bald-pe-write-reloc` | `PeLinkReloc*` |
+| 49 | PE relocations ([finished](pe-relocations.md#balds-own-code)) | | `PeLinkReloc*` |
 | 50 | PE imports, exports and base relocations ([finished](aeneas.md#crates-against-the-reference-linkers)) | | `PeLinkTables*`, `PeLinkReloc*` |
 | 51 | Mach-O relocations | `bald-macho-reloc`, `bald-macho-reloc-target` | `MachoLinkReloc*` |
 | 52 | **Finished.** Mach-O chained fixups and export trie | `bald-macho-chain-encoding`, `bald-macho-export-trie` | `MachoLinkTablesChain*`, `MachoLinkTablesTrie`, `MachoLinkImage*` |
@@ -591,6 +591,9 @@ patch write them. The same section lists the functions without a theorem, and wh
 **Stream 53** is finished. [Its theorems](aeneas.md#mach-o-unwind-tables-and-frames) cover the encoded table, the
 compaction and encodings of its entries, and the padding of `__eh_frame`. The same section lists
 the functions without a theorem, and why.
+
+**Stream 49** is finished. [PE relocations](pe-relocations.md#balds-own-code) lists its theorems and
+the functions without one.
 
 The shared setup is done. [aeneas.md](aeneas.md#crates-against-the-reference-linkers)
 lists each format's catalog, how to import the reference's definitions, and the

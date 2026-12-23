@@ -1275,7 +1275,8 @@ diagnostic byte failed the corresponding assertions in separate runs.
   RVAs and a signed addend. The wide oracle uses image base 0x140000000.
   Diagnostic construction and disposal are stubbed. Native
   [dispatch tests](../crates/bald-pe-write-reloc/tests/relative_contract.rs)
-  check the actual errors and high image base.
+  check the actual errors and high image base. Lean has since replaced
+  the PE1 proof, for every relocation type.
 
 ## What the inventory measures
 
@@ -1379,8 +1380,8 @@ the fraction of all bugs ruled out.
 
 | ID | Tier | State | Production code | Kani evidence | Claim and completion test |
 | --- | --- | --- | --- | --- | --- |
-| PE1 | S | Partial | [pe-write-reloc::write_relative32](../crates/bald-pe-write-reloc/src/lib.rs#L70) | [relative_exact](../verification/aeneas/GnuReach.lean#L319) | The GNU fast path checks a small image. Compare the general writer to the widened displacement oracle on ordinary AMD64 inputs for all six biases. Cover a high image base, signed endpoints and refusal outside the writer's documented domain. |
-| PE2 | S | Open | [pe-range-thunks::route](../crates/bald-pe-range-thunks/src/lib.rs#L521) | — | Two sites share one reserved thunk. Check who initializes its bytes when the designated writer itself reaches the target. Decode both routes and require a unique thunk writer and reachable destinations. |
+| PE1 | S | Lean | [pe-reloc-field::write_relative32](../crates/bald-pe-reloc-field/src/lib.rs#L54) | [apply_follows](../verification/aeneas/PeRelocApply.lean#L741) | Every relocation type, target, site, image base and addend agrees with the reference linker's rule, and a refusal changes nothing. The six REL32 biases are one case. |
+| PE2 | S | Open | [pe-range-thunks::route](../crates/bald-pe-range-thunks/src/lib.rs#L520) | — | Two sites share one reserved thunk. Check who initializes its bytes when the designated writer itself reaches the target. Decode both routes and require a unique thunk writer and reachable destinations. |
 | PE3 | S | Lean | [pe-pseudo-reloc::apply_narrow_address](../crates/bald-pe-pseudo-reloc/src/lib.rs#L288) | [narrow_exact](../verification/aeneas/PseudoField.lean#L218) | For a table of any number of reservations in input order, only a relocation at a reserved site, against an ordinary address and of the 32-bit address type of x64 or ARM64, may wrap. Its field then gets the sum modulo 4 GiB and a HIGHLOW record of the site. Everything else changes nothing. |
 | PE4 | S | Open | [pe-incr-reserve::reserve](../crates/bald-pe-incr-reserve/src/lib.rs#L41) | — | The shift helpers leave alias propagation open. Model one raw prefix, a virtual tail, a COMMON and an alias. Verify section extent, unchanged raw positions and consistent aligned movement at every consumer of the shift. |
 | PE5 | A | Lean | [pe-gnu-reach::overflows](../crates/bald-pe-gnu-reach/src/lib.rs#L75) | [overflows_exact](../verification/aeneas/GnuReach.lean#L149) | For every machine, type, address and addend, the check refuses exactly the fields that integer arithmetic puts out of BFD's reach. It covers i386's wrapped distance, AMD64's absolute ADDR32NB with a cancelling addend, and the undefined weak target that a plain REL32 may miss. |
