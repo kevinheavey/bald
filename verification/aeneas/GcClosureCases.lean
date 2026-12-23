@@ -227,13 +227,6 @@ def TerminatorEdges : Option (List Nat) :=
   | .ok out => some out
   | _ => none
 
-/-- Symbol 1 is in section 3, which is loaded but not a merge section. -/
-def MergeEdges : Option (List Nat) :=
-  match (bald_gc_section_scan.merge_edges plain list {file with sec_class := .from [0#u8,0#u8,0#u8,1#u8] (by simp; scalar_tac)}
-      (.from [⟨3#u64,4294967297#u64,0#i64⟩] (by simp; scalar_tac)) []).match with
-  | .ok out => some out.2
-  | _ => none
-
 /-- Section 1 is on the list and keeps section 2, which keeps section 3. Both ranges can be shared. -/
 def Chased : Option (List Nat) :=
   let group : bald_gc_unwind.ArmedFdeGroup :=

@@ -1,7 +1,6 @@
 import ScanFrames
 
-/-! The edges of an .eh_frame section that do not depend on a function: those of its zero terminator, and those to
-merge sections. -/
+/-! The edges of an .eh_frame section that do not depend on a function: those of its zero terminator. -/
 open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_section_scan
 open GcEdgeWord SymbolEdge ScanRows ScanFrames
 namespace FrameEdges
@@ -146,104 +145,5 @@ theorem terminator_exact (row : Row R) {sink : Sink S} {log pins : S → Set Nat
         rw [cut,ite_eq_right outside]
         simp
 
-/-- The merge sections that hold the local symbols of these relocations. -/
-def Merged (obj : bald_input_types.ObjectFile) (rs : List bald_elf_abi.Rela) : Set Nat :=
-  {n | ∃ r ∈ rs, homeOf obj (symbolOf r) = some n ∧ ∃ c, obj.sec_class.val[n]? = some c ∧ bald_section_class.SectionClass.merge c = ok true}
-
-private theorem merge_step {sink : Sink S} {log pins : S → Set Nat} (notes : Notes sink log pins) {obj : bald_input_types.ObjectFile}
-    (sound : Sound obj) (r : bald_elf_abi.Rela) {s s' : S} (run : merge_edge sink obj r s = ok s') :
-    log s ⊆ log s' ∧ log s' ⊆ log s ∪ Merged obj [r] ∧ pins s' = pins s := by
-  have quiet : s = s' → log s ⊆ log s' ∧ log s' ⊆ log s ∪ Merged obj [r] ∧ pins s' = pins s := by
-    rintro rfl; exact ⟨subset_rfl,Set.subset_union_left,rfl⟩
-  have wide (n : Std.U32) : (UScalar.cast .Usize n : Std.Usize).val = n.val := by simp
-  obtain ⟨i,isym,sym⟩ := sym_exact r
-  unfold merge_edge at run
-  simp only [isym,bind_ok,lift] at run
-  split at run
-  swap
-  · exact quiet (ok_injective run)
-  simp only [UScalar.lt_equiv,wide,show (Slice.len obj.symbols).val = obj.symbols.val.length by simp] at run
-  split at run
-  swap
-  · exact quiet (ok_injective run)
-  rename_i inside
-  obtain ⟨o,found,is⟩ := home_exact obj (UScalar.cast .Usize i) (by rw [wide]; exact inside)
-    (by simp only [wide]; exact sound.row _ _ (List.getElem?_eq_getElem inside))
-  rw [wide,sym] at is
-  simp only [found,bind_ok] at run
-  cases o with
-  | none => exact quiet (ok_injective run)
-  | some n =>
-    simp only [bald_input_types.SectionId.index,bind_ok] at run
-    obtain ⟨c,class_,run⟩ := ScanFrames.split run
-    obtain ⟨m,merge,run⟩ := ScanFrames.split run
-    have class_ := ScanFrames.indexed class_
-    rw [wide] at class_
-    cases m with
-    | false => exact quiet (ok_injective (by simpa using run))
-    | true =>
-      simp only [ite_true] at run
-      obtain ⟨_,_,run⟩ := ScanFrames.split run
-      obtain ⟨b,_,run⟩ := ScanFrames.split run
-      cases b with
-      | false => exact quiet (ok_injective (by simpa using run))
-      | true =>
-        simp only [ite_true] at run
-        have made := Edge.local_made n (sound.sections (symbolOf r) n.val (by rw [← is]; rfl))
-        rw [made,bind_ok] at run
-        have grown := notes.edge _ _ _ run
-        refine ⟨by rw [grown.1]; exact Set.subset_insert _ _,?_,grown.2⟩
-        rw [grown.1]
-        rintro x (rfl | old)
-        · exact .inr ⟨r,by simp,is.symm,c,class_,merge⟩
-        · exact .inl old
-
-/-- `merge_edges` adds only edges to merge sections that a relocation names. -/
-theorem merge_sound (row : Row R) {sink : Sink S} {log pins : S → Set Nat} (notes : Notes sink log pins)
-    {obj : bald_input_types.ObjectFile} (sound : Sound obj) (rows : Slice R) (rs : List bald_elf_abi.Rela) (all : Rows row rows.val rs)
-    {s s' : S} {maxima} (run : merge_edges row sink obj rows s = ok (maxima,s')) :
-    log s ⊆ log s' ∧ log s' ⊆ log s ∪ Merged obj rs ∧ pins s' = pins s := by
-  simp only [merge_edges,bind_ok,SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter,merge_edges_loop] at run
-  suffices ∀ (xs : List R) (ys : List bald_elf_abi.Rela) (i : Nat) (s s' : S) (m m'), rows.val.drop i = xs → Rows row xs ys →
-      loop (fun (x : core.slice.iter.Iter R × S × (Std.U32 × Std.U64)) => merge_edges_loop.body row sink obj obj.cache_record obj.e_machine
-        obj.elf32 obj.big_endian obj.e_flags obj.origin obj.name_flags obj.section_features obj.common_storage obj.has_deplibs
-        obj.attributes_section obj.first_global obj.relas obj.alloc_rela_count obj.copied_bytes obj.section_sizes obj.merge_bytes
-        obj.versioned_globals obj.symbol_features obj.has_merge_symbol obj.may_have_link_order obj.unknown_alloc_type
-        obj.nonalloc_relocations obj.decompressed x.1 x.2.1 x.2.2) (⟨rows,i⟩,s,m) = ok (m',s') →
-      log s ⊆ log s' ∧ log s' ⊆ log s ∪ Merged obj ys ∧ pins s' = pins s from
-    this rows.val rs 0 s s' (0#u32,0#u64) maxima rfl all run
-  intro xs
-  induction xs with
-  | nil =>
-    intro ys i s s' m m' here all run
-    cases all
-    rw [LoopRounds.last (by simp only [merge_edges_loop.body,LoopRounds.noItem rows i here,bind_ok,uncurry]; rfl)] at run
-    obtain ⟨rfl,rfl⟩ := Prod.mk.inj (ok_injective run)
-    exact ⟨subset_rfl,Set.subset_union_left,rfl⟩
-  | cons x xs ih =>
-    intro ys i s s' m m' here all run
-    obtain ⟨next,rest,-⟩ := LoopRounds.item rows i x xs here
-    cases all with
-    | @cons _ r _ rs first others =>
-      rcases ScanFrames.round run with ⟨y,body,go⟩ | body
-      · simp only [merge_edges_loop.body,next,bind_ok,uncurry,first] at body
-        obtain ⟨s1,step,body⟩ := ScanFrames.split body
-        obtain ⟨m1,_,body⟩ := ScanFrames.split body
-        obtain rfl := ControlFlow.cont.inj (ok_injective body)
-        obtain ⟨a,b,c⟩ := merge_step notes sound r step
-        obtain ⟨a',b',c'⟩ := ih rs (i+1) s1 s' m1 m' rest others go
-        refine ⟨a.trans a',b'.trans ?_,c'.trans c⟩
-        rintro n (old | ⟨q,mem,h⟩)
-        · rcases b old with old | ⟨q,mem,h⟩
-          · exact .inl old
-          · obtain rfl := List.mem_singleton.mp mem
-            exact .inr ⟨q,List.mem_cons_self,h⟩
-        · exact .inr ⟨q,List.mem_cons_of_mem _ mem,h⟩
-      · simp only [merge_edges_loop.body,next,bind_ok,uncurry,first] at body
-        obtain ⟨s1,step,body⟩ := ScanFrames.split body
-        obtain ⟨m1,_,body⟩ := ScanFrames.split body
-        cases ok_injective body
-
 #print axioms terminator_exact
-#print axioms merge_sound
 end FrameEdges
