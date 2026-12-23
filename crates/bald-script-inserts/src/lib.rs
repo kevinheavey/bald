@@ -19,6 +19,10 @@ pub fn apply(sections: &mut Sections) -> Result<()> {
     for insert in &inserts {
         let range = insert.commands.start..insert.commands.end;
         let group: Vec<_> = order.iter().copied().filter(|index| range.contains(index)).collect();
+        // LLD looks for the anchor only to move outputs; assignments stay in place.
+        if sections.lld && !group.iter().any(|&index| moves(commands[index].as_ref().unwrap())) {
+            continue;
+        }
         order.retain(|index| !range.contains(index));
         let base: Vec<_> = order.iter().map(|&index| commands[index].as_ref().unwrap()).collect();
         let at = insert_position(&base, insert, sections.lld)?;
@@ -43,11 +47,13 @@ pub fn apply(sections: &mut Sections) -> Result<()> {
     sections.replace_commands(reordered);
     Ok(())
 }
+fn moves(command: &Command) -> bool {
+    matches!(command, Command::Output(_) | Command::Discard(_))
+}
 /// Where GNU ld puts an INSERT's commands: after the named description, or
 /// after the one before it for BEFORE; past the symbol assignments there,
 /// but ahead of a `.` assignment, which positions what follows it.
 fn insert_position(commands: &[&Command], insert: &bald_script_decls::Insert, lld: bool) -> Result<usize> {
-    let output = |command: &&Command| matches!(command, Command::Output(_) | Command::Discard(_));
     let Some(anchor) = insert.anchor() else { return Ok(commands.len()) };
     let named = |command: &&Command| matches!(command,Command::Output(os) if &os.name==anchor);
     let Some(found) = commands.iter().position(named) else {
@@ -58,7 +64,7 @@ fn insert_position(commands: &[&Command], insert: &bald_script_decls::Insert, ll
     }
     let (from, mut ignore_dot) = match insert.after() {
         true => (found + 1, false),
-        false => match commands[..found].iter().rposition(output) {
+        false => match commands[..found].iter().rposition(|command| moves(command)) {
             Some(before) => (before + 1, false),
             // Before the first description: past the `.` assignment that
             // starts the script, which GNU ld's walk passes over.

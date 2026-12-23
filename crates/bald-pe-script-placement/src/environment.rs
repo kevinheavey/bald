@@ -20,6 +20,26 @@ pub struct Environment<'a, 'p> {
     /// The script, for its location symbols (GNU ld PR 32867).
     pub script: &'a bald_script_sections::Sections,
 }
+impl<'a> Environment<'a, '_> {
+    /// `--defsym q=data` resolves with the image's other aliases, after the
+    /// script's symbols. Until then `q` reads as `data`.
+    fn target<'n>(&self, mut name: &'n [u8]) -> &'n [u8]
+    where
+        'a: 'n,
+    {
+        for _ in 0..self.prepared.alternate_by_source.len() {
+            if self.values.contains_key(name)
+                || self.symbols.absolutes.contains_key(name)
+                || self.symbols.definitions.contains_key(name)
+            {
+                break;
+            }
+            let Some(&next) = self.prepared.alternate_by_source.get(name) else { break };
+            name = next;
+        }
+        name
+    }
+}
 impl BaseEnv for Environment<'_, '_> {
     fn defined(&self, name: &[u8]) -> bool {
         self.defined.contains(name)
@@ -32,6 +52,7 @@ impl BaseEnv for Environment<'_, '_> {
         self.current.map(|id| SectionRef::Output(id.index() as u32))
     }
     fn symbol(&self, name: &[u8]) -> Option<u64> {
+        let name = self.target(name);
         self.values
             .get(name)
             .map(|v| v.value)
@@ -50,6 +71,7 @@ impl BaseEnv for Environment<'_, '_> {
             })
     }
     fn symbol_section(&self, name: &[u8]) -> Option<SectionRef> {
+        let name = self.target(name);
         self.values
             .get(name)
             .and_then(|v| v.out)

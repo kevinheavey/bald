@@ -20,7 +20,7 @@ def exported (os : Array Object) : Std.HashSet Name := Id.run do
 
 def report (names : Array String) (os : Array Object) (pairs : Array (Key × Key)) : String := Id.run do
   let show' := fun (k : Key) =>
-    let s := ((os.getD k.1 ⟨0,0,0,#[],#[]⟩).sections.getD k.2 default).name
+    let s := ((os.getD k.1 ⟨0,0,0,#[],#[],{},false⟩).sections.getD k.2 default).name
     s!"{names.getD k.1 "input"}:({(String.fromUTF8? s).getD "?"})"
   let mut copies : Std.HashMap Key (Array Key) := {}
   let mut order := #[]
@@ -45,6 +45,7 @@ def link (o : Options) (all dynamic : Bool) (fixed : List Name) (known : ByteArr
     used := used.insert name
     names := names.push name
   let os ← (files.toArray.zip names).mapM fun (b,name) => (LinkEdit.decode b).mapError fun e => s!"{name}: {e}"
+  Relr.Elf.need (os.all (·.format == {})) "--icf supports little-endian ELF64 only"
   let os ← selectGroups os
   let visible := if dynamic then exported os else {}
   let q : Request := ⟨all,o.keepUnique,fun n => fixed.contains n || visible.contains n⟩

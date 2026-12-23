@@ -544,6 +544,8 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   page size, since glibc refuses a library otherwise. One that would share a
   page with another LOAD names the next page boundary: loaders map the whole
   page of an address inside one, over the neighbour's contents.
+  One whose sections were all dropped gets the first page boundary after the
+  LOADs before it, since glibc refuses a library whose last LOAD ends at zero.
 - In LLD mode an empty `.bss` at the end of a read-only `PHDRS` LOAD does not
   extend its memory past its file bytes, which loaders refuse. ld.lld drops
   the section when `--gc-sections` leaves it no input, or makes the segment
@@ -709,6 +711,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
 - Every option in GNU ld's, gold's and lld's `--help` is implemented,
   accepted as a no-op, or refused by name with a reason (MRI scripts,
   `--split-by-reloc`, options for architectures bald does not target).
+- `ld.lld --help` and `ld.bfd --help` (`bald --help-all`) name the options
+  that LLD's help lists and Bald implements, because configure scripts search
+  this text before using an option (Limine requires
+  `--fix-cortex-a53-843419`). Refused options and no-ops are not listed.
 - `bald`, `bald-elf`, `ld` and `ld.lld` report Bald's version and LLD
   compatibility for build-tool probes. `ld.bfd` retains the GNU ld probe
   banner. The Mach-O, MSVC and WebAssembly LLD drivers report LLD compatibility
@@ -897,11 +903,15 @@ An ELF patch moves a function that outgrew its place and leaves a jump
 there. A jump serves only references to the entry, so a full link that
 finds one to `function+offset`, or a load from a function, records it, and
 such an image's patches lay out again what refers to a function they move.
-The first such reference an edit adds links in full. So does a changed
-object with a section no patch writes (one not loaded, other than debug
-information: SystemTap's `.note.stapsdt`), and one whose part of a section
-the program names itself (`.cmds`) changed size: a first and a last object
-may bound it. A `.data.NAME`, `.rodata.NAME` or the like is such a part
+The first such reference an edit adds links in full. A program that reads a
+function's bytes through a pointer (to copy or hash its code; at `-fPIE`
+every such read is one) shows no relocation that says so: after a patch it
+finds the jump. Link such a program with `--no-incremental`.
+
+A changed object also links in full if it has a section no patch writes (one
+not loaded, other than debug information: SystemTap's `.note.stapsdt`), or if
+its part of a section the program names itself (`.cmds`) changed size: a first
+and a last object may bound it. A `.data.NAME`, `.rodata.NAME` or the like is such a part
 where its object has no symbol `NAME`: `-fdata-sections` names a section
 after its symbol (of 20,000 such sections in the system's and Rust's
 libraries, 4 are not). One named as a symbol of its object is taken for
@@ -910,8 +920,9 @@ compiler output; name such a table as a C identifier, or link with
 
 Assembly may split code over sections and run on from one into the next.
 The section's last bytes show it on AArch64, x86-64 and RISC-V: not a branch,
-a trap, filler, eight zeros, or a call that ends a function with a size (on AArch64 also not
-an `exit` system call). No compiled code, nor any in glibc, musl, libstdc++ or
+a trap, filler (on RISC-V after another end), eight zeros, an `exit` system
+call, or a call that ends a function with a size. Other system calls return.
+No compiled code, nor any in glibc, musl, libstdc++ or
 libgcc, is taken for it; nine of OpenSSL's x86-64 objects, with tables at the
 end of `.text`, are, which costs only speed. x86-64 instructions cannot be read
 backwards: one in 30 has an operand that looks like an end, and code that runs
@@ -1170,6 +1181,9 @@ prefix and takes three bytes when replaced by a NOP.
   `-allow_dead_duplicates` and `-sectobjectsymbols` are ignored with a
   warning, as ld64.lld does. `-weak_reference_mismatches` takes only
   `non-weak`.
+- `-current_version` and `-compatibility_version` are checked in any link and
+  recorded only in a dylib, as in ld-1267. LLD refuses them elsewhere, but
+  SQLite's configure tests for them by linking an executable.
 - Exported and unexported symbol lists cannot be combined.
 - A `-alias` name is global even when its target is hidden, as in ld64
   (`AliasAtom` is `scopeGlobal`); only the export lists hide it. ld64.lld
@@ -1191,7 +1205,11 @@ prefix and takes three bytes when replaced by a NOP.
   - A `-static` executable gets no chained fixups, so its initializers stay
     in `__mod_init_func` rather than becoming `__init_offsets`.
   - An x86_64h object is refused in a plain x86_64 image; plain x86_64
-    objects may go into an x86_64h image.
+    objects may go into an x86_64h image. armv7s and armv7 are alike.
+    arm64 and arm64e objects do not mix, nor armv7k with other 32-bit ARM
+    ones. ld64.lld mixes arm64 and arm64e, and a signed call through an
+    unsigned pointer then traps. `-allow_sub_type_mismatches` allows any
+    mix, and `-r` makes an arm64e object of one.
   - A function placed anywhere, as `-dead_strip` or `-order_file` may put
     it, keeps its address modulo its section's alignment
     (`alignmentForAddress`), so data that hand-written code keeps aligned
@@ -1740,7 +1758,10 @@ See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
   lld's, which only aligns that input. Under a linker script, islands and
   pads take their addresses from the final placement of the input they go
   with: the body, replayed around them (`. = ALIGN(4096)`), does not move
-  inputs by the inserted sizes.
+  inputs by the inserted sizes. In GNU mode the PLT entries of a BTI shared
+  library take 24 bytes with a `bti c`, as in executables, when a script,
+  `--section-start` or 64 MiB of code may put a veneer before a call; GNU ld
+  keeps 16-byte entries and adds a `bti c; b` stub after the PLT.
 - A `CLASS` whose members spill between far-apart `MEMORY` regions gets its
   thunks and erratum stubs after the spills settle. Room for the stubs can
   spill more members; the stubs are then planned again on that layout. Each
@@ -1833,7 +1854,9 @@ EABI5 little-endian only (`-m armelf_linux_eabi` or `armelf`).
   groups is the word-aligned start of the symbol's load segment.
 - **Unwind tables.** Code without unwind information more than 1 GiB from
   `.ARM.exidx` gets no `EXIDX_CANTUNWIND` entry, in both modes: a PREL31 field
-  cannot name it. Described code out of reach is an error.
+  cannot name it. A row up to a table's length out of reach of code it only
+  marks names the lowest address it can. Described code out of reach of its
+  sorted row is an error.
 - A conditional Thumb B.W to an import uses the PLT entry's Thumb stub and
   must be within ±1 MiB.
 - **TLS**: an executable's GD/LD `tls_index` for its own TLS gets a dynamic

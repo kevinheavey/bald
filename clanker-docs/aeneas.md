@@ -95,7 +95,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 207 Kani harnesses:
+The suite replaced 253 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -356,6 +356,34 @@ The suite replaced 207 Kani harnesses:
   The queue keeps the pieces that still need a store, in file order. Iterators over the runs
   and the thread pool are outside the theorems. Plain tests cover `write_runs` at every start
   offset around the end of a short output, with one worker and with four.
+- [OrdinalRanks](../verification/aeneas/OrdinalRanks.lean): for any number of ordinals and
+  any block size, distinct ordinals below the total get distinct output slots with no gap, and
+  the check refuses a repeated or too large ordinal. The marks are a serial fold of ORs. The
+  atomic OR, the thread pool and the raw writes of `in_ordinal_order` are outside the theorems.
+- [MergeScanBlob](../verification/aeneas/MergeScanBlob.lean): the merge-scan blob of a cache
+  record, for any number of sections and tables of any length. The planner accepts exactly
+  the well-formed sections whose blob fits, and each field can be read back from its place.
+  The theorems assume that the bytes of each table fit in `usize`, as they do in memory.
+- [DecodedRows](../verification/aeneas/DecodedRows.lean): the rows of a relink cache, for
+  any number of rows and any decoder. The slots that several workers fill join to the rows
+  and hashes that one worker collects. The threads themselves are outside the theorems.
+- [RepeatedPaths](../verification/aeneas/RepeatedPaths.lean): a walk over the rows of a
+  shard keeps the last row with each path and adjusts it once, for any rows and hash
+  collisions. A list stands for the hash table, and `shard_order` is outside the theorems.
+- [PublishOnce](../verification/aeneas/PublishOnce.lean): a written file is published by one
+  exchange or rename, for arbitrary operations and errors. An operation that a theorem does
+  not mention can panic, so the code does not run it. Aeneas ignores destructors, so a native
+  test tries all outcomes with the guard that removes the temporary file.
+- [ProviderLists](../verification/aeneas/ProviderLists.lean): the archive index lists every
+  member that defines a symbol, in archive order, for any members and symbols. The index with
+  one provider per symbol accepts exactly distinct IDs inside its domain.
+  [ProviderChoice](../verification/aeneas/ProviderChoice.lean): the provider chosen is the
+  first member that defines the symbol and is not selected, whatever was selected or released
+  before (Kani checked two fixed indexes of three members). A list of rows stands for
+  `RaggedTable`, and the heap in `IdProviderQueue` is outside the theorems.
+- [NameLookup](../verification/aeneas/NameLookup.lean): `c_str_hash2` returns the bytes before
+  the first NUL, with the key that `name_key` gives those bytes, for any table and offset (Kani
+  checked one table of six bytes). A search by bytes stands for the SIMD scan `nul_len`.
 - [SectionStep](../verification/aeneas/SectionStep.lean): `place_label` gives an
   output section the address and file offset of the [placement model](dyn-place.md),
   and refuses exactly what overflows. The words reserved in a lazy GOT end on the
@@ -467,6 +495,35 @@ The suite replaced 207 Kani harnesses:
   [ReportPaths](../verification/aeneas/ReportPaths.lean): where a garbage collection report,
   a time trace and a separate debug file go, for any names.
 
+- PE command lines, from the 34 Kani harnesses of eleven crates:
+  - [PeSwitch](../verification/aeneas/PeSwitch.lean): a slash switch such as `/nxcompat:no` replaces its own setting, and a
+    refused value changes nothing. [PeProtection](../verification/aeneas/PeProtection.lean) covers the five that need
+    lld-link's option table. [PeHeaderSwitch](../verification/aeneas/PeHeaderSwitch.lean): GNU's switches
+    for DLL characteristics, where a relocation switch also decides those it depends on.
+  - [PeAutoImport](../verification/aeneas/PeAutoImport.lean) and [PeVersions](../verification/aeneas/PeVersions.lean): automatic imports and
+    MinGW's subsystem version after any number of options, given the parsed numbers.
+    [PeIndexList](../verification/aeneas/PeIndexList.lean): the last ThinLTO index list. [PeEntry](../verification/aeneas/PeEntry.lean): the
+    entry request after any number of options.
+  - [PeXlink](../verification/aeneas/PeXlink.lean): `--Xlink` forwards its operand unchanged, whatever it is.
+    [PePluginOption](../verification/aeneas/PePluginOption.lean) and [PeIgnored](../verification/aeneas/PeIgnored.lean): which options are
+    ignored. [PeExclusions](../verification/aeneas/PeExclusions.lean): the names in an exclusion list of any length.
+  - [PePadding](../verification/aeneas/PePadding.lean) and [PeBase](../verification/aeneas/PeBase.lean): `/functionpadmin` and
+    `/base` read any number in any radix, if an
+    ASCII character starts and ends the operand. [PeFunctionPadding](../verification/aeneas/PeFunctionPadding.lean): the padding
+    of any number of objects. The theorem takes the flags of each compile record as given,
+    and a native test reads them from COFF objects.
+  - [PeDefaults](../verification/aeneas/PeDefaults.lean) and [PeOutputName](../verification/aeneas/PeOutputName.lean): the default image, import
+    library and side files for paths of any bytes. [PeConflicts](../verification/aeneas/PeConflicts.lean): which conflict
+    or bad size is reported. [PeEmulation](../verification/aeneas/PeEmulation.lean): the first option that the
+    emulation refuses. [PeParserMode](../verification/aeneas/PeParserMode.lean): what the parser asks of its mode.
+  - [PeDll](../verification/aeneas/PeDll.lean), [PeCharacteristics](../verification/aeneas/PeCharacteristics.lean) and
+    [PeDefinitions](../verification/aeneas/PeDefinitions.lean): the output mode after `/dll`, the header bits of the
+    resolved options, and the section directives of any number of definition files that merge
+    without running out of room.
+
+  The handler of `bald-args-pe-options` as a whole is too large for these theorems. Native tests
+  check that each address option leaves the other requests alone.
+
 Lean models only what the fork declares. If the caller of such a closure reads
 the captured variables afterwards, the generated Lean does not type-check.
 `bald-input-rank` needs `types = ["std.path.PathBuf"]` in the catalog,
@@ -475,25 +532,27 @@ foreign functions, and their signatures can use those types. Do not model `PathB
 fork: the CLI proofs define it themselves. Negation without overflow checks is
 supported for Lean only.
 
-Closures can keep, receive and return borrows, including the tasks of a
-`bald-par` scope and allocations in an arena. The fork's
-[examples](https://github.com/kevinheavey/aeneas/blob/lean-fixes/tests/src/closure_borrows.rs)
-cover the supported shapes. Three limits remain:
-
-- A closure that returns a mutable borrow of its argument works with
-  `Option::map` and `and_then`. With another generic function the generated Lean
-  usually does not type-check.
-- In a function that is generic over `F: Fn`, a closure must not return an iterator
-  that holds another closure. Charon then keeps `FnOnce::Output` as an associated
-  type, which Aeneas rejects ("could not find … Output"). Pass `&f` itself to
-  `map`, as `group` in `bald-stable-buckets` does.
-- A function with `'a: 'b` which turns an `&'a mut` borrow into an `&'b mut` one
-  is rejected. Use one lifetime.
-
 A crate that uses `try_fold` needs `exclude = ["core::ops::try_trait::Residual"]`
 in the catalog. That breaks the recursion between `Try` and `Residual`. Aeneas
-ignores destructors, so proofs about `Drop`, as in `bald-atomic-write`, stay on
-Kani.
+ignores destructors, so a claim about `Drop` needs a native test or stays on Kani.
+
+Where a harness had only a few possible inputs, a plain test that runs all of them proves as
+much. These tests replaced five harnesses:
+
+- [special-output](../crates/bald-special-output/src/lib.rs): a failed link removes its
+  temporary file at most once, and never a file that reused its name. All 128 combinations run
+  against real files, and a counter also catches an unlink that is retried at once.
+- [lto-assembly](../crates/bald-lto-assembly/src/combined/stages.rs): each assembly output is
+  named after its LLVM task ID, for every pair of IDs up to ten.
+- [lto-index](../crates/bald-lto-index/tests/index_operands.rs): the plugin gets both
+  index-list operands in their order, for every spelling and kind of output. The
+  [CLI index](cli-proof-coverage.md) lists only proofs, so it no longer names this rule.
+- [section-hints](../crates/bald-section-hints/tests/stable_id.rs): a cached output name keeps
+  its number, and no other slice is taken for a cached name.
+
+The two harnesses in [kept_text.rs](../crates/bald-section-hints/tests/kept_text.rs) are still on
+Kani: their names have twelve arbitrary bytes. Aeneas can translate the code since `32e45c4a` in
+the fork, which lets a function return a byte string literal.
 
 ### Parallel code
 
@@ -562,6 +621,73 @@ These parallel functions do not translate: `has_version`, `matches_parts`, `alon
 borrows, and `sweep_pre` and `bald_join::ordered`, which are internal errors of Aeneas. A function
 of another crate used directly as a closure, such as `.reduce(|| 0, u64::saturating_add)`, gives a
 type that Lean cannot parse. Write `|a, b| a.saturating_add(b)`.
+
+### Rust that Aeneas rejects
+
+Streams 75 and 76 fixed what they could in the fork, with a small Rust test for each fix.
+
+To move the pin, first translate every catalog crate with the old and the new Aeneas and compare
+the Lean. Proofs of a crate whose translation is the same still hold, unless the Lean library
+changed. Run the crates that differ, and `check-aeneas.sh` with `--control`, `--cli` and `--reference`.
+
+**Fixed in the fork:**
+
+- **Memory.** Charon copies the code after a nested condition into each arm, which used more than
+  15 GB for `resolve_general`, `bin_core` and `apply_relocations`. With `--no-code-duplication`
+  it emits jumps, and the fork turns those into flags or shared code. Each function then
+  takes under a minute and 350 MB. Use `--labels` with `--try`, or `labels = true` in a catalog entry.
+  It is an option because it changes the generated Lean, which existing proofs depend on.
+- **Typed indices.** `outsecs[id]` translates with `labels`. Without it, the runner still
+  excludes those `Index` impls.
+- **Function pointers** that take and return values or shared borrows, as fields and arguments.
+- **`dyn` traits** behind shared references and boxes.
+- **Pointer addresses.** `ptr.addr()` and `ptr as usize` translate to an opaque number, so a proof
+  needs a hypothesis for any fact about it, such as two addresses being different.
+- **`bald-output-header-layout::of`, `bald-gc-closure::expand_pre` and `Chunks::push`** translate
+  as they are, and Lean accepts the result.
+- **A wrong translation.** After a loop over `iter_mut()`, an `if` made Aeneas drop the
+  iterator's final value. Lean rejected the result as ill-typed.
+
+**Closures** can keep, receive and return borrows, including the tasks of a `bald-par` scope and
+allocations in an arena. The fork's
+[examples](https://github.com/kevinheavey/aeneas/blob/lean-fixes/tests/src/closure_borrows.rs)
+cover the supported shapes. Three limits remain:
+
+- A closure that returns a mutable borrow of its argument works with `Option::map` and
+  `and_then`. With another generic function the generated Lean usually does not type-check.
+- In a function that is generic over `F: Fn`, a closure must not return an iterator that holds
+  another closure. Charon then keeps `FnOnce::Output` as an associated type, which Aeneas
+  rejects ("could not find … Output"). Pass `&f` itself to `map`, as `group` in
+  `bald-stable-buckets` does.
+- A function with `'a: 'b` which turns an `&'a mut` borrow into an `&'b mut` one is rejected.
+  Use one lifetime.
+
+`group` still fails ("Could not match the contexts"): a `?` leaves a loop while a mutable borrow
+is open.
+
+**Rewrites.** Aeneas translates each of these and Lean accepts the result, on a small program with
+the same shape. The first two were also tried on a copy of the function itself.
+None is applied to Bald, so check behavior and speed when you do.
+
+| Rust that fails | Functions | Write instead |
+| --- | --- | --- |
+| A closure that tests a captured `Option<&T>` twice; `map_or` with a closure that assigns to a captured variable | `build_load_segments`, the loop for placed sections | A `move` closure; a `match` |
+| `entries.iter().zip(symbols).enumerate()` with an `if` in the loop, where `entries` holds borrows | `Batch::write` | A loop over positions, with the two `if`s in inline helper functions |
+| A loop that carries a slice or element taken from inside another shared slice | `resolve_phase1`, `record_and_dedup`, `dedup_comdats` and its `Lookahead` | Carry an index and read the element where it is used |
+| A loop that pushes elements with borrows from a slice into a vector | `drain`, `dedup_comdats` | Push positions, or take the vector by value and move its elements |
+| A mutable loop over structs that have `&mut` fields | `bin_core` over `file_bins` | Own the data in the struct |
+| `unwrap_or(&mut [])`; a field `classes: &mut []` | `classify`; `allocate_bin` | Keep the `Option`; `Default::default()` |
+| A closure that only calls a method on a captured `&mut &mut T` | Argument parsers | Pass the value itself |
+| An associated type with a lifetime (`type Routes<'a>`) | `bald-veneer-routes`, `Backend` | A lifetime on the trait: `trait Backend<'a> { type Routes; }` |
+| Recursion through a closure | `drain_pre::go` | A plain recursive function or a loop over chunks. Where the closure spawns parallel work, keep `go` opaque and prove one step |
+| Recursion through a trait: a method that returns `impl Fn` | `write_content`, through `ParIteratorExt` of `bald-par` | A free function |
+| `&mut dyn FnMut`, or a closure with a mutable capture passed to a generic function | `bald-code-addresses`, `riscv_captures`; `bin_core`, `fold_chunks` | A struct that owns the state, with a trait method that takes `&mut self` |
+| A function pointer with `&mut` parameters | None of the 22 | Take and return the value |
+| A function pointer that returns a borrow | None of the 22 | A generic `F: Fn(&T) -> &U` |
+
+"Cannot destructure a projected shared borrow" is the error for the two rows about loops.
+Compile the generated Lean before you rely on a rewrite: Aeneas can succeed and give an ill-typed
+result, for example for a generic function that receives a closure with a mutable capture.
 
 ### Crates against the reference linkers
 
@@ -674,6 +800,8 @@ and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations
   stays in the word when the reference keeps it there, a stride is accepted
   when it fits, and a patch that takes a word apart and joins it with another
   stride gives the reference's word for the same pointer and that stride.
+  [MachoChainAuth](../verification/aeneas/MachoChainAuth.lean): `decode_auth` reads the
+  signing scheme that the reference reads. Together these replace two Kani harnesses.
 - [MachoChainImports](../verification/aeneas/MachoChainImports.lean): an import
   record has the reference's bytes.
   [MachoChainFormat](../verification/aeneas/MachoChainFormat.lean): the table's
@@ -722,6 +850,27 @@ and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations
 - `bald-macho-trie-splice` writes a changed node with the proved `append_node`. The code
   that finds the changed nodes and moves their children is not translated: it recurses
   through boxed nodes in vectors, with closures and iterator chains.
+- A patch looks up single names with `lookup` in `bald-macho-incr-exports`.
+  [MachoExportFind](../verification/aeneas/MachoExportFind.lean): for any bytes and any name, it
+  answers what a walk with the reference's readers answers, and only the nodes on the way matter.
+  If the reference can read the whole trie, that is the export listed under the name. This needs
+  a 64-bit host, exports without re-exports or resolvers, and edges of one node that start with
+  different bytes. [LebReference](../verification/aeneas/LebReference.lean) shows for any crate that Bald's
+  unsigned LEB128 reader finds the reference's numbers. They replace two Kani harnesses, which had
+  checked two small tries.
+- What a patch remembers of slots and stubs, from `bald-macho-incr-slots-state`.
+  [MachoLocalSlots](../verification/aeneas/MachoLocalSlots.lean): a slot joins the last run of its
+  owner exactly if it comes next and the count has room, and removing owners keeps the other runs
+  in order. [MachoSelectorSlots](../verification/aeneas/MachoSelectorSlots.lean): a lookup finds
+  exactly the stub that starts at an address, and counting references succeeds exactly if each is
+  to a stub and no counter overflows. [MachoSelectorRuns](../verification/aeneas/MachoSelectorRuns.lean):
+  the runs list any addresses once each in increasing order, the iterator gives them back, and
+  `parse` accepts exactly the tables of complete runs. The fork's models of `sort_unstable` and
+  `dedup` are assumed. These replace five Kani harnesses, which had checked two or three rows.
+  [MachoSelectorDelta](../verification/aeneas/MachoSelectorDelta.lean): for any number of changed, new
+  and removed objects, `selector_edits` in `bald-macho-incr-next` changes each stub's count by its uses
+  in the new objects less its uses in the old ones (Kani checked one of each). The hash map that
+  collects the changes is outside the theorem.
 - `bald-macho-opcodes` writes the opcodes for releases before chained fixups.
   [MachoOpcodeRebase](../verification/aeneas/MachoOpcodeRebase.lean),
   [MachoOpcodeBinds](../verification/aeneas/MachoOpcodeBinds.lean) and
@@ -846,6 +995,25 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
   buffers and calls the proved functions. What the resolvers' instructions do is not
   part of the theorem.
 
+Smaller PE rules, which replaced Kani proofs with fixed sizes or a few inputs:
+
+- [ExtendedBits](../verification/aeneas/ExtendedBits.lean): the extended DLL characteristics hold
+  exactly the bits asked for.
+- [AutoBase](../verification/aeneas/AutoBase.lean): the automatic image base is a 64 KiB slot
+  of GNU ld's range, chosen by the output's name. [SectionAt](../verification/aeneas/SectionAt.lean):
+  the section search finds the first that holds the address.
+- [ModuleSizes](../verification/aeneas/ModuleSizes.lean): a module-definition file's sizes override
+  only what they state. [ModuleNames](../verification/aeneas/ModuleNames.lean): the image and output
+  names for any bytes.
+- [GapPins](../verification/aeneas/GapPins.lean), [SlotReuse](../verification/aeneas/SlotReuse.lean)
+  and [CommonArena](../verification/aeneas/CommonArena.lean): incremental links refuse a gap
+  exactly when a pinned address is in it, reuse a slot exactly when it still fits, and keep common symbols
+  aligned, inside the arena and apart from each other.
+- [UnwindRows](../verification/aeneas/UnwindRows.lean): an incremental link reads back the
+  exception records of exactly the functions that start in a range, from a table of any size.
+- [IndexingOnly](../verification/aeneas/IndexingOnly.lean): only a ThinLTO link that stops
+  after indexing passes its list and side outputs to the backend.
+
 The theorems on imports, delay imports and exports assume that the plan is sound: its parts are inside the table and do not overlap,
 strings have no zero byte, export names are sorted and distinct, and addresses fit. The
 planners fill hash maps that the fork cannot model, so their layouts are not
@@ -913,6 +1081,15 @@ The gaps between the objects' parts of `__eh_frame`, from `bald-macho-unwind`:
   any space must have a record or 13 bytes, which is room for a CIE. The proof
   found that a part with only a terminator hid all the later ones.
 
+The frames themselves, also from `bald-macho-unwind`:
+
+- [FrameValue](../verification/aeneas/FrameValue.lean): for every encoding, section and
+  offset, `read_encoded` gives the pointer that the reference's `Frames.value` gives, or
+  both refuse. `symbol_offset` asks for a placement only if the symbol is in a section, and a
+  symbol whose section was dropped has no offset, even in an image based at zero.
+  [UnwindEnd](../verification/aeneas/UnwindEnd.lean): a function gets a second, empty row at its
+  end, unless that needs more than 32 bits. These replace two Kani harnesses.
+
 These functions of the same part have no theorem yet. Tests cover them:
 
 - `write_unwind_info`, `object_entries`, `complete_entries`, `complete_added` and
@@ -932,6 +1109,60 @@ These functions of the same part have no theorem yet. Tests cover them:
   input's `__eh_frame`. The reference has no definition of that yet, because it
   does not link DWARF frames before stream 45. They also change whole `MachoObject`s
   through closures and iterators.
+
+### Option tables and response files
+
+`scripts/check-crates-aeneas.py --format args` checks these. The older
+[command-line suite](elf-command-line-interactions.md) of `check-aeneas.sh --cli` holds the
+option tables themselves, and its theorems replaced several harnesses of
+`bald-driver-options`: `CliShipped.countOperands`, `CliShipped.controls`,
+`CliChoice.Extracted.resolve`, `cpu` and `joined`, `CliDriver.Extracted.selection`, and
+`selectLibrary` and `rewriteQuestion` in `CliWidths.Check`.
+
+- [ResponseWords](../verification/aeneas/ResponseWords.lean),
+  [ResponseFiles](../verification/aeneas/ResponseFiles.lean),
+  [ResponseQuoted](../verification/aeneas/ResponseQuoted.lean) and
+  [ResponseMark](../verification/aeneas/ResponseMark.lean):
+  [response files](response-replay-verification.md#what-is-proved) in each dialect.
+- [OptionGroups](../verification/aeneas/OptionGroups.lean): an option takes the words it
+  owns, or those that are left. The number that it owns is a parameter of this and the
+  next two theorems.
+- [LibraryPathScan](../verification/aeneas/LibraryPathScan.lean): the scan for LLD's
+  search directories, which skips ahead to words that look like one, finds those of every
+  search option in order and none that another option owns. It assumes that no option owns
+  more than `max_operands`. A plain test checks that for every spelling in the tables.
+- [EmulationScan](../verification/aeneas/EmulationScan.lean): GNU's emulation is the last
+  that an option selects, and a final `-m` without a name differs from an empty name.
+  `CliChoice.Extracted.from_group` gives what one option selects.
+- [OutputConflicts](../verification/aeneas/OutputConflicts.lean): LLD's lines about
+  conflicting outputs for every combination of options and any error limit. Plain tests check
+  that the parsed settings reach it.
+- [VersionHandoff](../verification/aeneas/VersionHandoff.lean): when a rejected link is
+  offered to WebAssembly, and that only the native frontend gets the version banner.
+  `CliInfo.Extracted.short` covers which inputs let `-v` continue.
+- [NativeOptions](../verification/aeneas/NativeOptions.lean): whether an option word that is
+  not UTF-8 is a library directory, a bad value or unknown, for a word of any length and any
+  driver table.
+- [NativeWords](../verification/aeneas/NativeWords.lean),
+  [NativeReads](../verification/aeneas/NativeReads.lean) and
+  [NativeLine](../verification/aeneas/NativeLine.lean): an argument of any bytes that is not
+  UTF-8 has one word of text, in which the parser finds one native token
+  ([NativePrefix](../verification/aeneas/NativePrefix.lean) and
+  [NativeMarks](../verification/aeneas/NativeMarks.lean) say where). An option that takes the
+  word, or any part of it that ends in the token, gets the bytes that it stands for and
+  counts one token. A NUL is refused. Text comes back as it was, even if it looks like
+  a token. A command line keeps its words in order, with one header where its reader looks,
+  and a response file with such a name opens the bytes after its `@`.
+  The theorems assume that `str::from_utf8` finds the `-o` of a word as text.
+
+One Kani proof stays:
+`bald-native-argv::positional_paths_account_for_exactly_the_native_arguments`. The
+parser tells a native token from literal text with the same spelling by where it lies in the
+command line, so `Parse::prepare` notes addresses. A Lean string has a value and no address,
+and Aeneas rejects that loop, which writes borrowed words back into a vector. The theorems
+take what was noted as an assumption (`NativeReads.Noted`).
+- [NatvisNotes](../verification/aeneas/NatvisNotes.lean): a Natvis file goes without a
+  dependency note exactly if its contents went into the relink key.
 
 ### WebAssembly inline operands
 
@@ -1589,7 +1820,11 @@ which have no digests.
 - **Not covered.** A function that moved to another crate counts as gone and
   new. Counts, as in `decisions "settled" fn_assign 9`, are left for Lean to
   reject. `verification/LinkTransactionSites.lean` cites rustc's MIR dump, not
-  these programs.
+  these programs. When `general` grew by five blocks, these also stayed: the
+  cases and tags of the abstract graph in `GlobalGraph`, the block numbers in the
+  `*Route` files that follow that graph, the start and first local passed to
+  `collectAt`, and the last block passed to `sensitive` (too low a limit shows
+  as fewer rejected deletions).
 
 We replayed twelve past repairs (2026-12-23). Of the lines in the control and
 patch proofs where only numbers had changed, the tool reproduced all but 14.

@@ -67,15 +67,8 @@ struct Operand<'arg> {
 }
 
 impl Operand<'_> {
-    fn resolve(&self, wrong_output: bool) -> Result<u32, String> {
-        let reason = if wrong_output {
-            "only valid with -dylib"
-        } else if let Ok(version) = parse_dylib_version(self.value) {
-            return Ok(version);
-        } else {
-            "malformed version"
-        };
-        Err(format!("{} {}: {reason}", self.name, self.value))
+    fn resolve(&self) -> Result<u32, String> {
+        parse_dylib_version(self.value).map_err(|_| format!("{} {}: malformed version", self.name, self.value))
     }
 }
 
@@ -137,11 +130,11 @@ impl<'arg> DylibVersions<'arg> {
 
 impl Fields<'_> {
     fn apply(&self, macho: &mut MachoArgs, mode: OutputMode, selected: bool) -> Result<()> {
-        // With no Mach-O selector the native driver can still link an ELF input.
-        // In that case the selected backend owns the output-kind check.
-        let wrong_output = selected && (!mode.shared() || macho.bundle);
-        let compatibility = self.compatibility.as_ref().map(|op| op.resolve(wrong_output)).transpose();
-        let current = self.current.as_ref().map(|op| op.resolve(wrong_output)).transpose();
+        // Only a dylib records them. Apple's ld checks and then ignores them
+        // for other outputs (lld refuses), and SQLite's configure asks whether
+        // the linker knows them by linking an executable.
+        let compatibility = self.compatibility.as_ref().map(Operand::resolve).transpose();
+        let current = self.current.as_ref().map(Operand::resolve).transpose();
         let message = match (compatibility, current) {
             (Ok(compatibility), Ok(current)) => {
                 macho.compatibility_version = compatibility;

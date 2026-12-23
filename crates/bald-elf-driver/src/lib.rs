@@ -98,7 +98,7 @@ pub fn link<'arg: 'link, 'link>(
         && !input_cache::fast_relink_committed(input_context.cache_read())
         && let Some(map) = &args.common.map_file
     {
-        bald_relink_artifact::after_link(par, input_context, &args.common.output, map, output_transaction);
+        bald_relink_artifact::map::after_link(input_context, &args.common.output, map, output_transaction);
     }
     result
 }

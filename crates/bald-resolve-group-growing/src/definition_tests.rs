@@ -90,5 +90,11 @@ fn raised_lazy_states_replace_flags_except_for_common_queries_across_replay() {
                 DEFINED
             );
         }
+        // A released library defines names no input queries, without metadata.
+        bald_test_support_par::par(|par| lazy.reset_states(par));
+        let mut tracker = bald_test_support_par::par(|par| GrowingPasses::new(par, keys, Vec::new(), &[], &lazy));
+        let library = [LazySym::StrongDef(b"unused_0"), LazySym::StrongUndef(b"provided")];
+        tracker.extracted(&lazy, visit, &library, &[], &[None, entries[16_384]], &|_| None);
+        assert!(tracker.allows(next));
     }
 }

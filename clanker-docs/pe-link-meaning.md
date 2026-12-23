@@ -20,12 +20,19 @@ The name decides how the arguments are read and which library members are loaded
 or GNU's `ld`. The command prints how many sections and imports it followed. An option or input that it does
 not know is an error that says so.
 
-Two tests run in `scripts/check-lean-formats.py --format pe`:
+Three tests run in `scripts/check-lean-formats.py --format pe`:
 
 - [`pe_link_programs.py`](pe-link-programs.md) checks every link of its programs by LLD, GNU ld, Bald and the
   Lean linker.
 - [`pe_link_meaning.py`](../verification/pe_link_meaning.py) changes small programs for each machine, by hand and by flipping
-  single bits. Each change must be refused, as must a program from before an edit, and a good program with other inputs.
+  single bits. Each change must be refused, as must a program from before an edit, and a good program with other inputs. Some of
+  Bald's links are patches of the last one.
+- [`pe_link_pdb.py`](../verification/pe_link_pdb.py) does the same with debug information and changes the PDB.
+  With `--places FILE` the checker also writes where each input section is, and
+  [`bald-validate-pdb`](../crates/bald-validate-pdb/README.md) compares that with the PDB.
+
+[`verify-pe-app.py`](../scripts/verify-pe-app.py) checks a C++ gzip after each of a series of edits, with LLD and Bald, and runs it
+under Wine. `deep-validation.yml` does this at night. The [relink fuzzer](pe-relink-histories.md) can check every link.
 
 ## The statement
 
@@ -56,8 +63,8 @@ Neither reads symbol tables or debug information, so stripped files are no diffe
 ## What is left free
 
 - Order, padding, and things that nothing leads to. They may be kept or removed, and are not checked if kept.
-- Bald's incremental links leave a jump at the old address of each function that moved. Every use of the
-  function's name must then lead to the same address, so that pointers to it stay equal. References by the name of the
+- Bald's incremental links leave a jump at the old address of each function that moved. Every pointer to the
+  function must be the address of that jump, so that pointers stay equal. A call may skip it. References by the name of the
   section, such as jump tables, lead to the new place.
 - Branches of ARM64 can go through a stub if they are too far.
 - The import address table in the file. Windows fills it from the other table before the program starts.
@@ -72,7 +79,13 @@ Neither reads symbol tables or debug information, so stripped files are no diffe
   asks libraries as each name comes up. They choose different members of `libstdc++.a`, so the checker has
   both ways. Bald does as the linker does whose name it is called by. If GNU ld's way leaves a name
   undefined, Bald looks in all libraries once more.
-- If an object defines a name weakly and another needs it, GNU ld still loads a library's definition, which then wins. LLD does not look for one.
+- GNU ld searches libraries until it has a strong definition of a name that something needs, going past objects and members
+  that define it weakly. It sees only what the index lists, and Windows libraries list each name once. LLD takes the first.
+- A section with a name of its own, such as `.fuzz` or `.CRT$XCU`, is a table: its parts are in order and next to each
+  other. With `/incremental` or `--incremental` there may be zeros in between, and library members may be in any order
+  unless the C runtime uses the table. Bald's patches leave both, and Microsoft's linker pads such tables too.
+- LLD aligns common symbols by their size, up to 32 bytes. GNU ld stops at 16 for x64 and 4 for i386. An `-aligncomm`
+  directive can ask for more.
 - The name `link` stands for Microsoft's linker, whose defaults Bald has under its own name. Its `/incremental` keeps
   unused sections, and `/opt:ref` folds equal ones unless `/opt:noicf` is given. LLD ignores both rules.
 - `-u name` makes GNU ld load a library member even if objects have only weak references to the name. LLD
@@ -91,4 +104,5 @@ Neither reads symbol tables or debug information, so stripped files are no diffe
 - The [readers](link-pe.md) of objects and libraries, as far as they are not proved.
 - An input's code has a relocation wherever it depends on an address.
 
-`/guard`, compiled resource files (`.res`) and LTO are errors. Debug information is not compared.
+`/guard`, compiled resource files (`.res`) and LTO are errors.
+Symbols, types and line numbers in debug information are not compared.

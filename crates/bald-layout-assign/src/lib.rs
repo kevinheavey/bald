@@ -8,7 +8,7 @@ use bald_layout_assign_link_order::prepare;
 use bald_layout_assign_locals::{FileSymbolContext, build_file_symbols};
 use bald_layout_assign_records::order;
 use bald_layout_assign_records::{
-    alias_records, bulk_copy_records, filter_global_records, gnu_symtab_record, localize_export_records, symtab_local,
+    alias_records, bulk_copy_records, filter_global_records, localize_export_records, symtab_local,
     symtab_record_unless, symtab_visibility,
 };
 use bald_layout_assign_reloc_globals::{gc_relocation_candidates, relocation_globals};
@@ -377,6 +377,9 @@ pub fn assign_addresses<'link>(
     let keep_record = |_index, global: &bald_resolve_types::Global<'link>| !global.version_alias;
     let lazy_versions = !resolution.lazy_default_versions.is_empty();
     let versions = options.sections.lld && (lazy_versions || files.iter().any(|file| file.versioned_globals));
+    // A version script classifies names with their versions, so trim them in
+    // the final records instead of here.
+    let trim_late = versions && options.version_script.is_some();
     // LLD lists defined globals before default versions. Check versioned inputs
     // here instead of searching every name. Quoted assignments keep their spelling.
     let defsym_aliases = resolution.defsym_aliases.as_slice();
@@ -388,7 +391,7 @@ pub fn assign_addresses<'link>(
         } else {
             true
         };
-        if versions && (from_versioned || lazy_versions && global.name().contains(&b'@')) {
+        if versions && !trim_late && (from_versioned || lazy_versions && global.name().contains(&b'@')) {
             record.name = symtab_record_unless(record.symbol, record.name, false, true, || {
                 matches!(global.def, Definition::Absolute { .. } | Definition::LinkerDefined)
                     || defsym_aliases.binary_search(&GlobalId::from_usize_unchecked(index)).is_ok()
@@ -498,6 +501,19 @@ pub fn assign_addresses<'link>(
             .collect();
         if !indices.is_empty() {
             resolution.script_sections = Some(Box::new(indices));
+        }
+    }
+    if layout.dyn_info.is_some()
+        && let Some(first) =
+            layout.sections.order.iter().find(|s| layout.sections.outsecs[**s].flags & bald_elf_types::SHF_ALLOC != 0)
+    {
+        for &(alias, _) in &resolution.linker_aliases {
+            if bald_layout_symbol_range::header_alias(&resolution.linker_aliases, options.sections.lld, alias)
+                && !symbols.script_syms.contains_key(alias)
+                && let Some(global) = resolution.lookup_idx(alias)
+            {
+                resolution.script_sections.get_or_insert_with(Default::default).insert(global, first.index() as u32);
+            }
         }
     }
     // Empty default descriptions still move with the image in .dynsym.
@@ -669,6 +685,13 @@ pub fn assign_addresses<'link>(
                 if !prep.emit_symtab {
                     return (Vec::new(), Vec::new(), 0);
                 }
+                let keep_name = |name: &[u8]| {
+                    resolution.lookup_idx(name).is_some_and(|id| {
+                        let def = &resolution.globals[id.index()].def;
+                        matches!(def, Definition::Absolute { .. } | Definition::LinkerDefined)
+                            || resolution.is_defsym_alias(id)
+                    })
+                };
                 macro_rules! compact_records {
                     ($lld:literal, $preserve_bounds:literal) => {{
                         let local_record = |symbol: &Sym, name: &[u8]| {
@@ -689,14 +712,7 @@ pub fn assign_addresses<'link>(
                                         record.name,
                                         is_local,
                                         versions,
-                                        || {
-                                            resolution.lookup_idx(record.name).is_some_and(|id| {
-                                                matches!(
-                                                    resolution.globals[id.index()].def,
-                                                    Definition::Absolute { .. } | Definition::LinkerDefined
-                                                ) || resolution.is_defsym_alias(id)
-                                            })
-                                        },
+                                        || keep_name(record.name),
                                     );
                                     (symbol, record.origin)
                                 },
@@ -707,7 +723,10 @@ pub fn assign_addresses<'link>(
                                 &global_order,
                                 false,
                                 |record| local_record(&record.symbol, record.name),
-                                |r, local| (gnu_symtab_record(visibility(r.symbol, local), r.name, local), None),
+                                |r, local| {
+                                    let symbol = visibility(r.symbol, local);
+                                    (symtab_record_unless(symbol, r.name, local, trim_late, || keep_name(r.name)), None)
+                                },
                             ),
                         }
                     }};

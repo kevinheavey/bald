@@ -17,7 +17,6 @@ pub fn ignored(arg: &str, ld64: bool) -> Option<usize> {
         | "-objc_gc_compaction"
         | "-objc_gc"
         | "-objc_gc_only"
-        | "-allow_sub_type_mismatches"
         | "-root_safe"
         | "-setuid_safe"
         | "-force_flat_namespace"

@@ -139,7 +139,7 @@ private def openInput [Disk m] (r : Reader) : ScriptSource.Argument → m Input
     let b ← Disk.read path
     Command.compiled path b
     if SystemLink.isElf b then
-      if Relr.Elf.number b 16 2 == 3 then
+      if (Relr.Elf.Format.of b).number b 16 2 == 3 then
         if mode.static then Disk.fail s!"{path}: shared library in a static part of the link"
         let name := if mode.searched then (System.FilePath.mk path).fileName.getD path else path
         return .shared (← Disk.lift (SystemLink.SharedFile.read path (SystemLink.named name) b)) mode.asNeeded
@@ -151,10 +151,10 @@ private def openInputs [Disk m] (r : Reader) : List ScriptSource.Argument → m 
   | x::xs => return (← openInput r x)::(← openInputs r xs)
 end
 
-/-- The stages for each other machine lack thread-local storage, indirect
+/-- The older stages know few machines, and those for others than x86-64 lack thread-local storage, indirect
 functions and the unwind records of a C library. -/
 private def general (b : ByteArray) : Bool :=
-  Relr.Elf.number b 18 2 != 62 && match SystemLink.ObjectFile.read "" b with
+  (SystemLink.Machine.ofFile b).any (!SystemLink.Machine.older.contains ·) || Relr.Elf.number b 18 2 != 62 && match SystemLink.ObjectFile.read "" b with
     | .error _ => false
     | .ok f => f.symbols.any (fun s => s.kind == 6 || s.kind == 10 || s.name == "__libc_start_main") ||
       f.sections.any fun c => c.alloc && c.tls
@@ -182,7 +182,7 @@ def suits [Disk m] (j : Job) : m Bool := do
   let table := text.any segmented
   for (path,_) in ScriptSource.filesOf src.files do
     let files ← objects path
-    let (native,others) := files.partition fun b => Relr.Elf.number b 18 2 == 62
+    let (native,others) := files.partition fun b => SystemLink.Machine.ofFile b == some .x86
     if native.any fun b => foreign || table && Pic.usesGot b || StaticLower.needed [b] true then return true
     if others.any fun b => foreign || general b then return true
   return false
@@ -192,7 +192,7 @@ private def target [Disk m] (src : ScriptSource.State) : m SystemLink.Machine :=
   if let some n := src.machine then return (SystemLink.Machine.ofCode n).getD .x86
   for (path,_) in ScriptSource.filesOf src.files do
     if let some b := (← objects path).head? then
-      if let some m := SystemLink.Machine.ofCode (Relr.Elf.number b 18 2) then return m
+      if let some m := SystemLink.Machine.ofFile b then return m
   return .x86
 
 /-- Stages 1 to 4: everything up to the finished layout. -/

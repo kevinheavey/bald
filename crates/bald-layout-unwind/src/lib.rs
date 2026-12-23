@@ -1,5 +1,7 @@
 use bald_elf_types::{SHF_ALLOC, SHT_PROGBITS};
+use bald_input_types::FileRef;
 use bald_layout_merge_types::OutputSectionId;
+use bald_layout_placement::{EH_FRAME_SEC, Placement};
 use bald_layout_script_types::{EhFrames, OutSecs};
 /// Place rebuilt `.eh_frame` and, with `hdr`, its search table and PT_GNU_EH_FRAME.
 /// `--no-eh-frame-hdr` keeps the frames without the table or its program header.
@@ -54,4 +56,30 @@ pub fn attach_eh_frame(
     };
     osec.set_generated_alignment(payload_alignment);
     (Some(sec), Some(table))
+}
+
+/// Whether a loaded section refers to a place in an `.eh_frame`, as code does
+/// that registers the table itself. Without any records the output section
+/// must still exist then: the label would have no address, and read as 0.
+#[cold]
+pub fn referenced(files: &[FileRef<'_>], placements: &[&mut [Placement]]) -> anyhow::Result<bool> {
+    for (object, placements) in files.iter().zip(placements) {
+        let table = |section: usize| placements.get(section).is_some_and(|p| p.out_sec == EH_FRAME_SEC);
+        if !object.eh_frame_sections().any(table) {
+            continue;
+        }
+        let label = |symbol: usize| object.sym_real_section(symbol).is_some_and(|section| table(section.index()));
+        if (object.first_global..object.symbols.len()).any(label) {
+            return Ok(true);
+        }
+        for (section, placement) in placements.iter().enumerate() {
+            if placement.out_sec.output_section().is_some()
+                && object.sections[section].sh_flags & SHF_ALLOC != 0
+                && object.relas_for(section)?.iter().any(|rela| label(rela.sym() as usize))
+            {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }

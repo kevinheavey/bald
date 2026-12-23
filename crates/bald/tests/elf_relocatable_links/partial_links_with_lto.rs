@@ -121,6 +121,23 @@ fn partial_link_of_mixed_ir_and_native_objects_keeps_native_code_for_lto() {
     assert_eq!(stdout, "6 5\n");
 }
 
+/// LLD 23 keeps the machine code and the IR of such objects side by side, and
+/// links the machine code. Bald compiles the IR in LLD mode too, where the
+/// combined object lost its native part.
+#[test]
+fn lld_mode_partial_link_of_mixed_ir_and_native_objects_keeps_native_code_for_lto() {
+    skip_unless!(have(&["gcc"]) && have_gcc_lto());
+    let dir = scratch("object-only-lld");
+    let lld = dir.join("bald/ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
+    cc(&dir, "native", &[], "int native_part(void) { return 6; }\n");
+    cc(&dir, "fat", &["-flto", "-ffat-lto-objects"], "int lto_part(void) { return 5; }\n");
+    cc(&dir, "main", &["-flto"], MIXED_MAIN);
+    ok(Command::new(&lld).args(["-r", "native.o", "fat.o", "-o", "combined.o"]).current_dir(&dir), "bald -r");
+    assert_eq!(link_and_run(&dir, "bald", &["-fuse-ld=lld", "main.o", "combined.o"]), "6 5\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A relocatable object that GNU ld 2.44 wrote from mixed LTO IR and non-LTO
 /// inputs carries the non-LTO part as an embedded relocatable object in its
 /// `.gnu_object_only` section. GNU ld links that embedded object whenever the

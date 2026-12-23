@@ -787,6 +787,18 @@ BALD_RELINK_FUZZ_CHECKER=$LEAN_PATH/PeLinkRuntimeReplay BALD_RELINK_FUZZ_SKIP=Or
   cargo test --profile ci-test -p bald --test pe_relink_fuzz -- --nocapture
 ```
 
+That one only looks at the finished file. For PE, `BALD_RELINK_FUZZ_LEAN` names a directory with
+`PeLinkMeaningReplay`, which [compares each program with its inputs](../clanker-docs/pe-link-meaning.md), also
+when a patch leaves it different from a fresh link. It needs `llvm-cvtres` and does not check links with `/guard:cf`:
+
+```bash
+export BALD_RELINK_FUZZ_LEAN=$(mktemp -d)
+(cd verification && LEAN_PATH=$BALD_RELINK_FUZZ_LEAN python3 ../scripts/compile-lean.py \
+  --deps --opt 2 PeLinkMeaningCheck --exe PeLinkMeaningReplay)
+BALD_RELINK_FUZZ_SKIP=Order,/opt:ref,--gc-sections,/guard:cf BALD_RELINK_FUZZ_STEPS=300 BALD_RELINK_FUZZ_SEEDS=20 \
+  cargo test --profile ci-test -p bald --test pe_relink_fuzz -- --nocapture
+```
+
 Long histories find what short ones miss: of the bugs found so far, most
 needed a hundred or more edits, as a patch's leftovers met a later edit
 (a function moved out of an object that changes again, a member patched

@@ -11,12 +11,12 @@ enum Names {
     Listed(bald_version_script::DynamicList),
 }
 
-/// The names `changed` defines that `script` makes local.
+/// The names `changed` defines that `script` makes local: with GNU ld, only in an image with a dynamic section.
 pub fn scripted(
-    script: Option<&Arc<bald_version_script::VersionScript>>,
+    (script, lld, image): (&Option<Arc<bald_version_script::VersionScript>>, bool, &Image<'_>),
     changed: &[Changed<'_>],
 ) -> rustc_hash::FxHashSet<Vec<u8>> {
-    let Some(script) = script else {
+    let Some(script) = script.as_ref().filter(|_| lld || image.dynamic.is_some()) else {
         return rustc_hash::FxHashSet::default();
     };
     let defined = |c: &Changed<'_>| -> Vec<Vec<u8>> {

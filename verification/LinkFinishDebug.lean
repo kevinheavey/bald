@@ -33,14 +33,15 @@ def isDebug (n : Name) :=
 def bigEndian (b : ByteArray) (p n : Nat) := (List.range n).foldl (fun v i => 256*v+(b.get! (p+i)).toNat) 0
 
 /-- Expand SHF_COMPRESSED and the older .zdebug form. -/
-def expand (s : LinkEdit.Section) : ResultOf LinkEdit.Section := do
+def expand (s : LinkEdit.Section) (f : Format := {}) : ResultOf LinkEdit.Section := do
   if s.flags &&& 0x800 != 0 then
-    need (s.data.size ≥ 24) "truncated compression header"
+    need (s.data.size ≥ f.compression) "truncated compression header"
+    let number := f.number
     let kind := number s.data 0 4
     need (kind == 1) (if kind == 2 then "zstd-compressed debug sections are unsupported" else "unknown section compression")
-    let size := number s.data 8 8
-    let data ← LinkZlib.inflate (s.data.extract 24 s.data.size) size
-    return {s with flags := s.flags-0x800, align := max 1 (number s.data 16 8), size, data}
+    let size := number s.data (f.compression-2*f.word) f.word
+    let data ← LinkZlib.inflate (s.data.extract f.compression s.data.size) size
+    return {s with flags := s.flags-0x800, align := max 1 (number s.data (f.compression-f.word) f.word), size, data}
   if hasPrefix s.name ".zdebug" && s.data.size ≥ 12 && s.data.extract 0 4 == "ZLIB".toUTF8 then
     let size := bigEndian s.data 4 8
     let data ← LinkZlib.inflate (s.data.extract 12 s.data.size) size
@@ -49,7 +50,7 @@ def expand (s : LinkEdit.Section) : ResultOf LinkEdit.Section := do
 
 def Input.expanded (u : Input) : ResultOf Input := do
   return {u with object.sections := ← u.object.sections.mapM fun s =>
-    if s.allocated then pure s else expand s}
+    if s.allocated then pure s else expand s u.object.format}
 
 /-! ## Selection -/
 
@@ -210,6 +211,23 @@ def action (machine kind : Nat) : Option Action :=
   | 21 => match kind with
     | 38 => some (.set 8) | 1 => some (.set 4) | 3 => some (.set 2)
     | 44 => some (.pcrel 8) | 26 => some (.pcrel 4) | 78 => some (.dtprel 8 0x8000) | _ => none
+  | 3 => match kind with
+    | 1 => some (.set 4) | 20 => some (.set 2) | 22 => some (.set 1) | 2 => some (.pcrel 4) | 32 => some (.dtprel 4 0)
+    | 38 => some (.size 4) | _ => none
+  | 40 => match kind with
+    | 2 => some (.set 4) | 5 => some (.set 2) | 8 => some (.set 1) | 3 => some (.pcrel 4) | 106 => some (.dtprel 4 0) | _ => none
+  | 22 => match kind with
+    | 22 => some (.set 8) | 4 => some (.set 4) | 3 => some (.set 2) | 1 => some (.set 1)
+    | 23 => some (.pcrel 8) | 5 => some (.pcrel 4) | 52 => some (.dtprel 4 0) | 53 => some (.dtprel 8 0) | _ => none
+  | 4 => match kind with
+    | 1 => some (.set 4) | 2 => some (.set 2) | 3 => some (.set 1) | 4 => some (.pcrel 4) | 31 => some (.dtprel 4 0x8000) | _ => none
+  | 42 => match kind with
+    | 1 => some (.set 4) | 2 => some (.pcrel 4) | 146 => some (.dtprel 4 0) | _ => none
+  | 20 => match kind with
+    | 1 | 24 => some (.set 4) | 3 | 25 => some (.set 2) | 26 => some (.pcrel 4) | 78 => some (.dtprel 4 0x8000) | _ => none
+  | 43 => match kind with
+    | 32 | 54 => some (.set 8) | 3 | 23 => some (.set 4) | 2 | 55 => some (.set 2) | 1 => some (.set 1)
+    | 46 => some (.pcrel 8) | 6 => some (.pcrel 4) | 76 => some (.dtprel 4 0) | 77 => some (.dtprel 8 0) | _ => none
   | _ => none
 
 inductive Target where
@@ -258,7 +276,8 @@ def ulebWidth (b : ByteArray) (p : Nat) : ResultOf Nat := do
 def readUleb (b : ByteArray) (p n : Nat) : Nat :=
   (List.range n).foldr (fun i v => 128*v+(b.get! (p+i)).toNat%128) 0
 
-def patch (b : ByteArray) (p width value : Nat) : ByteArray := Id.run do
+def patch (b : ByteArray) (p width value : Nat) (f : Format := {}) : ByteArray := Id.run do
+  if f.big then return (f.encode width value).copySlice 0 b p width
   let mut out := b
   let mut v := value
   for i in [:width] do
@@ -280,8 +299,9 @@ structure Word where
   pos : Nat
   width : Nat
   value : Nat
+  format : Format := {}
 
-def Word.Holds (w : Word) (b : ByteArray) := number b w.pos w.width = w.value
+def Word.Holds (w : Word) (b : ByteArray) := w.format.number b w.pos w.width = w.value
 
 instance (w : Word) (b : ByteArray) : Decidable (w.Holds b) := by unfold Word.Holds; infer_instance
 
@@ -295,6 +315,7 @@ def relocate (x : Linked) (c : Combined) (dead : Std.HashMap Key (Option Key)) (
     (s : LinkEdit.Section) (base : Nat) (out : ByteArray) : ResultOf (ByteArray × List Word) := do
   let mut b := out
   let mut words := []
+  let f := u.object.format
   for r in s.relocs do
     let some act := action u.object.machine r.kind
       | throw s!"unsupported debug relocation {r.kind} in {u.name}"
@@ -314,8 +335,8 @@ def relocate (x : Linked) (c : Combined) (dead : Std.HashMap Key (Option Key)) (
         | _,_ => tombstone s.name n
       need (fits n v) s!"debug relocation out of range in {u.name}"
       let v := v%2^64%2^(8*n)
-      b := patch b p n v
-      words := ⟨p,n,v⟩::words
+      b := patch b p n v f
+      words := ⟨p,n,v,f⟩::words
     | .add n => room n; b := patch b p n (number b p n+v)
     | .sub n => room n; b := patch b p n (number b p n+2^64-v)
     | .set6 => room 1; b := patch b p 1 ((number b p 1)/64*64+v%64)

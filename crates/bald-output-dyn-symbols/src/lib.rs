@@ -352,7 +352,9 @@ pub fn write_symbols<'link>(
                     << 4)
                     // Deferred aliases keep their target's type, as in .symtab.
                     | if let Some(&(kind, _)) = script_metadata.as_deref().and_then(|metadata| metadata.get(&gidx)) {
-                        kind
+                        // The address of an IFUNC that has a PLT entry is that entry's.
+                        let entry = script_resolver.is_none() && iplt.slots.contains_key(&GotTarget::global(gidx));
+                        if kind == STT_GNU_IFUNC && entry { STT_FUNC } else { kind }
                     } else if let Some(target) = resolution.aliased_layout_target(g.name())
                     {
                         match resolution.globals[target.index()].def {
@@ -409,6 +411,7 @@ pub fn write_symbols<'link>(
                     None if !dynamic.lld
                         && g.name() == b"__executable_start"
                         && resolution.script_symbol(gidx).is_none()
+                        && resolution.absolute_assigned.binary_search(&gidx).is_err()
                         && !resolution.is_defsym_alias(gidx) =>
                     {
                         outsecs
@@ -493,7 +496,10 @@ pub fn write_symbols<'link>(
             && let Some(Definition::Dynamic { sym_type, size: original_size, .. }) =
                 resolution.original_script_defs.get(&gidx)
         {
-            st_info = (st_info & 0xf0) | sym_type;
+            // `foo = 1` keeps the library's type, `foo = f` takes `f`'s.
+            if st_info & 0xf == STT_NOTYPE {
+                st_info |= sym_type;
+            }
             size = *original_size;
         }
         // Resolution already merged declaration visibility at the winner.

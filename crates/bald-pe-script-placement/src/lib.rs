@@ -19,6 +19,10 @@ pub fn place(prepared: &mut Prepared<'_>, objects: &[CoffObject<'_>], opts: &PeO
     if prepared.script_outputs.iter().all(Option::is_none) {
         return Ok(());
     }
+    // A script can put data after the commons it does not name.
+    if let Some(out) = prepared.common_out.filter(|&out| prepared.script_outputs.contains(&Some(out))) {
+        prepared.outsecs[out.index()].initialized_size = None;
+    }
     let mut membership = vec![0u8; prepared.outsecs.len()];
     for id in &prepared.order {
         membership[id.index()] = 1;
@@ -129,12 +133,25 @@ pub fn layout<'a>(
             changed |= prepared.placements[oi][si].off != off;
             prepared.placements[oi][si].off = off;
         }
+        if program.commons.iter().any(Option::is_some) {
+            prepared.common_spans.clear();
+            for (common, off) in prepared.script_commons.iter().zip(program.commons) {
+                let off = off.context("PE script left a common symbol unplaced")?;
+                changed |= prepared.common_place.insert(common.name, off) != Some(off);
+                prepared.common_spans.push((off, common.size));
+            }
+            prepared.common_spans.sort_unstable();
+        }
         let thunks: rustc_hash::FxHashMap<_, _> = program.thunks.into_iter().collect();
         for thunk in prepared.arm64_range_thunks.values_mut() {
             if let Some(&off) = thunks.get(&(thunk.out, thunk.off)) {
                 changed |= thunk.off != off;
                 thunk.off = off;
             }
+        }
+        if let Some(base) = program.import_thunks {
+            changed |= prepared.thunk_base != base;
+            prepared.thunk_base = base;
         }
         for (id, (size, alignment)) in program.sizes {
             changed |= prepared.outsecs[id.index()].align != alignment;

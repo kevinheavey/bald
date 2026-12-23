@@ -378,7 +378,7 @@ pub fn insert_order(
         };
         let Some(at) = order.iter().rposition(is_anchor) else {
             insert::validate(sc, arch, anchor, commands.clone())?;
-            if !anchor.is_empty() && !insert::permits_absent(sc, arch, anchor) {
+            if !anchor.is_empty() && !insert::permits_absent(sc, arch, anchor) && !insert::moves_nothing(sc, commands) {
                 return Err(bald_error::implementation::message(format!(
                     "cannot INSERT: section {} not found",
                     String::from_utf8_lossy(anchor)

@@ -14,15 +14,14 @@ def Image.symbols (x : Image) : ResultOf (Array Symbol) := do
   let some strings := x.rows[t.link]? | throw "missing output symbol names"
   let extra := x.rows.find? (·.kind == 18)
   let b := x.file
-  let u := number b
+  let f := x.format
+  let u := f.number b
   let mut out := #[]
-  for i in [:t.size/24] do
-    let p := t.start+24*i
-    let raw := u (p+6) 2
+  for i in [:t.size/f.symbol] do
+    let (name,info,other,raw,value,size) := f.readSymbol b (t.start+f.symbol*i)
     let sect := if raw == 0xffff then (extra.map fun e => u (e.start+4*i) 4).getD 0
       else if raw ≥ 0xff00 then 0x100000000+raw else raw
-    out := out.push ⟨← cstring b (strings.start+u p 4) (strings.start+strings.size),u (p+4) 1,u (p+5) 1,
-      sect,u (p+8) 8,u (p+16) 8⟩
+    out := out.push ⟨← cstring b (strings.start+name) (strings.start+strings.size),info,other,sect,value,size⟩
   return out
 
 /-- Names which the linker makes up for its own use. -/
@@ -37,21 +36,21 @@ def arrange (symbols : Array Symbol) : Array Symbol :=
 
 /-- The symbol table, its names and any extended indices. `first` is the
 section index of the table itself. -/
-def symbolTables (first : Nat) (ordered : Array Symbol) : List Extra := Id.run do
+def symbolTables (first : Nat) (ordered : Array Symbol) (f : Format := {}) : List Extra := Id.run do
   let mut rows := ByteArray.empty
   let mut names : Strings := {}
   let mut wide := false
   for s in ordered do
     let (t,name) := names.add s.name
     names := t
-    rows := symbolRow name s s.sect rows
+    rows := symbolRow name s s.sect rows f
     if indexWord s.sect != 0 then wide := true
   let locals := (ordered.filter Symbol.isLocal).size
   let base : List Extra := [
-    ⟨ascii ".symtab",2,0,8,24,first+1,locals,rows⟩,
+    ⟨ascii ".symtab",2,0,f.word,f.symbol,first+1,locals,rows⟩,
     ⟨ascii ".strtab",3,0,1,0,0,0,names.data⟩]
   if wide then
-    let words := ordered.foldl (fun b s => push 4 (indexWord s.sect) b) .empty
+    let words := ordered.foldl (fun b s => pushAs f 4 (indexWord s.sect) b) .empty
     return base ++ [⟨ascii ".symtab_shndx",18,0,4,4,first,0,words⟩]
   return base
 
@@ -180,10 +179,11 @@ structure Record where
 
 /-- Physical section numbers of the edited sections. -/
 def physical (b : ByteArray) : Array Nat := Id.run do
-  let sh := number b 40 8
+  let f := Format.of b
+  let sh := f.sections b
   let mut out := #[]
-  for i in [1:Objects.sectionCount b] do
-    let kind := number b (sh+64*i+4) 4
+  for i in [1:f.sectionCount b] do
+    let kind := f.number b (sh+f.section_*i+4) 4
     if ![2,3,4,9,18,Objects.crelKind].contains kind && !hint kind then out := out.push i
   return out
 

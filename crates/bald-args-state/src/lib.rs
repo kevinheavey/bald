@@ -8,6 +8,7 @@ mod information;
 pub mod operand;
 pub mod ordering;
 pub mod pe_sizes;
+pub mod scope;
 
 /// GCC's wrapper is an ignored plugin argument in ld.lld mode, including
 /// when a MinGW GCC driver supplies the native Windows executable name.
@@ -107,30 +108,6 @@ pub struct SavedInputState {
     copy_needed: bool,
     whole_archive: bool,
     link_static: bool,
-}
-pub struct InputScope<'state, 'arg> {
-    input: &'state mut InputState<'arg>,
-    stack: &'state mut Vec<SavedInputState>,
-}
-impl<'state, 'arg> InputScope<'state, 'arg> {
-    pub fn new(input: &'state mut InputState<'arg>, stack: &'state mut Vec<SavedInputState>) -> Self {
-        Self { input, stack }
-    }
-    pub fn push_state(&mut self) {
-        self.input.push_state(self.stack);
-    }
-    pub fn pop_state(&mut self) -> bool {
-        self.input.pop_state(self.stack)
-    }
-    pub fn set_as_needed<const ENABLED: bool>(&mut self) {
-        self.input.as_needed = ENABLED;
-    }
-    pub fn set_whole_archive<const ENABLED: bool>(&mut self) {
-        self.input.whole_archive = ENABLED;
-    }
-    pub fn bracket(&mut self, bracket: bald_args_brackets::Bracket) -> Result<(), &'static str> {
-        self.input.groups.advance(bracket)
-    }
 }
 #[derive(Default)]
 pub struct InputState<'arg> {
@@ -485,11 +462,14 @@ pub struct DefaultScript {
     pub superseded: Vec<String>,
 }
 
+/// The --remap-inputs rules for a script's own files.
+pub struct FileRemap(pub bald_args_elf::InputRemap);
+
 #[derive(Default)]
 pub struct ScriptState {
     /// Replayed explicit scripts known not to open any INPUT/GROUP files.
     pub no_input_scripts: usize,
-    pub file_remap: Option<bald_args_elf::InputRemap>,
+    pub file_remap: Option<FileRemap>,
     pub default_script: Option<DefaultScript>,
     pub explicit_script: bool,
     pub script_sections: Option<bald_script_sections::Sections>,

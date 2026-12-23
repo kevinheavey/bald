@@ -1,4 +1,4 @@
-import LinkReferenceDynamicTlsRtti
+import LinkReferenceDynamicRttiPath
 
 /-! A complete object supplies the vptr of each virtual edge. The
 handler and RTTI pointers come from the loaded ELF image. The thrown
@@ -94,29 +94,4 @@ theorem Loaded.objectPath (g : Loaded ds ps m bias) (path : ObjectPath ds mem d 
 
 end Rtti
 
-namespace TlsStartup
-open Relr.Dynamic.Runtime (Call Config)
-open TlsUse.Runtime (Trace)
-
-theorem virtualHandler {x : Image} {b : ByteArray} {c : Certificate x b} {cfg : Config}
-    (t : Trace c.tls cfg) (h : List Call) {bias : Nat} (abi : Rebased t bias)
-    {e : Exceptions.Expected} (has : e ∈ x.exceptions) {r : Exceptions.Placed}
-    (member : r ∈ e.records) {a : Exceptions.TypeEntry} (typed : a ∈ r.types)
-    (user : Cxx.imported a.name = false) {mem d obj hops z out}
-    (path : Rtti.ObjectPath x.classes mem d obj hops z out) (matchName : z.name = a.name) :
-    let m := t.mem h
-    let site := Relr.Dynamic.PltX86.rip (bias+r.typeField a) (peek 4 m (r.typeField a))
-    Rtti.walk m mem bias (peek 8 m (site-bias)) hops ((bias+d.address) % 2^64) obj = some out := by
-  obtain ⟨field,target⟩ := handler t h has member typed bias
-  simp only [user,Bool.false_eq_true,ite_false] at target
-  obtain ⟨base,member,name,ptr,atSlot⟩ := target
-  have g := loaded t h abi
-  have same := g.address member path.live.2 (name.trans matchName.symm)
-  have addr := atSlot (abi _ _ ptr)
-  rw [same] at addr
-  dsimp only
-  rw [field,Nat.add_sub_cancel_left,addr]
-  exact g.objectPath path
-
-end TlsStartup
 end LinkReference.Dynamic

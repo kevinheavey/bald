@@ -483,7 +483,7 @@ fn grouped_bss_aligns_the_ordinary_block_after_common() {
 }
 
 #[test]
-fn lld_bss_with_an_equal_extent_keeps_each_file_in_one_block() {
+fn bss_with_an_equal_extent_places_each_section_on_its_own() {
     use bald_validate_elf::Segment;
     use bald_validate_placement::ordinary::Layout;
 
@@ -509,10 +509,10 @@ fn lld_bss_with_an_equal_extent_keeps_each_file_in_one_block() {
             .and_then(|layout| layout.aligned(&inputs, &out))
             .and_then(|layout| layout.locate(&inputs, &out, gnu, None, |_| false))
     };
-    let lld = place(false).unwrap();
-    assert_eq!([lld[&(2, 1)].address, lld[&(2, 2)].address, lld[&(2, 3)].address], [0x1020, 0x1040, 0x10e0]);
-    let gnu = place(true).unwrap();
-    assert_eq!([gnu[&(2, 1)].address, gnu[&(2, 2)].address, gnu[&(2, 3)].address], [0x1018, 0x1040, 0x10e0]);
+    for gnu in [false, true] {
+        let placed = place(gnu).unwrap();
+        assert_eq!([1, 2, 3].map(|member| placed[&(2, member)].address), [0x1018, 0x1040, 0x10e0], "{gnu}");
+    }
 }
 
 #[test]
@@ -521,9 +521,8 @@ fn a_symbol_decides_between_bss_layouts_of_equal_extent() {
     use bald_validate_placement::ordinary::Layout;
 
     // The shape above in GNU mode: ordinary placement puts `plain` at
-    // 0x1018, one block per file at 0x1020, and both end at 0xe8. Bald's
-    // parallel binning makes the blocks, its serial binning the ordinary
-    // layout; the output symbol table says which this link used.
+    // 0x1018, one block per file at 0x1020, and both end at 0xe8. The
+    // output symbol table says which this link used.
     let bss = |size, align| Section { kind: 8, size, align, ..section(b".bss", 0, &[]) };
     let (head, word, plain, wide, guard) = (bss(8, 8), bss(0x10, 8), bss(0x10, 8), bss(0xa0, 32), bss(8, 8));
     let named = [local(b"plain", 1, 0)];
@@ -551,7 +550,7 @@ fn a_symbol_decides_between_bss_layouts_of_equal_extent() {
         assert_eq!(place(gnu, Some(0x1020)), blocks);
         assert_eq!(place(gnu, Some(0x1018)), ordinary);
     }
-    // Without a witness each mode keeps its default.
+    // Without a witness each section is on its own.
     assert_eq!(place(true, None), ordinary);
-    assert_eq!(place(false, None), blocks);
+    assert_eq!(place(false, None), ordinary);
 }

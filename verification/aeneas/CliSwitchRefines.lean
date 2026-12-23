@@ -2,7 +2,7 @@ import ElfMode
 
 /-! Exact membership in the canonical link-mode vocabulary, after driver
 normalization. A non-member is left for the next parser. -/
-open Aeneas Aeneas.Std Result bald_args_parse_a.bald_args_spelling.link_mode
+open Aeneas Aeneas.Std Result bald_args_plain.bald_args_spelling.link_mode
 namespace CliSwitch.Extracted
 
 def catalogue : List (Str × LinkMode) :=

@@ -17,7 +17,7 @@ def functionType (r : DynSym) :=
 def winner (scope : List Image) (s : Entry) :=
   (Runtime.choose false (Runtime.entries scope) s.sym).toOption.join
 
-def Supplied (j : Job) (k : Nat) (i : Import) (hs scope : List Image) (s : Entry) :=
+def Supplied (j : Asked) (k : Nat) (i : Import) (hs scope : List Image) (s : Entry) :=
   ∃ x ∈ (winner scope s).toList, publicRow x.sym ∧ Kind j k i (functionType x.raw) ∧
     x.sym.addr + max 1 x.size < 2^47 ∧
     ∃ h ∈ hs, x.sym.owner = h.dir.soname ∧

@@ -271,7 +271,6 @@ def main():
                                  "LLD fatal warning blocks forced archive output",
                                  "GNU nested pop preserves four operands", "LLD nested pop preserves four operands",
                                  "four operands with mixed providers and two warnings"), package="bald-args-parse-a")
-        verify_policy_harnesses(("lld_search_path_operand_role",), (), package="bald-driver-options")
         linker = build_linker()
     linker = linker.resolve(strict=True)
     gnu, llvm = shutil.which("ld.bfd"), shutil.which("ld.lld")

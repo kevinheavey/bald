@@ -26,7 +26,7 @@ def unwind (t : Table) := writes t [
   (15,"_44",.call "bald_layout_assign_state::{bald_layout_assign_state::PreparedLayout<'_0>}::eh_frame_label"
     [.move "_45" .other,.move "_46" .other,.move "_49" .u64]),
   (16,"_43",.call "anyhow::context::{impl anyhow::Context<T, !> for core::option::Option<T>}::context"
-    [.move "_44" .other,.move "_860" .other]),
+    [.move "_44" .other,.move "_866" .other]),
   (17,"_42",.call branch [.move "_43" .other]),
   (19,"_52",continued "_42"), (19,"_36",.use (.copy "_52" .u64))]
 
@@ -64,18 +64,18 @@ def overrideSection (t : Table) := writes t [
 def simple (t : Table) := writes t [
   (186,"_224",.use (.copy "(*_5)" .other)),
   (186,"_223",.call (symbolValue ++ "resolved_value") [.move "_224" .other]),
-  (406,"_234",.use (.copy "((*_4).2 as variant bald_resolve_types::Definition::Absolute).value" .u64)),
-  (406,"_238",.use (.copy "_234" .u64)), (406,"_237",resolved "_238"), assignment 407 "_237"] &&
-  [10,205,216,221,427,432,445,505,525,529,610].all fun i =>
+  (411,"_234",.use (.copy "((*_4).2 as variant bald_resolve_types::Definition::Absolute).value" .u64)),
+  (411,"_238",.use (.copy "_234" .u64)), (411,"_237",resolved "_238"), assignment 412 "_237"] &&
+  [10,205,216,221,432,437,450,510,530,534,615].all fun i =>
     at? t i "(*_5)" == some (.use (.read (symbolValue ++ "ZERO") .other))
 
 def reenter (t : Table) := writes t [
-  (440,"_292",.construct "bald_resolve_types::Definition" (some 2) []),
-  (440,"(*_4).2",.use (.move "_292" .other)), (440,"_293",.other "&(*_1)"),
-  (440,"_294",.use (.copy "_2" .usize)), (440,"_296",.other "&mut (*_4)"),
-  (440,"_297",.other "&mut (*_5)"),
-  (440,"_0",.call (resolver ++ "resolve_general") [.move "_293" .other,.move "_294" .usize,.move "_295" .other])] &&
-  captures t 440 "_295" "()<&" [.move "_296" .other,.move "_297" .other]
+  (445,"_292",.construct "bald_resolve_types::Definition" (some 2) []),
+  (445,"(*_4).2",.use (.move "_292" .other)), (445,"_293",.other "&(*_1)"),
+  (445,"_294",.use (.copy "_2" .usize)), (445,"_296",.other "&mut (*_4)"),
+  (445,"_297",.other "&mut (*_5)"),
+  (445,"_0",.call (resolver ++ "resolve_general") [.move "_293" .other,.move "_294" .usize,.move "_295" .other])] &&
+  captures t 445 "_295" "()<&" [.move "_296" .other,.move "_297" .other]
 
 def sources (t : Table) := unwind t && ordinary t && overrideSection t && simple t && reenter t
 

@@ -27,14 +27,5 @@ pub fn native_reference(word: &str) -> Result<Option<(PathBuf, &str)>, String> {
         .strip_prefix(super::FILE)
         .and_then(|hex| hex.strip_prefix("40"))
         .ok_or("invalid native response reference")?;
-    let bytes = super::payload_bytes(payload)?;
-    #[cfg(unix)]
-    let path = {
-        use std::os::unix::ffi::OsStringExt;
-        PathBuf::from(OsString::from_vec(bytes))
-    };
-    #[cfg(not(unix))]
-    let path =
-        PathBuf::from(String::from_utf8(bytes).map_err(|_| "native response path is not representable on this host")?);
-    Ok(Some((path, literal)))
+    Ok(Some((super::native_path(super::payload_bytes(payload)?)?, literal)))
 }

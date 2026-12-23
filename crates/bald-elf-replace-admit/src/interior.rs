@@ -1,6 +1,7 @@
 //! Whether inputs refer to functions other than by their entries, for the
 //! incremental links that move a function and leave a jump in its place.
 
+use bald_elf_reloc_names::interior::{interior, reads};
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, STT_FUNC};
 use bald_input_types::FileRef;
 use bald_resolve_types::{Definition, Resolution};
@@ -21,8 +22,11 @@ pub fn referenced(par: &bald_par::Par, arch: Arch, files: &[FileRef<'_>], resolu
             let executable = header.sh_flags & SHF_EXECINSTR != 0;
             header.sh_flags & SHF_ALLOC != 0
                 && file.relas_scratch(section).is_ok_and(|relas| {
-                    relas.iter().any(|rela| {
-                        bald_elf_reloc_names::interior::interior(arch, executable, rela.rtype(), rela.r_addend)
+                    let code = if executable { file.section_bytes(section).unwrap_or_default() } else { &[] };
+                    relas.iter().enumerate().any(|(i, rela)| {
+                        let following = || relas.iter().skip(i + 1).map(|rela| (rela.rtype(), rela.r_offset));
+                        (interior(arch, executable, rela.rtype(), rela.r_addend)
+                            || executable && reads(arch, code, (rela.rtype(), rela.r_offset), following()))
                             && function(index, rela.sym())
                     })
                 })

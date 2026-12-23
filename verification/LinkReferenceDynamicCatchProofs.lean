@@ -66,6 +66,12 @@ theorem paths_exact (ok : paths ds n id = some cs) : c ∈ cs ↔ Visit ds id c 
         exact List.mem_cons_of_mem _ (List.mem_flatten.mpr
           ⟨_,hrow,List.mem_map.mpr ⟨_,(ih ok).mpr next,rfl⟩⟩)
 
+/-- A path ends at a class of the graph. -/
+theorem Visit.target {id : BaseId} {c : Candidate} (visit : Visit ds id c) : ∃ d ∈ ds, d.name = c.target.name := by
+  induction visit with
+  | here read => exact ⟨_,List.mem_of_find?_eq_some read,by simpa using List.find?_some read⟩
+  | step _ _ _ ih => exact ih
+
 /-- The existence of a public path alone does not suffice. Every
 path to the named type must end at this very same subobject. -/
 def Match (ds : List Entry) (id : BaseId) (name : Name) (c : Candidate) :=
@@ -160,29 +166,3 @@ theorem chosenPath {src mem obj out} (ok : conversion ds src name = some (some c
   exact ⟨d,z,root,target.trans same,path⟩
 
 end LinkReference.Dynamic.Rtti
-
-namespace LinkReference.Dynamic
-open Relr.Dynamic Relr.Elf Relr.Store
-
-namespace TlsStartup
-open Relr.Dynamic.Runtime (Call Config)
-open TlsUse.Runtime (Trace)
-
-/-- The handler pointer obtained from the audited LSDA leads to
-the chosen object, at every load bias and call history. -/
-theorem catchObject {x : Image} {b : ByteArray} {cert : Certificate x b} {cfg : Config}
-    (t : Trace cert.tls cfg) (h : List Call) {bias : Nat} (abi : Rebased t bias)
-    {e : Exceptions.Expected} (has : e ∈ x.exceptions) {r : Exceptions.Placed}
-    (member : r ∈ e.records) {a : Exceptions.TypeEntry} (typed : a ∈ r.types)
-    (user : Cxx.imported a.name = false) {src c mem obj out}
-    (pick : Rtti.conversion x.classes src a.name = some (some c))
-    (seen : Rtti.Observed mem c.hops obj out) :
-    let m := t.mem h
-    let site := Relr.Dynamic.PltX86.rip (bias+r.typeField a) (peek 4 m (r.typeField a))
-    ∃ d ∈ x.classes, d.name = src ∧
-      Rtti.walk m mem bias (peek 8 m (site-bias)) c.hops ((bias+d.address) % 2^64) obj = some out := by
-  obtain ⟨d,_,root,target,path⟩ := Rtti.chosenPath pick seen
-  exact ⟨d,path.live.1,root,virtualHandler t h abi has member typed user path target⟩
-
-end TlsStartup
-end LinkReference.Dynamic

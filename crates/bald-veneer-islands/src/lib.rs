@@ -7,7 +7,7 @@ use bald_layout_records::Veneer;
 use bald_par::ParIteratorExt;
 use bald_reloc_scan_ppc64_calls::thunk_slots;
 use bald_veneer_bins::Binned;
-use bald_veneer_calls::{group_bytes, in_range, shares_addresses};
+use bald_veneer_calls::{group_bytes, in_range, sharing_addresses};
 use bald_veneer_pads::{InputOffset, PAD_SIZE, PAD_TAG, Pads};
 use bald_veneer_routes::calls::CallRoutes;
 use rayon::prelude::*;
@@ -96,8 +96,16 @@ impl Islands {
         let mut outputs: Vec<OutputSectionId> = self.sections.iter().map(|s| s.output).chain(pad_outputs).collect();
         outputs.sort_unstable();
         outputs.dedup();
+        let mut thunks_of: FxHashMap<OutputSectionId, &IslandSection> = FxHashMap::default();
+        for section in &self.sections {
+            thunks_of.entry(section.output).or_insert(section);
+        }
+        // How the inputs of each output move, by its place in `moves`. Under
+        // `--unique` each input can have an output of its own.
+        let mut moves: Vec<(Option<&IslandSection>, Vec<u64>, Option<&bald_veneer_pads::PadSection>)> = Vec::new();
+        let mut move_of = vec![u32::MAX; bin.outsecs.secs.len()];
         for output in outputs {
-            let thunks = self.sections.iter().find(|section| section.output == output);
+            let thunks = thunks_of.get(&output).copied();
             let mut prefix = vec![0u64];
             for (_, bytes) in thunks.iter().flat_map(|s| s.spans(self.stride)) {
                 prefix.push(prefix.last().copied().unwrap() + bytes);
@@ -131,19 +139,8 @@ impl Islands {
                         bin.insert_before_input(output, group.position, bytes)
                     };
             }
-            par.iter_mut(&mut bin.placements).for_each(|placements| {
-                for placement in placements.iter_mut() {
-                    if placement.out_sec.output_section() != Some(output) {
-                        continue;
-                    }
-                    let offset = placement.offset;
-                    if let Some(section) = thunks {
-                        let groups = section.positions.partition_point(|&p| p <= offset);
-                        placement.offset += prefix[groups];
-                    }
-                    placement.offset += pads.map_or(0, |pads| pads.shift(offset, true));
-                }
-            });
+            move_of[output.index()] = moves.len() as u32;
+            moves.push((thunks, prefix, pads));
             if scripted {
                 continue;
             }
@@ -152,6 +149,21 @@ impl Islands {
                 thunks.and_then(|section| section.positions.last()).map_or(0, |&last| last.saturating_sub(size));
             bin.outsecs.secs[output].size += total + padding;
         }
+        if moves.is_empty() {
+            return;
+        }
+        par.iter_mut(&mut bin.placements).for_each(|placements| {
+            for placement in placements.iter_mut() {
+                let Some(output) = placement.out_sec.output_section() else { continue };
+                let Some((thunks, prefix, pads)) = moves.get(move_of[output.index()] as usize) else { continue };
+                let offset = placement.offset;
+                if let Some(section) = thunks {
+                    let groups = section.positions.partition_point(|&p| p <= offset);
+                    placement.offset += prefix[groups];
+                }
+                placement.offset += pads.map_or(0, |pads| pads.shift(offset, true));
+            }
+        });
     }
     fn thunk_shift(&self, output: OutputSectionId, offset: u64) -> u64 {
         (self.sections.iter().find(|section| section.output == output))
@@ -386,11 +398,12 @@ pub fn finalize(
         .collect::<Vec<_>>();
     let mut redirects = Vec::with_capacity(groups.len());
     let mut aliased = Vec::new();
+    let shares = sharing_addresses(outsecs);
     for (group, routed) in groups.into_iter().zip(&route.groups) {
         let (mut group_redirects, group_veneers) = group?;
         let output = islands.sections[routed.island.section].output;
         let osec = &outsecs[output];
-        if shares_addresses(outsecs, osec) {
+        if shares[output.index()] {
             for (site, veneer) in &mut group_redirects {
                 aliased.push(((osec.offset + (*site - osec.addr)).get(), *veneer));
                 *veneer = bald_veneer_routes::ALIASED;

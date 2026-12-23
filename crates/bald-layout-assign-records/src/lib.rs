@@ -181,7 +181,10 @@ pub fn alias_records(records: &mut GlobalRecords<'_>, resolution: &Resolution<'_
                 && let Some(symbol) = record_mut(records, id)
             {
                 symbol.st_size = size;
-                symbol.st_info = (symbol.st_info & 0xf0) | sym_type;
+                // `foo = 1` keeps the library's type, `foo = f` takes `f`'s.
+                if symbol.st_info & 0xf == bald_elf_types::STT_NOTYPE {
+                    symbol.st_info |= sym_type;
+                }
             }
         }
     }
@@ -289,12 +292,6 @@ fn canonical_ifunc_records(
             }
         }
     }
-}
-
-/// Final GNU .symtab spelling and binding; dynamic version tables keep versions.
-#[inline]
-pub fn gnu_symtab_record(symbol: Sym, name: &[u8], local: bool) -> (Sym, &[u8]) {
-    symtab_record_unless(symbol, name, local, false, || false)
 }
 
 /// GNU keeps hidden definitions global unless dynamic exports localize them.

@@ -126,6 +126,15 @@ pub fn member_unchanged(
         .is_some_and(|file| file.drifted.is_empty())
 }
 
+/// Whether `data` is an archive whose members are files of their own.
+pub fn is_thin(data: &[u8]) -> bool {
+    data.starts_with(bald_ar::THIN_MAGIC)
+}
+
+pub fn is_archive(data: &[u8]) -> bool {
+    data.starts_with(b"!<arch>\n") || is_thin(data)
+}
+
 /// An ordered membership proof, not a digest of member contents. The member
 /// fingerprints separately prove symbols, relocations and layout compatibility.
 pub fn archive_blob(path: &str, data: &[u8], recorded: impl Fn(&str) -> bool) -> Option<Vec<u8>> {

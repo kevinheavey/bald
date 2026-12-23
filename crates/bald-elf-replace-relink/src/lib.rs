@@ -545,7 +545,7 @@ fn place(
     if attempt.gc.enabled() && !matches!(gc, complete::gc::Collection::Archive(_)) {
         competitors(par, &parsed, &mut changed, &shelf)?;
     }
-    let mut checked = complete::sooner::template(changed, &shelf)?;
+    let mut checked = complete::sooner::template(changed, &shelf, (par, &parsed, &attempt.required))?;
     let live_only = attempt.gc.enabled() && attempt.exports.is_none() && !shared;
     let (mut patched, bounds_unused) = 'round: loop {
         let grows = attempt.exports.as_ref().is_some_and(|policy| policy.grows);
@@ -568,7 +568,7 @@ fn place(
             complete::gc::Collection::Archive(s) => Some(s.rebound()),
             complete::gc::Collection::Unknown | complete::gc::Collection::Direct(_) => None,
         };
-        checked.apply(par, &parsed, &shelf, &gc, &mut unused, calls.proof())?;
+        checked.apply(par, (&parsed, &attempt.required), &shelf, &gc, &mut unused, calls.proof())?;
         let changed = checked.changes();
         bald_elf_replace_imports::defined(&hidden, changed)?;
         visibility.kept(
@@ -660,7 +660,7 @@ fn place(
             };
             let (hidden, localized) =
                 exports::Policy::hidden(attempt.exports.as_deref(), attempt.lld, parsed.dynsym.is_some(), changed);
-            let scripted = exports::scripted(attempt.script.as_ref(), changed);
+            let scripted = exports::scripted((&attempt.script, attempt.lld, &parsed), changed);
             // A link that collects unused sections imports a name only for a
             // section it keeps, which the patch knows once it is planned.
             let kept = |objects: &[(&Object<'_>, &bald_elf_replace_plan::Old)], plan: &bald_elf_replace_plan::Plan| {

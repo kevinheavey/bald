@@ -158,16 +158,31 @@ pub fn group_bytes(position: u64, count: usize, stride: u64) -> u64 {
     if slots == 0 || position.is_multiple_of(4) { slots } else { slots + 4 }
 }
 
-/// Whether another code section shares addresses with `section`, as the
-/// members of an OVERLAY do.
+/// Which code sections share addresses with another one, as the members of an
+/// OVERLAY do.
 #[must_use]
-pub fn shares_addresses(outsecs: &[OutputSection], section: &OutputSection) -> bool {
-    let code = |s: &&OutputSection| s.flags & SHF_EXECINSTR != 0 && s.size > 0 && !s.is_nobits();
-    (outsecs.iter().filter(code)).any(|other| {
-        !std::ptr::eq(other, section)
-            && other.addr < section.addr + section.size
-            && section.addr < other.addr + other.size
-    })
+pub fn sharing_addresses(outsecs: &[OutputSection]) -> Vec<bool> {
+    let end = |at: usize| outsecs[at].addr + outsecs[at].size;
+    let mut code: Vec<usize> = (outsecs.iter().enumerate())
+        .filter(|(_, s)| s.flags & SHF_EXECINSTR != 0 && s.size > 0 && !s.is_nobits())
+        .map(|(at, _)| at)
+        .collect();
+    code.sort_unstable_by_key(|&at| outsecs[at].addr);
+    let mut shares = vec![false; outsecs.len()];
+    // The section that reaches furthest so far. One that ends before it
+    // either overlaps it, and is marked, or ends before the next one starts.
+    let mut furthest: Option<usize> = None;
+    for at in code {
+        if let Some(before) = furthest
+            && outsecs[at].addr < end(before)
+        {
+            (shares[at], shares[before]) = (true, true);
+        }
+        if furthest.is_none_or(|before| end(at) > end(before)) {
+            furthest = Some(at);
+        }
+    }
+    shares
 }
 
 #[derive(Clone, Copy)]
@@ -552,4 +567,53 @@ fn aarch64_target_raw(
         return None;
     }
     Some(value.wrapping_add_signed(addend))
+}
+
+#[cfg(test)]
+mod sharing_tests {
+    use super::*;
+
+    /// Against comparing every pair, over every small arrangement.
+    #[test]
+    fn sections_share_addresses_exactly_when_some_pair_overlaps() {
+        let section = |addr: u64, size: u64, flags: u64| OutputSection {
+            name: Box::default(),
+            flags,
+            sh_type: 1,
+            script_command: None,
+            align: 1,
+            size,
+            entsize: 0,
+            addr,
+            lma: Default::default(),
+            offset: Default::default(),
+            rank: 0,
+            mbind_node: 0,
+            inputs: Default::default(),
+            script_name_primary: false,
+            backend_metadata: Default::default(),
+            script_input_policy: Default::default(),
+        };
+        for case in 0..20_000u64 {
+            let mut state = case.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+            let mut next = |below: u64| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                state % below
+            };
+            let sections: Vec<_> = (0..1 + next(6))
+                .map(|_| section(next(12), next(6), if next(5) == 0 { 0 } else { SHF_EXECINSTR }))
+                .collect();
+            let code = |s: &OutputSection| s.flags & SHF_EXECINSTR != 0 && s.size > 0;
+            let expected: Vec<bool> = (sections.iter().enumerate())
+                .map(|(i, a)| {
+                    code(a)
+                        && (sections.iter().enumerate())
+                            .any(|(j, b)| i != j && code(b) && b.addr < a.addr + a.size && a.addr < b.addr + b.size)
+                })
+                .collect();
+            assert_eq!(sharing_addresses(&sections), expected, "case {case}");
+        }
+    }
 }

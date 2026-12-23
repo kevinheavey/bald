@@ -1,5 +1,6 @@
 //! GNU/LLD version scripts and symbol matching, including demangled C++ names.
 mod exact;
+mod names;
 use bald_error::message;
 use bald_error_core::ErrorKind;
 use bald_symbol_pattern::Pattern;
@@ -156,6 +157,7 @@ pub struct VersionScript {
     lld: bool,
     /// Shared by clones: a link copies its arguments, script included.
     nodes: Arc<Vec<VersionNode>>,
+    index: names::NodeIndex,
     exact_global: ExactIndex,
     /// Exact local name to its first version node.
     exact_local: ExactIndex,
@@ -410,6 +412,7 @@ impl VersionScript {
                 && exact_local.is_empty()
                 && exact_cpp_global.is_empty()
                 && exact_cpp_local.is_empty()),
+            index: names::NodeIndex::build(&nodes),
             nodes: Arc::new(nodes),
             exact_global,
             exact_local,
@@ -465,6 +468,17 @@ impl VersionScript {
     }
     pub fn has_named_version(&self) -> bool {
         self.nodes.iter().any(|n| n.name.is_some())
+    }
+    /// The first node that declares the version `name`.
+    pub fn node_named(&self, name: &[u8]) -> Option<usize> {
+        self.index.named(&self.nodes, name)
+    }
+    /// Whether the script itself, not `--default-symver`, declares `name`.
+    pub fn declares(&self, name: &[u8]) -> bool {
+        self.node_named(name).is_some_and(|index| {
+            self.default_node != Some(index)
+                || self.nodes[index + 1..].iter().any(|node| node.name().is_some_and(|own| own == name))
+        })
     }
     /// First node listing `name` as an exact global pattern.
     pub fn exact_global_node(&self, name: &[u8]) -> Option<usize> {
@@ -557,7 +571,8 @@ impl VersionScript {
         let mut star_global = None;
         let mut star_local = None;
         let demangled = demangled.as_deref();
-        for (i, node) in self.nodes.iter().enumerate() {
+        for &i in self.index.wildcards.iter() {
+            let node = &self.nodes[i];
             for (globals, locals, name, filters) in [
                 (&node.globals, &node.locals, Some(name), &node.filters[..2]),
                 (&node.cpp_globals, &node.cpp_locals, demangled, &node.filters[2..]),
@@ -612,7 +627,7 @@ impl VersionScript {
     /// may its `local:` ones hide it. Patterns in other nodes — a `local: *`
     /// beside the exports — never reach it.
     pub fn classify_versioned(&self, base: &[u8], version: &[u8], default: bool) -> Option<Option<ExportVersion>> {
-        let index = self.nodes.iter().position(|node| node.name().map(|n| n.as_ref()) == Some(version))?;
+        let index = self.node_named(version)?;
         let node = &self.nodes[index];
         let demangled = self.demangle(base);
         let hits = |plain: &[Pattern], cpp: &[Pattern], pick: &dyn Fn(&Pattern) -> bool| {
@@ -624,7 +639,7 @@ impl VersionScript {
             // LLD files `base@@version` under `base`, which only an exact
             // `local:` of any node takes; versions in names beat `global:`.
             let local = |n: &VersionNode| hits(&[], &n.cpp_locals, &|p| !p.is_wildcard());
-            let hidden = self.exact_local_node(base).is_some() || self.nodes.iter().any(local);
+            let hidden = self.exact_local_node(base).is_some() || self.has_cpp && self.nodes.iter().any(local);
             return Some(node_version.filter(|_| !hidden));
         }
         if self.lld {
@@ -744,6 +759,7 @@ impl VersionScript {
     /// It has no patterns; unmatched globals use it instead of the base version.
     pub fn with_default_version(mut self, name: &str) -> VersionScript {
         Arc::make_mut(&mut self.nodes).insert(0, VersionNode { name: Some(name.into()), ..VersionNode::default() });
+        self.index = names::NodeIndex::build(&self.nodes);
         self.exact_global.shift_nodes();
         self.exact_cpp_global.shift_nodes();
         self.exact_local.shift_nodes();

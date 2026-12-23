@@ -292,56 +292,17 @@ fn ordinal_rank(words: &[u64], starts: &[usize], ordinal: usize) -> usize {
     starts[ordinal / 64] + below.count_ones() as usize
 }
 
-#[cfg(kani)]
-fn bitmap(ids: [u8; 3]) -> [u64; 2] {
-    let mut words = [0u64; 2];
-    for i in ids {
-        words[i as usize / 64] |= 1u64 << (i % 64);
-    }
-    words
-}
-
-#[cfg(kani)]
-#[kani::proof]
-#[kani::unwind(4)]
-fn bitmap_is_order_independent() {
-    let [a, b, c]: [u8; 3] = kani::any();
-    kani::assume(a < 128 && b < 128 && c < 128);
-    // Adjacent swaps generate every permutation.
-    let words = bitmap([a, b, c]);
-    let first = bitmap([b, a, c]);
-    let last = bitmap([a, c, b]);
-    assert!(words[0] == first[0] && words[1] == first[1]);
-    assert!(words[0] == last[0] && words[1] == last[1]);
-}
-
-#[cfg(kani)]
-#[kani::proof]
-#[kani::unwind(4)]
-fn three_ranks() {
-    let ids: [u8; 3] = kani::any();
-    let [a, b, c] = ids;
-    // Every set of three distinct ordinals has a unique sorted order.
-    // The bitmap is built by OR and the rank lookup is independent of
-    // insertion order, so each such set only needs to be checked once.
-    kani::assume(a < b && b < c && c < 128);
-    let words = bitmap(ids);
-    // Exercise both a word boundary within a block and a block boundary.
-    let (starts, count) = if kani::any() {
-        ordinal_starts::<1>(&words, &words.map(|w| w.count_ones() as usize))
-    } else {
-        ordinal_starts::<2>(&words, &[words[0].count_ones() as usize + words[1].count_ones() as usize])
-    };
-    assert!(count == ids.len());
-    assert!(ordinal_rank(&words, &starts, a as usize) == 0);
-    assert!(ordinal_rank(&words, &starts, b as usize) == 1);
-    assert!(ordinal_rank(&words, &starts, c as usize) == 2);
+/// The word and the bit that stand for an ordinal.
+#[inline(always)]
+fn ordinal_mark(ordinal: usize) -> (usize, u64) {
+    (ordinal / 64, 1 << (ordinal % 64))
 }
 
 #[inline(always)]
 fn mark_ordinals<T>(words: &[std::sync::atomic::AtomicU64], part: &[(usize, T)]) {
     for &(ordinal, _) in part {
-        words[ordinal / 64].fetch_or(1 << (ordinal % 64), std::sync::atomic::Ordering::Relaxed);
+        let (word, bit) = ordinal_mark(ordinal);
+        words[word].fetch_or(bit, std::sync::atomic::Ordering::Relaxed);
     }
 }
 

@@ -34,4 +34,9 @@ def UnwindFoldLsda : Option Nat :=
   | .ok v => some v.val.length
   | _ => none
 
+/-- The encoding of the row that ends a function. -/
+def UnwindStop : Option Nat := match (UnwindEntry.with_end ⟨4#u32,1#u32,none⟩ 4#u32).match with
+  | .ok (some r) => r.val[1]?.map (·.encoding.val)
+  | _ => none
+
 end UnwindTableCases

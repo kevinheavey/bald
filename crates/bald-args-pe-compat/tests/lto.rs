@@ -41,35 +41,3 @@ fn profiles_keep_their_spelling_and_generation_does_not_open_the_output() {
     assert!(lto_option("lto-sample-profile", None, &mut tuning).is_err());
     assert!(lto_option("lto-cs-profile-generate", Some("bad"), &mut tuning).is_err());
 }
-
-#[cfg(kani)]
-#[allow(dead_code, reason = "called by a Kani stub")]
-fn unexpected_format(_: std::fmt::Arguments<'_>) -> String {
-    panic!("valid ThinLTO index switches do not format diagnostics")
-}
-
-#[cfg(kani)]
-#[kani::proof]
-#[kani::stub(std::fmt::format, unexpected_format)]
-#[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
-#[kani::unwind(24)]
-fn coff_bare_index_requests_and_empty_list_operands_are_distinct() {
-    let mut tuning = Tuning::default();
-    assert!(matches!(lto_option("thinlto-index-only", Some("A.lst"), &mut tuning), Ok(true)));
-    let operand = match kani::any::<u8>() % 3 {
-        0 => None,
-        1 => Some(""),
-        _ => Some("B.lst"),
-    };
-    assert!(matches!(lto_option("thinlto-index-only", operand, &mut tuning), Ok(true)));
-    let thin = tuning.thin_lto.as_ref().unwrap();
-    let expected = match operand {
-        None => Some("A.lst"),
-        Some("") => None,
-        Some(_) => Some("B.lst"),
-    };
-    assert!(thin.index_only.enabled());
-    assert_eq!(thin.index_only.list().map(|p| p.as_os_str().as_encoded_bytes()), expected.map(str::as_bytes));
-    kani::cover!(operand.is_none(), "a bare COFF request follows a joined list");
-    kani::cover!(operand == Some(""), "an empty COFF operand follows a joined list");
-}

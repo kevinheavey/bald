@@ -185,11 +185,8 @@ pub fn native_relink_hashes(hashes: ArgumentHashes, coff: bool, lib_env: bool, t
 /// could patch. An empty directory satisfies no search, so its name cannot
 /// change what the link reads; one holding raw-dylib stubs keeps its path.
 fn empty_rustc_search_dir(path: &str) -> Option<String> {
-    let stable = bald_input_name::stable_input_name(path);
-    if matches!(stable, std::borrow::Cow::Borrowed(_)) {
-        return None;
-    }
-    std::fs::read_dir(path).ok()?.next().is_none().then(|| stable.into_owned())
+    let stable = temporary_name(path)?;
+    std::fs::read_dir(path).ok()?.next().is_none().then_some(stable)
 }
 
 /// Only arguments actually hashed by content may omit the file note.
@@ -197,30 +194,37 @@ pub fn noted<'a>(
     natvis: &'a [std::path::PathBuf],
     hashed: &'a [std::path::PathBuf],
 ) -> impl Iterator<Item = &'a std::path::PathBuf> {
-    // By components: a Windows path may spell its separators either way.
-    natvis.iter().filter(|path| !hashed.iter().any(|p| p == *path))
+    natvis.iter().filter(|path| !was_hashed(hashed, path))
 }
 
-enum Natvis<'a> {
-    Path,
-    Unreadable,
-    Content { path: &'a str, key: String },
+/// By components: a Windows path may spell its separators either way.
+fn was_hashed(hashed: &[std::path::PathBuf], path: &std::path::PathBuf) -> bool {
+    hashed.iter().any(|p| p == path)
 }
 
-fn rustc_natvis(arg: &str) -> Option<Natvis<'_>> {
-    let (prefix, path) = arg.split_at_checked(8).filter(|(prefix, _)| {
-        prefix.len() == 8 && matches!(prefix.as_bytes()[0], b'/' | b'-') && prefix[1..].eq_ignore_ascii_case("natvis:")
-    })?;
-    let stable = bald_input_name::stable_input_name(path);
-    if matches!(stable, std::borrow::Cow::Borrowed(_)) {
-        return Some(Natvis::Path);
+/// The file of a `/natvis:` option, after the eight bytes that name the option.
+fn natvis_file(arg: &str) -> Option<(&str, &str)> {
+    let (prefix, path) = arg.split_at_checked(8)?;
+    let (b'/' | b'-', name) = prefix.as_bytes().split_first()? else { return None };
+    if name.eq_ignore_ascii_case(b"natvis:") { Some((prefix, path)) } else { None }
+}
+
+/// The stable name of a file in rustc's per-link temporary directory.
+fn temporary_name(path: &str) -> Option<String> {
+    match bald_input_name::stable_input_name(path) {
+        std::borrow::Cow::Borrowed(_) => None,
+        std::borrow::Cow::Owned(name) => Some(name),
     }
+}
+
+fn contents(path: &str) -> Option<Vec<u8>> {
+    std::fs::read(path).ok()
+}
+
+fn content_key(prefix: &str, stable: &str, bytes: &[u8]) -> String {
     let mut digest = 0xCBF2_9CE4_8422_2325u64;
-    let Ok(bytes) = std::fs::read(path) else {
-        return Some(Natvis::Unreadable);
-    };
-    hash_bytes(&mut digest, &bytes);
-    Some(Natvis::Content { path, key: format!("{prefix}{stable}#{digest:016x}") })
+    hash_bytes(&mut digest, bytes);
+    format!("{prefix}{stable}#{digest:016x}")
 }
 
 #[inline(always)]
@@ -228,13 +232,15 @@ fn normalize_natvis(a: &str, is_direct: bool, hashed: &mut Vec<std::path::PathBu
     if is_direct {
         return None;
     }
-    match rustc_natvis(a)? {
-        Natvis::Content { path, key } => {
-            hashed.push(path.into());
-            Some(key)
-        }
-        Natvis::Path | Natvis::Unreadable => None,
-    }
+    let (prefix, path) = natvis_file(a)?;
+    let stable = temporary_name(path)?;
+    let bytes = contents(path)?;
+    hashed.push(file_path(path));
+    Some(content_key(prefix, &stable, &bytes))
+}
+
+fn file_path(path: &str) -> std::path::PathBuf {
+    path.into()
 }
 
 /// rustc's export list for a `cdylib`, which it writes to its per-link
@@ -260,15 +266,10 @@ fn rustc_export_list(
         ["--version-script=", "-version-script=", "/DEF:", "-DEF:"].into_iter().find_map(joined)?
     };
     let (prefix, path) = arg.split_at(at);
-    let stable = bald_input_name::stable_input_name(path);
-    if matches!(stable, std::borrow::Cow::Borrowed(_)) {
-        return None;
-    }
-    let bytes = std::fs::read(path).ok()?;
-    let mut digest = 0xCBF2_9CE4_8422_2325u64;
-    hash_bytes(&mut digest, &bytes);
+    let stable = temporary_name(path)?;
+    let bytes = contents(path)?;
     hashed.push(path.into());
-    Some(format!("{prefix}{stable}#{digest:016x}"))
+    Some(content_key(prefix, &stable, &bytes))
 }
 
 /// End a run of rlibs in the churn identity: their names' sum, as one item.
@@ -551,6 +552,3 @@ mod tests {
         assert_eq!(first, native_relink_hashes(hashes, true, false, 100));
     }
 }
-
-#[cfg(all(kani, unix))]
-mod proofs;

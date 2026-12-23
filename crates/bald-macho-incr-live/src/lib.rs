@@ -48,10 +48,11 @@ pub fn atom_symbols(object: &MachoObject) -> Vec<Vec<usize>> {
 /// rank among that section's atoms.
 pub fn atom_key(object: &MachoObject, atom: usize, rank: usize, symbols: &[usize]) -> u64 {
     let section = &object.sections[atom];
+    let (segment, name) = bald_macho_literal_fold::key_names(section);
     // A link never places these (DWARF is most of an object with debug
     // information), so no old atom can match them: skip hashing their bytes.
     if match_atoms::skipped(section) {
-        return key(format!("#{},{}#{rank}", section.segname, section.sectname).as_bytes());
+        return key(format!("#{segment},{name}#{rank}").as_bytes());
     }
     // The assembler's temporary labels (`ltmp3`, `Lfunc_end2`) are
     // renumbered by any edit before them, so they name nothing.
@@ -66,10 +67,10 @@ pub fn atom_key(object: &MachoObject, atom: usize, rank: usize, symbols: &[usize
     // Else its contents, which an edit elsewhere leaves alone, as it does
     // not the atom's rank; identical atoms may share one old slot or another.
     let bytes = object.section_bytes(section);
-    if bytes.is_empty() || bald_macho_core::section_policy(&section.segname, &section.sectname, section.flags).exact() {
-        return key(format!("#{},{}#{rank}", section.segname, section.sectname).as_bytes());
+    if bytes.is_empty() || bald_macho_core::section_policy(segment, name, section.flags).exact() {
+        return key(format!("#{segment},{name}#{rank}").as_bytes());
     }
-    let prefix = format!("#{},{}#", section.segname, section.sectname);
+    let prefix = format!("#{segment},{name}#");
     let mut contents = Vec::with_capacity(prefix.len() + bytes.len());
     contents.extend_from_slice(prefix.as_bytes());
     contents.extend_from_slice(bytes);
@@ -81,7 +82,7 @@ pub fn atom_keys(object: &MachoObject, symbols_by_atom: &[Vec<usize>]) -> Vec<u6
     let mut ranks: FxHashMap<(&str, &str), usize> = FxHashMap::default();
     (object.sections.iter().enumerate())
         .map(|(atom_index, atom)| {
-            let rank = ranks.entry((atom.segname.as_str(), atom.sectname.as_str())).or_default();
+            let rank = ranks.entry(bald_macho_literal_fold::key_names(atom)).or_default();
             *rank += 1;
             atom_key(object, atom_index, *rank - 1, &symbols_by_atom[atom_index])
         })
@@ -134,11 +135,11 @@ pub fn live_atoms(
                 let held = symbols_by_atom[oi][ai].iter().any(|&si| {
                     let symbol = &object.symbols[si];
                     let name = object_names.get(bald_macho_ids::InputSymbolId::from_indices_unchecked(oi, si));
-                    // Only a list exports an auto-hidden definition.
+                    // Only an exported list exports an auto-hidden definition.
                     symbol.is_ext()
                         && (holds(name)
                             || (!symbol.is_private_ext()
-                                && (exported.is_some() || unexported.is_some() || !hidden.contains(&name))
+                                && (exported.is_some() || !hidden.contains(&name))
                                 && (keep_all_globals || exported.is_some())
                                 && exported.as_ref().is_none_or(|p| p.matches(object.sym_name(symbol)))
                                 && unexported.as_ref().is_none_or(|p| !p.matches(object.sym_name(symbol)))))

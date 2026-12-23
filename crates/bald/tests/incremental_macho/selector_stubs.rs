@@ -1,4 +1,5 @@
-//! Selector stubs (`_objc_msgSend$name`) the linker makes for a patch.
+//! Objective-C in patches: selector stubs (`_objc_msgSend$name`), the merged
+//! image info and class names.
 use bald_test_support_base::bald_executable;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::macho::{have_tools, nm_has, objdump};
@@ -72,6 +73,71 @@ fn a_selector_a_patch_adds_leaves_the_others_and_keeps_its_symbol() {
                     let stub = format!("_objc_msgSend${name}");
                     assert!(nm_has(&out, &stub), "{arch}, {length}, {value}: no {stub}");
                 }
+            }
+        }
+    }
+}
+
+/// The full link merges every image-info record into the first object's. A
+/// patch of that object must not put its own record back, nor need a full link
+/// where the records agree.
+#[test]
+fn a_patch_keeps_the_merged_image_info_and_finds_class_names() {
+    skip_unless!(have_tools());
+    // The older target leaves the record in __DATA.
+    for (arch, os, call) in [("arm64", "14", "bl"), ("x86_64", "10.14", "callq")] {
+        // First and second record, the object edited, and whether it patches.
+        for (first, second, edited, patches) in [
+            (0x40, 0x40, "first", true),
+            (0x40, 0x40, "second", true),
+            (0x40, 0, "first", false),
+            (0x40, 0, "second", true),
+            (0, 0x40, "first", true),
+        ] {
+            let tmp = bald_test_support_incremental::fixture();
+            let dir = tmp.path();
+            let compile = |name: &str, flags: u32, body: &str| {
+                let source = format!(
+                    ".text\n.globl _{name}\n.p2align 4\n_{name}: {body}\nret\n\
+                     .section __TEXT,__objc_classname,cstring_literals\nl_name: .asciz \"Class_{name}\"\n\
+                     .section __DATA,__objc_const\n.globl _ro_{name}\n.p2align 3\n_ro_{name}: .quad l_name\n\
+                     .section __DATA,__objc_imageinfo,regular,no_dead_strip\n.long 0\n.long {flags}\n\
+                     .subsections_via_symbols\n"
+                );
+                bald_test_support_incremental::compile_asm(dir, &format!("{arch}-apple-macos{os}"), name, &source);
+            };
+            compile("first", first, "");
+            compile("second", second, "");
+            compile("third", first & second, "");
+            let link = || {
+                let mut command = Command::new(bald_executable());
+                command
+                    .current_dir(dir)
+                    .args(bald_test_support_incremental::SERIAL_INCREMENTAL)
+                    .args(bald_test_support_incremental::dylib_args(arch, os, "/info.dylib"))
+                    .arg("-no_fixup_chains")
+                    .args(["first.o", "second.o", "third.o", "-o", "out"])
+                    .env("BALD_CACHE", bald_test_support_incremental::cache(dir, false));
+                bald_test_support_incremental::checked(&mut command)
+            };
+            let info = || {
+                let dump = objdump(&["--macho", "--section=__DATA,__objc_imageinfo"], &dir.join("out"));
+                let moved = objdump(&["--macho", "--section=__DATA_CONST,__objc_imageinfo"], &dir.join("out"));
+                let row = dump.lines().chain(moved.lines()).find_map(|line| line.split_once('\t'));
+                row.map(|(_, bytes)| bytes.trim().to_owned())
+            };
+            link();
+            let before = info();
+            assert!(before.is_some(), "{arch}");
+            for calls in 1..3 {
+                let flags = if edited == "first" { first } else { second };
+                compile(edited, flags, &format!("{call} _third\n").repeat(calls));
+                let log = link();
+                let case = format!("{arch}, {first:#x}, {second:#x}, {edited}, {calls}");
+                assert_eq!(log.contains("patch-link:"), patches, "{case}: {log}");
+                assert_eq!(info(), before, "{case}");
+                let names = objdump(&["--macho", "--section=__TEXT,__cstring"], &dir.join("out"));
+                assert!(names.contains(&format!("Class_{edited}")), "{case}: {names}");
             }
         }
     }

@@ -25,8 +25,21 @@ pub struct TemporaryOutput(PathBuf);
 
 impl Drop for TemporaryOutput {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        unlink(&self.0);
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    static UNLINKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// One attempt, whatever its result: by a second one, the name can be another
+/// program's.
+fn unlink(path: &Path) {
+    #[cfg(test)]
+    UNLINKS.set(UNLINKS.get() + 1);
+    let _ = std::fs::remove_file(path);
 }
 
 /// Cleanup left to do after rolling back a failed link.
@@ -46,13 +59,10 @@ impl FailedOutput {
     #[inline]
     pub fn after_rollback(self, output: &Path) {
         if self.0 {
-            let _ = std::fs::remove_file(output);
+            unlink(output);
         }
     }
 }
-
-#[cfg(kani)]
-mod proofs;
 
 /// Where `finish` delivers the temporary file's bytes.
 enum Sink {
@@ -456,19 +466,62 @@ fn partial_delivery_and_abandoned_output_remove_the_temporary_file() {
     }
 }
 
+/// Every way a failed link can end. Its output's name is removed at most once,
+/// and never after another program has taken it.
 #[cfg(test)]
 #[test]
-fn failed_temporary_removal_never_retries_on_a_reused_name() {
+fn failed_links_never_unlink_a_new_owner() {
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("temporary");
-    // A directory makes remove_file fail even under a privileged user.
-    std::fs::create_dir(&path).unwrap();
-    let redirect = Redirect { target: "-".into(), temporary: TemporaryOutput(path.clone()), sink: Sink::Stdout };
-    let failed = abandon(Some(redirect), true, || true);
-    std::fs::remove_dir(&path).unwrap();
-    std::fs::write(&path, b"new owner").unwrap();
-    failed.after_rollback(&path);
-    assert_eq!(std::fs::read(&path).unwrap(), b"new owner");
+    let path = directory.path().join("output");
+    let (mut removed, mut kept, mut reclaimed) = (0, 0, 0);
+    for case in 0u8..32 {
+        let bit = |n: u8| case & (1 << n) != 0;
+        let (fail, ld_lld, protected, tracked, reused) = (bit(0), bit(1), bit(2), bit(3), bit(4));
+        for sink in [None, Some(Sink::Null), Some(Sink::Stdout), Some(Sink::Target)] {
+            // A directory makes remove_file fail even under a privileged user.
+            if fail {
+                std::fs::create_dir(&path).unwrap();
+            } else {
+                std::fs::write(&path, b"image").unwrap();
+            }
+            let redirected = sink.is_some();
+            let redirect =
+                sink.map(|sink| Redirect { target: "s".into(), temporary: TemporaryOutput(path.clone()), sink });
+            UNLINKS.set(0);
+            let failed = abandon(redirect, ld_lld, || !protected && tracked);
+            assert_eq!(UNLINKS.get(), usize::from(redirected));
+            assert_eq!(path.exists(), !redirected || fail);
+
+            let reused = redirected && reused;
+            if reused {
+                if fail {
+                    std::fs::remove_dir(&path).unwrap();
+                }
+                std::fs::write(&path, b"new owner").unwrap();
+            }
+            failed.after_rollback(&path);
+            let remove = ld_lld && tracked && !protected;
+            assert_eq!(UNLINKS.get(), usize::from(redirected || remove));
+            if reused {
+                assert_eq!(std::fs::read(&path).unwrap(), b"new owner");
+                reclaimed += 1;
+            } else if fail {
+                assert!(path.is_dir());
+            } else if redirected || remove {
+                assert!(!path.exists());
+                removed += 1;
+            } else {
+                assert_eq!(std::fs::read(&path).unwrap(), b"image");
+                kept += 1;
+            }
+            if path.is_dir() {
+                std::fs::remove_dir(&path).unwrap();
+            } else if path.exists() {
+                std::fs::remove_file(&path).unwrap();
+            }
+        }
+    }
+    assert_eq!((removed, kept, reclaimed), (26, 14, 48));
 }
 
 #[cfg(test)]

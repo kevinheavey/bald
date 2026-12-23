@@ -139,11 +139,12 @@ fn plan_spaced(
     let mut total = 0usize;
     let exact = walked.iter().all(|walk| walk.exact);
     let mut outputs: Vec<OutputSectionId> = Vec::new();
+    let mut known: FxHashSet<OutputSectionId> = FxHashSet::default();
     for walk in &walked {
         bases.push(total);
         total += walk.count;
         for &output in &walk.outputs {
-            if !outputs.contains(&output) {
+            if known.insert(output) {
                 outputs.push(output);
             }
         }

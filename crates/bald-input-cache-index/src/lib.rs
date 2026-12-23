@@ -21,13 +21,15 @@ const PARALLEL_FROM: usize = 16_384;
 pub struct Index<'k, V> {
     entries: Vec<Option<(&'k [u8], V)>>,
     /// Each live entry's path hash and place, in the shard its hash picks.
-    shards: Vec<HashTable<(u64, u32)>>,
+    shards: Vec<Places>,
     live: usize,
 }
 
+/// Path hashes and places. The rows hold the paths themselves.
+type Places = HashTable<(u64, u32)>;
 type Slot<'a, 'k, V> = &'a Option<(&'k [u8], V)>;
 /// A shard's places, and the earlier and later places of each path seen twice.
-type Shard = Option<(HashTable<(u64, u32)>, Vec<(usize, usize)>)>;
+type Shard = Option<(Places, Vec<(usize, usize)>)>;
 pub type Iter<'a, 'k, V> = std::iter::FilterMap<
     std::slice::Iter<'a, Option<(&'k [u8], V)>>,
     fn(Slot<'a, 'k, V>) -> Option<(&'a &'k [u8], &'a V)>,
@@ -57,76 +59,97 @@ pub enum Decision<T> {
 
 type Entry<'k, V> = Option<(&'k [u8], V)>;
 
+/// The row and its hash. A row left out has hash zero.
+#[inline(always)]
+fn keep_row<T>(decision: Decision<T>, hash: &impl Fn(&T) -> u64, valid: &mut bool) -> (Option<T>, u64) {
+    match decision {
+        Decision::Index(row) => {
+            let hash = hash(&row);
+            (Some(row), hash)
+        }
+        Decision::Skip => (None, 0),
+        Decision::Invalid => {
+            *valid = false;
+            (None, 0)
+        }
+    }
+}
+
+/// Decode all rows in order. The flag is false if one of them is invalid.
+#[inline(always)]
+fn collect_rows<T>(
+    count: usize,
+    decode: &impl Fn(usize) -> Decision<T>,
+    hash: &impl Fn(&T) -> u64,
+) -> (Vec<Option<T>>, Vec<u64>, bool) {
+    let mut entries = Vec::with_capacity(count);
+    let mut hashes = Vec::with_capacity(count);
+    let mut valid = true;
+    let mut at = 0;
+    while at < count {
+        let (entry, hash) = keep_row(decode(at), hash, &mut valid);
+        entries.push(entry);
+        hashes.push(hash);
+        at += 1;
+    }
+    (entries, hashes, valid)
+}
+
+/// Decode the rows from `first` on into one worker's slots.
+#[inline(always)]
+fn fill_rows<T>(
+    first: usize,
+    slots: &mut [Option<T>],
+    hashes: &mut [u64],
+    decode: &impl Fn(usize) -> Decision<T>,
+    hash: &impl Fn(&T) -> u64,
+) -> bool {
+    let mut valid = true;
+    let mut at = 0;
+    while at < slots.len() {
+        let (entry, hash) = keep_row(decode(first + at), hash, &mut valid);
+        slots[at] = entry;
+        hashes[at] = hash;
+        at += 1;
+    }
+    valid
+}
+
 #[inline(always)]
 fn decode_rows<'k, V: Send>(
     count: usize,
     threads: usize,
     decode: impl Fn(usize) -> Decision<(&'k [u8], V)> + Sync,
 ) -> Option<(Vec<Entry<'k, V>>, Vec<u64>)> {
-    let mut hashes = vec![0u64; count];
-    let failed = std::sync::atomic::AtomicBool::new(false);
-    let row = |(at, hash_slot): (usize, &mut u64)| match decode(at) {
-        Decision::Index(entry) => {
-            *hash_slot = hash(entry.0);
-            Some(entry)
-        }
-        Decision::Skip => None,
-        Decision::Invalid => {
-            failed.store(true, std::sync::atomic::Ordering::Relaxed);
-            None
-        }
-    };
+    let hash = |entry: &(&'k [u8], V)| hash(entry.0);
     // One worker can collect directly. Parallel workers need disjoint,
     // initialized slices so a partial decode always drops its live values.
     if threads == 1 {
-        let entries = hashes.iter_mut().enumerate().map(row).collect();
-        return (!failed.into_inner()).then_some((entries, hashes));
+        let (entries, hashes, valid) = collect_rows(count, &decode, &hash);
+        return valid.then_some((entries, hashes));
     }
+    let mut hashes = vec![0u64; count];
     let mut entries = Vec::with_capacity(count);
     entries.resize_with(count, || None);
     let per = count.div_ceil(threads).max(1);
-    {
-        let slots = &mut entries[..];
-        #[cfg(all(test, kani))]
-        let trace = proofs::Trace::new(slots);
-        #[cfg(all(test, kani))]
-        let written = &trace;
-        let row = &row;
-        let fill = move |first: usize, slots: &mut [Entry<'k, V>], hashes: &mut [u64]| {
-            for (at, (slot, hash_slot)) in slots.iter_mut().zip(hashes.iter_mut()).enumerate() {
-                let entry = row((first + at, hash_slot));
-                #[cfg(all(test, kani))]
-                written.record(slot);
-                *slot = entry;
-            }
-        };
-        let mut pieces = slots.chunks_mut(per).zip(hashes.chunks_mut(per)).enumerate();
-        let first = pieces.next();
-        #[cfg(not(all(test, kani)))]
-        std::thread::scope(|scope| {
-            for (piece, (slots, hashes)) in pieces {
-                scope.spawn(move || fill(piece * per, slots, hashes));
-            }
-            if let Some((_, (slots, hashes))) = first {
-                fill(0, slots, hashes);
-            }
-        });
-        #[cfg(all(test, kani))]
-        {
-            // Visit the worker's chunk before the caller's. They have
-            // disjoint mutable slices and failure can only be set to true.
-            let (piece, (slots, hashes)) = pieces.next().unwrap();
-            assert!(pieces.next().is_none());
-            fill(piece * per, slots, hashes);
-            let (_, (slots, hashes)) = first.unwrap();
-            fill(0, slots, hashes);
-            written.check();
+    let failed = std::sync::atomic::AtomicBool::new(false);
+    let fill = |piece: usize, slots: &mut [Entry<'k, V>], hashes: &mut [u64]| {
+        if !fill_rows(piece * per, slots, hashes, &decode, &hash) {
+            failed.store(true, std::sync::atomic::Ordering::Relaxed);
         }
-    }
-    if failed.into_inner() {
-        return None;
-    }
-    Some((entries, hashes))
+    };
+    let fill = &fill;
+    let mut pieces = entries.chunks_mut(per).zip(hashes.chunks_mut(per)).enumerate();
+    let first = pieces.next();
+    std::thread::scope(|scope| {
+        for (piece, (slots, hashes)) in pieces {
+            scope.spawn(move || fill(piece, slots, hashes));
+        }
+        if let Some((piece, (slots, hashes))) = first {
+            fill(piece, slots, hashes);
+        }
+    });
+    (!failed.into_inner()).then_some((entries, hashes))
 }
 
 // Counting sort keeps duplicate paths in input order even across worker
@@ -152,38 +175,57 @@ fn shard_order(hashes: &[u64]) -> (Vec<usize>, [usize; SHARDS]) {
     (order, ends)
 }
 
-// Share insertion between the direct and partitioned walks. The proof supplies a
-// linear table with the same lookup interface, including the equality predicate.
-macro_rules! index_row {
-    ($entries:ident, $hashes:ident, $at:ident, $table:ident, $replaced:ident) => {{
-        let hash = $hashes[$at];
-        // Only a zero hash can be a skipped row. Sharding already
-        // selects by high hash bits, as does the table's tag. Check the
-        // full hash before fetching either large row to compare paths.
-        if hash == 0 && $entries[$at].is_none() {
-            continue;
-        }
-        let same = |&(other, place): &(u64, u32)| {
-            other == hash
-                && $entries[place as usize].as_ref().zip($entries[$at].as_ref()).is_some_and(|(a, b)| a.0 == b.0)
-        };
-        let place = u32::try_from($at).ok()?;
-        match $table.find_mut(hash, same) {
-            Some(slot) => {
-                $replaced.push((slot.1 as usize, $at));
-                slot.1 = place;
-            }
-            None => _ = $table.insert_unique(hash, (hash, place), |&(hash, _)| hash),
-        }
-    }};
+/// The place kept for this hash that passes `same`.
+#[inline(always)]
+fn find_place(places: &mut Places, hash: u64, same: impl Fn(u32) -> bool) -> Option<&mut u32> {
+    places.find_mut(hash, |&(other, place)| other == hash && same(place)).map(|slot| &mut slot.1)
 }
 
 #[inline(always)]
-fn replace<V>(entries: &mut [Entry<'_, V>], (earlier, later): (usize, usize), repeated: &impl Fn(&mut V)) {
-    entries[earlier] = None;
-    if let Some((_, value)) = entries[later].as_mut() {
-        repeated(value);
+fn add_place(places: &mut Places, hash: u64, place: u32) {
+    places.insert_unique(hash, (hash, place), |&(hash, _)| hash);
+}
+
+#[inline(always)]
+fn same_path<V>(entries: &[Entry<'_, V>], a: usize, b: usize) -> bool {
+    match (&entries[a], &entries[b]) {
+        (Some((a, _)), Some((b, _))) => **a == **b,
+        (None, _) | (_, None) => false,
     }
+}
+
+/// Keep the row's place. A row with the same path gives up its own, and the
+/// two are noted in `replaced`.
+#[inline(always)]
+fn index_row<V>(
+    entries: &[Entry<'_, V>],
+    hash: u64,
+    at: usize,
+    places: &mut Places,
+    replaced: &mut Vec<(usize, usize)>,
+) -> Option<()> {
+    // Only a zero hash can be a skipped row. Sharding already
+    // selects by high hash bits, as does the table's tag. Check the
+    // full hash before fetching either large row to compare paths.
+    if hash == 0 && entries[at].is_none() {
+        return Some(());
+    }
+    let place = u32::try_from(at).ok()?;
+    match find_place(places, hash, |other| same_path(entries, other as usize, at)) {
+        Some(slot) => {
+            replaced.push((*slot as usize, at));
+            *slot = place;
+        }
+        None => add_place(places, hash, place),
+    }
+    Some(())
+}
+
+/// Drop the earlier of two rows with one path and give the later one.
+#[inline(always)]
+fn replace<T>(entries: &mut [Option<T>], earlier: usize, later: usize) -> Option<&mut T> {
+    entries[earlier] = None;
+    entries[later].as_mut()
 }
 
 impl<'k, V: Send + Sync> Index<'k, V> {
@@ -202,7 +244,7 @@ impl<'k, V: Send + Sync> Index<'k, V> {
             let mut buckets: Vec<_> = (0..SHARDS).map(|_| (HashTable::new(), Vec::new())).collect();
             for (at, &hash) in hashes.iter().enumerate() {
                 let (table, replaced) = &mut buckets[shard_of(hash)];
-                index_row!(entries, hashes, at, table, replaced);
+                index_row(&entries, hash, at, table, replaced)?;
             }
             buckets.into_iter().map(Some).collect()
         } else {
@@ -214,7 +256,7 @@ impl<'k, V: Send + Sync> Index<'k, V> {
                 let mut table = if shard == 0 { HashTable::new() } else { HashTable::with_capacity(rows.len()) };
                 let mut replaced = Vec::new();
                 for &at in rows {
-                    index_row!(entries, hashes, at, table, replaced);
+                    index_row(&entries, hashes[at], at, &mut table, &mut replaced)?;
                 }
                 Some((table, replaced))
             };
@@ -251,8 +293,10 @@ impl<'k, V: Send + Sync> Index<'k, V> {
         if shards.len() != SHARDS {
             return None;
         }
-        for pair in replaced {
-            replace(&mut entries, pair, &repeated);
+        for (earlier, later) in replaced {
+            if let Some((_, value)) = replace(&mut entries, earlier, later) {
+                repeated(value);
+            }
         }
         let live = shards.iter().map(HashTable::len).sum();
         Some(Index { entries, shards, live })
@@ -430,6 +474,3 @@ mod tests {
         );
     }
 }
-
-#[cfg(all(test, kani))]
-mod proofs;

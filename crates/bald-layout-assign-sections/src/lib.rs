@@ -233,7 +233,7 @@ pub fn prepare<'link>(
         dyn_info,
         ifunc_sections,
         eh,
-        eh_sec,
+        mut eh_sec,
         eh_hdr_sec,
         got_sec,
         ..
@@ -244,7 +244,7 @@ pub fn prepare<'link>(
         &mut script_plans,
         opts.script,
     );
-    bald_layout_script_input_order::own::script_hosts(&mut outsecs, &mut script_plans);
+    bald_layout_script_input_order::own::script_hosts(&mut outsecs, &mut script_plans, &mut eh_sec);
     let (emit_reloc_secs, mut named) = bald_layout_emit_relocs::plan_sections_with_pool(
         Some(par),
         (opts.emit_relocs, opts.lld),
@@ -815,6 +815,11 @@ pub fn prepare<'link>(
                 named[id.index()] = true;
             }
         }
+    }
+    // An `.eh_frame` without records exists for the code that names a place in it.
+    if let Some(eh) = eh_sec.filter(|&eh| outsecs[eh].size == 0) {
+        named.resize(outsecs.len(), false);
+        named[eh.index()] = true;
     }
     let numbered = order.clone();
     bald_layout_segments::drop_empty_sections(

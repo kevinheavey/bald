@@ -2,7 +2,6 @@ use super::{
     CommonState, DiagnosticsState, ElfLayoutState, InputState, PathBuf, Result, SectionOrder, bail,
     parse_compress_rule, parse_u64,
 };
-use bald_args_brackets::Bracket;
 use bald_args_elf::ElfOnlyOption;
 
 pub(super) struct State<'state, 'arg> {
@@ -151,14 +150,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                  info of duplicate definitions, which is a check on the compiler's \
                  output rather than on the link"
         ),
-        // --start-lib/--end-lib: the objects between them join the link
-        // the way archive members do — only if they resolve something.
-        // rustc's lld invocations bracket rlib objects this way.
-        "--start-lib" | "--end-lib" => {
-            use Bracket::{EndLib, StartLib};
-            let bracket = if arg == "--start-lib" { StartLib } else { EndLib };
-            state.input.groups.advance(bracket).map_err(anyhow::Error::msg)?;
-        }
         // As in GNU ld and lld, both also stop linking against shared
         // libraries from here on (-Bstatic): one unaligned segment is no
         // image for a loader to map.

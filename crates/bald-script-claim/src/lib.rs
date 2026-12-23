@@ -80,6 +80,19 @@ impl Claim for Sections {
         if !self.claim_state().has_common || self.default_precedes && !self.common_before_default {
             return None;
         }
+        // GNU ld puts commons that no pattern takes with the first `COMMON`
+        // pattern, whatever flags that one asks for.
+        let leftover = || {
+            file.is_none()
+                && !self.lld
+                && !self.commands().iter().enumerate().any(|(ci, command)| {
+                    !self.dropped(ci)
+                        && command.input_specs().any(|spec| {
+                            spec.common && spec.file.is_any() && spec.exclude.is_empty() && spec.matches_flags(0)
+                        })
+                })
+        };
+        let leftover = &leftover;
         let candidates = self.commands().iter().enumerate().flat_map(|(ci, command)| {
             command.input_specs().filter_map(move |spec| {
                 if !spec.common
@@ -89,12 +102,16 @@ impl Claim for Sections {
                 }
                 let place = match command {
                     Command::Discard(_) => Place::Discard,
-                    Command::Output(output) if !self.dropped(ci) && spec.matches_flags(0) => Place::Into {
-                        name: output.name.as_bytes(),
-                        rank: spec.rank,
-                        sort: SortKind::None,
-                        keep: spec.keep,
-                    },
+                    Command::Output(output)
+                        if !self.dropped(ci) && (spec.matches_flags(self.common_flags()) || leftover()) =>
+                    {
+                        Place::Into {
+                            name: output.name.as_bytes(),
+                            rank: spec.rank,
+                            sort: SortKind::None,
+                            keep: spec.keep,
+                        }
+                    }
                     Command::Assign(_) | Command::Output(_) | Command::Assert(..) => return None,
                 };
                 Some((!command.output().is_some_and(|output| output.overwrite), spec.rank, place))

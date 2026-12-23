@@ -13,6 +13,7 @@ bald-args-elf.workspace = true
 bald-script-append.workspace = true
 bald-script-sections.workspace = true
 bald-script-sort-kind.workspace = true
+rustc-hash.workspace = true
 bald-script-decls.workspace = true
 [lints]
 workspace = true

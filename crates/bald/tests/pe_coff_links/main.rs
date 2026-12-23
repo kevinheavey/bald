@@ -36,6 +36,7 @@ mod gnu_pe_linker_definitions_win;
 mod gnu_pe_output_def_repeats_def_statements;
 mod gnu_pe_personality;
 mod gnu_pe_script_references;
+mod gnu_pe_script_statements;
 mod gnu_pe_section_creation;
 mod guard_cf_delay_load_pdb;
 mod guard_table_contributors;

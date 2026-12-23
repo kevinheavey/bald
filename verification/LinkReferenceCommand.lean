@@ -11,12 +11,6 @@ namespace LinkReference.Command
 open CoreLink (Disk Snapshot)
 open LinkObjects
 
-/-- GNU ld's behavior where the older reference commands differ. -/
-def defaults : State :=
-  { job := {
-      options := {flavor := some .gnu, archiveMode := .gnu}
-      loading := {output := {relro := true}} } }
-
 /-- A planned image, before its bytes exist. -/
 inductive Image where
   | static (target : StaticLink.Target)

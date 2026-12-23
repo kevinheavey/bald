@@ -3,6 +3,8 @@
 # scripts/crates-aeneas-wasm.toml for the keys.
 
 [models]
+"core.slice.Slice.last" = "fun s => ok s.val.getLast?"
+"core.slice.SliceArray.as_flattened" = "fun s => if h : (s.val.flatMap (·.val)).length ≤ Std.Usize.max then ok (.from _ h) else fail .panic"
 "I64.Insts.CoreConvertFromU8.from" = "fun x => ok (IScalar.mk (x.bv.setWidth 64))"
 "core.mem.size_of" = "Result.fail .undef"
 "core.num.Usize.checked_ilog2" = "fun x => if x.val = 0 then ok none else do let i ← core.num.Usize.ilog2 x; ok (some i)"
@@ -47,6 +49,24 @@
 "Mut1A.Insts.CoreCmpPartialEqShared0B.ne" = "fun x y => PartialEqInst.ne x y"
 "core.ops.range.RangeTo.Insts.CoreOpsRangeOneSidedRange.bound" = "fun r => ok (.End, r.end)"
 "core.slice.Slice.split_off_mut" = "fun s r => do let (kind, n) ← opsrangeOneSidedRangeRUsizeInst.bound r; let cut := match kind with | .EndInclusive => n.val + 1 | _ => n.val; let front : Slice T := Slice.from (s.val.take cut) (by rw [List.length_take]; exact (Nat.min_le_right _ _).trans s.property); let rear : Slice T := Slice.from (s.val.drop cut) (by rw [List.length_drop]; exact (Nat.sub_le _ _).trans s.property); let join := fun (a b : Slice T) => if h : (a.val ++ b.val).length ≤ Usize.max then Slice.from (a.val ++ b.val) h else s; if cut ≤ s.val.length then (match kind with | .StartInclusive => ok (some rear, front, fun f p => join f (p.getD rear)) | _ => ok (some front, rear, fun r p => join (p.getD front) r)) else ok (none, s, fun s _ => s)"
+# A table of row places is a list, and a lookup gives its first match.
+"hashbrown_1.table.HashTable" = "List T"
+"find_place" = """
+fun places hash same => do
+    let found ← places.zipIdx.foldr (fun (e, i) rest => do
+      let hit ← if e.1 = hash then coreopsfunctionFnT0TupleU32BoolInst.call same e.2 else ok false
+      if hit then ok (some (e.2, i)) else rest) (ok none)
+    match found with
+    | none => ok (none, fun _ => places)
+    | some (place, i) => ok (some place, fun new => places.set i (hash, new.getD place))"""
+"add_place" = "fun places hash place => ok ((hash, place) :: places)"
+# The first NUL, whichever SIMD path finds it.
+"nul_len" = "fun s => ok (Std.Usize.ofNatCore (s.val.findIdx (·.val = 0)) (by have := s.property; have := List.findIdx_le_length (p := fun x : Std.U8 => decide (x.val = 0)) (xs := s.val); scalar_tac))"
+# A ragged table is the list of its rows, which always fit in memory.
+"bald_ragged_table.RaggedTable" = "List (List T)"
+"bald_ragged_table.RaggedTable.get" = "fun t i => ok ((t[i.val]?).map fun r => if h : r.length ≤ Usize.max then Slice.from r h else Slice.new _)"
+"bald_ragged_table.RaggedTable.Insts.CoreOpsIndexIndexMutUsizeSlice.index_mut" = "fun t i => match t[i.val]? with | some r => if h : r.length ≤ Usize.max then ok (Slice.from r h, fun s => t.set i.val s.val) else fail .panic | none => fail .panic"
+"empty_rows" = "fun counts => ok (counts.val.map fun n => List.replicate n.val 0#usize)"
 
 [bucket-sort]
 roots = ["crate::prefixes", "crate::advance"]
@@ -200,6 +220,17 @@ include = ["bald_arithmetic::_", "bald_address_domains::_", "bald_layout_merge_t
 cases = "SectionStepCases"
 modules = { Straight = [], DynPlaceBits = [], SectionStep = ["placed_exactly", "placed_safely", "lazy_got_boundary", "lands_at_cursors"] }
 
+[parallel-write]
+roots = ["crate::ordinal_starts", "crate::ordinal_rank", "crate::ordinal_mark", "crate::validate_ordinals"]
+cases = "OrdinalRankCases"
+modules = { MarkHot = [], MarkMask = [], Straight = [], OrdinalRanks = ["starts_exact", "rank_exact", "mark_exact", "validate_exact", "every_slot_once"] }
+
+[input-cache-merge-scan]
+roots = ["crate::_::new", "crate::_::encode_into", "crate::_::encoded_len"]
+include = ["bald_input_cache_format::MergeScanSec", "bald_input_types::_"]
+cases = "MergeScanCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], MergeScanBlob = ["write_exact", "section_written", "section_end_exact", "new_exact", "wrong_length", "encode_exact", "read_back"] }
+
 [output-apply-types]
 roots = ["bald_layout_placement::PlacementTarget::output_section", "bald_layout_placement::Placement::checked_merge_map", "bald_resolve_types::GlobalValues::get", "bald_input_types::ObjectFile::sym_shndx", "bald_reloc_records::Relocations::get", "bald_layout_merge_types::OutputSection::backend_alignment", "bald_resolve_types::Global::name", "bald_layout_merge_types::first_fragment", "bald_layout_types::loaded_header_address"]
 include = ["bald_input_types::_", "bald_layout_merge_types::_", "bald_elf_abi::_", "bald_elf_types::_", "bald_layout_placement::_", "bald_resolve_types::_", "bald_reloc_records::_", "bald_address_domains::_", "bald_id::_", "bald_output_section_bits::_", "bald_merge_radix::_", "bald_input_relocations::RelaTables", "bald_layout_types::loaded_header_address"]
@@ -214,3 +245,27 @@ roots = ["crate::default_segments", "crate::has_load_payload", "crate::mapped_lo
 include = ["bald_arithmetic::_", "bald_address_domains::_", "bald_layout_merge_types::_", "bald_elf_types::_", "bald_output_section_bits::_", "bald_layout_placement::Segment"]
 cases = "SectionLoadCases"
 modules = { Straight = [], SectionLoads = [], LoadGroups = ["grouped"], LoadCounts = ["payload", "counted", "pruned"], SectionPlaces = ["numbered", "scanned", "disjoint", "code_only"] }
+
+[input-cache-index]
+roots = ["crate::collect_rows", "crate::fill_rows", "crate::index_row", "crate::replace"]
+opaque = ["crate::find_place", "crate::add_place"]
+cases = "RowIndexCases"
+modules = { Straight = [], DecodedRows = ["keep_exact", "collect_exact", "fill_exact", "pieces_join"], RepeatedPaths = ["find_exact", "replace_exact", "same_exact", "index_exact", "walk_exact"] }
+
+[archive-providers]
+roots = ["crate::enter_unique", "crate::group", "crate::_::first_unselected_provider", "crate::_::select_member", "crate::_::deselect", "crate::_::is_selected"]
+opaque = ["bald_ragged_table::RaggedTable", "crate::empty_rows"]
+cases = "ProviderCases"
+modules = { Straight = [], IteratorStream = [], ProviderLists = ["group_exact", "unique_exact"], ProviderChoice = ["choose_exact", "select_exact", "release_exact", "selected_exact"] }
+
+[input-name]
+roots = ["crate::c_str_hash2"]
+include = ["bald_binary_read::_"]
+opaque = ["crate::nul_len"]
+cases = "NameLookupCases"
+modules = { Straight = [], StubBytes = [], NameLookup = ["lookup_exact", "route_total", "short_exact"] }
+
+[atomic-write]
+roots = ["crate::publish"]
+cases = "PublishCases"
+modules = { Straight = [], PublishOnce = ["uncreated", "unwritten", "exchanged", "ordinary", "irregular", "fallback"] }

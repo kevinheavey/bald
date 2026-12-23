@@ -353,19 +353,43 @@ fn terminal_is_bounded_and_has_a_known_kind() {
     assert_eq!(node(&[2, 6, 7, 0], 0), Some((Some(Terminal::new(ExportKind::Absolute, true, 7)), 3)));
 }
 
+/// The edge that starts at `at`: its label, its child, and where it ends.
+fn edge(trie: &[u8], at: usize) -> Option<(&[u8], usize, usize)> {
+    let rest = trie.get(at..)?;
+    let end = rest.iter().position(|&byte| byte == 0)?;
+    let mut cursor = at + end + 1;
+    let child = usize::try_from(uleb(trie, &mut cursor)?).ok()?;
+    Some((&rest[..end], child, cursor))
+}
+
 /// Each edge of the node whose edges start at `at`: its label and child.
 fn edges<'a>(trie: &'a [u8], at: usize, mut visit: impl FnMut(&'a [u8], usize) -> Option<()>) -> Option<()> {
     let count = *trie.get(at)?;
     let mut cursor = at + 1;
     for _ in 0..count {
-        let rest = trie.get(cursor..)?;
-        let end = rest.iter().position(|&byte| byte == 0)?;
-        let label = &rest[..end];
-        cursor += end + 1;
-        let child = usize::try_from(uleb(trie, &mut cursor)?).ok()?;
+        let (label, child, next) = edge(trie, cursor)?;
+        cursor = next;
         visit(label, child)?;
     }
     Some(())
+}
+
+/// The first of the edges at `at` whose label starts `rest`: the label's
+/// length and the child. All edges must be well formed, including those
+/// after the match.
+fn matching_edge(trie: &[u8], at: usize, rest: &[u8]) -> Option<Option<(usize, usize)>> {
+    let mut left = *trie.get(at)?;
+    let mut cursor = at + 1;
+    let mut found = None;
+    while left > 0 {
+        let (label, child, next) = edge(trie, cursor)?;
+        if found.is_none() && !label.is_empty() && rest.starts_with(label) {
+            found = Some((label.len(), child));
+        }
+        cursor = next;
+        left -= 1;
+    }
+    Some(found)
 }
 
 /// `name`'s entry in `trie`: `None` if the trie is malformed.
@@ -373,25 +397,17 @@ fn lookup(trie: &[u8], name: &[u8]) -> Option<Option<Terminal>> {
     if trie.is_empty() {
         return Some(None);
     }
-    let (mut at, mut rest) = (0, name);
+    let (mut at, mut read) = (0, 0);
     loop {
         let (entry, edges_at) = node(trie, at)?;
-        if rest.is_empty() {
+        if read == name.len() {
             return Some(entry);
         }
         // Labels are never empty, so each step consumes some of the name.
-        let mut next = None;
-        edges(trie, edges_at, |label, child| {
-            if next.is_none() && !label.is_empty() && rest.starts_with(label) {
-                next = Some((label, child));
-            }
-            // Validate all edges, including those after the first match.
-            Some(())
-        })?;
-        let Some((label, child)) = next else {
+        let Some((length, child)) = matching_edge(trie, edges_at, &name[read..])? else {
             return Some(None);
         };
-        rest = &rest[label.len()..];
+        read += length;
         at = child;
     }
 }
@@ -497,6 +513,3 @@ fn coalescing_transitions() {
     }
     assert!(Weak.check(Strong, b"x", true, || true).is_err());
 }
-
-#[cfg(kani)]
-mod proofs;

@@ -14,12 +14,7 @@
 # X106–X125. Rounded local Kani 0.68 estimates under concurrent load.
 # Include earlier harnesses when updating multi-proof suites.
 bald-macho-commands = 60
-bald-pe-driver-load = 55
-bald-lto-index = 45
-bald-special-output = 5
-bald-lto-assembly = 10
 bald-script-dot-offset = 20
-bald-relink-args = 10
 # Hosted Actions runs 48637741967 and 48781625870. Adjust the five
 # refactored suites using local measurements. PE gap, ordered state and Mach-O
 # estimates use local Kani 0.68.0 timings. The new COFF, Wasm, SFrame
@@ -34,8 +29,6 @@ bald-arm-exidx = 45
 bald-layout-bin-sframe = 15
 # Mach-O signature sizing and the PE padding checks (local Kani 0.68).
 bald-macho-linkedit = 50
-bald-args-pe-values = 35
-bald-pe-driver-lld-options = 75
 # Local suite time with two concurrent cache decoder checks.
 bald-input-format = 70
 # Scale 198 seconds in run 49757028071 by the local ratio (174 / 222)
@@ -49,7 +42,6 @@ bald-elf-replace-imports-kept = 90
 # Rounded local timings for the slowest harness in each enlarged
 # suite. In parallel mode the other harnesses can run alongside it.
 bald-elf-incr-endbr = 105
-bald-parallel-write = 65
 # Local estimates for the installation and page-boundary suites.
 # Two concurrent archive rollback and undo log checks.
 bald-macho-patch-saved = 55
@@ -61,13 +53,10 @@ bald-args-parse-a = 285
 bald-args-parse-macho = 120
 # Mean of 49661498055 and 49670538548, scaled by the local ratio with
 # splitter-only loop discovery and four workers (215 / 459).
-bald-args-pe-options = 200
 # Scale the mean of runs 49626612068, 49640437227 and 49653928728 by
 # the local time ratios after excluding backtrace formatting and tuning
 # worker counts (168 / 335, 100 / 195 and 144 / 228 respectively).
 bald-args-parse-b = 70
-bald-args-parse-pe = 95
-bald-args-native = 75
 bald-layout-dyn-strings = 120
 # Two checked map slots and a separate memcmp bound for X196.
 bald-elf-replace-eh = 150
@@ -78,18 +67,13 @@ bald-args-diagnostics = 125
 bald-elf-replace-population = 80
 bald-pe-write-headers = 140
 bald-pe-incr-gaps = 127
-bald-args-pe-defaults = 110
-bald-macho-incr-slots-state = 55
 bald-elf-replace-unwind = 100
 bald-args-state = 97
 bald-pe-incr-ordered-state = 87
 bald-args-script-command = 76
-bald-macho-incr-exports = 76
 bald-args-spelling = 20
-bald-response-bytes = 74
 bald-macho-driver-ld64 = 72
 bald-args-parser = 71
-bald-macho-incr-next = 50
 bald-macho-incr-state = 48
 
 # Median of runs 49653928728, 49661498055, 49670538548, 49746684828
@@ -101,20 +85,13 @@ bald-elf-replace-symtab = 55
 # and for suites taking at least twice the default. Median individual
 # times from runs 49653928728, 49661498055 and 49670538548, rounded
 # to five seconds with a five-second minimum.
-bald-archive-providers = 65
 bald-args-build-elf = 50
-bald-args-pe-conflicts = 45
-bald-args-pe-mingw = 45
 bald-codeview-reindex = 5
-bald-driver-options = 55
 bald-elf-replace-reach = 50
 bald-gc-unwind = 40
-bald-input-cache-merge-scan = 10
-bald-input-name = 50
 bald-lld-lto-options = 15
 bald-macho-core = 40
 bald-macho-fat = 60
-bald-pe-lto-support = 10
 bald-pe-pseudo-reloc = 45
 bald-pe-write-validate = 50
 bald-section-hints = 50
@@ -127,9 +104,6 @@ bald-elf-replace-reloc-aarch64 = 8
 bald-elf-replace-reloc-riscv64 = 8
 bald-gc-edges = 8
 bald-layout-bin-chunks = 8
-bald-macho-chain-encoding = 8
-bald-pe-incr-place = 20
-bald-pe-write-types = 8
 
 
 # Hosted runs 49137010382 and 49150304998, mean suite time rounded
@@ -146,9 +120,7 @@ bald-wasm-compress = 50
 
 # Full runs 49557978264 and 49577038700.
 bald-args-macho = 110
-bald-args-pe-compat = 100
 bald-elf-replace-reloc = 135
-bald-native-argv = 105
 
 # Three PE name and placement proofs share one invocation.
 
@@ -183,7 +155,6 @@ library_bounds_decline_only_escaping_writable_placements = 5
 lld_low_uses_its_label_without_the_addend = 5
 module_header_preserves_every_field = 5
 module_index_survives_dbi_encoding_without_aliasing_nil = 10
-native_option_distinguishes_names_values_and_library_paths = 10
 ordinary_shards_preserve_file_order_and_winner = 60
 overlapping_repairs_still_require_valid_fields = 75
 padding_keeps_the_full_count_or_preserves_the_old_setting = 60
@@ -206,7 +177,6 @@ a_rejected_store_exposes_exactly_the_completed_prefix = 20
 block_hints_partition_actual_records = 75
 disjoint_patch_preview_matches_application_and_fresh_bytes = 300
 driver_roots_respect_definition_and_input_kind = 75
-exchange_or_fallback_publishes_once_and_cleans_up = 5
 indexed_llvm_keeps_the_list_and_selects_regular_output = 30
 instruction_cuts_preserve_the_live_prefix_and_latest_call = 5
 legacy_permutation_preserves_relr_coordinates = 5
@@ -214,7 +184,6 @@ mixed_operands_preserve_set_location_offsets = 120
 named_and_ordered_bits_match_each_module = 140
 one_field_preview_and_application_match_fresh_bytes = 165
 only_the_first_demand_in_an_offer_extracts = 5
-ordinary_publication_preserves_the_previous_generation_on_error = 5
 # X196 took 56 seconds locally for the baseline and mutation together.
 partial_table_marker_preserves_unrelocated_calls_at_zero = 30
 pe_exclusions_keep_exactly_nonempty_names = 95
@@ -232,16 +201,12 @@ the_last_overlapping_word_wins_at_each_file_byte = 35
 disjoint_mapped_writes_commute_and_preserve_the_gap = 25
 queuing_an_addend_preserves_the_earlier_bytes_and_skips_empty_intervals = 10
 # X106–X125, rounded per invocation across clean and fault runs.
-real_guard_releases_the_source_name_after_rename = 5
-redirected_failure_does_not_unlink_a_new_owner = 5
 got_discovery_never_resolves_a_type_index = 5
 definition_origin_controls_merged_section_directives = 30
-assembly_follows_callback_ids_across_holes = 10
 permuted_definitions_follow_their_original_owners_once = 35
 separate_symbol_operands_follow_the_dialect_and_file_kind = 105
 section_symbol_assert_preserves_the_counter = 15
 rewritten_unwind_table_is_visible_in_full_and_reserve_is_zeroed = 20
-only_successfully_hashed_natvis_paths_omit_their_notes = 10
 only_dso_references_to_nonexportable_claims_are_removed = 25
 exidx_merge_respects_every_boundary_and_terminal = 35
 only_mapped_nonempty_tables_reach_the_planner = 25
@@ -259,7 +224,6 @@ add_sub_bases_and_wrapped_coordinates = 75
 align_interval_counts_only_surviving_bytes = 45
 all_consumers_receive_one_aligned_shift = 20
 between_returns_every_overlapping_bin = 10
-both_chunks_initialize_even_skipped_and_invalid_rows = 10
 both_scatter_passes_preserve_stable_ranks = 25
 both_vectors_publish_only_complete_tables = 30
 cache_path_matches_wide_endpoint = 5
@@ -267,7 +231,6 @@ capped_representatives_across_words = 10
 checksum_positions_follow_serialized_order = 45
 collecting_two_chunks_initializes_even_on_error = 20
 colliding_imports_reach_the_demand_list = 10
-colliding_paths_keep_the_last_serial_row = 20
 collision_owners_compare_complete_names = 40
 collisions_preserve_earliest_class = 5
 # INIT14.compact took 140 s including its baseline in run 49151653303.
@@ -359,7 +322,6 @@ total_score_order = 5
 two_records_require_the_entire_wire_range = 15
 two_reserved_sites_have_one_writer_and_one_destination = 85
 two_runs_publish_each_hash_and_byte_once = 20
-two_section_layout = 15
 variable_gaps_follow_the_rank_of_surviving_bytes = 10
 visible_chain_prefers_first_strong_then_first_weak = 20
 wide_bounds_match_every_fragment_search = 60

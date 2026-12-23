@@ -89,8 +89,8 @@ theorem output (p : Policy) (h : valid p) :
     observe (encode p) = ok (mode p, p.defs, pref p.libraries) := by
   rcases p with ⟨(_ | (_ | _)), (_ | (_ | _)), (_ | _), w, fo, fat, q⟩ <;>
     simp [valid, observe, encode, pref, objects, mode, tag, ResolvedPolicy.impl.mode,
-      ResolvedPolicy.impl.no_undefined, ResolvedPolicy.impl.libraries, UnresolvedPolicy.impl.defs,
-      Unresolved.impl.with_shlib_undefined, Preference.Insts.CoreCmpPartialEqPreference.eq,
+      ResolvedPolicy.impl.no_undefined, ResolvedPolicy.impl.libraries, UnresolvedPolicy.impl.libraries,
+      UnresolvedPolicy.impl.defs, Unresolved.impl.with_shlib_undefined, Preference.Insts.CoreCmpPartialEqPreference.eq,
       Discriminant.read_discriminant, Preference.read_discriminant] at h ⊢
 
 def diag (p : Policy) : DiagnosticPolicy :=

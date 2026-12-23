@@ -83,9 +83,14 @@ impl PackedClass {
 
 const _: [(); 12] = [(); std::mem::size_of::<PackedClass>()];
 
-/// One file's contribution to one output section: every same-named placed
-/// section of the file, laid out relative to a base the serial fold aligns
-/// to `align` (the members' max, so member-level `align_up`s stay exact).
+/// The OS and processor section flags. LLD keeps every contributor's in the
+/// output section.
+pub const PRIVATE_FLAGS: u64 = 0xfff0_0000;
+
+/// A run of one file's same-named placed sections, laid out relative to a
+/// base the serial fold aligns to `align`. No member is aligned more than the
+/// first: a stricter one starts another run, or the fold would align the
+/// members before it too and leave a gap no reference linker leaves.
 #[derive(Clone, Copy)]
 pub struct Chunk<'link> {
     name: &'link [u8],
@@ -95,7 +100,8 @@ pub struct Chunk<'link> {
     pub rank: ContribRank,
     /// sh_flags of the file's first contributor (creation flags for get_sec).
     pub first_flags: u64,
-    /// OR of allocation, write, execution and TLS flags over all contributors.
+    /// OR of allocation, write, execution, TLS, merge and (for LLD) private
+    /// flags over all contributors.
     pub wx: u64,
     sh_type: u32,
     pub size: u64,
@@ -107,6 +113,8 @@ pub struct Chunk<'link> {
     /// }
     /// ```
     pub align: bald_arithmetic::Pow2Alignment,
+    /// On a name's first run, its latest run if that is another one.
+    latest: Option<std::num::NonZeroU32>,
 }
 
 impl<'link> Chunk<'link> {
@@ -122,7 +130,13 @@ impl<'link> Chunk<'link> {
         align: bald_arithmetic::Pow2Alignment,
     ) -> Self {
         let (name, sh_type) = section.parts();
-        Self { name, rank, first_flags, wx, sh_type, size, align }
+        Self { name, rank, first_flags, wx, sh_type, size, align, latest: None }
+    }
+
+    /// The run that follows this one from a section aligned to `align`.
+    #[inline]
+    pub fn next_run(&self, align: bald_arithmetic::Pow2Alignment) -> Self {
+        Self { size: 0, align, latest: None, ..*self }
     }
 
     #[inline]
@@ -160,6 +174,19 @@ impl<'link> Chunks<'link> {
 
     pub fn as_mut_slice(&mut self) -> &mut [Chunk<'link>] {
         &mut self.0
+    }
+
+    /// The run that takes the next section of the name whose first run is `first`.
+    #[inline(always)]
+    pub fn latest(&self, first: usize) -> usize {
+        self.0[first].latest.map_or(first, |latest| latest.get() as usize)
+    }
+
+    /// Start another run of `first`'s name.
+    pub fn continue_run(&mut self, first: usize, run: Chunk<'link>) -> usize {
+        let index = self.push(run);
+        self.0[first].latest = u32::try_from(index).ok().and_then(std::num::NonZeroU32::new);
+        index
     }
 
     pub fn push(&mut self, c: Chunk<'link>) -> usize {

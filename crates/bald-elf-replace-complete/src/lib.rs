@@ -1,5 +1,6 @@
 //! Complete the changed object set and identify unused globals.
 use bald_elf_replace::Changed;
+use bald_elf_replace_admit::warnings::unwarned;
 use bald_elf_replace_dynsym::imports::NewImport;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_inputs::Shelf;
@@ -203,6 +204,10 @@ pub fn complete<'a>(
                 changed.len(),
                 pulled.len()
             ));
+        }
+        let loads = || pulled.iter().filter(|&&index| !held[index].selected).map(|&index| held[index].data);
+        if loads().next().is_some() && !unwarned(loaded, loads) {
+            return Err("an archive member the edit loads uses a symbol an input warns of".into());
         }
         let more = pulled.iter().map(|&index| held[index].data.len());
         bald_elf_replace_moves::sooner_bytes((image, loaded), "the edit", (more, &changed))?;

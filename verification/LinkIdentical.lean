@@ -440,7 +440,7 @@ def propose (q : Request) (os : Array Object) (tables : Array (Option (Array Nat
   let mut index : Std.HashMap ByteArray Nat := {}
   let mut color := {}
   for k in keys do
-    let b := fingerprint (os.getD k.1 ⟨0,0,0,#[],#[]⟩) k.2 (v.getD k ⟨.empty,0,#[]⟩) (unwind.getD k #[])
+    let b := fingerprint (os.getD k.1 ⟨0,0,0,#[],#[],{},false⟩) k.2 (v.getD k ⟨.empty,0,#[]⟩) (unwind.getD k #[])
     let c := index.getD b index.size
     index := index.insert b c
     color := color.insert k c

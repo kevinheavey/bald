@@ -109,6 +109,13 @@ def architecture_survey(commands, work):
                     out.unlink(missing_ok=True)
                     args = [*command, "-dylib", "-platform_version", "macos", "13", "14",
                             "-arch", first, "-u", "_anchor", fat, "-arch", last, "-o", out]
+                    if not llvm and last == "arm64e" and last not in available:
+                        # As Apple's ld, Bald refuses arm64 code in an arm64e image.
+                        status = subprocess.run(args, capture_output=True, text=True, timeout=20)
+                        if status.returncode != 1 or "different arm64 sub-type" not in status.stderr or out.exists():
+                            raise ValueError((args, status.returncode, status.stderr))
+                        count += 1
+                        continue
                     subprocess.run(args, check=True, capture_output=True, text=True, timeout=20)
                     # LLVM chooses the baseline in these files even for a specialized -arch.
                     # Bald retains the explicit output subtype when only a baseline input exists.
@@ -143,12 +150,17 @@ def link_outcome(command, args, image):
 def dylib_version_outcome(command, args, image):
     status, messages, help_printed, macho = link_outcome(command, args, image)
     fields = None
-    if macho is not None:
+    if macho is not None and macho.filetype == MH_DYLIB:
         [(at, size)] = macho.command(LC_ID_DYLIB)
         if size < 24:
             raise ValueError("truncated dylib identity")
         fields = macho.u32s(at + 16, 2)
     return status, messages, help_printed, fields
+
+
+# How ld64.lld refuses dylib versions of a bundle or executable.
+DYLIB_ONLY = "only valid with -dylib"
+NO_LIBSYSTEM = "an executable must link with libSystem (-lSystem); pass -static for a static executable"
 
 
 def dylib_version_survey(commands, work):
@@ -180,8 +192,20 @@ def dylib_version_survey(commands, work):
 
     def compare(args):
         expected = dylib_version_outcome(reference[0], args, image)
+        refused = any(DYLIB_ONLY in message for message in expected[1])
         for command, _ in candidates:
             actual = dylib_version_outcome(command, args, image)
+            if refused:
+                # Apple's ld only checks the numbers of another output's versions.
+                # An executable without libSystem then fails for that reason in Bald.
+                wanted = tuple(message.replace(DYLIB_ONLY, "malformed version") for message in expected[1]
+                               if message.split(":")[0].split()[-1] in ("bad", "A", "B", "C"))
+                allowed = [(1, wanted)] if wanted else [(0, ())]
+                if "-execute" in args and not wanted:
+                    allowed = [(1, (NO_LIBSYSTEM,))]
+                if actual[:2] not in allowed:
+                    raise ValueError((command, args, actual))
+                continue
             if actual != expected:
                 raise ValueError((command, args, actual, expected))
         return len(candidates)
@@ -225,6 +249,8 @@ def target_diagnostic_survey(commands, work):
                         raise ValueError((args, messages))
                     messages = messages[:-1]
                 expected = (status, messages, help_printed, (header.cputype, header.filetype) if header else None)
+                if any(DYLIB_ONLY in message for message in messages):
+                    continue  # Bald follows Apple's ld; see dylib_version_survey.
                 for command, _ in candidates:
                     rc, errors, help_seen, output = link_outcome(command, args, image)
                     actual = (rc, errors, help_seen, (output.cputype, output.filetype) if output else None)

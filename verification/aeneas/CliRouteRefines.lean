@@ -6,8 +6,8 @@ production entry point. A switch never reads the word following it,
 including when the selection fails. Nonmembers reach operand dispatch
 with the original output mode. -/
 open Aeneas Aeneas.Std Result core.iter.traits.iterator
-open bald_args_parse_a.link_mode bald_args_parse_a.bald_args_output_mode
-open bald_args_parse_a.bald_args_spelling.link_mode
+open bald_args_plain.link_mode bald_args_plain.bald_args_output_mode
+open bald_args_plain.bald_args_spelling.link_mode
 open CliMode CliMode.Extracted CliOperand CliVisibleModes
 
 namespace CliRoute

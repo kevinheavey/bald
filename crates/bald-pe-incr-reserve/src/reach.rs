@@ -1,4 +1,4 @@
-//! Whether an incremental layout could take ARM64 targets out of reach.
+//! Whether an incremental layout could take targets out of reach.
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_FILE_MACHINE_ARM64, IMAGE_REL_ARM64_BRANCH19, IMAGE_REL_ARM64_REL21};
 use rayon::iter::ParallelIterator as _;
@@ -7,16 +7,22 @@ use rayon::iter::ParallelIterator as _;
 /// while the inputs are no larger than this.
 const SMALL: u64 = 8 << 10;
 
-/// Whether an `adr`, or a literal load, of `objects` names another section:
-/// no thunk extends its 1 MiB reach, which growth slots and the reserves at
-/// the sections' ends may use up. Compiled code takes such an address in two
-/// instructions; only assembly has these.
+/// Inputs this large, with room for patches, may pass the 2 GiB a relative
+/// reference reaches.
+const LARGE: u64 = 0x7000_0000;
+
+/// Whether `objects` come near the 2 GiB reach, or an `adr` or a literal load
+/// of them names another section: no thunk extends its 1 MiB reach, which
+/// growth slots and the reserves at the sections' ends may use up. Compiled
+/// code takes such an address in two instructions; only assembly has these.
 pub fn short(par: &bald_par::Par, objects: &[CoffObject<'_>]) -> bool {
     let bytes = |object: &CoffObject<'_>| {
         object.sections.iter().map(|section| u64::from(section.contribution_size())).sum::<u64>()
     };
-    if objects.iter().map(bytes).sum::<u64>() <= SMALL {
-        return false;
+    match objects.iter().map(bytes).sum::<u64>() {
+        ..=SMALL => return false,
+        LARGE.. => return true,
+        _ => {}
     }
     par.iter(objects).filter(|object| object.header.machine == IMAGE_FILE_MACHINE_ARM64).any(|object| {
         object.sections.iter().enumerate().any(|(index, header)| {

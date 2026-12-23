@@ -204,13 +204,15 @@ fn write_gaps(par: &Par, output: SharedMut<'_, u8>, files: &[FileRef], layout: C
     // GNU restarts no-ops after script data. LLD fills the original input
     // gap first, then script data overwrites its bytes without resetting the
     // pattern's phase. The auxiliary script writer runs after content joins.
-    if !layout.lld {
-        for write in layout.script_writes {
-            // An empty write ends a padding statement: the no-ops restart there.
-            if exec.get(write.out_sec.index()).is_some_and(|&e| e) && (!write.pattern.is_empty() || write.len == 0) {
-                let at = (layout.outsecs[write.out_sec].offset + write.offset).get() as usize;
-                veneer_spans.push((at, at + write.len as usize));
-            }
+    // `.init` and `.fini` get no-ops there too, which must end at the data.
+    for write in layout.script_writes {
+        if bald_elf_code_fill::traps(layout.lld, &layout.outsecs[write.out_sec].name) {
+            continue;
+        }
+        // An empty write ends a padding statement: the no-ops restart there.
+        if exec.get(write.out_sec.index()).is_some_and(|&e| e) && (!write.pattern.is_empty() || write.len == 0) {
+            let at = (layout.outsecs[write.out_sec].offset + write.offset).get() as usize;
+            veneer_spans.push((at, at + write.len as usize));
         }
     }
     for map in layout.merge {
