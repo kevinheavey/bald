@@ -13,7 +13,6 @@ def compare (path : String) (args : List String) : IO Unit := do
   let a ← IO.ofExcept (run x (← IO.FS.readBinFile path))
   let r := a.report
   IO.println s!"Compared {r.references.size} dynamic and {r.local_} local references in {r.sections.size} sections and {r.frames.size} frames."
-  if r.thread != 0 then IO.println s!"Did not compare {r.thread} thread-local references."
   for m in r.missed do
     IO.println s!"Did not reach {x.plan.link.source.files[m.file]!.path}:({m.data.name})."
 

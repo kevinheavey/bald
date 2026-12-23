@@ -38,6 +38,20 @@ int main(int argc, char **argv) {
 }
 """
 
+THREAD = """
+OWN __thread int own = 5, table[4] = {1, 2};
+static __thread long count, rest[3];
+extern __thread OTHER int errno_like;
+int *first(int n) { return &table[n]; }
+long bump(void) { rest[1]++; return ++count + own + rest[1]; }
+int *outside(void) { return &errno_like; }
+"""
+OUTSIDE = "__thread int filler[3] = {1}, errno_like = 7, wrong = 8;"
+USER = """
+int *first(int); long bump(void); int *outside(void);
+int main(void) { return *first(1) == 2 && bump() == 7 && bump() == 9 && *outside() == 7 ? 0 : 1; }
+"""
+
 
 def segments(data):
     start, = struct.unpack_from("<Q", data, 32)
@@ -161,6 +175,63 @@ def libraries(bench, check, where):
                     check(out, [a for a in args if a != "-Bsymbolic"], failure="symbolic binding differs")
 
 
+def threads(bench, check, clang, where):
+    """One job for each model of thread-local access, in programs and libraries."""
+    [outside, user] = compile_all("gcc", [OUTSIDE, USER], ["-fPIC"], where)
+    library = where/"libouter.so"
+    run("gcc", "-shared", outside, "-Wl,-soname,libouter.so", "-o", str(library))
+    models = ["global-dynamic", "local-dynamic", "initial-exec"]
+    flags = [("gcc", ["-ftls-model="+m, "-mtls-dialect="+d, *plt]) for m in models for d in ("gnu", "gnu2")
+             for plt in ([], ["-fno-plt"])] + [(clang, ["-ftls-model="+m]) for m in models]
+
+    def model(n, cc, options):
+        folder = where/str(n)
+        folder.mkdir()
+        # Only the general model can reach a variable of another module by itself.
+        visible = ["-DOWN=", "-DOTHER="] if "local-dynamic" not in options[0] else [
+            '-DOWN=__attribute__((visibility("hidden")))', '-DOTHER=__attribute__((tls_model("initial-exec")))']
+        [obj] = compile_all(cc, [THREAD], ["-O2", "-fPIC", *options, *visible], folder)
+        for kind in ("-shared", "-pie", "-no-pie"):
+            inputs = [obj, str(library)] + ([user] if kind != "-shared" else [])
+            for who, linker in bench.linkers.items():
+                out = folder/f"{who}{kind}"
+                args = bench.argv("gcc", kind, *inputs, f"-Wl,-rpath,{where}", "-o", str(out))
+                run(linker, *args)
+                if kind != "-shared":
+                    run(out)
+                check(out, args)
+                if "-fno-plt" not in options:
+                    broken(check, out, args, folder/"bad")
+    return [(model, n, cc, options) for n, (cc, options) in enumerate(flags)]
+
+
+def broken(check, out, args, bad):
+    """Change each kind of field that a thread-local access can depend on."""
+    good = out.read_bytes()
+    table = sections(good)
+    text, size = table[".text"]
+    spots = []
+    # A field of the block, in code, and what the loader gets to store.
+    for pattern, delta in [(b"\x64\x48\x8b\x04\x25", 5), (b"\x64\x48\x8b", 1)]:
+        at = good.find(pattern, text, text+size)
+        if at >= 0:
+            spots.append(at+delta)
+    at, length = table[".rela.dyn"]
+    for p in range(at, at+length, 24):
+        kind, = struct.unpack_from("<I", good, p+8)
+        # The loader ignores the addend of a request for a module.
+        if kind in (16, 17, 18, 36):
+            spots += [p+8, p+12] + ([p+16] if kind != 16 else [])
+    ph = [p for p in segments(good) if struct.unpack_from("<I", good, p)[0] == 7]
+    require(len(ph) == 1, (out, "missing TLS segment"))
+    spots += [ph[0]+16, table[".tdata"][0]+4]
+    for spot in spots:
+        data = bytearray(good)
+        data[spot] ^= 0x80 if spot == ph[0]+16 else 1
+        bad.write_bytes(data)
+        check(bad, args, failure="link-reference: ")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
@@ -189,11 +260,12 @@ def main():
             return Path(root)/name
         jobs = [pool.submit(damages, bench, check, folder("damages")),
                 pool.submit(libraries, bench, check, folder("libraries"))]
+        models = [pool.submit(*job) for job in threads(bench, check, options.clang, folder("threads"))]
         jobs += [pool.submit(program, folder(name), cc, sources, flags, ld)
                  for name, cc, sources, flags, ld, _ in programs(options.clang) if "static" not in name]
-        for job in jobs:
+        for job in [*jobs, *models]:
             job.result()
-    print(f"compared {len(jobs)-2} programs and 6 libraries from four linkers, and rejected damaged files")
+    print(f"compared {len(jobs)-2} programs, {12*len(models)} files with thread-local accesses and 6 libraries from four linkers, and rejected damaged files")
 
 
 if __name__ == "__main__":

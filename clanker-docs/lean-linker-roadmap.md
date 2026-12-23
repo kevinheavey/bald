@@ -106,8 +106,10 @@ TLS provider, TLS consumer, glibc startup and language library.
   profile, one aspect at a time. About 100 test scripts and the C++, Rust and TLS proofs
   depend on the profiles. [`LinkReferenceCompare`](system-link.md#comparing-other-linkers)
   has replaced `--compare-plt`, `--compare-got`, `--compare-data` and
-  `--compare-pointers`. It also compares unwind tables. It skips thread-local accesses,
-  so `--compare-tls` is next, and then `--compare-unwind`. [Streams 68 to 70](#streams-66-to-74-replace-the-rust-validators) edit this comparison too. Then remove each profile that no audit uses.
+  `--compare-pointers`. It also compares unwind tables and thread-local accesses.
+  Move the scripts that use `--compare-tls` and `--compare-unwind` to it.
+  [Streams 68 to 70](#streams-66-to-74-replace-the-rust-validators) edit this
+  comparison too. Then remove each profile that no audit uses.
 - With the last startup audit, remove the synthesized glibc stub and the
   fixed import list in `LinkReferenceDynamicLibcInput.lean`.
 - Move the remaining tests off `LinkReferenceMain` and `LinkReferenceDynamicMain`
