@@ -556,7 +556,7 @@ output than the tests do. No Lean linker is needed.
 | --- | --- | --- | --- |
 | Long histories of incremental edits | [57, finished](pe-relink-histories.md) | [60, finished](wasm-relink-histories.md) | [63, finished](macho-relink-histories.md) |
 | Large real programs | [58, finished](pe-real-programs.md) | 61 | [64, finished](macho-apps.md) |
-| Unusual options and generated inputs | 59 | 62 | [65, finished](macho-fuzzing.md) |
+| Unusual options and generated inputs | 59 | [62, finished](wasm-option-fuzzing.md) | [65, finished](macho-fuzzing.md) |
 
 - **Histories.** Add the checkers to the [relink fuzzers](../scripts/README.md#relink-fuzzing).
   Some patches move code, so the fuzzers compare those by behavior or symbols
