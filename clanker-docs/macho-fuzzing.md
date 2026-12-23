@@ -2,7 +2,7 @@
 
 Four kinds of generated or unusual links go through the proven checkers of
 [images](macho-image-check.md) and [runtime tables](macho-runtime.md).
-Neither needs macOS. [scripts/macho_lean_checkers.py](../scripts/macho_lean_checkers.py)
+None needs macOS. [scripts/macho_lean_checkers.py](../scripts/macho_lean_checkers.py)
 says how to build the checkers into a directory, called `DIR` here.
 
 | Command | What it links |
@@ -10,7 +10,14 @@ says how to build the checkers into a directory, called `DIR` here.
 | `uv run --script scripts/fuzz-macho-options.py --checkers DIR` | Generated C, C++ and assembly under random options, compared with `ld64.lld` |
 | `uv run --script scripts/difftest-macho-runtime.py --checkers DIR [--cpp] [--eh]` | Generated programs in about twenty fixed variants, compared with `ld64.lld` |
 | `BALD_INTERNAL_VERIFY_OUTPUT=$PWD/scripts/verify-output.py BALD_VERIFY_MACHO_LEAN=DIR cargo test ...` | Whatever a test links |
-| The same variables with `fuzz-symbolized-macho` | Generated objects that define and use the same few names |
+| The same variables with `fuzz-symbolized-macho --bald PATH` | Generated objects that define and use the same few names |
+
+Bald ignores these variables unless it is built with the `test-hooks` feature,
+as `cargo test` does. For `PATH` above, build it with
+`cargo build --profile ci-test --no-default-features -p bald-macho -p bald-env --features bald-env/test-hooks`.
+
+`fuzz-symbolized-macho` also needs `--arch x86_64`: its arm64 functions are
+random bytes at odd addresses, which the runtime checker refuses.
 
 ## The options fuzzer
 

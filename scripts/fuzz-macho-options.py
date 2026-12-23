@@ -61,6 +61,8 @@ EXPECTED = [
     (r"^view: (exports|defined): (\+\('_\w+_(alias|listed)\d+'.*?\) ?)+$", 'ld64.lld ignores -alias_list, and hides aliases'),
     (r'^refused: .*undefined symbol', 'ld64.lld takes a dynamic_lookup name to be at address 0 in PC-relative code'),
     (r'^accepted: .*PLEASE submit a bug report', 'ld64.lld crashes'),
+    (r'^accepted: .*relocation BRANCH26 is out of range', 'ld64.lld extends branches only in __text'),
+    (r'^accepted: .*conflicts with synthetic section \S+__got', 'it does so even if the link needs no other'),
     (r'^accepted: .*TODO: support aliasing', 'ld64.lld cannot alias every symbol'),
     (r'^accepted: .*relocation GOT_LOAD is out of range.*__mh_execute_header', 'ld64.lld takes it to be at address 0 without -pie'),
     (r'^accepted: .*TLV\w* relocation requires that symbol _\w+ be thread-local', 'ld64.lld takes a dynamic_lookup name not to be'),
@@ -71,12 +73,15 @@ EXPECTED = [
      r"-\('library', 'MachoLink.Loading.regular', '/usr/lib/libSystem.B.dylib'[^)]*\)$",
      'only optional names come from it, but ld64.lld also asks it for dyld_stub_binder'),
     (r"^view: exports: (-\('\w+', '(-|weak)', 'reexport'.*?\) ?)+$", 'ld64.lld re-exports names from programs'),
+    (r"^view: (undefined|binds): (\+\('_(cmn|arr|rare_cmn)\d+', 'flat'.*?\) ?|\+\('flat', '_(cmn|arr|rare_cmn)\d+'.*?\) ?)+"
+     r"(-\('_(cmn|arr|rare_cmn)\d+', '/usr/lib/libgen.dylib'.*?\) ?|-\('/usr/lib/libgen.dylib', '_(cmn|arr|rare_cmn)\d+'.*?\) ?)+$",
+     'they are hidden commons of the dylib, which ld64.lld exports'),
     (r'^refused: .*input section \S+__got conflicts with a synthetic section',
      'ld64.lld refuses it too, or leaves the slots of that section empty'),
     (r"^view: image: \+\('library', 'MachoLink.Loading.reexport', '/usr/lib/libgen.dylib'[^)]*\)$",
      'ld64.lld drops an unused library that allows it, even if told to re-export it'),
-    (r"^view: pointers: \('_zq\d+', 0\): \('\w+', 0\) not \('\w+', 0\)$",
-     'they lead past the end of an array, and the program checks them'),
+    (r"^view: pointers: \('(_zq\d+|_pages)', \d+\): \('[\w$]+', 0\) not \('[\w$]+', 0\)$",
+     'they lead past the end of some data, and the program checks them'),
 ]
 
 
@@ -443,7 +448,8 @@ def one(seed, work, linkers):
                 a, b = (behaviour(ran[n], folds) for n in ('bald', 'lld'))
                 if a['error'] and b['error'] and not (a['error'] == b['error'] == 'import'):
                     a, b = dict(error='both'), dict(error='both')
-                if case.runs_alike and a != b and not only_lld_wrong(a, b, extra) and not reordered(linkers.checkers, wd):
+                if case.runs_alike and a != b and not only_lld_wrong(a, b, extra) \
+                        and not reordered(linkers.checkers, wd, sorted(a.get('out', [])) == sorted(b.get('out', []))):
                     case.complain('run', diff(a, b), args=args + extra)
     if not case.found:
         shutil.rmtree(wd, ignore_errors=True)
@@ -468,10 +474,12 @@ def plugin(r, case, base, target, objects, options):
               + r.choice([[], ['-flat_namespace'], ['-dead_strip'], ['-no_fixup_chains']]))
 
 
-def reordered(checkers, wd):
+def reordered(checkers, wd, same_lines):
     """Whether the images run the same constructors in another order. Bald
     sorts archive members by their place on the command line if an object
-    follows the archive, as ld64 does, and ld64.lld by when it loads them."""
+    follows the archive, as ld64 does, and ld64.lld by when it loads them.
+    Constructors that register destructors all have one name. If two do, look
+    whether the programs print the `same_lines`."""
     for step in (1, 2):
         paths = []
         for name in ('bald', 'lld'):
@@ -483,7 +491,7 @@ def reordered(checkers, wd):
                 paths.append(os.path.join(wd, command[-1]))
         if paths:
             ours, theirs = (checkers.initializers(p) for p in paths)
-            if ours != theirs and sorted(ours) == sorted(theirs):
+            if sorted(ours) == sorted(theirs) and (ours != theirs or same_lines and any(ours.count(x) > 1 for x in ours)):
                 return True
     return False
 
