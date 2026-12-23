@@ -1,0 +1,330 @@
+import LinkReferenceSequenceProofs
+import LinkReferenceArchives
+import LinkReferenceRenumber
+
+/-! One stage of the reference, with files that keep one number for the whole
+command. The reference reads the files of a stage again, so the number of a
+file changes from one stage to the next. Here each file has a second number
+that stays. The searches of the stage are then `Passes` over these files. -/
+namespace LinkReference.Sequence
+open LinkObjects LinkResolve Relr.Elf
+
+/-- What the reader makes of these bytes under this number. -/
+def Reading (n : Nat) (b : ByteArray) (o : Object) : Prop := ∃ u, indexUnit n b .reference = .ok u ∧ o = u.object
+
+theorem Reading.slot {n b o} (h : Reading n b o) : o.fileSlot = some n := by
+  obtain ⟨u,ok,rfl⟩ := h
+  obtain ⟨f,_,more⟩ := bind_read ok
+  obtain ⟨md,cat,e⟩ := bind_read more
+  cases e
+  exact (indexed_declarations cat).fileSlot
+
+/-- Consecutive files. -/
+def Rows (base : Nat) (files : List ByteArray) (os : List Object) : Prop :=
+  files.length = os.length ∧ ∀ (k : Nat) b o, files[k]? = some b → os[k]? = some o → Reading (base+k) b o
+
+private theorem mapM_each {α β : Type} {f : α → ResultOf β} {xs : List α} {ys : List β} (ok : xs.mapM f = .ok ys) :
+    xs.length = ys.length ∧ ∀ (k : Nat) x y, xs[k]? = some x → ys[k]? = some y → f x = .ok y := by
+  induction xs generalizing ys with
+  | nil => cases ok; simp
+  | cons x xs ih =>
+    rw [List.mapM_cons] at ok
+    obtain ⟨y,one,more⟩ := bind_read ok
+    obtain ⟨ys',rest,e⟩ := bind_read more
+    cases e
+    obtain ⟨len,each⟩ := ih rest
+    refine ⟨by simp [len],fun k a b ha hb => ?_⟩
+    cases k with
+    | zero => cases ha; cases hb; exact one
+    | succ k => exact each k a b ha hb
+
+theorem declarations_rows {base : Nat} {files : List ByteArray} {os : List Object}
+    (ok : Mixed.declarations indexUnit .reference base files = .ok os) : Rows base files os := by
+  obtain ⟨len,each⟩ := mapM_each ok
+  refine ⟨by simpa using len,fun k b o hb ho => ?_⟩
+  have row : files.indexed[k]? = some (k,b) := by
+    obtain ⟨lt,e⟩ := List.getElem?_eq_some_iff.mp hb
+    refine List.getElem?_eq_some_iff.mpr ⟨by simpa using lt,?_⟩
+    rw [List.getElem_indexed,e]
+  have run := each k _ _ row ho
+  dsimp only at run
+  obtain ⟨u,read,e⟩ : ∃ u, indexUnit (base+k) b .reference = .ok u ∧ u.object = o := by
+    cases h : indexUnit (base+k) b .reference with
+    | error => rw [h] at run; cases run
+    | ok u => rw [h] at run; cases run; exact ⟨u,rfl,rfl⟩
+  exact ⟨u,read,e.symm⟩
+
+theorem Rows.slots {base : Nat} {files : List ByteArray} {os : List Object} (h : Rows base files os) :
+    os.map Object.fileSlot = (List.range' base files.length).map some := by
+  refine List.ext_getElem (by simp [h.1]) fun k h1 h2 => ?_
+  have lt : k < os.length := by simpa using h1
+  have := (h.2 k _ _ (List.getElem?_eq_getElem (h.1 ▸ lt)) (List.getElem?_eq_getElem lt)).slot
+  simpa using this
+
+private theorem some_nodup (a n : Nat) : ((List.range' a n).map some).Nodup := by
+  rw [List.nodup_iff_pairwise_ne,List.pairwise_map]
+  exact (List.nodup_iff_pairwise_ne.mp List.nodup_range').imp fun ne e => ne (Option.some.inj e)
+
+theorem Rows.append {base : Nat} {fs gs : List ByteArray} {os ps : List Object} (a : Rows base fs os) (b : Rows (base+fs.length) gs ps) :
+    Rows base (fs ++ gs) (os ++ ps) := by
+  refine ⟨by simp [a.1,b.1],fun k x o hx ho => ?_⟩
+  by_cases lt : k < fs.length
+  · rw [List.getElem?_append_left lt] at hx
+    rw [List.getElem?_append_left (a.1 ▸ lt)] at ho
+    exact a.2 k x o hx ho
+  · rw [List.getElem?_append_right (Nat.le_of_not_lt lt)] at hx
+    rw [List.getElem?_append_right (by rw [← a.1]; exact Nat.le_of_not_lt lt)] at ho
+    have := b.2 _ x o hx (a.1 ▸ ho)
+    rwa [show base + fs.length + (k - fs.length) = base + k by omega] at this
+
+/-- An input that is loaded in any case. -/
+def Item.named : Item → Bool
+  | .required _ => true
+  | .library _ => false
+
+/-- The batches of a group without another group in it. -/
+theorem catalogue_rows {base : Nat} {items : List Item} {ts : List (Tree Mixed.Batch)}
+    (ok : Mixed.catalogue indexUnit .reference base (items.map .leaf) = .ok ts) :
+    ∃ bs : List Mixed.Batch, ts = bs.map .leaf ∧ Mixed.files ts = bs.flatMap Mixed.Batch.files ∧
+      Rows base (bs.flatMap Mixed.Batch.files) (bs.flatMap Mixed.Batch.rows) ∧ bs.map Mixed.Batch.required = items.map Item.named := by
+  induction items generalizing base ts with
+  | nil =>
+    cases ok
+    exact ⟨[],rfl,rfl,⟨rfl,by simp⟩,rfl⟩
+  | cons item items ih =>
+    rw [List.map_cons,Mixed.catalogue] at ok
+    obtain ⟨t,first,more⟩ := bind_read ok
+    obtain ⟨rest,tail,e⟩ := bind_read more
+    cases e
+    rw [Mixed.one] at first
+    obtain ⟨b,batch,e⟩ := bind_read first
+    cases e
+    obtain ⟨kind,files,rows,decl,rfl,which⟩ : ∃ kind files rows, Mixed.declarations indexUnit .reference base files = .ok rows ∧
+        b = ⟨kind,files,rows⟩ ∧ kind = item.named := by
+      unfold Mixed.batch at batch
+      cases item with
+      | required x | library x =>
+        obtain ⟨files,_,more⟩ := bind_read batch
+        obtain ⟨_,e,more⟩ := bind_read more
+        cases e
+        obtain ⟨rows,decl,e⟩ := bind_read more
+        cases e
+        exact ⟨_,files,rows,decl,rfl,rfl⟩
+    have here := declarations_rows decl
+    have own : Mixed.files [Tree.leaf (Mixed.Batch.mk kind files rows)] = files := by simp [Mixed.files,Tree.leavesAll,Tree.leaves]
+    rw [own] at tail
+    obtain ⟨bs,rfl,all,after,kinds⟩ := ih tail
+    refine ⟨⟨kind,files,rows⟩ :: bs,rfl,?_,by simpa using here.append after,?_⟩
+    · rw [List.flatMap_cons,← all]
+      simp [Mixed.files,Tree.leavesAll,Tree.leaves]
+    · rw [List.map_cons,List.map_cons,kinds]
+      exact congrArg (· :: _) which
+
+/-- A file with the number that it keeps for the whole command. -/
+def numbered (o : Object) (n : Nat) : Object := {o with fileSlot := some n}
+
+/-- These objects are the files, with numbers below `limit`. -/
+def Kept (limit : Nat) (files : List ByteArray) (os : List Object) : Prop :=
+  files.length = os.length ∧ (os.map Object.fileSlot).Nodup ∧
+    ∀ (k : Nat) b o, files[k]? = some b → os[k]? = some o → ∃ m n p, m < limit ∧ Reading n b p ∧ o = numbered p m
+
+private theorem Reading.sight {n m b o p} (a : Reading n b o) (c : Reading m b p) : o.sight = p.sight ∧ o.Clean ∧ p.Clean := by
+  obtain ⟨u,h,rfl⟩ := a
+  obtain ⟨v,h',rfl⟩ := c
+  exact index_same h h'
+
+private theorem numbered_sight (o : Object) (m : Nat) : (numbered o m).sight = o.sight := rfl
+private theorem numbered_clean {o : Object} (h : o.Clean) (m : Nat) : (numbered o m).Clean := ⟨h.refs,h.commons⟩
+
+/-- The number that lasts, for a file of a stage that starts at `base`. -/
+def lasting (base limit : Nat) (o : Object) : Object := numbered o (o.fileSlot.getD 0 - base + limit)
+
+/-- A stage, with the numbers that last. -/
+def unit (base limit : Nat) (bs : List Mixed.Batch) : List Shelf := bs.map fun b => ⟨b.required,b.rows.map (lasting base limit)⟩
+
+/-- The stage in its own numbers does what `Passes` does in the lasting ones. -/
+theorem stage_passes {command : Object} (none_ : command.fileSlot = none) (clean : command.Clean) {reg : List ByteArray} {regular gs : List Object}
+    (read : Rows 0 reg regular) {limit : Nat} (kept : Kept limit reg gs) {bs : List Mixed.Batch}
+    (rows : Rows reg.length (bs.flatMap Mixed.Batch.files) (bs.flatMap Mixed.Batch.rows)) {added : List ByteArray}
+    (copies : Copies reg.length (bs.flatMap Mixed.Batch.files) ((Mixed.finish .gnu (command :: regular) (bs.map .leaf)).live.drop (regular.length+1)) added) :
+    ∃ new : List Object, Passes (unit reg.length limit bs) true (command :: gs) (command :: gs ++ new) ∧
+      Kept (limit + (bs.flatMap Mixed.Batch.files).length) (reg ++ added) (gs ++ new) := by
+  let φ := lasting reg.length limit
+  let mark : Object → Object × Object := fun o => (o,φ o)
+  let live := (command,command) :: regular.zip gs
+  let all := live ++ (bs.flatMap Mixed.Batch.rows).map mark
+  let bs₂ : List Shelf₂ := bs.map fun b => ⟨b.required,b.rows.map mark⟩
+  have sizes : regular.length = gs.length := read.1.symm.trans kept.1
+  have regularAt {i : Nat} {o : Object} (h : regular[i]? = some o) : ∃ b, reg[i]? = some b ∧ Reading i b o := by
+    have lt : i < reg.length := by rw [read.1]; exact (List.getElem?_eq_some_iff.mp h).1
+    exact ⟨_,List.getElem?_eq_getElem lt,by simpa using read.2 i _ o (List.getElem?_eq_getElem lt) h⟩
+  have rowAt {o : Object} (h : o ∈ bs.flatMap Mixed.Batch.rows) : ∃ k b, (bs.flatMap Mixed.Batch.files)[k]? = some b ∧ Reading (reg.length+k) b o := by
+    obtain ⟨k,hk,e⟩ := List.mem_iff_getElem.mp h
+    have lt : k < (bs.flatMap Mixed.Batch.files).length := by rw [rows.1]; exact hk
+    exact ⟨k,_,List.getElem?_eq_getElem lt,rows.2 k _ o (List.getElem?_eq_getElem lt) (List.getElem?_eq_some_iff.mpr ⟨hk,e⟩)⟩
+  have marked {k b o} (h : Reading (reg.length+k) b o) : φ o = numbered o (k+limit) := by
+    simp only [φ,lasting,h.slot,Option.getD_some,Nat.add_sub_cancel_left]
+  -- No number twice, on either side.
+  have firsts : live.map Prod.fst = command :: regular := by
+    simp only [live,List.map_cons,List.map_fst_zip (Nat.le_of_eq sizes)]
+  have seconds : live.map Prod.snd = command :: gs := by
+    simp only [live,List.map_cons,List.map_snd_zip (Nat.le_of_eq sizes.symm)]
+  have slots₁ : (all.map fun z => z.1.fileSlot).Nodup := by
+    have e : (all.map fun z => z.1.fileSlot) = none :: (List.range' 0 (reg.length + (bs.flatMap Mixed.Batch.files).length)).map some := by
+      have h1 : (live.map fun z => z.1.fileSlot) = (live.map Prod.fst).map Object.fileSlot := by rw [List.map_map]; rfl
+      have h2 : (((bs.flatMap Mixed.Batch.rows).map mark).map fun z => z.1.fileSlot) = (bs.flatMap Mixed.Batch.rows).map Object.fileSlot := by
+        rw [List.map_map]; rfl
+      rw [show all = live ++ (bs.flatMap Mixed.Batch.rows).map mark from rfl,List.map_append,h1,h2,firsts,List.map_cons,none_,read.slots,rows.slots,
+        List.cons_append,← List.map_append]
+      congr 2
+      have := List.range'_append_1 (s := 0) (m := reg.length) (n := (bs.flatMap Mixed.Batch.files).length)
+      simpa using this
+    rw [e]
+    exact List.nodup_cons.mpr ⟨by simp,some_nodup _ _⟩
+  have slots₂ : (all.map fun z => z.2.fileSlot).Nodup := by
+    have e : (all.map fun z => z.2.fileSlot) = none :: (gs.map Object.fileSlot ++ (List.range' limit (bs.flatMap Mixed.Batch.files).length).map some) := by
+      have h1 : (live.map fun z => z.2.fileSlot) = (live.map Prod.snd).map Object.fileSlot := by rw [List.map_map]; rfl
+      have h2 : (((bs.flatMap Mixed.Batch.rows).map mark).map fun z => z.2.fileSlot) = (List.range' limit (bs.flatMap Mixed.Batch.files).length).map some := by
+        rw [List.map_map]
+        refine List.ext_getElem (by simp [rows.1]) fun k h1 h2 => ?_
+        have lt : k < (bs.flatMap Mixed.Batch.rows).length := by simpa using h1
+        have := marked (rows.2 k _ _ (List.getElem?_eq_getElem (rows.1 ▸ lt)) (List.getElem?_eq_getElem lt))
+        rw [List.getElem_map,List.getElem_map,List.getElem_range']
+        show (φ _).fileSlot = _
+        rw [this]
+        show some (k+limit) = some (limit+1*k)
+        rw [Nat.one_mul,Nat.add_comm]
+      rw [show all = live ++ (bs.flatMap Mixed.Batch.rows).map mark from rfl,List.map_append,h1,h2,seconds,List.map_cons,none_,List.cons_append]
+    have low : ∀ x ∈ gs.map Object.fileSlot, ∃ m, m < limit ∧ x = some m := by
+      intro x m
+      obtain ⟨o,mo,rfl⟩ := List.mem_map.mp m
+      obtain ⟨k,hk,e⟩ := List.mem_iff_getElem.mp mo
+      obtain ⟨m,_,p,lt,_,e⟩ := kept.2.2 k _ o (List.getElem?_eq_getElem (kept.1 ▸ hk)) (List.getElem?_eq_some_iff.mpr ⟨hk,e⟩)
+      exact ⟨m,lt,by rw [e]; rfl⟩
+    rw [e]
+    refine List.nodup_cons.mpr ⟨fun m => ?_,List.nodup_append.mpr ⟨kept.2.1,some_nodup _ _,fun x hx y hy e => ?_⟩⟩
+    · rcases List.mem_append.mp m with m | m
+      · obtain ⟨_,_,e⟩ := low _ m; cases e
+      · simp at m
+    · obtain ⟨m,lt,e1⟩ := low x hx
+      obtain ⟨n,hn,e2⟩ := List.mem_map.mp hy
+      rw [e1,← e2] at e
+      cases e
+      have := List.mem_range'_1.mp hn
+      omega
+  have paired : Paired all := by
+    refine ⟨fun z m => ?_,nodup_of_map (f := Object.fileSlot) (by rw [List.map_map]; exact slots₁),
+      nodup_of_map (f := Object.fileSlot) (by rw [List.map_map]; exact slots₂)⟩
+    rcases List.mem_append.mp m with m | m
+    · rcases List.mem_cons.mp m with rfl | m
+      · exact ⟨rfl,clean,clean⟩
+      · obtain ⟨i,hi,e⟩ := List.mem_iff_getElem.mp m
+        have h := List.getElem?_eq_some_iff.mpr ⟨hi,e⟩
+        obtain ⟨h1,h2⟩ := List.getElem?_zip_eq_some.mp h
+        obtain ⟨b,hb,one⟩ := regularAt h1
+        obtain ⟨m,n,p,_,two,e⟩ := kept.2.2 i b _ hb h2
+        obtain ⟨s,c1,c2⟩ := one.sight two
+        rw [e]
+        exact ⟨s,c1,numbered_clean c2 m⟩
+    · obtain ⟨o,mo,rfl⟩ := List.mem_map.mp m
+      obtain ⟨k,b,_,h⟩ := rowAt mo
+      obtain ⟨_,c,_⟩ := h.sight h
+      exact ⟨rfl,c,numbered_clean c _⟩
+  have onceAll : all.Nodup := nodup_of_map slots₁
+  have rowsOnce := (List.nodup_append.mp onceAll).2.1
+  have flat₂ : bs₂.flatMap Shelf₂.rows = (bs.flatMap Mixed.Batch.rows).map mark := by
+    simp only [bs₂,List.flatMap_map,List.map_flatMap]
+  have onceRows : (bs.flatMap Mixed.Batch.rows).Nodup := nodup_of_map rowsOnce
+  have passes := Mixed.finish_passes (start := command :: regular) onceRows (fun o mo mr => by
+    have h1 : (o,φ o) ∈ all := List.mem_append_right _ (List.mem_map_of_mem mr)
+    rw [← firsts] at mo
+    obtain ⟨z,mz,e⟩ := List.mem_map.mp mo
+    have := inj paired.left z (List.mem_append_left _ mz) _ h1 e
+    exact (List.nodup_append.mp onceAll).2.2 z mz _ (List.mem_map_of_mem mr) this)
+  have ones : bs.map Mixed.Batch.shelf = bs₂.map Shelf₂.one := by
+    simp only [bs₂,List.map_map]
+    refine List.map_congr_left fun b _ => ?_
+    simp only [Function.comp,Mixed.Batch.shelf,Shelf₂.one,List.map_map]
+    congr 1
+    exact (List.map_id _).symm
+  have twos : unit reg.length limit bs = bs₂.map Shelf₂.two := by
+    simp only [bs₂,List.map_map,unit]
+    refine List.map_congr_left fun b _ => ?_
+    simp only [Function.comp,Shelf₂.two,List.map_map]
+    rfl
+  rw [ones] at passes
+  have liveFrom : From all live := ⟨fun z m => List.mem_append_left _ m,(List.nodup_append.mp onceAll).1⟩
+  have shelfFrom : ∀ b ∈ bs₂, From all b.rows := by
+    intro b m
+    refine ⟨fun z mz => List.mem_append_right _ (flat₂ ▸ List.mem_flatMap.mpr ⟨b,m,mz⟩),?_⟩
+    have := rowsOnce
+    rw [← flat₂] at this
+    exact (List.pairwise_flatMap.mp this).1 b m
+  obtain ⟨ws,w,e1,passes₂⟩ := passes.pairs paired shelfFrom (by rw [flat₂]; exact rowsOnce) liveFrom firsts.symm (fun _ b m _ z mz ml =>
+    (List.nodup_append.mp onceAll).2.2 z ml z (flat₂ ▸ List.mem_flatMap.mpr ⟨b,m,mz⟩) rfl)
+  obtain ⟨more,grown⟩ := passes.prefix_
+  have front : ws.take live.length = live := by
+    refine map_inj paired.left (fun z m => w.sub z (List.mem_of_mem_take m)) liveFrom.sub ?_
+    have len : live.length = (command :: regular).length := by rw [← firsts,List.length_map]
+    rw [List.map_take,← e1,grown,len,List.take_left,firsts]
+  have parts : ws = live ++ ws.drop live.length := by
+    conv => lhs; rw [← List.take_append_drop live.length ws,front]
+  have rest₁ : (Mixed.finish .gnu (command :: regular) (bs.map .leaf)).live.drop (regular.length+1) = (ws.drop live.length).map Prod.fst := by
+    have len : live.length = regular.length + 1 := by have := congrArg List.length firsts; simpa using this
+    rw [e1,List.map_drop,len]
+  refine ⟨(ws.drop live.length).map Prod.snd,?_,?_⟩
+  · rw [twos,← seconds,← List.map_append,← parts]
+    exact passes₂
+  · rw [rest₁] at copies
+    have total : ((gs ++ (ws.drop live.length).map Prod.snd).map Object.fileSlot).Sublist (ws.map fun z => z.2.fileSlot) := by
+      have : (ws.map fun z => z.2.fileSlot) = (ws.map Prod.snd).map Object.fileSlot := by rw [List.map_map]; rfl
+      rw [this]
+      refine List.Sublist.map _ ?_
+      conv => rhs; rw [parts,List.map_append,seconds]
+      exact .cons _ (.refl _)
+    have sizeNew : added.length = (ws.drop live.length).length := by
+      have : ∀ {os : List Object} {bs' : List ByteArray}, Copies reg.length (bs.flatMap Mixed.Batch.files) os bs' → bs'.length = os.length := by
+        intro os bs' h
+        induction h with
+        | nil => rfl
+        | cons _ _ ih => simp [ih]
+      simpa using this copies
+    refine ⟨by simp [kept.1,sizeNew],(nodup_map slots₂ w).sublist total,fun k b o hb ho => ?_⟩
+    by_cases lt : k < reg.length
+    · rw [List.getElem?_append_left lt] at hb
+      rw [List.getElem?_append_left (kept.1 ▸ lt)] at ho
+      obtain ⟨m,n,p,h,rest⟩ := kept.2.2 k b o hb ho
+      exact ⟨m,n,p,by omega,rest⟩
+    · rw [List.getElem?_append_right (Nat.le_of_not_lt lt)] at hb
+      rw [List.getElem?_append_right (by rw [← kept.1]; exact Nat.le_of_not_lt lt),← kept.1,List.getElem?_map] at ho
+      obtain ⟨z,hz,rfl⟩ := Option.map_eq_some_iff.mp ho
+      obtain ⟨q,hq,n,slot,hit⟩ := copies.backed hb
+      rw [List.getElem?_map,hz] at hq
+      cases hq
+      have mz : z ∈ ws.drop live.length := List.mem_of_getElem? hz
+      have za := w.sub z (List.mem_of_mem_drop mz)
+      rcases List.mem_append.mp za with early | row
+      · -- The files from before have smaller numbers in this stage.
+        have : z.1 ∈ command :: regular := by rw [← firsts]; exact List.mem_map_of_mem early
+        rcases List.mem_cons.mp this with e | m
+        · rw [e,none_] at slot; cases slot
+        · obtain ⟨i,hi,e⟩ := List.mem_iff_getElem.mp m
+          obtain ⟨b',hb',one⟩ := regularAt (List.getElem?_eq_some_iff.mpr ⟨hi,e⟩)
+          rw [one.slot] at slot
+          have := (List.getElem?_eq_some_iff.mp hb').1
+          cases slot
+          omega
+      · obtain ⟨x,mx,rfl⟩ := List.mem_map.mp row
+        obtain ⟨j,b',hj,one⟩ := rowAt mx
+        have same : j = n := by
+          have := one.slot.symm.trans slot
+          simp only [Option.some.injEq] at this
+          omega
+        subst same
+        rw [hj] at hit
+        cases hit
+        have := (List.getElem?_eq_some_iff.mp hj).1
+        exact ⟨j+limit,_,x,by omega,one,marked one⟩
+
+#print axioms stage_passes
+end LinkReference.Sequence

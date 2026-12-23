@@ -386,6 +386,14 @@ theorem round_prefix (first : Bool) (bs : List Shelf) : ∀ live, ∃ more, roun
 theorem select_settled {live pool : List Object} (done : Settled .gnu live pool) : select ⟨live,pool,.gnu⟩ = live :=
   (select_exact ⟨live,pool,.gnu⟩ live).mpr (.stop done)
 
+theorem Passes.prefix_ {first live result} (t : Passes bs first live result) : ∃ more, result = live ++ more := by
+  induction t with
+  | stop => exact ⟨[],by simp⟩
+  | @more first live _ _ ih =>
+    obtain ⟨xs,one⟩ := round_prefix first bs live
+    obtain ⟨ys,two⟩ := ih
+    exact ⟨xs ++ ys,by rw [two,one,List.append_assoc]⟩
+
 /-- When the passes end, no member of the group serves an open demand. -/
 theorem Passes.settled {first live result} (t : Passes bs first live result) :
     ∀ b ∈ bs, b.required = false → ∀ d ∈ demands .gnu result, d.ref.weak = false → ∀ y ∈ b.rows, Offers .gnu d y →

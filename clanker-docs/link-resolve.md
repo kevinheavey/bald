@@ -72,7 +72,9 @@ assume the site's role as a call or pointer and the supplied placement.
   reference reads the files again for each stage and numbers them anew.
   [Passes.pairs](../verification/LinkResolveAlike.lean) and
   [index_same](../verification/LinkReferenceRenumber.lean) say that this does
-  not change which members are loaded.
+  not change which members are loaded, and
+  [stage_passes](../verification/LinkReferenceStages.lean) says it for one
+  stage with a group.
 * [losers_exact](../verification/LinkResolveCorrect.lean) says a section is
   masked exactly when it belongs to a group preceded by another group of
   the same signature. Every member of a losing group is removed before

@@ -108,7 +108,7 @@ private theorem next_sight {live : List Object} (clean : ∀ o ∈ live, o.Clean
     | none => exact ih
     | some d => rfl
 
-private theorem nodup_of_map {α β} {f : α → β} {xs : List α} (h : (xs.map f).Nodup) : xs.Nodup := by
+theorem nodup_of_map {α β} {f : α → β} {xs : List α} (h : (xs.map f).Nodup) : xs.Nodup := by
   rw [List.nodup_iff_pairwise_ne,List.pairwise_map] at h
   exact List.nodup_iff_pairwise_ne.mpr (h.imp fun ne e => ne (congrArg f e))
 
@@ -193,7 +193,7 @@ structure From (all zs : List (Object × Object)) : Prop where
 section
 variable {all : List (Object × Object)}
 
-private theorem inj {f : Object × Object → Object} : ∀ {all : List (Object × Object)}, (all.map f).Nodup → ∀ z ∈ all, ∀ w ∈ all, f z = f w → z = w := by
+theorem inj {β} {f : Object × Object → β} : ∀ {all : List (Object × Object)}, (all.map f).Nodup → ∀ z ∈ all, ∀ w ∈ all, f z = f w → z = w := by
   intro all once z hz w hw e
   obtain ⟨i,hi,ei⟩ := List.mem_iff_getElem.mp hz
   obtain ⟨j,hj,ej⟩ := List.mem_iff_getElem.mp hw
@@ -205,13 +205,13 @@ private theorem mem_map {f : Object × Object → Object} (once : (all.map f).No
     {z : Object × Object} (m : z ∈ all) : f z ∈ zs.map f ↔ z ∈ zs :=
   ⟨fun h' => by obtain ⟨w,mw,e⟩ := List.mem_map.mp h'; exact inj once w (h w mw) z m e ▸ mw,fun h' => List.mem_map_of_mem h'⟩
 
-private theorem nodup_map {f : Object × Object → Object} (once : (all.map f).Nodup) {zs : List (Object × Object)} (h : From all zs) :
+theorem nodup_map {β} {f : Object × Object → β} (once : (all.map f).Nodup) {zs : List (Object × Object)} (h : From all zs) :
     (zs.map f).Nodup := by
   rw [List.nodup_iff_pairwise_ne,List.pairwise_map]
   refine (List.nodup_iff_pairwise_ne.mp h.once).imp_of_mem fun hz hw ne e => ne ?_
   exact inj once _ (h.sub _ hz) _ (h.sub _ hw) e
 
-private theorem map_inj {f : Object × Object → Object} (once : (all.map f).Nodup) : ∀ {zs ws : List (Object × Object)},
+theorem map_inj {f : Object × Object → Object} (once : (all.map f).Nodup) : ∀ {zs ws : List (Object × Object)},
     (∀ z ∈ zs, z ∈ all) → (∀ z ∈ ws, z ∈ all) → zs.map f = ws.map f → zs = ws := by
   intro zs
   induction zs with
