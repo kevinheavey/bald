@@ -350,6 +350,23 @@ stored one after another and do not overlap are all there in the end.
 To translate, a writer returns its errors as plain data, which only `Diagnostic::from`
 formats.
 
+The Mach-O table of compact unwind entries, from `bald-macho-unwind-table`, for any
+number of entries, pages and encodings. The entries' offsets must increase and stay
+within the end of the code.
+
+- [UnwindTable](../verification/aeneas/UnwindTable.lean): for any division of
+  the entries into pages that hold them, the writer appends the reference's
+  `table`.
+- [UnwindRegular](../verification/aeneas/UnwindRegular.lean): `readUnwind`
+  reads the entries back from what the regular encoder writes, and
+  `regular_size` is the size of its table.
+- [UnwindPlan](../verification/aeneas/UnwindPlan.lean): the compressed encoder's
+  pages hold all entries and name their encodings, whatever its probe table and
+  counts contain.
+- [UnwindCompressed](../verification/aeneas/UnwindCompressed.lean): `readUnwind`
+  reads back the entries left after folding, and every address finds the
+  rules that it had before.
+
 ### WebAssembly inline operands
 
 `scripts/check-wasm-spelling-aeneas.sh` extracts `flag_only` and `with_value`

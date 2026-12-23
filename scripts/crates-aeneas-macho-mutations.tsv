@@ -24,3 +24,8 @@ ImportMany	macho-chain-encoding	src/imports.rs	row.ordinal > 240	row.ordinal > 2
 SelectorBranch	macho-stubs	src/lib.rs	if branch & 3 != 0 ||	if branch & 1 != 0 ||	some none	some (some 335544320)	MachoSelectorStub	selector_small
 SelectorNext	macho-stubs	src/lib.rs	Pc::at(stub, 7)	Pc::at(stub, 8)	some 0	some 4294967295	MachoSelectorStub	selector_x86_64
 SelectorPool	macho-stubs	src/lib.rs	Pc::at(stub, 24)	Pc::at(stub, 20)	some 0	some 4	MachoSelectorStub	selector_arm
+UnwindIndexRows	macho-unwind-table	src/write.rs	w32(&mut out, page_count + 1);	w32(&mut out, page_count);	some 2	some 1	UnwindTable	table_written
+UnwindSentinel	macho-unwind-table	src/lib.rs	next > u64::from(end_off) + 1	next >= u64::from(end_off) + 1	some 68	none	UnwindRegular	regular_written
+UnwindSize	macho-unwind-table	src/lib.rs	.pages + 8 * u64::from(pages)	.pages + 4 * u64::from(pages)	some 68	some 64	UnwindRegular	regular_sized
+UnwindLocal	macho-unwind-table	src/plan.rs	indexes.push(known.len() as u8);	indexes.push(0);	some [0,1]	some [0,0]	UnwindPlan	pages_divide
+UnwindFoldLsda	macho-unwind-table	src/lib.rs	&& next.lsda_off.is_none()	&& true	some 2	some 1	UnwindCompressed	compressed_written

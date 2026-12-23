@@ -21,3 +21,18 @@ modules = { Straight = [], StubBytes = [], LeFields = [], MachoBranch = ["retarg
 roots = ["crate::pack", "crate::pack_arm64e", "crate::split_link", "crate::join_link", "crate::Stride::checked", "crate::inline_bind_addend_fits", "crate::imports::put_import", "crate::imports::ImportFormat::widen"]
 cases = "MachoChainCases"
 modules = { Straight = [], OrFields = [], MachoOctets = [], MachoChainWords = ["plain", "arm64e"], MachoChainLinks = ["kept", "stride", "relinked"], MachoChainImports = ["put"], MachoChainFormat = ["widen"] }
+
+[macho-unwind-table]
+roots = ["crate::regular", "crate::compressed", "crate::regular_size"]
+include = ["bald_macho_types::_"]
+cases = "UnwindTableCases"
+
+[macho-unwind-table.modules]
+Straight = []
+StubBytes = []
+LeFields = []
+UnwindBytes = []
+UnwindTable = ["table_written"]
+UnwindRegular = ["regular_written", "regular_reads", "regular_sized"]
+UnwindPlan = ["pages_divide"]
+UnwindCompressed = ["compressed_written", "compressed_reads"]
