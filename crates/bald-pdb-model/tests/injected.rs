@@ -129,7 +129,7 @@ fn check_info(guid: [u8; 16], named: &[(String, u32)]) {
     for (key, value) in rows.into_iter().flatten() {
         assert_eq!(value, named[offsets[&key]].1.to_le_bytes());
     }
-    assert_eq!(info[start + end..], 20140508u32.to_le_bytes());
+    assert_eq!(info[start + end..], [0, 20140508u32].map(u32::to_le_bytes).concat());
 }
 
 #[test]
