@@ -11637,6 +11637,7 @@ dependencies = [
  "bald-binary-write",
  "bald-macho-chain-encoding",
  "bald-macho-ids",
+ "bald-macho-trie-node",
  "bald-macho-types",
  "bald-par",
  "bald-rayon",
@@ -12130,6 +12131,7 @@ dependencies = [
  "bald-macho-incr-refs",
  "bald-macho-incr-state",
  "bald-macho-link-synthetics",
+ "bald-macho-trie-node",
  "bald-macho-trie-splice",
  "bald-par",
  "bald-rayon",
@@ -13485,11 +13487,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-macho-trie-node"
+version = "1.0.0"
+dependencies = [
+ "bald-macho-types",
+]
+
+[[package]]
 name = "bald-macho-trie-splice"
 version = "1.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-macho-dyld",
+ "bald-macho-trie-node",
  "bald-test-support-par",
 ]
 

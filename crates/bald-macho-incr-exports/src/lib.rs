@@ -38,7 +38,7 @@ impl Terminal {
         Self { kind, weak, addr }
     }
     fn flags(self) -> u64 {
-        self.kind as u64 | if self.weak { WEAK_DEFINITION } else { 0 }
+        bald_macho_trie_node::export_flags(self.kind as u64, self.weak, false)
     }
 }
 
@@ -255,8 +255,10 @@ fn splice(request: &Request<'_>, changes: &mut [Change<'_>]) -> Option<(Vec<u8>,
     }
     let weak = request.state.has_weak_exports || changes.iter().any(|(_, _, new)| new.is_some_and(|new| new.weak));
     changes.sort_unstable_by_key(|&(name, ..)| name);
-    let terminals: Vec<Option<Vec<u8>>> =
-        changes.iter().map(|(_, _, new)| new.map(|new| bald_macho_trie_splice::terminal(new.flags(), new.addr))).collect();
+    let terminals: Vec<Option<Vec<u8>>> = changes
+        .iter()
+        .map(|(_, _, new)| new.map(|new| bald_macho_trie_node::terminal_bytes(new.flags(), new.addr)))
+        .collect();
     let list: Vec<bald_macho_trie_splice::Change<'_>> =
         changes.iter().zip(&terminals).map(|(&(name, ..), terminal)| (name, terminal.as_deref())).collect();
     Some((bald_macho_trie_splice::splice(request.trie, &list)?, weak))

@@ -6,14 +6,14 @@
 use bald_binary_write::{write_sleb128 as sleb, write_uleb128 as uleb};
 use bald_macho_chain_encoding::{Auth, DiagnosticResult, unsupported};
 use bald_macho_ids::{DylibOrdinal, OutputSegmentId};
+use bald_macho_trie_node::{Node, Terminal, export_flags, fixed_size, lay_out, put_node, put_nodes, uleb_size};
 use bald_macho_types::{
     BIND_OPCODE_DO_BIND, BIND_OPCODE_DONE, BIND_OPCODE_SET_ADDEND_SLEB, BIND_OPCODE_SET_DYLIB_ORDINAL_ULEB,
     BIND_OPCODE_SET_DYLIB_SPECIAL_IMM, BIND_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB,
     BIND_OPCODE_SET_SYMBOL_TRAILING_FLAGS_IMM, BIND_OPCODE_SET_TYPE_IMM, BIND_SYMBOL_FLAGS_NON_WEAK_DEFINITION,
     BIND_TYPE_POINTER, EXPORT_SYMBOL_FLAGS_KIND_ABSOLUTE, EXPORT_SYMBOL_FLAGS_KIND_REGULAR,
-    EXPORT_SYMBOL_FLAGS_KIND_THREAD_LOCAL, EXPORT_SYMBOL_FLAGS_REEXPORT, EXPORT_SYMBOL_FLAGS_WEAK_DEFINITION,
-    REBASE_OPCODE_DO_REBASE_IMM_TIMES, REBASE_OPCODE_DO_REBASE_ULEB_TIMES, REBASE_OPCODE_DONE,
-    REBASE_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB, REBASE_OPCODE_SET_TYPE_IMM, REBASE_TYPE_POINTER,
+    EXPORT_SYMBOL_FLAGS_KIND_THREAD_LOCAL, REBASE_OPCODE_DO_REBASE_IMM_TIMES, REBASE_OPCODE_DO_REBASE_ULEB_TIMES,
+    REBASE_OPCODE_DONE, REBASE_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB, REBASE_OPCODE_SET_TYPE_IMM, REBASE_TYPE_POINTER,
 };
 use rayon::prelude::*;
 
@@ -300,21 +300,14 @@ pub struct Export<'a> {
 // the trie blob. All nodes except the root follow their children, so the
 // widths of their offsets are known when laying out the parent.
 
-struct TrieNode<'a> {
-    /// Terminal payload if a full export name ends at this node.
-    terminal: Option<(u64, u64, &'a [u8])>, // (flags, addr)
-    edges: Vec<(&'a [u8], usize)>, // (substring, child index)
-    /// Byte offset of this node in the serialized blob (filled during layout).
-    offset: usize,
-}
-
 pub fn encode_exports_reusing(
     par: &bald_par::Par,
     exports: Vec<Export<'_>>,
     reuse: Option<&bald_relink_reuse::Session>,
     slotted: bool,
 ) -> Vec<u8> {
-    let encode = |par, exports| if slotted { encode_exports_slotted(par, exports) } else { encode_exports(par, exports) };
+    let encode =
+        |par, exports| if slotted { encode_exports_slotted(par, exports) } else { encode_exports(par, exports) };
     let Some(session) = reuse else {
         return encode(par, exports);
     };
@@ -383,13 +376,13 @@ fn encode_exports_in(par: &bald_par::Par, exports: Vec<Export<'_>>, slot: bool) 
         a.0.cmp(&b.0).then_with(|| exports[a.1].name.get(32..).cmp(&exports[b.1].name.get(32..))).then(a.1.cmp(&b.1))
     });
     let sorted: Vec<&Export<'_>> = order.iter().map(|&(_, index)| &exports[index]).collect();
-    let (mut nodes, order) = build_trie(par, &sorted);
+    let (nodes, order) = build_trie(par, &sorted);
     // The root must be at zero. A slotted root takes the whole slot, its
     // child offsets five bytes each. Otherwise reserve up to five bytes per
     // child (a Mach-O export blob has a 32-bit size). Only the tail of the
     // root is padded: dyld still reads tightly packed, canonical ULEBs.
     let root = &nodes[0];
-    let fixed = fixed_node_size(root);
+    let fixed = fixed_size(root.terminal, &root.edges);
     let slot = slot && fixed + 5 * root.edges.len() + 8 <= EXPORT_ROOT_SLOT;
     let root_end = if slot {
         EXPORT_ROOT_SLOT
@@ -402,30 +395,24 @@ fn encode_exports_in(par: &bald_par::Par, exports: Vec<Export<'_>>, slot: bool) 
     };
     // Every other node follows its children (postorder), so the offsets it
     // holds are known when it is sized: one pass lays the trie out.
-    let mut encoded_size = root_end;
-    for &i in &order {
-        nodes[i].offset = encoded_size;
-        encoded_size += node_size(&nodes, i, fixed_node_size(&nodes[i]));
-    }
+    let mut positions = vec![0; nodes.len()];
+    let encoded_size = lay_out(&nodes, &order, &mut positions, root_end);
     let mut out = vec![0u8; encoded_size.next_multiple_of(8)];
     let (head, mut rest) = out[..encoded_size].split_at_mut(root_end);
-    serialize_node(&nodes, 0, head, &mut 0, slot);
+    put_node(head, 0, nodes[0].terminal, &nodes[0].edges, &positions, slot);
     // Runs of nodes in layout order serialize independently and concatenate.
     const RUN: usize = 4096;
     let mut pieces = Vec::with_capacity(order.len().div_ceil(RUN));
     for run in order.chunks(RUN) {
         let next = order.get((pieces.len() + 1) * RUN);
-        let end = next.map_or(encoded_size, |&i| nodes[i].offset);
-        let (piece, tail) = rest.split_at_mut(end - nodes[run[0]].offset);
+        let end = next.map_or(encoded_size, |&i| positions[i]);
+        let (piece, tail) = rest.split_at_mut(end - positions[run[0]]);
         pieces.push((run, piece));
         rest = tail;
     }
     par.into_iter(pieces).for_each(|(run, piece)| {
-        let mut at = 0;
-        for &i in run {
-            serialize_node(&nodes, i, piece, &mut at, false);
-        }
-        debug_assert_eq!(at, piece.len());
+        let end = put_nodes(piece, &nodes, run, &positions);
+        debug_assert_eq!(end, piece.len());
     });
     if slot {
         let length = u32::try_from(encoded_size).unwrap_or(u32::MAX);
@@ -440,16 +427,15 @@ fn encode_exports_in(par: &bald_par::Par, exports: Vec<Export<'_>>, slot: bool) 
 /// one before it. The stack holds the path to the previous name's node; a
 /// new name climbs it to its shared depth, splitting an edge if that depth
 /// falls inside one, then hangs its remainder there. No label is copied.
-fn build_trie<'a>(par: &bald_par::Par, exports: &[&Export<'a>]) -> (Vec<TrieNode<'a>>, Vec<usize>) {
+fn build_trie<'a>(par: &bald_par::Par, exports: &[&Export<'a>]) -> (Vec<Node<'a>>, Vec<usize>) {
     let shared: Vec<usize> = par
         .into_iter(0..exports.len())
         .map(|index| {
             index.checked_sub(1).map_or(0, |previous| common_prefix(exports[previous].name, exports[index].name))
         })
         .collect();
-    let empty = || TrieNode { terminal: None, edges: Vec::new(), offset: 0 };
     let mut nodes = Vec::with_capacity(exports.len() * 2);
-    nodes.push(empty());
+    nodes.push(Node::default());
     // Only non-root nodes are popped. An empty path denotes the root.
     let mut order = Vec::with_capacity(exports.len());
     let root = (0, 0);
@@ -471,7 +457,7 @@ fn build_trie<'a>(par: &bald_par::Par, exports: &[&Export<'a>]) -> (Vec<TrieNode
                 let edge = nodes[parent].edges.last_mut().expect("the edge to split");
                 let (prefix, suffix) = edge.0.split_at(common - parent_depth);
                 *edge = (prefix, middle);
-                nodes.push(TrieNode { terminal: None, edges: vec![(suffix, child)], offset: 0 });
+                nodes.push(Node { edges: vec![(suffix, child)], ..Node::default() });
                 path.push((middle, common));
                 break;
             }
@@ -481,15 +467,13 @@ fn build_trie<'a>(par: &bald_par::Par, exports: &[&Export<'a>]) -> (Vec<TrieNode
             node
         } else {
             let leaf = nodes.len();
-            nodes.push(empty());
+            nodes.push(Node::default());
             nodes[node].edges.push((&name[depth..], leaf));
             path.push((leaf, name.len()));
             leaf
         };
-        let kind = export.kind as u64;
-        let flags = if export.weak { kind | EXPORT_SYMBOL_FLAGS_WEAK_DEFINITION } else { kind }
-            | if export.reexport.is_some() { EXPORT_SYMBOL_FLAGS_REEXPORT } else { 0 };
-        nodes[node].terminal = Some((flags, export.addr, export.reexport.unwrap_or_default()));
+        let flags = export_flags(export.kind as u64, export.weak, export.reexport.is_some());
+        nodes[node].terminal = Some(Terminal { flags, value: export.addr, reexport: export.reexport });
     }
     order.extend(path.into_iter().rev().map(|(node, _)| node));
     (nodes, order)
@@ -509,82 +493,6 @@ fn common_prefix(a: &[u8], b: &[u8]) -> usize {
         at += 8;
     }
     at + (a[at..length].iter()).zip(&b[at..length]).take_while(|(x, y)| x == y).count()
-}
-
-// Layout needs only ULEB widths; do not allocate an encoded buffer per field.
-fn uleb_size(value: u64) -> usize {
-    ((64 - value.leading_zeros()).max(1) as usize).div_ceil(7)
-}
-
-/// A re-export's terminal ends with the name it imports, empty for the
-/// same name: just the terminating NUL.
-fn terminal_size(terminal: Option<(u64, u64, &[u8])>) -> usize {
-    terminal.map_or(0, |(flags, addr, import_name)| {
-        uleb_size(flags)
-            + uleb_size(addr)
-            + if flags & EXPORT_SYMBOL_FLAGS_REEXPORT != 0 { import_name.len() + 1 } else { 0 }
-    })
-}
-
-fn fixed_node_size(n: &TrieNode<'_>) -> usize {
-    let term = terminal_size(n.terminal);
-    uleb_size(term as u64) + term + 1 + n.edges.iter().map(|(edge, _)| edge.len() + 1).sum::<usize>()
-}
-
-fn node_size(nodes: &[TrieNode], i: usize, fixed: usize) -> usize {
-    fixed + nodes[i].edges.iter().map(|(_, child)| uleb_size(nodes[*child].offset as u64)).sum::<usize>()
-}
-
-/// Write node `i` at `out[*at..]`, which the layout sized for it exactly;
-/// a slotted root's child offsets take five bytes each, and its slot's
-/// rest stays as it is (zeros).
-fn serialize_node(nodes: &[TrieNode], i: usize, out: &mut [u8], at: &mut usize, slotted: bool) {
-    let start = *at;
-    fn put_uleb(out: &mut [u8], at: &mut usize, mut value: u64) {
-        loop {
-            let byte = (value & 0x7f) as u8;
-            value >>= 7;
-            if value == 0 {
-                out[*at] = byte;
-                *at += 1;
-                return;
-            }
-            out[*at] = byte | 0x80;
-            *at += 1;
-        }
-    }
-    let n = &nodes[i];
-    put_uleb(out, at, terminal_size(n.terminal) as u64);
-    if let Some((flags, addr, import_name)) = n.terminal {
-        put_uleb(out, at, flags);
-        put_uleb(out, at, addr);
-        if flags & EXPORT_SYMBOL_FLAGS_REEXPORT != 0 {
-            out[*at..*at + import_name.len()].copy_from_slice(import_name);
-            *at += import_name.len();
-            out[*at] = 0;
-            *at += 1;
-        }
-    }
-    out[*at] = n.edges.len() as u8;
-    *at += 1;
-    for (edge, child) in &n.edges {
-        out[*at..*at + edge.len()].copy_from_slice(edge);
-        *at += edge.len() + 1;
-        if slotted {
-            let offset = nodes[*child].offset as u64;
-            for shift in 0..4 {
-                out[*at] = ((offset >> (7 * shift)) & 0x7f) as u8 | 0x80;
-                *at += 1;
-            }
-            out[*at] = (offset >> 28) as u8;
-            *at += 1;
-        } else {
-            put_uleb(out, at, nodes[*child].offset as u64);
-        }
-    }
-    if slotted {
-        *at = start + EXPORT_ROOT_SLOT;
-    }
 }
 
 #[cfg(test)]
@@ -745,8 +653,11 @@ mod tests {
             .enumerate()
             .filter(|&(index, name)| !names[index + 1..].contains(name))
             .map(|(index, name)| {
-                let flags =
-                    if index % 3 == 0 { EXPORT_SYMBOL_FLAGS_WEAK_DEFINITION } else { EXPORT_SYMBOL_FLAGS_KIND_REGULAR };
+                let flags = if index % 3 == 0 {
+                    bald_macho_types::EXPORT_SYMBOL_FLAGS_WEAK_DEFINITION
+                } else {
+                    EXPORT_SYMBOL_FLAGS_KIND_REGULAR
+                };
                 (name.to_vec(), flags, 0x100 * index as u64 + 0x4000)
             })
             .collect();

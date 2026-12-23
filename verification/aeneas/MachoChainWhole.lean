@@ -5,7 +5,7 @@ import MachoChainFormat
 open Aeneas Aeneas.Std Result
 open MachoLink.Tables (le record)
 open MachoLink.Tables.Chain (Import importFields importSize)
-open MachoOctets (octets step)
+open MachoOctets (octets step next_some next_none)
 open bald_macho_chain_encoding bald_macho_chain_encoding.imports
 namespace MachoChainWhole
 open MachoChainRecord MachoChainTable MachoChainImports
@@ -39,19 +39,6 @@ theorem known (f : ImportFormat) : kind f = 1 ∨ kind f = 2 ∨ kind f = 3 := b
 /-- What the rows say, with the places of their names. -/
 def places (rows : List ImportRow) (named : List Import) : List (Nat × Import) :=
   (rows.map fun r => r.name_offset.val).zip named
-
-private theorem next_some {α} {s : Slice α} {n : Nat} {x : α} {rest : List α} (h : s.val.drop n = x :: rest) :
-    core.slice.iter.IteratorSliceIter.next (⟨s,n⟩ : core.slice.iter.Iter α) = ok (some x,⟨s,n+1⟩) ∧ s.val.drop (n+1) = rest := by
-  have less : n < s.val.length := by
-    have := congrArg List.length h
-    simp at this; omega
-  rw [List.drop_eq_getElem_cons less,List.cons.injEq] at h
-  refine ⟨?_,h.2⟩
-  simp [core.slice.iter.IteratorSliceIter.next,less]; exact h.1
-
-private theorem next_none {α} {s : Slice α} {n : Nat} (h : s.val.drop n = []) :
-    core.slice.iter.IteratorSliceIter.next (⟨s,n⟩ : core.slice.iter.Iter α) = ok (none,⟨s,n⟩) := by
-  simp [core.slice.iter.IteratorSliceIter.next,Nat.not_lt.mpr (List.drop_eq_nil_iff.mp h)]
 
 private theorem fields_loop (s : Slice Std.U32) : ∀ (rest : List Std.U32) (n : Nat) (out r : Buffer), s.val.drop n = rest →
     table.put_fields_loop ⟨s,n⟩ out = ok r → octets r.val = octets out.val ++ raw (rest.map fun x => (4,x.val))

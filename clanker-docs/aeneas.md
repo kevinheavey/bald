@@ -413,6 +413,28 @@ and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations
   pointers and splits them among segments and threads, is not translated: it uses a
   hash map's entry API, a stable sort by key and Rayon. It writes no bytes itself.
   It gives the proved functions at most 2^24 rows, or fails.
+- [MachoTrieWrite](../verification/aeneas/MachoTrieWrite.lean) and
+  [MachoTrieNodes](../verification/aeneas/MachoTrieNodes.lean): the functions of
+  `bald-macho-trie-node` write numbers, labels and nodes of the export trie as the
+  reference spells them. [MachoTrieSizes](../verification/aeneas/MachoTrieSizes.lean): the
+  size that each node reserves is the number of bytes it fills.
+  [MachoTrieExport](../verification/aeneas/MachoTrieExport.lean): the flags and the
+  payload of an export are the reference's `exportBytes`.
+- [MachoTrieLayout](../verification/aeneas/MachoTrieLayout.lean): nodes stand one after
+  another without gaps, and every edge holds its child's position.
+  [MachoTrieWhole](../verification/aeneas/MachoTrieWhole.lean): the reference's `Trie.read`
+  finds every name of the tree in such a file, with its payload, and no other name.
+- These theorems take the tree and the order of its nodes as given. `build_trie` in
+  `bald-macho-dyld` makes them. It writes no bytes, and is not translated because its loop
+  changes nodes that hold borrowed labels, which Aeneas reports as nested borrows.
+  `encode_exports_in` divides the names and the nodes among threads with Rayon. The part
+  that each thread writes is proved.
+- `bald-macho-trie-splice` writes a changed node with the proved `append_node`. The code
+  that finds the changed nodes and moves their children is not translated: it recurses
+  through boxed nodes in vectors, with closures and iterator chains.
+- Aeneas rejects a loop that borrows an element which itself holds borrows ("Cannot
+  destructure a projected shared borrow"). The loops of these crates pass the slice and the
+  index to a helper function instead.
 
 [MachoBytes](../verification/aeneas/MachoBytes.lean) relates writes into a Rust slice to
 the byte lists of the Mach-O reference, and

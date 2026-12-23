@@ -3,7 +3,7 @@ use bald_macho_dyld::{Export, ExportKind, encode_exports_slotted};
 use std::collections::BTreeMap;
 
 fn terminal(addr: u64) -> Vec<u8> {
-    super::terminal(0, addr)
+    bald_macho_trie_node::terminal_bytes(0, addr)
 }
 
 fn encode(names: &BTreeMap<Vec<u8>, u64>) -> Vec<u8> {
@@ -56,7 +56,8 @@ fn spliced_tries_export_what_whole_ones_do() {
     let (mut spliced_count, mut whole) = (0, 0);
     for seed in 1..200u64 {
         let mut rng = Rng(seed * 0x9e37_79b9_7f4a_7c15);
-        let mut names: BTreeMap<Vec<u8>, u64> = (0..1 + rng.next() % 300).map(|_| (rng.name(), rng.next() % 100_000)).collect();
+        let mut names: BTreeMap<Vec<u8>, u64> =
+            (0..1 + rng.next() % 300).map(|_| (rng.name(), rng.next() % 100_000)).collect();
         let mut trie = encode(&names);
         let (encoded, used) = slotted(&trie).expect("slotted");
         assert_eq!((encoded, used.next_multiple_of(8)), (used, trie.len()), "seed {seed}");
@@ -83,7 +84,8 @@ fn spliced_tries_export_what_whole_ones_do() {
                 // Outgrown: encode whole, as the linker does.
                 for (name, t) in &changes {
                     match t {
-                        Some(t) => names.insert(name.clone(), t[1..].iter().rev().fold(0, |v, b| (v << 7) | u64::from(b & 0x7f))),
+                        Some(t) => names
+                            .insert(name.clone(), t[1..].iter().rev().fold(0, |v, b| (v << 7) | u64::from(b & 0x7f))),
                         None => names.remove(name),
                     };
                 }

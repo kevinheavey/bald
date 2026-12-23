@@ -74,3 +74,20 @@ include = ["bald_macho_chain_encoding::_"]
 roots = ["crate::pages::chain_segment"]
 cases = "MachoChainedCases"
 modules = { MachoStore = [], MachoChainedWords = ["word"], MachoChainedSteps = ["strides", "store"], MachoChainedPages = ["page"], MachoChainedSegment = ["segment", "segment_reads"] }
+
+[macho-trie-node]
+roots = ["crate::put_node", "crate::append_node", "crate::terminal_bytes", "crate::export_flags", "crate::fixed_size", "crate::lay_out", "crate::put_nodes"]
+include = ["bald_macho_types::_"]
+cases = "MachoTrieCases"
+
+[macho-trie-node.modules]
+Straight = []
+OrFields = []
+MachoOctets = []
+MachoTrieWrite = ["put_uleb", "put_wide"]
+MachoTrieNodes = ["put_encoded"]
+MachoTrieSizes = ["uleb_size", "sizes", "put_node"]
+MachoTrieRead = ["node_reads"]
+MachoTrieLayout = ["lay_out", "put_nodes"]
+MachoTrieWhole = ["trie_reads"]
+MachoTrieExport = ["export_flags", "payload_exports", "terminal_bytes", "append_node"]

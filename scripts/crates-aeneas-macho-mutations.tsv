@@ -57,3 +57,13 @@ PageStraddle	macho-chained	src/pages.rs	offset - start + 8 > left	offset - start
 PageEmpty	macho-chained	src/pages.rs	starts.resize(page as usize, DYLD_CHAINED_PTR_START_NONE)	starts.resize(page as usize, DYLD_CHAINED_PTR_START_NONE - 1)	some ([0,65535,0],1,2)	some ([0,65534,0],1,2)	MachoChainedSegment	segment
 PageFile	macho-chained	src/pages.rs	.checked_add(span.file_offset.0)	.checked_add(span.offset.0)	some ([0],7,0)	some ([0],0,7)	MachoChainedSteps	store
 PageBase	macho-chained	src/pages.rs	target.wrapping_add(base)	target.wrapping_sub(base)	some ([0],240,15)	none	MachoChainedWords	word
+TrieNumber	macho-trie-node	src/lib.rs	while value >= 0x80 {	while value > 0x80 {	some (2,[128,1,0])	some (1,[128,0,0])	MachoTrieWrite	put_uleb
+TrieWide	macho-trie-node	src/lib.rs	(value >> 28) as u8;	(value >> 29) as u8;	some (5,[255,255,255,255,127])	some (5,[255,255,255,255,63])	MachoTrieWrite	put_wide
+TrieSize	macho-trie-node	src/lib.rs	.div_ceil(7)	.div_ceil(8)	some 3	some 2	MachoTrieSizes	uleb_size
+TrieReexport	macho-trie-node	src/lib.rs	Some(name) => name.len() + 1,	Some(name) => name.len(),	some (6,[4,8,2,97,0,0,0,0])	some (6,[3,8,2,97,0,0,0,0])	MachoTrieSizes	put_node
+TrieBelow	macho-trie-node	src/lib.rs	out[at] = edges.len() as u8;	out[at] = positions.len() as u8;	some (5,[0,1,97,0,9,0])	some (5,[0,2,97,0,9,0])	MachoTrieNodes	put_encoded
+TrieFlags	macho-trie-node	src/lib.rs	{ EXPORT_SYMBOL_FLAGS_REEXPORT }	{ EXPORT_SYMBOL_FLAGS_REEXPORT * 2 }	some 12	some 20	MachoTrieExport	export_flags
+TrieLayout	macho-trie-node	src/lib.rs	positions[i] = end;	positions[i] = start;	some (210,[200,204])	some (210,[200,200])	MachoTrieLayout	lay_out
+TrieRun	macho-trie-node	src/lib.rs	&node.edges, positions, false)	&node.edges, positions, true)	some (9,[2,0,1,0,0,1,97,0,3,0,0,0,0])	some (13,[2,0,1,0,0,1,97,0,131,128,128,128,0])	MachoTrieLayout	put_nodes
+TrieAppend	macho-trie-node	src/lib.rs	{ 5 * edges.len() }	{ 6 * edges.len() }	some [5,0,1,97,0,135,128,128,128,0]	some [5,0,1,97,0,135,128,128,128,0,0]	MachoTrieExport	append_node
+TrieTerminal	macho-trie-node	src/lib.rs	uleb_size(flags) + uleb_size(value)	uleb_size(flags) + uleb_size(value) + 1	some [4,0]	some [4,0,0]	MachoTrieExport	terminal_bytes

@@ -749,6 +749,7 @@ bald-macho-driver-lto = { path = "crates/bald-macho-driver-lto", version = "6.0.
 bald-macho-driver-paths = { path = "crates/bald-macho-driver-paths", version = "6.0.0" }
 bald-macho-driver-selection = { path = "crates/bald-macho-driver-selection", version = "2.0.0" }
 bald-macho-dyld = { path = "crates/bald-macho-dyld", version = "10.0.0" }
+bald-macho-trie-node = { path = "crates/bald-macho-trie-node", version = "1.0.0" }
 bald-macho-trie-splice = { path = "crates/bald-macho-trie-splice", version = "1.0.0" }
 bald-macho-incr-roots = { path = "crates/bald-macho-incr-roots", version = "1.0.0" }
 bald-macho-incr-retention = { path = "crates/bald-macho-incr-retention", version = "3.0.0" }
