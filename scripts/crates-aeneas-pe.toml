@@ -55,3 +55,9 @@ include = ["bald_binary_read::endian::_", "bald_aarch64_encoding::_", "bald_coff
 uses = ["pe-delay-import"]
 cases = "FastCases"
 modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], FastStore = [], FastRelocs = ["apply_refines", "loaded_means", "one_more", "finish_counts"], FastFields = ["local_links", "wrapping_links", "address_stored"], FastThunks = ["load_run", "amd64_writes", "import_writes", "i386_writes", "check_writes"] }
+
+[pe-gnu-reach]
+roots = ["crate::overflows", "crate::apply_relative"]
+include = ["bald_coff_types::IMAGE_FILE_MACHINE_AMD64", "bald_coff_types::IMAGE_FILE_MACHINE_I386", "bald_coff_types::IMAGE_REL_AMD64_ADDR32", "bald_coff_types::IMAGE_REL_AMD64_ADDR32NB", "bald_coff_types::IMAGE_REL_AMD64_REL32", "bald_coff_types::IMAGE_REL_AMD64_REL32_5", "bald_coff_types::IMAGE_REL_I386_REL32", "bald_coff_types::Reloc", "bald_coff_types::SymbolId"]
+cases = "GnuReachCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], GnuReach = ["overflows_exact", "relative_exact"] }

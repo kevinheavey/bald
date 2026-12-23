@@ -28,11 +28,15 @@ pub struct Field {
 /// whose final values need checking in the AMD64 writer, and i386's DISP32.
 #[inline]
 pub fn checked(machine: u16, rtype: u16, absolute: bool) -> bool {
-    (machine == IMAGE_FILE_MACHINE_I386 && rtype == IMAGE_REL_I386_REL32)
-        || (machine == IMAGE_FILE_MACHINE_AMD64 && rtype == IMAGE_REL_AMD64_ADDR32)
-        || (machine == IMAGE_FILE_MACHINE_AMD64
-            && ((absolute && rtype == IMAGE_REL_AMD64_ADDR32NB)
-                || (IMAGE_REL_AMD64_REL32..=IMAGE_REL_AMD64_REL32_5).contains(&rtype)))
+    match machine {
+        IMAGE_FILE_MACHINE_I386 => rtype == IMAGE_REL_I386_REL32,
+        IMAGE_FILE_MACHINE_AMD64 => match rtype {
+            IMAGE_REL_AMD64_ADDR32NB => absolute,
+            IMAGE_REL_AMD64_ADDR32 | IMAGE_REL_AMD64_REL32..=IMAGE_REL_AMD64_REL32_5 => true,
+            _ => false,
+        },
+        _ => false,
+    }
 }
 
 /// Apply an ordinary AMD64 REL32 field after checking its complete displacement.
@@ -57,55 +61,55 @@ pub fn apply_relative(file: &mut [u8], relocation: bald_coff_types::Reloc, (targ
     true
 }
 
-/// BFD's name of the relocation when GNU ld refuses `field`, as
-/// `_bfd_relocate_contents` checks A (the target less the place) and then
-/// A + B (B the field's addend). AMD64's ADDR32NB is a bitfield: A in
-/// [-2**32, 2**32), and like-signed A and B keep the sum there; its REL32
-/// forms require only A + B to fit signed 32 bits. GNU lets a plain REL32
-/// to an undefined weak symbol (`if (f) f();`) wrap.
+/// Whether GNU ld refuses `field`: `_bfd_relocate_contents` checks A (the
+/// target less the place) and then A + B (B the field's addend). AMD64's
+/// ADDR32NB is a bitfield: A in [-2**32, 2**32), and like-signed A and B
+/// keep the sum there; its REL32 forms require only A + B to fit signed 32
+/// bits. GNU lets a plain REL32 to an undefined weak symbol (`if (f) f();`)
+/// wrap.
 ///
 /// i386's DISP32 lives in a 32-bit address space: A, taken modulo 2**32,
 /// always fits, so a displacement may wrap around it; only adding B can
 /// overflow, when A and B share a sign the sum does not.
-pub(crate) fn truncated(field: Field) -> Option<String> {
+#[inline]
+fn overflows(field: Field) -> bool {
     if !checked(field.machine, field.rtype, field.absolute) {
-        return None;
+        return false;
     }
-    if field.machine == IMAGE_FILE_MACHINE_I386 {
-        if field.undefined_weak {
-            return None;
-        }
-        let target = i128::from(field.target) - if field.absolute { i128::from(field.image_base) } else { 0 };
-        let a = (target - i128::from(field.site_rva) - 4) as u32 as i32;
-        return a.checked_add(field.addend).is_none().then(|| "DISP32".to_owned());
-    }
-    if field.machine == IMAGE_FILE_MACHINE_AMD64 && field.rtype == IMAGE_REL_AMD64_ADDR32 {
-        let address = if field.absolute {
-            i128::from(field.target as i64)
-        } else {
-            i128::from(field.target) + i128::from(field.image_base)
-        };
-        return (!(-(1i128 << 32)..(1i128 << 32)).contains(&(address + i128::from(field.addend))))
-            .then(|| "IMAGE_REL_AMD64_ADDR32".to_owned());
-    }
-    let target = i128::from(field.target) - if field.absolute { i128::from(field.image_base) } else { 0 };
     let b = i128::from(field.addend);
-    if field.rtype == IMAGE_REL_AMD64_ADDR32NB {
-        let span = -(1i128 << 32)..1i128 << 32;
-        let fits = span.contains(&target) && ((target < 0) != (b < 0) || span.contains(&(target + b)));
-        return (!fits).then(|| "IMAGE_REL_AMD64_ADDR32NB".to_owned());
+    let base = i128::from(field.image_base);
+    let target = i128::from(field.target);
+    if field.machine == IMAGE_FILE_MACHINE_AMD64 && field.rtype == IMAGE_REL_AMD64_ADDR32 {
+        let address = if field.absolute { i128::from(field.target as i64) } else { target + base };
+        return !bitfield(address + b);
     }
-    if field.undefined_weak && field.rtype == IMAGE_REL_AMD64_REL32 {
-        return None;
+    let rva = if field.absolute { target - base } else { target };
+    let place = i128::from(field.site_rva) + 4;
+    if field.machine == IMAGE_FILE_MACHINE_I386 {
+        let a = (rva - place) as u32 as i32;
+        return !field.undefined_weak && a.checked_add(field.addend).is_none();
     }
-    let extra = field.rtype - IMAGE_REL_AMD64_REL32;
-    let a = target - i128::from(field.site_rva) - 4 - i128::from(extra);
-    if i32::try_from(a + b).is_ok() {
-        return None;
+    match field.rtype {
+        IMAGE_REL_AMD64_ADDR32NB => !bitfield(rva) || (rva < 0) == (b < 0) && !bitfield(rva + b),
+        IMAGE_REL_AMD64_REL32 if field.undefined_weak => false,
+        rtype => i32::try_from(rva - place - i128::from(rtype - IMAGE_REL_AMD64_REL32) + b).is_err(),
     }
-    Some(match extra {
-        0 => "IMAGE_REL_AMD64_REL32".to_owned(),
-        extra => format!("IMAGE_REL_AMD64_REL32_{extra}"),
+}
+
+/// Whether BFD's 32-bit bitfield check accepts `value`.
+#[inline(always)]
+fn bitfield(value: i128) -> bool {
+    (-(1i128 << 32)..1i128 << 32).contains(&value)
+}
+
+/// BFD's name of the relocation when GNU ld refuses `field`.
+pub(crate) fn truncated(field: Field) -> Option<String> {
+    overflows(field).then(|| match (field.machine, field.rtype) {
+        (IMAGE_FILE_MACHINE_I386, _) => "DISP32".to_owned(),
+        (_, IMAGE_REL_AMD64_ADDR32) => "IMAGE_REL_AMD64_ADDR32".to_owned(),
+        (_, IMAGE_REL_AMD64_ADDR32NB) => "IMAGE_REL_AMD64_ADDR32NB".to_owned(),
+        (_, IMAGE_REL_AMD64_REL32) => "IMAGE_REL_AMD64_REL32".to_owned(),
+        (_, other) => format!("IMAGE_REL_AMD64_REL32_{}", other - IMAGE_REL_AMD64_REL32),
     })
 }
 
@@ -340,6 +344,3 @@ mod tests {
 }
 
 pub mod start_stop;
-
-#[cfg(kani)]
-mod proofs;

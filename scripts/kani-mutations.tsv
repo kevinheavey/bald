@@ -18,9 +18,7 @@ PDB1	pdb-msf-write/write.rs	seventeen_pages_follow_free_ordinals	block_size.get(
 PDB1.small	pdb-msf-write/write.rs	sixteen_pages_follow_free_ordinals	blocks.page(*next);	blocks.page(next.saturating_add(1));	p == page(i)
 PE3	pe-pseudo-reloc	only_reserved_ordinals_authorize_wrapping_fields	binary_search_by_key(&site, |entry| entry.input)	binary_search_by_key(&site, |entry| (entry.input.0, entry.input.1, entry.offset as usize))	result == accepted
 PE3.emit	pe-pseudo-reloc	only_reserved_ordinals_authorize_wrapping_fields	base_relocations.push((input.site_rva, bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW));	base_relocations.push((input.target_rva, bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW));	relocations[1] == (rva, 3)
-PE5	pe-gnu-reach	disp32_wraps_before_addend_but_addr32nb_checks_both	span.contains(&target) &&	true &&	nb.is_some() == (absolute && !(fits(rva) && fits(final_rva)))
 PE7	pe-write-plan	earliest_numbered_section	rva - section.rva < section.size	rva - section.rva <= section.size	contains(rows[i])
-PE8	pe-gnu-reach	relative_write_is_exact_or_unchanged	*field = (value as u32).to_le_bytes();	*field = (value as u32).to_be_bytes();	out == expected
 PUB4	input-cache-index	both_chunks_initialize_even_skipped_and_invalid_rows	failed.store(true, std::sync::atomic::Ordering::Relaxed);	failed.store(false, std::sync::atomic::Ordering::Relaxed);	result.is_some() == valid
 PUB4.duplicates	input-cache-index	colliding_paths_keep_the_last_serial_row	entries[earlier] = None;	entries[later] = entries[earlier].take();	entries[i].unwrap().1 == (i, u8::from(counts[k] > 1))
 RES4	icf-refine	refinement_uses_semantic_identity	classes[left.index()] == classes[right.index()] && left_offset == right_offset	classes[left.index()] == classes[right.index()] || left_offset == right_offset	coarse == p == q

@@ -86,7 +86,7 @@ SHARED_RUN = {
     "bald-input-patch-compare", "bald-input-patch-relocs",
     "bald-layout-bin-chunks", "bald-lld-lto-options",
     "bald-llvm-lto-types", "bald-macho-chain-encoding", "bald-macho-incr-slots",
-    "bald-pe-gnu-reach", "bald-pe-lto-support", "bald-pe-write-types",
+    "bald-pe-lto-support", "bald-pe-write-types",
     "bald-resolve-binding", "bald-validate-slots",
 }
 

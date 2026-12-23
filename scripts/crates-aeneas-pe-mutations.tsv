@@ -39,3 +39,8 @@ FastJump	pe-fast-reloc	src/thunk.rs	i32::try_from(slot - end)	i32::try_from(end 
 FastLoad	pe-fast-reloc	src/thunk.rs	(slot >> 3) as u32	(slot >> 2) as u32	some [16, 6, 64, 249]	some [16, 10, 64, 249]	FastThunks	load_run
 FastCheck	pe-fast-reloc	src/thunk.rs	(rva + 16) as i64	(rva + 12) as i64	some [252, 3, 0, 20]	some [253, 3, 0, 20]	FastThunks	check_writes
 FastFar	pe-fast-reloc	src/thunk.rs	add(16, helper)	add(16, rva)	some [16, 0, 0, 176, 16, 66, 0, 145, 0, 2, 31, 214]	some [16, 0, 0, 176, 16, 2, 0, 145, 0, 2, 31, 214]	FastThunks	check_writes
+PE5	pe-gnu-reach	src/lib.rs	IMAGE_REL_AMD64_ADDR32NB => !bitfield(rva) || (rva < 0) == (b < 0) && !bitfield(rva + b),	IMAGE_REL_AMD64_ADDR32NB => !bitfield(rva + b),	true	false	GnuReach	overflows_exact
+ReachWrap	pe-gnu-reach	src/lib.rs	a.checked_add(field.addend).is_none()	(a.checked_add(field.addend).is_none() || i32::try_from(rva - place).is_err())	false	true	GnuReach	overflows_exact
+ReachWeak	pe-gnu-reach	src/lib.rs	IMAGE_REL_AMD64_REL32 if field.undefined_weak	IMAGE_REL_AMD64_REL32..=IMAGE_REL_AMD64_REL32_5 if field.undefined_weak	true	false	GnuReach	overflows_exact
+PE8	pe-gnu-reach	src/lib.rs	*field = (value as u32)	*field = (a as u32)	true	false	GnuReach	relative_exact
+ReachSite	pe-gnu-reach	src/lib.rs	(target | site) > u64::from(u32::MAX)	target > u64::from(u32::MAX)	true	false	GnuReach	relative_exact

@@ -441,6 +441,10 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
   symbols count `.reloc` once it exists.
   [FastFields](../verification/aeneas/FastFields.lean): the writers of one RVA or
   wrapping address do the same.
+- [GnuReach](../verification/aeneas/GnuReach.lean): GNU ld's overflow check refuses
+  exactly the i386 and x64 fields that integer arithmetic puts out of reach, and
+  its REL32 fast path stores the exact displacement or leaves the file alone.
+  This replaced two Kani harnesses, which had checked eight-byte files.
 - [FastThunks](../verification/aeneas/FastThunks.lean): the import thunks of
   x64, ARM64 and x86, and both forms of ARM64EC's check thunk, are fixed
   instructions with the values that the reference's relocations put in their

@@ -64,7 +64,9 @@ def check_lean(link, runner):
 
 def replay_source(suite, row):
     if suite == "crates":
-        return ROOT / "crates" / f"bald-{row['crate']}" / row["file"]
+        # An edit of another crate is written crate:path.
+        crate, _, file = row["file"].rpartition(":")
+        return ROOT / "crates" / f"bald-{crate or row['crate']}" / file
     if suite == "dense":
         return ROOT / "crates/bald-ragged-table/src/dense.rs"
     if suite == "relr":
@@ -86,8 +88,11 @@ def lean_replays():
     # the specific theorems cited in the corresponding roadmap entry.
     cases = {}
     seen = set()
-    for suite in ("relr", "wasm", "wasm-reuse", "dense", "crates"):
-        with (ROOT / f"scripts/{suite}-aeneas-mutations.tsv").open(newline="") as stream:
+    tables = [(suite, ROOT / f"scripts/{suite}-aeneas-mutations.tsv") for suite in ("relr", "wasm", "wasm-reuse", "dense")]
+    # The crates suite has one table for each format.
+    tables += [("crates", path) for path in sorted((ROOT / "scripts").glob("crates-aeneas*-mutations.tsv"))]
+    for suite, table in tables:
+        with table.open(newline="") as stream:
             for row in csv.DictReader(stream, delimiter="\t", quoting=csv.QUOTE_NONE):
                 key = row["case"]
                 family = re.fullmatch(r"([A-Z]+)[0-9]+", key.partition(".")[0])
