@@ -196,6 +196,52 @@ fn skipped(script: &Sections, section: &[u8]) -> bool {
         || script.default_precedes && !script.lld && !state.has_ordering_fragments && default_input(section)
 }
 
+/// The claims of one input file's sections.
+///
+/// A script for firmware can have thousands of rules that name a file, and
+/// each section of a file would try the rules of all others. Once a file has
+/// tried as many as there are, the rest of its sections ask only those that
+/// can name it.
+pub struct FileClaims<'s, 'f> {
+    script: &'s Sections,
+    file: Source<'f>,
+    tried: usize,
+    own: Option<SpecIndex>,
+}
+
+impl<'s, 'f> FileClaims<'s, 'f> {
+    /// Below this a file is not worth an index of its own.
+    const FEW: usize = 256;
+
+    pub fn new(script: &'s Sections, file: Source<'f>) -> Self {
+        Self { script, file, tried: 0, own: None }
+    }
+
+    /// As [`Claim::place`] for this file.
+    #[inline]
+    pub fn place(&mut self, section: &[u8], flags: u64) -> Option<Place<'s>> {
+        let Self { script, file, .. } = *self;
+        if !script.file_sensitive() {
+            return script.place(file, section, flags);
+        }
+        if self.own.is_none() && self.tried >= Self::FEW && self.tried >= index(script).entries() {
+            let names_file = |at| spec_at(script, at).is_some_and(|(spec, _)| spec.matches_file(file));
+            self.own = Some(index(script).narrowed(names_file));
+        }
+        let specs = self.own.as_ref().unwrap_or_else(|| index(script));
+        claim_from::<true>(script, specs, &file, section, flags, &mut self.tried).or_else(|| unclaimed(script))
+    }
+
+    pub fn script(&self) -> &'s Sections {
+        self.script
+    }
+
+    /// Specs tried for the sections placed so far.
+    pub fn tried(&self) -> usize {
+        self.tried
+    }
+}
+
 /// The description whose pattern claims a section, if any.
 #[inline]
 fn claim<'s>(script: &'s Sections, file: Source<'_>, section: &[u8], flags: u64) -> Option<Place<'s>> {
@@ -212,12 +258,26 @@ fn claim_impl<'s, const FILE_SENSITIVE: bool>(
     section: &[u8],
     flags: u64,
 ) -> Option<Place<'s>> {
+    claim_from::<FILE_SENSITIVE>(script, index(script), file, section, flags, &mut 0)
+}
+
+fn claim_from<'s, const FILE_SENSITIVE: bool>(
+    script: &'s Sections,
+    specs: &SpecIndex,
+    file: &Source<'_>,
+    section: &[u8],
+    flags: u64,
+    tried: &mut usize,
+) -> Option<Place<'s>> {
     if skipped(script, section) {
         return None;
     }
     let writable = flags & SHF_WRITE != 0;
     let dropped = script.claim_state().decision;
-    for at in index(script).candidates(section) {
+    for at in specs.candidates(section) {
+        if FILE_SENSITIVE {
+            *tried += 1;
+        }
         let Some((spec, os)) = spec_at(script, at) else {
             continue;
         };

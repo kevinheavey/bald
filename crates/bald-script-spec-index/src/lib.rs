@@ -115,6 +115,22 @@ impl SpecIndexBuilder {
     }
 }
 impl SpecIndex {
+    /// How many entries there are, from which a name's candidates come.
+    pub fn entries(&self) -> usize {
+        self.exact.len() + self.always.len() + self.buckets.values().map(Vec::len).sum::<usize>()
+    }
+
+    /// The index without the specs that `keep` refuses.
+    #[must_use]
+    pub fn narrowed(&self, mut keep: impl FnMut(SpecAt) -> bool) -> Self {
+        let mut kept = |specs: &[SpecAt]| specs.iter().copied().filter(|&at| keep(at)).collect::<Vec<_>>();
+        Self {
+            always: kept(&self.always),
+            buckets: self.buckets.iter().map(|(&key, specs)| (key, kept(specs))).collect(),
+            exact: self.exact.iter().copied().filter(|&(_, at)| keep(at)).collect(),
+        }
+    }
+
     #[inline(never)]
     fn exact_candidates(&self, name: &[u8]) -> &[(u64, SpecAt)] {
         let key = hash(name);

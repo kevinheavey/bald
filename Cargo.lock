@@ -8037,6 +8037,7 @@ dependencies = [
 name = "bald-layout-bin-core"
 version = "2.0.0"
 dependencies = [
+ "bald-script-claim",
  "anyhow",
  "bald-args-diagnostics",
  "bald-elf-section-contracts",
