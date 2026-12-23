@@ -3,9 +3,9 @@ use bald_macho_ids::{AtomId, InputSymbolId, Naming};
 use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_names::{NameTable, ObjectNames};
 use bald_macho_types::{
-    MH_SUBSECTIONS_VIA_SYMBOLS, N_NO_DEAD_STRIP, REFERENCED_DYNAMICALLY, S_ATTR_LIVE_SUPPORT, S_ATTR_NO_DEAD_STRIP,
-    S_MOD_INIT_FUNC_POINTERS, S_MOD_TERM_FUNC_POINTERS, S_REGULAR, S_THREAD_LOCAL_REGULAR, S_THREAD_LOCAL_VARIABLES,
-    S_THREAD_LOCAL_ZEROFILL, S_ZEROFILL,
+    MH_SUBSECTIONS_VIA_SYMBOLS, N_NO_DEAD_STRIP, N_WEAK_REF, REFERENCED_DYNAMICALLY, S_ATTR_LIVE_SUPPORT,
+    S_ATTR_NO_DEAD_STRIP, S_MOD_INIT_FUNC_POINTERS, S_MOD_TERM_FUNC_POINTERS, S_REGULAR, S_THREAD_LOCAL_REGULAR,
+    S_THREAD_LOCAL_VARIABLES, S_THREAD_LOCAL_ZEROFILL, S_ZEROFILL,
 };
 
 pub type ExportFilter<'a> = dyn Fn(&[u8]) -> bool + Sync + 'a;
@@ -77,9 +77,12 @@ pub(crate) fn collect(
                 // dynamically as they keep a no_dead_strip one.
                 let pinned = symbol.n_desc & N_NO_DEAD_STRIP != 0
                     || (symbol.is_ext() && symbol.n_desc & REFERENCED_DYNAMICALLY != 0);
+                // An auto-hidden copy is not exported unless a list names it.
+                // If another copy is visible, that one is a root.
+                let auto_hidden = symbol.is_weak_def() && symbol.n_desc & N_WEAK_REF != 0;
                 let exported = symbol.is_ext()
                     && !symbol.is_private_ext()
-                    && (globals.all || globals.exported.is_some_and(|p| p(object.sym_name(symbol))));
+                    && ((globals.all && !auto_hidden) || globals.exported.is_some_and(|p| p(object.sym_name(symbol))));
                 let section = object.sym_sect[symbol_index];
                 if symbol.is_weak_def() && (exported || (pinned && symbol.is_ext())) {
                     // A public losing copy makes the chosen copy public too.
@@ -224,7 +227,7 @@ pub fn other_name_in_atoms<'o>(
 
 /// Whether a weak copy is hidden: private extern, or auto-hidden.
 pub fn hidden_copy(symbol: &bald_macho_types::Nlist64) -> bool {
-    symbol.is_private_ext() || symbol.n_desc & bald_macho_types::N_WEAK_REF != 0
+    symbol.is_private_ext() || symbol.n_desc & N_WEAK_REF != 0
 }
 
 /// The weak copies `object` holds, as the full link resolves them: by

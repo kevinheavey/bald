@@ -918,6 +918,35 @@ fn unchosen_weak_copies_are_discarded_without_dead_stripping() {
     assert!(!text.contains("#0x5678"), "the unchosen copy was placed:\n{text}");
 }
 
+/// A dylib does not export the auto-hidden weak definitions of inline
+/// functions, so `-dead_strip` drops the unused ones, as ld64 does. Bald
+/// kept them all.
+#[test]
+fn dead_strip_drops_unused_auto_hidden_functions_of_a_dylib() {
+    let Some((t, sdk)) = link_fixture() else { return };
+    let functions = weak_functions(&[
+        ("_used", true, 1),
+        ("_unused", true, 2),
+        ("_visible", false, 3),
+        ("_mixed", true, 4),
+        ("_listed", true, 5),
+    ]);
+    let first = t.cc("first.S", &functions);
+    let second = t.cc("second.S", &weak_functions(&[("_mixed", false, 4)]));
+    let user = t.cc("user.c", "int used(void); int user(void){ return used(); }");
+    let link = |flags: &[&str]| {
+        let flags = [&["-dylib", "-dead_strip"], flags].concat();
+        nm(&t.link_to_ok("lib.dylib", &[&first, &second, &user], &sdk.with(&flags)))
+    };
+    let symbols = link(&[]);
+    for (name, kept) in [("_used", true), ("_unused", false), ("_visible", true), ("_mixed", true), ("_listed", false)]
+    {
+        assert_eq!(symbols.contains(&format!(" {name}\n")), kept, "{name}: {symbols}");
+    }
+    // An export list can still ask for one.
+    assert!(link(&["-exported_symbol", "_listed"]).contains(" T _listed\n"));
+}
+
 /// When a fold class's representative is a discarded weak copy, a live
 /// member takes its place rather than every call branching to zero.
 #[test]
