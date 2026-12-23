@@ -3,7 +3,7 @@ import PeLinkView
 
 /-! What the loader finds in each table of an image. These readers follow
 the PE format alone, so they also apply to files from other linkers. -/
-namespace PeLink
+namespace PeLink.Tables
 open CoreLink
 
 /-- Each name with its slot, counting from the first slot. -/
@@ -146,7 +146,7 @@ def Memory.unwindRow (m : Memory) (machine : Machine) (a : Nat) : Result Unwind 
   | .i386 => .error "i386 has no exception directory"
 
 /-- Bytes in a row of the exception directory. -/
-def Machine.unwindStride : Machine → Nat
+def _root_.PeLink.Machine.unwindStride : Machine → Nat
   | .arm64 => 8
   | .i386 | .x64 => 12
 
@@ -183,4 +183,4 @@ def Memory.thunk (m : Memory) (machine : Machine) (base a : Nat) : Result Nat :=
     let distance := page/2^29%4+page/2^5%2^19*4
     return (a/4096+distance)%2^21*4096+load/2^10%4096*8
 
-end PeLink
+end PeLink.Tables

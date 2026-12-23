@@ -7,6 +7,9 @@ exactly that command, and the programs must then behave the same under Wine.
 With --keep, the files stay in DIR/CASE. Objects are there and each linker's
 output is in DIR/CASE/LINKER, along with `links.json`. It lists the commands,
 to be run in that directory with the linker in place of the first word.
+
+The Lean linker, PeLinkMain, is tested when LEAN_PATH names the directory with
+the compiled modules, on every case that is not listed in LATER.
 """
 
 import argparse
@@ -45,6 +48,15 @@ BALD = ("bald", "incremental")
 # Those that take after LLD, and all.
 DRIVERS = ("lld", *BALD)
 EVERYONE = (*DRIVERS, "gnu")
+# What the Lean linker cannot link yet, by the stream of
+# clanker-docs/lean-linker-roadmap.md that adds it.
+LATER = {
+    35: ("bare-msvc-dll", "dll-gcc", "dll-clang", "dll-auto-import", "dll-direct", "dll-delayed", "dll-export-all",
+         "dll-definitions", "dll-rebased", "cxx-dll-gcc", "cxx-dll-clang"),
+    # Data of the shared libstdc++, imported by address.
+    37: ("cxx-gcc", "cxx-optimized", "cxx-clang", "cxx-sections", "cxx-threads-shared"),
+    39: ("hello-i386", "hello-i386-clang", "dll-i386", "cxx-i386"),
+}
 
 
 @dataclass
@@ -256,7 +268,7 @@ def find_bald():
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--bald", type=Path, help="a Bald executable (default: from BALD_DIR, or build bald-pe)")
-    parser.add_argument("--lean", type=Path, help="also test this linker, on every case")
+    parser.add_argument("--lean", type=Path, help="also test this linker, even on the cases in LATER")
     parser.add_argument("--only", default="", help="run the cases whose names contain this text")
     parser.add_argument("--keep", type=Path, help="work in this new directory and leave the files there")
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
@@ -265,6 +277,14 @@ def main():
     work = [c for c in cases() if args.only in c.name]
     if not work:
         sys.exit("no matching case")
+    later = {name for names in LATER.values() for name in names}
+    if unknown := later - {c.name for c in cases()}:
+        sys.exit(f"LATER names no case: {', '.join(sorted(unknown))}")
+    lean = args.lean
+    if not lean and (built := os.environ.get("LEAN_PATH")):
+        lean = Path(built, "PeLinkMain")
+        if not lean.is_file():
+            sys.exit(f"missing Lean linker: {lean}")
     used = {words(c)[0] for case in work for c in case.compile + case.link}
     if missing := [t for t in sorted(used | {"wine", "wineserver"} | set(GNU.values())) if not shutil.which(t)]:
         sys.exit(f"missing tools: {', '.join(missing)}")
@@ -274,15 +294,15 @@ def main():
         root.mkdir(exist_ok=True)
         linkers = {"lld": Path(os.environ.get("LLD_DIR") or reference_lld_dir()), "gnu": None}
         bald = args.bald or find_bald()
-        for name, path in *((b, bald) for b in BALD), ("lean", args.lean):
+        for name, path in *((b, bald) for b in BALD), ("lean", lean):
             if path:
                 linkers[name] = Path(temporary) / f"tools-{name}"
                 linkers[name].mkdir()
                 for called in ("ld", "ld.lld", "lld-link"):
                     (linkers[name] / called).symlink_to(path.resolve())
-        if args.lean:
-            for case in work:
-                case.linkers = ("lean", *case.linkers)
+        tested = [c for c in work if lean and (args.lean or c.name not in later)]
+        for case in tested:
+            case.linkers = ("lean", *case.linkers)
 
         # A private Wine, without the parts that would ask to be downloaded.
         wine = {**os.environ, "WINEPREFIX": str(Path(temporary) / "wine"), "WINEDEBUG": "-all", "LC_ALL": "C.UTF-8",
@@ -303,7 +323,7 @@ def main():
             subprocess.run(["wineserver", "-w"], env=wine, timeout=60)
         if failed:
             sys.exit(f"{failed} of {len(work)} programs failed")
-        print(f"{len(work)} Windows programs behaved the same with every linker")
+        print(f"{len(work)} Windows programs behaved the same with every linker, {len(tested)} of them with Lean's")
 
 
 if __name__ == "__main__":

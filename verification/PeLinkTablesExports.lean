@@ -1,7 +1,7 @@
 import PeLinkTablesRead
 
 /-! Write the export directory: what a DLL offers by number and by name. -/
-namespace PeLink
+namespace PeLink.Tables
 open CoreLink Memory
 
 def forwardName : ExportTarget → List UInt8
@@ -412,4 +412,4 @@ theorem read_exports {address : Nat} {x : Exports} {t : Table} {m : Memory}
   simp only [Memory.exports,bind,Except.bind,e1,e2,e3,e4,e5,e6,e7,own,values,numbers,inside,found,
     sorted,zip_parts,require,ite_true,pure,Except.pure,result]
 
-end PeLink
+end PeLink.Tables

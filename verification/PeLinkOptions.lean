@@ -1,0 +1,356 @@
+import CoreLinkCommand
+
+/-! The command line of a link, in the words of `ld` and `ld.lld` or in those
+of `lld-link`. An option that would change the program and is not supported is
+an error. Those that only affect speed or messages do nothing. -/
+namespace PeLink.Link
+open CoreLink
+
+inductive Style where
+  | gnu | microsoft
+  deriving DecidableEq, Repr, Inhabited
+
+inductive Operand where
+  /-- A path. `whole` loads every member of a library. -/
+  | file (path : String) (whole : Bool)
+  /-- `-l`. With `archive` only a static library will do. -/
+  | library (name : String) (archive whole : Bool)
+  deriving DecidableEq, Repr, Inhabited
+
+structure Job where
+  style : Style
+  out : Option String := none
+  /-- In order. -/
+  inputs : Array Operand := #[]
+  /-- Directories to search, in order. -/
+  searches : Array String := #[]
+  entry : Option String := none
+  /-- IMAGE_SUBSYSTEM_*. -/
+  subsystem : Option Nat := none
+  version : Nat × Nat := (6,0)
+  system : Nat × Nat := (6,0)
+  image : Nat × Nat := (0,0)
+  base : Nat := 0x140000000
+  /-- Reserve, then commit. -/
+  stack : Nat × Nat
+  heap : Nat × Nat := (0x100000,0x1000)
+  sectionAlign : Nat := 4096
+  fileAlign : Nat := 512
+  /-- IMAGE_DLLCHARACTERISTICS_*. The first setting is to run at any address,
+  above 4 GiB too, without executable data, and on a terminal server. -/
+  protections : Nat := 0x8160
+  /-- The image runs only at its own base. -/
+  fixed : Bool := false
+  /-- IMAGE_FILE_LARGE_ADDRESS_AWARE. -/
+  large : Bool := true
+  /-- Leave out COMDAT sections that nothing needs. -/
+  collect : Bool
+  /-- Keep DWARF sections. -/
+  debug : Bool
+  /-- Names that must be defined. -/
+  roots : Array String := #[]
+  /-- Output sections to rename. -/
+  merges : Array (String × String) := #[]
+  /-- Libraries that object files or `/defaultlib` ask for. -/
+  defaults : Array String := #[]
+  /-- Those to ignore. `none` stands for all of them. -/
+  banned : Array (Option String) := #[]
+  /-- What a name means if nothing defines it. -/
+  alternates : Array (String × String) := #[]
+  /-- Log2 of the alignment of tentative storage. -/
+  alignments : Array (String × Nat) := #[]
+  /-- Values that every object file has to agree on. -/
+  agreed : Array (String × String) := #[]
+  deriving Repr, Inhabited
+
+def Style.job : Style → Job
+  | .gnu => { style := .gnu, stack := (0x200000,0x1000), collect := false, debug := true }
+  | .microsoft => { style := .microsoft, stack := (0x100000,0x1000), collect := true, debug := false }
+
+def digitOf (c : Char) : Option Nat :=
+  if '0' ≤ c && c ≤ '9' then some (c.toNat-48)
+  else if 'a' ≤ c && c ≤ 'f' then some (c.toNat-87)
+  else if 'A' ≤ c && c ≤ 'F' then some (c.toNat-55) else none
+
+private def inBase (b : Nat) (cs : List Char) : Option Nat :=
+  if cs.isEmpty then none else
+    cs.foldlM (fun n c => (digitOf c).bind fun d => if d < b then some (n*b+d) else none) 0
+
+/-- As in C, with a prefix for hexadecimal and octal numbers. -/
+def number (s : String) : Result Nat :=
+  let read := match s.toList with
+    | '0'::'x'::cs | '0'::'X'::cs => inBase 16 cs
+    | '0'::c::cs => inBase 8 (c::cs)
+    | cs => inBase 10 cs
+  match read with
+  | some n => .ok n
+  | none => .error s!"invalid number {s}"
+
+/-- `RESERVE[,COMMIT]`. -/
+private def sizes (old : Nat × Nat) (s : String) : Result (Nat × Nat) := do
+  match s.splitOn "," with
+  | [a] => return (← number a,old.2)
+  | [a,b] => return (← number a,← number b)
+  | _ => throw s!"invalid sizes {s}"
+
+/-- `MAJOR[.MINOR]`. -/
+private def release (s : String) : Result (Nat × Nat) := do
+  let part := fun s => match inBase 10 s.toList with
+    | some n => if n < 65536 then .ok n else .error s!"invalid version {s}"
+    | none => .error s!"invalid version {s}"
+  match s.splitOn "." with
+  | [a] => return (← part a,0)
+  | [a,b] => return (← part a,← part b)
+  | _ => throw s!"invalid version {s}"
+
+private def subsystems : List (String × Nat) :=
+  [("native",1),("windows",2),("console",3),("posix",7)]
+
+namespace Job
+
+def withFlag (j : Job) (flag : Nat) (on : Bool) : Job :=
+  {j with protections := if on then j.protections ||| flag else j.protections - (j.protections &&& flag)}
+
+/-- `NAME[SEPARATOR VERSION]`. GNU ld also takes a number. -/
+def setSubsystem (j : Job) (s separator : String) : Result Job := do
+  let name::rest := s.splitOn separator | throw s!"invalid subsystem {s}"
+  let some n := subsystems.lookup name.toLower <|> (inBase 10 name.toList).filter fun n => subsystems.any (·.2 == n)
+    | throw s!"unsupported subsystem {name}"
+  let j := {j with subsystem := some n}
+  if rest.isEmpty then return j
+  return {j with version := ← release (separator.intercalate rest)}
+
+/-- A number that has to be a power of two in a range. -/
+def power (what s : String) (low high : Nat) : Result Nat := do
+  let n ← number s
+  require (low ≤ n && n ≤ high && 2^n.log2 == n) s!"unsupported {what} {s}"
+  return n
+
+end Job
+
+/-! ### GNU style -/
+
+/-- What `-Bstatic` and `--whole-archive` set for the operands after them. -/
+structure Mode where
+  archive : Bool := false
+  whole : Bool := false
+
+private def harmless : List String :=
+  ["(",")","start-group","end-group","as-needed","no-as-needed","enable-auto-import","disable-auto-import",
+   "enable-runtime-pseudo-reloc","enable-runtime-pseudo-reloc-v2","disable-runtime-pseudo-reloc",
+   "no-insert-timestamp","no-build-id","color-diagnostics","no-color-diagnostics","fatal-warnings","no-fatal-warnings",
+   "no-warnings","w","enable-stdcall-fixup","disable-stdcall-fixup","warn-duplicate-exports","no-allow-shlib-undefined",
+   "allow-shlib-undefined","warn-common","no-dynamic-linker","no-undefined","g","enable-reloc-section",
+   "stats","no-map-whole-files","exclude-all-symbols","export-dynamic-symbol","O","O0","O1","O2","O3"]
+
+/-- Harmless too, but with a value. -/
+private def harmlessValues : List String :=
+  ["plugin","plugin-opt","threads","color-diagnostics","thinlto-cache-dir","thinlto-jobs","exclude-libs"]
+
+private def gnuFlag (j : Job) (mode : Mode) (name : String) : Option (Job × Mode) :=
+  let j? := match name with
+    | "s" | "strip-all" | "S" | "strip-debug" => some {j with debug := false}
+    | "gc-sections" => some {j with collect := true}
+    | "no-gc-sections" => some {j with collect := false}
+    | "dynamicbase" => some (j.withFlag 0x40 true)
+    | "disable-dynamicbase" | "no-dynamicbase" => some (j.withFlag 0x40 false)
+    | "high-entropy-va" => some (j.withFlag 0x20 true)
+    | "disable-high-entropy-va" | "no-high-entropy-va" => some (j.withFlag 0x20 false)
+    | "nxcompat" => some (j.withFlag 0x100 true)
+    | "disable-nxcompat" | "no-nxcompat" => some (j.withFlag 0x100 false)
+    | "tsaware" => some (j.withFlag 0x8000 true)
+    | "disable-tsaware" | "no-tsaware" => some (j.withFlag 0x8000 false)
+    | "no-isolation" => some (j.withFlag 0x200 true)
+    | "no-seh" => some (j.withFlag 0x400 true)
+    | "no-bind" => some (j.withFlag 0x800 true)
+    | "large-address-aware" => some {j with large := true}
+    | "disable-large-address-aware" => some {j with large := false}
+    | "disable-reloc-section" => some {j with fixed := true}
+    | _ => if harmless.contains name then some j else none
+  match j?, name with
+  | some j, _ => some (j,mode)
+  | none, "Bstatic" | none, "static" | none, "dn" | none, "non_shared" => some (j,{mode with archive := true})
+  | none, "Bdynamic" | none, "dy" | none, "call_shared" => some (j,{mode with archive := false})
+  | none, "whole-archive" => some (j,{mode with whole := true})
+  | none, "no-whole-archive" => some (j,{mode with whole := false})
+  | none, _ => none
+
+private def gnuValue (j : Job) (mode : Mode) (name value : String) : Option (Result Job) :=
+  match name with
+  | "o" | "output" => some (.ok {j with out := some value})
+  | "L" | "library-path" => some (.ok {j with searches := j.searches.push value})
+  | "l" | "library" => some (.ok {j with inputs := j.inputs.push (.library value mode.archive mode.whole)})
+  | "e" | "entry" => some (.ok {j with entry := some (named value)})
+  | "u" | "undefined" | "require-defined" => some (.ok {j with roots := j.roots.push (named value)})
+  | "m" => some (if value == "i386pep" then .ok j else .error s!"unsupported machine {value}")
+  | "subsystem" => some (j.setSubsystem value ":")
+  | "image-base" => some do
+    let n ← number value
+    return {j with base := n}
+  | "stack" => some do return {j with stack := ← sizes j.stack value}
+  | "heap" => some do return {j with heap := ← sizes j.heap value}
+  | "section-alignment" => some do return {j with sectionAlign := ← Job.power "section alignment" value 4096 (2^20)}
+  | "file-alignment" => some do return {j with fileAlign := ← Job.power "file alignment" value 512 4096}
+  | "major-subsystem-version" => some do return {j with version := (← number value,j.version.2)}
+  | "minor-subsystem-version" => some do return {j with version := (j.version.1,← number value)}
+  | "major-os-version" => some do return {j with system := (← number value,j.system.2)}
+  | "minor-os-version" => some do return {j with system := (j.system.1,← number value)}
+  | "major-image-version" => some do return {j with image := (← number value,j.image.2)}
+  | "minor-image-version" => some do return {j with image := (j.image.1,← number value)}
+  | "icf" => some (if value == "none" then .ok j else .error "unsupported option --icf")
+  | "build-id" => some (if value == "none" then .ok j else .error "unsupported option --build-id")
+  | _ => if harmlessValues.contains name then some (.ok j) else none
+
+/-- A letter whose value can follow at once, as in `-lm`. -/
+private def attached (c : Char) : Bool := "LleumO".toList.contains c
+
+def parseGnu (j : Job) (mode : Mode) : List String → Result Job
+  | [] => .ok j
+  | arg::rest => do
+    if !arg.startsWith "-" || arg == "-" then
+      return ← parseGnu {j with inputs := j.inputs.push (.file arg mode.whole)} mode rest
+    let long := arg.startsWith "--"
+    let name := (arg.drop (if long then 2 else 1)).toString
+    if let some (j,mode) := gnuFlag j mode name then return ← parseGnu j mode rest
+    -- `--name=value`, `-name=value`, `--name value`, `-name value` or `-nVALUE`.
+    match name.splitOn "=" with
+    | key::v::vs =>
+      if let some r := gnuValue j mode key ("=".intercalate (v::vs)) then return ← parseGnu (← r) mode rest
+    | _ =>
+      match rest with
+      | value::rest => if let some r := gnuValue j mode name value then return ← parseGnu (← r) mode rest
+      | [] => if (gnuValue j mode name "").isSome then throw s!"option {arg} needs a value"
+    match name.toList with
+    | c::cs =>
+      if !long && attached c && !cs.isEmpty then
+        if let some r := gnuValue j mode c.toString (String.ofList cs) then return ← parseGnu (← r) mode rest
+    | [] => pure ()
+    throw s!"unsupported option {arg}"
+
+/-! ### Microsoft style -/
+
+/-- `/name:value` or `-name:value`, with the name in lower case. -/
+def splitOption (arg : String) : String × Option String :=
+  match ((arg.drop 1).toString).splitOn ":" with
+  | name::v::vs => (name.toLower,some (":".intercalate (v::vs)))
+  | _ => ((arg.drop 1).toString.toLower,none)
+
+private def switches : List (String × Nat) :=
+  [("dynamicbase",0x40),("highentropyva",0x20),("nxcompat",0x100),("tsaware",0x8000),("allowbind",0x800),
+   ("allowisolation",0x200)]
+
+/-- Options without effect on the program. The first list has no effect
+with any value, and the second only with these. -/
+private def silent : List String :=
+  ["nologo","ignore","verbose","incremental","pdb","pdbaltpath","natvis","timestamp","brepro","threads","errorlimit",
+   "wx","lldignoreenv","editandcontinue","throwingnew","guardsym","exclude-symbols","demangle","time","ltcg","opt:lbr"]
+private def silentWith : List (String × String) :=
+  [("debug","none"),("manifest","no"),("safeseh","no"),("guard","no"),("cetcompat","no"),("integritycheck","no"),
+   ("profile","no"),("release","no")]
+
+/-- `A=B`. -/
+private def equation (arg value : String) : Result (String × String) :=
+  match value.splitOn "=" with
+  | [a,b] => if a.isEmpty || b.isEmpty then .error s!"invalid option {arg}" else .ok (a,b)
+  | _ => .error s!"invalid option {arg}"
+
+/-- One option, from the command line or from an object file. None if it is unknown. -/
+def microsoft (j : Job) (arg : String) : Option (Result Job) :=
+  let (name,value) := splitOption arg
+  match name, value with
+  | "out", some v => some (.ok {j with out := some v})
+  | "libpath", some v => some (.ok {j with searches := j.searches.push v})
+  | "entry", some v => some (.ok {j with entry := some (named v)})
+  | "include", some v => some (.ok {j with roots := j.roots.push (named v)})
+  | "subsystem", some v => some (j.setSubsystem v ",")
+  | "base", some v => some do return {j with base := ← number v}
+  | "stack", some v => some do return {j with stack := ← sizes j.stack v}
+  | "heap", some v => some do return {j with heap := ← sizes j.heap v}
+  | "align", some v => some do return {j with sectionAlign := ← Job.power "section alignment" v 4096 (2^20)}
+  | "filealign", some v => some do return {j with fileAlign := ← Job.power "file alignment" v 512 4096}
+  | "version", some v => some do return {j with image := ← release v}
+  | "osversion", some v => some do return {j with system := ← release v}
+  | "machine", some v => some (if ["x64","amd64"].contains v.toLower then .ok j else .error s!"unsupported machine {v}")
+  | "opt", some v => some <| (v.toLower.splitOn ",").foldlM (fun j w => match w with
+      | "ref" => .ok {j with collect := true}
+      | "noref" => .ok {j with collect := false}
+      -- Merging equal functions is only allowed, and never done.
+      | "icf" | "noicf" | "safeicf" | "lbr" | "nolbr" => .ok j
+      | _ => if w.startsWith "icf=" || w.startsWith "lldlto=" then .ok j else .error s!"unsupported option {arg}") j
+  | "fixed", none => some (.ok {j with fixed := true})
+  | "fixed", some "no" => some (.ok {j with fixed := false})
+  | "largeaddressaware", none => some (.ok {j with large := true})
+  | "largeaddressaware", some "no" => some (.ok {j with large := false})
+  | "debug", some "dwarf" => some (.ok {j with debug := true})
+  | "nodefaultlib", none => some (.ok {j with banned := j.banned.push none})
+  | "nodefaultlib", some v => some (.ok {j with banned := j.banned.push (some v)})
+  | "defaultlib", some v => some (.ok {j with defaults := j.defaults.push v})
+  | "wholearchive", none => some (.ok {j with inputs := j.inputs.push (.file "" true)})
+  | "wholearchive", some v => some (.ok {j with inputs := j.inputs.push (.file v true)})
+  | "alternatename", some v => some do
+    let (a,b) ← equation arg v
+    return {j with alternates := j.alternates.push (named a,named b)}
+  | "merge", some v => some do
+    let (a,b) ← equation arg v
+    return {j with merges := j.merges.push (named a,named b)}
+  | "failifmismatch", some v => some do
+    let (a,b) ← equation arg v
+    match j.agreed.find? (·.1 == a) with
+    | some (_,c) => if b == c then return j else throw s!"object files disagree on {a}: {b} and {c}"
+    | none => return {j with agreed := j.agreed.push (a,b)}
+  | "aligncomm", some v => some do
+    match v.splitOn "," with
+    | [a,b] => return {j with alignments := j.alignments.push (named a,← number b)}
+    | _ => throw s!"invalid option {arg}"
+  | _, _ =>
+    match switches.lookup name, value with
+    | some flag, none => some (.ok (j.withFlag flag true))
+    | some flag, some "no" => some (.ok (j.withFlag flag false))
+    | _, _ =>
+      if silent.contains name || value.any fun v => silentWith.contains (name,v.toLower) then some (.ok j) else none
+
+def parseMicrosoft (j : Job) (args : List String) : Result Job := do
+  let j ← args.foldlM (fun j arg => do
+    let file := {j with inputs := j.inputs.push (.file arg false)}
+    if arg.startsWith "/" || arg.startsWith "-" then
+      match microsoft j arg with
+      | some r => r
+      -- An absolute path on Unix also starts with a slash.
+      | none =>
+        if arg.startsWith "/" && (splitOption arg).1.contains '/' then return file
+        throw s!"unsupported option {arg}"
+    else return file) j
+  -- A bare `/wholearchive` means every library.
+  if j.inputs.contains (.file "" true) then
+    return {j with inputs := (j.inputs.filter (· != .file "" true)).map fun
+      | .file p _ => .file p true
+      | o => o}
+  return j
+
+def parse (style : Style) (args : List String) : Result Job := do
+  let j ← match style with
+    | .gnu => parseGnu style.job {} args
+    | .microsoft => parseMicrosoft style.job args
+  require (65536 ∣ j.base && 0 < j.base && j.base < 2^47) s!"unsupported image base {j.base}"
+  require (j.stack.2 ≤ j.stack.1 && j.heap.2 ≤ j.heap.1) "more stack or heap is committed than reserved"
+  require (j.stack.1 < 2^63 && j.heap.1 < 2^63) "too much stack or heap"
+  require ([j.version,j.system,j.image].all fun v => v.1 < 65536 && v.2 < 65536) "invalid version"
+  require (!j.inputs.isEmpty) "no input files"
+  return if j.fixed then j.withFlag 0x40 false else j
+
+/-- One option of a `.drectve` section. MinGW compilers write these too. -/
+def directive (j : Job) (arg : String) : Result Job := do
+  let (name,value) := splitOption arg
+  -- The files chosen already contain what `/include` names.
+  if name == "include" then return j
+  if name == "export" then throw s!"exports are not supported: {arg}"
+  match microsoft j arg with
+  | some r =>
+    -- The command line comes first.
+    let k ← r
+    return {k with
+      out := j.out, entry := j.entry <|> k.entry, subsystem := j.subsystem <|> k.subsystem
+      inputs := j.inputs, searches := j.searches }
+  | none => throw s!"unsupported directive {name}{(value.map (":" ++ ·)).getD ""}"
+
+end PeLink.Link

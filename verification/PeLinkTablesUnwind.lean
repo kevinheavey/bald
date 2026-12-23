@@ -2,11 +2,11 @@ import PeLinkTablesRead
 
 /-! Write the exception directory, which leads from code to its unwind
 records. -/
-namespace PeLink
+namespace PeLink.Tables
 open CoreLink Memory
 
 /-- Whether a row can be written. A packed ARM64 row states its own length. -/
-def Unwind.valid (machine : Machine) (r : Unwind) : Bool :=
+def _root_.PeLink.Unwind.valid (machine : Machine) (r : Unwind) : Bool :=
   r.start < 2^32 && r.data < 2^32 && match machine with
   | .x64 => r.stop < 2^32 && r.data%4 = 0 && !r.packed
   | .arm64 =>
@@ -30,7 +30,7 @@ def writeUnwind (machine : Machine) (address : Nat) (rows : List Unwind) : Resul
 
 /-- Whether each ARM64 record that a row points to covers the function.
 The other machines state both ends in the row. -/
-def Unwind.Covered (machine : Machine) (m : Memory) (r : Unwind) : Prop :=
+def _root_.PeLink.Unwind.Covered (machine : Machine) (m : Memory) (r : Unwind) : Prop :=
   machine = .arm64 → r.packed = false →
     ∃ word, m.number r.data 4 = .ok word ∧ r.stop = r.start+word%2^18*4
 
@@ -90,4 +90,4 @@ theorem read_unwind {machine : Machine} {address : Nat} {rows : List Unwind} {t 
         simp [unwindRow,e0,e1,show data%4 ≠ 0 by omega,show data%4 ≠ 3 by omega,this.2,
           bind,Except.bind,pure,Except.pure,require]
 
-end PeLink
+end PeLink.Tables

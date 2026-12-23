@@ -1,0 +1,71 @@
+import PeLinkPlan
+import PeLinkTablesUnwind
+
+/-! Write the file that a plan describes. Nothing here has to be trusted,
+since the audit reads the file again. -/
+namespace PeLink.Link
+open CoreLink
+
+/-- Names of more than eight bytes go to a string table, whose first four
+bytes hold its size. -/
+def longNames (outputs : List Output) : List String × ByteArray :=
+  outputs.foldl (init := ([],le 4 0)) (fun (names,table) o =>
+    let b := plain o.name
+    if b.size ≤ 8 then (names ++ [o.name],table) else (names ++ [s!"/{table.size}"],table ++ b ++ le 1 0))
+  |> fun (names,table) => (names,le 4 table.size ++ table.extract 4 table.size)
+
+private def pad (n : Nat) (b : ByteArray) : ByteArray := b ++ ⟨Array.replicate (n-b.size) 0⟩
+
+/-- Give each output section with contents a place in the file. -/
+def offsets (align low : Nat) : List Output → List Nat × Nat
+  | [] => ([],low)
+  | o::os =>
+    let (rest,stop) := offsets align (low+up align o.filled) os
+    ((if o.filled == 0 then 0 else low)::rest,stop)
+
+namespace Plan
+variable (x : Plan)
+
+def headerBytes (names : List String) (places : List Nat) (symbols : Nat) : ByteArray :=
+  let j := x.job
+  let sum := fun (mask : Nat) => (x.outputs.toList.filter (·.flags &&& mask != 0)).foldl (fun n o => n+up j.fileAlign o.size) 0
+  let pair := fun (p : Nat × Nat) => le 2 p.1 ++ le 2 p.2
+  let dos := pad 0x3c (le 2 0x5a4d) ++ le 4 0x40
+  let file := join [le 4 0x4550,le 2 Machine.x64.code,le 2 x.outputs.size,le 4 0,le 4 symbols,le 4 0,le 2 240,
+    le 2 (2 + (if j.fixed then 1 else 0) + if j.large then 0x20 else 0)]
+  let code := (x.outputs.toList.find? (·.flags &&& 0x20 != 0)).map (·.address)
+  let image := up j.sectionAlign ((x.outputs.back?.map fun o => o.address+o.size).getD x.headerSize)
+  let optional := join [le 2 0x20b,le 2 14,le 4 (sum 0x20),le 4 (sum 0x40),le 4 (sum 0x80),le 4 x.entry,le 4 (code.getD 0),
+    le 8 j.base,le 4 j.sectionAlign,le 4 j.fileAlign,pair j.system,pair j.image,pair j.version,le 4 0,
+    le 4 image,le 4 x.headerSize,le 4 0,le 2 (j.subsystem.getD 3),le 2 j.protections,
+    le 8 j.stack.1,le 8 j.stack.2,le 8 j.heap.1,le 8 j.heap.2,le 4 0,le 4 16] ++
+    join (x.directories.map fun d => le 4 d.1 ++ le 4 d.2)
+  let rows := (x.outputs.toList.zip (names.zip places)).map fun (o,name,place) =>
+    join [pad 8 (plain name),le 4 o.size,le 4 o.address,le 4 (up j.fileAlign o.filled),le 4 place,le 8 0,le 4 0,le 4 o.flags]
+  join [dos,file,optional,join rows]
+
+def write : Result ByteArray := do
+  let outs := x.outputs.toList
+  let (places,stop) := offsets x.job.fileAlign x.headerSize outs
+  let (names,strings) := longNames outs
+  let long := strings.size != 4
+  let header := x.headerBytes names places (if long then stop else 0)
+  require (header.size ≤ x.headerSize) "the headers do not fit"
+  let blank : ByteArray := ⟨Array.replicate stop 0⟩
+  let position := fun (a : Nat) => match (outs.zip places).find? fun (o,_) => o.address ≤ a && a < o.address+o.size with
+    | some (o,p) => (.ok (p+(a-o.address)) : Result Nat)
+    | none => .error s!"address {a} is in no section"
+  let mut b ← Patch.put blank 0 header
+  for p in x.parts do
+    if !p.section_.data.isEmpty && !x.isUnwind p then
+      b ← Patch.put b (← position p.address) (← x.contents p)
+  let mut tables := []
+  if !x.rebased.isEmpty then tables := (← Tables.writeRelocations x.relocations.1 x.rebased).pieces
+  let rows ← x.rows
+  if !rows.isEmpty then
+    tables := tables ++ (← Tables.writeUnwind .x64 (x.output ".pdata").1 rows).pieces
+  for t in tables do b ← Patch.put b (← position t.address) t.data
+  return if long then b ++ strings else b
+
+end Plan
+end PeLink.Link

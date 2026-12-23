@@ -1,0 +1,282 @@
+import PeLinkPrepare
+import PeLinkLive
+import PeLinkReloc
+import PeLinkImage
+import PeLinkTablesRelocations
+import CoreLinkLayout
+
+/-! Where each input section goes, and what its relocated fields hold. The
+writer follows a `Plan`, and the audit compares the finished file with it. -/
+namespace PeLink.Link
+open CoreLink CoreLink.Layout
+open Std
+
+/-- An input section in the image. Addresses are relative to the image base. -/
+structure Part where
+  piece : Piece
+  section_ : Section
+  address : Nat
+  /-- The position of its output section in `Plan.names`. -/
+  group : Nat
+  deriving Inhabited
+
+def Part.stop (p : Part) : Nat := p.address+p.section_.size
+
+/-- A section of the image. -/
+structure Output where
+  name : String
+  /-- IMAGE_SCN_*. -/
+  flags : Nat
+  address : Nat
+  size : Nat
+  /-- The size up to the last byte that is not known to be zero. -/
+  filled : Nat
+  deriving Repr, Inhabited
+
+structure Plan where
+  job : Job
+  resolved : Resolved
+  records : Array Record
+  headerSize : Nat
+  /-- In order of address. -/
+  outputs : Array Output
+  /-- The names of all output sections, with those that stay empty. -/
+  names : Array String
+  /-- In order of address, too. -/
+  parts : Array Part
+  /-- The address of each part. -/
+  index : HashMap Piece Nat
+  /-- The address of the entry point. -/
+  entry : Nat
+  /-- Fields that the loader rebases, with IMAGE_REL_BASED_*, in order. -/
+  rebased : List (Nat × Nat)
+  /-- Address and size of the table of base relocations. -/
+  relocations : Nat × Nat
+  deriving Inhabited
+
+/-! ## Names of output sections -/
+
+/-- Sections that GCC and LLVM split by function, priority or hotness. -/
+private def families : List String :=
+  [".text",".data",".rdata",".bss",".xdata",".pdata",".ctors",".dtors",".tls",".CRT"]
+
+/-- The text after `$` only orders sections. MinGW compilers also put more
+text after another dot. -/
+def outputName (j : Job) (name : String) : String :=
+  let first := (name.splitOn "$").headD name
+  let first := if j.style == .gnu then (families.find? fun f => first.startsWith (f ++ ".")).getD first else first
+  -- A name can be merged into one that is itself merged.
+  j.merges.toList.foldl (fun name m => if m.1 == name then m.2 else name) first
+
+private def executes (flags : Nat) : Bool := flags &&& 0x20000000 != 0
+private def writes (flags : Nat) : Bool := flags &&& 0x80000000 != 0
+
+/-- Code, constants, data, storage without contents, then debug information. -/
+private def rank (name : String) (ss : List Section) : Nat :=
+  if name == headers then 0
+  else if ss.any (·.discardable) then 5
+  else if ss.any fun s => executes s.flags then 1
+  else if ss.all (·.data.isEmpty) then 4
+  else if ss.any fun s => writes s.flags then 3 else 2
+
+/-- The order within an output section. Import tables work because each DLL's
+pieces are neighbors, in the same order in each table. -/
+private def sortKey (files : Array Loaded) (p : Piece) (s : Section) : String × String :=
+  (s.name,if s.name.startsWith ".idata" then
+    match files[p.1]! with
+    | .object o => o.path
+    | .import i => i.path
+  else "")
+
+private def before (a b : String × String) : Bool := decide (a.1 < b.1) || a.1 == b.1 && decide (a.2 ≤ b.2)
+
+private abbrev Item := (String × String) × Piece × Section
+
+abbrev Group := String × List (Piece × Section)
+
+/-- Collect sections by output section, in the order of the image. -/
+def group (j : Job) (files : Array Loaded) (live : List (Piece × Section)) : List Group :=
+  let named : List (String × Item) := live.map fun x => (outputName j x.2.name,sortKey files x.1 x.2,x)
+  let map : HashMap String (List Item) := named.foldr (fun (out,x) map => map.insert out (x :: map.getD out [])) {}
+  let groups : List (Nat × Group) := map.toList.map fun (out,xs) =>
+    (rank out (xs.map fun x => x.2.2),out,(xs.mergeSort fun a b => before a.1 b.1).map fun x => x.2)
+  (groups.mergeSort fun a b => a.1 < b.1 || a.1 == b.1 && decide (a.2.1 ≤ b.2.1)).map fun g => g.2
+
+/-- Exception rows have to follow each other without gaps. -/
+def alignOf (output : String) (s : Section) : Nat := if output == ".pdata" then 4 else s.align.getD 16
+
+/-- Give the parts of one output section their places. Sections that are empty
+take part, since symbols can be in them, but an output section is not made
+for them alone. -/
+def placeGroup (j : Job) (low number : Nat) (g : Group) : List Part × Option Output :=
+  let empty := g.2.all fun x => x.2.size == 0
+  let start := if empty then low else up j.sectionAlign low
+  let spans := place start (g.2.map fun x => (x.2.size,alignOf g.1 x.2))
+  let parts := (g.2.zip spans).map fun ((p,s),a) => ({ piece := p, section_ := s, address := a.1, group := number } : Part)
+  if empty then (parts,none) else
+    let flags := g.2.foldl (fun f x => f ||| x.2.flags &&& 0xe0000060) 0
+    let filled := parts.foldl (fun n p => if p.section_.data.isEmpty then n else p.address+p.section_.data.size-start) 0
+    (parts,some { name := g.1, address := start, size := stop start spans-start, filled
+                  flags := (if filled == 0 then 0x80 else 0) ||| flags ||| if g.2.any (·.2.discardable) then 0x2000000 else 0 })
+
+private def placeGroups (j : Job) (x : Plan) (gs : List Group) : Plan := gs.foldl (init := x) fun x g =>
+  let (parts,out) := placeGroup j (max x.headerSize ((x.outputs.back?.map fun o => o.address+o.size).getD 0)) x.names.size g
+  { x with parts := x.parts ++ parts, outputs := x.outputs ++ out.toList, names := x.names.push g.1
+           index := parts.foldl (fun m p => m.insert p.piece p.address) x.index }
+
+/-! ## Relocations -/
+
+namespace Plan
+variable (x : Plan)
+
+/-- The number, counted from one, and address of the section that holds an address. -/
+def around (address : Nat) : Option (Nat × Nat) :=
+  let inside := x.outputs.findIdx? fun o => o.address ≤ address && address < o.address+o.size
+  -- An empty part can be at the end of a section.
+  (inside <|> x.outputs.findIdx? fun o => address == o.address+o.size).map fun i => (i+1,x.outputs[i]!.address)
+
+/-- What a definition stands for. None for a place in a section that the image leaves out. -/
+def locate (d : Nat × Nat) : Result (Option Reloc.Target) :=
+  match x.resolved.files[d.1]? with
+  | some (.object o) =>
+    match o.symbols[d.2]? with
+    | none => .error "reference to a missing symbol"
+    | some s =>
+      match s.location with
+      | .absolute => .ok (some { rva := (s.value : Int)-x.job.base, absolute := true })
+      | .inside n =>
+        match x.index[(d.1,n)]? with
+        | none => .ok none
+        | some a =>
+          let place := x.around a
+          .ok (some { rva := (a+s.value : Nat), origin := place.map (·.2), number := place.map (·.1) })
+      | _ => .error s!"undefined symbol {s.name}"
+  | _ => .error "reference to an import record"
+
+/-- What a relocation of a part refers to. A weak name that nothing defines
+is at address zero. -/
+def target (p : Part) (q : Fixup) : Result (Option Reloc.Target) :=
+  match x.resolved.definition p.piece.1 q.target with
+  | none => .ok (some { rva := -(x.job.base : Int), absolute := true })
+  | some d => x.locate d
+
+/-- A relocated field: its position in the part, width, new contents and base relocation. -/
+structure Field where
+  offset : Nat
+  width : Nat
+  value : Nat
+  rebase : Option Nat
+  deriving DecidableEq, Repr, Inhabited
+
+def dialect : Reloc.Dialect := if x.job.style == .gnu then .gnu else .microsoft
+
+/-- The effect of one relocation, if it has any. Debug information about code
+that was left out keeps its field. -/
+def resolve (p : Part) (q : Fixup) : Result (Option Field) :=
+  match Reloc.entry x.dialect .x64 q.kind with
+  | .none => .ok none
+  | .refused reason => .error s!"relocation type {q.kind}: {reason}"
+  | .rule r => do
+    match ← x.target p q with
+    | none => if p.section_.discardable then return none else throw "reference to a section that was left out"
+    | some t =>
+      let old ← CoreLink.field p.section_.data q.offset r.field.width
+      let value ← r.apply ⟨x.job.base,p.address+q.offset⟩ t q.addend old
+      -- Debug information is not loaded.
+      return some ⟨q.offset,r.field.width,value,← if p.section_.discardable then pure none else r.rebase t⟩
+
+/-- Names for messages. -/
+def describe (p : Part) (q : Option Fixup) : String :=
+  match x.resolved.files[p.piece.1]? with
+  | some (.object o) => s!"{o.path}: {p.section_.name}" ++
+    (q.map fun q => s!"+{q.offset}: {((o.symbols[q.target]?).map (·.name)).getD "?"}").getD ""
+  | _ => p.section_.name
+
+def fields (p : Part) : Result (List Field) := do
+  return (← p.section_.fixups.toList.mapM fun q => label (x.describe p (some q)) (x.resolve p q)).filterMap id
+
+/-- What memory holds at a part. -/
+def contents (p : Part) : Result ByteArray := do
+  Patch.puts p.section_.data ((← x.fields p).map fun f => (f.offset,le f.width f.value))
+
+/-- The base relocations that the fields of all parts need. -/
+def rebases : Result (List (Nat × Nat)) := do
+  let all ← x.parts.toList.mapM fun p => do
+    if p.section_.discardable then return []
+    return (← x.fields p).filterMap fun f => f.rebase.map (p.address+f.offset,·)
+  return all.flatten.mergeSort fun a b => decide (a.1 ≤ b.1)
+
+/-- The address of a name that is in the image. -/
+def named (name : String) : Option Nat := do
+  let (f,n,p) ← spot x.resolved name
+  return (← x.index[(f,n)]?)+p
+
+/-! ## Exception rows and directories -/
+
+def isUnwind (p : Part) : Bool := outputName x.job p.section_.name == ".pdata"
+
+/-- The rows of the exception directory that the inputs ask for. -/
+def rows : Result (List Unwind) := do
+  let all ← (x.parts.toList.filter x.isUnwind).mapM fun p => do
+    let b ← x.contents p
+    require (b.size%12 == 0) s!"{x.describe p none}: incomplete exception row"
+    (List.range (b.size/12)).mapM fun i => do
+      return ({ start := ← CoreLink.field b (12*i) 4, stop := ← CoreLink.field b (12*i+4) 4, data := ← CoreLink.field b (12*i+8) 4
+                packed := false } : Unwind)
+  return all.flatten.mergeSort fun a b => decide (a.start ≤ b.start)
+
+/-- The range of the parts that pass a test. -/
+def extent (test : String → Bool) : Nat × Nat :=
+  let ps := x.parts.toList.filter fun p => test p.section_.name && p.section_.size != 0
+  match ps.head?, ps.getLast? with
+  | some a, some b => (a.address,b.stop-a.address)
+  | _, _ => (0,0)
+
+def output (name : String) : Nat × Nat :=
+  ((x.outputs.find? (·.name == name)).map fun o => (o.address,o.size)).getD (0,0)
+
+/-- By IMAGE_DIRECTORY_ENTRY_*. -/
+def directories : List (Nat × Nat) :=
+  let imports := x.extent fun n => n == ".idata$2" || n == ".idata$3"
+  -- Without imports only the end of the table is left.
+  let imports := if imports.2 ≤ 20 then (0,0) else imports
+  let config := match spot x.resolved "_load_config_used" with
+    | some (f,n,p) => match x.index[(f,n)]?, x.resolved.files[f]? with
+      | some a, some (.object o) => (a+p,((CoreLink.field o.sections[n]!.data p 4).toOption).getD 0)
+      | _, _ => (0,0)
+    | none => (0,0)
+  let tls := ((x.named "_tls_used").map (·,40)).getD (0,0)
+  [(0,0),imports,x.output ".rsrc",x.output ".pdata",(0,0),x.relocations,(0,0),(0,0),(0,0),tls,config,(0,0),
+   x.extent (·.startsWith ".idata$5"),(0,0),(0,0),(0,0)]
+
+end Plan
+
+/-- The sections that belong in the image. -/
+def livePieces (j : Job) (r : Resolved) : List (Piece × Section) :=
+  (r.live j.collect fun s => j.debug && s.name.startsWith ".debug_").toList
+
+/-- Decide where everything goes. Base relocations come after all that is
+loaded, and debug information last, so that neither moves what the other
+describes. -/
+def arrange (j : Job) (entry : String) (p : Prepared) : Result Plan := do
+  let groups := group j p.resolved.files (livePieces j p.resolved)
+  let blank : Plan := { job := j, resolved := p.resolved, records := p.records, headerSize := 0, outputs := #[], names := #[], parts := #[]
+                        index := {}, entry := 0, rebased := [], relocations := (0,0) }
+  -- The headers are at address zero, and one more section holds base relocations.
+  let (first,rest) := groups.partition (·.1 == headers)
+  let count := (rest.filter fun g => g.2.any fun s => s.2.size != 0).length+1
+  let x := placeGroups j blank first
+  let x := { x with headerSize := up j.fileAlign (0x40+24+240+40*count) }
+  let (last,main) := rest.partition fun g => g.2.any (·.2.discardable)
+  let x := placeGroups j x main
+  let some entryAt := x.named entry | throw s!"entry point {entry} is not in the image"
+  let rebased ← if j.fixed then pure [] else x.rebases
+  let x := { x with entry := entryAt, rebased }
+  let x ← if rebased.isEmpty then pure x else do
+    let start := up j.sectionAlign ((x.outputs.back?.map fun o => o.address+o.size).getD x.headerSize)
+    let table ← Tables.writeRelocations start rebased
+    let n := table.directory.2
+    pure { x with outputs := x.outputs.push ⟨".reloc",0x42000040,start,n,n⟩, relocations := (start,n) }
+  return placeGroups j x last
+
+end PeLink.Link

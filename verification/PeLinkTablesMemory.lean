@@ -2,7 +2,7 @@ import PeLinkInput
 
 /-! Bytes at image addresses, as the loader sees them. Decoders read a
 `Memory` and never a writer's data. -/
-namespace PeLink
+namespace PeLink.Tables
 open CoreLink
 
 /-- An image by address relative to its base. -/
@@ -262,4 +262,4 @@ theorem each_ok {xs : List α} {test : α → Bool} {reason : α → String} {u 
   · cases h
   · rename_i e; simpa using e
 
-end PeLink
+end PeLink.Tables

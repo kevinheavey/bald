@@ -7,8 +7,8 @@ import record for x64, ARM64 or i386.
 [PeLinkReadArchive](../verification/PeLinkReadArchive.lean) reads a file named
 on a command line, which may be a library, whose members come from the
 [core](lean-link-core.md#archives). Both fill in the types of
-[PeLinkInput](../verification/PeLinkInput.lean). The linker itself is planned in the
-[roadmap](lean-linker-roadmap.md#pecoff-streams-14-to-19).
+[PeLinkInput](../verification/PeLinkInput.lean). [The linker](pe-linker.md) uses
+all of this.
 
 ## What a successful read means
 
@@ -70,7 +70,7 @@ rejected.
 [PeLinkResolve](../verification/PeLinkResolve.lean) and
 [PeLinkLive](../verification/PeLinkLive.lean) give the
 [shared core](lean-link-core.md#names-and-files) the rules of COFF. They read no
-command line, and neither sets addresses, so the x64 linker can start from them.
+command line, and neither sets addresses.
 
 - All inputs form one group, as Windows linkers go back to earlier libraries.
 - The leader of a COMDAT group always enters the table, so that groups are
@@ -80,7 +80,9 @@ command line, and neither sets addresses, so the x64 linker can start from them.
   its search type says.
 - `/opt:ref` drops only COMDAT sections. An associative section goes with its
   parent, as do the `.pdata$F` and `.xdata$F` that GCC writes for a function `F`.
-- `/include:` in a `.drectve` section counts. Other directives are not read yet.
+- `/include:` in a `.drectve` section counts. The linker reads the other directives.
+- A discardable section, such as DWARF, is kept only if the caller asks, and never
+  keeps the sections that it refers to.
 - `newest` groups are an error.
 - With a `largest` group, a file whose section loses to a later one has
   already offered the other symbols of that section. A reference to
@@ -100,7 +102,8 @@ kept must be those in LLD's map file, also for each COMDAT selection that LLD ac
 ## Writing tables
 
 The `PeLinkTables*` modules under `verification/` write the tables that the
-Windows loader reads from an image, for x64, ARM64 and i386.
+Windows loader reads from an image, for x64, ARM64 and i386. Their names are in the
+namespace `PeLink.Tables`, because the image checkers have a `Memory` and an `Exports` too.
 
 | Writer | Reader | Theorem |
 | --- | --- | --- |

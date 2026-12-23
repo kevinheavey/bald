@@ -2,7 +2,7 @@ import PeLinkTablesRead
 
 /-! Write the tables that tell the loader what to import, at startup and
 at the first call. Reading them back gives the same imports. -/
-namespace PeLink
+namespace PeLink.Tables
 open CoreLink
 
 /-- Names with hints start at even addresses. -/
@@ -30,13 +30,13 @@ def lookups (w : Nat) : Nat → List ImportName → List (ImportName × Nat)
 def lookupBytes (w q : Nat) (names : List ImportName) : List UInt8 :=
   (lookups w q names).flatMap (fun x => leBytes w x.2) ++ leBytes w 0
 
-def Import.names (i : Import) : List ImportName := i.slots.toList.map (·.2)
+def _root_.PeLink.Import.names (i : Import) : List ImportName := i.slots.toList.map (·.2)
 
 /-- The address of the first slot. -/
-def Import.first (i : Import) : Nat := (i.slots[0]?.map (·.1)).getD 0
+def _root_.PeLink.Import.first (i : Import) : Nat := (i.slots[0]?.map (·.1)).getD 0
 
 /-- A library's names, which end with its own. -/
-def Import.strings (i : Import) : List UInt8 := i.names.flatMap hintedName ++ padEven (ended i.library)
+def _root_.PeLink.Import.strings (i : Import) : List UInt8 := i.names.flatMap hintedName ++ padEven (ended i.library)
 
 /-- Where the parts of one library's import are written. -/
 structure Placed (α : Type) where
@@ -54,7 +54,7 @@ def Placed.name (get : α → Import) (p : Placed α) : Nat :=
   p.strings+((get p.item).names.flatMap hintedName).length
 
 /-- Whether an import can be written in the slots it names. -/
-def Import.valid (w : Nat) (delayed : Bool) (i : Import) : Bool :=
+def _root_.PeLink.Import.valid (w : Nat) (delayed : Bool) (i : Import) : Bool :=
   i.delayed == delayed && writable i.library && 0 < i.first && i.first < 2^32
   && i.slots == slotsAt w i.first i.names
   && i.names.all fun
@@ -127,4 +127,4 @@ def writeDelayImports (machine : Machine) (base address : Nat) (imports : List D
 def delayImportSize (machine : Machine) (imports : List DelayImport) : Nat :=
   (importBytes machine.width 32 (·.imports) delayRowBytes 0 imports).2.2.length
 
-end PeLink
+end PeLink.Tables

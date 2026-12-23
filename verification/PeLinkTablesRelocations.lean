@@ -2,7 +2,7 @@ import PeLinkTablesRead
 
 /-! Write base relocations: the fields to change when the image is not
 loaded at its preferred address. -/
-namespace PeLink
+namespace PeLink.Tables
 open CoreLink Memory
 
 /-- Neighboring fields on the same page. -/
@@ -165,4 +165,4 @@ theorem read_relocations {address : Nat} {fields : List (Nat × Nat)} {t : Table
   simp only [relocations,this,Functor.map,Except.map]
   rw [← List.flatMap_def,pages_flat]
 
-end PeLink
+end PeLink.Tables

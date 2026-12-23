@@ -6,7 +6,7 @@ import PeLinkTablesThunks
 
 /-! Read the tables of a linked image, write them again elsewhere, and
 print both. `pe_link_tables.py` puts the new tables into the image. -/
-open CoreLink PeLink
+open CoreLink PeLink PeLink.Tables
 
 /-! What the writers must refuse, since a loader would misread it. -/
 private def refuses {α : Type} (r : Result α) : Bool := !r.toOption.isSome

@@ -2,11 +2,11 @@ import PeLinkTablesRead
 
 /-! Write import thunks, which let code call an imported function as if
 it were in the image. -/
-namespace PeLink
+namespace PeLink.Tables
 open CoreLink Memory
 
 /-- Bytes in a thunk. -/
-def Machine.thunkSize : Machine → Nat
+def _root_.PeLink.Machine.thunkSize : Machine → Nat
   | .i386 | .x64 => 6
   | .arm64 => 12
 
@@ -114,4 +114,4 @@ theorem read_thunk {machine : Machine} {base a slot : Nat} {p : Piece} {m : Memo
     rw [read_arm64 (number_leBytes h.1.1 (by omega)) (number_leBytes h.1.2 (by omega)) (number_leBytes h.2 (by decide))
       (adrp_fields (by omega) (by omega)) (ldr_fields (by omega)),both,page]
 
-end PeLink
+end PeLink.Tables

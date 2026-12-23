@@ -59,4 +59,4 @@ LLD, Bald and, for MinGW, GNU ld. For each file it
 It does not compare unwind operations with the instructions of the
 prologue, or read the data of a language's exception handler. It also
 cannot tell whether a table has everything that the inputs asked for. That
-is part of the meaning of a link, in stream 32.
+is part of [the meaning of a link](pe-linker.md#what-a-successful-link-means).

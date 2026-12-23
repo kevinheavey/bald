@@ -192,7 +192,7 @@ def numbering (h : Header) (rows : Array Row) : Array Nat :=
   (rows.foldl (fun (t,k) r => (t.set! r.place k,k+1)) (Array.replicate h.rows rows.size,0)).1
 
 /-- The symbol that a file calls row `place`. -/
-def lookup (rows : Array Row) (numbers : Array Nat) (place : Nat) : Result Nat :=
+def symbolOf (rows : Array Row) (numbers : Array Nat) (place : Nat) : Result Nat :=
   let k := numbers.getD place rows.size
   if (rows[k]?.map Row.place) = some place then .ok k
   else .error s!"reference to symbol row {place}, which has no symbol"
@@ -229,7 +229,7 @@ def symbolAt (b : ByteArray) (h : Header) (rows : Array Row) (numbers slots : Ar
     let weak ← if r.storage == 105 then do
         require (0 < r.aux) "weak external without a fallback"
         let p := h.row (r.place+1)
-        pure (some { fallback := ← lookup rows numbers (← field b p 4), search := ← field b (p+4) 4 })
+        pure (some { fallback := ← symbolOf rows numbers (← field b p 4), search := ← field b (p+4) 4 })
       else pure none
     return { name := r.name, location := ← locate h slots[k]! r
              value := if r.declares then 0 else r.value
@@ -273,7 +273,7 @@ def finishSection (sections : Array Section) (rows : Array Row) (numbers : Array
     (comdats : Array (Option Comdat)) (i : Nat) : Result Section := do
   let s := sections[i]!
   label s!"section {i+1} {s.name}" do
-    let fixups ← s.fixups.mapM fun f => do return { f with target := ← lookup rows numbers f.target }
+    let fixups ← s.fixups.mapM fun f => do return { f with target := ← symbolOf rows numbers f.target }
     return { s with fixups, comdat := comdats.getD i none }
 
 def Comdat.fits (o : ObjectFile) (c : Comdat) : Bool :=

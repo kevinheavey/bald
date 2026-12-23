@@ -386,7 +386,8 @@ One session per format joins the finished parts: 32 is PE for x64, 33 is
 wasm32 and 34 is Mach-O for arm64. Each owns `PeLink*`, `WasmLink*` or
 `MachoLink*` names that no other stream lists. Start with PE, which will show where
 the core still assumes ELF. Do resolution, live code, layout and writing
-in that order. For PE, `PeLinkResolve` and `PeLinkLive` already do the first two. State
+in that order. [The PE linker](pe-linker.md) links the corpus's x64 C programs. Its
+option tests and the theorems that follow from its audit remain. State
 the meaning of a successful link and prove that the linker's
 own check implies it.
 

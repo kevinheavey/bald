@@ -1,10 +1,10 @@
 import PeLinkTablesImports
 
 /-! Reading written import tables gives back the imports. -/
-namespace PeLink
+namespace PeLink.Tables
 open CoreLink Memory
 
-theorem Machine.width_pos (k : Machine) : 0 < k.width := by cases k <;> decide
+theorem _root_.PeLink.Machine.width_pos (k : Machine) : 0 < k.width := by cases k <;> decide
 
 theorem lookups_names (w q : Nat) (names : List ImportName) :
     (lookups w q names).map (·.1) = names := by
@@ -293,4 +293,4 @@ theorem write_imports_size {machine : Machine} {address : Nat} {imports : List I
   simp only [importSize,importBytes,Piece.ofList,ByteArray.size,List.head?_cons,Option.map_some,
     List.size_toArray,List.length_append,size,rows]
 
-end PeLink
+end PeLink.Tables

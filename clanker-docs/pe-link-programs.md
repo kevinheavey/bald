@@ -13,6 +13,10 @@ python3 verification/pe_link_programs.py --only dll --keep /tmp/corpus
 python3 verification/pe_link_programs.py --lean PATH --only bare
 ```
 
+[The Lean linker](pe-linker.md) is tested when `LEAN_PATH` names a directory with
+`PeLinkMain`, as it does in `scripts/check-lean-formats.py`. `LATER` in the test lists the
+cases it cannot link yet, by the stream that adds them. `--lean PATH` runs them too.
+
 It takes about 20 seconds after the build, and CI runs it in the `formats`
 job. It needs Clang, the LLVM tools, MinGW-w64 with both thread models, and Wine
 with its 32-bit side. A missing tool is an error.

@@ -49,8 +49,8 @@ theorem mapM_range {f : Nat → Result β} {n : Nat} {ys : Array β}
   exact ⟨by simpa using size, fun i hi => each i i (by simp [hi])⟩
 
 theorem lookup_ok {rows : Array Row} {numbers : Array Nat} {place k : Nat}
-    (h : lookup rows numbers place = .ok k) : ∃ r, rows[k]? = some r ∧ r.place = place := by
-  simp only [lookup] at h
+    (h : symbolOf rows numbers place = .ok k) : ∃ r, rows[k]? = some r ∧ r.place = place := by
+  simp only [symbolOf] at h
   split at h
   · rename_i found
     cases h

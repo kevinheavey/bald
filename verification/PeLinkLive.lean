@@ -7,7 +7,11 @@ open CoreLink
 open Std
 
 /-- Text for the linker, comments, and sections that an image leaves out. -/
-def Section.dropped (s : Section) : Bool := s.flags &&& 0xa00 != 0 || s.flags &&& 0x2000000 != 0
+def Section.dropped (s : Section) : Bool := s.flags &&& 0xa00 != 0
+
+/-- IMAGE_SCN_MEM_DISCARDABLE, as debug information has. The program does not
+need such a section, so it does not keep others. -/
+def Section.discardable (s : Section) : Bool := s.flags &&& 0x2000000 != 0
 
 /-- A section of an object in the link. -/
 abbrev Piece := Nat × Nat
@@ -33,8 +37,9 @@ def ObjectFile.leaders (o : ObjectFile) : HashMap String Nat :=
 
 /-- The sections in input order. With `collect`, a COMDAT section stays
 only if something needs it, as for `/opt:ref`. Any other section is a
-root, unless it goes with a parent. -/
-def Resolved.live (r : Resolved) (collect : Bool) : Array (Piece × Section) := Id.run do
+root, unless it goes with a parent. `extra` chooses the discardable sections
+to keep. -/
+def Resolved.live (r : Resolved) (collect : Bool) (extra : Section → Bool := fun _ => false) : Array (Piece × Section) := Id.run do
   let mut pieces : Array Piece := #[]
   let mut bases := #[]
   let mut leaders := #[]
@@ -67,11 +72,11 @@ def Resolved.live (r : Resolved) (collect : Bool) : Array (Piece × Section) := 
     | none => []
     | some (_,s) =>
       let f := pieces[x]!.1
-      children.getD x [] ++ s.fixups.toList.filterMap fun q =>
+      children.getD x [] ++ if s.dropped || s.discardable then [] else s.fixups.toList.filterMap fun q =>
         (r.definition f q.target).bind at_
   let live := (Live.needed pieces.size next start).toArray
   return pieces.zip live |>.filterMap fun (p,live) => do
     let (o,s) ← get p
-    if live && !s.dropped && !r.discarded p.1 o p.2 then some (p,s) else none
+    if live && !s.dropped && (!s.discardable || extra s) && !r.discarded p.1 o p.2 then some (p,s) else none
 
 end PeLink
