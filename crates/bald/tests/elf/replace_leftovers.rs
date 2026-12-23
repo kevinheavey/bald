@@ -99,6 +99,34 @@ fn a_symbol_of_an_empty_section_goes_with_its_definition() {
     }
 }
 
+/// The first and the last object may bound a table in the compiler's own
+/// sections too, where a section is not named after a symbol as
+/// `-fdata-sections` names it.
+#[test]
+fn a_table_in_the_compilers_sections_keeps_its_places() {
+    for name in [".data.cmds", ".rodata.cmds", ".data.rel.ro.cmds"] {
+        let bound =
+            |symbol: &str| format!("__attribute__((section(\"{name}\"), used)) const long {symbol}[1] = {{0}};");
+        let entries = |values: &str| {
+            format!(
+                "__attribute__((section(\"{name}\"), used)) static const long entries[] = {{{values}}}; \
+                 int f(int x) {{ return x; }}"
+            )
+        };
+        let main = "#include <stdio.h>\nextern const long first[], last[]; int f(int);\n\
+            int main(void) { long sum = 0; const long *volatile at = first; \
+            for (const long *p = at; p < last; p++) sum += *p; printf(\"%ld %d\\n\", sum, f(1)); }";
+        let none = "int f(int x) { return x; }";
+        let (first, last, two, three) = (bound("first"), bound("last"), entries("1, 2"), entries("1, 2, 4"));
+        compare(
+            (&["-O1"], &[]),
+            &[("main.c", main), ("a.c", &first), ("f.c", &two), ("z.c", &last)],
+            &[("f.c", &three), ("f.c", none), ("f.c", &two), ("f.c", &entries("1, 8"))],
+            |image, _| printed(image),
+        );
+    }
+}
+
 #[test]
 fn an_ordinary_use_of_a_thread_local_is_reported() {
     let provider = "__thread int v = 7; int g(void) { return v; }";

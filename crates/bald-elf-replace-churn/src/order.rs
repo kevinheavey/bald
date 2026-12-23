@@ -42,6 +42,9 @@ fn member(elf: &[u8], keys: &mut FxHashSet<Vec<u8>>) -> Option<()> {
         2 => true,
         _ => return None,
     };
+    if bald_elf64_view::Elf64View::parse(elf).is_ok_and(|view| bald_elf64_view::own_tables::any(view, elf)) {
+        keys.insert(b".data".to_vec());
+    }
     let read = |at: usize, size: usize| -> Option<u64> {
         let bytes = elf.get(at..at.checked_add(size)?)?;
         let fold = |value: u64, &byte: &u8| value << 8 | u64::from(byte);

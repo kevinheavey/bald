@@ -36,7 +36,8 @@ pub fn notes(object: &Elf<'_>) -> u64 {
         (section.kind == bald_elf_types::SHT_NOTE && section.flags & bald_elf_types::SHF_ALLOC != 0)
             .then(|| object.bytes(i).unwrap_or_default())
     };
-    bald_input_fingerprint::notes(object.sections.iter().enumerate().filter_map(loaded), uncopied(object).is_some())
+    let unpatched = uncopied(object).is_some() || own_table(object);
+    bald_input_fingerprint::notes(object.sections.iter().enumerate().filter_map(loaded), unpatched)
 }
 
 /// The first section of `object` that no patch writes
@@ -48,12 +49,21 @@ pub fn uncopied<'a>(object: &Elf<'a>) -> Option<&'a [u8]> {
     })
 }
 
+/// Whether `object` has entries in a table of the program's own, whose
+/// places in the image a patch does not keep.
+fn own_table(object: &Elf<'_>) -> bool {
+    bald_elf64_view::Elf64View::parse(object.data).is_ok_and(|view| bald_elf64_view::own_tables::any(view, object.data))
+}
+
 /// Fail if a patch would leave out, or leave stale, what `object` has or,
 /// by the hash of its [`notes`], `had` in a section no patch writes.
 /// Nor does a patch keep code next to what it runs on into.
 pub fn check_uncopied(object: &Elf<'_>, had: Option<u64>) -> Result<(), String> {
     if bald_elf64_view::runs_on::any(object.data) {
         return Err("its code runs on into the next section".into());
+    }
+    if own_table(object) {
+        return Err("it has entries in a table that is ordered by its place in the image".into());
     }
     match uncopied(object) {
         Some(name) => Err(format!("{} is written by full links only", String::from_utf8_lossy(name))),

@@ -901,9 +901,12 @@ The first such reference an edit adds links in full. So does a changed
 object with a section no patch writes (one not loaded, other than debug
 information: SystemTap's `.note.stapsdt`), and one whose part of a section
 the program names itself (`.cmds`) changed size: a first and a last object
-may bound it. `.data.NAME` and `.rodata.NAME` look like `-fdata-sections`
-output, so a table bounded that way inside one of them is not recognized;
-name it as a C identifier, or link with `--no-incremental`.
+may bound it. A `.data.NAME`, `.rodata.NAME` or the like is such a part
+where its object has no symbol `NAME`: `-fdata-sections` names a section
+after its symbol (of 20,000 such sections in the system's and Rust's
+libraries, 4 are not). One named as a symbol of its object is taken for
+compiler output; name such a table as a C identifier, or link with
+`--no-incremental`.
 
 Assembly may split code over sections and run on from one into the next.
 On AArch64 the last instruction shows it: not a branch, a trap, a
