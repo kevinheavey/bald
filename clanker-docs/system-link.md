@@ -272,6 +272,10 @@ inputs for this, not the earlier links:
 If the function itself starts with a jump, its unwind record or the bytes around it
 tell the two apart.
 
+The offsets in a `switch` table do not count as addresses. An entry holds the target plus its own
+distance from the start of the table, and that sum can be the start of the next function by chance. If it names
+the section and not a symbol, nothing tells it from a pointer.
+
 Retired code and unwind records need no evidence. Every reference is followed, so
 nothing leads to old code, and `frame_found` holds for each compared function
 whatever else the search table lists. `dladdr` and backtraces can name a moved
@@ -283,7 +287,8 @@ jumps, changes one of two equal pointers, and compares files from all four linke
 export, a library function, a resolver or a table entry.
 
 [`check-relinked-elf.py`](../scripts/check-relinked-elf.py) lets the relink fuzzer use the comparison
-for [long random histories](../scripts/README.md#relink-fuzzing).
+for [long random histories](../scripts/README.md#relink-fuzzing). It also compares the file
+from before each edit. If that prints something else than the current one, it has to be rejected.
 
 ## Language runtimes
 

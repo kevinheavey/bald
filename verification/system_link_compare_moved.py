@@ -45,6 +45,15 @@ void uses(void) { printf("%d\\n", 1); puts(""); }
 int step(int x) { return other(x); }
 int (*table[3])(int) = {grow, other, step};
 """
+REPORT = "int report(void) { return 0; }\n"
+# A distance from the start of a table, as for `switch`. With its addend, the field leads to
+# four bytes before `other`. That is no operand, so it says nothing about the address of `other`.
+SPOTS = """
+static __attribute__((used, alias("other"))) int near(int);
+extern const int spots[] __attribute__((visibility("hidden")));
+asm(".pushsection .rodata.spots,\\"a\\"\\n.balign 4\\nspots: .long 1, near-spots-8\\n.popsection");
+int report(void) { return spots[0] != 1; }
+"""
 
 # What the first version leaves in a file, although nothing in the second one leads to it.
 STAY = """
@@ -183,9 +192,10 @@ def history(bench, check, where, name, compile_flags, driver, shared):
     out = where/"out"
     inputs = [edit] if shared else [main, edit]
     args = [a for a in bench.argv("gcc", *driver, *inputs, "-Wl,--incremental", "-o", str(out))]
+    report = REPORT if "-ffunction-sections" in compile_flags else SPOTS
     files, objects, moves, damaged = [], [], 0, 0
     for n, (grow, other, extra) in enumerate(EDITS):
-        code = "#include <stdio.h>\nint grow(int);\n" + extra + grow + other + TAIL + "int report(void) { return 0; }\n"
+        code = "#include <stdio.h>\nint grow(int);\n" + extra + grow + other + TAIL + report
         run("gcc", *compile_flags, "-xc", "-c", "-", "-o", edit, source=code)
         p = subprocess.run([linker, "--stats", "--no-fork", *args], env=env, text=True, capture_output=True)
         require(p.returncode == 0, (name, n, p.stderr))

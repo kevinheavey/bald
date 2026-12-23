@@ -486,6 +486,9 @@ def Context.field (c : Context) (a file : Nat) (d : Contribution) (r : Reloc) (r
     -- Assemblers also use this form for calls.
     let call := r.offset != 0 && d.flags &&& 4 != 0 && [0xe8,0xe9].contains (bytes d.data (r.offset-1)) && r.addend == -4
     if call then return (own,← c.branch a s k)
+    -- In a table for `switch`, the addend also has the distance from the start of the table.
+    -- The sum can be the start of another function by chance, so it is not an address of it.
+    if d.flags &&& 4 == 0 then return (own,← c.direct k s r.addend (c.x.plan.kind k != 3))
     -- The field ends an instruction that addresses the symbol plus this much.
     return (own,← c.direct k s (r.addend+4))
   | .branch => return (own,← c.branch a (relative ()) k (r.addend+4))
@@ -1192,7 +1195,13 @@ def run (x : Image) (b : ByteArray) (freedom : Freedom := {}) : Result (Agreemen
     let r : Report x v b table := {r with moved := r.moved.map fun _ m => {m with index := index.getD m.atom 0}}
     let landed ← need (∀ m ∈ r.moved.toList, m.2.lands r.contents = true) "an old address leads elsewhere"
     let known : HashMap (Nat × Nat) Nat := r.taken.foldl (fun m (k,a) => m.insertIfNew k a) {}
-    let single ← need (∀ t ∈ r.taken.toList, known.getD t.1 0 = t.2) "two addresses for one function"
+    let twice := match r.taken.find? fun t => known.getD t.1 0 != t.2 with
+      | some ((i,off),place) =>
+        let a := x.plan.atoms[i]!
+        let hex := fun n => String.ofList (Nat.toDigits 16 n)
+        s!" {x.plan.link.source.files[a.file]!.path}:({a.data.name}+0x{hex off}): 0x{hex (known.getD (i,off) 0)} and 0x{hex place}"
+      | none => ""
+    let single ← need (∀ t ∈ r.taken.toList, known.getD t.1 0 = t.2) ("two addresses for one function"++twice)
     let threads ← need (CoreLink.Layout.separate 0 (Report.spans r freedom.folds.isSome true) = true) "thread-local sections overlap"
     let apart ← need (CoreLink.Layout.separate 0 (Report.spans r freedom.folds.isSome) = true) "sections overlap"
     return ⟨v,startup,seen,_,r,_,apart.down,threads.down,landed.down,(known.getD · 0),single.down⟩
