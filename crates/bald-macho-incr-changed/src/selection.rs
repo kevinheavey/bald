@@ -38,7 +38,7 @@ pub fn check(
     if result.is_err()
         && !weak
         && possibly_retained(state, changed, &demands, removed, required)
-        && prove(par, state, (inputs, archives), required, &[], changed).is_some()
+        && prove(par, state, (inputs, archives), required, removed, changed).is_some()
     {
         return Ok(false);
     }
@@ -237,7 +237,9 @@ fn unchanged(
 
 /// Reject an unrooted old closure before reading any unchanged symbol tables.
 /// Old winners overestimate reachability when definitions change; only the
-/// subsequent unique-provider proof can accept a patch.
+/// subsequent unique-provider proof can accept a patch. rustc replaces codegen
+/// units on most edits: those `removed` hold and demand nothing now, and each
+/// loose object `changed` adds past the recorded ones roots what it demands.
 fn possibly_retained(
     state: &StateView<'_>,
     changed: &[Changed],
@@ -245,18 +247,20 @@ fn possibly_retained(
     removed: &[usize],
     required: &[&str],
 ) -> bool {
-    if !removed.is_empty() {
-        return false;
-    }
     let edits: rustc_hash::FxHashMap<_, _> =
         changed.iter().zip(demands).map(|(changed, demands)| (changed.index, demands)).collect();
+    // One that is gone counts as reached, and leads nowhere.
     let mut reached = vec![false; state.object_count()];
-    let mut queue: Vec<_> = (0..state.object_count())
-        .filter(|&index| {
-            let name = state.object_name(index);
-            !(name.ends_with(')') && name.contains('('))
-        })
-        .collect();
+    for &index in removed {
+        reached[index] = true;
+    }
+    let loose = |name: &str| !(name.ends_with(')') && name.contains('('));
+    let mut queue: Vec<_> = (0..state.object_count()).filter(|&index| loose(state.object_name(index))).collect();
+    for (_, demands) in
+        changed.iter().zip(demands).filter(|(changed, _)| changed.index >= reached.len() && loose(&changed.name))
+    {
+        queue.extend(demands.iter().filter_map(|&global| state.global_at(global).definer.map(NonMaxU32::index)));
+    }
     queue.extend(required.iter().filter_map(|name| state.global(name)?.definer.map(NonMaxU32::index)));
     while let Some(index) = queue.pop() {
         if index >= reached.len() || std::mem::replace(&mut reached[index], true) {

@@ -26,8 +26,27 @@ what the program prints. Other links must match byte for byte.
 
 About a quarter of the links are patches. The runs left out `--no-incremental`,
 `-export_dynamic`, order files and changes of the compiler's flags, which make
-every link full. Editing an object with an Objective-C class also links in full,
-as does a program when its dylib changed.
+every link full. So does relinking a program after its dylib changed.
+
+## Edits that still link in full
+
+Editing the body of an Objective-C method is patched, on arm64 and x86-64. These
+edits are not, and for a reason:
+
+- **Fixed runtime arrays.** The Objective-C runtime and dyld walk class,
+  category and initializer lists and selector references to their advertised end.
+  They have no spare room, and a gap would be read as an entry. So a new class,
+  category, method or selector links in full, as does dropping an entry
+  ("a section that keeps no room", "would contain an internal gap").
+- **Several weak copies.** Which copy of a weak name wins depends on the order in
+  which objects load. The state does not record the order of the losing copies,
+  so an edit after which another copy may win links in full.
+- **A new output path.** Cargo names a program's file after its dependencies, so
+  adding one starts a new cache. The next edit is patched.
+- **An archive member that comes or goes.** This needs a new selection. An edit
+  that only drops one of several references to a member is patched, also when
+  rustc replaced codegen units: a proof from the link's roots shows that the same
+  members load.
 
 ## What it found
 

@@ -3,6 +3,7 @@
 mod archive_constructor_selection;
 mod binding_safety;
 mod binding_tables;
+mod codegen_units;
 mod data_growth;
 mod data_in_code;
 mod dead_code_patches;
