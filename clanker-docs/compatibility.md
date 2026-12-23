@@ -1261,8 +1261,9 @@ copy, as on x86-64, and a PIE's pointer to its own IFUNC gets `R_X86_64_IRELATIV
 PIE's code that takes such a function's address gets the PLT entry too, so that all its
 pointers are equal. GNU ld 2.42 gives them different addresses.
 
-GNU mode treats an own IFUNC that code or data names directly as on x86-64: at a fixed
-address its GOT slot holds its PLT entry.
+GNU mode treats two more things as on x86-64: in an executable `_TLS_MODULE_BASE_` is
+the end of the TLS block, and at a fixed address the GOT slot of an own IFUNC that code
+or data names directly holds its PLT entry.
 
 The Linux x32 vDSO places its data pages below the image. A script symbol
 set to `. - 4096` at address zero stays negative for RIP-relative arithmetic
