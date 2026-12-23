@@ -4,6 +4,7 @@ mod archive_selection;
 mod balanced_admission;
 mod budgeted_auto_rebuild;
 mod cache_invocation_context;
+mod cache_key_inputs;
 mod cache_metadata_integrity;
 mod changed_gaps;
 mod cold_routing_payback;
