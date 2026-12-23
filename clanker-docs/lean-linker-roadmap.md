@@ -960,7 +960,6 @@ Two sessions share what is left. **90a** has `Opens`, `parse_options` and the st
 **Next**
 - Prove `Opens`: `bald_input::expand_inputs` opens the named files in order. It reads files in parallel, so
   start by moving its choice of files and groups into pure functions.
-- GNU ld ignores the words after `--`, as Bald does. The reference reads them as files. Make it do the same.
 - Cover the other options of `LinkReferenceOptions`, 106 of its 148 long names: first other values of `-m`, `-z`
   and `--build-id=`, then `-O1`, `--defsym`, `--no-dynamic-linker` and GCC's `-plugin`. Add each to `bald_args_plain::words`, whose
   first unknown word sends the rest of the line to handlers without proofs. For more keywords of

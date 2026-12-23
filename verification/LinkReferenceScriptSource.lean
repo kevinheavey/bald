@@ -43,7 +43,6 @@ def pathsOf (xs : List Argument) : List String := (filesOf xs).map Prod.fst
 
 inductive Item where
   | input (argument : Argument)
-  | literal (path : String) (flags : Flags)
   | script (path : String) (flags : Flags)
 
 structure State where
@@ -283,9 +282,6 @@ def read [Disk m] (dirs : List String) (sysroot : String) (items : List Item) : 
   for item in items do
     match item with
     | .input input => s ← s.add input false
-    | .literal path flags =>
-      let (next,xs) ← resolve scriptDepth s flags path
-      s := {next with inputs := next.inputs ++ xs.toArray}
     | .script path flags =>
       let (state,ts) ← expand 64 [] s path flags
       s := state
