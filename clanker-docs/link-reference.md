@@ -161,6 +161,13 @@ The first version asked for more, and Bald, GNU ld and LLD all broke it:
   about GNU mode. On 2026-12-23, 809 random links with archives, groups, weak
   definitions, COMMON and COMDAT groups selected the same files and
   definitions in GNU mode as in the reference.
+* In GNU mode Bald goes back to an archive that GNU ld has already searched
+  (`x.a main.o`, where `main.o` needs a name from `x.a`). That is
+  [deliberate](compatibility.md), but the reference leaves the name undefined. `Asks` leaves
+  out commands in which a selected file strongly needs a name that only an
+  unselected file or member defines (`Passed`). On 2026-12-23, 1,600 random
+  links with weak and COMDAT copies of six names, archives and groups gave the same winners
+  in Bald and GNU ld, or were refused by GNU ld for this reason alone.
 * Nested groups are left out (`Flat`). Bald rejects them on the command line
   and joins the `GROUP` of a library script to a group around it.
 * Sections with one name share an output section, so read-only data can
