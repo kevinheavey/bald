@@ -13,12 +13,13 @@ fn hash(parts: &[&[u8]]) -> u64 {
 }
 
 /// The object's custom sections that a link joins with other inputs' of the
-/// name as they are: all but debug information and what tools of the link read.
+/// name as they are: all but debug information, embedded bitcode (rustc's std
+/// has it), which no image keeps, and what tools of the link read.
 pub fn customs<'o, 'a>(object: &'o Object<'a>) -> impl Iterator<Item = &'o Custom<'a>> {
     object.custom.iter().filter(|c| {
         !c.name.starts_with(".debug_")
             && !c.name.starts_with("reloc.")
-            && !matches!(c.name.as_str(), "linking" | "name" | "producers" | "target_features")
+            && !matches!(c.name.as_str(), "linking" | "name" | "producers" | "target_features" | ".llvmbc" | ".llvmcmd")
     })
 }
 
@@ -145,10 +146,13 @@ pub fn link_facts(object: &Object<'_>) -> (Vec<u64>, Vec<String>, Vec<String>) {
     (interface(object), uses, weak)
 }
 
-/// The target features the object uses.
-pub fn used_features(object: &Object<'_>) -> Vec<String> {
+/// The target features the object uses, and those it disallows.
+pub fn features(object: &Object<'_>) -> (Vec<String>, Vec<String>) {
     use bald_wasm_object::object::FeaturePolicy;
-    (object.features.iter()).filter(|(policy, _)| *policy == FeaturePolicy::Used).map(|(_, f)| f.clone()).collect()
+    let (used, disallowed): (Vec<_>, Vec<_>) =
+        object.features.iter().partition(|(policy, _)| *policy == FeaturePolicy::Used);
+    let names = |features: Vec<&(FeaturePolicy, String)>| features.into_iter().map(|(_, name)| name.clone()).collect();
+    (names(used), names(disallowed))
 }
 
 /// A hash of the object's `producers` entries, 0 for none.

@@ -115,7 +115,10 @@ definitions of a name also link in full. So do those that add or drop an
 exception tag, and, where the link uses `__rodata_start` or `__rodata_end`,
 those that would put read-only data outside them or other data inside. An edit that
 loads a member with custom sections, or may change the order of members with
-parts of one custom section or constructors of one priority, does so too.
+parts of one custom section or constructors of one priority, does so too. So does one
+after which an input uses a target feature another disallows, which a full link
+refuses; units that only disallow one (rustc's with thread-locals disallow
+`shared-mem`) are re-placed.
 
 ## LTO
 

@@ -2,7 +2,8 @@
 use bald_wasm_binary::binary::{Reader, name, section, uint};
 use bald_wasm_object::object::{FeaturePolicy, Object};
 use bald_wasm_replace_image::{Image, edit::Writes};
-use std::collections::BTreeSet;
+use bald_wasm_replace_state::Object as Record;
+use std::collections::{BTreeSet, HashSet};
 
 /// Debug edits can append to the plan, leaving its existing replacement tail intact.
 pub struct DebugWrites<'a>(&'a mut Writes);
@@ -35,23 +36,52 @@ impl MetadataShifts<'_> {
     }
 }
 
+/// Declines where a full link's check of the features the inputs use and
+/// disallow, now the `kept` ones of `had` and the `new`, could refuse them,
+/// and where it drops a feature only replaced units used: a patch only adds.
+pub fn check<'a>(
+    opts: &bald_wasm_options::Options,
+    had: &[Record],
+    kept: impl Iterator<Item = &'a Record>,
+    new: impl Iterator<Item = &'a Object<'a>>,
+) -> Result<(), String> {
+    let (mut used, mut disallowed) = (HashSet::new(), HashSet::new());
+    for object in kept {
+        used.extend(object.features.iter().map(String::as_str));
+        disallowed.extend(object.disallowed.iter().map(String::as_str));
+    }
+    for object in new {
+        for (policy, feature) in &object.features {
+            match policy {
+                FeaturePolicy::Used if opts.features.as_ref().is_some_and(|allowed| !allowed.contains(feature)) => {
+                    return Err(format!("{}: feature {feature} needs a full link's check", object.name));
+                }
+                FeaturePolicy::Used => used.insert(feature.as_str()),
+                FeaturePolicy::Disallowed => disallowed.insert(feature.as_str()),
+            };
+        }
+    }
+    if opts.diagnostics.check_features {
+        let shared = opts.shared_memory().then_some("shared-mem");
+        if let Some(feature) = disallowed.iter().find(|&&feature| used.contains(feature) || shared == Some(feature)) {
+            return Err(format!("an input disallows feature {feature}, which the link uses"));
+        }
+    }
+    match had.iter().flat_map(|o| &o.features).find(|feature| !used.contains(feature.as_str())) {
+        Some(gone) => Err(format!("feature {gone} is no longer used")),
+        None => Ok(()),
+    }
+}
+
+/// Add the features `inputs` use to the module's, if `enabled`.
 pub fn merge<'a, 'w>(
     image: &Image<'_>,
     bytes: &[u8],
     writes: &'w mut Writes,
     (size, names_end): (u64, Option<usize>),
-    inputs: impl Iterator<Item = &'a Object<'a>> + Clone,
-    (enabled, allowed): (bool, Option<&BTreeSet<String>>),
+    inputs: impl Iterator<Item = &'a Object<'a>>,
+    enabled: bool,
 ) -> Result<(u64, MetadataShifts<'w>), String> {
-    // A fresh link checks each input's features against --features and the
-    // others' disallowed ones: leave a unit outside what the image allows it.
-    for object in inputs.clone() {
-        for (policy, feature) in &object.features {
-            if *policy != FeaturePolicy::Used || allowed.is_some_and(|allowed| !allowed.contains(feature)) {
-                return Err(format!("{}: feature {feature} needs a full link's check", object.name));
-            }
-        }
-    }
     let delta = size.wrapping_sub(bytes.len() as u64);
     let mut shifts = MetadataShifts { writes, features: (None, 0), names: (names_end, delta) };
     if !enabled {
