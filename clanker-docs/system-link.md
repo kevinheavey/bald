@@ -154,6 +154,19 @@ the reader of the search theorems. [It shows](../verification/SystemLinkNames.le
   `-Bsymbolic` has bound (`public_local`)
 - the version records are those of the version script (`versions`), and `name@` is hidden without a version (`hidden_global`).
 
+The same command checks what the [dynamic section](../verification/SystemLinkDirectory.lean) tells the loader:
+
+- which functions run at startup and exit, and in which order (`Directory.callbacks`). Each word of their arrays holds
+  the address of its function (`function_loaded`).
+- where the loader looks for libraries, with DT_RUNPATH or DT_RPATH (`directories`)
+- that each hash table finds the defined rows of a name and no others (`Directory.lookup`), and that the packed table
+  describes exactly the packed relocations (`packed`)
+- that a weak name reads as zero if no module defines it (`Names.weak_zero`).
+
+**Copied variables.** `SystemLinkRunMain copies --with=LIBRARY... ARGUMENT...` checks the variables of libraries that a program holds
+a copy of. [Each copy](../verification/SystemLinkCopy.lean) starts with the relocated bytes of the library (`Copied.loaded`), every module finds it under
+all names of the variable (`aliases`), and different variables do not overlap (`disjoint`).
+
 **Names left to the program.** A shared object can use names that no input defines. `SystemLinkRunMain opens --host=FILE ARGUMENT...`
 reads our output together with a program that opens it. [Each such name](../verification/SystemLinkHost.lean) is then found in the program or
 a library that it starts with, has the right type, and gives every reference its address (`Opened.binding`). Without `--host`,

@@ -1,5 +1,6 @@
 import LinkReferenceUnfold
-import SystemLinkResolver
+import SystemLinkCopy
+import SystemLinkDirectory
 import SystemLinkScope
 
 /-! Run a freestanding program from another linker beside our own link of the same command,
@@ -40,6 +41,7 @@ def runBoth (status : Nat) (path : String) (args : List String) : IO Unit := do
 def checkNames (args : List String) : IO Unit := do
   let (x,_) ← System.plan (← interpret args).job.unfolded
   let r ← IO.ofExcept (SystemLink.named x (← IO.ofExcept x.emit))
+  let _ ← IO.ofExcept (SystemLink.directory x r.obj)
   IO.println s!"Checked {r.obj.symbols.length-1} dynamic symbols and {r.obj.vers.definitions.length} versions."
 
 /-- Link a shared object and look up its names in the program after `--host=`. -/
@@ -70,6 +72,13 @@ def resolveAll (fuel : Nat) (args : List String) : IO Unit := do
   for a in r.report.startup.answers do IO.println s!"eager {a.job.site} {a.job.pc} {a.result}"
   for d in r.report.demands.log do IO.println s!"{if d.hit then "cached" else "lazy"} {d.site} {d.pc} {d.target}"
 
+/-- Link a program and check its copies of library variables. -/
+def checkCopies (args : List String) : IO Unit := do
+  let own := fun (a : String) => a.startsWith "--with=" || a == "--libc"
+  let (x,_) ← System.plan (← interpret (args.filter (!own ·))).job.unfolded
+  let _ ← IO.ofExcept (SystemLink.withCopies x (← IO.ofExcept x.emit) (← libraries (args.filterMap fun a => (a.dropPrefix? "--with=").map (·.toString))) (args.contains "--libc"))
+  IO.println s!"Checked {x.plan.copies.size} copies."
+
 /-- Compare a file with our link of the same command, both loaded with the libraries after `--with=`. -/
 def loadBoth (path : String) (args : List String) : IO Unit := do
   let s ← interpret (args.filter fun a => !a.startsWith "--with=")
@@ -88,9 +97,10 @@ def main (args : List String) : IO UInt32 := do
     | "resolves"::fuel::rest =>
       let some n := fuel.toNat? | throw (IO.userError "expected a number of instructions")
       LinkReference.Command.resolveAll n rest; return 0
+    | "copies"::rest => LinkReference.Command.checkCopies rest; return 0
     | "loads"::path::rest => LinkReference.Command.loadBoth path rest; return 0
     | _ => pure ()
-    let status::path::rest := args | throw (IO.userError "usage: SystemLinkRunMain STATUS FILE [--with=LIBRARY]... [--against=LIBRARY]... [--leaf] [LINKER ARGUMENT]..., SystemLinkRunMain names LINKER ARGUMENT..., SystemLinkRunMain resolves LIMIT [--with=LIBRARY]... [--call=SITE]... [--uncached] [--libc] LINKER ARGUMENT..., SystemLinkRunMain opens [--indirect] [--host=FILE] [--with=LIBRARY]... LINKER ARGUMENT... or SystemLinkRunMain loads FILE [--with=LIBRARY]... LINKER ARGUMENT...")
+    let status::path::rest := args | throw (IO.userError "usage: SystemLinkRunMain STATUS FILE [--with=LIBRARY]... [--against=LIBRARY]... [--leaf] [LINKER ARGUMENT]..., SystemLinkRunMain names LINKER ARGUMENT..., SystemLinkRunMain copies [--with=LIBRARY]... [--libc] LINKER ARGUMENT..., SystemLinkRunMain resolves LIMIT [--with=LIBRARY]... [--call=SITE]... [--uncached] [--libc] LINKER ARGUMENT..., SystemLinkRunMain opens [--indirect] [--host=FILE] [--with=LIBRARY]... LINKER ARGUMENT... or SystemLinkRunMain loads FILE [--with=LIBRARY]... LINKER ARGUMENT...")
     let some status := status.toNat? | throw (IO.userError "expected an exit status")
     LinkReference.Command.runBoth status path rest
     return 0

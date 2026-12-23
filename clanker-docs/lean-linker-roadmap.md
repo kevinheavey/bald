@@ -870,7 +870,9 @@ work the same way, with `Caller` instances.
 [`SystemLinkScope`](../verification/SystemLinkScope.lean) has the symbol search, and
 [`SystemLinkNames`](../verification/SystemLinkNames.lean) has the results of `Version*`, `Visibility*` and `Symbolic*`.
 [`SystemLinkHost`](../verification/SystemLinkHost.lean) and [`SystemLinkResolver`](../verification/SystemLinkResolver.lean) have those of `Host*` and `Resolver*`.
-Their old modules take only what a link asks of the loader (`Host.Asked`, `Extended.Object`), and a `Job` converts to both.
+[`SystemLinkCopy`](../verification/SystemLinkCopy.lean) has those of `Copy*`, and [`SystemLinkDirectory`](../verification/SystemLinkDirectory.lean)
+those of `Path*`, `Hash*`, `Weak*` and most of `Array*` and `Relr*`.
+The old modules of `Host*` and `Resolver*` take only what a link asks of the loader (`Host.Asked`, `Extended.Object`), and a `Job` converts to both.
 
 About 670 of the 1070 theorem declarations in `LinkReferenceDynamic*` still depend on `Job`, the older description of a
 link. The others do not mention it, but some are about functions that only the older command uses. No theorem has

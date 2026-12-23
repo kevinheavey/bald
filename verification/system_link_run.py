@@ -125,6 +125,37 @@ int answer(long n) __attribute__((ifunc("pick")));
 """
 
 
+# Startup functions, a word for the packed table and a name that nobody defines.
+HOOKS = """
+__attribute__((constructor(200))) static void late(void) {}
+__attribute__((constructor(101))) static void early(void) {}
+__attribute__((destructor)) static void last(void) {}
+extern int gone(void) __attribute__((weak));
+int hook(void) { return gone ? gone() : 1; }
+int *place(void) { static int n; static int *p = &n; return p; }
+"""
+# Two names of one variable, a pointer to itself, and data that stays read-only.
+SHARED = """
+int v[3] = {1, 2, 3};
+extern int alias[3] __attribute__((alias("v"))), third[3] __attribute__((weak, alias("v")));
+void *self[2] = {self, v};
+const int constant = 7;
+int other = 9;
+int get(void) { return v[0] + other; }
+"""
+COPIES = """
+extern int v[3], alias[3], other;
+extern void *self[2];
+extern const int constant;
+int get(void);
+void _start(void) {
+    v[0] = 5;
+    int r = alias[0] + constant + other + (self[0] == self) + (self[1] == alias) + get() + 5;
+    __asm__("syscall" :: "a"(60), "D"(r));
+}
+"""
+
+
 def versions(path):
     """The rows and version records, without addresses, in any order."""
     rows = run("readelf", "-W", "--dyn-syms", path).splitlines()
@@ -165,6 +196,27 @@ def names(ref, tools):
         require(p.returncode == 42, (name, p))
     run(tools[0][1], *command, "--no-as-needed", "extra.so", "-o", "more")
     run(tool, "loads", "more", "--with=answer.so", "--with=extra.so", *command, failure="librar")
+
+
+def directory(ref):
+    """Startup functions, search paths, hash tables and packed relocations."""
+    compile_c("hooks", HOOKS)
+    for flags in [[], ["-z", "pack-relative-relocs"], ["-rpath", "/a:$ORIGIN", "--disable-new-dtags"], ["-rpath", "/a", "--hash-style=gnu"],
+                  ["--hash-style=sysv", "-init=hook", "-fini=hook"]]:
+        run(ref.with_name("SystemLinkRunMain"), "names", "-shared", *flags, "hooks.o")
+
+
+def copies(ref, tools):
+    """Library variables in a program at a fixed address."""
+    compile_c("shared", SHARED)
+    run("gcc", "-O1", "-fno-pie", "-fno-stack-protector", "-x", "c", "-c", "-o", "copies.o", "-", source=COPIES)
+    for name, link in tools:
+        run(link, "-shared", "-soname", "shared.so", "--hash-style=both", "shared.o", "-o", "shared.so")
+        command = ["-rpath", "$ORIGIN", "--dynamic-linker", INTERP, "copies.o", "shared.so"]
+        require("Checked 4 copies" in (text := run(ref.with_name("SystemLinkRunMain"), "copies", "--with=shared.so", *command)), text)
+        run(ref, *command, "-o", "copies")
+        p = subprocess.run(["./copies"], timeout=5, check=False)
+        require(p.returncode == 42, (name, p))
 
 
 def hosts(ref):
@@ -236,6 +288,8 @@ def test(ref, tools):
     assemble("wrap", WRAP)
     compile_c("cells", "long cells[] = {1, 1};")
     names(ref, tools)
+    directory(ref)
+    copies(ref, tools)
     hosts(ref)
     resolvers(ref, tools)
     compile_c("store", STORE)

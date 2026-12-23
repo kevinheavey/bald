@@ -1,5 +1,6 @@
 import SystemLinkMachineProofs
-import SystemLinkResolver
+import SystemLinkCopy
+import SystemLinkDirectory
 import SystemLinkScope
 import SystemLinkScriptProofs
 import SystemLinkUnwindBoth
