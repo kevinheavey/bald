@@ -121,7 +121,7 @@ load Aeneas and Mathlib before it reads a proof.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 340 Kani harnesses:
+The suite replaced 343 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -679,6 +679,9 @@ The suite replaced 340 Kani harnesses:
   that reading one gives the symbol back.
   Together with `HashedNames` they replace the Kani proofs of a whole
   [export lookup](kani-gnu-lookup.md).
+- [TargetRecords](../verification/aeneas/TargetRecords.lean): code folding tells two relocation
+  targets apart exactly if they differ, for any targets (Kani checked two candidates and small files).
+  The proof sees the locked pool as the value it holds at each comparison.
 
 - PE command lines, from the 34 Kani harnesses of eleven crates:
   - [PeSwitch](../verification/aeneas/PeSwitch.lean): a slash switch such as `/nxcompat:no` replaces its own setting, and a

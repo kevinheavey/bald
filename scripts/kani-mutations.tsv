@@ -1,5 +1,2 @@
 case	source	harness	before	after	expected assertion
 LAY5	script-number	gnu_longest_token_and_value	(2..=run).rev().find	(2..=run).find	got == expected
-RES4	icf-refine	refinement_uses_semantic_identity	classes[left.index()] == classes[right.index()] && left_offset == right_offset	classes[left.index()] == classes[right.index()] || left_offset == right_offset	coarse == p == q
-RES4.inline	icf-types/target_record.rs	refinement_uses_semantic_identity	self.head == other.head && self.value == other.value	self.head == other.head	coarse == left == right
-RES4.pool	icf-types/target_record.rs	separate_wide_slots_compare_the_original_values	context.wide_identity(self.head >> 4)	context.wide_identity(self.head >> 5)	same == (left == right)

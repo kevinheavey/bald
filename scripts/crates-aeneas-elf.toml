@@ -130,7 +130,12 @@ fun s =>
 "put_narrow" = "fail"
 "swap_headers" = "fail"
 "bald_arm_exidx.segment" = "fail"
+
+
+# What a lock holds when it is taken. A caller does not see the value that the closure leaves.
+"bald_par.Mutex.with" = "fun held f => do let (r, _) ← coreopsfunctionFnOnceT2TupleMut0TRInst.call_once f held; ok r"
 "anyhow.Error" = "Unit"
+"U64.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" = "fun x => ok (.Ok (UScalar.cast .U64 x))"
 "anyhow.__private.format_err" = "fun _ => ok ()"
 "core.option.Option.Insts.AnyhowContextTNever.context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())"
 "anyhow.__private.not" = "BoolInst.not"
@@ -536,3 +541,9 @@ roots = ["crate::visit_843419", "crate::visit_835769", "crate::write", "crate::a
 include = ["bald_aarch64_encoding::_", "bald_binary_read::endian::_", "bald_aarch64_errata_types::_"]
 cases = "ErrataCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], ErrataWords = [], ErrataScan = ["scan_843419_exact", "scan_835769_exact"], ErrataStub = ["write_exact", "adr_fix_exact"] }
+
+[icf-refine]
+roots = ["crate::targets_equal", "bald_icf_types::target_record::CompactTarget::from_view", "bald_icf_types::target_record::starts"]
+include = ["bald_icf_types::_", "bald_input_types::_"]
+cases = "TargetRecordsCases"
+modules = { Straight = [], LoopRounds = [], TargetRecords = ["starts_exact", "view_exact", "packed_back", "pool_exact", "equal_exact"] }
