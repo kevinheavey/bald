@@ -25445,6 +25445,7 @@ name = "bald-wasm-image-layout"
 version = "4.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-diagnostics",
  "bald-input-archive",
  "bald-timing",
  "bald-wasm-binary",
@@ -25459,6 +25460,7 @@ dependencies = [
  "bald-wasm-output-kind",
  "bald-wasm-resolution",
  "bald-wasm-segments",
+ "bald-wasm-select",
  "bald-wasm-strings",
  "bald-wasm-tables",
  "bald-wasm-types",

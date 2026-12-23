@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct Image<'ctx, 'a> {
     pub memory: MemoryState<'ctx, 'a>,
     pub constructors: Vec<(u32, (usize, usize))>,
+    pub diagnostics: &'ctx bald_args_diagnostics::Diagnostics,
     pub dtors: Option<(usize, usize)>,
     pub dynamic_got: BTreeMap<(usize, usize), u32>,
     pub exports: BTreeMap<String, (usize, usize)>,
@@ -59,6 +60,7 @@ pub fn prepare<'ctx, 'a>(
 ) -> Result<(Image<'ctx, 'a>, Layout<'a>)> {
     let Image {
         ref constructors,
+        diagnostics,
         dtors,
         ref dynamic_got,
         ref exports,
@@ -436,6 +438,15 @@ pub fn prepare<'ctx, 'a>(
         )),
         opts.shared(),
     )?;
+    if tables.indirect.is_none()
+        && let Some(table) = runtime_exports.get(bald_wasm_types::table_type::INDIRECT)
+        && opts.exports.iter().any(|name| name == table.name())
+    {
+        // As in wasm-ld, only a module with a table can export it.
+        let mut errors = Vec::new();
+        bald_wasm_select::select::missing_export(opts, diagnostics, table.name(), &mut errors);
+        ensure!(errors.is_empty(), "{}", errors.join("\n"));
+    }
     if tables.indirect.is_some_and(|index| index != 0) {
         for (i, o) in objects.iter().enumerate() {
             ensure!(

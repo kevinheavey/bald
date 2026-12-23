@@ -290,14 +290,8 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
                 (0, function_layout.tls_id.context("__wasm_init_tls is exported but not defined")?)
             }
             RuntimeExport::IndirectTable => {
-                // As in wasm-ld, only a module with a table can export it.
-                let Some(table) = tables.indirect else {
-                    ensure!(!opts.exports.iter().any(|n| n == name), "symbol exported via --export not found: {name}");
-                    continue;
-                };
-                if export_table {
-                    continue;
-                }
+                // The layout has reported an explicit export of no table.
+                let Some(table) = tables.indirect.filter(|_| !export_table) else { continue };
                 (1, table)
             }
             RuntimeExport::Global(global) => {
