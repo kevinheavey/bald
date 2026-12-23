@@ -6974,6 +6974,35 @@ ClickHouse release (121 MB) is level. On 2, 4 and 8 threads typst gains
 10-13% too. The bound is now 128 MB with and without a cache. Outputs are
 identical.
 
+On typst's commits (40 steps, paired) `--no-incremental` relinks took 0.888
+of the time, and default ones 0.960 (median step level).
+
+### What a fallback full link pays in `write` (2026-12-23)
+
+A full link the incremental arm makes spends 12 ms more in `write` than a
+plain one on ruff, and 24 ms more on rust-analyzer. Forced in a loop
+(inputs and output size changed each time), about half came with the
+incremental layout alone, and half with the cache on top. Not landed:
+
+- **Asking early where the old output holds data.** `map_output` clears an
+  incremental image's room only where the file holds data, and asks
+  (`SEEK_DATA`/`SEEK_HOLE`) on one thread while the pool waits: 8 ms on
+  rust-analyzer in a profile. Asked on a thread of its own from the
+  output's open, forced fallbacks took 2-4 ms less, but fallbacks of the
+  commit series were level: rust-analyzer -0.5 ms (95% interval -6.6 to
+  7.0, 43 links), ruff -0.2 ms (-1.2 to 0.7, 15 links). The loop links
+  within a second or so of the last link and a commit's compile takes
+  longer, so the kernel may have less to look up there (not checked).
+- **Fifteen workers for incremental links.** Forced fallbacks gain at most
+  2 ms (ruff) and 5 ms (rust-analyzer), and re-placements lose
+  (e5ec288e7c). It would need a pool sized after the attempt is refused.
+- **No comparing writer in one cache domain** (ad1f976cb1). Links whose
+  output keeps its size lose 7-49 ms, and those whose size changes gain
+  nothing, though they then fault half the pages on ruff.
+
+`record_slots` and `record_placements` take 10 and 13 ms on one thread on
+rust-analyzer, but beside the copying, which keeps the other workers busy.
+
 ## Cargo commit series on macOS: ruff (Apple M4, 10 cores, 2026-12-15)
 
 The same series on macOS 26.1, the measured link at c83b2984a0. The arms'
