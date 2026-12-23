@@ -66,6 +66,12 @@ pub struct ApplyInput {
     lld: bool,
 }
 
+/// `brasl %r14`, the TLS call a rewrite may replace: over the shorter `bras`
+/// of `-msmall-exec` its six bytes would cut into the next instruction.
+const BRASL: [u8; 2] = [0xc0, 0xe5];
+const SHORT_CALL: &str = "marks an instruction other than the `brasl %r14` that TLS relaxation replaces; \
+                          recompile without -msmall-exec";
+
 /// Whether `relas[index]` is the `R_390_PLT32DBL` field of a TLS call an
 /// executable relaxes: an `R_390_TLS_GDCALL` or `R_390_TLS_LDCALL` beside it
 /// (Clang writes the call's relocation first) marks the same `brasl` two
@@ -292,6 +298,7 @@ pub(crate) fn apply(dst: &mut [u8], input: ApplyInput, err: &dyn Fn(&str) -> any
             let code = bytes!(6);
             match input.tls {
                 TlsForm::GeneralDynamic => {}
+                _ if !code.starts_with(&BRASL) => return Err(err(SHORT_CALL)),
                 TlsForm::InitialExec => *code = LOAD_TP_OFFSET,
                 TlsForm::LocalExec => *code = NOP6,
             }
@@ -301,6 +308,9 @@ pub(crate) fn apply(dst: &mut [u8], input: ApplyInput, err: &dyn Fn(&str) -> any
         R_390_TLS_LDCALL => {
             let code = bytes!(6);
             if input.ld_relaxed {
+                if !code.starts_with(&BRASL) {
+                    return Err(err(SHORT_CALL));
+                }
                 *code = NOP6;
             }
         }
@@ -348,6 +358,21 @@ mod tests {
             pc_relative_const: true,
             undef_weak: false,
             lld: true,
+        }
+    }
+
+    #[test]
+    fn a_tls_call_that_is_no_brasl_is_not_overwritten() {
+        let error = |s: &str| anyhow::anyhow!("{s}");
+        for kind in [R_390_TLS_GDCALL, R_390_TLS_LDCALL] {
+            let mut call = [0, 0, 0xc0, 0xe5, 1, 2, 3, 4];
+            apply(&mut call, input(kind, 0, 0, 0), &error).unwrap();
+            assert_eq!(call[2..], NOP6);
+            // bras %r14, .+4; lgr %r2, %r3
+            let short = [0, 0, 0xa7, 0xe5, 0, 2, 0xb9, 0x04, 0, 0x23];
+            let mut call = short;
+            apply(&mut call, input(kind, 0, 0, 0), &error).unwrap_err();
+            assert_eq!(call, short);
         }
     }
 
