@@ -751,3 +751,107 @@ fn a64_objects_that_read_a_librarys_variable_directly_are_re_placed() {
         std::fs::remove_file(t.path("out")).unwrap();
     }
 }
+
+/// What the objects an edit leaves alone hold of a moved function's
+/// address finds the function, not the jump their calls go through: in the
+/// forms compilers write, which the link may have made shorter.
+#[test]
+fn pointers_to_a_moved_function_find_it_on_each_machine() {
+    let main = "#include <stdio.h>\nint moving(int);\nvoid *own(void);\nint (*table[])(int) = {moving, 0};\n\
+        int (*const fixed[])(int) = {moving, 0};\nint caller(int);\nint main(void) {\n\
+        \x20 int (*volatile here)(int) = moving;\n  int (*volatile there)(int) = moving;\n\
+        \x20 printf(\"%x %x %x\\n\", *(unsigned *)here, *(unsigned *)table[0], *(unsigned *)fixed[0]);\n\
+        \x20 printf(\"%d %d %d %d\\n\", here == there, here == table[0], here == fixed[0], (void *)here == own());\n\
+        \x20 printf(\"%d\\n\", here(3) + moving(4) + caller(5));\n  return 0;\n}\n";
+    let caller = "int moving(int);\nint caller(int x) { return moving(x) + 1; }\n";
+    let moving = |statements| {
+        let body = "x = x * 7 + (x >> 3) + calls++;\n".repeat(statements);
+        format!("static int calls;\nint moving(int x) {{ {body} return x; }}\nvoid *own(void) {{ return moving; }}\n")
+    };
+    let pie: (&[&str], &[&str]) = (&["-fPIE"], &["-pie"]);
+    let packed: (&[&str], &[&str]) = (&["-fPIE"], &["-pie", "-Wl,-z,pack-relative-relocs"]);
+    let kept: (&[&str], &[&str]) = (&["-fPIE"], &["-pie", "-Wl,--no-relax"]);
+    let fixed: (&[&str], &[&str]) = (&["-fno-pie"], &["-no-pie"]);
+    let fixed_kept: (&[&str], &[&str]) = (&["-fno-pie"], &["-no-pie", "-Wl,--no-relax"]);
+    let model = |model: &'static [&str]| -> (&[&str], &[&str]) { (model, &["-no-pie"]) };
+    let all = [pie, kept, fixed, fixed_kept];
+    // (RISC-V has no packed records.)
+    let of_a64 = [packed, model(&["-fno-pie", "-mcmodel=tiny"])];
+    let of_rv = [model(&["-fno-pie", "-mcmodel=medany"])];
+    for (target, more) in [(&A64, &of_a64[..]), (&RV, &of_rv)] {
+        if !target.cross() {
+            continue;
+        }
+        for (compile, link) in all.iter().chain(more) {
+            let t = TestDir::new();
+            let flags = [&["-O0", "-ffunction-sections", "-fdata-sections"][..], compile].concat();
+            target.compile(&t, "moving.c", &moving(1), &flags);
+            let main = target.compile(&t, "main.c", main, &flags);
+            let inputs = [main, t.path("moving.o"), target.compile(&t, "caller.c", caller, &flags)];
+            target.link(&t, false, "out", link, &inputs);
+            for statements in [60, 150, 1, 300] {
+                target.compile(&t, "moving.c", &moving(statements), &flags);
+                let (status, out) = target.relink(&t, false, link, &inputs);
+                assert_eq!(status, Some(0), "{compile:?} {link:?}");
+                assert!(out.contains("\n1 1 1 1\n"), "{compile:?} {link:?}: {out}");
+            }
+        }
+    }
+}
+
+/// A debugger steps into a function that a patch moved from a call, in an
+/// unchanged object, that goes to the jump at its old address.
+#[test]
+fn a_debugger_steps_through_the_jump_to_a_moved_function() {
+    let main = "int grows(int);\nint main(int c, char **v) {\n  int r = 1;\n  r += grows(c);\n  return r;\n}\n";
+    let grows = |body: &str| {
+        format!("int g; __attribute__((noinline)) int grows(int x) {{\n  g += x; {body}\n  return x + g; }}")
+    };
+    for (target, machine) in [(&A64, "aarch64"), (&RV, "riscv64")] {
+        if !target.cross() {
+            continue;
+        }
+        let t = TestDir::new();
+        let compile =
+            |name: &str, source: &str| target.compile(&t, name, source, &["-O0", "-g", "-ffunction-sections"]);
+        let inputs = [compile("main.c", main), compile("grows.c", &grows(""))];
+        target.link(&t, false, "out", &["-static"], &inputs);
+        compile("grows.c", &grows("for (int i = 0; i < x; i++) g += i * x; g *= 7; g ^= x << 3; g += g / 3;"));
+        let log = target.link(&t, false, "out", &["-static"], &inputs);
+        assert!(log.contains("replace-link"), "{log}");
+        let (image, socket) = (t.path("out").display().to_string(), t.path("socket").display().to_string());
+        let debug = |tool: &str, first: &[&str], flag: &str, commands: &[&str], frame: &str| {
+            if !available(tool) {
+                return;
+            }
+            let _ = std::fs::remove_file(&socket);
+            let mut program = Command::new(target.qemu).args(["-g", &socket, &image]).spawn().unwrap();
+            for _ in 0..500 {
+                if Path::new(&socket).exists() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            let mut command = Command::new(tool);
+            command.args(first);
+            command.args(commands.iter().flat_map(|step| [flag, step]));
+            let out = command.arg(&image).output().unwrap();
+            let _ = program.kill();
+            program.wait().unwrap();
+            let out = String::from_utf8_lossy(&out.stdout);
+            let stopped = |line: &str| line.starts_with("#0") || line.starts_with("frame #0");
+            assert!(out.lines().any(|line| stopped(line) && line.contains(frame)), "{machine}: {out}");
+        };
+        let connect = format!("target remote {socket}");
+        let commands = [&connect, "break main.c:4", "continue", "step", "backtrace 1"];
+        debug("gdb-multiarch", &["-nx", "-batch"], "-ex", &commands, "grows (");
+        let connect = format!("process connect unix-connect://{socket}");
+        // LLDB 18 can lose a RISC-V program as it connects to the emulator.
+        if machine == "riscv64" {
+            continue;
+        }
+        let place = format!("target modules load --file {image} --slide 0");
+        let commands = [&connect, &place, "b main.c:4", "continue", "step", "frame info"];
+        debug("lldb", &["--no-lldbinit", "-b"], "-o", &commands, "`grows(");
+    }
+}

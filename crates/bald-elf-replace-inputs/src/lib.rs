@@ -1,4 +1,5 @@
 //! Unchanged objects' references and definitions for names affected by a relink.
+pub mod ahead;
 pub mod live;
 use bald_elf_archive_units::AllRecordedKeys;
 use bald_elf_replace_elf::{SYMBOL_SIZE, Symbol, string};
@@ -367,6 +368,20 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
         };
         self.tables_of(par, &self.mapped(par, &keep))
     }
+    /// The link's objects with one of the stable names `keys`, and no
+    /// others read: each one's stable name and bytes.
+    pub fn keyed(&self, par: &bald_par::Par, keys: &FxHashSet<String>) -> Vec<(String, &[u8])> {
+        let archives: FxHashSet<&str> =
+            keys.iter().filter_map(|key| key.strip_suffix(')')?.rsplit_once('(')).map(|(archive, _)| archive).collect();
+        let keep = |key: &str, _: &bald_input_cache_format::EntryView<'_>| {
+            let key = bald_elf_replace_old::stable(key);
+            keys.contains(&key) || archives.contains(key.as_str())
+        };
+        let (objects, _) = self.objects(par, &self.mapped(par, &keep));
+        let keyed = |member: &Member<'_>| Some(bald_elf_replace_old::stable(member.recorded.as_deref()?));
+        let objects = objects.into_iter().filter_map(|member| Some((keyed(&member)?, member.data)));
+        objects.filter(|(key, _)| keys.contains(key)).collect()
+    }
     /// The tables to ask about `names`: all if read, else the namers', in `narrowed`.
     pub fn asked<'t, 's: 't>(
         &'s self,
@@ -532,6 +547,16 @@ impl Shelf<'_, '_, '_> {
             )
         };
         let risked: Vec<_> = par.iter(tables.tables()).map(risked).collect();
+        // An archive inside a thin one is no input of its own: its members are in no table.
+        let tabled: FxHashSet<&str> = tables.tables().iter().map(|table| table.member.path.as_str()).collect();
+        let edited = |path: &str| self.changes.files.iter().any(|file| file.cache_path == path);
+        let nested = |key: &&String| {
+            let archive = key.strip_suffix(')').and_then(|key| key.rsplit_once('(')).map(|(archive, _)| archive);
+            archive.is_some_and(|path| !tabled.contains(path) && !edited(path))
+        };
+        if let Some(member) = defined.iter().filter(nested).min() {
+            return Err(format!("a name that goes may have selected {member}, whose archive is not an input"));
+        }
         let mut selected = None;
         // GNU ld takes a name from the first archive after what asks for it,
         // not from the first there is. A member stays this archive's while
@@ -579,8 +604,11 @@ impl Shelf<'_, '_, '_> {
                 continue;
             }
             if selected.is_none() {
-                selected =
-                    Some(bald_elf_replace_inputs_tables::selection::selected::<PROVIDER_ONLY>(par, tables, changed)?);
+                let archives = tables.tables().iter().filter(|table| table.member.recorded.is_some());
+                let archives = archives.filter(|table| table.member.name.is_some()).map(|t| t.member.path.as_str());
+                let settled = self.settled_ahead(par, archives)?;
+                use bald_elf_replace_inputs_tables::selection;
+                selected = Some(selection::selected::<PROVIDER_ONLY>(par, tables, changed, settled)?);
             }
             if selected.as_ref().is_some_and(|s| !s.contains(&k)) || !self.context.lld() && disputed(k) {
                 let name = name.map_or("a name that goes".into(), String::from_utf8_lossy);

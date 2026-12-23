@@ -529,17 +529,17 @@ theorem reads_of {d : Slice Std.U8} {hs f scan t} {a : bald_input_types.ObjectFi
     · intro i x s _ there; rw [empty] at there; simp at there
     · intro _ i s there; rw [empty] at there; simp at there
 
-/-- Bald reads the sections, symbols and names of an x86-64 object as the
-reference does, for any options except lld's. -/
-theorem object_file_reads (layouts : Layouts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {a f}
-    {u : BaldStage.Parsed τ} (gnu : options.lld = false)
-    (run : object_file (σ := σ) par storage nm d options = ok (.Ok (some a))) (same_ : Carried a u.file)
-    (ok : readInfoAs 8 1 (bytes d.val) = .ok f) : BaldStage.ReadsTables u (bytes d.val) f := by
+/-- What a run of the parser shows about an object that the reference reads. -/
+theorem object_run (layouts : Layouts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {a f} (gnu : options.lld = false)
+    (run : object_file (σ := σ) par storage nm d options = ok (.Ok (some a))) (ok : readInfoAs 8 1 (bytes d.val) = .ok f) :
+    ∃ hs scan t, ObjectOf d hs scan t a ∧
+      ∃ keys cache hs' key lookup, lookup_cache cache hs' t key = .ok lookup ∧
+        Metas keys t lookup options.prehashed_globals a.gsym_meta := by
   obtain ⟨head,chosen,inside⟩ := header_of ok
   have tables := LinkObjects.tables ok
   have start := head.start
   have count := head.count
-  obtain ⟨hs,scan,t,o⟩ := object_ok layouts gnu
+  exact object_ok layouts gnu
     ⟨head.elf64,head.little,head.machine,by omega,by omega⟩ (by
       intro hs headers
       obtain ⟨_,rows⟩ := rows_agree headers tables
@@ -565,6 +565,14 @@ theorem object_file_reads (layouts : Layouts σ) {par storage options} {nm : Str
         rw [rs.size]
         rw [bytes_size] at fits
         omega) run
+
+/-- Bald reads the sections, symbols and names of an x86-64 object as the
+reference does, for any options except lld's. -/
+theorem object_file_reads (layouts : Layouts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {a f}
+    {u : BaldStage.Parsed τ} (gnu : options.lld = false)
+    (run : object_file (σ := σ) par storage nm d options = ok (.Ok (some a))) (same_ : Carried a u.file)
+    (ok : readInfoAs 8 1 (bytes d.val) = .ok f) : BaldStage.ReadsTables u (bytes d.val) f := by
+  obtain ⟨_,_,_,o,_⟩ := object_run layouts gnu run ok
   exact reads_of o same_ ok
 
 #print axioms object_file_reads

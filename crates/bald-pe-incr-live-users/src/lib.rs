@@ -4,6 +4,31 @@ pub mod source;
 use bald_pe_incr_dependencies::Users;
 use bald_pe_incr_state::state::{PATCHED, State};
 
+/// The names the image defines in `ranges` (sorted, disjoint RVA ranges):
+/// the full link's and those patches added, with their
+/// place, which `rva_of` tells.
+pub fn defined_in(
+    par: &bald_par::Par,
+    state: &State<'_>,
+    ranges: &[(u64, u64)],
+    rva_of: impl Fn(u128) -> Option<u64> + Sync,
+) -> Vec<(u128, u64)> {
+    use rayon::prelude::*;
+    if ranges.is_empty() {
+        return Vec::new();
+    }
+    let inside = |rva: u64| {
+        let at = ranges.partition_point(|range| range.0 <= rva);
+        at.checked_sub(1).is_some_and(|at| rva < ranges[at].1)
+    };
+    let found = |key: u128| rva_of(key).filter(|&rva| inside(rva)).map(|rva| (key, rva));
+    let mut names: Vec<_> = par.into_iter(0..state.names.len()).filter_map(|at| found(state.names.at(at).0)).collect();
+    names.extend(
+        state.added.to_vec().iter().filter(|b| state.names.search(b.key).is_err()).filter_map(|b| found(b.key)),
+    );
+    names
+}
+
 struct View<'a> {
     inline: &'a [(u32, u32)],
     objects: &'a [u32],

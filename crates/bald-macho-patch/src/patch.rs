@@ -92,6 +92,11 @@ pub(crate) fn commit(
     };
     #[cfg(not(target_os = "macos"))]
     let _ = (zeros, remaining);
+    // Staged: no other link reaches it by name now. (macOS patches a copy.)
+    #[cfg(not(target_os = "macos"))]
+    if !bald_input_cache_state::holds_loaded_output(request.context.cache_read(), &file) {
+        return Err("the output changed since the relink proof".into());
+    }
     let source = &file;
     let file = replacement.as_ref().unwrap_or(source);
     #[cfg(target_os = "macos")]

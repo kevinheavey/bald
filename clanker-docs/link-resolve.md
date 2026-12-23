@@ -43,6 +43,11 @@ assume the site's role as a call or pointer and the supplied placement.
   until it notices a name with two providers or finds its members out of
   order. Its [steps](aeneas.md#small-crates-from-one-catalog) are proved one
   by one. That the loop around them is such a queue is not proved yet.
+* [Agreed.same](../verification/LinkResolveAgreed.lean) also allows names with
+  several providers. Any order loads the reference's members if, for each name
+  that a loaded object still wants, one loaded member has it, and GNU ld's
+  scan reaches that member first. The scan goes from the object that wants the
+  name to the end of the archives and then around from the start.
 * [losers_exact](../verification/LinkResolveCorrect.lean) says a section is
   masked exactly when it belongs to a group preceded by another group of
   the same signature. Every member of a losing group is removed before

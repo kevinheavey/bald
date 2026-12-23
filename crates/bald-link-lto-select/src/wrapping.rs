@@ -1,6 +1,8 @@
 //! LLVMgold wrapping barriers and post-codegen reference identities.
 use bald_input_types::RawInput;
-use bald_lto_abi::{LDPK_COMMON, LDPK_DEF, PluginSym};
+use bald_lto_abi::{LDPK_COMMON, LDPK_DEF, LDPK_UNDEF, LDPK_WEAKUNDEF, PluginSym};
+use bald_lto_resolution::ClaimedFile;
+use bald_resolve_types::merge_visibility;
 use bald_script_name::Name;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -15,6 +17,40 @@ pub fn strong_definitions<'a>(symbols: impl Iterator<Item = &'a PluginSym>, wrap
         .filter(|symbol| matches!(symbol.kind, LDPK_DEF | LDPK_COMMON) && pending.remove(symbol.name.as_slice()))
         .map(|symbol| symbol.name.clone())
         .collect()
+}
+
+/// GNU ld gives a wrapped reference's visibility to the name the reference
+/// reaches: `foo`'s to `__wrap_foo`, and `__real_foo`'s to `foo`. The
+/// original definition keeps its own. ld.lld merges it into `foo`.
+pub fn move_reference_visibility(claimed: &mut [ClaimedFile<'_>], wrap: &[String], lld: bool) {
+    if lld || wrap.is_empty() {
+        return;
+    }
+    let targets: FxHashMap<Vec<u8>, Vec<u8>> = wrap
+        .iter()
+        .flat_map(|name| [(name.clone(), format!("__wrap_{name}")), (format!("__real_{name}"), name.clone())])
+        .map(|(from, to)| (from.into_bytes(), to.into_bytes()))
+        .collect();
+    let mut moved: FxHashMap<&[u8], u8> = FxHashMap::default();
+    for symbol in claimed.iter_mut().filter(|file| !file.probed()).flat_map(|file| &mut file.symbols) {
+        if matches!(symbol.kind, LDPK_UNDEF | LDPK_WEAKUNDEF)
+            && symbol.visibility != 0
+            && let Some(to) = targets.get(symbol.name.as_slice())
+        {
+            let target = moved.entry(to).or_insert(0);
+            *target = merge_visibility(*target, std::mem::take(&mut symbol.visibility));
+        }
+    }
+    if moved.is_empty() {
+        return;
+    }
+    for symbol in claimed.iter_mut().filter(|file| !file.probed()).flat_map(|file| &mut file.symbols) {
+        if let Some(&visibility) = moved.get(symbol.name.as_slice())
+            && symbol.definition_rank().is_some()
+        {
+            symbol.visibility = merge_visibility(symbol.visibility, visibility);
+        }
+    }
 }
 
 pub fn optimizer_names(raw: &[RawInput<'_>], configured: &[String], wrapped: &[String]) -> Vec<String> {
@@ -47,10 +83,11 @@ pub fn optimizer_names(raw: &[RawInput<'_>], configured: &[String], wrapped: &[S
         .collect()
 }
 
-/// Final surviving-IR diagnostic names use the same renames as LLD's native
-/// references. Keep the original provenance unchanged until codegen finishes.
-pub fn undefined(names: Vec<&[u8]>, wrap: &[String], lld: bool) -> Vec<Name> {
-    if !lld || wrap.is_empty() {
+/// Final surviving-IR diagnostic names use the same renames as native
+/// references: a call to a wrapped `foo` needs `__wrap_foo`, not `foo`.
+/// Keep the original provenance unchanged until codegen finishes.
+pub fn undefined(names: Vec<&[u8]>, wrap: &[String]) -> Vec<Name> {
+    if wrap.is_empty() {
         return names.into_iter().map(Into::into).collect();
     }
     let mut renamed = FxHashMap::default();

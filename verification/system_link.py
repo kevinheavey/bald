@@ -531,6 +531,23 @@ def tentative(bench, where):
     require(seen == {("gnu", True), ("gnu", False), ("lld", False)}, seen)
 
 
+def behind(bench, where):
+    """A library that the link leaves out, but which another one loads, can ask the program for a definition."""
+    main, middle, last = compile_all("gcc", [
+        "int middle(void); int hook(void){return 42;} int main(void){return middle();}",
+        "int last(void); int middle(void){return last();}", "int hook(void); int last(void){return hook();}"], ["-fPIC"], where)
+    bench.link("gnu", where/"liblast.so", "gcc", "-shared", "-Wl,-soname,liblast.so", last)
+    bench.link("gnu", where/"libmiddle.so", "gcc", "-shared", f"-Wl,-soname,libmiddle.so,--no-as-needed,-rpath,{where}", middle, str(where/"liblast.so"))
+    for name in bench.linkers:
+        for flags in ([], ["-Wl,--gc-sections"], ["-Wl,--icf=all"]):
+            if flags == ["-Wl,--icf=all"] and name == "gnu":
+                continue
+            out = where/name
+            bench.link(name, out, "gcc", f"-Wl,-rpath,{where},--as-needed", *flags, main, str(where/"libmiddle.so"), str(where/"liblast.so"))
+            require("liblast.so" not in run("readelf", "-dW", str(out)), (name, flags))
+            require(subprocess.run([out]).returncode == 42, (name, flags))
+
+
 def nested(bench, where):
     """A thin archive that lists the members of a regular one."""
     objects = compile_all("gcc", [USES, "int live(void) {return 7;}", "int unused;"], [], where)
@@ -649,6 +666,13 @@ def refusals(bench, where):
     for who in ("gnu", "reference"):
         bench.link(who, out, *late)
         require("libabsent.so" not in run("readelf", "-dW", str(out)), who)
+    # GNU ld looks at every library, needed or not.
+    (where/"thread").mkdir()
+    thread = compile_all("gcc", ["__thread int state = 1; int first(void){return 1;}", "int state = 2; int second(void){return 2;}",
+                                 "extern __thread int state; int first(void), second(void); int main(void){return state+first()+second();}"], ["-fPIC"], where/"thread")
+    for i in (0, 1):
+        bench.link("gnu", where/f"libthread{i}.so", "gcc", "-shared", thread[i])
+    refuse("state is thread-local in one definition and not in another", "gcc", thread[2], *(str(where/f"libthread{i}.so") for i in (0, 1)))
     out.unlink()
     refuse("-lnowhere", "gcc", *good, "-lnowhere")
     refuse("--no-such-option", "gcc", *good, "-Wl,--no-such-option")
@@ -710,7 +734,7 @@ def drive(collect, what):
 
 
 def collect(options):
-    cases = {f.__name__: f for f in (libraries, plugins, searches, bsd, names, orders, unneeded, tentative, nested, versions,
+    cases = {f.__name__: f for f in (libraries, plugins, searches, bsd, names, orders, unneeded, tentative, behind, nested, versions,
                                      aliases, repairs, refusals)}
     for name, cc, sources, flags, ld, envs in programs(options.clang):
         def program(bench, where, cc=cc, sources=sources, flags=flags, ld=ld, envs=envs):

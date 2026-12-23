@@ -21,7 +21,8 @@ structure Ready (τ : Type) [bald_output_section_headers.Foreign τ] (x : Settin
     (a : Addresses) (n : Nat) : Prop where
   settled : Settled w s a n
   shaped : HeaderPlan.Shaped w n
-  within : Within w n
+  /-- What the program headers describe lies in the file. -/
+  fits : HeaderRows.Fits w.layout n
   labelled : Labelled w a
   returns : SectionRows.Returns τ w.tail
   mapped : n ≤ Std.Usize.max
@@ -78,7 +79,7 @@ theorem claim {s : Stages μ} {par} {work} (h : Supplied σ τ s par work) : Hea
     rw [size_of] at size
     obtain ⟨new',last',fill⟩ := h.identify _ _ _ _ _ _ _ _ _ _ _ _ (bytesOf y) placed
     obtain rfl := Option.some.inj (last.symm.trans last')
-    exact extended r.settled size ((leaves par h.grows r.settled (HeaderPlan.gives r.shaped).1 r.returns x size).2 y made) (HeaderPlan.gives r.shaped).1 (HeaderPlan.gives r.shaped).2 r.within r.labelled fill
+    exact extended r.settled size ((leaves par h.grows r.settled (HeaderPlan.gives r.shaped).1 r.returns x size).2 y made) (HeaderPlan.gives r.shaped).1 (HeaderPlan.gives r.shaped).2 (within r.settled r.fits placed.addressed.extent) r.labelled fill
   complete := by
     intro files args d xs raw m p sizes o a t g n old placed extent size blank
     obtain ⟨n',extent',r⟩ := h.ready _ _ _ _ _ _ _ _ _ _ _ _ placed

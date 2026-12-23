@@ -19,7 +19,31 @@ pub fn apply(mut state: State<'_, '_>, path: &str, default: bool) -> Result<()> 
         return Ok(());
     }
     state.script.explicit_script = true;
+    if !state.common.mode.lld() {
+        if state.script.script_names.iter().any(|name| name == path) {
+            return Err(repeated(path));
+        }
+        state.script.script_names.push(path.to_owned());
+    }
     apply_now::<false>(&mut state, path)
+}
+
+/// GNU ld refuses to read a `-T` script again, also as an input file.
+pub fn check_repeated_inputs(state: &ParseState<'_>) -> Result<()> {
+    let names = &state.script.script_names;
+    if names.is_empty() {
+        return Ok(());
+    }
+    let positional = state.input.inputs.iter().filter(|input| input.direct).filter_map(|input| input.kind.file_path());
+    match positional.into_iter().find(|path| names.iter().any(|name| name == path)) {
+        Some(path) => Err(repeated(path)),
+        None => Ok(()),
+    }
+}
+
+#[cold]
+fn repeated(path: &str) -> anyhow::Error {
+    bald_error::invalid_invocation(format!("linker script file '{path}' appears multiple times"))
 }
 
 pub fn finish_default(state: &mut ParseState<'_>) -> Result<()> {

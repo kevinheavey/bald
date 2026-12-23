@@ -398,6 +398,11 @@ pub fn combine_orphan_relocations(
     {
         return;
     }
+    // Input sections of these names follow the records in their own output
+    // sections; a combined table has no room for them.
+    if dynamic.into_iter().chain([plt]).any(|id| outsecs.secs[id].inputs.any()) {
+        return;
+    }
     let kind = outsecs.secs[plt].sh_type;
     if !matches!(kind, SHT_REL | SHT_RELA) {
         return;

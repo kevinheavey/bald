@@ -64,6 +64,8 @@ fn word_role(driver: Driver, arg: &str, skip_empty: bool, coff_only: bool) -> Wo
 // A second slash before the colon identifies a nested absolute path.
 fn file_or_switch(arg: &str, pe: bool) -> WordRole {
     match arg.as_bytes() {
+        // A file of this name, for GNU ld and lld alike.
+        b"-" => WordRole::File,
         [b'-', ..] => WordRole::Switch,
         [b'/', ..] if pe && !slash::is_nested_absolute_path(arg) => WordRole::Switch,
         _ => WordRole::File,
@@ -96,7 +98,9 @@ pub fn parse_options<'arg>(
     let search = selected.script_search();
     let script_dirs = std::cell::OnceCell::new();
     state.set_lld(lld, if search == ScriptSearch::BeforeParsing { directories() } else { Vec::new() });
-    let mut rest = words.iter().copied();
+    // A compiler's line for GNU ld needs no other handler.
+    let read = if driver == Driver::Gnu { bald_args_plain::words::front(words, &mut state) } else { 0 };
+    let mut rest = words[read..].iter().copied();
     let argv = &mut bald_args_spelling::JoinedValues::new(&mut rest, syntax);
     diagnostics.set_lld(lld);
     state.common.llvm_grammar = driver.llvm();
@@ -236,9 +240,8 @@ pub fn parse_options<'arg>(
             };
         }
         if pe_gnu && !syntax && (arg == "-Ttext-segment" || arg.starts_with("-Ttext-segment=")) {
-            if arg == "-Ttext-segment" {
-                argv.next().ok_or_else(|| anyhow::anyhow!("-Ttext-segment requires an argument"))?;
-            }
+            let address = arg.strip_prefix("-Ttext-segment=").or_else(|| argv.next());
+            bald_args_values::check_text_segment(address)?;
             continue;
         }
         if pe_gnu
@@ -311,7 +314,8 @@ pub fn parse_options<'arg>(
             state.pe.lld_link |= arg.starts_with('/');
             continue;
         }
-        if arg.eq_ignore_ascii_case("-lldmingw") || arg.eq_ignore_ascii_case("/lldmingw") {
+        // GNU ld looks for a library called `ldmingw`.
+        if driver != Driver::Gnu && (arg.eq_ignore_ascii_case("-lldmingw") || arg.eq_ignore_ascii_case("/lldmingw")) {
             state.pe.use_lld_mingw();
             continue;
         }
@@ -513,6 +517,7 @@ pub fn parse_options<'arg>(
     } else {
         dylib_versions.finish_parse(&mut state, target)?;
     }
+    bald_args_script_command::check_repeated_inputs(&state)?;
     bald_args_script_command::finish_default(&mut state)?;
     // MinGW prints its own help or version before it runs the translated COFF command.
     if driver == Driver::Mingw
@@ -564,7 +569,7 @@ pub fn parse_options<'arg>(
         let stripped = state.common.args.strip_all || state.common.args.strip_debug;
         state.pe.build_id = mingw_build_id.finish(!stripped || state.pe.pdb.is_some(), diagnostics);
         if let Some(spelling) = mingw_rpath {
-            diagnostics.warn(format_args!("parameter {spelling} has no effect on PE/COFF targets"));
+            diagnostics.mingw_driver_warning(format_args!("parameter {spelling} has no effect on PE/COFF targets"));
         }
     }
     if state.common.args.fatal_warnings && (lld || driver == Driver::Coff) {

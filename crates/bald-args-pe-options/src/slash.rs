@@ -191,9 +191,13 @@ pub fn finish(state: &mut ParseState<'_>, flags: Flags) -> Result<()> {
     state.pe.entry = state.pe_entry.resolve(state.pe.native_msvc);
     if state.pe.lld_link {
         bald_args_pe_defaults::apply(state);
-        if !state.pe.manifest_explicit && !state.pe.manifest_dependencies.is_empty() {
-            state.pe.manifest_side_by_side = true;
-        }
+    }
+    // LLD's MinGW driver takes the option through --Xlink.
+    if (state.pe.lld_link || state.common.mode.lld())
+        && !state.pe.manifest_explicit
+        && !state.pe.manifest_dependencies.is_empty()
+    {
+        state.pe.manifest_side_by_side = true;
     }
     if (flags.native_subsystem || (state.common.mode.lld() && state.pe.subsystem.is_some()))
         && !flags.explicit_os_version

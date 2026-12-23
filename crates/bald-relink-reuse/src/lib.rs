@@ -149,8 +149,26 @@ impl std::hash::Hasher for KeyHasher<'_> {
     }
 }
 
+/// History that a store may keep whatever the size of its output.
+const SMALL_HISTORY: usize = 4 << 20;
+
+/// Whether a link's relocations are few enough to keep a record for each.
+/// A hit saves just the final arithmetic, and hashing its inputs costs more
+/// than that; the records of a larger link also outgrow its output.
+pub fn few_records(mut counts: impl Iterator<Item = usize>) -> bool {
+    let mut left = RECORD_LIMIT;
+    counts.all(|count| {
+        left = left.saturating_sub(count);
+        left != 0
+    })
+}
+pub const RECORD_LIMIT: usize = 1024;
+
 pub struct Session {
     path: PathBuf,
+    /// What the link writes, whose size bounds the history of a cache.
+    output: Option<PathBuf>,
+    holds_state: bool,
     engine: [u8; 16],
     previous: Store,
     next: Mutex<Entries>,
@@ -196,6 +214,8 @@ impl Session {
         let warm = !previous.is_empty();
         Some(Arc::new(Self {
             path,
+            output: cache.output_path().map(std::path::Path::to_path_buf),
+            holds_state: kind.holds_state(),
             engine,
             previous,
             next: Mutex::default(),
@@ -382,10 +402,25 @@ impl Session {
     pub fn save_current(&self) {
         self.save_retaining_previous::<false>();
     }
+    /// The bytes to keep of records that this link neither used nor made.
+    /// In a cache they serve edits that are undone: twice what the link's
+    /// results or its output take is enough. A plan that is found hides the
+    /// results under it, which then age like history; losing one costs the
+    /// work of making it again. A store with state can drop nothing sooner.
+    fn history(&self, current: &Entries) -> usize {
+        if self.holds_state {
+            return LIMIT;
+        }
+        let results: usize = current.values().map(|payload| payload.bytes().len()).sum();
+        let output = self.output.as_deref().and_then(|output| std::fs::metadata(output).ok());
+        let output = output.map_or(0, |metadata| usize::try_from(metadata.len()).unwrap_or(LIMIT));
+        results.max(output).saturating_mul(2).clamp(SMALL_HISTORY, LIMIT)
+    }
     fn save_retaining_previous<const RETAIN_PREVIOUS: bool>(&self) {
         self.next.with(|pending| {
+            let history = if RETAIN_PREVIOUS { self.history(pending) } else { 0 };
             let next = pending.iter().map(|(key, payload)| (*key, payload.bytes())).collect();
-            if let Some(size) = self.previous.publish(&self.path, self.engine, next, RETAIN_PREVIOUS) {
+            if let Some(size) = self.previous.publish(&self.path, self.engine, next, history) {
                 self.retained.store(size, Ordering::Relaxed);
             }
         });
@@ -505,6 +540,12 @@ impl ReuseStore {
     /// [`crate::Session::open_derived`] for this store.
     pub fn open_derived(self, cache: bald_input_cache_state::CacheRead<'_>) -> Option<std::sync::Arc<crate::Session>> {
         crate::Session::open_derived(cache, self)
+    }
+    /// Whether patches read what earlier links recorded here with
+    /// [`Session::retained`], which no lookup counts as used, and cannot
+    /// make it again without a full link.
+    const fn holds_state(self) -> bool {
+        matches!(self, Self::Elf | Self::Pe)
     }
     pub const fn name(self) -> &'static str {
         match self {

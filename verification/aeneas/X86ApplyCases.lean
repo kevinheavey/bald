@@ -42,4 +42,11 @@ def ApplyFlip : Option (List Nat) :=
   | .ok (.Ok _, s) => some (shown s)
   | _ => none
 
+/-- A target 4 GiB away is refused. -/
+def ApplyReach : Option Bool :=
+  match (scalar.write (section_ (List.replicate 8 0)) 4#usize 0x100000000#i64 0#i64 0#i64).match with
+  | .ok (.Err _, _) => some true
+  | .ok (.Ok _, _) => some false
+  | _ => none
+
 end X86ApplyCases

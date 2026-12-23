@@ -7,8 +7,10 @@ from link_reference_tools import check_link, require, run
 
 
 class History:
-    def __init__(self, ref):
+    def __init__(self, ref, link=None):
         self.ref = ref
+        # The command that writes files, if `ref` only checks them.
+        self.link = link or (ref,)
         self.prior = Path("previous")
         self.prior.write_bytes(b"arbitrary old file" * 2048)
         self.fresh = Path("new")
@@ -18,8 +20,8 @@ class History:
     def edit(self, args, *, same=False, execute=False):
         old = self.prior.read_bytes()
         repaired = Path("repaired")
-        run(self.ref, "-o", self.fresh, *args)
-        report = run(self.ref, "--repair", self.prior, "-o", repaired, *args)
+        run(*self.link, "-o", self.fresh, *args)
+        report = run(*self.link, "--repair", self.prior, "-o", repaired, *args)
         require(self.prior.read_bytes() == old, "repair overwrote old publication")
         require(repaired.read_bytes() == self.fresh.read_bytes(), f"stale repair for {args}")
         check_link(self.ref, repaired, *args)
@@ -39,7 +41,7 @@ class History:
         before = self.prior.read_bytes()
         results = []
         for option in ([], ["--repair", self.prior]):
-            p = subprocess.run([self.ref, *option, "-o", self.fresh, *args],
+            p = subprocess.run([*self.link, *option, "-o", self.fresh, *args],
                                text=True, capture_output=True, timeout=60)
             require(p.returncode > 0 and reason in p.stderr, (p.stderr, args))
             require(not self.fresh.exists() and self.prior.read_bytes() == before,

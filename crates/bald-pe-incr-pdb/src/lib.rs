@@ -289,6 +289,10 @@ pub fn update(
         .map_err(|e| format!("{}: {e:#}", object.name))?
         .pop()
         .ok_or("no PDB module was built")?;
+        // Only a full link prints what it warns about.
+        if let Some(warning) = input.warnings.first() {
+            return Err(format!("{}: {warning}", object.name));
+        }
         if !input.frame_data.is_empty() || !input.old_fpo.is_empty() {
             return Err(format!("{}: a patch does not add x86 frame data to the PDB", object.name));
         }

@@ -128,6 +128,11 @@ where
     };
     let mut on_extract = |member: usize, cause: Option<bald_resolve_extract_queue::Cause<'link>>| {
         worklist.order.push(member);
+        if let Some((_, bald_resolve_extract_types::WhyReferrer::File(file))) = cause
+            && worklist.drawing.last() != Some(&file.index())
+        {
+            worklist.drawing.push(file.index());
+        }
         if let Some(records) = why.as_deref_mut()
             && let Some((symbol, referrer)) = cause
         {

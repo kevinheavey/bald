@@ -117,3 +117,22 @@ fn capi_exports_a_strong_default_definition_over_a_weak_hidden_copy() {
     let symbols = fixture.symbols(&output);
     assert!(symbols.lines().any(|line| line.ends_with(") external _S")), "{symbols}");
 }
+
+/// ThinLTO's C API drops or renames a definition that only its own module's
+/// assembly refers to, here as the target of an alias.
+#[test]
+fn capi_keeps_a_definition_its_modules_assembly_refers_to() {
+    let Some(fixture) = Fixture::new() else {
+        return;
+    };
+    fixture.compile(
+        "alias.c",
+        "__attribute__((noinline)) int body(void) { return 3; }\n__asm__(\".globl _name\\n.set _name, _body\\n\");\n",
+        "-flto=thin",
+    );
+    fixture.compile("main.c", "int name(void);\nint main(void) { return name(); }\n", "-flto=thin");
+    let output = fixture.path("out");
+    fixture.link(&["-static", "-e", "_main"], &["main.c.o", "alias.c.o"], &output);
+    let symbols = fixture.symbols(&output);
+    assert!(symbols.lines().any(|line| line.ends_with("external _name")), "{symbols}");
+}

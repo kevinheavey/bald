@@ -68,6 +68,14 @@ def queued (e : EntryRef) (r : Std.Usize) (live : List Bool) (h : live.length �
 def MemberLoaded := [queued shared 2#usize [true,false,true,false],queued shared 0#usize [true,true,false,false]]
 def MemberFrom := [queued shared 3#usize [true,false,false,false],queued shared 0#usize [true,false,true,false]]
 
+/-- The member for a reference of a named file, and whether the reference is blocked. -/
+def seeded (e : EntryRef) (r : Std.Usize) : Option (Option Nat × Bool) :=
+  match (bald_resolve_extract_queue.QueueEntry.reference_from table e r).match with
+  | .ok q => some (q.member.map number,q.blocked)
+  | _ => none
+
+def SeedFrom := [seeded shared 0#usize,seeded shared 3#usize]
+
 end Providers
 
 /-! Ordinary references, hidden ones and tentative definitions, for each
@@ -120,6 +128,37 @@ def dropped (after script blocked : Bool) : List (Option Bool) :=
 def LateAfter := [dropped false false false,dropped true false false]
 def LateScript := dropped false true false
 
+/-- A reference to input 1 for each strongest definition, with that input loaded or not. -/
+def chosen (after loaded : Bool) : List (Option (Option Nat)) :=
+  [4#usize,8#usize,16#usize].attach.map fun ⟨n,h⟩ =>
+    match (bald_resolve_extract_queue.QueueEntry.wanted
+        {entry n false false (by simp at h; rcases h with h | h | h <;> subst h <;> scalar_tac) with
+          member := some ⟨⟨2#u32,by scalar_tac⟩⟩, after_provider := after} table
+        (Slice.from [true,loaded] (by scalar_tac))).match with
+    | .ok m => some (m.map fun x : Std.Usize => x.val)
+    | _ => none
+
+def DrainWanted := [chosen false false,chosen true false,chosen false true]
+def DrainUnmet := [4#usize,8#usize,16#usize].attach.map fun ⟨n,h⟩ =>
+    match (bald_resolve_lazy_table.EntryRef.unmet (T1 := Unit) ⟨fun _ _ => ok true⟩
+        (entry n false false (by simp at h; rcases h with h | h | h <;> subst h <;> scalar_tac)).entry table ()).match with
+    | .ok b => some b
+    | _ => none
+
+/-- The definition of each kind of symbol, and what it stores over a byte. -/
+def WriteKinds : List (Option (Option Nat)) :=
+  let empty : Slice Std.U8 := Slice.from [] (by scalar_tac)
+  [bald_input_facts.member.LazySym.StrongUndef empty,.WeakUndef empty,.Def empty,.Common empty,.StrongDef empty].map fun s =>
+    match (bald_resolve_extract_queue.defines s).match with
+    | .ok d => some (d.map fun d => match d with | .None => 0 | .Weak => 1 | .Common => 2 | .Real => 3)
+    | _ => none
+
+def WriteRaise : List (List (Option (Option Nat))) :=
+  [bald_resolve_lazy_table.Definition.Weak,.Common,.Real].map fun d => [0#u8,2#u8,3#u8].map fun b =>
+    match (d.promotion b).match with
+    | .ok r => some (r.map fun x : Std.U8 => x.val)
+    | _ => none
+
 end References
 
 abbrev PickFirst := Providers.PickFirst
@@ -127,10 +166,15 @@ abbrev PickOnly := Providers.PickOnly
 abbrev PickUpgrade := Providers.PickUpgrade
 abbrev MemberLoaded := Providers.MemberLoaded
 abbrev MemberFrom := Providers.MemberFrom
+abbrev SeedFrom := Providers.SeedFrom
 abbrev SeedPlain := References.SeedPlain
 abbrev SeedUpgrade := References.SeedUpgrade
 abbrev SeedHidden := References.SeedHidden
 abbrev LateAfter := References.LateAfter
 abbrev LateScript := References.LateScript
+abbrev DrainWanted := References.DrainWanted
+abbrev DrainUnmet := References.DrainUnmet
+abbrev WriteKinds := References.WriteKinds
+abbrev WriteRaise := References.WriteRaise
 
 end DrainStepCases

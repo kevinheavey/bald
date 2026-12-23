@@ -116,7 +116,7 @@ def competition(ref, bald, cc):
         native(ref, bald, opts, ["both.o", *order], 42+i)
     library(ref, cc, "conflict", "int token=37;")
     run(ref, "-o", "bad", *hosted("both.o", "conflict.so", "second.so", "first.so"),
-        failure="disagrees about whether token is thread-local")
+        failure="token is thread-local in one definition and not in another")
 
 
 def functions(ref, bald, cc):
@@ -159,7 +159,7 @@ def chain(ref, bald, cc):
     # The library that outer.so needs is there, but does not define its function.
     build(cc, "wrong.o", [], "int less(void){return 9;}")
     link(ref, "wrong.so", ["-shared", "-soname", "inner.so", "wrong.o"])
-    run(ref, "-o", "missing", *hosted(*files, "wrong.so"), failure="outer.so: undefined reference to `more'")
+    run(ref, "-o", "missing", *hosted(*files, "wrong.so"), failure="outer.so: undefined reference to `more@NEXT_1'")
     require(not Path("missing").exists(), "published a program without a function")
 
 
@@ -183,7 +183,7 @@ def owner(ref, bald, cc):
     require(needed(again) == needed(out), "indirect dependency became direct")
     exercise(again, b"")
     run(ref, "-o", "missing", *hosted(*files, "wrong.so", INTERP),
-        failure="owner.so: undefined reference to `more'")
+        failure="owner.so: undefined reference to `more@NEXT_1'")
 
 
 def copies(ref, bald, cc):

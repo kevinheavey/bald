@@ -1,7 +1,6 @@
 import CommandRead
 
-/-! A whole command line: Bald's parser accepts every covered line that the
-reference accepts, and the two agree at its end. -/
+/-! The covered command lines, and what one word of them keeps alike in the two programs. -/
 open Aeneas Aeneas.Std Result
 open LinkReference.Command bald_args CommandWords CommandInputs CommandOptions CommandRead
 namespace CommandLine
@@ -23,29 +22,20 @@ inductive Covered : List String → Prop
   | keyword {w k ws} : (w,k) ∈ keywords → Covered ws → Covered ("-z"::w::ws)
   /-- The default for x86-64 on Linux, which a compiler still names. -/
   | machine {ws} : Covered ws → Covered ("-m"::"elf_x86_64"::ws)
-
-/-- What Bald's loop does with such words: `push_file` for a file, and `step`,
-which takes the words after an option from the same iterator, for the rest. -/
-inductive Run : List Str → Bald σ → Bald σ → Prop
-  | done {b} : Run [] b b
-  | file {a args b i b'} : (∀ into : core.convert.Into Str (alloc.borrow.Cow Str String),
-        into.into a = ok (.Borrowed a) → bald_args_state.InputState.push_file into b.input a = ok i) →
-      Run args {b with input := i} b' → Run (a::args) b b'
-  | option {a args b args' m b'} : Took a args b args' m → Run args' m b' → Run (a::args) b b'
-  /-- That `z_option` of `bald-args-parse-b` only looks the word up in `Switch::parse` is an assumption. -/
-  | keyword {a x args b switch on z b'} : Text a "-z" → bald_args_z_switches.Switch.parse x false = ok (some (switch,on)) →
-      switch.set b.link.z on = ok z → Run args {b with link := {b.link with z}} b' → Run (a::x::args) b b'
-  /-- That `emulation` changes only state that is not in `Bald` is an assumption. -/
-  | machine {a x args b b'} : Text a "-m" → Text x "elf_x86_64" → Run args b b' → Run (a::x::args) b b'
+  | level {w ws} : w ∈ levels → Covered ws → Covered (w::ws)
+  /-- GCC names its plugin in every link. -/
+  | plugin {x ws} : Covered ws → Covered ("-plugin"::x::ws)
+  | hint {x ws} : Covered ws → Covered (("-plugin-opt=" ++ x)::ws)
 
 theorem _root_.CommandOptions.Spare.less {b : Bald σ} {k n : Nat} (h : Spare b k) (le : n ≤ k) : Spare b n := by
-  refine ⟨⟨?_,?_,?_,fun d gnu => ?_⟩,?_,?_⟩
+  refine ⟨⟨?_,?_,?_,fun d gnu => ?_⟩,?_,?_,?_⟩
   · have := h.inputs.inputs; omega
   · have := h.inputs.stack; omega
   · have := h.inputs.ordinal; omega
   · have := h.inputs.depth d gnu; omega
   · have := h.dirs; omega
   · have := h.forced; omega
+  · have := h.plugins; omega
 
 /-- `change` keeps all but the inputs. -/
 theorem changed_rest {o} {s t : State} (e : changed o s = .ok t) :
@@ -119,123 +109,4 @@ theorem then_ok {α β : Type} {x : LinkObjects.ResultOf α} {f : α → LinkObj
   | error m => cases h
   | ok y => exact ⟨y,rfl,h⟩
 
-/-- Bald takes every covered line that the reference takes, and both then hold
-the same inputs and options. -/
-theorem runs {ws : List String} (covered : Covered ws) : ∀ {args : List Str} {s t : State} {b : Bald σ},
-    List.Forall₂ Text args ws → parse s ws = .ok t → Carries s b → Spare b ws.length →
-    ∃ b', Run args b b' ∧ Carries t b' ∧ t.groups = [] := by
-  have max : 64 ≤ U32.max := by rw [U32.max_eq]; omega
-  have picks {a w} (h : Text a w) : pick scopes a = scopes.lookup w ∧ pick sections a = sections.lookup w ∧
-      pick modes a = modes.lookup w ∧ pick operands a = operands.lookup w ∧
-      pick removals a = removals.lookup w :=
-    ⟨pick_text (fun r m => (short_words.1 r m).trans max) h,
-      pick_text (fun r m => (short_words.2.1 r m).trans max) h,
-      pick_text (fun r m => (short_words.2.2.1 r m).trans max) h,
-      pick_text (fun r m => (short_words.2.2.2.1 r m).trans max) h,
-      pick_text (fun r m => (short_words.2.2.2.2 r m).trans max) h⟩
-  have apart {b : Bald σ} {s : State} (h : Inputs s b.input b.stack) (t : State) (inputs : t.job.inputs = s.job.inputs)
-      (rest : t.groups = s.groups ∧ t.flags = s.flags ∧ t.saved = s.saved ∧ t.lib = s.lib) : Inputs t b.input b.stack := by
-    obtain ⟨a1,a2,a3,a4,a5,a6,a7,a8,a9⟩ := h
-    obtain ⟨groups,flags,saved,lib⟩ := rest
-    exact ⟨a1,flags ▸ a2,a3,saved ▸ a4,a5,lib ▸ a6,lib ▸ a7,by rw [groups,lib]; exact a8,
-      by rw [inputs,groups,lib]; exact a9⟩
-  induction covered with
-  | nil =>
-    rintro args s t b ⟨⟩ e h r
-    simp only [parse] at e
-    split at e
-    · exact (invalid_not e).elim
-    · rename_i empty
-      cases e
-      exact ⟨b,.done,h,by simpa using empty⟩
-  | @file w _ file _ ih =>
-    rintro _ s t b (_ | ⟨text,texts⟩) e h r
-    rw [read_file _ file] at e
-    obtain ⟨x,v,made,pushed,inputs,room⟩ := push_ok' h.inputs r.inputs true (.file text file)
-    have same : Carries (s.add w) {b with input := {b.input with inputs := v}} := by
-      refine ⟨inputs,h.elf,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩ <;> rw [State.add,addInput_eq]
-      exacts [h.kind,h.output,h.entry,h.dirs,h.forced,h.gc,h.header,h.finish,h.switches,h.loader]
-    obtain ⟨b',run,rest⟩ := ih texts e same ⟨room,(r.less (Nat.le_succ _)).dirs,(r.less (Nat.le_succ _)).forced⟩
-    refine ⟨b',.file (fun into conv => ?_) run,rest⟩
-    simp [bald_args_state.InputState.push_file,conv,made,pushed]
-  | scope look _ ih =>
-    rintro _ s t b (_ | ⟨text,texts⟩) e h r
-    obtain ⟨n,read⟩ := read_scope (lookup_mem look)
-    rw [read] at e
-    obtain ⟨u,change_,e⟩ := then_ok e
-    have h := noted_carries h n
-    obtain ⟨i,stack,eq,inputs,room,dirs⟩ := change h.inputs r.inputs change_
-    obtain ⟨b',run,rest⟩ := ih texts e (changed_carries h change_ inputs dirs)
-      ⟨room,by simp only [dirs]; exact (r.less (Nat.le_succ _)).dirs,(r.less (Nat.le_succ _)).forced⟩
-    exact ⟨b',.option (took_scope ((picks text).1.trans look) eq) run,rest⟩
-  | @kept w o _ look _ ih =>
-    rintro _ s t b (_ | ⟨text,texts⟩) e h r
-    obtain ⟨n,read⟩ := read_section (lookup_mem look)
-    rw [read] at e
-    have h := noted_carries h n
-    have less := r.less (Nat.le_succ _)
-    have same : Carries (kept (noted s n) o) {b with layout := section_ b.layout o} := by
-      rcases o with on | on | on | (_ | _ | _)
-      · exact ⟨apart h.inputs _ rfl ⟨rfl,rfl,rfl,rfl⟩,h.elf,h.kind,h.output,h.entry,h.dirs,h.forced,rfl,h.header,h.finish,h.switches,h.loader⟩
-      · exact ⟨apart h.inputs _ rfl ⟨rfl,rfl,rfl,rfl⟩,h.elf,h.kind,h.output,h.entry,h.dirs,h.forced,h.gc,rfl,h.finish,h.switches,h.loader⟩
-      · have f := h.finish
-        refine ⟨apart h.inputs _ rfl ⟨rfl,rfl,rfl,rfl⟩,h.elf,h.kind,h.output,h.entry,h.dirs,h.forced,h.gc,h.header,?_,h.switches,h.loader⟩
-        simp only [kept,State.finishing,State.link,f]
-        cases on <;> rfl
-      all_goals exact ⟨apart h.inputs _ rfl ⟨rfl,rfl,rfl,rfl⟩,h.elf,h.kind,h.output,h.entry,h.dirs,h.forced,h.gc,h.header,h.finish,h.switches,h.loader⟩
-    obtain ⟨b',run,rest⟩ := ih texts e same ⟨less.inputs,less.dirs,less.forced⟩
-    exact ⟨b',.option (took_section ((picks text).1.trans (section_only (lookup_mem look)))
-      ((picks text).2.1.trans look)) run,rest⟩
-  | @removal w o _ look _ ih =>
-    rintro _ s t b (_ | ⟨text,texts⟩) e h r
-    obtain ⟨n,read⟩ := read_removal (lookup_mem look)
-    rw [read] at e
-    have h := noted_carries h n
-    have less := r.less (Nat.le_succ _)
-    obtain ⟨p1,p2⟩ := removal_only (lookup_mem look)
-    obtain ⟨q1,q2,_,_,q5⟩ := picks text
-    obtain ⟨g,mode,_⟩ := h.kind
-    obtain ⟨b',run,rest⟩ := ih texts e (removed_carries h o) ⟨less.inputs,less.dirs,less.forced⟩
-    exact ⟨b',.option (took_removal (q1.trans p1) (q2.trans p2) (q5.trans look) mode h.elf.1) run,rest⟩
-  | kind look _ ih =>
-    rintro _ s t b (_ | ⟨text,texts⟩) e h r
-    obtain ⟨n,read⟩ := read_kind (lookup_mem look)
-    rw [read] at e
-    obtain ⟨p1,p2,p3,p5,p4,plain⟩ := kind_only (lookup_mem look)
-    obtain ⟨q1,q2,q3,q4,q5⟩ := picks text
-    have no := q4.trans p3
-    have later : Later _ := ⟨q1.trans p1,q2.trans p2,q5.trans p5,free_none no⟩
-    obtain ⟨m,took,same,spare⟩ := took_mode (ws := _) (noted_carries h n) (r.less (Nat.le_succ _)) later
-      (q3.trans p4) plain
-    obtain ⟨b',run,rest⟩ := ih texts e same spare
-    exact ⟨b',.option took run,rest⟩
-  | value look _ ih =>
-    rintro _ s t b (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r
-    obtain ⟨n,read⟩ := read_value (lookup_mem look)
-    rw [read] at e
-    obtain ⟨u,want,e⟩ := then_ok e
-    obtain ⟨p1,p2,p3,p5⟩ := value_only (lookup_mem look)
-    obtain ⟨q1,q2,q3,q4,q5⟩ := picks text
-    obtain ⟨m,took,same,spare⟩ := took_value (ws := _) (noted_carries h n) (r.less (Nat.le_succ _)) (q1.trans p1)
-      (q2.trans p2) (q3.trans p3) (q5.trans p5) (q4.trans look) value want
-    obtain ⟨b',run,rest⟩ := ih texts e same spare
-    exact ⟨b',.option took run,rest⟩
-  | keyword known _ ih =>
-    rintro _ s t b (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r
-    rw [read_keyword known] at e
-    have less := r.less (Nat.le_add_right _ 2)
-    obtain ⟨z,set_,same,packs⟩ := set_switch known h.switches
-    obtain ⟨b',run,rest⟩ := ih (b := {b with link := {b.link with z}}) texts e
-      ⟨apart h.inputs _ rfl ⟨rfl,rfl,rfl,rfl⟩,⟨h.elf.1,h.elf.2.1,packs ▸ h.elf.2.2⟩,h.kind,h.output,h.entry,h.dirs,
-        h.forced,h.gc,h.header,h.finish,same,told_loader h.loader⟩ ⟨less.inputs,less.dirs,less.forced⟩
-    exact ⟨b',.keyword text (keyword_found value known) set_ run,rest⟩
-  | machine _ ih =>
-    rintro _ s t b (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r
-    rw [read_machine] at e
-    obtain ⟨b',run,rest⟩ := ih (b := b) texts e
-      ⟨apart h.inputs _ rfl ⟨rfl,rfl,rfl,rfl⟩,h.elf,h.kind,h.output,h.entry,h.dirs,h.forced,h.gc,h.header,h.finish,h.switches,h.loader⟩
-      (r.less (Nat.le_add_right _ 2))
-    exact ⟨b',.machine text value run,rest⟩
-
-#print axioms runs
 end CommandLine

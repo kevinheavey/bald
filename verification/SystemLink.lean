@@ -101,7 +101,8 @@ def Fate.kept (x : Fate) (index : HashMap String Nat) : List Key :=
 
 /-- Checks of the chosen files that need no layout. -/
 def closed (o : Options) (inputs : List Input) (r : Resolved) : Result Unit := do
-  if !o.loose.getD (o.kind == .shared) then r.complete inputs o.ignored
+  if !o.loose.getD (o.kind == .shared) then r.complete o.lazy inputs o.ignored
+  if !o.lazy then r.consistent
   if o.alone then
     if let some lib := r.libraries[0]? then throw s!"{lib.path}: shared library in a static link"
 
@@ -111,7 +112,7 @@ def settleNames (o : Options) (inputs : List Input) : Result (Fate × HashMap St
   let o := {o with script}
   let r ← r.adjust o
   let _ ← closed o inputs r
-  let r ← r.localize o
+  let r ← (r.surround o.lazy inputs).localize o
   return (Fate.make o (Thunk.add o (Linkage.make r)),r.index)
 
 /-- The sections of the output, ready to be placed. -/
@@ -130,10 +131,11 @@ def Linkage.wants (l : Linkage) (file symbol : Nat) : Option Nat :=
 def Linkage.demands (l : Linkage) (atoms : List Atom) : List Nat :=
   atoms.flatMap fun a => a.data.relocs.toList.flatMap fun r => (r.symbol :: r.less.toList).filterMap (l.wants a.file)
 
-/-- Keep only some libraries. Nothing defines the names of the others. -/
+/-- Keep only some libraries. Nothing defines the names of the others, but they still count for exports. -/
 def Resolved.release (r : Resolved) (stays : Nat → Bool) : Resolved :=
   {r with
     libraries := (((List.range r.libraries.size).filter stays).map (r.libraries[·]!)).toArray
+    outside := r.outside ++ ((List.range r.libraries.size).filter (!stays ·)).map (r.libraries[·]!)
     globals := r.globals.map fun g => match g.owner with
       | .shared n s => {g with owner := if stays n then .shared ((List.range n).filter stays).length s else .undefined}
       | _ => g}

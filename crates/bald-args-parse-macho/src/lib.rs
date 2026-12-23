@@ -97,7 +97,12 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
         "-syslibroot" => state.macho.syslibroot.push(PathBuf::from(next("-syslibroot")?)),
         // Driver defaults that bald already follows. Imports are bound at
         // load time, none lazily.
-        "-dynamic" | "-no_dead_strip_inits_and_terms" | "-bind_at_load" => {}
+        "-dynamic" | "-bind_at_load" => {}
+        "-no_dead_strip_inits_and_terms" => state.macho.warnings.push(
+            "option -no_dead_strip_inits_and_terms is deprecated and unnecessary: \
+             initializers and terminators are never dead stripped"
+                .into(),
+        ),
         // How a common symbol meets a dylib's definition: the object's
         // common is used, as ld64's default (`ignore_dylibs`) has it.
         "-commons" => {

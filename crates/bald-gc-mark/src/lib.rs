@@ -1,17 +1,16 @@
 #![forbid(unsafe_code)]
 
+use bald_gc_closure::targets::{Definitions, TargetCache, file_targets};
 use bald_gc_closure::{GcGraphView, GcTarget, drain_pre, fde_fixpoint};
 use bald_gc_pre::{GcPre, dense_idx, script_keep_roots};
 use bald_gc_start_stop::StartStop;
 use bald_gc_start_stop::exports::{dynamic_list_roots, dynamic_reference_roots, exported_section_roots};
-use bald_gc_state::{FramePolicy, GroupRing, Live, definition_section, group_ring, sweep_pre};
+use bald_gc_state::{FramePolicy, GroupRing, Live, group_ring, sweep_pre};
 use bald_gc_unwind::{ArmedFdeGroup, ArmedFdes, Fde, append_link_order_edges, arm_fdes};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, ObjectFile, SectionId, SymbolId};
-use bald_parallel_write::prefetch_read;
 use bald_resolve_types::{Definition, GcParents, Resolution};
 use rayon::prelude::*;
-use std::sync::atomic::{AtomicU64, Ordering};
 /// Mark state carried across the staged (resolve-overlapped) gc:
 /// `gc_early` builds it at the phase2/merge boundary, `gc_drain` runs the
 /// fixpoint concurrently with `resolve_finish`, and `gc_finish` applies
@@ -31,84 +30,62 @@ pub struct GcEarly<'link> {
     def_sections: Vec<u32>,
 }
 
-/// Each global's GC target, filled the first time any file's referenced-symbol
-/// bitmap reaches it: most referenced globals (libc, runtime and common
-/// helpers) are named by many files, and a hit skips the definition and the
-/// defining symbol's section index, two dependent misses. Words: 0 unknown,
-/// `NO_TARGET` for a global with no input section, else the `GcTarget`.
-struct TargetCache<'link>(&'link [AtomicU64]);
+/// Definitions between the phases of resolution, for [`gc_early`].
+struct MidDefinitions<'a, 'link> {
+    files: &'a [FileRef<'link>],
+    mid: &'a bald_resolve_shards::ResolveMid<'link>,
+}
 
-#[repr(transparent)]
-struct CachedTarget(u64);
-impl CachedTarget {
-    const NO_TARGET: u64 = u64::MAX;
+impl Definitions for MidDefinitions<'_, '_> {
     #[inline]
-    fn decode(self) -> Option<GcTarget> {
-        match self.0 {
-            0 => None,
-            Self::NO_TARGET => Some(GcTarget::UNRESOLVED),
-            raw => Some(GcTarget::from_raw(raw)),
-        }
+    fn slot(&self, file: FileId, symbol: usize) -> Option<usize> {
+        let local = symbol.checked_sub(self.files[file.index()].first_global)?;
+        Some(self.mid.file_globals[file.index()][local].index())
     }
     #[inline]
-    fn resolved(target: GcTarget) -> Self {
-        Self(if target.raw() == 0 { Self::NO_TARGET } else { target.raw() })
+    fn definition(&self, slot: usize) -> &Definition {
+        &self.mid.globals[slot].def
     }
 }
 
-impl<'link> TargetCache<'link> {
-    fn new(par: &bald_par::Par, storage: &'link LinkStorage, len: usize) -> Self {
-        // Arena slices are virgin zeroed pages, never recycled heap blocks
-        // that would first be cleared serially: only referenced globals'
-        // words are touched.
-        let words = storage.with_arena(|arena| arena.slice_zeroed::<AtomicU64>(len));
-        // Lookups read a slot before they write it. A first read of a virgin
-        // page maps the shared zero page, and the write after it copies the
-        // page and flushes every worker's TLB, while workers contend for the
-        // page-table lock. Fault a large table in for writing first, one
-        // span per worker.
-        if len >= 1 << 16 {
-            par.chunks_mut(words, 1 << 15).for_each(|span| {
-                for word in span.iter().step_by(4096 / std::mem::size_of::<AtomicU64>()) {
-                    word.store(0, Ordering::Relaxed);
-                }
-            });
-        }
-        Self(words)
-    }
+/// Final definitions. `CONDITIONAL` sees through those that a linker script
+/// replaced.
+struct FinalDefinitions<'a, 'link, const CONDITIONAL: bool> {
+    files: &'a [FileRef<'link>],
+    resolution: &'a Resolution<'link>,
+}
 
+impl<const CONDITIONAL: bool> Definitions for FinalDefinitions<'_, '_, CONDITIONAL> {
     #[inline]
-    fn get(&self, key: usize, resolve: impl FnOnce() -> Option<InputSectionId>) -> GcTarget {
-        let Some(slot) = self.0.get(key) else {
-            return resolve().map_or(GcTarget::UNRESOLVED, GcTarget::resolved);
-        };
-        if let Some(target) = CachedTarget(slot.load(Ordering::Relaxed)).decode() {
-            return target;
+    fn slot(&self, file: FileId, symbol: usize) -> Option<usize> {
+        let global = symbol.checked_sub(self.files[file.index()].first_global)?;
+        let slot = self.resolution.file_globals.get(file.index())?.get(global)?.index();
+        (slot < self.resolution.globals.len()).then_some(slot)
+    }
+    #[inline]
+    fn definition(&self, slot: usize) -> &Definition {
+        let def = &self.resolution.globals[slot].def;
+        if CONDITIONAL && matches!(def, Definition::LinkerDefined) {
+            let id = GlobalId::from_usize_unchecked(slot);
+            self.resolution.rejected_symbols.get(&id).and_then(|s| s.original.as_ref()).unwrap_or(def)
+        } else {
+            def
         }
-        let target = resolve().map_or(GcTarget::UNRESOLVED, GcTarget::resolved);
-        slot.store(CachedTarget::resolved(target).0, Ordering::Relaxed);
-        target
     }
 }
 
-/// `key_of` names a referenced global symbol's cache slot and its definition
-/// (not read on a cache hit); `None` leaves the symbol without a target.
-/// `recorded[key]`, when present and nonzero, is a section definition's
-/// section index + 1 (`ResolveMid::def_sections`): its symbol is not read.
+/// `keys` is the number of global slots. [`file_targets`] describes `recorded`.
 #[expect(clippy::too_many_arguments, reason = "the link's GC inputs, and the Par its parallel passes start from")]
-fn prepare_gc<'link, 'd, F>(
+fn prepare_gc<'link, D: Definitions>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
     pre: GcPre<'link>,
     keys: usize,
     (lld, replacing, relocatable, record): (bool, bool, bool, bool),
-    (key_of, recorded): (F, &[u32]),
+    (definitions, recorded): (&D, &[u32]),
     discarded: &[Option<Vec<bool>>],
-) -> GcEarly<'link>
-where
-    F: Fn(FileId, SymbolId) -> Option<(usize, &'d Definition)> + Sync,
-{
+) -> GcEarly<'link> {
     let live = Live::recording(files, record);
     let mut worklist = Vec::new();
     let cache = TargetCache::new(par, storage, keys);
@@ -118,47 +95,11 @@ where
     let targets: Vec<&'link [GcTarget]> = par
         .iter(files)
         .enumerate()
-        .map(|(fi, obj)| {
+        .map(|(fi, _)| {
             let nref = *pre.rank[fi].last().unwrap_or(&0) as usize;
             let t: &'link mut [GcTarget] = storage.with_arena(|arena| arena.slice_zeroed(nref));
-            let referenced = || {
-                pre.referenced[fi].iter().enumerate().flat_map(|(w, &bits)| {
-                    std::iter::successors(Some(bits).filter(|&b| b != 0), |&b| Some(b & (b - 1)).filter(|&b| b != 0))
-                        .map(move |b| w * 64 + b.trailing_zeros() as usize)
-                })
-            };
-            // Each referenced symbol's key is found `AHEAD` symbols early,
-            // prefetching its cache slot and definition, and waits in a ring.
-            const AHEAD: usize = 8;
-            let lookup = |i: usize| {
-                let (key, def) = (i < obj.symbols.len())
-                    .then(|| key_of(FileId::from_usize_unchecked(fi), SymbolId::from_usize_unchecked(i)))
-                    .flatten()?;
-                if let Some(slot) = cache.0.get(key) {
-                    prefetch_read(slot);
-                }
-                prefetch_read(def);
-                Some((key, def))
-            };
-            let mut ahead = referenced();
-            let mut ring = [None; AHEAD];
-            for slot in &mut ring {
-                *slot = ahead.next().and_then(lookup);
-            }
-            let mut di = 0usize;
-            for _ in referenced() {
-                let next = ahead.next().and_then(lookup);
-                if let Some((key, def)) = std::mem::replace(&mut ring[di % AHEAD], next) {
-                    t[di] = cache.get(key, || match (recorded.get(key), def) {
-                        (Some(&section), &Definition::Section(r)) if section != 0 => {
-                            Some(InputSectionId::new(r.file, SectionId::from_u32(section - 1)))
-                        }
-                        _ => definition_section(files, *def),
-                    });
-                }
-                di += 1;
-            }
-            debug_assert_eq!(di, nref);
+            let file = FileId::from_usize_unchecked(fi);
+            file_targets(files, file, pre.referenced[fi], definitions, recorded, &cache, t);
             &*t
         })
         .collect();
@@ -231,23 +172,8 @@ pub fn gc_early<'link>(
     discarded: &[Option<Vec<bool>>],
 ) -> GcEarly<'link> {
     let keys = mid.globals.len();
-    let mut early = prepare_gc(
-        par,
-        storage,
-        files,
-        pre,
-        keys,
-        policy,
-        (
-            |file, symbol| {
-                let obj = &files[file.index()];
-                let local = symbol.index().checked_sub(obj.first_global)?;
-                Some(mid.peek_def(file, local))
-            },
-            &def_sections,
-        ),
-        discarded,
-    );
+    let mut early =
+        prepare_gc(par, storage, files, pre, keys, policy, (&MidDefinitions { files, mid }, &def_sections), discarded);
     early.def_sections = def_sections;
     if let Some(&Definition::Section(r)) = mid.lookup_def(entry)
         && let Some(x) = files[r.file.index()].sym_real_section(r.sym.index())
@@ -349,25 +275,7 @@ fn collect_resolved<'link, const CONDITIONAL: bool>(
         pre,
         keys,
         (lld, replacing, inputs.relocatable, record),
-        (
-            |file, symbol| {
-                let obj = &files[file.index()];
-                let global = symbol.index().checked_sub(obj.first_global)?;
-                let global_index = *resolution.file_globals.get(file.index())?.get(global)?;
-                let global = resolution.globals.get(global_index.index())?;
-                let def = if CONDITIONAL && matches!(global.def, Definition::LinkerDefined) {
-                    resolution
-                        .rejected_symbols
-                        .get(&global_index)
-                        .and_then(|s| s.original.as_ref())
-                        .unwrap_or(&global.def)
-                } else {
-                    &global.def
-                };
-                Some((global_index.index(), def))
-            },
-            &[],
-        ),
+        (&FinalDefinitions::<CONDITIONAL> { files, resolution }, &[]),
         inputs.discarded,
     );
     // Root the entry as `gc_early` does: it reaches most of the image, and
@@ -573,7 +481,7 @@ pub fn gc_finish<'link>(par: &bald_par::Par, early: GcEarly<'link>, inputs: GcIn
     let dead = if swept * 2 >= collectable && !def_sections.is_empty() && def_sections.len() <= resolution.globals.len()
     {
         recorded_dead_globals(par, resolution, &def_sections, &pre, &live)
-    } else if swept * 2 >= collectable && referenced * 2 >= cache.0.len() {
+    } else if swept * 2 >= collectable && referenced * 2 >= cache.len() {
         dead_globals(par, &cache, &pre, &live)
     } else {
         Vec::new()
@@ -621,10 +529,10 @@ fn recorded_dead_globals(
 /// stays zero and its section is dropped, which layout takes from this bit
 /// without reading the global's record, its defining symbol or placement.
 fn dead_globals(par: &bald_par::Par, cache: &TargetCache<'_>, pre: &GcPre<'_>, live: &Live) -> Vec<u64> {
-    let mut dead = vec![0u64; cache.0.len().div_ceil(64)];
+    let mut dead = vec![0u64; cache.len().div_ceil(64)];
     par.iter_mut(&mut dead).enumerate().for_each(|(word, bits)| {
-        for (offset, slot) in cache.0[word * 64..((word + 1) * 64).min(cache.0.len())].iter().enumerate() {
-            let Some(section) = CachedTarget(slot.load(Ordering::Relaxed)).decode().and_then(GcTarget::section) else {
+        for slot in word * 64..((word + 1) * 64).min(cache.len()) {
+            let Some(section) = cache.get(slot).and_then(GcTarget::section) else {
                 continue;
             };
             let index = section.section().index();
@@ -632,7 +540,7 @@ fn dead_globals(par: &bald_par::Par, cache: &TargetCache<'_>, pre: &GcPre<'_>, l
                 .get(index / 64)
                 .is_some_and(|word| word & (1 << (index % 64)) != 0);
             if collectable && !live.get(section) {
-                *bits |= 1 << offset;
+                *bits |= 1 << (slot % 64);
             }
         }
     });

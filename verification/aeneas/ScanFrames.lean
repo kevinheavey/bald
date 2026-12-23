@@ -118,11 +118,12 @@ structure Stream (sink : Sink S) (words : S → List Nat) : Prop where
   fde : ∀ s w s', sink.fde s w = ok s' → words s' = words s ++ [w.val]
   fdes : ∀ s ws s', sink.fdes s ws = ok s' → words s' = words s ++ ws.val.map (·.val)
   referenced : ∀ s n s', sink.referenced s n = ok s' → words s' = words s
+  personality : ∀ s n s', sink.personality s n = ok s' → words s' = words s
 
 /-- The symbols of the relocations in this range. -/
 def symbols (rs : List bald_elf_abi.Rela) (start stop : Nat) : List Nat := ((rs.drop start).take (stop - start)).map symbolOf
 
-private theorem symbols_next {rs : List bald_elf_abi.Rela} {start stop : Nat} {r} (h : rs[start]? = some r) (more : start < stop) :
+theorem symbols_next {rs : List bald_elf_abi.Rela} {start stop : Nat} {r} (h : rs[start]? = some r) (more : start < stop) :
     symbols rs start stop = symbolOf r :: symbols rs (start+1) stop := by
   obtain ⟨inside,is⟩ := List.getElem?_eq_some_iff.mp h
   unfold symbols

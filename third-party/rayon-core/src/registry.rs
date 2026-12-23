@@ -169,7 +169,8 @@ pub(super) fn global_registry() -> &'static Arc<Registry> {
             let the_registry = unsafe { &*ptr::addr_of!(THE_REGISTRY) };
             the_registry.as_ref().ok_or(err)
         })
-        .expect("The global thread pool has not been initialized.")
+        // Reported where it failed; a panic message would call this a bug.
+        .unwrap_or_else(|error| std::panic::resume_unwind(Box::new(error.to_string())))
 }
 
 /// Starts the worker threads (if that has not already happened) with
@@ -221,6 +222,18 @@ fn default_global_registry() -> Result<Arc<Registry>, ThreadPoolBuildError> {
         if fallback_result.is_ok() {
             return fallback_result;
         }
+    }
+
+    // A limit on the process's threads or memory: one worker still finishes
+    // the work. The calling thread cannot stand in for it, because other
+    // threads would wait for this one to come back to the pool.
+    if matches!(&result, Err(ThreadPoolBuildError { kind: ErrorKind::IOError(_) })) && !unsupported {
+        let narrow = Registry::new(ThreadPoolBuilder::new().num_threads(1));
+        if let Err(error @ ThreadPoolBuildError { kind: ErrorKind::IOError(cause) }) = &narrow {
+            use std::io::Write as _;
+            let _ = writeln!(std::io::stderr(), "bald: error[environment]: {error}: {cause}");
+        }
+        return narrow;
     }
 
     result

@@ -160,11 +160,6 @@ impl Claimed {
     pub fn claim(&mut self, base: u64, len: u64) -> Option<ClaimedRange> {
         reserve(self, base, len)
     }
-
-    /// Every claim, as (start, end) by start.
-    pub fn ranges(&self) -> Vec<(u64, u64)> {
-        self.0.iter().map(|(&start, &end)| (start, end)).collect()
-    }
 }
 
 #[test]
@@ -177,6 +172,11 @@ fn distinct_claims_must_not_overlap() {
 }
 
 impl Claimed {
+    /// Every claim, as (start, end) by start.
+    pub fn ranges(&self) -> Vec<(u64, u64)> {
+        self.0.iter().map(|(&start, &end)| (start, end)).collect()
+    }
+
     /// Aliases within one segment must agree on its original base.
     pub fn retain(&mut self, slot: &mut Option<SegmentPlacement>, base: u64, len: u64) -> Result<(), &'static str> {
         match *slot {

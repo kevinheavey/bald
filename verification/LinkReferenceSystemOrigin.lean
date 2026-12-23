@@ -191,6 +191,7 @@ theorem plan_inputs {j : Command.Job} {disk : Files} {x : SystemLink.Image} {sta
     obtain ⟨_,failed,_⟩ := snap_ok.mp ok
     cases (show (Except.error _ : CoreLink.Result _) = Except.ok _ from failed)
   · simp only [none_,Bool.false_eq_true,ite_false] at ok
+    obtain ⟨more,_,ok⟩ := snap_ok.mp ok
     have ok := lift_ok.mp ok
     simp only [whole] at ok
     obtain ⟨⟨_,_⟩,same,ok⟩ := CoreLink.bind_ok.mp ok
@@ -207,7 +208,14 @@ theorem plan_inputs {j : Command.Job} {disk : Files} {x : SystemLink.Image} {sta
           obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
           cases ok; rfl
       subst this
-      exact ⟨o,_,inputs,made,fun f hf => inputs_opened opened f (go_objects inputs ▸ hf)⟩
+      -- The libraries behind others have no objects.
+      refine ⟨o,_,_,made,fun f hf => inputs_opened opened f ?_⟩
+      rw [go_objects]
+      rcases List.mem_append.mp (List.flatMap_append ▸ hf) with hf | hf
+      · exact hf
+      · obtain ⟨_,mem,hf⟩ := List.mem_flatMap.mp hf
+        obtain ⟨_,_,rfl⟩ := List.mem_map.mp mem
+        cases hf
 
 /-- A relocation of a section as the disk has it: a row of a relocation table in an object. -/
 structure Relocation (disk : Files) (r : Reader) (q : SystemLink.Reloc) where

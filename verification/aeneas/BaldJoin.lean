@@ -9,7 +9,8 @@ open CoreLink (Files)
 open LinkResolve hiding Demand
 variable {σ : Type} [Foreign σ] {s : Stages σ}
 
-theorem readable (ok : ParseClaim s) {raw : List (ByteArray × bald_input_origin.Origin)} {us} (ran : raw.mapM s.parse = some us) :
+theorem readable (ok : ParseClaim s) {raw : List (ByteArray × bald_input_origin.Origin)} {us} (ran : raw.mapM s.parse = some us)
+    (plain : ∀ b ∈ raw.map Prod.fst, Unmarked b) :
     SameReading us (raw.map Prod.fst) ∧ Tabled s.look us (raw.map Prod.fst) ∧ us.map (·.file.origin) = raw.map Prod.snd := by
   induction raw generalizing us with
   | nil =>
@@ -18,9 +19,10 @@ theorem readable (ok : ParseClaim s) {raw : List (ByteArray × bald_input_origin
   | cons b bs ih =>
     simp only [List.mapM_cons,Option.bind_eq_bind,Option.bind_eq_some_iff,Option.pure_def,Option.some.injEq] at ran
     obtain ⟨u,head,vs,tail,rfl⟩ := ran
-    exact ⟨.cons (fun f read => ok.sound _ _ f head read) (ih tail).1,
-      .cons (fun f read => ok.indexed _ _ f head read) (ih tail).2.1,
-      by simp only [List.map_cons,ok.origin _ _ head,(ih tail).2.2]⟩
+    have rest : ∀ b ∈ bs.map Prod.fst, Unmarked b := fun b mem => plain b (List.mem_cons_of_mem _ mem)
+    exact ⟨.cons (fun f read => ok.sound _ _ f (plain _ (by simp)) head read) (ih tail rest).1,
+      .cons (fun f read => ok.indexed _ _ f head read) (ih tail rest).2.1,
+      by simp only [List.map_cons,ok.origin _ _ head,(ih tail rest).2.2]⟩
 
 /-- The inputs mean the same to both linkers. -/
 theorem understood (ok : Correct s) {files args d p} (clear : s.Clear files args) (asks : Asks files args d) (plain : Readable d)
@@ -32,22 +34,42 @@ theorem understood (ok : Correct s) {files args d p} (clear : s.Clear files args
   obtain ⟨⟨x,xs⟩,first,raw,second,us,third,b,fourth,live,fifth,rfl⟩ := ran
   have one := ok.arguments.sound files args d x xs asks first
   obtain ⟨m,two,order⟩ := ok.extract.sound files args d x xs raw asks first one second
-  obtain ⟨three,tabled,origins⟩ := readable ok.parse third
-  rw [← origins] at order
   have read : Read s files args x (raw.map Prod.fst) us := ⟨xs,raw,first,second,rfl,third⟩
-  have four := ok.bind.sound files args d x xs _ m us b asks plain read one two order (clear _ _ _ read) three tabled fourth
+  obtain ⟨single,native⟩ := clear _ _ _ read
+  obtain ⟨three,tabled,origins⟩ := readable ok.parse third native
+  rw [← origins] at order
+  have four := ok.bind.sound files args d x xs _ m us b asks plain read one two order single three tabled fourth
   have five := ok.live.sound files args d x xs _ m us b live asks plain read fourth one two three four fifth
   exact ⟨xs,_,m,⟨asks,plain,ran_,one,two,three,four,five⟩,
-    ok.bind.refuses files args d x xs _ m us b asks plain read one two order (clear _ _ _ read) three tabled fourth⟩
+    ok.bind.refuses files args d x xs _ m us b asks plain read one two order single three tabled fourth⟩
+
+/-- A file of Bald that the parser refuses is an object that the reference selects. -/
+theorem damaged {files args d x xs raw m} {b : ByteArray} (plain : Readable d) (named : Arguments files args x xs)
+    (same : Extracted d x raw m) (mem : b ∈ raw) (held : LinkReference.Equivalence.Supplies files args b)
+    (unfit : LinkReference.Equivalence.Unfit b) : LinkReference.Equivalence.Damaged files args d := by
+  obtain ⟨i,ps,read⟩ := plain
+  have shared := same i ps read
+  obtain ⟨ms,a,group,decoded⟩ := read.read
+  obtain ⟨s,_,_,ran,_,options,_⟩ := named
+  obtain ⟨k,lt,rfl⟩ := List.mem_iff_getElem.mp mem
+  have slot : k < m.slots.length := shared.length ▸ lt
+  obtain ⟨new,there,made⟩ := shared.same _ ⟨ms,group,rfl⟩ k _ _ (List.getElem?_eq_getElem lt) (List.getElem?_eq_getElem slot)
+  exact ⟨_,s,held,unfit,ran,_,_,new,i,ps,⟨ms,group,rfl⟩,there,options.finish ▸ made,⟨ms,a,group,decoded⟩,
+    (shared.selected _).mpr (.inl (List.getElem_mem slot))⟩
 
 theorem inputs_complete (ok : Correct s) {files args d} (clear : s.Clear files args) (asks : Asks files args d) (linked : Linked files args) :
-    ∃ p, s.inputs files args = some p := by
+    (∃ p, s.inputs files args = some p) ∨ LinkReference.Equivalence.Damaged files args d := by
   have plain := readable_of asks linked
   obtain ⟨⟨x,xs⟩,first⟩ := Option.isSome_iff_exists.mp (ok.arguments.complete files args d asks linked)
   have one := ok.arguments.sound files args d x xs asks first
   obtain ⟨raw,second⟩ := Option.isSome_iff_exists.mp (ok.extract.complete files args d x xs asks first one linked)
   obtain ⟨m,two,order⟩ := ok.extract.sound files args d x xs raw asks first one second
-  have each := ok.parse.complete files args d x xs raw m asks one second two linked
+  by_cases each : ∀ b ∈ raw, (s.parse b).isSome
+  case neg =>
+    simp only [not_forall] at each
+    obtain ⟨b,mem,bad⟩ := each
+    exact .inr (damaged plain one two (List.mem_map_of_mem mem) (ok.extract.supplied files args d x xs raw asks first one second b mem)
+      ((ok.parse.complete b).resolve_left bad))
   obtain ⟨us,third⟩ : ∃ us, raw.mapM s.parse = some us := by
     clear second two order
     induction raw with
@@ -56,14 +78,15 @@ theorem inputs_complete (ok : Correct s) {files args d} (clear : s.Clear files a
       obtain ⟨u,hu⟩ := Option.isSome_iff_exists.mp (each b (by simp))
       obtain ⟨us,hs⟩ := ih fun b mem => each b (List.mem_cons_of_mem _ mem)
       exact ⟨u :: us,by simp [List.mapM_cons,hu,hs]⟩
-  obtain ⟨three,tabled,origins⟩ := readable ok.parse third
-  rw [← origins] at order
   have read : Read s files args x (raw.map Prod.fst) us := ⟨xs,raw,first,second,rfl,third⟩
-  obtain ⟨b,fourth⟩ := Option.isSome_iff_exists.mp (ok.bind.complete files args d x xs _ m us asks plain read one two order (clear _ _ _ read) three tabled linked)
-  have four := ok.bind.sound files args d x xs _ m us b asks plain read one two order (clear _ _ _ read) three tabled fourth
+  obtain ⟨single,native⟩ := clear _ _ _ read
+  obtain ⟨three,tabled,origins⟩ := readable ok.parse third native
+  rw [← origins] at order
+  obtain ⟨b,fourth⟩ := Option.isSome_iff_exists.mp (ok.bind.complete files args d x xs _ m us asks plain read one two order single three tabled linked)
+  have four := ok.bind.sound files args d x xs _ m us b asks plain read one two order single three tabled fourth
   obtain ⟨live,fifth⟩ := Option.isSome_iff_exists.mp
     (ok.live.complete files args d x xs _ m us b asks plain read fourth one two three four linked)
-  exact ⟨⟨x,us,b,live⟩,by simp [Stages.inputs,first,second,third,fourth,fifth]⟩
+  exact .inl ⟨⟨x,us,b,live⟩,by simp [Stages.inputs,first,second,third,fourth,fifth]⟩
 
 /-- Every target has a plan in Bald's sections. -/
 theorem planned (ok : Correct s) {files args d xs raw m p n sizes o t}
@@ -206,10 +229,11 @@ theorem crowded {files args d xs raw m p sizes o a t g}
 equivalent to the reference. -/
 theorem join (ok : Correct s) : LinkReference.Equivalence.EquivalentIf s.Clear s.link where
   accepts files args d clear asks linked := by
-    obtain ⟨p,ran⟩ := inputs_complete ok clear asks linked
+    rcases inputs_complete ok clear asks linked with ⟨p,ran⟩ | bad
+    case inr => exact .inr (.inr (.inr (.inr bad)))
     obtain ⟨xs,raw,m,u,_⟩ := understood ok clear asks (readable_of asks linked) ran
     rcases ok.scan.complete files args d xs raw m p u linked with some_ | bad
-    case inr => exact .inr (.inr (.inr bad))
+    case inr => exact .inr (.inr (.inr (.inl bad)))
     obtain ⟨n,scan⟩ := Option.isSome_iff_exists.mp some_
     obtain ⟨sizes,unwind⟩ := Option.isSome_iff_exists.mp (ok.unwind.sizes files args d xs raw m p u linked)
     rcases ok.arrange.complete files args d xs raw m p n sizes u linked scan unwind with some_ | bad

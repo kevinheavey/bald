@@ -6949,6 +6949,31 @@ Bald showed two things the script hides:
   follows. Preparing only where the other unit's cache had been used
   saves 0.13 s.
 
+### The grouped string merge past 128 MB (2026-12-23)
+
+typst's plain full links spent 108 ms in layout where an incremental
+link's full link spent 73 ms. The cause was the string merge's route, not
+the incremental layout: without a relink cache the grouped merge ran up to
+512 MB of merge input, and typst's commits have a little under that. The
+bound came from ClickHouse alone (3.8 GB lost, 127 MB level). Between
+them, on 16 threads, `--no-incremental --cache=0`, medians over a fresh
+and over an existing output:
+
+| merge input | grouped | per section |
+|---|---:|---:|
+| ruff, 52 MB | 80 / 71 ms | 88 / 76 ms |
+| part of typst, 177 MB | 144 / 127 ms | 135 / 116 ms |
+| rust-analyzer, 232 MB | 188 / 172 ms | 189 / 171 ms |
+| part of typst, 279 MB | 200 / 163 ms | 182 / 147 ms |
+| part of typst, 303 MB | 232 / 195 ms | 210 / 172 ms |
+| part of typst, 391 MB | 275 / 229 ms | 245 / 203 ms |
+| part of typst, 458 MB | 313 / 260 ms | 275 / 227 ms |
+| typst, 520 MB | 342 / 282 ms | 298 / 244 ms |
+
+ClickHouse release (121 MB) is level. On 2, 4 and 8 threads typst gains
+10-13% too. The bound is now 128 MB with and without a cache. Outputs are
+identical.
+
 ## Cargo commit series on macOS: ruff (Apple M4, 10 cores, 2026-12-15)
 
 The same series on macOS 26.1, the measured link at c83b2984a0. The arms'
@@ -8948,9 +8973,47 @@ sections that `ADDR` and `SIZEOF` name (8,000 of each: 0.3-0.7 s; LLD
 LLD 9 s, Mold 0.8 s) until `bald-icf-partition` learned to compare only the
 members a split affects (`peel`).
 
+Other shapes found later the same day (4-core cloud machine, CPU time and
+peak memory, cache off):
+
+| Shape | Before | After | LLD |
+|---|---:|---:|---:|
+| 10,000 Thumb functions, calls to labels without `%function` | 4.45 s | 0.07 s | refused |
+| The same, 40,000 ARM functions | over 39 s | 0.48 s | 0.25 s |
+| `--oformat=binary`, two sections 1 GiB apart | 1,172 MiB | 28 MiB | 53 MiB |
+| `--fix-cortex-a53-843419`, 160 MiB of code | 1.27 s, 814 MiB | 0.21 s, 405 MiB | 0.27 s, 419 MiB |
+| 2,000 `NAME.o(...)` rules, 4,000 files of 40 sections | 11.0 s | 1.8 s | 10.5 s |
+
+- `MappedStates` (`bald-arm-symbol-state`) sorts an object's mapping symbols
+  once. Each such call used to read all of the object's local symbols.
+- A raw image with gaps of 1 MiB or more is written as runs into a sparse
+  file, never assembled in memory.
+- Erratum stubs of an output section beyond branch reach share groups of whole
+  pages. A stub behind each input moved later code to other page offsets,
+  which made new sites, and the link was laid out 88 times.
+- `FileClaims` (`bald-script-claim`) narrows a script's rules to one file once
+  that file's sections have tried as many rules as there are.
+
 `subprocess.run(timeout=...)` in Python polls with sleeps that double up to
 50 ms, so timings taken around it cluster at 7.6, 15.7, 31.8, 64 and
 114 ms. Use `timeout 60 COMMAND` instead.
+
+## Memory and Wasm shapes (4-core cloud VM, 2026-12-23)
+
+Small or odd inputs under a 2,500 MB cap, at sizes N and 4N, against LLD.
+Peak RSS (or CPU time) of the baseline release build and of a `ci-test`
+build with the fixes:
+
+| Link | Before | After |
+|---|---:|---:|
+| Wasm `-r`, 200 MB of objects, mostly debug sections | 1,097 MB | 592 MB |
+| The same, `--no-gc-sections` | 864 MB | 505 MB |
+| Wasm, 358 KB archive, `--threads=1000` | 2,053 MB | 33 MB |
+
+- An explicit `--threads` is a limit for Wasm archive workers. They get
+  64 KiB of input each, since every one takes a 2 MiB chunk.
+- wasm-ld itself aborts or runs out of memory on most objects that declare
+  billions of items, where Bald reports a truncated section.
 
 ## Unusual shapes in relinks and other formats (Ryzen 9 7950X3D, 2026-12-23)
 
@@ -9029,6 +9092,33 @@ library whose contents hold, as a full link does.
 
 To test reuse, build the reference link in another directory: moving the
 output aside and back changes its times, and every relink is then full.
+
+### Caches that grew with every relink (4-core cloud VM, 2026-12-23)
+
+Long histories of edits (40 files of 50 functions, `-g`, one line changed per
+link). A link keeps the results of earlier ones for edits that are undone, and
+only 128 MB of them was too much:
+
+| Link | Output | Cache before | after | Relink before | after | Cold before | after |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Mach-O `-r`, 250 edits | 2.1 MB | 118 MB | 24 KB | 252 ms CPU, 313 MiB | 25 ms, 16 MiB | 19 ms, 15 MiB | 23 ms, 15 MiB |
+| Wasm `-r`, 60 edits | 1.9 MB | 122 MB | 1.1 MB | 55 ms CPU, 106 MiB | 48 ms, 78 MiB | 20 ms, 40 MiB | 30 ms, 40 MiB |
+| ELF `--gdb-index`, 100 edits | 2.6 MB | 15 MB | 9 MB at most | 19 ms CPU, 13 MiB | 26 ms, 14 MiB | 16 ms, 9 MiB | 19 ms, 15 MiB |
+
+The figures are of the last edit. "Before" is a release build and "after" a
+ci-test build on a busier machine, so compare a relink with its own cold link.
+Wasm `-r` still costs about twice its cold link; only the growth is gone.
+
+- A cache (`bald-relink-store`) now keeps history up to twice the size of the
+  output or of the link's own results, 4 MB at least, the last used first. Age
+  by last write would drop a file's original result as soon as it is edited.
+- `elf-reuse` and `pe-reuse` keep the 128 MB limit. Patches read their state
+  there with `Session::retained`, which does not count as a use, and only a
+  full link can make it again. Neither grew in these histories.
+- Mach-O `-r` kept a record for each relocation and Wasm `-r` one for each
+  chunk. As ELF `-r` already did, they now do so only for links with fewer
+  than 1,024 relocations (`bald_relink_reuse::few_records`): looking a record
+  up costs more than the addition it saves.
 
 ## Options that still ran on one thread (i9-14900K, 2026-12-23)
 
@@ -9263,8 +9353,8 @@ links refuted the argument for it twice, each time in about 1 of 20,000:
   `an_as_needed_library_in_a_group_does_not_keep_itself` has the smallest case.
 - A walk also reads which libraries the selection before it needed. In one step
   that is out of date, and walking again until it settles costs most of the gain.
-  Settled, one link differed from the present code and agreed with GNU ld, so the
-  present code may be wrong where the last walk changes what it had been given.
+  Settled, one link differed from the code of the time and agreed with GNU ld,
+  which led to two selection bugs (fixed 2026-12-24, see compatibility.md).
 
 Which libraries count as candidates varies between runs of one link: the filter
 of queried names has false positives that depend on the process's hash seed.
@@ -9947,3 +10037,30 @@ and last instruction find the same encoding, personality and LSDA as in a
 frame slack and the room at the sections' ends. The debug map holds no spare
 entry: its 1,024,000 symbols are each a function's symbol, its start and end
 stabs, or a file or static.
+
+## Hostile and unusual cold links in Mach-O and PE (4-core cloud machine, 2026-12-23)
+
+About 170 synthetic shapes, at sizes N and 4N under a 2.5 GB cap, against
+LLD 18, and every common option on one link of 60,000 to 100,000 functions.
+Before is a release build, after a `ci-test` build without LTO.
+
+| Link | Before | After | LLD |
+|---|---:|---:|---:|
+| PE, 1.9 GB of null `.data` | 1,923 MB | 22 MB | 52 MB |
+| PE `/debug`, 32 KB PDB claiming 1 GB | 1,047 MB | 22 MB | 54 MB |
+| PE, 20,000 `/merge` options | over 15 s | 0.13 s | 0.64 s |
+| PE (MinGW), 20,000 `--wrap` names | 5.6 s | 0.4 s | 0.2 s |
+| PE (MinGW), 160,000 auto-imports in one section | 8.7 s | 2.3 s | 1.1 s |
+| Mach-O, `-why_live` of 20 names, chain of 12,000 | over 2,500 MB | 21 MB | 313 MB |
+
+- Zero-filled data that a default or `/merge` rule moved was zeroed again in
+  the output's fresh pages, which made each of them real. Only what lies in
+  trap-filled code needs it.
+- A PDB's streams may repeat blocks, so 32 KiB could claim gigabytes. A file
+  whose streams together exceed it is refused.
+- `-why_live` writes its report as it goes. A glob over a long call chain is
+  quadratic in output, here and in LLD.
+
+Left alone, as no real link has the shape: thousands of `-rpath` or
+`-allowable_client` options (20,000: 0.3-0.5 s), and GNU scripts for PE with
+as many exact section patterns as sections (20,000: 16 s; GNU ld 8 s).

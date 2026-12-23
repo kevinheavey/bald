@@ -167,7 +167,9 @@ pub fn apply_arm<const BE: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>) -> R
     .map(|caller| {
         caller
             && if bald_arm_symbol_state::state_changing_branch(rtype) {
-                bald_arm_symbol_state::mapped_thumb(layout.files, Some(resolution), job.section.file().index(), sym_idx)
+                layout
+                    .arm_states
+                    .thumb(layout.files, Some(resolution), job.section.file().index(), sym_idx)
                     .unwrap_or_else(|| branch::place_state::<BE>(dst, off, rtype))
             } else {
                 branch::place_state::<BE>(dst, off, rtype)

@@ -8,7 +8,7 @@ use bald_resolve_demand_state::candidates::{Candidates, Referrers};
 use bald_resolve_demand_state::definers::{self, Settled, lookahead};
 use bald_resolve_demand_state::{FirstSeen, PluginRescan};
 use bald_resolve_extract_demand_interest::Interest;
-use bald_resolve_extract_types::demand::{DemandSlot, Hit, group_limit, settled_shared};
+use bald_resolve_extract_types::demand::{DemandSlot, Hit, every_library, group_limit, library_at, settled_shared};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_lazy_table::LazyTable;
 use bald_resolve_types::name_confirm;
@@ -583,19 +583,6 @@ impl DemandScan {
         self.libraries.binary_search(&library).ok()
     }
 }
-/// Input `index` if it is a shared library, shown to a query or not.
-fn library_at<'a, 'link: 'a, T: ExtractionInput<'link>>(
-    files: &'a [T],
-    index: usize,
-) -> Option<(usize, &'a SharedObject<'link>)> {
-    match files[index].unfiltered_view() {
-        ExtractionView::Dso(dso) => Some((index, dso)),
-        ExtractionView::Object(_) | ExtractionView::Summary { .. } => None,
-    }
-}
-fn every_library<'a, 'link: 'a, T: ExtractionInput<'link>>(files: &'a [T]) -> Vec<(usize, &'a SharedObject<'link>)> {
-    (0..files.len()).filter_map(|index| library_at(files, index)).collect()
-}
 struct Demand<'a, T> {
     name_hash_keys: &'a NameHashKeys,
     files: &'a [T],
@@ -933,17 +920,7 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
         self.group_definitions
             .entry(boundary)
             .or_insert_with(|| {
-                let mut original;
-                let live = if rescan {
-                    original = source.to_vec();
-                    for (live, file) in original.iter_mut().zip(files) {
-                        *live &= !matches!(file.extraction_view(), ExtractionView::Summary { lazy: true, .. });
-                    }
-                    &original
-                } else {
-                    source
-                };
-                bald_resolve_extract_types::demand::regular_definitions(files, live, boundary.min(files.len()))
+                bald_resolve_demand_state::definitions::group_definitions(files, source, boundary, rescan)
             })
             .contains(name)
     }
@@ -967,7 +944,7 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
             .map(|&(index, _)| index)
             .collect();
         self.evaluate_cached(par, &unasked, scan);
-        referrers.into_iter().any(|(index, other)| {
+        let demanded = referrers.into_iter().any(|(index, other)| {
             let backward_plugin = self.plugin_rescan.is_some() && index > library;
             // Only a rescan of the group finds this reference, once it has
             // read the definitions of all the group's inputs.
@@ -987,7 +964,32 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
                                 )))
                         && !self.shared_definition_before(par, scan, library, reference.name)
                 })
-        })
+        });
+        demanded && !self.loaded_anyway(par, scan, library, dso, &mut Vec::new())
+    }
+    /// Whether a library read before `library` lists it in DT_NEEDED and is
+    /// kept, or is itself loaded so: GNU ld then keeps `library` for no other
+    /// library's reference.
+    fn loaded_anyway(
+        &mut self,
+        par: &Par,
+        scan: &DemandScan,
+        library: usize,
+        dso: &SharedObject<'_>,
+        asked: &mut Vec<usize>,
+    ) -> bool {
+        let soname = dso.soname.as_slice();
+        let listing: Vec<_> = (self.shared_before(library))
+            .filter(|(index, by)| by.needed.contains(&soname) && !asked.contains(index))
+            .collect();
+        asked.extend(listing.iter().map(|&(index, _)| index));
+        let unasked: Vec<_> = (listing.iter())
+            .filter(|(index, by)| by.as_needed && self.known(*index).is_none())
+            .map(|&(index, _)| index)
+            .collect();
+        self.evaluate_cached(par, &unasked, scan);
+        listing.iter().any(|&(index, by)| self.kept(index, by))
+            || listing.into_iter().any(|(index, by)| self.loaded_anyway(par, scan, index, by, asked))
     }
     fn evaluate_cached(&mut self, par: &Par, libraries: &[usize], scan: &DemandScan) {
         if !libraries.is_empty() {

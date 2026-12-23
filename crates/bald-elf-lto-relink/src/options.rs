@@ -64,11 +64,18 @@ fn amdgpu_codegen(option: &str) -> bool {
 /// cache key omits its own command line options (`-inline-threshold=`,
 /// `-basic-block-sections=`), so modules compiled under others must not be
 /// found: links that pass any keep a subdirectory named for them, and for
-/// the contents of a file one names (a list of basic block sections).
+/// the contents of a file one names (a list of basic block sections). This
+/// holds for a directory the command line names as for one Bald chose.
 pub fn cache_namespace(directory: PathBuf, options: &[String]) -> Option<PathBuf> {
+    /// What LTO does anyway: compiler drivers pass these for `-ffunction-sections`.
+    const DEFAULTS: &[&str] = &["-function-sections", "-function-sections=1", "-data-sections", "-data-sections=1"];
     let mut key = Vec::new();
     // Not a `sample-profile=`: its contents are in LLVM's key.
-    for option in options.iter().filter(|option| option.starts_with('-') || option.starts_with("cs-profile-path=")) {
+    for option in options.iter().filter(|option| {
+        option.starts_with('-') && !DEFAULTS.contains(&option.as_str())
+            || option.starts_with("cs-profile-path=")
+            || option.starts_with("basic-block-sections=")
+    }) {
         key.extend_from_slice(option.as_bytes());
         key.push(0);
         if let Some((_, value)) = option.split_once('=')

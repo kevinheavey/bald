@@ -29,11 +29,14 @@ def main():
     subprocess.run([ROOT/"scripts/check-lean-version.sh"], check=True)
     with tempfile.TemporaryDirectory() as out:
         env = {**os.environ, "LEAN_PATH": out}
+        # Neither build keeps every processor busy.
+        build = subprocess.Popen(["cargo", "build", "--quiet", "--locked", "-p", "bald-elf", "--no-default-features"],
+                                 cwd=ROOT)
         subprocess.run([sys.executable, ROOT/"scripts/compile-lean.py", "--deps", "--opt=1", "--exe", "LinkReferenceLinker",
                         "--exe", "LinkReferenceCompare", "LinkReferenceCommandProofs", "SystemLinkMachineProofs"],
                        cwd=ROOT/"verification", env=env, check=True)
-        subprocess.run(["cargo", "build", "--quiet", "--locked", "-p", "bald-elf", "--no-default-features"],
-                       cwd=ROOT, check=True)
+        if build.wait():
+            sys.exit("Bald did not build")
         bald = Path(os.environ.get("CARGO_TARGET_DIR", ROOT/"target"), "debug/bald-elf")
         arches = args.arch or MACHINES
         runs = [(test, [f"--arch={a}" for a in arches]) for test in TESTS]

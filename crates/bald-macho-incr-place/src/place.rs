@@ -188,7 +188,7 @@ pub fn prepare(
     match bald_macho_eh_prune::implicit::explicit_frame_pointers(par, &mut objects) {
         Ok(true) => {}
         // A full link refuses the object, naming the frame.
-        Ok(false) => return fail("a changed object's __eh_frame describes code outside every section"),
+        Ok(false) => return fail("a changed object's __eh_frame is malformed or describes code outside every section"),
         Err(error) => return fail(error.to_string()),
     }
     let old = bald_macho_incr_live::ObjectMap::new(changed.iter().map(|object| object.index).collect(), state);

@@ -295,6 +295,18 @@ pub fn output_restored(cache: CacheRead<'_>, output: &Path) -> bool {
     })
 }
 
+/// Whether `file`, the output as a patch staged it, is still the image the
+/// cache describes. The proof looked at the output by name: another link may
+/// since have renamed its own there, or rewritten the same inode. Asked once
+/// the file is staged, where no other link finds it by name; staging moves its
+/// ctime, so size and mtime decide, as for a restored output.
+pub fn holds_loaded_output(cache: CacheRead<'_>, file: &std::fs::File) -> bool {
+    cache.loaded().is_some_and(|loaded| {
+        bald_input_cache_io::stat_file(file)
+            .is_some_and(|now| (now.size, now.mtime_ns) == (loaded.out_size, loaded.out_mtime_ns))
+    })
+}
+
 /// Record the released output's content seal, captured at `output`.
 pub fn record_published_seal(cache: CacheCommit<'_>, seal: Option<(PathBuf, CacheOutputIdentity)>) {
     if let Some(session) = cache.0 {

@@ -35,7 +35,7 @@ pub(crate) enum Kind {
     Descriptor,
     DescriptorCall,
 }
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>, kind: Kind) -> Result<bool> {
     match kind {
         Kind::Offset(kind) => {
@@ -144,7 +144,7 @@ fn dtp_base(input: ApplyInput<'_, '_>) -> i64 {
         input.dynamic_thread_pointer,
     )
 }
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn apply_offset<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>, kind: OffsetKind) -> Result<()> {
     match kind {
         OffsetKind::Tp32 => put_i32::<INSPECT>(dst, input, tp_offset(input), "TP offset out of range"),
@@ -181,7 +181,7 @@ fn rewrite_got_tp_offset(dst: &mut [u8], input: ApplyInput<'_, '_>) -> bool {
     bald_reloc_scan::rewrite_gottpoff(dst, off, src, rela.r_offset as usize, rewrite, apx);
     true
 }
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn apply_got_tp_offset<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>) -> Result<()> {
     let ApplyInput { rtype, addend, place, .. } = input;
     if !input.layout.shared && !imported(input) && rewrite_got_tp_offset(dst, input) {
@@ -198,7 +198,7 @@ fn apply_got_tp_offset<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_
     let slot = tls_entry(input, TlsSlot::TpOff)?;
     put_i32::<INSPECT>(dst, input, slot.wrapping_add(addend).wrapping_sub(place), "GOT out of range")
 }
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn apply_general_dynamic<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>) -> Result<bool> {
     let ApplyInput { obj, layout, src, rela, off, rtype, sym_idx, addend, place, .. } = input;
     let initial_exec = shared_initial_exec(input);
@@ -262,7 +262,7 @@ fn write_general_dynamic(dst: &mut [u8], off: usize, x32: bool, (form, through_s
         }
     }
 }
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn apply_local_dynamic<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>) -> Result<bool> {
     let ApplyInput {
         obj,
@@ -318,7 +318,7 @@ fn apply_local_dynamic<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_
     }
     Ok(true)
 }
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn apply_descriptor<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>) -> Result<()> {
     let ApplyInput { obj, layout, src, rela, off, rtype, sym_idx, addend, place, .. } = input;
     let initial_exec = shared_initial_exec(input);

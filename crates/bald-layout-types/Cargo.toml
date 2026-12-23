@@ -21,6 +21,7 @@ bald-reloc-recovery-records.workspace = true
 
 bald-aarch64-auth-relr.workspace = true
 bald-arm-attributes.workspace = true
+bald-arm-symbol-state.workspace = true
 bald-comdat-twins.workspace = true
 bald-got-types.workspace = true
 bald-layout-records.workspace = true

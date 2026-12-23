@@ -672,6 +672,16 @@ impl VersionScript {
     pub fn exact_local_node(&self, name: &[u8]) -> Option<usize> {
         self.exact_local.get(&self.nodes, List { cpp: false, local: true }, name)
     }
+    /// Whether a node lists `name` literally, spelled as it is or, among its C++ names, demangled.
+    pub fn lists(&self, name: &[u8]) -> bool {
+        let cpp = |list, index: &ExactIndex| {
+            self.demangle(name).is_some_and(|name| index.get(&self.nodes, list, &name).is_some())
+        };
+        self.exact_global_node(name).is_some()
+            || self.exact_local_node(name).is_some()
+            || cpp(List { cpp: true, local: false }, &self.exact_cpp_global)
+            || cpp(List { cpp: true, local: true }, &self.exact_cpp_local)
+    }
     /// C++ match spelling: frontend demangling, or original bytes on failure.
     /// Thus `extern "C++" { main; }` still matches `main`.
     fn demangle(&self, name: &[u8]) -> Option<Vec<u8>> {

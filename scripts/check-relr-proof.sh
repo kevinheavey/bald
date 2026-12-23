@@ -335,6 +335,7 @@ check_dynamic_programs() {
     python3 verification/dyn_hash_native.py --linker "$linker"
     python3 verification/dyn_search.py --linker "$linker"
     python3 verification/link_dynamic_admission.py "$out/LinkReferenceLinker" --bald "$linker"
+    python3 verification/link_dynamic_behind.py "$out/LinkReferenceLinker"
     python3 verification/link_dynamic_soname.py "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/dyn_lifecycle.py --linker "$linker"
     python3 verification/dyn_ifunc.py --linker "$linker"
@@ -456,7 +457,7 @@ fi
                  --exe LinkRetainedReplay --exe LinkGuardReplay --exe LinkGuardRuntimeReplay
                  --exe LinkParallelReplay --exe LinkPatchReceiptReplay --exe LinkPatchForecast --exe LinkPatchBulk
                  --exe LinkHistoryArchReplay --exe LinkHistoryFrameReplay
-                 --exe LinkReferenceMain --exe LinkReferenceExtendedOutput --exe LinkCfaReplay)
+                 --exe LinkReferenceMain --exe LinkReferenceLinker --exe LinkReferenceExtendedOutput --exe LinkCfaReplay)
     fi
     compile_modules "${replays[@]}" RelrCodec RelrHistory RelrPublished RelrScan RelrRefinement RelrDecisions RelrOrder \
         RelrConvergence RelrStoreCore RelrStoreReads RelrStore RelrMapping RelrFileHistory RelrMappedHistory RelrDirectory RelrEndToEnd \
@@ -477,7 +478,7 @@ fi
         RelrPlannerMir RelrPlannerSpans RelrPlanner \
         RelrRevision RelrRevisionPlan RelrRevisionHistory RelrRevisionProof \
         RelrRevisionStore RelrRevisionLoader RelrRevisionExecute RelrRevisionRollback RelrPlannerSources \
-        LinkResolve LinkResolveArchive LinkResolveOrder LinkResolveCorrect LinkResolveSections LinkResolveVisibility \
+        LinkResolve LinkResolveArchive LinkResolveOrder LinkResolveAgreed LinkResolveCorrect LinkResolveSections LinkResolveVisibility \
         LinkResolveContract LinkResolveExamples LinkLayoutCore LinkLayout LinkLayoutClosure LinkLayoutThunk \
         LinkPlan LinkHistory LinkResolveTargets LinkObjects LinkAudit LinkForward LinkCertificate \
         LinkReference LinkReferenceNames LinkReferenceLayout LinkReferenceStore LinkReferenceElf LinkReferenceBuild \

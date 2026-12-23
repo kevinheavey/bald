@@ -142,8 +142,8 @@ pub(crate) fn parse(driver: Driver, words: &[String]) -> Result<Flags<'_>, Error
             _ if JOINED.contains(&name) && value.is_some_and(|v| !v.is_empty()) => {}
             _ if arg.starts_with('-') && VALUES.iter().any(|o| *o == name || o[1..] == *name) => drop(next()?),
             _ if gnu && name == "--require-defined" => drop(next()?),
-            // GNU ld searches for the libraries of libraries there.
-            _ if !gnu && matches!(name, "-rpath-link" | "--rpath-link") => drop(next()?),
+            // GNU ld only looks for the libraries of other libraries there, which the captures find.
+            _ if matches!(name, "-rpath-link" | "--rpath-link") => drop(next()?),
             _ if matches!(name, "-T" | "--script") && flags.layout.is_none() => flags.layout = Some(next()?),
             _ if matches!(name, "--chroot" | "-chroot") => flags.chroot = Some(value.map_or_else(next, Ok)?),
             _ if name == "--sysroot" => flags.sysroot = Some(value.map_or_else(next, Ok)?),

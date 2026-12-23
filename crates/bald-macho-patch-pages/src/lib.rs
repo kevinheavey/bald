@@ -234,7 +234,7 @@ impl<'a, 'input> Pages<'a, 'input> {
                         });
                     }
                 }
-                hashing.join().expect("page hashing panicked")
+                hashing.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
             })
         } else {
             changed.iter().map(|&(index, bytes)| (index, bald_sha256::sha256(bytes))).collect()

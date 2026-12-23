@@ -94,7 +94,7 @@ impl ApplyInput<'_, '_> {
     }
 }
 /// Write one relocation. True when it also used up the call after a TLS access.
-#[inline(always)]
+#[cfg_attr(not(debug_assertions), inline(always))]
 pub fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>) -> Result<bool> {
     if !field_fits(dst, input.off, input.rtype) {
         return Err(reloc_err(input.obj, input.rtype, input.sym_idx, "has out-of-bounds offset"));

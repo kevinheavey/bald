@@ -5,50 +5,35 @@ use bald_layout_merge_types::OutputSectionId;
 use bald_layout_script_types::OutSecs;
 use bald_par::Once;
 use bald_script_claim::Claim;
-use bald_script_sections::{Command, Place, SecCommand, Sections};
+use bald_script_sections::{Place, SecCommand, Sections};
 use rustc_hash::FxHashMap;
 
 struct Description<'a> {
+    command: usize,
     output: &'a bald_script_sections::OutputSection,
     class: Once<Option<(bool, bool, u32)>>,
 }
 
-struct Ordinary<'a> {
-    names: FxHashMap<&'a [u8], usize>,
-    descriptions: Vec<(Description<'a>, Option<usize>)>,
+/// Where the script's descriptions of an orphan's name leave it.
+enum Host {
+    /// The one section of that name, described or not.
+    Named,
+    /// This one of several descriptions.
+    Command(usize),
+    /// A section of its own: GNU ld found no description of its class.
+    Separate,
 }
 
 pub struct Classes<'a, 'link> {
     script: &'a Sections,
     files: &'a [FileRef<'link>],
     discarded: &'a [Option<Vec<bool>>],
-    names: FxHashMap<&'a [u8], Vec<Description<'a>>>,
-    ordinary: Once<Ordinary<'a>>,
+    /// Built only when an input is left unclaimed.
+    names: Once<FxHashMap<&'a [u8], Vec<Description<'a>>>>,
 }
 impl<'a, 'link> Classes<'a, 'link> {
     pub fn new(script: &'a Sections, files: &'a [FileRef<'link>], discarded: &'a [Option<Vec<bool>>]) -> Self {
-        let mut names: FxHashMap<_, Vec<_>> = script
-            .commands()
-            .iter()
-            .enumerate()
-            .filter_map(|(index, command)| match command {
-                Command::Output(o) if !script.lld && !script.dropped(index) && (o.noload || o.nonalloc) => {
-                    Some((o.name.as_bytes(), Vec::new()))
-                }
-                Command::Assign(_) | Command::Output(_) | Command::Discard(_) | Command::Assert(..) => None,
-            })
-            .collect();
-        if !names.is_empty() {
-            for (command, item) in script.commands().iter().enumerate() {
-                if let Command::Output(o) = item
-                    && !script.dropped(command)
-                    && let Some(descriptions) = names.get_mut(o.name.as_bytes())
-                {
-                    descriptions.push(Description { output: o, class: Once::new() });
-                }
-            }
-        }
-        Self { script, files, discarded, names, ordinary: Default::default() }
+        Self { script, files, discarded, names: Default::default() }
     }
     // BFD compares allocation, load and the ELF type before final emission.
     // A retyped initialized description can still have SHT_NULL at that point.
@@ -106,34 +91,37 @@ impl<'a, 'link> Classes<'a, 'link> {
             }
         })
     }
-    // Ordinary descriptions need an input-class scan only when an orphan
-    // actually collides. Large fully matched scripts allocate no name cache.
-    fn ordinary_separate(&self, name: &[u8], class: (bool, bool, u32)) -> bool {
-        let cached = self.ordinary.get_or_init(|| {
-            let mut names = FxHashMap::default();
-            let mut descriptions = Vec::new();
+    /// LLD gives an orphan to the first description of its name. GNU ld gives
+    /// it to the first that holds inputs of its class, else to the last that
+    /// holds none. Input order must not decide between them.
+    fn host(&self, name: &[u8], class: (bool, bool, u32), lld: bool) -> Host {
+        let names = self.names.get_or_init(|| {
+            let mut names: FxHashMap<_, Vec<_>> = FxHashMap::default();
             for (command, item) in self.script.commands().iter().enumerate() {
                 if let Some(output) = item.output()
                     && !self.script.dropped(command)
                 {
-                    let previous = names.insert(output.name.as_bytes(), descriptions.len());
-                    descriptions.push((Description { output, class: Once::new() }, previous));
+                    let description = Description { command, output, class: Once::new() };
+                    names.entry(output.name.as_bytes()).or_default().push(description);
                 }
             }
-            Ordinary { names, descriptions }
+            names
         });
-        let Some(&first) = cached.names.get(name) else {
-            return false;
+        let Some(descriptions) = names.get(name) else {
+            return Host::Named;
         };
-        let mut next = Some(first);
-        while let Some(index) = next {
-            let (description, previous) = &cached.descriptions[index];
-            if self.class(description).is_none_or(|expected| expected == class) {
-                return false;
-            }
-            next = *previous;
+        let host = if lld {
+            descriptions.first()
+        } else {
+            let unused = |description: &&Description<'_>| self.class(description).is_none();
+            (descriptions.iter().find(|description| self.class(description) == Some(class)))
+                .or_else(|| descriptions.iter().rfind(unused))
+        };
+        match host {
+            None => Host::Separate,
+            Some(_) if descriptions.len() == 1 => Host::Named,
+            Some(description) => Host::Command(description.command),
         }
-        true
     }
     pub fn section(&self, outputs: &mut OutSecs, name: &[u8], flags: u64, kind: u32, lld: bool) -> OutputSectionId {
         // GNU ld's default script, which an INSERT script only adds to, claims
@@ -144,17 +132,10 @@ impl<'a, 'link> Classes<'a, 'link> {
             return outputs.get_default_sec(name, flags, kind);
         }
         let class = (flags & SHF_ALLOC != 0, flags & SHF_ALLOC != 0 && kind != SHT_NOBITS, kind);
-        let separate = !lld
-            && self.names.get(name).map_or_else(
-                || self.ordinary_separate(name, class),
-                |descriptions| {
-                    descriptions
-                        .iter()
-                        .all(|description| self.class(description).is_some_and(|expected| expected != class))
-                },
-            );
-        if !separate {
-            return outputs.get_sec_for(name, flags, kind, lld);
+        match self.host(name, class, lld) {
+            Host::Named => return outputs.get_sec_for(name, flags, kind, lld),
+            Host::Command(command) => return outputs.get_script_sec(name, flags, kind, command),
+            Host::Separate => {}
         }
         if let Some(index) = outputs.secs.iter().position(|o| {
             o.name.as_ref() == name

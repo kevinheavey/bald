@@ -363,15 +363,14 @@ pub fn next_pe_default_library(
             if !DefaultLib.is(option) {
                 continue;
             }
-            // lld-link loads nothing for an empty name.
-            let Some(name) = value.filter(|name| !name.is_empty()) else {
+            let Some(name) = value else {
                 continue;
             };
             if deferred {
                 command_line.push(name);
                 continue;
             }
-            if recent.contains(&name) {
+            if !name.is_empty() && recent.contains(&name) {
                 continue;
             }
             let request = Request { name, source: &object.name, suppress_all, suppressed: &suppressed };

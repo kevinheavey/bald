@@ -247,8 +247,9 @@ fn check_size(size: u64) -> Result<()> {
     Ok(())
 }
 
-/// Decode highly compressed streams incrementally. Never reserve a large
-/// destination based only on the ELF size or trust a frame to fill it.
+/// Decode highly compressed streams incrementally. The destination takes
+/// memory only as it is filled, so a frame need not fill what the ELF size
+/// reserves. Growing it instead held half as much again, and copied it.
 #[cfg(feature = "native-zstd")]
 fn streaming_zstd(len: usize, stream: &[u8]) -> Option<Vec<u8>> {
     use zstd_safe::{DCtx, DParameter, InBuffer, OutBuffer};
@@ -259,14 +260,9 @@ fn streaming_zstd(len: usize, stream: &[u8]) -> Option<Vec<u8>> {
     decoder.set_parameter(DParameter::WindowLogMax(23)).ok()?;
     let mut input = InBuffer::around(stream);
     let mut out = Vec::<u8>::new();
+    out.try_reserve_exact(len).ok().filter(|()| out.capacity() == len)?;
     loop {
         let written = out.len();
-        if written == out.capacity() && written < len {
-            out.try_reserve_exact((len - written).min(written.max(128 << 10))).ok()?;
-            if out.capacity() > len {
-                return None;
-            }
-        }
         let start = input.pos;
         let remaining = decoder.decompress_stream(&mut OutBuffer::around_pos(&mut out, written), &mut input).ok()?;
         if remaining == 0 && input.pos == stream.len() {
@@ -304,10 +300,10 @@ pub fn inflate(ch_type: u32, size: u64, stream: &[u8]) -> Result<Vec<u8>> {
     check_size(size)?;
     let bytes = match ch_type {
         ELFCOMPRESS_ZLIB => {
-            // Keep incremental buffer growth for unusually high ratios. A
-            // corrupt size alone must not trigger a multi-GiB allocation.
+            // A corrupt size alone must not trigger a multi-GiB allocation.
             if let Ok(len) = usize::try_from(size)
-                && (FAST_ZLIB_MIN..=stream.len().saturating_mul(8)).contains(&len)
+                && len >= FAST_ZLIB_MIN
+                && check_zlib_size(size, stream).is_ok()
             {
                 let mut out = vec![0; len];
                 #[cfg(feature = "native-zlib")]
@@ -344,6 +340,7 @@ pub fn inflate(ch_type: u32, size: u64, stream: &[u8]) -> Result<Vec<u8>> {
             }
             use std::io::Read;
             let mut out = Vec::new();
+            let _ = out.try_reserve_exact(size as usize);
             // A stream may hold several frames (a parallel compressor writes
             // one per chunk); lld and binutils decode them all.
             let mut rest = stream;

@@ -844,6 +844,14 @@ pub fn finish_link_expanded<'link>(
             RawFormat::Binary => match bald_output_binary::pack(elf, outsecs)? {
                 Image::Prefix(len) => image.truncate(len),
                 Image::Buffer(bytes) => replace(image, &[&bytes]),
+                Image::Sparse(sparse) => {
+                    use std::io::{Seek, SeekFrom, Write};
+                    let mut file = sparse.explain(image.into_zeros(sparse.len))?;
+                    sparse.runs.iter().try_for_each(|(at, bytes)| {
+                        file.seek(SeekFrom::Start(*at))?;
+                        file.write_all(bytes)
+                    })
+                }
             },
             RawFormat::Ihex | RawFormat::Srec | RawFormat::Symbolsrec => {
                 let prefix = if matches!(format, RawFormat::Symbolsrec) {

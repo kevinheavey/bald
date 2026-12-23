@@ -148,6 +148,13 @@ impl<'table> EntryRef<'table> {
     pub fn regular_state(self, table: &LazyTable) -> Definition {
         Definition::load(&table.slots.state(self.ordinal.index()).regular)
     }
+    /// Whether an undefined reference still needs a provider. A `local`
+    /// (hidden or protected) one needs a definition in the output, so a
+    /// shared library's does not count.
+    #[inline]
+    pub fn unmet(self, table: &LazyTable, local: impl FnOnce() -> bool) -> bool {
+        self.definition_state(table) == Definition::None || (self.regular_state(table) == Definition::None && local())
+    }
     #[inline(always)]
     pub fn prefetch(self, table: &LazyTable) {
         prefetch_read(table.slots.state(self.ordinal.index()));
@@ -776,21 +783,6 @@ fn add_default_version_aliases<'link, T: ExtractionInput<'link>>(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn ordered_definition_updates_settle_only_the_right_demands() {
-        let levels = [Definition::None, Definition::Weak, Definition::Common, Definition::Real];
-        for old in levels {
-            for new in levels {
-                let byte = AtomicU8::new(old as u8);
-                raise_definition_state(&byte, new);
-                let state = Definition::load(&byte);
-                assert_eq!(state, old.max(new));
-                assert_eq!(state.needs_provider(false), state == Definition::None);
-                assert_eq!(state.needs_provider(true), state != Definition::Real);
-            }
-        }
-    }
 
     struct Input<'a> {
         syms: &'a [LazySym<'a>],

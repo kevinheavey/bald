@@ -61,5 +61,6 @@ A formula with a `done.json` is skipped, so delete its directory to run it
 again. `--core` names a homebrew-core checkout, which is read as text for the
 hosts of resources and patches; the API leaves them out. Use `caffeinate -i`
 for a long run, and `--jobs 2` if memory allows: much of a formula's time is
-downloads and tests that leave the cores idle. A guest is stopped if the host falls below 12 GB free.
+downloads and tests that leave the cores idle. The run stops below 20 GB
+free (exit 75), and a guest is stopped below 12 GB.
 A `brew test` that uses the network usually fails, with either linker.

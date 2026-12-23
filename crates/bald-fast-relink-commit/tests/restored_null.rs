@@ -3,7 +3,7 @@ use bald_fast_relink_commit::commit_null;
 use bald_fast_relink_plan::NullUpdatePlan;
 use bald_input_cache_format::{CacheHeader, load};
 use bald_input_cache_io::stat_path;
-use bald_input_cache_state::{CacheHandles, open_for_output};
+use bald_input_cache_state::{CacheHandles, mark_output_restored, open_for_output};
 use bald_input_storage::LinkStorage;
 
 #[test]
@@ -46,6 +46,7 @@ fn restored_null_commits_the_new_file_identity() {
     std::fs::File::options().write(true).open(&output).unwrap().set_modified(md.modified().unwrap()).unwrap();
     let restored = stat_path(&output).unwrap().1;
     assert_ne!(restored.inode, original.inode);
+    mark_output_restored(handles.commit().read());
     bald_test_support_par::par(|par| {
         commit_null(par, handles.commit(), &NullUpdatePlan::new(Vec::new(), None, true, Vec::new()))
     })

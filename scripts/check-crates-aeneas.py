@@ -73,7 +73,9 @@ def catalog(form):
             raise ValueError(f"unexpected keys for {name}")
         if not any(row["crate"] == name for row in rows):
             raise ValueError(f"no mutation for {name}")
-        for module, theorems in crate["modules"].items():
+        for j, (module, theorems) in enumerate(crate["modules"].items()):
+            if late := set(list(crate["modules"])[j:]) & set(imports(SRC / f"{module}.lean")):
+                raise ValueError(f"{name} lists {module} before {sorted(late)}, which it imports")
             lines = (SRC / f"{module}.lean").read_text().splitlines()
             for theorem in theorems:
                 if f"#print axioms {theorem}" not in lines or not any(

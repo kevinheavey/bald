@@ -398,13 +398,11 @@ impl OutSecs {
     }
     /// Keep COMDAT output members distinct under -r, retaining SHF_GROUP.
     pub fn add_unique(&mut self, name: &[u8], flags: u64, sh_type: u32) -> OutputSectionId {
-        self.secs.push(empty_section(
-            name,
-            flags & (SHF_ALLOC | SHF_WRITE | SHF_EXECINSTR | SHF_TLS | SHF_EXCLUDE | 0x1000_0000 | SHF_GROUP),
-            sh_type,
-        ));
-        self.secs.last_mut().unwrap().inputs.set_unique();
-        OutputSectionId::from_usize_unchecked(self.secs.len() - 1)
+        let id = OutputSectionId::from_usize_unchecked(self.secs.len());
+        let mut section = empty_section(name, flags & (NAMED_FLAGS | SHF_GROUP), sh_type);
+        section.inputs.set_unique();
+        self.secs.push(section);
+        id
     }
     /// Another output section of `name` (SHF_LINK_ORDER sections under -r,
     /// one per section they describe): the first takes the name binding.
@@ -481,8 +479,8 @@ impl OutSecs {
         // Ordinary tables favor read-only hits; wide tables amortize entries.
         if self.by_name.len() < 256
             && let Some(index) = self.primary_section(name)
-            && (self.secs[index].script_index().is_some()
-                || compatible(self.secs[index].flags, self.secs[index].sh_type, flags, sh_type)
+            && (self.secs[index.index()].script_index().is_some()
+                || compatible(self.secs[index.index()].flags, self.secs[index.index()].sh_type, flags, sh_type)
                 || DEFAULT && bald_layout_section_init::default_statement(name))
         {
             return index;
@@ -491,14 +489,14 @@ impl OutSecs {
         if added {
             return index;
         }
-        if self.secs[index].script_index().is_none()
+        if self.secs[index.index()].script_index().is_none()
             && !(DEFAULT && bald_layout_section_init::default_statement(name))
-            && !compatible(self.secs[index].flags, self.secs[index].sh_type, flags, sh_type)
+            && !compatible(self.secs[index.index()].flags, self.secs[index.index()].sh_type, flags, sh_type)
         {
             return self.orphan_class(name, flags, sh_type);
         }
-        if !DEFAULT && (self.secs[index].sh_type == SHT_NOTE) != (sh_type == SHT_NOTE) {
-            self.secs[index].sh_type = SHT_PROGBITS;
+        if !DEFAULT && (self.secs[index.index()].sh_type == SHT_NOTE) != (sh_type == SHT_NOTE) {
+            self.secs[index.index()].sh_type = SHT_PROGBITS;
         }
         index
     }

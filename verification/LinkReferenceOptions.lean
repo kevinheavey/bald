@@ -181,11 +181,13 @@ def nullary (name : String) : Option (State → ResultOf State) :=
     return {s with flags,saved}
   | "start-lib" => some fun s => do
     if s.lib then invalid "nested --start-lib"
+    if !s.groups.isEmpty then invalid "--start-lib inside a group"
     return {s with groups := #[]::s.groups, lib := true}
   | "end-lib" => some fun s => do
     let xs::outer := s.groups | invalid "--end-lib without --start-lib"
     unless s.lib do invalid "--end-lib without --start-lib"
-    return {s with groups := outer, lib := false}.addInput (.lib xs.toList)
+    let s := {s with groups := outer, lib := false}
+    return if xs.isEmpty then s else s.addInput (.lib xs.toList)
   | "start-group" => some fun s => do
     if s.lib then invalid "--start-group after --start-lib"
     return {s with groups := #[]::s.groups}
@@ -193,7 +195,7 @@ def nullary (name : String) : Option (State → ResultOf State) :=
     if s.lib then invalid "--end-group after --start-lib"
     let xs::outer := s.groups | invalid "--end-group without --start-group"
     let s := {s with groups := outer}
-    -- Empty library lists from a build system have no search boundary.
+    -- Build systems can leave a list empty. It has no search boundary.
     return if xs.isEmpty then s else s.addInput (.group xs.toList)
   | "fortran-common" => flag (·.options ({· with archiveMode := .fortran}))
   | "no-fortran-common" => flag (·.options ({· with archiveMode := .lazy}))
@@ -336,6 +338,7 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
   | "dynamic-linker" => some fun s x =>
     pure {s.loading ({· with interpreter := some x}) with dynamicLinker := true}
   | "soname" => some fun s x => pure (s.loading ({· with soname := some x}))
+  | "rpath-link" => some fun s x => pure (s.loading fun l => {l with nearby := l.nearby ++ [x]})
   | "rpath" => some fun s x => pure (s.loading fun l => {l with rpaths := l.rpaths ++ [x]})
   | "version-script" => some fun s x => do
     if s.job.loading.versionScript.isSome then invalid "only one version script is supported"
@@ -420,7 +423,9 @@ def parse (s : State) : List String → ResultOf State
     return s
   | "--" :: rest => do
     if !s.groups.isEmpty then invalid "-- inside a group"
-    return s.link fun j => {j with inputs := j.inputs ++ rest.map (.literal · s.flags)}
+    -- GNU ld ignores them, and lld has no such option.
+    if !rest.isEmpty then invalid s!"words after --: {rest}"
+    return s
   | arg :: rest => do
     if let some raw := longName arg then
       let (name,value) := cut raw
@@ -445,6 +450,8 @@ def parse (s : State) : List String → ResultOf State
     if arg.length > 2 then return ← parse (← apply s name (f · (arg.drop 2).toString)) rest
     let value::tail := rest | invalid s!"missing argument to {arg}"
     parse (← apply s name (f · value)) tail
+
+#guard (parse {} ["a.o","--"]).isOk && !(parse {} ["a.o","--","b.o"]).isOk
 
 /-- Settle the output kind once every option has been read. A PIE
 without an interpreter has to relocate itself. -/

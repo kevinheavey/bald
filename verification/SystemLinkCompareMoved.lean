@@ -1,8 +1,8 @@
 import SystemLinkAudit
 
 /-! An incremental link can give a function a new place and leave a jump at its
-old address. The old address then stays the address of the function, for pointers
-and other modules. Calls may go to either place.
+old address, for calls. Pointers and other modules find the new one, or all of them
+the old one. Calls may go to either place.
 
 This finds such a jump and says where it leads. Whether the function is there is for
 the comparison to check. -/

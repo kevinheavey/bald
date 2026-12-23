@@ -276,6 +276,13 @@ theorem row_eq {w : Work} {b rows} (R : Rows w b rows) {i : Nat} {r} (e : rows[i
 def Within (w : Work) (n : Nat) : Prop := ∀ v, bald_output_program_headers.program_headers w.layout = ok (.Ok v) →
   ∀ r ∈ v.val, r.p_offset.val + r.p_filesz.val ≤ n
 
+theorem within {w : Work} {s a n} (set : Settled w s a n) (fits : Fits w.layout n) (extent : ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish) :
+    Within w n := by
+  intro v made
+  obtain ⟨rows,run,table_,_⟩ := HeaderRows.headers set.described.static (by have := set.described.few; omega) set.described.planned
+  obtain rfl : v = rows := by simpa using made.symm.trans run
+  exact inside set.described table_ fits fun h mem => Nat.le_trans (extent h mem) (Nat.le_trans set.sorted.2.1 set.sorted.2.2)
+
 theorem readable {w : Work} {s a n} {old new : Slice Std.U8} (set : Settled w s a n) (size : old.val.length = n) (left : Left w s a old.val new.val)
     (ends : Ends w n) (wired : Wired w n) (within : Within w n) {rows} (R : Rows w (bytesOf new) rows) : LinkFinish.Readable (bytesOf new) := by
   obtain ⟨h,hs,rest,vn,good,table_,many,made,run,is⟩ := left.front

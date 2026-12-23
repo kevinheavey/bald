@@ -110,6 +110,9 @@ pub fn handle<'a>(
             bald_args_pe_compat::mingw_lto_linker_options(&options, &mut state.pe.lto_tuning)?;
         } else {
             bald_lld_lto_options::check_suffix_replace(&options)?;
+            if state.common.mode.lld() {
+                bald_lld_lto_options::check_block_list(&options)?;
+            }
         }
         // The default has no plugin spelling. Remove the setting it supersedes.
         if arg == "--no-lto-basic-block-address-map" {
@@ -200,6 +203,7 @@ fn plugin_alias<'a>(arg: &str, argv: &mut impl Iterator<Item = &'a str>, state: 
             "thinlto-emit-index-files" => bald_lto_control::Control::EmitIndexFiles.to_string(),
             other => other.to_owned(),
         };
+        bald_lld_lto_options::check_plugin_values(&option)?;
         state.elf_link.push_plugin_option(option, true);
     }
     Ok(true)

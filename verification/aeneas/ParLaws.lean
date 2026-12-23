@@ -364,6 +364,15 @@ theorem for_each_ok {F Back : Type} [lends : Lends Self Back] {inst : rayon.iter
   obtain ⟨r,drive,rfl⟩ := h
   simp only [for_each.default,ForEach.run,drive,bind_ok,run,put]
 
+/-- `try_for_each` over `&mut` items does the same if no call stops it. -/
+theorem try_for_each_ok {F R Back : Type} [lends : Lends Self Back] {inst : rayon.iter.ParallelIterator Self Item}
+    {fn : Writes F Item (R × Back)} {stops : rayon.iter.private.Try R Unit} {i : Self} {xs : List Item} {out : List (R × Back)}
+    {after : Self} (f : F) (h : Gives inst i xs) (run : each (fn.call f) xs = ok out)
+    (pass : ∀ x ∈ out, stops.goes_on x.1 = true) (put : lends.put i (out.map (·.2)) = ok after) :
+    try_for_each.default inst fn stops i f = ok (stops.from_output (),after) := by
+  obtain ⟨r,drive,rfl⟩ := h
+  simp only [try_for_each.default,TryEach.run,drive,bind_ok,run,List.all_eq_true.mpr pass,ite_true,put]
+
 /-! ### Sorts -/
 
 theorem mergeSort_congr (le le' : α → α → Bool) (xs : List α) (h : ∀ a ∈ xs, ∀ b ∈ xs, le a b = le' a b) :

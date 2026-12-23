@@ -76,38 +76,20 @@ def observe(cmd, args, ref=None):
     return status, needed(out), exports
 
 
-def gap(flavor, request, archive, shared, order, policy):
-    """How the reference is known to differ from this linker for some versions and orders of the inputs.
+def missed(flavor, request, archive, shared, order, policy):
+    """Whether GNU ld overlooks the member that has the name.
 
-    It exports other names from the program, accepts a link that the linker refuses, or uses the
-    definition of the archive where the linker uses the one of the library."""
+    To find `x@@V` in an archive, it looks for `x@V` first, and stops if a library has that one. So
+    it refuses the program, although the member would define `x`."""
     archive, shared = ({**FORMS, **OTHERS}[name.removesuffix("-weak")] for name in (archive, shared))
-    late = order[-1] == "library"
-    if flavor == "ld.bfd":
-        after = order.index("archive") == 2 and not policy
-        return "accepts" if request == "bare" and archive.startswith("@@") and shared == archive[1:] and after else None
-    if request == "bare":
-        if archive.startswith("@@") and shared == archive[1:]:
-            return None if policy else "exports"
-        names = archive in ("", "@@V", "@@W") and shared in ("", "@@V", "@@W") and (archive or policy)
-        return "exports" if names and late else None
-    if archive == "@@V":
-        return "accepts" if shared not in ("@V", "@@V") else "exit" if late else None
-    return "exports" if archive == "@V" and late and shared in ("@V", "@@V") else None
+    return (flavor == "ld.bfd" and request == "bare" and archive.startswith("@@") and shared == archive[1:]
+            and order[-1] == "archive" and not policy)
 
 
-def difference(expected, got):
-    if expected == got:
-        return None
-    if expected is None or got is None:
-        return "accepts" if expected is None else "refuses"
-    return "exit" if expected[0] != got[0] else "needed" if expected[1] != got[1] else "exports"
-
-
-def check(flavor, ref, bald, args, fallback=None, known=None):
+def check(flavor, ref, bald, args, fallback=None, overlooked=False):
     expected = observe([flavor], args)
     got = observe([ref, "--flavor", flavor], args, ref)
-    require(difference(expected, got) == known, (flavor, args, ref, expected, got, known))
+    require(got[0] == 77 and expected is None if overlooked else got == expected, (flavor, args, ref, expected, got))
     if bald:
         # Bald's GNU driver can satisfy a still-unresolved native request
         # with a backward archive extraction after the forward search.
@@ -138,7 +120,7 @@ def orders(flavor, ref, bald, forms):
             retry.remove("caller")
             retry.insert(retry.index("archive"), "caller")
             fallback = [*flags, *(files[k] for k in retry)]
-        check(flavor, ref, bald, args, fallback, gap(flavor, request, archive, shared, order, policy))
+        check(flavor, ref, bald, args, fallback, missed(flavor, request, archive, shared, order, policy))
         count += 1
     return count
 
@@ -161,12 +143,10 @@ def main():
                 flags = ["--gc-sections"] if collect else []
                 args = [*flags, "-z", timing, *PIE, "main-bare.o", "--as-needed",
                         f"archive-{form}.a", f"lib-{form}.so"]
-                result = check(flavor, ref, bald, args,
-                               known=gap(flavor, "bare", form, form, ("caller", "archive", "library"), True))
+                result = check(flavor, ref, bald, args)
                 require(result[:2] == (77, []), (flavor, args, result))
     require(count == (4800 if options.all_definitions else 432), count)
-    print(f"Lean matched GNU and LLD archive selection, PIE exports, dependencies and exits in {count} cases, "
-          "apart from known gaps")
+    print(f"Lean matched GNU and LLD archive selection, PIE exports, dependencies and exits in {count} cases")
 
 
 if __name__ == "__main__":

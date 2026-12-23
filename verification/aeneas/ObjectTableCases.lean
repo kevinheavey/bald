@@ -33,4 +33,24 @@ def large (shndx : Std.U16) : Option Bool :=
 
 def LargeCommon := [large 0xff02#u16,large 0xfff2#u16]
 
+open bald_input_parse_groups
+
+/-- Every name is two bytes long. Nothing else that a case needs is arbitrary. -/
+instance : Calls Unit := by
+  constructor <;> intros <;>
+    first
+    | exact ok ((Array.make 2#usize [65#u8,66#u8]).to_slice,0#u64,0#u64)
+    | exact ok 0#u32
+    | exact fail .undef
+
+def group (shard : Std.U8) : bald_input_types.ComdatGroup := ⟨0#u64,.from [] (by simp),0#u32,shard,true⟩
+
+/-- Four groups in three shards. -/
+def GroupOrder : Option (List Nat × List Nat) :=
+  (value (by_shard (σ := Unit) () (Array.make 4#usize [group 3#u8,group 0#u8,group 3#u8,group 1#u8]).to_slice)).map
+    fun (order,offsets) => (order.val.map (·.val),offsets.val.map (·.val))
+
+def GlobalRow : Option Nat :=
+  (value (global_row (σ := Unit) () (Std.Array.empty Std.U8).to_slice ⟨0#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩)).map (·.len.val)
+
 end ObjectTableCases

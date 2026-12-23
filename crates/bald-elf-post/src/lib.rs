@@ -296,8 +296,9 @@ fn add_gdb_index_in_place(
     // Extend the prepared range as the builder learns how large the index
     // is, never past it: pages beyond the final size would be truncated.
     let prepared_limit = std::sync::atomic::AtomicUsize::new(prepared.as_ref().map_or(0, |prepared| prepared.3));
+    let range = prepared.as_ref().map(|(control, at, start, _, _)| (control.clone(), *at, *start));
     let size_hint = |index_bytes: usize| {
-        if let Some((control, at, start, _, _)) = &prepared {
+        if let Some((control, at, start)) = &range {
             let end = at.saturating_add(index_bytes as u64).saturating_sub(*start);
             let end = usize::try_from(end).unwrap_or(usize::MAX);
             let limit = prepared_limit.fetch_max(end, std::sync::atomic::Ordering::AcqRel);
@@ -453,13 +454,8 @@ fn prepare_index_pages(
 
 /// The preparation, the index tail's offset, the prepared range's start and
 /// its initial length.
-type IndexPages = (
-    std::sync::Arc<bald_output_populate::control::Control>,
-    u64,
-    u64,
-    usize,
-    std::thread::JoinHandle<(std::fs::File, memmap2::MmapMut)>,
-);
+type IndexPages =
+    (std::sync::Arc<bald_output_populate::control::Control>, u64, u64, usize, bald_output_populate::Preparing);
 
 /// The finished image, still mapped, and the debug file its end is in
 /// already (`bald_output_split_map::Request::open`).

@@ -334,6 +334,53 @@ fn flat_namespace_thread_pointers_name_their_variable() {
     assert!(slots.contains("_tv") && !slots.contains("LOCAL"), "{dump}");
 }
 
+/// A flat image with no undefined symbol says so in its header: a patch that
+/// added the first import left the flag set.
+#[test]
+fn a_patch_that_imports_from_a_flat_image_clears_its_noundefs_flag() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    let t = Md::new();
+    std::fs::create_dir(t.path("fresh")).unwrap();
+    std::fs::write(
+        t.path("ext.tbd"),
+        "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\ninstall-name: '/x/ext.dylib'\nexports:\n  \
+         - targets: [ arm64-macos ]\n    symbols: [ _ext, dyld_stub_binder ]\n...\n",
+    )
+    .unwrap();
+    let library = t.path("ext.tbd");
+    let flags = |path| std::fs::read(t.path(path)).unwrap()[24] & 1;
+    for (source, noundefs) in
+        [("long f(void) { return 1; }\n", 1), ("long ext(void);\nlong f(void) { return ext() + 1; }\n", 0)]
+    {
+        let object = t.compile(&["clang", "-target", "arm64-apple-macos11"], "a.c", source, &["-O1"]);
+        let log = link_with(&t, &[&object, &library], &["-flat_namespace"], false);
+        assert!(noundefs == 1 || log.contains("patch-link:"), "{log}");
+        link_with(&t, &[&object, &library], &["-flat_namespace"], true);
+        assert_eq!((flags("out"), flags("fresh/out")), (noundefs, noundefs), "{log}");
+    }
+}
+
+/// Flat lookup binds references to a dylib's own exports by name. An edit
+/// that exports a function, or hides one, changes how an unchanged caller
+/// reaches it.
+#[test]
+fn flat_exports_an_edit_adds_or_hides_rebind_unchanged_callers() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    let t = Md::new();
+    std::fs::create_dir(t.path("fresh")).unwrap();
+    let target = ["clang", "-target", "arm64-apple-macos11"];
+    let caller = t.compile(&target, "caller.c", "long f(void);\nlong g(void) { return f() + 1; }\n", &["-O1"]);
+    for (visibility, bound) in [("hidden", false), ("default", true), ("hidden", false)] {
+        let source = format!("__attribute__((visibility(\"{visibility}\"))) long f(void) {{ return 1; }}\n");
+        let callee = t.compile(&target, "callee.c", &source, &["-O1"]);
+        let options = ["-flat_namespace", "-undefined", "dynamic_lookup", "-fixup_chains"];
+        let log = link_with(&t, &[&caller, &callee], &options, false);
+        let image = std::fs::read(t.path("out")).unwrap();
+        let imports = bald_test_support_macho::image::chained_imports(&image);
+        assert_eq!(imports.iter().any(|(name, _)| name == "_f"), bound, "{visibility}: {imports:?} {log}");
+    }
+}
+
 /// An old local absolute symbol names no object, so a patch could not drop
 /// it: each one added another copy, and one the source lost stayed.
 #[test]

@@ -254,6 +254,31 @@ theorem Filled.zone {r : Resolve} {q : Part} {image : ByteArray} (arranged : Arr
   rw [← same.id] at frames metadata note
   exact ⟨_,frames,fun eq => plain (note eq),metadata,zone i lt⟩
 
+/-- The layout keeps the places of two input sections apart in the file, so the copies do not meet. `placed_job` in
+bald-output-content-validate makes sure of `inside` and `inside'`, and computes these offsets (`ContentPlaced.placed_apart`). -/
+theorem places_apart (arranged : Arranged d sizes s m b t g) (placed : Addressed d raw m s a t g) {p q : Part}
+    (mp : p ∈ (g.cut t).parts) (mq : q ∈ (g.cut t).parts) (ne : p.block.id ≠ q.block.id)
+    (whole : ¬g.divided p.block.id) (whole' : ¬g.divided q.block.id) (live : 0 < p.size) (live' : 0 < q.size)
+    {o o' : bald_layout_merge_types.OutputSection}
+    (here : a.outputs[(g.place p.block.id).1]? = some o) (here' : a.outputs[(g.place q.block.id).1]? = some o')
+    (held : o.sh_type.val ≠ 8 ∧ o.flags.val &&& 2 ≠ 0) (held' : o'.sh_type.val ≠ 8 ∧ o'.flags.val &&& 2 ≠ 0)
+    (inside : (g.place p.block.id).2 + p.size ≤ o.size.val) (inside' : (g.place q.block.id).2 + q.size ≤ o'.size.val) :
+    o.offset.val + (g.place p.block.id).2 + p.size ≤ o'.offset.val + (g.place q.block.id).2 ∨
+      o'.offset.val + (g.place q.block.id).2 + q.size ≤ o.offset.val + (g.place p.block.id).2 := by
+  by_cases same : (g.place p.block.id).1 = (g.place q.block.id).1
+  · rw [same,here'] at here
+    obtain rfl := Option.some.inj here
+    have := arranged.apart p mp q mq ne whole whole' same
+    omega
+  · -- A common byte would lie in both output sections.
+    by_cases before : o.offset.val + (g.place p.block.id).2 ≤ o'.offset.val + (g.place q.block.id).2
+    · refine Classical.byContradiction fun no => ?_
+      exact (placed.files _ (o'.offset.val + (g.place q.block.id).2) ⟨o,here,held.1,held.2,by omega,by omega⟩).2.2 _ (Ne.symm same)
+        ⟨o',here',held'.1,held'.2,by omega,by omega⟩
+    · refine Classical.byContradiction fun no => ?_
+      exact (placed.files _ (o.offset.val + (g.place p.block.id).2) ⟨o,here,held.1,held.2,by omega,by omega⟩).2.2 _ (Ne.symm same)
+        ⟨o',here',held'.1,held'.2,by omega,by omega⟩
+
 /-- An image with every section in place is valid, whatever later stages do outside of them. -/
 theorem valid_parts {src : Source} {ps : List Part} {new image : ByteArray} (arranged : Arranged d sizes s m b t g)
     (merged : Merged s m b t g) (placed : Addressed d raw m s a t g) (blocks : src.blocks = ps.map Part.block)
@@ -529,6 +554,7 @@ theorem applied (sited : Sited t) (scanned : Scanned t) (arranged : Arranged d s
   rw [Relr.Store.read_at,Relr.Store.read_at,Apply.byte_at,Apply.byte_at,
     keeps.2 _ ⟨_,frames,plain,metadata,zone (by omega) (by omega)⟩]
 
+#print axioms places_apart
 #print axioms fields_of_fillings
 #print axioms applied
 

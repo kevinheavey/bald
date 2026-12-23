@@ -129,6 +129,10 @@ impl Patch {
         dirty.sort_unstable_by_key(|r| r.start);
         anyhow::ensure!(dirty.windows(2).all(|r| r[0].end <= r[1].start), "overlapping lazy writes");
         bald_output_io::stage_for_patch(output, &file, transaction, bald_output_io::OutputMode::Executable)?;
+        anyhow::ensure!(
+            bald_input_cache_state::holds_loaded_output(cache.read(), &file),
+            "the output changed since the relink proof"
+        );
         for (data, copies) in self.inputs.iter().zip(&self.copies) {
             for copy in copies {
                 copy.apply(data, &mut image)?;

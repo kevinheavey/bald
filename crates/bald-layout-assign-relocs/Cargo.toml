@@ -13,6 +13,7 @@ bald-layout-emit-relocs.workspace = true
 bald-iplt-table.workspace = true
 bald-output-apply-util.workspace = true
 bald-riscv-emit-relocs.workspace = true
+bald-riscv-encoding.workspace = true
 bald-aarch64-got-relax.workspace = true
 bald-elf-i386.workspace = true
 bald-reloc-records.workspace = true

@@ -556,6 +556,16 @@ pub fn rebuild(
             }
         }
     }
+    // Only a flat image's header tells whether it has undefined symbols, as
+    // `bald_macho_commands` writes it.
+    if image.dysymtab.nundef == 0 && !undefined.is_empty() && !image.static_image {
+        let flags = overlay.read(24, 4).ok_or("the Mach-O header cannot be read")?;
+        let flags = u32::from_le_bytes(flags.try_into().unwrap());
+        if flags & bald_macho_types::MH_TWOLEVEL == 0 {
+            let flags = flags & !bald_macho_types::MH_NOUNDEFS;
+            overlay.write(24, &flags.to_le_bytes()).ok_or("the header's flags cannot be updated")?;
+        }
+    }
     // The indirect table names undefined symbols by index, which moved.
     let old_undef = (nlocal + ndef) as u32;
     let new_undef = new_nlocal + new_ndef;

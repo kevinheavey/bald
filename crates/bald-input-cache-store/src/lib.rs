@@ -784,13 +784,24 @@ fn try_persist(
         let weight = |&(r, hash, _): &(&Record<'_>, Option<u64>, u32)| if hash.is_some() { 0 } else { r.data.len() };
         let hashes =
             parallel_map(threads, &members, weight, |(r, hash, _)| hash.unwrap_or_else(|| probe_hash(r.data)))?;
-        let named: Vec<(&str, u64)> = members.iter().map(|(r, _, _)| r.path).zip(hashes.iter().copied()).collect();
-        let scope = [&generation.0[..], CacheHeader::output_identity_patch(output).bytes()].concat();
-        bald_input_member_hashes::save(path, &scope, &named);
-        // For the next full link, past null links and patches.
-        let checked: Vec<_> =
-            members.iter().zip(&hashes).map(|(&(r, _, check), &hash)| (r.path, hash, check)).collect();
-        bald_input_member_hashes::records::save(path, &generation.0, &notes, &checked);
+        // Hashed from the archives' live mappings: one rewritten in place since
+        // the link read it hashes as members the image does not have.
+        let moved = notes.iter().any(|note| {
+            let path = source_path(read, &note.path);
+            note.data.starts_with(b"!<arch>\n")
+                && !note.stable
+                && time_now(&path, note.size) != Some(note.time)
+                && !bald_input_cache_io::vanished(&path)
+        });
+        if !moved {
+            let named: Vec<(&str, u64)> = members.iter().map(|(r, _, _)| r.path).zip(hashes.iter().copied()).collect();
+            let scope = [&generation.0[..], CacheHeader::output_identity_patch(output).bytes()].concat();
+            bald_input_member_hashes::save(path, &scope, &named);
+            // For the next full link, past null links and patches.
+            let checked: Vec<_> =
+                members.iter().zip(&hashes).map(|(&(r, _, check), &hash)| (r.path, hash, check)).collect();
+            bald_input_member_hashes::records::save(path, &generation.0, &notes, &checked);
+        }
     }
     if notes.len() >= 64 && read.input_snapshots_enabled() {
         let _ = bald_input_snapshots::store::publish(path, read.input_snapshots(), hashed_notes);
@@ -819,6 +830,8 @@ fn write_cache_image(
             return build(&mut []);
         }
         file.set_len(len as u64)?;
+        #[cfg(target_os = "linux")]
+        bald_atomic_write::reserve_scarce_room(file, len)?;
         // SAFETY: a new temporary file of this process's, under a name no
         // other process is given before it is published.
         let mut map = unsafe { memmap2::MmapOptions::new().len(len).map_mut(&*file)? };

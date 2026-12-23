@@ -49,6 +49,11 @@ def same_run(ref, app, status, args, files, *options, failure=None):
                *options, *paths, *command, "-z", "now" if now else "lazy", failure=failure)
 
 
+def static_link(ref):
+    """The linker command for a static file. `LinkReferenceMain` then only audits."""
+    return Path(ref).with_name("LinkReferenceLinker"), "-static"
+
+
 def driver_arguments(*driver):
     """The arguments that a compiler driver passes to its linker."""
     p = subprocess.run([*driver, "-###"], text=True, capture_output=True)

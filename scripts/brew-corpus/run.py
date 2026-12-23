@@ -140,7 +140,7 @@ def one(args, formulae, formula):
             subprocess.run([*VM, "delete", vm], capture_output=True)
         shutil.rmtree(share, ignore_errors=True)
     status["seconds"] = round(time.time() - start, 1)
-    if "error" not in status:
+    if "error" not in status and "stopped" not in status:
         (dest / "done.json").write_text(json.dumps(status))
     return json.dumps(status)
 
@@ -164,7 +164,7 @@ def main():
     full = threading.Event()
 
     def job(formula):
-        if full.is_set() or shutil.disk_usage(args.results).free < 25 << 30:
+        if full.is_set() or shutil.disk_usage(args.results).free < 20 << 30:
             full.set()
             return
         print(f"{time.strftime('%H:%M:%S')} {formula}: {one(args, formulae, formula)}", flush=True)
@@ -173,7 +173,8 @@ def main():
         for result in [pool.submit(job, formula) for formula in dict.fromkeys(args.formula)]:
             result.result()
     if full.is_set():
-        sys.exit("less than 25 GB free; stopped")
+        print("less than 20 GB free; stopped", file=sys.stderr)
+        sys.exit(75)
 
 
 if __name__ == "__main__":

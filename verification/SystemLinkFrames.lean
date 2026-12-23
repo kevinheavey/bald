@@ -86,7 +86,7 @@ partial def leb (b : ByteArray) (p : Nat) : Nat × Nat :=
     let (v,q) := leb b (p+1)
     (x%128+128*v,q)
 
-private def pointerSize (m : Machine) (encoding : Nat) : Option Nat :=
+def pointerSize (m : Machine) (encoding : Nat) : Option Nat :=
   match encoding%16 with
   | 0 => some m.word
   | 4 | 12 => some 8

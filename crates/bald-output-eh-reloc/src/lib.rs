@@ -1,3 +1,4 @@
+use bald_binary_write::{signed32, unsigned32};
 use bald_elf_types::{
     Arch, R_386_32, R_386_PC32, R_386_PLT32, R_AARCH64_ABS32, R_AARCH64_ABS64, R_AARCH64_PREL32, R_AARCH64_PREL64,
     R_RISCV_32, R_RISCV_32_PCREL, R_RISCV_64, R_RISCV_ADD8, R_RISCV_ADD16, R_RISCV_ADD32, R_RISCV_ADD64, R_RISCV_SET6,
@@ -90,6 +91,58 @@ impl EhReloc {
             EhReloc::Rv(_, w) => w,
         }
     }
+}
+
+impl EhReloc {
+    /// What a field at address `place` holds for `symbol + addend`, in the low
+    /// [`Self::width`] bytes, or `None` if that is out of range. `unsigned` is for a
+    /// PC-relative field whose encoding is. `Rv` also needs what the field held.
+    #[inline(always)]
+    pub fn value(self, symbol: u64, addend: i64, place: u64, unsigned: bool) -> Option<u64> {
+        let absolute = symbol.wrapping_add_signed(addend);
+        let relative = absolute.wrapping_sub(place);
+        match self {
+            EhReloc::Abs64 => symbol.checked_add_signed(addend),
+            EhReloc::Pc64 => Some(relative),
+            EhReloc::Pc32 if unsigned => word(unsigned32(relative)),
+            EhReloc::Pc32 => word(signed32(relative as i64)),
+            EhReloc::Pc16 => {
+                half(relative as i64, if unsigned { 0 } else { -0x8000 }, if unsigned { 0x1_0000 } else { 0x8000 })
+            }
+            EhReloc::PcWrap32 => Some(relative & 0xffff_ffff),
+            EhReloc::Unsigned32 => match symbol.checked_add_signed(addend) {
+                Some(value) => word(unsigned32(value)),
+                None => None,
+            },
+            EhReloc::Abs32S => word(signed32(absolute as i64)),
+            EhReloc::Abs32 => match signed32(absolute as i64) {
+                Some(value) => Some(u64::from(value)),
+                None => word(unsigned32(absolute)),
+            },
+            // i386 and RISC-V specify their absolute 32-bit relocation result
+            // modulo the field width.
+            EhReloc::Wrap32 => Some(absolute & 0xffff_ffff),
+            EhReloc::Abs16 => half(absolute as i64, -0x8000, 0x1_0000),
+            EhReloc::Rv(..) => None,
+        }
+    }
+}
+
+#[inline(always)]
+fn word(value: Option<u32>) -> Option<u64> {
+    Some(u64::from(value?))
+}
+
+#[inline(always)]
+fn half(value: i64, minimum: i64, end: i64) -> Option<u64> {
+    if minimum <= value && value < end { Some(value as u64 & 0xffff) } else { None }
+}
+
+/// The distance from an FDE's second word back to its CIE, which that word
+/// holds. Both are addresses in the output.
+#[inline(always)]
+pub fn cie_pointer(fde: u64, cie: u64) -> Option<u32> {
+    unsigned32(fde.checked_add(4)?.checked_sub(cie)?)
 }
 
 /// Map a target's `.eh_frame` relocation type to its effect. Returns `None` for
@@ -225,6 +278,38 @@ pub fn kind<const EXTENDED: bool>(arch: Arch, rt: u32, lld: bool) -> Option<Fiel
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn values_keep_the_low_bytes_of_their_field_and_refuse_the_rest() {
+        let pc32 = |symbol, place, unsigned| EhReloc::Pc32.value(symbol, 0, place, unsigned);
+        assert_eq!(pc32(0x1000, 0x2000, false), Some(0xffff_f000));
+        assert_eq!(pc32(0x1000, 0x2000, true), None);
+        assert_eq!(pc32(0x8000_0000, 0, false), None);
+        assert_eq!(pc32(0x8000_0000, 0, true), Some(0x8000_0000));
+        assert_eq!(EhReloc::PcWrap32.value(0x1000, 0, 0x2000, false), Some(0xffff_f000));
+        assert_eq!(EhReloc::Pc64.value(0x1000, -8, 0x2000, false), Some(-0x1008i64 as u64));
+        assert_eq!(EhReloc::Pc16.value(0, 0, 0x8000, false), Some(0x8000));
+        assert_eq!(EhReloc::Pc16.value(0, 0, 0x8001, false), None);
+        assert_eq!(EhReloc::Pc16.value(0xffff, 0, 0, true), Some(0xffff));
+        assert_eq!(EhReloc::Abs64.value(1, -2, 0, false), None);
+        assert_eq!(EhReloc::Unsigned32.value(u64::from(u32::MAX), 1, 0, false), None);
+        assert_eq!(EhReloc::Unsigned32.value(0, -1, 0, false), None);
+        assert_eq!(EhReloc::Abs32S.value(0, -1, 0, false), Some(0xffff_ffff));
+        assert_eq!(EhReloc::Abs32.value(0xffff_ffff, 0, 0, false), Some(0xffff_ffff));
+        assert_eq!(EhReloc::Abs32.value(0xffff_ffff, 1, 0, false), None);
+        assert_eq!(EhReloc::Wrap32.value(0xffff_ffff, 1, 0, false), Some(0));
+        assert_eq!(EhReloc::Abs16.value(0xffff, 0, 0, false), Some(0xffff));
+        assert_eq!(EhReloc::Abs16.value(0xffff, 1, 0, false), None);
+    }
+
+    #[test]
+    fn a_cie_pointer_counts_back_from_its_own_field() {
+        assert_eq!(cie_pointer(0x118, 0x100), Some(0x1c));
+        assert_eq!(cie_pointer(0x100, 0x118), None);
+        assert_eq!(cie_pointer(1 << 32, 4), None);
+        assert_eq!(cie_pointer(1 << 32, 5), Some(u32::MAX));
+        assert_eq!(cie_pointer(u64::MAX, 0), None);
+    }
     #[test]
     fn got_fields_require_the_extended_gnu_path() {
         let got = kind::<true>(Arch::X86_64, R_X86_64_GOTPCREL, false).unwrap();

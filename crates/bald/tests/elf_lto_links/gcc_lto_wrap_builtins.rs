@@ -56,3 +56,35 @@ fn gcc_lto_wraps_builtins_under_default_linker_names() {
         }
     }
 }
+
+/// GNU ld gives a hidden reference to a wrapped `f` to `__wrap_f`, which it
+/// then hides while exporting `f`; a hidden definition of `f` leaves
+/// `__wrap_f` exported. For GCC IR Bald applied the merged visibility of `f`
+/// to the wrong one of the two, unlike its own links of native objects.
+#[test]
+fn a_wrapped_functions_visibility_follows_references_and_definitions_separately() {
+    let dir = &scratch_dir();
+    bald_test_support_host_tools::skip_unless!(have_gcc_lto(dir));
+    let ld = bald_as(dir, "ld.bfd");
+    let hidden = "__attribute__((visibility(\"hidden\"))) ";
+    std::fs::write(dir.join("wrap.c"), "int __real_f(int);\nint __wrap_f(int x) { return __real_f(x) + 1; }\n")
+        .unwrap();
+    for (reference, definition, exports) in [(hidden, "", ["f", "use"]), ("", hidden, ["__wrap_f", "use"])] {
+        std::fs::write(dir.join("use.c"), format!("{reference}int f(int);\nint use(int x) {{ return f(x); }}\n"))
+            .unwrap();
+        std::fs::write(dir.join("def.c"), format!("{definition}int f(int x) {{ return x * 5; }}\n")).unwrap();
+        for (use_lto, lto) in [("-fno-lto", "-fno-lto"), ("-fno-lto", "-flto"), ("-flto", "-flto")] {
+            command_in("gcc", dir).args(["-O2", "-fPIC", "-c", use_lto, "use.c"]).checked_output();
+            command_in("gcc", dir).args(["-O2", "-fPIC", "-c", lto, "def.c", "wrap.c"]).checked_output();
+            command_in("gcc", dir)
+                .arg(format!("-B{}/", ld.parent().unwrap().display()))
+                .args(["-fuse-ld=bfd", "-flto", "-shared", "-Wl,--wrap=f", "use.o", "def.o", "wrap.o", "-o", "out.so"])
+                .checked_output();
+            let symbols = command_in("nm", dir).args(["-D", "--defined-only", "out.so"]).checked_output();
+            let symbols = String::from_utf8_lossy(&symbols.stdout).into_owned();
+            let mut names: Vec<_> = symbols.lines().filter_map(|line| line.rsplit(' ').next()).collect();
+            names.sort_unstable();
+            assert_eq!(names, exports, "{use_lto} {lto}");
+        }
+    }
+}

@@ -1,6 +1,7 @@
 //! Archive-selected IR visibility, kept separate from emitted object liveness.
 use anyhow::Result;
 use bald_llvm_lto::Session;
+use bald_llvm_lto::native::NativeInput;
 use bald_macho_load_types::LoadedState;
 use rustc_hash::FxHashSet;
 
@@ -46,4 +47,26 @@ pub fn hidden_definitions(state: &LoadedState<'_>, lto: &Session) -> Result<FxHa
         }
     }
     Ok(winners.into_iter().filter(|(_, (_, hidden))| *hidden).map(|(name, _)| name.to_vec()).collect())
+}
+
+/// The names that only module assembly defines among `modules`: no copy of
+/// them has a visibility in the IR.
+pub fn assembly_definitions<'a>(modules: &'a [NativeInput<'_>], lto: &Session) -> FxHashSet<&'a [u8]> {
+    let mut names = FxHashSet::default();
+    let mut in_ir = FxHashSet::default();
+    for module in modules {
+        let assembly: FxHashSet<_> = bald_llvm_assembly_symbols::assembly_symbols(module.bytes())
+            .into_iter()
+            .filter_map(|(name, defined)| defined.then_some(name))
+            .collect();
+        // Every module's metadata was read to select it.
+        for (name, flags) in module.metadata(lto).iter().flat_map(|metadata| &metadata.symbols) {
+            if !matches!(flags & 0x700, 0x400 | 0x500) && !assembly.contains(name.as_slice()) {
+                in_ir.insert(name.as_slice());
+            }
+        }
+        names.extend(assembly);
+    }
+    names.retain(|name| !in_ir.contains(name));
+    names
 }

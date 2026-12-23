@@ -2,7 +2,7 @@ use crate::{
     Options,
     object::{Import, Stub, Symbol},
 };
-use anyhow::{Result, ensure};
+use anyhow::{Result, bail, ensure};
 use bald_input_archive::display_name as member;
 use bald_wasm_dso::dso::ExportType;
 use bald_wasm_got_module::GotModule;
@@ -695,12 +695,11 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                             // data, which no loader convention resolves
                             // through GOT.mem: use an internal entry.
                             && (s.flags & 0x100 == 0 || opts.multithreaded())));
-                ensure!(
-                    !(relative && preempted),
-                    "{}: a relative pointer cannot reach {}, which the loader may preempt",
-                    objects[oi].name,
-                    s.name
-                );
+                // The field moves with __memory_base; null and absolute addresses do not.
+                if relative && (preempted || s.undefined() || s.absolute()) {
+                    let why = if preempted { "the loader may preempt" } else { "has no address in this module" };
+                    bail!("{}: a relative pointer cannot reach {}, which {why}", objects[oi].name, s.name);
+                }
                 if preempted && !relative && seen_addresses.insert(r) {
                     imported_addresses.push(r);
                 }

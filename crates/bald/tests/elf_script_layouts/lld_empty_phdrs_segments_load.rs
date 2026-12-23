@@ -133,3 +133,50 @@ fn an_empty_segment_ahead_of_the_headers_is_dropped() {
     let image = link(&t, &script, &["-pie", "--no-dynamic-linker"], &program, "pie");
     assert_eq!(Command::new(&image).status().unwrap().code(), Some(42));
 }
+
+/// LLD counts TLS symbols from the first section assigned to PT_TLS, even an
+/// empty one, and refuses them only without such a section.
+#[test]
+fn tls_symbols_need_only_a_section_in_the_tls_segment() {
+    use bald_test_support_host_tools::asm_links::AsmLinks;
+    let Some(t) = AsmLinks::ready(&["clang", "readelf"], false) else { return };
+    let object = t.obj(
+        "tls",
+        ".globl _start\n_start: ret\n.section .tdata,\"awT\",@progbits\n.globl tv\n.type tv,@tls_object\n\
+         tv: .long 1\n.section .note.GNU-stack,\"\",@progbits\n",
+    );
+    let empty = t.obj(
+        "empty",
+        ".globl _start\n_start: ret\n.section .tdata,\"awT\",@progbits\n.globl tv\n.type tv,@tls_object\ntv:\n\
+         .section .note.GNU-stack,\"\",@progbits\n",
+    );
+    let [_, [reference, bald]] = t.pairs();
+    for (object, sections, accepted) in [
+        (&object, ".mark : { mark = .; } :data :tls .tdata : { *(.tdata) } :data", true),
+        (&empty, ".tdata : { *(.tdata) } :data :tls", true),
+        (&object, ".tdata : { *(.tdata) } :data", false),
+        (&object, ".mark : { } :data :tls .tdata : { *(.tdata) } :data", false),
+    ] {
+        t.write(
+            "t.ld",
+            &format!(
+                "PHDRS {{ text PT_LOAD FLAGS(5); data PT_LOAD FLAGS(6); tls PT_TLS; }}\n\
+                 SECTIONS {{ . = 0x10000; .text : {{ *(.text) }} :text {sections} }}\n"
+            ),
+        );
+        let symbol = |linker: &Path| {
+            let linked = t.link(linker, &["-T", "t.ld", object]);
+            if !linked.status.success() {
+                let error = String::from_utf8_lossy(&linked.stderr).into_owned();
+                assert!(error.contains("PT_TLS"), "{error}");
+                return None;
+            }
+            let symbols = t.readelf("-sW");
+            let line = symbols.lines().find(|line| line.ends_with(" tv")).unwrap();
+            Some(line.split_whitespace().nth(1).unwrap().to_owned())
+        };
+        let found = symbol(&bald);
+        assert_eq!(found.is_some(), accepted, "{sections}");
+        assert_eq!(found, symbol(&reference), "{sections}");
+    }
+}

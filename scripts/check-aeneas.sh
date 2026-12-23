@@ -139,7 +139,7 @@ control_check() {
     # independent so a failed proof or mutation test fails the whole batch.
     printf '%s\n' Dispatch Transaction Publication Movement Selection DemandPaths Allocation Retention Planner \
         Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript \
-        Records Headers Wire WireSwap MergeNames MergeRank MergeLookup MergePacking BackendRoutes AuthPaths \
+        Records Headers Wire WireSwap MergeRank MergeLookup MergePacking BackendRoutes AuthPaths \
         ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Occurrences Scatter ShardWorker ShardSlots ShardInit ShardSpelling ShardBinding \
         GlobalRecords GlobalRecordRoutes GlobalEffectsChecks GlobalSourceChecks GlobalInvocationChecks \
         Provider OrderKey OrderSort PltRisc PltWords PltI386 RestartPaths |
@@ -481,7 +481,8 @@ key_numbers() {
         --start-from crate::fresh_entry --start-from bald_resolve_names::ShardEntry::matches \
         --start-from bald_resolve_names::ShardEntry::table_hash --include 'bald_resolve_names::_::table_hash' \
         --include 'bald_resolve_names::_::new' --include 'bald_resolve_names::_::matches' \
-        --start-from crate::encode_key --start-from crate::keyed_local --start-from bald_resolve_names::lookup_key \
+        --start-from crate::encode_key --start-from bald_resolve_walk::region::keyed_local --include bald_resolve_walk::region::keyed_local \
+        --start-from bald_resolve_names::lookup_key \
         --start-from bald_resolve_names::ShardEntry::rebase --start-from bald_resolve_shard_state::ShardGlobalId::rebase \
         --start-from bald_resolve_shard_state::ShardGlobalId::from_u32 --start-from bald_input_types::GlobalId::get \
         --start-from bald_resolve_names::ShardEntry::global_index --include 'bald_resolve_names::_::global_index' \

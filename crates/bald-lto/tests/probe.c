@@ -21,7 +21,10 @@ static int (*addpath)(const char *);
 static void *handles[512];
 static int count, mode;
 static const char *output;
+/* Stands for a plugin's global destructors, which its threads outlive. */
+__attribute__((destructor)) static void destroy(void) { if(mode==12) _exit(7); }
 static int claim(const struct file *f, int *claimed) {
+  if(mode == 12) return message(3,"fatal during claim");
   if(mode == 1) { *claimed=0; return 0; }
   if(mode == 2) return 3;
   if(count == 512) return 3;

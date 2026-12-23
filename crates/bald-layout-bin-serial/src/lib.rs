@@ -130,6 +130,7 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
     // on the sections before: large links read them in parallel.
     let classify = |file_idx: usize, sink: &mut Sink<'_, 'o, 'link>| -> Result<()> {
         let obj = files[file_idx];
+        let mut claims = bald_layout_input_placement::claims(script, obj);
         let warnings = WarningSections::for_input(obj.name_flags.gnu_warnings(), opts.mode.lld());
         let comdat_mask = discarded[file_idx].as_deref();
         let mut group_member = vec![false; obj.sections.len()];
@@ -188,7 +189,7 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
                     }
                 }
             }
-            let script_place = bald_layout_bin_classify::script_placement::<COMMON>(script, obj, shndx, in_name)?;
+            let script_place = bald_layout_bin_classify::script_placement::<COMMON>(&mut claims, obj, shndx, in_name)?;
             if script_place == Some(bald_script_sections::Place::Discard) {
                 // What a property note says of its object's code stays true.
                 if is_gnu_property_section(in_name) {

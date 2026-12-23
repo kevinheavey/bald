@@ -785,6 +785,8 @@ fn lay_out(
     let mut verify = Vec::new();
     let mut moved = vec![false; sections];
     let mut left: FxHashSet<(usize, u64)> = FxHashSet::default();
+    // Where the names are that move with what they name.
+    let movable: FxHashSet<u64> = options.unfold.iter().filter_map(|name| Some(pinned.get(name)?.address)).collect();
     for i in 0..sections {
         // What an unchanged object has in the image stays as it is.
         if let Some(&at) = old.present.as_ref().and_then(|p| p.get(&i)) {
@@ -931,7 +933,8 @@ fn lay_out(
             let apart = |&(a, v): &(u64, u64)| (a, v) == here || far(a);
             let clear = !reused.meets(pinned.address, thunk_size) && jumps.iter().all(apart);
             jumps.push((pinned.address, value));
-            (pinned.function && !options.interior && executable && pinned.room >= thunk_size && clear)
+            let jumps = pinned.function && !options.interior && !movable.contains(&pinned.address);
+            (jumps && executable && pinned.room >= thunk_size && clear)
                 && pinned.address.wrapping_sub(value) % section.align.max(1) == 0
                 && identity.prove(par, i, value).is_ok()
         };

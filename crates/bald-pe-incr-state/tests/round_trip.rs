@@ -200,7 +200,7 @@ fn state_round_trips() {
     assert_eq!(decoded.code, state.code);
     assert_eq!(decoded.objects[0].discarded_comdats, 0x5678);
     assert_eq!(decoded.objects[0].contents_comdats, 0x9abc);
-    assert!(decoded.new_names.exports_all && decoded.new_names.used_by_lto(7));
+    assert!(decoded.new_names.refused() && decoded.new_names.used_by_lto(7));
     assert_eq!(decoded.resolve(b"missing"), None,);
     // A patch's tail, spliced over the old one, decodes to its state.
     decoded.add(name_key(b"new"), Resolved::Address(0x40));

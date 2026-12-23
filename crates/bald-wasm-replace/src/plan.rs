@@ -39,9 +39,7 @@ pub fn plan<'a>(
     for (path, data) in inputs {
         let object = bald_wasm_parse::parse::parse_for_link(opts, path.clone(), data)
             .map_err(|_| format!("{path} does not parse"))?;
-        if object.data_passive.iter().any(|&p| p) || object.data.iter().any(|d| d.tls) {
-            return Err(format!("{path} has passive or thread-local data"));
-        }
+        bald_wasm_replace_check::placeable_data(&object, opts)?;
         let (code, data) = (object.code.len(), object.data.len());
         placings.push(Placing {
             object,

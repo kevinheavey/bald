@@ -7,8 +7,8 @@ use bald_binary_read::endian::Endian;
 use bald_elf_abi::{Rela, Sym};
 use bald_elf_types::STT_SECTION;
 use bald_gc_edges::GcEdge;
-use bald_input_relocations::Walked;
 use bald_input_types::{ObjectFile, SymbolId};
+use bald_reloc_records::bounds::Walked;
 use bald_reloc_records::{CompactRela, Relocations};
 use bald_section_class::is_pinned;
 

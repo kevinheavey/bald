@@ -23,7 +23,7 @@ fn yaml_keys_obey_version_and_mapping_context_on_both_read_routes() {
             ] {
                 // Foreign target entries must still undergo schema validation.
                 let text = format!(
-                    "{base}exports:\n  - {target_key}: [ arm64{} ]\n    {key}: [ _x ]\n",
+                    "{base}exports:\n  - {target_key}: [ arm64{} ]\n    {key}: [ _x ]\n...\n",
                     if version == 4 { "-macos" } else { "" }
                 );
                 for metadata in [false, true] {

@@ -68,6 +68,7 @@ mod output_order_policy;
 mod personality_divergences;
 mod raw_binary_address_matrix;
 mod raw_binary_formats;
+mod reference_rejected_values;
 mod relative_relocation_reports;
 mod repeated_option_references;
 mod reproduce_and_version_probes;

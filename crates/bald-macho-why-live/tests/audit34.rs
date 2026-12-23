@@ -1,6 +1,15 @@
+use bald_macho_ids::AtomId;
+use bald_macho_input::MachoObject;
 use bald_macho_live_state::LiveSections;
-use bald_macho_why_live::report;
+use bald_ragged_table::RaggedTable;
+use std::io::Write;
 use std::process::Command;
+
+fn report(objects: &[MachoObject], live: &LiveSections, wanted: &[String]) -> String {
+    let mut out = Vec::new();
+    bald_macho_why_live::report(objects, live, wanted, &mut out).unwrap();
+    String::from_utf8(out).unwrap()
+}
 
 /// LLD 23's Mach-O `-why_live` takes glob patterns
 /// (`config->whyLive` is a `SymbolPatterns`): `-dead_strip -why_live '_l*'`
@@ -34,6 +43,59 @@ fn why_live_values_are_glob_patterns() {
     assert!(text.contains("_leaf from") && text.contains("_lead from"), "{text}");
     assert!(!text.contains("_other"), "{text}");
     assert_eq!(report(&objects, &live, &["_other".to_string()]).lines().count(), 1);
+}
+
+/// The report was once built in memory: a glob that matches the functions of a
+/// large program made gigabytes of it.
+#[test]
+fn long_reports_are_written_as_they_are_made() {
+    #[derive(Default)]
+    struct Longest {
+        written: usize,
+        longest: usize,
+    }
+    impl Write for Longest {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.written += bytes.len();
+            self.longest = self.longest.max(bytes.len());
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    const SECTIONS: usize = 200;
+    if !Command::new("clang").arg("--version").output().is_ok_and(|out| out.status.success()) {
+        eprintln!("skipping: no clang");
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let source: String = (0..SECTIONS)
+        .map(|i| format!(".section __TEXT,__s{i}\n.globl _f{i}\n_l{i}: _f{i}: _g{i}: .long 0\n"))
+        .collect();
+    std::fs::write(temp.path().join("w.s"), source).unwrap();
+    let status = Command::new("clang")
+        .args(["-target", "arm64-apple-macos11", "-c", "w.s", "-o", "w.o"])
+        .current_dir(temp.path())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let bytes = std::fs::read(temp.path().join("w.o")).unwrap();
+    let objects = [bald_macho_input::parse_bytes("w.o".into(), &bytes).unwrap()];
+    let sections = objects[0].sections.len();
+    let atom = |section| AtomId::from_indices_unchecked(0, section);
+    // Each section was kept by the one before it.
+    let mut live = LiveSections::from_rows(&[vec![true; sections]]);
+    live.parents = Some(RaggedTable::from_fn([sections], |_, section| section.checked_sub(1).map(atom)));
+    let mut out = Longest::default();
+    bald_macho_why_live::report(&objects, &live, &["_*".to_string()], &mut out).unwrap();
+    assert!(out.written > 5 << 20 && out.longest < 64 << 10, "{} {}", out.written, out.longest);
+    // Every step but the first goes by the atom's first external name.
+    let text = report(&objects, &live, &["_l199".to_string()]);
+    let labels: Vec<_> = text.lines().map(|line| line.trim_start().split(' ').next().unwrap()).collect();
+    let expected: Vec<_> = (0..SECTIONS).rev().map(|i| format!("_{}{i}", if i == 199 { 'l' } else { 'f' })).collect();
+    assert!(labels.starts_with(&expected.iter().map(String::as_str).collect::<Vec<_>>()), "{labels:?}");
+    assert_eq!(text.lines().nth(3).map(|line| line.len() - line.trim_start().len()), Some(6));
 }
 
 /// An atom goes by its first external name, else by its first name.

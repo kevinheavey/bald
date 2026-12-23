@@ -29,6 +29,7 @@ def read (directory : List Nat) : Option (Option (List (Option (Nat × List Nat)
 
 def ReadPages := read [2,514,0,4,5]
 def ReadWord := read [2,514,0,4,5]
+def ReadClaims := read [2,514,0,4,5]
 def ReadLimit := read [1,1,7]
 def ReadTail := read [1,1,4,5]
 

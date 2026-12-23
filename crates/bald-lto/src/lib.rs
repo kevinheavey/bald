@@ -475,6 +475,10 @@ fn report_message(level: c_int, text: String) -> c_int {
         LDPL_FATAL => {
             bald_lto_plugin_messages::flush_warnings();
             eprintln!("bald: error: {text}");
+            // The message may come from one of several plugin threads.
+            #[cfg(unix)]
+            bald_process_lifetime::unix::abandon(1);
+            #[cfg(not(unix))]
             std::process::exit(1);
         }
         LDPL_ERROR => {

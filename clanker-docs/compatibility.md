@@ -88,9 +88,9 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
 - IFUNC/IRELATIVE: an x86-64 PIC image's word naming its own IFUNC with a
   non-zero addend is the `.iplt` stub plus addend, as in lld (GNU ld refuses
   it).
-- In an x86-64 PIE, static PIE or shared library, a PC-relative address of
-  the image's own IFUNC (`lea f(%rip)`) is its `.iplt` stub, and GOT slots,
-  data words and the `.dynsym` export (a `FUNC` at the stub) share it in both
+- In an x86-64, AArch64, ARM, ppc32 or ppc64le PIE, static PIE or shared
+  library, a PC- or TOC-relative address of the image's own IFUNC
+  (`lea f(%rip)`) is its `.iplt` stub, and GOT slots, data words and the `.dynsym` export (a `FUNC` at the stub) share it in both
   modes, as lld does. GNU ld 2.44 gives the GOT slot and data words the
   resolver's answer (`IRELATIVE`) and exports the IFUNC, so `&f` taken in two
   translation units compares unequal. Without such a reference GNU mode keeps
@@ -387,7 +387,7 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   relocation or relax away, on every target. GNU ld 2.44 keeps them
   symbolic (`R_X86_64_64`, `GLOB_DAT`; PR 33260). A protected IFUNC's words
   take the resolver's result (`IRELATIVE`) and it stays an IFUNC export
-  (unless an x86-64 PC-relative address makes its stub canonical, above); on
+  (unless a PC-relative address makes its stub canonical, above); on
   s390x and LoongArch, whose words name the `.iplt` stub, the library exports
   that stub as a `FUNC` instead, so every module sees one address. A
   position-dependent executable's canonical PLT address for such a function
@@ -429,6 +429,16 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   is a weak one in an archive member, Bald fails with "hidden symbol ...
   isn't defined" (GNU ld links; LLD 23 does if the member comes before the
   library).
+- GNU mode keeps no `--as-needed` library for a reference that only shared
+  libraries make if one read before it, kept or itself loaded so, needs it: the
+  loader brings it in. A later archive then defines the names it would have. A
+  library that is dropped draws in no archive members either. Selection is
+  compared with GNU ld 2.44 by links in which every name has a definition: of
+  14,000 without groups 1 differs, with groups about 3 in 1,000 (before: 63 and
+  9 in 1,000). Known cause of some: a library in a group whose own references
+  draw in the member that needs it. Where the two versions differed in about
+  80,000 other links, GNU ld agreed with this one in about 230 and with the one
+  before in 5, all with several libraries in a group that need each other.
 - GNU mode reconsiders an `--as-needed` library in a group on each of its
   passes, as GNU ld does (`elf_gnu_resolution/group_pass_shapes.rs`). Known
   gaps, each needing one name defined several times: of two such libraries
@@ -936,10 +946,37 @@ An ELF patch moves a function that outgrew its place and leaves a jump
 there. A jump serves only references to the entry, so a full link that
 finds one to `function+offset`, or a load from a function, records it, and
 such an image's patches lay out again what refers to a function they move.
-The first such reference an edit adds links in full. A program that reads a
-function's bytes through a pointer (to copy or hash its code; at `-fPIE`
-every such read is one) shows no relocation that says so: after a patch it
-finds the jump. Link such a program with `--no-incremental`.
+The first such reference an edit adds links in full.
+
+A program may read a function's bytes through a pointer (to copy or hash its
+code; at `-fPIE` every such read is one), and no relocation tells that
+pointer from a callback or a vtable's entry. So a function that left a jump
+has two addresses: calls keep the jump's, and everything else that names it
+holds its body's: words of data, code that forms the address or loads it
+from a GOT slot, the slot itself (also where a call reads it) and the
+dynamic symbol. Each patch that moves the function writes the new address
+over all of these (`bald-elf-replace-pointers`), in the objects it leaves
+alone too, which are not laid out again. It finds them by the relocations
+the cache keeps, and reads the object where those do not suffice. Each
+field must hold the address the last link wrote, in a form known there. If
+one does not, none of the function's pointers is written over: what names it
+is laid out again, or the link runs in full if that is more than a patch
+lays out. So pointers to a function are always equal.
+
+What stays the jump's: the personality routine that unwind records name,
+`DT_INIT`, `DT_FINI` and the entry point, which are called, and an address
+in the debug information of an object left alone that names a function by a
+template argument. A program that finds code by the displacement of a call
+instruction still meets a jump: link it with `--no-incremental`.
+
+Unchanged callers still call the jump, and a debugger's `step` goes over a
+call to code without lines. So `.symtab` names the jump to `f` as a compiler
+names a thunk (`_ZThn0_1f`), which GDB steps through to `f`, and if its
+object has debug information the jump gets a compile unit whose lines are 0,
+which LLDB steps through. (GDB 15 and LLDB 18 do on x86-64, AArch64 and
+RISC-V; both ignore `DW_AT_trampoline`.) GDB finds `f` by its name, so where
+the table has a C function as a local and another function of that name, the
+moved body is also named `f.moved`, and the jump is a thunk to that.
 
 Of the copies objects have of an inline function (a COMDAT group), an ELF
 patch keeps the one a full link would, the first input's. The image does not
@@ -1112,6 +1149,10 @@ IR input that no plugin claims. Plugins are never ignored silently:
   another GCC IR object calls, LTO may bind or inline those calls and they
   bypass `__wrap_foo`, while address-taken uses and native callers are
   wrapped. Bald warns in that case. (GNU ld wraps none of the IR's uses.)
+- In GNU mode a wrapped IR reference gives its visibility to `__wrap_foo`,
+  and a `__real_foo` reference to `foo`, as native references do.
+- In GNU mode a member of a discarded IR group that no kept input defines is
+  answered `UNDEF`, as in GNU ld, and GCC then keeps that copy.
 - With `--wrap=foo`, an IR `__wrap_foo` that nothing references (no
   reference to `foo`, and in GNU mode none to `__real_foo`, which stands in
   for builtins such as `malloc` GCC's IR does not list) is reported IR-only,
@@ -1138,6 +1179,12 @@ IR input that no plugin claims. Plugins are never ignored silently:
   full LTO without a matching LLVM helper Bald runs the LTO once more in a
   worker that saves LLVM's stages and takes the pre-codegen one, so
   `--save-temps` keeps the stages ld.lld keeps and no `precodegen` stage.
+
+- LLVM's ThinLTO cache key omits LLVM's own command line options (`-mllvm`,
+  `--lto-basic-block-sections`). A link that passes any keeps its modules in a
+  `bald-options-<hash>` subdirectory of `--thinlto-cache-dir`, which the cache
+  policy prunes on its own. ld.lld reuses modules compiled under another
+  `--lto-basic-block-sections`.
 
 ### x32
 

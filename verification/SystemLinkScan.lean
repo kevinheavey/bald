@@ -63,20 +63,24 @@ def listed (o : Options) (name : String) : Bool :=
     let name := letters (splitVersion name).1
     o.patterns.any (·.test name)
 
-/-- Library symbols that the executable has to publish, whether to
-satisfy a reference or to take the place of a library definition. A library
-version kept for old programs only stands for the same version here. -/
-def mentioned (r : Resolved) : HashSet String :=
-  r.libraries.foldl (fun set l => l.symbols.foldl (fun set s =>
-    let set := if s.defined && s.hidden then set else set.insert s.name
-    match s.version with
-    | some v => if s.defined && !s.hidden then set else set.insert (s.name ++ "@" ++ v)
-    | none => set) set) {}
+/-- The names that a library symbol has for a program. A program publishes its definition of such a name, whether to
+satisfy a reference or to take the place of the library's definition. A version
+kept for old programs only stands for the same version here. LLD also looks for the default version by both names. -/
+def SharedSymbol.mentions (lld : Bool) (s : SharedSymbol) : List String :=
+  if s.defined && !s.hidden then if lld then [s.name,s.wanted] else [s.name] else [s.wanted]
+
+/-- A library around the program knows this name. -/
+def Resolved.Known (r : Resolved) (lld : Bool) (n : String) : Prop :=
+  ∃ lib, (lib ∈ r.libraries ∨ lib ∈ r.outside) ∧ ∃ s ∈ lib.symbols, n ∈ s.mentions lld
+
+/-- All such names. -/
+def mentioned (lld : Bool) (r : Resolved) : HashSet String :=
+  .ofList ((r.libraries.toList ++ r.outside).flatMap fun l => l.symbols.toList.flatMap (·.mentions lld))
 
 /-- Regular definitions in the dynamic symbol table. -/
 def exported (o : Options) (l : Linkage) : List Key :=
   if o.static then [] else
-  let used := mentioned l.source
+  let used := mentioned o.lazy l.source
   (List.range l.source.globals.size).filter fun k =>
     let g := l.source.globals[k]!
     (g.visibility == 0 || g.visibility == 3) &&
@@ -88,7 +92,8 @@ def exported (o : Options) (l : Linkage) : List Key :=
         | some (_,s) => s.name == g.name
         | none => true) &&
       (o.kind == .shared || o.exportDynamic || used.contains g.name ||
-        ((l.definition k).any fun (_,s) => (definedNames s.name).any used.contains) ||
+        -- For GNU ld, `x@@V` also answers to `x@V`.
+        !o.lazy && ((l.definition k).any fun (_,s) => (definedNames s.name).any used.contains) ||
         o.exportData && !((l.definition k).any fun (_,s) => s.kind == 2 || s.kind == 10) || listed o g.name)
 
 structure Plan where

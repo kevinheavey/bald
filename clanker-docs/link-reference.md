@@ -68,10 +68,11 @@ python3 verification/link_reference_driver.py "$LEAN_PATH/LinkReferenceLinker" -
 ```
 
 `LinkReferenceMain` is an older front end with the same parser and the same
-static stages. It keeps the shorter command lines that many static tests
-use, refuses to overwrite a file, and adds the modes that check
+static stages. It refuses to overwrite a file, and adds the modes that check
 images from other linkers. New tests should use
-`LinkReferenceLinker` and [`LinkReferenceCompare`](system-link.md#comparing-other-linkers).
+`LinkReferenceLinker` and [`LinkReferenceCompare`](system-link.md#comparing-other-linkers). If a test needs
+an audit, it can take the path of `LinkReferenceMain` and link with `static_link` from
+[the helpers](../verification/link_reference_tools.py).
 
 ## From inputs to output
 
@@ -129,6 +130,10 @@ The first version asked for more, and Bald, GNU ld and LLD all broke it:
   sections (`Crowded`). It also refuses uses past the end of a mergeable section and
   merged strings next to gigabytes of other data. LLD refuses writable ones and
   strings without a terminator, too (`Unmergeable`).
+* The reference ignores faults in tables that it does not need, and Bald refuses them
+  ([Damaged](../verification/LinkReferenceEquivalence.lean), with one reason for each case in
+  [Malformed](../verification/LinkReferenceMalformed.lean)). Examples are a table of names that does not
+  start and end with a zero byte, two relocation tables for one section, or a slim LTO object of GCC.
 * With `--gc-sections`, GNU ld and Bald also keep what the relocations of an unloaded
   note or `SHF_GNU_RETAIN` section refer to, `_init` and `_fini`, and the names under `KEEP` in GNU ld's script,
   such as `.jcr`. The reference drops these unless something else needs them, so it links a
@@ -166,8 +171,8 @@ The first version asked for more, and Bald, GNU ld and LLD all broke it:
   unselected file or member defines (`Passed`). On 2026-12-23, 1,600 random
   links with weak and COMDAT copies of six names, archives and groups gave the same winners
   in Bald and GNU ld, or were refused by GNU ld for this reason alone.
-* Nested groups are left out (`Flat`). Bald rejects them on the command line
-  and joins the `GROUP` of a library script to a group around it.
+* Nested groups are left out (`Flat`). Bald joins a group to the one around it, both
+  on the command line and in a library script.
 * Sections of one [output section](../verification/LinkReferenceNamed.lean), such as
   `.gcc_except_table.a` and `.gcc_except_table.b`, share its permissions, so read-only data can
   become writable (`Named.join`). The first version joined only equal names, and the audit still does:
@@ -207,7 +212,7 @@ other linkers check the same property on each input.
 into one claim for each stage of a static x86-64 link. `Stages` has a function for
 each stage and `Stages.link` runs them in order. [join](../verification/aeneas/BaldJoin.lean)
 proves that the link is `Equivalent` if every claim holds and no two names in
-its inputs share a length and a hash (`Clear`). Bald compares the 64-bit hash of a name, with
+its inputs share a length and a hash (`Clear`, which also asks that every object is `Unmarked`). Bald compares the 64-bit hash of a name, with
 random keys for each link, and never the name itself. Streams
 [79 to 90](lean-linker-roadmap.md#stages-of-a-fresh-link) prove the claims.
 
@@ -229,7 +234,7 @@ mixes the stages. [The driver](aeneas.md#the-elf-driver) gives the same result o
 | 89 | `HeaderClaim` | `Headed`: the headers describe the layout, and the last stage only `Extends` it |
 | 90 | `ArgumentsClaim` | `Arguments`: the same files and options |
 
-Part of 90 [is proved](aeneas.md#command-lines-of-an-ordinary-elf-link), for the common options.
+[Part of 90](aeneas.md#command-lines-of-an-ordinary-elf-link) is proved: `CommandClaim.claim` is the claim for commands with common options.
 89 [is proved](aeneas.md#headers-of-an-ordinary-elf-file) from facts about the layout.
 Of 79, [object_file_reads](../verification/aeneas/ParseReads.lean) proves `ReadsTables` for Bald's parser:
 everything in `Reads` except the relocations.
@@ -294,6 +299,7 @@ versions were wrong, and the same cases can come up in the proofs:
 [merged_of_tables](../verification/aeneas/BaldStageEntries.lean) proves `Merged` for every target
 from one assumption. `MergeTables` says what Bald's tables contain: rows that cut each merged section
 into its strings or constants, equal places only for equal bytes, and room in the output section.
+Strings that share an output section with writable data become writable, as with GNU ld.
 [merged_of_computed](../verification/aeneas/MergeStage.lean) gets it from [the proofs about the code](aeneas.md#merged-strings-and-constants)
 and a list of what the callers of that code have to do, which is still assumed.
 [sited](../verification/aeneas/BaldStageSited.lean) proves that the parts of a target keep the form in which the
@@ -312,21 +318,20 @@ functions of Bald have a theorem, for any input:
 | `definition_section` | [definition_exact](../verification/aeneas/SymbolEdge.lean) | A global symbol leads to the section that its definition names, in the file of the definition |
 | `scan_rows` | [rows_exact](../verification/aeneas/ScanRows.lean) | The scan of a relocation table notes the edge of each relocation, and no other |
 | `start_section` | [start_exact](../verification/aeneas/ScanRows.lean) | The scan notes a pin and whether GC can collect the section, from what `section_facts` says about its name |
-| `first_from`, `scan_fde` | [first_exact, fde_exact](../verification/aeneas/ScanFrames.lean) | Each `.eh_frame` record gets the relocations inside it. For an FDE the scan notes its function, its other symbols and those of its CIE |
-| `Personalities` | [add_exact, range_exact](../verification/aeneas/CieSymbols.lean) | An FDE finds exactly the symbols of its CIE |
+| `scan_records` | [records_exact](../verification/aeneas/FrameRecord.lean) | Each `.eh_frame` record gets the relocations inside it. For an FDE the scan notes its function, its other symbols and those of the CIE that it names. This assumes that the reader goes forward |
 | `rank_and_renumber_inner` | [renumber_exact](../verification/aeneas/DenseRank.lean) | Each symbol that an edge uses has its own slot in the table of targets |
 | `group_ring` | [ring_exact](../verification/aeneas/GroupRing.lean) | The ring leads from each member of a COMDAT group to all others, if no section is in two groups |
 | `link_order_group` | [group_exact](../verification/aeneas/OwnedSections.lean) | Each section with `SHF_LINK_ORDER` hangs off the one that it describes |
+| `file_targets` | [targets_exact](../verification/aeneas/TargetTable.lean) | The table of targets has a row for each symbol that an edge refers to, with the section that its definition names. The shared cache is assumed to return only what a lookup of the same global stored |
 | `expand_batch` | [batch_exact](../verification/aeneas/GcExpand.lean) | The drain follows every edge and ring of the sections it is given |
 | `expand_live_dependents` | [one_pass](../verification/aeneas/UnwindPass.lean) | A pass over the conditional edges reports each change |
 | `sweep_file` | [sweep_exact](../verification/aeneas/SweepFile.lean) | The sweep drops exactly the candidates without a mark |
 
 [The drain itself](aeneas.md#parallel-code) reaches the closure of these edges in any interleaving. Still missing:
 
-* `scan_records` as a whole, `merge_edges` and `terminator_edges`. They translate. The rest of `scan_section`
-  only fetches the data.
-* `prepare_gc`, which calls `definition_section` for each global symbol that an edge uses, and calls
-  `pin_is_root` for each pinned section. It is one parallel closure over several tables.
+* `merge_edges` and `terminator_edges`. They translate. The rest of `scan_section` only fetches the data.
+* That `prepare_gc` calls `file_targets` for each file and `pin_is_root` for each pinned section.
+* `chase_indexed`, which finishes links with long chains of conditional edges, and the loop in `fde_fixpoint`.
 * `StartStop`, for references to `__start_x`.
 * That `gc_early`, `gc_drain` and `gc_finish` run these parts in this order.
 
@@ -336,35 +341,39 @@ functions of Bald have a theorem, for any input:
   no name that the driver binds later leads to a section, which it tests with `versions_bind_no_sections`,
   and `gc_finish` visits the marked sections again if an alias from a script changes an edge.
 
-Aeneas rejects `prepare_gc` and `StartStop`, and the version that [stream 75](lean-linker-roadmap.md) prepares does too.
-They need rewrites in Bald like the one of `scan_section`: loops that carry an index and not a borrowed item, and small functions in place
+Aeneas rejects `StartStop`, and the version that [stream 75](lean-linker-roadmap.md) prepares does too.
+It needs a rewrite in Bald like those of `scan_section` and `file_targets`: loops that carry an index and not a borrowed item, and small functions in place
 of closures and of iterators that hold closures.
 
-### Reading relocation tables
+### Reading objects
 
-`Reads.relocations` is open. `parse_impl` in `bald-input-relocations` is one loop that stores
-borrowed tables, which Aeneas rejects at every version tried.
+What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-catalog). The rest of `ParseClaim`:
 
-* Branch `lean/stream-79-relocations` splits it into functions that translate with `lean-fixes`
-  commit `d4d10135`, but not with the pin. Do not merge it as it is: it collects tables into a
-  growing `Vec`, and an object with 200 small functions took three times the instructions of the old pass.
-* Instead let the arena fill a slice: a `LinkStorage` method that takes the number of tables and a
-  closure `|n| read_table(..)`, and keeps the unsafe code. That form translates at the same commit.
-  Return the few lazy tables apart from the others, so that each record stays small.
-* What each table holds is proved for CREL ([rows](../verification/aeneas/CrelRows.lean) and
-  [compact rows](../verification/aeneas/CrelCompact.lean)). RELA rows are a cast, like the symbol
-  table. A CREL table without addends still needs `decoded::addends` against `implicitWord`.
-* Bald marks the images that it converts from ELF32 or big-endian input in two padding bytes of `e_ident`,
-  and reads the tables of such an image differently. A native file with these bytes set would be misread,
-  but no reader requires them to be zero. The proof needs that condition.
-
-`ParseClaim.complete` is open too, and false as it stands. The reference accepts objects that
-Bald refuses, for example with a string table that does not start and end with a zero byte.
-It needs an exception for such files, like `Unmergeable`.
+* `relocations` is open. `parse_impl` in `bald-input-relocations` has a form that Aeneas translates at `lean-fixes` commit
+  `d4d10135`, but not at the pin, which refuses closures that return borrows. The arena fills the table of tables
+  (`LinkStorage::try_fill`), and `lazy_tables` finds the tables again that a consumer decodes later. What each table holds is proved for CREL
+  ([rows](../verification/aeneas/CrelRows.lean) and [compact rows](../verification/aeneas/CrelCompact.lean)).
+  RELA rows are a cast, like the symbol table. A CREL table without addends still needs `decoded::addends`
+  against `implicitWord`.
+* `indexed`: the rows of the global names [are proved](../verification/aeneas/ParseIndexed.lean) for a file without a relink cache or an
+  archive scan before it. The [order of the groups in each shard](../verification/aeneas/GroupShards.lean) is proved too.
+  `read_group` in `bald-input-parse-groups` is next: it translates with the pin. Branch `lean/stream-79-groups` has a module
+  about its words and members (`GroupWords`). Still missing are `signature` against `groupName`, and that `places` and
+  `copies` hold the words of unaligned groups. `comdat_tables` calls `read_group` from a closure and waits for the newer Aeneas. The rows of a cache or an archive scan come from `hash_globals` as well, but
+  that they belong to the same names is not proved.
+* `origin` holds by the definition of the stage. The parser returns an empty origin, and its callers store the
+  rank and the order of loading that `extract` gives.
+* `complete` allows a file to be malformed. That `object_file` succeeds on every other object is not proved.
+  The theorems so far start from a run that succeeded.
+* `Unmarked`: Bald marks the images that it converts from ELF32 or big-endian input in two padding bytes of
+  `e_ident`. It would misread the tables of a native file with these bytes set, but no reader requires them
+  to be zero. `Stages.Clear` excludes such files.
 
 ### Relocated contents
 
-Claim 87 is not proved yet. [applied](../verification/aeneas/BaldStageFields.lean) derives its `Applied` from what
+[ApplyClaims.claim](../verification/aeneas/ApplyClaims.lean) proves claim 87 from `Supplied`, which lists
+[what is assumed](lean-linker-roadmap.md#stream-10-rust-equivalence). `sound` holds because the loop refuses every value that
+does not fit, and `complete` because it refuses no other. [applied](../verification/aeneas/BaldStageFields.lean) derives `Applied` from what
 the writer does. `Fillings` says that each section was copied and then took the reference's step for each of its
 relocations, that every value fits, and that the fields of a section lie inside it, apart from each other. `Padded` says that no-ops
 fill the gaps in `.init` and `.fini`. `Touches` says that nothing else changed. Its assumption `Sited` is proved above.
@@ -373,16 +382,19 @@ These functions of Bald have a theorem, with both settings of overflow checks:
 
 | Function | Theorem | What it says |
 | --- | --- | --- |
-| `x86_64::run`, the loop over the relocations of a section | [section_planned](../verification/aeneas/ApplySection.lean) | It writes the fields that the reference plans for the section. These are `run` and `holds` of `Relocated` |
+| `x86_64::run`, the loop over the relocations of a section | [section_planned](../verification/aeneas/ApplySection.lean) | If all values fit, it writes the fields that the reference plans for the section. This is `run` of `Relocated` |
+| The same | [section_decided](../verification/aeneas/ApplyDecide.lean) | It returns without an error if and only if every value fits. The proof goes through every type of relocation (`refused`) |
 | `Cache::resolve`, the address of a merged symbol | [resolve_exact](../verification/aeneas/MergeLookup.lean) | It looks the offset up in the fragment map of the symbol's own section, whatever it remembers from earlier lookups |
 | `PreparedFragments::map_offset` | [offset_placed](../verification/aeneas/MergePlaces.lean) | An offset inside a fragment goes to the same offset inside the copy, for any table and any bucket index |
 | `code_fill_for` | [decodes](../verification/aeneas/CodeFill.lean) | GNU ld's padding for x86-64 is whole no-ops, for a gap of any length |
 | `validate_jobs` | [jobs_apart](../verification/aeneas/ContentRanges.lean) | The copy jobs that it accepts go up in the file, do not overlap and end inside it. By `one_job`, no byte has two jobs |
 | `validate_spans` | [jobs_placed](../verification/aeneas/ContentRanges.lean) | Each job that it accepts lies in the output section of its span |
+| `placed_job` | [placed](../verification/aeneas/ContentPlaced.lean) | A link without a plan for ordered writing makes one job for each input section. The job covers the bytes that the section's place says, inside its output section |
 
-The last two assume that `start + len` of a job fits in a `usize`, which the only constructor, `OutputRange::within`, checks.
-They cover the planned jobs. Without a plan for ordered writing, `run_fresh` makes its own jobs from the placements. It checks
-that each lies in its output section, but not that they do not overlap.
+The two before it assume that `start + len` of a job fits in a `usize`, which the only constructor, `OutputRange::within`, checks.
+They check the planned jobs together. `run_fresh`, which writes without a plan, makes each job alone and cannot see an overlap. There
+the layout keeps the jobs apart: [places_apart](../verification/aeneas/BaldStageFields.lean) proves that the bytes of two input
+sections never meet, from what stages 83 and 85 say about the places. It covers loaded sections, not debug sections, which these stages leave out.
 
 The first theorem covers every relocation type that the claim needs. The claim's reference reads objects only in its
 `.reference` and `.runtime` modes, and [site_codes](../verification/LinkReferencePartSites.lean) proves that both reject every type that
@@ -391,19 +403,26 @@ thread pointer (codes 18 and 23). The symbol can be an ordinary one, a merged on
 passes over `R_X86_64_NONE`. For rewritten code, such as a GOT load that becomes a `lea`,
 [the loop's theorem](aeneas.md#small-crates-from-one-catalog) compares with the system reference.
 
-What is missing:
+Bald takes some values that the reference refuses, like the linkers that it follows (compared with GNU ld 2.42 and LLD 18):
 
-* The writer around the loop. `JobWriter::run` in `bald-output-content` copies a section into a shared buffer
-  through raw pointers, which Aeneas cannot translate. So `Touches`, `Relocated.copied` and `Relocated.stored` are assumptions about it,
-  which [stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists.
+* In GNU mode, 8-bit and 16-bit absolute fields and `R_X86_64_PC16` take one bit more: `-0x10000` to `0xffff` for
+  16 bits.
+* In LLD mode, `R_X86_64_SIZE32` takes a negative sum of size and addend, and refuses one of 2 GiB or more, which the
+  reference takes.
+
+`Supplied` excludes these fields (`Strict`, and `Finds` for a sum of 2 GiB or more). `ApplyClaim` itself does not, so it is false for a link that has one.
+
+What stays outside of the theorem:
+
+* `JobWriter::run` in `bald-output-content` copies a section into a shared buffer through raw pointers, which Aeneas cannot
+  translate. So `Touches`, `Relocated.copied` and `Relocated.stored` are assumptions about it.
 * The tables that the loop reads. For a static executable, `Section::new` takes
-  [those of the section's own file](../verification/aeneas/ApplyImage.lean) (`new_settled`), and an ordinary symbol gets its address from
+  [those of the section's own file](../verification/aeneas/ApplyImage.lean) (`new_settled`), and in GNU mode an ordinary symbol gets its address from
   them (`static_known`). That they hold what the earlier stages decided is an assumption. A merged symbol gets the address of
   the copy of its fragment, by [resolve_exact](../verification/aeneas/MergeLookup.lean): the caches in
-  `bald-output-apply-merge` never change an answer. This is not yet joined to the loop's theorem, which takes what `Lookups` returns
+  `bald-output-apply-merge` never change an answer. This is not joined to the loop's theorem, which takes what `Lookups` returns
   as an assumption: `MergeState` holds its cache by `&mut`, which Aeneas cannot translate. Also assumed are the slow path for a
   merged global symbol (`global_section_value`) and what discarded symbols get.
-* `complete`: that the loop reports an error only if a field is out of reach.
 
 Two parts of the crate do not matter for the claim, since they are only for debug sections: the shares of one huge
 section (`parts.rs`), and tombstones.
@@ -426,7 +445,8 @@ python3 verification/link_pic.py "$ref" --bald target/debug/bald-elf
 ```
 
 For a direct link, supply a new output filename. Options may appear
-among the input files. Use `--` to end option processing. You may mix
+among the input files. The linker refuses words after `--`, because GNU ld ignores them. Write `./-x` for a
+file called `-x`. You may mix
 objects, regular and thin GNU archives, [BSD archives](#bsd-archives) and explicit groups. By default a consecutive
 run of lazy archives forms one search group. Use `--start-group` and
 `--end-group` to set boundaries explicitly. [A mixed group](#mixed-archive-groups)
@@ -631,9 +651,11 @@ library is already settled when the next input arrives, so nesting has no
 effect. In GNU mode a pass over a group reads each library in turn, and
 settles it before the next one. Passes repeat until one adds nothing. An
 inner group closes on every pass over the outer one, so the nesting can
-decide between two definitions. LLD and Bald reject a
-nested `--start-group`. In GNU mode Bald flattens a `GROUP` script inside a
-group, and can pick another definition than GNU ld.
+decide between two definitions. LLD rejects a nested `--start-group`. In GNU mode Bald
+flattens it, and also a `GROUP` script inside a group, so it can load members in another
+order than GNU ld and pick another definition.
+
+Like LLD, the reference refuses `--start-lib` inside a group. It ignores a list without objects.
 
 A text file among the inputs is a library script, such as glibc's
 `libm.a`. [The reader](../verification/LinkReferenceScriptSource.lean)

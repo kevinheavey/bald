@@ -366,3 +366,25 @@ fn unloaded_script_sections_stay_out_of_a_raw_image() {
         }
     }
 }
+
+/// Memory and data written follow the sections, not the gap between them: a
+/// data segment 64 GiB away once needed a buffer of that size.
+#[test]
+fn far_apart_sections_make_a_sparse_image() {
+    use std::os::unix::fs::{FileExt, MetadataExt};
+    const GAP: u64 = 64 << 30;
+    let case = Case::new();
+    case.assemble("t", ".text\n.globl _start\n_start: ret\n.data\n.ascii \"data\"\n");
+    for linker in ["ld", "ld.lld"] {
+        let data = format!("-Tdata={:#x}", 0x100_0000 + GAP);
+        case.link(linker, &["-Ttext=0x1000000", &data, "--oformat=binary", "t.o"]);
+        let image = std::fs::File::open(case.dir.join("out")).unwrap();
+        let metadata = image.metadata().unwrap();
+        assert_eq!(metadata.len(), GAP + 4, "{linker}");
+        assert!(metadata.blocks() * 512 < 4 << 20, "{linker}: {} blocks", metadata.blocks());
+        let (mut start, mut end) = ([0; 8], [0; 8]);
+        image.read_exact_at(&mut start, 0).unwrap();
+        image.read_exact_at(&mut end, GAP - 4).unwrap();
+        assert_eq!((start, &end), ([0xc3, 0, 0, 0, 0, 0, 0, 0], b"\0\0\0\0data"), "{linker}");
+    }
+}

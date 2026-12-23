@@ -1244,6 +1244,33 @@ fn section_based_authenticated_pointer_targets_its_offset() {
     assert_eq!(word as u32 as u64, address("_target"), "rebase target");
 }
 
+/// Only dyld can sign a pointer, and it has no fixup for a constant. Bald left
+/// such a pointer unsigned without a word, and its first use would crash.
+#[test]
+fn authenticated_pointers_to_absolute_symbols_are_refused() {
+    let Some(t) = Md::with_tools() else { return };
+    let o = t.cc_for(
+        "arm64e-apple-macos13",
+        "auth_absolute.s",
+        ".section __DATA,__const\n.p2align 3\n.globl _p\n_p: .quad _value\n",
+    );
+    let value = t.cc_for("arm64e-apple-macos13", "value.s", ".globl _value\n.set _value, 0x1234\n");
+    let mut data = std::fs::read(&o).unwrap();
+    let data_const = section(&data, "__const").unwrap();
+    let info = data_const.reloff as usize + 4;
+    let word = Le::get_at::<u32>(&data, info);
+    assert_eq!(word >> 25, 0b000_0111, "an extern UNSIGNED of 8 bytes");
+    data[info..info + 4].copy_from_slice(&(word | 11 << 28).to_le_bytes());
+    std::fs::write(&o, data).unwrap();
+    let (_, out) = t.link_to(
+        "auth_absolute.dylib",
+        &[&o, &value],
+        &["-dylib", "-arch", "arm64e", "-platform_version", "macos", "13", "13"],
+    );
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && error.contains("dyld cannot sign"), "{error}");
+}
+
 /// libunwind authenticates the GOT slot a CIE or the compact-unwind array
 /// names a personality by, as a function pointer signed with key IA and the
 /// slot's address. An unsigned slot fails that check on the first throw.

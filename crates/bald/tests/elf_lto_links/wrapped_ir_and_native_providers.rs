@@ -53,3 +53,63 @@ fn wrapped_ir_calls_reach_the_wrapper_from_ir_and_native_providers() {
         }
     }
 }
+
+/// A wrapper may test a weak `__real_foo`, and nothing may define `foo`.
+/// GNU ld binds the IR's strong call of `foo` to `__wrap_foo` and leaves the
+/// weak reference zero; Bald reported `foo` undefined. (LLD does too.)
+#[test]
+fn gnu_wrapped_ir_call_does_not_need_the_undefined_original() {
+    let Some(t) = AsmLinks::ready(&["clang"], true) else { return };
+    let Some(plugin) = clang_llvmgold_path() else {
+        eprintln!("skipping: clang has no LLVMgold.so");
+        return;
+    };
+    let source = "__attribute__((weak)) int __real_foo(void);\n\
+                  int __wrap_foo(void){return __real_foo ? __real_foo() : 7;}\n\
+                  int foo(void); __attribute__((used)) int callfoo(void){return foo();}\n\
+                  __asm__(\".text\\n.globl _start\\n_start: call callfoo\\nmov %eax,%edi\\nmov $60,%eax\\nsyscall\\n\");\n";
+    let input = t.compile("clang", "wrap.c", &["-O0", "-fno-pic", "-fno-pie", "-flto=full"], source);
+    let [[reference, candidate], _] = t.pairs();
+    let plugin = ["-plugin", plugin.to_str().unwrap(), "-plugin-opt=O0"];
+    for (linker, flags) in [(&reference, &plugin[..]), (&candidate, &[])] {
+        t.link_to_ok(linker, "image", &[flags, &["--wrap=foo", &input]].concat(), false);
+        assert_eq!(t.exit_code("image"), Some(7));
+    }
+}
+
+/// LLD wraps a native object's call to its own definition, so LTO must keep a
+/// bitcode `__wrap_foo` that only such a call uses. GNU ld leaves the call
+/// alone. A native definition nothing calls needs no wrapper.
+#[test]
+fn a_native_objects_call_to_its_own_definition_keeps_the_bitcode_wrapper() {
+    let Some(t) = AsmLinks::ready(&["clang"], true) else { return };
+    let Some(plugin) = clang_llvmgold_path() else {
+        eprintln!("skipping: clang has no LLVMgold.so");
+        return;
+    };
+    let plugin = plugin.to_str().unwrap();
+    let native = |file: &str, called: &str| {
+        let text = format!(
+            ".text\n.globl foo\n.type foo,@function\nfoo: mov $3,%eax\nret\n\
+             .globl _start\n_start: call {called}\nmov %eax,%edi\nmov $60,%eax\nsyscall\n"
+        );
+        t.compile("clang", file, &[], &text)
+    };
+    let caller = native("caller.s", "foo");
+    let idle = native("idle.s", "bar");
+    for mode in ["-flto=full", "-flto=thin"] {
+        let compile = |file: &str, text: &str| t.compile("clang", file, &["-O2", mode], text);
+        let wrapper = compile("wrapper.c", "int __real_foo(void); int __wrap_foo(void){return __real_foo()+10;}\n");
+        let bar = compile("bar.c", "int bar(void){return 5;}\n");
+        for (lld, [reference, candidate]) in t.pairs().into_iter().enumerate() {
+            let plugin_flags: &[&str] = if lld == 1 { &[] } else { &["-plugin", plugin] };
+            let expected = if lld == 1 { 13 } else { 3 };
+            for (inputs, expected) in [([&*caller, &wrapper], expected), ([&*idle, &bar], 5)] {
+                for linker in [&reference, &candidate] {
+                    t.link_to_ok(linker, "image", &[plugin_flags, &["--wrap=foo"], &inputs].concat(), false);
+                    assert_eq!(t.exit_code("image"), Some(expected), "{mode} lld {lld} {inputs:?}");
+                }
+            }
+        }
+    }
+}

@@ -23,7 +23,7 @@ pub fn rewrite(
     first: bool,
     objects: &[(&Object<'_>, &Old)],
     plan: &Plan,
-    dynamic_relas: &[Rela],
+    (dynamic_relas, repointed): (&[Rela], &Old),
     exports: Option<&bald_elf_replace_dynsym::Rebuilt>,
     packs_relative: bool,
     writes: &mut Writes,
@@ -40,8 +40,10 @@ pub fn rewrite(
         align: 4,
     };
     writes.put(segment_at(image, index), hdr.encode().to_vec());
+    // The words that are `repointed` have new entries, as what is laid out again has.
+    let renewed: Vec<_> = objects.iter().copied().chain(objects.first().map(|o| (o.0, repointed))).collect();
     let (rela_dyn, relr) =
-        rela_dyn(par, image, state, objects, (plan, dynamic_relas), (exports, packs_relative), writes)?;
+        rela_dyn(par, image, state, &renewed, (plan, dynamic_relas), (exports, packs_relative), writes)?;
     // A thread-local template laid out afresh: the loader's segment, and
     // the two sections that are its parts.
     let mut moved = exports.map(|e| e.sections.clone()).unwrap_or_default();

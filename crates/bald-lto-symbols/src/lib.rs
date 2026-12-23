@@ -16,12 +16,15 @@ use std::sync::atomic::Ordering;
 
 /// Apply IR visibility even when the backend removed every reference carrying
 /// it or a native definition preempted the IR definition. Unchanged objects
-/// retain their original storage and parse metadata.
+/// retain their original storage and parse metadata. An undefined reference to
+/// a name in `gnu_wrap` means its `__wrap_` name, so `foo`'s visibility does
+/// not apply to it.
 pub fn apply_bindings<'link>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,
     raw: &mut [RawInput<'link>],
     visibility: &FxHashMap<Vec<u8>, u8>,
+    gnu_wrap: &[String],
     strong: &[&[u8]],
     weak: Option<&rustc_hash::FxHashSet<&[u8]>>,
 ) -> Result<()> {
@@ -36,8 +39,11 @@ pub fn apply_bindings<'link>(
         let mut rewritten = if visibility.is_empty() {
             None
         } else {
-            constrain_visibility(data, |name, current| {
-                merge_visibility(current, visibility.get(name).copied().unwrap_or(0))
+            constrain_visibility(data, |name, defined, current| match visibility.get(name) {
+                Some(&extra) if defined || !gnu_wrap.iter().any(|wrapped| wrapped.as_bytes() == name) => {
+                    merge_visibility(current, extra)
+                }
+                _ => current,
             })
         };
         if !promote.is_empty()

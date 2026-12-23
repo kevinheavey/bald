@@ -1,13 +1,13 @@
 //! What an edit takes away or uses for the first time, which a relink must
 //! show as a full link does: each step is compared with one.
-use bald_test_support_base::elf_core::TestDir;
+use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_elf::elf_harness::driver;
 use std::path::Path;
 use std::process::{Command, Output};
 
 const MAIN: &str = "#include <stdio.h>\nint f(int); int g(void);\n\
     int main(void) { printf(\"%d %d\\n\", f(3), g()); return 0; }";
-/// Link `files`, one named `lazy.c` as a member of an archive, apply each of `edits` in turn, and compare what `look`
+/// Link `files`, one named `lazy*.c` as a member of an archive (itself in a thin one for `lazy_nested.c`), apply each of `edits` in turn, and compare what `look`
 /// tells of the relinked image and of one linked from nothing.
 #[track_caller]
 fn compare<T: PartialEq + std::fmt::Debug>(
@@ -21,7 +21,8 @@ fn compare<T: PartialEq + std::fmt::Debug>(
     for (name, source) in files {
         let object = t.obj(name, source, compile);
         let archived = name.starts_with("lazy");
-        inputs.push(if archived { t.archive("liblazy.a", &[&object], "rcs") } else { object });
+        let input = if archived { t.archive("liblazy.a", &[&object], "rcs") } else { object };
+        inputs.push(if *name == "lazy_nested.c" { t.archive("libthin.a", &[&input], "rcsT") } else { input });
     }
     for step in 0..=edits.len() {
         if let Some((name, source)) = step.checked_sub(1).map(|edit| edits[edit]) {
@@ -325,4 +326,89 @@ fn debug_information_of_a_dropped_copy_describes_the_kept_one() {
         let starts = format!("DW_AT_low_pc      : {:#x}", u64::from_str_radix(kept, 16).unwrap());
         told("readelf", &["-wi"], image).matches(&starts).count()
     });
+}
+
+/// With `--no-undefined-version`, LLD's default, the link fails once
+/// nothing defines a name the version script spells out.
+#[test]
+fn an_edit_that_drops_a_name_the_version_script_lists_fails() {
+    let scripts = [
+        ("{ global: f; listed; local: *; };", "int f(int x) { return x; }", "int listed(void) { return 1; }"),
+        (
+            "{ global: f; extern \"C++\" { \"listed(int)\"; }; local: *; };",
+            "int f(int x) { return x; }",
+            "int listed(void) __asm__(\"_Z6listedi\"); int listed(void) { return 1; }",
+        ),
+    ];
+    for (text, f, listed) in scripts {
+        let script = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(script.path(), text).unwrap();
+        let script = format!("-Wl,--no-undefined-version,--version-script={}", script.path().display());
+        let whole = format!("{f} {listed}");
+        let edits = [("f.c", f), ("f.c", &whole)];
+        compare((&["-O1", "-fPIC"], &["-shared", &script]), &[("f.c", &whole)], &edits, |_, output| {
+            String::from_utf8_lossy(&output.stderr).contains("symbol not defined")
+                || String::from_utf8_lossy(&output.stderr).contains("undefined version")
+        });
+    }
+}
+
+/// `-z cet-report` names each input that lacks a feature, once.
+#[test]
+fn an_object_that_loses_its_features_is_reported_once() {
+    let marked = |source: &str| {
+        format!(
+            "__asm__(\".section .note.gnu.property,\\\"a\\\",@note\\n.p2align 3\\n.long 4, 16, 5\\n.asciz \\\"GNU\\\"\\n\\
+             .long 0xc0000002, 4, 3, 0\\n.previous\");\n{source}"
+        )
+    };
+    let (main, f) = (marked(MAIN), "int f(int x) { return x; }");
+    let (g, marked_f) = (marked("int g(void) { return 1; }"), marked(f));
+    let files = [("main.c", main.as_str()), ("f.c", &marked_f), ("g.c", &g)];
+    let edits = [("f.c", f), ("f.c", &marked_f), ("f.c", f)];
+    for report in ["cet-report=warning", "cet-report=warning,-z,ibt,-z,shstk"] {
+        compare(
+            (&["-O1", "-fcf-protection=none"], &[&format!("-Wl,-z,{report}")]),
+            &files,
+            &edits,
+            |_, output: &Output| {
+                let log = String::from_utf8_lossy(&output.stderr).into_owned();
+                log.lines().filter(|line| line.contains("cet-report")).map(str::to_owned).collect::<Vec<_>>()
+            },
+        );
+    }
+}
+
+/// An archive's member is no longer selected once the edit asks for none of
+/// its names, also where the archive is in a thin one.
+#[test]
+fn a_nested_archives_member_nothing_asks_for_any_more_goes() {
+    let main = "#include <stdio.h>\n__attribute__((weak)) int o(void); int g(void);\n\
+        int main(void) { printf(\"%d %d\\n\", o ? o() : -1, g()); return 0; }";
+    let (asks, alone) = ("int o2(void); int g(void) { return o2(); }", "int g(void) { return 9; }");
+    let member = "int o(void) { return 4; } int o2(void) { return 5; }";
+    for name in ["lazy.c", "lazy_nested.c"] {
+        let files = [("main.c", main), ("g.c", asks), (name, member)];
+        compare((&["-O1"], &[]), &files, &[("g.c", alone), ("g.c", asks), ("g.c", alone)], |image, _| printed(image));
+    }
+}
+
+/// Nor is a member kept for a name a shared library ahead of its archive
+/// has: the program's reference binds to the library's.
+#[test]
+fn a_member_a_library_ahead_stands_in_for_goes() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let object = t.obj("shared.c", "int o(void) { return 40; }", &["-fPIC"]);
+    let library = t.path("libshared.so");
+    output_ok(Command::new("cc").arg("-shared").arg(object).arg("-o").arg(&library), "link the library");
+    let (library, directory) = (library.display().to_string(), t.path("").display().to_string());
+    let main = "#include <stdio.h>\nint o(void); int g(void);\n\
+        int main(void) { printf(\"%d %d\\n\", o(), g()); return 0; }";
+    let (asks, alone) = ("int o2(void); int g(void) { return o2(); }", "int g(void) { return 9; }");
+    let files = [("main.c", main), ("g.c", asks), ("lazy.c", "int o(void) { return 4; } int o2(void) { return 5; }")];
+    let rpath = format!("-Wl,--no-as-needed,-rpath,{directory}");
+    for named in [vec![library], vec![format!("-L{directory}"), "-lshared".to_owned()]] {
+        let link: Vec<&str> = std::iter::once(&rpath).chain(&named).map(String::as_str).collect();
+        compare((&["-O1"], &link), &files, &[("g.c", alone), ("g.c", asks), ("g.c", alone)], |image, _| printed(image));
+    }
 }

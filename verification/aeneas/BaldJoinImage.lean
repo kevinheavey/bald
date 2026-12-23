@@ -130,7 +130,7 @@ theorem finished (arranged : Arranged d sizes s m b t g) (placed : Addressed d r
     (two.touches.keeps fun _ h => (input_free placed h).1).trans
       (three.touches.keeps fun _ h => (input_free placed h).2)
   exact ⟨one.fields b3 input (three.noted _),one.gaps b3 input,
-    fun x h i => two.index x h i b3 (three.touches.keeps fun _ => frame_free arranged placed) three.table three.bounded,
+    fun x h i => two.index x h i b3 (three.touches.keeps fun _ => frame_free arranged placed) three.table three.bounded three.size.2,
     ⟨_,three⟩⟩
 
 /-! ## The image -/
@@ -225,33 +225,7 @@ theorem mapping (plain : t.job.options.script = none) (arranged : Arranged d siz
     have here : h ∈ (loads new).filter (·.segment.kind == 1) := List.mem_filter.mpr ⟨mem,by simpa using load⟩
     rw [headed.table.loaded] at here
     have ok := placed.segments h here
-    refine ⟨?_,ok.room,ok.low,ok.page,ok.flags,ok.power,ok.align⟩
-    refine (placed.extent h here).imp (fun h => Nat.le_trans h headed.size.1) ?_
-    rintro ⟨empty,large,least,fits_,p,at_p,free,bss,live,wide,o,out,carries⟩
-    have house : Houses (Named.joined j.parts g.joined (f p)) (g.base a p) h := by
-      refine houses arranged merged placed at_p ?_ ?_ ?_ ?_ live out here carries
-      · rw [(joined_shape ..).2.1,(shape p).size]
-      · rw [(joined_shape ..).2.2.1,(shape p).alignment]
-      · rw [(joined_shape ..).2.2.2,(shape p).zero]
-      · exact permissions (parts ▸ joined_flags shape g.joined p)
-    have bss' : (Named.joined j.parts g.joined (f p)).zeroFill = true := by
-      rw [(joined_shape ..).2.2.2,(shape p).zero]; exact bss
-    have size' : (Named.joined j.parts g.joined (f p)).size = p.size := by
-      rw [(joined_shape ..).2.1,(shape p).size]
-    have room : 0 < h.segment.memsz := by
-      have span := house.2.2.2.1
-      rw [ite_eq_left bss',size'] at span
-      have low := house.2.2.1
-      have top := span.2.1
-      omega
-    refine ⟨empty,.inr ⟨large,least,room,.inl ⟨_,?_,?_,bss',by rw [size']; exact live,?_⟩⟩,fits_⟩
-    · simp only [Sharing.physical,join_parts,List.mem_filter,List.mem_map]
-      refine ⟨⟨f p,by rw [parts]; exact List.mem_map_of_mem at_p,rfl⟩,?_⟩
-      rw [(joined_shape ..).1,(shape p).id]
-      simp only [Bool.not_eq_true',List.contains_eq_mem,decide_eq_false_iff_not,List.mem_map,not_exists,not_and]
-      exact fun y shares same => free y shares same
-    · rw [(joined_shape ..).2.2.1,(shape p).alignment]; exact wide
-    · rw [at_ at_p]; exact house
+    exact ⟨.inl (Nat.le_trans (placed.extent h here) headed.size.1),ok.room,ok.low,ok.page,ok.flags,ok.power,ok.align⟩
   · have order := placed.order
     rw [← headed.table.loaded] at order
     refine (List.pairwise_filter.mp order).imp fun h => .inl ?_

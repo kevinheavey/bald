@@ -1,7 +1,7 @@
 //! Pinned LLVM 23 Mach-O warning/no-op spellings and TableGen operand counts.
 //! Keep these separate from implemented options and GNU's short-option meanings.
 pub fn ignored(arg: &str, ld64: bool) -> Option<usize> {
-    if !ld64 && matches!(arg, "-A" | "-b" | "-m" | "-Y" | "-X") {
+    if !ld64 && matches!(arg, "-A" | "-b" | "-m" | "-M" | "-Y" | "-X") {
         return None;
     }
     Some(match arg {
@@ -57,6 +57,7 @@ pub fn ignored(arg: &str, ld64: bool) -> Option<usize> {
         | "-new_linker"
         | "-b"
         | "-m"
+        | "-M"
         | "-X" => 0,
         "-dtrace"
         | "-segment_order"

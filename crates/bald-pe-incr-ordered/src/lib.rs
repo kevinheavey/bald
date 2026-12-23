@@ -253,6 +253,11 @@ pub fn project(
                 definitions: Vec::new(),
             });
         }
+        for section in bald_pe_incr_refs::policy::private_uses(object, |section| targets[section].is_some()) {
+            if let Some((id, at)) = targets[section] {
+                rows[id.index()][at].definitions.push((bald_pe_incr_ordered_state::private_use_key(*oi as u32), 0));
+            }
+        }
         for symbol in &object.symbols {
             if symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
                 && symbol.section_number > 0
@@ -361,7 +366,8 @@ pub fn project(
                 // input order (GNU's `.xdata`, `.pdata`): the table it laid
                 // out says which.
                 let mut laid: Vec<&Row> = old.clone();
-                laid.sort_unstable_by_key(|row| (row.offset, row.len != 0));
+                // Empty rows at one offset say nothing of their order.
+                laid.sort_unstable_by(|a, b| (a.offset, a.len != 0, &a.name).cmp(&(b.offset, b.len != 0, &b.name)));
                 if laid.windows(2).all(|pair| pair[0].name <= pair[1].name) {
                     table_rows.sort_by(|a, b| (&a.name, a.owner, a.ordinal).cmp(&(&b.name, b.owner, b.ordinal)));
                 } else {

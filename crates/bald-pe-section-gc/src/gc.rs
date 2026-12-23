@@ -334,7 +334,11 @@ pub fn retain_reachable<'a>(
     }
     drop(definition_groups);
     let alternate: FxHashMap<_, _> = alternate_list.into_iter().collect();
-    let imports: FxHashSet<_> = options.imports.iter().map(|import| import.name.as_bytes()).collect();
+    let mut imports = FxHashMap::default();
+    for import in options.imports {
+        *imports.entry(import.name.as_bytes()).or_insert(false) |=
+            import.import_type != bald_coff_archive::IMPORT_TYPE_DATA;
+    }
     if options.arm64ec {
         let ec = options.imports.iter().map(|import| (import.name.as_slice(), import.import_type));
         bald_pe_arm64ec_imports::drop_shadowed_aliases(ec, &mut weak, &mut Vec::new());
@@ -375,7 +379,7 @@ pub fn retain_reachable<'a>(
                     spec.keep && spec.matches(object.origin.source(&object.name), object.section_name_at(si), 0)
                 })
             }) || (if options.gnu_ld {
-                crate::gnu::keep(
+                bald_pe_gnu_reach::keep::section(
                     objects[oi].section_name_at(si),
                     options.script_sections.is_some_and(|s| s.insert().is_none() && !s.default_precedes),
                 )
@@ -677,7 +681,9 @@ struct Bindings<'a, 'imports> {
     definitions: Definitions<'a>,
     weak: FxHashMap<&'a [u8], &'a [u8]>,
     alternate: FxHashMap<&'a [u8], &'a [u8]>,
-    imports: FxHashSet<&'imports [u8]>,
+    /// Each import, and whether it defines the plain name as well as
+    /// `__imp_X`: a data import does not.
+    imports: FxHashMap<&'imports [u8], bool>,
     table: bald_coff::Names<'imports>,
     /// Each object's symbols' name IDs in `table`, where it has them.
     symbol_ids: Vec<Option<&'a [u32]>>,
@@ -706,7 +712,11 @@ impl Bindings<'_, '_> {
         if let Some(&fallback) = self.weak.get(name) {
             return Ok(fallback);
         }
-        if self.imports.contains(name.strip_prefix(b"__imp_").unwrap_or(name)) {
+        let imported = match name.strip_prefix(b"__imp_") {
+            Some(plain) => self.imports.contains_key(plain),
+            None => self.imports.get(name) == Some(&true),
+        };
+        if imported {
             return Err(None);
         }
         // lld-link's local import: `__imp_X` that nothing imports is a
@@ -847,7 +857,7 @@ mod tests {
             definitions: bald_test_support_par::par(|par| Definitions::from_groups(par, &[], None)),
             weak: FxHashMap::default(),
             alternate: FxHashMap::default(),
-            imports: FxHashSet::default(),
+            imports: FxHashMap::default(),
             table: None,
             symbol_ids: Vec::new(),
             ends: Default::default(),
@@ -887,13 +897,17 @@ mod tests {
             alternate: [(b"alias".as_slice(), b"other".as_slice()), (b"import".as_slice(), b"target".as_slice())]
                 .into_iter()
                 .collect(),
-            imports: [b"import".as_slice()].into_iter().collect(),
+            imports: [(b"import".as_slice(), true)].into_iter().collect(),
             table: None,
             symbol_ids: Vec::new(),
             ends: Default::default(),
         };
         assert_eq!(bindings.resolve(b"alias"), Some(target));
         assert_eq!(bindings.resolve(b"import"), None);
+        // A data import defines only `__imp_import`.
+        bindings.imports.insert(b"import", false);
+        assert_eq!(bindings.resolve(b"import"), Some(target));
+        assert_eq!(bindings.resolve(b"__imp_import"), None);
         bindings.definitions = bald_test_support_par::par(|par| {
             Definitions::from_groups(
                 par,

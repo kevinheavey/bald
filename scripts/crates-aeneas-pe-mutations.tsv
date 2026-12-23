@@ -133,6 +133,7 @@ ReadLimit	pdb-msf	src/msf.rs	(block as usize) < blocks	(block as usize) <= block
 ReadTail	pdb-msf	src/msf.rs	at == directory.len()	at <= directory.len()	some none	some (some [some (1, [4])])	MsfRead	read_back
 GatherPlace	pdb-msf	src/msf.rs	let at = page as usize * block_size;	let at = page as usize * block_size - (size - left);	some [17, 17, 18, 19]	some [17, 17, 17, 17]	MsfRead	gather_exact
 ReadWord	pdb-msf	codeview-types:src/lib.rs	bald_binary_read::read_u32_le(b, at)	bald_binary_read::read_u32_le(b, at + 1)	some (some [some (514, [4, 5]), some (0, [])])	some none	MsfRead	streams_exact
+ReadClaims	pdb-msf	src/msf.rs	let mut unclaimed = blocks;	let mut unclaimed = blocks / 7;	some (some [some (514, [4, 5]), some (0, [])])	some none	MsfRead	streams_exact
 PE1	pe-reloc-field	src/lib.rs	let value = target as i64 - site as i64 - 4 -	let value = target as i64 - site as i64 - 5 -	some (4091, [])	some (4090, [])	PeRelocData	write_relative32
 RelocAddress	pe-reloc-field	src/lib.rs	if value < (1i64 << 32) {	if value <= (1i64 << 32) {	none	some (0, [3])	PeRelocData	write_address32
 RelocNegative	pe-reloc-field	src/lib.rs	i128::from(input.target_rva as i64) - i128::from(input.image_base) +	i128::from(input.target_rva) - i128::from(input.image_base) +	some (16, [])	none	PeRelocData	absolute_rva32

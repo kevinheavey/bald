@@ -335,6 +335,34 @@ fn place_alias(source: &mut OutSec, rva: u64, file: u64, raw: u64, offset: u64) 
     Ok(())
 }
 
+/// The file ranges of the executable sections, which the image builder fills
+/// with trap instructions, in order.
+fn trap_filled(prepared: &Prepared<'_>) -> Result<Vec<(u64, u64)>> {
+    let mut ranges = Vec::new();
+    for section in &prepared.outsecs {
+        if section.has_raw && section.chars & IMAGE_SCN_CNT_CODE != 0 {
+            let raw = bald_pe_write_plan::aligned_size(section.raw_size(), prepared.file_align)?;
+            ranges.push((section.file_off, section.file_off.saturating_add(raw)));
+        }
+    }
+    ranges.sort_unstable();
+    // Sections that share a file range must not hide a longer earlier one.
+    ranges.dedup_by(|next, last| {
+        let joined = next.0 <= last.1;
+        if joined {
+            last.1 = last.1.max(next.1);
+        }
+        joined
+    });
+    Ok(ranges)
+}
+
+/// Whether `size` bytes at `start` meet one of the ordered, disjoint `ranges`.
+fn overlaps(ranges: &[(u64, u64)], start: u64, size: u64) -> bool {
+    let next = ranges.partition_point(|&(_, end)| end <= start);
+    ranges.get(next).is_some_and(|&(from, _)| size != 0 && from < start.saturating_add(size))
+}
+
 /// Trap-filled executable destinations must still contain zero-initialized storage.
 pub fn zero_storage(par: &Par, file: &mut [u8], objects: &[CoffObject<'_>], prepared: &Prepared<'_>) -> Result<()> {
     if let Some(import) = prepared.traditional_import {
@@ -360,6 +388,9 @@ pub fn zero_storage(par: &Par, file: &mut [u8], objects: &[CoffObject<'_>], prep
     {
         return Ok(());
     }
+    // The rest of the image is still as allocated. Zeroing it again would
+    // bring in every page of zeros that the output file can leave as a hole.
+    let trapped = trap_filled(prepared)?;
     // Scan the many input sections in parallel; few, if any, need a fill.
     let scanned: Vec<Result<Vec<_>>> = par
         .iter(objects)
@@ -377,7 +408,11 @@ pub fn zero_storage(par: &Par, file: &mut [u8], objects: &[CoffObject<'_>], prep
                 }
                 let raw = bald_pe_write_plan::aligned_size(target.raw_size(), prepared.file_align)?;
                 let size = u64::from(section.size_of_raw_data.max(section.virtual_size));
-                ranges.push((target.file_off + placement.off.min(raw), size.min(raw.saturating_sub(placement.off))));
+                let start = target.file_off + placement.off.min(raw);
+                let size = size.min(raw.saturating_sub(placement.off));
+                if overlaps(&trapped, start, size) {
+                    ranges.push((start, size));
+                }
             }
             Ok(ranges)
         })
@@ -397,6 +432,9 @@ pub fn zero_storage(par: &Par, file: &mut [u8], objects: &[CoffObject<'_>], prep
                 .saturating_sub(section.file_off.saturating_sub(root.file_off));
             // Those past the initialized data are not in the file.
             for &(offset, size) in prepared.common_spans.iter().filter(|&&(offset, _)| offset < raw) {
+                if !overlaps(&trapped, section.file_off + offset, size.min(raw - offset)) {
+                    continue;
+                }
                 let range = bald_pe_write_plan::output_range(
                     file.len(),
                     section.file_off + offset,

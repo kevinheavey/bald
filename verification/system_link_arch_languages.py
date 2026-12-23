@@ -16,7 +16,7 @@ import tempfile
 from link_reference_tools import require, run
 from system_link import observe
 from system_link_arch import LLD_LACKS, MACHINES, NO_IFUNC, NO_LLD, NO_PIE, Bench, wrong
-from system_link_languages import SOURCES, audit
+from system_link_languages import SOURCES, audit, compiled
 
 # rustc passes an option of LLD for LoongArch, even to GNU ld.
 LACKS = {"lld": LLD_LACKS, "gnu": ("unrecognized option '--no-rosegment'", "unrecognized option \\'--no-rosegment\\'")}
@@ -41,7 +41,7 @@ def cases(b, root, sources):
         modes["static-pie"] = ["-static-pie", "-fPIE", "-O2"]
     for name, flags in modes.items():
         def stream(who, where, flags=flags):
-            run(b.cxx, *flags, *tools(who), str(sources/"stream.cc"), "-o", str(where/"out"))
+            run(b.cxx, *flags, *tools(who), str(compiled([b.cxx, *flags], sources/"stream.cc", root)), "-o", str(where/"out"))
         yield f"stream-{name}", stream, lambda w: [w/"out"], ()
 
     for name, compile_, link in (("pie", ["-fPIE"], ["-pie"]), ("copies", ["-fno-pie"], ["-no-pie"]),
@@ -49,9 +49,11 @@ def cases(b, root, sources):
         if "-pie" in link and b.arch in NO_PIE:
             continue
         def shared(who, where, compile_=compile_, link=link):
-            run(b.cxx, "-shared", "-fPIC", *tools(who), "-Wl,-soname,libshared.so", str(sources/"library.cc"),
+            run(b.cxx, "-shared", "-fPIC", *tools(who), "-Wl,-soname,libshared.so",
+                str(compiled([b.cxx, "-shared", "-fPIC"], sources/"library.cc", root)),
                 "-o", str(where/"libshared.so"))
-            run(b.cxx, *compile_, *tools(who), *link, str(sources/"user.cc"), f"-L{where}", "-lshared",
+            run(b.cxx, *compile_, *tools(who), *link,
+                str(compiled([b.cxx, *compile_, *link], sources/"user.cc", root)), f"-L{where}", "-lshared",
                 "-Wl,-rpath,$ORIGIN", "-o", str(where/"out"))
         yield f"shared-{name}", shared, lambda w: [w/"out"], ()
 

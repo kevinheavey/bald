@@ -868,8 +868,9 @@ impl<'link> FragMap<'link> {
                                 fine_slots.chunks_mut(range).zip(coarse_slots.chunks_mut(range / BLOCK_BUCKETS));
                             let first = chunks.next().unwrap();
                             for (index, (fine, coarse)) in chunks.enumerate() {
-                                let fill = &fill;
-                                scope.spawn(move || fill((index + 1) * range, fine, coarse));
+                                bald_execution::threads::spawn_scoped(scope, move || {
+                                    fill((index + 1) * range, fine, coarse)
+                                });
                             }
                             fill(0, first.0, first.1);
                         });
@@ -894,8 +895,7 @@ impl<'link> FragMap<'link> {
                         let mut chunks = slots.chunks_mut(range);
                         let first = chunks.next().unwrap();
                         for (index, slots) in chunks.enumerate() {
-                            let fill = &fill;
-                            scope.spawn(move || fill((index + 1) * range, slots));
+                            bald_execution::threads::spawn_scoped(scope, move || fill((index + 1) * range, slots));
                         }
                         fill(0, first);
                     });

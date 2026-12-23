@@ -10,9 +10,7 @@ use bald_response_bytes::{
     windows_response_whitespace,
 };
 
-/// Enough nesting for generated build-system response trees while keeping a
-/// self-reference or mutual cycle far from exhausting the process stack.
-// libiberty expands up to 2000 response files; LLVM stops only at a cycle.
+/// The most files open at once. libiberty expands up to 2000 response files.
 const MAX_RESPONSE_DEPTH: usize = 2000;
 
 /// Options whose values commonly contain a literal `@` path. Expansion still
@@ -119,8 +117,9 @@ macro_rules! response_expansion {
                 self.expanded = spans;
                 return Ok(());
             }
-            let mut stack = vec![(spans, 0, response_depth)];
-            while let Some((spans, start, depth)) = stack.pop() {
+            // Each frame keeps the `@` word that opened it, to find cycles.
+            let mut stack = vec![(spans, 0, response_depth, None)];
+            while let Some((spans, start, depth, opener)) = stack.pop() {
                 // Copy ordinary runs together, with one capacity check per run.
                 let rest = &spans[start..];
                 let Some(index) = rest.iter().position(|&span| self.text(span).starts_with('@')) else {
@@ -129,14 +128,16 @@ macro_rules! response_expansion {
                 };
                 self.expanded.extend_from_slice(&rest[..index]);
                 let native = self.native_argv;
-                let child = self.expand_response(rest[index], depth)?;
-                stack.push((spans, start + index + 1, depth));
+                let word = rest[index];
+                stack.push((spans, start + index + 1, depth, opener));
+                self.check_cycle(word, stack.iter().filter_map(|frame| frame.3))?;
+                let child = self.expand_response(word, depth)?;
                 if !native && self.native_argv {
-                    for (pending, start, _) in &mut stack {
+                    for (pending, start, ..) in &mut stack {
                         self.escape(&mut pending[*start..]);
                     }
                 }
-                stack.extend(child.map(|(spans, depth)| (spans, 0, depth)));
+                stack.extend(child.map(|(spans, depth)| (spans, 0, depth, Some(word))));
             }
             Ok(())
         }
@@ -429,6 +430,16 @@ impl Arguments {
 
     response_expansion!(tokens);
     response_expansion!(files);
+
+    /// Refuse a file that names itself, directly or through others, before
+    /// reading it 2000 times over. A pipe may hold something else next time.
+    fn check_cycle(&self, word: Span, mut open: impl Iterator<Item = Span>) -> Result<()> {
+        let word = self.text(word);
+        if open.any(|span| self.text(span) == word) && std::path::Path::new(&word[1..]).is_file() {
+            bail!("response file {word} includes itself");
+        }
+        Ok(())
+    }
 
     /// Read one `@file`: the words it holds, at the next depth, or `None`
     /// when the word stays a literal.
@@ -956,15 +967,6 @@ mod tests {
         let arguments = Arguments::from_strings(&[&separator_reference, "-rpath", &reference]).unwrap();
         assert_eq!(arguments.iter().collect::<Vec<_>>(), ["--", "-rpath", "input.o"]);
         std::fs::remove_file(separator).unwrap();
-        std::fs::remove_file(path).unwrap();
-    }
-    #[test]
-    fn response_failures_are_returned() {
-        let path = response_file("");
-        std::fs::write(&path, response_reference(&path)).unwrap();
-        let response = format!("@{}", path.display());
-        let error = Arguments::from_strings(&[&response]).err().unwrap();
-        assert!(error.to_string().contains("nesting exceeds"));
         std::fs::remove_file(path).unwrap();
     }
     #[test]

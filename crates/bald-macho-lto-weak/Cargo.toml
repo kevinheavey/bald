@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 anyhow.workspace = true
 bald-llvm-lto.workspace = true
+bald-macho-driver-ld64.workspace = true
 bald-macho-load-types.workspace = true
 bald-macho-types.workspace = true
 rustc-hash.workspace = true

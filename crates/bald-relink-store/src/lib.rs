@@ -26,7 +26,15 @@ struct Location {
 struct Record {
     key: Key,
     location: Location,
+    /// The publication whose link last used the record. The index holds it
+    /// above the 32 bits of the length.
+    used: u32,
     loaded: Once<Option<Arc<[u8]>>>,
+}
+impl Record {
+    fn age(&self) -> (u32, usize) {
+        (self.used, self.location.offset)
+    }
 }
 #[derive(Default)]
 pub struct Store {
@@ -143,8 +151,10 @@ impl Store {
         let mut budget = 16 + FOOTER;
         for entry in index[16..].as_chunks::<ENTRY>().0 {
             let key = entry[..16].try_into().ok()?;
-            let word = |at| -> Option<usize> { usize::try_from(Le::read::<u64>(entry, at)?).ok() };
-            let location = Location { offset: word(16)?, len: word(24)?, digest: entry[32..].try_into().ok()? };
+            let offset = usize::try_from(Le::read::<u64>(entry, 16)?).ok()?;
+            let len = Le::read::<u32>(entry, 24)? as usize;
+            let used = Le::read::<u32>(entry, 28)?;
+            let location = Location { offset, len, digest: entry[32..].try_into().ok()? };
             budget = budget.checked_add(ENTRY)?.checked_add(location.len)?;
             if location.len == 0
                 || budget > LIMIT
@@ -153,20 +163,48 @@ impl Store {
             {
                 return None;
             }
-            records.push(Record { key, location, loaded: Once::new() });
+            records.push(Record { key, location, used, loaded: Once::new() });
         }
         // A concurrent append can change mtime/size without invalidating our
         // immutable prefix; only permit the no-write shortcut if unchanged.
         let id = (Some(before) == identity(path)).then_some(before);
         Some(Self { records, mapping: Some(mapping), identity: id })
     }
+    /// The age of the oldest record that `room` bytes of history hold: those
+    /// `current` lacks, the last used first. `None` keeps none.
+    fn history_start(&self, current: &BTreeMap<Key, &[u8]>, room: usize) -> Option<(u32, usize)> {
+        let cost = |record: &Record| ENTRY + record.location.len;
+        if room == 0 {
+            return None;
+        }
+        if self.records.iter().map(cost).sum::<usize>() <= room {
+            return Some((0, 0));
+        }
+        let mut old: Vec<&Record> = self.records.iter().filter(|record| !current.contains_key(&record.key)).collect();
+        old.sort_unstable_by_key(|record| std::cmp::Reverse(record.age()));
+        let mut left = room;
+        let mut start = None;
+        for record in old {
+            let Some(rest) = left.checked_sub(cost(record)) else {
+                break;
+            };
+            left = rest;
+            start = Some(record.age());
+        }
+        start
+    }
     /// A failed try-lock skips optional cache publication without delaying the
     /// caller's output commit. No unchanged payload is rewritten on append.
-    pub fn publish(&self, path: &Path, engine: Key, current: BTreeMap<Key, &[u8]>, retain: bool) -> Option<usize> {
+    ///
+    /// Keep up to `history` bytes of the records that `current` lacks, the
+    /// last used first. A link that is edited over and over leaves records
+    /// that no later link asks for, and each publication writes the index of
+    /// all that are kept.
+    pub fn publish(&self, path: &Path, engine: Key, current: BTreeMap<Key, &[u8]>, history: usize) -> Option<usize> {
         if current.is_empty() && self.records.is_empty() {
             return Some(0);
         }
-        if (retain || current.len() == self.records.len())
+        if (history != 0 || current.len() == self.records.len())
             && self.identity.is_some()
             && self.identity == identity(path)
             && current.iter().all(|(key, bytes)| same(self.record(key), bytes))
@@ -186,15 +224,15 @@ impl Store {
         if size > LIMIT {
             return None;
         }
-        let mut selected = Vec::with_capacity(current.len() + if retain { self.records.len() } else { 0 });
+        let since = self.history_start(&current, history.min(LIMIT - size));
+        let mut selected = Vec::with_capacity(current.len() + since.map_or(0, |_| self.records.len()));
         let mut previous = self.records.iter().peekable();
         let keep = |record: &Record, size: &mut usize| {
-            if retain && ENTRY + record.location.len <= LIMIT - *size {
+            let kept = since.is_some_and(|since| record.age() >= since);
+            if kept {
                 *size += ENTRY + record.location.len;
-                true
-            } else {
-                false
             }
+            kept
         };
         for (key, bytes) in current {
             while previous.peek().is_some_and(|r| r.key < key) {
@@ -219,6 +257,7 @@ impl Store {
             .map(|(_, bytes, old)| bytes.map_or_else(|| old.unwrap().location.len, <[u8]>::len))
             .sum();
         let index_size = 16 + selected.len() * ENTRY + FOOTER;
+        let now = self.records.iter().map(|record| record.used).max().map_or(0, |last| last.saturating_add(1));
         let append = same_inode
             && disk_size.is_some_and(|len| len.saturating_add(missing).saturating_add(index_size) <= 2 * size);
         let write = |file: &mut File| -> std::io::Result<usize> {
@@ -228,7 +267,9 @@ impl Store {
             index.extend_from_slice(&engine);
             let mut retained = 0;
             for &(key, bytes, old) in &selected {
-                let loc = if append
+                // What this link used is newer than all history.
+                let used = if bytes.is_some() { now } else { old.map_or(now, |old| old.used) };
+                let location = if append
                     && (bytes.is_none() || bytes.is_some_and(|b| same(old, b)))
                     && let Some(old) = old
                 {
@@ -244,21 +285,19 @@ impl Store {
                         (bytes, Some(old.location.digest))
                     };
                     out.write_all(bytes)?;
-                    let loc = Location {
-                        offset,
-                        len: bytes.len(),
-                        // History was authenticated above (or by its owned
-                        // load). Fresh payloads still need their own seal.
-                        digest: sealed.unwrap_or_else(|| hash(bytes)),
-                    };
+                    // History was authenticated above (or by its owned
+                    // load). Fresh payloads still need their own seal.
+                    let digest = sealed.unwrap_or_else(|| hash(bytes));
+                    let location = Location { offset, len: bytes.len(), digest };
                     offset += bytes.len();
-                    loc
+                    location
                 };
+                retained += ENTRY + location.len;
                 index.extend_from_slice(&key);
-                index.extend_from_slice(&(loc.offset as u64).to_le_bytes());
-                index.extend_from_slice(&(loc.len as u64).to_le_bytes());
-                index.extend_from_slice(&loc.digest);
-                retained += ENTRY + loc.len;
+                index.extend_from_slice(&(location.offset as u64).to_le_bytes());
+                index.extend_from_slice(&(location.len as u32).to_le_bytes());
+                index.extend_from_slice(&used.to_le_bytes());
+                index.extend_from_slice(&location.digest);
             }
             let digest = hash(&index);
             out.write_all(&index)?;

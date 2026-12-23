@@ -48,3 +48,46 @@ fn a_full_file_system_is_reported() {
         }
     }
 }
+
+/// The cache is written through a mapping too, after the output is complete:
+/// a link that waited for it (`--no-fork`) was "killed by signal 7" then.
+#[test]
+fn a_full_cache_file_system_only_costs_the_cache() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    std::fs::create_dir(dir.join("home")).unwrap();
+    // Every function has a record in the cache.
+    let functions: String = (0..4000)
+        .map(|i| format!(".section .text.f{i},\"ax\"\n.globl f{i}\nf{i}: call f{}\n", (i + 1) % 4000))
+        .collect();
+    std::fs::write(dir.join("a.s"), format!(".globl _start\n_start: call f0\n{functions}")).unwrap();
+    let assemble =
+        command_in("llvm-mc", dir).args(["-filetype=obj", "-triple=x86_64-linux-gnu", "-o", "a.o", "a.s"]).status();
+    if !assemble.is_ok_and(|status| status.success()) {
+        eprintln!("skipping: llvm-mc not installed");
+        return;
+    }
+    let linker = bald_as(dir, "ld.lld");
+    for size in ["64k", "256k", "512k", "1m"] {
+        for fork in ["", "--no-fork"] {
+            // The second link meets whatever the first could keep.
+            let link = format!(
+                "mount -t tmpfs -o size={size} none home || exit 77; export BALD_INTERNAL_USER_CACHE=$PWD/home; unset BALD_CACHE; \
+                 for link in 1 2; do \"$0\" --incremental {fork} a.o -o out; done; ls -AR home >&2"
+            );
+            let out = command_in("unshare", dir)
+                .args(["--user", "--map-root-user", "--mount", "sh", "-ec", &link])
+                .arg(&linker)
+                .output()
+                .unwrap();
+            if out.status.code() == Some(77) || String::from_utf8_lossy(&out.stderr).starts_with("unshare:") {
+                eprintln!("skipping: cannot mount a tmpfs");
+                return;
+            }
+            let case = format!("{size} {fork}: {:?} {}", out.status, String::from_utf8_lossy(&out.stderr));
+            assert!(out.status.success(), "{case}");
+            assert!(dir.join("out").is_file(), "{case}");
+            std::fs::remove_file(dir.join("out")).unwrap();
+        }
+    }
+}

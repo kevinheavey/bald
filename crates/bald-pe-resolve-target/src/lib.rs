@@ -29,15 +29,21 @@ pub fn ignored_local(symbol: &bald_coff_types::Symbol, placements: &[Placement])
 }
 
 /// Symbols COFF deliberately does not enter into the linker symbol table.
-/// A discarded COMDAT's external can still bind to its winner; INFO/REMOVE
-/// contributions and IMAGE_SYM_DEBUG have no symbol to resolve by name.
+/// A discarded COMDAT's external can still bind to its winner, and LLD and
+/// GNU ld take an external of a REMOVE section as undefined; the other
+/// symbols of INFO/REMOVE contributions, and IMAGE_SYM_DEBUG, have no name
+/// to resolve by.
 pub fn absent_symbol(object: &CoffObject<'_>, symbol: &Symbol, placements: &[Placement]) -> bool {
-    symbol.section_number == -2
-        || symbol.section_number > 0
-            && placements.get(symbol.section_number as usize - 1).is_some_and(Placement::discarded)
-            && object.sections[symbol.section_number as usize - 1].characteristics
-                & (bald_coff_types::IMAGE_SCN_LNK_INFO | bald_coff_types::IMAGE_SCN_LNK_REMOVE)
-                != 0
+    use bald_coff_types::{IMAGE_SCN_LNK_INFO, IMAGE_SCN_LNK_REMOVE};
+    if symbol.section_number <= 0 {
+        return symbol.section_number == -2;
+    }
+    let section = symbol.section_number as usize - 1;
+    if !placements.get(section).is_some_and(Placement::discarded) {
+        return false;
+    }
+    let flags = object.sections[section].characteristics & (IMAGE_SCN_LNK_INFO | IMAGE_SCN_LNK_REMOVE);
+    flags == IMAGE_SCN_LNK_INFO || flags != 0 && symbol.storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
 }
 
 pub struct RelocTargetContext<'a, 'data> {

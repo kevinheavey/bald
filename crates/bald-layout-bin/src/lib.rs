@@ -453,13 +453,12 @@ pub fn bin_finish<'link>(
             plan.items.push(ScriptItem::Advance(bytes));
         }
     }
-    let hosted = if scripted {
+    if scripted {
         hosted::clear_own(&mut outsecs, &script_plans);
-        Vec::new()
-    } else if relocatable {
-        Vec::new()
-    } else {
-        hosted::set_aside(&mut outsecs, !opts.lld)
+    }
+    let hosted = match relocatable {
+        true => Vec::new(),
+        false => hosted::set_aside(&mut outsecs, !opts.lld, scripted),
     };
     let mut gnu_properties = bald_gnu_properties::merge(
         par,

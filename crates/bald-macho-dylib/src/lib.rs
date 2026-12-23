@@ -298,7 +298,8 @@ fn parse_tbd_bytes_impl<const EXPORTS: bool, const IMPLICIT: bool>(
     keep: &dyn Fn(&[u8]) -> bool,
 ) -> Result<MachoDylib> {
     let text = std::str::from_utf8(data).with_context(|| format!("reading {}", path.display()))?;
-    parse_tbd_text_impl::<EXPORTS>(text, arch, keep, IMPLICIT)
+    (bald_macho_tbd_policy::ensure_whole(text, tbd_v5::is_json_tbd(data)))
+        .and_then(|()| parse_tbd_text_impl::<EXPORTS>(text, arch, keep, IMPLICIT))
         .with_context(|| format!("{}: cannot parse text stub", path.display()))
 }
 pub fn parse_tbd_implicit(

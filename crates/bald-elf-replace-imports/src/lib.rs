@@ -6,6 +6,7 @@ use bald_elf_types::{SHN_UNDEF, STB_LOCAL, STB_WEAK};
 use rayon::iter::ParallelIterator as _;
 use rustc_hash::FxHashSet;
 use std::cell::OnceCell;
+pub mod listed;
 pub mod named;
 #[cfg(test)]
 mod tests;

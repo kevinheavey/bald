@@ -18,7 +18,10 @@ pub fn run(par: &bald_par::Par, context: &InputContext<'_>, request: &LinkReques
     {
         return Ok(false);
     }
-    let machine = args.machine.unwrap_or(bald_coff_types::IMAGE_FILE_MACHINE_AMD64);
+    let machine = args.machine.unwrap_or_else(|| {
+        request.diagnostics.warn(format_args!("{}", bald_pe_option_warnings::NO_MACHINE));
+        bald_coff_types::IMAGE_FILE_MACHINE_AMD64
+    });
     let mut requests = Vec::new();
     let mut module_name = None;
     for path in &args.definitions {

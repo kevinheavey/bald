@@ -55,6 +55,7 @@ It needs the packages and Rust targets that the `machines` job in
 | `LinkReferenceSystem`, `LinkReferenceScriptSource` | Read the settings ([option list](link-options.md)) and inputs of a job, including library scripts |
 | `LinkReferenceSystemScript`, `SystemLinkScriptRead` | Read placement scripts |
 | `SystemLinkInput` | Read objects, shared libraries and archives |
+| `LinkReferenceNeeded` | Find [libraries behind other libraries](#libraries-behind-others) |
 | `SystemLinkMachine`, `SystemLinkRules` | What the ABI of each machine fixes, and its relocations |
 | `SystemLinkTidy` | Finish what RISC-V and LoongArch assemblers leave open |
 | `SystemLinkResolve`, `SystemLinkAdjust` | Choose the definition of each name, in input order, then apply options such as `--defsym` |
@@ -314,8 +315,45 @@ These results start at the command line and hold for every image that `prepare` 
   [keep their bytes and order](../verification/SystemLinkFrameProofs.lean).
 - **Weak imports.** An import is weak in the file exactly if no object needs it (`import_binding`). If the loader finds nothing for it,
   its GOT entry is zero ([`Names.weak_zero`](../verification/SystemLinkDirectory.lean)).
-- **Exports.** The file defines its exports and copies of library data, and nothing else. A program publishes only
-  what a library mentions or an option asks for.
+- **Exports.** The file defines its exports and copies of library data, and nothing else. A program publishes exactly
+  what an option asks for and the definitions whose names a library knows (`exported_program`).
+  [`program_around`](../verification/SystemLinkAroundProofs.lean) says [which libraries count](#libraries-behind-others).
+- **Open names of libraries.** Each strong name that a library leaves undefined has a definition, if its dependencies are at hand
+  ([`complete_exact`](../verification/SystemLinkBehindProofs.lean)).
+
+### Libraries behind others
+
+A program also loads the libraries that its libraries need. The two linkers treat them differently, and
+`--flavor` decides:
+
+- **GNU ld** follows DT_NEEDED to files that the command does not name, or that `--as-needed` drops. What it finds can define
+  names that other libraries leave open, and the program exports its own definitions of any name that they mention.
+  With `--allow-shlib-undefined` or for a shared object, it does not look for them.
+- **LLD** never looks for other files. But every library of the command counts for both purposes, even one that `--as-needed` drops.
+
+Neither linker adds such a library to DT_NEEDED or takes a definition from it for an object.
+
+[The search](../verification/LinkReferenceNeeded.lean) goes through the directories of `-rpath-link`, `-rpath` and the DT_RUNPATH or
+DT_RPATH of the library that needs the other one, then through the usual directories. `-L` does not count. A file that is no library for
+this machine is passed over. [`libraries_exact`](../verification/LinkReferenceNeededProofs.lean) proves that each library found
+is in the first usable file for its name, and that no file has the names that stay open.
+
+A name with a version only matches that version, for a library as for an object: if a library asks for `x@V`, the
+program's plain `x` neither satisfies it nor is exported for it. For GNU ld a definition `x@@V` answers to
+both `x` and `x@V`. For LLD, an archive lists it only as `x`, the program exports it only if a library knows `x`,
+and the export has no version unless a version script defines it.
+
+[The test](../verification/link_dynamic_behind.py) compares programs with those of GNU ld and LLD. It covers chains
+of libraries, search paths, and 360 combinations of a library that asks for a version and a program that defines the name.
+
+Differences from GNU ld:
+
+- It also reads `/etc/ld.so.conf`, LD_LIBRARY_PATH and LD_RUN_PATH.
+- If it does not find a library, it warns and then refuses the program if a name is still open. We don't check a library
+  with a missing dependency, as in LLD.
+- It avoids a library whose own dependencies have another version than those of the link, if there is another file.
+- To find `x@@V` in an archive, it looks for `x@V` first and stops if a library has that one. It then refuses the
+  program although the member defines `x`, and we link it.
 
 ### Where each relocation comes from
 
@@ -562,7 +600,7 @@ Nothing in the inputs leads to what an old link may have left in a file, so
 ### Moved functions
 
 When an incremental link gives a function a new place, it leaves a jump at the old
-address. Pointers and the dynamic symbol keep the old address, so that nothing else has to change.
+address for calls. Pointers, GOT slots and the dynamic symbol are changed to the new one.
 [The comparison](../verification/SystemLinkCompareMoved.lean) needs only the current
 inputs for this, not the earlier links:
 
@@ -884,8 +922,7 @@ QEMU runs programs of all machines but x32, which needs a kernel. Debian's knows
   entry, which a PIE cannot store without a text relocation. This is an
   error. GNU ld warns and emits DT_TEXTREL.
 - An executable link checks a library's own undefined references when all
-  its dependencies are part of the link, as in LLD. An `--as-needed` library
-  that the link leaves out can still define such a name if a library in the link loads it.
+  [its dependencies are at hand](#libraries-behind-others).
 - `.ctors` and `.dtors` become `.init_array` and `.fini_array`, as in GNU ld.
 - On x86-64, only a static PIE relaxes TLS and GOT accesses. Elsewhere that only costs speed.
 - An input section with the name of a linker-made one, such as `.got` or

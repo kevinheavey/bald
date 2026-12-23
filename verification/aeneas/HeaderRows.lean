@@ -100,6 +100,33 @@ def Quiet (r : Phdr) : Prop :=
   r.p_type.val ≠ 1 ∧ r.p_type.val ≠ 2 ∧ r.p_type.val ≠ 3 ∧ r.p_type.val ≠ 7 ∧ r.p_type.val ≠ 0x6474e550 ∧
     (r.p_type.val = 0x6474e551 → r.p_flags.val = 6)
 
+/-- A section that asks for memory of a NUMA node has a segment of its own. -/
+def bound (paged : Bool) (x : Section) : Bool := paged && x.flags &&& bald_layout_mbind.FLAG != 0#u64 && x.size != 0#u64
+
+/-- The page where the protected range starts has no earlier bytes that a program writes or runs. A thread-local section
+without bytes in the file takes no memory there. -/
+def Alone (l : ElfHeaderLayout) (r : RelroSegment) : Prop :=
+  ∀ x ∈ l.outsecs.val, x.flags &&& 2#u64 ≠ 0#u64 → x.flags &&& 5#u64 ≠ 0#u64 → ¬(x.flags &&& 1024#u64 ≠ 0#u64 ∧ x.sh_type = 8#u32) →
+    x.size ≠ 0#u64 → x.addr.val < r.addr.val → x.addr.val + x.size.val ≤ r.addr.val / l.load_align.val * l.load_align.val
+
+/-- What these rows describe lies in the first `n` bytes of the file. Rows for sections without bytes there also name a place. -/
+structure Fits (l : ElfHeaderLayout) (n : Nat) : Prop where
+  table : 64 + 56 * l.phnum.val ≤ n
+  sections : ∀ (id : Std.U32) x, l.gnu_property_sec = some id ∨ l.eh_hdr_sec = some id ∨ l.sframe_sec = some id →
+    l.outsecs.val[id.val]? = some x → x.offset.val + x.size.val ≤ n
+  nodes : ∀ x ∈ l.outsecs.val, bound l.paged x → x.offset.val + (if x.sh_type.val = 8 then 0 else x.size.val) ≤ n
+  notes : ∀ x ∈ l.note_segments.val, x.offset.val + x.size.val ≤ n
+  tls : ∀ t, l.tls = some t → t.offset.val + t.filesz.val ≤ n
+  /-- The loader protects whole pages. No bytes that a program writes or runs share the first one, and the range starts
+  at bytes that a segment has in the file. -/
+  relro : ∀ r, l.relro = some r → Alone l r ∧
+    (∃ s ∈ l.segments.val, s.vaddr.val ≤ r.addr.val ∧ r.addr.val < s.vaddr.val + s.memsz.val) ∧
+    ∀ s ∈ l.segments.val, s.vaddr.val ≤ r.addr.val → r.addr.val < s.vaddr.val + s.memsz.val →
+      r.offset.val + s.vaddr.val = s.offset.val + r.addr.val ∧ r.addr.val ≤ s.vaddr.val + s.filesz.val ∧ s.offset.val + s.filesz.val ≤ n
+
+/-- A quiet row that stays inside the file. -/
+def Held (l : ElfHeaderLayout) (r : Phdr) : Prop := Quiet r ∧ ∀ n, Fits l n → r.p_offset.val + r.p_filesz.val ≤ n
+
 /-- `n` rows of this kind were added. -/
 def Added (rows v : alloc.vec.Vec Phdr) (n : Nat) (P : Phdr → Prop) : Prop :=
   ∃ new, v.val = rows.val ++ new ∧ new.length = n ∧ ∀ r ∈ new, P r
@@ -120,8 +147,8 @@ theorem Added.room {a b : alloc.vec.Vec Phdr} {n m P} (x : Added a b n P) (h : R
 def one {α} (o : Option α) : Nat := if o.isSome then 1 else 0
 
 theorem push_quiet (st : Static l) (rows : alloc.vec.Vec Phdr) (o : Option Phdr) (h : Room rows (one o))
-    (q : ∀ r, o = some r → ∀ p, Quiet {r with p_paddr := p}) :
-    ∃ v, push rows l o = ok v ∧ Added rows v (one o) Quiet := by
+    (q : ∀ r, o = some r → ∀ p, Held l {r with p_paddr := p}) :
+    ∃ v, push rows l o = ok v ∧ Added rows v (one o) (Held l) := by
   cases o with
   | none => exact ⟨_,rfl,.none ..⟩
   | some r =>
@@ -157,7 +184,7 @@ theorem found {id : Std.U32} (h : id.val < l.outsecs.val.length) (s : Str) :
 theorem narrow (st : Static l) : bald_elf_types.Arch.is_32bit l.arch = ok false := by rw [st.arch]; simp [bald_elf_types.Arch.is_32bit]
 
 theorem property (st : Static l) : ∃ o, property_row l = ok (.Ok o) ∧ one o = one l.gnu_property_sec ∧
-    ∀ r, o = some r → ∀ p, Quiet {r with p_paddr := p} := by
+    ∀ r, o = some r → ∀ p, Held l {r with p_paddr := p} := by
   unfold property_row
   cases h : l.gnu_property_sec with
   | none => exact ⟨none,rfl,rfl,by simp⟩
@@ -168,10 +195,10 @@ theorem property (st : Static l) : ∃ o, property_row l = ok (.Ok o) ∧ one o 
     simp only [bind_ok,core.result.Result.Insts.CoreOpsTry.branch,described]
     refine ⟨some _,rfl,rfl,?_⟩
     rintro r ⟨⟩ p
-    simp [Quiet,bald_elf_types.PT_GNU_PROPERTY]
+    exact ⟨by simp [Quiet,bald_elf_types.PT_GNU_PROPERTY],fun n fits => fits.sections id _ (.inl h) (List.getElem?_eq_getElem _)⟩
 
 theorem sframe (st : Static l) : ∃ o, sframe_row l = ok (.Ok o) ∧ one o = one l.sframe_sec ∧
-    ∀ r, o = some r → ∀ p, Quiet {r with p_paddr := p} := by
+    ∀ r, o = some r → ∀ p, Held l {r with p_paddr := p} := by
   unfold sframe_row
   cases h : l.sframe_sec with
   | none => exact ⟨none,rfl,rfl,by simp⟩
@@ -182,12 +209,12 @@ theorem sframe (st : Static l) : ∃ o, sframe_row l = ok (.Ok o) ∧ one o = on
     simp only [bind_ok,core.result.Result.Insts.CoreOpsTry.branch,described]
     refine ⟨some _,rfl,rfl,?_⟩
     rintro r ⟨⟩ p
-    simp [Quiet,bald_elf_types.PT_GNU_SFRAME]
+    exact ⟨by simp [Quiet,bald_elf_types.PT_GNU_SFRAME],fun n fits => fits.sections id _ (.inr (.inr h)) (List.getElem?_eq_getElem _)⟩
 
-/-- PT_GNU_EH_FRAME describes the section with the index of the unwind records. -/
+/-- PT_GNU_EH_FRAME describes the section with the index of the unwind records, which is read-only. -/
 def indexRow (l : ElfHeaderLayout) (r : Phdr) : Prop :=
   ∃ (id : Std.U32) (x : Section), l.eh_hdr_sec = some id ∧ l.outsecs.val[id.val]? = some x ∧ r.p_type.val = 0x6474e550 ∧ r.p_offset = x.offset ∧
-    r.p_vaddr = x.addr ∧ r.p_filesz = x.size ∧ r.p_memsz = x.size
+    r.p_vaddr = x.addr ∧ r.p_filesz = x.size ∧ r.p_memsz = x.size ∧ r.p_flags.val = 4
 
 theorem index (st : Static l) : ∃ o, eh_frame_row l = ok (.Ok o) ∧ one o = one l.eh_hdr_sec ∧
     ∀ r, o = some r → ∀ p, indexRow l {r with p_paddr := p} := by
@@ -201,7 +228,7 @@ theorem index (st : Static l) : ∃ o, eh_frame_row l = ok (.Ok o) ∧ one o = o
     simp only [bind_ok,core.result.Result.Insts.CoreOpsTry.branch,described,lift]
     refine ⟨some _,rfl,rfl,?_⟩
     rintro r ⟨⟩ p
-    exact ⟨id,_,h,List.getElem?_eq_getElem (st.present id (.inr (.inl h))),by simp [bald_elf_types.PT_GNU_EH_FRAME],rfl,rfl,rfl,rfl⟩
+    exact ⟨id,_,h,List.getElem?_eq_getElem (st.present id (.inr (.inl h))),by simp [bald_elf_types.PT_GNU_EH_FRAME],rfl,rfl,rfl,rfl,rfl⟩
 
 def threadRow (t : bald_layout_types.TlsInfo) : Phdr :=
   ⟨7#u32,4#u32,t.offset,t.vaddr,t.paddr,t.filesz,t.memsz,t.align⟩
@@ -225,7 +252,7 @@ theorem push_thread (st : Static l) (rows : alloc.vec.Vec Phdr) (h : Room rows (
 /-! ## Rows that are pushed on their own -/
 
 theorem stack (st : Static l) (rows : alloc.vec.Vec Phdr) (h : Room rows (one l.gnu_stack)) :
-    ∃ v, push_stack rows l = ok v ∧ Added rows v (one l.gnu_stack) Quiet := by
+    ∃ v, push_stack rows l = ok v ∧ Added rows v (one l.gnu_stack) (Held l) := by
   unfold push_stack
   cases e : l.gnu_stack with
   | none => exact ⟨_,rfl,.none ..⟩
@@ -241,22 +268,22 @@ theorem stack (st : Static l) (rows : alloc.vec.Vec Phdr) (h : Room rows (one l.
     refine ⟨v,?_,_,is,rfl,?_⟩
     · simp only [st.stack,Bool.false_eq_true,ite_false,flagR,flagW,bind_ok,align,blank,both]
       exact run
-    · simp [Quiet,bald_elf_types.PT_GNU_STACK]
+    · simp [Held,Quiet,bald_elf_types.PT_GNU_STACK]
 
 def markers (l : ElfHeaderLayout) : Nat := (if l.openbsd_nobtcfi then 1 else 0) + if l.openbsd_wxneeded then 1 else 0
 
 theorem openbsd (rows : alloc.vec.Vec Phdr) (h : Room rows (markers l)) :
-    ∃ v, push_openbsd rows l = ok v ∧ Added rows v (markers l) Quiet := by
+    ∃ v, push_openbsd rows l = ok v ∧ Added rows v (markers l) (Held l) := by
   have mark (rows : alloc.vec.Vec Phdr) (t : Std.U32) (h : Room rows 1)
-      (q : Quiet ⟨t,1#u32,0#u64,0#u64,0#u64,0#u64,0#u64,0#u64⟩) :
+      (q : Held l ⟨t,1#u32,0#u64,0#u64,0#u64,0#u64,0#u64,0#u64⟩) :
       ∃ v, (do let p ← blank t; let i ← bald_elf_types.PF_X; alloc.vec.Vec.push rows {p with p_flags := i}) = ok v ∧
-        Added rows v 1 Quiet := by
+        Added rows v 1 (Held l) := by
     obtain ⟨v,run,is⟩ := append rows ⟨t,1#u32,0#u64,0#u64,0#u64,0#u64,0#u64,0#u64⟩ h
     exact ⟨v,by simp only [blank,bind_ok,flagX]; exact run,_,is,rfl,by simpa using q⟩
-  have q1 : Quiet ⟨bald_elf_types.PT_OPENBSD_NOBTCFI,1#u32,0#u64,0#u64,0#u64,0#u64,0#u64,0#u64⟩ := by
-    simp [Quiet,bald_elf_types.PT_OPENBSD_NOBTCFI]
-  have q2 : Quiet ⟨bald_elf_types.PT_OPENBSD_WXNEEDED,1#u32,0#u64,0#u64,0#u64,0#u64,0#u64,0#u64⟩ := by
-    simp [Quiet,bald_elf_types.PT_OPENBSD_WXNEEDED]
+  have q1 : Held l ⟨bald_elf_types.PT_OPENBSD_NOBTCFI,1#u32,0#u64,0#u64,0#u64,0#u64,0#u64,0#u64⟩ := by
+    simp [Held,Quiet,bald_elf_types.PT_OPENBSD_NOBTCFI]
+  have q2 : Held l ⟨bald_elf_types.PT_OPENBSD_WXNEEDED,1#u32,0#u64,0#u64,0#u64,0#u64,0#u64,0#u64⟩ := by
+    simp [Held,Quiet,bald_elf_types.PT_OPENBSD_WXNEEDED]
   unfold push_openbsd markers at *
   cases a : l.openbsd_nobtcfi <;> cases b : l.openbsd_wxneeded <;>
     simp only [a,b,Bool.false_eq_true,ite_false,ite_true,bind_ok] at h ⊢
@@ -269,15 +296,15 @@ theorem openbsd (rows : alloc.vec.Vec Phdr) (h : Room rows (markers l)) :
     exact ⟨w,by simp only [run,bind_ok]; exact run',add.trans add'⟩
 
 theorem notes (st : Static l) (rows : alloc.vec.Vec Phdr) (h : Room rows l.note_segments.val.length) :
-    ∃ v, push_notes rows l = ok v ∧ Added rows v l.note_segments.val.length Quiet := by
+    ∃ v, push_notes rows l = ok v ∧ Added rows v l.note_segments.val.length (Held l) := by
   unfold push_notes push_notes_loop
   rw [iter,bind_ok]
-  refine sweep l.note_segments _ (fun i v => (i,v)) (fun k v => Added rows v k Quiet) _ ?_ ?_ rows (.none ..)
+  refine sweep l.note_segments _ (fun i v => (i,v)) (fun k v => Added rows v k (Held l)) _ ?_ ?_ rows (.none ..)
   · intro k x v here add
     have lt := (List.getElem?_eq_some_iff.mp here).1
     obtain ⟨w,run,more⟩ := push_quiet st v (some ⟨bald_elf_types.PT_NOTE,4#u32,x.offset,x.address,x.address,x.size,x.size,x.align⟩)
       (add.room (by unfold Room at *; simp only [one,Option.isSome_some,ite_true]; omega))
-      (by rintro r ⟨⟩ p; simp [Quiet,bald_elf_types.PT_NOTE])
+      (by rintro r ⟨⟩ p; exact ⟨by simp [Quiet,bald_elf_types.PT_NOTE],fun n fits => fits.notes x (List.mem_of_getElem? here)⟩)
     refine .inl ⟨w,?_,add.trans more⟩
     unfold push_notes_loop.body
     simp only [next_some here,bind_ok,uncurry_apply_pair,bald_address_domains.FileOffset.get,readonly]
@@ -288,15 +315,15 @@ theorem notes (st : Static l) (rows : alloc.vec.Vec Phdr) (h : Room rows l.note_
     simp only [next_none,bind_ok]
     exact ⟨_,rfl,add⟩
 
-/-- A section that asks for memory of a NUMA node has a segment of its own. -/
-def bound (paged : Bool) (x : Section) : Bool := paged && x.flags &&& bald_layout_mbind.FLAG != 0#u64 && x.size != 0#u64
-
-theorem bind_row (x : Section) (paged : Bool) : ∃ o, bald_layout_mbind.segment x paged = ok o ∧
-    one o = (if bound paged x then 1 else 0) ∧ ∀ r, o = some r → ∀ p, Quiet {r with p_paddr := p} := by
+theorem bind_row (x : Section) (mem : x ∈ l.outsecs.val) : ∃ o, bald_layout_mbind.segment x l.paged = ok o ∧
+    one o = (if bound l.paged x then 1 else 0) ∧ ∀ r, o = some r → ∀ p, Held l {r with p_paddr := p} := by
+  have own := fun n (fits : Fits l n) => fits.nodes x mem
+  revert own
   unfold bald_layout_mbind.segment bound
-  cases paged with
-  | false => exact ⟨none,by simp,by simp [one],by simp⟩
+  cases l.paged with
+  | false => exact fun _ => ⟨none,by simp,by simp [one],by simp⟩
   | true =>
+    intro own
     simp only [lift,bind_ok,ite_true,Bool.true_and]
     by_cases a : x.flags &&& bald_layout_mbind.FLAG = 0#u64
     · exact ⟨none,by simp only [a,ite_true],by simp [one,a],by simp⟩
@@ -324,26 +351,36 @@ theorem bind_row (x : Section) (paged : Bool) : ∃ o, bald_layout_mbind.segment
       by_cases c_ : c
       · simpa [c_] using h m
       · simpa [c_] using h n
-    refine pick _ _ _ _ _ fun w => pick _ _ _ _ _ fun e => pick _ _ _ _ _ fun z => ?_
-    have done (r : Phdr) (h : r.p_type = t) : one (some r) = (if (x.flags &&& bald_layout_mbind.FLAG != 0#u64 && x.size != 0#u64) then 1 else 0) ∧
-        ∀ q, some r = some q → ∀ p, Quiet {q with p_paddr := p} :=
-      ⟨by simp [one,a,b],by rintro q ⟨⟩ p; exact quiet _ h⟩
-    split
-    · split
-      · exact ⟨_,rfl,done _ rfl⟩
-      · exact ⟨_,rfl,done _ rfl⟩
-    · exact ⟨_,rfl,done _ rfl⟩
+    refine pick _ _ _ _ _ fun w => pick _ _ _ _ _ fun e => ?_
+    have own := fun n fits => own n fits (by simp [a,b])
+    have done (r : Phdr) (h : r.p_type = t) (off : r.p_offset = x.offset) (size : r.p_filesz.val = if x.sh_type.val = 8 then 0 else x.size.val) :
+        one (some r) = (if (x.flags &&& bald_layout_mbind.FLAG != 0#u64 && x.size != 0#u64) then 1 else 0) ∧
+        ∀ q, some r = some q → ∀ p, Held l {q with p_paddr := p} :=
+      ⟨by simp [one,a,b],by rintro q ⟨⟩ p; exact ⟨quiet _ h,fun n fits => by have := own n fits; simp only [off,size]; exact this⟩⟩
+    have kind : (x.sh_type = bald_elf_types.SHT_NOBITS) ↔ x.sh_type.val = 8 := by
+      rw [UScalar.eq_equiv]; simp [bald_elf_types.SHT_NOBITS]
+    by_cases z : x.sh_type = bald_elf_types.SHT_NOBITS
+    · simp only [z,ite_true]
+      erw [bind_ok]
+      by_cases u : (x.flags &&& 1024#u64 != 0#u64) = true
+      · simp only [u,ite_true]
+        exact ⟨_,rfl,done _ rfl rfl ((ite_eq_left (kind.mp z)).symm)⟩
+      · simp only [u,ite_false]
+        exact ⟨_,rfl,done _ rfl rfl ((ite_eq_left (kind.mp z)).symm)⟩
+    · simp only [z,ite_false]
+      erw [bind_ok]
+      exact ⟨_,rfl,done _ rfl rfl ((ite_eq_right (mt kind.mpr z)).symm)⟩
 
 def nodes (l : ElfHeaderLayout) : Nat := (l.outsecs.val.filter (bound l.paged)).length
 
 theorem mbind (st : Static l) (rows : alloc.vec.Vec Phdr) (h : Room rows (nodes l)) :
-    ∃ v, push_mbind rows l = ok v ∧ Added rows v (nodes l) Quiet := by
+    ∃ v, push_mbind rows l = ok v ∧ Added rows v (nodes l) (Held l) := by
   unfold push_mbind push_mbind_loop
   rw [iter,bind_ok]
   refine sweep l.outsecs _ (fun i v => (i,v))
-    (fun k v => Added rows v ((l.outsecs.val.take k).filter (bound l.paged)).length Quiet) _ ?_ ?_ rows (by simpa using .none ..)
+    (fun k v => Added rows v ((l.outsecs.val.take k).filter (bound l.paged)).length (Held l)) _ ?_ ?_ rows (by simpa using .none ..)
   · intro k x v here add
-    obtain ⟨o,row,size,quiet⟩ := bind_row x l.paged
+    obtain ⟨o,row,size,quiet⟩ := bind_row x (List.mem_of_getElem? here)
     have next : ((l.outsecs.val.take (k+1)).filter (bound l.paged)).length =
         ((l.outsecs.val.take k).filter (bound l.paged)).length + one o := by
       rw [List.take_add_one,here,List.filter_append,List.length_append,size]
@@ -384,6 +421,47 @@ theorem shares (xs : Slice Section) (below start : Std.U64) : ∃ b, shares_relr
     unfold shares_relro_page_loop.body
     simp only [next_none,bind_ok]
     exact ⟨_,rfl,trivial⟩
+
+theorem shares_none (xs : Slice Section) (below start : Std.U64)
+    (none_ : ∀ x ∈ xs.val, x.flags &&& 2#u64 ≠ 0#u64 → x.flags &&& 5#u64 ≠ 0#u64 → ¬(x.flags &&& 1024#u64 ≠ 0#u64 ∧ x.sh_type = 8#u32) →
+      x.size ≠ 0#u64 → x.addr.val < start.val → x.addr.val + x.size.val ≤ below.val) : shares_relro_page xs below start = ok false := by
+  unfold shares_relro_page shares_relro_page_loop
+  rw [iter,bind_ok]
+  suffices h : ∃ c, loop (fun i => shares_relro_page_loop.body below start i) ⟨xs,0⟩ = ok c ∧ c = false by
+    obtain ⟨c,run,rfl⟩ := h
+    exact run
+  refine sweep xs _ (fun i (_ : Unit) => i) (fun _ _ => True) _ ?_ ?_ () trivial
+  · intro k x _ here _
+    refine .inl ⟨(),?_,trivial⟩
+    have own := none_ x (List.mem_of_getElem? here)
+    have five : (1#u64 ||| 4#u64 : Std.U64) = 5#u64 := by decide
+    have sum (h : x.addr.val + x.size.val ≤ below.val) : ¬ core.num.U64.saturating_add x.addr x.size > below := by
+      have := saturates x.addr x.size (by scalar_tac)
+      intro bad
+      have : below.val < (core.num.U64.saturating_add x.addr x.size).val := bad
+      omega
+    unfold shares_relro_page_loop.body
+    simp only [next_some here,bind_ok,uncurry_apply_pair,lift,flags64,bald_layout_merge_types.OutputSection.is_nobits,five,
+      bald_elf_types.SHT_NOBITS]
+    by_cases a : x.flags &&& 2#u64 = 0#u64
+    · simp [a]
+    by_cases b : x.flags &&& 5#u64 = 0#u64
+    · simp [a,b]
+    by_cases s : x.size = 0#u64
+    · by_cases c : x.flags &&& 1024#u64 = 0#u64 <;> by_cases d : x.sh_type = 8#u32 <;> simp [a,b,c,d,s]
+    by_cases lt : x.addr < start
+    case neg => by_cases c : x.flags &&& 1024#u64 = 0#u64 <;> by_cases d : x.sh_type = 8#u32 <;> simp [a,b,c,d,s,lt]
+    by_cases t : x.flags &&& 1024#u64 ≠ 0#u64 ∧ x.sh_type = 8#u32
+    · simp [a,b,t.1,t.2]
+    have far := sum (own a b t s lt)
+    by_cases c : x.flags &&& 1024#u64 = 0#u64
+    · simp only [a,b,c,s,lt,far,bne_iff_ne,ne_eq,not_true,not_false_eq_true,ite_true,ite_false]
+    · have d : ¬ x.sh_type = 8#u32 := fun d => t ⟨c,d⟩
+      simp [a,b,c,d,s,lt,far]
+  · intro _ _
+    unfold shares_relro_page_loop.body
+    simp only [next_none,bind_ok]
+    exact ⟨_,rfl,rfl⟩
 
 /-- Rounding down to a power of two. -/
 theorem down (x : Std.U64) (a m : Std.U64) (k : Nat) (h : a.val = 2 ^ k) (is : m.val = a.val - 1) :
@@ -446,8 +524,25 @@ theorem protect (st : Static l) (r : RelroSegment) (h : l.relro = some r) : ∃ 
     obtain ⟨z,four,four',vz⟩ := Straight.minus64 e' s' (by scalar_tac)
     exact ⟨_,by simp only [two,two',three,three',four,four',bind_ok]; rfl⟩
 
+/-- A range that has its first page for itself stays as it is. -/
+theorem protect_whole (st : Static l) (r : RelroSegment) (alone : Alone l r) :
+    relro_off_shared_page l.outsecs r l.load_align = ok r := by
+  obtain ⟨k,small,page⟩ := st.align
+  have pos : 0 < l.load_align.val := page ▸ Nat.two_pow_pos k
+  have wide : core.cmp.impls.OrdU64.max l.load_align 1#u64 = l.load_align := UScalar.eq_of_val_eq (by simp; omega)
+  obtain ⟨m,one_,one',vm⟩ := Straight.minus64 l.load_align 1#u64 (by scalar_tac)
+  have floor := down r.addr l.load_align m k page (by simpa using vm)
+  unfold relro_off_shared_page
+  simp only [lift,bind_ok,wide,one_,one']
+  split
+  · rfl
+  split
+  · rfl
+  rw [shares_none l.outsecs (r.addr &&& ~~~m) r.addr (by rw [floor]; exact alone)]
+  simp only [bind_ok,Bool.false_eq_true,ite_false]
+
 theorem relro (st : Static l) : ∃ o, relro_row l = ok o ∧ one o = one l.relro ∧
-    ∀ r, o = some r → ∀ p, Quiet {r with p_paddr := p} := by
+    ∀ r, o = some r → ∀ p, Held l {r with p_paddr := p} := by
   unfold relro_row
   cases h : l.relro with
   | none => exact ⟨none,by simp [core.option.Try.branch,core.option.FromResidual.from_residual],rfl,by simp⟩
@@ -455,30 +550,56 @@ theorem relro (st : Static l) : ∃ o, relro_row l = ok o ∧ one o = one l.relr
     obtain ⟨q,run⟩ := protect st r h
     have done : ∃ c, relro_row_loop ⟨l.segments,0⟩ q.addr q.size
         ⟨bald_elf_types.PT_GNU_RELRO,4#u32,q.offset,q.addr,q.addr,q.size,q.size,1#u64⟩ = ok c ∧
-        c.p_type = bald_elf_types.PT_GNU_RELRO := by
+        c.p_type = bald_elf_types.PT_GNU_RELRO ∧ ∀ n, Fits l n → c.p_offset.val + c.p_filesz.val ≤ n := by
       unfold relro_row_loop
-      refine sweep l.segments _ (fun i (_ : Unit) => i) (fun _ _ => True) _ ?_ ?_ () trivial
-      · intro k s _ here _
-        obtain ⟨_,top,le,_⟩ := st.loads s (List.mem_of_getElem? here)
-        obtain ⟨a,one_,one',_⟩ := Straight.plus64 s.vaddr s.memsz (by scalar_tac)
-        obtain ⟨b,two,two',_⟩ := Straight.plus64 s.vaddr s.filesz (by scalar_tac)
+      refine sweep l.segments _ (fun i (_ : Unit) => i)
+        (fun k _ => ∀ s ∈ l.segments.val.take k, ¬(s.vaddr.val ≤ q.addr.val ∧ q.addr.val < s.vaddr.val + s.memsz.val)) _ ?_ ?_ () (by simp)
+      · intro k s _ here before
+        have mem := List.mem_of_getElem? here
+        obtain ⟨_,top,le,_⟩ := st.loads s mem
+        obtain ⟨a,one_,one',va⟩ := Straight.plus64 s.vaddr s.memsz (by scalar_tac)
+        obtain ⟨b,two,two',vb⟩ := Straight.plus64 s.vaddr s.filesz (by scalar_tac)
+        have next (no : ¬(s.vaddr.val ≤ q.addr.val ∧ q.addr.val < s.vaddr.val + s.memsz.val)) :
+            ∀ x ∈ l.segments.val.take (k+1), ¬(x.vaddr.val ≤ q.addr.val ∧ q.addr.val < x.vaddr.val + x.memsz.val) := by
+          intro x m
+          rw [List.take_add_one,here,List.mem_append] at m
+          rcases m with m | m
+          · exact before x m
+          · obtain rfl : x = s := by simpa using m
+            exact no
         unfold relro_row_loop.body
         simp only [next_some here,bind_ok,uncurry_apply_pair,lift,one_,one',two,two']
-        repeat' split
-        all_goals first
-          | exact .inl ⟨(),rfl,trivial⟩
-          | exact .inr ⟨_,rfl,rfl⟩
-      · intro _ _
+        by_cases low : s.vaddr.val ≤ q.addr.val
+        case neg => exact .inl ⟨(),by simp [low],next fun h => low h.1⟩
+        by_cases high : q.addr.val < a.val
+        case neg => exact .inl ⟨(),by simp [low,high],next fun h => high (by omega)⟩
+        refine .inr ⟨_,by simp only [show s.vaddr ≤ q.addr from low,show q.addr < a from high,ite_true]; rfl,rfl,fun n fits => ?_⟩
+        obtain ⟨alone,-,all⟩ := fits.relro r h
+        obtain rfl : r = q := by simpa using (protect_whole st r alone).symm.trans run
+        obtain ⟨place,stored,inside⟩ := all s mem low (by omega)
+        have cut : (core.num.U64.saturating_sub b r.addr).val = b.val - r.addr.val := by
+          change (BitVec.ofNat 64 (b.val - r.addr.val)).toNat = _
+          rw [BitVec.toNat_ofNat]
+          exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le ..) b.bv.isLt)
+        have least : (core.cmp.impls.OrdU64.min r.size (core.num.U64.saturating_sub b r.addr)).val ≤ b.val - r.addr.val := by
+          rw [← cut]; simp
+        change r.offset.val + (core.cmp.impls.OrdU64.min r.size (core.num.U64.saturating_sub b r.addr)).val ≤ n
+        omega
+      · intro _ none_
         unfold relro_row_loop.body
         simp only [next_none,bind_ok]
-        exact ⟨_,rfl,rfl⟩
-    obtain ⟨c,sweep_,kind⟩ := done
+        refine ⟨_,rfl,rfl,fun n fits => ?_⟩
+        obtain ⟨alone,⟨s,mem,held⟩,-⟩ := fits.relro r h
+        obtain rfl : r = q := by simpa using (protect_whole st r alone).symm.trans run
+        rw [List.take_length] at none_
+        exact absurd held (none_ s mem)
+    obtain ⟨c,sweep_,kind,held⟩ := done
     refine ⟨some c,?_,rfl,?_⟩
     · simp only [core.option.Try.branch,bind_ok,run,readonly,iter]
       erw [sweep_]
       simp only [bind_ok]
     · rintro r ⟨⟩ p
-      simp [Quiet,kind,bald_elf_types.PT_GNU_RELRO]
+      exact ⟨by simp [Quiet,kind,bald_elf_types.PT_GNU_RELRO],held⟩
 
 /-! ## PT_LOAD -/
 
@@ -555,7 +676,8 @@ theorem empty (st : Static l) (s : Segment) (mem : s ∈ l.segments.val) (p a : 
 
 /-- p_align of a LOAD. -/
 def step (l : ElfHeaderLayout) (s : Segment) : Nat :=
-  if l.load_align.val = 1 then max 1 s.align.val else max l.load_align.val s.align.val
+  if l.load_align.val = 1 then max 1 s.align.val else
+    if l.lld = false ∧ s.filesz.val = 0 ∧ ¬max l.load_align.val s.align.val ∣ s.vaddr.val then l.load_align.val else max l.load_align.val s.align.val
 
 /-- The row of a LOAD. -/
 structure LoadRow (l : ElfHeaderLayout) (s : Segment) (r : Phdr) : Prop where
@@ -580,24 +702,34 @@ theorem step_power (st : Static l) (s : Segment) (mem : s ∈ l.segments.val) : 
   · rcases own with e | e
     · exact ⟨0,by decide,by rw [e]; rfl⟩
     · exact ⟨max 0 j,by omega,by rw [e]; exact larger 0 j⟩
+  split
+  · exact ⟨i,hi,page⟩
   · rcases own with e | e
     · exact ⟨i,hi,by rw [e,page]; exact Nat.max_eq_left (Nat.zero_le _)⟩
     · exact ⟨max i j,by omega,by rw [e,page]; exact larger i j⟩
 
 theorem load (st : Static l) (s : Segment) (mem : s ∈ l.segments.val) : ∃ r, load_row l s = ok r ∧ LoadRow l s r := by
   obtain ⟨k,_,power⟩ := step_power st s mem
-  have align : ∃ a, (if l.load_align = 1#u64 then ok (core.cmp.impls.OrdU64.max s.align 1#u64)
-      else ok (core.cmp.impls.OrdU64.max l.load_align s.align)) = ok a ∧ a.val = step l s := by
-    unfold step
+  have align : ∃ a, load_alignment l s = ok a ∧ a.val = step l s := by
+    unfold step load_alignment
     by_cases one_ : l.load_align.val = 1
     · have one' : l.load_align = 1#u64 := UScalar.eq_of_val_eq one_
       refine ⟨core.cmp.impls.OrdU64.max s.align 1#u64,?_,?_⟩
       · rw [ite_eq_left one']
       · rw [ite_eq_left one_]; simp [Nat.max_comm]
-    · have one' : ¬l.load_align = 1#u64 := fun h => one_ (by rw [h]; rfl)
-      refine ⟨core.cmp.impls.OrdU64.max l.load_align s.align,?_,?_⟩
-      · rw [ite_eq_right one']
-      · rw [ite_eq_right one_]; simp
+    have one' : ¬l.load_align = 1#u64 := fun h => one_ (by rw [h]; rfl)
+    have top : (core.cmp.impls.OrdU64.max l.load_align s.align).val = max l.load_align.val s.align.val := by simp
+    have pos : (core.cmp.impls.OrdU64.max l.load_align s.align).val ≠ 0 := by
+      obtain ⟨i,_,page⟩ := st.align
+      have := Nat.two_pow_pos i
+      omega
+    have zero_ : (s.filesz = 0#u64) ↔ s.filesz.val = 0 := by rw [UScalar.eq_equiv]; rfl
+    rw [ite_eq_right one',ite_eq_right one_]
+    have even : core.num.U64.is_multiple_of s.vaddr (core.cmp.impls.OrdU64.max l.load_align s.align) =
+        ok (decide (s.vaddr.val % (core.cmp.impls.OrdU64.max l.load_align s.align).val = 0)) := rfl
+    simp only [lift,bind_ok,st.fixed.1,zero_,even]
+    cases l.lld <;> by_cases empty_ : s.filesz.val = 0 <;> by_cases on : max l.load_align.val s.align.val ∣ s.vaddr.val <;>
+      simp [empty_,on,Nat.dvd_iff_mod_eq_zero.symm]
   obtain ⟨a,run,is⟩ := align
   unfold load_row
   simp only [run,bind_ok]
@@ -642,7 +774,7 @@ theorem loads (st : Static l) (rows : alloc.vec.Vec Phdr) (h : Room rows l.segme
 
 /-- The row that describes the table itself. -/
 theorem table_ (st : Static l) (room : l.phnum.val < 2 ^ 16) : ∃ o, table_row l = ok (.Ok o) ∧ one o = (if l.phdr then 1 else 0) ∧
-    ∀ r, o = some r → ∀ p, Quiet {r with p_paddr := p} := by
+    ∀ r, o = some r → ∀ p, Held l {r with p_paddr := p} := by
   unfold table_row
   cases has : l.phdr with
   | false => exact ⟨none,rfl,rfl,by simp⟩
@@ -696,7 +828,7 @@ theorem table_ (st : Static l) (room : l.phnum.val < 2 ^ 16) : ∃ o, table_row 
       erw [found_]
       simp only [bind_ok,uncurry_apply_pair,r1,r1',r2,r2',word,readonly,lift]
     · rintro r ⟨⟩ p
-      simp [Quiet,bald_elf_types.PT_PHDR]
+      exact ⟨by simp [Quiet,bald_elf_types.PT_PHDR],fun n fits => by have := fits.table; change 64 + m.val ≤ n; omega⟩
 
 /-- How many rows there are, without the spare ones. Only GNU mode has rows for the nodes of `mbind`. -/
 def count (l : ElfHeaderLayout) : Nat :=
@@ -706,7 +838,7 @@ def count (l : ElfHeaderLayout) : Nat :=
 /-- The table of a static image: its LOADs, PT_TLS, PT_GNU_EH_FRAME and quiet rows. -/
 structure Table (l : ElfHeaderLayout) (rows : List Phdr) : Prop where
   parts : ∃ pre loads a b index c, rows = pre ++ loads ++ a ++ l.tls.toList.map threadRow ++ b ++ index ++ c ∧
-    List.Forall₂ (LoadRow l) l.segments.val loads ∧ (∀ r ∈ pre ++ a ++ b ++ c, Quiet r) ∧
+    List.Forall₂ (LoadRow l) l.segments.val loads ∧ (∀ r ∈ pre ++ a ++ b ++ c, Held l r) ∧
     ((l.eh_hdr_sec = none ∧ index = []) ∨ ∃ r, index = [r] ∧ indexRow l r)
 
 /-- The row of the unwind index goes to the end. -/
@@ -849,10 +981,10 @@ theorem past (a b : Std.U64) (h : b.val ≤ a.val) :
   exact run
 
 theorem spare (n : Std.U64) (rows : alloc.vec.Vec Phdr) (h : Room rows n.val) :
-    ∃ v, program_headers_loop ⟨0#u64,n⟩ rows = ok v ∧ Added rows v n.val Quiet := by
+    ∃ v, program_headers_loop ⟨0#u64,n⟩ rows = ok v ∧ Added rows v n.val (Held l) := by
   unfold program_headers_loop
-  suffices all : ∀ k (a : Std.U64) (v : alloc.vec.Vec Phdr), n.val - a.val = k → a.val ≤ n.val → Added rows v a.val Quiet →
-      ∃ w, loop (fun (x : _ × _) => program_headers_loop.body x.1 x.2) (⟨a,n⟩,v) = ok w ∧ Added rows w n.val Quiet from
+  suffices all : ∀ k (a : Std.U64) (v : alloc.vec.Vec Phdr), n.val - a.val = k → a.val ≤ n.val → Added rows v a.val (Held l) →
+      ∃ w, loop (fun (x : _ × _) => program_headers_loop.body x.1 x.2) (⟨a,n⟩,v) = ok w ∧ Added rows w n.val (Held l) from
     all _ 0#u64 rows rfl (Nat.zero_le _) (.none ..)
   intro k
   induction k with
@@ -867,7 +999,7 @@ theorem spare (n : Std.U64) (rows : alloc.vec.Vec Phdr) (h : Room rows n.val) :
     obtain ⟨w,push,is⟩ := append v ⟨bald_elf_types.PT_NULL,0#u32,0#u64,0#u64,0#u64,0#u64,0#u64,0#u64⟩
       (add.room (by unfold Room at *; omega))
     obtain ⟨z,run,done⟩ := ih b w (by omega) (by omega)
-      (up ▸ add.trans ⟨[_],is,rfl,by simp [Quiet,bald_elf_types.PT_NULL]⟩)
+      (up ▸ add.trans ⟨[_],is,rfl,by simp [Held,Quiet,bald_elf_types.PT_NULL]⟩)
     refine ⟨z,?_,done⟩
     have round : program_headers_loop.body ⟨a,n⟩ v = ok (.cont (⟨b,n⟩,w)) := by
       simp only [program_headers_loop.body,next,blank,bind_ok,uncurry_apply_pair,push]
@@ -875,7 +1007,7 @@ theorem spare (n : Std.U64) (rows : alloc.vec.Vec Phdr) (h : Room rows n.val) :
     simp only [round,bind_ok]
     exact run
 
-theorem Table.more {rows more : List Phdr} (t : Table l rows) (q : ∀ r ∈ more, Quiet r) : Table l (rows ++ more) := by
+theorem Table.more {rows more : List Phdr} (t : Table l rows) (q : ∀ r ∈ more, Held l r) : Table l (rows ++ more) := by
   obtain ⟨pre,loads,a,b,x,c,rfl,all,quiet,idx⟩ := t.parts
   refine ⟨pre,loads,a,b,x,c ++ more,by simp,all,?_,idx⟩
   intro r mem

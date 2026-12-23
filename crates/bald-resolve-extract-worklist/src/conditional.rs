@@ -21,6 +21,8 @@ pub struct References<'link, 'table> {
     pending: Vec<Pending<'link, 'table>>,
     libraries: Vec<usize>,
     scan: Option<DemandScan>,
+    /// The --as-needed libraries references of which were released.
+    pub followed: Vec<usize>,
 }
 impl<'link, 'table> References<'link, 'table> {
     #[cold]
@@ -110,6 +112,9 @@ impl<'link, 'table> References<'link, 'table> {
             if answered {
                 missed |= !worklist.live[item.entry.target()];
                 return false;
+            }
+            if item.conditional_source {
+                self.followed.push(item.source);
             }
             worklist.queue.push(item.entry);
             if want_why {

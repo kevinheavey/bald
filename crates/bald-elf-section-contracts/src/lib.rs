@@ -38,6 +38,7 @@ pub fn validate_lld(
     relocatable: bool,
     keep_text_prefix: bool,
     merge_sections: bool,
+    unique: bool,
     diagnostics: Option<&bald_args_diagnostics::Diagnostics>,
 ) -> Result<()> {
     // Plain PROGBITS/NOBITS contributors are mutually compatible. Keep
@@ -51,7 +52,7 @@ pub fn validate_lld(
     }) {
         return Ok(());
     }
-    let options = ContractOptions { script, relocatable, keep_text_prefix, merge_sections };
+    let options = ContractOptions { script, relocatable, keep_text_prefix, merge_sections, unique };
     if compatible(par, files, discarded, options) {
         return Ok(());
     }
@@ -135,6 +136,8 @@ pub struct ContractOptions<'s> {
     pub relocatable: bool,
     pub keep_text_prefix: bool,
     pub merge_sections: bool,
+    /// `--unique`: an orphan shares its output section with no other input.
+    pub unique: bool,
 }
 
 /// Section `si`'s contract. `discarded` is its current discard bit. With a
@@ -168,7 +171,7 @@ enum Contribution<'a> {
 /// original rejection reason, in input order, before script placement.
 #[inline(always)]
 fn contribution<'a>(file: &ObjectFile<'a>, si: usize, options: ContractOptions<'a>) -> Contribution<'a> {
-    let ContractOptions { script, relocatable, keep_text_prefix, merge_sections } = options;
+    let ContractOptions { script, relocatable, keep_text_prefix, merge_sections, unique } = options;
     let section = &file.sections[si];
     if bald_layout_bin_names::name_irrelevant_type(section.sh_type) {
         return Contribution::Skip;
@@ -194,6 +197,7 @@ fn contribution<'a>(file: &ObjectFile<'a>, si: usize, options: ContractOptions<'
     match script.and_then(|script| script.place(file.origin.source(file.name), name, section.sh_flags)) {
         Some(Place::Discard) => Contribution::Skip,
         Some(Place::Into { name, .. }) => Contribution::Output(name),
+        None if unique => Contribution::Skip,
         None if !relocatable => {
             Contribution::Output(bald_layout_bin_names::orphan_output_name(file.name, name, keep_text_prefix, true))
         }

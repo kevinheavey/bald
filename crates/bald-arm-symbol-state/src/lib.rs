@@ -1,5 +1,5 @@
 use bald_elf_types::{STT_FUNC, STT_GNU_IFUNC};
-use bald_input_types::FileRef;
+use bald_input_types::{FileRef, SectionId};
 use bald_resolve_types::Resolution;
 
 /// Non-function target policy: preserve the encoded state for section
@@ -49,55 +49,76 @@ pub fn state_changing_branch(rtype: u32) -> bool {
     matches!(rtype, R_ARM_CALL | R_ARM_JUMP24 | R_ARM_PC24 | R_ARM_PLT32 | R_ARM_THM_CALL | R_ARM_THM_JUMP24)
 }
 
-/// The state of the code an untyped label (no `%function`) names, from its
-/// object's mapping symbols: `$a` before it means ARM, `$t` Thumb. A Thumb
-/// `bl` to an ARM routine assembled without a type must still become BLX
-/// (GNU ld PR 15217). `None` for a function, a section symbol, a label
-/// outside code or in data (`$d`), or one with no mapping symbol before it:
-/// then the encoded state stands.
-#[cold]
-pub fn mapped_thumb(
-    files: &[FileRef],
-    resolution: Option<&Resolution<'_>>,
-    file_idx: usize,
-    sym: usize,
-) -> Option<bool> {
-    let obj = &files[file_idx];
-    let (file, index) = match sym.checked_sub(obj.first_global) {
-        None => (obj, sym),
-        Some(global) => {
-            let resolution = resolution?;
-            let global = resolution.file_globals[file_idx][global];
-            let bald_resolve_types::Definition::Section(id) = resolution.globals[global.index()].def else {
-                return None;
-            };
-            (&files[id.file.index()], id.sym.index())
-        }
-    };
-    let symbol = file.symbols.get(index)?;
-    if !matches!(symbol.sym_type(), bald_elf_types::STT_NOTYPE | bald_elf_types::STT_OBJECT) {
-        return None;
+/// Where each file's code changes state, from its mapping symbols. A file is
+/// read when the first branch to an untyped label in it asks, and once: such
+/// calls can be as many as the symbols.
+#[derive(Default)]
+pub struct MappedStates(bald_par::Once<Box<[bald_par::Once<States>]>>);
+
+/// A file's `$a`, `$t` and `$d` symbols by section and value, in symbol order
+/// where those are equal.
+struct States(Vec<(SectionId, u64, u8)>);
+
+impl States {
+    fn of(file: &FileRef<'_>) -> Self {
+        let mut states: Vec<_> = (1..file.first_global.min(file.symbols.len()))
+            .filter_map(|index| {
+                let symbol = &file.symbols[index];
+                let kind = match file.sym_name(symbol) {
+                    [b'$', kind @ (b'a' | b't' | b'd'), rest @ ..] if rest.is_empty() || rest[0] == b'.' => *kind,
+                    _ => return None,
+                };
+                Some((file.sym_real_section(index)?, symbol.st_value, kind))
+            })
+            .collect();
+        states.sort_by_key(|&(section, value, _)| (section, value));
+        Self(states)
     }
-    let section = file.sym_real_section(index)?;
-    let value = symbol.st_value;
-    let mut best: Option<(u64, u8)> = None;
-    for (i, candidate) in file.symbols.iter().enumerate().take(file.first_global).skip(1) {
-        if candidate.st_value > value
-            || best.is_some_and(|(at, _)| at > candidate.st_value)
-            || file.sym_real_section(i) != Some(section)
-        {
-            continue;
-        }
-        let name = file.sym_name(candidate);
-        let kind = match name {
-            [b'$', kind @ (b'a' | b't' | b'd'), rest @ ..] if rest.is_empty() || rest[0] == b'.' => *kind,
-            _ => continue,
+
+    /// The last mapping symbol of `section` at or before `value`.
+    fn at(&self, section: SectionId, value: u64) -> Option<u8> {
+        let after = self.0.partition_point(|&(s, v, _)| (s, v) <= (section, value));
+        self.0[..after].last().filter(|state| state.0 == section).map(|state| state.2)
+    }
+}
+
+impl MappedStates {
+    /// The state of the code an untyped label (no `%function`) names, from its
+    /// object's mapping symbols: `$a` before it means ARM, `$t` Thumb. A Thumb
+    /// `bl` to an ARM routine assembled without a type must still become BLX
+    /// (GNU ld PR 15217). `None` for a function, a section symbol, a label
+    /// outside code or in data (`$d`), or one with no mapping symbol before it:
+    /// then the encoded state stands.
+    #[cold]
+    pub fn thumb(
+        &self,
+        files: &[FileRef],
+        resolution: Option<&Resolution<'_>>,
+        file_idx: usize,
+        sym: usize,
+    ) -> Option<bool> {
+        let (file_idx, index) = match sym.checked_sub(files[file_idx].first_global) {
+            None => (file_idx, sym),
+            Some(global) => {
+                let resolution = resolution?;
+                let global = resolution.file_globals[file_idx][global];
+                let bald_resolve_types::Definition::Section(id) = resolution.globals[global.index()].def else {
+                    return None;
+                };
+                (id.file.index(), id.sym.index())
+            }
         };
-        best = Some((candidate.st_value, kind));
-    }
-    match best?.1 {
-        b'a' => Some(false),
-        b't' => Some(true),
-        _ => None,
+        let file = &files[file_idx];
+        let symbol = file.symbols.get(index)?;
+        if !matches!(symbol.sym_type(), bald_elf_types::STT_NOTYPE | bald_elf_types::STT_OBJECT) {
+            return None;
+        }
+        let section = file.sym_real_section(index)?;
+        let states = self.0.get_or_init(|| files.iter().map(|_| bald_par::Once::new()).collect());
+        match states[file_idx].get_or_init(|| States::of(file)).at(section, symbol.st_value)? {
+            b'a' => Some(false),
+            b't' => Some(true),
+            _ => None,
+        }
     }
 }

@@ -65,12 +65,14 @@ pub type Recorded = (Vec<bald_wasm_incr_snapshot::record::Placed>, (u64, u64), b
 /// starts from and the state a re-placing one does, from where the link put
 /// each input (`placed`), where its data ends and where room after it must
 /// stop; or neither, since an old
-/// one describes another output.
+/// one describes another output. `mapped` are the inputs read through live
+/// mappings, with the size and time they were opened at.
 pub fn record(
     opts: &bald_wasm_options::Options,
     cache_path: &std::path::Path,
     files: &[bald_wasm_incr_snapshot::record::InputFile<'_>],
     placed: Option<Recorded>,
+    mapped: &[(std::path::PathBuf, u64, bald_input_name::NoteTime)],
 ) {
     let (mut placed, room, facts) = match placed {
         Some((placed, room, facts)) => (Some(placed), room, facts),
@@ -113,6 +115,15 @@ pub fn record(
     let layout = (opts.module.global_base, opts.module.stack_first.then_some(opts.module.stack_size), room);
     let replace = replace.filter(|_| saved.is_some());
     bald_wasm_replace_state::record(&opts.module.output, cache_path, replace, facts, layout);
+    // The members are hashed here, after the output was written: those of an
+    // archive rewritten in place meanwhile hash as bytes the output does not
+    // have, and the next link would find nothing to patch.
+    if mapped.iter().any(|(input, size, time)| {
+        bald_input_cache_io::time_now(input, *size) != Some(*time) && !bald_input_cache_io::vanished(input)
+    }) {
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(bald_wasm_replace_state::State::path(cache_path));
+    }
 }
 
 /// Re-place `changes` into the output, or say why the link runs in full;

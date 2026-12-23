@@ -14,6 +14,7 @@ bald-incremental-slots.workspace = true
 bald-dynamic.workspace = true
 bald-got-types.workspace = true
 bald-got-key.workspace = true
+bald-elf-code-ranges.workspace = true
 bald-elf-ppc32.workspace = true
 bald-reloc-scan-ppc32.workspace = true
 bald-layout-bin-names.workspace = true

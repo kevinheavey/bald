@@ -78,6 +78,18 @@ pub fn compile(
     // away and the other module's reference goes undefined.
     let shared_thin: Vec<Vec<u8>> =
         thin_defined.iter().filter(|&(_, &count)| count > 1).map(|(name, _)| name.to_vec()).collect();
+    // ThinLTO's own liveness does not see that module assembly refers to a
+    // name the same module defines, and would drop or rename the definition.
+    let mut in_assembly = Vec::new();
+    for (module, inspected) in modules.iter().zip(&inspected).filter(|(_, inspected)| inspected.thin) {
+        let mut names = bald_llvm_assembly_symbols::assembly_symbols(module);
+        names.retain(|&(_, defined)| !defined);
+        if !names.is_empty() {
+            let defined: std::collections::HashSet<_> = inspected.defined.iter().map(Vec::as_slice).collect();
+            in_assembly
+                .extend(names.into_iter().filter(|(name, _)| defined.contains(name)).map(|(name, _)| name.to_vec()));
+        }
+    }
     let shared = inspected
         .iter()
         .any(|module| !module.thin && module.defined.iter().any(|name| thin_defined.contains_key(name.as_slice())));
@@ -96,14 +108,16 @@ pub fn compile(
         names.context("an LTO symbol name contains NUL")
     };
     let mut objects = Vec::new();
+    // In the order of LLVM's own tasks, which initializers run in.
+    if !full.is_empty() {
+        objects.extend(compile_full(lib, handle, full, &keep(thin_undefined)?, options)?);
+    }
     if !thin.is_empty() {
         let keep = keep(full_undefined)?;
         let mut cross = thin_undefined.clone();
         cross.extend(shared_thin);
+        cross.extend(in_assembly);
         objects.extend(compile_thin(lib, handle, thin, (&keep, &cross), options, cache_policy)?);
-    }
-    if !full.is_empty() {
-        objects.extend(compile_full(lib, handle, full, &keep(thin_undefined)?, options)?);
     }
     Ok(objects)
 }

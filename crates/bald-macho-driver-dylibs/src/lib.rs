@@ -427,10 +427,10 @@ fn parse_inner<const EARLY: bool>(
                     // An unreadable file records no miss: relink fully until it is readable.
                     bald_input_cache_state::veto_null(cache);
                 }
-                let text =
-                    format!("ignoring -dylib_file option {install_name}:{}: cannot open replacement", path.display());
-                eprintln!("bald: warning: {text}");
-                bald_input_cache_state::note_warning(cache, &text);
+                dylib.warnings.push(format!(
+                    "ignoring -dylib_file option {install_name}:{}: cannot open replacement",
+                    path.display()
+                ));
                 false
             });
             let explicit = replacement.is_some();

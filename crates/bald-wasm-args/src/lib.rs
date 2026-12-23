@@ -331,7 +331,8 @@ fn parse_with(
                 "--no-growable-memory" => memory.get_or_insert_default().fix_maximum(),
                 "--table-base" => {
                     explicit_table_base = true;
-                    opts.module.table_base = integer(value()?).context("invalid table base")?;
+                    // wasm-ld reads it as a signed 64-bit number.
+                    opts.module.table_base = integer::<i64>(value()?).context("invalid table base")? as u64;
                 }
                 "--keep-section" => {
                     opts.keep_sections.insert(value()?.to_owned());

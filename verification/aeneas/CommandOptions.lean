@@ -138,6 +138,7 @@ structure Spare (b : Bald σ) (k : Nat) : Prop where
   inputs : Room b.input b.stack k
   dirs : b.input.lib_dirs.val.length + k ≤ U32.max
   forced : b.dynamic.args.undefined.val.length + k ≤ U32.max
+  plugins : b.link.args.plugins.val.length + k ≤ U32.max ∧ b.link.args.plugin_opts.val.length + k ≤ U32.max
 
 /-- Neither LLVM's grammar nor PE. -/
 def gnu : bald_args_plain.Grammar := ⟨false,false⟩
@@ -302,7 +303,7 @@ theorem took_mode {a : Str} {ws : List Str} {b : Bald σ} {s : State} {k : Nat} 
     ∃ b', Took a ws b ws b' ∧ Carries (chosen m s) b' ∧ Spare b' k := by
   obtain ⟨input,stack,common,layout,link,dynamic,macho⟩ := b
   obtain ⟨inputs,⟨ld64,out,packs⟩,⟨g,mode,kind⟩,output,entry,dirs,forced,gc,header,finish,switches,loader⟩ := h
-  obtain ⟨room,r1,r2⟩ := r
+  obtain ⟨room,r1,r2,r3⟩ := r
   obtain ⟨⟨x,ex⟩,⟨y,pie⟩,shared⟩ := select_ok kind
   have quiet : Inputs {s with flags.static := true} {input with link_static := true} stack :=
     ⟨inputs.argv,by simp [inputs.settings],inputs.plain,inputs.saved,inputs.coff,inputs.lib,inputs.matched,
@@ -335,7 +336,7 @@ theorem took_mode {a : Str} {ws : List Str} {b : Bald σ} {s : State} {k : Nat} 
     refine ⟨⟨{input with link_static := true},stack,common g,
       {layout with static_mode := layout.static_mode || decide (input.inputs.length = 0)},link,dynamic,
       {macho with static_executable := true}⟩,start fun it j => ?_,
-      ⟨quiet,⟨ld64,out,packs⟩,⟨g,rfl,kind⟩,output,entry,dirs,forced,gc,header,finish,switches,loader⟩,⟨room' _,r1,r2⟩⟩
+      ⟨quiet,⟨ld64,out,packs⟩,⟨g,rfl,kind⟩,output,entry,dirs,forced,gc,header,finish,switches,loader⟩,⟨room' _,r1,r2,r3⟩⟩
     simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,leave_none later.removal,bind_ok,
       core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2.1,later.forced.2.2.1,later.forced.2.2.2,ld64,out,gnu]
     simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,p,common,
@@ -345,7 +346,7 @@ theorem took_mode {a : Str} {ws : List Str} {b : Bald σ} {s : State} {k : Nat} 
     refine ⟨⟨{input with link_static := true},stack,common g,
       {layout with static_mode := layout.static_mode || decide (input.inputs.length = 0)},link,dynamic,macho⟩,
       start fun it j => ?_,
-      ⟨quiet,⟨ld64,out,packs⟩,⟨g,rfl,kind⟩,output,entry,dirs,forced,gc,header,finish,switches,loader⟩,⟨room' _,r1,r2⟩⟩
+      ⟨quiet,⟨ld64,out,packs⟩,⟨g,rfl,kind⟩,output,entry,dirs,forced,gc,header,finish,switches,loader⟩,⟨room' _,r1,r2,r3⟩⟩
     simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,leave_none later.removal,bind_ok,
       core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2.1,later.forced.2.2.1,later.forced.2.2.2,ld64,out,gnu]
     simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,p,common,
@@ -355,7 +356,7 @@ theorem took_mode {a : Str} {ws : List Str} {b : Bald σ} {s : State} {k : Nat} 
     cases macho; simp_all
   | Dynamic =>
     refine ⟨⟨{input with link_static := false},stack,common g,layout,link,dynamic,macho⟩,start fun it j => ?_,
-      ⟨loud,⟨ld64,out,packs⟩,⟨g,rfl,kind⟩,output,entry,dirs,forced,gc,header,finish,switches,loader⟩,⟨room' _,r1,r2⟩⟩
+      ⟨loud,⟨ld64,out,packs⟩,⟨g,rfl,kind⟩,output,entry,dirs,forced,gc,header,finish,switches,loader⟩,⟨room' _,r1,r2,r3⟩⟩
     simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,leave_none later.removal,bind_ok,
       core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2.1,later.forced.2.2.1,later.forced.2.2.2,ld64,out,gnu]
     simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,p,common,
@@ -365,7 +366,7 @@ theorem took_mode {a : Str} {ws : List Str} {b : Bald σ} {s : State} {k : Nat} 
   | Pie =>
     refine ⟨⟨input,stack,common (.Pie y),layout,link,dynamic,
       {macho with pie := true}⟩,start fun it j => ?_,
-      ⟨same _,⟨ld64,out,packs⟩,⟨_,rfl,.pie y⟩,output,entry,dirs,forced,gc,header,finish,switches,loader⟩,⟨room,r1,r2⟩⟩
+      ⟨same _,⟨ld64,out,packs⟩,⟨_,rfl,.pie y⟩,output,entry,dirs,forced,gc,header,finish,switches,loader⟩,⟨room,r1,r2,r3⟩⟩
     simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,leave_none later.removal,bind_ok,
       core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2.1,later.forced.2.2.1,later.forced.2.2.2,ld64,out,gnu]
     simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,p,common,pie,
@@ -374,7 +375,7 @@ theorem took_mode {a : Str} {ws : List Str} {b : Bald σ} {s : State} {k : Nat} 
       bald_args_output_mode.OutputMode.select]
   | Executable =>
     refine ⟨⟨input,stack,common (.Executable x),layout,link,dynamic,macho⟩,start fun it j => ?_,
-      ⟨same _,⟨ld64,out,packs⟩,⟨_,rfl,.executable x⟩,output,entry,dirs,forced,gc,header,finish,switches,loader⟩,⟨room,r1,r2⟩⟩
+      ⟨same _,⟨ld64,out,packs⟩,⟨_,rfl,.executable x⟩,output,entry,dirs,forced,gc,header,finish,switches,loader⟩,⟨room,r1,r2,r3⟩⟩
     simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,leave_none later.removal,bind_ok,
       core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2.1,later.forced.2.2.1,later.forced.2.2.2,ld64,out,gnu]
     simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,p,common,ex,
@@ -385,7 +386,7 @@ theorem took_mode {a : Str} {ws : List Str} {b : Bald σ} {s : State} {k : Nat} 
   | Shared dll =>
     cases dll
     · refine ⟨⟨input,stack,common .Shared,layout,link,dynamic,macho⟩,start fun it j => ?_,
-        ⟨same _,⟨ld64,out,packs⟩,⟨_,rfl,.shared⟩,output,entry,dirs,forced,gc,header,finish,switches,loader⟩,⟨room,r1,r2⟩⟩
+        ⟨same _,⟨ld64,out,packs⟩,⟨_,rfl,.shared⟩,output,entry,dirs,forced,gc,header,finish,switches,loader⟩,⟨room,r1,r2,r3⟩⟩
       simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,leave_none later.removal,bind_ok,
         core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2.1,later.forced.2.2.1,later.forced.2.2.2,ld64,out,gnu]
       simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,p,common,shared,
@@ -550,8 +551,8 @@ theorem took_value {a x : Str} {w : String} {ws : List Str} {b : Bald σ} {s t :
     ∃ b', Took a (x::ws) b ws b' ∧ Carries t b' ∧ Spare b' k := by
   obtain ⟨input,stack,common,layout,link,dynamic,macho⟩ := b
   obtain ⟨inputs,⟨ld64,out,packs⟩,⟨g,mode,kind⟩,output,entry,dirs,forced,gc,header,finish,switches,loader⟩ := h
-  obtain ⟨room,r1,r2⟩ := r
-  simp only at ld64 out mode output entry dirs forced gc header finish r1 r2 inputs room
+  obtain ⟨room,r1,r2,r3⟩ := r
+  simp only at ld64 out mode output entry dirs forced gc header finish r1 r2 r3 inputs room
   have less : Room input stack k := by
     refine ⟨?_,?_,?_,fun d gnu => ?_⟩
     · have := room.inputs; omega
@@ -570,7 +571,7 @@ theorem took_value {a x : Str} {w : String} {ws : List Str} {b : Bald σ} {s t :
       dynamic,macho⟩,fun it j reads => ?_,
       ⟨⟨inputs.argv,inputs.settings,inputs.plain,inputs.saved,inputs.coff,inputs.lib,inputs.matched,inputs.depth,
         inputs.items⟩,⟨ld64,out,packs⟩,⟨g,mode,kind⟩,⟨x,text,rfl⟩,entry,dirs,forced,gc,header,finish,switches,loader⟩,
-      ⟨less,by simp only; omega,by simp only; omega⟩⟩
+      ⟨less,by simp only; omega,by simp only; omega,by simp only; omega⟩⟩
     obtain ⟨j',step,rest⟩ := reads_next reads
     refine ⟨j',rest,?_⟩
     simp [bald_args_plain.step,parse_scope,n1,select_sections_eq,n2,leave_none n4,toStr_str,later.1,later.2.1,later.2.2.1,later.2.2.2,ld64,out,gnu,mode,
@@ -587,7 +588,7 @@ theorem took_value {a x : Str} {w : String} {ws : List Str} {b : Bald σ} {s t :
       dynamic,macho⟩,fun it j reads => ?_,
       ⟨⟨inputs.argv,inputs.settings,inputs.plain,inputs.saved,inputs.coff,inputs.lib,inputs.matched,inputs.depth,
         inputs.items⟩,⟨ld64,out,packs⟩,⟨g,mode,kind⟩,output,⟨w,rfl,y⟩,dirs,forced,gc,header,finish,switches,loader⟩,
-      ⟨less,by simp only; omega,by simp only; omega⟩⟩
+      ⟨less,by simp only; omega,by simp only; omega,by simp only; omega⟩⟩
     obtain ⟨j',step,rest⟩ := reads_next reads
     refine ⟨j',rest,?_⟩
     simp [bald_args_plain.step,parse_scope,n1,select_sections_eq,n2,leave_none n4,toStr_str,later.1,later.2.1,later.2.2.1,later.2.2.2,ld64,out,gnu,mode,
@@ -601,7 +602,7 @@ theorem took_value {a x : Str} {w : String} {ws : List Str} {b : Bald σ} {s t :
     refine ⟨⟨{input with lib_dirs := v},stack,common,layout,link,dynamic,macho⟩,fun it j reads => ?_,
       ⟨⟨inputs.argv,inputs.settings,inputs.plain,inputs.saved,inputs.coff,inputs.lib,inputs.matched,inputs.depth,
         inputs.items⟩,⟨ld64,out,packs⟩,⟨g,mode,kind⟩,output,entry,?_,forced,gc,header,finish,switches,loader⟩,
-      ⟨⟨less.inputs,less.stack,less.ordinal,less.depth⟩,?_,by simp only; omega⟩⟩
+      ⟨⟨less.inputs,less.stack,less.ordinal,less.depth⟩,?_,by simp only; omega,by simp only; omega⟩⟩
     · obtain ⟨j',step,rest⟩ := reads_next reads
       refine ⟨j',rest,?_⟩
       simp [bald_args_plain.step,parse_scope,n1,select_sections_eq,n2,leave_none n4,toStr_str,later.1,later.2.1,later.2.2.1,later.2.2.2,ld64,out,gnu,mode,
@@ -616,7 +617,7 @@ theorem took_value {a x : Str} {w : String} {ws : List Str} {b : Bald σ} {s t :
     have later := not_forced p nofun nofun
     obtain ⟨y,v,made,pushed,is,room⟩ := push_ok' inputs room false (.library w)
     refine ⟨⟨{input with inputs := v},stack,common,layout,link,dynamic,macho⟩,fun it j reads => ?_,?_,
-      ⟨room,by simp only; omega,by simp only; omega⟩⟩
+      ⟨room,by simp only; omega,by simp only; omega,by simp only; omega⟩⟩
     · obtain ⟨j',step,rest⟩ := reads_next reads
       refine ⟨j',rest,?_⟩
       simp [bald_args_plain.step,parse_scope,n1,select_sections_eq,n2,leave_none n4,toStr_str,later.1,later.2.1,later.2.2.1,later.2.2.2,ld64,out,gnu,mode,
@@ -639,7 +640,7 @@ theorem took_value {a x : Str} {w : String} {ws : List Str} {b : Bald σ} {s t :
       fun it j reads => ?_,
       ⟨⟨inputs.argv,inputs.settings,inputs.plain,inputs.saved,inputs.coff,inputs.lib,inputs.matched,inputs.depth,
         inputs.items⟩,⟨ld64,out,packs⟩,⟨g,mode,kind⟩,output,entry,dirs,?_,gc,header,finish,switches,loader⟩,
-      ⟨less,by simp only; omega,?_⟩⟩
+      ⟨less,by simp only; omega,?_,by simp only; omega,by simp only; omega⟩⟩
     · obtain ⟨j',step,rest⟩ := reads_next reads
       refine ⟨j',rest,?_⟩
       have made : bald_script_name.Name.Insts.CoreConvertFromShared0Str.from x = ok z := by
@@ -680,7 +681,7 @@ theorem took_value {a x : Str} {w : String} {ws : List Str} {b : Bald σ} {s t :
       ⟨⟨inputs.argv,inputs.settings,inputs.plain,inputs.saved,inputs.coff,inputs.lib,inputs.matched,inputs.depth,
         inputs.items⟩,⟨ld64,out,packs⟩,⟨g,mode,kind⟩,output,entry,dirs,forced,gc,header,finish,switches,
         rfl,fun _ e => by cases e; rfl⟩,
-      ⟨less,by simp only; omega,by simp only; omega⟩⟩
+      ⟨less,by simp only; omega,by simp only; omega,by simp only; omega⟩⟩
 
 #print axioms took_scope
 #print axioms took_section

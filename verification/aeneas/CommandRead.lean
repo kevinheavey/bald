@@ -256,4 +256,47 @@ theorem read_machine (s : State) (rest : List String) : parse s ("-m"::"elf_x86_
   simp only [apply,known]
   rfl
 
+/-- The levels of `-O` that keep Bald's default. The reference ignores them all. -/
+def levels : List String := ["-O1","-O2","-O3"]
+
+theorem read_level {w : String} (h : w ∈ levels) (s : State) (rest : List String) : parse s (w::rest) = parse s rest := by
+  simp only [levels,List.mem_cons,List.not_mem_nil,or_false] at h
+  have plain : longName w = none ∧ (!w.startsWith "-" || w == "-") = false ∧ shortNullary.lookup w = none ∧
+      w.startsWith "-O" = true ∧ w ≠ "--" := by
+    rcases h with rfl | rfl | rfl <;> decide +kernel
+  obtain ⟨l,d,c,o,ne⟩ := plain
+  rw [parse]
+  · simp only [l,d,c,o]
+    simp
+  · exact ne
+
+theorem read_plugin (s : State) (x : String) (rest : List String) :
+    parse s ("-plugin"::x::rest) = parse (noted s "plugin") rest :=
+  (read_valued (n := "plugin") _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl).trans rfl
+
+theorem read_hint (s : State) (x : String) (rest : List String) :
+    parse s (("-plugin-opt=" ++ x)::rest) = parse (noted s "plugin-opt") rest := by
+  have named : cut ("plugin-opt=" ++ x) = ("plugin-opt",some x) := by
+    unfold cut
+    simp only [String.toList_append,show "plugin-opt=".toList = "plugin-opt".toList ++ ['='] from rfl,List.append_assoc]
+    have before : ∀ c ∈ "plugin-opt".toList, (c != '=') = true := fun c m => by
+      have plain : '=' ∉ "plugin-opt".toList := by decide +kernel
+      simp only [bne_iff_ne,ne_eq]
+      rintro rfl
+      exact plain m
+    rw [List.takeWhile_append_of_pos before,List.dropWhile_append_of_pos before]
+    simp
+  have long : longName ("-plugin-opt=" ++ x) = some ("plugin-opt=" ++ x) := by
+    have text : (("-plugin-opt=" ++ x).drop 1).toString = "plugin-opt=" ++ x := String.toList_inj.mp (by simp)
+    have two : ("-plugin-opt=" ++ x).startsWith "--" = false := by simp
+    have one : ("-plugin-opt=" ++ x).startsWith "-" = true := by simp
+    have size : ¬ ("-plugin-opt=" ++ x).length < 3 := by
+      rw [String.length_append,show "-plugin-opt=".length = 12 by decide +kernel]; omega
+    have known : ("plugin-opt".length < 2 || ["o","l"].any ("plugin-opt".startsWith ·)) = false ∧
+        ((nullary "plugin-opt").isSome || (valued "plugin-opt").isSome) = true ∧ 1 < "plugin-opt".length := by decide +kernel
+    unfold longName
+    simp only [text,two,one,size,named]
+    simp [known]
+  exact (read_joined rest long named (by decide +kernel) rfl).trans rfl
+
 end CommandRead

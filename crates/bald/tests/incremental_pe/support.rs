@@ -135,7 +135,8 @@ pub(crate) fn corrupt_unneeded_owner(path: &Path, name: &[u8]) {
         .iter()
         .filter_map(|entry| {
             let offset = word(&entry[16..24]);
-            let size = word(&entry[24..32]);
+            // The upper half says when a link last used the entry.
+            let size = u32::from_le_bytes(entry[24..28].try_into().unwrap()) as usize;
             let row = Owner::decode(&bytes[offset..offset + size])?;
             row.bindings.iter().any(|b| b.key == name_key(name) && b.kind == 3 && b.value == 32).then_some(offset)
         })

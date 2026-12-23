@@ -150,7 +150,7 @@ pub fn mend(
         }
     };
     std::thread::scope(|scope| {
-        let workers: Vec<_> = (0..threads).map(|_| scope.spawn(check)).collect();
+        let workers: Vec<_> = (0..threads).map(|_| bald_execution::threads::spawn_scoped(scope, check)).collect();
         workers.into_iter().try_for_each(|worker| worker.join().unwrap_or_else(|_| Err(io::Error::other("copy"))))
     })
 }
@@ -186,7 +186,7 @@ pub fn fill(source: &File, spare: &File, extents: &[(u64, u64)], len: u64) -> io
         Ok(())
     };
     std::thread::scope(|scope| {
-        let workers: Vec<_> = (0..threads).map(|_| scope.spawn(copy)).collect();
+        let workers: Vec<_> = (0..threads).map(|_| bald_execution::threads::spawn_scoped(scope, copy)).collect();
         workers.into_iter().try_for_each(|worker| worker.join().unwrap_or_else(|_| Err(io::Error::other("copy"))))
     })
 }

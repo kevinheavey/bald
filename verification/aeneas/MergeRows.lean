@@ -106,11 +106,15 @@ theorem before_lt {g : FragStage → Nat} {st : List FragStage} {k : Nat} {f : F
 def fragment (data : Slice Std.U8) (st : List FragStage) (k : Nat) (f : FragStage) : Bytes :=
   (data.val.drop (startOf st k)).take f.len.val
 
+/-- The table has an entry for each of these fragments, where its result says. -/
+def Found {K : Type} (Place : Owned K → FragScan → Nat → Bool → Prop) (own : List FragScan) (words : List Nat) (kept : List (Owned K)) : Prop :=
+  ∀ (k : Nat) (f : FragScan) (w : Nat), own[k]? = some f → words[k]? = some w → ∃ e ∈ kept, ∃ owned, Place e f w owned
+
 /-- Each fragment of a section rests in its shard, at the place that its result names. -/
 theorem exact_rests {n : Std.Usize} {sec : ScanSec n} {st : List FragStage} {g : FragStage → Nat} (good : GoodScan sec st g)
-    (filled : ∀ f ∈ st, 0 < f.len.val) (data : Slice Std.U8) (align : Nat) (words : List Nat) (kept after : Nat → List (Owned Bytes))
+    (filled : ∀ f ∈ st, 0 < f.len.val) (data : Slice Std.U8) (align : Nat) (words : List Nat) (after : Nat → List (Owned Bytes))
     (merged : ∀ f ∈ st, ∃ own out, Sliced sec st g words (g f) own out ∧
-      Merged (PlacedExact data sec.long align) own out (kept (g f)) (after (g f)) own.length)
+      Found (PlacedExact data sec.long align) own out (after (g f)))
     (k : Nat) (f : FragStage) (at_ : st[k]? = some f) (w : Nat) (off : Std.U32) (offset : sec.offsets.val[g f]? = some off)
     (word : words[off.val + before g st (g f) k]? = some w) :
     ∃ (out : Nat) (owned : Bool), w = out + (if owned then 2^32 else 0) ∧ out < 2^32 ∧ Rests (fun k b => k = b) (after (g f)) align (fragment data st k f) out := by
@@ -121,7 +125,7 @@ theorem exact_rests {n : Std.Usize} {sec : ScanSec n} {st : List FragStage} {g :
   have lt := before_lt (g := g) at_
   have mine := (sliced.records off _ offset lt).trans here
   have theirs := (sliced.results off _ offset lt).trans word
-  obtain ⟨e,me,owned,covers,length,even,small,eq⟩ := merged.each _ (by have := sliced.length; omega) r w mine theirs
+  obtain ⟨e,me,owned,covers,length,even,small,eq⟩ := merged _ r w mine theirs
   have bytes : e.key = fragment data st k f := by
     obtain ⟨l,ran,_,eq⟩ := covers
     have : l = f.len := length_exact good filled at_ made begins l ran
@@ -137,9 +141,9 @@ theorem exact_rests {n : Std.Usize} {sec : ScanSec n} {st : List FragStage} {g :
 /-- The same for results that rest on hashes, of a scan that recorded them or not. -/
 theorem hashed_rests {n : Std.Usize} {sec : ScanSec n} {st : List FragStage} {g : FragStage → Nat} (good : GoodScan sec st g)
     (data : Slice Std.U8) {strings hash2 scanned : Bool} {u : Nat} (cut : Cut data.val strings u hash2 st data.val.length)
-    (both : scanned = true → hash2 = true) (align : Nat) (words : List Nat) (kept after : Nat → List (Owned Hashes))
+    (both : scanned = true → hash2 = true) (align : Nat) (words : List Nat) (after : Nat → List (Owned Hashes))
     (merged : ∀ f ∈ st, ∃ own out, Sliced sec st g words (g f) own out ∧
-      Merged (Placed scanned data sec.long align) own out (kept (g f)) (after (g f)) own.length)
+      Found (Placed scanned data sec.long align) own out (after (g f)))
     (k : Nat) (f : FragStage) (at_ : st[k]? = some f) (w : Nat) (off : Std.U32) (offset : sec.offsets.val[g f]? = some off)
     (word : words[off.val + before g st (g f) k]? = some w) :
     ∃ (out : Nat) (owned : Bool), w = out + (if owned then 2^31 else 0) ∧ out < 2^31 ∧
@@ -155,7 +159,7 @@ theorem hashed_rests {n : Std.Usize} {sec : ScanSec n} {st : List FragStage} {g 
   have lt := before_lt (g := g) at_
   have mine := (sliced.records off _ offset lt).trans here
   have theirs := (sliced.results off _ offset lt).trans word
-  obtain ⟨e,me,owned,bytes,covers,length,key,names,even,small,eq⟩ := merged.each _ (by have := sliced.length; omega) r w mine theirs
+  obtain ⟨e,me,owned,bytes,covers,length,key,names,even,small,eq⟩ := merged _ r w mine theirs
   obtain ⟨piece,s,sb,first,second⟩ := cut.pieces k f at_
   have same : bytes = fragment data st k f ∧ r.h = f.h ∧ FragScan.identity f.h2 f.len = ok r.id := by
     obtain ⟨l,ran,_,eq⟩ := covers

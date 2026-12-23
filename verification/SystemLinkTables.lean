@@ -32,6 +32,11 @@ structure Row where
   defined : Bool
   deriving Inhabited, Repr
 
+/-- Whether a version in the name of a symbol counts. LLD leaves it out of a program
+whose version script does not define it. -/
+def versioned (p : Plan) (v : String) : Bool :=
+  !p.options.lazy || p.shared || v.isEmpty || p.options.versions.nodes.any (ofLetters ·.name == v)
+
 /-- The version that this output gives to a definition: the one in the
 symbol's own name, or else the choice of the version script. The spelling `name@` hides a
 definition without giving it a version, which is written as an empty name here. -/
@@ -40,8 +45,8 @@ def ownVersion (p : Plan) (k : Key) : Option (String × Bool) := do
     | some (_,s) => s.name
     | none => p.label k
   match name.splitOn "@" with
-  | [_,v] => return (v,true)
-  | [_,"",v] => return (v,false)
+  | [_,v] => if versioned p v then return (v,true) else none
+  | [_,"",v] => if versioned p v then return (v,false) else none
   | _ =>
     let rule ← p.options.versions.select (letters name) none
     if rule.version.isEmpty then none else return (ofLetters rule.version,false)

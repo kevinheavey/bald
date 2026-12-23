@@ -64,10 +64,10 @@ fn the_jump_to_a_moved_function_has_a_name() {
     let Some(t) = patched() else { return };
     let [symbols, _] = told("nm", &[], &t.path("out"));
     let address = |name: &str| symbols.lines().find_map(|line| line.strip_suffix(name)?.split(' ').next());
-    let jump = address(" t grows@plt").unwrap_or_else(|| panic!("{symbols}"));
+    let jump = address(" t _ZThn0_5grows").unwrap_or_else(|| panic!("{symbols}"));
     assert_ne!(Some(jump), address(" T grows"));
     let [code, _] = told("objdump", &["-d", "--no-show-raw-insn"], &t.path("out"));
-    assert!(code.contains("<grows@plt>\n"), "{code}");
+    assert!(code.contains("<_ZThn0_5grows>\n"), "{code}");
 }
 
 #[test]
@@ -92,5 +92,71 @@ fn dwz_does_not_break_a_patched_image() {
         let after = Command::new(&image).output().unwrap();
         assert!(after.status.success());
         assert_eq!(before.stdout, after.stdout);
+    }
+}
+
+/// Where a debugger is after `step` at `other`'s call to `grows`, in an
+/// object that no patch has changed.
+fn stepped(t: &TestDir) {
+    let image = t.path("out");
+    if available("gdb") {
+        let args = ["-nx", "-batch", "-ex", "break other", "-ex", "run", "-ex", "step", "-ex", "backtrace 1"];
+        let [out, err] = told("gdb", &args, &image);
+        assert!(out.lines().any(|line| line.starts_with("#0  grows (")), "{out}{err}");
+    }
+    if available("lldb") {
+        let args = ["--no-lldbinit", "-b", "-o", "b other", "-o", "run", "-o", "step", "-o", "frame info"];
+        let [out, err] = told("lldb", &args, &image);
+        assert!(out.lines().any(|line| line.starts_with("frame #0") && line.contains("`grows(")), "{out}{err}");
+    }
+}
+
+/// A debugger steps into a function that a patch moved from a call that
+/// still goes to the jump at its old address, and so after another edit.
+#[test]
+fn a_debugger_steps_into_a_moved_function() {
+    let Some(mut t) = patched() else { return };
+    stepped(&t);
+    t.obj("grows.c", &grows("for (int i = 0; i < x; i++) g += i ^ x; g *= g + 3; g ^= x << 3; x *= 78;", NEW), COMPILE);
+    let inputs = ["main.o", "grows.o", "other.o"].map(|name| t.path(name));
+    let mut command = incremental_driver(&t, "cc", &["-pie"], "out", "out");
+    expect_route(checked_log(command.env("BALD_INTERNAL_REPLACE_SPACING", "0").args(&inputs)), "replace");
+    stepped(&t);
+    // The first patch's jump is not described twice.
+    let [lines, err] = told("readelf", &["--debug-dump=decodedline"], &t.path("out"));
+    assert_eq!(err, "");
+    assert_eq!(
+        told("readelf", &["--debug-dump=info"], &t.path("out"))[0].matches("DW_AT_high_pc     : 0x9\n").count(),
+        1
+    );
+    assert!(lines.contains("<jump>"), "{lines}");
+}
+
+/// GDB finds a function by its name, and here another file has a static
+/// one of the same name, which it might take instead.
+#[test]
+fn a_debugger_steps_into_a_moved_function_that_shares_its_name() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let hidden = "__attribute__((visibility(\"hidden\"))) int grows(int);\n";
+    let other = "int later; static __attribute__((noinline)) int grows(int x) { later++; return x; }\n\
+        int another(int x) { return grows(x) + grows(x + 1); }";
+    let sources = [("another.c", other), ("main.c", MAIN), ("grows.c", &format!("{hidden}{}", grows("", OLD)))];
+    let mut inputs: Vec<PathBuf> = sources.map(|(name, source)| t.obj(name, source, COMPILE)).into();
+    inputs.push(t.obj("other.c", OTHER, COMPILE));
+    let link = |t: &TestDir| {
+        let mut command = incremental_driver(t, "cc", &["-pie", "-Wl,-u,another"], "out", "out");
+        checked_log(command.env("BALD_INTERNAL_REPLACE_SPACING", "0").args(&inputs))
+    };
+    expect_route(link(&t), "full");
+    // Twice, as the second patch replaces the names that the first added.
+    for body in ["for (int i = 0; i < x; i++) g += i * x; x *= 77;", "for (int i = 0; i < x; i++) g ^= i * x; x *= 5;"]
+    {
+        t.obj("grows.c", &format!("{hidden}{}", grows(body, NEW)), COMPILE);
+        expect_route(link(&t), "replace");
+        let [symbols, _] = told("nm", &[], &t.path("out"));
+        for name in [" t grows.moved", " t _ZThn0_11grows.moved"] {
+            assert_eq!(symbols.lines().filter(|line| line.ends_with(name)).count(), 1, "{symbols}");
+        }
+        stepped(&t);
     }
 }
