@@ -1,4 +1,5 @@
 import FrameCells
+import FrameCollect
 import FrameHeader
 import FrameField
 
@@ -7,6 +8,7 @@ reference writes for the same live FDEs. `Wrote` and `Sorted` say what is assume
 the proved functions. -/
 open Aeneas Aeneas.Std Result
 open LinkObjects LinkObjects.Unwind LinkReference LinkReference.Frames FrameCells
+open bald_eh_frame.bald_layout_script_types (Frag)
 namespace FrameImage
 
 /-- The bytes `out`, which begin at file position `file`, hold these cells. -/
@@ -236,6 +238,18 @@ theorem table_holds (hdr file : Nat) (out : List Std.U8) : ∀ (rows : List Unwi
       rw [show file+16+8*i-file = 16+8*i by omega]; exact b
     · exact rest c hc
 
+/-- Two sorted arrangements of the same things are equal if no two have the same key. -/
+theorem same_order {α : Type} (key : α → Nat) {l m : List α} (perm : l.Perm m) (sorted : l.Pairwise fun x y => key x ≤ key y)
+    (strict : m.Pairwise fun x y => key x < key y) : l = m := by
+  refine List.Perm.eq_of_pairwise (le := fun x y => key x ≤ key y) ?_ sorted (strict.imp Nat.le_of_lt) perm
+  intro a b ha hb ab ba
+  obtain ⟨i,hi,rfl⟩ := List.getElem_of_mem (perm.mem_iff.mp ha)
+  obtain ⟨j,hj,rfl⟩ := List.getElem_of_mem hb
+  rcases Nat.lt_trichotomy i j with lt | rfl | lt
+  · have := List.pairwise_iff_getElem.mp strict i j hi hj lt; omega
+  · rfl
+  · have := List.pairwise_iff_getElem.mp strict j i hj hi lt; omega
+
 /-- A sorted table is the reference's index, since no two live ranges start together. -/
 theorem same_index (rows : List Unwind.Row) (table : List (Std.U64 × Std.U64)) (sorted : Sorted rows table)
     (apart : (index rows).Pairwise Before) (full : ∀ r ∈ rows, 0 < r.span.size) :
@@ -249,17 +263,8 @@ theorem same_index (rows : List Unwind.Row) (table : List (Std.U64 × Std.U64)) 
     have := full (index rows)[i] (kept.mem_iff.mp (List.getElem_mem hi))
     unfold Before at b
     omega
-  refine List.Perm.eq_of_pairwise (le := fun x y : Nat × Nat => x.1 ≤ y.1) ?_ (List.pairwise_map.mpr sorted.2) ?_ perm
-  · intro a b ha hb ab ba
-    obtain ⟨i,hi,rfl⟩ := List.getElem_of_mem (perm.mem_iff.mp ha)
-    obtain ⟨j,hj,rfl⟩ := List.getElem_of_mem hb
-    simp only [List.length_map] at hi hj
-    simp only [List.getElem_map] at ab ba ⊢
-    rcases Nat.lt_trichotomy i j with lt | rfl | lt
-    · have := strict i j hi hj lt; omega
-    · rfl
-    · have := strict j i hj hi lt; omega
-  · exact List.pairwise_map.mpr (List.pairwise_iff_getElem.mpr fun i j hi hj lt => Nat.le_of_lt (strict i j hi hj lt))
+  exact same_order Prod.fst perm (List.pairwise_map.mpr sorted.2)
+    (List.pairwise_map.mpr (List.pairwise_iff_getElem.mpr strict))
 
 theorem row_span (frames : Nat) : ∀ (rs : List Live) (off : Nat), ∀ r ∈ rows frames off rs, ∃ x ∈ rs, r.span = x.span
   | [], _, r, h => absurd h List.not_mem_nil
@@ -298,6 +303,47 @@ theorem rows_nonempty (frames : Nat) : ∀ (gs : List Group) (off : Nat), (∃ g
       | nil => rw [c] at e; exact absurd rfl e
       | cons r rs => simp [rows]
 
+/-- The header for sorted rows whose ranges don't overlap. -/
+theorem header_holds (par : bald_par.Par) (frames hdr : Std.U64) (rows : List Unwind.Row)
+    (apart : (index rows).Pairwise Before) (full : ∀ r ∈ rows, 0 < r.span.size)
+    (back : ∃ v, Frames.relative frames.val (hdr.val+4) = .ok v)
+    (near : ∀ r ∈ index rows, (∃ v, Frames.relative r.span.start hdr.val = .ok v) ∧ ∃ v, Frames.relative r.fde hdr.val = .ok v)
+    (low : hdr.val+4 < 2^64) (table : Slice (Std.U64 × Std.U64)) (count : Std.U32)
+    (sorted : Sorted rows table.val) (counted : count.val = table.val.length)
+    (out : Slice Std.U8) (size : out.val.length = 12+8*table.val.length) :
+    ∃ r, bald_eh_frame_hdr.write false false par out hdr frames table count = ok (.Ok (),r) ∧
+      ∀ at_, Holds r.val at_ (header frames.val hdr.val at_ (index rows)) := by
+  have same := same_index rows table.val sorted apart full
+  generalize index rows = idx at apart near same ⊢
+  have len : table.val.length = idx.length := by simpa using congrArg List.length same
+  have pair (i : Nat) (h : i < table.val.length) : table.val[i].1.val = (idx[i]'(by omega)).span.start ∧
+      table.val[i].2.val = (idx[i]'(by omega)).fde := by
+    have := List.getElem_of_eq same (i := i) (by simpa using h)
+    simpa using this
+  have value {x b : Nat} (h : ∃ v, Frames.relative x b = .ok v) : Frames.relative x b = .ok (offset x b) := by
+    obtain ⟨v,h⟩ := h
+    rw [h,relative_value h]
+  obtain ⟨r,run,rlen,magic,isBack,isCount,words⟩ := FrameHeader.refers par out hdr frames table count size counted low
+    (offset frames.val (hdr.val+4)) (value back)
+    (fun i => if h : i < idx.length then offset idx[i].span.start hdr.val else 0)
+    (fun i => if h : i < idx.length then offset idx[i].fde hdr.val else 0) (by
+      intro i h
+      obtain ⟨a,b⟩ := pair i h
+      have := near _ (List.getElem_mem (by omega : i < idx.length))
+      rw [a,b,dite_eq_left (by omega : i < idx.length),dite_eq_left (by omega : i < idx.length)]
+      exact ⟨value this.1,value this.2⟩)
+  refine ⟨r,run,fun at_ => ?_⟩
+  refine .append (fun c hc => ?_) (table_holds hdr.val at_ r.val idx 0 fun k hk => ?_)
+  · simp only [List.mem_cons,List.not_mem_nil,or_false] at hc
+    rcases hc with rfl | rfl | rfl
+    · exact ⟨by simp,by simp only; omega,by rw [Nat.sub_self]; exact magic⟩
+    · exact ⟨by simp,by simp only; omega,by rw [Nat.add_sub_cancel_left]; exact isBack⟩
+    · exact ⟨by simp,by simp only; omega,by rw [Nat.add_sub_cancel_left]; exact isCount.trans len⟩
+  · have := words k (by omega)
+    rw [dite_eq_left hk,dite_eq_left hk] at this
+    rw [Nat.zero_add]
+    exact ⟨by omega,this.1,this.2⟩
+
 /-- **The unwind sections.** Take some CIEs with their live FDEs, whose ranges are not empty, and suppose the
 reference encodes them at these addresses. Then Bald's header writer succeeds, and `.eh_frame` followed by
 `.eh_frame_hdr` holds every cell of the reference: each CIE and FDE, the terminator and the sorted search table. -/
@@ -313,43 +359,13 @@ theorem image (par : bald_par.Par) (frames hdr : Std.U64) (file : Nat) (body : L
       Holds (body ++ [0#u8,0#u8,0#u8,0#u8] ++ r.val) file enc.cells := by
   obtain ⟨cells,reach,apart,⟨back,toFrames⟩,near⟩ := encoded _ _ _ _ _ (rows_nonempty _ _ _ some_) encodes
   obtain ⟨st,held⟩ := groups_hold frames.val file gs 0 body wrote (by omega) (by omega) reach
-  have same := same_index (groupRows frames.val 0 gs).reverse table.val
-    ⟨sorted.1.trans ((List.reverse_perm _).symm.map _),sorted.2⟩ apart (by
+  obtain ⟨r,run,head⟩ := header_holds par frames hdr (groupRows frames.val 0 gs).reverse apart (by
       intro r hr
       obtain ⟨g,hg,x,hx,is⟩ := group_row frames.val gs 0 r (List.mem_reverse.mp hr)
-      rw [is]; exact full g hg x hx)
-  generalize index (groupRows frames.val 0 gs).reverse = idx at cells apart near same
-  have len : table.val.length = idx.length := by simpa using congrArg List.length same
-  have pair (i : Nat) (h : i < table.val.length) : table.val[i].1.val = (idx[i]'(by omega)).span.start ∧
-      table.val[i].2.val = (idx[i]'(by omega)).fde := by
-    have := List.getElem_of_eq same (i := i) (by simpa using h)
-    simpa using this
-  have value {x b : Nat} (h : ∃ v, Frames.relative x b = .ok v) : Frames.relative x b = .ok (offset x b) := by
-    obtain ⟨v,h⟩ := h
-    rw [h,relative_value h]
-  obtain ⟨r,run,rlen,magic,isBack,isCount,words⟩ := FrameHeader.refers par out hdr frames table count size counted low
-    (offset frames.val (hdr.val+4)) (value ⟨back,toFrames⟩)
-    (fun i => if h : i < idx.length then offset idx[i].span.start hdr.val else 0)
-    (fun i => if h : i < idx.length then offset idx[i].fde hdr.val else 0) (by
-      intro i h
-      obtain ⟨a,b⟩ := pair i h
-      have := near _ (List.getElem_mem (by omega : i < idx.length))
-      rw [a,b,dite_eq_left (by omega : i < idx.length),dite_eq_left (by omega : i < idx.length)]
-      exact ⟨value this.1,value this.2⟩)
+      rw [is]; exact full g hg x hx) ⟨back,toFrames⟩ near low table count
+    ⟨sorted.1.trans ((List.reverse_perm _).symm.map _),sorted.2⟩ counted out size
   refine ⟨r,run,?_⟩
-  have head : Holds r.val (file+(body ++ [0#u8,0#u8,0#u8,0#u8]).length)
-      (header frames.val hdr.val (file+(body ++ [0#u8,0#u8,0#u8,0#u8]).length) idx) := by
-    generalize file+(body ++ [0#u8,0#u8,0#u8,0#u8]).length = at_
-    refine .append (fun c hc => ?_) (table_holds hdr.val at_ r.val idx 0 fun k hk => ?_)
-    · simp only [List.mem_cons,List.not_mem_nil,or_false] at hc
-      rcases hc with rfl | rfl | rfl
-      · exact ⟨by simp,by simp only; omega,by rw [Nat.sub_self]; exact magic⟩
-      · exact ⟨by simp,by simp only; omega,by rw [Nat.add_sub_cancel_left]; exact isBack⟩
-      · exact ⟨by simp,by simp only; omega,by rw [Nat.add_sub_cancel_left]; exact isCount.trans len⟩
-    · have := words k (by omega)
-      rw [dite_eq_left hk,dite_eq_left hk] at this
-      rw [Nat.zero_add]
-      exact ⟨by omega,this.1,this.2⟩
+  have head := head (file+(body ++ [0#u8,0#u8,0#u8,0#u8]).length)
   have place : file+(body ++ [0#u8,0#u8,0#u8,0#u8]).length = file+(groupStop 0 gs+4) := by
     rw [st]; simp only [List.length_append,List.length_cons,List.length_nil,Nat.zero_add]
   rw [place] at head
@@ -361,6 +377,219 @@ theorem image (par : bald_par.Par) (frames hdr : Std.U64) (file : Nat) (body : L
   · have := Holds.within (file := file) (body ++ [0#u8,0#u8,0#u8,0#u8]) [] (by rw [place]; exact head)
     simpa only [List.append_nil] using this
 
+/-- One record of a section in any order. `origin` is where the CIE of an FDE is. -/
+inductive Piece
+  | cie (bytes : List Nat)
+  | fde (cie : List Nat) (origin : Nat) (r : Live)
+
+def Piece.size : Piece → Nat
+  | .cie c => c.length
+  | .fde _ _ r => 16+r.instructions.length
+
+def Piece.cells (frames file off : Nat) : Piece → List Cell
+  | .cie c => literalCells (file+off) c
+  | .fde _ origin r => record frames file origin off r
+
+/-- The records with their offsets, from `off` on. -/
+def spots : Nat → List Piece → List (Nat × Piece)
+  | _, [] => []
+  | off, p :: ps => (off,p) :: spots (off+p.size) ps
+
+def pieceCells (frames file : Nat) (ps : List (Nat × Piece)) : List Cell := ps.flatMap fun p => p.2.cells frames file p.1
+
+def Piece.row (frames off : Nat) : Piece → Option Unwind.Row
+  | .cie _ => none
+  | .fde _ _ r => some ⟨r.span,frames+off⟩
+
+def pieceRows (frames : Nat) (ps : List (Nat × Piece)) : List Unwind.Row := ps.filterMap fun p => p.2.row frames p.1
+
+/-- The FDEs with the CIE that each belongs to. -/
+def owned (ps : List Piece) : List (List Nat × Live) :=
+  ps.filterMap fun | .cie _ => none | .fde c _ r => some (c,r)
+
+/-- What `write_run` leaves of the records from `off` on. -/
+def Placed (frames : Nat) : Nat → List Piece → List Std.U8 → Prop
+  | _, [], out => out = []
+  | off, p :: ps, out => ∃ a b, out = a ++ b ∧ Placed frames (off+p.size) ps b ∧
+      match p with
+      | .cie c => a.map (·.val) = c
+      | .fde _ origin r => Wrote frames origin off r a
+
+/-- Each FDE follows its CIE and reaches its code. -/
+def Joined (frames : Nat) (ps : List (Nat × Piece)) : Prop := ∀ off c origin r, (off,Piece.fde c origin r) ∈ ps →
+  (origin,Piece.cie c) ∈ ps ∧ origin ≤ off ∧ ∃ v, Frames.relative r.span.start (frames+off+8) = .ok v
+
+theorem pieces_hold (frames file : Nat) : ∀ (ps : List Piece) (off : Nat) (out : List Std.U8), Placed frames off ps out →
+    frames+off+out.length+8 < 18446744073709551616 → off+out.length+4 < 4294967296 →
+    (∀ at_ c origin r, (at_,Piece.fde c origin r) ∈ spots off ps →
+      origin ≤ at_ ∧ ∃ v, Frames.relative r.span.start (frames+at_+8) = .ok v) →
+    Holds out (file+off) (pieceCells frames file (spots off ps))
+  | [], off, out, _, _, _, _ => fun c hc => absurd hc (by simp [pieceCells,spots])
+  | p :: ps, off, out, h, room, short, reach => by
+    obtain ⟨a,b,rfl,rest,mine⟩ := h
+    simp only [List.length_append] at room short
+    have first : a.length = p.size ∧ Holds a (file+off) (p.cells frames file off) := by
+      cases p with
+      | cie c =>
+        simp only at mine
+        subst mine
+        exact ⟨by simp [Piece.size],holds_literal a (file+off)⟩
+      | fde c origin r =>
+        obtain ⟨after,near⟩ := reach off c origin r (by simp [spots])
+        exact record_holds frames file origin off r a mine after (by omega) (by omega) near
+    have others := pieces_hold frames file ps _ b rest (by omega) (by omega) fun at_ c origin r h =>
+      reach at_ c origin r (List.mem_cons_of_mem _ h)
+    rw [spots,pieceCells,List.flatMap_cons]
+    refine .append ?_ ?_
+    · have := Holds.within (file := file+off) [] b first.2
+      simpa using this
+    · have := Holds.within (file := file+off) (out := b) a [] (by rw [first.1,Nat.add_assoc]; exact others)
+      rw [List.append_nil] at this
+      exact this
+
+theorem owned_spans (frames : Nat) : ∀ (ps : List Piece) (off : Nat),
+    (pieceRows frames (spots off ps)).map (·.span) = (owned ps).map (·.2.span)
+  | [], _ => rfl
+  | .cie c :: ps, off => by simpa [spots,pieceRows,owned,Piece.row] using owned_spans frames ps _
+  | .fde c o r :: ps, off => by simpa [spots,pieceRows,owned,Piece.row] using owned_spans frames ps _
+
+/-- The FDEs of the reference's groups with their CIEs. -/
+def members (gs : List Group) : List (List Nat × Live) := gs.flatMap fun g => g.records.map fun r => (g.cie,r)
+
+theorem rows_spans (frames : Nat) : ∀ (rs : List Live) (off : Nat), (rows frames off rs).map (·.span) = rs.map (·.span)
+  | [], _ => rfl
+  | r :: rs, off => by simpa [rows] using rows_spans frames rs _
+
+theorem member_spans (frames : Nat) : ∀ (gs : List Group) (off : Nat),
+    (groupRows frames off gs).map (·.span) = (members gs).map (·.2.span)
+  | [], _ => rfl
+  | g :: gs, off => by
+    rw [groupRows]
+    split
+    · rename_i e
+      rw [member_spans frames gs]
+      simp [members,List.isEmpty_iff.mp e]
+    · rw [List.map_append,rows_spans,member_spans frames gs]
+      simp [members]
+
+theorem index_sorted (rows : List Unwind.Row) : (index rows).Pairwise fun x y => x.span.start ≤ y.span.start := by
+  have := List.pairwise_mergeSort (le := fun x y : Unwind.Row => decide (x.span.start ≤ y.span.start))
+    (fun a b c x y => by simp only [decide_eq_true_eq] at *; omega) (fun a b => by simp only [Bool.or_eq_true,decide_eq_true_eq]; omega) rows
+  exact this.imp fun h => by simpa using h
+
+/-- **The unwind sections in any order.** Bald keeps the order of the inputs, and an FDE may come long after
+its CIE. If its records hold the FDEs that the reference encodes, each with the same CIE, then every CIE and
+FDE is as the reference writes it for that place, and the search table lists the same ranges in the same order. -/
+theorem image_in_any_order (par : bald_par.Par) (frames hdr : Std.U64) (file refBase refFile refHdr : Nat) (body : List Std.U8)
+    (gs : List Group) (enc : Encoded) (encodes : encodeGroups refBase refFile gs (some refHdr) = .ok enc)
+    (some_ : ∃ g ∈ gs, g.records ≠ []) (full : ∀ g ∈ gs, ∀ r ∈ g.records, 0 < r.span.size)
+    (ps : List Piece) (same : (owned ps).Perm (members gs)) (joined : Joined frames.val (spots 0 ps))
+    (wrote : Placed frames.val 0 ps body)
+    (room : frames.val+body.length+8 < 18446744073709551616) (short : body.length+4 < 4294967296)
+    (back : ∃ v, Frames.relative frames.val (hdr.val+4) = .ok v)
+    (near : ∀ r ∈ pieceRows frames.val (spots 0 ps),
+      (∃ v, Frames.relative r.span.start hdr.val = .ok v) ∧ ∃ v, Frames.relative r.fde hdr.val = .ok v)
+    (low : hdr.val+4 < 2^64) (table : Slice (Std.U64 × Std.U64)) (count : Std.U32)
+    (sorted : Sorted (pieceRows frames.val (spots 0 ps)) table.val) (counted : count.val = table.val.length)
+    (out : Slice Std.U8) (size : out.val.length = 12+8*table.val.length) :
+    ∃ r, bald_eh_frame_hdr.write false false par out hdr frames table count = ok (.Ok (),r) ∧
+      Holds (body ++ [0#u8,0#u8,0#u8,0#u8] ++ r.val) file (pieceCells frames.val file (spots 0 ps) ++
+        [⟨file+body.length,4,0⟩] ++ header frames.val hdr.val (file+(body.length+4)) (index (pieceRows frames.val (spots 0 ps)))) ∧
+      (index (pieceRows frames.val (spots 0 ps))).map (·.span) = (index (groupRows refBase 0 gs).reverse).map (·.span) := by
+  obtain ⟨_,_,apart,_,_⟩ := encoded _ _ _ _ _ (rows_nonempty _ _ _ some_) encodes
+  have kept (rows : List Unwind.Row) : (index rows).Perm rows := List.mergeSort_perm ..
+  have fullRef : ∀ r ∈ index (groupRows refBase 0 gs).reverse, 0 < r.span.size := by
+    intro r hr
+    obtain ⟨g,hg,x,hx,is⟩ := group_row refBase gs 0 r (List.mem_reverse.mp ((kept _).mem_iff.mp hr))
+    rw [is]; exact full g hg x hx
+  have spans : (index (pieceRows frames.val (spots 0 ps))).map (·.span) = (index (groupRows refBase 0 gs).reverse).map (·.span) := by
+    refine same_order Span.start ?_ (List.pairwise_map.mpr (index_sorted _)) (List.pairwise_map.mpr ?_)
+    · refine ((kept _).map _).trans (.trans ?_ (((kept _).trans (List.reverse_perm _)).map _).symm)
+      rw [owned_spans,member_spans]
+      exact same.map _
+    · refine List.pairwise_iff_getElem.mpr fun i j hi hj lt => ?_
+      have := List.pairwise_iff_getElem.mp apart i j hi hj lt
+      have := fullRef _ (List.getElem_mem hi)
+      unfold Before at *
+      omega
+  have apart' : (index (pieceRows frames.val (spots 0 ps))).Pairwise Before := by
+    have (l : List Unwind.Row) : l.Pairwise Before ↔ (l.map (·.span)).Pairwise fun x y => x.start+x.size ≤ y.start := by
+      rw [List.pairwise_map]; rfl
+    rw [this,spans,← this]; exact apart
+  obtain ⟨r,run,head⟩ := header_holds par frames hdr _ apart' (by
+      intro r hr
+      have : r.span ∈ (index (groupRows refBase 0 gs).reverse).map (·.span) := by
+        rw [← spans]; exact List.mem_map_of_mem ((kept _).mem_iff.mpr hr)
+      obtain ⟨x,hx,is⟩ := List.mem_map.mp this
+      rw [← is]; exact fullRef x hx) back (fun r hr => near r ((kept _).mem_iff.mp hr)) low table count sorted counted out size
+  have held := pieces_hold frames.val file ps 0 body wrote (by omega) (by omega) fun at_ c origin r h => (joined at_ c origin r h).2
+  refine ⟨r,run,.append (.append ?_ ?_) ?_,spans⟩
+  · have := Holds.within [] ([0#u8,0#u8,0#u8,0#u8] ++ r.val) (show Holds body (file+([] : List Std.U8).length) _ from held)
+    simpa only [List.nil_append,List.append_assoc] using this
+  · exact holds_cell body [0#u8,0#u8,0#u8,0#u8] r.val file _ 4 0 rfl rfl (by decide)
+  · have := Holds.within (file := file) (body ++ [0#u8,0#u8,0#u8,0#u8]) [] (head _)
+    simpa only [List.append_nil,List.length_append,List.length_cons,List.length_nil,Nat.zero_add] using this
+
+/-- What a kept record stands for, given the bytes of each CIE and the meaning of each FDE. -/
+def pieceOf (fs : List Frag) (bytes : Frag → List Nat) (live : Frag → Live) (f : Frag) : Piece :=
+  match f.kind with
+  | .Cie _ => .cie (bytes f)
+  | .Fde c _ => match fs[c.val]? with
+    | some g => .fde (bytes g) g.out_off.val (live f)
+    | none => .cie (bytes f)
+
+theorem spots_tight (piece : Frag → Piece) : ∀ (fs : List Frag) (at_ stop : Nat), FrameCollect.Tight at_ fs stop →
+    (∀ f ∈ fs, (piece f).size = f.len.val) → spots at_ (fs.map piece) = fs.map fun f => (f.out_off.val,piece f)
+  | [], _, _, _, _ => rfl
+  | f :: fs, at_, stop, h, sizes => by
+    rw [List.map_cons,spots,List.map_cons,h.1,sizes f (by simp),
+      spots_tight piece fs _ stop h.2 fun g hg => sizes g (List.mem_cons_of_mem _ hg)]
+
+/-- The collector's records are at the offsets and have the CIEs that `image_in_any_order` asks for. -/
+theorem collected (p : bald_eh_frame.Placed) (kept : FrameCollect.Kept p) (bytes : Frag → List Nat) (live : Frag → Live)
+    (sizes : ∀ f ∈ p.frags.val, match f.kind with
+      | .Cie _ => (bytes f).length = f.len.val
+      | .Fde _ _ => 16+(live f).instructions.length = f.len.val)
+    (frames : Nat) (reach : ∀ f ∈ p.frags.val, ∀ c e, f.kind = .Fde c e →
+      ∃ v, Frames.relative (live f).span.start (frames+f.out_off.val+8) = .ok v) :
+    let ps := p.frags.val.map (pieceOf p.frags.val bytes live)
+    spots 0 ps = p.frags.val.map (fun f => (f.out_off.val,pieceOf p.frags.val bytes live f)) ∧ Joined frames (spots 0 ps) := by
+  intro ps
+  have at_ := spots_tight (pieceOf p.frags.val bytes live) p.frags.val 0 _ kept.tight (by
+    intro f hf
+    have size := sizes f hf
+    obtain ⟨i,hi,is⟩ := List.getElem_of_mem hf
+    unfold pieceOf
+    cases k : f.kind with
+    | Cie r => rw [k] at size; exact size
+    | Fde c e =>
+      rw [k] at size
+      obtain ⟨_,g,found,_⟩ := kept.owners i f c e (by rw [← is]; exact List.getElem?_eq_getElem hi) k
+      simp only [found]
+      exact size)
+  refine ⟨at_,?_⟩
+  intro off c origin r h
+  rw [at_] at h ⊢
+  obtain ⟨f,hf,is⟩ := List.mem_map.mp h
+  obtain ⟨i,hi,here⟩ := List.getElem_of_mem hf
+  have here : p.frags.val[i]? = some f := by rw [← here]; exact List.getElem?_eq_getElem hi
+  simp only [Prod.mk.injEq] at is
+  obtain ⟨rfl,is⟩ := is
+  unfold pieceOf at is
+  cases k : f.kind with
+  | Cie r => rw [k] at is; cases is
+  | Fde id e =>
+    obtain ⟨before,g,found,x,isCie⟩ := kept.owners i f id e here k
+    simp only [k,found,Piece.fde.injEq] at is
+    obtain ⟨rfl,rfl,rfl⟩ := is
+    refine ⟨List.mem_map.mpr ⟨g,List.mem_of_getElem? found,by simp only [pieceOf,isCie]⟩,?_,reach f hf id e k⟩
+    rw [kept.tight.offset id.val g found,kept.tight.offset i f here]
+    obtain ⟨rest,more⟩ := (List.take_prefix_take_left (l := p.frags.val) (Nat.le_of_lt before)).map (·.len.val)
+    rw [← more,List.sum_append]
+    omega
+
 #print axioms record_holds
 #print axioms image
+#print axioms image_in_any_order
+#print axioms collected
 end FrameImage
