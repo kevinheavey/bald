@@ -20,6 +20,7 @@ mod delay_load_helper_kinds;
 mod differential_harness;
 mod dll_order_neighbours;
 mod export_library_fallbacks;
+mod export_name_order;
 mod export_timing_def_positions;
 mod failifmismatch_demand_scope;
 mod fresh_producer_inputs;
