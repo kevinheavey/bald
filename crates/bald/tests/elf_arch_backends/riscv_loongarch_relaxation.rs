@@ -260,6 +260,88 @@ fn riscv_gp_leaves_a_label_in_an_empty_section_before_its_anchor_alone() {
     }
 }
 
+/// `. = ALIGN(64)` between the small data's parts pads by where the section
+/// starts, which moves as code shrinks: `last` can end up out of gp's reach.
+#[test]
+fn riscv_gp_holds_back_for_a_script_that_aligns_inside_its_anchor() {
+    let dir = &scratch_dir();
+    std::fs::write(
+        dir.join("inner.ld"),
+        "SECTIONS { . = 0x10000; .text : { *(.text) } . += 0x1000;\n\
+         .data : { __global_pointer$ = . + 0x800; *(.a) . = ALIGN(64); *(.b) } }\n",
+    )
+    .unwrap();
+    for calls in 0..16 {
+        for (kind, load) in [("pcrel", "lla a0, "), ("abs", "lui a0, %hi(X)\n addi a0, a0, %lo(X)")] {
+            let load = |name: &str| if kind == "abs" { load.replace('X', name) } else { format!("{load}{name}") };
+            let source = format!(
+                ".globl _start\n_start:\n.rept {calls}\n call f\n.endr\n {}\n {}\n ret\nf: ret\n\
+                 .section .a,\"aw\"\n.p2align 2\nfirst: .word 1\n\
+                 .section .b,\"aw\"\n.p2align 2\n.space 4060\nlast: .word 2\n",
+                load("first"),
+                load("last"),
+            );
+            let object = assemble(dir, "riscv64", "+c,+relax", &format!("inner{calls}{kind}"), &source);
+            linked(dir, "ld", &["-T", "inner.ld", object.to_str().unwrap(), "-o", "inner"]);
+            // No padding is between gp's place and `first`.
+            let code = disassemble(&dir.join("inner"));
+            assert!(code.contains("a0, gp, -0x800"), "{calls} {kind}: {code}");
+        }
+    }
+}
+
+/// The same for offsets from the thread pointer, and for a template that a
+/// script read as LLD does starts on less than its largest alignment.
+#[test]
+fn thread_offsets_hold_back_for_a_script_that_aligns_inside_the_template() {
+    let dir = &scratch_dir();
+    let script = |name: &str, inner: &str| {
+        let text = format!(
+            "SECTIONS {{ . = 0x10000; .text : {{ *(.text) }} . += 0x1000;\n\
+             .tdata : {{ *(.a) {inner} *(.b) }} .tbss : {{ *(.tbss) }} }}\n"
+        );
+        std::fs::write(dir.join(name), text).unwrap();
+    };
+    script("inner.ld", ". = ALIGN(64);");
+    script("start.ld", "");
+    let riscv = |name: &str| {
+        format!(" lui a0, %tprel_hi({name})\n add a0, a0, tp, %tprel_add({name})\n addi a0, a0, %tprel_lo({name})\n")
+    };
+    let loongarch = |name: &str| {
+        [("HI20", "lu12i.w $a0, 0"), ("ADD", "add.d $a0, $a0, $tp"), ("LO12", "addi.d $a0, $a0, 0")]
+            .map(|(part, code)| {
+                format!(" .reloc ., R_LARCH_TLS_LE_{part}_R, {name}\n .reloc ., R_LARCH_RELAX, 0\n {code}\n")
+            })
+            .concat()
+    };
+    let targets = [
+        ("riscv64", "+c,+relax", ["first", "last"].map(riscv).concat(), " lla a0, f\n call f\n"),
+        ("loongarch64", "+relax", ["first", "last"].map(loongarch).concat(), " la.pcrel $a0, f\n"),
+    ];
+    for (triple, attributes, loads, shrinks) in targets {
+        for count in 0..16 {
+            for (name, rest) in [
+                ("inner", ".section .b,\"awT\"\n.p2align 2\n.space 1984\nlast: .word 2\n"),
+                ("start", ".section .tbss,\"awT\",@nobits\n.p2align 6\n.space 1972\nlast: .word 0\n"),
+            ] {
+                let source = format!(
+                    ".globl _start\n_start:\n.rept {count}\n{shrinks}.endr\n{loads} nop\nf: ret\n\
+                     .section .a,\"awT\"\n.p2align 2\nfirst: .word 1\n.space 28\n{rest}"
+                );
+                let object = assemble(dir, triple, attributes, &format!("{triple}{name}{count}"), &source);
+                for personality in ["ld", "ld.lld"] {
+                    let script = format!("{name}.ld");
+                    linked(dir, personality, &["-T", &script, object.to_str().unwrap(), "-o", "threads"]);
+                    // The first variable needs no high part anywhere.
+                    let code = disassemble(&dir.join("threads"));
+                    let high = code.lines().filter(|line| line.contains("lui\t") || line.contains("lu12i.w")).count();
+                    assert!(high <= 1, "{triple} {name} {count} {personality}: {code}");
+                }
+            }
+        }
+    }
+}
+
 /// Merging places a section's constants one by one: an offset from the
 /// section's symbol says nothing of how far from gp that constant is.
 #[test]

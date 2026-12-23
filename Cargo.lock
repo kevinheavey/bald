@@ -9322,6 +9322,7 @@ dependencies = [
  "bald-resolve-types",
  "bald-riscv-encoding",
  "bald-riscv-pcrel-pairs",
+ "bald-script-sections",
  "memchr",
  "rustc-hash",
 ]
@@ -9341,6 +9342,9 @@ dependencies = [
  "bald-output-section-bits",
  "bald-resolve-types",
  "bald-riscv-encoding",
+ "bald-script-expr",
+ "bald-script-operators",
+ "bald-script-sections",
 ]
 
 [[package]]
@@ -9364,6 +9368,7 @@ dependencies = [
  "bald-reloc-scan",
  "bald-reloc-scan-loongarch64",
  "bald-resolve-types",
+ "bald-script-sections",
 ]
 
 [[package]]

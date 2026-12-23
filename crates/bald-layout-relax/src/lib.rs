@@ -16,12 +16,13 @@ use bald_elf_types::{
 use bald_input_types::{FileId, FileRef, InputSectionId, InputSymbolId, SectionFold, SymbolId, SymbolValue};
 use bald_layout_merge_types::OutputSection;
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement, RebaseKind, SectionDels};
-use bald_layout_relax_drift::{Drift, reaches, tp_reachable};
+use bald_layout_relax_drift::{Drift, reaches, realign::Realigned, tp_reachable};
 use bald_layout_types::Layout;
 use bald_reloc_records::Relocations;
 use bald_resolve_types::{Definition, Resolution};
 use bald_riscv_encoding::{absolute_or_tls, padding_alignment};
 use bald_riscv_pcrel_pairs::collect_pcrel_rebases;
+use bald_script_sections::Sections;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 fn relaxable(relas: &Relocations<'_>, i: usize) -> bool {
@@ -42,6 +43,8 @@ struct GpWindow {
     /// (start, end, margin) per allocated non-executable section near gp,
     /// in address order.
     secs: Vec<(u64, u64, i64)>,
+    /// The script's own alignments in the section gp is anchored to.
+    realigned: Realigned,
 }
 /// Identify the expression's section source, not the address at gp-0x800.
 /// A default GNU anchor may follow BSS's end; script expressions retain
@@ -105,7 +108,8 @@ impl GpWindow {
     /// number of bytes than it did before — so a symbol's distance to gp is
     /// only fixed if nothing realignable sits between the two. Inside the
     /// section gp is anchored to, that distance cannot move at all and the
-    /// whole window is usable, which matters: the anchor is deliberately
+    /// whole window is usable (but for a script's own alignments there,
+    /// see `Realigned`), which matters: the anchor is deliberately
     /// 2 KB past the section's start, so its own contents sit at the very
     /// edge of the reach. Across a boundary, the sections in between can each
     /// give or take up to their alignment, and that much is held back. A
@@ -118,7 +122,7 @@ impl GpWindow {
     /// is not a bounded margin at all.
     fn new(layout: &RelaxLayout<'_, '_>) -> Self {
         let Some(gp) = layout.gp_addr else {
-            return Self { gp: None, secs: Vec::new() };
+            return Self { gp: None, secs: Vec::new(), realigned: Realigned::default() };
         };
         let outsecs = layout.outsecs;
         let owner = gp_owner(layout, gp);
@@ -176,7 +180,8 @@ impl GpWindow {
                 Some((s.addr, s.addr + s.size, margin as i64))
             })
             .collect();
-        Self { gp: Some(gp as i64), secs }
+        let realigned = owner.map_or_else(Realigned::default, |index| drift.realigned(&outsecs[index]));
+        Self { gp: Some(gp as i64), secs, realigned }
     }
     /// Is `values[sym] + addend` within reach of `gp` — the whole symbol,
     /// not just its first byte, and with its section's margin held back?
@@ -201,6 +206,7 @@ impl GpWindow {
         let Some(&(start, _, margin)) = self.secs.iter().find(|&&(lo, hi, _)| addr >= lo && addr < hi) else {
             return false;
         };
+        let margin = margin.max(self.realigned.margin(gp as u64, addr) as i64);
         let size = obj.symbols.get(i).map_or(0, |s| s.st_size) as i64;
         let v = (addr as i64).wrapping_add(addend).wrapping_sub(gp);
         v.saturating_sub(margin) >= -2048
@@ -228,7 +234,7 @@ pub struct RelaxLayout<'a, 'link> {
     tp_addr: u64,
     /// Where RELRO ends, when the link has any: a page boundary.
     relro_end: Option<u64>,
-    drift: &'a Drift,
+    drift: &'a Drift<'a>,
     /// A shared library's PLT entry for (file, global offset): where a call
     /// to a preemptible export lands, as the relocation writer resolves it.
     plt: Option<&'a (dyn Fn(usize, usize) -> Option<u64> + Sync)>,
@@ -313,11 +319,11 @@ pub fn plan_layout<'link>(
     par: &bald_par::Par,
     (files, resolution): (&[FileRef<'link>], &Resolution<'link>),
     layout: &Layout<'link>,
-    (pinned, relax): (bool, bool),
+    (pinned, relax, script): (bool, bool, Option<&Sections>),
     plt: Option<&(dyn Fn(usize, usize) -> Option<u64> + Sync)>,
     folds: &[SectionFold],
 ) -> anyhow::Result<Deletions> {
-    let drift = Drift::of(layout, pinned);
+    let drift = Drift::of(layout, pinned, script);
     let mut icf = vec![Vec::new(); if folds.is_empty() { 0 } else { files.len() }];
     for fold in folds {
         for id in [fold.removed(), fold.representative()] {
@@ -454,7 +460,7 @@ impl Agreement {
                         && tp_reachable(
                             values,
                             layout.symbol_flags[section.file.index()],
-                            layout.tp_addr,
+                            (layout.tp_addr, layout.drift.tls_margin()),
                             r.sym(),
                             r.r_addend,
                         )
