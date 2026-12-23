@@ -93,6 +93,30 @@ fn gnu_writable_orphans_search_the_flags_of_unused_tables() {
     }
 }
 
+/// The linker's own `.plt` is code when GNU ld places orphans, so code no
+/// description names follows it. bald knew the section only when `--build-id`
+/// added a note: the option moved every orphan that searches for its flags.
+#[test]
+fn gnu_orphans_do_not_move_with_a_build_id() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    t.add_source(
+        "a.s",
+        ".globl f\nf: call ext@PLT\n.section .init,\"ax\"\nnop\n.section .rodata,\"a\"\n.quad 1\n.data\n.quad 3\n",
+    );
+    let script = t.write(
+        "s.ld",
+        "SECTIONS { . = SIZEOF_HEADERS; .init : { *(.init) } .rodata : { *(.rodata) } .plt : { *(.plt) }
+         .data : { *(.data) } }",
+    );
+    for options in [&[][..], &["--build-id"]] {
+        let mut arguments = vec!["-flavor", "ld.bfd", "-shared", "-T", script.to_str().unwrap()];
+        arguments.extend(options);
+        let sections = readelf_stdout(&["-SW"], &t.link_ok(&arguments));
+        let place = |name: &str| sections.find(&format!(" {name} ")).unwrap_or_else(|| panic!("{sections}"));
+        assert!(place(".plt") < place(".text") && place(".text") < place(".data"), "{options:?}: {sections}");
+    }
+}
+
 const REGIONS: &str = "MEMORY { ROM (rx) : ORIGIN = 0x400000, LENGTH = 1M  RAM (rw) : ORIGIN = 0x600000, LENGTH = 1M }";
 
 /// To LLD only SECTIONS replaces the default layout: with `MEMORY` alone a
