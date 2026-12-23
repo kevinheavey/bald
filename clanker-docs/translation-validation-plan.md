@@ -1,5 +1,8 @@
 # Roadmap for Bald's test-time Rust validator
 
+The Rust validator is being [replaced by the Lean checkers](lean-linker-roadmap.md#streams-66-to-74-replace-the-rust-validators).
+Plan new checks there. This document records what the Rust side covers.
+
 **Goal.** Given the intended link, the actual input bytes and a successful
 output, independently check what the linker promised to the program and
 its loader. Do this for real applications after both clean builds and edits.
