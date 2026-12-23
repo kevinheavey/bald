@@ -313,6 +313,9 @@ functions of Bald have a theorem, for any input:
 | `symbol_edge` | [edge_exact](../verification/aeneas/SymbolEdge.lean) | A relocation gives an edge to its symbol if that is global, else to the section that defines it |
 | `definition_section` | [definition_exact](../verification/aeneas/SymbolEdge.lean) | A global symbol leads to the section that its definition names, in the file of the definition |
 | `scan_rows` | [rows_exact](../verification/aeneas/ScanRows.lean) | The scan of a relocation table notes the edge of each relocation, and no other |
+| `start_section` | [start_exact](../verification/aeneas/ScanRows.lean) | The scan notes a pin and whether GC can collect the section, from what `section_facts` says about its name |
+| `first_from`, `scan_fde` | [first_exact, fde_exact](../verification/aeneas/ScanFrames.lean) | Each `.eh_frame` record gets the relocations inside it. For an FDE the scan notes its function, its other symbols and those of its CIE |
+| `Personalities` | [add_exact, range_exact](../verification/aeneas/CieSymbols.lean) | An FDE finds exactly the symbols of its CIE |
 | `rank_and_renumber_inner` | [renumber_exact](../verification/aeneas/DenseRank.lean) | Each symbol that an edge uses has its own slot in the table of targets |
 | `group_ring` | [ring_exact](../verification/aeneas/GroupRing.lean) | The ring leads from each member of a COMDAT group to all others, if no section is in two groups |
 | `link_order_group` | [group_exact](../verification/aeneas/OwnedSections.lean) | Each section with `SHF_LINK_ORDER` hangs off the one that it describes |
@@ -322,7 +325,8 @@ functions of Bald have a theorem, for any input:
 
 [The drain itself](aeneas.md#parallel-code) reaches the closure of these edges in any interleaving. Still missing:
 
-* `scan_section`, which decides what to scan. Its part for `.eh_frame` is also needed by stage 88.
+* `scan_records` as a whole, `merge_edges` and `terminator_edges`. They translate. The rest of `scan_section`
+  only fetches the data.
 * `prepare_gc`, which calls `definition_section` for each global symbol that an edge uses, and makes
   roots of the kept sections. It is one parallel closure over several tables.
 * `StartStop`, for references to `__start_x`.
@@ -334,8 +338,8 @@ functions of Bald have a theorem, for any input:
   no name that the driver binds later leads to a section, which it tests with `versions_bind_no_sections`,
   and `gc_finish` visits the marked sections again if an alias from a script changes an edge.
 
-Aeneas rejects the first three, and the version that [stream 75](lean-linker-roadmap.md) prepares does too.
-They need rewrites in Bald: loops that carry an index and not a borrowed item, and small functions in place
+Aeneas rejects `prepare_gc` and `StartStop`, and the version that [stream 75](lean-linker-roadmap.md) prepares does too.
+They need rewrites in Bald like the one of `scan_section`: loops that carry an index and not a borrowed item, and small functions in place
 of closures and of iterators that hold closures.
 
 ### Reading relocation tables

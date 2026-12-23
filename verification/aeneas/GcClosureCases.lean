@@ -110,12 +110,12 @@ def SweptSections : Option ((Nat × Nat) × Option (List Bool)) :=
 
 /-! A file with four symbols: undefined, in section 3, in section 70000 and global. -/
 
-instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,fun s _ => ok s⟩
 
 private def symbol (section_ : Std.U16) : bald_elf_abi.Sym := ⟨0#u32,0#u8,0#u8,section_,0#u64,0#u64⟩
 
 private def file : bald_input_types.ObjectFile :=
-  ⟨toStr "",none,.new _,62#u16,false,false,0#u32,(),(),(),none,false,none,.new _,.new _,
+  ⟨toStr "",none,.new _,62#u16,false,false,0#u32,(),0#u8,0#u16,none,false,none,.new _,.new _,
     .from [symbol 0#u16,symbol 3#u16,symbol 65535#u16,symbol 3#u16] (by simp; scalar_tac),.new _,
     .from [0#u32,0#u32,70000#u32,0#u32] (by simp; scalar_tac),3#usize,(),.new _,(),0#usize,.new _,.new _,
     Array.repeat 17#usize 0#u32,.new _,.new _,.new _,.new _,0#u64,(),0#u64,false,(),false,false,false,false,.new _,.new _,.new _,none⟩
@@ -147,11 +147,32 @@ private def list : bald_gc_section_scan.Sink (List Nat) :=
   ⟨fun s e => ok (s ++ [UScalar.val (ty := .U32) e]),fun s _ => ok s,fun s _ => ok s,fun s _ => ok s,fun s _ => ok s,fun s _ => ok s,
     fun s _ => ok s⟩
 
+private def plain : bald_gc_section_scan.Row bald_elf_abi.Rela := ⟨⟨⟨fun r => ok r,fun _ r => ok r⟩⟩,fun r => ok r⟩
+
+/-- The words for an FDE with relocations 1 to 3 of four, against symbols 3, 1 and 2, whose CIE names symbol 9. -/
+def FrameWords : Option (List Nat) :=
+  let words : bald_gc_section_scan.Sink (List Nat) := {list with
+    edge := fun s _ => ok s, fde := fun s w => ok (s ++ [w.val]), fdes := fun s ws => ok (s ++ ws.val.map (·.val))}
+  let row (symbol : Nat) (h : symbol * 2^32 < 2^64) : bald_elf_abi.Rela := ⟨0#u64,UScalar.ofNatCore (symbol * 2^32) h,0#i64⟩
+  let rows := [row 7 (by decide),row 3 (by decide),row 1 (by decide),row 2 (by decide)]
+  match (bald_gc_section_scan.scan_fde plain words file
+      (.from rows (by simp [rows]; scalar_tac)) 1#usize 4#usize (.from [9#u32] (by simp; scalar_tac)) []).match with
+  | .ok out => some out
+  | _ => none
+
+/-- The symbols of the CIEs at 0, 24 and 60, and of an offset without one. -/
+def CieRuns : Option (List (Nat × Nat)) :=
+  let p : bald_gc_section_scan.Personalities :=
+    ⟨.from [(0#usize,0#u32),(24#usize,2#u32),(60#usize,3#u32)] (by simp; scalar_tac),.from [5#u32,6#u32,7#u32,8#u32] (by simp; scalar_tac)⟩
+  [0#usize,24#usize,60#usize,30#usize].mapM fun cie => match (bald_gc_section_scan.Personalities.range p cie).match with
+    | .ok (a,b) => some (a.val,b.val)
+    | _ => none
+
 /-- Relocations of type 0 against symbol 1 and of type 1 against symbols 2, 2 and 3, in a loaded section. -/
 def ScannedRows : Option (List Nat) :=
   let row (symbol kind : Nat) (h : symbol * 2^32 + kind < 2^64) : bald_elf_abi.Rela := ⟨0#u64,UScalar.ofNatCore (symbol * 2^32 + kind) h,0#i64⟩
   let rows := [row 1 0 (by decide),row 2 1 (by decide),row 2 1 (by decide),row 3 1 (by decide)]
-  match (bald_gc_section_scan.scan_rows list file (.Full (.from rows (by simp [rows]; scalar_tac))) false []).match with
+  match (bald_gc_section_scan.scan_rows plain list file (.from rows (by simp [rows]; scalar_tac)) false []).match with
   | .ok out => some out.2
   | _ => none
 

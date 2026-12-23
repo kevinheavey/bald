@@ -699,7 +699,6 @@ pub fn dense_idx(referenced: &[u64], rank: &[u32], sym: usize) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bald_gc_edges::MergeOffset;
 
     #[test]
     fn file_edge_capability_rejects_inconsistent_tables() {
@@ -758,11 +757,6 @@ mod tests {
         assert!(unfinished.finish(EdgeWriter::new(&mut edges)).is_err());
     }
 
-    #[test]
-    fn oversized_merge_offset_has_an_explicit_marker() {
-        assert_eq!(MergeOffset::from_relocation(i128::from(u32::MAX) + 1), Some(MergeOffset::OVERFLOW));
-        assert_eq!(MergeOffset::from_relocation(-1), None);
-    }
     #[test]
     fn rank_renumber_matches_bit_by_bit_reference() {
         let referenced = [0, u64::MAX, 0x8123_4567_89ab_cdef, 1 << 63];

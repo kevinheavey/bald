@@ -24,6 +24,8 @@ DenseSlots	gc-closure	gc-pre:src/lib.rs	(bits << (63 - (symbol % 64))) << 1	(bit
 SweptSections	gc-closure	gc-state:src/lib.rs	if live.get(InputSectionId::new(file, section)) {	if !live.get(InputSectionId::new(file, section)) {	some ((3,2),some [false,true,false,true])	some ((3,1),some [false,false,true,false])	SweepFile	sweep_exact
 SymbolEdges	gc-closure	gc-section-scan:src/lib.rs	} else if index >= obj.first_global {	} else if index > obj.first_global {	some [none,some 3,some 70000,some 2147483651,none]	some [none,some 3,some 70000,some 3,none]	SymbolEdge	edge_exact
 KeptNames	section-class	src/lib.rs	(!lld && dotted(name, b".fini_array"))	(!lld && name == b".fini_array")	some [true,true,false,true,false,true]	some [true,false,false,true,false,true]	SectionPins	keep_exact
+FrameWords	gc-closure	gc-section-scan:src/lib.rs	sink.fde((to - from - 1 + personality.len()) as u32);	sink.fde((to - from + personality.len()) as u32);	some [3,3,1,2,9]	some [3,4,1,2,9]	ScanFrames	fde_exact
+CieRuns	gc-closure	gc-section-scan:src/lib.rs	if self.cies[middle].0 < cie {	if self.cies[middle].0 <= cie {	some [(0,2),(2,3),(3,4),(0,0)]	some [(0,0),(0,0),(0,0),(0,0)]	CieSymbols	range_exact
 ScannedRows	gc-closure	gc-section-scan:src/lib.rs	if note && rela.rtype() == 0 {	if note || rela.rtype() == 0 {	some [3,70000,2147483651]	some [70000,2147483651]	ScanRows	row_exact
 CollidingEdges	gc-closure	gc-section-scan:src/lib.rs	if *key == edge {	if key.word() % 34 == edge.word() % 34 {	some [true,false,true,true,true]	some [true,false,true,false,false]	EdgeFilter	keeps_edges
 GroupMembers	gc-state	src/lib.rs	members[(index + 1) % members.len()].get()	members[index].get()	some [none,some 3,none,some 4,some 1]	some [none,some 1,none,some 3,some 4]	GroupRing	members_exact

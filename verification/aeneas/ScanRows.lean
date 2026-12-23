@@ -168,44 +168,159 @@ private theorem walk {α : Type} {sink : Sink S} {log : S → Set Nat} (keeps : 
       ext n
       simp [or_assoc]
 
-/-- The relocations of a table. -/
-def Rows : bald_reloc_records.Relocations → List bald_elf_abi.Rela → Prop
-  | .Full rows,rs => rs = rows.val
-  | .Compact rows,rs => List.Forall₂ (fun row r => bald_reloc_records.CompactRela.decode row = ok r) rows.val rs
+/-- The relocations that these rows stand for, in either format. -/
+def Rows {R : Type} (row : Row R) (rows : List R) (rs : List bald_elf_abi.Rela) : Prop := List.Forall₂ (fun x r => row.rela x = ok r) rows rs
 
-theorem rows_exact {sink : Sink S} {log : S → Set Nat} (keeps : Keeps sink log) {obj : bald_input_types.ObjectFile} (sound : Sound obj)
-    (relas : bald_reloc_records.Relocations) (note : Bool) {s s' : S} {maxima}
-    (run : scan_rows sink obj relas note s = ok (maxima,s')) :
-    ∃ rs, Rows relas rs ∧ log s' = log s ∪ {n | ∃ r ∈ rs, wanted obj note r = some n} := by
-  obtain ⟨n,-,run⟩ := split run
-  obtain ⟨f,made,fresh⟩ := starts_empty n
-  rw [made,bind_ok] at run
-  have known : Known log f s := ⟨∅,fresh,by simp⟩
-  cases relas with
-  | Full rows =>
-    simp only [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter,bind_ok,scan_rows_loop0] at run
-    obtain ⟨rs,all,is⟩ := walk keeps sound note rows (· = ·) _ (by
+theorem rows_exact {R : Type} (row : Row R) {sink : Sink S} {log : S → Set Nat} (keeps : Keeps sink log)
+    {obj : bald_input_types.ObjectFile} (sound : Sound obj) (rows : Slice R) (note : Bool) {s s' : S} {maxima}
+    (run : scan_rows row sink obj rows note s = ok (maxima,s')) :
+    ∃ rs, Rows row rows.val rs ∧ log s' = log s ∪ {n | ∃ r ∈ rs, wanted obj note r = some n} := by
+  obtain ⟨f,made,fresh⟩ := starts_empty (Slice.len rows)
+  simp only [scan_rows,made,bind_ok,SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter,scan_rows_loop] at run
+  exact walk keeps sound note rows (fun x r => row.rela x = ok r) _ (by
       intro it it' s f m h
-      simp only [scan_rows_loop0.body,scan_rows_loop1.body,h,bind_ok,uncurry]) (by
+      simp only [scan_rows_loop.body,h,bind_ok,uncurry]) (by
       intro it it' x s f m y h step
-      simp only [scan_rows_loop0.body,scan_rows_loop1.body,h,bind_ok,uncurry] at step
-      obtain ⟨⟨f1,s1⟩,row,step⟩ := split step
-      obtain ⟨m1,-,step⟩ := split step
-      exact ⟨x,s1,f1,m1,rfl,row,(ok_injective step).symm⟩) _ 0 s s' f (0#u32,0#u64) maxima rfl known run
-    exact ⟨rs,(List.forall₂_eq_eq_eq ▸ all : rows.val = rs).symm,is⟩
-  | Compact rows =>
-    simp only [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter,bind_ok,scan_rows_loop1] at run
-    obtain ⟨rs,all,is⟩ := walk keeps sound note rows (fun row r => bald_reloc_records.CompactRela.decode row = ok r) _ (by
-      intro it it' s f m h
-      simp only [scan_rows_loop0.body,scan_rows_loop1.body,h,bind_ok,uncurry]) (by
-      intro it it' x s f m y h step
-      simp only [scan_rows_loop0.body,scan_rows_loop1.body,h,bind_ok,uncurry] at step
+      simp only [scan_rows_loop.body,h,bind_ok,uncurry] at step
       obtain ⟨r,reads,step⟩ := split step
       obtain ⟨⟨f1,s1⟩,row,step⟩ := split step
       obtain ⟨m1,-,step⟩ := split step
-      exact ⟨r,s1,f1,m1,reads,row,(ok_injective step).symm⟩) _ 0 s s' f (0#u32,0#u64) maxima rfl known run
-    exact ⟨rs,all,is⟩
+      exact ⟨r,s1,f1,m1,reads,row,(ok_injective step).symm⟩) _ 0 s s' f (0#u32,0#u64) maxima rfl ⟨∅,fresh,by simp⟩ run
+
+/-- Where a sink keeps its pins and the sections that GC can collect. -/
+structure Marks (sink : Sink S) (pins free : S → Set Nat) : Prop where
+  pin : ∀ s n s', sink.pin s n = ok s' → pins s' = insert n.val (pins s) ∧ free s' = free s
+  collectable : ∀ s n s', sink.collectable s n = ok s' → pins s' = pins s ∧ free s' = insert n.val (free s)
+
+/-- What `section_facts` says about a section: whether it is pinned, `.eh_frame` or `.sframe`. -/
+structure Facts where
+  (pinned frames sframe : Bool)
+
+private theorem indexed {α : Type} {xs : Slice α} {i : Std.Usize} {x : α} (h : Slice.index_usize xs i = ok x) : xs.val[i.val]? = some x := by
+  unfold Slice.index_usize at h
+  split at h
+  · simp at h
+  · rename_i y there
+    rw [ok_injective h] at there
+    simpa using there
+
+private theorem alloc_total (c : bald_section_class.SectionClass) : ∃ b, bald_section_class.SectionClass.alloc c = ok b := by
+  simp [bald_section_class.SectionClass.alloc,lift]
+
+private theorem source_total (c : bald_section_class.SectionClass) : ∃ b, bald_section_class.SectionClass.gc_source c = ok b := by
+  obtain ⟨a,run⟩ := alloc_total c
+  cases a <;> simp [bald_section_class.SectionClass.gc_source,run,lift]
+
+private theorem root_total (n : bald_section_class.features.NameFlags) : ∃ b, bald_section_class.features.NameFlags.binary_root n = ok b := by
+  simp [bald_section_class.features.NameFlags.binary_root,lift]
+
+/-- The part of `start_section` for a section that GC reads. -/
+private theorem noted {sink : Sink S} {pins free : S → Set Nat} (marks : Marks sink pins free) (obj : bald_input_types.ObjectFile)
+    (si : Std.Usize) (small : si.val < 2^32) (c : bald_section_class.SectionClass) (alloc root : Bool) {s s' : S} {walk : Walk}
+    (isAlloc : bald_section_class.SectionClass.alloc c = ok alloc)
+    (isRoot : bald_section_class.features.NameFlags.binary_root obj.name_flags = ok root)
+    (run : (do
+      let (pinned_name,is_eh_frame,is_sframe) ← section_facts obj si
+      let sink1 ← if pinned_name = true then sink.pin s (UScalar.cast .U32 si)
+        else do
+          let b1 ← bald_section_class.features.NameFlags.binary_root obj.name_flags
+          if b1 = true then do
+            let b2 ← bald_section_class.SectionClass.alloc c
+            if b2 = true then sink.pin s (UScalar.cast .U32 si)
+            else ok s
+          else ok s
+      if is_sframe = true then ok (Walk.Nothing,sink1)
+      else if is_eh_frame = true then ok (Walk.Frames,sink1)
+      else do
+        let b1 ← bald_section_class.SectionClass.alloc c
+        let sink2 ← if b1 = true then sink.collectable sink1 si else ok sink1
+        ok (Walk.Rows (decide ¬(b1 = true)),sink2)) = ok (walk,s')) :
+    ∃ f : Facts, section_facts obj si = ok (f.pinned,f.frames,f.sframe) ∧
+      pins s' = (if f.pinned ∨ root ∧ alloc then insert si.val (pins s) else pins s) ∧
+      free s' = (if alloc ∧ ¬f.frames ∧ ¬f.sframe then insert si.val (free s) else free s) ∧
+      walk = if f.sframe then .Nothing else if f.frames then .Frames else .Rows (!alloc) := by
+  obtain ⟨⟨pin,eh,sf⟩,facts,run⟩ := split run
+  refine ⟨⟨pin,eh,sf⟩,facts,?_⟩
+  have number : (UScalar.cast .U32 si : Std.U32).val = si.val := by
+    rw [UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt small
+  simp only [uncurry,isAlloc,isRoot,bind_ok] at run
+  obtain ⟨s1,first,run⟩ := split run
+  have pinned : pins s1 = (if pin ∨ root ∧ alloc then insert si.val (pins s) else pins s) ∧ free s1 = free s := by
+    have put (h : sink.pin s (UScalar.cast .U32 si) = ok s1) := marks.pin _ _ _ h
+    rw [number] at put
+    cases pin <;> cases root <;> cases alloc <;> simp at first ⊢ <;> first | exact put first | simp [first]
+  cases sf
+  · cases eh
+    · simp only [Bool.false_eq_true,ite_false] at run
+      obtain ⟨s2,second,run⟩ := split run
+      simp only [ok.injEq,Prod.mk.injEq] at run
+      obtain ⟨rfl,rfl⟩ := run
+      cases alloc
+      · simp only [Bool.false_eq_true,ite_false,ok.injEq] at second
+        rw [← second]
+        simpa using pinned
+      · simp only [ite_true] at second
+        obtain ⟨p,f⟩ := marks.collectable _ _ _ second
+        rw [p,f,pinned.1,pinned.2]
+        simp
+    · simp only [Bool.false_eq_true,ite_false,ite_true,ok.injEq,Prod.mk.injEq] at run
+      obtain ⟨rfl,rfl⟩ := run
+      simpa using pinned
+  · simp only [ite_true,ok.injEq,Prod.mk.injEq] at run
+    obtain ⟨rfl,rfl⟩ := run
+    simpa using pinned
+
+/-- The scan of a section notes a pin and whether GC can collect it, and picks how to read its relocations. -/
+theorem start_exact {sink : Sink S} {pins free : S → Set Nat} (marks : Marks sink pins free) (obj : bald_input_types.ObjectFile)
+    (si : Std.Usize) (small : si.val < 2^32) {s s' : S} {walk : Walk} (run : start_section sink obj si s = ok (walk,s')) :
+    ∃ c source alloc root, obj.sec_class.val[si.val]? = some c ∧ bald_section_class.SectionClass.gc_source c = ok source ∧
+      bald_section_class.SectionClass.alloc c = ok alloc ∧ bald_section_class.features.NameFlags.binary_root obj.name_flags = ok root ∧
+      ((source = true ∨ obj.may_have_link_order = true ∧ ∃ h, obj.sections.val[si.val]? = some h ∧ h.sh_flags.val &&& 0x80 ≠ 0) →
+        ∃ f : Facts, section_facts obj si = ok (f.pinned,f.frames,f.sframe) ∧
+          pins s' = (if f.pinned ∨ root ∧ alloc then insert si.val (pins s) else pins s) ∧
+          free s' = (if alloc ∧ ¬f.frames ∧ ¬f.sframe then insert si.val (free s) else free s) ∧
+          walk = if f.sframe then .Nothing else if f.frames then .Frames else .Rows (!alloc)) ∧
+      (¬(source = true ∨ obj.may_have_link_order = true ∧ ∃ h, obj.sections.val[si.val]? = some h ∧ h.sh_flags.val &&& 0x80 ≠ 0) →
+        walk = .Nothing ∧ s' = s) := by
+  unfold start_section at run
+  obtain ⟨c,here,run⟩ := split run
+  obtain ⟨source,isSource⟩ := source_total c
+  obtain ⟨alloc,isAlloc⟩ := alloc_total c
+  obtain ⟨root,isRoot⟩ := root_total obj.name_flags
+  have bit : bald_elf_types.SHF_LINK_ORDER = ok 128#u64 := by
+    rw [bald_elf_types.SHF_LINK_ORDER,Straight.shl _ _ (by decide)]; rfl
+  refine ⟨c,source,alloc,root,indexed here,isSource,isAlloc,isRoot,?_⟩
+  rw [isSource,bind_ok] at run
+  cases source with
+  | true =>
+    simp only [ite_true,lift,bind_ok] at run
+    exact ⟨fun _ => noted marks obj si small c alloc root isAlloc isRoot run,fun no => absurd (.inl rfl) no⟩
+  | false =>
+    simp only [Bool.false_eq_true,ite_false] at run
+    cases may : obj.may_have_link_order with
+    | false =>
+      simp only [may,Bool.false_eq_true,ite_false,ok.injEq,Prod.mk.injEq] at run
+      exact ⟨by simp,fun _ => ⟨run.1.symm,run.2.symm⟩⟩
+    | true =>
+      simp only [may,ite_true] at run
+      obtain ⟨h,header,run⟩ := split run
+      simp only [bit,bind_ok,lift] at run
+      have flag : (h.sh_flags &&& 128#u64 != 0#u64) = decide (h.sh_flags.val &&& 0x80 ≠ 0) := by
+        have value : (h.sh_flags &&& 128#u64).val = h.sh_flags.val &&& 0x80 := UScalar.val_and ..
+        have same : h.sh_flags &&& 128#u64 = 0#u64 ↔ h.sh_flags.val &&& 0x80 = 0 :=
+          ⟨fun e => by rw [← value,e]; rfl,fun e => UScalar.eq_of_val_eq (value.trans e)⟩
+        apply Bool.eq_iff_iff.mpr
+        simp only [bne_iff_ne,ne_eq,decide_eq_true_eq,same]
+      rw [flag] at run
+      have is := indexed header
+      by_cases ordered : h.sh_flags.val &&& 0x80 ≠ 0
+      · rw [decide_eq_true ordered] at run
+        simp only [ite_true] at run
+        exact ⟨fun _ => noted marks obj si small c alloc root isAlloc isRoot run,fun no => absurd (.inr ⟨rfl,h,is,ordered⟩) no⟩
+      · simp only [ordered,decide_false,Bool.false_eq_true,ite_false,ok.injEq,Prod.mk.injEq] at run
+        exact ⟨by simp [is]; intro x; exact absurd x ordered,fun _ => ⟨run.1.symm,run.2.symm⟩⟩
 
 #print axioms row_exact
 #print axioms rows_exact
+#print axioms start_exact
 end ScanRows
