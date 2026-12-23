@@ -42,7 +42,7 @@ def run (s : Scan x b) (v : Template) (keys : List Variable) (ms : List Module)
 
 /-- Install the actual application bindings. The interpreter, language
 ABI and other unrelated requests retain width witnesses. -/
-def ordinary (s : Scan x b) (libs : List Relr.Dynamic.Mixed.Image) : Record → Action :=
+@[macro_inline] def ordinary (s : Scan x b) (libs : List Relr.Dynamic.Mixed.Image) : Record → Action :=
   let indices := (Application.requests x).map (Application.index s.obj ·.decl)
   fun r =>
     if r.padding then .data []

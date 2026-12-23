@@ -10,7 +10,7 @@ open LinkObjects Relr.Elf
 /-- A caller can already be located when its target still lacks a base.
 Read just its opcode to select a candidate. Placement, instruction bytes
 and resolved operands are all checked again after the substitution. -/
-private def opcodes (j : Job) (names : List (List Nat)) (b : ByteArray) (relax stripped : Bool) :
+@[macro_inline] private def opcodes (j : Job) (names : List (List Nat)) (b : ByteArray) (relax stripped : Bool) :
     LinkPlan.Site → Option Nat :=
   let ps := segments b
   let known := if stripped then
