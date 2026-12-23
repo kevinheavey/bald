@@ -79,7 +79,7 @@ Sources [COFF](https://github.com/llvm/llvm-project/tree/llvmorg-23.1.1/lld/test
 
 The [`pe_lld_upstream` Cargo target](lld/main.rs) has a Rust test for each of the 565 paths in the register. The ports run Bald via its `lld-link` and `ld.lld` personalities. The [pinned fixtures](lld/fixtures) retain the original assembly, IR, YAML, binary inputs and FileCheck expectations. Rust executes the command sequences, including dependent link steps, in a separate temporary directory per case. The Cargo target runs directly from the checked-in fixtures.
 
-Put the LLVM 23 tools and GNU-compatible utilities (`echo`, `sed`, `tar`, etc.) on `PATH`. For LTO cases, install Bald's matching LLVM 23 helper beside the test binary or set `BALD_LTO_ADAPTER` to its path. A few upstream fixtures use Python 3 for data generation or as a distributed ThinLTO worker.
+Put the LLVM 23 tools and GNU-compatible utilities (`echo`, `sed`, `tar`, etc.) on `PATH`, or name an LLVM 23 prefix such as `/usr/lib/llvm-23` in `BALD_TEST_NEWER_LLVM`. For LTO cases, install Bald's matching LLVM 23 helper beside the test binary or set `BALD_LTO_ADAPTER` to its path. A few upstream fixtures use Python 3 for data generation or as a distributed ThinLTO worker.
 
 ```sh
 BALD_REQUIRE_PE_LLD=1 cargo test --profile ci-test --locked -p bald --test pe_lld_upstream

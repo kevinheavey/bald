@@ -334,7 +334,8 @@ APT_PKGS=(hyperfine lld llvm llvm-dev libzstd-dev libclang-rt-18-dev
           pkg-config libfreetype-dev libx11-dev libxext-dev libgl-dev libegl-dev
           g++-aarch64-linux-gnu g++-riscv64-linux-gnu g++-powerpc64le-linux-gnu
           g++-powerpc64-linux-gnu g++-powerpc-linux-gnu g++-arm-linux-gnueabihf
-          g++-s390x-linux-gnu gcc-sparc64-linux-gnu libstdc++6-sparc64-cross g++-sh4-linux-gnu gcc-m68k-linux-gnu
+          g++-s390x-linux-gnu gcc-sparc64-linux-gnu libc6-dev-sparc64-cross libstdc++6-sparc64-cross
+          g++-sh4-linux-gnu gcc-m68k-linux-gnu libc6-dev-m68k-cross
           g++-14-loongarch64-linux-gnu qemu-user-static)
 # On Ubuntu 24.04 binutils itself provides ld.gold (binutils-gold is virtual).
 command -v ld.gold >/dev/null 2>&1 || APT_PKGS+=(binutils-gold)
