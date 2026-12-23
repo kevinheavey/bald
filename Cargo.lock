@@ -2394,6 +2394,7 @@ dependencies = [
 name = "bald-elf-code-fill"
 version = "3.0.0"
 dependencies = [
+ "bald-aarch64-encoding",
  "bald-binary-read",
  "bald-bumpalloc",
  "bald-elf-loongarch",
@@ -3112,6 +3113,7 @@ dependencies = [
 name = "bald-elf-incr-errata"
 version = "2.0.0"
 dependencies = [
+ "bald-aarch64-encoding",
  "bald-aarch64-errata",
  "bald-aarch64-errata-types",
  "bald-binary-read",

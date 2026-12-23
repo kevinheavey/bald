@@ -1750,6 +1750,10 @@ See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
   it refuses them ("recompile with -fPIC"). An undefined weak thread-local
   sits at TP offset 0. A checked `MOVW_PREL` field that cannot hold the
   distance to 0 fails the link (GNU ld truncates it).
+- **Code padding** is no-ops in GNU mode, with or without a linker script (GNU
+  ld uses zeros, an undefined instruction, under a script that gives no fill).
+  LLD mode writes zeros, except in `.init` and `.fini`, whose fragments run
+  into each other across their padding (they crash when lld links them).
 - Consecutive relocations at one offset are applied one by one, so the last
   wins, as in LLD; GNU ld composes them as the ABI describes. No assembler
   emits such a pair.

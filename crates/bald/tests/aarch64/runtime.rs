@@ -1,6 +1,7 @@
 use bald_test_support_base::cross::{Cross, gnu_and_qemu, link_glibc, run_glibc};
+use bald_test_support_base::elf_tools::{bald_ok, clang_object};
 use bald_test_support_cross_tools::aarch64_glibc;
-use bald_test_support_drivers::write_fixture;
+use bald_test_support_drivers::{elf_flavor, write_fixture};
 use bald_test_support_elf::aarch64::A;
 use bald_test_support_lld::{Flavor, reference_lld};
 
@@ -177,5 +178,39 @@ fn lld_mode_keeps_the_headers_out_of_the_code() {
         let bald = load_flags(&t, "bald");
         assert_eq!(bald[0], want, "bald {args:?}: {bald:?}");
         assert_eq!(t.run("bald", &[]).1, Some(34), "{args:?}");
+    }
+}
+
+/// Fragments of `.init` run into each other, across any alignment padding, so
+/// that padding must execute: zero is an undefined instruction. GNU ld's own
+/// scripts do the same for `.text`, whose padding a `-r` link keeps.
+#[test]
+fn fragments_fall_through_their_alignment_padding() {
+    let Some((_, qemu)) = gnu_and_qemu("aarch64-linux-gnu-gcc", &["qemu-aarch64-static", "qemu-aarch64"]) else {
+        eprintln!("skipping: no aarch64 cross toolchain or qemu");
+        return;
+    };
+    let t = A::new();
+    for section in [".init", ".text"] {
+        let head = format!(".section {section},\"ax\"\n.globl _start\n_start: mov w0, #6\n");
+        let tail = format!(".section {section},\"ax\"\n.p2align 5\nadd w0, w0, #1\nmov w8, #93\nsvc #0\n");
+        let name = &section[1..];
+        let target = ["-target", "aarch64-linux-gnu"];
+        let head = clang_object(&t.path(&format!("{name}1.s")), &head, &target);
+        let tail = clang_object(&t.path(&format!("{name}2.s")), &tail, &target);
+        for personality in ["gnu", "lld"] {
+            if (section, personality) == (".text", "lld") {
+                continue;
+            }
+            let flavor = ["-flavor", elf_flavor(personality)];
+            let (whole, partial, joined) = (t.path("whole"), t.path("partial.o"), t.path("joined"));
+            bald_ok(&whole, &flavor, &[&head, &tail]);
+            bald_ok(&partial, &[&flavor[..], &["-r"]].concat(), &[&head, &tail]);
+            bald_ok(&joined, &flavor, &[&partial]);
+            for image in [whole, joined] {
+                let status = std::process::Command::new(qemu).arg(&image).status().unwrap();
+                assert_eq!(status.code(), Some(7), "{section} {personality} {}: {status}", image.display());
+            }
+        }
     }
 }
