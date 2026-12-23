@@ -36,3 +36,7 @@ PadVersion	macho-unwind	src/lib.rs	.copy_from_slice(&[1, 0, 1, 0x78, 16])	.copy_
 PadGrow	macho-unwind	src/lib.rs	length.checked_add(gap)	length.checked_add(gap - 1)	some 8	some 7	UnwindPad	padded
 PadLength	macho-unwind	src/lib.rs	gap.len().checked_sub(4)	gap.len().checked_sub(5)	some 10	some 9	UnwindPad	padded
 PadCarry	macho-unwind	src/lib.rs	return last;	return None;	some 9	some 5	UnwindPad	padded
+ThunkPage	macho-thunks	src/lib.rs	(i128::from(target & !0xfff) - i128::from(at & !0xfff)) >> 12	(i128::from(target) - i128::from(at)) >> 12	some (some 2953052176)	some (some 2416181264)	MachoThunk	thunk
+ThunkRange	macho-thunks	src/lib.rs	(-(1 << 20)..(1 << 20)).contains(&pages)	(-(1 << 20)..=(1 << 20)).contains(&pages)	some none	some (some 2424307728)	MachoThunk	thunk
+ThunkReach	macho-thunks	src/lib.rs	(-i128::from(REACH)..i128::from(REACH)).contains(&distance)	(-i128::from(REACH)..=i128::from(REACH)).contains(&distance)	some false	some true	MachoThunk	direct_iff
+ThunkAlign	macho-thunks	src/lib.rs	(place ^ target) & 3 == 0	(place ^ target) & 1 == 0	some false	some true	MachoThunk	direct_iff

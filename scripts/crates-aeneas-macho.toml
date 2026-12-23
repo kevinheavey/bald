@@ -48,3 +48,9 @@ roots = ["crate::pad_contribution_gaps"]
 include = ["bald_binary_read::_"]
 cases = "UnwindPadCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], UnwindPad = ["padded"] }
+
+[macho-thunks]
+roots = ["crate::encode", "crate::direct"]
+include = ["bald_aarch64_encoding::_", "bald_binary_read::endian::_"]
+cases = "MachoThunkCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], MachoBytes = [], MachoWords = [], MachoThunk = ["direct_iff", "thunk"] }

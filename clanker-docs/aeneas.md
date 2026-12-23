@@ -327,6 +327,17 @@ relocations store.
   would store there. The compact arm64 stub is refused exactly when one of its
   relocations is. The reference has no 32-bit ARM either, so the theorems for
   those stubs give the address that the instructions compute.
+- [MachoThunk](../verification/aeneas/MachoThunk.lean): the reference has no branch
+  thunks either. At any address, the words of a thunk are what the reference's
+  branch or page relocations store, and `encode` refuses a thunk exactly when
+  they do. A branch goes straight to its target exactly when its own relocation
+  fits.
+
+These parts of the thunk crate have no theorem:
+
+- `route` writes `encode`'s bytes through `ImageMut`, a raw pointer, and finds the
+  thunk in a hash map. The planner that assigns thunks uses hash maps too.
+- `watched` and `island_shift` write no output bytes.
 
 For PE, `--format pe` reads [crates-aeneas-pe.toml](../scripts/crates-aeneas-pe.toml)
 and [crates-aeneas-pe-mutations.tsv](../scripts/crates-aeneas-pe-mutations.tsv).
