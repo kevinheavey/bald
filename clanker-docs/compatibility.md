@@ -506,6 +506,12 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   inflate that table or wrap the location counter at high kernel addresses.
 - A `MEMORY` region declared twice is a warning (lld refuses). Region
   expressions depending on script symbols are unsupported in `TYPE`.
+- In LLD mode padding up to an empty section at the end of a `PHDRS` LOAD with
+  its own load address (`AT>`) is not loaded, and takes no `AT>` room. LLD
+  loads it, and moves the next section's load address past it (LLD #64571).
+- In GNU mode an assignment ahead of every input (`f = g;` or `--defsym=f=g`)
+  keeps archive members from being extracted for `f`, unless `-u`, `EXTERN`,
+  the entry or an earlier expression asked for it, as in GNU ld.
 - `MEMORY` without SECTIONS replaces the layout in GNU mode, with every
   section an orphan. In LLD mode the default layout stays, and each section
   enters the region its flags select, or continues the last one an INSERTed
@@ -1792,6 +1798,9 @@ See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
   symbols are not scanned. A site near the start of an input section larger
   than the branch range gets its stub right before that section, where lld
   puts it after the section and reaches it through range-extension thunks.
+- Erratum stubs follow the last code of an output section, not a table that a
+  script puts behind it (`.fini_array` between symbols in `.text`), which a
+  program would walk into.
 - **`--fix-cortex-a53-835769`** works as in GNU ld (lld lacks it).
 - **Branch protection.** `GNU_PROPERTY_AARCH64_FEATURE_1_AND` is also merged
   from `.ARM.attributes`' `aeabi_feature_and_bits`, as mold does. A group
