@@ -686,6 +686,61 @@ fn wrap_redirects_references_from_bitcode() {
     }
 }
 
+/// i386 `/wrap` names are decorated also when bitcode alone names the machine,
+/// loose or in an archive: without `/machine` the call reached `f`.
+#[test]
+fn wrap_reads_the_machine_from_bitcode() {
+    let Some(library) = library() else {
+        return;
+    };
+    let t = P::new();
+    let target = "i686-pc-windows-msvc";
+    for mode in ["-flto", "-flto=thin"] {
+        let entry = cc(&t, "entry", "int f(void); int entry(void) { return f(); }", target, mode);
+        let wrapper = cc(&t, "wrapper", "int __wrap_f(void) { return 42; }", target, mode);
+        let real = cc(&t, "real", "int f(void) { return 9; }", target, mode);
+        let all = archive(&t, "all", &[&entry, &wrapper, &real], false);
+        for inputs in [vec![entry, wrapper, real], vec![all]] {
+            run(Command::new(env!("CARGO_BIN_EXE_bald"))
+                .args(["-flavor", "link", "--no-fork", "/nodefaultlib", "/entry:entry", "/subsystem:console"])
+                .args(["/safeseh:no", "/wrap:f", "/include:_entry"])
+                .arg("--lto-library")
+                .arg(&library)
+                .path_arg("/out", &t.path("app.exe"))
+                .args(&inputs)
+                .env("BALD_CACHE", "0"));
+            assert_runs_42(&t.path("app.exe"));
+        }
+    }
+}
+
+/// LLD resolves references by their original names before `/wrap` renames
+/// them, so a bitcode reference to a wrapped name loads the archive member
+/// that defines it, as a native one does. That member's initializers run.
+#[test]
+fn a_wrapped_bitcode_reference_loads_the_original_definition() {
+    let Some(library) = library() else {
+        return;
+    };
+    let t = P::new();
+    let target = "x86_64-pc-windows-msvc";
+    for mode in ["-fno-lto", "-flto", "-flto=thin"] {
+        let entry = cc(&t, "entry", "int f(void); int entry(void) { return f(); }", target, mode);
+        let wrapper = cc(&t, "wrapper", "int __wrap_f(void) { return 42; }", target, mode);
+        let member = cc(
+            &t,
+            "member",
+            "__attribute__((used, section(\".extra\"))) int registered = 7; int f(void) { return 9; }",
+            target,
+            mode,
+        );
+        let member = archive(&t, "member", &[&member], false);
+        run(command(&t, &library, "x64").arg("/wrap:f").args([&entry, &wrapper, &member]).env("BALD_CACHE", "0"));
+        assert_eq!(pe_section_bytes(&t.path("app.exe"), b".extra")[..4], [7, 0, 0, 0], "{mode}");
+        assert_runs_42(&t.path("app.exe"));
+    }
+}
+
 /// lld-link's LTO tuning, which Chromium-style Windows ThinLTO builds pass:
 /// `/opt:lldltojobs=`, `/opt:lldltocgo=` (the code-generation level),
 /// `/opt:lldltopartitions=`, `/lldltocachepolicy:` and `-mllvm:` with a

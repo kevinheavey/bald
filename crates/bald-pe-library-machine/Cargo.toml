@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-llvm-irsymtab.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

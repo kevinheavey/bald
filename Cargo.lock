@@ -19821,6 +19821,7 @@ dependencies = [
 name = "bald-pe-library-machine"
 version = "2.0.0"
 dependencies = [
+ "bald-llvm-irsymtab",
  "tempfile",
 ]
 

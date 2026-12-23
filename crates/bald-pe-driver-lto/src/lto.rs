@@ -17,6 +17,8 @@ struct Input<'a> {
     bitcode: bald_llvm_lto::native::NativeInput<'a>,
     name: String,
     summary: &'a [u8],
+    /// `summary` with `--wrap` applied to its references (LLD links; else `summary`).
+    wrapped: &'a [u8],
     empty: &'a [u8],
     machine: u16,
     compiled: bool,
@@ -78,6 +80,12 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
     pub fn is_summary(&self, data: &[u8]) -> bool {
         self.summaries.contains_key(&(data.as_ptr() as usize))
     }
+    /// The view of a summary whose references `--wrap` renamed, for an LLD
+    /// link, which loads archives by the original names first. `None` for
+    /// native data.
+    pub fn wrapped_summary(&self, data: &[u8]) -> Option<&'link [u8]> {
+        self.summaries.get(&(data.as_ptr() as usize)).map(|key| self.inputs[key].wrapped)
+    }
     pub fn directive_view(&self, data: &[u8]) -> Option<&'link [u8]> {
         self.summaries.get(&(data.as_ptr() as usize)).map(|key| self.inputs[key].empty)
     }
@@ -106,7 +114,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             return Ok(Some(input.empty));
         }
         let object =
-            coff::CoffObject::parse(input.name.clone(), input.summary).map_err(bald_error_core::Error::into_anyhow)?;
+            coff::CoffObject::parse(input.name.clone(), input.wrapped).map_err(bald_error_core::Error::into_anyhow)?;
         let symbols: Vec<_> = object
             .symbols
             .iter()
@@ -468,17 +476,24 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             } else {
                 summary_with_options::<false>(machine, metadata, linker_options)?
             };
-            if let Some(renamed) = bald_pe_command_symbols::rewrite(&summary, &self.wrap.renames) {
+            let mut wrapped = bald_pe_command_symbols::rewrite(&summary, &self.wrap.renames);
+            // GNU ld renames before loading archives, LLD after.
+            if self.comdats.gnu_ld
+                && let Some(renamed) = wrapped.take()
+            {
                 summary = renamed;
             }
             let summary = self.context.storage().retain(summary).as_slice();
+            let wrapped = wrapped.map_or(summary, |renamed| self.context.storage().retain(renamed).as_slice());
             // Retain directives even after compilation so default-library and
             // weak-alias discovery see the same input contracts on every pass.
             let empty = summary_object(machine, linker_options, &[])?;
             let empty = self.context.storage().retain(empty).as_slice();
             self.summaries.insert(summary.as_ptr() as usize, key);
+            self.summaries.insert(wrapped.as_ptr() as usize, key);
             self.summaries.insert(empty.as_ptr() as usize, key);
-            self.inputs.insert(key, Input { bitcode, name: name.clone(), summary, empty, machine, compiled: false });
+            self.inputs
+                .insert(key, Input { bitcode, name: name.clone(), summary, wrapped, empty, machine, compiled: false });
         }
         let input = &self.inputs[&key];
         let data = if input.compiled && self.comdats.gnu_ld { input.empty } else { input.summary };
@@ -678,7 +693,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
                             .then_some(name.clone())
                     })
                     .collect();
-                modules.insert(input.summary.as_ptr() as usize, (module, strong));
+                modules.insert(input.wrapped.as_ptr() as usize, (module, strong));
             }
             self.comdats.strong =
                 bald_pe_lto_policy::select(&objects.iter().map(Arc::as_ref).collect::<Vec<_>>(), &modules);

@@ -42,6 +42,13 @@ fn library_machine(mut read: impl FnMut(u64, &mut [u8]) -> Option<()>) -> Option
     if &head != b"!<arch>\n" {
         return machine(&head);
     }
+    let (at, _) = first_member(&mut read)?;
+    read(at, &mut head)?;
+    machine(&head)
+}
+
+/// The place and size of an archive's first object.
+fn first_member(mut read: impl FnMut(u64, &mut [u8]) -> Option<()>) -> Option<(u64, u64)> {
     let mut at = 8;
     // Past the symbol indexes (an ARM64X library's EC index too) and the
     // long-name table, if any.
@@ -51,8 +58,7 @@ fn library_machine(mut read: impl FnMut(u64, &mut [u8]) -> Option<()>) -> Option
         let name = std::str::from_utf8(&header[..16]).ok()?.trim_end();
         let size: u64 = std::str::from_utf8(&header[48..58]).ok()?.trim().parse().ok()?;
         if !matches!(name, "/" | "//" | "/SYM64/" | "/<ECSYMBOLS>/") && !name.starts_with("__.SYMDEF") {
-            read(at + 60, &mut head)?;
-            return machine(&head);
+            return Some((at + 60, size));
         }
         at += 60 + size + (size & 1);
     }
@@ -83,12 +89,42 @@ pub fn coff_data_machine(data: &[u8]) -> Option<u16> {
     data_machine(data).and_then(Machine::coff)
 }
 
+/// COFF machine of the target LLVM bitcode was compiled for.
+pub fn bitcode_machine(data: &[u8]) -> Option<u16> {
+    let triple = std::str::from_utf8(bald_llvm_irsymtab::target_triple(data)?).ok()?;
+    triple_machine(triple)
+}
+
+/// [`bitcode_machine`] of an archive's first member.
+pub fn archived_bitcode_machine(data: &[u8]) -> Option<u16> {
+    if !data.starts_with(b"!<arch>\n") {
+        return None;
+    }
+    let (at, size) = first_member(reader(data))?;
+    let at = usize::try_from(at).ok()?;
+    bitcode_machine(data.get(at..at.checked_add(usize::try_from(size).ok()?)?)?)
+}
+
+/// COFF machine of an LLVM target triple's architecture.
+fn triple_machine(triple: &str) -> Option<u16> {
+    match triple.split('-').next()? {
+        "x86_64" => Some(0x8664),
+        "aarch64" | "arm64" => Some(0xaa64),
+        "i386" | "i486" | "i586" | "i686" => Some(0x014c),
+        _ => None,
+    }
+}
+
 fn data_machine(data: &[u8]) -> Option<Machine> {
-    library_machine(|at, buffer| {
+    library_machine(reader(data))
+}
+
+fn reader(data: &[u8]) -> impl FnMut(u64, &mut [u8]) -> Option<()> + '_ {
+    |at, buffer| {
         let at = usize::try_from(at).ok()?;
         buffer.copy_from_slice(data.get(at..at.checked_add(buffer.len())?)?);
         Some(())
-    })
+    }
 }
 
 /// Retarget SDK paths once a regular command-line input supplies the machine.
