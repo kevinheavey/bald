@@ -480,7 +480,7 @@ output than the tests do. No Lean linker is needed.
 | | PE/COFF | WebAssembly | Mach-O |
 | --- | --- | --- | --- |
 | Long histories of incremental edits | 57 | 60 | 63 |
-| Large real programs | [58, finished](pe-real-programs.md) | 61 | 64 |
+| Large real programs | [58, finished](pe-real-programs.md) | 61 | [64, finished](macho-apps.md) |
 | Unusual options and generated inputs | 59 | 62 | 65 |
 
 - **Histories.** Add the checkers to the [relink fuzzers](../scripts/README.md#relink-fuzzing).
