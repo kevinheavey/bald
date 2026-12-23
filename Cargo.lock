@@ -762,7 +762,6 @@ name = "bald-args-pe-conflicts"
 version = "26.0.0"
 dependencies = [
  "anyhow",
- "bald-args-pe",
  "bald-args-state",
 ]
 
@@ -812,6 +811,7 @@ name = "bald-args-pe-mingw"
 version = "32.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-pe",
  "bald-args-state",
 ]
 
@@ -822,6 +822,7 @@ dependencies = [
  "anyhow",
  "bald-args-common",
  "bald-args-diagnostics",
+ "bald-args-output-mode",
  "bald-args-parse-c",
  "bald-args-pe",
  "bald-args-pe-compat",

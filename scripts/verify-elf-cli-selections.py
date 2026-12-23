@@ -697,9 +697,6 @@ def main():
                                 package="bald-args-state",
                                 extra_args=("-Z", "stubbing", "-Z", "restrict-vtable", "--solver", "minisat"),
                                 cbmc_args=("--arrays-uf-always", "--object-bits", "12"))
-        verify_policy_harnesses(("only_llvm_style_script_search_can_see_later_directories",),
-                                ("mode == ParserDriver::Native && policy == ScriptSearch::AtExplicitScript",),
-                                package="bald-args-pe-gnu")
         verify_loader_string_harnesses()
         linker = build_linker("bald")
     with tempfile.TemporaryDirectory(prefix="bald-selections-") as directory:

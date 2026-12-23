@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+bald-args-pe.workspace = true
 bald-args-state.workspace = true
 
 [lints]

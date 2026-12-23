@@ -814,7 +814,7 @@ Counts are from 2026-12-23. Count again with
 | 97 | Command-line state and shared options | `args` | 39 | `args-build-elf`, `args-build-id`, `args-diagnostics`, `args-last-wins`, `args-parser`, `args-script-command`, `args-spelling`, `args-state`, `args-values` |
 | 98 | **Finished.** [Option tables, response files and native commands](aeneas.md#option-tables-and-response-files) | `args` | 1 stays | `args-native`, `driver-options`, `native-argv`, `relink-args`, `response-bytes` |
 | 99 | ELF and Mach-O option parsing | `args` | 28 | `args-macho`, `args-parse-a`, `args-parse-b`, `args-parse-macho`, `lld-lto-options`, `macho-driver-ld64` |
-| 100 | PE option parsing | `args` | 34 | `args-parse-pe`, `args-pe`, `args-pe-compat`, `args-pe-conflicts`, `args-pe-defaults`, `args-pe-gnu`, `args-pe-mingw`, `args-pe-options`, `args-pe-values`, `pe-driver-lld-options`, `pe-driver-load` |
+| 100 | PE option parsing | `args` | 0 | Finished |
 | 101 | PE, PDB and CodeView | `pe` | 19 | `codeview-reindex`, `pdb-msf`, `pdb-msf-write`, `pe-incr-gaps`, `pe-incr-ordered-state`, `pe-pseudo-reloc`, `pe-write-headers`, `pe-write-validate` |
 | 102 | Mach-O and WebAssembly | `macho` or `wasm` | 14 | `macho-commands`, `macho-core`, `macho-dylib-plan`, `macho-fat`, `macho-incr-chain-pages`, `macho-linkedit`, `macho-patch-saved`, `wasm-compress` |
 | 103 | ELF patches: relocations and unwind records | `relink` | 42 | `elf-replace-copies`, `elf-replace-eh`, `elf-replace-reach`, `elf-replace-reloc`, `elf-replace-reloc-aarch64`, `elf-replace-reloc-riscv64`, `elf-replace-spans`, `elf-replace-unwind` |

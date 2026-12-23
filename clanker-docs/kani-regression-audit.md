@@ -113,7 +113,7 @@ and an expected assertion failure. All bounds below are part of the result.
 | 5a250810ee | Gap | X97 detects a merged intermediate boundary taking the reserved slot for LLD's final CANTUNWIND row |
 | 5525da65ed | Partial | X98 catches empty SFrame sections reaching the planner. X99 checks that only the sections consumed by a successful plan are dropped |
 | 146c135559 | Partial | X101 detects the old unaligned Mach-O string table after both indirect symbols and a caller-supplied reservation |
-| 91d7ea35ce | Gap | X102–X103 catch the explicit maximum PE function padding count collapsing to the default at parse time or when the driver selects the amount |
+| 91d7ea35ce | Gap | [PePadding](../verification/aeneas/PePadding.lean) and [PeFunctionPadding](../verification/aeneas/PeFunctionPadding.lean) catch the explicit maximum PE function padding count collapsing to the default at parse time or when the driver selects the amount |
 | e32095b596 | Partial | A native test catches a temporary guard changing attributes on a source name that may have been reused after rename |
 | 2469b071d4 | Gap | X107 catches a second removal after rollback when the failed link used a redirected output |
 | cd85b67fd4 | Gap | X108 detects eager Wasm symbol lookups on type indices that may exceed the symbol count |
@@ -122,7 +122,7 @@ and an expected assertion failure. All bounds below are part of the result.
 | 418de39cda | Gap | X111 catches rollback of modified bytes even when metadata and change time match |
 | 615b1e9e73 | Gap | X112 detects stale TLS section alignments in encoded ELF headers after placement |
 | f55c37a1f0 | Gap | X113 detects reserved growth bytes published as Mach-O section contents |
-| 0c7bf76617 | Gap | X114 catches dropping explicit SECTIONS directives under GNU defaults |
+| 0c7bf76617 | Gap | [PeDefinitions](../verification/aeneas/PeDefinitions.lean) catches dropping explicit SECTIONS directives under GNU defaults |
 | 92c0e6498b | Gap | X115 detects a PE SECTION sentinel counting the relocation section twice |
 | 5f974a8855 | Gap | X116 detects GNU garbage collection losing an ordinary object definition requested with `-u` |
 | 1e58cda0e2 | Partial | X117 detects loss of the LLVMgold index list option for a regular partition |
@@ -179,7 +179,7 @@ and an expected assertion failure. All bounds below are part of the result.
 | 11362691e1 | Partial | X196 catches an explicit Wasm table displacing the implicit call target at index zero |
 | cfa78535b3 | Gap | X197 catches stale debug ranges when an unchanged object regains a live section |
 | 9f55df78a7 | Partial | X198 catches dropping an unchanged caller when a rebuilt archive is absent from the link list |
-| bc8e614b99 | Gap | X213 catches splitting MinGW LLD names at colons by checking all output ranges in order |
+| bc8e614b99 | Gap | [PeExclusions](../verification/aeneas/PeExclusions.lean) catches splitting MinGW LLD names at colons for operands of any length |
 
 The direct replays above caught restored historical decisions.
 X52 tests admission because the current type cannot hold the nil index.

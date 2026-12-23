@@ -21,7 +21,7 @@ from pathlib import Path
 from queue import SimpleQueue
 
 from kani_coverage import INCOMPLETE
-from kani import (ARRAY_CRATES, EXPLICIT_ARRAYS, KANI_VERSION, MINISAT_CRATES, PE_PADDING_BOUNDS, ROOT,
+from kani import (ARRAY_CRATES, EXPLICIT_ARRAYS, KANI_VERSION, MINISAT_CRATES, ROOT,
                   balanced_shards, installed_version, kani_environment, minisat_options, mutation_groups)
 
 MAX_WORKERS = 3
@@ -99,7 +99,7 @@ def catalog(root):
             previous = number
             targets.add((proof, harness))
             add(name, location, Path(proof), harness, before, after, assertion, int(covers))
-        if len(targets) != 24:
+        if len(targets) != 20:
             raise ValueError("Incomplete composition catalog")
     return cases
 
@@ -162,9 +162,7 @@ def verify(root, env, command, case):
 
     crate = case.proof.parts[1]
     cmd = [*command, "--output-format", "terse", "--jobs", "1"]
-    if crate == "bald-pe-driver-lld-options":
-        cmd.extend(PE_PADDING_BOUNDS)
-    elif crate in MINISAT_CRATES:
+    if crate in MINISAT_CRATES:
         cmd.extend(minisat_options(crate))
     elif crate in ARRAY_CRATES:
         cmd.extend(EXPLICIT_ARRAYS)
@@ -232,7 +230,7 @@ def replay_batch(root, cases):
 def parallel_batches(cases):
     # Keep the largest solver jobs isolated.
     exclusive = {
-        "bald-pdb-msf", "bald-layout-dyn-gnu-order", "bald-args-parse-b", "bald-args-parse-pe",
+        "bald-pdb-msf", "bald-layout-dyn-gnu-order", "bald-args-parse-b",
     }
     shared = {case.name: case for case in cases if case.proof.parts[1] not in exclusive}
     groups = sorted(mutation_groups(shared.values()), key=lambda group: group[0], reverse=True)

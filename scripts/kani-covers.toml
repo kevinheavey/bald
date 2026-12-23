@@ -9,10 +9,6 @@
 unbiased_addend_iff_loaded_address_is_correct = 1
 relr_bitmap_emits_exactly_the_advertised_slots = 2
 
-[bald-args-pe-options]
-mingw_version_components_survive_a_later_subsystem_name = 2
-relocation_conflict_precedes_incompatible_ordering_requests = 2
-
 [bald-pe-incr-gaps]
 "proofs::aligned_allocation_accounts_for_padding_growth_and_remainder" = 4
 
@@ -21,9 +17,6 @@ relocation_conflict_precedes_incompatible_ordering_requests = 2
 
 [bald-eh-frame-rewrite]
 "cie_proofs::conversion_preserves_signed_data_alignment" = 1
-
-[bald-pe-driver-lld-options]
-"proofs::padding_respects_each_objects_compile_flags" = 6
 
 [bald-args-state]
 file_requests_conflict_by_kind_and_only_read_the_active_winner = 4

@@ -36,3 +36,38 @@ ReadOnce	native-argv	src/lib.rs	self.consumed += 1;	self.consumed += 2;	some ([4
 NulPath	native-argv	src/lib.rs	bytes.contains(&0)	bytes.contains(&1)	none	some ([255, 0], 1)	NativeHex	payload_exact
 ReferenceName	native-argv	src/response.rs	hex.strip_prefix("40")	hex.strip_prefix("")	some [255]	some [64, 255]	NativeLine	reference_exact
 HeaderPlace	native-argv	src/lib.rs	"-run" | "--run" => 1	"-run" | "--run" => 0	some [4, 27, 1, 30]	some [27, 4, 1, 30]	NativeLine	line_exact
+EntryNative	args-pe	src/entry.rs	Self::NamedAfterOmission if native_msvc	Self::NamedAfterOmission if !native_msvc	(some (true, true), some (false, true))	(some (false, true), some (true, true))	PeEntry	entry_exact
+EntryMissing	args-pe	src/entry.rs	Self::MissingName { .. } => Self::MissingName { omitted: true },	Self::MissingName { .. } => Self::MissingName { omitted: false },	some (true, false)	some (false, false)	PeEntry	entry_exact
+EmulationTable	args-pe	src/lib.rs	"--enable-extra-pep-debug" => true,	"--enable-extra-pep-debug" => false,	(some (some 24), some none)	(some none, some (some 24))	PeEmulation	known_exact
+EmulationSide	args-pe	src/lib.rs	let first = if invalid_on_i386 {	let first = if !invalid_on_i386 {	(some none, some (some 21))	(some (some 21), some none)	PeEmulation	first_refused
+OutputName	args-pe	src/lib.rs	boundary.filter(|&at| is(path[at], b'.'))	boundary.filter(|&at| !is(path[at], b'.'))	some [97, 46, 98, 47, 120, 46, 108, 105, 98]	some [97, 46, 98, 46, 108, 105, 98]	PeOutputName	name_exact
+HeaderChoice	args-pe	src/lib.rs	"allowbind" => &mut self.allow_bind,	"allowbind" => &mut self.allow_isolation,	some (some (true, false))	some (some (false, true))	PeProtection	choice_exact
+ExclusionDriver	args-parse-pe	src/lib.rs	if lld { &[','] }	if !lld { &[','] }	(some (some (3, 1)), some (some (1, 3)))	(some (some (1, 3)), some (some (3, 1)))	PeExclusions	names_exact
+ExclusionTrim	args-parse-pe	src/lib.rs	list.trim_start_matches(separators)	list.trim_start_matches(',')	some (some (2, 1))	some (some (0, 5))	PeExclusions	names_exact
+ExclusionLast	args-parse-pe	src/lib.rs	unwrap_or((list, ""))	unwrap_or(("", list))	some (some (3, 0))	some (some (0, 3))	PeExclusions	names_exact
+SwitchRelocations	args-pe-gnu	src/lib.rs	pe.fixed = false;	pe.fixed = true;	some (false, some true, false)	some (true, some true, false)	PeHeaderSwitch	chain_exact
+SwitchBind	args-pe-gnu	src/lib.rs	pe.header.allow_bind = arg != "--no-bind"	pe.header.allow_bind = arg == "--no-bind"	(some (false, none, false), some (false, none, true))	(some (false, none, true), some (false, none, false))	PeHeaderSwitch	single_exact
+ScriptSearchMode	args-pe-gnu	src/lib.rs	Self::Native | Self::Ld => ScriptSearch::AtExplicitScript	Self::Native | Self::Ld => ScriptSearch::ParsedDirectories	some 1	some 2	PeParserMode	script_policy
+EmulationWidth	args-pe-gnu	src/lib.rs	Emulation::I386Pe => GnuPeTable::I386	Emulation::I386Pe => GnuPeTable::Amd64	some (some true)	some (some false)	PeParserMode	configured_table
+ConflictLimit	args-pe-conflicts	src/lib.rs	if limit == 1	if limit == 2	(some (true, 75, false), some (true, 2, true))	(some (true, 1, true), some (true, 75, false))	PeConflicts	report_exact
+ConflictHint	args-pe-conflicts	src/lib.rs	let hint = if mingw {	let hint = if !mingw {	(some (true, 77, false), some (true, 75, false))	(some (true, 75, false), some (true, 77, false))	PeConflicts	report_exact
+ImageExtension	args-pe-defaults	src/lib.rs	(true, _) => "dll",	(true, _) => "exe",	some [120, 46, 100, 108, 108]	some [120, 46, 101, 120, 101]	PeDefaults	image_exact
+LibraryRefused	args-pe-defaults	src/lib.rs	!pe.no_implib	pe.no_implib	some false	some true	PeDefaults	library_exact
+AutoImportNo	args-pe-mingw	src/lib.rs	eq_ignore_ascii_case("no") => Ok(false)	eq_ignore_ascii_case("no") => Ok(true)	some (some false)	some (some true)	PeAutoImport	switch_exact
+AutoImportSlot	args-pe-mingw	src/lib.rs	"auto-import" => pe.auto_import =	"auto-import" => pe.allow_duplicate_weak =	some (some true)	some none	PeAutoImport	switch_exact
+ModeDefault	args-pe-mingw	args-pe:src/lib.rs	self.auto_import.get_or_insert(true)	self.auto_import.get_or_insert(false)	some (some true)	some (some false)	PeAutoImport	last_request
+IgnoredWinmd	args-pe-compat	src/lib.rs	name == "winmd" => value.eq_ignore_ascii_case("no")	name == "winmd" => !value.eq_ignore_ascii_case("no")	(some true, some false)	(some false, some false)	PeIgnored	ignored_exact
+PluginEmpty	args-pe-compat	src/lib.rs	option.starts_with("thinlto-index-only=")	option.starts_with("thinlto-index-only==")	some (some true)	some none	PePluginOption	index_dropped
+PluginValue	args-pe-compat	src/lib.rs	| "dwo_dir" => value.is_some()	| "dwo_dir" => value.is_none()	(some (some false), some none)	(some none, some (some false))	PePluginOption	plugin_exact
+XlinkJoined	args-pe-compat	src/lib.rs	if operand.is_empty() {	if !operand.is_empty() {	some (some 2)	some (some 0)	PeXlink	joined_exact
+XlinkWord	args-pe-compat	src/lib.rs	("Xlink" | "delayload"	("delayload"	(some (some 6), some (some 4))	(some none, some none)	PeXlink	separate_exact
+IndexCleared	args-pe-compat	src/lib.rs	thin.index_only.request(list)	thin.index_only.request(list.or(Some(Path::new(""))))	some (some (some 1))	some (some none)	PeIndexList	last_list
+PaddingLargest	args-pe-values	src/lib.rs	Some(n) => FunctionPadding::Bytes(n),	Some(u32::MAX) => FunctionPadding::MachineDefault, Some(n) => FunctionPadding::Bytes(n),	(some (true, some 4294967295), some (false, none))	(some (true, none), some (false, none))	PePadding	padding_exact
+SwitchSlot	args-pe-values	src/lib.rs	pe.header.nx_compat = boolean	pe.header.high_entropy_va = boolean	some (true, false)	some (false, true)	PeSwitch	switch_exact
+VersionKept	args-pe-values	src/mingw.rs	pe.header.subsystem_version = pe.header.mingw_subsystem_version;	pe.header.subsystem_version = (6, 0);	some (8, 12)	some (6, 12)	PeVersions	history_exact
+DllShared	args-pe-options	src/pe.rs	mode.set_platform_shared::<true>()	mode.set_platform_shared::<false>()	some (true, true, false)	some (false, true, false)	PeDll	dll_selected
+NoBind	pe-driver-lld-options	src/lib.rs	if !pe_args.header.allow_bind	if pe_args.header.allow_bind	some 2560	some 512	PeCharacteristics	dll_exact
+PaddingBytes	pe-driver-lld-options	src/lib.rs	FunctionPadding::Bytes(bytes) => bytes,	FunctionPadding::Bytes(bytes) => if bytes == u32::MAX { 6 } else { bytes },	some [4294967295]	some [6]	PeFunctionPadding	padding_exact
+PaddingMark	pe-driver-lld-options	src/lib.rs	HOT_PATCH: u32 = 1 << 14	HOT_PATCH: u32 = 1 << 13	some [6]	some [11]	PeFunctionPadding	padding_exact
+DefinitionOrigins	pe-driver-load	src/lib.rs	gnu && origin == DefinitionOrigin::Positional	gnu && origin == DefinitionOrigin::DefOption	some ["option"]	some ["positional"]	PeDefinitions	directives_exact
+BaseFront	args-pe-values	src/lib.rs	Ok((number(reserve)?, if WITH_COMMIT	Ok((number(if WITH_COMMIT { reserve } else { value })?, if WITH_COMMIT	some (some 16)	some none	PeBase	base_exact

@@ -12,7 +12,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 24 harnesses with 120 goals. Native
+goals. The current Kani catalog covers 20 harnesses with 87 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -746,20 +746,6 @@ does not unwind the entire linker over an unbounded input.
   The shared payload size conversion is also checked for every `usize`,
   including the first length above 32 bits. The proof substitutes
   diagnostic formatting and backtrace handling.
-* [X102](../crates/bald-args-pe-values/src/padding_proofs.rs) checks missing and
-  empty values, up to ten decimal or leading-zero octal bytes, and either hex
-  prefix with zero to nine suffix bytes. Arbitrary ASCII covers invalid digits
-  and overflow. Check the exact value or the original error argument and
-  unchanged slot. [X103](../crates/bald-pe-driver-lld-options/src/proofs.rs)
-  starts from every setting and 16-bit machine code. Check rejection or
-  the selected count and the effect on one decoded object. The proof
-  equates the production CodeView reader to a single-record accessor
-  for an optional compile record with arbitrary flags. A companion uses
-  this accessor on two independently marked objects, varying explicit
-  32-bit counts, prior padding, hotpatch compatibility and the native
-  x64 override. A native test parses three COFF objects. The Kani
-  proofs exclude outer COFF parsing and code layout.
-
 ### Further historical replays
 
 * X107 checked the real redirect
@@ -812,13 +798,6 @@ does not unwind the entire linker over an unbounded input.
   zerofill sections in reverse order. Vary the virtual base and file offset
   independently. For representable extents and private tails, check segment
   spans, addresses, offsets and visible sizes. Only diagnostics are stubbed.
-
-* [X114](../crates/bald-pe-driver-load/src/proofs.rs) merges two decoded definitions
-  under GNU defaults, each with one read or write SECTIONS directive and an
-  independently chosen positional or `/DEF:` origin. The section names may match or
-  differ. With other metadata empty and space for both decoded entries, the proof
-  checks the length, section name and flag of each directive after appending
-  the merged result and then an empty definition.
 
 * X115, now the [FinalSections](../verification/aeneas/FinalSections.lean) and
   [SectionNumbers](../verification/aeneas/SectionNumbers.lean) proofs, checks
@@ -1334,15 +1313,6 @@ than one bucket, a later first row and the order of name lookups.
   output slot. Losing the private tail exposes reserve bytes. This checks the live
   path independently of the deleted plan cache.
 
-* [X213](../crates/bald-args-parse-pe/src/exclusions.rs) checks the PE exclusion
-  rule on every Unicode scalar and compares the real split iterator against an
-  independent byte scanner on every ASCII operand of up to five bytes under both
-  drivers. The complete ordered sequence of offsets and lengths checks up to
-  three fields, including duplicates, empty fields and embedded colons. A native
-  test exercises joined and separate options, Unicode names, list selection,
-  appending and operand consumption. Restoring GNU delimiters for LLD changes
-  the resulting names.
-
 ## Production fault replay
 
 The [composition catalog](../scripts/kani-compositions.tsv) assigns
@@ -1383,7 +1353,7 @@ needed the original Git history. They checked ten more goals on the fixed
 commits and expected assertion failures on their parents.
 
 ```sh
-python3 scripts/kani-mutations.py --exact X209 X210 X211 X212 X213
+python3 scripts/kani-mutations.py --exact X209 X210 X211 X212
 ```
 
 X184–X198 cover 15 more distinct fixes from the [same sample](kani-regression-audit.md).
@@ -1411,17 +1381,17 @@ X108–X125 each cover one historical decision. Run X120 and X124 through Aeneas
 Kani 0.68.0 from a committed revision.
 
 ```sh
-python3 scripts/kani-mutations.py --exact X113 X114
+python3 scripts/kani-mutations.py --exact X113
 python3 scripts/kani-mutations.py --exact X122
 scripts/check-crates-aeneas.py --format args /path/to/aeneas relink-args
 scripts/check-wasm-width-aeneas.sh /path/to/aeneas
 ```
 
-For X97–X99 and X101–X103, run
+For X97, X99 and X101, run
 
 ```sh
-python3 scripts/kani.py --parallel bald-arm-exidx bald-layout-bin-sframe bald-macho-linkedit bald-args-pe-values bald-pe-driver-lld-options
-python3 scripts/kani-mutations.py --exact X97 X99 X101 X102 X103
+python3 scripts/kani.py --parallel bald-arm-exidx bald-layout-bin-sframe bald-macho-linkedit
+python3 scripts/kani-mutations.py --exact X97 X99 X101
 ```
 
 For X88–X93, run

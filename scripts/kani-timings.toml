@@ -14,7 +14,6 @@
 # X106–X125. Rounded local Kani 0.68 estimates under concurrent load.
 # Include earlier harnesses when updating multi-proof suites.
 bald-macho-commands = 60
-bald-pe-driver-load = 55
 bald-script-dot-offset = 20
 # Hosted Actions runs 48637741967 and 48781625870. Adjust the five
 # refactored suites using local measurements. PE gap, ordered state and Mach-O
@@ -30,8 +29,6 @@ bald-arm-exidx = 45
 bald-layout-bin-sframe = 15
 # Mach-O signature sizing and the PE padding checks (local Kani 0.68).
 bald-macho-linkedit = 50
-bald-args-pe-values = 35
-bald-pe-driver-lld-options = 75
 # Local suite time with two concurrent cache decoder checks.
 bald-input-format = 70
 # Scale 198 seconds in run 49757028071 by the local ratio (174 / 222)
@@ -56,12 +53,10 @@ bald-args-parse-a = 285
 bald-args-parse-macho = 120
 # Mean of 49661498055 and 49670538548, scaled by the local ratio with
 # splitter-only loop discovery and four workers (215 / 459).
-bald-args-pe-options = 200
 # Scale the mean of runs 49626612068, 49640437227 and 49653928728 by
 # the local time ratios after excluding backtrace formatting and tuning
 # worker counts (168 / 335, 100 / 195 and 144 / 228 respectively).
 bald-args-parse-b = 70
-bald-args-parse-pe = 95
 bald-layout-dyn-strings = 120
 # Two checked map slots and a separate memcmp bound for X196.
 bald-elf-replace-eh = 150
@@ -72,7 +67,6 @@ bald-args-diagnostics = 125
 bald-elf-replace-population = 80
 bald-pe-write-headers = 140
 bald-pe-incr-gaps = 127
-bald-args-pe-defaults = 110
 bald-elf-replace-unwind = 100
 bald-args-state = 97
 bald-pe-incr-ordered-state = 87
@@ -92,8 +86,6 @@ bald-elf-replace-symtab = 55
 # times from runs 49653928728, 49661498055 and 49670538548, rounded
 # to five seconds with a five-second minimum.
 bald-args-build-elf = 50
-bald-args-pe-conflicts = 45
-bald-args-pe-mingw = 45
 bald-codeview-reindex = 5
 bald-elf-replace-reach = 50
 bald-gc-unwind = 40
@@ -128,7 +120,6 @@ bald-wasm-compress = 50
 
 # Full runs 49557978264 and 49577038700.
 bald-args-macho = 110
-bald-args-pe-compat = 100
 bald-elf-replace-reloc = 135
 
 # Three PE name and placement proofs share one invocation.

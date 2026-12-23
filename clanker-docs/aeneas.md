@@ -95,7 +95,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 219 Kani harnesses:
+The suite replaced 253 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -494,6 +494,35 @@ The suite replaced 219 Kani harnesses:
   and keeps every byte of its operand (Kani checked names of four bytes).
   [ReportPaths](../verification/aeneas/ReportPaths.lean): where a garbage collection report,
   a time trace and a separate debug file go, for any names.
+
+- PE command lines, from the 34 Kani harnesses of eleven crates:
+  - [PeSwitch](../verification/aeneas/PeSwitch.lean): a slash switch such as `/nxcompat:no` replaces its own setting, and a
+    refused value changes nothing. [PeProtection](../verification/aeneas/PeProtection.lean) covers the five that need
+    lld-link's option table. [PeHeaderSwitch](../verification/aeneas/PeHeaderSwitch.lean): GNU's switches
+    for DLL characteristics, where a relocation switch also decides those it depends on.
+  - [PeAutoImport](../verification/aeneas/PeAutoImport.lean) and [PeVersions](../verification/aeneas/PeVersions.lean): automatic imports and
+    MinGW's subsystem version after any number of options, given the parsed numbers.
+    [PeIndexList](../verification/aeneas/PeIndexList.lean): the last ThinLTO index list. [PeEntry](../verification/aeneas/PeEntry.lean): the
+    entry request after any number of options.
+  - [PeXlink](../verification/aeneas/PeXlink.lean): `--Xlink` forwards its operand unchanged, whatever it is.
+    [PePluginOption](../verification/aeneas/PePluginOption.lean) and [PeIgnored](../verification/aeneas/PeIgnored.lean): which options are
+    ignored. [PeExclusions](../verification/aeneas/PeExclusions.lean): the names in an exclusion list of any length.
+  - [PePadding](../verification/aeneas/PePadding.lean) and [PeBase](../verification/aeneas/PeBase.lean): `/functionpadmin` and
+    `/base` read any number in any radix, if an
+    ASCII character starts and ends the operand. [PeFunctionPadding](../verification/aeneas/PeFunctionPadding.lean): the padding
+    of any number of objects. The theorem takes the flags of each compile record as given,
+    and a native test reads them from COFF objects.
+  - [PeDefaults](../verification/aeneas/PeDefaults.lean) and [PeOutputName](../verification/aeneas/PeOutputName.lean): the default image, import
+    library and side files for paths of any bytes. [PeConflicts](../verification/aeneas/PeConflicts.lean): which conflict
+    or bad size is reported. [PeEmulation](../verification/aeneas/PeEmulation.lean): the first option that the
+    emulation refuses. [PeParserMode](../verification/aeneas/PeParserMode.lean): what the parser asks of its mode.
+  - [PeDll](../verification/aeneas/PeDll.lean), [PeCharacteristics](../verification/aeneas/PeCharacteristics.lean) and
+    [PeDefinitions](../verification/aeneas/PeDefinitions.lean): the output mode after `/dll`, the header bits of the
+    resolved options, and the section directives of any number of definition files that merge
+    without running out of room.
+
+  The handler of `bald-args-pe-options` as a whole is too large for these theorems. Native tests
+  check that each address option leaves the other requests alone.
 
 Lean models only what the fork declares. If the caller of such a closure reads
 the captured variables afterwards, the generated Lean does not type-check.

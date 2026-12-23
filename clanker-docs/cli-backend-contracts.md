@@ -176,8 +176,7 @@ GNU PE exposes six pairs of options that set or clear independent DLL characteri
 The survey compares GNU ld 2.44 with named and automatically selected Bald drivers. It reads the six bits at offset 70 in the PE optional header and checks the DLL flag separately. For both PE32 and PE32+ EXEs and DLLs it checks defaults, all 144 ordered pairs of double-dash switches, single occurrences under both dash forms, and two histories that set or clear all six bits. The inventory check requires all spellings in these six GNU families to have an expected effect. All 2,052 links passed. These checks cover the encoded flags. Runtime loader enforcement lies beyond the CLI handoff.
 
 ```sh
-cargo kani --tests -p bald-args-pe-gnu --harness one_gnu_pe_header_request_preserves_the_other_five_choices
-cargo kani --tests -p bald-pe-driver-lld-options --harness resolved_pe_options_select_only_their_documented_header_bits
+scripts/check-crates-aeneas.py --format args ~/aeneas args-pe-gnu pe-driver-lld-options
 python3 scripts/verify-pe-relocation-options.py --linker target/release/bald --gnu-ld ld.bfd
 ```
 
@@ -199,7 +198,7 @@ Eight complete single-object links produced byte-identical output before and aft
 
 
 ```sh
-cargo kani --tests -p bald-args-pe-gnu --harness distinct_native_parser_modes_preserve_their_distinguishing_choices --harness automatic_parser_keeps_the_configured_gnu_option_table
+scripts/check-crates-aeneas.py --format args ~/aeneas args-pe-gnu
 cargo test --locked -p bald-args-pe-gnu --test parser_driver
 cargo test --locked -p bald-driver-options --test operand_groups --test gnu_emulation
 python3 scripts/verify-pe-image-base.py --linker target/release/bald
@@ -250,7 +249,7 @@ The survey makes 346 comparisons with BFD. It crosses explicit, seeded, disabled
 Three alternating Callgrind pairs compared optimized public parsers built from the same checkout before and after the change. Each invocation parses one command 100 times. Median guest instructions changed by +0.10% for ordinary GNU ELF, +0.12% for LLVM ELF, +0.07% for implicit x64 PE, +0.23% for a seeded i386 DLL and +0.11% for LLVM MinGW. The 64-switch DLL case changed by +0.17% and alternating PE selectors by −0.08%. These measurements cover parsing on the Cloud host.
 
 ```sh
-cargo kani --tests -p bald-args-pe --harness first_incompatible_gnu_pe_spelling_depends_on_the_selected_emulation
+scripts/check-crates-aeneas.py --format args ~/aeneas args-pe
 cargo test -p bald-args --test arguments -- pe_numeric_policies
 python3 scripts/verify-pe-image-base.py --linker target/debug/bald
 ```
@@ -324,9 +323,7 @@ On verification commit 959f648bca, 40 of the 2,596 comparisons exposed the LLVM 
 ```sh
 cargo test --locked -p bald-driver-options --test coff_effects --test inventory
 cargo test --locked -p bald-args-pe-options --test relocation_policy
-cargo kani --tests -p bald-args-pe-options --harness coff_fixed_and_dynamicbase_replace_only_their_own_option
-cargo kani --tests -Z stubbing -p bald-args-pe-options --harness relocation_conflict_precedes_incompatible_ordering_requests
-cargo kani --tests -p bald-args-pe-gnu --harness gnu_pe_relocation_defaults_and_dependency_step
+scripts/check-crates-aeneas.py --format args ~/aeneas args-pe-values args-pe-conflicts args-pe-gnu
 cargo kani --tests -Z stubbing -p bald-pe-write-headers --harness pe_protection_options_survive_header_encoding
 python3 scripts/verify-pe-relocation-options.py --linker target/release/bald --gnu-ld ld.bfd
 ```
@@ -523,7 +520,7 @@ The Kani harness starts with two parsed direct object inputs, one text and one c
 The original discrepancy was found with the reference linker. Kani independently rejected the previous resolver when the native object came first in a DLL link with an implicit output and enabled import library. The exact image-name assertion failed. Checking all five symbolic choices on that previous implementation exceeded the cloud host's memory, so the negative run fixes the five choices to that single case. The positive run on the correction keeps all five symbolic.
 
 ```sh
-cargo kani --tests -Z stubbing -p bald-args-pe-defaults --harness first_object_and_explicit_out_determine_pe_image_and_import_library_names
+scripts/check-crates-aeneas.py --format args ~/aeneas args-pe-defaults
 cargo test --locked -p bald-args-pe-defaults
 python3 scripts/verify-cli-auto-handoff.py --linker target/debug/bald --native-operands-only
 ```
@@ -543,9 +540,9 @@ The existing PE resolver harness now checks the two fixture filenames against Ru
 The executable survey runs 440 producer cases with the named Bald driver, the automatic driver where an object supplies machine evidence, and pinned lld-link. It covers explicit output overriding definition names, implicit output, dotfiles, directory names with dots, raw filename bytes, PDB and map names, repeated and empty `/IMPLIB`, and `/NOIMPLIB` before and after an explicit library. It checks file locations, PE machine and DLL flags, the PDB signature, and that each requested map has content. In 260 cases it links a separate executable with pinned lld-link against the produced import archive and reads the exact DLL name and symbol from the consumer's PE import table. The definition-only cases run the named drivers. The 12 colliding-path cases check Bald's existing rejection before it writes files and pinned lld-link's choice to leave the image at the colliding path. Bald's previous production commit failed 168 of the 440 producer cases. On `4210753bbd` all producer and consumer checks passed.
 
 ```sh
-cargo kani --tests -p bald-args-pe --harness coff_side_output_replaces_only_the_last_dot_in_the_last_component
+scripts/check-crates-aeneas.py --format args ~/aeneas args-pe
 scripts/check-crates-aeneas.py --format pe ~/aeneas pe-definition-types
-cargo kani --tests -Z stubbing -p bald-args-pe-defaults --harness leading_dot_output_yields_the_lld_link_import_library
+scripts/check-crates-aeneas.py --format args ~/aeneas args-pe-defaults
 cargo test --locked -p bald-args-pe-defaults
 python3 scripts/verify-pe-output-names.py --linker target/debug/bald
 ```
@@ -654,7 +651,7 @@ The COFF survey checks 360 links for x86-64 executables and DLLs. It varies all 
 Kani checks the production PE functions that supply these two fields to the writer for all combinations of their boolean inputs, all three terminal-server settings and both image kinds. It checks seven optional-header bits, three file-header bits and the absence of any other bits in either contribution. It starts from resolved PE options, with the remaining fields held at their defaults. With unwind 12, all 422 checks passed (four unreachable) and both coverage probes were reached. Wiring the removable-media bit to the network setting failed the corresponding assertion.
 
 ```sh
-cargo kani --tests -p bald-pe-driver-lld-options --harness resolved_pe_options_select_only_their_documented_header_bits
+scripts/check-crates-aeneas.py --format args ~/aeneas pe-driver-lld-options
 cargo kani --tests -Z stubbing -p bald-args-parse-macho --harness explicit_icf_disable_overrides_every_prior_request
 cargo build --locked -p bald --bin bald
 python3 scripts/verify-native-fixed-aliases.py --bald target/debug/bald
@@ -719,7 +716,7 @@ A second proof assigns seven independent 16-bit values to the OS, image and subs
 
 ```sh
 cargo test --locked -p bald-args --test arguments -- next_batch50_pe pe_numeric_policies mingw_forwarded
-cargo kani --tests -Z stubbing -p bald-args-pe-options --harness mingw_version_components_survive_a_later_subsystem_name
+scripts/check-crates-aeneas.py --format args ~/aeneas args-pe-values
 cargo kani --tests -Z stubbing -p bald-pe-write-headers
 python3 scripts/verify-pe-version-options.py --bald target/debug/bald --gnu-ld ld.bfd
 ```
@@ -790,8 +787,7 @@ The public parser regression exercises the original command and recovery by late
 The Kani harness calls the production diagnostic selector with both conflict kinds, independent stack and heap error presence, either driver hint and every 64-bit error-limit value. It checks whether a second diagnostic is present, the winning operand, and each byte of the selected literal or hint. The numeric error payloads are two distinct fixtures. Error destruction and host backtraces are stubbed. The executable comparisons exercise formatting and delivery to stderr. A separate finalizer harness checks which conflict wins when both relocation and ordering requests are incompatible. Changing the truncation condition from `limit == 1` to `limit <= 1` failed the diagnostic assertion for an unlimited invocation.
 
 ```sh
-cargo kani --tests -Z stubbing -p bald-args-pe-conflicts --harness coff_size_errors_respect_conflict_priority_and_the_selected_driver_limit
-cargo kani --tests -Z stubbing -p bald-args-pe-options --harness relocation_conflict_precedes_incompatible_ordering_requests
+scripts/check-crates-aeneas.py --format args ~/aeneas args-pe-conflicts
 python3 scripts/verify-pe-size-options.py --bald target/debug/bald
 ```
 
@@ -811,7 +807,7 @@ Two forwarding harnesses call the production MinGW translator. For both separate
 
 ```sh
 cargo kani --tests -p bald-args-parser --harness only_owned_error_limits_replace_the_winning_value_and_error
-cargo kani --tests -Z stubbing -p bald-args-pe-compat --harness mingw_xlink_forwards_the_selected_operand_verbatim --harness mingw_joined_xlink_leaves_the_following_word_unclaimed
+scripts/check-crates-aeneas.py --format args ~/aeneas args-pe-compat
 cargo kani --tests -Z stubbing -p bald-args-last-wins --harness forwarded_assignment_only_replaces_a_translated_base_when_claimed_and_matching
 cargo test --locked -p bald-args --test arguments -- pe_numeric_policies
 python3 scripts/verify-pe-size-options.py --bald target/debug/bald
@@ -1153,7 +1149,7 @@ The surveys passed 2,556 COFF and MinGW links and 184 ELF report links, includin
 Across 22 optimized small-link fixtures, three alternating Callgrind pairs per fixture compared the parent production binary with both fixes. The output bytes matched in every pair. Median instructions changed by −0.3663% for the disabled ELF file report, −0.0335% for the active file report, −0.0228% for an ordinary COFF entry, +0.0158% for a named entry following omission, and +0.0428% for repeated COFF entry and omission. The full range was −0.3663% to +0.0428%. Both builds used the same compiler and release settings with default features and LTO disabled. These measurements include process startup and do not measure large-link elapsed time.
 
 ```sh
-cargo kani --tests -p bald-args-pe --harness every_coff_entry_transition_preserves_the_winning_name_and_omission_rule
+scripts/check-crates-aeneas.py --format args ~/aeneas args-pe
 scripts/check-crates-aeneas.py --format args ~/aeneas args-common
 python3 scripts/verify-coff-entry-resolution.py --linker target/release/bald
 python3 scripts/verify-elf-gc-report.py --linker target/release/bald
@@ -1193,7 +1189,7 @@ On x86-64, `PeArgs` stayed at 1,368 bytes and the resolved `Args` at 5,320 bytes
 The first 256-object response-file comparison gave +0.3631% median instructions. Twelve more pairs gave +0.2143% comparing medians and +0.0670% comparing means. Baseline runs ranged from 2,247,320 to 2,259,693 instructions and fixed runs from 2,246,836 to 2,260,316. A three-pair 64-object probe gave +0.7591%. Two runs of the same symbolized fixed binary differed by 11,140 instructions, mostly in Rayon idle waiting, work search and deque stealing. Six single-threaded pairs on the 256-object input gave +0.0256%. These measurements leave large-link wall time open.
 
 ```sh
-cargo kani --tests -Z stubbing -p bald-args-pe-mingw --harness coff_auto_import_keeps_the_last_explicit_request_in_either_mingw_order
+scripts/check-crates-aeneas.py --format args ~/aeneas args-pe-mingw
 cargo test --locked -p bald-args-parse-pe --test auto_import
 python3 scripts/verify-pe-auto-import.py --linker target/release/bald --gnu-ld ld.bfd
 ```
@@ -1218,7 +1214,7 @@ The twenty pinned compatibility keys account for 22 accepted forms. A separate l
 
 ```sh
 cargo test --locked -p bald-args-pe-compat --test compatibility_forms
-python3 scripts/kani.py bald-args-pe-compat
+scripts/check-crates-aeneas.py --format args ~/aeneas args-pe-compat
 python3 scripts/verify-pe-output-names.py --linker target/release/bald
 ```
 
@@ -1274,7 +1270,8 @@ Pinned ld64.lld can publish a summary and imports while reporting that the nativ
 On this x86-64 host the sizes of `ThinLto`, LLVM adapter `Options` and Wasm `Options` stayed at 104, 256 and 1,440 bytes. Three alternating, CPU-pinned Callgrind pairs used the standalone Wasm release linker with ThinLTO enabled, one thread and incremental linking disabled. Both binaries ran from the same path. The one-object, 32-object and one-bitcode-index workloads produced byte-identical artifacts. Median guest instructions changed by +0.6502%, +0.3187% and +0.0102%. On a separate one-object symbol profile, 4,301 of the 4,420 additional instructions were under Rust startup's `pthread_getattr_np`. The inclusive cost of `bald_wasm::main` increased by 81 instructions. Three additional one-object pairs with the universal debug linker and process forking disabled changed median instructions by −0.0002% for COFF and +0.0481% for Mach-O. Mach-O counts varied by about 5% between individual runs. These measurements cover this Cloud host and these fixtures. Bare-metal elapsed time remains open.
 
 ```sh
-python3 scripts/kani.py bald-args-pe-compat bald-lto-index
+scripts/check-crates-aeneas.py --format args ~/aeneas args-pe-compat
+python3 scripts/kani.py bald-lto-index
 cargo build --locked -p bald --bin bald
 python3 scripts/verify-thin-index-selection.py --linker target/debug/bald
 ```

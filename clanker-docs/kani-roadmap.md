@@ -109,7 +109,8 @@ with their [original faults](../scripts/crates-aeneas-mutations.tsv).
   X110–X111, X148 and X155), plus the `verification/` link-cache and
   Mach-O replay probes. MEM1, INIT2 and DRV3 went back to Open and INIT1
   to Partial. The GC closure's native mutation replay now runs against
-  `bald-gc-closure`, and X213 moved with the PE options to
+  `bald-gc-closure`, and X213, now the
+  [PeExclusions](../verification/aeneas/PeExclusions.lean) theorem, moved with the PE options to
   `bald-args-parse-pe`.
 - Close a row only with a linked production path, an independent oracle,
   stated bounds and assumptions, reachable witnesses for the material
