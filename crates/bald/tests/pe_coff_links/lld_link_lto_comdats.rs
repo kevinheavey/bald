@@ -170,3 +170,46 @@ fn lld_unrelated_bitcode_does_not_make_a_weak_external_load_a_lazy_member() {
         assert_lto_exit(&expected, &actual, 7, format_args!("{mode}: hook stays the weak default"));
     }
 }
+
+/// The regular LTO output refers to an inline function whose kept copy a
+/// ThinLTO module's output defines. Bitcode defined that name before code
+/// generation, so a library member defining it too, and needing what nothing
+/// provides, stays out.
+#[test]
+fn lto_outputs_reference_to_another_output_loads_no_library_member() {
+    skip_unless!(lto_tools(), "skipping: clang, clang++ or llvm-dlltool missing");
+    let t = P::new();
+    let runtime = compile(&t, "rt.c", RUNTIME, &[]);
+    let kernel32 = t.import_lib("kernel32", &["ExitProcess"]).unwrap();
+    let shared = "__declspec(noinline) inline int shared(int x) { static int calls; return x * 3 + calls++; }\n";
+    let unneeded = compile(
+        &t,
+        "unneeded.cpp",
+        &format!("{shared}int missing(int);\nint unneeded(int x) {{ return missing(shared(x)); }}\n"),
+        &[],
+    );
+    let user = compile(
+        &t,
+        "user.cpp",
+        "extern \"C\" int first(int), second(int);\nextern \"C\" int pmain() { return first(6) + second(7); }\n",
+        &[],
+    );
+    let modes = ["-flto", "-flto=thin"];
+    for first_mode in modes {
+        for second_mode in modes {
+            let label = format!("{}{}", first_mode.trim_start_matches('-'), second_mode.trim_start_matches('-'));
+            let first = format!("{shared}extern \"C\" int first(int x) {{ return shared(x) + 1; }}\n");
+            let second = format!("{shared}extern \"C\" int second(int x) {{ return shared(x) + 1; }}\n");
+            let first = compile(&t, &format!("first-{label}.cpp"), &first, &[first_mode]);
+            let second = compile(&t, &format!("second-{label}.cpp"), &second, &[second_mode]);
+            let library = t.llvm_ar(&format!("{label}.lib"), &[&unneeded, &first, &second]);
+            let [expected, actual] = lto_link_both(
+                &t,
+                &label,
+                &[&runtime, &user, &library, &kernel32],
+                format_args!("{label}: bald loads the unneeded member"),
+            );
+            assert_lto_exit(&expected, &actual, 42, format_args!("{label}"));
+        }
+    }
+}
