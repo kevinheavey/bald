@@ -124,3 +124,55 @@ fn arm64_assembler_resolved_adr_keeps_function_pointer_identity() {
 fn arm64e_authenticated_own_pointers_follow_entry_thunks() {
     exercise(true, false, false);
 }
+
+/// A function that moves leaves a jump where other objects reach it. Its
+/// other names went to the code, so two names of one function compared
+/// unequal.
+#[test]
+fn every_name_of_a_moved_function_keeps_one_address() {
+    bald_test_support_host_tools::skip_unless!(have_tools(), "skipping: LLVM Mach-O tools unavailable");
+    for arch in ["arm64", "x86_64"] {
+        for alias in [".globl _alias\n_alias:", "_alias:", ".globl _alias\n.set _alias, _helper"] {
+            let t = Md::new();
+            let object = |name: &str, source: &str| {
+                t.cc_for(&format!("{arch}-apple-macos11"), name, &format!("{source}\n.subsections_via_symbols\n"))
+            };
+            let inputs = |nops: usize| {
+                [
+                    object(
+                        "helper.s",
+                        &format!(
+                            ".text\n.p2align 4\n.globl _helper\n_helper:\n{alias}\n{}ret\n\
+                             .data\n.p2align 3\n.globl _own, _other\n_own: .quad _helper\n_other: .quad _alias",
+                            "nop\n".repeat(nops)
+                        ),
+                    ),
+                    object("anchor.s", ".text\n.p2align 4\n.globl _anchor\n_anchor: ret"),
+                    object("caller.s", ".data\n.p2align 3\n.globl _ptr\n_ptr: .quad _helper"),
+                ]
+            };
+            for (step, nops) in [20, 160, 400, 20].into_iter().enumerate() {
+                let result = Command::new(bald_executable())
+                    .args(["--no-fork", "--threads=1", "--stats", "--incremental", "-dylib", "-arch", arch])
+                    .args(["-platform_version", "macos", "11", "11", "-install_name", "/self.dylib"])
+                    .arg("-no_fixup_chains")
+                    .arg("-o")
+                    .arg(t.path("out"))
+                    .args(inputs(nops))
+                    .env("BALD_CACHE", t.path("cache"))
+                    .checked_output();
+                let log = String::from_utf8(result.stderr).unwrap();
+                assert!(step == 0 || log.contains("patch-link"), "{arch} {alias} {nops}: {log}");
+                let image = std::fs::read(t.path("out")).unwrap();
+                let symbols = symbol_table(&image);
+                let address = |name: &str| symbols.iter().find(|s| s.name == name).unwrap().n_value;
+                let pointer = |name: &str| Le::get_at::<u64>(&read_at_vmaddr(&image, address(name), 8).unwrap(), 0);
+                assert_eq!(pointer("_own"), pointer("_ptr"), "{arch} {alias} {nops}");
+                assert_eq!(pointer("_other"), pointer("_ptr"), "{arch} {alias} {nops}");
+                if alias.starts_with(".globl") {
+                    assert_eq!(address("_alias"), address("_helper"), "{arch} {alias} {nops}");
+                }
+            }
+        }
+    }
+}

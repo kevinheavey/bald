@@ -762,6 +762,9 @@ pub fn prepare(
         }
     }
     let mut thunks = Vec::new();
+    // Where in their code the thunked names are, and where other names that
+    // must keep their address are defined.
+    let (mut entries, mut fixed) = (FxHashMap::default(), Vec::new());
     // What the patch now places, by address: a jump left at a moved name's
     // old address must not land on it (an atom of several names re-placed
     // over its old self moves the later ones within it).
@@ -769,7 +772,7 @@ pub fn prepare(
     let mut body_users = FxHashSet::default();
     let mut implicit = vec![None; objects.len()];
     for (&name, &def) in &globals {
-        let Def::Section { obj, sect, .. } = def else {
+        let Def::Section { obj, sect, value } = def else {
             continue;
         };
         let Some(index) = global_index(name) else {
@@ -781,6 +784,9 @@ pub fn prepare(
         let addr = bald_macho_reloc_target::final_addr(&out_secs, &placements, &objects, def);
         // A name dead stripping dropped had no live reference to keep.
         if !held || addr == global.addr || global.addr == 0 {
+            if held && global.addr != 0 {
+                fixed.push((obj, sect, value));
+            }
             continue;
         }
         let body_address = global.flags & GlobalState::INTERIOR != 0
@@ -793,6 +799,7 @@ pub fn prepare(
                 continue;
             }
             if !exported_weak {
+                fixed.push((obj, sect, value));
                 continue;
             }
             return fail(format!("{} has a displaced address held by image metadata", global.name));
@@ -839,6 +846,9 @@ pub fn prepare(
             return fail(format!("{} moves and its old address no longer meets its alignment", global.name));
         }
         thunks.push(Thunk { name, at: global.addr, target: addr });
+        if entries.insert((obj, sect, value), (global.addr, addr)).is_some_and(|(at, _)| at != global.addr) {
+            return fail(format!("{} and another name of its code would have different addresses", global.name));
+        }
     }
     if !body_users.is_empty() {
         let pull = bald_macho_incr_refs::consumers(state, &old_set, &body_users);
@@ -847,9 +857,30 @@ pub fn prepare(
         }
         return Err(Refusal::More { pull, imports: Vec::new(), lost: Vec::new() });
     }
+    // A function's other names have its address: the entry jump's.
+    if fixed.iter().any(|place| entries.contains_key(place)) {
+        return fail("a moved function has another name, which must keep its own address");
+    }
+    if !entries.is_empty() {
+        let thunked: FxHashSet<NameId> = thunks.iter().map(|thunk| thunk.name).collect();
+        for (&name, &def) in &globals {
+            let Def::Section { obj, sect, value } = def else {
+                continue;
+            };
+            let Some(&(at, target)) = entries.get(&(obj, sect, value)) else {
+                continue;
+            };
+            if interior.contains(&name) {
+                return fail("a moved function has another name, with a displaced reference");
+            }
+            if !thunked.contains(&name) {
+                thunks.push(Thunk { name, at, target });
+            }
+        }
+    }
     // Functions closer than a thunk apart cannot both keep theirs.
     thunks.sort_unstable_by_key(|thunk| thunk.at);
-    if thunks.windows(2).any(|pair| pair[0].at + THUNK_SIZE > pair[1].at) {
+    if (thunks.windows(2)).any(|pair| pair[0].target != pair[1].target && pair[0].at + THUNK_SIZE > pair[1].at) {
         return fail("two moved functions are too close for their thunks");
     }
     Ok(Mini {
