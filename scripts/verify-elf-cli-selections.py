@@ -12,7 +12,7 @@ import tempfile
 from elf_facts import Elf
 from elf_library_search_verification import gnu_library_survey, rooted_script_library_survey
 from reference_lld import reference_lld
-from static_elf_verification import assemble, build_linker, require, verify_policy_harnesses
+from static_elf_verification import assemble, build_linker, require
 
 
 def outcome(work, driver, options):
@@ -659,9 +659,6 @@ def main():
     if args.linker:
         linker = args.linker.resolve(strict=True)
     else:
-        verify_policy_harnesses(("elf_information_precedence_respects_option_ownership_in_every_output_mode",),
-                                ("help survives a later version in conflicting modes", "an entry named --help is data"),
-                                package="bald-args-parse-a", extra_args=("-Z", "stubbing"))
         linker = build_linker("bald")
     with tempfile.TemporaryDirectory(prefix="bald-selections-") as directory:
         work = Path(directory)

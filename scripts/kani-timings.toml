@@ -25,32 +25,26 @@ bald-input-format = 70
 # Local estimates for the installation and page-boundary suites.
 # Two concurrent archive rollback and undo log checks.
 # Includes the scans, traversal and loader induction (X81, X100, X104–X105, X126–X127).
-bald-args-parse-a = 285
 # Scale the mean of runs 49621559645, 49626612068 and 49640437227
 # by the local time ratio after excluding backtrace formatting (143 / 362).
-bald-args-parse-macho = 120
 # Mean of 49661498055 and 49670538548, scaled by the local ratio with
 # splitter-only loop discovery and four workers (215 / 459).
 # Scale the mean of runs 49626612068, 49640437227 and 49653928728 by
 # the local time ratios after excluding backtrace formatting and tuning
 # worker counts (168 / 335, 100 / 195 and 144 / 228 respectively).
-bald-args-parse-b = 70
 # Mean of 49670538548, 49746684828 and 49751306657, scaled by the
 # local ratios for thread selection (209 / 411) and diagnostics
 # (median of three runs, 198 seconds against a 343-second baseline).
-bald-macho-driver-ld64 = 72
 bald-macho-incr-state = 48
 
 # Replace the 20-second default for short suites sharing an invocation
 # and for suites taking at least twice the default. Median individual
 # times from runs 49653928728, 49661498055 and 49670538548, rounded
 # to five seconds with a five-second minimum.
-bald-lld-lto-options = 15
 bald-section-hints = 50
 bald-validate-slots = 10
 
 # Full runs 49557978264 and 49577038700.
-bald-args-macho = 110
 
 # Three PE name and placement proofs share one invocation.
 

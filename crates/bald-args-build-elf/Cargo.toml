@@ -13,6 +13,7 @@ bald-args-unresolved.workspace = true
 anyhow.workspace = true
 bald-args-state.workspace = true
 bald-args-elf.workspace = true
+bald-args-z-loader.workspace = true
 
 [lints]
 workspace = true

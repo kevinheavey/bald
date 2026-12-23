@@ -20,6 +20,7 @@ anyhow.workspace = true
 bald-args-diagnostics.workspace = true
 bald-args-elf.workspace = true
 bald-args-state.workspace = true
+bald-args-z-loader.workspace = true
 bald-args-z-switches.workspace = true
 bald-elf-types.workspace = true
 bald-layout-control.workspace = true

@@ -1,10 +1,59 @@
 use bald_args_diagnostics::Diagnostics;
 use bald_args_state::{CommonState, ElfLinkState};
-use bald_args_unresolved::Severity;
-fn keep_output(link: &mut ElfLinkState, diagnostics: &Diagnostics) {
-    link.unresolved_diagnostics.retain_output();
-    diagnostics.allow_recovered_errors();
+use bald_args_unresolved::{DiagnosticPolicy, Severity};
+
+/// What an option changes in the link's shared diagnostics.
+#[derive(Default)]
+struct Effects {
+    silence: bool,
+    retain_output: bool,
+    force_output: bool,
+    begin_fatal: bool,
 }
+
+/// The frontend, and the state of the link's diagnostics before the option.
+struct Context {
+    lld: bool,
+    ld64: bool,
+    silenced: bool,
+    warnings_are_errors: bool,
+}
+
+fn settle(
+    policy: &mut DiagnosticPolicy,
+    fatal_warnings: &mut bool,
+    no_warnings: &mut bool,
+    context: &Context,
+    flag: &str,
+) -> Option<Effects> {
+    let mut effects = Effects::default();
+    match flag {
+        "--warn-unresolved-symbols" => policy.severity = Severity::Warning,
+        "--error-unresolved-symbols" => policy.severity = Severity::Error,
+        "--noinhibit-exec" | "--noinhibit_exec" if !context.lld || flag == "--noinhibit-exec" => {
+            policy.retain_output();
+            effects.retain_output = true;
+            effects.force_output = true;
+        }
+        "-w" | "--no-warnings" => {
+            effects.silence = !context.ld64 || !context.warnings_are_errors;
+            *no_warnings = effects.silence || context.silenced;
+            if !context.lld && !context.ld64 {
+                policy.retain_output();
+                effects.retain_output = true;
+                *fatal_warnings = false; // lexsup.c: -w clears config.fatal_warnings too.
+            }
+        }
+        "--fatal-warnings" => {
+            effects.begin_fatal = !context.lld && !*fatal_warnings;
+            *fatal_warnings = true;
+        }
+        "--no-fatal-warnings" => *fatal_warnings = false,
+        _ => return None,
+    }
+    Some(effects)
+}
+
 /// Apply canonical diagnostic options. GNU tracks severity separately from forced output.
 pub fn apply(
     common: &mut CommonState<'_>,
@@ -13,31 +62,60 @@ pub fn apply(
     ld64: bool,
     flag: &str,
 ) -> bool {
-    match flag {
-        "--warn-unresolved-symbols" => link.unresolved_diagnostics.severity = Severity::Warning,
-        "--error-unresolved-symbols" => link.unresolved_diagnostics.severity = Severity::Error,
-        "--noinhibit-exec" | "--noinhibit_exec" if !common.mode.lld() || flag == "--noinhibit-exec" => {
-            keep_output(link, diagnostics);
-            diagnostics.force_output();
-        }
-        "-w" | "--no-warnings" => {
-            if !ld64 || !diagnostics.warnings_are_errors() {
-                diagnostics.silence();
-            }
-            common.args.no_warnings = diagnostics.silenced();
-            if !common.mode.lld() && !ld64 {
-                keep_output(link, diagnostics);
-                common.args.fatal_warnings = false; // lexsup.c: -w clears config.fatal_warnings too.
-            }
-        }
-        "--fatal-warnings" => {
-            if !common.mode.lld() && !common.args.fatal_warnings {
-                diagnostics.begin_fatal_warnings();
-            }
-            common.args.fatal_warnings = true;
-        }
-        "--no-fatal-warnings" => common.args.fatal_warnings = false,
-        _ => return false,
+    let context = Context {
+        lld: common.mode.lld(),
+        ld64,
+        silenced: diagnostics.silenced(),
+        warnings_are_errors: diagnostics.warnings_are_errors(),
+    };
+    let args = &mut common.args;
+    let policy = &mut link.unresolved_diagnostics;
+    let Some(effects) = settle(policy, &mut args.fatal_warnings, &mut args.no_warnings, &context, flag) else {
+        return false;
+    };
+    if effects.silence {
+        diagnostics.silence();
+    }
+    if effects.retain_output {
+        diagnostics.allow_recovered_errors();
+    }
+    if effects.force_output {
+        diagnostics.force_output();
+    }
+    if effects.begin_fatal {
+        diagnostics.begin_fatal_warnings();
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::apply;
+    use bald_args_diagnostics::Diagnostics;
+    use bald_args_state::ParseState;
+
+    fn run(lld: bool, ld64: bool, flags: &[&str]) -> (ParseState<'static>, Diagnostics) {
+        let (mut state, diagnostics) = (ParseState::default(), Diagnostics::default());
+        state.set_lld(lld, Vec::new());
+        diagnostics.set_lld(lld);
+        for flag in flags {
+            assert!(apply(&mut state.common, &mut state.elf_link, &diagnostics, ld64, flag), "{flag}");
+        }
+        (state, diagnostics)
+    }
+
+    #[test]
+    fn effects_reach_the_shared_diagnostics() {
+        let (state, diagnostics) = run(false, false, &["--fatal-warnings", "-w"]);
+        assert!(!state.common.args.fatal_warnings && state.common.args.no_warnings);
+        assert!(diagnostics.silenced() && state.elf_link.unresolved_diagnostics.retains_output());
+
+        let (state, diagnostics) = run(true, false, &["--fatal-warnings", "--no-warnings"]);
+        assert!(state.common.args.fatal_warnings && state.common.args.no_warnings);
+        assert!(diagnostics.silenced() && !state.elf_link.unresolved_diagnostics.retains_output());
+
+        let (state, diagnostics) = run(true, false, &["--noinhibit-exec", "--error-unresolved-symbols"]);
+        assert!(!diagnostics.silenced() && state.elf_link.unresolved_diagnostics.retains_output());
+        assert!(!apply(&mut { state }.common, &mut Default::default(), &diagnostics, false, "--noinhibit_exec"));
+    }
 }

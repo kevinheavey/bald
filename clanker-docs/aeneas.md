@@ -123,7 +123,7 @@ load Aeneas and Mathlib before it reads a proof.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 349 Kani harnesses:
+The suite replaced 377 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -802,6 +802,25 @@ The suite replaced 349 Kani harnesses:
   that parsing hints at changes nothing. Any run of hinted and other lookups gives the sections, and
   leaves the table, that lld's lookup by name gives, even if section headers change in between. The
   hash map of names is a model: a list that binds each name to one section.
+- [LinkContract](../verification/aeneas/LinkContract.lean): any run of the ELF options that choose the
+  output kind, where libraries are searched and which undefined references are errors, with
+  libraries and `--push-state` between, up to the verdict of the link (Kani allowed four
+  libraries and four open scopes). [OutputPlatform](../verification/aeneas/OutputPlatform.lean) and
+  [DiagnosticEffects](../verification/aeneas/DiagnosticEffects.lean) cover changes that come from a
+  format or a platform, and the diagnostics that the link shares.
+- [LoaderFlags](../verification/aeneas/LoaderFlags.lean): the `-z` words for the loader and the stack, in
+  any order, for any reader of numbers. The parser of all `-z` words was too large to
+  translate in 15 GB, so these words have a function of their own.
+- [DylibVersions](../verification/aeneas/DylibVersions.lean): the last request for each version of a
+  Mach-O dylib, the first error of a link, and when the inputs choose the format, for any
+  reader and detector. [MachoRequests](../verification/aeneas/MachoRequests.lean): switches that each
+  replace one request. [PlatformVersions](../verification/aeneas/PlatformVersions.lean): the
+  deployment targets after any run of options.
+  [IgnoredOperands](../verification/aeneas/IgnoredOperands.lean): the operands of ignored options.
+- [Ld64Checks](../verification/aeneas/Ld64Checks.lean): which conflict between Mach-O options is
+  reported, and which runtime search paths stay, for any number of paths of any length.
+- [WorkerCounts](../verification/aeneas/WorkerCounts.lean): the worker and partition counts of wasm-ld,
+  for operands of any length.
 
 - PE command lines, from the 34 Kani harnesses of eleven crates:
   - [PeSwitch](../verification/aeneas/PeSwitch.lean): a slash switch such as `/nxcompat:no` replaces its own setting, and a

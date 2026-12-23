@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 
 from elf_facts import Elf
-from static_elf_verification import assemble, build_linker, dynamic_flags, require, section, verify_policy_harnesses
+from static_elf_verification import assemble, build_linker, dynamic_flags, require, section
 
 
 INTERP = "/lib64/ld-linux-x86-64.so.2"
@@ -265,12 +265,6 @@ def main():
     parser.add_argument("--linker", type=Path, help="run the complete links only with this bald-elf")
     linker = parser.parse_args().linker
     if linker is None:
-        transitions = tuple(f"operands_{count}::cli_contract_transition" for count in range(5))
-        verify_policy_harnesses(("cli_contract_defaults", *transitions, "cli_contract_outcome"),
-                                ("partial output changes the provider", "GNU preserves the DSO default after shared output",
-                                 "LLD fatal warning blocks forced archive output",
-                                 "GNU nested pop preserves four operands", "LLD nested pop preserves four operands",
-                                 "four operands with mixed providers and two warnings"), package="bald-args-parse-a")
         linker = build_linker()
     linker = linker.resolve(strict=True)
     gnu, llvm = shutil.which("ld.bfd"), shutil.which("ld.lld")

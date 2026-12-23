@@ -106,11 +106,13 @@ bald-args-state = { path = "crates/bald-args-state", version = "35.0.0" }
 bald-args-coff-error-limit = { path = "crates/bald-args-coff-error-limit", version = "24.0.0" }
 bald-args-gnu-clusters = { path = "crates/bald-args-gnu-clusters", version = "3.0.0" }
 bald-args-last-wins = { path = "crates/bald-args-last-wins", version = "2.0.0" }
+bald-args-macho-switches = { path = "crates/bald-args-macho-switches", version = "1.0.0" }
 bald-args-threads = { path = "crates/bald-args-threads", version = "2.0.0" }
 bald-args-unresolved = { path = "crates/bald-args-unresolved", version = "23.0.0" }
 bald-args-targets = { path = "crates/bald-args-targets", version = "3.0.0" }
 bald-args-types = { path = "crates/bald-args-types", version = "33.0.0" }
 bald-args-values = { path = "crates/bald-args-values", version = "33.0.0" }
+bald-args-z-loader = { path = "crates/bald-args-z-loader", version = "1.0.0" }
 bald-args-z-switches = { path = "crates/bald-args-z-switches", version = "1.0.0" }
 bald-arithmetic = { path = "crates/bald-arithmetic", version = "2.0.0" }
 bald-arm-a8 = { path = "crates/bald-arm-a8", version = "3.0.0" }

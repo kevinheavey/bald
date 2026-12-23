@@ -70,13 +70,20 @@ pub fn commons<'a>(
 /// Check after parsing every option: either namespace spelling may follow
 /// `-undefined`, and a later treatment replaces an earlier one.
 pub fn validate_namespace(args: &MachoArgs) -> Result<()> {
-    args.check_undefined_treatment()?;
+    namespace_error(args).map_or(Ok(()), |message| Err(anyhow::Error::msg(message)))
+}
+
+fn namespace_error(args: &MachoArgs) -> Option<&'static str> {
+    let treatment = args.undefined_treatment_error();
+    if treatment.is_some() {
+        return treatment;
+    }
     // As in ld64.lld, an empty unexported list (say, of comments only) may
     // accompany exported symbols; an empty exported list still conflicts.
     if args.exported_symbols.is_some() && args.unexported_symbols.as_ref().is_some_and(|list| !list.is_empty()) {
-        bail!("cannot use both exported and unexported symbol lists");
+        return Some("cannot use both exported and unexported symbol lists");
     }
-    Ok(())
+    None
 }
 
 mod renames;
