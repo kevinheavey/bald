@@ -465,7 +465,9 @@ fn link_inner<'scope, 'link: 'scope>(
         }
     })?;
     let output_subtype = macho_args.arch.map(|arch| arch.macho().1).or(target_subtype);
-    bald_macho_driver_ld64::check_x86_64_subtypes(&objects, target_cputype, output_subtype)?;
+    if !macho_args.allow_sub_type_mismatches {
+        bald_macho_driver_ld64::check_subtypes(&objects, target_cputype, output_subtype, relocatable)?;
+    }
     for (path, bytes) in &lto_objects {
         // Refuse an input alias before opening the side output for writing.
         if let Ok(existing) = std::fs::canonicalize(path) {

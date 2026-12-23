@@ -1193,7 +1193,11 @@ prefix and takes three bytes when replaced by a NOP.
   - A `-static` executable gets no chained fixups, so its initializers stay
     in `__mod_init_func` rather than becoming `__init_offsets`.
   - An x86_64h object is refused in a plain x86_64 image; plain x86_64
-    objects may go into an x86_64h image.
+    objects may go into an x86_64h image. armv7s and armv7 are alike.
+    arm64 and arm64e objects do not mix, nor armv7k with other 32-bit ARM
+    ones. ld64.lld mixes arm64 and arm64e, and a signed call through an
+    unsigned pointer then traps. `-allow_sub_type_mismatches` allows any
+    mix, and `-r` makes an arm64e object of one.
   - A function placed anywhere, as `-dead_strip` or `-order_file` may put
     it, keeps its address modulo its section's alignment
     (`alignmentForAddress`), so data that hand-written code keeps aligned

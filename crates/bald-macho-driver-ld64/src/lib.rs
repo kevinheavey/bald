@@ -491,29 +491,48 @@ mod tests {
     }
 }
 
-/// ld64 refuses an x86_64h (Haswell) object in a plain x86_64 image: the
-/// image would run on CPUs without the instructions it uses. Plain x86_64
-/// objects may go into an x86_64h image.
-pub fn check_x86_64_subtypes(
+/// ld64 refuses objects of another sub-type. An x86_64h (Haswell) or armv7s
+/// object would put instructions in the image that not every CPU it is for
+/// has; plain ones may go into an image for those CPUs. arm64e signs the
+/// pointers it calls through and arm64 does not, so neither can use the
+/// other's, and armv7k has its own calling convention. `-r`
+/// (`merging`) makes an arm64e object of a mix, for the final link to refuse.
+pub fn check_subtypes(
     objects: &[bald_macho_input::MachoObject<'_>],
     target_cputype: i32,
     output_subtype: Option<i32>,
+    merging: bool,
 ) -> Result<()> {
+    use bald_macho_types as macho;
     const CAPABILITY_MASK: i32 = 0xff00_0000_u32 as i32;
     let subtype = |value: i32| value & !CAPABILITY_MASK;
-    if target_cputype != bald_macho_types::CPU_TYPE_X86_64
-        || output_subtype.is_some_and(|output| subtype(output) == bald_macho_types::CPU_SUBTYPE_X86_64_H)
-    {
-        return Ok(());
-    }
-    if let Some(object) = objects.iter().find(|object| {
-        object.cputype == target_cputype && subtype(object.cpusubtype) == bald_macho_types::CPU_SUBTYPE_X86_64_H
-    }) {
+    let inputs = || objects.iter().filter(|object| object.cputype == target_cputype);
+    let (name, output) = match (target_cputype, output_subtype) {
+        (macho::CPU_TYPE_X86_64, output) => ("x86_64", output.map_or(macho::CPU_SUBTYPE_X86_64_ALL, subtype)),
+        (macho::CPU_TYPE_ARM64, _) if merging => return Ok(()),
+        (macho::CPU_TYPE_ARM64, Some(output)) => ("arm64", subtype(output)),
+        // Any arm64e object makes the image arm64e.
+        (macho::CPU_TYPE_ARM64, None) => {
+            let arm64e = inputs().any(|object| subtype(object.cpusubtype) == macho::CPU_SUBTYPE_ARM64E);
+            ("arm64", if arm64e { macho::CPU_SUBTYPE_ARM64E } else { macho::CPU_SUBTYPE_ARM64_ALL })
+        }
+        (macho::CPU_TYPE_ARM, Some(output)) => ("arm", subtype(output)),
+        _ => return Ok(()),
+    };
+    let differs = |input: i32| match target_cputype {
+        macho::CPU_TYPE_X86_64 => input == macho::CPU_SUBTYPE_X86_64_H && output != input,
+        macho::CPU_TYPE_ARM64 => (input == macho::CPU_SUBTYPE_ARM64E) != (output == macho::CPU_SUBTYPE_ARM64E),
+        _ => {
+            let all = input == macho::CPU_SUBTYPE_ARM_ALL || output == macho::CPU_SUBTYPE_ARM_ALL;
+            let watch = |value| value == macho::CPU_SUBTYPE_ARM_V7K;
+            !all && (watch(input) != watch(output) || (input == macho::CPU_SUBTYPE_ARM_V7S && output != input))
+        }
+    };
+    if let Some(object) = inputs().find(|object| differs(subtype(object.cpusubtype))) {
         bail!(
-            "object file {} was built for different x86_64 sub-type ({}) than link command line ({})",
+            "object file {} was built for different {name} sub-type ({}) than link command line ({output})",
             object.name,
-            bald_macho_types::CPU_SUBTYPE_X86_64_H,
-            output_subtype.map_or(3, subtype)
+            subtype(object.cpusubtype)
         );
     }
     Ok(())
