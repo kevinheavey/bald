@@ -638,22 +638,16 @@ freestanding static programs and refuses those with C library startup files.
 
 An incremental link may move a function, leave a jump at its old address and keep retired bytes.
 
-**Now:** the [history checkers](link-certificate.md) accept such files with recorded evidence, for a
-restricted set of programs. The general checkers reject them. After an edit that makes one
-function larger, so that Bald re-places it:
-
-- a static program fails `--audit` with `invalid unwind PC range`. The Rust validator accepts it.
-- a dynamic program fails `LinkReferenceCompare` with `relocated field is not in the file`.
+**Now:** `LinkReferenceCompare` accepts [moved functions](system-link.md#moved-functions) in dynamic
+programs and libraries from their current inputs alone. A static program still fails `--audit`
+with `invalid unwind PC range` after an edit that makes one function larger.
+The Rust validator accepts it. The [history checkers](link-certificate.md) accept such files with recorded evidence,
+for a restricted set of programs.
 
 To force a re-place on the first edit, set `BALD_INTERNAL_REPLACE_SPACING=0`.
 
 **Next**
-- Define when a moved function means the same: a jump at the old entry must lead to the current
-  body, function pointers must agree on one address, and retired code must not be reachable.
-- Accept inactive unwind rows and spare program headers that no loader or unwinder uses.
-- Judge a file from its current inputs alone if possible. The Rust validator needs the earlier links to explain
-  retired bytes. If a theorem shows that they cannot be observed, no history is needed.
-- Start with dynamic files. Take static ones after stream 69, or with `--audit` before it.
+- Take static files after stream 69, or with `--audit` before it.
 - Add the checker to the ELF [relink fuzzers](../scripts/README.md#relink-fuzzing).
 
 **Done when** long random histories pass, and every stale image with a visible difference fails.
