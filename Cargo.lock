@@ -9850,6 +9850,7 @@ dependencies = [
 name = "bald-layout-script-bounds"
 version = "20.0.0"
 dependencies = [
+ "bald-elf-reserved-symbols",
  "bald-elf-types",
  "bald-layout-insert-contract",
  "bald-layout-merge-types",
