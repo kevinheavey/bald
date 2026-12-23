@@ -141,7 +141,9 @@ def measure(runner: Runner, cwd: Path, name: str, commands: dict[str, list[str]]
             digests[arm] = digest(runner.scratch)
     arms = [arm for arm in commands if arm not in failed]
     samples: dict[str, list[float]] = {arm: [] for arm in arms}
-    for order in bench_stats.balanced_arm_orders(arms, rounds, name) if arms else []:
+    # An option may leave one arm that accepts it.
+    orders = bench_stats.balanced_arm_orders(arms, rounds, name) if len(arms) > 1 else [tuple(arms)] * rounds
+    for order in orders:
         for arm in order:
             result = runner.link(commands[arm], cwd)
             if isinstance(result, str):

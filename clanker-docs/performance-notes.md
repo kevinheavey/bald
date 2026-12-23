@@ -9103,6 +9103,40 @@ used to rebuild the image twice on one thread. Medians in ms, ext4:
 mode, which is how these had gone unnoticed. Its first run found the
 `--gdb-index` combination above.
 
+## A search for losses against Mold (i9-14900K, 2026-12-23)
+
+Bald in both modes and Mold 3.0 over the README programs: about 60 options,
+partial links, 1 to 8 threads, small links, relinking over an old output, and
+tmpfs. What lost, medians in ms:
+
+| link | before | now | Mold 3.0 |
+|---|---:|---:|---:|
+| ClickHouse release, `-r` | 54,163 | 2,125 | 7,247 |
+| Godot debug, `--repro` | 3,881 | 900 | 2,449 |
+| Clang release, `--repro` | 405 | 144 | 345 |
+
+Chrome x86-64 release with `-r` did not lose, but went from 2,281 to 1,879
+(Mold 3,053).
+
+- **Ordering `SHF_LINK_ORDER` sections** was quadratic in the number of their
+  outputs. A partial link has one for each section described, ClickHouse
+  hundreds of thousands: finding the distinct ones, a vector of counters for
+  each file and a pass over all files for each output took 52 s.
+- **`--repro`** read all inputs into memory, joined them on one thread and
+  wrote the result. The archive is now laid out from the files' sizes and each
+  input is read into its place (`bald-reproduce-archive`). A file that shrinks
+  meanwhile is reported and filled up with zeros.
+- **Compact relocations (CREL)** kept partial links' relocation rewrite on one
+  thread; they are decoded first now.
+
+**Left: GNU mode with many shared libraries.** Blender 360 against Mold's 266,
+libmergedlo 293 against 246, ClickHouse 806 against 776. Default mode takes 166,
+158 and 548. Of Blender's difference, 140 ms is archive selection: GNU ld's
+order is replayed once in full for each round of `--as-needed` libraries that
+activate, five walks of about 20 ms. Skipping a replay was unsound when tried
+(2026-12-22); starting it from the first input whose state changed has not been
+tried.
+
 ## Many ELF links at once (Ryzen 9 7950X3D, 2026-12-22)
 
 32 Clang release links, all started together or a few at a time (seconds for
