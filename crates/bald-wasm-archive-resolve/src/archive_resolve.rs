@@ -124,11 +124,12 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
     let mut weak_data = Vec::new();
     let mut ctors_used = false;
     let mut dtors_checked = false;
-    // Before code generation, definitions only accumulate until closure. Keep
-    // the unresolved frontier instead of rebuilding it from every historical
-    // reference after each member, adding each wrap's names when it is
-    // decided. LTO retirement keeps its full recomputation policy.
+    // Before code generation, definitions only accumulate: keep the unresolved
+    // frontier instead of rebuilding it from every reference after each member,
+    // adding each wrap's names when it is decided. Later rounds recompute it.
     let mut incremental_needed = true;
+    // Whether the frontier has none of the names bitcode defines.
+    let mut bitcode_settled = false;
     let mut wrappers = wrap::Wrappers::default();
     let mut needed: HashSet<_> = opts.undefined.iter().map(|n| names.intern(n)).collect();
     needed.extend(optional_roots.iter().copied());
@@ -271,13 +272,16 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                 !native.is_defined(n)
                     && (shared_definitions.is_empty() || !shared_definitions.contains_key(names.get(n)))
             };
-            if incremental_needed && queue.exact() && runtime.needed.is_empty() && !lto.dirty() {
+            let ready = incremental_needed && queue.exact() && runtime.needed.is_empty();
+            if ready && (bitcode_settled || !lto.dirty()) {
                 // Definitions leave the frontier as they are added. Admit only
                 // new references, and select without rescanning the frontier.
+                let bitcode = lto.new_references(&mut names, &mut needed)?;
                 let fresh: Vec<_> = roots[roots_cursor..].iter().map(|n| names.intern(n)).collect();
                 roots_cursor = roots.len();
-                for &id in referenced[referenced_cursor..].iter().chain(&fresh) {
-                    if unresolved(id, &names) && needed.insert(id) {
+                for &id in bitcode.iter().chain(&referenced[referenced_cursor..]).chain(&fresh) {
+                    let defined = lto.dirty() && lto.has_extraction_definition(id);
+                    if !defined && unresolved(id, &names) && needed.insert(id) {
                         queue.push(&extraction, id);
                     }
                 }
@@ -295,7 +299,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     needed.extend(optional_roots.iter().copied());
                 }
                 needed.extend(runtime.needed.iter().copied());
-                lto.extend_needed(&mut names, &mut needed, !incremental_needed)?;
+                lto.extend_needed(&mut names, &mut needed)?;
                 if !incremental_needed {
                     wrap::needed(wraps.names(), &mut names, &mut needed);
                 }
@@ -305,6 +309,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                 needed.retain(|&n| unresolved(n, &names) && !(wrapping && lto.has_extraction_definition(n)));
                 queue.rebuild(&extraction, &needed);
             }
+            bitcode_settled = lto.dirty();
             bald_wasm_archive_lto::stubs::activate(
                 (&mut stubs, &mut waiting_stubs),
                 wraps.names(),
@@ -401,7 +406,10 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     || shared_definitions.contains_key(name)
                     || globals.contains(&objects, &active, name)
             }) {
-                for id in wrappers.decide(wraps.names(), &mut names, &mut needed, unresolved) {
+                let defined = |id| lto.dirty() && lto.has_extraction_definition(id);
+                for id in wrappers
+                    .decide(wraps.names(), &mut names, &mut needed, |id, names| !defined(id) && unresolved(id, names))
+                {
                     queue.push(&extraction, id);
                 }
             } else {

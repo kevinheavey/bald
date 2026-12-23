@@ -439,51 +439,48 @@ impl<'a> Lto<'a> {
             _ => Ok(Vec::new()),
         }
     }
-    pub fn extend_needed(
-        &mut self,
-        names: &mut crate::names::Names<'_>,
-        needed: &mut HashSet<usize>,
-        rebuild: bool,
-    ) -> Result<()> {
+    /// Add every name bitcode needs, and drop those it defines.
+    pub fn extend_needed(&mut self, names: &mut crate::names::Names<'_>, needed: &mut HashSet<usize>) -> Result<()> {
         if !self.dirty {
             return Ok(());
         }
+        self.new_references(names, needed)?;
+        needed.extend(&self.extraction_pending);
+        needed.retain(|name| !self.extraction_symbols.is_defined(*name));
+        Ok(())
+    }
+    /// Names first needed by the modules added since; `needed` loses what they define.
+    pub fn new_references(
+        &mut self,
+        names: &mut crate::names::Names<'_>,
+        needed: &mut HashSet<usize>,
+    ) -> Result<Vec<usize>> {
+        let mut references = Vec::new();
         // Selected bitcode only accumulates, even when generated native objects
         // are retired. Intern each module's extraction symbols once; native
         // presence and wrapping still use the caller's full recomputation.
         for (_, metadata) in &self.inputs[self.extraction_processed..] {
             for (name, flags) in &metadata.symbols {
+                let id = names.intern(std::str::from_utf8(name)?);
                 match flags & 0x700 {
                     // Weak references do not pull archive members.
-                    0x500 => drop(self.extraction_weak.insert(names.intern(std::str::from_utf8(name)?))),
+                    0x500 => _ = self.extraction_weak.insert(id),
                     0x400 => {
-                        let id = names.intern(std::str::from_utf8(name)?);
                         if self.extraction_symbols.reference(id)? && !self.extraction_symbols.is_defined(id) {
                             self.extraction_pending.insert(id);
-                            if !rebuild {
-                                needed.insert(id);
-                            }
+                            references.push(id);
                         }
                     }
                     _ => {
-                        let id = names.intern(std::str::from_utf8(name)?);
                         self.extraction_symbols.add_definitions([id])?;
                         self.extraction_pending.remove(&id);
-                        if !rebuild {
-                            needed.remove(&id);
-                        }
+                        needed.remove(&id);
                     }
                 }
             }
         }
         self.extraction_processed = self.inputs.len();
-        // Definitions in selected IR only accumulate. Do not reconstruct the
-        // frontier from every historical reference after each archive member.
-        if rebuild {
-            needed.extend(&self.extraction_pending);
-        }
-        needed.retain(|name| !self.extraction_symbols.is_defined(*name));
-        Ok(())
+        Ok(references)
     }
     pub fn compile(
         &mut self,
@@ -813,14 +810,17 @@ mod tests {
             .unwrap();
             let reference = names.intern(&format!("symbol{}", round * 11 % 60));
             native_references.insert(reference);
-            incremental.insert(reference);
+            if !lto.has_extraction_definition(reference) {
+                incremental.insert(reference);
+            }
             if round % 5 == 0 {
                 native_definitions.insert(names.intern(&format!("symbol{}", round * 3 % 60)));
             }
-            lto.extend_needed(&mut names, &mut incremental, false).unwrap();
+            let references = lto.new_references(&mut names, &mut incremental).unwrap();
+            incremental.extend(references.into_iter().filter(|&id| !lto.has_extraction_definition(id)));
             incremental.retain(|id| !native_definitions.contains(id));
             let mut rebuilt = native_references.clone();
-            lto.extend_needed(&mut names, &mut rebuilt, true).unwrap();
+            lto.extend_needed(&mut names, &mut rebuilt).unwrap();
             rebuilt.retain(|id| !native_definitions.contains(id));
             assert_eq!(incremental, rebuilt, "incremental round={round}");
             for dirty in [true, false, true] {
@@ -846,7 +846,7 @@ mod tests {
                         }
                     }
                 }
-                lto.extend_needed(&mut names, &mut actual, true).unwrap();
+                lto.extend_needed(&mut names, &mut actual).unwrap();
                 assert_eq!(actual, expected, "round={round}, dirty={dirty}");
             }
         }
