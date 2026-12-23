@@ -105,15 +105,15 @@ def verify : IO Unit := do
     [(2,"::bin_impl",true),(4,"::bin_impl",false)] {} [1]
   -- The serial caller passes the old size, alignment and advance in order.
   -- Only a successful step may publish the offset and new section size.
-  require fn_binImpl [(580,"_676 = copy _645"),(581,"_690 = copy (*_613).size"),
-    (581,"_691 = copy _669"),(581,"_692 = copy _676"),
-    (581,"::place(move _690, move _691, move _692)"),
-    (585,"_684 = copy _686.0"),(585,"_685 = copy _686.1"),
-    (587,"_699 = copy _684"),(587,"offset: move _699"),(587,"_701 = copy _685")]
-  sequences "checked contribution" fn_binImpl 1 (fun b => [(584,residual (b 0))])
+  require fn_binImpl [(589,"_684 = copy _653"),(590,"_698 = copy (*_621).size"),
+    (590,"_699 = copy _677"),(590,"_700 = copy _684"),
+    (590,"::place(move _698, move _699, move _700)"),
+    (594,"_692 = copy _694.0"),(594,"_693 = copy _694.1"),
+    (596,"_707 = copy _692"),(596,"offset: move _707"),(596,"_709 = copy _693")]
+  sequences "checked contribution" fn_binImpl 1 (fun b => [(593,residual (b 0))])
     (fun b => if b 0 then [0] else [0,1,2])
-    [(581,"::place(",0),(586,"::into<",1),(587,"(*_613).size = move _701",2)]
-    {entry := 580,stop := [587,595]} [584]
+    [(590,"::place(",0),(595,"::into<",1),(596,"(*_621).size = move _709",2)]
+    {entry := 589,stop := [596,604]} [593]
   sequences "chunk lookup" fn_find 1 (fun b => [(1,arm (b 0) "Some" "*")])
     (fun b => if b 0 then [0,2,3] else [0,7,8])
     [(0,"::parts",0),(2,"::rank_key",2),(3,"::get",3),(7,"::iter",7),(8,"::position",8)] {} [1]

@@ -21,21 +21,21 @@ theorem comparison (a b : Snapshot) : same a b ↔ a = b := by
   simp [same,Mir.same]
   repeat' first | split | simp_all
 
-def settled (short dropSame declSame relroSame extrasSame declared : Bool)
-    (floor request : Nat) (last : Option Snapshot) (result : Snapshot) :=
-  Mir.done short dropSame declSame relroSame extrasSame (last.any fun a => same a result)
-    declared (result.count == request) (floor != 0) (decide (result.count ≤ request))
+def settled (short dropSame declSame relroSame extrasFit declared loadsFit : Bool)
+    (last : Option Snapshot) (result : Snapshot) :=
+  Mir.done short dropSame declSame relroSame extrasFit (last.any fun a => same a result)
+    declared loadsFit
 
-theorem stable (short dropSame declSame relroSame extrasSame declared : Bool)
-    (floor request : Nat) (last : Option Snapshot) (result : Snapshot) :
-    settled short dropSame declSame relroSame extrasSame declared floor request last result ↔
-    short = false ∧ dropSame ∧ declSame ∧ relroSame ∧ extrasSame ∧ last = some result ∧
-      (declared ∨ result.count = request ∨ (floor ≠ 0 ∧ result.count ≤ request)) := by
+theorem stable (short dropSame declSame relroSame extrasFit declared loadsFit : Bool)
+    (last : Option Snapshot) (result : Snapshot) :
+    settled short dropSame declSame relroSame extrasFit declared loadsFit last result ↔
+    short = false ∧ dropSame ∧ declSame ∧ relroSame ∧ extrasFit ∧ last = some result ∧
+      (declared ∨ loadsFit) := by
   have m : last.any (fun a => same a result) = decide (last = some result) := by
     apply Bool.eq_iff_iff.mpr; cases last <;> simp [comparison]
   simp only [settled,Mir.done,m]
   cases short <;> cases dropSame <;> cases declSame <;> cases relroSame <;>
-    cases extrasSame <;> simp
+    cases extrasFit <;> simp
 
 def retry (floor request actual : Nat) (previous : Option Nat) :=
   let f := Mir.bump floor request actual previous
@@ -55,6 +55,29 @@ theorem two_cycle (floor first second : Nat) (h : first ≠ second) :
     n = max (max floor first) second ∧ m = n := by
   simp [retry,Mir.bump,h]
   split <;> omega
+
+/-- The count requested for this pass, the request of the pass before it
+and the floor, for the LOADs or for the other headers. -/
+structure Reserve where
+  request : Nat
+  previous : Option Nat := none
+  floor : Nat := 0
+  deriving DecidableEq, Repr
+
+def Reserve.covers (r : Reserve) (actual : Nat) :=
+  Mir.covers (actual == r.request) (r.floor != 0) (decide (actual ≤ r.request))
+
+def Reserve.next (r : Reserve) (actual : Nat) : Reserve :=
+  let (floor,request,previous) := retry r.floor r.request actual r.previous
+  ⟨request,previous,floor⟩
+
+theorem Reserve.covered (r : Reserve) (actual : Nat) :
+    r.covers actual ↔ actual = r.request ∨ (r.floor ≠ 0 ∧ actual ≤ r.request) := by
+  by_cases e : actual = r.request <;> simp [covers,Mir.covers,e]
+
+theorem Reserve.fits {r : Reserve} {actual : Nat} (ok : r.covers actual) :
+    actual ≤ r.request := by
+  rcases (r.covered actual).mp ok with e | ⟨_,le⟩ <;> omega
 
 inductive Expr where
   | num (x : Nat)
@@ -272,27 +295,26 @@ the relro adjustment token, symbol maps in canonical order and header count. -/
 structure Counts where
   dropped : Nat
   declared : Option Nat
-  extra : Nat
   relro : Option (Nat × Nat)
   deriving DecidableEq, Repr
 
 structure Control where
   prior : Option Snapshot
-  previous : Option Nat
-  floor : Nat
-  request : Nat
+  loads : Reserve
+  extras : Reserve
   reserved : Nat
   counts : Counts
   deriving DecidableEq, Repr
 
 structure Measured where
   next : Counts
+  extra : Nat
   result : Snapshot
   headers : Nat
   deriving DecidableEq, Repr
 
 def needed (c : Control) (m : Measured) :=
-  min (m.result.count + m.next.extra) (c.counts.declared.getD (c.request + c.counts.extra))
+  min (m.result.count + m.extra) (c.counts.declared.getD (c.loads.request + c.extras.request))
 
 def shortTable (lld : Bool) (c : Control) (m : Measured) :=
   Mir.shortTable lld c.counts.declared.isNone m.headers (needed c m)
@@ -300,13 +322,12 @@ def shortTable (lld : Bool) (c : Control) (m : Measured) :=
 def finalPass (lld : Bool) (c : Control) (m : Measured) :=
   settled (shortTable lld c m) (c.counts.dropped == m.next.dropped)
     (c.counts.declared == m.next.declared) (c.counts.relro == m.next.relro)
-    (c.counts.extra == m.next.extra) c.counts.declared.isSome
-    c.floor c.request c.prior m.result
+    (c.extras.covers m.extra) c.counts.declared.isSome (c.loads.covers m.result.count)
+    c.prior m.result
 
 def restart (lld : Bool) (c : Control) (m : Measured) : Control :=
-  let (floor,request,old) := retry c.floor c.request m.result.count c.previous
   let reserved := Mir.headerFloor (shortTable lld c m) (needed c m) c.reserved
-  ⟨some m.result,old,floor,request,reserved,m.next⟩
+  ⟨some m.result,c.loads.next m.result.count,c.extras.next m.extra,reserved,m.next⟩
 
 /-- The measured table includes the previous floor. A deficit raises
 that floor strictly, but only as far as the current PHDR capacity. -/
@@ -314,7 +335,7 @@ theorem restart_headers (lld : Bool) (c : Control) (m : Measured)
     (fits : c.reserved ≤ m.headers) :
     if shortTable lld c m then
       c.reserved < (restart lld c m).reserved ∧
-      (restart lld c m).reserved ≤ c.counts.declared.getD (c.request + c.counts.extra)
+      (restart lld c m).reserved ≤ c.counts.declared.getD (c.loads.request + c.extras.request)
     else (restart lld c m).reserved = c.reserved := by
   simp only [restart, Mir.headerFloor]
   split
@@ -334,12 +355,14 @@ def drive (lld : Bool) (measure : Control → Option Measured) :
 
 /-- Every successful execution is the last measured pass. Its symbol and
 address maps coincide with the previous pass and any LLD header deficit
-has been discharged, even with a nonzero segment floor. -/
+has been discharged. The table has room for both counts, even when a
+nonzero floor keeps more. -/
 theorem replay {lld : Bool} {measure : Control → Option Measured} {n : Nat}
     {c last : Control} {m : Measured} (ok : drive lld measure n c = some (last,m)) :
     measure last = some m ∧ last.prior = some m.result ∧ last.counts = m.next ∧
+    m.extra ≤ last.extras.request ∧
     (lld → last.counts.declared = none → needed last m ≤ m.headers) ∧
-    (last.counts.declared = none → m.result.count ≤ last.request) := by
+    (last.counts.declared = none → m.result.count ≤ last.loads.request) := by
   induction n generalizing c with
   | zero => contradiction
   | succ n ih =>
@@ -349,28 +372,28 @@ theorem replay {lld : Bool} {measure : Control → Option Measured} {n : Nat}
     · rename_i done
       cases endState
       obtain ⟨short,dropped,decl,relro,extras,same,sizes⟩ :=
-        (stable _ _ _ _ _ _ _ _ _ _).mp done
-      refine ⟨result,same,?_,?_,?_⟩
+        (stable _ _ _ _ _ _ _ _ _).mp done
+      refine ⟨result,same,?_,Reserve.fits extras,?_,?_⟩
       · cases e : last.counts
         cases k : m.next
-        simp [e,k] at dropped decl relro extras
-        simp [dropped,decl,relro,extras]
+        simp [e,k] at dropped decl relro
+        simp [dropped,decl,relro]
       · intro flag missing
         simpa [shortTable,Mir.shortTable,flag,missing] using short
       · intro missing
         simp [missing] at sizes
-        omega
+        exact Reserve.fits sizes
     · exact ih endState
 
 def snapshot (r : Result) : Snapshot :=
   ⟨r.image.length,(r.image.flatMap Load.rows).map (fun row => (row.v,row.lma)),[],[],none⟩
 
 theorem accepted {p : Program} {r : Result}
-    (ok : settle p Mir.passes [] = some r) (count floor request : Nat) :
+    (ok : settle p Mir.passes [] = some r) (count : Nat) (loads : Reserve) :
     ∀ repeated, pass p r.values = some repeated →
-      let counts : Counts := ⟨0,some count,0,none⟩
-      let ctrl : Control := ⟨some (snapshot r),none,floor,request,0,counts⟩
-      finalPass p.lld ctrl ⟨counts,snapshot repeated,count⟩ = true ∧
+      let counts : Counts := ⟨0,some count,none⟩
+      let ctrl : Control := ⟨some (snapshot r),loads,⟨0,none,0⟩,0,counts⟩
+      finalPass p.lld ctrl ⟨counts,0,snapshot repeated,count⟩ = true ∧
         repeated.image.Pairwise Load.apart ∧
         ∀ pair ∈ repeated.groups.zip repeated.image, Sound p.page pair.1 pair.2 := by
   intro again result
@@ -379,7 +402,7 @@ theorem accepted {p : Program} {r : Result}
   cases result
   refine ⟨?_,pair,valid⟩
   unfold finalPass
-  apply (stable _ _ _ _ _ _ _ _ _ _).mpr
-  simp [shortTable,Mir.shortTable]
+  apply (stable _ _ _ _ _ _ _ _ _).mpr
+  simp [shortTable,Mir.shortTable,Reserve.covers,Mir.covers]
 
 end Relr.Dynamic.Place.Script

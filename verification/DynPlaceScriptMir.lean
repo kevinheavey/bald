@@ -10,8 +10,10 @@ def headerFloor (short : Bool) (needed prior : Nat) :=
 
 def same (count sections symbols owners common : Bool) :=
   (if count then (if sections then (if symbols then (if owners then common else false) else false) else false) else false)
-def done (short dropSame declSame relroSame extrasSame snapshot declared equal floorSet below : Bool) :=
-  (if short then false else (if dropSame then (if declSame then (if relroSame then (if extrasSame then (if snapshot then (if declared then true else (if equal then true else (if floorSet then below else false))) else false) else false) else false) else false) else false))
+def covers (equal floorSet below : Bool) :=
+  (if equal then true else (if floorSet then below else false))
+def done (short dropSame declSame relroSame extrasFit snapshot declared loadsFit : Bool) :=
+  (if short then false else (if dropSame then (if declSame then (if relroSame then (if extrasFit then (if snapshot then (if declared then true else loadsFit) else false) else false) else false) else false) else false))
 def bump (floor request actual : Nat) (old : Option Nat) :=
   (if old == some actual then (if actual != request then max (max floor request) actual else floor) else floor)
 def legal (lld : Bool) (a : Nat) := (if lld then (if a != 0 then (if valid a then true else false) else true) else true)

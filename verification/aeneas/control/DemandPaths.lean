@@ -76,19 +76,19 @@ private def provided (t : Aeneas.Control.Data.Table) : Bool :=
 
 private def definition (t : Aeneas.Control.Data.Table) : Bool :=
   writes t [
-    (2,"_24",.use (.move "_4.defined" .other)),(44,"_628",.use (.move "_24" .other)),
-    (45,"_629",.use (.move "_627" .other)),(46,"_632",.other "&mut _629"),
-    (123,"_633",.use (.move "(_630 as variant core::option::Option::Some)._0.0" .other)),
-    (123,"_639",.use (.copy "(_630 as variant core::option::Option::Some)._0.1.3" .u64)),
-    (149,"_705",.use (.copy "_686.address" .u64)),(149,"_701",.use (.copy "_704.0" .u64)),
-    (149,"_709",.other "&two-phase-mut _626"),(149,"_710",.use (.move "_633" .other)),
-    (149,"_712",.use (.copy "_701" .u64)),(149,"_715",.use (.copy "_639" .u64)),
-    (149,"_708",.call "std::collections::hash::map::{std::collections::hash::map::HashMap<K, V, S, A>}::insert"
-      [.move "_709" .other,.move "_710" .other,.move "_711" .other]),
-    (51,"_721",.other "&two-phase-mut (*_8).defined"),(51,"_722",.use (.move "_626" .other))] &&
-  fieldArgs t 149 "_711" "bald_elf_replace_copies::entry::Pinned" ==
-    some [.move "_712" .u64,.move "_713" .u64,.move "_714" .bool,.move "_715" .u64,
-          .move "_716" .bool,.move "_717" .other,.move "_719" .bool]
+    (2,"_24",.use (.move "_4.defined" .other)),(44,"_633",.use (.move "_24" .other)),
+    (45,"_634",.use (.move "_632" .other)),(46,"_637",.other "&mut _634"),
+    (123,"_638",.use (.move "(_635 as variant core::option::Option::Some)._0.0" .other)),
+    (123,"_644",.use (.copy "(_635 as variant core::option::Option::Some)._0.1.3" .u64)),
+    (149,"_710",.use (.copy "_691.address" .u64)),(149,"_706",.use (.copy "_709.0" .u64)),
+    (149,"_714",.other "&two-phase-mut _631"),(149,"_715",.use (.move "_638" .other)),
+    (149,"_717",.use (.copy "_706" .u64)),(149,"_720",.use (.copy "_644" .u64)),
+    (149,"_713",.call "std::collections::hash::map::{std::collections::hash::map::HashMap<K, V, S, A>}::insert"
+      [.move "_714" .other,.move "_715" .other,.move "_716" .other]),
+    (51,"_726",.other "&two-phase-mut (*_8).defined"),(51,"_727",.use (.move "_631" .other))] &&
+  fieldArgs t 149 "_716" "bald_elf_replace_copies::entry::Pinned" ==
+    some [.move "_717" .u64,.move "_718" .u64,.move "_719" .bool,.move "_720" .u64,
+          .move "_721" .bool,.move "_722" .other,.move "_724" .bool]
 
 open Control_bald_elf_replace_plan in
 private def publish : IO Unit := do
@@ -103,8 +103,8 @@ private def publish : IO Unit := do
     [(141,"::publish",1),(149,"::insert",2),(51,"::push",3)]
     {entry := 47,stop := [46,51]} [47,127]
   rejectChanges data_fn_layout definition [
-    (149,"_715",.use (.copy "_702" .u64)),(149,"_715",.use (.copy "_701" .u64)),
-    (149,"_710",.use (.move "_633.0" .other))]
+    (149,"_720",.use (.copy "_707" .u64)),(149,"_720",.use (.copy "_706" .u64)),
+    (149,"_715",.use (.move "_638.0" .other))]
 
 open Control_bald_elf_replace_image in
 private def previous : IO Unit := do
@@ -134,19 +134,19 @@ private def sizes : IO Unit := do
   require fn_applyX86 [(0,"Machine::X86_64")]
   require fn_sizeRows [(1,"::iter"),(2,"::flatten"),(3,"::filter")]
   require fn_planPatch [(182,"patch::{promoted_const#2}"),(182,"::eq"),
-    (184,"&_286.9"),(184,"&(*_179)"),(185,"::map"),(186,"::collect"),
+    (184,"&_287.9"),(184,"&(*_179)"),(185,"::map"),(186,"::collect"),
     (187,"::globals"),(188,"::new"),(189,"::call"),(190,"::into_iter"),
     (192,"::next"),(194,"::is_empty"),(200,"Movement::Addresses"),
-    (201,"Refused::Moves"),(229,"&_286"),(284,"&_286"),(290,"&_286")]
-  require fn_applyFields [(483,"apply::apply::{promoted_const}"),(483,"::eq"),
-    (490,"Result::Err"),(493,"&(*_268)")]
-  let some (some block) := fn_applyFields[485]? | throw (IO.userError "missing SIZE arms")
-  unless block.exit == .switch (.value "copy (*_268).kind") [("32u32",486),("33u32",486)] (some 487) do
+    (201,"Refused::Moves"),(229,"&_287"),(284,"&_287"),(290,"&_287")]
+  require fn_applyFields [(487,"apply::apply::{promoted_const}"),(487,"::eq"),
+    (494,"Result::Err"),(497,"&(*_269)")]
+  let some (some block) := fn_applyFields[489]? | throw (IO.userError "missing SIZE arms")
+  unless block.exit == .switch (.value "copy (*_269).kind") [("32u32",490),("33u32",490)] (some 491) do
     throw (IO.userError "SIZE relocation switch changed")
   decisions "first SIZE" fn_applyFields 2
-    (fun b => [(482,bit (b 0)),(484,"true"),(485,arm (b 1) "32u32" "*"),
-      (488,bit (b 1))]) (fun b => !b 0 && b 1)
-    [(490,"Result::Err",true),(493,"::call",false)] {entry := 482,stop := [490,493]} [482,484,488]
+    (fun b => [(486,bit (b 0)),(488,"true"),(489,arm (b 1) "32u32" "*"),
+      (492,bit (b 1))]) (fun b => !b 0 && b 1)
+    [(494,"Result::Err",true),(497,"::call",false)] {entry := 486,stop := [494,497]} [486,488,492]
   sequences "resize loop" fn_planPatch 2
     (fun b => [(193,arm (b 0) "Some" "None"),(214,bit (b 1))])
     (fun b => if b 0 then (if b 1 then [1] else []) else [2])
