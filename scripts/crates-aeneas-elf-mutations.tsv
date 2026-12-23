@@ -311,6 +311,9 @@ NumberWord	script-number	src/lib.rs	if len < text.len()	if len + 1 < text.len()	
 HintedStore	layout-bin-hinted	src/lib.rs	self.0[name.index()] = Some(id);	self.0[name.index()] = Some(OutputSectionId::from_u32(0));	some 1	some 0	HintedNames	section_exact
 HintedType	layout-bin-hinted	src/lib.rs	out.secs[id.index()].sh_type == sh_type	out.secs[id.index()].sh_type <= sh_type	some [1]	some [8]	HintedNames	section_exact
 LldAdded	layout-bin-hinted	layout-script-types:src/lib.rs	if index == added {	if index != added {	some 1	none	HintedNames	lookup_exact
+GnuOrphan	layout-bin-hinted	layout-script-types:src/lib.rs	&& section.script_index().is_none()	&& section.script_index().is_some()	some [0, 1, 1]	some [0, 1, 2]	OutputLookup	get_exact
+GnuStatement	layout-bin-hinted	layout-script-types:src/lib.rs	|| DEFAULT && bald_layout_section_init::default_statement(name))	|| DEFAULT && !bald_layout_section_init::default_statement(name))	some [0, 1, 1]	some [0, 0, 0]	OutputLookup	get_exact
+GnuEmpty	layout-bin-hinted	layout-section-init:src/lib.rs	(left_type == SHT_NOBITS) == (right_type == SHT_NOBITS)	(left_type == SHT_NOBITS) != (right_type == SHT_NOBITS)	some [0, 1, 1]	some [0, 0, 0]	OutputLookup	compatible_exact
 AppendAlign	layout-bin-serial	src/lib.rs	output.align.max(align.get())	output.align.min(align.get())	some (some 8, 11, 8, 1)	some (some 8, 11, 4, 1)	SectionAppend	append_exact
 AppendKind	layout-bin-serial	src/lib.rs	output.sh_type == SHT_NOBITS && sh_type != SHT_NOBITS	output.sh_type != SHT_NOBITS && sh_type == SHT_NOBITS	some (some 8, 11, 4, 1)	some (some 8, 11, 4, 8)	SectionAppend	append_exact
 AppendSize	layout-bin-serial	arithmetic:src/offsets.rs	offset.checked_add(advance)	Some(offset.wrapping_add(advance))	some (none, 5, 4, 1)	some (some 8, 7, 4, 1)	SectionAppend	append_exact

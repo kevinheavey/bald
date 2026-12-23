@@ -566,6 +566,11 @@ The suite replaced 377 Kani harnesses:
   output section of the reference linker, for every name but the ones in `Odd`. Among those, Bald
   joins `.srodata.*` on every target, and in GNU mode `.gnu.linkonce.s.*` and `.sb.*` go to `.data` and
   `.bss`. GNU ld for x86-64 keeps each of these apart. This changes no address that a program can rely on.
+  [OutputLookup](../verification/aeneas/OutputLookup.lean): in GNU mode without a linker script, an input joins
+  the first output section with its name and class (allocated, excluded, note, without bytes in the file), or adds one at the
+  end. The class does not matter in the sections that GNU ld's own script writes. So a link has one section for each key, in the
+  order in which its inputs bring the keys (`order_exact`). [HintedNames](../verification/aeneas/HintedNames.lean) has the same
+  lookup for LLD mode, where only the name counts.
 - [InitPriorities](../verification/aeneas/InitPriorities.lean) and
   [ConstructorSort](../verification/aeneas/ConstructorSort.lean): in GNU mode Bald reads the priority of a
   constructor section as the reference does, and sorts by priority, then name, then input order. A

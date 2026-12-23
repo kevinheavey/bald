@@ -43,4 +43,16 @@ def LldAdded : Option Nat :=
     let (_,out) ← out.get_sec_for other 0#u64 7#u32 true
     ok out) (·.secs.val.length)
 
+/-- GNU mode: an input with contents, then two without. The class keeps them apart. -/
+private def gnu : Option (List Nat) :=
+  value (do
+    let (i,out) ← start.get_or_add true other 2#u64 1#u32
+    let (j,out) ← out.get_or_add true other 2#u64 8#u32
+    let (k,_) ← out.get_or_add true other 2#u64 8#u32
+    ok [i,j,k]) (·.map UScalar.val)
+
+def GnuOrphan : Option (List Nat) := gnu
+def GnuStatement : Option (List Nat) := gnu
+def GnuEmpty : Option (List Nat) := gnu
+
 end HintedNamesCases
