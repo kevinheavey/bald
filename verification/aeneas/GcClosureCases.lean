@@ -94,4 +94,36 @@ def PackedTarget : Option (Option (Nat × Nat)) :=
   | .ok found => some (found.map fun s => (s.file.val,s.section.val))
   | _ => none
 
+/-- Symbols 3, 5 and 64 have slots. The table of counts, and the edges to section 7 and to symbols 5 and 64. -/
+def DenseSlots : Option (List Nat × List Nat) :=
+  match (bald_gc_pre.rank_and_renumber_inner (.from [40#u64,1#u64] (by simp; scalar_tac)) (.from [0#u32,0#u32,0#u32] (by simp; scalar_tac))
+    (.from [7#u32,2147483653#u32,2147483712#u32] (by simp; scalar_tac))).match with
+  | .ok (rank,edges) => some (rank.val.map (·.val),edges.val.map fun e => (show Std.U32 from e).val)
+  | _ => none
+
+/-- Sections 1 to 3 of four can go, and only 2 has a mark. The counts, and the table that lists what goes. -/
+def SweptSections : Option ((Nat × Nat) × Option (List Bool)) :=
+  match (bald_gc_state.sweep_file ⟨.from [0#u32,4#u32] (by simp; scalar_tac),.from [(4#u64,id)] (by simp; scalar_tac),.from [] (by simp)⟩
+    0#u32 4#usize (.from [14#u64] (by simp; scalar_tac)) none).match with
+  | .ok ((total,swept),table) => some ((total.val,swept.val),table.map (·.val))
+  | _ => none
+
+/-! A file with four symbols: undefined, in section 3, in section 70000 and global. -/
+
+instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+
+private def symbol (section_ : Std.U16) : bald_elf_abi.Sym := ⟨0#u32,0#u8,0#u8,section_,0#u64,0#u64⟩
+
+private def file : bald_input_types.ObjectFile :=
+  ⟨toStr "",none,.new _,62#u16,false,false,0#u32,(),(),(),none,false,none,.new _,.new _,
+    .from [symbol 0#u16,symbol 3#u16,symbol 65535#u16,symbol 3#u16] (by simp; scalar_tac),.new _,
+    .from [0#u32,0#u32,70000#u32,0#u32] (by simp; scalar_tac),3#usize,(),.new _,(),0#usize,.new _,.new _,
+    Array.repeat 17#usize 0#u32,.new _,.new _,.new _,.new _,0#u64,(),0#u64,false,(),false,false,false,false,.new _,.new _,.new _,none⟩
+
+/-- The edge of a relocation against each symbol, and against one past the end. -/
+def SymbolEdges : Option (List (Option Nat)) :=
+  [0#u32,1#u32,2#u32,3#u32,4#u32].mapM fun s => match (bald_gc_section_scan.symbol_edge file s).match with
+    | .ok e => some (e.map (UScalar.val (ty := .U32)))
+    | _ => none
+
 end GcClosureCases

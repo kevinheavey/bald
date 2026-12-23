@@ -67,6 +67,7 @@ esac
 # runnable; raise it for a real soak (FUZZ_SECS=300 scripts/test-all.sh --full).
 FUZZ_SECS=${FUZZ_SECS:-20}
 # Each fuzzer's default seed unless FUZZ_SEED is set (to explore other cases).
+# CI sets it from the run, so that each run tries new cases.
 # FUZZ_JOBS (default: the core count) fuzzers run at once.
 fuzz_seed=(${FUZZ_SEED:+"$FUZZ_SEED"})
 
@@ -441,12 +442,12 @@ if [ "$MODE" = "--full" ] || [ "$MODE" = "--deep-tests" ]; then
     uv run --managed-python --script scripts/difftest-scale.py || exit 1
     echo
     # Short per-fuzzer budgets catch regressions; FUZZ_SECS sets soak duration.
-    echo "== fuzz sweep (${FUZZ_SECS}s per fuzzer) =="
+    echo "== fuzz sweep (${FUZZ_SECS}s per fuzzer, ${FUZZ_SEED:+FUZZ_SEED=}${FUZZ_SEED:-default seeds}) =="
     source scripts/fuzz-runners.sh
     build_fuzz_runners || exit 1
     # Summaries print in this order once every fuzzer has finished.
     fuzz_report() {
-        local label=$1 log=$2 status=$3
+        local label=$1 log=$2 status=$3 command=$4
         printf '  %-24s %s\n' "$label" "$(tail -1 "$log")"
         case $label in
             fuzz-symbolized-*|fuzz-script-exact|fuzz-incremental-lua)
@@ -456,7 +457,11 @@ if [ "$MODE" = "--full" ] || [ "$MODE" = "--deep-tests" ]; then
             *)
                 grep -E "^(skipping|\[)" "$log" | head -3 | sed 's/^/      /' ;;
         esac
-        [ "$status" = 0 ]
+        [ "$status" = 0 ] && return
+        # The cases it kept are lost with a CI runner.
+        echo "      status $status: $command"
+        tail -n 40 "$log" | cut -c1-400 | sed 's/^/      /'
+        return 1
     }
     for f in fuzz fuzz-semantic fuzz-relocatable fuzz-archive \
              fuzz-dso fuzz-text fuzz-text-semantic fuzz-symbol-options \
@@ -490,7 +495,8 @@ if [ "$MODE" = "--full" ] || [ "$MODE" = "--deep-tests" ]; then
     for arch in x64 arm64; do
         fuzz_command fuzz-pe-relink-behavior
         fuzz_start "fuzz-pe-relink-behavior ($arch)" "${runner[@]}" \
-            --bald "$PWD/target/release/bald" --arch "$arch" --seeds 1000 --steps 15 --seconds "$FUZZ_SECS"
+            --bald "$PWD/target/release/bald" --arch "$arch" --seeds 1000 --steps 15 --seconds "$FUZZ_SECS" \
+            ${FUZZ_SEED:+--seed "$FUZZ_SEED"}
     done
     fuzz_fail=0
     fuzz_finish || fuzz_fail=1

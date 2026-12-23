@@ -35,6 +35,10 @@ impl SectionClass {
         if shdr.sh_flags & SHF_MERGE != 0 {
             class |= Self::MERGE;
         }
+        // GNU ld and ld.lld keep an unloaded one too, and what it refers to.
+        if shdr.sh_flags & (SHF_ALLOC | SHF_GNU_RETAIN) == SHF_GNU_RETAIN {
+            class |= Self::GC_PINNED;
+        }
         // Ordinary payload needs neither metadata classification nor note policy.
         if shdr.sh_type == SHT_PROGBITS {
             return Self(class | Self::COPIED | Self::NAMED);
@@ -50,7 +54,7 @@ impl SectionClass {
         }
         if shdr.sh_type == bald_elf_types::SHT_NOTE {
             std::hint::cold_path();
-            // Without GC_NAMED, GC_PINNED records an intrinsic ungrouped note.
+            // Without GC_NAMED, GC_PINNED records an ungrouped note or a retained unloaded section.
             if shdr.sh_flags & bald_elf_types::SHF_GROUP == 0 {
                 class |= Self::GC_PINNED;
             }
@@ -90,7 +94,7 @@ impl SectionClass {
         self.0 & Self::ALLOC != 0
     }
 
-    /// A graph source: allocated data/code or an intrinsic note. No new byte.
+    /// A graph source: allocated data/code, an intrinsic note or a retained section. No new byte.
     #[inline]
     pub fn gc_source(self) -> bool {
         self.alloc() || self.0 & (Self::GC_NAMED | Self::GC_PINNED) == Self::GC_PINNED
@@ -179,22 +183,32 @@ pub fn is_pinned(name: &[u8], shdr: &Shdr) -> bool {
         SHT_INIT_ARRAY | SHT_FINI_ARRAY | SHT_PREINIT_ARRAY => return true,
         _ => {}
     }
-    // Nearly every name fails this check (function-sections links ask it
-    // for hundreds of thousands of .text.* / .rodata.* / .debug_* names),
-    // so dispatch on the second byte: the common names fall out after one
-    // or two byte compares instead of nine prefix scans.
-    let one = |p: &[u8]| name == p || (name.starts_with(p) && name.get(p.len()) == Some(&b'.'));
     if name.first() != Some(&b'.') {
         return unlinked_patchable_entries(name, shdr);
     }
+    pinned_name(name)
+}
+
+/// `base`, or `base` with a suffix after a dot.
+#[inline]
+fn dotted(name: &[u8], base: &[u8]) -> bool {
+    name == base || (name.starts_with(base) && name.get(base.len()) == Some(&b'.'))
+}
+
+/// Nearly every name fails this check (function-sections links ask it
+/// for hundreds of thousands of .text.* / .rodata.* / .debug_* names),
+/// so dispatch on the second byte: the common names fall out after one
+/// or two byte compares instead of nine prefix scans.
+#[inline]
+fn pinned_name(name: &[u8]) -> bool {
     match name.get(1) {
-        Some(b'i') => one(b".init") || one(b".init_array"),
-        Some(b'f') => one(b".fini") || one(b".fini_array"),
-        Some(b'p') => one(b".preinit_array"),
+        Some(b'i') => dotted(name, b".init") || dotted(name, b".init_array"),
+        Some(b'f') => dotted(name, b".fini") || dotted(name, b".fini_array"),
+        Some(b'p') => dotted(name, b".preinit_array"),
         Some(b'c') => name.starts_with(b".ctors"),
         Some(b'd') => name.starts_with(b".dtors"),
         Some(b'n') => false,
-        Some(b't') => one(b".tm_clone_table"),
+        Some(b't') => dotted(name, b".tm_clone_table"),
         Some(b's') => name == b".stapsdt.base",
         // GNU ld's KEEP (*(.jcr)); ld.lld keeps it too.
         Some(b'j') => name == b".jcr",
@@ -238,10 +252,10 @@ pub fn keeps_pin_with_script(name: &[u8], shdr: &Shdr, lld: bool, builtin: bool)
 pub const STAPSDT_NOTE: &[u8] = b".note.stapsdt";
 
 /// Whether the LLD personalities treat a non-allocated pin candidate as a
-/// GC root: only the probe note, checked once per candidate.
+/// GC root: the probe note and retained sections, checked once per candidate.
 #[inline]
 pub fn lld_non_alloc_root(name: &[u8], shdr: &Shdr) -> bool {
-    shdr.sh_type == bald_elf_types::SHT_NOTE && name == STAPSDT_NOTE
+    shdr.sh_flags & SHF_GNU_RETAIN != 0 || shdr.sh_type == bald_elf_types::SHT_NOTE && name == STAPSDT_NOTE
 }
 
 /// The cached classifier is a driver-independent candidate set. Apply
@@ -262,15 +276,20 @@ pub fn is_pinned_for(name: &[u8], shdr: &Shdr, lld: bool) -> bool {
     {
         return true;
     }
-    let one = |p: &[u8]| name == p || (name.starts_with(p) && name.get(p.len()) == Some(&b'.'));
-    // Intrinsic note candidates that follow another section reach this
-    // fallback too; dispatch once instead of comparing every KEEP name.
+    keep_name(name, lld)
+}
+
+/// The names that the default script of either linker keeps. Intrinsic note
+/// candidates that follow another section get here too, so dispatch once
+/// instead of comparing every name.
+#[inline]
+fn keep_name(name: &[u8], lld: bool) -> bool {
     match name.get(1) {
-        Some(b'i') => name == b".init" || one(b".init_array"),
-        Some(b'f') => name == b".fini" || (!lld && one(b".fini_array")),
+        Some(b'i') => name == b".init" || dotted(name, b".init_array"),
+        Some(b'f') => name == b".fini" || (!lld && dotted(name, b".fini_array")),
         Some(b'j') => name == b".jcr",
-        Some(b'c') => name.starts_with(b".ctors") && (lld || one(b".ctors")),
-        Some(b'd') => name.starts_with(b".dtors") && (lld || one(b".dtors")),
+        Some(b'c') => name.starts_with(b".ctors") && (lld || dotted(name, b".ctors")),
+        Some(b'd') => name.starts_with(b".dtors") && (lld || dotted(name, b".dtors")),
         Some(b'p') => !lld && name == b".preinit_array",
         _ => false,
     }
@@ -279,7 +298,7 @@ pub fn is_pinned_for(name: &[u8], shdr: &Shdr, lld: bool) -> bool {
 /// Header counterpart of the compact graph-source classifier.
 #[inline]
 pub fn gc_source_header(header: &Shdr) -> bool {
-    header.sh_flags & (bald_elf_types::SHF_ALLOC | bald_elf_types::SHF_LINK_ORDER) != 0
+    header.sh_flags & (bald_elf_types::SHF_ALLOC | bald_elf_types::SHF_LINK_ORDER | SHF_GNU_RETAIN) != 0
         || header.sh_type == bald_elf_types::SHT_NOTE && header.sh_flags & bald_elf_types::SHF_GROUP == 0
 }
 

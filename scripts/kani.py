@@ -6,7 +6,8 @@ A crate is checked when a Rust file under its src/ or tests/ contains a
 Stubbing is enabled because some harnesses replace production lookups.
 With --parallel, Kani runs harnesses on its worker pool with terse output
 and shares an invocation across selected small suites in the same shard.
-Both modes enforce witness counts from kani-compositions.tsv and kani-covers.toml.
+Both modes require every harness to finish and to satisfy its covers. See
+kani-compositions.tsv and kani-covers.toml for exact counts and exceptions.
 --shard INDEX COUNT distributes crates across CI jobs by estimated verification time.
 
 Install the pinned verifier first:
@@ -33,7 +34,7 @@ KANI_VERSION = "0.68.0"
 MINISAT = ("--solver", "minisat", "-Z", "unstable-options", "--cbmc-args", "--no-sat-preprocessor")
 # Use the same MiniSat settings in both full proofs and fault replays.
 MINISAT_CRATES = {
-    "bald-args-parse-a", "bald-args-parse-b", "bald-elf-incr-endbr",
+    "bald-args-parse-a", "bald-args-parse-b",
 }
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -72,7 +73,7 @@ def mutation_groups(cases):
 # These short suites leave most of Kani's workers idle on their own.
 # Keep heavy suites and crates with custom verifier flags isolated.
 SHARED_RUN = {
-    "bald-elf-replace-first", "bald-lld-lto-options",
+    "bald-lld-lto-options",
     "bald-validate-slots",
 }
 

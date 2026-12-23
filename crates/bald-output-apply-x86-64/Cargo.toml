@@ -18,7 +18,6 @@ anyhow.workspace = true
 bald-elf-types.workspace = true
 bald-elf-abi.workspace = true
 bald-input-types.workspace = true
-bald-layout-merge-types.workspace = true
 bald-output-apply-types.workspace = true
 bald-output-apply-routing.workspace = true
 bald-veneer-routes.workspace = true

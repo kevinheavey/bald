@@ -278,6 +278,14 @@ pub fn publics(state: &State<'_>, objects: &[(usize, CoffObject<'_>)]) -> Public
             retired.insert(alias.source);
         }
     }
+    // The table's bounds move as it grows or shrinks. A GNU ld image's
+    // publics list every such label already.
+    if state.symtab_policy.first().is_none_or(|flags| flags & 8 == 0) {
+        for name in view.owned_bounds() {
+            names.insert(name.to_vec());
+            retired.insert(name_key(name));
+        }
+    }
     let publics = names
         .into_iter()
         .filter_map(|name| {

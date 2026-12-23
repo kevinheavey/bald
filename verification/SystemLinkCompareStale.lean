@@ -136,6 +136,15 @@ def edge (x : Image) (v : View) (name : String) (a : Nat) (alone : Bool := false
   | _ => pure ()
   return []
 
+/-- The startup files of GCC walk these tables between symbols of their own, even if they are
+empty. So if one piece is there, all are, with the distances that they have in our link. -/
+def walked (x : Image) (sections : HashMap Nat Nat) : List (Nat × Nat) :=
+  [".tm_clone_table",".ctors",".dtors",".jcr"].flatMap fun name =>
+    let pieces := (piecesOf x name).1
+    match pieces.findSome? fun (i,off) => (sections[i]?).map (·,off) with
+    | some (base,off) => if off ≤ base then pieces.map fun (i,o) => (i,base-off+o) else []
+    | none => []
+
 /-- Names that only say what lies before or after them, once all sections and their addresses are known. `startup` are the bounds of the relocations that a static program applies itself. -/
 def edges (x : Image) (known : HashMap String Nat) (startup : Nat × Nat) (sections : Array (Nat × Contribution)) : Result Unit := do
   let empty := (arrays.filter fun a => !x.layout.has s!".{a.1}_array").map fun a => s!"__{a.1}_array"
@@ -159,5 +168,13 @@ def edges (x : Image) (known : HashMap String Nat) (startup : Nat × Nat) (secti
       for (base,d) in sections do
         if d.size == 0 then continue
         require ((!before d || base+d.size ≤ a) && (!after d || a ≤ base)) s!"`{name}' leaves out a section"
+
+/-- A program can export the names of its own limits, which a library can use. They must not cut
+through a variable. An incremental link can have added some behind the end. -/
+def exported (v : View) (b : ByteArray) (n : Nat) (sections : Array (Nat × Contribution)) : Result Unit := do
+  for s in (List.range n).filterMap (v.symbol b) do
+    let some name := ["_edata","__bss_start","_end"].find? (letters · == s.name) | continue
+    require (!s.defined || sections.all fun (base,d) => !d.writes || d.tls || s.value ≤ base || base+d.size ≤ s.value)
+      s!"exported `{name}' cuts through a section"
 
 end SystemLink.Compare

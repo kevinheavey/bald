@@ -165,12 +165,50 @@ def unframed (j : Job) : Job :=
   let ps := j.parts.filter (!·.block.unwind)
   {j with parts := ps, source := {j.source with blocks := ps.map Part.block, gc := false}}
 
-/-- Sections of one name share an output section, so read-only data gets the
-permissions of its writable or executable namesakes. The linker chooses
-which sections it joins. -/
+/-- One output section of GNU ld's built-in script. -/
+structure Collected where
+  name : String
+  /-- Execute (4) and write (1). Assemblers add empty sections of these names
+  to every object, so the output section always has these flags. -/
+  flags : Nat
+  /-- Names that stand alone or in front of a dot. -/
+  names : List String
+  prefixes : List String := []
+
+/-- The first match counts. -/
+def collected : List Collected :=
+  [⟨".text",4,[".text",".stub"],[".gnu.linkonce.t."]⟩,
+   ⟨".rodata",0,[".rodata"],[".gnu.linkonce.r."]⟩,
+   ⟨".data.rel.ro",1,[".data.rel.ro"],[".gnu.linkonce.d.rel.ro."]⟩,
+   ⟨".data",1,[".data"],[".gnu.linkonce.d."]⟩,
+   ⟨".bss",1,[".bss"],[".gnu.linkonce.b."]⟩,
+   ⟨".tdata",1,[".tdata"],[".gnu.linkonce.td."]⟩,
+   ⟨".tbss",1,[".tbss"],[".gnu.linkonce.tb."]⟩,
+   ⟨".init_array",1,[".init_array",".ctors"],[]⟩,
+   ⟨".fini_array",1,[".fini_array",".dtors"],[]⟩,
+   ⟨".gcc_except_table",0,[".gcc_except_table"],[]⟩,
+   ⟨".ldata",1,[".ldata"],[".gnu.linkonce.l."]⟩,
+   ⟨".lrodata",0,[".lrodata"],[".gnu.linkonce.lr."]⟩,
+   ⟨".lbss",1,[".lbss"],[".gnu.linkonce.lb."]⟩]
+
+def collector (name : List Nat) : Option Collected :=
+  collected.find? fun r =>
+    (r.names.any fun n => name == LinkReserved.ascii n || (LinkReserved.ascii (n ++ ".")).isPrefixOf name) ||
+      r.prefixes.any fun n => (LinkReserved.ascii n).isPrefixOf name
+
+/-- The output section of an input section. Other names are their own. -/
+def outputName (name : List Nat) : List Nat := ((collector name).map fun r => LinkReserved.ascii r.name).getD name
+
+def usual (name : List Nat) : Nat := ((collector name).map Collected.flags).getD 0
+
+/-- Input sections with different names, such as `.gcc_except_table.a` and
+`.gcc_except_table.b`, share an output section. Read-only data in it gets the permissions of its
+writable or executable neighbors, or those that the output section always
+has. The linker chooses which sections it joins. -/
 def joined (ps : List Part) (ids : List Nat) (p : Part) : Part :=
   if ids.contains p.block.id then
-    {p with flags := (ps.filter (·.name == p.name)).foldl (fun f q => f ||| (q.flags &&& 5)) p.flags}
+    let near := ps.filter fun q => outputName q.name == outputName p.name
+    {p with flags := near.foldl (fun f q => f ||| (q.flags &&& 5)) (p.flags ||| usual p.name)}
   else p
 
 def join (j : Job) (ids : List Nat) : Job :=

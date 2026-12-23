@@ -93,6 +93,3 @@ impl Definition<'_> {
         Ok((entry, exported))
     }
 }
-
-#[cfg(kani)]
-mod proofs;

@@ -8,8 +8,8 @@ use bald_coff_types::{
     IMAGE_REL_I386_SECTION,
 };
 use bald_parallel_write::SharedMut;
+use bald_pe_reloc_field::arm64::branch_bits;
 use bald_pe_write_prepare::Prepared;
-use bald_pe_write_reloc::arm64_branch_bits;
 use bald_pe_write_types::RelocationSite;
 
 /// MSVC's 16-bit SECTION sentinel for absolute and synthetic header symbols.
@@ -71,7 +71,7 @@ pub fn maybe_write_range_thunk(
     if !prepared.arm64 && !(prepared.arm64ec && thunks.contains_key(&location)) || thunks.is_empty() {
         return unrouted;
     }
-    match arm64_branch_bits(reloc_type) {
+    match branch_bits(reloc_type) {
         // A thunk reserved for a branch to an absolute address (a symbol
         // /FORCE:UNRESOLVED leaves at zero) loads it whole.
         Some(_) if target.absolute() && thunks.contains_key(&location) => {

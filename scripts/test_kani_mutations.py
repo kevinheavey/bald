@@ -2,6 +2,7 @@
 
 import csv
 import io
+import re
 import runpy
 import subprocess
 import tempfile
@@ -61,13 +62,13 @@ class Mutations(unittest.TestCase):
     def test_compositions_cover_distinct_harnesses_and_share_base(self):
         cases = runner["catalog"](runner["ROOT"])
         composed = [case for name, case in cases.items() if name.startswith("X")]
-        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 5)
+        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 0)
         planner = runpy.run_path(str(Path(__file__).with_name("kani-changes.py")))
         selected = {"crates": planner["crates_with_proofs"](), "mutations": sorted(cases)}
         jobs = planner["matrix"](selected, cases)["include"]
         # A full sweep can need fewer runners as Lean takes over proofs.
         self.assertLessEqual(len(jobs), 18)
-        self.assertEqual(len(jobs), 6)
+        self.assertEqual(len(jobs), 3)
         for kind, names in selected.items():
             groups = [job["targets"].split() for job in jobs if job["kind"] == kind]
             self.assertCountEqual([name for group in groups for name in group], names)
@@ -413,18 +414,18 @@ class Mutations(unittest.TestCase):
         replays = roadmap["lean_replays"]()
         self.assertEqual(replays, {
             "ELF1": "relr", "ELF2": "relr", "ELF8": "relr",
-            "DRV2": "crates", "DRV4": "crates", "DRV5": "crates", "DRV6": "crates", "ELF3": "crates", "ELF4": "crates", "ELF5": "crates", "ELF6": "crates", "ELF9": "crates", "ELF10": "crates",
+            "LAY5": "crates", "DRV2": "crates", "DRV4": "crates", "DRV5": "crates", "DRV6": "crates", "ELF3": "crates", "ELF4": "crates", "ELF5": "crates", "ELF6": "crates", "ELF9": "crates", "ELF10": "crates",
             "LAY1": "crates", "LAY2": "crates", "LAY7": "crates", "INIT9": "crates", "INIT16": "crates", "MEM2": "crates", "MEM6": "crates", "MEM9": "crates",
-            "OPT2": "crates", "OPT5": "crates", "OPT6": "crates", "RES6": "crates", "RES7": "crates", "RES9": "crates",
+            "RES4": "crates", "OPT2": "crates", "OPT5": "crates", "OPT6": "crates", "RES6": "crates", "RES7": "crates", "RES9": "crates",
             "MAC1": "crates", "MAC4": "crates", "MAC6": "crates",
             "MEM10": "dense",
-            "PDB1": "crates", "PE3": "crates", "PE5": "crates", "PE7": "crates", "PE8": "crates",
+            "PDB1": "crates", "PE1": "crates", "PE3": "crates", "PE5": "crates", "PE7": "crates", "PE8": "crates",
             "PUB1": "crates", "PUB4": "crates",
             "WAS1": "wasm-reuse", "WAS4": "wasm-reuse", "WAS6": "wasm", "WAS7": "wasm-reuse",
         })
         for key, theorem in (
             ("ELF1", "ordinaryLoader"), ("ELF2", "authLoader"), ("ELF8", "reservationRebound"),
-            ("DRV4", "offsets_exact"), ("DRV6", "least_sufficient_bucket"), ("ELF3", "fits_branch_iff"), ("ELF9", "merge_eflags_consensus"),
+            ("LAY5", "gnu_exact"), ("RES4", "equal_exact"), ("DRV4", "offsets_exact"), ("DRV6", "least_sufficient_bucket"), ("ELF3", "fits_branch_iff"), ("ELF9", "merge_eflags_consensus"),
             ("LAY2", "coarse_exact"), ("LAY1", "remap_boundary_exact"), ("LAY7", "place_least"), ("MEM2", "starts_exact"), ("MEM6", "read_uleb128_decodes"), ("MEM9", "partitioned"), ("INIT9", "read_exact"), ("INIT16", "scattered"), ("PUB4", "walk_exact"), ("RES6", "find_exact"), ("RES7", "one_pass"), ("RES9", "boundaries_follow_the_kept_inputs"), ("OPT2", "new_exact"), ("OPT5", "escaped_name_reads_back"), ("OPT6", "scan_ranks_count"),
             ("MAC1", "plan_exact"), ("MAC4", "lookup_seeks"), ("MAC6", "value_read"),
             ("MEM10", "isolation"),
@@ -440,6 +441,18 @@ class Mutations(unittest.TestCase):
                 roadmap["check_lean"](link, runner_words - {theorem})
             with self.assertRaisesRegex(ValueError, "stale Lean theorem"):
                 roadmap["check_lean"](link.split("#")[0] + "#L1)", runner_words)
+
+    def test_roadmap_follows_functions_that_moved(self):
+        roadmap = runpy.run_path(str(Path(__file__).with_name("check-kani-roadmap.py")))
+        text = roadmap["DOC"].read_text()
+        stale = re.sub(r"(\.(?:rs|lean)#L)\d+\)", r"\g<1>1)", text)
+        fixed, current = (roadmap["moved_lines"](rows) for rows in (stale, text))
+        # A name declared more than once stays stale, for its author to fix.
+        kept = [pair for pair in zip(fixed.splitlines(), current.splitlines(), strict=True) if "#L1)" not in pair[0]]
+        self.assertGreater(sum("#L" in line for line, _ in kept), 50)
+        for line, expected in kept:
+            self.assertEqual(line, expected)
+        self.assertGreater(stale.count("#L1)"), 10 * fixed.count("#L1)"))
 
     def test_incomplete(self):
         self.assertTrue(runner["baseline"](0, success))
@@ -520,10 +533,10 @@ class Mutations(unittest.TestCase):
 
     def test_ordinary_composition_can_share_workers_while_parse_b_runs_alone(self):
         heavy = replace(self.c, proof=Path("crates/bald-args-parse-b/tests/proof.rs"))
-        cases = runner["catalog"](runner["ROOT"])
-        serial, workers = runner["parallel_batches"]([self.a, cases["X53"], heavy])
+        composed = fixture("X113", "composed")
+        serial, workers = runner["parallel_batches"]([self.a, composed, heavy])
         self.assertEqual(serial, [heavy])
-        self.assertCountEqual(workers, [[self.a], [cases["X53"]]])
+        self.assertCountEqual(workers, [[self.a], [composed]])
 
     def test_replay_continues_and_restores(self):
         with tempfile.TemporaryDirectory() as directory:

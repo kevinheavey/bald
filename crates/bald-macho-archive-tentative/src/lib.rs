@@ -69,7 +69,8 @@ pub fn load_overrides<'link>(
             if offered.is_empty() {
                 continue;
             }
-            let archive = member.name().split_once('(').map_or(member.name(), |(archive, _)| archive);
+            let archive =
+                bald_input_file_name::archive_member(member.name()).map_or(member.name(), |(archive, _)| archive);
             let names: Vec<&[u8]> =
                 offered.into_iter().filter(|name| wanted.contains(*name) && asked.insert((archive, name))).collect();
             if names.is_empty() {

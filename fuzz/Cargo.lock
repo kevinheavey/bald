@@ -1757,6 +1757,7 @@ name = "bald-elf-string-table"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-binary-read",
  "bald-error",
  "bald-input-name",
 ]
@@ -2679,6 +2680,36 @@ version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
+ "bald-elf-abi",
+ "bald-elf-types",
+ "bald-error",
+ "bald-input-cache-format",
+ "bald-input-cache-state",
+ "bald-input-cache-store",
+ "bald-input-decompress",
+ "bald-input-facts",
+ "bald-input-fingerprint",
+ "bald-input-groups",
+ "bald-input-name",
+ "bald-input-origin",
+ "bald-input-parse-tables",
+ "bald-input-policy",
+ "bald-input-relocations",
+ "bald-input-scan",
+ "bald-input-section-classify",
+ "bald-input-storage",
+ "bald-input-types",
+ "bald-par",
+ "bald-section-class",
+ "bytemuck",
+]
+
+[[package]]
+name = "bald-input-parse-tables"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-binary-read",
  "bald-byte-search",
  "bald-elf-abi",
  "bald-elf-amdgpu",
@@ -2686,18 +2717,11 @@ dependencies = [
  "bald-elf-types",
  "bald-elf64-view",
  "bald-error",
- "bald-input-cache-format",
- "bald-input-cache-state",
- "bald-input-cache-store",
  "bald-input-decompress",
  "bald-input-elf32",
  "bald-input-facts",
- "bald-input-fingerprint",
- "bald-input-groups",
  "bald-input-name",
- "bald-input-origin",
  "bald-input-policy",
- "bald-input-relocations",
  "bald-input-scan",
  "bald-input-section-classify",
  "bald-input-storage",
@@ -2707,7 +2731,6 @@ dependencies = [
  "bald-parallel-write",
  "bald-performance-policy",
  "bald-section-class",
- "bytemuck",
 ]
 
 [[package]]
@@ -2858,6 +2881,7 @@ dependencies = [
  "bald-input-name",
  "bald-input-policy",
  "bald-input-relocations",
+ "bald-input-storage",
  "bald-input-types",
  "bald-par",
  "bald-rayon",
@@ -3329,6 +3353,7 @@ dependencies = [
  "bald-layout-script-types",
  "bald-par",
  "bald-performance-policy",
+ "bald-ppc64-tocs",
  "bald-reloc-recovery-records",
  "bald-script-class-spill-types",
  "bald-sframe",
@@ -4510,6 +4535,16 @@ dependencies = [
  "bald-macos-perflevels",
  "bald-par",
  "nix",
+]
+
+[[package]]
+name = "bald-ppc64-tocs"
+version = "1.0.0"
+dependencies = [
+ "bald-got-key",
+ "bald-got-types",
+ "bald-input-types",
+ "rustc-hash",
 ]
 
 [[package]]

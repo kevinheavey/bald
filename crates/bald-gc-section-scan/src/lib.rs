@@ -60,6 +60,22 @@ fn merge_offset(sym: &Sym, addend: i64) -> Option<MergeOffset> {
     MergeOffset::from_relocation(off)
 }
 
+/// The edge of a relocation against `symbol`: the symbol itself if it is
+/// global, else the section that defines it, if any. Section IDs keep the
+/// cached edges independent of file order. GC keeps or drops a merge section
+/// whole, so a reference into one is an ordinary section edge.
+#[inline]
+fn symbol_edge(obj: &ObjectFile<'_>, symbol: u32) -> Option<GcEdge> {
+    let index = symbol as usize;
+    if index >= obj.symbols.len() {
+        None
+    } else if index >= obj.first_global {
+        Some(GcEdge::global_symbol(SymbolId::from_u32(symbol)))
+    } else {
+        obj.sym_real_section(index).map(GcEdge::local)
+    }
+}
+
 /// Where `scan_section` records one file's findings.
 pub trait Sink {
     fn edge(&mut self, edge: GcEdge);
@@ -274,26 +290,15 @@ fn scan_section_walk<'a, S: Sink>(obj: &ObjectFile<'a>, si: usize, sink: &mut S)
                 if $note && rela.rtype() == 0 {
                     return;
                 }
-                let sym_idx = SymbolId::from_u32(rela.sym()).index();
-                if obj.symbols.get(sym_idx).is_none() {
-                    return;
-                }
-                let global = sym_idx >= obj.first_global;
-                let edge = if global {
-                    GcEdge::global_symbol(SymbolId::from_usize_unchecked(sym_idx))
-                } else if let Some(x) = obj.sym_real_section(sym_idx) {
-                    // Local section IDs preserve file-order-independent cache edges.
-                    // A merge section is kept or dropped whole: a
-                    // reference into one is an ordinary section edge.
-                    GcEdge::local(x)
-                } else {
+                let Some(edge) = symbol_edge(obj, rela.sym()) else {
                     return;
                 };
                 if !filter.insert(edge) {
                     return;
                 }
-                if global {
-                    sink.referenced(sym_idx);
+                let symbol = rela.sym() as usize;
+                if symbol >= obj.first_global {
+                    sink.referenced(symbol);
                 }
                 sink.edge(edge);
             })
@@ -314,18 +319,17 @@ fn terminator_edges(obj: &ObjectFile<'_>, section: usize, offset: usize, rest: &
         if r.r_offset >= (offset + 4) as u64 {
             break;
         }
-        let symbol = SymbolId::from_u32(r.sym());
-        if r.rtype() == 0 || symbol.index() >= obj.symbols.len() {
+        if r.rtype() == 0 {
             continue;
         }
-        if symbol.index() >= obj.first_global {
-            sink.referenced(symbol.index());
-            sink.edge(GcEdge::global_symbol(symbol));
-        } else if let Some(target) = obj.sym_real_section(symbol.index()) {
-            sink.edge(GcEdge::local(target));
-        } else {
+        let Some(edge) = symbol_edge(obj, r.sym()) else {
             continue;
+        };
+        let symbol = r.sym() as usize;
+        if symbol >= obj.first_global {
+            sink.referenced(symbol);
         }
+        sink.edge(edge);
         if !pinned {
             // Pin the source, not its targets. A replacement script can
             // discard the whole table, and the cache serves both drivers.

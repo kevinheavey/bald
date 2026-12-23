@@ -13,9 +13,29 @@ section is discarded if any losing group lists it.
 [same_name](../crates/bald-resolve-types/src/lib.rs) comparator.
 [Lean](../verification/aeneas/LinkComdatRefines.lean) proves agreement
 on arbitrary confirmation and length values within one shard.
-[Control checks](../verification/aeneas/control/Selection.lean) compare the
+[ComdatWalk](../verification/aeneas/ComdatWalk.lean) proves the shipped loops:
+
+* `walk_exact`: in one shard, `walk_shard` lists exactly the COMDAT groups whose
+  hash and length an earlier group of the walk had, in the order of the walk, with
+  their bytes. The walk follows the load order that it is given.
+* `mask_exact`: `file_mask` marks exactly the members of the groups that the file
+  lost, in any shard, and fails if a member is not a section of the file. It counts
+  the dropped bytes if they are known for every such group.
+
+[discarded_exact](../verification/aeneas/ComdatOwners.lean) joins them for 16 shards:
+the mask of a file marks a section exactly if the reference linker
+[discards](../verification/LinkResolve.lean) it. It assumes that Bald gives two groups the
+same shard, hash and length exactly if their signatures are equal, that the parser lists
+the groups of each shard in file order (`Indexed` in
+[BaldStage](../verification/aeneas/BaldStage.lean)), and that each shard's losers are some
+order of what its walk returned. The groups are ordinary COMDAT groups. Legacy
+`.gnu.linkonce` sections are not included.
+
+If the parser's tables are in range, neither loop panics. The hash table is
+modelled as the list of signatures it holds, and the prefetch cursor does
+nothing. [Control checks](../verification/aeneas/control/Selection.lean) compare the
 normal branches in [dedup_comdats](../crates/bald-resolve-comdat/src/lib.rs)
-and its callbacks with the group, owner and mask decisions below. They
+and its callbacks with that model and with the calls of the two loops. They
 also check the key fields and reject reversed branches. One scope queues a
 job for every shard ahead of the caller's other work. The checks follow
 each shard's number and losers to its own slot, and the slots to `discards`,
@@ -66,7 +86,8 @@ The Rust correspondence relies on Aeneas, Charon, rustc, the reviewed
 control flow, scalar representations and normal library semantics. In
 particular it assumes hash table lookup agrees with membership, the
 file order and per-shard slices give the stable streams above, and
-partitioning the sorted losing rows visits exactly a file's own entries.
+sorting the losing rows keeps them. ComdatWalk proves that a file visits
+exactly its own entries of sorted rows.
 The proof does not verify metadata construction, collision freedom for
 a concrete hash function, sorting, parallel execution, allocation or
 discarded byte totals. Legacy linkonce groups and extra sections dropped

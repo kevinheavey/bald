@@ -4,3 +4,4 @@ resolve-shards +scatter resolve_phase1::{closure#13}::{impl * for *::{closure}<*
 resolve-shards +worker resolve_mid_exclusions::{impl * for *::{closure#6}<*>}::call
 resolve-shards +publish resolve_mid_exclusions::{impl * for *::{closure#7}<*>}::call
 resolve-shards +spelling resolve_mid_exclusions::{impl * for *::{closure#5}<*>}::call
+resolve-shards +symbol resolve_symbol

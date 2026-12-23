@@ -69,6 +69,18 @@ pub fn of_path(path: &Path) -> Cow<'_, str> {
     encode(path.as_os_str().as_encoded_bytes())
 }
 
+/// The two parts of an archive member's name, `archive(member)`, either of
+/// which may hold parentheses itself: the archive is the first part that is
+/// a file. The usual name, with one parenthesis, needs no file looked up.
+pub fn archive_member(name: &str) -> Option<(&str, &str)> {
+    let inner = name.strip_suffix(')')?;
+    let mut splits = inner.match_indices('(').map(|(at, _)| (&inner[..at], &inner[at + 1..]));
+    let first = splits.next()?;
+    let Some(second) = splits.next() else { return Some(first) };
+    let is_file = |&(archive, _): &(&str, &str)| std::fs::metadata(path(archive)).is_ok_and(|file| file.is_file());
+    Some([first, second].into_iter().chain(splits).find(is_file).unwrap_or(first))
+}
+
 /// Split a linker search variable at its ASCII separator without converting
 /// native directory names through Unicode. Empty entries retain cwd semantics.
 pub fn split_paths<const SEPARATOR: u8>(value: &std::ffi::OsStr) -> Vec<PathBuf> {
@@ -200,6 +212,23 @@ mod tests {
         let plain = b"plain message";
         assert!(matches!(super::restore(plain), std::borrow::Cow::Borrowed(_)));
         assert_eq!(&*super::restore(b"nul\0z"), b"nul\0z");
+    }
+
+    #[test]
+    fn archive_member_names_split_at_the_archive() {
+        use super::archive_member;
+        assert_eq!(archive_member("a.o"), None);
+        assert_eq!(archive_member("dir (1)/a.o"), None);
+        assert_eq!(archive_member("lib.a(x.o)"), Some(("lib.a", "x.o")));
+        let dir = std::env::temp_dir().join(format!("bald (member) {}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let archive = dir.join("lib.a");
+        std::fs::write(&archive, []).unwrap();
+        let archive = archive.to_str().unwrap();
+        for member in ["x.o", "x(1).o"] {
+            assert_eq!(archive_member(&format!("{archive}({member})")), Some((archive, member)));
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[cfg(target_os = "linux")]

@@ -69,3 +69,6 @@ FieldRead	wasm-reloc-field	src/lib.rs	last >= 0x78	last >= 0x70	some none	some (
 ShortCopy	wasm-compress	src/compress.rs	&bytes[previous..start]	&bytes[previous..end]	some [16, 65, 127]	some [16, 65, 255, 255, 255, 255, 127, 127]	WasmShorten	shorten_ok
 ShortSign	wasm-compress	src/compress.rs	bald_binary_write::write_sleb128(&mut out, value)	bald_binary_write::write_uleb128(&mut out, value as u64)	some [16, 65, 127]	some [16, 65, 255, 255, 255, 255, 255, 255, 255, 255, 255, 1]	WasmShorten	shorten_ok
 OffsetRange	wasm-incr-state	src/offsets.rs	ensure!(value <= u64::from(u32::MAX),	ensure!(value <= u64::from(u32::MAX) + 1,	none	some [0, 0, 0, 0]	WasmOffsetPatch	value_ok
+LocationZero	wasm-compress	src/compress/locations.rs	(location.start == 0 || !location.removed.is_empty())	!location.removed.is_empty()	some (some 0)	some none	WasmLocations	insert_exact
+LocationHole	wasm-compress	src/compress/locations.rs	(start != 0).then(||	(start != 1).then(||	some none	some (some 0)	WasmLocations	insert_exact
+LocationShift	wasm-compress	src/compress/locations.rs	start.checked_add(delta)?	start.checked_sub(delta)?	some (some 7)	some (some 3)	WasmLocations	shift_exact

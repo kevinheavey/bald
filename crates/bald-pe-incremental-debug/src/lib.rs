@@ -10,11 +10,12 @@ use bald_coff_types::{
 use bald_pdb_incremental::incremental;
 use bald_pe_comdat::Comdat;
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
+use bald_pe_reloc_field::RelocInput;
 use bald_pe_relocation_routing::relocation_window;
 use bald_pe_resolve_target::{RelocTargetContext, resolve_target};
 use bald_pe_write_plan::{self as plan, Def, OutSec, Placement};
 use bald_pe_write_prepare::Prepared;
-use bald_pe_write_reloc::{RelocInput, apply_reloc_with_weak};
+use bald_pe_write_reloc::apply_reloc_with_weak;
 use bald_pe_write_types::OutputSectionId;
 use rustc_hash::{FxHashMap, FxHashSet};
 struct Reloc {
@@ -333,7 +334,7 @@ fn apply(o: &CoffObject<'_>, si: usize, c: &Context, previous: Option<&Bindings>
         };
         apply_reloc_with_weak(
             &mut bytes,
-            RelocInput {
+            &RelocInput {
                 machine: o.header.machine,
                 field: r.virtual_address as usize,
                 rtype: r.rtype,

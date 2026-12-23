@@ -17,6 +17,8 @@ pub enum Switch {
     /// which the link checks this against once the target is known.
     ImplicitAddends,
     StartStopGc,
+    /// This also undoes lld's `-z nognustack`.
+    ExecutableStack,
 }
 
 impl Switch {
@@ -47,6 +49,8 @@ impl Switch {
             "rela" => (Self::ImplicitAddends, false),
             "start-stop-gc" => (Self::StartStopGc, true),
             "nostart-stop-gc" => (Self::StartStopGc, false),
+            "execstack" => (Self::ExecutableStack, true),
+            "noexecstack" => (Self::ExecutableStack, false),
             _ => return None,
         })
     }
@@ -67,6 +71,10 @@ impl Switch {
             Self::DynamicUndefinedWeak => z.flags.symbols.dynamic_undefined_weak = Some(on),
             Self::ImplicitAddends => z.flags.dynamic_rela = Some(!on),
             Self::StartStopGc => z.flags.symbols.start_stop_gc = on,
+            Self::ExecutableStack => {
+                z.execstack = Some(on);
+                z.flags.nognustack = false;
+            }
         }
     }
 }

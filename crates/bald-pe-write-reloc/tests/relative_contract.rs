@@ -1,5 +1,6 @@
 use bald_coff_types::{IMAGE_FILE_MACHINE_AMD64, IMAGE_REL_AMD64_REL32, IMAGE_REL_AMD64_REL32_5};
-use bald_pe_write_reloc::{RelocInput, apply_reloc, apply_reloc_with_weak};
+use bald_pe_reloc_field::RelocInput;
+use bald_pe_write_reloc::{apply_reloc, apply_reloc_with_weak};
 
 fn relative(kind: u16, target: u64, site: u64) -> RelocInput {
     RelocInput {
@@ -25,7 +26,7 @@ fn every_rel32_form_preserves_the_target_at_both_signed_boundaries() {
                 let target = (site as i64 + 4 + extra as i64 + displacement - i64::from(addend)) as u64;
                 let input = relative(kind, target, site);
                 let mut bytes = addend.to_le_bytes();
-                let result = apply_reloc_with_weak(&mut bytes, input, &mut Vec::new(), || panic!("ordinary field"));
+                let result = apply_reloc_with_weak(&mut bytes, &input, &mut Vec::new(), || panic!("ordinary field"));
                 if i32::try_from(displacement).is_ok() {
                     result.unwrap();
                     let decoded = i128::from(i32::from_le_bytes(bytes));
@@ -46,9 +47,9 @@ fn only_a_proven_plain_undefined_weak_call_may_wrap_to_null() {
         input.target_absolute = true;
         input.field = 1;
         let mut bytes = [0xe8, 0, 0, 0, 0];
-        assert!(apply_reloc(&mut bytes, input, &mut Vec::new()).is_err());
-        assert!(apply_reloc_with_weak(&mut bytes, input, &mut Vec::new(), || false).is_err());
-        let result = apply_reloc_with_weak(&mut bytes, input, &mut Vec::new(), || true);
+        assert!(apply_reloc(&mut bytes, &input, &mut Vec::new()).is_err());
+        assert!(apply_reloc_with_weak(&mut bytes, &input, &mut Vec::new(), || false).is_err());
+        let result = apply_reloc_with_weak(&mut bytes, &input, &mut Vec::new(), || true);
         if kind == IMAGE_REL_AMD64_REL32 {
             result.unwrap();
             assert_eq!(
@@ -67,6 +68,6 @@ fn an_unreachable_weak_address_load_is_not_a_guarded_call() {
     input.target_absolute = true;
     input.field = 3;
     let mut bytes = [0x48, 0x8d, 0x05, 0, 0, 0, 0];
-    assert!(apply_reloc_with_weak(&mut bytes, input, &mut Vec::new(), || panic!("not a call")).is_err());
+    assert!(apply_reloc_with_weak(&mut bytes, &input, &mut Vec::new(), || panic!("not a call")).is_err());
     assert_eq!(bytes, [0x48, 0x8d, 0x05, 0, 0, 0, 0]);
 }

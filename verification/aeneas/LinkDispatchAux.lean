@@ -45,10 +45,9 @@ theorem size (i : ApplyInput) (n : Std.U32)
   simp [basic.size,InputSectionId.impl.section,InputSectionId.impl.file,ix,
     symbol,InputSymbolId.impl.new]
 
-theorem noPreemption (s : Std.I64) (idx first : Std.Usize) (row : Slice GlobalId)
-    (secs : Slice bald_layout_merge_types.OutputSection) :
-    preemptible_plt_target s idx first row none secs = ok s := by
-  simp [preemptible_plt_target]
+theorem noPreemption (i : ApplyInput) (s : Std.I64) (none : i.shared_dyn = Option.none) :
+    ApplyInput.impl.preemptible_plt_target i s = ok s := by
+  simp only [ApplyInput.impl.preemptible_plt_target,none]
 
 /-- The Rust fallback looks up a PLT address for an unresolved PLT32
 site only. If this is a static layout it must leave the address unchanged,

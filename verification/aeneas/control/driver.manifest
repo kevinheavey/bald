@@ -1,0 +1,69 @@
+elf-prepare prepare bald_elf_prepare::prepare_link_expanded
+elf-archive-prepare raw bald_elf_archive_prepare::prepare_raw
+elf-archive-prepare loaded bald_elf_archive_prepare::prepare_loaded
+elf-archive-prepare population bald_elf_archive_prepare::prepare_population
+elf-archive-prepare select prepare_population::{impl * for *::{closure*}*}::call_mut @let on_parsed =
+elf-archive-prepare selectBeside prepare_population::{impl * for *::{closure*}*}::call_once @|par| select(par)
+resolve-comdat comdat bald_resolve_comdat::dedup_comdats
+elf-finish finish bald_elf_finish::finish_link_expanded
+elf-finish beside finish_link_expanded::{impl * for *::{closure*}*}::call_once @bald_join::join(
+elf-finish globals finish_link_expanded::{closure*}::{impl * for *::{closure*}*}::call_once @resolve_phase1(par
+elf-finish edges finish_link_expanded::{impl * for *::{closure*}*}::call_once @bald_gc_pre::precompute_pipelined
+elf-finish layout finish_link_expanded::{impl * for *::{closure*}*}::call_mut @bald_elf_header_symbols::compute
+elf-finish write finish_link_expanded::{impl * for *::{closure*}*}::call_once @bald_elf_replan::write_retaining
+elf-finish-resolution run resolution::run
+elf-finish-resolution bind run::{impl * for *::{closure*}*}::call_mut @let mut result = bald_resolve_run::resolve_finish
+elf-finish-resolution resolve run::{impl * for *::{closure*}*}::call_once @let mut mid = bald_resolve_shards::resolve_mid
+elf-finish-resolution classify run::{impl * for *::{closure*}*}::call_once @let Some(pre) = bald_layout_bin_classify::classify_all
+elf-finish-resolution bindBeside run::{closure*}::{impl * for *::{closure*}*}::call_once @|par| finish(par, mid)
+elf-finish-resolution drain run::{closure*}::{impl * for *::{closure*}*}::call_once @|par| bald_gc_mark::gc_drain
+elf-header-symbols compute bald_elf_header_symbols::compute
+layout compute bald_layout::compute
+layout once bald_layout::compute_impl
+layout planned compute_impl::{impl * for *::{closure*}*}::call_mut @LayoutPlan { par, diagnostics
+layout rounds *::compute @let pack_relative_relocs =
+layout relayout *::compute::{impl * for *::{closure*}*}::call_mut @self.compute_inner(res, None, hints, &mut reuse)
+layout round *::compute_inner
+layout prepareBase *::prepare_base
+layout binning *::prepare_base::{impl * for *::{closure*}*}::call_once @let (class, merge) = match pre
+layout references *::prepare_base::{impl * for *::{closure*}*}::call_once @|par| bald_layout_dyn_scan::scan_prepare
+layout placing *::prepare_base::{impl * for *::{closure*}*}::call_once @|par| bald_layout_bin::bin_finish
+layout scanning *::prepare_base::{impl * for *::{closure*}*}::call_once @bald_layout_dyn_scan::scan_pre(
+layout assign *::finish @let held = diagnostics.held();
+layout-settle settle bald_layout_settle::settle
+script-type-choices settleTypes bald_script_type_choices::settle
+elf-replan replan bald_elf_replan::write_retaining
+output retaining bald_output::write_retaining
+output inner bald_output::write_inner
+output open write_inner::{impl * for *::{closure*}*}::call_once @open_and_plan(
+output threads bald_output::write_parallel
+output dynamicSide write_parallel::{impl * for *::{closure*}*}::call @bald_output_dyn::ordered::write
+output unwindSide write_parallel::{impl * for *::{closure*}*}::call @write_eh_frame(par
+output contentSide write_parallel::{impl * for *::{closure*}*}::call @bald_output_content::write_content
+output sections write_parallel::{impl * for *::{closure*}*}::call @let unwind = layout.synthetic.eh_sec.is_some()
+output tail write_parallel::{impl * for *::{closure*}*}::call_once @bald_output_tail::write_tail
+output image write_parallel::{impl * for *::{closure*}*}::call_once @let ((mut content_res
+elf-finish writeWide finish_link_expanded::{impl * for *::{closure*}*}::call_once @|par| par.install_in(pool.value(), write)
+elf-driver link bald_elf_driver::link
+elf-driver linkInner bald_elf_driver::link_inner
+elf-driver runFull link_inner::{impl * for *::{closure*}*}::call_mut @link_full(par, driver
+elf-driver scopeFull link_inner::{impl * for *::{closure*}*}::call_once @|par, _| run(par)
+elf-driver full bald_elf_driver::link_full
+elf-driver fullExpanded link_full::{impl * for *::{closure*}*}::call_once @link_expanded(par
+elf-driver twoStage bald_elf_driver::link_full_two_stage
+elf-driver expand link_full_two_stage::{impl * for *::{closure*}*}::call_once @expand_inputs(par
+elf-driver twoStageExpanded link_full_two_stage::{impl * for *::{closure*}*}::call_once @link_expanded(par
+elf-driver expanded bald_elf_driver::link_expanded
+elf-driver expandedRun link_expanded::{impl * for *::{closure*}*}::call_once @prepare_link_expanded(
+elf-driver expandedScope link_expanded::{impl * for *::{closure*}*}::call_once @scope.spawn(move
+output scoped write_inner::{impl * for *::{closure*}*}::call_once @let written = write_parallel(
+output contentSerial write_parallel::{closure*}::{impl * for *::{closure*}*}::call_once @|out| content_side(par, out)
+output bothSerial write_parallel::{closure*}::{impl * for *::{closure*}*}::call_once @|out| bald_join::serial_with(out
+output dynamicSerial write_parallel::{closure*}::{closure*}::{impl * for *::{closure*}*}::call_once @|out| dyn_side(par, out)
+output unwindSerial write_parallel::{closure*}::{closure*}::{impl * for *::{closure*}*}::call_once @|out| eh_side(par, out)
+output contentShared write_parallel::{closure*}::{impl * for *::{closure*}*}::call_once @content_side(par, &mut unsafe
+output bothShared write_parallel::{closure*}::{impl * for *::{closure*}*}::call_once @if !dynamic {
+output dynamicShared write_parallel::{closure*}::{impl * for *::{closure*}*}::call @dyn_side(par, &mut unsafe
+output unwindShared write_parallel::{closure*}::{impl * for *::{closure*}*}::call @eh_side(par, &mut unsafe
+output sectionsBeside write_parallel::{closure*}::{impl * for *::{closure*}*}::call_once @|par| write_sections(par, content)
+output edits write_parallel::{closure*}::{impl * for *::{closure*}*}::call_once @|par| Some(image_edits.prepare

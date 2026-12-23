@@ -112,3 +112,11 @@ X22	macho-patch-saved	src/lib.rs	while let Some((index, members)) = log.pop() {	
 X23	macho-patch-saved	src/lib.rs	rows.push((member.name.clone(), member.content, sections));	rows.push((member.name.clone(), 0, sections));	some 7	some 0	MachoSavedRecords	saved_exact
 MAC1	macho-linkedit	src/lib.rs	jobs.push((None, file_end - at));	jobs.push((None, file_end - at - 1));	some 8	some 7	MachoLinkeditPlan	plan_exact
 X101	macho-linkedit	src/lib.rs	let strtab = tail.max(strings_at).checked_next_multiple_of(8).ok_or("string-table")?;	let strtab = tail.max(strings_at);	some 16	some 9	MachoLinkeditPlace	place_exact
+X113	macho-commands	src/lib.rs	section.extent.visible()	section.extent.allocated()	some 7	some 10	MachoSegmentCommand	row_exact
+FatSubtype	macho-fat	src/lib.rs	if subtype & !CPU_SUBTYPE_MASK == want.subtype {	if subtype == want.subtype {	some 49	some 48	MachoFatChoice	choose_exact
+FatFirst	macho-fat	src/lib.rs	if fallback.is_none() {	if fallback.is_none() || index != 0 {	some 48	some 49	MachoFatChoice	choose_exact
+DylibReexport	macho-dylib-plan	src/lib.rs	&& !dylib_use.needed && !dylib_use.reexport	&& !dylib_use.needed	some false	some true	MachoDylibKeep	drops_exact
+DylibSwap	macho-dylib-plan	src/lib.rs	rows.swap(kept, index);	rows.swap(index, index);	some [2, 3]	some [1, 2]	MachoDylibKeep	keep_exact
+DylibPlaces	macho-dylib-plan	src/lib.rs	next += 1;	next += 2;	some [some 0, none, some 1]	some [some 0, none, some 2]	MachoDylibKeep	renumber_exact
+RpathSize	macho-core	src/lib.rs	checked_next_multiple_of(8)	checked_next_multiple_of(4)	some 24	some 20	MachoRpath	size_exact
+RpathPad	macho-core	src/lib.rs	(cmdsize as usize - 12 - n.len())	(cmdsize as usize - 13 - n.len())	some 0	some 255	MachoRpath	rpath_exact

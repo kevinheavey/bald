@@ -30,7 +30,7 @@ Run the last command where `clang` is the system's. Lean's own Clang has no head
 | `MachoLinkLayout` | Give every piece an address |
 | `MachoLinkOutput` | Work out what the file has to say: relocated fields, dyld's pointers, symbols, exports and unwind rows |
 | `MachoLinkThunks` | Make thunks for arm64 calls that cannot reach their target |
-| `MachoLinkWrite` | Encode it |
+| `MachoLinkWrite`, `MachoLinkWriteCommand` | Encode it |
 | `MachoLinkAudit`, `MachoLinkObjcAudit` | Read the finished bytes back and compare them with `MachoLinkOutput` |
 
 ## What a successful link means

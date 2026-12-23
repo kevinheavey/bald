@@ -1,5 +1,8 @@
 # Verified incremental static ELF linking
 
+[Lean theorems](aeneas.md#small-crates-from-one-catalog) have since replaced the Kani harnesses of the
+`bald-elf-replace-*` crates described below.
+
 Budget twelve engineer-weeks for one engineer familiar with Bald. The target is a correctness result about the observable output of a production x86-64 incremental link after a sequence of edits. The largest uncertainty is retiring a member or section between two patches. Its storage, names, references and unwind records have different owners in the cache.
 
 | Weeks | Deliverable |
@@ -77,7 +80,7 @@ An unchanged function with no references into or out of its object forms a disco
 
 A native exhaustive comparison exercises the production ELF incremental selector with its regular vector-backed worklist. It covers all 65,536 directed demand graphs on four owners in each of four archive and direct-object orders. The independent repeated archive scan checks membership and resolution of outstanding strong requests. A second native comparison covers 588,800 four-owner cases with competing definitions, two names and four orders. It checks both extraction and winning owners against a repeated scan followed by independent ranking of the loaded definitions.
 
-Run the following from the repository root with Kani 0.68, Z3, GNU binutils, LLVM LLD, a C compiler, and the static zlib and Brotli common libraries installed.
+Run the following from the repository root with Z3, GNU binutils, LLVM LLD, a C compiler, and the static zlib and Brotli common libraries installed.
 
 ```sh
 cargo test --locked -p bald-elf-replace-reach --test ordered_extraction --test competing_extraction
@@ -87,7 +90,7 @@ scripts/verify-static-gc-libraries.py target/debug/bald-elf
 scripts/verify-static-relink-closure.py --binary target/debug/bald-elf --proofs
 ```
 
-The cycle verifier runs the production Kani harnesses, checks reachability of named cases, and requires four, four and five `unsat` results from the collection, disconnected-component and extraction models. The history model must return two `unsat` results and three `sat` controls. The commit model checks each publication boundary against missing or replayed ledgers. It requires two `unsat` results and a `sat` counterexample to admission based solely on the output identity. The cycle verifier checks two removal and restoration histories, a cascading archive addition and a redirection to a previously unreferenced standalone function in both driver modes. Fresh GNU BFD determines section membership. A second BFD link at the candidate's contribution addresses checks loaded bytes, symbols and the unwind search table. The library verifier executes zlib Adler-32 and a Brotli dictionary transform on byte-only edits. It also removes and restores the actual Adler-32 member and the Brotli context-table member from their installed archives in both driver modes. All twelve structural edits must patch. Fresh BFD or native LLD supplies the expected library symbols, symbol contents, GNU property note, stack flags and process result. A separate history changes the effective IBT/SHSTK flags by retiring the last member without a property note and checks the resulting process contract in both drivers.
+The cycle verifier requires four, four and five `unsat` results from the collection, disconnected-component and extraction models. The history model must return two `unsat` results and three `sat` controls. The commit model checks each publication boundary against missing or replayed ledgers. It requires two `unsat` results and a `sat` counterexample to admission based solely on the output identity. The cycle verifier checks two removal and restoration histories, a cascading archive addition and a redirection to a previously unreferenced standalone function in both driver modes. Fresh GNU BFD determines section membership. A second BFD link at the candidate's contribution addresses checks loaded bytes, symbols and the unwind search table. The library verifier executes zlib Adler-32 and a Brotli dictionary transform on byte-only edits. It also removes and restores the actual Adler-32 member and the Brotli context-table member from their installed archives in both driver modes. All twelve structural edits must patch. Fresh BFD or native LLD supplies the expected library symbols, symbol contents, GNU property note, stack flags and process result. A separate history changes the effective IBT/SHSTK flags by retiring the last member without a property note and checks the resulting process contract in both drivers.
 
 Inactive members need a checked archive index and ELF names. Each selected member and each member being retired must also meet the ordinary section constraints. When a current member carries an x86 feature-AND property, the patch reuses the linker's property merger on all selected inputs. This includes unchanged direct inputs that carry no note. A rewrite of the published properties goes to the full linker. An unchanged aggregate admits only the exact input buffers used in that remerge.
 

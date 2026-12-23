@@ -1,0 +1,37 @@
+[package]
+name = "bald-input-parse-tables"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-binary-read.workspace = true
+bald-byte-search.workspace = true
+bald-elf-abi.workspace = true
+bald-elf-amdgpu.workspace = true
+bald-elf-string-table.workspace = true
+bald-elf-types.workspace = true
+bald-elf64-view.workspace = true
+bald-error.workspace = true
+bald-input-decompress.workspace = true
+bald-input-elf32.workspace = true
+bald-input-facts.workspace = true
+bald-input-name.workspace = true
+bald-input-policy.workspace = true
+bald-input-scan.workspace = true
+bald-input-section-classify.workspace = true
+bald-input-storage.workspace = true
+bald-input-types.workspace = true
+bald-memory-advice.workspace = true
+bald-par.workspace = true
+bald-parallel-write.workspace = true
+bald-performance-policy.workspace = true
+bald-section-class.workspace = true
+
+[lints]
+workspace = true

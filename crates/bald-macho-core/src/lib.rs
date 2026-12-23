@@ -836,11 +836,11 @@ fn align_command_size(size: u32) -> u32 {
 pub fn command_string_size<const HEADER_SIZE: u32>(len: usize, field: &str) -> Result<u32> {
     let string_size = u32::try_from(len)
         .map_err(|conversion_error| int_context_message(conversion_error, format!("Mach-O {field} exceeds 4 GiB")))?;
-    let unaligned = HEADER_SIZE
-        .checked_add(string_size)
-        .and_then(|size| size.checked_add(1))
-        .with_context(|| format!("Mach-O {field} command size exceeds u32"))?;
-    unaligned.checked_add(7).map(|size| size & !7).with_context(|| format!("Mach-O {field} command size exceeds u32"))
+    padded_string_size(HEADER_SIZE, string_size).with_context(|| format!("Mach-O {field} command size exceeds u32"))
+}
+
+fn padded_string_size(header: u32, len: u32) -> Option<u32> {
+    header.checked_add(len)?.checked_add(1)?.checked_next_multiple_of(8)
 }
 
 /// One LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB (the dependency may be missing at

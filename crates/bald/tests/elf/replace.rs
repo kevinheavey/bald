@@ -1,5 +1,6 @@
 #![cfg(not(windows))]
 
+mod replace_copies;
 mod replace_leftovers;
 mod replace_tls;
 
@@ -1640,6 +1641,43 @@ fn a_dropped_comdat_copy_is_no_lost_archive_demand() {
     let inputs = initial_link([main, first, lib_object, archive], &t);
     compile_cxx(&t, "lib.cc", &lib("static int calls = 1; calls += x; return first(x) + helped(calls);"));
     relink_and_compare(&t, &inputs, "replace");
+}
+
+/// An edit drops the last call that had a member of a thin archive, or an
+/// object between `--start-lib` and `--end-lib`, loaded, and changes that
+/// input too. A full link no longer loads it, and a weak reference to it
+/// finds nothing; one still asked for stays loaded.
+#[test]
+fn an_edited_input_nothing_asks_for_any_more_is_not_kept() {
+    for thin in [false, true] {
+        let mut t = TestDir::new();
+        bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
+        let main = t.pie(
+            "main.c",
+            "#include <stdio.h>\nint own(int);\nint asked(int) __attribute__((weak));\n\
+             int main(int argc, char **argv) { printf(\"%d %d\\n\", asked ? asked(argc) : -1, own(argc)); return 0; }\n",
+        );
+        let own = |body: &str| format!("int asked(int), other(int);\nint own(int x) {{ return {body}; }}\n");
+        let member = |add: i32| {
+            format!("int asked(int x) {{ return x + {add}; }}\nint other(int x) {{ return x * {add} - 1; }}\n")
+        };
+        let objects = [main, t.pie("own.c", &own("asked(x) + other(x)"))];
+        let mut inputs = objects.to_vec();
+        let asked = t.pie("asked.c", &member(5));
+        if thin {
+            let archive = t.path("libasked.a");
+            output_ok(Command::new("ar").arg("rcsT").arg(&archive).arg(&asked), "pack the thin archive");
+            inputs.push(archive);
+        } else {
+            inputs.extend(["-Wl,--start-lib".into(), asked, "-Wl,--end-lib".into()]);
+        }
+        let inputs = initial_link(inputs, &t);
+        for (body, add, verdict) in [("other(x)", 60, "replace"), ("x + 9", 700, "full")] {
+            t.pie("asked.c", &member(add));
+            t.pie("own.c", &own(body));
+            relink_and_compare(&t, &inputs, verdict);
+        }
+    }
 }
 
 /// An edit stops calling one of an archive member's functions but still
@@ -5880,8 +5918,8 @@ fn a_personality_pointer_its_owner_drops_moves_to_a_changed_copy() {
 }
 
 /// The object that held a group's kept copy drops it while a later changed
-/// object still has one: the full link keeps the first copy left, here an
-/// unchanged object's, which the image lacks.
+/// object still has one: the first copy left takes its place, here an
+/// unchanged object's, which the image lacked.
 #[test]
 fn a_comdat_copy_its_owner_drops_goes_to_the_first_copy_left() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
@@ -5899,7 +5937,7 @@ fn a_comdat_copy_its_owner_drops_goes_to_the_first_copy_left() {
     link(&t, &inputs, false);
     compile_cxx(&t, "a.cc", "extern \"C\" long fa(long x) { return x; }\n");
     compile_cxx(&t, "c.cc", &copy(50, "fc", 1));
-    relink_and_compare(&t, &inputs, "full");
+    relink_and_compare(&t, &inputs, "replace");
 }
 
 /// LLD marks the image GNU's when any input has a unique or IFUNC symbol,

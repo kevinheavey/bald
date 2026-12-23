@@ -1,0 +1,157 @@
+import SymbolWalk
+import LinkResolveVisit
+
+/-! A walk over the symbols of one name ends with the definition that the
+reference linker picks. The two sides list the same definitions: Bald in the
+order of its walk, the reference in the order of loading. -/
+open Aeneas Aeneas.Std Result
+namespace bald_resolve_shards
+open bald_resolve_types (Definition)
+open LinkResolve (Defn unmasked ordinaryDefs requests)
+open LinkReference.Selector (rows summary)
+variable {σ : Type} [Foreign σ]
+
+/-- The definitions of the name with this key in both linkers. `row` is what
+the reference reads for a symbol, and `turn` numbers the symbols in the order
+of loading. -/
+structure Lists (turn : Occurrence σ → Nat) (row : Occurrence σ → Defn) (os : List (Occurrence σ))
+    (ds : List Defn) (k : Nat) : Prop where
+  defs : ∃ loaded : List (Occurrence σ), loaded.Perm (os.filter fun o => o.weak || o.strong) ∧
+    loaded.Pairwise (fun a b => turn a < turn b) ∧ rows (ordinaryDefs ds) k = loaded.map row
+  sizes : ((requests ds k).map Defn.size).Perm ((os.filter (·.tentative)).map (·.sym.st_size.val))
+  alignments : ((requests ds k).map Defn.value).Perm ((os.filter (·.tentative)).map (·.sym.st_value.val))
+  binding : ∀ o ∈ os, (row o).weak = (o.sym.st_info.val / 16 == 2)
+
+/-- Bald's choice for a name and the definition that the reference picks. -/
+inductive Agree (row : Occurrence σ → Defn) (os : List (Occurrence σ)) (k : Nat) : Choice → Option Defn → Prop
+  | none : Agree row os k start none
+  | weak {o} : o ∈ os → o.weak = true → Agree row os k ⟨1,.Section o.source⟩ (some (row o))
+  | common {size align} : Agree row os k ⟨2,.Common size align⟩ (some (LinkResolve.Common.defn ⟨k,[],size.val,align.val,false⟩))
+  | strong {o} : o ∈ os → o.strong = true → Agree row os k ⟨3,.Section o.source⟩ (some (row o))
+
+private theorem largest_perm {xs ys : List Nat} (h : xs.Perm ys) : largest xs = largest ys := by
+  unfold largest
+  exact h.foldl_eq (rcomm := ⟨fun a b c => by simp [Nat.max_assoc,Nat.max_comm b c]⟩) 0
+
+private theorem kinds (o : Occurrence σ) : (o.weak = true → o.sym.st_info.val / 16 = 2) ∧
+    (o.strong = true → o.sym.st_info.val / 16 ≠ 2) := by
+  simp [Occurrence.weak,Occurrence.strong]
+
+/-- Two definitions of a name collide in Bald exactly if the reference has
+two strong ones. Otherwise both linkers pick the same definition. -/
+theorem winner_exact (files : Slice (bald_input_types.ObjectFile (σ := σ))) (turn : Occurrence σ → Nat)
+    (row : Occurrence σ → Defn) {os : List (Occurrence σ)} {c : Choice} {clash : Bool} (walk : Steps files os c clash)
+    (own : ∀ o ∈ os, files.val[(show Std.U32 from o.source.file).val]? = some o.file)
+    (order : ∀ before o after, os = before ++ o :: after → ∀ p ∈ before, p.weak = true → o.weak = true →
+      bald_input_origin.Origin.loaded_before o.file.origin p.file.origin = ok (decide (turn o < turn p)))
+    (powers : ∀ o ∈ os, o.tentative = true → ∃ k < 64, o.sym.st_value.val = 2^k)
+    (i : LinkResolve.Input) (k : Nat) (lists : Lists turn row os (unmasked i) k) :
+    (clash = true ↔ 2 ≤ (LinkResolve.strong (rows (ordinaryDefs (unmasked i)) k)).length) ∧
+      (clash = false → Agree row os k c (LinkPlan.oracle i k)) := by
+  obtain ⟨settled,report⟩ := settled files turn walk own order powers
+  obtain ⟨⟨loaded,perm,sorted,same⟩,sizes,alignments,binding⟩ := lists
+  have inside {o : Occurrence σ} (m : o ∈ loaded) : o ∈ os ∧ (o.weak = true ∨ o.strong = true) := by
+    simpa using perm.mem_iff.mp m
+  have weak_ {o : Occurrence σ} (m : o ∈ loaded) : (row o).weak = !o.strong := by
+    obtain ⟨here,kind⟩ := inside m
+    rw [binding o here]
+    have := kinds o
+    rcases kind with w | s
+    · have e := this.1 w
+      have : o.strong = false := by simp [Occurrence.strong,e]
+      simp [this,e]
+    · simp [s,this.2 s]
+  have hard : LinkResolve.strong (rows (ordinaryDefs (unmasked i)) k) = (loaded.filter (·.strong)).map row := by
+    rw [same,LinkResolve.strong,List.filter_map]
+    congr 1
+    exact List.filter_congr fun o m => by simp [weak_ m]
+  have both : (loaded.filter (·.strong)).Perm (os.filter (·.strong)) := by
+    refine (perm.filter _).trans (.of_eq ?_)
+    rw [List.filter_filter]
+    exact List.filter_congr fun o _ => by cases o.strong <;> simp
+  have count : (LinkResolve.strong (rows (ordinaryDefs (unmasked i)) k)).length = (os.filter (·.strong)).length := by
+    rw [hard,List.length_map,both.length_eq]
+  refine ⟨by rw [count]; exact report,fun quiet => ?_⟩
+  have outcome := LinkResolve.Visit.winner i k
+  cases eq : os.filter (·.strong) with
+  | cons s rest =>
+    simp only [Settled,eq] at settled
+    have alone : rest = [] := by
+      have : ¬2 ≤ (os.filter (·.strong)).length := fun h => by simp [report.mpr h] at quiet
+      rw [eq] at this
+      simp only [List.length_cons] at this
+      exact List.eq_nil_of_length_eq_zero (by omega)
+    subst alone
+    have ms : s ∈ loaded ∧ s.strong = true := by simpa using both.mem_iff.mpr (by simp [eq] : s ∈ _)
+    obtain ⟨e,found,me,he⟩ := outcome.strong (row s) (by rw [same]; exact List.mem_map_of_mem ms.1)
+      (by simp [weak_ ms.1,ms.2])
+    rw [same] at me
+    obtain ⟨o,mo,rfl⟩ := List.mem_map.mp me
+    have so : o.strong = true := by simpa [weak_ mo] using he
+    have : o ∈ os.filter (·.strong) := List.mem_filter.mpr ⟨(inside mo).1,so⟩
+    rw [eq,List.mem_singleton] at this
+    subst this
+    rw [settled,found]
+    exact .strong (inside mo).1 so
+  | nil =>
+    simp only [Settled,eq] at settled
+    have soft {o : Occurrence σ} (m : o ∈ loaded) : o.strong = false := by
+      cases s : o.strong with
+      | false => rfl
+      | true =>
+        have : o ∈ os.filter (·.strong) := List.mem_filter.mpr ⟨(inside m).1,s⟩
+        simp [eq] at this
+    have weak : ∀ d ∈ rows (ordinaryDefs (unmasked i)) k, d.weak = true := by
+      intro d m
+      rw [same] at m
+      obtain ⟨o,mo,rfl⟩ := List.mem_map.mp m
+      simp [weak_ mo,soft mo]
+    have some_ : requests (unmasked i) k ≠ [] ↔ os.filter (·.tentative) ≠ [] := by
+      have := sizes.length_eq
+      simp only [List.length_map] at this
+      rw [← List.length_pos_iff,← List.length_pos_iff,this]
+    split at settled
+    · next pending =>
+      obtain ⟨size,align,rfl,hs,ha⟩ := settled
+      rw [outcome.tentative weak (some_.mpr pending)]
+      have hs : (summary (unmasked i) k).size = size.val := by rw [hs,← largest_perm sizes]; rfl
+      have ha : (summary (unmasked i) k).alignment = align.val := by rw [ha,← largest_perm alignments]; rfl
+      rw [LinkReference.Selector.Summary.storage,hs,ha]
+      exact .common
+    · next none_ =>
+      rw [outcome.weak weak (Classical.not_not.mp (mt some_.mp none_)),same]
+      have all : loaded.Perm (os.filter (·.weak)) := by
+        refine perm.trans (.of_eq (List.filter_congr fun o m => ?_))
+        have : o.strong = false := by
+          have := List.filter_eq_nil_iff.mp eq o m
+          simpa using this
+        simp [this]
+      cases head : os.filter (·.weak) with
+      | nil =>
+        simp only [head] at settled
+        have : loaded = [] := (head ▸ all).eq_nil
+        rw [settled,this]
+        exact .none
+      | cons w ws =>
+        simp only [head] at settled
+        cases loaded with
+        | nil => exact absurd all.symm.eq_nil (by simp [head])
+        | cons x xs =>
+          obtain ⟨mem,low⟩ := LinkResolve.Visit.least_first turn ws w
+          change c = ⟨1,.Section (ws.foldl (LinkResolve.Visit.least turn) w).source⟩ at settled
+          generalize ws.foldl (LinkResolve.Visit.least turn) w = o at settled mem low
+          rw [← head] at mem low
+          have here : x ∈ os.filter (·.weak) := all.mem_iff.mp List.mem_cons_self
+          have : o = x := by
+            rcases List.mem_cons.mp (all.mem_iff.mpr mem) with e | later
+            · exact e
+            · have := (List.pairwise_cons.mp sorted).1 o later
+              have := low x here
+              omega
+          subst this
+          rw [settled]
+          obtain ⟨a,b⟩ := List.mem_filter.mp here
+          exact .weak a b
+
+#print axioms winner_exact
+end bald_resolve_shards

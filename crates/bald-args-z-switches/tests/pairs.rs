@@ -55,3 +55,20 @@ fn each_keyword_changes_only_its_own_setting() {
     // GNU ld has no such keyword.
     assert!(Switch::parse("copyreloc", false).is_none());
 }
+
+/// LLD keeps this pair and `nognustack` as one setting, so it is not among its pairs above.
+#[test]
+fn the_last_request_for_a_stack_counts() {
+    let mut z = ZOptions::default();
+    assert_eq!(z.execstack, None);
+    let pairs = settings(&z);
+    for (keyword, executable) in [("execstack", true), ("noexecstack", false), ("execstack", true)] {
+        for lld in [false, true] {
+            z.flags.nognustack = true;
+            let (switch, on) = Switch::parse(keyword, lld).unwrap();
+            switch.set(&mut z, on);
+            assert_eq!((z.execstack, z.flags.nognustack), (Some(executable), false), "{keyword}");
+            assert_eq!(settings(&z), pairs, "{keyword}");
+        }
+    }
+}

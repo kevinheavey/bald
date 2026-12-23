@@ -3849,6 +3849,7 @@ dependencies = [
  "bald-elf-replace-state",
  "bald-elf-replace-tls",
  "bald-elf-replace-weak",
+ "bald-elf-replace-winners",
  "bald-elf-types",
  "bald-input-cache-format",
  "bald-input-cache-types",
@@ -4154,9 +4155,7 @@ dependencies = [
 name = "bald-elf-replace-index"
 version = "4.0.0"
 dependencies = [
- "bald-elf-replace-copies",
  "bald-elf-replace-elf",
- "bald-elf-replace-reloc",
  "bald-elf-types",
  "bald-par",
  "bald-rayon",
@@ -4478,7 +4477,6 @@ version = "1.0.0"
 dependencies = [
  "bald-ar",
  "bald-elf-replace",
- "bald-elf-replace-elf",
  "bald-elf-replace-image",
  "bald-elf-replace-inputs",
  "bald-elf-replace-moves",
@@ -4486,7 +4484,6 @@ dependencies = [
  "bald-elf-replace-old",
  "bald-elf-replace-plan",
  "bald-elf-replace-reach",
- "bald-elf-replace-reloc",
  "bald-elf-replace-state",
  "bald-elf-replace-transfer",
  "bald-elf-types",
@@ -4624,6 +4621,7 @@ dependencies = [
  "bald-elf-replace-state",
  "bald-elf-replace-symtab",
  "bald-elf-replace-verified",
+ "bald-elf-replace-winners",
  "bald-elf-replace-writable",
  "bald-elf-replace-zeroed",
  "bald-elf-types",
@@ -4925,9 +4923,40 @@ name = "bald-elf-replace-weak"
 version = "2.0.0"
 dependencies = [
  "bald-elf-replace",
+ "bald-elf-replace-arch",
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
+ "bald-elf-replace-inputs",
+ "bald-elf-replace-object",
+ "bald-elf-replace-old",
  "bald-elf-types",
+ "bald-input-cache-fingerprint",
+ "bald-par",
+ "bald-rayon",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-elf-replace-winners"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-replace",
+ "bald-elf-replace-copies",
+ "bald-elf-replace-drops",
+ "bald-elf-replace-elf",
+ "bald-elf-replace-image",
+ "bald-elf-replace-inputs",
+ "bald-elf-replace-moves",
+ "bald-elf-replace-object",
+ "bald-elf-replace-old",
+ "bald-elf-replace-spans",
+ "bald-elf-replace-state",
+ "bald-elf-types",
+ "bald-input-cache-fingerprint",
+ "bald-input-cache-format",
+ "bald-input-fingerprint",
+ "bald-input-name",
+ "bald-input-types",
  "bald-par",
  "bald-rayon",
  "rustc-hash",
@@ -5130,6 +5159,7 @@ name = "bald-elf-string-table"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-binary-read",
  "bald-error",
  "bald-input-name",
 ]
@@ -5551,6 +5581,7 @@ dependencies = [
 name = "bald-gc-unwind"
 version = "5.0.0"
 dependencies = [
+ "bald-elf-abi",
  "bald-elf-types",
  "bald-gc-pre",
  "bald-input-types",
@@ -6745,23 +6776,19 @@ version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
- "bald-byte-search",
  "bald-elf-abi",
- "bald-elf-amdgpu",
- "bald-elf-string-table",
  "bald-elf-types",
- "bald-elf64-view",
  "bald-error",
  "bald-input-cache-format",
  "bald-input-cache-state",
  "bald-input-cache-store",
  "bald-input-decompress",
- "bald-input-elf32",
  "bald-input-facts",
  "bald-input-fingerprint",
  "bald-input-groups",
  "bald-input-name",
  "bald-input-origin",
+ "bald-input-parse-tables",
  "bald-input-policy",
  "bald-input-relocations",
  "bald-input-scan",
@@ -6769,10 +6796,7 @@ dependencies = [
  "bald-input-splice",
  "bald-input-storage",
  "bald-input-types",
- "bald-memory-advice",
  "bald-par",
- "bald-parallel-write",
- "bald-performance-policy",
  "bald-reloc-records",
  "bald-section-class",
  "bald-test-support-elf-images",
@@ -6795,6 +6819,35 @@ dependencies = [
  "bald-input-types",
  "bald-par",
  "bald-test-support-par",
+]
+
+[[package]]
+name = "bald-input-parse-tables"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-binary-read",
+ "bald-byte-search",
+ "bald-elf-abi",
+ "bald-elf-amdgpu",
+ "bald-elf-string-table",
+ "bald-elf-types",
+ "bald-elf64-view",
+ "bald-error",
+ "bald-input-decompress",
+ "bald-input-elf32",
+ "bald-input-facts",
+ "bald-input-name",
+ "bald-input-policy",
+ "bald-input-scan",
+ "bald-input-section-classify",
+ "bald-input-storage",
+ "bald-input-types",
+ "bald-memory-advice",
+ "bald-par",
+ "bald-parallel-write",
+ "bald-performance-policy",
+ "bald-section-class",
 ]
 
 [[package]]
@@ -6998,6 +7051,7 @@ dependencies = [
  "bald-input-name",
  "bald-input-policy",
  "bald-input-relocations",
+ "bald-input-storage",
  "bald-input-types",
  "bald-par",
  "bald-rayon",
@@ -7938,7 +7992,6 @@ dependencies = [
  "bald-elf-types",
  "bald-layout-merge-types",
  "bald-layout-script-types",
- "bald-layout-section-init",
  "bald-section-hints",
 ]
 
@@ -11346,6 +11399,7 @@ version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-error-core",
+ "bald-input-file-name",
  "bald-macho-input",
  "bald-macho-load-types",
  "bald-macho-types",
@@ -12229,7 +12283,6 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-rustc-unit-name",
- "bald-symbol-pattern",
  "rustc-hash",
 ]
 
@@ -12283,6 +12336,7 @@ dependencies = [
  "bald-macho-incr-place",
  "bald-macho-incr-refs",
  "bald-macho-incr-state",
+ "bald-macho-input",
  "bald-macho-link-synthetics",
  "bald-macho-trie-node",
  "bald-macho-trie-splice",
@@ -12506,6 +12560,7 @@ name = "bald-macho-incr-pull"
 version = "5.0.0"
 dependencies = [
  "bald-input-archive",
+ "bald-input-file-name",
  "bald-input-load",
  "bald-macho-incr-changed",
  "bald-macho-incr-state",
@@ -13021,6 +13076,7 @@ version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-error-core",
+ "bald-input-file-name",
  "bald-llvm-lto",
  "bald-macho-input",
  "bald-macho-load-types",
@@ -14160,10 +14216,8 @@ name = "bald-output-apply"
 version = "3.0.0"
 dependencies = [
  "anyhow",
- "bald-elf-abi",
  "bald-elf-amdgpu",
  "bald-elf-arm",
- "bald-elf-error-policy",
  "bald-elf-types",
  "bald-i386-tls",
  "bald-input-types",
@@ -14185,11 +14239,9 @@ dependencies = [
  "bald-output-apply-sparc64",
  "bald-output-apply-types",
  "bald-output-apply-util",
- "bald-output-apply-x86-64",
- "bald-output-apply-x86-64-errors",
+ "bald-output-apply-x86-64-section",
  "bald-output-debug-relocs",
  "bald-par",
- "bald-rayon",
  "bald-reloc-recovery",
  "bald-resolve-types",
  "bald-veneer-routes",
@@ -14639,7 +14691,6 @@ dependencies = [
  "bald-elf-types",
  "bald-got-key",
  "bald-input-types",
- "bald-layout-merge-types",
  "bald-output-apply-routing",
  "bald-output-apply-types",
  "bald-output-apply-util",
@@ -14661,6 +14712,33 @@ dependencies = [
  "bald-error",
  "bald-input-types",
  "bald-output-apply-types",
+]
+
+[[package]]
+name = "bald-output-apply-x86-64-section"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-elf-abi",
+ "bald-elf-error-policy",
+ "bald-elf-types",
+ "bald-input-types",
+ "bald-layout-placement",
+ "bald-layout-types",
+ "bald-output-apply-errors",
+ "bald-output-apply-merge",
+ "bald-output-apply-routing",
+ "bald-output-apply-types",
+ "bald-output-apply-util",
+ "bald-output-apply-x86-64",
+ "bald-output-apply-x86-64-errors",
+ "bald-output-debug-relocs",
+ "bald-par",
+ "bald-rayon",
+ "bald-reloc-records",
+ "bald-reloc-recovery",
+ "bald-resolve-types",
+ "bald-veneer-routes",
 ]
 
 [[package]]
@@ -17082,8 +17160,9 @@ dependencies = [
  "bald-coff",
  "bald-coff-types",
  "bald-error",
- "bald-output-field",
  "bald-pe-names",
+ "bald-pe-output-field",
+ "bald-pe-reloc-field",
  "bald-pe-resolve-target",
  "bald-pe-write-plan",
  "bald-pe-write-types",
@@ -18148,6 +18227,7 @@ dependencies = [
  "bald-pe-incr-refs",
  "bald-pe-names",
  "bald-pe-pseudo-reloc",
+ "bald-pe-reloc-field",
  "bald-pe-relocation-routing",
  "bald-pe-resolve-target",
  "bald-pe-write-plan",
@@ -18480,6 +18560,8 @@ dependencies = [
  "bald-pe-incr-refs",
  "bald-pe-incr-state",
  "bald-pe-incr-tables",
+ "bald-pe-output-field",
+ "bald-pe-reloc-field",
  "bald-pe-write-plan",
  "bald-pe-write-reloc",
  "bald-pe-write-types",
@@ -19144,6 +19226,7 @@ dependencies = [
  "bald-coff-types",
  "bald-pe-incr-model",
  "bald-pe-incr-state",
+ "bald-pe-reloc-field",
  "bald-pe-write-reloc",
 ]
 
@@ -19486,6 +19569,7 @@ dependencies = [
  "bald-pe-debug-relocations",
  "bald-pe-image-layout",
  "bald-pe-names",
+ "bald-pe-reloc-field",
  "bald-pe-relocation-routing",
  "bald-pe-resolve-target",
  "bald-pe-write-debug",
@@ -19733,6 +19817,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-output-field"
+version = "0.1.0"
+dependencies = [
+ "bald-aarch64-encoding",
+ "bald-binary-read",
+ "bald-coff-types",
+]
+
+[[package]]
 name = "bald-pe-pdb"
 version = "11.0.0"
 dependencies = [
@@ -19803,6 +19896,7 @@ dependencies = [
  "bald-pe-incr-ordered-state",
  "bald-pe-incr-pseudo-state",
  "bald-pe-names",
+ "bald-pe-reloc-field",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
  "bald-pe-write-reloc",
@@ -19825,6 +19919,8 @@ dependencies = [
  "bald-coff-types",
  "bald-error",
  "bald-parallel-write",
+ "bald-pe-output-field",
+ "bald-pe-reloc-field",
  "bald-pe-section-plan",
  "bald-pe-write-plan",
  "bald-pe-write-reloc",
@@ -19898,6 +19994,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-reloc-field"
+version = "0.1.0"
+dependencies = [
+ "bald-aarch64-encoding",
+ "bald-coff-types",
+ "bald-pe-output-field",
+]
+
+[[package]]
 name = "bald-pe-relocation-routing"
 version = "3.0.0"
 dependencies = [
@@ -19905,7 +20010,9 @@ dependencies = [
  "bald-coff-types",
  "bald-error",
  "bald-parallel-write",
+ "bald-pe-output-field",
  "bald-pe-range-thunks",
+ "bald-pe-reloc-field",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
  "bald-pe-write-reloc",
@@ -20593,9 +20700,10 @@ dependencies = [
  "bald-binary-read",
  "bald-coff-types",
  "bald-error",
- "bald-output-field",
  "bald-par",
  "bald-pe-fast-reloc",
+ "bald-pe-output-field",
+ "bald-pe-reloc-field",
  "bald-pe-write-plan",
  "bald-test-support-par",
 ]

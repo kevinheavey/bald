@@ -919,6 +919,19 @@ function's bytes through a pointer (to copy or hash its code; at `-fPIE`
 every such read is one) shows no relocation that says so: after a patch it
 finds the jump. Link such a program with `--no-incremental`.
 
+Of the copies objects have of an inline function (a COMDAT group), an ELF
+patch keeps the one a full link would, the first input's. The image does not
+say whose copy it has, so the patch asks the cache's records and the
+patches' own: an edited object's copy that is not the first is dropped, and
+nothing that calls the function moves, however many objects do. An edited
+object that comes first now takes the name over, unless its copy is the same
+as the one there; then the state notes that a later object's stands for it,
+and an edit of either compares them again. Where the object whose copy was
+kept drops it, the next object's takes its place. A patch still links in
+full where such a copy brings writable data of its own, a static variable,
+to an object the edit does not touch, and where the copies are weak
+definitions outside a COMDAT group and an edit adds one.
+
 A changed object also links in full if it has a section no patch writes (one
 not loaded, other than debug information: SystemTap's `.note.stapsdt`), or if
 its part of a section the program names itself (`.cmds`) changed size: a first

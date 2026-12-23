@@ -119,7 +119,9 @@ pub fn plan<'a>(
             Some(known) => known.signature(),
             None => bald_elf_replace_quiet::signature(input.data)?,
         };
-        (record.present.is_none() && signature.hash == record.quiet).then_some((at, signature))
+        // (Which copy of an inline function the link keeps can turn on its bytes.)
+        let settled = record.ahead.is_empty() && !bald_elf_replace_old::behind(state, &record.key);
+        (record.present.is_none() && settled && signature.hash == record.quiet).then_some((at, signature))
     };
     let signatures: Option<Vec<_>> = match inputs {
         [input] => Some(vec![quiet(input, precomputed)?]),

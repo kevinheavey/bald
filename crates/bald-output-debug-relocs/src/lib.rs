@@ -156,6 +156,31 @@ pub fn absolute_width(arch: Arch, rtype: u32) -> Option<usize> {
     }
 }
 
+/// The discarded `.debug_loc` entries GNU ld keeps need the whole section.
+pub fn preserve_section(
+    job: &Job,
+    dst: &mut [u8],
+    obj: &ObjectFile<'_>,
+    layout: &RelocationLayout<'_, '_>,
+    src: &[u8],
+) -> Result<()> {
+    let shndx = job.section.section().index();
+    if obj.sections[shndx].sh_flags & bald_elf_types::SHF_ALLOC == 0
+        && !layout.lld
+        && matches!(obj.section_name(&obj.sections[shndx]), b".debug_loc" | b".zdebug_loc")
+    {
+        let relas = obj.relas_scratch(shndx)?;
+        let relas = &relas.view();
+        preserve_locations(
+            layout,
+            src,
+            dst,
+            relas.iter().filter(|r| r.rtype() != bald_elf_types::R_X86_64_NONE).map(|r| r.r_offset),
+        );
+    }
+    Ok(())
+}
+
 /// GNU clears entirely dead location lists. A dead row preceding a surviving
 /// row must instead be empty and nonterminating, or that live row is hidden.
 #[cold]

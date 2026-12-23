@@ -33,6 +33,8 @@ pub struct Seen {
     /// An input that could not be read, so `used` may miss a use.
     pub incomplete: Option<String>,
     pub competing: FxHashSet<Vec<u8>>,
+    /// The held objects the link has that define each name.
+    pub copies: FxHashMap<Vec<u8>, Vec<usize>>,
 }
 /// The relink's unchanged objects, mapped on first use.
 pub struct Shelf<'l, 'c, 'link> {
@@ -465,6 +467,9 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
                 // Selected wins over unselected, strong over an earlier weak: a link's choice.
                 if seen.defined.contains_key(&name) {
                     seen.competing.insert(name.clone());
+                }
+                if selected {
+                    seen.copies.entry(name.clone()).or_default().push(index);
                 }
                 let was = strength.get(&name).copied();
                 let slot = seen.defined.entry(name.clone()).or_insert(index);

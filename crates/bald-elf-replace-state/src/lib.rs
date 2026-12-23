@@ -74,6 +74,10 @@ pub struct Object {
     /// The global names it defines in sections no patch laid out: another
     /// object's copy of each is the image's (an inline function's).
     pub spare: Vec<Vec<u8>>,
+    /// Those of `spare` it has first in the link's order: the same as the image's.
+    pub ahead: Vec<Vec<u8>>,
+    /// The keys of the objects whose copies those are.
+    pub behind: Vec<Vec<u8>>,
     /// Distinct global call targets, keyed by this cache's name identities.
     pub gnu_calls: Option<Box<Vec<(u32, u64, u64)>>>,
     /// The first `.symtab` entry of its local symbols in the full link's
@@ -591,7 +595,10 @@ impl State {
                 );
                 w.u64(name.body.0);
             }
-            for names in [&object.undefined, &object.weak_undefined, &object.used, &object.spare] {
+            for names in [&object.undefined, &object.weak_undefined, &object.used, &object.spare]
+                .into_iter()
+                .chain([&object.ahead, &object.behind])
+            {
                 w.u64(names.len() as u64);
                 names.iter().for_each(|name| w.bytes(name));
             }
@@ -707,7 +714,8 @@ impl State {
                 let (address, body) = (EntryAddress(address), BodyAddress(body));
                 object.names.push(Name { name, address, room, function, weak, visibility, shared, body });
             }
-            for names in [&mut object.undefined, &mut object.weak_undefined, &mut object.used, &mut object.spare] {
+            let lists = [&mut object.undefined, &mut object.weak_undefined, &mut object.used, &mut object.spare];
+            for names in lists.into_iter().chain([&mut object.ahead, &mut object.behind]) {
                 for _ in 0..r.count()? {
                     names.push(r.bytes()?.to_vec());
                 }

@@ -4,8 +4,8 @@
 use crate::{ImportThunks, Site, Target};
 use bald_coff::CoffObject;
 use bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
+use bald_pe_reloc_field::arm64::branch_offset_fits;
 use bald_pe_section_plan::SectionPlan;
-use bald_pe_write_reloc::arm64_branch_offset_fits;
 use rustc_hash::FxHashMap;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -134,7 +134,7 @@ fn reaches_output(
 #[inline(always)]
 fn fits_margin(delta: i128, bits: u32, margin: u64) -> bool {
     i64::try_from(delta).is_ok_and(|delta| {
-        arm64_branch_offset_fits(delta, bits)
+        branch_offset_fits(delta, bits)
             && i128::from(delta) >= -i128::from((1u64 << (bits - 1)).saturating_sub(margin))
             && i128::from(delta) < i128::from((1u64 << (bits - 1)).saturating_sub(margin))
     })

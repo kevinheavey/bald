@@ -69,6 +69,8 @@ fn states_round_trip() {
             undefined: vec![b"archive_function".to_vec(), b"optional".to_vec()],
             weak_undefined: vec![b"optional".to_vec()],
             spare: vec![b"inline_copy".to_vec()],
+            ahead: vec![b"inline".to_vec()],
+            behind: vec![b"later.o".to_vec()],
             used: vec![b"called".to_vec()],
             gnu_calls: Some(Box::new(vec![(3, 17, 29), (7, 41, 53)])),
             owner: 7,

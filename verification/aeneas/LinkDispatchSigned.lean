@@ -29,14 +29,14 @@ theorem pc64 (i : Direct.ApplyInput) (s : Buffer) (a base off : Std.U64)
     Direct.basic.apply false s i .PcRelative64 =
       respond s .range (put64 s i.off (pc a i.addend base off)) := by
   cases lld : i.layout.lld <;>
-    simp [Direct.basic.apply, lld, shared, value, place, pc, word, respond64, lift]
+    simp [Direct.basic.apply, ApplyInput.impl.preemptible_ifunc_target, lld, shared, value, place, pc, word, respond64, lift]
 
 theorem size64Body (i : ApplyInput) (s : Buffer) (a : Std.U64)
     (lookup : basic.size i = ok (some a)) :
     basic.apply false s i .Size64 =
       respond s .range (size64 s i.off a i.addend) := by
   simp [basic.apply, lookup,core.option.Option.map_or,
-    basic.apply.closure_3.Insts.CoreOpsFunctionFnOnceTupleU64U64.call_once,
+    basic.apply.closure_1.Insts.CoreOpsFunctionFnOnceTupleU64U64.call_once,
     size64,respond,reply,Std.bind_assoc]
 
 theorem size32Body (i : ApplyInput) (s : Buffer) (a : Std.U64)
@@ -46,7 +46,7 @@ theorem size32Body (i : ApplyInput) (s : Buffer) (a : Std.U64)
   have hx := Fresh.check _ _ (wordEq a i.addend) false
   simp only [Bool.false_eq_true, ↓reduceIte] at hx
   simp only [basic.apply, lookup, core.option.Option.map_or, bind_ok, lift,
-    basic.apply.closure_2.Insts.CoreOpsFunctionFnOnceTupleU64I64.call_once, lld, size32]
+    basic.apply.closure.Insts.CoreOpsFunctionFnOnceTupleU64I64.call_once, lld, size32]
   rw [show core.num.I64.wrapping_add (UScalar.hcast .I64 a) i.addend = word a i.addend from rfl,hx]
   split
   · simp [core.result.Result.is_err, respond32]

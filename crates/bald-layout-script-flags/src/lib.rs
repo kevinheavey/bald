@@ -56,7 +56,7 @@ pub fn apply(
             section.sh_type = if !section.inputs.any() && section.name.starts_with(b".note") {
                 bald_elf_types::SHT_NOTE
             } else {
-                bald_layout_script_types::nonallocated_output_type(&section.name)
+                bald_gnu_section_policy::nonallocated_output_type(&section.name)
             };
         }
     }

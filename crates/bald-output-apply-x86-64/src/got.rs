@@ -1,4 +1,4 @@
-use crate::{ApplyInput, got_addr_offset, preemptible_plt_target};
+use crate::{ApplyInput, got_addr_offset};
 use anyhow::Result;
 use bald_elf_types::SHF_EXECINSTR;
 use bald_input_types::{InputSymbolId, SymbolId};
@@ -18,22 +18,7 @@ pub(crate) enum Kind {
 }
 #[inline(always)]
 pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>, kind: Kind) -> Result<bool> {
-    let ApplyInput {
-        job,
-        obj,
-        resolution,
-        layout,
-        src,
-        rela,
-        shared_dyn,
-        off,
-        rtype,
-        sym_idx,
-        symbol: s,
-        addend: a,
-        place: p,
-        ..
-    } = input;
+    let ApplyInput { job, obj, resolution, layout, off, rtype, sym_idx, symbol: s, addend: a, place: p, .. } = input;
     let target = InputSymbolId::new(job.section.file(), SymbolId::from_usize_unchecked(sym_idx));
     match kind {
         Kind::GotPc32 => {
@@ -66,107 +51,18 @@ pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
             write64_at_off(dst, off, sap(slot as i64, a, p) as u64);
         }
         Kind::PltOffset64 => {
-            let sv = if s == 0 {
-                layout
-                    .dynamic
-                    .as_ref()
-                    .and_then(|dynamic| {
-                        let global = sym_idx
-                            .checked_sub(obj.first_global)
-                            .and_then(|index| resolution.file_globals[job.section.file().index()].get(index))?;
-                        dynamic.plt_addr(layout.outsecs, *global)
-                    })
-                    .map_or(s, |address| address as i64)
-            } else {
-                preemptible_plt_target(
-                    s,
-                    sym_idx,
-                    obj.first_global,
-                    resolution.file_globals[job.section.file().index()],
-                    shared_dyn,
-                    layout.outsecs,
-                )
-            };
+            let sv = if s != 0 { input.preemptible_plt_target(s) } else { input.plt_target(s) };
             write64_at_off(dst, off, sap(sv, a, layout.got_base as i64) as u64);
         }
         Kind::GotPcRelative => {
             let may_relax = layout.x86_relax;
-            let global = (may_relax && sym_idx >= obj.first_global).then(|| {
-                let file_globals = &resolution.file_globals[job.section.file().index()];
-                layout.global_flags[file_globals[sym_idx - obj.first_global].index()]
-            });
-            let symbol = &obj.symbols[sym_idx];
+            let global = if may_relax { input.global_flags() } else { None };
             let pic = layout.pie || layout.shared;
-            let use_kind = if may_relax && gotpcrel_relaxable(global, symbol, pic, !layout.iplt.keys.is_empty()) {
-                classify_gotpcrel_for(
-                    rtype,
-                    src,
-                    rela.r_offset,
-                    a,
-                    obj.sections[job.section.section().index()].sh_flags & SHF_EXECINSTR != 0,
-                    layout.lld,
-                )
-            } else {
-                GotUse::Slot
-            };
-            let slot = 'relaxed: {
-                match use_kind {
-                    GotUse::RelaxMovToLea | GotUse::RelaxMov32ToLea => {
-                        dst[off - 2] = 0x8d;
-                        let v = sap(s, a, p);
-                        // An in-range legacy MOV always stays a LEA, even when
-                        // GNU policy would prefer an immediate for GOTPCRELX.
-                        let prefer_immediate =
-                            !pic && (!layout.lld || global.map_or_else(|| symbol.is_abs(), absolute_global));
-                        if needs_mov_fallback(v, rtype, prefer_immediate) {
-                            break 'relaxed !rewrite_out_of_reach(
-                                dst,
-                                off,
-                                rtype,
-                                use_kind,
-                                (pic, prefer_immediate),
-                                (s, a, p),
-                            );
-                        }
-                        write32_at_off(dst, off, v as u32);
-                    }
-                    GotUse::RelaxAluToImmediate | GotUse::RelaxAlu32ToImmediate => {
-                        let absolute = global.map_or_else(|| symbol.is_abs(), absolute_global);
-                        let GotWrite::Immediate(plan) = GotWrite::decide(use_kind, rtype, pic, absolute, (s, a, p))
-                        else {
-                            break 'relaxed true;
-                        };
-                        let value = plan.rewrite(dst, off);
-                        write32_at_off(dst, off, value);
-                    }
-                    GotUse::RelaxCallToDirect => {
-                        let nop = layout.x86_call_nop;
-                        let (call, disp, pad, v) =
-                            if nop.suffix { (0, 1, 5, sap(s, a, p).wrapping_add(1)) } else { (1, 2, 0, sap(s, a, p)) };
-                        if check_i32(v).is_err() {
-                            break 'relaxed true;
-                        }
-                        // Keep the direct call and its padding inside the six-byte indirect call.
-                        let inst = &mut dst[off - 2..off + 4];
-                        inst[pad] = nop.byte;
-                        inst[call] = 0xe8;
-                        write32_at_off(inst, disp, v as u32);
-                    }
-                    GotUse::RelaxJumpToDirect => {
-                        let value = sap(s, a, p).wrapping_add(1);
-                        if check_i32(value).is_err() {
-                            break 'relaxed true;
-                        }
-                        let inst = &mut dst[off - 2..off + 4];
-                        inst[0] = 0xe9;
-                        write32_at_off(inst, 1, value as u32);
-                        inst[5] = 0x90;
-                    }
-                    GotUse::Slot => break 'relaxed true,
-                }
-                false
-            };
-            if slot {
+            let use_kind = got_use(input, global, pic);
+            let immediate = immediate(input, global, pic, use_kind);
+            let nop = (layout.x86_call_nop.byte, layout.x86_call_nop.suffix);
+            let relaxed = relax(dst, off, (rtype, use_kind), (pic, immediate), nop, (s, a, p));
+            if !relaxed {
                 let got_entry = layout.got_addr.wrapping_add(got_addr_offset(obj, resolution, layout, target)?);
                 let v = sap(got_entry as i64, a, p);
                 if check_i32(v).is_err() {
@@ -177,6 +73,101 @@ pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
         }
     }
     Ok(false)
+}
+/// Write a direct form of the instruction around a GOTPCREL field, or return
+/// false for one that keeps its GOT slot. `immediate` prefers the value itself
+/// to its distance in a MOV, and says that an operand of arithmetic is absolute.
+#[inline(always)]
+fn relax(
+    dst: &mut [u8],
+    off: usize,
+    (rtype, use_kind): (u32, GotUse),
+    (pic, immediate): (bool, bool),
+    (nop, nop_after): (u8, bool),
+    (s, a, p): (i64, i64, i64),
+) -> bool {
+    match use_kind {
+        GotUse::RelaxMovToLea | GotUse::RelaxMov32ToLea => {
+            dst[off - 2] = 0x8d;
+            let v = sap(s, a, p);
+            if needs_mov_fallback(v, rtype, immediate) {
+                return rewrite_out_of_reach(dst, off, rtype, use_kind, (pic, immediate), (s, a, p));
+            }
+            write32_at_off(dst, off, v as u32);
+            true
+        }
+        GotUse::RelaxAluToImmediate | GotUse::RelaxAlu32ToImmediate => {
+            let GotWrite::Immediate(plan) = GotWrite::decide(use_kind, rtype, pic, immediate, (s, a, p)) else {
+                return false;
+            };
+            let value = plan.rewrite(dst, off);
+            write32_at_off(dst, off, value);
+            true
+        }
+        GotUse::RelaxCallToDirect => {
+            let (call, disp, pad, v) =
+                if nop_after { (0, 1, 5, sap(s, a, p).wrapping_add(1)) } else { (1, 2, 0, sap(s, a, p)) };
+            if check_i32(v).is_err() {
+                return false;
+            }
+            // Keep the direct call and its padding inside the six-byte indirect call.
+            let inst = &mut dst[off - 2..off + 4];
+            inst[pad] = nop;
+            inst[call] = 0xe8;
+            write32_at_off(inst, disp, v as u32);
+            true
+        }
+        GotUse::RelaxJumpToDirect => {
+            let value = sap(s, a, p).wrapping_add(1);
+            if check_i32(value).is_err() {
+                return false;
+            }
+            let inst = &mut dst[off - 2..off + 4];
+            inst[0] = 0xe9;
+            write32_at_off(inst, 1, value as u32);
+            inst[5] = 0x90;
+            true
+        }
+        GotUse::Slot => false,
+    }
+}
+/// How the instruction around a GOTPCREL field can do without its GOT slot.
+#[inline(always)]
+fn got_use(input: ApplyInput<'_, '_>, global: Option<u8>, pic: bool) -> GotUse {
+    let ApplyInput { obj, layout, .. } = input;
+    let symbol = &obj.symbols[input.sym_idx];
+    if !layout.x86_relax || !gotpcrel_relaxable(global, symbol, pic, !layout.iplt.keys.is_empty()) {
+        return GotUse::Slot;
+    }
+    let executable = obj.sections[input.job.section.section().index()].sh_flags & SHF_EXECINSTR != 0;
+    classify_gotpcrel_for(input.rtype, input.src, input.rela.r_offset, input.addend, executable, layout.lld)
+}
+/// Whether a MOV should load the value itself, or an operand of arithmetic is absolute.
+#[inline(always)]
+fn immediate(input: ApplyInput<'_, '_>, global: Option<u8>, pic: bool, use_kind: GotUse) -> bool {
+    match use_kind {
+        // An in-range legacy MOV always stays a LEA, even when GNU policy
+        // would prefer an immediate for GOTPCRELX.
+        GotUse::RelaxMovToLea | GotUse::RelaxMov32ToLea => {
+            if pic {
+                return false;
+            }
+            if !input.layout.lld {
+                return true;
+            }
+            absolute(input, global)
+        }
+        GotUse::RelaxAluToImmediate | GotUse::RelaxAlu32ToImmediate => absolute(input, global),
+        GotUse::RelaxCallToDirect | GotUse::RelaxJumpToDirect | GotUse::Slot => false,
+    }
+}
+/// Whether the symbol has a value that does not move with the image.
+#[inline(always)]
+fn absolute(input: ApplyInput<'_, '_>, global: Option<u8>) -> bool {
+    match global {
+        Some(flags) => absolute_global(flags),
+        None => input.obj.symbols[input.sym_idx].is_abs(),
+    }
 }
 #[inline]
 fn needs_mov_fallback(displacement: i64, rtype: u32, prefer_immediate: bool) -> bool {

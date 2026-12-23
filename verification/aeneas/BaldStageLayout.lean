@@ -109,10 +109,8 @@ structure Arranged (d : Demand) (sizes : List Nat) (s : Sections) (m : Match) (b
   rooms : List.Forall₂ (fun k n => ∃ o, s.outputs[k]? = some o ∧ o.size.val = n) s.frames sizes
   threads : ∀ p ∈ g.tls t, isTls p.flags = true
   /-- Constructors run in order of priority, then of the input. -/
-  arrays : ∀ p ∈ (g.cut t).parts, (LinkArrays.family p.name).isSome →
-    ∀ q ∈ (g.cut t).parts, LinkArrays.family q.name = LinkArrays.family p.name →
-      LinkArrays.order p.name < LinkArrays.order q.name ∨
-        (LinkArrays.order p.name = LinkArrays.order q.name ∧ Order.before d.named p q) →
+  arrays : (∀ p ∈ (g.cut t).parts, Order.numbered p.name = true) → ∀ p ∈ (g.cut t).parts, (LinkArrays.family p.name).isSome →
+    ∀ q ∈ (g.cut t).parts, LinkArrays.family q.name = LinkArrays.family p.name → Order.first d.named p q →
       p.size = 0 ∨ q.size = 0 ∨ Ahead g p q
   /-- The pieces of .init and .fini follow each other. -/
   routines : ∀ n ∈ [".init",".fini"].map LinkReserved.ascii, ∃ qs : List Part,

@@ -117,11 +117,6 @@ pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored:
             return Err(msg(format!("invalid {kw}: ")));
         }
         "memory-seal" | "nomemory-seal" if !lld => z.flags.memory_seal = Some(kw == "memory-seal"),
-        // The last of these and `-z nognustack` wins, as in ld.lld.
-        "execstack" | "noexecstack" => {
-            z.execstack = Some(kw == "execstack");
-            z.flags.nognustack = false;
-        }
         // Executable only when an input's .note.GNU-stack asks — bald's
         // default decision — but asked for, so not worth a warning. As in
         // mold, it outlasts a later `-z noexecstack` and yields to

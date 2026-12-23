@@ -82,8 +82,24 @@ collision flag agree with the ordered specification for lists of any
 length. The [MIR binding proof](link-binding-mir.md) connects these
 summaries to the ordinary Rust selection transition. It assumes effective
 load order. [ReferenceState](../verification/aeneas/ReferenceState.lean)
-covers the undefined references that arrive between definitions. Rust
-scheduling remains separate.
+covers the undefined references that arrive between definitions.
+
+[SymbolStep](../verification/aeneas/SymbolStep.lean) proves the shipped
+`resolve_symbol`, which handles one symbol, under GNU ld's rules. The theorem
+says what the function returns, not that it never panics. It assumes that
+the numbers of the file and the symbol fit in 32 bits.
+[SymbolWalk](../verification/aeneas/SymbolWalk.lean) composes any number of
+these steps. It does not assume that files are visited in load order. It
+assumes that every definition of the name takes part once, that no other
+name shares its global, that `loaded_before` orders the weak definitions as
+they were loaded, and that the alignment of a tentative definition is a power
+of two. [winner_exact](../verification/aeneas/SymbolWinner.lean) compares the
+result with the reference linker for one name. If both list the same
+definitions, each in its own order, they pick the same one, and Bald reports
+a collision exactly if the reference has two strong ones. LLD's rules, `--allow-multiple-definition` and GNU unique symbols
+have no such proof, nor do the loop over the symbols of a shard, the maps
+that find a global by name, and Rust's scheduling.
+
 The [archive queue](../crates/bald-resolve-extract-drain/src/lib.rs),
 [group walk](../crates/bald-resolve-comdat/src/lib.rs),
 [ordinary binder](../crates/bald-resolve-binding/src/lib.rs) and

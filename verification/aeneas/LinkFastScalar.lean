@@ -12,7 +12,7 @@ set_option linter.concreteInstances false
 
 def scalarWrite (s : Buffer) (i : Std.Usize) (symbol : Std.I64) (a p : Std.I64) :
     Result Response := do
-  let (ack,dst) ← bald_output_apply.scalar.write s i symbol a p
+  let (ack,dst) ← bald_output_apply_x86_64_section.scalar.write s i symbol a p
   match ack with
   | .Ok () => ok (.Ok false,dst)
   | .Err .Bounds => ok (.Err .bounds,dst)
@@ -24,7 +24,7 @@ theorem scalarChecked (s : Buffer) (i : Std.Usize) (symbol : Std.U64) (a : Std.I
       (UScalar.hcast .I64 (core.num.U64.wrapping_add base off)) =
     if i.val + 4 ≤ s.val.length then respond s .range (relative32 s i symbol a base off)
     else ok (.Err .bounds,s) := by
-  unfold scalarWrite bald_output_apply.scalar.write
+  unfold scalarWrite bald_output_apply_x86_64_section.scalar.write
   dsimp only
   split
   · rename_i outside
@@ -55,16 +55,16 @@ theorem scalarChecked (s : Buffer) (i : Std.Usize) (symbol : Std.U64) (a : Std.I
 decides eligibility for the section. Both the kind test and the write
 are generated from its Rust helpers. -/
 def scalarOrApply (s : Buffer) (i : Direct.ApplyInput) : Result Response := do
-  let fast ← bald_output_apply.scalar.handles i.rtype i.symbol i.branch_routes.isSome
+  let fast ← bald_output_apply_x86_64_section.scalar.handles i.rtype i.symbol i.branch_routes.isSome
   if fast then scalarWrite s i.off i.symbol i.addend i.place
   else Direct.apply false s i
 
 theorem handles (k : Kind) (symbol : Std.I64) (routed : Bool) :
-    bald_output_apply.scalar.handles (code k) symbol routed =
+    bald_output_apply_x86_64_section.scalar.handles (code k) symbol routed =
       ok (decide (k = .pc32 ∨ (k = .plt32 ∧ symbol ≠ 0#i64 ∧ routed = false))) := by
-  cases k <;> simp [bald_output_apply.scalar.handles,LinkRepair.Extracted.code,
-    bald_output_apply.bald_elf_types.R_X86_64_PC32,
-    bald_output_apply.bald_elf_types.R_X86_64_PLT32]
+  cases k <;> simp [bald_output_apply_x86_64_section.scalar.handles,LinkRepair.Extracted.code,
+    bald_output_apply_x86_64_section.bald_elf_types.R_X86_64_PC32,
+    bald_output_apply_x86_64_section.bald_elf_types.R_X86_64_PLT32]
   split <;> simp_all
 
 /-- The fast path and fallback agree even on bounds and range failures. -/

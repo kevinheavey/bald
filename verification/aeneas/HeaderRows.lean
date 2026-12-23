@@ -1,64 +1,17 @@
 import OutputProgramHeaders
-import Straight
+import FileParts
 
 /-! The rows of the program header table of a static x86-64 image. Every
 LOAD of the layout has its row, PT_TLS and PT_GNU_EH_FRAME have theirs, and
 no other row asks the kernel for anything. -/
 open Aeneas Aeneas.Std Result
 namespace HeaderRows
-open bald_output_program_headers
+open bald_output_program_headers FileParts
 set_option linter.unusedSimpArgs false
 
 abbrev Phdr := bald_elf_abi.Phdr
 abbrev Segment := bald_layout_placement.Segment
 abbrev Section := bald_layout_merge_types.OutputSection
-
-/-! ## Loops over slices -/
-
-/-- A loop over a slice keeps an invariant that each step keeps. -/
-theorem sweep {T α β γ : Type} (xs : Slice T) (body : α → Result (ControlFlow α γ))
-    (state : core.slice.iter.Iter T → β → α) (I : Nat → β → Prop) (Q : γ → Prop)
-    (step : ∀ k x b, xs.val[k]? = some x → I k b →
-      (∃ b', body (state ⟨xs,k⟩ b) = ok (.cont (state ⟨xs,k+1⟩ b')) ∧ I (k+1) b') ∨
-        ∃ c, body (state ⟨xs,k⟩ b) = ok (.done c) ∧ Q c)
-    (stop : ∀ b, I xs.val.length b → ∃ c, body (state ⟨xs,xs.val.length⟩ b) = ok (.done c) ∧ Q c) :
-    ∀ b, I 0 b → ∃ c, loop body (state ⟨xs,0⟩ b) = ok c ∧ Q c := by
-  have all : ∀ n k b, xs.val.length - k = n → k ≤ xs.val.length → I k b →
-      ∃ c, loop body (state ⟨xs,k⟩ b) = ok c ∧ Q c := by
-    intro n
-    induction n with
-    | zero =>
-      intro k b h le i
-      obtain rfl : k = xs.val.length := by omega
-      obtain ⟨c,run,q⟩ := stop b i
-      exact ⟨c,by rw [loop.eq_def]; simp only [run,bind_ok],q⟩
-    | succ n ih =>
-      intro k b h le i
-      have lt : k < xs.val.length := by omega
-      rcases step k _ b (List.getElem?_eq_getElem lt) i with ⟨b',run,i'⟩ | ⟨c,run,q⟩
-      · obtain ⟨c,rest,q⟩ := ih (k+1) b' (by omega) (by omega) i'
-        exact ⟨c,by rw [loop.eq_def]; simp only [run,bind_ok]; exact rest,q⟩
-      · exact ⟨c,by rw [loop.eq_def]; simp only [run,bind_ok],q⟩
-  exact fun b i => all _ 0 b rfl (Nat.zero_le _) i
-
-theorem next_some {T : Type} {xs : Slice T} {k : Nat} {x : T} (h : xs.val[k]? = some x) :
-    core.slice.iter.IteratorSliceIter.next ⟨xs,k⟩ = ok (some x,⟨xs,k+1⟩) := by
-  obtain ⟨lt,is⟩ := List.getElem?_eq_some_iff.mp h
-  simp [core.slice.iter.IteratorSliceIter.next,lt]
-  exact is
-
-theorem next_none {T : Type} (xs : Slice T) :
-    core.slice.iter.IteratorSliceIter.next ⟨xs,xs.val.length⟩ = ok (none,⟨xs,xs.val.length⟩) := by
-  simp [core.slice.iter.IteratorSliceIter.next]
-
-theorem iter {T : Type} (xs : Slice T) :
-    SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter xs = ok ⟨xs,0⟩ := rfl
-
-theorem saturates (x y : Std.U64) (h : x.val + y.val < 2 ^ 64) :
-    (core.num.U64.saturating_add x y).val = x.val + y.val := by
-  change (BitVec.ofNat 64 (Min.min (UScalar.max .U64) (x.val + y.val))).toNat = _
-  have : UScalar.max .U64 = 2 ^ 64 - 1 := by simp [UScalar.max,U64.max_eq]
-  rw [BitVec.toNat_ofNat,this,Nat.min_eq_right (by omega),Nat.mod_eq_of_lt h]
 
 /-! ## The layout of a static image -/
 

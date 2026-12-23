@@ -306,7 +306,8 @@ def main():
     mode.add_argument("--all", action="store_true", help="select the whole repository without reading stdin")
     parser.add_argument("--proofs-only", action="store_true", help="omit mutation replays")
     args = parser.parse_args()
-    cases = REPLAY["catalog"](ROOT)
+    # Without replays, a stale catalog must not stop the proofs.
+    cases = {} if args.all and args.proofs_only else REPLAY["catalog"](ROOT)
     suites = crates_with_proofs()
     if args.since_green is not None:
         args.base = args.since_green

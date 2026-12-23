@@ -65,10 +65,12 @@ def catalog(form):
     if reader.fieldnames != FIELDS or len({row["case"] for row in rows}) != len(rows):
         raise ValueError(f"unexpected columns or duplicate cases in {mutations.name}")
     for i, (name, crate) in enumerate(crates.items()):
-        crate["models"] = models
+        # An entry can replace a shared model, or leave the item arbitrary.
+        own = models | crate.get("models", {})
+        crate["models"] = {item: body for item, body in own.items() if body != "arbitrary"}
         if not set(crate.setdefault("uses", [])) <= set(list(crates)[:i]):
             raise ValueError(f"{name} uses a crate without an earlier entry")
-        if set(crate) - {"include", "exclude", "types", "functions", "uses", "models", "parallel", "opaque", "labels"} != {"roots", "cases", "modules"}:
+        if set(crate) - {"include", "exclude", "types", "functions", "uses", "models", "parallel", "opaque", "labels", "arbitrary"} != {"roots", "cases", "modules"}:
             raise ValueError(f"unexpected keys for {name}")
         if not any(row["crate"] == name for row in rows):
             raise ValueError(f"no mutation for {name}")
@@ -154,6 +156,33 @@ def reads_code(module, generated, known):
     return known[module]
 
 
+def late_calls(text, types, functions):
+    """Give foreign functions a class of their own, before their first use, if
+    their signatures name translated types. Those follow the class for foreign types."""
+    axioms = {name: re.search(rf"\naxiom {re.escape(name)}\s*:(\s*(?:.+\n)+)", text) for name in functions}
+    declared = set(re.findall(r"^(?:structure|inductive|def) ([\w.]+)", text, re.M))
+    if not all(axioms.values()) or not any(
+            word in declared for match in axioms.values() for word in re.findall(r"[\w.]+", match[1])):
+        return None
+    for match in axioms.values():
+        # Its documentation and attributes start after a blank line.
+        start = text.rindex("\n\n", 0, text.index(match[0]) + 1)
+        text = text[:start + 1] + text[text.index(match[0]) + len(match[0]):]
+    names = "|".join(map(re.escape, functions))
+    code = re.sub(r"/--.*?-/", lambda doc: " " * len(doc[0]), text, flags=re.S)
+    use = re.search(rf"(?<![\w.])(?:{names})(?![\w.])", code)
+    if not use:
+        raise ValueError("no use of the foreign functions")
+    at = text.rindex("\n\n", 0, use.start()) + 2
+    calls = [re.sub(r"[\w.]+", lambda word: f"Foreign.type{types.index(word[0])}" if word[0] in types else word[0],
+                    match[1].rstrip()) for match in axioms.values()]
+    fields = "".join(f"  function{i} :{call}\n" for i, call in enumerate(calls))
+    bodies = "".join(f"def {name} :{call} :=\n  ForeignCalls.function{i}\n\n"
+                     for i, (name, call) in enumerate(zip(functions, calls)))
+    return (f"{text[:at]}class ForeignCalls (model : outParam Type) [Foreign model] where\n{fields}"
+            f"variable [ForeignCalls σ]\n\n{bodies}{text[at:]}")
+
+
 def bind_foreign(path, types, functions):
     """Make undeclared foreign types and functions arbitrary parameters of the translation."""
     if not types and not functions:
@@ -172,11 +201,14 @@ def bind_foreign(path, types, functions):
         for i, name in enumerate(types):
             signature = re.sub(rf"(?<![\w.]){re.escape(name)}(?![\w.])", f"type{i}", signature)
         return signature
+    calls = late_calls(text, types, functions)
+    if calls:
+        text, functions = calls, []
     for i, name in enumerate(functions):
         # A signature ends at the blank line before the next declaration.
-        text, count = re.subn(rf"\naxiom {re.escape(name)}\s*:\s*((?:.+\n)+)",
-                              lambda match: fields.append(f"  function{i} : {own(match[1])}")
-                              or f"\ndef {name} : {match[1].rstrip()} :=\n  Foreign.function{i}\n", text)
+        text, count = re.subn(rf"\naxiom {re.escape(name)}\s*:(\s*(?:.+\n)+)",
+                              lambda match: fields.append(f"  function{i} :{own(match[1])}")
+                              or f"\ndef {name} :{match[1].rstrip()} :=\n  Foreign.function{i}\n", text)
         if count != 1:
             raise ValueError(f"expected one undeclared function {name} in {path.name}")
     parameters = ("class Foreign (model : outParam Type) where\n" + "".join(fields)
@@ -187,6 +219,58 @@ def bind_foreign(path, types, functions):
         # The signatures can name the crate's own types, which come earlier.
         start = text.rfind("\n/--", 0, min(text.index(f"\ndef {name} : ") for name in functions)) + 1
     path.write_text(f"{text[:start]}{parameters}\n{text[start:]}")
+
+
+def bind_rest(path, models):
+    """Make every foreign item without a model an arbitrary parameter. The types that the
+    signatures name move to the front, so one class can hold all of the functions."""
+    text = path.read_text()
+    start = re.search(r"^namespace .*\n", text, re.M).end()
+    blocks = re.split(r"\n(?=/-- )", text[start:text.rindex("\nend ")])
+    end = text[text.rindex("\nend "):]
+    word = re.compile(r"[\w«»'][\w.«»']*")
+    declared = re.compile(r"^(axiom|def|abbrev|structure|inductive)\s+([\w.«»']+)(.*)", re.M | re.S)
+    names, words, fields, types, functions = {}, [], {}, [], []
+    for i, block in enumerate(blocks):
+        found = declared.search(block)
+        kind, name, rest = found.groups() if found else ("", "", "")
+        names[name] = i
+        # The name of a field or argument is not a use.
+        words.append(set(word.findall(re.sub(r"[\w«»']+\s*:(?!=)", ":", rest))))
+        if kind == "axiom" and name not in models:
+            rest = re.sub(r"\bType _", "Type", rest).strip()
+            item = types if re.search(r":\s+Type$", rest) else functions
+            field = f"{'type' if item is types else 'function'}{len(item)}"
+            item.append(f"  {field} {rest}\n")
+            fields[i] = name, field, item is types
+    if not fields:
+        return
+    front, todo = set(), [i for i, (_, _, is_type) in fields.items() if is_type]
+    for i, (name, _, is_type) in fields.items():
+        if not is_type:
+            todo += [names[other] for other in words[i] if other in names and other != name]
+    while todo:
+        i = todo.pop()
+        if i in front:
+            continue
+        if i in fields and not fields[i][2]:
+            raise ValueError(f"a signature in {path.name} needs {fields[i][0]}")
+        front.add(i)
+        todo += [names[other] for other in words[i] if other in names and names[other] != i]
+    # Longest names first, since a class cannot see the abbreviations for its own types.
+    own = sorted(((name, field) for name, field, is_type in fields.values() if is_type), key=lambda pair: -len(pair[0]))
+    for name, field in own:
+        types = [re.sub(rf"(?<![\w.]){re.escape(name)}(?![\w.])", field, line) for line in types]
+    for i, (name, field, is_type) in fields.items():
+        blocks[i] = (f"abbrev {name} := Foreign.{field}\n" if is_type
+                     else f"def {name} := @Calls.{field} σ _ _\n")
+    foreign = ("class Foreign (model : outParam Type) where\n" + "".join(types)
+               + "variable {σ : Type} [Foreign σ]\n")
+    calls = ("class Calls (model : outParam Type) [Foreign model] where\n" + "".join(functions)
+             + "variable [Calls σ]\n")
+    order = ([foreign] + [blocks[i] for i in sorted(front)] + [calls]
+             + [block for i, block in enumerate(blocks) if i not in front])
+    path.write_text(text[:start] + "\n".join(order) + end)
 
 
 def bind_models(path, models):
@@ -271,21 +355,24 @@ class Shared:
 class Mode:
     """One overflow setting, with its own view of the workspace and Cargo cache."""
 
-    def __init__(self, checks, tools, out, reference, shared=None):
+    def __init__(self, checks, tools, out, reference, shared=None, home=None):
         self.checks, self.tools, self.reference = checks, tools, reference
         # The code of each translated crate, once its proofs are checked.
         self.shared, self.clean = shared or Shared(out), {}
         self.out = out / ("checked" if checks else "unchecked")
-        self.tree = self.out / "tree"
-        (self.tree / "crates").mkdir(parents=True)
+        # Catalogs that run in turn share a tree and what Cargo compiled from it.
+        home = (home or out) / self.out.name
+        self.tree = home / "tree"
         # Cargo joins these paths without resolving them. Only a crate
         # under mutation is a real copy.
-        for entry in ROOT.iterdir():
-            if entry.name not in {"crates", "target", ".git"}:
-                (self.tree / entry.name).symlink_to(entry)
-        for entry in (ROOT / "crates").iterdir():
-            (self.tree / "crates" / entry.name).symlink_to(entry)
-        base = Path(tools["cargo_target"]) if tools["cargo_target"] else self.out
+        if not self.tree.exists():
+            (self.tree / "crates").mkdir(parents=True)
+            for entry in ROOT.iterdir():
+                if entry.name not in {"crates", "target", ".git"}:
+                    (self.tree / entry.name).symlink_to(entry)
+            for entry in (ROOT / "crates").iterdir():
+                (self.tree / "crates" / entry.name).symlink_to(entry)
+        base = Path(tools["cargo_target"]) if tools["cargo_target"] else home
         flag = str(checks).lower()
         self.env = dict(
             os.environ, RUSTUP_TOOLCHAIN=TOOLCHAIN, RUSTFLAGS="-Zalways-encode-mir -Zno-codegen",
@@ -350,6 +437,8 @@ class Mode:
         if crate.get("parallel"):
             bind_parallel(cwd / f"{module}.lean")
         bind_foreign(cwd / f"{module}.lean", crate.get("types", []), crate.get("functions", []))
+        if crate.get("arbitrary"):
+            bind_rest(cwd / f"{module}.lean", crate["models"])
         if crate.get("models"):
             bind_models(cwd / f"{module}.lean", crate["models"])
         if FORBIDDEN.search((cwd / f"{module}.lean").read_text()):
@@ -578,7 +667,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("fork", type=Path, nargs="?")
     parser.add_argument("crates", nargs="*")
-    parser.add_argument("--format", choices=FORMATS, help="use the catalog of this format")
+    parser.add_argument("--format", action="append", choices=["shared", *FORMATS],
+                        help="use the catalog of this format; repeat it to share one build of the workspace")
     parser.add_argument("--shard", type=shard_number, metavar="I/N", help="check part I of N of the catalog")
     parser.add_argument("--check", action="store_true", help="validate the catalogs without running the tools")
     parser.add_argument("--clean-only", action="store_true", help="skip the mutations")
@@ -607,22 +697,33 @@ def main():
             if not args.keep:
                 shutil.rmtree(out)
         sys.exit(not worked)
-    crates, rows = catalog(args.format)
+    formats = list(dict.fromkeys(args.format or ["shared"]))
+    catalogs = [catalog(None if name == "shared" else name) for name in formats]
     if args.check:
         return
     if not args.fork:
         parser.error("the path to a built Aeneas fork is required")
-    if unknown := set(args.crates) - set(crates):
-        parser.error(f"unknown crates {sorted(unknown)}")
+    if args.crates and len(catalogs) > 1:
+        parser.error("name crates of one catalog at a time")
     if args.shard and args.crates:
         parser.error("--shard selects the crates itself")
-    wanted = shard(crates, rows, *args.shard) if args.shard else set(args.crates or crates)
-    # The proofs of a wanted crate import those of the crates it uses.
-    needed = wanted | {used for name in wanted for used in crates[name]["uses"]}
-    selected = {name: crate for name, crate in crates.items() if name in needed}
+    if unknown := set(args.crates) - set(catalogs[0][0]):
+        parser.error(f"unknown crates {sorted(unknown)}")
     found = tools(args.fork)
 
-    def run(out):
+    def run_all(home):
+        failed = False
+        for name, (crates, rows) in zip(formats, catalogs):
+            out = home / name
+            out.mkdir()
+            failed |= run(home, out, crates, rows)
+        return failed
+
+    def run(home, out, crates, rows):
+        wanted = shard(crates, rows, *args.shard) if args.shard else set(args.crates or crates)
+        # The proofs of a wanted crate import those of the crates it uses.
+        needed = wanted | {used for name in wanted for used in crates[name]["uses"]}
+        selected = {name: crate for name, crate in crates.items() if name in needed}
         # The reference's definitions do not depend on a translation.
         reference = out / "reference"
         reference.mkdir()
@@ -631,10 +732,10 @@ def main():
                            env={**os.environ, "LEAN_PATH": str(reference)}, check=True)
         shared = Shared(out, crates)
         if any(crate.get("parallel") for crate in selected.values()):
-            Mode(True, found, out / "parallel", reference, shared).prove(out, {"uses": []}, PARALLEL)
+            Mode(True, found, out / "parallel", reference, shared, home).prove(out, {"uses": []}, PARALLEL)
 
         def check(checks, workers):
-            mode, proofs, edits = Mode(checks, found, out, reference, shared), [], []
+            mode, proofs, edits = Mode(checks, found, out, reference, shared, home), [], []
             if checks:
                 # These do not wait for a translation.
                 proofs += [workers.submit(mode.prove, out, crate, [
@@ -664,9 +765,9 @@ def main():
 
     if args.keep:
         args.keep.mkdir(parents=True)
-        sys.exit(run(args.keep.resolve()))
+        sys.exit(run_all(args.keep.resolve()))
     with tempfile.TemporaryDirectory() as temp:
-        sys.exit(run(Path(temp)))
+        sys.exit(run_all(Path(temp)))
 
 
 if __name__ == "__main__":

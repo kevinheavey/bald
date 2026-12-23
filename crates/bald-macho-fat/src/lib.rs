@@ -12,10 +12,6 @@ fn be32(data: &[u8], off: usize) -> Result<u32> {
     bald_binary_read::read_u32_be(data, off).with_context(|| format!("truncated universal header at {off:#x}"))
 }
 
-fn be64(data: &[u8], off: usize) -> Result<u64> {
-    bald_binary_read::read_u64_be(data, off).with_context(|| format!("truncated universal header at {off:#x}"))
-}
-
 #[derive(Clone, Copy)]
 enum IndexFormat {
     Fat32,
@@ -37,13 +33,11 @@ impl IndexFormat {
         }
     }
 
-    fn coordinates(self, entry: &[u8]) -> Result<(usize, usize)> {
+    /// The width of a slice's offset and size.
+    fn word(self) -> usize {
         match self {
-            Self::Fat32 => Ok((be32(entry, 8)? as usize, be32(entry, 12)? as usize)),
-            Self::Fat64 => {
-                let coordinate = |offset| usize::try_from(be64(entry, offset)?).context("truncated universal slice");
-                Ok((coordinate(8)?, coordinate(16)?))
-            }
+            Self::Fat32 => 4,
+            Self::Fat64 => 8,
         }
     }
 }
@@ -102,43 +96,101 @@ pub fn select_slice<'a>(
     if nfat > 64 {
         bail!("{name}: not a usable universal file ({nfat} slices claimed)");
     }
-    let esize = format.stride();
-    let index_end = 8 + nfat * esize;
-    let table = data.get(8..index_end).with_context(|| format!("{name}: truncated universal architecture table"))?;
-    let want_sub = match (cpusubtype, cputype) {
+    let want = Wanted { cputype, subtype: wanted_subtype(cputype, cpusubtype) };
+    let found = choose(data, format, nfat, want).map_err(|why| match why {
+        Refused::Table => anyhow::anyhow!("{name}: truncated universal architecture table"),
+        Refused::Overlap => anyhow::anyhow!("{name}: universal slice overlaps its index or is empty"),
+        Refused::Slice => anyhow::anyhow!("truncated universal slice"),
+    })?;
+    if let Some((start, end)) = found {
+        return Ok(Ok(&data[start..end]));
+    }
+    let present = (0..nfat)
+        .map(|index| Ok(cputype_name(be32(data, 8 + index * format.stride())? as i32)))
+        .collect::<Result<Vec<_>>>()?;
+    Ok(Err(format!(
+        "{name}: ignoring file because it is universal ({}) but does not contain the {} architecture",
+        if present.is_empty() { "none".to_string() } else { present.join(", ") },
+        cputype_name(cputype),
+    )))
+}
+
+/// The subtype whose slice a link takes first.
+fn wanted_subtype(cputype: i32, cpusubtype: Option<i32>) -> i32 {
+    match (cpusubtype, cputype) {
         (Some(sub), _) => sub & !CPU_SUBTYPE_MASK,
         (None, CPU_TYPE_ARM64) => CPU_SUBTYPE_ARM64_ALL,
         (None, bald_macho_types::CPU_TYPE_ARM) => bald_macho_types::CPU_SUBTYPE_ARM_V7,
         (None, CPU_TYPE_X86_64) => CPU_SUBTYPE_X86_64_ALL,
         (None, _) => 0,
-    };
-    let mut present: Vec<String> = Vec::new();
-    let mut fallback: Option<&'a [u8]> = None;
-    for entry in table.chunks_exact(esize) {
-        let ct = be32(entry, 0)? as i32;
-        let sub = be32(entry, 4)? as i32;
-        let (off, size) = format.coordinates(entry)?;
-        present.push(cputype_name(ct));
-        if ct != cputype {
-            continue;
-        }
-        if off < index_end || size == 0 {
-            bail!("{name}: universal slice overlaps its index or is empty");
-        }
-        let end = bald_binary_read::array_end(data, off, size, 1).with_context(|| "truncated universal slice")?;
-        let slice = &data[off..end];
-        if sub & !CPU_SUBTYPE_MASK == want_sub {
-            return Ok(Ok(slice));
-        }
-        fallback.get_or_insert(slice);
     }
-    Ok(fallback.ok_or_else(|| {
-        format!(
-            "{name}: ignoring file because it is universal ({}) but does not contain the {} architecture",
-            if present.is_empty() { "none".to_string() } else { present.join(", ") },
-            cputype_name(cputype),
-        )
-    }))
+}
+
+#[derive(Clone, Copy)]
+struct Wanted {
+    cputype: i32,
+    subtype: i32,
+}
+
+/// Why no slice of a universal file can be used.
+enum Refused {
+    Table,
+    Overlap,
+    Slice,
+}
+
+/// The start and end of the first of `count` slices with the wanted CPU type
+/// and subtype, or else of the first with that CPU type.
+fn choose(
+    data: &[u8],
+    format: IndexFormat,
+    count: usize,
+    want: Wanted,
+) -> std::result::Result<Option<(usize, usize)>, Refused> {
+    let first = 8 + count * format.stride();
+    if data.len() < first {
+        return Err(Refused::Table);
+    }
+    let mut fallback = None;
+    let mut index = 0;
+    while index < count {
+        let entry = 8 + index * format.stride();
+        let cputype = bald_binary_read::read_u32_be(data, entry).ok_or(Refused::Table)? as i32;
+        let subtype = bald_binary_read::read_u32_be(data, entry + 4).ok_or(Refused::Table)? as i32;
+        if cputype == want.cputype {
+            let slice = span(data, format, entry + 8, first)?;
+            if subtype & !CPU_SUBTYPE_MASK == want.subtype {
+                return Ok(Some(slice));
+            }
+            if fallback.is_none() {
+                fallback = Some(slice);
+            }
+        }
+        index += 1;
+    }
+    Ok(fallback)
+}
+
+/// The start and end of the slice whose offset and size are at `at`. It has to
+/// be behind `first`, the end of the index.
+fn span(data: &[u8], format: IndexFormat, at: usize, first: usize) -> std::result::Result<(usize, usize), Refused> {
+    let start = coordinate(data, format, at)?;
+    let size = coordinate(data, format, at + format.word())?;
+    if start < first || size == 0 {
+        return Err(Refused::Overlap);
+    }
+    let end = start.checked_add(size).ok_or(Refused::Slice)?;
+    if end > data.len() { Err(Refused::Slice) } else { Ok((start, end)) }
+}
+
+fn coordinate(data: &[u8], format: IndexFormat, at: usize) -> std::result::Result<usize, Refused> {
+    match format {
+        IndexFormat::Fat32 => Ok(bald_binary_read::read_u32_be(data, at).ok_or(Refused::Table)? as usize),
+        IndexFormat::Fat64 => {
+            let value = bald_binary_read::read_u64_be(data, at).ok_or(Refused::Table)?;
+            usize::try_from(value).map_err(|_| Refused::Slice)
+        }
+    }
 }
 
 #[cfg(test)]

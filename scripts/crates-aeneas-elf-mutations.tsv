@@ -20,6 +20,14 @@ ExpandedBatch	gc-closure	src/lib.rs	        expand_pre(graph, live, section, &mu
 ExpandedSection	gc-closure	src/lib.rs	let hi = offsets[input + 1] as usize;	let hi = offsets[input + 1] as usize - 2;	some [(0,2),(1,5),(0,3)]	some [(0,2),(0,3)]	GcExpand	expand_exact
 GroupMember	gc-closure	gc-state:src/lib.rs	(next != u32::MAX).then(	(next == u32::MAX).then(	some [(0,2),(1,5),(0,3)]	some [(0,2),(1,5)]	GcExpand	expand_exact
 PackedTarget	gc-closure	src/lib.rs	Self(((u64::from(section.file().get()) << 32)	Self(((u64::from(section.file().get()) << 31)	some (some (7,4294967295))	some (some (3,4294967295))	GcExpand	resolved_section
+DenseSlots	gc-closure	gc-pre:src/lib.rs	(bits << (63 - (symbol % 64))) << 1	(bits << (63 - (symbol % 64)))	some ([0,2,3],[7,2147483649,2147483650])	some ([0,2,3],[7,2147483650,2147483651])	DenseRank	renumber_exact
+SweptSections	gc-closure	gc-state:src/lib.rs	if live.get(InputSectionId::new(file, section)) {	if !live.get(InputSectionId::new(file, section)) {	some ((3,2),some [false,true,false,true])	some ((3,1),some [false,false,true,false])	SweepFile	sweep_exact
+SymbolEdges	gc-closure	gc-section-scan:src/lib.rs	} else if index >= obj.first_global {	} else if index > obj.first_global {	some [none,some 3,some 70000,some 2147483651,none]	some [none,some 3,some 70000,some 3,none]	SymbolEdge	edge_exact
+KeptNames	section-class	src/lib.rs	(!lld && dotted(name, b".fini_array"))	(!lld && name == b".fini_array")	some [true,true,false,true,false,true]	some [true,false,false,true,false,true]	SectionPins	keep_exact
+CollidingEdges	gc-section-scan	src/lib.rs	if *key == edge {	if key.word() % 34 == edge.word() % 34 {	some [true,false,true,true,true]	some [true,false,true,false,false]	EdgeFilter	keeps_edges
+GroupMembers	gc-state	src/lib.rs	members[(index + 1) % members.len()].get()	members[index].get()	some [none,some 3,none,some 4,some 1]	some [none,some 1,none,some 3,some 4]	GroupRing	members_exact
+OwnedRuns	gc-unwind	src/lib.rs	last.func == func	last.func != func	some ([(1,0,2),(2,2,1)],[2,3,4])	some ([(1,0,1),(1,1,2)],[2,3,4])	OwnedSections	add_exact
+OwnerOfNone	gc-unwind	src/lib.rs	if link == 0 || link >=	if link >=	some ([(1,0,2),(2,2,1)],[2,3,4])	some ([(1,0,2),(2,2,1),(0,3,1)],[2,3,4,5])	OwnedSections	add_section_exact
 EachLibrary	resolve-demand-state	src/lib.rs	par.iter(slots).map(|slots| (never	par.iter(&slots[1..]).map(|slots| (never	some (2, 2)	some (1, 1)	FocusLibraries	in_order
 OnPool	resolve-extract-speculate	src/lib.rs	Some(pool) => par.install_in(pool, work),	Some(_pool) => unreachable!(),	some 7	none	DrainPool	same_result
 BothFiles	resolve-dso-types	src/lib.rs	.reduce(|| 0, |a, b| a | b)	.reduce(|| 0, |a, b| a & b)	some 6	some 0	DefinedTypes	all_types
@@ -111,6 +119,14 @@ OPT2	input-cache-merge-scan	src/lib.rs	(section.frags.len() as u32)	(section.lon
 BlobLength	input-cache-merge-scan	src/lib.rs	if buf.len() != self.encoded_len {	if buf.len() < self.encoded_len {	some false	some true	MergeScanBlob	wrong_length
 PlacedOutput	output-apply-types	layout-placement:src/lib.rs	if self.0 > Self::MERGE.0	if self.0 >= Self::MERGE.0	[some none, some none, some (some 4294967292), some (some 0)]	[some none, some (some 4294967293), some (some 4294967292), some (some 0)]	BaldStageTables	output_exact
 PlacedMerge	output-apply-types	layout-placement:src/lib.rs	MERGE.0 && self.offset <= u32::MAX as u64 {	MERGE.0 && self.offset < u32::MAX as u64 {	[some (some 7), some (some 4294967295), some none, some none]	[some (some 7), some none, some none, some none]	BaldStageTables	merge_exact
+NamesIndex	input-parse	elf64-view:src/lib.rs	first.u32_le::<40>() as usize)	first.u32_le::<44>() as usize)	[some 5, some 7]	[some 9, some 7]	ParseHeader	names_index
+Companion	input-parse	elf64-view:src/lib.rs	Some(index) => candidate == index && current	Some(index) => candidate != index && current	[some true, some false]	[some false, some true]	ParseSections	scan_ok
+Repaired	input-parse	input-scan:src/lib.rs	header.sh_addralign &= header.sh_addralign.wrapping_neg();	header.sh_addralign &= header.sh_addralign.wrapping_sub(1);	some [4, 16, 0]	some [8, 0, 0]	ParseSections	scan_ok
+LargeCommon	input-parse	input-parse-tables:src/lib.rs	symbol.st_shndx == 0xff02 && self	symbol.st_shndx == 0xfff2 && self	[some true, some false]	[some false, some true]	ParseSymbols	tables_ok
+Rows	elf-crel	src/lib.rs	value |= u64::MAX << (shift + 7);	value |= u64::MAX << (shift + 8);	some [(1, 4294967298, -4), (17, 4294967297, -4)]	some [(1, 4294967298, -132), (17, 8589934465, -132)]	CrelLeb	leb_ok
+Longest	elf-crel	src/lib.rs	payload != 0 && payload != 0x7f }	payload != 0 && payload != 0x3f }	some (9223372036854775808, 10)	none	CrelLeb	leb_ok
+Far	elf-crel	src/lib.rs	.wrapping_shl(7 - flags)	.wrapping_shl(6 - flags)	some [(4294967296, 0, 5)]	some [(2147483648, 0, 5)]	CrelRows	decode_into_ok
+Packed	elf-crel	reloc-records:src/lib.rs	symbol >> (32 - KIND_BITS) != 0 {	symbol >> (32 - KIND_BITS) > 1 {	[some (some 4503595332407295), some none]	[some (some 4503595332407295), some (some 0)]	CrelCompact	compact_ok
 LoadZeroTail	layout-segments	src/lib.rs	(!zero_filled || section.is_nobits())	(zero_filled || section.is_nobits())	some [(0, 1, 6), (2, 2, 6)]	some [(0, 2, 6)]	LoadGroups	grouped
 LoadWritable	layout-segments	src/lib.rs	rules.scriptless	!rules.scriptless	some [(0, 1, 7)]	some [(0, 0, 6), (1, 1, 7)]	LoadGroups	grouped
 LoadSeparate	layout-segments	src/lib.rs	!rules.rosegment	rules.rosegment	some [(0, 0, 4), (1, 1, 5)]	some [(0, 1, 5)]	LoadGroups	grouped
@@ -145,6 +161,8 @@ StaticShared	args	args-output-mode:src/lib.rs	&& !args.common.shared	&& args.com
 IdentityOff	args	args-plain:src/lib.rs	layout.build_id.apply(BuildId::Disable, false)	layout.build_id.apply(BuildId::DefaultStyle, false)	some true	some false	CommandOptions	took_section
 KeywordLast	args	args-z-switches:src/lib.rs	"lazy" => (Self::Now, false)	"lazy" => (Self::Now, true)	some (false, true, false)	some (true, true, false)	CommandOptions	parse_switch
 RelroOff	args	args-z-switches:src/lib.rs	z.relro = on;	z.relro |= on;	some (true, false, true)	some (true, true, true)	CommandOptions	set_switch
+LoaderNamed	args	args-plain:src/lib.rs	layout.args.dynamic_linker_given = true;	layout.args.dynamic_linker_given = arg.is_empty();	some (true, [99])	some (false, [99])	CommandOptions	took_loader
+StackKeyword	args	args-z-switches:src/lib.rs	z.execstack = Some(on);	z.execstack = z.execstack.or(Some(on));	some false	some true	CommandOptions	set_switch
 ProviderCount	archive-providers	src/lib.rs	counts.iter().all(|&count| count <= 1)	counts.iter().all(|&count| count <= 2)	some (some [[some 1], [some 0, some 2]])	some (some [[some 1], [some 2]])	ProviderLists	group_exact
 ProviderDomain	archive-providers	src/lib.rs	if id >= counts.len() {	if id > counts.len() {	some none	none	ProviderLists	group_exact
 ProviderOutside	archive-providers	src/lib.rs	if id >= providers.len() {	if id > providers.len() {	some (1, [none, some 0])	none	ProviderLists	unique_exact
@@ -244,6 +262,10 @@ HeaderTable	output-program-headers	src/lib.rs	at = other.offset + (seg.vaddr - o
 HeaderStack	output-program-headers	src/lib.rs	{ PF_R | PF_W | PF_X } else { PF_R | PF_W }	{ PF_R | PF_W } else { PF_R | PF_W | PF_X }	some [(7, 4, 8192, 8), (1685382481, 6, 0, 16), (0, 0, 0, 0)]	some [(7, 4, 8192, 8), (1685382481, 7, 0, 16), (0, 0, 0, 0)]	HeaderRows	segments
 HeaderCount	output-program-headers	src/lib.rs	if rows.len() as u64 != real_phnum {	if (rows.len() as u64) < real_phnum {	none	some [(7, 4, 8192, 8), (1685382481, 6, 0, 16), (0, 0, 0, 0)]	HeaderRows	headers
 HeaderSizes	output-program-headers	src/lib.rs	e_phoff: if phnum == 0 { 0 } else { ehdr_len },	e_phoff: if phnum == 0 { 0 } else { phdr_len },	some (64, 56, 3, 9, 8)	some (56, 56, 3, 9, 8)	HeaderBytes	wrote
+SectionStrings	output-section-headers	src/lib.rs	let at = bytes.len() as u32;	let at = bytes.len() as u32 + 1;	some ([0, 46, 116, 0, 46, 115, 121, 109, 116, 97, 98, 0], [1], some 4, some 12, 20)	some ([0, 46, 116, 0, 46, 115, 121, 109, 116, 97, 98, 0], [2], some 5, some 13, 21)	SectionNames	names
+SectionOffsets	output-section-headers	src/lib.rs	{ 4 } else { 2 }	{ 3 } else { 2 }	some (4137, 4168, 4488)	some (4137, 4168, 4424)	SectionPlan	sized
+SectionTable	output-section-headers	src/lib.rs	sh_offset: plan.shstrtab_off,	sh_offset: tables.strtab_off,	some [(0, 0, 0, 0, 0), (4, 0, 4104, 2, 1), (2, 0, 4112, 3, 1), (3, 0, 4136, 0, 0), (3, 0, 4137, 0, 0)]	some [(0, 0, 0, 0, 0), (4, 0, 4104, 2, 1), (2, 0, 4112, 3, 1), (3, 0, 4136, 0, 0), (3, 0, 4136, 0, 0)]	SectionRows	table
+SectionPadding	output-section-headers	src/lib.rs	padding.fill(0);	padding.fill(1);	some [0, 0, 0]	some [0, 1, 0]	SectionBytes	wrote
 DRV4	eh-frame-rewrite	src/cfi.rs	fields.push(at);	fields.push(at - 1);	some [7, 16]	some [6, 15]	CfiWalk	instruction_exact
 CfiBlock	eh-frame-rewrite	src/cfi.rs	0x10 | 0x16 => block(bytes, lebs(bytes, at, 1)?),	0x10 | 0x16 => block(bytes, at),	some [7, 16]	none	CfiWalk	instruction_exact
 X93	eh-frame-rewrite	src/lib.rs	if version != 4 {	if version != 9 {	some (28, some [16, 0, 0, 0, 0, 0, 0, 0, 4, 122, 82, 0, 8, 0, 1, 120, 16, 1, 28, 0])	none	CieConvert	converted
@@ -253,3 +275,30 @@ ErrataEnd	aarch64-errata	src/lib.rs	end - off >= 16	end - off > 16	some [(0, 12)
 ErrataFilter	aarch64-errata	src/lib.rs	at % 4 == 0 &&	at % 8 == 0 &&	some [8]	some []	ErrataScan	scan_835769_exact
 ErrataBack	aarch64-errata	src/lib.rs	branch(patch.stub + 4, patch.site + 4)	branch(patch.stub + 4, patch.site)	some [2, 0, 0, 20, 0, 0, 0, 0, 2, 0, 64, 249, 254, 255, 255, 23]	some [2, 0, 0, 20, 0, 0, 0, 0, 2, 0, 64, 249, 253, 255, 255, 23]	ErrataStub	write_exact
 ErrataAdr	aarch64-errata	src/lib.rs	(1 << 20)..1 << 20)	(1 << 20)..1 << 21)	some false	some true	ErrataStub	adr_fix_exact
+RES4	icf-refine	src/lib.rs	classes[left.index()] == classes[right.index()] && left_offset == right_offset	classes[left.index()] == classes[right.index()] || left_offset == right_offset	some false	some true	TargetRecords	equal_exact
+RES4.inline	icf-refine	icf-types:src/target_record.rs	self.head == other.head && self.value == other.value	self.head == other.head	some false	some true	TargetRecords	equal_exact
+RES4.pool	icf-refine	icf-types:src/target_record.rs	context.wide_identity(self.head >> 4)	context.wide_identity(self.head >> 5)	some false	some true	TargetRecords	equal_exact
+TargetExtra	icf-refine	icf-types:src/target_record.rs	(4 | (u64::from(namespace) << 4) | (extra << 36), offset)	(4 | (u64::from(namespace) << 4) | (extra << 37), offset)	some 18446743936270598164	some 18446743798831644692	TargetRecords	view_exact
+LAY5	script-number	src/lib.rs	run.iter().rposition(	run.iter().position(	some (1, 3)	some (1, 2)	ScriptNumbers	inner_exact
+NumberLonger	script-number	src/lib.rs	suffix_form.1 > c_form.1	suffix_form.1 < c_form.1	some (15, 3)	some (17, 2)	ScriptNumbers	gnu_exact
+NumberOctal	script-number	src/lib.rs	if end > 1 && src[0] == b'0' { 8 }	if end > 1 && src[0] == b'0' { 10 }	some (8, 3)	some (10, 3)	ScriptNumbers	c_exact
+NumberName	script-number	src/lib.rs	if src.get(len).is_some_and	if src.get(end).is_some_and	some (1024, 3)	none	ScriptNumbers	dollar_exact
+NumberLarge	script-number	src/lib.rs	unwrap_or(u64::MAX)	unwrap_or(0)	some (18446744073709551615, 18)	some (0, 18)	ScriptNumbers	strtoul_exact
+NumberWord	script-number	src/lib.rs	if len < text.len()	if len + 1 < text.len()	none	some (1, 2)	ScriptNumbers	digits_exact
+HintedStore	layout-bin-hinted	src/lib.rs	self.0[name.index()] = Some(id);	self.0[name.index()] = Some(OutputSectionId::from_u32(0));	some 1	some 0	HintedNames	section_exact
+HintedType	layout-bin-hinted	src/lib.rs	out.secs[id.index()].sh_type == sh_type	out.secs[id.index()].sh_type <= sh_type	some [1]	some [8]	HintedNames	section_exact
+LldAdded	layout-bin-hinted	layout-script-types:src/lib.rs	if index == added {	if index != added {	some 1	none	HintedNames	lookup_exact
+AppendAlign	layout-bin-serial	src/lib.rs	output.align.max(align.get())	output.align.min(align.get())	some (some 8, 11, 8, 1)	some (some 8, 11, 4, 1)	SectionAppend	append_exact
+AppendKind	layout-bin-serial	src/lib.rs	output.sh_type == SHT_NOBITS && sh_type != SHT_NOBITS	output.sh_type != SHT_NOBITS && sh_type == SHT_NOBITS	some (some 8, 11, 4, 1)	some (some 8, 11, 4, 8)	SectionAppend	append_exact
+AppendSize	layout-bin-serial	src/lib.rs	offset.checked_add(advance)	Some(offset.wrapping_add(advance))	some (none, 5, 4, 1)	some (some 8, 7, 4, 1)	SectionAppend	append_exact
+ClassHigh	layout-bin-chunks	src/lib.rs	high: (rel >> 32) as u32	high: 0	some (7, 6442450945)	some (7, 2147483649)	ClassWords	read_back
+ApplyCall	output-apply-x86-64-section	output-apply-x86-64:src/got.rs	(0, 1, 5, sap	(0, 1, 0, sap	some (true, [144, 144, 232, 1, 1, 0, 0, 103])	some (true, [144, 144, 232, 1, 1, 0, 0, 0])	ApplyGot	relax_call
+ApplyFar	output-apply-x86-64-section	output-apply-x86-64:src/got.rs	dst[off - 2] = 0x8b;	dst[off - 2] = 0x8d;	some (false, [144, 72, 139, 5, 0, 0, 0, 0])	some (false, [144, 72, 141, 5, 0, 0, 0, 0])	ApplyGot	keep_load
+ApplySlot	output-apply-x86-64-section	output-apply-x86-64:src/tls.rs	(0x03, 0x05)	(0x03, 0x80)	some [100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 3, 5]	some [100, 72, 139, 4, 37, 0, 0, 0, 0, 72, 3, 128]	ApplyTls	gd_small
+ApplyLarge	output-apply-x86-64-section	output-apply-x86-64:src/tls.rs	dst[off + 13..off + 19]	dst[off + 12..off + 18]	some [204, 204, 204, 204, 102, 15, 31, 68, 0, 0, 204]	some [204, 204, 204, 102, 15, 31, 68, 0, 0, 204, 204]	ApplyTls	gd_large
+ApplyFits	output-apply-x86-64-section	src/row.rs	    end <= dst.len()	    end < dst.len()	some [true, false]	some [false, false]	ApplyRow	store_written
+ApplyFlip	output-apply-x86-64-section	src/row.rs	^= 1;	^= 2;	some [0x0f, 0x85, 0, 0, 0, 0]	some [0x0f, 0x86, 0, 0, 0, 0]	ApplyMerged	row_flipped
+LaterCopies	resolve-comdat	src/lib.rs	if g.comdat && seen.repeats(	if !g.comdat && seen.repeats(	some [(0, 1, 6), (2, 1, 6)]	some [(0, 0, 5), (2, 0, 5)]	ComdatWalk	walk_exact
+LostMembers	resolve-comdat	src/lib.rs	Some(vec![false; sections])	Some(vec![true; sections])	some (some (some [false, true, true, true, false], some 12))	some (some (some [true, true, true, true, true], some 12))	ComdatWalk	mask_exact
+FirstWeak	resolve-shards	src/lib.rs	obj.origin.loaded_before(files[previous.file.index()].origin)	files[previous.file.index()].origin.loaded_before(obj.origin)	[some (1, some 1, 0), some (1, some 1, 0)]	[some (1, some 0, 0), some (1, some 0, 0)]	SymbolStep	step_exact
+OneStrong	resolve-shards	src/lib.rs	bald_elf_types::SHF_EXCLUDE != 0	bald_elf_types::SHF_EXCLUDE == 0	[some (3, some 2, 0), some (0, none, 0)]	[some (3, some 2, 0), some (3, some 2, 0)]	SymbolStep	step_exact

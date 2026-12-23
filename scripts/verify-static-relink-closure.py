@@ -11,7 +11,7 @@ from time import perf_counter_ns
 
 from elf_facts import Elf
 from verify_static_relink_image import compare, symbols
-from static_elf_verification import build_linker, require, section, verify_policy_harnesses
+from static_elf_verification import build_linker, require, section
 
 
 def assemble(work, name, body):
@@ -108,9 +108,6 @@ def proofs():
     print(result.stdout, end="", flush=True)
     answers = result.stdout.splitlines()
     require(len(answers) == 10 and answers[1::2] == ["unsat"] * 5, "incomplete induction proof")
-    verify_policy_harnesses(["moved_entry_through_symbol_lookup_to_caller_bytes"],
-                            ["both unchanged fields reach moved body", "unrelated hash collision retains both fields"],
-                            package="bald-elf-replace-index", extra_args=("-Z", "stubbing"))
 
 
 def incremental(binary, work, objects):
@@ -274,7 +271,7 @@ if __name__ == "__main__":
     parser.add_argument("--binary", type=Path)
     parser.add_argument("--validator", type=Path, help="check the 37 ordinary images and reject stale caller pointers")
     parser.add_argument("--work-dir", type=Path, help="parent on a filesystem supporting incremental output")
-    parser.add_argument("--proofs", action="store_true", help="also run the Kani and Z3 obligations")
+    parser.add_argument("--proofs", action="store_true", help="also run the Z3 obligations")
     parser.add_argument("--benchmark-against", type=Path, help="also time paired links against this baseline binary")
     parser.add_argument("--benchmark-default-threads", action="store_true", help="time the default worker policy")
     parser.add_argument("--pairs", type=int, default=81, help="timed pairs per benchmark case")

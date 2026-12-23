@@ -294,11 +294,12 @@ def operands(bench, check, where):
             good = out.read_bytes()
             start = good.index(b"\x41\x54", sections(good)[".text"][0])+2
             stop = good.index(b"\x41\x8b\x00\x83", start)
+            copies = []
             for spot in range(start, stop):
                 data = bytearray(good)
                 data[spot] ^= 8
-                (where/"bad").write_bytes(data)
-                check(where/"bad", args, failure="link-reference: ")
+                copies.append(data)
+            refuse_copies(check.tool, out, good, copies, args)
 
 
 def tables(bench, check, where):
@@ -360,11 +361,12 @@ def kept(bench, check, clang, where):
             good.index(b"nothing refers to this"): "(.keep.rodata) has to be kept",
             good.index(b"Test\x78\x56\x34\x12"): "(.note.test) has to be kept",
             rows+5: "(rows): changed contents"}
-        for spot, reason in spots.items():
+        copies = []
+        for spot in spots:
             bad = bytearray(good)
             bad[spot] ^= 1
-            (where/"bad").write_bytes(bad)
-            check(where/"bad", args, failure=reason)
+            copies.append(bad)
+        refuse_copies(check.tool, out, good, copies, args, list(spots.values()))
 
 
 def rust(bench, check, where):

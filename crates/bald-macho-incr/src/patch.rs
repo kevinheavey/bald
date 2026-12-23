@@ -259,7 +259,7 @@ pub fn patch(
     let policy = (request.hidden_archives, request.no_inits, request.dylibs.platform);
     let parse = |changed: &[Changed]| bald_macho_incr_changed::parse(par, changed, policy, &image.head);
     let parsed = parse(&changed)?;
-    if let Some(name) = bald_macho_incr_changed::hidden_export(request.symbols.exported, &parsed) {
+    if let Some(name) = bald_macho_incr_exports::hidden_export(request.symbols.exported, &parsed) {
         return Err(format!("{name} is exported but hidden, which a full link warns about").into());
     }
     let required: Vec<_> = roots.required().chain(entry_target).chain(init_target).collect();

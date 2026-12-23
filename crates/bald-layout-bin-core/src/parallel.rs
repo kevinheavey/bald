@@ -1,6 +1,6 @@
 use crate::{BinOptions, MergePreparation};
 use anyhow::Result;
-use bald_elf_types::{SHF_MERGE, SHT_NOBITS};
+use bald_elf_types::SHF_MERGE;
 use bald_input_storage::{LinkStorage, par_collect_ok};
 use bald_input_types::{FileId, FileRef, InputSectionId};
 use bald_layout_bin_chunks::{PackedClass, SecClass};
@@ -155,14 +155,9 @@ pub(super) fn bin<'link>(
                 osec.inputs.add_ordinary();
                 placed_flags |= c.wx;
                 osec.flags |= c.wx & !SHF_MERGE;
-                if osec.sh_type == SHT_NOBITS && sh_type != SHT_NOBITS {
-                    osec.sh_type = sh_type;
-                }
-                osec.align = osec.align.max(c.align.get());
-                let (offset, end) =
-                    bald_layout_bin_serial::place(osec.size, c.align, c.size).map_err(anyhow::Error::msg)?;
+                let offset =
+                    bald_layout_bin_serial::append(osec, sh_type, c.align, c.size).map_err(anyhow::Error::msg)?;
                 places[ci] = (idx, offset);
-                osec.size = end;
             }
             chunk_places.push(places);
             has_eh_frame |= fb.has_eh_frame;
@@ -350,7 +345,7 @@ pub(super) fn bin<'link>(
                 SecClass::EhFrame => Placement { out_sec: EH_FRAME_SEC, offset: 0 },
                 SecClass::Normal { chunk, rel } => {
                     let (idx, base) = places[chunk.index()];
-                    Placement { out_sec: idx.into(), offset: base + rel as u64 }
+                    Placement { out_sec: idx.into(), offset: base + rel }
                 }
             };
             let rewrite = |slot: &mut PackedClass| *slot = bytemuck::cast(placement(slot.get()));

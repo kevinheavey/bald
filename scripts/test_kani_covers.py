@@ -1,7 +1,6 @@
 """Regression tests for the pinned Kani report formats. No Rust toolchain needed."""
 
 from contextlib import redirect_stderr, redirect_stdout
-from dataclasses import replace
 from io import StringIO
 import os
 from pathlib import Path
@@ -81,8 +80,7 @@ class RequiredCovers(unittest.TestCase):
     def test_memory_heavy_proofs_and_mutations_use_the_same_solver(self):
         replay = runpy.run_path(str(Path(__file__).with_name("kani-mutations.py")))
         crate = "bald-args-parse-b"
-        case = next(iter(replay["catalog"](kani.ROOT).values()))
-        case = replace(case, proof=Path("crates") / crate / "tests/proof.rs")
+        case = replay["Case"]("LAY1", Path("input.rs"), Path("crates") / crate / "tests/proof.rs", "check", "old", "new", "correct")
         with patch.object(sys, "argv", ["kani.py", "--parallel", crate]), \
                 patch.object(kani, "crates_with_proofs", return_value=[crate]), \
                 patch.object(kani, "installed_version", return_value=kani.KANI_VERSION), \
@@ -158,6 +156,30 @@ class RequiredCovers(unittest.TestCase):
         check_report(log, {"required": 2})
         with self.assertRaisesRegex(ValueError, "unexpected harnesses"):
             check_report(log, {"required": 2}, exact=True)
+
+    def test_check_harnesses_that_no_catalog_names(self):
+        full = start("a") + result(2) + start("b") + result(0) + complete(2)
+        check_report(full.splitlines(), {})
+        # The library and a test target report separately.
+        check_report((start("a") + result(1) + complete(1) + start("b") + result(1) + complete(1)).splitlines(), {})
+        retried = "warning: spurious network error (3 tries remaining): [28] Operation timed out\n"
+        check_report((retried + full).splitlines(), {})
+        unreachable = full.replace("2 of 2 cover properties satisfied", "1 of 2 cover properties satisfied (1 unreachable)")
+        check_report(unreachable.splitlines(), {"a": [1, 2]})
+        for log, expected in (
+            (unreachable, {}),
+            (unreachable, {"a": 2}),
+            (unreachable, {"a": [0, 2]}),
+            (full, {"a": [1, 2]}),
+            ("CBMC failed with status 6\n" + full, {}),
+            (full.replace("0 of 150", "0 of 0", 1), {}),
+            (full.replace("VERIFICATION:- SUCCESSFUL\n", "", 1), {}),
+            (full.replace("Complete - 2 successfully", "Complete - 1 successfully"), {}),
+            (full.replace(complete(2), complete(1)), {}),
+            (full.replace(complete(2), ""), {}),
+        ):
+            with self.subTest(log=log, expected=expected), self.assertRaises(ValueError):
+                check_report(log.splitlines(), expected)
 
     def test_require_every_witness_and_a_complete_proof(self):
         full = start("a") + result(2) + complete(1)

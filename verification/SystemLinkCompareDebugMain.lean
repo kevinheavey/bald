@@ -6,6 +6,7 @@ and 2 if the checker cannot tell. -/
 open SystemLink.Debug
 
 def usage := "usage: SystemLinkCompareDebugMain [OPTION]... FILE [LINKER ARGUMENT]...
+       SystemLinkCompareDebugMain --each FILE... -- [OPTION]... -- [LINKER ARGUMENT]...
   --linker=bald|gnu|lld    which linker made the file
   --map=FILE               read the link map from here
   --debug-file=FILE        read the separate debug file from here
@@ -115,15 +116,33 @@ def run (args : List String) : Go Unit := do
 def digest (path : String) (hash : ByteArray → ByteArray) : IO Unit := do
   IO.println (CoreLink.hex (hash (← IO.FS.readBinFile path)))
 
+def status (args : List String) : IO (UInt32 × String) := do
+  try
+    match ← (run args).run with
+    | .ok _ => return (0,"")
+    | .error e => return (e.status,e.text)
+  catch e => return (2,s!"unsupported: {e}")
+
+/-- Check each file from the start, and end its report with a line of the status and the
+message. This only saves starting a process for each file. -/
+def each (args : List String) : IO Unit := do
+  let (files,rest) := args.span (· != "--")
+  let (options,rest) := (rest.drop 1).span (· != "--")
+  for file in files do
+    let (code,text) ← status (options ++ file::rest.drop 1)
+    IO.println s!"== {code} {text.replace "\n" " "}"
+
 def main (args : List String) : IO UInt32 := do
   try
     match args with
+    | "--each"::rest => each rest; return 0
     | ["--content-id",path] => digest path Hash.content; return 0
     | ["--tree-id",path] => digest path Hash.tree; return 0
     | ["--crc",path] => IO.println (Hash.crc (← IO.FS.readBinFile path)); return 0
-    | _ => match ← (run args).run with
-      | .ok _ => return 0
-      | .error e => IO.eprintln e.text; return e.status
+    | _ =>
+      let (code,text) ← status args
+      if code != 0 then IO.eprintln text
+      return code
   catch e =>
     IO.eprintln s!"unsupported: {e}"
     return 2

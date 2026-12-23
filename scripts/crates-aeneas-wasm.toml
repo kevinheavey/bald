@@ -18,6 +18,7 @@
 "core.option.Option.Insts.AnyhowContextTNever.context" = "fun o _ => ok (match o with | some v => .Ok v | none => .Err ())"
 "core.mem.take" = "fun x => do let d ← defaultDefaultInst.default; ok (x, d)"
 "SharedABoxSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedATIter.into_iter" = "fun s => ok ⟨s, 0⟩"
+"BoxSlice.Insts.CoreCloneClone.clone" = "Slice.clone corecloneCloneInst.clone"
 "core.ptr.non_null.NonNull" = "Unit"
 "allocator_api2.stable.alloc.global.Global.Insts.Allocator_api2StableAllocAllocator.allocate" = "fail"
 "allocator_api2.stable.alloc.global.Global.Insts.Allocator_api2StableAllocAllocator.deallocate" = "fail"
@@ -96,11 +97,11 @@ modules = { Straight = [], StubBytes = [], LeFields = [], WasmFieldKinds = ["enc
 
 # The proof starts after the sort, which the fork gives no behaviour.
 [wasm-compress]
-roots = ["crate::compress::rewrite"]
-include = ["bald_binary_write::_", "bald_wasm_binary::binary::uint_bytes", "bald_wasm_binary::binary::uint_len", "bald_wasm_reloc_field::_", "bald_wasm_object::object::_"]
+roots = ["crate::compress::rewrite", "crate::compress::locations::Locations::try_shift", "crate::compress::locations::Locations::insert", "crate::compress::locations::Locations::get", "crate::compress::locations::Locations::unchanged_row"]
+include = ["bald_ragged_table::_", "bald_binary_write::_", "bald_wasm_binary::binary::uint_bytes", "bald_wasm_binary::binary::uint_len", "bald_wasm_reloc_field::_", "bald_wasm_object::object::_"]
 uses = ["binary-write", "wasm-binary", "wasm-reloc-field"]
 cases = "WasmCompressCases"
-modules = { WasmShorten = ["shorten_ok"], WasmShortenFill = ["rewrite_fill", "filled"] }
+modules = { WasmShorten = ["shorten_ok"], WasmShortenFill = ["rewrite_fill", "filled"], WasmRaggedRows = [], WasmLocations = ["get_exact", "insert_exact", "shift_exact", "row_exact"] }
 
 [wasm-incr-state]
 roots = ["crate::offsets::PatchField::value"]

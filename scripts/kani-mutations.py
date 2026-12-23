@@ -48,8 +48,9 @@ def catalog(root):
             claims[key] = dict(re.findall(r"\[(\w+)\]\(\.\./(crates/[^#]+)#L\d+\)", links))
             if status == "Sufficient":
                 required.add(key)
-    if not required:
-        raise ValueError("No sufficient properties found in roadmap")
+    # No property may need Kani, but the table must be there.
+    if not claims:
+        raise ValueError("No properties found in roadmap")
     cases = {}
 
     def add(name, location, proof, harness, before, after, assertion, covers=1):
@@ -99,8 +100,9 @@ def catalog(root):
             previous = number
             targets.add((proof, harness))
             add(name, location, Path(proof), harness, before, after, assertion, int(covers))
-        if len(targets) != 5:
-            raise ValueError("Incomplete composition catalog")
+        # Lean has taken over all of them so far.
+        if targets:
+            raise ValueError("Unexpected composition")
     return cases
 
 
@@ -169,12 +171,7 @@ def verify(root, env, command, case):
 
 def replay(root, case, verified):
     crate = case.proof.parts[1]
-    # These proofs need integration tests or cfg(test) helpers.
-    test_crates = {
-        "bald-elf-replace-imports-kept",
-    }
-    target = "--tests" if crate in test_crates else "--lib"
-    command = ["cargo", "kani", target, "-Z", "stubbing", "-p", crate, "--harness", case.harness]
+    command = ["cargo", "kani", "--lib", "-Z", "stubbing", "-p", crate, "--harness", case.harness]
     env = kani_environment()
     env.update(CARGO_INCREMENTAL="0", CARGO_TARGET_DIR=str(root / "target"))
     path = root / case.source
