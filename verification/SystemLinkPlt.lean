@@ -143,4 +143,15 @@ def lazy (m : Machine) : ByteArray :=
   | .loongarch => loongLazy p
   | .power => powerLazy p
 
+/-- Four bytes, lowest first. -/
+theorem le_four (n : Nat) :
+    (le 4 n).data = #[n.toUInt8,(n/256).toUInt8,(n/256/256).toUInt8,(n/256/256/256).toUInt8] := by
+  simp [le,List.range',show (ByteArray.emptyWithCapacity 4).data = #[] from rfl]
+
+theorem entry_x86 (stub slot : Nat) {d : Nat} (far : (((slot : Int) - ((stub+6 : Nat)+4)) % 2^32).toNat = d) :
+    (entry p .x86 stub slot).data = #[0xf3,0x0f,0x1e,0xfa,0xff,0x25,d.toUInt8,(d/256).toUInt8,(d/256/256).toUInt8,
+      (d/256/256/256).toUInt8,0x66,0x0f,0x1f,0x44,0x00,0x00] := by
+  subst far
+  simp [entry,x86Stub,next,join,ByteArray.data_append,le_four]
+
 end SystemLink.Plt

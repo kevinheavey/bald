@@ -81,17 +81,10 @@ def whole {d : Contribution} (loose : Array (Loose d)) (base : Nat) (w : Nat × 
   anyNear loose (·.reloc.offset) (w.1-base) fun f => base+f.reloc.offset == w.1 && f.reloc.offset+w.2 ≤ f.first+f.count
 
 /-- Whether the loader binds all functions at once. -/
-def eager (v : View) : Bool :=
-  (v.tags.lookup 24).isSome || (v.tags.lookup 30).getD 0 &&& 8 == 8 || (v.tags.lookup 0x6ffffffb).getD 0 &&& 1 == 1
+abbrev eager (v : View) : Bool := v.eager
 
-/-- What the loader writes, as addresses and sizes. For lazy binding, this
-includes its own words after the start of the GOT and the address of its code
-for descriptors, which older versions of glibc use. -/
-def writes (v : View) (b : ByteArray) : List (Nat × Nat) :=
-  v.entries.map (fun e => (e.site,v.written b e)) ++
-    if eager v then [] else
-      ((v.tags.lookup 23).bind fun _ => v.tags.lookup 3).toList.map (fun t => (t+8,16)) ++
-        (v.tags.lookup 0x6ffffef7).toList.map fun a => (a,8)
+/-- What the loader writes, as addresses and sizes. -/
+abbrev writes (v : View) (b : ByteArray) : List (Nat × Nat) := v.writes b
 
 def Contribution.needs (d : Contribution) : Nat :=
   4 ||| (if d.writes then 2 else 0) ||| (if d.code then 1 else 0)
