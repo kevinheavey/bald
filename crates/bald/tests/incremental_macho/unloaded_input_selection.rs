@@ -81,11 +81,11 @@ fn unused_archive_members_can_become_objc_roots() {
 }
 
 #[test]
-fn unused_archive_members_can_change_autolink_libraries() {
+fn loaded_archive_members_can_change_autolink_libraries() {
     skip_unless!(have_arm64_clang());
     for incremental in [false, true] {
         let t = Project::new();
-        t.compile("anchor", "arm64", ".text\n.globl _anchor\n_anchor: b _value\n");
+        t.compile("anchor", "arm64", ".text\n.globl _anchor\n_anchor: bl _unused\nb _value\n");
         t.compile("provider", "arm64", ".text\n.globl _value\n_value: ret\n");
         for library in ["old", "new"] {
             t.dylib("provider.o", &format!("lib{library}.dylib"), &format!("/test/{library}.dylib"));
@@ -167,15 +167,16 @@ fn added_cfstring_archive_members_are_forced_roots() {
 }
 
 #[test]
-fn removing_an_unused_autolink_member_does_not_keep_its_library() {
+fn removing_a_members_autolink_option_does_not_keep_its_library() {
     let Some(t) = have_arm64_clang().then(Project::new) else { return };
     t.compile("provider", "arm64", ".text\n.globl _value\n_value: ret\n");
     success(t.link(&["provider.o", "-install_name", "/test/old.dylib", "-o", "libold.dylib"], false, true));
-    t.compile("anchor", "arm64", ".text\n.globl _anchor\n_anchor: b _value\n");
+    t.compile("anchor", "arm64", ".text\n.globl _anchor\n_anchor: bl _unused\nb _value\n");
     t.compile("unused", "arm64", ".text\n.globl _unused\n_unused: ret\n.linker_option \"-lold\"\n");
     t.archive();
     t.agrees(&["anchor.o", "libunused.a", "-L."], true);
-    success(command_in("llvm-ar", t.path()).args(["d", "libunused.a", "unused.o"]).output().unwrap());
+    t.compile("unused", "arm64", ".text\n.globl _unused\n_unused: ret\n");
+    t.archive();
     for fresh in [false, true] {
         let output = t.link(&["anchor.o", "libunused.a", "-L."], true, fresh);
         assert!(!output.status.success(), "a removed autolink still supplied _value");

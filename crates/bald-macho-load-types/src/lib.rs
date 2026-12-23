@@ -143,6 +143,13 @@ impl<'link> ArchiveMember<'link> {
         }
     }
 
+    pub fn data(&self) -> &'link [u8] {
+        match self {
+            Self::Lazy { data, .. } => data,
+            Self::Parsed(object) => object.data,
+        }
+    }
+
     pub fn symbols(&self) -> bald_archive_providers::Symbols<ArchiveName<'_>> {
         match self {
             Self::Lazy { symbols, .. } => bald_archive_providers::Symbols {
@@ -172,13 +179,6 @@ impl<'link> ArchiveMember<'link> {
                     .map(|symbol| object.sym_name(symbol)),
                 started: false,
             },
-        }
-    }
-
-    pub fn linker_options(&self) -> &[Vec<String>] {
-        match self {
-            Self::Lazy { .. } => &[],
-            Self::Parsed(object) => &object.linker_options,
         }
     }
 
@@ -256,6 +256,37 @@ pub enum LoadedInput<'link> {
     },
 }
 
+/// `-why_load` for members loaded without a symbol, before those a symbol
+/// loads, as ld64.lld reports them while reading its command line.
+#[cold]
+pub fn print_forced_loads(inputs: &[bald_args_common::Input<'_>], loaded: &[LoadedInput<'_>]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut stdout = std::io::stdout().lock();
+    for (input, loaded) in inputs.iter().zip(loaded) {
+        let (objects, bitcode, whole) = match loaded {
+            LoadedInput::WholeArchive(objects) => (objects, &[][..], true),
+            LoadedInput::ObjcArchive(objects, _) => (objects, &[][..], false),
+            LoadedInput::ArchiveBitcode { forced, bitcode, whole, .. } => {
+                (forced, if *whole { &bitcode[..] } else { &[][..] }, *whole)
+            }
+            LoadedInput::Object(_) | LoadedInput::Dylib(..) | LoadedInput::Archive(_) | LoadedInput::Bitcode(..) => {
+                continue;
+            }
+        };
+        let reason = match (whole, input.whole_archive) {
+            (false, _) => "-ObjC",
+            (true, true) => "-force_load",
+            (true, false) => "-all_load",
+        };
+        let names =
+            objects.iter().map(|object| object.name.as_str()).chain(bitcode.iter().map(|(name, ..)| name.as_str()));
+        for name in names {
+            writeln!(stdout, "{reason} forced load of {name}")?;
+        }
+    }
+    stdout.flush()
+}
+
 #[derive(Default)]
 pub struct LoadedState<'link> {
     pub lto_hidden_definitions: rustc_hash::FxHashSet<Vec<u8>>,
@@ -266,6 +297,8 @@ pub struct LoadedState<'link> {
     pub hidden_archives: Vec<PathBuf>,
     pub extra_linker_options: Vec<Vec<String>>,
     pub autolink_seen: rustc_hash::FxHashSet<PathBuf>,
+    /// The options already obeyed, as objects repeat them and more objects load.
+    pub autolink_done: rustc_hash::FxHashSet<Vec<String>>,
     pub autolink_first: Option<usize>,
     pub autolink_options: rustc_hash::FxHashMap<PathBuf, (bool, String)>,
     pub objects: Vec<macho_input::MachoObject<'link>>,
