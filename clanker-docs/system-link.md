@@ -165,9 +165,15 @@ An exported indirect function may have the address of its PLT entry, or be left 
 from the start of the GOT, as the medium and large code models do, has to find that start first.
 A variable copied from a library needs a copy relocation of the library's size and version, and each name that the
 file exports for it must have the address of the copy. The libraries,
-name, search paths, interpreter, symbolic binding and processor features must agree.
-Each export must have its type, visibility, size and version, and the loader must find
-it in every hash table. Its size can also be that of a jump left by a [moved function](#moved-functions). `_init` and `_fini` must have the same pieces in the same order.
+name, search paths, interpreter, symbolic binding, time of binding, loader flags such as
+NODELETE, and processor features must agree.
+Each export must have its type, binding, visibility, size and version, and the loader must find
+it in every hash table. The program must export every name that the library has for a copied variable,
+or the library would keep using its own copy. Its size can also be that of a jump left by a [moved function](#moved-functions). `_init` and `_fini` must have the same pieces in the same order.
+
+What the program can write after startup must stay writable. If the command has `-z relro` and no script, or the
+file has any protection, the rest must become read-only: sections such as `.data.rel.ro`, the
+dynamic section, and GOT words other than those of lazy calls. With `-z norelro` nothing may.
 
 The loader may only write the relocated fields of a section, and no two sections
 may overlap. This matters for private storage, whose place is known only from
@@ -210,10 +216,13 @@ An error that starts with `unsupported` means that the comparison has no rule fo
 the file can still be right. [Recorded links](link-capture.md) are compared in the same way.
 
 To compare a program together with its libraries, compare each file with its own
-command.
+command. Each then asks for and defines the same names and versions, so the loader makes the same choices in
+the whole group. [This test](../verification/link_dynamic_scope.py) does so for a library that two others use,
+and [this one](../verification/link_dynamic_mixed_publication.py) for copies and IFUNCs.
 
 Not compared:
 
+- Which kinds of hash table there are, as long as each one is right.
 - Other sections that nothing leads to, and their frame records.
 - Bytes that never run, such as the padding of a PLT entry, padding between
   variables, and words that the loader overwrites.
@@ -307,7 +316,7 @@ writable memory, without any section that has to stay writable.
 Nothing in the inputs leads to what an old link may have left in a file, so
 [these checks](../verification/SystemLinkCompareStale.lean) start from the file:
 
-- It may export only names that our link exports, and the untyped symbols and version names that GNU ld adds.
+- It may export only names and versions that our link exports, and the untyped symbols and version names that GNU ld adds.
   It may define only versions that the version script or an input has.
 - A name or version that it asks for must be one of ours, weak, or defined by a library of the
   command. An unused request for a library function does no harm while the library has it.

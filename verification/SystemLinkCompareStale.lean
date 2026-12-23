@@ -16,12 +16,17 @@ name that it asks for is one of ours, optional, or there. Without the last rule 
 request could stop the program. `n` counts the dynamic symbols. -/
 def names (x : Image) (v : View) (b : ByteArray) (n : Nat) : Result Unit := do
   let exports : HashSet (List Nat) := x.tables.rows.foldl (fun m r => m.insert (letters r.name)) {}
+  let mine : HashSet (List Nat × Option (List Nat × Bool)) := x.tables.rowOf.toList.foldl (init := {}) fun m (k,_) =>
+    let s := x.wantedSymbol k
+    if s.defined then m.insert (s.name,s.tag) else m
   let show_ := fun (l : List Nat) => String.ofList (l.map Char.ofNat)
   let mut asked : HashSet Nat := {}
+  let mut defined : HashMap (List Nat) Nat := {}
   for e in v.entries do if e.row != 0 then asked := asked.insert e.row
   for i in [1:n] do
     let some s := v.symbol b i | throw "invalid dynamic symbol"
     if s.defined then
+      defined := defined.insert s.name s.value
       -- GNU ld also exports its own symbols, which have no type, and
       -- an absolute one for each version that the file defines.
       let name := show_ s.name
@@ -33,7 +38,9 @@ def names (x : Image) (v : View) (b : ByteArray) (n : Nat) : Result Unit := do
         s.name == name && s.binding != 0 && match s.location with
           | .inside j => f.sections[j]!.flags &&& 2 == 0
           | _ => false
-      require (made || exports.contains s.name || unloaded ()) s!"unexpected export `{show_ s.name}'"
+      -- A copied variable can have more names in the library.
+      let copy := !x.plan.copies.isEmpty && exports.contains s.name && s.tag.isNone
+      require (made || copy || unloaded () || mine.contains (s.name,s.tag)) s!"unexpected export `{show_ s.name}'"
       continue
     if !asked.contains i || provided x s.name s.version || exports.contains s.name && s.version.isNone then continue
     let some p := (v.tags.lookup 6).bind fun t => v.offset b (t+24*i) 24 | throw "missing symbol table"
@@ -42,6 +49,13 @@ def names (x : Image) (v : View) (b : ByteArray) (n : Nat) : Result Unit := do
   let tagged : HashSet (List Nat) := x.tables.rows.foldl (fun m r => r.tag.elim m fun (t,_) => m.insert (letters t)) {}
   for (_,name) in v.own do
     require (tagged.contains name || x.plan.options.versions.nodes.any (·.name == name)) s!"unexpected version {show_ name}"
+  -- The library reaches a copied variable by any of its names.
+  let mut storage : HashMap Nat (Option Nat) := {}
+  for r in x.tables.rows do
+    let .copy i := r.source | continue
+    let place := defined[letters r.name]?
+    storage := storage.insertIfNew i place
+    require (place.isSome && storage[i]? == some place) s!"missing copy of `{r.name}'"
   for (_,library,version) in v.versions do
     let known := x.tables.rows.any (fun r => r.version.any fun (l,name) =>
         letters x.plan.link.source.libraries[l]!.soname == library && letters name == version) ||

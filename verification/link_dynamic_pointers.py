@@ -99,8 +99,7 @@ def changed(ref, path, args, packed):
             raw[pos:pos+8], raw[other:other+8] = data[other:other+8], data[pos:pos+8]
         Path("changed").write_bytes(raw)
         # All requesters, names, versions, addends and providers are unchanged.
-        run(ref, "--compare-scope", "changed", *args)
-        compare_file(ref, "changed", *args[:args.index("--against")], failure=None if accepted else "root.o:")
+        compare_file(ref, "changed", *args, failure=None if accepted else "root.o:")
 
     # Exchange the two versioned import sites without changing the set of lookups.
     test(entries[base+32], entries[base+40])
@@ -147,7 +146,7 @@ def test(ref, tools):
         for flags in [PACK, PLAIN]:
             other = image(ref, name+"-"+flags[1], tool, flags)
             opposite = PLAIN if flags == PACK else PACK
-            args = [*opposite, *LINK, base/API, "--against", other/API]
+            args = [*opposite, *LINK, base/API]
             compare_file(ref, other/LIB, *opposite, *LINK, base/API)
             compare_file(ref, other/API, "-shared", "-soname", API, "--version-script=api.map", "provider.o")
             if tool == ref:

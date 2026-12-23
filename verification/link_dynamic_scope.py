@@ -10,7 +10,7 @@ from link_dynamic_code import build
 from link_dynamic_objects import compile_c, link
 from link_dynamic_versions import PROVIDER
 from link_libc import INTERP
-from link_reference_tools import assemble, require, run
+from link_reference_tools import assemble, compare_file, require, run
 
 
 LEFT = """
@@ -66,9 +66,10 @@ def diamond(tool, ref, base, when):
     base.mkdir()
     common, left, right = [base/name for name in [COMMON, LHS, RHS]]
     prefix = ["-z", when]
-    build(tool, ref, common, prefix+library(COMMON, "provider.o", "data.o"))
-    build(tool, ref, left, prefix+library(LHS, "left.o", common))
-    build(tool, ref, right, prefix+library(RHS, "right.o", common))
+    outputs = {common: library(COMMON, "provider.o", "data.o"), left: library(LHS, "left.o", common),
+               right: library(RHS, "right.o", common)}
+    for path, args in outputs.items():
+        build(tool, ref, path, prefix+args)
     app = base/"app"
     options = OPTS+[left, right]
     if tool == ref:
@@ -76,6 +77,10 @@ def diamond(tool, ref, base, when):
     else:
         args = ["-rpath-link", base, *options]
     build(tool, ref, app, prefix+args)
+    # Each file publishes and requests what its inputs ask for, so the loader
+    # makes the same choices in the whole group.
+    for path, args in {**outputs, app: ["-rpath-link", base, *options]}.items():
+        compare_file(ref, path, *prefix, *args)
     execute(app)
 
 
@@ -90,12 +95,10 @@ def test(ref, tools):
     compile_right("right.o", RIGHT)
     base = Path("reference")
     diamond(ref, ref, base, "lazy")
-    args = [*OPTS, base/LHS, base/RHS, "--runtime", base/COMMON, "--against"]
     for name, tool in tools:
         for mode in ["lazy", "now"]:
             other = Path(name+mode)
             diamond(tool, ref, other, mode)
-            run(ref, "--compare-scope", other/"app", *args, other/COMMON, other/RHS, other/LHS)
     # Keep the same application, SONAMEs, direct references and dependency
     # order. Only a transitive lookup or its pointer addend changes.
     for i, (label, code) in enumerate([
@@ -115,10 +118,8 @@ def test(ref, tools):
         link(ref, path, library(label, obj, base/COMMON))
         execute(base/"app", 29 if i == 0 else 42,
                 {"LD_LIBRARY_PATH": f"{directory.resolve()}:{base.resolve()}"})
-        snapshots = [path if n == label else base/n for n in [LHS, RHS, COMMON]]
-        run(ref, "--compare-scope", base/"app", *args, *snapshots,
-            failure="dynamic scope bindings differ")
-    run(ref, "--compare-scope", base/"app", *args, base/LHS, base/RHS, failure="dependency")
+        original = "left.o" if label == LHS else "right.o"
+        compare_file(ref, path, *library(label, original, base/COMMON), failure="")
 
 
 def main():

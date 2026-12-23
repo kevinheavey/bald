@@ -77,6 +77,7 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
     newTags := out.newDtags
     now := l.now
     relro := out.relro
+    protect := j.given.contains "-z relro"
     relr := out.packRelative || j.packRelative == some true
     gnuHash := out.hashStyle != .sysv
     sysvHash := out.hashStyle != .gnu

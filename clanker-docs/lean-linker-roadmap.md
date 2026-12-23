@@ -894,8 +894,10 @@ language library. The C++, Rust and TLS proofs depend on them.
 [`LinkReferenceCompare`](system-link.md#comparing-other-linkers) replaces most of its modes.
 
 **Next**
-- See what stream 1 landed last. It was moving the scripts that run `--compare-scope`,
-  `--compare-code`, `--compare-exit` and `--compare-publication`.
+- Stream 1 moved every script but those that run `--compare-exit` to `LinkReferenceCompare`, and removed
+  the other `--compare` modes. Two theorems about pairs of files have no command any more and still
+  need a port: COPY and IFUNC in `LinkReferenceDynamicPublicationPairProofs.lean`, and
+  TLS providers in `LinkReferenceDynamicRuntimeLeafProofs.lean`.
 - Port the proofs from profiles to a planned `SystemLink.Image`, one aspect at a time. Keep every
   theorem, above all those that two programs run the same way. Don't replace a proof with a test.
   If one cannot be ported, ask before dropping it.

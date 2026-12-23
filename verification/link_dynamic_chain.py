@@ -10,7 +10,7 @@ from link_dynamic_code import build
 from link_dynamic_objects import compile_c
 from link_dynamic_scope import execute, library
 from link_libc import INTERP
-from link_reference_tools import assemble, run
+from link_reference_tools import assemble, compare_file, run
 
 
 START = """
@@ -52,28 +52,33 @@ def chain(tool, ref, d, variant, *, data=False, now=False, answer="answer.o", ex
     d.mkdir()
     flags = ["-z", "now" if now else "lazy"]
     deps = []
+    outputs = {}
     if data:
-        build(tool, ref, d/DATA, flags+library(DATA, variant+"-data.o"))
+        outputs[d/DATA] = library(DATA, variant+"-data.o")
+        build(tool, ref, d/DATA, flags+outputs[d/DATA])
         deps.append(d/DATA)
     # A caller passing an object pointer must import the data itself.
     # The other cases load the address in the leaf instead.
     direct = variant.startswith("forward")
     leaf_deps = [] if direct else deps
-    build(tool, ref, d/LEAF, flags+library(LEAF, answer, *leaf_deps))
+    outputs[d/LEAF] = library(LEAF, answer, *leaf_deps)
+    build(tool, ref, d/LEAF, flags+outputs[d/LEAF])
     deps = [d/LEAF, *deps]
     wrapper_deps = deps if direct else [d/LEAF]
     runtime = ["--runtime", *leaf_deps] if leaf_deps and tool == ref else []
-    build(tool, ref, d/WRAPPER, flags+library(WRAPPER, variant+".o", *wrapper_deps)+runtime)
+    outputs[d/WRAPPER] = library(WRAPPER, variant+".o", *wrapper_deps)
+    build(tool, ref, d/WRAPPER, flags+outputs[d/WRAPPER]+runtime)
     inputs = PIE+["start.o", d/WRAPPER]
     opts = [*inputs, "--runtime", *deps] if tool == ref else ["-rpath-link", d, *inputs]
     build(tool, ref, d/"app", flags+opts)
+    for path, args in {**outputs, d/"app": ["-rpath-link", d, *inputs]}.items():
+        compare_file(ref, path, *flags, *args)
     execute(d/"app", expected)
     return [*inputs, "--runtime", *deps], [d/WRAPPER, *reversed(deps)]
 
 
 def check(ref, args, alt, files, failure=None):
     pair = [*args, "--against", *files]
-    run(ref, "--compare-scope", alt/"app", *pair)
     run(ref, "--compare-exit", alt/"app", "42", *pair, failure=failure)
 
 
