@@ -54,7 +54,14 @@ assume the site's role as a call or pointer and the supplied placement.
   searches one after another in the order of the command and repeats a group
   until nothing is added (`finish` in
   [LinkReferenceMixedGroup](../verification/LinkReferenceMixedGroup.lean)).
-  Nothing connects the theorems to that yet.
+  [Passes.exact](../verification/LinkResolveArchives.lean) covers these
+  repeated searches. They load a given set of members if the set fits the
+  order of the visits (`Fits`): whenever another member has a name that a
+  loaded file wants, the visits reach a loaded provider first, and each
+  loaded member has a name that no other loaded file has.
+  [finish_fits](../verification/LinkReferenceArchives.lean) says so for
+  `finish` itself, if the group has no group in it. A command with several
+  groups, and Bald's drain, are not connected to it yet.
 * [losers_exact](../verification/LinkResolveCorrect.lean) says a section is
   masked exactly when it belongs to a group preceded by another group of
   the same signature. Every member of a losing group is removed before

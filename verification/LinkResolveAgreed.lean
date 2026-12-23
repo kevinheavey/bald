@@ -44,10 +44,10 @@ theorem remainder_at {front back : List Object} {o : Object} (fresh : o ∉ fron
   simp
 
 /-- The members that are left, from where the scan is. -/
-private def Left (pool live rest : List Object) : Prop := ∃ a b, pool = a ++ b ∧ rest = (b ++ a).filter (· ∉ live)
+def Left (pool live rest : List Object) : Prop := ∃ a b, pool = a ++ b ∧ rest = (b ++ a).filter (· ∉ live)
 
 open Classical in
-private theorem Left.step {pool live front back : List Object} {o : Object} (once : pool.Nodup)
+theorem Left.step {pool live front back : List Object} {o : Object} (once : pool.Nodup)
     (left : Left pool live (front ++ o :: back)) :
     Left pool (live ++ [o]) (back ++ front) ∧ o ∈ pool ∧
       back ++ front = (remainder .gnu pool o).filter (· ∉ live ++ [o]) := by
@@ -103,7 +103,7 @@ private def Leads (xs live rest : List Object) : Prop :=
   ∀ d ∈ demands .gnu live, d.ref.weak = false → ¬Served live d → ∀ y ∈ rest, Offers .gnu d y →
     ∃ o ∈ xs, o ∈ rest ∧ Offers .gnu d o ∧ (y = o ∨ [o,y].Sublist rest)
 
-private theorem pair_split {α} {front back : List α} {o x y : α}
+theorem pair_split {α} {front back : List α} {o x y : α}
     (h : [x,y].Sublist (front ++ o :: back)) (hx : x ∉ front) (ho : x ≠ o) : x ∈ back ∧ [x,y].Sublist back := by
   have : [x,y].Sublist back := by
     induction front with
