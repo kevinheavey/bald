@@ -58,7 +58,10 @@ structure Copy where
 
 /-- Whether an option names the symbol for export. -/
 def listed (o : Options) (name : String) : Bool :=
-  o.patterns.any (·.test (letters (splitVersion name).1))
+  -- Convert the name once, and only if there is something to compare it with.
+  !o.patterns.isEmpty &&
+    let name := letters (splitVersion name).1
+    o.patterns.any (·.test name)
 
 /-- Library symbols that the executable has to publish, whether to
 satisfy a reference or to take the place of a library definition. A version

@@ -1441,6 +1441,7 @@ def run (x : Image) (b : ByteArray) (freedom : Freedom := {}) : Result (Agreemen
     let spots := r.contents.map fun s => (s.base,origin x s.atom)
     edges x r.edges (startup.getD (0,0)) spots
     exported v b (count v b) spots
+    metadata x b
     let index : HashMap Nat Nat := r.contents.zipIdx.foldl (fun m (s,i) => m.insert s.atom i) {}
     let r : Report x v b table := {r with moved := r.moved.map fun _ m => {m with index := index.getD m.atom 0}}
     let landed ← need (∀ m ∈ r.moved.toList, m.2.lands r.contents = true) "an old address leads elsewhere"

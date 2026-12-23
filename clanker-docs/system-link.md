@@ -415,7 +415,8 @@ and [this one](../verification/link_dynamic_mixed_publication.py) for copies and
 Not compared:
 
 - Which kinds of hash table there are, as long as each one is right.
-- Other sections that nothing leads to, and their frame records.
+- Other sections that nothing leads to, and their frame records. Rust's `.rustc` is the exception, because the
+  compiler reads the metadata of a library there.
 - Which of two equal pieces of code a call leads to, unless something else shows where they are.
 - What says how a file was made: section headers and symbols, which [another checker](link-debug-check.md) reads, and
   relaxation or protection that the options turn off.
