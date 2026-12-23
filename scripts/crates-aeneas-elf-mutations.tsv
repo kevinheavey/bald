@@ -262,10 +262,14 @@ HeaderTable	output-program-headers	src/lib.rs	at = other.offset + (seg.vaddr - o
 HeaderStack	output-program-headers	src/lib.rs	{ PF_R | PF_W | PF_X } else { PF_R | PF_W }	{ PF_R | PF_W } else { PF_R | PF_W | PF_X }	some [(7, 4, 8192, 8), (1685382481, 6, 0, 16), (0, 0, 0, 0)]	some [(7, 4, 8192, 8), (1685382481, 7, 0, 16), (0, 0, 0, 0)]	HeaderRows	segments
 HeaderCount	output-program-headers	src/lib.rs	if rows.len() as u64 != real_phnum {	if (rows.len() as u64) < real_phnum {	none	some [(7, 4, 8192, 8), (1685382481, 6, 0, 16), (0, 0, 0, 0)]	HeaderRows	headers
 HeaderSizes	output-program-headers	src/lib.rs	e_phoff: if phnum == 0 { 0 } else { ehdr_len },	e_phoff: if phnum == 0 { 0 } else { phdr_len },	some (64, 56, 3, 9, 8)	some (56, 56, 3, 9, 8)	HeaderBytes	wrote
+HeaderOrder	output-program-headers	src/lib.rs	push(out, layout, table_row(layout)?);	table_row(layout)?;	some [(6, 4, 64, 280), (1, 4, 0, 512), (7, 4, 8192, 8), (1685382481, 6, 0, 0), (0, 0, 0, 0)]	none	HeaderRows	segments
 SectionStrings	output-section-headers	src/lib.rs	let at = bytes.len() as u32;	let at = bytes.len() as u32 + 1;	some ([0, 46, 116, 0, 46, 115, 121, 109, 116, 97, 98, 0], [1], some 4, some 12, 20)	some ([0, 46, 116, 0, 46, 115, 121, 109, 116, 97, 98, 0], [2], some 5, some 13, 21)	SectionNames	names
 SectionOffsets	output-section-headers	src/lib.rs	{ 4 } else { 2 }	{ 3 } else { 2 }	some (4137, 4168, 4488)	some (4137, 4168, 4424)	SectionPlan	sized
 SectionTable	output-section-headers	src/lib.rs	sh_offset: plan.shstrtab_off,	sh_offset: tables.strtab_off,	some [(0, 0, 0, 0, 0), (4, 0, 4104, 2, 1), (2, 0, 4112, 3, 1), (3, 0, 4136, 0, 0), (3, 0, 4137, 0, 0)]	some [(0, 0, 0, 0, 0), (4, 0, 4104, 2, 1), (2, 0, 4112, 3, 1), (3, 0, 4136, 0, 0), (3, 0, 4136, 0, 0)]	SectionRows	table
 SectionPadding	output-section-headers	src/lib.rs	padding.fill(0);	padding.fill(1);	some [0, 0, 0]	some [0, 1, 0]	SectionBytes	wrote
+NotePlaces	output-notes	src/lib.rs	return start;	return start + 4;	some [(264, [8, 0, 0, 0, 4]), (512, [4, 0, 0, 0, 20])]	some [(268, [8, 0, 0, 0, 4]), (512, [4, 0, 0, 0, 20])]	NoteBytes	written
+NoteIdentity	output-notes	src/lib.rs	size as u32, NT_GNU_BUILD_ID, big	size as u32 + 4, NT_GNU_BUILD_ID, big	some [4, 0, 0, 0, 20, 0, 0, 0, 3, 0, 0, 0, 71, 78, 85, 0]	some [4, 0, 0, 0, 24, 0, 0, 0, 3, 0, 0, 0, 71, 78, 85, 0]	NoteBytes	written
+NoteEmpty	output-notes	src/lib.rs	.is_nobits() {	.is_nobits() && false {	some [264]	some [264, 512]	NoteBytes	written
 DRV4	eh-frame-rewrite	src/cfi.rs	fields.push(at);	fields.push(at - 1);	some [7, 16]	some [6, 15]	CfiWalk	instruction_exact
 CfiBlock	eh-frame-rewrite	src/cfi.rs	0x10 | 0x16 => block(bytes, lebs(bytes, at, 1)?),	0x10 | 0x16 => block(bytes, at),	some [7, 16]	none	CfiWalk	instruction_exact
 X93	eh-frame-rewrite	src/lib.rs	if version != 4 {	if version != 9 {	some (28, some [16, 0, 0, 0, 0, 0, 0, 0, 4, 122, 82, 0, 8, 0, 1, 120, 16, 1, 28, 0])	none	CieConvert	converted

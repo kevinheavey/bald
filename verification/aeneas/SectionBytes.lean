@@ -29,10 +29,6 @@ theorem shdr_run (rows : Slice Shdr) (fits : 64 * rows.val.length ≤ Std.Usize.
   unfold shdr_bytes
   exact dite_eq_left fits
 
-theorem size64 (s : Slice Std.U8) : (UScalar.cast .U64 (Slice.len s)).val = s.val.length := by
-  rw [UScalar.cast_val_eq,Slice.len_val]
-  exact Nat.mod_eq_of_lt (length64 s)
-
 /-- The part of the file at an offset, if it lies in the tail. -/
 theorem part (tail : Slice Std.U8) (base at_ len : Std.U64) (lo : base.val ≤ at_.val)
     (hi : at_.val - base.val + len.val ≤ tail.val.length) : ∃ s back, region tail base at_ len = ok (some s,back) ∧
@@ -67,6 +63,14 @@ theorem placed (tail : Slice Std.U8) (base at_ : Std.U64) (bytes : Slice Std.U8)
   unfold put
   simp only [lift,bind_ok,run,uncurry_apply_pair,copied s bytes (by omega)]
 
+theorem counted {l : TailLayout} {plan : SectionHeaderPlan} {rows : List Shdr} (t : Table l plan rows) :
+    rows.length = l.order.val.length + SectionRows.one plan.symtab_name + SectionRows.one plan.strtab_name +
+      SectionRows.one plan.symtab_shndx + 2 := by
+  obtain ⟨_,outs,side,_,is,_,_,_,n,_,m,_⟩ := t.parts
+  rw [is]
+  simp only [List.length_cons,List.length_append,List.length_nil,n,m]
+  omega
+
 /-- The file from `base` on. The symbol tables stay, and the names and the header table follow. -/
 theorem wrote (tail : Slice Std.U8) (base : Std.U64) (l : TailLayout) (plan : SectionHeaderPlan) (t : SymbolTables) (ret : Returns σ l)
     (arch : l.arch = .X86_64)
@@ -79,12 +83,7 @@ theorem wrote (tail : Slice Std.U8) (base : Std.U64) (l : TailLayout) (plan : Se
       v.val = tail.val.take (plan.shstrtab_off.val - base.val) ++ plan.shstrtab.val ++
         List.replicate (plan.shoff.val - plan.shstrtab_off.val - plan.shstrtab.val.length) 0#u8 ++ rows.flatMap shdrBytes := by
   obtain ⟨rows,run,good⟩ := table (σ := σ) l plan t ret size valid few sources
-  have count : rows.val.length = l.order.val.length + SectionRows.one plan.symtab_name + SectionRows.one plan.strtab_name +
-      SectionRows.one plan.symtab_shndx + 2 := by
-    obtain ⟨_,outs,side,_,is,_,_,_,n,_,m,_⟩ := good.parts
-    rw [is]
-    simp only [List.length_cons,List.length_append,List.length_nil,n,m]
-    omega
+  have count := counted good
   rw [← count] at fits
   have top := tail.property
   have total := length64 plan.shstrtab

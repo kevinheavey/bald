@@ -33,6 +33,13 @@ def HeaderCount := table [] 2#u64 (by simp)
 
 def HeaderStack := table [] 3#u64 (by simp)
 
+/-- The order of LLD, with a row for the table itself. -/
+def HeaderOrder : Option (List (Nat × Nat × Nat × Nat)) :=
+  let segments : List bald_layout_placement.Segment := [segment 4#u32 0x400000#u64 0#u64 0x200#u64 0x200#u64]
+  match (program_headers { static segments 5#u64 (by simp [segments]; scalar_tac) with lld := true, phdr := true }).match with
+  | .ok (.Ok rows) => some (rows.val.map fun r => (r.p_type.val,r.p_flags.val,r.p_offset.val,r.p_filesz.val))
+  | _ => none
+
 /-- Place, width and number of the program headers, then the number of sections and the index of their names. -/
 def HeaderSizes : Option (Nat × Nat × Nat × Nat × Nat) :=
   match (elf_header (static [] 3#u64 (by simp)) 4096#u64 9#u64).match with

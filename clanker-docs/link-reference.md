@@ -283,6 +283,8 @@ versions were wrong, and the same cases can come up in the proofs:
 * `Merged` allowed a plan without entries, for which 83 cannot give a place to a merged section.
   It now says that every section with a table is divided (`tabled`).
 * `Scanned` left out the fields of thread-local data. `Crowded` and 84 need them.
+* `HeaderClaim` said nothing about the old contents of the note for a build ID. Bald writes only the header of
+  the note, so the ID is zero at first because the file is new (`Blank`).
 
 [merged_of_tables](../verification/aeneas/BaldStageEntries.lean) proves `Merged` for every target
 from two assumptions. `MergeTables` says what Bald's tables contain: rows that cut each merged section

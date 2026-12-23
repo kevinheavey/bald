@@ -28,6 +28,10 @@ def frameZone (s : Sections) (a : Addresses) (i : Nat) : Prop := ∃ k ∈ s.fra
 def headerZone (s : Sections) (a : Addresses) (i : Nat) : Prop :=
   i < a.headers ∨ ∃ k, (s.note = some k ∨ k ∈ s.metadata) ∧ Zone a k i
 
+/-- The output section with the note for a build ID holds zeros, as in a new file. -/
+def Blank (s : Sections) (a : Addresses) (b : ByteArray) : Prop :=
+  ∀ k, s.note = some k → ∀ i, Zone a k i → b.data[i]? = some 0
+
 /-- The note for a build ID, with zeros in place of the ID. -/
 def Noted (m : Match) (j : LinkObjects.Job) (l : Layout) (b : ByteArray) : Prop :=
   ∀ n, m.note = some n → ∀ x ∈ sites j.source (oracle j.source.input), x.owner = 1 + LinkIndex.stride * n →

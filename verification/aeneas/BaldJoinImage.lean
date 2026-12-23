@@ -93,6 +93,25 @@ theorem frame_free (arranged : Arranged d sizes s m b t g) (placed : Addressed d
       (fun e => (arranged.notes k frame).2 (eq ▸ e))) there
   · exact absurd hi (Nat.not_lt.mpr h)
 
+/-- The other writers leave the note for the build ID alone. -/
+theorem still_blank (arranged : Arranged d sizes s m b t g) (placed : Addressed d raw m s a t g) {b0 b1 b2 : ByteArray}
+    (one : Applied m s a t g b0 b1) (two : Unwound d s a t g b1 b2) (blank : Blank s a b0) : Blank s a b2 := by
+  intro k note i here
+  have late : ¬tail a i := Nat.not_le.mpr (placed.files k i here).2.1
+  have mine : headerZone s a i := .inr ⟨k,.inl note,here⟩
+  have free1 : ¬(inputZone s a i ∨ tail a i) := fun h => h.elim (fun h => (input_free placed h).2 (.inl mine)) late
+  have free2 : ¬(frameZone s a i ∨ tail a i) := fun h => h.elim (fun h => frame_free arranged placed h (.inl mine)) late
+  rw [two.touches.2 i free2,one.touches.2 i free1]
+  exact blank k note i here
+
+theorem zeros_size (n : Nat) : (zeros n).size = n := by simp [zeros,ByteArray.size]
+
+theorem zeros_blank (placed : Addressed d raw m s a t g) {n} (room : a.finish ≤ n) : Blank s a (zeros n) := by
+  intro k _ i here
+  have := (placed.files k i here).2.1
+  simp only [zeros]
+  rw [Array.getElem?_replicate,ite_eq_left (by omega)]
+
 /-- The finished file and all that the three writers say about it. -/
 structure Finished (d : Demand) (m : Match) (s : Sections) (a : Addresses) (t : Target) (g : Plan) (b : ByteArray) : Prop where
   fields : ValidAt (Sharing.physical (g.code t a.block) g.aliases).source (g.layout a t) b ∧

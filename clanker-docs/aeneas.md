@@ -2093,22 +2093,37 @@ the theorems to a whole command.
 
 ### Headers of an ordinary ELF file
 
-These theorems are parts of `HeaderClaim` ([stage 89](link-reference.md#the-stages-of-bald)), for x86-64
-files without a linker script. They are not joined into the claim yet.
+`HeaderClaims.claim` proves `HeaderClaim`, [stage 89](link-reference.md#the-stages-of-bald), for the translated
+writers of notes, headers, section names and section headers. It covers x86-64 files without a linker script, in
+the styles of GNU ld and LLD. `Supplied` lists the assumptions:
+
+* `Ready`: what the layout has to settle, in `Settled`, `Ends`, `Wired`, `Within` and `Labelled`. For example, the
+  table has room for exactly `count` rows and the spare ones, no more than 1170 rows are needed, every header ends
+  inside the file, and one loaded section with the name `.note.gnu.build-id` starts with the build ID.
+* `noted`: the reference's own note consists of the bytes that `Note` lists.
+* Bald runs the functions in the order of `Made`, and `write_build_id` changes only the ID.
+
+Nothing is said about the contents of the symbol tables, which the reference does not have. The parts are:
 
 * `HeaderRows.headers`: `write_elf_headers` makes one `PT_LOAD` for each segment of the layout, `PT_TLS` and
-  `PT_GNU_EH_FRAME` if the layout has them, and otherwise only rows that ask the kernel for nothing. `Static`
-  lists what the layout has to supply. The planned number of rows must be the number that `count` gives.
+  `PT_GNU_EH_FRAME` if the layout has them, and otherwise only rows that ask the kernel for nothing.
 * `HeaderBytes.wrote`: the file starts with these bytes, and the rest does not change.
 * `SectionNames.names`: each section header names a string that ends with a zero byte.
 * `SectionRows.table`: the header table has an empty row, a row for each output section with its offset and
   size, the symbol tables and the names.
 * `SectionBytes.wrote`: the names, zeros as padding and the table fill the end of the file.
 * `SectionPlan.planned` and `sized`: the plan puts the table behind the names, and the file ends with it.
+* `NoteBytes.written`: every note goes to the start of its section, or behind the bytes of the inputs there. The header
+  for a build ID comes last.
+* `HeaderRead` and `HeaderStage.table`: the reference reads the same headers back.
+* `HeaderStage.leaves` and `headed`: the writers succeed for any symbol tables, and leave what `Headed` asks for.
+* `HeaderImage.identified`: the reference can read the finished file, and finds the build ID in it.
+  [LinkFinishRead](../verification/LinkFinishRead.lean) says when it can read a file.
 
 `dynamic_links` and `relations` choose `sh_link`, `sh_info` and `sh_entsize`, which loaders ignore. The proofs
-only assume that they return. The records are `repr(C)`, and the models of `ehdr_bytes`, `phdr_bytes`
-and `shdr_bytes` state their layout. Rust tests compare it.
+only assume that they return, and that `add_property` adds the size of the property. The records are `repr(C)`, and
+the models of `ehdr_bytes`, `phdr_bytes` and `shdr_bytes` state their layout. Rust tests compare it. `write_notes`
+itself does not translate because `ImageMut` holds a pointer: it copies each piece of `notes` to its place.
 
 ### The ELF driver
 

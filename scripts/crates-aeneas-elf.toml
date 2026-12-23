@@ -442,6 +442,16 @@ opaque = ["crate::put_narrow", "crate::swap_headers", "crate::ehdr_bytes", "crat
 cases = "ProgramHeaderCases"
 modules = { Straight = [], FileParts = [], HeaderRows = ["segments", "headers"], HeaderBytes = ["wrote"] }
 
+[output-notes]
+roots = ["crate::notes", "crate::note_offset"]
+include = ["bald_elf_types::_", "bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::index", "bald_layout_merge_types::_::is_nobits", "bald_layout_merge_types::HostedInputs", "bald_layout_merge_types::SectionOrigin", "bald_output_section_bits::_", "bald_address_domains::_", "bald_id::_", "bald_arithmetic::align_up_pow2", "bald_layout_records::GnuProperty", "bald_layout_records::_::encoded_size", "bald_layout_records::_::payload_size", "bald_layout_records::Payload"]
+opaque = ["crate::add_property"]
+# The bytes of a property. Only their number matters.
+functions = ["add_property"]
+uses = ["output-apply-types", "output-section-headers", "output-program-headers"]
+cases = "NoteCases"
+modules = { Straight = [], FileParts = [], NoteBytes = ["written"], HeaderRead = ["read_table", "read_header", "magic"], HeaderStage = ["table", "leaves", "headed"], HeaderImage = ["readable", "identified"], HeaderClaims = ["claim"] }
+
 [layout-segments]
 roots = ["crate::default_segments", "crate::has_load_payload", "crate::mapped_load_count", "crate::omit_empty_loads", "crate::own_indices", "crate::next_overlap", "crate::execute_only"]
 include = ["bald_arithmetic::_", "bald_address_domains::_", "bald_layout_merge_types::_", "bald_elf_types::_", "bald_output_section_bits::_", "bald_layout_placement::Segment"]

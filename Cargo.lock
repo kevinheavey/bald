@@ -15565,7 +15565,6 @@ name = "bald-output-notes"
 version = "11.0.0"
 dependencies = [
  "bald-arithmetic",
- "bald-binary-read",
  "bald-elf-types",
  "bald-layout-merge-types",
  "bald-layout-records",

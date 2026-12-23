@@ -2,7 +2,6 @@
 //! properties, RISC-V attributes, package metadata, Android's memory-tagging
 //! note and the build ID's note header.
 use bald_arithmetic::align_up_pow2 as align_up;
-use bald_binary_read::endian::{ByteOrder, Le};
 use bald_elf_types::{
     Arch, NT_ANDROID_TYPE_MEMTAG, NT_FDO_PACKAGING_METADATA, NT_GNU_BUILD_ID, NT_GNU_PROPERTY_TYPE_0,
 };
@@ -42,80 +41,165 @@ pub struct NoteLayout<'a> {
     pub arch: Arch,
 }
 
+/// The file offset of the note that the linker writes in this section.
 pub fn note_offset(outsecs: &[OutputSection], own: &[(OutputSectionId, u64, u64)], section: OutputSectionId) -> usize {
-    let relative = own.iter().find(|(id, _, _)| *id == section).map_or(0, |(_, start, _)| *start);
-    (outsecs[section].offset + relative).get() as usize
+    let at = outsecs[section.index()].offset.get() + own_start(own, section);
+    at as usize
+}
+
+/// Where the linker's own bytes start in a section.
+fn own_start(own: &[(OutputSectionId, u64, u64)], section: OutputSectionId) -> u64 {
+    for &(id, start, _) in own {
+        if id.index() == section.index() {
+            return start;
+        }
+    }
+    0
+}
+
+/// The output sections, and the parts of them that the linker writes itself.
+#[derive(Clone, Copy)]
+struct Places<'a> {
+    outsecs: &'a [OutputSection],
+    own: &'a [(OutputSectionId, u64, u64)],
+}
+
+impl Places<'_> {
+    /// `note_offset`, unless the file has no bytes of this section.
+    fn find(self, section: OutputSectionId) -> Option<usize> {
+        if self.outsecs[section.index()].is_nobits() {
+            None
+        } else {
+            Some(note_offset(self.outsecs, self.own, section))
+        }
+    }
+}
+
+/// Every word of a note is in the target's byte order.
+fn put_word(note: &mut Vec<u8>, value: u32, big: bool) {
+    let bytes = if big { value.to_be_bytes() } else { value.to_le_bytes() };
+    note.extend_from_slice(&bytes);
+}
+
+/// The start of a note: the size of its name, the size of its descriptor, its type and its name.
+fn head(name: &[u8], size: u32, kind: u32, big: bool) -> Vec<u8> {
+    let mut note = Vec::with_capacity(12 + name.len());
+    put_word(&mut note, name.len() as u32, big);
+    put_word(&mut note, size, big);
+    put_word(&mut note, kind, big);
+    note.extend_from_slice(name);
+    note
 }
 
 pub fn write_notes(out: &mut ImageMut<'_>, layout: NoteLayout<'_>, own: &[(OutputSectionId, u64, u64)]) {
-    // Every word of a note is in the target's byte order.
-    let big = layout.arch.big_endian();
-    let write32 = |out: &mut ImageMut<'_>, at: usize, value: u32| {
-        Le::put_at::<u32>(out, at, if big { value.swap_bytes() } else { value });
-    };
-    // Merged .note.gnu.property contents.
-    if let Some(properties) = layout.gnu_property
-        && !layout.outsecs[properties.section].is_nobits()
-    {
-        let o = note_offset(layout.outsecs, own, properties.section);
-        write32(out, o, 4); // namesz "GNU\0"
-        // Each property is padded to the class's word: 12 bytes in ELF32,
-        // 16 in ELF64.
-        let size: u64 = properties.value.iter().map(|property| property.encoded_size(layout.arch.is_32bit())).sum();
-        write32(out, o + 4, size as u32); // descsz
-        write32(out, o + 8, NT_GNU_PROPERTY_TYPE_0);
-        out[o + 12..o + 16].copy_from_slice(b"GNU\0");
-        let mut p = o + 16;
-        for property in properties.value {
-            let size = property.encoded_size(layout.arch.is_32bit()) as usize;
-            property.encode_into(&mut out[p..p + size], big);
-            p += size;
+    for (at, bytes) in notes(layout, own) {
+        out[at..at + bytes.len()].copy_from_slice(&bytes);
+    }
+}
+
+/// Bytes of the file, and where they start.
+type Piece = (usize, Vec<u8>);
+
+/// What `write_notes` writes.
+fn notes(layout: NoteLayout<'_>, own: &[(OutputSectionId, u64, u64)]) -> Vec<Piece> {
+    let NoteLayout { lld, outsecs, gnu_property, riscv_attributes, package, memtag, build_id, arch } = layout;
+    let places = Places { outsecs, own };
+    let mut pieces = Vec::new();
+    add(&mut pieces, properties_note(arch, places, gnu_property));
+    add(&mut pieces, attributes(places, riscv_attributes));
+    add(&mut pieces, package_note(arch.big_endian(), lld, places, package));
+    add(&mut pieces, memtag_note(arch.big_endian(), places, memtag));
+    add(&mut pieces, build_id_note(arch.big_endian(), places, build_id));
+    pieces
+}
+
+fn add(pieces: &mut Vec<Piece>, piece: Option<Piece>) {
+    if let Some(piece) = piece {
+        pieces.push(piece);
+    }
+}
+
+/// Merged .note.gnu.property contents.
+fn properties_note(arch: Arch, places: Places<'_>, note: Option<SectionValue<&[GnuProperty]>>) -> Option<Piece> {
+    let SectionValue { section, value: properties } = note?;
+    let at = places.find(section)?;
+    // Each property is padded to the class's word: 12 bytes in ELF32,
+    // 16 in ELF64.
+    let elf32 = arch.is_32bit();
+    let mut size = 0u64;
+    for property in properties {
+        size += property.encoded_size(elf32);
+    }
+    let mut bytes = head(b"GNU\0", size as u32, NT_GNU_PROPERTY_TYPE_0, arch.big_endian());
+    for property in properties {
+        add_property(&mut bytes, property, elf32, arch.big_endian());
+    }
+    Some((at, bytes))
+}
+
+fn add_property(bytes: &mut Vec<u8>, property: &GnuProperty, elf32: bool, big: bool) {
+    let start = bytes.len();
+    bytes.resize(start + property.encoded_size(elf32) as usize, 0);
+    property.encode_into(&mut bytes[start..], big);
+}
+
+fn attributes(places: Places<'_>, note: Option<SectionValue<&[u8]>>) -> Option<Piece> {
+    let SectionValue { section, value } = note?;
+    let at = places.find(section)?;
+    Some((at, value.to_vec()))
+}
+
+/// Package metadata note: "FDO" plus the distribution's JSON,
+/// NUL-terminated, which is the whole of what the note is. The file has zeros there.
+fn package_note(big: bool, lld: bool, places: Places<'_>, note: Option<SectionValue<&[u8]>>) -> Option<Piece> {
+    let SectionValue { section, value: json } = note?;
+    let at = places.find(section)?;
+    // GNU counts padding in n_descsz; LLD counts only the bytes and NUL.
+    let length = json.len() as u64 + 1;
+    let size = if lld { length } else { align_up(length, 4) };
+    let mut bytes = head(b"FDO\0", size as u32, NT_FDO_PACKAGING_METADATA, big);
+    bytes.extend_from_slice(json);
+    Some((at, bytes))
+}
+
+/// Android memory-tagging note: "Android\0" and four bytes
+/// saying which mode the loader should run this program in.
+fn memtag_note(big: bool, places: Places<'_>, note: Option<SectionValue<u32>>) -> Option<Piece> {
+    let SectionValue { section, value: mode } = note?;
+    let at = places.find(section)?;
+    let mut bytes = head(b"Android\0", 4, NT_ANDROID_TYPE_MEMTAG, big);
+    put_word(&mut bytes, mode, big);
+    Some((at, bytes))
+}
+
+/// Build-ID note header (descriptor filled after the file is complete).
+fn build_id_note(big: bool, places: Places<'_>, note: Option<SectionValue<usize>>) -> Option<Piece> {
+    let SectionValue { section, value: size } = note?;
+    let at = places.find(section)?;
+    Some((at, head(b"GNU\0", size as u32, NT_GNU_BUILD_ID, big)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{GnuProperty, add_property};
+
+    /// `verification/aeneas/NoteBytes.lean` assumes this (`Grows`).
+    #[test]
+    fn properties_are_appended_with_their_size() {
+        let word = GnuProperty::word(0xc000_0002, 3).unwrap();
+        let kinds = [
+            (GnuProperty::NO_COPY_ON_PROTECTED, [8, 8]),
+            (word, [16, 12]),
+            (GnuProperty::stack(1, false), [16, 16]),
+            (GnuProperty::stack(1, true), [16, 12]),
+            (GnuProperty::aarch64_pauth(1, 2), [24, 24]),
+        ];
+        for (property, sizes) in kinds {
+            for (elf32, size) in [false, true].into_iter().zip(sizes) {
+                let mut bytes = vec![7; 5];
+                add_property(&mut bytes, &property, elf32, false);
+                assert_eq!((bytes.len(), &bytes[..5]), (5 + size, [7; 5].as_slice()));
+            }
         }
-    }
-    if let Some(attributes) = layout.riscv_attributes
-        && !layout.outsecs[attributes.section].is_nobits()
-    {
-        let offset = note_offset(layout.outsecs, own, attributes.section);
-        out[offset..offset + attributes.value.len()].copy_from_slice(attributes.value);
-    }
-
-    // Package metadata note: "FDO" plus the distribution's JSON,
-    // NUL-terminated, which is the whole of what the note is.
-    if let Some(package) = layout.package
-        && !layout.outsecs[package.section].is_nobits()
-    {
-        let o = note_offset(layout.outsecs, own, package.section);
-        let json = package.value;
-        write32(out, o, 4); // namesz "FDO\0"
-        // GNU counts padding in n_descsz; LLD counts only the bytes and NUL.
-        let length = json.len() as u64 + 1;
-        write32(out, o + 4, if layout.lld { length } else { align_up(length, 4) } as u32);
-        write32(out, o + 8, NT_FDO_PACKAGING_METADATA);
-        out[o + 12..o + 16].copy_from_slice(b"FDO\0");
-        out[o + 16..o + 16 + json.len()].copy_from_slice(json);
-    }
-
-    // Android memory-tagging note: "Android\0" and four bytes
-    // saying which mode the loader should run this program in.
-    if let Some(memtag) = layout.memtag
-        && !layout.outsecs[memtag.section].is_nobits()
-    {
-        let o = note_offset(layout.outsecs, own, memtag.section);
-        write32(out, o, 8); // namesz "Android\0"
-        write32(out, o + 4, 4); // descsz
-        write32(out, o + 8, NT_ANDROID_TYPE_MEMTAG);
-        out[o + 12..o + 20].copy_from_slice(b"Android\0");
-        write32(out, o + 20, memtag.value);
-    }
-
-    // Build-ID note header (descriptor filled after the file is complete).
-    if let Some(build_id) = layout.build_id
-        && !layout.outsecs[build_id.section].is_nobits()
-    {
-        let o = note_offset(layout.outsecs, own, build_id.section);
-        write32(out, o, 4); // namesz "GNU\0"
-        write32(out, o + 4, build_id.value as u32); // descsz
-        write32(out, o + 8, NT_GNU_BUILD_ID); // type
-        out[o + 12..o + 16].copy_from_slice(b"GNU\0");
     }
 }

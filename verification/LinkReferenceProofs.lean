@@ -84,6 +84,7 @@ import LinkReferenceIntervals
 import LinkReferenceSequenceProofs
 import LinkReferenceEquivalence
 import LinkReferenceTargets
+import LinkFinishRead
 import LinkReferenceWholeProofs
 import LinkReferenceReplay
 import LinkReferenceFold
@@ -472,7 +473,7 @@ run_cmd do
       ``Equivalence.audited, ``Equivalence.audited_runtime, ``Targets.ordinary, ``Targets.runtime,
       ``linked, ``executable_entry, ``verifyAt_iff, ``auditImage_iff, ``audited_link,
       ``audit_agrees, ``revision_agrees, ``LinkReference.compare, ``LinkPlan.Correct.targets, ``LinkObjects.archive_exact,
-      ``LinkFinish.finish_loaded, ``LinkFinish.Stage.run_extends, ``LinkFinish.debugSections_hold, ``LinkZlib.deflate_sound,
+      ``LinkFinish.finish_loaded, ``LinkFinish.Stage.run_extends, ``LinkFinish.Readable.read, ``LinkFinish.identified, ``LinkFinish.Extends.stamped, ``LinkFinish.debugSections_hold, ``LinkZlib.deflate_sound,
       ``LinkEdit.encode_sound, ``LinkRelocatable.link_complete, ``LinkIdentical.fold_equivalent,
       ``LinkIdentical.Equivalent.behavior] do
     for ax in ← Lean.collectAxioms name do
