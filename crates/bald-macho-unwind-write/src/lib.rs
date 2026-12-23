@@ -349,8 +349,9 @@ fn add_dwarf_entries(
         })
     };
     for fde in fde_offsets {
-        // An FDE of a function that was not placed names no code.
-        if !code(fde.address) {
+        // An FDE of a function that was not placed names no code, and an
+        // empty function has none.
+        if fde.length == 0 || !code(fde.address) {
             continue;
         }
         let Some(func_off) = (fde.address.checked_sub(base)).and_then(|o| u32::try_from(o).ok()) else {
@@ -460,6 +461,11 @@ pub fn object_entries(inputs: &UnwindInfoInputs<'_>, oi: usize) -> Result<(Vec<U
             let Some(length) = read_u32_le(cu, bebase + 8) else {
                 bail!("truncated __compact_unwind record");
             };
+            // An empty function has no pc to look up: at its address another
+            // function begins, whose own entry must be the one found.
+            if length == 0 {
+                continue;
+            }
             let Some(mut encoding) = read_u32_le(cu, bebase + 12) else {
                 bail!("truncated __compact_unwind record");
             };

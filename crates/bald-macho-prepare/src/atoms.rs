@@ -6,6 +6,8 @@ use bald_symbol_pattern::bytes::BytePattern;
 use std::io::Write as _;
 pub struct Plan {
     pub folds: Folds,
+    /// Where in its representative a folded atom is placed, if not at the start.
+    pub offsets: Vec<(AtomId, u64)>,
     pub live: Option<bald_macho_live_state::LiveSections>,
 }
 #[derive(Clone, Copy)]
@@ -131,7 +133,7 @@ pub fn plan(
     let objects_view: &[MachoObject] = objects;
     // Weak-copy coalescing reads the atoms too, and only liveness needs it
     // before the join, so it runs beside code folding.
-    let (mut folds, (weak_folds, live)) = par.join(
+    let (mut folds, (bald_macho_coalesce::WeakFolds { folds: weak_folds, offsets }, live)) = par.join(
         |par| {
             let mut folds = if opts.icf.folds_code() {
                 bald_macho_icf::compute(par, objects_view, opts.icf, object_names, opts.flat_namespace)
@@ -156,7 +158,7 @@ pub fn plan(
             let weak_folds = bald_macho_coalesce::weak_folds(par, objects_view, names, object_names);
             let live = match split.unwind_edges {
                 Some(mut edges) => {
-                    edges.add_representatives(&weak_folds);
+                    edges.add_representatives(&weak_folds.folds);
                     let entries = opts
                         .entry
                         .map(|entry| bald_macho_core::entry_candidates(entry, opts.static_executable))
@@ -261,7 +263,7 @@ pub fn plan(
             raise(objects, representative, atom);
         }
     }
-    Plan { folds, live }
+    Plan { folds, offsets, live }
 }
 
 /// The kept atom takes a folded one's stricter alignment, with the address

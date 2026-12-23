@@ -149,7 +149,7 @@ pub fn prepare<'link>(
         opts.previous_dylibs,
     );
 
-    let atoms::Plan { folds, live } = atoms::plan(
+    let atoms::Plan { folds, offsets, live } = atoms::plan(
         par,
         atom_options,
         &mut objects,
@@ -192,7 +192,7 @@ pub fn prepare<'link>(
                 par,
                 (opts.order_file, profiled, opts.print_symbol_order && opts.header.call_graph_profile_sort),
                 &objects,
-                &folds,
+                (&folds, &offsets),
                 live.as_ref(),
                 (opts.header.incremental, &bounded),
                 opts.header,

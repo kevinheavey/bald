@@ -330,32 +330,39 @@ pub fn build(
                 return None;
             }
         }
-        let unwind: Vec<_> = par
+        let scan = |oi: usize, object: &MachoObject| {
+            if uniform || per_object[oi].iter().all(|&si| shared[ids[oi][si] as usize]) {
+                return unwind::scan::<false>(
+                    object,
+                    &per_object[oi],
+                    ObjectId::from_usize_unchecked(oi),
+                    bindings,
+                    &ids[oi],
+                );
+            }
+            let code: Vec<_> = per_object[oi].iter().copied().filter(|&si| shared[ids[oi][si] as usize]).collect();
+            unwind::scan::<true>(object, &code, ObjectId::from_usize_unchecked(oi), bindings, &ids[oi])
+        };
+        let (unwind, framed): (Vec<_>, Vec<_>) = par
             .iter(objects)
             .enumerate()
             .map(|(oi, object)| {
-                if uniform || per_object[oi].iter().all(|&si| shared[ids[oi][si] as usize]) {
-                    return unwind::scan::<false>(
-                        object,
-                        &per_object[oi],
-                        ObjectId::from_usize_unchecked(oi),
-                        bindings,
-                        &ids[oi],
-                    );
-                }
-                let code: Vec<_> = per_object[oi]
-                    .iter()
-                    .copied()
-                    .filter(|&si| shared[ids[oi][si] as usize])
-                    .collect();
-                unwind::scan::<true>(object, &code, ObjectId::from_usize_unchecked(oi), bindings, &ids[oi])
+                let unwind = scan(oi, object);
+                let framed = unwind::only_framed(object, &unwind, &ids[oi]);
+                (unwind, framed)
             })
-            .collect();
+            .unzip();
         let has_plain = unwind.iter().any(|object| !object.plain.is_empty());
         par.iter_mut(&mut prepared).enumerate().for_each(|(index, (seed, targets))| {
             let atom = atoms[index];
             let object = &objects[atom.object().index()];
             let metadata = &unwind[atom.object().index()];
+            if framed[atom.object().index()].binary_search(&atom.section().index()).is_ok() {
+                let identity = index as u64;
+                *seed = hash(hash(*seed, 0x0046_5241_4d45), identity);
+                targets.push(RefinementTarget::Constant(identity));
+                return;
+            }
             if has_plain {
                 for &[offset, encoding] in metadata.plain(atom.section()) {
                     *seed = hash(*seed, hash(hash(0x0050_4c41_494e, offset), encoding));

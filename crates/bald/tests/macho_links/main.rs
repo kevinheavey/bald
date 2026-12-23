@@ -44,6 +44,7 @@ mod ld64_option_spellings;
 mod ld64_output_parity;
 mod literal_section_dead_strip;
 mod literal_section_inputs;
+mod loaded_member_metadata;
 mod local_symbol_identity;
 mod lto_fuzzing;
 mod lto_local_weak_copy;

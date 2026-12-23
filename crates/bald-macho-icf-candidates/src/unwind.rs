@@ -256,6 +256,37 @@ fn frame_identity(
     }
 }
 
+/// The candidates, sorted, that `__eh_frame` describes and no compact-unwind
+/// record does. An object holds both kinds when `-r` merged one of each.
+/// Nothing compares their CFI and LSDAs, so none may fold.
+pub(crate) fn only_framed(object: &MachoObject, unwind: &ObjectUnwind, ids: &[u32]) -> Vec<usize> {
+    let mut framed = Vec::new();
+    for section in object.sections.iter().filter(|s| s.is_section(bald_macho_types::SectionKind::EhFrame)) {
+        // An FDE names its function by an unsigned relocation, whose other
+        // uses there, LSDAs and personalities, need no telling apart.
+        framed.extend(section.relocs.iter().filter(|r| r.r_type() == 0).filter_map(|r| {
+            let function = if r.is_extern() {
+                let index = r.symbolnum() as usize;
+                object.symbols.get(index)?.is_defined_sect().then(|| object.sym_sect[index])?
+            } else {
+                InputSectionId::from_macho_ordinal(r.symbolnum())?
+            };
+            let recorded = || {
+                !unwind.plain(function).is_empty()
+                    || unwind
+                        .exceptions
+                        .as_slice()
+                        .binary_search_by_key(&function.index(), |record| record.function)
+                        .is_ok()
+            };
+            (ids.get(function.index()).is_some_and(|&id| id != u32::MAX) && !recorded()).then(|| function.index())
+        }));
+    }
+    framed.sort_unstable();
+    framed.dedup();
+    framed
+}
+
 fn plain_frame(
     (object, oi): (&MachoObject, ObjectId),
     frames: &mut Vec<PlainFrames>,

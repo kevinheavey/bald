@@ -15,7 +15,18 @@ fn chosen_definitions(
     object_names: &ObjectNames,
     name_count: usize,
 ) -> Vec<Option<(AtomId, bool)>> {
-    let mut chosen: Vec<Option<(AtomId, bool)>> = vec![None; name_count];
+    chosen_symbols(objects, object_names, name_count, |atom, _, _| atom)
+}
+
+/// [`chosen_definitions`], each described by `describe`, given its atom,
+/// its object and its symbol.
+fn chosen_symbols<T: Copy>(
+    objects: &[MachoObject],
+    object_names: &ObjectNames,
+    name_count: usize,
+    describe: impl Fn(AtomId, &MachoObject, usize) -> T,
+) -> Vec<Option<(T, bool)>> {
+    let mut chosen: Vec<Option<(T, bool)>> = vec![None; name_count];
     for (object_index, object) in objects.iter().enumerate() {
         for (symbol_index, symbol) in object.symbols.iter().enumerate() {
             if symbol.is_stab()
@@ -32,8 +43,10 @@ fn chosen_definitions(
             let atom = AtomId::from_indices_unchecked(object_index, object.sym_sect[symbol_index].index());
             let weak = symbol.is_weak_def();
             match chosen.get(name.index()).copied().flatten() {
-                None => chosen[name.index()] = Some((atom, weak)),
-                Some((_, true)) if !weak => chosen[name.index()] = Some((atom, weak)),
+                None => chosen[name.index()] = Some((describe(atom, object, symbol_index), weak)),
+                Some((_, true)) if !weak => {
+                    chosen[name.index()] = Some((describe(atom, object, symbol_index), weak));
+                }
                 Some(_) => {}
             }
         }
@@ -293,13 +306,18 @@ fn swift_version_name(version: u32) -> String {
     }
 }
 
-/// Losing weak atoms share the selected atom's placement, including local labels.
-pub fn weak_folds(
-    par: &Par,
-    objects: &[MachoObject],
-    names: &NameTable,
-    object_names: &ObjectNames,
-) -> Vec<(AtomId, AtomId)> {
+/// Losing weak atoms and the selected atom each folds onto, sorted.
+#[derive(Default)]
+pub struct WeakFolds {
+    pub folds: Vec<(AtomId, AtomId)>,
+    /// How far into the selected atom the selected definition lies, for the
+    /// losing atoms where it does not begin that atom: its object has no
+    /// subsections, or was not split.
+    pub offsets: Vec<(AtomId, u64)>,
+}
+
+/// Losing weak atoms share the selected definition's place, including local labels.
+pub fn weak_folds(par: &Par, objects: &[MachoObject], names: &NameTable, object_names: &ObjectNames) -> WeakFolds {
     // Only local references can keep a losing body independently of its name.
     // Ordinary weak-only objects need no placement map or second winner table.
     // Each object's row only reads that object, so the rows build in parallel.
@@ -374,12 +392,17 @@ pub fn weak_folds(
         })
         .collect();
     if !needed.iter().any(|row| row.contains(&true)) {
-        return Vec::new();
+        return WeakFolds::default();
     }
-    let definitions = chosen_definitions(objects, object_names, names.len());
+    let within = |object: &MachoObject, si: usize| {
+        (object.sections.get(object.sym_sect[si].index()))
+            .map_or(0, |s| object.symbols[si].n_value.wrapping_sub(s.addr))
+    };
+    let definitions =
+        chosen_symbols(objects, object_names, names.len(), |atom, object, symbol| (atom, within(object, symbol)));
     // Only an object with a needed atom contributes folds: each such object's
     // folds come from its own symbols, so they collect in parallel.
-    let mut folds: Vec<(AtomId, AtomId)> = (par.iter(objects).enumerate())
+    let mut folds: Vec<(AtomId, AtomId, u64)> = (par.iter(objects).enumerate())
         .filter(|&(oi, _)| needed[oi].contains(&true))
         .flat_map_iter(|(oi, object)| {
             let mut folds = Vec::new();
@@ -388,11 +411,7 @@ pub fn weak_folds(
                 // Another label inside the atom names code or data beyond the
                 // copy (a section without subsections, or an `l` label): a
                 // reference to it must not land at the winner plus its offset.
-                if !symbol.is_stab()
-                    && symbol.is_defined_sect()
-                    && !(symbol.is_ext() && symbol.is_weak_def())
-                    && object.sections.get(object.sym_sect[si].index()).is_some_and(|s| s.addr != symbol.n_value)
-                {
+                if !symbol.is_stab() && symbol.is_defined_sect() && within(object, si) != 0 {
                     independent[object.sym_sect[si].index()] = true;
                 }
                 if symbol.is_stab() || !symbol.is_ext() || !symbol.is_defined_sect() {
@@ -403,21 +422,22 @@ pub fn weak_folds(
                 if object.is_lto_weak_loser(si) {
                     independent[atom.section().index()] = true;
                 }
-                if let Some((chosen, _)) = definitions[name.index()] {
+                if let Some(((chosen, offset), _)) = definitions[name.index()] {
                     if chosen == atom {
                         independent[atom.section().index()] = true;
                     } else if symbol.is_weak_def() && needed[oi][atom.section().index()] {
-                        folds.push((atom, chosen));
+                        folds.push((atom, chosen, offset));
                     }
                 }
             }
-            folds.retain(|&(atom, _)| !independent[atom.section().index()]);
+            folds.retain(|&(atom, _, _)| !independent[atom.section().index()]);
             folds
         })
         .collect();
     folds.sort_unstable();
     folds.dedup();
-    folds
+    let offsets = folds.iter().filter(|fold| fold.2 != 0).map(|&(atom, _, offset)| (atom, offset)).collect();
+    WeakFolds { folds: folds.into_iter().map(|(atom, chosen, _)| (atom, chosen)).collect(), offsets }
 }
 
 /// A folded atom is placed wherever its representative is, so a class

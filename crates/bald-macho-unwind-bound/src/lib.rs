@@ -188,7 +188,9 @@ impl Bounder<'_, '_, '_> {
         }
         // A DWARF entry is not needed where a record's says anything.
         let mut covered: Vec<Place> = (object.entries.iter())
-            .filter(|entry| entry.kind != Kind::End && entry.encoding & !UNWIND_PERSONALITY_MASK & !UNWIND_HAS_LSDA != 0)
+            .filter(|entry| {
+                entry.kind != Kind::End && entry.encoding & !UNWIND_PERSONALITY_MASK & !UNWIND_HAS_LSDA != 0
+            })
             .map(|entry| entry.at)
             .collect();
         covered.sort_unstable();
@@ -270,12 +272,15 @@ impl Bounder<'_, '_, '_> {
                     continue;
                 }
             }
+            let length = read_u32_le(bytes, at + 8);
+            // An empty function gets no entry.
+            if length == Some(0) {
+                continue;
+            }
             object.lsdas += usize::from(lsda[record]);
-            let (Some(start), Some(length), Some(encoding)) = (
-                target.and_then(|(atom, address)| self.place_of(atom, address)),
-                read_u32_le(bytes, at + 8),
-                read_u32_le(bytes, at + 12),
-            ) else {
+            let (Some(start), Some(length), Some(encoding)) =
+                (target.and_then(|(atom, address)| self.place_of(atom, address)), length, read_u32_le(bytes, at + 12))
+            else {
                 object.unplaced += 2;
                 continue;
             };
@@ -355,7 +360,7 @@ impl Bounder<'_, '_, '_> {
             }
             match self.frame(section, bytes, record.offset() + 8, &pointers) {
                 Some(Frame::Placed(start, length)) => {
-                    if covered.binary_search(&start).is_err() {
+                    if length != 0 && covered.binary_search(&start).is_err() {
                         object.entries.push(Entry { at: start, encoding: 0, kind: Kind::Unique });
                         object.entries.push(Entry { at: start + length, encoding: 0, kind: Kind::End });
                         object.known.push(0);
