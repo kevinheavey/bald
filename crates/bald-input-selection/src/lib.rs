@@ -3,6 +3,24 @@ use std::path::{Path, PathBuf};
 
 pub mod wasm;
 
+/// Where GNU ld for x86-64 looks for libraries after every `-L`, on Debian and Ubuntu.
+pub fn x86_64_dirs() -> [&'static str; 12] {
+    [
+        "/usr/local/lib/x86_64-linux-gnu",
+        "/lib/x86_64-linux-gnu",
+        "/usr/lib/x86_64-linux-gnu",
+        "/usr/lib/x86_64-linux-gnu64",
+        "/usr/local/lib64",
+        "/lib64",
+        "/usr/lib64",
+        "/usr/local/lib",
+        "/lib",
+        "/usr/lib",
+        "/usr/x86_64-linux-gnu/lib64",
+        "/usr/x86_64-linux-gnu/lib",
+    ]
+}
+
 /// Look for `first`, then `second`, in each directory before the next.
 fn search<D: Copy, T, N: ?Sized>(
     directories: impl IntoIterator<Item = D>,

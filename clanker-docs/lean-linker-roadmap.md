@@ -268,8 +268,9 @@ start at `words::read`. Stream 90 should remove all of these except the last:
   its end, it changes nothing that the theorems use.
 - Both programs expand response files to the same words, and nothing in the environment adds options.
 - `bald-args` changes nothing between `parse_options` and `build_elf_args` and copies `mode.shared()`. The driver starts at `_start`.
-- `bald-input` searches the directories in the order of `Job.searchDirs` and opens what `bald_input_selection::find` returns. It
-  skips no library for another target. For a library script it opens the names that `bald_library_script::read` returns, in order.
+- `bald-input` passes `bald_input_selection::find` the directories of the command, without a leading `=` or `$SYSROOT`, then
+  `x86_64_dirs`, and opens what it returns. It chooses the target x86-64 and skips no library for another one. For a library
+  script it opens the names that `bald_library_script::read` returns, in order.
 - Each input gets its rank from `bald_input_rank::scan_ranks`, and each name in a script from `EntryRanks::next`. Later stages
   take the inputs of one rank as a group. [The proofs](aeneas.md#command-lines-of-an-ordinary-elf-link) show that these ranks
   make the groups of `CommandOpens.tree`.

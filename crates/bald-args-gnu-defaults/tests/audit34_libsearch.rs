@@ -1,9 +1,6 @@
 use bald_elf_types::Arch;
 
-/// The native x86-64 GNU ld 2.42/2.44's `ld --verbose` SEARCH_DIRs, less the
-/// multiarch-plus-suffix `/usr/lib/x86_64-linux-gnu64` (and, for
-/// `-m elf_i386`, `/usr/lib/x86_64-linux-gnu32`, `/usr/lib/x86_64-linux-gnu`
-/// and `/usr/x86_64-linux-gnu/lib32`), which bald omits.
+/// The native x86-64 GNU ld 2.42/2.44's `ld --verbose` SEARCH_DIRs.
 #[test]
 fn a34_libsearch_01_x86_64_default_search_dirs_match_gnu_ld() {
     assert_eq!(

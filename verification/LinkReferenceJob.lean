@@ -160,11 +160,27 @@ structure Job where
   their own entries. -/
   given : List String := []
 
+/-- What GNU ld adds to `lib` for the libraries of a machine whose systems can have others too. -/
+def librarySuffixes : SystemLink.Machine → List String
+  | .x86 | .loongarch | .power | .s390 | .sparc => ["64"]
+  | .riscv => ["64/lp64d","64"]
+  | .x32 => ["x32"]
+  | .i386 | .ppc32 => ["32"]
+  | .aarch64 | .arm | .m68k | .sh => []
+
 /-- Searched after every -L, as by GNU ld on Debian and Ubuntu. -/
 def standardDirs (machine : SystemLink.Machine) : List String :=
   let name := machine.triple
-  ["=/usr/local/lib/"++name,"=/lib/"++name,"=/usr/lib/"++name,
-   "=/usr/local/lib64","=/lib64","=/usr/lib64","=/usr/local/lib","=/lib","=/usr/lib"]
+  let suffixes := librarySuffixes machine
+  let roots := ["/usr/local/lib","/lib","/usr/lib"]
+  let tools := if machine == .x32 then "/usr/x86_64-linux-gnu/lib" else "/usr/"++name++"/lib"
+  let (more,late,other) := match machine with
+    | .x86 => (["/usr/lib/x86_64-linux-gnu64"],[],[])
+    | .x32 => (roots.map (·++"/i386-linux-gnu"),["/usr/lib/x86_64-linux-gnu"],[])
+    | .i386 => (["/usr/lib/x86_64-linux-gnu32"],["/usr/lib/x86_64-linux-gnu"],["/usr/x86_64-linux-gnu/lib32"])
+    | _ => ([],[],[])
+  (roots.map (·++"/"++name) ++ more ++ roots.flatMap (fun r => suffixes.map (r++·)) ++ late ++ roots ++
+    suffixes.map (tools++·) ++ other ++ [tools]).map ("="++·)
 
 def Job.searchDirs (j : Job) : List String :=
   (j.dirs ++ if j.systemDirs then standardDirs ((j.machine.bind SystemLink.Machine.ofCode).getD .x86) else []).map (ScriptSource.rooted j.sysroot)

@@ -2469,6 +2469,9 @@ calls it before its own loop, which then has nothing left to do for a covered li
 - [LibraryReference](../verification/aeneas/LibraryReference.lean) in the entry `input-selection`: `find` gives the
   library that the reference gives, for `-lNAME` and `-l:FILE`. If that is not a shared library, a search
   for archives alone gives the same file. The reference refuses a shared library in a static executable.
+- [LibraryDirs](../verification/aeneas/LibraryDirs.lean) in the same entry: `x86_64_dirs` has the usual places of libraries in the
+  order of the reference (`system_dirs`). The reference had left out three of GNU ld's until these were compared, so
+  `CommandClaim` had assumed a search that Bald does not make. Now `Driver` gives Bald's search `x86_64_dirs` itself.
 
 The covered words are listed in the tables `scopes`, `sections`, `removals`, `kinds` and `operands`. `keywords`
 lists those of `-z`, which the theorems follow through `Switch::parse` and `Switch::set`. `levels` has `-O1` to `-O3`, which

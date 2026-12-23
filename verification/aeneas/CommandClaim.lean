@@ -1,5 +1,6 @@
 import CommandOpens
 import BaldStages
+import LibraryDirs
 
 /-! Stage 90 as one function: the inputs and options that Bald reads from a command, and the claim
 `ArgumentsClaim` for the commands that `Handled` allows. -/
@@ -16,7 +17,16 @@ variable {σ : Type} [bald_args.Foreign σ]
 structure Driver (σ : Type) [bald_args.Foreign σ] where
   first : CommandOptions.Bald σ
   start : BaldStageCommand.Default first
-  search : ∀ files dirs, Search files dirs
+  /-- After the directories `own` of the command, Bald searches its usual ones, whose names are `system`. -/
+  search : ∀ files (own system : List String), (∃ a, bald_input_selection.x86_64_dirs = ok a ∧ List.Forall₂ LibraryReference.Bytes a.val system) →
+    Search files (own.map (rooted "") ++ system)
+
+theorem places (own : List String) : own.map (rooted "") ++ (Command.standardDirs .x86).map (rooted "") = searched own :=
+  List.map_append.symm
+
+/-- Bald's search, in the directories of the reference. -/
+def Driver.look (d : Driver σ) (files : Files) (own : List String) : Search files (searched own) :=
+  places own ▸ d.search files own _ LibraryDirs.system_dirs
 
 /-- `words::read` takes this command from the first state to `b`. The search directories are `dirs`. -/
 structure Took (d : Driver σ) (files : Files) (args : List String) (b : CommandOptions.Bald σ) (dirs : List String) : Prop where
@@ -26,7 +36,7 @@ structure Took (d : Driver σ) (files : Files) (args : List String) (b : Command
 
 /-- Bald opens these files for the inputs. -/
 def Found (d : Driver σ) (files : Files) (b : CommandOptions.Bald σ) (dirs : List String) (gs : List Got) : Prop :=
-  List.Forall₂ (Opened (d.search files (searched dirs))) b.input.inputs.val gs
+  List.Forall₂ (Opened (d.look files dirs)) b.input.inputs.val gs
 
 /-- Bald reads the options `p.1` and the inputs `p.2`. -/
 def Runs (d : Driver σ) (files : Files) (args : List String) (p : Settings × List (Sequence.Tree Given)) : Prop :=
@@ -44,7 +54,7 @@ structure Handled (d : Driver σ) (files : Files) (args : List String) : Prop wh
   words : ∀ raw, (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok raw →
     (∃ words, CommandSpelled.Spelled raw words ∧ words.length ≤ U32.max) ∧ ∃ rust : Slice Str, List.Forall₂ Text rust.val raw
   /-- Names of libraries are usual, and Bald's small reader accepts each library script. -/
-  inputs : ∀ b dirs, Took d files args b dirs → ∀ i ∈ b.input.inputs.val, Usual i ∧ Readable (d.search files (searched dirs)) i
+  inputs : ∀ b dirs, Took d files args b dirs → ∀ i ∈ b.input.inputs.val, Usual i ∧ Readable (d.look files dirs) i
   /-- The files between --start-lib and --end-lib are objects. -/
   objects : ∀ b dirs gs, Took d files args b dirs → Found d files b dirs gs → ∃ ts, tree (b.input.inputs.val.zip gs) = .ok ts
 
@@ -108,7 +118,7 @@ theorem runs (d : Driver σ) {files : Files} {args : List String} {x : LinkRefer
   obtain ⟨_,_,_,_,_,_,_,_,places⟩ := BaldStageCommand.options expanded spelled texts accepted short d.start
   have opened := fun S => opened_arguments expanded spelled texts accepted short d.start (S : Search files s.job.searchDirs) read flat
   rw [places] at opened
-  obtain ⟨b,run,dirs,opened⟩ := opened (d.search files (searched s.job.dirs))
+  obtain ⟨b,run,dirs,opened⟩ := opened (d.look files s.job.dirs)
   have took : Took d files args b s.job.dirs := ⟨⟨raw,rust,expanded,texts,run⟩,dirs⟩
   have all := handled.inputs b _ took
   obtain ⟨⟨gs,found⟩,same⟩ := opened (fun i m => (all i m).1) (fun i m => (all i m).2)
