@@ -389,6 +389,9 @@ pub fn parse_no_cross_refs(parser: &mut Parser<'_>, acc: &mut Acc, to_only: bool
         }
     }
     parser.eat(";");
+    if parser.st.lld && sections.len() < 2 {
+        parser.st.lex_warnings.push("NOCROSSREFS: ignored with fewer than 2 output sections".to_owned());
+    }
     acc.script.no_cross_refs.push(NoCrossRefs { to_only, sections });
     Ok(())
 }

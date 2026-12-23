@@ -893,6 +893,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             (padding, proposed.lma),
         );
         self.current_region = vma_region;
+        bald_layout_script_empty::warn_unallocated(script, outsec, output, declared.is_some());
         let spends = vma_region.filter(|_| !removed); // Its address (`ALIGN(32)`) may be in the last region.
         self.region_checks.assigned(&mut self.regions, spends, outsec, script.lld, overlay_group.is_some())?;
         if leads {

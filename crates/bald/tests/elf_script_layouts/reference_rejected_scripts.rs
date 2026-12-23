@@ -57,3 +57,22 @@ fn gnu_defined_and_exclude_file_need_names() {
         assert!(!linked && stderr.contains("failed to parse linker script"), "{script}: {stderr}");
     }
 }
+
+#[test]
+fn lld_warns_about_script_statements_without_effect() {
+    let case = BinCase::assembled("a.o", SOURCE);
+    for (script, warning) in [
+        ("NOCROSSREFS(.text)\nSECTIONS { .text : { *(.text) } }\n", "ignored with fewer than 2 output sections"),
+        (
+            "MEMORY { r : ORIGIN = 0x800000, LENGTH = 0x10000 }\n\
+             SECTIONS { .text : { *(.text) } >r .own : { *(.own) } >r .info : { *(.info) } >r }\n",
+            "ignoring memory region assignment for non-allocatable section '.info'",
+        ),
+    ] {
+        case.write("s.ld", script);
+        let (linked, stderr) = link(&case, "ld.lld", &["-T", "s.ld"]);
+        assert!(linked && stderr.matches(warning).count() == 1, "{script}: {stderr}");
+        let (linked, stderr) = link(&case, "ld", &["-T", "s.ld"]);
+        assert!(linked && !stderr.contains(warning), "{script}: {stderr}");
+    }
+}
