@@ -5,6 +5,7 @@
 use anyhow::{Context, Result};
 use bald_error::implementation::integer_context as int_context;
 use bald_par::{Par, ParIteratorExt};
+use bald_reloc_records::bounds::Walked;
 use bald_script_claim::Claim;
 use rayon::prelude::*;
 
@@ -263,6 +264,21 @@ fn symbol_ids(words: &[u32]) -> &[SymbolId] {
 mod directory;
 use directory::{EdgeWriter, OffsetWriter};
 
+/// Prove every deferred allocated table of an object, for readers that do
+/// not walk them (a GC precompute served from the relink cache).
+fn check_all_deferred(obj: &ObjectFile<'_>) -> Result<()> {
+    if !obj.relas.deferred_checks() {
+        return Ok(());
+    }
+    for (index, header) in obj.sections.iter().enumerate() {
+        let table = *obj.relas.get(index);
+        if header.sh_flags & SHF_ALLOC != 0 && !table.is_empty() {
+            Walked::scan(&table, |_| {}).check_deferred(obj.name, obj.symbols.len(), header.sh_size)?;
+        }
+    }
+    Ok(())
+}
+
 /// Bitset whose logical bit capacity was checked once at construction.
 struct PackedBitmapMut<'a> {
     words: &'a mut [u64],
@@ -466,7 +482,7 @@ fn file_pre<'link>(
         if let Some(fp) = decode(arena, obj) {
             // A cached precompute walks no relocations: prove the
             // tables the parse left to this pass.
-            bald_input_relocations::check_all_deferred(obj.name, obj.symbols.len(), obj.sections, obj.relas)?;
+            check_all_deferred(obj)?;
             record(obj, &fp, true);
             return Ok(fp);
         }

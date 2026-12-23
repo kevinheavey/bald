@@ -5560,11 +5560,11 @@ dependencies = [
  "bald-input-cache-state",
  "bald-input-cache-store",
  "bald-input-parse",
- "bald-input-relocations",
  "bald-input-storage",
  "bald-input-types",
  "bald-par",
  "bald-rayon",
+ "bald-reloc-records",
  "bald-script-claim",
  "bald-script-sections",
  "bald-test-support-par",
@@ -6839,6 +6839,7 @@ dependencies = [
  "bald-input-groups",
  "bald-input-name",
  "bald-input-origin",
+ "bald-input-parse-groups",
  "bald-input-parse-tables",
  "bald-input-policy",
  "bald-input-relocations",
@@ -6855,6 +6856,25 @@ dependencies = [
  "bytemuck",
  "memmap2",
  "tempfile",
+]
+
+[[package]]
+name = "bald-input-parse-groups"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-binary-read",
+ "bald-elf-abi",
+ "bald-elf-types",
+ "bald-error",
+ "bald-input-groups",
+ "bald-input-name",
+ "bald-input-parse-tables",
+ "bald-input-storage",
+ "bald-input-types",
+ "bald-par",
+ "bald-rayon",
+ "bytemuck",
 ]
 
 [[package]]
@@ -21446,7 +21466,9 @@ dependencies = [
 name = "bald-reloc-records"
 version = "2.0.0"
 dependencies = [
+ "anyhow",
  "bald-elf-abi",
+ "bald-error",
  "bytemuck",
 ]
 
