@@ -119,6 +119,36 @@ pub fn selectors(
     bald_macho_incr_slots_state::selector_refs::SelectorRefs::from_values(values.into_iter())
 }
 
+/// The imports only dead code or an IR input refers to. Dylib exports that
+/// nothing refers to are left out: a stub's are not read, so the provider
+/// the link gave such a name need not be the first that exports it.
+fn unlinked_references(
+    source: &bald_macho_patch_snapshot::record::PatchSource<'_>,
+    link: &bald_macho_patch_snapshot::record::IncrementalSource<'_>,
+) -> Vec<NameId> {
+    let mut unseen: FxHashSet<NameId> =
+        link.import_ordinal.keys().copied().filter(|name| !link.imports.names.contains(name)).collect();
+    let mut found: Vec<NameId> = (link.lto_facts.references.iter())
+        .filter_map(|(name, _)| link.names.find(name))
+        .filter(|name| unseen.remove(name))
+        .collect();
+    for (oi, object) in source.objects.iter().enumerate() {
+        if unseen.is_empty() {
+            break;
+        }
+        for (si, symbol) in object.symbols.iter().enumerate() {
+            if symbol.is_stab() || !symbol.is_ext() || !(symbol.is_undef() || symbol.is_common()) {
+                continue;
+            }
+            let name = link.object_names.get(bald_macho_ids::InputSymbolId::from_indices_unchecked(oi, si));
+            if unseen.remove(&name) {
+                found.push(name);
+            }
+        }
+    }
+    found
+}
+
 /// Count and serialize selectors against the very same link. A source
 /// with no objects needs no architecture unless it requests selector stubs.
 pub fn imports(
@@ -139,10 +169,8 @@ pub fn imports(
         table.count(references)?;
         table
     };
-    // Every name a linked dylib exports, used or not: a patch that needs a
-    // new import finds its dylib here.
     let names: FxHashSet<NameId> = (slots.names.iter().copied())
-        .chain(link.import_ordinal.keys().copied())
+        .chain(unlinked_references(source, link))
         .chain(slots.stub.keys().copied())
         .chain(slots.got.keys().copied())
         .chain(slots.tlv.keys().copied())

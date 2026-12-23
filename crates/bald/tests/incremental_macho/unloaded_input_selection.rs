@@ -549,6 +549,36 @@ fn weak_copies_dead_in_the_image_follow_link_order() {
     }
 }
 
+/// Write `umbrella.tbd`, which re-exports a public library that defines
+/// `_value` and that it holds itself.
+fn umbrella(t: &Project) {
+    let targets = "targets: [ arm64-macos ]";
+    let stub = |install: &str, rest: &str| {
+        format!("--- !tapi-tbd\ntbd-version: 4\n{targets}\ninstall-name: '{install}'\n{rest}")
+    };
+    let public = "/usr/lib/libInlinedValue.dylib";
+    let list = format!("reexported-libraries:\n  - {targets}\n    libraries: [ '{public}' ]\n");
+    let exports = format!("exports:\n  - {targets}\n    symbols: [ _value ]\n");
+    let text = stub("/test/umbrella.dylib", &list) + &stub(public, &exports) + "...\n";
+    std::fs::write(t.path().join("umbrella.tbd"), text).unwrap();
+}
+
+/// A new import comes from the first library that exports it. The state
+/// recorded a provider for each name a dylib exports, used or not, but links
+/// read only the names they need of a stub: a patch bound the name to a
+/// dylib after the stub that comes first.
+#[test]
+fn new_imports_prefer_an_earlier_stub_to_a_later_dylib() {
+    let Some(t) = have_arm64_clang().then(Project::new) else { return };
+    t.compile("second", "arm64", ".text\n.globl _value,_keep\n_value: ret\n_keep: ret\n");
+    t.dylib("second.o", "libsecond.dylib", "/test/second.dylib");
+    umbrella(&t);
+    for call in ["nop", "bl _value"] {
+        t.compile("anchor", "arm64", &format!(".text\n.globl _anchor\n_anchor: bl _keep\n{call}\nret\n"));
+        t.agrees(&["anchor.o", "umbrella.tbd", "libsecond.dylib"], true);
+    }
+}
+
 /// A dylib dropped as unused (`-dead_strip_dylibs`) is still searched in
 /// command-line order by a fresh link. A patch knew only the loaded ones:
 /// it bound a new import to a later library that exports the name too.
@@ -563,6 +593,13 @@ fn new_imports_prefer_an_earlier_dylib_the_link_left_out() {
     for call in ["nop", "bl _value"] {
         t.compile("anchor", "arm64", &format!(".text\n.globl _anchor\n_anchor: bl _keep\n{call}\nret\n"));
         t.agrees(&["anchor.o", "-dead_strip_dylibs", "libfirst.dylib", "libsecond.dylib"], true);
+    }
+    // One whose stub holds a public library it re-exports, with no file of
+    // its own: nothing can read it by its name, and only a full link loads it.
+    umbrella(&t);
+    for call in ["nop", "bl _value"] {
+        t.compile("anchor", "arm64", &format!(".text\n.globl _anchor\n_anchor: bl _keep\n{call}\nret\n"));
+        t.agrees(&["anchor.o", "-dead_strip_dylibs", "umbrella.tbd", "libsecond.dylib"], true);
     }
 }
 
