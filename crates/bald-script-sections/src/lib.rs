@@ -431,6 +431,8 @@ pub struct Sections {
     pub assignment_dependencies: bald_par::Once<bool>,
     /// Location symbols (GNU ld PR 32867) and names assigned only between sections: `bald-script-locations`.
     pub location_symbols: bald_par::Once<[rustc_hash::FxHashSet<bald_script_name::Name>; 2]>,
+    /// Where chains of INSERT anchors end: `bald-layout-insert-contract`.
+    pub insert_ends: bald_par::Once<Vec<Option<usize>>>,
     pub classes: Option<Box<Classes>>,
     pub check_assignment_arithmetic: bool,
     pub lld: bool,
@@ -567,6 +569,7 @@ impl Sections {
     fn rebuild(&mut self) {
         self.outputs.take();
         self.at_effects.take();
+        self.insert_ends.take();
         self.assignment_dependencies.take();
         self.location_symbols.take();
         let commands = &self.commands;
