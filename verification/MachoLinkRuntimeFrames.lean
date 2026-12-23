@@ -361,4 +361,16 @@ def Finder.lookup {rs : List Record} (x : Finder rs) (d : Disjoint rs) (hint pc 
         else ⟨_,rfl⟩
     else ⟨_,rfl⟩
 
+private def Finder.upTo {rs : List Record} (x : Finder rs) (stop i : Nat) :
+    List {f : Frame // some f ∈ rs.map (·.frame)} :=
+  if lt : i < x.frames.size then
+    if x.frames[i].start < stop then ⟨x.frames[i],x.inside _ (Array.getElem_mem lt)⟩ :: x.upTo stop (i+1) else []
+  else []
+termination_by x.frames.size-i
+
+/-- The frames that start between two addresses, in order. -/
+def Finder.between {rs : List Record} (x : Finder rs) (start stop : Nat) : List {f : Frame // some f ∈ rs.map (·.frame)} :=
+  let n := x.frames.size
+  (x.upTo stop (bisect (fun i => x.frames[i]!.start) start (n-1) n 0 n)).filter fun f => start < f.val.start
+
 end MachoLink.Runtime.Frames

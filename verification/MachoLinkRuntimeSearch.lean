@@ -34,6 +34,13 @@ theorem matched_mem {ok : α → β → Bool} : ∀ as bs, matched ok as bs = tr
       exact ⟨c,List.mem_cons_of_mem _ mem,hit⟩
 termination_by as bs => as.length+bs.length
 
+/-- The first member that `matched` finds no partner for, to name in an error. -/
+def unmatched (ok : α → β → Bool) : List α → List β → Option α
+  | [], _ => none
+  | a :: _, [] => some a
+  | a :: as, b :: bs => if ok a b then unmatched ok as (b :: bs) else unmatched ok (a :: as) bs
+termination_by as bs => as.length+bs.length
+
 def increasing : List Nat → Bool
   | a :: b :: rest => a < b && increasing (b :: rest)
   | _ => true

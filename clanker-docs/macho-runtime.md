@@ -36,6 +36,11 @@ The check also requires that:
 A function can share the row of the function before it if both unwind alike and
 neither handles exceptions.
 
+A row has 24 bits for the offset of its frame. For frames beyond the first
+16 MiB of `__eh_frame`, linkers write zero, which makes libunwind search every
+frame for the address. Neighbouring functions then have equal rows, and linkers
+keep only the first. The checker reports a row for each of their frames.
+
 ## Spare thread-local descriptors
 
 Bald keeps room for new descriptors, and a patch leaves the old bytes when a

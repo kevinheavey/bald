@@ -61,6 +61,22 @@ private theorem Tables.deferred {t : Tables} {x : Compact.Index} (compact : t.co
   rw [ite_eq_left defers,d.lookup hit covers]
   rfl
 
+/-- An offset over 24 bits is written as zero. Functions with such rows can share
+one, since the unwinder then looks for the address in every frame. -/
+private theorem Tables.searched {t : Tables} {x : Compact.Index} (compact : t.compact = some x) (o : x.Ordered)
+    (d : Frames.Disjoint t.frames) {r : Row} (mem : some r ∈ x.all) (defers : mode r.found.encoding = t.dwarf)
+    (zero : r.found.encoding%2^24 = 0) {g : Frames.Frame} (inside : some g ∈ t.frames.map (·.frame))
+    (start : r.found.start ≤ g.start) :
+    t.Finds ⟨⟨g.start,r.found.encoding,g.personality,g.lsda,some g.program⟩,min r.stop g.stop⟩ := by
+  intro pc low high
+  simp only at low high
+  have covers : g.covers pc = true := by
+    simp only [Frames.Frame.covers,Bool.and_eq_true,decide_eq_true_eq]
+    omega
+  simp only [Tables.find,compact,Option.bind_some,o.row mem (Nat.le_trans start low) (show pc < r.stop by omega)]
+  rw [ite_eq_left defers,Frames.lookup,ite_eq_left zero,d.scan inside covers]
+  rfl
+
 private theorem Tables.alone {t : Tables} (compact : t.compact = none) (d : Frames.Disjoint t.frames)
     {g : Frames.Frame} (mem : some g ∈ t.frames.map (·.frame)) :
     t.Finds ⟨⟨g.start,t.dwarf*2^24,g.personality,g.lsda,some g.program⟩,g.stop⟩ := by
@@ -75,7 +91,7 @@ private def Tables.compactRows (t : Tables) (x : Compact.Index) (compact : t.com
     (d : Frames.Disjoint t.frames) : Result (List {r : Row // t.Finds r}) := do
   let ⟨o⟩ ← x.check
   let finder ← Frames.Finder.new t.frames
-  x.all.attach.mapM fun
+  let rows ← x.all.attach.mapM fun
     | ⟨none,_⟩ => throw "a row of __unwind_info names a missing encoding, personality or exception table"
     | ⟨some r,mem⟩ =>
       if defers : mode r.found.encoding = t.dwarf then
@@ -83,8 +99,14 @@ private def Tables.compactRows (t : Tables) (x : Compact.Index) (compact : t.com
         | ⟨none,_⟩ => throw s!"no frame in __eh_frame for the function at {r.found.start}"
         | ⟨some g,hit⟩ => do
           let ⟨start⟩ ← need (g.start = r.found.start) s!"another function's frame for the one at {r.found.start}"
-          return ⟨_,Tables.deferred compact o d mem defers hit start⟩
-      else return ⟨r,Tables.direct compact o mem defers⟩
+          let first := ⟨_,Tables.deferred compact o d mem defers hit start⟩
+          if zero : r.found.encoding%2^24 = 0 then
+            return first :: (finder.between r.found.start r.stop).filterMap fun ⟨g,inside⟩ =>
+              if low : r.found.start ≤ g.start then some ⟨_,Tables.searched compact o d mem defers zero inside low⟩
+              else none
+          else return [first]
+      else return [⟨r,Tables.direct compact o mem defers⟩]
+  return rows.flatten
 
 /-- Whether a pointer leads to a function, here or in another image. -/
 def Header.function (h : Header) (b : ByteArray) (pointers : List Pointer) (a : Nat) : Bool :=
@@ -146,8 +168,11 @@ where
       Result {rows : List Row // Unwinding b h pointers rows} := do
     let ⟨sound⟩ ← needAll (rows.map (·.val)) (Row.Sound b h pointers) fun r =>
       s!"the unwind row at {r.found.start} names something that is not there"
-    let ⟨reach⟩ ← need (matched serves (Frames.sorted t.frames) (rows.map (·.val)) = true)
-      "a frame in __eh_frame disagrees with its row in __unwind_info"
+    let frames := Frames.sorted t.frames
+    let ⟨reach⟩ : PLift (matched serves frames (rows.map (·.val)) = true) ←
+      if h : matched serves frames (rows.map (·.val)) = true then pure ⟨h⟩ else
+        let start := ((unmatched serves frames (rows.map (·.val))).map (·.start)).getD 0
+        throw s!"the frame in __eh_frame of the function at {start} disagrees with its row in __unwind_info"
     return ⟨rows.map (·.val),⟨t,read,fun r mem => by
         obtain ⟨s,_,rfl⟩ := List.mem_map.mp mem
         exact s.property,

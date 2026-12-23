@@ -147,6 +147,30 @@ def many(arch):
     return "\n".join([*lines, ".subsections_via_symbols", ""])
 
 
+def far_frames():
+    """Frames past the 24-bit offset of a compact row, so that both linkers let functions share one."""
+    frame = """.long 4f-3f
+3: .long .-Lcommon
+.set Lto_{0}, _{0}-.
+.quad Lto_{0}
+.quad 2
+{1}
+.byte 14, {2}
+.p2align 3
+4:
+"""
+    # The first frame has 16 MiB of augmentation data that nothing reads.
+    long = ".uleb128 1 << 24\n.space 1 << 24"
+    return "\n".join([
+        ".text", *(f".globl _{name}\n_{name}: nop\nret" for name in ("long", "far", "farther")),
+        ".section __TEXT,__eh_frame,coalesced,no_toc+strip_static_syms+live_support", ".p2align 3",
+        'Lcommon: .long 2f-1f\n1: .long 0\n.byte 1\n.asciz "zR"\n.byte 1, 120, 16, 1, 16, 12, 7, 8, 144, 1\n.p2align 3\n2:',
+        *(frame.format(*fields) for fields in (("long", long, 16), ("far", ".byte 0", 32), ("farther", ".byte 0", 48))),
+        ".section __LD,__compact_unwind,regular,debug", ".p2align 3",
+        *(f".quad _{name}\n.long 2, 0x4000000\n.quad 0, 0" for name in ("long", "far", "farther")),
+        ".subsections_via_symbols", ""])
+
+
 def run(*args, ok=True, env=None):
     result = subprocess.run([str(a) for a in args], text=True, capture_output=True, env={**os.environ, **(env or {})})
     if ok and result.returncode:
@@ -388,6 +412,7 @@ def main():
             (tmp / arch / "system.tbd").write_text(SYSTEM)
             small = ".globl _many0\n_many0:\n ret\n.subsections_via_symbols\n"
             jobs += [(arch, *item) for item in {**SOURCES, "many.s": many(arch), "small.s": small}.items()]
+        jobs.append(("x86_64", "far.s", far_frames()))
         list(pool.map(lambda j: compile_(*j), jobs))
 
         def link(linker, arch, name, args):
@@ -457,6 +482,15 @@ def main():
             assert patched > 1, f"{arch}: only {patched} patches"
             return dir_ / "out", arch
 
+        def far(linker):
+            path = link(linker, "x86_64", "far.dylib", ["-dylib", "far.o"])
+            report, text = check(path)
+            assert report, text
+            rows = [int(row[0]) for row in report["unwind"]]
+            assert rows == [a + b for a in rows[:1] for b in (0, 2, 4)], f"{path}: {rows}"
+            entries = re.findall(r"function offset=(0x\w+)", run("llvm-objdump", "--macho", "--unwind-info", path).stdout)
+            assert len(set(entries)) < 5, f"{path}: the far functions do not share a row"
+
         def frames_only(job):
             """Without __unwind_info, the unwinder reads all of __eh_frame."""
             path, arch = job
@@ -478,6 +512,7 @@ def main():
         images = list(pool.map(test, jobs))
         small = [i for i in images if i[0].name == "libsmall.dylib"]
         list(pool.map(frames_only, small))
+        list(pool.map(far, LINKERS))
         images += [f.result() for f in rusts + edits]
 
         def reject(job):
