@@ -107,10 +107,15 @@ def stage (o : LinkFinish.Options) (x : Image) : LinkFinish.Stage where
 
 /-! ## Before the link -/
 
+/-- An object without the parts that nothing loads, but still with its ELF header. The sections and symbols have
+been read. -/
+def slim (f : LinkFinish.Options) (o : ObjectFile) : ObjectFile :=
+  if f.loadedOnly then {o with bytes := o.bytes.extract 0 64} else o
+
 /-- Apply the options that change the names of an input. -/
 def edit (f : LinkFinish.Options) (o : Options) (name : String) (hide : Bool) (b : ByteArray) : Result ObjectFile := do
   let changed ← if f.wrap.isEmpty && !hide then pure none else f.plain name hide b
-  Resolved.plain o <$> ObjectFile.read name (changed.getD b)
+  slim f <$> Resolved.plain o <$> ObjectFile.read name (changed.getD b)
 
 /-- Put the selected files in place of the inputs, in their folded form. The
 libraries that the first pass kept come after them, because definitions in

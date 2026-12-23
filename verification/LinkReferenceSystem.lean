@@ -3,6 +3,7 @@ import LinkReferenceNeeded
 import SystemLinkFinish
 import LinkStaticLower
 import CoreLinkArchive
+import CoreLinkTasks
 import LinkReferenceSystemScript
 
 /-! Links with a dynamic loader, and static PIEs. Read a job's settings
@@ -124,7 +125,8 @@ def Reader.object [Disk m] (r : Reader) (name : String) (hide : Bool) (b : ByteA
 def openArchive [Disk m] (r : Reader) (path : String) (b : ByteArray) (whole : Bool) : m Input := do
   let members ← CoreLink.Archive.load path b
   -- Archives can hold files for other tools, such as Rust metadata.
-  let files ← (members.toList.filter fun x => SystemLink.isElf x.data).mapM fun x => r.object x.path (r.finish.excluded path) x.data
+  let files ← Disk.lift <| CoreLink.separately (fun x => SystemLink.Finish.edit r.finish r.options x.path (r.finish.excluded path) x.data)
+    (members.toList.filter fun x => SystemLink.isElf x.data)
   return .archive files.toArray whole
 
 mutual

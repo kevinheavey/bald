@@ -76,6 +76,24 @@ main:
 .section .note.GNU-stack,"",@progbits
 """
 
+# Two unwind records for one address, as subsection 0 is empty. LLD makes room for both in the search
+# table, and then keeps only the first.
+EMPTY = """
+.section .text.main,"ax",@progbits
+.subsection 1
+.globl main
+.type main,@function
+main: .cfi_startproc
+  xor %eax,%eax
+  ret
+.cfi_endproc
+.size main,.-main
+.subsection 0
+nothing: .cfi_startproc
+.cfi_endproc
+.section .note.GNU-stack,"",@progbits
+"""
+
 # Four functions with two bodies. Clang marks those whose address is used.
 FOLD = """
 int printf(const char *, ...);
@@ -369,6 +387,26 @@ def kept(bench, check, clang, where):
         refuse_copies(check.tool, out, good, copies, args, list(spots.values()))
 
 
+def empty(bench, check, clang, where):
+    (where/"empty.s").write_text(EMPTY)
+    run(clang, "-c", str(where/"empty.s"), "-o", str(where/"empty.o"))
+    args = bench.argv("gcc", "-pie", str(where/"empty.o"), "-o", str(where/"lld"))
+    run(bench.linkers["lld"], *args)
+    check(where/"lld", ["--flavor=ld.lld", *args])
+    good = (where/"lld").read_bytes()
+    header, = [p for p in range(64, 64+56*struct.unpack_from("<H", good, 56)[0], 56) if struct.unpack_from("<I", good, p)[0] == 0x6474e550]
+    table, size = (struct.unpack_from("<Q", good, header+at)[0] for at in (8, 32))
+    count, = struct.unpack_from("<I", good, table+8)
+    require(size > 12+8*count, ("LLD has filled its table", size, count))
+    copies = []
+    # Room for one row less than the count, and a count that includes the space behind the rows.
+    for at, form, value in ((header+32, "<Q", 4+8*count), (table+8, "<I", (size-12)//8)):
+        bad = bytearray(good)
+        struct.pack_into(form, bad, at, value)
+        copies.append(bad)
+    refuse_copies(check.tool, where/"lld", good, copies, ["--flavor=ld.lld", *args], ["missing frame", "unsorted search table"])
+
+
 def rust(bench, check, where):
     """The standard library has older objects, tables of distances and many private functions."""
     (where/"main.rs").write_text('fn main() { println!("{:?}", std::env::args().count().checked_add(1)); }')
@@ -527,6 +565,7 @@ def main():
                 pool.submit(tables, bench, check, folder("tables")),
                 pool.submit(folds, bench, check, options.clang, folder("folds")),
                 pool.submit(kept, bench, check, options.clang, folder("kept")),
+                pool.submit(empty, bench, check, options.clang, folder("empty")),
                 pool.submit(rust, bench, check, folder("rust"))]
         special = len(jobs)
         models = [pool.submit(*job) for job in threads(bench, check, options.clang, folder("threads"))]

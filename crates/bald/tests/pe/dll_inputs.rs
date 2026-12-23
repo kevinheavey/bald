@@ -527,3 +527,108 @@ fn incremental_links_follow_dll_changes() {
         &("provider.dll".to_owned(), vec![(0, "add".to_owned()), (1, "sub".to_owned())])
     );
 }
+
+/// `ld.lld` reads a DLL where the command line names it: a library after it
+/// does not take its names. GNU ld reads DLLs after every library.
+#[test]
+fn lld_reads_dll_inputs_in_their_place() {
+    let Some(mingw) = Mingw::find("x86_64-w64-mingw32") else {
+        eprintln!("skipping: x86_64 MinGW gcc/binutils not installed");
+        return;
+    };
+    let t = P::new();
+    let main = mingw.cc(&t, "main", "int add(int, int); int main(void) { return add(40, 2); }");
+    let first = mingw.dll(&t, "first", "int add(int a, int b) { return a + b; }", &[]);
+    let second = mingw.dll(&t, "second", "int add(int a, int b) { return a - b; }", &[]);
+    let member = mingw.cc(&t, "member", "int add(int a, int b) { return a * b; }");
+    let library = t.path("libmember.a");
+    run(mingw.tool("ar").arg("rcs").arg(&library).arg(&member));
+    let lld = bald_test_support_base::bald_as(t.dir.path(), "ld.lld");
+    let lld = lld.to_str().unwrap();
+    for (linker, inputs, expected) in [
+        (lld, [&first, &library, &second], Some("first.dll")),
+        (lld, [&library, &first, &second], None),
+        (lld, [&second, &first, &library], Some("second.dll")),
+        (BALD, [&first, &library, &second], None),
+    ] {
+        let mut args = vec![std::ffi::OsStr::new("--no-fork"), main.as_os_str()];
+        args.extend(inputs.map(|input| input.as_os_str()));
+        let image = t.path("order.exe");
+        output(&mut mingw.link(linker, &image, &args));
+        let imports = mingw.imports(&image);
+        let provider = imports.iter().find(|(_, entries)| entries.iter().any(|(_, name)| name == "add"));
+        assert_eq!(provider.map(|(name, _)| name.as_str()), expected, "{linker} {inputs:?}");
+    }
+}
+
+/// An optional reference to a DLL's data takes the address auto-import gives
+/// the name once something else needs it: another object, or GNU ld's `-u`.
+/// `ld.lld` leaves optional references null.
+#[test]
+fn optional_data_references_follow_an_auto_import() {
+    for triple in ["i686-w64-mingw32", "x86_64-w64-mingw32"] {
+        let Some(mingw) = Mingw::find(triple) else {
+            eprintln!("skipping: {triple} MinGW gcc/binutils not installed");
+            continue;
+        };
+        let t = P::new();
+        let library = t.path("libdata.dll.a");
+        let out_implib = format!("-Wl,--out-implib,{}", library.display());
+        let dll = mingw.dll(&t, "data", "__declspec(dllexport) int value = 40;", &[&out_implib]);
+        let main = mingw.cc(
+            &t,
+            "main",
+            "extern __attribute__((weak)) int value; int other(void);\n\
+             int main(void) { return (&value ? value : 1) + other(); }",
+        );
+        let strong = mingw.cc(&t, "strong", "extern int value; int other(void) { return value - 38; }");
+        let none = mingw.cc(&t, "none", "int other(void) { return 2; }");
+        // GCC reads it through a strong `.refptr.value` on x64.
+        let (undefined, unneeded) = if triple.starts_with("i686") { ("_value", 3) } else { ("value", 42) };
+        for provider in [&library, &dll] {
+            for (other, options, expected) in
+                [(&strong, &[][..], 42), (&none, &["-u", undefined][..], 42), (&none, &[][..], unneeded)]
+            {
+                let mut args = os(options);
+                args.extend([main.as_os_str(), other.as_os_str(), provider.as_os_str()]);
+                let (image, _, _) = mingw.link_both(&t, &args);
+                assert_exit(&image, expected);
+            }
+        }
+    }
+}
+
+/// GNU ld leaves an i386 import library's trampoline out of the image when
+/// only its slot is used, but still reports another definition of its name.
+#[test]
+fn unused_i386_import_trampolines_conflict_with_definitions() {
+    let Some(mingw) = Mingw::find("i686-w64-mingw32") else {
+        eprintln!("skipping: i686 MinGW gcc/binutils not installed");
+        return;
+    };
+    let t = P::new();
+    let library = t.path("libadd.dll.a");
+    let out_implib = format!("-Wl,--out-implib,{}", library.display());
+    mingw.dll(&t, "add", "__declspec(dllexport) int add(int a) { return a + 1; }", &[&out_implib]);
+    let main = "__declspec(dllimport) int add(int); int other(void);\nint main(void) { return add(1) + other(); }";
+    let main = mingw.cc(&t, "main", main);
+    let clash = mingw.cc(&t, "clash", "int add(int a) { return a + 33; } int other(void) { return 40; }");
+    let weak =
+        mingw.cc(&t, "weak", "__attribute__((weak)) int add(int a) { return a; } int other(void) { return 40; }");
+    for options in [&[][..], &["--gc-sections"][..]] {
+        let args = |object: &'_ Path| -> Vec<std::ffi::OsString> {
+            let inputs = [main.as_os_str(), object.as_os_str(), library.as_os_str()].map(Into::into);
+            options.iter().map(Into::into).chain(inputs).collect()
+        };
+        let clashing = args(&clash);
+        let clashing: Vec<_> = clashing.iter().map(AsRef::as_ref).collect();
+        for (linker, message) in [("i686-w64-mingw32-ld", "multiple definition"), (BALD, "duplicate symbol `_add`")] {
+            let out = mingw.link(linker, &t.path("clash.exe"), &clashing).output().unwrap();
+            assert!(!out.status.success() && stderr(&out).contains(message), "{linker} {options:?}: {}", stderr(&out));
+        }
+        let kept = args(&weak);
+        let kept: Vec<_> = kept.iter().map(AsRef::as_ref).collect();
+        let (image, _, _) = mingw.link_both(&t, &kept);
+        assert_exit(&image, 42);
+    }
+}

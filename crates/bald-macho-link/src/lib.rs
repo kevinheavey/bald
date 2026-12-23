@@ -446,7 +446,8 @@ pub fn link<'link>(
     section_boundaries.complete(&mut out_secs, opts.header)?;
     // Remapped images cannot place new atoms by their original section names.
     // Synthetic reserves would also collide with explicit rename destinations.
-    if opts.header.incremental && opts.header.section_renames.is_empty() && opts.header.segment_renames.is_empty() {
+    let renamed = !(opts.header.section_renames.is_empty() && opts.header.segment_renames.is_empty());
+    if opts.header.incremental && !renamed && bald_macho_incremental_fits::empty_sections_fit(out_secs.len()) {
         bald_macho_core::add_incremental_sections(&mut out_secs);
     }
     // armv7k objects carry compact unwind, which bald cannot yet turn into

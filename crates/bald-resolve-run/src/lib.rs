@@ -360,6 +360,9 @@ pub fn resolve_finish<'link>(
         wrap,
         script: script_layout,
     } = *options;
+    if !relocatable {
+        bald_elf_reserved_symbols::check_table_bases(&mid, files, symbols.ld_lld, pic && !allow_multiple_definitions)?;
+    }
     let script_layout = script_layout.as_deref();
     // With no replacing SECTIONS script, define the standard image bounds.
     let standard_symbols = script_layout.is_none_or(|script| script.insert().is_some() || script.default_precedes);
@@ -413,7 +416,7 @@ pub fn resolve_finish<'link>(
         bald_resolve_wrap_metadata::apply(par, files, wrap, &file_globals, &mut shards, name_hash_keys, &mut globals);
     }
     let default_bounds = gnu_bounds.then(|| {
-        bald_resolve_defsym::default_bounds(
+        bald_resolve_assign::default_bounds(
             &mut shards,
             &mut globals,
             name_hash_keys,

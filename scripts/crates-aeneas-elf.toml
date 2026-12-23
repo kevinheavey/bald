@@ -5,6 +5,7 @@
 [models]
 "bald_layout_script_input_order.tree_order" = "fail"
 "alloc.slice.Slice.sort_by" = "fun s f => bald_par.sort.stable (fun a b => do let (o, _) ← coreopsfunctionFnMutFPairShared0TSharedTOrderingInst.call_mut f (a, b); ok o) s"
+"alloc.slice.Slice.sort_by_key" = "fun s f => bald_par.sort.stable (fun a b => do let (x, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f a; let (y, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f b; corecmpOrdInst.cmp x y) s"
 "core.char.methods.Char.is_digit" = "fun c r => do let d ← core.char.methods.Char.to_digit c r; ok d.isSome"
 # The index of a merged section, which no theorem reads.
 "bald_parallel_write.SeededOnce" = "Option T"
@@ -123,6 +124,8 @@ fun places hash same => do
 "Ahead" = "Unit"
 "Ahead.step" = "fun ahead => ok ahead"
 "lld_order" = "fail"
+# The order with a linker script that has INSERT.
+"sort_inserted" = "fun _ _ _ _ => fail .undef"
 # The first NUL, whichever SIMD path finds it.
 "nul_len" = "fun s => ok (Std.Usize.ofNatCore (s.val.findIdx (·.val = 0)) (by have := s.property; have := List.findIdx_le_length (p := fun x : Std.U8 => decide (x.val = 0)) (xs := s.val); scalar_tac))"
 # A ragged table is the list of its rows, which always fit in memory.
@@ -732,6 +735,22 @@ roots = ["crate::output_name"]
 cases = "OutputNamesCases"
 modules = { Straight = [], OutputNames = ["collector_exact", "output_name_exact", "canonical_exact"] }
 
+[layout-builtin-order]
+roots = ["crate::sort", "crate::sort_lld", "crate::sort_execute_only", "crate::sort_read_only_first"]
+include = ["bald_layout_merge_types::_", "bald_output_section_bits::_", "bald_address_domains::_", "bald_elf_types::_", "bald_layout_default_names::small_rank", "bald_layout_default_names::small_target", "bald_layout_default_names::plt_parts", "bald_layout_default_names::lld_small_data", "bald_layout_default_names::small_data", "bald_layout_default_names::ppc64_small_data", "bald_layout_default_names::foreign_table"]
+opaque = ["crate::sort_inserted"]
+functions = ["bald_layout_default_names.named_by_default_script", "bald_gnu_default_order.nonalloc_tie"]
+labels = true
+parallel = true
+cases = "SectionOrderCases"
+modules = { Straight = [], SectionKeys = ["lld_key", "gnu_key"], SectionOrder = ["sort_exact", "sort_lld_exact", "read_only_first", "execute_only", "lld_order"] }
+
+[layout-script-order]
+roots = ["crate::rank::section_rank"]
+include = ["bald_elf_types::_"]
+cases = "RankBandsCases"
+modules = { Straight = [], RankBands = ["bands"], RankNames = ["read_only_exact", "rank_exact"] }
+
 [layout-common-storage]
 roots = ["crate::pack_checked"]
 include = ["bald_arithmetic::_", "bald_input_types::GlobalId"]
@@ -878,6 +897,14 @@ include = ["bald_input_types::_", "bald_input_origin::Origin", "bald_input_origi
 types = ["bald_global_name.ShortBytes", "bald_input_decompress.sections.Overrides", "bald_input_facts.section_sizes.SectionSizes", "bald_input_facts.symbol_features.SymbolFeatures", "bald_input_relocations.lazy.LazyRelocations", "bald_input_relocations.RelaTables", "bald_input_storage.LinkStorage", "bald_section_class.SectionClass", "bald_section_class.features.NameFlags", "bald_section_class.features.SectionFeatures"]
 cases = "SymbolStepCases"
 modules = { Straight = [], SymbolStep = ["step_exact"], SymbolWalk = ["settled"], SymbolWinner = ["winner_exact"], ShardWalk = ["walk_exact"], ShardWinner = ["shard_exact"] }
+
+[resolve-bind-undefined]
+roots = ["crate::bind::bind_all", "crate::bind::pending"]
+include = ["bald_resolve_types::_", "bald_elf_reserved_symbols::_", "bald_elf_types::_", "bald_input_types::_", "bald_resolve_section_names::marker_visibility"]
+types = ["bald_global_name.ShortBytes"]
+functions = ["bald_global_name.ShortBytes.get", "bald_byte_search.find", "core.num.U8.is_ascii_alphabetic", "core.num.U8.is_ascii_alphanumeric"]
+cases = "UndefinedNamesCases"
+modules = { Straight = [], LoopRounds = [], UndefinedNames = ["pending_exact", "bind_exact", "all_exact"] }
 
 [layout-bin-constructors]
 roots = ["crate::sort_gnu_inits"]

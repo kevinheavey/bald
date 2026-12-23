@@ -68,8 +68,8 @@ impl<F: FnMut(Operand) -> Result<()>, const INTERFACE: bool, const TABLES: bool>
     }
     pub(super) fn atomic(&mut self) -> Result<()> {
         match self.reader.u32()? {
-            0..=2 | 0x10..=0x4e => self.memarg()?,
-            3 => ensure!(self.reader.byte()? == 0, "nonzero atomic fence byte"),
+            0..=2 | 0x10..=0x4e => self.ordered_memarg::<true>()?,
+            3 => ensure!(self.reader.byte()? <= 1, "invalid atomic ordering"),
             0x4f..=0x5b => {
                 ensure!(self.reader.u32()? <= 1, "invalid atomic ordering");
                 self.reader.u32()?;

@@ -3031,18 +3031,18 @@ fn static_reference_pair(t: &TestDir) -> (PathBuf, PathBuf) {
     (gnu, exe)
 }
 
-/// ld.lld does not count an R_*_NONE as a reference that makes an undefined
-/// symbol an error (ARM exidx names `__aeabi_unwind_cpp_pr0` this way); GNU
-/// ld does, and any other relocation to the name still does in both.
+/// An R_*_NONE is a reference that makes an undefined symbol an error, in GNU
+/// ld and in LLD 23, which excepts ARM alone (its exidx names
+/// `__aeabi_unwind_cpp_pr0` this way). LLD 18 excepted every machine.
 #[test]
-fn ld_lld_ignores_undefined_symbols_named_only_by_r_none() {
+fn undefined_symbols_named_only_by_r_none_are_errors_but_on_arm_in_ld_lld() {
     let Some(mut t) = TestDir::x86_64() else { return };
     let start = ".globl _start\n_start: ret\n.globl nosuch\n.reloc ., R_X86_64_NONE, nosuch\n";
     let none = t.object("none.s", start);
     let abs = t.object("abs.s", &format!("{start}.reloc ., R_X86_64_64, nosuch\n"));
     let bald_lld = stage_lld(&t);
     for (linker, object, ok) in
-        [(&bald_lld, &none, true), (&bald_lld, &abs, false), (&bald_bfd_executable(), &none, false)]
+        [(&bald_lld, &none, false), (&bald_lld, &abs, false), (&bald_bfd_executable(), &none, false)]
     {
         let out = Command::new(linker).args(["-static", "-o"]).arg(t.path("out")).arg(object).output().unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr);
@@ -3054,6 +3054,18 @@ fn ld_lld_ignores_undefined_symbols_named_only_by_r_none() {
             assert!(reported, "{stderr}");
         }
     }
+    if !bald_test_support_base::elf_tools::available("clang") {
+        eprintln!("skipping: the ARM case requires clang");
+        return;
+    }
+    let arm = t.path("arm.o");
+    let source = t.write("arm.s", ".globl _start\n_start: bx lr\n.reloc ., R_ARM_NONE, nosuch\n");
+    let mut clang = Command::new("clang");
+    output_ok(clang.args(["--target=armv7-linux-gnueabihf", "-c", "-o"]).arg(&arm).arg(&source), "arm object");
+    output_ok(
+        Command::new(&bald_lld).args(["-m", "armelf_linux_eabi", "-static", "-o"]).arg(t.path("out")).arg(&arm),
+        "ld.lld on ARM",
+    );
 }
 
 /// Only a strong data definition with file contents takes a name over from

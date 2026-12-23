@@ -201,4 +201,4 @@ Out of scope: `rel` `retpolineplt` `mark-plt` `call-nop` `noreloc-overflow` `nos
 `start-stop-visibility` `common` `nocommon` `unique` `nounique` `unique-symbol` `x86-64-baseline` `x86-64-v2`
 `x86-64-v3` `x86-64-v4` `rewrite-endbr` `lam-u48` `lam-u57` `memory-seal` `rodynamic` `indirect-extern-access`
 `noindirect-extern-access` `execute-only` `force-bti` `pac-plt` `gcs`
-`gcs-report` `gcs-report-dynamic` `bti-report` `dead-reloc-in-nonalloc`
+`gcs-report` `gcs-report-dynamic` `bti-report` `dead-reloc-in-nonalloc` `memtag-mode`

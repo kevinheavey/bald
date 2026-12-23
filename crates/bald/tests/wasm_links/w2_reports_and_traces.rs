@@ -79,6 +79,45 @@ fn maps_list_segments_without_symbols() {
     }
 }
 
+/// A symbol at the end of its segment is listed under that segment, not under
+/// whatever follows it in memory or under `.bss`.
+#[test]
+fn maps_list_end_symbols_with_their_segment() {
+    let Some(w) = W::new() else { return };
+    let object = w.asm(
+        "map_ends",
+        ".section .rodata.first,\"\",@\n.int32 1\n.globl first_end\nfirst_end:\n.size first_end,0\n\
+         .section .data.last,\"\",@\n.int32 2\n.globl last_end\nlast_end:\n.size last_end,0\n",
+    );
+    let (out, map) = (w.path("map_ends.wasm"), w.path("map_ends.map"));
+    let map_flag = format!("--Map={}", map.display());
+    for (linker, extra) in [(LLD, &[][..]), (BALD, &[]), (BALD, &["--no-incremental"])] {
+        let flags = ["--no-entry", "--no-gc-sections", "--global-base=65536", &map_flag, p(&object), "-o", p(&out)];
+        w.run_ok(linker, &[&flags, extra].concat());
+        let text = std::fs::read_to_string(&map).unwrap();
+        // Bald's file offsets differ on purpose (PARITY.md).
+        let rows: Vec<String> = (text.lines())
+            .skip_while(|line| !line.ends_with(" DATA"))
+            .skip(1)
+            .take_while(|line| !line.contains("CUSTOM"))
+            .map(|line| {
+                let mut fields = line.split_whitespace();
+                let (address, _, size) = (fields.next().unwrap(), fields.next(), fields.next().unwrap());
+                format!("{address} {size} {}", fields.next().unwrap().rsplit(':').next().unwrap())
+            })
+            .collect();
+        let expected = [
+            "10000 4 .rodata",
+            "10000 4 (.rodata.first)",
+            "10004 0 first_end",
+            "10004 4 .data",
+            "10004 4 (.data.last)",
+            "10008 0 last_end",
+        ];
+        assert_eq!(rows, expected, "{linker:?} {extra:?}: {text}");
+    }
+}
+
 #[test]
 fn trace_extraction_and_gc_reports() {
     let Some(w) = W::new() else { return };

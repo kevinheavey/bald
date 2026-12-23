@@ -457,7 +457,7 @@ fi
                  --exe LinkRetainedReplay --exe LinkGuardReplay --exe LinkGuardRuntimeReplay
                  --exe LinkParallelReplay --exe LinkPatchReceiptReplay --exe LinkPatchForecast --exe LinkPatchBulk
                  --exe LinkHistoryArchReplay --exe LinkHistoryFrameReplay
-                 --exe LinkReferenceMain --exe LinkReferenceLinker --exe LinkReferenceExtendedOutput --exe LinkCfaReplay)
+                 --exe LinkReferenceMain --exe LinkReferenceLinker --exe LinkReferenceCompare --exe LinkReferenceExtendedOutput --exe LinkCfaReplay)
     fi
     compile_modules "${replays[@]}" RelrCodec RelrHistory RelrPublished RelrScan RelrRefinement RelrDecisions RelrOrder \
         RelrConvergence RelrStoreCore RelrStoreReads RelrStore RelrMapping RelrFileHistory RelrMappedHistory RelrDirectory RelrEndToEnd \
@@ -478,7 +478,7 @@ fi
         RelrPlannerMir RelrPlannerSpans RelrPlanner \
         RelrRevision RelrRevisionPlan RelrRevisionHistory RelrRevisionProof \
         RelrRevisionStore RelrRevisionLoader RelrRevisionExecute RelrRevisionRollback RelrPlannerSources \
-        LinkResolve LinkResolveArchive LinkResolveOrder LinkResolveAgreed LinkResolveCorrect LinkResolveSections LinkResolveVisibility \
+        LinkResolve LinkResolveArchive LinkResolveOrder LinkResolveAgreed LinkResolveArchives LinkResolveCorrect LinkResolveSections LinkResolveVisibility \
         LinkResolveContract LinkResolveExamples LinkLayoutCore LinkLayout LinkLayoutClosure LinkLayoutThunk \
         LinkPlan LinkHistory LinkResolveTargets LinkObjects LinkAudit LinkForward LinkCertificate \
         LinkReference LinkReferenceNames LinkReferenceLayout LinkReferenceStore LinkReferenceElf LinkReferenceBuild \

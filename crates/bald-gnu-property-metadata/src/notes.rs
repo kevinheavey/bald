@@ -1,10 +1,12 @@
 //! Validate loader-facing PAuth notes without selecting an output ABI.
 use crate::pauth::{CoreInfo, PROPERTY};
 use anyhow::Result;
+use bald_elf_property_read::Reader;
 
 pub fn core_elf64(data: &[u8], big: bool, align: u64, lld: bool) -> Result<Option<CoreInfo>> {
     let mut core = None;
-    for (kind, bytes) in bald_elf_property_read::read_checked(data, big, false, align, lld, |_, _| true)
+    let reader = if lld { Reader::LldLibrary } else { Reader::Gnu };
+    for (kind, bytes) in bald_elf_property_read::read_checked(data, big, false, align, reader, |_, _| true)
         .map_err(|error| bald_error::implementation::message(error.message))?
     {
         if kind != PROPERTY {

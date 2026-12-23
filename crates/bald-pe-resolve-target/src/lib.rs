@@ -184,7 +184,9 @@ pub fn resolve_name(
             return Ok(RelocTarget::image(0, None));
         }
         if let Some(&fallback_name) = context.coff_weak.get(name) {
+            // GNU's auto-import of `x` replaces every optional default of `x`.
             if name == original
+                && fallback_name.strip_prefix(b"__imp_") != Some(name)
                 && let Some(value) = absolute_fallback()
             {
                 return Ok(RelocTarget::absolute_value(value));

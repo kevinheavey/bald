@@ -88,7 +88,7 @@ def exported (o : Options) (l : Linkage) : List Key :=
         | .inside .. | .absolute _ | .layout _ => true
         | _ => false) &&
       -- `x@@V` has one row, under its plain name.
-      (!g.name.contains '@' || match l.definition k with
+      (!CoreLink.Split.has g.name '@' || match l.definition k with
         | some (_,s) => s.name == g.name
         | none => true) &&
       (o.kind == .shared || o.exportDynamic || used.contains g.name ||

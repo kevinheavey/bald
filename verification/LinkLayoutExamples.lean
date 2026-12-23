@@ -27,8 +27,11 @@ private def bounds (k : Kind) (lo hi : Int) : IO Unit := do
       unless loaded i r == x % modulus do throw (IO.userError "wrong sign extension")
 
 private def checkThunk : IO Unit := do
-  let a : Probe := ⟨0,100,5,105,13,113,300,200,40⟩
-  let b : Probe := ⟨17,117,22,122,30,130,300,200,40⟩
+  -- The pointers name the jump as the calls do, or the body.
+  for entry in [300,200] do checkPublic entry
+where checkPublic (entry : Nat) : IO Unit := do
+  let a : Probe := ⟨0,100,5,105,13,113,entry,300,200,40⟩
+  let b : Probe := ⟨17,117,22,122,30,130,entry,300,200,40⟩
   let make := fun p : Probe => [p.call,p.ptr,p.relative] ++ p.extra
   let some img := fresh 45 (make a ++ make b).eraseDups | throw (IO.userError "bad thunk fixture")
   unless Coherent img [a,b] do throw (IO.userError "thunk refused")
@@ -38,9 +41,16 @@ private def checkThunk : IO Unit := do
     let bad := {img with bytes := fun k => if k == n then (img.bytes k + 1) % 256 else img.bytes k}
     if Coherent bad [a,b] then throw (IO.userError s!"accepted changed byte {n}")
   -- Every field remains individually correct. Only address equality is broken.
-  let c := { b with entry := b.body, jump := 0 }
-  let some split := fresh 45 (make a ++ make c) | throw (IO.userError "bad split fixture")
+  let c := { b with entry := 500-entry }
+  let some split := fresh 45 (make a ++ make c).eraseDups | throw (IO.userError "bad split fixture")
   if Coherent split [a,c] then throw (IO.userError "accepted inconsistent public entries")
+  -- One caller may name the body while another names the jump, but no pointer a third place.
+  let d := { b with entry := 200, callee := 200, jump := 0 }
+  let some both := fresh 45 (make {a with entry := 200} ++ make d) | throw (IO.userError "bad mixed fixture")
+  unless Coherent both [{a with entry := 200},d] do throw (IO.userError "mixed calls refused")
+  let e := { a with entry := 250 }
+  let some lost := fresh 45 (make e) | throw (IO.userError "bad pointer fixture")
+  if Coherent lost [e] then throw (IO.userError "accepted a pointer to neither place")
 
 private def checkSpans : IO Unit := do
   let literals := (List.range 32768).reverse.map fun i =>

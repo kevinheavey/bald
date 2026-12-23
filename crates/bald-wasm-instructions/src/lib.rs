@@ -44,12 +44,20 @@ impl<F: FnMut(Operand) -> Result<()>, const INTERFACE: bool, const TABLES: bool>
         Ok(())
     }
     fn memarg(&mut self) -> Result<()> {
+        self.ordered_memarg::<false>()
+    }
+    /// `ORDERED` for atomic accesses, where the relaxed-atomics proposal's
+    /// flag 32 puts a memory ordering byte before the offset.
+    fn ordered_memarg<const ORDERED: bool>(&mut self) -> Result<()> {
         let mut flags = self.reader.u32()?;
         if flags & 64 != 0 {
             flags ^= 64;
             self.reader.u32()?;
         }
         ensure!(flags < 64, "malformed memop alignment");
+        if ORDERED && flags & 32 != 0 {
+            self.reader.byte()?;
+        }
         self.reader.u64()?;
         Ok(())
     }

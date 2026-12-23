@@ -20,6 +20,10 @@ structure State where
 @[noinline] def State.split (s : State) : Choosing × State := (s.chosen,{s with chosen := {}})
 theorem State.split_exact (s : State) : split s = (s.chosen,{s with chosen := {}}) := rfl
 
+/-- The same for the offers, which would be copied for each member of an archive. -/
+@[noinline] def State.release (s : State) : HashMap String Nat × State := (s.offers,{s with offers := {}})
+theorem State.release_exact (s : State) : release s = (s.offers,{s with offers := {}}) := rfl
+
 def State.load (s : State) (x : Candidate) : Result State := do
   let (chosen,s) := s.split
   return {s with chosen := ← chosen.load x}
@@ -71,8 +75,9 @@ def add (fuel : Nat) (s : State) (x : Candidate) : Result State := do
   if s.wants x then
     return ← pull fuel (← s.load x) (mentions x)
   if x matches .shared .. then return s
-  let offers := x.listed.foldl (init := s.offers) fun m name => m.insertIfNew name s.members.size
-  return {s with members := s.members.push x, offers}
+  let n := s.members.size
+  let (offers,s) := s.release
+  return {s with members := s.members.push x, offers := x.listed.foldl (init := offers) fun m name => m.insertIfNew name n}
 
 def pass (q : Request) (inputs : List Input) : Result Choosing := do
   let roots := q.wanted

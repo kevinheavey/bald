@@ -18,6 +18,13 @@ setup scripts. Only main saves them. Each job still checks the Charon
 pin and runs Lake to validate the library. When running locally, also run
 `lake build Aeneas.Control.Boolean Aeneas.Control.Branches` in the fork's `backends/lean` directory.
 
+The proofs of many crates import modules of `verification/`. The `crates` jobs take
+these from a cache of the last run on main, where each has a key of its source, all that it
+imports, and the Lean version ([compile-lean.py](../scripts/compile-lean.py), `BALD_LEAN_MODULES`).
+Modules that can read files while Lean compiles them are never kept. Everything about
+Bald's own code is checked anew, and the `relr` job compiles all of these modules
+from scratch in each run on main.
+
 CI caches the built tools. When the pin changes on `main`, [one job](../.github/workflows/aeneas-tools.yml)
 rebuilds them for all proof jobs.
 
@@ -443,10 +450,11 @@ The suite replaced 377 Kani harnesses:
   written, the byte of a name again records the strongest loaded one, if each write stores what
   `Definition::promotion` returns.
   [DrainRun](../verification/aeneas/DrainRun.lean): a drain that makes these decisions loads
-  the members that the reference linker loads, in any queue order, if the loaded members
+  the members that one search of the reference (`select`) loads, in any queue order, if they
   [agree with GNU ld's scan](link-resolve.md#proof-structure). Its steps are written by hand
   after `serial_step` and `append_rows`, which do not translate, and it takes the contents of
-  the table and of the live flags as given.
+  the table and of the live flags as given. The reference makes a search for each archive, so
+  this does not cover a link with several yet.
   [SeedRun](../verification/aeneas/SeedRun.lean) starts it from the references of the named
   files that `keeps_seed` keeps.
   [LoadRanks](../verification/aeneas/LoadRanks.lean): `bald_resolve_load_order::ranks` gives
@@ -583,6 +591,14 @@ The suite replaced 377 Kani harnesses:
   end. The class does not matter in the sections that GNU ld's own script writes. So a link has one section for each key, in the
   order in which its inputs bring the keys (`order_exact`). [HintedNames](../verification/aeneas/HintedNames.lean) has the same
   lookup for LLD mode, where only the name counts.
+  [RankBands](../verification/aeneas/RankBands.lean) and [RankNames](../verification/aeneas/RankNames.lean): the rank of every
+  output section, which is also the rank of the dynamic merge proofs.
+  [SectionKeys](../verification/aeneas/SectionKeys.lean) and [SectionOrder](../verification/aeneas/SectionOrder.lean): the final
+  order for x86-64 without a linker script. Sections without memory come last and `.tbss` comes before other zero-filled data
+  (`Final`). `lld_order` covers the sorts of LLD mode. In GNU mode `sort_exact` covers the main sort, and does not cover where
+  `bald-layout-gnu-notes` moves notes. It assumes that no `.plt.got` or `.plt.sec` is without memory or zero-filled, because GNU
+  ld puts those names beside `.plt`. Both take from the inputs that zero-filled data is writable and that nothing is both writable
+  and code. They say nothing about `--section-start`, `--section-ordering-file` and headerless images.
 - [InitPriorities](../verification/aeneas/InitPriorities.lean) and
   [ConstructorSort](../verification/aeneas/ConstructorSort.lean): in GNU mode Bald reads the priority of a
   constructor section as the reference does, and sorts by priority, then name, then input order. A
@@ -964,6 +980,11 @@ much. These tests replaced five harnesses:
 The two harnesses in [kept_text.rs](../crates/bald-section-hints/tests/kept_text.rs) are still on
 Kani: their names have twelve arbitrary bytes. Aeneas can translate the code since `32e45c4a` in
 the fork, which lets a function return a byte string literal.
+- [UndefinedNames](../verification/aeneas/UndefinedNames.lean): what Bald binds a name to if no object defines it, for a
+  static x86-64 link without libraries. `pending` lists exactly the candidates that nothing has defined. For each of them
+  `bind_all` takes one step and changes no other global. The name then stays undefined, is left to TLS relaxation, or is
+  defined by Bald, which happens only for names that the reference lets a linker define. The theorems assume distinct
+  numbers and a trait that answers questions about the script, sections and libraries of the link.
 
 ### Parallel code
 

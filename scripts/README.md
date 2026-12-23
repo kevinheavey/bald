@@ -1133,6 +1133,17 @@ add or replace a rival, or `NAME=` to drop one. Each Bald arm's outcome
 each step, every arm's binary runs the series' check command, and the run
 fails if their outputs differ.
 
+In a Cargo series each arm's output goes where Cargo puts the binary, under
+a target directory of the arm's own, and has Cargo's life: deleted before
+each link, hard-linked to `target/<profile>/` after it, and at a new path
+when a dependency's version changes the unit's hash. An arm starts there
+with no output and no cache. The summary counts those links and the ones
+that follow them, and gives what each arm's outputs and the caches beside
+them take on disk at the end. `--fixed-output` links every step to one
+path, over the previous output, as every run before 2026-12-23 did: do not
+compare times between the two. CMake keeps its outputs, so its series
+always runs that way.
+
 ```sh
 scripts/bench-incremental-series.py --series ruff-2026-12 --directory "$work/ruff-series" \
   --bald target/release/bald --rival mold=/home/user/reference/mold/target/release/mold \

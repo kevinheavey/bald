@@ -55,47 +55,6 @@ pub struct DefsymAliases<'a> {
 /// Aliases of names the linker makes, as `(alias, target)`.
 type LinkerAliases<'link> = Vec<(&'link [u8], &'link [u8])>;
 
-/// The GNU default script's unconditional assignments follow command-line
-/// definitions. Keep their IDs so the final restore needs no name lookups.
-pub struct DefaultBounds(Vec<GlobalId>);
-
-pub fn default_bounds<'link>(
-    shards: &mut NameIndex<'_>,
-    globals: &mut Vec<Global<'link>>,
-    keys: &NameHashKeys,
-    machine: u16,
-) -> DefaultBounds {
-    let mut names = vec![b"_edata".as_slice(), b"__bss_start", b"_end"];
-    match machine {
-        40 | 183 => names.extend([b"__bss_start__".as_slice(), b"__bss_end__", b"_bss_end__", b"__end__"]),
-        243 => names.extend([b"__DATA_BEGIN__".as_slice(), b"__SDATA_BEGIN__", b"__BSS_END__", b"__global_pointer$"]),
-        _ => {}
-    }
-    DefaultBounds(
-        names
-            .into_iter()
-            .map(|name| {
-                let id = intern_extra(shards, globals, keys, name);
-                globals[id.index()].def = Definition::LinkerDefined;
-                globals[id.index()].rank = RANK_STRONG;
-                id
-            })
-            .collect(),
-    )
-}
-
-impl DefaultBounds {
-    /// Evaluate earlier aliases first, preserving their observations of an
-    /// explicit definition, then install the default's final bound value.
-    pub fn restore(self, globals: &mut [Global<'_>], aliases: &mut LinkerAliases<'_>) {
-        aliases.retain(|(name, _)| !self.0.iter().any(|id| globals[id.index()].name() == *name));
-        for id in self.0 {
-            globals[id.index()].def = Definition::LinkerDefined;
-            globals[id.index()].rank = RANK_STRONG;
-        }
-    }
-}
-
 /// Bind assigned targets before their users even if an input already defines
 /// the target name. Merely retrying undefined targets captures the old input
 /// definition and its visibility. The iterative walk is linear for chains and
@@ -292,24 +251,6 @@ pub fn bind_just_symbol(
         global.visibility = merge_visibility(global.visibility(), borrowed.visibility);
     }
     None
-}
-
-/// A command-line undefined is a strong request even when its object references die.
-fn force_names<'link>(
-    arena: &mut bald_input_storage::LinkArena<'_, 'link>,
-    shards: &mut NameIndex<'_>,
-    globals: &mut Vec<Global<'link>>,
-    keys: &NameHashKeys,
-    names: &[bald_script_name::Name],
-) {
-    for name in names {
-        let name = arena.aligned_copy(name.as_bytes());
-        let index = intern_extra(shards, globals, keys, name);
-        let global = &mut globals[index.index()];
-        if global.strong_ref().is_none() || global.rank == RANK_UNDEF {
-            global.set_strong_ref(Some(bald_resolve_types::StrongReference::Forced));
-        }
-    }
 }
 
 /// GNU version nodes are absolute OBJECT symbols and obey explicit-definition rules.

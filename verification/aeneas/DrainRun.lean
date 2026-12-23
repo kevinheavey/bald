@@ -7,10 +7,11 @@ needs. The decisions are those of the Rust functions. The steps around them
 (`Drain`) are written by hand after `serial_step` and `append_rows`, for a
 link in which no name is contested. They assume that the table was built
 from the archives (`Built`), and that the table and the flags record the
-loaded files at each step (`At`). The drain then loads the members that the
-reference linker loads, whatever the order of the queue, if these agree with
-GNU ld's scan: each name that a loaded file wants has one loaded provider,
-and the scan reaches that one first (`Agreed`). -/
+loaded files at each step (`At`). The drain then loads the members that one
+search of the reference linker loads (`select`), whatever the order of the
+queue, if these agree with GNU ld's scan: each name that a loaded file wants has one loaded provider,
+and the scan reaches that one first (`Agreed`). The reference searches each
+archive on its own, so this is its result for a link with one archive. -/
 open Aeneas Aeneas.Std Result bald_resolve_extract_worklist
 open LinkResolve (Object Demand Served Offers Agreed Queued demands demands_of)
 namespace DrainRun
@@ -455,8 +456,8 @@ theorem run_exact {a : Archives} {reg xs live result : List Object} {queue : Lis
         (fun e m h => every e (by simp [hard,m,h]))
         (ih all (fun x h => grow x (first x h)) (List.rel_append (rest.imp fun _ _ s => s.mono grow) f))
 
-/-- The drain loads the members that the reference linker loads, if they
-agree with GNU ld's scan. The queue starts with every open reference of the
+/-- The drain loads the members that one search of the reference linker
+loads, if they agree with GNU ld's scan. The queue starts with every open reference of the
 named files. -/
 theorem drain_exact {a : Archives} {reg xs : List Object} {queue : List Entry} (agreed : Agreed reg a.pool xs)
     (distinct : a.pool.Nodup) (apart : ∀ o ∈ reg, o ∉ a.pool) (t : Drain a reg queue (reg ++ xs)) {ds : List Demand}

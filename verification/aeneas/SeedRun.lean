@@ -3,7 +3,7 @@ import DrainRun
 /-! The start of the drain. Bald lists the strong references and tentative
 definitions of the named files, and queues those that `keeps_seed` keeps
 once every named file is in the table. From there the drain loads the
-members that the reference linker loads. -/
+members that one search of the reference linker loads. -/
 open Aeneas Aeneas.Std Result bald_resolve_extract_worklist
 open LinkResolve (Object Demand Served Offers Agreed demands demands_of)
 namespace SeedRun

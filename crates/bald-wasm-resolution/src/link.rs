@@ -20,16 +20,31 @@ pub fn resolve(objects: &[Object], defs: &Definitions<'_>, r: Ref) -> Ref {
 }
 pub fn check_data_tls(objects: &[Object<'_>], a: Ref, b: Ref) -> Result<()> {
     let object = &objects[a.0];
-    let index = a.1;
+    let (index, other) = (a.1, b);
     let (a, b) = (&object.symbols[index], &objects[b.0].symbols[b.1]);
     ensure!(
         a.kind != 1
             || (a.flags ^ b.flags) & 0x100 == 0
-            || (a.undefined() && a.flags & 0x100 == 0 && b.flags & 0x100 != 0 && got_only(object, index)),
+            || (a.undefined() && a.flags & 0x100 == 0 && b.flags & 0x100 != 0 && got_only(object, index))
+            || (b.flags & 0x100 == 0 && may_be_tls(objects, other)),
         "TLS attribute mismatch for {}",
         a.name
     );
     Ok(())
+}
+/// Whether undefined data without the TLS flag stands for a thread-local
+/// variable that other inputs declare. wasm-ld's `-r` drops the flag of a
+/// symbol bitcode refers to, whose code reads the address from the GOT.
+#[cold]
+pub fn may_be_tls(objects: &[Object<'_>], r: Ref) -> bool {
+    let object = &objects[r.0];
+    let symbol = &object.symbols[r.1];
+    symbol.kind == 1
+        && symbol.undefined()
+        && got_only(object, r.1)
+        && (object.code.iter().chain(&object.data)).flat_map(|chunk| object.relocs(chunk).iter()).any(|relocation| {
+            matches!(relocation.kind, 7 | 13) && relocation.symbol_index().is_some_and(|index| index.0 as usize == r.1)
+        })
 }
 /// An unused, GOT-only or debug-only declaration carries no non-TLS address
 /// use. (wasm-ld checks no undefined reference's TLS attribute.)

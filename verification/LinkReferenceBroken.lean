@@ -7,9 +7,11 @@ programs that others link, for example without an entry point. -/
 namespace LinkReference.Broken
 open LinkObjects LinkPlan LinkResolve Relr.Elf
 
-/-- Names that a linker can define itself. C reserves the leading underscore. -/
+/-- Names that a linker can define itself. C reserves the leading underscore.
+GNU ld also defines .startof.X and .sizeof.X for an output section X. -/
 def Reserved (n : SymbolName) : Prop :=
-  n.bytes.head? = some 95 ∨ n.bytes ∈ ["etext","edata","end"].map LinkReserved.ascii
+  n.bytes.head? = some 95 ∨ n.bytes ∈ ["etext","edata","end"].map LinkReserved.ascii ∨
+    (LinkReserved.ascii ".startof.").isPrefixOf n.bytes ∨ (LinkReserved.ascii ".sizeof.").isPrefixOf n.bytes
 
 instance (n) : Decidable (Reserved n) := by unfold Reserved; infer_instance
 

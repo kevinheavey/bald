@@ -47,7 +47,21 @@ assume the site's role as a call or pointer and the supplied placement.
   several providers. Any order loads the reference's members if, for each name
   that a loaded object still wants, one loaded member has it, and GNU ld's
   scan reaches that member first. The scan goes from the object that wants the
-  name to the end of the archives and then around from the start.
+  name to the end of the pool and then around from the start.
+
+  All of these are about one search (`select`) of one pool, after every named
+  file. That is the reference's result for one archive. With several it
+  searches one after another in the order of the command and repeats a group
+  until nothing is added (`finish` in
+  [LinkReferenceMixedGroup](../verification/LinkReferenceMixedGroup.lean)).
+  [Passes.exact](../verification/LinkResolveArchives.lean) covers these
+  repeated searches. They load a given set of members if the set fits the
+  order of the visits (`Fits`): whenever another member has a name that a
+  loaded file wants, the visits reach a loaded provider first, and each
+  loaded member has a name that no other loaded file has.
+  [finish_fits](../verification/LinkReferenceArchives.lean) says so for
+  `finish` itself, if the group has no group in it. A command with several
+  groups, and Bald's drain, are not connected to it yet.
 * [losers_exact](../verification/LinkResolveCorrect.lean) says a section is
   masked exactly when it belongs to a group preceded by another group of
   the same signature. Every member of a losing group is removed before

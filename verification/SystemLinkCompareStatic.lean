@@ -24,9 +24,7 @@ to be there, as in the inputs. -/
 def metadata (x : Image) (b : ByteArray) : Result Unit := do
   let name := ".rustc"
   let own := x.plan.link.source.files.toList.flatMap fun f => (f.sections.toList.filter fun d =>
-    d.name == name && !d.alloc && d.size != 0).map fun d =>
-      let from_ := number f.bytes (number f.bytes 40 8+64*d.index+24) 8
-      (d.align,f.bytes.extract from_ (from_+d.size))
+    d.name == name && !d.alloc && d.size != 0)
   if own.isEmpty then return
   let start := number b 40 8
   let names := number b (start+64*number b 62 2+24) 8
@@ -35,10 +33,11 @@ def metadata (x : Image) (b : ByteArray) : Result Unit := do
     if start != 0 && View.text b (names+number b p 4) == letters name then some p else none | throw s!"missing ({name})"
   let first := number b (p+24) 8
   let mut at_ := 0
-  for (align,data) in own do
-    at_ := alignUp at_ align
-    require ((b.extract (first+at_) (first+at_+data.size)).data == data.data && at_+data.size ≤ number b (p+32) 8) s!"changed contents of ({name})"
-    at_ := at_+data.size
+  for d in own do
+    at_ := alignUp at_ d.align
+    require (d.data.size == d.size && (b.extract (first+at_) (first+at_+d.size)).data == d.data.data &&
+      at_+d.size ≤ number b (p+32) 8) s!"changed contents of ({name})"
+    at_ := at_+d.size
 
 /-- The bounds of the relocations that a program without a dynamic section applies itself. -/
 def startup (b : ByteArray) : Result (Option (Nat × Nat)) := do
