@@ -1746,8 +1746,9 @@ prefix and takes three bytes when replaced by a NOP.
 GNU-style COFF symbol tables omit the section and file symbols GNU ld lists.
 
 GNU-style PE scripts do not support `MEMORY`/`PHDRS`, separate load addresses
-or ICF. A script that puts common symbols in more than one output section is
-refused, and so is `--just-symbols`.
+or ICF, and `--just-symbols` is refused. Common symbols may go to several
+output sections: each goes where the script puts those of the first file with
+its largest copy.
 
 A PE script section with no contents gets no header, as in GNU ld, but its
 symbol assignments still take effect and it still moves dot to its address. An

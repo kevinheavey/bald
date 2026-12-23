@@ -108,15 +108,14 @@ impl Prepared<'_> {
         let built = [self.runtime_pseudo_reloc.filter(|t| t.2 != 0).map(|t| t.0), self.script_reloc.map(|t| t.0)]
             .into_iter()
             .chain(self.delay_layout.iter().flat_map(|d| [Some(d.data), Some(d.writable)]));
-        for out in fed.chain(tables.into_iter().chain(imports).chain(built).flatten()) {
+        let commons = self.script_commons.iter().filter_map(|common| Some(common.elsewhere?.0));
+        for out in fed.chain(commons).chain(tables.into_iter().chain(imports).chain(built).flatten()) {
             if let Some(slot) = only.get_mut(self.canonical(out).index()) {
                 *slot = false;
             }
         }
         only
     }
-    /// Eligibility for native metadata reservations before final output merges.
-    #[inline]
     /// Whether an external definition of `name` lost its section to
     /// /OPT:REF: it still settled the name when symbols resolved. Scans every
     /// symbol, so only rare diagnostics ask.

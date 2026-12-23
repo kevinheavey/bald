@@ -20,7 +20,8 @@ pub fn place(prepared: &mut Prepared<'_>, objects: &[CoffObject<'_>], opts: &PeO
         return Ok(());
     }
     // A script can put data after the commons it does not name.
-    if let Some(out) = prepared.common_out.filter(|&out| prepared.script_outputs.contains(&Some(out))) {
+    let commons = prepared.script_commons.iter().filter_map(|common| Some(common.elsewhere?.0));
+    for out in commons.chain(prepared.common_out).filter(|&out| prepared.script_outputs.contains(&Some(out))) {
         prepared.outsecs[out.index()].initialized_size = None;
     }
     let mut membership = vec![0u8; prepared.outsecs.len()];
@@ -138,7 +139,12 @@ pub fn layout<'a>(
         }
         if program.commons.iter().any(Option::is_some) {
             prepared.common_spans.clear();
-            for (common, off) in prepared.script_commons.iter().zip(program.commons) {
+            for (common, off) in prepared.script_commons.iter_mut().zip(program.commons) {
+                if let Some((_, old)) = &mut common.elsewhere {
+                    let off = off.unwrap_or(*old);
+                    changed |= std::mem::replace(old, off) != off;
+                    continue;
+                }
                 let off = off.context("PE script left a common symbol unplaced")?;
                 changed |= prepared.common_place.insert(common.name, off) != Some(off);
                 prepared.common_spans.push((off, common.size));

@@ -287,3 +287,84 @@ fn references_to_discarded_definitions_are_cleared() {
         }
     }
 }
+
+/// Two objects whose common symbols, `ca` and `cs` of the first and `cb` and
+/// `large` of the second, `.data` refers to between two marks.
+fn commons(t: &P, target: &str, pointer: &str) -> [PathBuf; 2] {
+    let first = format!(
+        "\t.text\n\t.globl start\nstart:\n\tret\n\t.data\n\t.long 0x5a5a1234\n\t{pointer} ca, cb\n\
+         \t.rva cs, large\n\t.long 0x5a5a5678\n\t.comm ca, 16, 4\n\t.comm cs, 4, 2\n\t.comm large, 8, 3\n"
+    );
+    let second = "\t.data\n\t.long 7\n\t.comm cb, 20, 5\n\t.comm cs, 4, 2\n\t.comm large, 64, 4\n";
+    [t.assemble("first", target, &first), t.assemble("second", target, second)]
+}
+
+/// A script that put common symbols in more than one output section was
+/// refused. Each goes with the first file that has its largest copy.
+#[test]
+fn commons_go_to_the_section_that_names_their_file() {
+    let Some(t) = mc_tools(&[]).then(P::new) else { return };
+    let head = ".text __image_base__ + 0x1000 : { *(.text) }";
+    for (target, pointer) in TARGETS.into_iter().zip([".quad", ".long"]) {
+        let [first, second] = commons(&t, target, pointer);
+        let inputs = [&*first, &*second];
+        let script = format!(
+            "SECTIONS {{ {head} .data BLOCK(0x1000) : {{ *(.data) }}
+             .fast BLOCK(0x1000) : {{ LONG(9) f = .; *first*(COMMON) fe = .; LONG(5) }}
+             .bss BLOCK(0x1000) : {{ s = .; *(COMMON) se = .; }} }}"
+        );
+        let image = link(&t, target, &script, &[], &inputs);
+        let at = |name| symbol(&image, name);
+        let (fast, bss) = (at("f"), at("s"));
+        assert_ne!(fast.0, bss.0, "{target}");
+        for (names, start, end) in [(["ca", "cs"], fast, at("fe")), (["cb", "large"], bss, at("se"))] {
+            for name in names {
+                let place = at(name);
+                assert!(place.0 == start.0 && (start.1..end.1).contains(&place.1), "{target} {name}: {place:?}");
+            }
+        }
+        assert!(at("ca").1 % 16 == 0 && at("cb").1 % 32 == 0 && at("large").1 % 16 == 0, "{target}");
+        // The bytes in the file around them, and references to them.
+        let bytes = std::fs::read(&image).unwrap();
+        let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        let rva = |name| {
+            let (section, offset) = symbol(&image, name);
+            sections(&image)[section as usize - 1].1 + offset
+        };
+        let start = bytes.windows(4).position(|bytes| bytes == 0x5a5a_1234_u32.to_le_bytes()).unwrap() + 4;
+        let width = if pointer == ".quad" { 8 } else { 4 };
+        assert_eq!(u64::from(word(start + 2 * width)), rva("cs"), "{target}");
+        assert_eq!(u64::from(word(start + 2 * width + 4)), rva("large"), "{target}");
+        assert_eq!(u64::from(word(start + width) - word(start)), rva("cb") - rva("ca"), "{target}");
+
+        // Those no pattern names go to the section of the first `COMMON`.
+        let script = format!(
+            "SECTIONS {{ {head} .data BLOCK(0x1000) : {{ *(.data) }} .bss BLOCK(0x1000) : {{ *(.bss) }}
+             .fast BLOCK(0x1000) : {{ mark = .; LONG(1) *first*(COMMON) }} }}"
+        );
+        let image = link(&t, target, &script, &[], &inputs);
+        let fast = symbol(&image, "mark").0;
+        assert!(["ca", "cs", "cb", "large"].iter().all(|name| symbol(&image, name).0 == fast), "{target}");
+    }
+}
+
+/// References to common symbols a script discards are cleared too.
+#[test]
+fn references_to_discarded_commons_are_cleared() {
+    let Some(t) = mc_tools(&[]).then(P::new) else { return };
+    for (target, pointer) in TARGETS.into_iter().zip([".quad", ".long"]) {
+        let [first, second] = commons(&t, target, pointer);
+        for (pattern, all) in [("*(COMMON)", true), ("*first*(COMMON)", false)] {
+            let script = format!(
+                "SECTIONS {{ /DISCARD/ : {{ {pattern} }} .text __image_base__ + 0x1000 : {{ *(.text) }}
+                 .data BLOCK(0x1000) : {{ *(.data) }} .bss BLOCK(0x1000) : {{ *(COMMON) }} }}"
+            );
+            let image = std::fs::read(link(&t, target, &script, &[], &[&first, &second])).unwrap();
+            let start = image.windows(4).position(|bytes| bytes == 0x5a5a_1234_u32.to_le_bytes()).unwrap() + 4;
+            let width = if pointer == ".quad" { 8 } else { 4 };
+            let zero = |at: usize, len: usize| image[start + at..start + at + len].iter().all(|&byte| byte == 0);
+            assert!(zero(0, width) && zero(2 * width, 4), "{target} {pattern}");
+            assert_eq!((zero(width, width), zero(2 * width + 4, 4)), (all, all), "{target} {pattern}");
+        }
+    }
+}

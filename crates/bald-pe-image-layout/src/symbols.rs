@@ -484,6 +484,10 @@ fn add_synthetic_definitions<'a>(symbols: &mut Symbols<'a>, prepared: &Prepared<
             symbols.definitions.insert_if_absent(name, Def::synthetic(base + offset, common));
         }
     }
+    for (common, (out, offset)) in prepared.script_commons.iter().filter_map(|c| Some((c, c.elsewhere?))) {
+        let rva = prepared.outsecs[out.index()].rva + offset;
+        symbols.definitions.insert_if_absent(common.name, Def::synthetic(rva, out));
+    }
     for (name, out) in [
         (b"__CTOR_LIST__".as_slice(), prepared.ctor_list_out),
         (b"__DTOR_LIST__".as_slice(), prepared.dtor_list_out),
