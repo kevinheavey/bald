@@ -12037,6 +12037,7 @@ version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-providers",
+ "bald-args-diagnostics",
  "bald-args-macho",
  "bald-error-core",
  "bald-input-load",

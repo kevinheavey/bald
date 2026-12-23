@@ -742,6 +742,9 @@ impl<'a> Lto<'a> {
                 },
             )?
         };
+        for warning in self.compiled()?.take_warnings() {
+            diagnostics.warn(format_args!("{warning}"));
+        }
         self.tasks = output.keys().copied().collect();
         self.dirty = false;
         Ok(output.into_values().collect())

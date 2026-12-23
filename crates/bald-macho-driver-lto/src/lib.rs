@@ -25,6 +25,7 @@ pub fn run_lto<'link>(
     input_context: &InputContext<'link>,
     state: &mut LoadedState<'link>,
     request: &LoadRequest<'_, '_>,
+    diagnostics: &bald_args_diagnostics::Diagnostics,
     roots: &[&[u8]],
     phase: &mut dyn FnMut(&str),
     dylib_exports: &mut DylibExports<'link, '_>,
@@ -297,6 +298,9 @@ pub fn run_lto<'link>(
                 }
             }
         };
+        for warning in lto.take_warnings() {
+            diagnostics.warn(format_args!("{warning}"));
+        }
         // An index-only link may still emit a regular native object.
         if index_only {
             if let Some(path) = &request.options.object_path_lto {

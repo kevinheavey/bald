@@ -23,6 +23,7 @@ bald-llvm-lto.workspace = true
 bald-llvm-lto-types.workspace = true
 bald-llvm-lto-adapter.workspace = true
 bald-args-macho.workspace = true
+bald-args-diagnostics.workspace = true
 bald-macho-driver-archive.workspace = true
 bald-macho-driver-paths.workspace = true
 bald-macho-input.workspace = true

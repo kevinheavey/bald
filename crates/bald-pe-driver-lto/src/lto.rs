@@ -402,6 +402,11 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         self.tuning.thin_lto.as_ref().and_then(|thin| thin.suffix_replace.as_deref())
     }
 
+    /// LLVM's warnings from the code generation so far.
+    pub fn take_warnings(&self) -> Vec<String> {
+        self.session.as_ref().map_or_else(Vec::new, Session::take_warnings)
+    }
+
     pub fn add_whole_bitcode(&mut self, archive_members: &mut bald_coff_archive::BitcodeMembers) {
         if !archive_members.is_empty() {
             self.whole_bitcode.extend(archive_members.drain());

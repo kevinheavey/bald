@@ -127,6 +127,7 @@ pub fn load<'link>(
             input_context,
             &mut state,
             &request,
+            diagnostics,
             &roots,
             phase,
             &mut |state, extra_roots| {

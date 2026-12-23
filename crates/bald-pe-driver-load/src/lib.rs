@@ -801,6 +801,7 @@ pub fn load<'link>(
         });
     };
     drop(late_wrapping);
+    warnings.extend(lto.take_warnings().into_iter().map(Into::into));
     let mut imports = imports;
     if !direct_dll_paths.is_empty() {
         for import in &mut imports {
