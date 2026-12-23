@@ -146,17 +146,22 @@ pub fn harmless(
             if keys.contains(stable.as_str()) {
                 continue;
             }
-            // An object a patch laid out again does not record its
-            // sections; one it added sections to records them all.
+            // An object a patch added sections to records them all; one it
+            // laid out again, those it laid out, unless an older Bald did.
             let record = shelf.state.and_then(|state| state.objects.iter().find(|object| object.key == stable));
-            let present = record.map(|record| record.present.as_ref().ok_or_else(untold)).transpose()?;
+            let present = record.map(|record| match &record.present {
+                Some(present) => Ok(present.iter().map(|&(index, address)| (index as usize, address)).collect()),
+                None if record.placed.is_empty() => Err(untold()),
+                None => Ok(record.placed.iter().map(|&(index, address)| (index as usize, address)).collect()),
+            });
+            let present: Option<rustc_hash::FxHashMap<usize, u64>> = present.transpose()?;
             let data = object(shelf, path).ok_or_else(untold)?;
             let elf = Elf::parse(data).ok_or_else(untold)?;
             let table = elf.sections.iter().position(|section| section.kind == SHT_SYMTAB).ok_or_else(untold)?;
             let symbols = elf.symbols(par, table).ok_or_else(untold)?;
             let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch()).ok_or_else(untold)?;
-            let kept = |section: usize| match present {
-                Some(present) => present.iter().any(|&(index, _)| index as usize == section),
+            let kept = |section: usize| match &present {
+                Some(present) => present.contains_key(&section),
                 None => blob.jobs.keys().any(|job| job.index() == section),
             };
             let defined = |symbol: &&Symbol| {
@@ -226,8 +231,8 @@ pub fn harmless(
                 gone.extend(elf.symbol_name(table, *symbol).map(<[u8]>::to_vec));
             }
             for &section in &sections {
-                let place = |index: usize| match present {
-                    Some(present) => present.iter().find(|&&(at, _)| at as usize == index).map(|&(_, address)| address),
+                let place = |index: usize| match &present {
+                    Some(present) => present.get(&index).copied(),
                     None => blob.jobs.iter().find(|(job, _)| job.index() == index).and_then(|(_, &(at, _))| {
                         // A section the link gave room but no bytes has nothing to relocate or unwind.
                         if at == u64::MAX { Some(u64::MAX) } else { loaded_at(image, at) }

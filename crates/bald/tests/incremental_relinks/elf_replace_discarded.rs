@@ -134,3 +134,41 @@ fn a_zero_filled_variable_the_link_discarded_comes_back_once() {
     session.step("main.c", &main("note(6); n = noted(6) + 1"), "7\n");
     session.step("main.c", &main("note(6); n = noted(6) + count() * 10"), "16\n");
 }
+
+/// Edits that stop calling the functions of one unchanged object one by one.
+/// A full link discards each, unwind record and all, so a patch lays the
+/// object out again without it, and has to know what it laid out to do so
+/// for the next.
+#[test]
+fn an_object_loses_one_function_after_another() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    let flags = ["-fPIE", "-pie", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections"];
+    let session = Session { dir, driver: "gcc", flags: &flags, objects: &["main.o", "far.o"] };
+    let far = "__attribute__((noinline)) static int shared(int x) { return x * 3; }\nint table[] = {5, 6, 7};\n\
+        int one(int x) { return shared(x) + 1; }\nint two(int x) { return shared(x) + table[x]; }\n\
+        int three(int x) { return one(x) * 2; }\nint four(int x) { return x - 1; }\n";
+    std::fs::write(dir.join("far.c"), far).unwrap();
+    session.run("0", &[&["-O1", "-fno-inline", "-c", "far.c"][..], &flags].concat());
+    let main = |value: &str| {
+        format!(
+            "#include <stdio.h>\nint one(int), two(int), three(int), four(int);\n\
+             int main(void) {{ printf(\"%d\\n\", {value}); return 0; }}\n"
+        )
+    };
+    session.step("main.c", &main("one(1) + two(1) + three(1) + four(1)"), "21\n");
+    session.step("main.c", &main("one(1) + two(1) + three(1) + four(2)"), "22\n");
+    for (value, expected) in [
+        ("one(1) + two(1) + three(1)", "21\n"),
+        ("one(1) + three(1)", "12\n"),
+        ("one(2)", "7\n"),
+        ("four(2)", "1\n"),
+        // What went comes back.
+        ("four(2) + two(2)", "14\n"),
+        ("four(3) + three(2)", "16\n"),
+        ("four(3)", "2\n"),
+    ] {
+        patched(&session.step("main.c", &main(value), expected));
+    }
+}
