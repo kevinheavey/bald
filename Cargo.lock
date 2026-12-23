@@ -1326,6 +1326,7 @@ version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-branch-chain",
+ "bald-elf-abi",
  "bald-elf-types",
  "bald-input-types",
  "bald-layout-placement",
