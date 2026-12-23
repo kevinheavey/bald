@@ -16986,11 +16986,13 @@ dependencies = [
  "bald-pe-arm64ec-names",
  "bald-pe-arm64ec-order",
  "bald-pe-arm64ec-thunks",
+ "bald-pe-export-request",
  "bald-pe-image-layout",
  "bald-pe-security",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
  "bald-pe-write-types",
+ "bald-test-support-pe-prepared",
  "bstr",
  "rustc-hash",
 ]

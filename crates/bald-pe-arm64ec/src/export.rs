@@ -10,6 +10,7 @@ use bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
 use bald_pe_arm64ec_order::{Range, chunk_machine};
 use bald_pe_write_prepare::Prepared;
 use bald_pe_write_types::InputSectionRef;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 /// The section lld-link puts them in, after `.text`.
 pub(crate) const SECTION: &[u8] = b".hexpthk";
@@ -51,6 +52,8 @@ pub(crate) struct Thunk {
 pub(crate) fn thunks(objects: &[CoffObject<'_>], prepared: &Prepared<'_>, entry: &[u8]) -> Vec<Thunk> {
     let mut references: Vec<(usize, usize, Vec<u8>)> = Vec::new();
     let mut defined_thunks: Vec<(usize, usize, Vec<u8>)> = Vec::new();
+    let mut referenced_names: FxHashSet<&[u8]> = FxHashSet::default();
+    let mut defined_names: FxHashSet<&[u8]> = FxHashSet::default();
     for (oi, object) in objects.iter().enumerate() {
         for (index, symbol) in object.symbols.iter().enumerate() {
             let name = object.symbol_name(symbol);
@@ -59,24 +62,25 @@ pub(crate) fn thunks(objects: &[CoffObject<'_>], prepared: &Prepared<'_>, entry:
             else {
                 continue;
             };
-            let list = if symbol.section_number > 0 {
-                &mut defined_thunks
+            let (list, names) = if symbol.section_number > 0 {
+                (&mut defined_thunks, &mut defined_names)
             } else if symbol.section_number == 0 && symbol.value == 0 {
-                &mut references
+                (&mut references, &mut referenced_names)
             } else {
                 continue;
             };
-            if !list.iter().any(|(o, s, _)| objects[*o].symbol_name(&objects[*o].symbols[*s]) == name) {
+            if names.insert(name) {
                 list.push((oi, index, function.to_vec()));
             }
         }
     }
     let defined_name = |(o, s, _): &(usize, usize, Vec<u8>)| objects[*o].symbol_name(&objects[*o].symbols[*s]);
-    references
-        .retain(|reference| !defined_thunks.iter().any(|defined| defined_name(defined) == defined_name(reference)));
+    references.retain(|reference| !defined_names.contains(defined_name(reference)));
     // The link makes its thunks in the order it meets their `EXP+` names:
     // the objects' references, then the entry point's and the exports'.
-    let referenced = |name: &[u8]| references.iter().position(|reference| defined_name(reference) == name);
+    let referenced: FxHashMap<&[u8], usize> =
+        references.iter().enumerate().map(|(at, reference)| (defined_name(reference), at)).collect();
+    let referenced = |name: &[u8]| referenced.get(name).copied();
     let hp = |function: &[u8]| [function, b"$hp_target"].concat();
     let targets: Vec<Vec<u8>> = (references.iter().chain(&defined_thunks))
         .flat_map(|(.., function)| [hp(function), function.clone()])
@@ -143,20 +147,23 @@ pub(crate) fn thunks(objects: &[CoffObject<'_>], prepared: &Prepared<'_>, entry:
             None => thunk.defines.clone(),
         }
     };
+    let mut by_name: FxHashMap<Vec<u8>, usize> =
+        thunks.iter().enumerate().rev().filter_map(|(at, thunk)| Some((thunk_name(thunk)?, at))).collect();
     // Exports an object's own thunk serves, by its name.
-    let mut custom_exports: Vec<(Vec<u8>, bstr::BString)> = Vec::new();
+    let mut custom_exports: FxHashMap<Vec<u8>, Vec<bstr::BString>> = FxHashMap::default();
     for (rank, (target, table, name)) in exports.into_iter().enumerate() {
-        if let Some(thunk) = thunks.iter_mut().find(|thunk| thunk_name(thunk).as_deref() == Some(name.as_slice())) {
-            thunk.exports.push(table.into());
+        if let Some(&at) = by_name.get(&name) {
+            thunks[at].exports.push(table.into());
             continue;
         }
-        if defined_thunks.iter().any(|defined| defined_name(defined) == name.as_slice()) {
-            custom_exports.push((name, table.into()));
+        if defined_names.contains(name.as_slice()) {
+            custom_exports.entry(name).or_default().push(table.into());
             continue;
         }
         let mangled = bald_pe_arm64ec_names::mangled(target);
         let definition = defined.get(target).or_else(|| defined.get(mangled.as_deref()?));
         if let Some(&(at, value, true)) = definition.filter(|&&(at, ..)| ec_code(at)) {
+            by_name.insert(name.clone(), thunks.len());
             made(&mut thunks, name, (at, value), rank + 1);
             thunks.last_mut().expect("the export's thunk").exports.push(table.into());
         }
@@ -181,10 +188,7 @@ pub(crate) fn thunks(objects: &[CoffObject<'_>], prepared: &Prepared<'_>, entry:
             let custom =
                 Some((InputSectionRef::from_indices_unchecked(object, section), u64::from(header.contribution_size())));
             let name = objects[object].symbol_name(&objects[object].symbols[symbol]);
-            let exports = (custom_exports.iter())
-                .filter(|(export, _)| export.as_slice() == name)
-                .map(|(_, target)| target.clone())
-                .collect();
+            let exports = custom_exports.remove(name).unwrap_or_default();
             thunks.push(Thunk { name: None, target: (at, value), entry: false, custom, defines: None, exports });
         }
     }
@@ -202,7 +206,7 @@ fn function_exports<'p>(prepared: &'p Prepared<'_>) -> Vec<(&'p [u8], &'p bstr::
         })
         .collect();
     // In the order the link met them, not the export table's.
-    let rank: rustc_hash::FxHashMap<&[u8], usize> =
+    let rank: FxHashMap<&[u8], usize> =
         prepared.export_order.iter().enumerate().map(|(at, name)| (name.as_slice(), at)).rev().collect();
     exports.sort_by_key(|(.., name)| rank.get(name.as_slice()).copied().unwrap_or(usize::MAX));
     exports
