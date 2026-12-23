@@ -173,7 +173,7 @@ pub fn place(
     // link's): it would clear the object's units, leaving holes in `.debug_*`.
     let dwarf = |name: &[u8]| bald_coff_types::section_family::is_dwarf(name);
     if detail.sections.iter().any(|s| dwarf(&state.outputs[s.out as usize].name))
-        || state.outputs.iter().any(|o| dwarf(&o.name))
+        || (state.keeps_dwarf || state.outputs.iter().any(|o| dwarf(&o.name)))
             && (0..object.sections.len()).any(|si| dwarf(object.section_name_at(si)))
     {
         return Err(format!("{} has DWARF sections a patch would not rewrite", object.name).into());

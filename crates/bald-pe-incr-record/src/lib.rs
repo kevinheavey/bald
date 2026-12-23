@@ -435,6 +435,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
                 .filter(|name| !inputs.definitions.contains_key(name))
                 .map(|name| name_key(name)),
         ),
+        keeps_dwarf: inputs.options.keep_dwarf,
         exports: Some(Box::new(bald_pe_incr_export_state::Exports::record(
             inputs.objects,
             bald_pe_incr_export_state::Link {

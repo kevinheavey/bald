@@ -15,6 +15,7 @@ mod dropped_uses;
 mod empty_section_symbols;
 mod export_directives;
 mod fixed_section_members;
+mod gained_dwarf;
 mod guard_publics;
 mod guard_stride;
 mod import_guid;
