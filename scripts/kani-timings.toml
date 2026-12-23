@@ -119,7 +119,6 @@ bald-macho-fat = 60
 bald-pe-lto-support = 10
 bald-pe-pseudo-reloc = 45
 bald-pe-write-validate = 50
-bald-reproduce = 45
 bald-section-hints = 50
 bald-validate-slots = 10
 

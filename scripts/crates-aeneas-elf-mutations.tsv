@@ -75,3 +75,8 @@ ScopeWord	input-selection	src/wasm.rs	"-b" | "--format" | "-format" => rest.next
 OperandMissing	input-selection	src/wasm.rs	ok_or(OperandError::Missing)	ok_or(OperandError::JoinedOnly)	[some (200, 0), some (2, 0), some (100, 1), some (0, 1)]	[some (100, 0), some (2, 0), some (100, 1), some (0, 1)]	BinaryScope	operand_exact
 SearchDefault	input-selection	src/wasm.rs	Self::OutputDefault => !pic,	Self::OutputDefault => pic,	(some false, some true)	(some true, some false)	BinaryScope	static_exact
 MarkerOpens	input-selection	src/wasm.rs	!std::mem::replace(&mut self.lazy, true)	std::mem::replace(&mut self.lazy, true)	some true	some false	BinaryScope	markers_exact
+GroupTail	reproduce	src/arguments.rs	if delimiter && head == "--" {	if !delimiter && head == "--" {	(some (some (true, 2), 0), some (some (false, 1), 1))	(some (some (false, 1), 1), some (some (true, 2), 0))	ArgumentGroups	next_exact
+GroupNext	reproduce	src/arguments.rs	rest.first().copied()	None	some (some (false, 1), 1)	some (some (false, 0), 2)	ArgumentGroups	next_exact
+GroupEnd	reproduce	src/arguments.rs	.min(rest.len())	.min(rest.len() / 2)	some (some (false, 2), 0)	some (some (false, 1), 1)	ArgumentGroups	next_exact
+MachoRole	reproduce	src/arguments.rs	"-sectcreate" | "-segcreate" | "-sectorder" =>	"-sectcreate" | "-sectorder" =>	[some (some true), some (some true), some (some false), some none]	[some (some true), some none, some (some false), some none]	ArgumentGroups	option_role
+MachoFile	reproduce	src/arguments.rs	if index == 2 =>	if index == 1 =>	[some 1, some 1, some 8]	[some 1, some 8, some 1]	ArgumentGroups	replayed_word
