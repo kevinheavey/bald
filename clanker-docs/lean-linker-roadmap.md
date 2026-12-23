@@ -332,7 +332,7 @@ two names share both (`Clear` in [BaldStages](../verification/aeneas/BaldStages.
 - `object_parse_impl` only boxes the result, and the archive and LTO routes before it pass on the bytes of the file.
 
 **Assumptions about merged strings and constants.** The [theorems](aeneas.md#merged-strings-and-constants)
-are about single functions. Stream 84 should remove the last two:
+are about single functions. Stream 84 should remove the last of these:
 
 - From 65,536 fragments on, unless most are distinct, Bald takes two strings for equal if their two hashes (117 bits) and
   lengths are equal. It never compares the bytes, so the theorems are about links without such a collision.
@@ -342,10 +342,9 @@ are about single functions. Stream 84 should remove the last two:
   [SimdWide](../verification/aeneas/SimdWide.lean) prove this in a translation of their own. What is assumed is that both translations mean the same function.
 - A new allocation is a list of zeros, a `Vec` that moves into the arena keeps its elements, and a prefetch does nothing.
 - Each result is stored once, by one worker, and read after the shards have joined.
-- `dedup_frags` calls the two loops as the theorems expect: per shard and output name, over the sections in input order,
-  with the records and results between two offsets of the scan.
-- The parallel scan of a large section (`bald-layout-bin-merge-parts`) and the grouped route (`bald-layout-bin-merge-grouped`)
-  give the tables of the serial one.
+- `dedup_frags` and `finish_merge_dedup` meet `Computed` in [MergeStage](../verification/aeneas/MergeStage.lean): a table comes from
+  a scan of its own section, and each row is the result of its fragment, moved by the base of its shard. This also covers
+  the parallel scan of a large section (`bald-layout-bin-merge-parts`) and the grouped route (`bald-layout-bin-merge-grouped`).
 
 **Done when** one theorem covers a complete static x86-64 link and its
 assumptions concern only the compiler, OS, libraries and translation tool.
@@ -881,15 +880,15 @@ and asks for no GOT slot. `ScanClaim` itself is open.
   and `collect` in `bald-undefined-references`, before the scan. Both use closures that wait for stream 75. The proof
   also needs the strong references and ranks of names from stream 81, which `Bound` does not mention yet.
 
-**Stream 84, now:** `Merged` [follows](../verification/aeneas/BaldStageEntries.lean) from the tables of the merged sections
-(`merged_of_tables`), and [every target](../verification/aeneas/BaldStageSited.lean) has the parts that this needs (`sited`). About [the shipped code](aeneas.md#merged-strings-and-constants) it is proved which sections Bald merges, that a scan cuts
-one exactly into its strings or constants, that the sort by shard keeps their order, and that two results
-either do not overlap or share a place and have equal bytes.
+**Stream 84, now:** `Merged` holds for every target (`merged_of_computed` in [MergeStage](../verification/aeneas/MergeStage.lean)),
+if Bald uses its merge functions as `Computed` says. About [the functions themselves](aeneas.md#merged-strings-and-constants) it is
+proved which sections Bald merges, that a scan cuts one exactly into its strings or constants, that the sort by shard
+keeps their order, and that two results either do not overlap or share a place and have equal bytes.
 
 **Next**
-- Prove that `dedup_frags` runs the loops as `exact_rests` and `hashed_rests` in
-  [MergeRows](../verification/aeneas/MergeRows.lean) expect. It needs the closures of stream 75.
-- Prove the shard bases in `bald-layout-bin-merge-finish` (`Laid`), then get `MergeTables` from these theorems.
+- Prove the fields of `Computed`. `rests` follows from `exact_rests` and `hashed_rests` once `dedup_frags`
+  translates, which needs the closures of stream 75, and from the shard bases in `bald-layout-bin-merge-finish`.
+- `cut` needs that the bytes, flags and entry size of a part are those of the section that Bald reads. That is stream 79's claim.
 - Cover the lookup tables (`FragStarts`, which already translates), the removal of dead fragments, whole sections that
   are equal, the parallel scan and the grouped route.
 - The theorems say what a function returns, if it returns. Prove that it does (`complete`).

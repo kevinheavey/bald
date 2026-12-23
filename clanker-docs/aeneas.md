@@ -2078,6 +2078,8 @@ of five crates together, since one table passes through all of them.
 - [MergeExpand](../verification/aeneas/MergeExpand.lean): a section's table has the result of each fragment in input order.
 - [MergeRows](../verification/aeneas/MergeRows.lean) puts these together: two rows either do not overlap or
   share a place and have equal bytes.
+- [MergeStage](../verification/aeneas/MergeStage.lean) reaches [stage 84](link-reference.md#the-stages-of-bald) from there. Its `Computed`
+  lists what the callers of these functions still have to do right.
 
 [What they assume](lean-linker-roadmap.md#stream-10-rust-equivalence) is in the roadmap. They use
 [PartialLoop](../verification/aeneas/PartialLoop.lean), whose `Gives m p` says that whatever `m` returns has the property `p`. A loop then
