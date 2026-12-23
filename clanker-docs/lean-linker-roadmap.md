@@ -51,13 +51,13 @@ have all passed on a recent `main`, fetch and see what changed since:
 - If something did, rerun the checks that read it, then look again.
 
 Push finished work to your session's own branch before you start, so that it is not lost
-with the container. After three failed tries, leave it there and tell stream 13
-(other formats) or 107 (proofs), who merge it.
+with the container. After three failed tries, leave it there and tell stream 107,
+which merges it.
 
 **Don't wait for CI.** A full run takes an hour or two. Run the tests and proofs that your
 change affects locally, push, and take the next item. Where a stream says that
 something passes in CI, a passing local run and a CI job that includes it are enough.
-Only streams 13 and 107 start or follow the proof workflows (`aeneas.yml` and `kani.yml`).
+Only stream 107 starts or follows the proof workflows (`aeneas.yml` and `kani.yml`).
 If something can't run locally, such as a Mach-O program on a Mac, start only the workflow
 for it and carry on while it runs. If a run is all that is left, say in your final
 report what is unconfirmed, and finish.
@@ -84,7 +84,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [75 to 95](#streams-75-to-95-prove-an-elf-link) | The parts of 10 and 11 | See [the order](#streams-75-to-95-prove-an-elf-link) |
 | **Other formats** | | |
 | [12](#stream-12-shared-core) | Code that every format imports | Finished |
-| [13](#stream-13-integration) | Merge the format streams and keep CI passing | Now |
+| [13](#stream-13-integration) | Merge the format streams and keep CI passing | Finished |
 | [14 to 19](#pecoff-streams-14-to-19) | Parts of the PE/COFF linker | Finished |
 | [20 to 25](#webassembly-streams-20-to-25) | Parts of the WebAssembly linker | Finished |
 | [26 to 31](#mach-o-streams-26-to-31) | Parts of the Mach-O linker | Finished |
@@ -516,7 +516,8 @@ Own the merges, `scripts/check-lean-formats.py` and the `formats` jobs in
 - Look for the same code in two formats and send it to stream 12.
 - Settle type changes that affect several streams.
 
-**Done when** the other format streams are finished.
+**Done when** the other format streams are finished. They are, so stream 107 now follows
+the `formats` jobs and merges any later work on these formats.
 
 ### PE/COFF: streams 14 to 19
 
