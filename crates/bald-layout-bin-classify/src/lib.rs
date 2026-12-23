@@ -235,6 +235,8 @@ fn prepass_file<'link, const COMMON: bool>(
         relocatable: naming.relocatable,
         keep_text_prefix: naming.keep_text_prefix,
         merge_sections: naming.merge_sections,
+        // Only stricter: a disagreement here leaves the verdict to `validate_lld`.
+        unique: false,
     };
     // Parse-time hints decide ordinary sections without their headers.
     let hints = (naming.lld && script.is_none() && !naming.relocatable && obj.place_hints.len() == obj.sections.len())
