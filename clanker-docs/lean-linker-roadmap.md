@@ -1159,7 +1159,7 @@ For deleting them, this is what replaces each. The old names are in `LinkReferen
 | `GcRuntime.reachable` | `Live.Kept.frame` |
 | `GcRuntime.omitted` | `Live.Selection.sections` |
 | `GcOrdinary.selected` | `Choosing.compete_exact`, `Choosing.History.groups` |
-| `GcOrdinary.strong_iff` | `ObjectFile.summary_exact`, `Lazy.needed_iff` |
+| `GcOrdinary.strong_iff` | `ObjectFile.summary_exact`, `Lazy.needed_iff`, `Trimmed.exact_`, `needed_chosen` |
 | `GcTables.preserved`, `placed`, `ordered`, `compacted` | `Frames.rebuild_exact`, `section_loaded` |
 | `GcRuntime.cell` | `Live.Selection.copied` |
 | `sharedLibrary`, `Provider.admitted`, `InputFile.identity` | `SharedFile.read_exact` |
@@ -1172,9 +1172,11 @@ In these cases the new theorem says something else, because the linker does. Ask
 - `Archives.indexed`: the linker reads the symbols of each member and ignores the index of the archive.
 - `GcTables.*` and `GcRuntime.cell`: it keeps a needed exception table or section of type pointers whole, instead of removing
   the entries of dead functions. Only `.eh_frame` is copied record by record.
-- `GcOrdinary.strong_iff`: LLD's --as-needed counts the references of dead sections, which the older command left out.
 - `Pie.reachable`: a program publishes what any library of the link mentions. The older command also followed libraries that only
   other libraries name.
+
+The linker still differs from LLD in one case: LLD also exports a program's definitions that only a dropped --as-needed library
+mentions, as Bald does.
 
 ## Stream 113: faults that other streams found
 

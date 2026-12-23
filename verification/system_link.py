@@ -465,6 +465,45 @@ def orders(bench, where):
     require(differ > 10, "the two orders should matter")
 
 
+def unneeded(bench, where):
+    """LLD drops an --as-needed library if only sections that it collects need it."""
+    use = "jmp {}@PLT\n"
+    start, dead = ".globl _start\n_start: ret\n", '.section .text.dead,"ax",@progbits\n'
+    sources = {
+        "library": ".globl spare, maybe\n.type spare,@function\n.type maybe,@function\nspare: ret\nmaybe: ret\n",
+        "member": ".globl spare\nspare: ret\n",
+        "start": start,
+        "dead": start+dead+use.format("spare"),
+        "live": start+use.format("spare"),
+        "both": start+use.format("maybe")+dead+use.format("spare"),
+        "weak": start+".weak spare\n"+use.format("spare"),
+        "strong": dead+use.format("spare"),
+        "debug": start+'.section .debug_info,"",@progbits\n.quad spare\n',
+        "unwind": start.replace("ret", ".cfi_startproc\n.cfi_personality 0x9b,ref\nret\n.cfi_endproc")
+                  + '.section .data.rel,"aw"\nref: .quad spare\n'}
+    for name, code in sources.items():
+        run("gcc", "-x", "assembler", "-c", "-", "-o", str(where/(name+".o")), source=code)
+    run("ar", "rcs", str(where/"libmember.a"), str(where/"member.o"))
+    run("ld.bfd", "-shared", "-soname", "libspare.so", "-o", str(where/"libspare.so"), str(where/"library.o"))
+    linkers = bench.linkers
+    commands = {"lld": (linkers["lld"],), "reference": (linkers["reference"], "--flavor", "ld.lld")}
+    optional = ("--as-needed", "libspare.so")
+    counts = set()
+    for collected in ("--gc-sections", "--no-gc-sections"):
+        for inputs in (("dead.o", *optional), ("live.o", *optional), ("both.o", *optional), ("weak.o", *optional),
+                       ("weak.o", "strong.o", *optional), ("debug.o", *optional), ("unwind.o", *optional),
+                       ("dead.o", *optional, "libmember.a"), ("dead.o", "libmember.a", *optional),
+                       ("dead.o", *optional, "--no-as-needed", "libspare.so")):
+            seen = {}
+            for who, command in commands.items():
+                run(*command, "-pie", "-dynamic-linker", "/lib64/ld-linux-x86-64.so.2", collected,
+                    *(n if n.startswith("--") else str(where/n) for n in inputs), "-o", str(where/who))
+                seen[who] = re.findall(r"NEEDED.*\[(.*)\]", run("readelf", "-dW", str(where/who)))
+            require(seen["lld"] == seen["reference"], (collected, inputs, seen))
+            counts.add((collected, inputs[0], len(seen["lld"])))
+    require({("--gc-sections", "dead.o", 0), ("--no-gc-sections", "dead.o", 1)} <= counts, counts)
+
+
 def nested(bench, where):
     """A thin archive that lists the members of a regular one."""
     objects = compile_all("gcc", [USES, "int live(void) {return 7;}", "int unused;"], [], where)
@@ -607,7 +646,7 @@ def drive(collect, what):
 
 
 def collect(options):
-    cases = {f.__name__: f for f in (libraries, plugins, searches, bsd, names, orders, nested, versions, repairs,
+    cases = {f.__name__: f for f in (libraries, plugins, searches, bsd, names, orders, unneeded, nested, versions, repairs,
                                      refusals)}
     for name, cc, sources, flags, ld, envs in programs(options.clang):
         def program(bench, where, cc=cc, sources=sources, flags=flags, ld=ld, envs=envs):

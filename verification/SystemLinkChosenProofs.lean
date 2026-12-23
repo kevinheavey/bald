@@ -15,22 +15,36 @@ variable {o : Options} {inputs : List Input} {x : Image} {b : ByteArray} {v : Vi
 
 /-! ## Libraries -/
 
-/-- The names in DT_NEEDED are those of the libraries that the search kept, in
-its order. No two are the same, and each library had a reason when it was read. -/
+/-- The names in DT_NEEDED are those of the libraries that the search kept, in its order, without
+the ones that go away after section collection. Only LLD's order drops any: those that the command names
+only with --as-needed, and whose names no section that stays needs. No two names are the same, and each
+library had a reason when it was read. -/
 theorem needed_chosen (ok : prepare o inputs = .ok x) (h : Facts x b v) :
-    ∃ files c es, Searched o inputs files ∧ (request o).Chooses files c es ∧
-      (v.tags.filter (·.1 == 1)).map (fun t => v.string b t.2) = c.sonames.map (some ∘ letters) ∧
+    ∃ files c es fate index first stays, Searched o inputs files ∧ (request o).Chooses files c es ∧
+      settleNames o inputs = .ok (fate,index) ∧ gather fate index = .ok first ∧
+      (v.tags.filter (·.1 == 1)).map (fun t => v.string b t.2) =
+        ((List.range c.libraries.size).filter stays).map (fun n => some (letters c.libraries[n]!.soname)) ∧
+      (∀ n < c.libraries.size, stays n = true ↔ (x.plan.options.gc = true → x.plan.options.lazy = true → Remains inputs fate first n)) ∧
       ((v.tags.filter (·.1 == 1)).map fun t => v.string b t.2).Nodup ∧
       ∀ before lib s after, es = before ++ Entered.shared lib s::after → ∃ i ∈ files, ∃ asNeeded,
         i.Has (request o).supplied (.shared lib (!asNeeded) s) ∧
         Choosing.Reason (request o).base (request o).needs before (.shared lib (!asNeeded) s) := by
-  obtain ⟨fate,index,_,one,_,_,link,_⟩ := prepare_steps ok
+  obtain ⟨fate,index,last,_,stays,one,trimmed,_,options,link,_⟩ := prepare_steps ok
   obtain ⟨files,c,es,_,searched,chosen,libs,_⟩ := settleNames_exact one
-  have eq : (v.tags.filter (·.1 == 1)).map (fun t => v.string b t.2) = c.sonames.map (some ∘ letters) := by
-    rw [h.needed,link,libs]
-    simp [Choosing.sonames,Function.comp_def]
-  refine ⟨files,c,es,searched,chosen,eq,?_,fun before lib s after at_ => ?_⟩
+  obtain ⟨first,two,rule⟩ := trimmed.exact_
+  have eq : (v.tags.filter (·.1 == 1)).map (fun t => v.string b t.2) =
+      ((List.range c.libraries.size).filter stays).map (fun n => some (letters c.libraries[n]!.soname)) := by
+    rw [h.needed,link,trimmed.libraries,libs,List.map_map]
+    rfl
+  have whole : (List.range c.libraries.size).map (fun n => some (letters c.libraries[n]!.soname)) = c.sonames.map (some ∘ letters) := by
+    apply List.ext_getElem?
+    intro i
+    by_cases lt : i < c.libraries.size <;> simp [Choosing.sonames,lt]
+  refine ⟨files,c,es,fate,index,first,stays,searched,chosen,one,two,eq,?_,?_,fun before lib s after at_ => ?_⟩
+  · rw [options,trimmed.options,← libs]; exact rule
   · rw [eq]
+    refine List.Pairwise.sublist (List.filter_sublist.map _) ?_
+    rw [whole]
     exact List.Pairwise.map _ (fun a b ne e => ne (letters_injective (Option.some.inj e))) chosen.unique
   · obtain ⟨i,hi,n,has,_,why⟩ := chosen.reason_shared at_
     exact ⟨i,hi,n,has,why⟩
@@ -103,14 +117,29 @@ theorem common_loaded (ok : prepare o inputs = .ok x) (h : Facts x b v) (r : v.R
         ∃ f i, x.plan.place k = .inside f i 0 ∧ (0 < n → x.plan.link.source.dropped[f]!.contains i = false →
           (x.plan.options.gc = true → Live.Kept x.plan.link x.plan.options.lazy kept pinned f i) →
             ∃ p, x.defined k = p % x.machine.space ∧ p % a = 0 ∧ ∀ j < n, ∀ history, v.memory b l history (l.bias+p+j) = 0) := by
-  obtain ⟨fate,index,_,one,_,_,link,_⟩ := prepare_steps ok
+  obtain ⟨fate,index,last,_,stays,one,trimmed,_,_,link,_⟩ := prepare_steps ok
   obtain ⟨files,c,es,_,searched,chosen,_,_,names⟩ := settleNames_exact one
   obtain ⟨kept,pinned,out,pairs,sel,_⟩ := prepare_sections ok
   refine ⟨files,c,es,kept,pinned,searched,chosen,fun k g n a hg own free none_ => ?_⟩
   have own' : c.owner g.name = (.common n a,(c.owner g.name).2) := Prod.ext own rfl
   refine ⟨chosen.history.common_exact chosen.sorted own',?_⟩
   rw [link] at hg
-  rcases (names k g hg).owner with ⟨eq,no⟩ | ⟨n',a',f,i,own2,at_,row,first,sect⟩ | ⟨m,e⟩ | e
+  obtain ⟨p,hp,eq,moved⟩ := trimmed.globals hg
+  have name : p.name = g.name := by rw [eq]
+  have before := (names k p hp).owner
+  rw [name] at before
+  -- No library had it, so it is as it was.
+  have same : g.owner = p.owner := moved.elim id fun ⟨l,s,shared,_⟩ => by
+    rcases before with ⟨e,_⟩ | ⟨_,_,_,_,_,e,_⟩ | ⟨m,e⟩ | e
+    · have := congrArg Prod.fst e
+      rw [own,shared] at this; cases this
+    · rw [shared] at e; cases e
+    · rw [shared] at e; cases e
+    · exact absurd e none_
+  have back : g = p := by rw [eq,same]
+  subst back
+  rw [← trimmed.files] at before
+  rcases before with ⟨eq,no⟩ | ⟨n',a',f,i,own2,at_,row,first,sect⟩ | ⟨m,e⟩ | e
   · exact absurd (by rw [← own,← eq]) (no n a)
   · rw [own] at own2; cases own2
     rw [← link] at row sect hg

@@ -293,6 +293,8 @@ These results start at the command line and hold for every image that `prepare` 
 - **Libraries.** DT_NEEDED lists the chosen libraries in the order of the search, without repetition (`needed_chosen`).
   Without groups this is [the order of the command line](../verification/SystemLinkLibraryProofs.lean). Bald's loop over the libraries
   [keeps the same ones](../verification/SystemLinkRetentionProofs.lean) if it gets the same use bits.
+  In LLD's order, collecting sections also drops a library that the command names only with --as-needed, unless
+  [a section that stays needs one of its names](../verification/SystemLinkPrepareProofs.lean) (`Remains`).
 - **Definitions.** [The best definition owns a name](../verification/SystemLinkWinnerProofs.lean): first a script's, then a strong one, then
   tentative storage, a weak one and a library's. Among equals the first file wins.
 - **Tentative definitions.** Their storage has the greatest size and alignment that any object asks for, and holds zeros at the

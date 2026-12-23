@@ -11,13 +11,104 @@ open Std
 open CoreLink (bind_ok)
 open Choosing (Pairs)
 
+/-- The libraries that stay in LLD's order with section collection: the command names them without
+--as-needed, or a section that stays needs one of their names. -/
+def Remains (inputs : List Input) (fate : Fate) (atoms : List Atom) (n : Nat) : Prop :=
+  n ∈ fate.link.demands atoms ∨ Lazy.firm (inputs.flatMap Lazy.flatten) fate.link.source.libraries[n]! = true
+
+/-- What becomes of the libraries after section collection. In LLD's order, those that only dead sections need
+go away, and the sections that stay are chosen again. -/
+structure Trimmed (inputs : List Input) (fate last : Fate) (index : HashMap String Nat) (stays : Nat → Bool) : Prop where
+  options : last.options = fate.options
+  table : last.table = fate.table
+  source : last.link.source = fate.link.source.release stays ∨ last = fate ∧ ∀ n < fate.link.source.libraries.size, stays n = true
+  /-- The first choice of sections, which decides. -/
+  exact_ : ∃ first, gather fate index = .ok first ∧ ∀ n < fate.link.source.libraries.size,
+    stays n = true ↔ (fate.options.gc = true → fate.options.lazy = true → Remains inputs fate first n)
+
+theorem trim_exact {inputs : List Input} {fate last : Fate} {index : HashMap String Nat} {atoms : List Atom} (ok : trim inputs fate index = .ok (last,atoms)) :
+    gather last index = .ok atoms ∧ ∃ stays, Trimmed inputs fate last index stays := by
+  unfold trim at ok
+  obtain ⟨first,one,ok⟩ := bind_ok.mp ok
+  have rule : ∀ n, ((HashSet.ofList (fate.link.demands first)).contains n || Lazy.firm (inputs.flatMap Lazy.flatten) fate.link.source.libraries[n]!) = true ↔
+      Remains inputs fate first n := fun n => by
+    simp [Remains,Bool.or_eq_true,HashSet.contains_ofList]
+  by_cases on : fate.options.gc = true ∧ fate.options.lazy = true
+  · have rel : fate.release inputs first = if (List.range fate.link.source.libraries.size).all (fun n =>
+        (HashSet.ofList (fate.link.demands first)).contains n || Lazy.firm (inputs.flatMap Lazy.flatten) fate.link.source.libraries[n]!) = true then none else
+        some {fate with link := {fate.link with source := fate.link.source.release fun n =>
+          (HashSet.ofList (fate.link.demands first)).contains n || Lazy.firm (inputs.flatMap Lazy.flatten) fate.link.source.libraries[n]!}} := by
+      unfold Fate.release
+      rw [ite_eq_right (by simp [on])]
+    rw [rel] at ok
+    split at ok
+    · rename_i none_
+      split at none_
+      · rename_i every
+        cases ok
+        refine ⟨one,_,rfl,rfl,.inr ⟨rfl,fun n lt => List.all_eq_true.mp every n (List.mem_range.mpr lt)⟩,_,one,fun n _ => (rule n).trans ?_⟩
+        exact ⟨fun h _ _ => h,fun h => h on.1 on.2⟩
+      · cases none_
+    · rename_i t some_
+      split at some_
+      · cases some_
+      · cases some_
+        obtain ⟨as,two,ok⟩ := bind_ok.mp ok
+        cases ok
+        exact ⟨two,_,rfl,rfl,.inl rfl,first,one,fun n _ => (rule n).trans ⟨fun h _ _ => h,fun h => h on.1 on.2⟩⟩
+  · have rel : fate.release inputs first = none := by
+      unfold Fate.release
+      rw [ite_eq_left (by rw [Bool.not_eq_true',Bool.and_eq_false_iff]; simp only [Bool.eq_false_iff]; exact Decidable.not_and_iff_not_or_not.mp on)]
+    rw [rel] at ok
+    cases ok
+    exact ⟨one,fun _ => true,rfl,rfl,.inr ⟨rfl,fun _ _ => rfl⟩,_,one,fun n _ => ⟨fun _ a b => absurd ⟨a,b⟩ on,fun _ => rfl⟩⟩
+
+namespace Trimmed
+variable {inputs : List Input} {fate last : Fate} {index : HashMap String Nat} {stays : Nat → Bool}
+
+/-- The libraries keep their order. -/
+theorem libraries (h : Trimmed inputs fate last index stays) :
+    last.link.source.libraries.toList = ((List.range fate.link.source.libraries.size).filter stays).map (fate.link.source.libraries[·]!) := by
+  rcases h.source with eq | ⟨rfl,all⟩
+  · rw [eq]; simp [Resolved.release]
+  · rw [List.filter_eq_self.mpr fun n hn => all n (List.mem_range.mp hn)]
+    apply List.ext_getElem?
+    intro i
+    by_cases lt : i < last.link.source.libraries.size
+    · simp [lt]
+    · simp [lt]
+
+theorem files (h : Trimmed inputs fate last index stays) : last.link.source.files = fate.link.source.files := by
+  rcases h.source with eq | ⟨rfl,_⟩
+  · rw [eq]; rfl
+  · rfl
+
+/-- A name keeps its definition unless a library had it. A library that goes away leaves the name undefined. -/
+theorem globals (h : Trimmed inputs fate last index stays) {k : Nat} {g : Global} (at_ : last.link.source.globals[k]? = some g) :
+    ∃ p, fate.link.source.globals[k]? = some p ∧ g = {p with owner := g.owner} ∧
+      (g.owner = p.owner ∨ ∃ n s, p.owner = .shared n s ∧
+        ((stays n = false ∧ g.owner = .undefined) ∨ (stays n = true ∧ g.owner = .shared ((List.range n).filter stays).length s))) := by
+  rcases h.source with eq | ⟨rfl,_⟩
+  · rw [eq] at at_
+    simp only [Resolved.release,Array.getElem?_map,Option.map_eq_some_iff] at at_
+    obtain ⟨p,hp,rfl⟩ := at_
+    refine ⟨p,hp,?_⟩
+    split
+    · rename_i n s own
+      refine ⟨rfl,.inr ⟨n,s,own,?_⟩⟩
+      cases on : stays n <;> simp
+    · exact ⟨rfl,.inl rfl⟩
+  · exact ⟨g,at_,rfl,.inl rfl⟩
+
+end Trimmed
+
 /-- The steps of a successful link. -/
 theorem prepare_steps {o : Options} {inputs : List Input} {x : Image} (ok : prepare o inputs = .ok x) :
-    ∃ fate index atoms, settleNames o inputs = .ok (fate,index) ∧ gather fate index = .ok atoms ∧
-      x.plan.options = fate.options ∧ x.plan.link = fate.link ∧ x.plan.atoms = atoms.toArray := by
+    ∃ fate index last atoms stays, settleNames o inputs = .ok (fate,index) ∧ Trimmed inputs fate last index stays ∧ gather last index = .ok atoms ∧
+      x.plan.options = last.options ∧ x.plan.link = last.link ∧ x.plan.atoms = atoms.toArray := by
   unfold prepare at ok
   obtain ⟨⟨fate,index⟩,one,ok⟩ := bind_ok.mp ok
-  obtain ⟨atoms,two,ok⟩ := bind_ok.mp ok
+  obtain ⟨⟨last,atoms⟩,two,ok⟩ := bind_ok.mp ok
   obtain ⟨p,three,ok⟩ := bind_ok.mp ok
   obtain ⟨y,four,ok⟩ := bind_ok.mp ok
   have same : y = x := by
@@ -30,7 +121,8 @@ theorem prepare_steps {o : Options} {inputs : List Input} {x : Image} (ok : prep
   subst same
   obtain ⟨a,b,c⟩ := Plan.scan_same three
   rw [Image.build_plan four]
-  exact ⟨fate,index,atoms,one,two,a,b,c⟩
+  obtain ⟨final,stays,trimmed⟩ := trim_exact two
+  exact ⟨fate,index,last,atoms,stays,one,trimmed,final,a,b,c⟩
 
 /-! ## Sections -/
 
@@ -79,24 +171,29 @@ private theorem _root_.SystemLink.Choosing.Pairs.all {as bs cs : List Atom} (h :
   | nil => cases k; exact .nil
   | cons a _ ih => cases k with | cons b k => exact .cons (a.trans b) (ih k)
 
+/-- The chosen sections are those that collection keeps, in the same order, and nothing else from the inputs. -/
+theorem gather_sections {fate : Fate} {index : HashMap String Nat} {atoms : List Atom} (ok : gather fate index = .ok atoms) :
+    ∃ out, Pairs Fitted (out.map (·.2)) atoms ∧ Live.Selection fate.link
+      (fun f n => fate.options.gc = true → Live.Kept fate.link fate.options.lazy (fate.kept index) fate.keeps f n) out := by
+  unfold gather at ok
+  obtain ⟨as,sel,ok⟩ := bind_ok.mp ok
+  obtain ⟨bs,ad,ed⟩ := bind_ok.mp ok
+  obtain ⟨out,list,sound⟩ := Live.select_exact sel
+  have one : Pairs Fitted as.toList bs := mapM_pairs (fun _ _ => adapt_fitted) ad
+  have two : Pairs Fitted bs atoms := mapM_pairs (fun _ _ => edit_fitted) ed
+  exact ⟨out,by rw [← list]; exact one.all two,sound⟩
+
 /-- The image has a section for each one that collection keeps, in the same
 order, and nothing else from the inputs. -/
 theorem prepare_sections {o : Options} {inputs : List Input} {x : Image} (ok : prepare o inputs = .ok x) :
     ∃ kept pinned out, Pairs Fitted (out.map (·.2)) x.plan.atoms.toList ∧
       Live.Selection x.plan.link (fun f n => x.plan.options.gc = true → Live.Kept x.plan.link x.plan.options.lazy kept pinned f n) out ∧
       ∀ k ∈ exported x.plan.options x.plan.link, k ∈ kept := by
-  obtain ⟨fate,index,atoms,_,two,a,b,c⟩ := prepare_steps ok
-  unfold gather at two
-  obtain ⟨as,sel,two⟩ := bind_ok.mp two
-  obtain ⟨bs,ad,ed⟩ := bind_ok.mp two
-  obtain ⟨out,list,sound⟩ := Live.select_exact sel
-  refine ⟨fate.kept index,fate.keeps,out,?_,by rw [a,b]; exact sound,fun k hk => ?_⟩
-  · have one : Pairs Fitted as.toList bs := mapM_pairs (fun _ _ => adapt_fitted) ad
-    have two : Pairs Fitted bs atoms := mapM_pairs (fun _ _ => edit_fitted) ed
-    rw [c,← list]
-    exact one.all two
-  · rw [a,b] at hk
-    exact List.mem_append_right _ hk
+  obtain ⟨_,index,fate,atoms,_,_,_,two,a,b,c⟩ := prepare_steps ok
+  obtain ⟨out,pairs,sound⟩ := gather_sections two
+  refine ⟨fate.kept index,fate.keeps,out,by rw [c]; exact pairs,by rw [a,b]; exact sound,fun k hk => ?_⟩
+  rw [a,b] at hk
+  exact List.mem_append_right _ hk
 
 /-! ## Names -/
 
