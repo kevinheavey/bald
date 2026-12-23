@@ -184,3 +184,28 @@ fn gnu_orphans_follow_code_that_starts_with_a_note() {
         assert_eq!(addresses(&bald), addresses(&reference), "{script}");
     }
 }
+
+/// With an `INSERT` script, a link of 8,192 sections reused the output of an
+/// earlier `.init_array` for a PROGBITS input and lost LLD's change of type.
+#[test]
+fn large_lld_links_with_an_insert_script_change_a_mixed_array_to_progbits() {
+    let Some(t) = AsmLinks::ready(&["clang", "readelf"], true) else { return };
+    let stack = ".section .note.GNU-stack,\"\",@progbits\n";
+    let array = t.obj(
+        "a",
+        &format!(".globl _start\n.text\n_start: ret\n.section .init_array.3,\"aw\",@init_array\n.quad 1\n{stack}"),
+    );
+    let mixed = t.obj("b", &format!(".section .init_array.12,\"aw\",@progbits\n.quad 2\n{stack}"));
+    let padding: String = (0..8_192).map(|section| format!(".section .p{section},\"e\"\n.byte 0\n")).collect();
+    let padding = t.obj("p", &format!("{padding}{stack}"));
+    t.write("t.ld", "SECTIONS { .other : ALIGN(4096) { } } INSERT BEFORE .text;");
+    let [_, [reference, bald]] = t.pairs();
+    for linker in [&reference, &bald] {
+        for objects in [vec![array.as_str(), &mixed], vec![array.as_str(), &mixed, &padding]] {
+            t.link_ok(linker, &[&["-T", "t.ld"], objects.as_slice()].concat());
+            let sections = t.readelf("-SW");
+            let row = sections.lines().find_map(|line| line.split_once("] .init_array ")).unwrap().1;
+            assert_eq!(row.split_whitespace().next(), Some("PROGBITS"), "{objects:?}");
+        }
+    }
+}
