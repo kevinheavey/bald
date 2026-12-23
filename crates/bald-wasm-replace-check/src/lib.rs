@@ -2,171 +2,12 @@
 //! other input where it is: what the link makes of the replaced inputs
 //! beyond their symbols' places, and the bindings other inputs have.
 pub mod indices;
-use bald_wasm_object::object::{Object, Symbol};
+use bald_wasm_object::object::Object;
+use bald_wasm_replace_facts::{adds_exports, bounded, interface, link_facts, producers, used_features, uses};
+use bald_wasm_replace_selection as selection;
+use bald_wasm_replace_selection::{BindingStrength, Definers, Inputs, definitions, strengths};
 use bald_wasm_replace_state::State;
 use hashbrown::{HashMap, HashSet};
-
-fn hash(parts: &[&[u8]]) -> u64 {
-    let mut bytes = Vec::new();
-    for part in parts {
-        bytes.extend((part.len() as u64).to_le_bytes());
-        bytes.extend_from_slice(part);
-    }
-    twox_hash::XxHash3_128::oneshot(&bytes) as u64
-}
-
-/// Whether the link bounds data segment `name` with `__start_` and
-/// `__stop_` symbols: a C identifier.
-pub fn bounded(name: &str) -> bool {
-    let mut chars = name.chars();
-    chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
-}
-
-/// The link's inputs, as a patch may pull from them.
-pub trait Inputs<'a> {
-    /// The direct input the state records under a stable name: (path, bytes).
-    fn open(&self, name: &str) -> Option<(String, &'a [u8])>;
-    /// The archive member that defines `symbol`, from the first archive
-    /// that does: (its stable name, bytes).
-    fn member(&self, symbol: &str) -> Option<(String, &'a [u8])>;
-    /// Every archive member that defines `symbol`, by stable name.
-    fn members(&self, symbol: &str) -> Vec<String>;
-}
-
-/// A new archive member must not introduce exports or retained symbols.
-/// The patch only places chunks reached through changed code and data.
-pub fn adds_exports(object: &Object<'_>, opts: &bald_wasm_options::Options) -> bool {
-    let all = opts.export_all;
-    let dynamic = opts.export_dynamic;
-    let optional = &opts.export_if_defined;
-    !object.exports.is_empty()
-        || object.symbols.iter().filter(|s| !s.undefined()).any(|s| {
-            s.flags & 0xa0 != 0
-                || (!s.local() && (all || (dynamic && s.flags & 4 == 0) || optional.iter().any(|name| name == s.name)))
-        })
-}
-
-/// The object's constructors (priority and function), the exports it
-/// names itself and their functions, its data in [`bounded`] segments (by
-/// size and alignment), its custom sections and its explicitly named
-/// imports, hashed and sorted: a patch places none of them anew.
-pub fn interface(object: &Object<'_>) -> Vec<u64> {
-    let name = |symbol: usize| object.symbols.get(symbol).map_or("", |s| s.name).as_bytes();
-    let constructors = object.constructors.iter().enumerate().map(|(ordinal, &(priority, symbol))| {
-        // Sorting the interface must not erase the input and tie order.
-        hash(&[b"ctor", object.name.as_bytes(), &ordinal.to_le_bytes(), &priority.to_le_bytes(), name(symbol)])
-    });
-    let function =
-        |i| object.symbols.iter().find(|s| s.kind == 0 && !s.undefined() && s.index == i).map_or("", |s| s.name);
-    let exports = (object.exports.iter()).map(|(e, i)| hash(&[b"export", e.as_bytes(), function(*i).as_bytes()]));
-    // WASM_SYM_EXPORTED.
-    let exported = (object.symbols.iter())
-        .filter(|s| !s.undefined() && s.flags & 0x20 != 0)
-        .map(|s| hash(&[b"exported", s.name.as_bytes()]));
-    // Bounded data keeps its unit: its order among the section's is the units'.
-    let unit = bald_input_name::stable_input_name(&object.name);
-    let bounded =
-        (object.data.iter().zip(&object.data_names)).filter(|(_, name)| bounded(name)).map(|(chunk, name)| {
-            let (len, align) = ((chunk.bytes.len() as u64).to_le_bytes(), [chunk.alignment() as u8]);
-            hash(&[b"bounded", unit.as_bytes(), name.as_bytes(), &len, &align])
-        });
-    // A patch writes neither custom sections (other than DWARF, which it
-    // rewrites itself) nor imports: an edit to either must link in full.
-    let custom = (object.custom.iter())
-        .filter(|c| {
-            !c.name.starts_with(".debug_")
-                && !c.name.starts_with("reloc.")
-                && !matches!(c.name.as_str(), "linking" | "name" | "producers" | "target_features")
-        })
-        .map(|c| hash(&[b"custom", c.name.as_bytes(), c.chunk.bytes]));
-    // WASM_SYM_EXPLICIT_NAME: an import's identity is not its symbol's name.
-    let imports = (object.symbols.iter())
-        .filter(|s| s.kind == 0 && s.undefined() && s.flags & 0x40 != 0)
-        .filter_map(|s| object.imports.get(s.index as usize).map(|i| (s.name, i)))
-        .map(|(name, i)| hash(&[b"import", name.as_bytes(), i.module.as_bytes(), i.name.as_bytes()]));
-    // Globals bind by name and a patch writes no GLOBAL or IMPORT section:
-    // a global's type, mutability or initializer that changes links in full.
-    // The linker's own globals have the types the link's options give them.
-    let synthetic = |s: &&Symbol<'_>| s.undefined() && bald_wasm_options::SyntheticGlobal::of(s.name).is_some();
-    let globals = (object.symbols.iter().filter(|s| s.kind == 2 && !synthetic(s))).map(|s| {
-        let i = s.index as usize;
-        let (ty, init) = match i.checked_sub(object.globals.len()) {
-            None => (object.globals.get(i).map(|g| g.ty), &[][..]),
-            Some(d) => {
-                (object.global_types.get(d).copied(), object.defined_globals.get(d).map_or(&[][..], |c| c.bytes))
-            }
-        };
-        hash(&[b"global", s.name.as_bytes(), &ty.unwrap_or(u32::MAX).to_le_bytes(), init])
-    });
-    // Nor does it write TAG or export a tag: one the edit defines or drops links in full.
-    let tags =
-        (object.symbols.iter().filter(|s| s.kind == 4 && !s.undefined())).map(|s| hash(&[b"tag", s.name.as_bytes()]));
-    // Code that indexes a table32 decides a wasm64 output's table width.
-    let indexes = |chunk| object.relocs(chunk).iter().any(|r| matches!(r.kind, 6 | 20));
-    let table32 = (object.memory64 && object.table_types.iter().any(|ty| !ty.wide) && object.code.iter().any(indexes))
-        .then(|| hash(&[b"table32", unit.as_bytes()]));
-    let mut items: Vec<u64> = (constructors.chain(exports).chain(exported).chain(bounded))
-        .chain(custom)
-        .chain(imports)
-        .chain(globals)
-        .chain(tags)
-        .chain(table32)
-        .collect();
-    items.sort_unstable();
-    items
-}
-
-/// The object's [`interface`] and [`uses`], and those of the uses it makes
-/// only weakly.
-pub fn link_facts(object: &Object<'_>) -> (Vec<u64>, Vec<String>, Vec<String>) {
-    let uses = uses(object);
-    let mut weak = Vec::new();
-    if object.symbols.iter().any(|s| s.undefined() && s.weak()) {
-        let strong: HashSet<&str> =
-            (object.symbols.iter()).filter(|s| s.undefined() && !s.weak()).map(|s| s.name).collect();
-        weak = uses.iter().filter(|name| !strong.contains(name.as_str())).cloned().collect();
-    }
-    (interface(object), uses, weak)
-}
-
-/// The target features the object uses.
-pub fn used_features(object: &Object<'_>) -> Vec<String> {
-    use bald_wasm_object::object::FeaturePolicy;
-    (object.features.iter()).filter(|(policy, _)| *policy == FeaturePolicy::Used).map(|(_, f)| f.clone()).collect()
-}
-
-/// A hash of the object's `producers` entries, 0 for none.
-pub fn producers(object: &Object<'_>) -> u64 {
-    if object.producers.is_empty() {
-        return 0;
-    }
-    let parts = object.producers.iter().flat_map(|(field, tool, version)| [field, tool, version]);
-    hash(&parts.map(|part| part.as_bytes()).collect::<Vec<_>>())
-}
-
-/// The global names the object refers to and does not define.
-pub fn uses(object: &Object<'_>) -> Vec<String> {
-    let mut names: Vec<String> = (object.symbols.iter())
-        .filter(|s| s.undefined() && !s.local() && !s.name.is_empty() && s.kind <= 1)
-        .map(|s| s.name.to_owned())
-        .collect();
-    names.sort_unstable();
-    names.dedup();
-    names
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum BindingStrength {
-    Weak,
-    Strong,
-}
-
-impl BindingStrength {
-    fn from_weak(weak: bool) -> Self {
-        if weak { Self::Weak } else { Self::Strong }
-    }
-}
 
 /// The global functions and data an object defines, each with whether it
 /// is a strong definition.
@@ -174,14 +15,6 @@ fn defined<'o>(object: &'o Object<'_>) -> impl Iterator<Item = (&'o str, Binding
     (object.symbols.iter())
         .filter(|s| s.kind <= 1 && !s.undefined() && !s.local() && !s.name.is_empty())
         .map(|s| (s.name, BindingStrength::from_weak(s.weak())))
-}
-
-/// The global names an object's record places, each with whether it is a
-/// strong definition.
-fn strengths(o: &bald_wasm_replace_state::Object) -> impl Iterator<Item = (&str, BindingStrength)> {
-    let functions =
-        o.functions.iter().filter(|f| !f.local).map(|f| (f.name.as_str(), BindingStrength::from_weak(f.weak)));
-    functions.chain(o.data.iter().filter(|d| !d.local).map(|d| (d.name.as_str(), BindingStrength::from_weak(d.weak))))
 }
 
 /// Whether `inputs` may take the place of the `replaced` objects of
@@ -193,35 +26,56 @@ pub fn bindings(
     state: &State,
     replaced: &HashSet<&str>,
     inputs: &[&Object<'_>],
-    has_imports: bool,
     (all, named, dynamic): (bool, &[&str], Option<&HashSet<&str>>),
     archives: &dyn Inputs<'_>,
-) -> Result<Option<Vec<bald_wasm_replace_state::Witness>>, String> {
+) -> Result<Vec<bald_wasm_replace_state::Witness>, String> {
     exported(all, named, state, replaced, inputs)?;
     if let Some(exports) = dynamic {
         exported_dynamic(exports, state, replaced, inputs)?;
     }
     let (old, unchanged): (Vec<_>, Vec<_>) = state.objects.iter().partition(|o| replaced.contains(o.name.as_str()));
-    let mut had: HashSet<&str> = unchanged.iter().copied().flat_map(definitions).collect();
+    let mut had = selection::definers(&unchanged);
     // Archive members defining a name besides the replaced: any, and any
     // the link loaded, whose definitions all stand, used or not.
     let loaded: HashSet<&str> = unchanged.iter().map(|o| o.name.as_str()).collect();
+    let had_strongly: HashSet<&str> = (old.iter().flat_map(|o| strengths(o)))
+        .filter(|(_, strength)| *strength == BindingStrength::Strong)
+        .map(|(name, _)| name)
+        .collect();
     let members = |name: &str| {
+        // An input the patch cannot search may define any name, but one a
+        // strong definition had and has binds as it did.
+        if !had_strongly.contains(name) && archives.unsearched().is_some() {
+            return (true, true);
+        }
         let others = archives.members(name);
         let others = others.iter().filter(|m| !replaced.contains(m.as_str()));
         others.fold((false, false), |(_, held), m| (true, held || loaded.contains(m.as_str())))
     };
     several(&old, inputs, &had, members)?;
-    had.extend(old.iter().copied().flat_map(definitions));
+    for name in old.iter().copied().flat_map(definitions) {
+        had.entry(name).or_insert(selection::REPLACED);
+    }
     imported(state, replaced, inputs, &had)?;
-    // With witnesses for each import and member whose constructors run,
-    // those that still hold say none goes.
-    let witnesses =
-        state.witnesses.as_deref().map(|w| bald_wasm_import_witness::hold(w, replaced, inputs)).transpose()?;
+    // A link in which no input calls the constructors has each export call
+    // them: the edit must neither drop the last such call nor add the first.
+    let calls = |uses: &[String]| uses.iter().any(|name| name == "__wasm_call_ctors");
+    if old.iter().any(|o| calls(&o.uses)) != inputs.iter().any(|o| calls(&uses(o)))
+        && !unchanged.iter().any(|o| calls(&o.uses))
     {
-        let stays = witnesses.as_deref().map(bald_wasm_import_witness::members).unwrap_or_default();
-        let defined = (has_imports && witnesses.is_none()).then_some(&had);
-        lost_requests((&old, &unchanged, &stays), inputs, defined, (all, named, dynamic))?;
+        return Err("the edit changes whether an input calls the constructors itself".into());
+    }
+    selection::keeps_order(state, &old, inputs)?;
+    selection::keeps_first(&old, &unchanged, inputs, &had, archives)?;
+    // The witnesses of each import and member whose constructors run that
+    // still hold say none goes. Without them nothing does.
+    let Some(witnesses) = &state.witnesses else {
+        return Err("an import, or a member with constructors or retained data, has no witness".into());
+    };
+    let witnesses = bald_wasm_import_witness::hold(witnesses, replaced, inputs)?;
+    {
+        let stays = bald_wasm_import_witness::members(&witnesses);
+        lost_requests((&old, &unchanged, &stays), inputs, &had, (all, named, dynamic), archives)?;
     }
     let mut before: Vec<u64> = old.iter().flat_map(|o| o.interface.iter().copied()).collect();
     let mut after: Vec<u64> = inputs.iter().flat_map(|o| interface(o)).collect();
@@ -294,7 +148,7 @@ pub fn bindings(
 fn several(
     old: &[&bald_wasm_replace_state::Object],
     inputs: &[&Object<'_>],
-    elsewhere: &HashSet<&str>,
+    elsewhere: &Definers<'_>,
     members: impl Fn(&str) -> (bool, bool),
 ) -> Result<(), String> {
     let in_member = |name: &str| members(name).0;
@@ -306,21 +160,16 @@ fn several(
             BindingStrength::Weak => in_member(name),
             BindingStrength::Strong => members(name).1,
         };
-        if twice || elsewhere.contains(name) || member {
+        if twice || elsewhere.contains_key(name) || member {
             return Err(format!("`{name}` has several definitions for the link to choose among"));
         }
     }
     let strong = |name: &str| placed.get(name) == Some(&BindingStrength::Strong);
-    match old.iter().copied().flat_map(definitions).find(|n| elsewhere.contains(n) || (!strong(n) && in_member(n))) {
+    let mut had = old.iter().copied().flat_map(definitions);
+    match had.find(|n| elsewhere.contains_key(n) || (!strong(n) && in_member(n))) {
         Some(name) => Err(format!("`{name}` has several definitions for the link to choose among")),
         None => Ok(()),
     }
-}
-
-/// The global names an object's record says it defines, placed or left
-/// out (for an archive member, those left out that another input uses).
-fn definitions(o: &bald_wasm_replace_state::Object) -> impl Iterator<Item = &str> {
-    strengths(o).map(|(name, _)| name).chain(o.dead.iter().chain(&o.bound).map(String::as_str))
 }
 
 /// Removing a request can retire an import or a member. Unused private
@@ -328,8 +177,9 @@ fn definitions(o: &bald_wasm_replace_state::Object) -> impl Iterator<Item = &str
 fn lost_requests(
     (old, unchanged, stays): (&[&bald_wasm_replace_state::Object], &[&bald_wasm_replace_state::Object], &HashSet<&str>),
     inputs: &[&Object<'_>],
-    defined: Option<&HashSet<&str>>,
+    had: &Definers<'_>,
     (all, named, dynamic): (bool, &[&str], Option<&HashSet<&str>>),
+    archives: &dyn Inputs<'_>,
 ) -> Result<(), String> {
     let mut lost: HashSet<_> = old.iter().flat_map(|o| o.uses.iter().map(String::as_str)).collect();
     if lost.is_empty() {
@@ -341,34 +191,18 @@ fn lost_requests(
     if lost.is_empty() {
         return Ok(());
     }
-    if defined.is_some_and(|had| lost.iter().any(|n| !had.contains(n))) {
-        return Err("the edit may remove a function import".into());
-    }
-    // A full link drops what only the edit's inputs reached, and imports
-    // that only it calls: a name nothing else refers to may lead to one.
-    if defined.is_some() {
-        let used: HashSet<&str> = unchanged.iter().flat_map(|o| o.uses.iter().map(String::as_str)).collect();
-        if let Some(name) = lost.iter().find(|name| !used.contains(*name)) {
-            return Err(format!("the edit stops using `{name}`, which may alone reach an import"));
-        }
-    }
     // Other inputs stay, and so do the members they request, and those a
     // witness keeps live. Batch the rest: one pass over the definitions.
     for o in unchanged.iter().filter(|o| !o.name.ends_with(')')) {
         o.uses.iter().filter(|n| !o.weak_uses.contains(n)).for_each(|name| _ = lost.remove(name.as_str()));
     }
-    let members = unchanged.iter().filter(|o| o.name.ends_with(')') && !stays.contains(o.name.as_str()));
-    let mut going: Vec<_> = members.copied().filter(|o| strengths(o).any(|(n, _)| lost.contains(n))).collect();
-    if !going.is_empty() {
-        let undefined = inputs.iter().flat_map(|o| &o.symbols).filter(|s| s.undefined() && !s.weak()).map(|s| s.name);
-        going.extend(alone_requested(&going, unchanged, stays, undefined.chain(named.iter().copied())));
-    }
+    let gone = selection::holds(unchanged, inputs, had, &lost, archives)?;
     let mut retiring = HashMap::new();
-    for member in going {
+    for member in gone.into_iter().map(|i| unchanged[i]).filter(|o| !stays.contains(o.name.as_str())) {
         if !member.interface.is_empty() {
             return Err("a member with link-time effects may no longer be selected".into());
         }
-        retiring.extend(strengths(member).map(|(n, _)| (n, &member.name)));
+        retiring.extend(definitions(member).map(|n| (n, &member.name)));
     }
     // A full link no longer exports what a member it stops selecting defined.
     let exported = |n: &&str| named.contains(n) || dynamic.is_some_and(|e| e.contains(n));
@@ -390,42 +224,6 @@ fn lost_requests(
         }
     }
     Ok(())
-}
-
-/// The members among `unchanged` that only the members `going` request,
-/// themselves or through others: not the inputs, `stays` or `names`.
-fn alone_requested<'o>(
-    going: &[&'o bald_wasm_replace_state::Object],
-    unchanged: &[&'o bald_wasm_replace_state::Object],
-    stays: &HashSet<&str>,
-    names: impl Iterator<Item = &'o str>,
-) -> Vec<&'o bald_wasm_replace_state::Object> {
-    let member = |o: &bald_wasm_replace_state::Object| o.name.ends_with(')');
-    let mut definers: HashMap<&str, &bald_wasm_replace_state::Object> = HashMap::new();
-    for &o in unchanged.iter().filter(|o| member(o)) {
-        strengths(o).for_each(|(name, _)| _ = definers.entry(name).or_insert(o));
-    }
-    let requests = |o: &'o bald_wasm_replace_state::Object| {
-        let weak: HashSet<&str> = o.weak_uses.iter().map(String::as_str).collect();
-        o.uses.iter().map(String::as_str).filter(move |name| !weak.contains(name))
-    };
-    // Every member that `names` lead to, but for those in `seen`.
-    let reach = |mut names: Vec<&'o str>, seen: &mut HashSet<&'o str>| {
-        let mut reached = Vec::new();
-        while let Some(name) = names.pop() {
-            if let Some(&o) = definers.get(name).filter(|o| seen.insert(o.name.as_str())) {
-                reached.push(o);
-                names.extend(requests(o));
-            }
-        }
-        reached
-    };
-    let (mut kept, mut seen) = (HashSet::new(), going.iter().map(|o| o.name.as_str()).collect());
-    let staying = unchanged.iter().copied().filter(|o| !member(o) || stays.contains(o.name.as_str()));
-    reach(names.chain(staying.flat_map(requests)).collect(), &mut kept);
-    let mut alone = reach(going.iter().copied().flat_map(requests).collect(), &mut seen);
-    alone.retain(|o| !kept.contains(o.name.as_str()) && !stays.contains(o.name.as_str()));
-    alone
 }
 
 /// Whether the names the `replaced` objects of `state` define and those
@@ -490,10 +288,10 @@ fn imported(
     state: &State,
     replaced: &HashSet<&str>,
     inputs: &[&Object<'_>],
-    had: &HashSet<&str>,
+    had: &Definers<'_>,
 ) -> Result<(), String> {
     let new: HashSet<&str> =
-        inputs.iter().flat_map(|o| defined(o)).map(|(name, _)| name).filter(|n| !had.contains(n)).collect();
+        inputs.iter().flat_map(|o| defined(o)).map(|(name, _)| name).filter(|n| !had.contains_key(n)).collect();
     if new.is_empty() {
         return Ok(());
     }
@@ -502,6 +300,87 @@ fn imported(
         Some(name) => Err(format!("the edit defines `{name}`, which another input imports or leaves undefined")),
         None => Ok(()),
     }
+}
+
+/// Whether a member a patch pulls from comes with nothing but the chunks
+/// used: one the link had nothing of, whether or not it extracted it,
+/// brings its constructors, exports and retained data once a definition is
+/// live, and one it did not extract its COMDATs too.
+pub fn pulls_chunks_alone(
+    object: &Object<'_>,
+    (name, record): (&str, Option<&bald_wasm_replace_state::Object>),
+    state: &State,
+    opts: &bald_wasm_options::Options,
+) -> Result<(), String> {
+    // A member first requested by an edit may change the others' order.
+    if !state.ordered.is_empty() && name.ends_with(')') {
+        return Err(format!("{name} may change the order of members"));
+    }
+    let live = |r: &bald_wasm_replace_state::Object| !r.functions.is_empty() || !r.data.is_empty();
+    if record.is_some_and(|r| !r.name.ends_with(')') || live(r))
+        || !adds_exports(object, opts)
+            && object.constructors.is_empty()
+            && (record.is_some() || object.comdats.is_empty())
+            && !object.data_names.iter().any(|name| bounded(name))
+    {
+        return Ok(());
+    }
+    Err(format!("{name} would bring constructors, exports, bounded data or COMDATs"))
+}
+
+/// A name besides `name` that `object`, the archive `member` a patch loads
+/// for it, defines and the link may take from elsewhere. Even a weak
+/// definition would shadow an existing one (`has`), and a name an unchanged
+/// input refers to (`refs`) bound to nothing it defines. The link extracts
+/// members in symbol-table order: a name the placed inputs use (`used`)
+/// that an earlier member defines comes from that one.
+pub fn competing<'o>(
+    inputs: &dyn Inputs<'_>,
+    (member, name): (&str, &str),
+    object: &'o Object<'_>,
+    used: HashSet<&str>,
+    has: impl Fn(&str) -> bool,
+    refs: HashSet<&str>,
+) -> Option<&'o str> {
+    let other = |n: &str| n != name && used.contains(n) && inputs.member(n).is_none_or(|(m, _)| m != member);
+    let mut defined = object.symbols.iter().filter(|s| !s.local() && !s.undefined()).map(|s| s.name);
+    defined.find(|n| has(n) || refs.contains(n) || other(n))
+}
+
+/// Whether `object`, the archive `member` a patch loads, would load no
+/// other: it may request names only in code the patch leaves out. The link
+/// or the patch has (`has`) each, or a member `loaded` offers it.
+pub fn loads_no_other(
+    inputs: &dyn Inputs<'_>,
+    (member, object): (&str, &Object<'_>),
+    has: impl Fn(&str) -> bool,
+    loaded: impl Fn(&String) -> bool,
+) -> Result<(), String> {
+    let mut requests = object.symbols.iter().filter(|s| s.undefined() && !s.weak() && s.kind <= 1).map(|s| s.name);
+    let other = requests.find(|name| {
+        let members = if has(name) { Vec::new() } else { inputs.members(name) };
+        !members.is_empty() && !members.iter().any(&loaded)
+    });
+    other.map_or(Ok(()), |name| Err(format!("{member} would load what defines {name}")))
+}
+
+/// Whether a reference to `name`, `weak` or not, by the input of `record` binds to
+/// `definer`'s definition: one the input did not make before may load an
+/// archive member the link had no use for, and a weak one loads none.
+pub fn binds_in_place(
+    inputs: &dyn Inputs<'_>,
+    (name, weak): (&str, bool),
+    record: Option<&bald_wasm_replace_state::Object>,
+    definer: Option<&str>,
+) -> bool {
+    // Both lists are sorted.
+    let among = |names: &[String]| names.binary_search_by(|n| n.as_str().cmp(name)).is_ok();
+    if weak {
+        // One an earlier patch left in the image may no longer be selected.
+        return record.is_some_and(|r| among(&r.uses)) || definer.is_none_or(|d| !d.ends_with(')'));
+    }
+    record.is_some_and(|r| among(&r.uses) && !among(&r.weak_uses))
+        || definer.is_some_and(|d| !inputs.offered_before(name, d))
 }
 
 /// Check each undefined function against its selected definition or the

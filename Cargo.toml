@@ -1551,6 +1551,8 @@ bald-wasm-rec-types = { path = "crates/bald-wasm-rec-types", version = "6.0.0" }
 bald-wasm-reloc-decode = { path = "crates/bald-wasm-reloc-decode", version = "1.0.0" }
 bald-wasm-replace = { path = "crates/bald-wasm-replace", version = "5.0.0" }
 bald-wasm-replace-check = { path = "crates/bald-wasm-replace-check", version = "11.0.0" }
+bald-wasm-replace-facts = { path = "crates/bald-wasm-replace-facts", version = "1.0.0" }
+bald-wasm-replace-selection = { path = "crates/bald-wasm-replace-selection", version = "1.0.0" }
 bald-wasm-replace-image = { path = "crates/bald-wasm-replace-image", version = "4.0.0" }
 bald-wasm-replace-names = { path = "crates/bald-wasm-replace-names", version = "3.0.0" }
 bald-wasm-import-witness = { path = "crates/bald-wasm-import-witness", version = "3.0.0" }

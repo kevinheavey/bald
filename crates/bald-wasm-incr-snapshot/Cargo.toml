@@ -21,10 +21,10 @@ bald-wasm-incr-fingerprint.workspace = true
 bald-wasm-incr-state.workspace = true
 bald-wasm-object.workspace = true
 bald-wasm-options.workspace = true
-bald-wasm-replace-check.workspace = true
 bald-wasm-replace-state.workspace = true
 bald-wasm-room.workspace = true
 memmap2.workspace = true
+bald-wasm-replace-facts.workspace = true
 
 [lints]
 workspace = true

@@ -4,8 +4,9 @@
 //! and only the chunks the patch comes to use are placed anew.
 use crate::{Old, Placing};
 use bald_wasm_object::object::Object;
-use bald_wasm_replace_check::{Inputs, adds_exports, indices::ChunkRef};
+use bald_wasm_replace_check::{binds_in_place, competing, indices::ChunkRef, loads_no_other, pulls_chunks_alone};
 use bald_wasm_replace_image::Image;
+use bald_wasm_replace_selection::Inputs;
 use bald_wasm_replace_state::State;
 use hashbrown::HashMap;
 
@@ -26,12 +27,7 @@ fn placing<'a>(
     let object = bald_wasm_parse::parse::parse_for_link(opts, path.clone(), bytes)
         .map_err(|_| format!("{path} does not parse"))?;
     let record = pull.record.map(|o| &state.objects[o]);
-    if record.is_none() {
-        let exported = adds_exports(&object, opts);
-        if exported || !object.constructors.is_empty() || !object.comdats.is_empty() {
-            return Err(format!("{} would bring constructors, exports or COMDATs", pull.name));
-        }
-    }
+    pulls_chunks_alone(&object, (&pull.name, record), state, opts)?;
     let (bodies, segments) = bald_wasm_replace_old::retained(record, &object);
     let (code, data) = (object.code.len(), object.data.len());
     Ok(Placing {
@@ -72,9 +68,10 @@ pub(crate) fn pull<'a>(
     }
     let records: HashMap<&str, usize> = (state.objects.iter().enumerate()).map(|(o, r)| (r.name.as_str(), o)).collect();
     let mut pulled: hashbrown::HashSet<String> = hashbrown::HashSet::new();
+    let mut bound: hashbrown::HashSet<&str> = hashbrown::HashSet::new();
     // Which unchanged inputs define each global name, placed or left out:
     // made once something is pulled.
-    let mut definers: Option<std::collections::HashMap<&str, Vec<usize>>> = None;
+    let mut definers: Option<HashMap<&str, Vec<usize>>> = None;
     while let Some(current) = work.pop() {
         let p = current.object();
         let object = &placings[p].object;
@@ -93,14 +90,14 @@ pub(crate) fn pull<'a>(
                     if import.is_some_and(|i| image.imports.contains_key(&(i.module, i.name))) {
                         continue;
                     }
-                    if let Some(&chunk) = defs.get(s.name) {
-                        uses.push(chunk);
-                        continue;
-                    }
-                    let had = match s.kind {
-                        0 => bald_wasm_replace_image::kept(&old.functions, &old.replaced, s.name).is_some(),
-                        _ => bald_wasm_replace_image::kept(&old.data, &old.replaced, s.name).is_some(),
+                    let placed = defs.get(s.name).copied();
+                    uses.extend(placed);
+                    let kept = match s.kind {
+                        0 => old.functions.get(s.name).copied().flatten().map(|(_, o)| o),
+                        _ => old.data.get(s.name).copied().flatten().map(|(_, o)| o),
                     };
+                    let kept = kept.filter(|o| !old.replaced.contains(o));
+                    let had = placed.is_some() || kept.is_some();
                     if !had && s.weak() {
                         return Err(format!("a weak reference to {} cannot load a member", s.name));
                     }
@@ -108,6 +105,23 @@ pub(crate) fn pull<'a>(
                         missing = Some(s.name);
                         break;
                     }
+                    if bound.contains(s.name) {
+                        continue;
+                    }
+                    let record = match &placings[p].pulled {
+                        Some(pull) => pull.record,
+                        None => records.get(bald_input_name::stable_input_name(&object.name).as_ref()).copied(),
+                    };
+                    let owner = match placed.map(|chunk| &placings[chunk.object()]) {
+                        Some(Placing { pulled: Some(pull), .. }) => Some(pull.name.as_str().into()),
+                        Some(placing) => Some(bald_input_name::stable_input_name(&placing.object.name)),
+                        None => kept.map(|o| state.objects[o].name.as_str().into()),
+                    };
+                    let record = record.map(|o| &state.objects[o]);
+                    if !binds_in_place(inputs, (s.name, s.weak()), record, owner.as_deref()) {
+                        return Err(format!("a new reference to {} may load an archive's definition", s.name));
+                    }
+                    bound.extend((!s.weak()).then_some(s.name));
                 }
                 _ => {}
             }
@@ -117,6 +131,7 @@ pub(crate) fn pull<'a>(
             // a direct input that left it out, or else an archive's member.
             let several = || Err(format!("several inputs left out a definition of {name}"));
             let (pull, input) = match dead.get(name) {
+                _ if let Some(input) = inputs.unsearched() => return Err(format!("{input} may define {name}")),
                 Some(None) => return several(),
                 // A member defining it too may be the link's choice.
                 Some(&Some(_)) if !inputs.members(name).is_empty() => return several(),
@@ -141,9 +156,8 @@ pub(crate) fn pull<'a>(
             }
             let at = placings.len();
             let added = placing(opts, state, pull, input)?;
-            // As with a placed input, a name another input defines too, even
-            // left out, is the link's to choose: a weak copy pulled in for
-            // another name loses to a strong one the link would load.
+            // A name another input defines too, even left out, is the link's to
+            // choose: a weak copy loses to a strong one the link would load.
             let definers = definers.get_or_insert_with(|| state.definers(|o| old.replaced.contains(&o)));
             let own = added.pulled.as_ref().and_then(|p| p.record);
             let elsewhere = |n: &str| definers.get(n).is_some_and(|os| os.iter().any(|&o| Some(o) != own));
@@ -152,26 +166,14 @@ pub(crate) fn pull<'a>(
                 return Err(format!("`{}` has several definitions for the link to choose among", s.name));
             }
             if let Some(member) = added.pulled.as_ref().filter(|p| p.record.is_none()) {
-                // Even a weak definition would shadow an existing one; and the
-                // link extracts members in archive symbol-table order: a name
-                // the placings use that an earlier member defines comes from it.
-                let used: hashbrown::HashSet<&str> =
-                    placings.iter().flat_map(|p| &p.object.symbols).filter(|s| s.undefined()).map(|s| s.name).collect();
-                // A name an unchanged input refers to bound to nothing it defines.
-                let refs: hashbrown::HashSet<&str> = (state.objects.iter().enumerate())
-                    .filter(|(o, _)| !old.replaced.contains(o))
-                    .flat_map(|(_, r)| r.uses.iter().map(String::as_str))
-                    .collect();
-                let has = |n| {
-                    old.functions.contains_key(n)
-                        || old.data.contains_key(n)
-                        || defs.contains_key(n)
-                        || refs.contains(n)
-                };
-                let other = |n| n != name && used.contains(n) && inputs.member(n).is_none_or(|(m, _)| m != member.name);
-                let mut defined = added.object.symbols.iter().filter(|s| !s.local() && !s.undefined());
-                if let Some(s) = defined.find(|s| has(s.name) || other(s.name)) {
-                    return Err(format!("{} competes with a definition another input has or may have", s.name));
+                let used = placings.iter().flat_map(|p| &p.object.symbols).filter(|s| s.undefined()).map(|s| s.name);
+                let has = |n: &str| old.functions.contains_key(n) || old.data.contains_key(n) || defs.contains_key(n);
+                let joined = |m: &String| loaded(m) || pulled.contains(m);
+                loads_no_other(inputs, (&member.name, &added.object), |n| has(n) || elsewhere(n), joined)?;
+                let unchanged = state.objects.iter().enumerate().filter(|(o, _)| !old.replaced.contains(o));
+                let refs = unchanged.flat_map(|(_, r)| r.uses.iter().map(String::as_str)).collect();
+                if let Some(rival) = competing(inputs, (&member.name, name), &added.object, used.collect(), has, refs) {
+                    return Err(format!("{rival} competes with a definition another input has or may have"));
                 }
             }
             placings.push(added);

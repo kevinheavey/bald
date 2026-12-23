@@ -25482,6 +25482,7 @@ version = "3.0.0"
 dependencies = [
  "bald-input-name",
  "bald-wasm-object",
+ "bald-wasm-replace-facts",
  "bald-wasm-replace-state",
  "hashbrown 0.15.5",
 ]
@@ -25589,7 +25590,7 @@ dependencies = [
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-patch",
- "bald-wasm-replace-check",
+ "bald-wasm-replace-facts",
  "bald-wasm-replace-state",
  "bald-wasm-room",
  "memmap2",
@@ -26087,10 +26088,12 @@ dependencies = [
  "bald-wasm-reloc-decode",
  "bald-wasm-replace-check",
  "bald-wasm-replace-debug",
+ "bald-wasm-replace-facts",
  "bald-wasm-replace-image",
  "bald-wasm-replace-names",
  "bald-wasm-replace-old",
  "bald-wasm-replace-retire",
+ "bald-wasm-replace-selection",
  "bald-wasm-replace-state",
  "bald-wasm-room",
  "hashbrown 0.15.5",
@@ -26104,10 +26107,11 @@ dependencies = [
  "bald-wasm-import-witness",
  "bald-wasm-object",
  "bald-wasm-options",
+ "bald-wasm-replace-facts",
+ "bald-wasm-replace-selection",
  "bald-wasm-replace-state",
  "bald-wasm-types",
  "hashbrown 0.15.5",
- "twox-hash",
 ]
 
 [[package]]
@@ -26116,6 +26120,17 @@ version = "1.0.0"
 dependencies = [
  "hashbrown 0.15.5",
  "memchr",
+]
+
+[[package]]
+name = "bald-wasm-replace-facts"
+version = "1.0.0"
+dependencies = [
+ "bald-input-name",
+ "bald-wasm-object",
+ "bald-wasm-options",
+ "hashbrown 0.15.5",
+ "twox-hash",
 ]
 
 [[package]]
@@ -26149,7 +26164,9 @@ dependencies = [
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-replace-check",
+ "bald-wasm-replace-facts",
  "bald-wasm-replace-image",
+ "bald-wasm-replace-selection",
  "bald-wasm-replace-state",
  "bald-wasm-room",
  "hashbrown 0.15.5",
@@ -26172,6 +26189,7 @@ dependencies = [
  "bald-wasm-options",
  "bald-wasm-replace",
  "bald-wasm-replace-check",
+ "bald-wasm-replace-selection",
  "bald-wasm-replace-state",
  "hashbrown 0.15.5",
  "memchr",
@@ -26186,6 +26204,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-wasm-replace-selection"
+version = "1.0.0"
+dependencies = [
+ "bald-input-name",
+ "bald-wasm-object",
+ "bald-wasm-replace-state",
+ "hashbrown 0.15.5",
+]
+
+[[package]]
 name = "bald-wasm-replace-state"
 version = "7.0.0"
 dependencies = [
@@ -26196,6 +26224,7 @@ dependencies = [
  "bald-input-fingerprint",
  "bald-input-name",
  "bald-wasm-room",
+ "hashbrown 0.15.5",
  "tempfile",
 ]
 

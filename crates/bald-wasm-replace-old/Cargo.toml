@@ -16,8 +16,10 @@ bald-input-name.workspace = true
 bald-wasm-object.workspace = true
 bald-wasm-options.workspace = true
 bald-wasm-replace-image.workspace = true
+bald-wasm-replace-selection.workspace = true
 bald-wasm-replace-state.workspace = true
 hashbrown.workspace = true
+bald-wasm-replace-facts.workspace = true
 
 [lints]
 workspace = true

@@ -109,13 +109,18 @@ pub struct Image<'a> {
     pub limits: Option<(u8, u32, Option<u32>)>,
     /// The one element segment's base and length.
     pub elements: Option<(u32, u32)>,
-    pub globals: HashMap<&'a str, u32>,
+    /// Globals by name; None for a name several have (one is local to an input).
+    pub globals: HashMap<&'a str, Option<u32>>,
     /// Active data segments: address, file offset of their bytes, length.
     segments: Vec<(u64, usize, usize)>,
 }
 
 use bald_wasm_replace_check::indices::BodyIndex;
 impl<'a> Image<'a> {
+    /// The only global named `name`.
+    pub fn global(&self, name: &str) -> Result<u32, String> {
+        self.globals.get(name).copied().flatten().ok_or_else(|| format!("{name} is not one global the link has"))
+    }
     pub fn body_count(&self) -> usize {
         self.bodies.len()
     }
@@ -301,7 +306,8 @@ impl<'a> Image<'a> {
                             let mut p = at;
                             for _ in 0..u32_at(payload, &mut p).ok_or_else(|| unreadable("names"))? {
                                 let index = u32_at(payload, &mut p).ok_or_else(|| unreadable("names"))?;
-                                image.globals.insert(name(payload, &mut p).ok_or_else(|| unreadable("names"))?, index);
+                                let name = name(payload, &mut p).ok_or_else(|| unreadable("names"))?;
+                                unique(&mut image.globals, name, index);
                             }
                         }
                         at = end;

@@ -866,7 +866,8 @@ pub fn image(
             let live = |oi: usize, di: usize| data_addrs[oi].get(di).is_some_and(Option::is_some);
             let mut names = imports.iter().map(|(import, _)| (import.module, import.name));
             let roots = (&witness_exports, &constructors[..]);
-            bald_wasm_import_witness::find(objects, active, &resolve, roots, &live, &mut names)
+            let witnesses = bald_wasm_import_witness::find(objects, active, &resolve, roots, &live, &mut names);
+            (witnesses, bald_wasm_import_witness::ordered(objects, active))
         };
         // Hashing every object's metadata is a pass over its bytes.
         Some(match archive_pool.as_deref() {
@@ -907,9 +908,9 @@ pub fn image(
             synthetic_wrapper_ids,
         },
     )?;
-    if let Some(witnesses) = witnesses {
+    if let Some((witnesses, ordered)) = witnesses {
         let strings = strings.pools().iter().filter_map(|p| Some((p.base?, p.bytes.len() as u64))).collect();
-        (linked.facts.witnesses, linked.facts.strings) = (witnesses, strings);
+        (linked.facts.witnesses, linked.facts.ordered, linked.facts.strings) = (witnesses, ordered, strings);
     }
     (linked.placed, linked.data_end) = (placed, data_end);
     linked.room_limit = opts.room_limit(memory_type.memory64());

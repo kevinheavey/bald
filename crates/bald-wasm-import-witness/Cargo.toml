@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-input-name.workspace = true
 bald-wasm-object.workspace = true
+bald-wasm-replace-facts.workspace = true
 bald-wasm-replace-state.workspace = true
 hashbrown.workspace = true
 

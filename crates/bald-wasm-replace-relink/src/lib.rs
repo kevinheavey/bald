@@ -24,7 +24,7 @@ pub fn after_churn<'a>(
         return false;
     }
     let replaced = bald_elf_replace_churn::churned_paths(par, cache.read(), previous, current())
-        .and_then(|changes| relink(par, cache, opts, &changes, (false, current)));
+        .and_then(|changes| relink(par, cache, opts, &changes, false));
     report(opts, replaced)
 }
 
@@ -32,18 +32,17 @@ pub fn after_churn<'a>(
 /// units and rlibs, or any input of an image a re-placing patch wrote, which only
 /// another can follow. Other edits to an image a full link wrote take the
 /// byte-identical paths. Whether it did.
-pub fn after_decline<'a>(
+pub fn after_decline(
     par: &bald_par::Par,
     cache: bald_input_cache_state::CacheCommit<'_>,
     opts: &bald_wasm_options::Options,
     changes: &bald_fast_relink_plan::ForeignChanges,
-    current: &dyn Fn() -> Vec<&'a str>,
 ) -> bool {
     // rustc's codegen units alone, loose or in rlibs, take a layout of
     // their own, as when they churn; anything else keeps an image a full
     // link wrote byte-identical.
     let units = changes.files.iter().all(|f| f.path.ends_with(".rcgu.o") || f.path.ends_with(".rlib"));
-    opts.incremental && report(opts, relink(par, cache, opts, changes, (!units, current)))
+    opts.incremental && report(opts, relink(par, cache, opts, changes, !units))
 }
 
 fn report(opts: &bald_wasm_options::Options, result: Result<(), String>) -> bool {
@@ -93,7 +92,8 @@ pub fn record(
         let mut objects: Vec<_> = placed.iter_mut().map(take).collect();
         // Only the members' left-out definitions that another input uses.
         let keep: Vec<Vec<bool>> = {
-            let uses: hashbrown::HashSet<&str> = objects.iter().flat_map(|(_, o)| o.uses.iter().map(String::as_str)).collect();
+            let uses = objects.iter().flat_map(|(_, o)| o.uses.iter().map(String::as_str));
+            let uses: hashbrown::HashSet<&str> = uses.collect();
             objects.iter().map(|(_, o)| o.bound.iter().map(|name| uses.contains(name.as_str())).collect()).collect()
         };
         for ((_, o), keep) in objects.iter_mut().zip(keep) {
@@ -116,14 +116,14 @@ pub fn record(
 }
 
 /// Re-place `changes` into the output, or say why the link runs in full;
-/// `current` gives the link's direct inputs, which a patch may pull unused
-/// definitions from. Nothing is written unless the whole patch is planned.
-fn relink<'a>(
+/// A patch may pull unused definitions from the other inputs. Nothing is
+/// written unless the whole patch is planned.
+fn relink(
     par: &bald_par::Par,
     cache: bald_input_cache_state::CacheCommit<'_>,
     opts: &bald_wasm_options::Options,
     changes: &bald_fast_relink_plan::ForeignChanges,
-    (after_replace, current): (bool, &dyn Fn() -> Vec<&'a str>),
+    after_replace: bool,
 ) -> Result<(), String> {
     if !opts.reserves_room() {
         return Err("the image keeps no room".into());
@@ -178,7 +178,7 @@ fn relink<'a>(
     // dropped before the patch is written.
     let image = unsafe { memmap2::Mmap::map(&file) }.map_err(|_| String::from("the output cannot be mapped"))?;
     // Unchanged inputs, mapped once a patch needs one.
-    let link_inputs = inputs::LinkInputs::new(current);
+    let link_inputs = inputs::LinkInputs::new(opts);
     let recorded = |unique: &str| match keys.get(&members::key(unique)?)? {
         &Some(o) => Some(state.objects[o].name.clone()),
         None => None,

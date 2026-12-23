@@ -6,7 +6,8 @@ pub mod calls;
 pub mod features;
 use bald_wasm_object::object::{Object, Symbol};
 use bald_wasm_replace_check::indices::BodyIndex;
-use bald_wasm_replace_check::{BindingStrength, binding};
+use bald_wasm_replace_check::binding;
+use bald_wasm_replace_selection::BindingStrength;
 use hashbrown::{HashMap, HashSet};
 
 /// Where the inputs a patch replaces had their functions and data, and the
@@ -91,7 +92,7 @@ impl<'s> Old<'s> {
         use bald_wasm_replace_check::indices::SegmentPlacement;
         let placed = || (0..segments.len()).filter(|&di| want[di]).map(|di| (object.data_names[di], di));
         let moved = |di: usize| !matches!(segments[di], Some(SegmentPlacement::Retained(_)));
-        if let Some((name, _)) = placed().find(|&(name, di)| moved(di) && bald_wasm_replace_check::bounded(name)) {
+        if let Some((name, _)) = placed().find(|&(name, di)| moved(di) && bald_wasm_replace_facts::bounded(name)) {
             return Err(format!("data in `{name}`, which the link bounds, moves"));
         }
         let Some((start, end)) = self.read_only(opts) else { return Ok(()) };
@@ -128,7 +129,7 @@ impl<'s> Old<'s> {
     /// unchanged input refers to its name or defines it, and no export of
     /// the output holds the address, nor do `__start_`/`__stop_` bound it.
     pub fn movable(&self, opts: &bald_wasm_options::Options, s: &Symbol<'_>, object: &Object<'_>) -> bool {
-        let bounded = object.data_names.get(s.index as usize).is_some_and(|n| bald_wasm_replace_check::bounded(n));
+        let bounded = object.data_names.get(s.index as usize).is_some_and(|n| bald_wasm_replace_facts::bounded(n));
         let exported = bounded
             || s.flags & 0x20 != 0
             || opts.export_all
@@ -181,7 +182,7 @@ impl<'s> Old<'s> {
         let align = object.data[di].alignment().min(32);
         // A bounded section's new data goes to the room, where the bounds
         // check sees that it moved, never into data left free inside them.
-        let replaced = replaced && !object.data_names.get(di).is_some_and(|n| bald_wasm_replace_check::bounded(n));
+        let replaced = replaced && !object.data_names.get(di).is_some_and(|n| bald_wasm_replace_facts::bounded(n));
         let mut free = |&(at, size): &(u64, u64)| {
             let base = at.checked_next_multiple_of(1 << align)?;
             (base.checked_add(len)? <= at.checked_add(size)?).then(|| claimed.claim(base, len)).flatten()

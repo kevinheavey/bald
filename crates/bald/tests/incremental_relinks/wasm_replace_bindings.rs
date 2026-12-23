@@ -1,0 +1,467 @@
+//! Edits to a codegen unit that change what a full link binds, runs or
+//! orders outside it: a re-placing patch must take them as a full link
+//! would, or leave them to one.
+use std::path::Path;
+use std::process::{Command, Output};
+
+const VAL: &str = "__attribute__((export_name(\"val\"))) int val(void)";
+
+fn tools() -> bool {
+    let has = |tool: &str| Command::new(tool).arg("--version").output().is_ok_and(|out| out.status.success());
+    ["clang", "node", "llvm-ar"].into_iter().all(has)
+}
+
+fn compile(dir: &Path, stem: &str, source: &str) {
+    // Assembly starts with a directive, C++ with `inline`.
+    let ext = if source.starts_with('.') {
+        "s"
+    } else if source.starts_with("inline") {
+        "cc"
+    } else {
+        "c"
+    };
+    let input = dir.join(format!("{stem}.{ext}"));
+    std::fs::write(&input, source).unwrap();
+    let flags: &[&str] = match ext {
+        "s" => &["-mexception-handling", "-mreference-types"],
+        "cc" => &["-O1", "-std=c++17"],
+        _ => &["-O1", "-ffunction-sections", "-fdata-sections"],
+    };
+    let mut clang = Command::new("clang");
+    clang.args(["--target=wasm32", "-c"]).args(flags).arg(input).arg("-o").arg(dir.join(format!("{stem}.o")));
+    let out = clang.output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+fn link(dir: &Path, output: &str, args: &[&str]) -> Output {
+    let mut command = Command::new(bald_test_support_base::bald_executable());
+    let cache = if output.starts_with("scratch") { "0".into() } else { dir.join("cache") };
+    command.current_dir(dir).env("BALD_CACHE", cache);
+    command.args(["-flavor", "wasm", "--stats", "--incremental", "-o", output]).args(args).output().unwrap()
+}
+
+/// What each export returns, in order, after `_initialize`.
+fn run(path: &Path) -> String {
+    let script = "const m = new WebAssembly.Module(require('fs').readFileSync(process.argv[1]));\
+        const e = new WebAssembly.Instance(m, {}).exports; if (e._initialize) e._initialize();\
+        console.log(Object.keys(e).filter(k => typeof e[k] == 'function').sort().map(k => k + '=' + e[k]()).join())";
+    let out = Command::new("node").args(["-e", script]).arg(path).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8(out.stdout).unwrap()
+}
+
+/// Links `args`, which name `a.rcgu.o`, with it compiled from `before` and
+/// then `after`: the relink runs as a scratch link does or fails as it
+/// does. Returns whether it was a re-placing patch.
+fn edit(others: &[(&str, &str)], archive: &[&str], args: &[&str], before: &str, after: &str) -> bool {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    std::fs::create_dir(dir.join("scratch")).unwrap();
+    for (stem, source) in others {
+        compile(dir, stem, source);
+    }
+    // Each: the operation, the archive and its members.
+    for words in archive {
+        let status = Command::new("llvm-ar").current_dir(dir).args(words.split(' ')).status().unwrap();
+        assert!(status.success());
+    }
+    compile(dir, "a.rcgu", before);
+    let first = link(dir, "out.wasm", args);
+    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    compile(dir, "a.rcgu", after);
+    let relink = link(dir, "out.wasm", args);
+    let scratch = link(dir, "scratch/out.wasm", args);
+    let log = String::from_utf8_lossy(&relink.stderr).into_owned();
+    assert_eq!(relink.status.success(), scratch.status.success(), "{args:?}: {log}");
+    if scratch.status.success() {
+        assert_eq!(run(&dir.join("out.wasm")), run(&dir.join("scratch/out.wasm")), "{args:?}: {log}");
+    }
+    log.contains("replace-link")
+}
+
+/// `val` returns 1, then calls `N`, which more than one input offers.
+fn calls_n(others: &[(&str, &str)], archive: &[&str], inputs: &[&str]) -> bool {
+    let args = [&["--no-entry", "a.rcgu.o"], inputs].concat();
+    edit(others, archive, &args, &format!("{VAL} {{ return 1; }}"), &format!("int N(void); {VAL} {{ return N(); }}"))
+}
+
+#[test]
+fn new_references_load_the_member_a_full_link_would() {
+    if !tools() {
+        return;
+    }
+    let members = [("m5", "int N(void) { return 5; }"), ("m6", "int N(void) { return 6; }")];
+    // A library found by `-l` is searched, so the patch still applies.
+    assert!(calls_n(&members, &["rcs libfive.a m5.o", "rcs l6.a m6.o"], &["-L.", "-lfive", "l6.a"]));
+    for (op, first) in [
+        ("rcsT l5.a m5.o", &["l5.a", "l6.a"][..]),
+        ("rcS l5.a m5.o", &["l5.a", "l6.a"]),
+        ("rcs l5.a m5.o", &["--start-lib", "m5.o", "--end-lib", "l6.a"]),
+    ] {
+        calls_n(&members, &[op, "rcs l6.a m6.o"], first);
+    }
+}
+
+#[test]
+fn new_references_load_a_member_from_before_the_definition() {
+    if !tools() {
+        return;
+    }
+    let user = |linkage: &str| {
+        format!(
+            "volatile int seven = 7; __attribute__(({linkage})) int N(void) {{ return seven; }}\n\
+             __attribute__((export_name(\"w\"))) int w(void) {{ return N() + 100; }}"
+        )
+    };
+    let member = ("m", "int N(void) { return 5; }");
+    for user in [user("noinline"), user("weak")] {
+        calls_n(&[member, ("b", user.as_str())], &["rcs lib.a m.o"], &["lib.a", "b.o"]);
+        // After the definition the archive offers nothing new.
+        assert!(calls_n(&[member, ("b", user.as_str())], &["rcs lib.a m.o"], &["b.o", "lib.a"]));
+    }
+}
+
+#[test]
+fn new_definitions_meet_those_of_a_library() {
+    if !tools() {
+        return;
+    }
+    let library = [("k", "int N(void) { return 5; } int M(void) { return 9; }")];
+    let before = format!("int M(void); {VAL} {{ return M(); }}");
+    for linkage in ["weak", "noinline"] {
+        let after = format!(
+            "int M(void); __attribute__(({linkage})) int N(void) {{ return 70; }} {VAL} {{ return M() + N(); }}"
+        );
+        edit(&library, &["rcs libk.a k.o"], &["--no-entry", "a.rcgu.o", "-L.", "-lk"], &before, &after);
+    }
+}
+
+/// With no call to `__wasm_call_ctors` left, each export runs the constructors.
+#[test]
+fn dropping_the_last_constructor_call_wraps_the_exports() {
+    if !tools() {
+        return;
+    }
+    let ctor = "volatile int v; __attribute__((constructor)) static void c(void) { v += 42; } int get(void) { return v; }";
+    let unit = |body: &str| {
+        format!(
+            "extern void __wasm_call_ctors(void); int get(void);\n\
+             __attribute__((export_name(\"_initialize\"))) void init(void) {{ {body} }}\n{VAL} {{ return get(); }}"
+        )
+    };
+    let args = ["--no-entry", "a.rcgu.o", "b.o"];
+    edit(&[("b", ctor)], &[], &args, &unit("__wasm_call_ctors();"), &unit(""));
+    edit(&[("b", ctor)], &[], &args, &unit(""), &unit("__wasm_call_ctors();"));
+}
+
+/// A weak reference keeps no member selected, nor its constructors.
+#[test]
+fn weak_references_keep_no_member() {
+    if !tools() {
+        return;
+    }
+    let member = "volatile int z; __attribute__((constructor)) static void c(void) { z = 1; }\n\
+        __attribute__((noinline)) int N(void) { return 5 + z; }";
+    let weak = "__attribute__((weak)) int N(void); __attribute__((export_name(\"b\"))) int b(void) { return N ? N() : -1; }";
+    let before = format!("int N(void); {VAL} {{ return N(); }}");
+    let args = ["--no-entry", "a.rcgu.o", "b.o", "m.a"];
+    edit(&[("m", member), ("b", weak)], &["rcs m.a m.o"], &args, &before, &format!("{VAL} {{ return 9; }}"));
+}
+
+#[test]
+fn a_renamed_entry_is_missed() {
+    if !tools() {
+        return;
+    }
+    let unit = |entry: &str| format!("void {entry}(void) {{}} {VAL} {{ return 3; }}");
+    edit(&[], &[], &["a.rcgu.o"], &unit("_start"), &unit("start"));
+}
+
+/// Two COMDAT segments of one bounded section trade places.
+#[test]
+fn bounded_segments_keep_their_order() {
+    if !tools() {
+        return;
+    }
+    let one = "inline __attribute__((section(\"set\"), used)) volatile int e1 = 1;\n";
+    let two = "inline __attribute__((section(\"set\"), used)) volatile int e2 = 2;\n";
+    let reader = format!(
+        "extern volatile int __start_set[], __stop_set[];\n\
+         {VAL} {{ int r = 0; for (volatile int *p = __start_set; p < __stop_set; p++) r = r * 10 + *p; return r; }}"
+    );
+    let args = ["--no-entry", "a.rcgu.o", "b.o"];
+    edit(&[("b", &reader)], &[], &args, &format!("{one}{two}"), &format!("{two}{one}"));
+}
+
+const FUNCTION: &str = ".section .text.NAME,\"\",@\n.globl NAME\n.type NAME,@function\n.export_name NAME, NAME\n\
+    NAME:\n.functype NAME () -> (i32)\nBODY\nend_function\n";
+
+fn function(name: &str, body: &str) -> String {
+    FUNCTION.replace("NAME", name).replace("BODY", body)
+}
+
+#[test]
+fn table_and_tag_definitions_that_change_link_in_full() {
+    if !tools() {
+        return;
+    }
+    let args = ["--no-entry", "a.rcgu.o", "b.o"];
+    let table = |min: u32| format!(".globl tab\n.tabletype tab, funcref, {min}\ntab:\n{}", function("x", "i32.const 1"));
+    let size = format!(".tabletype tab, funcref\n{}", function("val", "table.size tab"));
+    edit(&[("b", &size)], &[], &args, &table(4), &table(9));
+    let tag = |ty: &str| format!(".globl tg\n.tagtype tg {ty}\ntg:\n{}", function("x", "i32.const 1"));
+    let throw = "try i32\ni32.const 5\nthrow tg\ncatch tg\nend_try";
+    let throw = format!(".tagtype tg i32\n{}", function("val", throw));
+    edit(&[("b", &throw)], &[], &args, &tag("i32"), &tag("i64"));
+    edit(&[("b", &throw)], &[], &args, &tag("i32"), &function("x", "i32.const 1"));
+}
+
+/// The name section names a local global as it does another input's global one.
+#[test]
+fn local_globals_are_not_taken_for_their_namesakes() {
+    if !tools() {
+        return;
+    }
+    let set = |head: &str, name: &str, value: u32| {
+        let body = format!("i32.const {value}\nglobal.set cnt\ni32.const 0");
+        format!("{head}.globaltype cnt, i32\ncnt:\n{}", function(name, &body))
+    };
+    let others = [("c", set(".globl cnt\n", "setc", 11)), ("b", set("", "setb", 77))];
+    let others = others.each_ref().map(|(stem, source)| (*stem, source.as_str()));
+    let unit = |body: &str| format!(".globaltype cnt, i32\n{}", function("val", body));
+    let args = ["--no-entry", "a.rcgu.o", "c.o", "b.o"];
+    let after = unit("global.get cnt\ni32.const 200\ni32.add\nblock\nend_block");
+    edit(&others, &[], &args, &unit("global.get cnt\ni32.const 100\ni32.add"), &after);
+}
+
+/// A member the link extracted for a dead function runs its constructors
+/// and lists its registrations once an edit uses it.
+#[test]
+fn a_dead_member_an_edit_uses_brings_its_constructors() {
+    if !tools() {
+        return;
+    }
+    let main = format!(
+        "extern int __start_reg[] __attribute__((weak)), __stop_reg[] __attribute__((weak));\n\
+         __attribute__((section(\"reg\"))) int first = 1; int ran; int f(int); int l2(int);\n\
+         __attribute__((export_name(\"count\"))) int count(void) {{ return __stop_reg - __start_reg; }}\n\
+         __attribute__((export_name(\"ran\"))) int get(void) {{ return ran; }}\n\
+         {VAL} {{ return f(1) + l2(1) + first; }}"
+    );
+    let live = "int l1(int); int l2(int x) { return x * 3; } int l2dead(int x) { return l1(x); }";
+    for effect in [
+        "extern int ran; __attribute__((constructor)) static void c(void) { ran = 1; }",
+        "__attribute__((section(\"reg\"), used)) static int r = 2;",
+        "__attribute__((section(\"reg\"))) int r = 2;",
+    ] {
+        let dead = format!("{effect} int l1(int x) {{ return x + 5; }}");
+        let args = ["--no-entry", "a.rcgu.o", "b.o", "l.a"];
+        let others = [("b", main.as_str()), ("l1", dead.as_str()), ("l2", live)];
+        let after = "int l1(int); int f(int x) { return l1(x); }";
+        edit(&others, &["rcs l.a l1.o l2.o"], &args, "int f(int x) { return x; }", after);
+    }
+}
+
+/// The list of stub functions beside an archive goes by the archive's name:
+/// renaming the archive finds the new name's, then and later.
+#[test]
+fn renamed_archives_take_the_stub_list_of_their_new_name() {
+    if !tools() {
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    compile(dir, "s", &format!("int f(void); {VAL} {{ return f(); }}"));
+    compile(dir, "o", "int other(void) { return 1; }");
+    for name in ["liba.a", "libb.a", "libc.a"] {
+        assert!(Command::new("llvm-ar").current_dir(dir).args(["rcs", name, "o.o"]).status().unwrap().success());
+    }
+    let relink = |archive: &str| {
+        let args = ["--no-entry", "--unresolved-symbols=ignore-all", "s.o", archive];
+        let out = link(dir, "out.wasm", &args);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let module = std::fs::read(dir.join("out.wasm")).unwrap();
+        (module.windows(6).any(|w| w == b"\x03env\x01f"), String::from_utf8_lossy(&out.stderr).contains("null-link"))
+    };
+    assert_eq!(relink("liba.a"), (false, false));
+    std::fs::write(dir.join("libb.imports"), "f\n").unwrap();
+    assert_eq!(relink("libb.a"), (true, false));
+    std::fs::remove_file(dir.join("libb.imports")).unwrap();
+    assert_eq!(relink("libb.a"), (false, false));
+    // With no list beside either name the link is reused, and still looks.
+    assert_eq!(relink("libc.a"), (false, true));
+    std::fs::write(dir.join("libc.imports"), "f\n").unwrap();
+    assert_eq!(relink("libc.a"), (true, false));
+}
+
+/// `c` reaches `N` in the member `M` extracted, whose strong definition
+/// won. Once nothing asks for `M`, `c` alone extracts the first archive's.
+#[test]
+fn a_member_reached_by_a_name_others_define_may_go() {
+    if !tools() {
+        return;
+    }
+    let ctor = "extern int ran; __attribute__((constructor)) static void c(void) { ran += 1; }";
+    let first = format!("{ctor} __attribute__((weak)) int N(void) {{ return 5; }}");
+    let second = format!("{ctor} int N(void) {{ return 6; }} int M(void) {{ return 7; }}");
+    let user = "int N(void); int ran; __attribute__((export_name(\"w\"))) int w(void) { return N() * 10 + ran; }";
+    let args = ["--no-entry", "a.rcgu.o", "c.o", "first.a", "second.a"];
+    let others = [("c", user), ("f", first.as_str()), ("s", second.as_str())];
+    let archives = ["rcs first.a f.o", "rcs second.a s.o"];
+    let before = format!("int M(void); {VAL} {{ return M(); }}");
+    edit(&others, &archives, &args, &before, &format!("{VAL} {{ return 1; }}"));
+}
+
+/// Sums up section `reg`, which the members of `used` add entries to.
+const REG: &str = "extern int __start_reg[] __attribute__((weak)), __stop_reg[] __attribute__((weak));\n\
+    __attribute__((export_name(\"reg\"))) int reg(void) { int r = 0;\n\
+    for (volatile int *p = __start_reg; p < __stop_reg; p++) r = r * 10 + *p; return r; }\n";
+
+fn used(name: &str, value: u32) -> String {
+    let int = format!("__attribute__((section(\"reg\"), used)) static int r_{name} = {value};\n");
+    format!("{int}int {name}(void) {{ return {value}; }}\n")
+}
+
+#[test]
+fn a_member_only_weakly_referred_to_takes_its_entries_away() {
+    if !tools() {
+        return;
+    }
+    // Dead code of `b` selects the member, a weak reference keeps it live.
+    let others = [("b", &*format!("{REG}int m(void); int unused(void) {{ return m(); }}")), ("m", &*used("m", 4))];
+    let before = format!("__attribute__((weak)) int m(void); {VAL} {{ return m ? m() : 0; }}");
+    let args = ["--no-entry", "a.rcgu.o", "b.o", "lib.a"];
+    edit(&others, &["rcs lib.a m.o"], &args, &before, &format!("{VAL} {{ return 7; }}"));
+}
+
+#[test]
+fn a_reference_beside_a_pulled_definition_loads_the_first_member() {
+    if !tools() {
+        return;
+    }
+    // `second` is loaded for `kept`; the edit pulls `extra` from it, and
+    // its strong reference to `n` loads `first`.
+    let first = format!("{}__attribute__((weak)) int n(void) {{ return 1; }}", used("first", 5));
+    let second = "int kept(void) { return 3; } int extra(void) { return 4; }\n\
+        __attribute__((weak)) int n(void) { return 2; }";
+    let b = format!(
+        "{REG}int kept(void); __attribute__((weak)) int n(void);\n\
+         __attribute__((export_name(\"b\"))) int b(void) {{ return kept() + (n ? n() : 0); }}"
+    );
+    let others = [("b", &*b), ("first", &*first), ("second", second)];
+    let args = ["--no-entry", "a.rcgu.o", "b.o", "lib.a"];
+    let after = format!("int extra(void); int n(void); {VAL} {{ return extra() * 10 + n(); }}");
+    edit(&others, &["rcs lib.a first.o second.o"], &args, &format!("{VAL} {{ return 7; }}"), &after);
+}
+
+#[test]
+fn members_keep_the_order_of_their_first_requests() {
+    if !tools() {
+        return;
+    }
+    // Each member's constructor, and its entry in a section, follow those
+    // of the member selected before it.
+    let member = |name: &str, value: u32| {
+        let run = format!("static void c(void) {{ trace = trace * 10 + {value}; }}");
+        let run = format!("extern int trace; __attribute__((constructor)) {run}");
+        format!("{}{run}", used(name, value))
+    };
+    let b = "int trace; int one(void); int two(void);\n\
+        __attribute__((export_name(\"trace\"))) int t(void) { return trace; }\n\
+        __attribute__((export_name(\"b\"))) int b(void) { return one() + two(); }\n";
+    let b = format!("{b}{REG}");
+    let others = [("b", &*b), ("one", &*member("one", 1)), ("two", &*member("two", 2))];
+    let args = ["--no-entry", "lib.a", "a.rcgu.o", "b.o"];
+    let calls = |body: &str| format!("int one(void); int two(void); {VAL} {{ return {body}; }}");
+    let archive = ["rcs lib.a one.o two.o"];
+    for (before, after) in [("7", "two()"), ("two()", "7"), ("one() * 3 + two()", "two() * 3 + one()")] {
+        edit(&others, &archive, &args, &calls(before), &calls(after));
+    }
+    // One of them alone has no order to keep.
+    let others = [("b", &*b), ("one", &*member("one", 1)), ("two", "int two(void) { return 2; }")];
+    assert!(edit(&others, &archive, &args, &calls("7"), &calls("two()")));
+}
+
+#[test]
+fn a_dropped_first_request_may_give_a_name_another_definition() {
+    if !tools() {
+        return;
+    }
+    // `a` loads `strong` for `n`. Without it `b` loads `weak` for `kept`
+    // first, whose `n` the later request in `b` takes.
+    let b = "int kept(void); int n(void);\n\
+        __attribute__((export_name(\"b\"))) int b(void) { return kept() + n(); }";
+    let weak = "int kept(void) { return 10; } __attribute__((weak)) int n(void) { return 2; }";
+    let others = [("b", b), ("strong", "int n(void) { return 1; }"), ("weak", weak)];
+    let args = ["--no-entry", "lib.a", "a.rcgu.o", "b.o"];
+    let calls = format!("int n(void); {VAL} {{ return n(); }}");
+    for (before, after) in [(&calls, &format!("{VAL} {{ return 7; }}")), (&format!("{VAL} {{ return 7; }}"), &calls)] {
+        edit(&others, &["rcs lib.a strong.o weak.o"], &args, before, after);
+    }
+}
+
+#[test]
+fn a_weak_reference_misses_a_member_an_edit_left_behind() {
+    if !tools() {
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    compile(dir, "m", "int m(void) { return 4; }");
+    let status = Command::new("llvm-ar").current_dir(dir).args(["rcs", "lib.a", "m.o"]).status().unwrap();
+    assert!(status.success());
+    let args = ["--no-entry", "a.rcgu.o", "lib.a"];
+    for (body, expected) in [
+        (format!("int m(void); {VAL} {{ return m(); }}"), "val=4\n"),
+        (format!("{VAL} {{ return 7; }}"), "val=7\n"),
+        (format!("__attribute__((weak)) int m(void); {VAL} {{ return m ? m() : 0; }}"), "val=0\n"),
+    ] {
+        compile(dir, "a.rcgu", &body);
+        let out = link(dir, "out.wasm", &args);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(run(&dir.join("out.wasm")), expected, "{}", String::from_utf8_lossy(&out.stderr));
+    }
+}
+
+#[test]
+fn a_member_only_dead_code_requests_takes_its_definitions_away() {
+    if !tools() {
+        return;
+    }
+    // `dead` loads `strong`, whose `n` overrides that of `weak`.
+    let b = "int n(void); __attribute__((export_name(\"b\"))) int b(void) { return n(); }";
+    let strong = "int n(void) { return 2; } int m(void) { return 3; }";
+    let others = [("b", b), ("weak", "__attribute__((weak)) int n(void) { return 1; }"), ("strong", strong)];
+    let args = ["--no-entry", "a.rcgu.o", "b.o", "lib.a"];
+    let before = format!("int m(void); int dead(void) {{ return m(); }} {VAL} {{ return 7; }}");
+    edit(&others, &["rcs lib.a weak.o strong.o"], &args, &before, &format!("{VAL} {{ return 8; }}"));
+}
+
+#[test]
+fn a_member_only_another_requests_leaves_with_it() {
+    if !tools() {
+        return;
+    }
+    // `a` alone loads `first`, and `first` alone loads `second`.
+    let b = "__attribute__((weak)) int m(void);\n\
+        __attribute__((export_name(\"b\"))) int b(void) { return m ? m() : 0; }";
+    let others =
+        [("b", b), ("first", "int m(void); int f(void) { return m(); }"), ("second", "int m(void) { return 3; }")];
+    let args = ["--no-entry", "a.rcgu.o", "b.o", "lib.a"];
+    let before = format!("int f(void); {VAL} {{ return f(); }}");
+    edit(&others, &["rcs lib.a first.o second.o"], &args, &before, &format!("{VAL} {{ return 8; }}"));
+}
+
+#[test]
+fn a_loaded_member_loads_what_its_dead_code_requests() {
+    if !tools() {
+        return;
+    }
+    let b = "__attribute__((weak)) int m(void);\n\
+        __attribute__((export_name(\"b\"))) int b(void) { return m ? m() : 0; }";
+    let first = "int m(void); int f(void) { return 5; } int dead(void) { return m(); }";
+    let others = [("b", b), ("first", first), ("second", "int m(void) { return 3; }")];
+    let args = ["--no-entry", "a.rcgu.o", "b.o", "lib.a"];
+    let after = format!("int f(void); {VAL} {{ return f(); }}");
+    edit(&others, &["rcs lib.a first.o second.o"], &args, &format!("{VAL} {{ return 8; }}"), &after);
+}

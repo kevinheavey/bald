@@ -87,6 +87,9 @@ impl<'a> Rebuilt<'a> {
             self.replaced.push(state.objects[o].name.clone());
         }
         let map = crate::inputs::symbol_map(bytes).ok_or_else(|| format!("{path} has no symbol map"))?;
+        if reordered && !state.ordered.is_empty() {
+            return Err(format!("{path}'s members changed order, which shows"));
+        }
         if reordered {
             let mut first: HashMap<&str, usize> = HashMap::new();
             for &(name, at) in &map {
