@@ -226,27 +226,32 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     let dynamic = opts.import_dynamic() || opts.pic();
     let report_dynamic = opts.pic() && opts.reports_unresolved();
     let mut dynamic_unresolved = Vec::new();
+    // The objects whose live code or data call each missing --wrap wrapper.
+    let wrapper_callers = std::cell::LazyCell::new(|| {
+        let mut callers: HashMap<(usize, usize), BTreeSet<usize>> = HashMap::new();
+        let code = live_code.iter().map(|(oi, ci)| (oi, &objects[oi].code[ci]));
+        for (oi, chunk) in code.chain(live_data.iter().map(|(oi, di)| (oi, &objects[oi].data[di]))) {
+            for i in objects[oi].relocs(chunk).iter().filter_map(|rel| rel.symbol_index()) {
+                let r = resolve(symbol_ref(oi, i));
+                if bald_wasm_wrap::wrap::is_missing_wrapper(&objects[r.0]) {
+                    callers.entry(r).or_default().insert(oi);
+                }
+            }
+        }
+        callers
+    });
     // A missing --wrap wrapper is undefined in the object that wrapping adds
-    // for it, so name the objects whose live code or data call it instead.
+    // for it, so name the objects that call it instead.
     let undefined = |r: (usize, usize)| {
         let name = display_name(
             bald_wasm_wrap::wrap::output_name(opts, objects[r.0].symbols[r.1].name),
             opts.diagnostics.demangle,
         );
         let mut referrers = BTreeSet::from([r.0]);
-        if bald_wasm_wrap::wrap::is_missing_wrapper(&objects[r.0]) {
-            let callers: BTreeSet<_> = (live_code.iter())
-                .map(|(oi, ci)| (oi, &objects[oi].code[ci]))
-                .chain(live_data.iter().map(|(oi, di)| (oi, &objects[oi].data[di])))
-                .filter(|&(oi, chunk)| {
-                    (objects[oi].relocs(chunk).iter())
-                        .any(|rel| rel.symbol_index().is_some_and(|i| resolve(symbol_ref(oi, i)) == r))
-                })
-                .map(|(oi, _)| oi)
-                .collect();
-            if !callers.is_empty() {
-                referrers = callers;
-            }
+        if bald_wasm_wrap::wrap::is_missing_wrapper(&objects[r.0])
+            && let Some(callers) = wrapper_callers.get(&r)
+        {
+            referrers.clone_from(callers);
         }
         (referrers.into_iter())
             .map(|oi| {

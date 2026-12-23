@@ -154,6 +154,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
     let mut unselected: Vec<(usize, usize)> = Vec::new();
     let mut selected_for = vec![None; lazy.len()];
     let mut wraps = opts.wrap.resolve();
+    let mut globals = wrap::Globals::new(&opts.wrap);
     // Where the last replay met each bitcode file (Order::bitcode_met).
     let mut met_bitcode = Vec::new();
     let resolved = scoped(par, parse_pool.map(|pool| &**pool), |parallel| {
@@ -397,7 +398,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                 names.find(name).is_some_and(|id| extraction.first_unselected_provider(&id).is_some())
                     || lto.has_symbol(name)
                     || shared_definitions.contains_key(name)
-                    || wrap::in_objects(&objects, &active, name)
+                    || globals.contains(&objects, &active, name)
             }) {
                 for id in wrappers.decide(wraps.names(), &mut names, &mut needed, unresolved) {
                     queue.push(&extraction, id);
