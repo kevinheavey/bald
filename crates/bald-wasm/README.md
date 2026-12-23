@@ -113,7 +113,9 @@ each link a strong reference that still binds as it did, not a weak one or
 one a new definition of the name now takes. Edits that pick among several
 definitions of a name also link in full. So do those that add or drop an
 exception tag, and, where the link uses `__rodata_start` or `__rodata_end`,
-those that would put read-only data outside them or other data inside.
+those that would put read-only data outside them or other data inside. An edit that
+loads a member with custom sections, or may change the order of members with
+parts of one custom section or constructors of one priority, does so too.
 
 ## LTO
 

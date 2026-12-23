@@ -72,7 +72,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [35 to 47](#streams-35-to-47-features) | Features of each format | After the format's basic linker |
 | **Bald's own code** | | |
 | [48 to 56](#streams-48-to-56-prove-balds-rust) | Prove Bald's PE, Wasm and Mach-O code against the reference | Now. 48 is finished |
-| [57 to 65](#streams-57-to-65-hunt-for-bugs-in-bald) | Find Bald bugs with the finished checkers | Now, all at once. 57, 58, 64 and 65 are finished |
+| [57 to 65](#streams-57-to-65-hunt-for-bugs-in-bald) | Find Bald bugs with the finished checkers | Now, all at once. 57, 58, 60, 64 and 65 are finished |
 
 Stream 1 moves code the other streams edit, so it should land in small
 steps and leave behavior unchanged in each one. Streams 10 and 11 come
@@ -479,7 +479,7 @@ output than the tests do. No Lean linker is needed.
 
 | | PE/COFF | WebAssembly | Mach-O |
 | --- | --- | --- | --- |
-| Long histories of incremental edits | [57, finished](pe-relink-histories.md) | 60 | 63 |
+| Long histories of incremental edits | [57, finished](pe-relink-histories.md) | [60, finished](wasm-relink-histories.md) | 63 |
 | Large real programs | [58, finished](pe-real-programs.md) | 61 | [64, finished](macho-apps.md) |
 | Unusual options and generated inputs | 59 | 62 | [65, finished](macho-fuzzing.md) |
 

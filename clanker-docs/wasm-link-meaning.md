@@ -60,6 +60,8 @@ so stripped output is no different.
   output's own encoding, so `--compress-relocations` needs nothing special.
 - Things that the exports do not reach. They may be kept or removed.
 - `nop`s before the final `end` of a body. Bald leaves them as room for edits.
+- Whether a function's number has its body or a call that passes its arguments on to the body, which
+  Bald leaves behind when an edit outgrows a function's place (`Runs`).
 - Whether equal strings share storage.
 - How many globals or trapping functions stand for the same missing symbol. A
   claim about one says what it contains, not which one it is.
