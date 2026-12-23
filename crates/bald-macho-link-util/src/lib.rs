@@ -233,6 +233,19 @@ pub fn collect_pointers(par: &bald_par::Par, input: &PointerInputs<'_>) -> Resul
                             || ((!symbol.is_defined_sect() || (symbol.is_weak_def() && symbol.is_ext()))
                                 && matches!(globals.get(&name), Some(Def::Absolute { .. })))
                         {
+                            // Only dyld can sign a pointer, and it has no
+                            // fixup for a constant.
+                            if signing.is_some() {
+                                bail!(
+                                    "{}: authenticated pointer in {},{} at offset {:#x} takes the absolute symbol `{}`, \
+                                     which dyld cannot sign",
+                                    obj.name,
+                                    sec.segname,
+                                    sec.sectname,
+                                    r.r_address,
+                                    String::from_utf8_lossy(obj.sym_name(symbol))
+                                );
+                            }
                             continue;
                         }
                         bound = import_ord(obj, *r, name, imports).map(|ord| (name, ord));
@@ -296,8 +309,17 @@ pub fn collect_pointers(par: &bald_par::Par, input: &PointerInputs<'_>) -> Resul
                         );
                     }
                     let seg_base = segment.vmaddr;
+                    // dyld overwrites the field, so a bind carries its implicit
+                    // addend, besides one that a record before this states.
+                    let addend = || -> Result<i64> {
+                        let stored = match signing {
+                            Some((_, addend)) => addend,
+                            None if thumb_def => pointer_addend(obj, sec, r)? & !1,
+                            None => pointer_addend(obj, sec, r)?,
+                        };
+                        Ok(stored.wrapping_add(paired.addend()))
+                    };
                     if let Some((name, ord)) = bound {
-                        // dyld overwrites the field, so the bind carries its implicit addend.
                         direct_binds.push(NamedBind {
                             name,
                             bind: Bind {
@@ -306,10 +328,7 @@ pub fn collect_pointers(par: &bald_par::Par, input: &PointerInputs<'_>) -> Resul
                                 dylib_ordinal: ord,
                                 // Use the canonical target of N_INDR and -alias imports.
                                 name: names[name].to_vec(),
-                                addend: match signing {
-                                    Some((_, addend)) => addend,
-                                    None => pointer_addend(obj, sec, r)?,
-                                },
+                                addend: addend()?,
                                 weak: weak_imports.contains(&name),
                                 auth,
                             },
@@ -323,11 +342,7 @@ pub fn collect_pointers(par: &bald_par::Par, input: &PointerInputs<'_>) -> Resul
                             seg,
                             seg_off: field_addr - seg_base,
                             name: name.to_vec(),
-                            addend: match signing {
-                                Some((_, addend)) => addend,
-                                None if thumb_def => pointer_addend(obj, sec, r)? & !1,
-                                None => pointer_addend(obj, sec, r)?,
-                            },
+                            addend: addend()?,
                             auth,
                         });
                         continue;

@@ -117,7 +117,8 @@ impl<'a> RelocContext<'a> {
         let mut output = relocation_field(out, field, width, &obj.name)?;
         let mut addend = i128::from(output.read_signed()) + i128::from(explicit_addend);
         // A section-based target folds its in-object address into the field.
-        check_literal_target(self.objects, oi, to, addend + i128::from(section_in_addr(self.objects, oi, from)))?;
+        let base = i128::from(section_in_addr(self.objects, oi, from));
+        check_literal_target(self.objects, oi, to, addend + base)?;
         let mut span = span;
         // As for a plain pointer, a C-string symbol plus an addend that
         // reaches another string resolves through the atom holding it. The
@@ -132,11 +133,14 @@ impl<'a> RelocContext<'a> {
         let subtrahend = obj.symbols.get(from.symbolnum() as usize).filter(|_| from.is_extern());
         let behind = subtrahend.map_or(0, |symbol| i128::from(place) - i128::from(symbol.n_value));
         let behind = if (0..i128::from(size)).contains(&behind) { behind } else { 0 };
+        // The address of a section-based subtrahend is in the field too.
+        let behind = behind + base;
         let minuend = Some(SymbolId::from_raw(to.symbolnum()));
         if to.is_extern()
             && let Ok(offset) = i64::try_from(addend + behind)
             && let Some(target) = self.symbol_plus(oi, minuend, offset)
-            && (behind == 0 || i64::try_from(addend).is_ok_and(|field| self.symbol_plus(oi, minuend, field).is_some()))
+            && (behind == base
+                || i64::try_from(addend).is_ok_and(|field| self.symbol_plus(oi, minuend, field).is_some()))
         {
             let own = reloc_target(&self.target_context(), oi, to)?;
             span += i128::from(target) - i128::from(own);
@@ -354,7 +358,9 @@ pub fn apply_relocs_arm64(
                 // holds the target's in-object address: take the section's
                 // address off to leave the offset into it.
                 let addend = InputBase::for_field(objects, oi, r).offset(addend as u64);
-                let value = symbol_plus(addend).unwrap_or_else(|| addend.apply(s));
+                // An ADDEND may state another part of it.
+                let addend = SectionOffset(addend.0.wrapping_add(pending_addend as u64));
+                let value = symbol_plus(addend).unwrap_or_else(|| addend.apply(target));
                 output.write(value);
             }
             ARM64_RELOC_UNSIGNED => {
@@ -369,12 +375,9 @@ pub fn apply_relocs_arm64(
                 check_literal_target(objects, oi, r, i128::from(output.read_signed()))?;
                 // A 4-byte field's addend is signed, as lld reads it.
                 let implicit = baseline.offset(output.read_signed().cast_unsigned());
-                let mut v = implicit.apply(s);
-                if implicit.0 != 0
-                    && let Some(a) = symbol_plus(implicit)
-                {
-                    v = a;
-                }
+                // An ADDEND may state another part of it.
+                let addend = SectionOffset(implicit.0.wrapping_add(pending_addend as u64));
+                let v = symbol_plus(addend).unwrap_or_else(|| addend.apply(target));
                 // The store accepts unsigned addresses and signed 32-bit constants.
                 if width == FieldWidth::FOUR && v > u64::from(u32::MAX) && i32::try_from(v as i64).is_err() {
                     bail!(
