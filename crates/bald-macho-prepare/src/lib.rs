@@ -117,8 +117,7 @@ pub fn prepare<'link>(
     // Interning reads only names, and atom splitting rewrites only sections
     // and each symbol's section index, so the two run concurrently; so do
     // literal folding and the unwind edges, which read only the atoms.
-    let (interned, split) =
-        interned.finish(par, &mut objects, |par, objects| atoms::split(par, atom_options, objects));
+    let (interned, split) = interned.finish(par, &mut objects, |par, objects| atoms::split(par, atom_options, objects));
     let Interned { mut names, mut object_names, mut boundary_names } = interned;
     let split = split?;
     for (real, alias) in opts.aliases {
@@ -214,7 +213,7 @@ pub fn prepare<'link>(
                     object_names: &object_names,
                     demangle: args.demangle,
                     live: live.as_ref(),
-                    track_resolved_imports: (args.dead_strip || args.dead_strip_dylibs)
+                    track_resolved_imports: (args.dead_strip || args.dead_strip_dylibs || args.warn_unused_dylibs)
                         && !dylib_plan.dylibs.is_empty(),
                     max_default_common_align: opts.max_default_common_align,
                 },
