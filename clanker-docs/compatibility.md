@@ -416,6 +416,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   drop it), unless an object defines SYM (in GNU mode, an earlier one). No
   `.dynsym` import is added for it in LLD mode. Under `--wrap=SYM` with a
   defined `__wrap_SYM` the wrapper answers it instead.
+  Known gap: without `--gc-sections`, LLD 23 also keeps an `--as-needed`
+  library that only `-e SYM` names, and imports SYM. Bald's LLD mode drops
+  the library and warns that it cannot find the entry symbol. The start
+  address is 0 with both, so an executable linked this way cannot run.
 - A shared library's definition does not answer a name an object refers to
   with non-default visibility, even weakly: the name's other references
   extract an archive's definition. Known gap: where the only such reference
