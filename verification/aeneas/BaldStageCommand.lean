@@ -321,7 +321,7 @@ theorem options {files : Files} {args raw words : List String}
     {b : Bald σ} (start : Default b) :
     ∃ b' last, ReadAll rust b b' ∧ BaldStage.SameOptions (settings b' args) s.job ∧
       Items s.job.inputs [] false last b'.input.inputs.val ∧ List.Forall₂ Path b'.input.lib_dirs.val s.job.dirs ∧
-      Path b'.common.args.output s.job.output := by
+      Path b'.common.args.output s.job.output ∧ s.job.sysroot = "" := by
   have steps : (interpret args : Snapshot State).run files =
       ((CoreLink.Command.expand .gnu 16 args : Snapshot _).run files >>= fun w =>
         (CoreLink.Disk.lift (parse defaults w >>= State.finish) : Snapshot State).run files) := rfl
@@ -340,7 +340,7 @@ theorem options {files : Files} {args raw words : List String}
   have items := h.inputs.items
   have shut : t.lib = false := outside h.inputs closed
   rw [closed,shut] at items
-  refine ⟨b',_,run,?_,by rw [same]; exact items,by rw [same]; exact h.dirs,by rw [same]; exact h.output⟩
+  refine ⟨b',_,run,?_,by rw [same]; exact items,by rw [same]; exact h.dirs,by rw [same]; exact h.output,by rw [same]; exact plain.2.2.2.2.1⟩
   rw [same]
   refine ⟨?_,?_,?_,h.gc,h.header,?_⟩
   · have e := h.entry

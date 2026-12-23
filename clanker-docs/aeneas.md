@@ -2299,11 +2299,14 @@ calls it before its own loop, which then has nothing left to do for a covered li
   whether a line is covered. `clang_spelled`, `gcc_spelled`, `rust_debug_spelled` and the theorems beside them
   use it to show that the whole commands that Clang 18 and GCC 13 run on Ubuntu for a static program and a PIE, and Clang for
   `rustc main.rs` with and without `-O`, are covered.
-- [CommandOpens](../verification/aeneas/CommandOpens.lean): `opened_arguments` gives the claim's `Arguments` for these lines if no
-  input is a linker script. Bald finds a file for every input that the reference reads, and never another one
-  (`Opened.unique`). `tree` makes the groups from the numbers in Bald's list. `Search` says what the
-  theorems need to know about the caller of `find`: its directories, and that its lookup reports exactly the
-  files that exist.
+- [CommandFiles](../verification/aeneas/CommandFiles.lean): `expand_input` says which files one input stands for. That is
+  one file, or the files that a library script such as glibc's `libm.a` names, with a number for each GROUP. Bald finds a
+  file for every name that the reference reads, and never another one (`Opened.unique`). `Search` says what the theorems need
+  to know about the caller of `find`: its directories, and that its lookup reports exactly the files that exist.
+- [CommandOpens](../verification/aeneas/CommandOpens.lean): `opened_arguments` gives the claim's `Arguments` for these lines.
+  `tree` makes the groups from the numbers in Bald's list. A script must be `Readable`: `bald_library_script::read` accepts
+  it, it names only libraries and absolute paths, none of its files is a script, and it is not inside `--whole-archive`.
+  A script with a GROUP inside `--start-group` is left out (`Flat`).
 - `read` in the crate `bald-library-script`, proved in the entry `library-script`, reads such scripts for the driver that follows GNU ld,
   and `parse_with_memory_and_dirs` sends all others to the general parser. For every text that it accepts,
   [ScriptLists](../verification/aeneas/ScriptLists.lean) gives the commands, and [ScriptResolve](../verification/aeneas/ScriptResolve.lean) shows that
