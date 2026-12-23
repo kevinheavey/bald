@@ -192,18 +192,7 @@ structure Indexed (look : Lookup) (u : Parsed σ) (b : ByteArray) (f : Relr.Elf.
 
 /-! ## The two sets of files -/
 
-/-- What the reference does to an input before it links it. The finishing
-stage applies --wrap and --exclude-libs and marks the place of debug
-information with local symbols. Then versioned names, packed relocations
-and TLS accesses get their plain form. -/
-inductive Prepared (o : LinkFinish.Options) (old : ByteArray) : ByteArray → Prop
-  | edited {path hide s t new} : (o.object path hide old).run s = .ok (new,t) → Prepared o old (new.getD old)
-  | expanded {b f x} : Prepared o old b → Relr.Elf.Objects.readInfoAs 8 1 b = .ok f →
-      StaticRelocations.expand b f = .ok x → Prepared o old x.1
-  | relaxed {b f x} : Prepared o old b → Relr.Elf.Objects.readInfoAs 8 1 b = .ok f →
-      TlsLower.lower b f = .ok x → Prepared o old x.1
-  | renamed {b f spelt new} : Prepared o old b → Relr.Elf.Objects.readInfoAs 8 1 b = .ok f →
-      StaticVersion.rewrite spelt b f = .ok new → Prepared o old new
+open LinkReference.Equivalence (Prepared Contents)
 
 /-- The file that the request holds for each object of Bald. -/
 structure Match where
@@ -215,11 +204,6 @@ structure Match where
 
 /-- The number of a section in the reference, also the ID of its part. -/
 def Match.section (m : Match) (file sec : Nat) : Nat := sec + LinkIndex.stride * m.slots.getD file 0
-
-/-- All files of a request. Those of the last archives may stay unused. -/
-def Contents (d : Demand) (files : List ByteArray) : Prop :=
-  ∃ ms, archiveGroup d.request.regular.length d.request.archives d.reading = .ok ms ∧
-    files = d.request.regular ++ ms
 
 /-- Bald and the reference link the same objects. -/
 structure SameFiles (x : Settings) (d : Demand) (raw : List ByteArray) (m : Match)

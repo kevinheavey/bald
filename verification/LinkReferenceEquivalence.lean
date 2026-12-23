@@ -2,6 +2,7 @@ import LinkReferenceCommand
 import LinkReferenceNamed
 import LinkReferenceFramePool
 import LinkReferenceSpared
+import LinkReferenceMalformed
 
 /-! The end-to-end claim about static x86-64 links: Bald and the
 reference produce the same program from the same command and files.
@@ -241,18 +242,50 @@ def Unmergeable (d : Demand) : Prop :=
           t.sectionId = p.block.id ∧ (Entities.offset x t).all (· ≤ p.size) = false) ∨
         2^31 ≤ ((ps.filter (!·.zeroFill)).map spread).sum)
 
+/-- What the reference does to an input before it links it. The finishing
+stage applies --wrap and --exclude-libs and marks the place of debug
+information with local symbols. Then versioned names, packed relocations
+and TLS accesses get their plain form. -/
+inductive Prepared (o : LinkFinish.Options) (old : ByteArray) : ByteArray → Prop
+  | edited {path hide s t new} : (o.object path hide old).run s = .ok (new,t) → Prepared o old (new.getD old)
+  | expanded {b f x} : Prepared o old b → Relr.Elf.Objects.readInfoAs 8 1 b = .ok f →
+      StaticRelocations.expand b f = .ok x → Prepared o old x.1
+  | relaxed {b f x} : Prepared o old b → Relr.Elf.Objects.readInfoAs 8 1 b = .ok f →
+      TlsLower.lower b f = .ok x → Prepared o old x.1
+  | renamed {b f spelt new} : Prepared o old b → Relr.Elf.Objects.readInfoAs 8 1 b = .ok f →
+      StaticVersion.rewrite spelt b f = .ok new → Prepared o old new
+
+/-- All files of a request. Those of the last archives may stay unused. -/
+def Contents (d : Demand) (files : List ByteArray) : Prop :=
+  ∃ ms, archiveGroup d.request.regular.length d.request.archives d.reading = .ok ms ∧
+    files = d.request.regular ++ ms
+
+/-- A file of the command, or a member of one of its archives. -/
+def Supplies (files : Files) (args : List String) (b : ByteArray) : Prop :=
+  ∃ s src script, (interpret args : Snapshot State).run files = .ok s ∧
+    (s.job.read : Snapshot _).run files = .ok (src,script) ∧
+    ∃ f ∈ ScriptSource.filesOf src.files, ∃ a, files.read f.1 = some a ∧ Stored a b
+
+/-- The reference selects an object that Bald refuses. -/
+def Damaged (files : Files) (args : List String) (d : Demand) : Prop :=
+  ∃ b s, Supplies files args b ∧ Unfit b ∧ (interpret args : Snapshot State).run files = .ok s ∧
+    ∃ held n new i ps, Contents d held ∧ held[n]? = some new ∧ Prepared s.job.finish b new ∧
+    (∃ ms a, archiveGroup d.request.regular.length d.request.archives d.reading = .ok ms ∧
+      decodeWith d.request.regular ms d.request.options d.reading = .ok (i,ps,a)) ∧
+    some n ∈ (LinkResolve.select i).map LinkResolve.Object.fileSlot
+
 /-- Bald is equivalent to the reference on static x86-64 links. Files are
 fixed during a link, so files and arguments determine both outputs. Other
 linkers accept some programs that the reference refuses, such as one
 without an entry point, so acceptance is not symmetric. The claim is
 about links that meet the condition `on`. -/
 structure EquivalentIf (on : Files → List String → Prop) (bald : Linker) : Prop where
-  /-- Bald links what the reference links, if every field can reach its target,
-  the mergeable sections are well formed, and nothing is missing from the
-  sections that only Bald and GNU ld keep. -/
+  /-- Bald links what the reference links, if the objects and their mergeable
+  sections are well formed, every field can reach its target, and nothing is
+  missing from the sections that only Bald and GNU ld keep. -/
   accepts : ∀ files args d, on files args → Asks files args d →
     (reference files args).isSome → (bald files args).isSome ∨ Crowded d ∨ Unmergeable d ∨
-      Spared.Strands d.reading d.request
+      Spared.Strands d.reading d.request ∨ Damaged files args d
   /-- Bald refuses inputs that contradict each other. -/
   refuses : ∀ files args d, on files args → Asks files args d →
     Broken.Contradicts d.reading d.request → bald files args = none
