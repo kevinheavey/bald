@@ -284,6 +284,7 @@ if no name is contested. Stream 80 should remove all of these but the write in t
   member's flag is set (`At`). [TableWrites](../verification/aeneas/TableWrites.lean) proves this for the byte if each write
   stores what `Definition::promotion` returns. The write goes through an atomic, which the translation does not show.
 - The reference's stages (`Sequence.lower`) are the searches that `Links` describes. This is about the reference, not Rust.
+  Each stage numbers the files anew, which [does not matter](../verification/LinkReferenceRenumber.lean) for a search.
 - The table lists the members that define each name (`Built`), which `build_table` should ensure.
 - `bald-resolve-extract-seed-inputs` lists every strong reference and tentative definition of the named files (`Seed`).
 - The speculative drain loads what the serial one does.
