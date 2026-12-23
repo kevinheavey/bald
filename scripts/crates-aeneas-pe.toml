@@ -142,10 +142,17 @@ cases = "IndexingCases"
 modules = { IndexingOnly = ["adapter_exact", "index_only_exact"] }
 
 [pdb-msf-write]
-roots = ["crate::write::allocate_blocks", "crate::write::select_format", "crate::write::mark_pages_used"]
+roots = ["crate::write::allocate_blocks", "crate::write::select_format", "crate::write::mark_pages_used", "crate::write::write_front", "crate::write::copy_streams", "crate::write::encode_directory"]
+include = ["bald_pdb_model::push32", "bald_binary_read::endian::_"]
 exclude = ["core::ops::try_trait::Residual"]
 cases = "PageCases"
-modules = { Straight = [], IteratorStream = [], ScanOn = [], PageRuns = ["allocate_exact", "pages_first"], PageFormat = ["format_exact"], PageMaps = ["marks_exact"] }
+modules = { Straight = [], IteratorStream = [], ScanOn = [], PageRuns = ["allocate_exact", "pages_first"], PageFormat = ["format_exact"], PageMaps = ["marks_exact"], StubBytes = [], LeFields = [], MsfImage = [], MsfCopy = ["stream_run", "streams_run", "directory_run"], MsfFront = ["front_exact"], MsfWrite = ["image_written"] }
+
+[pdb-msf]
+roots = ["crate::msf::streams", "crate::msf::gather"]
+include = ["bald_binary_read::_", "bald_codeview_types::u32_at", "bald_file_ranges::Ranges", "bald_pdb_msf_write::write::SIGNATURE", "bald_pdb_msf_write::write::BLOCK_SIZES"]
+cases = "MsfReadCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], MsfImage = [], MsfRead = ["streams_exact", "gather_exact", "read_back"] }
 
 [pe-pseudo-reloc]
 roots = ["crate::Table::apply_narrow_address"]

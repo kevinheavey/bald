@@ -128,11 +128,12 @@ CASES = (
 # The original native checks still run for both deleted Kani cases and
 # the RELR properties now checked in Lean.
 DELETED = {"X03", "X06", "X07", "X08", "X09", "X12", "X14", "X15", "X16", "X18", "X19"}
-MIGRATED = {"X01", "X02", "X04", "X05", "X10", "X11", "X13"}
+MIGRATED = {"X01", "X02", "X04", "X05", "X10", "X11", "X13", "X20", "X21"}
 OUTLIVED = {
     "bald-output-dyn-relocs", "bald-layout-settle", "bald-pauth-relr",
     "bald-validate-got", "bald-dynamic", "bald-elf-incr-endbr", "bald-relr-collect", "bald-elf-replace-relr",
     "bald-veneer-islands", "bald-gc-closure", "bald-output-patch",
+    "bald-pdb-msf",
 }
 
 

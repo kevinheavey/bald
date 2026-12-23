@@ -1214,14 +1214,22 @@ Smaller PE rules, which replaced Kani proofs with fixed sizes or a few inputs:
 - [HeaderWidths](../verification/aeneas/HeaderWidths.lean): only i386 refuses stack and heap
   sizes, and only those over 32 bits.
 
-For PDB files, from `bald-pdb-msf-write`:
+For PDB files, mostly from `bald-pdb-msf-write`:
 
 - [PageRuns](../verification/aeneas/PageRuns.lean): a stream gets the first pages that no
   free-page map uses, for any cursor and count.
 - [PageFormat](../verification/aeneas/PageFormat.lean): the page size is the first whose
   directory fits and whose file, laid out by that allocator, is within LLVM's bound.
 - [PageMaps](../verification/aeneas/PageMaps.lean): both copies of the free-page map mark
-  exactly the file's pages as used. The parallel copying of the streams is not covered.
+  exactly the file's pages as used.
+- [MsfWrite](../verification/aeneas/MsfWrite.lean): the serial path stores any streams so that the
+  directory names each one's size and pages, those pages hold its bytes, and the maps are
+  right. [MsfCopy](../verification/aeneas/MsfCopy.lean) and
+  [MsfFront](../verification/aeneas/MsfFront.lean) have its steps. The parallel path uses the same
+  copy, but its cutting of the file into spans is not covered.
+- [MsfRead](../verification/aeneas/MsfRead.lean), from `bald-pdb-msf`: from any file with that layout, in memory or not,
+  the reader gets the same streams back. Streams of 4 MiB or more take a parallel path that is not covered, and
+  neither is the check that no page has two owners.
 
 For CodeView type records, from `bald-codeview-reindex`:
 

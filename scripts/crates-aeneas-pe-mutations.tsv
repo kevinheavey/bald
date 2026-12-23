@@ -123,3 +123,13 @@ TakeRest	pe-incr-gaps	src/lib.rs	off: start + capacity - rva	off: base + capacit
 TakeGrow	pe-incr-gaps	src/lib.rs	{ size / 4 }	{ size / 2 }	some (some (0, 320), [(320, 80)], 1)	some (some (0, 384), [(384, 16)], 1)	GapTake	take_exact
 TakeSmall	pe-incr-gaps	src/lib.rs	if size < 256	if size <= 256	some (some (0, 320), [(320, 80)], 1)	some (some (0, 256), [(256, 144)], 1)	GapTake	take_exact
 TakeExact	pe-incr-gaps	src/lib.rs	if start + capacity < end {	if start + capacity <= end {	some (some (0, 32), [], 0)	some (some (0, 32), [(32, 0)], 1)	GapTake	take_exact
+CopyRun	pdb-msf-write	src/write.rs	blocks[end] == blocks[end - 1] + 1	blocks[end] > blocks[end - 1]	some [1, 2, 0, 0, 3, 4, 5, 0, 0, 0]	some [1, 2, 3, 4, 5, 0, 0, 0, 0, 0]	MsfCopy	stream_run
+CopyFirst	pdb-msf-write	src/write.rs	chunk = &stream[first * block_size..	chunk = &stream[first..	some [1, 2, 0, 0, 3, 4, 5, 0, 0, 0]	some [1, 2, 0, 0, 2, 3, 4, 5, 0, 0]	MsfCopy	stream_run
+FrontList	pdb-msf-write	src/write.rs	3 * block_size + i * 4, block	3 * block_size + i * 2, block	some [4, 0, 0, 0, 5, 0, 0, 0]	some [4, 0, 5, 0, 0, 0, 0, 0]	MsfFront	front_exact
+FrontFree	pdb-msf-write	src/write.rs	interval += block_size;	interval += 8 * block_size;	some [255, 255]	some [0, 0]	MsfFront	front_exact
+DirectorySizes	pdb-msf-write	src/write.rs	push32(&mut directory, size);	push32(&mut directory, size.div_ceil(512));	some [2, 700, 0, 4, 5]	some [2, 2, 0, 4, 5]	MsfCopy	directory_run
+ReadPages	pdb-msf	src/msf.rs	let mut at = 4 + streams_count * 4;	let mut at = 8 + streams_count * 4;	some (some [some (514, [4, 5]), some (0, [])])	some none	MsfRead	streams_exact
+ReadLimit	pdb-msf	src/msf.rs	(block as usize) < blocks	(block as usize) <= blocks	some none	some (some [some (1, [7])])	MsfRead	read_back
+ReadTail	pdb-msf	src/msf.rs	at == directory.len()	at <= directory.len()	some none	some (some [some (1, [4])])	MsfRead	read_back
+GatherPlace	pdb-msf	src/msf.rs	let at = page as usize * block_size;	let at = page as usize * block_size - (size - left);	some [17, 17, 18, 19]	some [17, 17, 17, 17]	MsfRead	gather_exact
+ReadWord	pdb-msf	codeview-types:src/lib.rs	bald_binary_read::read_u32_le(b, at)	bald_binary_read::read_u32_le(b, at + 1)	some (some [some (514, [4, 5]), some (0, [])])	some none	MsfRead	streams_exact

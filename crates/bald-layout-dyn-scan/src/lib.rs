@@ -60,6 +60,8 @@ pub struct ScanOptions<'a> {
     pub no_copy_reloc: bool,
     pub x86_relax: bool,
     pub x86_far_got: Option<&'a rustc_hash::FxHashSet<bald_got_key::GotTarget>>,
+    /// The TOCs of a GNU ppc64 link laid out again for several.
+    pub ppc64_tocs: Option<&'a std::sync::Arc<bald_ppc64_tocs::Plan>>,
     pub prepare: ScanPrepareOptions<'a>,
 }
 pub struct ScanPrepare {

@@ -5,7 +5,7 @@ mod local;
 pub mod tls;
 use bald_elf_types::Arch;
 use bald_got_key::{AuthEntry, GotEntry, GotTarget};
-use bald_input_types::GlobalId;
+use bald_input_types::{FileId, GlobalId, SectionRelocationId};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::hash_map::Entry;
 use std::hash::Hash;
@@ -36,7 +36,8 @@ pub struct GotTable {
     /// Default false keeps cached or manually constructed tables conservative.
     pub no_relaxable_addresses: bool,
     /// Code reaches the table or data within ±1 MiB (AArch64 tiny model):
-    /// an incremental link leaves no room in between.
+    /// an incremental link leaves no room in between. On ppc64, within the
+    /// 32 KiB of a 16-bit offset from r2.
     pub short_reach: bool,
     /// Unique ordinary descriptors; lazy resolver sizing never scans address slots.
     pub tlsdesc_count: u32,
@@ -441,6 +442,26 @@ impl GotTable {
             addends.targets.insert(entry, (target, addend));
             self.add(entry);
         }
+    }
+    /// Give an entry of the table another slot at `offset`, outside the table.
+    /// Lookups still find its first.
+    #[cold]
+    pub fn push_copy(&mut self, entry: GotEntry, offset: u64) {
+        // An address slot's records go by its key, so the copy has its own.
+        let key = match self.address_entry(entry) {
+            Some(target) => {
+                let site = SectionRelocationId::from_usize_unchecked(u32::MAX as usize, self.entries.len());
+                let key = GotEntry::AddrAt(FileId::from_u32(u32::MAX), site);
+                self.addends.get_or_insert_with(Default::default).targets.insert(key, target);
+                key
+            }
+            None => entry,
+        };
+        self.entries.push((key, offset));
+    }
+    /// The offsets of the slots [`Self::push_copy`] added, last first.
+    pub fn copies(&self) -> impl Iterator<Item = u64> + '_ {
+        self.entries.iter().rev().map(|&(_, offset)| offset).take_while(|&offset| offset >= self.size)
     }
     #[inline]
     fn entry_target(&self, kind: AddendKind, entry: GotEntry) -> Option<(GotTarget, i64)> {

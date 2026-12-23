@@ -12,7 +12,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 8 harnesses with 33 goals. Native
+goals. The current Kani catalog covers 6 harnesses with 30 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -275,16 +275,17 @@ Whole-image routing remains outside the proof.
 
 ## PDB streams through the MSF directory
 
-[The fixture](../crates/bald-pdb-msf/tests/directory.rs) uses eight real
-512-byte pages. One arbitrary 513-byte stream crosses a page boundary and
-a second has three bytes. The writer emits the image in memory. The test
-checks physical page numbers, the directory, unique ownership and the
-reader's output at an arbitrary index of the first stream and every index
-of the second. A separate proof relates the eleven permitted word reads
-to the production decoder over arbitrary input bytes. Each use checks
-the actual word before returning the fixture value. The job starts outside
-a blocking section and fails if it attempts parallel work. The native
-test compares both complete streams, swaps two distinct pages and introduces
+X20 and X21 are now two proofs in Lean that share
+[one description of the file](../verification/aeneas/MsfImage.lean). For any number of
+streams of any size and every page size, `image_written` in
+[MsfWrite](../verification/aeneas/MsfWrite.lean) shows that the writer's serial path leaves a file with
+that layout, and `read_back` in [MsfRead](../verification/aeneas/MsfRead.lean) that the reader
+accepts any such file and gathers each stream's own bytes. X20's decoder is part of the
+reader there. The writer's parallel path runs the same copy for each piece of a stream, but how it cuts
+the file into pieces is not covered, nor is the parallel path of the reader.
+
+The [native test](../crates/bald-pdb-msf/tests/directory.rs) also checks unique ownership of
+the pages, which has no proof: it swaps two distinct pages and introduces
 a second claim on one page. Swapping preserves ownership but changes byte
 order. A duplicate claim must fail the ownership check.
 
@@ -1409,7 +1410,9 @@ python3 scripts/kani.py bald-elf-incr-endbr-scalar
 cargo test --locked -p bald-macho-patch-saved --lib
 python3 scripts/kani.py bald-elf-replace-imports-kept
 cargo test --locked -p bald-gc-closure --test closure
-python3 scripts/kani.py bald-dynamic bald-layout-veneer bald-pdb-msf
+python3 scripts/kani.py bald-dynamic bald-layout-veneer
+scripts/check-crates-aeneas.py --format pe /path/to/aeneas pdb-msf-write pdb-msf
+cargo test --locked -p bald-pdb-msf --test directory
 scripts/check-validators-aeneas.sh /path/to/aeneas
 cargo test --locked -p bald-validate-history -p bald-validate-placement -p bald-validate-got -p bald-validate-elf
 python3 scripts/check-composition-faults.py --check

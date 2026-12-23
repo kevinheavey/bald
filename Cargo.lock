@@ -7318,6 +7318,8 @@ dependencies = [
  "bald-par",
  "bald-plt-unwind",
  "bald-plt-unwind-types",
+ "bald-ppc64-toc-plan",
+ "bald-ppc64-tocs",
  "bald-rayon",
  "bald-reloc-recovery",
  "bald-relr-collect",
@@ -8921,6 +8923,7 @@ dependencies = [
  "bald-layout-version-checks",
  "bald-par",
  "bald-performance-policy",
+ "bald-ppc64-tocs",
  "bald-rayon",
  "bald-reloc",
  "bald-reloc-recovery",
@@ -10317,6 +10320,7 @@ dependencies = [
  "bald-layout-script-types",
  "bald-par",
  "bald-performance-policy",
+ "bald-ppc64-tocs",
  "bald-reloc-recovery-records",
  "bald-script-class-spill-types",
  "bald-sframe",
@@ -14602,6 +14606,7 @@ dependencies = [
  "bald-layout-types",
  "bald-par",
  "bald-parallel-write",
+ "bald-ppc64-tocs",
  "bald-reloc",
  "bald-reloc-recovery-records",
  "bald-reloc-scan",
@@ -20782,6 +20787,7 @@ dependencies = [
  "bald-error",
  "bald-input-types",
  "bald-layout-types",
+ "bald-ppc64-tocs",
  "bald-reloc-records",
  "bald-reloc-scan",
  "bald-reloc-scan-ppc64",
@@ -20806,11 +20812,45 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-ppc64-toc-plan"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-elf-ppc64",
+ "bald-elf-types",
+ "bald-error",
+ "bald-got-key",
+ "bald-input-storage",
+ "bald-input-types",
+ "bald-layout-bin-types",
+ "bald-layout-merge-types",
+ "bald-layout-placement",
+ "bald-layout-types",
+ "bald-par",
+ "bald-ppc64-calls",
+ "bald-ppc64-tocs",
+ "bald-rayon",
+ "bald-reloc",
+ "bald-resolve-types",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-ppc64-toc-setup"
 version = "5.0.0"
 dependencies = [
  "bald-elf-ppc64",
  "bald-reloc-records",
+]
+
+[[package]]
+name = "bald-ppc64-tocs"
+version = "1.0.0"
+dependencies = [
+ "bald-got-key",
+ "bald-got-types",
+ "bald-input-types",
+ "rustc-hash",
 ]
 
 [[package]]

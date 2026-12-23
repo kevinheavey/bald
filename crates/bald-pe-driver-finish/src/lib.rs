@@ -33,6 +33,7 @@ pub fn finish<'link>(
         gc_sections,
         icf,
         incremental,
+        incremental_requested,
         options: pe_args,
         diagnostics,
         gnu_build_id,
@@ -126,6 +127,11 @@ pub fn finish<'link>(
     };
     // GNU ld keeps DWARF unless stripping; lld-link with /DEBUG.
     let keep_dwarf = if pe_args.lld_link { pe_args.debug_dwarf } else { !common.strip_debug && !common.strip_all };
+    // A patch refuses a changed object whose DWARF the image keeps. `strip`
+    // could not take the room for one out of a MinGW program's sections.
+    // Objects linked with `--pdb` have CodeView, which patches update.
+    let incremental =
+        incremental && (incremental_requested || pe_args.lld_link || !keep_dwarf || pe_args.pdb.is_some());
     if keep_dwarf {
         for object in &mut objects {
             object.keep_dwarf();

@@ -94,6 +94,11 @@ pub fn write(
     let section_size =
         usize::try_from(output_section.size.checked_sub(prefix).context("GOT begins past its output section")?)
             .map_err(|e| int_context(e, "GOT output size exceeds usize"))?;
+    // The slots of ppc64's later TOCs are in the sections that follow.
+    let section_size = match layout.got.entries.last().filter(|_| layout.ppc64_tocs.is_some()) {
+        Some(&(entry, offset)) => section_size.max((offset + entry.size(word as u64)) as usize),
+        None => section_size,
+    };
     let section_end = section_start.checked_add(section_size).context("GOT output range overflows usize")?;
     if section_end > output.len() {
         bail!("GOT output range exceeds the image");

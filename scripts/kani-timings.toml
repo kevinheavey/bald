@@ -27,7 +27,6 @@ bald-input-format = 70
 # Scale 198 seconds in run 49757028071 by the local ratio (174 / 222)
 # with four workers and no preprocessing on the two lookups.
 # Follow-ups measured with Kani 0.68 on a shared four-core host.
-bald-pdb-msf = 80
 # X17 and X19 now exercise a preceding record and route emission, respectively.
 bald-elf-replace-imports-kept = 90
 # Includes X50 and the span and branch invariants, measured locally.
@@ -197,8 +196,6 @@ decode_populated_after_empty = 40
 decode_populated_at_start = 45
 definitions_and_roots_reach_the_planner = 70
 direct_writer_initializes_the_shared_branch_route = 60
-directory_recovers_each_byte = 30
-directory_word_reads_use_the_checked_decoder = 15
 dirty_pages_observe_overlapping_writes_and_reject_overruns = 40
 disjoint_repairs_agree_with_ownership = 80
 each_archive_save_preserves_the_prior_record_and_earlier_log = 20

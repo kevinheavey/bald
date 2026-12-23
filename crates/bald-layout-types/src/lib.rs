@@ -758,6 +758,8 @@ pub struct SyntheticLayout {
     pub got_addr: u64,
     /// The resolved PowerPC64 TOC pointer, shared by inputs and generated code.
     pub ppc64_toc: u64,
+    /// Every TOC of a GNU link that needs more than that one.
+    pub ppc64_tocs: Option<Box<bald_ppc64_tocs::Tocs>>,
     pub ppc64_save_restore: Option<u64>,
     /// The address code means by `_GLOBAL_OFFSET_TABLE_`.
     /// On i386 this is `.got.plt` when present; other targets use `.got`.

@@ -866,7 +866,10 @@ Unlike GNU ld and lld, a link leaves room in its output for relinks to
 patch, unless given `--no-incremental` or any of `-O1` and above, an LTO
 level of 1 and above, `-s`, ICF, `-r`, `-T` or a section address, or run by
 a GCC driver given `-O1` and above. With none of these, it does so only if
-its objects have debug information. So a clang release build with debug
+its objects have debug information. A MinGW link that keeps DWARF in its image
+(one without `-S` or `--pdb`) also leaves none unless given `--incremental`:
+a patch refuses a changed object with DWARF, and `strip` cannot take the room
+out, so a stripped hello-world stayed 2 MB instead of 15 KB. So a clang release build with debug
 information is incremental: pass `--no-incremental`, or set
 `BALD_INCREMENTAL=0` where the command line is out of reach
 (`BALD_INCREMENTAL=1` is `--incremental`). An incremental LTO
@@ -1978,7 +1981,7 @@ ELFv2 (`-m elf64lppc`). A little-endian ELFv1 object is refused.
   forms are unchecked. LLD mode refuses a `DTPREL64` word naming another
   module's thread-local (LLD 23 writes a stand-in value).
 - **Options.** GNU ld's tuning options (`--[no-]tls-get-addr-optimize`,
-  `--[no-]toc-optimize`, `--[no-]plt-align`, `--no-multi-toc`,
+  `--[no-]toc-optimize`, `--[no-]plt-align`,
   `--emit-stub-syms`, ...) are accepted and do nothing (a `--plt-align=N`
   outside GNU ld's -8..=8 is still refused); `--plt-static-chain`,
   `--plt-thread-safe`, `--tls-get-addr-regsave` and
@@ -1989,12 +1992,22 @@ ELFv2 (`-m elf64lppc`). A little-endian ELFv1 object is refused.
   still applies (GNU ld merges the two). `.TOC.` is `.got` + 0x8000.
   A script expression reads it too, except in GNU mode when a `.toc` output
   section could start the TOC.
-- **One TOC.** `-mcmodel=small` objects whose TOC entries exceed 64 KiB in
-  total are refused (`.toc` out of range), big-endian too. GNU ld splits them
-  into several TOCs with stubs that switch r2.
+- **Several TOCs.** In GNU mode, `-mcmodel=small` objects whose TOC entries
+  exceed 64 KiB in total are linked as by GNU ld, big-endian too: runs of
+  files get a TOC pointer each (`DT_PPC64_OPT` gets its bit 1), a later TOC
+  starts with copies of the GOT slots its files use, and a call between two of
+  them goes through a stub that moves r2. Such a call needs its `nop`, unless
+  the callee uses no TOC pointer. The link is laid out with one TOC first and
+  again when 16-bit offsets do not reach (`bald-ppc64-toc-plan`); others pay
+  nothing. LLD 23 only sorts small-model `.toc` sections first and refuses
+  what still does not fit, and so does LLD mode.
+  Refused as out of range in GNU mode: one object needing more than 64 KiB
+  (GNU ld refuses it too), `--no-multi-toc`, a `.TOC.` the link assigns,
+  ELFv1 with `--power10-stubs`, a script that places `.toc` before `.got`, a
+  script's link where files without a `.toc` need a later TOC, addresses
+  from 512 GiB up, and a `@got` offset to an IFUNC from a later TOC.
 - **Not done:** GNU ld's `.toc` optimizations, lld's `pld`→`pla` relaxation,
-  the `__tls_get_addr_opt` fast path, and multiple TOCs beyond the 64 KiB
-  small-model reach.
+  and the `__tls_get_addr_opt` fast path.
 
 ## ppc64 ELF (big-endian, ELFv2)
 
