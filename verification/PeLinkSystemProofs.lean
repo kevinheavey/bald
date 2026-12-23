@@ -9,16 +9,16 @@ namespace PeLink.Link
 open CoreLink
 
 private theorem bind_run {x : Snapshot α} {f : α → Snapshot β} {files : Files} {y : β} :
-    (x >>= f) files = .ok y ↔ ∃ a, x files = .ok a ∧ f a files = .ok y := bind_ok
+    (x >>= f).run files = .ok y ↔ ∃ a, x.run files = .ok a ∧ (f a).run files = .ok y := bind_ok
 
 private theorem lift_run {x : Result α} {files : Files} {y : α} :
-    (Disk.lift x : Snapshot α) files = .ok y ↔ x = .ok y := by
-  cases x <;> simp [Disk.lift,Disk.fail,pure,ReaderT.pure,Except.pure,throw,throwThe,MonadExceptOf.throw]
+    (Disk.lift x : Snapshot α).run files = .ok y ↔ x = .ok y := by
+  cases x <;> simp [Disk.lift,Disk.fail,pure]
 
 /-- The definitions come from one run of symbol resolution. -/
 private theorem gather_from {files : Files} {g : Gathered} : ∀ {inputs : List Input} {paths : List String} {j : Job} {fuel : Nat}
     {libraries : List (String × Input)} {names : List Named},
-    (gatherFrom inputs paths j fuel libraries names : Snapshot Gathered) files = .ok g →
+    (gatherFrom inputs paths j fuel libraries names : Snapshot Gathered).run files = .ok g →
       ∃ q, Resolved.run q = .ok g.resolved
   | _, _, _, 0, _, _, h => by cases h
   | _, _, _, fuel+1, _, _, h => by
@@ -127,7 +127,7 @@ structure Linked (gathered : Resolved) (x : Plan) (b : ByteArray) : Prop where
 
 /-- A command that succeeds on some files has written an audited link of them. -/
 theorem link_exact {style : Style} {searches args : List String} {files : Files} {path : String} {b : ByteArray}
-    (h : (link style searches args : Snapshot _) files = .ok (path,b)) : ∃ gathered x, Linked gathered x b := by
+    (h : (link style searches args : Snapshot _).run files = .ok (path,b)) : ∃ gathered x, Linked gathered x b := by
   obtain ⟨_,_,h⟩ := bind_run.mp h
   obtain ⟨_,_,h⟩ := bind_run.mp h
   obtain ⟨g,hg,h⟩ := bind_run.mp h
