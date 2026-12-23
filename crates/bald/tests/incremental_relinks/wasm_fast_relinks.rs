@@ -1985,6 +1985,7 @@ fn behaviour(path: &Path) -> Option<String> {
         const imports = {};\
         for (const i of WebAssembly.Module.imports(m)) { console.log('import', i.module, i.name, i.kind);\
           if (i.kind === 'function') { (imports[i.module] ??= {})[i.name] = () => 0; } }\
+        console.log(WebAssembly.Module.exports(m).map(e => `export ${e.name} ${e.kind}`).sort().join('\\n'));\
         let inst; try { inst = new WebAssembly.Instance(m, imports); } catch (e) { console.log('instantiate', String(e)); process.exit(0); }\
         for (const [n, f] of Object.entries(inst.exports)) { if (n.startsWith('t_')) {\
           try { console.log(n, f()); } catch (e) { console.log(n, 'trap'); } } }";
@@ -2009,7 +2010,7 @@ fn relinks_as_scratch(flags: &[&str], units: &[(&str, &str, &str)], archives: &[
     let mut archive = Vec::new();
     for (i, members) in archives.iter().enumerate() {
         let objects: Vec<_> = (members.iter().enumerate())
-            .map(|(j, source)| t.compile(&format!("member{i}_{j}.c"), source, &["-O1"]))
+            .map(|(j, source)| t.compile(&format!("member{i}_{j}.c"), source, &["-O1", "-fwasm-exceptions"]))
             .collect();
         let path = t.path(&format!("lib{i}.a"));
         if !pack_archive(&path, &objects) {
@@ -2022,7 +2023,9 @@ fn relinks_as_scratch(flags: &[&str], units: &[(&str, &str, &str)], archives: &[
         t.inputs = (units.iter())
             .map(|&(name, before, edited)| {
                 let source = if after { edited } else { before };
-                t.compile(&format!("{name}.rcgu.c"), source, &["-O1"]).to_string_lossy().into_owned()
+                t.compile(&format!("{name}.rcgu.c"), source, &["-O1", "-fwasm-exceptions"])
+                    .to_string_lossy()
+                    .into_owned()
             })
             .collect();
         t.inputs.extend(archive.iter().cloned());
@@ -2044,6 +2047,58 @@ fn relinks_as_scratch(flags: &[&str], units: &[(&str, &str, &str)], archives: &[
     assert_eq!(ran, fresh, "the relinked module behaves unlike a scratch link: {log}");
     let custom = |name| custom_section_bytes(&std::fs::read(t.path(name)).unwrap());
     assert_eq!(custom("out.wasm"), custom("scratch/out.wasm"), "custom sections differ from a scratch link: {log}");
+}
+
+/// A member with a constructor that an edit stops asking for goes, though an
+/// unchanged unit still refers to it weakly: that reference is then null.
+#[test]
+fn weak_references_keep_no_member_an_edit_stops_requesting() {
+    let hub = "int f(void); __attribute__((weak)) int part(void); int order;
+        __attribute__((export_name(\"t_run\"))) int t_run(void) { return f() + (part ? part() : 1000) + order; }";
+    let member = "extern int order; __attribute__((constructor)) static void start(void) { order += 10; }
+        int part(void) { return 7; }";
+    let uses = "int part(void); int f(void) { return part() * 100; }";
+    relinks_as_scratch(&[], &[("hub", hub, hub), ("f", uses, "int f(void) { return 3; }")], &[&[member]]);
+}
+
+/// The same goes for a member that only such a member asks for.
+#[test]
+fn members_go_with_the_only_member_that_requests_them() {
+    let hub = "int f(void); __attribute__((weak)) int part(void);
+        __attribute__((export_name(\"t_run\"))) int t_run(void) { return f() + (part ? part() : 1000); }";
+    let whole = "int part(void); int whole(void) { return part() + 1; }";
+    let part = "int part(void) { return 7; }";
+    let uses = "int whole(void); int f(void) { return whole() * 100; }";
+    let units = [("hub", hub, hub), ("f", uses, "int f(void) { return 3; }")];
+    relinks_as_scratch(&[], &units, &[&[whole, part]]);
+    let alone = "int f(void); __attribute__((export_name(\"t_run\"))) int t_run(void) { return f(); }";
+    let units = [("hub", alone, alone), ("f", uses, "int f(void) { return 3; }")];
+    let hidden = "int part(void); __attribute__((visibility(\"hidden\"))) int whole(void) { return part() + 1; }";
+    relinks_as_scratch(&["--export-dynamic"], &units, &[&[hidden, part]]);
+}
+
+/// `__rodata_start` and `__rodata_end` keep their values, so constants that an
+/// edit adds or makes writable stay on their side of them.
+#[test]
+fn read_only_data_stays_between_its_bounds() {
+    let hub = "extern const char __rodata_start[], __rodata_end[]; const int *p(void); const int first[2] = {1, 2};
+        __attribute__((export_name(\"t_run\"))) int t_run(void) {
+            const char *at = (const char *)p(); return first[1] + 10 * (__rodata_start <= at && at < __rodata_end); }";
+    let constant = "const int table[4] = {1, 2, 3, 4}; const int *p(void) { return table; }";
+    let variable = "int table[4] = {1, 2, 3, 4}; const int *p(void) { return table; }";
+    let larger = "const int more[40] = {5, 6}; const int *p(void) { return more; }";
+    for (before, after) in [(variable, constant), (constant, variable), (constant, larger)] {
+        relinks_as_scratch(&[], &[("hub", hub, hub), ("p", before, after)], &[]);
+        relinks_as_scratch(&["--export-all"], &[("hub", hub, hub), ("p", before, after)], &[]);
+    }
+}
+
+/// An edit that takes out the last definition of an exception tag takes its export out too.
+#[test]
+fn a_tag_an_edit_stops_defining_is_no_longer_exported() {
+    let hub = "int f(int); __attribute__((export_name(\"t_run\"))) int t_run(void) { return f(1); }";
+    let throws = "int f(int x) { if (x > 1) __builtin_wasm_throw(0, &x); return x + 1; }";
+    relinks_as_scratch(&["--export-dynamic"], &[("hub", hub, hub), ("f", throws, "int f(int x) { return x; }")], &[]);
 }
 
 /// The module's custom sections, but for debug information, names and

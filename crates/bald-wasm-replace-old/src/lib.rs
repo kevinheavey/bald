@@ -77,6 +77,53 @@ impl<'s> Old<'s> {
         record
     }
 
+    /// Bounded data stays where it was, or it would leave its `__start_` and
+    /// `__stop_` bounds. If the output exports `__rodata_start` or
+    /// `__rodata_end`, or an unchanged input refers to one, read-only data
+    /// stays between them and other data outside, as in a full link.
+    pub fn keep_bounds(
+        &self,
+        opts: &bald_wasm_options::Options,
+        object: &Object<'_>,
+        segments: &[Option<bald_wasm_replace_check::indices::SegmentPlacement>],
+        want: &[bool],
+    ) -> Result<(), String> {
+        use bald_wasm_replace_check::indices::SegmentPlacement;
+        let placed = || (0..segments.len()).filter(|&di| want[di]).map(|di| (object.data_names[di], di));
+        let moved = |di: usize| !matches!(segments[di], Some(SegmentPlacement::Retained(_)));
+        if let Some((name, _)) = placed().find(|&(name, di)| moved(di) && bald_wasm_replace_check::bounded(name)) {
+            return Err(format!("data in `{name}`, which the link bounds, moves"));
+        }
+        let Some((start, end)) = self.read_only(opts) else { return Ok(()) };
+        for (name, di) in placed() {
+            // The link's own strings stay where they are.
+            let Some(segment) = segments[di].filter(|s| !matches!(s, SegmentPlacement::Existing(_))) else { continue };
+            let (base, len) = (segment.base(), object.data[di].bytes.len() as u64);
+            let (inside, apart) = (start <= base && base + len <= end, base + len <= start || end <= base);
+            if len > 0 && !(if name.starts_with(".rodata") { inside } else { apart }) {
+                return Err(format!(
+                    "data in `{name}` crosses `__rodata_start` or `__rodata_end`, which the link uses"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Where the read-only data lies, if anything outside the replaced inputs
+    /// can tell. A replaced input that asks is not re-placed at all.
+    fn read_only(&self, opts: &bald_wasm_options::Options) -> Option<(u64, u64)> {
+        let bound = |name: &str| matches!(name, "__rodata_start" | "__rodata_end");
+        let unchanged = || self.state.objects.iter().enumerate().filter(|(o, _)| !self.replaced.contains(o));
+        let used = opts.export_all
+            || opts.exports.iter().chain(&opts.export_if_defined).any(|name| bound(name))
+            || unchanged().any(|(_, object)| object.uses.iter().any(|name| bound(name)));
+        used.then(|| {
+            let data = || self.state.objects.iter().flat_map(|o| &o.data).filter(|d| d.read_only);
+            let start = data().map(|d| d.address).min().unwrap_or(0);
+            (start, data().map(|d| d.address + d.size).max().unwrap_or(0))
+        })
+    }
+
     /// Whether a replaced input's global datum may leave its address: no
     /// unchanged input refers to its name or defines it, and no export of
     /// the output holds the address, nor do `__start_`/`__stop_` bound it.

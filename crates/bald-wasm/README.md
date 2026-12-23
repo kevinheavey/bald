@@ -96,7 +96,8 @@ leaves room in memory after the data, so its memory (or the minimum of an
 of the largest memory allowed (4 GiB, or 16 GiB for wasm64), less
 `--initial-heap`.
 When only rustc codegen units (`*.rcgu.o`), loose or in rlibs, changed, an
-`--incremental` relink behaves as a full link but is not its image. A rebuilt
+`--incremental` relink behaves as a full link but is not its image. That goes
+for wasm32 images with a memory of their own; others link in full. A rebuilt
 archive's members match those the link had by name, less the header offset
 and rustc's per-build unit suffix; those whose bytes changed are re-placed,
 and a member the link did not have must define nothing the link has or uses.
@@ -110,7 +111,9 @@ A chain an edit breaks is kept, and holds again once the units it broke in
 are edited back:
 each link a strong reference that still binds as it did, not a weak one or
 one a new definition of the name now takes. Edits that pick among several
-definitions of a name also link in full.
+definitions of a name also link in full. So do those that add or drop an
+exception tag, and, where the link uses `__rodata_start` or `__rodata_end`,
+those that would put read-only data outside them or other data inside.
 
 ## LTO
 

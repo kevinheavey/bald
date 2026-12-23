@@ -99,6 +99,9 @@ pub fn interface(object: &Object<'_>) -> Vec<u64> {
         };
         hash(&[b"global", s.name.as_bytes(), &ty.unwrap_or(u32::MAX).to_le_bytes(), init])
     });
+    // Nor does it write TAG or export a tag: one the edit defines or drops links in full.
+    let tags =
+        (object.symbols.iter().filter(|s| s.kind == 4 && !s.undefined())).map(|s| hash(&[b"tag", s.name.as_bytes()]));
     // Code that indexes a table32 decides a wasm64 output's table width.
     let indexes = |chunk| object.relocs(chunk).iter().any(|r| matches!(r.kind, 6 | 20));
     let table32 = (object.memory64 && object.table_types.iter().any(|ty| !ty.wide) && object.code.iter().any(indexes))
@@ -107,6 +110,7 @@ pub fn interface(object: &Object<'_>) -> Vec<u64> {
         .chain(custom)
         .chain(imports)
         .chain(globals)
+        .chain(tags)
         .chain(table32)
         .collect();
     items.sort_unstable();
@@ -353,9 +357,14 @@ fn lost_requests(
     for o in unchanged.iter().filter(|o| !o.name.ends_with(')')) {
         o.uses.iter().filter(|n| !o.weak_uses.contains(n)).for_each(|name| _ = lost.remove(name.as_str()));
     }
-    let mut retiring = HashMap::new();
     let members = unchanged.iter().filter(|o| o.name.ends_with(')') && !stays.contains(o.name.as_str()));
-    for member in members.filter(|o| strengths(o).any(|(n, _)| lost.contains(n))) {
+    let mut going: Vec<_> = members.copied().filter(|o| strengths(o).any(|(n, _)| lost.contains(n))).collect();
+    if !going.is_empty() {
+        let undefined = inputs.iter().flat_map(|o| &o.symbols).filter(|s| s.undefined() && !s.weak()).map(|s| s.name);
+        going.extend(alone_requested(&going, unchanged, stays, undefined.chain(named.iter().copied())));
+    }
+    let mut retiring = HashMap::new();
+    for member in going {
         if !member.interface.is_empty() {
             return Err("a member with link-time effects may no longer be selected".into());
         }
@@ -381,6 +390,42 @@ fn lost_requests(
         }
     }
     Ok(())
+}
+
+/// The members among `unchanged` that only the members `going` request,
+/// themselves or through others: not the inputs, `stays` or `names`.
+fn alone_requested<'o>(
+    going: &[&'o bald_wasm_replace_state::Object],
+    unchanged: &[&'o bald_wasm_replace_state::Object],
+    stays: &HashSet<&str>,
+    names: impl Iterator<Item = &'o str>,
+) -> Vec<&'o bald_wasm_replace_state::Object> {
+    let member = |o: &bald_wasm_replace_state::Object| o.name.ends_with(')');
+    let mut definers: HashMap<&str, &bald_wasm_replace_state::Object> = HashMap::new();
+    for &o in unchanged.iter().filter(|o| member(o)) {
+        strengths(o).for_each(|(name, _)| _ = definers.entry(name).or_insert(o));
+    }
+    let requests = |o: &'o bald_wasm_replace_state::Object| {
+        let weak: HashSet<&str> = o.weak_uses.iter().map(String::as_str).collect();
+        o.uses.iter().map(String::as_str).filter(move |name| !weak.contains(name))
+    };
+    // Every member that `names` lead to, but for those in `seen`.
+    let reach = |mut names: Vec<&'o str>, seen: &mut HashSet<&'o str>| {
+        let mut reached = Vec::new();
+        while let Some(name) = names.pop() {
+            if let Some(&o) = definers.get(name).filter(|o| seen.insert(o.name.as_str())) {
+                reached.push(o);
+                names.extend(requests(o));
+            }
+        }
+        reached
+    };
+    let (mut kept, mut seen) = (HashSet::new(), going.iter().map(|o| o.name.as_str()).collect());
+    let staying = unchanged.iter().copied().filter(|o| !member(o) || stays.contains(o.name.as_str()));
+    reach(names.chain(staying.flat_map(requests)).collect(), &mut kept);
+    let mut alone = reach(going.iter().copied().flat_map(requests).collect(), &mut seen);
+    alone.retain(|o| !kept.contains(o.name.as_str()) && !stays.contains(o.name.as_str()));
+    alone
 }
 
 /// Whether the names the `replaced` objects of `state` define and those

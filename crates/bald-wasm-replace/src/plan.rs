@@ -238,14 +238,8 @@ pub fn plan<'a>(
             }
         }
     }
-    // Bounded data stays where it was, or it would leave its `__start_`/`__stop_` bounds.
     for placing in &placings {
-        let names = &placing.object.data_names;
-        let moved =
-            |di: usize| placing.want.1[di] && !matches!(placing.segments[di], Some(SegmentPlacement::Retained(_)));
-        if let Some(name) = (0..names.len()).find(|&di| moved(di) && bald_wasm_replace_check::bounded(names[di])) {
-            return Err(format!("data in `{}`, which the link bounds, moves", names[name]));
-        }
+        old.keep_bounds(opts, &placing.object, &placing.segments, &placing.want.1)?;
     }
     // New functions follow the last body.
     let mut next = image.body_count() as u32;
