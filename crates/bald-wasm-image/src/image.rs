@@ -57,7 +57,6 @@ pub fn image(
     let Image {
         memory,
         mut constructors,
-        dtors: _,
         dynamic_got,
         exports,
         features,
@@ -66,7 +65,6 @@ pub fn image(
         opts,
         pointer_type,
         runtime_exports,
-        signature_stubs: _,
         synthetic_global_ids,
         table64,
         timer,
@@ -74,6 +72,7 @@ pub fn image(
         mut types,
         mut void_type,
         want_ctors,
+        ..
     } = input;
     let objects = numbering.objects();
     let active = numbering.active();

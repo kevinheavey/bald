@@ -12,8 +12,9 @@ rust-version.workspace = true
 bald-relink-reuse.workspace = true
 bald-macho-chain-encoding.workspace = true
 bald-binary-write.workspace = true
+bald-macho-trie-node.workspace = true
 bald-macho-types.workspace = true
-bald-macho-ids.workspace = true
+bald-macho-opcodes.workspace = true
 bald-par.workspace = true
 rayon.workspace = true
 
@@ -25,6 +26,7 @@ name = "export_trie"
 harness = false
 
 [dev-dependencies]
+bald-macho-ids.workspace = true
 bald-test-support-macho = { path = "../bald-test-support-macho" }
 bald-test-support-par.workspace = true
 

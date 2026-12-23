@@ -45,6 +45,16 @@ impl SymbolValues {
         let value = self.entries.get(object)?.get(item)?;
         (*value != u64::MAX || self.maximum.as_ref().is_some_and(|marks| marks[object][item])).then_some(value)
     }
+    /// Replace the values that index `map` by what it holds.
+    pub fn renumber<'a>(&mut self, keys: impl Iterator<Item = &'a Ref>, map: &[u32]) {
+        for key in keys {
+            if let Some(&value) = self.get(key)
+                && let Some(&index) = map.get(value as usize)
+            {
+                self.insert(*key, u64::from(index));
+            }
+        }
+    }
 }
 impl Index<&Ref> for SymbolValues {
     type Output = u64;

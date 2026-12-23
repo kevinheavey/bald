@@ -398,6 +398,70 @@ and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations
   record has the reference's bytes.
   [MachoChainFormat](../verification/aeneas/MachoChainFormat.lean): the table's
   format is the narrowest in which the reference can write every record.
+- [MachoChainWhole](../verification/aeneas/MachoChainWhole.lean): the bytes of
+  the whole table, and [MachoChainRead](../verification/aeneas/MachoChainRead.lean):
+  the reference's reader finds the imports, page starts and pointers in them.
+- [MachoChainedSegment](../verification/aeneas/MachoChainedSegment.lean): the page
+  starts of a segment are the reference's, the image changes by exactly the
+  reference's words, and following the chains gives back the pointers. Format 1,
+  for arm64e on releases before macOS 12, is not in the reference's reader, so for
+  it only the words and starts are proved.
+- [MachoChainReplace](../verification/aeneas/MachoChainReplace.lean): the table that
+  a patch makes when it adds imports is the reference's for the same segments and
+  the longer list, so the same theorem reads it back.
+  [MachoChainPatchRows](../verification/aeneas/MachoChainPatchRows.lean) reads the old
+  records and changes their strength, and
+  [MachoChainRelink](../verification/aeneas/MachoChainRelink.lean) links the pointers of
+  a patched page as the reference does.
+- `grow` in `bald-macho-incr-chain-pages`, which gives a segment more pages, writes a
+  new segment's record with the proved function. When it extends a record it also
+  moves the lists of pages with several chains. The reference has no such pages, so
+  only Kani checks this part. `extend` in `bald-macho-incr-chain-imports` and
+  `rechain` in `bald-macho-incr-tables` choose the inputs of the proved functions with
+  hash maps and B-trees, which Aeneas does not translate.
+- `build_impl` in `bald-macho-chained`, which numbers the imports, sorts the
+  pointers and splits them among segments and threads, is not translated: it uses a
+  hash map's entry API, a stable sort by key and Rayon. It writes no bytes itself.
+  It gives the proved functions at most 2^24 rows, or fails.
+- [MachoTrieWrite](../verification/aeneas/MachoTrieWrite.lean) and
+  [MachoTrieNodes](../verification/aeneas/MachoTrieNodes.lean): the functions of
+  `bald-macho-trie-node` write numbers, labels and nodes of the export trie as the
+  reference spells them. [MachoTrieSizes](../verification/aeneas/MachoTrieSizes.lean): the
+  size that each node reserves is the number of bytes it fills.
+  [MachoTrieExport](../verification/aeneas/MachoTrieExport.lean): the flags and the
+  payload of an export are the reference's `exportBytes`.
+- [MachoTrieLayout](../verification/aeneas/MachoTrieLayout.lean): nodes stand one after
+  another without gaps, and every edge holds its child's position.
+  [MachoTrieWhole](../verification/aeneas/MachoTrieWhole.lean): the reference's `Trie.read`
+  finds every name of the tree in such a file, with its payload, and no other name.
+- These theorems take the tree and the order of its nodes as given. `build_trie` in
+  `bald-macho-dyld` makes them. It writes no bytes, and is not translated because its loop
+  changes nodes that hold borrowed labels, which Aeneas reports as nested borrows.
+  `encode_exports_in` divides the names and the nodes among threads with Rayon. The part
+  that each thread writes is proved.
+- `bald-macho-trie-splice` writes a changed node with the proved `append_node`. The code
+  that finds the changed nodes and moves their children is not translated: it recurses
+  through boxed nodes in vectors, with closures and iterator chains.
+- `bald-macho-opcodes` writes the opcodes for releases before chained fixups.
+  [MachoOpcodeRebase](../verification/aeneas/MachoOpcodeRebase.lean),
+  [MachoOpcodeBinds](../verification/aeneas/MachoOpcodeBinds.lean) and
+  [MachoOpcodeWeak](../verification/aeneas/MachoOpcodeWeak.lean): the bytes of each
+  stream, for any number of pointers.
+  [MachoOpcodeReads](../verification/aeneas/MachoOpcodeReads.lean) and
+  [MachoOpcodeBindReads](../verification/aeneas/MachoOpcodeBindReads.lean): the
+  reference's reader finds in them exactly the pointers, imports and definitions that
+  the writers were given. For the rebases this holds for 64-bit pointers, the only ones
+  that the reference reads, and for the binds from library -3 on.
+  [MachoOpcodeSorted](../verification/aeneas/MachoOpcodeSorted.lean): if the pointers and
+  definitions are sorted by name, so are the names in the weak stream. The callers in
+  `bald-macho-dyld` sort them with the standard library, which is not translated.
+- The catalog's model of `<` on byte slices compares the first bytes that differ, then the
+  lengths. A loop over the bytes needs no model, but made the weak stream slower to write.
+- `encode_function_starts` in `bald-macho-dyld` is neither a fixup nor part of the trie,
+  and has no theorem yet. The reference for it is `MachoLinkRuntimeStarts`.
+- Aeneas rejects a loop that borrows an element which itself holds borrows ("Cannot
+  destructure a projected shared borrow"). The loops of these crates pass the slice and the
+  index to a helper function instead.
 
 [MachoBytes](../verification/aeneas/MachoBytes.lean) relates writes into a Rust slice to
 the byte lists of the Mach-O reference, and

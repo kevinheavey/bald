@@ -1,0 +1,23 @@
+[package]
+name = "bald-test-support-relink-macho"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+bald-binary-read.workspace = true
+bald-test-support-base.workspace = true
+bald-test-support-drivers = { path = "../bald-test-support-drivers" }
+bald-test-support-macho = { path = "../bald-test-support-macho" }
+bald-test-support-relink = { path = "../bald-test-support-relink" }
+bald-test-support-relink-dialect.workspace = true
+bald-test-support-relink-program.workspace = true
+bald-test-support-verdict.workspace = true
+
+[lints]
+workspace = true

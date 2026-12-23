@@ -115,3 +115,18 @@ fn linker_made_exported_table_follows_optional_linker_symbols() {
     assert_eq!(expected, ["memory", "go", "__heap_base", "__indirect_function_table"]);
     assert_eq!(export_names(&bald), expected);
 }
+
+/// A module without a table cannot export one. As for any other missing name,
+/// `--export` is an error only if the options do not allow missing symbols.
+#[test]
+fn a_missing_table_export_follows_the_undefined_symbol_policy() {
+    let Some(temp) = wasm_setup() else { return };
+    let dir = temp.path();
+    let object = wasm_compile_o1(dir, "reactor", "int go(void) { return 1; }\n", &[]);
+    let table = "--export=__indirect_function_table";
+    for policy in ["--allow-undefined", "--warn-unresolved-symbols", "--unresolved-symbols=ignore-all"] {
+        let (reference, bald) = link_both(dir, &["--no-entry", "--export=go", table, policy], &[&object]);
+        assert_eq!(export_names(&reference), ["memory", "go"], "{policy}");
+        assert_eq!(export_names(&bald), ["memory", "go"], "{policy}");
+    }
+}

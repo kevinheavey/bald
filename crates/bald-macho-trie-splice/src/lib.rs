@@ -6,6 +6,7 @@
 //! of a patch; this takes what the changed paths take.
 
 use bald_macho_dyld::EXPORT_ROOT_SLOT;
+use bald_macho_trie_node::{Edge, append_node};
 
 /// The trie's length when it was last encoded whole, and the length in use,
 /// if `trie` is slotted: its root's first child offset takes five bytes,
@@ -54,14 +55,6 @@ pub fn splice(trie: &[u8], changes: &[Change<'_>]) -> Option<Vec<u8>> {
     slot.extend_from_slice(&u32::try_from(out.len()).ok()?.to_le_bytes());
     out[..EXPORT_ROOT_SLOT].copy_from_slice(&slot);
     Some(out)
-}
-
-/// A terminal as a node holds it: its flags, then its value.
-pub fn terminal(flags: u64, value: u64) -> Vec<u8> {
-    let mut out = Vec::with_capacity(8);
-    put_uleb(&mut out, flags, false);
-    put_uleb(&mut out, value, false);
-    out
 }
 
 /// A node's child: where the trie has it, or rewritten.
@@ -153,29 +146,9 @@ fn place_children(edges: Vec<(Vec<u8>, Child)>, out: &mut Vec<u8>) -> Option<Vec
 }
 
 fn write_node(out: &mut Vec<u8>, terminal: Option<&[u8]>, edges: &[(Vec<u8>, usize)], padded: bool) -> Option<()> {
-    let terminal = terminal.unwrap_or_default();
-    put_uleb(out, terminal.len() as u64, false);
-    out.extend_from_slice(terminal);
-    out.push(u8::try_from(edges.len()).ok()?);
-    for (label, at) in edges {
-        out.extend_from_slice(label);
-        out.push(0);
-        put_uleb(out, *at as u64, padded);
-    }
-    Some(())
-}
-
-/// Padded, five bytes whatever the value, as a slotted root's offsets.
-fn put_uleb(out: &mut Vec<u8>, mut value: u64, padded: bool) {
-    for byte in 0.. {
-        let low = (value & 0x7f) as u8;
-        value >>= 7;
-        let more = if padded { byte < 4 } else { value != 0 };
-        out.push(if more { low | 0x80 } else { low });
-        if !more {
-            return;
-        }
-    }
+    let positions: Vec<usize> = edges.iter().map(|&(_, at)| at).collect();
+    let edges: Vec<Edge<'_>> = edges.iter().enumerate().map(|(i, (label, _))| (label.as_slice(), i)).collect();
+    append_node(out, terminal.unwrap_or_default(), &edges, &positions, padded).then_some(())
 }
 
 fn uleb(bytes: &[u8], at: &mut usize) -> Option<u64> {

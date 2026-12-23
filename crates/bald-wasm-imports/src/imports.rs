@@ -159,6 +159,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     let mut address_only = hashbrown::HashSet::new();
     let mut hidden_undefined = HashSet::new(); // Zero, never imported.
     // A hidden unresolved function needs no GOT.func; one IR refers to is called.
+    // To wasm-ld, a name that an archive still offers is not hidden.
     let traits_cell = std::cell::OnceCell::new();
     let traits = |i: usize, s: &bald_wasm_object::object::Symbol<'_>| {
         s.kind == 0
@@ -167,7 +168,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     };
     // A library's definition replaces the reference and its visibility.
     let hidden = |s: &bald_wasm_object::object::Symbol<'_>| {
-        traits(0, s) && !shared_definitions.contains_key(output_name(opts, s.name))
+        traits(0, s) && !lazy_data.contains(s.name) && !shared_definitions.contains_key(output_name(opts, s.name))
     };
     let absolute = std::cell::OnceCell::new();
     let mut values = crate::values::SymbolValues::for_sorted_keys(objects.len(), &symbols);
@@ -484,7 +485,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                 if opts.pic()
                     && shared.is_none()
                     && !called_directly().contains(r)
-                    && !traits(0, s)
+                    && !hidden(s)
                     && !traits(1, s)
                     && !exported_functions.get_or_init(|| exports.values().copied().collect::<HashSet<_>>()).contains(r)
                 {
@@ -953,28 +954,14 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         && let Some(map) =
             bald_wasm_import_names::function_order::reorder(opts, objects, active, &import_names, &mut imports, &symbols)
     {
-        for &r in &symbols {
-            if objects[r.0].symbols[r.1].kind == 0
-                && let Some(&value) = values.get(&r)
-                && let Some(&index) = map.get(value as usize)
-            {
-                values.insert(r, u64::from(index));
-            }
-        }
+        values.renumber(symbols.iter().filter(|r| objects[r.0].symbols[r.1].kind == 0), &map);
     }
     if let Some(map) =
         bald_wasm_import_names::type_import_order::reorder_tags(objects, active, &symbols, &mut tag_imports, |r| {
             values.get(&r).copied()
         })
     {
-        for &r in &symbols {
-            if objects[r.0].symbols[r.1].kind == 4
-                && let Some(&value) = values.get(&r)
-                && let Some(&index) = map.get(value as usize)
-            {
-                values.insert(r, u64::from(index));
-            }
-        }
+        values.renumber(symbols.iter().filter(|r| objects[r.0].symbols[r.1].kind == 4), &map);
     }
     timer.phase("wasm-imports");
     Ok(Imports {

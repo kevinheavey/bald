@@ -395,8 +395,8 @@ as well as numeric diagnostics and information requests.
   second one's address and leaves the first outside the bounds. Bald bounds
   every `.rodata` segment and gives 0 (reachable with
   `-z stack-size=0 --global-base=0 --no-merge-data-segments`).
-- **Merged strings in PIC output without merged segments.** With `-shared`
-  and `--no-merge-data-segments`, wasm-ld 23 counts the offset of a string in
+- **Merged strings in PIC output without merged segments.** With `-shared` or
+  `--pie` and `--no-merge-data-segments`, wasm-ld 23 counts the offset of a string in
   a merged string segment twice in code that takes its address, so it reads a
   later string or none. Bald's address is the string's.
 - **Weak functions with native and bitcode signatures.** When a weak
@@ -456,6 +456,12 @@ as well as numeric diagnostics and information requests.
   function that nothing defines is null. wasm-ld 23 writes 0 in the field, and the sum
   names the first function in the table. Clang reads such an address from a
   global, so only assembly code is affected.
+- **Missing hidden symbols** in PIC output or under `--unresolved-symbols=import-dynamic`. Nothing outside the module can
+  supply a hidden symbol. When the options allow it to be missing, wasm-ld 23
+  still imports it from `env` or the GOT, or gives a function the address
+  `__table_base` and a pointer to data `__memory_base`. It rejects code that takes the address of missing data
+  through `R_WASM_MEMORY_ADDR_REL_SLEB`. For hidden references, Bald's address is
+  null. Other references to the same function find the import, as with wasm-ld.
 - **Hidden weak definitions after a shared library.** When a library on the
   command line defines a name before a weak definition of it, wasm-ld 23
   keeps the library's, also over a hidden one (a C++ inline function or
@@ -522,6 +528,16 @@ as well as numeric diagnostics and information requests.
   defines ("relocation R_WASM_MEMORY_ADDR_TLS_SLEB cannot be used against
   an undefined symbol"), as it does in a final link. Bald keeps the
   relocation for the final link, where both linkers resolve it.
+- **`--wrap` of a weakly referenced function.** If nothing defines
+  `__wrap_NAME`, wasm-ld 23 reports it as undefined even when every reference to
+  `NAME` is weak. In Bald the references stay weak, so the address is
+  null. PIC output with `--unresolved-symbols=ignore-all` imports it.
+- **Undefined exception tags as warnings.** With `--warn-unresolved-symbols`
+  and no definition of `__cpp_exception`, wasm-ld 23 writes a module that no
+  engine accepts. Bald still reports the error, since nothing can stand in for a tag.
+- **4 GiB of 1-byte pages.** `--page-size=1 --max-memory=4294967296` needs a
+  page count that does not fit in a wasm32 limit. wasm-ld 23 writes the module anyway. Bald rejects it, and
+  gives shared memory without a maximum one page less than 4 GiB.
 - **`--wrap` of a referenced data symbol.** wasm-ld 23 moves the
   references to an undefined `__wrap_` function. A final link without PIC
   then crashes or fails. In PIC output it links, but each GOT reference to
@@ -544,6 +560,10 @@ as well as numeric diagnostics and information requests.
   an inline function defined in several objects. Nothing addresses or calls
   them. Bald leaves them out,
   so later data addresses and function indices differ.
+- **COMDAT data under `--emit-relocs`.** The `linking` section can list an output
+  segment in only one COMDAT. wasm-ld 23 merges the data of several into `.data`
+  and loses all but one (LLD #134809). Bald gives each its own segment, so the order of
+  the data and its padding differ, and with them the size of small-paged memory.
 - **Section-offset relocations under `--emit-relocs --gc-sections`.**
   wasm-ld 23 leaves out retained `R_WASM_SECTION_OFFSET_I32` relocations
   (debug sections referring to `.debug_str`, `.debug_line` and the like) when

@@ -1,6 +1,7 @@
 //! Rebase encoding, including input copying/sorting and output destruction.
-use bald_macho_dyld::{Rebase, encode_rebase};
+use bald_macho_dyld::encode_rebase;
 use bald_macho_ids::OutputSegmentId;
+use bald_macho_opcodes::Rebase;
 use bald_test_support_macho::rebase::actions;
 use std::{hint::black_box, time::Instant};
 fn main() {

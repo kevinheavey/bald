@@ -1,8 +1,8 @@
 //! The chain of each page, written into the pointers themselves.
 
 use bald_macho_chain_encoding::{
-    DYLD_CHAINED_PTR_START_MULTI, DYLD_CHAINED_PTR_START_NONE, Fixup, FixupKind, ImportRecordId, PreparedFixupKind,
-    SegmentSpan, Stride, Unfit, inline_bind_addend_fits, next_max, pack, pack_arm64e,
+    Auth, DYLD_CHAINED_PTR_START_MULTI, DYLD_CHAINED_PTR_START_NONE, Fixup, FixupKind, ImportRecordId,
+    PreparedFixupKind, SegmentSpan, Stride, Unfit, inline_bind_addend_fits, next_max, pack, pack_arm64e,
 };
 use std::fmt;
 
@@ -184,13 +184,18 @@ fn word<const ABSOLUTE: bool>(
             PreparedFixupKind::Bind { record, addend }
         }
     };
+    packed(prepared, fixup.auth, next, arm64e)
+}
+
+#[inline]
+fn packed(kind: PreparedFixupKind, auth: Option<Auth>, next: u64, arm64e: bool) -> Result<u64, ChainError> {
     // `pack` shifts the stride into place unmasked, so an overflow must fail here.
     let packed = if arm64e {
         let Some(next) = Stride::checked(next) else { return Err(ChainError::Far { next, limit: next_max(true) }) };
-        pack_arm64e(prepared, fixup.auth, next)
+        pack_arm64e(kind, auth, next)
     } else {
         let Some(next) = Stride::checked(next) else { return Err(ChainError::Far { next, limit: next_max(false) }) };
-        pack(prepared, next)
+        pack(kind, next)
     };
     match packed {
         Ok(word) => Ok(word),

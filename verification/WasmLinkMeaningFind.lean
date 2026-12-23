@@ -151,7 +151,9 @@ def Link.find (l : Link) (out : Module) (locals : Bool := false) : Image := Id.r
       table := (found.at (.made tableName)).getD 0
       tableBase := (base "__table_base").getD 0
       threadBase := (base "__tls_base").getD 0
-      stackTop := base "__stack_pointer"}
+      -- Without code that uses the stack, an export may still show its place.
+      stackTop := base "__stack_pointer" <|> found.at (.made "__stack_high") <|>
+        (found.at (.made "__stack_low")).map (·+l.options.stackSize)}
     let done := next.table = im.table ∧ next.tableBase = im.tableBase ∧ next.threadBase = im.threadBase
     im := next
     if done then break

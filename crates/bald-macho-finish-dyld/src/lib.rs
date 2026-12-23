@@ -2,12 +2,13 @@ use std::collections::hash_map::Entry;
 
 use anyhow::{Context, Result};
 use bald_macho_core::{Def, Imports, MachoPlacements, OutSec, OutputMode};
-use bald_macho_dyld::{self as macho_dyld, Bind, Rebase, WeakBind};
+use bald_macho_dyld as macho_dyld;
 use bald_macho_ids::{AtomId, DylibOrdinal, OutputSegmentId, TlvpSlotId};
 use bald_macho_input::MachoObject;
 use bald_macho_layout::ImageLayout;
 use bald_macho_link_util::{DataPointers, NamedBind, PointerInputs, collect_pointers};
 use bald_macho_names::{NameId, NameTable, ObjectNames};
+use bald_macho_opcodes::{Bind, Rebase, WeakBind};
 use bald_macho_types::{BIND_SPECIAL_DYLIB_FLAT_LOOKUP, BIND_SPECIAL_DYLIB_WEAK_LOOKUP, S_ATTR_PURE_INSTRUCTIONS};
 use rustc_hash::{FxHashMap, FxHashSet};
 

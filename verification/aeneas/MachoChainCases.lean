@@ -46,4 +46,44 @@ def ImportMany : Option Nat :=
   | .ok .Wide => some 3
   | _ => none
 
+def segment : SegmentSpan := ⟨0#u64,4096#u64,0#u64⟩
+def list {α : Type} (l : List α) (short : l.length ≤ Std.Usize.max) : Slice α := .from l short
+def starts (l : List Std.U16) (short : l.length ≤ Std.Usize.max) : alloc.vec.Vec Std.U16 := .from l short
+
+/-- Some bytes of a table. -/
+def part (r : Result (Option (alloc.vec.Vec Std.U8))) (from_ n : Nat) : Option (List Nat) :=
+  match r.match with
+  | .ok (some x) => some (((x.val.drop from_).take n).map (·.val))
+  | _ => none
+
+/-- Two segments, the first without pointers. -/
+def two := table.write_table 4096#u16 6#u16 (list [segment,segment] (by scalar_tac))
+  (list [starts [] (by simp),starts [8#u16] (by scalar_tac)] (by scalar_tac)) (list [] (by simp)) (list [] (by simp))
+/-- The positions of the two segments' records. -/
+def TablePlace := part two 36 8
+/-- The size of the only record. -/
+def TableSize := part two 48 4
+/-- The position of the names after a record with an addend. -/
+def TableNames := part (table.write_table 4096#u16 6#u16 (list [] (by simp)) (list [] (by simp))
+  (list [⟨1#i64,false,1#u32,5#i64⟩] (by scalar_tac)) (list [0#u8] (by scalar_tac))) 12 4
+
+/-- The library number of a wide record that binds to any library. -/
+def ImportRead : Option Int :=
+  match (imports.read_import .Wide 0xfffe#u64 0#u64).match with
+  | .ok x => some x.ordinal.val
+  | _ => none
+/-- A record's first word that stops being optional. -/
+def ImportStrength : Option Nat :=
+  match (imports.set_weak .Plain 769#u32 false).match with
+  | .ok x => some x.val
+  | _ => none
+/-- Two pointers that share four bytes. -/
+def RelinkOverlap : Option (List (Nat × Nat)) :=
+  match (relink.link_page (list [(0#u64,0#u64),(4#u64,0#u64)] (by scalar_tac)) false 4096#u64).match with
+  | .ok (.Ok _,x) => some (x.val.map fun w => (w.1.val,w.2.val))
+  | _ => none
+/-- The position of the names after a patch adds the first import. -/
+def TablePatch := part (table.replace_imports (list (List.replicate 32 0#u8) (by scalar_tac)) 32#usize 32#usize .Plain
+  (list [⟨1#i64,false,1#u32,0#i64⟩] (by scalar_tac)) (list [0#u8] (by scalar_tac))) 12 4
+
 end MachoChainCases

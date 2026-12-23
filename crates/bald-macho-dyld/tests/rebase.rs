@@ -1,5 +1,6 @@
-use bald_macho_dyld::{Rebase, encode_rebase};
+use bald_macho_dyld::encode_rebase;
 use bald_macho_ids::OutputSegmentId;
+use bald_macho_opcodes::Rebase;
 use bald_test_support_macho::rebase::actions;
 
 fn entry(segment: usize, offset: u64) -> Rebase {

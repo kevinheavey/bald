@@ -528,6 +528,7 @@ fn link_impl<'a>(
         bald_wasm_image_layout::layout::Image {
             memory,
             constructors,
+            diagnostics,
             dtors,
             dynamic_got,
             exports,

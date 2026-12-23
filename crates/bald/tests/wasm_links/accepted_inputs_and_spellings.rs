@@ -475,6 +475,32 @@ fn exports_of_shared_library_definitions_link() {
     }
 }
 
+/// Every shared library with pointers in its data exports
+/// `__wasm_apply_data_relocs`, which the loader calls. As in wasm-ld 23, it
+/// does not define the name for the other inputs.
+#[test]
+fn a_librarys_own_relocations_define_nothing() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let pic = ["-fPIC", "-fvisibility=default"];
+    compile(dir, "so", "int so_data = 5;\nint *so_pointer = &so_data;\n", &pic);
+    compile(dir, "plain", "int run(void) { return 1; }\n", &pic);
+    let caller = "void __wasm_apply_data_relocs(void);\nvoid run(void) { __wasm_apply_data_relocs(); }\n";
+    compile(dir, "caller", caller, &pic);
+    linked(dir, &["--shared", "so.o", "-o", "libso.so"]);
+    let library = std::fs::read(dir.join("libso.so")).unwrap();
+    assert!(library.windows(24).any(|name| name == b"__wasm_apply_data_relocs"));
+    let export = "--export=__wasm_apply_data_relocs";
+    for (args, error) in [
+        (["plain.o", export], "symbol exported via --export not found: __wasm_apply_data_relocs"),
+        (["caller.o", "--export=run"], "undefined symbol: __wasm_apply_data_relocs"),
+    ] {
+        let output = bald(dir, &[&args[..], &["libso.so", "--shared", "-o", "out.wasm"]].concat());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && stderr.contains(error), "{args:?}: {stderr}");
+    }
+}
+
 /// A `-r` patch relink rewrites the content-derived build ID too: the
 /// output equals a cold link's.
 #[test]

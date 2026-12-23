@@ -118,6 +118,8 @@ int also(int, int);
 __attribute__((export_name("start"))) int start(int x) { return x ? real() : also(x, 1); }
 """
 MISMATCH2 = "int real(int x) { return x; }\nint also(int x, int y) { return x - y; }"
+WEAKMISMATCH = "__attribute__((weak)) int real(void); __attribute__((export_name(\"start\"))) int start(int x) { return real ? real() : x; }"
+OWN = "__attribute__((noinline)) int answer(void) { return 6; } __attribute__((export_name(\"own\"))) int own(void) { return answer(); }"
 CATCH = r"""
 extern "C" int may(int);
 struct Guard { int *p; Guard(int *p) : p(p) {} ~Guard() { ++*p; } };
@@ -397,10 +399,18 @@ def freestanding(work):
     link(work, "constructors-all", ["--no-entry", *objects, "--export-all"])
     link(work, "sections", ["--no-entry", c("sections", SECTIONS, "-O1"), c("sections2", SECTIONS2, "-O1"),
                              c("sections3", SECTIONS3, "-O1")])
+    for i, runs in enumerate((["-u", "__wasm_call_ctors"], ["--export-if-defined=__wasm_call_ctors"])):
+        link(work, f"constructors-named{i}", ["--no-entry", *objects, *runs])
     outside = ["--no-entry", c("outside", OUTSIDE, "-O1"), "--allow-undefined", "-z", "stack-size=8192"]
     link(work, "outside", outside)
     link(work, "memory", [*outside, "--import-memory", "--export-memory=shared", "--export-table"])
+    for i, name in enumerate(("low", "high")):
+        link(work, f"stack{i}", ["--no-entry", c("override2", OVERRIDE2, "-O1"), f"--export=__stack_{name}"])
+    for i, name in enumerate(("solo", "one,", "one,two,three")):
+        link(work, f"memory{i}", ["--no-entry", c("override2", OVERRIDE2, "-O1"), f"--import-memory={name}"])
     link(work, "mismatch", ["--no-entry", c("mismatch", MISMATCH, "-O1"), c("mismatch2", MISMATCH2, "-O1")])
+    link(work, "weak-mismatch", ["--no-entry", c("weak-mismatch", WEAKMISMATCH, "-O1"), c("mismatch2", MISMATCH2, "-O1")])
+    link(work, "missing-export", [*outside, "--export=nothing"])
 
     link(work, "exceptions", ["--no-entry", c("catch", CATCH, "-O1", "-fexceptions", "-fwasm-exceptions", cxx=True),
                               c("throw", THROW, "-O1", "-fexceptions", "-fwasm-exceptions", cxx=True)])
@@ -416,6 +426,10 @@ def freestanding(work):
     run(AR, "rcsT", thin, c("member", MEMBER, "-O1"), c("helpers", HELPERS, "-O1"))
     link(work, "thin", ["--no-entry", *override, c("member2", MEMBER2, "-O1"), thin])
     link(work, "wrap", ["--no-entry", c("wrapped", WRAPPED, "-O1"), c("wrap", WRAP, "-O1"), "--wrap=answer"])
+    link(work, "wrap-missing", ["--no-entry", c("own", OWN, "-O1"), "--wrap=answer", "--allow-undefined"])
+    weak = c("weak-mismatch-pic", WEAKMISMATCH, "-O1", "-fPIC")
+    link(work, "weak-wrap", ["--no-entry", weak, "--wrap=real", "--allow-undefined", "--max-memory=0"])
+    link(work, "weak-mismatch-pic", ["--no-entry", weak, c("mismatch2", MISMATCH2, "-O1")])
 
     # wasm-ld 23 gives the missing function the address of the first table entry.
     source, null, output = (work / f"relative-null.{e}" for e in ("s", "o", "wasm"))

@@ -4,6 +4,14 @@
 # All arrays of a slice as one slice, which they already are in memory.
 [models]
 "core.slice.SliceArray.as_flattened" = "fun s => if h : (s.val.flatMap (·.val)).length ≤ Std.Usize.max then ok (.from _ h) else fail .panic"
+# Rust's order of slices: the first two elements that differ, then the lengths.
+"Slice.Insts.CoreCmpPartialOrdSlice.lt" = "fun a b => do let first ← (a.val.zip b.val).foldlM (fun (known : Option Bool) (p : T × T) => if known.isSome then ok known else do let less ← cmpPartialOrdInst.lt p.1 p.2; if less then ok (some true) else do let more ← cmpPartialOrdInst.lt p.2 p.1; if more then ok (some false) else ok none) none; ok (first.getD (decide (a.val.length < b.val.length)))"
+"Slice.Insts.CoreCmpPartialOrdSlice.partial_cmp" = "fail"
+
+[binary-write]
+roots = ["crate::write_uleb128", "crate::write_sleb128"]
+cases = "LebCases"
+modules = { Straight = [], WireDigits = [], WireBits = [], SignedLeb = ["write_sleb128_encodes"], LinkBytes = [], LebPut = ["write_uleb128_put", "write_sleb128_put"] }
 
 [macho-stubs]
 roots = ["crate::encode_stub", "crate::write_objc_stub", "crate::encode_objc_stub_small", "crate::write_objc_stub_x86_64", "crate::write_objc_stub_arm"]
@@ -17,9 +25,9 @@ cases = "MachoBranchCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], MachoBranch = ["retarget", "read", "pc", "imported", "veneer"] }
 
 [macho-chain-encoding]
-roots = ["crate::pack", "crate::pack_arm64e", "crate::split_link", "crate::join_link", "crate::Stride::checked", "crate::inline_bind_addend_fits", "crate::imports::put_import", "crate::imports::ImportFormat::widen"]
+roots = ["crate::pack", "crate::pack_arm64e", "crate::split_link", "crate::join_link", "crate::Stride::checked", "crate::inline_bind_addend_fits", "crate::imports::put_import", "crate::imports::ImportFormat::widen", "crate::table::write_table", "crate::imports::read_import", "crate::imports::set_weak", "crate::relink::link_page", "crate::table::replace_imports"]
 cases = "MachoChainCases"
-modules = { Straight = [], OrFields = [], MachoOctets = [], MachoChainWords = ["plain", "arm64e"], MachoChainLinks = ["kept", "stride", "relinked"], MachoChainImports = ["put"], MachoChainFormat = ["widen"] }
+modules = { Straight = [], OrFields = [], MachoOctets = [], MachoChainWords = ["plain", "arm64e"], MachoChainLinks = ["kept", "stride", "relinked", "linked"], MachoChainImports = ["put"], MachoChainFormat = ["widen"], MachoChainRecord = ["put_segment"], MachoChainTable = ["segments_table"], MachoChainWhole = ["write_table"], MachoChainRead = ["laid_reads"], MachoChainPatchRows = ["read", "strength"], MachoChainRelink = ["link_page"], MachoChainReplace = ["replace_imports"] }
 
 [macho-unwind-table]
 roots = ["crate::regular", "crate::compressed", "crate::regular_size"]
@@ -67,3 +75,44 @@ include = ["bald_macho_types::_"]
 functions = ["bald_sha256.sha256"]
 cases = "MachoSealCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], MachoBytes = [], MachoSeal = ["encode_signs", "encode_beyond"], MachoZeroPage = ["zero_page"], MachoPageHash = ["page_hash", "rehash"] }
+
+[macho-chained]
+uses = ["macho-chain-encoding"]
+include = ["bald_macho_chain_encoding::_"]
+roots = ["crate::pages::chain_segment"]
+cases = "MachoChainedCases"
+modules = { MachoStore = [], MachoChainedWords = ["word"], MachoChainedSteps = ["strides", "store"], MachoChainedPages = ["page"], MachoChainedSegment = ["segment", "segment_reads"] }
+
+[macho-trie-node]
+roots = ["crate::put_node", "crate::append_node", "crate::terminal_bytes", "crate::export_flags", "crate::fixed_size", "crate::lay_out", "crate::put_nodes"]
+include = ["bald_macho_types::_"]
+cases = "MachoTrieCases"
+
+[macho-trie-node.modules]
+Straight = []
+OrFields = []
+MachoOctets = []
+MachoTrieWrite = ["put_uleb", "put_wide"]
+MachoTrieNodes = ["put_encoded"]
+MachoTrieSizes = ["uleb_size", "sizes", "put_node"]
+MachoTrieRead = ["node_reads"]
+MachoTrieLayout = ["lay_out", "put_nodes"]
+MachoTrieWhole = ["trie_reads"]
+MachoTrieExport = ["export_flags", "payload_exports", "terminal_bytes", "append_node"]
+
+[macho-opcodes]
+uses = ["binary-write"]
+include = ["bald_macho_types::_", "bald_binary_write::_", "bald_macho_ids::_", "bald_macho_chain_encoding::_"]
+roots = ["crate::put_rebases", "crate::put_binds", "crate::put_weak_binds"]
+cases = "MachoOpcodeCases"
+
+[macho-opcodes.modules]
+OrFields = []
+MachoOctets = []
+MachoOpcodeWrite = ["put_place", "refuses"]
+MachoOpcodeRebase = ["put_run", "put_next_run", "put_rebases"]
+MachoOpcodeReads = ["stream_reads", "rebases_read"]
+MachoOpcodeBinds = ["put_symbol", "put_library", "refuses_library", "put_pointer", "put_binds"]
+MachoOpcodeWeak = ["precedes", "put_strong_before", "put_weak_name", "put_weak_binds"]
+MachoOpcodeBindReads = ["binds_read", "weak_binds_read"]
+MachoOpcodeSorted = ["steps_sorted"]

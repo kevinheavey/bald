@@ -20,6 +20,7 @@ bald-binary-read.workspace = true
 bald-macho-chain-encoding.workspace = true
 bald-macho-core.workspace = true
 bald-macho-dyld.workspace = true
+bald-macho-opcodes.workspace = true
 bald-macho-finish-relocate.workspace = true
 bald-macho-ids.workspace = true
 bald-macho-incr-image.workspace = true

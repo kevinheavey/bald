@@ -93,15 +93,24 @@ private theorem half (d : Std.I64) (h : signedFits 32 d.val = true) : (d.bv.setW
   simp only [twos] at less ⊢
   split_ifs at less ⊢ <;> omega
 
+/- These compare only the numbers, not the code that makes bytes of them. -/
+private theorem via32 {out r : alloc.vec.Vec Std.U8} {a b : Std.U32} (same : a = b)
+    (run : alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out (Array.to_slice (core.num.U32.to_le_bytes b)) = ok r) :
+    alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out (Array.to_slice (core.num.U32.to_le_bytes a)) = ok r := same ▸ run
+private theorem via64 {out r : alloc.vec.Vec Std.U8} {a b : Std.U64} (same : a = b)
+    (run : alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out (Array.to_slice (core.num.U64.to_le_bytes b)) = ok r) :
+    alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out (Array.to_slice (core.num.U64.to_le_bytes a)) = ok r := same ▸ run
+
 /-- The bytes that `put_import` appends are the reference's record. -/
 theorem put (out : alloc.vec.Vec Std.U8) (f : ImportFormat) (row : ImportRow) (i : Import) (same : Says row i)
     {l : List (Nat × Nat)} (fields : importFields (kind f) row.name_offset.val i = .ok l)
-    (room : out.val.length + 16 ≤ Std.Usize.max) :
+    (room : out.val.length + MachoLink.Tables.Chain.importSize (kind f) ≤ Std.Usize.max) :
     ∃ r m, put_import out f row = ok r ∧ record l = .ok m ∧ octets r.val = octets out.val ++ m := by
   obtain ⟨origin,weak,addend⟩ := same
   have some_ : row.name_offset.bv.toNat = row.name_offset.val := rfl
   cases f with
   | Plain =>
+    simp only [kind,MachoLink.Tables.Chain.importSize] at room
     simp only [kind,importFields,CoreLink.bind_ok,CoreLink.require_ok,MachoLink.Tables.pure_ok,Bool.and_eq_true,
       decide_eq_true_eq,fits_cons,fits_nil,and_true] at fields
     obtain ⟨o,ho,_,⟨⟨so,sw,sn⟩,none_⟩,rfl⟩ := fields
@@ -112,10 +121,12 @@ theorem put (out : alloc.vec.Vec Std.U8) (f : ImportFormat) (row : ImportRow) (i
       (core.convert.num.FromU32Bool.from row.weak).bv <<< 8 ||| row.name_offset.bv <<< 9⟩ (by omega)
     refine ⟨r,_,?_,cons ?_ rfl,?_⟩
     · straight [put_import,core.num.I64.cast_unsigned]
-      exact run
+      refine via32 ?_ run
+      rfl
     · rw [← word]; exact BitVec.isLt _
     · rw [e,List.append_nil,← word,weak]; rfl
   | Addend =>
+    simp only [kind,MachoLink.Tables.Chain.importSize] at room
     simp only [kind,importFields,CoreLink.bind_ok,CoreLink.require_ok,MachoLink.Tables.pure_ok,Bool.and_eq_true,
       decide_eq_true_eq,fits_cons,fits_nil,and_true] at fields
     obtain ⟨o,ho,_,⟨⟨so,sw,sn⟩,far⟩,rfl⟩ := fields
@@ -128,10 +139,11 @@ theorem put (out : alloc.vec.Vec Std.U8) (f : ImportFormat) (row : ImportRow) (i
     obtain ⟨t,run',e',_⟩ := push32 r ⟨row.addend.bv.setWidth 32⟩ (by omega)
     refine ⟨t,_,?_,cons ?_ (cons (near 31 far) rfl),?_⟩
     · straight [put_import,core.num.I64.cast_unsigned]
-      exact (Straight.pass run _).trans run'
+      refine (Straight.pass (via32 ?_ run) _).trans (via32 ?_ run') <;> rfl
     · rw [← word]; exact BitVec.isLt _
     · rw [e',e,List.append_nil,← word,weak,← half _ far,List.append_assoc]; rfl
   | Wide =>
+    simp only [kind,MachoLink.Tables.Chain.importSize] at room
     simp only [kind,importFields,CoreLink.bind_ok,CoreLink.require_ok,MachoLink.Tables.pure_ok,Bool.and_eq_true,
       decide_eq_true_eq,fits_cons,fits_nil,and_true] at fields
     obtain ⟨o,ho,_,⟨⟨so,sw,sn⟩,far⟩,rfl⟩ := fields
@@ -144,7 +156,7 @@ theorem put (out : alloc.vec.Vec Std.U8) (f : ImportFormat) (row : ImportRow) (i
     obtain ⟨t,run',e',_⟩ := push64 r ⟨row.addend.bv⟩ (by omega)
     refine ⟨t,_,?_,cons ?_ (cons (near 63 far) rfl),?_⟩
     · straight [put_import,core.num.I64.cast_unsigned]
-      exact (Straight.pass run _).trans run'
+      refine (Straight.pass (via64 ?_ run) _).trans (via64 ?_ run') <;> rfl
     · rw [← word]; exact BitVec.isLt _
     · rw [e',e,List.append_nil,← word,weak,← bits,List.append_assoc]; rfl
 

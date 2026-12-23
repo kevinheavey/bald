@@ -29,15 +29,15 @@ where
     | 0, c, out => .ok (out.reverse,c)
     | n+1, c, out => do go n (c.move (8+skip)) ((← c.address) :: out)
 
-private def seek (v : View) (index offset : Nat) : Result Cursor := do
+def seek (v : View) (index offset : Nat) : Result Cursor := do
   let some s := v.segments[index]? | throw s!"an opcode names segment {index}"
   return ⟨some s,offset⟩
 
 /-- Only padding follows the opcode that ends a stream. -/
-private def finished (b : ByteArray) (p stop : Nat) : Result Unit :=
+def finished (b : ByteArray) (p stop : Nat) : Result Unit :=
   require ((List.range' p (stop-p)).all fun i => b.get! i == 0) s!"opcodes after the end at {p}"
 
-private def rebaseFrom (b : ByteArray) (v : View) (stop : Nat) : Nat → Nat → Cursor → Result (List Nat)
+def rebaseFrom (b : ByteArray) (v : View) (stop : Nat) : Nat → Nat → Cursor → Result (List Nat)
   | 0, _, _ => .ok []
   | fuel+1, p, c => do
     if p ≥ stop then return []
@@ -98,7 +98,7 @@ inductive Stream where
   | plain | weak | lazy
   deriving DecidableEq, Repr, Inhabited
 
-private def Binder.pointer (s : Stream) (r : Binder) (address : Nat) : Result Pointer := do
+def Binder.pointer (s : Stream) (r : Binder) (address : Nat) : Result Pointer := do
   let some (name,optional) := r.symbol | throw "an opcode binds before it sets a name"
   match s, r.origin with
   | .weak, _ => return { address, word := .bind .weak name r.addend optional, stage := .shared }
@@ -109,7 +109,7 @@ private def Binder.pointer (s : Stream) (r : Binder) (address : Nat) : Result Po
 /-- Pointers to bind, and names of the strong definitions in this image. -/
 abbrev Bindings := List Pointer × List String
 
-private def bindFrom (b : ByteArray) (v : View) (s : Stream) (start stop : Nat) :
+def bindFrom (b : ByteArray) (v : View) (s : Stream) (start stop : Nat) :
     Nat → Nat → Binder → Result Bindings
   | 0, _, _ => .ok ([],[])
   | fuel+1, p, r => do
@@ -144,7 +144,8 @@ private def bindFrom (b : ByteArray) (v : View) (s : Stream) (start stop : Nat) 
       let name := letters name
       require (low ∈ [0,1,8] ∧ (low = 8 → s = .weak)) s!"{name} has unknown flags {low}"
       if low = 8 then
-        let (ps,ns) ← next p { r with symbol := none }
+        -- Opcodes after such a name bind to it, as after any other name.
+        let (ps,ns) ← next p { r with symbol := some (name,false) }
         return (ps,name :: ns)
       next p { r with symbol := some (name,low = 1) }
     | 5 =>

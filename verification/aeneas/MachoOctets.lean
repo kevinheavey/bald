@@ -59,4 +59,24 @@ theorem push16 (v : alloc.vec.Vec Std.U8) (x : Std.U16) (room : v.val.length + 2
   rw [e,octets,List.map_append,is,List.map_map]
   exact congrArg _ (little 2 x.bv rfl)
 
+/-- A step of a run that succeeds. -/
+theorem step {α β} {x : Result α} {f : α → Result β} {v : β} (run : (x >>= f) = ok v) : ∃ y, x = ok y ∧ f y = ok v := by
+  cases x with
+  | ret y => exact ⟨y,rfl,by simpa using run⟩
+  | vis e k => simp at run
+  | div => simp at run
+
+theorem next_some {α} {s : Slice α} {n x r} (h : s.val.drop n = x :: r) :
+    core.slice.iter.IteratorSliceIter.next (⟨s,n⟩ : core.slice.iter.Iter α) = ok (some x,⟨s,n+1⟩) ∧ s.val.drop (n+1) = r := by
+  have less : n < s.val.length := by
+    have := congrArg List.length h
+    simp at this; omega
+  rw [List.drop_eq_getElem_cons less,List.cons.injEq] at h
+  refine ⟨?_,h.2⟩
+  simp [core.slice.iter.IteratorSliceIter.next,less]; exact h.1
+
+theorem next_none {α} {s : Slice α} {n} (h : s.val.drop n = []) :
+    core.slice.iter.IteratorSliceIter.next (⟨s,n⟩ : core.slice.iter.Iter α) = ok (none,⟨s,n⟩) := by
+  simp [core.slice.iter.IteratorSliceIter.next,Nat.not_lt.mpr (List.drop_eq_nil_iff.mp h)]
+
 end MachoOctets

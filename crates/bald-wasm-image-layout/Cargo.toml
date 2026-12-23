@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-args-diagnostics.workspace = true
+bald-wasm-select.workspace = true
 bald-wasm-memory-types.workspace = true
 bald-wasm-output-kind.workspace = true
 bald-wasm-import-names.workspace = true

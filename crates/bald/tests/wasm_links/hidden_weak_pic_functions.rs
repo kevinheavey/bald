@@ -36,3 +36,32 @@ fn a_hidden_weak_function_address_is_null_without_an_import() {
         assert!(found.iter().any(|import| import == "GOT.func f"), "{}: {found:?}", linker.display());
     }
 }
+
+/// wasm-ld forgets that the first reference to a missing function is hidden if
+/// an object that nothing extracts offers the name. The loader then says
+/// whether the function exists, so a program can test for it.
+#[test]
+fn an_unextracted_definition_leaves_a_hidden_weak_name_to_the_loader() {
+    let Some(t) = AsmLinks::ready(&["clang", "node"], false) else { return };
+    let flags = ["--target=wasm32", "-fPIC", "-fvisibility=default", "-O1"];
+    let hidden = SOURCE.replace("{visibility}", ",visibility(\"hidden\")").replace("get", "other");
+    let hidden = t.compile("clang", "first.c", &flags, &hidden);
+    let ordinary = t.compile("clang", "second.c", &flags, &SOURCE.replace("{visibility}", ""));
+    let unused = "int f(void){return 4;} __attribute__((weak)) int data=1;";
+    let unused = t.compile("clang", "unused.c", &flags, unused);
+    let user = t.compile("clang", "user.c", &flags, "int g(void); int use(void){return g();}");
+    let used = t.compile("clang", "used.c", &flags, "int data=2; int g(void){return 1;}");
+    let (start, end) = ("--start-lib", "--end-lib");
+    for linker in t.lld_pair(Flavor::WasmLd) {
+        for inputs in [
+            vec![start, &unused, end, &hidden, &ordinary],
+            vec![&hidden, &ordinary, start, &unused, end],
+            // The export alone would extract the unused object, but `g` brings another definition.
+            vec!["--export=data", start, &unused, end, &hidden, &ordinary, &user, start, &used, end],
+        ] {
+            t.run_ok(&linker, &[&["--shared", "--export=get", "-o", "module.wasm"], &inputs[..]].concat());
+            let found = imports(&t);
+            assert!(found.iter().any(|import| import == "GOT.func f"), "{}: {found:?}", linker.display());
+        }
+    }
+}

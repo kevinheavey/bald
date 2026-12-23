@@ -451,4 +451,15 @@ fn heap_aligns_only_for_a_named_heap_base_without_gc() {
             }
         }
     }
+    // PIC output has no heap base to export.
+    let obj = w.obj("heap_pic", "int d[5] = {1, 2, 3, 4, 5}; int run(void){ return d[0]; }", &["-fPIC"]);
+    for kind in [&["--shared"][..], &["--pie", "--no-entry"]] {
+        for names in ["--export-all", "--export-if-defined=__heap_base"] {
+            let limits = [BALD, LLD].map(|linker| {
+                let flags = [kind, &["--page-size=1", "--no-gc-sections", names]].concat();
+                memory_limits(&w.link(&[&obj], &flags, linker), kind == ["--shared"])
+            });
+            assert!(!lld_pages || limits[0] == limits[1], "{kind:?} {names}: {limits:?}");
+        }
+    }
 }

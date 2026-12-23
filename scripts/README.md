@@ -98,6 +98,7 @@ Each script's `--help` (or docstring) has its options.
 | Fuzz PDB contents | `fuzz-pdb-semantic-pe` | Links random C++ programs, mixing objects with full, line-only and no CodeView, with the pinned lld-link and bald under `/debug` and each `/opt:ref`/`/opt:icf` choice. Compares what a debugger reads whatever the layout: each procedure's size and the `llvm-symbolizer` line of every byte it covers, each data symbol's bytes, and that every global name resolves through the globals hash. Needs `llvm-pdbutil`, `llvm-symbolizer` and `llvm-readobj`. |
 | Fuzz PE weak and absolute resolution | `fuzz-weak-resolution-pe` | Writes x64 objects directly, with weak externals of each search characteristic (weak defaults, chains, weak definitions), absolute, COMDAT and plain definitions, archive members and `/alternatename`, with and without `/opt:ref`. Compares with the pinned lld-link whether the link succeeds and what each referenced name resolves to. Needs no tools besides the reference LLD. |
 | Fuzz PE links with random options | `fuzz-options-pe SECONDS SEED --checker PeLinkRuntimeReplay` | Random objects for x64, ARM64 and i386 and about 80 lld-link options. The Lean checkers must accept Bald's and LLD's images, which must agree. [More](../clanker-docs/pe-link-options.md) |
+| Fuzz WebAssembly options | `fuzz-options-wasm` | Links random C++ and assembly programs under random option sets with the pinned wasm-ld and Bald, and compares what the modules need, offer and do. [What it covers and has found](../clanker-docs/wasm-option-fuzzing.md). Needs Node 24. |
 | Fuzz linker-script layouts | `fuzz-script-exact`, then `--reduce WORK/c<seed> --symbol NAME` | |
 | Fuzz incremental relinks of static programs | `fuzz-incremental` | Cached links against scratch links after each edit: bytes on byte-preserving routes, `verify-output.py`, what the loader sees, where a debugger finds each function, and behaviour. |
 | Fuzz incremental relinks of dynamic programs | `fuzz-incremental-dynamic` | As `fuzz-incremental`, for PIE executables that import from a shared library and hold thread-local data and function-pointer tables, built from plain objects or a rebuilt regular or thin archive with gcc or clang. Also checks that no function a full link keeps goes missing, `llvm-dwarfdump --verify`, and thread-local alignment. |
@@ -729,9 +730,10 @@ BALD_RELINK_FUZZ_STEPS=40 BALD_RELINK_FUZZ_SECONDS=1800 BALD_RELINK_FUZZ_JOBS=8 
   cargo test --profile ci-test -p bald --test elf_relink_fuzz -- --nocapture
 ```
 
-The Mach-O tests cover arm64 and x86-64, plain C, C++ and units linked into
-a dylib. The C++ programs add [exceptions, weak data, initializers, jump
-tables and tables of pointers](../crates/bald-test-support-relink-cxx/src/lib.rs).
+The Mach-O tests, in `crates/bald-test-support-relink-macho`, cover arm64 and
+x86-64, plain C, C++ and units linked into a dylib. The C++ programs add
+[exceptions, weak data, initializers, jump tables and tables of
+pointers](../crates/bald-test-support-relink-cxx/src/lib.rs).
 After a patch that moves code, instructions are compared only on arm64;
 on x86-64 only running the program finds a wrong one.
 
@@ -751,6 +753,10 @@ BALD_RELINK_FUZZ_EMULATOR=/tmp/unicorn/bin/python \
 BALD_RELINK_FUZZ_STEPS=300 BALD_RELINK_FUZZ_SEEDS=20 BALD_RELINK_FUZZ_JOBS=4 \
   cargo test --profile ci-test -p bald --test macho_relink_fuzz relinks_match -- --nocapture --test-threads 1
 ```
+
+`verification/macho_link_histories.py` runs a few fixed histories this way in CI,
+without the emulator. Its `BALD_RELINK_FUZZ_SKIP` leaves out what makes most
+links full.
 
 Timing samples are single unpaired `--no-fork` links of small programs: a
 screen for losing routes, not a benchmark.
@@ -776,7 +782,9 @@ seed, `BALD_RELINK_FUZZ_STEPS=300`.
 WebAssembly's tests, in `crates/bald-test-support-relink-wasm`, compile the
 programs as C++ and link a static, shared, position-independent, threaded and
 wasm64 module, and one whose objects are named as rustc's codegen units
-(`*.rcgu.o`). The last takes re-placing patches as well as in-place ones.
+(`*.rcgu.o`). The last takes re-placing patches as well as in-place ones, and the
+`rust` variant takes more of them: its units have no COMDATs, weak symbols or
+constructors, which make most edits link in full.
 Re-placed modules are compared by what the program returns and exports rather
 than byte for byte.
 

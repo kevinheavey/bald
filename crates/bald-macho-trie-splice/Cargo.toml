@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-binary-read.workspace = true
 bald-macho-dyld.workspace = true
+bald-macho-trie-node.workspace = true
 
 [dev-dependencies]
 bald-test-support-par.workspace = true

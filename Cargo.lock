@@ -101,6 +101,7 @@ dependencies = [
  "bald-test-support-python",
  "bald-test-support-relink",
  "bald-test-support-relink-dialect",
+ "bald-test-support-relink-macho",
  "bald-test-support-relink-program",
  "bald-test-support-relink-rng",
  "bald-test-support-relink-wasm",
@@ -11637,6 +11638,8 @@ dependencies = [
  "bald-binary-write",
  "bald-macho-chain-encoding",
  "bald-macho-ids",
+ "bald-macho-opcodes",
+ "bald-macho-trie-node",
  "bald-macho-types",
  "bald-par",
  "bald-rayon",
@@ -11821,6 +11824,7 @@ dependencies = [
  "bald-macho-layout",
  "bald-macho-link-util",
  "bald-macho-names",
+ "bald-macho-opcodes",
  "bald-macho-types",
  "bald-output-field",
  "bald-par",
@@ -12130,6 +12134,7 @@ dependencies = [
  "bald-macho-incr-refs",
  "bald-macho-incr-state",
  "bald-macho-link-synthetics",
+ "bald-macho-trie-node",
  "bald-macho-trie-splice",
  "bald-par",
  "bald-rayon",
@@ -12534,6 +12539,7 @@ dependencies = [
  "bald-macho-input",
  "bald-macho-link-util",
  "bald-macho-names",
+ "bald-macho-opcodes",
  "bald-macho-thunks",
  "bald-macho-types",
  "bald-macho-unwind",
@@ -12746,11 +12752,11 @@ dependencies = [
  "bald-error-core",
  "bald-macho-chain-encoding",
  "bald-macho-core",
- "bald-macho-dyld",
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-loh",
  "bald-macho-names",
+ "bald-macho-opcodes",
  "bald-macho-read",
  "bald-macho-types",
  "bald-par",
@@ -12916,6 +12922,16 @@ dependencies = [
  "bald-macho-names",
  "bald-par",
  "bald-rayon",
+]
+
+[[package]]
+name = "bald-macho-opcodes"
+version = "1.0.0"
+dependencies = [
+ "bald-binary-write",
+ "bald-macho-chain-encoding",
+ "bald-macho-ids",
+ "bald-macho-types",
 ]
 
 [[package]]
@@ -13485,11 +13501,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-macho-trie-node"
+version = "1.0.0"
+dependencies = [
+ "bald-macho-types",
+]
+
+[[package]]
 name = "bald-macho-trie-splice"
 version = "1.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-macho-dyld",
+ "bald-macho-trie-node",
  "bald-test-support-par",
 ]
 
@@ -23833,6 +23857,20 @@ name = "bald-test-support-relink-dialect"
 version = "1.0.0"
 
 [[package]]
+name = "bald-test-support-relink-macho"
+version = "1.0.0"
+dependencies = [
+ "bald-binary-read",
+ "bald-test-support-base",
+ "bald-test-support-drivers",
+ "bald-test-support-macho",
+ "bald-test-support-relink",
+ "bald-test-support-relink-dialect",
+ "bald-test-support-relink-program",
+ "bald-test-support-verdict",
+]
+
+[[package]]
 name = "bald-test-support-relink-minimize"
 version = "1.0.0"
 
@@ -25407,6 +25445,7 @@ name = "bald-wasm-image-layout"
 version = "4.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-diagnostics",
  "bald-input-archive",
  "bald-timing",
  "bald-wasm-binary",
@@ -25421,6 +25460,7 @@ dependencies = [
  "bald-wasm-output-kind",
  "bald-wasm-resolution",
  "bald-wasm-segments",
+ "bald-wasm-select",
  "bald-wasm-strings",
  "bald-wasm-tables",
  "bald-wasm-types",

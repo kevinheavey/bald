@@ -27,13 +27,13 @@ use rustc_hash::FxHashMap;
 use std::collections::hash_map::Entry;
 
 use bald_macho_chain_encoding::imports::ImportRow;
+use bald_macho_chain_encoding::table::write_table;
 use bald_macho_chain_encoding::{
     DYLD_CHAINED_PTR_64_OFFSET, DYLD_CHAINED_PTR_ARM64E_USERLAND, DiagnosticResult, Fixup, FixupKind, Import, ImportId,
     ImportRecordId, SegmentSpan, inline_bind_addend_fits, invariant, unsupported,
 };
 
 mod pages;
-mod table;
 
 /// Write the chain into the image and build the __LINKEDIT blob.
 ///
@@ -229,6 +229,6 @@ fn build_impl<const ABSOLUTE: bool>(
         }
         rows.push(ImportRow { ordinal, weak: imp.weak, name_offset: name_offsets[original.index()], addend });
     }
-    table::write_table(encoded_page_size, pointer_format, segments, &seg_pages, &rows, &symbols)
+    write_table(encoded_page_size, pointer_format, segments, &seg_pages, &rows, &symbols)
         .ok_or_else(|| unsupported("chained-fixup table exceeds its 32-bit positions"))
 }
