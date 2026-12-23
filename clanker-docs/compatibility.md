@@ -1206,6 +1206,9 @@ prefix and takes three bytes when replaced by a NOP.
 
 ### Linking
 
+- An input section aligned past `/ALIGN` (COFF allows 8192) raises the alignment
+  of every section in the image, as Windows refuses a gap between sections. lld-link
+  leaves the section misaligned, and link.exe refuses it.
 - The COFF driver defaults to incremental layout with `/DEBUG` unless
   explicit `/OPT:REF` or `/OPT:ICF` disables the default. A Cargo binary's
   dev-profile link (`CARGO_BIN_NAME` set, `/DEBUG /OPT:REF,NOICF` as rustc

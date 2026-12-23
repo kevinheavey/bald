@@ -53,6 +53,8 @@ pub struct HeaderOptions<'a> {
     /// GNU ld 2.44 header versions and aggregate section-size policy.
     pub gnu_ld: bool,
     pub image: &'a bald_pe_write_plan::ImageOptions,
+    /// `/align`, or more if an input section needs it.
+    pub section_alignment: u32,
     pub timestamp: u32,
     pub guard_cf: bool,
     pub no_seh: bool,
@@ -335,7 +337,7 @@ fn write_headers_inner(file: &mut [u8], inputs: &HeaderInputs<'_>) -> Diagnostic
     } else {
         put64(file, opt + 24, image.base);
     }
-    put32(file, opt + 32, image.section_alignment);
+    put32(file, opt + 32, inputs.options.section_alignment);
     put32(file, opt + 36, image.file_alignment);
     put16(file, opt + 40, image.os_version.0);
     put16(file, opt + 42, image.os_version.1);
@@ -447,6 +449,7 @@ fn recorded_pe_offset(file: &[u8]) -> usize {
 pub fn header_options(opts: &bald_pe_write_plan::PeOptions, no_seh: bool) -> HeaderOptions<'_> {
     HeaderOptions {
         image: &opts.image,
+        section_alignment: opts.image.section_alignment,
         gnu_ld: opts.gnu_ld,
         timestamp: opts.timestamp,
         guard_cf: opts.guard_cf,

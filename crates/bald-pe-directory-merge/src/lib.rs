@@ -395,11 +395,12 @@ pub fn zero_storage(par: &Par, file: &mut [u8], objects: &[CoffObject<'_>], prep
             let root = &prepared.outsecs[prepared.canonical(out).index()];
             let raw = bald_pe_write_plan::aligned_size(root.raw_size(), prepared.file_align)?
                 .saturating_sub(section.file_off.saturating_sub(root.file_off));
-            for &(offset, size) in &prepared.common_spans {
+            // Those past the initialized data are not in the file.
+            for &(offset, size) in prepared.common_spans.iter().filter(|&&(offset, _)| offset < raw) {
                 let range = bald_pe_write_plan::output_range(
                     file.len(),
-                    section.file_off + offset.min(raw),
-                    usize::try_from(size.min(raw.saturating_sub(offset)))?,
+                    section.file_off + offset,
+                    usize::try_from(size.min(raw - offset))?,
                     "merged common storage",
                 )?;
                 file[range].fill(0);

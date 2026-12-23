@@ -74,12 +74,23 @@ pub fn place_with_roots<'a>(
         // Sorted beside their keys, stably, rather than by cached key: that
         // applies its permutation serially, 19 ms of Godot's 520,000.
         let placements = &plan.placements;
+        // Merged sections follow in the order of their rules, by name, with
+        // zero storage last so that it need not be in the file.
+        let mut names: Vec<_> = (plan.outsecs.iter().enumerate())
+            .map(|(index, section)| (section.name == b".bss", section.name.as_slice(), index))
+            .collect();
+        names.sort_unstable();
+        let mut ranks = vec![0u32; names.len()];
+        for (rank, &(_, _, index)) in names.iter().enumerate() {
+            ranks[index] = rank as u32;
+        }
         let mut keyed: Vec<_> = par
             .into_iter(std::mem::take(&mut plan.contribution_order))
             .map(|contribution| {
                 let input = contribution.0;
                 let out = placements[input.object().index()][input.section().index()].out;
-                (out, contribution.1 != out, contribution)
+                let rank = if contribution.1 == out { 0 } else { 1 + ranks[contribution.1.index()] };
+                (out, rank, contribution)
             })
             .collect();
         par.sort_by(&mut keyed, |a, b| (a.0, a.1).cmp(&(b.0, b.1)));

@@ -19882,6 +19882,7 @@ name = "bald-pe-section-plan"
 version = "8.0.0"
 dependencies = [
  "anyhow",
+ "bald-arithmetic",
  "bald-call-graph-types",
  "bald-coff",
  "bald-coff-directive-option",

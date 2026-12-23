@@ -97,8 +97,9 @@ pub(super) fn apply<'a>(
         // These standard outputs have canonical permissions even if their
         // only contents arrive through a default merge. Follow user chains
         // before reserving them, so /merge:.rdata=X carries the tables too.
-        // `.data` goes first, as in lld-link, so a new section that both
-        // merge into is writable.
+        // As in lld-link, the first by name of the sections that merge into a
+        // new section gives it its permissions: a writable one, such as
+        // `.data`, must not lose them to `.rdata`.
         for (name, chars) in [(b".data".as_slice(), 0xc000_0040), (b".rdata", 0x4000_0040)] {
             let mut target = name;
             let mut steps = 0;
@@ -112,7 +113,25 @@ pub(super) fn apply<'a>(
             }
             if !plan.out_index.contains_key(target) {
                 let id = OutputSectionId::from_usize_unchecked(plan.outsecs.len());
-                let chars = standard_characteristics(target).unwrap_or(chars);
+                let first = rules.keys().find_map(|&from| {
+                    let mut end = from;
+                    for _ in 0..rules.len() {
+                        end = rules.get(end).copied().unwrap_or(end);
+                    }
+                    let chars = match from {
+                        _ if end != target || from == b".bss" => return None,
+                        b".data" => 0xc000_0040,
+                        b".rdata" | b".idata" | b".didat" | b".edata" => 0x4000_0040,
+                        _ => {
+                            let &id = plan.out_index.get(from)?;
+                            // Unless nothing of it is live.
+                            plan.contribution_order.iter().find(|contribution| contribution.1 == id)?;
+                            plan.outsecs[id.index()].chars
+                        }
+                    };
+                    Some(chars)
+                });
+                let chars = standard_characteristics(target).or(first).unwrap_or(chars);
                 plan.outsecs.push(OutSec::unplaced(target, chars, 1, 0, false));
                 plan.out_index.insert(target, id);
             }
@@ -158,7 +177,14 @@ pub(super) fn apply<'a>(
         plan.deferred_merges.sort_by_key(|(from, _)| *from);
         return Ok(false);
     }
-    // Place uninitialized storage last so it cannot separate initialized data.
+    // Place uninitialized storage last so it cannot separate initialized data,
+    // also from the data that later merges bring (/merge:.rdata=.data).
+    let zeros = resolved
+        .iter()
+        .position(|&(from, to)| from == b".bss" && plan.deferred_merges.iter().any(|&(_, target)| target == to));
+    if let Some(at) = zeros {
+        plan.deferred_merges.push(resolved.remove(at));
+    }
     resolved.sort_by_key(|(from, _)| *from == b".bss");
     for (from, to) in resolved {
         let Some(&source) = plan.out_index.get(from) else {

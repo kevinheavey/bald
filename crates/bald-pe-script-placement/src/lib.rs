@@ -84,6 +84,14 @@ pub fn layout<'a>(
     opts: &PeOptions,
     objects: &'a [CoffObject<'a>],
 ) -> Result<layout::ImageLayout> {
+    // Windows refuses an image with a gap between its sections. So a section
+    // aligned past /ALIGN (COFF allows 8192) raises the alignment of them all.
+    // Images with smaller pages are mapped in one piece, with their gaps.
+    if prepared.sect_align >= 0x1000 && opts.script_sections.is_none() && opts.section_starts.is_empty() {
+        let sections = prepared.order.iter().map(|id| &prepared.outsecs[id.index()]);
+        let strictest = sections.filter(|section| section.size != 0).map(|section| section.align).max();
+        prepared.sect_align = prepared.sect_align.max(strictest.unwrap_or(0));
+    }
     let mut result = layout::place_sections_at(prepared, pe_offset, reuse, &opts.section_starts, &[], opts.image.base)?;
     if opts.script_sections.is_none() {
         return Ok(result);

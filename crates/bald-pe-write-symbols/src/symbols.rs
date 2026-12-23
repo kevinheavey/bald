@@ -311,7 +311,11 @@ fn allocate_commons<'a>(
     let index = output_section::<false>(sections, common_name, 1);
     let output = &mut sections.outsecs[index.index()];
     output.chars |= IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE;
-    // Commons merged into initialized data remain file-backed zeros.
+    // Commons take no room in the file after initialized data either, unless a
+    // script gives them a place among it.
+    if output.has_raw && common_place.is_none() {
+        output.initialized_size = Some(output.raw_size());
+    }
     if output.chars & (IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_CNT_CODE) == 0 {
         output.chars |= IMAGE_SCN_CNT_UNINITIALIZED_DATA;
     }

@@ -8,7 +8,7 @@ use bald_coff_types::{
     IMAGE_SCN_MEM_READ, IMAGE_SCN_MEM_WRITE,
 };
 use bald_pe_range_thunks::{ImportThunks, RangeThunks, Unresolved};
-use bald_pe_section_plan::SectionPlan;
+use bald_pe_section_plan::{SectionPlan, zeros};
 use bald_pe_write_exports::ExportPlan;
 use bald_pe_write_plan::{DebugPlan, OutSec, codeview_guid_and_digests};
 use bald_pe_write_types::OutputSectionId;
@@ -29,6 +29,7 @@ pub(super) struct SyntheticPlan<'a> {
     pub arm64_range_thunks: RangeThunks,
     pub islands: bald_pe_range_thunks::Islands<'a>,
     pub order: Vec<OutputSectionId>,
+    pub moved_zeros: Vec<zeros::Moved>,
 }
 #[expect(clippy::too_many_arguments, reason = "the link's parallelism and the synthetic sections' inputs")]
 pub(super) fn plan<'a>(
@@ -92,6 +93,7 @@ pub(super) fn plan<'a>(
         } else {
             FxHashMap::default()
         };
+    let mut moved_zeros = Vec::new();
     let delay_layout = if imports.delay.size == 0 {
         None
     } else {
@@ -104,9 +106,10 @@ pub(super) fn plan<'a>(
         );
         let (writable, writable_off) = reserve::<
             { IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE },
-        >(sections, b".data", 8, imports.delay.writable_size);
+        >(sections, &mut moved_zeros, b".data", 8, imports.delay.writable_size);
         let (text, text_off) = reserve::<{ IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_EXECUTE }>(
             sections,
+            &mut moved_zeros,
             b".text",
             if opts.guard_cf {
                 16
@@ -125,6 +128,7 @@ pub(super) fn plan<'a>(
             (
                 reserve::<{ IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ }>(
                     sections,
+                    &mut moved_zeros,
                     b".pdata",
                     4,
                     imports.delay.dlls.len() as u64
@@ -132,6 +136,7 @@ pub(super) fn plan<'a>(
                 ),
                 reserve::<{ IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ }>(
                     sections,
+                    &mut moved_zeros,
                     b".xdata",
                     4,
                     imports.delay.unwind_size(),
@@ -150,6 +155,7 @@ pub(super) fn plan<'a>(
         order.sort_by_key(rank);
     }
     Ok(SyntheticPlan {
+        moved_zeros,
         thunk_offsets,
         delay_layout,
         thunk_base,
@@ -377,6 +383,7 @@ pub fn output_order_with_text(outsecs: &[OutSec], text: Option<OutputSectionId>)
 
 fn reserve<const CHARS: u32>(
     sections: &mut SectionPlan<'_>,
+    moved: &mut Vec<zeros::Moved>,
     name: &'static [u8],
     align: u64,
     size: u64,
@@ -387,12 +394,9 @@ fn reserve<const CHARS: u32>(
         .get(name)
         .copied()
         .unwrap_or_else(|| add_output_section::<true>(sections, name, chars, align, 0));
+    let (offset, zeros) = zeros::append(sections, index, align, size);
+    moved.extend(zeros);
     let section = &mut sections.outsecs[index.index()];
-    let offset = align_up(section.size, align);
-    section.size = offset + size;
-    section.align = section.align.max(align);
-    section.has_raw = true;
-    section.initialized_size = None;
     // An ordinary /MERGE can already have redirected this name. Reserving
     // synthetic storage must keep the destination's explicit permissions,
     // just as moving the ordinary contributions did.

@@ -282,7 +282,7 @@ fn define<'a>(
         (b"__dll__".as_slice(), u64::from(opts.gnu_dll)),
         (b"__dll_characteristics__", characteristics),
         (b"__file_alignment__", u64::from(opts.image.file_alignment)),
-        (b"__section_alignment__", u64::from(opts.image.section_alignment)),
+        (b"__section_alignment__", prepared.sect_align),
         (b"__loader_flags__", 0),
         (b"__major_image_version__", u64::from(opts.image.version.0)),
         (b"__minor_image_version__", u64::from(opts.image.version.1)),
