@@ -1,75 +1,61 @@
-//! GNU scan priorities with an inline minimum and heap-backed remaining ties.
+//! GNU scan priorities. Only the current visit's references are kept in
+//! order; those of later visits are collected, and sorted at their turn.
 
 use bald_resolve_scan_order::Visit;
-use std::collections::{BTreeMap, VecDeque};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap};
 
-/// One bucket's `(member, position)` ties. One pending reference needs no
-/// allocation; the rest group by member, so a member that became live drops
-/// all its remaining references at once.
+/// The current visit's `(member, position)` ties, least first: those that
+/// were waiting for it, sorted, and those that arrived since.
 #[derive(Default)]
 struct Ties {
-    first: Option<u64>,
-    rest: BTreeMap<u32, VecDeque<u32>>,
+    waited: std::vec::IntoIter<u64>,
+    arrived: BinaryHeap<Reverse<u64>>,
 }
+
 impl Ties {
+    fn new(mut ties: Vec<u64>) -> Self {
+        ties.sort_unstable();
+        Self { waited: ties.into_iter(), arrived: BinaryHeap::new() }
+    }
     #[inline]
     fn is_empty(&self) -> bool {
-        self.first.is_none()
+        self.waited.as_slice().is_empty() && self.arrived.is_empty()
     }
     #[inline]
-    fn push(&mut self, tie: u64) {
-        match self.first {
-            None => self.first = Some(tie),
-            Some(first) if tie < first => {
-                self.stash(first);
-                self.first = Some(tie);
-            }
-            Some(_) => self.stash(tie),
-        }
-    }
-    /// Positions mostly arrive in increasing order: append, else insert.
-    fn stash(&mut self, tie: u64) {
-        let (target, position) = ((tie >> 32) as u32, tie as u32);
-        let positions = self.rest.entry(target).or_default();
-        if positions.back().is_none_or(|&last| last < position) {
-            positions.push_back(position);
-        } else {
-            let at = positions.partition_point(|&other| other < position);
-            positions.insert(at, position);
+    fn peek(&self) -> Option<u64> {
+        let arrived = self.arrived.peek().map(|tie| tie.0);
+        match self.waited.as_slice().first() {
+            Some(&waited) => Some(arrived.map_or(waited, |arrived| arrived.min(waited))),
+            None => arrived,
         }
     }
     #[inline]
     fn pop(&mut self) -> Option<u64> {
-        let first = self.first?;
-        self.first = self.take_least();
-        Some(first)
-    }
-    fn take_least(&mut self) -> Option<u64> {
-        let mut entry = self.rest.first_entry()?;
-        let target = *entry.key();
-        let positions = entry.get_mut();
-        let position = positions.pop_front()?;
-        if positions.is_empty() {
-            entry.remove();
+        let least = self.peek()?;
+        if self.waited.as_slice().first() == Some(&least) {
+            self.waited.next();
+        } else {
+            self.arrived.pop();
         }
-        Some((u64::from(target) << 32) | u64::from(position))
+        Some(least)
     }
-    /// Drop every remaining tie of `target`.
-    fn discard(&mut self, target: u32) {
-        self.rest.remove(&target);
-        if self.first.is_some_and(|first| (first >> 32) as u32 == target) {
-            self.first = self.take_least();
-        }
+    fn into_unsorted(self) -> Vec<u64> {
+        self.waited.chain(self.arrived.into_iter().map(|tie| tie.0)).collect()
     }
 }
 
 /// Exact `(visit, sweep, member, position)` order. Most references share a
-/// visit, so heap maintenance moves only their member/position ties.
+/// visit, so finding it again moves only their member/position ties.
 #[derive(Default)]
 pub struct Waiting {
     priority: u128,
     current: Ties,
-    later: BTreeMap<u128, Ties>,
+    /// Each later visit's place in `buckets`.
+    later: BTreeMap<u128, usize>,
+    buckets: Vec<Vec<u64>>,
+    /// The later visit pushed to last: a member's references often share it.
+    last: Option<(u128, usize)>,
 }
 
 impl Waiting {
@@ -78,7 +64,11 @@ impl Waiting {
         let priority = visit.sweep_key(sweep);
         let tie = ((target as u64) << 32) | position as u64;
         if priority == self.priority {
-            self.current.push(tie);
+            self.current.arrived.push(Reverse(tie));
+        } else if let Some((last, bucket)) = self.last
+            && last == priority
+        {
+            self.buckets[bucket].push(tie);
         } else {
             self.push_other(priority, tie);
         }
@@ -88,17 +78,24 @@ impl Waiting {
     fn push_other(&mut self, priority: u128, tie: u64) {
         if self.current.is_empty() && self.later.is_empty() {
             self.priority = priority;
-            self.current.push(tie);
+            self.current.arrived.push(Reverse(tie));
         } else if priority < self.priority {
             // Preserve backward priorities too; no monotone-key assumption.
             if !self.current.is_empty() {
-                let previous = self.later.insert(self.priority, std::mem::take(&mut self.current));
+                let ties = std::mem::take(&mut self.current).into_unsorted();
+                let previous = self.later.insert(self.priority, self.buckets.len());
                 debug_assert!(previous.is_none());
+                self.buckets.push(ties);
             }
             self.priority = priority;
-            self.current.push(tie);
+            self.current.arrived.push(Reverse(tie));
         } else {
-            self.later.entry(priority).or_default().push(tie);
+            let bucket = *self.later.entry(priority).or_insert_with(|| {
+                self.buckets.push(Vec::new());
+                self.buckets.len() - 1
+            });
+            self.buckets[bucket].push(tie);
+            self.last = Some((priority, bucket));
         }
     }
 
@@ -111,18 +108,21 @@ impl Waiting {
         let (visit, sweep) = Visit::from_sweep_key(self.priority);
         Some((visit, sweep, tie as u32 as usize))
     }
-    /// Drop the current visit's remaining references to `target`: popping
-    /// them, in a row, would only repeat this visit for a live member.
+    /// Drop the current visit's next references while they are to `target`:
+    /// popping them would only repeat this visit for a live member.
     #[inline]
     pub fn discard_current(&mut self, target: usize) {
-        self.current.discard(target as u32);
+        while self.current.peek().is_some_and(|tie| (tie >> 32) as usize == target) {
+            self.current.pop();
+        }
     }
     #[cold]
     #[inline(never)]
     fn refill(&mut self) -> Option<()> {
-        let (priority, current) = self.later.pop_first()?;
+        let (priority, bucket) = self.later.pop_first()?;
         self.priority = priority;
-        self.current = current;
+        self.current = Ties::new(std::mem::take(&mut self.buckets[bucket]));
+        self.last = self.last.filter(|&(last, _)| last != priority);
         Some(())
     }
 }

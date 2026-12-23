@@ -1,12 +1,7 @@
 case	crate	file	before	after	clean	mutant	module	theorem
-ModeForgets	args-output-mode	src/lib.rs	(_, OutputKind::Pie) => Self::Pie { was_shared },	(_, OutputKind::Pie) => Self::Pie { was_shared: false },	some (1, true, 0)	some (1, false, 0)	OutputMode	gnu_request
-ModeConflict	args-output-mode	src/lib.rs	(OutputKind::Relocatable, OutputKind::Pie) | (OutputKind::Pie, OutputKind::Relocatable) => {	(OutputKind::Relocatable, OutputKind::Pie) => {	some (1, false, 1)	some (3, false, 0)	OutputMode	gnu_history
-ModeClears	args-output-mode	src/lib.rs	OutputKind::Pie | OutputKind::Executable => requests.pie = kind.is_pie(),	OutputKind::Pie | OutputKind::Executable => requests.pie |= kind.is_pie(),	some (0, false, 0)	some (1, false, 0)	OutputMode	lld_history
-ModePending	args-output-mode	src/lib.rs	if self.lld() && !macho && self.shared() && self.pie() {	if self.lld() && !macho && self.shared() && self.pie() && self.relocatable() {	some (9, true, 0)	some (2, true, 0)	OutputMode	lld_resolves
 PolicyDefs	args-unresolved	src/lib.rs	Unresolved::Default if self.defs() => ObjectPolicy::Defs,	Unresolved::Default if self.defs() => ObjectPolicy::Inherit,	some (true, true)	some (false, true)	UnresolvedPolicy	switched
 PolicyLeft	args-unresolved	src/lib.rs	self.libraries = Preference::Ignore;	self.libraries = Preference::Report;	some (true, false)	some (true, true)	UnresolvedPolicy	checked
 PolicyLibraries	args-unresolved	args-elf:src/lib.rs	(Self::IgnoreInObjectFiles, true) => Self::IgnoreAll,	(Self::IgnoreInObjectFiles, true) => Self::IgnoreInSharedLibs,	some (false, false)	some (true, false)	UnresolvedPolicy	checked
-DuplicateLong	args-common	src/lib.rs	if *self != Self::LldMuldefs {	if *self == Self::LldMuldefs {	some true	some false	DuplicatePolicy	history
 EntryEmpty	args-common	src/lib.rs	if lld && symbol.is_empty() {	if lld && !symbol.is_empty() {	(some true, some true)	(some false, some true)	EntryName	cli
 ReportStream	args-common	src/lib.rs	"-" => Self::DefaultStream,	"--" => Self::DefaultStream,	some (true, true, none)	some (true, false, some 1)	ReportPaths	gc_operand
 TraceEmpty	args-common	src/side_output.rs	self.0 = if name.is_empty() { Destination::BesideImage }	self.0 = if !name.is_empty() { Destination::BesideImage }	some true	some false	ReportPaths	last_name
@@ -71,3 +66,46 @@ PaddingBytes	pe-driver-lld-options	src/lib.rs	FunctionPadding::Bytes(bytes) => b
 PaddingMark	pe-driver-lld-options	src/lib.rs	HOT_PATCH: u32 = 1 << 14	HOT_PATCH: u32 = 1 << 13	some [6]	some [11]	PeFunctionPadding	padding_exact
 DefinitionOrigins	pe-driver-load	src/lib.rs	gnu && origin == DefinitionOrigin::Positional	gnu && origin == DefinitionOrigin::DefOption	some ["option"]	some ["positional"]	PeDefinitions	directives_exact
 BaseFront	args-pe-values	src/lib.rs	Ok((number(reserve)?, if WITH_COMMIT	Ok((number(if WITH_COMMIT { reserve } else { value })?, if WITH_COMMIT	some (some 16)	some none	PeBase	base_exact
+OrderLast	args-state	src/ordering.rs	None | Some(OrderFile::Symbols(_)) => OrderFile::Symbols(path.into()),	None => OrderFile::Symbols(path.into()),	some (some (false, [98]))	some none	OrderRequests	history
+OrderUnsorted	args-state	src/ordering.rs	Some(OrderFile::CallGraph(_)) if !sort.enabled() => None,	Some(OrderFile::CallGraph(_)) if sort.enabled() => None,	some none	some (some (true, [97]))	OrderRequests	history
+SizeFirst	args-state	src/pe_sizes.rs	self.stack.take().or(self.heap.take())	self.heap.take().or(self.stack.take())	some (some 1)	some (some 2)	SizeErrors	winners
+EntryAugmented	args-state	src/precedence.rs	if !lld && !replaced && matches!	if !lld && replaced && matches!	some (0, 3, 3)	some (3, 0, 3)	ScriptPrecedence	entry_exact
+FormatOption	args-state	src/precedence.rs	Some(None) if lld => script,	Some(None) if !lld => script,	some (none, some 1)	some (some 1, none)	ScriptPrecedence	raw_exact
+StartShort	args-state	src/lib.rs	&& self.args.control.short_segment_starts[section as usize].is_some()	&& self.args.control.short_segment_starts[section as usize].is_none()	(some ([1], none), some ([2], none))	(some ([2], none), some ([2], none))	SectionStarts	addresses
+StartNamed	args-state	src/lib.rs	Some(at) => starts[at].1 = request.1,	Some(_) => starts.push(request),	some ([3, 2], none)	some ([1, 2, 3], none)	SectionStarts	addresses
+AddressNegative	args-values	src/lib.rs	Ok(value) => return Ok(if negative { value.wrapping_neg() } else { value }),	Ok(value) => return Ok(if negative { !value } else { value }),	some (none, some 1)	some (none, some 0)	SectionAddress	parsed
+AddressOverflow	args-values	src/lib.rs	Err(_) if !lld => return Ok(u64::MAX),	Err(_) if !lld => return Ok(0),	some (none, some 18446744073709551615)	some (none, some 0)	SectionAddress	parsed
+AddressSpace	args-values	src/lib.rs	|| if lld { None } else { body.strip_prefix("0X") }	|| if lld { None } else { body.strip_prefix("0x") }	some (none, some 16)	some (none, none)	SectionAddress	parsed
+SwitchCombine	args-z-switches	src/lib.rs	"nocombreloc" => (Self::CombineRelocs, false),	"nocombreloc" => (Self::CombineRelocs, true),	some true	some false	OptionSwitch	words
+SwitchRela	args-z-switches	src/lib.rs	z.flags.dynamic_rela = Some(!on)	z.flags.dynamic_rela = Some(on)	some (some true)	some (some false)	OptionSwitch	one
+SwitchCopy	args-z-switches	src/lib.rs	"copyreloc" if lld =>	"copyreloc" if !lld =>	(some false, none)	(none, some false)	OptionSwitch	words
+SwitchRelro	args-z-switches	src/lib.rs	z.relro_explicit = true;	z.relro_explicit = on;	some true	some false	OptionSwitch	one
+PackLast	args-elf-formats	src/relocation_packing.rs	other if lld => Self::Invalid(other.to_owned()),	other if lld => Self::Invalid(if matches!(self, Self::Invalid(_)) { "bad" } else { other }.to_owned()),	some (none, 7)	some (none, 3)	PackingMode	history
+PackBoth	args-elf-formats	src/relocation_packing.rs	matches!(self, Self::Android | Self::AndroidRelr)	matches!(self, Self::Android)	some (some (true, true, false), 0)	some (some (true, false, false), 0)	PackingMode	history
+StartRepaired	args-state	src/lib.rs	self.short_address_errors[index] = None;	let _ = self.short_address_errors[index].is_some();	some ([1], none)	some ([1], some [98, 97, 100])	SectionStarts	addresses
+FormatFirst	args-state	script-clause-policy:src/lib.rs	Keep::First if slot.is_some() => Some(value),	Keep::First if slot.is_none() => Some(value),	some (some 1)	some none	ScriptPrecedence	first_format
+OrderConflict	args-state	src/ordering.rs	None | Some(OrderFile::CallGraph(_)) =>	None | Some(OrderFile::CallGraph(_) | OrderFile::Symbols(_)) =>	some none	some (some (true, [98]))	OrderRequests	history
+PackStrict	args-elf-formats	src/relocation_packing.rs	"relr" => Self::Relr,	"relr" => Self::AndroidRelr,	some (some (true, false, false), 0)	some (some (true, true, false), 0)	PackingMode	history
+PackGlibc	args-elf-formats	src/relocation_packing.rs	Self::Relr | Self::AndroidRelr | Self::Glibc)	Self::Relr | Self::AndroidRelr)	some (some (true, false, true), 0)	some (some (false, false, true), 0)	PackingMode	history
+TermWhole	args-diagnostics	src/terminal.rs	b"kitty"	b"kitti"	some true	some false	TermNames	colors
+TermLast	args-diagnostics	src/terminal.rs	b"linux"	b"lynx"	some true	some false	TermNames	colors
+TermPrefix	args-diagnostics	src/terminal.rs	starts_with(b"vt100")	ends_with(b"vt100")	some true	some false	TermNames	colors
+TermSuffix	args-diagnostics	src/terminal.rs	ends_with(b"color")	starts_with(b"color")	some true	some false	TermNames	colors
+BuildIdOdd	args-build-id	src/lib.rs	Some(last) if lld => bytes.push(last),	Some(last) if lld && last > 15 => bytes.push(last),	(some (2, [171, 12]), some (1, []))	(some (5, [48, 120, 97, 98, 99]), some (1, []))	BuildIdHex	lld_hex
+BuildIdSplit	args-build-id	src/lib.rs	if !lld && high.is_none() && (	if !lld && (	some (1, [])	some (2, [171])	BuildIdHex	gnu_hex
+BuildIdNoBytes	args-build-id	src/lib.rs	None if !lld && bytes.is_empty()	None if lld && bytes.is_empty()	(some (1, []), some (2, []))	(some (2, []), some (5, [48, 120]))	BuildIdHex	gnu_hex
+BuildIdSeparated	args-build-id	src/lib.rs	digit == b'-' || digit == b':'	digit == b'-' || digit == b'.'	(some (2, [171, 205]), some (5, [48, 120, 97, 98, 58, 99, 100]))	(some (1, []), some (5, [48, 120, 97, 98, 58, 99, 100]))	BuildIdHex	gnu_hex
+BuildIdXx	args-build-id	src/lib.rs	"xx" if !lld	"xx" if lld	some (16, [])	some (1, [])	BuildIdStyle	replaced
+BuildIdUnknown	args-build-id	src/lib.rs	_ if !lld =>	_ if lld =>	(some (1, []), some (4, [98, 97, 100]))	(some (4, [98, 97, 100]), some (1, []))	BuildIdStyle	replaced
+BuildIdRandom	args-build-id	src/lib.rs	Err(error) => Self::Invalid(error),	Err(error) if matches!(error, StyleError::Entropy(_)) => Self::IgnoredStyle, Err(error) => Self::Invalid(error),	some (6, [])	some (1, [])	BuildIdStyle	random
+ColorConsumed	args-diagnostics	src/lib.rs	operand = at != last &&	operand = at == last &&	some 1	some 0	ColorChoice	color_choice
+ColorSeparator	args-diagnostics	src/lib.rs	} else if arg == "--" {	} else if arg == "---" {	some 1	some 0	ColorChoice	color_choice
+ColorUnknown	args-diagnostics	src/lib.rs	.unwrap_or(ColorMode::Auto)	.unwrap_or(ColorMode::Never)	some 2	some 0	ColorChoice	color_choice
+ColorSpelling	args-diagnostics	src/lib.rs	arg.strip_prefix("-color-diagnostics=")	arg.strip_prefix("-colour-diagnostics=")	some 0	some 2	ColorChoice	color_choice
+ColorShown	args-diagnostics	src/lib.rs	Self::Never => false,	Self::Never => detect(),	some false	some true	ColorChoice	color_shown
+ErrorsFit	args-diagnostics	src/input_errors.rs	if remaining == 1 {	if remaining == 2 {	some (some (false, 2))	some (some (true, 0))	InputErrors	finish_exact
+ErrorsPast	args-diagnostics	src/input_errors.rs	return Terminal::LimitAfter(pending);	return Terminal::LimitAfter(next);	some (some (true, 1))	some (some (true, 2))	InputErrors	finish_early
+DonorsMixed	args-diagnostics	src/input_errors.rs	*at <= self.position	*at < self.position	some (some (false, 3))	none	InputErrors	rejected
+DonorsEarly	args-diagnostics	src/input_errors.rs	|result| result.err()), limit, report)	|result| result.err()), limit.wrapping_add(1), report)	some (some (true, 0))	none	InputErrors	rejected
+DefaultScripts	args-state	src/lib.rs	superseded = earlier.superseded;	superseded = Vec::new();	some (some (3, [1, 2]))	some (some (3, [2]))	ScriptHistory	default_scripts
+InsertAnchors	args-state	src/lib.rs	if !inserts.is_empty() {	if inserts.is_empty() {	some ([1], true)	some ([1], false)	ScriptHistory	anchors

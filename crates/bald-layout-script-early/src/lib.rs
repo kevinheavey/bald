@@ -17,6 +17,7 @@ impl bald_script_early::Inputs for Inputs<'_> {
                 Some(off)
             }
             ObjSym::Output(..)
+            | ObjSym::Toc(_)
             | ObjSym::Merged { .. }
             | ObjSym::Bound(..)
             | ObjSym::Common { .. }
@@ -54,7 +55,7 @@ impl bald_script_early::Inputs for Inputs<'_> {
     fn input_section(&self, name: &[u8]) -> Option<(usize, usize)> {
         match *self.0.layout.object_symbols.get(name)? {
             ObjSym::Sec { input, .. } => Some((input.file().index(), input.section().index())),
-            ObjSym::Common { sec, .. } | ObjSym::Merged { sec, .. } | ObjSym::Output(sec, _) => {
+            ObjSym::Common { sec, .. } | ObjSym::Merged { sec, .. } | ObjSym::Output(sec, _) | ObjSym::Toc(sec) => {
                 Some((usize::MAX, sec.index()))
             }
             ObjSym::Abs(_) | ObjSym::Undefined(_) | ObjSym::Bound(..) | ObjSym::DefinedOnly | ObjSym::Discarded => None,
@@ -122,6 +123,7 @@ fn pending_in(
                 ObjSym::Sec { sec, .. }
                 | ObjSym::Common { sec, .. }
                 | ObjSym::Merged { sec, .. }
+                | ObjSym::Toc(sec)
                 | ObjSym::Output(sec, _),
             ) = env.objsyms.get(name.as_bytes())
             {

@@ -366,7 +366,9 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                     &mut self.loads,
                     region,
                     output.overlay.is_some() && output.overlay == self.overlay.group,
-                )?;
+                )?
+                // GNU's overlay with an empty lead does not take the AT> of the section before it.
+                .filter(|_| inputs.lld || output.overlay.is_none() || at.is_some() || output.lma_region.is_some());
                 self.empty.load_addresses.insert(output.name.to_vec(), load.unwrap_or(body_dot));
                 let section = SectionRef::Name(output.name.clone());
                 let owner = self

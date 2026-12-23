@@ -35,9 +35,11 @@ assume the site's role as a call or pointer and the supplied placement.
   the pulls does not matter. If each name that a loaded object still wants
   has one provider in the archives (`Alone`), any order loads the members
   that the reference loads. `order_matters` has two providers of one name,
-  and there another order loads fewer members. This is about the reference's
-  rules. It is not connected to Bald's extraction code yet, which also uses
-  any order until it notices such a name.
+  and there another order loads fewer members. `Run.ordered` adds that if
+  the members then come in the order of the archives, GNU ld also loads
+  them in that order. Bald's extraction code also uses any order until it
+  notices such a name or finds its members out of order. That it does is
+  not proved yet.
 * [losers_exact](../verification/LinkResolveCorrect.lean) says a section is
   masked exactly when it belongs to a group preceded by another group of
   the same signature. Every member of a losing group is removed before

@@ -10,7 +10,7 @@ import tempfile
 from link_dynamic_admission import dlopen, link, status
 from link_dynamic_archives import PIE, inputs
 from link_dynamic_ifunc import dynsym
-from link_reference_tools import assemble, require, run
+from link_reference_tools import assemble, compare_file, require, run
 
 
 def unique(name, value, *, binding="gnu_unique_object", reference=True):
@@ -109,7 +109,7 @@ ret
         args = ["--hash-style=both", "-z", "norelro", "-shared", "-soname", name, "solo.o"]
         run(*tool, "-o", name, *args)
         symbol(name, "uniq", 0xa1)
-        run(ref, "--compare-publication", name, *args)
+        compare_file(ref, name, *args)
         exe = "use-"+str(i)
         link(ref, exe, *PIE, "main-bare.o", user, "--as-needed", name)
         require(status(exe) == 42, exe)

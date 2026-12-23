@@ -6,10 +6,12 @@ Usage: scripts/check-crates-aeneas.py [--format F] PATH_TO_BUILT_AENEAS_FORK [CR
 scripts/crates-aeneas.toml lists each crate's extraction roots and Lean
 modules. Charon reads the crates through Cargo, so the source is the shipped
 one, in two builds: with overflow checks and debug assertions, and with
-neither. Where both translate to the same Lean code, Lean checks it once. Each edit in scripts/crates-aeneas-mutations.tsv is applied to a
-copy of its crate, must change the named observation as predicted and must
-leave the named theorem without a proof. With --format, the catalog is
-scripts/crates-aeneas-F.toml and the edits are in its own mutation file.
+neither. Where both translate to the same Lean code, Lean checks it once.
+Each edit in scripts/crates-aeneas-mutations.tsv is applied to a copy of its
+crate, must change the named observation as predicted and must leave the named
+theorem without a proof. The proofs that this theorem does not rest on are
+skipped there. With --format, the catalog is scripts/crates-aeneas-F.toml and
+the edits are in its own mutation file.
 --shard I/N checks one of N parts of a catalog, with about as many edits in each.
 
 With --try, CRATE is one crate of the workspace and the other names are its
@@ -36,6 +38,10 @@ SRC = ROOT / "verification/aeneas"
 REFERENCE = ROOT / "verification"
 # What parallel operations do, and lemmas about them, for entries with `parallel = true`.
 PARALLEL = ["ParModel", "ParLaws"]
+UNUSED = ROOT / "scripts/aeneas-unused-theorems.lean"
+# A skipped proof leaves hypotheses, tactics and `termination_by` unused. The
+# proofs of the crate as shipped were already checked without warnings.
+SKIPPING = ["-DwarningAsError=false"]
 FORMATS = ["pe", "macho", "wasm", "args", "elf", "relink"]
 FIELDS = ["case", "crate", "file", "before", "after", "clean", "mutant", "module", "theorem"]
 TOOLCHAIN = "nightly-2026-11-25"
@@ -259,6 +265,7 @@ class Mode:
             CARGO_PROFILE_DEV_OVERFLOW_CHECKS=flag, CARGO_PROFILE_DEV_DEBUG_ASSERTIONS=flag,
         )
         self.env.pop("CARGO_ENCODED_RUSTFLAGS", None)
+        self.unused = {}
 
     def run(self, cwd, *cmd, **env):
         done = subprocess.run([str(part) for part in cmd], cwd=cwd, env={**self.env, **env}, text=True,
@@ -308,8 +315,8 @@ class Mode:
         # Lean also reads this checkout's proofs, and the translations of the crates that this one uses.
         return (cwd / f"{module}.lean").read_text(), tuple(self.clean[used].result() for used in crate["uses"])
 
-    def lean(self, cwd, crate, module, output=True):
-        extra = ["-o", f"{module}.olean"] if output else []
+    def lean(self, cwd, crate, module, output=True, flags=()):
+        extra = [*flags, "-o", f"{module}.olean"] if output else [*flags]
         return self.run(cwd, self.tools["lean"], "-DwarningAsError=true", *extra, f"{module}.lean",
                         LEAN_PATH=self.path(cwd, crate))
 
@@ -323,23 +330,44 @@ class Mode:
             report += self.lean(cwd, crate, module)
         return report
 
+    def find_unused(self, cwd, crate, rows):
+        """The lines of the theorems in each module that the ones named by the edits do not rest on."""
+        unused = {f"{row['module']}:{row['theorem']}": {} for row in rows}
+        report = self.run(cwd, self.tools["lean"], "--run", UNUSED, ",".join(crate["modules"]), *unused,
+                          LEAN_PATH=self.path(cwd, crate))
+        for line in report.splitlines():
+            theorem, module, first, last = line.split()
+            unused[theorem].setdefault(module, []).append((int(first), int(last)))
+        return unused
+
+    def skip_unused(self, cwd, module, unused):
+        """Write a proof module without the proofs of unused theorems. Return the lines of the latter."""
+        lines, skipped = (SRC / f"{module}.lean").read_text().split("\n"), set()
+        ranges = sorted(set(unused.get(module, [])))
+        for i, (first, last) in reversed(list(enumerate(ranges))):
+            lines.insert(first - 1, "set_option debug.byAsSorry true in")
+            # The options before it move a declaration down.
+            skipped |= set(range(first + i, last + i + 2))
+        (cwd / f"{module}.lean").write_text("\n".join(lines))
+        return skipped
+
     def observe(self, cwd, crate, guards):
         text = (SRC / f"{crate['cases']}.lean").read_text()
         (cwd / "Observe.lean").write_text(f"{text}\nopen {crate['cases']}\n{guards}")
         self.lean(cwd, crate, "Observe", output=False)
 
-    def baseline(self, name, crate, rows, pool):
+    def baseline(self, name, crate, rows, edited, pool):
         """Translate a crate as shipped. The returned job checks its proofs."""
         cwd = self.out / name / "clean"
         self.extract(name, crate, cwd)
         # Jobs wait only for ones that were submitted, and so started, before them.
-        self.clean[name] = pool.submit(self.settle, name, crate, rows, cwd)
+        self.clean[name] = pool.submit(self.settle, name, crate, rows, edited, cwd)
         return self.clean[name]
 
-    def settle(self, name, crate, rows, cwd):
+    def settle(self, name, crate, rows, edited, cwd):
         code = self.translate(name, crate, cwd)
-        verdict, ran = self.shared.verdict((name, None, code), lambda: self.accept(name, crate, rows, cwd))
-        proved = verdict.result()
+        verdict, ran = self.shared.verdict((name, None, code), lambda: self.accept(name, crate, rows, edited, cwd))
+        proved, self.unused[name] = verdict.result()
         if not ran:
             # Crates that use this one import its modules from here.
             for path in proved.iterdir():
@@ -348,8 +376,9 @@ class Mode:
         print(f"Proved {name} (overflow checks {self.checks}{'' if ran else ', same code'})", flush=True)
         return code
 
-    def accept(self, name, crate, rows, cwd):
-        """Check the proofs of a crate as shipped. Return the directory of its compiled modules."""
+    def accept(self, name, crate, rows, edited, cwd):
+        """Check the proofs of a crate as shipped. Return the directory of its compiled
+        modules and, if it is also edited, the theorems that each edited one does not use."""
         self.lean(cwd, crate, generated_name(name))
         self.observe(cwd, crate, "".join(f"#guard {row['case']} == {row['clean']}\n" for row in rows))
         report = self.prove(cwd, crate, crate["modules"])
@@ -359,7 +388,7 @@ class Mode:
                 lines = re.findall(rf"^'(?:[\w.]+\.)?{re.escape(theorem)}' (.*)$", report, re.M)
                 if len(lines) != 1 or not AXIOMS.fullmatch(lines[0]):
                     raise ValueError(f"missing or unexpected axiom report for {module}.{theorem}: {lines}")
-        return cwd
+        return cwd, self.find_unused(cwd, crate, rows) if edited and rows else {}
 
     def mutate(self, name, crate, row, pool):
         """Translate an edited crate. The returned job gives the future verdict on its proofs."""
@@ -395,9 +424,13 @@ class Mode:
         self.lean(cwd, crate, generated_name(name))
         case, module, theorem = row["case"], row["module"], row["theorem"]
         self.observe(cwd, crate, f"#guard {case} == {row['mutant']} && {case} != {row['clean']}\n")
-        self.prove(cwd, crate, dependencies(module, list(crate["modules"])))
-        text = (SRC / f"{module}.lean").read_text()
-        (cwd / f"{module}.lean").write_text(text)
+        # The job for the crate as shipped was submitted before this one.
+        self.clean[name].result()
+        unused = self.unused[name][f"{module}:{theorem}"]
+        for used in dependencies(module, list(crate["modules"])):
+            self.skip_unused(cwd, used, unused)
+            self.lean(cwd, crate, used, flags=SKIPPING)
+        skipped = self.skip_unused(cwd, module, unused)
         done = subprocess.run([self.tools["lean"], f"{module}.lean"], cwd=cwd, text=True, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, env={**self.env, "LEAN_PATH": self.path(cwd, crate)})
         # Lean fills a failed step with sorryAx and lists a lemma that it
@@ -405,7 +438,9 @@ class Mode:
         # the theorem rests on.
         report = re.search(rf"^'(?:[\w.]+\.)?{re.escape(theorem)}' depends on axioms: \[([^\]]*)\]", done.stdout, re.M)
         lost = report and set(re.split(r",\s*", report[1])) - {"propext", "Classical.choice", "Quot.sound"}
-        if done.returncode <= 0 or not lost:
+        # An edited proof can also find a skipped theorem, which is no failure.
+        errors = {int(line) for line in re.findall(rf"^{module}\.lean:(\d+):\d+: error", done.stdout, re.M)}
+        if done.returncode <= 0 or not lost or errors <= skipped:
             raise ValueError(f"expected {case} to invalidate {module}.{theorem}\n{done.stdout}")
 
 
@@ -517,8 +552,9 @@ def main():
             mode, proofs, edits = Mode(checks, found, out, reference, shared), [], []
             for name, crate in selected.items():
                 cases = [row for row in rows if row["crate"] == name]
-                proofs.append(mode.baseline(name, crate, cases, workers))
-                if not args.clean_only and name in wanted:
+                edited = not args.clean_only and name in wanted
+                proofs.append(mode.baseline(name, crate, cases, edited, workers))
+                if edited:
                     edits += [mode.mutate(name, crate, row, workers) for row in cases]
                 # Stop early after a failure.
                 for job in proofs + edits:

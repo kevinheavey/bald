@@ -27,7 +27,6 @@ anyhow.workspace = true
 rustc-hash.workspace = true
 bald-script-locations.workspace = true
 bald-input-types.workspace = true
-bald-resolve-types.workspace = true
 bald-layout-merge-types.workspace = true
 bald-layout-script-bounds.workspace = true
 bald-layout-script-types.workspace = true

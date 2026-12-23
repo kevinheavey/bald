@@ -612,10 +612,9 @@ pub fn build_patch_file(
         };
         bald_elf_code_fill::code_fill(fp.arch, fill, tail_at as u64);
         // Trap-only slot slack, like NOP slack, contains no thunk to protect.
-        if matches!(fp.arch, bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X86)
-            && tail.iter().all(|&b| b == 0xcc)
-        {
-            fill.fill(0xcc);
+        let trap = if fp.arch.is_x86_family() { 0xcc } else { 0 };
+        if tail.iter().all(|&b| b == trap) {
+            fill.fill(trap);
         }
         if tail != fill {
             protected_tails.push(bald_input_patch_spans::ProtectedTail {

@@ -1,5 +1,5 @@
 import LinkReferenceUnfold
-import SystemLinkCompare
+import SystemLinkCompareThread
 import SystemLinkComparePlain
 
 /-! Check a file from another linker against the plan for the same command.
@@ -21,6 +21,8 @@ def compare (path : String) (args : List String) : IO Unit := do
   let a ← IO.ofExcept (run x b ⟨s.job.folding,!shuffles.isEmpty⟩)
   let r := a.report
   IO.println s!"Compared {r.references.size} dynamic and {r.local_} local references in {r.sections.size} sections and {r.frames.size} frames."
+  let (known,others) := a.accesses.count
+  if known+others != 0 then IO.println s!"Followed {known} of {known+others} thread-local accesses."
   for m in r.missed do
     IO.println s!"Did not reach {x.plan.link.source.files[m.file]!.path}:({m.data.name})."
 

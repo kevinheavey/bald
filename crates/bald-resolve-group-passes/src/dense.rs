@@ -2,57 +2,49 @@
 use bald_input_name::{NameHashKeys, name_confirm};
 use bald_input_types::{GsymMeta, LazySym};
 use bald_resolve_group_growing::{EagerEvent, Event, Reference, SEEN, WEAK_ONLY, note_definition, note_reference};
+use bald_resolve_group_queries::QueryNames;
 use bald_resolve_lazy_table::{EntryRef, LazyTable};
 use bald_resolve_scan_order::Visit;
-use hashbrown::HashTable;
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 #[cfg(test)]
 use std::borrow::Cow;
+use std::sync::Arc;
 
-#[derive(Clone)]
-struct State<'link> {
-    name: &'link [u8],
-    hash: u64,
-    flags: u8,
-}
+/// A walk changes the flags and `changed`. The rest is shared by the copies
+/// that later walks start from.
 #[derive(Clone)]
 pub(super) struct DensePasses<'link> {
     keys: &'link NameHashKeys,
-    lookup: HashTable<usize>,
-    states: Vec<State<'link>>,
-    eager: Vec<(Visit, usize, Event)>,
+    names: Arc<QueryNames<'link>>,
+    /// Each name's state, by its number.
+    flags: Vec<u8>,
+    eager: Arc<Vec<(Visit, usize, Event)>>,
     read: usize,
     changed: FxHashSet<(u32, u32)>,
-    prepared: Vec<Option<bald_resolve_group_prepared::Actions>>,
+    prepared: Arc<Vec<Option<bald_resolve_group_prepared::Actions>>>,
 }
 impl<'link> DensePasses<'link> {
     pub(super) fn new(
         par: &bald_par::Par,
         keys: &'link NameHashKeys,
-        names: bald_resolve_group_queries::QueryNames<'link>,
+        names: QueryNames<'link>,
         eager: Vec<EagerEvent<'link>>,
         roots: &[bald_script_name::Name],
     ) -> Self {
-        let mut lookup = HashTable::with_capacity(names.len());
-        let mut states = Vec::with_capacity(names.len());
-        for (name, hash) in names {
-            let id = states.len();
-            states.push(State { name, hash, flags: 0 });
-            lookup.insert_unique(hash, id, |&id| states[id].hash);
-        }
+        let names = names.number();
         let mut result = Self {
             keys,
-            lookup,
-            states,
-            eager: Vec::new(),
+            flags: vec![0; names.len()],
+            names: Arc::new(names),
+            eager: Arc::default(),
             read: 0,
             changed: FxHashSet::default(),
-            prepared: Vec::new(),
+            prepared: Arc::default(),
         };
         for root in roots {
             if let Some(id) = result.find(name_confirm(keys, root.as_bytes()), root.as_bytes()) {
-                result.states[id].flags |= SEEN;
+                result.flags[id] |= SEEN;
             }
         }
         // The caller has already sorted the complete original event stream.
@@ -62,23 +54,23 @@ impl<'link> DensePasses<'link> {
         // This lookup only reads the completed name table. Rayon preserves
         // input order when collecting, including events with equal visits.
         // Small lists keep the serial path to avoid scheduling overhead.
-        let resolved = if eager.len() >= 16_384 && rayon::current_num_threads() > 1 {
+        let resolved: Vec<_> = if eager.len() >= 16_384 && rayon::current_num_threads() > 1 {
             par.into_iter(eager).filter_map(resolve).collect()
         } else {
             eager.into_iter().filter_map(resolve).collect()
         };
-        result.eager = resolved;
+        result.eager = Arc::new(resolved);
         result
     }
     pub(super) fn find(&self, hash: u64, name: &[u8]) -> Option<usize> {
-        self.lookup.find(hash, |&id| self.states[id].name == name).copied()
+        self.names.find(hash, name)
     }
     pub(super) fn allows(&mut self, visit: Visit) -> bool {
         while let Some(&(at, id, kind)) = self.eager.get(self.read) {
             if at > visit {
                 break;
             }
-            let flags = &mut self.states[id].flags;
+            let flags = &mut self.flags[id];
             if kind.note(flags) {
                 self.changed.insert(at.group_pass());
             }
@@ -103,7 +95,7 @@ impl<'link> DensePasses<'link> {
             if let LazySym::WeakUndef(name) = symbol {
                 let name = rename(name).unwrap_or(name);
                 if let Some(id) = self.find(name_confirm(keys, name), name) {
-                    let flags = &mut self.states[id].flags;
+                    let flags = &mut self.flags[id];
                     note_reference(flags, Reference::Weak);
                 }
             }
@@ -119,7 +111,7 @@ impl<'link> DensePasses<'link> {
             };
             let confirm = if renamed { name_confirm(keys, name) } else { hash(index, name) };
             if let Some(id) = self.find(confirm, name) {
-                let flags = &mut self.states[id].flags;
+                let flags = &mut self.flags[id];
                 let common = matches!(symbol, LazySym::Common(_));
                 if (common
                     || *flags & WEAK_ONLY != 0
@@ -134,7 +126,7 @@ impl<'link> DensePasses<'link> {
             if let LazySym::Def(name) | LazySym::StrongDef(name) = symbol
                 && let Some(id) = self.find(hash(index, name), name)
             {
-                note_definition(&mut self.states[id].flags, matches!(symbol, LazySym::Def(_)));
+                note_definition(&mut self.flags[id], matches!(symbol, LazySym::Def(_)));
             }
         }
     }
@@ -149,7 +141,7 @@ impl<'link> DensePasses<'link> {
         rename: &R,
     ) {
         let find = |hash, name: &[u8]| self.find(hash, name);
-        self.prepared = bald_resolve_group_prepared::collect(par, files, self.keys, &find, rename);
+        self.prepared = Arc::new(bald_resolve_group_prepared::collect(par, files, self.keys, &find, rename));
     }
 
     pub(super) fn extracted_member<R: Fn(&[u8]) -> Option<&'link [u8]>>(
@@ -166,13 +158,13 @@ impl<'link> DensePasses<'link> {
             return;
         };
         for &id in &actions.weak {
-            let flags = &mut self.states[id].flags;
+            let flags = &mut self.flags[id];
             note_reference(flags, Reference::Weak);
         }
         let mut grew = false;
         for &(id, symbol, common) in &actions.references {
             if let Some(entry) = entries.get(symbol) {
-                let flags = &mut self.states[id].flags;
+                let flags = &mut self.flags[id];
                 if (common
                     || *flags & WEAK_ONLY != 0
                     || entry.is_none_or(|entry| !entry.definition_state(lazy).is_defined()))
@@ -186,7 +178,7 @@ impl<'link> DensePasses<'link> {
             self.changed.insert(visit.group_pass());
         }
         for &packed in &actions.definitions {
-            note_definition(&mut self.states[packed >> 1].flags, packed & 1 != 0);
+            note_definition(&mut self.flags[packed >> 1], packed & 1 != 0);
         }
     }
 }

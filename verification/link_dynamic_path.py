@@ -85,13 +85,13 @@ def check(directory, ref, tools, case):
         if case in {"direct", "inherited"}:
             mutations(ref, out, args, [*mode, option, *linked], legacy)
             for tool in tools:
-                run(tool, "-o", "other", option, "-rpath", SEARCH, "-rpath-link", lib, *flags)
+                run(tool, "-o", "other", *mode, option, "-rpath", SEARCH, "-rpath-link", lib, *flags)
                 compare_file(ref, "other", *ours)
             for tool in ["ld.bfd", "ld.lld"]:
                 first, second = SEARCH.split(":")
                 paths = ["-rpath", first, "--rpath", second, "-rpath", first]
-                run(tool, "-o", "other", option, *paths, "-rpath-link", lib, *flags)
-                compare_file(ref, "other", "--flavor", tool, option, *paths, *linked)
+                run(tool, "-o", "other", *mode, option, *paths, "-rpath-link", lib, *flags)
+                compare_file(ref, "other", "--flavor", tool, *mode, option, *paths, *linked)
     run(ref, "-o", "bad", "-rpath", "", *pie, failure="invalid RUNPATH")
     require(not Path("bad").exists(), "published an empty search path")
 

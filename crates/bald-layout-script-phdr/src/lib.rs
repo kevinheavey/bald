@@ -12,7 +12,7 @@ use bald_layout_placement::{Segment, ehdr_size, elf_class};
 use bald_layout_script_empty::EmptySections;
 use bald_layout_script_output::{FinalLayout, congruent};
 use bald_layout_script_phdr_members::{
-    base_after_tbss, load_members_with_anchors, phdr_members, phdr_members_with_anchors,
+    base_after_tbss, load_members_with_anchors, phdr_members, phdr_members_with_anchors, trips_loaders,
 };
 use bald_layout_script_state::{ObjSym, ScriptSymbols, evaluate_memory_regions};
 use bald_script_sections::{Command, Sections};
@@ -725,10 +725,9 @@ pub fn validate_relocatable_flags(
     Ok(warnings.into_inner())
 }
 
-/// ld.lld's removeEmptyPTLoad drops a declared LOAD that no section,
-/// header or table is assigned to, though the header room stays reserved: kept, it maps at
-/// address zero past the other LOADs and the loader rejects the image.
-/// Returns how many it dropped.
+/// ld.lld's removeEmptyPTLoad drops a declared LOAD that nothing is assigned to, though the header
+/// room stays reserved: kept, it maps at address zero past the other LOADs and the loader rejects
+/// the image, as it does for one that trips loaders. Returns how many it dropped.
 pub fn drop_memberless_loads(
     sc: Option<&Sections>,
     outputs: &[OutputSection],
@@ -743,12 +742,14 @@ pub fn drop_memberless_loads(
     // A statement naming the segment keeps it even when its section is
     // dropped as empty (LLD #94668).
     let outputs = sc.commands().iter().filter_map(bald_script_sections::Command::output);
-    let mut kept = members.iter().zip(sc.phdrs()).map(|(members, decl)| {
+    // Only an image that maps its headers is for such a loader.
+    let loaded = sc.phdrs().iter().any(|decl| decl.p_type == PT_LOAD && (decl.filehdr || decl.phdrs));
+    let trips = trips_loaders(headers).into_iter().map(|trips| loaded && trips);
+    let mut kept = members.iter().zip(sc.phdrs()).zip(trips).map(|((members, decl), trips)| {
         decl.p_type != PT_LOAD
             || decl.filehdr
             || decl.phdrs
-            || !members.is_empty()
-            || outputs.clone().any(|output| output.phdrs.contains(&decl.name))
+            || !trips && (!members.is_empty() || outputs.clone().any(|output| output.phdrs.contains(&decl.name)))
     });
     headers.retain(|_| kept.next().unwrap_or(true));
     Ok((before - headers.len()) as u64)

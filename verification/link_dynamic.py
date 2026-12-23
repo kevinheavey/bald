@@ -263,8 +263,10 @@ _start:
     run(ref, "--check", "eager", "-z", "now", *args)
     run(ref, "--check", "app", "-z", "now", *args, failure="dynamic publication")
     run(ref, "--check", "eager", *args, failure="dynamic publication")
-    compare_file(ref, "eager", *args)
-    compare_file(ref, "app", "-z", "now", *args)
+    compare_file(ref, "eager", "-z", "now", *args)
+    compare_file(ref, "app", *args)
+    for path, mode in [("eager", "lazy"), ("app", "now")]:
+        compare_file(ref, path, "-z", mode, *args, failure="bound at a different time")
     require(binding_flags("app") == (0, 0x8000000), "wrong lazy PIE flags")
     require(binding_flags("eager") == (8, 0x8000001), "wrong eager PIE flags")
     execute("eager", 31, trace="now")
@@ -284,7 +286,7 @@ _start:
             damaged(ref, "external", args, label, delta, reason, "file")
         for style in ["sysv", "gnu"]:
             run(tool, "-o", "now", "-z", "now", f"--hash-style={style}", *args)
-            compare_file(ref, "now", *args)
+            compare_file(ref, "now", "-z", "now", *args)
             execute("now", 31)
 
     # Change a call to point at a different, entirely valid PLT entry.
@@ -307,7 +309,7 @@ _start:
     run(ref, "-o", "wrap.so", *wrapper)
     run(ref, "-o", "now.so", "-z", "now", *wrapper)
     require(binding_flags("now.so") == (8, 1), "wrong eager shared object flags")
-    compare_file(ref, "now.so", *wrapper)
+    compare_file(ref, "now.so", "-z", "now", *wrapper)
     observe("now.so", "print(lib.wrap(16))", "42")
     for tool in ["ld.bfd"] + ([bald] if bald else []):
         run(tool, "-o", "other-wrap.so", *wrapper)

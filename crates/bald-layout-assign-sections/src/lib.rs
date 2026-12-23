@@ -448,17 +448,16 @@ pub fn prepare<'link>(
         } else {
             got_sec
         };
-        bald_layout_script_state::add_backend_symbols(
+        bald_layout_script_imports::add_backend_symbols(
             resolution,
-            got_base,
+            (got_base, got.ppc32_base),
             dyn_info.as_ref().map(|dynamic| dynamic.layout.dynamic_sec),
+            got_sec.filter(|_| arch.is_ppc64()).and_then(|got| {
+                let toc_output = by_name.contains_key(b".toc".as_slice());
+                bald_layout_script_imports::toc_symbol(resolution, got, (opts.lld, toc_output))
+            }),
             &mut script_objsyms,
         );
-        if let Some(bald_layout_script_state::ObjSym::Output(_, offset)) =
-            script_objsyms.get_mut(b"_GLOBAL_OFFSET_TABLE_".as_slice())
-        {
-            *offset += got.ppc32_base;
-        }
     }
     bald_script_object_values::add_common_symbols(
         opts.script,

@@ -20,7 +20,7 @@ fn main() {
                                     checks.place(&mut bank, 0, b".reset", (origin, 0), (true, false, mode.2)).unwrap();
                                 }
                                 let cur = bank.cursor;
-                                let err = checks.finish(&[bank], defer).is_err();
+                                let err = checks.finish(&[bank], defer, &Default::default()).is_err();
                                 println!(
                                     "v {origin} {length} {start} {size} {bits} {} {} {cur} {}",
                                     u8::from(rewind),

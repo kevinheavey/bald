@@ -53,6 +53,8 @@ structure Options where
   newTags : Bool := true
   now : Bool := false
   relro : Bool := true
+  /-- Whether the command asks for that, instead of leaving it to the default. -/
+  protect : Bool := false
   relr : Bool := false
   gnuHash : Bool := true
   sysvHash : Bool := true

@@ -316,3 +316,21 @@ fn a_label_in_an_empty_eh_frame_has_an_address() {
         assert_eq!(section_bytes(&out, ".data"), table.addr.to_le_bytes(), "{triple}");
     }
 }
+
+/// The room `--incremental` leaves for edits parted 32-bit code that runs on
+/// from one section into the next, which then ran into zeros.
+#[test]
+fn incremental_riscv32_code_runs_on_into_the_next_section() {
+    let Some(c) = Case::new(&["llvm-mc", "llvm-readelf"]) else { return };
+    let code = ".section .text.a,\"ax\"\n.globl _start\n_start: li a0, 1\n\
+                .section .text.b,\"ax\"\n.globl next\nnext: ret\n";
+    for (triple, room) in [("riscv32", false), ("riscv64", false), ("riscv32", true)] {
+        // Code that ends in a return keeps its room.
+        let code = if room { code.replace("a0, 1\n", "a0, 1\nret\n") } else { code.to_owned() };
+        let Some(object) = c.mc(triple, "a.s", &code, &[]) else { return };
+        let out = c.link_ok("out", &["--incremental"], &[&object]);
+        let length = if room { 8 } else { 4 };
+        let apart = symbol_value(&out, "next") - symbol_value(&out, "_start");
+        assert_eq!(apart != length, room, "{triple}: {apart}");
+    }
+}

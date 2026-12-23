@@ -93,6 +93,7 @@ pub fn fingerprint(opts: &PeOptions) -> PolicyDigest {
         guard_cf,
         safe_seh,
         coff_symbols,
+        keep_dwarf: _,
         warn_long_section_names: _,
         mingw_section_names,
         short_section_names,

@@ -13,6 +13,7 @@ bald-parallel-write.workspace = true
 bald-incremental-slots.workspace = true
 bald-binary-read.workspace = true
 bald-relink-state-map.workspace = true
+bald-aarch64-encoding.workspace = true
 bald-aarch64-errata.workspace = true
 bald-aarch64-errata-types.workspace = true
 bald-elf-incr-errata-state.workspace = true
