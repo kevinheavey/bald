@@ -401,6 +401,24 @@ modules = { Straight = [], LinkBytes = [], StubBytes = [], LeFields = [], LinkFi
 "bald_input_storage.LinkStorage.copy_slice" = "fun _ s => ok (s, fun _ => ())"
 "bald_input_storage.LinkStorage.aligned_copy" = "fun _ s => ok s"
 
+[elf-crel]
+roots = ["crate::decode_into", "crate::try_decode_compact_into", "bald_reloc_records::_::decode"]
+include = ["bald_elf_abi::Rela", "bald_reloc_records::CompactRela", "bald_reloc_records::_::encode", "bald_reloc_records::_::decode", "bald_reloc_records::KIND_BITS"]
+cases = "CrelCases"
+modules = { Straight = [], LinkBytes = [], ParseRun = [], CrelLeb = ["leb_ok"], CrelRows = ["decode_into_ok"], CrelCompact = ["compact_ok"] }
+
+[elf-crel.models]
+"core.mem.maybe_uninit.MaybeUninit" = "Option T"
+"core.mem.maybe_uninit.MaybeUninit.write" = "fun _ x => ok (x, some)"
+"core.mem.maybe_uninit.SliceMaybeUninit.assume_init_ref" = "fun s => if s.val.all (·.isSome) then ok (.from (s.val.filterMap id) (Nat.le_trans (List.length_filterMap_le _ _) s.property)) else fail .undef"
+"core.result.Result.Ok.constructor" = "fun x => ok (.Ok x)"
+"P.Insts.CoreOpsFunctionFnOnceTupleTResult.call_once" = ": (T → Result (core.result.Result T E)) → T → Result (core.result.Result T E) := fun f x => f x"
+"P.Insts.CoreOpsFunctionFnMutTupleTResult.call_mut" = ": (T → Result (core.result.Result T E)) → T → Result ((core.result.Result T E) × (T → Result (core.result.Result T E))) := fun f x => do let r ← f x; ok (r, f)"
+"anyhow.Error" = "Unit"
+"anyhow.Error.Insts.CoreConvertFrom.from" = "fun _ => ok ()"
+"bald_error.implementation.integer_context" = "fun _ _ => ok ()"
+"core.fmt.Formatter.debug_c_like_enum_write_str" = "fail"
+
 [output-program-headers]
 roots = ["crate::write_elf_headers"]
 include = ["bald_elf_types::_", "bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::is_nobits", "bald_layout_merge_types::_::index", "bald_layout_merge_types::HostedInputs", "bald_layout_merge_types::SectionOrigin", "bald_output_section_bits::_", "bald_elf_abi::Phdr", "bald_elf_abi::Ehdr", "bald_layout_placement::Segment", "bald_layout_records::NoteSegment", "bald_layout_types::TlsInfo", "bald_layout_mbind::segment", "bald_layout_mbind::FLAG", "bald_layout_mbind::SEGMENT_BASE", "bald_elf_arm::PT_ARM_EXIDX", "bald_layout_placement::phdr_size", "bald_layout_placement::shdr_size", "bald_layout_placement::PHDR_SIZE", "bald_layout_placement::SHDR_SIZE", "bald_layout_placement::header_segment", "bald_address_domains::_", "bald_id::_"]

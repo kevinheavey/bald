@@ -324,6 +324,9 @@ borrowed tables, which Aeneas rejects at every version tried.
 * Instead let the arena fill a slice: a `LinkStorage` method that takes the number of tables and a
   closure `|n| read_table(..)`, and keeps the unsafe code. That form translates at the same commit.
   Return the few lazy tables apart from the others, so that each record stays small.
+* What each table holds is proved for CREL ([rows](../verification/aeneas/CrelRows.lean) and
+  [compact rows](../verification/aeneas/CrelCompact.lean)). RELA rows are a cast, like the symbol
+  table. A CREL table without addends still needs `decoded::addends` against `implicitWord`.
 * Bald marks the images that it converts from ELF32 or big-endian input in two padding bytes of `e_ident`,
   and reads the tables of such an image differently. A native file with these bytes set would be misread,
   but no reader requires them to be zero. The proof needs that condition.
