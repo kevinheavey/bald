@@ -556,6 +556,7 @@ bald-layout-bin-active-set = { path = "crates/bald-layout-bin-active-set", versi
 bald-layout-bin-attrs = { path = "crates/bald-layout-bin-attrs", version = "19.0.0" }
 bald-layout-bin-chunks = { path = "crates/bald-layout-bin-chunks", version = "3.0.0" }
 bald-layout-bin-classify = { path = "crates/bald-layout-bin-classify", version = "2.0.0" }
+bald-layout-bin-constructors = { path = "crates/bald-layout-bin-constructors", version = "1.0.0" }
 bald-layout-bin-core = { path = "crates/bald-layout-bin-core", version = "2.0.0" }
 bald-layout-bin-hinted = { path = "crates/bald-layout-bin-hinted", version = "8.0.0" }
 bald-layout-bin-hosted = { path = "crates/bald-layout-bin-hosted", version = "2.0.0" }
@@ -695,6 +696,7 @@ bald-lld-lto-options = { path = "crates/bald-lld-lto-options", version = "4.0.0"
 bald-llvm-deplibs = { path = "crates/bald-llvm-deplibs", version = "1.0.0" }
 bald-llvm-glob = { path = "crates/bald-llvm-glob", version = "1.0.0" }
 bald-llvm-irsymtab = { path = "crates/bald-llvm-irsymtab", version = "2.1.0" }
+bald-llvm-irsymtab-check = { path = "crates/bald-llvm-irsymtab-check", version = "1.0.0" }
 bald-llvm-locate = { path = "crates/bald-llvm-locate", version = "1.0.0" }
 bald-llvm-lto = { path = "crates/bald-llvm-lto", version = "12.0.0" }
 bald-llvm-lto-adapter-sources = { path = "crates/bald-llvm-lto-adapter-sources", version = "1.0.0" }
@@ -1220,6 +1222,8 @@ bald-pe-pdb-synthetic = { path = "crates/bald-pe-pdb-synthetic", version = "3.0.
 bald-pe-range-thunks = { path = "crates/bald-pe-range-thunks", version = "6.0.0" }
 bald-pe-relink-artifact = { path = "crates/bald-pe-relink-artifact", version = "1.0.0" }
 bald-pe-relink-warnings = { path = "crates/bald-pe-relink-warnings", version = "3.0.0" }
+bald-pe-output-field = { path = "crates/bald-pe-output-field", version = "0.1.0" }
+bald-pe-reloc-field = { path = "crates/bald-pe-reloc-field", version = "0.1.0" }
 bald-pe-relocation-routing = { path = "crates/bald-pe-relocation-routing", version = "3.0.0" }
 bald-pe-resolve-target = { path = "crates/bald-pe-resolve-target", version = "7.0.0" }
 bald-pe-resource-values = { path = "crates/bald-pe-resource-values", version = "2.0.0" }

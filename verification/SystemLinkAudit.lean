@@ -443,6 +443,22 @@ def constant : List (Nat × Nat) :=
   ((List.range (x.plan.calls.size+x.plan.resolvers.size)).map fun n => (x.stub n,x.machine.stubSize)) ++
   if x.plan.calls.isEmpty then [] else [(x.plt.start,x.machine.lazySize x.plan.calls.size)]
 
+/-- Zero-filled sections, which the program finds empty. Thread-local ones are only a size. -/
+def cleared : List (Nat × Nat) :=
+  (List.range x.plan.atoms.size).filterMap fun i =>
+    let c := x.plan.atoms[i]!.data
+    if c.zero && !c.tls && c.size != 0 then some (x.layout.atoms[i]!,c.size) else none
+
+/-- The definitions that other modules can see, besides copies. -/
+def exports : HashSet Key := HashSet.ofList (exported x.plan.options x.plan.link)
+
+/-- The row is one of these exports or a copy. -/
+def publishes (exports : HashSet Key) (row : Row) : Bool :=
+  match row.source with
+  | .key k => exports.contains k
+  | .copy i => i < x.plan.copies.size
+  | .none => false
+
 /-- Fields in other sections and the words of the GOT. The loader writes all of one, or
 leaves it alone. -/
 def variables : List (Nat × Nat) :=
@@ -579,6 +595,9 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
     else if c.zero || c.size == 0 then v.zeros b a c.size = true
     else ∃ p ∈ v.offset b a c.size,
       (clear x.machine (b.extract p (p+c.size)) c.relocs.toList).data = (clear x.machine c.data c.relocs.toList).data
+  /-- Symbols of a section count from where it is. -/
+  located : ∀ i ∈ List.range x.plan.atoms.size, let a := x.plan.atoms[i]!
+    x.layout.located[(a.file,a.data.index)]? = some x.layout.atoms[i]!
   /-- Contents have at least the access and alignment that they ask for. -/
   access : ∀ i ∈ List.range x.plan.atoms.size,
     let c := x.plan.atoms[i]!.data
@@ -687,6 +706,13 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
   directory : v.tags = x.dynamic.dropLast
   constant : ∀ s ∈ x.constant, ∀ w ∈ v.writes b, w.1+w.2 ≤ s.1 ∨ s.1+s.2 ≤ w.1
   quiet : ∀ s ∈ x.variables, v.sites[s.1]? = none → ∀ w ∈ v.writes b, w.1+w.2 ≤ s.1 ∨ s.1+s.2 ≤ w.1
+  cleared : ∀ s ∈ x.cleared, ∀ w ∈ v.writes b, w.1+w.2 ≤ s.1 ∨ s.1+s.2 ≤ w.1
+  /-- An import is weak if no object needs it, and has no restricted visibility. -/
+  imports : ∀ r ∈ x.tables.rowOf.toList, (x.wantedSymbol r.1).defined = false → let row := x.tables.rows[r.2]!
+    row.binding = (if x.plan.link.source.globals[r.1]!.strong then 1 else 2) ∧ row.visibility = 0
+  /-- The file publishes its exports and copies of library data, and defines nothing else. -/
+  exports : (∀ k ∈ exported x.plan.options x.plan.link, (x.tables.rowOf[k]?).isSome = true) ∧
+    ∀ row ∈ x.tables.rows.toList, row.defined = true → x.publishes x.exports row = true
   /-- Each PLT entry has the code that jumps through its slot. -/
   stubs : ∀ n ∈ List.range (x.plan.calls.size+x.plan.resolvers.size),
     (x.machine = .x86 → CoreLink.Patch.Fit.within .signed 32 ((x.jumpSlot n : Int)-(x.stub n+10)) = true) ∧ ∃ p ∈ v.offset b (x.stub n) x.machine.stubSize,
@@ -721,6 +747,7 @@ def Image.audit (x : Image) (b : ByteArray) : Result (PLift (Sound x b)) :=
     let headers ← need _ "program header"
     let apart ← need _ "overlap"
     let copied ← need _ "contents"
+    let located ← need _ "section address"
     let access ← need _ "permission"
     let physical ← need _ "load address"
     let script ← need _ "placement script"
@@ -761,14 +788,21 @@ def Image.audit (x : Image) (b : ByteArray) : Result (PLift (Sound x b)) :=
       "relocation in constant data"
     let quiet ← need (∀ s ∈ x.variables, v.sites[s.1]? = none → ∀ w ∈ Compare.beside writes s.1 s.2,
       w.1+w.2 ≤ s.1 ∨ s.1+s.2 ≤ w.1) "neighbour of a relocation"
+    let cleared ← need (∀ s ∈ x.cleared, ∀ w ∈ Compare.beside writes s.1 s.2, w.1+w.2 ≤ s.1 ∨ s.1+s.2 ≤ w.1)
+      "relocation in zero-filled storage"
+    let imports ← need _ "import"
+    let public_ := x.exports
+    let exports ← need ((∀ k ∈ exported x.plan.options x.plan.link, (x.tables.rowOf[k]?).isSome = true) ∧
+      ∀ row ∈ x.tables.rows.toList, row.defined = true → x.publishes public_ row = true) "export"
     let stubs ← need _ "PLT entry"
     let reach ← need _ "PLT distance"
     let resolver ← need _ "lazy binding"
     let alone ← need _ "startup relocation"
-    return ⟨v,seen,⟨(View.read_sound seen).2,kind.down,start.down,interp.down,headers.down,apart.down,copied.down,access.down,physical.down,script.down,literal.down,relro.down,sealed.down,fields.down,inside.down,labels.down,
+    return ⟨v,seen,⟨(View.read_sound seen).2,kind.down,start.down,interp.down,headers.down,apart.down,copied.down,located.down,access.down,physical.down,script.down,literal.down,relro.down,sealed.down,fields.down,inside.down,labels.down,
       anchors.down,stream.down,thread.down,threadLocal.down,
       words.down,narrow.down,near.down,slots.down,threads.down,descriptors.down,erratum.down,unwind.down,indexed.down,jumps.down,planned.down,once.down,writable.down,symbols.down,attributes.down,lookups.down,numbered.down,owners.down,
       needed.down,hashed.down,directory.down,fun s hs => (View.read_sound seen).1.beside (constant.down s hs),
-      fun s hs no => (View.read_sound seen).1.beside (quiet.down s hs no),stubs.down,reach.down,resolver.down,alone.down⟩⟩
+      fun s hs no => (View.read_sound seen).1.beside (quiet.down s hs no),
+      fun s hs => (View.read_sound seen).1.beside (cleared.down s hs),imports.down,exports.down,stubs.down,reach.down,resolver.down,alone.down⟩⟩
 
 end SystemLink

@@ -202,21 +202,24 @@ theorem read_exact {b : ByteArray} {es : List Entry} (ok : read b = .ok es) :
 /-- A member's name as text, for messages and paths. -/
 def readable (name : String) : String := (String.fromUTF8? (plain name)).getD name
 
-/-- The members with their contents. Those of a thin archive are read
-from the files that it names, relative to the archive. -/
+/-- A member of the archive `file` in the folder `dir`. Those of a thin archive
+are read from the files that it names, relative to the archive. -/
+def fetch [Disk m] (file dir : String) (e : Entry) : m Member := do
+  let name := readable e.name
+  match e.data with
+  | some data => return ⟨e.name,s!"{file}({name})",e.offset,data⟩
+  | none =>
+    let path := if name.startsWith "/" then name else s!"{dir}/{name}"
+    let file ← Disk.read path
+    let some p := e.inner | return ⟨e.name,path,e.offset,file⟩
+    let some x := (← Disk.lift (label path (read file))).find? (·.offset == p)
+      | Disk.fail s!"{path}: no archive member at {p}"
+    let some data := x.data | Disk.fail s!"{path}: a thin archive inside another"
+    return ⟨x.name,s!"{path}({readable x.name})",e.offset,data⟩
+
+/-- The members with their contents. -/
 def load [Disk m] (file : String) (b : ByteArray) : m (Array Member) := do
   let dir := ((System.FilePath.mk file).parent.getD ".").toString
-  (← Disk.lift (label file (read b))).toArray.mapM fun e => do
-    let name := readable e.name
-    match e.data with
-    | some data => return ⟨e.name,s!"{file}({name})",e.offset,data⟩
-    | none =>
-      let path := if name.startsWith "/" then name else s!"{dir}/{name}"
-      let file ← Disk.read path
-      let some p := e.inner | return ⟨e.name,path,e.offset,file⟩
-      let some x := (← Disk.lift (label path (read file))).find? (·.offset == p)
-        | Disk.fail s!"{path}: no archive member at {p}"
-      let some data := x.data | Disk.fail s!"{path}: a thin archive inside another"
-      return ⟨x.name,s!"{path}({readable x.name})",e.offset,data⟩
+  (← Disk.lift (label file (read b))).toArray.mapM (fetch file dir)
 
 end CoreLink.Archive

@@ -3391,6 +3391,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-llvm-irsymtab-check"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-llvm-irsymtab",
+]
+
+[[package]]
 name = "bald-llvm-locate"
 version = "1.0.0"
 dependencies = [
@@ -3443,6 +3451,7 @@ version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-dynamic-library",
+ "bald-llvm-irsymtab-check",
  "bald-llvm-lto-core",
  "bald-llvm-lto-output",
  "bald-llvm-lto-policy",
@@ -3459,6 +3468,7 @@ dependencies = [
  "bald-dynamic-library",
  "bald-error",
  "bald-execution",
+ "bald-llvm-irsymtab-check",
  "bald-llvm-lto-core",
  "bald-llvm-lto-types",
  "bald-par",
@@ -3520,6 +3530,7 @@ dependencies = [
  "bald-dynamic-library",
  "bald-env",
  "bald-llvm-irsymtab",
+ "bald-llvm-irsymtab-check",
  "bald-llvm-lto-core",
  "bald-llvm-lto-types",
  "bald-lto-runtime-symbols",

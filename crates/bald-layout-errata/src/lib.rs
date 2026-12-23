@@ -3,8 +3,8 @@
 //!
 //! A finished layout is scanned for instructions to move; each one gets an
 //! 8-byte stub (see `bald_aarch64_errata`). Stubs are grouped after the
-//! last input section of their output section when every site reaches it,
-//! which moves no code of that section at all, and otherwise directly after
+//! last code of their output section when every site reaches it, which moves
+//! no code of that section at all, and otherwise directly after
 //! the site's own input section, or right before it when only that reaches
 //! (a site near the start of an input larger than the range). Groups shift
 //! the raw binning before range-extension islands are planned, so thunk
@@ -285,15 +285,22 @@ impl Patches {
                 let size = padding(position) + count as u64 * self.stub_size;
                 alignment.max(WORD).wrapping_align_up(size)
             };
-            let (anchor_end, anchor) =
+            // The last code: a table after it may have symbols around it that a
+            // program walks (`__fini_array_end = .`), with no room for a stub.
+            let (all_end, last) = last;
+            let (_, anchor_end, anchor) =
                 last.ok_or_else(|| bald_error::internal("a Cortex-A53 erratum site has no input section after it"))?;
-            // Nothing but script data and empty sections follows the last
-            // input section, so the group at the end needs no padding.
             let (file, section) = (anchor.file().index(), anchor.section().index());
             let anchor_size = files[file].section_geometry(section).0;
             let group_start = pool_capacity(files, layout, file, section).unwrap_or(anchor_size);
             let binned_end = binned.placements[file][section].offset + group_start;
-            let size = padding(binned_end) + here.len() as u64 * self.stub_size;
+            // Only an input after the group needs padding, where no script
+            // body aligns it again.
+            let size = if all_end > anchor_end && !binned.scripts_input(output, file, section) {
+                bytes(here.len(), binned_end)
+            } else {
+                padding(binned_end) + here.len() as u64 * self.stub_size
+            };
             let tail = osec.addr + anchor_end + (group_start - anchor_size) + size;
             if here.iter().all(|&(_, address, _)| tail.abs_diff(address) < reach) {
                 self.groups.push(Group {
@@ -543,27 +550,22 @@ fn arm_stub_name(kind: PatchKind) -> &'static str {
     }
 }
 
-/// Per output section, the end offset and identity of the input section
-/// ending last.
+/// Whether an input holds code, where it ends, and which it is.
+type LastInput = (bool, u64, InputSectionId);
+
+/// Per output section, where its input sections end, and the one ending last
+/// among those holding code, with its end.
 fn last_sections(
     par: &bald_par::Par,
     files: &[FileRef],
     layout: ErrataLayout<'_, '_>,
     outputs: &[OutputSectionId],
-) -> Vec<Option<(u64, InputSectionId)>> {
-    type Last = Vec<Option<(u64, InputSectionId)>>;
-    let merge = |mut left: Last, right: Last| {
-        for (left, right) in left.iter_mut().zip(right) {
-            if right.is_some_and(|(end, _)| left.is_none_or(|(best, _)| end > best)) {
-                *left = right;
-            }
-        }
-        left
-    };
+) -> Vec<(u64, Option<LastInput>)> {
+    let none = || vec![(0, None); outputs.len()];
     par.iter(layout.placements)
         .enumerate()
         .map(|(file, placements)| {
-            let mut last = vec![None; outputs.len()];
+            let mut last = none();
             for (section, placement) in placements.iter().enumerate() {
                 let Some(output) = placement.out_sec.output_section() else {
                     continue;
@@ -571,19 +573,18 @@ fn last_sections(
                 let Some(slot) = outputs.iter().position(|&o| o == output) else {
                     continue;
                 };
-                let id = InputSectionId::from_usize_unchecked(file, section);
                 let size = files[file].section_geometry(section).0;
-                if size == 0 || (!layout.icf_folded.is_empty() && layout.icf_folded.contains(&id)) {
+                if size == 0 || layout.folded(file, section) {
                     continue;
                 }
                 let end = placement.offset + size;
-                if last[slot].is_none_or(|(best, _)| end > best) {
-                    last[slot] = Some((end, id));
-                }
+                let code = files[file].sections[section].sh_flags & SHF_EXECINSTR != 0;
+                let input = Some((code, end, InputSectionId::from_usize_unchecked(file, section)));
+                last[slot] = (last[slot].0.max(end), last[slot].1.max(input));
             }
             last
         })
-        .reduce(|| vec![None; outputs.len()], merge)
+        .reduce(none, |left, right| left.into_iter().zip(right).map(|(l, r)| (l.0.max(r.0), l.1.max(r.1))).collect())
 }
 
 /// Sites in one file: erratum 843419 at the layout's addresses, and with

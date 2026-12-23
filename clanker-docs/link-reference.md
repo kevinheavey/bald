@@ -234,6 +234,7 @@ mixes the stages. [The driver](aeneas.md#the-elf-driver) gives the same result o
 Part of 90 [is proved](aeneas.md#command-lines-of-an-ordinary-elf-link), for the common options.
 Of 79, [object_file_reads](../verification/aeneas/ParseReads.lean) proves `ReadsTables` for Bald's parser:
 everything in `Reads` except the relocations.
+For 86, the scan of one relocation [is proved](aeneas.md#small-crates-from-one-catalog).
 
 Most claims have a `sound` half and a `complete` half, which says that the stage succeeds if
 the reference links the command. 83 and 84 share the function `arrange`, so they share `complete`.
@@ -264,7 +265,7 @@ versions were wrong, and the same cases can come up in the proofs:
 * The parser of neither program requires locals to come first. The reference checks it later.
 * The reference defines `__start_x` as zero if no section `x` is live, while Bald leaves the
   name undefined or gives it an address. Claims about values are only about names that live fields use.
-* Bald reserves GOT entries that no field of the reference uses.
+* Bald reserves GOT entries that no field of the reference uses, for relocations in sections that only Bald keeps.
 * Three facts about an object were too strong. Bald replaces a section alignment that is not a power
   of two with its lowest set bit, and turns large COMMON symbols into ordinary ones. It also reads CREL
   tables, which the reference first expands into RELA records, so `Reads` compares the rows after that.
@@ -283,6 +284,8 @@ versions were wrong, and the same cases can come up in the proofs:
 * `Merged` allowed a plan without entries, for which 83 cannot give a place to a merged section.
   It now says that every section with a table is divided (`tabled`).
 * `Scanned` left out the fields of thread-local data. `Crowded` and 84 need them.
+* `HeaderClaim` said nothing about the old contents of the note for a build ID. Bald writes only the header of
+  the note, so the ID is zero at first because the file is new (`Blank`).
 
 [merged_of_tables](../verification/aeneas/BaldStageEntries.lean) proves `Merged` for every target
 from two assumptions. `MergeTables` says what Bald's tables contain: rows that cut each merged section
@@ -3795,12 +3798,13 @@ placements from the entry and relocation graph alone.
    At the [binding call](../verification/aeneas/control/ShardBinding.lean),
    Rust passes the **absolute symbol index** with the compact file
    number. The checker distinguishes this from the suffix index used
-   for publication. It checks the duplicate policy, extraction-order
-   test and closure arguments, and the separate COMMON size, alignment
-   and type. It follows the section cache write when the slot exists
-   and the selected source matches. Five reversed branches and 22
-   changed operands must be rejected. The closure bodies and cache
-   encoding remain outside this check.
+   for publication. It checks the arguments of `resolve_symbol`, its
+   duplicate policy, extraction-order test and closure arguments, and
+   the separate COMMON size, alignment and type. It follows the section
+   cache write when the slot exists and the selected source matches,
+   and what a selection displaces.
+   [SymbolStep](../verification/aeneas/SymbolStep.lean) proves what the
+   function does to a global under GNU ld's rules.
 
    [Counting one shard](../verification/aeneas/LinkKeyCensus.lean)
    in the permutation of distinct spellings gives the actual sum of

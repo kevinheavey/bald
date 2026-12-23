@@ -426,6 +426,15 @@ The suite replaced 349 Kani harnesses:
   first member that defines the symbol and is not selected, whatever was selected or released
   before (Kani checked two fixed indexes of three members). A list of rows stands for
   `RaggedTable`, and the heap in `IdProviderQueue` is outside the theorems.
+- [ScanForms](../verification/aeneas/ScanForms.lean), [ScanLocal](../verification/aeneas/ScanLocal.lean),
+  [ScanLoads](../verification/aeneas/ScanLoads.lean) and [ScanEvex](../verification/aeneas/ScanEvex.lean): the
+  x86-64 relocation scan recognizes exactly the thread-local accesses that the reference rewrites to
+  local-exec. The writer decides with the same functions.
+  [ScanClasses](../verification/aeneas/ScanClasses.lean) gives the class of each relocation type in a
+  position-dependent executable. [ScanTypes](../verification/aeneas/ScanTypes.lean) joins these: in a static
+  link at fixed addresses, one relocation that the reference accepts is accepted, needs no GOT slot, and a call
+  to `__tls_get_addr` also takes the relocation of the call (`no_slot`).
+  [What it assumes](lean-linker-roadmap.md#stream-10-rust-equivalence).
 - [ScanReach](../verification/aeneas/ScanReach.lean): of two inputs, the one with the smaller
   `ScanOrder::key` is the one that GNU ld's archive scan reaches first from the file with the
   reference: the rest of its archive and group, then the start of the group, then later
@@ -508,6 +517,18 @@ The suite replaced 349 Kani harnesses:
   that replaces an ADRP computes the same page, and one is used exactly when it reaches. The
   theorems take the decoders of instructions as they are, `ImageMut` as a slice and `memchr_iter`
   as the positions of a byte.
+- [ComdatWalk](../verification/aeneas/ComdatWalk.lean): which COMDAT groups lose in one
+  shard, and which sections of a file they take with them. For all shards together
+  [ComdatOwners](../verification/aeneas/ComdatOwners.lean) proves that these are the sections
+  that the reference linker discards ([details](link-comdat.md)).
+- [SymbolStep](../verification/aeneas/SymbolStep.lean): what one symbol does to the global of
+  its name under GNU ld's rules, including lost and excluded sections, tentative definitions
+  and archive members that were loaded out of order.
+  [SymbolWalk](../verification/aeneas/SymbolWalk.lean): after any walk over the symbols of a
+  name, the strong definition wins, else the largest tentative size, else the weak definition
+  that was loaded first. A collision is reported exactly for a second strong definition.
+  [SymbolWinner](../verification/aeneas/SymbolWinner.lean): this is the definition that the
+  reference linker picks ([limits](link-resolve.md#connection-to-bald-and-limits)).
 - [SectionStep](../verification/aeneas/SectionStep.lean): `place_label` gives an
   output section the address and file offset of the [placement model](dyn-place.md),
   and refuses exactly what overflows. The words reserved in a lazy GOT end on the
@@ -518,6 +539,12 @@ The suite replaced 349 Kani harnesses:
   a model that packing each file's sections first gives the same offsets.
   [ClassWords](../verification/aeneas/ClassWords.lean): the 12-byte table between the two
   passes gives back every class, also with an offset past 4 GiB.
+  [ChunkRuns](../verification/aeneas/ChunkRuns.lean): a file's sections of one name go into runs
+  that start with their strictest section, at the offsets of `RunPacking`.
+- [InitPriorities](../verification/aeneas/InitPriorities.lean) and
+  [ConstructorSort](../verification/aeneas/ConstructorSort.lean): in GNU mode Bald reads the priority of a
+  constructor section as the reference does, and sorts by priority, then name, then input order. A
+  suffix that is no number is left out, since GNU ld's comparison then has cycles.
 - [LoadGroups](../verification/aeneas/LoadGroups.lean): without a script or placed
   sections, every allocated section is in exactly one LOAD. The LOADs keep the order of the
   sections, and their permissions are the union of what the sections need. File contents
@@ -962,11 +989,16 @@ None is applied to Bald, so check behavior and speed when you do.
 | `&mut dyn FnMut`, or a closure with a mutable capture passed to a generic function | `bald-code-addresses`, `riscv_captures`; `bin_core`, `fold_chunks` | A struct that owns the state, with a trait method that takes `&mut self` |
 | A function pointer with `&mut` parameters | None of the 22 | Take and return the value |
 | A function pointer that returns a borrow | None of the 22 | A generic `F: Fn(&T) -> &U` |
+| A loop with two parameters that share one named lifetime | `walk_shard` in `bald-resolve-comdat` | Elide the lifetimes |
+| An `Option<&[T]>` matched in a loop | `file_mask` | A helper function that gets the slice and the index |
+| A `match` arm that calls a method on an element of a slice ("Nested borrows") | `resolve_symbol` in `bald-resolve-shards` | A helper function |
 
 After a rewrite, a function can still fail for the closures that stream 75 owns.
 "Cannot destructure a projected shared borrow" is the error for the two rows about loops.
 Compile the generated Lean before you rely on a rewrite: Aeneas can succeed and give an ill-typed
 result, for example for a generic function that receives a closure with a mutable capture.
+A closure that runs for each element, such as the body of a parallel loop, is easier to prove
+as a named function. `#[inline(always)]` keeps the machine code.
 
 ### Crates against the reference linkers
 
@@ -1389,6 +1421,16 @@ The hash map lookup of an export's address in `addresses` is outside the theorem
 stored one after another and do not overlap are all there in the end.
 To translate, a writer returns its errors as plain data, which only `Diagnostic::from`
 formats.
+
+The proofs of relocations and thunks are listed in
+[PE relocations](pe-relocations.md#balds-own-code).
+A root can name a function of a dependency by its full path, such as
+`bald_pe_output_field::thunk::jump`, so one proof can cover two crates.
+
+- [PeField](../verification/aeneas/PeField.lean) says what an edit of a field does,
+  and which 64 and 128-bit sums cannot overflow.
+- [PeRelocRule](../verification/aeneas/PeRelocRule.lean) turns the reference's
+  rules into the numbers that Rust computes.
 
 These parts of PE imports, exports and base relocations have no theorem:
 
@@ -2063,22 +2105,37 @@ the theorems to a whole command.
 
 ### Headers of an ordinary ELF file
 
-These theorems are parts of `HeaderClaim` ([stage 89](link-reference.md#the-stages-of-bald)), for x86-64
-files without a linker script. They are not joined into the claim yet.
+`HeaderClaims.claim` proves `HeaderClaim`, [stage 89](link-reference.md#the-stages-of-bald), for the translated
+writers of notes, headers, section names and section headers. It covers x86-64 files without a linker script, in
+the styles of GNU ld and LLD. `Supplied` lists the assumptions:
+
+* `Ready`: what the layout has to settle, in `Settled`, `Ends`, `Wired`, `Within` and `Labelled`. For example, the
+  table has room for exactly `count` rows and the spare ones, no more than 1170 rows are needed, every header ends
+  inside the file, and one loaded section with the name `.note.gnu.build-id` starts with the build ID.
+* `noted`: the reference's own note consists of the bytes that `Note` lists.
+* Bald runs the functions in the order of `Made`, and `write_build_id` changes only the ID.
+
+Nothing is said about the contents of the symbol tables, which the reference does not have. The parts are:
 
 * `HeaderRows.headers`: `write_elf_headers` makes one `PT_LOAD` for each segment of the layout, `PT_TLS` and
-  `PT_GNU_EH_FRAME` if the layout has them, and otherwise only rows that ask the kernel for nothing. `Static`
-  lists what the layout has to supply. The planned number of rows must be the number that `count` gives.
+  `PT_GNU_EH_FRAME` if the layout has them, and otherwise only rows that ask the kernel for nothing.
 * `HeaderBytes.wrote`: the file starts with these bytes, and the rest does not change.
 * `SectionNames.names`: each section header names a string that ends with a zero byte.
 * `SectionRows.table`: the header table has an empty row, a row for each output section with its offset and
   size, the symbol tables and the names.
 * `SectionBytes.wrote`: the names, zeros as padding and the table fill the end of the file.
 * `SectionPlan.planned` and `sized`: the plan puts the table behind the names, and the file ends with it.
+* `NoteBytes.written`: every note goes to the start of its section, or behind the bytes of the inputs there. The header
+  for a build ID comes last.
+* `HeaderRead` and `HeaderStage.table`: the reference reads the same headers back.
+* `HeaderStage.leaves` and `headed`: the writers succeed for any symbol tables, and leave what `Headed` asks for.
+* `HeaderImage.identified`: the reference can read the finished file, and finds the build ID in it.
+  [LinkFinishRead](../verification/LinkFinishRead.lean) says when it can read a file.
 
 `dynamic_links` and `relations` choose `sh_link`, `sh_info` and `sh_entsize`, which loaders ignore. The proofs
-only assume that they return. The records are `repr(C)`, and the models of `ehdr_bytes`, `phdr_bytes`
-and `shdr_bytes` state their layout. Rust tests compare it.
+only assume that they return, and that `add_property` adds the size of the property. The records are `repr(C)`, and
+the models of `ehdr_bytes`, `phdr_bytes` and `shdr_bytes` state their layout. Rust tests compare it. `write_notes`
+itself does not translate because `ImageMut` holds a pointer: it copies each piece of `notes` to its place.
 
 ### The ELF driver
 

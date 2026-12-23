@@ -113,6 +113,22 @@ def inTemplate (v : View) (d : Contribution) (base : Nat) : Prop :=
 
 instance (v d base) : Decidable (inTemplate v d base) := by unfold inTemplate; infer_instance
 
+/-- Whether `f` holds below `n`. A list of the numbers would be built first. -/
+def allBelow (n : Nat) (f : Nat → Bool) : Bool := (List.range n).all f
+
+@[specialize] def allBelowDirect (n : Nat) (f : Nat → Bool) : Bool := go n 0 where
+  @[specialize] go : Nat → Nat → Bool
+  | 0, _ => true
+  | k+1, i => f i && go k (i+1)
+
+theorem go_eq (f : Nat → Bool) (k i : Nat) : allBelowDirect.go f k i = (List.range' i k).all f := by
+  induction k generalizing i with
+  | zero => rfl
+  | succ k ih => rw [allBelowDirect.go,ih,List.range'_succ,List.all_cons]
+
+@[csimp] theorem all_below : @allBelow = @allBelowDirect := by
+  funext n f
+  rw [allBelow,allBelowDirect,go_eq,List.range_eq_range']
 /-- An input section at an address of the other file. -/
 structure Contents (x : Image) (v : View) (b : ByteArray) where
   atom : Nat
@@ -124,7 +140,7 @@ structure Contents (x : Image) (v : View) (b : ByteArray) where
     if d.size = 0 then True
     else if d.zero then d.tls = true ∨ v.zeros b base d.size = true ∧ v.allows (Contribution.needs d) base d.size = true
     else v.allows (Contribution.needs d) base d.size = true ∧ ∃ p ∈ v.offset b base d.size,
-      (List.range d.size).all (fun q => bytes b (p+q) == bytes d.data q || touched loose q) = true
+      allBelow d.size (fun q => bytes b (p+q) == bytes d.data q || touched loose q) = true
   thread : (origin x atom).tls = true → (origin x atom).size ≠ 0 → inTemplate v (origin x atom) base
   /-- The loader only writes whole fields of the section. -/
   kept : let d := (origin x atom)
@@ -383,7 +399,7 @@ private def Context.same (c : Context) (d : Contribution) (off a : Nat) : Bool :
   let a := a-(off-first)
   let size ← if d.flags &&& 0x20 == 0 then some step else
     ((List.range ((d.size-first)/step)).find? fun i =>
-      (List.range step).all fun j => d.data.data[first+i*step+j]? == some 0).map fun n => step*(n+1)
+      (List.range step).all fun j => d.data[first+i*step+j]? == some 0).map fun n => step*(n+1)
   let p ← c.near a size
   guard (c.fixed a size 4)
   return (c.b.extract p (p+size)).data == (d.data.extract first (first+size)).data).getD false

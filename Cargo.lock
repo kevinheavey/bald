@@ -7949,6 +7949,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-layout-bin-constructors"
+version = "1.0.0"
+dependencies = [
+ "bald-input-types",
+ "bald-layout-bin-names",
+ "bald-layout-script-input-order",
+]
+
+[[package]]
 name = "bald-layout-bin-core"
 version = "2.0.0"
 dependencies = [
@@ -8214,6 +8223,7 @@ dependencies = [
  "bald-elf-types",
  "bald-error",
  "bald-input-types",
+ "bald-layout-bin-constructors",
  "bald-layout-bin-names",
  "bald-layout-bin-order",
  "bald-layout-bin-script",
@@ -10808,6 +10818,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-llvm-irsymtab-check"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-llvm-irsymtab",
+]
+
+[[package]]
 name = "bald-llvm-locate"
 version = "1.0.0"
 dependencies = [
@@ -10867,6 +10885,7 @@ version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-dynamic-library",
+ "bald-llvm-irsymtab-check",
  "bald-llvm-lto-core",
  "bald-llvm-lto-output",
  "bald-llvm-lto-policy",
@@ -10884,6 +10903,8 @@ dependencies = [
  "bald-dynamic-library",
  "bald-error",
  "bald-execution",
+ "bald-llvm-irsymtab",
+ "bald-llvm-irsymtab-check",
  "bald-llvm-lto-core",
  "bald-llvm-lto-types",
  "bald-par",
@@ -10947,6 +10968,7 @@ dependencies = [
  "bald-dynamic-library",
  "bald-env",
  "bald-llvm-irsymtab",
+ "bald-llvm-irsymtab-check",
  "bald-llvm-lto-core",
  "bald-llvm-lto-types",
  "bald-lto-runtime-symbols",
@@ -11399,6 +11421,7 @@ version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-error-core",
+ "bald-input-file-name",
  "bald-macho-input",
  "bald-macho-load-types",
  "bald-macho-types",
@@ -12282,7 +12305,6 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-rustc-unit-name",
- "bald-symbol-pattern",
  "rustc-hash",
 ]
 
@@ -12336,6 +12358,7 @@ dependencies = [
  "bald-macho-incr-place",
  "bald-macho-incr-refs",
  "bald-macho-incr-state",
+ "bald-macho-input",
  "bald-macho-link-synthetics",
  "bald-macho-trie-node",
  "bald-macho-trie-splice",
@@ -12559,6 +12582,7 @@ name = "bald-macho-incr-pull"
 version = "5.0.0"
 dependencies = [
  "bald-input-archive",
+ "bald-input-file-name",
  "bald-input-load",
  "bald-macho-incr-changed",
  "bald-macho-incr-state",
@@ -13074,6 +13098,7 @@ version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-error-core",
+ "bald-input-file-name",
  "bald-llvm-lto",
  "bald-macho-input",
  "bald-macho-load-types",
@@ -15080,6 +15105,7 @@ name = "bald-output-dyn"
 version = "2.0.0"
 dependencies = [
  "anyhow",
+ "bald-address-domains",
  "bald-android-relocs",
  "bald-binary-read",
  "bald-elf-byteorder",
@@ -15102,6 +15128,8 @@ dependencies = [
  "bald-relink-reuse",
  "bald-reloc",
  "bald-resolve-types",
+ "bald-test-support-output-section",
+ "bald-test-support-par",
  "bald-tlsdesc",
 ]
 
@@ -15552,7 +15580,6 @@ name = "bald-output-notes"
 version = "11.0.0"
 dependencies = [
  "bald-arithmetic",
- "bald-binary-read",
  "bald-elf-types",
  "bald-layout-merge-types",
  "bald-layout-records",
@@ -17157,8 +17184,9 @@ dependencies = [
  "bald-coff",
  "bald-coff-types",
  "bald-error",
- "bald-output-field",
  "bald-pe-names",
+ "bald-pe-output-field",
+ "bald-pe-reloc-field",
  "bald-pe-resolve-target",
  "bald-pe-write-plan",
  "bald-pe-write-types",
@@ -18223,6 +18251,7 @@ dependencies = [
  "bald-pe-incr-refs",
  "bald-pe-names",
  "bald-pe-pseudo-reloc",
+ "bald-pe-reloc-field",
  "bald-pe-relocation-routing",
  "bald-pe-resolve-target",
  "bald-pe-write-plan",
@@ -18555,6 +18584,8 @@ dependencies = [
  "bald-pe-incr-refs",
  "bald-pe-incr-state",
  "bald-pe-incr-tables",
+ "bald-pe-output-field",
+ "bald-pe-reloc-field",
  "bald-pe-write-plan",
  "bald-pe-write-reloc",
  "bald-pe-write-types",
@@ -19219,6 +19250,7 @@ dependencies = [
  "bald-coff-types",
  "bald-pe-incr-model",
  "bald-pe-incr-state",
+ "bald-pe-reloc-field",
  "bald-pe-write-reloc",
 ]
 
@@ -19561,6 +19593,7 @@ dependencies = [
  "bald-pe-debug-relocations",
  "bald-pe-image-layout",
  "bald-pe-names",
+ "bald-pe-reloc-field",
  "bald-pe-relocation-routing",
  "bald-pe-resolve-target",
  "bald-pe-write-debug",
@@ -19808,6 +19841,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-output-field"
+version = "0.1.0"
+dependencies = [
+ "bald-aarch64-encoding",
+ "bald-binary-read",
+ "bald-coff-types",
+]
+
+[[package]]
 name = "bald-pe-pdb"
 version = "11.0.0"
 dependencies = [
@@ -19878,6 +19920,7 @@ dependencies = [
  "bald-pe-incr-ordered-state",
  "bald-pe-incr-pseudo-state",
  "bald-pe-names",
+ "bald-pe-reloc-field",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
  "bald-pe-write-reloc",
@@ -19900,6 +19943,8 @@ dependencies = [
  "bald-coff-types",
  "bald-error",
  "bald-parallel-write",
+ "bald-pe-output-field",
+ "bald-pe-reloc-field",
  "bald-pe-section-plan",
  "bald-pe-write-plan",
  "bald-pe-write-reloc",
@@ -19973,6 +20018,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-reloc-field"
+version = "0.1.0"
+dependencies = [
+ "bald-aarch64-encoding",
+ "bald-coff-types",
+ "bald-pe-output-field",
+]
+
+[[package]]
 name = "bald-pe-relocation-routing"
 version = "3.0.0"
 dependencies = [
@@ -19980,7 +20034,9 @@ dependencies = [
  "bald-coff-types",
  "bald-error",
  "bald-parallel-write",
+ "bald-pe-output-field",
  "bald-pe-range-thunks",
+ "bald-pe-reloc-field",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
  "bald-pe-write-reloc",
@@ -20668,9 +20724,10 @@ dependencies = [
  "bald-binary-read",
  "bald-coff-types",
  "bald-error",
- "bald-output-field",
  "bald-par",
  "bald-pe-fast-reloc",
+ "bald-pe-output-field",
+ "bald-pe-reloc-field",
  "bald-pe-write-plan",
  "bald-test-support-par",
 ]

@@ -3,12 +3,14 @@
 # scripts/crates-aeneas-wasm.toml for the keys.
 
 [models]
+"bald_layout_script_input_order.tree_order" = "fail"
+"alloc.slice.Slice.sort_by" = "fun s f => bald_par.sort.stable (fun a b => do let (o, _) ← coreopsfunctionFnMutFPairShared0TSharedTOrderingInst.call_mut f (a, b); ok o) s"
 "core.char.methods.Char.is_digit" = "fun c r => do let d ← core.char.methods.Char.to_digit c r; ok d.isSome"
 "core.slice.Slice.last" = "fun s => ok s.val.getLast?"
+"Shared0U64.Insts.CoreOpsBitBitAndU64U64.bitand" = "fun x y => ok (x &&& y)"
 "core.slice.SliceArray.as_flattened" = "fun s => if h : (s.val.flatMap (·.val)).length ≤ Std.Usize.max then ok (.from _ h) else fail .panic"
 "U32.Insts.CoreHashHash.hash" = "fail"
 "core.intrinsics.size_of" = "fail .undef"
-"alloc.string.String.Insts.CoreFmtDebug.fmt" = "fail"
 "anyhow.error.Error.msg" = "fail"
 "bald_par.Once" = "T"
 "bald_output_apply_merge.undefined" = "fail"
@@ -88,6 +90,12 @@ fun places hash same => do
 "add_place" = "fun places hash place => ok ((hash, place) :: places)"
 # A filter for names that no input refers to. Providers are chosen without it.
 "bald_resolve_queries.NameQueries" = "Unit"
+# The signatures of one shard as a list. hashbrown finds an entry if the key comparison accepts one.
+"Signatures" = "List (Std.U64 × Std.U32)"
+"Signatures.repeats" = "fun seen confirm len => ok (decide ((confirm, len) ∈ seen), if (confirm, len) ∈ seen then seen else (confirm, len) :: seen)"
+# A cursor that only fetches memory early.
+"Ahead" = "Unit"
+"Ahead.step" = "fun ahead => ok ahead"
 # The first NUL, whichever SIMD path finds it.
 "nul_len" = "fun s => ok (Std.Usize.ofNatCore (s.val.findIdx (·.val = 0)) (by have := s.property; have := List.findIdx_le_length (p := fun x : Std.U8 => decide (x.val = 0)) (xs := s.val); scalar_tac))"
 # A ragged table is the list of its rows, which always fit in memory.
@@ -103,6 +111,8 @@ fun places hash same => do
 "std.ffi.os_str.OsString.Insts.CoreConvertFromShared0T.from" = "coreconvertAsRefTOsStrInst.as_ref"
 "Str.Insts.CoreConvertAsRefOsStr.as_ref" = "fun s => ok s.val"
 "std.path.PathBuf.Insts.CoreDefaultDefault.default" = "ok []"
+"Shared0Slice.Insts.CoreDefaultDefault.default" = "ok (Slice.new T)"
+"alloc.string.String.Insts.CoreFmtDebug.fmt" = "fail"
 "alloc.string.String.Insts.CoreDefaultDefault.default" = 'ok ""'
 "std.path.PathBuf.Insts.CoreConvertFromShared0T.from" = "coreconvertAsRefTOsStrInst.as_ref"
 "std.path.PathBuf.Insts.CoreConvertFromOsString.from" = "fun s => ok s"
@@ -433,6 +443,16 @@ opaque = ["crate::put_narrow", "crate::swap_headers", "crate::ehdr_bytes", "crat
 cases = "ProgramHeaderCases"
 modules = { Straight = [], FileParts = [], HeaderRows = ["segments", "headers"], HeaderBytes = ["wrote"] }
 
+[output-notes]
+roots = ["crate::notes", "crate::note_offset"]
+include = ["bald_elf_types::_", "bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::index", "bald_layout_merge_types::_::is_nobits", "bald_layout_merge_types::HostedInputs", "bald_layout_merge_types::SectionOrigin", "bald_output_section_bits::_", "bald_address_domains::_", "bald_id::_", "bald_arithmetic::align_up_pow2", "bald_layout_records::GnuProperty", "bald_layout_records::_::encoded_size", "bald_layout_records::_::payload_size", "bald_layout_records::Payload"]
+opaque = ["crate::add_property"]
+# The bytes of a property. Only their number matters.
+functions = ["add_property"]
+uses = ["output-apply-types", "output-section-headers", "output-program-headers"]
+cases = "NoteCases"
+modules = { Straight = [], FileParts = [], NoteBytes = ["written"], HeaderRead = ["read_table", "read_header", "magic"], HeaderStage = ["table", "leaves", "headed"], HeaderImage = ["readable", "identified"], HeaderClaims = ["claim"] }
+
 [layout-segments]
 roots = ["crate::default_segments", "crate::has_load_payload", "crate::mapped_load_count", "crate::omit_empty_loads", "crate::own_indices", "crate::next_overlap", "crate::execute_only"]
 include = ["bald_arithmetic::_", "bald_address_domains::_", "bald_layout_merge_types::_", "bald_elf_types::_", "bald_output_section_bits::_", "bald_layout_placement::Segment"]
@@ -541,12 +561,11 @@ cases = "SectionAssertCases"
 modules = { LoopRounds = [], SectionAssert = ["recognized", "kept", "assigned"] }
 
 [layout-bin-chunks]
-roots = ["crate::lookup::_::merge_type", "crate::lookup::_::first_match", "crate::_::first", "crate::PackedClass::new", "crate::PackedClass::get", "bald_layout_bin_names::_::classify"]
-include = ["bald_layout_bin_names::_", "bald_layout_section_init::_", "bald_elf_types::_", "bald_layout_bin_script::ContribRank", "bald_layout_bin_script::_::eq", "bald_script_sections::InputSpecId", "bald_script_sections::_::eq"]
-types = ["bald_arithmetic.Pow2Alignment"]
+roots = ["crate::lookup::_::merge_type", "crate::lookup::_::first_match", "crate::_::first", "crate::PackedClass::new", "crate::PackedClass::get", "crate::_::reserve", "crate::choose_run", "bald_layout_bin_names::_::classify"]
+include = ["bald_arithmetic::_", "bald_layout_bin_names::_", "bald_layout_section_init::_", "bald_elf_types::_", "bald_layout_bin_script::ContribRank", "bald_layout_bin_script::_::eq", "bald_script_sections::InputSpecId", "bald_script_sections::_::eq"]
 opaque = ["crate::lookup::same_name"]
 cases = "ChunkTypesCases"
-modules = { Straight = [], ChunkTypes = ["merge_exact", "grouping", "uniform", "classified", "found", "folded_arrays_match"], ClassWords = ["read_back"] }
+modules = { Straight = [], ChunkTypes = ["merge_exact", "grouping", "uniform", "classified", "found", "folded_arrays_match"], ClassWords = ["read_back"], RunPacking = ["placeAll_exact"], AlignUp = [], ChunkRuns = ["reserve_exact", "choose_exact", "holds_next", "holds_first"] }
 
 [elf-stack-policy]
 roots = ["crate::default_execstack", "crate::verdict", "crate::note"]
@@ -669,7 +688,7 @@ modules = { Straight = [], HintedNames = ["lookup_exact", "new_exact", "section_
 roots = ["crate::append"]
 include = ["bald_arithmetic::_", "bald_elf_types::_", "bald_layout_merge_types::_", "bald_address_domains::_", "bald_output_section_bits::_"]
 cases = "SectionAppendCases"
-modules = { Straight = [], RunPacking = ["placeAll_exact"], SectionAppend = ["append_exact", "filled_apart"] }
+modules = { Straight = [], RunPacking = ["placeAll_exact"], AlignUp = [], SectionAppend = ["append_exact", "filled_apart"] }
 
 [output-apply-x86-64-section]
 roots = ["crate::run", "crate::_::new"]
@@ -788,3 +807,48 @@ functions = [
 ]
 cases = "X86ApplyCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], ApplyStore = [], ApplyValue = [], ApplyFields = [], ApplyRule = ["written"], ApplyEdit = [], ApplyTls = ["gd_small", "gd_large", "gd_form", "general_dynamic"], ApplyTlsForms = [], ApplyTlsWritten = ["initial_exec", "descriptor", "descriptor_call"], ApplyTlsModule = ["local_dynamic"], ApplyTlsSlot = ["keeps_offset", "keeps_index", "keeps_descriptor", "general_dynamic_slot", "descriptor_slot"], ApplyGot = ["relax_load", "relax_call", "relax_jump", "relax_immediate", "relax_load_immediate", "keep_load", "keep_arithmetic", "keep_branch", "direct_written"], ApplyStatic = ["fixed_finds"], ApplyRow = ["store_written"], ApplyPlain = ["field_step"], ApplyMerged = ["general_merged", "merged_written", "row_erased", "row_flipped", "row_applied"], LinkBytes = [], LinkFields = [], ApplyRun = ["Turns.run"], ApplySection = ["section_written"], ApplyImage = ["new_settled", "static_known"] }
+
+[resolve-comdat]
+roots = ["crate::walk_shard", "crate::file_mask"]
+include = ["bald_input_types::_", "bald_input_origin::Origin", "bald_elf_types::_", "bald_elf_abi::_"]
+opaque = ["crate::Signatures", "crate::_::repeats", "crate::Ahead", "crate::_::step"]
+types = ["bald_input_decompress.sections.Overrides", "bald_input_facts.section_sizes.SectionSizes", "bald_input_facts.symbol_features.SymbolFeatures", "bald_input_relocations.lazy.LazyRelocations", "bald_input_relocations.RelaTables", "bald_input_storage.LinkStorage", "bald_section_class.SectionClass", "bald_section_class.features.NameFlags", "bald_section_class.features.SectionFeatures"]
+cases = "ComdatWalkCases"
+modules = { Straight = [], ComdatWalk = ["walk_exact", "mask_exact"], ComdatOwners = ["discarded_exact"] }
+
+[resolve-shards]
+roots = ["crate::resolve_symbol"]
+include = ["bald_input_types::_", "bald_input_origin::Origin", "bald_input_origin::_::extraction_order", "bald_input_origin::_::loaded_before", "bald_input_origin::_::load_order", "bald_elf_types::_", "bald_elf_abi::_", "bald_arithmetic::_", "bald_resolve_types::_", "bald_resolve_binding::_", "bald_resolve_shard_state::_"]
+types = ["bald_global_name.ShortBytes", "bald_input_decompress.sections.Overrides", "bald_input_facts.section_sizes.SectionSizes", "bald_input_facts.symbol_features.SymbolFeatures", "bald_input_relocations.lazy.LazyRelocations", "bald_input_relocations.RelaTables", "bald_input_storage.LinkStorage", "bald_section_class.SectionClass", "bald_section_class.features.NameFlags", "bald_section_class.features.SectionFeatures"]
+cases = "SymbolStepCases"
+modules = { Straight = [], SymbolStep = ["step_exact"], SymbolWalk = ["settled"], SymbolWinner = ["winner_exact"] }
+
+[layout-bin-constructors]
+roots = ["crate::sort_gnu_inits"]
+include = ["bald_layout_bin_names::InitPriority", "bald_layout_bin_names::_::gnu_compare", "bald_layout_bin_names::_::cmp", "bald_layout_bin_names::_::eq", "bald_layout_bin_names::_::clone", "bald_layout_bin_names::_::GNU_DEFAULT", "bald_input_types::InputSectionId", "bald_input_types::FileId", "bald_input_types::SectionId", "bald_input_types::_::cmp", "bald_input_types::_::clone"]
+opaque = ["bald_layout_script_input_order::tree_order"]
+parallel = true
+cases = "ConstructorOrderCases"
+modules = { Straight = [], ConstructorOrder = ["Below.away", "sorted_first"], ConstructorSort = ["below_exact", "sort_exact"] }
+
+[layout-script-input-order]
+roots = ["crate::init_priority_of"]
+cases = "InitPrioritiesCases"
+modules = { Straight = [], LoopRounds = [], InitPriorities = ["decimal_exact", "priority_exact", "suffix_exact", "number_read"] }
+
+[reloc-scan-x86-64-classes]
+roots = ["crate::build_rclass"]
+include = ["bald_elf_types::_"]
+cases = "ScanClassCases"
+modules = { Straight = [], LoopRounds = [], ScanClasses = ["static_class"] }
+
+# The error messages, and what a symbol of another module needs, stay arbitrary.
+[reloc-scan-x86-64]
+uses = ["reloc-scan-x86-64-classes"]
+labels = true
+roots = ["crate::_::site", "crate::_::class_of"]
+include = ["bald_reloc_scan::_", "bald_reloc_scan_loop::_", "bald_x86_got_relax::_", "bald_elf_types::_", "bald_elf_abi::_", "bald_input_types::_", "bald_got_key::_", "bald_resolve_types::_", "bald_reloc_records::_", "bald_reloc_scan_x86_64_classes::RC_KNOWN", "bald_reloc_scan_x86_64_classes::RC_PIE_ABS", "bald_reloc_scan_x86_64_classes::RC_FULL", "bald_reloc_scan_x86_64_classes::RK_SHIFT", "bald_reloc_scan_x86_64_classes::RK_PLTCALL", "bald_reloc_scan_x86_64_classes::RK_MASK"]
+opaque = ["bald_reloc_scan::pic_error", "bald_reloc_scan::absolute_pc_error", "bald_input_types::_::sym_display_name", "bald_input_types::_::section_name", "bald_input_types::_::section_bytes", "bald_reloc_scan::import_filter::_", "crate::direct_binding_error", "crate::unsupported_imported_tls", "bald_reloc_scan::x86_errors::shared_local_exec", "bald_reloc_scan::x86_errors::unsupported_relocation", "bald_reloc_scan::x86_errors::symbol_name", "bald_reloc_scan::symbol_name", "crate::fixed_target", "crate::record_interposable_import", "crate::_::import_need", "bald_reloc_scan_loop::demands::_::import", "bald_reloc_scan_loop::demands::_::local_call"]
+arbitrary = true
+cases = "ScanCases"
+modules = { ScanForms = ["tlsgd_exact"], ScanLocal = ["tlsld_exact"], ScanLoads = ["gottpoff_exact", "tlsdesc_exact"], ScanEvex = ["evex_exact"], ScanStatic = [], ScanCalls = ["call"], ScanFull = [], ScanAccess = ["access"], ScanSite = [], ScanTypes = ["no_slot"] }

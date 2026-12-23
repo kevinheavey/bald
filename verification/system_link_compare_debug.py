@@ -97,6 +97,10 @@ def written(data, at, form, value):
     return bytes(out)
 
 
+# How many files one process checks.
+BATCH = 64
+
+
 class Checker:
     def __init__(self, tool, bench, where):
         self.tool, self.bench, self.where, self.serial = tool, bench, where, 0
@@ -122,6 +126,30 @@ class Checker:
         path.write_bytes(data)
         self(path, argv, *options, wrong=wrong, cwd=cwd)
         path.unlink()
+
+    def missed(self, good, copies, argv, *options):
+        """Check many changed copies of a file that has to be right, in a few processes.
+        `copies` has a name, bytes and a needle for each. Return those that are not rejected."""
+        def batch(number):
+            some = copies[number:number+BATCH]
+            paths = [self.where/f"copy{self.serial}-{number+i}" for i in range(len(some))]
+            for path, (_, data, _) in zip(paths, some):
+                path.write_bytes(data)
+            args = [self.tool, "--each", str(good), *map(str, paths), "--", *options, "--", *argv]
+            p = subprocess.run(args, text=True, capture_output=True, timeout=300)
+            lines = [line[3:].split(" ", 1) for line in p.stdout.splitlines() if line.startswith("== ")]
+            what = (p.returncode, lines, p.stderr, argv, options)
+            require(p.returncode == 0 and not p.stderr and len(lines) == 1+len(some), what)
+            require(lines[0] == ["0", ""], what)
+            for path in paths:
+                path.unlink()
+            return [(name, code, text) for (name, _, needle), (code, text) in zip(some, lines[1:])
+                    if not (code == "1" and text.startswith("wrong ") and needle in text)]
+        self.serial += 1
+        with ThreadPoolExecutor(os.cpu_count()) as pool:
+            found = [m for part in pool.map(batch, range(0, len(copies), BATCH)) for m in part]
+        self.rejected += len(copies)-len(found)
+        return found
 
     def style(self, who):
         return f"--linker={who if who in ('gnu', 'lld') else 'bald'}"
@@ -371,17 +399,7 @@ def scan(check, where):
               if p not in headers and (text[0] <= p < text[1] or not any(a <= p < b for a, b in runs))]
     places += [(p, bit) for p, (row, at) in headers.items() for bit in sorted({1, 1 << (row[10]//64+at) % 8})
                if not harmless(data, row, at, bit)]
-    with ThreadPoolExecutor(os.cpu_count()) as pool:
-        def one(place):
-            path = where/"byte{}-{}".format(*place)
-            path.write_bytes(flipped(data, *place))
-            try:
-                check(path, argv, wrong="")
-            except AssertionError as e:
-                return place, e.args[0][1][:3]
-            finally:
-                path.unlink()
-        missed = [m for m in pool.map(one, places) if m]
+    missed = check.missed(where/"app", [(p, flipped(data, *p), "") for p in places], argv)
     require(not missed, missed)
     require(len(places) > 1500, len(places))
 
@@ -790,18 +808,9 @@ def objects(check, where):
             spare.update(range(r[10]+24, r[10]+32) if r[1] == 8 or r[5] == 0 else ())
         places = [p for p in range(turn, len(data), 5) if p not in spare]
 
-        def changed_byte(p):
-            path = where/f"byte{p}"
-            path.write_bytes(flipped(data, p))
-            try:
-                check(path, [*flavor, *argv], style, wrong="")
-            except AssertionError as e:
-                return p, e.args[0][1][:3]
-            finally:
-                path.unlink()
-
-        with ThreadPoolExecutor(os.cpu_count()) as pool:
-            missed = [m for m in pool.map(changed_byte, places) if m]
+        (where/"same.o").write_bytes(data)
+        copies = [(p, flipped(data, p), "") for p in places]
+        missed = check.missed(where/"same.o", copies, [*flavor, *argv], style)
         require(not missed, (who, missed))
         # An archive in front of its user, and a member that changed after the link.
         library = where/"lib.a"
@@ -1022,7 +1031,6 @@ def retained(check, where):
     objects = [assembled(where, "first", RETAINED), assembled(where, "second", RETAINED_MORE)]
     linkers = {**check.bench.linkers, "bald as lld": str(lld)}
     names = "gnu", "lld", "bald", "bald as lld"
-    jobs = []
     for who, mode in itertools.product(names, (["-static"], ["-pie", "--no-dynamic-linker"])):
         out = where/f"{who}{mode[0]}"
         argv = [*(["--flavor=ld.lld"] if who == "bald as lld" else []), *mode, "--no-gc-sections", "-e", "_start", "--emit-relocs", *objects]
@@ -1030,7 +1038,8 @@ def retained(check, where):
         run(linkers[who], *own, *[a for a in argv if not a.startswith("--flavor")], "-o", str(out))
         check(out, argv, check.style(who))
         data = out.read_bytes()
-        wrong = lambda what, bad, part, argv=argv, who=who, mode=mode[0]: jobs.append(((who, mode, *what), bad, argv, check.style(who), part))
+        copies = []
+        wrong = lambda what, bad, part, copies=copies: copies.append((what, bad, part))
         tables = [r for r in rows(data) if r[1] == 4 and not r[2] & 2]
         require(len(tables) >= 4 or who == "lld", (who, mode, tables))
         kept = "retained relocations"
@@ -1058,6 +1067,8 @@ def retained(check, where):
         # The bytes at a record's place.
         for name, offset in ((".debug_addr", 8), (".data", 8)) if mode == ["-static"] else ((".debug_addr", 8),):
             wrong((name, offset), flipped(data, span(data, name)[0]+offset), "")
+        missed = check.missed(out, copies, argv, check.style(who))
+        require(not missed, (who, mode, missed))
         # Nothing vouches for the dynamic records but the program.
         plain = where/f"{out.name} plain"
         run(linkers[who], *own, *[a for a in argv if a != "--emit-relocs" and not a.startswith("--flavor")], "-o", str(plain))
@@ -1066,15 +1077,6 @@ def retained(check, where):
         check(out, [*argv, "--strip-all"], check.style(who), unsupported="--emit-relocs")
         check(out, [*argv, "--icf=all"], check.style(who), unsupported="folded functions")
 
-    def one(job):
-        what, bad, argv, style, part = job
-        try:
-            check.damaged(bad, argv, style, wrong=part)
-        except AssertionError as e:
-            return what, e.args[0][1][:3]
-    with ThreadPoolExecutor(os.cpu_count()) as pool:
-        missed = [m for m in pool.map(one, jobs) if m]
-    require(not missed, missed)
     (where/"library.c").write_text(LIBRARY)
     (where/"program.cc").write_text(THROWS)
     run("gcc", "-g", "-O1", "-fPIC", "-c", str(where/"library.c"), "-o", str(where/"library.o"))

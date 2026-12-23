@@ -72,8 +72,8 @@ fn patch_with(
         let member = members.get(name).copied().unwrap_or(name);
         let path = |path: &str| paths.get(path).copied();
         let moved = path(member).map(str::to_owned).or_else(|| {
-            let (archive, rest) = member.split_once('(')?;
-            path(archive).map(|new| format!("{new}({rest}"))
+            // Either part may hold parentheses.
+            (member.match_indices('(')).find_map(|(at, _)| Some(format!("{}{}", path(&member[..at])?, &member[at..])))
         });
         moved.or_else(|| (member != name).then(|| member.to_owned()))
     };

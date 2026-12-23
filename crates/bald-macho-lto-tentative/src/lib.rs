@@ -55,7 +55,9 @@ pub fn load_overrides(state: &mut LoadedState<'_>, lto: &Session) -> Result<bool
             return Ok(false);
         }
         let mut asked: FxHashSet<(String, &[u8])> = FxHashSet::default();
-        let archive = |member: &str| member.split_once('(').map_or(member, |(archive, _)| archive).to_owned();
+        let archive = |member: &str| {
+            bald_input_file_name::archive_member(member).map_or(member, |(archive, _)| archive).to_owned()
+        };
         let mut native = Vec::new();
         for (index, member) in state.archive_members.iter().enumerate() {
             let archive = archive(member.name());

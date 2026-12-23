@@ -276,6 +276,37 @@ them by comparing programs with the other linkers:
 - which names a version script or dynamic list matches
 - what the program does with the machine code of PLT entries
 
+### Which inputs it has
+
+These results start at the command line and hold for every image that `prepare` returns.
+[`settleNames_exact`](../verification/SystemLinkPrepareProofs.lean) covers files and names,
+[`prepare_sections`](../verification/SystemLinkPrepareProofs.lean) sections, and
+[`SystemLinkChosenProofs`](../verification/SystemLinkChosenProofs.lean) what follows for the finished file.
+
+- **Files.** Each file of the link had a reason when it was read ([`Reason`](../verification/SystemLinkSelectProofs.lean)).
+  An archive member supplies a name that is still missing. A library has a new SONAME, and is either wanted in any case
+  or supplies a missing name. The search follows GNU ld's order (`Settles`) or
+  [LLD's](../verification/SystemLinkLazyProofs.lean) (`Rules`), and both leave no choice. When GNU ld's search leaves
+  a group, nothing in it is wanted any more.
+- **Archives.** Candidates are [the ELF members of the archive](../verification/SystemLinkArchiveProofs.lean), in its order.
+  Their bytes are those of the member, also in thin and nested archives.
+- **Libraries.** DT_NEEDED lists the chosen libraries in the order of the search, without repetition (`needed_chosen`).
+  Without groups this is [the order of the command line](../verification/SystemLinkLibraryProofs.lean). Bald's loop over the libraries
+  [keeps the same ones](../verification/SystemLinkRetentionProofs.lean) if it gets the same use bits.
+  In LLD's order, collecting sections also drops a library that the command names only with --as-needed, unless
+  [a section that stays needs one of its names](../verification/SystemLinkPrepareProofs.lean) (`Remains`).
+- **Definitions.** [The best definition owns a name](../verification/SystemLinkWinnerProofs.lean): first a script's, then a strong one, then
+  tentative storage, a weak one and a library's. Among equals the first file wins.
+- **Tentative definitions.** Their storage has the greatest size and alignment that any object asks for, and holds zeros at the
+  start (`common_loaded`).
+- **Sections.** Collection keeps [exactly the sections that are needed](../verification/SystemLinkLiveProofs.lean) (`Kept`), unchanged and in
+  input order. The unwind records of a function stay exactly if its code does, and
+  [keep their bytes and order](../verification/SystemLinkFrameProofs.lean).
+- **Weak imports.** An import is weak in the file exactly if no object needs it (`import_binding`). If the loader finds nothing for it,
+  its GOT entry is zero ([`Names.weak_zero`](../verification/SystemLinkDirectory.lean)).
+- **Exports.** The file defines its exports and copies of library data, and nothing else. A program publishes only
+  what a library mentions or an option asks for.
+
 ## Comparing other linkers
 
 `LinkReferenceCompare FILE ARGUMENT...` checks whether an x86-64 file from

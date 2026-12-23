@@ -50,7 +50,7 @@ export LEAN_PATH=$(mktemp -d)
     LinkReferenceDynamicExitProofs LinkReferenceDynamicCompareScopeProofs LinkReferenceDynamicComparePointersProofs \
     LinkReferenceDynamicZeroProofs LinkReferenceDynamicLocalProofs LinkReferenceDynamicProtectionProofs LinkReferenceDynamicHashProofs \
     LinkReferenceDynamicFixedProofs LinkReferenceDynamicVisibilityProofs LinkReferenceDynamicWeakProofs LinkReferenceDynamicSymbolicProofs \
-    LinkReferenceDynamicSelectionProofs LinkReferenceDynamicArrayProofs LinkReferenceDynamicVersionScriptProofs)
+    LinkReferenceDynamicInputJobProofs LinkReferenceDynamicArrayProofs LinkReferenceDynamicVersionScriptProofs)
 ref="$LEAN_PATH/LinkReferenceDynamicMain"
 echo 'long count = 17;' | gcc -x c -fPIC -c -o count.o -
 "$ref" -o count.so -shared -soname count.so count.o
@@ -568,13 +568,14 @@ LLD's default lazy search keeps a satisfied tentative definition.
 
 The [storage proofs](../verification/LinkReferenceDynamicCommonProofs.lean)
 cover both maxima, ordinary overrides, live names, alignment, disjointness
-and the initial zero value of every requested byte across lazy calls.
+and, for [the finished file](../verification/LinkReferenceDynamicInputJobProofs.lean),
+the initial zero value of every requested byte across lazy calls.
 The [comparison](../verification/link_dynamic_common.py) exercises
 shared objects, PIEs, libc startup, archive upgrades and repaired output.
 
 A mandatory declaration makes a
 shared import strong. An unversioned weak reference can remain unresolved.
-The [proofs](../verification/LinkReferenceDynamicWeakProofs.lean) connect
+The [proofs](../verification/LinkReferenceDynamicInputJobProofs.lean) connect
 the binding to the decoded dynamic symbol and show that a missing weak
 definition leaves a zero GOT word after any call history. Code must test
 for absence before calling. The [replay](../verification/link_dynamic_weak.py)
@@ -687,8 +688,8 @@ readelf -Wd local.so
 The [selector](../verification/LinkReferenceDynamicSelection.lean)
 retains the first needed occurrence of each SONAME. The
 [proofs](../verification/LinkReferenceDynamicSelectionProofs.lean)
-characterize the demand at each decision and connect the unique,
-ordered names to the decoded dependency list. The
+characterize the demand at each decision and [connect the unique,
+ordered names](../verification/LinkReferenceDynamicInputJobProofs.lean) to the decoded dependency list. The
 [replay](../verification/link_dynamic_needed.py) compares with GNU ld,
 LLD and the corresponding Bald modes, including cases where the two
 orders select different providers. The replay also checks DSO-only
@@ -733,8 +734,8 @@ other symbols sharing a live section stay private unless needed.
 `-E` or `--export-dynamic` publishes all visible definitions.
 `--no-export-dynamic` restores the default. The
 [proof](../verification/LinkReferenceDynamicPieExportProofs.lean)
-relates these names to dependency reachability and shows that filtering
-the regular definitions preserves each COPY relocation's symbol.
+relates these names to dependency reachability.
+[`LinkReferenceDynamicPieJob`](../verification/LinkReferenceDynamicPieJob.lean) shows that filtering the regular definitions preserves each COPY relocation's symbol.
 
 For ordinary DSOs, plugins and freestanding PIEs, `--gc-sections` uses
 the [reachability graph](../verification/LinkReferenceDynamicGcOrdinary.lean)

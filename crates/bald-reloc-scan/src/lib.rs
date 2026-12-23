@@ -606,9 +606,9 @@ pub fn tlsdesc_relaxable(sec: &[u8], r_offset: u64, apx: bool, x32: bool) -> boo
     let (rex, opcode, modrm) = (sec[off - 3], sec[off - 2], sec[off - 1]);
     // REX.W, optionally REX.R for %r8-%r15; RIP-relative operand (mod 00,
     // rm 101) is what makes the displacement this relocation's field.
-    // x32 can request a 32-bit destination with REX.W clear.
+    // x32 can request a 32-bit destination with REX.W clear. A set REX2.M0 makes it a jump.
     let prefix = if apx {
-        sec[off - 4] == 0xd5 && rex & 0x08 != 0
+        sec[off - 4] == 0xd5 && rex & 0xbb == 0x08
     } else {
         matches!(rex, 0x48 | 0x4c) || x32 && matches!(rex, 0x40 | 0x44)
     };

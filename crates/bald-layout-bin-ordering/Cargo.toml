@@ -27,6 +27,7 @@ bald-call-graph-sort.workspace = true
 bald-call-graph-types.workspace = true
 bald-error.workspace = true
 bald-input-types.workspace = true
+bald-layout-bin-constructors.workspace = true
 bald-layout-bin-names.workspace = true
 bald-layout-bin-order.workspace = true
 bald-layout-bin-section-order.workspace = true

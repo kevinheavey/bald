@@ -205,7 +205,7 @@ theorem wrote {l : ElfHeaderLayout} (st : Static l) (par : bald_par.Par) (out : 
     (sections : 0 < shnum.val ∧ shnum.val < 2 ^ 32) (there : 0 < shoff.val) (space : 64 + 56 * l.phnum.val ≤ out.val.length) :
     ∃ (v : Slice Std.U8) (h : bald_elf_abi.Ehdr) (rows : List Phdr), write_elf_headers par out l shoff shnum = ok (.Ok (),v) ∧
       v.val = ehdrBytes h ++ rows.flatMap phdrBytes ++ out.val.drop (64 + 56 * l.phnum.val) ∧
-      Header l shoff shnum h ∧ Table l rows ∧ rows.length = l.phnum.val := by
+      Header l shoff shnum h ∧ Table l rows ∧ rows.length = l.phnum.val ∧ ∃ made, program_headers l = ok (.Ok made) ∧ made.val = rows := by
   obtain ⟨h,run1,good⟩ := header st shoff shnum some_ room sections there
   obtain ⟨rows,run2,table,size⟩ := headers st room planned
   obtain ⟨a,run3,va⟩ := ehdr_run h
@@ -222,7 +222,7 @@ theorem wrote {l : ElfHeaderLayout} (st : Static l) (par : bald_par.Par) (out : 
     have : (Slice.len (alloc.vec.Vec.deref rows)).val = l.phnum.val := by rw [Slice.len_val]; exact (congrArg List.length de).trans size
     rw [this]
     exact Nat.mod_eq_of_lt l.phnum.hBounds
-  refine ⟨v,h,rows.val,?_,by rw [vv,la,lb,va,vb],good,table,size⟩
+  refine ⟨v,h,rows.val,?_,by rw [vv,la,lb,va,vb],good,table,size,rows,run2,rfl⟩
   unfold write_elf_headers
   simp only [run1,run2,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,st.script]
   unfold write_headers

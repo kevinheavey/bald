@@ -46,6 +46,7 @@ pub fn write_dynamic<'link>(
     let got_addr = layout.synthetic.got_addr;
     let metadata = &dynamic.metadata;
     let sections = &dynamic.layout;
+    let linker_contents = &layout.sections.linker_contents;
     let dynamic_symbols = write_symbols(par, cache, out, files, resolution, layout, dynamic, interp_path)?;
     write_hash_tables(
         out,
@@ -158,6 +159,7 @@ pub fn write_dynamic<'link>(
         bald_output_reloc_order::sort(par, &mut out[start..end], arch, &dynamic_symbols, false, true);
     }
     let relocation_section = sections.rela_dyn_sec.map(|id| &outsecs[id]).filter(|section| !section.is_nobits());
+    let relocation_size = sections.rela_dyn_sec.map_or(0, |id| own_size(outsecs, linker_contents, id));
     let packed = relocation_section.zip(std::num::NonZeroU64::new(sections.android_reloc_count));
     if let Some(section) = relocation_section
         && (metadata.lld || files.iter().any(|file| file.symbol_features.has_ifunc()))
@@ -169,7 +171,7 @@ pub fn write_dynamic<'link>(
             sections
                 .input_relocations
                 .as_ref()
-                .map_or(section.size, |groups| groups.pool_count() * arch.reloc_entry_size()) as usize
+                .map_or(relocation_size, |groups| groups.pool_count() * arch.reloc_entry_size()) as usize
         };
         bald_output_reloc_order::sort(
             par,
@@ -216,7 +218,7 @@ pub fn write_dynamic<'link>(
         Some(bald_android_relocs::pack_into(
             out,
             section.offset,
-            section.size,
+            relocation_size,
             count.get(),
             !arch.is_32bit(),
             arch.uses_rela(),
@@ -275,16 +277,23 @@ pub fn write_dynamic<'link>(
         },
     )?;
     if arch.big_endian() {
-        swap_tables(par, out, arch, outsecs, sections, metadata.plt_syms.len() as u64);
+        swap_tables(par, out, arch, (outsecs, linker_contents), sections, metadata.plt_syms.len() as u64);
     }
     Ok(addends)
+}
+
+/// The size of the linker's own contents at the start of a section. Inputs of
+/// its name may follow them, whose copies run beside this writer.
+fn own_size(outsecs: &[OutputSection], own: &[(OutputSectionId, u64, u64)], id: OutputSectionId) -> u64 {
+    let size = outsecs[id].size;
+    own.iter().find(|&&(section, start, _)| section == id && start == 0).map_or(size, |&(_, _, end)| end.min(size))
 }
 
 fn swap_tables(
     par: &bald_par::Par,
     out: &mut ImageMut<'_>,
     arch: Arch,
-    outsecs: &[OutputSection],
+    (outsecs, linker_contents): (&[OutputSection], &[(OutputSectionId, u64, u64)]),
     sections: &bald_layout_types::DynamicLayout,
     plt_count: u64,
 ) {
@@ -293,13 +302,11 @@ fn swap_tables(
     let relocation = if arch.uses_rela() { class.rela } else { class.rel };
     let mut bytes = |section: Option<OutputSectionId>, swap: &dyn Fn(&mut [u8])| {
         if let Some(id) = section.filter(|&id| !outsecs[id].is_nobits()) {
-            let section = &outsecs[id];
-            let start = section.offset.get() as usize;
-            let size = sections
-                .input_relocations
-                .as_ref()
-                .filter(|groups| groups.pool == id)
-                .map_or(section.size, |groups| groups.pool_count() * arch.reloc_entry_size());
+            let start = outsecs[id].offset.get() as usize;
+            let size = sections.input_relocations.as_ref().filter(|groups| groups.pool == id).map_or_else(
+                || own_size(outsecs, linker_contents, id),
+                |groups| groups.pool_count() * arch.reloc_entry_size(),
+            );
             swap(&mut out[start..start + size as usize]);
         }
     };
@@ -329,3 +336,6 @@ fn swap_tables(
     bytes(sections.gnu_version_d_sec, &|b| swap_verdef::<false>(b));
     bytes(Some(sections.dynamic_sec), &|b| swap_records(par, b, class.dyn_));
 }
+
+#[cfg(test)]
+mod tests;

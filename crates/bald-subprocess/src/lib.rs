@@ -268,6 +268,7 @@ pub fn notify_parent(Completion(mut writer): Completion) -> std::io::Result<()> 
     // The parent exits on the success byte. Teardown must outlive it.
     #[cfg(target_os = "linux")]
     let _ = nix::sys::prctl::set_pdeathsig(None);
+    bald_process_lifetime::unix::outlive_link();
     writer.write_all(&[1])?;
     drop(writer);
     // Let the parent exit before teardown takes this CPU. With one CPU the

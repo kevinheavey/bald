@@ -230,3 +230,41 @@ fn archive_members_of_one_name_are_patched_apart() {
         }
     }
 }
+
+/// A definition that moves from an object before an archive to one after it
+/// leaves its name undefined where the archive is read, whose member then
+/// defines it.
+#[test]
+fn a_definition_moved_past_an_archive_selects_its_member() {
+    skip_unless!(tools());
+    let define = |name: &str, value: u32| {
+        format!(".globl {name}\n.weak_definition {name}\n.p2align 2\n{name}: mov w0, #{value}\nret\n")
+    };
+    let object = |body: &str| format!(".text\n{body}.subsections_via_symbols\n");
+    for incremental in [false, true] {
+        let t = Project::new();
+        t.compile("a", &object(".globl _a\n.p2align 2\n_a: bl _f\nbl _b\nbl _c\nret\n"));
+        t.compile("x", &object(&define("_f", 3)));
+        let mut command = bald_test_support_macho::macho::llvm_tool("llvm-ar");
+        success(&command.current_dir(t.path()).args(["rcs", "libx.a", "x.o"]).output().unwrap());
+        let (b, c, f) = (define("_b", 1), define("_c", 2), define("_f", 4));
+        t.compile("b", &object(&format!("{b}{f}")));
+        t.compile("c", &object(&c));
+        for inputs in [["a.o", "b.o", "libx.a", "c.o"], ["a.o", "b.o", "c.o", "libx.a"]] {
+            t.compile("b", &object(&format!("{b}{f}")));
+            t.compile("c", &object(&c));
+            t.agrees(&inputs, incremental);
+            t.compile("b", &object(&b));
+            t.compile("c", &object(&format!("{c}{f}")));
+            if inputs[2] == "libx.a" {
+                t.agrees(&inputs, incremental);
+            } else if incremental {
+                // Still before the archive, it patches.
+                let output = t.link(&inputs, incremental, false);
+                success(&output);
+                let stats = String::from_utf8_lossy(&output.stderr);
+                assert!(stats.contains("patch-link"), "{stats}");
+            }
+        }
+    }
+}

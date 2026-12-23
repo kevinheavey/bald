@@ -19,6 +19,8 @@ bald-pe-incr-place.workspace = true
 bald-pe-incr-refs.workspace = true
 bald-pe-incr-state.workspace = true
 bald-pe-write-plan.workspace = true
+bald-pe-output-field.workspace = true
+bald-pe-reloc-field.workspace = true
 bald-pe-write-reloc.workspace = true
 
 [lints]

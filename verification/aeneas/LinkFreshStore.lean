@@ -72,18 +72,12 @@ theorem relative (symbol : Std.U64) (a : Std.I64) (base off : Std.U64) :
   · have no : LinkRepair.Mir.fitsSigned z = false := by simp [LinkRepair.Mir.fitsSigned, ← val]; omega
     simp [no, core.option.Option.ok_or, core.option.Option.map]
 
-/-- Force the actual constant table and index at each relocation code. -/
+/-- The width of the field at each relocation code. -/
 theorem width (k : Kind) (ordinary : k ≠ .literal) :
     reloc_width (code k) ⦃ w => w.val = k.form.width ⦄ := by
-  have small : code k < 256#u32 := by cases k <;> decide
-  unfold reloc_width
-  rw [ite_eq_left small]
-  unfold RELOC_WIDTH
-  step*
-  all_goals try (simp [*]; decide +kernel)
-  cases k <;> try contradiction
-  all_goals simp [*, LinkRepair.Extracted.code,Kind.form,Form.width]
-  all_goals rw [← getElem!_pos]; decide +kernel
+  cases k <;> first
+    | contradiction
+    | simp [reloc_width,LinkRepair.Extracted.code,Kind.form,Form.width]
 
 private theorem guardWidth {w : Std.Usize} {r : Std.U32}
     (found : reloc_width r = ok w) (small : w.val ≤ 8)

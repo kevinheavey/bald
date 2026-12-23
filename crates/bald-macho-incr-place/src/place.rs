@@ -762,10 +762,14 @@ pub fn prepare(
             }
             let slot = reuse.map_or(need, |(changed, index)| old_atoms[changed][index].slot);
             // A personality routine finds each exception table through the
-            // unwind information: one that shrank may leave a gap.
+            // unwind information, and code has room after it: one that shrank
+            // may leave a gap. The runtime walks other sections whole, and
+            // Objective-C registers the selector each reference holds.
             if slot != size
                 && atom.sectname != "__gcc_except_tab"
-                && bald_macho_core::section_policy(&atom.segname, &atom.sectname, atom.flags).exact()
+                && atom.flags & bald_macho_types::S_ATTR_PURE_INSTRUCTIONS == 0
+                && bald_macho_core::section_policy(&atom.segname, &atom.sectname, atom.flags)
+                    != bald_macho_types::SectionPolicy::Expandable
             {
                 return fail("a custom section would contain an internal gap");
             }

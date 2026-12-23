@@ -3,6 +3,7 @@
 use crate::wasm_metadata::Metadata;
 use anyhow::{Result, ensure};
 use bald_llvm_irsymtab::{has_symbol_layout, range, word};
+use bald_llvm_irsymtab_check::is_sound;
 use bald_llvm_lto_types::ModuleMetadata;
 use std::borrow::Cow;
 
@@ -19,35 +20,10 @@ fn compatible(table: &[u8], strings: &[u8], producer: &[u8], modules: usize) -> 
         return Ok(false);
     }
     // LLVM trusts a table its own producer wrote, so it must be sound.
-    ensure!(strings_in_bounds(table, strings), "malformed LLVM symbol table");
+    ensure!(is_sound(table, strings), "malformed LLVM symbol table");
     Ok(true)
 }
 
-/// Whether every string the table names lies in `strings`, and every COMDAT
-/// index names a COMDAT: LLVM reads a table its producer wrote unchecked.
-fn strings_in_bounds(table: &[u8], strings: &[u8]) -> bool {
-    let check = || -> Result<()> {
-        // storage::Comdat {Name, SelectionKind}; storage::Symbol {Name,
-        // IRName, ComdatIndex, Flags}; storage::Uncommon {CommonSize,
-        // CommonAlign, COFFWeakExternFallbackName, SectionName}.
-        let comdats = range::<20, 12>(table, table)?;
-        for comdat in comdats.as_chunks::<12>().0 {
-            range::<0, 1>(comdat, strings)?;
-        }
-        for symbol in range::<28, 24>(table, table)?.as_chunks::<24>().0 {
-            range::<0, 1>(symbol, strings)?;
-            range::<8, 1>(symbol, strings)?;
-            let comdat = word(symbol, 16)?;
-            ensure!(comdat == u32::MAX as usize || comdat < comdats.len() / 12, "COMDAT index out of range");
-        }
-        for uncommon in range::<36, 24>(table, table)?.as_chunks::<24>().0 {
-            range::<8, 1>(uncommon, strings)?;
-            range::<16, 1>(uncommon, strings)?;
-        }
-        Ok(())
-    };
-    check().is_ok()
-}
 /// Runtime hints need every name, including format-specific intrinsic entries
 /// deliberately excluded from linker resolution metadata.
 pub(super) fn names<'a>(

@@ -203,14 +203,17 @@ fn compile_full(
     let keep = symbol!(handle, "lto_codegen_add_must_preserve_symbol", Preserve);
     let compile = symbol!(handle, "lto_codegen_compile", Compile);
     let set_diagnostic = symbol!(handle, "lto_codegen_set_diagnostic_handler", SetDiagnostic);
-    // The generator borrows its modules, so they are declared first and
-    // dropped after it.
-    let parsed = Owned::shared_modules(lib, modules)?;
     let diagnostics = Diagnostics(bald_par::Mutex::new(Vec::new()));
-    let generator = Owned::generator(lib, Generator::Regular)?;
+    // Its own LLVM context: libLTO leaves the shared one's diagnostic handler
+    // pointing at a disposed generator, which the next link's parse would call.
+    let generator = Owned::generator(lib, Generator::PrivateContext)?;
     set_cpu::<false>(handle, generator.raw(), options)?;
     // SAFETY: the state outlives the generator and synchronizes callback threads.
     unsafe { set_diagnostic(generator.raw(), diagnostic, (&diagnostics as *const Diagnostics).cast_mut().cast()) };
+    let parsed = generator.modules(lib, modules);
+    let errors = diagnostics.0.with(std::mem::take);
+    ensure!(errors.is_empty(), "libLTO could not read a bitcode module: {}", errors.join("\n"));
+    let parsed = parsed?;
     // SAFETY: the generator and every module are live; libLTO copies the
     // preserved names, and its bool results report failure.
     unsafe {
@@ -248,6 +251,7 @@ fn compile_thin(
             "libLTO's ThinLTO C API cannot enforce a library thread limit; use a matching LLVM helper",
         ));
     }
+    modules.iter().try_for_each(|module| bald_llvm_irsymtab_check::check(module))?;
     let pruning = cache_policy.map(pruning).transpose()?.unwrap_or_default();
     let set_pic = symbol!(handle, "thinlto_codegen_set_pic_model", SetPic);
     let add = symbol!(handle, "thinlto_codegen_add_module", ThinAdd);

@@ -204,7 +204,8 @@ def bind_foreign(path, types, functions):
         for i, name in enumerate(types):
             signature = re.sub(rf"(?<![\w.]){re.escape(name)}(?![\w.])", f"type{i}", signature)
         return signature
-    calls = late_calls(text, types, functions)
+    # Without foreign types, one class can stand at the first use.
+    calls = late_calls(text, types, functions) if types else None
     if calls:
         text, functions = calls, []
     for i, name in enumerate(functions):
@@ -220,7 +221,7 @@ def bind_foreign(path, types, functions):
         start = re.search(r"^namespace .*\n", text, re.M).end()
     else:
         # The signatures can name the crate's own types, which come earlier.
-        start = text.rfind("\n/--", 0, min(text.index(f"\ndef {name} : ") for name in functions)) + 1
+        start = text.rfind("\n/--", 0, min(text.index(f"\ndef {name} :") for name in functions)) + 1
     path.write_text(f"{text[:start]}{parameters}\n{text[start:]}")
 
 

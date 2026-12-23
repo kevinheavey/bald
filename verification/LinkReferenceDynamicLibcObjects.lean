@@ -3,6 +3,27 @@ import LinkReferenceDynamicGcTables
 /-! A glibc process can use the ordinary multi-object linker. Add the
 entry stub before any input code, reserve its import, and give the
 entire result to the same startup and application binding checks. -/
+namespace LinkReference.Dynamic.GcTables
+open Relr.Elf
+
+def install (x : Batch.Input) (table : Option Batch.Group) (es : List Exceptions.Input) :
+    Except String Batch.Input := do
+  let some g := table | return x
+  let mut direct := []
+  for e in es do
+    for r in e.records do
+      for t in r.types do
+        let (p,a) ← Batch.locate x.groups t.slot.id
+        let off := r.addend+r.payload.length-4*t.index
+        need (t.index > 0 && t.index*4 ≤ r.payload.length && off%4 == 0 &&
+          off+4 ≤ g.piece.content.length && t.slot.offset+8 ≤ a.part.size)
+          "invalid compacted type field"
+        direct := Direct.mk g.piece.label off p.label (a.addr+t.slot.offset) 0 false :: direct
+  let j := {x.job with pieces := x.job.pieces ++ [g.piece], direct := x.job.direct ++ direct.reverse}
+  return {x with groups := x.groups ++ [g], job := j}
+
+end LinkReference.Dynamic.GcTables
+
 namespace LinkReference.Dynamic
 
 def Batch.Input.labels (x : Batch.Input) :=

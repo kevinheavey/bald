@@ -27,7 +27,7 @@ pub fn load_objects(
         let recorded = state.object_name(index);
         let name =
             (renamed.iter()).find(|(old, _)| old == recorded).map_or(recorded, |(_, new)| new.as_str()).to_owned();
-        let member = name.strip_suffix(')').and_then(|rest| rest.split_once('('));
+        let member = bald_input_file_name::archive_member(&name);
         let Some((archive, _)) = member else {
             loaded.push(Changed { index, data: map(&name)?, name });
             continue;

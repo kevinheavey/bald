@@ -64,12 +64,7 @@ impl RelocScan for X86<'_> {
     }
     #[inline(always)]
     fn classify<const IFUNCS: bool>(&self, cx: &FileCx<'_>, rela: &Rela, _: bool) -> Result<Option<u8>> {
-        let rtype = rela.rtype();
-        let class = if rtype < 256 { self.classes[rtype as usize] } else { 0 };
-        if class & RC_KNOWN == 0 {
-            return Err(unsupported_relocation(cx.obj, rela));
-        }
-        Ok(Some(class))
+        self.class_of(cx.obj, rela).map(Some)
     }
     #[inline(always)]
     fn absolute(&self, class: u8) -> bool {
@@ -82,162 +77,7 @@ impl RelocScan for X86<'_> {
     }
     #[inline(always)]
     fn scan(&mut self, class: u8, s: &Site<'_>, section: &mut X86Section<'_>, out: &mut Demands) -> Result<usize> {
-        if (class >> RK_SHIFT) & RK_MASK == RK_PLTCALL {
-            out.local_call(s);
-        }
-        if !s.cx.common.lld
-            && s.cx.common.pic
-            && !s.shared()
-            && section.executable
-            && matches!(s.rtype(), R_X86_64_PC32 | R_X86_64_PC64 | R_X86_64_PC16 | R_X86_64_PC8 | R_X86_64_GOTOFF64)
-            && s.flags() & GF_UNDEFINED_WEAK != 0
-            && !s.cx.ignored_undefined(s.gidx())
-        {
-            return Err(direct_binding_error(s.cx, s.rela));
-        }
-        if class & (RC_FULL | RC_PIE_ABS) == 0 {
-            let Some(global) = s.interposable() else {
-                return Ok(0);
-            };
-            let kind = (class >> RK_SHIFT) & RK_MASK;
-            // Non-PIC and GNU PIE code references settle weak symbols locally.
-            if (!s.cx.common.pic
-                || (!s.shared()
-                    && !s.cx.common.lld
-                    && section.executable
-                    && (matches!(kind, RK_ABSREF | RK_ABSDIRECT) || s.rtype() == R_X86_64_PC64)))
-                && s.flags() & GF_UNDEFINED_WEAK != 0
-                && matches!(kind, RK_DIRECT | RK_ABSREF | RK_ABSDIRECT)
-            {
-                if s.cx.common.lld || self.options.publish_weak {
-                    out.relaxed_imports.push(global);
-                }
-                if !s.cx.common.lld && section.executable {
-                    out.import(global, ImportKind::WeakCodeZero);
-                }
-                return Ok(0);
-            }
-            match kind {
-                RK_DIRECT
-                    if match s.rtype() {
-                        R_X86_64_PC32 => self.options.symbolic_ifuncs.is_some_and(|ids| ids.contains(&global)),
-                        R_X86_64_PC64 => s.cx.x86_pc64_uses_plt(&self.options, global),
-                        _ => false,
-                    } =>
-                {
-                    out.import(global, ImportKind::PltCall);
-                }
-                RK_DIRECT if local_relative(s.flags(), s.rtype()) => {}
-                RK_DIRECT
-                    if self.options.pie
-                        && s.rtype() == R_X86_64_PC32
-                        && s.flags() & GF_DYNAMIC != 0
-                        && nocopy_object_word(s.cx.common, global) =>
-                {
-                    out.has_pc_relative_imports = true;
-                    loader_site(out, s.shndx, s.index, global, ImportKind::AbsRef);
-                    out.import(global, ImportKind::TextWord);
-                }
-                RK_DIRECT
-                    if !s.cx.common.lld
-                        && (s.shared()
-                            || loader_weak(s.cx, s.flags())
-                            || section.writable
-                                && s.flags() & GF_DYNAMIC != 0
-                                && !dynamic_pc32(s.cx.common.resolution, global))
-                        && (s.rtype() == R_X86_64_PC64 || section.writable && s.rtype() == R_X86_64_PC32) =>
-                {
-                    out.has_pc_relative_imports = true;
-                    loader_site(out, s.shndx, s.index, global, ImportKind::AbsRef);
-                }
-                RK_DIRECT
-                    if (s.shared() || loader_weak(s.cx, s.flags()))
-                        && matches!(
-                            s.rtype(),
-                            R_X86_64_PC32 | R_X86_64_PC64 | R_X86_64_PC16 | R_X86_64_PC8 | R_X86_64_GOTOFF64
-                        )
-                        // ld.lld refuses these even when undefined symbols are ignored.
-                        && (s.shared() || s.cx.common.lld || !s.cx.ignored_undefined(s.gidx())) =>
-                {
-                    bald_elf_error_policy::report(
-                        s.cx.common.report_errors.filter(|_| s.cx.common.lld),
-                        s.cx.common.lld,
-                        direct_binding_error(s.cx, s.rela),
-                    )?;
-                    out.import(global, ImportKind::AbsRef);
-                }
-                RK_DIRECT => out.import(global, ImportKind::Direct),
-                RK_ABSREF => out.import(global, ImportKind::AbsRef),
-                RK_ABSDIRECT
-                    if (section.writable || !s.cx.common.lld && loader_weak(s.cx, s.flags()))
-                        && (s.rtype() == R_X86_64_64 || s.cx.obj.elf32 && s.rtype() == R_X86_64_32) =>
-                {
-                    out.import(global, ImportKind::AbsRef);
-                }
-                RK_ABSDIRECT
-                    if (s.rtype() == R_X86_64_64 || s.cx.obj.elf32 && s.rtype() == R_X86_64_32)
-                        && s.flags() & GF_DYNAMIC != 0
-                        && nocopy_object_word(s.cx.common, global) =>
-                {
-                    nocopy_word(out, global);
-                }
-                RK_ABSDIRECT => {
-                    out.import(global, ImportKind::AbsRef);
-                    out.import(global, ImportKind::Direct);
-                }
-                RK_PLTCALL if s.flags() & bald_reloc_scan::GF_RELAXABLE != 0 => {}
-                RK_PLTCALL => out.import(global, ImportKind::PltCall),
-                // In GNU mode a protected definition's size binds within its own DSO.
-                RK_SIZE
-                    if !s.cx.common.lld
-                        && s.flags() & GF_DYNAMIC == 0
-                        && s.cx.common.resolution.globals[global.index()].visibility() == 3 => {}
-                // Undefined weak SIZE fields are link-time zero, including GNU PIE.
-                RK_SIZE
-                    if s.flags() & GF_UNDEFINED_WEAK != 0 && (!s.cx.common.pic || !s.cx.common.lld && !s.shared()) =>
-                {
-                    if s.cx.common.lld {
-                        out.relaxed_imports.push(global);
-                    }
-                }
-                // LLD read-only SIZE fields require a copy or canonical PLT.
-                RK_SIZE if s.cx.common.lld && !s.shared() && !section.writable && s.flags() & GF_DYNAMIC != 0 => {
-                    out.import(global, ImportKind::Size);
-                    out.import(global, ImportKind::Direct);
-                }
-                RK_SIZE => loader_site(out, s.shndx, s.index, global, ImportKind::Size),
-                RK_DTPOFF_SH if s.flags() & GF_DYNAMIC == 0 || unresolved_weak(s.cx, global) => {}
-                RK_TLSERR if !s.shared() && s.flags() & GF_DYNAMIC == 0 => {}
-                RK_TLSERR
-                    if !s.shared()
-                        && (!s.cx.common.lld || !s.cx.common.pic)
-                        && s.flags() & GF_UNDEFINED_WEAK != 0
-                        && matches!(s.rtype(), R_X86_64_TPOFF32 | R_X86_64_TPOFF64) => {}
-                RK_DTPOFF_SH | RK_TLSERR => return Err(unsupported_imported_tls(s.cx.obj, s.rela)),
-                _ => {}
-            }
-            return Ok(0);
-        }
-        let shared_ie = s.shared()
-            && s.rtype() == R_X86_64_TLSGD
-            && self.options.initial_exec.is_some_and(|targets| {
-                targets.contains(&target_of(
-                    s.gidx(),
-                    InputSymbolId::new(s.cx.file, SymbolId::from_usize_unchecked(s.si())),
-                ))
-            });
-        let site = SectionRelocationId::from_usize_unchecked(s.shndx, s.index);
-        if shared_ie || !s.shared() && matches!(s.rtype(), R_X86_64_TLSGD | R_X86_64_TLSLD) {
-            // Only executable GD/LD rewrites consume the following call.
-            // Keep their state and validation out of unrelated scan paths.
-            return scan_tls_call(s.cx, s.rela, section, s.relas.get(s.index + 1).as_ref(), out, site);
-        }
-        self.full(
-            Full { cx: s.cx, rela: s.rela, rtype: s.rtype(), si: s.si(), gidx: s.gidx(), flags: s.flags() },
-            section,
-            out,
-            site,
-        )
+        self.site(class, s, section, out)
     }
 
     #[inline]
@@ -406,7 +246,7 @@ fn scan_tls_call(
     let bytes = section.bytes;
     let (distance, large, indirect) = if s.rtype == R_X86_64_TLSGD {
         match tlsgd_form(bytes, s.rela.r_offset, s.cx.obj.elf32) {
-            Some(bald_reloc_scan::GdForm::Small) => (8, false, bytes[s.rela.r_offset as usize + 7] == 0x15),
+            Some(bald_reloc_scan::GdForm::Small) => (8, false, matches!(bytes[s.rela.r_offset as usize + 7], 0x15)),
             Some(bald_reloc_scan::GdForm::Large) => (6, true, false),
             None => bail!(
                 "{}: unrecognized TLSGD code sequence for {} (cannot relax)",
@@ -475,13 +315,220 @@ impl Full<'_> {
         })
     }
 
+    /// Whether GNU ld gives this field zero for an undefined weak symbol in code.
+    #[inline(always)]
+    fn settled_weak(&self, executable: bool) -> bool {
+        !self.shared()
+            && !self.cx.common.lld
+            && executable
+            && self.flags & GF_UNDEFINED_WEAK != 0
+            && matches!(self.rtype, R_X86_64_64 | R_X86_64_32 | R_X86_64_32S | R_X86_64_PC64)
+    }
+
     #[inline(always)]
     fn got_target(&self) -> GotTarget {
         target_of(self.gidx, InputSymbolId::new(self.cx.file, SymbolId::from_u32(self.rela.sym())))
     }
 }
 
+/// Whether GNU PIE code reaches an undefined weak symbol directly, which the
+/// loader may still bind.
+#[inline(always)]
+fn weak_without_plt(s: &Site<'_>, section: &X86Section<'_>) -> bool {
+    !s.cx.common.lld
+        && s.cx.common.pic
+        && !s.shared()
+        && section.executable
+        && matches!(s.rtype(), R_X86_64_PC32 | R_X86_64_PC64 | R_X86_64_PC16 | R_X86_64_PC8 | R_X86_64_GOTOFF64)
+        && s.flags() & GF_UNDEFINED_WEAK != 0
+        && !s.cx.ignored_undefined(s.gidx())
+}
+
 impl X86<'_> {
+    /// The class of a known relocation type.
+    #[inline(always)]
+    fn class_of(&self, obj: &ObjectFile<'_>, rela: &Rela) -> Result<u8> {
+        let rtype = rela.rtype();
+        let class = self.classes.get(rtype as usize).copied().unwrap_or(0);
+        if class & RC_KNOWN == 0 {
+            return Err(unsupported_relocation(obj, rela));
+        }
+        Ok(class)
+    }
+
+    /// What one relocation needs, by its class. Returns 1 if the next one
+    /// belongs to it, else 0.
+    #[inline(always)]
+    fn site(&self, class: u8, s: &Site<'_>, section: &X86Section<'_>, out: &mut Demands) -> Result<usize> {
+        if (class >> RK_SHIFT) & RK_MASK == RK_PLTCALL {
+            out.local_call(s);
+        }
+        if weak_without_plt(s, section) {
+            return Err(direct_binding_error(s.cx, s.rela));
+        }
+        if class & (RC_FULL | RC_PIE_ABS) == 0 {
+            return match s.interposable() {
+                Some(global) => self.import_need(class, global, s, section, out),
+                None => Ok(0),
+            };
+        }
+        let site = SectionRelocationId::from_usize_unchecked(s.shndx, s.index);
+        if self.rewrites_call(s) {
+            // Only executable GD/LD rewrites consume the following call.
+            // Keep their state and validation out of unrelated scan paths.
+            return scan_tls_call(s.cx, s.rela, section, s.relas.get(s.index + 1).as_ref(), out, site);
+        }
+        self.full(
+            Full { cx: s.cx, rela: s.rela, rtype: s.rtype(), si: s.si(), gidx: s.gidx(), flags: s.flags() },
+            section,
+            out,
+            site,
+        )
+    }
+
+    /// Whether a TLS access loses its call to the resolver.
+    #[inline(always)]
+    fn rewrites_call(&self, s: &Site<'_>) -> bool {
+        if !s.shared() {
+            return matches!(s.rtype(), R_X86_64_TLSGD | R_X86_64_TLSLD);
+        }
+        s.rtype() == R_X86_64_TLSGD
+            && self.options.initial_exec.is_some_and(|targets| {
+                targets.contains(&target_of(
+                    s.gidx(),
+                    InputSymbolId::new(s.cx.file, SymbolId::from_usize_unchecked(s.si())),
+                ))
+            })
+    }
+
+    /// What a relocation without a GOT slot needs if its symbol can be bound elsewhere.
+    #[inline(always)]
+    fn import_need(
+        &self,
+        class: u8,
+        global: GlobalId,
+        s: &Site<'_>,
+        section: &X86Section<'_>,
+        out: &mut Demands,
+    ) -> Result<usize> {
+        let kind = (class >> RK_SHIFT) & RK_MASK;
+        // Non-PIC and GNU PIE code references settle weak symbols locally.
+        if (!s.cx.common.pic
+            || (!s.shared()
+                && !s.cx.common.lld
+                && section.executable
+                && (matches!(kind, RK_ABSREF | RK_ABSDIRECT) || s.rtype() == R_X86_64_PC64)))
+            && s.flags() & GF_UNDEFINED_WEAK != 0
+            && matches!(kind, RK_DIRECT | RK_ABSREF | RK_ABSDIRECT)
+        {
+            if s.cx.common.lld || self.options.publish_weak {
+                out.relaxed_imports.push(global);
+            }
+            if !s.cx.common.lld && section.executable {
+                out.import(global, ImportKind::WeakCodeZero);
+            }
+            return Ok(0);
+        }
+        match kind {
+            RK_DIRECT
+                if match s.rtype() {
+                    R_X86_64_PC32 => self.options.symbolic_ifuncs.is_some_and(|ids| ids.contains(&global)),
+                    R_X86_64_PC64 => s.cx.x86_pc64_uses_plt(&self.options, global),
+                    _ => false,
+                } =>
+            {
+                out.import(global, ImportKind::PltCall);
+            }
+            RK_DIRECT if local_relative(s.flags(), s.rtype()) => {}
+            RK_DIRECT
+                if self.options.pie
+                    && s.rtype() == R_X86_64_PC32
+                    && s.flags() & GF_DYNAMIC != 0
+                    && nocopy_object_word(s.cx.common, global) =>
+            {
+                out.has_pc_relative_imports = true;
+                loader_site(out, s.shndx, s.index, global, ImportKind::AbsRef);
+                out.import(global, ImportKind::TextWord);
+            }
+            RK_DIRECT
+                if !s.cx.common.lld
+                    && (s.shared()
+                        || loader_weak(s.cx, s.flags())
+                        || section.writable
+                            && s.flags() & GF_DYNAMIC != 0
+                            && !dynamic_pc32(s.cx.common.resolution, global))
+                    && (s.rtype() == R_X86_64_PC64 || section.writable && s.rtype() == R_X86_64_PC32) =>
+            {
+                out.has_pc_relative_imports = true;
+                loader_site(out, s.shndx, s.index, global, ImportKind::AbsRef);
+            }
+            RK_DIRECT
+                if (s.shared() || loader_weak(s.cx, s.flags()))
+                        && matches!(
+                            s.rtype(),
+                            R_X86_64_PC32 | R_X86_64_PC64 | R_X86_64_PC16 | R_X86_64_PC8 | R_X86_64_GOTOFF64
+                        )
+                        // ld.lld refuses these even when undefined symbols are ignored.
+                        && (s.shared() || s.cx.common.lld || !s.cx.ignored_undefined(s.gidx())) =>
+            {
+                bald_elf_error_policy::report(
+                    s.cx.common.report_errors.filter(|_| s.cx.common.lld),
+                    s.cx.common.lld,
+                    direct_binding_error(s.cx, s.rela),
+                )?;
+                out.import(global, ImportKind::AbsRef);
+            }
+            RK_DIRECT => out.import(global, ImportKind::Direct),
+            RK_ABSREF => out.import(global, ImportKind::AbsRef),
+            RK_ABSDIRECT
+                if (section.writable || !s.cx.common.lld && loader_weak(s.cx, s.flags()))
+                    && (s.rtype() == R_X86_64_64 || s.cx.obj.elf32 && s.rtype() == R_X86_64_32) =>
+            {
+                out.import(global, ImportKind::AbsRef);
+            }
+            RK_ABSDIRECT
+                if (s.rtype() == R_X86_64_64 || s.cx.obj.elf32 && s.rtype() == R_X86_64_32)
+                    && s.flags() & GF_DYNAMIC != 0
+                    && nocopy_object_word(s.cx.common, global) =>
+            {
+                nocopy_word(out, global);
+            }
+            RK_ABSDIRECT => {
+                out.import(global, ImportKind::AbsRef);
+                out.import(global, ImportKind::Direct);
+            }
+            RK_PLTCALL if s.flags() & bald_reloc_scan::GF_RELAXABLE != 0 => {}
+            RK_PLTCALL => out.import(global, ImportKind::PltCall),
+            // In GNU mode a protected definition's size binds within its own DSO.
+            RK_SIZE
+                if !s.cx.common.lld
+                    && s.flags() & GF_DYNAMIC == 0
+                    && s.cx.common.resolution.globals[global.index()].visibility() == 3 => {}
+            // Undefined weak SIZE fields are link-time zero, including GNU PIE.
+            RK_SIZE if s.flags() & GF_UNDEFINED_WEAK != 0 && (!s.cx.common.pic || !s.cx.common.lld && !s.shared()) => {
+                if s.cx.common.lld {
+                    out.relaxed_imports.push(global);
+                }
+            }
+            // LLD read-only SIZE fields require a copy or canonical PLT.
+            RK_SIZE if s.cx.common.lld && !s.shared() && !section.writable && s.flags() & GF_DYNAMIC != 0 => {
+                out.import(global, ImportKind::Size);
+                out.import(global, ImportKind::Direct);
+            }
+            RK_SIZE => loader_site(out, s.shndx, s.index, global, ImportKind::Size),
+            RK_DTPOFF_SH if s.flags() & GF_DYNAMIC == 0 || unresolved_weak(s.cx, global) => {}
+            RK_TLSERR if !s.shared() && s.flags() & GF_DYNAMIC == 0 => {}
+            RK_TLSERR
+                if !s.shared()
+                    && (!s.cx.common.lld || !s.cx.common.pic)
+                    && s.flags() & GF_UNDEFINED_WEAK != 0
+                    && matches!(s.rtype(), R_X86_64_TPOFF32 | R_X86_64_TPOFF64) => {}
+            RK_DTPOFF_SH | RK_TLSERR => return Err(unsupported_imported_tls(s.cx.obj, s.rela)),
+            _ => {}
+        }
+        Ok(0)
+    }
+
     /// Keep slots for disabled relaxation, non-PIC absolute symbols, or far targets.
     #[cold]
     #[inline(never)]
@@ -494,6 +541,30 @@ impl X86<'_> {
                     None => s.cx.obj.symbols[s.si].is_abs(),
                 })
             || (self.options.far_got).is_some_and(|far| far.contains(&s.got_target()))
+    }
+
+    /// Whether a PIE's PC-relative reference names a fixed number.
+    #[inline(always)]
+    fn leaves_image(&self, s: Full<'_>) -> bool {
+        self.options.pie
+            && matches!(
+                s.rtype,
+                R_X86_64_PC32
+                    | R_X86_64_PLT32
+                    | R_X86_64_PC64
+                    | R_X86_64_PC16
+                    | R_X86_64_PC8
+                    | R_X86_64_GOTOFF64
+                    | R_X86_64_PLTOFF64
+            )
+            && match s.gidx {
+                // Not calls: a guarded call takes the address some other way.
+                Some(_) if local_zero_weak(s.flags) => {
+                    !matches!(s.rtype, R_X86_64_PLT32 | R_X86_64_PLTOFF64) && !s.cx.ignored_undefined(s.gidx)
+                }
+                Some(_) => absolute_global(s.flags),
+                None => s.cx.obj.symbols.get(s.si).is_some_and(|sym| sym.is_abs()),
+            }
     }
 
     /// The classes that may need a GOT slot, a TLS rewrite or a PIE check.
@@ -515,46 +586,14 @@ impl X86<'_> {
             }
             return Ok(0);
         }
-        if !s.shared()
-            && !s.cx.common.lld
-            && section.executable
-            && s.flags & GF_UNDEFINED_WEAK != 0
-            && matches!(s.rtype, R_X86_64_64 | R_X86_64_32 | R_X86_64_32S | R_X86_64_PC64)
+        if s.settled_weak(section.executable)
             && let Some(global) = s.gidx
         {
             out.import(global, ImportKind::WeakCodeZero);
             return Ok(0);
         }
-        if self.options.pie
-            && matches!(
-                s.rtype,
-                R_X86_64_PC32
-                    | R_X86_64_PLT32
-                    | R_X86_64_PC64
-                    | R_X86_64_PC16
-                    | R_X86_64_PC8
-                    | R_X86_64_GOTOFF64
-                    | R_X86_64_PLTOFF64
-            )
-            && match s.gidx {
-                // Not calls: a guarded call takes the address some other way.
-                Some(_) if local_zero_weak(s.flags) => {
-                    !matches!(s.rtype, R_X86_64_PLT32 | R_X86_64_PLTOFF64) && !s.cx.ignored_undefined(s.gidx)
-                }
-                Some(_) => absolute_global(s.flags),
-                None => s.cx.obj.symbols.get(s.si).is_some_and(|sym| sym.is_abs()),
-            }
-        {
-            let error = if local_zero_weak(s.flags) {
-                pic_error(rtype_name, s.cx.obj, s.rtype, s.si, "(undefined weak, so 0) in PIC output")
-            } else {
-                absolute_pc_error(rtype_name, s.cx.obj, s.rtype, s.si)
-            };
-            bald_elf_error_policy::report(
-                s.cx.common.report_errors.filter(|_| s.cx.common.lld),
-                s.cx.common.lld,
-                error,
-            )?;
+        if self.leaves_image(s) {
+            fixed_target(s)?;
         }
         if s.rtype == R_X86_64_PC64
             && let Some(global) = s.gidx
@@ -615,14 +654,7 @@ impl X86<'_> {
         let shared = s.shared();
         let interposable = s.interposable().is_some();
         let initial_exec = self.options.initial_exec.is_some_and(|targets| targets.contains(&s.got_target()));
-        if s.rtype != R_X86_64_TLSLD
-            && s.rtype != R_X86_64_TLSDESC_CALL
-            && let Some(symbol) = obj.symbols.get(s.si)
-            && symbol.sym_type() != bald_elf_types::STT_TLS
-            && !symbol.is_undef()
-        {
-            non_tls_target(obj, s.si, relocation)?;
-        }
+        require_tls_symbol(s)?;
         match s.rtype {
             // An executable's load of a local thread-local's TP offset needs
             // no slot: the apply pass writes the constant into the rewritten
@@ -827,6 +859,31 @@ pub(crate) fn scan_file_in(
         demands.extend(part?);
     }
     Ok(demands.finish())
+}
+
+/// Refuse a TLS access to a symbol that this file defines as ordinary data.
+#[inline(always)]
+fn require_tls_symbol(s: Full<'_>) -> Result<()> {
+    if s.rtype != R_X86_64_TLSLD
+        && s.rtype != R_X86_64_TLSDESC_CALL
+        && let Some(symbol) = s.cx.obj.symbols.get(s.si)
+        && symbol.sym_type() != bald_elf_types::STT_TLS
+        && !symbol.is_undef()
+    {
+        return non_tls_target(s.cx.obj, s.si, s.rela);
+    }
+    Ok(())
+}
+
+/// A PIE's PC-relative reference to a fixed number, which moves away from it.
+#[cold]
+fn fixed_target(s: Full<'_>) -> Result<()> {
+    let error = if local_zero_weak(s.flags) {
+        pic_error(rtype_name, s.cx.obj, s.rtype, s.si, "(undefined weak, so 0) in PIC output")
+    } else {
+        absolute_pc_error(rtype_name, s.cx.obj, s.rtype, s.si)
+    };
+    bald_elf_error_policy::report(s.cx.common.report_errors.filter(|_| s.cx.common.lld), s.cx.common.lld, error)
 }
 
 /// A TLS access names a symbol this file defines as ordinary data: its

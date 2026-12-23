@@ -28,6 +28,7 @@ bald-parallel-write.workspace = true
 rayon.workspace = true
 bald-pe-write-prepare.workspace = true
 bald-pe-fast-reloc.workspace = true
+bald-pe-reloc-field.workspace = true
 bald-pe-write-reloc.workspace = true
 bald-pe-gnu-reach.workspace = true
 bald-pe-pseudo-reloc.workspace = true
