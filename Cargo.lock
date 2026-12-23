@@ -556,6 +556,7 @@ dependencies = [
  "bald-script-decls",
  "bald-script-sections",
  "bald-script-sort-kind",
+ "rustc-hash",
 ]
 
 [[package]]
