@@ -626,7 +626,8 @@ fn a_rebuilt_member_an_edit_stops_requesting_leaves() {
     ];
     for (part, placed) in builds {
         for before in &units {
-            for chained in [false, true] {
+            // The rebuild may also drop the name that was requested.
+            for (chained, renamed) in [(false, false), (true, false), (false, true)] {
                 let temp = tempfile::tempdir().unwrap();
                 let dir = temp.path();
                 std::fs::create_dir(dir.join("scratch")).unwrap();
@@ -634,8 +635,14 @@ fn a_rebuilt_member_an_edit_stops_requesting_leaves() {
                 let mut log = String::new();
                 for (n, unit) in [(1, before.clone()), (2, format!("{VAL} {{ return 5; }}"))] {
                     compile(dir, "a.rcgu", &unit);
-                    let calls = if chained { "int M(void) { return 7; }" } else { "int N(void) { return 7; }" };
-                    compile(dir, "m.rcgu", &format!("{} {calls}", part(n)));
+                    let name = if chained {
+                        "M"
+                    } else if renamed && n == 2 {
+                        "P"
+                    } else {
+                        "N"
+                    };
+                    compile(dir, "m.rcgu", &format!("{} int {name}(void) {{ return 7; }}", part(n)));
                     compile(
                         dir,
                         "n.rcgu",
@@ -648,11 +655,11 @@ fn a_rebuilt_member_an_edit_stops_requesting_leaves() {
                     log = String::from_utf8_lossy(&relink.stderr).into_owned();
                     assert!(relink.status.success() && link(dir, "scratch/out.wasm", &args).status.success(), "{log}");
                     let (out, scratch) = (dir.join("out.wasm"), dir.join("scratch/out.wasm"));
-                    assert_eq!(run(&out), run(&scratch), "{before} {chained}: {log}");
+                    assert_eq!(run(&out), run(&scratch), "{before} {chained} {renamed}: {log}");
                     let foo = |path: &Path| custom_section(&std::fs::read(path).unwrap(), "foo");
-                    assert_eq!(foo(&out), foo(&scratch), "{before} {chained}: {log}");
+                    assert_eq!(foo(&out), foo(&scratch), "{before} {chained} {renamed}: {log}");
                 }
-                assert_eq!(log.contains("replace-link"), placed, "{before} {chained}: {log}");
+                assert_eq!(log.contains("replace-link"), placed, "{before} {chained} {renamed}: {log}");
             }
         }
     }
