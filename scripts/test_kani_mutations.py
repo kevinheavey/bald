@@ -415,6 +415,7 @@ class Mutations(unittest.TestCase):
             "LAY7": "crates", "MEM9": "crates",
             "OPT6": "crates",
             "MEM10": "dense",
+            "PUB1": "crates",
             "WAS1": "wasm-reuse", "WAS4": "wasm-reuse", "WAS6": "wasm", "WAS7": "wasm-reuse",
         })
         for key, theorem in (

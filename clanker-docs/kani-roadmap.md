@@ -1227,9 +1227,8 @@ diagnostic byte failed the corresponding assertions in separate runs.
   records the handoff cursor. The fallback implementation is caller-specific.
 
 - PUB1 and MEM3 passed with Kani 0.68.0 in `ea55ad57cf`.
-  The repair oracle uses two adjacent destination ranges in a 24-byte
-  image. It checks admission and retained fields, leaving equal-start
-  ordering unspecified when overlaps are permitted. Section discovery and
+  Lean has since replaced the PUB1 proofs. It leaves equal-start ordering
+  unspecified when overlaps are permitted. Section discovery and
   diagnostics are outside the proof. The relocation proof uses three
   one-row tables with distinct offsets and an arbitrary replacement.
   It checks the production vacancy test, prefix conversion and lookup.
@@ -1334,7 +1333,7 @@ the fraction of all bugs ruled out.
 
 | ID | Tier | State | Production code | Kani evidence | Claim and completion test |
 | --- | --- | --- | --- | --- | --- |
-| PUB1 | S | Sufficient | [output-patch-validate::validate_writes](../crates/bald-output-patch-validate/src/lib.rs#L596) | [original_field_matches_eager_restoration](../crates/bald-output-patch-validate/src/proofs.rs#L7) · [disjoint_repairs_agree_with_ownership](../crates/bald-output-patch-validate/src/proofs.rs#L111) · [overlapping_repairs_still_require_valid_fields](../crates/bald-output-patch-validate/src/proofs.rs#L117) | Restoring a field assumes a valid write list. Check the list first. For three repairs, compare admission with byte ownership, including exact duplicates, conflicting overlaps, widths 0–9, end overflow and name versus code destinations. Exercise both overlap policies. |
+| PUB1 | S | Lean | [output-patch-validate::checked_writes](../crates/bald-output-patch-validate/src/lib.rs#L614) | [checked_exact](../verification/aeneas/RepairRows.lean#L459) · [field_exact](../verification/aeneas/FieldRestore.lean#L211) | For any number of repairs, admission agrees with byte ownership under both overlap policies, and the rows are the repairs in order. A field is read as it was before any number of disjoint repairs. |
 | PUB2 | S | Open | [output-patch-validate::validate_patch_plan](../crates/bald-output-patch-validate/src/lib.rs#L240) | — | A pending change already blocks validation. Follow two successive edits through the production transition. A change to either dependency must be discharged against the new binding before publication. Compare the final fields with fresh evaluation and cover refusal after one valid edit. |
 | PUB3 | S | Open | [relink-store::latest_index](../crates/bald-relink-store/src/lib.rs#L62) | — | A torn append must never supersede the last complete generation. Use an in-memory reader over two index records, cut every suffix of the second and vary the scan window seam. Check the selected index against a backwards byte scan. Keep real interruption tests for durability. |
 | PUB4 | S | Sufficient | [input-cache-index::decoded](../crates/bald-input-cache-index/src/lib.rs#L192) | [both_chunks_initialize_even_skipped_and_invalid_rows](../crates/bald-input-cache-index/src/proofs.rs#L40) · [serial_collection_decodes_skipped_and_invalid_rows](../crates/bald-input-cache-index/src/proofs.rs#L47) · [colliding_paths_keep_the_last_serial_row](../crates/bald-input-cache-index/src/proofs.rs#L111) | Check four rows collected serially and in two parallel chunks. Track parallel writes separately from the output. Check Skip, Invalid and duplicate keys across chunks against serial insertion. Any invalid row must decline the whole index. |

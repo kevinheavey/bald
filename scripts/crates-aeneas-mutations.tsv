@@ -166,3 +166,10 @@ ContainsEnd	macho-incr-ranges	src/lib.rs	address < self.0[index - 1].1	address <
 GapsEmpty	macho-incr-ranges	src/lib.rs	gap.0 < gap.1	gap.0 <= gap.1	true	false	RangeGaps	gaps_exact
 GapsTail	macho-incr-ranges	src/lib.rs	once((to, to))	once((from, to))	true	false	RangeGaps	gaps_exact
 AscendingEnd	macho-incr-ranges	src/lib.rs	end <= address	end < address	true	false	RangeGaps	ascending_exact
+PUB1	output-patch-validate	src/lib.rs	a <= start && end <= b	a <= start && start < b	true	false	RepairRows	checked_exact
+RepairWide	output-patch-validate	src/lib.rs	(1..=8).contains	(1..=9).contains	true	false	RepairRows	checked_exact
+RepairValues	output-patch-validate	src/lib.rs	u64::from_le_bytes(a.bytes) == u64::from_le_bytes(b.bytes)	u64::from_le_bytes(a.bytes) == u64::from_le_bytes(a.bytes)	true	false	RepairRows	checked_exact
+RepairTouch	output-patch-validate	src/lib.rs	pair[0].output.end() > pair[1].output.start	pair[0].output.end() >= pair[1].output.start	true	false	RepairRows	checked_exact
+FieldCovered	output-patch-validate	src/lib.rs	originals.get(first).is_some_and(|write| write.output.start < end)	originals.get(first).is_some_and(|write| write.output.end < end)	true	false	FieldRestore	field_exact
+FieldHead	output-patch-validate	src/lib.rs	write.bytes()[a - write.output.start..b - write.output.start]	write.bytes()[start - start..b - a]	true	false	FieldRestore	field_exact
+FieldBoth	output-patch-validate	src/lib.rs	let b = end.min(write.output.end())	let b = write.output.end()	true	false	FieldRestore	field_exact

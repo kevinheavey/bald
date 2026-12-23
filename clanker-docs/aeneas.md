@@ -88,7 +88,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 99 Kani harnesses:
+The suite replaced 102 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -132,7 +132,7 @@ The suite replaced 99 Kani harnesses:
   known offset exactly when its source section is the only allocated one there,
   for any number of nested or overlapping sections (Kani checked three). The
   proof starts from sorted endpoints. Sorting them in `AllocatedRanges::new` is
-  not covered, because the fork gives tuple sorting no behaviour.
+  not covered.
 - [PoolRoutes](../verification/aeneas/PoolRoutes.lean): the worker-routing
   policy for any workload and any capacity (Kani stopped at 4,096).
 - [DispatchStub](../verification/aeneas/DispatchStub.lean),
@@ -207,6 +207,12 @@ The suite replaced 99 Kani harnesses:
 - [RangeGaps](../verification/aeneas/RangeGaps.lean): the ranges freed by an
   incremental Mach-O link, their gaps and both membership tests are exact for any
   number of ranges in any order (Kani checked three, already sorted).
+- [RepairRows](../verification/aeneas/RepairRows.lean): code and name repairs are
+  admitted exactly if each has a valid width, lies within one section and, unless
+  overlaps are allowed, shares no byte with a different repair. The rows are the
+  repairs in order, for any number of them (Kani checked three).
+  [FieldRestore](../verification/aeneas/FieldRestore.lean): a field is read as it
+  was before any number of earlier repairs, or refused if it is outside the file.
 - [ScalarWord](../verification/aeneas/ScalarWord.lean): an x86-64 field repaired in
   place holds what a fresh link would write there, for any targets, and a record
   covers the bytes of its relocation type.
