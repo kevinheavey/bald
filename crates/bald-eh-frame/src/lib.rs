@@ -403,50 +403,67 @@ fn collect_parallel<'link>(
 /// Small links deduplicate CIEs in record order and use parsed owner ordinals directly.
 fn collect_serial<'link>(sections: &[InputSectionId], parsed: Vec<(Vec<Rec>, Vec<CieKey<'link>>)>) -> Result<EhFrames> {
     let mut cie_dedup: FxHashMap<CieKey<'link>, EhFrameFragmentId> = FxHashMap::default();
-    let mut eh = EhFrames::default();
-    let mut frags = Vec::new();
-    // Canonical fragments in this section's parsed CIE ordinal order.
-    let mut local_cies: Vec<EhFrameFragmentId> = Vec::new();
+    let mut placed = Placed { frags: Vec::new(), size: 0, fde_count: 0, local_cies: Vec::new() };
     for (&section, (recs, keys)) in sections.iter().zip(parsed) {
         let mut keys: Vec<Option<CieKey<'link>>> = keys.into_iter().map(Some).collect();
-        local_cies.clear();
+        placed.local_cies.clear();
         for rec in recs {
-            let kind = if rec.is_cie() {
+            if rec.is_cie() {
                 let key = keys
                     .get_mut(rec.payload.0 as usize)
                     .and_then(Option::take)
                     .ok_or_else(|| missing("CIE record has no deduplication key"))?;
                 match cie_dedup.entry(key) {
-                    Entry::Occupied(e) => {
-                        local_cies.push(*e.get());
-                        continue;
-                    }
+                    Entry::Occupied(e) => placed.local_cies.push(*e.get()),
                     Entry::Vacant(e) => {
-                        let idx = EhFrameFragmentId::try_from_usize(frags.len())
-                            .ok_or_else(|| missing("too many rebuilt .eh_frame records"))?;
-                        let kind = cie_fragment(&rec);
+                        let idx =
+                            placed.cie(section, &rec).ok_or_else(|| missing("too many rebuilt .eh_frame records"))?;
                         e.insert(idx);
-                        local_cies.push(idx);
-                        kind
                     }
                 }
-            } else {
-                let cie = local_cies
-                    .get(rec.payload.0 as usize)
-                    .copied()
-                    .ok_or_else(|| missing_message(format!("FDE at {}: CIE not found", rec.in_off)))?;
-                eh.fde_count += 1;
-                FragKind::Fde { cie, pc_enc: rec.pc_enc }
-            };
-            frags.push(Frag { section, in_off: rec.in_off, len: rec.len, out_off: eh.size, kind });
-            eh.size += u64::from(rec.len);
+            } else if !placed.fde(section, &rec) {
+                return Err(missing_message(format!("FDE at {}: CIE not found", rec.in_off)));
+            }
         }
     }
-    eh.frags = std::sync::Arc::new(frags);
-    if !eh.frags.is_empty() {
-        eh.size += 4; // null terminator record
+    let Placed { frags, mut size, fde_count, .. } = placed;
+    if !frags.is_empty() {
+        size += 4; // null terminator record
     }
-    Ok(eh)
+    Ok(EhFrames { frags: std::sync::Arc::new(frags), size, fde_count, ..EhFrames::default() })
+}
+/// The records that [`collect_serial`] has kept, one after another.
+struct Placed {
+    frags: Vec<Frag>,
+    size: u64,
+    fde_count: usize,
+    /// Canonical fragments in this section's parsed CIE ordinal order.
+    local_cies: Vec<EhFrameFragmentId>,
+}
+impl Placed {
+    #[inline(always)]
+    fn push(&mut self, section: InputSectionId, rec: &Rec, kind: FragKind) {
+        self.frags.push(Frag { section, in_off: rec.in_off, len: rec.len, out_off: self.size, kind });
+        self.size += u64::from(rec.len);
+    }
+    /// Keep a CIE that no earlier one equals. `None`: there are too many records.
+    #[inline(always)]
+    fn cie(&mut self, section: InputSectionId, rec: &Rec) -> Option<EhFrameFragmentId> {
+        let idx = EhFrameFragmentId::try_from_usize(self.frags.len())?;
+        self.local_cies.push(idx);
+        self.push(section, rec, cie_fragment(rec));
+        Some(idx)
+    }
+    /// Keep an FDE, unless its section has no such CIE before it.
+    #[inline(always)]
+    fn fde(&mut self, section: InputSectionId, rec: &Rec) -> bool {
+        let Some(&cie) = self.local_cies.get(rec.payload.0 as usize) else {
+            return false;
+        };
+        self.fde_count += 1;
+        self.push(section, rec, FragKind::Fde { cie, pc_enc: rec.pc_enc });
+        true
+    }
 }
 /// Parse one .eh_frame section into records, in input order. Pure: touches
 /// only this section, so sections can be parsed in parallel.
