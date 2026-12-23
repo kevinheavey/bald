@@ -1,10 +1,10 @@
-import LinkObjects
+import RelrElf
 
 /-! ELF64 compact relocation streams. The header carries the count,
 offset scale and addend policy. Changed fields use signed deltas,
 including for the unsigned symbol and relocation type numbers. -/
 namespace LinkCrel
-open LinkObjects Relr.Elf
+open Relr.Elf
 
 structure Record where
   offset : Nat
@@ -24,7 +24,7 @@ def explicit (header : Nat) := header &&& 4 != 0
 
 /-- A signed result is represented modulo 2^64. At most one bit of
 the last payload is available for a 64-bit LEB128 value. -/
-def leb (b : ByteArray) (start : Nat) (signed : Bool) : ResultOf (Nat × Nat) := do
+def leb (b : ByteArray) (start : Nat) (signed : Bool) : Except String (Nat × Nat) := do
   let mut value := 0
   for i in [:10] do
     let some x := b[start+i]? | throw "truncated CREL LEB128"
@@ -38,12 +38,12 @@ def leb (b : ByteArray) (start : Nat) (signed : Bool) : ResultOf (Nat × Nat) :=
       return (value % 2^64,start+i+1)
   throw "unterminated CREL LEB128"
 
-def delta (b : ByteArray) (pos base bits : Nat) (changed : Bool) : ResultOf (Nat × Nat) := do
+def delta (b : ByteArray) (pos base bits : Nat) (changed : Bool) : Except String (Nat × Nat) := do
   if !changed then return (base,pos)
   let (d,next) ← leb b pos true
   return ((base+d) % 2^bits,next)
 
-def read (b : ByteArray) (h : Nat) (c : Cursor) : ResultOf (Record × Cursor) := do
+def read (b : ByteArray) (h : Nat) (c : Cursor) : Except String (Record × Cursor) := do
   let some x := b[c.pos]? | throw "missing CREL record"
   let first := x.toNat
   let flags := if explicit h then 3 else 2
@@ -57,7 +57,7 @@ def read (b : ByteArray) (h : Nat) (c : Cursor) : ResultOf (Record × Cursor) :=
   return (⟨offset,symbol,code,addend⟩,⟨pos,units,symbol,code,addend⟩)
 
 def many (b : ByteArray) (h : Nat) :
-    Nat → Cursor → List Record → ResultOf (List Record × Nat)
+    Nat → Cursor → List Record → Except String (List Record × Nat)
   | 0, c, acc => return (acc.reverse,c.pos)
   | n+1, c, acc => do
     let (x,next) ← read b h c
@@ -67,7 +67,7 @@ structure Table where
   hasAddends : Bool
   rows : List Record
 
-def decode (b : ByteArray) : ResultOf Table := do
+def decode (b : ByteArray) : Except String Table := do
   let (h,start) ← leb b 0 false
   let n := h/8
   need (start+n ≤ b.size) "truncated CREL records"

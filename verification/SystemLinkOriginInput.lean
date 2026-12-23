@@ -88,10 +88,15 @@ theorem InputRow.x86 {b : ByteArray} {t : Section} {i : Nat} {r : Reloc} (h : In
       r.code = Relr.Elf.number b (p+8) 8 % 2^32 ∧ r.addend = CoreLink.signed 8 (Relr.Elf.number b (p+16) 8) :=
   ⟨h.lt,h.offset,h.symbol,h.code (by decide),h.addend rfl (by decide)⟩
 
+/-- A record of a compact table. `LinkCrel.decode_checked` says what those are. -/
+def InCrel (m : Machine) (b : ByteArray) (t : Section) (r : Reloc) : Prop :=
+  m = .x86 ∧ ∃ table, LinkCrel.decode (b.extract t.start (t.start+t.size)) = .ok table ∧ table.hasAddends = true ∧
+    ∃ x ∈ table.rows, r = .ofCrel x
+
 /-- A row of one of these tables, which all name symbols of the object. -/
 def InTables (m : Machine) (b : ByteArray) (f : FileInfo) (ts : Array Section) (r : Reloc) : Prop :=
-  ∃ t ∈ ts, t.kind = (if m.inPlace then 9 else 4) ∧ t.stride = m.relocation ∧ t.size % m.relocation = 0 ∧ t.link = f.table ∧
-    ∃ i, InputRow m b t i r
+  ∃ t ∈ ts, t.link = f.table ∧ ((t.kind = (if m.inPlace then 9 else 4) ∧ t.stride = m.relocation ∧ t.size % m.relocation = 0 ∧
+    ∃ i, InputRow m b t i r) ∨ t.kind = Relr.Elf.Objects.crelKind ∧ InCrel m b t r)
 
 private theorem tables_exact (ts : List Section) (h : HashMap Nat (Array Section)) (P : Nat → Section → Prop)
     (base : ∀ n t, t ∈ h.getD n #[] → P n t) (each : ∀ t ∈ ts, P t.info t) (n : Nat) (t : Section)
@@ -118,6 +123,35 @@ theorem tables_listed {f : FileInfo} {n : Nat} {t : Section} (mem : t ∈ (reloc
   rw [← Array.foldl_toList] at mem
   exact tables_exact _ _ (fun n t => t ∈ f.sections ∧ t.info = n) (by simp) (fun t ht => ⟨Array.mem_toList_iff.mp ht,rfl⟩) n t mem
 
+private theorem list_each {α β : Type} {f : α → Result β} {xs : List α} {ys : List β} (ok : xs.mapM f = .ok ys) :
+    ys.length = xs.length ∧ ∀ (i : Nat) y, ys[i]? = some y → ∃ x, xs[i]? = some x ∧ f x = .ok y := by
+  induction xs generalizing ys with
+  | nil => cases ok; simp
+  | cons x xs ih =>
+    rw [List.mapM_cons] at ok
+    obtain ⟨y,first,ok⟩ := CoreLink.bind_ok.mp ok
+    obtain ⟨zs,rest,ok⟩ := CoreLink.bind_ok.mp ok
+    cases ok
+    obtain ⟨len,each⟩ := ih rest
+    refine ⟨by simp [len],fun i z hz => ?_⟩
+    cases i with
+    | zero => simp only [List.getElem?_cons_zero,Option.some.injEq] at hz; exact ⟨x,rfl,hz ▸ first⟩
+    | succ i => simpa using each i z (by simpa using hz)
+
+theorem readCrel_rows {m : Machine} {b : ByteArray} {f : FileInfo} {t : Section} {rs : List Reloc}
+    (ok : readCrel m b f t = .ok rs) : ∀ r ∈ rs, t.link = f.table ∧ InCrel m b t r := by
+  unfold readCrel at ok
+  obtain ⟨good,ok⟩ := need_ok ok
+  obtain ⟨table,read,ok⟩ := CoreLink.bind_ok.mp ok
+  obtain ⟨addends,ok⟩ := need_ok ok
+  simp only [Bool.and_eq_true,beq_iff_eq] at good
+  intro r hr
+  obtain ⟨i,at_⟩ := List.getElem?_of_mem hr
+  obtain ⟨x,hx,ok⟩ := (list_each ok).2 i r at_
+  obtain ⟨_,ok⟩ := need_ok ok
+  cases ok
+  exact ⟨good.2,good.1,table,read,addends,x,List.mem_of_getElem? hx,rfl⟩
+
 theorem readRelocs_rows {m : Machine} {b : ByteArray} {f : FileInfo} {ts : Array Section} {s : Section} {rs : Array Reloc}
     (ok : readRelocs m b f ts s = .ok rs) : ∀ r ∈ rs, InTables m b f ts r := by
   unfold readRelocs at ok
@@ -126,6 +160,15 @@ theorem readRelocs_rows {m : Machine} {b : ByteArray} {f : FileInfo} {ts : Array
   cases ok
   rw [← Array.forIn_toList] at ran
   refine loop_keeps (I := fun out => ∀ r ∈ out, InTables m b f ts r) (fun t ht out r inv ok => ?_) ran (by simp)
+  split at ok
+  · rename_i kind
+    obtain ⟨rows,read,ok⟩ := CoreLink.bind_ok.mp ok
+    cases ok
+    refine ⟨_,rfl,fun r hr => ?_⟩
+    rcases Array.mem_append.mp hr with hr | hr
+    · exact inv r hr
+    · obtain ⟨link,own⟩ := readCrel_rows read r (List.mem_filter.mp (List.mem_toArray.mp hr)).1
+      exact ⟨t,Array.mem_toList_iff.mp ht,link,.inr ⟨eq_of_beq kind,own⟩⟩
   obtain ⟨good,ok⟩ := need_ok ok
   obtain ⟨last,ran,ok⟩ := CoreLink.bind_ok.mp ok
   cases ok
@@ -150,7 +193,7 @@ theorem readRelocs_rows {m : Machine} {b : ByteArray} {f : FileInfo} {ts : Array
     · refine ⟨_,rfl,fun r hr => ?_⟩
       rcases Array.mem_push.mp hr with hr | rfl
       · exact inv r hr
-      · exact ⟨t,Array.mem_toList_iff.mp ht,kind,stride,whole,link,i,lt,rfl,rfl,fun no => by simp [← code,no],known,rfl,rfl⟩
+      · exact ⟨t,Array.mem_toList_iff.mp ht,link,.inl ⟨kind,stride,whole,i,lt,rfl,rfl,fun no => by simp [← code,no],known,rfl,rfl⟩⟩
     · exact ⟨_,rfl,inv⟩
   split at ok
   · exact done_ (fun own _ => by simp [own]) ok
@@ -203,21 +246,6 @@ structure Reads (path : String) (b : ByteArray) (f : FileInfo) (o : ObjectFile) 
   machine : Machine.ofFile b = some o.machine
   sections : o.sections.size = f.sections.size ∧ ∀ (n : Nat) c, o.sections[n]? = some c → ∃ s, f.sections[n]? = some s ∧ InputSection o.machine b f s c
   symbols : o.symbols.size = f.symbols.size
-
-private theorem list_each {α β : Type} {f : α → Result β} {xs : List α} {ys : List β} (ok : xs.mapM f = .ok ys) :
-    ys.length = xs.length ∧ ∀ (i : Nat) y, ys[i]? = some y → ∃ x, xs[i]? = some x ∧ f x = .ok y := by
-  induction xs generalizing ys with
-  | nil => cases ok; simp
-  | cons x xs ih =>
-    rw [List.mapM_cons] at ok
-    obtain ⟨y,first,ok⟩ := CoreLink.bind_ok.mp ok
-    obtain ⟨zs,rest,ok⟩ := CoreLink.bind_ok.mp ok
-    cases ok
-    obtain ⟨len,each⟩ := ih rest
-    refine ⟨by simp [len],fun i z hz => ?_⟩
-    cases i with
-    | zero => simp only [List.getElem?_cons_zero,Option.some.injEq] at hz; exact ⟨x,rfl,hz ▸ first⟩
-    | succ i => simpa using each i z (by simpa using hz)
 
 theorem mapM_each {α β : Type} {f : α → Result β} {xs : Array α} {ys : Array β} (ok : xs.mapM f = .ok ys) :
     ys.size = xs.size ∧ ∀ (i : Nat) y, ys[i]? = some y → ∃ x, xs[i]? = some x ∧ f x = .ok y := by

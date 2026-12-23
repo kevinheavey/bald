@@ -68,7 +68,7 @@ Each such program still works.
 
 **Now unsupported (exit status 2).** The contents of zstd debug sections, a PIE without an interpreter,
 `-z retpolineplt`, `-z [no]dynamic-undefined-weak`, `--strip-all` with `--emit-relocs`,
-SIZE relocations that the loader resolves, REL and CREL groups, and `INCLUDE` and `ASSERT` in a script found by `-l`.
+SIZE relocations that the loader resolves, REL tables, and `INCLUDE` and `ASSERT` in a script found by `-l`.
 
 **Rare correct files that Lean rejects.** `DTPOFF` in code without a local-dynamic access.
 Lean accepted a small example of each other kind that was once listed here: a GNU common symbol that pulls in an archive member,
