@@ -66,3 +66,31 @@ the last three bugs. After the fixes, 8 seeds of 300 edits for each target found
 
 They ran on four cores. The first run stopped a seed at its first difference.
 The delay-load bug was found and fixed before it, while the generator was being extended.
+
+## Edits of single features
+
+On 2026-12-23 another search changed small assembly files that each use one feature,
+and compared every cached image, import library, symbol table and PDB with a fresh link's.
+It covered lld-link for x64, i386 and ARM64, and both MinGW command lines.
+Each patch below was wrong, and its test failed before the fix.
+
+| Bug | Now | Test in `incremental_pe` |
+| --- | --- | --- |
+| Weak references kept or missed an import or an archive member that went or came | Followed | `weak_bindings` |
+| A global in an empty section stayed listed at its old address too | Followed | `empty_section_symbols` |
+| So did a local label at the end of a section, or an edit of the next object dropped it | Followed | `empty_section_symbols` |
+| A name moved to a section that the image drops stayed in the symbol table | Followed | `empty_section_symbols` |
+| A DLL that exports every name kept one its archive member had lost | Full link | `dropped_member_exports` |
+| The image lacked the DWARF of the first object to have any | Full link | `gained_dwarf` |
+| Laying out a grouped table again lost the value of a COMDAT kept for other objects | Full link | `kept_comdat_children` |
+| The import library kept `DATA` for a variable that became a function | Full link | `export_kinds` |
+| With GNU ld's rules, so it did for a label that gained a function type | Full link | `export_kinds` |
+| The symbol table and the PDB kept the old end of a resized pseudo-relocation table | Followed | `pseudo_labels` |
+
+These always link in full, so no patch of them can be wrong: `/opt:ref`, `/opt:icf`, `/order`,
+`/brepro`, `/release`, ARM64EC, ARM64X and images with DWARF.
+
+Two differences are left alone, since neither changes what the image does:
+
+- An output section that a patch empties stays in the image, so the warning about multiple sections of one name repeats.
+- The PDB can keep an `<auto-import>` module that nothing uses any more.
