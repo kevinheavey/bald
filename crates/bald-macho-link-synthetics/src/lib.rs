@@ -275,6 +275,9 @@ pub fn add(request: SyntheticRequest<'_>) -> Result<SyntheticSections> {
     // ID bound once before any mutation; the internal constructors can then
     // remain branch-free.
     validate_output_section_capacity(out_secs.len(), requested_sections.len())?;
+    // Room for a first stub or GOT entry is no reason to take an image past
+    // the 255 sections a symbol can number: eight covers all those added here.
+    let empty_tables = incremental && out_secs.len() + requested_sections.len() + 8 <= usize::from(u8::MAX);
     // Synthetic sections own their layout and entry-size metadata. A second
     // section with the same loader-visible name would make that ambiguous.
     for (segment, name) in out_secs
@@ -283,13 +286,13 @@ pub fn add(request: SyntheticRequest<'_>) -> Result<SyntheticSections> {
         .chain(requested_sections.iter().map(|(segment, name, _)| (segment.as_str(), name.as_str())))
     {
         let collision = match (segment, name) {
-            ("__DATA", "__got") => !got_names.is_empty() || !local_got_names.is_empty() || incremental,
+            ("__DATA", "__got") => !got_names.is_empty() || !local_got_names.is_empty() || empty_tables,
             ("__DATA_CONST", "__got") => {
-                got_const && (!got_names.is_empty() || !local_got_names.is_empty() || incremental)
+                got_const && (!got_names.is_empty() || !local_got_names.is_empty() || empty_tables)
             }
             ("__DATA", "__thread_ptrs") => !tlvp_names.is_empty(),
             ("__TEXT", "__thumb_thunks") => !thumb_tails.is_empty() || interwork_size != 0,
-            ("__TEXT", "__stubs") => !stub_names.is_empty() || incremental,
+            ("__TEXT", "__stubs") => !stub_names.is_empty() || empty_tables,
             ("__TEXT", "__unwind_info") => cu_entry_count != 0 && !no_unwind_info,
             _ => false,
         };
@@ -379,7 +382,7 @@ pub fn add(request: SyntheticRequest<'_>) -> Result<SyntheticSections> {
         };
     let stubs = add_section_if(
         out_secs,
-        !stub_names.is_empty() || incremental,
+        !stub_names.is_empty() || empty_tables,
         OutSec {
             reserved2: u32::try_from(stub_size).map_err(|e| int_context(e, "Mach-O stub size exceeds u32"))?,
             ..section(
@@ -407,7 +410,7 @@ pub fn add(request: SyntheticRequest<'_>) -> Result<SyntheticSections> {
         got_names.len().checked_add(local_got_names.len()).context("Mach-O GOT slot count exceeds usize")?;
     let got = add_section_if(
         out_secs,
-        got_slots != 0 || incremental,
+        got_slots != 0 || empty_tables,
         section(
             "__DATA",
             "__got",
