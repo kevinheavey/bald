@@ -3545,7 +3545,6 @@ dependencies = [
  "bald-output-split-map",
  "bald-output-unmap",
  "bald-par",
- "bald-process-lifetime",
  "bald-rayon",
  "bald-relink-reuse",
  "bald-resolve-types",
@@ -24382,6 +24381,7 @@ dependencies = [
  "bald-binary-read",
  "bald-par",
  "bald-test-support-base",
+ "bald-test-support-incremental",
  "bald-test-support-verdict",
  "tempfile",
 ]

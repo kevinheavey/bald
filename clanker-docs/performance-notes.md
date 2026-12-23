@@ -8876,10 +8876,12 @@ and a first run showed 50 ms of input pricing that was disk reads.
   start after another had finished: 26 ms on Clang debug and 124 ms on Chrome
   debug where one round takes about 14 and 90. The shards are now queued ahead of
   that work in a FIFO scope. More shards had been tried and lost (32 or 48).
-- **`.gdb_index` leaves its image mapped.** Unmapping the finished image took
-  about 40 ms on one thread for Chrome debug. The mapping now comes from a
-  read-only descriptor, which does not stop the output from executing, so a
-  one-shot link leaves it to exit.
+- **`.gdb_index` left its image mapped** until exit, which saved about 40 ms of
+  unmapping for Chrome debug. Undone on 2026-12-24: the output then counts as
+  open for a while after the link has exited (about 100 ms on a busy machine),
+  so a relink right after it was refused the output's lease and linked in full
+  instead of patching. The image is now unmapped on a thread of its own beside
+  the header updates and joined before the link is done.
 - **Dynamic symbols.** The PLT map is filled beside the rest of the dynamic
   metadata, imports are deduplicated with a bitmap, and flags of a dense
   preemptible set are finished on the pool.

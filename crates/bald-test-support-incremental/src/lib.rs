@@ -7,7 +7,7 @@ pub mod loader_view;
 
 use std::ffi::OsString;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 /// Read a link's output without opening it in this process. These tests
 /// spawn processes from many threads, and a child holds a copy of every
@@ -26,6 +26,38 @@ pub fn read_output(path: impl AsRef<Path>) -> std::io::Result<Vec<u8>> {
         return Err(std::io::Error::other(String::from_utf8_lossy(&output.stderr).into_owned()));
     }
     Ok(output.stdout)
+}
+
+/// Overwrite a link's output in place, keeping its inode, without opening it
+/// in this process: see [`read_output`].
+pub fn write_output(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let (path, bytes) = (path.as_ref(), bytes.as_ref());
+    if !cfg!(target_os = "linux") {
+        return std::fs::write(path, bytes);
+    }
+    let mut tee = Command::new("tee").arg(path).stdin(Stdio::piped()).stdout(Stdio::null()).spawn()?;
+    let written = tee.stdin.take().expect("tee's piped input").write_all(bytes);
+    let status = tee.wait()?;
+    written?;
+    if status.success() { Ok(()) } else { Err(std::io::Error::other(format!("tee {}: {status}", path.display()))) }
+}
+
+/// Wait until no process has `path` open, after this one had to open it: a
+/// child that was being spawned meanwhile keeps a copy until its exec.
+pub fn wait_until_closed(path: impl AsRef<Path>) {
+    let path = path.as_ref().canonicalize().unwrap();
+    let open = || {
+        (std::fs::read_dir("/proc").into_iter().flatten().flatten())
+            .filter_map(|process| std::fs::read_dir(process.path().join("fd")).ok())
+            .flat_map(|descriptors| descriptors.flatten())
+            .any(|descriptor| std::fs::read_link(descriptor.path()).is_ok_and(|target| target == path))
+    };
+    let start = std::time::Instant::now();
+    while open() {
+        assert!(start.elapsed().as_secs() < 60, "{} stays open", path.display());
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
 }
 
 pub fn checked(command: &mut Command) -> String {
