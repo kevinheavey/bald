@@ -199,6 +199,21 @@ fn a_weak_reference_loads_no_member_when_its_definition_goes() {
     }
 }
 
+/// The edited object uses a function of an archive member the link had not
+/// loaded, and that member uses the symbol the warning is about.
+#[test]
+fn an_archive_member_an_edit_loads_can_be_the_first_use_that_warns() {
+    let warned = "__asm__(\".section .gnu.warning.risky\\n.asciz \\\"risky is risky\\\"\\n.previous\"); \
+        int risky(void) { return 2; } int g(void) { return 1; }";
+    let plain = "int f(int x) { return x; }";
+    let member = "int risky(void); int lazy(void) { return risky(); }";
+    let files = [("main.c", MAIN), ("f.c", plain), ("g.c", warned), ("lazy.c", member)];
+    let loads = "int lazy(void); int f(int x) { return x + lazy(); }";
+    for link in [&[][..], &["-Wl,--gc-sections"]] {
+        compare((&["-O1"], link), &files, &[("f.c", loads), ("f.c", plain)], warnings);
+    }
+}
+
 /// `--defsym` gives a thread-local another name, which unchanged objects
 /// read through. A patch that laid the template out again left that name
 /// out of the symbol table and its readers at the old offset.

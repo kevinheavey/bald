@@ -13,7 +13,7 @@ pub enum Replay {
 
 impl Replay {
     pub fn for_edit(loaded: &Loaded<'_>, changes: &ForeignChanges, elf: &ElfArgs) -> Self {
-        if !elf.linking.ld_lld && uses_warned(loaded, changes) != Some(false) {
+        if !elf.linking.ld_lld && !unwarned(loaded, || changes.files.iter().map(|input| input.data)) {
             Self::UnchangedInputs
         } else if changes.cache.warnings.is_empty() || proved(loaded, changes, elf).is_some() {
             Self::AnyEdit
@@ -23,8 +23,13 @@ impl Replay {
     }
 }
 
-/// Whether a changed input names a symbol whose use an input warns of.
-fn uses_warned(loaded: &Loaded<'_>, changes: &ForeignChanges) -> Option<bool> {
+/// Whether none of `objects`, files the edit changes or adds, names a symbol
+/// whose use an input of the last full link warns of.
+pub fn unwarned<'o, I: Iterator<Item = &'o [u8]>>(loaded: &Loaded<'_>, objects: impl Fn() -> I) -> bool {
+    names_warned(loaded, objects) == Some(false)
+}
+
+fn names_warned<'o, I: Iterator<Item = &'o [u8]>>(loaded: &Loaded<'_>, objects: impl Fn() -> I) -> Option<bool> {
     let mut notes = loaded.decode_notes()?;
     for _ in 0..notes.counts.notes {
         notes.cursor.next_note()?;
@@ -33,7 +38,7 @@ fn uses_warned(loaded: &Loaded<'_>, changes: &ForeignChanges) -> Option<bool> {
         let path = notes.cursor.next_path()?.path;
         let Some(name) = bald_input_cache_notes::null_only::warned(path) else { continue };
         let name = [&name[..], &[0]].concat();
-        if changes.files.iter().any(|input| memchr::memmem::find(input.data, &name).is_some()) {
+        if objects().any(|data| memchr::memmem::find(data, &name).is_some()) {
             return Some(true);
         }
     }
