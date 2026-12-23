@@ -77,6 +77,7 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
         !opts.module.stack_first || data_start >= opts.module.stack_size,
         "--global-base cannot be less than stack size when --stack-first is used"
     );
+    ensure!(data_start <= resolved.address_limit, "linear memory overflow");
     let mut memory_end = data_start;
     let mut tls_bounds = None;
     for bounds in segment_starts.windows(2) {
@@ -208,10 +209,12 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
                     !opts.pic() && (opts.export_all || named.any(|n| n == "__heap_base"))
                 }
             },
-            resolved.address_limit,
+            // Memory may end at the last address, where its end wraps to 0.
+            resolved.address_limit.saturating_add(1),
         )
         .map_err(anyhow::Error::msg)?;
     let memory_type = opts.memory_type(heap_base, memory64)?;
+    let stack_top = stack.top & resolved.address_limit;
     Ok(LaidOut {
         memory: MemoryState {
             resolved,
@@ -232,7 +235,7 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
             passive_elements,
             passive_ids,
             retained_dwarf,
-            stack_top: stack.top,
+            stack_top,
             strings,
             tls,
         },
