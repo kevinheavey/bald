@@ -946,6 +946,7 @@ version = "2.3.0"
 dependencies = [
  "bald-output-rename",
  "bald-path-exchange",
+ "nix",
  "tempfile",
 ]
 
@@ -3214,6 +3215,7 @@ dependencies = [
  "bald-address-domains",
  "bald-elf-types",
  "bald-error",
+ "bald-execution",
  "bald-global-name",
  "bald-id",
  "bald-input-storage",
@@ -4129,6 +4131,7 @@ dependencies = [
 name = "bald-output-spare"
 version = "9.0.0"
 dependencies = [
+ "bald-execution",
  "bald-input-cache-io",
  "bald-output-stage",
  "bald-output-stat",

@@ -819,6 +819,8 @@ fn write_cache_image(
             return build(&mut []);
         }
         file.set_len(len as u64)?;
+        #[cfg(target_os = "linux")]
+        bald_atomic_write::reserve_scarce_room(file, len)?;
         // SAFETY: a new temporary file of this process's, under a name no
         // other process is given before it is published.
         let mut map = unsafe { memmap2::MmapOptions::new().len(len).map_mut(&*file)? };

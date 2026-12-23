@@ -101,3 +101,50 @@ fn a_shared_cache_does_not_protect_another_links_inputs() {
     dll(" /EXPORT:dfun /EXPORT:extra");
     assert_ne!(export_rva(&t.path("d.dll"), "extra"), 0);
 }
+
+/// A patch that cannot write the import library fails as a full link does,
+/// before it touches the image. It reported success and left the library
+/// without the new exports.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_patch_without_room_for_the_import_library_fails() {
+    bald_test_support_host_tools::skip_unless!(tools());
+    let t = P::new();
+    let target = "x86_64-pc-windows-msvc";
+    t.cc_target(target, "a.c", "int g(void); __declspec(dllexport) int f(void){return g()+1;}");
+    // More new exports than the library's last page has room for.
+    let more: String = (0..200).map(|i| format!(" __declspec(dllexport) int more{i}(void){{return {i};}}")).collect();
+    for (step, source) in [STEPS[0], STEPS[1], &format!("{}{more}", STEPS[2])].into_iter().enumerate() {
+        t.cc_target(target, &format!("b{step}.c"), source);
+    }
+    std::fs::create_dir(t.path("lib")).unwrap();
+    let script = r#"
+        mount -t tmpfs -o size=64k none lib || exit 77
+        link() {
+            cp "b$1.obj" b.obj
+            "$0" --no-fork /dll /noentry /incremental /debug /nodefaultlib /out:t.dll /implib:lib/t.lib a.obj b.obj
+        }
+        # The second link lays the image out for patches.
+        link 0 && link 1 || exit 78
+        cp t.dll old.dll; cp lib/t.lib old.lib
+        cat /dev/zero > lib/full 2>/dev/null
+        link 2 && exit 79
+        cmp t.dll old.dll && cmp lib/t.lib old.lib || exit 80
+        rm lib/full
+        link 2 || exit 81
+        grep -q more199 t.dll && grep -q more199 lib/t.lib || exit 82
+    "#;
+    let output = Command::new("unshare")
+        .current_dir(t.path(""))
+        .args(["--user", "--map-root-user", "--mount", "sh", "-c", script])
+        .arg(bald_test_support_base::bald_as(&t.path(""), "lld-link"))
+        .env("BALD_CACHE", t.path("cache"))
+        .output()
+        .unwrap();
+    let errors = stderr(&output);
+    if output.status.code() == Some(77) || errors.starts_with("unshare:") {
+        eprintln!("skipping: cannot mount a tmpfs");
+        return;
+    }
+    assert!(output.status.success() && errors.contains("t.lib"), "{:?}: {errors}", output.status);
+}

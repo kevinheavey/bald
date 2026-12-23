@@ -64,3 +64,14 @@ pub unsafe fn fork_reapable() -> Option<ForkResult> {
     // SAFETY: the caller guarantees the pre-thread fork boundary above.
     unsafe { fork() }.ok()
 }
+
+/// Let a write past `RLIMIT_FSIZE` fail with `EFBIG`, which the link reports
+/// and cleans up after, instead of killing the process with SIGXFSZ. A
+/// handler and not `SIG_IGN`: a program the link starts gets the default back.
+pub fn report_file_size_limit() {
+    extern "C" fn nothing(_: libc::c_int) {}
+    use nix::sys::signal::{SaFlags, SigAction, SigHandler, SigSet, Signal, sigaction};
+    let action = SigAction::new(SigHandler::Handler(nothing), SaFlags::SA_RESTART, SigSet::empty());
+    // SAFETY: the handler does nothing, so it is async-signal-safe.
+    let _ = unsafe { sigaction(Signal::SIGXFSZ, &action) };
+}

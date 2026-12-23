@@ -1274,6 +1274,7 @@ dependencies = [
  "bald-output-rename",
  "bald-par",
  "bald-path-exchange",
+ "nix",
  "tempfile",
 ]
 
@@ -6391,7 +6392,6 @@ dependencies = [
  "bald-test-support-par",
  "bytemuck",
  "memmap2",
- "nix",
  "tempfile",
 ]
 
