@@ -1322,6 +1322,11 @@ prefix and takes three bytes when replaced by a NOP.
   modules call `ld` this way. Bitcode and archive members are not read for it.
   The option is still needed when only an input shows that the link is Mach-O,
   and a malformed dylib version is reported after a missing platform.
+- With no `-headerpad`, 32 bytes follow the load commands, and 8 more for each
+  dependent dylib, which is the most that ld-1230 was seen to leave. An
+  unsigned image gets room for `LC_CODE_SIGNATURE` too. LLD leaves 32. Homebrew
+  could not lengthen the install names of unar's libraries, which Xcode links
+  without padding options and signs afterwards.
 - Exported and unexported symbol lists cannot be combined.
 - A `-alias` name is global even when its target is hidden, as in ld64
   (`AliasAtom` is `scopeGlobal`); only the export lists hide it. ld64.lld
