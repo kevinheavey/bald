@@ -49,6 +49,7 @@ fn scanned() -> String {
         "bald-args-parse-a",
         "bald-args-parse-b",
         "bald-args-parse-c",
+        "bald-args-plain",
         "bald-args-lto",
         "bald-args-threads",
         "bald-lld-lto-options",
@@ -59,8 +60,10 @@ fn scanned() -> String {
     scan(&crates.join("bald-args-spelling/src/link_mode.rs"), &mut names, &mut single, true);
     scan(&crates.join("bald-args-state/src/information.rs"), &mut names, &mut single, true);
     scan(&crates.join("bald-args-state/src/operand.rs"), &mut names, &mut single, true);
+    scan(&crates.join("bald-args-state/src/scope.rs"), &mut names, &mut single, true);
     // Preserve exact cross-format options before attempting GNU abbreviations.
     let mut other = BTreeSet::new();
+    scan(&crates.join("bald-args-macho-switches/src"), &mut other, &mut single, true);
     scan(&crates.join("bald-args-parse-macho/src"), &mut other, &mut single, true);
     scan(&crates.join("bald-args-parse-pe/src"), &mut other, &mut single, false);
     // MinGW version spellings are parsed by VersionComponent. Scan only
