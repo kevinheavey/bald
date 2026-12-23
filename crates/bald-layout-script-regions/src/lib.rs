@@ -878,14 +878,15 @@ fn load_cursor(
     start.saturating_add(if advances { section.size } else { 0 })
 }
 
-/// Spend an eligible load region, independently of the section's physical address.
+/// Spend an eligible load region, for LLD independently of the section's
+/// physical address unless that is `settled` (by its declared segment).
 pub fn advance_load_region(
     regions: &mut [Region],
     checks: &mut RegionChecks,
     outsec: &bald_layout_merge_types::OutputSection,
     output: Option<&bald_script_sections::OutputSection>,
     (vma_region, lma_region): (Option<usize>, Option<usize>),
-    (lld, allocated): (bool, bool),
+    (lld, allocated, settled): (bool, bool, bool),
     (padding, lma): (u64, Lma),
 ) {
     let size = outsec.size;
@@ -900,7 +901,7 @@ pub fn advance_load_region(
         let shared = lld && lma_region == vma_region;
         let advances = !shared && !(outsec.flags & bald_elf_types::SHF_TLS != 0 && outsec.is_nobits());
         regions[index].cursor =
-            load_cursor(outsec, output, &regions[index], (vma_region == lma_region, lld), (padding, lma), advances);
+            load_cursor(outsec, output, &regions[index], (settled || shared, lld), (padding, lma), advances);
         checks.check(&regions[index], index, &outsec.name);
     }
 }
