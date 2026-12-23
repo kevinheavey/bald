@@ -655,9 +655,9 @@ fn run(
             link_storage,
             continuation,
         );
-        // A link that defers its cache leaves no patch to make in its output:
-        // the next link is full. Room for patches would only be written.
-        if strategy.defers_first() {
+        // The next link of an output that cannot be patched is full. Room for
+        // patches would only be written.
+        if strategy.leaves_no_patch(parsed.elf.linking.incremental_requested) {
             parsed.elf.linking.incremental = false;
         }
         let cache_handles = strategy.handles(cache_handles);

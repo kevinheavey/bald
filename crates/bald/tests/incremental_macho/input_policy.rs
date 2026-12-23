@@ -280,11 +280,10 @@ fn relinks_follow_the_cargo_target_s_layout() {
             .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL")
             .env_remove("CARGO_BIN_NAME")
             .env_remove("CARGO_CRATE_NAME");
-        if fresh {
-            command.env("BALD_CACHE", "0");
-        } else {
-            command.env("BALD_CACHE", t.path("cache"));
-        }
+        // A fresh link gets a cache of its own: without one, the default is
+        // the plain layout whatever the target.
+        let cache = if fresh { format!("fresh{test}.cache") } else { "cache".into() };
+        command.env("BALD_CACHE", t.path(&cache));
         if test {
             command.env("CARGO_CRATE_NAME", "app");
         }

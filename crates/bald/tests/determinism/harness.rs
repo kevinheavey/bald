@@ -68,11 +68,14 @@ struct Run {
     env_threads: bool,
     no_fork: bool,
     cache: Cache,
+    /// Ask for the incremental layout, which a link without a cache does not
+    /// take by default.
+    incremental: bool,
 }
 
 impl Run {
     fn fresh(threads: Option<usize>) -> Run {
-        Run { threads, env_threads: false, no_fork: false, cache: Cache::Off }
+        Run { threads, env_threads: false, no_fork: false, cache: Cache::Off, incremental: false }
     }
 }
 
@@ -129,6 +132,9 @@ impl Link {
             Cache::Off => command.env("BALD_CACHE", "0"),
             Cache::At(path) => command.env("BALD_CACHE", path),
         };
+        if run.incremental {
+            command.env("BALD_INCREMENTAL", "1");
+        }
         command
     }
 
@@ -255,6 +261,7 @@ pub fn check(link: &Link, mode: &Mode, findings: &mut Findings) {
                 env_threads: mode.long && repeat % 3 == 1,
                 no_fork: mode.long && repeat % 3 == 2,
                 cache: Cache::Off,
+                incremental: false,
             };
             link.remove_outputs();
             let got = link.link(&run);
@@ -281,11 +288,23 @@ pub fn check(link: &Link, mode: &Mode, findings: &mut Findings) {
     }
     // Relinks through the cache after something else wrote the output.
     let cache = link.dir.join(format!("{}.cache", link.name));
-    let cached = || Run { threads: None, env_threads: false, no_fork: false, cache: Cache::At(cache.clone()) };
+    let cached = || Run { cache: Cache::At(cache.clone()), ..Run::fresh(None) };
     let _ = std::fs::remove_file(&cache);
     let _ = std::fs::remove_dir_all(&cache);
     link.remove_outputs();
     let got = link.link(&cached());
+    // With a cache, a link whose default is the incremental layout takes it:
+    // it then writes what a link asked for that layout writes without one.
+    let reference = if got.as_ref().is_ok_and(|got| *got != reference) {
+        link.remove_outputs();
+        let asked = Run { incremental: true, ..Run::fresh(None) };
+        match link.link(&asked) {
+            Ok(reference) => reference,
+            Err(error) => return link.compare(findings, "incremental reference", &[], Err(error), &asked),
+        }
+    } else {
+        reference
+    };
     link.compare(findings, "cached first link", &reference, got, &cached());
     let got = link.link(&cached());
     link.compare(findings, "cached null relink", &reference, got, &cached());

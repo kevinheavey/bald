@@ -783,7 +783,11 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   upstream test suites compare (`BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL=0`).
 
 The layout used for patch relinks and the cache used for replaying unchanged
-output are separate controls. Use `--cache=0` when you need a link to run
+output are separate controls. But a patch needs the cache, so a link without
+one (`--cache=0`, no user cache directory, or one that cannot be made, as in
+Bazel's sandbox) takes the incremental layout only when asked for it
+(`--incremental` or `BALD_INCREMENTAL=1`); by default it writes the plain one,
+in every format. Use `--cache=0` when you need a link to run
 without reusing saved state. With caching enabled, an unchanged ELF, Mach-O,
 or Wasm link can reuse the previous output even with `--no-incremental`.
 
@@ -791,9 +795,9 @@ An output keeps its cache in the user's cache directory, unless
 `--cache=PATH` or `BALD_CACHE` names another file:
 `$XDG_CACHE_HOME/bald/links/` (else `~/.cache/bald/links/`, or
 `%LOCALAPPDATA%\bald\links\` on Windows), one directory per output, named
-by a hash of the output's absolute path and the start of its name. With no
-such directory the link keeps no cache. A build directory then holds only
-the files a link was asked for: elfutils' tests remove the directory they
+by a hash of the output's absolute path and the start of its name. With no such
+directory the link keeps no cache and leaves no room for patches. A build
+directory then holds only the files a link was asked for: elfutils' tests remove the directory they
 linked in with `rmdir`, and configure scripts clean up with `rm -f
 conftest*` (found by the Gentoo corpus's test-suite runs, 2026-12-16). Other
 linkers keep no state or keep it where the user names it, except MSVC's

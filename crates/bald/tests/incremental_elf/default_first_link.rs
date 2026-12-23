@@ -91,6 +91,68 @@ fn a_first_link_defers_an_unasked_cache_to_the_output_s_next_link() {
     assert!(!named.contains("deferred") && t.path("named.cache").exists(), "{named}");
 }
 
+/// A patch needs a cache, so a link that has none (turned off, no user cache
+/// directory, or one that cannot be made) leaves no room for patches by
+/// default, in any format. Asked for, the layout does not need a cache.
+#[test]
+fn a_link_without_a_cache_leaves_no_room_unless_asked() {
+    use std::ffi::OsStr;
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.compile("entry.s", &entry(42), &["-g"]);
+    let clang = |target: &str, source: &str, output: &str, flags: &[&str]| {
+        t.write("unit.c", source);
+        let compiled = command_in("clang", t.dir.path())
+            .args(["-target", target, "-g", "-c", "unit.c", "-o", output])
+            .args(flags)
+            .status();
+        assert!(compiled.unwrap().success());
+    };
+    clang("arm64-apple-macos13", "int main(void) { return 0; }\n", "macho.o", &[]);
+    clang("x86_64-pc-windows-msvc", "int entry(void) { return 0; }\n", "pe.obj", &["-gcodeview"]);
+    t.write(
+        "libSystem.tbd",
+        "--- !tapi-tbd
+tbd-version: 4
+targets: [ arm64-macos ]
+install-name: '/usr/lib/libSystem.B.dylib'
+exports:
+  - targets: [ arm64-macos ]
+    symbols: [ dyld_stub_binder ]
+...
+",
+    );
+    let file = t.write("file", "");
+    let macho = "--flavor ld64.lld -arch arm64 -platform_version macos 13 13 -o out macho.o libSystem.tbd";
+    let pe = "--flavor lld-link /debug /entry:entry /subsystem:console /timestamp:0 /out:out pe.obj";
+    for link in ["--flavor ld.lld -o out entry.o", macho, pe] {
+        // No variable names a cache directory but those given.
+        let output = |variables: &[(&str, &OsStr)]| {
+            let _ = std::fs::remove_file(t.path("out"));
+            let mut command = command_in(bald_executable(), t.dir.path());
+            for name in [
+                "BALD_CACHE",
+                "BALD_INCREMENTAL",
+                "BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL",
+                "BALD_INTERNAL_USER_CACHE",
+                "XDG_CACHE_HOME",
+                "HOME",
+            ] {
+                command.env_remove(name);
+            }
+            let result = command.args(link.split(' ')).envs(variables.iter().copied()).output().unwrap();
+            assert!(result.status.success(), "{link}: {}", String::from_utf8_lossy(&result.stderr));
+            std::fs::read(t.path("out")).unwrap()
+        };
+        let (off, on) = (OsStr::new("0"), OsStr::new("1"));
+        let plain = output(&[("BALD_INCREMENTAL", off)]);
+        assert!(output(&[]) == plain, "no cache directory: {link}");
+        assert!(output(&[("BALD_CACHE", off)]) == plain, "cache off: {link}");
+        assert!(output(&[("XDG_CACHE_HOME", file.as_os_str())]) == plain, "no directory can be made: {link}");
+        let asked = output(&[("BALD_INCREMENTAL", on), ("BALD_CACHE", off)]);
+        assert!(asked.len() > plain.len(), "asked for, the room stays: {link}");
+    }
+}
+
 #[test]
 fn the_first_default_cache_keeps_the_size_measured_before_it_existed() {
     let Some(mut t) = TestDir::x86_64() else { return };

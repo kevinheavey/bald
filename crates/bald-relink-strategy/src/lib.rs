@@ -279,6 +279,14 @@ impl<'link> Strategy<'link> {
     pub fn defers_first(&self) -> bool {
         self.first
     }
+    /// Whether nothing will patch this link's output: it defers its cache
+    /// ([`Strategy::defers_first`]), or has none (`--cache=0`, no user cache
+    /// directory, or one that cannot be made, as in a build sandbox). A
+    /// link that `requested` the incremental layout keeps it without a
+    /// cache: the layout and the cache are separate options.
+    pub fn leaves_no_patch(&self, requested: bool) -> bool {
+        self.defers_first() || !requested && self.cache.output_path().is_none()
+    }
     pub fn handles(&self, original: CacheHandles<'link>) -> CacheHandles<'link> {
         if self.first {
             if self.first_records { original.inputs_only() } else { CacheHandles::new(None) }

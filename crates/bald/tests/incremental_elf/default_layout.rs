@@ -7,6 +7,13 @@ use std::process::Command;
 
 const ENTRY: &str = ".text\n.globl _start\n_start: mov $42,%edi; mov $60,%eax; syscall\n";
 
+/// A cache no link has used: with `BALD_CACHE=0` nothing could patch the
+/// output, and the default would be the plain layout whatever else decides.
+fn unused_cache(t: &TestDir) -> std::path::PathBuf {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    t.path(&format!("unused{}.cache", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)))
+}
+
 /// Links take the incremental layout unless the command line looks like a
 /// release build or says otherwise. The object carries debug information,
 /// which leaves the default to the command line.
@@ -18,7 +25,7 @@ fn links_are_incremental_by_default_and_release_links_are_not() {
         command_in(bald_executable(), t.dir.path())
             .args(["--no-fork", "-o", "out", "entry.o"])
             .args(flags)
-            .env("BALD_CACHE", "0")
+            .env("BALD_CACHE", unused_cache(&t))
             .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL")
             .checked_output();
         assert_eq!(run(&t.path("out")).status.code(), Some(42));
@@ -53,7 +60,7 @@ fn objects_without_debug_information_link_in_full_by_default() {
             .args(["--no-fork", "-o", "out"])
             .args(inputs)
             .args(flags)
-            .env("BALD_CACHE", "0")
+            .env("BALD_CACHE", unused_cache(&t))
             .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL")
             .env_remove("COLLECT_GCC_OPTIONS")
             .checked_output();
@@ -135,7 +142,8 @@ fn relinks_follow_a_layout_decided_off_the_command_line() {
         assert_eq!(run(&t.path(output)).status.code(), Some(42));
         bald_test_support_incremental::read_output(t.path(output)).unwrap()
     };
-    let fresh = |env: &[(&str, &str)]| link("fresh", &[env, &[("BALD_CACHE", "0")]].concat());
+    let fresh =
+        |env: &[(&str, &str)]| link("fresh", &[env, &[("BALD_CACHE", unused_cache(&t).to_str().unwrap())]].concat());
     let (on, off) = (fresh(&[]), fresh(&[("BALD_INCREMENTAL", "0")]));
     assert_ne!(on, off);
     for decided_off in [("BALD_INCREMENTAL", "0"), ("COLLECT_GCC_OPTIONS", "'-O2'")] {
