@@ -15,10 +15,11 @@ def View.number (v : View) (b : ByteArray) (address width : Nat) : Option Nat :=
 namespace Output
 variable (x : Output)
 
-/-- The memory of the pieces, in order. -/
+/-- The memory of the pieces and thunks, in order. -/
 def spans : List (Nat × Nat) :=
   (((List.range x.plan.pieces.all.size).filterMap fun i =>
-    (x.layout.places[i]?).join.map fun a => (a,x.plan.pieces.all[i]!.size)).filter (·.2 != 0)).mergeSort fun s t => s.1 ≤ t.1
+    (x.layout.places[i]?).join.map fun a => (a,x.plan.pieces.all[i]!.size)).filter (·.2 != 0) ++
+      x.thunks.map fun t => (t.2,Layout.thunkSize)).mergeSort fun s t => s.1 ≤ t.1
 
 /-- Whether an x86-64 load of a cell became `leaq`, because there is no cell. -/
 def computes (p : Piece) (f : Fixup) : Bool :=
@@ -69,7 +70,7 @@ structure Facts (b : ByteArray) (v : View) (c : Runtime.Contents) (es : List Eff
   /-- Exactly the pieces that something needs are in the image. -/
   live : x.plan.live = (x.job.live x.plan.pieces).toArray
   placed : ∀ i ∈ List.range x.plan.pieces.all.size, (x.layout.places[i]?).join.isSome = x.plan.live[i]!
-  /-- Different pieces never share memory. -/
+  /-- Different pieces and thunks never share memory. -/
   apart : CoreLink.Layout.separate 0 x.spans = true
   /-- Each piece has its alignment, and is in the section for it. -/
   inside : ∀ i ∈ List.range x.plan.pieces.all.size, ∀ a ∈ (x.layout.places[i]?).join,
@@ -92,6 +93,10 @@ structure Facts (b : ByteArray) (v : View) (c : Runtime.Contents) (es : List Eff
   /-- Each stub jumps through the cell of its symbol. -/
   stubs : ∀ r ∈ x.plan.stubs.all.toList, ∃ a ∈ x.stub r, ∃ s ∈ x.slot r,
     (∃ n ∈ x.plan.slots.index[r]?, x.plan.slots.all[n]? = some r) ∧ ∃ at_ ∈ v.position a (Tables.stubSize x.job.arch), stubSlot b x.job.arch a at_ = some (s,none)
+  /-- Each thunk is in a section of code, and jumps to its symbol or the symbol's stub. -/
+  thunks : ∀ t ∈ x.thunks, (∃ s ∈ v.sections.toList, s.flags &&& 0x80000400 ≠ 0 ∧ s.address ≤ t.2 ∧
+      t.2+Layout.thunkSize ≤ s.address+s.size) ∧
+    ∃ a ∈ x.landing t.1, ∃ at_ ∈ v.position t.2 Layout.thunkSize, Thunks.target b t.2 at_ = some a
   symbols : v.symbols.toList = x.symbols.1 ++ x.symbols.2.1 ++ x.symbols.2.2
   exports : x.exports.toOption = some (v.exports.toList.mergeSort fun a b => a.name ≤ b.name)
   /-- dyld learns which definitions here replace a library's weak ones. -/
@@ -147,6 +152,7 @@ def audit (b : ByteArray) : Result (PLift (x.Sound b)) :=
     let stored ← need _ "relocation"
     let separate ← need _ "field overlap"
     let stubs ← need _ "stub"
+    let thunks ← need _ "thunk"
     let symbols ← need _ "symbol table"
     let exports ← need _ "export"
     let strong ← need _ "weak definition"
@@ -159,7 +165,7 @@ def audit (b : ByteArray) : Result (PLift (x.Sound b)) :=
         segments := segments.down, last := last.down, flags := flags.down, uuid := uuid.down, honest := honest.down
         live := live.down, placed := placed.down, apart := apart.down, inside := inside.down
         copied := copied.down, pointers := pointers.down, stored := stored.down, separate := separate.down
-        stubs := stubs.down, symbols := symbols.down, exports := exports.down, strong := strong.down
+        stubs := stubs.down, thunks := thunks.down, symbols := symbols.down, exports := exports.down, strong := strong.down
         unwind := unwind.down, starts := starts.down, signed := signed.down }⟩
 
 end Output

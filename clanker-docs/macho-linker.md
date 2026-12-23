@@ -27,6 +27,7 @@ Run the last command where `clang` is the system's. Lean's own Clang has no head
 | `MachoLinkPlan` | Decide which symbols need a stub, a GOT cell or an import. Report undefined ones |
 | `MachoLinkLayout` | Give every piece an address |
 | `MachoLinkOutput` | Work out what the file has to say: relocated fields, dyld's pointers, symbols, exports and unwind rows |
+| `MachoLinkThunks` | Make thunks for arm64 calls that cannot reach their target |
 | `MachoLinkWrite` | Encode it |
 | `MachoLinkAudit` | Read the finished bytes back and compare them with `MachoLinkOutput` |
 
@@ -44,6 +45,7 @@ that they then satisfy `Sound`. No proof assumes that the writer is right.
   loads that became `leaq`. Other storage is zero.
 - dyld fills in exactly the pointers that the relocations and cells ask for.
   Other fields hold their numbers, and no two fields share a byte.
+- Each thunk is in a section of code and jumps to its symbol or the symbol's stub.
 - The symbol table, export trie, function starts and unwind table match the inputs.
 - The file has a signature exactly if the command or the machine asks for one.
 
@@ -54,8 +56,9 @@ that they then satisfy `Sound`. No proof assumes that the writer is right.
 | --- | --- |
 | `field_exact` | Each relocated field holds the value of its [formula](macho-link-relocations.md), as an operand, a number or a pointer |
 | `cell_exact`, `stub_exact` | A GOT cell holds its symbol's address, and a stub jumps to the address in its symbol's cell |
+| `call_exact` | An arm64 call names its symbol, the symbol's stub, or a thunk that jumps there |
 | `load_exact` | An x86-64 `movq` from a cell that became `leaq` puts the symbol's address in the register |
-| `byte_exact`, `pieces_apart` | Other input bytes arrive in memory unchanged |
+| `byte_exact`, `pieces_apart` | Other input bytes arrive in memory unchanged, and neither pieces nor thunks overlap |
 | `live_exact` | A piece is in the image if and only if a chain of references leads to it from a root |
 | `unwind_exact` | From every address in a function the unwinder finds its record: the encoding, personality function, exception table, and any DWARF program |
 
@@ -81,6 +84,13 @@ libunwind would find with the one in the object.
 The table in `__unwind_info` holds only three personality functions. Functions with DWARF records
 do not count, because the unwinder reads theirs from `__eh_frame`.
 
+## Calls over 128 MB
+
+An arm64 `bl` reaches 128 MB. The code is divided into groups of up to 96 MB, and each can have thunks after it:
+`adrp`, `add` and `br` through x16, which calls may change. A first layout has none and gives the
+length of every call. The size of all possible thunks limits how much longer a call can get, so one more
+layout is enough. In that layout a call takes a thunk only if it needs one. Smaller programs never have any.
+
 ## Choices
 
 - **Chained fixups** are the default from macOS 12 on arm64 and 13 on x86-64, as in Bald. LLD starts with
@@ -101,13 +111,14 @@ These are errors:
 - Objective-C (stream 46) and arm64e.
 - Unwind records with absolute pointers or 64-bit lengths, which Clang does not write.
 - Aliases, symbols with a resolver and LTO.
-- Branches beyond 128 MB, since there are no range extension thunks.
+- Branches beyond 128 MB inside or past a function that is itself larger than about 100 MB, or with an addend.
 - Unknown options.
 
 These only make the output larger or harder to debug:
 
 - Equal strings and literals are not merged.
 - Each object keeps its own CIEs in `__eh_frame`, even if they are equal.
+- Thunks have no names in the symbol table.
 - `-g` does not add the table that leads debuggers from an image to its objects.
 
 ## Tests
@@ -122,6 +133,9 @@ reads, such as padding after names and the UUID.
 `macho_link_random.py` links random C programs, split between a program, an archive and a
 dylib, and compares what they print with LLD's. It found that Clang can leave thread-local
 descriptors unaligned, so the linker aligns them. Half of the programs are for x86-64.
+
+`macho_link_thunks.py` links code at the limit of 128 MB and all over a larger range. It decodes every call and
+follows it to its symbol, which may take a thunk only if it is out of reach. The `c-far` program of the corpus runs such code.
 
 Larger x86-64 programs can be [compared with LLD's files](macho-apps.md). On 2026-12-23, Lua, its library
 and ninja agreed, with and without `-dead_strip`. Here `--bald` names the Lean linker:

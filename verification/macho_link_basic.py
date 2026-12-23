@@ -74,6 +74,8 @@ def programs(work):
         other = image.parent.with_name(image.parent.name.replace("-lean", "-lld")) / image.name
         for kind in ("-gU", "-u", "-U"):
             ours, theirs = (set(corpus.run(["llvm-nm", kind, "-j", p]).split()) - PRIVATE for p in (image, other))
+            # Only LLD names its thunks.
+            theirs = {name for name in theirs if not re.search(r"\.thunk\.\d+$", name)}
             if ours != theirs:
                 sys.exit(f"{image}: llvm-nm {kind} differs from LLD in {sorted(ours ^ theirs)}")
         ours, theirs = (unwinding(p, image.parent.name.removesuffix("-lean")) for p in (image, other))

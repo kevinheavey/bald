@@ -24,6 +24,8 @@ structure Part where
   reserved2 : Nat := 0
   /-- With their offsets, which increase. -/
   pieces : Array (Nat × Nat) := #[]
+  /-- Groups of thunks between the pieces: their offsets, and where each thunk jumps. -/
+  islands : Array (Nat × Array Referent) := #[]
   deriving Inhabited
 
 def Part.type (p : Part) : Nat := p.flags%256
@@ -41,12 +43,17 @@ structure Layout where
   segments : Array Segment
   /-- The address of each piece in the output. -/
   places : Array (Option Nat)
+  /-- The addresses of the thunks that jump to each symbol. -/
+  thunks : HashMap Referent (List Nat) := {}
   /-- Where `__LINKEDIT` starts, in memory and in the file. -/
   address : Nat
   offset : Nat
   deriving Inhabited
 
 namespace Layout
+
+/-- Three arm64 instructions. -/
+def thunkSize : Nat := 12
 
 /-- Contents that only need to change before the program starts. -/
 def constant : List String :=
@@ -184,6 +191,7 @@ def make (x : Plan) (parts : Array Part) (headers : Nat) : Layout := Id.run do
   let mut segments := if program then #[segment "__PAGEZERO" 0 base 0 0] else #[]
   let mut sections : Array OutputSection := #[]
   let mut places := Array.replicate x.pieces.all.size none
+  let mut thunks : HashMap Referent (List Nat) := {}
   let mut address := base
   let mut offset := 0
   for name in ("__TEXT" :: (parts.toList.map (·.segment))).eraseDups do
@@ -195,6 +203,8 @@ def make (x : Plan) (parts : Array Part) (headers : Nat) : Layout := Id.run do
       at_ := Layout.alignUp at_ p.align
       sections := sections.push ⟨p.segment,p.name,at_,p.size,if p.zero then 0 else offset+(at_-start),p.align,p.flags,p.reserved1,p.reserved2⟩
       for (i,k) in p.pieces do places := places.set! i (some (at_+k))
+      for (k,targets) in p.islands do
+        for r in targets, i in [0:targets.size] do thunks := thunks.insert r ((at_+k+thunkSize*i) :: thunks.getD r [])
       at_ := at_+p.size
       if !p.zero then stored := at_
     let size := Layout.alignUp (max (at_-start) 1) x.job.arch.page
@@ -202,7 +212,7 @@ def make (x : Plan) (parts : Array Part) (headers : Nat) : Layout := Id.run do
     segments := segments.push (segment name start size offset inFile)
     address := start+size
     offset := offset+inFile
-  return { base, headers, parts, sections, segments, places, address, offset }
+  return { base, headers, parts, sections, segments, places, thunks, address, offset }
 
 def find? (l : Layout) (segment name : String) : Option OutputSection :=
   l.sections.find? fun s => s.segment == segment && s.name == name

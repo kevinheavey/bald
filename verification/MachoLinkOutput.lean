@@ -90,6 +90,34 @@ def fields : List Field :=
     | some a, some file => p.fixups.toList.map fun q => ⟨i,file,a+q.offset,q⟩
     | _, _ => []
 
+/-- Where a call of a symbol has to arrive: at its stub or, without one, at the symbol. -/
+def landing (r : Referent) : Option Nat :=
+  match x.resolve r with
+  | none => none
+  | some d => match d.stub, d.home with
+    | some a, _ => some a.toNat
+    | none, .image a => some a.toNat
+    | none, _ => none
+
+/-- Whether a `bl` at one address can reach another: 128 MB either way. -/
+def reaches (source target : Nat) : Bool := Reloc.fits 26 (((target : Int)-source)/4)
+
+/-- The thunk that a call has to go through because the symbol is too far away. -/
+def Field.detour (f : Field) (r : Referent) : Option Nat :=
+  if f.fixup.kind.code != 2 then none else
+  match x.layout.thunks[r]?, x.landing r with
+  | some all, some a => if reaches f.address a then none else all.find? (reaches f.address)
+  | _, _ => none
+
+/-- The file's context, where a thunk takes the place of a stub. -/
+def Field.context (f : Field) : Reloc.Context :=
+  let symbol := fun i =>
+    let r := x.job.resolved.referent f.file i
+    (x.resolve r).map fun d => match f.detour x r with
+      | some a => { d with stub := some (a : Int) }
+      | none => d
+  { x.context f.file with symbol }
+
 def Field.source (f : Field) : Piece := x.plan.pieces.all[f.piece]!
 
 def Field.site (f : Field) : Reloc.Site where
@@ -99,7 +127,7 @@ def Field.site (f : Field) : Reloc.Site where
 
 /-- The formula's result: bytes for the field, or a pointer for dyld. -/
 def Field.result (f : Field) : Result Reloc.Output :=
-  Reloc.apply (x.context f.file) (f.site x) f.fixup (f.source x).data
+  Reloc.apply (f.context x) (f.site x) f.fixup (f.source x).data
 
 /-- The pointers that make dyld store a symbol's address plus an addend.
 Chained fixups say it once. The older streams fill in this image's

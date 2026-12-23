@@ -1,4 +1,4 @@
-import MachoLinkOutput
+import MachoLinkThunks
 import MachoLinkTablesChain
 import MachoLinkTablesExport
 import MachoLinkTablesSign
@@ -283,6 +283,9 @@ def emit (x : Output) : Result ByteArray := do
       | some a => .ok a
       | none => .error "a stub has no cell"
     b ← Patch.put b (← position x s.address) (Tables.file (← Tables.writeStubs x.job.arch s.address cells))
+  for (r,a) in x.thunks do
+    let some target := x.landing r | throw "a thunk has no target"
+    b ← Patch.put b (← position x a) (← Thunks.write a target)
   if let some s := l.find? "__TEXT" "__unwind_info" then
     let table ← unwindTable x
     require (table.length == s.size) "the unwind table changed its size"
@@ -309,6 +312,7 @@ def arrange (plan : Plan) : Result Output := do
   let place := fun (unwind : Nat) => do
     let parts ← Layout.arrange plan unwind
     let headers ← headerSize ⟨plan,Layout.make plan parts 0⟩
+    let parts ← Thunks.add ⟨plan,Layout.make plan parts headers⟩
     return (⟨plan,Layout.make plan parts headers⟩ : Output)
   if plan.functions.isEmpty then place 0
   else place (← unwindTable (← place 4)).length
