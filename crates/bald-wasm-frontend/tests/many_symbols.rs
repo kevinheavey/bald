@@ -251,6 +251,16 @@ fn members_whose_constructors_reach_the_next() {
     assert!(!has(&module, &format!("c{last}")));
 }
 
+#[test]
+fn exports_of_reserved_names_with_relocations() {
+    let dir = tempfile::tempdir().unwrap();
+    let functions = each("__f").map(|n| (n, 0, vec![])).collect();
+    let a = save(dir.path(), "a.o", Input { types: plain(&[0]), functions, ..Input::default() }.bytes());
+    let args = [&a, "--no-entry", "--emit-relocs", "--export=__wasm_call_ctors"];
+    let module = link(dir.path(), &args, Some("--export=__f")).unwrap();
+    assert!(has(&module, "__f0") && has(&module, &format!("__f{}", MANY - 1)));
+}
+
 /// Debug sections in COMDAT groups of their own, as DWARF type units are,
 /// and a section with the offset of each.
 #[test]

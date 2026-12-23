@@ -350,14 +350,13 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
     let abi_exports = if opts.emit_relocs {
         export_rows
             .iter()
-            .filter(|(name, _, _)| {
-                name.starts_with("__")
-                    && (opts.module.entry.as_deref() == Some(name.as_str())
-                        || opts.exports.iter().chain(&opts.export_if_defined).any(|requested| requested == name))
+            .filter_map(|(name, _, _)| Some((name, bald_wasm_options::AbiSymbol::of(name, opts)?)))
+            // An export list can name every symbol: search it for these few only.
+            .filter(|(name, _)| {
+                opts.module.entry.as_deref() == Some(name.as_str())
+                    || opts.exports.iter().chain(&opts.export_if_defined).any(|requested| requested == *name)
             })
-            .fold(0, |mask, (name, _, _)| {
-                mask | bald_wasm_options::AbiSymbol::of(name, opts).map_or(0, |abi| abi.bit())
-            })
+            .fold(0, |mask, (_, abi)| mask | abi.bit())
     } else {
         0
     };

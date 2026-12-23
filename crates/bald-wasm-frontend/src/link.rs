@@ -389,8 +389,9 @@ fn link_impl<'a>(
         // unresolved-symbol policy as a final link.
         let mut export_errors = Vec::new();
         let defined = |name: &str| defs.get(name).is_some_and(|&(o, s)| !objects[o].symbols[s].undefined());
+        let mut exports = None;
         for name in roots.iter().filter(|name| !defined(name)) {
-            if !opts.exports.contains(name) {
+            if !exports.get_or_insert_with(|| opts.exports.iter().collect::<HashSet<_>>()).contains(name) {
                 // A stub library's dependency, as in a final link.
                 if name != "__wasm_call_dtors" {
                     let message = format!("undefined symbol: {name}. Required by a stub library symbol");
