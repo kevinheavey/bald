@@ -1224,6 +1224,45 @@ fn i386_patches_in_place_rewrite_fpo_frame_data() {
     assert_eq!(patched, link("fresh", &shrunk).0);
 }
 
+/// An overridden weak function's frame data name the code that overrides it, as
+/// in LLD's PDB. A patch of either object must keep what the other one says.
+#[test]
+fn i386_patches_keep_the_frame_data_of_overridden_functions() {
+    let Some(t) = P::with_llvm("llvm-pdbutil") else {
+        return;
+    };
+    let object = |name: &str, source: String| {
+        let flags = ["-O1", "-g", "-gcodeview", "-ffunction-sections", "-fno-inline"];
+        t.cc_flags("i686-pc-windows-msvc", name, &source, &flags)
+    };
+    let body = |adds: usize| "volatile int v = x; ".to_owned() + &"v += 3; ".repeat(adds) + "return v;";
+    let strong =
+        |adds| object("strong.c", format!("int f(int x) {{ {} }}\nint entry(void) {{ return f(5); }}\n", body(adds)));
+    let weak = |adds| {
+        object("weak.c", format!("__attribute__((weak)) int f(int x) {{ {} }}\nint g(int x) {{ {0} }}\n", body(adds)))
+    };
+    let link = |name: &str, objects: [&Path; 2]| {
+        let mut command = t.as_lld_link();
+        command.arg("/incremental").env_remove("BALD_CACHE");
+        command.args(["/entry:entry", "/subsystem:console", "/debug", "/nodefaultlib", "/machine:x86", "/safeseh:no"]);
+        command.arg(format!("/out:{}", t.path(&format!("{name}.exe")).display()));
+        let pdb = t.path(&format!("{name}.pdb"));
+        run(command.path_arg("/pdb", &pdb).args(objects));
+        pdbutil(&["dump", "-fpo"], &pdb)
+    };
+    let (mut first, mut second) = (strong(6), weak(9));
+    link("inc", [&first, &second]);
+    for (step, change) in [(true, 5), (false, 8), (true, 4)].into_iter().enumerate() {
+        if change.0 {
+            first = strong(change.1)
+        } else {
+            second = weak(change.1)
+        }
+        let relinked = link("inc", [&first, &second]);
+        assert_eq!(relinked, link(&format!("fresh{step}"), [&first, &second]), "step {step}");
+    }
+}
+
 /// libgcc's unwinder reads i386 MinGW's `.eh_frame` up to its first zero
 /// length word: a relink whose edit shrinks an object's frame descriptions
 /// must not leave zeros in its old slot, which hide every later FDE and
