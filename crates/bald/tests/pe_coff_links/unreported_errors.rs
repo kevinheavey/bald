@@ -222,6 +222,24 @@ fn mingw_references_to_globals_of_removed_sections_are_undefined() {
     assert_eq!(text[target - 1..=target], [0x90, 0xc3], "{address:#x}: {text:02x?}");
 }
 
+#[test]
+fn ld_lld_warns_about_the_duplicates_it_allows() {
+    let Some(t) = P::with_tools() else { return };
+    mingw(&t, "a.o", &format!("{MAIN}.globl f\nf: ret\n"));
+    mingw(&t, "b.o", ".text\n.globl f\nf: ret\n");
+    let args = [&MINGW[..], &["--allow-multiple-definition", "a.o", "b.o"]].concat();
+    for command in both(&t, Flavor::LdLld) {
+        let (result, text) = output(&t, command, &args);
+        assert!(result.status.success(), "{text}");
+        assert!(text.contains("warning: duplicate symbol"), "{text}");
+    }
+    // GNU ld keeps the first without a word.
+    for command in both_gnu(&t) {
+        let (result, text) = output(&t, command, &args);
+        assert!(result.status.success() && text.is_empty(), "{text}");
+    }
+}
+
 /// `ld.lld -m i386pep` dropped the dependency without a word.
 #[test]
 fn a_manifest_dependency_makes_a_manifest_in_ld_lld_too() {
@@ -241,6 +259,32 @@ fn a_manifest_dependency_makes_a_manifest_in_ld_lld_too() {
             let xml = std::fs::read_to_string(&manifest).unwrap_or_default();
             assert_eq!(xml.contains("name='x'"), written, "{inputs:?}: {xml}");
             let _ = std::fs::remove_file(&manifest);
+        }
+    }
+}
+
+#[test]
+fn gnu_pe_links_check_the_options_elf_links_check() {
+    let Some(t) = P::with_tools() else { return };
+    mingw(&t, "a.o", MAIN);
+    for (options, succeeds, message) in [
+        (&["-f", "x"][..], false, "-f may not be used without -shared"),
+        (&["-F", "x"], false, "-F may not be used without -shared"),
+        (&["-Ttext-segment=junk"], false, ""),
+        (&["-Ttext-segment", "0x"], false, ""),
+        (&["-Ttext-segment=0x1000"], true, ""),
+        (&["-EB"], true, "could not find any targets that match endianness requirement"),
+        (&["--file-alignment", "0x2000"], true, "file alignment > section alignment"),
+        (&["--section-alignment", "0x100"], true, "file alignment > section alignment"),
+        (&["--image-base=0x1ffffffffffffffff"], true, "section below image base"),
+        (&["--image-base=0xffffffffffff0000"], true, ""),
+        (&["--file-alignment", "0x2000", "--section-alignment", "0x2000"], true, ""),
+    ] {
+        for command in both_gnu(&t) {
+            let (result, text) = output(&t, command, &[&MINGW[..], options, &["a.o"]].concat());
+            assert_eq!(result.status.success(), succeeds, "{options:?}: {text}");
+            assert!(text.contains(message), "{options:?}: {text}");
+            assert_eq!(text.is_empty(), succeeds && message.is_empty(), "{options:?}: {text}");
         }
     }
 }

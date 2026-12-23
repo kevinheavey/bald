@@ -2,9 +2,12 @@ use bald_args_pe::PeArgs;
 use bald_coff::CoffObject;
 use bald_coff_directive_option::DirectiveOption;
 use std::collections::BTreeSet;
-/// Diagnostics lld-link emits even when the output otherwise links.
+/// Diagnostics lld-link, or GNU ld, emits even when the output otherwise links.
 pub fn collect(objects: &[CoffObject<'_>], pe: &PeArgs, ld_lld: bool, warnings: &mut Vec<bald_pe_warning::Warning>) {
     if !pe.lld_link && !ld_lld {
+        if pe.header.file_alignment > pe.header.section_alignment {
+            warnings.push("file alignment > section alignment".into());
+        }
         return;
     }
     if let Some(map) = &pe.map

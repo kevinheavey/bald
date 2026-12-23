@@ -236,9 +236,8 @@ pub fn parse_options<'arg>(
             };
         }
         if pe_gnu && !syntax && (arg == "-Ttext-segment" || arg.starts_with("-Ttext-segment=")) {
-            if arg == "-Ttext-segment" {
-                argv.next().ok_or_else(|| anyhow::anyhow!("-Ttext-segment requires an argument"))?;
-            }
+            let address = arg.strip_prefix("-Ttext-segment=").or_else(|| argv.next());
+            bald_args_values::check_text_segment(address)?;
             continue;
         }
         if pe_gnu

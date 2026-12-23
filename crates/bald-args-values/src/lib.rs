@@ -558,6 +558,11 @@ pub fn parse_remap_bytes_for(rule: &[u8], lld: bool) -> Result<(Vec<u8>, PathBuf
     let path = PathBuf::from(std::str::from_utf8(to)?);
     Ok((from.to_vec(), path))
 }
+/// GNU ld's PE driver reads the `-Ttext-segment` address, but does not use it.
+pub fn check_text_segment(address: Option<&str>) -> Result<()> {
+    let address = address.ok_or_else(|| literal("-Ttext-segment requires an argument"))?;
+    parse_section_address(address, false).map(drop).map_err(|_| literal("invalid address for -Ttext-segment"))
+}
 pub fn parse_hash_style(style: &str) -> Result<HashStyle> {
     Ok(match style {
         "sysv" => HashStyle::Sysv,

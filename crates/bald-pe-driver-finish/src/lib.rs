@@ -537,6 +537,10 @@ pub fn finish<'link>(
     };
     if let Some(image_base) = image_base {
         ensure!(!i386 || image_base <= u64::from(u32::MAX), "image base {image_base:#x} does not fit a 32-bit image");
+        let first_section = image_base.checked_add(u64::from(pe_args.header.section_alignment));
+        if first_section.is_none() && !pe_args.lld_link && !ld_lld {
+            warnings.push("section below image base".into());
+        }
         opts.image.base = image_base;
     } else if command_dll && pe_args.auto_image_base && !pe_args.lld_link {
         opts.image.base = bald_pe_write_plan::image_base::auto_image_base(

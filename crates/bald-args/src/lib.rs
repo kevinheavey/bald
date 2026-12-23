@@ -688,6 +688,12 @@ fn finish_parse<'arg>(
         RejectedElfInputs::mode_error(rejected, state, pe_gnu);
         return Err(error);
     }
+    if pe_gnu && !state.common.mode.lld() && !state.pe.lld_link {
+        bald_args_native::elf_output::check_gnu_filtees(&state).map_err(bald_error::invalid_invocation)?;
+        if state.optimization.args.big_endian == Some(true) {
+            warn("could not find any targets that match endianness requirement");
+        }
+    }
     let left_shared_mode = state.common.mode.saw_shared() && !state.common.mode.shared();
     bald_args_incremental::finish(&mut state, incremental);
     let FinalizedOptions { build_id, separate_debug_file, time_trace } = finalize_state(diagnostics, &mut state)?;
@@ -734,6 +740,8 @@ fn finish_parse<'arg>(
 
     let no_section_headers = elf_link.z.no_section_headers;
     let allow_multiple_def = elf_link.z.multiple_definitions.allowed();
+    // LLD's MinGW driver passes it on as -force:multiple, which warns.
+    pe.force_multiple |= allow_multiple_def && matches!(driver, bald_args_pe_gnu::ParserDriver::Mingw);
     let lld = common.mode.lld();
     let aux_hash = common.aux_hash;
     let common = bald_args_common::CommonArgs {
