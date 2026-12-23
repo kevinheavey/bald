@@ -266,7 +266,8 @@ start at `words::read`. Stream 90 should remove all of these except the last:
 
 - `parse_options` calls `words::read` with the whole line and with the first state of the parser. After a line that this read to
   its end, it changes nothing that the theorems use.
-- Both programs expand response files to the same words, and nothing in the environment adds options.
+- `bald-response` splits a response file as `CoreLink.Command.splitGnu` does and also expands files inside it. Nothing in the
+  environment adds options. `ResponseWords` covers how Bald reads each word, but no theorem compares it with `splitGnu` yet.
 - `bald-args` changes nothing between `parse_options` and `build_elf_args` and copies `mode.shared()`. The driver starts at `_start`.
 - `bald-input` passes `bald_input_selection::find` the directories of the command, without a leading `=` or `$SYSROOT`, then
   `x86_64_dirs`, and opens what it returns. It chooses the target x86-64 and skips no library for another one. For a library

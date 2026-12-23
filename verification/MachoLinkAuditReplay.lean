@@ -10,7 +10,7 @@ open CoreLink MachoLink
 def main : List String → IO Unit
   | count::args => do
     let some count := count.toNat? | throw (IO.userError "the first argument is not a number")
-    let o ← get (Options.parse (← Command.expand .gnu 16 args))
+    let o ← get (Options.parse (← Command.expand .llvm 16 args))
     let j ← Job.read o
     let x ← get (do Write.arrange (← Plan.make j))
     let b ← get x.link

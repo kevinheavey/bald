@@ -127,7 +127,7 @@ private def scan (word : List Char) (done : List String) : List Char → Result 
   | '='::'='::cs => scan [] ("==" :: finish word done) cs
   | '='::cs => scan [] ("=" :: finish word done) cs
   | ','::cs => scan [] ("," :: finish word done) cs
-  | c::cs => if Command.gnuSpace c || c == '\x00' then scan [] (finish word done) cs else scan (c::word) done cs
+  | c::cs => if Command.unixSpace c || c == '\x00' then scan [] (finish word done) cs else scan (c::word) done cs
 where
   comment (done : List String) : List Char → Result (List String)
     | [] => .ok done

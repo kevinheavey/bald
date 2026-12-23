@@ -5,7 +5,7 @@ arguments. See clanker-docs/link-wasm.md. -/
 open CoreLink WasmLink
 
 def run (args : List String) : IO Unit := do
-  let args ← Command.expand .gnu 16 args
+  let args ← Command.expand .llvm 16 args
   if args.any (["--version", "-version", "-v", "-V"].contains ·) then
     IO.println "Lean reference linker for WebAssembly (compatible with LLD)"
     if args.length = 1 then return
