@@ -1,0 +1,174 @@
+import LinkReferenceOrigin
+
+/-! What the reference guarantees about the fields of the parts that it keeps,
+for ordinary links and for those with a runtime. -/
+namespace LinkObjects
+open LinkPlan LinkResolve Relr.Elf Relr.Elf.Objects
+
+/-- The fields of a part belong to it. If it has no relocations, there is one
+for each of its bytes, in order. -/
+structure Shaped (p : Part) : Prop where
+  owners : ∀ a ∈ p.block.sites, a.owner = p.block.id
+  bytes : p.zeroFill = false → (∀ a ∈ p.block.sites, a.kind = .literal) → p.block.sites.map Site.offset = List.range p.size
+
+private theorem kind_moves {code k} (ok : kindOf code = .ok k) : k ≠ .literal := by
+  unfold kindOf at ok
+  split at ok <;> first | (cases ok; simp) | (simp [throw,throwThe,MonadExceptOf.throw] at ok)
+
+private theorem row_moves {idx b f s id p r} (ok : readRow .reference idx b f s id p = .ok r) {a : Site} (left : r = .inl a) :
+    a.owner = id ∧ a.kind ≠ .literal := by
+  unfold readRow at ok
+  dsimp only at ok
+  split at ok
+  · obtain ⟨kind,known,rest⟩ := bind_read ok
+    obtain ⟨_,_,rest⟩ := bind_read rest
+    split at rest
+    · simp only [pure,Except.pure,Except.ok.injEq] at rest
+      subst rest
+      cases left
+      exact ⟨rfl,kind_moves known⟩
+    · obtain ⟨k,_,rest⟩ := bind_read rest
+      simp only [pure,Except.pure,Except.ok.injEq] at rest
+      subst rest
+      unfold classify at left
+      split at left
+      · cases left
+      · cases left
+        exact ⟨rfl,kind_moves known⟩
+  · contradiction
+
+private theorem runtime_moves {idx b f s id p r} (ok : runtimeRow idx b f s id p = .ok r) {a : Site} (left : r = .inl a) :
+    a.owner = id ∧ a.kind ≠ .literal := by
+  unfold runtimeRow at ok
+  dsimp only at ok
+  split at ok
+  · obtain ⟨_,_,rest⟩ := bind_read ok
+    split at rest
+    · obtain ⟨_,_,rest⟩ := bind_read rest
+      exact row_moves rest left
+    · obtain ⟨_,_,rest⟩ := bind_read rest
+      obtain ⟨k,_,rest⟩ := bind_read rest
+      obtain ⟨_,_,rest⟩ := bind_read rest
+      simp only [pure,Except.pure,Except.ok.injEq] at rest
+      subst rest
+      cases left
+      refine ⟨rfl,?_⟩
+      dsimp only
+      split <;> simp
+  · contradiction
+
+/-- How a section becomes a list of fields. -/
+theorem sites_shape {mode idx b f s id sites} (known : mode = .reference ∨ mode = .runtime)
+    (ok : sitesOf mode idx b f s id = .ok (sites,[])) :
+    (∀ a ∈ sites, a.owner = id) ∧
+      (s.kind ≠ 8 → (∀ a ∈ sites, a.kind = .literal) → sites.map Site.offset = List.range s.size) := by
+  unfold sitesOf readSites at ok
+  split at ok
+  · rename_i zero
+    obtain ⟨_,_,rest⟩ := bind_read ok
+    simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at rest
+    obtain ⟨rfl,_⟩ := rest
+    exact ⟨by simp,fun no => absurd (by simpa using zero) no⟩
+  obtain ⟨_,_,rest⟩ := bind_read ok
+  obtain ⟨rows,read,rest⟩ := bind_read rest
+  simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at rest
+  obtain ⟨rfl,none_⟩ := rest
+  have moves : ∀ a ∈ rows.filterMap Sum.getLeft?, a.owner = id ∧ a.kind ≠ .literal := by
+    intro a ma
+    obtain ⟨r,mr,left⟩ := List.mem_filterMap.mp ma
+    have left : r = .inl a := by cases r <;> simp_all
+    obtain ⟨p,_,row⟩ := (read_map read r).mp mr
+    rcases known with rfl | rfl
+    · exact row_moves row left
+    · exact runtime_moves row left
+  rw [none_]
+  generalize rows.filterMap Sum.getLeft? = rs at moves
+  constructor
+  · intro a ma
+    unfold completeSites at ma
+    rcases List.mem_append.mp ma with ma | ma
+    · exact (moves a ma).1
+    · obtain ⟨i,_,rfl⟩ := List.mem_map.mp ma
+      rfl
+  · intro _ plain
+    have : rs = [] := by
+      cases rs with
+      | nil => rfl
+      | cons a rs => exact absurd (plain a (by simp [completeSites])) (moves a (by simp)).2
+    subst this
+    simp [completeSites,literal,Function.comp_def]
+
+theorem part_shape {mode idx b f md s p} (known : mode = .reference ∨ mode = .runtime)
+    (ok : readPart idx b mode f md s = .ok (some (p,[]))) : Shaped p := by
+  unfold readPart partFrom at ok
+  split at ok
+  · simp [pure,Except.pure] at ok
+  obtain ⟨name,_,next⟩ := bind_read ok
+  split at next
+  · obtain ⟨_,_,bad⟩ := bind_read next
+    simp [pure,Except.pure] at bad
+  obtain ⟨_,_,more⟩ := bind_read next
+  obtain ⟨⟨sites,sizes⟩,read,rest⟩ := bind_read more
+  obtain ⟨_,_,h⟩ := bind_read rest
+  simp only [pure,Except.pure,Except.ok.injEq,Option.some.injEq,Prod.mk.injEq] at h
+  obtain ⟨rfl,rfl⟩ := h
+  obtain ⟨owners,bytes⟩ := sites_shape known read
+  exact ⟨owners,fun full => bytes (by simpa using full)⟩
+
+theorem unit_shape {mode idx b u} (known : mode = .reference ∨ mode = .runtime) (ok : unitFile idx b mode = .ok u) :
+    ∀ p ∈ u.parts, Shaped p := by
+  obtain ⟨⟨unit,sizes⟩,read,rest⟩ := bind_read ok
+  obtain ⟨_,only,h⟩ := bind_read rest
+  change Except.ok (ε := String) unit = _ at h
+  cases h
+  obtain ⟨f,_,rest⟩ := bind_read read
+  obtain ⟨md,_,rest⟩ := bind_read rest
+  obtain ⟨rows,mapped,h⟩ := bind_read rest
+  have same : (mode == .picRuntime) = false := by rcases known with rfl | rfl <;> rfl
+  simp only [same,Bool.false_eq_true,ite_false,pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at h
+  obtain ⟨rfl,rfl⟩ := h
+  have empty := checked only
+  simp at empty
+  intro p mem
+  obtain ⟨⟨p,extra⟩,m,rfl⟩ := List.mem_map.mp mem
+  have no : extra = [] := empty p extra (by simpa using m)
+  subst extra
+  obtain ⟨s,_,read⟩ := (read_map mapped _).mp (by simpa using m : some (p,[]) ∈ rows)
+  exact part_shape known read
+
+/-- Every part of a program is one that it selected, and has such fields. -/
+theorem parse_shape {reg arc gc opt mode j} (known : mode = .reference ∨ mode = .runtime)
+    (ok : parseWith reg arc gc opt mode = .ok j) : ∀ p ∈ j.parts, belongs j.source p.block = true ∧ Shaped p := by
+  obtain ⟨⟨i,parts,absolute⟩,read,rest⟩ := bind_read ok
+  obtain ⟨units,loaded,more⟩ := bind_read read
+  obtain ⟨live,mapped,_⟩ := loaded_units loaded
+  obtain ⟨_,_,assembled⟩ := bind_read more
+  simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at assembled
+  have eq := assembled.2.1
+  subst parts
+  dsimp only [selectParts,LinkResolve.winners,keptBy] at rest
+  split at rest <;> try contradiction
+  obtain ⟨_,_,next⟩ := bind_read rest
+  obtain ⟨_,_,extra⟩ := bind_read next
+  obtain ⟨_,_,h⟩ := bind_read extra
+  simp only [pure,Except.pure,Except.ok.injEq] at h
+  subst j
+  intro p m
+  have inner := List.mem_filter.mp (List.mem_filter.mp m).1
+  refine ⟨inner.2,?_⟩
+  rcases List.mem_append.mp inner.1 with orig | common
+  · obtain ⟨q,origin,rfl⟩ := List.mem_map.mp orig
+    obtain ⟨u,um,present⟩ := List.mem_flatMap.mp origin
+    obtain ⟨⟨idx,b⟩,_,parsed⟩ := (read_map mapped _).mp um
+    obtain ⟨_,_,_,_,_,_,full,empty⟩ := input_facts parsed
+    have take : live idx = true := by
+      cases h : live idx with
+      | false => rw [empty h] at present; contradiction
+      | true => rfl
+    have shaped := unit_shape known (full take) q present
+    exact ⟨shaped.owners,shaped.bytes⟩
+  · obtain ⟨c,_,rfl⟩ := List.mem_map.mp common
+    exact ⟨by simp [commonPart],fun no => by simp [commonPart] at no⟩
+
+#print axioms parse_shape
+end LinkObjects

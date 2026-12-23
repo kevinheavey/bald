@@ -288,9 +288,10 @@ versions were wrong, and the same cases can come up in the proofs:
   the note, so the ID is zero at first because the file is new (`Blank`).
 
 [merged_of_tables](../verification/aeneas/BaldStageEntries.lean) proves `Merged` for every target
-from two assumptions. `MergeTables` says what Bald's tables contain: rows that cut each merged section
+from one assumption. `MergeTables` says what Bald's tables contain: rows that cut each merged section
 into its strings or constants, equal places only for equal bytes, and room in the output section.
-`Sited` says that the parts of the reference keep the form in which it reads them.
+[sited](../verification/aeneas/BaldStageSited.lean) proves that the parts of a target keep the form in which the
+reference reads them, for ordinary links and for those with a runtime.
 
 ### Live sections
 
