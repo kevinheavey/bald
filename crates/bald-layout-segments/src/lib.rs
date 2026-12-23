@@ -213,6 +213,7 @@ pub fn build_load_segments(
             }
         }
     }
+    bald_layout_user_placement::withhold_execution(&mut segments, (outsecs, order), (scripted, lld, magic));
     // The first LOAD carries the readable ELF and program headers. Any later
     // executable LOAD can be made execute-only.
     if execute_only {

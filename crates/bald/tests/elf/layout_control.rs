@@ -433,6 +433,19 @@ fn separate_code_options_decide_the_padding_between_segments() {
     }
 }
 
+/// A library of data has an empty `.text`, which GNU ld lets make nothing
+/// executable, also where the code would share the LOAD.
+#[test]
+fn an_image_without_code_maps_nothing_executable() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.compile("data.s", ".section .rodata\n.globl table\ntable: .quad 5\n.data\n.quad 7\n", &[]);
+    for options in [&["-z", "noseparate-code"][..], &["-z", "separate-code"], &["-n"], &["-N"]] {
+        let library = t.link_ok(&[options, &["-shared"]].concat());
+        let l = loads(&library);
+        assert!(!l.is_empty() && l.iter().all(|l| !l.flags.contains('E')), "{options:?}: {l:?}");
+    }
+}
+
 #[test]
 fn rodata_and_ldata_segments_go_where_asked() {
     let Some(t) = TestDir::x86_64() else { return };
