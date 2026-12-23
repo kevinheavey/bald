@@ -931,8 +931,11 @@ These parts of it have no proof about Rust yet:
   places are the ones in the tables (`Spot`), for each symbol of a file, and `missing` has no proof.
 - **The thread-local block.** `DynTlsRefines` proves `tls_layout_in`, which computes its header.
   `template` still has to be derived from that and the places of the thread-local parts.
-- **LOADs without file bytes.** `LoadStage` gives the offset that the header states for one, and
-  its agreement with the address. That this offset lies inside the file or meets `Wide` (`extent`) has no proof.
+- **LOADs without file bytes.** With separate loadable segments, `LoadStage.Extent` puts the offset that
+  the header states inside the loaded part of the file, unless a section asks for more than a page.
+  `extent` then wants a zero-filled part with bytes that asks for it, but an empty section can do so too.
+  Bald's file was still long enough in the links tried, because its tail starts behind the reserved
+  offset. Either prove that and weaken `extent`, or restrict the statement.
 - **Fields of `Addressed` without a theorem.** `linked`, `entry` (`bald-layout-assign-finish`),
   `placed` and `compact`.
 

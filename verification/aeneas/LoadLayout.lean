@@ -14,21 +14,24 @@ abbrev Segment := bald_layout_placement.Segment
 theorem widest_exact (outsecs : Slice Section) (order : Slice Id) (ss : List Section) (o : Ordered outsecs order ss)
     (aligns : ∀ s ∈ ss, valid s.align.val) (first last : Std.Usize) (high : last.val < ss.length) :
     ∃ w, plain.widest outsecs order first last = ok w ∧ valid w.val ∧
-      ∀ i s, first.val ≤ i → i ≤ last.val → ss[i]? = some s → s.align.val ≤ w.val := by
+      (∀ i s, first.val ≤ i → i ≤ last.val → ss[i]? = some s → s.align.val ≤ w.val) ∧
+      (w.val = 1 ∨ ∃ i s, first.val ≤ i ∧ i ≤ last.val ∧ ss[i]? = some s ∧ s.align.val = w.val) := by
   have fits := o.fits
   simp only [plain.widest,plain.widest_loop]
   have goal := LoopRun.run
     (fun (a : Std.U64 × Std.Usize) => plain.widest_loop.body outsecs order last a.1 a.2) (last.val + 1)
-    (fun n a => a.2.val = n ∧ valid a.1.val ∧ ∀ i s, first.val ≤ i → i < n → ss[i]? = some s → s.align.val ≤ a.1.val)
-    (fun w => valid w.val ∧ ∀ i s, first.val ≤ i → i ≤ last.val → ss[i]? = some s → s.align.val ≤ w.val) ?_ first.val (1#u64,first)
-    ⟨rfl,by show valid (1#u64 : Std.U64).val = true; decide,fun i _ a b => absurd b (by omega)⟩
+    (fun n a => a.2.val = n ∧ first.val ≤ n ∧ valid a.1.val ∧ (∀ i s, first.val ≤ i → i < n → ss[i]? = some s → s.align.val ≤ a.1.val) ∧
+      (a.1.val = 1 ∨ ∃ i s, first.val ≤ i ∧ i ≤ last.val ∧ ss[i]? = some s ∧ s.align.val = a.1.val))
+    (fun w => valid w.val ∧ (∀ i s, first.val ≤ i → i ≤ last.val → ss[i]? = some s → s.align.val ≤ w.val) ∧
+      (w.val = 1 ∨ ∃ i s, first.val ≤ i ∧ i ≤ last.val ∧ ss[i]? = some s ∧ s.align.val = w.val)) ?_ first.val (1#u64,first)
+    ⟨rfl,le_rfl,by show valid (1#u64 : Std.U64).val = true; decide,fun i _ a b => absurd b (by omega),.inl rfl⟩
   · exact goal
-  rintro n ⟨w,k⟩ ⟨rfl,good,most⟩
-  simp only at good most ⊢
+  rintro n ⟨w,k⟩ ⟨rfl,since,good,most,own_⟩
+  simp only at since good most own_ ⊢
   unfold plain.widest_loop.body
   by_cases more : k.val ≤ last.val
   swap
-  · refine .inr ⟨w,by rw [ite_eq_right (by scalar_tac)],good,fun i s a b => most i s a (by omega)⟩
+  · refine .inr ⟨w,by rw [ite_eq_right (by scalar_tac)],good,fun i s a b => most i s a (by omega),own_⟩
   rw [ite_eq_left (by scalar_tac)]
   obtain ⟨s,at_⟩ : ∃ s, ss[k.val]? = some s := ⟨_,List.getElem?_eq_getElem (by omega)⟩
   obtain ⟨id,j,get,-,index,-,there⟩ := o.fetch k at_
@@ -37,7 +40,7 @@ theorem widest_exact (outsecs : Slice Section) (order : Slice Id) (ss : List Sec
     simp only [core.cmp.impls.OrdU64.max]; split <;> scalar_tac
   left
   refine ⟨(core.cmp.impls.OrdU64.max w s.align,k'),
-    by simp only [get,index,LoopRun.peek there,lift,u1,u2,bind_ok],by omega,u3,?_,?_⟩
+    by simp only [get,index,LoopRun.peek there,lift,u1,u2,bind_ok],by omega,u3,by omega,?_,?_,?_⟩
   · simp only [big]
     rcases le_total w.val s.align.val with le|le
     · rw [max_eq_right le]; exact aligns s (List.mem_of_getElem? at_)
@@ -49,6 +52,10 @@ theorem widest_exact (outsecs : Slice Section) (order : Slice Id) (ss : List Sec
       obtain rfl := Option.some.inj (at_.symm.trans f)
       exact le_max_right _ _
     · exact le_trans (most i t a (by omega) f) (le_max_left _ _)
+  · simp only [big]
+    rcases le_total w.val s.align.val with le|le
+    · rw [max_eq_right le]; exact .inr ⟨_,s,since,more,at_,rfl⟩
+    · rw [max_eq_left le]; exact own_
 
 /-! ## The extent of a LOAD -/
 
@@ -108,6 +115,11 @@ structure Mapped (rules : plain.Rules) (ss : List Section) (g g' : Segment) : Pr
     g'.vaddr.val ≤ s.addr.val ∧ fin s ≤ g'.vaddr.val + g'.memsz.val
   stored : ∀ i s, g.first.val ≤ i → i ≤ g.last.val → ss[i]? = some s → zero s = false →
     fin s ≤ g'.vaddr.val + g'.filesz.val ∧ pos s = g'.offset.val + (s.addr.val - g'.vaddr.val)
+  /-- With separate loadable segments no LOAD starts inside a page. -/
+  whole : rules.separate = .Loadable → g'.vaddr.val % rules.pages.load.val = 0
+  /-- Only a section can ask for another alignment than a page. -/
+  strict : g'.align.val = 1 ∨ g'.align = rules.pages.load ∨
+    ∃ i s, g.first.val ≤ i ∧ i ≤ g.last.val ∧ ss[i]? = some s ∧ s.align.val = g'.align.val
   /-- Zero-filled memory that only more of it follows lies past the file image. -/
   filled : ∀ i s, g.first.val ≤ i → i ≤ g.last.val → ss[i]? = some s → zero s = true → overlay s = false →
     (∀ j t, i < j → j ≤ g.last.val → ss[j]? = some t → zero t = true) → g'.vaddr.val + g'.filesz.val ≤ s.addr.val
@@ -159,7 +171,7 @@ theorem loaded {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (
   have page := valid_pos fit.load
   obtain ⟨s,at_⟩ : ∃ s, ss[g.first.val]? = some s := ⟨_,List.getElem?_eq_getElem (by omega)⟩
   obtain ⟨id,j,get,-,index,-,there⟩ := o.fetch g.first at_
-  obtain ⟨W,wide,hw,most⟩ := widest_exact outsecs order ss o aligns g.first g.last high
+  obtain ⟨W,wide,hw,most,own_⟩ := widest_exact outsecs order ss o aligns g.first g.last high
   obtain ⟨r,c₁,opened_,spec⟩ := opened c base previous g.flags s.align W rules (aligns s (List.mem_of_getElem? at_)) hw fit.load
     (most _ s le_rfl low at_)
   simp only [plain.load,get,index,LoopRun.peek there,wide,opened_,bind_ok,uncurry_apply_pair]
@@ -176,7 +188,7 @@ theorem loaded {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (
       have h := heads lead.1 lead.2
       have := h.line
       exact ⟨⟨this.1,by simpa using this.2⟩,by simp,by simpa using h.page,le_rfl,le_rfl⟩
-    · obtain ⟨rfl,rfl,up_,off,-,line,-⟩ := start.fresh lead
+    · obtain ⟨rfl,rfl,up_,off,-,line,-,-⟩ := start.fresh lead
       exact ⟨⟨le_rfl,by simp only; omega⟩,le_rfl,line,le_trans (aligned _ _ page).1 up_,off⟩
   obtain ⟨line,lowp,mod_,ca,co⟩ := facts
   obtain ⟨r,outs,w₂,c₂,run,spec₂⟩ := section_run inst f T tests outsecs order ss o rules fit aligns g.first g.last low high
@@ -223,7 +235,7 @@ theorem loaded {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (
       obtain rfl := Option.some.inj (q.symm.trans q')
       rw [x.memory.2,on]
       exact up_mono (valid_pos fit.relro) (u (by rw [m.kinds.1]; exact z.1)).2
-  · refine ⟨?_,by omega,by rw [va]; omega,by rw [va,fa]; exact onPage,?_,?_,?_,?_⟩
+  · refine ⟨?_,by omega,by rw [va]; omega,by rw [va,fa]; exact onPage,?_,?_,?_,?_,?_,?_⟩
     · rw [x.same]
     · rw [va,fa]
       rcases x.align with ⟨a,b⟩|a
@@ -246,6 +258,19 @@ theorem loaded {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (
       rw [va,fa]
       unfold fin at *
       omega
+    · intro sep
+      rw [va]
+      by_cases lead : previous = none ∧ rules.apart = false
+      · rw [(start.headers lead.1 lead.2).1]; exact (heads lead.1 lead.2).page
+      · exact (start.fresh lead).2.2.2.2.2.2.2 sep
+    · rcases x.align with ⟨a,-⟩|a
+      · rcases own_ with e|⟨i,s,b,d,e,q⟩
+        · exact .inl (a.trans e)
+        · obtain ⟨t,f⟩ : ∃ t, ss'[i]? = some t := ⟨_,List.getElem?_eq_getElem (by rw [state.spread.length]; omega)⟩
+          obtain ⟨s',q',m,-⟩ := back ⟨b,by omega⟩ f
+          obtain rfl := Option.some.inj (e.symm.trans q')
+          exact .inr (.inr ⟨i,t,b,d,f,by rw [m.kinds.2.2,q,a]⟩)
+      · exact .inr (.inl a)
     · intro i t a b h z y all_
       have := state.imaged.filled i t ⟨a,by omega⟩ h z y fun j t q k => all_ j t k (by have := q.2; omega)
       simp only at this
@@ -282,6 +307,7 @@ theorem Mapped.keep {rules ss ss' g g'} (m : Mapped rules ss g g') (h : ∀ i, W
     Mapped rules ss' g g' :=
   ⟨m.same,m.room,m.low,m.page,m.align,fun i s a b f => m.memory i s a b (by rw [← h i ⟨a,by omega⟩]; exact f),
     fun i s a b f => m.stored i s a b (by rw [← h i ⟨a,by omega⟩]; exact f),
+    m.whole,m.strict.imp id (Or.imp id fun ⟨i,s,a,b,f,e⟩ => ⟨i,s,a,b,by rw [h i ⟨a,by omega⟩]; exact f,e⟩),
     fun i s a b f z o all_ => m.filled i s a b (by rw [← h i ⟨a,by omega⟩]; exact f) z o fun j t p q k =>
       all_ j t p q (by rw [h j ⟨by omega,by omega⟩]; exact k)⟩
 
