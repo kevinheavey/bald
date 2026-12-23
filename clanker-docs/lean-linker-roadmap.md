@@ -74,7 +74,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | **Bald's own code** | | |
 | [48 to 56](#streams-48-to-56-prove-balds-rust) | Prove Bald's PE, Wasm and Mach-O code against the reference | Now. 48, 50, 52 to 54 and 56 are finished |
 | [57 to 65](#streams-57-to-65-hunt-for-bugs-in-bald) | Find Bald bugs with the finished checkers | Now, all at once. 57, 58, 60, 61, 64 and 65 are finished |
-| [66 to 74](#streams-66-to-74-replace-the-rust-validators) | Replace the Rust validators with Lean checkers | Now, all at once except 74. 66 is finished |
+| [66 to 74](#streams-66-to-74-replace-the-rust-validators) | Replace the Rust validators with Lean checkers | Now, all at once except 74. 66 and 71 are finished |
 | **Shared work** | | |
 | [96 to 106](#streams-96-to-106-move-kani-proofs-to-lean) | Replace the remaining Kani proofs | Now, all at once |
 | [107](#stream-107-merging-and-ci) | Merge the proof streams and keep CI passing | Now |
@@ -313,7 +313,7 @@ output types (`*View.lean`) have only been compiled. Expect to correct them.
 Own `CoreLink*`. Move general code out of the ELF system linker into the
 core, with ELF as its first user.
 
-**Finished.** [The core](lean-link-core.md) has names, file access, archives, the
+**Finished.** [The core](lean-link-core.md) has names, file access, archives, SHA-256, the
 table of global names, two ways to load archive members, live code, layout, patching and
 response files. The ELF system linker uses all of it, and so does
 [a small PE link](link-pe.md#choosing-definitions-and-live-sections) that is
@@ -472,7 +472,7 @@ Rules for these streams, besides [the ones above](#rules-for-these-streams):
 | 51 | Mach-O relocations | `bald-macho-reloc`, `bald-macho-reloc-target` | `MachoLinkReloc*` |
 | 52 | **Finished.** Mach-O chained fixups and export trie | `bald-macho-chain-encoding`, `bald-macho-export-trie` | `MachoLinkTablesChain*`, `MachoLinkTablesTrie`, `MachoLinkImage*` |
 | 53 | **Finished.** Mach-O unwind info | `bald-macho-unwind-write`, `bald-macho-unwind-table` | `MachoLinkTablesUnwind`, `MachoLinkRuntime*` |
-| 54 | **Finished.** Mach-O stubs, thunks and signing | `bald-macho-stubs`, `bald-macho-thunks`, `bald-macho-sign` | `MachoLinkTablesStubs`, `MachoLinkTablesSign`, `MachoLinkRuntimeSha` |
+| 54 | **Finished.** Mach-O stubs, thunks and signing | `bald-macho-stubs`, `bald-macho-thunks`, `bald-macho-sign` | `MachoLinkTablesStubs`, `MachoLinkTablesSign`, `CoreLinkSha` |
 | 55 | Wasm relocations and number encoding | `bald-wasm-input-relocs`, `bald-wasm-code-relocs` | `WasmLinkReloc*`, `CoreLink*` |
 | 56 | **Finished.** Wasm types, imports and index spaces | `bald-wasm-types`, `bald-wasm-imports` | `WasmLinkTables*`, `WasmLinkMeaning*` |
 
@@ -556,7 +556,7 @@ say what the Rust side checks today. Add nothing new there: new checks go here.
 | [68](#stream-68-real-dynamic-programs) | Real dynamic x86-64 programs | `SystemLinkCompare.lean`, `LinkReferenceCompare.lean` | |
 | [69](#stream-69-static-programs) | Static x86-64 programs | `SystemLinkCompareStatic*` | |
 | [70](#stream-70-relinked-images) | Images that Bald has patched | `SystemLinkCompareMoved*` | |
-| [71](#stream-71-replay-captured-links) | Replay captured links | `LinkReferenceCapture*` | |
+| [71](#stream-71-replay-captured-links) | Replay captured links | `LinkReferenceCapture*` | Finished |
 | [72](#stream-72-pe-files-against-their-inputs) | PE files against their inputs | `PeLinkMeaning*` | Most of `bald-validate-pe` and `-coff` |
 | [73](#stream-73-build-ids-and-debug-information) | Build IDs and debug information | `SystemLinkCompareDebug*` | |
 | [74](#stream-74-retire-the-x86-64-validator) | Switch the large tests over | The `verify-validator-*` scripts and `validator-*` workflows | The x86-64 crates |
@@ -637,6 +637,7 @@ freestanding static programs and refuses those with C library startup files.
   There are no exports or loader relocations to start from, so follow the entry point,
   initializers and IRELATIVE table.
 - Add thread-local storage, exceptions, IFUNCs and placement scripts.
+- Let [`judge`](../verification/LinkReferenceCapture.lean) replay captures of static programs.
 - Move the damaged files of `musl.rs`, `glibc.rs`, `static_cpp.rs`, `exceptions.rs` and
   `scripts.rs` in `crates/bald-validate/tests`.
 
@@ -665,21 +666,13 @@ To force a re-place on the first edit, set `BALD_INTERNAL_REPLACE_SPACING=0`.
 `bald-validate-capture` records a link: the command, every file it looked for, including missing ones, and the output.
 It runs the real linker, so it stays in Rust. Only the replay moves.
 
-**Now:** the Lean linker's read stage already runs on a [`Snapshot`](../verification/CoreLinkDisk.lean) of
-files instead of the disk. No command reads a capture.
+**Finished.** [`LinkReferenceCaptureMain`](link-capture.md) takes the arguments of `bald-validate --replay-capture`
+and prints the same kind of JSON summary. It checks every digest, then compares the output with
+our plan of the recorded command. It opens nothing outside the captures, and a lookup that was not recorded is an error.
 
-**Next**
-- Write a command that takes a capture directory and the SHA-256 of its manifest, checks every
-  digest, and compares the recorded output with the recorded command. Lookups that were not recorded are errors.
-- The SHA-256 in `MachoLinkRuntimeSha` cannot be imported by ELF. Move it to `CoreLink*`, which
-  reopens [stream 12](#stream-12-shared-core).
-- Accept several captures in order, as `--after` does now, and print the same kind of
-  JSON summary, since the scripts of stream 74 read it. Tell unsupported links from wrong ones by exit status.
-- Remove `bald-validate-capture`'s dependency on `bald-validate-invocation` if a plain record of
-  the lookups is enough.
-
-**Done when** a capture that was moved to another directory replays without the original files,
-and a changed byte in any of its files is an error.
+It judges what `LinkReferenceCompare` can, so static programs are unsupported (exit status 2) until
+stream 69. The recorder keeps `bald-validate-invocation`, which
+[knows the lookups](link-capture.md#the-recorder).
 
 #### Stream 72: PE files against their inputs
 
@@ -724,11 +717,13 @@ Nothing here affects a running program, so a failure must say which part of the 
 - Compare time and memory on Bald's own link, and report them before switching. Send anything
   too slow for CI back to stream 68.
 - Point the scripts, fuzzers and workflows at Lean, one at a time.
+- Remove `replay` from `bald-validate-capture` once only Lean replays, with what only the validators use of
+  `bald-validate-invocation`. Keep [the lookups](link-capture.md#the-recorder).
 - Delete the x86-64 crates, their Kani harnesses, and `scripts/check-validators-aeneas.sh` with its
   proofs, which only show that parts of the Rust validators are right.
 - Turn the validator plan and pilot into a short record.
 
-**Done when** only the recorder, the LTO and PDB checks and, until stream 9 is done, `bald-validate-elf32` remain in Rust.
+**Done when** only the recorder with its list of lookups, the LTO and PDB checks and, until stream 9 is done, `bald-validate-elf32` remain in Rust.
 
 ## Streams 75 to 95: prove an ELF link
 

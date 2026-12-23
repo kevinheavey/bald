@@ -56,7 +56,7 @@ if [[ $mode == --images || $mode == --dynamic ]]; then
     dynamic_replays=(
         --exe LinkHistoryDynamicReplay --exe LinkHistoryTlsReplay --exe LinkGuardDynamicReplay
         --exe LinkHistoryClientsReplay
-        --exe LinkReferenceLinker --exe LinkReferenceCompare --exe LinkReferenceDynamicMain --exe LinkReferenceDynamicPublicationReplay
+        --exe LinkReferenceLinker --exe LinkReferenceCompare --exe LinkReferenceCaptureMain --exe LinkReferenceDynamicMain --exe LinkReferenceDynamicPublicationReplay
         --exe LinkReferenceDynamicCatchReplay --exe LinkReferenceDynamicRustPersonalityReplay
         --exe LinkReferenceDynamicCaptureReplay
         --exe DynLinkReplay --exe DynDemandReplay --exe DynInvocationReplay --exe DynProofReplay
@@ -187,6 +187,9 @@ prepare_images() {
         cargo build --locked -p bald-elf --features lto
         python3 verification/dyn_lto_native.py --linker "${CARGO_TARGET_DIR:-target}/debug/bald-elf"
     fi
+    if [[ $mode != --static ]]; then
+        cargo build --locked -p bald-validate-capture --example link_snapshot
+    fi
     # Share this build's exact library paths with the dynamic and static probes.
     cargo build --locked -p bald-elf --no-default-features --message-format=json-render-diagnostics \
         > "$out/elf-artifacts.jsonl"
@@ -199,6 +202,8 @@ check_dynamic_libc() {
     python3 verification/system_link.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_compare.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_compare_moved.py "$out/LinkReferenceLinker" --bald "$linker"
+    python3 verification/link_reference_capture.py "$out/LinkReferenceCaptureMain" --bald "$linker" \
+        --snapshot "${CARGO_TARGET_DIR:-target}/debug/examples/link_snapshot"
     python3 verification/system_link_languages.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_output.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_options.py "$out/LinkReferenceLinker" --bald "$linker"
