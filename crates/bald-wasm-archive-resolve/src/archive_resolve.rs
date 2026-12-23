@@ -737,8 +737,8 @@ fn replay(
     roots.extend(&exports);
     if !opts.relocatable() {
         roots.extend(opts.module.entry.as_deref());
-        let ctors_used =
-            names.find(ctors).is_some_and(|id| symbols.all().iter().any(|symbol| symbol.id as usize == id));
+        let ctors_used = opts.undefined.iter().any(|name| name == ctors)
+            || names.find(ctors).is_some_and(|id| symbols.all().iter().any(|symbol| symbol.id as usize == id));
         if !opts.shared() && !ctors_used && opts.module.entry.as_deref() != Some(ctors) && !exports.contains(&ctors) {
             roots.push("__wasm_call_dtors");
         }

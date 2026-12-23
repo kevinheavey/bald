@@ -13,7 +13,7 @@ fn constructor_dispatch_observes_owned_and_borrowed_names_and_only_explicit_expo
     assert!(bulk.command_dtors(false));
     assert!(!bulk.command_dtors(true));
     assert!(!options(&["--entry=__wasm_call_ctors"]).command_dtors(false));
-    for switch in ["--export", "--export-if-defined"] {
+    for switch in ["--export", "--export-if-defined", "--undefined"] {
         let mut argv = vec!["--no-entry", "--export", "δ", "--export-all"];
         for _ in 0..40 {
             argv.extend([switch, "__wasm_call_ctors_"]);
