@@ -7,7 +7,7 @@ use std::process::{Command, Output};
 
 const MAIN: &str = "#include <stdio.h>\nint f(int); int g(void);\n\
     int main(void) { printf(\"%d %d\\n\", f(3), g()); return 0; }";
-/// Link `files`, one named `lazy.c` as a member of an archive, apply each of `edits` in turn, and compare what `look`
+/// Link `files`, one named `lazy*.c` as a member of an archive (itself in a thin one for `lazy_nested.c`), apply each of `edits` in turn, and compare what `look`
 /// tells of the relinked image and of one linked from nothing.
 #[track_caller]
 fn compare<T: PartialEq + std::fmt::Debug>(
@@ -21,7 +21,8 @@ fn compare<T: PartialEq + std::fmt::Debug>(
     for (name, source) in files {
         let object = t.obj(name, source, compile);
         let archived = name.starts_with("lazy");
-        inputs.push(if archived { t.archive("liblazy.a", &[&object], "rcs") } else { object });
+        let input = if archived { t.archive("liblazy.a", &[&object], "rcs") } else { object };
+        inputs.push(if *name == "lazy_nested.c" { t.archive("libthin.a", &[&input], "rcsT") } else { input });
     }
     for step in 0..=edits.len() {
         if let Some((name, source)) = step.checked_sub(1).map(|edit| edits[edit]) {
@@ -375,5 +376,19 @@ fn an_object_that_loses_its_features_is_reported_once() {
                 log.lines().filter(|line| line.contains("cet-report")).map(str::to_owned).collect::<Vec<_>>()
             },
         );
+    }
+}
+
+/// An archive's member is no longer selected once the edit asks for none of
+/// its names, also where the archive is in a thin one.
+#[test]
+fn a_nested_archives_member_nothing_asks_for_any_more_goes() {
+    let main = "#include <stdio.h>\n__attribute__((weak)) int o(void); int g(void);\n\
+        int main(void) { printf(\"%d %d\\n\", o ? o() : -1, g()); return 0; }";
+    let (asks, alone) = ("int o2(void); int g(void) { return o2(); }", "int g(void) { return 9; }");
+    let member = "int o(void) { return 4; } int o2(void) { return 5; }";
+    for name in ["lazy.c", "lazy_nested.c"] {
+        let files = [("main.c", main), ("g.c", asks), (name, member)];
+        compare((&["-O1"], &[]), &files, &[("g.c", alone), ("g.c", asks), ("g.c", alone)], |image, _| printed(image));
     }
 }

@@ -532,6 +532,16 @@ impl Shelf<'_, '_, '_> {
             )
         };
         let risked: Vec<_> = par.iter(tables.tables()).map(risked).collect();
+        // An archive inside a thin one is no input of its own: its members are in no table.
+        let tabled: FxHashSet<&str> = tables.tables().iter().map(|table| table.member.path.as_str()).collect();
+        let edited = |path: &str| self.changes.files.iter().any(|file| file.cache_path == path);
+        let nested = |key: &&String| {
+            let archive = key.strip_suffix(')').and_then(|key| key.rsplit_once('(')).map(|(archive, _)| archive);
+            archive.is_some_and(|path| !tabled.contains(path) && !edited(path))
+        };
+        if let Some(member) = defined.iter().filter(nested).min() {
+            return Err(format!("a name that goes may have selected {member}, whose archive is not an input"));
+        }
         let mut selected = None;
         // GNU ld takes a name from the first archive after what asks for it,
         // not from the first there is. A member stays this archive's while
