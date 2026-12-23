@@ -416,9 +416,20 @@ fn note_orphans(sc: &Sections, outputs: &[OutputSection], order: &[OutputSection
 /// A loader maps an empty LOAD's whole page when its address is inside one,
 /// over the contents, `.bss` and permissions of a neighbour there. Such a
 /// LOAD goes to the next page boundary instead, where nothing is mapped.
+/// One whose sections were all dropped has no address: it follows the LOADs
+/// before it, since glibc refuses a library whose LOADs do not ascend.
 pub fn move_empty_loads_off_shared_pages(headers: &mut [bald_elf_abi::Phdr], page: u64) {
+    let mut end = 0;
     for index in 0..headers.len() {
-        let header = &headers[index];
+        let header = &mut headers[index];
+        if header.p_type == PT_LOAD && header.p_memsz != 0 {
+            end = end.max(header.p_vaddr.saturating_add(header.p_memsz));
+        }
+        if header.p_type == PT_LOAD && header.p_memsz == 0 && header.p_filesz == 0 && header.p_vaddr == 0 {
+            // The top page of either address space has no boundary after it.
+            header.p_vaddr = end.checked_next_multiple_of(page).filter(|next| next >> 32 == end >> 32).unwrap_or(0);
+            continue;
+        }
         if header.p_type != PT_LOAD
             || header.p_memsz != 0
             || header.p_filesz != 0

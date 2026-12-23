@@ -544,6 +544,8 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   page size, since glibc refuses a library otherwise. One that would share a
   page with another LOAD names the next page boundary: loaders map the whole
   page of an address inside one, over the neighbour's contents.
+  One whose sections were all dropped gets the first page boundary after the
+  LOADs before it, since glibc refuses a library whose last LOAD ends at zero.
 - In LLD mode an empty `.bss` at the end of a read-only `PHDRS` LOAD does not
   extend its memory past its file bytes, which loaders refuse. ld.lld drops
   the section when `--gc-sections` leaves it no input, or makes the segment
