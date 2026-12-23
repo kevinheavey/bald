@@ -353,7 +353,8 @@ pub fn prepare<'link>(
             Some(sc) if !sc.default_precedes => sc.makes_relro() || lld_relro.is_some(),
             _ => dyn_info.is_some() || !opts.image.headerless,
         };
-    let note_groups = bald_layout_segments::note_groups_for(&outsecs, &order, opts.script, opts.section_start);
+    let anchored = (opts.script, script_anchors.as_slice());
+    let note_groups = bald_layout_segments::note_groups_for(&outsecs, &order, anchored, opts.section_start);
     let note_runs: Vec<_> =
         (note_groups.iter()).map(|&(first, last, align)| (order[first], order[last], align)).collect();
     let relro_phdr = !opts.image.headerless

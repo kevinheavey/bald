@@ -303,3 +303,39 @@ fn gnu_inserted_descriptions_do_not_take_over_default_sections() {
         assert_eq!(sections(&bald), sections(&reference), "{script}");
     }
 }
+
+/// Note orphans whose flags select different `MEMORY` regions need a PT_NOTE
+/// each: one over both also covered the gap between them, past the file's end.
+#[test]
+fn gnu_note_orphans_of_two_regions_get_a_segment_each() {
+    let Some(t) = AsmLinks::ready(&["clang", "readelf"], true) else { return };
+    let object = t.obj(
+        "a",
+        ".globl _start\n.text\n_start: ret\n.section .note.a,\"a\",@note\n.balign 4\n.long 4,4,5\n.asciz \"abc\"\n.long 1\n\
+         .section .note.c,\"aw\",@note\n.balign 4\n.long 4,4,6\n.asciz \"abc\"\n.long 2\n\
+         .section .note.GNU-stack,\"\",@progbits\n",
+    );
+    let [[reference, bald], _] = t.pairs();
+    let notes = |linker: &std::path::Path| {
+        t.link_ok(linker, &["-T", "t.ld", &object]);
+        let segments = t.readelf("-lW");
+        let notes: Vec<_> = (segments.lines().filter(|line| line.trim_start().starts_with("NOTE ")))
+            .map(|line| {
+                let fields: Vec<_> = line.split_whitespace().collect();
+                [fields[2], fields[4], fields[5]].map(str::to_owned)
+            })
+            .collect();
+        notes
+    };
+    // The second script's orphans both continue `rom`.
+    for (sections, segments) in [("", 2), (".text : { *(.text) } > rom", 1)] {
+        let script = format!(
+            "MEMORY {{ rom (rx) : ORIGIN = 0x10000, LENGTH = 1M ram (rw) : ORIGIN = 0x800000, LENGTH = 1M }}
+             SECTIONS {{ .other : {{ *(.other) }} {sections} }}"
+        );
+        t.write("t.ld", &script);
+        let found = notes(&bald);
+        assert_eq!(found.len(), segments, "{found:?}");
+        assert_eq!(found, notes(&reference), "{script}");
+    }
+}

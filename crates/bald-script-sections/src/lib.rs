@@ -879,6 +879,24 @@ impl Sections {
     ) -> Option<&[u8]> {
         bald_script_decls::implicit_region(&self.regions, (writable, allocatable, executable, contents))
     }
+    /// The `MEMORY` region of an allocated note orphan placed after the command
+    /// `anchor`: the one the last description up to there names, else the one
+    /// its attributes select. A note ahead of every command joins a first note.
+    pub fn note_orphan_region(&self, anchor: Option<i64>, flags: u64) -> Option<&[u8]> {
+        let (writable, executable) =
+            (flags & bald_elf_types::SHF_WRITE != 0, flags & bald_elf_types::SHF_EXECINSTR != 0);
+        let outputs = || self.commands.iter().enumerate().filter(|&(at, _)| !self.dropped(at));
+        let host = anchor.and_then(|anchor| match usize::try_from(anchor) {
+            Ok(anchor) => outputs().take_while(|&(at, _)| at <= anchor).filter_map(|(_, c)| c.output()).last(),
+            Err(_) => {
+                outputs().find_map(|(_, c)| c.output()).filter(|o| !self.lld && o.name.as_bytes().starts_with(b".note"))
+            }
+        });
+        let load = |host: &OutputSection| !self.lld && host.addr.is_none();
+        host.and_then(|host| host.region.as_deref().or(host.lma_region.as_deref().filter(|_| load(host))))
+            .map(|name| self.region_of(name))
+            .or_else(|| self.implicit_region(writable, true, executable, bald_script_decls::Contents::Initialized))
+    }
 
     #[inline]
     pub fn region_of<'a>(&'a self, name: &'a [u8]) -> &'a [u8] {
