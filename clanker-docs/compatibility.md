@@ -923,7 +923,8 @@ compiler output; name such a table as a C identifier, or link with
 `--no-incremental`.
 
 Assembly may split code over sections and run on from one into the next.
-The section's last bytes show it on AArch64, x86-64 and RISC-V: not a branch,
+The section's last bytes show it on AArch64, x86-64 and RISC-V (32-bit and
+big-endian too): not a branch,
 a trap, filler (on RISC-V after another end), eight zeros, an `exit` system
 call, or a call that ends a function with a size. Other system calls return.
 No compiled code, nor any in glibc, musl, libstdc++ or
