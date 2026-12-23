@@ -132,7 +132,7 @@ them by comparing programs with the other linkers:
 another linker means the same as our own link of the same command. `FILE` comes
 first, then the linker arguments. It writes nothing. There are no profiles, so
 it takes the commands of `gcc` and `clang` unchanged. For a file from LLD, or from Bald in LLD's mode, put
-`--flavor=ld.lld` first if the link has archives. LLD can choose other members, and another order.
+`--flavor=ld.lld` first if the link has archives or uses `--gc-sections`. LLD can choose other members, and another order.
 [Another checker](link-debug-check.md) compares debug information, symbols and the build ID.
 
 [The comparison](../verification/SystemLinkCompare.lean) plans the link and
@@ -161,7 +161,10 @@ lazily, its first value must lead to the loader with that slot's relocation.
 GNU ld's code for lazy descriptors, which older versions of glibc use, is checked
 in the same way.
 Loads, calls and arithmetic through the GOT may have been relaxed, with the same registers.
-A variable copied from a library needs a copy relocation of the library's size, and its version. The libraries,
+An exported indirect function may have the address of its PLT entry, or be left to the loader. Code that counts
+from the start of the GOT, as the medium and large code models do, has to find that start first.
+A variable copied from a library needs a copy relocation of the library's size and version, and each name that the
+file exports for it must have the address of the copy. The libraries,
 name, search paths, interpreter, symbolic binding and processor features must agree.
 Each export must have its type, visibility, size and version, and the loader must find
 it in every hash table. Its size can also be that of a jump left by a [moved function](#moved-functions). `_init` and `_fini` must have the same pieces in the same order.
@@ -226,6 +229,17 @@ calls, code, slots, relocations, permissions, search paths, unwind tables,
 retained sections and thread-local requests, and
 expects each to be rejected.
 
+[Another test](../verification/system_link_compare_contract.py) covers what the Rust validator promises for
+[executables](../crates/bald-validate/README.md#hosted-executables) and
+[shared libraries](../crates/bald-validate/README.md#shared-library-providers): symbol versions, export lists,
+copy relocations, IFUNCs, `--wrap`, weak hooks, common symbols, `-Bsymbolic`, the medium and large code
+models, XRay, an object with 66,000 sections, and C++ and Rust libraries. It changes one bit at a time in the symbols, versions and
+relocations of these files, and expects each change that a loader can notice to be rejected.
+
+The flavor also decides whether garbage collection keeps a section that describes another one, such as
+XRay's maps, only because the program names the section's start. GNU ld keeps it. LLD and Bald keep
+only the parts that describe live code.
+
 With `--shuffle-sections`, the comparison looks for an order in which the pieces fill the
 section between `__start_` and `__stop_` symbols.
 
@@ -234,10 +248,11 @@ plan of the link. On four cores of a cloud machine, one comparison took:
 
 | Program | References | Time | Memory |
 | --- | --- | --- | --- |
-| Rust hello world | 7 thousand | 1 s | 90 MB |
-| Ninja 1.12.1, C++ release | 9 thousand | 1 s | 90 MB |
-| ripgrep 14.1.1, release | 99 thousand | 5 s | 270 MB |
-| ripgrep 14.1.1, debug | 209 thousand | 18 s | 400 MB |
+| Rust hello world | 7 thousand | 0.4 s | 90 MB |
+| Ninja 1.12.1, C++ release | 9 thousand | 1 s | 80 MB |
+| ripgrep 14.1.1, release | 99 thousand | 3 s | 270 MB |
+| ripgrep 14.1.1, debug | 209 thousand | 7 s | 400 MB |
+| Bald, development build | 4.5 million | 144 s | 6 GB |
 
 ### Static files
 

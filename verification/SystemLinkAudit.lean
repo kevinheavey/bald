@@ -130,6 +130,8 @@ def read (b : ByteArray) (machine : Machine) (startup : Option (Nat × Nat)) : R
   let main ← table b ss ts 7 8 9 24
   let jumps ← match ts.lookup 23, ts.lookup 2, ts.lookup 20 with
     | none, none, none => pure direct
+    -- LLD writes an empty table without an address.
+    | some _, some 0, some 7 => pure direct
     | some p, some n, some 7 =>
       let some off := mapRange ss b.size p n | throw "unmapped PLT relocations"
       pure (some ⟨p,off,n⟩)

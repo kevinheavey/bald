@@ -194,6 +194,7 @@ check_dynamic_programs() {
     linker=$1 clang=$2 run_pool 4 <<'CHECKS'
     python3 verification/link_libc_rust_static.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/system_link_compare.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
+    python3 verification/system_link_compare_contract.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_compare_debug.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_languages.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_compare_moved.py "$out/LinkReferenceLinker" --bald "$linker"

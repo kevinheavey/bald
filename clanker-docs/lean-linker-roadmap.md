@@ -93,7 +93,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | **Bald's own code** | | |
 | [48 to 56](#streams-48-to-56-prove-balds-rust) | Prove Bald's PE, Wasm and Mach-O code against the reference | Now. 48, 50, 52 to 54 and 56 are finished |
 | [57 to 65](#streams-57-to-65-hunt-for-bugs-in-bald) | Find Bald bugs with the finished checkers | Now, all at once. 57, 58, 60, 61, 64 and 65 are finished |
-| [66 to 74](#streams-66-to-74-replace-the-rust-validators) | Replace the Rust validators with Lean checkers | Now, all at once except 74. 66, 67, 69 and 71 are finished |
+| [66 to 74](#streams-66-to-74-replace-the-rust-validators) | Replace the Rust validators with Lean checkers | Now, all at once except 74. 66 to 69 and 71 are finished |
 | **Shared work** | | |
 | [96 to 106](#streams-96-to-106-move-kani-proofs-to-lean) | Replace the remaining Kani proofs | Now, all at once |
 | [107](#stream-107-merging-and-ci) | Merge the proof streams and keep CI passing | Now |
@@ -609,7 +609,7 @@ say what the Rust side checks today. Add nothing new there: new checks go here.
 | Stream | Goal | Owns | Deletes |
 | --- | --- | --- | --- |
 | [66](#stream-66-webassembly) | WebAssembly | `verification/wasm_link_meaning.py`, `WasmLinkMeaning*` | Finished |
-| [68](#stream-68-real-dynamic-programs) | Real dynamic x86-64 programs | `SystemLinkCompare.lean`, `LinkReferenceCompare.lean` | |
+| [68](#stream-68-real-dynamic-programs) | Real dynamic x86-64 programs | `SystemLinkCompare.lean`, `LinkReferenceCompare.lean` | Finished |
 | [69](#stream-69-static-programs) | Static x86-64 programs | `SystemLinkCompareStatic*` | Finished |
 | [70](#stream-70-relinked-images) | Images that Bald has patched | `SystemLinkCompareMoved*` | |
 | [71](#stream-71-replay-captured-links) | Replay captured links | `LinkReferenceCapture*` | Finished |
@@ -649,18 +649,10 @@ checks the exact room for edits and that no unused function is kept.
 
 #### Stream 68: Real dynamic programs
 
-**Now:** [`LinkReferenceCompare`](system-link.md#comparing-other-linkers) accepts Rust hello world, ripgrep
-and Ninja from Bald, GNU ld, LLD and the Lean linker. It handles folded functions, and fails if a
-section that [has to be kept](system-link.md#comparing-other-linkers) is missing.
-
-**Next**
-- Take in a development build of Bald (2.4 million relocations). Reading its inputs takes over a minute, and
-  choosing its files longer. The Rust validator took 73 to 104 seconds on links of Bald.
-- Cover the rest of the contract's [hosted executables](../crates/bald-validate/README.md#hosted-executables)
-  and [shared libraries](../crates/bald-validate/README.md#shared-library-providers): version scripts, copy
-  relocations and IFUNCs.
-
-**Done when** Bald's, LLD's and GNU ld's files for these programs pass, and damaged ones fail.
+**Finished.** [`LinkReferenceCompare`](system-link.md#comparing-other-linkers) accepts Ninja, ripgrep, a development
+build of Bald, and what the contract promises for executables and shared libraries, from Bald, GNU ld and LLD. Each kind of damage fails.
+CI runs the contract and small release programs. The larger programs were compared by hand.
+Thread-local accesses belong to [stream 1](#stream-1-one-linker).
 
 #### Stream 69: Static programs
 
