@@ -261,14 +261,12 @@ fn link_inner<'scope, 'link: 'scope>(
                     input_context.defer(move |par, _| bald_output_retain::retain(par, &output, &cache));
                 }
                 if let Some((map, bytes)) = map_file.zip(retained_map.as_deref()) {
-                    bald_relink_artifact::replay(
-                        par,
-                        input_context.cache_read(),
-                        output,
-                        map,
-                        bytes,
-                        output_transaction,
-                    )?;
+                    if plan.rename.is_none() {
+                        bald_relink_artifact::replay_unchanged(par, map, bytes, output_transaction)?;
+                    } else {
+                        let cache = input_context.cache_read();
+                        bald_relink_artifact::replay(par, cache, output, map, bytes, output_transaction)?;
+                    }
                 }
                 timer.phase("null-link");
                 settle(true);
@@ -929,7 +927,7 @@ fn link_inner<'scope, 'link: 'scope>(
         patch.as_mut().map(|source| &mut source.unsigned_hashes),
     )?;
     if let Some(map) = map_file {
-        bald_relink_artifact::after_publish(input_context.cache_read(), output, map, output_transaction);
+        bald_relink_artifact::after_publish(par, input_context.cache_read(), output, map, output_transaction);
     }
     if let Some(source) = patch {
         let direct =

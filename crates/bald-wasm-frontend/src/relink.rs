@@ -169,9 +169,13 @@ pub fn try_fast(
             .map_err(|error| format!("{error:#}"))?;
         Ok(Some(transaction))
     };
-    let finish_map = |report: Option<bald_output_io::OutputTransaction>| {
+    // The record a map was loaded from still holds for a link in which
+    // nothing changed, no input's name either.
+    let finish_map = |report: Option<bald_output_io::OutputTransaction>, unchanged: bool| {
         if let Some((transaction, path)) = report.zip(opts.map.as_ref()) {
-            bald_relink_artifact::after_publish(cache.read(), &opts.module.output, path, &transaction);
+            if !unchanged {
+                bald_relink_artifact::after_publish(par, cache.read(), &opts.module.output, path, &transaction);
+            }
             return transaction.commit(par).map(bald_wasm_options::remove_superseded).is_ok();
         }
         true
@@ -209,7 +213,7 @@ pub fn try_fast(
                     let renamed = plan.rename.as_ref().map_or(&[][..], |rename| &rename.renamed[..]);
                     bald_wasm_incr::follow_null(cache, &opts.module.output, before, renamed);
                 }
-                if finish_map(report) {
+                if finish_map(report, plan.rename.is_none()) {
                     timer.phase("null-link");
                     return true;
                 }
@@ -218,7 +222,7 @@ pub fn try_fast(
         ForeignVerdict::Changed(changes) if opts.record_patch => {
             match bald_wasm_incr::patch(par, context, cache, opts, &changes, map, prepare_map) {
                 Ok(report) => {
-                    if finish_map(report) {
+                    if finish_map(report, false) {
                         timer.phase("patch-link");
                         return true;
                     }

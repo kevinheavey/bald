@@ -5241,8 +5241,10 @@ dependencies = [
  "bald-par",
  "bald-performance-policy",
  "bald-rayon",
+ "bald-test-support-par",
  "memmap2",
  "rustc-hash",
+ "tempfile",
 ]
 
 [[package]]
@@ -20821,9 +20823,11 @@ dependencies = [
  "bald-input-fingerprint",
  "bald-input-load",
  "bald-input-name",
+ "bald-input-note",
  "bald-input-storage",
  "bald-output-io",
  "bald-par",
+ "bald-rayon",
  "bald-test-support-par",
  "tempfile",
 ]
