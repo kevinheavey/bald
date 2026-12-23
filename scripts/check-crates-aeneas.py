@@ -58,7 +58,7 @@ def catalog(form):
         crate["models"] = models
         if not set(crate.setdefault("uses", [])) <= set(list(crates)[:i]):
             raise ValueError(f"{name} uses a crate without an earlier entry")
-        if set(crate) - {"include", "exclude", "types", "functions", "uses", "models", "parallel", "opaque"} != {"roots", "cases", "modules"}:
+        if set(crate) - {"include", "exclude", "types", "functions", "uses", "models", "parallel", "opaque", "labels"} != {"roots", "cases", "modules"}:
             raise ValueError(f"unexpected keys for {name}")
         if not any(row["crate"] == name for row in rows):
             raise ValueError(f"no mutation for {name}")
@@ -277,12 +277,16 @@ class Mode:
         flags += [part for path in crate.get("include", []) for part in ("--include", path)]
         flags += [part for path in crate.get("exclude", []) for part in ("--exclude", path)]
         flags += [part for path in crate.get("opaque", []) for part in ("--opaque", path)]
-        # Charon turns array indexing into calls only if one impl indexes slices.
-        # A crate that does index with bald_id::id_indexes! fails as external.
-        # aho_corasick defines the same for its own index types.
-        flags += [part for owner in ("bald_layout_merge_types", "aho_corasick::util::primitives", "aho_corasick::util::search")
-                  for trait in ("Index", "IndexMut") for part in (
-                      "--exclude", f"{owner}::{{impl core::ops::index::{trait}<_> for _}}")]
+        if crate.get("labels"):
+            # Shared branches become jumps, which Aeneas resolves, instead of copies.
+            flags.append("--no-code-duplication")
+        else:
+            # Charon turns array indexing into calls only if one impl indexes slices.
+            # A crate that does index with bald_id::id_indexes! fails as external.
+            # aho_corasick defines the same for its own index types.
+            flags += [part for owner in ("bald_layout_merge_types", "aho_corasick::util::primitives", "aho_corasick::util::search")
+                      for trait in ("Index", "IndexMut") for part in (
+                          "--exclude", f"{owner}::{{impl core::ops::index::{trait}<_> for _}}")]
         self.run(self.tree, self.tools["charon"], "cargo", "--preset=aeneas", "--sysroot", "default",
                  "--no-doc-comments", *flags, "--dest-file", cwd / f"{stem}.llbc", "--", "--locked",
                  "-p", f"bald-{name}", "--lib", "--no-default-features")
@@ -403,10 +407,10 @@ class Mode:
             raise ValueError(f"expected {case} to invalidate {module}.{theorem}\n{done.stdout}")
 
 
-def attempt(found, out, name, roots, include):
+def attempt(found, out, name, crate):
     """Translate functions of one crate without a catalog entry. Return whether that worked."""
     mode, cwd = Mode(True, found, out, out), out / "attempt"
-    mode.extract(name, {"roots": roots, "include": include}, cwd)
+    mode.extract(name, crate, cwd)
     stem = name.replace("-", "_")
     done = subprocess.run([str(found["aeneas"]), "-backend", "lean", "-all-computable", "-no-progress-bar",
                            "-sequential", "-strict-joins", "-filter-trait-methods", "-dest", ".", f"{stem}.llbc"],
@@ -462,6 +466,8 @@ def main():
     parser.add_argument("--try", dest="attempt", action="store_true", help="only translate functions of one crate")
     parser.add_argument("--include", action="append", default=[], metavar="PATTERN",
                         help="with --try, also translate the bodies of these items of other crates")
+    parser.add_argument("--labels", action="store_true",
+                        help="with --try, share the code after nested conditions instead of copying it")
     args = parser.parse_args()
     if args.attempt:
         if not args.fork or len(args.crates) < 2:
@@ -470,7 +476,8 @@ def main():
         out = args.keep or Path(tempfile.mkdtemp(prefix="aeneas-try-"))
         out.mkdir(parents=True, exist_ok=not args.keep)
         try:
-            worked = attempt(tools(args.fork), out.resolve(), name.removeprefix("bald-"), roots, args.include)
+            worked = attempt(tools(args.fork), out.resolve(), name.removeprefix("bald-"),
+                             {"roots": roots, "include": args.include, "labels": args.labels})
         except ValueError as error:
             sys.exit(str(error))
         finally:

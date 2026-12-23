@@ -746,7 +746,8 @@ prove its other functions first.
   in the same commit instead of proving something nearby.
 - **Try the entry point first**, and the largest functions below it:
   `scripts/check-crates-aeneas.py --try ~/aeneas gc-closure crate::drain_pre`
-  lists what Aeneas rejects. `--include` adds bodies from other crates.
+  lists what Aeneas rejects. `--include` adds bodies from other crates, and `--labels` saves
+  memory where conditions are nested.
 - **Restructure Rust only if behavior and speed stay the same.** Benchmark a hot path
   before and after. If neither that nor the tool can help, leave a stated assumption
   and list it in stream 10.
@@ -754,35 +755,23 @@ prove its other functions first.
 
 ### What Aeneas rejects
 
-On 2026-12-23 we tried 22 functions, mostly the entry points of each stage.
-Three translate: `bald-layout-builtin-step::place_label`, which assigns
-section addresses ([proved](../verification/aeneas/SectionStep.lean)), `bald-eh-frame-rewrite::fde`, and `classify_gotpcrel` in
-`bald-x86-got-relax`, which already has a proof. Three ran out of memory on a 15 GB machine
-(`bin_core`, `apply_relocations` and `resolve_general`). The other 16 fail, most
-for several of these reasons.
+On 2026-12-23 we tried 22 functions, mostly the entry points of each stage, and most failed. The
+causes that remain belong to stream 75:
 
 | Cause | Functions | Example |
 | --- | --- | --- |
 | A borrow lives on in the result of an iterator or `Option` closure ("Can't end abstraction") | 9 | `bald-gc-closure/src/lib.rs`, `drain_pre` |
 | Closures passed to `bald-par` or an arena, whose lifetimes are higher-ranked | 7 | `bald-stable-buckets`, `group` |
-| Nested borrows, such as a mutable borrow inside a shared one | 7 | `bald-output-header-layout`, `of` |
-| Function pointers in a type or argument | 3 | `bald-input-section-classify`, `Inputs` |
-| Functions that recurse through a closure or trait | 3 | `drain_pre::go`, which spawns itself |
-| `dyn` traits | 2 | `bald-output-content`, `write_content` |
-| Pointers used as numbers | 2 | `bald-resolve-shards`, `resolve_phase1` |
 
-`Chunks::push` and `Batch::write` fail for causes that were not diagnosed. In
-`build_load_segments` the causes were iterator closures and `outsecs[id]` with a typed index,
-which gives internal errors. A loop over positions that indexes with `id.index()` translates.
-Code after an `if` that writes or uses `?` is copied into both branches: compute the new
-values first and write them at the end.
+For nested borrows, recursion, `dyn`, function pointers and pointers used as numbers, see
+[what translates and what to rewrite](aeneas.md#rust-that-aeneas-rejects).
 
 ### Shared parts
 
 | Stream | Goal | Work | Done when |
 | --- | --- | --- | --- |
-| 75 Closures in Aeneas | Translate closures that keep or receive borrows | The first two rows above, in the [fork](aeneas.md)'s `lean-fixes` branch. Owns the pin: others send it their changes to the fork | `drain_pre::go` apart from its recursion, `group` and `record_and_dedup` have no error from those rows |
-| 76 Other gaps in Aeneas | The remaining rows, and memory use | Each as a small Rust test in the fork, then the fix. For function pointers, recursion and `dyn`, first see whether a rewrite of the few uses in Bald is simpler | Every row is fixed or has a recommended rewrite |
+| 75 Closures in Aeneas | Translate closures that keep or receive borrows | The first two rows above, in the [fork](aeneas.md)'s `lean-fixes` branch. Owns the pin: others send it their changes to the fork. Take branch `claude/youthful-gauss-zyw5vc` from stream 76 into `lean-fixes` (a fast-forward from `ee47586`) and move the pin. At its commit `bc6c33d` the theorems of every catalog of `check-crates-aeneas.py` passed; the mutation cases and the other Aeneas scripts were not run | `drain_pre::go` apart from its recursion, `group` and `record_and_dedup` have no error from those rows |
+| 76 Other gaps in Aeneas | The other causes, and memory use | **Finished.** [What the fork fixes and what to rewrite](aeneas.md#rust-that-aeneas-rejects). The fixes arrive when stream 75 moves the pin | Every row is fixed or has a recommended rewrite |
 | 77 Parallel code | Parallel work gives the sequential result | **Finished.** [A model of `bald-par`](aeneas.md#parallel-code) and [what it assumes](#stream-10-rust-equivalence). Add an operation to the model when a proof first needs it | A translated caller of each operation has a proof, and stream 10 lists the assumptions |
 | 78 Stage statements | One Lean statement for each stage below | **Finished.** [The claims and the join](link-reference.md#the-stages-of-bald) | Streams 79 to 90 each have a statement, and the join is proved from them |
 

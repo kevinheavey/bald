@@ -565,6 +565,54 @@ borrows, and `sweep_pre` and `bald_join::ordered`, which are internal errors of 
 of another crate used directly as a closure, such as `.reduce(|| 0, u64::saturating_add)`, gives a
 type that Lean cannot parse. Write `|a, b| a.saturating_add(b)`.
 
+### Rust that Aeneas rejects
+
+Stream 76 fixed what it could in branch `claude/youthful-gauss-zyw5vc` of the fork, with a small
+Rust test for each fix. Bald's scripts use those fixes once the pin includes that branch.
+
+**Fixed in the fork:**
+
+- **Memory.** Charon copies the code after a nested condition into each arm, which used more than
+  15 GB for `resolve_general`, `bin_core` and `apply_relocations`. With `--no-code-duplication`
+  it emits jumps, and the fork turns those into flags or shared code. Each function then
+  takes under a minute and 350 MB, though they still fail for closures. Use `--labels` with `--try`, or `labels = true` in a catalog entry.
+  It is an option because it changes the generated Lean, which existing proofs depend on.
+- **Typed indices.** `outsecs[id]` translates with `labels`. Without it, the runner still
+  excludes those `Index` impls.
+- **Function pointers** that take and return values or shared borrows, as fields and arguments.
+- **`dyn` traits** behind shared references and boxes.
+- **Pointer addresses.** `ptr.addr()` and `ptr as usize` translate to an opaque number, so a proof
+  needs a hypothesis for any fact about it, such as two addresses being different.
+- **`bald-output-header-layout::of`, `bald-gc-closure::expand_pre` and `Chunks::push`** translate
+  as they are, and Lean accepts the result.
+- **A wrong translation.** After a loop over `iter_mut()`, an `if` made Aeneas drop the
+  iterator's final value. Lean rejected the result as ill-typed.
+
+**Rewrites.** Aeneas translates each of these and Lean accepts the result, on a small program with
+the same shape. The first two were also tried on a copy of the function itself.
+None is applied to Bald, so check behavior and speed when you do.
+
+| Rust that fails | Functions | Write instead |
+| --- | --- | --- |
+| A closure that tests a captured `Option<&T>` twice; `map_or` with a closure that assigns to a captured variable | `build_load_segments`, the loop for placed sections | A `move` closure; a `match` |
+| `entries.iter().zip(symbols).enumerate()` with an `if` in the loop, where `entries` holds borrows | `Batch::write` | A loop over positions, with the two `if`s in inline helper functions |
+| A loop that carries a slice or element taken from inside another shared slice | `resolve_phase1`, `record_and_dedup`, `dedup_comdats` and its `Lookahead` | Carry an index and read the element where it is used |
+| A loop that pushes elements with borrows from a slice into a vector | `drain`, `dedup_comdats` | Push positions, or take the vector by value and move its elements |
+| A mutable loop over structs that have `&mut` fields | `bin_core` over `file_bins` | Own the data in the struct |
+| `unwrap_or(&mut [])`; a field `classes: &mut []` | `classify`; `allocate_bin` | Keep the `Option`; `Default::default()` |
+| A closure that only calls a method on a captured `&mut &mut T` | Argument parsers | Pass the value itself |
+| An associated type with a lifetime (`type Routes<'a>`) | `bald-veneer-routes`, `Backend` | A lifetime on the trait: `trait Backend<'a> { type Routes; }` |
+| Recursion through a closure | `drain_pre::go` | A plain recursive function or a loop over chunks. Where the closure spawns parallel work, keep `go` opaque and prove one step |
+| Recursion through a trait: a method that returns `impl Fn` | `write_content`, through `ParIteratorExt` of `bald-par` | A free function |
+| `&mut dyn FnMut`, or a closure with a mutable capture passed to a generic function | `bald-code-addresses`, `riscv_captures`; `bin_core`, `fold_chunks` | A struct that owns the state, with a trait method that takes `&mut self` |
+| A function pointer with `&mut` parameters | None of the 22 | Take and return the value |
+| A function pointer that returns a borrow | None of the 22 | A generic `F: Fn(&T) -> &U` |
+
+After a rewrite, a function can still fail for the closures that stream 75 owns.
+"Cannot destructure a projected shared borrow" is the error for the two rows about loops.
+Compile the generated Lean before you rely on a rewrite: Aeneas can succeed and give an ill-typed
+result, for example for a generic function that receives a closure with a mutable capture.
+
 ### Crates against the reference linkers
 
 PE/COFF, Mach-O and WebAssembly each have their own catalog, mutation file and CI
