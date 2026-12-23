@@ -94,3 +94,37 @@ fn cmake_reads_implicit_link_directories_past_the_name_the_readme_gives_clang() 
     assert!(output.status.success(), "{log}{}", String::from_utf8_lossy(&output.stderr));
     assert!(log.lines().any(|line| line.contains("directories=/")), "{log}");
 }
+
+fn assemble(dir: &Path, name: &str, text: &str) {
+    std::fs::write(dir.join(format!("{name}.s")), text).unwrap();
+    let status = Command::new("gcc").args(["-c", &format!("{name}.s")]).current_dir(dir).status().unwrap();
+    assert!(status.success());
+}
+
+/// Builds extract the default script (`$LD -r --verbose`), edit it and pass
+/// it back with `-r -T`. GNU ld prints a script for `-r` that keeps every
+/// section apart; the final link's merged `.text.*` and dropped
+/// `.note.GNU-stack`, which left the program an executable stack.
+#[test]
+fn the_default_script_of_a_relocatable_link_makes_an_object() {
+    let dir = tempfile::tempdir().unwrap();
+    let ld = dir.path().join("ld.bfd");
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_bald"), &ld).unwrap();
+    assemble(
+        dir.path(),
+        "a",
+        ".section .text.f,\"ax\"\n.globl f\nf: ret\n.section .text.g,\"ax\"\n.globl g\ng: ret\n\
+         .section .data.d,\"aw\"\n.long 1\n.section .note.GNU-stack,\"\"\n",
+    );
+    let output = Command::new(&ld).args(["-r", "--verbose"]).output().unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    let script = text.split("==================================================").nth(1).expect("a script");
+    std::fs::write(dir.path().join("r.ld"), script).unwrap();
+    let output = Command::new(&ld).args(["-r", "-T", "r.ld", "a.o", "-o", "r.o"]).current_dir(&dir).output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let sections = Command::new("readelf").args(["-SW", "r.o"]).current_dir(&dir).output().unwrap();
+    let sections = String::from_utf8_lossy(&sections.stdout).into_owned();
+    for name in [".text.f", ".text.g", ".data.d", ".note.GNU-stack"] {
+        assert!(sections.split_whitespace().any(|word| word == name), "no {name}:\n{sections}");
+    }
+}
