@@ -345,9 +345,11 @@ theorem Run.ordered {i : Input} {xs} (gnu : i.mode = .gnu) (alone : Alone i.mode
 
 /-- A linker with a queue of demands. It drops a demand that is served or
 that nothing answers, and otherwise loads a member for it. Then it adds the
-demands of that member. It can leave out those that are served already. -/
+demands of that member. It can leave out those that are served already, and
+it can take the demands in any order. -/
 inductive Queued (mode : ArchiveMode) (pool : List Object) : List Object → List Demand → List Object → Prop
   | done {live} : Queued mode pool live [] live
+  | order {live queue again result} : queue.Perm again → Queued mode pool live again result → Queued mode pool live queue result
   | drop {live d queue result} : (Served live d ∨ ∀ o ∈ pool, ¬Offers mode d o) →
       Queued mode pool live queue result → Queued mode pool live (d :: queue) result
   | load {live d queue o more result} : d ∈ demands mode live → d.ref.weak = false → ¬Served live d →
@@ -372,6 +374,8 @@ theorem Queued.run {mode pool live queue result} (t : Queued mode pool live queu
     · exact h
     · cases h
     · exact (h o (List.mem_filter.mp mem).1 offer).elim
+  | order same _ ih =>
+    exact ih fun e ask hard => (covers e ask hard).imp id (Or.imp same.mem_iff.mp id)
   | @drop live d queue result why _ ih =>
     refine ih fun e ask hard => ?_
     rcases covers e ask hard with h | h | h
