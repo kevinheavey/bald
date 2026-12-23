@@ -407,6 +407,7 @@ inputs in tables or across a loop:
 - The only relocation of an FDE is that of its code address, so exception tables (LSDA pointers) are not covered.
   Each CIE's bytes in the output, with its personality pointer, are taken to be the reference's.
 - The layout reserves room for exactly these records and the header, at addresses that reach each other.
+  `write_eh_frame` writes only through slices of these two sections.
 - `sort_by_position` in `bald-bucket-sort` leaves a sorted permutation of the rows. It scatters
   into uninitialized memory. [ScatterSlots](../verification/aeneas/ScatterSlots.lean) proves the slots.
 - Read-only loads hold both sections, a read-only header names the search table, and four zero bytes follow the
@@ -1006,8 +1007,9 @@ cells of the reference's encoder, under the [assumptions about unwind records](#
 `sound`. [FrameCovers](../verification/aeneas/FrameCovers.lean) proves `covers`.
 [FrameRuns](../verification/aeneas/FrameRuns.lean) proves that, for a given list of record offsets and lengths, the runs
 that threads write are separate, and [FrameFill](../verification/aeneas/FrameFill.lean) that writing a run changes only
-its records and gaps. Left: show that the loads of the plan hold both sections and that the displacements
-reach, prove the rest of the claim (`touches`, `sizes` and `complete`), and replace the assumptions with proofs, starting
+its records and gaps. [FrameTouches](../verification/aeneas/FrameTouches.lean) derives `touches` from
+the slices that the writer cuts. Left: show that the loads of the plan hold both sections and that the displacements
+reach, prove the rest of the claim (`sizes` and `complete`), and replace the assumptions with proofs, starting
 with `Renderer` and `parse_records`. Bald only rewrites absolute encodings (`bald-eh-frame-rewrite`) in
 position-independent output, so static links don't need that crate.
 
