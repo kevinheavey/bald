@@ -522,6 +522,7 @@ mod guid_hash_tests {
 pub fn collect_forced_symbols<'a>(objects: &'a [CoffObject<'a>], gnu: bool) -> Result<Vec<&'a [u8]>> {
     let mut out = Vec::new();
     let mut seen: FxHashSet<&[u8]> = FxHashSet::default();
+    let mut i386_entries: FxHashSet<&[u8]> = FxHashSet::default();
     for object in objects {
         for name in object.directive_values(bald_coff_directive_option::DirectiveOption::Include) {
             if name.is_empty() {
@@ -538,6 +539,9 @@ pub fn collect_forced_symbols<'a>(objects: &'a [CoffObject<'a>], gnu: bool) -> R
                 }
                 let name =
                     if object.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386 && !name.starts_with(b"?") {
+                        if !i386_entries.insert(name) {
+                            continue;
+                        }
                         objects
                             .iter()
                             .flat_map(|object| object.symbols.iter().map(move |symbol| object.symbol_name(symbol)))
