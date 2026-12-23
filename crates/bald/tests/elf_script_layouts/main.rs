@@ -12,6 +12,7 @@ mod defsym_and_assignments;
 mod defsym_and_script_alias_chains;
 mod description_splitting;
 mod discard_and_positional_insert_regressions;
+mod discarded_common_diagnostics;
 mod documented_gnu_and_lld_script_differences;
 mod dropped_descriptions;
 mod dynamic_relocation_claims;
