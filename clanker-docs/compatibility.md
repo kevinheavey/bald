@@ -1670,7 +1670,9 @@ prefix and takes three bytes when replaced by a NOP.
 - **Auto-import.** `--enable-runtime-pseudo-reloc-v1` is refused unless a
   later pseudo-relocation option overrides it, as GNU ld's last one wins.
   ARM64 split instruction relocations cannot be auto-imported (use
-  `__declspec(dllimport)` or `.refptr`).
+  `__declspec(dllimport)` or `.refptr`). GNU modes take image-relative
+  fields, as GNU ld does and LLD does not. Section numbers and
+  section-relative fields are refused; GNU ld links them to wrong values.
 - **Librarian mode.** `lld-link /lib` is refused; use `llvm-lib`.
 - **COMDAT** size mismatches are an error in every PE driver (GNU ld only
   warns).
