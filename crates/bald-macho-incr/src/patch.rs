@@ -202,15 +202,13 @@ pub fn patch(
     }
     // Past the share of the image's symbols the policy bounds, the link runs in full. The changed objects alone, read
     // from their symbol tables' load commands, can pass it before they are parsed (a typst decline spent 42 ms there).
+    let image_symbols = u64::from(image.symtab.nsyms);
     let pays_symbols = |symbols: u64| {
-        if !policy.incremental_patch_pays_symbols(symbols, u64::from(image.symtab.nsyms)) {
-            return Err(bald_relink_reason::Decline::new(
-                bald_relink_reason::Kind::Performance,
-                format!(
-                    "the objects to place hold {symbols} of the image's {} symbols, more than a patch pays for",
-                    image.symtab.nsyms
-                ),
-            ));
+        if !policy.incremental_patch_pays_symbols(symbols, image_symbols) {
+            let why = format!(
+                "the objects to place hold {symbols} of the image's {image_symbols} symbols, more than a patch pays for"
+            );
+            return Err(bald_relink_reason::Decline::new(bald_relink_reason::Kind::Performance, why));
         }
         Ok(())
     };
@@ -291,6 +289,8 @@ pub fn patch(
         Retry(Vec<Changed>),
     }
     let mut round = Round::Ready(changed, parsed);
+    // The symbols of every round's objects, each round's placed anew.
+    let mut placed_symbols = 0;
 
     let mut flat_providers = rustc_hash::FxHashMap::default();
     let mut new_imports = rustc_hash::FxHashMap::default();
@@ -307,18 +307,18 @@ pub fn patch(
         let (mut changed, objects) = match round {
             Round::Ready(changed, objects) => (changed, objects),
             Round::Retry(changed) => {
-                // As for the first round: what the pulled objects' symbol
-                // tables hold can refuse them before they are parsed.
+                // As for the first round: the pulled objects' symbol tables can refuse them before they are parsed.
                 pays_symbols(changed.iter().map(|object| symbol_count(object.data)).sum())?;
                 let objects = parse(&changed)?;
                 (changed, objects)
             }
         };
-        // Placing costs a patch per symbol, and an edit's closure can hold
-        // few objects but many symbols: rustc moving a unit's definitions
-        // into members the image never linked.
+        // Placing costs a patch per symbol, and an edit's closure can hold few objects but many
+        // symbols: rustc moving a unit's definitions into members the image never linked.
         let symbols: u64 = objects.iter().map(|object| object.symbols.len() as u64).sum();
         pays_symbols(symbols)?;
+        placed_symbols += symbols;
+        bald_macho_incr_pull::rounds_pay(placed_symbols, image_symbols)?;
         match bald_macho_incr_place::place::prepare(
             par,
             image.head.arch(),

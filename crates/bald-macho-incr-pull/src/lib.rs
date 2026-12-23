@@ -65,3 +65,17 @@ pub fn costed(changed: u64, all: u64) -> Result<(), bald_relink_reason::Decline>
         format!("the dependency closure changes {changed} of {all} object bytes, more than a patch pays for"),
     ))
 }
+
+/// Declines a closure whose rounds have placed `symbols` between them, for
+/// an image of `total`. Dead objects that refer to one another in a chain
+/// come to life one a round, and each round places all before them again.
+/// Sixteen rounds of the most symbols a patch pays for always go on.
+pub fn rounds_pay(symbols: u64, total: u64) -> Result<(), bald_relink_reason::Decline> {
+    if bald_performance_policy::macho::PRODUCTION.incremental_patch_pays_symbols(symbols / 16, total) {
+        return Ok(());
+    }
+    Err(bald_relink_reason::Decline::new(
+        bald_relink_reason::Kind::Performance,
+        format!("the rounds of the dependency closure placed {symbols} symbols, more than a patch pays for"),
+    ))
+}
