@@ -62,6 +62,37 @@ fn image_bounds_of_a_shared_library_are_never_absolute() {
     }
 }
 
+/// Without a script of their own for `-n` and `-N`, shared libraries get the
+/// executables' one, which defines the array bounds.
+#[test]
+fn magic_shared_libraries_define_their_array_bounds() {
+    bald_test_support_host_tools::skip_unless!(
+        elf_x86_64_host() && have(&["as", "readelf"]) && gnu_ld().is_file(),
+        "skipping: needs as, readelf and GNU ld 2.44 on an x86-64 Linux ELF host"
+    );
+    let t = AsmLinks::new();
+    t.write(
+        "m.s",
+        ".text\nf: ret\n.section .init_array,\"aw\",@init_array\n.quad f\n.data\n\
+         .quad __init_array_start, __init_array_end\n",
+    );
+    t.tool("as", &["m.s", "-o", "m.o"]);
+    for (mode, defined) in [(&["-n"][..], true), (&["-N"], true), (&[], false)] {
+        for linker in [gnu_ld(), t.bald("ld.bfd")] {
+            t.link_ok(&linker, &[&["-shared", "m.o"][..], mode].concat());
+            let relocations = std::process::Command::new("readelf").arg("-rW").arg(t.path("out")).output().unwrap();
+            let relocations = String::from_utf8(relocations.stdout).unwrap();
+            let relative = relocations.matches("R_X86_64_RELATIVE").count();
+            assert_eq!(
+                (relative, relocations.contains("__init_array_start")),
+                if defined { (3, false) } else { (1, true) },
+                "{mode:?} {}: {relocations}",
+                linker.display()
+            );
+        }
+    }
+}
+
 /// `-Tbss` places an empty `.bss` ahead of everything in LLD's layout. The
 /// image still ends after its last section.
 #[test]

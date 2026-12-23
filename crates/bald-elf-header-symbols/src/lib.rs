@@ -89,6 +89,7 @@ fn rebind_missing<'link>(
             // BFD's unavailable optional header symbol is not an unresolved
             // shared-output import, though a real DSO can still provide it.
             shared: false,
+            magic: false,
             dynamic: args.elf.output_kind.is_shared() || args.elf.output_kind.is_pie() || !inputs.dsos.is_empty(),
             pic: args.elf.output_kind.is_shared() || args.elf.output_kind.is_pie(),
             relocatable: false,
