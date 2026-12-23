@@ -16319,7 +16319,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-superseded"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "bald-default-cache",
  "tempfile",

@@ -1010,7 +1010,7 @@ bald-output-spare = { path = "crates/bald-output-spare", version = "9.0.0" }
 bald-output-split-map = { path = "crates/bald-output-split-map", version = "1.0.0" }
 bald-output-stage = { path = "crates/bald-output-stage", version = "4.1.0" }
 bald-output-stat = { path = "crates/bald-output-stat", version = "16.0.0" }
-bald-output-superseded = { path = "crates/bald-output-superseded", version = "1.0.1" }
+bald-output-superseded = { path = "crates/bald-output-superseded", version = "1.0.2" }
 bald-output-synthetic = { path = "crates/bald-output-synthetic", version = "3.0.0" }
 bald-output-tail = { path = "crates/bald-output-tail", version = "17.0.0" }
 bald-output-strtab = { path = "crates/bald-output-strtab", version = "6.0.0" }
