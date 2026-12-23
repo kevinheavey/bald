@@ -597,12 +597,23 @@ pub fn emit(
         }
         // A body no output symbol names (a weak copy another one's
         // definition won) keeps its own object's name, as in wasm-ld.
+        let (mut named, mut own_names) = (usize::MAX, vec![]);
         for (position, &(oi, ci)) in functions.iter().enumerate() {
             let slot = &mut function_names[counts[0] as usize + position];
             if slot.is_none() {
-                let index = (objects[oi].imports.len() + ci) as u32;
-                let symbols = objects[oi].symbols.iter();
-                *slot = symbols.filter(|s| s.kind == 0 && s.index == index && !s.undefined()).map(|s| s.name).next();
+                let object = &objects[oi];
+                // Every object can hold thousands of such copies.
+                if std::mem::replace(&mut named, oi) != oi {
+                    own_names.clear();
+                    own_names.resize(object.code.len(), None);
+                    for s in object.symbols.iter().filter(|s| s.kind == 0 && !s.undefined()) {
+                        let own = (s.index as usize).checked_sub(object.imports.len());
+                        if let Some(own) = own.and_then(|own| own_names.get_mut(own)) {
+                            own.get_or_insert(s.name);
+                        }
+                    }
+                }
+                *slot = own_names[ci];
             }
         }
         for (&r, &index) in &got {
