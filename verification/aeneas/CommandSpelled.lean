@@ -66,6 +66,10 @@ theorem read_attached {s : State} {w n : String} {d : Char} {f} (x : String) (re
       List.cons.injEq] at this
     exact dash this.2.1
 
+/-- Bald leaves a word such as `-library` or `-lto-O2` to its handlers of long names. GNU ld takes `-l`. -/
+def clash (w x : String) : Bool := w == "-l" && ["ibrary","to-O","arge-address-aware"].any fun n =>
+  n.toByteArray.data.toList.isPrefixOf x.toByteArray.data.toList
+
 /-- The first line spells some options of the second, a covered one, with their value in the same word. -/
 inductive Spelled : List String → List String → Prop
   | nil : Spelled [] []
@@ -80,7 +84,7 @@ inductive Spelled : List String → List String → Prop
   | long {w o x raw ws} : operands.lookup w = some o → w ∈ ["--undefined","--output","--entry","--library-path","--library"] →
       Spelled raw ws → Spelled ((w ++ "=" ++ x)::raw) (w::x::ws)
   /-- A name such as `-undefined` is a long option with one dash. -/
-  | short {w o x raw ws} : operands.lookup w = some o → w ∈ ["-u","-o","-e","-L","-l"] → x ≠ "" → longName (w ++ x) = none →
+  | short {w o x raw ws} : operands.lookup w = some o → w ∈ ["-L","-l"] → x ≠ "" → clash w x = false → longName (w ++ x) = none →
       Spelled raw ws → Spelled ((w ++ x)::raw) (w::x::ws)
 
 theorem covered {raw ws : List String} (h : Spelled raw ws) : Covered ws := by
@@ -95,7 +99,7 @@ theorem covered {raw ws : List String} (h : Spelled raw ws) : Covered ws := by
   | keyword a _ ih => exact .keyword a ih
   | machine _ ih => exact .machine ih
   | long a _ _ ih => exact .value a ih
-  | short a _ _ _ _ ih => exact .value a ih
+  | short a _ _ _ _ _ ih => exact .value a ih
 
 local macro "in_long " n:term : tactic => `(tactic| exact read_long (n := $n) _ _ rfl (by decide +kernel)
   (by decide +kernel) (by decide +kernel) rfl (by decide +kernel) (by decide +kernel))
@@ -132,7 +136,7 @@ theorem same_line {raw ws : List String} (h : Spelled raw ws) : ∀ s, parse s r
     · in_long "entry"
     · in_long "library-path"
     · in_long "library"
-  | @short _ _ _ raw _ o a some_ other _ ih =>
+  | @short _ _ _ raw _ o a some_ _ other _ ih =>
     intro s
     obtain ⟨n,read⟩ := read_value (lookup_mem o)
     refine Eq.trans ?_ (((read s _ _).trans (congrArg _ (funext ih))).trans (read s _ _).symm)
@@ -140,10 +144,7 @@ theorem same_line {raw ws : List String} (h : Spelled raw ws) : ∀ s, parse s r
       read_attached (s := s) (n := n) (d := d) _ raw some_ letters other dash plain
         (none_ (by rw [← String.length_toList,letters]; rfl) some_) b k h c
     simp only [List.mem_cons,List.not_mem_nil,or_false] at a
-    obtain rfl | rfl | rfl | rfl | rfl := a
-    · exact at_once "undefined" 'u' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
-    · exact at_once "output" 'o' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
-    · exact at_once "entry" 'e' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+    obtain rfl | rfl := a
     · exact at_once "library-path" 'L' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
     · exact at_once "library" 'l' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
 
@@ -158,8 +159,8 @@ def clang : List String :=
    "/lib/x86_64-linux-gnu/crtn.o"]
 
 private theorem joined {j w x o raw ws} (e : j = w ++ x) (a : operands.lookup w = some o)
-    (b : w ∈ ["-u","-o","-e","-L","-l"]) (c : x ≠ "") (d : longName (w ++ x) = none) (h : Spelled raw ws) :
-    Spelled (j::raw) (w::x::ws) := e ▸ .short a b c d h
+    (b : w ∈ ["-L","-l"]) (c : x ≠ "" ∧ clash w x = false) (d : longName (w ++ x) = none) (h : Spelled raw ws) :
+    Spelled (j::raw) (w::x::ws) := e ▸ .short a b c.1 c.2 d h
 
 /-- The theorems cover it. -/
 theorem clang_spelled : ∃ words, Spelled clang words := ⟨_,
@@ -173,19 +174,19 @@ theorem clang_spelled : ∃ words, Spelled clang words := ⟨_,
   .file (by decide +kernel) <|
   .file (by decide +kernel) <|
   .file (by decide +kernel) <|
-  joined (w := "-L") (x := "/usr/bin/../lib/gcc/x86_64-linux-gnu/13") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-L") (x := "/usr/bin/../lib/gcc/x86_64-linux-gnu/13/../../../../lib64") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-L") (x := "/lib/x86_64-linux-gnu") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-L") (x := "/lib/../lib64") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-L") (x := "/usr/lib/x86_64-linux-gnu") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-L") (x := "/usr/lib/../lib64") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-L") (x := "/lib") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-L") (x := "/usr/lib") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/bin/../lib/gcc/x86_64-linux-gnu/13") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/bin/../lib/gcc/x86_64-linux-gnu/13/../../../../lib64") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-L") (x := "/lib/x86_64-linux-gnu") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-L") (x := "/lib/../lib64") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/lib/x86_64-linux-gnu") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/lib/../lib64") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-L") (x := "/lib") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/lib") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
   .file (by decide +kernel) <|
   .scope rfl <|
-  joined (w := "-l") (x := "gcc") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-l") (x := "gcc_eh") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-l") (x := "c") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-l") (x := "gcc") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-l") (x := "gcc_eh") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-l") (x := "c") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
   .scope rfl <|
   .file (by decide +kernel) <|
   .file (by decide +kernel) <|
@@ -213,23 +214,23 @@ theorem clang_pie_spelled : ∃ words, Spelled clang_pie words := ⟨_,
   .file (by decide +kernel) <|
   .file (by decide +kernel) <|
   .file (by decide +kernel) <|
-  joined (w := "-L") (x := "/usr/bin/../lib/gcc/x86_64-linux-gnu/13") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-L") (x := "/usr/bin/../lib/gcc/x86_64-linux-gnu/13/../../../../lib64") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-L") (x := "/lib/x86_64-linux-gnu") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-L") (x := "/lib/../lib64") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-L") (x := "/usr/lib/x86_64-linux-gnu") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-L") (x := "/usr/lib/../lib64") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-L") (x := "/lib") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-L") (x := "/usr/lib") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/bin/../lib/gcc/x86_64-linux-gnu/13") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/bin/../lib/gcc/x86_64-linux-gnu/13/../../../../lib64") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-L") (x := "/lib/x86_64-linux-gnu") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-L") (x := "/lib/../lib64") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/lib/x86_64-linux-gnu") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/lib/../lib64") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-L") (x := "/lib") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/lib") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
   .file (by decide +kernel) <|
-  joined (w := "-l") (x := "gcc") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-l") (x := "gcc") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
   .scope rfl <|
-  joined (w := "-l") (x := "gcc_s") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-l") (x := "gcc_s") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
   .scope rfl <|
-  joined (w := "-l") (x := "c") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-l") (x := "gcc") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-l") (x := "c") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-l") (x := "gcc") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
   .scope rfl <|
-  joined (w := "-l") (x := "gcc_s") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-l") (x := "gcc_s") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
   .scope rfl <|
   .file (by decide +kernel) <|
   .file (by decide +kernel) <|
@@ -262,16 +263,16 @@ theorem rust_debug_spelled : ∃ words, Spelled rust_debug words := ⟨_,
   .file (by decide +kernel) <|
   .file (by decide +kernel) <|
   .file (by decide +kernel) <|
-  joined (w := "-L") (x := "/tmp/rustc/raw-dylibs") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-L") (x := "/rust/lib/rustlib/x86_64-unknown-linux-gnu/lib") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-L") (x := "/usr/bin/../lib/gcc/x86_64-linux-gnu/13") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-L") (x := "/usr/bin/../lib/gcc/x86_64-linux-gnu/13/../../../../lib64") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-L") (x := "/lib/x86_64-linux-gnu") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-L") (x := "/lib/../lib64") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-L") (x := "/usr/lib/x86_64-linux-gnu") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-L") (x := "/usr/lib/../lib64") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-L") (x := "/lib") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-L") (x := "/usr/lib") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/tmp/rustc/raw-dylibs") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-L") (x := "/rust/lib/rustlib/x86_64-unknown-linux-gnu/lib") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/bin/../lib/gcc/x86_64-linux-gnu/13") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/bin/../lib/gcc/x86_64-linux-gnu/13/../../../../lib64") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-L") (x := "/lib/x86_64-linux-gnu") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-L") (x := "/lib/../lib64") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/lib/x86_64-linux-gnu") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/lib/../lib64") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-L") (x := "/lib") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/lib") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
   .file (by decide +kernel) <|
   .file (by decide +kernel) <|
   .file (by decide +kernel) <|
@@ -281,13 +282,13 @@ theorem rust_debug_spelled : ∃ words, Spelled rust_debug words := ⟨_,
   .file (by decide +kernel) <|
   .file (by decide +kernel) <|
   .kind rfl <|
-  joined (w := "-l") (x := "gcc_s") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-l") (x := "util") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-l") (x := "rt") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-l") (x := "pthread") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-l") (x := "m") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-l") (x := "dl") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
-  joined (w := "-l") (x := "c") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-l") (x := "gcc_s") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-l") (x := "util") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-l") (x := "rt") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-l") (x := "pthread") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-l") (x := "m") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-l") (x := "dl") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
+  joined (w := "-l") (x := "c") (by decide +kernel) rfl (by decide) (by decide +kernel) (by decide +kernel) <|
   .kept rfl <|
   .keyword (k := (.ExecutableStack,false)) (by simp [keywords]) <|
   .kept rfl <|

@@ -1,5 +1,5 @@
 import CommandPlain
-import CommandSpelled
+import CommandTaken
 import CommandStart
 import BaldStageNames
 
@@ -267,17 +267,24 @@ theorem archives {t : State} {b : Bald σ} (h : Carries t b) {args : bald_args_e
       bald_args_output_mode.Gnu.kind,bald_args_elf.OutputKind.is_shared,bald_args_elf.OutputKind.is_pie,
       bald_args_elf.OutputKind.is_relocatable] at shared
 
-/-- **The stage.** Bald accepts each covered command line that the reference
-accepts, whatever iterator holds its words. Every list of inputs, setting and
+/-- What `words::read` returns if it read all of the line. The machine that `-m` names is the only
+other thing it changes. -/
+def ReadAll (line : Slice Str) (b b' : Bald σ) : Prop := ∃ n e, n.val = line.val.length ∧ (e = none ∨ e = some .X86_64) ∧
+  bald_args_plain.words.read line b.input b.stack b.common b.layout b.link b.dynamic b.macho none =
+    ok (n,b'.input,b'.common,b'.stack,b'.layout,b'.link,b'.dynamic,b'.macho,e)
+
+/-- **The stage.** Bald reads each covered command line that the reference
+accepts to its end. Every list of inputs, setting and
 option below then says the same as the reference's job, and no group is open. -/
-theorem command {words : List String} (covered : Covered words) {args : List Str} (texts : List.Forall₂ Text args words)
+theorem command {raw words : List String} (spelled : CommandSpelled.Spelled raw words) {line : Slice Str}
+    (texts : List.Forall₂ Text line.val raw)
     {t : State} (accepted : parse defaults words = .ok t) (short : words.length ≤ U32.max)
     {b : Bald σ} (start : Default b) :
-    ∃ b', Run args b b' ∧ Carries t b' ∧ t.groups = [] ∧
+    ∃ b', ReadAll line b b' ∧ Carries t b' ∧ t.groups = [] ∧
       ∃ k, bald_args_output_mode.OutputMode.resolve b'.common.mode false = ok (.Ok k) ∧ same k t.job.kind := by
   obtain ⟨carries,spare⟩ := starts start short
-  obtain ⟨b',run,h,closed⟩ := runs covered texts accepted carries spare
-  exact ⟨b',run,h,closed,settles h false⟩
+  obtain ⟨b',e,n,run,all,h,closed,machine⟩ := CommandTaken.read_all spelled texts accepted carries spare none
+  exact ⟨b',⟨n,e,all,machine,run⟩,h,closed,settles h false⟩
 
 open LinkReference.Command (interpret)
 open CoreLink (Files Snapshot)
@@ -309,10 +316,10 @@ inputs and search directories. `raw` is the command without response files, and 
 each value in a word of its own. -/
 theorem options {files : Files} {args raw words : List String}
     (expanded : (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok raw)
-    (spelled : CommandSpelled.Spelled raw words) {rust : List Str} (texts : List.Forall₂ Text rust words) {s : State}
+    (spelled : CommandSpelled.Spelled raw words) {rust : Slice Str} (texts : List.Forall₂ Text rust.val raw) {s : State}
     (accepted : (interpret args : Snapshot State).run files = .ok s) (short : words.length ≤ U32.max)
     {b : Bald σ} (start : Default b) :
-    ∃ b' last, Run rust b b' ∧ BaldStage.SameOptions (settings b' args) s.job ∧
+    ∃ b' last, ReadAll rust b b' ∧ BaldStage.SameOptions (settings b' args) s.job ∧
       Items s.job.inputs [] false last b'.input.inputs.val ∧ List.Forall₂ Path b'.input.lib_dirs.val s.job.dirs ∧
       Path b'.common.args.output s.job.output := by
   have steps : (interpret args : Snapshot State).run files =
@@ -329,7 +336,7 @@ theorem options {files : Files} {args raw words : List String}
   have covered := CommandSpelled.covered spelled
   have plain := CommandPlain.plain covered parsed CommandPlain.start_plain
   obtain ⟨_,same,_⟩ := CommandPlain.finish_plain plain finished
-  obtain ⟨b',run,h,closed,_⟩ := command covered texts parsed short start
+  obtain ⟨b',run,h,closed,_⟩ := command spelled texts parsed short start
   have items := h.inputs.items
   have shut : t.lib = false := outside h.inputs closed
   rw [closed,shut] at items

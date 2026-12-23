@@ -563,6 +563,7 @@ dependencies = [
  "bald-args-pe-gnu",
  "bald-args-pe-lld",
  "bald-args-pe-options",
+ "bald-args-plain",
  "bald-args-script-command",
  "bald-args-spelling",
  "bald-args-state",
@@ -715,6 +716,8 @@ dependencies = [
  "bald-args-state",
  "bald-args-threads",
  "bald-args-values",
+ "bald-args-z-switches",
+ "bald-elf-types",
 ]
 
 [[package]]

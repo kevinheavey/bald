@@ -1,6 +1,7 @@
 //! The options of an ordinary static link: its inputs and how they are
 //! searched, its output and entry, and the sections and symbols it keeps.
 pub mod link_mode;
+pub mod words;
 
 use bald_args_brackets::Bracket;
 use bald_args_build_id::Request as BuildId;

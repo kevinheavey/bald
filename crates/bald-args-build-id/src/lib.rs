@@ -20,7 +20,7 @@ impl std::fmt::Display for StyleError {
 
 impl std::error::Error for StyleError {}
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub enum Selection {
     #[default]
     Disabled,

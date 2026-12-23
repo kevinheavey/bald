@@ -2180,15 +2180,18 @@ The entry `args` of the `elf` catalog proves part of stream 90's
 `parse_options` and the handlers `bald-args-parse-a` to `-c` are not translated. They reach the state of every
 format, and Charon alone writes 2 to 7 GB for each handler. The options that name inputs, search directories,
 the output, its kind, the entry, the dynamic linker, forced names, kept sections, stripping and the build ID are
-therefore in a small crate, `bald-args-plain`, whose only entry point is `step`.
+therefore in a small crate, `bald-args-plain`. Its `step` handles one option. Its `words::read` reads a line from the
+start and stops at the first word that needs another handler. For the driver that follows GNU ld, `parse_options`
+calls it before its own loop, which then has nothing left to do for a covered line.
 
 - [CommandWords](../verification/aeneas/CommandWords.lean): each word selects the same option as in Rust, and
   [CommandRead](../verification/aeneas/CommandRead.lean) says what the reference does with it.
 - [CommandInputs](../verification/aeneas/CommandInputs.lean): Bald's flat list of inputs, with a number for each
   group, says the same as the reference's nested one. This covers `--push-state`, groups and `--start-lib`.
 - [CommandOptions](../verification/aeneas/CommandOptions.lean) does the same for the other options.
-- [CommandLine](../verification/aeneas/CommandLine.lean): Bald accepts every line of these words that the
-  reference accepts, of any length, and both end with the same inputs and options.
+- [CommandTaken](../verification/aeneas/CommandTaken.lean): `words::read` reads every covered line that the
+  reference accepts to its end, whatever its length, and both programs then hold the same inputs and options.
+  [CommandLine](../verification/aeneas/CommandLine.lean) defines the covered lines.
   [CommandStart](../verification/aeneas/CommandStart.lean) computes the first state from the `Default` impls.
 - [BaldStageCommand](../verification/aeneas/BaldStageCommand.lean): `command` joins these. `settles` gives the kind
   of output, and `builds` shows that `build_elf_args` cannot fail and hands the options on. An incremental
@@ -2200,7 +2203,8 @@ therefore in a small crate, `bald-args-plain`, whose only entry point is `step`.
   reference at its default. `options` therefore uses constants for definitions and for those finishing options that
   neither leave out symbols nor choose the build ID. It does not say what Bald's code does with them.
 - [CommandSpelled](../verification/aeneas/CommandSpelled.lean): the reference reads `-L/usr/lib` and `--output=x`
-  like two words. Bald splits them before `step`. `clang_spelled`, `clang_pie_spelled` and `rust_debug_spelled`
+  like two words. For short options the theorems cover this for `-L` and `-l`. Bald takes a few words
+  that start with `-l`, such as `-library` and `-lto-O2`, for long names, which `clash` leaves out. `clang_spelled`, `clang_pie_spelled` and `rust_debug_spelled`
   show that the whole commands that Clang 18 runs on Ubuntu for `clang -static main.o`, `clang main.o` and
   `rustc main.rs` are covered. GCC also passes `-plugin` and `-plugin-opt`, and `rustc -O` passes `-O1`, which are
   not.
@@ -2209,10 +2213,16 @@ therefore in a small crate, `bald-args-plain`, whose only entry point is `step`.
   for archives alone gives the same file. The reference refuses a shared library in a static executable.
 
 The covered words are listed in the tables `scopes`, `sections`, `removals`, `kinds` and `operands`. `keywords`
-lists those of `-z`, which the theorems follow through `Switch::parse` and `Switch::set`. For `-m elf_x86_64`, `Run`
-assumes what Bald's handler does. [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists what connects
+lists those of `-z`, which the theorems follow through `Switch::parse` and `Switch::set`. [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists what connects
 the theorems to a whole command.
 
+The Rust test `both_routes_read_every_word_alike` in `bald-args-parser` sends every option name that Bald knows
+through `words::read` and through the general handlers, with several values and next words, and compares the parser's state.
+
+* Aeneas cannot translate a loop over `&[&str]` that also changes a structure with borrows of the same lifetime.
+  `read_line` therefore gets the words through a private trait, `Line`.
+* It mixes up the results of a generic function if the type argument contains a borrow. `words::plain` stays
+  generic over the iterator for this reason.
 * Kernel reduction cannot compare a Rust `str` with a literal. `pick_text` moves the question to a table of Lean strings.
 * An enum's `Default` or `PartialEq` impl from another crate stays foreign unless `include` names it.
   `crate::_::default` matches only impls in the crate's root module.

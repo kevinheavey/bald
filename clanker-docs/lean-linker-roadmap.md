@@ -274,16 +274,12 @@ cannot prove these about Rust:
 - rustc and LLVM keep the meaning of the Rust that Aeneas translated, on every thread.
 
 **Assumptions about command lines.** The [theorems](aeneas.md#command-lines-of-an-ordinary-elf-link)
-start at the functions that read one option. Stream 90 should remove all of these except the last:
+start at `words::read`. Stream 90 should remove all of these except the last:
 
-- `parse_options` gives each covered option to `step` and each other word to `push_file`, in order. No
-  handler before `step` claims such a word, and none changes the state that `step` uses.
-- It splits a joined value such as `-L/usr/lib` as the reference does.
-  [CliJoinedRoute](../verification/aeneas/CliJoinedRoute.lean) proves this for three long options.
+- `parse_options` calls `words::read` with the whole line and with the first state of the parser. After a line that this read to
+  its end, it changes nothing that the theorems use.
 - Both programs expand response files to the same words, and nothing in the environment adds options.
-- `z_option` passes a covered keyword to `Switch::parse` and `Switch::set` and does nothing else that the theorems
-  use. `emulation` changes nothing that they use for `-m elf_x86_64`.
-- `bald-args` changes nothing between `step` and `build_elf_args` and copies `mode.shared()`. The driver starts at `_start`.
+- `bald-args` changes nothing between `parse_options` and `build_elf_args` and copies `mode.shared()`. The driver starts at `_start`.
 - A path is its bytes, an `Arc` is its value, and a file exists if opening it finds one.
 
 **Assumptions about the driver.** [The theorem](aeneas.md#the-elf-driver) covers the order of the calls and the values that
@@ -919,10 +915,10 @@ Two sessions share what is left. **90a** has `Opens`, `parse_options` and the st
 **Next**
 - Prove `Opens`: `bald_input::expand_inputs` opens the named files in order. It reads files in parallel, so
   start by moving its choice of files and groups into pure functions.
-- Prove that `parse_options` gives each covered word to `step` or `push_file`. The function is too
-  large to translate, so split off the choice of a handler.
+- GNU ld ignores the words after `--`, as Bald does. The reference reads them as files. Make it do the same.
 - Cover the other options of `LinkReferenceOptions`, 106 of its 148 long names: first other values of `-m`, `-z`
-  and `--build-id=`, then `-O1`, `--defsym`, `--no-dynamic-linker` and GCC's `-plugin`. For more keywords of
+  and `--build-id=`, then `-O1`, `--defsym`, `--no-dynamic-linker` and GCC's `-plugin`. Add each to `bald_args_plain::words`, whose
+  first unknown word sends the rest of the line to handlers without proofs. For more keywords of
   `-z`, extend `keywords` and `Switches` in `CommandOptions`. Then state `ArgumentsClaim` for all.
 
 ### Open parts of stream 85
