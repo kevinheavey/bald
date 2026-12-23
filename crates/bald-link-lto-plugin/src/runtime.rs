@@ -9,7 +9,7 @@ use bald_resolve_extract_demand::DemandCatalog;
 use bald_resolve_extract_types::Roots;
 use bald_resolve_extract_types::Selection;
 use bald_script_name::Name;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::path::Path;
 fn query(
     par: &bald_par::Par,
@@ -56,29 +56,36 @@ pub(super) fn gnu_barriers(raw: &[RawInput<'_>], wrap: &[String]) -> Option<Vec<
 }
 
 /// GNU ld extracts a member for a libcall codegen adds too. Only members
-/// with a weak definition the IR also has need care, so find those first by
-/// the scan's name hashes, and read the target's libcalls only for them.
+/// with a weak definition the IR also has, or a reference the IR answers,
+/// need care, so find those first by the scan's name hashes, and read the
+/// target's libcalls only for them.
 fn gnu_call_members(raw: &[RawInput<'_>], live: &[bool]) -> Vec<bool> {
     let hash = |meta: Option<&GsymMeta>, name| meta.map_or_else(|| bald_input_name::name_bytes_hash(name), |m| m.h);
-    let mut ir_weak = FxHashSet::default();
+    // Each name the IR defines, and whether weakly.
+    let mut ir = FxHashMap::default();
     for (unit, live) in raw.iter().zip(live) {
         let RawInput::Lto(input) = unit else { continue };
         for (index, symbol) in input.syms.unwrap_or_default().iter().enumerate() {
-            if *live && let LazySym::Def(name) = symbol {
-                ir_weak.insert(hash(input.meta.get(index), name));
+            if *live && let Some(name) = defined(symbol) {
+                *ir.entry(hash(input.meta.get(index), name)).or_insert(false) |= matches!(symbol, LazySym::Def(_));
             }
         }
     }
     let (mut members, mut calls) = (Vec::new(), None);
     for (index, unit) in raw.iter().enumerate() {
         let RawInput::Member(member) = unit else { continue };
+        let needs = |kind, h| match kind {
+            LazyKind::Def => ir.get(&h) == Some(&true),
+            LazyKind::StrongUndef | LazyKind::WeakUndef => ir.contains_key(&h),
+            LazyKind::StrongDef | LazyKind::Common => false,
+        };
         let shares = |(row, meta): (usize, &GsymMeta)| match meta.lazy_kind() {
-            Some(kind) => kind == LazyKind::Def && ir_weak.contains(&meta.h),
+            Some(kind) => needs(kind, meta.h),
             None => {
-                matches!(member.symbols.rows().get(row), Some(LazySym::Def(name)) if ir_weak.contains(&hash(None, name)))
+                (member.symbols.rows().get(row)).is_some_and(|symbol| needs(symbol.kind(), hash(None, symbol.name())))
             }
         };
-        if ir_weak.is_empty() || !member.symbols.metadata().iter().enumerate().any(shares) {
+        if ir.is_empty() || !member.symbols.metadata().iter().enumerate().any(shares) {
             continue;
         }
         let calls = calls.get_or_insert_with(|| {

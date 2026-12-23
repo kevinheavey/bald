@@ -169,6 +169,32 @@ fn exclude_libs_hides_symver_aliases_of_gcc_ir() {
 }
 
 #[test]
+fn a_library_cannot_use_an_excluded_archives_ir_common() {
+    // GNU ld 2.44: "hidden symbol `n' in ... is referenced by DSO". Bald
+    // refused an initialized definition, but let a COMMON through, and the
+    // loader then found no `n` for the library.
+    let Some(t) = gcc_lto_host().then(TestDir::new) else { return };
+    let library = compile_with(&t, "gcc", &["-fPIC"], "l.c", "extern int n; int lib(void) { return n; }\n");
+    let so = t.path("libl.so");
+    Command::new("gcc").arg("-shared").arg(&library).output_file(&so).checked_as("shared library");
+    let source = "extern int n; int get(void), lib(void); int main(void) { return get() + lib() + n; }\n";
+    let main = compile_with(&t, "gcc", &["-O2", "-fno-pie"], "m.c", source);
+    for (name, definition) in [("common.c", "int n;"), ("data.c", "int n = 1;")] {
+        let flags = ["-O2", "-flto", "-fcommon", "-fno-pie"];
+        let member = compile_with(&t, "gcc", &flags, name, &format!("{definition} int get(void) {{ return n; }}\n"));
+        let lib = archive(&t, &format!("{name}.a"), &[&member]);
+        let output = with_bald("gcc", &t)
+            .args(["-O2", "-flto", "-no-pie", "-Wl,--exclude-libs,ALL", "-Wl,--no-as-needed"])
+            .args([&main, &lib, &so])
+            .output_file(t.path("x.out"))
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && stderr.contains("'n'") && stderr.contains("referenced by DSO"), "{stderr}");
+    }
+}
+
+#[test]
 fn equal_weak_ir_definitions_go_to_the_first_extracted_member() {
     skip_unless!(elf_x86_64_host() && clang_llvmgold_available());
     // f1 is extracted first (for file1), then f0 (for dep): f1's pick wins,
@@ -273,7 +299,11 @@ fn ld_lld_compiles_gcc_ir_through_the_drivers_plugin() {
     let b = t.write("b.c", "int f(int x) { return x + 1; }\n");
     let objects = [t.path("a.o"), t.path("b.o")];
     for (source, object) in [&a, &b].into_iter().zip(&objects) {
-        Command::new(&gcc).args(["-O2", "-flto", "-fno-fat-lto-objects", "-c"]).arg(source).output_file(object).checked_output();
+        Command::new(&gcc)
+            .args(["-O2", "-flto", "-fno-fat-lto-objects", "-c"])
+            .arg(source)
+            .output_file(object)
+            .checked_output();
     }
     let exe = t.path("t.out");
     output_ok(

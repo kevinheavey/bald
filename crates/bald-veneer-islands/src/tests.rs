@@ -32,6 +32,7 @@ fn check(first: u64, gap: u64, slack: u64, aliased: bool) {
         positions: vec![],
         counts: vec![],
         anchors: vec![],
+        wide: vec![],
     };
     let batch = Batch {
         section: &island,
@@ -47,9 +48,9 @@ fn check(first: u64, gap: u64, slack: u64, aliased: bool) {
     };
     // The third call falls exactly at the exclusive batch end.
     let rows = [
-        Binned { index: 0, site: BASE + first, target: BASE + 0x800 },
-        Binned { index: 1, site: BASE + first + gap, target },
-        Binned { index: 2, site: BASE + end, target: BASE + 0x808 },
+        Binned { index: 0, site: BASE + first, target: BASE + 0x800, direct: false, short: false },
+        Binned { index: 1, site: BASE + first + gap, target, direct: false, short: false },
+        Binned { index: 2, site: BASE + end, target: BASE + 0x808, direct: false, short: false },
     ];
     let bins = bald_test_support_par::par(|par| {
         use bald_veneer_bins::{Bins, Call, Origin};
@@ -60,7 +61,14 @@ fn check(first: u64, gap: u64, slack: u64, aliased: bool) {
             target: row.target,
             origin: Origin::UNKNOWN,
         });
-        Bins::new(par, &[calls.to_vec()], &[0, calls.len()], &[OUTPUT], &sections)
+        Bins::new(
+            par,
+            &[calls.to_vec()],
+            &[0, calls.len()],
+            &[OUTPUT],
+            &sections,
+            bald_veneer_bins::BranchReach::for_target(RANGE as i64, false),
+        )
     });
     let rows = bins.between(OUTPUT, 0, end);
     assert!(rows.len() == 3);
@@ -84,7 +92,13 @@ fn check(first: u64, gap: u64, slack: u64, aliased: bool) {
     assert!(bytes == one_slot + 16 * u64::from(reroute));
     assert!(bytes <= margin);
     let in_reach = |site, dest| (-128..128).contains(&(i128::from(dest) - i128::from(site)));
-    let placed = IslandSection { positions: vec![position], counts: vec![count], anchors: vec![None], ..island };
+    let placed = IslandSection {
+        positions: vec![position],
+        counts: vec![count],
+        anchors: vec![None],
+        wide: vec![false],
+        ..island
+    };
     let final_first = BASE + first + super::preceding_shift(&placed, first, VENEER_SIZE);
     let slot = placed.first_slot(BASE + position, 0, VENEER_SIZE);
     assert!(final_first == BASE + first + bytes);

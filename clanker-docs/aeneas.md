@@ -331,6 +331,32 @@ relocations store.
   would store there. The compact arm64 stub is refused exactly when one of its
   relocations is. The reference has no 32-bit ARM either, so the theorems for
   those stubs give the address that the instructions compute.
+- [MachoThunk](../verification/aeneas/MachoThunk.lean): the reference has no branch
+  thunks either. At any address, the words of a thunk are what the reference's
+  branch or page relocations store, and `encode` refuses a thunk exactly when
+  they do. A branch goes straight to its target exactly when its own relocation
+  fits.
+- [MachoSeal](../verification/aeneas/MachoSeal.lean): `encode` writes the bytes of
+  `MachoLink.Tables.writeSignature`, and refuses what it refuses. It also refuses
+  a limit past the end of the file.
+- [MachoPageHash](../verification/aeneas/MachoPageHash.lean): if Bald's SHA-256 is
+  the reference's, so is each page hash, and hashing an edited range of pages again
+  gives the hashes of the whole new file.
+  [MachoZeroPage](../verification/aeneas/MachoZeroPage.lean) computes the
+  reference's hash of a page of zeros, which Bald stores as a constant.
+
+These parts of the three crates have no theorem:
+
+- `bald_sha256::sha256` uses the processor's SHA instructions, which do not
+  translate. Its tests check known digests and compare it with the scalar version.
+- `page_hashes` maps `code_page_hash` over the pages with Rayon, which does not
+  translate.
+- `bald_macho_thunks::route` writes `encode`'s bytes through `ImageMut`, a raw
+  pointer, and finds the thunk in a hash map. The planner that assigns thunks uses
+  hash maps too.
+- The rest, such as `watched`, `zero_ranges` and `changed_hash_slots`, writes no
+  output bytes. It chooses which thunks to reserve and which pages to hash or
+  leave as holes.
 
 For PE, `--format pe` reads [crates-aeneas-pe.toml](../scripts/crates-aeneas-pe.toml)
 and [crates-aeneas-pe-mutations.tsv](../scripts/crates-aeneas-pe-mutations.tsv).

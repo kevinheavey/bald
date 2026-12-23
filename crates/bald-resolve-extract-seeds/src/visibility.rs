@@ -1,8 +1,29 @@
-//! LLD keeps a name's local-reference visibility as it reads inputs.
+//! What a name's hidden, internal or protected references leave of the
+//! definitions shared libraries have for it.
 use bald_resolve_extract_seed_inputs::FileSeed;
 use bald_resolve_lazy_table::{EntryRef, LazyTable};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
+/// GNU ld ignores a shared library's definition of a name some input
+/// refers to with non-default visibility, wherever that reference is: the
+/// name's other references still extract an archive's definition. A strong
+/// reference of that kind extracts it itself, so only weak ones are noted.
+pub fn ignore_shared(lazy: &LazyTable, seeds: &mut [FileSeed<'_, '_>]) {
+    let local = || seeds.iter().flat_map(|seed| seed.local_undefined.iter().flat_map(|entries| entries.iter()));
+    let names: FxHashSet<usize> = local().map(|entry| entry.key()).collect();
+    if names.is_empty() {
+        return;
+    }
+    let states: FxHashSet<usize> = local().map(|entry| std::ptr::from_ref(entry.shared_state(lazy)) as usize).collect();
+    for seed in seeds.iter_mut().filter(|seed| seed.dso) {
+        seed.definitions.retain(|event| !states.contains(&(std::ptr::from_ref(event.target) as usize)));
+        seed.shadows.retain(|entry| !names.contains(&entry.key()));
+        seed.strong_shadows.retain(|entry| !names.contains(&entry.key()));
+        seed.codegen_shadows.retain(|(entry, _)| !names.contains(&entry.key()));
+    }
+}
+
+/// LLD keeps a name's local-reference visibility as it reads inputs.
 pub fn settle<'table>(lazy: &'table LazyTable, seeds: &mut [FileSeed<'_, 'table>]) {
     let mut local: FxHashMap<usize, (EntryRef<'table>, usize, bool)> = FxHashMap::default();
     for (file, seed) in seeds.iter().enumerate() {

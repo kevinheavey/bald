@@ -34,7 +34,8 @@ pub fn relro_end(env: &dyn Env, off: u64, exp: u64) -> u64 {
     if !env.relro_enabled() {
         return exp;
     }
-    if matches!(env.relro_adjustment(), Some(bald_script_relro_types::RelroAdjustment::Empty)) {
+    use bald_script_relro_types::RelroAdjustment;
+    if matches!(env.relro_adjustment(), Some(RelroAdjustment::Empty | RelroAdjustment::Unclosed)) {
         env.note_relro_end(exp, exp, exp);
         return exp;
     }

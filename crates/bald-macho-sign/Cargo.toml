@@ -9,7 +9,6 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-binary-read.workspace = true
 bald-error.workspace = true
 anyhow.workspace = true
 bald-par.workspace = true
@@ -25,4 +24,5 @@ name = "assemble"
 harness = false
 
 [dev-dependencies]
+bald-binary-read.workspace = true
 bald-test-support-par.workspace = true

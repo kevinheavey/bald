@@ -341,6 +341,9 @@ pub fn apply_script_order(
             }
         })
         .collect();
+    if !lld && !relocatable && linker_made.iter().all(|(name, _)| *name != b".eh_frame") {
+        linker_made.extend(frame_spec(sc, files).map(|rank| (b".eh_frame".as_slice(), rank)));
+    }
     if lld
         && let Some(property) = linker_made.iter().position(|(name, _)| *name == b".note.gnu.property")
         && let Some(build_id) = linker_made.iter().position(|(name, _)| *name == b".note.gnu.build-id")
@@ -383,7 +386,11 @@ pub fn apply_script_order(
         let own_orphan = (own_orphans.iter())
             .position(|(name, _)| *name == os.name.as_bytes())
             .map(|at| own_orphans.swap_remove(at))
-            .filter(|_| !os.body.iter().any(|c| matches!(c, SecCommand::Data(_))));
+            .filter(|(name, _)| {
+                // The unwind table exists before the layout, so data cannot stand in for it.
+                *name == b".eh_frame" || !os.body.iter().any(|c| matches!(c, SecCommand::Data(_)))
+            })
+            .filter(|(own, _)| linker_made.iter().all(|(name, _)| name != own));
         let class_header =
             os.class_reference.then(|| bald_layout_section_init::classes::header(sc, os.name.as_bytes())).flatten();
         let retained = lld
@@ -931,6 +938,26 @@ pub fn output_alignment(value: u64, lld: bool) -> Result<u64> {
     }
     Ok(Pow2Alignment::round_up_saturating(value).get())
 }
+/// The pattern of a `.eh_frame` description that takes the first input table
+/// the script claims there. The rebuilt table is one block, so it goes where
+/// GNU ld puts the first of its inputs even when the pattern names files and
+/// leaves out the one the linker's own sections belong to.
+#[cold]
+fn frame_spec(sc: &Sections, files: &[FileRef<'_>]) -> Option<InputSpecId> {
+    const NAME: &[u8] = b".eh_frame";
+    let described = |command: &Command| command.output().is_some_and(|os| os.name.as_bytes() == NAME);
+    if !sc.commands().iter().any(described) {
+        return None;
+    }
+    files.iter().find_map(|file| {
+        let section = file.sections.iter().find(|section| file.section_name(section) == NAME)?;
+        match sc.place(file.origin.source(file.name), NAME, section.sh_flags)? {
+            bald_script_sections::Place::Into { name, rank, .. } if name == NAME => Some(rank),
+            bald_script_sections::Place::Into { .. } | bald_script_sections::Place::Discard => None,
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

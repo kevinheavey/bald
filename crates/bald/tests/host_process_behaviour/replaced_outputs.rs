@@ -25,23 +25,26 @@ fn object() -> Option<tempfile::TempDir> {
     Some(dir)
 }
 
-/// Bald as GNU ld in `dir` with `args`, as an ordinary user would run it:
-/// as root, under `setpriv` without the capabilities that ignore file
-/// permissions. `None` when that cannot be arranged.
-fn gnu_ld(dir: &Path, args: &[&str]) -> Option<Output> {
-    let program = bald_as(dir, "ld.bfd");
+/// `program` as an ordinary user would run it: as root, under `setpriv`
+/// without the capabilities that ignore file permissions. `None` when that
+/// cannot be arranged.
+fn unprivileged(program: &Path) -> Option<Command> {
     let root = Command::new("id").arg("-u").output().is_ok_and(|out| out.stdout.starts_with(b"0\n"));
-    let mut command = if root {
-        if Command::new("setpriv").arg("--version").output().is_err() {
-            eprintln!("skipping: running as root without setpriv");
-            return None;
-        }
-        let mut command = Command::new("setpriv");
-        command.args(["--bounding-set=-dac_override,-dac_read_search,-fowner", "--"]).arg(program);
-        command
-    } else {
-        Command::new(program)
-    };
+    if !root {
+        return Some(Command::new(program));
+    }
+    if Command::new("setpriv").arg("--version").output().is_err() {
+        eprintln!("skipping: running as root without setpriv");
+        return None;
+    }
+    let mut command = Command::new("setpriv");
+    command.args(["--bounding-set=-dac_override,-dac_read_search,-fowner", "--"]).arg(program);
+    Some(command)
+}
+
+/// Bald as GNU ld in `dir` with `args`, [`unprivileged`].
+fn gnu_ld(dir: &Path, args: &[&str]) -> Option<Output> {
+    let mut command = unprivileged(&bald_as(dir, "ld.bfd"))?;
     Some(command.current_dir(dir).env("BALD_INCREMENTAL", "0").args(args).output().unwrap())
 }
 
@@ -70,6 +73,28 @@ fn gnu_replaces_writable_files_in_read_only_directories() {
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     assert!(is_elf(&ro.join("o")));
     assert_ne!(std::fs::read_to_string(ro.join("m")).unwrap(), "old\n");
+}
+
+/// A link in a directory below one the user cannot search, as after
+/// `sudo -u` in a private home directory: GNU ld and LLD write relative
+/// outputs there. Bald resolved their absolute names ("cannot resolve parent
+/// directory for output file").
+#[test]
+fn links_in_a_directory_below_an_unsearchable_one() {
+    let Some(temporary) = object() else { return };
+    let dir = temporary.path();
+    let work = dir.join("private/work");
+    std::fs::create_dir_all(work.join("out")).unwrap();
+    std::fs::copy(dir.join("a.o"), work.join("a.o")).unwrap();
+    for personality in ["ld.bfd", "ld.lld"] {
+        let Some(mut shell) = unprivileged(Path::new("/bin/sh")) else { return };
+        let script = "chmod 0 ..; \"$0\" \"$@\"; status=$?; chmod 755 ..; exit $status";
+        shell.current_dir(&work).args(["-c", script]).arg(bald_as(dir, personality));
+        let out = shell.args(["a.o", "-o", "out/o", "-Map", "m"]).output().unwrap();
+        assert!(out.status.success(), "{personality}: {}", String::from_utf8_lossy(&out.stderr));
+        assert!(is_elf(&work.join("out/o")), "{personality}");
+        std::fs::remove_file(work.join("out/o")).unwrap();
+    }
 }
 
 /// An existing output whose name is near `NAME_MAX`: GNU ld replaces it.

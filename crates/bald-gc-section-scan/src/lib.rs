@@ -208,9 +208,6 @@ fn scan_section_walk<'a, S: Sink>(obj: &ObjectFile<'a>, si: usize, sink: &mut S)
                 }
                 break;
             };
-            if record.format() != bald_eh_frame_read::Format::Dwarf32 {
-                break;
-            }
             let below = |cursor: &mut usize, bound: usize| {
                 while *cursor < relas.len() && (relas.at(*cursor).r_offset as usize) < bound {
                     *cursor += 1;

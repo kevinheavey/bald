@@ -31,6 +31,7 @@ mod marker_reachability;
 mod merge_end_labels;
 mod merge_gc_prescan;
 mod merge_input_collection;
+mod merge_padded_partial_link;
 mod merge_section_symbol_addends;
 mod merge_whole_section_aliases;
 mod mold_testsuite_findings;

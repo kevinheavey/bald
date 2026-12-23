@@ -23,6 +23,7 @@ mod arm_tls_descriptor_and_group_relocs;
 mod arm_tls_descriptors_and_float_abi;
 mod big_endian_forms;
 mod big_endian_runtime;
+mod branches_inside_large_sections;
 mod byte_order_and_word_size;
 mod cross_arch_repair_sweep;
 mod cross_compiled_programs;

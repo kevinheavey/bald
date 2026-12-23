@@ -19,10 +19,12 @@ def verify (path : String) (args : List String) : IO Unit := do
   let link ← CoreLink.get (resolve s.options inputs)
   let out ← CoreLink.get (readView path (← IO.FS.readBinFile path))
   let first := link.find out.module
-  let image := if (check link out.module first).toBool then first else
-    let second := link.find out.module (locals := true)
-    if (check link out.module second).toBool then second else first
-  CoreLink.get (check link out.module image)
+  let image ← match check link out.module first with
+    | .ok () => pure first
+    | .error e => do
+      -- wasm-ld drops local symbols marked `used`, and Bald keeps them.
+      let second := link.find out.module (locals := true)
+      if (check link out.module second).toBool then pure second else CoreLink.get (.error e)
   let things := image.place.toList.map (·.1)
   let count (test : Thing → Bool) := things.countP test
   IO.println s!"{count fun | .func .. => true | _ => false} functions, {count fun | .data .. => true | _ => false} data, {things.length} things"

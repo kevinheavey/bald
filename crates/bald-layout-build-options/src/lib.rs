@@ -286,6 +286,8 @@ pub struct BuildOptions<'a> {
     pub dynamic: bald_layout_dyn_options::DynamicOptions<'a>,
     pub assign: bald_layout_assign::AssignOptions<'a>,
     pub eh_frame_hdr: bool,
+    /// No option asked for the header: records it cannot index are no error.
+    pub eh_frame_hdr_implied: bool,
     pub plt_unwind: bool,
     pub branch_sites: bool,
 }
@@ -354,6 +356,7 @@ where
         scan,
         dynamic: dynamic_options(opts, scan),
         assign: assign_options(opts),
+        eh_frame_hdr_implied: opts.sections.eh_frame_hdr_implied,
         eh_frame_hdr: opts.sections.eh_frame_hdr
             && (opts.dynamic.lld_exports || bald_layout_bin_names::gnu_frame_header(opts.script.sections)),
         // GNU ld's `--ld-generated-unwind-info`, its default. On x86 every

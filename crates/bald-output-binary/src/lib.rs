@@ -11,8 +11,10 @@ pub enum Image {
     Buffer(Vec<u8>),
 }
 
+/// GNU ld writes an INFO, COPY or DSECT section only for allocated inputs:
+/// one of comments or debug data, often at address 0, is not in the image.
 fn loaded(o: &&OutputSection) -> bool {
-    o.flags & SHF_ALLOC != 0 && !o.is_nobits() && o.size > 0
+    o.flags & SHF_ALLOC != 0 && !o.is_nobits() && o.size > 0 && (!o.inputs.binary_only() || o.allocated_script_inputs())
 }
 
 fn ranges(outsecs: &[OutputSection]) -> Vec<(u64, u64, u64)> {

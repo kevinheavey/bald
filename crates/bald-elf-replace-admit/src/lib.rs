@@ -64,7 +64,7 @@ pub fn refusal(args: &LinkArgs<'_, '_>) -> Option<&'static str> {
 /// `.text` section a slot: where its edits cannot be re-placed. A patch
 /// re-places only in an image with unwind tables, which no input without
 /// an `.eh_frame` makes. Slots double the code of a debug build, and edits
-/// to one were never seen to patch. Nor does an AArch64 link whose
+/// to one were never seen to patch. Nor does a link whose
 /// short-reach references the slots could part from their targets.
 pub fn slots(par: &bald_par::Par, args: &LinkArgs<'_, '_>, arch: Arch, files: &[FileRef<'_>]) -> bool {
     incremental(par, args, arch, files).uses_slots()
@@ -90,11 +90,7 @@ pub fn incremental(par: &bald_par::Par, args: &LinkArgs<'_, '_>, arch: Arch, fil
         || !elf.layout.eh_frame_hdr
         || !files.iter().any(unwinds)
     {
-        if arch == Arch::Aarch64 && reach::short_of_slots(par, files) {
-            Incremental::Replace
-        } else {
-            Incremental::Slots
-        }
+        if reach::short_of_slots(par, arch, files) { Incremental::Replace } else { Incremental::Slots }
     } else {
         Incremental::Replace
     }

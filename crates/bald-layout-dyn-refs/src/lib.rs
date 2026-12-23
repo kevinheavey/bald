@@ -120,7 +120,7 @@ pub fn check_excluded_references(
                     .filter(|obj| excluded(obj) || opts.binding.excluded_lto_symbols.contains(g.name())),
                 // A COMMON is hidden if any excluded member declares it.
                 Definition::Common { .. } => files.iter().enumerate().find_map(|(i, obj)| {
-                    (excluded(&obj)
+                    ((excluded(&obj) || opts.binding.excluded_lto_symbols.contains(g.name()))
                         && (resolution.file_globals[i].iter())
                             .zip(&obj.symbols[obj.first_global..])
                             .any(|(&id, symbol)| id == gidx && symbol.is_common()))

@@ -111,8 +111,8 @@ pub fn data_segment_base(
         Some(RelroAdjustment::Start(original, start)) if round(dot) == original => start,
         Some(RelroAdjustment::Start(..)) => round(dot),
         // Keep the page offset until the RELRO length is known.
-        None if relro_enabled => round(dot),
-        None => round(dot).wrapping_add(dot & (max - 1)),
+        None | Some(RelroAdjustment::Unclosed) if relro_enabled => round(dot),
+        None | Some(RelroAdjustment::Unclosed) => round(dot).wrapping_add(dot & (max - 1)),
     }
 }
 

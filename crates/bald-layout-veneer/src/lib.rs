@@ -5,7 +5,7 @@ use bald_layout_merge_types::OutputSectionId;
 use bald_par::ParIteratorExt;
 use bald_reloc_scan_ppc64_calls::thunk_slots_bound;
 use bald_veneer_bins::{BranchReach, Call, FileWalk, Origin, WideBranchReach, call_chunks};
-use bald_veneer_boundaries::{BoundarySearch, group_boundary};
+use bald_veneer_boundaries::{BoundarySearch, group_boundary, next_boundary};
 use bald_veneer_calls::{VeneerLayout, aarch64_target, file_calls};
 use bald_veneer_islands::{Batch, IslandRef, IslandSection, Islands, Route, RoutedGroup, VENEER_SIZE, preceding_shift};
 use bald_veneer_moves::Moves;
@@ -133,16 +133,7 @@ fn plan_spaced(
     }
     let short_range = layout.conditional_range();
     if spacing.0 > short_range && walked.iter().any(|walk| walk.short) {
-        let branches = if layout.ppc64.is_some() { range } else { short_range };
-        return plan_spaced(
-            par,
-            files,
-            layout,
-            reach.wide().with_ordinary(branches),
-            IslandSpacing(short_range),
-            planning,
-            (stub_ends, folds),
-        );
+        return plan_spaced(par, files, layout, reach, IslandSpacing(short_range), planning, (stub_ends, folds));
     }
     let mut bases = Vec::with_capacity(files.len() + 1);
     let mut total = 0usize;
@@ -199,6 +190,7 @@ fn plan_spaced(
     let allocated = bald_veneer_ranges::AllocatedRanges::new(layout.outsecs);
     outputs.sort_unstable_by_key(|output| output.get());
     let arch = layout.arch_name();
+    let ordinary = range as u64;
     let range = spacing.0 as u64;
     let margin = REAL_THUNK_MARGIN.min(range / 2);
     let leading_reach = range - margin;
@@ -209,7 +201,7 @@ fn plan_spaced(
     let mut groups = Vec::new();
     let mut unwind = Vec::new();
     let mut sections = Vec::new();
-    let bins = bald_veneer_bins::Bins::new(par, &by_file, &bases, &outputs, layout.outsecs);
+    let bins = bald_veneer_bins::Bins::new(par, &by_file, &bases, &outputs, layout.outsecs, reach);
     let (inputs_ends, indices) = bald_veneer_boundaries::inputs_ends(par, layout, files, &outputs);
     for ((output, inputs_end), index) in outputs.into_iter().zip(inputs_ends).zip(indices) {
         let osec = &layout.outsecs[output];
@@ -222,6 +214,7 @@ fn plan_spaced(
             positions: Vec::new(),
             counts: Vec::new(),
             anchors: Vec::new(),
+            wide: Vec::new(),
         };
         let section_index = sections.len();
         let stubs = stub_ends.iter().filter(|&&(o, _, _, lead)| o == output && !lead);
@@ -271,6 +264,9 @@ fn plan_spaced(
         let code_below = |limit: u64| unled(limit, &|limit| boundaries.code_below(limit));
         // Calls below this offset belong to groups already placed.
         let mut lower = 0u64;
+        // The first call past a skipped branch that needs a thunk. Searching
+        // again from each skipped branch would be quadratic.
+        let mut next_indirect = 0u64;
         loop {
             // The earliest remaining call, ties broken by relocation order.
             let first = bins.from(output, lower).find_map(|bin| {
@@ -288,15 +284,47 @@ fn plan_spaced(
             // Prefer a forward boundary within reach.
             let code = |reach| group_boundary(first_offset, reach, code_below).map(|position| (position, reach));
             let any = |reach| group_boundary(first_offset, reach, below).map(|position| (position, reach));
+            let tight_reach = range.saturating_sub(stride);
             let reached = (code(roomy_reach).or_else(|| code(leading_reach)))
                 .or_else(|| any(roomy_reach))
                 .or_else(|| any(leading_reach))
                 // Beside an input larger than the range the only boundary may
                 // lie inside the margin: there the group's own bytes set the
                 // bound.
-                .or_else(|| code(range))
-                .or_else(|| any(range));
-            let (mut group_position, leading_reach) = reached.ok_or_else(|| {
+                .or_else(|| code(tight_reach))
+                .or_else(|| any(tight_reach));
+            // Deep in a large input no group is near, nor needed for a branch
+            // that reaches its target itself: routing checks that it still
+            // does. Skip those up to the next that needs one, or that the next
+            // boundary is in reach of.
+            if reached.is_none() && first.direct && planning != Planning::Roomy {
+                if next_indirect <= first_offset {
+                    let far = bins.from(output, lower).find_map(|bin| {
+                        let far = bin.iter().filter(|call| !call.direct);
+                        far.map(|call| call.site.wrapping_sub(osec.addr)).filter(|&offset| offset > first_offset).min()
+                    });
+                    next_indirect = far.unwrap_or(u64::MAX);
+                }
+                let near = next_boundary(first_offset, osec.size + 1, below)
+                    .map_or(u64::MAX, |position| position.saturating_sub(tight_reach).max(first_offset) + 1);
+                lower = next_indirect.min(near);
+                continue;
+            }
+            // Conditional branches set the spacing, not how far others reach:
+            // deep in a large input those use the next boundary after it, or
+            // the one before. No conditional branch that far past the latter
+            // reaches either.
+            let far = (reached.is_none() && !first.short).then(|| {
+                let reach = ordinary - REAL_THUNK_MARGIN.min(ordinary / 2);
+                let next = next_boundary(first_offset, reach, code_below)
+                    .or_else(|| next_boundary(first_offset, reach, below))
+                    .map(|position| (position, leading_reach));
+                next.or_else(|| code(reach)).or_else(|| any(reach))
+            });
+            let far = far.flatten();
+            let wide = far.is_some();
+            let (range, margin) = if wide { (ordinary, REAL_THUNK_MARGIN.min(ordinary / 2)) } else { (range, margin) };
+            let (mut group_position, leading_reach) = reached.or(far).ok_or_else(|| {
                 anyhow::anyhow!(
                     "{arch} branch at {:#x} to {:#x} is out of range and no thunk \
                          boundary is reachable — an input section exceeds the {range}-byte \
@@ -353,7 +381,7 @@ fn plan_spaced(
                     pads.shift::<false>(output, group_position).saturating_sub(pads.shift::<true>(output, first_offset))
                 };
                 let bytes = own + pads_between;
-                if bytes <= margin && leading_reach < range {
+                if bytes <= margin && leading_reach < tight_reach {
                     break (needed_calls, count, keys);
                 }
                 if backward {
@@ -411,6 +439,7 @@ fn plan_spaced(
                 section.anchors.push(osec.script_index().and_then(anchor));
                 section.positions.push(group_position);
                 section.counts.push(count);
+                section.wide.push(wide);
                 groups.push(island);
                 let id = groups.len() as u32;
                 par.iter(&needed_calls).flatten().for_each(|&index| {
@@ -616,7 +645,6 @@ pub fn route(
     plan: &Plan,
     islands: &Islands,
 ) -> anyhow::Result<Option<Route>> {
-    let range = if layout.ppc64.is_some() { range } else { range.min(plan.islands.range) };
     let bases = &plan.bases;
     let total = bases.last().copied().unwrap_or(0);
     if bases.len() != files.len() + 1 || total != plan.routes.len() {

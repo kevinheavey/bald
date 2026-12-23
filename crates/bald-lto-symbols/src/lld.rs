@@ -17,6 +17,7 @@ pub fn preserve<'link>(
     (keep_commons, native): (bool, &NativeSymbols<'_>),
 ) -> Result<()> {
     let mut definitions = FxHashSet::default();
+    let mut commons = FxHashSet::default();
     let mut strong = FxHashSet::default();
     let mut weak = FxHashMap::default();
     for file in claimed {
@@ -26,8 +27,11 @@ pub fn preserve<'link>(
                 LDPK_DEF | LDPK_WEAKDEF => {
                     definitions.insert(name);
                 }
-                LDPK_COMMON if keep_commons => {
-                    definitions.insert(name);
+                LDPK_COMMON => {
+                    if keep_commons {
+                        definitions.insert(name);
+                    }
+                    commons.insert(name);
                 }
                 LDPK_UNDEF => {
                     strong.insert(name);
@@ -41,6 +45,9 @@ pub fn preserve<'link>(
             }
         }
     }
+    // A library's reference to a name an input defines stays strong: LLD
+    // reports it if the output does not export that definition.
+    weak.retain(|&name, _| !definitions.contains(name) && !commons.contains(name) && !native.defines(name, true));
     // Selected native members are eager now. Consult the existing resolution
     // table only for lazy names, avoiding a second scan of native symbols.
     // A shared library settles only the members it precedes: the generated

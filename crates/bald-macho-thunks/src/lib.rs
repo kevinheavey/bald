@@ -7,6 +7,7 @@
 //! thunk, which reaches anywhere within +-4 GiB through x16.
 
 use anyhow::{Context, Result, bail};
+use bald_binary_read::endian::{ByteOrder, Le};
 use bald_parallel_write::image::ImageMut;
 use rustc_hash::FxHashMap;
 
@@ -43,27 +44,30 @@ fn encode(at: u64, target: u64) -> Result<[u8; THUNK_SIZE as usize], EncodingErr
     if (at | target) & 3 != 0 {
         return Err(EncodingError::Alignment);
     }
-    let distance = i128::from(target) - i128::from(at);
-    let words: [u32; 3] = if (-i128::from(REACH)..i128::from(REACH)).contains(&distance) {
-        let imm26 = ((distance >> 2) as u32) & 0x03ff_ffff;
-        [0x1400_0000 | imm26, 0xd420_0000, 0xd420_0000]
+    let (first, second, third): (u32, u32, u32) = if reaches(at, target) {
+        let imm26 = (target.wrapping_sub(at) >> 2) as u32 & 0x03ff_ffff;
+        (0x1400_0000 | imm26, 0xd420_0000, 0xd420_0000)
     } else {
         // ADRP counts pages: a byte-distance check loses the edge pages.
         let pages = (i128::from(target & !0xfff) - i128::from(at & !0xfff)) >> 12;
         if !(-(1 << 20)..(1 << 20)).contains(&pages) {
             return Err(EncodingError::Range);
         }
-        [
+        (
             bald_aarch64_encoding::patch_adr(0x9000_0010, pages as i64),
             0x9100_0210 | (((target & 0xfff) as u32) << 10),
             0xd61f_0200,
-        ]
+        )
     };
     let mut bytes = [0; THUNK_SIZE as usize];
-    for (index, word) in words.into_iter().enumerate() {
-        bytes[index * 4..][..4].copy_from_slice(&word.to_le_bytes());
-    }
+    store(&mut bytes, first, second, third);
     Ok(bytes)
+}
+
+fn store(out: &mut [u8], first: u32, second: u32, third: u32) {
+    Le::put_at::<u32>(out, 0, first);
+    Le::put_at::<u32>(out, 4, second);
+    Le::put_at::<u32>(out, 8, third);
 }
 
 /// A branch's thunk: its offset in its output section, and whether this
@@ -513,6 +517,11 @@ fn signed_reach_has_asymmetric_endpoints() {
     assert!(!reaches(0, REACH));
 }
 
+/// Whether a branch at `place` can go to `target` without a thunk.
+fn direct(place: u64, target: u64) -> bool {
+    (place ^ target) & 3 == 0 && reaches(place, target)
+}
+
 /// The address the branch at `place` in `atom` (relocation `relocation`)
 /// to `target` goes to: the target when in reach, else its thunk. The
 /// branch that writes a thunk writes it even when it reaches the target.
@@ -535,17 +544,12 @@ pub fn route(
             .context("an ARM64 branch thunk lies outside the image")?;
         bytes.copy_from_slice(&code(thunk, target)?);
     }
-    let distance = i128::from(target) - i128::from(place);
-    if distance & 3 == 0 && (-i128::from(REACH)..i128::from(REACH)).contains(&distance) {
-        return Ok(target);
-    }
-    Ok(thunk)
+    Ok(if direct(place, target) { target } else { thunk })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bald_binary_read::endian::{ByteOrder, Le};
 
     #[test]
     fn island_shifts_include_islands_at_the_placement_boundary() {

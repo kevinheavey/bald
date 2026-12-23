@@ -366,7 +366,9 @@ def objects(work, pool):
             directory.mkdir(parents=True)
             run(tool("llvm-ar"), "x", rlib, cwd=directory)
             made[arch] += sorted(directory.glob("*.o"))
-        out = work / f"program.{arch}.o"
+        # rustc names its temporary files after the crate and puts them beside
+        # the output, so two targets in one directory delete each other's.
+        out = work / arch / "program.o"
         (work / "program.rs").write_text(
             'use std::collections::HashMap;\nthread_local!(static N: std::cell::Cell<u32> = const { std::cell::Cell::new(3) });\n'
             'pub fn run(x: &[String]) -> HashMap<String, u32> { N.with(|n| x.iter().map(|s| (s.clone(), n.get())).collect()) }\n')

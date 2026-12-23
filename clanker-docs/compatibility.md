@@ -409,8 +409,15 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
 - `-u SYM` (EXTERN, `--require-defined`, and GNU mode's entry symbol with
   them) is a reference: an `--as-needed` library defining SYM is needed in
   both personalities, as in GNU ld after PR 32816 (GNU ld 2.44 and LLD 23
-  drop it). No `.dynsym` import is added for it in LLD mode. Under
-  `--wrap=SYM` with a defined `__wrap_SYM` the wrapper answers it instead.
+  drop it), unless an object defines SYM (in GNU mode, an earlier one). No
+  `.dynsym` import is added for it in LLD mode. Under `--wrap=SYM` with a
+  defined `__wrap_SYM` the wrapper answers it instead.
+- A shared library's definition does not answer a name an object refers to
+  with non-default visibility, even weakly: the name's other references
+  extract an archive's definition. Known gap: where the only such reference
+  is a weak one in an archive member, Bald fails with "hidden symbol ...
+  isn't defined" (GNU ld links; LLD 23 does if the member comes before the
+  library).
 - GNU mode reconsiders an `--as-needed` library in a group on each of its
   passes, as GNU ld does (`elf_gnu_resolution/group_pass_shapes.rs`). Known
   gaps, each needing one name defined several times: of two such libraries
@@ -471,6 +478,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
 
 ### Identical code folding and ordering
 
+- ICF keeps 32-bit ARM functions apart when their `.ARM.exidx` entries differ
+  or name an `.ARM.extab` record, as it does for `.eh_frame` and LSDAs
+  elsewhere. LLD 23 compares only the code, so an exception through the
+  folded function restores the survivor's registers or runs its handlers.
 - `.symtab` omits symbols in sections ICF folded, as mold does
   (`--emit-relocs` keeps them).
 - `--shuffle-sections` seed 0 is fixed, not random, and the permutation is
@@ -512,6 +523,9 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
 - A script splitting RELRO into several runs gets one PT_GNU_RELRO (lld 23
   writes one per run); only the first run is protected unless only read-only
   data separates them.
+- In GNU mode a script with `DATA_SEGMENT_ALIGN` and `DATA_SEGMENT_RELRO_END`
+  but no `DATA_SEGMENT_END` gets no PT_GNU_RELRO, as from GNU ld, which drops
+  the segment when nothing closes it.
 - In LLD mode a script's sections that would open a PT_LOAD with no file
   bytes (empty or NOBITS sections, after a flag change or the RELRO end) on
   the previous PT_LOAD's page stay in that PT_LOAD. ld.lld 18 opens a new
@@ -969,9 +983,9 @@ IR input that no plugin claims. Plugins are never ignored silently:
 
 - The plugin's objects take the place of the first claimed IR file, as in GNU
   ld (lld appends them), so `.init_array` follows GNU ld's order. References
-  code generation adds (`memset`) are resolved after every input and bind to a
-  shared library defining the name rather than extracting an earlier archive
-  member.
+  code generation adds (`memset`) extract an archive member that comes before
+  a shared library defining the name. IR definitions such a member refers to
+  stay global (GNU ld 2.44 fails with undefined references).
 - GNU mode keeps a shared library needed by strong IR references even if
   optimization removes them; LLD mode decides from the generated objects.
 - LLD mode links GCC IR (ld.lld cannot). GCC's plugin has no
@@ -1629,9 +1643,11 @@ See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
   link of code that uses them for data or GOT slots leaves no room for patches
   after its unwind records, dynamic relocations and GOT.
 - **Short branches between sections.** Nothing extends a `tbz` (±32 KiB),
-  `cbz` or `b.cond` (±1 MiB). An incremental link whose code uses one for
+  `cbz` or `b.cond` (±1 MiB), nor the short branches of the other
+  architectures. An incremental link whose code uses one for
   another section, or tiny-model references, gives its `.text` sections no
-  slots to grow in once they could put a target out of reach.
+  slots to grow in once they could put a target out of reach. A section whose
+  slot could part a Thumb or PowerPC branch from its thunk does the same.
 - **GOT relaxation** (as lld and mold): `adrp`/`ldr` GOT loads of a defined,
   non-preemptible, non-IFUNC, non-absolute symbol become `adrp`/`add`; a
   target beyond ±4 GiB keeps its slot. `--no-relax` keeps every GOT load (GNU

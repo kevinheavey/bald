@@ -5,6 +5,9 @@ pub enum RelroAdjustment {
     Start(u64, u64),
     /// No section occupies the prefix: use GNU's non-RELRO evaluation.
     Empty,
+    /// The script opens the data segment but never closes it: GNU ld aligns the
+    /// start for RELRO and then makes no region.
+    Unclosed,
 }
 
 /// `-z norelro` and `-z now`, as a linker script's layout reads them.

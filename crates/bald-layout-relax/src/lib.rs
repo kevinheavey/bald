@@ -180,7 +180,14 @@ impl GpWindow {
     }
     /// Is `values[sym] + addend` within reach of `gp` — the whole symbol,
     /// not just its first byte, and with its section's margin held back?
-    fn reaches(&self, obj: &FileRef, values: &[SymbolValue], flags: &[u8], sym: u32, addend: i64) -> bool {
+    fn reaches(
+        &self,
+        obj: &FileRef,
+        values: &[SymbolValue],
+        flags: &[u8],
+        (sym, addend): (u32, i64),
+        starts_section: impl FnOnce(u64) -> bool,
+    ) -> bool {
         let Some(gp) = self.gp else { return false };
         let i = sym as usize;
         let Some(addr) = values.get(i).and_then(|value| value.get(*flags.get(i)?)) else {
@@ -191,12 +198,16 @@ impl GpWindow {
         if addend != 0 && flags[i] & bald_input_types::symbol_flags::MERGE != 0 {
             return false;
         }
-        let Some(&(_, _, margin)) = self.secs.iter().find(|&&(lo, hi, _)| addr >= lo && addr < hi) else {
+        let Some(&(start, _, margin)) = self.secs.iter().find(|&&(lo, hi, _)| addr >= lo && addr < hi) else {
             return false;
         };
         let size = obj.symbols.get(i).map_or(0, |s| s.st_size) as i64;
         let v = (addr as i64).wrapping_add(addend).wrapping_sub(gp);
-        v.saturating_sub(margin) >= -2048 && v.saturating_add(size + margin) <= 2047
+        v.saturating_sub(margin) >= -2048
+            && v.saturating_add(size + margin) <= 2047
+            // A label past the last byte of the section before (crtbegin's
+            // `__TMC_LIST__`) moves with that section, not this one.
+            && (addr != start || size != 0 || starts_section(start))
     }
 }
 /// The unrelaxed layout the plan is measured on.
@@ -429,9 +440,8 @@ impl Agreement {
         }
         for (i, r) in relas.iter().enumerate() {
             if gp.gp.is_some() && matches!(r.rtype(), R_RISCV_HI20 | R_RISCV_LO12_I | R_RISCV_LO12_S) {
-                let ok = relaxable(relas, i)
-                    && section.movable(r.sym() as usize)
-                    && gp.reaches(section.obj, values, layout.symbol_flags[section.file.index()], r.sym(), r.r_addend);
+                let ok =
+                    relaxable(relas, i) && section.movable(r.sym() as usize) && section.gp_reaches(r.sym(), r.r_addend);
                 let entry = self.gp_syms.entry(r.sym()).or_insert((true, false));
                 entry.0 &= ok;
                 entry.1 |= r.rtype() == R_RISCV_HI20;
@@ -597,26 +607,51 @@ impl Section<'_, '_, '_> {
         }
     }
 
+    /// Whether `sym + addend` stays within reach of gp (see `GpWindow`).
+    fn gp_reaches(&self, sym: u32, addend: i64) -> bool {
+        let file = self.file.index();
+        let (values, flags) = (self.layout.values[file], self.layout.symbol_flags[file]);
+        self.gp.reaches(self.obj, values, flags, (sym, addend), |start| self.lies_in_section_at(sym as usize, start))
+    }
+
+    /// Whether the output section `sym` is defined in starts at `start`, or
+    /// is not told by its input section alone.
+    #[cold]
+    #[inline(never)]
+    fn lies_in_section_at(&self, sym: usize, start: u64) -> bool {
+        self.defining_symbol(sym)
+            .and_then(|(file, index)| {
+                let section = self.layout.files[file].sym_real_section(index)?;
+                self.layout.placements[file].get(section.index())?.out_sec.output_section()
+            })
+            .is_none_or(|id| self.layout.outsecs[id.index()].addr == start)
+    }
+
+    /// The file and symbol table index of the section symbol `sym` names.
+    fn defining_symbol(&self, sym: usize) -> Option<(usize, usize)> {
+        let Some(global) = sym.checked_sub(self.obj.first_global) else {
+            return Some((self.file.index(), sym));
+        };
+        let g = self.layout.resolution.file_globals[self.file.index()][global];
+        match self.layout.resolution.globals[g.index()].def {
+            Definition::Section(r) => Some((r.file.index(), r.sym.index())),
+            Definition::Common { .. }
+            | Definition::Dynamic { .. }
+            | Definition::LinkerDefined
+            | Definition::Absolute { .. }
+            | Definition::WeakUndef
+            | Definition::DeferredUndef
+            | Definition::DiscardedCommon { .. } => None,
+        }
+    }
+
     /// How far into its own input section `sym + addend` lies.
     #[inline(never)]
     fn input_offset(&self, sym: usize, addend: i64) -> u64 {
-        let symbol = match sym.checked_sub(self.obj.first_global) {
-            None => self.obj.symbols.get(sym),
-            Some(global) => {
-                let g = self.layout.resolution.file_globals[self.file.index()][global];
-                match self.layout.resolution.globals[g.index()].def {
-                    Definition::Section(r) => self.layout.files[r.file.index()].symbols.get(r.sym.index()),
-                    Definition::Common { .. }
-                    | Definition::Dynamic { .. }
-                    | Definition::LinkerDefined
-                    | Definition::Absolute { .. }
-                    | Definition::WeakUndef
-                    | Definition::DeferredUndef
-                    | Definition::DiscardedCommon { .. } => None,
-                }
-            }
-        };
-        symbol.map_or(0, |symbol| symbol.st_value).saturating_add_signed(addend.max(0))
+        self.defining_symbol(sym)
+            .and_then(|(file, index)| self.layout.files[file].symbols.get(index))
+            .map_or(0, |symbol| symbol.st_value)
+            .saturating_add_signed(addend.max(0))
     }
 
     #[inline(never)]
@@ -649,9 +684,7 @@ impl Section<'_, '_, '_> {
             {
                 return reachable;
             }
-            let reachable = gp.gp.is_some()
-                && self.movable(symbol as usize)
-                && gp.reaches(obj, values, layout.symbol_flags[self.file.index()], symbol, addend);
+            let reachable = gp.gp.is_some() && self.movable(symbol as usize) && self.gp_reaches(symbol, addend);
             previous_reach = Some((symbol, addend, reachable));
             reachable
         };

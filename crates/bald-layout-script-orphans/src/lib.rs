@@ -166,22 +166,43 @@ pub fn positions(
     }
     // Property-note hosts retain NOTE type even after leading script data.
     // Build-id hosts acquire their input type only after orphan placement.
-    let metadata_types: Vec<_> = outsecs
-        .iter()
-        .filter(|input| input.backend_metadata.produced() && input.size != 0 && input.name.as_ref() == b".note.gnu.property")
-        .filter_map(|input| {
-            if let Some(command) = input.script_index() {
-                return Some((command, input.backend_type()));
-            }
-            let bald_script_sections::Place::Into { rank, .. } =
-                sc.claim_linker_made(&input.name)?
-            else { return None; };
-            commands.iter().enumerate().find_map(|(index, command)| {
-                matches!(command, Command::Output(output) if output.body.iter().any(|item| matches!(item, SecCommand::Input(spec) if spec.rank == rank)))
-                    .then_some((index, input.backend_type()))
-            })
-        })
+    let made = || outsecs.iter().filter(|input| input.backend_metadata.produced() && input.size != 0);
+    let claimed = |input: &OutputSection| match sc.claim_linker_made(&input.name) {
+        Some(bald_script_sections::Place::Into { rank, .. }) => commands.iter().position(|command| {
+            matches!(command, Command::Output(output) if output.body.iter()
+                .any(|item| matches!(item, SecCommand::Input(spec) if spec.rank == rank)))
+        }),
+        Some(bald_script_sections::Place::Discard) => None,
+        None => commands.iter().enumerate().position(|(index, command)| {
+            matches!(command, Command::Output(output) if output.name.as_bytes() == input.name.as_ref())
+                && !sc.dropped(index)
+        }),
+    };
+    let metadata_types: Vec<_> = made()
+        .filter(|input| input.name.as_ref() == b".note.gnu.property")
+        .filter_map(|input| Some((input.script_index().or_else(|| claimed(input))?, input.backend_type())))
         .collect();
+    // A description that only collects the linker's own sections (`.plt :
+    // { *(.plt) }`) has their flags, though they join it after this. Its name
+    // cannot tell: PowerPC's `.plt` is a table of data.
+    let mut hosted: Vec<(usize, u32, u32)> = Vec::new();
+    for input in made().filter(|input| {
+        input.flags & SHF_ALLOC != 0 && input.script_index().is_none() && !input.name.starts_with(b".note")
+    }) {
+        let Some(command) = claimed(input) else { continue };
+        let flags = flags_of(input);
+        // BFD knows the ELF type of these only once it writes them.
+        let untyped = matches!(
+            input.name.as_ref(),
+            b".got.plt" | b".igot" | b".igot.plt" | b".iplt" | b".glink" | b".plt.sec" | b".eh_frame_hdr" | b".dynbss"
+        );
+        let sh_type = if untyped { bald_elf_types::SHT_NULL } else { input.backend_type() };
+        if let Some((_, all, _)) = hosted.iter_mut().find(|(host, ..)| *host == command) {
+            *all = (*all | flags) & (!READONLY | *all & flags);
+        } else {
+            hosted.push((command, flags, sh_type));
+        }
+    }
     let input_type =
         |oi: OutputSectionId| input_types.iter().find(|(section, _)| *section == oi).map(|(_, kind)| *kind);
     let input_flags = |index: OutputSectionId| {
@@ -245,17 +266,21 @@ pub fn positions(
             return Some(unplaced);
         };
         let o = &outsecs[oi];
+        let unfed = !fed.get(oi.index()).copied().unwrap_or(false);
+        let hosted = hosted.iter().find(|(host, ..)| unfed && *host == command);
+        let flags = hosted.map_or_else(|| input_flags(oi), |&(_, flags, _)| flags);
         if let Some(sh_type) = metadata_types
             .iter()
             .find(|(index, _)| *index == command)
             .map(|(_, sh_type)| *sh_type)
             .or_else(|| input_type(oi))
+            .or_else(|| hosted.map(|&(.., sh_type)| sh_type))
             .or_else(|| o.script_input_type())
         {
             // BFD gives a `(NOLOAD)` output, whose flags differ from its
             // inputs', no ELF type yet: no typed search matches it.
             let sh_type = if noload { bald_elf_types::SHT_NULL } else { sh_type };
-            return Some(Statement { flags: input_flags(oi), sh_type: Some(sh_type), inputs: true });
+            return Some(Statement { flags, sh_type: Some(sh_type), inputs: true });
         }
         if named != 0
             && !fed.get(oi.index()).copied().unwrap_or(false)

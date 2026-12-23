@@ -1,0 +1,80 @@
+//! 32-bit ARM's `.ARM.exidx` when code order and code folding change it.
+
+use bald_test_support_base::cross::Cross;
+
+fn setup() -> Option<Cross> {
+    Cross::glibc::<false>(
+        "arm-linux-gnueabihf-",
+        &["qemu-arm-static", "qemu-arm"],
+        "/usr/arm-linux-gnueabihf",
+        "skipping: no arm-linux-gnueabihf toolchain, sysroot or qemu-arm",
+    )
+}
+
+/// `code` in `section`, saving `registers`; `more` follows, before `.fnend`.
+fn function(name: &str, section: &str, registers: &str, more: &str) -> String {
+    format!(
+        "\t.section {section}\n\t.globl {name}\n\t.type {name}, %function\n{name}:\n\t.fnstart\n\
+         \t.save {{{registers}}}\n\tpush {{r4, lr}}\n\tpop {{r4, pc}}\n{more}\t.fnend\n"
+    )
+}
+
+const START: &str = "\t.syntax unified\n\t.arm\n\t.globl _start, __aeabi_unwind_cpp_pr0, personality\n\
+     \t.text\n_start:\n__aeabi_unwind_cpp_pr0:\npersonality:\n\tbx lr\n";
+
+/// `.init` and `.text` unwind alike, with undescribed code between them. The
+/// table was sized as if `.text` came first, one entry short, and the link
+/// failed with an internal error (".ARM.exidx outgrew its reservation").
+#[test]
+fn a_function_in_init_leaves_room_for_undescribed_code_after_it() {
+    let Some(t) = setup() else { return };
+    let init = function("early", ".init,\"ax\",%progbits", "r4, lr", "");
+    let text = function("late", ".text", "r4, lr", "");
+    t.write("o.s", &format!("{START}{init}{text}"));
+    t.tool("as", &["o.s", "-o", "o.o"]);
+    for flags in [&[][..], &["--no-merge-exidx-entries"], &["--section-start=.init=0x80000"]] {
+        t.bald_ok(&[&["--no-fork", "-o", "image", "o.o"][..], flags].concat());
+        let table = t.readelf(&["-u"], "image");
+        let described = |name: &str, unwind: &str| {
+            let line = table.lines().find(|line| line.starts_with("0x") && line.contains(&format!("<{name}>")));
+            assert!(line.is_some_and(|line| line.contains(unwind)), "{flags:?}: {name}: {table}");
+        };
+        described("early", "0x80a8b0b0");
+        described("late", "0x80a8b0b0");
+        let start = t.symbol("image", "_start").unwrap();
+        assert!(table.lines().any(|line| line.starts_with(&format!("{start:#x} ")) && line.contains("cantunwind")));
+    }
+}
+
+/// Folding compared the code and `.eh_frame`, never `.ARM.exidx`: functions
+/// with equal code that restore other registers, or catch other types, became
+/// one, and an exception through the folded one unwound with the wrong table.
+#[test]
+fn folding_keeps_functions_that_unwind_differently_apart() {
+    let Some(t) = setup() else { return };
+    let table = |word| format!("\t.personality personality\n\t.handlerdata\n\t.word {word}\n");
+    let functions = [
+        ("same1", "r4, lr", String::new()),
+        ("same2", "r4, lr", String::new()),
+        ("registers", "r4, r5, r6, lr", String::new()),
+        ("handler1", "r4, lr", table(1)),
+        ("handler2", "r4, lr", table(2)),
+    ];
+    let mut source = format!("{START}\t.word same1, same2, registers, handler1, handler2, bare\n");
+    for (name, registers, more) in &functions {
+        let section = format!(".text.{name},\"ax\",%progbits");
+        let more = if more.is_empty() { String::new() } else { format!("{more}\t.section {section}\n") };
+        source += &function(name, &section, registers, &more);
+    }
+    source += "\t.section .text.bare,\"ax\",%progbits\n\t.globl bare\n\t.type bare, %function\n\
+               bare:\n\tpush {r4, lr}\n\tpop {r4, pc}\n";
+    t.write("o.s", &source);
+    t.tool("as", &["o.s", "-o", "o.o"]);
+    t.bald_ok(&["--no-fork", "--icf=all", "-o", "image", "o.o"]);
+    let address = |name| t.symbol("image", name).unwrap();
+    assert_eq!(address("same1"), address("same2"));
+    let mut apart = ["same1", "registers", "handler1", "handler2", "bare"].map(address).to_vec();
+    apart.sort_unstable();
+    apart.dedup();
+    assert_eq!(apart.len(), 5, "{}", t.readelf(&["-s", "-u"], "image"));
+}

@@ -138,7 +138,7 @@ def Link.find (l : Link) (out : Module) (locals : Bool := false) : Image := Id.r
   let roots (live : List Nat) :=
     let wraps := l.wrapsCommands live
     out.exports.toList.filterMap fun e => (l.exportClaims wraps e).findSome? fun c => c.solve out 32 e.index
-  let (live, seen) := if l.options.gc then l.reach locals (l.things l.pinned ++ (roots all).map (·.1)) else (all, {})
+  let (live, seen) := if l.options.gc then l.reach locals (l.things (l.rows.filter l.pins) ++ (roots all).map (·.1)) else (all, {})
   let kept (p : Nat × Nat) := !l.options.gc || seen.contains (.data p.1 p.2 0)
   let memory := startMemory out
   let mut im : Image := {live}

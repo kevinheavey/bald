@@ -89,17 +89,20 @@ fn plan(par: &Par, name: &str, data: &[u8]) -> Result<Plan> {
     let shentsize = Be::get_at::<u16>(data, 58) as usize;
     let mut shnum = Be::get_at::<u16>(data, 60) as usize;
     let mut shstrndx = Be::get_at::<u16>(data, 62) as usize;
-    if shoff < EHDR {
+    // LLD reads no symbols from a shared library whose section headers were
+    // stripped; the caller refuses it for GNU ld.
+    let sectionless = Be::get_at::<u16>(data, 16) == ET_DYN && shoff == 0 && shnum == 0;
+    if shoff < EHDR && !sectionless {
         bail!("{name}: section header table is missing or overlaps the ELF header");
     }
-    if shentsize != SHDR {
+    if shentsize != SHDR && !sectionless {
         bail!("{name}: unexpected section header size {shentsize}");
     }
     // Section zero first: it carries the counts e_shnum and e_shstrndx
     // cannot.
     let first = bald_binary_read::range_end(data, shoff, SHDR)
         .with_context(|| format!("{name}: section header table is outside the file"))?;
-    if shnum == SHN_UNDEF as usize {
+    if shnum == SHN_UNDEF as usize && !sectionless {
         shnum = Be::get_at::<u64>(data, shoff + 32) as usize;
     }
     if shstrndx == SHN_XINDEX as usize {
@@ -308,7 +311,7 @@ fn partial<'link, const DEDUP: bool>(
         let at = EHDR + index * PHDR;
         Le::put_at(out, at + 8, offset as u64);
     }
-    Le::put_at(out, 40, shoff as u64); // e_shoff
+    Le::put_at(out, 40, if headers.is_empty() { 0 } else { shoff as u64 }); // e_shoff
     Le::put_at(out, 56, program.len() as u16);
     // Every fresh copy follows the previous one; aliases point backward.
     let mut copied_end = 0;

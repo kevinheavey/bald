@@ -7,6 +7,7 @@ use bald_layout_placement::{Placement, ehdr_size, phdr_size};
 use bald_layout_script_empty::EmptySections;
 use bald_layout_script_order::Plan;
 use bald_layout_script_phdr::{DeclaredPhdrInputs, apply_at_padding, declared_phdrs, phdr_count};
+use bald_layout_script_phdr_members::reserve::Reserve;
 use bald_layout_script_replay::replay_script_section;
 use bald_layout_script_replay::validation::{self, backend};
 use bald_layout_script_state::{
@@ -293,11 +294,12 @@ fn assign(
     let mut nseg = order.iter().filter(|section| outsecs[**section].flags & SHF_ALLOC != 0).count().clamp(1, 8) as u64;
     let mut prev: FxHashMap<Vec<u8>, SectionSnapshot> = FxHashMap::default();
     let mut last: Option<SettledState> = None;
-    let mut prev_relro_len = None;
+    let unclosed = sc.leaves_data_segment_open().then_some(bald_script_relro_types::RelroAdjustment::Unclosed);
+    let mut prev_relro_len = unclosed;
     let mut relro_adjuster = relro::Adjuster::default();
     let mut common_block = None;
     let mut merge_bases = Vec::new();
-    let (mut previous_requested, mut segment_floor) = (None, 0u64);
+    let (mut load_reserve, mut extra_reserve) = (Reserve::default(), Reserve::default());
     let mut dropped_header_load = 0;
     // lld sizes the header table from the LOADs it predicts; when script
     // addresses split more LOADs, it must still hold every header.
@@ -408,7 +410,8 @@ fn assign(
         let has_relro = relro_phdr && live_relro.is_some();
         let actual_extras = fixed_extras + attribute_phdrs(outsecs, arch) + u64::from(has_relro);
         let sections: Vec<(u64, u64)> = outsecs.iter().map(|section| (section.addr, section.lma.get())).collect();
-        let next_relro = if lld { None } else { relro_adjuster.next(pass.relro, outsecs, order) };
+        let next_relro =
+            if lld || unclosed.is_some() { unclosed } else { relro_adjuster.next(pass.relro, outsecs, order) };
         let next_declared = declared.map(|_| phdr_count(sc, outsecs, order, arch));
         let real_headers = segment_count as u64 + actual_extras;
         let short_table = lld && declared.is_none() && header_count < real_headers.min(phnum);
@@ -416,7 +419,7 @@ fn assign(
             && next_dropped_header_load == dropped_header_load
             && next_declared == declared
             && next_relro == prev_relro_len
-            && actual_extras == extras
+            && extra_reserve.covers(extras, actual_extras)
             && last.as_ref().is_some_and(|previous| {
                 previous.segment_count == segment_count
                     && previous.sections == sections
@@ -424,9 +427,7 @@ fn assign(
                     && previous.symbol_sections == pass.symbol_sections
                     && previous.common_block == common_block
             })
-            && (declared.is_some()
-                || segment_count as u64 == nseg
-                || segment_floor != 0 && segment_count as u64 <= nseg);
+            && (declared.is_some() || load_reserve.covers(nseg, segment_count as u64));
         if settled {
             let mut overlap = None;
             if check_sections && !sc.noinhibit_exec && pass.address_diagnostics.iter().any(|(error, _)| *error) {
@@ -529,13 +530,8 @@ fn assign(
         }
         dropped_header_load = next_dropped_header_load;
         declared = next_declared;
-        extras = actual_extras;
-        let actual = segment_count as u64;
-        if previous_requested == Some(actual) && actual != nseg {
-            segment_floor = segment_floor.max(nseg).max(actual);
-        }
-        previous_requested = Some(nseg);
-        nseg = actual.max(segment_floor);
+        extras = extra_reserve.next(extras, actual_extras);
+        nseg = load_reserve.next(nseg, segment_count as u64);
         prev_relro_len = next_relro;
         let grown = std::mem::replace(&mut prev, bald_layout_script_empty::snapshots(outsecs));
         if !lld && !sc.regions().is_empty() {

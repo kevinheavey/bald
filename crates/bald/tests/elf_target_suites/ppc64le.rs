@@ -1349,3 +1349,25 @@ fn toc_base_follows_the_output_section_named_got() {
     assert_eq!(symbol(&exe, ".TOC."), Some((got & !255) + 0x8000));
     assert_eq!(p.run(&exe).0, Some(42));
 }
+
+/// ppc64's `.plt` is a table of data, no anchor for code. With `--build-id`,
+/// which GCC passes, bald put code the script does not name behind it, inside
+/// RELRO: the loader made the code unexecutable and the program crashed.
+#[test]
+fn code_a_script_does_not_name_stays_out_of_relro() {
+    let Some(t) = setup() else { return };
+    let source = t.write("a.s", ".globl f\nf: bl ext\nnop\n.section .init,\"ax\"\nnop\n.data\n.quad 1\n");
+    let object = t.object(&source, &[]);
+    let script = t
+        .write("s.ld", "SECTIONS { . = SIZEOF_HEADERS; .init : { *(.init) } .plt : { *(.plt) } .data : { *(.data) } }");
+    for options in [&[][..], &["--build-id"]] {
+        let image = t.t.path("image.so");
+        let args = [&["-shared", "-T", script.to_str().unwrap()][..], options].concat();
+        let output = t.bald(&args, &image, &[&object]);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let sections = Command::new(readelf()).arg("-SW").arg(&image).checked_output();
+        let sections = String::from_utf8_lossy(&sections.stdout).into_owned();
+        let place = |name: &str| sections.find(&format!(" {name} ")).unwrap_or_else(|| panic!("{sections}"));
+        assert!(place(".init") < place(".text") && place(".text") < place(".plt"), "{options:?}: {sections}");
+    }
+}

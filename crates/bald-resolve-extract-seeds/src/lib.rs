@@ -211,6 +211,8 @@ where
     }
     if lld && track_weak {
         visibility::settle(lazy, &mut seeds);
+    } else if !lld {
+        visibility::ignore_shared(lazy, &mut seeds);
     }
     if !lazy.order().upgrades_commons() {
         // Each late common shadows its provider like any later definition.

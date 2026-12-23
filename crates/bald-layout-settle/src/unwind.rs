@@ -100,7 +100,7 @@ pub(super) fn count<'link>(
     par.sort_unstable(&mut ranges[..]);
     let mut end = None;
     for &(pc, size) in &ranges {
-        if end.is_some_and(|end| pc < end) {
+        if end.is_some_and(|end| pc < end) && !layout.synthetic.eh.header_implied {
             bail!(".eh_frame_hdr refers to overlapping FDEs");
         }
         end = Some(

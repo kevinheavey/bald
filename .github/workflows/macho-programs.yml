@@ -98,4 +98,5 @@ jobs:
           APPS: ${{ inputs.apps }}
         run: |
           read -ra cases <<< "${APPS#all}"
-          scripts/verify-macho-apps.py "$RUNNER_TEMP/apps" "${cases[@]}" --bald target/debug/bald-macho
+          scripts/verify-macho-apps.py "$RUNNER_TEMP/apps" "${cases[@]}" --bald target/debug/bald-macho \
+            --variant plain --variant icf --variant dead --variant opcodes --variant stripped

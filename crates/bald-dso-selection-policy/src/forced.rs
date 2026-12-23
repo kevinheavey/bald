@@ -119,13 +119,14 @@ fn script_commons<'link>(
 /// it) is a reference the user asked for, so the `--as-needed` library
 /// that supplies SYM is needed, as for an object's reference (GNU ld PR
 /// 32816; ld.lld and GNU ld 2.44 drop the library). GNU ld meets it from
-/// the start of the line; ld.lld binds it to the first library defining it
-/// unless an object does.
+/// the start of the line, so an object read before the library may answer
+/// it; ld.lld binds it to the first library defining it unless an object
+/// does.
 pub fn requested_demands<'link>(
     names: &[bald_script_name::Name],
     dsos: &[bald_dynamic::SharedObject<'link>],
     resolution: &Resolution<'link>,
-    positional: bool,
+    order: crate::order::InputOrder<'_>,
     (state, schedule): (
         &mut bald_layout_dyn_demand::DemandState<'link>,
         &mut bald_layout_dyn_demand::RegularSchedule<'link>,
@@ -138,12 +139,18 @@ pub fn requested_demands<'link>(
         if resolution.lookup(&wrapper).is_some_and(|wrapper| wrapper.rank != bald_resolve_types::RANK_UNDEF) {
             continue;
         }
-        let global = resolution.lookup(name);
-        if positional {
-            if let Some(global) = global {
+        if order.positional {
+            if let Some(id) = resolution.lookup_idx(name) {
+                let global = &resolution.globals[id.index()];
+                if let bald_resolve_types::Definition::Section(definition) = global.def
+                    && schedule.scheduled_definitions.insert(id)
+                {
+                    let position = order.file_position(definition.file).unwrap_or(0);
+                    schedule.definitions.push(std::cmp::Reverse((position, id)));
+                }
                 schedule.events.push((0, bald_layout_dyn_demand::RegularEvent::Demand(global.name(), false)));
             }
-        } else if global.is_none_or(|global| {
+        } else if resolution.lookup(name).is_none_or(|global| {
             matches!(global.def, bald_resolve_types::Definition::Dynamic { source, .. } if source.dso().is_some())
         }) && let Some((&name, _)) = dsos.iter().find_map(|dso| dso.defs.get_key_value(name))
         {

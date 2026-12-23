@@ -117,6 +117,7 @@ pub struct SectionOptions<'a> {
     pub unique_orphans: bool,
     pub emit_relocs: bool,
     pub eh_frame_hdr: bool,
+    pub eh_frame_hdr_implied: bool,
     pub no_ld_generated_unwind_info: bool,
     /// `--zero-to-bss`, `--relocatable-merge-sections`, `--discard-section`.
     pub zero_to_bss: bool,

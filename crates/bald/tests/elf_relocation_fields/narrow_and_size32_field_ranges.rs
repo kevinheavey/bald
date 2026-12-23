@@ -53,3 +53,40 @@ fn size32_ranges_follow_each_personality() {
         each_linker(&t, &[&object], gnu, lld, |data| assert_eq!(data[..4], expected, "{name}"));
     }
 }
+
+/// Nothing extends an x86 `R_*_PC8`/`PC16`, a RISC-V conditional branch, an
+/// s390x `je` or, in LLD's mode, a PPC32 `beq` to another section. The room
+/// an incremental link leaves after each `.text` section put the targets out
+/// of reach, and links failed that both linkers and a plain link accept.
+#[test]
+fn incremental_slots_keep_every_short_branch_in_reach() {
+    let Some(t) = AsmLinks::ready(&["clang"], false) else { return };
+    let cases = [
+        ("x86_64", ".byte 0xeb\n.reloc ., R_X86_64_PC8, last-1\n.byte 0", 5),
+        ("x86_64", ".byte 0x66, 0xe9\n.reloc ., R_X86_64_PC16, last-2\n.short 0", 1400),
+        ("i386", ".byte 0xeb\n.reloc ., R_386_PC8, last\n.byte -1", 5),
+        ("riscv64", ".option norelax\n.reloc ., R_RISCV_BRANCH, last\n.word 0x00050063", 176),
+        ("s390x", "je last", 2800),
+        ("powerpc", "beq last", 1400),
+    ];
+    for (index, (arch, branch, filler)) in cases.into_iter().enumerate() {
+        let fillers: String = (0..20).map(|i| format!(".section .text.f{i},\"ax\"\n.zero {filler}\n")).collect();
+        let object = t.obj_for(
+            &format!("short{index}"),
+            &format!("{arch}-linux-gnu"),
+            &[],
+            &format!(
+                ".globl _start, last\n.hidden last\n.text\n_start: {branch}\n{fillers}\
+                 .section .text.last,\"ax\"\nlast: .zero 8\n"
+            ),
+        );
+        // GNU ld needs to be told of i386.
+        let emulation: &[&str] = if arch == "i386" { &["-m", "elf_i386"] } else { &[] };
+        for personality in ["ld.bfd", "ld.lld"] {
+            for incremental in ["--no-incremental", "--incremental"] {
+                let args = [emulation, &[incremental, "--emit-relocs", &object]].concat();
+                t.link_ok(&t.bald(personality), &args);
+            }
+        }
+    }
+}

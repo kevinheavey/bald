@@ -52,10 +52,26 @@ pub fn path_key(path: &Path) -> Result<PathBuf> {
     let Some(parent) = absolute.parent() else {
         return Ok(absolute);
     };
-    let parent = std::fs::canonicalize(parent).map_err(|error| {
-        io_msg(error, format!("cannot resolve parent directory for output file {}", absolute.display()))
-    })?;
+    let parent = match std::fs::canonicalize(parent) {
+        Ok(parent) => parent,
+        // A process may work in a directory below one it cannot search, as
+        // after `sudo -u`: relative names open there, but no absolute one.
+        #[cfg(unix)]
+        Err(_) if let Ok(directory) = std::fs::metadata(relative_parent(path)) => {
+            use std::os::unix::fs::MetadataExt as _;
+            PathBuf::from(format!("{}:{}", directory.dev(), directory.ino()))
+        }
+        Err(error) => {
+            let message = format!("cannot resolve parent directory for output file {}", absolute.display());
+            return Err(io_msg(error, message));
+        }
+    };
     Ok(absolute.file_name().map_or(parent.clone(), |name| parent.join(name)))
+}
+
+#[cfg(unix)]
+fn relative_parent(path: &Path) -> &Path {
+    path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."))
 }
 
 /// After renaming `path` to `working`: the file moved must be `file`, the one

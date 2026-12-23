@@ -47,8 +47,9 @@ impl<'link> Candidate<'link> {
                 // has (COMDAT copies of inline functions and their statics)
                 // will then bind to the IR's, which must stay global: an
                 // internalized copy leaves the member's references undefined.
+                // So must an IR definition only the member refers to.
                 for symbol in symbols {
-                    if let LazySym::Def(name) = symbol
+                    if let LazySym::Def(name) | LazySym::StrongUndef(name) | LazySym::WeakUndef(name) = symbol
                         && preserve(name)
                     {
                         native.references.insert(name);

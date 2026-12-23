@@ -186,7 +186,7 @@ pub fn configure_dynamic_sections(
     } else {
         None
     };
-    let init_fini = configure_init_fini(outsecs, resolution, policy.init, policy.fini);
+    let init_fini = configure_init_fini(outsecs, resolution, policy.init, policy.fini, lld);
     let (dt_flags, dt_flags_1) = configure_dynamic_flags(
         got,
         (opts.shared, opts.pie, lld, opts.arch),
