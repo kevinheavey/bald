@@ -394,7 +394,8 @@ pub fn apply_script_order(
         let class_header =
             os.class_reference.then(|| bald_layout_section_init::classes::header(sc, os.name.as_bytes())).flatten();
         let retained = lld
-            && (addressed.contains(os.name.as_bytes())
+            // Of several descriptions with one name, a reference means the first.
+            && (addressed.contains(os.name.as_bytes()) && sc.output_index(os.name.as_bytes()) == Some(ci)
                 || os
                     .addr
                     .iter()

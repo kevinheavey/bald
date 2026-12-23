@@ -102,6 +102,23 @@ fn an_empty_repeated_description_does_not_set_later_load_addresses() {
     }
 }
 
+/// The same reference does not keep an empty second description of a section
+/// that the first one fills.
+#[test]
+fn a_reference_does_not_keep_an_empty_repeated_description() {
+    let case = Case::scripted(
+        ".text\n.globl _start\n_start: nop\n.data\n.quad 2\n",
+        "SECTIONS { . = 0x10000; .text : { *(.text) } . = 0x20000; .data : { *(.data) }\n\
+         .data : AT(ADDR(.data)) { *(.none) } .late : { LONG(1) } }\n",
+    );
+    for linker in ["ld", "ld.lld"] {
+        case.link(linker, &[]);
+        let sections = case.readelf("-SW");
+        assert_eq!(sections.matches(" .data ").count(), 1, "{linker}:\n{sections}");
+        assert_eq!(case.loads().len(), 2, "{linker}");
+    }
+}
+
 /// A section's name in an expression means its first description, also when
 /// nothing fills that one and GNU ld gives it no output section.
 #[test]
