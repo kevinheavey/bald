@@ -10,6 +10,9 @@
 "core.iter.adapters.step_by.StepBy.Insts.CoreIterTraitsIteratorIterator.try_fold" = "fail"
 "bald_pe_write_types.OutputSectionId" = "Unit"
 "bald_pe_auto_import_loader.Reserved" = "Unit"
+"bald_error.Diagnostic" = "Unit"
+"bald_error.Diagnostic.new" = "fun _ _ => ok ()"
+"alloc.vec.Vec.Insts.CoreCmpPartialEqShared0Array.eq" = "fun v a => alloc.vec.partial_eq.PartialEqVec.eq corecmpPartialEqInst v (.from a.val (by scalar_tac))"
 "Bool.Insts.Anyhow__privateNotBool.not" = "fun b => ok (!b)"
 "bald_error.implementation.integer_context" = "fun _ _ => ok ()"
 "Pair.Insts.CoreDefaultDefault.default" = "do let a ← defaultDefaultInst.default; let b ← defaultDefaultInst1.default; ok (a, b)"
@@ -130,3 +133,21 @@ types = ["std.path.PathBuf"]
 functions = ["std.path.PathBuf.Insts.CoreCloneClone.clone"]
 cases = "IndexingCases"
 modules = { IndexingOnly = ["adapter_exact", "index_only_exact"] }
+
+[pdb-msf-write]
+roots = ["crate::write::allocate_blocks", "crate::write::select_format", "crate::write::mark_pages_used"]
+exclude = ["core::ops::try_trait::Residual"]
+cases = "PageCases"
+modules = { Straight = [], IteratorStream = [], ScanOn = [], PageRuns = ["allocate_exact", "pages_first"], PageFormat = ["format_exact"], PageMaps = ["marks_exact"] }
+
+[pe-pseudo-reloc]
+roots = ["crate::Table::apply_narrow_address"]
+include = ["bald_pe_fast_reloc::_", "bald_binary_read::endian::_", "bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW", "bald_coff_types::_"]
+cases = "PseudoCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], PseudoField = ["narrow_exact"] }
+
+[pe-write-validate]
+roots = ["crate::too_wide"]
+include = ["bald_coff_types::_"]
+cases = "HeaderWidthCases"
+modules = { HeaderWidths = ["wide_exact"] }

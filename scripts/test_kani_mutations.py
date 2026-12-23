@@ -417,7 +417,7 @@ class Mutations(unittest.TestCase):
             "OPT2": "crates", "OPT5": "crates", "OPT6": "crates", "RES9": "crates",
             "MAC4": "crates", "MAC6": "crates",
             "MEM10": "dense",
-            "PE5": "crates", "PE7": "crates", "PE8": "crates",
+            "PDB1": "crates", "PE3": "crates", "PE5": "crates", "PE7": "crates", "PE8": "crates",
             "PUB1": "crates", "PUB4": "crates",
             "WAS1": "wasm-reuse", "WAS4": "wasm-reuse", "WAS6": "wasm", "WAS7": "wasm-reuse",
         })

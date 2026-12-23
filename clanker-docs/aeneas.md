@@ -1001,6 +1001,19 @@ Smaller PE rules, which replaced Kani proofs with fixed sizes or a few inputs:
   exception records of exactly the functions that start in a range, from a table of any size.
 - [IndexingOnly](../verification/aeneas/IndexingOnly.lean): only a ThinLTO link that stops
   after indexing passes its list and side outputs to the backend.
+- [PseudoField](../verification/aeneas/PseudoField.lean): a 32-bit address may wrap only at the
+  relocations that the table for MinGW's runtime lists, and gets its base relocation there.
+- [HeaderWidths](../verification/aeneas/HeaderWidths.lean): only i386 refuses stack and heap
+  sizes, and only those over 32 bits.
+
+For PDB files, from `bald-pdb-msf-write`:
+
+- [PageRuns](../verification/aeneas/PageRuns.lean): a stream gets the first pages that no
+  free-page map uses, for any cursor and count.
+- [PageFormat](../verification/aeneas/PageFormat.lean): the page size is the first whose
+  directory fits and whose file, laid out by that allocator, is within LLVM's bound.
+- [PageMaps](../verification/aeneas/PageMaps.lean): both copies of the free-page map mark
+  exactly the file's pages as used. The parallel copying of the streams is not covered.
 
 The theorems on imports, delay imports and exports assume that the plan is sound: its parts are inside the table and do not overlap,
 strings have no zero byte, export names are sorted and distinct, and addresses fit. The
@@ -1027,6 +1040,7 @@ These parts of PE imports, exports and base relocations have no theorem:
   thunks into place.
 - MinGW's auto-import and pseudo-relocation tables (`bald-pe-auto-import-loader`,
   `bald-pe-pseudo-reloc`) are read by its runtime, which the reference does not describe.
+  `PseudoField` covers only the narrow fields of relocations that the table lists.
 
 #### Mach-O unwind tables and frames
 

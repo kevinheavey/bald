@@ -45,7 +45,6 @@ bald-elf-incr-endbr = 105
 # Local estimates for the installation and page-boundary suites.
 # Two concurrent archive rollback and undo log checks.
 bald-macho-patch-saved = 55
-bald-pdb-msf-write = 90
 # Includes the scans, traversal and loader induction (X81, X100, X104–X105, X126–X127).
 bald-args-parse-a = 285
 # Scale the mean of runs 49621559645, 49626612068 and 49640437227
@@ -92,8 +91,6 @@ bald-gc-unwind = 40
 bald-lld-lto-options = 15
 bald-macho-core = 40
 bald-macho-fat = 60
-bald-pe-pseudo-reloc = 45
-bald-pe-write-validate = 50
 bald-section-hints = 50
 bald-validate-slots = 10
 
@@ -275,7 +272,6 @@ malformed_origin_never_dispatches_record_slots = 15
 materialized_members_only_pass_strong_references = 10
 named_gaps_require_the_complete_discarded_prefix = 10
 newly_armed_sources_reach_the_least_closed_set = 40
-only_reserved_ordinals_authorize_wrapping_fields = 50
 optional_records_preserve_order_and_origin = 25
 ordered_rows_require_the_exact_module_and_symbol_counts = 65
 ordinary_amd64_rel32_writes_only_representable_displacements = 70
