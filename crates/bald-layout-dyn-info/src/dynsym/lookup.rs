@@ -41,7 +41,7 @@ fn image(par: &Par, mask: u8) -> Vec<u64> {
         b"\0X\0Y\0Z\0".to_vec(),
         &resolution,
         &[],
-        DynsymPolicy { scripted: false, lld: false, shared: true, export_dynamic: false, hash_style: HashStyle::Gnu },
+        DynsymPolicy { scripted: false, lld: false, shared: true, hash_style: HashStyle::Gnu, versioned: false },
         DynsymInputs {
             copies: &[],
             exports: &exports,

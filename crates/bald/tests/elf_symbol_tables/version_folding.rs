@@ -153,6 +153,35 @@ fn losing_default_version_still_constrains_visibility() {
     }
 }
 
+/// The dynamic symbol table of a library with 4,096 exports is built in
+/// parallel, which kept the version in the name of a versioned global that an
+/// unversioned definition won: no program could bind to `foo`.
+#[test]
+fn large_libraries_keep_versions_out_of_dynamic_names() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let plain = t.object("plain.s", ".text\n.globl foo\n.type foo,@function\nfoo: ret\n");
+    let versioned = t.object(
+        "versioned.s",
+        ".text\n.weak impl\n.protected impl\n.type impl,@function\nimpl: ret\n.symver impl,foo@@V\n",
+    );
+    let exports: String = (0..4_096).map(|export| format!(".globl e{export}\ne{export}: ret\n")).collect();
+    let exports = t.object("exports.s", &format!(".text\n{exports}"));
+    t.write("v.map", "V { };\n");
+    let script = format!("--version-script={}", t.path("v.map").display());
+    let small = &[&*versioned, &*plain][..];
+    for inputs in [small, &[&versioned, &plain, &exports]] {
+        let out = link(&t, inputs, &["-shared", &script]);
+        assert!(out.status.success(), "{out:?}");
+        let symbols = readelf_stdout(&["--dyn-syms", "-W"], &t.path("out"));
+        let foo: Vec<_> = symbols
+            .lines()
+            .filter_map(|line| line.split_whitespace().last())
+            .filter(|name| name.starts_with("foo"))
+            .collect();
+        assert_eq!(foo, ["foo@@V"]);
+    }
+}
+
 #[test]
 fn versioned_weak_definition_cannot_change_the_tls_model() {
     let Some(mut t) = TestDir::x86_64() else { return };
