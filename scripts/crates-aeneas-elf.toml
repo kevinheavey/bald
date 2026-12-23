@@ -194,6 +194,15 @@ fun pieces piece width =>
       ok (.from (pieces.val ++ [(piece, width)]) (by simp; omega),
         fun v => (.from v.val.dropLast (by have := v.property; simp; omega), (v.val.getLast?.map (·.1)).getD piece))
     else fail .panic"""
+"anyhow.Error.Insts.CoreConvertFrom.from" = "fun _ => ok ()"
+"anyhow.Ok" = "fun x => ok (.Ok x)"
+"bald_error_core.Error" = "Unit"
+"bald_error.message" = "fun _ _ => ok ()"
+"bald_error.unsupported" = "fun _ => ok ()"
+"bald_error_core.Error.into_anyhow" = "fun _ => ok ()"
+"bald_error_core.Error.Insts.CoreFmtDisplay.fmt" = "fun _ f => ok (.Ok (), f)"
+"bald_error_core.Error.Insts.CoreFmtDebug.fmt" = "fun _ f => ok (.Ok (), f)"
+"U8.Insts.CoreFmtLowerHex.fmt" = "fun _ f => ok (.Ok (), f)"
 
 [bucket-sort]
 roots = ["crate::prefixes", "crate::advance"]
@@ -810,3 +819,16 @@ include = ["bald_input_types::_", "bald_input_origin::Origin", "bald_input_origi
 types = ["bald_global_name.ShortBytes", "bald_input_decompress.sections.Overrides", "bald_input_facts.section_sizes.SectionSizes", "bald_input_facts.symbol_features.SymbolFeatures", "bald_input_relocations.lazy.LazyRelocations", "bald_input_relocations.RelaTables", "bald_input_storage.LinkStorage", "bald_section_class.SectionClass", "bald_section_class.features.NameFlags", "bald_section_class.features.SectionFeatures"]
 cases = "SymbolStepCases"
 modules = { Straight = [], SymbolStep = ["step_exact"], SymbolWalk = ["settled"], SymbolWinner = ["winner_exact"] }
+
+[eh-frame-pc-begin]
+roots = ["crate::decode_pc_begin_in", "crate::range_extent"]
+include = ["bald_binary_read::_"]
+cases = "FramePcCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], FramePc = ["decodes", "covers"] }
+
+[eh-frame-hdr]
+roots = ["crate::write"]
+include = ["bald_binary_write::signed32"]
+parallel = true
+cases = "FrameHeaderCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], FrameHeader = ["written", "refers"] }

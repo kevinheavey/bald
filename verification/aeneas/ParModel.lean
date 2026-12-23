@@ -149,6 +149,18 @@ structure rayon.iter.FromParallelIterator (Self Item : Type) where
 structure rayon.iter.ParallelExtend (Self Item : Type) where
   extend_items : Self → Items Item → Result Self
 
+/-- The values that let the other work go on, and the one for nothing more to say. -/
+structure rayon.iter.private.Try (Self Output : Type) where
+  passes : Self → Bool
+  from_output : Output → Self
+
+def core.result.Result.Insts.RayonIterPrivateTryTResultNeverE (T E : Type) :
+    rayon.iter.private.Try (core.result.Result T E) T where
+  passes
+    | .Ok _ => true
+    | .Err _ => false
+  from_output := .Ok
+
 /-- An iterator that is already parallel keeps its `Par`. -/
 def rayon.iter.IntoParallelIterator.Blanket {Self Item : Type} (inst : rayon.iter.ParallelIterator Self Item) :
     rayon.iter.IntoParallelIterator Self Self Item where
@@ -580,6 +592,26 @@ instance {Self F Item Back : Type} [lends : Lends Self Back] : ForEach (Writes F
 def for_each.default {Closure Self F Item Out : Type} [each : ForEach Closure Self F Item Out]
     (inst : rayon.iter.ParallelIterator Self Item) (fn : Closure) (i : Self) (f : F) : Result Out :=
   each.run fn inst i f
+
+/-- `try_for_each` stops at some value that ends the work, and leaves open which other
+items are done. So this fails then, and gives a result only if every call passes. -/
+class TryEach (Closure Self F Item R : Type) (Out : outParam Type) where
+  run : Closure → rayon.iter.ParallelIterator Self Item → rayon.iter.private.Try R Unit → Self → F → Result Out
+
+instance {Self F Item R Back : Type} [lends : Lends Self Back] :
+    TryEach (Writes F Item (R × Back)) Self F Item R (R × Self) where
+  run fn inst try_ i f := do
+    let items ← inst.drive i
+    let out ← each (fn.call f) items.all
+    if out.all (try_.passes ·.1) then
+      let i ← lends.put i (out.map (·.2))
+      ok (try_.from_output (),i)
+    else fail .undef
+
+def try_for_each.default {Closure Self F Item R Out : Type} [each : TryEach Closure Self F Item R Out]
+    (inst : rayon.iter.ParallelIterator Self Item) (fn : Closure) (try_ : rayon.iter.private.Try R Unit) (i : Self) (f : F) :
+    Result Out :=
+  each.run fn inst try_ i f
 
 /-- Each half goes to its own collection, in order. -/
 def unzip.default {Self A B FromA FromB : Type} (inst : rayon.iter.ParallelIterator Self (A × B)) {Item : Type}

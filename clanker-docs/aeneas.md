@@ -875,6 +875,8 @@ Lean reports.
   into `Writes`, and `for_each` puts each result back in its own place.
 - The model runs a closure on every item, also where Rayon stops early. So it may fail where Rust
   returns, and never the other way round.
+- `try_for_each` has a result in the model only if every call succeeds. Rust does not say which
+  other items are done when one fails.
 
 [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists what this assumes of Rayon and
 the compiler. Proofs of these functions show how to use the model:
@@ -883,6 +885,7 @@ the compiler. Proofs of these functions show how to use the model:
 | --- | --- | --- |
 | `map` and `collect` | `page_hashes` in `bald-macho-sign` | [MachoPageHash](../verification/aeneas/MachoPageHash.lean) |
 | `chunks_mut`, `zip` and `for_each` | `par_copy` in `bald-output-dyn-symbols` | [DynSymbolsCopy](../verification/aeneas/DynSymbolsCopy.lean) |
+| `chunks_mut`, `zip` and `try_for_each` | `write` in `bald-eh-frame-hdr` | [FrameHeader](../verification/aeneas/FrameHeader.lean) |
 | `chunks`, `zip` and `all` | `same` in `bald-pe-incr-selection` | [ImageSame](../verification/aeneas/ImageSame.lean) |
 | `unzip` | `focus` in `bald-resolve-demand-state` | [FocusLibraries](../verification/aeneas/FocusLibraries.lean) |
 | `reduce` | `defined_types` in `bald-resolve-dso-types` | [DefinedTypes](../verification/aeneas/DefinedTypes.lean) |
@@ -1092,6 +1095,16 @@ more than 13 GB of memory and is killed. The theorems start from the rows. The
 [linker comparison](link-wasm.md#linking) and the proved
 [checker of whole links](wasm-link-meaning.md) cover the choice of rows on programs. `imports::run`,
 which orders and merges imports, writes no bytes.
+
+For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF link, `--format elf` proves:
+
+- [FramePc](../verification/aeneas/FramePc.lean): for each pointer encoding of an FDE that the
+  reference's reader accepts, `decode_pc_begin_in` finds the same code address, and `range_extent`
+  the same size. Only an empty range is reported as empty.
+- [FrameHeader](../verification/aeneas/FrameHeader.lean): `bald_eh_frame_hdr::write` fills every field of
+  a little-endian `.eh_frame_hdr` with the value that `Frames.encodeGroups` gives it, for any number
+  of threads. The theorem takes the rows in the order of the reference's index, and offsets that the
+  reference accepts.
 
 For Mach-O, `--format macho` reads [crates-aeneas-macho.toml](../scripts/crates-aeneas-macho.toml)
 and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations.tsv):
