@@ -121,7 +121,7 @@ load Aeneas and Mathlib before it reads a proof.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 326 Kani harnesses:
+The suite replaced 331 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -436,6 +436,25 @@ The suite replaced 326 Kani harnesses:
   [PackedRows](../verification/aeneas/PackedRows.lean): the encoder writes the shortest signed
   LEB128 differences, from which a loader rebuilds every record, for any number of records in
   either class (Kani checked two).
+- [ExidxRows](../verification/aeneas/ExidxRows.lean): which entries become rows of ARM's exception
+  index, for any number of entries and reserved slots (Kani checked three). Every slot gets a row,
+  rows stay in order, merging keeps what each address unwinds to, and the end marker stays last.
+  [ExidxBytes](../verification/aeneas/ExidxBytes.lean): where the slots are, and that each row's two
+  words decode to the row in its slot, in either byte order, with no other byte changed. An error
+  names the first row that is out of reach. That the caller cuts the table out of the image
+  and passes the ranges of the section is not proved.
+- [PreviewBytes](../verification/aeneas/PreviewBytes.lean) and
+  [PreviewRead](../verification/aeneas/PreviewRead.lean): a read of an image before its patch is
+  written gives the bytes that the patch will leave, for any list of checked operations and any
+  range (Kani checked one field, and one window with one field). The index can only skip
+  operations that change no byte of the range. What `Index::overlapping` finds is a hypothesis,
+  which `RangeTree` proves. Slack that instructions fill is left out.
+- [CieRead](../verification/aeneas/CieRead.lean): the reader of common information entries finds
+  the FDE, LSDA and personality encodings that a short reader of byte lists does, or the same
+  error at the same offset, for any record (Kani checked records of 20 and 28 bytes). The
+  scanner's short cut for `zR` records changes nothing, and the scanner agrees with the reader
+  that patches use. [CieReader](../verification/aeneas/CieReader.lean) has the reader's steps, on
+  top of the [LEB128 proofs](../verification/aeneas/LebSigned.lean).
 - [SectionStep](../verification/aeneas/SectionStep.lean): `place_label` gives an
   output section the address and file offset of the [placement model](dyn-place.md),
   and refuses exactly what overflows. The words reserved in a lazy GOT end on the

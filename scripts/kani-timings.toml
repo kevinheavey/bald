@@ -20,10 +20,7 @@ bald-macho-commands = 60
 # and CFI suites use rounded local estimates pending hosted timings.
 # Local Kani 0.68 estimates for suites with X86–X93. For the rewriter
 # add the new CIE check to the existing CFI suite estimate.
-bald-eh-frame-read = 90
 bald-eh-frame-rewrite = 120
-# Local solver costs for unwind table checks.
-bald-arm-exidx = 45
 # Mach-O signature sizing and the PE padding checks (local Kani 0.68).
 # Local suite time with two concurrent cache decoder checks.
 bald-input-format = 70
@@ -83,13 +80,9 @@ bald-elf-replace-reloc-riscv64 = 8
 
 
 # Hosted runs 49137010382 and 49150304998, mean suite time rounded
-# to five seconds. Use just the latter for the extended output patch
-# proofs, which changed between runs.
+# to five seconds.
 # Structural copies and file writes.
 bald-elf-replace-elf = 100
-# Still 130 after scaling 211 seconds in run 49751306657 by the
-# local four-worker to two-worker time ratio (234 / 382).
-bald-output-patch = 295
 # Mean of runs 49621559645, 49626612068 and 49640437227 scaled by
 # the local two-worker time ratio (348 / 644), rounded to five seconds.
 bald-wasm-compress = 50
@@ -149,14 +142,12 @@ version_memo_cannot_change_a_rewritten_symtab_binding = 10
 # of edits plus one baseline as above. The revised X159 uses the default.
 a_rejected_store_exposes_exactly_the_completed_prefix = 20
 block_hints_partition_actual_records = 75
-disjoint_patch_preview_matches_application_and_fresh_bytes = 300
 driver_roots_respect_definition_and_input_kind = 75
 indexed_llvm_keeps_the_list_and_selects_regular_output = 30
 instruction_cuts_preserve_the_live_prefix_and_latest_call = 5
 legacy_permutation_preserves_relr_coordinates = 5
 mixed_operands_preserve_set_location_offsets = 120
 named_and_ordered_bits_match_each_module = 140
-one_field_preview_and_application_match_fresh_bytes = 165
 only_the_first_demand_in_an_offer_extracts = 5
 # X196 took 56 seconds locally for the baseline and mutation together.
 partial_table_marker_preserves_unrelocated_calls_at_zero = 30
@@ -182,12 +173,10 @@ separate_symbol_operands_follow_the_dialect_and_file_kind = 105
 section_symbol_assert_preserves_the_counter = 15
 rewritten_unwind_table_is_visible_in_full_and_reserve_is_zeroed = 20
 only_dso_references_to_nonexportable_claims_are_removed = 25
-exidx_merge_respects_every_boundary_and_terminal = 35
 only_mapped_nonempty_tables_reach_the_planner = 25
 retiring_the_plan_only_changes_contributing_sections = 55
 explicit_padding_is_never_a_machine_default = 115
 # X86–X93 use local clean and fault runs until hosted timings are available.
-version_four_sizes_precede_the_scan_fields = 80
 cie_rewrite_changes_exactly_the_fde_encoding = 50
 
 a_relaid_entry_keeps_the_weak_call_to_the_moved_callee = 90

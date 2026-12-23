@@ -23,7 +23,7 @@ pub struct DataAlignment(i64);
 impl DataAlignment {
     #[inline]
     pub fn read(bytes: &[u8], at: &mut usize) -> std::result::Result<Self, Leb128Error> {
-        bald_binary_read::leb128::read_sleb128(bytes, at).map(Self)
+        Ok(Self(bald_binary_read::leb128::read_sleb128(bytes, at)?))
     }
     pub const fn value(self) -> i64 {
         self.0
@@ -207,6 +207,28 @@ fn parse_cie<const PATCH: bool>(cie_bytes: &[u8], absptr: usize, scan: Augmentat
     // Skip length (4) + CIE id (4).
     let body = cie_bytes.get(8..).ok_or(CieError { offset: 0, kind: CieErrorKind::Truncated })?;
     let mut r = Reader::new(body, 8);
+    let (version, aug) = version_and_letters::<PATCH>(&mut r, absptr, scan)?;
+    factors(&mut r, version)?;
+    // Without the 'z' length prefix the data follows inline, as LLD reads it.
+    let sized = aug.first() == Some(&b'z');
+    if PATCH
+        && !sized
+        && let Some(&letter) = aug.first()
+    {
+        return Err(r.fail(CieErrorKind::UnsupportedAugmentation(letter)));
+    }
+    let mut data = if sized { augmentation_data(&mut r)? } else { r };
+    let cie = Cie { fde: DW_EH_PE_ABSPTR, augmented: sized, ..Cie::default() };
+    letters::<PATCH>(&aug[usize::from(sized)..], &mut data, absptr, scan, cie)
+}
+
+/// The version and the augmentation string, and version 4's address layout.
+#[inline]
+fn version_and_letters<'a, const PATCH: bool>(
+    r: &mut Reader<'a>,
+    absptr: usize,
+    scan: AugmentationScan,
+) -> Result<(u8, &'a [u8])> {
     let version = r.u8()?;
     // LLD accepts only versions 1 and 3. GNU also reads DWARF 4 CIEs.
     let dwarf4 = version == 4 && scan == AugmentationScan::All;
@@ -221,54 +243,63 @@ fn parse_cie<const PATCH: bool>(cie_bytes: &[u8], absptr: usize, scan: Augmentat
             return Err(r.fail(CieErrorKind::UnsupportedVersion(version)));
         }
     }
+    Ok((version, aug))
+}
+
+/// Skip the alignment factors and the return address register.
+#[inline]
+fn factors(r: &mut Reader<'_>, version: u8) -> Result<()> {
     r.uleb()?; // code alignment factor
     let _: DataAlignment = r.data_alignment()?;
     if version == 1 {
-        r.u8()?; // return address register
+        r.u8()?;
     } else {
         r.uleb()?;
     }
+    Ok(())
+}
 
-    // Without the 'z' length prefix the data follows inline, as LLD reads it.
-    let sized = aug.first() == Some(&b'z');
-    if PATCH
-        && !sized
-        && let Some(&letter) = aug.first()
-    {
-        return Err(r.fail(CieErrorKind::UnsupportedAugmentation(letter)));
-    }
-    let mut cie = Cie { fde: DW_EH_PE_ABSPTR, augmented: sized, ..Cie::default() };
-    let mut augmentation = if sized {
-        // A length beyond usize is longer than the CIE itself.
-        let augmentation_len = usize::try_from(r.uleb()?).map_err(|_| r.fail(CieErrorKind::Truncated))?;
-        let base = r.position();
-        Reader::new(r.bytes(augmentation_len)?, base)
-    } else {
-        r
-    };
-    for &c in &aug[usize::from(sized)..] {
-        match c {
-            b'L' => {
-                cie.lsda = Some(augmentation.u8()?);
-            }
-            b'P' => {
-                let enc = augmentation.u8()?;
-                if PATCH {
-                    cie.personality = Some((augmentation.position(), enc));
-                }
-                augmentation.skip_encoded_ptr::<PATCH>(enc, absptr)?;
-            }
-            b'R' => {
-                cie.fde = augmentation.u8()?;
-                if scan == AugmentationScan::UntilFirstR {
-                    break;
-                }
-            }
-            b'S' | b'B' | b'G' => {}
-            c => return Err(augmentation.fail(CieErrorKind::UnsupportedAugmentation(c))),
+/// The augmentation data, whose length comes first.
+#[inline]
+fn augmentation_data<'a>(r: &mut Reader<'a>) -> Result<Reader<'a>> {
+    // A length beyond usize is longer than the CIE itself.
+    let len = usize::try_from(r.uleb()?).map_err(|_| r.fail(CieErrorKind::Truncated))?;
+    let base = r.position();
+    Ok(Reader::new(r.bytes(len)?, base))
+}
+
+/// Read the field that each letter of the augmentation string stands for.
+#[inline]
+fn letters<const PATCH: bool>(
+    aug: &[u8],
+    data: &mut Reader<'_>,
+    absptr: usize,
+    scan: AugmentationScan,
+    mut cie: Cie,
+) -> Result<Cie> {
+    for &letter in aug {
+        cie = field::<PATCH>(letter, data, absptr, cie)?;
+        if letter == b'R' && scan == AugmentationScan::UntilFirstR {
+            break;
         }
     }
     Ok(cie)
+}
+
+#[inline]
+fn field<const PATCH: bool>(letter: u8, data: &mut Reader<'_>, absptr: usize, cie: Cie) -> Result<Cie> {
+    match letter {
+        b'L' => Ok(Cie { lsda: Some(data.u8()?), ..cie }),
+        b'P' => {
+            let enc = data.u8()?;
+            let personality = if PATCH { Some((data.position(), enc)) } else { cie.personality };
+            data.skip_encoded_ptr::<PATCH>(enc, absptr)?;
+            Ok(Cie { personality, ..cie })
+        }
+        b'R' => Ok(Cie { fde: data.u8()?, ..cie }),
+        b'S' | b'B' | b'G' => Ok(cie),
+        letter => Err(data.fail(CieErrorKind::UnsupportedAugmentation(letter))),
+    }
 }
 
 #[cfg(test)]

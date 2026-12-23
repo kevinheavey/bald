@@ -223,3 +223,20 @@ MergeRelocated	merge-eligibility	src/lib.rs	if has_relocs {	if has_relocs && dat
 MergeOpen	merge-eligibility	src/lib.rs	.all(|&b| b == 0)	.all(|&b| b != 1)	some false	some true	MergeEligible	mergeable_exact
 MergeUneven	merge-eligibility	src/lib.rs	(data.len() as u64).is_multiple_of(entsize) &&	!data.is_empty() &&	some false	some true	MergeEligible	mergeable_exact
 MergePower	merge-eligibility	src/lib.rs	if !shdr.sh_addralign.max(1).is_power_of_two() {	if shdr.sh_addralign == 3 {	some false	some true	MergeEligible	mergeable_exact
+X97	arm-exidx	src/rows.rs	    if kept < slots {	    if false && kept < slots {	some [(0x1000, 0x80a8b0b0), (0x100c, 1), (0x1014, 1)]	some [(0x1000, 0x80a8b0b0), (0x100c, 1), (0x1010, 1)]	ExidxRows	choose_exact
+ExidxMerge	arm-exidx	arm-exidx-walk:src/lib.rs	self.merge && self.last == Some(unwind)	self.last == Some(unwind)	none	some [(0x1000, 0x80a8b0b0), (0x1020, 1)]	ExidxRows	choose_exact
+ExidxSpare	arm-exidx	src/rows.rs	            if spare > 0 {	            if spare > 1 {	some [(0x1000, 0x80a8b0b0), (0x100c, 1), (0x1010, 1)]	some [(0x1000, 0x80a8b0b0), (0x100c, 1)]	ExidxRows	choose_exact
+ExidxLeading	arm-exidx	src/rows.rs	entries[leading];	entries[i];	some [(0x1010, 0x80a8b0b0), (0x1010, 0x80a8b0b0), (0x1020, 1)]	some [(0x1000, 1), (0x1010, 0x80a8b0b0), (0x1020, 1)]	ExidxRows	choose_exact
+ExidxSecond	arm-exidx	src/rows.rs	extab.wrapping_sub(at + 4)	extab.wrapping_sub(at)	some [170, 170, 170, 170, 252, 239, 255, 127, 248, 15, 0, 0, 170, 170, 170, 170]	some [170, 170, 170, 170, 252, 239, 255, 127, 252, 15, 0, 0, 170, 170, 170, 170]	ExidxBytes	fill_exact
+ExidxOrder	arm-exidx	src/rows.rs	if big { word.to_be_bytes() } else { word.to_le_bytes() }	if big { word.to_le_bytes() } else { word.to_be_bytes() }	some [170, 170, 170, 170, 127, 255, 239, 252, 0, 0, 15, 248, 170, 170, 170, 170]	some [170, 170, 170, 170, 252, 239, 255, 127, 248, 15, 0, 0, 170, 170, 170, 170]	ExidxBytes	fill_exact
+X13	output-patch	src/preview.rs	ValidatedPatchOperation::FieldWrite(p) => Some(p.output().as_range()),	ValidatedPatchOperation::FieldWrite(_) => None,	some (1, 9)	none	PreviewRead	written_exact
+X25	output-patch	src/preview.rs	ValidatedPatchOperation::Window(p) => Some(p.slot().as_range()),	ValidatedPatchOperation::Window(_) => None,	some (10, 23)	none	PreviewRead	written_exact
+PreviewNear	output-patch	src/preview.rs	base + w.start < range.end	base + w.end < range.end	some [14, 170]	some [14, 15]	PreviewRead	read_exact
+PreviewGap	output-patch	src/preview.rs	at = output.start + window.end;	at = end;	some [170, 170, 9, 10]	some [7, 8, 9, 10]	PreviewRead	read_exact
+PreviewSlack	output-patch	src/preview.rs	destination.fill(0)	destination.fill(1)	some [12, 0]	some [12, 1]	PreviewBytes	fill_exact
+PreviewOrder	output-patch	src/preview.rs	Matches::All(0..self.operations.len())	Matches::All(1..self.operations.len())	some [170, 170, 9, 10]	some [170, 170, 170, 170]	PreviewRead	read_exact
+X92	eh-frame-read	src/augmentation.rs	if !PATCH && !matches!(version, 1 | 3) && !dwarf4 {	if !PATCH && !matches!(version, 1 | 3) {	some 27	none	CieRead	parse_exact
+CieAlign	eh-frame-read	binary-read:src/leb128.rs	payload != 0 && payload != 0x7f	payload != 0 && payload != 0x3f	some 27	none	CieNumber	signed_exact
+CieRegister	eh-frame-read	src/augmentation.rs	if version == 1 {	if version != 4 {	some 27	some 1	CieRead	parse_exact
+CiePersonality	eh-frame-read	src/augmentation.rs	DW_EH_PE_UDATA4 | DW_EH_PE_SDATA4 => self.skip(4)	DW_EH_PE_UDATA4 | DW_EH_PE_SDATA4 => self.skip(2)	some 27	some 0	CieRead	parse_exact
+CieFirst	eh-frame-read	src/augmentation.rs	&& scan == AugmentationScan::UntilFirstR {	&& scan == AugmentationScan::All {	some 27	none	CieRead	parse_exact

@@ -840,7 +840,7 @@ Counts are from 2026-12-23. Count again with
 | 103 | ELF patches: relocations and unwind records | `relink` | 42 | `elf-replace-copies`, `elf-replace-eh`, `elf-replace-reach`, `elf-replace-reloc`, `elf-replace-reloc-aarch64`, `elf-replace-reloc-riscv64`, `elf-replace-spans`, `elf-replace-unwind` |
 | 104 | ELF patches: symbols, imports and tables | `relink` | 24 | `elf-incr-endbr`, `elf-replace-arch`, `elf-replace-elf`, `elf-replace-first`, `elf-replace-imports-kept`, `elf-replace-index`, `elf-replace-population`, `elf-replace-resolve`, `elf-replace-symtab` |
 | 105 | ELF layout, scripts and dynamic tables | `elf` | 9 | `icf-refine`, `layout-bin-hinted`, `script-number` |
-| 106 | ELF relocations and unwind records | `elf` | 14 | `aarch64-errata`, `arm-exidx`, `eh-frame-read`, `eh-frame-rewrite`, `output-patch` |
+| 106 | ELF relocations and unwind records | `elf` | 9 | `aarch64-errata`, `eh-frame-rewrite` |
 
 - **Only your own crates.** If a theorem needs a change in another stream's crate, tell that
   stream in your commit message.

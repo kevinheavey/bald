@@ -337,6 +337,3 @@ mod tests {
 
 /// CIE augmentation strings and the FDE pointer encoding they declare.
 pub mod augmentation;
-
-#[cfg(kani)]
-mod proofs;
