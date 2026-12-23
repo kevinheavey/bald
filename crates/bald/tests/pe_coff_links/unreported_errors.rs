@@ -118,6 +118,40 @@ fn drectve_common_alignments_are_checked_without_commons() {
     }
 }
 
+#[test]
+fn an_image_whose_inputs_name_no_machine_warns() {
+    let Some(t) = P::with_tools() else { return };
+    // An empty resource, which starts every .res file, and one RCDATA.
+    let mut res = vec![0u8; 32];
+    res[4] = 32;
+    res[8..12].copy_from_slice(&[0xff, 0xff, 0, 0]);
+    res[12..16].copy_from_slice(&[0xff, 0xff, 0, 0]);
+    let mut data = res.clone();
+    (data[0], data[10], data[14]) = (4, 10, 1);
+    res.extend_from_slice(&data);
+    res.extend_from_slice(b"data");
+    std::fs::write(t.path("r.res"), res).unwrap();
+    std::fs::write(t.path("d.def"), "LIBRARY d\nEXPORTS\nf\n").unwrap();
+    msvc(&t, "a.obj", MAIN);
+    let warning = "/machine is not specified. x64 is assumed";
+    let dll = ["/dll", "/noentry", "/out:r.dll"];
+    for (inputs, warns) in [
+        (&["r.res"][..], true),
+        (&["/def:d.def"], true),
+        (&["r.res", "/machine:x64"], false),
+        (&["r.res", "a.obj"], false),
+    ] {
+        for command in both(&t, Flavor::LldLink) {
+            let (result, text) = output(&t, command, &[&dll[..], inputs].concat());
+            assert!(result.status.success(), "{inputs:?}: {text}");
+            assert_eq!(text.contains(warning), warns, "{inputs:?}: {text}");
+        }
+    }
+    for command in both(&t, Flavor::LldLink) {
+        assert!(!output(&t, command, &[&dll[..], &["r.res", "/wx"]].concat()).0.status.success());
+    }
+}
+
 /// Only a local symbol of a section the link leaves out may be referred to:
 /// a global one is undefined, unless another object defines it.
 #[test]

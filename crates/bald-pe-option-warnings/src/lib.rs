@@ -64,3 +64,16 @@ pub fn collect(objects: &[CoffObject<'_>], pe: &PeArgs, ld_lld: bool, warnings: 
         }
     }
 }
+
+/// lld-link's warning when neither `/MACHINE` nor an input chose the image's
+/// machine, as in a DLL of `.res` files alone.
+pub const NO_MACHINE: &str = "/machine is not specified. x64 is assumed";
+
+/// Whether [`NO_MACHINE`] holds: no object but the linker's own names a
+/// machine, and no import library's member was loaded.
+pub fn no_machine(objects: &[CoffObject<'_>], imports: bool, pe: &PeArgs) -> bool {
+    let named = |object: &CoffObject<'_>| {
+        object.header.machine != 0 && bald_coff_types::SyntheticObject::of(&object.name).is_none()
+    };
+    pe.lld_link && pe.machine.is_none() && !imports && !objects.iter().any(named)
+}

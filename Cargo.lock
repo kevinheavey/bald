@@ -17465,6 +17465,7 @@ dependencies = [
  "bald-pe-extract-types",
  "bald-pe-implib",
  "bald-pe-library-machine",
+ "bald-pe-option-warnings",
  "bald-pe-warning",
  "bald-pe-write-exports",
  "bald-pe-write-plan",
@@ -19979,6 +19980,7 @@ dependencies = [
  "bald-args-pe",
  "bald-coff",
  "bald-coff-directive-option",
+ "bald-coff-types",
  "bald-pe-warning",
  "bald-pe-write-symbols",
 ]

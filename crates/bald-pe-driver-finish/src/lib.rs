@@ -223,6 +223,9 @@ pub fn finish<'link>(
     }
     let mut warnings = load_warnings;
     bald_pe_option_warnings::collect(&objects, pe_args, ld_lld, &mut warnings);
+    if bald_pe_option_warnings::no_machine(&objects, !imports.is_empty(), pe_args) {
+        warnings.push(bald_pe_option_warnings::NO_MACHINE.into());
+    }
     // A patch builds the resources again from the `.res` files alone.
     if incremental && input_context.cache_read().is_enabled() && pe_args.pdb_stripped.is_none() {
         let merged = pe_args.manifest_embed || objects.iter().any(bald_pe_resources_read::has_resources);
