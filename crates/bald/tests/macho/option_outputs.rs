@@ -323,6 +323,47 @@ fn redirected_reexports_are_tracked_and_do_not_change_install_names() {
     assert!(String::from_utf8_lossy(&failed.stderr).contains("selected"));
 }
 
+/// The warning about a `-dylib_file` replacement that cannot be opened went
+/// straight to the terminal, so `-fatal_warnings` and `-w` did not apply.
+#[test]
+fn an_unusable_reexport_override_is_an_ordinary_warning() {
+    bald_test_support_host_tools::skip_unless!(have_arm64_clang(), "skipping: ARM64 clang unavailable");
+    let t = Md::new();
+    let object = t.cc("main.c", "int selected(void); int main(void) { return selected(); }");
+    let install = t.path("libnested.dylib");
+    let install = install.display();
+    let stub = |name: &str, exports: &str| {
+        format!(
+            "--- !tapi-tbd-v3\narchs: [ arm64 ]\nplatform: macosx\ninstall-name: {name}\nexports:\n  - archs: [ arm64 ]\n    {exports}\n...\n"
+        )
+    };
+    let umbrella = t.path("umbrella.tbd");
+    std::fs::write(&umbrella, stub("/example/libumbrella.dylib", &format!("re-exports: [ '{install}' ]"))).unwrap();
+    std::fs::write(t.path("libnested.tbd"), stub(&install.to_string(), "symbols: [ _selected ]")).unwrap();
+    let link = |extra: &[&str]| {
+        let output = bald_test_support_macho::macho::link_command()
+            .env("BALD_CACHE", t.path("cache"))
+            .arg("-o")
+            .arg(t.path("out"))
+            .args([&object, &umbrella])
+            .arg("-dylib_file")
+            .arg(format!("{install}:{}", t.path("missing").display()))
+            .args(extra)
+            .output()
+            .unwrap();
+        (output.status.success(), String::from_utf8_lossy(&output.stderr).into_owned())
+    };
+    // A relink that has nothing to do repeats the warning.
+    for _ in 0..2 {
+        let (linked, stderr) = link(&[]);
+        assert!(linked && stderr.matches("ignoring -dylib_file option").count() == 1, "{stderr}");
+    }
+    let (linked, stderr) = link(&["-w"]);
+    assert!(linked && !stderr.contains("-dylib_file"), "{stderr}");
+    let (linked, stderr) = link(&["-fatal_warnings"]);
+    assert!(!linked && stderr.contains("ignoring -dylib_file option"), "{stderr}");
+}
+
 #[test]
 fn retained_lto_object_supports_debugging_and_is_recreated() {
     bald_test_support_host_tools::skip_unless!(cfg!(target_os = "macos"), "skipping: native macOS libLTO required");
