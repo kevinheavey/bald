@@ -633,6 +633,7 @@ name = "bald-args-pe-gnu"
 version = "21.0.0"
 dependencies = [
  "bald-args-common",
+ "bald-args-elf",
  "bald-args-pe",
  "bald-args-spelling",
  "bald-driver-options",

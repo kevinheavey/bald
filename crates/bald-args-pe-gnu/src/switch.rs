@@ -59,6 +59,22 @@ fn ignore_in_relink(arg: &str) -> bool {
         || arg.starts_with("-plugin-opt=-fresolution=")
 }
 
+/// Note the `-plugin-opt=-fresolution=FILE` words among those `bald_args_plain`
+/// read into `args`: GCC names a new temporary file in every link. That reader
+/// does not tell an option from another's value, so if some such word was not
+/// an option, none is left out of the relink's identity.
+pub fn note_resolution_files<'arg>(
+    read: &[&'arg str],
+    args: &bald_args_elf::LinkingArgs,
+    ignored: &mut bald_args_common::IgnoredArgs<'arg>,
+) {
+    let named = read.iter().filter(|word| word.starts_with("-plugin-opt=-fresolution="));
+    let options = args.plugins.iter().flat_map(|(_, options)| options).chain(&args.plugin_opts);
+    if named.clone().count() == options.filter(|option| option.starts_with("-fresolution=")).count() {
+        named.for_each(|word| ignored.push(word));
+    }
+}
+
 /// Which extra names and emulation to use when resolving this word.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PrefixSearch {
