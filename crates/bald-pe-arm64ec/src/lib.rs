@@ -481,8 +481,10 @@ fn items(
     }
     islands.sort_unstable();
     islands.dedup();
+    let planned = items.len();
     for (at, offset) in islands {
-        let before = items.partition_point(|&(item_at, item_offset, ..)| (item_at, item_offset) <= (at, offset));
+        let before =
+            items[..planned].partition_point(|&(item_at, item_offset, ..)| (item_at, item_offset) <= (at, offset));
         let range = before.checked_sub(1).map(|before| items[before]).filter(|item| item.0 == at).map(|item| item.3);
         items.push((at, offset, 12, range.filter(|&range| range != Range::Data).unwrap_or(Range::Arm64)));
     }

@@ -413,6 +413,15 @@ fn output_times_moved(loaded: &Loaded<'_>, output: &std::path::Path) -> bool {
     })
 }
 
+/// Whether `path`, from a cached link's recorded misses, is a file it looked
+/// for in vain (not one of the notes kept among them) that now exists.
+pub fn miss_appeared(root: Option<&std::path::Path>, path: &str) -> bool {
+    !bald_input_cache_notes::environment::is_probe(path)
+        && !bald_input_cache_notes::null_only::is_reserved(path)
+        && bald_input_cache_notes::diagnostic(path).is_none()
+        && !bald_input_file_name::absent(&manifest::disk_path(root, path))
+}
+
 /// Whether the previous invocation completed a null or patch relink.
 pub fn recent_fast_relink(cache: CacheRead<'_>) -> bool {
     cache.loaded().is_some_and(|loaded| loaded.recent_relink)

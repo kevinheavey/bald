@@ -110,6 +110,10 @@ pub fn build_inputs(
         return Ok(Some(object));
     }
     ensure!(!merge, "cannot merge precompiled COFF resources with .res inputs that need cvtres");
+    // The converter passes over what is too short for a first resource.
+    for (path, data) in inputs.iter().zip(&resource_inputs) {
+        ensure!(!(33..64).contains(&data.len()), "{}: truncated resource file", path.display());
+    }
     let temp = temp.path();
     // The converter reads files: give it an archive member's bytes as one.
     for (at, (path, data)) in inputs.iter_mut().zip(&resource_inputs).enumerate() {

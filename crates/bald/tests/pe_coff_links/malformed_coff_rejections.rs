@@ -217,3 +217,20 @@ fn section_raw_data_past_end_of_file_is_rejected() {
         assert!(!error.is_empty(), "{case}: no diagnostic");
     }
 }
+
+/// What a crash or a full disk leaves of an object, or of a resource file.
+#[test]
+fn zeroed_objects_and_truncated_resources_are_refused() {
+    let Some(f) = Fixture::with_tools(&[]) else { return };
+    let object = f.cc("entry", ".text\n.globl entry\nentry:ret\n", Arch::X64);
+    let zeros = f.path("zeros.obj");
+    std::fs::write(&zeros, [0; 400]).unwrap();
+    let error = bald_fails(&f, "zeros", &[&object, &zeros], &[], 1);
+    assert!(error.contains("zeros.obj: not a COFF object"), "{error}");
+    let mut resources = vec![0u8; 42];
+    resources[..16].copy_from_slice(&[0, 0, 0, 0, 32, 0, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0]);
+    let truncated = f.path("cut.res");
+    std::fs::write(&truncated, resources).unwrap();
+    let error = bald_fails(&f, "cut", &[&object, &truncated], &[], 1);
+    assert!(error.contains("cut.res: truncated resource file"), "{error}");
+}

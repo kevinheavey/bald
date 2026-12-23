@@ -29,6 +29,12 @@ impl Selection {
                 object.symbols[alias].storage_class = IMAGE_SYM_CLASS_EXTERNAL;
                 object.symbols[alias].section_number = 0;
                 object.symbols[alias].value = 0;
+                // The target may be a function in its own right, which an
+                // `alias` attribute gave the lost name as well. Only a
+                // fallback the compiler made for the alias goes with it.
+                if !object.symbol_name(&object.symbols[target]).starts_with(b".weak.") {
+                    continue;
+                }
                 object.symbols[target].storage_class = IMAGE_SYM_CLASS_STATIC;
                 let section = object.symbols[target].section_number;
                 if section > 0

@@ -150,15 +150,16 @@ impl<'a> Image<'a> {
     }
 
     /// The section holding `rva`: its number, the offset in it, and its
-    /// characteristics.
+    /// characteristics. With `/align` below `/filealign`, one section's raw
+    /// padding reaches over the next's addresses: the later one holds them.
     pub fn place(&self, rva: u64) -> Option<(u16, u32, u32)> {
         let (index, header) =
-            self.sections.iter().enumerate().find(|(_, h)| h.rva <= rva && rva < h.rva + h.span.max(1))?;
+            self.sections.iter().enumerate().rev().find(|(_, h)| h.rva <= rva && rva < h.rva + h.span.max(1))?;
         Some((u16::try_from(index + 1).ok()?, u32::try_from(rva - header.rva).ok()?, header.characteristics))
     }
 
     fn read(&self, rva: u64, len: usize) -> Option<Cow<'_, [u8]>> {
-        let header = self.sections.iter().find(|h| h.rva <= rva && rva < h.rva + h.raw_size)?;
+        let header = self.sections.iter().rev().find(|h| h.rva <= rva && rva < h.rva + h.raw_size)?;
         let offset = rva - header.rva;
         if offset + len as u64 > header.raw_size {
             return None;

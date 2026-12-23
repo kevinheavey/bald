@@ -618,6 +618,7 @@ impl<'a> CoffObject<'a> {
     }
     /// Windows exports remain supported under GNU links; native GNU exports
     /// use their DEF grammar and are processed after archive extraction.
+    #[inline(always)]
     pub fn export_directives(&self, gnu: bool) -> impl Iterator<Item = &[u8]> {
         let sources = if gnu { &self.directives[..] } else { &self.directives[self.directive_start..] };
         sources.iter().filter_map(move |directive| {
@@ -627,11 +628,7 @@ impl<'a> CoffObject<'a> {
     }
     /// [`Self::export_directives`] with the link flavor fixed at compile time.
     pub fn export_directives_in<const GNU: bool>(&self) -> impl Iterator<Item = &[u8]> {
-        let sources = if GNU { &self.directives[..] } else { &self.directives[self.directive_start..] };
-        sources.iter().filter_map(move |directive| {
-            let (name, value) = (directive.name(), directive.value());
-            (DirectiveOption::Export.is(name) && (!GNU || !directive.gnu_export())).then_some(value).flatten()
-        })
+        self.export_directives(GNU)
     }
     /// Values of one MSVC linker option embedded in `.drectve` sections.
     pub fn directive_values(&self, option: DirectiveOption) -> impl Iterator<Item = &[u8]> + '_ {
@@ -665,6 +662,10 @@ impl std::fmt::Display for MsvcGl {
 fn object_header_at(name: &str, data: &[u8]) -> Result<(ObjectHeader, usize, SymbolFormat)> {
     if data.len() < std::mem::size_of::<FileHeader>() {
         bail!("{name}: too small for a COFF header");
+    }
+    // A crash or a full disk leaves these; they would link as empty objects.
+    if data.starts_with(&[0; 20]) {
+        bail!("{name}: not a COFF object: its header is all zeros");
     }
     // Archive headers can be unaligned; sec_off includes the optional header.
     let bigobj = bald_coff_archive::is_bigobj(data);

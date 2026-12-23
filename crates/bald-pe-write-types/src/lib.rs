@@ -66,6 +66,10 @@ impl RelocationSite {
             RelocationId::from_usize_unchecked(relocation),
         )
     }
+
+    pub const fn input(self) -> InputSectionRef {
+        self.input
+    }
 }
 
 const _: [(); 12] = [(); std::mem::size_of::<RelocationSite>()];
@@ -649,9 +653,10 @@ pub struct SyntheticOptions<'a> {
     pub force_unresolved: bool,
     /// lld-link's `/SECTIONLAYOUT`: these output sections first, in order.
     pub section_layout: &'a [Vec<u8>],
-    /// `/INCREMENTAL`'s tail reserves: room appended to output sections
-    /// after this plan, which moves later output sections farther apart.
-    pub tail_reserves: bool,
+    /// Under `/INCREMENTAL`, the objects whose sections have slots. Output
+    /// sections then also grow at their ends after this plan (tail
+    /// reserves), which moves later ones farther apart.
+    pub slotted: Option<&'a rustc_hash::FxHashSet<String>>,
 }
 
 /// A relocation target may be a section-backed definition or an absolute /

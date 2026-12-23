@@ -41,7 +41,7 @@ theorem grown {out w : Buffer} {s : ByteArray} (h : bytes w.val = bytes out.val 
   simpa using congrArg ByteArray.size h
 
 theorem Puts.bind {out : Buffer} {s t : ByteArray} {r : Result Buffer} {f : Buffer → Result Buffer}
-    (h : Puts out s r) (k : ∀ w : Buffer, Puts w t (f w)) : Puts out (s ++ t) (r >>= f) := by
+    (h : Puts out s r) (k : ∀ w : Buffer, Puts w t (f w)) : Puts out (s ++ t) (Std.bind r f) := by
   intro room
   rw [ByteArray.size_append] at room
   obtain ⟨w,run,wrote⟩ := h (by omega)
@@ -50,7 +50,7 @@ theorem Puts.bind {out : Buffer} {s t : ByteArray} {r : Result Buffer} {f : Buff
 
 /-- The last step of a writer. -/
 theorem Puts.last {out : Buffer} {s : ByteArray} {r : Result Buffer} {f : Buffer → Result Buffer}
-    (h : Puts out s r) (k : ∀ w : Buffer, f w = ok w) : Puts out s (r >>= f) := by
+    (h : Puts out s r) (k : ∀ w : Buffer, f w = ok w) : Puts out s (Std.bind r f) := by
   have := h.bind (t := .empty) (f := f) fun w => by rw [k w]; exact .done w
   simpa using this
 

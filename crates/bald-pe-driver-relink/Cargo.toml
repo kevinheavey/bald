@@ -48,6 +48,7 @@ bald-env.workspace = true
 bald-input-cache-state.workspace = true
 bald-input-cache-io.workspace = true
 bald-fast-relink.workspace = true
+bald-fast-relink-cache.workspace = true
 bald-fast-relink-probe.workspace = true
 bald-fast-relink-plan.workspace = true
 

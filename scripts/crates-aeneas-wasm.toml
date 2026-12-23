@@ -24,3 +24,10 @@ include = ["bald_binary_write::_"]
 uses = ["binary-write"]
 cases = "WasmValueCases"
 modules = { WasmValues = ["write_value_put", "write_global_put", "concrete_refers", "remap_value_renames"] }
+
+[wasm-binary]
+roots = ["crate::binary::uint", "crate::binary::sint", "crate::binary::blob", "crate::binary::name", "crate::binary::section", "crate::binary::memory_type", "crate::binary::uint_bytes", "crate::binary::Pointer::expression"]
+include = ["bald_binary_write::_", "bald_wasm_memory_policy::_"]
+uses = ["binary-write"]
+cases = "WasmByteCases"
+modules = { WasmBytes = ["uint_put", "sint_put", "blob_put", "name_put", "section_put", "memory_type_put", "expression_put", "uint_len_size", "uint_bytes_put"] }

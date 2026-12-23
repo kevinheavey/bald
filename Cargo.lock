@@ -17276,6 +17276,7 @@ dependencies = [
  "bald-error",
  "bald-error-core",
  "bald-fast-relink",
+ "bald-fast-relink-cache",
  "bald-fast-relink-plan",
  "bald-fast-relink-probe",
  "bald-input-cache-format",
@@ -19684,6 +19685,7 @@ dependencies = [
  "bald-pe-gnu-symbols",
  "bald-pe-image-layout",
  "bald-pe-image-section-layout",
+ "bald-pe-range-thunks",
  "bald-pe-script-plan",
  "bald-pe-script-synthetic",
  "bald-pe-section-plan",
@@ -20040,6 +20042,7 @@ dependencies = [
  "bald-coff",
  "bald-coff-types",
  "bald-error",
+ "bald-input-file-name",
  "bald-par",
  "bald-pdb-model",
  "bald-pe-comdat",
@@ -20368,6 +20371,7 @@ dependencies = [
  "bald-pdb-model",
  "bstr",
  "mold-mimalloc-sys",
+ "rustc-hash",
 ]
 
 [[package]]

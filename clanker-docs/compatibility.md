@@ -1401,6 +1401,12 @@ prefix and takes three bytes when replaced by a NOP.
   loaded object declares as a weak external with a different default links,
   taking the object's default; lld-link 23 reports it as a duplicate symbol.
   `fuzz-weak-resolution-pe` keeps both cases out of its generated links.
+- An object whose file header is all zeros (what a crash or a full disk leaves)
+  is refused, as GNU ld refuses it; lld-link links it as an empty object. A
+  `.res` file too short for its first resource is refused as well.
+- In GNU mode the first default of a weak name wins, as in GNU ld, except
+  between LTO's own outputs: there an optional reference in one ThinLTO module
+  does not hide the default another module defines, as in full LTO.
 - An archive with a symbol index is read as lld-link reads it: a member is
   read only when a link extracts it, and is named `lib.a(member.o)` in
   diagnostics, maps and PDB modules even when other members share its name.
@@ -1523,6 +1529,11 @@ weak at zero) becomes a MOVZ of the address where lld-link truncates.
 Bald rejects negative addresses and addresses above 0xffff. The
 [MSVC LTCG suite](msvc-ltcg.md#end-to-end-probe) runs ARM64 applications
 on Windows 11 on Arm. It does not exercise this specific relocation case.
+
+- An incremental link keeps a range-extension island past the section's growth
+  slot, which a patch may fill. Where a short branch would not reach it there
+  (TBZ, 32 KiB), the island follows the section's bytes and the link records
+  no patch state: the next edit links in full.
 
 ## LLVM LTO (Mach-O and PE)
 

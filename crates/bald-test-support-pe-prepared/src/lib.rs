@@ -58,6 +58,7 @@ pub fn empty_prepared() -> Prepared<'static> {
         edata_idx: None,
         debug_plan: None,
         arm64_range_thunks: Default::default(),
+        crowded_islands: false,
         order: Default::default(),
         reserves: Default::default(),
     }

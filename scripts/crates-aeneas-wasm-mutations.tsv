@@ -5,3 +5,13 @@ ValueHeap	wasm-value-types	src/lib.rs	i64::from(ty >> 9) - 64);	i64::from(ty >> 
 GlobalFlag	wasm-value-types	src/lib.rs	(ty >> 8) & 1	(ty >> 8) & 3	some [100, 1, 0]	some [100, 1, 2]	WasmValues	write_global_put
 ConcreteZero	wasm-value-types	src/lib.rs	ty >> 9 >= 64)	ty >> 9 > 64)	some (some 0)	some none	WasmValues	concrete_refers
 RemapGlobal	wasm-value-types	src/lib.rs	(ty & 0x1ff)	(ty & 0xff)	some 36708	some 36452	WasmValues	remap_value_renames
+UintByte	wasm-binary	src/binary.rs	write_uleb128(out, u64::from(n));	write_uleb128(out, u64::from(n) ^ 1);	some [5]	some [4]	WasmBytes	uint_put
+SintSign	wasm-binary	src/binary.rs	write_sleb128(out, i64::from(n));	write_sleb128(out, i64::from(n as u32));	some [127]	some [255, 255, 255, 255, 15]	WasmBytes	sint_put
+BlobSize	wasm-binary	src/binary.rs	out.extend_from_slice(bytes);	out.extend_from_slice(&bytes[1..]);	some [2, 104, 105]	some [2, 105]	WasmBytes	blob_put
+NameSize	wasm-binary	src/binary.rs	blob(out, s.as_bytes());	out.extend_from_slice(s.as_bytes());	some [2, 104, 105]	some [104, 105]	WasmBytes	name_put
+SectionId	wasm-binary	src/binary.rs	out.push(id);	out.push(id / 2);	some [1, 2, 104, 105]	some [0, 2, 104, 105]	WasmBytes	section_put
+MemoryShared	wasm-binary	src/binary.rs	u32::from(memory.shared()) << 1	u32::from(memory.shared()) << 4	some [3, 1, 2]	some [17, 1, 2]	WasmBytes	memory_type_put
+MemoryPage	wasm-binary	src/binary.rs	if custom_page {	if !custom_page {	some [13, 1, 2, 0]	some [13, 1, 2]	WasmBytes	memory_type_put
+PointerWide	wasm-binary	src/binary.rs	(0x42, n as i64)	(0x41, n as i64)	some [66, 1, 11]	some [65, 1, 11]	WasmBytes	expression_put
+SizeWidth	wasm-binary	src/binary.rs	.div_ceil(7)	.div_ceil(8)	some 2	some 1	WasmBytes	uint_len_size
+SizeField	wasm-binary	src/binary.rs	bytes[len - 1] &= 0x7f;	bytes[len - 1] &= 0xff;	some ([172, 2, 128, 128, 0], 2)	some ([172, 130, 128, 128, 0], 2)	WasmBytes	uint_bytes_put

@@ -105,3 +105,65 @@ fn a_patched_functions_public_is_its_moved_body() {
         assert_eq!(patched.len(), 2);
     }
 }
+
+/// CodeView holds source names as the bytes the compiler was given. Two that
+/// differ only outside UTF-8 stay two names, spelled as they were.
+#[cfg(target_os = "linux")]
+#[test]
+fn source_names_outside_utf8_keep_their_bytes() {
+    use std::os::unix::ffi::OsStrExt;
+    let Some(t) = P::requiring(&["clang"], "clang or llvm-readobj missing") else {
+        return;
+    };
+    let names = [&b"nonutf8-\xe9.c"[..], b"nonutf8-\xe8.c"];
+    let objects = ["one.obj", "two.obj"].map(|name| t.path(name));
+    for ((name, text), object) in
+        names.iter().zip(["int f(int a){return a+1;}", "int f(int);int entry(void){return f(1);}"]).zip(&objects)
+    {
+        let source = t.path("x").with_file_name(std::ffi::OsStr::from_bytes(name));
+        std::fs::write(&source, text).unwrap();
+        run(Command::new("clang")
+            .args(["--target=x86_64-pc-windows-msvc", "-g", "-gcodeview", "-c"])
+            .arg(&source)
+            .arg("-o")
+            .arg(object));
+    }
+    let image = t.path("names.exe");
+    run(t
+        .as_lld_link()
+        .args(["/entry:entry", "/nodefaultlib", "/subsystem:console", "/debug"])
+        .args(&objects)
+        .path_arg("/out", &image));
+    let pdb = std::fs::read(image.with_extension("pdb")).unwrap();
+    for name in names {
+        assert!(pdb.windows(name.len()).any(|bytes| bytes == name), "{}", name.escape_ascii());
+    }
+}
+
+/// A driver's `/align` may be below the file alignment. The raw padding of a
+/// section then spans the next one's addresses, whose contributions and
+/// publics are still that section's.
+#[test]
+fn small_section_alignment_keeps_each_sections_publics() {
+    let Some(t) = P::requiring(&["llvm-pdbutil"], "clang, llvm-readobj or llvm-pdbutil missing") else {
+        return;
+    };
+    let source = "int value = 5; const int table[3] = {1, 2, 3}; int code(int a) { return a + value + table[a]; }\n";
+    let object = t.cc_flags("x86_64-pc-windows-msvc", "driver.c", source, &["-O1", "-gcodeview"]);
+    let object = object.to_str().unwrap().to_owned();
+    let options = ["/dll", "/noentry", "/driver", "/align:32", "/opt:noref", "/debug", &object];
+    let [reference, bald] = linked_images(link_both(&t, "driver", "dll", &options)).map(|image| {
+        let pdb = image.with_extension("pdb");
+        let dump = run(Command::new("llvm-pdbutil").args(["dump", "--publics"]).arg(pdb));
+        let mut lines = dump.lines().filter(|line| line.contains("S_PUB32") || line.contains("addr = "));
+        let mut publics = Vec::new();
+        while let (Some(name), Some(address)) = (lines.next(), lines.next()) {
+            let section = address.rsplit_once("= ").unwrap().1.split(':').next().unwrap();
+            publics.push((name.split('`').nth(1).unwrap().to_owned(), section.to_owned()));
+        }
+        publics.sort();
+        publics
+    });
+    assert_eq!(reference.len(), 3, "{reference:?}");
+    assert_eq!(reference, bald);
+}

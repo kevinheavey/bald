@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-input-file-name.workspace = true
 bald-error.workspace = true
 bald-pe-debug-relocations.workspace = true
 bald-pe-msvc-ltcg.workspace = true

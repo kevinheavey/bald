@@ -27,9 +27,21 @@ pub fn rewrite(
     if table.len() as u64 > capacity {
         return Err("the exception table's reserve is full".into());
     }
+    let (used_len, capacity) = (used as usize, capacity as usize);
+    let width = state.pdata_record().width();
+    // A GNU-style link repeats the last record over the reserve.
+    let repeated = used_len >= width
+        && capacity >= used_len + width
+        && image.read(start + used_len, width).is_some_and(|next| next[..] == old[used_len - width..]);
     image.write(start, &table)?;
-    if table.len() < used as usize {
-        image.fill(start + table.len(), used as usize - table.len(), 0)?;
+    if let Some(last) = table.len().checked_sub(width).map(|at| &table[at..]).filter(|_| repeated) {
+        let same = last == &old[used_len - width..];
+        let end = if same { used_len } else { capacity };
+        if table.len() < end {
+            image.write(start + table.len(), &last.repeat((end - table.len()) / width))?;
+        }
+    } else if table.len() < used_len {
+        image.fill(start + table.len(), used_len - table.len(), 0)?;
     }
     let at = headers.directory_at(DIRECTORY_EXCEPTION);
     put32(image, at, if table.is_empty() { 0 } else { o.rva as u32 })?;

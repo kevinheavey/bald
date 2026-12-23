@@ -440,7 +440,7 @@ fn append_c13_range<'s>(
                 let rva = u32::from_le_bytes(frame[..4].try_into()?).wrapping_add(base);
                 Le::put_at::<u32>(&mut frame, 0, rva);
                 let program = u32::from_le_bytes(frame[20..24].try_into()?) as usize;
-                let program = String::from_utf8_lossy(c13_string(strings, program)).into_owned();
+                let program = bald_input_file_name::encode(c13_string(strings, program)).into_owned();
                 module.frame_data.push((frame, program));
             }
             continue;
@@ -510,7 +510,7 @@ fn append_c13_range<'s>(
                 .context("CodeView checksum patch offset overflows usize")?;
             let source = c13_string(strings, name_offset);
             if !source.is_empty() {
-                let source = String::from_utf8_lossy(source);
+                let source = bald_input_file_name::encode(source);
                 module.checksum_names.push((patch, source.clone().into_owned()));
                 if !sources.contains(&source) {
                     module.sources.push(source.clone().into_owned());
@@ -554,7 +554,7 @@ fn append_symbols(data: &[u8], strings: &[u8], module: &mut Module<'_>) -> Resul
             module.symbol_names.push((
                 module.codeview_symbols.len(),
                 at + field,
-                String::from_utf8_lossy(name).into_owned(),
+                bald_input_file_name::encode(name).into_owned(),
             ));
         }
         at += length;

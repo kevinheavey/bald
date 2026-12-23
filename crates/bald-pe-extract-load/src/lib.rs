@@ -42,6 +42,7 @@ pub fn prepare<'a>(
         provider_entries: (entries, last_entry, provider_repeats),
         deferred_libraries,
         arm64ec,
+        archive_origins,
         ..
     } = cache;
     anyhow::ensure!(paths.len() == datas.len(), "PE extraction needs one path per input");
@@ -155,12 +156,18 @@ pub fn prepare<'a>(
     for (((i, (index, sorted_index, members), lazy_object), index_ids), repeat) in
         parsed.into_iter().zip(ids_of).zip(&repeat_of)
     {
+        // `--whole-archive` has loaded every member. GNU ld goes on to look
+        // for what a weak definition of one leaves open, but in later files.
+        let loaded = lto.gnu_ld() && archive_origins.contains_key(&paths[i]);
+        let offered = if loaded { 0 } else { index.len() };
         // A repeat provides what its first occurrence does: GNU candidates
         // derive its entries, so record only that it repeats.
-        if let Some(at) = repeat {
+        if let Some(at) = repeat
+            && !loaded
+        {
             provider_repeats.entry(firsts[*at]).or_default().push(i);
         }
-        for (rank, (&(name, off), &id)) in index.iter().zip(index_ids.iter()).enumerate() {
+        for (rank, (&(name, off), &id)) in index[..offered].iter().zip(index_ids.iter()).enumerate() {
             if *arm64ec && pair_offered_elsewhere(name, i, names, providers.members) {
                 continue;
             }
