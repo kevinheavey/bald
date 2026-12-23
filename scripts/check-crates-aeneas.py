@@ -49,7 +49,7 @@ def catalog(form):
         crate["models"] = models
         if not set(crate.setdefault("uses", [])) <= set(list(crates)[:i]):
             raise ValueError(f"{name} uses a crate without an earlier entry")
-        if set(crate) - {"include", "exclude", "types", "uses", "models"} != {"roots", "cases", "modules"}:
+        if set(crate) - {"include", "exclude", "types", "functions", "uses", "models"} != {"roots", "cases", "modules"}:
             raise ValueError(f"unexpected keys for {name}")
         if not any(row["crate"] == name for row in rows):
             raise ValueError(f"no mutation for {name}")
@@ -110,9 +110,9 @@ def dependencies(target, modules):
     return [name for name in modules if name in needed]
 
 
-def bind_types(path, types):
-    """Make undeclared foreign types arbitrary parameters of the translation."""
-    if not types:
+def bind_foreign(path, types, functions):
+    """Make undeclared foreign types and functions arbitrary parameters of the translation."""
+    if not types and not functions:
         return
     text = path.read_text()
     fields = []
@@ -122,6 +122,13 @@ def bind_types(path, types):
             raise ValueError(f"expected one undeclared type {name} in {path.name}")
         text = text.replace(axiom, f"\nabbrev {name} := Foreign.type{i}\n")
         fields.append(f"  type{i} : Type\n")
+    for i, name in enumerate(functions):
+        # A signature ends at the blank line before the next declaration.
+        text, count = re.subn(rf"\naxiom {re.escape(name)}\s*:((?:.+\n)+)",
+                              lambda match: fields.append(f"  function{i} :{match[1]}")
+                              or f"\ndef {name} :{match[1].rstrip()} :=\n  Foreign.function{i}\n", text)
+        if count != 1:
+            raise ValueError(f"expected one undeclared function {name} in {path.name}")
     parameters = ("class Foreign (model : outParam Type) where\n" + "".join(fields)
                   + "variable {σ : Type} [Foreign σ]\n")
     text, count = re.subn(r"^namespace .*\n", lambda match: match[0] + parameters, text, count=1, flags=re.M)
@@ -204,7 +211,7 @@ class Mode:
         self.run(cwd, self.tools["aeneas"], "-backend", "lean", "-all-computable", "-no-progress-bar",
                  "-sequential", "-abort-on-error", "-strict-joins", "-filter-trait-methods", "-dest", ".", f"{stem}.llbc")
         module = generated_name(name)
-        bind_types(cwd / f"{module}.lean", crate.get("types", []))
+        bind_foreign(cwd / f"{module}.lean", crate.get("types", []), crate.get("functions", []))
         if crate.get("models"):
             bind_models(cwd / f"{module}.lean", crate["models"])
         if FORBIDDEN.search((cwd / f"{module}.lean").read_text()):

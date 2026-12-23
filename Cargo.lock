@@ -12309,7 +12309,6 @@ dependencies = [
  "bald-macho-incr-place",
  "bald-macho-incr-state",
  "bald-macho-incr-tables",
- "bald-macho-link-image",
  "bald-macho-link-synthetics",
  "bald-macho-names",
  "bald-macho-stubs",

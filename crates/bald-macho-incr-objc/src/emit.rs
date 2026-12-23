@@ -21,7 +21,7 @@ pub fn contents(added: &Added, image: &OutputImage) -> Result<Contents, String> 
             i32::try_from(i128::from(target) - i128::from(added.stub) - end)
                 .map_err(|_| "selector stub cannot reach its pointer cell")?;
         }
-        bald_macho_link_image::image::write_objc_stub_x86_64(&mut code, added.stub, added.selref, added.got);
+        bald_macho_stubs::write_objc_stub_x86_64(&mut code, 0, added.stub, added.selref, added.got);
     }
     let file = |address| image.file_offset(address).ok_or("a selector synthetic is outside the file");
     let mut method = added.method.clone();

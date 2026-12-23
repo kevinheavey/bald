@@ -18,7 +18,7 @@ pub mod common;
 pub const OBJC_STUB_SIZE: usize = 32;
 /// ld64.lld's x86-64 selector stub: `movq selref(%rip), %rsi` and
 /// `jmpq *_objc_msgSend@GOT(%rip)`, packed without alignment.
-pub const OBJC_STUB_SIZE_X86_64: usize = 13;
+const OBJC_STUB_SIZE_X86_64: usize = 13;
 
 /// The dispatcher target and reserved space depend on the same encoding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

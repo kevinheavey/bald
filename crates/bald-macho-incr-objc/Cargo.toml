@@ -17,7 +17,6 @@ bald-macho-incr-place.workspace = true
 bald-macho-incr-state.workspace = true
 bald-macho-incr-tables.workspace = true
 bald-macho-ids.workspace = true
-bald-macho-link-image.workspace = true
 bald-macho-link-synthetics.workspace = true
 bald-macho-names.workspace = true
 rustc-hash.workspace = true
