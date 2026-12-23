@@ -17,6 +17,7 @@ rayon.workspace = true
 rustc-hash.workspace = true
 bald-input-origin.workspace = true
 bald-layout-script-types.workspace = true
+bald-layout-default-names.workspace = true
 bald-elf-types.workspace = true
 bald-layout-merge-types.workspace = true
 bald-script-sections.workspace = true

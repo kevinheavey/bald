@@ -220,3 +220,31 @@ fn sorted_debug_sections_survive_compression_and_archive_qualification() {
         }
     }
 }
+
+/// Links of 8,192 or more input sections ordered a legacy `.zdebug_*` input by
+/// that spelling, which none of the script's patterns match.
+#[test]
+fn large_links_sort_legacy_compressed_sections_by_their_real_names() {
+    let Some(t) = setup() else { return };
+    for (file, values) in [("a", [("zz", 65), ("aa", 66)]), ("b", [("zz", 67), ("aa", 68)])] {
+        let source: String = values
+            .iter()
+            .map(|(name, value)| format!(".section .debug_{name},\"\",@progbits\n.byte {value}\n.space 127\n"))
+            .collect();
+        let plain = t.obj(&format!("plain-{file}"), &source);
+        t.tool("objcopy", &["--compress-debug-sections=zlib-gnu", &plain, &format!("{file}.o")]);
+    }
+    let padding: String = (0..8_192).map(|section| format!(".section .p{section},\"e\"\n.byte 0\n")).collect();
+    let padding = t.obj("padding", &padding);
+    t.write("debug.ld", "SECTIONS { .out : { *(SORT_NONE(.debug_zz) SORT_BY_NAME(.debug_*)) } }");
+    for (flavor, expected) in [("ld.bfd", b"BDAC"), ("ld.lld", b"ACBD")] {
+        for inputs in [&["a.o", "b.o"][..], &["a.o", "b.o", &padding]] {
+            let args = [&["-T", "debug.ld"], inputs].concat();
+            t.link_to_ok(&t.bald(flavor), "out", &args, true);
+            let image = Image::read(&t.path("out"));
+            let order: Vec<u8> =
+                image.contents(image.expect(".out")).iter().copied().filter(|&byte| byte != 0).collect();
+            assert_eq!(order, expected, "{flavor} {inputs:?}");
+        }
+    }
+}

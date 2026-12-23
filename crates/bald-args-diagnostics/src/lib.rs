@@ -362,6 +362,11 @@ impl Diagnostics {
         self.backrefs.store(enabled, Ordering::Relaxed);
     }
 
+    /// Whether `--warn-backrefs` is in force.
+    pub fn warns_backrefs(&self) -> bool {
+        self.backrefs.load(Ordering::Relaxed)
+    }
+
     /// `--warn-backrefs-exclude=<glob>`.
     pub fn exclude_backrefs(&self, glob: &str) {
         let glob = glob.to_string();

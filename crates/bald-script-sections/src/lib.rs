@@ -901,6 +901,10 @@ impl Sections {
 
     /// The surviving output description of this name.
     pub fn output(&self, name: &[u8]) -> Option<&OutputSection> {
+        self.commands[self.output_index(name)?].output()
+    }
+    /// The command `output` finds: the first description of `name` not dropped.
+    pub fn output_index(&self, name: &[u8]) -> Option<usize> {
         let outputs = self.outputs.get_or_init(|| {
             let mut index: rustc_hash::FxHashMap<Name, Vec<usize>> = Default::default();
             for (ci, command) in self.commands.iter().enumerate() {
@@ -910,7 +914,7 @@ impl Sections {
             }
             index
         });
-        outputs.get(name)?.iter().find_map(|&ci| self.commands[ci].output().filter(|_| !self.dropped(ci)))
+        outputs.get(name)?.iter().copied().find(|&ci| !self.dropped(ci))
     }
     /// Conservative across same-name/dropped descriptions; command edits reset it.
     fn at_effects(&self) -> &bald_layout_script_loadaddr::effects::Index {

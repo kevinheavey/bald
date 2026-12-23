@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
-//! GNU ld gives AArch64 PLT entries a `bti c` only in position-dependent
-//! executables (`bfd_link_pde`); a BTI PIE, like a shared library, keeps
-//! 16-byte entries and only PLT0 starts with `bti c`.
+//! GNU ld gives AArch64 PLT entries a `bti c` in BTI executables, PIEs
+//! included since 2.44 (not in 2.42): a veneer's `br` can land there. A
+//! shared library's entries keep 16 bytes and only PLT0 starts with `bti c`.
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_elf::elf_harness::bald_ld;
 use std::process::Command;
@@ -18,7 +18,7 @@ fn plt_size(image: &std::path::Path) -> u64 {
 }
 
 #[test]
-fn pie_plt_entries_take_no_landing_pads() {
+fn pie_plt_entries_take_landing_pads() {
     if Command::new("aarch64-linux-gnu-as").arg("--version").output().is_err() {
         return;
     }
@@ -43,7 +43,8 @@ fn pie_plt_entries_take_no_landing_pads() {
     };
     bald(&["-shared"], &["e.o"], "libe.so");
     // PLT0 is 32 bytes; two entries follow it.
-    assert_eq!(plt_size(&bald(&["-pie"], &["a.o", "libe.so"], "pie")), 32 + 2 * 16);
+    assert_eq!(plt_size(&bald(&["-pie"], &["a.o", "libe.so"], "pie")), 32 + 2 * 24);
+    assert_eq!(plt_size(&bald(&["-shared"], &["a.o", "libe.so"], "so")), 32 + 2 * 16);
     assert_eq!(plt_size(&bald(&["-pie", "-z", "pac-plt"], &["a.o", "libe.so"], "pac")), 32 + 2 * 24);
     assert_eq!(plt_size(&bald(&[], &["a.o", "libe.so"], "pde")), 32 + 2 * 24);
 }

@@ -285,8 +285,7 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
         if !lld {
             bald_layout_script_phdr_members::gnu_segment_checks(di, (d.p_type, d.filehdr || d.phdrs), secs, outsecs)?;
         }
-        let mut vaddr: Option<u64> = None;
-        let mut paddr: Option<u64> = None;
+        let (mut vaddr, mut paddr): (Option<u64>, Option<u64>) = (None, None);
         let mut offset: Option<u64> = None;
         let mut file_end = 0u64;
         let mut mem_end = 0u64;
@@ -299,10 +298,15 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
         // puts nothing in the segment, so it gives no permission, unless
         // nothing else does.
         let sized = secs.iter().any(|&si| outsecs[si].size != 0);
+        let mut loaded = false;
         for &si in secs {
             let o = &outsecs[si];
             vaddr = Some(vaddr.map_or(o.addr, |current| current.min(o.addr)));
-            paddr = Some(paddr.map_or(o.lma.get(), |current| current.min(o.lma.get())));
+            // An empty `.bss` behind an AT that did not hold has the address after that AT.
+            if !(lld && loaded && o.size == 0) {
+                paddr = Some(paddr.map_or(o.lma.get(), |current| current.min(o.lma.get())));
+            }
+            loaded |= o.size != 0;
             // `.tbss` takes no room outside PT_TLS: its range overlaps the
             // sections after it (BFD's ELF_TBSS_SPECIAL).
             let tbss = o.flags & SHF_TLS != 0 && o.is_nobits();

@@ -30,6 +30,7 @@ use bald_icf_types::target_record::TargetContext;
 use bald_icf_types::{Folds, IcfMode};
 use bald_icf_unwind::{Cand, fde_index};
 use bald_input_types::{FileRef, InputSectionId, SectionFold};
+use bald_layout_bin_names::OrphanNaming;
 use bald_resolve_types::Resolution;
 use bald_script_claim::Claim;
 use rayon::prelude::*;
@@ -144,7 +145,7 @@ pub fn compute(
         separate_outputs(
             files,
             policy.script,
-            policy.keep_text_prefix,
+            OrphanNaming::of(policy.keep_text_prefix, policy.script, policy.binding.lld),
             policy.prescan,
             (locations.order(), locations.counts()),
             (&mut candidates, &mut classes),
@@ -240,7 +241,7 @@ fn builtin_output_group(name: &[u8]) -> u64 {
 fn separate_outputs(
     files: &[FileRef],
     script: Option<&bald_script_sections::Sections>,
-    keep_text_prefix: bool,
+    naming: OrphanNaming,
     prescan: Option<&bald_layout_bin_classify::PreClass<'_>>,
     (order, counts): (&[InputSectionId], &[usize]),
     (candidates, classes): (&mut [Option<Cand>], &mut Vec<u32>),
@@ -254,7 +255,7 @@ fn separate_outputs(
             return;
         }
     }
-    let owners = output_owners(files, script, keep_text_prefix, prescan, (order, counts));
+    let owners = output_owners(files, script, naming, prescan, (order, counts));
     if !(classes.iter().enumerate()).any(|(i, &class)| owners[i] != owners[class as usize]) {
         return;
     }
@@ -328,15 +329,15 @@ fn spans_outputs(
 }
 
 /// Each candidate's output section, as a hash of its name (0 for discarded
-/// unmatched script inputs). The pre-ICF classification has already
-/// matched every section against the script for binning: a tight walk of
-/// each file's packed stream reads its one-byte name slot, hashed once per
-/// file and slot. Records it cannot read, and links too small for the
-/// prepass, use the script or the built-in output naming rule directly.
+/// inputs). The pre-ICF classification has already matched every section
+/// against the script for binning: a tight walk of each file's packed stream
+/// reads its one-byte name slot, hashed once per file and slot. Records it
+/// cannot read, and links too small for the prepass, use the script and the
+/// orphan naming rule directly.
 fn output_owners(
     files: &[FileRef],
     script: Option<&bald_script_sections::Sections>,
-    keep_text_prefix: bool,
+    naming: OrphanNaming,
     prescan: Option<&bald_layout_bin_classify::PreClass<'_>>,
     (order, counts): (&[InputSectionId], &[usize]),
 ) -> Vec<u64> {
@@ -348,11 +349,12 @@ fn output_owners(
         let header = &file.sections[section.section().index()];
         let name = file.section_name(header);
         let Some(script) = script else {
-            return key(bald_layout_bin_names::orphan_output_name(file.name, name, keep_text_prefix, true));
+            return key(bald_layout_bin_names::orphan_output_name(file.name, name, naming.keep_text_prefix, true));
         };
         match script.place(file.origin.source(file.name), name, header.sh_flags) {
             Some(Place::Into { name, .. }) => key(name),
-            _ => 0,
+            Some(Place::Discard) => 0,
+            None => key(bald_layout_bin_names::scripted_orphan_name(file, name, header, naming)),
         }
     };
     let Some(prescan) = prescan else {

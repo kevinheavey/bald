@@ -45,6 +45,7 @@ mod orphan_diagnostic_sweep;
 mod permission_and_layout_contracts;
 mod positional_insert_prefix;
 mod program_header_order;
+mod relocated_bound_symbols;
 mod relro_and_thumb_script_sweep;
 mod relro_coverage_of_linker_tables;
 mod relro_extents;

@@ -165,7 +165,10 @@ pub fn for_script(
     if !script.lld && replacing && matches!(name, b"__ehdr_start" | b"__executable_start") {
         return None;
     }
-    let original = bound(name, outputs, base)?;
+    let original = match name {
+        b"__dso_handle" if script.lld => Bound::Base(base),
+        _ => bound(name, outputs, base)?,
+    };
     if script.lld {
         return Some(match original {
             // LLD chooses the last read-only LOAD in output order, including

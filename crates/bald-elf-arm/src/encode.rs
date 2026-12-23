@@ -59,6 +59,26 @@ pub(crate) fn read(field: Field, word: u32) -> i64 {
     }
 }
 
+/// `function`, or the lowest address a PREL31 field at `at` can name when
+/// `function` is below it.
+pub const fn in_reach(function: u64, at: u64) -> u64 {
+    let below = (function.wrapping_sub(at) as i32) < -0x4000_0000;
+    if below { (at as u32).wrapping_sub(0x4000_0000) as u64 } else { function }
+}
+
+/// The first word of an unwind index row while the table is unsorted: bit 31,
+/// which every finished row leaves clear, marks an offset PREL31 cannot hold.
+/// Sorting moves the row, which can bring its function back into reach.
+pub fn unsorted_row(offset: i32) -> u32 {
+    let low = offset as u32 & 0x7fff_ffff;
+    if sign_extend::<31>(low) as i32 == offset { low } else { low | 0x8000_0000 }
+}
+
+/// The offset [`unsorted_row`] wrote.
+pub fn unsorted_row_offset(word: u32) -> i32 {
+    (((word << 1) as i32) >> 1) ^ (word & 0x8000_0000) as i32
+}
+
 /// Store `val` in the field of `word`, keeping every other bit.
 pub fn write(field: Field, word: u32, val: u32) -> u32 {
     let (lo, hi) = (word & 0xffff, word >> 16);
@@ -98,6 +118,26 @@ pub fn write(field: Field, word: u32, val: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_row_past_its_reach_names_the_lowest_address_it_can() {
+        // A later row of a table exactly 1 GiB above its first code.
+        assert_eq!(super::in_reach(0x1000_0000, 0x5000_0000), 0x1000_0000);
+        assert_eq!(super::in_reach(0x1000_0000, 0x5000_0010), 0x1000_0010);
+        assert_eq!(super::in_reach(0x5000_0008, 0x1000_0010), 0x5000_0008);
+    }
+
+    #[test]
+    fn an_unsorted_row_keeps_an_offset_past_prel31() {
+        for offset in [0, -4, 0x3fff_fffc, -0x4000_0000] {
+            assert_eq!(unsorted_row(offset), offset as u32 & 0x7fff_ffff);
+            assert_eq!(unsorted_row_offset(unsorted_row(offset)), offset);
+        }
+        for offset in [0x4000_0000, 0x4000_0008, -0x4000_0004] {
+            assert_eq!(unsorted_row(offset) >> 31, 1);
+            assert_eq!(unsorted_row_offset(unsorted_row(offset)), offset);
+        }
+    }
 
     #[test]
     fn fields_round_trip() {

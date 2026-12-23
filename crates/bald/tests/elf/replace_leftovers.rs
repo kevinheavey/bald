@@ -198,3 +198,84 @@ fn a_weak_reference_loads_no_member_when_its_definition_goes() {
         }
     }
 }
+
+/// The edited object uses a function of an archive member the link had not
+/// loaded, and that member uses the symbol the warning is about.
+#[test]
+fn an_archive_member_an_edit_loads_can_be_the_first_use_that_warns() {
+    let warned = "__asm__(\".section .gnu.warning.risky\\n.asciz \\\"risky is risky\\\"\\n.previous\"); \
+        int risky(void) { return 2; } int g(void) { return 1; }";
+    let plain = "int f(int x) { return x; }";
+    let member = "int risky(void); int lazy(void) { return risky(); }";
+    let files = [("main.c", MAIN), ("f.c", plain), ("g.c", warned), ("lazy.c", member)];
+    let loads = "int lazy(void); int f(int x) { return x + lazy(); }";
+    for link in [&[][..], &["-Wl,--gc-sections"]] {
+        compare((&["-O1"], link), &files, &[("f.c", loads), ("f.c", plain)], warnings);
+    }
+}
+
+/// `--defsym` gives a thread-local another name, which unchanged objects
+/// read through. A patch that laid the template out again left that name
+/// out of the symbol table and its readers at the old offset.
+#[test]
+fn another_name_for_a_thread_local_follows_it() {
+    let main = "#include <stdio.h>\nextern __thread int alias; int f(int);\n\
+        int main(void) { printf(\"%d %d\\n\", alias, f(3)); return 0; }";
+    let alone = "__thread int own = 7; int f(int x) { return own + x; }";
+    let after = "__thread long before = 9; long peek(void) { return before; } \
+        __thread int own = 7; int f(int x) { return own + x; }";
+    let link = ["-Wl,--defsym=alias=own"];
+    let files = [("main.c", main), ("f.c", alone)];
+    compare((&["-O1"], &link), &files, &[("f.c", after), ("f.c", alone)], |image, _| {
+        (printed(image), told("nm", &[], image).contains(" alias\n"))
+    });
+}
+
+/// GNU ld applies a version script only to an image with a dynamic section.
+#[test]
+fn a_static_images_symbols_stay_global_under_a_version_script() {
+    let script = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(script.path(), "{ global: main; local: *; };").unwrap();
+    let script = format!("-Wl,--version-script={}", script.path().display());
+    let files = [("main.c", MAIN), ("f.c", "int f(int x) { return x; }"), ("g.c", "int g(void) { return 1; }")];
+    let edits = [("f.c", "int more = 4; int f(int x) { return x + more; }")];
+    for kind in ["-static", "-static-pie", "-pie"] {
+        compare((&["-O1", "-fPIE"], &[kind, &script]), &files, &edits, |image, _| {
+            let symbols = told("nm", &[], image);
+            let kind = |line: &str| line.split_once(' ').map(|(_, rest)| rest.to_owned());
+            let named = |line: &String| [" f", " g", " more"].iter().any(|name| line.ends_with(name));
+            symbols.lines().filter_map(kind).filter(named).collect::<Vec<_>>()
+        });
+    }
+}
+
+/// The dynamic table names the `-init` and `-fini` functions only while they
+/// exist: a patch left one an edit adds uncalled, and the tag of one it
+/// drops in place, with the address that function had.
+#[test]
+fn the_dynamic_table_follows_an_initializer_an_edit_adds_or_drops() {
+    let none = "int f(int x) { return x; }";
+    let both = "#include <unistd.h>\nint f(int x) { return x; }\n\
+        void begin(void) { write(1, \"begin\\n\", 6); } void end(void) { write(1, \"end\\n\", 4); }";
+    let files =
+        [("main.c", MAIN), ("f.c", none), ("g.c", "#include <unistd.h>\nint g(void) { return write(1, \"\", 0); }")];
+    let link = ["-Wl,-init,begin,-fini,end"];
+    let edits = [("f.c", both), ("f.c", none)];
+    compare((&["-O1", "-fPIE"], &link), &files, &edits, |image, _| {
+        let tags = told("readelf", &["-dW"], image);
+        (printed(image), ["(INIT)", "(FINI)"].map(|tag| tags.contains(tag)))
+    });
+}
+
+/// `--warn-backrefs` names the reference that extracts a member from an
+/// archive before it: an edit can make that another object's.
+#[test]
+fn an_edit_can_leave_a_backward_reference_to_warn_of() {
+    let uses = "int lazy(void); int g(void) { return lazy(); }";
+    let plain = "int g(void) { return 1; }";
+    let member = "int lazy(void) { return 0; }";
+    let late = "int lazy(void); int f(int x) { return x + lazy(); }";
+    let files = [("main.c", MAIN), ("g.c", uses), ("lazy.c", member), ("f.c", late)];
+    let edits = [("g.c", plain), ("f.c", "int f(int x) { return x; }"), ("f.c", late)];
+    compare((&["-O1"], &["-Wl,--warn-backrefs"]), &files, &edits, warnings);
+}

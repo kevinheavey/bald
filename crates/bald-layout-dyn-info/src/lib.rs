@@ -172,8 +172,8 @@ pub fn build_dyn_info(par: &bald_par::Par, request: DynInfoRequest<'_>) -> Resul
                 scripted: options.script.is_some(),
                 lld: options.lld,
                 shared: options.shared,
-                export_dynamic: options.export_dynamic,
                 hash_style: options.hash_style,
+                versioned: files.iter().any(|file| file.versioned_globals),
             },
             dynsym::DynsymInputs {
                 copies: &imports.copies,

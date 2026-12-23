@@ -12,6 +12,12 @@ fn setup() -> Option<Cross> {
 }
 
 /// `code` in `section`, saving `registers`; `more` follows, before `.fnend`.
+fn functions(unwind: &str) -> Vec<u64> {
+    (unwind.lines())
+        .filter_map(|line| u64::from_str_radix(line.strip_prefix("0x")?.split([':', ' ']).next()?, 16).ok())
+        .collect()
+}
+
 fn function(name: &str, section: &str, registers: &str, more: &str) -> String {
     format!(
         "\t.section {section}\n\t.globl {name}\n\t.type {name}, %function\n{name}:\n\t.fnstart\n\
@@ -103,4 +109,60 @@ fn undescribed_code_beyond_the_reach_of_the_table_needs_no_entry() {
         assert!(last.contains("<flash+0x8>") && last.contains("cantunwind"), "{table}");
         assert!(entries[entries.len() - 2].contains("<flash>: 0x80a8b0b0"), "{table}");
     }
+}
+
+/// The same for code exactly 1 GiB below the table: the first row reaches the
+/// described function there, but later rows do not reach the short
+/// undescribed code after it.
+#[test]
+fn undescribed_code_at_the_edge_of_the_reach_of_the_table_links() {
+    let Some(t) = setup() else { return };
+    let low = function("low", ".low,\"ax\",%progbits", "r4, lr", "");
+    let near = function("near", ".text", "r4, r5, lr", "");
+    let bare: String = (0..3).map(|i| format!("\t.section .bare{i},\"ax\",%progbits\n\tbx lr\n")).collect();
+    t.write("o.s", &format!("{START}{low}{near}{bare}"));
+    t.tool("as", &["o.s", "-o", "o.o"]);
+    for table in [0x5000_0000_u32, 0x5000_0004, 0x5000_0008] {
+        t.write(
+            "o.ld",
+            &format!(
+                "SECTIONS {{ .low 0x10000008 : {{ *(.low) *(.bare*) }}\n\
+                 .ARM.exidx {table:#x} : {{ *(.ARM.exidx*) }} .text 0x50001000 : {{ *(.text) }} }}\n"
+            ),
+        );
+        t.bald_ok(&["--no-fork", "-T", "o.ld", "--no-merge-exidx-entries", "-o", "image", "o.o"]);
+        let functions = functions(&t.readelf(&["-u"], "image"));
+        assert!(functions.is_sorted(), "{functions:x?}");
+        let near = functions.iter().position(|&f| f == 0x5000_1004).expect("near");
+        assert!(functions[0] == 0x1000_0008 && functions[1..near].iter().all(|&f| f < 0x1000_0040), "{functions:x?}");
+    }
+}
+
+/// A later row reaches a described function the table's first row does not,
+/// and the terminating entry still follows that function. Undescribed code
+/// before it does not take the description of the function below.
+#[test]
+fn the_terminating_entry_follows_code_only_a_later_row_reaches() {
+    let Some(t) = setup() else { return };
+    let near = function("near", ".text", "r4, r5, lr", "");
+    let far = function("far", ".far,\"ax\",%progbits", "r4, lr", "");
+    let gap = "\t.section .gap,\"ax\",%progbits\n\tnop\n\tbx lr\n";
+    let past = "\t.section .past,\"ax\",%progbits\n\tbx lr\n";
+    t.write("o.s", &format!("{START}{near}{far}{gap}{past}"));
+    t.tool("as", &["o.s", "-o", "o.o"]);
+    t.write(
+        "o.ld",
+        "SECTIONS { .text 0x50001000 : { *(.text) } .far 0x60000000 : { *(.gap) *(.far) } .past 0x70000000 : { *(.past) }\n\
+         .ARM.exidx 0x20000000 : { *(.ARM.exidx*) } }\n",
+    );
+    t.bald_ok(&["--no-fork", "-T", "o.ld", "-o", "image", "o.o"]);
+    let unwind = t.readelf(&["-u"], "image");
+    let rows: Vec<_> = (unwind.lines())
+        .filter_map(|line| line.strip_prefix("0x")?.split_once(' '))
+        .filter_map(|(address, rest)| Some((u64::from_str_radix(address.trim_end_matches(':'), 16).ok()?, rest)))
+        .collect();
+    assert!(rows.is_sorted_by_key(|row| row.0), "{unwind}");
+    assert!(rows.last().is_some_and(|row| row.0 == 0x6000_0010 && row.1.contains("cantunwind")), "{unwind}");
+    let gap = rows.iter().rfind(|row| row.0 <= 0x6000_0000);
+    assert!(gap.is_some_and(|row| row.0 > 0x5000_1000 && row.1.contains("cantunwind")), "{unwind}");
 }

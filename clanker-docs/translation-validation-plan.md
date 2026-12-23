@@ -769,7 +769,10 @@ three validator gaps, each closed with a regression test:
   to the same extent (`UniformityAnalysis.cpp.o` has a 32-byte-aligned
   COMDAT `.bss`), so an exported `.bss` symbol appeared 8 bytes off. Where
   both fit, the [placement model](../crates/bald-validate-placement/src/ordinary.rs)
-  now takes the chunked layout.
+  took the chunked layout. Bald has since stopped placing whole files at
+  their strongest alignment, which left holes in linker sets that neither
+  reference linker leaves, so the model takes the ordinary layout unless an
+  output symbol shows the chunked one.
 
 The replay then verified the sealed image and rejected the stale startup
 object.

@@ -307,9 +307,11 @@ const _: [(); 56] = [(); std::mem::size_of::<LinkerMade>()];
 /// What replaying a section's body produced.
 #[derive(Default)]
 pub struct ReplayOut {
-    /// A `. = <expr>` moving the counter backwards, as (assignment id, from, to). Layout
-    /// ignores it on a first pass (later `--defsym`s read 0) and refuses it on the second.
-    pub moved_back: Option<(AssignId, u64, u64)>,
+    /// A `. = <expr>` moving the counter backwards, as (output section, from, to). Layout
+    /// ignores it until its passes settle: a symbol the expression reads can still move.
+    pub moved_back: Option<(OutputSectionId, u64, u64)>,
+    /// Where each `. = <expr>` left the counter.
+    pub counters: Vec<u64>,
     /// (assignment id, output section, offset).
     pub dots: Vec<ScriptDot>,
     pub data: Vec<ScriptDataSite>,

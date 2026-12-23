@@ -43,7 +43,9 @@ pub fn materialize_partial<'link>(
 ) -> Result<Materialized<'link>> {
     if raw.iter().any(|u| matches!(u, RawInput::Lto(_))) {
         let unclaimed = partial.then(|| {
-            storage.allow_relocatable_lto();
+            if !lld {
+                storage.allow_relocatable_lto();
+            }
             Box::new(
                 raw.iter()
                     .enumerate()

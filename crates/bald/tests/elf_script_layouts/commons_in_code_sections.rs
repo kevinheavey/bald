@@ -132,3 +132,33 @@ fn commons_follow_a_discard_that_names_common_first() {
         }
     }
 }
+
+/// Leftover COMMON symbols go to the script's `.bss`, at its address, also when
+/// no object has a `.bss` section (clang writes none).
+#[test]
+fn leftover_commons_go_to_a_bss_description_without_inputs() {
+    let Some(t) = AsmLinks::ready(&["clang", "readelf"], true) else { return };
+    let object = t.obj("first", ".globl _start\n_start: ret\n.comm one,64,16\n");
+    for [reference, bald] in t.pairs() {
+        for (body, one) in [
+            ("", 0x51_0000),
+            ("*(.bss .bss.*)", 0x51_0000),
+            ("bss_start = .; *(.bss .bss.*)", 0x51_0000),
+            (". += 4;", 0x51_0010),
+            (". = ALIGN(8); *(.bss)", 0x51_0000),
+        ] {
+            t.write(
+                "t.ld",
+                &format!(
+                    "SECTIONS {{ .text 0x10000 : {{ *(.text) }} .bss 0x510000 : {{ {body} }} .tail : {{ LONG(1) }} q = one; }}"
+                ),
+            );
+            for linker in [&reference, &bald] {
+                let out = t.link(linker, &["-T", "t.ld", object.as_str()]);
+                assert!(out.status.success(), "{} {body}: {out:?}", linker.display());
+                assert_eq!(sym_addr(&t.path("out"), "one"), one, "{} {body}", linker.display());
+                assert_eq!(section(&t.path("out"), ".bss").0, 0x51_0000, "{} {body}", linker.display());
+            }
+        }
+    }
+}

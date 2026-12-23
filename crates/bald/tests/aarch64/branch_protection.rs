@@ -662,6 +662,52 @@ fn bti_veneers_reach_unpadded_targets_through_pads() {
     assert_eq!(veneer_target(&exe, branch_target(&exe, start + 4)), local);
 }
 
+/// A call too far from the PLT for a `bl` reaches its entry through a
+/// veneer's `br x16`, which needs a landing pad there: GNU mode left it off in
+/// PIEs and shared libraries. An ordinary shared library keeps GNU ld's
+/// unpadded 16-byte entries.
+#[test]
+fn veneers_to_the_plt_of_a_bti_image_find_a_landing_pad() {
+    let Some(t) = A::with_tools() else { return };
+    let (_, so) = inputs(&t, Some(BTI));
+    let caller = object(
+        &t,
+        "caller.s",
+        Some(BTI),
+        "\t.text\n\t.globl _start\n\t.type _start, %function\n_start:\tbti c\n\tbl ext\n\tret\n",
+    );
+    let link = |out: &str, args: &[&str]| {
+        let image = t.path(out);
+        Command::new(bald_test_support_base::bald_bfd_executable())
+            .args(["--no-fork", "-o"])
+            .arg(&image)
+            .args(args)
+            .args([&caller, &so])
+            .checked_output();
+        image
+    };
+    let script = write_fixture(
+        t.path("far.ld"),
+        "SECTIONS { .dynsym : { *(.dynsym) } .dynstr : { *(.dynstr) } .hash : { *(.hash) }\n\
+         .gnu.hash : { *(.gnu.hash) } .rela.plt : { *(.rela.plt) } .plt : { *(.plt) }\n\
+         .text 0x10000000 : { *(.text) } .dynamic 0x10010000 : { *(.dynamic) } .got.plt : { *(.got.plt) } }",
+    );
+    let script = script.to_str().unwrap();
+    for (out, args) in [
+        ("far-pie", &["-pie", "--section-start=.text=0x10000000"][..]),
+        ("far-shared", &["-shared", "--section-start=.text=0x10000000"]),
+        ("far-shared-pac", &["-shared", "-z", "pac-plt", "--section-start=.text=0x10000000"]),
+        ("far-script", &["-shared", "-T", script]),
+    ] {
+        let image = link(out, args);
+        let entry = veneer_target(&image, branch_target(&image, sym_addr(&image, "_start") + 4));
+        let (start, _) = section(&image, ".plt").unwrap();
+        assert_eq!(entry, start + 32, "{out}");
+        assert_eq!(words_at(&image, entry, 1), [BTI_C], "{out}");
+    }
+    assert_eq!(plt(&link("near", &["-shared"])).len(), (32 + 16) / 4);
+}
+
 /// QEMU enforces BTI in the guarded pages of a static BTI executable: a
 /// veneer that `br x16`s to `far_local` itself would raise SIGILL.
 #[test]
