@@ -468,7 +468,7 @@ fi
                  --exe LinkRetainedReplay --exe LinkGuardReplay --exe LinkGuardRuntimeReplay
                  --exe LinkParallelReplay --exe LinkPatchReceiptReplay --exe LinkPatchForecast --exe LinkPatchBulk
                  --exe LinkHistoryArchReplay --exe LinkHistoryFrameReplay
-                 --exe LinkReferenceMain --exe LinkReferenceLinker --exe LinkReferenceCompare --exe LinkReferenceExtendedOutput --exe LinkCfaReplay)
+                 --exe LinkReferenceMain --exe LinkReferenceMalformedMain --exe LinkReferenceLinker --exe LinkReferenceCompare --exe LinkReferenceExtendedOutput --exe LinkCfaReplay)
     fi
     compile_modules "${replays[@]}" RelrCodec RelrHistory RelrPublished RelrScan RelrRefinement RelrDecisions RelrOrder \
         RelrConvergence RelrStoreCore RelrStoreReads RelrStore RelrMapping RelrFileHistory RelrMappedHistory RelrDirectory RelrEndToEnd \
@@ -616,6 +616,7 @@ check_static_images() (
     run_pool 3 <<'CHECKS'
     python3 verification/link_reference.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_static_libc.py "$out/LinkReferenceMain" --bald "$linker" --clang "$clang"
+    python3 verification/link_reference_malformed.py "$out/LinkReferenceMalformedMain" --bald "$linker"
     python3 verification/link_reference_layout.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_arch.py "$out/LinkReferenceMain" --bald "$linker" --lld "$reference_lld"
     python3 verification/link_partial.py --linker "$linker"
