@@ -152,10 +152,12 @@ fn write_dbi<R: Recipe>(machine: u16, modules: &[DbiModule<'_>], extra: &DbiExtr
         )
         .map_err(|e| int_context(e, "too many source files in one PDB module"))?;
         out.extend_from_slice(&header);
-        out.extend_from_slice(&bald_input_file_name::restore(module.module_name.as_bytes()));
-        out.push(0);
-        out.extend_from_slice(&bald_input_file_name::restore(module.obj_name.as_bytes()));
-        out.push(0);
+        for name in [&module.module_name, &module.obj_name] {
+            // An archive member's name may hold a NUL, which ends it here.
+            let name = bald_input_file_name::restore(name.as_bytes());
+            out.extend(name.iter().take_while(|&&byte| byte != 0));
+            out.push(0);
+        }
         pad4(&mut out);
     }
 

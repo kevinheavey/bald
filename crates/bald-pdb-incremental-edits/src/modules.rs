@@ -32,6 +32,8 @@ pub fn extend_names<'a>(stream: &[u8], wanted: impl IntoIterator<Item = &'a str>
         if name.is_empty() || ids.contains_key(name.as_bytes()) {
             continue;
         }
+        // An encoded name (`bald_input_file_name`): a full link restores it.
+        ensure!(name == "\0" || !name.starts_with('\0'), "a PDB name is not UTF-8");
         if buffer.is_empty() {
             buffer.to_mut().push(0);
         }

@@ -120,3 +120,4 @@ mod whole_archive_import_objects;
 mod xlink_response_files;
 mod weak_defaults_between_inputs;
 mod incremental_moves_and_shadows;
+mod mingw_dwarf4_ranges;

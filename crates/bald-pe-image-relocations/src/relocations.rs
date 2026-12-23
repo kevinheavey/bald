@@ -411,8 +411,7 @@ fn apply_section(
                                 memo.insert(key, at);
                             }
                             steps.push(step);
-                            // Whatever else the plan asks of a site rules out
-                            // the field-only path.
+                            // Anything else a plan asks rules out the field-only path.
                             fasts.push(match step {
                                 Step::Apply(plan) if !plan.defers && plan.unresolved_base.is_none() => plan.fast,
                                 Step::Skip | Step::Discarded { .. } | Step::Apply(_) => Fast::No,
@@ -433,7 +432,8 @@ fn apply_section(
         let plan = match step {
             Step::Skip => continue,
             Step::Discarded { unloaded } => {
-                discarded::field(file, reloc, machine, opts.gnu, unloaded, site_rva, base_relocations)?;
+                let gnu = opts.gnu.then(|| object.section_name_at(si));
+                discarded::field(file, reloc, machine, gnu, unloaded, site_rva, base_relocations)?;
                 continue;
             }
             Step::Apply(plan) => plan,

@@ -20042,6 +20042,7 @@ dependencies = [
  "bald-coff",
  "bald-coff-types",
  "bald-error",
+ "bald-input-file-name",
  "bald-par",
  "bald-pdb-model",
  "bald-pe-comdat",
