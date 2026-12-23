@@ -322,6 +322,12 @@ functions of Bald have a theorem, for any input:
 * `StartStop`, for references to `__start_x`.
 * That `gc_early`, `gc_drain` and `gc_finish` run these parts in this order.
 
+* The driver can start marking before all names are bound (`Faithful.overlap` in
+  [LinkRoutes](../verification/LinkRoutes.lean)). [resumed_exact](../verification/aeneas/LiveTables.lean) shows that
+  the late roots can be added afterwards if both markings see the same edges. Still to show is that they do:
+  no name that the driver binds later leads to a section, which it tests with `versions_bind_no_sections`,
+  and `gc_finish` visits the marked sections again if an alias from a script changes an edge.
+
 Aeneas rejects the first three, and the version that [stream 75](lean-linker-roadmap.md) prepares does too.
 They need rewrites in Bald: loops that carry an index and not a borrowed item, and small functions in place
 of closures and of iterators that hold closures.
