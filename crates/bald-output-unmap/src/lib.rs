@@ -42,6 +42,15 @@ impl FinishedImage {
         self.replace_parts(&[bytes], mapped)
     }
 
+    /// Empty the file and make it `len` zeros, which take no space where the
+    /// file system has holes, for a caller that writes the few other bytes.
+    pub fn into_zeros(self, len: u64) -> std::io::Result<std::fs::File> {
+        drop(self.map);
+        self.file.set_len(0)?;
+        self.file.set_len(len)?;
+        Ok(self.file)
+    }
+
     /// As [`Self::replace_with`] for an ordered sequence of disjoint batches.
     pub fn replace_parts(
         mut self,
