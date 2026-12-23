@@ -41,8 +41,18 @@ This is the only roadmap for the Lean linker. To start a session, say
    will run their tests.
 
 Push small, tested commits directly to `main` unless your session was told
-to use a branch. If `main` moves, rebase, rerun the checks and push
-normally. Never force-push. Streams 12 and up [have more rules](#rules-for-these-streams).
+to use a branch. Never force-push `main`. Streams 12 and up [have more rules](#rules-for-these-streams).
+
+**When `main` moves before you can push.** Don't start all the checks again each time. Once they
+have all passed on a recent `main`, fetch and see what changed since:
+
+- If nothing that your checks read changed (your crates and their dependencies, the Lean modules
+  and scripts that you use), rebase, run `scripts/check-before-commit.sh --quick` and push at once.
+- If something did, rerun the checks that read it, then look again.
+
+Push finished work to your session's own branch before you start, so that it is not lost
+with the container. After three failed tries, leave it there and tell stream 13
+(other formats) or 107 (proofs), who merge it.
 
 **Don't wait for CI.** A full run takes an hour or two. Run the tests and proofs that your
 change affects locally, push, and take the next item. Where a stream says that
@@ -67,7 +77,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [6](#stream-6-output-options) | Debug info, symbol tables, `-r` and common options | Finished |
 | [7](#stream-7-linker-scripts) | Scripts in every output mode | Finished |
 | [8](#stream-8-other-64-bit-architectures) | TLS, PIE and dynamic output beyond x86-64 | Finished |
-| [9](#stream-9-32-bit-and-big-endian-targets) | Bald's remaining ELF targets | After 1 |
+| [9](#stream-9-32-bit-and-big-endian-targets) | Bald's remaining ELF targets | Now |
 | **Prove equivalence** | | |
 | [10](#stream-10-rust-equivalence) | Fresh Bald links match the reference | After 78, joining 79 to 90 |
 | [11](#stream-11-incremental-equivalence) | Incremental Bald links match the reference | After 10, joining 91 to 95 |
@@ -87,6 +97,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | **Shared work** | | |
 | [96 to 106](#streams-96-to-106-move-kani-proofs-to-lean) | Replace the remaining Kani proofs | Now, all at once |
 | [107](#stream-107-merging-and-ci) | Merge the proof streams and keep CI passing | Now |
+| [108](#stream-108-the-older-dynamic-linker) | Remove the profiles of the older dynamic linker, keeping its proofs | Now |
 
 Stream 1 moves code the other streams edit, so it should land in small
 steps and leave behavior unchanged in each one. Streams 10 and 11 join
@@ -109,25 +120,15 @@ auditor of other linkers' images. Its models of a link still use profiles, such 
 TLS provider, TLS consumer, glibc startup and language library.
 
 **Next**
-- Share symbol resolution, GC and section placement between static
-  executables and the system link stages.
-- Base the `--compare` audits on a planned `SystemLink.Image` instead of a
-  profile, one aspect at a time. The C++, Rust and TLS proofs depend on the profiles, and so do
-  the test scripts that run `--compare-scope`, `--compare-code`, `--compare-exit` and
-  `--compare-publication`. [`LinkReferenceCompare`](system-link.md#comparing-other-linkers)
-  has replaced the other modes. The audit of [clients of an incremental library](link-dynamic-history.md)
-  in `LinkHistoryClientsElf.lean` still uses the old comparison of thread-local
-  accesses, handlers and frames.
-  [Streams 68 to 70](#streams-66-to-74-replace-the-rust-validators) edit this
-  comparison too. Then remove each profile that no audit uses.
-- With the last startup audit, remove the synthesized glibc stub and the
-  fixed import list in `LinkReferenceDynamicLibcInput.lean`.
 - Move the remaining tests off `LinkReferenceMain` and `LinkReferenceDynamicMain`
   where they do not audit another linker's output. Those left either damage an image to
   test the older audit, or expect its stricter input checks.
 
+[Stream 108](#stream-108-the-older-dynamic-linker) removes the profiles. The separate stages for
+static executables stay until [stream 10](#stream-10-rust-equivalence) is proved.
+
 **Done when** one command handles every output kind and accepts the options
-drivers pass, no profile dispatch remains, and a new reader can follow a link from input to output.
+drivers pass, and a new reader can follow a link from input to output.
 
 ## Stream 2: Static ELF
 
@@ -158,7 +159,7 @@ Own [dynamic metadata](link-dynamic.md), runtime binding and library reading.
 **Finished.** [System links](system-link.md) take the exact link command
 from `gcc` or `clang` and use the installed libraries and startup files.
 CI runs a multi-file C program using stdio, `qsort`, `libm` and pthreads as
-PIE and non-PIE. Work that remains on the old dynamic command is in stream 1.
+PIE and non-PIE. Work that remains on the old dynamic command is in stream 108.
 
 ## Stream 5: TLS and language runtimes
 
@@ -172,7 +173,7 @@ language runtimes. The programs use iostreams, containers, exceptions,
 and in [static programs](link-reference.md#unwind-record-streams), for every code
 model. The old
 dynamic command still has lists of known records, which go away with its
-profiles in stream 1.
+profiles in stream 108.
 
 ## Stream 6: Output options
 
@@ -245,6 +246,8 @@ the traversal, some input decoding and the glue between crates.
 - Add each remaining assumption to the list below, with the reason for it.
 - Extend the theorem to static PIE, then dynamic output, and add the streams
   that this needs.
+- After that, share symbol resolution, GC and section placement between static
+  executables and the system link stages. Streams 75 to 90 are about the separate stages, so not before.
 
 **Assumptions about parallel code.** The [model of `bald-par`](aeneas.md#parallel-code)
 cannot prove these about Rust:
@@ -326,8 +329,8 @@ output types (`*View.lean`) have only been compiled. Expect to correct them.
   their commit message. Adding a field is cheap now, so ask early.
 - **Mark your commits.** End each commit message with a line `Stream: N`. Push to `main`
   if your session was told to, otherwise to its own branch or `lean/stream-N`, which
-  stream 13 merges. Every pushed commit must pass
-  `scripts/check-lean-formats.py --format F` on top of the latest `main`.
+  stream 13 merges. Your work must pass `scripts/check-lean-formats.py --format F`
+  on a recent `main`. [If `main` moves](#working-on-a-stream), rerun it only if its inputs changed.
 - **Use the check's linkers.** It gives each test `LLD_DIR` and `BALD_DIR`,
   with both linkers under the same names. Its opening comment explains how. The `formats`
   job in `.github/workflows/kani.yml` lists the packages and Rust targets that CI has.
@@ -600,8 +603,9 @@ say what the Rust side checks today. Add nothing new there: new checks go here.
 | [69](#stream-69-static-programs) | Static x86-64 programs | `SystemLinkCompareStatic*` | |
 | [70](#stream-70-relinked-images) | Images that Bald has patched | `SystemLinkCompareMoved*` | |
 | [71](#stream-71-replay-captured-links) | Replay captured links | `LinkReferenceCapture*` | Finished |
-| [72](#stream-72-pe-files-against-their-inputs) | PE files against their inputs | `PeLinkMeaning*` | Most of `bald-validate-pe` and `-coff` |
+| [72](#stream-72-pe-files-against-their-inputs) | PE files against their inputs | `PeLinkMeaning*` | |
 | [73](#stream-73-build-ids-and-debug-information) | Build IDs and debug information | `SystemLinkCompareDebug*` | |
+| [109](#stream-109-retire-the-pe-validator) | Retire the PE validator | `verify-validator-pe*.py` | Most of `bald-validate-pe` and `-coff` |
 | [74](#stream-74-retire-the-x86-64-validator) | Switch the large tests over | The `verify-validator-*` scripts and `validator-*` workflows | The x86-64 crates |
 
 Rules for these streams, besides [the ones above](#rules-for-these-streams). ELF
@@ -619,8 +623,8 @@ streams may import ELF modules.
   one wrong rule can mislead both. Keep running the programs and checking files from GNU ld and LLD.
 - **Run the ELF checks.** Besides `scripts/check-before-commit.sh`, run `scripts/check-relr-proof.sh --static`,
   `--dynamic` or `--machines`, whichever covers your change. Streams 66 and 72 run `scripts/check-lean-formats.py`.
-- **Share `SystemLinkCompare.lean` carefully.** Stream 68 owns it, and stream 1 is adding
-  thread-local accesses to it. Streams 69, 70 and 73 put their work in their own modules and
+- **Share `SystemLinkCompare.lean` carefully.** Stream 68 owns it, and stream 108
+  builds on it. Streams 69, 70 and 73 put their work in their own modules and
   make only small, separate changes there. Fetch `main` before each one.
 - **Delete completely.** Remove the crate with its lines in `Cargo.lock`, workflows, scripts,
   Kani and Aeneas catalogs and documents. `git grep` its name with `-` and `_`.
@@ -661,8 +665,6 @@ section that [has to be kept](system-link.md#comparing-other-linkers) is missing
 - Cover the rest of the contract's [hosted executables](../crates/bald-validate/README.md#hosted-executables)
   and [shared libraries](../crates/bald-validate/README.md#shared-library-providers): version scripts, copy
   relocations and IFUNCs.
-
-Thread-local accesses belong to [stream 1](#stream-1-one-linker).
 
 **Done when** Bald's, LLD's and GNU ld's files for these programs pass, and damaged ones fail.
 
@@ -712,8 +714,8 @@ does this for x64 only, and also reads the PDB.
 
 **Next**
 - Add it to the [relink fuzzer](pe-relink-histories.md), which found bugs that the image checker cannot see.
-- Move the damaged files of `scripts/verify-validator-pe.py` and `verify-validator-pe-app.py`, then delete
-  all but the PDB part. Make that a small crate of its own.
+
+[Stream 109](#stream-109-retire-the-pe-validator) moves the tests and deletes the Rust checker.
 
 **Done when** the corpus passes from both linkers, and a call to the wrong function fails.
 
@@ -731,9 +733,20 @@ separate debug files and maps of programs from Bald, GNU ld and LLD, and the obj
 
 **Done when** each damaged file in the tests of `bald-validate-build-id` and `-debug` fails in Lean.
 
+#### Stream 109: Retire the PE validator
+
+Split from stream 72, whose checker replaces the Rust one.
+
+**Next**
+- Move the damaged files of `scripts/verify-validator-pe.py` and `verify-validator-pe-app.py` to tests of
+  [the Lean checker](pe-link-meaning.md). Send a file that it wrongly accepts to stream 72.
+- Make the PDB checks of `bald-validate-pe` and `-coff` a small crate of their own, and delete the rest.
+
+**Done when** Lean rejects every damaged file and only the PDB checks remain in Rust.
+
 #### Stream 74: Retire the x86-64 validator
 
-**Start after** 68 to 71 and 73, and the thread-local work of stream 1.
+**Start after** 68 to 70 and 73.
 
 - Run both validators on the same captures: the Cargo, ripgrep, Ninja, minigzip and musl scripts
   (`scripts/verify-validator-*.py`), the corpus and the generated histories in `crates/bald-test-support-fuzz`. Explain
@@ -890,6 +903,31 @@ Own the merges of streams 10, 11 and 75 to 106, and the proof jobs of
   [shards](aeneas.md#crates-against-the-reference-linkers) to the matrix.
 
 **Done when** the streams it merges are finished.
+
+## Stream 108: the older dynamic linker
+
+Split from [stream 1](#stream-1-one-linker). Own `LinkReferenceDynamic*` and the `--compare` audits.
+
+**Now:** the [older dynamic command](link-dynamic.md) remains as an auditor of other linkers'
+images. Its models still use profiles, such as TLS provider, TLS consumer, glibc startup and
+language library. The C++, Rust and TLS proofs depend on them.
+[`LinkReferenceCompare`](system-link.md#comparing-other-linkers) replaces most of its modes.
+
+**Next**
+- See what stream 1 landed last. It was moving the scripts that run `--compare-scope`,
+  `--compare-code`, `--compare-exit` and `--compare-publication`.
+- Port the proofs from profiles to a planned `SystemLink.Image`, one aspect at a time. Keep every
+  theorem, above all those that two programs run the same way. Don't replace a proof with a test.
+  If one cannot be ported, ask before dropping it.
+- Move the audit of [clients of an incremental library](link-dynamic-history.md) in
+  `LinkHistoryClientsElf.lean` off the old comparison of thread-local accesses, handlers and frames.
+- Remove each profile that nothing uses. With the last startup audit, remove the synthesized glibc stub
+  and the fixed import list in `LinkReferenceDynamicLibcInput.lean`.
+
+[Streams 68 to 70](#streams-66-to-74-replace-the-rust-validators) edit the comparison too,
+so make small commits.
+
+**Done when** no profile remains and each of its theorems holds for planned images.
 
 ## Not planned
 
