@@ -918,3 +918,10 @@ functions = ["bald_input_types.ObjectFile.section_bytes", "bald_layout_placement
 parallel = true
 cases = "ContentRangesCases"
 modules = { Straight = [], LoopRounds = [], ContentRanges = ["misplaced", "outside", "jobs_apart", "jobs_placed", "one_job"] }
+
+[layout-bin-merge-finish]
+uses = ["layout-bin-merge-dedup"]
+roots = ["crate::lay_shards"]
+include = ["bald_arithmetic::_"]
+cases = "ShardRegionsCases"
+modules = { Straight = [], ShardRegions = ["lay_shards_sound", "laid_apart"] }

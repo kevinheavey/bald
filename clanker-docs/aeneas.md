@@ -2127,8 +2127,8 @@ both overflow modes.
 
 ### Merged strings and constants
 
-These are in the `elf` catalog, as `merge-eligibility` and `layout-bin-merge-dedup`. The second translates functions
-of five crates together, since one table passes through all of them.
+These are in the `elf` catalog, as `merge-eligibility`, `layout-bin-merge-dedup` and `layout-bin-merge-finish`. The second translates
+functions of five crates together, since one table passes through all of them.
 
 - [MergeEligible](../verification/aeneas/MergeEligible.lean): exactly which sections Bald merges.
 - [MergeSplit](../verification/aeneas/MergeSplit.lean) and [MergeWide](../verification/aeneas/MergeWide.lean): `split`
@@ -2144,6 +2144,8 @@ of five crates together, since one table passes through all of them.
 - [MergeExpand](../verification/aeneas/MergeExpand.lean): a section's table has the result of each fragment in input order.
 - [MergeRows](../verification/aeneas/MergeRows.lean) puts these together: two rows either do not overlap or
   share a place and have equal bytes.
+- [ShardRegions](../verification/aeneas/ShardRegions.lean): `lay_shards` puts the shards of a name one after another, each
+  aligned. An empty shard gets no place, so `Laid` says nothing about it.
 - [MergeStage](../verification/aeneas/MergeStage.lean) reaches [stage 84](link-reference.md#the-stages-of-bald) from there. Its `Computed`
   lists what the callers of these functions still have to do right.
 

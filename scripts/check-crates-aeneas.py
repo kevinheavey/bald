@@ -70,6 +70,8 @@ def catalog(form):
         crate["models"] = {item: body for item, body in own.items() if body != "arbitrary"}
         if not set(crate.setdefault("uses", [])) <= set(list(crates)[:i]):
             raise ValueError(f"{name} uses a crate without an earlier entry")
+        # The proofs of a used crate import those of the crates it uses itself.
+        crate["uses"] = list(dict.fromkeys(deep for used in crate["uses"] for deep in [*crates[used]["uses"], used]))
         if set(crate) - {"include", "exclude", "types", "functions", "uses", "models", "parallel", "opaque", "labels", "arbitrary", "zeroed"} != {"roots", "cases", "modules"}:
             raise ValueError(f"unexpected keys for {name}")
         if not any(row["crate"] == name for row in rows):

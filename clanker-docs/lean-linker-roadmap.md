@@ -890,11 +890,12 @@ and asks for no GOT slot. `ScanClaim` itself is open.
 **Stream 84, now:** `Merged` holds for every target (`merged_of_computed` in [MergeStage](../verification/aeneas/MergeStage.lean)),
 if Bald uses its merge functions as `Computed` says. About [the functions themselves](aeneas.md#merged-strings-and-constants) it is
 proved which sections Bald merges, that a scan cuts one exactly into its strings or constants, that the sort by shard
-keeps their order, and that two results either do not overlap or share a place and have equal bytes.
+keeps their order, that the shards of a name do not overlap, and that two results either do not overlap or share a place
+and have equal bytes.
 
 **Next**
 - Prove the fields of `Computed`. `rests` follows from `exact_rests` and `hashed_rests` once `dedup_frags`
-  translates, which needs the closures of stream 75, and from the shard bases in `bald-layout-bin-merge-finish`.
+  translates, which needs the closures of stream 75. The shard bases are proved (`lay_shards_sound`).
 - `cut` needs that the bytes, flags and entry size of a part are those of the section that Bald reads. That is stream 79's claim.
 - Cover the lookup tables (`FragStarts`, which already translates), the removal of dead fragments, whole sections that
   are equal, the parallel scan and the grouped route.

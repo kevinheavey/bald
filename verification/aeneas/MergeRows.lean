@@ -42,25 +42,25 @@ theorem Rests.later {K : Type} {stands : K → Bytes → Prop} {kept after : Lis
   obtain ⟨e,me,rest⟩ := p
   exact ⟨e,more.subset me,rest⟩
 
-/-- Two shards of one name lie one after the other. -/
+/-- Two shards of one name lie one after the other. An empty one has no place. -/
 structure Laid (tops bases : Nat → Nat) : Prop where
-  order : ∀ s t, s < t → bases s + tops s ≤ bases t
+  order : ∀ s t, s < t → 0 < tops s → 0 < tops t → bases s + tops s ≤ bases t
 
 /-- Rows of one name, whose shard starts at its base. -/
 theorem rows_apart {K : Type} {stands : K → Bytes → Prop} (distinct : Distinct stands) {kept : Nat → List (Owned K)}
     {tops bases : Nat → Nat} (books : ∀ s, Book (kept s) (tops s)) (laid : Laid tops bases) {s t al al' : Nat} {a b : Bytes} {x y : Nat}
-    (p : Rests stands (kept s) al a x) (q : Rests stands (kept t) al' b y) :
+    (p : Rests stands (kept s) al a x) (q : Rests stands (kept t) al' b y) (some_ : 0 < a.length) (some' : 0 < b.length) :
     bases s + x + a.length ≤ bases t + y ∨ bases t + y + b.length ≤ bases s + x ∨ (bases s + x = bases t + y ∧ a = b) := by
   have := p.below (books s)
   have := q.below (books t)
   rcases Nat.lt_trichotomy s t with lt | rfl | gt
-  · have := laid.order s t lt
+  · have := laid.order s t lt (by omega) (by omega)
     exact .inl (by omega)
   · rcases p.apart distinct (books s) q with h | h | ⟨h,eq⟩
     · exact .inl (by omega)
     · exact .inr (.inl (by omega))
     · exact .inr (.inr ⟨by omega,eq⟩)
-  · have := laid.order t s gt
+  · have := laid.order t s gt (by omega) (by omega)
     exact .inr (.inl (by omega))
 
 /-! ## What a key stands for -/

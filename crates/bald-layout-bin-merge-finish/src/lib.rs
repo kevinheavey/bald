@@ -29,6 +29,20 @@ enum FinishedTable<'link> {
     Lazy(&'link LazyFrags<'link>),
 }
 
+/// Put the regions of one name's shards one after another from `size` on.
+/// Each has a length and an alignment. An empty one gets no place.
+fn lay_shards<const SHARDS: usize>(mut size: u64, regions: [(u64, u64); SHARDS]) -> ([u64; SHARDS], u64) {
+    let mut bases = [0; SHARDS];
+    for shard in 0..SHARDS {
+        let (length, alignment) = regions[shard];
+        if length > 0 {
+            bases[shard] = align_up(size, alignment.max(1));
+            size = bases[shard] + length;
+        }
+    }
+    (bases, size)
+}
+
 pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
     par: &bald_par::Par,
     pd: PreDedupN<'link, OFFSETS>,
@@ -143,14 +157,9 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
         let Some(name) = name_of_output[osec_i] else {
             continue;
         };
-        for (sh, shard) in shards.iter().enumerate() {
-            if shard.sizes[name.index()] > 0 {
-                let osec = &mut outsecs.secs[osec_i];
-                let base = align_up(osec.size, shard.aligns[name.index()].max(1));
-                shard_base[name.index()][sh] = base;
-                osec.size = base + shard.sizes[name.index()];
-            }
-        }
+        let regions = std::array::from_fn(|sh| (shards[sh].sizes[name.index()], shards[sh].aligns[name.index()]));
+        let osec = &mut outsecs.secs[osec_i];
+        (shard_base[name.index()], osec.size) = lay_shards(osec.size, regions);
         if outsecs.secs[osec_i].size > u32::MAX as u64 {
             return Err(bald_error::unsupported(format!(
                 "merged output section {} is larger than 4 GiB",
@@ -234,4 +243,16 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
         }
     });
     Ok((merge, many_merge_frags, merge_writes.finish()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::lay_shards;
+
+    #[test]
+    fn regions_follow_each_other_and_empty_ones_take_no_room() {
+        let regions = [(5, 1), (0, 64), (3, 8), (7, 0)];
+        assert_eq!(lay_shards(10, regions), ([10, 0, 16, 19], 26));
+        assert_eq!(lay_shards(10, [(0, 16); 3]), ([0; 3], 10));
+    }
 }
