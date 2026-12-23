@@ -46,6 +46,58 @@ impl Links {
     }
 }
 
+/// `.private_extern` in module assembly shows only in the generated object;
+/// the bitcode says nothing, which must not make the name visible again.
+#[test]
+fn module_assembly_private_extern_stays_private() {
+    let Some(links) = Links::new("_unused") else { return };
+    let source = "__asm__(\".section __DATA,__data\\n.globl _table\\n.private_extern _table\\n_table: .long 7\\n\\\n\
+                  .globl _shown\\n_shown: .long 8\\n\\\n\
+                  .globl _weak_table\\n.weak_definition _weak_table\\n.private_extern _weak_table\\n_weak_table: .long 9\\n\");\n\
+                  extern int table, shown, weak_table;\nint api(void) { return table + shown + weak_table; }\n";
+    for arch in ARCHES {
+        for mode in MODES {
+            let object = links.cc(arch, "table", source, &[mode]);
+            let args = ["-dylib".as_ref(), object.as_os_str(), "-lSystem".as_ref()];
+            for (who, linker) in [("lld", reference_lld_path(Flavor::Ld64Lld)), ("bald", bald_executable())] {
+                let image = links.link(&linker, arch, &args, &format!("{who}_{arch}{mode}.dylib"));
+                let exports = exports_text(&image);
+                assert!(exports.contains("_api") && exports.contains("_shown"), "{who} {arch} {mode}: {exports}");
+                assert!(!exports.contains("table"), "{who} {arch} {mode}: {exports}");
+                for symbol in symbol_table(&std::fs::read(&image).unwrap()) {
+                    assert!(
+                        !symbol.name.ends_with("table") || symbol.n_type & N_EXT == 0,
+                        "{who} {arch} {mode}: {symbol:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// An absolute symbol of module assembly is out of reach of PC-relative
+/// code: the reference must go through the GOT, as in a native link.
+#[test]
+fn module_assembly_absolute_symbol_is_not_addressed_pc_relative() {
+    let Some(links) = Links::new("_unused") else { return };
+    let source = "__asm__(\".globl _limit\\n.set _limit, 0x1234\\n\");\nextern char limit;\n\
+                  long api(void) { return (long)&limit; }\n";
+    for arch in ARCHES {
+        for mode in MODES {
+            let object = links.cc(arch, "limit", source, &[mode]);
+            let args = ["-dylib".as_ref(), object.as_os_str(), "-lSystem".as_ref()];
+            let image = links.link(&bald_executable(), arch, &args, &format!("limit_{arch}{mode}.dylib"));
+            let code = objdump_d(&image);
+            let through_got = if arch == "arm64" { "ldr\t" } else { "movq\t" };
+            assert!(
+                code.lines().any(|line| line.contains(through_got) && !line.contains("%rsp, %rbp")),
+                "{arch} {mode}: {code}"
+            );
+            assert_eq!(Image::read(&image).value("_limit"), 0x1234);
+        }
+    }
+}
+
 /// Members of an earlier archive load in the order bitcode asks for them, as in LLD,
 /// so the member asked for first provides the weak definition both carry.
 /// libLTO lists the references in hash order.

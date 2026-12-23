@@ -38,5 +38,9 @@ ThinLTO ones, which is LLVM's own order and decides the order of
 initializers; and a strong default-visibility definition stays exported
 after libLTO's module merge hides it for a weak hidden copy.
 
+What module assembly defines is known only from the bitcode's symbol table and
+the generated object: such a name keeps the object's `.private_extern`, and is
+never assumed to be within PC-relative reach, since it can be absolute.
+
 See the [Mach-O and PE LTO compatibility notes](compatibility.md#llvm-lto-mach-o-and-pe)
 and the [WebAssembly LTO guide](../crates/bald-wasm/LTO.md) for backend selection.

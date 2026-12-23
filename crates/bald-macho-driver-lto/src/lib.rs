@@ -1,4 +1,4 @@
-use bald_macho_driver_archive::order;
+use bald_macho_driver_archive::{order, visibility};
 use std::io::Write as _;
 mod archive;
 pub mod settings;
@@ -162,7 +162,7 @@ pub fn run_lto<'link>(
             request.incremental,
         )?;
         native_visible.extend(visible_weak);
-        let hidden = bald_macho_driver_archive::visibility::hidden_definitions(state, &lto)?;
+        let hidden = visibility::hidden_definitions(state, &lto)?;
         let bitcode_count = state.bitcode.len();
         let tuning = settings.adapter.save_temps.then(|| bald_llvm_lto_types::Tuning {
             save_macho_objects: true,
@@ -258,6 +258,14 @@ pub fn run_lto<'link>(
                         interposable.push(std::str::from_utf8(name)?.to_owned());
                     }
                 }
+                // Module assembly can give a name an absolute address, out of
+                // reach of the PC-relative code a local definition allows.
+                if worker.is_some() {
+                    let assembly = bald_llvm_assembly_symbols::assembly_symbols(module.bytes());
+                    for (name, _) in assembly.into_iter().filter(|&(_, defined)| defined) {
+                        interposable.push(std::str::from_utf8(name)?.to_owned());
+                    }
+                }
             }
             match &worker {
                 Some(worker) => compilation.compile_adapter::<true>(
@@ -293,6 +301,13 @@ pub fn run_lto<'link>(
             return Ok(());
         }
         let multiple = objects.len() > 1;
+        // Bitcode does not say that module assembly made a name
+        // `.private_extern`; the generated object does. Read on first need.
+        let assembly = std::cell::OnceCell::new();
+        let assembly_only = |name: &[u8]| {
+            let modules = &state.bitcode;
+            assembly.get_or_init(|| visibility::assembly_definitions(modules, &lto)).contains(name)
+        };
         for (i, object) in objects.into_iter().enumerate() {
             let generated = input_context.storage().retain(object).as_slice();
             let path = request
@@ -324,7 +339,7 @@ pub fn run_lto<'link>(
                 {
                     if may_hide {
                         object.symbols[index].n_desc |= bald_macho_types::N_WEAK_REF;
-                    } else {
+                    } else if !(symbol.is_private_ext() && assembly_only(object.sym_name(symbol))) {
                         object.symbols[index].n_desc &= !bald_macho_types::N_WEAK_REF;
                         object.symbols[index].n_type &= !bald_macho_types::N_PEXT;
                     }
@@ -335,6 +350,7 @@ pub fn run_lto<'link>(
                     && !symbol.is_weak_def()
                     && symbol.is_defined_sect()
                     && strong_default.contains(object.sym_name(symbol))
+                    && !assembly_only(object.sym_name(symbol))
                 {
                     object.symbols[index].n_type &= !bald_macho_types::N_PEXT;
                 }
