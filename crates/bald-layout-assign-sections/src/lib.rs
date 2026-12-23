@@ -849,6 +849,7 @@ pub fn prepare<'link>(
         layout: PreparedLayout {
             sections: SectionLayout {
                 debug_twins: Default::default(),
+                arm_states: Default::default(),
                 icf_folded: Default::default(),
                 common_sec,
                 outsecs,

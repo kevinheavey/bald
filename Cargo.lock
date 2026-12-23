@@ -1264,6 +1264,7 @@ dependencies = [
  "bald-elf-arm",
  "bald-elf-types",
  "bald-input-types",
+ "bald-par",
  "bald-resolve-types",
 ]
 
@@ -10464,6 +10465,7 @@ dependencies = [
  "bald-got-types",
  "bald-id",
  "bald-input-types",
+ "bald-arm-symbol-state",
  "bald-iplt-table",
  "bald-layout-address-dependence",
  "bald-layout-control",
@@ -14776,6 +14778,7 @@ dependencies = [
  "bald-iplt-table",
  "bald-layout-merge-types",
  "bald-layout-placement",
+ "bald-arm-symbol-state",
  "bald-layout-types",
  "bald-par",
  "bald-parallel-write",
