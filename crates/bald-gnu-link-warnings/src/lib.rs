@@ -117,6 +117,11 @@ fn live_reference(object: &FileRef<'_>, placements: &[Placement], si: usize) -> 
     })
 }
 
+/// The symbols whose use the input objects warn of.
+pub fn warned<'link>(files: &[FileRef<'link>]) -> Result<Vec<&'link [u8]>> {
+    Ok(collect_link_warnings(files)?.into_iter().map(|warning| warning.symbol).collect())
+}
+
 fn collect_link_warnings<'link>(files: &[FileRef<'link>]) -> Result<Vec<LinkWarning<'link>>> {
     let mut warnings = Vec::new();
     for object in files {

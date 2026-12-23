@@ -17,6 +17,9 @@ pub fn valid<'a>(
         storage.validate_lld_inputs(lld);
         let object =
             bald_input_parse::parse_object(par, &storage, key, data).map_err(|error| format!("{key}: {error}"))?;
+        if !lld && object.name_flags.gnu_warnings() {
+            return Err(format!("{key} may warn of a symbol's use"));
+        }
         merged_references(object).and_then(|()| sections(image, object, lld)).map_err(|error| format!("{key}: {error}"))
     })
 }

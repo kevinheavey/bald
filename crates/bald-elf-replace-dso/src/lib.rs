@@ -72,6 +72,10 @@ pub fn scan(par: &bald_par::Par, data: &[u8], names: &FxHashSet<Vec<u8>>) -> Res
             None
         };
         if version & 0x8000 == 0 && names.contains(name) {
+            // GNU ld warns of the first use of such a name (`tmpnam`).
+            if elf.find(&[b".gnu.warning.", name].concat()).is_some() {
+                return Err(format!("a shared library warns of the use of {}", String::from_utf8_lossy(name)));
+            }
             facts.defined.insert(name.to_vec(), version_name.map(<[u8]>::to_vec));
             let library = elf.soname().unwrap_or_default().to_vec();
             facts.definers.entry(name.to_vec()).or_default().push((library, symbol.kind()));

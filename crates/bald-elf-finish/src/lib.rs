@@ -600,6 +600,16 @@ pub fn finish_link_expanded<'link>(
     if opts.dynamic.no_copy_reloc {
         bald_elf_diagnostics::weak_objects::no_copy_relocations(diagnostics, &layout, &resolution)?;
     }
+    if !args.elf.linking.ld_lld {
+        // An edit may be the first to use one.
+        for symbol in bald_gnu_link_warnings::warned(&files)? {
+            let name = [bald_input_cache_notes::null_only::WARNED_RAW, symbol].concat();
+            bald_input_cache_state::note_miss(
+                input_context.cache_recorder(),
+                std::path::Path::new(String::from_utf8_lossy(&name).as_ref()),
+            );
+        }
+    }
     let ir = lto_ir.as_ref();
     let (weak, defs) = ir.map_or((&[][..], &[][..]), |ir| (&ir.weak_undefined[..], &ir.plugin_definitions[..]));
     let ir = (weak, &lto_undefined[..], defs);

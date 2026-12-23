@@ -2755,7 +2755,9 @@ dependencies = [
  "bald-elf-types",
  "bald-error",
  "bald-gc-pre",
+ "bald-gnu-link-warnings",
  "bald-gnu-properties",
+ "bald-input-cache-notes",
  "bald-input-cache-state",
  "bald-input-load",
  "bald-input-parse-object-only",
@@ -3674,6 +3676,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-resolve-types",
+ "memchr",
  "rustc-hash",
 ]
 

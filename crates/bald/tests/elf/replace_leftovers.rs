@@ -44,6 +44,17 @@ fn told(command: &str, args: &[&str], image: &Path) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
+/// What the image prints, or that it fails.
+fn printed(image: &Path) -> Option<String> {
+    let output = Command::new(image).output().ok()?;
+    output.status.success().then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn warnings(_: &Path, output: &Output) -> Vec<String> {
+    let log = String::from_utf8_lossy(&output.stderr).into_owned();
+    log.lines().filter(|line| line.contains("warning: ")).map(str::to_owned).collect()
+}
+
 #[test]
 fn the_last_text_relocation_takes_its_tags() {
     let reads = "extern const int shared; const int *const k __attribute__((section(\".rodata.k\"))) = &shared;\
@@ -92,4 +103,20 @@ fn an_ordinary_use_of_a_thread_local_is_reported() {
         &[("f.c", "extern int v; int f(int x) { return x + v; }"), ("f.c", "int f(int x) { return x + 1; }")],
         |_, output| String::from_utf8_lossy(&output.stderr).contains("mismatches non-TLS"),
     );
+}
+
+#[test]
+fn the_first_use_of_a_symbol_with_a_warning_warns() {
+    let warned = "__asm__(\".section .gnu.warning.risky\\n.asciz \\\"risky is risky\\\"\\n.previous\"); \
+        int risky(void) { return 2; } int g(void) { return 1; }";
+    let plain = "int f(int x) { return x; }";
+    let files = [("main.c", MAIN), ("f.c", plain), ("g.c", warned)];
+    let uses = "int risky(void); int f(int x) { return x + risky(); }";
+    compare((&["-O1"], &[]), &files, &[("f.c", uses), ("f.c", plain)], warnings);
+    compare((&["-O1"], &[]), &files, &[("f.c", uses), ("f.c", plain)], |image, _| printed(image));
+    // One the edit adds, and a shared library's.
+    let own = "__asm__(\".section .gnu.warning\\n.asciz \\\"f is old\\\"\\n.previous\"); int f(int x) { return x; }";
+    let library = "char *tmpnam(char *); int f(int x) { return x && tmpnam(0) ? x : 0; }";
+    compare((&["-O1"], &[]), &files, &[("f.c", own), ("f.c", plain)], warnings);
+    compare((&["-O1"], &[]), &files, &[("f.c", library), ("f.c", plain)], warnings);
 }

@@ -13,12 +13,31 @@ pub enum Replay {
 
 impl Replay {
     pub fn for_edit(loaded: &Loaded<'_>, changes: &ForeignChanges, elf: &ElfArgs) -> Self {
-        if changes.cache.warnings.is_empty() || proved(loaded, changes, elf).is_some() {
+        if !elf.linking.ld_lld && uses_warned(loaded, changes) != Some(false) {
+            Self::UnchangedInputs
+        } else if changes.cache.warnings.is_empty() || proved(loaded, changes, elf).is_some() {
             Self::AnyEdit
         } else {
             Self::UnchangedInputs
         }
     }
+}
+
+/// Whether a changed input names a symbol whose use an input warns of.
+fn uses_warned(loaded: &Loaded<'_>, changes: &ForeignChanges) -> Option<bool> {
+    let mut notes = loaded.decode_notes()?;
+    for _ in 0..notes.counts.notes {
+        notes.cursor.next_note()?;
+    }
+    for _ in 0..notes.counts.misses {
+        let path = notes.cursor.next_path()?.path;
+        let Some(name) = bald_input_cache_notes::null_only::warned(path) else { continue };
+        let name = [&name[..], &[0]].concat();
+        if changes.files.iter().any(|input| memchr::memmem::find(input.data, &name).is_some()) {
+            return Some(true);
+        }
+    }
+    Some(false)
 }
 
 /// Compare every retained record in order, including identical messages.

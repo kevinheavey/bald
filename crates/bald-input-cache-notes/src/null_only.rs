@@ -13,18 +13,32 @@ const RECORD: &str = "\x000062616c642d6e756c6c2d6f6e6c79";
 pub const TOOL_RAW: &[u8] = b"\0bald-tool\0";
 const TOOL_RECORD: &str = "\x000062616c642d746f6f6c00";
 
+/// A record of a symbol whose use GNU ld warns of (`.gnu.warning.SYM` in an
+/// input object): this prefix, then the symbol. An edit may use it first.
+pub const WARNED_RAW: &[u8] = b"\0bald-warned\0";
+const WARNED_RECORD: &str = "\x000062616c642d7761726e656400";
+
 pub fn is_marker(path: &str) -> bool {
     path == RECORD
 }
 
 /// Whether a missing-path record is one of these rather than a path.
 pub fn is_reserved(path: &str) -> bool {
-    is_marker(path) || path.starts_with(TOOL_RECORD)
+    is_marker(path) || path.starts_with(TOOL_RECORD) || path.starts_with(WARNED_RECORD)
 }
 
 /// The path a tool record names.
 pub fn tool(record: &str) -> Option<Vec<u8>> {
-    let hex = record.strip_prefix(TOOL_RECORD)?.as_bytes();
+    named(record, TOOL_RECORD)
+}
+
+/// The symbol a warning's record names.
+pub fn warned(record: &str) -> Option<Vec<u8>> {
+    named(record, WARNED_RECORD)
+}
+
+fn named(record: &str, prefix: &str) -> Option<Vec<u8>> {
+    let hex = record.strip_prefix(prefix)?.as_bytes();
     let digit = |byte: u8| (byte as char).to_digit(16).map(|d| d as u8);
     hex.as_chunks::<2>().0.iter().map(|pair| Some(digit(pair[0])? << 4 | digit(pair[1])?)).collect()
 }
@@ -51,5 +65,6 @@ mod tests {
         let encoded = |raw: &[u8]| format!("\0{}", raw.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
         assert_eq!(encoded(super::RAW), super::RECORD);
         assert_eq!(encoded(super::TOOL_RAW), super::TOOL_RECORD);
+        assert_eq!(encoded(super::WARNED_RAW), super::WARNED_RECORD);
     }
 }
