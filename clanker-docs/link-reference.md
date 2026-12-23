@@ -235,7 +235,7 @@ Part of 90 [is proved](aeneas.md#command-lines-of-an-ordinary-elf-link), for the
 89 [is proved](aeneas.md#headers-of-an-ordinary-elf-file) from facts about the layout.
 Of 79, [object_file_reads](../verification/aeneas/ParseReads.lean) proves `ReadsTables` for Bald's parser:
 everything in `Reads` except the relocations.
-For 86, the scan of one relocation [is proved](aeneas.md#small-crates-from-one-catalog).
+For 86, the scan of one section's relocations [is proved](aeneas.md#small-crates-from-one-catalog).
 
 Most claims have a `sound` half and a `complete` half, which says that the stage succeeds if
 the reference links the command. 83 and 84 share the function `arrange`, so they share `complete`.

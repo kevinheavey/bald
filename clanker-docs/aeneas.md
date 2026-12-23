@@ -401,6 +401,9 @@ The suite replaced 377 Kani harnesses:
   position-dependent executable. [ScanTypes](../verification/aeneas/ScanTypes.lean) joins these: in a static
   link at fixed addresses, one relocation that the reference accepts is accepted, needs no GOT slot, and a call
   to `__tls_get_addr` also takes the relocation of the call (`no_slot`).
+  [ScanLoop](../verification/aeneas/ScanLoop.lean) runs the shipped loop over a whole loaded section with that
+  result (`section_slots`). The loop asks its target through the small trait `Rows`, since Aeneas rejects
+  `RelocScan`, whose type `Section<'a>` has a lifetime.
   [What it assumes](lean-linker-roadmap.md#stream-10-rust-equivalence).
 - [ScanReach](../verification/aeneas/ScanReach.lean): of two inputs, the one with the smaller
   `ScanOrder::key` is the one that GNU ld's archive scan reaches first from the file with the

@@ -69,18 +69,20 @@ theorem odds (symbols : Bool) (n : Nat) (h : n ∈ plain ++ 19 :: 20 :: accesses
   exact this n h symbols
 
 /-- In a static link with fixed addresses, Bald accepts each relocation that
-the reference accepts, and asks for no GOT slot. -/
+the reference accepts, and asks for no GOT slot. The demands stay as they are,
+apart from what a call to a hidden symbol notes, which keeps `keep`. -/
 theorem no_slot (self : X86) (fixed_ : Fixed self) (symbols absolute : Bool)
     (table : bald_reloc_scan_x86_64_classes.build_rclass false false symbols false absolute = ok self.classes)
     (s : Site) (text : X86Section) (a : demands.Demands) (closed : Closed s.cx) (pic : s.cx.common.pic = false)
-    (quiet : ∃ b, demands.Demands.local_call a s = ok b ∧ b.got = a.got)
+    (keep : demands.Demands → Prop) (kept : keep a) (quiet : ∃ b, demands.Demands.local_call a s = ok b ∧ keep b)
     (small : s.shndx.val < 2^32 ∧ s.index.val < 2^32) (more : s.index.val + 1 ≤ Std.Usize.max)
     (next : Option bald_elf_abi.Rela)
     (after : ∀ i : Std.Usize, i.val = s.index.val + 1 → bald_reloc_records.Relocations.get s.relas i = ok next)
     (own : ∀ n : Std.Usize, n.val = (row s.rela).symbol → Local s.cx.obj n)
     (inside : (row s.rela).offset ≤ text.bytes.val.length) (room : text.bytes.val.length + 32 ≤ Std.Usize.max)
     (accepted : Accepted (nats text.bytes) s.cx.obj (row s.rela) next) :
-    ∃ c n b, X86.class_of self s.cx.obj s.rela = ok (.Ok c) ∧ X86.site self c s text a = ok (.Ok n,b) ∧ b.got = a.got := by
+    ∃ c n b, X86.class_of self s.cx.obj s.rela = ok (.Ok c) ∧ X86.site self c s text a = ok (.Ok n,b) ∧ keep b ∧
+      (n.val = 0 ∨ n.val = 1 ∧ next.isSome) := by
   obtain ⟨table_,built,looks⟩ := Scan.Classes.static_class symbols absolute
   have : table_ = self.classes := by rw [built] at table; simpa using table
   subst this
@@ -93,17 +95,17 @@ theorem no_slot (self : X86) (fixed_ : Fixed self) (symbols absolute : Bool)
   obtain ⟨c,run,is⟩ := known self s.cx.obj s.rela (by rw [looks]; exact odds symbols _ legal)
   rw [looks] at is
   obtain ⟨low,high⟩ := bits symbols c _ is
-  obtain ⟨b,noted,same⟩ : ∃ b, Noted c s a b ∧ b.got = a.got := by
+  obtain ⟨b,noted,same⟩ : ∃ b, Noted c s a b ∧ keep b := by
     unfold Noted
     obtain ⟨b,note,same⟩ := quiet
     split
     · exact ⟨b,note,same⟩
-    · exact ⟨a,rfl,rfl⟩
+    · exact ⟨a,rfl,kept⟩
   rcases accepted with h | h | ⟨y,rfl,h⟩
-  · exact ⟨c,_,b,run,ordinary self c s text a b closed pic noted (low h),same⟩
-  · refine ⟨c,_,b,run,tls_access self fixed_ c s text a b closed pic noted (high ?_) small own inside room h,same⟩
+  · exact ⟨c,_,b,run,ordinary self c s text a b closed pic noted (low h),same,.inl rfl⟩
+  · refine ⟨c,_,b,run,tls_access self fixed_ c s text a b closed pic noted (high ?_) small own inside room h,same,.inl rfl⟩
     rcases h with ⟨h,_⟩ | ⟨_,_,⟨h,_⟩ | ⟨h,_⟩ | ⟨h,_⟩ | ⟨h,_⟩ | ⟨h,_⟩⟩ <;> rw [h] <;> decide
-  · refine ⟨c,_,b,run,tls_call self c s text a b closed pic noted (high ?_) small more y after inside room h,same⟩
+  · refine ⟨c,_,b,run,tls_call self c s text a b closed pic noted (high ?_) small more y after inside room h,same,.inr ⟨rfl,rfl⟩⟩
     obtain ⟨_,_,⟨h,_⟩ | ⟨h,_⟩,_⟩ := h <;> rw [h] <;> decide
 
 #print axioms no_slot

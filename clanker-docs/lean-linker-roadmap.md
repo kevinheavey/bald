@@ -316,15 +316,16 @@ It also assumes these, which no stream proves yet:
   a `ResolveMid`, for example. Where two functions test one condition, it takes them to see the same value.
 - Panics are left out, as in the other [control checks](aeneas.md#what-connects-the-proofs-to-rust).
 
-**Assumptions about the relocation scan.** `no_slot` in [ScanTypes](../verification/aeneas/ScanTypes.lean) is
-about one relocation. Stream 86 should remove the first three:
+**Assumptions about the relocation scan.** `section_slots` in [ScanLoop](../verification/aeneas/ScanLoop.lean) is
+about the relocations of one section. Stream 86 should remove the first four:
 
-- `scan_sections` calls `classify` and `scan` for each relocation of each live allocated section, in order, and
-  skips the ones that `scan` consumed. Nothing else in the loop asks for a slot if the link has no IFUNC.
+- `Scanner` in `bald-reloc-scan-loop` passes each question of the loop on to the same function of `RelocScan`, and
+  the x86-64 `scan` and `classify` call `X86::site` and `X86::class_of` (`Hooks`). Each is one line.
+- `scan_sections` runs the loop once for each live loaded section, and in a link without an IFUNC nothing else asks for a slot.
 - `scan_file_x86_64` picks the table that `build_rclass(false, false, symbols, false, absolute)` makes.
-- `Demands::local_call` leaves the slots alone.
-- The section with the relocation is at least 32 bytes shorter than the address space, and section and
-  relocation numbers are below 2^32.
+- `Demands::local_call` and `note_consumed` leave the slots and the list of absolute words alone (`Quiet`).
+- The section with the relocation is at least 32 bytes shorter than the address space, and it has fewer than 2^32
+  relocations and a number below 2^32.
 
 **Assumptions about headers.** [HeaderClaims](../verification/aeneas/HeaderClaims.lean) proves `HeaderClaim` from
 `Supplied`. Stream 85 should prove the first item, and stream 10 the second when it fills in `Stages`:
@@ -879,12 +880,10 @@ A stage is finished when its statement is proved for the shipped code, apart fro
 assumptions that stream 10 lists. Existing proofs cover parts of 80, 81, 86, 87 and 90:
 read [what connects them to Rust](aeneas.md#what-connects-the-proofs-to-rust) first.
 
-**Stream 86, now:** for one relocation, Bald [accepts what the reference accepts](aeneas.md#small-crates-from-one-catalog)
-and asks for no GOT slot. `ScanClaim` itself is open.
+**Stream 86, now:** Bald scans [a whole section](aeneas.md#small-crates-from-one-catalog) whose relocations the reference
+accepts without an error, and asks for no GOT slot. `ScanClaim` itself is open.
 
 **Next**
-- Prove the loop in `bald-reloc-scan-loop`. Aeneas rejects the trait `RelocScan` because its type `Section<'a>`
-  has a lifetime. Moving that lifetime to the trait changes 15 architecture crates and a hot loop, so measure it.
 - Prove `ScanClaim`. A name without a definition is refused by `diagnose_live_undefined` in `bald-resolve-run`
   and `collect` in `bald-undefined-references`, before the scan. Both use closures that wait for stream 75. The proof
   also needs the strong references and ranks of names from stream 81, which `Bound` does not mention yet.

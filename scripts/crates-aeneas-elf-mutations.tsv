@@ -372,3 +372,4 @@ LateAfter	resolve-extract-worklist	resolve-extract-queue:src/lib.rs	((self.after
 LateScript	resolve-extract-worklist	resolve-extract-queue:src/lib.rs	((self.after_provider || self.expression) && state.is_defined())	(self.after_provider && state.is_defined())	[some false, some true, some true]	[some false, some false, some false]	LateSettled	settled_exact
 INIT15	output-apply-merge	src/lib.rs	self.keys[slot] == cache_key	self.keys[slot] != 0	[some 201, some 201, some 233, some 201]	[some 201, some 201, some 201, some 201]	MergeLookup	resolve_exact
 INIT15.last	output-apply-merge	layout-merge-types:src/lib.rs	if delta <= u64::from(last.len) {	if delta <= u64::from(last.len) + 1 {	[some 103, some 48, none]	[some 103, some 48, some 49]	MergePlaces	offset_placed
+ScanAfter	reloc-scan-x86-64	reloc-scan-loop:src/lib.rs	    Ok(1 + consumed)	    Ok(2 + consumed)	some [2]	some []	ScanLoop	section_slots
