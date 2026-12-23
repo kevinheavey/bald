@@ -121,7 +121,7 @@ load Aeneas and Mathlib before it reads a proof.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 317 Kani harnesses:
+The suite replaced 326 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -597,6 +597,13 @@ The suite replaced 317 Kani harnesses:
   for any table: its filter, chain, the first strong or else weak definition, and explicit versions.
   If the chains hold every visible definition, the answer is that of a scan of all symbols
   (Kani checked a chain of three). The hash itself is a parameter.
+- [ExportOrder](../verification/aeneas/ExportOrder.lean): the parallel sort of exported symbols by
+  hash bucket gives the stable order, for any symbols, runs and buckets (Kani checked four in two runs).
+  The closure that stores a position is a parameter, and `par` itself is not translated.
+- [SymbolRecords](../verification/aeneas/SymbolRecords.lean): which symbols fit an ELF32 record, and
+  that reading one gives the symbol back.
+  Together with `HashedNames` they replace the Kani proofs of a whole
+  [export lookup](kani-gnu-lookup.md).
 
 - PE command lines, from the 34 Kani harnesses of eleven crates:
   - [PeSwitch](../verification/aeneas/PeSwitch.lean): a slash switch such as `/nxcompat:no` replaces its own setting, and a

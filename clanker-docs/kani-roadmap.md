@@ -1232,7 +1232,7 @@ diagnostic byte failed the corresponding assertions in separate runs.
   sequences in a local x86-64 benchmark.
 
 - PUB4, INIT1, MEM1, MEM2 and LAY2 passed with Kani 0.68.0 in
-  `8d04ec1325`. Lean has since replaced the PUB4, INIT1 and MEM2 proofs. The cache proof observes writes before
+  `8d04ec1325`. Lean has since replaced the PUB4, INIT1, MEM2 and LAY2 proofs. The cache proof observes writes before
   `set_len` and checks the shard loop separately with a linear table
   and two colliding keys. The four-row bound permits at most three
   replacements. Native tests use the real hash table and thread scopes.
@@ -1240,7 +1240,7 @@ diagnostic byte failed the corresponding assertions in separate runs.
   serial execution of worker bodies. INIT1 has two parts with three
   ordinals and totals 65–128. MEM1 includes empty parts and a native
   drop-count test. MEM2 used distinct symbol and origin tokens. LAY2
-  checks the fine pass on the group containing an arbitrary final rank.
+  checked the fine pass on the group containing an arbitrary final rank.
   These checks exclude scheduling, thread panics and allocator failure.
 
 - ELF1 passed with Kani 0.68.0 in `f6abb42705`.
@@ -1360,7 +1360,7 @@ the fraction of all bugs ruled out.
 | ID | Tier | State | Production code | Kani evidence | Claim and completion test |
 | --- | --- | --- | --- | --- | --- |
 | LAY1 | S | Lean | [layout-placement::remap_boundary](../crates/bald-layout-placement/src/lib.rs#L335) | [remap_boundary_exact](../verification/aeneas/DelTable.lean#L234) · [remap_boundary_mono](../verification/aeneas/DelTable.lean#L285) | For a table of any size, adjacent and empty ranges included, a boundary moves down by exactly the deleted bytes before it, so one inside a deletion collapses to its start. Boundaries keep their order. |
-| LAY2 | S | Sufficient | [layout-dyn-gnu-order::bucket_order](../crates/bald-layout-dyn-gnu-order/src/lib.rs#L158) | [stable_coarse_cursors](../crates/bald-layout-dyn-gnu-order/src/proofs.rs#L3) · [fine_scatter_is_stable](../crates/bald-layout-dyn-gnu-order/src/proofs.rs#L25) · [both_scatter_passes_preserve_stable_ranks](../crates/bald-layout-dyn-gnu-order/src/proofs.rs#L41) | Existing proofs check cursors and fine order separately. Track the actual coarse scatter through final order on four entries, two runs, two groups and both shifts. Every output slot must have exactly one writer and carry the original index at its stable rank. |
+| LAY2 | S | Lean | [layout-dyn-gnu-order::bucket_order](../crates/bald-layout-dyn-gnu-order/src/lib.rs#L152) | [coarse_exact](../verification/aeneas/ExportOrder.lean#L742) · [stable](../verification/aeneas/ExportOrder.lean#L1005) · [slots_perm](../verification/aeneas/ExportOrder.lean#L63) | For any symbols, runs, groups and shift, each run writes its positions to their slots in the stable sort by group, whichever run goes first, and no slot is written twice or left out. Sorting each group by the low bits then puts every position at its stable rank by bucket. |
 | LAY3 | S | Open | [layout-script-regions::check_spent](../crates/bald-layout-script-regions/src/lib.rs#L67) | — | A MEMORY region can overflow before relaxation and fit afterwards. Feed final cursors from two placements through usage accounting and rejection. Compare to wide endpoints, including an exact fit, one byte over and deletion removing a provisional excess. |
 | LAY4 | A | Open | [script-expr::binary](../crates/bald-script-expr/src/eval.rs#L222) | — | For addition and subtraction across number, location and section-relative operands, check the resulting base, numeric value or diagnostic against a table derived from both dialects. Include different sections, same-section cancellation and one wrap boundary. |
 | LAY5 | A | Sufficient | [script-number::scan_for](../crates/bald-script-number/src/lib.rs#L16) | [decimal_scales](../crates/bald-script-number/src/proofs.rs#L25) · [lld_literal_boundaries](../crates/bald-script-number/src/proofs.rs#L6) · [gnu_longest_token_and_value](../crates/bald-script-number/src/proofs.rs#L88) | LLD spellings leave GNU longest-match decisions open. Enumerate short ambiguous prefixes with a radix suffix, dollar symbol continuation and a multiplier. Compare value and exact consumed length with an independent token-choice table. |

@@ -230,7 +230,7 @@ def replay_batch(root, cases):
 def parallel_batches(cases):
     # Keep the largest solver jobs isolated.
     exclusive = {
-        "bald-pdb-msf", "bald-layout-dyn-gnu-order", "bald-args-parse-b",
+        "bald-pdb-msf", "bald-args-parse-b",
     }
     shared = {case.name: case for case in cases if case.proof.parts[1] not in exclusive}
     groups = sorted(mutation_groups(shared.values()), key=lambda group: group[0], reverse=True)

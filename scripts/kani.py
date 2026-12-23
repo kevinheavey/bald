@@ -138,103 +138,55 @@ def installed_version() -> str | None:
     return None
 
 
-LOOPS = re.compile(r"^Loop (\S+):\n  [^\n]+ function ([^\n]+)$", re.MULTILINE)
+def harness_options(harness):
+    # Automatic assertion reachability traces exceed 5 GiB on the 4 KiB MSF
+    # image. Its explicit witnesses are required instead.
+    return ["--no-assertion-reach-checks"] if harness == "proofs::directory_recovers_each_byte" else []
 
 
-def harness_options(harness, report, cbmc_args):
-    """Use the same compiler-specific loop bounds on clean and mutated code."""
-    backend = ["-Z", "unstable-options"]
-    args = []
-    lookup = harness in ("lookup::reordered_exports_resolve_to_original_definitions",
-                         "lookup::colliding_exports_resolve_to_original_definitions")
-    covers = 0
-    if lookup:
-        covers = REQUIRED["bald-layout-dyn-gnu-order"][harness]
-    elif harness == "proofs::directory_recovers_each_byte":
-        covers = REQUIRED["bald-pdb-msf"]["directory_recovers_each_byte"]
-    if covers:
-        # Automatic assertion reachability traces exceed 5 GiB on both
-        # the eight-row lookup and the 4 KiB MSF image. Require every
-        # explicit witness after the end-to-end checks.
-        args.append("--no-assertion-reach-checks")
-    bounds = []
-    for loop, function in LOOPS.findall(report):
-        if lookup:
-            # The string table needs up to 17 byte visits, but only the
-            # null symbol precedes the buckets. Compare one byte per
-            # name. At most four matches and five entries in a chain.
-            if "closure@bald_dso_gnu_hash::Lookup<'_>::new::" in function or function == "memcmp":
-                bounds.append(f"{loop}:2")
-            elif function.endswith("::find_hashed"):
-                bounds.append(f"{loop}:5")
-            elif "GnuHash::<'_>::candidates::" in function or "GnuHash<'_>::candidates::" in function:
-                bounds.append(f"{loop}:6")
-    if bounds:
-        args.extend([*backend, "--cbmc-args", *cbmc_args, "--unwindset", ",".join(bounds)])
-    return args, covers
-
-
-def harness_groups(reports, cbmc_args, parallel, expected):
+def harness_groups(harnesses, parallel, expected):
     groups = {}
-    for harness, report in reports:
-        options, _ = harness_options(harness, report, cbmc_args)
-        if not parallel:
+    for harness in harnesses:
+        options = harness_options(harness)
+        if parallel:
+            # Only group exact witness checks with other exact witness checks.
+            groups.setdefault((tuple(options), harness in expected), []).append(harness)
+        else:
             yield [harness], options
-            continue
-        # harness_options puts the compiler-specific loop list last.
-        bounds = options.pop().split(",") if "--unwindset" in options else []
-        # Only group exact witness checks with other exact witness checks.
-        groups.setdefault((tuple(options), harness in expected), []).append((harness, report, bounds))
-
-    for (options, _), group in groups.items():
-        # Kani shares one CBMC argument list across the group. Two binaries
-        # can have different IDs for the same loop. A shared list must give
-        # every binary exactly its original bounds, including defaults.
-        combined = {bound for _, _, bounds in group for bound in bounds}
-        if combined and not all(same_bounds(report, bounds, combined) for _, report, bounds in group):
-            for harness, _, bounds in group:
-                yield [harness], [*options, ",".join(bounds)]
-            continue
-        args = [*options, ",".join(sorted(combined))] if combined else options
-        yield [name for name, _, _ in group], args
+    for (options, _), names in groups.items():
+        yield names, [*options]
 
 
-def same_bounds(report, bounds, combined):
-    loops = set(re.findall(r"^Loop (\S+):", report, re.MULTILINE))
-    return {bound for bound in combined if bound.rsplit(":", 1)[0] in loops} == set(bounds)
-
-
-def discover_loops(command, env, expected):
-    # Discover the loop IDs for this compiler build. Unwinding assertions remain enabled.
-    backend = ["-Z", "unstable-options"]
-    listing = subprocess.run([*command, *backend, "--output-format", "old", "--cbmc-args", "--show-loops"],
+def list_harnesses(command, env, expected):
+    """The harnesses and their required witnesses. Listing the loops builds everything without solving."""
+    listing = subprocess.run([*command, "-Z", "unstable-options", "--output-format", "old", "--cbmc-args", "--show-loops"],
                              cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if listing.returncode:
         print(listing.stdout, file=sys.stderr)
         return None
-    parts = re.split(r"^Checking harness (.+?)\.\.\.$", listing.stdout, flags=re.MULTILINE)
+    names = re.findall(r"^Checking harness (.+?)\.\.\.$", listing.stdout, re.MULTILINE)
     try:
-        expected = check_names(parts[1::2], expected, COMPLETE.findall(listing.stdout))
+        expected = check_names(names, expected, COMPLETE.findall(listing.stdout))
         if failure := INCOMPLETE.search(listing.stdout):
-            raise ValueError(f"incomplete loop discovery: {failure[0]}")
+            raise ValueError(f"incomplete harness list: {failure[0]}")
     except ValueError as error:
         print(listing.stdout, file=sys.stderr)
-        print(f"kani: cannot determine loop bounds: {error}", file=sys.stderr)
+        print(f"kani: cannot list the harnesses: {error}", file=sys.stderr)
         return None
-    return dict(zip(parts[1::2], parts[2::2], strict=True)), expected
+    return names, expected
 
 
-def verify_with_loop_bounds(command: list[str], env: dict[str, str], *, expected, cbmc_args=(), parallel=False,
-                            workers=2) -> int:
-    found = discover_loops(command, env, expected)
+def verify_each(command: list[str], env: dict[str, str], *, expected, parallel=False) -> int:
+    """Check harnesses that need options of their own."""
+    found = list_harnesses(command, env, expected)
     if not found:
         return 1
-    reports, expected = found
-    for harnesses, options in harness_groups(reports.items(), cbmc_args, parallel, expected):
+    names, expected = found
+    for harnesses, options in harness_groups(names, parallel, expected):
         required = {name: expected[name] for name in harnesses if name in expected}
         args = [*command, "--exact"]
         if parallel and (not required or len(harnesses) > 1):
-            args.extend(["--jobs", str(workers), "--output-format=terse"])
+            args.extend(["--jobs", "2", "--output-format=terse"])
         for harness in harnesses:
             args.extend(["--harness", harness])
         args.extend(options)
@@ -299,7 +251,7 @@ def main() -> int:
         label = ", ".join(group)
         print(f"::group::kani {label}" if github else f"== kani {label}", flush=True)
         start = time.monotonic()
-        # Loop discovery needs the old output format, which --jobs cannot share.
+        # Listing harnesses needs the old output format, which --jobs cannot share.
         command = ["cargo", "kani", "--tests", "-Z", "stubbing"]
         for package in group:
             command.extend(["-p", package])
@@ -321,13 +273,8 @@ def main() -> int:
             rc = verify([*command, *jobs, *minisat_options(crate)], ROOT, env, expected)
         elif crate in ARRAY_CRATES:
             rc = verify([*command, *flags, *EXPLICIT_ARRAYS], ROOT, env, expected)
-        elif crate == "bald-layout-dyn-gnu-order":
-            # The two lookup proofs spend more time eliminating variables
-            # than solving. The remaining seven use the default encoding.
-            rc = verify_with_loop_bounds([*command, "--solver", "minisat"], env, expected=expected, parallel=args.parallel,
-                                         workers=4, cbmc_args=("--arrays-uf-never", "--no-sat-preprocessor"))
         elif crate == "bald-pdb-msf":
-            rc = verify_with_loop_bounds(command, env, expected=expected, parallel=args.parallel)
+            rc = verify_each(command, env, expected=expected, parallel=args.parallel)
         else:
             rc = verify([*command, *flags], ROOT, env, expected)
         results.append((label, rc, time.monotonic() - start))

@@ -103,6 +103,7 @@ fun places hash same => do
 "P.Insts.CoreOpsFunctionFnOnceTupleVecU8ResultPathBufString.call_once" = ": (alloc.vec.Vec Std.U8 → Result (core.result.Result std.path.PathBuf String)) → alloc.vec.Vec Std.U8 → Result (core.result.Result std.path.PathBuf String) := fun f x => f x"
 "anyhow.Error" = "Unit"
 "anyhow.__private.format_err" = "fun _ => ok ()"
+"core.option.Option.Insts.AnyhowContextTNever.context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())"
 "anyhow.__private.not" = "BoolInst.not"
 "Bool.Insts.Anyhow__privateNotBool.not" = "fun b => ok (!b)"
 # A `Vec` of borrowed pieces, which gives each back when its borrow ends.
@@ -451,3 +452,14 @@ include = ["bald_elf_abi::_", "bald_elf_types::_"]
 functions = ["bald_elf_hash.gnu_hash"]
 cases = "HashedNamesCases"
 modules = { Straight = [], LoopRounds = [], HashedNames = ["chain_exact", "admits_exact", "found_exact", "named_exact", "choice_exact", "find_exact", "scans_agree"] }
+
+[layout-dyn-gnu-order]
+roots = ["crate::group_counts", "crate::prefix_groups", "crate::scatter_run", "crate::fine_order"]
+cases = "ExportOrderCases"
+modules = { Straight = [], LoopRounds = [], ExportOrder = ["slot_order", "slots_perm", "counts_exact", "prefixes_exact", "scatter_exact", "coarse_exact", "fine_exact", "stable"] }
+
+[input-elf32]
+roots = ["crate::widened", "{impl core::convert::TryFrom for bald_elf_abi::Sym32}::try_from"]
+include = ["bald_elf_abi::_", "bald_binary_read::_"]
+cases = "SymbolRecordsCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], SymbolRecords = ["narrow_exact", "widened_exact", "read_back"] }

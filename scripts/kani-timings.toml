@@ -29,7 +29,6 @@ bald-arm-exidx = 45
 bald-input-format = 70
 # Scale 198 seconds in run 49757028071 by the local ratio (174 / 222)
 # with four workers and no preprocessing on the two lookups.
-bald-layout-dyn-gnu-order = 155
 # Follow-ups measured with Kani 0.68 on a shared four-core host.
 bald-pdb-msf = 80
 # X17 and X19 now exercise a preceding record and route emission, respectively.
@@ -202,7 +201,6 @@ add_sub_bases_and_wrapped_coordinates = 75
 align_interval_counts_only_surviving_bytes = 45
 all_consumers_receive_one_aligned_shift = 20
 between_returns_every_overlapping_bin = 10
-both_scatter_passes_preserve_stable_ranks = 25
 both_vectors_publish_only_complete_tables = 30
 cache_path_matches_wide_endpoint = 5
 capped_representatives_across_words = 10
