@@ -69,7 +69,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | Stream | Goal | Best started |
 | --- | --- | --- |
 | **Finish the linker** | | |
-| [1](#stream-1-one-linker) | One command and one pipeline that compiler drivers can call | Now |
+| [1](#stream-1-one-linker) | One command and one pipeline that compiler drivers can call | Finished |
 | [2](#stream-2-static-elf) | Static glibc programs | Finished |
 | [3](#stream-3-x86-64-pic) | Every x86-64 relocation, static PIE with libc | Finished |
 | [4](#stream-4-dynamic-linking) | Dynamic programs against real shared libraries | Finished |
@@ -104,8 +104,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [113](#stream-113-faults-that-other-streams-found) | Fix faults that streams 9, 73 and 108 found | Finished, except for one found since |
 | [114](#stream-114-dynamic-links-like-gnu-ld-and-lld) | Make the Lean linker agree with GNU ld and LLD on dynamic links | Now |
 
-Stream 1 moves code the other streams edit, so it should land in small
-steps and leave behavior unchanged in each one. Streams 10 and 11 join
+Streams 10 and 11 join
 the proofs of 75 to 95, so they finish last. Keep the existing proofs passing.
 
 ## Stream 1: One linker
@@ -113,24 +112,16 @@ the proofs of 75 to 95, so they finish last. Keep the existing proofs passing.
 Give the reference one command and one pipeline. Own shared structure and
 the options compiler drivers pass. Leave linking features to the other streams.
 
-**Now:** [one command](link-reference.md#the-command) covers every output
-kind, with one parser, one [job type](link-reference.md#from-inputs-to-output)
+**Finished.** [One command](link-reference.md#the-command) covers every output
+kind and takes the options that drivers pass. It has one parser, one [job type](link-reference.md#from-inputs-to-output)
 and no profiles. [One set of stages](system-link.md) links dynamic output,
-static PIEs and static programs with a C library. Freestanding static
-executables, placement scripts and other architectures still use separate
-stages, which stream 10's theorems are about.
-The linker has no profiles.
+static PIEs and static programs with a C library.
 
-**Next**
-- Move the remaining tests off `LinkReferenceMain`
-  where they do not audit another linker's output. Those left either damage an image to
-  test its `--audit`, or expect its stricter input checks.
-
-The separate stages for
-static executables stay until [stream 10](#stream-10-rust-equivalence) is proved.
-
-**Done when** one command handles every output kind and accepts the options
-drivers pass, and a new reader can follow a link from input to output.
+Freestanding static executables, placement scripts and other architectures still have separate
+stages, because [stream 10](#stream-10-rust-equivalence)'s theorems are about them. `LinkReferenceMain` is their
+older front end. Tests still link with it if they are about those stages: `link_reference.py`,
+`link_reference_layout.py`, `link_reference_unwind.py`, `link_static_libc.py`, `link_arch.py` and `link_pic*.py`. The others
+only use its audits. The stages and that front end can go once stream 10 is proved.
 
 ## Stream 2: Static ELF
 
@@ -203,8 +194,8 @@ x86-64.
 **Finished.** [System links](system-link.md) take the commands of the
 cross compilers for static, static PIE, PIE, non-PIE and shared output. CI
 links the C, C++ and Rust programs of streams 4 and 5 for all four and runs
-them under QEMU. Stream 1 owns the older static stages for these machines, which
-programs without a C library still use.
+them under QEMU. Programs without a C library
+still use the older static stages for these machines.
 
 ## Stream 9: 32-bit and big-endian targets
 
@@ -746,7 +737,6 @@ checks the exact room for edits and that no unused function is kept.
 **Finished.** [`LinkReferenceCompare`](system-link.md#comparing-other-linkers) accepts Ninja, ripgrep, a development
 build of Bald, and what the contract promises for executables and shared libraries, from Bald, GNU ld and LLD. Each kind of damage fails.
 CI runs the contract and small release programs. The larger programs were compared by hand.
-Thread-local accesses belong to [stream 1](#stream-1-one-linker).
 
 #### Stream 69: Static programs
 

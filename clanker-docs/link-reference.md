@@ -68,10 +68,11 @@ python3 verification/link_reference_driver.py "$LEAN_PATH/LinkReferenceLinker" -
 ```
 
 `LinkReferenceMain` is an older front end with the same parser and the same
-static stages. It keeps the shorter command lines that many static tests
-use, refuses to overwrite a file, and adds the modes that check
+static stages. It refuses to overwrite a file, and adds the modes that check
 images from other linkers. New tests should use
-`LinkReferenceLinker` and [`LinkReferenceCompare`](system-link.md#comparing-other-linkers).
+`LinkReferenceLinker` and [`LinkReferenceCompare`](system-link.md#comparing-other-linkers). If a test needs
+an audit, it can take the path of `LinkReferenceMain` and link with `static_link` from
+[the helpers](../verification/link_reference_tools.py).
 
 ## From inputs to output
 

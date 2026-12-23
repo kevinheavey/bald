@@ -7,7 +7,7 @@ import shutil
 import struct
 import tempfile
 
-from link_reference_tools import assemble, at, execute, require, run, symbols
+from link_reference_tools import assemble, at, execute, require, run, static_link, symbols
 
 
 START = """
@@ -146,7 +146,7 @@ def main():
         dead = assemble("dead", EMPTY)
         for tool in tools:
             out = f"{Path(tool).name}-empty"
-            run(tool, "-o", out, *flags, dead)
+            run(*(static_link(ref) if tool == ref else [tool]), "-o", out, *flags, dead)
             audit(ref, out, [*flags, dead])
             execute(Path(out), 42)
         for i, (cc, opt) in enumerate([("gcc", "-O0"), (args.clang, "-O2")]):
@@ -158,7 +158,7 @@ def main():
             for tool in tools:
                 out = f"{Path(tool).name}-{i}"
                 if tool == ref:
-                    run(tool, "-o", out, *flags, *inputs)
+                    run(*static_link(ref), "-o", out, *flags, *inputs)
                     run(tool, "--check", out, *flags, *inputs)
                 else:
                     order = inputs if i == 0 else list(reversed(inputs))
