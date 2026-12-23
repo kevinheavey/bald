@@ -319,8 +319,27 @@ pub fn finish<'link>(
         && !(pe_args.release || settings.release)
         && !pe_args.repro
         && pe_args.order.is_empty()
-        && function_pad_min == 0
-        && !bald_pe_incr_reserve::reach::short(par, &objects);
+        && function_pad_min == 0;
+    // Loose objects, and the archive members recent patches found
+    // changed, get growth slots and patch records.
+    let incremental_inputs = (incremental.then(|| -> rustc_hash::FxHashSet<String> {
+        let loose: rustc_hash::FxHashSet<_> =
+            paths.iter().map(|path| bald_input_name::stable_input_name(&native_name(path)).into_owned()).collect();
+        let sizes: rustc_hash::FxHashMap<&str, u64> =
+            objects.iter().map(|object| (object.name.as_str(), object.data.len() as u64)).collect();
+        let hot = relink_files::hot_objects(input_context, &sizes);
+        // Every loose object recorded in detail costs tens of KiB of state and
+        // image; past a few thousand only those recent patches changed are, and
+        // the rest are recorded where they lie, which a first edit rebuilds from.
+        let loose_hot = loose.len() <= MAX_DETAILED_LOOSE_OBJECTS;
+        objects
+            .iter()
+            .filter(|object| (loose_hot && loose.contains(&object.name)) || hot.contains(&object.name))
+            .map(|object| object.name.clone())
+            .collect()
+    }))
+    .filter(|slotted| !bald_pe_incr_reserve::reach::short(par, &objects, slotted));
+    let incremental = incremental_inputs.is_some();
     // A MinGW link auto-imports where a reference needed it.
     let auto_import = pe_args.eager_auto_import() || !auto_import_names.is_empty();
     // As in lld-link, skip unreadable PDB inputs with a warning.
@@ -379,24 +398,7 @@ pub fn finish<'link>(
         incremental,
         incremental_record: record_patches,
         incremental_generation: generation,
-        // Loose objects, and the archive members recent patches found
-        // changed, get growth slots and patch records.
-        incremental_inputs: incremental.then(|| {
-            let loose: rustc_hash::FxHashSet<_> =
-                paths.iter().map(|path| bald_input_name::stable_input_name(&native_name(path)).into_owned()).collect();
-            let sizes: rustc_hash::FxHashMap<&str, u64> =
-                objects.iter().map(|object| (object.name.as_str(), object.data.len() as u64)).collect();
-            let hot = relink_files::hot_objects(input_context, &sizes);
-            // Every loose object recorded in detail costs tens of KiB of state and
-            // image; past a few thousand only those recent patches changed are, and
-            // the rest are recorded where they lie, which a first edit rebuilds from.
-            let loose_hot = loose.len() <= MAX_DETAILED_LOOSE_OBJECTS;
-            objects
-                .iter()
-                .filter(|object| (loose_hot && loose.contains(&object.name)) || hot.contains(&object.name))
-                .map(|object| object.name.clone())
-                .collect()
-        }),
+        incremental_inputs,
         incremental_archives: archive_receiver.map(bald_par::Mutex::new),
         incremental_reserve_scales: if incremental { relink_files::reserve_scales(input_context) } else { Vec::new() },
         gnu_dll_only: pe_args.gnu_dll_only,
