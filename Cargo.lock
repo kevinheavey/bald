@@ -13732,11 +13732,21 @@ dependencies = [
  "bald-macho-loh",
  "bald-macho-names",
  "bald-macho-read",
+ "bald-macho-reloc-field",
  "bald-macho-reloc-target",
  "bald-macho-thunks",
  "bald-macho-types",
  "bald-parallel-write",
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-macho-reloc-field"
+version = "0.1.0"
+dependencies = [
+ "bald-aarch64-encoding",
+ "bald-macho-chain-encoding",
+ "bald-macho-types",
 ]
 
 [[package]]
@@ -13750,6 +13760,7 @@ dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-names",
+ "bald-macho-reloc-field",
  "bald-macho-section-name",
  "bald-macho-types",
  "bald-par",

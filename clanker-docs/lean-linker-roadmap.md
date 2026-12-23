@@ -91,7 +91,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [32 to 34](#streams-32-to-34-basic-linkers) | A basic linker for each format | Finished |
 | [35 to 47](#streams-35-to-47-features) | Features of each format | Finished |
 | **Bald's own code** | | |
-| [48 to 56](#streams-48-to-56-prove-balds-rust) | Prove Bald's PE, Wasm and Mach-O code against the reference | Now. Only 51 is left |
+| [48 to 56](#streams-48-to-56-prove-balds-rust) | Prove Bald's PE, Wasm and Mach-O code against the reference | Finished |
 | [57 to 65](#streams-57-to-65-hunt-for-bugs-in-bald) | Find Bald bugs with the finished checkers | Finished |
 | [66 to 74](#streams-66-to-74-replace-the-rust-validators) | Replace the Rust validators with Lean checkers | Finished |
 | **Shared work** | | |
@@ -650,7 +650,7 @@ Rules for these streams, besides [the ones above](#rules-for-these-streams):
 | 48 | Shared setup and lemmas (finished, see below) | | `CoreLink*` |
 | 49 | PE relocations ([finished](pe-relocations.md#balds-own-code)) | | `PeLinkReloc*` |
 | 50 | PE imports, exports and base relocations ([finished](aeneas.md#crates-against-the-reference-linkers)) | | `PeLinkTables*`, `PeLinkReloc*` |
-| 51 | Mach-O relocations | `bald-macho-reloc`, `bald-macho-reloc-target` | `MachoLinkReloc*` |
+| 51 | Mach-O relocations ([finished](macho-link-relocations.md#balds-own-code)) | `bald-macho-reloc-field`, `bald-macho-reloc`, `bald-macho-reloc-target` | `MachoLinkReloc*` |
 | 52 | **Finished.** Mach-O chained fixups and export trie | `bald-macho-chain-encoding`, `bald-macho-export-trie` | `MachoLinkTablesChain*`, `MachoLinkTablesTrie`, `MachoLinkImage*` |
 | 53 | **Finished.** Mach-O unwind info | `bald-macho-unwind-write`, `bald-macho-unwind-table` | `MachoLinkTablesUnwind`, `MachoLinkRuntime*` |
 | 54 | **Finished.** Mach-O stubs, thunks and signing | `bald-macho-stubs`, `bald-macho-thunks`, `bald-macho-sign` | `MachoLinkTablesStubs`, `MachoLinkTablesSign`, `CoreLinkSha` |
@@ -667,6 +667,9 @@ patch write them. The same section lists the functions without a theorem, and wh
 **Stream 53** is finished. [Its theorems](aeneas.md#mach-o-unwind-tables-and-frames) cover the encoded table, the
 compaction and encodings of its entries, and the padding of `__eh_frame`. The same section lists
 the functions without a theorem, and why.
+
+**Stream 51** is finished. [Mach-O relocations](macho-link-relocations.md#balds-own-code) lists its
+theorems, what they assume and the functions without one.
 
 **Stream 49** is finished. [PE relocations](pe-relocations.md#balds-own-code) lists its theorems and
 the functions without one.

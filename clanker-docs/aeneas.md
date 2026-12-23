@@ -1364,6 +1364,9 @@ and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations
 - [MachoRpath](../verification/aeneas/MachoRpath.lean), from `bald-macho-core`: the command for a run
   path of any bytes has the reserved size and the reference's bytes. The Kani harness that it
   replaces had checked paths of up to 16 bytes.
+- The arm64 and x86-64 relocations, from `bald-macho-reloc-field`, `bald-macho-reloc-target` and
+  `bald-macho-read`. [Mach-O relocations](macho-link-relocations.md#balds-own-code) lists the theorems,
+  such as [`instruction_symbol`](../verification/aeneas/MachoRelocArm64.lean), and what has none.
 - [MachoFatChoice](../verification/aeneas/MachoFatChoice.lean), from `bald-macho-fat`: which slice of a
   universal file a link takes, for any number of slices that lie in the file. The reference reads
   the same bytes for it. This replaces two Kani harnesses, which had checked three slices.
