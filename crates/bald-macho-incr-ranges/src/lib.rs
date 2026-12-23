@@ -92,6 +92,3 @@ mod tests {
         assert!(!ranges.contains(5));
     }
 }
-
-#[cfg(kani)]
-mod proofs;

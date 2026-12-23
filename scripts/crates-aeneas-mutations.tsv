@@ -154,3 +154,15 @@ SpanBound	elf-replace-spans	src/lib.rs	at < end)	at <= end)	some false	some true
 SpanUnited	elf-replace-spans	src/lib.rs	self.last.max(other.last)	self.last.min(other.last)	some (1, 9)	some (1, 5)	SpanOverlap	union_exact
 SpanOwner	elf-replace-spans	src/lib.rs	if *before != owner	if *before == owner	some (true, some (1, 9))	some (false, some (1, 12))	SpanOverlap	step_exact
 SpanReach	elf-replace-spans	src/lib.rs	*end = (*end).max(last);	*end = last;	some (false, some (1, 9))	some (false, some (1, 6))	SpanOverlap	step_exact
+TagSort	aarch64-memtag	src/lib.rs	sorted.sort_unstable();	sorted.truncate(3);	some [17, 9]	none	MemtagRun	encoded
+TagAlias	aarch64-memtag	src/lib.rs	sorted.dedup();	sorted.truncate(3);	some [17, 9]	none	MemtagRun	encoded
+NestedEnclosed	output-prepare-ranges	src/nested.rs	prior.1 = prior.1.max(next.1)	prior.1 = next.1	true	false	RangeNested	new_exact
+NestedAdjacent	output-prepare-ranges	src/nested.rs	if next.0 <= prior.1	if next.0 < prior.1	true	false	RangeNested	new_exact
+NestedReversed	output-prepare-ranges	src/nested.rs	start <= end)	start < end)	true	false	RangeNested	new_exact
+MergeNested	macho-incr-ranges	src/lib.rs	last.1 = last.1.max(to)	last.1 = to	true	false	RangeGaps	new_exact
+MergeAdjacent	macho-incr-ranges	src/lib.rs	if from > last.1	if from >= last.1	true	false	RangeGaps	new_exact
+MergeEmpty	macho-incr-ranges	src/lib.rs	from < to).collect()	from <= to).collect()	true	false	RangeGaps	new_exact
+ContainsEnd	macho-incr-ranges	src/lib.rs	address < self.0[index - 1].1	address <= self.0[index - 1].1	true	false	RangeGaps	contains_exact
+GapsEmpty	macho-incr-ranges	src/lib.rs	gap.0 < gap.1	gap.0 <= gap.1	true	false	RangeGaps	gaps_exact
+GapsTail	macho-incr-ranges	src/lib.rs	once((to, to))	once((from, to))	true	false	RangeGaps	gaps_exact
+AscendingEnd	macho-incr-ranges	src/lib.rs	end <= address	end < address	true	false	RangeGaps	ascending_exact

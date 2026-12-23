@@ -94,7 +94,6 @@ bald-macho-incr-slots-state = 55
 bald-elf-replace-unwind = 100
 bald-args-state = 97
 bald-pe-incr-ordered-state = 87
-bald-output-prepare-ranges = 85
 bald-args-script-command = 76
 bald-macho-incr-exports = 76
 bald-args-spelling = 20

@@ -173,7 +173,7 @@ modules = { Straight = [], PageBranch = ["encoded", "decoded"], PageScan = ["wor
 [aarch64-memtag]
 roots = ["crate::encode_descriptors", "crate::encode_descriptor", "crate::uleb"]
 cases = "MemtagRunCases"
-modules = { Straight = [], StubBytes = [], MemtagDescriptor = ["uleb_run", "describe_piece", "descriptor"], MemtagRun = ["decoded", "encoded"] }
+modules = { Straight = [], StubBytes = [], PairSort = [], MemtagDescriptor = ["uleb_run", "describe_piece", "descriptor"], MemtagRun = ["decoded", "encoded"] }
 
 [validate-pool]
 roots = ["crate::candidate", "crate::Sweep::advance"]
@@ -181,9 +181,9 @@ cases = "SweepSpanCases"
 modules = { Straight = [], StubBytes = [], SweepSpan = ["started", "advanced"] }
 
 [output-prepare-ranges]
-roots = ["crate::clear::subtract_sorted", "crate::nested::NestedRanges::uncovered"]
+roots = ["crate::clear::subtract_sorted", "crate::nested::NestedRanges::new", "crate::nested::NestedRanges::uncovered"]
 cases = "RangeCutsCases"
-modules = { Straight = [], RangeCuts = ["uncovered", "uncovered_bytes", "subtracted", "rest_cover", "rest_ordered"] }
+modules = { Straight = [], PairSort = [], RangeMerge = [], RangeNested = ["new_exact"], RangeCuts = ["uncovered", "uncovered_bytes", "subtracted", "rest_cover", "rest_ordered"] }
 
 [elf-incr-endbr-scalar]
 roots = [
@@ -240,3 +240,8 @@ modules = { Straight = [], StubBytes = [], LinkClosureRefines = ["key_fields", "
 roots = ["crate::endian::Endian::read16", "crate::endian::Endian::read32", "crate::endian::Endian::read64", "crate::endian::ByteOrder::put_at"]
 cases = "FieldAccessCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], FieldAccess = ["read16_reference", "read32_reference", "read64_reference", "put16_reference", "put32_reference", "put64_reference"] }
+
+[macho-incr-ranges]
+roots = ["crate::Ranges::new", "crate::Ranges::gaps", "crate::Ranges::contains", "crate::Ranges::ascending"]
+cases = "RangeGapsCases"
+modules = { Straight = [], PairSort = [], RangeMerge = [], RangeGaps = ["new_exact", "contains_exact", "gaps_exact", "ascending_exact"] }

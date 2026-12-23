@@ -46,9 +46,6 @@ impl NestedRanges {
     }
 }
 
-#[cfg(kani)]
-mod proofs;
-
 #[cfg(test)]
 mod tests {
     use super::NestedRanges;

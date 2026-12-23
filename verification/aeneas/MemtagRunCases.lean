@@ -27,10 +27,19 @@ def TagCount := one 48#u64 256#u64
 def odd : Slice (Std.U64 × Std.U64) := .from [(32#u64, 32#u64), (64#u64, 8#u64)] (by
   have := Std.Usize.max_def; simp; scalar_tac)
 
-def ELF5 : Option (List Nat) :=
+def all (entries : Slice (Std.U64 × Std.U64)) : Option (List Nat) :=
   match (encode_descriptors (core.iter.traits.iterator.IteratorSliceIter (Std.U64 × Std.U64)) { clone := fun x => ok x }
-      ⟨odd, 0⟩ 2#usize).match with
+      ⟨entries, 0⟩ 2#usize).match with
   | .ok (.Ok v) => some (bytes v)
   | _ => none
+
+def ELF5 := all odd
+
+/-- The last two are aliases, and lie before the first. -/
+def mixed : Slice (Std.U64 × Std.U64) := .from [(64#u64, 16#u64), (32#u64, 16#u64), (32#u64, 16#u64)] (by
+  have := Std.Usize.max_def; simp; scalar_tac)
+
+def TagSort := all mixed
+def TagAlias := all mixed
 
 end MemtagRunCases

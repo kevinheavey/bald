@@ -1,4 +1,5 @@
 import MemtagDescriptor
+import PairSort
 
 /-! Any number of descriptors, in any order and with aliases, encode as their sorted, distinct run. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_aarch64_memtag
@@ -169,6 +170,14 @@ theorem le_pair (a b : Entry) : pairs.partialOrdInst.le a b = ok true ↔ Before
     · simp [Nat.compare_eq_eq.mpr h,Nat.compare_eq_gt.mpr k,UScalar.lt_equiv,UScalar.eq_equiv]; try omega
   · simp [Nat.compare_eq_gt.mpr h,UScalar.lt_equiv,UScalar.eq_equiv]; try omega
 
+/-- Rust's order of pairs is a strict weak order, so `sort_unstable` sorts them. -/
+theorem sorts : core.slice.Slice.SortUnstableSpec pairs :=
+  core.slice.Slice.SortOrder.spec (below := PairSort.below) ⟨PairSort.pair_lt_default,PairSort.below_order⟩ fun a b h => by
+    rw [le_pair]
+    simp only [PairSort.below,decide_eq_false_iff_not] at h
+    simp only [Before,Prod.ext_iff,UScalar.eq_equiv]
+    omega
+
 instance : Std.Antisymm (fun a b : Entry => Before a b ∨ a = b) where
   antisymm a b h k := by
     rcases h with h | h
@@ -185,7 +194,7 @@ theorem lawful (a b : Entry) : (Pair.Insts.CoreCmpPartialEqPair core.cmp.Partial
 
 /-- Start again from the sorted, distinct entries. -/
 theorem restarted {T : Type} (it : Iterator T Entry) (all : T) (xs run : List Entry) (yields : it.Yields all xs)
-    (sorts : core.slice.Slice.SortUnstableSpec pairs) (ordered : run.Pairwise Before) (same : ∀ x, x ∈ run ↔ x ∈ xs)
+    (ordered : run.Pairwise Before) (same : ∀ x, x ∈ run ↔ x ∈ xs)
     (room : 20 * xs.length ≤ Std.Usize.max) :
     ∃ (v : alloc.vec.Vec Entry) (s : Slice Entry) (d : alloc.vec.Vec Entry) (r : Answer),
       Iterator.collect.default it (core.iter.traits.collect.FromIteratorVec Entry) all = ok v ∧
@@ -216,7 +225,7 @@ theorem restarted {T : Type} (it : Iterator T Entry) (all : T) (xs run : List En
 
 /-- Entries in any order, from any iterator. -/
 theorem walk {T : Type} (it : Iterator T Entry) (all : T) (xs run : List Entry) (yields : it.Yields all xs)
-    (sorts : core.slice.Slice.SortUnstableSpec pairs) (ordered : run.Pairwise Before) (same : ∀ x, x ∈ run ↔ x ∈ xs)
+    (ordered : run.Pairwise Before) (same : ∀ x, x ∈ run ↔ x ∈ xs)
     (room : 20 * xs.length ≤ Std.Usize.max) (rest pre : List Entry) (split : xs = pre ++ rest) (iter : T) (left : it.Yields iter rest)
     (bytes : alloc.vec.Vec Std.U8) (last prev : Std.U64) (fits : Fits 0 pre) (isb : raw bytes.val = stream 0 pre)
     (isl : last.val = stop 0 pre) (len : bytes.val.length ≤ 20 * pre.length)
@@ -244,7 +253,7 @@ theorem walk {T : Type} (it : Iterator T Entry) (all : T) (xs run : List Entry) 
           encode_descriptors_loop0 it iter all bytes last prev = ok r := by
         rw [encode_descriptors_loop0,loop.eq_def]; simp only [body,bind_ok]
       by_cases back : a.val < last.val
-      · obtain ⟨v,o,d,r,collected,sort,clean,go,right⟩ := restarted it all xs run yields sorts ordered same room
+      · obtain ⟨v,o,d,r,collected,sort,clean,go,right⟩ := restarted it all xs run yields ordered same room
         refine ⟨r,finish r ?_,right⟩
         obtain ⟨blank,clear,isblank⟩ := Straight.result (alloc.vec.Vec.clear_spec bytes)
         have back' : a < last := back
@@ -355,13 +364,13 @@ theorem walk {T : Type} (it : Iterator T Entry) (all : T) (xs run : List Entry) 
             refine (Straight.pass go _).trans ?_
             simp only [uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,refused]
 
-/-- The encoder's bytes for any number of entries in any order. `run` is their sorted, distinct run. If `sort_unstable`
-sorts, the encoder writes the run, which reads back, or refuses exactly when an entry cannot be described after the last. -/
+/-- The encoder's bytes for any number of entries in any order. `run` is their sorted, distinct run. The encoder
+writes the run, which reads back, or refuses exactly when an entry cannot be described after the last. -/
 theorem encoded {T : Type} (it : Iterator T Entry) (copy : core.clone.Clone T) (all : T) (count : Std.Usize) (xs run : List Entry)
-    (cloned : copy.clone all = ok all) (yields : it.Yields all xs) (sorts : core.slice.Slice.SortUnstableSpec pairs)
+    (cloned : copy.clone all = ok all) (yields : it.Yields all xs)
     (ordered : run.Pairwise Before) (same : ∀ x, x ∈ run ↔ x ∈ xs) (room : 20 * xs.length ≤ Std.Usize.max) :
     ∃ r, encode_descriptors it copy all count = ok r ∧ Right run r := by
-  obtain ⟨r,go,right⟩ := walk it all xs run yields sorts ordered same room xs [] rfl all yields
+  obtain ⟨r,go,right⟩ := walk it all xs run yields ordered same room xs [] rfl all yields
     (alloc.vec.Vec.with_capacity Std.U8 (Std.Usize.saturating_mul count 2#usize)) 0#u64 core.num.U64.MAX trivial rfl rfl (Nat.le_of_eq rfl)
     (fun h => by
       have : core.num.U64.MAX.val = 2 ^ 64 - 1 := by simp [core.num.U64.MAX,U64.rMax]

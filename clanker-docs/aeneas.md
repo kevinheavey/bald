@@ -88,7 +88,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 97 Kani harnesses:
+The suite replaced 99 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -194,15 +194,19 @@ The suite replaced 97 Kani harnesses:
   global's descriptor reads back, and is refused exactly when the format cannot
   hold it. [MemtagRun](../verification/aeneas/MemtagRun.lean): the section
   describes the sorted, distinct globals for any number of them in any order
-  (Kani checked four). It trusts Rust to sort the pairs, which the fork cannot
-  run, so no fault covers the restart after an unsorted global.
+  (Kani checked four). It trusts Rust to sort the pairs
+  ([PairSort](../verification/aeneas/PairSort.lean)).
 - [SweepSpan](../verification/aeneas/SweepSpan.lean): one step of the merged-string
   sweep yields the bytes that one interval covers alone, and an atom start is the
   exact difference if it is aligned and past the plain bytes.
 - [RangeCuts](../verification/aeneas/RangeCuts.lean): the clearing passes call their
   callback once for each gap between owned ranges, in order, for any number of
-  ranges and any callback (Kani checked three). Coalescing the ranges stays on
-  Kani, because the fork has no model of `Vec::dedup_by`.
+  ranges and any callback (Kani checked three).
+  [RangeNested](../verification/aeneas/RangeNested.lean): the ranges they start
+  from are apart and own exactly the bytes given, or one given range is reversed.
+- [RangeGaps](../verification/aeneas/RangeGaps.lean): the ranges freed by an
+  incremental Mach-O link, their gaps and both membership tests are exact for any
+  number of ranges in any order (Kani checked three, already sorted).
 - [ScalarWord](../verification/aeneas/ScalarWord.lean): an x86-64 field repaired in
   place holds what a fresh link would write there, for any targets, and a record
   covers the bytes of its relocation type.

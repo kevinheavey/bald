@@ -1,6 +1,6 @@
 import OutputPrepareRanges
 
-/-! Observations on the callback, which accepts one range only. -/
+/-! Observations on the callback, which accepts one range only, and on the ranges kept. -/
 open Aeneas Aeneas.Std Result bald_output_prepare_ranges
 namespace RangeCutsCases
 
@@ -32,5 +32,20 @@ def clears (covered : List Range) (h : covered.length ≤ 2) (expected : Range) 
 def ClearNested : Bool := clears [(0#u64, 10#u64), (2#u64, 4#u64)] (by decide) (10#u64, 12#u64)
 
 def ClearEmpty : Bool := clears [(0#u64, 10#u64)] (by decide) (10#u64, 12#u64)
+
+/-- What `new` keeps of two ranges, as numbers. -/
+def kept (p q : Range) (expected : Option (List (Nat × Nat))) : Bool :=
+  match (nested.NestedRanges.new (.from [p,q] (room _ (by simp)))).match with
+  | .ok r => (r.map fun r => r.val.map fun r => (r.1.val,r.2.val)) == expected
+  | _ => false
+
+/-- A range within the one before it. -/
+def NestedEnclosed : Bool := kept (0#u64, 10#u64) (2#u64, 4#u64) (some [(0,10)])
+
+/-- Ranges which touch. -/
+def NestedAdjacent : Bool := kept (0#u64, 5#u64) (5#u64, 10#u64) (some [(0,10)])
+
+/-- An empty range is not reversed. -/
+def NestedReversed : Bool := kept (0#u64, 5#u64) (7#u64, 7#u64) (some [(0,5),(7,7)])
 
 end RangeCutsCases
