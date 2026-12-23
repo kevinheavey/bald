@@ -321,6 +321,15 @@ arrays have no theorem. The reader of type sections (`InputTypes::read`) does no
 translate: Aeneas rejects closures over a generic `Reader`. The theorems start
 from the types that it returns.
 
+The `emit` functions of `bald-wasm-image-prefix`, `bald-wasm-image-sections` and
+`bald-wasm-partial-emit`, which choose the rows from objects and options, have no
+theorem. Aeneas stops on the first with "Not implemented", where it joins the two sides of
+a branch that hold shared borrows (`InterpJoin.ml`). On the other two, Charon needs
+more than 13 GB of memory and is killed. The theorems start from the rows. The
+[linker comparison](link-wasm.md#linking) and the proved
+[checker of whole links](wasm-link-meaning.md) cover the choice of rows on programs. `imports::run`,
+which orders and merges imports, writes no bytes.
+
 For Mach-O, `--format macho` reads [crates-aeneas-macho.toml](../scripts/crates-aeneas-macho.toml)
 and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations.tsv):
 
