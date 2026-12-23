@@ -111,8 +111,9 @@ jobs:
           loader=glibc/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
           echo "c8438e4fde1934e61c88311633f00949ff645d5c04cdb8671fa3d78164d2f307  $loader" | sha256sum --check
           echo "BALD_FREESTANDING_LOADER=$RUNNER_TEMP/$loader" >> "$GITHUB_ENV"
-      - name: Cache the pinned Lean compiler
-        uses: actions/cache@v5
+      - name: Restore the pinned Lean compiler
+        id: lean-cache
+        uses: actions/cache/restore@v5
         with:
           path: ${{ runner.temp }}/bald-lean
           key: lean-linux-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}
@@ -129,6 +130,14 @@ jobs:
             rm -f lean.tar.zst
           fi
           echo "$RUNNER_TEMP/bald-lean/bin" >> "$GITHUB_PATH"
+      # Pull requests only restore, so their refs do not duplicate the cache.
+      - name: Save the pinned Lean compiler
+        if: github.event_name != 'pull_request' && steps.lean-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/bald-lean
+          key: ${{ steps.lean-cache.outputs.cache-primary-key }}
       # LLVM-MinGW and Wine, for clanker-docs/pe-link-programs.md#arm64.
       - name: Cache the tools for ARM64 Windows programs
         if: matrix.suite == 'formats'
@@ -191,9 +200,9 @@ jobs:
           enable-cache: false
       - name: Install uv-managed Python
         run: uv python install
-      - name: Cache Kani 0.68.0
+      - name: Restore Kani 0.68.0 cache
         id: kani-cache
-        uses: actions/cache@v5
+        uses: actions/cache/restore@v5
         with:
           path: ${{ runner.temp }}/kani-0.68.0
           key: kani-0.68.0-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}
@@ -226,6 +235,14 @@ jobs:
           echo "$kani_root/cargo/bin" >> "$GITHUB_PATH"
           kani --version
           cargo kani --version
+      # Pull requests only restore, so their refs do not duplicate the cache.
+      - name: Save Kani 0.68.0 cache
+        if: github.event_name != 'pull_request' && matrix.index == 1 && steps.kani-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/kani-0.68.0
+          key: ${{ steps.kani-cache.outputs.cache-primary-key }}
       - name: Run assigned checks
         env:
           # Reduce CBMC allocation overhead in both proofs and fault replays.
