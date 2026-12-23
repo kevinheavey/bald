@@ -177,6 +177,11 @@ pub trait Format: Sync {
     ) -> Result<Same, String> {
         bytes_equal(live, scratch).map(|()| Same::Bytes)
     }
+    /// How many of a link's outputs, from the first, are images that
+    /// checkers read (a PDB is not).
+    fn images(&self) -> usize {
+        1
+    }
     /// Run the program linked into `out`: its output, or why it failed.
     /// `None` when this host cannot run it.
     fn run(&self, _out: &Path) -> Option<Result<String, String>> {
@@ -548,14 +553,20 @@ impl<'f> Session<'f> {
             behaviour |= matches!(same, Same::Behaviour);
         }
         self.diverged |= behaviour;
-        if let (Some(checker), Some(image)) = (std::env::var_os("BALD_RELINK_FUZZ_CHECKER"), live.outputs.first()) {
-            let check = |dir: &Path| crate::exec::checked(Command::new(&checker).arg(dir.join(image)), 300);
-            if let Err(e) = check(&live_dir) {
-                // The scratch link's answer tells a patch's fault from one of
-                // every link, or of the checker.
-                let scratch =
-                    check(&scratch_dir).map_or_else(|e| format!("refused too: {e}"), |_| "accepted".to_owned());
-                return Err(format!("the checker refused the live output: {e}\nscratch output {scratch}\n{notes}"));
+        let checkers = std::env::var_os("BALD_RELINK_FUZZ_CHECKER").unwrap_or_default();
+        for checker in std::env::split_paths(&checkers).filter(|path| !path.as_os_str().is_empty()) {
+            for image in live.outputs.iter().take(self.format.images()) {
+                let check = |dir: &Path| crate::exec::checked(Command::new(&checker).arg(dir.join(image)), 300);
+                if let Err(e) = check(&live_dir) {
+                    // The scratch link's answer tells a patch's fault from
+                    // one of every link, or of the checker.
+                    let scratch =
+                        check(&scratch_dir).map_or_else(|e| format!("refused too: {e}"), |_| "accepted".to_owned());
+                    return Err(format!(
+                        "the checker refused the live output: {e}\nscratch output {scratch}\nverdicts {:?}\n{notes}",
+                        live.verdicts
+                    ));
+                }
             }
         }
         match self.format.run(&live_dir) {
@@ -674,8 +685,8 @@ fn env_number(name: &str) -> Option<u64> {
 /// * `BALD_RELINK_FUZZ_KEEP`: keep every session's directory, to replay a
 ///   seed up to the step before a failure.
 /// * `BALD_RELINK_FUZZ_SKIP`: edit kinds and link flags never to use.
-/// * `BALD_RELINK_FUZZ_CHECKER`: a command that must accept, by its exit
-///   status, the image each cached link leaves.
+/// * `BALD_RELINK_FUZZ_CHECKER`: commands, separated as in `PATH`, that must
+///   accept, by their exit status, the images each cached link leaves.
 /// * `BALD_RELINK_FUZZ_MINIMIZE`: shrink each failing seed's edits to those
 ///   it needs to fail so, printed as a scenario.
 ///

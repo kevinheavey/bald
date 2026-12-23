@@ -23813,6 +23813,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-test-support-relink-cxx"
+version = "1.0.0"
+
+[[package]]
 name = "bald-test-support-relink-dialect"
 version = "1.0.0"
 
@@ -23824,6 +23828,7 @@ version = "1.0.0"
 name = "bald-test-support-relink-program"
 version = "1.0.0"
 dependencies = [
+ "bald-test-support-relink-cxx",
  "bald-test-support-relink-dialect",
  "bald-test-support-relink-rng",
 ]

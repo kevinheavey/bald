@@ -112,6 +112,7 @@ impl Wasm {
                 shapes: true,
                 archives: true,
                 wasm: Some(dialect::Wasm { indirect_calls: !wide, globals: !variant.compile.contains(&"-fPIC") }),
+                cxx: false,
             },
             node,
             variant,

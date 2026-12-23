@@ -3,6 +3,8 @@
 //! the sources are rendered from it, so an edit that is undone renders the
 //! very same text again.
 
+use bald_test_support_relink_cxx::{Host, PRELUDE, addresses};
+use bald_test_support_relink_dialect::text::{attrs, op, outside};
 use bald_test_support_relink_dialect::{Dialect, Vis, wasm};
 use bald_test_support_relink_rng::Rng;
 
@@ -75,30 +77,6 @@ pub struct Program {
     pub(crate) next_id: u32,
 }
 
-/// Render one body operation.
-fn op(template: u8, k: u32) -> String {
-    match template % 5 {
-        0 => format!("a += {k}u;"),
-        1 => format!("a ^= {k}u;"),
-        2 => format!("a = a * {}u;", k | 1),
-        3 => format!("a = (a << {0}) | (a >> {1});", k % 31 + 1, 31 - k % 31),
-        _ => format!("a -= x ^ {k}u;"),
-    }
-}
-
-fn attrs(weak: bool, vis: Vis) -> String {
-    let mut text = String::new();
-    if weak {
-        text.push_str("__attribute__((weak)) ");
-    }
-    match vis {
-        Vis::Default => {}
-        Vis::Hidden => text.push_str("__attribute__((visibility(\"hidden\"))) "),
-        Vis::Protected => text.push_str("__attribute__((visibility(\"protected\"))) "),
-    }
-    text
-}
-
 fn declaration(global: &Global) -> String {
     let (qualifier, length) = match global.kind {
         Kind::Rodata => ("extern const", global.values.len()),
@@ -106,6 +84,11 @@ fn declaration(global: &Global) -> String {
         Kind::Data | Kind::Bss | Kind::Custom => ("extern", global.values.len()),
     };
     format!("{qualifier} unsigned {}[{length}];\n", global.name)
+}
+
+/// What `func`'s copy in `unit` gives its C++ constructs.
+fn host<'a>(unit: &Unit, func: &'a Func) -> Host<'a> {
+    Host { unit: unit.id, name: &func.name, base: func.base, ops: func.ops.len() }
 }
 
 /// Whether `func` has a short companion the hub calls.
@@ -137,11 +120,6 @@ fn has_table(global: &Global) -> bool {
 
 fn tentative(global: &Global) -> bool {
     global.kind == Kind::Bss && !global.weak && global.vis == Vis::Default && global.values.len().is_multiple_of(3)
-}
-
-/// What gives a constant external linkage: C++ has to be told.
-fn outside(dialect: &Dialect) -> &'static str {
-    if dialect.wasm.is_some() { "extern " } else { "" }
 }
 
 fn definition(global: &Global, dialect: &Dialect) -> String {
@@ -358,8 +336,14 @@ impl Program {
         if let Some(hook) = dialect.call_hook {
             text.push_str(&format!("unsigned {hook}(void);\n"));
         }
+        if dialect.cxx {
+            text.push_str(PRELUDE);
+        }
         for global in &unit.globals {
             text.push_str(&definition(global, dialect));
+            if dialect.cxx && has_table(global) {
+                text.push_str(&addresses(&global.name, global.values.len()));
+            }
             if dialect.shapes && has_table(global) {
                 let (name, length) = (&global.name, global.values.len());
                 text.push_str(&format!(
@@ -404,6 +388,9 @@ impl Program {
                 let returns = format!("{{ return (unsigned){callee}(); }}");
                 text.push_str(&format!("__attribute__((noinline)) unsigned {idle}(void) {returns}\n"));
             }
+            if dialect.cxx {
+                text.push_str(&host(unit, func).definitions());
+            }
             text.push_str(&format!(
                 "{}__attribute__((noinline)) unsigned {}(unsigned x, int d) {{\n  unsigned a = x + {}u;\n",
                 attrs(func.weak, func.vis),
@@ -444,6 +431,9 @@ impl Program {
             }
             if let Some(wasm) = dialect.wasm {
                 text.push_str(&wasm::body(wasm, unit.id, func.base));
+            }
+            if dialect.cxx {
+                text.push_str(&host(unit, func).statements());
             }
             if dialect.archives {
                 // A copy of the unit kept in a second archive tells itself
@@ -523,8 +513,13 @@ impl Program {
         }
         let tiny: Vec<&Func> =
             (self.units.iter().flat_map(|unit| &unit.funcs)).filter(|func| dialect.shapes && has_tiny(func)).collect();
-        let tables: Vec<&Global> =
-            globals.iter().copied().filter(|global| dialect.shapes && has_table(global)).collect();
+        let tabled = dialect.shapes || dialect.cxx;
+        let tables: Vec<&Global> = globals.iter().copied().filter(|global| tabled && has_table(global)).collect();
+        let hosts: Vec<Host> = (self.units.iter().filter(|_| dialect.cxx))
+            .flat_map(|unit| unit.funcs.iter().map(|func| host(unit, func)))
+            .collect();
+        text.push_str(if dialect.cxx { PRELUDE } else { "" });
+        hosts.iter().for_each(|host| text.push_str(&host.hub_declarations()));
         for func in &tiny {
             text.push_str(&format!("void fuzz_tiny_{}(void){};\n", func.name, weak(&func.name)));
         }
@@ -583,6 +578,7 @@ impl Program {
             }
         }
         text.push_str(&checks);
+        hosts.iter().for_each(|host| text.push_str(&host.hub_checks()));
         if let Some(hook) = dialect.data_hook {
             for global in globals.iter().filter(|global| matches!(global.kind, Kind::Data | Kind::Bss)) {
                 let name = &global.name;
@@ -596,7 +592,7 @@ impl Program {
         if dialect.wasm.is_some() {
             text.push_str("  h = h * 31u + fuzz_order;\n");
         }
-        text.push_str("  return h;\n}\n");
+        text.push_str(if dialect.cxx { "  return h * 31u + fuzz_sink;\n}\n" } else { "  return h;\n}\n" });
         text.push_str(dialect.hub_tail);
         if dialect.wasm.is_some() {
             text.push_str("}\n");
