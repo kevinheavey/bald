@@ -91,12 +91,16 @@ The proofs of the edited copy that this theorem does not rest on are skipped:
 Lean lists its lemmas in the clean build
 ([aeneas-unused-theorems.lean](../scripts/aeneas-unused-theorems.lean)) and
 `debug.byAsSorry` replaces the others. An error must come from a proof that was
-not skipped. Hence an edit can break other theorems without a report. Three
+not skipped. Hence an edit can break other theorems without a report. Four
 more things keep a catalog short:
 
 - A proof module that imports no translation, directly or through another module,
   is compiled once and not again for each edit. Keep general lemmas in modules
   of their own for this reason.
+- A module before the one with the theorem is also compiled once if the definitions
+  that it rests on are the same lines in the edited translation. Hence keep lemmas
+  about different functions in different modules, above all where one takes long.
+  In eh-frame-read and output-patch this saved a third of the processor time.
 - Charon translates an edited crate with the compiler command that Cargo printed
   for the shipped one. Cargo itself takes one second or more for each of its two
   runs, because it reads all 1,600 packages of the workspace. An edit in another crate than

@@ -24,6 +24,7 @@ functions. The script only translates them and lists what Aeneas rejects:
 import argparse
 from concurrent.futures import Future, ThreadPoolExecutor
 import csv
+import difflib
 import os
 from pathlib import Path
 import re
@@ -51,6 +52,8 @@ FIELDS = ["case", "crate", "file", "before", "after", "clean", "mutant", "module
 TOOLCHAIN = "nightly-2026-11-25"
 AXIOMS = re.compile(r"(?:does not depend on any axioms|depends on axioms: "
                     r"\[(?:propext|Classical\.choice|Quot\.sound)(?:, (?:Classical\.choice|Quot\.sound))*\])")
+# Lines that change what the declarations after them mean.
+SCOPE = re.compile(r"\s*(?:import|open|namespace|section|end|variable|universe|set_option|attribute|local|scoped)\b")
 FORBIDDEN = re.compile(r"(?:^|\s)(?:axiom|opaque|sorry|admit|native_decide|bv_decide)\b", re.M)
 
 
@@ -164,6 +167,26 @@ def dependencies(target, modules):
                 needed.add(name)
                 todo.append(name)
     return [name for name in modules if name in needed]
+
+
+def unchanged(shipped, edited):
+    """A test whether an edited translation still has the declarations at `FIRST-LAST` lines of the shipped one."""
+    # The lines of the Rust source move with an edit above them.
+    before, after = (re.sub(r"\blines \d+:\d+-\d+:\d+", "", text).split("\n") for text in (shipped, edited))
+    if [line for line in before if SCOPE.match(line)] != [line for line in after if SCOPE.match(line)]:
+        return lambda rests: False
+    # An edit changes few lines, and comparing whole files takes long.
+    head = len(os.path.commonprefix([before, after]))
+    tail = len(os.path.commonprefix([before[head:][::-1], after[head:][::-1]]))
+    middle = before[head:len(before) - tail], after[head:len(after) - tail]
+    blocks = [(0, 0, head), (len(before) - tail, 0, tail)]
+    blocks += [(head + start, 0, size) for start, _, size in
+               difflib.SequenceMatcher(None, *middle, autojunk=False).get_matching_blocks()]
+
+    def same(row):
+        first, dash, last = row.partition("-")
+        return bool(dash) and any(start < int(first) and int(last) <= start + size for start, _, size in blocks)
+    return lambda rests: all(map(same, rests))
 
 
 def reads_code(module, generated, known):
@@ -508,16 +531,21 @@ class Mode:
                 report += self.shared.verdict(module, lambda: once(module))[0].result()
         return report
 
-    def find_unused(self, cwd, crate, rows):
-        """The lines of the theorems in each module that the ones named by the edits do not rest on."""
+    def find_unused(self, cwd, name, crate, rows):
+        """For the theorem that each edit names, the lines of the theorems in each module that it
+        does not rest on, and the lines of the translation that each module rests on."""
         unused = {f"{row['module']}:{row['theorem']}": {} for row in rows}
+        rests = {theorem: {} for theorem in unused}
         modules = ",".join(filter(self.shared.reads_code, crate["modules"]))
-        report = self.run(cwd, self.tools["lean"], "--run", UNUSED, modules, *unused,
+        report = self.run(cwd, self.tools["lean"], "--run", UNUSED, generated_name(name), modules, *unused,
                           LEAN_PATH=self.path(cwd, crate))
         for line in report.splitlines():
-            theorem, module, first, last = line.split()
-            unused[theorem].setdefault(module, []).append((int(first), int(last)))
-        return unused
+            theorem, module, *lines = line.split()
+            if len(lines) == 2 and lines[0].isdigit():
+                unused[theorem].setdefault(module, []).append((int(lines[0]), int(lines[1])))
+            else:
+                rests[theorem][module] = lines
+        return unused, rests
 
     def skip_unused(self, cwd, module, unused):
         """Write a proof module without the proofs of unused theorems. Return the lines of the latter."""
@@ -593,7 +621,7 @@ class Mode:
                 lines = re.findall(rf"^'(?:[\w.]+\.)?{re.escape(theorem)}' (.*)$", report, re.M)
                 if len(lines) != 1 or not AXIOMS.fullmatch(lines[0]):
                     raise ValueError(f"missing or unexpected axiom report for {module}.{theorem}: {lines}")
-        return cwd, self.find_unused(cwd, crate, rows) if edited and rows else {}
+        return cwd, self.find_unused(cwd, name, crate, rows) if edited and rows else ({}, {})
 
     def finish_compiling(self, name):
         """Wait for the edited copies that read the compiled `name`, which Cargo is about to replace."""
@@ -652,9 +680,15 @@ class Mode:
         case, module, theorem = row["case"], row["module"], row["theorem"]
         guards = f"#guard {case} == {row['mutant']} && {case} != {row['clean']}\n"
         # The job for the crate as shipped was submitted before this one.
-        self.clean[name].result()
-        unused = self.unused[name][f"{module}:{theorem}"]
+        shipped, _ = self.clean[name].result()
+        unused, rests = (found[f"{module}:{theorem}"] for found in self.unused[name])
+        same = unchanged(shipped, (cwd / f"{generated_name(name)}.lean").read_text())
         for used in filter(self.shared.reads_code, dependencies(module, list(crate["modules"]))):
+            if same(rests[used]):
+                # What was proved about the crate as shipped also holds here. If this were wrong,
+                # the theorem would have more to rest on, and this check could only fail.
+                os.link(self.out / name / "clean" / f"{used}.olean", cwd / f"{used}.olean")
+                continue
             self.skip_unused(cwd, used, unused)
             self.lean(cwd, crate, used, flags=SKIPPING)
         skipped = self.skip_unused(cwd, module, unused)
