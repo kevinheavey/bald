@@ -814,7 +814,10 @@ pub fn finish<'link>(
             };
             bald_pe_implib::gnu_import_library(opts.image.machine, &opts.image.dll_name, &linked.exports, extras)?
         };
-        if !(incremental || pe_args.debug) || std::fs::read(path).ok().as_deref() != Some(bytes.as_slice()) {
+        // LLD's MinGW driver always links with -incremental, which leaves an
+        // import library of the same contents alone, and its users up to date.
+        let keep = incremental || pe_args.debug || ld_lld;
+        if !keep || std::fs::read(path).ok().as_deref() != Some(bytes.as_slice()) {
             bald_output_io::write_artifact(par, path, &bytes, output_transaction)
                 .with_context(|| format!("cannot create import library {}", path.display()))?;
         }
