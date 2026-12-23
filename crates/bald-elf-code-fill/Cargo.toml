@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-aarch64-encoding.workspace = true
 bald-elf-types.workspace = true
 bald-elf-sparc64.workspace = true
 bald-elf-loongarch.workspace = true

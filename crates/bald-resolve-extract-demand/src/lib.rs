@@ -612,6 +612,10 @@ struct Demand<'a, T> {
     rescan_groups: bool,
     /// The first shown library with edited definitions.
     first_edited: Option<usize>,
+    /// Every library, shown or not, and the ends of the groups asked about:
+    /// finding either passes over the inputs, archive members included.
+    libraries: std::cell::OnceCell<Vec<usize>>,
+    group_limits: std::cell::RefCell<Vec<std::ops::Range<usize>>>,
 }
 impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
     fn new(keys: &'a NameHashKeys, files: &'a [T], live: &'a [bool], cache: &Option<DemandScan>, rescan: bool) -> Self {
@@ -641,6 +645,8 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
             track_weak,
             group_definitions: FxHashMap::default(),
             first_edited: None,
+            libraries: std::cell::OnceCell::new(),
+            group_limits: std::cell::RefCell::default(),
         }
     }
 }
@@ -651,8 +657,25 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
             _ => self.known.get(&library).copied(),
         }
     }
+    /// [`every_library`]'s inputs.
+    fn libraries(&self) -> &[usize] {
+        self.libraries.get_or_init(|| every_library(self.files).into_iter().map(|(index, _)| index).collect())
+    }
+    /// [`group_limit`], which is one for a whole group.
+    fn group_limit(&self, library: usize) -> usize {
+        if !self.dso(library).is_some_and(|dso| dso.grouped) {
+            return library;
+        }
+        let mut limits = self.group_limits.borrow_mut();
+        if let Some(run) = limits.iter().find(|run| run.contains(&library)) {
+            return run.end;
+        }
+        let end = group_limit(self.files, library);
+        limits.push(library..end);
+        end
+    }
     fn boundary(&self, library: usize) -> usize {
-        let original = if self.rescan_groups { group_limit(self.files, library) } else { library };
+        let original = if self.rescan_groups { self.group_limit(library) } else { library };
         self.plugin_rescan
             .as_ref()
             .filter(|p| self.rescan_groups && !p.inputs.is_empty() && library >= p.inputs.start)
@@ -795,10 +818,8 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
         }
     }
     fn prepare_definers(&self, par: &Par, scan: &DemandScan, names: &[&[u8]]) {
-        let libraries: Vec<_> = match &scan.shared_inputs {
-            Some(inputs) => inputs.iter().filter_map(|&index| library_at(self.files, index)).collect(),
-            None => every_library(self.files),
-        };
+        let inputs = scan.shared_inputs.as_deref().map_or_else(|| self.libraries(), Vec::as_slice);
+        let libraries: Vec<_> = inputs.iter().filter_map(|&index| library_at(self.files, index)).collect();
         if libraries.iter().any(|(_, dso)| dso.defs.is_edited()) {
             return;
         }
@@ -810,12 +831,7 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
     fn shared_definition_before(&mut self, par: &Par, scan: &DemandScan, library: usize, name: &[u8]) -> bool {
         let mut unasked = Vec::new();
         let hash = bald_dso_definitions::name_hash(name);
-        let libraries = || {
-            (self.files.iter().enumerate()).filter_map(|(index, file)| match file.extraction_view() {
-                ExtractionView::Dso(dso) => Some((index, dso)),
-                ExtractionView::Object(_) | ExtractionView::Summary { .. } => None,
-            })
-        };
+        let libraries = || self.libraries().iter().filter_map(|&index| Some((index, self.dso(index)?)));
         let definers = scan.definers.of(name, self.files.len(), |index| self.dso(index), libraries);
         let edited = match self.first_edited {
             Some(edited) => edited,
@@ -878,7 +894,7 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
     ) -> bool {
         let seen = &scan.seen;
         let boundary = self.boundary(library);
-        let common_boundary = if self.plugin_rescan.is_some() { group_limit(self.files, library) } else { boundary };
+        let common_boundary = if self.plugin_rescan.is_some() { self.group_limit(library) } else { boundary };
         let regular = candidates.guarded.iter().enumerate().any(|(at, &(name, symbol, slot))| {
             let ahead = lookahead(at).min(candidates.guarded.len() - at);
             if ahead > 16 {

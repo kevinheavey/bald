@@ -136,6 +136,10 @@ impl<'table> ResolvedMembers<'_, '_, 'table> {
     }
 }
 impl<'link, 'table> ResolvedMembers<'_, 'link, 'table> {
+    /// Whether every member was resolved up front.
+    pub fn is_eager(&self) -> bool {
+        self.on_demand.is_none()
+    }
     /// Publish eager rows for the link (`bald_resolve_name_keys`), resolved
     /// from `lazy_metadata` against a table of `key_bound`; on-demand ones are partial.
     pub fn publish(

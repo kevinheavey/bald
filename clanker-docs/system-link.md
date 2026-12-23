@@ -69,6 +69,7 @@ It needs the packages and Rust targets that the `machines` job in
 | `SystemLinkUnwind` | The unwinder's search |
 | `SystemLinkAudit`, `SystemLinkProofs`, `SystemLinkScriptProofs`, `SystemLinkMachineProofs` | State and check what the bytes mean |
 | `SystemLinkCompare`, `SystemLinkCompareStatic`, `SystemLinkCompareScript`, `SystemLinkCompareStale`, `SystemLinkCompareMoved` | [Compare another linker's file](#comparing-other-linkers) with the plan |
+| `SystemLinkCompareThread` | Follow each [thread-local access](link-tls.md#the-same-results-without-a-profile) of a compared file |
 | `SystemLinkComparePlain` | The same for [static files of other machines](#static-files-of-other-machines) |
 | `SystemLinkSight`, `SystemLinkUnwindInput`, `SystemLinkUnwindFile`, `SystemLinkClasses`, `SystemLinkUnwindBoth` | Find the [unwind information](#in-memory) of the inputs in both files |
 | `SystemLinkCompareNear`, `SystemLinkCompareFold` | Its searches in ordered tables, and which sections `--icf` may join |
@@ -131,6 +132,8 @@ same byte. [The results](../verification/SystemLinkMemoryProofs.lean), after any
   and each relocated field in them its ABI value (`field_loaded`).
 - Pointers and GOT words hold the address of their symbol (`pointer_loaded`, `slot_loaded`), and thread-local GOT
   entries the module and offsets (`general_loaded`, `thread_loaded`).
+- On x86-64, each thread-local access in code computes the address of its variable in the block of the current
+  thread, by [every access model](link-tls.md#the-same-results-without-a-profile) (`access_reaches`).
 - On x86-64, running a PLT entry leads to the loader's choice of function once that is bound
   (`call_loaded`, `call_goes`). Before that, the slot has its first value (`pending_word`), and the entry leads to
   the loader's code with the module and the number of the function on the stack (`first_call`).
@@ -271,7 +274,8 @@ A thread-local access is compared by the address that it computes. A linker can
 keep its instructions, load the offset from the GOT instead, or put the offset
 in the code. Only the replacements that the ABI and known linkers use are
 accepted, together with the call that belongs to them. Module numbers, offsets
-and descriptors that the loader stores must be for the same symbol.
+and descriptors that the loader stores must be for the same symbol. The output says how many accesses it followed to
+their entry or offset. The theorems about code cover only these.
 
 A PLT entry may use its own slot or a shared GOT word. If the slot is bound
 lazily, its first value must lead to the loader with that slot's relocation.
@@ -282,9 +286,16 @@ An exported indirect function may have the address of its PLT entry, or be left 
 from the start of the GOT, as the medium and large code models do, has to find that start first.
 A variable copied from a library needs a copy relocation of the library's size and version, and each name that the
 file exports for it must have the address of the copy. The libraries,
-name, search paths, interpreter, symbolic binding and processor features must agree.
-Each export must have its type, visibility, size and version, and the loader must find
-it in every hash table. Its size can also be that of a jump left by a [moved function](#moved-functions). `_init` and `_fini` must have the same pieces in the same order.
+name, search paths, interpreter, symbolic binding, time of binding, loader flags such as
+NODELETE, and processor features must agree.
+Each export must have its type, binding, visibility, size and version, and the loader must find
+it in every hash table. The program must export every name that the library has for a copied variable,
+or the library would keep using its own copy. Weak names can be missing, as GNU ld leaves out those that the program
+does not use. If the library uses such a name itself, the comparison misses that. Its size can also be that of a jump left by a [moved function](#moved-functions). `_init` and `_fini` must have the same pieces in the same order.
+
+What the program can write after startup must stay writable. If the command has `-z relro` and no script, or the
+file has any protection, the rest must become read-only: sections such as `.data.rel.ro`, the
+dynamic section, and GOT words other than those of lazy calls. With `-z norelro` nothing may.
 
 The loader may only write the relocated fields of a section, and no two sections
 may overlap. This matters for private storage, whose place is known only from
@@ -312,6 +323,8 @@ The theorems say what a successful comparison means:
   definition for one name, library and version.
 - `same_reference`: two files that both compare equal to one plan agree in each
   reference, including the module and offsets of thread-local ones.
+- `found_finds` and `equivalent`: each thread-local access computes the address of its variable, and two files that compare
+  equal to one plan use [the same variable](link-tls.md#the-same-results-without-a-profile).
 - `loaded_byte`: the other bytes of a section are the input bytes in memory
   too, whichever functions have been bound.
 - `sections_apart`: compared sections do not share memory, apart from folded ones.
@@ -327,10 +340,13 @@ An error that starts with `unsupported` means that the comparison has no rule fo
 the file can still be right. [Recorded links](link-capture.md) are compared in the same way.
 
 To compare a program together with its libraries, compare each file with its own
-command.
+command. Each then asks for and defines the same names and versions, so the loader makes the same choices in
+the whole group. [This test](../verification/link_dynamic_scope.py) does so for a library that two others use,
+and [this one](../verification/link_dynamic_mixed_publication.py) for copies and IFUNCs.
 
 Not compared:
 
+- Which kinds of hash table there are, as long as each one is right.
 - Other sections that nothing leads to, and their frame records.
 - Bytes that never run, such as the padding of a PLT entry, padding between
   variables, and words that the loader overwrites.
@@ -424,7 +440,7 @@ writable memory, without any section that has to stay writable.
 Nothing in the inputs leads to what an old link may have left in a file, so
 [these checks](../verification/SystemLinkCompareStale.lean) start from the file:
 
-- It may export only names that our link exports, and the untyped symbols and version names that GNU ld adds.
+- It may export only names and versions that our link exports, and the untyped symbols and version names that GNU ld adds.
   It may define only versions that the version script or an input has.
 - A name or version that it asks for must be one of ours, weak, or defined by a library of the
   command. An unused request for a library function does no harm while the library has it.

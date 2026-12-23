@@ -42,7 +42,7 @@ theorem inputs_complete (ok : Correct s) {files args d} (asks : Asks files args 
   have one := ok.arguments.sound files args d x xs asks first
   obtain ⟨raw,second⟩ := Option.isSome_iff_exists.mp (ok.extract.complete files args d x xs asks first one linked)
   obtain ⟨m,two⟩ := ok.extract.sound files args d x xs raw asks first one second
-  have each := ok.parse.complete files args d x xs raw asks one second linked
+  have each := ok.parse.complete files args d x xs raw m asks one second two linked
   obtain ⟨us,third⟩ : ∃ us, raw.mapM s.parse = some us := by
     clear second two
     induction raw with

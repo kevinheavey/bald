@@ -111,8 +111,8 @@ structure ExtractClaim (s : Stages σ) : Prop where
 /-- Stage 79. -/
 structure ParseClaim (s : Stages σ) : Prop where
   sound : ∀ b u f, s.parse b = some u → Relr.Elf.Objects.readInfoAs 8 1 b = .ok f → Reads u b f
-  complete : ∀ files args d x xs raw, Asks files args d → Arguments files args x xs →
-    s.extract files x xs = some raw → Linked files args → ∀ b ∈ raw, (s.parse b).isSome
+  complete : ∀ files args d x xs raw m, Asks files args d → Arguments files args x xs →
+    s.extract files x xs = some raw → Extracted d x raw m → Linked files args → ∀ b ∈ raw, (s.parse b).isSome
 
 /-- The first three stages have run. -/
 def Read (s : Stages σ) (files : Files) (args : List String) (x : Settings) (raw : List ByteArray)

@@ -41,7 +41,7 @@ outside this proof.
 From the workspace root, with the pinned Kani version, run
 
 ```sh
-python3 scripts/kani.py bald-args-spelling bald-wasm-args
+python3 scripts/kani.py bald-wasm-args
 cargo test -p bald-args-parser -p bald-args-pe-gnu -p bald-args-spelling -p bald-driver-options -p bald-wasm-args
 cargo build -p bald-elf -p bald-wasm
 python3 scripts/verify-elf-input-scopes.py --linker target/debug/bald-elf

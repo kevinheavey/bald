@@ -136,6 +136,29 @@ impl SideOutputs {
         entry.record = record;
         true
     }
+    /// Give an output that this link kept a new time, if it is older than
+    /// `image`: a build system compares each output with the inputs. Whether
+    /// it did; `None` if the output is no longer the one verified.
+    pub fn renew(&mut self, path: &Path, image: u64) -> Option<bool> {
+        let entry = self.entries.iter_mut().find(|entry| entry.path == path)?;
+        let current = path_proof::<false>(path)?;
+        if current != entry.record {
+            return None;
+        }
+        // Name and presence, then size, modification time, file and device.
+        let modified = 4 + path.to_str()?.len() + 9;
+        let Some(time) = current.get(modified..modified + 8) else { return Some(false) };
+        if u64::from_le_bytes(time.try_into().ok()?) >= image || bald_input_cache_io::touch_modified(path).is_err() {
+            return Some(false);
+        }
+        let renewed = path_proof::<true>(path)?;
+        let file = modified + 8..modified + 24;
+        if renewed[..modified] != current[..modified] || renewed[file.clone()] != current[file] {
+            return None;
+        }
+        entry.record = renewed;
+        Some(true)
+    }
     pub fn refresh(&mut self, path: &Path) -> bool {
         let Some(entry) = self.entries.iter_mut().find(|entry| entry.path == path) else {
             return false;
@@ -236,6 +259,27 @@ mod tests {
         assert_eq!(sides.time_drift(&dated, Some(recorded_mtime)), Some(vec![paths[0].clone()]));
         assert_eq!(sides.time_drift(&dated, Some(recorded_mtime ^ 2)), None);
         assert_eq!(sides.time_drift(&dated, None), None);
+    }
+    #[test]
+    fn only_a_verified_older_output_is_given_a_new_time() {
+        let directory = tempfile::tempdir().unwrap();
+        let paths = [directory.path().join("app.pdb"), directory.path().join("app.map")];
+        std::fs::write(&paths[0], b"pdb").unwrap();
+        let mut sides = SideOutputs::read(&paths).unwrap();
+        let recorded = sides.proof();
+        // Not older than the image, or not there.
+        assert_eq!(sides.renew(&paths[0], 0), Some(false));
+        assert_eq!(sides.renew(&paths[1], u64::MAX), Some(false));
+        assert_eq!(sides.proof(), recorded);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        assert_eq!(sides.renew(&paths[0], u64::MAX), Some(true));
+        assert_ne!(sides.proof(), recorded);
+        assert_eq!(Some(sides.proof()), output_proof(&paths));
+        // Someone else's bytes are not certified, nor touched.
+        std::fs::write(&paths[0], b"another").unwrap();
+        let theirs = output_proof(&paths);
+        assert_eq!(sides.renew(&paths[0], u64::MAX), None);
+        assert_eq!(output_proof(&paths), theirs);
     }
     #[test]
     fn absence_snapshots_distinguish_empty_files_and_nonregular_paths() {

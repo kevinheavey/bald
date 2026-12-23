@@ -375,6 +375,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   keeps the reference's IFUNC type). `__tls_get_addr` that TLS relaxation
   left unreferenced in a static link is not listed (GNU ld PR 4317; lld
   lists it), unless `--emit-relocs` or `-u` keeps it.
+  Like GNU ld, GNU mode lists an undefined symbol only if an output
+  `.dynsym` imports it, so not a hidden weak one, nor any once a script
+  discards `.dynsym`: Linux's `sorttable` misreads runs of them and dropped a
+  traceable function from an arm64 kernel (LLD-linked kernels lose it too).
 - A shared library's protected symbols bind locally in both modes: pointers
   to them are `RELATIVE` relocations and their GOT slots need no dynamic
   relocation or relax away, on every target. GNU ld 2.44 keeps them
@@ -923,7 +927,8 @@ compiler output; name such a table as a C identifier, or link with
 `--no-incremental`.
 
 Assembly may split code over sections and run on from one into the next.
-The section's last bytes show it on AArch64, x86-64 and RISC-V: not a branch,
+The section's last bytes show it on AArch64, x86-64 and RISC-V (32-bit and
+big-endian too): not a branch,
 a trap, filler (on RISC-V after another end), eight zeros, an `exit` system
 call, or a call that ends a function with a size. Other system calls return.
 No compiled code, nor any in glibc, musl, libstdc++ or
@@ -1745,6 +1750,10 @@ See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
   it refuses them ("recompile with -fPIC"). An undefined weak thread-local
   sits at TP offset 0. A checked `MOVW_PREL` field that cannot hold the
   distance to 0 fails the link (GNU ld truncates it).
+- **Code padding** is no-ops in GNU mode, with or without a linker script (GNU
+  ld uses zeros, an undefined instruction, under a script that gives no fill).
+  LLD mode writes zeros, except in `.init` and `.fini`, whose fragments run
+  into each other across their padding (they crash when lld links them).
 - Consecutive relocations at one offset are applied one by one, so the last
   wins, as in LLD; GNU ld composes them as the ABI describes. No assembler
   emits such a pair.

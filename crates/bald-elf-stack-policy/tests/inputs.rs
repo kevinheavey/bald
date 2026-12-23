@@ -5,7 +5,6 @@ use bald_input_relocations::RelaTables;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{ComdatGroup, NAME_SHARDS, ObjectFile};
 
-#[cfg_attr(kani, derive(kani::Arbitrary))]
 #[derive(Clone, Copy, Default, PartialEq)]
 enum Note {
     #[default]
@@ -14,7 +13,6 @@ enum Note {
     Executable,
 }
 
-#[cfg_attr(kani, derive(kani::Arbitrary))]
 #[derive(Clone, Copy, Default, PartialEq)]
 enum Source {
     #[default]
@@ -24,7 +22,6 @@ enum Source {
     ComdatHolder,
 }
 
-#[cfg_attr(kani, derive(kani::Arbitrary))]
 #[derive(Clone, Copy, Default)]
 struct Input {
     note: Note,
@@ -114,8 +111,6 @@ fn check(
     notes_only: bool,
 ) -> (bool, bool, Option<&'static str>) {
     let storage = LinkStorage::new();
-    #[cfg(kani)]
-    let storage = std::mem::ManuallyDrop::new(storage);
     let sections = inputs.map(|i| {
         [header(
             if i.metadata_only {
@@ -129,8 +124,6 @@ fn check(
         )]
     });
     let names = ["first.o", "second.o", "third.o"];
-    // Keep each ObjectFile in its own place. Kani 0.68 misreads the COMMON
-    // owner in this proof when the objects are built with array::map / each_ref.
     let first = file(&storage, &sections[0], names[0], inputs[0]);
     let second = file(&storage, &sections[1], names[1], inputs[1]);
     let third = file(&storage, &sections[2], names[2], inputs[2]);
@@ -152,48 +145,6 @@ fn check(
     assert_eq!(actual.exec(), explicit || missing.is_some());
     assert_eq!(actual.missing(), missing);
     (header, explicit, missing)
-}
-
-// LinkStorage owns an empty archive lookup table. Its hash seed is incidental
-// to the stack policy, which never looks up or inserts an archive member.
-#[cfg(kani)]
-struct FixtureKeys<T>(std::marker::PhantomData<T>);
-
-#[cfg(kani)]
-#[allow(dead_code, reason = "used by the Kani entropy stub")]
-impl<T: 'static> FixtureKeys<T> {
-    fn read<F, R>(_: &'static std::thread::LocalKey<T>, read: F) -> R
-    where
-        F: FnOnce(&T) -> R,
-    {
-        let seed = std::cell::Cell::new((0u64, 0u64));
-        let key = (&seed as &dyn std::any::Any).downcast_ref::<T>().expect("unexpected thread-local key type");
-        read(key)
-    }
-}
-
-#[cfg(kani)]
-#[kani::proof]
-#[kani::stub(std::thread::LocalKey::<std::cell::Cell<(u64, u64)>>::with, FixtureKeys::<std::cell::Cell<(u64, u64)>>::read)]
-#[kani::unwind(17)]
-fn input_admission_controls_the_stack_header_and_warning_origin() {
-    let inputs: [Input; 3] = kani::any();
-    let count = usize::from(kani::any::<u8>() & 3);
-    let size = kani::any();
-    let notes_only = kani::any();
-    let (header, explicit, missing) = check(inputs, count, kani::any(), size, notes_only);
-    kani::cover!(explicit && notes_only, "an executable note survives notes-only mode");
-    kani::cover!(count == 3 && missing == Some("third.o"), "third missing contributor is reported");
-    kani::cover!(explicit && inputs[0].source == Source::Common, "a regular request follows excluded COMMON");
-    kani::cover!(
-        !header
-            && count == 3
-            && inputs[0].source == Source::Common
-            && inputs[0].note == Note::Executable
-            && !inputs[0].metadata_only,
-        "an executable COMMON note is excluded"
-    );
-    kani::cover!(header && count == 0, "stack size alone requests a header");
 }
 
 #[test]

@@ -80,9 +80,9 @@ fn dense_flags_and_pass_growth_match_the_original_tracker() {
             assert_eq!(original.changed, prepared.changed);
             for name in names {
                 let id = dense.find(name_confirm(keys, name), name).unwrap();
-                let flags = dense.states[id].flags;
+                let flags = dense.flags[id];
                 let prepared_id = prepared.find(name_confirm(keys, name), name).unwrap();
-                assert_eq!(flags, prepared.states[prepared_id].flags);
+                assert_eq!(flags, prepared.flags[prepared_id]);
                 assert_eq!(flags & SEEN != 0, original.flags.get(name).is_some_and(|state| state & SEEN != 0));
                 assert_eq!(flags & DEFINED != 0, original.flags.get(name).is_some_and(|state| state & DEFINED != 0));
             }
@@ -94,17 +94,15 @@ fn dense_flags_and_pass_growth_match_the_original_tracker() {
 fn lookup_collisions_keep_complete_name_identity_across_growth() {
     let context = NameHashContext::default();
     let names: Vec<_> = (0..512).map(|i| format!("name_{i}")).collect();
-    let queries = query_names(context.keys(), names.iter().map(|name| name.as_bytes()));
-    let mut dense = par(|par| DensePasses::new(par, context.keys(), queries, vec![], &[]));
-    dense.lookup = HashTable::new();
-    for (id, state) in dense.states.iter_mut().enumerate() {
-        state.hash = 7;
-        dense.lookup.insert_unique(7, id, |_| 7);
+    let mut queries = bald_resolve_group_queries::QueryNames::new();
+    for name in &names {
+        assert!(queries.insert(name.as_bytes(), 7));
     }
+    assert!(!queries.insert(b"name_3", 7));
+    let dense = par(|par| DensePasses::new(par, context.keys(), queries, vec![], &[]));
     let mut ids = FxHashSet::default();
     for name in &names {
         let id = dense.find(7, name.as_bytes()).unwrap();
-        assert_eq!(dense.states[id].name, name.as_bytes());
         assert!(ids.insert(id));
     }
     assert_eq!(ids.len(), names.len());
@@ -147,7 +145,7 @@ fn parallel_eager_lookup_preserves_equal_visit_event_order() {
                     dense.find(name_confirm(keys, name.bytes), name.bytes).map(|id| (visit, id, kind))
                 })
                 .collect();
-            assert_eq!(dense.eager, expected);
+            assert_eq!(*dense.eager, expected);
             assert_eq!(dense.eager.len(), 15_000);
         });
     }
@@ -160,7 +158,7 @@ fn query_names<'a>(
     let mut result = bald_resolve_group_queries::QueryNames::new();
     for name in names {
         let hash = name_confirm(keys, name);
-        result.insert_unique(hash, (name, hash), |&(_, hash)| hash);
+        result.insert(name, hash);
     }
     result
 }

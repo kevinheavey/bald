@@ -182,6 +182,59 @@ fn null_touch_changed_input_and_side_output_recovery() {
     assert_ne!(read(&t, "app.exe"), image);
 }
 
+/// A relink with nothing to do dates every output it keeps as a full link
+/// would: Ninja, told of a PDB or map older than an input, linked for ever.
+/// An import library keeps its time while its contents do.
+#[test]
+fn unchanged_relinks_renew_every_output_but_the_import_library() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    let o = t.cc("entry.c", "__declspec(dllexport) int entry(void){return 42;}");
+    let map = format!("/map:{}", t.path("app.map").display());
+    let modified = |name: &str| fs::metadata(t.path(name)).unwrap().modified().unwrap();
+    let library = {
+        assert!(!null(&link(&t, &o, &[&map])));
+        modified("app.lib")
+    };
+    for round in 0..3 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        set_mtime(&o, SystemTime::now());
+        let result = link(&t, &o, &[&map]);
+        assert!(null(&result), "round {round}: {}", stderr(&result));
+        for output in ["app.exe", "app.pdb", "app.map"] {
+            assert!(modified(output) >= fs::metadata(&o).unwrap().modified().unwrap(), "round {round}: {output}");
+        }
+        assert_eq!(modified("app.lib"), library);
+        // The new times are the ones recorded.
+        assert!(null(&link(&t, &o, &[&map])));
+    }
+    // An edit by another hand still ends the reuse.
+    flip_byte_keeping_mtime(&t.path("app.pdb"), |length| length - 1);
+    if cfg!(unix) {
+        assert_full(&link(&t, &o, &[&map]), "edited PDB");
+    }
+}
+
+/// The cache of a link that did not fork kept no hash of an input over 4 MB,
+/// so the copies of its side outputs could not be proved, and each unchanged
+/// relink made them again.
+#[test]
+fn an_unforked_link_with_a_large_input_can_restore_its_side_outputs() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    // Large in names: a large section can be hashed as it is copied.
+    let names: String = (0..700).map(|i| format!("int g{i}_{};", "x".repeat(8000))).collect();
+    let o = t.cc("entry.c", &format!("{names}int entry(void){{return 42;}}"));
+    assert!(fs::metadata(&o).unwrap().len() > 4 << 20);
+    // A file written just now is hashed in any case.
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let map = format!("/map:{}", t.path("app.map").display());
+    assert!(!null(&link(&t, &o, &[&map])));
+    let (image, side) = (read(&t, "app.exe"), read(&t, "app.map"));
+    fs::remove_file(t.path("app.map")).unwrap();
+    let result = link(&t, &o, &[&map]);
+    assert!(null(&result), "{}", stderr(&result));
+    assert_eq!((read(&t, "app.exe"), read(&t, "app.map")), (image, side));
+}
+
 #[test]
 fn output_edits_that_restore_the_mtime_link_in_full() {
     let Some(t) = P::with_tools_quiet() else { return };

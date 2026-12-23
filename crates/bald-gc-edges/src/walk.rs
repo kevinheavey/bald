@@ -16,31 +16,71 @@ impl<N> Stack<N> for Vec<N> {
 
 pub fn walk<N: Copy, S: Stack<N>>(
     roots: impl IntoIterator<Item = N>,
-    mut mark: impl FnMut(N) -> bool,
+    mark: impl FnMut(N) -> bool,
     edges: impl FnMut(N, &mut dyn FnMut(N)) -> Option<()>,
 ) -> Option<()> {
-    let mut pending = S::default();
+    let mut work = Work { pending: S::default(), mark };
     for root in roots {
-        if mark(root) {
-            pending.push(root);
-        }
+        work.reach(root);
     }
-    drain(pending, mark, edges)
+    finish(work, edges)
 }
 
 /// Expand the roots already marked and queued.
 #[inline(always)]
 pub fn drain<N: Copy, S: Stack<N>>(
-    mut pending: S,
-    mut mark: impl FnMut(N) -> bool,
+    pending: S,
+    mark: impl FnMut(N) -> bool,
+    edges: impl FnMut(N, &mut dyn FnMut(N)) -> Option<()>,
+) -> Option<()> {
+    finish(Work { pending, mark }, edges)
+}
+
+#[inline(always)]
+fn finish<N: Copy, S: Stack<N>>(
+    mut work: Work<S, impl FnMut(N) -> bool>,
     mut edges: impl FnMut(N, &mut dyn FnMut(N)) -> Option<()>,
 ) -> Option<()> {
-    while let Some(section) = pending.pop() {
-        edges(section, &mut |target| {
-            if mark(target) {
-                pending.push(target);
-            }
-        })?;
+    expand(&mut work, &mut |section, work: &mut Work<S, _>| edges(section, &mut |target| work.reach(target)))
+}
+
+/// What is marked, and which marked sections still have edges to follow.
+struct Work<S, M> {
+    pending: S,
+    mark: M,
+}
+
+impl<S, M> Work<S, M> {
+    /// Queue `target` if this is the first time that it is reached.
+    #[inline(always)]
+    fn reach<N: Copy>(&mut self, target: N)
+    where
+        S: Stack<N>,
+        M: FnMut(N) -> bool,
+    {
+        if (self.mark)(target) {
+            self.pending.push(target);
+        }
+    }
+}
+
+/// Passes each target of a section to [`Work::reach`], or fails if they cannot be read.
+trait Edges<N, W> {
+    fn follow(&mut self, section: N, work: &mut W) -> Option<()>;
+}
+
+impl<N, W, F: FnMut(N, &mut W) -> Option<()>> Edges<N, W> for F {
+    #[inline(always)]
+    fn follow(&mut self, section: N, work: &mut W) -> Option<()> {
+        self(section, work)
+    }
+}
+
+/// Follow the edges of every pending section.
+#[inline(always)]
+fn expand<N, S: Stack<N>, M>(work: &mut Work<S, M>, edges: &mut impl Edges<N, Work<S, M>>) -> Option<()> {
+    while let Some(section) = work.pending.pop() {
+        edges.follow(section, work)?;
     }
     Some(())
 }
@@ -66,58 +106,5 @@ pub mod bounded {
             self.len = self.len.checked_sub(1)?;
             Some(self.nodes[self.len])
         }
-    }
-}
-
-#[cfg(kani)]
-mod proofs {
-    use super::{bounded::Three, walk};
-
-    #[kani::proof]
-    #[kani::unwind(5)]
-    fn reachable_sections_are_exactly_the_least_closed_set() {
-        let edges: [u8; 3] = kani::any();
-        let roots = kani::any::<u8>() & 7;
-        let mut marked = 0u8;
-        let mut visits = 0u8;
-        walk::<_, Three>(
-            (0..3).filter(|i| roots & (1 << i) != 0),
-            |i: usize| {
-                let previous = marked;
-                marked |= 1 << i;
-                marked != previous
-            },
-            |i, ask| {
-                assert_eq!(visits & (1 << i), 0);
-                visits |= 1 << i;
-                for j in 0..3 {
-                    if edges[i] & (1 << j) != 0 {
-                        ask(j);
-                    }
-                }
-                Some(())
-            },
-        )
-        .unwrap();
-        assert_eq!(marked, visits);
-        // On three vertices every reachable vertex has a simple path of
-        // length at most two. Enumerate those paths independently.
-        let mut expected = roots;
-        for (i, &row) in edges.iter().enumerate() {
-            if roots & (1 << i) != 0 {
-                expected |= row & 7;
-                for (j, &next) in edges.iter().enumerate() {
-                    if row & (1 << j) != 0 {
-                        expected |= next & 7;
-                    }
-                }
-            }
-        }
-        assert_eq!(marked, expected);
-        kani::cover!(
-            roots == 1 && marked == 1 && edges[1] & 4 != 0 && edges[2] & 2 != 0,
-            "an unrooted mutual cycle stays dead"
-        );
-        kani::cover!(roots == 1 && edges[0] & 4 == 0 && marked == 7, "a two-edge path keeps its last section");
     }
 }

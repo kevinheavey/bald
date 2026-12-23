@@ -225,6 +225,9 @@ versions were wrong, and the same cases can come up in the proofs:
 * The reference defines `__start_x` as zero if no section `x` is live, while Bald leaves the
   name undefined or gives it an address. Claims about values are only about names that live fields use.
 * Bald reserves GOT entries that no field of the reference uses.
+* Three facts about an object were too strong. Bald replaces a section alignment that is not a power
+  of two with its lowest set bit, and turns large COMMON symbols into ordinary ones. It also reads CREL
+  tables, which the reference first expands into RELA records, so `Reads` compares the rows after that.
 * Every writer can write behind the loaded part, for example debug information.
 
 ## Static links and audits

@@ -8,11 +8,6 @@ def got {α : Type} (r : Result α) : Option α := match r.match with | .ok x =>
 def text (l : List Std.U8) : List Nat := l.map (·.val)
 def bytes (s : String) : List Nat := s.toByteArray.data.toList.map UInt8.toNat
 
-def DuplicateLong := got (do
-  let p ← MultipleDefinitions.allow_from_z .Reject true
-  let p ← MultipleDefinitions.set_long_option false p
-  p.allowed)
-
 /-- The entry after a script's name and then `-e` with this operand. -/
 def entry (operand : Str) (lld : Bool) (expected : String) : Option Bool := got (do
   let e ← EntryPoint.set_cli (.Script (alloc.vec.Vec.new Std.U8)) operand lld

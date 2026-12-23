@@ -317,7 +317,8 @@ fn once<'d, D: AsRef<[u8]>>(
         Err(reason) => return Err(Miss::proof(reason, cold)),
     }
     given_up.extend(cold_plain.into_iter().map(|pin| (pin.key, pin)));
-    let new_references = pull::new_references(par, &state, &objects);
+    let new_references =
+        pull::new_references(par, &state, &objects).map_err(|reason| Miss::proof(reason, cold.clone()))?;
     // A selection the frontend proved (`selection_proven`) is the full
     // link's, member for member: it pulls nothing new, and no library's
     // first definer of a new reference is a member the image lacks, or it
@@ -361,12 +362,9 @@ fn once<'d, D: AsRef<[u8]>>(
         }
         phase("pe-replace-pull");
     }
-    let retiring = match pull::drop::dropped(par, &state, &objects, |key| {
-        bald_pe_incr_pseudo_live::lifecycle::managed(&state, key)
-    }) {
-        Ok(retiring) => retiring,
-        Err(reason) => return Err(Miss::proof(reason, cold)),
-    };
+    let managed = |key| bald_pe_incr_pseudo_live::lifecycle::managed(&state, key);
+    let retiring = bald_pe_incr_drop::dropped(par, &state, &objects, managed)
+        .map_err(|reason| Miss::proof(reason, cold.clone()))?;
     state.vacated = pull::vacated(&state, &objects, &given_up);
     bald_pe_incr_adopt::adopt(&mut state, &objects, free);
     let definers = pull::definers(&objects, &given_up);
@@ -516,6 +514,9 @@ fn finish(
     let mut private = bald_pe_incr_root_patch::private::prepare(par, &mut state, &objects)?;
     let mut layouts = Vec::with_capacity(objects.len());
     let mut root_values = tables.absolute.replay.clone();
+    // An object's first edit retires the names it drops before layout: so may an export's provider go.
+    root_values
+        .extend(state.roots.iter().flat_map(|roots| tables.retired.iter().filter(|&&key| roots.value_cell(key))));
     tables.retired.extend(tables.absolute.values.iter().map(|&(key, _)| key));
     // Placement keeps each `$` section a reflow does not in its suffix order
     // (`bald_pe_incr_suffix_order`), among the sections of the objects it

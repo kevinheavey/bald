@@ -28,8 +28,10 @@ ret
 .size unused,.-unused
 .section .note.GNU-stack,"",@progbits
 """)
+    script = work / "math.map"
+    script.write_text("MATH_1 { global: *; };\n")
     run(reference, "-o", work / "next.so", "-shared", "-soname", "libmath.so",
-        "--version", "MATH_1", work / "math.o")
+        f"--version-script={script}", work / "math.o")
     (work / "next.so").replace(work / "libmath.so")
 
 
@@ -85,7 +87,7 @@ def history(work, reference):
             caller(work, seed, names)
         cold = f"{i}.cold"
         run(reference, "-o", work / cold, *args)
-        run(reference, "--check", work / cold, *args)
+        compare_file(reference, work / cold, *args)
         if expected == "replace":
             # Only the relocation targets changed. A completely valid old
             # executable still has the wrong binding for the new caller.

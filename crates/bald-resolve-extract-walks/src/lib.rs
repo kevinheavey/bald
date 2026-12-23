@@ -11,6 +11,7 @@
 //! those would be settled when popped (`QueueEntry::settled`), as lld
 //! resolves a member's own definitions before fetching for its undefined
 //! names.
+pub mod lists;
 use anyhow::Result;
 use bald_input_types::{GsymMeta, LazySym};
 use bald_resolve_extract_chosen::{Chosen, MemberSymbols};
@@ -207,6 +208,7 @@ fn split<'table>(
 #[expect(clippy::too_many_arguments, reason = "append_references' arguments, and the split symbols")]
 pub fn append<'link, 'table, const LLD: bool, R>(
     walks: Option<&Walks<'table>>,
+    listed: Option<&[u32]>,
     lazy: &LazyTable,
     chosen: &Chosen,
     symbols: MemberSymbols<'_, 'link, 'table>,
@@ -220,9 +222,24 @@ where
 {
     let split = walks.filter(|_| LLD && !want_why).and_then(|walks| walks.member(member));
     let Some((definitions, references)) = split else {
-        return bald_resolve_extract_symbols::append_references::<LLD, _>(
-            lazy, chosen, symbols, rename, want_why, member, live, entries, causes,
-        );
+        use bald_resolve_extract_symbols::append_rows;
+        let resolved = symbols.2;
+        return match listed.filter(|_| !LLD) {
+            Some(listed) => {
+                let rows = listed.iter().enumerate().map(|(at, &row)| {
+                    if let Some(&ahead) = listed.get(at + 8)
+                        && let Some(entry) = resolved[ahead as usize]
+                    {
+                        entry.prefetch(lazy);
+                    }
+                    row as usize
+                });
+                append_rows::<LLD, _>(lazy, chosen, symbols, rows, rename, want_why, member, live, entries, causes)
+            }
+            None => bald_resolve_extract_symbols::append_references::<LLD, _>(
+                lazy, chosen, symbols, rename, want_why, member, live, entries, causes,
+            ),
+        };
     };
     for &(entry, state) in definitions {
         entry.raise_definition(lazy, state);

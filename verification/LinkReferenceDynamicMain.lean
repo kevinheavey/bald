@@ -5,13 +5,10 @@ import LinkReferenceCommand
 Tests use it until they move to LinkReferenceLinker. -/
 open LinkReference LinkReference.Command LinkReference.Dynamic
 
-private def synopsis := "usage: LinkReferenceDynamicMain [--flavor ld.bfd|ld.lld] ([--repair PREVIOUS] -o|--check|--compare-ASPECT) FILE [OPTION | INPUT]... [--runtime LIBRARY...] [--against LIBRARY...] " ++
-  "| --compare-publication FILE [--max-steps N] ... | --compare-exit FILE STATUS [--max-steps N|--until-exit] ... | --check-resolvers FILE STEPS [--bind-not] [--bind-site SITE]... ..."
+private def synopsis := "usage: LinkReferenceDynamicMain [--flavor ld.bfd|ld.lld] ([--repair PREVIOUS] -o|--check) FILE [OPTION | INPUT]... [--runtime LIBRARY...] " ++
+  "| --compare-exit FILE STATUS [--max-steps N|--until-exit] ... --against LIBRARY... | --check-resolvers FILE STEPS [--bind-not] [--bind-site SITE]... ..."
 
-/-- These comparisons need the libraries of the second image. The first can
-fall back to the libraries of the job. -/
-private def independent := ["--compare-publication","--compare-exit","--compare-code","--compare-scope"]
-private def modes := independent ++ ["-o","--check","--check-resolvers"]
+private def modes := ["-o","--check","--check-resolvers","--compare-exit"]
 
 private def request (mode : String) (args : List String) :
     Except String (DynamicAudit.Request × List String) := do
@@ -22,8 +19,6 @@ private def request (mode : String) (args : List String) :
   | "--check-resolvers",args => do
     let (resolvers,rest) ← Resolver.Execution.options args
     return ({mode,resolvers},rest)
-  | "--compare-publication","--max-steps"::n::rest => return ({mode,resolvers := {fuel := ← steps n}},rest)
-  | "--compare-publication",rest => return ({mode,resolvers := {fuel := 4096}},rest)
   | "--compare-exit",value::rest => do
     let some status := value.toNat? | throw synopsis
     unless status < 256 do throw "exit status must fit in one byte"
@@ -65,10 +60,10 @@ def main (args : List String) : IO Unit := do
   let (r,rest) ← IO.ofExcept (request mode rest)
   let (rest,against) ← match rest.splitOn "--against" with
     | [rest] => do
-      if independent.contains mode && mode != "--compare-publication" then throw (IO.userError synopsis)
+      if mode == "--compare-exit" then throw (IO.userError synopsis)
       pure (rest,[])
     | [rest,libs] => do
-      unless independent.contains mode && !libs.isEmpty do throw (IO.userError synopsis)
+      unless mode == "--compare-exit" && !libs.isEmpty do throw (IO.userError synopsis)
       pure (rest,← libs.mapM fun (lib : String) => return InputFile.mk (← IO.FS.readBinFile lib) (some (ascii lib)))
     | _ => throw (IO.userError synopsis)
   let s ← IO.ofExcept (parse {job.systemDirs := false} (flavor ++ modern false rest) >>= State.finish)

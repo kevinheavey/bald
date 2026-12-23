@@ -31,6 +31,7 @@ bald-resolve-extract-seeds = { path = "../bald-resolve-extract-seeds" }
 bald-resolve-queries = { path = "../bald-resolve-queries" }
 bald-test-support-par.workspace = true
 bald-resolve-extract-symbols.workspace = true
+bald-resolve-extract-walks.workspace = true
 
 [lints]
 workspace = true

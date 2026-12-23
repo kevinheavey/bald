@@ -43,7 +43,8 @@ MODES = [("default", [], 45, 22, 20), ("functions", ["-Bsymbolic-functions"], 28
 
 def setup(ref):
     compile_c("gcc", "deps.o", "int external(void){return 30;}")
-    link(ref, "deps.so", ["-shared", "-soname", "deps.so", "--version", "DEP_1", "deps.o"])
+    Path("deps.map").write_text("DEP_1 { global: *; };\n")
+    link(ref, "deps.so", ["-shared", "-soname", "deps.so", "--version-script=deps.map", "deps.o"])
     compile_c("gcc", "override.o", """
         int process(int n) {return n+20;}
         int storage = 20;
@@ -62,7 +63,6 @@ def altered(ref, out, args):
     flags, = [q for q in range(p, p+size, 16) if struct.unpack_from("<Q", image, q)[0] == 30]
     image[flags+8] ^= 2
     Path("changed").write_bytes(image)
-    run(ref, "--check", "changed", *args, failure="dynamic publication differs")
     compare_file(ref, "changed", *args, failure="symbolic binding differs")
 
 

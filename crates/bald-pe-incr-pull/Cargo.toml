@@ -16,6 +16,7 @@ bald-pe-incr-pull-source.workspace = true
 bald-pe-incr-same-copy.workspace = true
 bald-pe-incr-model.workspace = true
 bald-pe-incr-refs.workspace = true
+bald-pe-incr-roots.workspace = true
 bald-pe-incr-namespace.workspace = true
 bald-pe-comdat.workspace = true
 bald-coff.workspace = true

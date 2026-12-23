@@ -100,6 +100,10 @@ pub fn handle_z(diagnostics: &Diagnostics, kw: &str, z: &mut ZOptions, lld: bool
 }
 /// Let the driver defer ignored GNU options until all warning-policy flags settle.
 pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored: impl FnMut(&str)) -> Result<()> {
+    if let Some((switch, on)) = bald_args_z_switches::Switch::parse(kw, lld) {
+        switch.set(z, on);
+        return Ok(());
+    }
     let number = |text| {
         if lld {
             bald_args_spelling::numbers::llvm_unsigned(text, 0)
@@ -123,8 +127,6 @@ pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored:
         // mold, it outlasts a later `-z noexecstack` and yields to
         // `-z execstack`.
         "execstack-if-needed" => z.flags.execstack_if_needed = true,
-        "dynamic-undefined-weak" => z.flags.symbols.dynamic_undefined_weak = Some(true),
-        "nodynamic-undefined-weak" => z.flags.symbols.dynamic_undefined_weak = Some(false),
         s if s.starts_with("start-stop-visibility=") => {
             z.flags.symbols.start_stop_visibility = Some(match &s["start-stop-visibility=".len()..] {
                 "default" => 0,
@@ -136,32 +138,15 @@ pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored:
                 }
             })
         }
-        "start-stop-gc" => z.flags.symbols.start_stop_gc = true,
-        "nostart-stop-gc" => z.flags.symbols.start_stop_gc = false,
-        "relro" | "norelro" => {
-            z.relro = kw == "relro";
-            z.relro_explicit = true;
-        }
-        "now" => z.now = true,
-        "pack-relative-relocs" => z.pack_relative_relocs = true,
-        "nopack-relative-relocs" => z.pack_relative_relocs = false,
         // glibc would rewrite the marked entries into indirect branches.
         "mark-plt" if z.flags.cet.retpoline_plt => {
             return Err(literal("-z mark-plt may not be used with -z retpolineplt"));
         }
         "mark-plt" => z.mark_plt = true,
         "nomark-plt" => z.mark_plt = false,
-        "lazy" => z.now = false,
         "defs" => z.unresolved.set_defs(),
         "undefs" => z.unresolved.set_undefs(),
         "muldefs" => z.multiple_definitions.allow_from_z(lld),
-        "copyreloc" if lld => z.flags.no_copy_reloc = false,
-        "nocopyreloc" => z.flags.no_copy_reloc = true,
-        // Dynamic relocations are already combined, with RELATIVE entries
-        // first; leaving them unsorted would only make the loader slower.
-        "combreloc" | "nocombreloc" => z.flags.no_combreloc = kw == "nocombreloc",
-        "nosectionheader" => z.no_section_headers = true,
-        "sectionheader" => z.no_section_headers = false,
         s if s.starts_with("max-page-size=") => {
             let v = number(&s["max-page-size=".len()..]).ok_or_else(|| msg(format!("-z '{s}': bad value")))?;
             // Any power of two, as in GNU ld: glibc's tests ask for 0x100 to
@@ -334,22 +319,14 @@ pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored:
             }
         }
         "norewrite-endbr" => z.flags.cet.rewrite_endbr = false,
-        "text" => z.flags.notext = Some(false),
-        "notext" | "textoff" => z.flags.notext = Some(true),
         "rodynamic" => z.flags.rodynamic = true,
         "separate-loadable-segments" => z.separate_code = Some(SeparateCode::Loadable),
         "separate-code" => z.separate_code = Some(SeparateCode::Code),
         "noseparate-code" => z.separate_code = Some(SeparateCode::Off),
-        "keep-text-section-prefix" => z.keep_text_section_prefix = true,
-        "nokeep-text-section-prefix" => z.keep_text_section_prefix = false,
         // These change segment permissions/layout, synthesized GNU properties,
         // GC roots, or dynamic-symbol policy. None is safe to consume as a
         // compatibility no-op.
         "execute-only" => ignored(kw),
-        // lld's dynamic relocation format: bald writes the target's own,
-        // which the link checks this against once the target is known.
-        "rel" => z.flags.dynamic_rela = Some(false),
-        "rela" => z.flags.dynamic_rela = Some(true),
         // lld's: no PT_GNU_STACK header at all; the loader's default
         // stack (executable on some old kernels) applies.
         "nognustack" => z.flags.nognustack = true,
@@ -372,8 +349,6 @@ pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored:
             }
             z.flags.common_page_size = (v != 0).then_some(v);
         }
-        // Scan for '=' only after matching the fixed keywords. Otherwise
-        // Kani unwinds the search on every remaining -z pair.
         // lld checks these values strictly. GNU ld warns and ignores them.
         s if lld && matches!(s.split_once('=').map_or(s, |(key, _)| key), "pauth-report" | "execute-only-report") => {
             let (key, value) = s.split_once('=').unwrap_or((s, ""));
@@ -656,15 +631,21 @@ pub fn parse_section_start(spec: &str, lld: bool) -> Result<(String, u64)> {
     };
     Ok((name.to_string(), parse_section_address(addr, lld)?))
 }
+/// Whether a minus sign comes first, and what follows either sign.
+fn signed(text: &str) -> (bool, &str) {
+    if let Some(rest) = text.strip_prefix('-') {
+        return (true, rest);
+    }
+    if let Some(rest) = text.strip_prefix('+') {
+        return (false, rest);
+    }
+    (false, text)
+}
 /// Hexadecimal section/segment addresses. GNU also takes leading ASCII space, a
 /// sign, `0X`, and "" as 0. GNU strtoul returns u64::MAX on overflow for either sign.
 pub fn parse_section_address(text: &str, lld: bool) -> Result<u64, InvalidSectionAddress> {
     let body = if lld { text } else { text.trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']) };
-    let (negative, body) = match (lld, body.as_bytes().first()) {
-        (false, Some(b'-')) => (true, &body[1..]),
-        (false, Some(b'+')) => (false, &body[1..]),
-        _ => (false, body),
-    };
+    let (negative, body) = if lld { (false, body) } else { signed(body) };
     let hex = body.strip_prefix("0x").or_else(|| if lld { None } else { body.strip_prefix("0X") }).unwrap_or(body);
     if !lld && text.is_empty() {
         return Ok(0);

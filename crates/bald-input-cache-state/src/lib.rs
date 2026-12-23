@@ -522,6 +522,19 @@ pub fn note_input_with_size<'link>(
     }
 }
 
+/// Keep the content hashes a caller took of the inputs noted so far, in the
+/// order of [`CacheRead::recorded_inputs`], for the notes without one.
+pub fn note_content_hashes(cache: CacheRecorder<'_>, hashes: &[Option<u64>]) {
+    let Some(session) = cache.0 else { return };
+    session.recording.notes.with(|notes| {
+        for (note, hash) in notes.iter_mut().zip(hashes) {
+            if let Some(hash) = hash.filter(|_| note.content_hash.is_none()) {
+                note.content_hash = bald_input_copy_hash::Digest::Known(hash);
+            }
+        }
+    });
+}
+
 fn miss_name(path: &Path) -> String {
     if path.as_os_str().as_encoded_bytes().first() == Some(&0)
         && path.to_str().is_some_and(bald_input_cache_notes::environment::is_probe)

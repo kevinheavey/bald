@@ -16,7 +16,7 @@ def revision(work, reference, i, expected, libraries=()):
     cold = work / f"{i}.cold"
     args = ["-z", "now", "-shared", "-soname", "app.so", work / "main.o", *(work / lib for lib in libraries)]
     run(reference, "-o", cold, *args)
-    run(reference, "--check", cold, *args)
+    compare_file(reference, cold, *args)
     route, log = link(work, True, libraries)
     require(route == expected, f"{work.name}/{i}: expected {expected}, got {route}\n{log}")
     compare_file(reference, work / "warm", *args)

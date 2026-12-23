@@ -125,7 +125,8 @@ pub fn finish<'link>(
         None => SUBSYSTEM_CONSOLE,
     };
     // GNU ld keeps DWARF unless stripping; lld-link with /DEBUG.
-    if if pe_args.lld_link { pe_args.debug_dwarf } else { !common.strip_debug && !common.strip_all } {
+    let keep_dwarf = if pe_args.lld_link { pe_args.debug_dwarf } else { !common.strip_debug && !common.strip_all };
+    if keep_dwarf {
         for object in &mut objects {
             object.keep_dwarf();
         }
@@ -473,6 +474,7 @@ pub fn finish<'link>(
             Some(path) => bald_pe_option_files::section_layout(path, &mut warnings)?,
             None => Vec::new(),
         },
+        keep_dwarf,
         discard_local_symbols: !pe_args.lld_link && common.discard_locals,
         retain_symbols: retain_symbols.filter(|_| !pe_args.lld_link).map(<[_]>::to_vec),
         writable_text: !pe_args.lld_link && omagic,

@@ -10,7 +10,7 @@ import tempfile
 from link_dynamic_objects import link
 from link_dynamic_versions import PROVIDER
 from link_libc import INTERP
-from link_reference_tools import assemble, require, run
+from link_reference_tools import assemble, compare_file, require, run
 
 
 LEAF = """
@@ -76,8 +76,10 @@ def libraries(tool, ref, base, padding):
     base.mkdir()
     obj = assemble("api", ".text\n.fill "+str(padding)+",1,0x90\n"+PROVIDER)
     end = assemble("finish", ".text\n.fill "+str(padding+7)+",1,0x90\n"+LEAF)
-    build(tool, ref, base/API, ["-shared", "-soname", API, "--version-script=api.map", obj])
-    build(tool, ref, base/LAST, ["-shared", "-soname", LAST, end])
+    for name, args in [(API, ["--version-script=api.map", obj]), (LAST, [end])]:
+        args = ["-shared", "-soname", name, *args]
+        build(tool, ref, base/name, args)
+        compare_file(ref, base/name, *args)
 
 
 def execute(out, shared):
@@ -89,29 +91,30 @@ def execute(out, shared):
         require((p.returncode, p.stdout, p.stderr) == (42, "", ""), (out, mode, p))
 
 
-def negative(ref, out, args, other):
+def negative(ref, other):
+    original = assemble("original", PROVIDER)
+
     def api(name, source, more=()):
         obj = assemble("changed", source)
         link(ref, name, ["-shared", "-soname", API, "--version-script", "api.map", obj, *more])
         return name
 
-    def compare(path, reason="selected functions differ", last=other/LAST):
-        run(ref, "--compare-code", out, *args, "--against", path, last, failure=reason)
+    def compare(path, reason=""):
+        compare_file(ref, path, "-shared", "-soname", API, "--version-script=api.map", original, failure=reason)
 
-    # The unmodified alternate caller still has the same relocated sites,
-    # versions and executable instructions for every negative control.
+    compare(api("same.so", PROVIDER), None)
     compare(api("body.so", PROVIDER.replace("lea 4", "lea 5")))
-    compare(api("short.so", PROVIDER.replace(".size current,.-current", ".size current,0")),
-            "expected a sized function")
+    compare(api("short.so", PROVIDER.replace(".size current,.-current", ".size current,0")))
     compare(api("alias.so", PROVIDER.replace("op@@", "op@")))
     compare(api("weak.so", PROVIDER.replace(".globl previous, current", ".globl previous\n.weak current")))
-    compare(api("edge.so", PROVIDER, [other/LAST]), "dynamic dependency graphs differ")
+    compare(api("edge.so", PROVIDER, [other/LAST]), "different libraries")
+    compare(api("moved.so", PROVIDER.replace("op@@", "different@@")))
     # The body of op@@API_2 is byte-identical, but gets selected from
-    # a different library. The original provider still declares API_2.
+    # a different library.
+    leaf = assemble("leaf", LEAF)
     link(ref, "second.so", ["-shared", "-soname", LAST, "--version-script=api.map",
                             assemble("also", PROVIDER+LEAF)])
-    compare(api("moved.so", PROVIDER.replace("op@@", "different@@")), last="second.so")
-    run(ref, "--compare-code", out, *args, "--against", other/API, failure="dependency")
+    compare_file(ref, "second.so", "-shared", "-soname", LAST, leaf, failure="")
 
 
 def test(ref, tools):
@@ -128,19 +131,17 @@ def test(ref, tools):
         for kind, options in [("pie", ["-pie", "--dynamic-linker", INTERP]),
                               ("shared", ["-shared", "-soname", "calls.so"])]:
             flags = ["-rpath", "$ORIGIN", *options, kind+".o"]
-            args = flags+[first/API, first/LAST]
             if i == 0:
-                link(ref, first/kind, args)
+                link(ref, first/kind, flags+[first/API, first/LAST])
                 execute(first/kind, kind == "shared")
             for mode in ["now", "lazy"]:
                 out = other/(kind+"-"+mode)
                 build(tool, ref, out, ["-z", mode, *flags, other/API, other/LAST])
-                # Both SONAMEs move to other model biases as well as other file positions.
-                run(ref, "--compare-code", out, *args, "--against", other/LAST, other/API)
-                run(ref, "--compare-scope", out, *args, "--against", other/LAST, other/API)
+                # The libraries of the reference have their code at other addresses.
+                compare_file(ref, out, "-z", mode, *flags, first/API, first/LAST)
                 execute(out, kind == "shared")
-                if i == 0 and kind == "pie" and mode == "lazy":
-                    negative(ref, out, args, other)
+        if i == 0:
+            negative(ref, other)
 
 
 def main():
