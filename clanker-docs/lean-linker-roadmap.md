@@ -651,19 +651,16 @@ supports them.
 
 #### Stream 68: Real dynamic programs
 
-**Now:** [`LinkReferenceCompare`](system-link.md#comparing-other-linkers) accepts small C and C++
-programs, including one with `--icf=all`, and small Rust programs that use the standard library, with
-and without optimization. Larger programs may still fail. Each stops at the first error.
+**Now:** [`LinkReferenceCompare`](system-link.md#comparing-other-linkers) accepts Rust hello world, ripgrep
+and Ninja from Bald, GNU ld, LLD and the Lean linker. It handles folded functions, and fails if a
+section that [has to be kept](system-link.md#comparing-other-linkers) is missing.
 
 **Next**
-- Take in shared libraries, C++ release programs, ripgrep and Ninja, then a development build of Bald
-  (2.4 million relocations). Measure time and memory. Comparing a 37 MB program took about a second up to
-  the first error. The Rust validator took 73 to 104 seconds on links of Bald.
+- Take in a development build of Bald (2.4 million relocations). Reading its inputs takes over a minute, and
+  choosing its files longer. The Rust validator took 73 to 104 seconds on links of Bald.
 - Cover the rest of the contract's [hosted executables](../crates/bald-validate/README.md#hosted-executables)
   and [shared libraries](../crates/bald-validate/README.md#shared-library-providers): version scripts, copy
-  relocations, IFUNCs and folded functions.
-- Decide what "Did not reach" should mean for a pass. An input section
-  that has to be kept must not go missing unnoticed.
+  relocations and IFUNCs.
 
 Thread-local accesses belong to [stream 1](#stream-1-one-linker).
 

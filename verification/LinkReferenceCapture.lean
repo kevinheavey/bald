@@ -1,5 +1,5 @@
 import LinkReferenceCaptureRecord
-import LinkReferenceCommand
+import LinkReferenceUnfold
 import SystemLinkCompare
 
 /-! Compare the output of a captured link with our plan of the same command. The
@@ -22,9 +22,9 @@ structure Verified (disk : Files) (args : List String) (b : ByteArray) where
   plan : Planned
   image : SystemLink.Image
   read : (interpret args : Snapshot State).run disk = .ok state
-  planned : (state.job.prepare : Snapshot Planned).run disk = .ok plan
+  planned : (state.job.unfolded.prepare : Snapshot Planned).run disk = .ok plan
   system : plan.image = .system image
-  agreement : SystemLink.Compare.Agreement image b
+  agreement : SystemLink.Compare.Agreement image b state.job.folding
 
 /-- The verdict holds wherever the recorded lookups have the recorded results. No other
 file on that disk makes a difference. -/
@@ -45,7 +45,7 @@ def judge (disk : Files) (args : List String) (b : ByteArray) : Except Fault (Ve
   match read : (interpret args : Snapshot State).run disk with
   | .error e => .error (planning e)
   | .ok state =>
-    match planned : (state.job.prepare : Snapshot Planned).run disk with
+    match planned : (state.job.unfolded.prepare : Snapshot Planned).run disk with
     | .error e => .error (planning e)
     | .ok plan =>
       match system : plan.image with
@@ -53,7 +53,7 @@ def judge (disk : Files) (args : List String) (b : ByteArray) : Except Fault (Ve
       | .system image =>
         if image.machine != .x86 || image.plan.options.alone then
           .error (.unsupported "expected an x86-64 file with a dynamic loader")
-        else match SystemLink.Compare.run image b with
+        else match SystemLink.Compare.run image b {folds := state.job.folding} with
           | .error e => .error (comparing e)
           | .ok agreement => .ok ⟨state,plan,image,read,planned,system,agreement⟩
 
