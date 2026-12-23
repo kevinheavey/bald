@@ -377,3 +377,52 @@ fn lld_static_default_version_is_localized_before_its_name_is_trimmed() {
     assert_eq!(aliases.len(), 1, "{symbols}");
     assert_eq!(aliases[0][4], "LOCAL", "{symbols}");
 }
+
+/// RISC-V and LoongArch links of any size, and others with 262,144 globals,
+/// trimmed `@@VERSION` before the version script saw the name.
+#[test]
+fn lld_version_scripts_classify_versioned_names_before_trimming_in_every_link() {
+    let source = |mark: &str| {
+        format!(
+            ".text\n.globl _start\n_start: nop\n.globl real\n.type real,{mark}function\nreal: nop\n.symver real,foo@@V2\n"
+        )
+    };
+    let check = |linker: &Path, dir: &Path, objects: &[&Path]| {
+        for (script, binding) in [
+            ("V1 {global: foo;}; V2 {local: foo;};", "LOCAL"),
+            ("V1 {global: foo;}; V2 {local: fo*;};", "GLOBAL"),
+            ("V2 {local: fo*;};", "GLOBAL"),
+        ] {
+            let version_script = dir.join("versions.map");
+            std::fs::write(&version_script, script).unwrap();
+            let image = dir.join("image");
+            let mut link = uncached(linker);
+            link.arg("--no-fork").arg("--version-script").arg(&version_script).args(objects).arg("-o").arg(&image);
+            let output = link.output().unwrap();
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            let symbols = readelf_stdout(&["-sW"], &image);
+            let foo = symbols.lines().find(|line| line.ends_with(" foo")).unwrap();
+            assert_eq!(foo.split_whitespace().nth(4), Some(binding), "{script}: {foo}");
+        }
+    };
+    if let Some(mut t) = TestDir::x86_64() {
+        let linker = t.path("ld.lld");
+        bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &linker).unwrap();
+        let object = t.object("version.s", &source("@"));
+        let globals: String = (0..262_144).map(|index| format!(".globl g{index}\n.set g{index},{index}\n")).collect();
+        let globals = t.object("globals.s", &globals);
+        check(&linker, t.dir.path(), &[&object]);
+        check(&linker, t.dir.path(), &[&object, &globals]);
+    }
+    for assembler in ["riscv64-linux-gnu-as", "loongarch64-linux-gnu-as"] {
+        if !available(assembler) {
+            continue;
+        }
+        let t = TestDir::new();
+        let linker = t.path("ld.lld");
+        bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &linker).unwrap();
+        let (source, object) = (t.write("version.s", source("%")), t.path("version.o"));
+        assert!(Command::new(assembler).arg(source).arg("-o").arg(&object).status().unwrap().success());
+        check(&linker, t.dir.path(), &[&object]);
+    }
+}
