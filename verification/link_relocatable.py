@@ -3,6 +3,7 @@
 import argparse
 from contextlib import chdir
 from pathlib import Path
+import os
 import re
 import shutil
 import subprocess
@@ -190,7 +191,7 @@ def machines(ref, partial):
     for target in ("aarch64", "riscv64", "loongarch64", "powerpc64le"):
         for name, source in (("a", ARCH), ("b", "int counter = 3; int work(int); int go(void) { return work(1); }")):
             Path(name + ".c").write_text(source)
-            run("clang", f"--target={target}-linux-gnu", "-ffreestanding", "-O1", "-c", name + ".c")
+            run(os.getenv("CLANG") or "clang", f"--target={target}-linux-gnu", "-ffreestanding", "-O1", "-c", name + ".c")
         combine(ref, "lean.o", "a.o", "b.o")
         run(lld, "-r", "-o", "other.o", "a.o", "b.o")
         images = []
