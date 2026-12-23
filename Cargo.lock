@@ -26500,6 +26500,9 @@ dependencies = [
 [[package]]
 name = "bald-wasm-load-symbols"
 version = "1.0.0"
+dependencies = [
+ "hashbrown 0.15.5",
+]
 
 [[package]]
 name = "bald-wasm-lto"

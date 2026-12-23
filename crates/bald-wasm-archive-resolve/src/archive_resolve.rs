@@ -939,20 +939,11 @@ fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<(Vec<usize>, bool)> {
     extract_as_wasm_ld(active, members, unreached);
     *suspensions = order.suspensions;
     *bitcode_met = (order.bitcode_met, order.bitcode_suspensions);
-    let first = |position: &dyn Fn(usize) -> usize| {
-        (order.first_definitions.iter())
-            .filter_map(|&(id, object)| {
-                let symbol =
-                    (symbols.get(object).iter()).find(|symbol| symbol.definition && symbol.id as usize == id)?;
-                Some((position(object), symbol.index as usize))
-            })
-            .collect()
-    };
+    *first_definitions = symbols.first_definitions(&order.first_definitions);
     // Parse starts can differ even when all objects finish in input order.
     let rebound = (!unreached.is_empty() || !order.parse.comdats().is_sorted())
         && bald_wasm_select::select::reselect_comdats(objects, active, &order.parse);
     if order.list.layout().is_sorted() {
-        *first_definitions = first(&|object| object);
         record_suspensions(objects, suspensions);
         return rebound.then(|| (order.list.into_layout(), true));
     }
@@ -960,7 +951,9 @@ fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<(Vec<usize>, bool)> {
     for (index, &object) in order.list.layout().iter().enumerate() {
         position[object] = index;
     }
-    *first_definitions = first(&|object| position[object]);
+    for (object, _) in first_definitions.iter_mut() {
+        *object = position[*object];
+    }
     for (object, _, _) in suspensions.iter_mut() {
         *object = position[*object];
     }
