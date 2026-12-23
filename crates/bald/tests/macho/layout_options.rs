@@ -2,7 +2,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_macho::image::{
-    LC_ID_DYLIB, Segment, dylib_commands, macho_sections, read_at_vmaddr, section, section_size, segments,
+    LC_ID_DYLIB, Segment, dylib_commands, macho_sections, read_at_vmaddr, section, section_size, segments, symbol_table,
 };
 use bald_test_support_macho::macho::{
     ARM64, Md, Sdk, assert_success, can_execute_macho, exit_code, exports_text, have_arm64_clang, have_tools, ld64, nm,
@@ -399,6 +399,23 @@ fn exported_symbols_list_demotes_everything_else_to_local() {
             .map(|(n, k)| (n.to_string(), k.to_string()))
             .collect();
     assert_eq!(defined, want, "uppercase means still external:\n{syms}");
+}
+
+/// `__mh_execute_header` stays in a section when the program has no
+/// `__TEXT,__text`. An absolute symbol would not slide with the image.
+#[test]
+fn the_header_symbol_is_never_absolute() {
+    let Some((t, sdk)) = link_fixture() else { return };
+    let o = t.cc("header.c", "int main(void){ return 42; }\n");
+    let renamed = sdk.with(&["-rename_section", "__TEXT", "__text", "__TEXT", "__code"]);
+    let exe = t.link_to_ok("header.out", &[&o], &renamed);
+    let header = symbol_table(&std::fs::read(&exe).unwrap())
+        .into_iter()
+        .find(|symbol| symbol.name == "__mh_execute_header")
+        .expect("a program names its header");
+    // N_SECT | N_EXT
+    assert_eq!((header.n_type, header.n_sect, header.n_value), (0x0f, 1, 0x1_0000_0000));
+    check_exit(&exe, 42);
 }
 
 /// `-sectcreate <seg> <sect> <file>` embeds a file's bytes (how a tool carries

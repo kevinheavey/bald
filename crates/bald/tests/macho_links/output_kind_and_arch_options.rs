@@ -13,6 +13,8 @@ fn cpu_subtype(image: &Image) -> u32 {
     Le::get_at::<u32>(&image.data, 8)
 }
 
+/// A header name belongs to some section even without `__TEXT,__text`, if
+/// there is one, so that it slides with the image. ld64.lld leaves these local names out.
 #[test]
 fn header_symbols_can_name_an_absent_text_section() {
     let Some(t) = Ld64Pairs::with_tools() else { return };
@@ -23,9 +25,11 @@ fn header_symbols_can_name_an_absent_text_section() {
             llvm_tool("llvm-readobj").arg("--symbols").arg(&out).checked_output();
             let image = Image::read(&out);
             assert!(image.section("__TEXT", "__text").is_none(), "{flags:?} reference={reference}");
+            // `-no_exported_symbols` leaves nothing, not even a section.
+            let expected = if flags.contains(&"-bundle") { (2, 0) } else { (0xe, 1) };
             for symbol in symbol_table(&image.data).into_iter().filter(|s| s.n_type & 0xe0 == 0) {
                 if ["__mh_dylib_header", "__mh_bundle_header"].contains(&symbol.name.as_str()) {
-                    assert_eq!((symbol.n_type & 0xe, symbol.n_sect), (2, 0), "{flags:?} reference={reference}");
+                    assert_eq!((symbol.n_type & 0xe, symbol.n_sect), expected, "{flags:?} reference={reference}");
                 }
             }
         }
