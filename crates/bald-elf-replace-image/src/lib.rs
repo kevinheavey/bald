@@ -62,7 +62,7 @@ pub struct Image<'a> {
     named: RaceOnce<Option<Named<'a>>>,
     tags: RaceOnce<Vec<u16>>,
     relocations: RaceOnce<Vec<Rela>>,
-    indirect: Once<Vec<u64>>,
+    indirect: Once<Vec<(u64, u64)>>,
     /// Each procedure linkage entry, by the slot it jumps through.
     entries: RaceOnce<FxHashMap<u64, u64>>,
     copied: RaceOnce<Result<Vec<bald_elf_replace_image_dynamic::Definition<'a>>, String>>,
@@ -681,7 +681,7 @@ impl<'a> Image<'a> {
                 };
                 for rela in relas {
                     if rela.kind == kinds.irelative {
-                        indirect.push(rela.addend as u64);
+                        indirect.push((rela.addend as u64, rela.offset));
                     }
                     if Some(section.link) == dynsym {
                         records.push(rela);
@@ -703,9 +703,17 @@ impl<'a> Image<'a> {
             if !executable || size == 0 {
                 return false;
             }
-            let after = addresses.partition_point(|&address| address < start);
-            addresses.get(after).is_some_and(|&address| address < start.saturating_add(size))
+            let after = addresses.partition_point(|&(address, _)| address < start);
+            addresses.get(after).is_some_and(|&(address, _)| address < start.saturating_add(size))
         })
+    }
+
+    /// The slot startup fills with what the indirect function whose
+    /// resolver is at `resolver` turns out to be.
+    pub fn indirect_slot(&self, par: &bald_par::Par, resolver: u64) -> Option<u64> {
+        self.dynamic_relocations(par);
+        let slots = self.indirect.get()?;
+        slots.get(slots.partition_point(|&(address, _)| address < resolver)).filter(|s| s.0 == resolver).map(|s| s.1)
     }
 
     /// The `.rela.dyn` records `DT_RELA` names, as the loader reads them.

@@ -14,7 +14,7 @@ pub(super) struct Session<'a> {
 }
 
 impl Session<'_> {
-    fn run(&self, cache: &str, args: &[&str]) -> String {
+    pub fn run(&self, cache: &str, args: &[&str]) -> String {
         let output = Command::new(self.driver)
             .current_dir(self.dir)
             .env("BALD_CACHE", cache)
