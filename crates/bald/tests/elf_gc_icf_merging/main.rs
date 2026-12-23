@@ -43,6 +43,7 @@ mod script_merge_section_gc;
 mod section_group_contracts;
 mod section_groups_and_symbol_values;
 mod start_stop_gc_personality_defaults;
+mod startup_section_roots;
 mod weak_marker_liveness;
 mod wild_testsuite_findings;
 mod writable_merge_contracts;
