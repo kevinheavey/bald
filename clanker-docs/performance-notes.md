@@ -8823,6 +8823,40 @@ all outputs and reports are byte-identical except where noted.
 **Left.** `-y` in ld.lld mode replays symbol resolution serially to print in
 LLD's order (218 ms for Clang). A plain Godot debug link gains nothing here.
 
+## Partial links (i9-14900K, 2026-12-23)
+
+`-r` over the README links' own objects and archives took far longer than the
+full link: 811 ms against 90 ms for Clang. Nearly all of it ran on one thread
+or was quadratic in the number of section names, which a partial link keeps
+(Clang's objects name one string section for each function; Godot debug's
+output has 1,052,031 sections). Medians in ms, ext4, fresh output. Every output
+is byte-identical, also under 25 option sets in both modes on three of them.
+
+| link | before | now | GNU mode before | now | Mold 3.0 |
+|---|---:|---:|---:|---:|---:|
+| Clang release | 813 | 321 | 575 | 309 | 2,148 |
+| Godot release | 488 | 246 | 519 | 255 | 1,129 |
+| Godot debug | 1,656 | 1,232 | 3,881 | 1,424 | 4,311 |
+| Blender release | 488 | 312 | 655 | 342 | 713 |
+
+- **Merge section names** were found by comparing with every earlier name: 200
+  ms for Clang. Past 16 names a hash index takes over.
+- **Each merged stream was checked against a zeroed table of all output
+  sections**: 115 ms of `memset` on all threads. A stream has one section.
+- **Deleted unwind records** (any COMDAT loser in GNU mode) sent every
+  relocation and every section's bytes down the serial path, 2.5 s for Godot
+  debug. The surviving records are now counted first, and rewritten bytes wait
+  for the parallel copy like the others.
+- The section contracts, unwind edits, COMDAT groups, symbol table and
+  relocation, symbol and header tables are prepared or written in parallel.
+  The symbols moved to `bald-output-rel-symbols`.
+- The output's mapping is left to process exit, as for other outputs (58 ms
+  for Godot debug).
+
+**Left.** Binning (110 ms for Godot debug's sections, one at a time) and the
+planning loop of the content copy (24 ms) are still serial. More than eight
+writers were not tried again.
+
 ## Many ELF links at once (Ryzen 9 7950X3D, 2026-12-22)
 
 32 Clang release links, all started together or a few at a time (seconds for

@@ -4,12 +4,12 @@ use bald_elf_abi::Rela;
 use bald_error::implementation::message;
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_types::Bin;
-use bald_layout_placement::{DROPPED, Deletions, MERGE_SEC};
+use bald_layout_placement::{DROPPED, Deletions, MERGE_SEC, Placement};
 use bald_output_rel_metadata::symbol_bounds::add_u64;
 use bald_par::Par;
-use rayon::prelude::ParallelIterator;
+use rayon::prelude::{IndexedParallelIterator, ParallelIterator};
 
-pub fn validate(files: &[FileRef<'_>], bin: &Bin<'_>, deletions: &Deletions) -> Result<()> {
+pub fn validate(par: &Par, files: &[FileRef<'_>], bin: &Bin<'_>, deletions: &Deletions) -> Result<()> {
     let placements = &bin.placements;
     let outsecs = &bin.outsecs.secs;
     if placements.len() != files.len() {
@@ -19,7 +19,7 @@ pub fn validate(files: &[FileRef<'_>], bin: &Bin<'_>, deletions: &Deletions) -> 
             placements.len()
         )));
     }
-    for (file_index, (object, object_placements)) in files.iter().zip(placements).enumerate() {
+    let check = |(file_index, (object, object_placements)): (usize, (&FileRef<'_>, &&mut [Placement]))| {
         if object_placements.len() != object.sections.len() {
             return Err(message(format!(
                 "{}: relocatable plan has {} sections but {} placements",
@@ -65,8 +65,11 @@ pub fn validate(files: &[FileRef<'_>], bin: &Bin<'_>, deletions: &Deletions) -> 
                 )));
             }
         }
-    }
-    Ok(())
+        Ok(())
+    };
+    let checked: Vec<Result<()>> =
+        par.iter(files).zip(par.iter(placements)).enumerate().with_max_len(8).map(check).collect();
+    checked.into_iter().collect()
 }
 
 /// Empty when no retain list was requested, so the ordinary path allocates nothing.
@@ -198,11 +201,13 @@ fn small_tables(mut counts: impl Iterator<Item = usize>) -> bool {
 /// Each input section contributes one run. When its count is already known,
 /// give the writer a disjoint slice at the run's final position. Keep the
 /// input order of errors and tombstones regardless of the finish order.
+/// `emit` leaves out exactly the records that `deletions` erases.
 pub fn rewrite(
     par: &Par,
     files: &[FileRef<'_>],
     bin: &Bin<'_>,
     alignment_padding: &[bald_elf_partial_align::Padding],
+    deletions: &Deletions,
     independent: bool,
     emit: impl Fn(usize, usize, u64, &mut Destination<'_>, &mut Vec<Tombstone>) -> Result<()> + Sync,
 ) -> Result<Relocations> {
@@ -219,8 +224,8 @@ pub fn rewrite(
         });
     }
     let noload: rustc_hash::FxHashSet<_> = bin.script_plans.iter().filter(|p| p.noload()).map(|p| p.out_sec).collect();
-    let inputs = || {
-        bin.placements.iter().enumerate().flat_map(|(fi, placements)| {
+    let inputs: Vec<_> = (par.iter(&bin.placements).enumerate())
+        .flat_map_iter(|(fi, placements)| {
             let noload = &noload;
             // A PPC32 .got2-relative addend moves with its input .got2.
             let obj = files[fi];
@@ -243,62 +248,74 @@ pub fn rewrite(
                 Some((fi, shndx, p.out_sec.output_index(), p.offset, got2))
             })
         })
-    };
-    let mut runs = Vec::new();
+        .collect();
+    let mut runs = Vec::with_capacity(inputs.len());
     let mut tombstones = Vec::new();
     // Deferred CREL tables can still fail decoding. Keep their allocation
-    // and diagnostics on the same path as partial rewrites that remove rows.
+    // and diagnostics on the serial path.
     let mut count = 0;
     let parallel = independent
         && alignment_padding.is_empty()
         && rayon::current_num_threads() > 1
         && files.iter().all(|obj| obj.lazy_relas.is_empty())
-        && inputs().any(|(fi, shndx, _, _, _)| {
+        && inputs.iter().any(|&(fi, shndx, _, _, _)| {
             count += files[fi].relas.get(shndx).len();
             count >= 64 << 10
         });
     if parallel {
+        let kept: Vec<usize> = (par.iter(&inputs))
+            .map(|&(fi, shndx, _, _, _)| {
+                let records = files[fi].relas.get(shndx);
+                match deletions.section(InputSectionId::from_usize_unchecked(fi, shndx)) {
+                    Some(ranges) => records.iter().filter(|record| !ranges.erased(record.r_offset)).count(),
+                    None => records.len(),
+                }
+            })
+            .collect();
+        let count_kept: usize = kept.iter().sum();
         let mut lengths = vec![0; tables.len()];
-        for (fi, shndx, section, offset, _) in inputs() {
+        for (&(_, _, section, offset, _), &len) in inputs.iter().zip(&kept) {
             runs.push((section, offset, lengths[section]));
-            lengths[section] += files[fi].relas.get(shndx).len();
+            lengths[section] += len;
         }
-        let mut tails: Vec<_> = tables
-            .iter_mut()
-            .zip(lengths)
-            .map(|(table, len)| {
+        let mut tails: Vec<_> = (par.iter_mut(&mut tables).zip(par.iter(&lengths)))
+            .map(|(table, &len)| {
                 debug_assert!(table.is_empty());
                 *table = bytemuck::allocation::zeroed_vec(len);
                 table.as_mut_slice()
             })
             .collect();
-        let mut jobs: Vec<_> = inputs()
-            .map(|(fi, shndx, section, _, got2)| {
-                let len = files[fi].relas.get(shndx).len();
-                let slots = tails[section].split_off_mut(..len).unwrap();
-                (fi, shndx, got2, slots)
-            })
-            .collect();
-        // A script can leave many empty sections. Batch short runs so
-        // their ordered results need only one allocation per batch.
-        let batch = jobs.len().div_ceil(16 * rayon::current_num_threads()).clamp(1, 32);
-        let results: Vec<_> = par
-            .chunks_mut(&mut jobs, batch)
+        // Batches of about as many records each, so that no worker ends on a
+        // run of long tables; short runs share one ordered result.
+        let limit = (count_kept / (16 * rayon::current_num_threads())).clamp(1 << 10, 1 << 16);
+        let mut batches: Vec<Vec<_>> = Vec::new();
+        let mut room = 0;
+        for (&(fi, shndx, section, _, got2), &len) in inputs.iter().zip(&kept) {
+            if len == 0 {
+                continue;
+            }
+            if room == 0 {
+                batches.push(Vec::new());
+                room = limit;
+            }
+            room = room.saturating_sub(len);
+            let slots = tails[section].split_off_mut(..len).unwrap();
+            batches.last_mut().unwrap().push((fi, shndx, got2, slots));
+        }
+        let results: Vec<_> = (par.into_iter(batches).with_max_len(1))
             .map(|jobs| -> Result<_> {
                 let mut found = Vec::new();
                 for (fi, shndx, got2, slots) in jobs {
                     let mut dst = Destination::Slice(slots);
-                    emit(*fi, *shndx, *got2, &mut dst, &mut found)?;
+                    emit(fi, shndx, got2, &mut dst, &mut found)?;
                     assert!(matches!(dst, Destination::Slice([])));
                 }
                 Ok(found)
             })
             .collect();
-        for found in results {
-            tombstones.extend(found?);
-        }
+        tombstones = bald_parallel_write::par_flatten(par, results.into_iter().collect::<Result<_>>()?);
     } else {
-        for (fi, shndx, section, offset, got2) in inputs() {
+        for (fi, shndx, section, offset, got2) in inputs {
             let table = &mut tables[section];
             runs.push((section, offset, table.len()));
             emit(fi, shndx, got2, &mut Destination::Append(table), &mut tombstones)?;

@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context, Result, bail};
 use std::ops::Range;
 
 pub fn add(left: u64, right: u64, what: &str) -> Result<u64> {
@@ -18,6 +18,21 @@ pub fn output_range(output_len: usize, offset: u64, width: usize, what: &str) ->
         )));
     }
     Ok(start..end)
+}
+
+pub fn align_up(value: u64, alignment: u64, what: &str) -> Result<u64> {
+    let alignment = alignment.max(1);
+    if !alignment.is_power_of_two() {
+        bail!("{what} alignment {alignment} is not a power of two");
+    }
+    bald_arithmetic::checked_align_up_pow2(value, alignment).with_context(|| format!("{what} alignment overflows u64"))
+}
+
+pub fn byte_size(count: usize, width: u64, what: &str) -> Result<u64> {
+    u64::try_from(count)
+        .ok()
+        .and_then(|count| count.checked_mul(width))
+        .with_context(|| format!("{what} size overflows u64"))
 }
 
 #[cfg(test)]

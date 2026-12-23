@@ -5,6 +5,7 @@ use bald_layout_bin_types::Bin;
 use bald_layout_placement::Deletions;
 use bald_layout_script_types::ScriptItem;
 use bald_output_rel_metadata::unwind;
+use rayon::prelude::{IndexedParallelIterator, ParallelIterator};
 use rustc_hash::FxHashMap;
 
 #[derive(Clone, Copy)]
@@ -111,23 +112,31 @@ pub fn prepare(files: &[FileRef], bin: &mut Bin<'_>, arch: Arch) -> Result<Vec<P
 /// extends that record over the padding. A dropped FDE can leave the table four
 /// bytes short, and the next linker's zero fill there would end it early
 /// (GNU ld does not edit RISC-V tables, nor LLD those of a `-r` link).
-pub fn unwind_tails(files: &[FileRef<'_>], bin: &mut Bin<'_>, deletions: &Deletions) -> Result<()> {
+pub fn unwind_tails(
+    par: &bald_par::Par,
+    files: &[FileRef<'_>],
+    bin: &mut Bin<'_>,
+    deletions: &Deletions,
+) -> Result<()> {
     let mut last = vec![None; bin.outsecs.secs.len()];
-    for input in unwind::inputs(files) {
-        let object = input.object();
-        for section in object.eh_frame_sections() {
-            let placement = bin.placements[input.file().index()][section];
-            let Some(out) = placement.out_sec.output_section() else {
-                continue;
-            };
-            let id = SectionId::from_usize_unchecked(section);
-            let size = object.section_geometry(section).0 - deletions.total(input.id(id));
-            // Only the table's end matters: a script can put more after it.
-            let output = &bin.outsecs.secs[out.index()];
-            if size != 0 && !output.is_nobits() && placement.offset + size == output.size {
-                last[out.index()] = Some((input, id));
-            }
-        }
+    let inputs: Vec<_> = unwind::inputs(files).collect();
+    let tables: Vec<_> = (par.iter(&inputs).with_max_len(8))
+        .flat_map_iter(|&input| {
+            let object = input.object();
+            let bin = &*bin;
+            object.eh_frame_sections().filter_map(move |section| {
+                let placement = bin.placements[input.file().index()][section];
+                let out = placement.out_sec.output_section()?;
+                let id = SectionId::from_usize_unchecked(section);
+                let size = object.section_geometry(section).0 - deletions.total(input.id(id));
+                // Only the table's end matters: a script can put more after it.
+                let output = &bin.outsecs.secs[out.index()];
+                (size != 0 && !output.is_nobits() && placement.offset + size == output.size).then_some((out, input, id))
+            })
+        })
+        .collect();
+    for (out, input, id) in tables {
+        last[out.index()] = Some((input, id));
     }
     for (output, last) in bin.outsecs.secs.iter_mut().zip(last) {
         let Some((input, section)) = last else { continue };

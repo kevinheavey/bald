@@ -979,6 +979,7 @@ bald-output-rel-copy = { path = "crates/bald-output-rel-copy", version = "1.0.0"
 bald-output-rel-metadata = { path = "crates/bald-output-rel-metadata", version = "1.0.0" }
 bald-output-rel-plan = { path = "crates/bald-output-rel-plan", version = "1.0.0" }
 bald-output-rel-policy = { path = "crates/bald-output-rel-policy", version = "1.0.0" }
+bald-output-rel-symbols = { path = "crates/bald-output-rel-symbols", version = "1.0.0" }
 bald-output-rel-tables = { path = "crates/bald-output-rel-tables", version = "1.0.0" }
 bald-output-reloc-order = { path = "crates/bald-output-reloc-order", version = "5.0.0" }
 bald-output-reservation = { path = "crates/bald-output-reservation", version = "4.0.0" }
