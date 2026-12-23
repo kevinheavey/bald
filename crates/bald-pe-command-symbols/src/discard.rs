@@ -38,11 +38,10 @@ pub fn rewrite(data: &[u8], names: &[String]) -> Option<Vec<u8>> {
             && dropped.get(symbol.section_number as usize - 1) == Some(&true)
         {
             let at = object.header.pointer_to_symbol_table as usize + index * size;
-            // A discarded COMDAT contributes no undefined leader unless
-            // referenced. Plain sections retain lld-link's undefined policy.
-            if object.sections[symbol.section_number as usize - 1].characteristics & IMAGE_SCN_LNK_COMDAT != 0
-                && !referenced[index]
-            {
+            // A definition that nothing here uses leaves no undefined symbol.
+            // lld-link agrees for COMDATs and archive members, but refuses
+            // an object that has another one.
+            if !referenced[index] {
                 *out.get_mut(at + if big { 18 } else { 16 })? = 0;
             }
             out.get_mut(at + 8..at + 12)?.fill(0);

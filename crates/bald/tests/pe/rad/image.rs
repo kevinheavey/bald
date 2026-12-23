@@ -374,9 +374,11 @@ fn section_directive_align_grouped_section() {
         let (rva, bytes) = pe_section(&path, b"prot");
         assert_eq!(bytes, b"mem");
         assert_eq!(rva % 16384, 0);
-        assert_eq!(pe_section(&path, b".text").0, pe_section(&baseline, b".text").0);
+        // Windows wants each section on the page after the one before it, so
+        // the alignment is the whole image's.
+        assert_eq!((pe_section(&path, b".text").0, rva), (16384, 2 * 16384));
         let image = fs::read(path).unwrap();
-        assert_eq!(Le::get_at::<u32>(&image, optional_header(&image) + 32), 4096);
+        assert_eq!(Le::get_at::<u32>(&image, optional_header(&image) + 32), 16384);
         assert_eq!(Le::get_at::<u32>(section_header(&image, b"prot"), 36), 0x4000_0040);
     }
 }

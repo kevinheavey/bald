@@ -27,6 +27,9 @@ pub(super) struct Candidates<'a, 'data> {
     pub claims: &'a FxHashSet<usize>,
     pub weak: &'a FxHashSet<usize>,
     pub aliases: &'a [(&'a [u8], &'a [u8])],
+    /// The members loaded before the late roots, if fallbacks or optional
+    /// roots may have loaded others.
+    pub early: Option<FxHashSet<(usize, u64)>>,
 }
 fn native(
     (root, target): (usize, &[u8]),
@@ -74,7 +77,7 @@ pub(super) fn activate(
     active: &mut Ordered,
     pending: &mut bool,
 ) -> Result<bool> {
-    let Candidates { names, index, state, claims, weak, aliases } = candidates;
+    let Candidates { names, index, state, claims, weak, aliases, early } = candidates;
     let aliases: FxHashSet<_> = aliases.iter().map(|&(from, _)| names.intern(from)).collect();
     *pending = false;
     let mut added = false;
@@ -96,6 +99,14 @@ pub(super) fn activate(
             &mut symbol,
         );
         if state.is_defined(id) || claims.contains(&id) || weak.contains(&id) {
+            // A fallback may have loaded this one. Exports go first, so in
+            // the next pass it must load at its place among them.
+            if let (Some(early), Some(Some(member))) = (&early, index.get(id))
+                && !early.contains(member)
+                && !weak.contains(&id)
+            {
+                added |= active.insert(id);
+            }
             continue;
         }
         if index.get(id).is_some_and(Option::is_some) {
