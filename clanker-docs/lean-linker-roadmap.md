@@ -100,7 +100,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [108](#stream-108-the-older-dynamic-linker) | Remove the profiles of the older dynamic linker, keeping its proofs | Now |
 | [110](#stream-110-thread-local-proofs) | Port its proofs about thread-local accesses | Finished |
 | [111](#stream-111-unwinding-proofs) | Port its proofs about unwinding, exceptions and class descriptors | Finished |
-| [112](#stream-112-input-selection-proofs) | Port its proofs about input selection and collection | Now |
+| [112](#stream-112-input-selection-proofs) | Port its proofs about input selection and collection | Finished |
 | [113](#stream-113-faults-that-other-streams-found) | Fix faults that streams 9 and 73 found | Finished |
 
 Stream 1 moves code the other streams edit, so it should land in small
@@ -1079,17 +1079,57 @@ For deleting them, this is what replaces each. The old names are in `LinkReferen
 
 ### Stream 112: input selection proofs
 
-Port the theorems about selecting inputs, collection and archives. Many use no profile, and need the
-same statement about `SystemLinkResolve` and `SystemLinkLive`.
+Finished. The theorems about as-needed libraries, archives, competing definitions, tentative storage, collection and exports
+hold for [planned images](system-link.md#which-inputs-it-has), starting from the command line. None of the old modules
+(`Selection*`, `ProgramRetention`, `Archives*`, `RegularIndex`, `Weak*`, `Common*`, `Gc*`, `Admission`, `PieExport*`) uses `Job`. What did is now in
+`PieJob`, `GcDataJob`, `CollectedJob` and `InputJobProofs`, except for `GcTables.install`, which is in `LibcObjects`. Stream 108 can delete
+them with the profiles.
 
-The modules, without `LinkReferenceDynamic` in front:
-- As-needed libraries: `Selection`, `SelectionProofs` and `ProgramRetention`.
-- Archives: `Archives` and `ArchivesProofs`.
-- Which definition wins: `RegularIndex`, `Weak`, `WeakProofs`, `Common` and `CommonProofs`.
-- Collection: `GcData`, `GcHelpers`, `GcTables`, `GcOrdinary`, `GcOrdinaryProofs`, `GcRuntime` and `GcRuntimeProofs`.
-- What can be a library, and what a program publishes for its libraries: `Admission`, `PieExports` and `PieExportProofs`.
+For deleting them, this is what replaces each. The old names are in `LinkReference.Dynamic`, the new ones in `SystemLink`.
 
-**Done when** each of them holds for planned images and none of these modules uses `Job`.
+| Old theorem | New theorem |
+| --- | --- |
+| `Selection.ordered` | `Choosing.libraries_ordered` |
+| `Selection.unique` | `Request.Chooses.unique` |
+| `Selection.append` | `Choosing.loads_grow` |
+| `Selection.admitted`, `first`, `indirect` | `Choosing.admitted`, `first`, `indirect` |
+| `Selection.strongKeys_iff`, `offeredTLS` | `SharedFile.summary_exact` |
+| `Selection.published`, `publishedTLS` | `needed_chosen` |
+| `Publication.Retention.numbers` to `executed` | `Choosing.visits_retained`, `Choosing.executed` |
+| `Archives.indexed`, `physical`, `memberInput`, `slot`, `selectedInput` | `archive_members`, `Request.Chooses.why` |
+| `Archives.extracted`, `drain_eq` | `CoreLink.Search.settles_iff`, `Settles.unique`, `settle_exact`, `Lazy.pass_chooses`, `Lazy.Rules.unique` |
+| `Archives.test_eq` | `CoreLink.Table.Settled.wants_exact` |
+| `Archives.spelling`, `defaultKeys`, `liftedSlot` | `default_names`, `ObjectFile.summary_exact` |
+| `Archives.environmentKeys` | `Choosing.History.open_iff` |
+| `Batch.Index.ordered`, `matching` | `Resolved.collect_noted` |
+| `Batch.selected` | `wins_exact`, `Choosing.History.owner_wins`, `strong_exact` |
+| `Batch.mandatoryWins`, `importBinding` | `Resolved.Noted.marks`, `settleNames_exact`, `import_binding` |
+| `weakZero` | `Names.weak_zero` |
+| `Batch.Common.requirements` | `Choosing.History.common_exact` |
+| `Batch.Common.planned` | `Linkage.allocate_stored` |
+| `Batch.Common.loaded` | `common_loaded` |
+| `Batch.Common.swept` | `prepare_sections`, `common_loaded` |
+| `GcData.collected`, `GcOrdinary.collected`, `GcRuntime.retained`, `exceptional` | `Live.select_exact`, `prepare_sections` |
+| `GcOrdinary.exported`, `pin`, `edge`, `together` | `Live.Kept.root`, `own`, `reference`, `group` |
+| `GcRuntime.reachable` | `Live.Kept.frame` |
+| `GcRuntime.omitted` | `Live.Selection.sections` |
+| `GcOrdinary.selected` | `Choosing.compete_exact`, `Choosing.History.groups` |
+| `GcOrdinary.strong_iff` | `ObjectFile.summary_exact`, `Lazy.needed_iff` |
+| `GcTables.preserved`, `placed`, `ordered`, `compacted` | `Frames.rebuild_exact`, `section_loaded` |
+| `GcRuntime.cell` | `Live.Selection.copied` |
+| `sharedLibrary`, `Provider.admitted`, `InputFile.identity` | `SharedFile.read_exact` |
+| `InputFile.placed` | `Choosing.History.order` |
+| `Pie.reachable` | `mentioned_iff` |
+| `Pie.unchanged`, `kept` | `exported_program`, `published_exact` |
+| `Pie.copyRows`, `finished` | `published_exact`, `Facts.symbols` |
+
+In these cases the new theorem says something else, because the linker does. Ask Kevin before deleting the old ones:
+- `Archives.indexed`: the linker reads the symbols of each member and ignores the index of the archive.
+- `GcTables.*` and `GcRuntime.cell`: it keeps a needed exception table or section of type pointers whole, instead of removing
+  the entries of dead functions. Only `.eh_frame` is copied record by record.
+- `GcOrdinary.strong_iff`: LLD's --as-needed counts the references of dead sections, which the older command left out.
+- `Pie.reachable`: a program publishes what any library of the link mentions. The older command also followed libraries that only
+  other libraries name.
 
 ## Stream 113: faults that other streams found
 

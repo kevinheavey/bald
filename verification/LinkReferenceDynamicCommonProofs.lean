@@ -1,4 +1,3 @@
-import LinkReferenceDynamicZeroProofs
 import LinkReferenceDynamicGcOrdinaryProofs
 import LinkResolveCommon
 
@@ -29,29 +28,6 @@ theorem planned (ok : install fs gs = .ok (out,ds)) (mem : q ∈ allocations fs)
   rename_i good
   cases ok
   exact ⟨_,List.mem_append_right _ (List.mem_singleton_self _),good,rfl⟩
-
-/-- Even after arbitrary lazy calls, each requested byte of the
-allocated definition is in memory only, aligned and initially zero. -/
-theorem loaded {j : Job} {b : ByteArray} (c : Certificate j b)
-    (ok : install fs gs = .ok (out,ds)) (mem : q ∈ allocations fs)
-    (kept : ∀ g ∈ out, g.piece.label = ".bss" → g.piece ∈ j.pieces) :
-    ∃ d ∈ ds, d.name = q.name ∧ d.info = 0x11 ∧ d.size = q.size ∧
-      let base := addr (plan j).spots ".bss" + d.value
-      base % q.alignment = 0 ∧
-      ∀ calls i, i < q.size → Relr.Mapping.offsetOf c.obj.dir.ss (base+i) = none ∧
-        Relr.Mapping.loadedByte c.obj.dir.ss (bytes b) (base+i) = some 0 ∧
-        (c.group.after c.obj calls).mem (base+i) = 0 := by
-  obtain ⟨g,hg,⟨name,_,_,_,_,_,_,_,each,_⟩,_⟩ := planned ok mem
-  obtain ⟨d,hd,eq,info,_,size,_,div,al,_,bound⟩ := each q mem
-  obtain ⟨s,_,pos,aligned,_,_,zero⟩ := c.covered g.piece (kept g hg name)
-  rw [pos,name] at aligned
-  have start := Nat.dvd_trans (Nat.dvd_of_mod_eq_zero div) (Nat.dvd_of_mod_eq_zero aligned)
-  refine ⟨d,hd,eq,info,size,Nat.mod_eq_zero_of_dvd (Nat.dvd_add start (Nat.dvd_of_mod_eq_zero al)),?_⟩
-  intro calls i lt
-  have tail := zero name
-  rw [pos,name] at tail
-  rw [Nat.add_assoc]
-  exact zeroAfter c.group tail calls (by omega)
 
 theorem swept {f : ObjectFile} {s : Objects.Symbol} (a : s ∈ globals f)
     (tentative : LinkIndex.isCommon s.sect) (g : Gc.Graph) :

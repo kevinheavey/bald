@@ -213,7 +213,7 @@ theorem read_exact {path : String} {b : ByteArray} {records : List ImportFile} (
       refine (congrArg (Except.map List.toArray) (mapM_lift ?_ c)).trans hm
       intro a m ok
       split at ok
-      · rename_i d hd; cases ok; simp only [hd]; rfl
+      · rename_i d hd; cases ok; simp only [Archive.fetch,hd]; rfl
       · cases ok
   unfold readInput
   simp only [h.archive,ite_true]

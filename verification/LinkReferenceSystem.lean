@@ -114,19 +114,18 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
       | some .discard => .discard}
 
 /-- What the readers have to know about the job. -/
-private structure Reader where
+structure Reader where
   finish : LinkFinish.Options
   options : Options
 
-private def Reader.object [Disk m] (r : Reader) (name : String) (hide : Bool) (b : ByteArray) : m SystemLink.ObjectFile :=
+def Reader.object [Disk m] (r : Reader) (name : String) (hide : Bool) (b : ByteArray) : m SystemLink.ObjectFile :=
   Disk.lift (SystemLink.Finish.edit r.finish r.options name hide b)
 
-private def openArchive [Disk m] (r : Reader) (path : String) (b : ByteArray) (whole : Bool) : m Input := do
-  let mut files := #[]
-  for x in ← CoreLink.Archive.load path b do
-    -- Archives can hold files for other tools, such as Rust metadata.
-    if SystemLink.isElf x.data then files := files.push (← r.object x.path (r.finish.excluded path) x.data)
-  return .archive files whole
+def openArchive [Disk m] (r : Reader) (path : String) (b : ByteArray) (whole : Bool) : m Input := do
+  let members ← CoreLink.Archive.load path b
+  -- Archives can hold files for other tools, such as Rust metadata.
+  let files ← (members.toList.filter fun x => SystemLink.isElf x.data).mapM fun x => r.object x.path (r.finish.excluded path) x.data
+  return .archive files.toArray whole
 
 mutual
 private def openInput [Disk m] (r : Reader) : ScriptSource.Argument → m Input

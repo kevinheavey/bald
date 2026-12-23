@@ -3,6 +3,10 @@ import SystemLinkBoth
 import SystemLinkGuard
 import SystemLinkPltFrames
 import SystemLinkPrograms
+import SystemLinkArchiveProofs
+import SystemLinkChosenProofs
+import SystemLinkRetentionProofs
+import SystemLinkHost
 import SystemLinkScope
 import SystemLinkScriptProofs
 import SystemLinkTlsCompareProofs

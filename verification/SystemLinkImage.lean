@@ -357,4 +357,23 @@ def Image.build (p : Plan) : Result Image := do
   let t ← SystemLink.tables p
   settle p t (← if p.options.script.isSome then pure #[] else collect p) 32 0 p.actions.size 1
 
+private theorem settle_plan {p : Plan} {t : Tables} {inputs : Array OutputSection} {fuel relr explicit tags : Nat} {x : Image}
+    (ok : settle p t inputs fuel relr explicit tags = .ok x) : x.plan = p := by
+  induction fuel generalizing relr explicit tags with
+  | zero => cases ok
+  | succ fuel ih =>
+    unfold settle at ok
+    simp only at ok
+    split at ok <;> obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok <;> simp only [pure_bind] at ok <;> split at ok
+    · cases ok; rfl
+    · exact ih ok
+    · cases ok; rfl
+    · exact ih ok
+
+/-- An image is about the plan that it was made for. -/
+theorem Image.build_plan {p : Plan} {x : Image} (ok : Image.build p = .ok x) : x.plan = p := by
+  obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
+  dsimp only at ok
+  split at ok <;> obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok <;> exact settle_plan ok
+
 end SystemLink

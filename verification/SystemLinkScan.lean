@@ -1,4 +1,5 @@
 import SystemLinkLive
+import CoreLinkLoop
 
 /-! Decide how each reference is satisfied: by a fixed address, a GOT
 or PLT entry, a copy of library data or a relocation left to the loader.
@@ -311,6 +312,45 @@ def scan (options : Options) (link : Linkage) (atoms : Array Atom) : Result Plan
       let needs ← p.relocation i a r
       p := needs.foldl add p
   return p
+
+private theorem add_same (p : Plan) (n : Need) :
+    (p.add n).options = p.options ∧ (p.add n).link = p.link ∧ (p.add n).atoms = p.atoms := by
+  cases n <;> simp only [add,addSlot,addCall,addResolver] <;> repeat' split
+  all_goals first | exact ⟨rfl,rfl,rfl⟩ | simp
+
+private theorem adds_same (ns : List Need) (p : Plan) :
+    (ns.foldl add p).options = p.options ∧ (ns.foldl add p).link = p.link ∧ (ns.foldl add p).atoms = p.atoms := by
+  induction ns generalizing p with
+  | nil => exact ⟨rfl,rfl,rfl⟩
+  | cons n ns ih =>
+    obtain ⟨a,b,c⟩ := ih (p.add n)
+    obtain ⟨d,e,f⟩ := add_same p n
+    exact ⟨a.trans d,b.trans e,c.trans f⟩
+
+/-- A plan is about the link and the sections that it was made for. -/
+theorem scan_same {o : Options} {l : Linkage} {atoms : Array Atom} {p : Plan} (ok : scan o l atoms = .ok p) :
+    p.options = o ∧ p.link = l ∧ p.atoms = atoms := by
+  let Same := fun (p : Plan) => p.options = o ∧ p.link = l ∧ p.atoms = atoms
+  unfold scan at ok
+  obtain ⟨q,first,ok⟩ := CoreLink.bind_ok.mp ok
+  obtain ⟨r,second,ok⟩ := CoreLink.bind_ok.mp ok
+  cases ok
+  have q_ : Same q := by
+    refine CoreLink.loop_ok (P := fun _ p => Same p) first ⟨rfl,rfl,rfl⟩ fun _ k _ p s _ h ok => ?_
+    cases ok
+    obtain ⟨a,b,c⟩ := add_same p (.resolver k)
+    exact ⟨_,rfl,a.trans h.1,b.trans h.2.1,c.trans h.2.2⟩
+  simp only [Std.Legacy.Range.forIn_eq_forIn_range'] at second
+  refine CoreLink.loop_ok (P := fun _ p => Same p) second q_ fun _ i _ p s _ h ok => ?_
+  obtain ⟨t,inner,ok⟩ := CoreLink.bind_ok.mp ok
+  cases ok
+  refine ⟨_,rfl,?_⟩
+  rw [← Array.forIn_toList] at inner
+  refine CoreLink.loop_ok (P := fun _ p => Same p) inner h fun _ r _ p s _ h ok => ?_
+  obtain ⟨ns,_,ok⟩ := CoreLink.bind_ok.mp ok
+  cases ok
+  obtain ⟨a,b,c⟩ := adds_same ns p
+  exact ⟨_,rfl,a.trans h.1,b.trans h.2.1,c.trans h.2.2⟩
 
 /-- The words that the linker stores in a GOT entry, and the
 relocations which complete it at run time. Thread-local storage of the
