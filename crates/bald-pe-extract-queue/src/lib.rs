@@ -107,6 +107,9 @@ pub struct Walk<'s> {
     /// Fetches not to make: a member for a name a command-line object
     /// defines as well, where loading it would be a duplicate-symbol error.
     pub banned: &'s FxHashSet<(Member, usize)>,
+    /// What members loaded after the late roots export: referenced when the
+    /// queue next drains, before that round's fallbacks.
+    pub late_exports: &'s FxHashMap<Member, Vec<usize>>,
 }
 
 enum Task<'s> {
@@ -146,6 +149,8 @@ struct Selection {
     suspects: Vec<(Member, usize)>,
     /// See [`Outcome::optional`].
     optional: FxHashSet<usize>,
+    /// The late exports to reference in the next round.
+    exports: Vec<usize>,
     declared: Vec<Alternate>,
     anti_dependencies: FxHashSet<usize>,
     /// In an ARM64EC link, the ARM64EC spelling a read library offers of each
@@ -491,7 +496,8 @@ pub fn walk_with_optional<'s, 'i, 'n>(
     mut load: impl FnMut(Member, &usize, &Frontier<'_>) -> Result<Arc<Parsed>>,
     resume: Option<(Checkpoint, Arc<Parsed>)>,
 ) -> Result<(Outcome, Option<Checkpoint>)> {
-    let Walk { symbol_count, defined, command_line, deferred_libraries, stage_two, fallbacks, banned } = walk;
+    let Walk { symbol_count, defined, command_line, deferred_libraries, stage_two, fallbacks, banned, late_exports } =
+        walk;
     let inputs = Inputs::of((&defined, &command_line, deferred_libraries, banned), (stage_two, optional, fallbacks));
     let resume = resume.filter(|(saved, _)| inputs.reach(&saved.inputs, &saved.point));
     let mut queue = Queue {
@@ -509,6 +515,7 @@ pub fn walk_with_optional<'s, 'i, 'n>(
             by_command_line: vec![false; symbol_count],
             suspects: Vec::new(),
             optional: FxHashSet::default(),
+            exports: Vec::new(),
             declared: Vec::new(),
             anti_dependencies: FxHashSet::default(),
             ec_functions: FxHashMap::default(),
@@ -585,6 +592,7 @@ pub fn walk_with_optional<'s, 'i, 'n>(
                         checkpoint = point.and_then(|point| queue.checkpoint(&inputs, point, (member, reason)));
                     }
                     queue.parse::<false>(&parsed)?;
+                    queue.selection.exports.extend(late_exports.get(&member).into_iter().flatten());
                     if !queue.selection.state.is_defined(reason) {
                         queue.selection.state.claim(reason);
                     }
@@ -676,9 +684,10 @@ pub fn walk_with_optional<'s, 'i, 'n>(
                 new = true;
             }
         }
-        if !new {
+        if !new && queue.selection.exports.is_empty() {
             break;
         }
+        reference_exports(&mut queue)?;
         reference_optional(&mut queue, optional)?;
         drain(&mut queue, None)?;
     }
@@ -686,7 +695,7 @@ pub fn walk_with_optional<'s, 'i, 'n>(
     Ok((Outcome { order, state, missed, suspects, optional, stage_one }, checkpoint))
 }
 
-/// One fallback round's settings: fallbacks are set before the queue runs
+/// One fallback round's settings: late exports, then fallbacks are set before the queue runs
 /// again, then the optional roots. Whether a fallback was new, and whether
 /// tasks are queued.
 fn fallback_round(
@@ -694,6 +703,7 @@ fn fallback_round(
     aliased: &mut FxHashSet<usize>,
     (fallbacks, optional): (bool, &[usize]),
 ) -> Result<FallbackRound> {
+    reference_exports(queue)?;
     let mut new = false;
     for (_, from, to) in sorted(&queue.selection.declared) {
         if !fallbacks || !queue.selection.state.referenced_undefined(from) || aliased.contains(&from) {
@@ -713,6 +723,13 @@ fn fallback_round(
     }
     reference_optional(queue, optional)?;
     Ok(FallbackRound { discovered: new, pending: !queue.tasks.is_empty() })
+}
+
+fn reference_exports(queue: &mut Queue<'_>) -> Result<()> {
+    for id in std::mem::take(&mut queue.selection.exports) {
+        queue.reference(id)?;
+    }
+    Ok(())
 }
 
 /// Fetch each of `optional` that is undefined and that a read library

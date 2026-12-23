@@ -36,6 +36,7 @@ fn loads_at(archive: &CachedArchive<'static>, slot: usize, names: usize) -> Vec<
         stage_two: &[],
         fallbacks: false,
         banned: &Default::default(),
+        late_exports: &Default::default(),
     };
     let index = |_| -> Option<&LibraryIndex> { Some(&library) };
     let name = |_, at: usize| archive.index[at].0;
@@ -100,6 +101,7 @@ fn resume_keeps_pending_fetches_ahead_of_a_new_default_library() {
             stage_two: &[],
             fallbacks: false,
             banned: &Default::default(),
+            late_exports: &Default::default(),
         };
         let mut loads = Vec::new();
         let lookups = (|slot: usize| libraries.get(slot), |_, _| b"".as_slice());
