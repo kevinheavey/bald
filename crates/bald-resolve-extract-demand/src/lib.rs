@@ -832,7 +832,7 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
         let mut unasked = Vec::new();
         let hash = bald_dso_definitions::name_hash(name);
         let libraries = || self.libraries().iter().filter_map(|&index| Some((index, self.dso(index)?)));
-        let definers = scan.definers.of(name, self.files.len(), |index| self.dso(index), libraries);
+        let definers = scan.definers.of((name, hash), self.files.len(), |index| self.dso(index), libraries);
         let edited = match self.first_edited {
             Some(edited) => edited,
             None => {
