@@ -68,7 +68,7 @@ It needs the packages and Rust targets that the `machines` job in
 | `SystemLinkPlt`, `SystemLinkWrite` | Write PLT code and all other bytes |
 | `SystemLinkUnwind` | The unwinder's search |
 | `SystemLinkAudit`, `SystemLinkProofs`, `SystemLinkScriptProofs`, `SystemLinkMachineProofs` | State and check what the bytes mean |
-| `SystemLinkCompare` | [Compare another linker's file](#comparing-other-linkers) with the plan |
+| `SystemLinkCompare`, `SystemLinkCompareStatic`, `SystemLinkCompareStale`, `SystemLinkCompareMoved` | [Compare another linker's file](#comparing-other-linkers) with the plan |
 | `SystemLinkFinish` | Hand the placement to the [output stage](link-output.md), for symbols, debug information and related options |
 
 ## What a successful link means
@@ -130,7 +130,8 @@ them by comparing programs with the other linkers:
 `LinkReferenceCompare FILE ARGUMENT...` checks whether an x86-64 file from
 another linker means the same as our own link of the same command. `FILE` comes
 first, then the linker arguments. It writes nothing. There are no profiles, so
-it takes the commands of `gcc` and `clang` unchanged.
+it takes the commands of `gcc` and `clang` unchanged. For a file from LLD, or from Bald in LLD's mode, put
+`--flavor=ld.lld` first if the link has archives. LLD can choose other members, and another order.
 
 [The comparison](../verification/SystemLinkCompare.lean) plans the link and
 reads the other file as the loader does. It works on files without section
@@ -195,7 +196,8 @@ Not compared:
 - Bytes that never run, such as the padding of a PLT entry, padding between
   variables, and words that the loader overwrites.
 - GNU properties other than processor features. At most, a loader refuses a file because of them.
-- Static files, other machines, and LLD's conversion of `.ctors`.
+- Other machines, and LLD's conversion of `.ctors`.
+- The order of sections that `--symbol-ordering-file`, or `--shuffle-sections` in the other linker, changes.
 
 [The test](../verification/system_link_compare.py) compares GNU ld, LLD and Bald
 on the programs of `system_link.py`, on shared libraries, and on every model of
@@ -204,12 +206,45 @@ calls, code, slots, relocations, permissions, search paths, unwind tables and
 thread-local requests, and
 expects each to be rejected.
 
+With `--icf`, the other linker can fold other sections than ours, so the plan folds none. Instead,
+equal sections may be at one place if the program cannot write to them. All references of each are
+still followed. With `--icf=safe`, two functions whose addresses the program can see must stay apart.
+With `--shuffle-sections`, the comparison looks for an order in which the pieces fill the
+section between `__start_` and `__stop_` symbols.
+
+### Static files
+
+No loader reads a static executable, so there are no exports, tags or symbol names
+to start from. The comparison follows the entry point. [The startup code](../verification/SystemLinkCompareStatic.lean)
+leads to everything else through symbols, and each has to be right:
+
+- `__init_array_start` and its relatives must bound all pieces of the array, in the order of the plan.
+  Without an array, both ends must be equal.
+- `__rela_iplt_start` and `__rela_iplt_end` must bound the IRELATIVE relocations. Words are read as
+  these relocations leave them.
+- All pieces of `.init` and `.fini` must follow each other, as in dynamic files.
+- `crtbeginT.o` registers `.eh_frame` from its own place on. Records of later input files may not lie before it.
+  No two records may describe the same code.
+
+The last three need places in the file before there is a reference to follow. The section
+headers suggest them, so a static file needs its headers. A wrong header only causes a rejection.
+
+An unwinder searches the registered records first. If a moved function has left an empty record at the same address,
+this search can fail. It then uses `.eh_frame_hdr`, which Bald adds to such files, so
+the comparison does too.
+
+`LinkReferenceCompare` also takes static PIEs, and freestanding programs that `--audit` accepts.
+[The test](../verification/system_link_compare_static.py) links C and C++ programs with IFUNCs,
+constructors, thread-local storage and exceptions. It damages each of the tables above, and
+compares files with inputs that have lost a constructor or an IFUNC.
+
 ### Leftovers
 
 Nothing in the inputs leads to what an old link may have left in a file, so
 [these checks](../verification/SystemLinkCompareStale.lean) start from the file:
 
-- It may export only names that our link exports, and the untyped symbols that GNU ld adds.
+- It may export only names that our link exports, and the untyped symbols and version names that GNU ld adds.
+  It may define only versions that the version script or an input has.
 - A name or version that it asks for must be one of ours, weak, or defined by a library of the
   command. An unused request for a library function does no harm while the library has it.
 - The loader calls the resolver of each IFUNC relocation, so each must be one of the inputs.
@@ -241,10 +276,13 @@ nothing leads to old code, and `frame_found` holds for each compared function
 whatever else the search table lists. `dladdr` and backtraces can name a moved
 function differently, which is not compared.
 
-[The test](../verification/system_link_compare_moved.py) edits programs and libraries through Bald, and
+[The test](../verification/system_link_compare_moved.py) edits static and dynamic programs and libraries through Bald, and
 compares each file with the current and neighboring versions of the inputs. It also damages the
 jumps, changes one of two equal pointers, and compares files from all four linkers with inputs that have lost an
 export, a library function, a resolver or a table entry.
+
+[`check-relinked-elf.py`](../scripts/check-relinked-elf.py) lets the relink fuzzer use the comparison
+for [long random histories](../scripts/README.md#relink-fuzzing).
 
 ## Language runtimes
 

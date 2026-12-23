@@ -19,6 +19,7 @@ IMPORT void *_aligned_malloc(usize, usize);
 IMPORT void _aligned_free(void *);
 IMPORT __declspec(noreturn) void exit(int);
 IMPORT __declspec(noreturn) void abort();
+IMPORT int _crt_atexit(Hook);
 IMPORT int _configure_narrow_argv(int);
 IMPORT int _initialize_narrow_environment();
 IMPORT int _configure_wide_argv(int);
@@ -124,6 +125,7 @@ extern Hook const __guard_dispatch_icall_fptr = dispatch, __guard_check_icall_fp
 struct Config { u32 size, unused[21]; u64 *cookie; u64 rest[6]; };
 extern const Config _load_config_used = {sizeof(Config), {}, &__security_cookie, {}};
 void __do_unsigned_char_lconv_initialization() {}
+int atexit(Hook h) { return _crt_atexit(h); }
 
 // Undecorated POSIX names, called through import slots.
 #define OLD(result, name, params, ...) \

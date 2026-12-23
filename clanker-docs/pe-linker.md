@@ -33,6 +33,35 @@ become `.bss` sections. `__ImageBase`, the constructor lists and the empty
 list of pseudo relocations that MinGW's startup code reads become symbols of an
 object of the linker's own.
 
+### Data of a DLL without `dllimport`
+
+MinGW code can use a DLL's data as if it were its own. Shared libstdc++ needs this
+for its virtual tables. If nothing defines a name `X` but `__imp_X` exists or a library has it,
+`PeLinkResolve` adds a file that makes `X` a weak name for `__imp_X`. Each use of `X` then gets
+the address of the import slot. `PeLinkPrepare` lists these fields between `__RUNTIME_PSEUDO_RELOC_LIST__`
+and `__RUNTIME_PSEUDO_RELOC_LIST_END__`, and MinGW's startup code adds the distance from
+the slot to the data. A part of the list is associative to the section it is about, so unused
+sections take their part with them. As in LLD, a program without `_pei386_runtime_relocator` is an error.
+
+The opposite also happens: if only `__imp_X` is missing and a file of the link defines `X`, a slot
+is made that holds its address. A library that has `X` is not searched for it.
+
+### Symbols and debug information
+
+The GNU command line writes a COFF symbol table unless `-s` is given, as LLD does, and `lld-link`
+does for `/debug:dwarf` and `/debug:symtab`. Rust finds the names in a backtrace there. The table has every
+symbol in the image except those that name whole sections. DWARF sections are kept.
+
+`/debug` asks for a PDB file, which is not planned. It gives a warning and keeps unused sections, as
+LLD does by default then. `cargo` and `clang -g` ask for one, so an error would stop most debug builds.
+
+### Runtimes
+
+C++ and Rust programs link with MinGW's runtimes, static or shared, and with Microsoft's. The latter
+is tested with [other libraries of the same names](pe-link-programs.md#limits).
+Thread-local variables need nothing beyond `_tls_used`, the order of `.tls$` and `.CRT$XL` sections
+and section-relative relocations.
+
 ## What a successful link means
 
 `Plan.emit` returns bytes only together with a proof of `Facts`, so nothing is
@@ -57,6 +86,9 @@ written that failed the audit. The audit reads the file from its headers on, as 
 - The loader fills every import slot and writes no import anywhere else. Each
   import record gets the name and library that it asks for.
 - `_tls_used` is the thread-local directory, and its template holds every `.tls` section.
+- The symbol table has the name and place of each symbol of the inputs that is in the image.
+- The runtime's list has exactly the fields that refer to data imported without `dllimport`, each with
+  a slot that the loader fills. Nothing changes the list before it is used.
 
 ## What is proved
 
@@ -75,6 +107,8 @@ from the inputs, with none missing. The rest follows from that:
 | `branch_exact`, `page_exact` | The same for ARM64: a branch, and `adrp` with an `add`, load or store, reach S + A |
 | `stretch_exact` | A stub changes nothing else in its object, and a branch that goes there has a stub for its own S + A |
 | `stub_exact` | In the loaded program the three instructions of a stub jump to S + A |
+| `link_starts` | MinGW's startup code accepts the list. It changes each use of a DLL's data by the distance from slot to data, and nothing else |
+| `automatic_exact`, `automatic_relative_exact` | Afterwards a pointer or an instruction reaches the data itself, plus A |
 | `target_exact` | S is where the image has the section of the chosen definition |
 | `order_exact` | In an output section, a smaller name comes first, so `.CRT$XCA` is before `.CRT$XCU` |
 | `unwind_exact` | Windows finds each function's own exception row, and its record is sound |
@@ -86,7 +120,7 @@ from the inputs, with none missing. The rest follows from that:
 [PeLinkUnwindProofs](../verification/PeLinkUnwindProofs.lean), and those about stubs in
 [PeLinkReachProofs](../verification/PeLinkReachProofs.lean).
 
-These trust the model of the loader in [PeLinkImageProofs](link-pe-image.md) and the `sectionAt`
+These trust the models of MinGW's startup code (`correct`) and of the loader in [PeLinkImageProofs](link-pe-image.md) and the `sectionAt`
 meaning of input files. It is tested and not proved that:
 
 - option parsing, library search and `/alternatename` do what LLD does
@@ -129,7 +163,7 @@ out the directory, so that no exception was caught.
 
 The corpus covers C++ exceptions of GCC and Clang, those of Microsoft's ABI with
 their handlers in `vcruntime140.dll`, `__try`, and unwinding through every kind of frame.
-Programs that throw across a DLL need stream 35, and shared libstdc++ needs stream 37.
+Programs that throw across a DLL need stream 35.
 
 Clang calls the group of a weak function `F` `.weak.F.default.G`. `.pdata$F` then belongs
 to the code in `.text$F`. The audit found that `--gc-sections` dropped such rows.
@@ -153,9 +187,6 @@ one are an error. These things differ from x64:
 These are errors:
 
 - DLL output and exports (stream 35), and delayed loading.
-- Data of a DLL that is used without `dllimport`. Shared libstdc++ needs this, so
-  C++ programs link only with `-static` (stream 37).
-- `/debug`, since PDB files are not planned. DWARF sections are kept.
 - Exception rows that overlap, as LLVM 18 writes for `.seh_startchained`. Windows' binary
   search then misses part of the outer function. LLD and Bald copy them.
 - `/guard:cf` and `/guard:ehcont`.
@@ -166,5 +197,5 @@ These are errors:
 The directory of the load configuration is set only if an object of the link already defines
 `_load_config_used`. LLD also takes it from LLVM-MinGW's library. Programs run without it.
 
-The output has no COFF symbol table. Resources must come from one object file,
+Resources must come from one object file,
 since resource trees are not merged. The audit rejects the result otherwise.

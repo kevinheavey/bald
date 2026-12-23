@@ -94,6 +94,16 @@ private theorem substitute_known {names : List (String × String)} {c d : Choosi
       exact ih (load_known h he) hf
     · exact ih h ok
 
+private theorem supply_known {file : String → ObjectFile} {names : List String} {c d : Choosing} {asked : List Nat}
+    (h : Known c.resolved) (ok : c.supply file names = .ok (d,asked)) : Known d.resolved := by
+  induction names generalizing c asked with
+  | nil => cases ok; exact h
+  | cons n ns ih =>
+    obtain ⟨⟨e,_⟩,he,ok⟩ := bind_ok.mp ok
+    obtain ⟨⟨f,_⟩,hf,ok⟩ := bind_ok.mp ok
+    cases ok
+    exact ih (load_known h he) hf
+
 private theorem step_known (c : Choosing) (t : Task) (d : Choosing) (asked : List Nat) (h : Known c.resolved)
     (ok : Choosing.walk.step c t = .ok (d,asked)) : Known d.resolved := by
   cases t with
@@ -108,6 +118,8 @@ private theorem step_known (c : Choosing) (t : Task) (d : Choosing) (asked : Lis
     obtain ⟨⟨_,_⟩,two,ok⟩ := bind_ok.mp ok
     cases ok
     exact substitute_known (substitute_known h one) two
+  | automatic => exact supply_known (by exact h) ok
+  | locals => exact supply_known h ok
 
 private theorem walk_known {c d : Choosing} {pool rest : Pool Task} {work : List Task} (h : Known c.resolved)
     (ok : Choosing.walk.run c pool work = .ok (d,rest)) : Known d.resolved :=
@@ -118,12 +130,15 @@ private theorem settle_known {fuel : Nat} {c : Choosing} {pool : Pool Task} {r :
   induction fuel generalizing c pool with
   | zero => cases ok
   | succ fuel ih =>
-    obtain ⟨⟨d,rest⟩,hd,ok⟩ := bind_ok.mp ok
-    have := walk_known h hd
+    obtain ⟨⟨_,_⟩,he,ok⟩ := bind_ok.mp ok
+    obtain ⟨⟨_,_⟩,hd,ok⟩ := bind_ok.mp ok
+    have := walk_known (walk_known h he) hd
     dsimp only at ok
     split at ok
-    · cases ok; exact this
     · exact ih this ok
+    · obtain ⟨⟨_,_⟩,he,ok⟩ := bind_ok.mp ok
+      cases ok
+      exact walk_known this he
 
 private theorem run_known {q : Request} {r : Resolved} (ok : Resolved.run q = .ok r) : Known r := by
   have start : Known {} := ⟨[],Table.empty_sound,rfl,by simp⟩

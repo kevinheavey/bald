@@ -33,6 +33,10 @@ def names (x : Image) (v : View) (b : ByteArray) (n : Nat) : Result Unit := do
     if !asked.contains i || provided x s.name s.version || exports.contains s.name && s.version.isNone then continue
     let some p := (v.tags.lookup 6).bind fun t => v.offset b (t+24*i) 24 | throw "missing symbol table"
     require (bytes b (p+4) / 16 == 2) s!"nothing provides `{show_ s.name}'"
+  -- An input can also give a version to a symbol.
+  let tagged : HashSet (List Nat) := x.tables.rows.foldl (fun m r => r.tag.elim m fun (t,_) => m.insert (letters t)) {}
+  for (_,name) in v.own do
+    require (tagged.contains name || x.plan.options.versions.nodes.any (·.name == name)) s!"unexpected version {show_ name}"
   for (_,library,version) in v.versions do
     let known := x.tables.rows.any (fun r => r.version.any fun (l,name) =>
         letters x.plan.link.source.libraries[l]!.soname == library && letters name == version) ||

@@ -205,7 +205,7 @@ structure Write where
 def Write.run (n : Nat) (f : Nat → Nat) (w : Write) : Nat → Nat :=
   put f w.address n (w.update (value (Store.read f w.address n)))
 
-private theorem read_outside {f : Nat → Nat} {a n x c k : Nat} (h : Apart (a,n) (c,k)) :
+theorem read_outside {f : Nat → Nat} {a n x c k : Nat} (h : Apart (a,n) (c,k)) :
     Store.read (put f a n x) c k = Store.read f c k := by
   apply List.map_congr_left
   intro i hi
@@ -224,7 +224,7 @@ private theorem value_digits (x : Nat) : ∀ n, value ((List.range n).map fun i 
     rw [shift,ih,Nat.pow_succ',Nat.mod_mul]
     simp
 
-private theorem read_inside (f : Nat → Nat) (a n x : Nat) :
+theorem read_inside (f : Nat → Nat) (a n x : Nat) :
     value (Store.read (put f a n x) a n) = x%256^n := by
   rw [← value_digits]
   congr 1

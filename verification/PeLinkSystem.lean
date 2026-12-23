@@ -12,8 +12,9 @@ def output (j : Job) : String := j.out.getD <| match j.style, (j.inputs[0]? : Op
   | .microsoft, some (Operand.file path _) => ((System.FilePath.mk path).withExtension "exe").toString
   | _, _ => "a.exe"
 
-/-- `searches` are directories to search after those of the arguments. -/
-def link [Disk m] (style : Style) (searches : List String) (args : List String) : m (String × ByteArray) := do
+/-- The job and the contents of its output. `searches` are directories to search after those of the arguments. -/
+def link [Disk m] (style : Style) (searches : List String) (args : List String) :
+    m (Job × ByteArray) := do
   let args ← Command.expand (if style == .gnu then .gnu else .windows) 16 args
   let j ← Disk.lift (parse style args)
   let g ← gather { j with searches := j.searches ++ searches.toArray }
@@ -21,6 +22,6 @@ def link [Disk m] (style : Style) (searches : List String) (args : List String) 
   let p ← Disk.lift (extend 64 p)
   let x ← Disk.lift (arrange g.entry p)
   let ⟨(b,_),_⟩ ← Disk.lift x.emit
-  return (output j,b)
+  return (j,b)
 
 end PeLink.Link

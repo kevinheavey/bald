@@ -7,10 +7,14 @@ namespace LinkReference.Command
 open SystemLink.Compare
 
 def compare (path : String) (args : List String) : IO Unit := do
+  -- Our own linker keeps the order of the command.
+  let (shuffles,args) := args.partition fun a => a.startsWith "--shuffle-sections="
   let s ← interpret args
-  let p ← s.job.prepare
-  let .system x := p.image | throw (IO.userError "comparisons need an x86-64 file with a dynamic loader")
-  let a ← IO.ofExcept (run x (← IO.FS.readBinFile path))
+  if s.job.finish.icf.isSome && !s.job.finish.keepUnique.isEmpty then
+    throw (IO.userError "comparisons are unsupported with --keep-unique")
+  -- The other linker can choose other sections to fold, so plan without.
+  let (x,_) ← System.plan {s.job with finish.icf := none}
+  let a ← IO.ofExcept (run x (← IO.FS.readBinFile path) ⟨s.job.finish.icf,!shuffles.isEmpty⟩)
   let r := a.report
   IO.println s!"Compared {r.references.size} dynamic and {r.local_} local references in {r.sections.size} sections and {r.frames.size} frames."
   for m in r.missed do

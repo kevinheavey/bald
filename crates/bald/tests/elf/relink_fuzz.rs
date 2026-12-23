@@ -368,6 +368,10 @@ impl Format for Elf {
         Ok(Same::Behaviour)
     }
 
+    fn images(&self) -> usize {
+        1 + usize::from(self.shape == Shape::Shared)
+    }
+
     fn run(&self, out: &Path) -> Option<Result<String, String>> {
         let program = out.join("prog");
         let mut command = match self.qemu {

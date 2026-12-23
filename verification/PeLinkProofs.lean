@@ -173,14 +173,14 @@ theorem resolve_exact {x : Plan} {p : Part} {q : Fixup} {f : Plan.Field} (h : x.
 
 variable {x : Plan} {b : ByteArray} {v : View} {r : Runtime}
 
-private theorem read_congr {f g : Nat → Nat} {a c n : Nat} (h : ∀ i < n, f (a+i) = g (c+i)) :
+theorem read_congr {f g : Nat → Nat} {a c n : Nat} (h : ∀ i < n, f (a+i) = g (c+i)) :
     Store.read f a n = Store.read g c n := by
   apply List.map_congr_left
   intro i hi
   exact h i (List.mem_range.mp hi)
 
 /-- The fields of a part whose contents are in the file, with what the audit found. -/
-private theorem fields_held (h : Facts x b v r) {p : Part} (hp : p ∈ x.parts.toList) :
+theorem fields_held (h : Facts x b v r) {p : Part} (hp : p ∈ x.parts.toList) :
     ∃ fs, x.fields p = .ok fs ∧ (fs.map (·.span)).Pairwise Apart ∧
       ∀ f ∈ fs, f.offset+f.width ≤ p.section_.size ∧ (f.rebase.isSome = true → x.job.fixed = true ∨ f.width = x.job.target.width) := by
   have both : ∀ {d : ByteArray}, Relocated x p d → ∃ fs, x.fields p = .ok fs ∧ (fs.map (·.span)).Pairwise Apart ∧
@@ -241,7 +241,7 @@ theorem field_exact (h : Facts x b v r) {p : Part} (hp : p ∈ x.parts.toList) (
 
 private theorem width_known (h : Facts x b v r) : v.machine.width = x.job.target.width := by rw [h.headed.machine]
 
-private theorem parts_apart (h : Facts x b v r) {p q : Part} (hp : p ∈ x.parts.toList) (hq : q ∈ x.parts.toList) :
+theorem parts_apart (h : Facts x b v r) {p q : Part} (hp : p ∈ x.parts.toList) (hq : q ∈ x.parts.toList) :
     p = q ∨ p.address+p.section_.size ≤ q.address ∨ q.address+q.section_.size ≤ p.address :=
   pairwise_or (List.pairwise_map.mp (Layout.separate_apart h.apart).2) hp hq
 

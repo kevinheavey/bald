@@ -345,8 +345,10 @@ def main():
                 continue
             args = bench.argv(cc, *objects, *ld, "-o", str(where/who))
             run(linker, *args)
-            text = check(where/who, args)
-            require("dynamic and" in text and "Compared 0 " not in text, (who, text))
+            # Bald has the order of LLD by default. It decides which archive members come first.
+            order = ["--flavor=ld.lld"] if who in ("lld", "bald") else []
+            text = check(where/who, order+args)
+            require("dynamic and" in text and ("Compared 0 " in text) == ("static" in where.name), (who, text))
 
     with tempfile.TemporaryDirectory(prefix="link-compare-") as root, ThreadPoolExecutor(4) as pool:
         def folder(name):
@@ -357,7 +359,7 @@ def main():
         jobs.append(pool.submit(operands, bench, check, folder("operands")))
         models = [pool.submit(*job) for job in threads(bench, check, options.clang, folder("threads"))]
         jobs += [pool.submit(program, folder(name), cc, sources, flags, ld)
-                 for name, cc, sources, flags, ld, _ in programs(options.clang) if "static" not in name]
+                 for name, cc, sources, flags, ld, _ in programs(options.clang)]
         for job in [*jobs, *models]:
             job.result()
     print(f"compared {len(jobs)-3} programs, {12*(len(models)-1)} files with thread-local accesses and 6 libraries from four linkers, and rejected damaged files")

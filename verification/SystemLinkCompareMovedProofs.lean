@@ -68,7 +68,7 @@ theorem Relay.goes {v : View} {b : ByteArray} (r : Relay v b (writes v b)) {bias
 
 /-- A function that has moved is one of the compared sections, and a call to
 its old address reaches it. `loaded_byte` says which instructions are there. -/
-theorem moved_function {x : Image} {b : ByteArray} (a : Agreement x b) {n : Nat} {m : Moved x a.view b}
+theorem moved_function {x : Image} {b : ByteArray} (a : Agreement x b) {n : Nat × Nat} {m : Moved x a.view b}
     (moved : (n,m) ∈ a.report.moved.toList) {bias : Nat} {memory : Nat → Nat} (loads : Loads a.view b bias memory) :
     ∃ s ∈ a.report.contents, s.atom = m.atom ∧
       Goes memory (bias+m.relay.start) ((bias+s.base+m.off) % 2^64) := by

@@ -723,7 +723,7 @@ into a long run:
 | `BALD_RELINK_FUZZ_EMULATOR` | A Python with `unicorn`, to run Mach-O programs without a Mac. |
 | `BALD_RELINK_FUZZ_KEEP` | Keep every session directory, not just failing ones. |
 | `BALD_RELINK_FUZZ_TIMING` | Append one JSON line per step; `relink-fuzz-timing.py FILE...` groups them by verdict and lists steps where the cached link lost. |
-| `BALD_RELINK_FUZZ_CHECKER` | Commands, separated as in `PATH`, that must accept the images each cached link leaves, by their exit status. |
+| `BALD_RELINK_FUZZ_CHECKER` | Commands, separated as in `PATH`, that must accept the images each cached link leaves, by their exit status. Each finds the compiler command of the link in `BALD_RELINK_FUZZ_COMMAND`, one word per line. |
 | `BALD_RELINK_FUZZ_MINIMIZE` | Shrink each failing seed's edits to the fewest that still fail the same way, replaying the session for each trial, and print them as a list for `scenario`. Takes minutes per failure. |
 
 ```bash
@@ -758,6 +758,19 @@ BALD_RELINK_FUZZ_STEPS=300 BALD_RELINK_FUZZ_SEEDS=20 BALD_RELINK_FUZZ_JOBS=4 \
 `verification/macho_link_histories.py` runs a few fixed histories this way in CI,
 without the emulator. Its `BALD_RELINK_FUZZ_SKIP` leaves out what makes most
 links full.
+
+For x86-64 ELF, [`check-relinked-elf.py`](check-relinked-elf.py) [compares each
+image](../clanker-docs/system-link.md#comparing-other-linkers) with a plan of its current inputs.
+It prints `not checked` for other machines, and for `-z start-stop-gc` with `--gc-sections`:
+
+```bash
+export BALD_LEAN_BIN=$(mktemp -d)
+(cd verification && LEAN_PATH=$BALD_LEAN_BIN python3 ../scripts/compile-lean.py --deps \
+  --exe LinkReferenceCompare LinkReferenceCompare)
+BALD_RELINK_FUZZ_CHECKER=$PWD/scripts/check-relinked-elf.py BALD_RELINK_FUZZ_STEPS=40 \
+BALD_RELINK_FUZZ_SECONDS=600 BALD_RELINK_FUZZ_JOBS=4 \
+  cargo test --profile ci-test -p bald --test elf_relink_fuzz x86_64 -- --nocapture --test-threads 1
+```
 
 Timing samples are single unpaired `--no-fork` links of small programs: a
 screen for losing routes, not a benchmark.

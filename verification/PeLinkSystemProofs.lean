@@ -1,5 +1,5 @@
 import PeLinkSystem
-import PeLinkProofs
+import PeLinkAutomaticProofs
 import PeLinkResolveProofs
 import PeLinkReachProofs
 
@@ -52,6 +52,12 @@ private theorem handlers_table {j k : Job} {r s : Resolved} (h : lowerHandlers j
     · cases h
     · split at h <;> cases h <;> rfl
 
+private theorem automatic_table (m : Machine) (r : Resolved) : (lowerAutomatic m r).table = r.table := by
+  unfold lowerAutomatic
+  split
+  · rfl
+  · simp only; split <;> rfl
+
 private theorem prepare_table {j : Job} {r : Resolved} {p : Prepared}
     (h : prepare j r = .ok p) : p.resolved.table = r.table ∧ missing j r = [] := by
   obtain ⟨_,ok,h⟩ := bind_ok.mp h
@@ -59,7 +65,7 @@ private theorem prepare_table {j : Job} {r : Resolved} {p : Prepared}
   obtain ⟨s,hs,h⟩ := bind_ok.mp h
   obtain ⟨⟨_,_⟩,ht,h⟩ := bind_ok.mp h
   cases h
-  refine ⟨by have := tls_table hs; exact (handlers_table ht).trans this,?_⟩
+  refine ⟨(handlers_table ht).trans ((tls_table hs).trans (automatic_table ..)),?_⟩
   obtain ⟨_,_,ok⟩ := bind_ok.mp ok
   split at ok
   · assumption
@@ -108,10 +114,14 @@ private theorem arrange_same {entry : String} {p : Prepared} {x : Plan} (h : arr
   split at h
   · obtain ⟨_,_,h⟩ := bind_ok.mp h
     obtain ⟨y,hy,h⟩ := bind_ok.mp h
-    cases h
+    obtain ⟨_,_,h⟩ := bind_ok.mp h
     have := relocations_same hy
     simp only [places_same] at this ⊢
-    exact this
+    split at h
+    · obtain ⟨_,_,h⟩ := bind_ok.mp h
+      obtain ⟨_,_,h⟩ := bind_ok.mp h
+      cases h; simpa only [places_same] using this
+    · cases h; simpa only [places_same] using this
   · cases h
 
 /-- What a successful link consists of. -/
@@ -126,8 +136,8 @@ structure Linked (gathered : Resolved) (x : Plan) (b : ByteArray) : Prop where
   facts : ∃ v r, Facts x b v r
 
 /-- A command that succeeds on some files has written an audited link of them. -/
-theorem link_exact {style : Style} {searches args : List String} {files : Files} {path : String} {b : ByteArray}
-    (h : (link style searches args : Snapshot _).run files = .ok (path,b)) : ∃ gathered x, Linked gathered x b := by
+theorem link_exact {style : Style} {searches args : List String} {files : Files} {job : Job} {b : ByteArray}
+    (h : (link style searches args : Snapshot _).run files = .ok (job,b)) : ∃ gathered x, Linked gathered x b := by
   obtain ⟨_,_,h⟩ := bind_run.mp h
   obtain ⟨_,_,h⟩ := bind_run.mp h
   obtain ⟨g,hg,h⟩ := bind_run.mp h
@@ -168,5 +178,13 @@ theorem link_runs {gathered : Resolved} {x : Plan} {b : ByteArray} (h : Linked g
     ∃ v, Sound b v ∧ ∀ at_ found, (x.job.fixed = true → at_ = x.job.base) → Runs x (v.loaded b at_ found) at_ found := by
   obtain ⟨v,r,facts⟩ := h.facts
   exact ⟨v,facts.sound,fun at_ found allowed => runs facts at_ found allowed⟩
+
+/-- MinGW's startup code then gives each use of a DLL's data the address of the
+data. `automatic_exact` and `automatic_relative_exact` say so for pointers and instructions. -/
+theorem link_starts {gathered : Resolved} {x : Plan} {b : ByteArray} (h : Linked gathered x b) :
+    ∃ v, Sound b v ∧ ∀ at_ found, (x.job.fixed = true → at_ = x.job.base) → Runs x (v.loaded b at_ found) at_ found ∧
+      ∃ after, correct x.job.target.width at_ x.list.1 x.list.2 (v.loaded b at_ found) = some after ∧ Started x v (v.loaded b at_ found) after at_ found := by
+  obtain ⟨v,r,facts⟩ := h.facts
+  exact ⟨v,facts.sound,fun at_ found allowed => ⟨runs facts at_ found allowed,started facts at_ found⟩⟩
 
 end PeLink.Link
