@@ -374,7 +374,19 @@ fn lines(live: &Path, fresh: &Path) -> Result<(), String> {
         checked(Command::new("addr2line").args(["-f", "-e"]).arg(image).args(addresses), 60)
     };
     let (live, fresh) = (told(live, &here)?, told(fresh, &there)?);
-    let differ = live.lines().zip(fresh.lines()).enumerate().find(|(_, (a, b))| a != b);
+    // Of a destructor's two names for one address it picks either.
+    let one = |a: &str, b: &str| {
+        let same = |table: &BTreeMap<String, String>| table.contains_key(a) && table.get(a) == table.get(b);
+        // A copy equal to the one a full link keeps may stand for it: its
+        // source, which each unit has to itself here, reads the same.
+        let source = |place: &str| {
+            let (file, line) = place.rsplit_once(':')?;
+            let line = line.split(' ').next()?.parse::<usize>().ok()?.checked_sub(1)?;
+            std::fs::read_to_string(file).ok()?.lines().nth(line).map(str::to_owned)
+        };
+        a == b || same(&here) && same(&there) || source(a).is_some_and(|text| source(b) == Some(text))
+    };
+    let differ = live.lines().zip(fresh.lines()).enumerate().find(|(_, (a, b))| !one(a, b));
     match differ {
         Some((at, (a, b))) => Err(format!("{} is at {a} for a debugger, not at {b}", both[at / 2])),
         None => Ok(()),

@@ -936,11 +936,13 @@ patches' own: an edited object's copy that is not the first is dropped, and
 nothing that calls the function moves, however many objects do. An edited
 object that comes first now takes the name over, unless its copy is the same
 as the one there; then the state notes that a later object's stands for it,
-and an edit of either compares them again. Where the object whose copy was
-kept drops it, the next object's takes its place. A patch still links in
-full where such a copy brings writable data of its own, a static variable,
-to an object the edit does not touch, and where the copies are weak
-definitions outside a COMDAT group and an edit adds one.
+and an edit of either compares them again. (With `-g` a debugger then finds
+the function where that object's copy was written: the same line of a
+header, unless the objects were compiled from different versions of it.)
+Where the object whose copy was kept drops it, the next object's takes its
+place. A patch still links in full where such a copy brings writable data of
+its own, a static variable, to an object the edit does not touch, and where
+the copies are weak definitions outside a COMDAT group and an edit adds one.
 
 In an executable at a fixed address, a patched object's pointers to a
 shared library's function hold what the image publishes for it, its
