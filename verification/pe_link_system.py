@@ -97,7 +97,6 @@ void start(void) { _pei386_runtime_relocator(); int n = near(); ExitProcess(*thi
     "seven": "int seven(void) { return 7; }",
     "missing": EXIT + "int nowhere(void); int elsewhere(void); void start(void) { ExitProcess(nowhere() + elsewhere()); }",
     "twice": "int seven; void start(void) {}",
-    "exports": EXIT + "__declspec(dllexport) int shared(void) { return 1; } void start(void) { ExitProcess(shared()); }",
     "narrow": EXIT + 'int target = 2; __asm__(".globl load\\nload: movl $target, %eax\\nret"); int load(void);\n'
               "void start(void) { ExitProcess(*(int *)(unsigned long long)(unsigned)load()); }",
     "strict": '__asm__(".section .drectve,\\"yni\\"\\n.ascii \\"/failifmismatch:mode=1 \\"");',
@@ -209,9 +208,6 @@ REFUSED = [
     ("runtime", "ld.lld", ["-m", "i386pep", "-e", "start", "idle.o", "libborrowed.a", "libkernel32.a"], "_pei386_runtime_relocator is missing"),
     ("microsoft", "lld-link", ["/entry:start", "/subsystem:console", "idle.obj", "borrowed.lib", "kernel32.lib"], "undefined symbol table"),
     ("duplicate", "lld-link", ["/entry:start", "/subsystem:console", "plain.obj", "twice.obj", "kernel32.lib"], "duplicate symbol start"),
-    ("dll", "lld-link", ["/dll", "/noentry", "plain.obj", "kernel32.lib"], "unsupported option /dll"),
-    ("shared", "ld.lld", ["-m", "i386pep", "-shared", "plain.o"], "unsupported option -shared"),
-    ("exports", "lld-link", ["/entry:start", "/subsystem:console", "exports.obj", "kernel32.lib"], "exports are not supported"),
     ("state", "ld.lld", ["-m", "i386pep", "-e", "start", "plain.o", "libkernel32.a", "--pop-state"], "pop-state"),
     ("unknown", "lld-link", ["/entry:start", "/frobnicate", "plain.obj"], "unsupported option /frobnicate"),
     ("directive", "lld-link", ["/entry:start", "/subsystem:console", "plain.obj", "unusual.obj", "kernel32.lib"], "unsupported directive surprise"),

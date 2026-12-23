@@ -89,7 +89,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [20 to 25](#webassembly-streams-20-to-25) | Parts of the WebAssembly linker | Finished |
 | [26 to 31](#mach-o-streams-26-to-31) | Parts of the Mach-O linker | Finished |
 | [32 to 34](#streams-32-to-34-basic-linkers) | A basic linker for each format | Finished |
-| [35 to 47](#streams-35-to-47-features) | Features of each format | After the format's basic linker. 36, 38, 40, 41, 43, 44 and 47 are finished |
+| [35 to 47](#streams-35-to-47-features) | Features of each format | After the format's basic linker. 35, 36, 38, 40, 41, 43, 44 and 47 are finished |
 | **Bald's own code** | | |
 | [48 to 56](#streams-48-to-56-prove-balds-rust) | Prove Bald's PE, Wasm and Mach-O code against the reference | Now. 48, 50, 52 to 54 and 56 are finished |
 | [57 to 65](#streams-57-to-65-hunt-for-bugs-in-bald) | Find Bald bugs with the finished checkers | Now, all at once. 57, 58, 60, 61, 64 and 65 are finished |
@@ -416,8 +416,8 @@ successful link and proved that the linker's own check implies it.
 command, run, and pass in CI.
 
 **Stream 32 is finished.** [The PE linker](pe-linker.md) links the x64 C programs of the
-corpus and static C++, and theorems say what its output does once loaded. Streams 35 to 39 take
-their programs out of `LATER` in `verification/pe_link_programs.py`. Nothing in the core assumed
+corpus and static C++, and theorems say what its output does once loaded. Streams 35 to 39 added
+the rest, and the linker now links the whole corpus. Nothing in the core assumed
 ELF. Two things helped, and the other formats could copy them:
 
 - Turn whatever the linker adds into sections and symbols of ordinary objects first,
@@ -450,11 +450,16 @@ its programs in the corpus link, run and pass in CI.
 
 | PE/COFF | WebAssembly | Mach-O |
 | --- | --- | --- |
-| 35 DLLs, exports and import libraries | 40 C++ and exceptions (finished) | 44 Dylibs and bundles (finished) |
+| 35 DLLs, exports and import libraries (finished) | 40 C++ and exceptions (finished) | 44 Dylibs and bundles (finished) |
 | 36 Exceptions and unwinding | 41 Rust (finished) | 45 C++ and unwinding (finished) |
 | 37 Thread-locals, the MinGW and MSVC runtimes, C++ and Rust (finished) | 42 Threads and shared memory (finished) | 46 Thread-locals, Objective-C and Swift (finished) |
 | 38 ARM64 (finished) | 43 Shared modules and wasm64 (finished) | 47 x86-64 (finished) |
 | 39 i386 | | |
+
+**Stream 35 is finished.** [The PE linker](pe-linker.md#dlls) makes DLLs and import libraries for x64, i386
+and ARM64, and exports from options, directives and definition files. It links against DLLs without an import
+library, uses their data without `dllimport`, and loads them at the first call. The programs with the shared
+libstdc++ and those for i386 only waited for this, so no case of the corpus is left for 39.
 
 **Stream 36 is finished** for x64. [The PE linker](pe-linker.md#exceptions) links programs with C++
 exceptions in both ABIs, `__try`, and every kind of frame, and theorems say that Windows finds the
@@ -465,8 +470,7 @@ including thread-locals with initializers and destructors, and names in Rust's b
 
 **Stream 38 is finished.** [The PE linker](pe-linker.md#arm64) links the corpus's C and static C++
 programs for ARM64 in both styles, with stubs for branches that are too far, and they run
-under Wine and QEMU. Theorems say where branches, address pairs and stubs lead. The ARM64 DLLs
-of the corpus wait for 35.
+under Wine and QEMU. Theorems say where branches, address pairs and stubs lead.
 
 **Stream 40 is finished.** [C++ programs](link-wasm.md#c-and-exceptions) link with both encodings of exceptions and
 with those that go through JavaScript. Theorems say that code throws and catches by the right tag. Real projects from

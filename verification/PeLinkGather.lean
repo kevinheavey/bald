@@ -1,5 +1,6 @@
 import PeLinkReadArchive
 import PeLinkReach
+import PeLinkExportAll
 
 /-! Find and read the inputs of a job, and choose the files that take part.
 A file that is loaded can ask for more libraries and change options, so this
@@ -56,10 +57,15 @@ private def definesName (inputs : List Input) (names : String → Bool) : Bool :
 
 /-- The entry point and subsystem. `lld-link` infers what is missing from the
 functions in object files, where MinGW always calls the same names. -/
-def start (j : Job) (inputs : List Input) : Result (String × Nat) := do
-  let decorate := j.target.decorate
+def start (j : Job) (inputs : List Input) : Result (Option String × Nat) := do
+  -- MinGW drivers write the underscore of an i386 name themselves.
+  let decorate := fun (e : String) => if j.style == .gnu && e.startsWith "_" then e else j.target.decorate e
+  if j.library then
+    let entry := (j.entry.map decorate).getD (j.target.decorate (if j.style == .gnu then "DllMainCRTStartup" else "_DllMainCRTStartup"))
+    return (if j.entryless then none else some entry,j.subsystem.getD 2)
   -- `WinMain` is called `_WinMain@16` on i386.
-  let has := fun name => definesName inputs fun s => s == decorate name || j.target == .i386 && isStdcall (decorate name) s
+  let has := fun name => definesName inputs fun s =>
+    s == j.target.decorate name || j.target == .i386 && isStdcall (j.target.decorate name) s
   let mains := [("main",3,"mainCRTStartup"),("wmain",3,"wmainCRTStartup"),("WinMain",2,"WinMainCRTStartup"),
     ("wWinMain",2,"wWinMainCRTStartup")].filter (has ·.1)
   let subsystem ← match j.subsystem, j.style, mains with
@@ -68,11 +74,9 @@ def start (j : Job) (inputs : List Input) : Result (String × Nat) := do
     | none, .microsoft, m::_ => pure m.2.1
     | none, .microsoft, [] => throw "no subsystem is given, and the program has no main function"
   match j.entry, j.style, mains.find? (·.2.1 == subsystem) with
-  -- MinGW drivers write the underscore of an i386 name themselves.
-  | some e, .gnu, _ => return (if e.startsWith "_" then e else decorate e,subsystem)
-  | some e, .microsoft, _ => return (decorate e,subsystem)
-  | none, .gnu, _ => return (decorate (if subsystem == 2 then "WinMainCRTStartup" else "mainCRTStartup"),subsystem)
-  | none, .microsoft, some m => return (decorate m.2.2,subsystem)
+  | some e, _, _ => return (some (decorate e),subsystem)
+  | none, .gnu, _ => return (some (decorate (if subsystem == 2 then "WinMainCRTStartup" else "mainCRTStartup")),subsystem)
+  | none, .microsoft, some m => return (some (decorate m.2.2),subsystem)
   | none, .microsoft, none => throw "no entry point is given, and the program has no main function"
 
 /-- What the directives of the chosen files add to a job. -/
@@ -83,8 +87,8 @@ def directed (j : Job) (r : Resolved) : Result Job :=
 
 structure Gathered where
   job : Job
-  /-- The name of the entry point. -/
-  entry : String
+  /-- The name of the entry point, which a DLL can lack. -/
+  entry : Option String
   resolved : Resolved
   deriving Inhabited
 
@@ -94,10 +98,37 @@ structure Named where
   name : String
   path : String
 
-/-- Choices that `gatherFrom` leaves to its caller. An entry point without a
-name asks for nothing. -/
+/-- The symbols that exports stand for. -/
+def exported (j : Job) : List String := j.exports.toList.filterMap fun e => if e.forward.isSome then none else some e.symbol
+
+/-- What importers write for an i386 function has the size of its arguments, even
+if the export or, with `--kill-at`, its name does not. -/
+private def spelled (j : Job) (r : Resolved) (e : Offered) : Offered :=
+  if j.target != .i386 || e.forward.isSome then e else
+    let link := do
+      let (f,k) ← r.named e.symbol
+      let .object o ← r.files[f]? | none
+      let s ← o.symbols[k]?
+      let size := (s.name.drop e.symbol.length).toString
+      if isStdcall e.symbol s.name then some (e.link ++ size)
+      -- A `__fastcall` function starts with `@` in place of the underscore.
+      else if isStdcall ("@" ++ (e.symbol.drop 1).toString) s.name then some ("@" ++ (e.link.drop 1).toString ++ size)
+      else none
+    let e := { e with link := link.getD e.link }
+    if j.killAt then { e with name := Offered.killAt e.name } else e
+
+/-- Settle what is exported, and keep it in the image. -/
+def share (j : Job) (r : Resolved) : Result (Job × Resolved) := do
+  let all := j.exportAll.getD (j.style == .gnu && j.library && j.exports.isEmpty)
+  let named := Std.HashSet.ofList (j.exports.toList.map (·.name))
+  let more := if all then (exportAll j.target j.unexported j.privates r).filter fun e => !named.contains e.name else #[]
+  let j := {j with exports := ← numberExports ((j.exports ++ more).map (spelled j r))}
+  return (j,{r with roots := exported j ++ r.roots})
+
+/-- Choices that `gatherFrom` leaves to its caller. Without
+an entry point, nothing is asked for. -/
 structure Rules (m : Type → Type) where
-  start : Job → List Input → Result (String × Nat)
+  start : Job → List Input → Result (Option String × Nat)
   directed : Job → Resolved → Result Job
   read : String → ByteArray → Bool → m Input
 
@@ -110,20 +141,23 @@ def gatherFrom [Disk m] (rules : Rules m) (inputs : List Input) (paths : List St
     let (entry,subsystem) ← Disk.lift (rules.start j inputs)
     let positions := names.foldl (init := {}) fun m n =>
       (libraries.findIdx? (·.1 == n.path)).elim m (m.insert n.name)
+    let asked := Std.HashSet.ofList (exported j)
     let r ← Disk.lift (Resolved.run {
       inputs, positions, libraries := libraries.map (·.2), includes := j.roots.toList, defaults := wantedDefaults j
-      entry := [entry].filter (· != ""), offered := [j.target.decorate "_load_config_used"], alternates := j.alternates.toList
+      entry := entry.toList ++ exported j, offered := [j.target.decorate "_load_config_used"], alternates := j.alternates.toList
       automatic := j.automatic, target := j.target
-      guessed := fun name => j.target == .i386 && (j.style == .gnu && j.conventions || name == entry) })
+      guessed := fun name => j.target == .i386 && (j.style == .gnu && j.conventions || entry == some name || asked.contains name) })
     let k ← Disk.lift (rules.directed j r)
     let news ← ((wantedDefaults k).eraseDups.filter fun name => !names.any (·.name == name)).mapM fun name => do
       return ({ name, path := ← findDefault k name } : Named)
-    if news.isEmpty && k.entry == j.entry && k.subsystem == j.subsystem then
+    if news.isEmpty && k.entry == j.entry && k.subsystem == j.subsystem &&
+        (exported k).all fun name => asked.contains name || ((r.table.find? name).bind (·.chosen)).isSome then
+      let (k,r) ← Disk.lift (share k r)
       return ⟨{ k with subsystem := some subsystem },entry,r⟩
     let unread := (news.map (·.path)).eraseDups.filter fun p => !paths.contains p && !libraries.any (·.1 == p)
     let more ← unread.mapM fun p => do return (p,← rules.read p (← Disk.read p) false)
     -- Files that name a library are read again, now that it is there.
-    let j := { j with entry := k.entry, subsystem := k.subsystem }
+    let j := { j with entry := k.entry, subsystem := k.subsystem, exports := k.exports }
     gatherFrom rules inputs paths j fuel (libraries ++ more) (names ++ news)
 
 /-- Find and read everything that a job needs. `added` is the linker's own file. -/
@@ -143,8 +177,18 @@ def gatherWith [Disk m] (rules : Rules m) (added : Machine → ObjectFile) (j : 
     | .object o => o.machine
     | _ => none)
   let j ← Disk.lift (j.settle (machine.getD .x64))
-  gatherFrom rules (.object (added j.target) :: inputs) (files.toList.map (·.1)) j 64 [] []
+  let delayed := j.delayed.toList.map fun l => .object (delayStart j.target l)
+  gatherFrom rules (.object (added j.target) :: delayed ++ inputs) (files.toList.map (·.1)) j 64 [] []
 
-def gather [Disk m] (j : Job) : m Gathered := gatherWith ⟨start,directed,fun p b whole => readInput p b whole⟩ (linker j.style) j
+/-- Only MinGW linkers take a DLL in place of its import library. -/
+def openInput [Disk m] (j : Job) (path : String) (b : ByteArray) (whole : Bool) : m Input := do
+  if j.style == .microsoft && b.extract 0 2 == plain "MZ" then Disk.fail s!"{path}: a DLL in place of its import library"
+  readInput path b whole
+
+def gather [Disk m] (j : Job) : m Gathered := do
+  let j ← j.definitions.foldlM (init := j) fun j path => do
+    Disk.lift (define j (← Disk.lift (label path (Definition.parse (← Disk.text path)))))
+  let j ← Disk.lift (finish j)
+  gatherWith ⟨start,directed,openInput j⟩ (linker j.style) j
 
 end PeLink.Link
