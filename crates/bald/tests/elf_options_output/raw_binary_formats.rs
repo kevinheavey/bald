@@ -336,3 +336,33 @@ fn ihex_records_break_at_each_data_statement() {
         "GNU ld 2.42/2.44"
     );
 }
+
+/// `.comment 0 (INFO) : { *(.comment) }` keeps comments out of memory. GNU ld
+/// 2.44 leaves it out of a raw image; bald wrote it, so the image began at
+/// address 0 and the code was not at its start. Allocated inputs stay in.
+#[test]
+fn unloaded_script_sections_stay_out_of_a_raw_image() {
+    let case = Case::new();
+    case.assemble(
+        "t",
+        ".text\n.globl _start\n_start: .long 0x11223344\n.section .remark,\"\"\n.long 5\n.section .kept,\"a\"\n.long 6\n",
+    );
+    let code = 0x1122_3344_u32.to_le_bytes();
+    for kind in ["INFO", "COPY", "DSECT", "OVERLAY"] {
+        for (section, image) in [
+            (".remark 0", code.to_vec()),
+            (".kept 0x10004", [code, 6_u32.to_le_bytes()].concat()),
+            (".none 0", code.to_vec()),
+        ] {
+            let input = section.split_whitespace().next().unwrap();
+            let data = if input == ".none" { "LONG(7)" } else { "" };
+            let script = format!(
+                "SECTIONS {{ . = 0x10000; .text : {{ *(.text) }} {section} ({kind}) : {{ *({input}) {data} }}
+                 /DISCARD/ : {{ *(*) }} }}"
+            );
+            case.dir.write("t.ld", script.as_bytes());
+            case.link("ld", &["--oformat", "binary", "-T", "t.ld", "t.o"]);
+            assert_eq!(case.out(), image, "{section} ({kind})");
+        }
+    }
+}
