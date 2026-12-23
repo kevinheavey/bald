@@ -5193,6 +5193,34 @@ fn check_shared_replacement(t: &TestDir, inputs: &[PathBuf]) {
     compare_shared(t, inputs);
 }
 
+/// A library without a global offset table has no room for a patch at the
+/// end of one. A constant table, a slot and a thread-local block's first
+/// contents then came to be writable for good, where a full link has the
+/// loader protect them.
+#[test]
+fn what_the_loader_protects_stays_so_without_a_global_offset_table() {
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
+    let pic = [FLAGS, &["-fPIC", "-ftls-model=local-dynamic"]].concat();
+    let table = "static int one;\nint *const table[] = { &one, &one, &one };\n";
+    let block = "static __thread int block[4] = { 1, 2, 3, 4 };\nint *where(int x) { return &block[x]; }\n";
+    let slot = "extern int other(int);\nint (*pick(void))(int) { return other; }\n";
+    for added in [table, block, slot] {
+        let mut t = TestDir::new();
+        let source = |more: &str| {
+            format!("static int zero;\nint *const first[] = {{ &zero }};\nint kept(int x) {{ return x + 1; }}\n{more}")
+        };
+        let lib = t.obj("lib.c", &source(""), &pic);
+        let flags = ["-shared", "-nostdlib"];
+        let inputs = [lib];
+        expect_route(driver_relink(&t, &flags, "libuse.so", "libuse.so", &inputs), "full");
+        assert!(!readelf("-S", &t.path("libuse.so")).contains(" .got "), "a global offset table");
+        t.obj("lib.c", &source(added), &pic);
+        driver_relink(&t, &flags, "libuse.so", "libuse.so", &inputs);
+        driver_relink(&t, &flags, "libuse.so", "fresh.so", &inputs);
+        assert_loads_like(&t.path("libuse.so"), &t.path("fresh.so"));
+    }
+}
+
 /// A GNU link of a shared library binds a protected export locally (GNU ld
 /// PR 33260), its address included: an edit to an object that takes one is
 /// re-placed, as one that only calls it is, and loads as a full link does.
@@ -6444,7 +6472,10 @@ thing: .fill {n},8,5
                 ),
                 &[],
             );
-            let (output, result) = t.link(&["--no-fork", "--no-relax", mode, "--incremental", "--stats"]);
+            // Without a table, only what the loader need not protect may move.
+            let relro = if mode == "-pie" { "relro" } else { "norelro" };
+            let options = ["--no-fork", "--no-relax", mode, "-z", relro, "--incremental", "--stats"];
+            let (output, result) = t.link(&options);
             let log = String::from_utf8_lossy(&result.stderr);
             assert!(result.status.success(), "{log}");
             assert_eq!(route(&log), if i == 0 { "full" } else { "replace" }, "{log}");
@@ -6503,7 +6534,7 @@ syscall
             let output = t.path("out");
             let log = checked_log(
                 Command::new(&linker)
-                    .args(["--no-fork", "-static", "--incremental", "--stats", "-o"])
+                    .args(["--no-fork", "-static", "-z", "norelro", "--incremental", "--stats", "-o"])
                     .arg(&output)
                     .arg(input),
             );

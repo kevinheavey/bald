@@ -29,8 +29,9 @@ fn replace_describes_the_variable_that_overrides_a_weak_one() {
     compile("m.c", "int f(int), g(int); int _start(void) { return f(1) + g(2); }\n");
     let cache = dir.join("cache");
     let link = |out: &str, cache: &str| {
-        let options = ["--incremental", "--no-fork", "--stats", "-static", "-o", out, "a.o", "b.o", "m.o"];
-        checked(dir, "./ld", cache, &options)
+        // (No table to patch: the loader would protect `thread`'s first value.)
+        let options = ["--incremental", "--no-fork", "--stats", "-static", "-z", "norelro", "-o", out];
+        checked(dir, "./ld", cache, &[&options[..], &["a.o", "b.o", "m.o"]].concat())
     };
     link("out", cache.to_str().unwrap());
     compile("b.c", &weak.replace("EDIT", "x * 7 + used * thread"));
