@@ -104,7 +104,9 @@ archive's members match those the link had by name, less the header offset
 and rustc's per-build unit suffix; those whose bytes changed are re-placed,
 and a member the link did not have must define nothing the link has or uses.
 Edited units' new data takes space their old data left free, then the room
-after the data. It keeps every function import the image has, and the constructors of the archive members it linked: the
+after the data. What an edit leaves without a use is blanked: function bodies
+become traps without names, and data zeros. Strings the full link merged
+(literals, `.debug_str`) stay until the next full link. It keeps every function import the image has, and the constructors of the archive members it linked: the
 full link records, for each import and for each member with constructors,
 retained data or other effects, chains of references from a root to it (and
 others that avoid the references out of codegen units the first take), and

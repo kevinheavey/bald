@@ -6951,7 +6951,11 @@ dependencies = [
 name = "bald-wasm-replace-retire"
 version = "1.0.0"
 dependencies = [
+ "bald-wasm-replace-check",
+ "bald-wasm-replace-image",
+ "bald-wasm-replace-state",
  "bald-wasm-room",
+ "hashbrown 0.15.5",
 ]
 
 [[package]]
