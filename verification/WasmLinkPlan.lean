@@ -50,6 +50,8 @@ structure Plan where
   constantAt : Std.HashMap Nat Nat := {}
   groups : Array Group := #[]
   hasTable : Bool := false
+  /-- Whether the table has 64-bit indices. -/
+  wideTable : Bool := false
   memory : Limits := ⟨0, none, false, false, none⟩
   deriving Inhabited
 
@@ -97,30 +99,34 @@ def _root_.WasmLink.Settings.dataStart (s : Settings) : Result Nat := do
     return base
   else return s.globalBase.getD 1024
 
-def pages (what : String) (n : Nat) : Result Nat := do
+/-- The most memory that wasm-ld lets a program ask for. -/
+def Options.mostMemory (o : Options) : Nat := if o.wide then 2^34 else 2^32
+
+def pages (most : Nat) (what : String) (n : Nat) : Result Nat := do
   require (n%pageSize == 0) s!"{what} must be aligned to the page size ({pageSize} bytes)"
-  require (n ≤ 2^32) s!"{what} too large, cannot be greater than {2^32}"
+  require (n ≤ most) s!"{what} too large, cannot be greater than {most}"
   return n/pageSize
 
 /-- The size of memory, given the end of what has a fixed place in it. -/
 def _root_.WasmLink.Settings.memoryLimits (s : Settings) (used : Nat) : Result Limits := do
-  let _ ← pages "initial heap" s.initialHeap
+  let most := s.options.mostMemory
+  let _ ← pages most "initial heap" s.initialHeap
   let min ← match s.initialMemory with
     | some n => do
-      let p ← pages "initial memory" n
+      let p ← pages most "initial memory" n
       require (used ≤ n) s!"initial memory too small, {used} bytes needed"
       pure p
     | none => do
       let n := alignUp (used+s.initialHeap) pageSize
-      require (n ≤ 2^32) s!"memory too large, {n} bytes needed"
+      require (n ≤ most) s!"memory too large, {n} bytes needed"
       pure (n/pageSize)
   let max ← match s.maxMemory with
     | some n => do
-      let p ← pages "maximum memory" n
+      let p ← pages most "maximum memory" n
       require (min ≤ p) s!"maximum memory too small, {min*pageSize} bytes needed"
       pure (some p)
     | none => pure (if s.growableMemory then none else some min)
-  return ⟨min, max, false, false, none⟩
+  return ⟨min, max, false, s.options.wide, none⟩
 
 /-! ## The whole plan -/
 
@@ -247,6 +253,7 @@ def Link.plan (l : Link) (s : Settings) : Result Plan := do
       constants := constants.push a
   return {
     link := l, settings := s, image, offers, imports, functions, slots := entries, globals, tables, tags
-    traps := r.traps, trapSlots := r.trapSlots, firstTrap, firstTrapSlot, constants, constantAt, groups, hasTable, memory }
+    traps := r.traps, trapSlots := r.trapSlots, firstTrap, firstTrapSlot, constants, constantAt, groups, hasTable, memory
+    wideTable := l.wideTable r.things }
 
 end WasmLink.Meaning

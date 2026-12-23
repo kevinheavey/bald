@@ -46,8 +46,6 @@ structure Settings where
   maxMemory : Option Nat := none
   growableMemory : Bool := true
   sharedMemory : Bool := false
-  /-- 64-bit addresses. -/
-  wide : Bool := false
   stackFirst : Bool := true
   globalBase : Option Nat := none
   tableBase : Nat := 1
@@ -164,7 +162,7 @@ def value? (s : Settings) (name : String) : Option (String → Result Settings) 
   | "wrap" => some fun v => .ok {s with options.wraps := s.options.wraps ++ [named v]}
   | "L" => some fun v => .ok {s with directories := s.directories ++ [v]}
   | "l" => some fun v => .ok {s with inputs := s.inputs ++ [.library v s.whole]}
-  | "m" => some fun v => if v == "wasm32" || v == "wasm64" then .ok {s with wide := v == "wasm64"} else
+  | "m" => some fun v => if v == "wasm32" || v == "wasm64" then .ok {s with options.wide := v == "wasm64"} else
       .error s!"unsupported emulation {v}"
   | "z" => some fun v => match v.splitOn "=" with
     | ["stack-size", n] => return {s with options.stackSize := ← anyNumber n}

@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Compare the Lean WebAssembly linker with LLD where the corpus of
 wasm_link_programs.py does not reach: single options, random programs with
-weak symbols, COMDAT groups and archives, `-r`, and debug information.
+weak symbols, COMDAT groups and archives, `-r`, wasm64, and debug information.
 
 Both linkers must accept or refuse a link alike. The modules must have the same
 imports, exports and memory, and their functions must return the same values.
 """
 
 from concurrent.futures import ThreadPoolExecutor
+import itertools
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,7 @@ import sys
 import tempfile
 
 from wasm_link_meaning import CALLS, CONSTRUCTORS, CONSTRUCTORS2, HELPERS, WRAP, WRAPPED, compile_, random_sources, run
+from wasm_link_programs import tool
 
 LLD = Path(os.environ["LLD_DIR"], "wasm-ld")
 LEAN = Path(os.environ["LEAN_PATH"], "WasmLinkMain")
@@ -37,25 +39,26 @@ for (const line of fs.readFileSync(0, 'utf8').split('\n').filter(x => x)) {
   const imports = WebAssembly.Module.imports(module);
   const seen = {imports: imports.map(i => `${i.kind} ${i.module}.${i.name}`).sort(),
                 exports: WebAssembly.Module.exports(module).map(e => `${e.kind} ${e.name}`).sort()};
-  const env = {}, log = [];
+  const env = {}, log = [], wide = line.includes('wide');
+  const n = x => wide ? BigInt(x) : x, address = wide ? 'i64' : 'i32';
   for (const i of imports) {
     env[i.module] ??= {};
     env[i.module][i.name] = i.kind == 'function' ? x => { log.push(x); return 5; } :
-      i.kind == 'memory' ? new WebAssembly.Memory({initial: 40, maximum: 50}) :
-      i.kind == 'table' ? new WebAssembly.Table({initial: 100, element: 'anyfunc'}) :
-      new WebAssembly.Global({value: 'i32', mutable: true}, 0);
+      i.kind == 'memory' ? new WebAssembly.Memory({initial: n(40), maximum: n(50), address}) :
+      i.kind == 'table' ? new WebAssembly.Table({initial: n(100), element: 'anyfunc', address}) :
+      new WebAssembly.Global({value: address, mutable: true}, n(0));
   }
   const {exports} = new WebAssembly.Instance(module, env);
   for (const [name, x] of Object.entries(exports).sort()) {
     if (x instanceof WebAssembly.Memory) {
       seen.memory = x.buffer.byteLength;
       let grown = 0;
-      try { while (grown < 20) { x.grow(1); grown++; } } catch {}
+      try { while (grown < 20) { x.grow(n(1)); grown++; } } catch {}
       seen.growth = grown;
-    } else if (x instanceof WebAssembly.Table) seen.table = x.length;
+    } else if (x instanceof WebAssembly.Table) seen.table = Number(x.length);
     // Addresses of data can differ, so other numbers are not compared.
   }
-  if (exports.__stack_high) seen.stack = exports.__stack_high.value;
+  if (exports.__stack_high) seen.stack = Number(exports.__stack_high.value);
   if (exports.start) seen.results = [0, 1, 6].map(n => { try { return exports.start(n); } catch (e) { return e.name; } });
   seen.log = log;
   console.log(JSON.stringify(seen));
@@ -68,6 +71,19 @@ def look(paths):
     if result.returncode:
         raise RuntimeError(result.stderr)
     return [json.loads(line) for line in result.stdout.splitlines()]
+
+
+def wide(work, name, source, *flags, **kwargs):
+    """Compile for wasm64 with the pinned Rust's LLVM. Older versions of Clang call through 32-bit tables,
+    and the pinned LLD then writes a module that is not valid."""
+    code = compile_(work, f"{name}-wide", source, *flags, "-S", "-emit-llvm", target="wasm64", **kwargs)
+    # LLVM no longer has comparisons in constants.
+    number = itertools.count()
+    code.write_text(re.sub(r"^( *br i1) icmp (\w+) \((ptr @\w+), ptr null\)",
+                           lambda m: f"  %is.{(n := next(number))} = icmp {m[2]} {m[3]}, null\n{m[1]} %is.{n}", code.read_text(), flags=re.M))
+    out = code.with_suffix(".wide.o")
+    run(tool("llc"), "-filetype=obj", code, "-o", out)
+    return out
 
 
 def attempt(linker, args, output):
@@ -136,9 +152,16 @@ OPTIONS = [
 def options(work):
     c = lambda name, source: compile_(work, name, source, "-O1", "-ffreestanding", "-fno-inline")
     programs = {"plain": [c("calls", CALLS), c("helpers", HELPERS)], "outside": [c("outside", OUTSIDE)]}
+    w = lambda name, source: wide(work, name, source, "-O1", "-ffreestanding", "-fno-inline")
+    programs["wide"] = ["-mwasm64", w("calls", CALLS), w("helpers", HELPERS)]
+    programs["wideoutside"] = ["-mwasm64", w("outside", OUTSIDE)]
+    # Files and options must agree on the width.
+    for name, args in (("narrow", programs["wide"][1:]), ("mixed", [*programs["wide"], programs["outside"][0]]),
+                       ("widest", [*programs["wide"], "--max-memory=17179869184"]), ("wider", [*programs["wide"], "--max-memory=17179934720"])):
+        compare(work, name, ["--no-entry", *args])
     jobs = [(f"{p}{i}", ["--no-entry", *objects, *flags]) for p, objects in programs.items() for i, flags in enumerate(OPTIONS)]
-    jobs += [(f"r{i}", ["-r", *programs["plain"], *flags]) for i, flags in enumerate(OPTIONS) if flags not in (
-        ["--unresolved-symbols=report-all"],)]
+    jobs += [(f"r{p}{i}", ["-r", *programs[p], *flags]) for p in ("plain", "wide") for i, flags in enumerate(OPTIONS)
+             if flags not in (["--unresolved-symbols=report-all"],)]
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         done = list(pool.map(lambda job: (job[0], compare(work, *job)), jobs))
     linked = [(name, outputs) for name, outputs in done if outputs]
@@ -154,8 +177,9 @@ def relinks(work, name, objects, args, linkers=(LLD, LEAN)):
     # Join some of the objects first, then the rest with the result.
     half, whole = work / f"{name}-half.o", work / f"{name}-whole.o"
     middle = (len(objects) + 1) // 2
-    run(LEAN, "-r", *objects[:middle], "-o", half)
-    run(LEAN, "-r", half, *objects[middle:], "-o", whole)
+    target = [a for a in args if a == "-mwasm64"]
+    run(LEAN, *target, "-r", *objects[:middle], "-o", half)
+    run(LEAN, *target, "-r", half, *objects[middle:], "-o", whole)
     run(VALID, half, whole)
     for i, linker in enumerate(linkers):
         outputs.append(work / f"{name}-again-{i}.wasm")
@@ -167,14 +191,16 @@ def randoms(work):
     """Random definitions, constructors and archives."""
     def one(seed):
         rnd = random.Random(1000 + seed)
-        objects = [compile_(work, f"random{seed}-{i}", source, rnd.choice(["-O0", "-O1"]), "-ffreestanding", "-fno-inline", cxx=True)
+        is_wide = seed % 4 == 3
+        compiler, target = (wide, ["-mwasm64"]) if is_wide else (compile_, [])
+        objects = [compiler(work, f"random{seed}-{i}", source, rnd.choice(["-O0", "-O1"]), "-ffreestanding", "-fno-inline", cxx=True)
                    for i, source in enumerate(random_sources(rnd))]
         rnd.shuffle(objects)
         flags = rnd.choice([[], ["--no-gc-sections"], ["--export-dynamic"], ["--export=s1"], ["-u", "s2"]])
-        pairs = relinks(work, f"random{seed}", objects, ["--no-entry", *flags])
+        pairs = relinks(work, f"random{seed}{'-wide' * is_wide}", objects, [*target, "--no-entry", *flags])
         archive = work / f"random{seed}.a"
         run(AR, "rcs", archive, *objects[1:])
-        if outputs := compare(work, f"random{seed}-archive", ["--no-entry", *flags, objects[0], archive]):
+        if outputs := compare(work, f"random{seed}{'-wide' * is_wide}-archive", [*target, "--no-entry", *flags, objects[0], archive]):
             pairs.append((f"random{seed} archive", outputs))
         return pairs
 

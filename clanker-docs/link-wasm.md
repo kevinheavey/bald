@@ -1,10 +1,10 @@
 # The Lean WebAssembly linker
 
 This linker takes the arguments of `wasm-ld` and links C, C++ and Rust programs
-for wasm32. It checks every file it writes, and a proof says what
+for wasm32 and wasm64. It checks every file it writes, and a proof says what
 [a file that passes](#what-a-successful-link-means) guarantees. It is built from the parts of the
-[WebAssembly streams](lean-linker-roadmap.md#webassembly-streams-20-to-25). wasm64,
-shared memory and shared modules are still errors.
+[WebAssembly streams](lean-linker-roadmap.md#webassembly-streams-20-to-25).
+Shared memory and shared modules are still errors.
 
 ```sh
 scripts/check-lean-formats.py --format wasm     # compile and test everything
@@ -71,6 +71,8 @@ Segments with one name stay apart, and there is no `name` section, since the sym
 - The order and layout follow LLD 23: the stack comes first, then data. The
   bytes differ, because identical strings are not merged, and functions and types can
   have other numbers. Merging is an optimization, so `-O2` is accepted and does nothing.
+- With `-m wasm64`, the table gets 32-bit indices if live code uses such a table, as older versions of
+  Clang write it. Bald does the same, but the pinned LLD writes a module that is not valid.
 - Names stay mangled in the `name` section and in messages.
 - An option that would change the result and is not supported is an error.
 - `--strip-debug` also drops the `name` section and `--strip-all` keeps custom sections of the
@@ -80,7 +82,7 @@ Segments with one name stay apart, and there is no `name` section, since the sym
 ### Tests
 
 [One test](../verification/wasm_link_basic.py) compares over 100 sets of options, random C++ programs, `-r` and
-debug information with LLD. [The corpus](#programs) runs whole programs.
+debug information with LLD, for wasm32 and wasm64. [The corpus](#programs) runs whole programs.
 
 ## Reading files
 

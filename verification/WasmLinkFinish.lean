@@ -195,6 +195,7 @@ def Link.missingData (l : Link) (im : Image) : Option String :=
 
 /-- What this linker cannot do yet, or the inputs do not allow. -/
 def Settings.refuse (s : Settings) (l : Link) : Result Unit := do
+  if let some e := l.wrongWidth then throw e
   let (_, errors) := l.features s
   require errors.isEmpty ("\n".intercalate errors)
   require (!s.sharedMemory) "--shared-memory is not supported"
@@ -211,7 +212,6 @@ def checkMutable (s : Settings) (l : Link) (m : Module) : Result Unit := do
 
 /-- The finished file, and warnings. -/
 def link (s : Settings) (inputs : List Input) : Result (ByteArray × List String) := do
-  require (!s.wide) "wasm64 is not supported"
   require (!s.relocatable) "-r is not supported"
   let l ← resolve s.options inputs
   Settings.refuse s l
@@ -231,7 +231,6 @@ and does what the inputs say. -/
 theorem link_sound {s : Settings} {inputs : List Input} {b : ByteArray} {warnings : List String}
     (h : link s inputs = .ok (b, warnings)) : ∃ l, resolve s.options inputs = .ok l ∧ Sound s l b := by
   unfold link at h
-  obtain ⟨_, _, h⟩ := bind_ok.mp h
   obtain ⟨_, _, h⟩ := bind_ok.mp h
   obtain ⟨l, hl, h⟩ := bind_ok.mp h
   refine ⟨l, hl, ?_⟩
