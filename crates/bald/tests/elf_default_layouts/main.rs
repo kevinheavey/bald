@@ -11,6 +11,7 @@ mod empty_insert_markers;
 mod empty_label_sections;
 mod empty_load_alignment;
 mod empty_output_logical_bounds;
+mod empty_sections_past_the_file;
 mod empty_text_start_bounds;
 mod glibc_script_verbose_sweep;
 mod gnu_backend_orphans;
