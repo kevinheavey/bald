@@ -267,15 +267,7 @@ where
         if !unmet {
             continue;
         }
-        let provider = lazy.pick(entry, member);
-        if live[provider.index()] {
-            continue;
-        }
-        entries.push(QueueEntry {
-            blocked: lazy.order().blocks(provider.index(), member),
-            local: reference.local,
-            ..QueueEntry::picked(entry, provider)
-        });
+        entries.extend(QueueEntry::from_member(lazy, entry, member, live, reference.local));
     }
     Ok(())
 }

@@ -37,9 +37,12 @@ assume the site's role as a call or pointer and the supplied placement.
   that the reference loads. `order_matters` has two providers of one name,
   and there another order loads fewer members. `Run.ordered` adds that if
   the members then come in the order of the archives, GNU ld also loads
-  them in that order. Bald's extraction code also uses any order until it
-  notices such a name or finds its members out of order. That it does is
-  not proved yet.
+  them in that order. `Queued.same` and `Queued.ordered` say the same for a
+  linker that works through a queue, if the queue starts with every open
+  demand and gets those of each loaded member. Bald's drain has this form
+  until it notices a name with two providers or finds its members out of
+  order. Its [steps](aeneas.md#small-crates-from-one-catalog) are proved one
+  by one. That the loop around them is such a queue is not proved yet.
 * [losers_exact](../verification/LinkResolveCorrect.lean) says a section is
   masked exactly when it belongs to a group preceded by another group of
   the same signature. Every member of a losing group is removed before

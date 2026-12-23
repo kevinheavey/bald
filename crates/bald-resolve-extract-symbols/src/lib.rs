@@ -182,16 +182,11 @@ where
                 if gnu && chosen.group_shadow(lazy.order(), entry, member, local) {
                     continue;
                 }
-                let provider = lazy.pick(entry, member);
-                if live[provider.index()] {
+                // The ordered drain must keep rejecting shared definitions.
+                let Some(reference) = QueueEntry::from_member(lazy, entry, member, live, LLD && local()) else {
                     continue;
-                }
-                entries.push(QueueEntry {
-                    blocked: lazy.order().blocks(provider.index(), member),
-                    // The ordered drain must keep rejecting shared definitions.
-                    local: LLD && local(),
-                    ..QueueEntry::picked(entry, provider)
-                });
+                };
+                entries.push(reference);
                 if want_why {
                     member_causes.push((rename(name).unwrap_or(name), referrer));
                 }
