@@ -307,6 +307,14 @@ theorem keeps_pinned (word : Slice Std.U8) (shdr : bald_elf_abi.Shdr) (candidate
     keeps_pin word shdr false false = ok (pinned (bytes word) shdr.sh_type.val shdr.sh_flags.val) := by
   simp only [keeps_pin,candidate,bind_ok,ite_true,Bool.false_eq_true,ite_false,pinned_exact]
 
+/-- In a program, exactly these candidates are roots. -/
+theorem root_exact (word : Slice Std.U8) (shdr : bald_elf_abi.Shdr) (alloc : Bool) (candidate : is_pinned word shdr = ok true) :
+    pin_is_root word shdr alloc false false false = ok (pinned (bytes word) shdr.sh_type.val shdr.sh_flags.val) := by
+  have test : shdr.sh_flags &&& 2147483648#u64 = 0#u64 ↔ shdr.sh_flags.val &&& 0x80000000 = 0 := clear _ _
+  by_cases out : shdr.sh_flags.val &&& 0x80000000 = 0
+  · simp [pin_is_root,bitExclude,lift,test,out,keeps_pinned word shdr candidate]
+  · simp [pin_is_root,bitExclude,lift,test,out,pinned]
+
 open LinkObjects LinkReference
 
 /-- The names that the reference keeps are among them. -/
@@ -336,6 +344,7 @@ theorem within_name (n : List Nat) (h : kept n = true) : Spared.keepName n = tru
 #print axioms pinned_exact
 #print axioms noted
 #print axioms keeps_pinned
+#print axioms root_exact
 #print axioms covers_name
 #print axioms within_name
 end SectionPins

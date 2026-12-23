@@ -309,7 +309,7 @@ functions of Bald have a theorem, for any input:
 
 | Function | Theorem | What it says |
 | --- | --- | --- |
-| `is_pinned`, `keeps_pin` | [keeps_pinned](../verification/aeneas/SectionPins.lean) | As GNU ld with its own script, Bald keeps a section for its flags, its type or its name. That covers the names that the reference keeps |
+| `is_pinned`, `pin_is_root` | [noted, root_exact](../verification/aeneas/SectionPins.lean) | As GNU ld with its own script, Bald keeps a section for its flags, its type or its name. That covers the names that the reference keeps |
 | `symbol_edge` | [edge_exact](../verification/aeneas/SymbolEdge.lean) | A relocation gives an edge to its symbol if that is global, else to the section that defines it |
 | `definition_section` | [definition_exact](../verification/aeneas/SymbolEdge.lean) | A global symbol leads to the section that its definition names, in the file of the definition |
 | `scan_rows` | [rows_exact](../verification/aeneas/ScanRows.lean) | The scan of a relocation table notes the edge of each relocation, and no other |
@@ -327,8 +327,8 @@ functions of Bald have a theorem, for any input:
 
 * `scan_records` as a whole, `merge_edges` and `terminator_edges`. They translate. The rest of `scan_section`
   only fetches the data.
-* `prepare_gc`, which calls `definition_section` for each global symbol that an edge uses, and makes
-  roots of the kept sections. It is one parallel closure over several tables.
+* `prepare_gc`, which calls `definition_section` for each global symbol that an edge uses, and calls
+  `pin_is_root` for each pinned section. It is one parallel closure over several tables.
 * `StartStop`, for references to `__start_x`.
 * That `gc_early`, `gc_drain` and `gc_finish` run these parts in this order.
 
