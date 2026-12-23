@@ -245,7 +245,7 @@ jobs:
             --test musl --test glibc --test static_cpp --test executable_exports --test pie_local \
             --test hosted_dynamic --test hosted_ifunc --test hosted_replacement --test hosted_shared --test proc_macro --test hosted_tls \
             --test hosted_winner --test hosted_versions --test hosted_script --test hosted_transitive --test hosted_cpp \
-            --test hosted_order --test hosted_cpp_release --test hosted_archive_graph \
+            --test hosted_order --test hosted_cpp_release --test hosted_archive_graph --test hosted_rust \
             --test hosted_service --test hosted_totals --test hosted_vtables |
             jq -r 'select(.reason == "compiler-artifact" and .profile.test and .executable) | "\(.target.name)\t\(.executable)"')
           BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/release/examples/link_snapshot" \
@@ -253,7 +253,7 @@ jobs:
           from concurrent.futures import ThreadPoolExecutor, as_completed
           import subprocess, sys
           items = [line.split("\t", 1) for line in sys.argv[1].splitlines() if line]
-          assert len(items) == 24, f"expected 24 hosted test binaries, got {len(items)}"
+          assert len(items) == 25, f"expected 25 hosted test binaries, got {len(items)}"
           def run_one(item):
               name, exe = item
               proc = subprocess.run([exe, "--ignored", "--test-threads=1"],
@@ -830,6 +830,7 @@ jobs:
       - name: Full differential and semantic campaign
         env:
           FUZZ_SECS: 20
+          BALD_SKIP_ALLOWLIST: .github/skips/linux-deep-tests.txt
         run: |
           # New cases in each run, the same ones in a rerun. Campaigns count up
           # from the seed, so leave room between runs.

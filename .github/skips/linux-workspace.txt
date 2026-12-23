@@ -1,0 +1,7 @@
+# What the workspace crates' tests may skip on Linux in ci-workspace.yml: one
+# regular expression per line, matched against a skip's whole message. A skip
+# that no line matches fails the job (scripts/test-skip-census.py).
+
+# Tests of the ELF validator against a release linker: deep-validation.yml
+# builds one and runs them.
+skipping: BALD_INTERNAL_TEST_(GC_LINKER|VALIDATOR) is not set

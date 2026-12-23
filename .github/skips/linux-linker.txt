@@ -1,0 +1,63 @@
+# What the linker tests may skip on Linux in ci-workspace.yml: one regular
+# expression per line, matched against a skip's whole message. A skip that no
+# line matches fails the job (scripts/test-skip-census.py). A line needs a
+# reason that no package of the pinned Ubuntu removes.
+
+# Runs on macOS, and Apple's tools.
+skipping: (not|requires|needs) a macOS arm64 host.*
+skipping: needs native Mach-O execution
+skipping: lipo unavailable .*
+skipping: no (macOS )?SDK \(xcrun .*
+skipping: Apple linker required .*
+skipping: native macOS libLTO required
+skipping: no kept copy of (a plain|an incremental) output on this host
+
+# Windows, MSVC and its SDK.
+skipping: MSVC compiler unavailable
+skipping: requires (x86_64|i686)-pc-windows-msvc and (the|an) MSVC SDK.*
+skipping: requires the MSVC SDK and llvm-readobj
+skipping: requires native (Windows|MSVC link\.exe) .*
+skipping: execution: the process-detach status override requires native Windows
+skipping: COFF/.*: requires (system-windows|manifest_tool|libxml2|diasdk)
+skipping: PE32 (runtime assertion requires Windows|loader run on this host)
+# The mingw-w64 CRT tests run in ci-linux.yml, with the CRT they come from.
+skipping: (x86_64|i686)-w64-mingw32-gcc has mingw-w64 11; these tests need 15, .*
+
+# Fixes in a Rust newer than rust-toolchain.toml's.
+skipping: .*requires (llvm-nm and )?the upstream Rust 1\.\d+ compiler
+
+# Newer than Ubuntu 24.04's GCC 14, LLVM 18, glibc 2.39 and binutils 2.42.
+skipping: [\w-]+: requires GCC 1[5-9], found GCC 14
+skipping: no GCC 15 or later
+skipping: .*: requires LLVM (19|[2-9]\d) or later
+skipping: .*/LLVMgold\.so has no \S+ option
+skipping: needs clang (19|[2-9]\d) or newer
+skipping: mixed wasm64 table32/table64 fixtures need Clang \d+ or newer
+skipping: set BALD_TEST_NEWER_LLVM to a newer LLVM's prefix .*
+skipping: this assembler (refuses|leaves|does not|has no) .*
+skipping: needs glibc 2\.\d+'s loader behaviour .*
+skipping: needs .*glibc_at_least\(2, 4\d\)
+skipping: needs t\.llvm_at_least\((19|[2-9]\d)\)
+skipping: .*: loader (lacks|has no) .*
+skipping: .*: system glibc predates this version tag
+skipping: IFUNC argument bounds: glibc sys/ifunc\.h lacks __ifunc_hwcap
+skipping: GNU ld 2\.44 has no sysroot-relative default directories; checking bald alone
+
+# LLVM built with assertions, which nobody packages.
+skipping: .*: requires an assertions-enabled LLVM build
+skipping: needs t\.llvm_assertions_enabled\(\)
+# The job runs as root.
+skipping: COFF/.*: requires non-root-user
+# Configurations of Wild's suite that tests/elf_wild_suite reviewed, each with
+# its reason.
+skipping: elf/x86_64/.*
+
+# The runner's kernel and CPUs.
+skipping: no FUSE device
+skipping: guard check: AF_ALG HMAC unavailable
+skipping: this host is too narrow for the two-stage route
+skipping: cannot link bald beside no helper: Invalid cross-device link .*
+
+# References the job does not build.
+skipping: no reference mold \(set BALD_MOLD\)
+skipping: .*/reloc-grid/binutils-.* missing \(scripts/reloc-grid/fetch-binutils\.sh\)

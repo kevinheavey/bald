@@ -45,7 +45,7 @@ format=$!
 
 for check in check-crate-size check-wildcard-imports check-path-attributes check-include-macros \
     check-env-reads check-pub-use check-rayon-in-once check-publish-deps check-git-size \
-    check-lockfiles; do
+    check-lockfiles check-skip-messages check-test-runners; do
     echo "check-before-commit: $check"
     python3 "scripts/$check.py" || fail "$check"
 done
