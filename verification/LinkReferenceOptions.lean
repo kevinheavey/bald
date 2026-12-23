@@ -425,7 +425,9 @@ def parse (s : State) : List String → ResultOf State
     return s
   | "--" :: rest => do
     if !s.groups.isEmpty then invalid "-- inside a group"
-    return s.link fun j => {j with inputs := j.inputs ++ rest.map (.literal · s.flags)}
+    -- GNU ld ignores them, and lld has no such option.
+    if !rest.isEmpty then invalid s!"words after --: {rest}"
+    return s
   | arg :: rest => do
     if let some raw := longName arg then
       let (name,value) := cut raw
@@ -450,6 +452,8 @@ def parse (s : State) : List String → ResultOf State
     if arg.length > 2 then return ← parse (← apply s name (f · (arg.drop 2).toString)) rest
     let value::tail := rest | invalid s!"missing argument to {arg}"
     parse (← apply s name (f · value)) tail
+
+#guard (parse {} ["a.o","--"]).isOk && !(parse {} ["a.o","--","b.o"]).isOk
 
 /-- Settle the output kind once every option has been read. A PIE
 without an interpreter has to relocate itself. -/

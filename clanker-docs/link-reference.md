@@ -428,7 +428,8 @@ python3 verification/link_pic.py "$ref" --bald target/debug/bald-elf
 ```
 
 For a direct link, supply a new output filename. Options may appear
-among the input files. Use `--` to end option processing. You may mix
+among the input files. The linker refuses words after `--`, because GNU ld ignores them. Write `./-x` for a
+file called `-x`. You may mix
 objects, regular and thin GNU archives, [BSD archives](#bsd-archives) and explicit groups. By default a consecutive
 run of lazy archives forms one search group. Use `--start-group` and
 `--end-group` to set boundaries explicitly. [A mixed group](#mixed-archive-groups)
