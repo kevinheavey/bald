@@ -154,3 +154,30 @@ fn repeated_objects_update_every_contribution() {
         }
     }
 }
+
+/// A zero-fill size near the address space's end must not wrap round into
+/// the room a patch has left, over the data that follows.
+#[test]
+fn a_huge_zerofill_size_does_not_wrap_into_the_free_room() {
+    skip_unless!(tools());
+    let t = Project::new();
+    t.compile("a", ".text\n.globl _f\n_f: ret\n.zerofill __DATA,__bss,_room,16,2\n.subsections_via_symbols\n");
+    let path = t.path().join("a.o");
+    let object = std::fs::read(&path).unwrap();
+    for incremental in [false, true] {
+        std::fs::write(&path, &object).unwrap();
+        t.agrees(&["a.o"], incremental);
+        let mut huge = object.clone();
+        // `section_64.size` follows the two 16-byte names and the address.
+        let name = huge.windows(16).position(|bytes| bytes == b"__bss\0\0\0\0\0\0\0\0\0\0\0").unwrap();
+        huge[name + 44..name + 48].copy_from_slice(&u32::MAX.to_le_bytes());
+        std::fs::write(&path, huge).unwrap();
+        let output = t.link(&["a.o"], incremental, false);
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(!error.contains("panicked") && !error.contains("patch-link"), "{error}");
+        if output.status.success() {
+            let bytes = std::fs::read(t.path().join("out")).unwrap();
+            assert!(section(&bytes, "__bss").unwrap().size >= u64::from(u32::MAX) << 32, "{error}");
+        }
+    }
+}
