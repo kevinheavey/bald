@@ -91,7 +91,9 @@ fn arm64_relative_relocation_accepts_absolute_targets() {
     let Some(f) = Fixture::with_tools(&[]) else { return };
     let object = f.cc("relative", ".text\n.globl entry\nentry:ret\n.data\n.long absolute-.\n", Arch::Arm64);
     let absolute = f.cc("absolute", ".globl absolute\n.set absolute,42\n", Arch::Arm64);
-    for flags in [&[][..], &["/incremental"]] {
+    // Within 2 GiB of the absolute address: farther is refused.
+    let base = "/base:0x10000000";
+    for flags in [&[base][..], &[base, "/incremental"]] {
         let image = bald(&f, "relative", &[&object, &absolute], flags);
         let site = u64::from(image.find(b".data").unwrap().rva);
         assert_eq!(
