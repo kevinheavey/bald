@@ -42,8 +42,11 @@ CLANG = "clang --target=x86_64-w64-mingw32 -fuse-ld=lld"
 CLANGXX = "clang++ --target=x86_64-w64-mingw32 -fuse-ld=lld"
 CLANG32 = "clang --target=i686-w64-mingw32 -fuse-ld=lld"
 MSVC = "clang --target=x86_64-pc-windows-msvc -fuse-ld=lld -nostdlib"
+MSVC32 = MSVC.replace("x86_64", "i686")
 WINDRES = "x86_64-w64-mingw32-windres"
 DLLTOOL = "llvm-dlltool -m i386:x86-64"
+# The names in a DLL do not have the size of the arguments.
+DLLTOOL32 = "llvm-dlltool -m i386 -k"
 # GNU ld for the target that -m names.
 GNU = {"i386pep": "x86_64-w64-mingw32-ld", "i386pe": "i686-w64-mingw32-ld"}
 # Bald has two layouts. By default it picks one by whether there is debug
@@ -59,7 +62,7 @@ LATER = {
          "dll-definitions", "dll-rebased", "cxx-dll-gcc", "cxx-dll-clang"),
     # Data of the shared libstdc++, imported by address.
     37: ("cxx-gcc", "cxx-optimized", "cxx-clang", "cxx-sections", "cxx-threads-shared"),
-    39: ("hello-i386", "hello-i386-clang", "dll-i386", "cxx-i386"),
+    39: ("dll-i386", "cxx-i386"),
 }
 
 # Options that must not change what a program does. Each group is used with
@@ -113,6 +116,11 @@ def cases():
     kernel = [f"{DLLTOOL} -d S/kernel32.def -l kernel32.lib"]
     yield Case("bare-msvc", kernel + bare(MSVC, "obj"),
                [f"{MSVC} -Wl,-entry:start,-subsystem:console ../bare.obj ../more.obj ../kernel32.lib -o out.exe"],
+               7, linkers=DRIVERS, expect=answer)
+    yield Case("bare-i386", bare(CLANG32, "o"),
+               [f"{CLANG32} -nostdlib -Wl,-e,_start ../bare.o ../more.o -lkernel32 -o out.exe"], 7, expect=answer)
+    yield Case("bare-i386-msvc", [f"{DLLTOOL32} -d S/kernel32-i386.def -l kernel32.lib"] + bare(MSVC32, "obj"),
+               [f"{MSVC32} -Wl,-entry:start,-subsystem:console ../bare.obj ../more.obj ../kernel32.lib -o out.exe"],
                7, linkers=DRIVERS, expect=answer)
     yield Case("bare-msvc-dll", kernel + [f"{MSVC} -c S/bare_dll.c -o dll.obj", f"{MSVC} -c S/bare_user.c -o user.obj"],
                [f"{MSVC} -shared -Wl,-entry:attach ../dll.obj ../kernel32.lib -o shared.dll",
@@ -207,13 +215,13 @@ def cases():
                "library caught from main", "9", "range", "+one", "+two", "+lazy", "-lazy", "-two", "-one")
     for name, cc, compile_, link in [
             ("gcc", GXX, "", ""), ("optimized", GXX, "-O2", ""), ("static", GXX, "-O2", "-static"),
-            ("clang", CLANGXX, "-O1", ""), ("i386", GXX32, "-O1", ""),
+            ("clang", CLANGXX, "-O1", ""), ("i386", GXX32, "-O1", ""), ("i386-static", GXX32, "-O1", "-static"),
             ("sections", GXX, "-ffunction-sections -fdata-sections", "-Wl,--gc-sections -s")]:
         yield Case(f"cxx-{name}", [f"{cc} {compile_} -c S/{s}.cc -o {s}.o" for s in ("objects", "objects_main")],
                    [f"{cc} {link} ../objects.o ../objects_main.o -o out.exe"], 3, expect=objects,
                    # libstdc++'s headers name a function that its i386 library
                    # misspells. Only GNU ld ignores a name without relocations.
-                   linkers=(*BALD, "gnu") if name == "i386" else EVERYONE)
+                   linkers=(*BALD, "gnu") if "i386" in name else EVERYONE)
     for name, cc in ("gcc", GXX), ("clang", CLANGXX):
         yield Case(f"cxx-dll-{name}", [f"{cc} -DBUILDING -c S/objects.cc -o objects.o",
                                       f"{cc} -DAPART -c S/objects_main.cc -o main.o"],

@@ -12,7 +12,7 @@ variable {x : Plan} {b : ByteArray} {v : View} {r : Runtime}
 /-- `n` is the address of a target plus an addend, relative to the image. -/
 def Reaches (n : Nat) (t : Reloc.Target) (addend : Int) : Prop := 0 ≤ t.rva+addend → (n : Int) = t.rva+addend
 
-/-- The rule of IMAGE_REL_AMD64_ADDR32NB. -/
+/-- The rule of IMAGE_REL_AMD64_ADDR32NB and IMAGE_REL_I386_DIR32NB. -/
 def imageRelative : Reloc.Rule := ⟨.rva,.bytes 4 .either⟩
 
 /-- The addend of a relocation of four bytes. -/
@@ -21,14 +21,14 @@ def addend (p : Part) (q : Fixup) : Int := Reloc.extend 32 (Elf.number p.section
 /-- What the inputs say about one row of a part: its three fields, wherever a
 relocation computes them. -/
 def Asked (x : Plan) (p : Part) (i : Nat) (u : Unwind) : Prop :=
-  ∀ q ∈ p.section_.fixups.toList, Reloc.entry x.dialect .x64 q.kind = .rule imageRelative →
+  ∀ q ∈ p.section_.fixups.toList, Reloc.entry x.dialect x.job.target q.kind = .rule imageRelative →
     ∀ t, x.target p q = .ok (some t) →
       (q.offset = 12*i → Reaches u.start t (addend p q)) ∧ (q.offset = 12*i+4 → Reaches u.stop t (addend p q)) ∧
         (q.offset = 12*i+8 → Reaches u.data t (addend p q))
 
 /-- A relocated field of a part's new contents reaches its target. -/
 private theorem reaches {p : Part} {d : ByteArray} (ok : Relocated x p d) {q : Fixup} (hq : q ∈ p.section_.fixups.toList)
-    (hk : Reloc.entry x.dialect .x64 q.kind = .rule imageRelative) {t : Reloc.Target} (ht : x.target p q = .ok (some t)) :
+    (hk : Reloc.entry x.dialect x.job.target q.kind = .rule imageRelative) {t : Reloc.Target} (ht : x.target p q = .ok (some t)) :
     Reaches (Elf.number d q.offset 4) t (addend p q) := by
   obtain ⟨_,fs,e,_,values,_⟩ := ok
   obtain ⟨f,hf,offset,width,_,apply⟩ := relocated e hq hk ht
@@ -51,9 +51,9 @@ private theorem field_ok {b : ByteArray} {p n : Nat} (h : p+n ≤ b.size) : Core
 directory, with the addresses that its relocations ask for. -/
 theorem row_exact (h : Facts x b v r) {p : Part} (hp : p ∈ x.parts.toList) (rows : x.isUnwind p = true) {i : Nat}
     (inside : 12*i+12 ≤ p.section_.data.size) : ∃ u ∈ r.functions, Asked x p i u := by
-  obtain ⟨d,hd,ok⟩ := h.rows.1 p hp rows
+  obtain ⟨d,hd,ok⟩ := h.tables p hp (by simp [Plan.isTable,rows])
   have size := ok.size
-  obtain ⟨all,ha,e⟩ := bind_ok.mp h.rows.2
+  obtain ⟨all,ha,e⟩ := bind_ok.mp h.rows
   obtain ⟨us,hu,part⟩ := (mapM_mem ha).2 p (List.mem_filter.mpr ⟨hp,rows⟩)
   obtain ⟨d',hd',part⟩ := bind_ok.mp part
   cases hd.symm.trans hd'
@@ -134,8 +134,8 @@ private theorem tail_exact {m : Memory} {a : Nat} {c : X64.Record} (h : X64.reco
 `__C_specific_handler`, and gives it the data that follows in the same section. -/
 theorem handler_exact (h : Facts x b v r) {a : Nat} {c : X64.Record} (hc : X64.record (v.memory b) a = .ok c)
     {uses address data : Nat} (tail : c.tail = .handler uses address data) {p : Part} (hp : p ∈ x.parts.toList)
-    (own : x.isUnwind p = false) {q : Fixup} (hq : q ∈ p.section_.fixups.toList) (here : p.address+q.offset+4 = data)
-    (hk : Reloc.entry x.dialect .x64 q.kind = .rule imageRelative) {t : Reloc.Target} (ht : x.target p q = .ok (some t)) :
+    (own : x.isTable p = false) {q : Fixup} (hq : q ∈ p.section_.fixups.toList) (here : p.address+q.offset+4 = data)
+    (hk : Reloc.entry x.dialect x.job.target q.kind = .rule imageRelative) {t : Reloc.Target} (ht : x.target p q = .ok (some t)) :
     Reaches address t (addend p q) := by
   have full : p.section_.size ≠ 0 := by
     intro z

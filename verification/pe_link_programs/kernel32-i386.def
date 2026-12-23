@@ -1,0 +1,9 @@
+LIBRARY kernel32.dll
+EXPORTS
+    ExitProcess@4
+    GetCurrentProcess@0
+    GetCurrentProcessId@0
+    GetProcessId@4
+    GetStdHandle@4
+    RaiseException@16
+    WriteFile@20

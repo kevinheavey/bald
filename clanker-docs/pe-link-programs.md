@@ -43,7 +43,7 @@ every `.exe` and `.dll` below `DIR`.
 
 | Cases | Contents |
 | --- | --- |
-| `bare*` | No C runtime: import slots and thunks, base relocations, COMDATs, `$` section order, weak symbols. Also in MSVC style, with short import records, `/alternatename` and a DLL |
+| `bare*` | No C runtime, on x64 and i386: import slots and thunks, base relocations, COMDATs, `$` section order, weak symbols. Also in MSVC style, with short import records, `/alternatename` and a DLL |
 | `hello*` | The C runtime on x64 and i386: startup, constructors, `--gc-sections`, `-s`, debug information, a fixed base |
 | `wide*` | `-municode` and `-mwindows` |
 | `archives*` | Groups, common and weak symbols, a member that must not be loaded |
@@ -54,7 +54,7 @@ every `.exe` and `.dll` below `DIR`.
 | `throws*` | Templates that throw in two files, nested and kept exceptions, half-built objects, frames of the C library, `terminate`. Also Clang's objects with GCC's static library |
 | `cxx-msvc*` | C++ exceptions and `__try` in Microsoft's ABI, also with `.pdata` and `.rdata` merged either way |
 | `resources` | Numbered and named resources and strings |
-| `cxx*` | Streams, containers, destructor order, exceptions within a program and across a DLL, `std::thread` and `std::async` |
+| `cxx*` | Streams, containers, destructor order, exceptions within a program and across a DLL, `std::thread` and `std::async`. On i386 the unwinder finds call frames by its own symbols and not through the headers |
 
 Each case also lists lines its output must contain, so that linkers which
 agree on a wrong answer still fail.
@@ -67,7 +67,7 @@ agree on a wrong answer still fail.
   finds its data without it. Streams 15 and 16 check the tables themselves.
 - Wine 9 aligns thread-local blocks to 16 bytes at most, so the test
   asks for no more.
-- LLD rejects `cxx-i386`. Every object that includes `<iostream>` names
+- LLD rejects the `cxx-i386` programs. Every object that includes `<iostream>` names
   `_ZSt21ios_base_library_initv`, which GCC's i386 library spells with another
   underscore. No relocation uses it, so GNU ld ignores it. Bald does as well when
   called `ld`, and reports it as LLD does when called `ld.lld`.
