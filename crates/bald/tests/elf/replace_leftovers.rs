@@ -127,6 +127,34 @@ fn a_table_in_the_compilers_sections_keeps_its_places() {
     }
 }
 
+/// Assembly may run on from one section into the next, which an edit must
+/// leave next to it.
+#[test]
+fn code_that_runs_on_stays_next_to_what_it_runs_into() {
+    let split = |head: usize, tail: usize| {
+        format!(
+            "__asm__(\".section .text.g,\\\"ax\\\"\\n.globl g\\ng: mov $1, %eax\\n{}\\n\\
+             .section .text.rest,\\\"ax\\\"\\n{}\\nret\\n.previous\");",
+            "add $1, %eax;".repeat(head),
+            "add $9, %eax;".repeat(tail),
+        )
+    };
+    let (small, long_head, long_tail) = (split(1, 1), split(40, 1), split(1, 40));
+    for link in [&[][..], &["-Wl,--no-eh-frame-hdr"]] {
+        compare(
+            (&["-O1"], link),
+            &[("main.c", MAIN), ("g.c", &small), ("f.c", "int f(int x) { return x; }")],
+            &[
+                ("g.c", &long_head),
+                ("g.c", &long_tail),
+                ("f.c", "int f(int x) { while (x > 9) x -= x / 3; return x * x; }"),
+                ("g.c", &small),
+            ],
+            |image, _| printed(image),
+        );
+    }
+}
+
 #[test]
 fn an_ordinary_use_of_a_thread_local_is_reported() {
     let provider = "__thread int v = 7; int g(void) { return v; }";

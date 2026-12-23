@@ -93,7 +93,7 @@ pub fn incremental(par: &bald_par::Par, args: &LinkArgs<'_, '_>, arch: Arch, fil
         || !files.iter().any(unwinds)
     {
         let runs_on = || {
-            arch == Arch::Aarch64
+            matches!(arch, Arch::Aarch64 | Arch::X86_64 | Arch::Riscv64)
                 && par.iter(files).any(|file| !file.big_endian && bald_elf64_view::runs_on::any(file.data))
         };
         if reach::short_of_slots(par, arch, files) || runs_on() { Incremental::Replace } else { Incremental::Slots }

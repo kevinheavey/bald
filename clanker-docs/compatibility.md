@@ -909,14 +909,16 @@ compiler output; name such a table as a C identifier, or link with
 `--no-incremental`.
 
 Assembly may split code over sections and run on from one into the next.
-On AArch64 the last instruction shows it: not a branch, a trap, a
-call that ends a function with a size, or an `exit` system call (no compiled
-code, nor any in glibc, libstdc++ or libgcc, is taken for it). A link with
-such an object gives no section a slot, as for short-reach references; an
-edited object with such code links in full, and so does an edit that would
-move a function the code before it runs on into. Elsewhere the end of code
-cannot be read backwards: there, `--no-incremental` keeps such code
-together.
+The section's last bytes show it on AArch64, x86-64 and RISC-V: not a branch,
+a trap, filler, eight zeros, or a call that ends a function with a size (on AArch64 also not
+an `exit` system call). No compiled code, nor any in glibc, musl, libstdc++ or
+libgcc, is taken for it; nine of OpenSSL's x86-64 objects, with tables at the
+end of `.text`, are, which costs only speed. x86-64 instructions cannot be read
+backwards: one in 30 has an operand that looks like an end, and code that runs
+on after it is not recognized. A link with such an object gives no section a
+slot, as for short-reach references; an edited object with such code links in
+full, and so does an edit that would move a function the code before it runs on
+into. Where it is not recognized, `--no-incremental` keeps such code together.
 
 Sections placed by `-Ttext`, `-Tdata`, `--section-start` and the like may
 share a page, which has one mapping only. Where one LOAD would map over the

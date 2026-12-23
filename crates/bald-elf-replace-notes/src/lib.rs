@@ -74,14 +74,23 @@ pub fn check_uncopied(object: &Elf<'_>, had: Option<u64>) -> Result<(), String> 
     }
 }
 
-/// Whether the AArch64 code before `address` runs on into what is there,
+/// Whether the code before `address` runs on into what is there,
 /// which a patch must then leave in place.
 pub fn runs_into(image: &Elf<'_>, address: u64) -> bool {
-    image.header.machine == bald_elf_types::EM_AARCH64
-        && (address.checked_sub(4))
-            .and_then(|before| usize::try_from(image.offset_of(before)?).ok())
-            .and_then(|at| image.data.get(at..)?.first_chunk())
-            .is_some_and(|&word| bald_elf64_view::runs_on::surely(word))
+    const LAST: u64 = 16;
+    let before = |section: &&bald_elf_replace_elf::Section| {
+        section.flags & bald_elf_types::SHF_EXECINSTR != 0
+            && section.addr < address
+            && address - section.addr <= section.size
+    };
+    image.sections.iter().find(before).is_some_and(|section| {
+        let first = section.addr.max(address.saturating_sub(LAST));
+        let code = image.offset_of(first).and_then(|at| {
+            let at = usize::try_from(at).ok()?;
+            image.data.get(at..at.checked_add((address - first) as usize)?)
+        });
+        code.is_some_and(|code| bald_elf64_view::runs_on::surely(image.header.machine, code))
+    })
 }
 
 /// Each property type and its payload.
