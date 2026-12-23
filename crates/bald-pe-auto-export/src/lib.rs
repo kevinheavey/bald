@@ -153,8 +153,8 @@ mod packed_tests {
             EXCLUDED_I386_SYMBOLS,
         ];
         let lists: Vec<Vec<&str>> = groups.into_iter().map(|group| names(group).collect()).collect();
-        assert_eq!(lists.iter().map(Vec::len).collect::<Vec<_>>(), [32, 12, 9, 2, 12, 12]);
-        assert_eq!(fnv1a(format!("{lists:?}").as_bytes()), 5_170_838_078_301_122_240);
+        assert_eq!(lists.iter().map(Vec::len).collect::<Vec<_>>(), [32, 12, 10, 2, 13, 12]);
+        assert_eq!(fnv1a(format!("{lists:?}").as_bytes()), 1_150_007_165_526_193_546);
         assert_eq!(lists[3], ["_NULL_THUNK_DATA", "_iname"]);
     }
 
@@ -196,8 +196,8 @@ mod packed_tests {
                 }
             }
         }
-        assert_eq!((verdicts.len(), verdicts.iter().filter(|&&allowed| allowed == 1).count()), (246_512, 120_120));
-        assert_eq!(fnv1a(&verdicts), 13_483_645_310_674_244_445);
+        assert_eq!((verdicts.len(), verdicts.iter().filter(|&&allowed| allowed == 1).count()), (260_400, 126_764));
+        assert_eq!(fnv1a(&verdicts), 3_427_017_742_445_371_969);
         assert!(!default_allows("crt2.o", b"user", false));
         assert!(!default_allows("dir/libgcc.a(member.o)", b"user", false));
         assert!(default_allows_for::<true>("dir/libgcc.a(member.o)", b"user", false));

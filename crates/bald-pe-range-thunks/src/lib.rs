@@ -31,6 +31,9 @@ pub type RangeThunks = FxHashMap<RelocationSite, RangeThunk>;
 pub struct ImportThunks<'a> {
     pub text: Option<OutputSectionId>,
     pub offsets: FxHashMap<&'a [u8], u64>,
+    /// How much code goes into `text` after planning, which may come between
+    /// a branch and its target.
+    pub growth: u64,
 }
 
 impl<'a> ImportThunks<'a> {
@@ -45,7 +48,7 @@ impl<'a> ImportThunks<'a> {
         let offsets = (names.into_iter().enumerate())
             .map(|(i, name)| (name, aligned.get(i).copied().unwrap_or(i as u64 * stride)))
             .collect();
-        Self { text, offsets }
+        Self { text, offsets, growth: 0 }
     }
 }
 
@@ -247,7 +250,7 @@ fn prune_sites<'a>(
         sites.clear();
         return;
     }
-    sites.retain(|site| site.needs_reservation(upper, THUNK_MARGIN, unresolved));
+    sites.retain(|site| site.needs_reservation(upper, THUNK_MARGIN + imports.growth, unresolved));
     if !sites.is_empty() {
         let targets = resolve(sites);
         if sites.iter().zip(targets).all(|(site, target)| known::reaches(site, target, (sections, imports, tail))) {
@@ -270,6 +273,7 @@ pub fn place(
     imports: &ImportThunks<'_>,
 ) -> Result<RangeThunks> {
     let targets = known::targets(objects, sections, &sites, imports);
+    let thunk_margin = THUNK_MARGIN + imports.growth;
     let mut needed: Vec<_> = (sites.iter().zip(&targets))
         .map(|(site, &target)| !known::reaches(site, target, (sections, imports, *tail)))
         .collect();
@@ -284,10 +288,10 @@ pub fn place(
         .collect();
     for ((site, &target), needed) in sites.iter().zip(&targets).zip(&mut needed) {
         *needed |= active_outputs.contains(&sections.placements[site.object][site.section].out)
-            && !known::reaches_with_margin(site, target, (sections, imports, *tail), THUNK_MARGIN);
+            && !known::reaches_with_margin(site, target, (sections, imports, *tail), thunk_margin);
     }
     if needed.iter().all(|&needed| needed) {
-        return place_reserved(objects, sections, text, sites, tail, THUNK_MARGIN);
+        return place_reserved(objects, sections, text, sites, tail, thunk_margin);
     }
     // Islands can move a later target across a short branch's boundary.
     // Re-plan from the input placements until every remaining direct branch
@@ -295,7 +299,7 @@ pub fn place(
     let offsets: Vec<Vec<_>> = sections.placements.iter().map(|file| file.iter().map(|p| p.off).collect()).collect();
     let sizes: Vec<_> = sections.outsecs.iter().map(|section| section.size).collect();
     let original_tail = *tail;
-    let mut margin = THUNK_MARGIN;
+    let mut margin = thunk_margin;
     loop {
         let active = sites.iter().zip(&needed).filter(|(_, needed)| **needed).map(|(site, _)| site.clone()).collect();
         let thunks = place_reserved(objects, sections, text, active, tail, margin)?;

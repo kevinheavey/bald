@@ -120,7 +120,9 @@ impl Image {
             let size = generated * export::SIZE;
             prepared.outsecs.push(OutSec::unplaced(export::SECTION, export::CHARACTERISTICS, 4, size, true));
             // After `.text`, as lld-link orders its sections.
-            let text = prepared.order.iter().position(|out| prepared.outsecs[out.index()].name == b".text");
+            // Or after the section a `/merge` put `.text` in.
+            let text = prepared.out_index.get(b".text".as_slice());
+            let text = prepared.order.iter().position(|out| Some(out) == text);
             prepared.order.insert(text.map_or(0, |at| at + 1), id);
             if !prepared.reserves.is_empty() {
                 prepared.reserves.push((0, 0));

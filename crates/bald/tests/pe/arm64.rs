@@ -1266,3 +1266,181 @@ fn arm64ec_library_with_both_bodies_of_a_function_provides_one() {
         assert!(!holds(0x6464_6464), "{name}: the x64 body was loaded too");
     }
 }
+
+/// The load configuration an ARM64EC image needs, assembled.
+fn arm64ec_config(t: &P) -> PathBuf {
+    let config = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/pe_upstream/lld/fixtures/lld/test/COFF/Inputs/loadconfig-arm64ec.s"),
+    )
+    .unwrap();
+    t.assemble("config", "arm64ec-windows", &config)
+}
+
+/// An ARM64EC import library of `count` functions `i0`, `i1`, ...
+fn arm64ec_imports(t: &P, count: usize) -> PathBuf {
+    let names: String = (0..count).map(|i| format!("i{i}\n")).collect();
+    let def = write_fixture(t.path("i.def"), format!("LIBRARY i.dll\nEXPORTS\n{names}"));
+    let library = t.path("i.lib");
+    run(Command::new("llvm-lib")
+        .arg("/machine:arm64ec")
+        .arg(format!("/def:{}", def.display()))
+        .arg(format!("/out:{}", library.display())));
+    library
+}
+
+const ICALL_HELPER: &str = ".section .text,\"xr\",discard,\"#__icall_helper_arm64ec\"\n\
+     .globl \"#__icall_helper_arm64ec\"\n.p2align 2\n\"#__icall_helper_arm64ec\": ret\n\
+     .weak_anti_dep __icall_helper_arm64ec\n.set __icall_helper_arm64ec, \"#__icall_helper_arm64ec\"\n";
+
+/// An ARM64EC branch to an import's thunk is as short as any: planning took
+/// the thunk to be at the start of `.text`, in reach, and the link failed.
+/// The import thunks also move the code merged into `.text` behind them, out
+/// of the reach planning had found it in.
+#[test]
+fn arm64ec_branches_reach_past_import_thunks() {
+    let Some(t) = P::with_tools() else { return };
+    if !has("llvm-lib") {
+        return;
+    }
+    let config = arm64ec_config(&t);
+    let helper = t.assemble("helper", "arm64ec-windows", ICALL_HELPER);
+    let filler =
+        |bytes: usize| format!(".section .text,\"xr\",discard,\"#fl\"\n.globl \"#fl\"\n\"#fl\": .space {bytes}\n");
+    let start = |branch: &str| format!(".text\n.globl \"#main\"\n.p2align 2\n\"#main\": {branch}\nret\n");
+    let far = format!("{}{}", start("tbz w0, #0, \"#i0\""), filler(40000));
+    let words: String = (0..100).map(|i| format!(".quad \"#i{i}\"\n")).collect();
+    let merged = format!(
+        "{}{}.section .wowthk$aa,\"xr\",discard,wt\n.globl wt\n.p2align 2\nwt: ret\n.section .rdata,\"dr\"\n{words}",
+        start("tbz w0, #0, wt"),
+        filler(0x7f00)
+    );
+    let library = arm64ec_imports(&t, 100);
+    for (name, source) in [("far", far), ("merged", merged)] {
+        let code = t.assemble(name, "arm64ec-windows", &source);
+        let exe = t.path(name).with_extension("exe");
+        run(bald_msvc("#main", &exe)
+            .args(["/machine:arm64ec", "/opt:noref,noicf"])
+            .args([&code, &helper, &library, &config]));
+        // The `tbz` goes to a thunk near it: adrp, add, br x16.
+        let text = pe_section_bytes(&exe, b".text");
+        let branch = (0..text.len() - 3)
+            .step_by(4)
+            .find(|&at| Le::get_at::<u32>(&text, at) & 0xff00_0000 == 0x3600_0000)
+            .unwrap();
+        let field = (Le::get_at::<u32>(&text, branch) >> 5) & 0x3fff;
+        let thunk = branch as i64 + (i64::from(field) << 50 >> 50) * 4;
+        assert_eq!(Le::get_at::<u32>(&text, thunk as usize + 8), 0xd61f_0200, "{name}: br x16");
+    }
+}
+
+/// Clang defines `__icall_helper_arm64ec` as an alias of its ARM64EC name.
+/// Check thunks further than a branch from the helper are extended only if
+/// the link finds it: under the alias, it did not, and failed.
+#[test]
+fn arm64ec_check_thunks_reach_a_far_aliased_helper() {
+    let Some(t) = P::with_tools() else { return };
+    if !has("llvm-lib") {
+        return;
+    }
+    let config = arm64ec_config(&t);
+    let far = format!(
+        "{ICALL_HELPER}.section .text,\"xr\",discard,\"#main\"\n.globl \"#main\"\n.p2align 2\n\"#main\": .space 0x8000000\n\
+         ret\n.section .rdata,\"dr\"\n.quad \"#i0\"\n"
+    );
+    let code = t.assemble("far", "arm64ec-windows", &far);
+    let library = arm64ec_imports(&t, 1);
+    let exe = t.path("far.exe");
+    run(bald_msvc("#main", &exe).args(["/machine:arm64ec", "/opt:noref"]).args([&code, &library, &config]));
+}
+
+/// x64 code's `__imp_f` is `f`'s entry in the import address table, not the
+/// auxiliary one ARM64EC code reads: that is what `/guard:cf` lists where an
+/// x64 object takes the import's address.
+#[test]
+fn arm64ec_guard_iat_table_lists_the_entries_x64_code_reads() {
+    let Some(t) = P::with_tools() else { return };
+    if !has("llvm-lib") {
+        return;
+    }
+    let config = arm64ec_config(&t);
+    let helper = t.assemble("helper", "arm64ec-windows", ICALL_HELPER);
+    let feature = ".globl @feat.00\n.set @feat.00, 0x800\n";
+    let listed = ".section .giats$y,\"dr\"\n.symidx __imp_i0\n";
+    let x64 = t.assemble(
+        "x64",
+        "x86_64-windows",
+        &format!("{feature}.text\n.globl xf\nxf: movq __imp_i0(%rip), %rax\nret\n{listed}"),
+    );
+    let code = format!(
+        "{feature}.text\n.globl \"#main\"\n.p2align 2\n\"#main\": adrp x8, __imp_i0\nldr x8, [x8, :lo12:__imp_i0]\nret\n"
+    );
+    let library = arm64ec_imports(&t, 1);
+    for both in [false, true] {
+        let code = t.assemble("code", "arm64ec-windows", &format!("{code}{}", if both { listed } else { "" }));
+        let exe = t.path("guarded.exe");
+        run(bald_msvc("#main", &exe)
+            .args(["/machine:arm64ec", "/guard:cf", "/include:xf"])
+            .args([&code, &x64, &helper, &library, &config]));
+        let headers = readobj(&["--file-headers", "--coff-load-config"], &exe);
+        let hex = |value: &str| u64::from_str_radix(value.trim().trim_start_matches("0x"), 16).unwrap();
+        let field = |name: &str| hex(headers.lines().find_map(|line| line.trim().strip_prefix(name)).unwrap());
+        let (table, _) = pe_data_directory(&exe, 12);
+        let entries: Vec<u64> = (headers.split("GuardIatTable [").nth(1).unwrap().split(']').next().unwrap())
+            .split_whitespace()
+            .map(hex)
+            .collect();
+        assert!(entries.contains(&(field("ImageBase:") + u64::from(table))), "{table:#x} not in {entries:x?}");
+        assert_eq!(entries.len(), 1 + usize::from(both), "{entries:x?}");
+    }
+}
+
+/// `/merge:.text` takes the code to a section of another name, whose x64
+/// code and export thunks the code map still tells apart.
+#[test]
+fn arm64ec_text_may_be_merged_into_another_section() {
+    let Some(t) = P::with_tools() else { return };
+    if !has("llvm-lib") {
+        return;
+    }
+    let config = arm64ec_config(&t);
+    let helper = t.assemble("helper", "arm64ec-windows", ICALL_HELPER);
+    let code = t.assemble(
+        "code",
+        "arm64ec-windows",
+        ".text\n.globl \"#main\"\n.p2align 2\n\"#main\": ret\n.section .rdata,\"dr\"\n.quad \"#i0\"\n",
+    );
+    let x64 = t.assemble("x64", "x86_64-windows", ".text\n.globl xf\nxf: ret\n");
+    let library = arm64ec_imports(&t, 1);
+    let exe = t.path("merged.exe");
+    run(bald_msvc("#main", &exe)
+        .args(["/machine:arm64ec", "/merge:.text=.foo", "/include:xf"])
+        .args([&code, &x64, &helper, &library, &config]));
+    let map = readobj(&["--coff-load-config"], &exe);
+    let (foo, _) = pe_section(&exe, b".foo");
+    let map = map.split("CodeMap [").nth(1).unwrap().split(']').next().unwrap();
+    assert!(map.contains(&format!("0x{foo:X}")) && map.contains("ARM64EC") && map.contains("X64"), "{map}");
+}
+
+/// Nothing extends an `adr` (±1 MiB): an incremental layout must not put
+/// growth room between it and its target. `/debug` turns one on.
+#[test]
+fn arm64_incremental_layout_keeps_adr_targets_in_reach() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    for (section, filler) in [(".data", 600_000), (".text$z,\"xr\"", 1_048_000)] {
+        let object = t.cc_target(
+            "aarch64-pc-windows-msvc",
+            "adr.s",
+            &format!(
+                ".text\n.globl entry\nentry: adr x0, target\nret\n.section .text$a,\"xr\"\n.space {filler}\n\
+                 .section {section}\n.globl target\ntarget: .long 7\n"
+            ),
+        );
+        for flag in ["/debug", "/incremental"] {
+            run(uncached(bald_executable())
+                .args(["-flavor", "link", "/entry:entry", "/subsystem:console", "/opt:noref", flag])
+                .path_arg("/out", &t.path("adr.exe"))
+                .arg(&object));
+        }
+    }
+}

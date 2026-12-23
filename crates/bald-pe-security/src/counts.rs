@@ -222,7 +222,9 @@ pub(super) fn direct<'a, 'p: 'a>(
                     }
                     None => {
                         let object = &objects[*oi];
-                        by_name(object.symbol_name(&object.symbols[id.index()]), kind, kind == 0 && !*explicit)
+                        let name = object.symbol_name(&object.symbols[id.index()]);
+                        by_name(name, kind, kind == 0 && !*explicit)
+                            .map(|rva| rva.map(|rva| imports.seen_by(object, name, rva)))
                     }
                 },
                 Target::Named(name) => by_name(name, kind, kind == 0),

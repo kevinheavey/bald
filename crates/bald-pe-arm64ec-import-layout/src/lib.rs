@@ -450,13 +450,16 @@ fn place_thunks(
     let owners: Vec<(u64, Range, bool)> =
         islands.iter().map(|island| (island.start, island.range, island.own)).collect();
     contributions.extend(islands);
-    let helper = bald_pe_arm64ec_thunks::definitions(objects, &prepared.placements, [ICALL_HELPER])
-        .get(ICALL_HELPER)
-        .map(|&(section, value, _)| {
-            let (out, offset) = position(prepared, section);
-            let range = Range::of_section(&objects[section.object().index()], section.section().index());
-            (out, offset + u64::from(value), range)
-        });
+    // Clang defines a C function under its ARM64EC name, and the plain one as
+    // an alias.
+    let mangled = bald_pe_arm64ec_names::mangled(ICALL_HELPER).unwrap_or_default();
+    let helpers =
+        bald_pe_arm64ec_thunks::definitions(objects, &prepared.placements, [ICALL_HELPER, mangled.as_slice()]);
+    let helper = (helpers.get(ICALL_HELPER).or_else(|| helpers.get(mangled.as_slice()))).map(|&(section, value, _)| {
+        let (out, offset) = position(prepared, section);
+        let range = Range::of_section(&objects[section.object().index()], section.section().index());
+        (out, offset + u64::from(value), range)
+    });
     // A check thunk out of its helper's reach is extended, which moves what
     // follows: until none more is.
     let layout = loop {

@@ -145,5 +145,5 @@ pub(super) fn reaches(
     target: Option<Destination>,
     plan: (&SectionPlan<'_>, &ImportThunks<'_>, u64),
 ) -> bool {
-    reaches_with_margin(site, target, plan, 0)
+    reaches_with_margin(site, target, plan, plan.1.growth)
 }

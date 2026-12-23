@@ -14,6 +14,10 @@ use bald_pe_write_plan::{DebugPlan, OutSec, codeview_guid_and_digests};
 use bald_pe_write_types::OutputSectionId;
 use bstr::BString;
 use rustc_hash::FxHashMap;
+/// The most ARM64EC code an import brings: its thunk and its extended check
+/// thunk (`bald_pe_arm64ec_import_layout`).
+const ARM64EC_IMPORT_CODE: u64 = 12 + 28;
+
 pub(super) struct SyntheticPlan {
     pub delay_layout: Option<crate::DelayLayout>,
     pub thunk_base: u64,
@@ -66,8 +70,15 @@ pub(super) fn plan(
     let debug_plan = add_debug_section(par, objects, source_imports, sections, opts)?;
     let arm64_range_thunks =
         if matches!(opts.machine, IMAGE_FILE_MACHINE_ARM64 | bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC) {
-            let names = imports.thunk_syms.iter().map(|name| name.as_slice());
-            let import_thunks = ImportThunks::new(text_idx, names, &thunk_offsets, thunk_layout.0);
+            // An ARM64EC image's import thunks are not placed yet, and will
+            // move the code merged into `.text` after its own.
+            let import_thunks = if opts.machine == IMAGE_FILE_MACHINE_ARM64 {
+                let names = imports.thunk_syms.iter().map(|name| name.as_slice());
+                ImportThunks::new(text_idx, names, &thunk_offsets, thunk_layout.0)
+            } else {
+                let count = imports.idata.slot_off.len() + imports.delay.slots.len();
+                ImportThunks { growth: count as u64 * ARM64EC_IMPORT_CODE, ..ImportThunks::default() }
+            };
             reserve_arm64_range_thunks(
                 objects,
                 sections,
@@ -301,7 +312,7 @@ fn reserve_arm64_range_thunks(
     (section_align, unresolved, imports, tail_reserves): (u64, Unresolved<'_>, &ImportThunks<'_>, bool),
     thunk_base: &mut u64,
 ) -> Result<RangeThunks> {
-    let extra = if text_idx.is_none() { section_align } else { 0 };
+    let extra = if text_idx.is_none() { section_align } else { 0 } + imports.growth;
     let sites = bald_pe_range_thunks::sites(
         objects,
         sections,

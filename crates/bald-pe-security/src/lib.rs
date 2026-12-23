@@ -189,7 +189,7 @@ pub fn reserve(
                 .and_then(|v| v.checked_add(0x1000))
                 .context("CFG provisional address overflow")?;
         }
-        let imports = bald_pe_image_layout::symbols::import_addresses(prepared);
+        let imports = bald_pe_image_layout::symbols::provisional_import_addresses(prepared);
         let full = || -> Result<Vec<usize>> {
             let symbols = bald_pe_image_layout::symbols::resolve(par, objects, opts, prepared)?;
             let weak = prepared.local_weak.iter().enumerate().map(|(index, alias)| (alias.name, index)).collect();
@@ -493,7 +493,8 @@ fn target_rva(
                     .then_some(symbols.local_rvas[*oi][id.index()])
             } else {
                 let typed = kind == 0 && !*explicit;
-                named(name, kind, typed, objects, prepared, lookup, imports)
+                let rva = named(name, kind, typed, objects, prepared, lookup, imports)?;
+                Some(imports.seen_by(&objects[*oi], name, rva))
             }
         }
         Target::Named(name) => named(name, kind, kind == 0, objects, prepared, lookup, imports),

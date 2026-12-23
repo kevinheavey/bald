@@ -75,6 +75,17 @@ impl ImportAddresses {
     pub fn x64_slots(&self) -> Option<&FxHashMap<BString, u64>> {
         (!self.x64_slots.is_empty()).then_some(&self.x64_slots)
     }
+
+    /// The address `name` has in `object` where the image's other code has
+    /// it at `rva`: x64 code's `__imp_` names have their own.
+    pub fn seen_by(&self, object: &CoffObject<'_>, name: &[u8], rva: u64) -> u64 {
+        let slot = || {
+            let import = name.strip_prefix(b"__imp_")?;
+            (self.slots.get(import) == Some(&rva)).then(|| self.x64_slots.get(import).copied())?
+        };
+        let x64 = object.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_AMD64;
+        if x64 { slot().unwrap_or(rva) } else { rva }
+    }
 }
 
 pub fn resolve<'a>(
@@ -582,6 +593,16 @@ pub fn resolve_absolute_aliases<'a>(
             break;
         }
     }
+}
+
+/// [`import_addresses`] for a count of distinct addresses before layout: in
+/// an ARM64EC image, x64 code's `__imp_` names have slots of their own.
+pub fn provisional_import_addresses(prepared: &Prepared<'_>) -> ImportAddresses {
+    let mut imports = import_addresses(prepared);
+    if prepared.arm64ec {
+        imports.x64_slots = imports.slots.iter().map(|(name, &slot)| (name.clone(), slot | 1 << 62)).collect();
+    }
+    imports
 }
 
 pub fn import_addresses(prepared: &Prepared<'_>) -> ImportAddresses {

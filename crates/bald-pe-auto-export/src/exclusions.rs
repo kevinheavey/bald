@@ -71,7 +71,18 @@ const GROUPS: &[&[&str]] = &[
         "gcrt2.o",
     ],
     // EXCLUDED_PREFIXES: Symbol prefixes that are never exported.
-    &[".", "__IMPORT_DESCRIPTOR_", "__builtin_", "__imp_", "__nm_", "__profc_", "__profd_", "__profvp_", "__rtti_"],
+    &[
+        ".",
+        "__IMPORT_DESCRIPTOR_",
+        "__builtin_",
+        "__imp_",
+        "__nm_",
+        "__os_arm64x_",
+        "__profc_",
+        "__profd_",
+        "__profvp_",
+        "__rtti_",
+    ],
     // EXCLUDED_SUFFIXES: Symbol suffixes that are never exported.
     &["_NULL_THUNK_DATA", "_iname"],
     // EXCLUDED_SYMBOLS: Symbols never exported from a DLL for other machines.
@@ -80,6 +91,7 @@ const GROUPS: &[&[&str]] = &[
         "DllMain",
         "DllMainCRTStartup",
         "__NULL_IMPORT_DESCRIPTOR",
+        "__chpe_metadata",
         "__dso_handle",
         "_fmode",
         "_impure_ptr",

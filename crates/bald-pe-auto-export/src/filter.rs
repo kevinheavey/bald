@@ -94,6 +94,15 @@ pub fn eager_members(paths: &[std::path::PathBuf], lld: bool) -> rustc_hash::FxH
 #[cfg(test)]
 mod tests {
     use super::AutoExportFilter;
+    /// The names the ARM64EC linker defines are no program's interface.
+    #[test]
+    fn arm64ec_linker_symbols_are_not_exported() {
+        let filter = AutoExportFilter { lld: true, ..Default::default() };
+        for name in [&b"__os_arm64x_dispatch_call"[..], b"__os_arm64x_check_icall", b"__chpe_metadata"] {
+            assert!(!filter.allows("a.o", name), "{}", name.escape_ascii());
+        }
+        assert!(filter.allows("a.o", b"api"));
+    }
     #[test]
     fn gnu_excluded_libraries_compare_only_basenames() {
         let libraries = vec!["./libapi.a".to_owned()];

@@ -27,6 +27,7 @@ bald-pe-auto-export.workspace = true
 bald-pe-driver-relink-commit.workspace = true
 bald-execution.workspace = true
 bald-pe-incr-files.workspace = true
+bald-pe-incr-reserve.workspace = true
 bald-relink-reuse.workspace = true
 bald-pe-option-files.workspace = true
 bald-error.workspace = true

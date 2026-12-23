@@ -17006,6 +17006,7 @@ dependencies = [
  "bald-pe-relink-warnings",
  "bald-pe-resources",
  "bald-pe-resources-read",
+ "bald-pe-incr-reserve",
  "bald-pe-section-order",
  "bald-pe-verbose",
  "bald-pe-warning",

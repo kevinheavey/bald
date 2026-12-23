@@ -309,7 +309,8 @@ pub fn finish<'link>(
         && !(pe_args.release || settings.release)
         && !pe_args.repro
         && pe_args.order.is_empty()
-        && function_pad_min == 0;
+        && function_pad_min == 0
+        && !bald_pe_incr_reserve::reach::short(par, &objects);
     // A MinGW link auto-imports where a reference needed it.
     let auto_import = pe_args.eager_auto_import() || !auto_import_names.is_empty();
     // As in lld-link, skip unreadable PDB inputs with a warning.
