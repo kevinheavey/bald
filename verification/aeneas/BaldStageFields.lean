@@ -339,7 +339,7 @@ theorem kept_mem {src : Source} (gc : src.gc = false) (r : Resolve) {k : Block} 
   simp [kept,LinkPlan.selected,reachable,gc]
 
 /-- The sections of the program are the blocks of its parts. -/
-theorem cut_source (sited : Sited t) (scanned : Scanned t) (g : Plan) :
+theorem cut_sited (sited : Sited t) (scanned : Scanned t) (g : Plan) :
     (g.cut t).source.blocks = (g.cut t).parts.map Part.block ∧ (g.cut t).source.gc = false := by
   obtain ⟨blocks,gc,_⟩ := store_source sited (List.nodup_append.mp (job_unique (all_unique scanned.covered))).1 g.stored
   unfold Plan.cut Frames.Audit.cut
@@ -354,7 +354,7 @@ theorem fields_of_fillings (sited : Sited t) (scanned : Scanned t) (arranged : A
       ValidAt (Sharing.physical (g.code t a.block) g.aliases).source (g.layout a t) image ∧
         ∀ x, t.runtime = some x → ValidAt (Tls.Audit.withParts (g.cut t) (g.tls t) a.block).source (g.layout a t) image := by
   intro image keeps noted
-  obtain ⟨blocks,gc⟩ := cut_source sited scanned g
+  obtain ⟨blocks,gc⟩ := cut_sited sited scanned g
   have sound := lowered_sound h.names scanned.sound
   have everywhere : ∀ block, ∀ j ∈ [g.code t block,g.whole t block], covers j.source (g.layout a t) (oracle j.source.input) = true := by
     intro block j mj
