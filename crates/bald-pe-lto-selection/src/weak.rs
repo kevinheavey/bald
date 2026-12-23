@@ -47,6 +47,30 @@ impl Selection {
             }
         }
     }
+    /// The bitcode aliases that lost names gave way to, by whether they are
+    /// left. One goes with its target's COMDAT: clang makes a class's `??_E`
+    /// an alias of `??_G`, whose native copy may win. If none is left, the
+    /// native default stands.
+    pub fn restore<'a>(&mut self, native: &[&CoffObject<'_>], aliases: impl Iterator<Item = (&'a [u8], bool)>) {
+        let mut left = FxHashMap::default();
+        for (name, kept) in aliases {
+            *left.entry(name).or_default() |= kept;
+        }
+        if left.values().all(|&kept| kept) {
+            return;
+        }
+        for object in native {
+            if let Some(losers) = self.losers.get_mut(&(object.data.as_ptr() as usize)) {
+                losers.retain(|&(alias, target)| {
+                    left.get(object.symbol_name(&object.symbols[alias])) != Some(&false)
+                        || object.symbol_name(&object.symbols[target]).starts_with(b".weak.")
+                });
+            }
+        }
+    }
+    pub fn has_losers(&self) -> bool {
+        !self.losers.is_empty()
+    }
     pub fn select(
         &mut self,
         native: &[&CoffObject<'_>],

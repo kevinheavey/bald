@@ -1,6 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff::CoffObject;
-use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC};
+use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC, IMAGE_SYM_CLASS_WEAK_EXTERNAL};
 use bald_pe_lto_selection::weak::Selection;
 use bald_pe_lto_support::symbols::Bindings;
 
@@ -68,6 +68,21 @@ fn a_losing_alias_leaves_a_public_target() {
     assert_eq!((object.symbols[2].storage_class, object.symbols[2].section_number), (IMAGE_SYM_CLASS_EXTERNAL, 0));
     assert_eq!((object.symbols[4].storage_class, object.symbols[4].section_number), (IMAGE_SYM_CLASS_EXTERNAL, 1));
     assert!(object.selected_comdats.iter().all(|selected| *selected != Some(false)));
+}
+
+/// A class's `??_E` is an alias of its COMDAT `??_G`. Where the native `??_G`
+/// wins, bitcode's `??_E` goes with its own, so the native one has to stay.
+#[test]
+fn a_native_alias_stays_where_every_bitcode_copy_is_dropped() {
+    let bytes = weak_object(b"target");
+    for (left, class) in [(&[false][..], IMAGE_SYM_CLASS_WEAK_EXTERNAL), (&[false, true], IMAGE_SYM_CLASS_EXTERNAL)] {
+        let mut object = CoffObject::parse("object.obj", &bytes).unwrap();
+        let mut selection = Selection::default();
+        selection.select(&[&object], &bindings(3), &[0]);
+        selection.restore(&[&object], left.iter().map(|&kept| (b"hook".as_slice(), kept)));
+        selection.apply(&mut object);
+        assert_eq!(object.symbols[2].storage_class, class, "{left:?}");
+    }
 }
 
 #[test]

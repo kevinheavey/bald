@@ -35,6 +35,37 @@ fn a_weak_alias_that_loses_to_bitcode_leaves_its_target() {
     }
 }
 
+/// Native and bitcode objects that share a class: its `??_E` is a weak alias
+/// of `??_G`, whose first copy wins.
+#[test]
+fn a_class_shared_with_bitcode_keeps_its_deleting_destructor() {
+    let Some(t) = P::with_tools() else { return };
+    let class = "inline void operator delete(void *) noexcept {}
+inline void operator delete(void *, unsigned long long) noexcept {}
+struct B { int *n; B(int *n) : n(n) {} virtual ~B() { *n += 3; } virtual int id() { return 4; } };
+";
+    let user = "int use(int); B *volatile p;
+extern \"C\" int start() { int n = 0; { B b(&n); p = &b; n += p->id(); } return n * 10 + use(1); }\n";
+    let other = "B *volatile q;
+int use(int x) { int n = 0; { B b(&n); q = &b; n += q->id() + x; q->~B(); } return n; }\n";
+    let target = "x86_64-pc-windows-msvc";
+    let flags = ["-O1", "-fno-rtti", "-fno-exceptions"];
+    let options = ["/entry:start", "/subsystem:console", "/nodefaultlib"].map(PathBuf::from);
+    for lto in ["-flto", "-flto=thin"] {
+        for bitcode_first in [false, true] {
+            let compile = |name: &str, source: &str, bitcode: bool| {
+                let flags: Vec<&str> = flags.into_iter().chain(bitcode.then_some(lto)).collect();
+                t.cc_flags(target, name, &format!("{class}{source}"), &flags)
+            };
+            let user = compile("user.cpp", user, bitcode_first);
+            let other = compile("other.cpp", other, !bitcode_first);
+            let args: Vec<&PathBuf> = [&user, &other].into_iter().chain(&options).collect();
+            let [reference, bald] = linked_images(link_both(&t, "shared", "exe", &args));
+            assert_exit_codes(&reference, &bald, 81, format_args!("{lto} {bitcode_first}"));
+        }
+    }
+}
+
 /// `--whole-archive` loads a member once: a reference GNU ld does not take a
 /// weak definition for goes on to later archives, not to the same member.
 #[test]
