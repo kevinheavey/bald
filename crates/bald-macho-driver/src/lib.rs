@@ -539,10 +539,10 @@ fn link_inner<'scope, 'link: 'scope>(
             macho_args.exported_symbols.as_deref(),
             macho_args.unexported_symbols.as_deref(),
         )?;
-        let reuse = bald_relink_reuse::Session::open_derived(
-            input_context.cache_read(),
-            bald_relink_reuse::ReuseStore::MachoPartial,
-        );
+        let counts = objects.iter().flat_map(|object| object.sections.iter().map(|section| section.relocs.len()));
+        let store = bald_relink_reuse::ReuseStore::MachoPartial;
+        let few = bald_relink_reuse::few_records(counts);
+        let reuse = few.then(|| store.open_derived(input_context.cache_read())).flatten();
         let platform_version = match macho_args.has_platform_version() {
             true => macho_args.platform.version,
             false => objects

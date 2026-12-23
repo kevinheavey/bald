@@ -152,6 +152,18 @@ impl std::hash::Hasher for KeyHasher<'_> {
 /// History that a store may keep whatever the size of its output.
 const SMALL_HISTORY: usize = 4 << 20;
 
+/// Whether a link's relocations are few enough to keep a record for each.
+/// A hit saves just the final arithmetic, and hashing its inputs costs more
+/// than that; the records of a larger link also outgrow its output.
+pub fn few_records(mut counts: impl Iterator<Item = usize>) -> bool {
+    let mut left = RECORD_LIMIT;
+    counts.all(|count| {
+        left = left.saturating_sub(count);
+        left != 0
+    })
+}
+pub const RECORD_LIMIT: usize = 1024;
+
 pub struct Session {
     path: PathBuf,
     /// What the link writes, whose size bounds the history of a cache.

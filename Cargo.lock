@@ -26202,6 +26202,7 @@ dependencies = [
  "anyhow",
  "bald-binary-write",
  "bald-par",
+ "bald-relink-reuse",
  "bald-wasm-binary",
  "bald-wasm-emit",
  "bald-wasm-index-sections",

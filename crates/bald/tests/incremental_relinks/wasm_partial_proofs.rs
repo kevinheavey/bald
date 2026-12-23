@@ -248,3 +248,25 @@ fn wasm32_partial_local_relative_fields_survive_comovement() {
 fn wasm64_partial_local_relative_fields_survive_comovement() {
     relative_proof(true);
 }
+
+/// As `large_macho_partial_links_keep_no_record_per_relocation`: here each
+/// record also holds the bytes of its whole chunk.
+#[test]
+fn large_partial_links_keep_no_transformed_chunks() {
+    let dir = bald_test_support_incremental::fixture();
+    let dir = dir.path();
+    for count in [600, 601, 602] {
+        for (name, symbol) in [("target", "target"), ("padding", "padding"), ("pointer", "pointer")] {
+            let source = format!(
+                ".section .data.{symbol},\"\",@\n.globl {symbol}\n{symbol}:\n.rept {count}\n.int32 {symbol}\n.endr\n.size {symbol}, {}\n",
+                4 * count
+            );
+            compile(dir, false, name, &source);
+        }
+        link(dir, false, false);
+        link(dir, false, true);
+        assert!(linked_output(dir) == scratch_output(dir), "count={count}");
+        let store = std::fs::metadata(dir.join("cache.wasm-reuse")).map_or(0, |metadata| metadata.len());
+        assert!(store < 1000, "count={count}: {store}");
+    }
+}

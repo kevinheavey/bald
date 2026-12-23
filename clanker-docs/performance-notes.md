@@ -9093,6 +9093,33 @@ library whose contents hold, as a full link does.
 To test reuse, build the reference link in another directory: moving the
 output aside and back changes its times, and every relink is then full.
 
+### Caches that grew with every relink (4-core cloud VM, 2026-12-23)
+
+Long histories of edits (40 files of 50 functions, `-g`, one line changed per
+link). A link keeps the results of earlier ones for edits that are undone, and
+only 128 MB of them was too much:
+
+| Link | Output | Cache before | after | Relink before | after | Cold before | after |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Mach-O `-r`, 250 edits | 2.1 MB | 118 MB | 24 KB | 252 ms CPU, 313 MiB | 25 ms, 16 MiB | 19 ms, 15 MiB | 23 ms, 15 MiB |
+| Wasm `-r`, 60 edits | 1.9 MB | 122 MB | 1.1 MB | 55 ms CPU, 106 MiB | 48 ms, 78 MiB | 20 ms, 40 MiB | 30 ms, 40 MiB |
+| ELF `--gdb-index`, 100 edits | 2.6 MB | 15 MB | 9 MB at most | 19 ms CPU, 13 MiB | 26 ms, 14 MiB | 16 ms, 9 MiB | 19 ms, 15 MiB |
+
+The figures are of the last edit. "Before" is a release build and "after" a
+ci-test build on a busier machine, so compare a relink with its own cold link.
+Wasm `-r` still costs about twice its cold link; only the growth is gone.
+
+- A cache (`bald-relink-store`) now keeps history up to twice the size of the
+  output or of the link's own results, 4 MB at least, the last used first. Age
+  by last write would drop a file's original result as soon as it is edited.
+- `elf-reuse` and `pe-reuse` keep the 128 MB limit. Patches read their state
+  there with `Session::retained`, which does not count as a use, and only a
+  full link can make it again. Neither grew in these histories.
+- Mach-O `-r` kept a record for each relocation and Wasm `-r` one for each
+  chunk. As ELF `-r` already did, they now do so only for links with fewer
+  than 1,024 relocations (`bald_relink_reuse::few_records`): looking a record
+  up costs more than the addition it saves.
+
 ## Options that still ran on one thread (i9-14900K, 2026-12-23)
 
 A sweep of about 90 options over the README links, in both modes, looking for
