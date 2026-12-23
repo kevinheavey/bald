@@ -1,71 +1,66 @@
 import LinkTargetSource
 
 /-! The reserved-name exclusions are checked by the kernel against
-the comparison tree generated from Rust, for arbitrary byte strings. -/
+the list in the generated Rust, for arbitrary byte strings. -/
 open Aeneas Aeneas.Std Result bald_elf_replace_resolve
 namespace LinkReference.Binding
 set_option maxRecDepth 16384
 set_option maxHeartbeats 8000000
 
-private theorem mismatch {s : Bytes} {n : Std.Usize}
-    (plain : s.val.map UScalar.val ∉ LinkReserved.names) (size : Slice.len s = n)
-    {a : Std.Array Std.U8 n} (reserved : a.val.map UScalar.val ∈ LinkReserved.names) :
-    core.intrinsics.slice_prefix_mismatch s a.to_slice n = ok 1#i32 := by
-  have diff : s.val ≠ a.val := fun h => plain (h.symm ▸ reserved)
-  have len : s.val.length = n.val := by rw [← size]; simp
-  unfold core.intrinsics.slice_prefix_mismatch
-  simp [Slice.length,len,Array.val_to_slice,List.take_of_length_le len.le,List.take_of_length_le (le_of_eq a.property),diff]
+private theorem more {α β : Type} {body : α → Result (ControlFlow α β)} {x y : α}
+    (h : body x = ok (.cont y)) : loop body x = loop body y := by rw [loop.eq_1]; simp [h]
 
-private theorem checkLength {n : Std.Usize} {s : Bytes} {x y : Result Bool}
-    (hit : Slice.len s = n → x = ok false) (miss : y = ok false) :
-    (if Slice.len s = n then x else y) = ok false := by split; exact hit ‹_›; exact miss
+private theorem last {α β : Type} {body : α → Result (ControlFlow α β)} {x : α} {y : β}
+    (h : body x = ok (.done y)) : loop body x = ok y := by rw [loop.eq_1]; simp [h]
 
-private theorem three {s : Bytes} (h : Slice.len s = 3#usize) :
-    ∃ a b c, s.val = [a,b,c] := by
-  have size : s.val.length = 3 := by rw [← show (Slice.len s).val = s.val.length by simp,h]; rfl
-  generalize s.val = xs at *
-  match xs with
-  | [a,b,c] => exact ⟨a,b,c,rfl⟩
-  | [] | [_] | [_,_] | _::_::_::_::_ => simp at size
+private theorem absent {names : Slice Bytes} {s : Bytes}
+    (all : ∀ c ∈ names.val, c.val.map UScalar.val ∈ LinkReserved.names)
+    (plain : s.val.map UScalar.val ∉ LinkReserved.names) (k i : Nat) (left : names.val.length - i = k) :
+    bald_elf_reserved_symbols.one_of_loop ⟨names,i⟩ s = ok false := by
+  induction k generalizing i with
+  | zero =>
+    have past : ¬ i < names.val.length := by omega
+    exact last (by simp [bald_elf_reserved_symbols.one_of_loop.body,core.slice.iter.IteratorSliceIter.next,past])
+  | succ k ih =>
+    have inside : i < names.val.length := by omega
+    have differ : ¬ s.val.map UScalar.val = names.val[i].val.map UScalar.val :=
+      fun eq => plain (eq ▸ all _ (List.getElem_mem inside))
+    have step := ih (i+1) (by omega)
+    rw [bald_elf_reserved_symbols.one_of_loop] at step ⊢
+    rw [more (y := ⟨names,i+1⟩) (by
+      simp [bald_elf_reserved_symbols.one_of_loop.body,core.slice.iter.IteratorSliceIter.next,inside,
+        core.slice.cmp.PartialEqSlice.eq_u8]
+      exact differ)]
+    exact step
 
-private theorem not_end {s : Bytes} (plain : s.val.map UScalar.val ∉ LinkReserved.names)
-    (h : Slice.len s = 3#usize) :
-    (do
-      let i ← Slice.index_usize s 0#usize
-      match i with
-      | 101#uscalar =>
-        let i1 ← Slice.index_usize s 1#usize
-        match i1 with
-        | 110#uscalar =>
-          let i2 ← Slice.index_usize s 2#usize
-          match i2 with
-          | 100#uscalar => ok true
-          | _ => ok false
-        | _ => ok false
-      | _ => ok false) = ok false := by
-  obtain ⟨a,b,c,eq⟩ := three h
-  simp [Slice.index_usize,eq]
-  split <;> try rfl
-  split <;> try rfl
-  split <;> try rfl
-  exfalso
-  apply plain
-  rw [eq]
-  decide +kernel
+private theorem filtered (s : Bytes) : ∃ b, bald_elf_reserved_symbols.may_be_linker_defined s = ok b := by
+  unfold bald_elf_reserved_symbols.may_be_linker_defined
+  dsimp only
+  split
+  · exact ⟨_,rfl⟩
+  · rename_i long
+    have size : 3 ≤ s.val.length := by simpa using long
+    split
+    · exact ⟨_,rfl⟩
+    · match h : s.val with
+      | [] | [_] => simp [h] at size
+      | a::b::_ =>
+        have first : Slice.index_usize s 0#usize = ok a := by simp [Slice.index_usize,h]
+        have second : Slice.index_usize s 1#usize = ok b := by simp [Slice.index_usize,h]
+        rw [first,bind_ok,second,bind_ok]
+        repeat' split
+        all_goals exact ⟨_,rfl⟩
 
 theorem not_reserved {s : Bytes} (plain : s.val.map UScalar.val ∉ LinkReserved.names) :
     bald_elf_reserved_symbols.is_linker_defined s = ok false := by
-  simp only [bald_elf_reserved_symbols.is_linker_defined,lift,bind_ok]
-  repeat
-    apply checkLength
-    · intro h
-      repeat
-        rw [mismatch plain h]
-        swap
-        decide +kernel
-        simp only [bind_ok]
-      first | rfl | exact not_end plain h
-  rfl
+  obtain ⟨b,filter⟩ := filtered s
+  rw [bald_elf_reserved_symbols.is_linker_defined,filter,bind_ok]
+  cases b with
+  | false => rfl
+  | true =>
+    simp only [ite_true,lift,bind_ok,bald_elf_reserved_symbols.one_of,
+      SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter]
+    exact absent (by decide +kernel) plain _ 0 rfl
 
 theorem allowed {s : Bytes} (valid : LinkReserved.ordinary (s.val.map UScalar.val)) :
     IsOrdinaryName s := by
