@@ -432,3 +432,36 @@ fn large_links_keep_section_flags_and_entry_sizes() {
         assert_eq!(flags(&[&obj, &other, &padding]), small, "{flavor}");
     }
 }
+
+/// Parallel binning aligned all of a file's sections of one name to the
+/// strictest of them, leaving a hole before the first that code walking the
+/// section from `__start_` to `__stop_` read as an entry.
+#[test]
+fn large_links_place_sections_of_mixed_alignment_without_holes() {
+    let mut t = TestDir::new();
+    let first = t.object(
+        "a.s",
+        ".text\n.globl _start\n_start: lea __start_set(%rip), %rax\n lea __stop_set(%rip), %rax\n\
+         .section set,\"aw\",@progbits\n.p2align 2\n.long 1\n.section .note.GNU-stack,\"\",@progbits\n",
+    );
+    let second = t.object(
+        "b.s",
+        ".section set,\"aw\",@progbits\n.p2align 2\n.long 2\n\
+         .section set,\"aw\",@progbits,unique,1\n.p2align 3\n.long 3\n\
+         .section set,\"aw\",@progbits,unique,2\n.p2align 2\n.long 4\n\
+         .section set,\"aw\",@progbits,unique,3\n.p2align 4\n.long 5\n\
+         .section .note.GNU-stack,\"\",@progbits\n",
+    );
+    let padding: String = (0..8_192).map(|section| format!(".section .p{section},\"e\"\n.byte 0\n")).collect();
+    let padding = t.object("padding.s", &padding);
+    let image = t.path("out");
+    for flavor in ["ld.bfd", "ld.lld"] {
+        for objects in [&[&*first, &second][..], &[&first, &second, &padding]] {
+            bald_ok(&image, &["-flavor", flavor], objects);
+            let start = sym_addr(&image, "__start_set");
+            assert_eq!(sym_addr(&image, "__stop_set") - start, 20, "{flavor}");
+            let entries: Vec<u8> = [1u32, 2, 3, 4, 5].iter().flat_map(|entry| entry.to_le_bytes()).collect();
+            assert_eq!(read_at_va(&image, start, 20), entries, "{flavor}");
+        }
+    }
+}

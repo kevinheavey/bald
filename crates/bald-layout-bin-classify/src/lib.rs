@@ -798,7 +798,7 @@ fn pack_section<'link>(
         }
         Ok(PackedClass::new(SecClass::Normal { chunk: ChunkId::from_usize_unchecked(ci), rel }))
     };
-    let ci = match lookup.find(chunks, folded, rank, shdr.sh_flags) {
+    let first = match lookup.find(chunks, folded, rank, shdr.sh_flags) {
         Some(ci) => ci,
         None if let Some(ci) = lookup.find_default(chunks, folded, rank, shdr.sh_flags) => ci,
         None => {
@@ -808,6 +808,11 @@ fn pack_section<'link>(
             return packed(ci, 0);
         }
     };
+    let mut ci = chunks.latest(first);
+    if align > chunks.as_slice()[ci].align {
+        let run = chunks.as_slice()[ci].next_run(align);
+        ci = chunks.continue_run(first, run);
+    }
     let c = &mut chunks.as_mut_slice()[ci];
     // The first contributor already supplied these bits for this file.
     if c.first_flags != shdr.sh_flags {
@@ -817,7 +822,6 @@ fn pack_section<'link>(
         c.wx |= wx();
     }
     lookup.merge_type(c, folded);
-    c.align = c.align.max(align);
     let start = align.checked_align_up(c.size).context("input section alignment overflows u64")?;
     if start > u32::MAX as u64 {
         return Err(bald_error::unsupported(format!(
