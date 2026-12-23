@@ -106,7 +106,7 @@ class Case:
 
     @property
     def arm64(self):
-        return self.name.endswith("-arm64")
+        return self.name.removesuffix(f"-{self.seed}").endswith("-arm64")  # --vary adds the seed.
 
 
 def supported(compiler):
@@ -387,12 +387,14 @@ def runtime(command):
     return ";".join("Z:" + str(p).replace("/", "\\") for p in paths if p.is_dir())
 
 
-def vary(command, choice):
+def vary(command, choice, arm64):
     """Random options to add to a link command."""
     groups = VARIED["lld-link" if Path(command[0]).name == "lld-link" else "ld"]
     chosen = [choice.choice(options) for chance, *options in groups if choice.random() < chance]
-    # /lldmingw ignores LIB, where Microsoft's runtime is found.
-    return [o for o in chosen if o != "/lldmingw" or "-nodefaultlib" in command]
+    # /lldmingw ignores LIB, where Microsoft's runtime is found. Windows starts no
+    # ARM64 program that lacks /nxcompat.
+    return [o for o in chosen if (o != "/lldmingw" or "-nodefaultlib" in command)
+            and not (arm64 and o in ("--disable-nxcompat", "/nxcompat:no"))]
 
 
 def examine(where):
@@ -447,14 +449,16 @@ def check(case, root, linkers, wine, libraries):
             commands = []
             for driver in case.link:
                 command = capture(driver, where, linkers["lld"])
-                if case.seed is not None:
-                    command += vary(command, choice)
+                added = [] if case.seed is None else vary(command, choice, case.arm64)
+                command += added
                 commands.append(command)
                 (where / "links.json").write_text(json.dumps(commands, indent=1))
                 # The Lean linker needs several seconds, and more if other tests run too.
                 linked = program(linker, command, linkers)
                 succeed([linked, *command[1:]], where, setting, 300)
-                compare(case, linker, command, linked, where, setting)
+                # The checker does not know all that each linker leaves out then.
+                if "--export-all-symbols" not in added:
+                    compare(case, linker, command, linked, where, setting)
             if case.seed is not None:
                 examine(where)
             env = {**wine, "WINEPATH": runtime(commands[-1]), "PE_LINK_WORD": "a word"}
