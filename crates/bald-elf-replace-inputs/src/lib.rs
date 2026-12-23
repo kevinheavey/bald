@@ -26,6 +26,8 @@ pub struct Held<'a> {
 pub struct Seen {
     /// The names the objects the link has use.
     pub used: FxHashSet<Vec<u8>>,
+    /// Those of them some object uses strongly.
+    pub demanded: FxHashSet<Vec<u8>>,
     /// The held object each name's definition is in: one the link has if any does.
     pub defined: FxHashMap<Vec<u8>, usize>,
     /// An input that could not be read, so `used` may miss a use.
@@ -55,7 +57,7 @@ pub struct Shelf<'l, 'c, 'link> {
 /// What says whether an input's record is one to read the input for.
 type Keep<'a> = dyn Fn(&str, &bald_input_cache_format::EntryView<'_>) -> bool + Sync + 'a;
 /// What one object says: names it uses and defines, and whether it is unreadable.
-type Found = (Vec<Vec<u8>>, Vec<(Vec<u8>, bool)>, bool);
+type Found = (Vec<(Vec<u8>, bool)>, Vec<(Vec<u8>, bool)>, bool);
 impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
     pub fn new(
         loaded: &'l Loaded<'l>,
@@ -429,7 +431,7 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
                 if global.defined {
                     found.1.push((name.clone(), symbol.binding() != bald_elf_types::STB_WEAK));
                 } else {
-                    found.0.push(name.clone());
+                    found.0.push((name.clone(), symbol.binding() != bald_elf_types::STB_WEAK));
                 }
             }
         }
@@ -450,7 +452,8 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
             // Only the objects the link has use names.
             let key = member.recorded.clone();
             if key.is_some() {
-                seen.used.extend(used);
+                seen.demanded.extend(used.iter().filter(|(_, strong)| *strong).map(|(name, _)| name.clone()));
+                seen.used.extend(used.into_iter().map(|(name, _)| name));
             }
             if defined.is_empty() {
                 continue;

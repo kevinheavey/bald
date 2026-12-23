@@ -153,6 +153,14 @@ pub fn complete<'a>(
             let Some(&index) = seen.defined.get(name) else {
                 return Err(format!("{} goes, and an unchanged object uses it", lossy(name)));
             };
+            // A weak reference does not select an archive member.
+            let demanded = || {
+                let requests = |c: &Changed<'_>| bald_elf_replace_demand::requests(&c.object).any(|asked| asked == name);
+                seen.demanded.contains(name) || changed.iter().any(requests)
+            };
+            if !held[index].selected && !demanded() {
+                return Err(format!("{} goes, and only weak references to it remain", lossy(name)));
+            }
             if !pulled.contains(&index) {
                 pulled.push(index);
             }

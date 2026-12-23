@@ -7,7 +7,7 @@ use std::process::{Command, Output};
 
 const MAIN: &str = "#include <stdio.h>\nint f(int); int g(void);\n\
     int main(void) { printf(\"%d %d\\n\", f(3), g()); return 0; }";
-/// Link `files`, apply each of `edits` in turn, and compare what `look`
+/// Link `files`, one named `lazy.c` as a member of an archive, apply each of `edits` in turn, and compare what `look`
 /// tells of the relinked image and of one linked from nothing.
 #[track_caller]
 fn compare<T: PartialEq + std::fmt::Debug>(
@@ -17,7 +17,12 @@ fn compare<T: PartialEq + std::fmt::Debug>(
     look: impl Fn(&Path, &Output) -> T,
 ) {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
-    let inputs: Vec<_> = files.iter().map(|(name, source)| t.obj(name, source, compile)).collect();
+    let mut inputs = Vec::new();
+    for (name, source) in files {
+        let object = t.obj(name, source, compile);
+        let archived = name.starts_with("lazy");
+        inputs.push(if archived { t.archive("liblazy.a", &[&object], "rcs") } else { object });
+    }
     for step in 0..=edits.len() {
         if let Some((name, source)) = step.checked_sub(1).map(|edit| edits[edit]) {
             t.obj(name, source, compile);
@@ -119,4 +124,21 @@ fn the_first_use_of_a_symbol_with_a_warning_warns() {
     let library = "char *tmpnam(char *); int f(int x) { return x && tmpnam(0) ? x : 0; }";
     compare((&["-O1"], &[]), &files, &[("f.c", own), ("f.c", plain)], warnings);
     compare((&["-O1"], &[]), &files, &[("f.c", library), ("f.c", plain)], warnings);
+}
+
+#[test]
+fn a_weak_reference_loads_no_member_when_its_definition_goes() {
+    let weak = "extern int option(void) __attribute__((weak)); int f(int x) { return option ? option() : x; }";
+    let strong = "int option(void); int f(int x) { return x + option(); }";
+    let defines = "int option(void) { return 40; } int g(void) { return 1; }";
+    for user in [weak, strong] {
+        for (compile, link) in [("-fPIE", "-pie"), ("-fno-pie", "-no-pie")] {
+            compare(
+                (&["-O1", compile], &[link]),
+                &[("main.c", MAIN), ("f.c", user), ("g.c", defines), ("lazy.c", "int option(void) { return 5; }")],
+                &[("g.c", "int g(void) { return 1; }"), ("g.c", defines)],
+                |image, _| printed(image),
+            );
+        }
+    }
 }
