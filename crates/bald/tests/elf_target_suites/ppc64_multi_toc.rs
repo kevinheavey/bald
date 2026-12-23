@@ -395,3 +395,33 @@ other: addis 2,12,(.TOC.-other)@ha
         assert_eq!(p.output(&image), "77 1\n", "{mode}");
     }
 }
+
+/// GNU ld's own script puts `.toc` into `.got`. Thread-local data that
+/// overlaps `.got` on paper is not what the TOC pointers have to reach.
+#[test]
+fn thread_local_data_is_no_toc() {
+    each(|p| {
+        let ld = p.target.gcc.replace("gcc", "ld");
+        let output = Command::new(ld).arg("--verbose").output().expect("run GNU ld");
+        let text = String::from_utf8(output.stdout).unwrap();
+        let rule = "==================================================\n";
+        let script = write_fixture(p.t.path("default.ld"), text.split(rule).nth(1).expect("GNU ld's script"));
+        let main = "#include <stdio.h>\n__thread char big[50000]; int other(void);\n\
+                    int main(void) { big[49999] = 1; printf(\"%d %d\\n\", big[49999], other()); }";
+        let other = "__thread char more[20000]; int value = 2;\n\
+                     int other(void) { more[19999] = value; return more[19999] + value; }";
+        let objects = [("main.c", main, "medium"), ("other.c", other, "small")].map(|(name, source, model)| {
+            let source = write_fixture(p.t.path(name), source);
+            let object = source.with_extension("o");
+            Command::new(p.target.gcc)
+                .args(["-O1", "-fno-pie", "-c", &format!("-mcmodel={model}")])
+                .input_output(source, &object)
+                .checked_as("PPC64 compiler");
+            object
+        });
+        let inputs = objects.each_ref().map(PathBuf::as_path);
+        let script = format!("-Wl,-T,{}", script.display());
+        let image = p.link(p.target.gcc, &["-no-pie", &script], &inputs, "scripted");
+        assert_eq!(p.output(&image), "1 4\n");
+    });
+}

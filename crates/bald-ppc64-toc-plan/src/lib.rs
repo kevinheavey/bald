@@ -50,7 +50,9 @@ fn toc_output(layout: &Layout<'_>) -> Option<OutputSectionId> {
         let end = own.addr + own.size;
         let host = |id: &OutputSectionId| {
             let section = &outsecs[*id];
+            // `.tbss` takes no addresses: what follows it lies "in" it.
             Some(*id) != got
+                && !section.is_nobits()
                 && section.size > own.size
                 && section.addr <= own.addr
                 && end <= section.addr + section.size
