@@ -55,6 +55,26 @@ fn global_bases_past_the_signed_range_are_refused() {
     }
 }
 
+/// `--table-base` is a signed 64-bit number too. Links that never place a
+/// table (`-r`, or wasm64 code that takes no function address) took a larger
+/// one without a word.
+#[test]
+fn table_bases_past_the_signed_range_are_refused() {
+    let Some(t) = W::new() else { return };
+    let narrow = t.cc("table_base", "int x = 1;\nint run(void) { return x; }");
+    let wide = t.obj("table_base64", "int x = 1;\nint run(void) { return x; }", &["--target=wasm64"]);
+    for base in ["9223372036854775808", "18446744073709551615"] {
+        let base = format!("--table-base={base}");
+        for (object, flags) in [(&narrow, &["-r"][..]), (&wide, &["--export=run", "-mwasm64", "--no-entry"])] {
+            for linker in [BALD, LLD] {
+                let out = t.try_link(linker, &[object], &[flags, &[&base]].concat(), &t.path("table.wasm"));
+                assert!(!out.ok(), "{flags:?} {base} {linker:?}");
+                assert!(out.stderr.contains("number expected"), "{linker:?}: {}", out.stderr);
+            }
+        }
+    }
+}
+
 /// The room an incremental link leaves after its data stops below 4 GiB:
 /// data that fits links, as without the room.
 #[test]
