@@ -852,11 +852,12 @@ fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<(Vec<usize>, bool)> {
     let order = replay(&sources, active, lto, &lto.generated, None);
     bitcode_met.0.clone_from(&order.bitcode_met);
     bitcode_met.1.clone_from(&order.bitcode_suspensions);
-    let Sources { opts, names, symbols, members, bitcode_members, providers, .. } = sources;
+    let Sources { opts, names, symbols, definitions, members, bitcode_members, providers, .. } = sources;
     if !order.unselected.is_empty() {
         *unselected = order.unselected;
         return None;
     }
+    let offers = bald_wasm_load_order_types::Offers::new(&order, definitions);
     // Symbol insertion order differs from object layout order: lazy offers
     // and bitcode metadata have already inserted names before their bodies.
     // Scanning recorded most symbols' name IDs; reuse them rather than hashing
@@ -902,9 +903,7 @@ fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<(Vec<usize>, bool)> {
                 continue;
             }
             let id = (recorded.get(si).copied().filter(|&id| id != usize::MAX)).or_else(|| names.find(symbol.name));
-            if let Some(member) = id.and_then(|id| providers.first_provider(id))
-                && let Some(&listed) = order.offered.get(member).filter(|&&listed| listed != usize::MAX)
-            {
+            if let Some(listed) = id.and_then(|id| offers.listed(providers.first_provider(id)?, id)) {
                 object.weak_offers.push((si, listed));
             }
         }
