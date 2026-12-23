@@ -216,7 +216,7 @@ pub fn collect(
             let place = script.common_home(source);
             !matches!(place, Some(Place::Discard)) && (matches!(place, Some(Place::Into { keep: true, .. }))
                 || script.commands().iter().any(|c| matches!(c, Command::Output(o) if o.body.iter().any(|c|
-                    matches!(c, SecCommand::Input(s) if s.keep && s.common && s.matches_common_file(source) && s.matches_flags(0))))))
+                    matches!(c, SecCommand::Input(s) if s.keep && s.common && s.matches_common_file(source) && s.matches_flags(script.common_flags()))))))
         });
         if exported || kept {
             live[slot(id, owner)] = true;

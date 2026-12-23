@@ -23305,6 +23305,7 @@ version = "2.0.0"
 name = "bald-script-sections"
 version = "16.0.0"
 dependencies = [
+ "bald-elf-types",
  "bald-id",
  "bald-input-origin",
  "bald-layout-script-loadaddr",

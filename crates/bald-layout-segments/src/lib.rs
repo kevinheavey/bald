@@ -596,7 +596,8 @@ pub fn validate_section_addresses(
                 // A TLS NOBITS section is a thread-block image, not a range
                 // of the address space, so it overlaps by design.
                 && !(section.flags & SHF_TLS != 0 && section.is_nobits())
-                // GNU's binary image allocates no NOLOAD section.
+                // GNU's binary image allocates no NOLOAD, INFO, COPY or DSECT section.
+                && !(raw && section.inputs.binary_only() && !section.allocated_script_inputs())
                 && !(raw && script.and_then(|sc| sc.output(&section.name)).is_some_and(|o| o.noload))
         })
         .collect();

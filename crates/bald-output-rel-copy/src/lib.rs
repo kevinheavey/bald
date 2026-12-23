@@ -110,7 +110,8 @@ pub fn copy(
                 let destination_offset = add(section_offset, placement.offset, "input-section output offset")?;
                 let destination = output_range(out.len(), destination_offset, bytes.len(), "input-section contents")?;
                 if output_section.flags & SHF_EXECINSTR != 0 {
-                    code.push((output_index, placement.offset, content_end));
+                    // A NOBITS input has no bytes, but its space is no padding.
+                    code.push((output_index, placement.offset, content_end.max(placement.offset + size)));
                 }
                 if out.sparse {
                     contents.push((output_index, destination.clone()));
@@ -220,6 +221,19 @@ pub fn copy(
     copy_spans(par, out, merged);
     unwind_tails(&mut unwind, bin);
     bald_output_rel_metadata::unwind::bridge(unwind, offsets, out, !bridge_unwind)?;
+    // No-ops end where script data begins, or they would swallow it.
+    let data = bin.script_data.iter().map(|site| (site.section, site.offset, u64::from(site.size)));
+    let fills = (bin.script_fills.iter())
+        .filter(|write| !write.pattern.is_empty() || write.len == 0)
+        .map(|write| (write.out_sec, write.offset, write.len));
+    code.extend(
+        data.chain(fills)
+            .filter(|(section, ..)| {
+                let section = &outsecs[section.index()];
+                section.flags & SHF_EXECINSTR != 0 && !section.is_nobits()
+            })
+            .map(|(section, offset, len)| (section.index(), offset, offset + len)),
+    );
     // Ordinary partial links end at their final input span. Only script
     // location-counter/data statements can leave an unrepresented tail.
     if !bin.script_plans.is_empty() {

@@ -5,6 +5,7 @@ mod alignment_only_memory_section;
 mod backwards_load_pages;
 mod bare_metal_region_layouts;
 mod bss_alias_and_ordered_provide;
+mod bytes_a_script_adds;
 mod commons_in_code_sections;
 mod data_beside_moved_code;
 mod data_segment_relro_packing;
