@@ -19310,6 +19310,7 @@ name = "bald-pe-incr-permissions"
 version = "1.0.0"
 dependencies = [
  "bald-coff",
+ "bald-coff-types",
  "bald-pe-incr-image",
  "bald-pe-incr-model",
  "bald-pe-incr-ordered",

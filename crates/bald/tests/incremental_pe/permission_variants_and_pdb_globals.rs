@@ -1,11 +1,12 @@
-//! Incremental lld-link relinks whose edits change `.data` permission
-//! variants or PDB global records.
+//! Incremental links whose edits change sections' permissions,
+//! permission variants of `.data`, or PDB global records.
 
 use crate::support::{pdb_publics, read_pdb_publics};
 use bald_test_support_base::bald_executable;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_lld::Flavor;
 use bald_test_support_pe::pe::{P, has, pe_command, tools};
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::process::Command;
 
@@ -16,15 +17,15 @@ fn stderr(t: &AsmLinks, args: &[&str], cache: &OsStr) -> String {
     log
 }
 
-/// The characteristics of each `.data` section of `out`, sorted.
-fn data_characteristics(t: &AsmLinks) -> Vec<u32> {
+/// The characteristics of each section `name` of `out`, sorted.
+fn characteristics(t: &AsmLinks, name: &[u8]) -> Vec<u32> {
     let image = bald_test_support_incremental::read_output(t.path("out")).unwrap();
     let u16_at = |at: usize| usize::from(u16::from_le_bytes(image[at..at + 2].try_into().unwrap()));
     let pe = u32::from_le_bytes(image[60..64].try_into().unwrap()) as usize;
     let table = pe + 24 + u16_at(pe + 20);
     let mut found: Vec<u32> = (0..u16_at(pe + 6))
         .map(|index| table + index * 40)
-        .filter(|&at| image[at..at + 8] == *b".data\0\0\0")
+        .filter(|&at| image[at..at + 8].split(|&byte| byte == 0).next() == Some(name))
         .map(|at| u32::from_le_bytes(image[at + 36..at + 40].try_into().unwrap()))
         .collect();
     found.sort();
@@ -82,7 +83,68 @@ fn incremental_edits_keep_the_matching_permission_variant() {
             }
             None => eprintln!("skipping: no PE runner for version {version}"),
         }
-        assert_eq!(data_characteristics(&t), [0xc000_0040, 0xd000_0040], "version {version}");
+        assert_eq!(characteristics(&t, b".data"), [0xc000_0040, 0xd000_0040], "version {version}");
+    }
+}
+
+/// Two objects' contributions to a section gain and lose a permission, or
+/// their contents, one after another. Every relink leaves the sections a link
+/// without a cache makes: one with the characteristics of all in GNU ld's
+/// way, one for each set of them in LLD's, of which `/merge` moves the first.
+#[test]
+fn section_permissions_follow_every_contribution() {
+    let Some(t) = AsmLinks::ready(&["clang"], false) else { return };
+    let mut assembled = BTreeMap::new();
+    let mut object = |name: &'static str, permissions: &'static str, version: usize| {
+        let path = format!("{name}.o");
+        if let Some(bytes) = assembled.get(&(name, permissions, version)) {
+            std::fs::write(t.path(&path), bytes).unwrap();
+            return path;
+        }
+        let value = if permissions.starts_with('b') { ".space 4".into() } else { format!(".long {version}") };
+        let text = format!(
+            ".text\n.globl {name}\n{name}: mov v{name}(%rip),%eax\n.rept {version}\nnop\n.endr\nret\n\
+             .section .fuzz,\"{permissions}\"\nv{name}: {value}\n"
+        );
+        t.obj_for(name, "x86_64-windows-msvc", &[], &text);
+        assembled.insert((name, permissions, version), std::fs::read(t.path(&path)).unwrap());
+        path
+    };
+    let entry = t.obj_for("entry", "x86_64-windows-msvc", &[], ".text\n.globl entry\nentry: call one\ncall two\nret\n");
+    let gnu = ["-flavor", "ld.bfd", "-m", "i386pep", "--incremental", "-e", "entry", "--subsystem", "console", "-oout"];
+    let lld =
+        ["-flavor", "lld-link", "/incremental", "/entry:entry", "/subsystem:console", "/nodefaultlib", "/out:out"];
+    let merge = [&lld[..], &["/merge:.fuzz=.kept"]].concat();
+    for (index, style) in [&gnu[..], &lld, &merge].into_iter().enumerate() {
+        for (common, other) in [("dw", "dws"), ("dr", "dw"), ("dr", "dx"), ("dw", "bw")] {
+            for start in 0..4usize {
+                let cache = t.path(&format!("cache{index}{common}{other}{start}"));
+                // Each step changes one object's section, in turn, twice over.
+                let mut kinds = [start & 1, start >> 1];
+                for step in 0..5 {
+                    if step > 0 {
+                        kinds[step % 2] ^= 1;
+                    }
+                    let kind = |at: usize| [common, other][kinds[at]];
+                    let [one, two] = [object("one", kind(0), step + 1), object("two", kind(1), step + 1)];
+                    let args = [style, &[&entry, &one, &two]].concat();
+                    let sections = |cache: &OsStr| {
+                        let output = t.run_cached(&t.bald(style[1]), &args[2..], cache);
+                        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+                        [b".fuzz", b".kept"].map(|name| characteristics(&t, name))
+                    };
+                    let relinked = sections(cache.as_os_str());
+                    let kept = t.path("kept");
+                    std::fs::rename(t.path("out"), &kept).unwrap();
+                    let fresh = sections(OsStr::new("0"));
+                    std::fs::rename(&kept, t.path("out")).unwrap();
+                    assert_eq!(
+                        relinked, fresh,
+                        "{style:?} from {start}, step {step}: {common} and {other} as {kinds:?}"
+                    );
+                }
+            }
+        }
     }
 }
 
