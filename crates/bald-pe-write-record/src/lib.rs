@@ -14,12 +14,22 @@ pub type PdbRecords<'r> = (&'r [Vec<bald_pdb_model::C13Patch>], &'r [Vec<u8>], &
 pub type Link<'l, 'a> =
     (&'l bald_pe_write_prepare::Prepared<'a>, &'l symbols::Symbols<'a>, &'l symbols::ImportAddresses);
 
+/// The archives' record, worked out alongside the link: wait for it. Where
+/// it may still be in the making, call this outside the pool that makes it:
+/// a worker waiting for part of the record may take the caller's job, which
+/// would then wait for the record below it on the same stack.
+pub fn archives(opts: &PeOptions) -> bald_pe_write_plan::ArchiveRecord {
+    opts.incremental_archives
+        .as_ref()
+        .and_then(|receiver| receiver.with(|receiver| receiver.recv().ok()))
+        .unwrap_or_default()
+}
+
 /// What the next patch's state records of the inputs and the link's layout.
 pub fn record_inputs<'a>(
     par: &bald_par::Par,
-    objects: &'a [CoffObject<'a>],
-    imports: &[ShortImport],
-    opts: &PeOptions,
+    archives: bald_pe_write_plan::ArchiveRecord,
+    (objects, imports, opts): (&'a [CoffObject<'a>], &[ShortImport], &PeOptions),
     (prepared, symbols, import_addresses): Link<'_, 'a>,
     (interiors, tls_alignments, security, sentinels): (
         &bald_pe_incr_refs::CodeReferences,
@@ -29,12 +39,6 @@ pub fn record_inputs<'a>(
     ),
     file: &[u8],
 ) -> Inputs {
-    // The archives' record, worked out alongside the link.
-    let archives: bald_pe_write_plan::ArchiveRecord = opts
-        .incremental_archives
-        .as_ref()
-        .and_then(|receiver| receiver.with(|receiver| receiver.recv().ok()))
-        .unwrap_or_default();
     let digests: Vec<[u8; 16]> = prepared.debug_plan.as_ref().map_or_else(
         || {
             use rayon::prelude::*;
