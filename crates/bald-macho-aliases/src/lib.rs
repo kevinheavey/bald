@@ -1,3 +1,4 @@
+use bald_macho_names::{NameId, NameTable};
 use bald_macho_types::{N_ARM_THUMB_DEF, N_EXT, N_PEXT, Nlist64};
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -90,6 +91,39 @@ pub fn expand_names<'a>(names: &mut FxHashSet<&'a [u8]>, aliases: &'a [(String, 
             }
         }
     }
+}
+
+/// `forward` over the pairs whose names are both in the table.
+pub fn known(aliases: &[(String, String)], names: &NameTable<'_>) -> Vec<(NameId, NameId)> {
+    let id = |name: &String| names.find(name.as_bytes());
+    forward(aliases.iter().filter_map(|(real, alias)| id(real).zip(id(alias))).collect())
+}
+
+/// The (real name, alias) pairs with each one after the pair that makes its
+/// real name, so that one pass settles a chain listed in any order. Pairs on
+/// a cycle, or that lead to one, come last, in list order.
+pub fn forward<T: Copy + Eq + std::hash::Hash>(pairs: Vec<(T, T)>) -> Vec<(T, T)> {
+    let made: FxHashMap<T, usize> = pairs.iter().enumerate().map(|(index, &(_, alias))| (alias, index)).collect();
+    if pairs.iter().enumerate().all(|(index, (real, _))| made.get(real).is_none_or(|&at| at < index)) {
+        return pairs;
+    }
+    let mut order = Vec::with_capacity(pairs.len());
+    let mut waiting: FxHashMap<T, Vec<usize>> = FxHashMap::default();
+    for (index, (real, _)) in pairs.iter().enumerate() {
+        if made.contains_key(real) {
+            waiting.entry(*real).or_default().push(index);
+        } else {
+            order.push(index);
+        }
+    }
+    let mut next = 0;
+    while next < order.len() {
+        order.extend(waiting.remove(&pairs[order[next]].1).into_iter().flatten());
+        next += 1;
+    }
+    let mut rest: Vec<usize> = waiting.into_values().flatten().collect();
+    rest.sort_unstable();
+    order.into_iter().chain(rest).map(|index| pairs[index]).collect()
 }
 
 pub mod resolve;

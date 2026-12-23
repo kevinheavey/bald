@@ -146,12 +146,10 @@ pub fn compute_rooted(
         // Commons have no atom. Preserve their canonical names, and every
         // intermediate alias, when anything live refers to an alias chain.
         loop {
+        let aliases = bald_macho_aliases::known(aliases, names);
             let mut changed = false;
-            for (real, alias) in aliases {
-                if let (Some(real), Some(alias)) = (names.find(real.as_bytes()), names.find(alias.as_bytes()))
-                    && referenced[alias.index()]
-                    && !referenced[real.index()]
-                {
+            for (real, alias) in aliases.iter().rev() {
+                if referenced[alias.index()] && !referenced[real.index()] {
                     referenced[real.index()] = true;
                     changed = true;
                 }

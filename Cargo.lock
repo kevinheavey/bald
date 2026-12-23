@@ -11575,6 +11575,7 @@ dependencies = [
 name = "bald-macho-coalesce"
 version = "8.0.0"
 dependencies = [
+ "bald-macho-aliases",
  "bald-macho-atoms",
  "bald-macho-ids",
  "bald-macho-input",
@@ -12053,6 +12054,7 @@ dependencies = [
 name = "bald-macho-exports"
 version = "8.0.0"
 dependencies = [
+ "bald-macho-aliases",
  "bald-macho-core",
  "bald-macho-dyld",
  "bald-macho-ids",
@@ -12696,6 +12698,7 @@ version = "5.0.0"
 dependencies = [
  "bald-code-addresses",
  "bald-id",
+ "bald-macho-aliases",
  "bald-macho-core",
  "bald-macho-ids",
  "bald-macho-incr-slots-state",
@@ -13094,6 +13097,7 @@ name = "bald-macho-live"
 version = "6.0.0"
 dependencies = [
  "bald-binary-read",
+ "bald-macho-aliases",
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-live-state",
