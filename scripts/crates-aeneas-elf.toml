@@ -60,6 +60,13 @@ fun places hash same => do
     | none => ok (none, fun _ => places)
     | some (place, i) => ok (some place, fun new => places.set i (hash, new.getD place))"""
 "add_place" = "fun places hash place => ok ((hash, place) :: places)"
+# The first NUL, whichever SIMD path finds it.
+"nul_len" = "fun s => ok (Std.Usize.ofNatCore (s.val.findIdx (·.val = 0)) (by have := s.property; have := List.findIdx_le_length (p := fun x : Std.U8 => decide (x.val = 0)) (xs := s.val); scalar_tac))"
+# A ragged table is the list of its rows, which always fit in memory.
+"bald_ragged_table.RaggedTable" = "List (List T)"
+"bald_ragged_table.RaggedTable.get" = "fun t i => ok ((t[i.val]?).map fun r => if h : r.length ≤ Usize.max then Slice.from r h else Slice.new _)"
+"bald_ragged_table.RaggedTable.Insts.CoreOpsIndexIndexMutUsizeSlice.index_mut" = "fun t i => match t[i.val]? with | some r => if h : r.length ≤ Usize.max then ok (Slice.from r h, fun s => t.set i.val s.val) else fail .panic | none => fail .panic"
+"empty_rows" = "fun counts => ok (counts.val.map fun n => List.replicate n.val 0#usize)"
 
 [bucket-sort]
 roots = ["crate::prefixes", "crate::advance"]
@@ -244,6 +251,19 @@ roots = ["crate::collect_rows", "crate::fill_rows", "crate::index_row", "crate::
 opaque = ["crate::find_place", "crate::add_place"]
 cases = "RowIndexCases"
 modules = { Straight = [], DecodedRows = ["keep_exact", "collect_exact", "fill_exact", "pieces_join"], RepeatedPaths = ["find_exact", "replace_exact", "same_exact", "index_exact", "walk_exact"] }
+
+[archive-providers]
+roots = ["crate::enter_unique", "crate::group", "crate::_::first_unselected_provider", "crate::_::select_member", "crate::_::deselect", "crate::_::is_selected"]
+opaque = ["bald_ragged_table::RaggedTable", "crate::empty_rows"]
+cases = "ProviderCases"
+modules = { Straight = [], IteratorStream = [], ProviderLists = ["group_exact", "unique_exact"], ProviderChoice = ["choose_exact", "select_exact", "release_exact", "selected_exact"] }
+
+[input-name]
+roots = ["crate::c_str_hash2"]
+include = ["bald_binary_read::_"]
+opaque = ["crate::nul_len"]
+cases = "NameLookupCases"
+modules = { Straight = [], StubBytes = [], NameLookup = ["lookup_exact", "route_total", "short_exact"] }
 
 [atomic-write]
 roots = ["crate::publish"]

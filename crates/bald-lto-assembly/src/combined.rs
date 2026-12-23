@@ -123,5 +123,5 @@ fn stage_assembly(
     Ok(())
 }
 
-#[cfg(any(test, kani))]
-mod proofs;
+#[cfg(test)]
+mod stages;

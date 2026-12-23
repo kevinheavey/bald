@@ -12,7 +12,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 29 harnesses with 147 goals. Native
+goals. The current Kani catalog covers 27 harnesses with 138 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -762,11 +762,12 @@ does not unwind the entire linker over an unbounded input.
 
 ### Further historical replays
 
-* [X107](../crates/bald-special-output/src/proofs.rs) checks the real redirect
+* X107 checked the real redirect
   destructor and later cleanup in a single-name filesystem model. Redirection,
   linker mode, input protection, path tracking, unlink failure and reuse during
-  rollback can vary. The proof checks file presence and exact unlink attempts.
-  Path lookup and rollback are modeled by their effects.
+  rollback could vary. The proof checked file presence and exact unlink attempts.
+  A [native test](../crates/bald-special-output/src/lib.rs) now runs every combination
+  with real files and counts the unlinks.
 
 * [X108](../crates/bald-wasm-object/tests/kani/imports.rs) checks one compact or
   wide relocation in non-PIC GOT function discovery. For arbitrary relocation kinds
@@ -846,8 +847,8 @@ does not unwind the entire linker over an unbounded input.
   It stubs path display and the bitstream classifier and assumes an ordinary process.
   LLVMgold writes the list and output files outside this model.
 
-* [X118](../crates/bald-lto-assembly/src/combined/proofs.rs) checks the production
-  assembly staging loop in `combined::emit` with an ordered pair of distinct regular
+* X118, now a [native test](../crates/bald-lto-assembly/src/combined/stages.rs), checks the production
+  assembly staging loop in `combined::emit` with every ordered pair of distinct regular
   LLVM task IDs from zero through ten. It checks the task passed to the staging
   path callback, the bytes written in memory and the source and destination pairs.
   A native test compares all eleven target names in the stub with `temporary_path`.
@@ -1412,12 +1413,12 @@ scripts/check-spans-aeneas.sh /path/to/aeneas
 python3 scripts/kani-mutations.py --exact X144 X151
 ```
 
-X107–X125 each cover one historical decision. Run X120 through Aeneas and the rest with
+X108–X125 each cover one historical decision. Run X120 through Aeneas and the rest with
 Kani 0.68.0 from a committed revision.
 
 ```sh
-python3 scripts/kani-mutations.py --exact X107 X113 X114
-python3 scripts/kani-mutations.py --exact X118 X122 X124
+python3 scripts/kani-mutations.py --exact X113 X114
+python3 scripts/kani-mutations.py --exact X122 X124
 scripts/check-wasm-width-aeneas.sh /path/to/aeneas
 ```
 

@@ -1,26 +1,37 @@
-#![cfg(kani)]
 use bald_section_hints::{Hinted, HintedName, NAMES};
 
-#[kani::proof]
+/// `Hinted::of` reads the low byte for the name. The other bits vary too.
+#[test]
 fn parse_codes_recover_the_same_slot_in_layout() {
-    let raw: u32 = kani::any();
-    if let Some(decoded) = Hinted::of(raw) {
-        let name = HintedName::from_output(decoded.output).unwrap();
-        assert_eq!(name.index() + 1, (raw & 255) as usize);
-        assert!(std::ptr::eq(name.bytes(), decoded.output));
+    let mut recovered = 0;
+    for code in 0..=255 {
+        for high in [0, 1 << 8, 1 << 29, 1 << 30, 1 << 31, !255] {
+            let Some(decoded) = Hinted::of(code | high) else {
+                assert!(code == 0 || code as usize > NAMES.len());
+                continue;
+            };
+            let name = HintedName::from_output(decoded.output).unwrap();
+            assert_eq!(name.index() + 1, code as usize);
+            assert!(std::ptr::eq(name.bytes(), decoded.output));
+            recovered += 1;
+        }
     }
+    assert_eq!(recovered, 6 * NAMES.len());
 }
 
-#[kani::proof]
+#[test]
 fn substrings_and_foreign_names_cannot_select_another_slot() {
-    let i: usize = kani::any();
-    kani::assume(i < NAMES.len());
-    let bytes = NAMES[i];
-    let start: usize = kani::any();
-    let end: usize = kani::any();
-    kani::assume(start <= end && end <= bytes.len());
-    let slice = &bytes[start..end];
-    assert_eq!(HintedName::from_output(slice).map(HintedName::index), (start == 0 && end == bytes.len()).then_some(i));
-    let foreign: [u8; 16] = kani::any();
-    assert!(HintedName::from_output(&foreign).is_none());
+    for (i, bytes) in NAMES.iter().enumerate() {
+        for start in 0..=bytes.len() {
+            for end in start..=bytes.len() {
+                let whole = start == 0 && end == bytes.len();
+                let slot = HintedName::from_output(&bytes[start..end]).map(HintedName::index);
+                assert_eq!(slot, whole.then_some(i), "{i} {start} {end}");
+            }
+        }
+        // The same bytes at another address name no slot.
+        assert!(HintedName::from_output(&bytes.to_vec()).is_none());
+    }
+    assert!(HintedName::from_output(&[0; 16]).is_none());
+    assert!(HintedName::from_output(&[]).is_none());
 }

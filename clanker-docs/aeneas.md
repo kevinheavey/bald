@@ -95,7 +95,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 216 Kani harnesses:
+The suite replaced 219 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -374,6 +374,16 @@ The suite replaced 216 Kani harnesses:
   exchange or rename, for arbitrary operations and errors. An operation that a theorem does
   not mention can panic, so the code does not run it. Aeneas ignores destructors, so a native
   test tries all outcomes with the guard that removes the temporary file.
+- [ProviderLists](../verification/aeneas/ProviderLists.lean): the archive index lists every
+  member that defines a symbol, in archive order, for any members and symbols. The index with
+  one provider per symbol accepts exactly distinct IDs inside its domain.
+  [ProviderChoice](../verification/aeneas/ProviderChoice.lean): the provider chosen is the
+  first member that defines the symbol and is not selected, whatever was selected or released
+  before (Kani checked two fixed indexes of three members). A list of rows stands for
+  `RaggedTable`, and the heap in `IdProviderQueue` is outside the theorems.
+- [NameLookup](../verification/aeneas/NameLookup.lean): `c_str_hash2` returns the bytes before
+  the first NUL, with the key that `name_key` gives those bytes, for any table and offset (Kani
+  checked one table of six bytes). A search by bytes stands for the SIMD scan `nul_len`.
 - [SectionStep](../verification/aeneas/SectionStep.lean): `place_label` gives an
   output section the address and file offset of the [placement model](dyn-place.md),
   and refuses exactly what overflows. The words reserved in a lazy GOT end on the
@@ -496,6 +506,24 @@ supported for Lean only.
 A crate that uses `try_fold` needs `exclude = ["core::ops::try_trait::Residual"]`
 in the catalog. That breaks the recursion between `Try` and `Residual`. Aeneas
 ignores destructors, so a claim about `Drop` needs a native test or stays on Kani.
+
+Where a harness had only a few possible inputs, a plain test that runs all of them proves as
+much. These tests replaced five harnesses:
+
+- [special-output](../crates/bald-special-output/src/lib.rs): a failed link removes its
+  temporary file at most once, and never a file that reused its name. All 128 combinations run
+  against real files, and a counter also catches an unlink that is retried at once.
+- [lto-assembly](../crates/bald-lto-assembly/src/combined/stages.rs): each assembly output is
+  named after its LLVM task ID, for every pair of IDs up to ten.
+- [lto-index](../crates/bald-lto-index/tests/index_operands.rs): the plugin gets both
+  index-list operands in their order, for every spelling and kind of output. The
+  [CLI index](cli-proof-coverage.md) lists only proofs, so it no longer names this rule.
+- [section-hints](../crates/bald-section-hints/tests/stable_id.rs): a cached output name keeps
+  its number, and no other slice is taken for a cached name.
+
+The two harnesses in [kept_text.rs](../crates/bald-section-hints/tests/kept_text.rs) are still on
+Kani: their names have twelve arbitrary bytes. Aeneas can translate the code since `32e45c4a` in
+the fork, which lets a function return a byte string literal.
 
 ### Parallel code
 

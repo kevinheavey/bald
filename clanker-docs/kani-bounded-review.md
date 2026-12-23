@@ -197,7 +197,7 @@ The [composition notes](kani-compositions.md) give the exact input bounds.
 | X86–X87 | Always use the first or always the last AT expression. | Each LOAD uses its own cursor even when another has a higher AT. A native test separates them with PT_NOTE. |
 | X101 | Narrow a stream length before checking it. | Call the layout conversion with an arbitrary length, including 4 GiB, without allocating the payload. |
 | X102–X103 | Treat a single digit as the default or stop after the first object. | Vary numeric spelling and check each object's independent hotpatch flag and prior padding. |
-| X107 | Retry a failed temporary unlink. | Check the exact attempts and ownership across rollback and name reuse. |
+| X107 | Retry a failed temporary unlink. | Check the exact attempts and ownership across rollback and name reuse. Now a native test. |
 | X113 | Write the virtual address as the file offset. | Vary both origins independently for ARM and ARM64. |
 | X115 | Sort only the first two deferred ranges. | A third range can cover an earlier field. Separately check section numbers at their 16-bit limits. |
 | X144 | Stop looking past leading dashes after six bytes. | Vary twelve bytes and run the actual validator with up to 4,096 dashes in a Unix test. |
@@ -227,7 +227,7 @@ other proofs in the same crates and checks the companion counts in
 
 ```sh
 python3 scripts/kani-mutations.py --exact WAS4 X44 X46 X47 X49 X50 X51 X86 X87
-python3 scripts/kani-mutations.py --exact X101 X102 X103 X107 X113 X144
+python3 scripts/kani-mutations.py --exact X101 X102 X103 X113 X144
 python3 scripts/kani-mutations.py --exact X149 X155 X164 X185 X187
 python3 scripts/kani.py bald-wasm-replace-check bald-pe-incr-suffix-order bald-pe-driver-lld-options bald-relink-lazy-layout
 ```
