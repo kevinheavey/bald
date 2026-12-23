@@ -4,15 +4,17 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mode=${1:-}
 # The linkers for the other formats share no build products with ELF.
-if [[ $# == 1 && "$mode" == --formats ]]; then
-    exec python3 scripts/check-lean-formats.py
+# Arguments choose some of them.
+if [[ "$mode" == --formats ]]; then
+    shift
+    exec python3 scripts/check-lean-formats.py "${@/#/--format=}"
 fi
 # Programs for other machines need their cross compilers and QEMU.
 if [[ $# == 1 && "$mode" == --machines ]]; then
     exec python3 scripts/check-lean-machines.py
 fi
 if (( $# > 1 )) || [[ -n "$mode" && "$mode" != --images && "$mode" != --static && "$mode" != --dynamic ]]; then
-    echo "usage: $0 [--images|--static|--dynamic|--formats|--machines]" >&2
+    echo "usage: $0 [--images|--static|--dynamic|--formats [pe|wasm|macho]...|--machines]" >&2
     exit 2
 fi
 # Image checks run thousands of links. Collect orphaned linker children

@@ -351,7 +351,7 @@ LLD does. Reopen this stream when stream 13 finds the same code in two formats.
 
 ### Stream 13: Integration
 
-Own the merges, `scripts/check-lean-formats.py` and the `formats` job in
+Own the merges, `scripts/check-lean-formats.py` and the `formats` jobs in
 `.github/workflows/kani.yml`. Write no linker features.
 
 - Run the full check on what streams push to `main`. For commits on branches, fetch all
