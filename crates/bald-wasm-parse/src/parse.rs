@@ -577,6 +577,11 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
                         _ => bail!("unsupported symbol kind {kind}"),
                     };
                     ensure!(!(undefined && flags & 3 == 2), "undefined local symbol");
+                    // Only a function or an address can be null.
+                    ensure!(
+                        !(undefined && flags & 3 == 1 && matches!(kind, 2 | 4 | 5)),
+                        "undefined weak global, tag or table symbol"
+                    );
                     o.symbols.push(Symbol { kind, flags, index, offset, size, alignment, name });
                 }
             }

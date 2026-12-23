@@ -211,3 +211,32 @@ fn relocations_of_metadata_sections_are_refused() {
     let error = format!("{:#}", object(1, 1).unwrap_err());
     assert!(error.contains("relocations against a metadata section"), "{error}");
 }
+
+/// A missing global, tag or table has no null value to give a weak
+/// reference; LLVM's reader refuses one ("undefined weak global symbol").
+#[test]
+fn undefined_globals_are_not_weak() {
+    let object = |kind: u8, flags: u8| {
+        let mut imports = vec![1];
+        name(&mut imports, "env");
+        name(&mut imports, "s");
+        imports.extend(match kind {
+            2 => &[3, 0x7f, 0][..],
+            4 => &[4, 0, 0],
+            _ => &[1, 0x6f, 0, 1],
+        });
+        let mut linking = Vec::new();
+        name(&mut linking, "linking");
+        linking.extend([2, 8, 4, 1, kind, flags, 0]);
+        let mut bytes = b"\0asm\x01\0\0\0".to_vec();
+        for (id, body) in [(1, &[1, 0x60, 0, 0][..]), (2, &imports), (0, &linking)] {
+            section(&mut bytes, id, body);
+        }
+        parse("weak.o".into(), &bytes).map(|_| ())
+    };
+    for kind in [2, 4, 5] {
+        object(kind, 0x10).unwrap();
+        let error = format!("{:#}", object(kind, 0x11).unwrap_err());
+        assert!(error.contains("undefined weak"), "{kind}: {error}");
+    }
+}
