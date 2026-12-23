@@ -78,7 +78,9 @@ pub fn stale_name(
             }
             for reloc in section.relocs.iter().filter(|reloc| reloc.is_extern()) {
                 let at = reloc.symbolnum() as usize;
-                let Some(symbol) = object.symbols.get(at) else {
+                // A local definition is judged by its own atom: no image
+                // exports or binds it, nor is it a global of the same name.
+                let Some(symbol) = object.symbols.get(at).filter(|symbol| symbol.is_ext()) else {
                     continue;
                 };
                 if !stale && std::mem::replace(&mut seen[at], true) {
