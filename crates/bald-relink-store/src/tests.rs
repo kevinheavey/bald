@@ -1,7 +1,7 @@
 use super::*;
 use bald_binary_read::endian::{ByteOrder, Le};
 fn initial(path: &Path, values: &[(Key, &[u8])]) -> Store {
-    Store::default().publish(path, [7; 16], values.iter().copied().collect(), true).unwrap();
+    Store::default().publish(path, [7; 16], values.iter().copied().collect(), LIMIT).unwrap();
     Store::open(path, [7; 16]).unwrap()
 }
 #[test]
@@ -13,7 +13,7 @@ fn open_is_lazy_and_unchanged_payloads_are_not_rewritten() {
     let old = first.load(&[1; 16]).unwrap();
     let before = std::fs::read(&path).unwrap();
     first
-        .publish(&path, [7; 16], BTreeMap::from([([1; 16], old.as_ref()), ([3; 16], b"new".as_slice())]), true)
+        .publish(&path, [7; 16], BTreeMap::from([([1; 16], old.as_ref()), ([3; 16], b"new".as_slice())]), LIMIT)
         .unwrap();
     let after = std::fs::read(&path).unwrap();
     assert_eq!(&after[..before.len()], before);
@@ -71,7 +71,7 @@ fn compaction_bounds_garbage_and_old_readers_remain_valid() {
     let old = initial(&path, &[([1; 16], b"old reader")]);
     for i in 2..50 {
         let current = Store::open(&path, [7; 16]).unwrap();
-        current.publish(&path, [7; 16], BTreeMap::from([([i; 16], b"next".as_slice())]), false).unwrap();
+        current.publish(&path, [7; 16], BTreeMap::from([([i; 16], b"next".as_slice())]), 0).unwrap();
         let next = Store::open(&path, [7; 16]).unwrap();
         assert!(!next.contains_key(&[1; 16]));
         assert_eq!(&*next.load(&[i; 16]).unwrap(), b"next");
@@ -84,12 +84,12 @@ fn stale_publishers_refresh_log_coordinates_and_locked_writes_skip() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("store");
     let stale = initial(&path, &[([1; 16], b"old reader")]);
-    Store::default().publish(&path, [7; 16], BTreeMap::from([([2; 16], b"new generation".as_slice())]), false).unwrap();
-    stale.publish(&path, [7; 16], BTreeMap::new(), true).unwrap();
+    Store::default().publish(&path, [7; 16], BTreeMap::from([([2; 16], b"new generation".as_slice())]), 0).unwrap();
+    stale.publish(&path, [7; 16], BTreeMap::new(), LIMIT).unwrap();
     assert_eq!(&*Store::open(&path, [7; 16]).unwrap().load(&[1; 16]).unwrap(), b"old reader");
     let lock = OpenOptions::new().read(true).write(true).open(&path).unwrap();
     lock.lock().unwrap();
-    assert!(stale.publish(&path, [7; 16], BTreeMap::new(), true).is_none());
+    assert!(stale.publish(&path, [7; 16], BTreeMap::new(), LIMIT).is_none());
 }
 #[test]
 fn readers_recover_the_last_complete_publication_after_an_interrupted_append() {
@@ -104,7 +104,7 @@ fn readers_recover_the_last_complete_publication_after_an_interrupted_append() {
     file.write_all(b"BRUSEDAT\0\0\0").unwrap();
     drop(file);
     assert_eq!(&*Store::open(&path, [7; 16]).unwrap().load(&[1; 16]).unwrap(), b"old");
-    old.publish(&path, [7; 16], BTreeMap::from([([2; 16], b"new".as_slice())]), true).unwrap();
+    old.publish(&path, [7; 16], BTreeMap::from([([2; 16], b"new".as_slice())]), LIMIT).unwrap();
     let next = Store::open(&path, [7; 16]).unwrap();
     assert_eq!(&*next.load(&[2; 16]).unwrap(), b"new");
     assert_eq!(&*next.load(&[1; 16]).unwrap(), b"old");
@@ -149,7 +149,7 @@ fn compaction_borrows_authenticated_history_and_omits_corrupt_records() {
     // Force replacement, including when the history still fits the budget.
     file.seek(SeekFrom::End(0)).unwrap();
     file.write_all(&[0; 4096]).unwrap();
-    first.publish(&path, [7; 16], BTreeMap::from([([5; 16], b"fresh".as_slice())]), true).unwrap();
+    first.publish(&path, [7; 16], BTreeMap::from([([5; 16], b"fresh".as_slice())]), LIMIT).unwrap();
     // Compaction must not allocate an owned copy of previously unread history.
     assert!(first.record(&[1; 16]).unwrap().loaded.get().is_none());
     assert!(first.record(&[3; 16]).unwrap().loaded.get().is_none());
@@ -161,7 +161,12 @@ fn compaction_borrows_authenticated_history_and_omits_corrupt_records() {
     assert!(!next.contains_key(&[4; 16]));
     let expected = tmp.path().join("expected");
     initial(&expected, &[([1; 16], b"mapped"), ([2; 16], b"loaded"), ([5; 16], b"fresh")]);
-    assert_eq!(std::fs::read(&path).unwrap(), std::fs::read(expected).unwrap());
+    // Nothing else is left in the file. The indexes differ in when each
+    // record was last used, and so in their digests.
+    let (bytes, expected) = (std::fs::read(&path).unwrap(), std::fs::read(expected).unwrap());
+    assert_eq!(bytes.len(), expected.len());
+    assert!(bytes.starts_with(b"mappedloadedfresh"));
+    assert_eq!(next.records.iter().map(|record| record.used).collect::<Vec<_>>(), [0, 0, 1]);
     assert_eq!(&*first.load(&[1; 16]).unwrap(), b"mapped");
 }
 
@@ -171,8 +176,57 @@ fn compaction_seals_new_values_even_when_an_old_key_and_length_match() {
     let path = tmp.path().join("store");
     let first = initial(&path, &[([1; 16], b"old")]);
     OpenOptions::new().append(true).open(&path).unwrap().write_all(&[0; 4096]).unwrap();
-    first.publish(&path, [7; 16], BTreeMap::from([([1; 16], b"new".as_slice())]), true).unwrap();
+    first.publish(&path, [7; 16], BTreeMap::from([([1; 16], b"new".as_slice())]), LIMIT).unwrap();
     let next = Store::open(&path, [7; 16]).unwrap();
     assert_eq!(&*next.load(&[1; 16]).unwrap(), b"new");
     assert_eq!(&*first.load(&[1; 16]).unwrap(), b"old");
+}
+
+#[test]
+fn history_keeps_the_last_used_records_within_its_budget() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("store");
+    const PAYLOAD: usize = 1000;
+    let budget = 4 * (ENTRY + PAYLOAD);
+    // Keys descend, so that neither key order nor file order after a
+    // compaction hides which record is oldest.
+    let key = |link: usize| [(200 - link) as u8; 16];
+    let mut largest = 0;
+    for link in 0..100 {
+        let store = Store::open(&path, [7; 16]).unwrap_or_default();
+        let payload = [link as u8; PAYLOAD];
+        store.publish(&path, [7; 16], BTreeMap::from([(key(link), payload.as_slice())]), budget).unwrap();
+        largest = largest.max(std::fs::metadata(&path).unwrap().len() as usize);
+        let next = Store::open(&path, [7; 16]).unwrap();
+        for old in 0..=link {
+            assert_eq!(next.contains_key(&key(old)), old + 4 >= link, "link {link}, record {old}");
+        }
+    }
+    assert!(largest <= 2 * (16 + FOOTER + 5 * (ENTRY + PAYLOAD)), "{largest}");
+}
+
+/// A record written by the first link, and used by all until an edit, is not
+/// the oldest history: undoing the edit finds it.
+#[test]
+fn history_is_as_old_as_its_last_use() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("store");
+    const PAYLOAD: usize = 1000;
+    let publish = |used: &[u8]| {
+        let store = Store::open(&path, [7; 16]).unwrap_or_default();
+        let payloads: Vec<_> = used.iter().map(|&key| ([key; 16], [key; PAYLOAD])).collect();
+        let current = payloads.iter().map(|(key, payload)| (*key, payload.as_slice())).collect();
+        store.publish(&path, [7; 16], current, 4 * (ENTRY + PAYLOAD)).unwrap();
+        Store::open(&path, [7; 16]).unwrap()
+    };
+    // Record 1 lives through edits that fill the history, and so does 2.
+    for edit in 100..150 {
+        publish(&[1, 2, edit]);
+    }
+    let edited = publish(&[2, 3, 149]);
+    assert!(edited.contains_key(&[1; 16]));
+    let again = publish(&[3, 4, 149]);
+    assert!(again.contains_key(&[1; 16]) && again.contains_key(&[2; 16]));
+    assert!(!again.contains_key(&[146; 16]));
+    assert_eq!(again.load(&[1; 16]).as_deref(), Some([1; PAYLOAD].as_slice()));
 }

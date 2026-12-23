@@ -2,6 +2,8 @@ use super::*;
 fn session(path: PathBuf, previous: Store) -> Session {
     Session {
         path,
+        output: None,
+        holds_state: false,
         engine: [7; 16],
         warm: !previous.is_empty(),
         previous,

@@ -21472,8 +21472,10 @@ version = "1.0.0"
 name = "bald-relink-reuse"
 version = "12.0.0"
 dependencies = [
+ "bald-env",
  "bald-input-cache-state",
  "bald-input-name",
+ "bald-input-storage",
  "bald-par",
  "bald-rayon",
  "bald-relink-store",
