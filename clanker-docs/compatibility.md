@@ -963,10 +963,10 @@ Unchanged callers still call the jump, and a debugger's `step` goes over a
 call to code without lines. So `.symtab` names the jump to `f` as a compiler
 names a thunk (`_ZThn0_1f`), which GDB steps through to `f`, and if its
 object has debug information the jump gets a compile unit whose lines are 0,
-which LLDB steps through. (Both were checked, GDB 15 and LLDB 18; both
-ignore `DW_AT_trampoline`.) GDB finds `f` by its name, so the jump to a C
-function that the table has as a local, with another function of that name,
-is `f@plt` instead, and GDB steps over it.
+which LLDB steps through. (GDB 15 and LLDB 18 do on x86-64, AArch64 and
+RISC-V; both ignore `DW_AT_trampoline`.) GDB finds `f` by its name, so where
+the table has a C function as a local and another function of that name, the
+moved body is also named `f.moved`, and the jump is a thunk to that.
 
 Of the copies objects have of an inline function (a COMDAT group), an ELF
 patch keeps the one a full link would, the first input's. The image does not

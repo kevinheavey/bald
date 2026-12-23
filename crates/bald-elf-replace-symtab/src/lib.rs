@@ -356,7 +356,7 @@ pub fn rewrite(
             let offset = output.name(name)?;
             let (mut entry, mut exported) = definition.rows(offset, thunk_size, &section_of, tls_location)?;
             let jump = jumps::entry(&entry, &exported).filter(|_| !bindings.discard_locals);
-            let (body, were) = (entry.value, globals.len());
+            let (body, were) = (entry, globals.len());
             // What finds a moved function by its name may read its code: it
             // gets the function, as every pointer does, not the jump.
             if symbol.kind() == STT_FUNC {

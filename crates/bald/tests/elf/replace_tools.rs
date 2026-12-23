@@ -131,3 +131,32 @@ fn a_debugger_steps_into_a_moved_function() {
     );
     assert!(lines.contains("<jump>"), "{lines}");
 }
+
+/// GDB finds a function by its name, and here another file has a static
+/// one of the same name, which it might take instead.
+#[test]
+fn a_debugger_steps_into_a_moved_function_that_shares_its_name() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let hidden = "__attribute__((visibility(\"hidden\"))) int grows(int);\n";
+    let other = "int later; static __attribute__((noinline)) int grows(int x) { later++; return x; }\n\
+        int another(int x) { return grows(x) + grows(x + 1); }";
+    let sources = [("another.c", other), ("main.c", MAIN), ("grows.c", &format!("{hidden}{}", grows("", OLD)))];
+    let mut inputs: Vec<PathBuf> = sources.map(|(name, source)| t.obj(name, source, COMPILE)).into();
+    inputs.push(t.obj("other.c", OTHER, COMPILE));
+    let link = |t: &TestDir| {
+        let mut command = incremental_driver(t, "cc", &["-pie", "-Wl,-u,another"], "out", "out");
+        checked_log(command.env("BALD_INTERNAL_REPLACE_SPACING", "0").args(&inputs))
+    };
+    expect_route(link(&t), "full");
+    // Twice, as the second patch replaces the names that the first added.
+    for body in ["for (int i = 0; i < x; i++) g += i * x; x *= 77;", "for (int i = 0; i < x; i++) g ^= i * x; x *= 5;"]
+    {
+        t.obj("grows.c", &format!("{hidden}{}", grows(body, NEW)), COMPILE);
+        expect_route(link(&t), "replace");
+        let [symbols, _] = told("nm", &[], &t.path("out"));
+        for name in [" t grows.moved", " t _ZThn0_11grows.moved"] {
+            assert_eq!(symbols.lines().filter(|line| line.ends_with(name)).count(), 1, "{symbols}");
+        }
+        stepped(&t);
+    }
+}

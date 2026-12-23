@@ -798,3 +798,60 @@ fn pointers_to_a_moved_function_find_it_on_each_machine() {
         }
     }
 }
+
+/// A debugger steps into a function that a patch moved from a call, in an
+/// unchanged object, that goes to the jump at its old address.
+#[test]
+fn a_debugger_steps_through_the_jump_to_a_moved_function() {
+    let main = "int grows(int);\nint main(int c, char **v) {\n  int r = 1;\n  r += grows(c);\n  return r;\n}\n";
+    let grows = |body: &str| {
+        format!("int g; __attribute__((noinline)) int grows(int x) {{\n  g += x; {body}\n  return x + g; }}")
+    };
+    for (target, machine) in [(&A64, "aarch64"), (&RV, "riscv64")] {
+        if !target.cross() {
+            continue;
+        }
+        let t = TestDir::new();
+        let compile =
+            |name: &str, source: &str| target.compile(&t, name, source, &["-O0", "-g", "-ffunction-sections"]);
+        let inputs = [compile("main.c", main), compile("grows.c", &grows(""))];
+        target.link(&t, false, "out", &["-static"], &inputs);
+        compile("grows.c", &grows("for (int i = 0; i < x; i++) g += i * x; g *= 7; g ^= x << 3; g += g / 3;"));
+        let log = target.link(&t, false, "out", &["-static"], &inputs);
+        assert!(log.contains("replace-link"), "{log}");
+        let (image, socket) = (t.path("out").display().to_string(), t.path("socket").display().to_string());
+        let debug = |tool: &str, first: &[&str], flag: &str, commands: &[&str], frame: &str| {
+            if !available(tool) {
+                return;
+            }
+            let _ = std::fs::remove_file(&socket);
+            let mut program = Command::new(target.qemu).args(["-g", &socket, &image]).spawn().unwrap();
+            for _ in 0..500 {
+                if Path::new(&socket).exists() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            let mut command = Command::new(tool);
+            command.args(first);
+            command.args(commands.iter().flat_map(|step| [flag, step]));
+            let out = command.arg(&image).output().unwrap();
+            let _ = program.kill();
+            program.wait().unwrap();
+            let out = String::from_utf8_lossy(&out.stdout);
+            let stopped = |line: &str| line.starts_with("#0") || line.starts_with("frame #0");
+            assert!(out.lines().any(|line| stopped(line) && line.contains(frame)), "{machine}: {out}");
+        };
+        let connect = format!("target remote {socket}");
+        let commands = [&connect, "break main.c:4", "continue", "step", "backtrace 1"];
+        debug("gdb-multiarch", &["-nx", "-batch"], "-ex", &commands, "grows (");
+        let connect = format!("process connect unix-connect://{socket}");
+        // LLDB 18 can lose a RISC-V program as it connects to the emulator.
+        if machine == "riscv64" {
+            continue;
+        }
+        let place = format!("target modules load --file {image} --slide 0");
+        let commands = [&connect, &place, "b main.c:4", "continue", "step", "frame info"];
+        debug("lldb", &["--no-lldbinit", "-b"], "-o", &commands, "`grows(");
+    }
+}
