@@ -85,3 +85,11 @@ fn wildcard_only_scripts_reindex_exact_rules_after_append() {
         }
     }
 }
+
+#[test]
+fn unclosed_brackets_are_looked_for_once() {
+    for unclosed in ["[a ", "[\\] ", "[[.a ", "[[:a "] {
+        let text = format!("{{ global: {}; local: *; }};", unclosed.repeat(300_000));
+        assert!(VersionScript::parse(&text).is_err(), "{unclosed}");
+    }
+}
