@@ -262,6 +262,10 @@ exactly the bytes `s` if memory suffices.
 - [WasmValues](../verification/aeneas/WasmValues.lean): packed value and global
   types are written as `valType` and `globalType` write the types they stand for,
   and renumbering a type index does what `renameValue` does.
+- [WasmBytes](../verification/aeneas/WasmBytes.lean): numbers, blobs, names,
+  section frames, memory types and address constants are written as the
+  corresponding codecs write them, and the size field before a function body
+  holds the shortest encoding.
 
 For Mach-O, `--format macho` reads [crates-aeneas-macho.toml](../scripts/crates-aeneas-macho.toml)
 and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations.tsv):
