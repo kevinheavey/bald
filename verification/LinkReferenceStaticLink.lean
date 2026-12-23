@@ -159,7 +159,7 @@ structure View where
 any warnings. -/
 private def settle (a : Command.Job) (src : ScriptSource.State) (stages : List Sequence.Stage) (paths : List String)
     (roots : ScriptRoots.Roots) (script : Option String) (view : View)
-    (draft : Option ScriptPhdr.Draft) : ResultOf (Input × List String) := do
+    (draft : Option ScriptPhdr.Draft) : ResultOf (Input × List String × List Nat) := do
   let external := view.arch.headers
   let opt := { a.options with
     script := script
@@ -208,10 +208,11 @@ private def settle (a : Command.Job) (src : ScriptSource.State) (stages : List S
         let base ← prepare objects
         (Overlay.target opt view.arch).words trial base (fun b => prepare (objects ++ [b]))
       let p ← ((Overlay.target opt view.arch).resolve opt build)
-      return (.inr p,← orphans opt fun _ => pure p.job)
+      return (.inr p,← orphans opt fun _ => pure p.job,[])
   if edits.extendBranches then throw "--extend-branches requires AArch64, RISC-V, LoongArch64 or PowerPC64"
   if edits.gp.isSome then throw "gp relaxation requires RISC-V"
   let picked := (Sequence.profileFiles opt {} stages).toOption
+  let named := (picked.map (·.named)).getD []
   let (opt,projected) ← (StaticInputs.project opt paths stages picked)
   let selected := projected <|> picked.map (fun p => p.files.map Prod.fst)
   if !pie && script.isNone && draft.isNone &&
@@ -222,7 +223,7 @@ private def settle (a : Command.Job) (src : ScriptSource.State) (stages : List S
     let warnings ← orphans opt fun _ => return (← Static.prepare s).placed.job
     return (.inl (r,.fixed s),if a.frameHeader then
       "--eh-frame-hdr is not supported with library startup files, so the output has no unwind index"::warnings
-      else warnings)
+      else warnings,named)
   let effective := projected.map (fun files => [Sequence.Stage.required (files.map Whole.Input.object)])
   let pic := pie || selected.any (fun files => files.any Pic.usesGot)
   -- A script needs frame reservations up front. In an ordinary PIC
@@ -251,17 +252,17 @@ private def settle (a : Command.Job) (src : ScriptSource.State) (stages : List S
       -- Recover its final assignments and any GOT range retry first.
       let size := if opts.pie && opt.script.isSome then none else external
       let (r,chosen) ← (Pic.Combined.scripted opt size lower opts)
-      return (.inl (r,.combined chosen),← orphans opt fun _ => return (← Pic.Combined.input r).job)
+      return (.inl (r,.combined chosen),← orphans opt fun _ => return (← Pic.Combined.input r).job,named)
     let (r,opts) ←
       (if opts.pie then view.pie opt lower opts else Pic.scripted opt external lower opts)
     let warnings ← orphans opt fun _ => Pic.input r
     if a.gc && script.isNone && selected.any (fun fs => fs.any (needsRuntimeObject true true)) &&
         Pic.Combined.needsCompaction r then
-      return (.inl (r,.combined opts),warnings)
-    return (.inl (r,.pic opts),warnings)
+      return (.inl (r,.combined opts),warnings,named)
+    return (.inl (r,.pic opts),warnings,named)
   let r ← (ScriptSymbols.resolve opt external lower observe)
   let warnings ← orphans opt fun _ => observe r
-  return (.inl (r,if runtime || Runtime.needsCompaction r then .runtime else .ordinary),warnings)
+  return (.inl (r,if runtime || Runtime.needsCompaction r then .runtime else .ordinary),warnings,named)
 
 /-- Stages 1 to 4 for one job. -/
 structure Plan where
@@ -325,11 +326,11 @@ def plan [Disk m] (job : Command.Job) (view : View := {}) : m Plan := do
     | some o => Disk.lift (known.note o)
   let inputs := inputs ++ note.toList.map fun b => .required [.object b]
   let paths := paths ++ note.toList.map fun _ => "<build-id>"
-  let (input,warnings) ← Disk.lift (settle job src (stagesOf gnu inputs) paths roots script view draft)
+  let (input,warnings,named) ← Disk.lift (settle job src (stagesOf gnu inputs) paths roots script view draft)
   return {
     input, draft, overlays
     stage := (finishing.map known.stage).getD {}
-    notes := {warnings, report, files := src.scripts.toList ++ ScriptSource.pathsOf src.files}}
+    notes := {warnings, report, named, files := src.scripts.toList ++ ScriptSource.pathsOf src.files}}
 
 /-- What the writers of stages 5 and 6 accept. -/
 inductive Target where

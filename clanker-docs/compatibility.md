@@ -946,7 +946,9 @@ they may define any name nothing defined strongly before. A pulled member
 the link had nothing of must bring no constructors, exports or retained
 data, nor request, even in dead code, a member the link has not loaded. Nor may an edit move the loading of a member whose place shows
 (constructors of equal priority, or data in a section with `__start_` and
-`__stop_`), or of one that requests a name several inputs define. An
+`__stop_`), or of one that requests a name several inputs define. Nor may a
+member leave with the last use of a feature or producer, which the
+module's sections would keep naming. An
 import, or a member with constructors or retained data, that only a weak
 reference keeps live has no witness: such a link's edits all run in full.
 

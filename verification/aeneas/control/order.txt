@@ -158,7 +158,6 @@ output-dyn writeDynamic12Once write_dynamic::{impl * for *::{closure#12}<*>}::ca
 output-record-copy +checkEnd coverage::check_end
 output-record-copy +expected coverage::expected_end
 dso-selection-policy +selectProvider bald_dso_selection_policy::selected_metadata
-dso-selection-policy selectedMetadata2_0Once selected_metadata::{closure#2}::{impl * for *::{closure}<*>}::call_once
 dso-selection-policy +typed selected_metadata::{closure#4}::{closure}::{impl * for *::{closure}<*>}::call_once
 dso-selection-policy +needed selected_metadata::{closure#4}::{closure}::{promoted_const}
 dso-selection-policy +accept selected_metadata::{closure#4}::{impl * for *::{closure}<*>}::call_mut
@@ -190,6 +189,11 @@ dynamic +defaultVersion0Mut default_version::{impl * for *::{closure}<*>}::call_
 dynamic defaultVersion0Once default_version::{impl * for *::{closure}<*>}::call_once
 dynamic +definition SharedObject<*>}::definition
 dynamic definition0Once SharedObject<*>}::definition::{impl * for *::{closure}<*>}::call_once
+dynamic +firstDefinition bald_dynamic::first_definition
+dynamic +firstMatch first_definition::{impl * for *::{closure}<*>}::call_mut
+dynamic firstHash first_definition::{closure}::{impl * for *::{closure}<*>}::call_once
+dynamic firstOrElse first_definition::{closure}::{impl * for *::{closure#1}<*>}::call_once
+dynamic firstVersion first_definition::{closure}::{closure#1}::{impl * for *::{closure}<*>}::call_once
 elf-types +undef bald_elf_types::SHN_UNDEF
 elf-types +sttFunc bald_elf_types::STT_FUNC
 elf-types +sttIfunc bald_elf_types::STT_GNU_IFUNC

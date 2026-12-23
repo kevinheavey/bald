@@ -3,7 +3,7 @@ use bald_address_domains::FileOffset;
 use bald_address_domains::Lma;
 use bald_args_elf::Magic;
 use bald_elf_types::{SHF_ALLOC, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
-use bald_layout_builtin_step::{Step, place};
+use bald_layout_builtin_step::{Step, place_label};
 use bald_layout_merge_types::OutputSection;
 use std::{hint::black_box, time::Instant};
 
@@ -111,21 +111,24 @@ pub fn run() {
         *s.previous_relro = initial[8] != 0;
         *s.wrote_writable = initial[9] != 0;
         *s.tbss_cursor = (initial[11] != 0).then_some(initial[10]);
-        let result = place(Step {
-            section: black_box(s.section),
-            magic: black_box(s.magic),
-            page: s.page,
-            relro: s.relro,
-            segment_address: s.segment_address,
-            segment_offset: s.segment_offset,
-            address: s.address,
-            offset: s.offset,
-            relro_start: s.relro_start,
-            relro_end: s.relro_end,
-            previous_relro: s.previous_relro,
-            wrote_writable: s.wrote_writable,
-            tbss_cursor: s.tbss_cursor,
-        });
+        let result = place_label(
+            Step {
+                section: black_box(s.section),
+                magic: black_box(s.magic),
+                page: s.page,
+                relro: s.relro,
+                segment_address: s.segment_address,
+                segment_offset: s.segment_offset,
+                address: s.address,
+                offset: s.offset,
+                relro_start: s.relro_start,
+                relro_end: s.relro_end,
+                previous_relro: s.previous_relro,
+                wrote_writable: s.wrote_writable,
+                tbss_cursor: s.tbss_cursor,
+            },
+            false,
+        );
         (result, snapshot(&s))
     };
     let expected = call();

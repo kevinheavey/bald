@@ -225,12 +225,30 @@ private theorem firstDemand {α β : Type} (p : α → Bool) (q : α → β → 
 def next (mode : ArchiveMode) (live pool : List Object) : Option Object :=
   (choose mode live pool).map Prod.snd
 
+/-- What is left to search. GNU ld goes on through the archive map after
+the member that it loaded, and returns to the start only at the end. -/
+def remainder (mode : ArchiveMode) (pool : List Object) (o : Object) : List Object :=
+  if mode = .gnu then (pool.dropWhile (· != o)).tail ++ pool.takeWhile (· != o) else pool.erase o
+
+theorem remainder_perm (mode : ArchiveMode) (pool : List Object) (o : Object) :
+    (remainder mode pool o).Perm (pool.erase o) := by
+  unfold remainder
+  split
+  · refine List.perm_append_comm.trans ?_
+    induction pool with
+    | nil => exact .refl _
+    | cons x xs ih =>
+      by_cases h : x = o
+      · simp [h]
+      · simpa [h,List.erase_cons] using ih.cons x
+  · exact .refl _
+
 def drain (mode : ArchiveMode) : Nat → List Object → List Object → List Object
   | 0, live, _ => live
   | n + 1, live, pool =>
     match next mode live pool with
     | none => live
-    | some o => drain mode n (live ++ [o]) (pool.erase o)
+    | some o => drain mode n (live ++ [o]) (remainder mode pool o)
 
 def select (i : Input) : List Object :=
   drain i.mode i.archive.length i.regular i.archive

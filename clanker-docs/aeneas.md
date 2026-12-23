@@ -95,7 +95,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 196 Kani harnesses:
+The suite replaced 197 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -356,6 +356,10 @@ The suite replaced 196 Kani harnesses:
   The queue keeps the pieces that still need a store, in file order. Iterators over the runs
   and the thread pool are outside the theorems. Plain tests cover `write_runs` at every start
   offset around the end of a short output, with one worker and with four.
+- [SectionStep](../verification/aeneas/SectionStep.lean): `place_label` gives an
+  output section the address and file offset of the [placement model](dyn-place.md),
+  and refuses exactly what overflows. The words reserved in a lazy GOT end on the
+  first protection boundary, for any header size (Kani assumed whole words).
 - [JobSchedule](../verification/aeneas/JobSchedule.lean): every copy into the output gets
   the slot that a serial walk over the output sections and then the files gives it, for
   any files, sections and chunks (Kani checked two files with two copies each).

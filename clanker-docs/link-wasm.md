@@ -4,7 +4,6 @@ This linker takes the arguments of `wasm-ld` and links C, C++ and Rust programs
 for wasm32 and wasm64, with or without threads, including shared libraries and position-independent programs. It checks every file it writes, and a proof says what
 [a file that passes](#what-a-successful-link-means) guarantees. It is built from the parts of the
 [WebAssembly streams](lean-linker-roadmap.md#webassembly-streams-20-to-25).
-Shared memory is still an error in modules that need a loader.
 
 ```sh
 scripts/check-lean-formats.py --format wasm     # compile and test everything
@@ -99,13 +98,16 @@ things itself before its constructors:
 - `__wasm_apply_data_relocs`, which the loader calls once it has filled in the GOT, stores the
   addresses that stand in data.
 
+With `--shared-memory`, the start function also fills memory, in one thread only. A loader has every thread
+call `__wasm_init_tls`, even the first, as that is what stores the addresses of thread-locals. So the link is an error if
+a thread-local holds an address that is unknown until then and nothing exports `__wasm_init_tls`. LLD writes a
+module that cannot work.
+
 [What this has to do](wasm-link-meaning.md#modules-that-a-loader-places) is part of `Preserves`. The loader
 itself is outside the theorem.
 
 These are errors:
 
-- Code that takes the offset of a thread-local variable in the module's own TLS block. Clang writes this for
-  hidden and static ones. Those that other modules can see go through the GOT and work.
 - An address within the module of something that another module supplies or that is missing.
 - The address of a function that two files declare with different types.
 
@@ -156,7 +158,7 @@ Segments with one name stay apart, and there is no `name` section, since the sym
 debug information with LLD, for wasm32 and wasm64. [Another](../verification/wasm_link_exceptions.py) does so for tags, and checks that a
 module with a wrong one is refused. [The corpus](#programs) runs whole programs.
 [Another](../verification/wasm_link_shared.py) makes programs with shared libraries with all three linkers, some
-of them random, and runs them with a small loader. It also changes bits in LLD's and Bald's modules. The
+of them random, and runs them with a small loader, with two threads if they share memory. It also changes bits in LLD's and Bald's modules. The
 checker must refuse every change that makes a difference. `wasm_link_shared.py 250` tries more random programs.
 
 ## Reading files

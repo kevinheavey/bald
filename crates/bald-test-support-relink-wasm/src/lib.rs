@@ -161,14 +161,11 @@ impl Wasm {
         if verdict.trim() != "valid" {
             return Err(format!("the module is not valid: {verdict}"));
         }
-        // What a shared module means is not defined yet.
-        if ![SHARED.name, PIE.name].contains(&self.variant.name) {
-            let mut command = Command::new(checkers.join("WasmLinkMeaningReplay"));
-            let result = output(command.arg(path).args(self.arguments(spec)), 300)?;
-            if !result.status.success() {
-                let reason = String::from_utf8_lossy(&result.stderr).replace(&*path.to_string_lossy(), "module");
-                return Err(format!("the module does not preserve its inputs: {reason}\n{command:?}"));
-            }
+        let mut command = Command::new(checkers.join("WasmLinkMeaningReplay"));
+        let result = output(command.arg(path).args(self.arguments(spec)), 300)?;
+        if !result.status.success() {
+            let reason = String::from_utf8_lossy(&result.stderr).replace(&*path.to_string_lossy(), "module");
+            return Err(format!("the module does not preserve its inputs: {reason}\n{command:?}"));
         }
         Ok(())
     }

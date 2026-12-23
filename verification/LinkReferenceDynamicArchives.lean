@@ -111,7 +111,7 @@ def drain (mode : ArchiveMode) : Nat → List Object → List Object → List Ob
   | n+1, live, pool =>
     match (choose mode live pool).map Prod.snd with
     | none => live
-    | some o => drain mode n (live ++ [o]) (pool.erase o)
+    | some o => drain mode n (live ++ [o]) (LinkResolve.remainder mode pool o)
 
 def pull (mode : ArchiveMode) (live : List Object) (ms : List Ar.Member) :
     ResultOf (List ByteArray) :=

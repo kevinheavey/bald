@@ -1233,8 +1233,8 @@ placement_alignment() {
     translate layout_script_output layout-script-output --start-from crate::congruent
     translate layout_user_placement layout-user-placement --start-from crate::next_segment_start \
         --start-from crate::pads_between --include bald_arithmetic --include bald_elf_types
-    cp "$v"/{DynPlaceMir,DynPlace}.lean "$src"/{DynPlaceMath,DynPlaceRefines}.lean .
-    local modules=(LayoutScriptOutput LayoutUserPlacement DynPlaceMir DynPlace DynPlaceMath DynPlaceRefines)
+    cp "$v"/{DynPlaceMir,DynPlace}.lean "$src"/{DynPlaceBits,DynPlaceMath,DynPlaceRefines}.lean .
+    local modules=(LayoutScriptOutput LayoutUserPlacement DynPlaceMir DynPlace DynPlaceBits DynPlaceMath DynPlaceRefines)
     audit_modules Relr.Dynamic.Place.Extracted congruentValue segment alignChecked
 }
 

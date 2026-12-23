@@ -419,10 +419,9 @@ pub fn patch(
         }
     };
     phase("patch-closure");
-    if reachability {
-        let inputs = ((request.context, &snapshot, changes, &renamed[..]), &archives[..]);
-        bald_macho_incr_changed::selection::retained(par, &state, inputs, &required, &removed, &changed)?;
-    }
+    let inputs = ((request.context, &snapshot, changes, &renamed[..]), &archives[..]);
+    let edited = (&changed[..], &mini.objects[..], reachability);
+    bald_macho_incr_changed::selection::settled(par, &state, inputs, &required, &removed, edited)?;
     phase("patch-retained");
     if let Some(candidate) =
         (candidates.iter()).find(|candidate| candidate.linked.is_none() && candidate.selection_unknown)

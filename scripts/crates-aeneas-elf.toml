@@ -192,3 +192,9 @@ roots = ["crate::coverage::_::new", "crate::coverage::_::prefix", "crate::covera
 include = ["bald_layout_merge_types::_", "bald_address_domains::_", "bald_elf_abi::_", "bald_elf_types::_", "bald_output_section_bits::_"]
 cases = "RecordCopyCases"
 modules = { Straight = [], IteratorIndex = [], IteratorStream = [], FileRanges = ["new_exact", "prefix_exact", "unwind_exact"], RecordWrites = ["overwrite_exact", "copy_changed_exact", "pending_exact", "write_pending_exact", "take_exact", "runs_land", "queue_exact", "large_exact", "serial_exact"] }
+
+[layout-builtin-step]
+roots = ["crate::place_label", "crate::_::lazy_got"]
+include = ["bald_arithmetic::_", "bald_address_domains::_", "bald_layout_merge_types::_", "bald_elf_types::_", "bald_output_section_bits::_", "bald_args_elf::Magic", "bald_args_elf::_::eq"]
+cases = "SectionStepCases"
+modules = { Straight = [], DynPlaceBits = [], SectionStep = ["placed_exactly", "placed_safely", "lazy_got_boundary", "lands_at_cursors"] }

@@ -110,7 +110,8 @@ arguments to output bytes. Only `--build-id=uuid` also needs random bytes.
 [Equivalent](../verification/LinkReferenceEquivalence.lean) is the claim
 that Bald and the reference make the same program out of the same command.
 It runs from the arguments and input files to the output file. For every
-static x86-64 link with the default layout it says three things:
+static x86-64 link with the default layout it says three things about Bald
+in GNU mode (run as `ld` or with a leading `--flavor ld.bfd`):
 
 * `accepts`: Bald links what the reference links.
 * `refuses`: Bald refuses [inputs that contradict each other](../verification/LinkReferenceBroken.lean),
@@ -135,17 +136,32 @@ The first version asked for more, and Bald, GNU ld and LLD all broke it:
 * Only GNU ld and the reference define `__etext`, so `Asks` leaves out its users.
   It also leaves out `--icf`, where each linker picks its own folds, and options
   that only one of the two knows (`unshared`).
+* Without `--eh-frame-hdr`, no program header leads to the unwind records. The
+  other linkers still join equal headers of the records, so already two ordinary
+  C files broke the claim. A layout can now leave the records out
+  (`Named.unframed`) if no code or data refers to them (`Unread`).
 * Unused strings of a mergeable section can move, too. The reference divides
   a section only if every entry is used.
 * Bald and LLD store zero-filled sections in the file if an output section
   also has initialized data (`Named.store`).
+* Bald's LLD mode is a different command language. An archive supplies
+  later files too, so `a.a main.o b.a` can take a name from `a.a` where GNU ld
+  and the reference take it from `b.a`. The members of one search also compete
+  in archive order there, not in the order of loading. The claim is therefore
+  about GNU mode. On 2026-12-23, 809 random links with archives, groups, weak
+  definitions, COMMON and COMDAT groups selected the same files and
+  definitions in GNU mode as in the reference.
+* Nested groups are left out (`Flat`). Bald rejects them on the command line
+  and joins the `GROUP` of a library script to a group around it.
 * Sections with one name share an output section, so read-only data can
   become writable or executable (`Named.join`). All three linkers make a
   segment with both permissions if a name has writable and executable
   sections. The reference never does, so `Asks` leaves such names out.
 
 It also asked for too little: any [order](../verification/LinkReferenceOrder.lean)
-of constructors and `.init` fragments met it. The audit checks the order while
+of constructors and `.init` fragments met it. Now the files that the
+command names itself keep their order. Linkers place the members that they
+load from archives differently, so those are free. The audit checks the order while
 it locates the sections, but no theorem says so yet.
 
 The file may also hold what the output stage adds, as long as the loaded part
@@ -371,7 +387,9 @@ following libraries.
 Suppose `caller.o` calls `answer`, and both libraries define it.
 The default demand order can extract it from `first.a` when the object
 arrives. With `--archive-mode=gnu`, the initial scan reaches `second.a`
-before rescanning `first.a`. [The reader](../verification/LinkReferenceMixedGroup.lean)
+before rescanning `first.a`. Within one archive GNU ld goes on after the
+member that it loaded, so a later member can load before an earlier one and
+its weak definitions win. [The reader](../verification/LinkReferenceMixedGroup.lean)
 keeps the original file slots through these searches, including for
 COMMON upgrades. File and archive-member patterns in a script still
 select the original inputs.

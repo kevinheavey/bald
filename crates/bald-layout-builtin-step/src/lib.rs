@@ -27,9 +27,6 @@ impl Pages {
     }
 }
 
-#[cfg(kani)]
-mod proofs;
-
 pub struct Step<'a> {
     pub section: &'a mut OutputSection,
     pub magic: Magic,
@@ -48,101 +45,73 @@ pub struct Step<'a> {
     /// address the segment's other sections take does not advance past them.
     pub tbss_cursor: &'a mut Option<u64>,
 }
+
+/// The file positions of `size` bytes mapped at `address`.
 #[inline]
-pub fn place(mut s: Step<'_>) -> Option<()> {
-    place_inner(&mut s)
+fn file_range(s: &Step<'_>, address: u64, size: u64) -> Option<(u64, u64)> {
+    let after = s.offset.checked_add(address - *s.address)?;
+    let mapped = s.segment_offset.checked_add(address.checked_sub(s.segment_address)?)?;
+    let start = after.max(mapped);
+    Some((start, start.checked_add(size)?))
 }
 
-/// A removed GNU output still supplies an aligned address to its input labels.
-#[inline]
-pub fn place_label(mut s: Step<'_>, removed: bool) -> Option<()> {
-    if !removed {
-        return place(s);
-    }
-    let (address, offset) = (*s.address, *s.offset);
-    let relro = (*s.relro_start, *s.relro_end, *s.previous_relro);
-    let (wrote, tbss) = (*s.wrote_writable, *s.tbss_cursor);
-    place_inner(&mut s)?;
-    (*s.address, *s.offset) = (address, offset);
-    (*s.relro_start, *s.relro_end, *s.previous_relro) = relro;
-    (*s.wrote_writable, *s.tbss_cursor) = (wrote, tbss);
-    Some(())
-}
-
-fn place_inner(s: &mut Step<'_>) -> Option<()> {
+/// Place one section at the cursors, then move them past it. On overflow
+/// neither changes. A removed GNU output still supplies an aligned address
+/// to its input labels, but leaves the cursors alone.
+pub fn place_label(s: Step<'_>, removed: bool) -> Option<()> {
     let alignment = Pow2Alignment::new(s.section.align)?;
-    let tbss = s.section.flags & SHF_TLS != 0 && s.section.is_nobits();
-    let data_gap =
-        if s.magic == Magic::NMagic && !*s.wrote_writable && s.section.flags & SHF_WRITE != 0 && s.section.size != 0 {
-            if s.page.offset(*s.address) == 0 { 0 } else { s.page.get() }
-        } else {
-            0
-        };
-    if !tbss
-        && s.magic == Magic::NMagic
-        && !*s.wrote_writable
-        && s.section.flags & SHF_WRITE != 0
-        && s.section.size != 0
-    {
-        *s.wrote_writable = true;
-        // GNU's unpaged data transition keeps dot's within-page offset.
-        if !s.section.is_nobits() {
-            *s.offset = s.offset.checked_add(data_gap)?;
-        }
-        *s.address = s.address.checked_add(data_gap)?;
-    }
+    let nobits = s.section.is_nobits();
+    let size = s.section.size;
+    // GNU's unpaged data transition keeps dot's within-page offset.
+    let first_data = s.magic == Magic::NMagic && !*s.wrote_writable && s.section.flags & SHF_WRITE != 0 && size != 0;
+    let gap = if first_data && s.page.offset(*s.address) != 0 { s.page.get() } else { 0 };
+    let dot = s.address.checked_add(gap)?;
+    let tbss = nobits && s.section.flags & SHF_TLS != 0;
     if tbss {
-        s.section.addr = alignment.checked_align_up(s.tbss_cursor.unwrap_or(s.address.checked_add(data_gap)?))?;
-        *s.tbss_cursor = Some(s.section.addr.checked_add(s.section.size)?);
-        s.section.lma = Lma::at_vma(s.section.addr);
+        let address = alignment.checked_align_up(s.tbss_cursor.unwrap_or(dot))?;
+        let end = address.checked_add(size)?;
+        s.section.addr = address;
+        s.section.lma = Lma::at_vma(address);
         s.section.offset = FileOffset::new(*s.offset);
-    } else {
-        let this_relro = s.relro && (s.section.size > 0 || *s.previous_relro);
-        if *s.previous_relro && !this_relro {
-            let aligned = s.page.checked_align_up(*s.address)?;
-            if !s.section.is_nobits() {
-                *s.offset = s.offset.checked_add(aligned - *s.address)?;
-            }
-            if *s.relro_end == *s.address {
-                *s.relro_end = aligned;
-            }
-            *s.address = aligned;
+        if !removed {
+            *s.tbss_cursor = Some(end);
         }
-        // A relative INSERT alignment can leave mapped padding inside the
-        // same uninterrupted RELRO run. A separately placed LOAD resets the
-        // run and still must not extend RELRO across an unmapped gap.
-        let contiguous = *s.relro_end == *s.address || *s.previous_relro && s.segment_address <= *s.relro_end;
-        *s.previous_relro = this_relro;
-        let pad = alignment.checked_align_up(*s.address)? - *s.address;
-        *s.address = s.address.checked_add(pad)?;
-        s.section.addr = *s.address;
-        s.section.lma = Lma::new(*s.address);
-        if s.section.is_nobits() {
-            s.section.offset = FileOffset::new(*s.offset);
-        } else {
-            *s.offset = s
-                .offset
-                .checked_add(pad)?
-                .max(s.segment_offset.checked_add(s.address.checked_sub(s.segment_address)?)?);
-            s.section.offset = FileOffset::new(*s.offset);
-            *s.offset = s.offset.checked_add(s.section.size)?;
-        }
-        *s.address = s.address.checked_add(s.section.size)?;
-        // Only the first RELRO run counts: one a `--section-start` moved
-        // elsewhere (`.got=0x600000`) would stretch the range over the gap
-        // between, which no LOAD maps and the loader cannot protect. GNU ld
-        // leaves such a run unprotected too.
-        if this_relro && (s.relro_start.is_none() || contiguous) {
-            s.relro_start.get_or_insert(s.section.addr);
-            *s.relro_end = *s.address;
-        }
+        return Some(());
     }
+    let relro = s.relro && (size > 0 || *s.previous_relro);
+    let leaves = *s.previous_relro && !relro;
+    let start = if leaves { s.page.checked_align_up(dot) } else { Some(dot) }?;
+    let protected = if leaves && *s.relro_end == dot { start } else { *s.relro_end };
+    // A relative INSERT alignment can leave mapped padding inside the
+    // same uninterrupted RELRO run. A separately placed LOAD resets the
+    // run and still must not extend RELRO across an unmapped gap.
+    let contiguous = protected == start || *s.previous_relro && s.segment_address <= protected;
+    let address = alignment.checked_align_up(start)?;
+    let end = address.checked_add(size)?;
+    let (offset, file_end) = if nobits { Some((*s.offset, *s.offset)) } else { file_range(&s, address, size) }?;
+    // Only the first RELRO run counts: one a `--section-start` moved
+    // elsewhere (`.got=0x600000`) would stretch the range over the gap
+    // between, which no LOAD maps and the loader cannot protect. GNU ld
+    // leaves such a run unprotected too.
+    let extends = relro && (s.relro_start.is_none() || contiguous);
+    s.section.addr = address;
+    s.section.lma = Lma::new(address);
+    s.section.offset = FileOffset::new(offset);
+    if removed {
+        return Some(());
+    }
+    *s.address = end;
+    *s.offset = file_end;
+    *s.relro_start = if extends { Some(s.relro_start.unwrap_or(address)) } else { *s.relro_start };
+    *s.relro_end = if extends { end } else { protected };
+    *s.previous_relro = relro;
+    *s.wrote_writable |= first_data;
     Some(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Step, place};
+    use super::{Step, place_label};
     use bald_address_domains::{FileOffset, Lma};
     use bald_args_elf::Magic;
     use bald_arithmetic::Pow2Alignment;
@@ -177,21 +146,24 @@ mod tests {
             let (mut address, mut offset) = (at, at & 0xfff);
             let (mut previous_relro, mut wrote_writable) = (false, false);
             for (section, relro) in sections {
-                place(Step {
-                    section,
-                    magic: Magic::Normal,
-                    page: Pow2Alignment::new(0x1000).unwrap(),
-                    relro: *relro,
-                    segment_address: at,
-                    segment_offset: at & 0xfff,
-                    address: &mut address,
-                    offset: &mut offset,
-                    relro_start: &mut relro_start,
-                    relro_end: &mut relro_end,
-                    previous_relro: &mut previous_relro,
-                    wrote_writable: &mut wrote_writable,
-                    tbss_cursor: &mut None,
-                })
+                place_label(
+                    Step {
+                        section,
+                        magic: Magic::Normal,
+                        page: Pow2Alignment::new(0x1000).unwrap(),
+                        relro: *relro,
+                        segment_address: at,
+                        segment_offset: at & 0xfff,
+                        address: &mut address,
+                        offset: &mut offset,
+                        relro_start: &mut relro_start,
+                        relro_end: &mut relro_end,
+                        previous_relro: &mut previous_relro,
+                        wrote_writable: &mut wrote_writable,
+                        tbss_cursor: &mut None,
+                    },
+                    false,
+                )
                 .unwrap();
             }
         };
@@ -204,21 +176,24 @@ mod tests {
         let (mut address, mut offset) = (0x403000, 0);
         let (mut previous_relro, mut wrote_writable) = (false, false);
         for (size, relro) in [(0x20, true), (0x10, true), (0x8, false)] {
-            place(Step {
-                section: &mut section(size),
-                magic: Magic::Normal,
-                page: Pow2Alignment::new(0x1000).unwrap(),
-                relro,
-                segment_address: 0x403000,
-                segment_offset: 0,
-                address: &mut address,
-                offset: &mut offset,
-                relro_start: &mut relro_start,
-                relro_end: &mut relro_end,
-                previous_relro: &mut previous_relro,
-                wrote_writable: &mut wrote_writable,
-                tbss_cursor: &mut None,
-            })
+            place_label(
+                Step {
+                    section: &mut section(size),
+                    magic: Magic::Normal,
+                    page: Pow2Alignment::new(0x1000).unwrap(),
+                    relro,
+                    segment_address: 0x403000,
+                    segment_offset: 0,
+                    address: &mut address,
+                    offset: &mut offset,
+                    relro_start: &mut relro_start,
+                    relro_end: &mut relro_end,
+                    previous_relro: &mut previous_relro,
+                    wrote_writable: &mut wrote_writable,
+                    tbss_cursor: &mut None,
+                },
+                false,
+            )
             .unwrap();
         }
         assert_eq!((relro_start, relro_end), (Some(0x403000), 0x404000));
@@ -239,21 +214,24 @@ mod tests {
             section.flags |= flags;
             section.sh_type = sh_type;
             section.align = align;
-            place(Step {
-                section: &mut section,
-                magic: Magic::Normal,
-                page: Pow2Alignment::new(0x1000).unwrap(),
-                relro: false,
-                segment_address: 0x401000,
-                segment_offset: 0x1000,
-                address: &mut address,
-                offset: &mut offset,
-                relro_start: &mut None,
-                relro_end: &mut 0,
-                previous_relro: &mut false,
-                wrote_writable: &mut false,
-                tbss_cursor: &mut tbss_cursor,
-            })
+            place_label(
+                Step {
+                    section: &mut section,
+                    magic: Magic::Normal,
+                    page: Pow2Alignment::new(0x1000).unwrap(),
+                    relro: false,
+                    segment_address: 0x401000,
+                    segment_offset: 0x1000,
+                    address: &mut address,
+                    offset: &mut offset,
+                    relro_start: &mut None,
+                    relro_end: &mut 0,
+                    previous_relro: &mut false,
+                    wrote_writable: &mut false,
+                    tbss_cursor: &mut tbss_cursor,
+                },
+                false,
+            )
             .unwrap();
             ends.push(section.addr);
         }
@@ -266,21 +244,24 @@ mod tests {
         let (mut address, mut offset) = (0x404000, 0x2000);
         let (mut start, mut end, mut previous) = (Some(0x403ff0), 0x403ff8, true);
         let mut table = section(8);
-        place(Step {
-            section: &mut table,
-            magic: Magic::Normal,
-            page: Pow2Alignment::new(0x1000).unwrap(),
-            relro: true,
-            segment_address: 0x403000,
-            segment_offset: 0x1000,
-            address: &mut address,
-            offset: &mut offset,
-            relro_start: &mut start,
-            relro_end: &mut end,
-            previous_relro: &mut previous,
-            wrote_writable: &mut true,
-            tbss_cursor: &mut None,
-        })
+        place_label(
+            Step {
+                section: &mut table,
+                magic: Magic::Normal,
+                page: Pow2Alignment::new(0x1000).unwrap(),
+                relro: true,
+                segment_address: 0x403000,
+                segment_offset: 0x1000,
+                address: &mut address,
+                offset: &mut offset,
+                relro_start: &mut start,
+                relro_end: &mut end,
+                previous_relro: &mut previous,
+                wrote_writable: &mut true,
+                tbss_cursor: &mut None,
+            },
+            false,
+        )
         .unwrap();
         assert_eq!((start, end), (Some(0x403ff0), 0x404008));
     }

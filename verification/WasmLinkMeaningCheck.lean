@@ -46,15 +46,13 @@ theorem checkAddress_sound {out n a} (h : checkAddress out (startup out) n a = .
   obtain ⟨g, hg, h⟩ := bind_ok.mp h
   exact ⟨require_iff ha, g, must_ok hg, require_iff h⟩
 
-def checkVaries (out : Module) (n value : Nat) : Result Unit := do
+def checkChanges (out : Module) (n : Nat) : Result Unit := do
   let g ← must (defined? out isGlobal out.globals n) s!"no global {n}"
   require (g.type = ⟨pointerType out, true⟩) s!"global {n} has the wrong type"
-  require (firstValue? out n = some value) s!"global {n} is {repr (firstValue? out n)} instead of {value}"
 
-theorem checkVaries_sound {out n value} (h : checkVaries out n value = .ok ()) : Varies out n value := by
+theorem checkChanges_sound {out n} (h : checkChanges out n = .ok ()) : Changes out n := by
   obtain ⟨g, hg, h⟩ := bind_ok.mp h
-  obtain ⟨_, hm, h⟩ := bind_ok.mp h
-  exact ⟨g, must_ok hg, require_iff hm, require_iff h⟩
+  exact ⟨g, must_ok hg, require_iff h⟩
 
 def checkTrap (out : Module) (n : Nat) (type : FuncType) : Result Unit := do
   let (found, body) ← must (functionAt out n) s!"no function {n}"
@@ -69,34 +67,36 @@ theorem checkTrap_sound {out n type} (h : checkTrap out n type = .ok ()) : Traps
 
 /-! ## Contents -/
 
-/-- `s` is `startup out`, which the caller works out once. -/
-def Claim.check (out : Module) (s : Startup) (im : Image) (bits value : Nat) : Claim → Result Unit
+/-- `s` is `preparation out im`, which the caller works out once. -/
+def Claim.check (out : Module) (s : Preparation) (im : Image) (bits value : Nat) : Claim → Result Unit
   | .thing t offset => do
     let n ← must (im.at t) s!"{repr t} has no number"
     require ((value : Int) = ((n : Int)+offset) % 2^bits)
       s!"holds {value} instead of {n}+{offset}, for {repr t}"
   | .number n => require ((value : Int) = n % 2^bits) s!"holds {value} instead of {n}"
-  | .storable here n => match s.stored? here with
+  | .storable here n => match s.storedAt? out im here with
     | some a => require (a = (bits/8, .from (addressBits out) .fixed n)) s!"the relocator stores {repr a} at {here} instead of {n}"
     | none => require ((value : Int) = n % 2^bits) s!"holds {value} instead of {n}"
   | .type t => require (typeAt out value = some t) s!"type {value} is not {repr t}"
   | .pointer t offset => do
     let n ← must (im.at t) s!"{repr t} has no number"
     checkGlobal out value (n+offset) false
-  | .fixedPointer n => checkAddress out s value ⟨.fixed, n⟩
+  | .fixedPointer n => checkAddress out s.toStartup value ⟨.fixed, n⟩
   | .loaded t offset => do
     let n ← must (im.at t) s!"{repr t} has no number"
-    checkAddress out s value (addressOf out t n offset)
+    checkAddress out s.toStartup value (addressOf out t n offset)
   | .stored here t offset => do
     let n ← must (im.at t) s!"{repr t} has no number"
-    require (s.stored? here = some (bits/8, addressOf out t n offset))
-      s!"the relocator stores {repr (s.stored? here)} at {here} instead of {repr (addressOf out t n offset)}, for {repr t}"
+    require (s.storedAt? out im here = some (bits/8, addressOf out t n offset))
+      s!"the relocator stores {repr (s.storedAt? out im here)} at {here} instead of {repr (addressOf out t n offset)}, for {repr t}"
   | .threadPointer t offset => do
     let n ← must (im.at t) s!"{repr t} has no number"
     require (im.threadBase ≤ n+offset) "outside the thread-local block"
-    checkVaries out value (n+offset)
-    require ((im.at (.made threadName)).all fun k =>
-      (setup? out im k).bind (·.sets.lookup value) == some ⟨true, n+offset-im.threadBase⟩)
+    checkChanges out value
+    let new := (im.at (.made threadName)).isSome
+    require (firstValue? out value = some ⟨homeBase out, n+offset⟩ ∨ (dylink? out).isSome = true ∧ new = true)
+      s!"global {value} is {repr (firstValue? out value)} instead of {n+offset}"
+    require (new = true → s.thread.bind (·.sets.lookup value) = some ⟨.argument, n+offset-im.threadBase⟩)
       s!"new threads do not set global {value}"
   | .threadOffset t offset => do
     let n ← must (im.at t) s!"{repr t} has no number"
@@ -108,7 +108,7 @@ def Claim.check (out : Module) (s : Startup) (im : Image) (bits value : Nat) : C
     let i ← must (entryAt out im.table (value+base)) s!"table entry {value+base} is empty"
     checkTrap out i t
 
-theorem Claim.check_sound {out im bits value} {c : Claim} (h : c.check out (startup out) im bits value = .ok ()) :
+theorem Claim.check_sound {out im bits value} {c : Claim} (h : c.check out (preparation out im) im bits value = .ok ()) :
     c.Holds out im bits value := by
   cases c with
   | thing t offset =>
@@ -118,7 +118,7 @@ theorem Claim.check_sound {out im bits value} {c : Claim} (h : c.check out (star
   | type t => exact require_iff h
   | storable here n =>
     simp only [Claim.check] at h
-    simp only [Claim.Holds]
+    simp only [Claim.Holds, storedAt?]
     split at h <;> rename_i found <;> simp only [found] <;> exact require_iff h
   | pointer t offset =>
     obtain ⟨n, hn, h⟩ := bind_ok.mp h
@@ -134,8 +134,8 @@ theorem Claim.check_sound {out im bits value} {c : Claim} (h : c.check out (star
     obtain ⟨n, hn, h⟩ := bind_ok.mp h
     obtain ⟨_, hb, h⟩ := bind_ok.mp h
     obtain ⟨_, hv, h⟩ := bind_ok.mp h
-    refine ⟨n, must_ok hn, require_iff hb, checkVaries_sound hv, fun k hk => ?_⟩
-    simpa [hk] using require_ok.mp h
+    obtain ⟨_, hf, h⟩ := bind_ok.mp h
+    exact ⟨n, must_ok hn, require_iff hb, checkChanges_sound hv, require_iff hf, require_iff h⟩
   | threadOffset t offset =>
     obtain ⟨n, hn, h⟩ := bind_ok.mp h
     obtain ⟨_, hb, h⟩ := bind_ok.mp h
@@ -149,13 +149,13 @@ theorem Claim.check_sound {out im bits value} {c : Claim} (h : c.check out (star
     obtain ⟨i, hi, h⟩ := bind_ok.mp h
     exact .inr ⟨i, require_iff h1, must_ok hi, checkTrap_sound h⟩
 
-def Link.checkField (l : Link) (out : Module) (s : Startup) (im : Image) (f : Nat) (here : Option Nat) (p : Fixup × Nat) : Result Unit :=
+def Link.checkField (l : Link) (out : Module) (s : Preparation) (im : Image) (f : Nat) (here : Option Nat) (p : Fixup × Nat) : Result Unit :=
   label s!"field at {p.1.offset}" do
     let (format, _) ← must (field? p.1.kind) "unknown relocation"
     let c ← l.claim im f here p.1
     c.check out s im format.bits p.2
 
-def Link.checkContents (l : Link) (out : Module) (s : Startup) (im : Image) (code : Bool) (f here : Nat)
+def Link.checkContents (l : Link) (out : Module) (s : Preparation) (im : Image) (code : Bool) (f here : Nat)
     (input : Bytes) (fixups : List Fixup) (output : Bytes) : Result Unit := do
   let values ← same code 0 input fixups output
   checkAll (l.checkField out s im f (if code then none else some here)) values
@@ -166,7 +166,7 @@ theorem label_ok {path : String} {r : Result α} {a} (h : label path r = .ok a) 
   | ok b => exact h
 
 theorem Link.checkContents_sound {l : Link} {out im code f here input fixups output}
-    (h : l.checkContents out (startup out) im code f here input fixups output = .ok ()) :
+    (h : l.checkContents out (preparation out im) im code f here input fixups output = .ok ()) :
     l.Contents out im code f here input fixups output := by
   obtain ⟨values, hv, h⟩ := bind_ok.mp h
   refine ⟨values, same_sound hv, fun p hp => ?_⟩
@@ -224,28 +224,81 @@ theorem Link.checkBounds_sound {l : Link} {im name a b}
   have := List.all_eq_true.mp (require_ok.mp hr) p hp
   simpa [hk] using this
 
+/-- The addresses that code stores to for the fields of a thing at `n`. -/
+def Link.storedBy (l : Link) (im : Image) (t : Thing) (n : Nat) : List Nat :=
+  match t with
+  | .data f s _ => match l.segment? f s with
+    | some (_, _, fixups) => fixups.filterMap fun fx => match l.claim im f (some n) fx with
+      | .ok c => c.at?
+      | _ => none
+    | none => []
+  | _ => []
+
+/-- Addresses that code stores to, for all data that `only` picks. -/
+def Link.storedAt (l : Link) (im : Image) (only : Thing → Bool := fun _ => true) : List Nat :=
+  im.place.toList.flatMap fun (t, n) => if only t then l.storedBy im t n else []
+
+theorem Link.storedAt_sound {l : Link} {im a only} (h : a ∈ l.storedAt im only) : l.StoredIn im a := by
+  obtain ⟨⟨t, n⟩, hm, h⟩ := List.mem_flatMap.mp h
+  have hn : im.at t = some n := Std.HashMap.mem_toList_iff_getElem?_eq_some.mp hm
+  dsimp only at h
+  split at h
+  case isFalse => cases h
+  cases t <;> try contradiction
+  rename_i f s p _
+  dsimp only [Link.storedBy] at h
+  split at h
+  · rename_i info bytes fixups hs
+    obtain ⟨fx, hx, h⟩ := List.mem_filterMap.mp h
+    split at h
+    · rename_i c hc
+      exact ⟨f, s, p, n, info, bytes, fixups, fx, c, hn, hs, hx, hc, h⟩
+    · cases h
+  · cases h
+
 /-- `memory` is `startMemory out`. -/
-def checkSetup (out : Module) (memory : ByteArray) (im : Image) (n : Nat) : Result Unit := do
+def Link.checkSetup (l : Link) (out : Module) (memory : ByteArray) (im : Image) (n : Nat) : Result Unit := do
   let e ← must (setup? out im n) "unexpected code"
-  require (im.threadSize = 0 ∨ (im.at (.made "__tls_base")).any fun g => e.sets.lookup g == some ⟨true, 0⟩)
+  require (im.threadSize = 0 ∨ (im.at (.made "__tls_base")).any fun g => e.sets.lookup g == some ⟨.argument, 0⟩)
     "does not set __tls_base"
+  let known := if e.fields.isEmpty then [] else l.storedAt im l.threadLocal
+  require (e.fields.all fun f => known.contains (im.threadBase+f.1.offset)) "stores more than addresses"
   require (im.threadBase+im.threadSize ≤ memorySize out) "the block is outside memory"
   require ((List.range im.threadSize).all fun i => e.byte? i == some (readByte memory (im.threadBase+i)))
     "copies the wrong thread-locals"
 
-theorem checkSetup_sound {out im n} (h : checkSetup out (startMemory out) im n = .ok ()) : SetsUp out im n := by
+theorem Link.checkSetup_sound {l : Link} {out im n} (h : l.checkSetup out (startMemory out) im n = .ok ()) : l.SetsUp out im n := by
   obtain ⟨e, he, h⟩ := bind_ok.mp h
   obtain ⟨_, hb, h⟩ := bind_ok.mp h
+  obtain ⟨_, hf, h⟩ := bind_ok.mp h
   obtain ⟨_, hs, h⟩ := bind_ok.mp h
   have hs : im.threadBase+im.threadSize ≤ memorySize out := require_iff hs
-  refine ⟨e, must_ok he, fun pos => ?_, fun i hi => ?_⟩
+  refine ⟨e, must_ok he, fun pos => ?_, fun f mem => ?_, fun i hi => ?_⟩
   · rcases require_iff hb with hb | hb
     · omega
     · obtain ⟨g, hg, hb⟩ := (Option.any_eq_true _ _).mp hb
       exact ⟨g, hg, by simpa using hb⟩
+  · have hf := List.contains_iff_mem.mp (List.all_eq_true.mp (require_ok.mp hf) f mem)
+    split at hf
+    · cases hf
+    · exact Link.storedAt_sound hf
   · have := List.all_eq_true.mp (require_ok.mp h) i (List.mem_range.mpr hi)
     rw [startMemory_read (by omega)] at this
     simpa using this
+
+def checkLeads (out : Module) (n m : Nat) : Result Unit := do
+  if n = m then .ok () else
+    let (_, body) ← must (functionAt out n) s!"no function {n}"
+    let code ← must (ops? body) "unexpected code"
+    require (.call m ∈ code) s!"function {n} does not call {m}"
+
+theorem checkLeads_sound {out n m} (h : checkLeads out n m = .ok ()) : Leads out n m := by
+  unfold checkLeads at h
+  split at h
+  · next e => exact .inl e
+  · obtain ⟨⟨type, body⟩, hb, h⟩ := bind_ok.mp h
+    obtain ⟨code, hc, h⟩ := bind_ok.mp h
+    exact .inr ⟨type, body, code, must_ok hb, must_ok hc, require_iff h⟩
 
 def Link.checkMade (l : Link) (out : Module) (memory : ByteArray) (im : Image) (n : Nat) (name : String) : Result Unit :=
   match name with
@@ -260,14 +313,22 @@ def Link.checkMade (l : Link) (out : Module) (memory : ByteArray) (im : Image) (
     require (top%16 = 0 ∧ l.options.stackSize ≤ top ∧ top ≤ memorySize out) s!"no room for a stack below {top}"
   | "__memory_base" => checkGlobal out n 0 false
   | "__table_base" => checkGlobal out n im.tableBase false
-  | "__tls_base" => if l.options.shared then checkVaries out n im.threadBase else match checkGlobal out n im.threadBase false with
+  | "__tls_base" =>
+    if l.options.shared then do
+      checkChanges out n
+      require (im.threadSize = 0 ∨ firstValue? out n = some ⟨homeBase out, im.threadBase⟩) "does not lead to the thread-locals"
+    else if l.options.movable then
+      if im.threadSize = 0 then .ok () else checkAddress out (startup out) n ⟨.memory, im.threadBase⟩
+    else match checkGlobal out n im.threadBase false with
     | .ok () => .ok ()
     | .error _ => checkGlobal out n im.threadBase true
   | "__tls_size" => checkGlobal out n im.threadSize false
   | "__tls_align" => checkGlobal out n im.threadAlign false
-  | "__wasm_init_tls" => checkSetup out memory im n
-  | "__wasm_init_memory" => require (out.start = some n) "not the start function"
-  | "__wasm_init_memory_flag" => require ((boot? out).map (·.flag) = some (some n)) "not used by the start function"
+  | "__wasm_init_tls" => l.checkSetup out memory im n
+  | "__wasm_init_memory" => do
+    let start ← must out.start "no start function"
+    checkLeads out start n
+  | "__wasm_init_memory_flag" => require ((boot? out).map (·.flag) = some (some ⟨homeBase out, n⟩)) "not used by the start function"
   | "__indirect_function_table" => require (n = im.table) s!"table {n} is not {im.table}"
   | "__heap_base" => do
     require (n ≤ memorySize out) "outside memory"
@@ -310,16 +371,26 @@ theorem Link.checkMade_sound {l : Link} {out im n name}
   · split at h
     · rename_i hs
       simp only [hs, ite_true]
-      exact checkVaries_sound h
+      obtain ⟨_, hc, h⟩ := bind_ok.mp h
+      exact ⟨checkChanges_sound hc, require_iff h⟩
     · rename_i hs
       simp only [hs, Bool.false_eq_true, ite_false]
       split at h
-      · rename_i hc; exact .inl (checkGlobal_sound hc)
-      · exact .inr (checkGlobal_sound h)
+      · rename_i hm
+        simp only [hm, ite_true]
+        split at h
+        · next h0 => exact .inl h0
+        · exact .inr (checkAddress_sound h)
+      · rename_i hm
+        simp only [hm, Bool.false_eq_true, ite_false]
+        split at h
+        · rename_i hc; exact .inl (checkGlobal_sound hc)
+        · exact .inr (checkGlobal_sound h)
   · exact checkGlobal_sound h
   · exact checkGlobal_sound h
-  · exact checkSetup_sound h
-  · exact require_iff h
+  · exact Link.checkSetup_sound h
+  · obtain ⟨start, hs, h⟩ := bind_ok.mp h
+    exact ⟨start, must_ok hs, checkLeads_sound h⟩
   · exact require_iff h
   · exact require_iff h
   · obtain ⟨_, h1, h⟩ := bind_ok.mp h
@@ -414,8 +485,8 @@ theorem forwarded?_sound {out n m type body} (h : forwarded? out n = some m)
   cases h
   exact ⟨body, hn, hc.trans (congrArg some hm)⟩
 
-/-- `memory` is `startMemory out`, and `s` is `startup out`. The caller makes both once. -/
-def Link.checkPlaced (l : Link) (out : Module) (s : Startup) (memory : ByteArray) (im : Image) (t : Thing) (n : Nat) : Result Unit :=
+/-- `memory` is `startMemory out`, and `s` is `preparation out im`. The caller makes both once. -/
+def Link.checkPlaced (l : Link) (out : Module) (s : Preparation) (memory : ByteArray) (im : Image) (t : Thing) (n : Nat) : Result Unit :=
   match t with
   | .func f i => do
     let o ← must l.files[f]? "no such file"
@@ -484,7 +555,7 @@ def Link.checkPlaced (l : Link) (out : Module) (s : Startup) (memory : ByteArray
   | .made name => label s!"{name} at {n}" (l.checkMade out memory im n name)
 
 theorem Link.checkPlaced_sound {l : Link} {out im t n}
-    (h : l.checkPlaced out (startup out) (startMemory out) im t n = .ok ()) : l.Placed out im n t := by
+    (h : l.checkPlaced out (preparation out im) (startMemory out) im t n = .ok ()) : l.Placed out im n t := by
   cases t with
   | func f i =>
     obtain ⟨o, ho, h⟩ := bind_ok.mp h
@@ -699,31 +770,6 @@ theorem checkBased_sound {out} (h : checkBased out = .ok ()) : Based out := by
   · intro s hs i e he
     simpa [he] using h s hs
 
-/-- Addresses that the relocator stores to, for all data. -/
-def Link.storedAt (l : Link) (im : Image) : List Nat :=
-  im.place.toList.flatMap fun (t, n) => match t with
-    | .data f s _ => match l.segment? f s with
-      | some (_, _, fixups) => fixups.filterMap fun fx => match l.claim im f (some n) fx with
-        | .ok c => c.at?
-        | _ => none
-      | none => []
-    | _ => []
-
-theorem Link.storedAt_sound {l : Link} {im a} (h : a ∈ l.storedAt im) : l.StoredIn im a := by
-  obtain ⟨⟨t, n⟩, hm, h⟩ := List.mem_flatMap.mp h
-  have hn : im.at t = some n := Std.HashMap.mem_toList_iff_getElem?_eq_some.mp hm
-  cases t <;> try contradiction
-  rename_i f s p
-  dsimp only at h
-  split at h
-  · rename_i info bytes fixups hs
-    obtain ⟨fx, hx, h⟩ := List.mem_filterMap.mp h
-    split at h
-    · rename_i c hc
-      exact ⟨f, s, p, n, info, bytes, fixups, fx, c, hn, hs, hx, hc, h⟩
-    · cases h
-  · cases h
-
 def Link.free (l : Link) (im : Image) (a size : Nat) : Bool :=
   (l.spans im).all fun x => a+size ≤ x.start ∨ x.start+x.size ≤ a
 
@@ -737,7 +783,8 @@ def Link.checkLoads (l : Link) (out : Module) (s : Startup) (im : Image) : Resul
   checkAll (fun (t, n) => match t with
     | .global .. => require (!e.globals.contains n) s!"the start function sets {repr t}"
     | _ => .ok ()) im.place.toList
-  checkAll (fun name => require ((im.at (.made name)).all (!e.globals.contains ·)) s!"the start function sets {name}") madeGlobals
+  checkAll (fun name => require (name = "__tls_base" ∨ (im.at (.made name)).all (!e.globals.contains ·) = true)
+    s!"the start function sets {name}") madeGlobals
   let known := if s.loaded.all (·.stores.isEmpty) then ∅ else Std.HashSet.ofList (l.storedAt im)
   -- Data that nothing reaches may be there too.
   checkAll (fun (a, s) => require (known.contains a || decide (a+s.1 ≤ memorySize out) && l.free im a s.1)
@@ -752,13 +799,13 @@ theorem Link.checkLoads_sound {l : Link} {out im} (h : l.checkLoads out (startup
   obtain ⟨_, h2, h⟩ := bind_ok.mp h
   obtain ⟨_, h2', h⟩ := bind_ok.mp h
   obtain ⟨_, h3, h⟩ := bind_ok.mp h
-  refine ⟨⟨e, must_ok he, fun n hn => ⟨?_, fun f i hf => ?_, fun name hm hf => ?_⟩⟩, fun e' he' r hr => ?_, fun e' he' a s ha => ?_⟩
+  refine ⟨⟨e, must_ok he, fun n hn => ⟨?_, fun f i hf => ?_, fun name hm hx hf => ?_⟩⟩, fun e' he' r hr => ?_, fun e' he' a s ha => ?_⟩
   · exact require_iff (checkAll_sound h1 (n, e.globals[n]) (Std.HashMap.mem_toList_iff_getElem?_eq_some.mpr
       (Std.HashMap.getElem?_eq_some_getElem hn)))
   · have := require_ok.mp (checkAll_sound h2 _ (mem_place hf))
     simp [Std.HashMap.contains_iff_mem.mpr hn] at this
   · have := require_ok.mp (checkAll_sound h2' name hm)
-    simp [hf, Std.HashMap.contains_iff_mem.mpr hn] at this
+    simp [hx, hf, Std.HashMap.contains_iff_mem.mpr hn] at this
   · cases (must_ok he).symm.trans he'
     exact require_iff (checkAll_sound h r hr)
   · have hs := checkAll_sound h3 (a, s) (by
@@ -788,7 +835,7 @@ def Link.checkBlocks (l : Link) (out : Module) (im : Image) : Result Unit := do
         all.any fun w => w.start ≤ x.start ∧ x.start+x.size ≤ w.start+w.size) s!"{repr t} is not written to imported memory"
       if l.threadLocal t then
         require (im.threadBase ≤ x.start) s!"{repr t} is before the thread-local block"
-        require (!l.options.shared || x.start+x.size ≤ im.threadBase+im.threadSize) s!"{repr t} is after the thread-local block"
+        require (x.start+x.size ≤ im.threadBase+im.threadSize) s!"{repr t} is after the thread-local block"
         require (!l.options.shared || im.threadAlign == 2^im.threadAlign.log2) "alignment of thread-locals is not a power of two"
         require (!l.options.shared || (l.alignment? t).all fun a => im.threadBase % a = 0 ∧ im.threadAlign % a = 0)
           s!"{repr t} would be misaligned in other threads"
@@ -801,15 +848,15 @@ def Link.checkBegins (l : Link) (out : Module) (im : Image) : Result Unit := do
       | .active .. => false
       | _ => true) "every thread writes initial data to shared memory"
     require (match b.flag with
-      | some a => im.at (.made flagName) == some a
-      | none => b.first.stores.isEmpty && b.first.sets.isEmpty) "every thread initializes shared memory"
+      | some a => im.at (.made flagName) == some a.offset
+      | none => b.first.stores.isEmpty) "every thread initializes shared memory"
   l.checkBlocks out im
 
 theorem Link.checkBegins_sound {l : Link} {out im} (h : l.checkBegins out im = .ok ()) : l.Begins out im := by
   have ⟨hboot, h⟩ : (l.options.shared = true → ∃ b, boot? out = some b ∧ (∀ d ∈ out.data, ∀ i e, d.placement ≠ .active i e) ∧
       match b.flag with
-      | some a => im.at (.made flagName) = some a
-      | none => b.first.stores = [] ∧ b.first.sets = []) ∧ l.checkBlocks out im = .ok () := by
+      | some a => im.at (.made flagName) = some a.offset
+      | none => b.first.stores = []) ∧ l.checkBlocks out im = .ok () := by
     unfold Link.checkBegins at h
     split at h
     next =>
@@ -840,17 +887,16 @@ theorem Link.checkBegins_sound {l : Link} {out im} (h : l.checkBegins out im = .
     obtain ⟨_, h1, h⟩ := bind_ok.mp h
     obtain ⟨_, h2, h⟩ := bind_ok.mp h
     obtain ⟨_, h3, h⟩ := bind_ok.mp h
-    refine ⟨require_iff h1, fun hs => ⟨?_, ?_, fun a ha => ?_⟩⟩
-    · simpa [hs] using require_ok.mp h2
+    refine ⟨require_iff h1, require_iff h2, fun hs => ⟨?_, fun a ha => ?_⟩⟩
     · simpa [hs] using require_ok.mp h3
     · simpa [hs, ha] using require_ok.mp h
 
 /-! ## The whole module -/
 
 /-- The first claim that holds is enough. -/
-def Link.checkExport (l : Link) (out : Module) (s : Startup) (im : Image) (wraps : Bool) (e : Export) : Result Unit :=
+def Link.checkExport (l : Link) (out : Module) (s : Preparation) (im : Image) (wraps : Bool) (e : Export) : Result Unit :=
   require ((e.space = .memory ∧ e.index = 0 ∧ e.name ∈ l.options.memoryNames) ∨
-      (e.space = .func ∧ e.name = relocator ∧ s.loaded.isSome = true) ∨
+      (e.space = .func ∧ e.name = relocator ∧ s.loaded.isSome = true) ∨ l.Internal e ∨
       (l.exportClaims wraps e).any fun c => (c.check out s im 32 e.index).isOk)
     s!"export {e.name} is not what the inputs define"
 
@@ -860,7 +906,7 @@ def check (l : Link) (out : Module) (im : Image) : Result Unit := do
   l.checkBegins out im
   require ((memory? out).map (·.wide) = some l.options.wide) "not one memory of the right width"
   let memory := startMemory out
-  let s := startup out
+  let s := preparation out im
   checkAll (fun (t, n) => l.checkPlaced out s memory im t n) im.place.toList
   checkDistinct im
   l.checkApart im
@@ -873,7 +919,7 @@ def check (l : Link) (out : Module) (im : Image) : Result Unit := do
   checkAll (fun o => require (o.symbols.all (·.kind != .table) → im.table = 0)
     s!"{o.path} needs function addresses in table 0") l.files.toList
   checkBased out
-  l.checkLoads out s im
+  l.checkLoads out s.toStartup im
 
 /-- A module that passes preserves the program in its inputs. -/
 theorem check_sound {l : Link} {out im} (h : check l out im = .ok ()) : Preserves l out im := by
@@ -912,12 +958,13 @@ theorem check_sound {l : Link} {out im} (h : check l out im = .ok ()) : Preserve
     have := require_ok.mp (checkAll_sound h7 _ (mem_place ht))
     simpa [hf] using this
   · intro e he
-    rcases require_iff (checkAll_sound h8 e (Array.mem_toList_iff.mpr he)) with h | h | h
+    rcases require_iff (checkAll_sound h8 e (Array.mem_toList_iff.mpr he)) with h | h | h | h
     · exact .inl h
     · exact .inr (.inl h)
+    · exact .inr (.inr (.inl h))
     · obtain ⟨c, hc, h⟩ := List.any_eq_true.mp h
-      refine .inr (.inr ⟨c, hc, Claim.check_sound ?_⟩)
-      cases hk : c.check out (startup out) im 32 e.index with
+      refine .inr (.inr (.inr ⟨c, hc, Claim.check_sound ?_⟩))
+      cases hk : c.check out (preparation out im) im 32 e.index with
       | ok u => rfl
       | error _ => simp [hk, Except.isOk, Except.toBool] at h
   · intro name hn

@@ -25,7 +25,7 @@ def walk (f : Hashes) (table : LazyTable) (mode : ArchiveMode) :
     | none => ok (live,s)
     | some o =>
       let next ← record f table s o.defs
-      walk f table mode n (live ++ [o]) (pool.erase o) next
+      walk f table mode n (live ++ [o]) (LinkResolve.remainder mode pool o) next
 
 def extractWith (i : Input) (f : Hashes) (table : LazyTable) (count : Nat) :
     Result (List Object × State) := do
@@ -98,7 +98,8 @@ theorem walking (clear : Unambiguous i f) (fit : (fromInput i f flags).Fits)
         rcases List.mem_append.mp hit with h | h
         · exact sub h
         · exact (List.mem_singleton.mp h).symm ▸ mem
-      have less : pool.erase o ⊆ i.archive := fun _ h => remaining (List.mem_of_mem_erase h)
+      have less : LinkResolve.remainder i.mode pool o ⊆ i.archive := fun _ h =>
+        remaining (List.mem_of_mem_erase ((remainder_perm ..).mem_iff.mp h))
       simp only [run,bind_ok]
       rw [drain,pick] at names
       exact ih more less state added names

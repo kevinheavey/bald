@@ -60,7 +60,7 @@ pub fn plan<'a>(
     let named: Vec<&str> = named.chain(opts.module.entry.as_deref()).collect();
     let objects = old.roots_keep_their_slots(placings.iter().map(|p| &p.object).collect())?;
     let dynamic = opts.export_dynamic.then_some(&image.export_names);
-    let witnesses =
+    let (witnesses, retired) =
         bald_wasm_replace_check::bindings(state, replaced, &objects, (opts.export_all, &named, dynamic), pull_from)?;
     let owned: HashSet<u32> = old.owned.values().copied().chain(old.locals.values().flatten().copied()).collect();
     // Functions keep their slots by name; global data its address.
@@ -424,6 +424,12 @@ pub fn plan<'a>(
     bald_wasm_replace_image::edit::prefix(&image, bytes, prefix, uses, &wrappers, &mut writes)?;
     let mut state = updated(state, replaced, &placings, inputs, customs, &resolver);
     (state.memory, state.witnesses) = (memory, Some(witnesses));
+    // Bodies of a member a full link would leave out may stay, but it does
+    // not speak for the module's features and producers any more.
+    for object in state.objects.iter_mut().filter(|o| retired.contains(&o.name)) {
+        object.features.clear();
+        object.producers = 0;
+    }
     Ok(Plan { writes, size, state })
 }
 

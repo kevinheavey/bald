@@ -12510,6 +12510,7 @@ dependencies = [
  "bald-macho-incr-state",
  "bald-macho-input",
  "bald-macho-patch-snapshot",
+ "bald-macho-types",
  "bald-par",
  "bald-rayon",
  "rustc-hash",
