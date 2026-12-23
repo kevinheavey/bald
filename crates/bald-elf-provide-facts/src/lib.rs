@@ -299,13 +299,13 @@ impl<'a> RegularMentions<'a> {
         // keyed hashes), so an object with that table is matched without
         // reading its names; only one with an `@` in its string table can
         // spell a default version.
-        let ids: Vec<(u32, u64, u64, usize)> = files.first().map_or_else(Vec::new, |file| {
+        let ids: FxHashMap<(u32, u64, u64), usize> = files.first().map_or_else(FxHashMap::default, |file| {
             let keys = file.storage.name_hash().keys();
             (slots.iter())
                 .map(|(name, &slot)| {
                     let spelled = [name, &b"\0"[..]].concat();
                     let (_, h, c) = bald_input_name::c_str_hash2(keys, &spelled, 0);
-                    (name.len() as u32, h, c, slot)
+                    ((name.len() as u32, h, c), slot)
                 })
                 .collect()
         });
@@ -320,11 +320,9 @@ impl<'a> RegularMentions<'a> {
                             if lengths.binary_search(&(entry.len as usize)).is_err() {
                                 continue;
                             }
-                            for &(len, h, c, slot) in &ids {
-                                if (len, h, c) == (entry.len, entry.h, entry.c) {
-                                    mentioned[slot] = true;
-                                    defined[slot] |= !file.symbols[file.first_global + offset].is_undef();
-                                }
+                            if let Some(&slot) = ids.get(&(entry.len, entry.h, entry.c)) {
+                                mentioned[slot] = true;
+                                defined[slot] |= !file.symbols[file.first_global + offset].is_undef();
                             }
                         }
                         if !file.versioned_globals {
@@ -391,12 +389,17 @@ pub fn adjusted(
     if args.elf.linking.ld_lld && !args.elf.dynamic.wrap.is_empty() {
         let mut elf = args.elf.clone();
         let regular = RegularMentions::of(par, files, &args.elf.dynamic.wrap);
+        // Names the libraries reference, collected for the first wrapped
+        // name that nothing before them mentions.
+        let library_references = std::cell::OnceCell::<FxHashSet<&[u8]>>::new();
+        let library_references =
+            || library_references.get_or_init(|| dsos.iter().flat_map(|dso| &dso.refs).map(|r| r.name).collect());
+        let roots: FxHashSet<&[u8]> = args.elf.dynamic.undefined.iter().map(|root| root.as_bytes()).collect();
         elf.dynamic.wrap.retain(|name| {
-            args.elf.dynamic.undefined.iter().any(|root| root.as_bytes() == name.as_bytes())
+            roots.contains(name.as_bytes())
                 || regular.mentioned(name.as_bytes())
-                || dsos.iter().any(|dso| {
-                    dso.defs.contains_key(name.as_bytes()) || dso.refs.iter().any(|r| r.name == name.as_bytes())
-                })
+                || dsos.iter().any(|dso| dso.defs.contains_key(name.as_bytes()))
+                || library_references().contains(name.as_bytes())
         });
         if elf.dynamic.wrap.len() != args.elf.dynamic.wrap.len() {
             bald_script_wrap::restore_assignments(elf.script.script_sections.as_mut(), &elf.dynamic.wrap);

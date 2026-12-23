@@ -189,12 +189,12 @@ bald-driver-option-bounds = { path = "crates/bald-driver-option-bounds", version
 bald-driver-options-trie = { path = "crates/bald-driver-options-trie", version = "2.0.0" }
 bald-driver-reports = { path = "crates/bald-driver-reports", version = "8.0.0" }
 bald-dso-aliases = { path = "crates/bald-dso-aliases", version = "11.0.0" }
-bald-dso-definitions = { path = "crates/bald-dso-definitions", version = "13.0.0" }
+bald-dso-definitions = { path = "crates/bald-dso-definitions", version = "13.1.0" }
 bald-dso-gnu-hash = { path = "crates/bald-dso-gnu-hash", version = "3.1.0" }
 bald-dso-group-rescan = { path = "crates/bald-dso-group-rescan", version = "22.0.0" }
 bald-dso-selection-policy = { path = "crates/bald-dso-selection-policy", version = "25.0.0" }
 bald-dwarf-read = { path = "crates/bald-dwarf-read", version = "3.0.0" }
-bald-dynamic = { path = "crates/bald-dynamic", version = "10.0.0" }
+bald-dynamic = { path = "crates/bald-dynamic", version = "10.1.0" }
 bald-dynamic-library = { path = "crates/bald-dynamic-library", version = "4.0.0" }
 bald-eh-dynamic = { path = "crates/bald-eh-dynamic", version = "2.0.0" }
 bald-eh-frame = { path = "crates/bald-eh-frame", version = "15.0.0" }
@@ -1490,7 +1490,7 @@ bald-version-codes = { path = "crates/bald-version-codes", version = "19.0.0" }
 bald-version-script-quoted = { path = "crates/bald-version-script-quoted", version = "2.0.0" }
 bald-version-script-scope = { path = "crates/bald-version-script-scope", version = "1.0.0" }
 bald-script-bytes = { path = "crates/bald-script-bytes", version = "1.0.0" }
-bald-version-wildcards = { path = "crates/bald-version-wildcards", version = "2.0.0" }
+bald-version-wildcards = { path = "crates/bald-version-wildcards", version = "2.1.0" }
 bald-vfs-overlay = { path = "crates/bald-vfs-overlay", version = "1.0.1" }
 bald-wasm-archive = { path = "crates/bald-wasm-archive", version = "6.0.0" }
 bald-wasm-archive-index = { path = "crates/bald-wasm-archive-index", version = "5.0.0" }

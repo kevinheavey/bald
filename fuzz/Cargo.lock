@@ -1325,7 +1325,7 @@ dependencies = [
 
 [[package]]
 name = "bald-dso-definitions"
-version = "13.0.0"
+version = "13.1.0"
 dependencies = [
  "bald-dso-gnu-hash",
  "bald-elf-abi",
@@ -1354,13 +1354,14 @@ dependencies = [
 
 [[package]]
 name = "bald-dynamic"
-version = "10.0.0"
+version = "10.1.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-encoding",
  "bald-dso-definitions",
  "bald-dso-gnu-hash",
  "bald-elf-abi",
+ "bald-elf-hash",
  "bald-elf-string-table",
  "bald-elf-types",
  "bald-error",
@@ -1649,6 +1650,7 @@ dependencies = [
  "bald-args-common",
  "bald-elf-replace-elf",
  "bald-elf-types",
+ "bald-elf64-view",
  "bald-fast-relink-cache",
  "bald-fast-relink-commit",
  "bald-fast-relink-plan",
@@ -5472,7 +5474,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-version-wildcards"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bald-par",
  "bald-symbol-pattern",

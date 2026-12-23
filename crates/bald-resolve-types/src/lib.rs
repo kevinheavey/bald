@@ -5,7 +5,7 @@ use bald_input_name::NameHashKeys;
 use bald_input_types::{DsoId, FileId, FileRef, GlobalId, InputSectionId, InputSymbolId, SymbolValue};
 use bald_par::Par;
 use rayon::prelude::{IndexedParallelIterator, ParallelIterator};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 pub const NSHARDS: usize = bald_input_types::NAME_SHARDS;
 pub type ShardEntry = bald_resolve_names::ShardEntry;
 pub type Shard = bald_resolve_names::Shard;
@@ -954,25 +954,27 @@ pub fn redirect_wrapped_definitions(par: &Par, files: &[FileRef], resolution: &m
 /// that resolves to `__wrap_foo`, where a wrapper replaced it. References
 /// spelled `__wrap_foo` or `__real_foo` keep their resolution.
 pub fn debug_unwraps(par: &Par, files: &[FileRef], resolution: &Resolution<'_>, wrap: &[String]) -> Vec<DebugUnwrap> {
-    let wrappers: Vec<(GlobalId, &[u8], Option<GlobalId>)> = (wrap.iter())
+    let wrappers: FxHashMap<(GlobalId, &[u8]), Option<GlobalId>> = (wrap.iter())
         .filter_map(|name| {
             let wrapper = resolution.lookup_idx(format!("__wrap_{name}").as_bytes())?;
             let real = resolution.lookup_idx(name.as_bytes());
-            (real != Some(wrapper)).then_some((wrapper, name.as_bytes(), real))
+            (real != Some(wrapper)).then_some(((wrapper, name.as_bytes()), real))
         })
         .collect();
     if wrappers.is_empty() {
         return Vec::new();
     }
+    // Few references are wrapped: look at the names of those alone.
+    let targets: FxHashSet<GlobalId> = wrappers.keys().map(|&(wrapper, _)| wrapper).collect();
     (par.iter(files))
         .zip(par.iter(&resolution.file_globals))
         .enumerate()
         .flat_map_iter(|(file, (object, slots))| {
             let symbols = &object.symbols[object.first_global.min(object.symbols.len())..];
-            let wrappers = &wrappers;
+            let (wrappers, targets) = (&wrappers, &targets);
             (symbols.iter().zip(slots.iter()).enumerate()).filter_map(move |(offset, (symbol, slot))| {
-                let &(_, _, real) =
-                    wrappers.iter().find(|(wrapper, name, _)| wrapper == slot && object.sym_name(symbol) == *name)?;
+                let &real =
+                    targets.contains(slot).then(|| wrappers.get(&(*slot, object.sym_name(symbol)))).flatten()?;
                 Some(DebugUnwrap { file: file as u32, offset: offset as u32, real })
             })
         })

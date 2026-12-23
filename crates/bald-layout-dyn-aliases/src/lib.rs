@@ -44,10 +44,13 @@ pub fn build_copy_aliases<'link>(
         return Ok(Aliases::with_capacity(0));
     }
     type AliasRecord<'link> = (&'link [u8], &'link DsoSym<'link>, Option<Option<GlobalId>>);
-    type CopiedName<'link> = (&'link [u8], Option<&'link [u8]>, &'link DsoSym<'link>);
+    type CopiedName<'link> = (&'link [u8], Option<&'link [u8]>);
     #[derive(Default)]
     struct AddressAliases<'link> {
-        copied_names: Vec<CopiedName<'link>>,
+        /// Each copied name, in LLD's rules with its version.
+        copied_names: FxHashSet<CopiedName<'link>>,
+        /// Where the weak ones among them are.
+        weak_locations: FxHashSet<(u16, u64)>,
         records: Vec<AliasRecord<'link>>,
         led: bool,
         weak: bool,
@@ -89,7 +92,10 @@ pub fn build_copy_aliases<'link>(
         }
         let address = by_dso.entry(dso).or_default().entry(original.value).or_default();
         address.weak |= original.weak;
-        address.copied_names.push((split_symver(global.name()).0, original.version, original));
+        address.copied_names.insert((split_symver(global.name()).0, original.version.filter(|_| policy.lld)));
+        if original.weak {
+            address.weak_locations.insert(original.location());
+        }
         if !address.led && !policy.displaced.contains(&copy.global) {
             address.led = true;
             sources.push((copy_index, dso, global.name(), original.value));
@@ -110,7 +116,7 @@ pub fn build_copy_aliases<'link>(
                 if !policy.lld
                     && !symbol.weak
                     && aliases.weak
-                    && aliases.copied_names.iter().any(|&(_, _, copied)| copied.weak && copied.same_location(*symbol))
+                    && aliases.weak_locations.contains(&symbol.location())
                     && aliases.strong_alias.is_none_or(|(_, previous)| {
                         (symbol.size, source.definition_index(symbol))
                             >= (previous.size, source.definition_index(previous))
@@ -118,12 +124,7 @@ pub fn build_copy_aliases<'link>(
                 {
                     aliases.strong_alias = Some((name, symbol));
                 }
-                if !symbol.protected
-                    && !aliases
-                        .copied_names
-                        .iter()
-                        .any(|&(copied, version, _)| copied == name && (!policy.lld || version == symbol.version))
-                {
+                if !symbol.protected && !aliases.copied_names.contains(&(name, symbol.version.filter(|_| policy.lld))) {
                     aliases.records.push((name, symbol, policy.dso_name_globals.get(offset + ordinal).copied()));
                 }
             };

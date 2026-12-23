@@ -1,6 +1,9 @@
 use bald_symbol_pattern::Pattern;
 use bald_symbol_pattern::set::StarSet;
 
+pub mod any;
+use any::AnyPattern;
+
 /// Negative filter for anchored wildcard prefixes. Hash collisions only
 /// request the original matcher; they never decide whether a name matches.
 #[derive(Clone, Debug, Default)]
@@ -10,6 +13,8 @@ pub struct Wildcards {
     other: bool,
     star: bool,
     can_pack: bool,
+    /// The wildcards, where there are enough to share a search.
+    many: Option<AnyPattern>,
     star_set: bald_par::Once<Option<StarSet>>,
 }
 
@@ -46,15 +51,20 @@ impl Wildcards {
             }
         }
         filter.can_pack = star_globs >= 8;
+        // Fewer are as quickly tried one by one.
+        const MANY: usize = 8;
+        let wildcards = || patterns.iter().filter(|pattern| pattern.is_wildcard() && !matches!(pattern, Pattern::Any));
+        filter.many = (wildcards().count() >= MANY).then(|| wildcards().cloned().collect());
         filter
     }
 
     pub fn matches(&self, patterns: &[Pattern], name: &[u8], accelerate: bool) -> (bool, bool) {
         if accelerate
             && self.can_pack
-            && let Some(set) = self.star_set.get_or_init(|| StarSet::new(patterns))
+            && let Some(many) = &self.many
+            && let Some(set) = self.star_set.get_or_init(|| StarSet::new(many.others()))
         {
-            return (set.matches(name), self.star);
+            return (many.matches_affix(name) || set.matches(name), self.star);
         }
         let possible = self.other
             || name.first().is_some_and(|&first| self.short[first as usize / 64] & (1 << (first % 64)) != 0)
@@ -64,9 +74,12 @@ impl Wildcards {
             });
         (
             possible
-                && patterns
-                    .iter()
-                    .any(|pattern| pattern.is_wildcard() && !matches!(pattern, Pattern::Any) && pattern.matches(name)),
+                && match &self.many {
+                    Some(many) => many.matches(name),
+                    None => patterns.iter().any(|pattern| {
+                        pattern.is_wildcard() && !matches!(pattern, Pattern::Any) && pattern.matches(name)
+                    }),
+                },
             self.star,
         )
     }
