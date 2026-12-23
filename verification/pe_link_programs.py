@@ -257,11 +257,12 @@ def cases():
                    # libstdc++'s headers name a function that its i386 library
                    # misspells. Only GNU ld ignores a name without relocations.
                    linkers=(*BALD, "gnu") if "i386" in name else supported(cc))
-    for name, cc in ("gcc", GXX), ("clang", CLANGXX), ("arm64", ARMXX):
+    for name, cc in ("gcc", GXX), ("clang", CLANGXX), ("arm64", ARMXX), ("i386", GXX32):
         yield Case(f"cxx-dll-{name}", [f"{cc} -DBUILDING -c S/objects.cc -o objects.o",
                                       f"{cc} -DAPART -c S/objects_main.cc -o main.o"],
                    [f"{cc} -shared ../objects.o -Wl,--out-implib,libobjects.dll.a -o objects.dll",
-                    f"{cc} ../main.o -L. -lobjects -o out.exe"], 3, linkers=supported(cc), expect=objects)
+                    f"{cc} ../main.o -L. -lobjects -o out.exe"], 3, expect=objects,
+                   linkers=(*BALD, "gnu") if name == "i386" else supported(cc))
     for name, cc, link in ("shared", POSIX, ""), ("static", POSIX, "-static"), ("static-arm64", ARMXX, "-static"):
         yield Case(f"cxx-threads-{name}", [f"{cc} -O1 -c S/workers.cc -o workers.o"],
                    [f"{cc} {link} ../workers.o -o out.exe"], linkers=supported(cc), expect=("10 unset 4", "moved"))
