@@ -4979,6 +4979,7 @@ dependencies = [
  "bald-script-operators",
  "bald-script-parse-state",
  "bald-script-sections",
+ "rustc-hash",
 ]
 
 [[package]]
