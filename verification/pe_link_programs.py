@@ -10,14 +10,18 @@ to be run in that directory with the linker in place of the first word.
 
 The Lean linker, PeLinkMain, is tested when LEAN_PATH names the directory with
 the compiled modules, on every case that is not listed in LATER.
+
+With --vary, LLD and Bald link programs of the corpus with random options. With
+LEAN_PATH too, PeLinkRuntimeReplay must accept the files.
 """
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import json
 import os
 from pathlib import Path
+import random
 import shlex
 import shutil
 import subprocess
@@ -58,6 +62,24 @@ LATER = {
     39: ("hello-i386", "hello-i386-clang", "dll-i386", "cxx-i386"),
 }
 
+# Options that must not change what a program does. Each group is used with
+# the given chance, and one of its members is then picked.
+VARIED = {
+    "lld-link": [
+        (.4, "/opt:ref", "/opt:noref", "/opt:ref,icf", "/opt:icf"), (.2, "/align:8192", "/align:65536"),
+        (.2, "/filealign:4096"), (.2, "/dynamicbase:no", "/highentropyva:no", "/largeaddressaware"),
+        (.2, "/merge:.rdata=.data", "/merge:.pdata=.rdata", "/merge:.xdata=.data", "/merge:.CRT=.rdata"),
+        (.2, "/debug", "/debug:dwarf", "/debug:symtab"), (.2, "/release", "/brepro", "/build-id"),
+        (.1, "/stack:0x200000,0x2000"), (.1, "/map"), (.1, "/lldmingw")],
+    "ld": [
+        (.3, "--gc-sections", "--no-gc-sections"), (.2, "-s", "-S"), (.2, "--file-alignment=4096", "--file-alignment=1024"),
+        (.2, "--section-alignment=8192", "--section-alignment=65536"), (.2, "--dynamicbase", "--disable-dynamicbase"),
+        (.1, "--no-insert-timestamp"), (.2, "--build-id"), (.1, "--no-seh"), (.1, "--stack=0x400000"),
+        (.1, "--image-base=0x70000000", "--image-base=0x1000000"), (.1, "--icf=all", "--icf=safe"),
+        (.1, "--nxcompat", "--disable-nxcompat"), (.1, "--Map=out.map"), (.1, "--export-all-symbols"),
+        (.1, "--threads=2"), (.1, "--tsaware", "--disable-tsaware")],
+}
+
 
 @dataclass
 class Case:
@@ -71,6 +93,8 @@ class Case:
     linkers: tuple = EVERYONE
     # Lines the output must contain, where agreement alone would prove little.
     expect: tuple = ()
+    # Picks random options for each link, if given.
+    seed: int | None = None
 
 
 def cases():
@@ -225,6 +249,19 @@ def runtime(command):
     return ";".join("Z:" + str(p).replace("/", "\\") for p in paths if p.is_dir())
 
 
+def vary(command, choice):
+    """Random options to add to a link command."""
+    groups = VARIED["lld-link" if Path(command[0]).name == "lld-link" else "ld"]
+    return [choice.choice(options) for chance, *options in groups if choice.random() < chance]
+
+
+def examine(where):
+    """Require the runtime checker to accept each file, if it is built."""
+    if "LEAN_PATH" in os.environ:
+        for image in sorted([*where.glob("*.exe"), *where.glob("*.dll")]):
+            succeed([Path(os.environ["LEAN_PATH"], "PeLinkRuntimeReplay"), image], where)
+
+
 def check(case, root, linkers, wine):
     """Build once per linker, require what the case expects, and compare."""
     home = root / case.name
@@ -236,13 +273,19 @@ def check(case, root, linkers, wine):
         where = home / linker
         where.mkdir()
         setting = {**os.environ, "BALD_CACHE": "0", "BALD_INCREMENTAL": str(int(linker == "incremental"))}
+        # The same options for each linker.
+        choice = random.Random(case.seed)
         try:
             commands = []
             for driver in case.link:
                 command = capture(driver, where, linkers["lld"])
+                if case.seed is not None:
+                    command += vary(command, choice)
                 commands.append(command)
                 (where / "links.json").write_text(json.dumps(commands, indent=1))
                 succeed([program(linker, command, linkers), *command[1:]], where, setting)
+            if case.seed is not None:
+                examine(where)
             env = {**wine, "WINEPATH": runtime(commands[-1]), "PE_LINK_WORD": "a word"}
             result = execute(["wine", *case.run], where, env)
             output = result.stdout.decode(errors="replace").replace("\r\n", "\n")
@@ -275,17 +318,23 @@ def main():
     parser.add_argument("--lean", type=Path, help="also test this linker, even on the cases in LATER")
     parser.add_argument("--only", default="", help="run the cases whose names contain this text")
     parser.add_argument("--keep", type=Path, help="work in this new directory and leave the files there")
+    parser.add_argument("--vary", type=int, metavar="COUNT", help="instead link this many times with random options")
+    parser.add_argument("--seed", type=int, default=1, help="the first seed for --vary")
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
     args = parser.parse_args()
 
     work = [c for c in cases() if args.only in c.name]
     if not work:
         sys.exit("no matching case")
+    if args.vary:
+        # GNU ld lacks some of the options.
+        work = [replace(case, name=f"{case.name}-{seed}", seed=seed, linkers=tuple(l for l in case.linkers if l != "gnu"))
+                for seed in range(args.seed, args.seed + args.vary) for case in [random.Random(-seed).choice(work)]]
     later = {name for names in LATER.values() for name in names}
     if unknown := later - {c.name for c in cases()}:
         sys.exit(f"LATER names no case: {', '.join(sorted(unknown))}")
     lean = args.lean
-    if not lean and (built := os.environ.get("LEAN_PATH")):
+    if not lean and not args.vary and (built := os.environ.get("LEAN_PATH")):
         lean = Path(built, "PeLinkMain")
         if not lean.is_file():
             sys.exit(f"missing Lean linker: {lean}")

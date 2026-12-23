@@ -13,6 +13,10 @@ python3 verification/pe_link_programs.py --only dll --keep /tmp/corpus
 python3 verification/pe_link_programs.py --lean PATH --only bare
 ```
 
+`--vary COUNT --seed N` links COUNT times with random options that must not change
+what a program does, and leaves out GNU ld. If `LEAN_PATH` holds the [runtime checker](pe-runtime.md),
+it must accept each file.
+
 [The Lean linker](pe-linker.md) is tested when `LEAN_PATH` names a directory with
 `PeLinkMain`, as it does in `scripts/check-lean-formats.py`. `LATER` in the test lists the
 cases it cannot link yet, by the stream that adds them. `--lean PATH` runs them too.

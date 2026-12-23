@@ -104,6 +104,7 @@ fn exercise(c: &Case<'_>, r: &mut Rng, out: &mut Outcome) -> Result<()> {
             }
             anyhow::bail!("{label} rejected case ({}): {msg}", result.status);
         }
+        c.audit(&format!("{label}.dll"))?;
         let members: BTreeSet<_> = fs::read_to_string(c.dir.join(map))?
             .split_whitespace()
             .filter(|s| marker.is_match(s))

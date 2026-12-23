@@ -310,6 +310,7 @@ fn exercise(c: &Case<'_>, r: &mut Rng, out: &mut Outcome) -> Result<()> {
                 60,
                 candidate,
             )?;
+            c.audit(&image)?;
             let path = c.dir.join(&image);
             checked(
                 Command::new("uv")

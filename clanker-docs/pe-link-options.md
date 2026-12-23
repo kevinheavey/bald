@@ -1,0 +1,69 @@
+# Random PE links with unusual options
+
+[`fuzz-options-pe`](../crates/bald-test-support-fuzz/examples/fuzz-options-pe.rs) writes random COFF
+objects for x64, ARM64 and i386 and links them with random `lld-link` options, with Bald and
+the pinned LLD. It is stream 59 of the [Lean linker roadmap](lean-linker-roadmap.md#streams-57-to-65-hunt-for-bugs-in-bald).
+
+The Lean [image](link-pe-image.md) and [runtime](pe-runtime.md) checkers must accept both files. The two
+must then agree on everything that does not depend on layout. Every section holds a
+numbered item, so the program can find each one in an image without symbols.
+
+```sh
+cd verification && LEAN_PATH=/tmp/lean python3 ../scripts/compile-lean.py --deps \
+    --exe=PeLinkRuntimeReplay --exe=PeLinkImageReplay PeLinkImageRuntime && cd ..
+cargo build --profile ci-test -p bald-pe --no-default-features
+cargo build --profile ci-test -p bald-test-support-fuzz --example fuzz-options-pe
+target/ci-test/examples/fuzz-options-pe 600 1 --bald target/ci-test/bald-pe \
+    --work /tmp/options --checker /tmp/lean/PeLinkRuntimeReplay
+```
+
+This runs for 600 seconds from seed 1, on one core. Give each core its own seed and
+directory. The directory keeps the inputs of each finding, and `manifest.json`
+there has the command. `--seed N --seeds 1` repeats one. The other `fuzz-*-pe` programs take
+`--checker` too. CI runs [a few hundred fixed seeds](../verification/pe_link_options.py) in the `formats` job.
+
+## What it covers
+
+| Part | Variants |
+| --- | --- |
+| Objects | Ordinary and big headers, every COMDAT selection, copies in several objects, associative sections, weak externals of each kind, common, zero and absolute symbols, long section names, `$` order, alignment up to 8192 |
+| Near limits | 65,534 to 65,536 relocations in a section, more than 65,279 sections in an object, 48 MiB of zeros |
+| References | Every relocation that names an address, a section or a thread-local, to items, imports, thunks and `__ImageBase` |
+| Runtime tables | Unwind records, TLS and its callbacks, load configuration, Control Flow Guard, SafeSEH, resources, manifests |
+| Imports, exports | By name and ordinal, data, delayed; `/export`, `.def` files, directives, forwarders, `NONAME`, `PRIVATE` |
+| Inputs | Objects, archives from two tools, `/wholearchive`, `/start-lib`, in random order |
+| Options | About 80: header flags, `/opt`, `/merge`, `/section`, `/align`, `/filealign`, `/order`, `/debug`, `/lldmingw`, `/guard`, `/stub`, `/base`, `/force`, `/sectionlayout`, `/discard-section`, and Bald's incremental layout and thread count |
+
+It does not run anything, read PDB files or cover ARM64EC and LTO.
+[`fuzz-pdb-semantic-pe`](../scripts/README.md) reads PDB files.
+[`pe_link_programs.py --vary`](pe-link-programs.md) links real C and C++ programs with
+random options, GNU-style too, and runs them under Wine.
+
+## Bugs found in Bald
+
+Each has a test in [`coff_regressions.rs`](../crates/bald-pe/tests/coff_regressions.rs).
+
+- A section aligned to 8192 bytes left a gap between output sections. Windows does not
+  load such an image. The image's section alignment now rises to match.
+- Common symbols were stored as zeros in the file if no input had a `.bss` section.
+  A large uninitialized C array made the file as large.
+- So was all zero storage in `.data` with `/delayload`, `/merge:.rdata=.data`
+  or `/merge:X=.data`.
+- With `/merge:.x=.new /merge:.rdata=.new`, the new section was read-only even if `.x`
+  was writable, so the program would fault.
+
+## Where the two differ
+
+The generator allows for these, and Bald is meant to behave as it does.
+
+- LLD makes a merged section read-only if the first section by name is, even if a later one
+  is writable. Bald may keep it writable, when the first is a table that it merges late.
+- Sections merged into one can follow each other in another order, because Bald merges
+  the tables it makes last.
+- With `/largeaddressaware:no`, only Bald picks an image base below 2 GiB.
+- LLD leaves thunks that load an import by ordinal out of the Control Flow Guard table.
+- LLD loads the members of a `/start-lib` group depth first.
+- Only Bald writes unwind records for the ARM64 code that loads delayed DLLs.
+- Both keep the unwind records of a function whose COMDAT lost to a larger copy, so the
+  exception table has overlapping rows. Compilers use that selection only for data, and
+  so does the generator.

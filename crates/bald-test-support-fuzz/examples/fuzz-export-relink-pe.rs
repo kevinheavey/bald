@@ -308,6 +308,9 @@ fn exercise(c: &Case<'_>, r: &mut Rng, out: &mut Outcome) -> Result<()> {
         if step > 0 && log.contains("pe-replace:") {
             out.measured += 1;
         }
+        for dir in ["app", "fresh"] {
+            c.audit(&format!("{dir}/t.dll")).with_context(|| format!("after:\n  {steps}"))?;
+        }
         let (app, fresh) = (exports(c, "app")?, exports(c, "fresh")?);
         if app != fresh {
             bail!("the exports differ after:\n  {steps}\nincremental: {app:#?}\nfull: {fresh:#?}");
