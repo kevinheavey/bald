@@ -348,6 +348,9 @@ without the fix.
   llvm-mc and cp do) while the child still has it mapped. The SIGBUS now ends the
   child quietly. Before the parent returns, such a rewrite still ends the link:
   see "a safe wrapper for read-only file mappings" above.
+- A plugin's fatal message ended the process with `exit`, which destroyed LLVM's
+  globals under its other backend threads: about one failing ThinLTO link in
+  eight lost its plugin host to a crash. `abandon` runs no exit handlers.
 
 **How to repeat it.** Three things hide bugs or break the runtime, so change them
 in a scratch worktree, never here:

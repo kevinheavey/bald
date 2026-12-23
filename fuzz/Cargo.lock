@@ -4633,6 +4633,7 @@ version = "1.0.0"
 name = "bald-process-lifetime"
 version = "2.1.0"
 dependencies = [
+ "bald-par",
  "nix",
 ]
 

@@ -11226,6 +11226,7 @@ dependencies = [
  "bald-lto-section-metadata",
  "bald-memory-advice",
  "bald-par",
+ "bald-process-lifetime",
  "nix",
  "tempfile",
 ]
@@ -21266,6 +21267,7 @@ dependencies = [
 name = "bald-process-lifetime"
 version = "2.1.0"
 dependencies = [
+ "bald-par",
  "nix",
 ]
 
