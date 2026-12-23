@@ -70,6 +70,7 @@ It needs the packages and Rust targets that the `machines` job in
 | `SystemLinkAudit`, `SystemLinkProofs`, `SystemLinkScriptProofs`, `SystemLinkMachineProofs` | State and check what the bytes mean |
 | `SystemLinkCompare`, `SystemLinkCompareStatic`, `SystemLinkCompareScript`, `SystemLinkCompareStale`, `SystemLinkCompareMoved` | [Compare another linker's file](#comparing-other-linkers) with the plan |
 | `SystemLinkComparePlain` | The same for [static files of other machines](#static-files-of-other-machines) |
+| `SystemLinkSight`, `SystemLinkUnwindInput`, `SystemLinkUnwindFile`, `SystemLinkClasses`, `SystemLinkUnwindBoth` | Find the [unwind information](#in-memory) of the inputs in both files |
 | `SystemLinkCompareNear`, `SystemLinkCompareFold` | Its searches in ordered tables, and which sections `--icf` may join |
 | `SystemLinkFinish` | Hand the placement to the [output stage](link-output.md), for symbols, debug information and related options |
 
@@ -181,6 +182,35 @@ rejects anything else. It takes the place of the code and the symbol that each c
 With `--leaf`, all calls must be to functions that call nothing. `SameCalls` then says that each call reaches
 a function of the same module, name, version and code.
 [The test](../verification/system_link_run.py) uses files from all four linkers.
+
+**Unwinding.** [`SystemLinkUnwindMain`](../verification/SystemLinkUnwindMain.lean) takes a file of another linker and
+the linker command, compares the file with the plan and then looks for the unwind information of the inputs, both there and
+in our own link:
+
+```sh
+SystemLinkUnwindMain other/app -pie start.o code.o -lstdc++ -lgcc_s -lc
+```
+
+[The input reader](../verification/SystemLinkUnwindInput.lean) lists every frame description, exception table and
+[class descriptor](../verification/SystemLinkClasses.lean) of the plan by its place in the inputs, without addresses.
+[The check](../verification/SystemLinkUnwindFile.lean) finds each of them in the file for the functions that both have. `SameUnwind` then
+has these results, at any load address and after any first calls:
+
+- Stopped at any instruction of a function, the unwinder finds its record in both files, and both records give the same rule for the
+  caller's registers. For each thrown C++ type both find the same handler, landing pad or cleanup, and in each phase of a
+  panic Rust's routine gives the same reply (`SameUnwind.stops`).
+- Both records lead to the same personality routine and the same types, by the address that each loader has for them
+  (`SameUnwind.handlers`). A type of the C++ library is the one with the name, library and version of the inputs (`pickedImport`).
+- The classes and the conversions between them are the same (`SameUnwind.conversions`). The descriptors in memory lead from
+  the thrown object to the base that the handler receives, also through virtual bases (`pickedClass`).
+- Every other row of the search table is for a function of some input, with its bytes and its instructions, or for code that the
+  linker made for calls to other modules (`retainedHelper`).
+
+`Meets` states what this assumes of the loader. For classes of a library, it also assumes that no other module replaces them (`Chosen`).
+The programs have to be built for position-independent code, as `g++`, `clang++` and `rustc` do by default. A table of another
+language, such as C's cleanups, is compared but not decoded, and the command says how many there are. A class
+whose base is in a library stays out of the graph. [The test](../verification/system_link_unwind.py) uses C++ and Rust
+programs and libraries from GNU ld, LLD, Bald and the Lean linker, and refuses damaged copies.
 
 These choices are inputs to the theorem, not conclusions. Tests cover
 them by comparing programs with the other linkers:

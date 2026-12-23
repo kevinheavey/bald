@@ -2,6 +2,7 @@ import SystemLinkMachineProofs
 import SystemLinkHost
 import SystemLinkScope
 import SystemLinkScriptProofs
+import SystemLinkUnwindBoth
 import Lean.Elab.Command
 
 /-! No theorem about system links depends on an axiom besides Lean's own three. -/

@@ -1,11 +1,13 @@
 import LinkReferenceDynamicCatch
-import LinkReferenceDynamicRuntimeHandlers
 
-/-! Compare the entire conversion including path choice in two
-independently placed executables. Erase only the two ELF addresses
-in each descriptor, retaining the row indices and offset words. -/
+/-! Compare the entire conversion including path choice for one graph
+at two placements. Erase only the two addresses in each descriptor,
+retaining the row indices and offset words. -/
 namespace LinkReference.Dynamic.RuntimeCompare.Unwind
 open Rtti (Candidate BaseId descriptor paths selectBase conversion)
+
+/-- A descriptor without its addresses. -/
+def shape (d : Rtti.Entry) := (d.name,d.parents,d.flags)
 
 def unplaced (d : Rtti.Entry) : Rtti.Entry := {d with address := 0, text := 0}
 
@@ -91,13 +93,5 @@ theorem conversionSame (eq : ds.map shape = es.map shape) (src name : Name) :
   cases h : paths ds es.length ⟨src,[]⟩ <;>
     cases k : paths es es.length ⟨src,[]⟩ <;> simp [h,k] at same ⊢
   rw [← selectSame,← selectSame,same]
-
-/-- The classes recovered from both images yield the same decision
-and the same sequence of base rows. This covers both a failed search
-and rejection of an ambiguous or inaccessible conversion. -/
-theorem sameConversion {x : Subject} {b : ByteArray} (p : Agreement x b) (src name : Name) :
-    (conversion p.referenceTypes.nodes src name).map (Option.map route) =
-    (conversion p.otherTypes.nodes src name).map (Option.map route) :=
-  conversionSame (p.referenceTypes.same.trans p.otherTypes.same.symm) src name
 
 end LinkReference.Dynamic.RuntimeCompare.Unwind
