@@ -28,6 +28,13 @@ fn check(prefix: &'static str, qemu: &'static str, sysroot: &'static str, flags:
     run(&["-r", "-nostdlib", "main.o", "lib.o", "-o", "partial.o"]);
     run(&["partial.o", "-o", "relinked"]);
     t.expect("relinked", "ok\n");
+    // Frames of non-PIC code name their personality routine by address,
+    // which the loader fills in. SPARC code cannot be relocated that way.
+    if qemu != "qemu-sparc64-static" {
+        run(&["-O2", "-fno-pic", "-c", "lib.cc", "main.cc"]);
+        run(&["-pie", "main.o", "lib.o", "-o", "absolute"]);
+        t.expect("absolute", "ok\n");
+    }
 }
 
 #[test]

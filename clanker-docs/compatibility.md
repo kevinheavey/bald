@@ -2127,8 +2127,7 @@ word width, as in mold; `R_LARCH_64` in allocated sections is refused and
   both ELF drivers; an explicit `-z text` refuses them.
 - **TLS**: No descriptors; executables keep GD/LD sequences (GNU ld relaxes
   them).
-- **Not supported**: IFUNC, FDPIC objects, absolute `.eh_frame` pointers in
-  PIC output.
+- **Not supported**: IFUNC, FDPIC objects.
 
 ## ppc64le ELF
 
@@ -2274,8 +2273,7 @@ mold's `arch-ppc64v1.cc` and GNU ld.
   refused.
 - **TLS**: no descriptors. Executables keep GD/LD sequences (GNU ld relaxes
   them); static executables keep GD with module 1.
-- **Not supported**: IFUNC, absolute `.eh_frame` pointers in PIC output,
-  `R_68K_GNU_VTINHERIT`/`VTENTRY`.
+- **Not supported**: IFUNC, `R_68K_GNU_VTINHERIT`/`VTENTRY`.
 - `e_flags` merge as in GNU ld: ColdFire variants one CPU could run take the
   larger instruction set and every unit used, and CPU32 with Fido is Fido.
   Other different CPU variants are refused.
