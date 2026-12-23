@@ -25554,7 +25554,9 @@ name = "bald-wasm-import-witness"
 version = "4.0.0"
 dependencies = [
  "bald-input-name",
+ "bald-wasm-binary",
  "bald-wasm-object",
+ "bald-wasm-parse",
  "bald-wasm-replace-facts",
  "bald-wasm-replace-state",
  "hashbrown 0.15.5",

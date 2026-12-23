@@ -1011,6 +1011,8 @@ member leave with the last use of a feature or producer, which the
 module's sections would keep naming. An
 import, or a member with constructors or retained data, that only a weak
 reference keeps live has no witness: such a link's edits all run in full.
+So do those of a link whose witnesses would have more than a million nodes:
+thousands of imports at the end of calls thousands deep.
 
 Gold's `--incremental-full` and other `--incremental-*` modes are rejected;
 they do not map to Bald's relink cache. Use `--incremental` to enable Bald's
