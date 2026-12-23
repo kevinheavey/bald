@@ -530,6 +530,8 @@ as well as numeric diagnostics and information requests.
   relocation for the final link, where both linkers resolve it.
 - **`--wrap` without a wrapper.** If nothing defines `__wrap_NAME`, PIC output with
   `--unresolved-symbols=ignore-all` imports it in Bald. In wasm-ld 23, calls to it trap.
+  With `--no-gc-sections`, wasm-ld counts the debug sections that describe `NAME` as references to
+  the wrapper, and reports it as undefined. Bald counts only code and data.
 - **Undefined exception tags as warnings.** With `--warn-unresolved-symbols`
   and no definition of `__cpp_exception`, wasm-ld 23 writes a module that no
   engine accepts. Bald still reports the error, since nothing can stand in for a tag.
