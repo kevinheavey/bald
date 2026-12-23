@@ -1680,6 +1680,24 @@ fn an_edited_input_nothing_asks_for_any_more_is_not_kept() {
     }
 }
 
+/// An edit gives an object a weak definition of a name that had an object
+/// between `--start-lib` and `--end-lib` loaded. A full link no longer
+/// loads that one, and takes the weak definition.
+#[test]
+fn a_new_weak_definition_unloads_the_input_that_had_the_name() {
+    let mut t = TestDir::new();
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
+    let main = "#include <stdio.h>\nint own(int), name(int);\n\
+                int main(int argc, char **argv) { printf(\"%d %d\\n\", own(argc), name(argc)); return 0; }\n";
+    let own = |weak: &str| format!("{weak}int own(int x) {{ return x + 1; }}\n");
+    let objects = [t.pie("own.c", &own("")), t.pie("main.c", main), t.pie("name.c", "int name(int x) { return 5; }")];
+    let [own_object, main, name] = objects;
+    let inputs = [own_object, main, "-Wl,--start-lib".into(), name, "-Wl,--end-lib".into()];
+    let inputs = initial_link(inputs, &t);
+    let weak = "__attribute__((weak)) int name(int x) { return 9; }\n";
+    relink_edit(&mut t, &inputs, "own.c", &own(weak), "full");
+}
+
 /// An edit stops calling one of an archive member's functions but still
 /// calls another: a full link selects the member still, so the edit is
 /// re-placed.
