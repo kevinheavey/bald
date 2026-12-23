@@ -63,6 +63,8 @@ pub fn build_elf_args(
             // A patch finds the unwind records of the code it adds a place
             // only through the search table: an incremental link makes one
             // unless told not to, as a static link's driver does not ask.
+            // GNU ld and LLD would not check the unwind records for one.
+            eh_frame_hdr_implied: !layout.eh_frame_hdr,
             eh_frame_hdr: layout.eh_frame_hdr
                 || linking.incremental && !eh_frame_hdr_explicit && !output_kind.is_relocatable(),
             now: z.now,

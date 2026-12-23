@@ -291,9 +291,9 @@ pub struct LayoutArgs {
     pub build_id: Option<BuildId>,
     /// Place RELRO sections in a PT_GNU_RELRO segment, enabled by default.
     pub relro: bool,
-    /// Build `.eh_frame_hdr` and its PT_GNU_EH_FRAME program header.
-    /// `--no-eh-frame-hdr` suppresses both.
+    /// Build `.eh_frame_hdr` and its PT_GNU_EH_FRAME program header (`implied`: unasked, for patches).
     pub eh_frame_hdr: bool,
+    pub eh_frame_hdr_implied: bool,
     pub no_ld_generated_unwind_info: bool,
     /// Resolve all relocations at load time (BIND_NOW); makes .got.plt RELRO
     /// too (full RELRO).

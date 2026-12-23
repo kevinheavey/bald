@@ -124,7 +124,7 @@ pub fn collect_with_policy<'link>(
             };
             match parsed {
                 Err(_) if !policy.lld => {
-                    if policy.header {
+                    if policy.header && !policy.implied {
                         diagnostics.warn(format_args!(
                             "error in {}(.eh_frame); no .eh_frame_hdr table will be created",
                             obj.name
@@ -197,6 +197,7 @@ pub fn collect_with_policy<'link>(
             .map_or(bald_elf_types::SHT_PROGBITS, |s| files[s.file().index()].sections[s.section().index()].sh_type)
     };
     eh.unsorted = unsorted;
+    eh.header_implied = policy.implied;
     eh.input = bald_eh_frame_policy::input(usize::from(input.cfi), policy.lld);
     if input.opaque {
         eh.table = bald_eh_frame_policy::Table::Omit;
@@ -557,7 +558,11 @@ fn parse_records<'link, const HEADER: bool>(
                 Ok(encoding) => encoding,
                 // Without a header ld.lld accepts unknown augmentations (g++ 2.95's "eh").
                 // Leave the range unknown and keep checking record boundaries and relocations.
-                Err(_) if policy.lld && !policy.header => bald_eh_frame_pc_begin::DW_EH_PE_OMIT,
+                Err(_) if policy.lld && (!policy.header || policy.implied) => {
+                    // No table can index the records of such a CIE.
+                    found.opaque |= policy.header;
+                    bald_eh_frame_pc_begin::DW_EH_PE_OMIT
+                }
                 Err(e) => return Err(cie_error(e)),
             };
             let native = matches!(raw & 15, 0 | 8)

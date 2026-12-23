@@ -189,6 +189,30 @@ fn gnu_refuses_partially_overlapping_fdes() {
     }
 }
 
+/// An incremental link, the default with debug information, makes the header a
+/// static link's driver does not ask for. Unwind records it cannot index,
+/// which GNU ld and LLD then do not check, must not fail the link.
+#[test]
+fn an_unasked_header_refuses_no_unwind_records() {
+    let dir = scratch_dir();
+    let code = ".text\n.globl _start\n_start: .fill 8,1,0x90\n";
+    let overlapping = raw_eh_frame(1, "zR", 0x1b, ".long", &[("_start-.", 8), ("_start+2-.", 4)]);
+    let unknown = raw_eh_frame(1, "eh", 0, ".quad", &[("_start", 8)]);
+    for (name, records, kept) in [("overlapping", overlapping, 2), ("unknown", unknown, 1)] {
+        assemble(&dir, name, &format!("{code}{records}"));
+        let object = format!("{name}.o");
+        for personality in ["ld", "ld.lld"] {
+            let out = linked(&dir, personality, &["--incremental", &object, "-o", "out"]);
+            assert!(out.stderr.is_empty(), "{personality} {name}: {}", String::from_utf8_lossy(&out.stderr));
+            let frames = Command::new("readelf").arg("--debug-dump=frames").arg(dir.join("out")).checked_output();
+            let found = String::from_utf8_lossy(&frames.stdout).matches(" FDE ").count();
+            assert_eq!(found, kept, "{personality} {name}");
+        }
+    }
+    let out = link(&dir, "ld", &["--incremental", "--eh-frame-hdr", "overlapping.o", "-o", "out"]);
+    assert!(!out.status.success(), "GNU ld refuses overlapping FDEs when asked for the header");
+}
+
 #[test]
 fn icf_reuse_does_not_carry_folds_across_personalities() {
     let dir = scratch_dir();

@@ -20,6 +20,9 @@ pub struct Policy {
     pub lld: bool,
     pub pic: bool,
     pub header: bool,
+    /// Only an incremental link wants the header: it must fail no link that
+    /// works without one.
+    pub implied: bool,
 }
 
 /// Follow global resolution before asking which section an FDE describes.

@@ -65,6 +65,7 @@ pub fn prepare_shape<'d, 'link>(
                 lld,
                 pic: dynamic_options.output.pie || dynamic_options.output.shared,
                 header: eh_frame_hdr,
+                implied: options.eh_frame_hdr_implied,
             },
             (options.scan.arch, options.branch_sites, bin.has_eh_frame, serial),
         )

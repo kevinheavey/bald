@@ -552,6 +552,8 @@ pub struct EhFrames {
     /// `fde_count` already leaves out FDEs presumed to share an address
     /// (see `bald_eh_frame`): the settled layout must check it.
     pub count_estimated: bool,
+    /// No option asked for `.eh_frame_hdr`: overlapping FDEs are no error.
+    pub header_implied: bool,
 }
 // Larger inline metadata multiplies stack frames through layout's value copies.
 const _: () = core::assert!(core::mem::size_of::<EhFrames>() <= 96);

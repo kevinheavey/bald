@@ -192,7 +192,9 @@ fn write_run<const BE: bool, const CLEAR_GAPS: bool, const REPLAY: bool, const E
 ) -> Result<WrittenRun> {
     let (write32, write64) = (Order::<BE>::put_at::<u32>, Order::<BE>::put_at::<u64>);
     let FragContext { files, layout, osec, recording } = *context;
-    let collect_fdes = REPLAY || layout.sections.is_some_and(|sections| sections.header.is_some());
+    // LLD's records may have an unknown encoding when no table indexes them.
+    let indexed = !layout.lld || layout.eh.table != bald_eh_frame_policy::Table::Omit;
+    let collect_fdes = indexed && (REPLAY || layout.sections.is_some_and(|sections| sections.header.is_some()));
     let capacity = frags.len().min(layout.eh.fde_count);
     let mut written = WrittenRun {
         fdes: Vec::with_capacity(if collect_fdes { capacity } else { 0 }),
