@@ -1036,4 +1036,4 @@ uses = ["eh-frame-hdr", "eh-frame"]
 roots = ["crate::_::value", "crate::cie_pointer"]
 include = ["bald_binary_write::signed32", "bald_binary_write::unsigned32"]
 cases = "FrameFieldCases"
-modules = { FrameField = ["agrees", "points_back"], FrameCells = ["encoded"], FrameImage = ["image", "image_in_any_order", "collected"], FrameWalk = ["reads", "correct"], FrameIndexed = ["indexed", "written"] }
+modules = { FrameField = ["agrees", "points_back"], FrameCells = ["encoded"], FrameImage = ["image", "image_in_any_order", "collected"], FrameWalk = ["reads", "correct"], FrameIndexed = ["indexed", "written"], FrameInputs = ["prepared", "regular"], FrameCovers = ["covers"] }

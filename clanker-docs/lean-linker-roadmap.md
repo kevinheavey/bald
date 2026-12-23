@@ -398,7 +398,8 @@ inputs in tables or across a loop:
   into uninitialized memory. [ScatterSlots](../verification/aeneas/ScatterSlots.lean) proves the slots.
 - The program headers lead to both sections, as `Loaded` in [FrameIndexed](../verification/aeneas/FrameIndexed.lean)
   states, and four zero bytes follow the records. Streams 85 and 89 prove the headers.
-- No live FDE has an empty range. Bald leaves those out of the header, but the reference does not.
+- No live FDE has an empty range. The reference refuses such inputs ([FrameInputs](../verification/aeneas/FrameInputs.lean)),
+  and Bald leaves those FDEs out of the header.
 
 **Done when** one theorem covers a complete static x86-64 link and its
 assumptions concern only the compiler, OS, libraries and translation tool.
@@ -988,8 +989,9 @@ encodings, and the stage statement.
 [FrameImage](../verification/aeneas/FrameImage.lean) proves that the bytes of `.eh_frame` and `.eh_frame_hdr` hold the
 cells of the reference's encoder, under the [assumptions about unwind records](#stream-10-rust-equivalence).
 [FrameIndexed](../verification/aeneas/FrameIndexed.lean) derives `Frames.Audit.Indexed` from these cells, the main part of
-`sound`. Left: derive its hypotheses `Loaded`, `Regular` and the reach of the displacements from the plan, prove the
-rest of the claim (`touches`, `covers`, `sizes` and `complete`), and replace the assumptions with proofs, starting
+`sound`. [FrameCovers](../verification/aeneas/FrameCovers.lean) proves `covers`. Left: derive the hypotheses `Loaded` and the reach of
+the displacements from the plan, show that Bald keeps one CIE, prove the
+rest of the claim (`touches`, `sizes` and `complete`), and replace the assumptions with proofs, starting
 with `write_run` and `parse_records`. Bald only rewrites absolute encodings (`bald-eh-frame-rewrite`) in position-independent output, so static links don't need that crate.
 
 ### Parts of an incremental link
