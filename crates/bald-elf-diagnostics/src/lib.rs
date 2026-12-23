@@ -177,7 +177,11 @@ pub fn check<'link>(
     let PostLayoutChecks { diagnostics, output_transaction, post_layout, files, dsos, needed, resolution } = checks;
     if post_layout.shared_objects.ld_lld
         && layout.script_phdrs.is_some_and(|headers| {
-            !headers.iter().any(|header| header.p_type == bald_elf_types::PT_TLS && header.p_memsz != 0)
+            // As in LLD, an empty section assigned to PT_TLS is enough: TLS symbols count from it.
+            !headers.iter().any(|header| {
+                header.p_type == bald_elf_types::PT_TLS
+                    && (header.p_memsz, header.p_vaddr, header.p_offset) != (0, 0, 0)
+            })
         })
     {
         check_tls_symbols(layout.symtab, layout.dynamic, files, resolution)?;
