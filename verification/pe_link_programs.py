@@ -212,7 +212,7 @@ def cases():
                                        ("-arm64", ARM, ARM, ARMWINDRES)]:
         yield Case(f"threads{suffix}", [f"{clang} -c S/threads.c -o threads.o", f"{clang} -c S/threads_other.c -o other.o"],
                    [f"{clang} ../threads.o ../other.o -o out.exe"], linkers=supported(clang),
-                   expect=("8142 1", "9142 1", "10142 1", "50 0 21", "1"))
+                   expect=("8142 1", "9142 1", "10142 1", "50 0 21", "shared 33", "1"))
         if cc != GCC32:
             yield Case(f"structured{suffix}", [f"{clang} -fms-extensions -O1 -c S/seh.c -o seh.o"], [f"{clang} ../seh.o -o out.exe"],
                        linkers=supported(clang), expect=("filter c0000005", "unwind 0", "unwind 1", "unwind 2", "caught c0000005",
