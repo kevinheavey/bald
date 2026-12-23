@@ -37,8 +37,8 @@ pub struct Lto<'ctx, 'link> {
     inputs: FxHashMap<Key, Input<'link>>,
     summaries: FxHashMap<usize, Key>,
     selected: Vec<Key>,
-    /// Native inputs whose definitions participated in the last codegen.
-    selected_native: Vec<usize>,
+    /// Native inputs whose definitions participated in each codegen.
+    selected_native: Vec<Vec<usize>>,
     /// First selection order survives archive restarts after code generation.
     input_positions: FxHashMap<usize, usize>,
     thin_datas: FxHashMap<PathBuf, &'link [u8]>,
@@ -521,10 +521,13 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         // same members in another order, which needs no new compile.
         let mut native_ids = native_objects.iter().map(|object| object.data.as_ptr() as usize).collect::<Vec<_>>();
         native_ids.sort_unstable();
-        if !added && (self.selected.is_empty() || self.selected_native == native_ids) {
+        if !added && (self.selected.is_empty() || self.selected_native.last() == Some(&native_ids)) {
             return Ok(None);
         }
-        self.selected_native = native_ids;
+        // Selections that alternate would compile forever.
+        let repeats = self.selected_native.iter().filter(|&earlier| *earlier == native_ids).count();
+        ensure!(added || repeats < 8, "the archive members selected keep changing after LTO code generation");
+        self.selected_native.push(native_ids);
         let mut undefined = Vec::new();
         if roots.filter.lld && !unresolved.1 {
             let mut weak_undefined = rustc_hash::FxHashSet::default();
