@@ -81,7 +81,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | **Prove equivalence** | | |
 | [10](#stream-10-rust-equivalence) | Fresh Bald links match the reference | After 78, joining 79 to 90 |
 | [11](#stream-11-incremental-equivalence) | Incremental Bald links match the reference | After 10, joining 91 to 95 |
-| [75 to 95](#streams-75-to-95-prove-an-elf-link) | The parts of 10 and 11 | See [the order](#streams-75-to-95-prove-an-elf-link) |
+| [76 to 95](#streams-76-to-95-prove-an-elf-link) | The parts of 10 and 11 | See [the order](#streams-76-to-95-prove-an-elf-link) |
 | **Other formats** | | |
 | [12](#stream-12-shared-core) | Code that every format imports | Finished |
 | [13](#stream-13-integration) | Merge the format streams and keep CI passing | Now |
@@ -101,7 +101,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 
 Stream 1 moves code the other streams edit, so it should land in small
 steps and leave behavior unchanged in each one. Streams 10 and 11 join
-the proofs of 75 to 95, so they finish last. Keep the existing proofs passing.
+the proofs of 76 to 95, so they finish last. Keep the existing proofs passing.
 
 ## Stream 1: One linker
 
@@ -236,7 +236,7 @@ symbol values and sizes under stated assumptions. Lean still supplies
 the traversal, some input decoding and the glue between crates.
 
 **Next**
-- Join the theorems of [streams 79 to 90](#streams-75-to-95-prove-an-elf-link)
+- Join the theorems of [streams 79 to 90](#streams-76-to-95-prove-an-elf-link)
   into [Equivalent](link-reference.md#equivalence-with-bald), which runs from
   the arguments and input files to the output file. Begin when stream 78 has
   stated the stages: assume every stage, prove the join, then replace each
@@ -280,7 +280,7 @@ fresh reference link.
 for any edit history. Bald's own repairs are checked on recorded histories.
 
 **Next**
-- Join [streams 91 to 95](#streams-75-to-95-prove-an-elf-link) with stream
+- Join [streams 91 to 95](#streams-76-to-95-prove-an-elf-link) with stream
   10's theorem, assuming each part until it lands.
 - Prove that every Rust path either supplies a [sufficient set of objects](link-certificate.md#limits-and-reproduction)
   to repair or falls back to a full link.
@@ -761,16 +761,16 @@ Split from stream 72, whose checker replaces the Rust one.
 
 **Done when** only the recorder with its list of lookups, the LTO and PDB checks and, until stream 9 is done, `bald-validate-elf32` remain in Rust.
 
-## Streams 75 to 95: prove an ELF link
+## Streams 76 to 95: prove an ELF link
 
 These split [stream 10](#stream-10-rust-equivalence) and
 [stream 11](#stream-11-incremental-equivalence), for static x86-64 output with
 the default layout. The [rules for proving Bald's Rust](#streams-48-to-56-prove-balds-rust)
 apply, with `CoreLink*` and `LinkReference*` as the reference.
 
-**Order.** Start 75, 76, 78, 85, 87, 88 and 90 now. Start the other fresh link streams when 78
+**Order.** Start 76, 78, 85, 87, 88 and 90 now. Start the other fresh link streams when 78
 has stated their stage. Start 91 to 95 after that. A stream that waits for
-75 or 76 can prove its other functions first.
+76 can prove its other functions first.
 
 - **Prove the stage statement.** Stream 78 owns them. If one is wrong or cannot be
   proved, agree on a change with 78 instead of proving something nearby.
@@ -785,31 +785,33 @@ has stated their stage. Start 91 to 95 after that. A stream that waits for
 ### What Aeneas rejects
 
 On 2026-12-23 we tried 22 functions, mostly the entry points of each stage.
-Three translate: `bald-layout-builtin-step::place_label`, which assigns
+Three translated: `bald-layout-builtin-step::place_label`, which assigns
 section addresses ([proved](../verification/aeneas/SectionStep.lean)), `bald-eh-frame-rewrite::fde`, and `classify_gotpcrel` in
 `bald-x86-got-relax`, which already has a proof. Three ran out of memory on a 15 GB machine
-(`bin_core`, `apply_relocations` and `resolve_general`). The other 16 fail, most
-for several of these reasons.
+(`bin_core`, `apply_relocations` and `resolve_general`). The other 16 failed, most
+for several reasons. These remain:
 
 | Cause | Functions | Example |
 | --- | --- | --- |
-| A borrow lives on in the result of an iterator or `Option` closure ("Can't end abstraction") | 9 | `bald-gc-closure/src/lib.rs`, `drain_pre` |
-| Closures passed to `bald-par` or an arena, whose lifetimes are higher-ranked | 7 | `bald-stable-buckets`, `group` |
 | Nested borrows, such as a mutable borrow inside a shared one | 7 | `bald-output-header-layout`, `of` |
+| A `?` inside a loop that leaves a mutable borrow open ("Could not match the contexts") | 1 | `bald-stable-buckets`, `group` |
+| Array indexing that Charon did not turn into a call ("unexpected type: TArray") | 3 | `bald-layout-bin-merge-dedup`, `rebased` |
 | Function pointers in a type or argument | 3 | `bald-input-section-classify`, `Inputs` |
 | Functions that recurse through a closure or trait | 3 | `drain_pre::go`, which spawns itself |
 | `dyn` traits | 2 | `bald-output-content`, `write_content` |
 | Pointers used as numbers | 2 | `bald-resolve-shards`, `resolve_phase1` |
 
 `build_load_segments`, `Chunks::push` and `Batch::write` fail for causes that were not
-diagnosed.
+diagnosed. The fork now translates [closures that hold borrows](aeneas.md#small-crates-from-one-catalog),
+which was the most common cause: `gc_drain`, `bald-eh-frame-plan::plan` and
+`drain_pre` without its recursion translate completely. "Unexpected error" at a
+field access means that the type is from another crate: add it with `--include`.
 
 ### Shared parts
 
 | Stream | Goal | Work | Done when |
 | --- | --- | --- | --- |
-| 75 Closures in Aeneas | Translate closures that keep or receive borrows | The first two rows above, in the [fork](aeneas.md)'s `lean-fixes` branch. Owns the pin: others send it their changes to the fork | `drain_pre::go` apart from its recursion, `group` and `record_and_dedup` have no error from those rows |
-| 76 Other gaps in Aeneas | The remaining rows, and memory use | Each as a small Rust test in the fork, then the fix. For function pointers, recursion and `dyn`, first see whether a rewrite of the few uses in Bald is simpler | Every row is fixed or has a recommended rewrite |
+| 76 Gaps in Aeneas | Fix the rows above, and memory use | Each as a small Rust test in the [fork](aeneas.md)'s `lean-fixes` branch, then the fix. Owns the pin: others send it their changes to the fork. For function pointers, recursion and `dyn`, first see whether a rewrite of the few uses in Bald is simpler | Every row is fixed or has a recommended rewrite |
 | 77 Parallel code | Parallel work gives the sequential result | **Finished.** [A model of `bald-par`](aeneas.md#parallel-code) and [what it assumes](#stream-10-rust-equivalence). Add an operation to the model when a proof first needs it | A translated caller of each operation has a proof, and stream 10 lists the assumptions |
 | 78 Stage statements | One Lean statement for each stage below | Say what Bald's data after the stage means in terms of the reference's, as relations on the translated types, in `verification/aeneas/BaldStage*.lean`. Prove that together they imply `Equivalent`. Publish each as soon as it is ready | Streams 79 to 90 each have a statement, and the join is proved from them |
 
@@ -883,7 +885,7 @@ A stream is finished when each of its proofs is replaced or has a recorded reaso
 
 ## Stream 107: merging and CI
 
-Own the merges of streams 10, 11 and 75 to 106, and the proof jobs of
+Own the merges of streams 10, 11 and 76 to 106, and the proof jobs of
 `aeneas.yml` and `kani.yml`. Write no proofs beyond repairs.
 
 - Those streams push to their own branches, with `Stream: N` at the end of each commit

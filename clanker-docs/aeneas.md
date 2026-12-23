@@ -441,6 +441,21 @@ foreign functions, and their signatures can use those types. Do not model `PathB
 fork: the CLI proofs define it themselves. Negation without overflow checks is
 supported for Lean only.
 
+Closures can keep, receive and return borrows, including the tasks of a
+`bald-par` scope and allocations in an arena. The fork's
+[examples](https://github.com/kevinheavey/aeneas/blob/lean-fixes/tests/src/closure_borrows.rs)
+cover the supported shapes. Three limits remain:
+
+- A closure that returns a mutable borrow of its argument works with
+  `Option::map` and `and_then`. With another generic function the generated Lean
+  usually does not type-check.
+- In a function that is generic over `F: Fn`, a closure must not return an iterator
+  that holds another closure. Charon then keeps `FnOnce::Output` as an associated
+  type, which Aeneas rejects ("could not find … Output"). Pass `&f` itself to
+  `map`, as `group` in `bald-stable-buckets` does.
+- A function with `'a: 'b` which turns an `&'a mut` borrow into an `&'b mut` one
+  is rejected. Use one lifetime.
+
 A crate that uses `try_fold` needs `exclude = ["core::ops::try_trait::Residual"]`
 in the catalog. That breaks the recursion between `Try` and `Residual`. Aeneas
 ignores destructors, so proofs about `Drop`, as in `bald-atomic-write`, stay on
