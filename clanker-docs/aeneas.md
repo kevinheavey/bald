@@ -1298,6 +1298,11 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   becomes zero. The renderer gets a slice of one record, so Rust's borrow checker keeps it from the others.
   This proof and FrameRuns take the offset and length of each record from a list. It is not proved that `Written`
   in `bald-output-apply-eh` gives those of the plan, nor what its `Renderer` writes in a record.
+- [FrameRelocs](../verification/aeneas/FrameRelocs.lean) checks which relocations `parse_records` gives to a record of
+  an input `.eh_frame` (`relocs::inside`), and the check after its walk (`relocs::ordered_after`). By `shares_exact`,
+  if the check passes, each record has all relocations inside it and no other, also if the table is out of order. By
+  `in_order_passes`, a table in order passes. It assumes that the walk visits adjacent records from offset 0
+  (`Walk`), not derived from `parse_records`, and that `RelocOffsets` gives the offsets of the table.
 - [FrameTouches](../verification/aeneas/FrameTouches.lean) derives the field `touches` of `Unwound`, if the writer
   changes the image only through slices of its two output sections. `write_eh_frame` checks this for the records. The
   header's slice has the rows that the plan reserves, and generated PLT records go where the plan puts them;

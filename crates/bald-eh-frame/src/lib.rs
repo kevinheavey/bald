@@ -3,6 +3,7 @@ use bald_args_diagnostics::Diagnostics;
 use bald_binary_read::endian::Endian;
 use bald_eh_frame_pc_begin::{empty_range, range_extent};
 use bald_eh_frame_read::augmentation::{AugmentationScan, fde_encoding};
+use bald_eh_frame_runs::relocs;
 use bald_error::implementation::anyhow_context_message as context_error;
 use bald_error::implementation::{integer_context as integer, literal, message, missing, missing_message};
 use bald_got_key::GotTarget;
@@ -493,6 +494,18 @@ type ParsedRecords<'link> = (Vec<Rec>, Vec<CieKey<'link>>, Option<Box<bald_eh_fr
 type Parsed<'link> = (Vec<Rec>, Vec<CieKey<'link>>, Found, Option<Box<bald_eh_frame_plan::Tracker>>);
 const _: () = assert!(std::mem::size_of::<ParsedRecords<'static>>() <= 56);
 const _: () = assert!(std::mem::size_of::<Parsed<'static>>() <= 64);
+struct RelocOffsets<'a>(Relocations<'a>);
+impl relocs::Offsets for RelocOffsets<'_> {
+    #[inline]
+    fn count(&self) -> usize {
+        self.0.len()
+    }
+    #[inline]
+    fn offset(&self, row: usize) -> u64 {
+        self.0.at(row).r_offset
+    }
+}
+
 /// `parse_section` over relocations in offset order, which the record walk
 /// relies on: `None` if they turn out not to be.
 fn parse_records<'link, const HEADER: bool>(
@@ -549,12 +562,7 @@ fn parse_records<'link, const HEADER: bool>(
         // Checked records are contiguous, and the previous iteration consumed
         // every relocation below its end (which is this record's start).
         let record_rela_start = next_rela;
-        // Inside the record, in one compare: out of order, a relocation
-        // below the record stops the walk, and the check after it finds
-        // the relocation left behind.
-        while next_rela < relas.len() && (relas.at(next_rela).r_offset as usize).wrapping_sub(pos) < end - pos {
-            next_rela += 1;
-        }
+        next_rela = relocs::inside(&RelocOffsets(*relas), next_rela, pos, end);
         walked_end = end;
         let record_relas = &relas.slice(record_rela_start..next_rela);
         // An FDE's pc_begin target symbol, and then its section's placement,
@@ -743,8 +751,7 @@ fn parse_records<'link, const HEADER: bool>(
     }
     // Anything left must lie past the records (after a terminator), in
     // order; else the table was out of order.
-    let rest = &relas.slice(next_rela..);
-    if rest.first().is_some_and(|r| (r.r_offset as usize) < walked_end) || !rest.is_sorted_by_key(|r| r.r_offset) {
+    if !relocs::ordered_after(&RelocOffsets(*relas), next_rela, walked_end) {
         return Ok(None);
     }
     // LLD splits `.eh_frame` into CIEs and FDEs up to a zero terminator and
@@ -753,6 +760,7 @@ fn parse_records<'link, const HEADER: bool>(
     // EH-garbage-collection probe writes `.long .L0` as the whole section).
     // GNU ld also refuses to parse such a section; see
     // clanker-docs/compatibility.md.
+    let rest = &relas.slice(next_rela..);
     if !rest.is_empty() && policy.lld {
         relocations_outside_records(rest)?;
     }

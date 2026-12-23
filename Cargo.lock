@@ -2148,6 +2148,7 @@ dependencies = [
  "bald-eh-frame-plan",
  "bald-eh-frame-policy",
  "bald-eh-frame-read",
+ "bald-eh-frame-runs",
  "bald-elf-abi",
  "bald-elf-types",
  "bald-error",

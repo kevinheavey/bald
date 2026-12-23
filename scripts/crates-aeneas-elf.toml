@@ -1106,9 +1106,9 @@ modules = { Straight = [], FrameCollect = ["cie_kept", "fde_kept", "reuse_kept"]
 
 [eh-frame-runs]
 uses = ["eh-frame"]
-roots = ["crate::in_order", "crate::run", "crate::fill"]
+roots = ["crate::in_order", "crate::run", "crate::fill", "crate::relocs::inside", "crate::relocs::ordered_after"]
 cases = "FrameRunsCases"
-modules = { Straight = [], LoopRounds = [], FrameRuns = ["in_order_exact", "run_exact", "apart"], FrameFill = ["fill_exact"], FrameCollect = [], FrameShared = ["accepted"] }
+modules = { Straight = [], LoopRounds = [], FrameRuns = ["in_order_exact", "run_exact", "apart"], FrameFill = ["fill_exact"], FrameRelocs = ["shares_exact", "in_order_passes"], FrameCollect = [], FrameShared = ["accepted"] }
 
 [output-eh-reloc]
 uses = ["eh-frame-hdr", "eh-frame"]

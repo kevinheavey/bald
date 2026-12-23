@@ -1,6 +1,6 @@
 import EhFrameRuns
 
-/-! Observations of the order check, of one run and of the loop that writes it. -/
+/-! Observations of the order check, of one run, of the loop that writes it and of the relocations in a record. -/
 open Aeneas Aeneas.Std Result bald_eh_frame_runs
 namespace FrameRunsCases
 
@@ -42,5 +42,27 @@ def wrote (clear : Bool) : List Nat :=
 def FrameFillKeeps := wrote true
 def FrameFillPlace := wrote false
 def FrameFillTail := wrote true
+
+/-- Offsets of relocations from a list. -/
+def rows : relocs.Offsets (List Std.U64) where
+  count xs := ok (if xs.length = 3 then 3#usize else 2#usize)
+  offset xs i := match xs[i.val]? with
+    | some x => ok x
+    | none => fail .panic
+
+def taken (xs : List Std.U64) : Option Nat :=
+  match (relocs.inside rows xs 0#usize 8#usize 24#usize).match with
+  | .ok n => some n.val
+  | _ => none
+
+def remain (xs : List Std.U64) : Option Bool :=
+  match (relocs.ordered_after rows xs 0#usize 8#usize).match with
+  | .ok b => some b
+  | _ => none
+
+def FrameRelocStart := taken [8#u64,16#u64,24#u64]
+def FrameRelocEnd := taken [8#u64,16#u64,24#u64]
+def FrameRelocLeft := remain [4#u64,16#u64]
+def FrameRelocOrder := remain [16#u64,8#u64]
 
 end FrameRunsCases

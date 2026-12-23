@@ -1027,10 +1027,11 @@ cells of the reference's encoder, under the [assumptions about unwind records](#
 `sound`. [FrameCovers](../verification/aeneas/FrameCovers.lean) proves `covers`.
 [FrameRuns](../verification/aeneas/FrameRuns.lean) proves that, for a given list of record offsets and lengths, the runs
 that threads write are separate, and [FrameFill](../verification/aeneas/FrameFill.lean) that writing a run changes only
-its records and gaps. [FrameTouches](../verification/aeneas/FrameTouches.lean) derives `touches` from
-the slices that the writer cuts. Left: show that the loads of the plan hold both sections and that the displacements
-reach, prove the rest of the claim (`sizes` and `complete`), and replace the assumptions with proofs, starting
-with `Renderer` and `parse_records`. Bald only rewrites absolute encodings (`bald-eh-frame-rewrite`) in
+its records and gaps. [FrameTouches](../verification/aeneas/FrameTouches.lean) derives `touches` from the slices that
+the writer cuts. [FrameRelocs](../verification/aeneas/FrameRelocs.lean) proves that each input record gets the
+relocations inside it, or that the table is sorted first. Left: show that the loads of the plan hold both sections and
+that the displacements reach, prove the rest of the claim (`sizes` and `complete`), and replace the assumptions with
+proofs, starting with `Renderer` and `parse_records`. Bald only rewrites absolute encodings (`bald-eh-frame-rewrite`) in
 position-independent output, so static links don't need that crate.
 
 ### Parts of an incremental link

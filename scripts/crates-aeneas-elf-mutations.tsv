@@ -435,6 +435,10 @@ FrameRunStart	eh-frame-runs	src/lib.rs	let (start, _) = records.span(first);	let
 FrameFillKeeps	eh-frame-runs	src/lib.rs	previous = end;	previous = at;	[0, 1, 1, 0, 0, 2, 2, 0]	[0, 0, 0, 0, 0, 0, 0, 0]	FrameFill	fill_exact
 FrameFillPlace	eh-frame-runs	src/lib.rs	out.get_mut(at..end)	out.get_mut(at - 1..end - 1)	[9, 1, 1, 9, 9, 2, 2, 9]	[1, 1, 9, 9, 2, 2, 9, 9]	FrameFill	fill_exact
 FrameFillTail	eh-frame-runs	src/lib.rs	W::clear(&mut out[previous..]);	W::clear(&mut out[previous + 1..]);	[0, 1, 1, 0, 0, 2, 2, 0]	[0, 1, 1, 0, 0, 2, 2, 9]	FrameFill	fill_exact
+FrameRelocStart	eh-frame-runs	src/relocs.rs	.wrapping_sub(start) < size	.wrapping_sub(start + 1) < size	some 2	some 0	FrameRelocs	shares_exact
+FrameRelocEnd	eh-frame-runs	src/relocs.rs	.wrapping_sub(start) < size	.wrapping_sub(start) <= size	some 2	some 3	FrameRelocs	shares_exact
+FrameRelocLeft	eh-frame-runs	src/relocs.rs	let mut low = end as u64;	let mut low = end as u64 / 4;	some false	some true	FrameRelocs	shares_exact
+FrameRelocOrder	eh-frame-runs	src/relocs.rs	low = offset;	low = end as u64;	some false	some true	FrameRelocs	in_order_passes
 FrameCollectOffset	eh-frame	src/lib.rs	out_off: self.size, kind	out_off: self.frags.len() as u64, kind	some [0, 24, 52, 72]	some [0, 1, 2, 3]	FrameCollect	cie_kept
 FrameCollectNumber	eh-frame	src/lib.rs	try_from_usize(self.frags.len())?	try_from_usize(self.local_cies.len())?	some 2	some 1	FrameCollect	cie_kept
 FrameCollectOwner	eh-frame	src/lib.rs	self.local_cies.get(rec.payload.0 as usize)	self.local_cies.get(rec.payload.0 as usize / 2)	some 2	some 0	FrameCollect	fde_kept
