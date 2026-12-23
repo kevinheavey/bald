@@ -7,13 +7,15 @@ wrong reference, although still well formed, has to be rejected.
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import shlex
 import shutil
 import struct
+import subprocess
 import tempfile
 
 from link_dynamic import sections
 from link_dynamic_unwind import records
-from link_reference_tools import require, run
+from link_reference_tools import require, run, symbols
 from system_link import Bench, OLD, compile_all, programs
 
 LIBRARY = """
@@ -50,6 +52,60 @@ OUTSIDE = "__thread int filler[3] = {1}, errno_like = 7, wrong = 8;"
 USER = """
 int *first(int); long bump(void); int *outside(void);
 int main(void) { return *first(1) == 2 && bump() == 7 && bump() == 9 && *outside() == 7 ? 0 : 1; }
+"""
+
+
+# Rust makes tables of the distances from the table to merged strings.
+DISTANCES = """
+.section .rodata.str1.1,"aMS",@progbits,1
+.Lone: .string "one"
+.Ltwo: .string "two"
+.section .rodata,"a",@progbits
+.balign 4
+table: .long .Lone-table, .Ltwo-table
+.text
+.globl main
+main:
+  lea table(%rip),%rdx
+  movslq 4(%rdx),%rax
+  cmpb $'t',(%rdx,%rax)
+  setne %al
+  movzbl %al,%eax
+  ret
+.section .note.GNU-stack,"",@progbits
+"""
+
+# Four functions with two bodies. Clang marks those whose address is used.
+FOLD = """
+int printf(const char *, ...);
+#define N __attribute__((noinline))
+N int one(int n) { return printf("%d\\n", n)+3; }
+N int two(int n) { return printf("%d\\n", n)+3; }
+N int three(int n) { return one(n)*5+n; }
+N int four(int n) { return two(n)*5+n; }
+int (*volatile left)(int) = LEFT, (*volatile right)(int) = RIGHT;
+int main(void) { return left(1)+right(1)+three(1)+four(1) != 5+5+26+26; }
+"""
+
+# Sections that no code refers to, and one that it finds by its boundaries.
+KEPT = """
+#include <stdint.h>
+#define KEEP(s) __attribute__((used, retain, section(s)))
+KEEP(".keep.text") static int code(int n) { return n*0x1234567; }
+KEEP(".keep.data") static int (*volatile pointer)(int) = code;
+KEEP(".keep.rodata") static const char text[] = "nothing refers to this";
+__attribute__((used, section(".note.test"), aligned(4))) static const int note[] = {4, 4, 1, 0x74736554, 0x12345678};
+#define ROW(n) __attribute__((used, retain, section("rows"))) static int row##n = n;
+ROW(100) ROW(20) ROW(3)
+extern int __start_rows[], __stop_rows[];
+extern char etext[], edata[], end[], __bss_start[], __executable_start[];
+int zero[5], full[] = {1, 2};
+int main(void) {
+    int n = 0;
+    for (int *p = __start_rows; p < __stop_rows; p++) n += *p;
+    if ((char *)main >= etext || (char *)(full+2) > edata || (char *)zero < __bss_start || (char *)(zero+5) > end) return 1;
+    return n+zero[2]+full[0] != 124 || *(int *)__executable_start != 0x464c457f;
+}
 """
 
 
@@ -193,7 +249,9 @@ main:
   xor shown@GOTPCREL(%rip),%r12
   sub shown@GOTPCREL(%rip),%rcx
   test value@GOTPCREL(%rip),%rcx
-  # The older relocation, for a load and a call.
+  # The older relocation, for a load and a call. An AVX-512 instruction also starts with 0x62.
+  test $0x62,%al
+  xchg %ax,%ax
   .byte 0x4c,0x8b,0x05
   .reloc .,R_X86_64_GOTPCREL,shown-4
   .long 0
@@ -238,6 +296,99 @@ def operands(bench, check, where):
                 data[spot] ^= 8
                 (where/"bad").write_bytes(data)
                 check(where/"bad", args, failure="link-reference: ")
+
+
+def tables(bench, check, where):
+    obj = where/"table.o"
+    run("as", "-o", str(obj), source=DISTANCES)
+    for who, linker in bench.linkers.items():
+        out = where/who
+        args = bench.argv("gcc", str(obj), "-o", str(out))
+        run(linker, *args)
+        run(out)
+        check(out, args)
+        bad = bytearray(out.read_bytes())
+        table = next(p for p in range(0, len(bad), 4) if distances(bad, p))
+        bad[table+4] ^= 1
+        (where/"bad").write_bytes(bad)
+        check(where/"bad", args, failure="reference to `.Ltwo' differs")
+
+
+def folds(bench, check, clang, where):
+    flags = ["-O2", "-ffunction-sections", "-fPIE", "-c"]
+    source = where/"fold.c"
+    source.write_text(FOLD)
+    plain, taken = where/"plain.o", where/"taken.o"
+    run(clang, *flags, "-DLEFT=three", "-DRIGHT=three", str(source), "-o", str(plain))
+    run(clang, *flags, "-DLEFT=one", "-DRIGHT=two", str(source), "-o", str(taken))
+    for who in ("lld", "bald"):
+        for obj in (plain, taken):
+            for mode in ("safe", "all"):
+                out = where/f"{who}-{obj.stem}-{mode}"
+                args = bench.argv("gcc", "-pie", str(obj), "-Wl,--icf="+mode, "-o", str(out))
+                run(bench.linkers[who], *args)
+                check(out, args)
+                table = symbols(str(out))
+                same = table["one"][0] == table["two"][0]
+                require(same == (obj == plain or mode == "all"), (who, obj, mode, "unexpected folding"))
+                if same:
+                    # The same file is wrong for a command that does not ask for this.
+                    check(out, [a for a in args if not a.startswith("--icf")], failure="sections overlap")
+                    if mode == "all":
+                        check(out, [*args, "--keep-unique=one", "--keep-unique=two"], failure="shares its address")
+                    if obj == taken:
+                        check(out, [*args, "--icf=safe"], failure="shares its address")
+
+
+def kept(bench, check, clang, where):
+    source, obj = where/"kept.c", where/"kept.o"
+    source.write_text(KEPT)
+    run(clang, "-O2", "-fPIE", "-c", str(source), "-o", str(obj))
+    for who, linker in bench.linkers.items():
+        out = where/who
+        args = bench.argv("gcc", "-pie", str(obj), "-Wl,--gc-sections", "-o", str(out))
+        run(linker, *args)
+        run(out)
+        check(out, args)
+        good = out.read_bytes()
+        rows = good.index(struct.pack("<3i", 100, 20, 3))
+        spots = {
+            good.index((0x1234567).to_bytes(4, "little")): "(.keep.text) has to be kept",
+            good.index(b"nothing refers to this"): "(.keep.rodata) has to be kept",
+            good.index(b"Test\x78\x56\x34\x12"): "(.note.test) has to be kept",
+            rows+5: "(rows): changed contents"}
+        for spot, reason in spots.items():
+            bad = bytearray(good)
+            bad[spot] ^= 1
+            (where/"bad").write_bytes(bad)
+            check(where/"bad", args, failure=reason)
+
+
+def rust(bench, check, where):
+    """The standard library has older objects, tables of distances and many private functions."""
+    (where/"main.rs").write_text('fn main() { println!("{:?}", std::env::args().count().checked_add(1)); }')
+    command = ["rustc", "-O", "main.rs", "-Clinker-features=-lld", "-Csave-temps", "--print=link-args", "-o", "main"]
+    p = subprocess.run(command, cwd=where, text=True, capture_output=True)
+    require(p.returncode == 0, p.stderr)
+    # Rust deletes its own temporary object, which only names exported symbols.
+    driver = [a for a in shlex.split(p.stdout.splitlines()[-1]) if Path(where/a).exists() or not a.endswith("symbols.o")]
+    while "=" in driver[0] or driver[0] == "env":
+        driver.pop(0)
+    driver = [str(where/a) if a.endswith(".rcgu.o") else a for a in driver]
+    at = driver.index("-o")
+    for who, linker in bench.linkers.items():
+        out = where/who
+        driver[at+1] = str(out)
+        args = bench.argv(*driver)
+        run(linker, *args)
+        require(run(out) == "Some(2)\n", (who, "wrong output"))
+        check(out, args)
+
+
+def distances(data, p):
+    """Whether the table of DISTANCES is at position `p`."""
+    places = [p+struct.unpack_from("<i", data, p+i)[0] if p+8 <= len(data) else -1 for i in (0, 4)]
+    return all(q >= 0 and data[q:q+4] == text for q, text in zip(places, (b"one\0", b"two\0")))
 
 
 def threads(bench, check, clang, where):
@@ -345,22 +496,29 @@ def main():
                 continue
             args = bench.argv(cc, *objects, *ld, "-o", str(where/who))
             run(linker, *args)
-            text = check(where/who, args)
-            require("dynamic and" in text and "Compared 0 " not in text, (who, text))
+            # Bald has the order of LLD by default. It decides which archive members come first.
+            order = ["--flavor=ld.lld"] if who in ("lld", "bald") else []
+            text = check(where/who, order+args)
+            require("dynamic and" in text and ("Compared 0 " in text) == ("static" in where.name), (who, text))
 
     with tempfile.TemporaryDirectory(prefix="link-compare-") as root, ThreadPoolExecutor(4) as pool:
         def folder(name):
             (Path(root)/name).mkdir()
             return Path(root)/name
         jobs = [pool.submit(damages, bench, check, folder("damages")),
-                pool.submit(libraries, bench, check, folder("libraries"))]
-        jobs.append(pool.submit(operands, bench, check, folder("operands")))
+                pool.submit(libraries, bench, check, folder("libraries")),
+                pool.submit(operands, bench, check, folder("operands")),
+                pool.submit(tables, bench, check, folder("tables")),
+                pool.submit(folds, bench, check, options.clang, folder("folds")),
+                pool.submit(kept, bench, check, options.clang, folder("kept")),
+                pool.submit(rust, bench, check, folder("rust"))]
+        special = len(jobs)
         models = [pool.submit(*job) for job in threads(bench, check, options.clang, folder("threads"))]
         jobs += [pool.submit(program, folder(name), cc, sources, flags, ld)
-                 for name, cc, sources, flags, ld, _ in programs(options.clang) if "static" not in name]
+                 for name, cc, sources, flags, ld, _ in programs(options.clang)]
         for job in [*jobs, *models]:
             job.result()
-    print(f"compared {len(jobs)-3} programs, {12*(len(models)-1)} files with thread-local accesses and 6 libraries from four linkers, and rejected damaged files")
+    print(f"compared {len(jobs)-special} programs, {12*(len(models)-1)} files with thread-local accesses and 6 libraries from four linkers, and rejected damaged files")
 
 
 if __name__ == "__main__":

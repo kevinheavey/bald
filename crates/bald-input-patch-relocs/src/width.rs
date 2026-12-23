@@ -47,38 +47,6 @@ impl crate::RelocTransplant {
     }
 }
 
-#[cfg(kani)]
-mod proofs {
-    use super::ScalarWidth;
-    macro_rules! check_pc {
-        ($name:ident, $width:ident, $int:ty, $expected:expr) => {
-            #[kani::proof]
-            fn $name() {
-                let old: u32 = kani::any();
-                let new: u32 = kani::any();
-                let before: $int = kani::any();
-                let big: bool = kani::any();
-                let n = size_of::<$int>();
-                let bytes = if big { before.to_be_bytes() } else { before.to_le_bytes() };
-                let transplant = crate::RelocTransplant {
-                    old_offset: old,
-                    new_offset: new,
-                    reloc: crate::PatchReloc::Pc(ScalarWidth::$width),
-                };
-                let actual = transplant.project_pc(&bytes, big).map(|out| {
-                    let field = out[..n].try_into().unwrap();
-                    if big { <$int>::from_be_bytes(field) } else { <$int>::from_le_bytes(field) }
-                });
-                let exact = i128::from(before) + i128::from(old) - i128::from(new);
-                assert_eq!(actual, ($expected)(exact));
-            }
-        };
-    }
-    check_pc!(pc16, B2, i16, |v| i16::try_from(v).ok());
-    check_pc!(pc32, B4, i32, |v| i32::try_from(v).ok());
-    check_pc!(pc64, B8, i64, |v| Some(v as i64));
-}
-
 #[cfg(test)]
 mod tests {
     use super::ScalarWidth;

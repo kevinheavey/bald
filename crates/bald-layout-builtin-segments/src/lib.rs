@@ -727,9 +727,6 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
     }
     *off = (*off).max(segments.iter().map(|segment| segment.offset + segment.filesz).max().unwrap_or(0));
     segments.sort_by_key(|seg| (address_first && headers_apart && seg.first <= seg.last, seg.vaddr));
-    if !headerless && magic == Magic::Normal && script_addresses.is_none() {
-        user_placement::check_pages(outsecs, order, segments, page, control.ld_lld)?;
-    }
     Ok(())
 }
 pub fn headers_apart(

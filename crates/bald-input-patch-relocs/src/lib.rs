@@ -65,6 +65,91 @@ pub fn prepare_with_body(section: Section, old_rela: &[u8], new_rela: &[u8], bod
     prepare_inner(section, old_rela, new_rela, Some(body))
 }
 fn prepare_inner(section: Section, old_rela: &[u8], new_rela: &[u8], body: Option<&[u8]>) -> Option<Plan> {
+    scalar_plan(&section, old_rela, new_rela, body)?.or_else(|| fixed_windows(&section, old_rela, new_rela))
+}
+
+/// What a record needs when its section moves.
+enum Need {
+    Nothing,
+    Field(PatchReloc),
+    /// An AArch64 B/BL, which must match the new body.
+    Branch,
+    /// Unchanged instruction windows.
+    Window,
+}
+
+#[inline(always)]
+fn need(arch: Arch, rtype: u32) -> Need {
+    // riscv64 admits no R_RISCV_RELAX or R_RISCV_ALIGN here: moved,
+    // they could relax where the old content did not.
+    let kind = match arch {
+        Arch::X86_64 => match rtype {
+            R_X86_64_NONE => return Need::Nothing,
+            R_X86_64_64 => PatchReloc::Abs(ScalarWidth::B8),
+            R_X86_64_32 | R_X86_64_32S => PatchReloc::Abs(ScalarWidth::B4),
+            R_X86_64_PC32 | R_X86_64_PLT32 => PatchReloc::Pc(ScalarWidth::B4),
+            R_X86_64_PC64 => PatchReloc::Pc(ScalarWidth::B8),
+            _ => return Need::Window,
+        },
+        Arch::Riscv64 => match rtype {
+            R_RISCV_NONE => return Need::Nothing,
+            R_RISCV_64 => PatchReloc::Abs(ScalarWidth::B8),
+            R_RISCV_32 => PatchReloc::Abs(ScalarWidth::B4),
+            R_RISCV_32_PCREL => PatchReloc::Pc(ScalarWidth::B4),
+            _ => return Need::Window,
+        },
+        Arch::Aarch64 => match rtype {
+            R_AARCH64_NONE => return Need::Nothing,
+            R_AARCH64_ABS64 => PatchReloc::Abs(ScalarWidth::B8),
+            R_AARCH64_ABS32 => PatchReloc::Abs(ScalarWidth::B4),
+            R_AARCH64_ABS16 => PatchReloc::Abs(ScalarWidth::B2),
+            R_AARCH64_PREL64 => PatchReloc::Pc(ScalarWidth::B8),
+            R_AARCH64_PREL32 => PatchReloc::Pc(ScalarWidth::B4),
+            R_AARCH64_PREL16 => PatchReloc::Pc(ScalarWidth::B2),
+            R_AARCH64_CALL26 | R_AARCH64_JUMP26 => return Need::Branch,
+            _ => return Need::Window,
+        },
+        Arch::Aarch64Be if matches!(rtype, R_AARCH64_CALL26 | R_AARCH64_JUMP26) => return Need::Branch,
+        Arch::X86
+        | Arch::Riscv32
+        | Arch::Sh4
+        | Arch::Arm
+        | Arch::S390x
+        | Arch::LoongArch64
+        | Arch::LoongArch32
+        | Arch::Ppc64
+        | Arch::Ppc64V1
+        | Arch::Sparc64
+        | Arch::M68k
+        | Arch::Aarch64Be
+        | Arch::ArmBe
+        | Arch::Riscv64Be
+        | Arch::Riscv32Be
+        | Arch::Sh4Be
+        | Arch::Ppc32
+        | Arch::Ppc64Be
+        | Arch::Amdgpu
+        | Arch::X32 => return Need::Window,
+    };
+    Need::Field(kind)
+}
+
+/// Move one field if it is inside both sections and has 32-bit offsets.
+#[inline(always)]
+fn moved(section: &Section, old: &[u8; 24], new: &[u8; 24], reloc: PatchReloc) -> Option<RelocTransplant> {
+    let old_off = rd_u64(old, 0)?;
+    let new_off = rd_u64(new, 0)?;
+    let width = u64::from(reloc.width());
+    if old_off.checked_add(width)? > section.capacity || new_off.checked_add(width)? > section.size {
+        return None;
+    }
+    Some(RelocTransplant { old_offset: u32::try_from(old_off).ok()?, new_offset: u32::try_from(new_off).ok()?, reloc })
+}
+
+/// Pair the records and move their fields. `Some(None)` leaves the section to
+/// `fixed_windows` because of a record that is no scalar field.
+#[inline(always)]
+fn scalar_plan(section: &Section, old_rela: &[u8], new_rela: &[u8], body: Option<&[u8]>) -> Option<Option<Plan>> {
     if old_rela.len() != new_rela.len() || !old_rela.len().is_multiple_of(24) {
         return None;
     }
@@ -82,53 +167,31 @@ fn prepare_inner(section: Section, old_rela: &[u8], new_rela: &[u8], body: Optio
                 ordinal: u32::try_from(ordinal).ok()?,
             });
         }
-        let rtype = rd_u32(o, 8)?;
-        // riscv64 admits no R_RISCV_RELAX or R_RISCV_ALIGN here: moved,
-        // they could relax where the old content did not.
-        let kind = match (section.arch, rtype) {
-            (Arch::X86_64, R_X86_64_NONE) | (Arch::Aarch64, R_AARCH64_NONE) | (Arch::Riscv64, R_RISCV_NONE) => continue,
-            (Arch::Riscv64, R_RISCV_64) => PatchReloc::Abs(ScalarWidth::B8),
-            (Arch::Riscv64, R_RISCV_32) => PatchReloc::Abs(ScalarWidth::B4),
-            (Arch::Riscv64, R_RISCV_32_PCREL) => PatchReloc::Pc(ScalarWidth::B4),
-            (Arch::X86_64, R_X86_64_64) => PatchReloc::Abs(ScalarWidth::B8),
-            (Arch::X86_64, R_X86_64_32 | R_X86_64_32S) => PatchReloc::Abs(ScalarWidth::B4),
-            (Arch::X86_64, R_X86_64_PC32 | R_X86_64_PLT32) => PatchReloc::Pc(ScalarWidth::B4),
-            (Arch::X86_64, R_X86_64_PC64) => PatchReloc::Pc(ScalarWidth::B8),
-            (Arch::Aarch64, R_AARCH64_ABS64) => PatchReloc::Abs(ScalarWidth::B8),
-            (Arch::Aarch64, R_AARCH64_ABS32) => PatchReloc::Abs(ScalarWidth::B4),
-            (Arch::Aarch64, R_AARCH64_ABS16) => PatchReloc::Abs(ScalarWidth::B2),
-            (Arch::Aarch64, R_AARCH64_PREL64) => PatchReloc::Pc(ScalarWidth::B8),
-            (Arch::Aarch64, R_AARCH64_PREL32) => PatchReloc::Pc(ScalarWidth::B4),
-            (Arch::Aarch64, R_AARCH64_PREL16) => PatchReloc::Pc(ScalarWidth::B2),
-            (arch, R_AARCH64_CALL26 | R_AARCH64_JUMP26) if arch.is_aarch64() => {
-                let Some(kind) = branch(&section, o, n, body) else {
-                    return fixed_windows(&section, old_rela, new_rela);
-                };
-                kind
-            }
-            _ => return fixed_windows(&section, old_rela, new_rela),
+        let field = match need(section.arch, rd_u32(o, 8)?) {
+            Need::Nothing => continue,
+            Need::Field(field) => Some(field),
+            Need::Branch => branch(section, o, n, body),
+            Need::Window => None,
         };
-        let old_off = rd_u64(o, 0)?;
-        let new_off = rd_u64(n, 0)?;
-        let width = u64::from(kind.width());
-        if old_off.checked_add(width)? > section.capacity || new_off.checked_add(width)? > section.size {
-            return None;
-        }
-        transplants.push(RelocTransplant {
-            old_offset: u32::try_from(old_off).ok()?,
-            new_offset: u32::try_from(new_off).ok()?,
-            reloc: kind,
-        });
+        let Some(field) = field else {
+            return section.arch.is_aarch64().then_some(None);
+        };
+        transplants.push(moved(section, o, n, field)?);
     }
-    if !bald_input_cache_fingerprint::fields::independent(
-        transplants.iter().map(|t| (u64::from(t.old_offset), u64::from(t.reloc.width()))),
-    ) || !bald_input_cache_fingerprint::fields::independent(
-        transplants.iter().map(|t| (u64::from(t.new_offset), u64::from(t.reloc.width()))),
-    ) {
+    if !separate(&transplants) {
         return None;
     }
+    Some(Some(Plan { transplants, route_changes }))
+}
 
-    Some(Plan { transplants, route_changes })
+/// No two fields overlap, at their old or at their new offsets.
+#[inline(always)]
+fn separate(fields: &[RelocTransplant]) -> bool {
+    bald_input_cache_fingerprint::fields::independent(
+        fields.iter().map(|t| (u64::from(t.old_offset), u64::from(t.reloc.width()))),
+    ) && bald_input_cache_fingerprint::fields::independent(
+        fields.iter().map(|t| (u64::from(t.new_offset), u64::from(t.reloc.width()))),
+    )
 }
 fn branch(section: &Section, old: &[u8; 24], new: &[u8; 24], body: Option<&[u8]>) -> Option<PatchReloc> {
     if !section.alloc || old != new {

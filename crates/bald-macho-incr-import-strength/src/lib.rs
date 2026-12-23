@@ -1,6 +1,6 @@
 //! Preserve the aggregate strength of imported symbols across object edits.
 use bald_macho_input::MachoObject;
-use bald_macho_types::N_WEAK_REF;
+use bald_macho_types::{N_WEAK_REF, SectionKind};
 use rustc_hash::FxHashSet;
 
 /// Collect names in one symbol pass; only weak declarations need a second list.
@@ -75,6 +75,41 @@ pub fn retain_live(
         })
         .collect();
     imports.names.retain(|name| used.contains(name) || std::str::from_utf8(names.get(*name)).is_ok_and(&required));
+}
+
+/// The names of `refs` that only atoms the link left out refer to, without
+/// `-dead_strip`: weak copies that lost. Unwind information is not placed
+/// itself, and what it names is in use.
+pub fn dropped_references<'a>(
+    object: &MachoObject,
+    refs: &[String],
+    mut placed: impl FnMut(usize) -> bool,
+    name: impl Fn(usize) -> &'a [u8],
+) -> Vec<String> {
+    let mut left_out = vec![false; object.sections.len()];
+    for (index, section) in object.sections.iter().enumerate() {
+        left_out[index] = !section.relocs.is_empty()
+            && section.flags & bald_macho_types::S_ATTR_DEBUG == 0
+            && !section.is_section(SectionKind::CompactUnwind)
+            && !section.is_section(SectionKind::EhFrame)
+            && !placed(index);
+    }
+    if refs.is_empty() || !left_out.contains(&true) {
+        return Vec::new();
+    }
+    let mut dropped: FxHashSet<&[u8]> = live_symbols(object, |index| left_out[index]).into_iter().map(&name).collect();
+    let refs: FxHashSet<&[u8]> = refs.iter().map(|name| name.as_bytes()).collect();
+    dropped.retain(|name| refs.contains(name));
+    let kept = object.sections.iter().zip(&left_out).filter(|(_, left_out)| !**left_out);
+    for relocation in kept.flat_map(|(section, _)| section.relocs.iter()).filter(|relocation| relocation.is_extern()) {
+        if dropped.is_empty() {
+            break;
+        }
+        dropped.remove(name(relocation.symbolnum() as usize));
+    }
+    let mut dropped: Vec<_> = dropped.into_iter().map(bald_macho_names::lossy_string).collect();
+    dropped.sort_unstable();
+    dropped
 }
 
 /// Keep declaration strength independent of relocation reachability.

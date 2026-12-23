@@ -25,6 +25,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 from reference_lld import reference_lld_dir
 
@@ -77,8 +78,10 @@ def build_bald(formats, out):
 
 
 def run_test(path, env):
-    return path, subprocess.run([sys.executable, path], cwd=ROOT, env=env, text=True,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    start = time.monotonic()
+    result = subprocess.run([sys.executable, path], cwd=ROOT, env=env, text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    return path, result, time.monotonic() - start
 
 
 def main():
@@ -118,8 +121,8 @@ def main():
                                       if Path(d).resolve() != Path(lean, "bin").resolve())
         failed = []
         with ThreadPoolExecutor(os.cpu_count()) as runners:
-            for path, result in runners.map(lambda t: run_test(t, env), tests):
-                print(f"== {path.name}\n{result.stdout}", end="", flush=True)
+            for path, result, seconds in runners.map(lambda t: run_test(t, env), tests):
+                print(f"== {path.name} ({seconds:.0f} s)\n{result.stdout}", end="", flush=True)
                 if result.returncode:
                     failed.append(path.name)
     if failed:

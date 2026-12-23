@@ -121,6 +121,8 @@ structure Resolved where
   files : Array Loaded := #[]
   /-- Names that the command line or a file asks for. -/
   roots : List String := []
+  /-- The files that give a name of a DLL's data the place of its import slot. -/
+  automatic : HashSet Nat := {}
   deriving Inhabited
 
 namespace Resolved
@@ -143,6 +145,25 @@ def alternate (names : String × String) : ObjectFile :=
   ⟨s!"</alternatename:{names.1}={names.2}>",none,#[],
     #[⟨names.1,.undefined,0,105,false,some ⟨1,3⟩⟩,⟨names.2,.undefined,0,2,false,none⟩],[],0,#[]⟩
 
+/-- MinGW code can use data of a DLL without saying that it is imported. The
+name then means the slot for its address, and the runtime corrects each use
+of it. See `Plan.corrections`. -/
+def automatic (name : String) : ObjectFile :=
+  {alternate (name,"__imp_" ++ name) with path := s!"<automatic import of {name}>"}
+
+/-- `__imp_NAME` for a function or variable that is not imported after all:
+a slot that holds its address. -/
+def localImport (m : Machine) (name : String) : ObjectFile :=
+  -- The IMAGE_REL_* type of a pointer.
+  let kind := match m with
+    | .x64 => 1
+    | .i386 => 6
+    | .arm64 => 14
+  let w := m.width
+  ⟨s!"<import of {name}>",none,
+    #[⟨".rdata",0x40001040,some w,w,CoreLink.le w 0,#[{ offset := 0, kind, target := 1 }],some ⟨.noDuplicates,some 0,w,0⟩⟩],
+    #[⟨"__imp_" ++ name,.inside 0,0,2,false,none⟩,⟨name,.undefined,0,2,false,none⟩],[],0,#[]⟩
+
 /-- What a link consists of. -/
 structure Request where
   inputs : List Input
@@ -156,10 +177,15 @@ structure Request where
   defaults : List String := []
   /-- Names that are asked for when all that has been read. -/
   entry : List String := []
+  /-- After those, names that are asked for only if a library has them. -/
+  offered : List String := []
   /-- `/alternatename:` on the command line. -/
   alternates : List (String × String) := []
   /-- Names that can mean the same function under another calling convention. -/
   guessed : String → Bool := fun _ => false
+  /-- Import data that no file defines, if a library has it. -/
+  automatic : Bool := false
+  target : Machine := .x64
   deriving Inhabited
 
 /-- LLD keeps a queue. Its work is done in order, and a library member goes
@@ -172,6 +198,10 @@ inductive Task where
   | libraries (names : List String)
   /-- Let the names that are still missing mean something else. -/
   | alternates
+  /-- Import the data that is still missing. -/
+  | automatic
+  /-- Make slots for the definitions that only imports are missing of. -/
+  | locals
 
 structure Choosing where
   resolved : Resolved := {}
@@ -179,7 +209,10 @@ structure Choosing where
   /-- Members of the pool that stand for a whole library. -/
   libraries : HashMap String Nat := {}
   alternates : List (String × String) := []
+  /-- These are as in `Request`. -/
   guessed : String → Bool := fun _ => false
+  automatic : Bool := false
+  target : Machine := .x64
 
 /-- `s` is `name` with the size of the arguments, as i386 `__stdcall`
 functions have it. -/
@@ -214,7 +247,7 @@ wrong: `_f` for `_f@8` and `@f@8`, or the other way around `_f@8` for `_f`. -/
 def guess (c : Choosing) (name : String) : Option String :=
   match (name.drop 1).toString.splitOn "@" with
   | [_] => ((c.resolved.table.globals.toList.filterMap fun g => if g.chosen.isSome then some g.name else none) ++
-      c.suppliers.keys).filter (isStdcall name) |>.min?
+      c.suppliers.keys).filter (fun s => isStdcall name s || isStdcall ("@" ++ (name.drop 1).toString) s) |>.min?
   | base::_ =>
     let plain := "_" ++ base
     let known := c.suppliers.contains plain || ((c.resolved.table.find? plain).bind (·.chosen)).isSome
@@ -224,6 +257,29 @@ def guess (c : Choosing) (name : String) : Option String :=
 /-- The guesses for all names that are still missing. -/
 def guesses (c : Choosing) : List (String × String) :=
   (c.resolved.table.undefined.filter c.guessed).filterMap fun name => (c.guess name).map (name,·)
+
+/-- Load one more file for each of these names. -/
+def supply (c : Choosing) (file : String → ObjectFile) : List String → Result (Choosing × List Nat)
+  | [] => .ok (c,[])
+  | n::ns => do
+    let (c,asked) ← c.load (.object (file n))
+    let (c,more) ← c.supply file ns
+    return (c,asked ++ more)
+
+/-- The missing names that have an import slot, or can get one from a library. -/
+def importable (c : Choosing) : List String :=
+  if c.automatic then c.resolved.table.undefined.filter fun name =>
+    let slot := "__imp_" ++ name
+    ((c.resolved.table.find? slot).bind (·.chosen)).isSome || c.suppliers.contains slot
+  else []
+
+/-- The names whose definition is here but is needed through a slot. -/
+def slotless (c : Choosing) : List String :=
+  c.resolved.table.undefined.filterMap fun slot =>
+    if slot.startsWith "__imp_" then
+      let name := (slot.drop 6).toString
+      if ((c.resolved.table.find? name).bind (·.chosen)).isSome then some name else none
+    else none
 
 def step (c : Choosing) : Task → Result (Choosing × List Nat)
   | .load x => c.load x
@@ -238,6 +294,11 @@ def step (c : Choosing) : Task → Result (Choosing × List Nat)
     let (c,asked) ← c.substitute (c.alternates.mergeSort fun a b => !decide (b.1 < a.1))
     let (c,more) ← c.substitute c.guesses
     return (c,asked ++ more)
+  | .automatic =>
+    let names := c.importable
+    let files := (List.range names.length).map (c.resolved.files.size+·)
+    {c with resolved := {c.resolved with automatic := c.resolved.automatic.insertMany files}}.supply PeLink.automatic names
+  | .locals => c.supply (localImport c.target) c.slotless
 
 def walk : Walk Choosing Task := ⟨step,false⟩
 
@@ -246,7 +307,9 @@ def settle : Nat → Choosing → Pool Task → Result Resolved
   | 0, _, _ => .error "files keep adding alternate names"
   | fuel+1, c, pool => do
     let (d,pool) ← walk.run c pool [.alternates]
-    if d.resolved.files.size == c.resolved.files.size then return d.resolved else settle fuel d pool
+    let (d,pool) ← walk.run d pool [.automatic]
+    if d.resolved.files.size != c.resolved.files.size then settle fuel d pool
+    else return (← walk.run d pool [.locals]).1.resolved
 
 end Choosing
 
@@ -275,10 +338,11 @@ def Resolved.run (q : Request) : Result Resolved := do
     let (pool,new) := x.shelve pool
     (pool.push (some new),places.push pool.size)
   let libraries := q.positions.fold (init := {}) fun m name i => (places[i]?).elim m (m.insert name)
-  let c : Choosing := {libraries, alternates := q.alternates, guessed := q.guessed}
+  let c : Choosing := {libraries, alternates := q.alternates, guessed := q.guessed, automatic := q.automatic, target := q.target}
   let (c,pool) ← Choosing.walk.run c pool (.ask q.includes :: work.reverse.flatten)
   let (c,pool) ← Choosing.walk.run c pool [.libraries q.defaults]
   let (c,pool) ← Choosing.walk.run c pool [.ask q.entry]
+  let (c,pool) ← Choosing.walk.run c pool [.ask (q.offered.filter c.suppliers.contains)]
   c.settle 1024 pool
 
 namespace Resolved
@@ -303,6 +367,23 @@ def follow (r : Resolved) : Nat → Nat × Nat → Option (Nat × Nat)
 name twice without going in circles. -/
 def definition (r : Resolved) (file row : Nat) : Option (Nat × Nat) :=
   r.follow (2*r.table.globals.size+2) (file,row)
+
+private def leadsToSlot (r : Resolved) : Nat → Nat × Nat → Bool
+  | 0, _ => false
+  | fuel+1, at_ =>
+    r.automatic.contains at_.1 || match r.files[at_.1]? with
+    | some (.object o) => ((do
+      let s ← o.symbols[at_.2]?
+      if !s.isGlobal then return false
+      let d ← (r.table.find? s.name).bind (·.chosen)
+      if (d.file,d.symbol) != at_ then return r.leadsToSlot fuel (d.file,d.symbol)
+      return s.weak.any fun w => r.leadsToSlot fuel (at_.1,w.fallback)) : Option Bool).getD false
+    | _ => false
+
+/-- Whether `definition` gives the import slot in place of the data that a
+symbol stands for. -/
+def isAutomatic (r : Resolved) (file row : Nat) : Bool :=
+  !r.automatic.isEmpty && r.leadsToSlot (2*r.table.globals.size+2) (file,row)
 
 def named (r : Resolved) (name : String) : Option (Nat × Nat) :=
   ((r.table.find? name).bind (·.chosen)).bind fun d => r.definition d.file d.symbol

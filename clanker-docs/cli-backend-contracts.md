@@ -451,7 +451,7 @@ Kani selects between the output names `result` and `-rpath` on the real native-w
 
 ```sh
 cargo kani --tests -Z stubbing -p bald-native-argv --harness native_transport_preserves_output_operand_boundaries
-python3 scripts/kani.py bald-input-format bald-input-selection
+python3 scripts/kani.py bald-input-format
 python3 scripts/verify-cli-auto-handoff.py --linker target/release/bald
 ```
 
@@ -965,7 +965,8 @@ On x86-64 Linux, three alternating Callgrind pairs compared production commit `3
 | Rejected executable with both options | +0.013% | −3.389% |
 
 ```sh
-python3 scripts/kani.py bald-args-output-mode bald-layout-dyn-strings
+scripts/check-crates-aeneas.py --format args ~/aeneas args-output-mode
+python3 scripts/kani.py bald-layout-dyn-strings
 python3 scripts/verify-elf-cli-selections.py --linker target/debug/bald
 ```
 
@@ -1167,7 +1168,7 @@ Across 22 optimized small-link fixtures, three alternating Callgrind pairs per f
 
 ```sh
 cargo kani --tests -p bald-args-pe --harness every_coff_entry_transition_preserves_the_winning_name_and_omission_rule
-cargo kani --tests -Z stubbing -p bald-args-common --harness a_gc_report_operand_selects_one_destination_and_preserves_the_named_path
+scripts/check-crates-aeneas.py --format args ~/aeneas args-common
 python3 scripts/verify-coff-entry-resolution.py --linker target/release/bald
 python3 scripts/verify-elf-gc-report.py --linker target/release/bald
 ```
@@ -1187,7 +1188,7 @@ The survey checks the exact set of files, a complete duration event in Chrome tr
 The resolved x86-64 argument structure stayed at 5,256 bytes with eight-byte alignment. On this target `SideOutput` and `PathBuf` both occupy 24 bytes. On 27 small links the previous and updated release binaries produced byte-identical images in three alternating Callgrind pairs per fixture. Median instructions changed by −0.0489% to −0.0006%. Default ELF tracing changed by −0.0062%, replacing a named trace by −0.0006%, default split debug by −0.0070%, named split debug by −0.0063%, and named Wasm tracing by −0.0083%. The builds used the same compiler with default features and release LTO disabled. These figures measure instructions from startup through a small link. Large-link elapsed time and total verification speedup remain unmeasured.
 
 ```sh
-cargo kani --tests -Z stubbing -p bald-args-common --harness trace_and_debug_requests_resolve_against_the_final_image_or_keep_the_named_path
+scripts/check-crates-aeneas.py --format args ~/aeneas args-common
 python3 scripts/verify-cli-side-outputs.py --linker target/release/bald --mold mold
 ```
 
@@ -1278,7 +1279,7 @@ The native decoding proof feeds two consecutive replacements through the product
 
 The MinGW ownership proof checks the bare raw plugin operand, the explicitly empty form and every character-boundary prefix of the two filenames `Dir/é.list` and `=Other`. Each is consumed. A dash-prefixed LLVM backend option is delegated. Formatting an error or testing a GCC wrapper path panics in this harness, so those branches must be unreachable. All 904 checks passed and all three covers were reached. The real MinGW links separately cover one or two leading dashes and inspect the files left by the winning linker switch.
 
-The native-directory predicate is byte-oriented because both separators are ASCII. Kani checks every byte string through six bytes against an independent scan, including empty fields and bytes outside UTF-8. All 243 checks passed, with both covers reached, in 15.8 seconds on this host. The earlier formulation involving UTF-8 validation and string splitting exhausted a 4.35 GB verifier process limit while reducing the formula. Reinstating the field-count rule failed the predicate assertion for the valid operand `;;`.
+The native-directory predicate is byte-oriented because both separators are ASCII. [PrefixFields](../verification/aeneas/PrefixFields.lean) proves in Lean that it holds exactly when the bytes after the second separator are nonempty, for a prefix of any length.
 
 The survey uses ten index histories with imports enabled or omitted. Wasm and Mach-O take six prefix histories, including both override orders and an explicitly empty native field. COFF and MinGW vary prefix and object-suffix remapping. MinGW also appends an optional raw plugin operand in bare, explicitly empty or named form. The 380 histories divide into 120 Wasm, 120 Mach-O, 40 COFF, 20 ELF and 80 MinGW. All 1,140 links passed on pinned LLD, named Bald and universal Bald. A Wasm native object accompanies the bitcode for automatic selection because the universal linker treats raw bitcode as format-neutral. COFF uses a Windows x86-64 module and Mach-O an arm64 module. Each history checks status and diagnostics, the LLVM summary block, imports file, selected list bytes, preservation of any superseded list, and publication or preservation of the image.
 
@@ -1287,7 +1288,7 @@ Pinned ld64.lld can publish a summary and imports while reporting that the nativ
 On this x86-64 host the sizes of `ThinLto`, LLVM adapter `Options` and Wasm `Options` stayed at 104, 256 and 1,440 bytes. Three alternating, CPU-pinned Callgrind pairs used the standalone Wasm release linker with ThinLTO enabled, one thread and incremental linking disabled. Both binaries ran from the same path. The one-object, 32-object and one-bitcode-index workloads produced byte-identical artifacts. Median guest instructions changed by +0.6502%, +0.3187% and +0.0102%. On a separate one-object symbol profile, 4,301 of the 4,420 additional instructions were under Rust startup's `pthread_getattr_np`. The inclusive cost of `bald_wasm::main` increased by 81 instructions. Three additional one-object pairs with the universal debug linker and process forking disabled changed median instructions by −0.0002% for COFF and +0.0481% for Mach-O. Mach-O counts varied by about 5% between individual runs. These measurements cover this Cloud host and these fixtures. Bare-metal elapsed time remains open.
 
 ```sh
-python3 scripts/kani.py bald-args-pe-compat bald-pe-lto-support bald-lto-index bald-lto-control
+python3 scripts/kani.py bald-args-pe-compat bald-pe-lto-support bald-lto-index
 cargo build --locked -p bald --bin bald
 python3 scripts/verify-thin-index-selection.py --linker target/debug/bald
 ```

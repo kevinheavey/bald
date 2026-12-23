@@ -4,6 +4,7 @@
 
 [models]
 "I64.Insts.CoreConvertFromU8.from" = "fun x => ok (IScalar.mk (x.bv.setWidth 64))"
+"core.mem.size_of" = "Result.fail .undef"
 "core.num.Usize.checked_ilog2" = "fun x => if x.val = 0 then ok none else do let i ← core.num.Usize.ilog2 x; ok (some i)"
 "core.num.nonzero.NonZero.Insts.CoreCmpPartialEqNonZero.eq" = "fun x y => cmpPartialEqInst.eq (ZeroablePrimitiveInst.fromInner x.inner) (ZeroablePrimitiveInst.fromInner y.inner)"
 "rustix.backend.io.errno.Errno" = "Std.U16"
@@ -25,6 +26,27 @@
 "std.path.Path.as_os_str" = "fun p => ok p"
 "U32.Insts.CoreConvertFromChar.from" = "fun c => ok (UScalar.mk (BitVec.ofNat 32 c.toNat))"
 "core.fmt.Write.write_char.default" = "fun self c => WriteInst.write_str self (toStr (String.singleton c) (Nat.le_trans (show (String.singleton c).utf8ByteSize ≤ 4 from String.utf8ByteSize_singleton ▸ c.utf8Size_le_four) (by rw [U32.max_eq]; decide)))"
+"I16.Insts.CoreConvertTryFromI64TryFromIntError.try_from" = "fun x => ok (if h : -2 ^ 15 ≤ x.val ∧ x.val < 2 ^ 15 then .Ok (IScalar.ofIntCore x.val h) else .Err ())"
+"core.num.nonzero.NonZeroU32NonZeroU32Inner.Insts.CoreConvertTryFromNonZeroU64NonZeroU64InnerTryFromIntError.try_from" = "fun x => ok (if h : x.inner.val.val < 2 ^ 32 then .Ok ⟨⟨UScalar.ofNatCore x.inner.val.val h, x.inner.property⟩⟩ else .Err ())"
+"core.num.nonzero.NonZeroU32NonZeroU32Inner.MAX" = "ok ⟨⟨4294967295#u32, by decide⟩⟩"
+"core.result.Result.map_or" = "fun r u f => match r with | .Ok x => opsfunctionFnOnceFTupleTUInst.call_once f x | .Err _ => ok u"
+"core.iter.adapters.filter.Filter.Insts.CoreIterTraitsIteratorIterator.fold" = "fun i acc f => core.iter.traits.iterator.Iterator.fold.default (core.iter.traits.iterator.IteratorFilter traitsiteratorIteratorInst opsfunctionFnMutPTupleSharedClause0_ItemBoolInst) opsfunctionFnMutFoldPairAccInst i acc f"
+"core.sync.atomic.private.Align4" = "T"
+"core.sync.atomic.private.Align8" = "T"
+# What one call sees of a shared word: its load, and what each read-modify-write would find.
+"core.sync.atomic.Atomic" = "T × (T → T)"
+"core.sync.atomic.AtomicU64Align8U64.load" = "fun word _ => ok word.1"
+"core.sync.atomic.AtomicU64Align8U64.fetch_or" = "fun word bits _ => ok (word.2 bits)"
+"alloc.vec.Vec.split_off" = "fun v i => if i.val ≤ v.val.length then ok (.from (v.val.drop i.val) (Nat.le_trans (by simp) v.property), .from (v.val.take i.val) (Nat.le_trans (by simp) v.property)) else fail .panic"
+"serial_with" = "fun t a b => do let (x, t) ← coreopsfunctionFnOnceT3TupleMut0TXInst.call_once a t; let (y, t) ← coreopsfunctionFnOnceT4TupleMut0TYInst.call_once b t; ok ((x, y), t)"
+"Shared0T.Insts.CoreBorrowBorrow.borrow" = "fun x => ok x"
+"alloc.slice.Slice.concat" = "fun s => ConcatSliceItemClause0_OutputInst.concat s"
+"Slice.Insts.AllocSliceConcatStrString.concat" = "fun s => do let parts ← s.val.mapM coreborrowBorrowSStrInst.borrow; if h : (parts.flatMap Slice.val).length ≤ Usize.max then alloc.string.String.Insts.CoreConvertFromShared0Str.from (Slice.from (parts.flatMap Slice.val) h) else fail .panic"
+"alloc.string.String.Insts.CoreConvertAsRefStr.as_ref" = "fun s => alloc.string.String.Insts.CoreBorrowBorrowStr.borrow s"
+"Mut1A.Insts.CoreCmpPartialEqShared0B.eq" = "fun x y => PartialEqInst.eq x y"
+"Mut1A.Insts.CoreCmpPartialEqShared0B.ne" = "fun x y => PartialEqInst.ne x y"
+"core.ops.range.RangeTo.Insts.CoreOpsRangeOneSidedRange.bound" = "fun r => ok (.End, r.end)"
+"core.slice.Slice.split_off_mut" = "fun s r => do let (kind, n) ← opsrangeOneSidedRangeRUsizeInst.bound r; let cut := match kind with | .EndInclusive => n.val + 1 | _ => n.val; let front : Slice T := Slice.from (s.val.take cut) (by rw [List.length_take]; exact (Nat.min_le_right _ _).trans s.property); let rear : Slice T := Slice.from (s.val.drop cut) (by rw [List.length_drop]; exact (Nat.sub_le _ _).trans s.property); let join := fun (a b : Slice T) => if h : (a.val ++ b.val).length ≤ Usize.max then Slice.from (a.val ++ b.val) h else s; if cut ≤ s.val.length then (match kind with | .StartInclusive => ok (some rear, front, fun f p => join f (p.getD rear)) | _ => ok (some front, rear, fun r p => join (p.getD front) r)) else ok (none, s, fun s _ => s)"
 
 [bucket-sort]
 roots = ["crate::prefixes", "crate::advance"]
@@ -62,10 +84,66 @@ roots = ["crate::decode", "crate::encode"]
 cases = "PathSpellingCases"
 modules = { Straight = [], PathSpelling = ["every_name_returns"] }
 
+[join]
+roots = ["crate::join"]
+opaque = ["crate::serial_with"]
+parallel = true
+cases = "PhaseJoinCases"
+modules = { PhaseJoin = ["same_results"] }
+
 [llvm-lto-types]
 roots = ["crate::index_only::IndexOnly::request", "crate::index_only::IndexOnly::list", "crate::index_only::IndexOnly::enabled"]
 cases = "IndexListCases"
 modules = { IndexList = ["last_list_wins"] }
+
+[output-dyn-symbols]
+roots = ["crate::par_copy"]
+parallel = true
+cases = "DynSymbolsCopyCases"
+modules = { Straight = [], DynSymbolsCopy = ["copied"] }
+
+[gc-state]
+roots = ["crate::Live::get", "crate::Live::mark"]
+include = ["bald_input_types::_"]
+cases = "LiveMarkCases"
+modules = { Straight = [], LiveMark = ["get_sees", "mark_wins"] }
+
+[gc-closure]
+roots = ["crate::chase"]
+include = ["bald_input_types::_"]
+cases = "ChaseCases"
+modules = { Straight = [], Chase = ["owes_nothing"], Drain = ["closure"] }
+
+[resolve-demand-state]
+roots = ["crate::focus"]
+parallel = true
+cases = "FocusLibrariesCases"
+modules = { Straight = [], FocusLibraries = ["in_order"] }
+
+[resolve-extract-speculate]
+roots = ["crate::on_drain_pool"]
+parallel = true
+cases = "DrainPoolCases"
+modules = { DrainPool = ["same_result"] }
+
+[resolve-dso-types]
+roots = ["crate::defined_types"]
+include = ["bald_elf_types::_", "bald_input_types::_", "bald_elf_abi::_"]
+types = [
+    "bald_input_decompress.sections.Overrides",
+    "bald_input_facts.section_sizes.SectionSizes",
+    "bald_input_facts.symbol_features.SymbolFeatures",
+    "bald_input_origin.Origin",
+    "bald_input_relocations.lazy.LazyRelocations",
+    "bald_input_relocations.RelaTables",
+    "bald_input_storage.LinkStorage",
+    "bald_section_class.SectionClass",
+    "bald_section_class.features.NameFlags",
+    "bald_section_class.features.SectionFeatures",
+]
+parallel = true
+cases = "DefinedTypesCases"
+modules = { Straight = [], DefinedTypes = ["all_types"] }
 
 [ragged-table]
 roots = ["crate::RaggedSet::into_sorted_positions"]
@@ -76,3 +154,63 @@ modules = { Straight = [], RaggedOrder = ["positions_in_order"] }
 roots = ["crate::json_escape"]
 cases = "JsonNameCases"
 modules = { Straight = [], JsonName = ["escaped_name_reads_back"] }
+
+[lto-control]
+roots = ["crate::native::needs_module_list", "crate::native::next_option"]
+cases = "PrefixFieldsCases"
+modules = { Straight = [], CliText = [], PrefixFields = ["companions_join_their_replacement", "third_field_needs_a_list"] }
+
+[input-dedup]
+roots = ["crate::shift_positions", "crate::_::keep", "crate::keep_library"]
+cases = "KeptInputsCases"
+modules = { Straight = [], KeptInputs = ["boundaries_follow_the_kept_inputs", "only_the_removed_inputs_go", "repeats_go_and_force_their_provider"] }
+
+[input-patch-relocs]
+roots = ["crate::_::project_pc", "crate::scalar_plan"]
+include = ["bald_elf_types::_", "bald_binary_read::_", "bald_elf_incr_route::_", "bald_input_cache_fingerprint::fields::_", "bald_arithmetic::_"]
+cases = "PcRebaseCases"
+modules = { Straight = [], StubBytes = [], PairSort = [], RelocRows = [], PcRebase = ["pc16_keeps_its_target", "pc32_keeps_its_target", "pc64_keeps_its_target", "other_fields_are_refused"], FieldOverlap = ["overlap_exact"], MovedFields = ["plan_exact", "plan_refused", "x86_64_needs"] }
+
+[output-build]
+roots = ["crate::section_spans", "crate::stage_copy", "crate::add_counts", "crate::chunk_start", "crate::file_starts", "crate::scatter_file"]
+include = ["bald_address_domains::FileOffset", "bald_address_domains::_::get", "bald_address_domains::_::cmp", "bald_address_domains::_::partial_cmp", "bald_address_domains::_::eq", "bald_layout_merge_types::_", "bald_output_apply_types::_", "bald_input_types::SectionId", "bald_input_types::_::from_usize_unchecked"]
+cases = "JobScheduleCases"
+modules = { Straight = [], JobCounts = ["counts_add", "chunk_begins", "file_begins"], JobSlots = ["staged", "scattered"], SectionSpans = ["spans_follow_file_offsets"], JobSchedule = ["schedule_is_the_serial_order"] }
+
+[input-selection]
+roots = ["crate::find", "crate::wasm::_::start_lib", "crate::wasm::_::end_lib", "crate::wasm::_::lazy", "crate::wasm::_::static_only", "crate::wasm::_::rejected_option", "crate::wasm::_::finish", "crate::wasm::operand"]
+include = ["bald_args_spelling::_"]
+cases = "InputSelectionCases"
+modules = { Straight = [], IteratorStream = [], LibrarySearch = ["search_in_order", "find_with_in_order", "library_name", "find_in_order"], BinaryScope = ["finish_exact", "option_exact", "keeps_outside", "operand_exact", "static_exact", "markers_exact"] }
+
+[reproduce]
+roots = ["crate::arguments::next_group", "crate::arguments::_::for_option", "crate::arguments::_::replay"]
+cases = "ReproduceCases"
+modules = { Straight = [], IteratorStream = [], ArgumentGroups = ["next_exact", "groups_exact", "division_keeps_words", "option_role", "replayed_word"] }
+
+[output-record-copy]
+roots = ["crate::coverage::_::new", "crate::coverage::_::prefix", "crate::coverage::_::unwind", "crate::_::copy_changed", "crate::_::take", "crate::_::overwrite", "crate::queue", "crate::is_serial", "crate::_::is_large", "crate::_::is_pending"]
+include = ["bald_layout_merge_types::_", "bald_address_domains::_", "bald_elf_abi::_", "bald_elf_types::_", "bald_output_section_bits::_"]
+cases = "RecordCopyCases"
+modules = { Straight = [], IteratorIndex = [], IteratorStream = [], FileRanges = ["new_exact", "prefix_exact", "unwind_exact"], RecordWrites = ["overwrite_exact", "copy_changed_exact", "pending_exact", "write_pending_exact", "take_exact", "runs_land", "queue_exact", "large_exact", "serial_exact"] }
+
+[layout-builtin-step]
+roots = ["crate::place_label", "crate::_::lazy_got"]
+include = ["bald_arithmetic::_", "bald_address_domains::_", "bald_layout_merge_types::_", "bald_elf_types::_", "bald_output_section_bits::_", "bald_args_elf::Magic", "bald_args_elf::_::eq"]
+cases = "SectionStepCases"
+modules = { Straight = [], DynPlaceBits = [], SectionStep = ["placed_exactly", "placed_safely", "lazy_got_boundary", "lands_at_cursors"] }
+
+[output-apply-types]
+roots = ["bald_layout_placement::PlacementTarget::output_section", "bald_layout_placement::Placement::checked_merge_map", "bald_resolve_types::GlobalValues::get", "bald_input_types::ObjectFile::sym_shndx", "bald_reloc_records::Relocations::get", "bald_layout_merge_types::OutputSection::backend_alignment", "bald_resolve_types::Global::name", "bald_layout_merge_types::first_fragment", "bald_layout_types::loaded_header_address"]
+include = ["bald_input_types::_", "bald_layout_merge_types::_", "bald_elf_abi::_", "bald_elf_types::_", "bald_layout_placement::_", "bald_resolve_types::_", "bald_reloc_records::_", "bald_address_domains::_", "bald_id::_", "bald_output_section_bits::_", "bald_merge_radix::_", "bald_input_relocations::RelaTables", "bald_layout_types::loaded_header_address"]
+opaque = ["bald_input_relocations::lazy::LazyRelocations"]
+types = ["bald_global_name.ShortBytes", "bald_input_decompress.sections.Overrides", "bald_input_facts.section_sizes.SectionSizes", "bald_input_facts.symbol_features.SymbolFeatures", "bald_input_origin.Origin", "bald_input_relocations.lazy.LazyRelocations", "bald_input_storage.LinkStorage", "bald_section_class.SectionClass", "bald_section_class.features.NameFlags", "bald_section_class.features.SectionFeatures"]
+functions = ["bald_global_name.ShortBytes.get"]
+cases = "BaldStageCases"
+modules = { BaldStageTables = ["output_exact", "merge_exact"], BaldStage = [], BaldStageNames = [], BaldStageLayout = [], BaldStageOutput = [], BaldStages = [], BaldJoinInputs = [], BaldJoinLayout = [], BaldJoinImage = [], BaldJoin = ["join"] }
+
+[layout-segments]
+roots = ["crate::default_segments", "crate::has_load_payload", "crate::mapped_load_count", "crate::omit_empty_loads", "crate::own_indices", "crate::next_overlap", "crate::execute_only"]
+include = ["bald_arithmetic::_", "bald_address_domains::_", "bald_layout_merge_types::_", "bald_elf_types::_", "bald_output_section_bits::_", "bald_layout_placement::Segment"]
+cases = "SectionLoadCases"
+modules = { Straight = [], SectionLoads = [], LoadGroups = ["grouped"], LoadCounts = ["payload", "counted", "pruned"], SectionPlaces = ["numbered", "scanned", "disjoint", "code_only"] }

@@ -74,8 +74,8 @@ cleanup_setup() {
 trap cleanup_setup EXIT
 
 # Ephemeral cloud setup does not need fsyncs (eatmydata + force-unsafe-io),
-# translations, docs, manpages, locales, or llvm-22's unused static archives
-# (bald-lto-build links shared libLLVM-22.so). Keeping pkgcache in tmpfs also
+# translations, docs, manpages, locales, or llvm-23's unused static archives
+# (bald-lto-build links shared libLLVM-23.so). Keeping pkgcache in tmpfs also
 # overrides docker-clean's empty pkgcache so apt parses Packages.gz once.
 apt_get() {
     local extra=()
@@ -97,7 +97,7 @@ apt_get() {
         -o Dpkg::Options::="--path-exclude=/usr/share/man/*" \
         -o Dpkg::Options::="--path-exclude=/usr/share/locale/*" \
         -o Dpkg::Options::="--path-exclude=/usr/share/info/*" \
-        -o Dpkg::Options::="--path-exclude=/usr/lib/llvm-22/lib/libLLVM*.a" \
+        -o Dpkg::Options::="--path-exclude=/usr/lib/llvm-23/lib/libLLVM*.a" \
         "$@"
 }
 
@@ -263,6 +263,10 @@ rust_job() {
             && log "rust target $target ready" \
             || log "could not add rust target $target"
     done
+    # For -Zbuild-std, which makes the standard library's bitcode or unwinding.
+    (cd "$ROOT" && rustup component add rust-src >/dev/null 2>&1) \
+        && log "rust-src ready" \
+        || log "could not add rust-src"
     [ "$BENCH" != 0 ] || return 0
     BALD_REFERENCE="$REF" "$ROOT/scripts/update-benchmark-linkers.sh"
     log "building mold (Rust $REF_TOOLCHAIN, locked)"
@@ -343,28 +347,30 @@ fi
 command -v wine >/dev/null 2>&1 || APT_PKGS+=(wine wine64)
 
 # CREL and table64 fixture producers need newer clang without changing the
-# default compiler used with the native LLVM SDK. Register its apt repo before
-# the single apt-get update whenever curl and gpg are already available.
-add_llvm22_repo() {
+# default compiler used with the native LLVM SDK, and only an LLVM as new as
+# the pinned Rust's (`rustc -vV`) reads its -Clinker-plugin-lto bitcode.
+# Register its apt repo before the single apt-get update whenever curl and gpg
+# are already available.
+add_llvm23_repo() {
     . /etc/os-release
     local codename=${VERSION_CODENAME:?cannot determine LLVM apt distribution}
-    log "adding LLVM 22 packages for $codename"
+    log "adding LLVM 23 packages for $codename"
     curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key \
         | gpg --dearmor \
-        | $SUDO tee /etc/apt/trusted.gpg.d/bald-llvm22.gpg >/dev/null
-    printf 'deb https://apt.llvm.org/%s/ llvm-toolchain-%s-22 main\n' \
+        | $SUDO tee /etc/apt/trusted.gpg.d/bald-llvm23.gpg >/dev/null
+    printf 'deb https://apt.llvm.org/%s/ llvm-toolchain-%s-23 main\n' \
         "$codename" "$codename" \
-        | $SUDO tee /etc/apt/sources.list.d/bald-llvm22.list >/dev/null
+        | $SUDO tee /etc/apt/sources.list.d/bald-llvm23.list >/dev/null
 }
 NEED_APT_UPDATE=0
-if ! command -v clang-22 >/dev/null 2>&1 || [ ! -e /usr/lib/llvm-22/lib/libLTO.so ]; then
-    if ! apt-cache show clang-22 >/dev/null 2>&1 \
+if ! command -v clang-23 >/dev/null 2>&1 || [ ! -e /usr/lib/llvm-23/lib/libLTO.so ]; then
+    if ! apt-cache show clang-23 >/dev/null 2>&1 \
         && command -v curl >/dev/null 2>&1 && command -v gpg >/dev/null 2>&1; then
-        add_llvm22_repo
+        add_llvm23_repo
         NEED_APT_UPDATE=1
     fi
-    if [ -e /etc/apt/sources.list.d/bald-llvm22.list ] || apt-cache show clang-22 >/dev/null 2>&1; then
-        APT_PKGS+=(clang-22 llvm-22-dev llvm-22-linker-tools)
+    if [ -e /etc/apt/sources.list.d/bald-llvm23.list ] || apt-cache show clang-23 >/dev/null 2>&1; then
+        APT_PKGS+=(clang-23 llvm-23-dev llvm-23-linker-tools)
     fi
 fi
 
@@ -530,16 +536,16 @@ $SUDO bash -c '
 '
 
 # Fallback if curl/gpg were not installed yet before the main apt pass above.
-if ! command -v clang-22 >/dev/null 2>&1 || [ ! -e /usr/lib/llvm-22/lib/libLTO.so ]; then
-    if ! apt-cache show clang-22 >/dev/null 2>&1; then
-        add_llvm22_repo
+if ! command -v clang-23 >/dev/null 2>&1 || [ ! -e /usr/lib/llvm-23/lib/libLTO.so ]; then
+    if ! apt-cache show clang-23 >/dev/null 2>&1; then
+        add_llvm23_repo
         apt_get update -qq
     fi
-    URIS_LLVM22=$(mktemp "$JOB_LOGS/uris-llvm22.XXXXXX")
-    apt_collect_uris "$URIS_LLVM22" clang-22 llvm-22-dev llvm-22-linker-tools
-    apt_fast_install "$URIS_LLVM22" "" "" clang-22 llvm-22-dev llvm-22-linker-tools
+    URIS_LLVM23=$(mktemp "$JOB_LOGS/uris-llvm23.XXXXXX")
+    apt_collect_uris "$URIS_LLVM23" clang-23 llvm-23-dev llvm-23-linker-tools
+    apt_fast_install "$URIS_LLVM23" "" "" clang-23 llvm-23-dev llvm-23-linker-tools
 fi
-clang-22 --version | head -1
+clang-23 --version | head -1
 command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1 \
     && x86_64-w64-mingw32-gcc --version | head -1 || log "mingw-w64 not found"
 # Wine keeps its server socket under /run/user/<uid>; without that
@@ -583,7 +589,7 @@ done
 
 # Point cargo at GNU ld 2.44, its MinGW build and libctf through
 # BALD_REFERENCE_GNU_LD, BALD_REFERENCE_MINGW_LD and BALD_REFERENCE_LIBCTF,
-# at LLVM 22, the musl sysroot and mold through BALD_TEST_NEWER_LLVM,
+# at LLVM 23, the musl sysroot and mold through BALD_TEST_NEWER_LLVM,
 # BALD_PPC64BE_MUSL_ROOT and BALD_MOLD, in the user's cargo config: setup runs
 # once, outside the sessions' shells, so an exported variable would not reach
 # them.
@@ -605,7 +611,7 @@ cargo_env() { # cargo_env NAME VALUE: set NAME in the cargo config's [env]
 cargo_env BALD_REFERENCE_GNU_LD "$GNU_LD"
 cargo_env BALD_REFERENCE_MINGW_LD "$MINGW_LD"
 cargo_env BALD_REFERENCE_LIBCTF "$LIBCTF"
-cargo_env BALD_TEST_NEWER_LLVM /usr/lib/llvm-22
+cargo_env BALD_TEST_NEWER_LLVM /usr/lib/llvm-23
 cargo_env BALD_PPC64BE_MUSL_ROOT "$TEST_PREFIX/musl-1.2.4-powerpc64"
 # The pinned mold is built only with BALD_SETUP_BENCH=1 (about four minutes);
 # the big-endian and LoongArch suites compare with it when it is there.

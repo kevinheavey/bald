@@ -1,3 +1,4 @@
+pub mod ordered;
 mod static_ifunc;
 use anyhow::Result;
 use bald_elf_types::Arch;

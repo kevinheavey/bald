@@ -63,8 +63,13 @@ impl PatchField<'_> {
     pub fn value(&self, body: u64, base: u64) -> Result<Vec<u8>> {
         let value = i128::from(body.checked_sub(base).context("function precedes CODE")?) + i128::from(self.delta);
         let value = u64::try_from(value).map_err(|e| int_context(e, "function offset overflow"))?;
-        ensure!(self.width == Width::I64 || value <= u64::from(u32::MAX), "32-bit function offset overflow");
-        Ok(value.to_le_bytes()[..self.width as usize].to_vec())
+        Ok(match self.width {
+            Width::I32 => {
+                ensure!(value <= u64::from(u32::MAX), "32-bit function offset overflow");
+                (value as u32).to_le_bytes().to_vec()
+            }
+            Width::I64 => value.to_le_bytes().to_vec(),
+        })
     }
 }
 

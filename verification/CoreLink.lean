@@ -87,6 +87,18 @@ def signed (n value : Nat) : Int :=
 code, so different spellings are always different strings. -/
 def ofLetters (codes : List Nat) : String := String.ofList (codes.map Char.ofNat)
 
+private def pushLetters : List Nat → String → String
+  | [], s => s
+  | c::cs, s => pushLetters cs (s.push (Char.ofNat c))
+private theorem pushLetters_eq (cs : List Nat) (s : String) : pushLetters cs s = s ++ ofLetters cs := by
+  induction cs generalizing s with
+  | nil => simp [pushLetters,ofLetters]
+  | cons c cs ih => apply String.toList_injective; simp [pushLetters,ih,ofLetters]
+/-- The same without a list of characters, for the many names of an input. -/
+def spellLetters (codes : List Nat) : String := pushLetters codes ""
+@[csimp] theorem ofLetters_direct : ofLetters = spellLetters := by
+  funext cs; simp [spellLetters,pushLetters_eq]
+
 def letters (s : String) : List Nat := s.toList.map Char.toNat
 
 def spell (b : ByteArray) : String := ofLetters (b.data.toList.map UInt8.toNat)

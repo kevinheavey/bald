@@ -18,6 +18,9 @@ setup scripts. Only main saves them. Each job still checks the Charon
 pin and runs Lake to validate the library. When running locally, also run
 `lake build Aeneas.Control.Boolean Aeneas.Control.Branches` in the fork's `backends/lean` directory.
 
+CI caches the built tools. When the pin changes on `main`, [one job](../.github/workflows/aeneas-tools.yml)
+rebuilds them for all proof jobs.
+
 The workflow runs nightly on main and for pull requests that touch its inputs.
 Pushes to main do not run it, because main is pushed to often; dispatch it to
 check main sooner.
@@ -92,7 +95,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 159 Kani harnesses:
+The suite replaced 207 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -316,6 +319,82 @@ The suite replaced 159 Kani harnesses:
   sections).
 - [JsonName](../verification/aeneas/JsonName.lean): a name of any length in the timing
   trace reads back from its JSON string (Kani checked four characters).
+- [PrefixFields](../verification/aeneas/PrefixFields.lean): a ThinLTO prefix replacement
+  takes exactly the native companion right after it, in an option list of any length, and
+  a list of modules is needed exactly when the third field is nonempty.
+- [KeptInputs](../verification/aeneas/KeptInputs.lean): removing repeated inputs keeps the
+  others, and every boundary moves to the number of kept inputs before it, for any
+  number of inputs and boundaries (Kani checked four inputs and two boundaries).
+- [PcRebase](../verification/aeneas/PcRebase.lean): a PC-relative field of two, four or
+  eight bytes keeps its target when its section moves, or is refused if the new value
+  does not fit.
+  [MovedFields](../verification/aeneas/MovedFields.lean): there is a plan for the
+  moved fields exactly when the records pair up, every field stays inside both sections and
+  no two overlap, for tables of any size (Kani checked one pair of records). For AArch64 this
+  covers tables without branches and instruction windows.
+  [FieldOverlap](../verification/aeneas/FieldOverlap.lean) is the overlap test, whether or
+  not the fields are in order.
+- [LibrarySearch](../verification/aeneas/LibrarySearch.lean) and
+  [BinaryScope](../verification/aeneas/BinaryScope.lean): a library is the first file found
+  when every directory is tried in order with each of its names, for any directories, any
+  name and any lookup, and each file name keeps the bytes of the operand. After a failed
+  native parse only the inputs outside binary scopes count, for any run of options and
+  inputs. How a rooted name joins its directory depends on `std::path`, which has no Lean
+  model. Plain tests check every input that the two path harnesses allowed: they fixed the
+  directories and left one byte free.
+- [ArgumentGroups](../verification/aeneas/ArgumentGroups.lean): a captured command line of
+  any length splits into options with the words they own, and joining the groups gives the
+  same words in the same order. A delimiter that an option owns starts no literal tail. The
+  number of words an option owns is a parameter of the theorem: `CliArityRefines` covers the
+  driver tables, and plain tests check the output and search options of each driver.
+- [FileRanges](../verification/aeneas/FileRanges.lean): the records and unwind data that an
+  incremental link keeps lie inside their section and inside the file, for any sizes. The
+  sums are those of unbounded numbers, so an overflow never passes as a small range.
+- [RecordWrites](../verification/aeneas/RecordWrites.lean): a copy that compares first leaves
+  the source bytes, for any length and chunk size. Runs of any number and length land one
+  after another and keep the bytes around them, or none is written because one has no room.
+  The queue keeps the pieces that still need a store, in file order. Iterators over the runs
+  and the thread pool are outside the theorems. Plain tests cover `write_runs` at every start
+  offset around the end of a short output, with one worker and with four.
+- [SectionStep](../verification/aeneas/SectionStep.lean): `place_label` gives an
+  output section the address and file offset of the [placement model](dyn-place.md),
+  and refuses exactly what overflows. The words reserved in a lazy GOT end on the
+  first protection boundary, for any header size (Kani assumed whole words).
+- [LoadGroups](../verification/aeneas/LoadGroups.lean): without a script or placed
+  sections, every allocated section is in exactly one LOAD. The LOADs keep the order of the
+  sections, and their permissions are the union of what the sections need. File contents
+  never follow zero-filled memory directly. If NOBITS sections are writable, no
+  LOAD mixes writable sections with others. With separate code, sections of a LOAD that is
+  not writable all need the same permissions. A Rust test compares this path
+  with the loop for placed sections.
+- [LoadCounts](../verification/aeneas/LoadCounts.lean): a program header is counted, and
+  a LOAD is kept, exactly if some section owns memory in it or it holds the headers. The
+  file ends with the last byte of a kept LOAD.
+- [SectionPlaces](../verification/aeneas/SectionPlaces.lean): a section's header number is
+  its position plus one. If the overlap scan finds nothing in sections sorted by address,
+  no two of them share a byte, even if one ends at 2^64.
+  The sort itself is the standard library's.
+- [JobSchedule](../verification/aeneas/JobSchedule.lean): every copy into the output gets
+  the slot that a serial walk over the output sections and then the files gives it, for
+  any files, sections and chunks (Kani checked two files with two copies each).
+  [SectionSpans](../verification/aeneas/SectionSpans.lean) lays out the sections in file
+  order. [JobCounts](../verification/aeneas/JobCounts.lean) and
+  [JobSlots](../verification/aeneas/JobSlots.lean) cover the counts and the slots.
+- [DynSymbolsCopy](../verification/aeneas/DynSymbolsCopy.lean): `par_copy` leaves the source's
+  bytes in the destination, however the [chunks](#parallel-code) are scheduled.
+- [DefinedTypes](../verification/aeneas/DefinedTypes.lean): `defined_types` collects the types of
+  all globals that the files define, whatever the schedule of its [reduction](#parallel-code).
+- [FocusLibraries](../verification/aeneas/FocusLibraries.lean): the two parallel lists of `focus`
+  answer for each library, in the libraries' order.
+- [DrainPool](../verification/aeneas/DrainPool.lean): work whose result does not depend on the
+  schedule gives the same result on the drain's own pool.
+- [LiveMark](../verification/aeneas/LiveMark.lean): of the threads that mark a section, exactly the
+  first wins, also if its load missed another thread's mark.
+- [Chase](../verification/aeneas/Chase.lean) and [Drain](../verification/aeneas/Drain.lean): the
+  [parallel drain](#parallel-code) of GC loses no section, and ends at the reachability closure.
+- [PhaseJoin](../verification/aeneas/PhaseJoin.lean): `bald_join::join` returns the same results
+  on one worker as on several, for jobs whose own results do not depend on the schedule. Its serial
+  path catches panics, which does not translate, so a model of `serial_with` stands for that.
 - [ScatterSlots](../verification/aeneas/ScatterSlots.lean): the stable parallel
   scatter gives every item its own slot. The slots cover the output, buckets are in
   order, and equal buckets keep the input order, for any number of chunks, items and
@@ -326,6 +405,10 @@ The suite replaced 159 Kani harnesses:
   saved in a replacement record read back in order, for any number and length (Kani
   checked two short ones). The reader accepts nothing but the empty trailer and what
   the writer makes.
+- [ImageSame](../verification/aeneas/ImageSame.lean): the incremental PE route's `same` says
+  whether two images have equal bytes, for any division among [threads](#parallel-code).
+- [EhHeaderSort](../verification/aeneas/EhHeaderSort.lean): a replaced `.eh_frame_hdr` lists its
+  functions by address, with the same rows for every schedule of the [sort](#parallel-code).
 - [ScalarEdits](../verification/aeneas/ScalarEdits.lean): the edits deferred by an
   incremental link name exactly the RELA records which differ, and replaying them
   gives the new records, for tables of any size (Kani checked two records).
@@ -372,6 +455,17 @@ The suite replaced 159 Kani harnesses:
   questions, and the sweep which finds a byte with two owners. Kani still checks
   the insertion of the first range into the ordered trees of `Taken`, which use
   operations that the fork does not model.
+- [OutputMode](../verification/aeneas/OutputMode.lean): the kind of output after any
+  number of `-shared`, `-pie`, `-no-pie` and `-r`. GNU ld refuses a conflict and keeps the
+  kind in force. LLD records every request and refuses at the end.
+  [UnresolvedPolicy](../verification/aeneas/UnresolvedPolicy.lean): which undefined
+  references are checked after any options that change it, for every kind of output.
+- [DuplicatePolicy](../verification/aeneas/DuplicatePolicy.lean): duplicate definitions
+  after any options, where LLD looks for `-z muldefs` apart from the long options.
+  [EntryName](../verification/aeneas/EntryName.lean): an option replaces any earlier entry
+  and keeps every byte of its operand (Kani checked names of four bytes).
+  [ReportPaths](../verification/aeneas/ReportPaths.lean): where a garbage collection report,
+  a time trace and a separate debug file go, for any names.
 
 Lean models only what the fork declares. If the caller of such a closure reads
 the captured variables afterwards, the generated Lean does not type-check.
@@ -401,6 +495,74 @@ in the catalog. That breaks the recursion between `Try` and `Residual`. Aeneas
 ignores destructors, so proofs about `Drop`, as in `bald-atomic-write`, stay on
 Kani.
 
+### Parallel code
+
+Aeneas cannot give Rayon a useful translation: its traits are recursive in a way that Lean
+rejects. For an entry with `parallel = true` the script removes the generated declarations of
+`bald_par`, `rayon` and `rayon_core`, and [ParModel](../verification/aeneas/ParModel.lean)
+defines the ones that proofs have needed. An operation without a model is an unknown name, which
+Lean reports.
+
+- A `Par` in the model is one way to run the work: where Rayon cuts the items, which candidate it
+  sees first, and the same for the work nested in it. A theorem for every `Par` holds for every
+  such way. Include a case that evaluates the function, since a theorem about a function that
+  always fails can hold for no reason.
+- [ParLaws](../verification/aeneas/ParLaws.lean) says when an operation gives the sequential
+  result. State what the iterator produces with `Gives`, then use the lemma of the operation that
+  ends it.
+- A reduction joins the results of neighbouring runs, in a tree of any shape. `reduce_ok` asks
+  what makes a result right for a run of items, and a proof that the operator keeps that.
+- The stable sorts are `List.mergeSort`. An unstable one leaves the order of equal items open.
+  Both need a strict weak order only of the items that are there.
+- A closure over `&mut` items returns what it leaves in them. The script turns its `Fn` instance
+  into `Writes`, and `for_each` puts each result back in its own place.
+- The model runs a closure on every item, also where Rayon stops early. So it may fail where Rust
+  returns, and never the other way round.
+
+[Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists what this assumes of Rayon and
+the compiler. Proofs of these functions show how to use the model:
+
+| Operation | Function | Proof |
+| --- | --- | --- |
+| `map` and `collect` | `page_hashes` in `bald-macho-sign` | [MachoPageHash](../verification/aeneas/MachoPageHash.lean) |
+| `chunks_mut`, `zip` and `for_each` | `par_copy` in `bald-output-dyn-symbols` | [DynSymbolsCopy](../verification/aeneas/DynSymbolsCopy.lean) |
+| `chunks`, `zip` and `all` | `same` in `bald-pe-incr-selection` | [ImageSame](../verification/aeneas/ImageSame.lean) |
+| `unzip` | `focus` in `bald-resolve-demand-state` | [FocusLibraries](../verification/aeneas/FocusLibraries.lean) |
+| `reduce` | `defined_types` in `bald-resolve-dso-types` | [DefinedTypes](../verification/aeneas/DefinedTypes.lean) |
+| Stable sort | `build_reloc` in `bald-pe-write-reloc` | [BaseSort](../verification/aeneas/BaseSort.lean) |
+| Unstable sort | `header` in `bald-elf-replace-eh` | [EhHeaderSort](../verification/aeneas/EhHeaderSort.lean) |
+| `join` | `join` in `bald-join` | [PhaseJoin](../verification/aeneas/PhaseJoin.lean) |
+| `install_in` | `on_drain_pool` in `bald-resolve-extract-speculate` | [DrainPool](../verification/aeneas/DrainPool.lean) |
+| `scope` | `chase` in `bald-gc-closure` | [Chase](../verification/aeneas/Chase.lean), [Drain](../verification/aeneas/Drain.lean) |
+| Atomic bit set | `Live::mark` and `get` in `bald-gc-state` | [LiveMark](../verification/aeneas/LiveMark.lean) |
+
+The other sorts share the definitions of these two. `ParLaws` also has lemmas for `filter`,
+`filter_map`, `any`, `find_first` and `find_any`, which no translated function uses yet.
+`count`, `find_map_first`, `extend` and `windows` have a model but no lemma.
+
+Aeneas rejects the signatures of `scope` and `Scope::spawn`, whose lifetimes are higher-ranked.
+Keep the body of a spawned job in a function that takes what it spawns with as a closure, like
+`chase`, and prove that function. `Chase` shows that one worker of the GC drain expands or hands over
+every section it is given. `Drain` shows that such workers, in any interleaving of their steps, mark
+exactly what the roots reach. A shared word is a pair in the model: what a load sees, and
+what each read-modify-write would find. `LiveMark` proves `mark` for any values that
+[relaxed atomics](lean-linker-roadmap.md#stream-10-rust-equivalence) allow. `expand_pre`, which
+walks the edges between the two, has no proof yet.
+
+These have no model, since no proof has needed them:
+
+- `bridge`, `flat_map_iter`, `fold`, `map_init`, `chunk_by_mut` and the exact chunks.
+- `join_context`, `broadcast`, `scope_fifo` and `spawn`. A job that outlives its caller has no
+  result to state.
+- `yield_now` and `yield_local`, which run unrelated work.
+- The locks and `Once` cells of `bald-par`. Aeneas does not show what they hold.
+
+These parallel functions do not translate: `has_version`, `matches_parts`, `alongside_image`,
+`append_link_order_edges` and `group` in `bald-stable-buckets`, whose closures keep or receive
+borrows, and `sweep_pre` and `bald_join::ordered`, which are internal errors of Aeneas. A function
+of another crate used directly as a closure, such as `.reduce(|| 0, u64::saturating_add)`, gives a
+type that Lean cannot parse. Write `|a, b| a.saturating_add(b)`.
+
 ### Crates against the reference linkers
 
 PE/COFF, Mach-O and WebAssembly each have their own catalog, mutation file and CI
@@ -425,6 +587,8 @@ job, add its shards to the matrix in [aeneas.yml](../.github/workflows/aeneas.ym
   `"fail"` marks an item that no proof reaches. An entry can instead leave foreign
   functions arbitrary by naming them under `functions`, so that its theorems hold
   for any of them.
+- `opaque` names items of the crate itself whose bodies stay out of the translation, for
+  `[models]` or `functions` to define.
 - A mutation can edit another crate with `crate:path` in its `file` column.
 
 [LinkBytes](../verification/aeneas/LinkBytes.lean) relates Rust's byte vectors to
@@ -449,6 +613,21 @@ and [LeFields](../verification/aeneas/LeFields.lean).
   section frames, memory types and address constants are written as the
   corresponding codecs write them, and the size field before a function body
   holds the shortest encoding.
+- [WasmRoomSize](../verification/aeneas/WasmRoomSize.lean): sizes that leave room for
+  growth are written as `CoreLink.padded`.
+- [WasmFieldKinds](../verification/aeneas/WasmFieldKinds.lean),
+  [WasmFieldWrite](../verification/aeneas/WasmFieldWrite.lean),
+  [WasmFieldRange](../verification/aeneas/WasmFieldRange.lean) and
+  [WasmFieldRead](../verification/aeneas/WasmFieldRead.lean): what Bald does for each
+  relocation type agrees with the reference's `rule`, and so do the bytes
+  and the range of its field.
+- [WasmShorten](../verification/aeneas/WasmShorten.lean): `rewrite` replaces a
+  module's fields in order and records how far each has moved.
+  [WasmShortenFill](../verification/aeneas/WasmShortenFill.lean): with
+  `--compress-relocations` that gives the bytes of the reference.
+  [WasmOffsetPatch](../verification/aeneas/WasmOffsetPatch.lean): incremental links patch
+  function offsets in data as the reference writes them.
+  [What is left out](link-wasm-reloc.md#what-is-proved-about-bald) and why.
 - [WasmTypeKeys](../verification/aeneas/WasmTypeKeys.lean): two function types
   get the same key exactly when they are the same type with the same indices.
   [WasmTypeGroups](../verification/aeneas/WasmTypeGroups.lean): `encode_group`
@@ -590,7 +769,8 @@ relocations store.
   `MachoLink.Tables.writeSignature`, and refuses what it refuses. It also refuses
   a limit past the end of the file.
 - [MachoPageHash](../verification/aeneas/MachoPageHash.lean): if Bald's SHA-256 is
-  the reference's, so is each page hash, and hashing an edited range of pages again
+  the reference's, so is each page hash. `page_hashes` gives the reference's hashes on any number of
+  [threads](#parallel-code), and hashing an edited range of pages again
   gives the hashes of the whole new file.
   [MachoZeroPage](../verification/aeneas/MachoZeroPage.lean) computes the
   reference's hash of a page of zeros, which Bald stores as a constant.
@@ -599,8 +779,6 @@ These parts of the three crates have no theorem:
 
 - `bald_sha256::sha256` uses the processor's SHA instructions, which do not
   translate. Its tests check known digests and compare it with the scalar version.
-- `page_hashes` maps `code_page_hash` over the pages with Rayon, which does not
-  translate.
 - `bald_macho_thunks::route` writes `encode`'s bytes through `ImageMut`, a raw
   pointer, and finds the thunk in a hash map. The planner that assigns thunks uses
   hash maps too.
@@ -617,8 +795,10 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
   what the reference writes for the same fields, for any number of them, and a
   loader finds each field with its type. The only refusals are an address over
   32 bits, a type over four bits and a block over 4 GiB. It starts from sorted
-  sites. The parallel sort in `build_reloc` is trusted, since the fork has no
-  model of it.
+  sites.
+- [BaseSort](../verification/aeneas/BaseSort.lean): `build_reloc` writes those blocks for
+  the sites in address order, whatever the schedule of its [parallel sort](#parallel-code).
+  Sites with one address keep their order.
 - [ImportTables](../verification/aeneas/ImportTables.lean): a loader reads the
   planned libraries, names, hints and ordinals back from the import table, and the same
   names from the slots, in all three ways to write it: a new table, one whose
@@ -1365,8 +1545,9 @@ the promoted constant for the interpreter predicate. The runner passes the
 fragment to the fork's `-control-source` option. Charon must supply matching
 source text and the combined selector must identify exactly one local body.
 Use a distinctive fragment when sibling closures have the same signature.
-The generated code still includes compiler-assigned names. Review the
-digest and any shifted blocks or locals when these change.
+The generated code still includes compiler-assigned names. See
+[renumbering](#renumbering-proofs-after-an-unrelated-change) for shifted
+blocks and locals.
 
 The control checks concern call order and observable branches. They rely
 on the supplied event meanings, operand labels and call contracts. They
@@ -1376,6 +1557,46 @@ that never return are outside those trace tables. [Program digests](../verificat
 make changes to the emitted code visible even when the event language is
 unchanged. Review changes in the Rust bodies and the corresponding views
 before updating a digest.
+
+## Renumbering proofs after an unrelated change
+
+Blocks and locals are numbered in source order, so any edit to a function
+moves the numbers that its proofs cite. When `control.sha256` no longer
+matches, run
+
+    scripts/renumber-aeneas-proofs.py PATH_TO_BUILT_AENEAS_FORK
+
+rather than editing the numbers by hand. For each changed program it
+regenerates the version that the recorded digest describes, aligns the two,
+and rewrites the proofs in place. It exits with 1 and leaves the digests
+alone while something needs a decision: a block or local that is gone, a
+branch that leads somewhere new, a number that could belong to either of two
+functions, or a deliberate break (`rejectChanges`, `edit`, `redirect`) whose
+target changed. Edit those declarations and run it again. A second run does
+not renumber a file twice. `--patch` does the same for the patch manifests,
+which have no digests.
+
+- **Lean is still the judge.** The tool only proposes numbers, so run
+  `check-aeneas.sh FORK --control` afterwards.
+- **Deliberate breaks** mostly guard themselves: `Observe.change` refuses an
+  edit whose place is missing or already has that value. A `redirect` at the
+  wrong block could still be rejected for another reason, which is why the
+  tool insists on a decision there.
+- **Baselines.** Usually the commit that recorded a digest regenerates it.
+  `a8a817898` recorded one for code that had already moved on, so the tool
+  then tries the commits before it that touched the package's dependencies.
+  A shallow clone may need `git fetch --deepen=500`.
+- **Not covered.** A function that moved to another crate counts as gone and
+  new. Counts, as in `decisions "settled" fn_assign 9`, are left for Lean to
+  reject. `verification/LinkTransactionSites.lean` cites rustc's MIR dump, not
+  these programs.
+
+We replayed twelve past repairs (2026-12-23). Of the lines in the control and
+patch proofs where only numbers had changed, the tool reproduced all but 14.
+Four followed a function to another crate, two were counts, one was in a
+bare list of blocks and seven were in code that had changed.
+[The alignment and rewriting](../scripts/renumber_control.py) has
+[tests](../scripts/test_renumber_control.py).
 
 ## Borrowed Rayon scopes (2026-12-20)
 

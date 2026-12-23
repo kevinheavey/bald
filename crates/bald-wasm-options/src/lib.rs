@@ -493,30 +493,6 @@ pub struct CollectedTls {
     pub globals: Vec<SyntheticGlobal>,
 }
 
-/// A function the linker writes itself, which a command module may export
-/// through a wrapper.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum SyntheticFunction {
-    InitTls,
-    ApplyDataRelocs,
-}
-
-impl SyntheticFunction {
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::InitTls => "__wasm_init_tls",
-            Self::ApplyDataRelocs => "__wasm_apply_data_relocs",
-        }
-    }
-    pub fn of(name: &str) -> Option<Self> {
-        match name {
-            "__wasm_init_tls" => Some(Self::InitTls),
-            "__wasm_apply_data_relocs" => Some(Self::ApplyDataRelocs),
-            _ => None,
-        }
-    }
-}
-
 /// A data address the linker defines for code to refer to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkerSymbol {

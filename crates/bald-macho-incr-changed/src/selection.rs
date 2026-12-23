@@ -57,9 +57,26 @@ fn demands(par: &bald_par::Par, state: &StateView<'_>, parsed: &[MachoObject<'_>
     demands
 }
 
-/// After a patch links gained members: every member it keeps still loads
-/// from the link's roots, and so does each it links.
-pub fn retained(
+/// Once a patch has every object it links, as they are now: members load in
+/// the order they did where that shows. With `reachability`, for a patch
+/// that links gained members, every member it keeps still loads from the
+/// link's roots, and so does each it links.
+pub fn settled(
+    par: &bald_par::Par,
+    state: &StateView<'_>,
+    inputs: (Inputs<'_, '_>, &[(String, Vec<ArchiveMember>)]),
+    required: &[&str],
+    removed: &[usize],
+    (changed, objects, reachability): (&[Changed], &[MachoObject<'_>], bool),
+) -> Result<(), String> {
+    let now: Vec<_> = changed.iter().map(|changed| changed.index).zip(objects).collect();
+    if let Some(name) = bald_macho_incr_retention::order::moved(state, &inputs.0.1.files, &now, removed) {
+        return Err(format!("archive members may load in another order: a reference to {name} moved"));
+    }
+    if reachability { retained(par, state, inputs, required, removed, changed) } else { Ok(()) }
+}
+
+fn retained(
     par: &bald_par::Par,
     state: &StateView<'_>,
     inputs: (Inputs<'_, '_>, &[(String, Vec<ArchiveMember>)]),

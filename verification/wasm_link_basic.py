@@ -19,7 +19,7 @@ import subprocess
 import sys
 import tempfile
 
-from wasm_link_meaning import (ATOMIC, CALLS, CONSTRUCTORS, CONSTRUCTORS2, HELPERS, OUTER, OWN, THREADS, THREADS2, WRAP, WRAPPED,
+from wasm_link_meaning import (ATOMIC, CALLS, CLANG, CONSTRUCTORS, CONSTRUCTORS2, HELPERS, OUTER, OWN, THREADS, THREADS2, WRAP, WRAPPED,
                                compile_, random_sources, run)
 from wasm_link_programs import tool
 
@@ -316,9 +316,27 @@ def combined(work):
     print(f"-r: {len(pairs)} pairs of links behave alike")
 
 
+def type_indices(work):
+    """Blocks with parameters name their types. LLD writes a compressed index from 64 as
+    an unsigned number there, which engines read as a negative one."""
+    kinds = [k for n in range(1, 7) for k in itertools.product(("i32", "i64"), repeat=n)][:100]
+    body = "".join("".join(f"  {k}.const 0\n" for k in ks) + f"  block ({', '.join(ks)}) -> (i32)\n" + "  drop\n" * len(ks)
+                   + f"  i32.const {i}\n  end_block\n  local.get 0\n  i32.add\n  local.set 0\n" for i, ks in enumerate(kinds))
+    source = f".globl sum\n.type sum,@function\nsum:\n  .functype sum (i32) -> (i32)\n{body}  local.get 0\n  end_function\n"
+    path = work / "blocks.s"
+    path.write_text(source)
+    run(CLANG, "--target=wasm32", "-mmultivalue", "-c", path, "-o", work / "blocks.o")
+    outputs = [work / "plain.wasm", work / "short.wasm"]
+    for output, flags in zip(outputs, ([], ["--compress-relocations", "-S"])):
+        run(LEAN, "--no-entry", "--export=sum", *flags, work / "blocks.o", "-o", output)
+    same([("type indices", outputs)])
+    if outputs[1].stat().st_size >= outputs[0].stat().st_size - 300:
+        ERRORS.append("type indices: nothing was compressed")
+
+
 def main():
     with tempfile.TemporaryDirectory() as root:
-        parts = [options, threads, randoms, combined]
+        parts = [options, threads, randoms, combined, type_indices]
         with ThreadPoolExecutor(len(parts)) as pool:
             tasks = []
             for part in parts:

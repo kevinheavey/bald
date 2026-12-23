@@ -60,12 +60,12 @@ pub fn is_direct(machine: u16, kind: u32) -> bool {
 }
 
 /// Which RISC-V references make a GNU-mode IFUNC's stub its canonical
-/// address: absolute `lui` halves, position-dependent words, and in PIC
-/// output a PC-relative address, which data words must then share
-/// (GNU ld PR 34256).
+/// address: `lui` halves and PC-relative addresses, which can name nothing
+/// else and which data words and GOT entries must then share (GNU ld
+/// PR 34256), and position-dependent words.
 pub fn gnu_riscv_canonical(pic: bool, kind: u32) -> bool {
     use bald_elf_types::{R_RISCV_32, R_RISCV_32_PCREL, R_RISCV_64, R_RISCV_HI20, R_RISCV_PCREL_HI20};
     const R_RISCV_RVC_LUI: u32 = 46;
-    matches!(kind, R_RISCV_HI20 | R_RISCV_RVC_LUI)
-        || matches!((pic, kind), (false, R_RISCV_32 | R_RISCV_64) | (true, R_RISCV_PCREL_HI20 | R_RISCV_32_PCREL))
+    matches!(kind, R_RISCV_HI20 | R_RISCV_RVC_LUI | R_RISCV_PCREL_HI20 | R_RISCV_32_PCREL)
+        || !pic && matches!(kind, R_RISCV_32 | R_RISCV_64)
 }

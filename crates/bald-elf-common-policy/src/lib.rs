@@ -213,7 +213,7 @@ pub fn collect(
                 .is_none_or(|script| script.classify_global::<true>(&resolution.globals, id.index()).is_some());
         let kept = roots.script.is_some_and(|script| {
             let source = file.origin.source(file.name);
-            let place = script.common_place_for(Some(source));
+            let place = script.common_home(source);
             !matches!(place, Some(Place::Discard)) && (matches!(place, Some(Place::Into { keep: true, .. }))
                 || script.commands().iter().any(|c| matches!(c, Command::Output(o) if o.body.iter().any(|c|
                     matches!(c, SecCommand::Input(s) if s.keep && s.common && s.matches_common_file(source) && s.matches_flags(0))))))

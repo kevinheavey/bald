@@ -41,20 +41,34 @@ pub fn remove_indices(units: &mut Vec<RawInput<'_>>, positions: &mut [u32], remo
     if removed.is_empty() {
         return;
     }
-    let mut keep = survivors(positions, removed);
-    units.retain(|_| keep());
+    shift_positions(positions, removed);
+    let mut survivors = Survivors { removed, index: 0, next: 0 };
+    units.retain(|_| survivors.keep());
 }
 
+/// Move each boundary back past the removed inputs before it.
 #[inline(always)]
-fn survivors<'a>(positions: &mut [u32], removed: &'a [usize]) -> impl FnMut() -> bool + use<'a> {
+fn shift_positions(positions: &mut [u32], removed: &[usize]) {
     for position in positions {
-        *position -= removed.partition_point(|&at| at < *position as usize) as u32;
+        let boundary = *position as usize;
+        *position -= removed.partition_point(|&at| at < boundary) as u32;
     }
-    let (mut index, mut next) = (0, 0);
-    move || {
-        let keep = removed.get(next) != Some(&index);
-        next += usize::from(!keep);
-        index += 1;
+}
+
+/// A pass over all inputs in order that finds which ones stay.
+struct Survivors<'a> {
+    removed: &'a [usize],
+    index: usize,
+    next: usize,
+}
+
+impl Survivors<'_> {
+    /// Whether the next input stays.
+    #[inline(always)]
+    fn keep(&mut self) -> bool {
+        let keep = self.next >= self.removed.len() || self.removed[self.next] != self.index;
+        self.next += usize::from(!keep);
+        self.index += 1;
         keep
     }
 }
@@ -344,6 +358,3 @@ mod tests {
         }
     }
 }
-
-#[cfg(kani)]
-mod proofs;

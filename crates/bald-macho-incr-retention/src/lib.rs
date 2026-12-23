@@ -22,6 +22,7 @@ use bald_macho_patch_snapshot::Snapshot;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+pub mod order;
 pub mod slow;
 
 /// An object the patch changed or added, by its state index.

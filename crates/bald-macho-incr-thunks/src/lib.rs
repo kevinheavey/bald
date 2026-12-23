@@ -2,6 +2,7 @@
 //! reaches it by, and the changed objects' own references sent there.
 
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_macho_core::Def;
 use bald_macho_incr_place::place::{Mini, THUNK_SIZE};
 use bald_macho_read::pairs::{Pairing, paired_relocations};
 use bald_macho_types::{
@@ -28,13 +29,21 @@ fn x86_jump(at: u64, target: u64) -> Option<[u8; THUNK_SIZE as usize]> {
 }
 
 /// Send each changed object's references to a thunked function it defines
-/// to the thunk, but for direct calls: its address is the thunk's.
+/// to the thunk, but for direct calls: its address is the thunk's, also
+/// under a local name for the same place.
 pub fn redirect(
     mini: &Mini,
     buffer: &mut [u8],
     file_offset: &dyn Fn(usize, usize) -> Option<usize>,
 ) -> Result<(), String> {
     let thunked: FxHashMap<_, u64> = (mini.thunks.iter()).map(|thunk| (thunk.name, thunk.at)).collect();
+    // The same by where each function starts in its object.
+    let starts: FxHashMap<(usize, u64), u64> = (mini.thunks.iter())
+        .filter_map(|thunk| match mini.globals.get(&thunk.name) {
+            Some(&Def::Section { obj, value, .. }) => Some(((obj.index(), value), thunk.at)),
+            _ => None,
+        })
+        .collect();
     for &(object_index, atom_index, state) in &mini.placed {
         let Some(base) = file_offset(object_index, atom_index) else {
             continue;
@@ -54,12 +63,25 @@ pub fn redirect(
                 continue;
             }
             let symbol = relocation.symbolnum() as usize;
-            if !object.symbols.get(symbol).is_some_and(|symbol| symbol.is_defined_sect()) {
+            let Some(defined) = object.symbols.get(symbol).filter(|symbol| symbol.is_defined_sect()) else {
                 continue;
-            }
+            };
             let name =
                 mini.object_names.get(bald_macho_ids::InputSymbolId::from_indices_unchecked(object_index, symbol));
-            let Some(&thunk) = thunked.get(&name) else {
+            let thunk = if defined.is_ext() {
+                thunked.get(&name)
+            } else if let Some(at) = starts.get(&(object_index, defined.n_value)) {
+                match local_reference(mini.arch, relocation, pending, object.section_bytes(atom)) {
+                    LocalReference::Pointer => Some(at),
+                    LocalReference::Address => {
+                        return Err("code takes a moved function's address by a local name".into());
+                    }
+                    LocalReference::Code => None,
+                }
+            } else {
+                None
+            };
+            let Some(&thunk) = thunk else {
                 continue;
             };
             if mini.arch == bald_macho_core::Arch::X86_64 {
@@ -153,6 +175,47 @@ pub fn redirect(
         }
     }
     Ok(())
+}
+
+/// What a relocation makes of a local name for a function's start.
+#[derive(Debug, PartialEq, Eq)]
+enum LocalReference {
+    /// A pointer to it.
+    Pointer,
+    /// Its address, in code.
+    Address,
+    /// A call, or a place after it.
+    Code,
+}
+
+fn local_reference(
+    arch: bald_macho_core::Arch,
+    relocation: &bald_macho_types::RelocationInfo,
+    addend: i64,
+    bytes: &[u8],
+) -> LocalReference {
+    use bald_macho_types::{
+        X86_64_RELOC_SIGNED, X86_64_RELOC_SIGNED_1, X86_64_RELOC_SIGNED_2, X86_64_RELOC_SIGNED_4, X86_64_RELOC_UNSIGNED,
+    };
+    let at = relocation.r_address as usize;
+    let field = |width: usize| bytes.get(at..at + width);
+    let arm = arch != bald_macho_core::Arch::X86_64;
+    match relocation.r_type() {
+        ARM64_RELOC_UNSIGNED if arm && addend == 0 && field(8) == Some(&[0; 8]) => LocalReference::Pointer,
+        ARM64_RELOC_AUTHENTICATED_POINTER if arm && addend == 0 && field(4) == Some(&[0; 4]) => LocalReference::Pointer,
+        ARM64_RELOC_PAGE21 | ARM64_RELOC_PAGEOFF12 if arm && addend == 0 => LocalReference::Address,
+        X86_64_RELOC_UNSIGNED if !arm && field(8) == Some(&[0; 8]) => LocalReference::Pointer,
+        // The field of `SIGNED_N` holds the addend less N.
+        X86_64_RELOC_SIGNED | X86_64_RELOC_SIGNED_1 | X86_64_RELOC_SIGNED_2 | X86_64_RELOC_SIGNED_4
+            if !arm
+                && field(4).is_some_and(|field| {
+                    (-4..=0).contains(&i32::from_le_bytes(field.try_into().unwrap_or([1; 4])))
+                }) =>
+        {
+            LocalReference::Address
+        }
+        _ => LocalReference::Code,
+    }
 }
 
 /// Redirect an ADRP to the public thunk without truncating its page distance.

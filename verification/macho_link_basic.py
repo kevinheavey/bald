@@ -70,10 +70,10 @@ def unwinding(image, arch):
 
 
 def programs(work):
-    subprocess.run([sys.executable, corpus.__file__, "--only", "^(c|cxx|rust)(-|$)", "--keep", work,
+    subprocess.run([sys.executable, corpus.__file__, "--keep", work,
                     "--linker", f"lean={LINKER}", "--linkers", "lld,bald,lean"], check=True)
     images = [p for p in work.glob("*/*-lean/*") if p.suffix == ".dylib" or p.name == "out"]
-    if len(images) < 80:
+    if len(images) < 100:
         sys.exit(f"found only {len(images)} images")
 
     def compare(image):
@@ -124,8 +124,9 @@ def damage(work):
     with ThreadPoolExecutor(2) as pool:
         list(pool.map(check, [(name, link, arch) for arch in corpus.ARCHES
                               for name, link in [("c-basic", 1), ("c-basic-old", 1), ("c-dylib", 2), ("c-reexport-listed-old", 2),
-                                                 ("c-alias-library", 2), ("c-resolver", 1)]] +
-                      [("cxx-dwarf", 1, "arm64"), ("cxx-dwarf", 1, "x86_64"), ("c-instructions", 1, "x86_64")]))
+                                                 ("c-alias-library", 2), ("c-resolver", 1), ("c-selectors", 2),
+                                                 ("cxx-dwarf", 1)]] +
+                      [("c-instructions", 1, "x86_64")]))
 
 
 OPTIONS = [
@@ -139,6 +140,7 @@ OPTIONS = [
     ("-Wl,-u,_printf", r"cmd LC_MAIN", None),
     ("-Wl,-exported_symbol,_main", r"cmd LC_DYLD_EXPORTS_TRIE", None),
     ("-Wl,-no_fixup_chains", r"LC_DYLD_INFO_ONLY", r"LC_DYLD_CHAINED_FIXUPS"),
+    ("-Wl,-ObjC -Wl,-objc_abi_version,2 -Wl,-no_objc_category_merging", r"cmd LC_MAIN", r"__objc_"),
     ("-Wl,-fixup_chains", r"LC_DYLD_CHAINED_FIXUPS", r"LC_DYLD_INFO_ONLY"),
     ("-Wl,-adhoc_codesign", r"LC_CODE_SIGNATURE", None),
     ("-Wl,-no_adhoc_codesign", r"cmd LC_MAIN", r"LC_CODE_SIGNATURE"),
@@ -185,6 +187,13 @@ SOURCES = {
     "list.txt": "# comment\n_main _begin\n_main\n",
     "own.txt": "_main\n",
     "names.txt": "_printf\n_absent\n",
+    "send.c": '''extern void *send(void *) __asm__("_objc_msgSend$name"); void *pointer = send;
+int main(void) { return send(0) != 0; }''',
+    "info.s": ".section __DATA,__objc_imageinfo\n.long 0, 0x50740\n",
+    "info2.s": ".section __DATA,__objc_imageinfo\n.long 0, 0x60010750\n",
+    "info5.s": ".section __DATA,__objc_imageinfo\n.long 0, 0x640\n",
+    "info_long.s": ".section __DATA,__objc_imageinfo\n.long 0, 0, 0\n",
+    "info_new.s": ".section __DATA,__objc_imageinfo\n.long 1, 0\n",
     # A tag in the top byte, a distance, and a reference past the end.
     "words.c": """int printf(const char *, ...);
 static int row[4] = {1, 2, 3, 4};
@@ -225,6 +234,11 @@ ERRORS = [
     (["main.o", "-dylib", "-syslibroot", "SDK", "-lSystem", "-reexported_symbols_list", "names.txt"], "_absent"),
     (["main.o", "-dylib", "-syslibroot", "SDK", "-lSystem", "-reexported_symbols_list", "own.txt"],
      "_main cannot be passed on, since no library has it"),
+    (["send.o"], "undefined symbol: _objc_msgSend, referenced by selector stubs"),
+    (["main.o", "info.o", "info5.o"], "different versions of Swift's ABI: 7, 6"),
+    (["main.o", "info_long.o"], "__objc_imageinfo has 12 bytes"),
+    (["main.o", "info_new.o"], "__objc_imageinfo has an unknown version"),
+    (["main.o", "-objc_abi_version", "1"], "unsupported version 1"),
     (["text.o"], "text.o"),
     (["bitcode.o"], "bitcode.o"),
     (["other.o"], "other.o"),
@@ -241,7 +255,7 @@ def errors(work, setup, linker):
         corpus.run(["clang", "--target=arm64-apple-macos13.0", *flags, "-c", source, "-o", out], work)
 
     for name in SOURCES:
-        if name.endswith(".c"):
+        if name.endswith((".c", ".s")):
             cc(name, Path(name).with_suffix(".o"))
     cc("main.c", "bitcode.o", "-flto")
     intel = ["clang", "--target=x86_64-apple-macos13.0", "-c"]
@@ -274,6 +288,12 @@ def errors(work, setup, linker):
     link(BASIC + ["uses.o", "-U", "_gone"], 0)
     if (work / "out").read_bytes() != first:
         sys.exit("two links of the same inputs differ")
+    # What all files agree on, with the oldest language. A stub also has an address.
+    link(BASIC + ["main.o", "info.o", "info2.o"], 0)
+    record = corpus.run(["llvm-objdump", "--macho", "--section=__DATA_CONST,__objc_imageinfo", "out"], work)
+    if not re.search(r"00000000 00050740\s*$", record):
+        sys.exit(f"wrong Objective-C image info\n{record}")
+    link(BASIC + ["send.o", "-U", "_objc_msgSend"], 0)
     link(INTEL + ["other.o", "-stack_size", "0x1000"], 0)
     for arch, flag in itertools.product(corpus.ARCHES, ("-fixup_chains", "-no_fixup_chains")):
         link(["-arch", arch, *BASIC[2:], f"words-{arch}.o", "-syslibroot", setup.sdk, "-lSystem", flag], 0)
@@ -324,6 +344,55 @@ def frames(work):
         sys.exit(f"the unwinder finds {rule} for a function without a prologue")
 
 
+STUB = """--- !tapi-tbd
+tbd-version: 4
+targets: [ arm64-macos ]
+install-name: '{0}'
+{1}exports:
+  - targets: [ arm64-macos ]
+    symbols: [ {2} ]
+...
+"""
+PASSES = """reexported-libraries:
+  - targets: [ arm64-macos ]
+    libraries: [ {} ]
+"""
+
+
+def homes(work):
+    """Which library each name comes from, if stubs pass on others or tell of older homes."""
+    work.mkdir()
+    old = "/usr/lib/swift/libold.dylib"
+    for path, passes, names in [
+        ("usr/lib/swift/libouter", ["/usr/lib/libshown.dylib", "/usr/lib/swift/libhidden.dylib"], ["_outer"]),
+        ("usr/lib/libshown", [], ["_shown", f"$ld$previous${old}$$1$11.0$14.0$_moved$", "_moved"]),
+        ("usr/lib/swift/libhidden", [], ["_hidden"]),
+        # Both have the same older home.
+        ("usr/lib/swift/libone", [], ["_one", f"$ld$previous${old}$$1$11.0$14.0$$"]),
+        ("usr/lib/swift/libtwo", [], ["_two", f"$ld$previous${old}$$1$11.0$14.0$$"]),
+    ]:
+        stub = work / f"sdk/{path}.tbd"
+        stub.parent.mkdir(parents=True, exist_ok=True)
+        passes = PASSES.format(", ".join(f"'{p}'" for p in passes)) if passes else ""
+        stub.write_text(STUB.format(f"/{path}.dylib", passes, ", ".join(f"'{n}'" for n in names)))
+    names = ["outer", "shown", "moved", "hidden", "one", "two"]
+    (work / "main.c").write_text("".join(f"void {n}(void); " for n in names) + "int main(void) { " +
+                                 "".join(f"{n}(); " for n in names) + "return 0; }")
+    corpus.run(["clang", "--target=arm64-apple-macos13.0", "-c", "main.c"], work)
+    outer, shown = "/usr/lib/swift/libouter.dylib", "/usr/lib/libshown.dylib"
+    split = {"outer": outer, "shown": shown, "moved": old, "hidden": outer, "one": old, "two": old}
+    for flags, expected in [([], split), (["-no_implicit_dylibs"], split | {"shown": outer})]:
+        corpus.run([LINKER, *BASIC, "main.o", "-syslibroot", work / "sdk", f"-L{work}/sdk/usr/lib/swift", "-louter", "-lone",
+                    "-ltwo", *flags], work)
+        text = corpus.run(["llvm-nm", "-mu", "out"], work)
+        seen = {n: re.search(rf" _{n} \(from (\w+)\)", text)[1] for n in names}
+        if seen != {n: Path(p).stem for n, p in expected.items()}:
+            sys.exit(f"wrong homes with {flags}: {seen}")
+        loaded = re.findall(r"^\t(\S+) ", corpus.run(["llvm-objdump", "--macho", "--dylibs-used", "out"], work), re.MULTILINE)
+        if sorted(loaded) != sorted(set(expected.values())):
+            sys.exit(f"wrong libraries with {flags}: {loaded}")
+
+
 def main():
     with tempfile.TemporaryDirectory() as temporary:
         work = Path(temporary).resolve()
@@ -333,7 +402,8 @@ def main():
         linker = setup.linker("lean", LINKER, True)
         with ThreadPoolExecutor() as pool:
             jobs = [pool.submit(damage, work / "programs"), pool.submit(options, setup, linker),
-                    pool.submit(errors, work / "errors", setup, linker), pool.submit(frames, work / "frames")]
+                    pool.submit(errors, work / "errors", setup, linker), pool.submit(frames, work / "frames"),
+                    pool.submit(homes, work / "homes")]
             for job in jobs:
                 job.result()
     print(f"checked {len(OPTIONS)} sets of options and {len(ERRORS) + 6} errors, and the audit noticed the damage")

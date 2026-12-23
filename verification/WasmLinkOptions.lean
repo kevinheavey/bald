@@ -292,7 +292,6 @@ def parse (args : List String) : Result Settings := do
   let s ← ({} : Settings).parseFrom args.length args
   s.conflicts
   let s := s.complete
-  require (!(s.options.shared && (s.options.movable || s.options.dynamic))) "--shared-memory is not supported in modules that need a loader"
   return {s with options.memoryNames := s.memoryNames}
 
 end Settings
@@ -345,8 +344,6 @@ def Settings.load [Disk m] (s : Settings) : Named → m Input
     let i ← loadFile path whole
     if let .shared .. := i then if !usesLibraries dynamic then
       Disk.fail s!"attempted static link of dynamic object {path}"
-    if let .shared .. := i then if s.options.shared then
-      Disk.fail s!"--shared-memory is not supported with shared libraries: {path}"
     return i
   | .member path => do
     match ← loadFile path false with
@@ -356,9 +353,7 @@ def Settings.load [Disk m] (s : Settings) : Named → m Input
     for d in s.directories do
       if usesLibraries dynamic then
         let path := s!"{d}/lib{name}.so"
-        if ← Disk.present path then
-          if s.options.shared then Disk.fail s!"--shared-memory is not supported with shared libraries: {path}"
-          return ← loadFile path whole
+        if ← Disk.present path then return ← loadFile path whole
       let path := s!"{d}/lib{name}.a"
       if ← Disk.present path then return ← loadFile path whole
     Disk.fail s!"unable to find library -l{name}"

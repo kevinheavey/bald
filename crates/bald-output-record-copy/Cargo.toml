@@ -20,8 +20,6 @@ rayon.workspace = true
 
 [dev-dependencies]
 bald-test-support-par.workspace = true
-bald-layout-section-init.workspace = true
-bald-elf-types.workspace = true
 memmap2.workspace = true
 tempfile.workspace = true
 

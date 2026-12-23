@@ -541,6 +541,13 @@ impl<'link> Definitions<'link> {
     }
 
     pub fn get(&self, name: &[u8]) -> Option<&&'link DsoSym<'link>> {
+        self.get_with(name, || bald_elf_hash::gnu_hash(name))
+    }
+
+    /// [`Definitions::get`], taking `name`'s GNU hash from `hash` if it needs
+    /// it: a caller that asks many libraries computes it once.
+    #[inline]
+    pub fn get_with(&self, name: &[u8], hash: impl FnOnce() -> u32) -> Option<&&'link DsoSym<'link>> {
         if let Some(map) = self.cell().get() {
             return map.get(name);
         }
@@ -548,7 +555,7 @@ impl<'link> Definitions<'link> {
         if !source.lookup.hashed() {
             return self.map().get(name);
         }
-        source.lookup.find(name).map(|index| source.record(index))
+        source.lookup.find_hashed(name, hash()).map(|index| source.record(index))
     }
 
     /// Resolve without materializing a record when GNU hash lookup is available.

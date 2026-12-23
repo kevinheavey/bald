@@ -298,6 +298,20 @@ pub fn export_candidates<'link>(
     }
     names
 }
+/// The first of `dsos` that defines `name`, as [`SharedObject::definition`]
+/// has it, with the key it came with and the symbol.
+pub fn first_definition<'a, 'link: 'a, K>(
+    dsos: impl IntoIterator<Item = (K, &'a SharedObject<'link>)>,
+    name: &[u8],
+) -> Option<(K, &'link DsoSym<'link>)> {
+    let hash = bald_elf_hash::gnu_hash(name);
+    let versioned = memchr::memchr(b'@', name).is_some();
+    dsos.into_iter().find_map(|(key, dso)| {
+        let symbol = dso.defs.get_with(name, || hash);
+        let symbol = symbol.or_else(|| versioned.then(|| dso.default_version(name)).flatten())?;
+        Some((key, *symbol))
+    })
+}
 impl<'link> SharedObject<'link> {
     /// Resolve @@ requests through the default definition, without extra DSO keys.
     #[inline]

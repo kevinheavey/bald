@@ -61,7 +61,7 @@ pub fn discard_common(
         if let Some(first) = inputs.next()
             && inputs.next().is_none()
         {
-            if !matches!(script.common_place_for(Some(first.origin.source(first.name))), Some(Place::Discard)) {
+            if !matches!(script.common_home(first.origin.source(first.name)), Some(Place::Discard)) {
                 return Ok(());
             }
             all = true;
@@ -73,7 +73,7 @@ pub fn discard_common(
     if let Some(owners) = owners {
         for (id, owner) in owners {
             if matches!(
-                script.common_place_for(Some(files[owner.file.index()].origin.source(files[owner.file.index()].name))),
+                script.common_home(files[owner.file.index()].origin.source(files[owner.file.index()].name)),
                 Some(Place::Discard)
             ) && let Definition::Common { size, .. } = resolution.globals[id.index()].def
             {

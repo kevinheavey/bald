@@ -53,7 +53,7 @@ def inspectSections (b : ByteArray) (f : FileInfo) (rs : Packing.ScriptLayout.Ru
         (exceptions && (s.flags == 2 || s.flags == 0x202) && s.kind == 1 && isExceptionTable name))
         "expected ordinary code, data, .eh_frame, TLS or a compatible script-selected input"
       need (a == 0 || maxAlignment % a == 0) "invalid section alignment"
-      if number b 18 2 == 62 && startup name s.flags then
+      if startup name s.flags then
         need (a ≤ page && s.flags &&& outputMask == 6) "unsupported startup fragment layout"
     if s.relocations then
       need (s.info > 0 && s.info < f.sections.size) "bad relocation target"

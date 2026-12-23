@@ -47,7 +47,6 @@ pub struct Layout<'a> {
     pub functions: FinalFunctions,
     pub wrappers: Vec<(u32, Vec<u8>)>,
     pub wrapper_ids: HashMap<Ref, u32>,
-    pub synthetic_wrapper_ids: HashMap<bald_wasm_options::SyntheticFunction, u32>,
     pub code_offsets: bald_wasm_compress::compress::locations::Locations,
     pub code_offset: u32,
     pub custom_strings: bald_wasm_strings::strings::CustomStrings,
@@ -71,8 +70,6 @@ pub fn prepare<'ctx, 'a>(
         ref signature_stubs,
         table64,
         ref mut timer,
-        tls_type,
-        void_type,
         ref runtime_exports,
         want_ctors,
         ..
@@ -242,6 +239,8 @@ pub fn prepare<'ctx, 'a>(
     let dtor = || dtors.map(|dtor| u32::try_from(values[&dtor])).transpose();
     let mut wrappers = Vec::new();
     let mut wrapper_ids = HashMap::new();
+    // wasm-ld also wraps __wasm_apply_data_relocs and __wasm_init_tls. The constructors
+    // would then run before the addresses and thread-locals that they use exist.
     if command {
         let mut targets: Vec<Ref> = exports.values().copied().filter(|r| objects[r.0].symbols[r.1].kind == 0).collect();
         if targets.len() > 1 {
@@ -261,19 +260,6 @@ pub fn prepare<'ctx, 'a>(
             let params = objects[r.0].type_info.function(input_ty)?.params().len() as u32;
             let body = wrapper_body(final_functions.ctors_id, params, values[&r].try_into()?, dtor()?);
             wrapper_ids.insert(r, wrapper_start + wrappers.len() as u32);
-            wrappers.push((ty, body));
-        }
-    }
-    let synthetic_tls = tls_id.filter(|_| command && runtime_exports.contains("__wasm_init_tls"));
-    let synthetic_data = final_functions.data_relocs_id.filter(|_| command);
-    let mut synthetic_wrapper_ids = HashMap::new();
-    for (function, target, ty, params) in [
-        (bald_wasm_options::SyntheticFunction::InitTls, synthetic_tls, tls_type, 1),
-        (bald_wasm_options::SyntheticFunction::ApplyDataRelocs, synthetic_data, void_type, 0),
-    ] {
-        if let Some(target) = target {
-            let body = wrapper_body(final_functions.ctors_id, params, target, dtor()?);
-            synthetic_wrapper_ids.insert(function, wrapper_start + wrappers.len() as u32);
             wrappers.push((ty, body));
         }
     }
@@ -544,7 +530,6 @@ pub fn prepare<'ctx, 'a>(
             functions: final_functions,
             wrappers,
             wrapper_ids,
-            synthetic_wrapper_ids,
             code_offsets,
             code_offset,
             custom_strings,

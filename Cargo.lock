@@ -1556,7 +1556,7 @@ dependencies = [
 
 [[package]]
 name = "bald-cache-session-config"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-cache-metadata-types",
  "bald-input-cache-format",
@@ -1938,7 +1938,7 @@ dependencies = [
 
 [[package]]
 name = "bald-dso-definitions"
-version = "13.0.0"
+version = "13.1.0"
 dependencies = [
  "bald-dso-gnu-hash",
  "bald-elf-abi",
@@ -2012,7 +2012,7 @@ dependencies = [
 
 [[package]]
 name = "bald-dynamic"
-version = "10.0.0"
+version = "10.1.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-encoding",
@@ -2020,6 +2020,7 @@ dependencies = [
  "bald-dso-definitions",
  "bald-dso-gnu-hash",
  "bald-elf-abi",
+ "bald-elf-hash",
  "bald-elf-string-table",
  "bald-elf-types",
  "bald-error",
@@ -3759,6 +3760,7 @@ dependencies = [
  "bald-args-common",
  "bald-elf-replace-elf",
  "bald-elf-types",
+ "bald-elf64-view",
  "bald-fast-relink-cache",
  "bald-fast-relink-commit",
  "bald-fast-relink-plan",
@@ -3956,7 +3958,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-eh"
-version = "17.0.0"
+version = "18.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-eh-frame-read",
@@ -3969,7 +3971,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-elf"
-version = "20.0.0"
+version = "21.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-abi",
@@ -4043,7 +4045,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-image-dynamic"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-types",
@@ -4185,7 +4187,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-live"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "bald-elf-replace-eh",
  "bald-elf-replace-elf",
@@ -4291,7 +4293,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-notes"
-version = "18.0.0"
+version = "19.0.0"
 dependencies = [
  "bald-elf-property-read",
  "bald-elf-replace-elf",
@@ -4303,7 +4305,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-object"
-version = "19.0.0"
+version = "20.0.0"
 dependencies = [
  "bald-code-addresses",
  "bald-elf-crel",
@@ -4368,7 +4370,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-own"
-version = "18.0.0"
+version = "19.0.0"
 dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-replace-object",
@@ -4492,7 +4494,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-reach"
-version = "17.0.0"
+version = "18.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-replace-eh",
@@ -4510,7 +4512,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-refused"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "bald-elf-replace-notes",
 ]
@@ -4932,7 +4934,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-reports"
-version = "20.0.0"
+version = "21.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -5144,7 +5146,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf64-view"
-version = "3.2.0"
+version = "4.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-abi",
@@ -5239,8 +5241,10 @@ dependencies = [
  "bald-par",
  "bald-performance-policy",
  "bald-rayon",
+ "bald-test-support-par",
  "memmap2",
  "rustc-hash",
+ "tempfile",
 ]
 
 [[package]]
@@ -5582,6 +5586,7 @@ dependencies = [
  "bald-resolve-types",
  "bald-undefined-references",
  "memchr",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -6007,7 +6012,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-fingerprint"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "bald-address-domains",
  "bald-binary-read",
@@ -6130,7 +6135,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-prepare"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-address-domains",
  "bald-binary-read",
@@ -6157,7 +6162,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-refresh"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-types",
@@ -6416,7 +6421,7 @@ version = "2.0.0"
 
 [[package]]
 name = "bald-input-fingerprint"
-version = "18.0.0"
+version = "19.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-eh-frame-read",
@@ -6441,7 +6446,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-fingerprint-branches"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
@@ -6755,7 +6760,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-patch-compare"
-version = "17.0.0"
+version = "18.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-input-fingerprint",
@@ -6951,7 +6956,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-selection"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bald-args-spelling",
 ]
@@ -7362,6 +7367,7 @@ dependencies = [
  "bald-layout-script-types",
  "bald-layout-section-init",
  "bald-layout-segments",
+ "bald-layout-shared-pages",
  "bald-layout-unloaded",
  "bald-output-patch",
  "bald-output-section-bits",
@@ -8299,7 +8305,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-builtin-reuse"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -8317,7 +8323,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-builtin-segments"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "anyhow",
  "bald-args-elf",
@@ -8338,7 +8344,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-builtin-step"
-version = "20.0.0"
+version = "21.0.0"
 dependencies = [
  "bald-address-domains",
  "bald-args-elf",
@@ -9374,7 +9380,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-relax-drift"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "anyhow",
  "bald-address-domains",
@@ -9687,7 +9693,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-orphans"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-layout-insert-contract",
@@ -9831,7 +9837,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-regions"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-address-domains",
@@ -9886,7 +9892,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-relro"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "bald-address-domains",
  "bald-elf-types",
@@ -10194,6 +10200,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-layout-shared-pages"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-address-domains",
+ "bald-args-diagnostics",
+ "bald-arithmetic",
+ "bald-elf-types",
+ "bald-error",
+ "bald-layout-merge-types",
+ "bald-layout-placement",
+ "bald-test-support-output-section",
+]
+
+[[package]]
 name = "bald-layout-symbol-range"
 version = "4.0.0"
 dependencies = [
@@ -10274,7 +10295,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-user-placement"
-version = "23.0.0"
+version = "24.0.0"
 dependencies = [
  "anyhow",
  "bald-address-domains",
@@ -12491,6 +12512,7 @@ dependencies = [
  "bald-macho-incr-state",
  "bald-macho-input",
  "bald-macho-patch-snapshot",
+ "bald-macho-types",
  "bald-par",
  "bald-rayon",
  "rustc-hash",
@@ -13203,7 +13225,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-read"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -15639,9 +15661,7 @@ dependencies = [
  "anyhow",
  "bald-address-domains",
  "bald-elf-abi",
- "bald-elf-types",
  "bald-layout-merge-types",
- "bald-layout-section-init",
  "bald-layout-types",
  "bald-par",
  "bald-rayon",
@@ -17062,6 +17082,7 @@ dependencies = [
  "bald-input-cache-state",
  "bald-input-load",
  "bald-output-io",
+ "bald-output-stat",
  "bald-par",
  "bald-pe-driver-entry",
  "bald-pe-driver-finish",
@@ -18839,7 +18860,9 @@ dependencies = [
 name = "bald-pe-incr-pull-source"
 version = "1.0.0"
 dependencies = [
+ "bald-coff",
  "bald-coff-archive",
+ "bald-coff-types",
  "bald-input-cache-manifest",
  "bald-input-storage",
  "bald-par",
@@ -20800,9 +20823,11 @@ dependencies = [
  "bald-input-fingerprint",
  "bald-input-load",
  "bald-input-name",
+ "bald-input-note",
  "bald-input-storage",
  "bald-output-io",
  "bald-par",
+ "bald-rayon",
  "bald-test-support-par",
  "tempfile",
 ]
@@ -20836,7 +20861,7 @@ dependencies = [
 
 [[package]]
 name = "bald-relink-lazy-layout"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "bald-atomic-write",
  "bald-binary-read",
@@ -22748,7 +22773,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-claim"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "bald-gnu-default-order",
  "bald-input-origin",
@@ -23283,7 +23308,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-symbol-types"
-version = "15.0.0"
+version = "15.1.0"
 dependencies = [
  "bald-address-domains",
  "bald-elf-types",
@@ -24227,18 +24252,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bald-validate-aarch64"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
- "bald-validate-mapping",
- "bald-validate-placement",
- "bald-validate-section-family",
- "object",
- "tempfile",
-]
-
-[[package]]
 name = "bald-validate-application"
 version = "0.1.0"
 dependencies = [
@@ -24688,17 +24701,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bald-validate-riscv64"
-version = "0.1.0"
-dependencies = [
- "bald-validate-elf",
- "bald-validate-mapping",
- "bald-validate-placement",
- "object",
- "tempfile",
-]
-
-[[package]]
 name = "bald-validate-script"
 version = "0.1.0"
 dependencies = [
@@ -24994,7 +24996,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-version-wildcards"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bald-par",
  "bald-symbol-pattern",
@@ -25205,6 +25207,7 @@ dependencies = [
  "bald-ragged-table",
  "bald-wasm-binary",
  "bald-wasm-object",
+ "bald-wasm-reloc-field",
 ]
 
 [[package]]
@@ -25505,6 +25508,7 @@ dependencies = [
  "bald-wasm-object",
  "bald-wasm-output",
  "bald-wasm-patch",
+ "bald-wasm-reloc-field",
  "bald-wasm-resolution",
  "bald-wasm-runtime",
  "bald-wasm-segments",
@@ -25776,6 +25780,7 @@ dependencies = [
  "anyhow",
  "bald-wasm-binary",
  "bald-wasm-object",
+ "bald-wasm-reloc-field",
 ]
 
 [[package]]
@@ -25996,6 +26001,7 @@ dependencies = [
  "bald-par",
  "bald-wasm-binary",
  "bald-wasm-const-expr",
+ "bald-wasm-reloc-field",
  "bald-wasm-types",
  "hashbrown 0.15.5",
 ]
@@ -26182,6 +26188,7 @@ dependencies = [
  "bald-wasm-definitions",
  "bald-wasm-object",
  "bald-wasm-options",
+ "bald-wasm-reloc-field",
  "bald-wasm-resolution",
  "bald-wasm-segments",
  "bald-wasm-strings",
@@ -26229,11 +26236,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "bald-wasm-reloc-decode"
+name = "bald-wasm-reloc-field"
 version = "1.0.0"
-dependencies = [
- "bald-wasm-object",
-]
 
 [[package]]
 name = "bald-wasm-replace"
@@ -26244,7 +26248,7 @@ dependencies = [
  "bald-wasm-options",
  "bald-wasm-parse",
  "bald-wasm-patch",
- "bald-wasm-reloc-decode",
+ "bald-wasm-reloc-field",
  "bald-wasm-replace-check",
  "bald-wasm-replace-debug",
  "bald-wasm-replace-facts",
@@ -26296,6 +26300,7 @@ dependencies = [
 name = "bald-wasm-replace-image"
 version = "4.0.0"
 dependencies = [
+ "bald-binary-write",
  "bald-wasm-incr-fingerprint",
  "bald-wasm-replace-check",
  "bald-wasm-room",
@@ -26307,6 +26312,7 @@ dependencies = [
 name = "bald-wasm-replace-names"
 version = "3.0.0"
 dependencies = [
+ "bald-binary-write",
  "bald-wasm-metadata",
  "bald-wasm-object",
  "bald-wasm-replace-image",

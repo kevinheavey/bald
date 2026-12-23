@@ -127,9 +127,7 @@ pub fn classify<'link, const HEADER_START: bool>(
     if !inputs.symbols.ld_lld {
         reference_lost_strong(globals, &undefined, inputs.files, inputs.discarded, inputs.relocatable);
     }
-    let provider = |name: &&'link [u8]| {
-        (inputs.dsos.iter().enumerate()).find_map(|(index, dso)| dso.definition(name).map(|symbol| (index, *symbol)))
-    };
+    let provider = |name: &&'link [u8]| bald_dynamic::first_definition(inputs.dsos.iter().enumerate(), name);
     let names: Vec<&'link [u8]> = undefined.iter().map(|&index| globals[index].name()).collect();
     // A probe walks the libraries in order, so its cost is names times
     // libraries: Blender's 3k names in 41 libraries repay a parallel pass,

@@ -1,5 +1,5 @@
 use anyhow::Result;
-use bald_archive_extract::IdState;
+use bald_archive_extract::{IdState, SymbolIds as _};
 use bald_pe_extract_types::{ArchiveSymbols, ExportRoots, ParsedCoff, names::ArchiveNames};
 use bald_pe_write_types::{find_mangle_bytes as find_mangle, lld_decorated};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -77,10 +77,6 @@ fn native(
     if options.gnu { prefix } else { root }
 }
 
-fn weak_names(object: &ArchiveSymbols) -> &[usize] {
-    object.weak_ids.get().map_or(&[], Vec::as_slice)
-}
-
 pub(super) fn activate(
     roots: &[Root<'_>],
     options: ExportRoots<'_>,
@@ -110,9 +106,10 @@ pub(super) fn activate(
             pending,
             &mut symbol,
         );
-        // An object that another pass or an LTO round read may not be selected
-        // now: its weak names then ask for it again.
-        if weak.contains(&id) && (state.is_defined(id) || eager.iter().any(|object| weak_names(object).contains(&id))) {
+        // A command-line object's weak name keeps libraries out. A member's
+        // does only if it loads before the exports are looked up, which the
+        // next pass finds out by looking them up at their place.
+        if weak.contains(&id) && eager.iter().any(|object| object.additional_defined().contains(&id)) {
             continue;
         }
         let provider = index.get(id).copied().flatten();

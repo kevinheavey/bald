@@ -108,3 +108,52 @@ fn gnu_direct_dll_import_descriptors_follow_the_dll_names() {
     }
     assert_eq!(link(&mut bald_command(&t, "x86_64-w64-mingw32-ld"), &t.path("bald.exe")), ["alpha.dll", "zeta.dll"]);
 }
+
+/// GNU ld finds a stdcall or fastcall function by its cdecl name for names
+/// the command line forces too, not only for objects' references.
+#[test]
+fn gnu_forced_symbols_get_the_stdcall_fixup() {
+    let Some(t) = clang_tools(&[]).then(P::new) else { return };
+    let source = ".text\n.globl _start\n_start: ret\n.globl _sc@8\n_sc@8: ret $8\n.globl @fc@8\n@fc@8: ret\n";
+    let object = t.assemble("decorated", "i686-w64-mingw32", &source.replace("@fc@8", "\"@fc@8\""));
+    let link = |program: &mut Command, flag: &str| {
+        let image = t.path("forced.exe");
+        program.args(["-m", "i386pe", "-e", "_start", flag, "-o"]).arg(image).arg(&object).output().unwrap()
+    };
+    let reference = gnu_ld().with_file_name("i686-w64-mingw32-ld");
+    for (flag, name) in
+        [("--require-defined=_sc", "_sc"), ("--require-defined=_fc", "_fc"), ("--defsym=_alias=_sc", "_sc")]
+    {
+        let warning = format!("resolving {name} by linking to ");
+        if reference.exists() {
+            let output = link(&mut Command::new(&reference), flag);
+            assert!(output.status.success() && text(&output).contains(&warning), "GNU ld {flag}: {}", text(&output));
+        }
+        let output = link(&mut bald_command(&t, "i686-w64-mingw32-ld"), flag);
+        assert!(output.status.success() && text(&output).contains(&warning), "{flag}: {}", text(&output));
+    }
+}
+
+/// Clang's `.gcc_except_table` is read-only and GCC's is not, on i386. Only
+/// link.exe warns of one name's differing attributes (LNK4078); neither MinGW
+/// linker does, and `--fatal-warnings` must not refuse the link.
+#[test]
+fn mingw_links_do_not_warn_of_differing_section_attributes() {
+    let Some(t) = clang_tools(&[]).then(P::new) else { return };
+    let object = |name: &str, flags: &str, text: &str| {
+        let source = format!("{text}.section .gcc_except_table,\"{flags}\"\n.long 1\n");
+        t.assemble(name, "i686-w64-mingw32", &source)
+    };
+    let main = object("main", "dr", ".text\n.globl _start\n_start: ret\n");
+    let other = object("other", "dw", "");
+    for name in ["ld.lld", "i686-w64-mingw32-ld"] {
+        let output = bald_command(&t, name)
+            .args(["-m", "i386pe", "-e", if name == "ld.lld" { "start" } else { "_start" }, "--fatal-warnings", "-o"])
+            .arg(t.path("sections.exe"))
+            .args([&main, &other])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{name}: {}", text(&output));
+        assert!(!text(&output).contains("different attributes"), "{name}: {}", text(&output));
+    }
+}

@@ -11,8 +11,7 @@ and links each version through the cache and from scratch.
   re-placing patch.
 - After a re-placing patch, which only rustc's units take, bytes may differ. The program must then return the same
   value, run its constructors in the same order, have the same exports and the same custom section.
-- `WasmLinkValidMain` accepts every module. `WasmLinkMeaningReplay` accepts all but the shared
-  and position-independent ones. What those mean is not defined yet.
+- `WasmLinkValidMain` accepts every module. So does `WasmLinkMeaningReplay`.
 
 The programs have COMDATs, merged strings, constructors with priorities, exceptions, indirect calls, jump
 tables, thread-locals, WebAssembly globals, custom sections, sections with `__start_` and `__stop_`, weak
@@ -35,7 +34,8 @@ Every Bald bug was in re-placing patches. The tests are in
 
 The meaning checker was wrong about correct modules with `--export-all`, with segments between
 `__start_` and `__stop_` that garbage collection dropped, with local symbols marked `used`, and with
-functions that a patch had moved. It now accepts them.
+functions that a patch had moved. In shared modules it was wrong about the bounds of sections with nothing in them.
+It now accepts them.
 
 Most failures took 20 to 150 edits. COMDATs and weak symbols make most edits link in full, so at first only
 3% of the links were re-placed. The `rust` variant, which has neither, re-places one in six and found
@@ -55,5 +55,6 @@ Each seed is 300 edits, on four cores. Seeds are new after each fix.
 | `rust` | 48 | 9 | The custom section bugs, in seven seeds |
 | `rust`, after the fixes | 28 | 5 | Nothing |
 | All seven | 128 | 22 | Nothing, in 8,882 patches, of which 2,128 re-placed units |
+| `shared` and `pie`, once the meaning checker judged them | 56 | 15 | Nothing, after two mistakes of the checker in shorter runs |
 
 These ran on 2026-12-23. The two bugs with members that stay were found while the generator was being written.

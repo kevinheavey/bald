@@ -1,6 +1,6 @@
 # The Lean linker for PE
 
-`PeLinkMain` links Windows programs for x64, i386 and ARM64 from the command that `clang` or MinGW
+`PeLinkMain` links Windows programs and DLLs for x64, i386 and ARM64 from the command that `clang` or MinGW
 `gcc` passes to its linker. It acts as `lld-link` if called by that name and as
 GNU `ld` or `ld.lld` otherwise. It joins the [readers, resolution and table writers](link-pe.md),
 the [relocations](pe-relocations.md) and the checkers of
@@ -20,11 +20,14 @@ clang --target=x86_64-w64-mingw32 -fuse-ld=lld -B"$LEAN_PATH" hello.c -o hello.e
 | --- | --- |
 | `PeLinkOptions` | Both command lines and `.drectve` directives, read into one `Job` |
 | `PeLinkGather` | Find and read files, choose definitions, and repeat while files ask for more libraries |
+| `PeLinkExports`, `PeLinkExportAll` | Read `/export` and module definition files, and choose what a MinGW DLL exports by default |
+| `PeLinkDelay` | The tables and code for a DLL that is loaded at the first call |
 | `PeLinkPrepare` | Turn everything that a linker makes up into sections and symbols of ordinary objects |
 | `PeLinkReach` | Add [stubs](#arm64) for ARM64 branches that are too far from their targets |
 | `PeLinkPlan` | Choose live sections and give each an address. Compute relocated fields |
 | `PeLinkWrite` | Write headers, sections, base relocations and exception rows |
 | `PeLinkAudit` | Read the finished bytes back and check them against the plan |
+| `PeLinkLibrary` | Write the import library of a DLL |
 | `PeLinkSystem` | All of these steps as one function, `link`, that `PeLinkMain` runs |
 
 `PeLinkPrepare` keeps the later steps simple. A short import record becomes the
@@ -32,6 +35,76 @@ clang --target=x86_64-w64-mingw32 -fuse-ld=lld -B"$LEAN_PATH" hello.c -o hello.e
 become `.bss` sections. `__ImageBase`, the constructor lists and the empty
 list of pseudo relocations that MinGW's startup code reads become symbols of an
 object of the linker's own.
+
+### Symbols and debug information
+
+The GNU command line writes a COFF symbol table unless `-s` is given, as LLD does, and `lld-link`
+does for `/debug:dwarf` and `/debug:symtab`. Rust finds the names in a backtrace there. The table has every
+symbol in the image except those that name whole sections. DWARF sections are kept.
+
+`/debug` asks for a PDB file, which is not planned. It gives a warning and keeps unused sections, as
+LLD does by default then. `cargo` and `clang -g` ask for one, so an error would stop most debug builds.
+
+### Runtimes
+
+C++ and Rust programs link with MinGW's runtimes, static or shared, and with Microsoft's. The latter
+is tested with [other libraries of the same names](pe-link-programs.md#limits).
+Thread-local variables need nothing beyond `_tls_used`, the order of `.tls$` and `.CRT$XL` sections
+and section-relative relocations.
+
+## DLLs
+
+An export comes from `/export`, a module definition file or a `.drectve`
+directive, and the first of these to give a name wins. A MinGW DLL without any of them exports
+every definition, except those that LLD leaves out: the names and libraries
+in `PeLinkExportAll`. An export keeps its symbol in the image. Exports without an ordinal are
+numbered in order of name from one after the highest ordinal that was asked for.
+
+The import library is an archive of short records and the three objects
+that hold the ends of import tables, which MSVC's linker and GNU ld need. `lld-link`
+writes it next to a DLL, and `--out-implib` asks for it with MinGW.
+It is only written if this linker's own reader gets the records of the exports back from it.
+
+MinGW linkers also take a DLL itself in place of its import library. `readLibrary` turns
+it into the records that the library would hold.
+
+### Data of a DLL without `dllimport`
+
+MinGW code can use a DLL's data as if it were its own. Shared libstdc++ needs this
+for its virtual tables. If nothing defines a name `X` but `__imp_X` exists or a library has it,
+`PeLinkResolve` adds a file that makes `X` a weak name for `__imp_X`. Each use of `X` then gets
+the address of the import slot. `PeLinkPrepare` lists these fields between `__RUNTIME_PSEUDO_RELOC_LIST__`
+and `__RUNTIME_PSEUDO_RELOC_LIST_END__`, and MinGW's startup code adds the distance from
+the slot to the data. A part of the list is associative to the section it is about, so unused
+sections take their part with them. As in LLD, a program without `_pei386_runtime_relocator` is an error.
+
+The opposite also happens: if only `__imp_X` is missing and a file of the link defines `X`, a slot
+is made that holds its address. A library that has `X` is not searched for it.
+
+A 32-bit field only reaches 2 GiB. If Windows loads the DLL further away the
+runtime ends the program with a message, whichever linker made it. Clang and GCC use 64-bit
+fields for data that could be in a DLL, so this is about assembly and old objects.
+
+### Loading a DLL at the first call
+
+`/delayload:NAME` leaves a DLL out of the import directory. `delayObject` and its
+neighbors make the delayed import directory and its tables as sections called `.didat$`. Each slot first
+holds the address of a stub, which passes the slot's address to code that all
+stubs of the DLL share. That code saves every register that can hold an argument, on ARM64 also `x8`, and
+calls `__delayLoadHelper2`, which the program gets from `delayimp.lib` or MinGW's
+`libdelayimp.a`. The helper fills the slot, so that later calls go straight to the function.
+On x64 and ARM64 the shared code has an exception row, as errors in the helper are exceptions.
+
+A name in `/delayload` that nothing imports is ignored. It is an error if the program uses data of a delayed DLL,
+or if its import library is of the old kind, which holds finished tables for loading at startup.
+
+### Names on i386
+
+The names in a DLL lack the underscore of i386 symbols. MSVC's linkers leave it in
+`_f@8`, and MinGW's export that as `f@8`. An export of `f` also finds the `__stdcall` function `_f@8` or the
+`__fastcall` function `@f@8`. The import library then has the full symbol, which
+callers use, with the name that the DLL shows. That is so with `--kill-at` too. LLD's library then has only
+`_f`, which calls to `_f@8` do not find in every linker.
 
 ## What a successful link means
 
@@ -56,14 +129,18 @@ written that failed the audit. The audit reads the file from its headers on, as 
 - The list of [exception handlers](#i386) of an i386 program has exactly the ones of the inputs, sorted.
 - The loader fills every import slot and writes no import anywhere else. Each
   import record gets the name and library that it asks for.
+- The export directory has exactly the names, ordinals, addresses and forwarded names that were asked for.
 - `_tls_used` is the thread-local directory, and its template holds every `.tls` section.
+- The symbol table has the name and place of each symbol of the inputs that is in the image.
+- The runtime's list has exactly the fields that refer to data imported without `dllimport`, each with
+  a slot that the loader fills. Nothing changes the list before it is used.
 
 ## What is proved
 
 `link` is an ordinary function when it runs on a fixed set of files.
 `link_exact` in [PeLinkSystemProofs](../verification/PeLinkSystemProofs.lean) says that if it
-succeeds, its output passed the audit, and the definitions in it are those that symbol resolution chose
-from the inputs, with none missing. The rest follows from that:
+succeeds, its image passed the audit, and the definitions in it are those that symbol resolution chose
+from the inputs. A name without one has an import instead. The rest follows from that:
 
 | Theorem | Meaning |
 | --- | --- |
@@ -75,6 +152,11 @@ from the inputs, with none missing. The rest follows from that:
 | `branch_exact`, `page_exact` | The same for ARM64: a branch, and `adrp` with an `add`, load or store, reach S + A |
 | `stretch_exact` | A stub changes nothing else in its object, and a branch that goes there has a stub for its own S + A |
 | `stub_exact` | In the loaded program the three instructions of a stub jump to S + A |
+| `link_starts` | MinGW's startup code accepts the list. It changes each use of a DLL's data by the distance from slot to data, and nothing else |
+| `automatic_exact`, `automatic_relative_exact` | Afterwards a pointer or an instruction reaches the data itself, plus A |
+| `offer_exact`, `named_exact` | `GetProcAddress` finds each exported name, at the address of the symbol that it stands for or at the name in another DLL |
+| `Library.read_exact` | A later link that reads the import library gets a record for each export |
+| `delay_exact` | The slot of a delayed import is in the delayed import directory under the right name, and leads to executable code of the image |
 | `target_exact` | S is where the image has the section of the chosen definition |
 | `order_exact` | In an output section, a smaller name comes first, so `.CRT$XCA` is before `.CRT$XCU` |
 | `unwind_exact` | Windows finds each function's own exception row, and its record is sound |
@@ -86,13 +168,14 @@ from the inputs, with none missing. The rest follows from that:
 [PeLinkUnwindProofs](../verification/PeLinkUnwindProofs.lean), and those about stubs in
 [PeLinkReachProofs](../verification/PeLinkReachProofs.lean).
 
-These trust the model of the loader in [PeLinkImageProofs](link-pe-image.md) and the `sectionAt`
+These trust the models of MinGW's startup code (`correct`) and of the loader in [PeLinkImageProofs](link-pe-image.md) and the `sectionAt`
 meaning of input files. It is tested and not proved that:
 
 - option parsing, library search and `/alternatename` do what LLD does
 - the choice of live sections is right. An omitted section that something refers to is an
   error, but one that nothing refers to would go unnoticed, unless it holds exception rows
 - `PeLinkPrepare` builds the right sections for an import record. The audit does check the resulting import
+- the shared code of delayed DLLs keeps the arguments. A test's helper destroys all of their registers
 
 ## i386
 
@@ -119,6 +202,9 @@ code and the same theorems, except for these:
 [pe_link_system.py](../verification/pe_link_system.py) covers options, directives and errors with small
 programs. Their headers must be as LLD writes them, or GNU ld for its command line, and
 all linkers' programs must return the same number.
+[pe_link_dlls.py](../verification/pe_link_dlls.py) compares export tables and import libraries with
+LLD's for each machine. On x64 and i386, programs that every linker makes with the libraries of every other have to run.
+It also covers DLLs as inputs, data without `dllimport` and delayed loading.
 
 ## Exceptions
 
@@ -129,7 +215,7 @@ out the directory, so that no exception was caught.
 
 The corpus covers C++ exceptions of GCC and Clang, those of Microsoft's ABI with
 their handlers in `vcruntime140.dll`, `__try`, and unwinding through every kind of frame.
-Programs that throw across a DLL need stream 35, and shared libstdc++ needs stream 37.
+It also covers programs that throw across a DLL and those that use the shared libstdc++.
 
 Clang calls the group of a weak function `F` `.weak.F.default.G`. `.pdata$F` then belongs
 to the code in `.text$F`. The audit found that `--gc-sections` dropped such rows.
@@ -152,10 +238,8 @@ one are an error. These things differ from x64:
 
 These are errors:
 
-- DLL output and exports (stream 35), and delayed loading.
-- Data of a DLL that is used without `dllimport`. Shared libstdc++ needs this, so
-  C++ programs link only with `-static` (stream 37).
-- `/debug`, since PDB files are not planned. DWARF sections are kept.
+- Statements of a definition file other than `LIBRARY`, `NAME`, `EXPORTS`, `VERSION`, `HEAPSIZE`,
+  `STACKSIZE` and `BASE=`, and the export of an absolute symbol.
 - Exception rows that overlap, as LLVM 18 writes for `.seh_startchained`. Windows' binary
   search then misses part of the outer function. LLD and Bald copy them.
 - `/guard:cf` and `/guard:ehcont`.
@@ -166,5 +250,5 @@ These are errors:
 The directory of the load configuration is set only if an object of the link already defines
 `_load_config_used`. LLD also takes it from LLVM-MinGW's library. Programs run without it.
 
-The output has no COFF symbol table. Resources must come from one object file,
+Resources must come from one object file,
 since resource trees are not merged. The audit rejects the result otherwise.

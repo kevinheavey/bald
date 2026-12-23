@@ -41,7 +41,7 @@ def Closed (live pool : List Object) : Prop :=
 inductive Trace (mode : ArchiveMode) : List Object → List Object → List Object → Prop
   | stop {live pool} : Settled mode live pool → Trace mode live pool live
   | step {live pool o result} : Pull mode live pool o →
-      Trace mode (live ++ [o]) (pool.erase o) result → Trace mode live pool result
+      Trace mode (live ++ [o]) (remainder mode pool o) result → Trace mode live pool result
 
 abbrev Input.extraction (i : Input) (os : List Object) :=
   Trace i.mode i.regular i.archive os
@@ -117,7 +117,7 @@ theorem drain_trace (mode : ArchiveMode) (n : Nat) (live pool : List Object) (fu
     · rename_i o h
       have hp := (next_iff _ _ _ _).mp h
       refine .step hp (ih _ _ ?_)
-      rw [List.length_erase_of_mem hp.member]
+      rw [(remainder_perm ..).length_eq,List.length_erase_of_mem hp.member]
       omega
 
 theorem Trace.unique {mode live pool result} (t : Trace mode live pool result) :
@@ -131,7 +131,7 @@ theorem Trace.unique {mode live pool result} (t : Trace mode live pool result) :
     cases pool with
     | nil => simpa using pull.member
     | cons h rest =>
-      rw [List.length_erase_of_mem pull.member,List.length_cons,Nat.add_sub_cancel] at ih
+      rw [(remainder_perm ..).length_eq,List.length_erase_of_mem pull.member,List.length_cons,Nat.add_sub_cancel] at ih
       simp only [List.length_cons,drain,(next_iff _ _ _ _).mpr pull,ih]
 
 theorem select_exact (i : Input) (os : List Object) : select i = os ↔ i.extraction os := by
@@ -156,7 +156,7 @@ theorem Trace.settled {mode live pool result} (t : Trace mode live pool result) 
     · simp [h]
     · by_cases eq : x = o
       · simp [eq]
-      · exact List.mem_append.mpr (.inr ((List.mem_erase_of_ne eq).mpr h))
+      · exact List.mem_append.mpr (.inr ((remainder_perm ..).mem_iff.mpr ((List.mem_erase_of_ne eq).mpr h)))
 
 theorem Trace.closed {mode live pool result} (t : Trace mode live pool result) :
     Closed result (live ++ pool) := by

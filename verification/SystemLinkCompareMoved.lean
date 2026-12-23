@@ -22,8 +22,6 @@ def Fixed (v : View) (ws : List (Nat × Nat)) (a n flags : Nat) : Prop :=
     (v.access.any fun (s,f,_) => s.kind == 1 && f &&& 2 != 0 && s.vaddr < a+n && a < s.vaddr+s.memsz) = false ∧
     ∀ w ∈ ws, w.1+w.2 ≤ a ∨ a+n ≤ w.1
 
-instance (v ws a n flags) : Decidable (Fixed v ws a n flags) := by unfold Fixed; infer_instance
-
 /-- Where a jump instruction with this displacement leads from address `a`. -/
 def jumpTarget (a displacement : Nat) : Nat :=
   (a+5+displacement+(if displacement < 2^31 then 0 else 2^64-2^32)) % 2^64
@@ -42,21 +40,21 @@ structure Relay (v : View) (b : ByteArray) (ws : List (Nat × Nat)) where
   leads : body = jumpTarget (start+(landing guarded).length) (number b (position+(landing guarded).length+1) 4)
   fixed : Fixed v ws start ((landing guarded).length+5) 5
 
-def Relay.size {v b ws} (r : Relay v b ws) : Nat := (landing r.guarded).length+5
+variable {v : View} {ws : List (Nat × Nat)}
 
-private def relayWith (v : View) (b : ByteArray) (ws : List (Nat × Nat)) (a : Nat) (guarded : Bool) : Option (Relay v b ws) :=
+def Relay.size {b} (r : Relay v b ws) : Nat := (landing r.guarded).length+5
+
+private def relayWith (b : ByteArray) (still : ∀ a n flags, Option (PLift (Fixed v ws a n flags))) (a : Nat) (guarded : Bool) : Option (Relay v b ws) :=
   match h : v.offset b a ((landing guarded).length+5) with
   | none => none
   | some p =>
     if code : Holds b p (landing guarded ++ [0xe9]) then
-      if fixed : Fixed v ws a ((landing guarded).length+5) 5 then
-        some ⟨a,guarded,p,_,h,code,rfl,fixed⟩
-      else none
+      (still a ((landing guarded).length+5) 5).map fun fixed => ⟨a,guarded,p,_,h,code,rfl,fixed.down⟩
     else none
 
-/-- The relay at an address, if there is one. -/
-def relayAt (v : View) (b : ByteArray) (ws : List (Nat × Nat)) (a : Nat) : Option (Relay v b ws) :=
-  (relayWith v b ws a true).or (relayWith v b ws a false)
+/-- The relay at an address, if there is one. `still` finds out whether bytes can change. -/
+def relayAt (b : ByteArray) (still : ∀ a n flags, Option (PLift (Fixed v ws a n flags))) (a : Nat) : Option (Relay v b ws) :=
+  (relayWith b still a true).or (relayWith b still a false)
 
 /-- The input has a jump here itself, perhaps through the GOT. Linkers relax that to a direct one. -/
 def jumps (d : Contribution) (off : Nat) : Bool :=

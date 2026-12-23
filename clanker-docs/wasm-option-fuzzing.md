@@ -73,6 +73,8 @@ Runs on 2026-12-22 and 23, with wasm-ld 23, 2 to 4 jobs and a new seed each time
 | 10 minutes | about 1,800 | The seventh bug |
 | 40 minutes | about 8,300 | The eighth bug, and two effects of known differences |
 | 60 minutes | about 16,200 | No bug; one difference that was not yet in PARITY.md, and one effect of a known one |
+| 60 minutes | about 13,200 | The ninth bug |
+| 60 minutes, with all the fixes | about 11,300 | None |
 
 Bugs in Bald, each fixed with a test:
 
@@ -88,6 +90,7 @@ Bugs in Bald, each fixed with a test:
 8. `--wrap=f` did nothing if only an archive member named `f`, and a file after the archive also defined
    what that member was extracted for. The campaign first took this for a known difference. A Lean checker
    refused the module, so two rules that excused missing wrappers are gone.
+9. Archive members that wasm-ld leaves out stayed in the output if they refer to each other.
 
 Mistakes in the Lean checkers and linker, also fixed: constructors with `-u`, `--export-all` and `--export-if-defined`,
 `--import-memory=NAME`, `--max-memory=0`, exports of missing names, `--wrap` of missing functions, weak references with

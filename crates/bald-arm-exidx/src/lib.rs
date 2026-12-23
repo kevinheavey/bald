@@ -336,17 +336,18 @@ fn in_prel31(target: u64, place: u64) -> bool {
     (-0x4000_0000..0x4000_0000).contains(&delta)
 }
 
-fn text_end(outsecs: &[OutputSection], table: Option<u64>) -> Option<u64> {
+fn text_end(outsecs: &[OutputSection], table: u64) -> Option<u64> {
     outsecs
         .iter()
         .filter(|s| s.flags & (SHF_ALLOC | SHF_EXECINSTR) == SHF_ALLOC | SHF_EXECINSTR)
         .map(|s| s.addr + s.size)
-        .filter(|&end| table.is_none_or(|at| in_prel31(end, at)))
+        .filter(|&end| in_prel31(end, table))
         .max()
 }
 
-/// LLD excludes distant undescribed code from its unwind table. Addresses
-/// are now known; shrink its synthetic reservation and replay the script.
+/// Undescribed code too far from the table for a PREL31 field needs no
+/// entry: the unwinder finds none, or the terminating CANTUNWIND before it.
+/// Addresses are now known; drop those from the reservation.
 pub fn refine(
     par: &bald_par::Par,
     files: &[FileRef],
@@ -373,7 +374,7 @@ pub fn refine(
         .into_iter()
         .filter(|&(output, offset)| !in_prel31(outsecs[output].addr + offset, table))
         .collect();
-    let terminated = text_end(outsecs, Some(table)).is_some();
+    let terminated = text_end(outsecs, table).is_some();
     if distant.is_empty() && terminated {
         return false;
     }
@@ -392,8 +393,9 @@ pub fn refine(
     true
 }
 
+/// The address a PREL31 field at `at` names, which wraps at 4 GiB.
 fn prel31(word: u32, at: u64) -> u64 {
-    at.wrapping_add((((word << 1) as i32) >> 1) as i64 as u64)
+    u64::from((at as u32).wrapping_add((((word << 1) as i32) >> 1) as u32))
 }
 
 /// Rewrite the relocated tables in `out` (indexed by file offset) sorted by
@@ -483,13 +485,13 @@ pub fn finish(
             tables[table].push(entry);
         }
     }
-    let table_address = lld.then_some(outsecs[exidx].addr);
+    let table_address = outsecs[exidx].addr;
     tables[exidx].extend(
         uncovered(par, files, placements, outsecs, &FxHashMap::default(), (!folded.is_empty()).then_some(folded))
             .iter()
             .map(|&(output, offset)| (outsecs[output].addr + offset, EXIDX_CANTUNWIND, None, false))
             .chain((thunks.iter()).map(|&thunk| (thunk & !1, EXIDX_CANTUNWIND, None, true)))
-            .filter(|&(function, ..)| table_address.is_none_or(|at| in_prel31(function, at))),
+            .filter(|&(function, ..)| in_prel31(function, table_address)),
     );
     let text_end = text_end(outsecs, table_address);
     for (table, mut entries) in tables.into_iter().enumerate() {

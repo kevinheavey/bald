@@ -1,5 +1,6 @@
 import PeLinkWrite
 import PeLinkImageRuntime
+import PeLinkRead
 
 /-! What a finished file has to be, given the inputs and the plan. The check
 reads the file from its headers on, as Windows does, and sees nothing of the
@@ -7,6 +8,7 @@ writer's work but the bytes. -/
 namespace PeLink
 deriving instance DecidableEq for Comdat
 deriving instance DecidableEq for Section
+deriving instance DecidableEq for Export
 end PeLink
 
 namespace PeLink.Link
@@ -60,7 +62,7 @@ instance (b : ByteArray) (v : View) (p : Part) : Decidable (SlotsFilled b v p) :
 slot that `__imp_` names. -/
 def imports (x : Plan) (v : View) (r : Record) : Bool :=
   (x.index[(r.file,slotSection)]?).any fun a => v.imports.toList.any fun m =>
-    m.library == r.source.library && m.delayed == false && m.slots.toList.contains (a,r.source.source)
+    m.library == r.source.library && m.delayed == x.job.delays r.source.library && m.slots.toList.contains (a,r.source.source)
 
 /-- Two parts of one output section are in order of their names. -/
 def Sorted (j : Job) (p q : Part) : Prop :=
@@ -71,9 +73,9 @@ instance (j : Job) (p q : Part) : Decidable (Sorted j p q) := inferInstanceAs (D
 /-- What the headers have to say. -/
 structure Headed (x : Plan) (v : View) : Prop where
   machine : v.machine = x.job.target
-  program : v.library = false
+  library : v.library = x.job.library
   base : v.base = x.job.base
-  entry : v.entry = some x.entry
+  entry : v.entry = x.entry
   subsystem : some v.subsystem = x.job.subsystem
   protections : v.protections = x.job.protections
   fixed : v.fixed = x.job.fixed
@@ -81,7 +83,7 @@ structure Headed (x : Plan) (v : View) : Prop where
   heap : v.heap = x.job.heap
 
 instance (x : Plan) (v : View) : Decidable (Headed x v) :=
-  decidable_of_iff (v.machine = x.job.target ∧ v.library = false ∧ v.base = x.job.base ∧ v.entry = some x.entry ∧
+  decidable_of_iff (v.machine = x.job.target ∧ v.library = x.job.library ∧ v.base = x.job.base ∧ v.entry = x.entry ∧
       some v.subsystem = x.job.subsystem ∧ v.protections = x.job.protections ∧ v.fixed = x.job.fixed ∧
       v.stack = x.job.stack ∧ v.heap = x.job.heap)
     ⟨fun ⟨a,b,c,d,e,f,g,h,i⟩ => ⟨a,b,c,d,e,f,g,h,i⟩,fun ⟨a,b,c,d,e,f,g,h,i⟩ => ⟨a,b,c,d,e,f,g,h,i⟩⟩
@@ -93,6 +95,10 @@ def TlsHeld (v : View) (p : Part) : Prop :=
     v.tls.any fun t => decide (t.start ≤ p.address ∧ (p.stop ≤ t.stop ∨ p.address = t.stop) ∧ p.section_.align.getD 16 ≤ t.align) = true
 
 instance (v : View) (p : Part) : Decidable (TlsHeld v p) := inferInstanceAs (Decidable (_ → _ → _))
+
+/-- The export directory offers exactly what was asked for. -/
+def Offers (x : Plan) (v : View) : Prop :=
+  if x.job.exports.isEmpty then v.exportName = none else v.exportName = some x.job.name ∧ x.offers = .ok v.exports.toList
 
 /-- The slots of imports, which the loader writes. -/
 def Part.isSlots (p : Part) : Bool := p.section_.name.startsWith ".idata$5"
@@ -112,6 +118,41 @@ instance (x : Plan) (f : Nat) (o : ObjectFile) (n : Nat) (s : Section) : Decidab
       | .inside m => (x.index[(f,m)]?).isSome → (x.index[(f,n)]?).isSome
       | _ => True) := by split <;> infer_instance
   infer_instance
+
+/-- The symbols of a finished file, as debuggers and backtraces read them. -/
+def symbolsOf (b : ByteArray) : Result (List Plan.Row) := do
+  let table := Elf.number b (signature b+12) 4
+  if table = 0 then return []
+  let h : Header := ⟨none,0,0,table,Elf.number b (signature b+16) 4,18⟩
+  return ((← rowsFrom b h 0 (Array.mkEmpty h.rows)).map fun r => ⟨r.name,r.sect.toNat,r.value,r.type/16%16 == 2,r.storage⟩).toList
+
+/-- The list that the runtime finds between two addresses. It is empty or
+starts with the words 0, 0 and 1. -/
+def correctionsIn (mem : Nat → Nat) (start stop : Nat) : Option (List Plan.Correction) :=
+  let word := fun a => value (Store.read mem a 4)
+  let row := fun i => (⟨word (start+12*i),word (start+12*i+4),word (start+12*i+8)/8⟩ : Plan.Correction)
+  if start = stop then some [] else
+  if word start ≠ 0 ∨ word (start+4) ≠ 0 ∨ word (start+8) ≠ 1 ∨ stop < start ∨ (stop-start)%12 ≠ 0 then none
+  else some ((List.range ((stop-start)/12-1)).map fun i => row (i+1))
+
+/-- What the runtime's list has to be. -/
+structure Corrected (x : Plan) (b : ByteArray) (v : View) (start stop : Nat) (cs : List Plan.Correction) : Prop where
+  planned : x.corrections = .ok cs
+  /-- The list has these fields, in some order. -/
+  listed : ∃ l, correctionsIn (v.mapped b).byte start stop = some l ∧
+    (l.mergeSort fun a b => decide (a.field ≤ b.field)) = cs
+  apart : Layout.separate 0 (cs.map fun c => (c.field,c.width)) = true
+  /-- Neither the loader nor a correction changes the list. -/
+  quiet : (∀ a ∈ v.startupWrites, Apart (a,v.machine.width) (start,stop-start)) ∧ ∀ c ∈ cs, Apart (c.field,c.width) (start,stop-start)
+  /-- The loader fills each slot, and no correction changes one. -/
+  filled : ∀ c ∈ cs, c.slot ∈ v.slots false
+  slots : ∀ p ∈ x.parts.toList, p.isSlots = true → ∀ q ∈ p.section_.fixups.toList,
+    x.resolved.isAutomatic p.piece.1 q.target = false
+
+/-- The range of the runtime's list. Only MinGW links have one. -/
+def Plan.list (x : Plan) : Nat × Nat :=
+  let at_ := fun name => (x.named (x.job.target.decorate name)).getD 0
+  (at_ "__RUNTIME_PSEUDO_RELOC_LIST__",at_ "__RUNTIME_PSEUDO_RELOC_LIST_END__")
 
 /-- What a successful link means for its output. `PeLinkProofs` draws
 conclusions about the running program. -/
@@ -149,9 +190,16 @@ structure Facts (x : Plan) (b : ByteArray) (v : View) (r : Runtime) : Prop where
   /-- Imports are written nowhere else. -/
   slotted : ∀ a ∈ v.slots false, ∃ p ∈ x.parts.toList, p.isSlots = true ∧ p.address ≤ a ∧ a+v.machine.width ≤ p.stop
   imported : ∀ i ∈ x.records.toList, imports x v i = true
+  /-- Only the DLLs that the job asks for are loaded late. -/
+  delayed : ∀ m ∈ v.imports.toList, m.delayed = true → x.job.delays m.library = true
   /-- The directory that the C runtime defines is the one that Windows uses. -/
   threads : v.directory 9 = x.threads
   template : ∀ p ∈ x.parts.toList, TlsHeld v p
+  exports : Offers x v
+  /-- The symbol table names the places that the inputs name. -/
+  symbols : symbolsOf b = .ok x.rowsOfSymbols
+  /-- The runtime corrects exactly the uses of data that is imported automatically. -/
+  corrected : ∃ cs, Corrected x b v x.list.1 x.list.2 cs
 
 /-- Check something for each element. -/
 def every {P : α → Prop} (check : (a : α) → Result (PLift (P a))) : (l : List α) → Result (PLift (∀ a ∈ l, P a))
@@ -191,6 +239,25 @@ private def tablePart (x : Plan) (p : Part) :
     let ok ← relocated x p d
     return ⟨fun _ => ⟨d,h,ok.down⟩⟩
   else return ⟨fun a => absurd a u⟩
+
+private def corrected (x : Plan) (b : ByteArray) (v : View) (start stop : Nat) :
+    Result (PLift (∃ cs, Corrected x b v start stop cs)) :=
+  match h : x.corrections with
+  | .error e => throw e
+  | .ok cs => do
+    let some ⟨l,hl⟩ := (match _h : correctionsIn (v.mapped b).byte start stop with
+      | some l => some ⟨l,rfl⟩
+      | none => none : Option {l // correctionsIn (v.mapped b).byte start stop = some l}) | throw "bad list of runtime corrections"
+    let same ← rule ((l.mergeSort fun a b => decide (a.field ≤ b.field)) = cs) "the runtime corrects the wrong fields"
+    let far ← rule (Layout.separate 0 (cs.map fun c => (c.field,c.width)) = true) "runtime corrections overlap"
+    let quiet ← rule ((∀ a ∈ v.startupWrites, a+v.machine.width ≤ start ∨ start+(stop-start) ≤ a) ∧
+      ∀ c ∈ cs, c.field+c.width ≤ start ∨ start+(stop-start) ≤ c.field) "the list of runtime corrections is changed"
+    let known := Std.HashSet.ofList (v.slots false)
+    let filled ← rule (∀ c ∈ cs, known.contains c.slot = true) "automatic import without a slot"
+    let slots ← rule (∀ p ∈ x.parts.toList, p.isSlots = true → ∀ q ∈ p.section_.fixups.toList,
+      x.resolved.isAutomatic p.piece.1 q.target = false) "an import table is imported"
+    return ⟨cs,h,⟨l,hl,same.down⟩,far.down,quiet.down,
+      fun c hc => by simpa [known] using filled.down c hc,slots.down⟩
 
 private def named (x : Plan) (p : Part) (r : Result α) : Result α := label (x.describe p none) r
 
@@ -253,8 +320,13 @@ def audit (x : Plan) (b : ByteArray) : Result {y : View × Runtime // Facts x b 
   let slotted ← rule (∀ a ∈ v.slots false, filled.any (fun p => decide (p.address ≤ a ∧ a+v.machine.width ≤ p.stop)) = true)
     "an import is written outside the import tables"
   let imported ← rule (∀ i ∈ x.records.toList, imports x v i = true) "an import has the wrong slot"
+  let delayed ← rule (∀ m ∈ v.imports.toList, m.delayed = true → x.job.delays m.library = true) "a DLL is loaded late"
   let threads ← rule (v.directory 9 = x.threads) "wrong thread-local directory"
   let template ← every (fun p => named x p (rule (TlsHeld v p) "outside the thread-local template")) x.parts.toList
+  let exported ← rule (if x.job.exports.isEmpty then v.exportName = none else
+    v.exportName = some x.job.name ∧ x.offers.toOption = some v.exports.toList) "wrong export directory"
+  let symbols ← rule ((symbolsOf b).toOption = some x.rowsOfSymbols) "wrong symbol table"
+  let corrected ← corrected x b v x.list.1 x.list.2
   have exact {α : Type} {y : Result α} {a : α} (h : y.toOption = some a) : y = .ok a := by
     cases y <;> simp_all [Except.toOption]
   return ⟨(v,r),sound,runtime,unwind,tls,headed.down,kept.down,own.down,indexed.down,sized.down,apart.down,aligned.down,held.down,names.down,
@@ -265,7 +337,12 @@ def audit (x : Plan) (b : ByteArray) : Result {y : View × Runtime // Facts x b 
       · rename_i f; simp only [f]; exact exact h,
     exact all.down,guarded.down,tables.down,⟨hs,exact handlers.down.1,handlers.down.2⟩,slots.down,fun a h => by
       obtain ⟨p,hp,le⟩ := List.any_eq_true.mp (slotted.down a h)
-      exact ⟨p,(List.mem_filter.mp hp).1,(List.mem_filter.mp hp).2,of_decide_eq_true le⟩,imported.down,threads.down,template.down⟩
+      exact ⟨p,(List.mem_filter.mp hp).1,(List.mem_filter.mp hp).2,of_decide_eq_true le⟩,imported.down,delayed.down,threads.down,template.down,by
+      have h := exported.down
+      unfold Offers
+      split at h
+      · rename_i f; simp only [f,ite_true]; exact h
+      · rename_i f; simp only [f]; exact ⟨h.1,exact h.2⟩,exact symbols.down,corrected.down⟩
 
 /-- Only bytes that pass the audit leave the linker. -/
 def Plan.emit (x : Plan) : Result {y : ByteArray × View × Runtime // Facts x y.1 y.2.1 y.2.2} := do

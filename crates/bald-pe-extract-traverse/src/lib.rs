@@ -1,4 +1,5 @@
 use anyhow::Result;
+use archive_extract::SymbolIds as _;
 use bald_archive_extract as archive_extract;
 use bald_coff_archive as coff_archive;
 use bald_pe_extract_types::{MemberKey, direct_object_key};
@@ -232,10 +233,10 @@ pub fn extract<'a>(
             suppresses,
         }
     };
-    let mut replay: rustc_hash::FxHashMap<(usize, u64), Arc<bald_pe_extract_queue::Parsed>> = Default::default();
-    for (index, (loc, object)) in retained_native_members.iter().enumerate() {
-        replay.insert(loc.location(), Arc::new(parsed(object, &summaries[eager_count + index], names)));
-    }
+    let mut replay = Default::default();
+    let retained: Vec<_> = (retained_native_members.iter().zip(&summaries[eager_count..]))
+        .map(|((member, object), symbols)| (member.location(), parsed(object, symbols, names)))
+        .collect();
     // Each object's member location, and the last pass's selection: a pass
     // replays the queue, so its members, not every pass's, are the result.
     let mut object_locs: Vec<Option<MemberKey>> = vec![None; objects.len()];
@@ -362,9 +363,6 @@ pub fn extract<'a>(
         eager.undefined.push(names.intern(entry.as_bytes()));
         eager.undefined.push(names.intern(if exports.i386 { b"__load_config_used" } else { b"_load_config_used" }));
         eager.undefined.extend(decorated_roots.ordered.iter().copied());
-        if !exports.gnu {
-            eager.undefined.extend(alternate_roots.ordered.iter().copied());
-        }
         eager.undefined.extend(runtime_roots.iter().copied());
 
         // Continue the completed graph instead of rebuilding every loaded member's
@@ -431,14 +429,14 @@ pub fn extract<'a>(
                 .collect();
             let defined: Vec<usize> = (eager.defined.iter().copied())
                 .filter(|id| !archive_claims.contains(id) && !weak.contains(id))
+                .chain(retained.iter().flat_map(|(_, parsed)| {
+                    let symbols = &parsed.symbols;
+                    symbols.defined.iter().chain(symbols.additional_defined()).copied()
+                }))
                 .collect();
-            // The queue references fallbacks and optional roots at lld-link's points.
-            let queued: rustc_hash::FxHashSet<usize> =
-                aliases.alternates().iter().filter_map(|(_, to)| names.lookup(to)).chain(optional.clone()).collect();
-            let stage_two: Vec<usize> = (eager.undefined.iter().copied())
-                .filter(|id| !(alternate_roots.ordered.contains(id) && queued.contains(id)))
-                .chain(helper_root)
-                .collect();
+            // Fallbacks and optional names are no roots: the queue references
+            // them itself, at lld-link's points.
+            let stage_two = eager.undefined.iter().copied().chain(helper_root).collect();
             PreparedWalk::Lld {
                 symbol_count: names.symbol_count(),
                 eager_parsed,
@@ -536,10 +534,12 @@ pub fn extract<'a>(
                     )
                     .collect();
                 steps.sort_by_key(|&(slot, _)| slot);
+                // lld-link keeps what it loaded before code generation.
+                let loaded = retained.iter().map(|(member, parsed)| queue::Step::Loaded(*member, parsed));
                 let walk = queue::Walk {
                     symbol_count,
                     defined: queue_defined,
-                    command_line: steps.into_iter().map(|(_, step)| step).collect(),
+                    command_line: steps.into_iter().map(|(_, step)| step).chain(loaded).collect(),
                     deferred_libraries: &deferred_libraries,
                     stage_two: &stage_two,
                     // Each round replays the queue with every library known so far,
@@ -748,7 +748,7 @@ pub fn extract<'a>(
         }
     }
     if let Some((selection, stage_one)) = selection {
-        let (kept, early) = selected_objects(&object_locs, &selection, stage_one);
+        let (kept, early) = bald_pe_extract_member::selected_objects(&object_locs, &selection, stage_one);
         cache.stage_one = Some((early, Vec::new()));
         let mut taken: Vec<Option<ParsedCoff<'a>>> = objects.into_iter().map(Some).collect();
         objects = kept.into_iter().filter_map(|i| taken[i].take()).collect();
@@ -762,40 +762,6 @@ pub fn extract<'a>(
     }
     phase("pe-archive-extract");
     Ok((objects, imports))
-}
-
-/// The command line's objects, then the last pass's members in load order.
-/// Only objects appear in `at`. Count the first stage in that same walk so
-/// imports contribute to neither the object order nor the stage boundary.
-fn selected_objects(
-    locations: &[Option<MemberKey>],
-    selection: &[(usize, u64)],
-    stage_one: usize,
-) -> (Vec<usize>, usize) {
-    let mut at = rustc_hash::FxHashMap::default();
-    for (index, loc) in locations.iter().enumerate() {
-        if let Some(loc) = loc {
-            at.insert(loc.location(), index);
-        }
-    }
-    let mut kept: Vec<_> = (0..locations.len()).filter(|&i| locations[i].is_none()).collect();
-    let (early, late) = selection.split_at(stage_one);
-    let position = |loc: &(usize, u64)| at.get(loc).copied();
-    kept.extend(early.iter().filter_map(position));
-    let boundary = kept.len();
-    kept.extend(late.iter().filter_map(position));
-    (kept, boundary)
-}
-
-#[test]
-fn selection_counts_only_objects_before_the_late_roots() {
-    let locations = [None, MemberKey::new((2, 8)), MemberKey::new((1, 0)), MemberKey::new((2, 16))];
-    // An import, the /START-LIB object, another import, then a late object.
-    // The old pass's member at (2, 16) is absent from the final selection.
-    let selection = [(3, 8), (1, 0), (3, 16), (2, 8)];
-    for (stage, count) in [1, 1, 2, 2, 3].into_iter().enumerate() {
-        assert_eq!(selected_objects(&locations, &selection, stage), (vec![0, 2, 1], count));
-    }
 }
 
 fn check_inputs(paths: usize, datas: usize, objects: usize, slots: usize) -> Result<()> {

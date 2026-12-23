@@ -27,7 +27,7 @@ inductive Justifies (name : Names) (mode : ArchiveMode) :
   | stop {live pool} : Settled mode live pool → Justifies name mode live pool live []
   | step {live pool d obj result rest} :
       First (Eligible mode live) (probes mode live pool) (d,obj) →
-      Justifies name mode (live ++ [obj]) (pool.erase obj) result rest →
+      Justifies name mode (live ++ [obj]) (remainder mode pool obj) result rest →
       Justifies name mode live pool result (⟨name d.owner,name obj,d.ref.key⟩ :: rest)
 
 theorem Justifies.count {name mode live pool result events}
@@ -45,7 +45,7 @@ def explain (name : Names) (mode : ArchiveMode) : Nat → List Object → List O
     match choose mode live pool with
     | none => []
     | some (d,obj) =>
-      ⟨name d.owner,name obj,d.ref.key⟩ :: explain name mode n (live ++ [obj]) (pool.erase obj)
+      ⟨name d.owner,name obj,d.ref.key⟩ :: explain name mode n (live ++ [obj]) (remainder mode pool obj)
 
 theorem justify (name : Names) (mode : ArchiveMode) (n : Nat) (live pool : List Object)
     (fuel : pool.length ≤ n) :
@@ -62,7 +62,7 @@ theorem justify (name : Names) (mode : ArchiveMode) (n : Nat) (live pool : List 
       obtain ⟨d,obj⟩ := p
       have first := (choose_iff ..).mp demand
       refine .step first (ih _ _ ?_)
-      rw [List.length_erase_of_mem (Pull.member (mode := mode) (live := live) ⟨d,first⟩)]
+      rw [(remainder_perm ..).length_eq,List.length_erase_of_mem (Pull.member (mode := mode) (live := live) ⟨d,first⟩)]
       omega
 
 def visible (i : Input) (name : Names) (live : List Object) :=

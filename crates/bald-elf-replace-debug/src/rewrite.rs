@@ -80,21 +80,38 @@ fn gone(old: &Old, described: bool) -> impl Iterator<Item = &(Vec<u8>, u64, u64)
     all.iter().filter(|(name, _, _)| RECORDED.contains(&name.as_slice()))
 }
 
+/// Where the definition of `name` is, if the one object `k` has lost to it.
+fn winner(plan: &Plan, k: usize, name: &[u8]) -> Option<u64> {
+    if plan.defined[k].contains_key(name) {
+        return None;
+    }
+    let laid = plan.defined.iter().find_map(|names| names.get(name)).map(|pinned| pinned.address);
+    laid.or_else(|| plan.globals.get(name).map(|global| global.value))
+}
+
 /// Resolve a relocation in an appended debug contribution.
 #[inline(always)]
 fn resolve_symbol(
     object: &Object<'_>,
     old: &Old,
-    laid: &bald_elf_replace_plan::Laid,
+    (plan, k): (&Plan, usize),
     sections: &[usize],
     starts: &[(usize, u64)],
     s: usize,
 ) -> Result<Resolved, String> {
     let symbol = (object.symbols.get(s)).ok_or("a debug relocation names no symbol")?;
+    let laid = &plan.objects[k];
     let section = symbol.shndx as usize;
     if symbol.in_section() {
         if let Some(j) = sections.iter().position(|&i| i == section) {
             return Ok(Resolved::Offset(starts[j].1 + symbol.value));
+        }
+        // The program uses another object's: a weak definition it overrides
+        // is still placed, but is not the variable.
+        if symbol.binding() != STB_LOCAL
+            && let Some(address) = winner(plan, k, object.symbol_name(s))
+        {
+            return Ok(Resolved::Address(address));
         }
         // What an unchanged object has in the image stays where it is.
         if let Some(&address) = old.present.as_ref().and_then(|present| present.get(&section)) {
@@ -243,8 +260,7 @@ pub fn rewrite(
     let tls = plan.template.map(|template| template.start).or(tls);
     let mut recorded = Vec::with_capacity(objects.len());
     for (k, (object, old)) in objects.iter().enumerate() {
-        let laid = &plan.objects[k];
-        let resolve = |s| resolve_symbol(object, old, laid, &sections[k], &starts[k], s);
+        let resolve = |s| resolve_symbol(object, old, (plan, k), &sections[k], &starts[k], s);
         let mut own = Vec::new();
         for (j, &i) in sections[k].iter().enumerate() {
             let (o, start) = starts[k][j];

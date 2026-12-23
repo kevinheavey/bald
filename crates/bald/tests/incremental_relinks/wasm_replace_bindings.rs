@@ -536,3 +536,155 @@ fn members_with_embedded_bitcode_are_re_placed() {
     assert!(edit(&others, &archive, &args, &calls("m() + 2 * f()"), &calls("f() + 3 * m()")));
     assert!(edit(&others, &archive, &args, &calls("m() + f()"), &calls("m() + f() + N()")));
 }
+
+/// A member the edit no longer requests takes the features and producers
+/// only it has away from the module's sections, even after an edit took
+/// them from a unit.
+#[test]
+fn a_member_takes_its_features_and_producers_away() {
+    if !tools() || Command::new("llvm-objcopy").arg("--version").output().is_err() {
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let features = [("", "plain"), ("__attribute__((target(\"simd128\"))) ", "simd")];
+    let dead = "int N(void); int unused(void) { return N(); } ";
+    let calls = [("int N(void); ", "N()", "calls"), (dead, "5", "dead"), ("", "5", "alone")];
+    for (target, features) in features {
+        compile(dir, &format!("m-{features}"), &format!("{target}int N(void) {{ return 5; }}"));
+        for (declares, value, calls) in calls {
+            let stem = format!("{calls}-{features}");
+            compile(dir, &stem, &format!("{declares}{target}{VAL} {{ return {value}; }}"));
+            let mut strip = Command::new("llvm-objcopy");
+            strip.current_dir(dir).args([
+                "--remove-section=producers",
+                &format!("{stem}.o"),
+                &format!("{stem}-none.o"),
+            ]);
+            assert!(strip.status().unwrap().success());
+        }
+    }
+    let archive = |member: &str| {
+        std::fs::copy(dir.join(format!("{member}.o")), dir.join("m.o")).unwrap();
+        let _ = std::fs::remove_file(dir.join("lib.a"));
+        assert!(Command::new("llvm-ar").current_dir(dir).args(["rcs", "lib.a", "m.o"]).status().unwrap().success());
+    };
+    std::fs::create_dir(dir.join("scratch")).unwrap();
+    // Each: the member, the unit of each link, and whether the last link's
+    // edit can be re-placed.
+    for (member, units, placed) in [
+        ("m-simd", &["calls-plain", "alone-plain"][..], false),
+        ("m-simd", &["calls-simd", "calls-plain", "alone-plain"], false),
+        // The member goes first, and then the unit's own use.
+        ("m-simd", &["calls-simd", "alone-simd", "alone-plain"], false),
+        // Dead code selects the member too, though it keeps none of it.
+        ("m-simd", &["dead-plain", "alone-plain"], false),
+        ("m-simd", &["dead-simd", "alone-simd"], true),
+        ("m-simd", &["calls-simd", "alone-simd"], true),
+        ("m-plain", &["calls-plain-none", "alone-plain-none"], false),
+        ("m-plain", &["calls-plain", "calls-plain-none", "alone-plain-none"], false),
+        ("m-plain", &["calls-plain", "alone-plain"], true),
+    ] {
+        archive(member);
+        let _ = std::fs::remove_file(dir.join("out.wasm"));
+        let mut log = String::new();
+        for unit in units {
+            std::fs::copy(dir.join(format!("{unit}.o")), dir.join("a.rcgu.o")).unwrap();
+            let args = ["--no-entry", "a.rcgu.o", "lib.a"];
+            let relink = link(dir, "out.wasm", &args);
+            log = String::from_utf8_lossy(&relink.stderr).into_owned();
+            assert!(relink.status.success() && link(dir, "scratch/out.wasm", &args).status.success(), "{log}");
+            for section in ["target_features", "producers"] {
+                let has = |path: &str| custom_section(&std::fs::read(dir.join(path)).unwrap(), section);
+                assert_eq!(has("out.wasm"), has("scratch/out.wasm"), "{member} {units:?} {unit} {section}: {log}");
+            }
+        }
+        assert_eq!(log.contains("replace-link"), placed, "{member} {units:?}: {log}");
+    }
+}
+
+/// An edit can rebuild a member of an rlib and drop the last request for it
+/// at once: its exports and custom sections go with it.
+#[test]
+fn a_rebuilt_member_an_edit_stops_requesting_leaves() {
+    if !tools() {
+        return;
+    }
+    let exports = |n: u32| format!("__attribute__((export_name(\"mm\"))) int mm(void) {{ return {n}; }}");
+    let custom = |n: u32| {
+        format!(
+            "__asm__(\".section .custom_section.foo,\\\"\\\",@\\n.ascii \\\"abc\\\"\\n.text\\n\"); int other(void) {{ return {n}; }}"
+        )
+    };
+    let plain = |n: u32| format!("int other(void) {{ return {n}; }}");
+    let builds: [(&dyn Fn(u32) -> String, bool); 3] = [(&exports, false), (&custom, false), (&plain, true)];
+    // Whether `a` requests the member from dead code or live, itself or
+    // through a member that leaves with it.
+    let units = [
+        format!("int N(void); int unused(void) {{ return N(); }} {VAL} {{ return 1; }}"),
+        format!("int N(void); {VAL} {{ return N(); }}"),
+    ];
+    for (part, placed) in builds {
+        for before in &units {
+            for chained in [false, true] {
+                let temp = tempfile::tempdir().unwrap();
+                let dir = temp.path();
+                std::fs::create_dir(dir.join("scratch")).unwrap();
+                let args = ["--no-entry", "a.rcgu.o", "lib.rlib"];
+                let mut log = String::new();
+                for (n, unit) in [(1, before.clone()), (2, format!("{VAL} {{ return 5; }}"))] {
+                    compile(dir, "a.rcgu", &unit);
+                    let calls = if chained { "int M(void) { return 7; }" } else { "int N(void) { return 7; }" };
+                    compile(dir, "m.rcgu", &format!("{} {calls}", part(n)));
+                    compile(
+                        dir,
+                        "n.rcgu",
+                        if chained { "int M(void); int N(void) { return M(); }" } else { "int L(void) { return 7; }" },
+                    );
+                    let _ = std::fs::remove_file(dir.join("lib.rlib"));
+                    let words = ["rcs", "lib.rlib", "m.rcgu.o", "n.rcgu.o"];
+                    assert!(Command::new("llvm-ar").current_dir(dir).args(words).status().unwrap().success());
+                    let relink = link(dir, "out.wasm", &args);
+                    log = String::from_utf8_lossy(&relink.stderr).into_owned();
+                    assert!(relink.status.success() && link(dir, "scratch/out.wasm", &args).status.success(), "{log}");
+                    let (out, scratch) = (dir.join("out.wasm"), dir.join("scratch/out.wasm"));
+                    assert_eq!(run(&out), run(&scratch), "{before} {chained}: {log}");
+                    let foo = |path: &Path| custom_section(&std::fs::read(path).unwrap(), "foo");
+                    assert_eq!(foo(&out), foo(&scratch), "{before} {chained}: {log}");
+                }
+                assert_eq!(log.contains("replace-link"), placed, "{before} {chained}: {log}");
+            }
+        }
+    }
+}
+
+/// The contents of the custom section `name`.
+fn custom_section(module: &[u8], name: &str) -> Option<Vec<u8>> {
+    let leb = |at: &mut usize| {
+        let (mut value, mut shift) = (0, 0);
+        loop {
+            let byte = module[*at];
+            *at += 1;
+            value |= usize::from(byte & 127) << shift;
+            shift += 7;
+            if byte < 128 {
+                return value;
+            }
+        }
+    };
+    let mut at = 8;
+    while at < module.len() {
+        let id = module[at];
+        at += 1;
+        let size = leb(&mut at);
+        let end = at + size;
+        if id == 0 {
+            let len = leb(&mut at);
+            if &module[at..at + len] == name.as_bytes() {
+                return Some(module[at + len..end].to_vec());
+            }
+        }
+        at = end;
+    }
+    None
+}

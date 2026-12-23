@@ -74,7 +74,9 @@ does anything else, the module is refused. The start function may also clear mem
 - The start function sets only globals that hold addresses. Memory is what the segments and it leave.
   The relocator writes only to such fields, or where nothing that is used stands.
 - A name that another module may replace is reached through an import, also from the file that defines it.
-  `Link.replaceable` says which: those that the module exports, unless `-Bsymbolic` is given.
+  `Link.replaceable` says which: those that the module exports, unless `-Bsymbolic` is given. Without shared memory,
+  thread-locals are not among them, as a loader cannot tell their addresses.
+- The bounds `__start_x` and `__stop_x` of a section with nothing in the module may be left to the loader, as wasm-ld does.
 - A name that a shared library on the command line supplies takes the place of a weak definition.
 
 `global_exact` draws out what this means for code that reads an address from a global. That the loader puts the right
@@ -84,7 +86,7 @@ addresses in the imports, clears the module's part of memory, and calls the relo
 
 All threads run the start function of the same module, on the same memory. With `--shared-memory` it has to do its
 work once, in whichever thread comes first. [`WasmLinkMeaningThreads`](../verification/WasmLinkMeaningThreads.lean) reads
-its code: `boot?` accepts only the form that wasm-ld gives it (`once`), and says what it writes to memory
+its code, with the code of the functions that it calls in place of the calls. `boot?` accepts only the form that wasm-ld gives it (`once`), and says what it writes to memory
 and globals. `byteAt` is memory after that. `Link.Begins` then requires that
 
 - shared memory has no active segments, as every thread would copy those over what others have changed;
@@ -95,7 +97,11 @@ and globals. `byteAt` is memory after that. `Link.Begins` then requires that
 
 `__wasm_init_tls` must copy the block as it was at the start to the address it is given, and make
 `__tls_base` and every global with the address of a thread-local lead there (`SetsUp`, `threadPointer`). An exported
-thread-local is an offset from `__tls_base`, with and without shared memory.
+thread-local is an offset from `__tls_base`, with and without shared memory. `dylink.0` flags it as one.
+
+In a module that a loader places, the flag and the block count from `__memory_base`. The loader is taken to have every thread
+call `__wasm_init_tls`, so globals need not lead to the first thread's copy before that. Addresses inside a thread-local
+are also stored then, and others by the relocator. Without shared memory there is one block, and `__tls_base` leads to it from the start.
 
 [`WasmLinkMeaningThreadsProofs`](../verification/WasmLinkMeaningThreadsProofs.lean) has an interpreter for these instructions, and proves that reading
 the code this way agrees with running it:
@@ -148,6 +154,9 @@ and on the flag becoming 2 after everything else is written. A thread that runs 
 - For a missing function's relative table index, wasm-ld 23 writes 0, which code turns into
   the first table entry. The checker rejects that. Bald writes the null address. The same goes for missing
   hidden data in a shared module, where wasm-ld writes `__memory_base`.
+- If a program at a fixed address does not export `__wasm_call_ctors`, wasm-ld 23 lets
+  `__wasm_apply_data_relocs` run the constructors first, which then see data without its addresses.
+  The checker rejects that. Bald [leaves them out](../crates/bald-wasm/PARITY.md).
 - `--export-all` exports `__wasm_call_ctors`, so exported commands no longer run the
   constructors themselves.
 - A reference to `__start_x` keeps no segment `x`. Clang marks those that are `used` to be
@@ -157,9 +166,15 @@ and on the flag becoming 2 after everything else is written. A thread that runs 
 - An archive member is loaded in the middle of the file that needs it. "First weak
   definition" therefore means first in reading order, not file order.
 
-- If something has to run constructors, wasm-ld has every exported function run them first. That includes `__wasm_init_tls`.
+- If something has to run constructors, wasm-ld 23 has every exported function run them first. That includes `__wasm_init_tls`,
+  so they use address 0 for the thread-locals of a new thread. The checker rejects that. Bald exports it as it is.
 - For a thread-local whose address code takes from a global, wasm-ld 23 stores only the offset in the first thread.
-  The checker rejects that. Bald stores the address.
+  The checker rejects that. Bald stores the address. In shared modules without `--shared-memory`, where no thread
+  calls `__wasm_init_tls`, wasm-ld gets `__tls_base` wrong too, and Bald does not.
+- A `static` function that is `used` can have the flag that exports a symbol. wasm-ld ignores it there, also with
+  `export_name`. Bald exports the latter. The checker accepts both.
+- `--export-all` also exports parts of the start-up code, such as `__wasm_apply_global_relocs`. The checker takes them for what they are
+  by name (`Link.Internal`) and says nothing about them.
 
 ## What is assumed
 
@@ -172,9 +187,6 @@ and on the flag becoming 2 after everything else is written. A thread that runs 
   without table symbols, table 0. LLVM's objects do.
 - The module is valid, which is stream 21's subject.
 - Debug sections are not compared.
-- If a program at a fixed address exports things but not `__wasm_call_ctors`, wasm-ld and Bald let
-  each exported function run the constructors, `__wasm_apply_data_relocs` too. Constructors then see data without its addresses.
-  The checker does not notice.
 
 `-r` is an error here. [Object files from `-r`](link-wasm.md#object-files-from--r) have their own
-statement. So is shared memory in modules that need a loader. [Stream 42](lean-linker-roadmap.md#streams-35-to-47-features) can extend it.
+statement.

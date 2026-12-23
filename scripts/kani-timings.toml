@@ -13,7 +13,6 @@
 
 # X106–X125. Rounded local Kani 0.68 estimates under concurrent load.
 # Include earlier harnesses when updating multi-proof suites.
-bald-layout-builtin-step = 20
 bald-macho-commands = 60
 bald-pe-driver-load = 55
 bald-lto-index = 45
@@ -38,7 +37,6 @@ bald-macho-linkedit = 50
 bald-args-pe-values = 35
 bald-pe-driver-lld-options = 75
 # Local suite time with two concurrent cache decoder checks.
-bald-output-record-copy = 120
 bald-input-format = 70
 # Scale 198 seconds in run 49757028071 by the local ratio (174 / 222)
 # with four workers and no preprocessing on the two lookups.
@@ -57,7 +55,6 @@ bald-parallel-write = 65
 bald-macho-patch-saved = 55
 bald-pdb-msf-write = 90
 # Includes the scans, traversal and loader induction (X81, X100, X104–X105, X126–X127).
-bald-output-build = 50
 bald-args-parse-a = 285
 # Scale the mean of runs 49621559645, 49626612068 and 49640437227
 # by the local time ratio after excluding backtrace formatting (143 / 362).
@@ -81,7 +78,6 @@ bald-args-diagnostics = 125
 bald-elf-replace-population = 80
 bald-pe-write-headers = 140
 bald-pe-incr-gaps = 127
-bald-input-selection = 116
 bald-args-pe-defaults = 110
 bald-macho-incr-slots-state = 55
 bald-elf-replace-unwind = 100
@@ -114,16 +110,13 @@ bald-driver-options = 55
 bald-elf-replace-reach = 50
 bald-gc-unwind = 40
 bald-input-cache-merge-scan = 10
-bald-input-dedup = 10
 bald-input-name = 50
-bald-input-patch-relocs = 15
 bald-lld-lto-options = 15
 bald-macho-core = 40
 bald-macho-fat = 60
 bald-pe-lto-support = 10
 bald-pe-pseudo-reloc = 45
 bald-pe-write-validate = 50
-bald-reproduce = 45
 bald-section-hints = 50
 bald-validate-slots = 10
 
@@ -185,7 +178,6 @@ gnu_low_must_fit_the_already_written_high = 10
 gnu_tails_terminate_without_a_shared_external = 10
 induction_keeps_every_unreachable_local_site = 10
 induction_preserves_checked_span_and_executable_count = 10
-lazy_got_places_the_first_writable_slot_on_the_protection_boundary = 20
 legacy_mov_preserves_its_neighbors = 10
 library_bounds_decline_only_escaping_writable_placements = 5
 lld_low_uses_its_label_without_the_addend = 5
@@ -288,7 +280,6 @@ decode_empty_at_start = 40
 decode_populated_after_empty = 40
 decode_populated_at_start = 45
 definitions_and_roots_reach_the_planner = 70
-dense_schedule_matches_serial_section_and_file_order = 30
 direct_writer_initializes_the_shared_branch_route = 60
 directory_recovers_each_byte = 30
 directory_word_reads_use_the_checked_decoder = 15
@@ -337,7 +328,6 @@ read_spans_require_alignment_and_a_complete_range = 5
 refinement_uses_semantic_identity = 10
 refused_archive_edits_leave_a_clean_snapshot_for_retry = 15
 relaxed_placements_use_only_final_extents = 15
-removed_indices_repair_all_boundaries = 5
 representative_results_expand_in_fragment_order = 25
 reserved_gather_uses_only_the_stream_prefix = 30
 resolved_import_precedes_the_implicit_table = 75
@@ -356,7 +346,6 @@ short_tail_preserves_order_and_neighbor = 40
 six_ranlib_rows_share_the_indexed_string_table = 50
 sixteen_pages_follow_free_ordinals = 45
 source_order_beats_worker_completion = 25
-spans_order_nonempty_sections_by_file_offset = 20
 split_runs_write_only_complete_export_lists = 115
 stale_fragment_edit_cannot_poison_a_retry = 20
 successive_materializations_retain_prior_slots = 60

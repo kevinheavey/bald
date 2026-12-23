@@ -1,6 +1,7 @@
 //! Report the sections newly removed by a GC sweep.
 use anyhow::Result;
 use bald_input_types::FileRef;
+use std::io::Write as _;
 /// Each file's section liveness, where the sweep recorded it.
 type Liveness<'a> = &'a [Option<Vec<bool>>];
 /// GNU ld (`elf_gc_sweep`) names only collected sections with a nonzero
@@ -14,6 +15,8 @@ pub fn collected_sections(
     gnu: bool,
     writer: &mut dyn std::io::Write,
 ) -> Result<()> {
+    // Standard error is unbuffered, and a report can have a line per function.
+    let mut writer = std::io::BufWriter::with_capacity(64 << 10, writer);
     if !gnu {
         for &file in commons {
             writeln!(writer, "removing unused section {}:(COMMON)", files[file].name)?;
@@ -50,5 +53,6 @@ pub fn collected_sections(
             writeln!(writer, "bald: removing unused section 'COMMON' in file '{}'", object.name)?;
         }
     }
+    writer.flush()?;
     Ok(())
 }

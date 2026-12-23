@@ -2,6 +2,7 @@ pub mod donors;
 pub mod rejected;
 use anyhow::{Context, Result};
 use bald_args_common::{Input, InputKind};
+use bald_dynamic::DsoRefKind;
 use bald_input as input;
 use bald_input_load::InputContext;
 use bald_input_types::{ExpandedInputs, RawInput};
@@ -168,10 +169,14 @@ pub fn check_shlib_undefined_with_action<'link>(
         .filter(|dso| !kept.iter().any(|kept| std::ptr::eq(*kept, *dso)));
     // LLD takes a definition from any library on the line, checked or not.
     let providers: Vec<_> = if lld { dsos.iter().collect() } else { kept.iter().copied().chain(interpreter).collect() };
-
-    // Build an index only when an unresolved DSO use needs a deleted IR name.
+    // Built only for an unresolved DSO use. The last: is a name's first library reference weak?
     let original_weak = bald_par::Once::<rustc_hash::FxHashSet<&[u8]>>::new();
     let original_definitions = bald_par::Once::<rustc_hash::FxHashSet<&[u8]>>::new();
+    let first_weak = bald_par::Once::<rustc_hash::FxHashMap<&[u8], bool>>::new();
+    let first_references = || {
+        let references = dsos.iter().rev().flat_map(|dso| dso.refs.iter().rev());
+        references.filter(|r| r.kind != DsoRefKind::Needed).map(|r| (r.name, r.kind == DsoRefKind::Weak)).collect()
+    };
     let is_satisfied = |name: &[u8], loaded: bool| {
         resolution.lookup(name).is_some_and(|g| {
             !matches!(
@@ -205,11 +210,7 @@ pub fn check_shlib_undefined_with_action<'link>(
                 && original_weak.get_or_init(|| weak_ir.iter().map(Vec::as_slice).collect()).contains(name))
             || (lld
                 && resolution.lookup(name).is_none_or(|g| g.strong_reference().is_none())
-                && dsos
-                    .iter()
-                    .flat_map(|dso| &dso.refs)
-                    .find(|r| r.kind != bald_dynamic::DsoRefKind::Needed && r.name == name)
-                    .is_some_and(|r| r.kind == bald_dynamic::DsoRefKind::Weak))
+                && first_weak.get_or_init(first_references).get(name) == Some(&true))
     };
     // A reference that asks for a version wants a definition of that
     // version: a library's, or an object's `.symver` one. Nothing else

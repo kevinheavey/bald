@@ -21,6 +21,7 @@ Run the last command where `clang` is the system's. Lean's own Clang has no head
 | --- | --- |
 | `MachoLinkOptions` | Read the command line, export lists and the options inside objects |
 | `MachoLinkResolver` | Give each symbol with a resolver a stub, a helper and a pointer, as ordinary code and data of its object |
+| `MachoLinkObjc` | Make an object with what the linker adds for [Objective-C](#objective-c) |
 | `MachoLinkInputs` | Find and read files, choose archive members, and repeat while objects ask for more libraries |
 | `MachoLinkFrames` | Give every reference of an unwind record in `__eh_frame` a relocation |
 | `MachoLinkResolve` | Choose one definition for each name, and follow aliases |
@@ -30,7 +31,7 @@ Run the last command where `clang` is the system's. Lean's own Clang has no head
 | `MachoLinkOutput` | Work out what the file has to say: relocated fields, dyld's pointers, symbols, exports and unwind rows |
 | `MachoLinkThunks` | Make thunks for arm64 calls that cannot reach their target |
 | `MachoLinkWrite` | Encode it |
-| `MachoLinkAudit` | Read the finished bytes back and compare them with `MachoLinkOutput` |
+| `MachoLinkAudit`, `MachoLinkObjcAudit` | Read the finished bytes back and compare them with `MachoLinkOutput` |
 
 ## What a successful link means
 
@@ -50,8 +51,9 @@ that they then satisfy `Sound`. No proof assumes that the writer is right.
 - An alias means the same as its target.
 - The symbol table, export trie, function starts and unwind table match the inputs.
 - The file has a signature exactly if the command or the machine asks for one.
+- Each selector stub passes on its own selector, and the image has one record of its compilers.
 
-`MachoLinkProofs` says what follows for a running program. Memory there is what
+`MachoLinkProofs` and `MachoLinkObjcProofs` say what follows for a running program. Memory there is what
 `Loader.memory` describes, for any slide and any choices of dyld:
 
 | Theorem | Statement |
@@ -65,6 +67,7 @@ that they then satisfy `Sound`. No proof assumes that the writer is right.
 | `reexport_exact` | dyld finds the names that a dylib passes on from another library, and the name there |
 | `live_exact` | A piece is in the image if and only if a chain of references leads to it from a root |
 | `unwind_exact` | From every address in a function the unwinder finds its record: the encoding, personality function, exception table, and any DWARF program |
+| `message_exact` | A call of `_objc_msgSend$NAME` loads a reference that holds the address of the string `NAME`, and jumps to `_objc_msgSend` |
 
 `target` is the address of a symbol. For a weak definition that is
 exported, it is the one that dyld chooses for all images.
@@ -76,7 +79,7 @@ right files were found and that resolution follows LLD's
 ## Unwinding
 
 A function has a compact record, one in `__eh_frame`, or both. x86-64 objects have both for most
-functions. If the compact one says how to unwind, the other is left out, as in LLD. Rust, and C++ frames
+functions. If the compact one says how to unwind, the other is left out, as in LLD. Rust, Swift's `async` functions, and C++ frames
 that no compact encoding can describe, need the DWARF kind.
 
 An object states most distances inside `__eh_frame` without relocations. `ObjectFile.explicit` replaces
@@ -95,6 +98,36 @@ An arm64 `bl` reaches 128 MB. The code is divided into groups of up to 96 MB, an
 length of every call. The size of all possible thunks limits how much longer a call can get, so one more
 layout is enough. In that layout a call takes a thunk only if it needs one. Smaller programs never have any.
 
+## Objective-C
+
+The runtime finds classes, categories and selectors through sections that the compiler writes,
+and most of them are data like any other. The linker does four things:
+
+- **Selector stubs.** Newer compilers call `_objc_msgSend$NAME`, which no file defines.
+- **`__objc_imageinfo`.** Each object has a record of its compiler, and the runtime expects one for
+  the image. Flags stay if all files have them, Swift's ABI must be the same everywhere, and the
+  oldest version of the language counts. This follows Apple's `ld`. LLD drops that version.
+- **`-ObjC`.** It loads archive members with a class or category, or with Swift code. As in
+  LLD, those with classes come first, and libraries that objects ask for are not affected.
+- **`__DATA_CONST`** also holds the lists of classes, categories and protocols.
+
+The stubs and the record form an object that is added to the link when all others are known
+(`Objc.object`). So layout, relocation and `field_exact` need no case for them.
+The audit then decodes the stubs in the finished file.
+
+LLD also merges categories into classes, makes method lists relative and shares equal selector
+references. Those only make the output smaller, so the options for them are ignored.
+
+## Swift
+
+Swift needs nothing of its own in the output. Objects ask for their libraries, and `$ld$`
+names in the SDK say where a name was in older systems. The same install name can then stand for
+several libraries, whose names count together.
+
+If a library passes on a public one, which is one directly in `/usr/lib` or a framework of the system,
+its names come from the public library itself. An older version of the first may not pass
+them on. `-no_implicit_dylibs` turns this off.
+
 ## Choices
 
 - **Chained fixups** are the default from macOS 12 on arm64 and 13 on x86-64, as in Bald. LLD starts with
@@ -108,6 +141,8 @@ layout is enough. In that layout a call takes a thunk only if it needs one. Smal
 - **Passing on symbols.** A dylib exports a library's symbol if `-exported_symbol` or
   `-reexported_symbols_list` names it, or through an alias. Programs and bundles do not, as in Bald.
   LLD does it for programs too. A listed name that no library has is an error unless it is a pattern.
+  Patterns in `-reexported_symbols_list` are an extension that Bald has too. Apple's linker
+  silently leaves out names that only a pattern there matches (seen on macOS 15, 2026-12-23).
 - **Aliases** come from `-alias`, `-alias_list` or an object's `N_INDR` symbol. No other name is ever
   bound, so an alias has the same stub and pointer as its target. It is global even if the target is
   hidden, as in Bald, while an alias in LLD is hidden with its target. A missing target is an error, where Bald only warns.
@@ -122,7 +157,7 @@ layout is enough. In that layout a call takes a thunk only if it needs one. Smal
 
 These are errors:
 
-- Objective-C (stream 46) and arm64e.
+- arm64e.
 - Unwind records with absolute pointers or 64-bit lengths, which Clang does not write.
 - LTO, and weak aliases in objects.
 - Branches beyond 128 MB inside or past a function that is itself larger than about 100 MB, or with an addend.
@@ -137,7 +172,7 @@ These only make the output larger or harder to debug:
 
 ## Tests
 
-`macho_link_basic.py` links the C, C++ and Rust programs of [the corpus](macho-programs.md) for both
+`macho_link_basic.py` links the programs of [the corpus](macho-programs.md) for both
 machines and runs those that Linux can. It compares the names in every image, its export trie, and how each function
 unwinds, with LLD's, or with Bald's where LLD cannot link the program. It checks options, errors, and that equal
 inputs give equal files. `MachoLinkAuditReplay` changes one byte of an image at a time, signs
@@ -159,5 +194,5 @@ scripts/difftest-macho-apps.py WORK lua-x86_64 liblua-x86_64 ninja-x86_64 --vari
   --bald "$LEAN_PATH/MachoLinkMain"
 ```
 
-The `lean` job of `macho-programs.yml` links the same programs, and those that need
-the real libraries or a bundle, against the macOS SDK. It runs them all on Apple silicon, with Rosetta for x86-64.
+The `lean` job of `macho-programs.yml` links every program, Swift's too, against
+the macOS SDK. It runs them all on Apple silicon, with Rosetta for x86-64.

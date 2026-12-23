@@ -63,10 +63,11 @@ impl<'a> Selection<'a> {
                 lto.directive_view(slot.data)
             };
             let Some(bytes) = view else { continue };
+            let data = slot.data;
             let object = Arc::get_mut(slot).context("COFF summary is still shared after extraction")?;
             let mut directives = bald_coff::CoffObject::parse(std::mem::take(&mut object.name), bytes)?;
             directives.origin = object.origin;
-            directives.lto_summary = true;
+            directives.lto_summary = Some(lto.defined_names(data)?);
             if lto.gnu_ld() {
                 directives.retain_gnu_directives();
             }

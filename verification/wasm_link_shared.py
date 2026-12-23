@@ -10,6 +10,7 @@ to them that changes what they do. An argument sets how many random programs are
 """
 
 from concurrent.futures import ThreadPoolExecutor
+import itertools
 import json
 import os
 from pathlib import Path
@@ -30,7 +31,7 @@ const fs = require('fs');
 function facts(module) {
   const [section] = WebAssembly.Module.customSections(module, 'dylink.0');
   if (!section) throw new Error('no dylink.0');
-  const b = new Uint8Array(section), info = {memory: 0, align: 0, table: 0, needed: [], weak: new Set()};
+  const b = new Uint8Array(section), info = {memory: 0, align: 0, table: 0, needed: [], weak: new Set(), own: new Set()};
   let at = 0;
   const leb = () => { let v = 0, s = 0, x; do { x = b[at++]; v += (x & 127) * 2 ** s; s += 7; } while (x > 127); return v; };
   const text = () => { const n = leb(); at += n; return Buffer.from(b.subarray(at - n, at)).toString(); };
@@ -38,6 +39,7 @@ function facts(module) {
     const kind = leb(), end = leb() + at;
     if (kind == 1) [info.memory, info.align, info.table] = [leb(), leb(), leb()];
     if (kind == 2) for (let n = leb(); n; n--) info.needed.push(text());
+    if (kind == 3) for (let n = leb(); n; n--) { const name = text(); if (leb() & 256) info.own.add(name); }
     if (kind == 4) for (let n = leb(); n; n--) { text(); const name = text(); if ((leb() & 3) == 1) info.weak.add(name); }
     at = end;
   }
@@ -45,59 +47,78 @@ function facts(module) {
 }
 function load(paths) {
   const wide = paths[0].includes('wide'), n = x => wide ? BigInt(x) : x, value = wide ? 'i64' : 'i32';
-  const memory = new WebAssembly.Memory({initial: n(64), address: value});
-  const table = new WebAssembly.Table({initial: n(64), element: 'anyfunc', address: value});
+  const shared = paths[0].includes('threads');
+  const memory = new WebAssembly.Memory({initial: n(64), address: value, ...(shared ? {maximum: n(64), shared} : {})});
   const global = (x, mutable) => new WebAssembly.Global({value, mutable}, n(x));
-  const tags = {}, seen = [], loaded = [];
+  const tags = {}, seen = [], places = new Map();
   let next = 1 << 20;
   new Uint8Array(memory.buffer).fill(0xa5, next);
-  for (const path of paths) {
-    const module = new WebAssembly.Module(fs.readFileSync(path)), info = facts(module);
-    const imports = WebAssembly.Module.imports(module), exports_ = WebAssembly.Module.exports(module);
-    const fixed = !imports.some(i => i.name == '__memory_base');
-    const base = fixed ? 0 : Math.ceil(next / 2 ** info.align) * 2 ** info.align;
-    if (!fixed) next = base + info.memory;
-    const slots = fixed || !info.table ? 0 : Number(table.grow(n(info.table)));
-    const env = {__memory_base: global(base, false), __table_base: global(slots, false), __stack_pointer: null, memory,
-                 __indirect_function_table: table}, given = {env, 'GOT.mem': {}, 'GOT.func': {}};
-    for (const {module: from, name, kind} of imports) {
-      if (from != 'env') given[from][name] = global(0, true);
-      else if (kind == 'function') env[name] = (...args) => find(name).item(...args);
-      else if (kind == 'tag') env[name] = tags[name] ??= new WebAssembly.Tag({parameters: [value]});
-      else if (!(name in env)) throw new Error(`import ${name}`);
+  const room = (size, align) => { const at = Math.ceil(next / align) * align; next = at + size; return at; };
+  const stack = global(1 << 20, true);
+  // Threads have the same memory, but instances and thread-locals of their own.
+  const thread = first => {
+    const loaded = [], table = new WebAssembly.Table({initial: n(64), element: 'anyfunc', address: value});
+    for (const path of paths) {
+      const module = new WebAssembly.Module(fs.readFileSync(path)), info = facts(module);
+      const imports = WebAssembly.Module.imports(module), exports_ = WebAssembly.Module.exports(module);
+      const fixed = !imports.some(i => i.name == '__memory_base');
+      if (first) {
+        const base = fixed ? 0 : room(info.memory, 2 ** info.align);
+        // Shared memory is zero until the start function fills it.
+        if (shared && !fixed) new Uint8Array(memory.buffer).fill(0, base, base + info.memory);
+        places.set(path, base);
+      }
+      const base = places.get(path), slots = fixed || !info.table ? 0 : Number(table.grow(n(info.table)));
+      const env = {__memory_base: global(base, false), __table_base: global(slots, false), __stack_pointer: null, memory,
+                   __indirect_function_table: table}, given = {env, 'GOT.mem': {}, 'GOT.func': {}};
+      for (const {module: from, name, kind} of imports) {
+        if (from != 'env') given[from][name] = global(0, true);
+        else if (kind == 'function') env[name] = (...args) => find(name).item(...args);
+        else if (kind == 'tag') env[name] = tags[name] ??= new WebAssembly.Tag({parameters: [value]});
+        else if (!(name in env)) throw new Error(`import ${name}`);
+      }
+      loaded.push({module, info, base, env, given, imports});
+      if (first) seen.push({needed: info.needed.map(x => x.replace(/-.*/, '')), weak: [...info.weak].sort(), own: [...info.own].sort(),
+                            imports: imports.map(i => `${i.kind} ${i.module}.${i.name}`).sort(),
+                            exports: exports_.map(e => `${e.kind} ${e.name}`).sort()});
     }
-    loaded.push({module, info, base, env, given, fixed, path, exports_, imports});
-    seen.push({needed: info.needed.map(x => x.replace(/-.*/, '')), weak: [...info.weak].sort(),
-               imports: imports.map(i => `${i.kind} ${i.module}.${i.name}`).sort(),
-               exports: exports_.map(e => `${e.kind} ${e.name}`).sort()});
-  }
-  const find = name => {
+    const find = name => {
+      for (const m of loaded) {
+        const item = m.exports[name], own = m.info.own.has(name);
+        if (own && !shared) continue;
+        if (item instanceof WebAssembly.Global) return {address: Number(item.value) + (own ? m.block : m.base)};
+        if (item) return {item};
+      }
+    };
     for (const m of loaded) {
-      const item = m.exports[name];
-      if (item instanceof WebAssembly.Global) return {address: Number(item.value) + m.base};
-      if (item) return {item};
+      m.env.__stack_pointer = stack;
+      m.exports = new WebAssembly.Instance(m.module, m.given).exports;
+      if (shared) m.block = room(Number(m.exports.__tls_size.value), Math.max(1, Number(m.exports.__tls_align.value)));
     }
-  };
-  let stack = 1 << 20;
-  const sp = global(stack, true);
-  for (const m of loaded) { m.env.__stack_pointer = sp; m.exports = new WebAssembly.Instance(m.module, m.given).exports; }
-  const slot = item => {
-    for (let i = 0; i < table.length; i++) if (table.get(n(i)) === item) return i;
-    table.set(table.grow(n(1)), item);
-    return Number(table.length) - 1;
-  };
-  for (const m of loaded) for (const [from, kind] of [['GOT.mem', 'address'], ['GOT.func', 'item']])
-    for (const [name, g] of Object.entries(m.given[from])) {
-      const found = find(name);
-      if (!found && !m.info.weak.has(name)) throw new Error(`missing ${name}`);
-      if (found) g.value = n(kind == 'item' ? slot(found.item) : found.address);
+    const slot = item => {
+      for (let i = 0; i < table.length; i++) if (table.get(n(i)) === item) return i;
+      table.set(table.grow(n(1)), item);
+      return Number(table.length) - 1;
+    };
+    for (const m of loaded) for (const [from, kind] of [['GOT.mem', 'address'], ['GOT.func', 'item']])
+      for (const [name, g] of Object.entries(m.given[from])) {
+        const found = find(name);
+        if (!found && !m.info.weak.has(name)) throw new Error(`missing ${name}`);
+        if (found) g.value = n(kind == 'item' ? slot(found.item) : found.address);
+      }
+    for (const m of loaded) for (const {module: from, name, kind} of m.imports)
+      if (from == 'env' && kind == 'function' && !find(name) && !m.info.weak.has(name)) throw new Error(`missing ${name}`);
+    if (shared) for (const m of loaded) m.exports.__wasm_init_tls(n(m.block));
+    if (first) {
+      for (const m of loaded) m.exports.__wasm_apply_data_relocs?.();
+      for (const m of loaded.toReversed()) m.exports.__wasm_call_ctors?.();
     }
-  for (const m of loaded) for (const {module: from, name, kind} of m.imports)
-    if (from == 'env' && kind == 'function' && !find(name) && !m.info.weak.has(name)) throw new Error(`missing ${name}`);
-  for (const m of loaded) m.exports.__wasm_apply_data_relocs?.();
-  for (const m of loaded.toReversed()) m.exports.__wasm_call_ctors?.();
-  const results = [0, 1, 2, 5].map(x => { try { return loaded[0].exports.go(x); } catch (e) { return `${e.name}`; } });
-  return {seen, results};
+    return () => [0, 1, 2, 5].map(x => { try { return loaded[0].exports.go(x); } catch (e) { return `${e.name}`; } });
+  };
+  const go = thread(true);
+  if (!shared) return {seen, results: go()};
+  const before = go(), other = thread(false);
+  return {seen, results: [...before, ...other(), ...go(), ...other()]};
 }
 for (const line of fs.readFileSync(0, 'utf8').split('\n').filter(x => x)) {
   let out;
@@ -180,9 +201,57 @@ int _Unwind_CallPersonality(void *) { return 0; }
 namespace std { void terminate() noexcept { __builtin_trap(); } }
 """
 
+# Each thread has its own copy of some variables, which hold addresses of others and may belong to another module.
+THREADS = r"""
+#define SHOWN __attribute__((visibility("default")))
+#define HIDDEN __attribute__((visibility("hidden")))
+#define OWN _Thread_local
+SHOWN int common = 1000; HIDDEN int secret = 2000; static int calls;
+HIDDEN OWN int near = 3; static OWN int count; static OWN char empty[40];
+SHOWN OWN int seen_ = 5; OWN _Alignas(32) HIDDEN int aligned_ = 6;
+extern int from_program; int in_program(int);
+static int twice(int x) { return x * 2; }
+OWN HIDDEN int *where = &common, *hidden_ = &secret, *outside = &from_program;
+OWN HIDDEN int (*code)(int) = twice, (*theirs)(int) = in_program;
+extern HIDDEN OWN int elsewhere; extern HIDDEN OWN int *deeper;
+#ifdef SHARED
+extern OWN int program_own;
+#define PROGRAM_OWN program_own
+#else
+#define PROGRAM_OWN 0
+#endif
+SHOWN int *spot(void) { return &near; }
+SHOWN int library(int x) {
+  near += x; count++; calls++; empty[x] += 3; seen_ += 7; elsewhere += 11; PROGRAM_OWN;
+  int r = near + count * 10 + calls * 100 + empty[1] + seen_ + *where + *hidden_ + *outside + elsewhere + *deeper;
+  r += ((long)&aligned_ & 31) * 100000 + aligned_ + PROGRAM_OWN;
+  return r * 3 + code(x) + theirs(x);
+}
+"""
+THREADS2 = r"""
+__attribute__((visibility("hidden"))) _Thread_local int elsewhere = 40; static int deep = 50;
+__attribute__((visibility("hidden"))) _Thread_local int *deeper = &deep;
+__attribute__((visibility("default"))) int sum(void) { return elsewhere + *deeper; }
+"""
+THREADS_PROGRAM = r"""
+#define SHOWN __attribute__((visibility("default")))
+SHOWN int from_program = 77; static _Thread_local int mine = 9; static _Thread_local int *self = &from_program;
+SHOWN _Thread_local int program_own = 13;
+#ifdef SHARED
+extern _Thread_local int seen_;
+#else
+static int seen_;
+#endif
+SHOWN int in_program(int x) { return x + ++mine; }
+int library(int), *spot(void);
+SHOWN int go(int x) { program_own += x; seen_ += 2; ++*spot(); return library(x) + mine * 7 + seen_ + *self + program_own; }
+"""
+INTERNAL = {"__wasm_apply_global_relocs", "__wasm_apply_global_tls_relocs", "__wasm_apply_tls_relocs", "__wasm_start"}
+NEW_THREAD = ["--shared-memory", "--export=__wasm_init_tls", "--export=__tls_size", "--export=__tls_align"]
+
 PIE = ["-pie", "--experimental-pic", "--no-entry", "--export-dynamic", "--import-memory"]
-# It has a stack of its own, below the libraries. Without the export, LLD and Bald make commands of
-# all exports, and `__wasm_apply_data_relocs` then runs constructors before it changes any data.
+# It has a stack of its own, below the libraries. Without the export, LLD makes commands of all
+# exports, and `__wasm_apply_data_relocs` then runs constructors before it changes any data.
 FIXED = ["-Bdynamic", "--no-entry", "--export-dynamic", "--import-memory", "--import-table", "--table-base=2",
          "--export=__wasm_call_ctors", "--unresolved-symbols=import-dynamic"]
 DYNAMIC = "--unresolved-symbols=import-dynamic"
@@ -199,12 +268,14 @@ def valid(path):
     return subprocess.run([VALID, path], text=True, capture_output=True).stdout.strip() == "valid"
 
 
-def build(work, name, steps, check=True):
+def build(work, name, steps, check=True, without=()):
     """Link some modules with each linker. A step is a name and its arguments, in which `@x`
     is the module that the same linker made in step `x`. The program comes last. Returns what
     to load for each linker."""
     loads = {}
     for linker, path in ALL.items():
+        if linker in without:
+            continue
         made = {}
         for step, args in steps:
             args = [made[a[1:]] if isinstance(a, str) and a.startswith("@") else a for a in args]
@@ -236,23 +307,28 @@ def same(cases, names=True):
     runs = [(name, linker, paths) for name, loads in cases for linker, paths in loads.items()]
     results = dict(zip([(name, linker) for name, linker, _ in runs], load([paths for *_, paths in runs])))
     for name, loads in cases:
-        first = results.get((name, "lld"))
+        # LLD is left out where it is wrong.
+        model = "lld" if "lld" in loads else "bald"
+        first = results.get((name, model))
         if first is None:
             continue
         if "error" in first and not name.startswith("missing"):
-            ERRORS.append(f"{name}: lld: {first['error']}")
+            ERRORS.append(f"{name}: {model}: {first['error']}")
         for linker in loads:
             found = results[name, linker]
             if found.get("results") != first.get("results") or found.get("error") != first.get("error"):
                 ERRORS.append(f"{name}: {linker} gives {found.get('results')} {found.get('error')} "
-                              f"and lld {first.get('results')} {first.get('error')}")
+                              f"and {model} {first.get('results')} {first.get('error')}")
             elif names and linker == "lean" and "seen" in found:
                 for i, (a, b) in enumerate(zip(found["seen"], first["seen"])):
+                    # `--export-all` exports parts of the start-up code too. Without threads, LLD's writes the last zeros again.
+                    skip = INTERNAL | ({"__wasm_init_memory"} if "alone" in name else set())
+                    b["exports"] = [x for x in b["exports"] if x.split()[1] not in skip]
                     for key in a:
                         # LLD imports some functions of which the module only takes the address, and a stack that nothing uses.
                         unused = {"global env.__stack_pointer", *(x.replace("global GOT.func", "function env") for x in b[key])}
                         if a[key] != b[key] and (key != "imports" or not set(b[key]) - unused <= set(a[key]) <= set(b[key])):
-                            ERRORS.append(f"{name}: module {i} has other {key}\nlean: {a[key]}\nlld:  {b[key]}")
+                            ERRORS.append(f"{name}: module {i} has other {key}\nlean: {a[key]}\n{model}: {b[key]}")
     return results
 
 
@@ -286,21 +362,46 @@ def programs(work):
     cxx = lambda name, source: pic(work, name, source, "-O1", "-fexceptions", "-fwasm-exceptions", cxx=True)
     cases.append(("exceptions", build(work, "exceptions", [
         ("throw", ["-shared", DYNAMIC, cxx("throw", THROW)]), ("program", [*PIE, DYNAMIC, cxx("catch", CATCH), "@throw"])])))
+    threads, more = thread_programs(work)
+    cases += threads
     missing = pic(work, "missing", MISSING, "-O1")
     cases.append(("missing", build(work, "missing", [("program", ["-shared", DYNAMIC, missing])])))
     same(cases)
     print(f"programs: {len(cases)} links behave alike with {len(ALL)} linkers")
     damage(work, damaged)
+    damage(work, more, "threads")
 
 
-def damage(work, steps):
+def thread_programs(work):
+    """Programs with thread-locals, with and without threads. LLD's are wrong without."""
+    cases, damaged = [], None
+    for level, shared in itertools.product(("-O0", "-O2", "wide"), (True, False)):
+        w, what = level == "wide", f"{'threads' if shared else 'alone'}{level}"
+        flags = ["-O1" if w else level, "-ffreestanding", "-fno-builtin", "-matomics", "-mbulk-memory", "-mmutable-globals", *(["-DSHARED"] if shared else [])]
+        m, own = ["-m", "wasm64"] if w else [], NEW_THREAD if shared else []
+        c = lambda name, source: pic(work, f"{name}{what}", source, *flags, wide_=w, target=f"wasm{64 if w else 32}-unknown-emscripten")
+        first, second, program = c("first", THREADS), c("second", THREADS2), c("program", THREADS_PROGRAM)
+        library = [*m, "-shared", DYNAMIC, *own, first, second]
+        kinds = {"pie": [*PIE, *own], "fixed": [*FIXED, *own, *(["--max-memory=4194304"] if shared else [])], "library": ["-shared", "--no-entry", *own]}
+        for name, kind in kinds.items():
+            for some, options in (("", []), ("-everything", ["--no-gc-sections", "--export-all"]), ("-small", ["-s", "-O2", "-Bsymbolic"])):
+                steps = [("first", [*library, *options]), ("program", [*m, *kind, DYNAMIC, program, "@first", *options[:1]])]
+                cases.append((f"{name}{some}-{what}", build(work, f"{name}{some}-{what}", steps, without=() if shared else ("lld",))))
+                if name == "pie" and not options and level == "-O2" and shared:
+                    damaged = steps
+        cases.append((f"whole-{what}", build(work, f"whole-{what}", [("program", [*m, *kinds["pie"], program, first, second])],
+                                             without=() if shared else ("lld",))))
+    return cases, damaged
+
+
+def damage(work, steps, group="plain"):
     """Change bits of LLD's and Bald's modules. A change that the checker accepts
     must not make a difference, such as one to a number that the relocator overwrites."""
     made, commands = {}, {}
     for linker in LINKERS:
         for step, args in steps:
             args = [made[linker, a[1:]] if isinstance(a, str) and a.startswith("@") else a for a in args]
-            output = made[linker, step] = work / f"{step}-damaged-{linker}.wasm"
+            output = made[linker, step] = work / f"{step}-damaged-{group}-{linker}.wasm"
             run(ALL[linker], *args, "-o", output)
             commands[linker, step] = args
     jobs = []
@@ -322,7 +423,7 @@ def damage(work, steps):
 
     def change(item):
         i, ((linker, step), order, output, id_, p, bit) = item
-        path = work / f"damaged{i}-{step}.wasm"
+        path = work / f"damaged{i}-{group}-{step}.wasm"
         data = output.read_bytes()
         path.write_bytes(replaced(data, p, bytes([data[p] ^ 1 << bit])))
         if verify(path, commands[linker, step]).returncode:
@@ -340,7 +441,7 @@ def damage(work, steps):
                 ERRORS.append(f"accepted a module that is not valid: {what}")
         elif results[2*i].get("results") != results[2*i+1].get("results"):
             ERRORS.append(f"accepted a change that matters: {what}: {results[2*i].get('error', results[2*i].get('results'))}")
-    print(f"damage: {len(jobs)-len(accepted)} of {len(jobs)} changes rejected, and the others make no difference")
+    print(f"damage to {group} programs: {len(jobs)-len(accepted)} of {len(jobs)} changes rejected, and the others make no difference")
     if len(accepted) > len(jobs) // 10:
         ERRORS.append("too many changes were accepted")
 
@@ -403,6 +504,18 @@ def choices(work):
         for found in load([[outputs["bald"]], [outputs["lean"]]]):
             if found.get("results") != [0, 4, 0, 4]:
                 ERRORS.append(f"hidden: {found}")
+    # The constructor traps if it runs before the relocator has stored the address.
+    early = c("early", """int f(int); int (*volatile table[])(int) = {f}; int seen;
+        __attribute__((constructor)) static void begin(void) { seen = table[0](0); }
+        int go(int x) { return seen; }""")
+    plain = [a for a in FIXED if a != "--export=__wasm_call_ctors"]
+    made = build(work, "early", [step, ("program", [*plain, early, "@library"])], check=False)
+    for linker, found in zip(made, load(made.values())):
+        accepted = not verify(made[linker][0], [*plain, early, made[linker][1]]).returncode
+        works = found.get("results") == [1, 1, 1, 1]
+        # LLD 23's relocator runs constructors.
+        if (accepted, works) != (linker != "lld",) * 2:
+            ERRORS.append(f"early: {linker} accepted: {accepted}, {found}")
     print(f"choices: {len(cases)} programs, and {ok} links with other options")
 
 

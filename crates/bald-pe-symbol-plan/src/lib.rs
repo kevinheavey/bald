@@ -2,7 +2,9 @@
 //! extraction, without the shared name table: the plan both a full load
 //! and a replay of recorded selection facts build summaries from.
 use bald_coff as coff;
-use bald_coff_types::{IMAGE_SYM_ABSOLUTE, IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_UNDEFINED, SymbolId};
+use bald_coff_types::{
+    IMAGE_SYM_ABSOLUTE, IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC, IMAGE_SYM_UNDEFINED, SymbolId,
+};
 use std::borrow::Cow;
 
 /// The local symbol an `/EXPORT:` specification roots, or `None` for a
@@ -81,7 +83,9 @@ impl<'a> SymbolPlan<'a> {
                         // alias-root order.
                         plan.weak_indices.push(index);
                     }
-                    if o.symbols.get(fallback.index()).is_some() {
+                    // A static default is its object's own, whatever else a
+                    // library calls by that name.
+                    if o.symbols.get(fallback.index()).is_some_and(|s| s.storage_class != IMAGE_SYM_CLASS_STATIC) {
                         push(Cow::Borrowed(o.symbol_name_at(fallback)), false, None);
                     }
                 }

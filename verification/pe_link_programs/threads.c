@@ -6,6 +6,8 @@ static _Thread_local int start = 7, zero;
 #define ALIGNMENT (2 * sizeof(void *))
 static _Thread_local _Alignas(ALIGNMENT) char wide[64];
 extern _Thread_local int other;
+/* A COMDAT section, read before those of the C runtime that enclose the table. */
+__declspec(selectany) _Thread_local int shared = 33;
 static LONG calls;
 static void NTAPI callback(PVOID self, DWORD why, PVOID reserved) {
     if (why == DLL_THREAD_ATTACH) InterlockedIncrement(&calls);
@@ -16,7 +18,7 @@ static DWORD WINAPI work(void *p) {
     zero++;
     other *= 2;
     *(int *)p = start * 1000 + zero * 100 + other;
-    return (ULONG_PTR)wide % ALIGNMENT == 0;
+    return (ULONG_PTR)wide % ALIGNMENT == 0 && shared++ == 33;
 }
 int main(void) {
     int data[3] = {1, 2, 3};
@@ -31,6 +33,7 @@ int main(void) {
         printf("%d %lu\n", data[i], ok);
     }
     printf("%d %d %d\n", start, zero, other);
+    printf("shared %d\n", shared);
     printf("%d\n", calls - before >= 3);
     return 0;
 }

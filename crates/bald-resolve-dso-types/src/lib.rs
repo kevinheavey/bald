@@ -34,9 +34,9 @@ enum State {
 fn position(index: usize, arrivals: Option<&[u32]>) -> usize {
     arrivals.map_or(index, |order| order.get(index).copied().filter(|&v| v != 0).map_or(usize::MAX, |v| v as usize))
 }
-/// A uniform concrete type needs no name lookups: no possible pair can warn.
-/// NOTYPE is compatible with every type; FUNC and IFUNC share GNU's category.
-fn may_change_type(par: &bald_par::Par, files: &[FileRef<'_>], libraries: &[&SharedObject<'_>]) -> bool {
+/// A bit for the type of each global that some file defines. FUNC and IFUNC
+/// share GNU's category, and NOTYPE is compatible with every type.
+fn defined_types(par: &bald_par::Par, files: &[FileRef<'_>]) -> u16 {
     #[inline]
     fn bit(kind: u8) -> u16 {
         match kind {
@@ -46,8 +46,7 @@ fn may_change_type(par: &bald_par::Par, files: &[FileRef<'_>], libraries: &[&Sha
             _ => u16::MAX,
         }
     }
-    let native = par
-        .iter(files)
+    par.iter(files)
         .map(|file| {
             file.symbols[file.first_global..].iter().filter(|symbol| !symbol.is_undef()).fold(0u16, |native, symbol| {
                 let kind =
@@ -55,7 +54,11 @@ fn may_change_type(par: &bald_par::Par, files: &[FileRef<'_>], libraries: &[&Sha
                 native | bit(kind)
             })
         })
-        .reduce(|| 0, |a, b| a | b);
+        .reduce(|| 0, |a, b| a | b)
+}
+/// A uniform concrete type needs no name lookups: no possible pair can warn.
+fn may_change_type(par: &bald_par::Par, files: &[FileRef<'_>], libraries: &[&SharedObject<'_>]) -> bool {
+    let native = defined_types(par, files);
     if native == 0 {
         return false;
     }

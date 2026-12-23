@@ -19,18 +19,14 @@ unset LEAN_PATH
 "$root/scripts/check-lean-version.sh" "$PWD/lean-toolchain"
 libs=$(lake env printenv LEAN_PATH)
 lean="$(lean --print-prefix)/bin/lean"
-export RUSTUP_TOOLCHAIN=nightly-2026-11-25
-export LD_LIBRARY_PATH="$(rustc --print sysroot)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# shellcheck source=scripts/aeneas-control.sh
+source "$root/scripts/aeneas-control.sh"
+control_environment
 rustc -vV | grep -Fx 'host: x86_64-unknown-linux-gnu'
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
 cd "$out"
 export CARGO_TARGET_DIR="${AENEAS_CARGO_TARGET_DIR:-$out/cargo}"
-export CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
-# Charon needs MIR for non-inline methods, but never links the target libraries.
-# Its explicit Cargo target keeps host build scripts and proc macros executable.
-unset CARGO_ENCODED_RUSTFLAGS
-export RUSTFLAGS="-Zalways-encode-mir -Zno-codegen"
 v="$root/verification"
 src="$v/aeneas"
 aeneas="$fork/bin/aeneas"
@@ -42,77 +38,16 @@ compile() {
 }
 export -f compile
 
-frontend() (
-    cd "$root"
-    "$charon" cargo --preset=aeneas --sysroot default --no-doc-comments "$@"
-)
-
-control_program() {
-    local aeneas=$1 manifest=$2 crate=$3 pk alias pattern
-    local -a args=()
-    while read -r pk alias pattern; do
-        if [[ bald-$pk == "$crate" ]]; then
-            if [[ $alias == @* ]]; then
-                args+=(-control-layout "${alias:1}=$pattern")
-                continue
-            fi
-            # Boolean graphs include the typed writes as well.
-            if [[ $alias == '?'* ]]; then
-                alias=${alias:1}
-                args+=(-control-boolean "$alias")
-            elif [[ $alias == +* ]]; then
-                alias=${alias:1}
-                args+=(-control-data "$alias")
-            fi
-            # A source fragment narrows the path before the fork checks uniqueness.
-            if [[ $pattern == *' @'* ]]; then
-                args+=(-control-source "$alias=${pattern#* @}")
-                pattern=${pattern%% @*}
-            fi
-            args+=(-control-function "$alias=$pattern")
-        fi
-    done <"$manifest"
-    "$aeneas" -backend lean -lean-control -dest . "${args[@]}" "${crate//-/_}.ullbc"
-}
-export -f control_program
-
 # Check the full emitted programs as well as their event languages. This
 # catches e.g. a changed file offset at an otherwise identical call site.
 # Run ULLBC extraction and control program compilation up front so Cargo builds
 # shared workspace MIR in one parallel invocation and control.sha256 fails fast.
 control_extract() {
-    local crate args manifest="$out/selected.txt"
     export LC_ALL=C
-    cat "$src/control/"*.txt >"$manifest"
-    local -a packages=()
-    mapfile -t packages < <(awk 'NF && !/^#/ { print "bald-" $1 }' "$manifest" | LC_ALL=C sort -u)
-    args=()
-    for crate in "${packages[@]}"; do
-        if [[ $crate != bald-shard-exact ]]; then args+=(-p "$crate"); fi
-    done
-    # The byte-exact reference is a standalone Rust module. Extract it in parallel
-    # with the workspace Cargo ULLBC pass since it does not share CARGO_TARGET_DIR.
-    (
-        rustc --crate-name bald_arithmetic --crate-type lib --edition 2024 -Zalways-encode-mir \
-            --emit=metadata=libbald_arithmetic.rmeta "$root/crates/bald-arithmetic/src/lib.rs"
-        "$charon" rustc --preset=aeneas --sysroot default --ullbc --no-doc-comments \
-            --dest-file "$out/bald_shard_exact.ullbc" -- --crate-name bald_shard_exact \
-            --crate-type lib --edition 2024 --extern bald_arithmetic=libbald_arithmetic.rmeta \
-            "$v/dyn_shard_exact.rs"
-    ) &
-    local exact_pid=$!
-    local status=0
-    frontend --ullbc --dest "$out" -- --locked --no-default-features --lib "${args[@]}" || status=$?
-    wait "$exact_pid" || status=$?
-    if (( status != 0 )); then
-        return "$status"
-    fi
-    local jobs=${LEAN_NUM_THREADS:-3}
-    # Each package writes its own Control_bald_*.lean file.
-    printf '%s\n' "${packages[@]}" |
-        xargs -P "$jobs" -n 1 bash -ec 'control_program "$@"' _ "$aeneas" "$manifest"
+    control_programs "$root"
     sha256sum Control_bald_*.lean > control.sha256
-    diff -u "$src/control/control.sha256" control.sha256
+    diff -u "$src/control/control.sha256" control.sha256 || renumber_hint
+    local jobs=${LEAN_NUM_THREADS:-3}
     cp "$src/control/"*.lean .
     printf '%s\n' Control_bald_*.lean Observe.lean |
         xargs -P "$jobs" -n 1 bash -ec 'compile "$1"' _
@@ -1106,11 +1041,7 @@ patch_mutation() (
     cd "$out/mutation"
     export LEAN_PATH="$PWD:$out/windows:$out/fields:$out/comparisons:$out/reference:$libs"
     local crate thm
-    for crate in bald-output-patch bald-output-io bald-fast-relink; do
-        frontend --ullbc --dest-file "$PWD/${crate//-/_}.ullbc" \
-            -- --locked --no-default-features --lib -p "$crate"
-        control_program "$aeneas" "$src/control/patch-commit.manifest" "$crate"
-    done
+    patch_programs "$root" patch-commit.manifest bald-output-patch bald-output-io bald-fast-relink
     cp "$src"/LinkMutation*.lean .
     local modules=(Control_bald_output_patch LinkMutationMachine LinkMutationValues
         LinkMutationCalls LinkMutationStart LinkMutationIteration LinkMutationGaps LinkMutationFinish
@@ -1125,7 +1056,7 @@ patch_mutation() (
         exit 1
     fi
     python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
-        --flag=-DwarningAsError=true "${modules[@]}" | tee mutation.log
+        --flag=-DwarningAsError=true "${modules[@]}" | tee mutation.log || renumber_hint --patch
     for thm in Route.grants Route.committed; do
         grep -Fxq "'LinkPatch.Mutation.$thm' depends on axioms: [propext, Quot.sound]" mutation.log
     done
@@ -1142,15 +1073,7 @@ patch_validation() (
     cd "$out/validation"
     export LEAN_PATH="$PWD:$out/mutation:$out/windows:$out/fields:$out/comparisons:$out/reference:$libs"
     local crate thm
-    local -a args=()
-    for crate in bald-output-patch-validate bald-input-cache-patch; do
-        if [[ $crate == bald-input-cache-patch ]]; then
-            args=(--include bald_input_cache_fingerprint::PatchBlobView)
-        fi
-        frontend --ullbc "${args[@]}" --dest-file "$PWD/${crate//-/_}.ullbc" \
-            -- --locked --no-default-features --lib -p "$crate"
-        control_program "$aeneas" "$src/control/patch-validation.manifest" "$crate"
-    done
+    patch_programs "$root" patch-validation.manifest bald-output-patch-validate bald-input-cache-patch
     cp "$src"/LinkValidation*.lean "$src"/LinkBuilder{Section*,File*,Callback*,Iteration,Checks}.lean .
     local modules=(Control_bald_output_patch_validate Control_bald_input_cache_patch
         LinkBuilderFileValues LinkBuilderFile LinkBuilderCallbackValues LinkBuilderCallbacks
@@ -1168,7 +1091,7 @@ patch_validation() (
     # The two large graphs each have about a thousand blocks.
     # Keep the kernel reductions in separate processes, one at a time.
     python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs 1 \
-        --flag=-DwarningAsError=true "${modules[@]}" | tee validation.log
+        --flag=-DwarningAsError=true "${modules[@]}" | tee validation.log || renumber_hint --patch
     for thm in Bounds.decoded Files.decoded Window.decoded Gap.decoded Driver.decoded selects assembled planned direct \
             Combined.coordinates Combined.selects Combined.assembled Combined.planned Combined.direct \
             Combined.enumerated; do
@@ -1310,8 +1233,8 @@ placement_alignment() {
     translate layout_script_output layout-script-output --start-from crate::congruent
     translate layout_user_placement layout-user-placement --start-from crate::next_segment_start \
         --start-from crate::pads_between --include bald_arithmetic --include bald_elf_types
-    cp "$v"/{DynPlaceMir,DynPlace}.lean "$src"/{DynPlaceMath,DynPlaceRefines}.lean .
-    local modules=(LayoutScriptOutput LayoutUserPlacement DynPlaceMir DynPlace DynPlaceMath DynPlaceRefines)
+    cp "$v"/{DynPlaceMir,DynPlace}.lean "$src"/{DynPlaceBits,DynPlaceMath,DynPlaceRefines}.lean .
+    local modules=(LayoutScriptOutput LayoutUserPlacement DynPlaceMir DynPlace DynPlaceBits DynPlaceMath DynPlaceRefines)
     audit_modules Relr.Dynamic.Place.Extracted congruentValue segment alignChecked
 }
 

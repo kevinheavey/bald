@@ -1,6 +1,6 @@
 import WasmLinkPlan
 import WasmLinkMeaningCheck
-import WasmLinkReloc
+import WasmLinkFill
 import WasmLinkTables
 
 /-! Write the module that a plan describes, except its custom sections. Each
@@ -8,24 +8,6 @@ relocated field gets the number that its claim asks for, in the
 encoding of its relocation type. -/
 namespace WasmLink.Meaning
 open CoreLink Tables
-
-/-- A number in the fewest bytes, or in all that the relocation reserves. -/
-def encodeField (short : Bool) (f : Field) (v : Int) : ByteArray :=
-  if short ∧ f.leb then
-    if f.signed then putSigned (f.number v) else putUnsigned (f.number v).toNat
-  else ⟨(f.encode v).toArray⟩
-
-/-- `b` with a new number in each field. -/
-def fillFields (short : Bool) (b : ByteArray) (fixups : Array Fixup) (value : Fixup → Result Int) : Result ByteArray := do
-  let mut out := ByteArray.emptyWithCapacity b.size
-  let mut done := 0
-  for fx in fixups do
-    let r ← must (rule fx.kind) s!"unsupported relocation type {fx.kind}"
-    let v ← value fx
-    require (r.fits false v) s!"relocation type {fx.kind} at {fx.offset} is out of range: {v}"
-    out := out ++ b.extract done fx.offset ++ encodeField short r.field v
-    done := fx.offset+r.field.width
-  return out ++ b.extract done b.size
 
 /-- The contents of a group of segments, and the number of the output's segment that holds
 them. Zeros need none. -/
@@ -81,6 +63,8 @@ def Op.bytes : Op → ByteArray
   | .call i => single 0x10 ++ leb i
   | .drop => single 0x1a
   | .localGet i => single 0x20 ++ leb i
+  | .localSet i => single 0x21 ++ leb i
+  | .localTee i => single 0x22 ++ leb i
   | .globalGet i => single 0x23 ++ leb i
   | .globalSet i => single 0x24 ++ leb i
   -- Addresses in data need not be aligned.
@@ -95,8 +79,12 @@ def Op.bytes : Op → ByteArray
   | .mark => ⟨#[0xfe, 0x17, 2, 0]⟩
   | .exchange => ⟨#[0xfe, 0x48, 2, 0]⟩
 
-/-- A function without locals. -/
-def codeOf (ops : List Op) : ByteArray := single 0 ++ join (ops.map Op.bytes) ++ single 0x0b
+/-- A function with at most one local besides its arguments. -/
+def codeOf (ops : List Op) (var : Option ValType := none) : ByteArray :=
+  let vars := match var with
+    | some t => ⟨#[1, 1, if t == .i64 then 0x7e else 0x7f]⟩
+    | none => single 0
+  vars ++ join (ops.map Op.bytes) ++ single 0x0b
 
 /-- Work out an address from globals. -/
 def Writer.addressCode (w : Writer) (a : Address) : Result (List Op) := do
@@ -109,17 +97,19 @@ def Writer.addressCode (w : Writer) (a : Address) : Result (List Op) := do
   | .memory => return from_ (← base "__memory_base")
   | .table => return from_ (← base "__table_base")
   | .given g => return from_ g
+  | .argument => return .localGet 0 :: if a.offset = 0 then [] else [.const wide a.offset, .add wide]
 
-/-- What the relocator does for the data that is placed. -/
-def Writer.relocatorCode (w : Writer) : Result (List Op) := do
+/-- Store the addresses that data should hold. In shared memory, each thread does that for its thread-locals. -/
+def Writer.relocatorCode (w : Writer) (threads : Bool) : Result (List Op) := do
   let l := w.link
   let mut code := #[]
-  for g in w.groups do for (f, s, a) in g.parts do
+  for g in w.groups do if (l.options.shared && g.name == ".tdata") == threads then for (f, s, a) in g.parts do
     let (_, _, fixups) ← must (l.segment? f s) "discarded segment"
     for fx in fixups do
       if let .stored here t offset ← l.claim w.image f (some a) fx then
         let n ← must (w.image.at t) s!"{repr t} has no number"
-        code := code ++ (← w.addressCode (l.options.addressOf (.made "") here 0)) ++ (← w.addressCode (l.options.addressOf t n offset))
+        let here := if threads then ⟨.argument, here-w.image.threadBase⟩ else l.options.addressOf (.made "") here 0
+        code := code ++ (← w.addressCode here) ++ (← w.addressCode (l.options.addressOf t n offset))
           |>.push (.store l.options.wide 0)
   return code.toList
 
@@ -129,6 +119,9 @@ def Writer.startCode (w : Writer) : Result (List Op) := do
   for a in w.constants do
     if a.base ≠ .fixed then
       code := code ++ (← w.addressCode a) |>.push (.globalSet (← must w.constantAt[a]? "no global"))
+  -- With shared memory, each thread has its own.
+  if w.link.options.movable ∧ !w.link.options.shared then if let some base := w.image.at (.made "__tls_base") then
+    code := code ++ (← w.addressCode ⟨.memory, w.image.threadBase⟩) |>.push (.globalSet base)
   return code.toList
 
 /-- The segment with the first contents of the thread-locals, if there are any. -/
@@ -143,24 +136,28 @@ def Writer.threadCode (w : Writer) : Result (List Op) := do
     return [.globalGet base, .const wide (a-w.image.threadBase), .add wide,
       .globalSet (← must (w.pointerAt a) "no such pointer")]
   return [.localGet 0, .globalSet base] ++ sets.flatten ++
-    [.localGet 0, .const false 0, .const false p.bytes.size, .copy (← must p.segment "no thread-local segment")]
+    [.localGet 0, .const false 0, .const false p.bytes.size, .copy (← must p.segment "no thread-local segment")] ++
+    (← w.relocatorCode true)
 
 /-- `__wasm_init_memory`, the start function, which works in one thread only. -/
-def Writer.initCode (w : Writer) (flag : Nat) : Result (List Op) := do
-  let address := Op.const w.settings.options.wide
+def Writer.initCode (w : Writer) (flag : Nat) : Result ByteArray := do
+  let o := w.settings.options
+  let address (a : Nat) := w.addressCode ⟨if o.movable then .memory else .fixed, a⟩
   let stores ← w.pieces.toList.mapM fun p => do
-    let start := p.group.start
+    let start ← address p.group.start
     let own ← if p.group.name != ".tdata" then pure [] else
-      pure [address start, .globalSet (← must (w.image.at (.made "__tls_base")) "no __tls_base")]
-    return [address start] ++ own ++ [.const false 0] ++ match p.segment with
+      pure (start ++ [.globalSet (← must (w.image.at (.made "__tls_base")) "no __tls_base")])
+    return start ++ own ++ [.const false 0] ++ match p.segment with
       | some s => [.const false p.bytes.size, .copy s]
       -- The size of a fill is as wide as an address, unlike that of a copy.
-      | none => [address p.bytes.size, .fill]
+      | none => [.const o.wide p.bytes.size, .fill]
   let sets ← w.pointers.toList.mapM fun a => do
-    return [address a, .globalSet (← must (w.pointerAt a) "no such pointer")]
+    return (← address a) ++ [.globalSet (← must (w.pointerAt a) "no such pointer")]
   -- New threads still need the thread-locals.
   let drops := w.pieces.toList.filterMap fun p => if p.group.name == ".tdata" then none else p.segment.map .dropData
-  return once w.settings.options.wide flag (stores.flatten ++ sets.flatten) drops
+  let work := stores.flatten ++ sets.flatten
+  if !o.movable then return codeOf (once (.const o.wide flag) work drops)
+  return codeOf ((← w.startCode) ++ (← address flag) ++ [.localSet 0] ++ once (.localGet 0) work drops) (some (if o.wide then .i64 else .i32))
 
 /-- The code of a function, whose type is known. -/
 def Writer.function (w : Writer) (s : Source) : Result (FuncType × ByteArray) := do
@@ -168,7 +165,7 @@ def Writer.function (w : Writer) (s : Source) : Result (FuncType × ByteArray) :
   match s with
   | .trap t => return (t, codeOf [.unreachable])
   | .start => return (⟨[], []⟩, codeOf (← w.startCode))
-  | .relocator => return (⟨[], []⟩, codeOf (← w.relocatorCode))
+  | .relocator => return (⟨[], []⟩, codeOf (← w.relocatorCode false))
   | .thing (.func f i) =>
     let o ← must l.files[f]? "no such file"
     let g ← must (defined? o.module isFunc o.module.functions i) s!"{o.path}: no function {i}"
@@ -177,7 +174,7 @@ def Writer.function (w : Writer) (s : Source) : Result (FuncType × ByteArray) :
     return (type, ← label s!"{o.path}, function {i}" (w.contents w.settings.compress f none g.body fixups))
   | .thing (.made "__wasm_init_tls") => return (← must (l.typeOf (.made threadName)) "no type", codeOf (← w.threadCode))
   | .thing (.made "__wasm_init_memory") =>
-    return (⟨[], []⟩, codeOf (← w.initCode (← must w.flag "nothing to initialize")))
+    return (⟨[], []⟩, ← w.initCode (← must w.flag "nothing to initialize"))
   | .thing (.made _) =>
     return (⟨[], []⟩, codeOf (← must (l.construction w.image) "a constructor takes arguments"))
   | .thing (.command t) =>
@@ -203,8 +200,8 @@ def Writer.global (w : Writer) (t : Thing) : Result Global := do
   | .made "__stack_pointer" => return number true (← must w.image.stackTop "no stack")
   | .made "__memory_base" => return number false 0
   | .made "__table_base" => return number false w.image.tableBase
-  -- With shared memory, start-up code sets this.
-  | .made "__tls_base" => return if w.settings.options.shared then number true 0 else number false w.image.threadBase
+  -- Start-up code sets this if it can differ.
+  | .made "__tls_base" => return if w.settings.options.shared ∨ w.settings.options.movable then number true 0 else number false w.image.threadBase
   | .made "__tls_size" => return number false w.image.threadSize
   | .made "__tls_align" => return number false w.image.threadAlign
   | _ => throw s!"{repr t} is not a global"
@@ -279,7 +276,7 @@ def Plan.write (p : Plan) : Result (Writer × Module × Array String) := do
     if !s.options.movable then return constant wide fixed
     return expression [.global (← must (p.image.at (.outside "env" name (.global (s.options.pointer false)))) s!"no {name}")]
   -- Only one segment can start at a base without adding to it, which older engines do not do.
-  let groups ← if s.options.movable ∧ !p.groups.isEmpty then do
+  let groups ← if s.options.movable ∧ !s.options.shared ∧ !p.groups.isEmpty then do
       let mut all := ByteArray.empty
       for g in p.groups do
         for _ in [all.size:g.start] do all := all.push 0

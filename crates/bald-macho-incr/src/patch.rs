@@ -268,9 +268,8 @@ pub fn patch(
         data_const: (request.data_const)(image.head.arch()),
         ..request.split
     };
-    let parse = |changed: &[Changed]| {
-        bald_macho_incr_changed::parse(par, changed, request.hidden_archives, request.no_inits, request.dylibs.platform)
-    };
+    let policy = (request.hidden_archives, request.no_inits, request.dylibs.platform);
+    let parse = |changed: &[Changed]| bald_macho_incr_changed::parse(par, changed, policy, &image.head);
     let parsed = parse(&changed)?;
     if let Some(name) = bald_macho_incr_changed::hidden_export(request.symbols.exported, &parsed) {
         return Err(format!("{name} is exported but hidden, which a full link warns about").into());
@@ -420,10 +419,9 @@ pub fn patch(
         }
     };
     phase("patch-closure");
-    if reachability {
-        let inputs = ((request.context, &snapshot, changes, &renamed[..]), &archives[..]);
-        bald_macho_incr_changed::selection::retained(par, &state, inputs, &required, &removed, &changed)?;
-    }
+    let inputs = ((request.context, &snapshot, changes, &renamed[..]), &archives[..]);
+    let edited = (&changed[..], &mini.objects[..], reachability);
+    bald_macho_incr_changed::selection::settled(par, &state, inputs, &required, &removed, edited)?;
     phase("patch-retained");
     if let Some(candidate) =
         (candidates.iter()).find(|candidate| candidate.linked.is_none() && candidate.selection_unknown)

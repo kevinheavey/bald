@@ -54,7 +54,7 @@ def pull (mode : ArchiveMode) : Nat → List Object → List Object → Table �
     | none => ok live
     | some o =>
       let u ← insert t o.defs
-      pull mode n (live ++ [o]) (pool.erase o) u
+      pull mode n (live ++ [o]) (LinkResolve.remainder mode pool o) u
 
 theorem pulled (mode : ArchiveMode) (n : Nat) (live pool : List Object)
     {t : Table} (rep : Represents t live) :

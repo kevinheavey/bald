@@ -1,1 +1,14 @@
 case	crate	file	before	after	clean	mutant	module	theorem
+ModeForgets	args-output-mode	src/lib.rs	(_, OutputKind::Pie) => Self::Pie { was_shared },	(_, OutputKind::Pie) => Self::Pie { was_shared: false },	some (1, true, 0)	some (1, false, 0)	OutputMode	gnu_request
+ModeConflict	args-output-mode	src/lib.rs	(OutputKind::Relocatable, OutputKind::Pie) | (OutputKind::Pie, OutputKind::Relocatable) => {	(OutputKind::Relocatable, OutputKind::Pie) => {	some (1, false, 1)	some (3, false, 0)	OutputMode	gnu_history
+ModeClears	args-output-mode	src/lib.rs	OutputKind::Pie | OutputKind::Executable => requests.pie = kind.is_pie(),	OutputKind::Pie | OutputKind::Executable => requests.pie |= kind.is_pie(),	some (0, false, 0)	some (1, false, 0)	OutputMode	lld_history
+ModePending	args-output-mode	src/lib.rs	if self.lld() && !macho && self.shared() && self.pie() {	if self.lld() && !macho && self.shared() && self.pie() && self.relocatable() {	some (9, true, 0)	some (2, true, 0)	OutputMode	lld_resolves
+PolicyDefs	args-unresolved	src/lib.rs	Unresolved::Default if self.defs() => ObjectPolicy::Defs,	Unresolved::Default if self.defs() => ObjectPolicy::Inherit,	some (true, true)	some (false, true)	UnresolvedPolicy	switched
+PolicyLeft	args-unresolved	src/lib.rs	self.libraries = Preference::Ignore;	self.libraries = Preference::Report;	some (true, false)	some (true, true)	UnresolvedPolicy	checked
+PolicyLibraries	args-unresolved	args-elf:src/lib.rs	(Self::IgnoreInObjectFiles, true) => Self::IgnoreAll,	(Self::IgnoreInObjectFiles, true) => Self::IgnoreInSharedLibs,	some (false, false)	some (true, false)	UnresolvedPolicy	checked
+DuplicateLong	args-common	src/lib.rs	if *self != Self::LldMuldefs {	if *self == Self::LldMuldefs {	some true	some false	DuplicatePolicy	history
+EntryEmpty	args-common	src/lib.rs	if lld && symbol.is_empty() {	if lld && !symbol.is_empty() {	(some true, some true)	(some false, some true)	EntryName	cli
+ReportStream	args-common	src/lib.rs	"-" => Self::DefaultStream,	"--" => Self::DefaultStream,	some (true, true, none)	some (true, false, some 1)	ReportPaths	gc_operand
+TraceEmpty	args-common	src/side_output.rs	self.0 = if name.is_empty() { Destination::BesideImage }	self.0 = if !name.is_empty() { Destination::BesideImage }	some true	some false	ReportPaths	last_name
+TraceStream	args-common	src/side_output.rs	Path::new("out")	Path::new("-")	some true	some false	ReportPaths	trace
+DebugMoves	args-common	src/side_output.rs	beside(image, ".dbg")	beside(image, ".db")	(some (some 2), some (some 6))	(some (some 2), some (some 5))	ReportPaths	debug

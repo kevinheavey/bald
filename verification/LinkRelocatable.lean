@@ -77,7 +77,7 @@ def properties (machine : Nat) (os : Array Object) : ResultOf (Option Section) :
   if machine == 62 then
     let rows ← notes.toList.mapM fun n => match n with
       | none => pure ([] : LinkProperty.Rows)
-      | some s => LinkProperty.decode s.data 0 s.size
+      | some s => LinkProperty.join <$> LinkProperty.decodeAll s.data 0 s.size
     let input : LinkResolve.Input := ⟨rows.zipIdx.map fun (r,i) =>
       {(⟨[],[],[],some i,[],[],[],[],{}⟩ : LinkResolve.Object) with properties := r},[],.gnu⟩
     return make (octets (LinkProperty.encode (LinkProperty.merged input)))

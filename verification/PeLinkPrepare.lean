@@ -1,5 +1,7 @@
 import PeLinkLive
 import PeLinkOptions
+import PeLinkReloc
+import PeLinkDelay
 import CoreLinkPatch
 
 /-! Express what the linker itself adds as sections and symbols of ordinary
@@ -10,21 +12,6 @@ namespace PeLink.Link
 open CoreLink
 open Std
 
-private def global (name : String) (location : Location) (value : Nat := 0) : Symbol :=
-  ⟨name,location,value,2,false,none⟩
-
-def static (name : String) (location : Location) : Symbol := ⟨name,location,0,3,false,none⟩
-
-private def object (path : String) (sections : List Section) (symbols : List Symbol) : ObjectFile :=
-  ⟨path,none,sections.toArray,symbols.toArray,[],0,#[]⟩
-
-private def piece (name : String) (flags align : Nat) (data : ByteArray) (fixups : List Fixup := []) : Section :=
-  ⟨name,flags,some align,data.size,data,fixups.toArray,none⟩
-
-/-- Readable data, and writable data. -/
-private def constant : Nat := 0x40000040
-private def writable : Nat := 0xc0000040
-
 /-- The section that stands for the start of the image. It is empty. -/
 def headers : String := "<headers>"
 
@@ -34,8 +21,8 @@ private def constructors (w : Nat) : List Section :=
   let ones := le w (2^(8*w)-1)
   [piece ".ctors" constant w ones, piece ".ctors.~" constant w (le w 0),
    piece ".dtors" constant w ones, piece ".dtors.~" constant w (le w 0),
-   -- The list of addresses in data for the runtime to correct is empty.
-   piece ".rdata$~" constant w .empty]
+   -- Around the list of fields for the runtime to correct.
+   piece ".rdata$~0" constant 4 .empty,piece ".rdata$~2" constant 4 .empty]
 
 /-- The section with the addresses of all exception handlers that an i386
 program registers. Windows calls no others. -/
@@ -44,33 +31,28 @@ def handlerList : String := ".sxdata"
 /-- The file that every link starts with. -/
 def linker (style : Style) (m : Machine) : ObjectFile :=
   let common := [piece headers constant 1 .empty,piece ".idata$3" writable 4 (le 20 0),piece handlerList constant 4 .empty]
+  -- Control flow guard is off. The C runtime asks for its tables anyway.
+  let zeros := ["__guard_fids_count","__guard_fids_table","__guard_flags","__guard_iat_count","__guard_iat_table",
+    "__guard_longjmp_count","__guard_longjmp_table","__guard_eh_cont_count","__guard_eh_cont_table",
+    -- `lowerHandlers` changes these two.
+    "__safe_se_handler_table","__safe_se_handler_count","__enclave_config","__dynamic_value_reloc_table"].map fun name =>
+      -- LLD has IMAGE_GUARD_CF_INSTRUMENTED here even without the tables.
+      { global (m.decorate name) .absolute with value := if name == "__guard_flags" then 0x100 else 0 }
   match style with
-  | .microsoft => object "<linker>" common
-    ([global (m.decorate "__ImageBase") (.inside 0)] ++
-      -- Control flow guard is off. The C runtime asks for its tables anyway.
-      ["__guard_fids_count","__guard_fids_table","__guard_flags","__guard_iat_count","__guard_iat_table",
-       "__guard_longjmp_count","__guard_longjmp_table","__guard_eh_cont_count","__guard_eh_cont_table",
-       -- `lowerHandlers` changes these two.
-       "__safe_se_handler_table","__safe_se_handler_count","__enclave_config","__dynamic_value_reloc_table"].map fun name => global (m.decorate name) .absolute)
+  | .microsoft => object "<linker>" common (global (m.decorate "__ImageBase") (.inside 0) :: zeros)
   | .gnu => object "<linker>" (common ++ constructors m.width)
     -- The lists have both names on every machine.
-    [global (m.decorate "__ImageBase") (.inside 0),global "__image_base__" (.inside 0),
+    ([global (m.decorate "__ImageBase") (.inside 0),global "__image_base__" (.inside 0),
      global "__CTOR_LIST__" (.inside 3),global "___CTOR_LIST__" (.inside 3),
      global "__DTOR_LIST__" (.inside 5),global "___DTOR_LIST__" (.inside 5),
      global (m.decorate "__RUNTIME_PSEUDO_RELOC_LIST__") (.inside 7),
-     global (m.decorate "__RUNTIME_PSEUDO_RELOC_LIST_END__") (.inside 7)]
+     global (m.decorate "__RUNTIME_PSEUDO_RELOC_LIST_END__") (.inside 8)] ++ zeros)
 
 /-! ### Short import records
 
 These become what the older form of import library holds: a row of the import
 directory for each DLL (`$2`), its lookup table (`$4`), its slots (`$5`) and
 names (`$6`, `$7`). Sections of `.idata` with one name are sorted by path. -/
-
-/-- The IMAGE_REL_* type of an RVA. -/
-def addressRva : Machine → Nat
-  | .x64 => 3
-  | .i386 => 7
-  | .arm64 => 2
 
 /-- The first and the last part of one DLL's tables. -/
 private def importEnds (m : Machine) (library : String) : List ObjectFile :=
@@ -85,16 +67,6 @@ private def importEnds (m : Machine) (library : String) : List ObjectFile :=
 /-- The section of an import record that holds the slot. -/
 def slotSection : Nat := 1
 
-/-- A jump to the address in the slot, which is symbol 0. -/
-private def importThunk : Machine → Section
-  -- `jmp *slot(%rip)`
-  | .x64 => piece ".text" 0x60000020 2 ⟨#[0xff,0x25,0,0,0,0]⟩ [{ offset := 2, kind := 4, target := 0 }]
-  -- `jmp *slot`
-  | .i386 => piece ".text" 0x60000020 2 ⟨#[0xff,0x25,0,0,0,0]⟩ [{ offset := 2, kind := 6, target := 0 }]
-  -- `adrp x16, slot; ldr x16, [x16, :lo12:slot]; br x16`
-  | .arm64 => piece ".text" 0x60000020 4 (le 4 0x90000010 ++ le 4 0xf9400210 ++ le 4 0xd61f0200)
-    [{ offset := 0, kind := 4, target := 0 },{ offset := 4, kind := 7, target := 0 }]
-
 /-- Its symbols are the slot and then the function or constant, as in `ImportFile.summary`. -/
 def importObject (i : ImportFile) : ObjectFile :=
   let m := i.machine
@@ -107,7 +79,7 @@ def importObject (i : ImportFile) : ObjectFile :=
   let tables := [piece ".idata$4" writable w entry fixups,piece ".idata$5" writable w entry fixups]
   let code := i.kind == .code
   object s!"<{i.library}>(1)" (tables ++ (if code then [importThunk m] else []) ++ names)
-    ([slot,global i.symbol (.inside (if code then 2 else slotSection))] ++ (if names.isEmpty then [] else [static "name" (.inside (if code then 3 else 2))]))
+    ([slot,{global i.symbol (.inside (if code then 2 else slotSection)) with function := code}] ++ (if names.isEmpty then [] else [static "name" (.inside (if code then 3 else 2))]))
 
 /-- An import record that takes part, with the number of its file. -/
 structure Record where
@@ -115,20 +87,47 @@ structure Record where
   source : ImportFile
   deriving Repr, Inhabited
 
-/-- Replace the records by objects, and add the ends of each DLL's tables. -/
-def lowerImports (m : Machine) (files : Array Loaded) : Array Loaded × Array Record := Id.run do
+/-- The spelling of a DLL's name that its first import has, if it is delayed. -/
+private def delayedNames (j : Job) (files : Array Loaded) : HashMap String String := files.foldl (init := {}) fun m => fun
+  | .import i => if j.delays i.library then m.insertIfNew i.library.toLower i.library else m
+  | .object _ => m
+
+/-- Only short records can be delayed. The older form of an import library
+has the finished table of a DLL that is loaded at startup. -/
+private def checkDelayed (j : Job) (files : Array Loaded) : Result Unit := do
+  if j.delayed.isEmpty then return
+  for f in files do
+    match f with
+    | .import i => require (!j.delays i.library || i.kind == .code) s!"cannot delay {i.library}, since the program uses its data {i.symbol}"
+    | .object o =>
+      for s in o.sections do
+        let name := spell (s.data.extract 0 (s.data.size-1))
+        require (!((s.name == ".idata$7" || s.name == ".idata$6") && j.delays ((name.splitOn "\x00").headD "")))
+          s!"{o.path}: this import library is of the old kind, whose DLL cannot be delayed"
+
+/-- Replace the records by objects, and add the ends of each DLL's tables. The
+first part of a delayed DLL was an input, since other files name its code. If
+nothing is imported from the DLL, it is left out. -/
+def lowerImports (j : Job) (files : Array Loaded) : Array Loaded × Array Record := Id.run do
+  let late := delayedNames j files
   let mut out := #[]
   let mut records := #[]
   let mut libraries : Array String := #[]
   for f in files do
     match f with
-    | .object _ => out := out.push f
+    | .object o =>
+      out := out.push <| .object <| match j.delayed.find? fun l => o.path == (delayStart j.target l).path with
+        | none => o
+        | some l => match late[l.toLower]? with
+          | some l => delayStart j.target l
+          | none => { o with sections := o.sections.map fun s => { s with flags := s.flags ||| 0x800 } }
     | .import i =>
+      let i := { i with library := late.getD i.library.toLower i.library }
       records := records.push ⟨out.size,i⟩
       if !libraries.contains i.library then libraries := libraries.push i.library
-      out := out.push (.object (importObject i))
+      out := out.push (.object (if j.delays i.library then delayObject i else importObject i))
   for l in libraries do
-    for o in importEnds m l do out := out.push (.object o)
+    for o in if j.delays l then [delayEnd j.target l] else importEnds j.target l do out := out.push (.object o)
   return (out,records)
 
 /-! ### Storage -/
@@ -233,6 +232,55 @@ def movable (j : Job) : Result Job := do
   require (j.style == .gnu || j.protections.testBit 6) "/dynamicbase:no is not possible for ARM64"
   return j.withFlag 0x40 true
 
+/-! ### Automatic imports
+
+A use of a DLL's data without `dllimport` gets the address of the import slot. The
+runtime later adds the difference between what the slot holds and where it
+is. It goes through a list of version 2: three words 0, 0 and 1, then for each field the
+address of the slot, that of the field and its width in bits. -/
+
+/-- The bytes of a field that the runtime can correct. -/
+def correctable (m : Machine) (kind : Nat) : Option Nat :=
+  match Reloc.entry .gnu m kind with
+  | .rule ⟨.address,.bytes w _⟩ | .rule ⟨.rva,.bytes w _⟩ | .rule ⟨.relative _,.bytes w _⟩ => some w
+  | _ => none
+
+/-- Add a part of the list for each section that needs one. It is kept
+with the section. Fields that cannot be corrected are errors only if they are live. -/
+private def listUses (m : Machine) (r : Resolved) (f : Nat) (o : ObjectFile) : ObjectFile := Id.run do
+  let mut out := o
+  for n in [:o.sections.size] do
+    let s := o.sections[n]!
+    if s.dropped || s.discardable then continue
+    let mut data := ByteArray.empty
+    let mut fixups := #[]
+    for q in s.fixups do
+      if let some w := correctable m q.kind then
+        if r.isAutomatic f q.target then
+          if let some (g,k) := r.definition f q.target then
+            if let some (.object other) := r.files[g]? then
+              let row := out.symbols.size
+              out := { out with symbols := out.symbols ++
+                #[(⟨other.symbols[k]!.name,.undefined,0,2,false,none⟩ : Symbol),⟨"<field>",.inside n,q.offset,3,false,none⟩] }
+              fixups := fixups ++ #[{ offset := data.size, kind := addressRva m, target := row },
+                { offset := data.size+4, kind := addressRva m, target := row+1 }]
+              data := data ++ le 8 0 ++ le 4 (8*w)
+    if data.size != 0 then
+      -- Without the flag of a COMDAT section, whose name would not decide its place.
+      let rows : Section := ⟨".rdata$~1",constant,some 4,data.size,data,fixups,some ⟨.associative n,none,0,0⟩⟩
+      out := { out with sections := out.sections.push rows }
+  return out
+
+def lowerAutomatic (m : Machine) (r : Resolved) : Resolved :=
+  if r.automatic.isEmpty then r else
+    let files := r.files.mapIdx fun f x => match x with
+      | .object o => .object (listUses m r f o)
+      | .import i => .import i
+    match spot r (m.decorate "__RUNTIME_PSEUDO_RELOC_LIST__") with
+    | some (f,n,_) => {r with files := changeObject files f fun o =>
+      { o with sections := o.sections.modify n fun s => { s with data := le 8 0 ++ le 4 1, size := 12 } }}
+    | none => {r with files}
+
 /-- What a link consists of once every file is an object. -/
 structure Prepared where
   job : Job
@@ -262,9 +310,10 @@ def complete (j : Job) (r : Resolved) : Result Unit := do
 def prepare (j : Job) (r : Resolved) : Result Prepared := do
   complete j r
   let j ← movable j
-  let (files,records) := lowerImports j.target r.files
+  checkDelayed j r.files
+  let (files,records) := lowerImports j r.files
   let files := lowerCommons j.alignments r.table files
-  let r ← lowerTls j.target {r with files}
+  let r ← lowerTls j.target (lowerAutomatic j.target {r with files})
   let (job,resolved) ← lowerHandlers j r
   return ⟨job,resolved,records⟩
 

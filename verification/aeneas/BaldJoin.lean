@@ -1,0 +1,246 @@
+import BaldJoinImage
+
+/-! The stages together imply the claim about the whole link. Each claim
+belongs to one stream of the roadmap, so once all are proved, Bald is
+equivalent to the reference. -/
+namespace BaldStage
+open bald_output_apply_types LinkObjects LinkPlan LinkReference
+open CoreLink (Files)
+open LinkResolve hiding Demand
+variable {σ : Type} [Foreign σ] {s : Stages σ}
+
+theorem readable (ok : ParseClaim s) {raw us} (ran : raw.mapM s.parse = some us) : SameReading us raw := by
+  induction raw generalizing us with
+  | nil =>
+    cases ran
+    exact .nil
+  | cons b bs ih =>
+    simp only [List.mapM_cons,Option.bind_eq_bind,Option.bind_eq_some_iff,Option.pure_def,Option.some.injEq] at ran
+    obtain ⟨u,head,vs,tail,rfl⟩ := ran
+    exact .cons (fun f read => ok.sound _ _ f head read) (ih tail)
+
+/-- The inputs mean the same to both linkers. -/
+theorem understood (ok : Correct s) {files args d p} (asks : Asks files args d) (plain : Readable d)
+    (ran : s.inputs files args = some p) :
+    ∃ xs raw m, Understood s files args d xs raw m p ∧
+      ∃ opt i ps, Supplied d p.binding.Own opt ∧ Decoded d opt i ps ∧ ¬Broken.Twice i ps := by
+  have ran_ := ran
+  simp only [Stages.inputs,Option.bind_eq_bind,Option.bind_eq_some_iff,Option.pure_def,Option.some.injEq] at ran
+  obtain ⟨⟨x,xs⟩,first,raw,second,us,third,b,fourth,live,fifth,rfl⟩ := ran
+  have one := ok.arguments.sound files args d x xs asks first
+  obtain ⟨m,two⟩ := ok.extract.sound files args d x xs raw asks first one second
+  have three := readable ok.parse third
+  have four := ok.bind.sound files args d x xs raw m us b asks plain ⟨xs,first,second,third⟩ one two three fourth
+  have five := ok.live.sound files args d x xs raw m us b live asks plain ⟨xs,first,second,third⟩ fourth one two three four fifth
+  exact ⟨xs,raw,m,⟨asks,plain,ran_,one,two,three,four,five⟩,
+    ok.bind.refuses files args d x xs raw m us b asks plain ⟨xs,first,second,third⟩ one two three fourth⟩
+
+theorem inputs_complete (ok : Correct s) {files args d} (asks : Asks files args d) (linked : Linked files args) :
+    ∃ p, s.inputs files args = some p := by
+  have plain := readable_of asks linked
+  obtain ⟨⟨x,xs⟩,first⟩ := Option.isSome_iff_exists.mp (ok.arguments.complete files args d asks linked)
+  have one := ok.arguments.sound files args d x xs asks first
+  obtain ⟨raw,second⟩ := Option.isSome_iff_exists.mp (ok.extract.complete files args d x xs asks first one linked)
+  obtain ⟨m,two⟩ := ok.extract.sound files args d x xs raw asks first one second
+  have each := ok.parse.complete files args d x xs raw asks one second linked
+  obtain ⟨us,third⟩ : ∃ us, raw.mapM s.parse = some us := by
+    clear second two
+    induction raw with
+    | nil => exact ⟨[],rfl⟩
+    | cons b bs ih =>
+      obtain ⟨u,hu⟩ := Option.isSome_iff_exists.mp (each b (by simp))
+      obtain ⟨us,hs⟩ := ih fun b mem => each b (List.mem_cons_of_mem _ mem)
+      exact ⟨u :: us,by simp [List.mapM_cons,hu,hs]⟩
+  have three := readable ok.parse third
+  obtain ⟨b,fourth⟩ := Option.isSome_iff_exists.mp (ok.bind.complete files args d x xs raw m us asks plain ⟨xs,first,second,third⟩ one two three linked)
+  have four := ok.bind.sound files args d x xs raw m us b asks plain ⟨xs,first,second,third⟩ one two three fourth
+  obtain ⟨live,fifth⟩ := Option.isSome_iff_exists.mp
+    (ok.live.complete files args d x xs raw m us b asks plain ⟨xs,first,second,third⟩ fourth one two three four linked)
+  exact ⟨⟨x,us,b,live⟩,by simp [Stages.inputs,first,second,third,fourth,fifth]⟩
+
+/-- Every target has a plan in Bald's sections. -/
+theorem planned (ok : Correct s) {files args d xs raw m p n sizes o t}
+    (u : Understood s files args d xs raw m p) (linked : Linked files args) (scan : s.scan p = some n)
+    (unwind : s.unwind p = some sizes) (arrange : s.arrange p n sizes = some o) (chosen : Selects d t) :
+    ∃ g, Planned d raw m p sizes o t g := by
+  have knows := u.knows chosen
+  have scanned := ok.scan.sound files args d xs raw m p n u scan t knows
+  obtain ⟨stored,joined,place,whole⟩ :=
+    ok.arrange.whole files args d xs raw m p n sizes o u linked scan unwind arrange t knows scanned
+  obtain ⟨g,store,same,merged⟩ :=
+    ok.arrange.entries files args d xs raw m p n sizes o u linked scan unwind arrange t knows scanned stored joined place
+  exact ⟨g,knows,scanned,whole g store same merged,merged⟩
+
+theorem assigned (ok : Correct s) {files args d xs raw m p n sizes o a}
+    (u : Understood s files args d xs raw m p) (linked : Linked files args) (scan : s.scan p = some n)
+    (unwind : s.unwind p = some sizes) (arrange : s.arrange p n sizes = some o) (assign : s.assign p o = some a) :
+    ∃ t g, Placed s files args d xs raw m p sizes o a t g := by
+  obtain ⟨t,chosen,sound⟩ := ok.assign.sound files args d xs raw m p n sizes o a u linked scan unwind arrange assign
+  obtain ⟨g,plan⟩ := planned ok u linked scan unwind arrange chosen
+  exact ⟨t,g,u,linked,⟨n,scan,unwind,arrange,assign⟩,plan,sound g plan⟩
+
+theorem Planned.plain {files args d xs raw m p sizes o t g} (u : Understood s files args d xs raw m p)
+    (h : Planned d raw m p sizes o t g) : t.job.options.script = none :=
+  (h.knows.selects.world (own := p.binding.Own) (script u.asks)).1
+
+theorem zeros_size (n : Nat) : (zeros n).size = n := by simp [zeros,ByteArray.size]
+
+/-- The bytes before the build ID are a finished image. -/
+theorem written (ok : Correct s) {files args d xs raw m p sizes o a t g out}
+    (h : Placed s files args d xs raw m p sizes o a t g) (ran : s.write p o a = some out) :
+    ∃ own, LinkFinish.Extends own out ∧ Finished d m o a t g own := by
+  obtain ⟨n,extent,room_⟩ := ok.headers.extent files args d xs raw m p sizes o a t g h
+  simp only [Stages.write,Option.bind_eq_bind,Option.bind_eq_some_iff,extent,Option.some.injEq,exists_eq_left'] at ran
+  obtain ⟨b1,first,b2,second,b3,third,last⟩ := ran
+  have one := ok.apply.sound files args d xs raw m p sizes o a t g _ b1 h (by rwa [zeros_size]) first
+  have size1 : b1.size = n := one.touches.1.trans (zeros_size n)
+  have two := ok.unwind.sound files args d xs raw m p sizes o a t g b1 b2 h (size1 ▸ room_) second
+  have three := ok.headers.sound files args d xs raw m p sizes o a t g n b2 b3 h extent (two.touches.1.trans size1) third
+  exact ⟨b3,ok.headers.identified files args d xs raw m p sizes o a t g b2 b3 out h three last,
+    finished h.planned.arranged h.addressed one two three⟩
+
+theorem cut_source {d : Demand} {b l j} (g : Plan) (ids : g.entries = [] ∨ Entities.Divides (Named.store j g.stored) g.entries)
+    (h : LinkReference.Equivalence.Source d.request b l j) :
+    LinkReference.Equivalence.Source d.request b l (Frames.Audit.cut (Named.store j g.stored) g.entries) := by
+  unfold Frames.Audit.cut
+  split
+  · exact .stored _ h
+  · rename_i some_
+    exact .divided (.stored _ h) (ids.resolve_left fun none => some_ (by simp [none]))
+
+theorem meets (ok : Correct s) {files args d xs raw m p sizes o a t g out}
+    (h : Placed s files args d xs raw m p sizes o a t g) (ran : s.write p o a = some out) :
+    LinkReference.Equivalence.Meets d out := by
+  obtain ⟨own,extends_,done⟩ := written ok h ran
+  have plain := h.planned.plain h.understood
+  have arranged := h.planned.arranged
+  have merged := h.planned.merged
+  have image := holds plain arranged merged h.addressed done
+  have order := kept arranged merged h.addressed done
+  have placed := h.addressed.placed
+  obtain ⟨_,headed⟩ := done.headed
+  refine ⟨own,extends_,?_⟩
+  cases h.planned.knows.selects with
+  | @ordinary c j mode found =>
+    rw [mode]
+    refine .inr ⟨_,_,?_,image,order⟩
+    refine cut_source g merged.divides (.unframed (.named found (placed.1.loads ?_)) placed.2)
+    rw [headed.table.loaded]
+    exact List.filter_eq_self.mpr fun x mem => by
+      obtain ⟨_,_,rfl⟩ := List.mem_map.mp mem
+      rfl
+  | @runtime x mode found =>
+    rw [mode]
+    have scanned := h.planned.scanned
+    refine .inr ⟨x,found,⟨{
+      layout := g.layout a _
+      block := a.block
+      backed := g.stored
+      entries := g.entries
+      extents := ok.unwind.covers d x found mode files args h.understood.asks h.linked
+      divided := merged.divides
+      implements := .inr image
+      contained := scanned.contained x rfl a.block
+      follows := merged.follows x rfl
+      fields := done.fields.2 x rfl
+      template := h.addressed.template x rfl own headed.table headed.size.1
+      ordered := order
+      indexed := done.index x rfl }⟩⟩
+
+/-- A field out of reach in Bald's layout shows that the command is crowded. -/
+theorem crowded {files args d xs raw m p sizes o a t g}
+    (h : Placed s files args d xs raw m p sizes o a t g) (far : OutOfReach a t g) :
+    LinkReference.Equivalence.Crowded d := by
+  have arranged := h.planned.arranged
+  have merged := h.planned.merged
+  have ids : ((g.cut t).parts.map (·.block.id)).Nodup := by
+    have all := merged.distinct
+    unfold Plan.parts at all
+    rw [List.map_append,List.append_assoc] at all
+    exact (List.nodup_append.mp all).1
+  have pair : (g.cut t).parts.Pairwise fun p q => p.block.id ≠ q.block.id := List.pairwise_map.mp ids
+  have separate : (g.cut t).parts.Pairwise fun p q =>
+      Apart (g.layout a t) p q ∨ Sharing.shared (g.layout a t) p q = true := by
+    refine pair.imp_of_mem ?_
+    intro p q left right ne
+    unfold Apart Sharing.shared withBase
+    rw [at_part merged (List.mem_append_left _ left),at_part merged (List.mem_append_left _ right)]
+    by_cases both : g.divided p.block.id ∧ g.divided q.block.id
+    · rcases merged.apart _ (.inl rfl) p left q right ne both.1 both.2 with free | ⟨same,over⟩
+      · exact .inl (apart arranged merged h.addressed left right free)
+      · exact .inr (shared arranged merged h.addressed left right (.refl p) (.refl q) same over)
+    · exact .inl (apart arranged merged h.addressed left right (clear arranged merged left right ne both))
+  refine ⟨g.layout a t,a.segments.map program,a.block,g.whole t a.block,?_,h.addressed.compact,?_,?_,far⟩
+  · have placed := h.addressed.placed
+    have divides := merged.divides
+    have none_ := h.addressed.ordinary
+    clear far separate pair ids
+    cases h.planned.knows.selects with
+    | ordinary mode found =>
+      have empty : a.block = none := by simp [Addresses.block,none_ rfl]
+      rw [empty]
+      exact .ordinary mode found placed.1 (.inr rfl) divides
+    | runtime mode found => exact .runtime mode found divides
+  · unfold covered
+    rw [covers_ids ((layout_ids g a t).trans (blank_ids g t).symm)]
+    exact merged.covered a.block _ (by simp)
+  · have kept_ : ((g.whole t a.block).parts.filter fun p => !isTls p.flags).Sublist (g.cut t).parts := by
+      have threads := arranged.threads
+      unfold Plan.whole
+      split
+      · exact List.filter_sublist
+      · simp only [Tls.Audit.withParts,List.filter_append]
+        rw [show (g.tls t).filter (fun p => !isTls p.flags) = [] from
+          List.filter_eq_nil_iff.mpr fun p mem => by simp [threads p mem],List.append_nil]
+        exact List.filter_sublist
+    exact separate.sublist kept_
+
+/-- If every stage meets its claim, the link is equivalent to the reference. -/
+theorem join (ok : Correct s) : LinkReference.Equivalence.Equivalent s.link where
+  accepts files args d asks linked := by
+    obtain ⟨p,ran⟩ := inputs_complete ok asks linked
+    obtain ⟨xs,raw,m,u,_⟩ := understood ok asks (readable_of asks linked) ran
+    obtain ⟨n,scan⟩ := Option.isSome_iff_exists.mp (ok.scan.complete files args d xs raw m p u linked)
+    obtain ⟨sizes,unwind⟩ := Option.isSome_iff_exists.mp (ok.unwind.sizes files args d xs raw m p u linked)
+    rcases ok.arrange.complete files args d xs raw m p n sizes u linked scan unwind with some_ | bad
+    case inr => exact .inr (.inr bad)
+    obtain ⟨o,arrange⟩ := Option.isSome_iff_exists.mp some_
+    obtain ⟨a,assign⟩ := Option.isSome_iff_exists.mp
+      (ok.assign.complete files args d xs raw m p n sizes o u linked scan unwind arrange)
+    obtain ⟨t,g,placed⟩ := assigned ok u linked scan unwind arrange assign
+    obtain ⟨k,extent,room_⟩ := ok.headers.extent files args d xs raw m p sizes o a t g placed
+    have room0 : a.finish ≤ (zeros k).size := by rwa [zeros_size]
+    rcases ok.apply.complete files args d xs raw m p sizes o a t g (zeros k) placed room0 with some_ | far
+    case inr => exact .inr (.inl (crowded placed far))
+    obtain ⟨b1,first⟩ := Option.isSome_iff_exists.mp some_
+    have size1 : b1.size = k :=
+      (ok.apply.sound files args d xs raw m p sizes o a t g _ b1 placed room0 first).touches.1.trans (zeros_size k)
+    obtain ⟨b2,second⟩ := Option.isSome_iff_exists.mp
+      (ok.unwind.complete files args d xs raw m p sizes o a t g b1 placed (size1 ▸ room_))
+    have size2 : b2.size = k :=
+      (ok.unwind.sound files args d xs raw m p sizes o a t g b1 b2 placed (size1 ▸ room_) second).touches.1.trans size1
+    obtain ⟨b3,out,third,last⟩ := ok.headers.complete files args d xs raw m p sizes o a t g k b2 placed extent size2
+    exact .inl (by simp [Stages.link,Stages.write,ran,scan,unwind,arrange,assign,extent,first,second,third,last])
+  refuses files args d asks bad := by
+    cases out : s.link files args with
+    | none => rfl
+    | some b =>
+      simp only [Stages.link,Option.bind_eq_bind,Option.bind_eq_some_iff] at out
+      obtain ⟨p,ran,n,scan,_⟩ := out
+      obtain ⟨⟨i,ps,read⟩,bad⟩ := bad
+      obtain ⟨xs,raw,m,u,opt,j,qs,supplied,decoded,single⟩ := understood ok asks ⟨i,ps,.plain read⟩ ran
+      rcases bad with twice | missing
+      · exact (single (twice opt j qs (decoded.reads supplied))).elim
+      · exact (ok.scan.refuses files args d xs raw m p n u scan opt j qs supplied decoded
+          (missing opt j qs (decoded.reads supplied))).elim
+  agrees files args d a b asks left right := by
+    refine ⟨LinkReference.Equivalence.reference_meets asks left,?_⟩
+    have linked : Linked files args := by simp [Linked,left]
+    simp only [Stages.link,Option.bind_eq_bind,Option.bind_eq_some_iff] at right
+    obtain ⟨p,ran,n,scan,sizes,unwind,o,arrange,a,assign,wrote⟩ := right
+    obtain ⟨xs,raw,m,u,_⟩ := understood ok asks (readable_of asks linked) ran
+    obtain ⟨t,g,placed⟩ := assigned ok u linked scan unwind arrange assign
+    exact meets ok placed wrote
+
+#print axioms join
+end BaldStage

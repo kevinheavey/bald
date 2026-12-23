@@ -120,20 +120,18 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
             &link.imports.objc_stub,
             object_index,
         );
+        let symbol_name =
+            |symbol| link.names.get(link.object_names.get(InputSymbolId::from_indices_unchecked(object_index, symbol)));
+        let placed = |atom| source.placements.get(AtomId::from_indices_unchecked(object_index, atom)).is_some();
         let mut dead_refs = if link.dead_strip {
             bald_macho_incr_import_strength::dead_references(
                 object,
                 &refs,
-                |atom| {
-                    let id = AtomId::from_indices_unchecked(object_index, atom);
-                    source.placements.get(id).is_some() && !folded(id)
-                },
-                |symbol| {
-                    link.names.get(link.object_names.get(InputSymbolId::from_indices_unchecked(object_index, symbol)))
-                },
+                |atom| placed(atom) && !folded(AtomId::from_indices_unchecked(object_index, atom)),
+                symbol_name,
             )
         } else {
-            Vec::new()
+            bald_macho_incr_import_strength::dropped_references(object, &refs, placed, symbol_name)
         };
         if !selector_refs.is_empty() {
             dead_refs.retain(|name| name != "_objc_msgSend");

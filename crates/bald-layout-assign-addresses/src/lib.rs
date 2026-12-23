@@ -16,6 +16,7 @@ use bald_layout_script_output::data_writes;
 use bald_layout_script_pass as script;
 use bald_layout_script_state::{ObjSym, ScriptLayoutInputs, ScriptSymbols};
 use bald_layout_script_types::{ScriptDataSite, ScriptDot, ScriptWrite};
+use bald_layout_shared_pages::{Rules, Settled, settle};
 use bald_resolve_types::Resolution;
 use bald_script_expr::eval::SymbolSection;
 use bald_script_sections::Sections;
@@ -44,11 +45,14 @@ pub struct AddressInputs<'a, 'opts, 'link> {
     pub headers_apart: bool,
     pub ld_relro: bool,
     pub relro_enabled: bool,
+    /// `bald_layout_shared_pages::Rules::join`.
+    pub join_loads: bool,
 }
 pub struct AssignedAddresses {
     pub headers_addr: Option<u64>,
     pub adjusted_phnum: Option<u64>,
     pub unused_phdrs: u64,
+    pub order: Option<Vec<OutputSectionId>>,
     pub segments: Vec<Segment>,
     pub vaddr: u64,
     pub file_data_end: u64,
@@ -85,7 +89,7 @@ pub fn assign_addresses(
         return insert::assign(inputs, script, outsecs, placements, segments, script_data, script_fills);
     }
     let AddressInputs {
-        diagnostics: _,
+        diagnostics,
         rosegment: _,
         execute_only: _,
         script,
@@ -108,6 +112,7 @@ pub fn assign_addresses(
         headers_apart,
         ld_relro,
         relro_enabled,
+        join_loads,
     } = inputs;
     let big_endian = arch.big_endian();
     let (inputs_base, mut base) = (base, base);
@@ -129,6 +134,7 @@ pub fn assign_addresses(
     let mut replay_objects = None;
     let mut empty = bald_layout_script_empty::EmptySections::default();
     let mut adjusted_phnum = None;
+    let mut settled = Settled::default();
     let (script_syms, script_sym_sections) = if let Some(plan) = script_plan {
         prepared_script.type_choices = plan.replayed.type_choices;
         empty = plan.replayed.empty;
@@ -245,6 +251,18 @@ pub fn assign_addresses(
                 bald_layout_default_queries::place_empty_starts(outsecs, section_start);
             }
         }
+        if !headerless && magic == Magic::Normal {
+            let (lld, reorder) = (control.ld_lld, script.is_none());
+            relro_start = relro_start.filter(|_| relro_enabled);
+            settled = settle(
+                diagnostics,
+                (outsecs, order),
+                &mut segments,
+                &Rules { page, lld, join: join_loads, reorder, headers: current_headers },
+                (&mut relro_start, relro_end),
+                &mut off,
+            )?;
+        }
         match script {
             Some(sc) => {
                 let separate = control.script_separate_code(arch);
@@ -336,7 +354,8 @@ pub fn assign_addresses(
     Ok(AssignedAddresses {
         headers_addr: (base != inputs_base).then_some(base),
         adjusted_phnum,
-        unused_phdrs: 0,
+        unused_phdrs: settled.unused_phdrs,
+        order: settled.order,
         segments,
         vaddr,
         file_data_end: off,

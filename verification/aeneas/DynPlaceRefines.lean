@@ -6,12 +6,6 @@ open Aeneas Aeneas.Std Result bald_layout_user_placement
 open bald_layout_control bald_arithmetic
 namespace Relr.Dynamic.Place.Extracted
 
-theorem divides {p : Nat} (h : valid p) : p ∣ bound := by
-  obtain ⟨hp,le⟩ := Bool.and_eq_true _ _ |>.mp h
-  have lt : p < 2^64 := of_decide_eq_true le
-  rw [eq_of_beq hp] at lt ⊢
-  exact pow_dvd_pow _ (le_of_lt ((Nat.pow_lt_pow_iff_right (by decide : 1 < 2)).mp lt))
-
 theorem congruentDistance (f v p : Nat) (fp : f < bound) (h : valid p) :
     f + ((v + (bound-f)) % bound) % p = Mir.skew f v p := by
   have pos := valid_pos h
@@ -42,39 +36,6 @@ theorem delta (f v p mask : Std.U64) (hp : valid p.val) (hm : mask.val = p.val-1
   change f.val + ((core.num.U64.wrapping_sub v f).val &&& mask.val) = _
   rw [hm, bounded hp, core.num.U64.wrapping_sub_val_eq]
   simpa [bound, Std.U64.size, Std.U64.numBits] using congruentDistance f.val v.val p.val (limit f) hp
-
-theorem check (x y : Std.U64) :
-    (Std.U64.checked_add x y).map UScalar.val =
-      if x.val + y.val < bound then some (x.val+y.val) else none := by
-  have h := Std.U64.checked_add_bv_spec x y
-  cases e : Std.U64.checked_add x y with
-  | none =>
-    rw [e] at h
-    change Std.U64.max < x.val + y.val at h
-    rw [Std.U64.max, Std.U64.numBits] at h
-    change 2^64-1 < x.val+y.val at h
-    rw [ite_eq_right (by unfold bound; omega)]
-    rfl
-  | some z =>
-    rw [e] at h
-    obtain ⟨le,eq,_⟩ := h
-    rw [Std.U64.max, Std.U64.numBits] at le
-    change x.val+y.val ≤ 2^64-1 at le
-    rw [ite_eq_left (by unfold bound; omega)]
-    simp [eq]
-
-theorem alignBound (x p : Nat) (h : valid p) :
-    x + (p-1) < bound ↔ Mir.up x p < bound := by
-  have hp := valid_pos h
-  have hi := padded x p hp
-  constructor
-  · omega
-  intro fits
-  have dvd := Nat.dvd_of_mod_eq_zero (aligned x p hp).2.1
-  have d := Nat.dvd_sub (divides h) dvd
-  have le := Nat.le_of_dvd (by omega : 0 < bound - Mir.up x p) d
-  have small := Nat.mod_lt (x+(p-1)) hp
-  omega
 
 theorem alignChecked (x p : Std.U64) (h : valid p.val) :
     checked_align_up_pow2 x p ⦃ z =>

@@ -7,6 +7,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod own_tables;
 pub mod runs_on;
 pub mod uncopied;
 
@@ -229,6 +230,11 @@ impl<'a> SymbolTable<'a> {
     #[inline]
     pub fn global_bytes(self) -> &'a [u8] {
         &self.records.bytes()[self.first_global * std::mem::size_of::<Sym>()..]
+    }
+
+    #[inline(always)]
+    pub fn symbols(self) -> impl ExactSizeIterator<Item = Symbol<'a>> {
+        self.records.iter().map(|record| Symbol { record })
     }
 
     #[inline(always)]

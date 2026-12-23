@@ -143,7 +143,7 @@ PROJECTS = [
     # `__wasm_init_tls` sets the address of a thread-local variable in a function that LLD adds
     # and Bald does not. Until the first thread calls that too, LLD's address there is only an offset.
     dict(name="em-threads", sdk="emscripten", needs=("zstd",), differs=ALL,
-         wrong="not written to imported memory|before the thread-local block",
+         wrong="not written to imported memory|global .* is .* instead of",
          steps=THREADS % ("em++", "emcc", "em++ -pthread *.o -sPROXY_TO_PTHREAD -sEXIT_RUNTIME -sINITIAL_MEMORY=256MB -o out.js"),
          finish="-pthread -sPROXY_TO_PTHREAD -sEXIT_RUNTIME -sINITIAL_MEMORY=256MB",
          runs=(("out.wasm", (), "", r"threads 4 4 3428 7\nzstd 1 1"),)),
@@ -151,7 +151,7 @@ PROJECTS = [
          steps="cargo build --release --locked --manifest-path $SRC/ripgrep/Cargo.toml --target wasm32-wasip1-threads"),
     # The main module takes functions, data and vtables from the shared one. With
     # --no-merge-data-segments, LLD's shared module has wrong addresses of merged strings.
-    dict(name="em-shared", sdk="emscripten", needs=("json", "fmt", "re2", "pugixml", "simdjson"), unsupported="unsupported option", differs=("all", "loose"),
+    dict(name="em-shared", sdk="emscripten", needs=("json", "fmt", "re2", "pugixml", "simdjson"), differs=("all", "loose"),
          steps=f'''{MANY}many "em++ -O1 -fPIC -fwasm-exceptions {LIBRARY_FLAGS}" {LIBRARIES}
 em++ -O1 -fwasm-exceptions -sSIDE_MODULE=1 $(ls *.o | grep -v libraries.cc) -o side.wasm
 em++ -O1 -fwasm-exceptions -sMAIN_MODULE=1 *libraries.cc.o side.wasm -o out.js''',
@@ -159,13 +159,13 @@ em++ -O1 -fwasm-exceptions -sMAIN_MODULE=1 *libraries.cc.o side.wasm -o out.js''
          runs=(("out.wasm", (), "", "simdjson: 60 1000"),)),
     # emcc allows extended constants, with which LLD needs no function to set the addresses.
     # Bald still writes `__wasm_apply_global_relocs`.
-    dict(name="em-shared64", sdk="emscripten", needs=("zlib", "zstd", "lz4", "brotli"), unsupported="unsupported option",
+    dict(name="em-shared64", sdk="emscripten", needs=("zlib", "zstd", "lz4", "brotli"),
          differs=ALL, steps=f'''{MANY}many "emcc -Os -g -fPIC -sMEMORY64 {CODEC_FLAGS}" {CODECS}
 emcc -g -sMEMORY64 -sSIDE_MODULE=1 $(ls *.o | grep -v codecs.c) -o side.wasm
 emcc -g -sMEMORY64 -sMAIN_MODULE=1 -sALLOW_MEMORY_GROWTH *codecs.c.o side.wasm -o out.js''',
          finish="-g -sMEMORY64 -sMAIN_MODULE=1 -sALLOW_MEMORY_GROWTH -sERROR_ON_UNDEFINED_SYMBOLS=0", beside=("side.wasm",),
          runs=(("out.wasm", (), "", r"(?s)\A(\w+ \d+ good\n)+\Z"),)),
-    dict(name="em-shared-threads", sdk="emscripten", needs=("zstd",), unsupported="unsupported option",
+    dict(name="em-shared-threads", sdk="emscripten", needs=("zstd",),
          differs=ALL,
          steps=THREADS % ("em++ -fPIC", "emcc -fPIC", "em++ -pthread -sSIDE_MODULE=1 zstd*.o -o side.wasm") + '''
 em++ -pthread -sMAIN_MODULE=1 -sPROXY_TO_PTHREAD -sEXIT_RUNTIME -sINITIAL_MEMORY=256MB *threads.cc.o side.wasm -o out.js''',

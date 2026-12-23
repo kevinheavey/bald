@@ -421,7 +421,8 @@ impl<'script, 'link> Walk<'script, 'link> {
         // walk for why).
         let placed = script_placement::<COMMON>(script, obj, shndx, in_name)?;
         if placed == Some(Place::Discard) {
-            return Ok(Decision::Skip);
+            // What a property note says of its object's code stays true.
+            return Ok(if is_gnu_property_section(in_name) { Decision::Property } else { Decision::Skip });
         }
         let ordered = placed
             .is_none()

@@ -32,12 +32,18 @@ def Wanted (s : Settings) (out : Module) (im : Image) (i : Import) : Prop :=
 /-- The bytes of memory that the module asks for. -/
 def leastMemory (m : Module) : Nat := ((memory? m).map fun l => l.min*2^(l.page.getD 16)).getD 0
 
+/-- Whether an export is a thread-local. -/
+def Link.sharesOut (l : Link) (name : String) : Bool :=
+  (l.exported name).any fun | .thing t _ => l.threadLocal t | _ => false
+
 /-- What a loader has to know. It would refuse to load a module if it did not know
-that an import may be missing. -/
+that an import may be missing. An exported address counts from the start of the module's memory, but that
+of a thread-local from its thread's block. -/
 def Link.Described (l : Link) (s : Settings) (out : Module) : Prop :=
   ∃ d, dylink? out = some d ∧ d.needed = l.needed ∧ d.runpaths = s.runpaths ∧
-    ∀ i ∈ out.imports, (i.module = "env" ∨ i.module = "GOT.mem" ∨ i.module = "GOT.func") → l.optional i.name = true →
-      ∃ x ∈ d.imports, x.1 = "env" ∧ x.2.1 = i.name ∧ x.2.2 &&& 3 = 1
+    (∀ i ∈ out.imports, (i.module = "env" ∨ i.module = "GOT.mem" ∨ i.module = "GOT.func") → l.optional i.name = true →
+      ∃ x ∈ d.imports, x.1 = "env" ∧ x.2.1 = i.name ∧ x.2.2 &&& 3 = 1) ∧
+    ∀ e ∈ out.exports, e.space = .global → (l.sharesOut e.name = true ↔ ∃ x ∈ d.exports, x.1 = e.name ∧ x.2 &&& threadLocalExport ≠ 0)
 
 /-- The engine can start the module, and its memory is as the options say. -/
 structure Starts (s : Settings) (l : Link) (out : Module) (im : Image) : Prop where
@@ -53,7 +59,7 @@ structure Starts (s : Settings) (l : Link) (out : Module) (im : Image) : Prop wh
   size : memorySize out ≤ leastMemory out
   limit : (memory? out).map (·.max) = some (match s.maxMemory with
     | some n => some (n/pageSize)
-    | none => if s.growableMemory ∧ !s.options.shared then none else some (leastMemory out/pageSize))
+    | none => s.usualLimit (leastMemory out/pageSize))
   imported : ∀ p, s.importMemory = some p → ∃ i ∈ out.imports, isMemory i.item = true ∧ (i.module, i.name) = p
   table : s.exportTable = true → ∃ e ∈ out.exports, e.name = tableName ∧ e.space = .table
   described : l.loads = true → l.Described s out
@@ -92,14 +98,19 @@ def Link.checkDescribed (l : Link) (s : Settings) (out : Module) : Result Unit :
   checkAll (fun i => require ((i.module = "env" ∨ i.module = "GOT.mem" ∨ i.module = "GOT.func") → l.optional i.name = true →
       d.imports.any (fun x => x.1 = "env" ∧ x.2.1 = i.name ∧ x.2.2 &&& 3 = 1) = true)
     s!"{i.name} is not known to be weak") out.imports.toList
+  checkAll (fun e => require (e.space = .global → l.sharesOut e.name = d.exports.any fun x => x.1 = e.name ∧ x.2 &&& threadLocalExport ≠ 0)
+    s!"the loader has the wrong idea of whether {e.name} is thread-local") out.exports.toList
 
 theorem Link.checkDescribed_sound {l : Link} {s out} (h : l.checkDescribed s out = .ok ()) : l.Described s out := by
   obtain ⟨d, hd, h⟩ := bind_ok.mp h
   obtain ⟨_, h1, h⟩ := bind_ok.mp h
   obtain ⟨_, h2, h⟩ := bind_ok.mp h
-  refine ⟨d, must_ok hd, require_iff h1, require_iff h2, fun i hi hm ho => ?_⟩
-  obtain ⟨x, hx, h⟩ := List.any_eq_true.mp (require_iff (checkAll_sound h i (Array.mem_toList_iff.mpr hi)) hm ho)
-  exact ⟨x, hx, by simpa using h⟩
+  obtain ⟨_, h3, h⟩ := bind_ok.mp h
+  refine ⟨d, must_ok hd, require_iff h1, require_iff h2, fun i hi hm ho => ?_, fun e he hs => ?_⟩
+  · obtain ⟨x, hx, h⟩ := List.any_eq_true.mp (require_iff (checkAll_sound h3 i (Array.mem_toList_iff.mpr hi)) hm ho)
+    exact ⟨x, hx, by simpa using h⟩
+  · rw [require_iff (checkAll_sound h e (Array.mem_toList_iff.mpr he)) hs]
+    simp
 
 def checkStarts (s : Settings) (l : Link) (out : Module) (im : Image) : Result Unit := do
   require (out.data.all fun d => passive d.placement || lands out (fun _ => memorySize out) d.bytes.size d.placement) "data outside memory"
@@ -111,7 +122,7 @@ def checkStarts (s : Settings) (l : Link) (out : Module) (im : Image) : Result U
   require (memorySize out ≤ leastMemory out) "less memory than data"
   require ((memory? out).map (·.max) = some (match s.maxMemory with
     | some n => some (n/pageSize)
-    | none => if s.growableMemory ∧ !s.options.shared then none else some (leastMemory out/pageSize))) "wrong limit of memory"
+    | none => s.usualLimit (leastMemory out/pageSize))) "wrong limit of memory"
   require (s.importMemory.all fun p => out.imports.toList.any fun i => isMemory i.item && (i.module, i.name) == p)
     "memory is not imported"
   require (!s.exportTable || out.exports.toList.any fun e => e.name == tableName && e.space == .table) "the table is not exported"

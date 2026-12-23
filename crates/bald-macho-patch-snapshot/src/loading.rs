@@ -3,7 +3,7 @@
 //! still change without discarding an incremental patch.
 use bald_binary_read::{pod, read_u32_le, slice};
 use bald_input_fingerprint::probe_hash;
-use bald_macho_types::{LC_BUILD_VERSION, LC_LINKER_OPTION, LC_SEGMENT_64, MachHeader64};
+use bald_macho_types::{LC_LINKER_OPTION, LC_SEGMENT_64, MachHeader64};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Loading {
@@ -24,9 +24,6 @@ impl Loading {
     pub fn of(data: &[u8]) -> Option<Self> {
         let header: MachHeader64 = pod(data, 0)?;
         let mut fingerprint = probe_hash(data.get(4..12)?);
-        let mut mix = |bytes: &[u8]| {
-            fingerprint = (fingerprint.rotate_left(27) ^ probe_hash(bytes)).wrapping_mul(0x0000_0100_0000_01B3);
-        };
         let mut objc = false;
         let mut autolink = false;
         let mut forced = false;
@@ -34,13 +31,8 @@ impl Loading {
             match command.cmd {
                 LC_LINKER_OPTION => {
                     autolink = true;
-                    mix(bytes);
+                    fingerprint = (fingerprint.rotate_left(27) ^ probe_hash(bytes)).wrapping_mul(0x0000_0100_0000_01B3);
                 }
-                // The platform and oldest system, not the SDK or tools: a full
-                // link warns of an object newer than the image.
-                LC_BUILD_VERSION => mix(bytes.get(8..16)?),
-                // LC_VERSION_MIN_*, one for each platform.
-                0x24 | 0x25 | 0x2f | 0x30 => mix(bytes.get(..12)?),
                 LC_SEGMENT_64 => {
                     let count = read_u32_le(bytes, 64)? as usize;
                     let sections = slice(bytes, 72, count.checked_mul(80)?)?;

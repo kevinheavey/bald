@@ -5,7 +5,7 @@ use bald_error_core::ErrorKind;
 use bald_symbol_pattern::Pattern;
 use bald_version_script_lex::{ImplicitVersion, Tok, tokenize_bytes_for};
 use bald_version_script_parse::{ParseError, ParsedNode, Parser};
-use bald_version_wildcards::Wildcards;
+use bald_version_wildcards::{Wildcards, any::AnyPattern};
 use bstr::{BStr, BString, ByteSlice};
 use exact::{ExactIndex, List};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -16,7 +16,7 @@ pub struct DynamicList {
     lld: bool,
     explicit_input: bool,
     exact: FxHashSet<Vec<u8>>,
-    globs: Vec<Pattern>,
+    globs: AnyPattern,
     all_data: bool,
     cpp: Vec<Pattern>,
 }
@@ -95,7 +95,7 @@ impl DynamicList {
         (self.all_data && is_data)
             || self.exact.contains(default.map_or(name, |at| &name[..at]))
             || (default.is_some() && !self.lld && self.exact.contains(name))
-            || ((default.is_none() || !self.lld) && self.globs.iter().any(|g| g.matches(name)))
+            || ((default.is_none() || !self.lld) && self.globs.matches(name))
             || (!self.cpp.is_empty() && bald_version_script_quoted::matches_cpp(&self.cpp, name, self.lld))
     }
 }

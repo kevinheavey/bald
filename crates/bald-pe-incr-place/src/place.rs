@@ -736,7 +736,7 @@ pub fn place(
             }
             None => {
                 // A full link would export it; the patch writes no exports.
-                if state.exports_all && state.resolve_key(name_key).is_none() {
+                if state.new_names.exports_all && state.resolve_key(name_key).is_none() {
                     return Err(format!(
                         "{} defines `{}`, which a link exporting every symbol would export",
                         object.name,

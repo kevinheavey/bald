@@ -21,6 +21,11 @@ fn library(f: &Fixture, object: PathBuf) -> PathBuf {
     library
 }
 
+/// `mov eax, 42` or `mov w0, #42`.
+fn strong(arch: Arch) -> &'static [u8] {
+    if arch == Arch::Arm64 { &[0x40, 0x05, 0x80, 0x52] } else { &[0xb8, 42, 0, 0, 0] }
+}
+
 /// A native library member kept from before code generation is not part of
 /// the link until something selects it again: its weak names do not satisfy an
 /// export. Bald compiled the bitcode forever, or took a weak definition where
@@ -42,8 +47,7 @@ fn weak_library_exports_settle_with_lto() {
             link(&f, linker, &[&bitcode, &weak], &dll);
             let dll = ["/export:api", "/export:hook"];
             let image = link(&f, linker, &[&bitcode, &hook, &api], &dll);
-            // `mov eax, 42` or `mov w0, #42`.
-            let strong: &[u8] = if arch == Arch::Arm64 { &[0x40, 0x05, 0x80, 0x52] } else { &[0xb8, 42, 0, 0, 0] };
+            let strong = strong(arch);
             let text = image.section(b".text");
             assert!(text.windows(strong.len()).any(|code| code == strong), "{linker:?} {arch:?}");
         }
@@ -68,6 +72,98 @@ fn exported_fallbacks_load_from_libraries_only_if_needed() {
             // defines `extra` again, stays out.
             let alias = format!("/alternatename:{prefix}real={prefix}unused");
             link(&f, linker, &[&main, &real, &unused], &["/export:real", &alias]);
+        }
+    }
+}
+
+/// The library members of `image`'s map, in the order their code lies.
+fn members(f: &Fixture) -> Vec<String> {
+    let map = std::fs::read_to_string(f.path("out.map")).unwrap();
+    let mut members: Vec<String> = map
+        .lines()
+        .filter(|line| line.starts_with(" 0001:"))
+        .filter_map(|line| line.rsplit_once(' ')?.1.rsplit_once(':')?.1.strip_suffix(".o").map(str::to_owned))
+        .collect();
+    members.dedup();
+    members
+}
+
+/// An export or entry point that /includeoptional names too keeps its place.
+#[test]
+fn optional_names_that_are_also_roots_load_in_the_roots_order() {
+    let Some(f) = Fixture::with_tools(&[]) else { return };
+    let c = |name: &str, source: &str| object(&f, name, source, Arch::X64, &[]);
+    let main = c("main", "__declspec(dllexport) int main_export(void) { return 1; }\n");
+    let first = library(&f, c("first", "int first(void) { return 2; }\n"));
+    let second = library(&f, c("second", "int second(void) { return 3; }\n"));
+    for linker in LINKERS {
+        let flags = ["/export:first", "/export:second", "/includeoptional:first", "/map:out.map", "/opt:noref"];
+        link(&f, linker, &[&main, &second, &first], &flags);
+        assert_eq!(members(&f), ["first", "second"], "{linker:?}");
+        let flags = ["/entry:second", "/export:first", "/includeoptional:second", "/map:out.map", "/opt:noref"];
+        let output = lld_link(&f, linker, &[&main, &first, &second], &[&flags[..], &["/dll"]].concat());
+        assert!(output.status.success(), "{linker:?}: {}", String::from_utf8_lossy(&output.stderr));
+        assert_eq!(members(&f), ["second", "first"], "{linker:?}");
+    }
+}
+
+/// Members loaded before code generation stay in the link in their order,
+/// even if LTO removes the only reference to one, or refers to them in
+/// another order: their initializers still run.
+#[test]
+fn members_loaded_before_lto_stay_in_order() {
+    let Some(f) = Fixture::with_tools(&[]) else { return };
+    let native = |name: &str| {
+        let source = format!(
+            "int log_{name}; static void run(void) {{ log_{name} = 1; }}\n#pragma section(\".CRT$XCU\", long, read)\n\
+             __declspec(allocate(\".CRT$XCU\")) void (*init_{name})(void) = run; int {name}(void) {{ return 0; }}\n"
+        );
+        library(&f, object(&f, name, &source, Arch::X64, &[]))
+    };
+    let main = object(&f, "main", "int user(void); int start(void) { return user(); }\n", Arch::X64, &[]);
+    let (one, two) = (native("one"), native("two"));
+    let user = [
+        // The reference to `one` goes at LTO time.
+        "int never(void); int one(void); int two(void); int user(void) { return never() ? one() : two(); }\n",
+        // The exports load in another order than the generated code refers to them.
+        "int never(void); int one(void); int two(void); __declspec(noinline) int more(int a) { return a + two(); }\n\
+         int user(void) { return one() + more(never() + 3); }\n",
+    ];
+    for lto in ["-flto", "-flto=thin"] {
+        let never = library(&f, object(&f, "never", "int never(void) { return 0; }\n", Arch::X64, &[lto]));
+        for (case, source) in user.iter().enumerate() {
+            let user = library(&f, object(&f, "user", source, Arch::X64, &[lto]));
+            let [bald, lld] = LINKERS.map(|linker| {
+                let flags = ["/entry:start", "/subsystem:console", "/export:two", "/map:out.map"];
+                let inputs = [&main, &user, &never, &one, &two];
+                let output = lld_link(&f, linker, &inputs, &flags);
+                assert!(output.status.success(), "{linker:?}: {}", String::from_utf8_lossy(&output.stderr));
+                let table = Image::read(&f.path("out.exe")).section(b".CRT").len();
+                (table, members(&f))
+            });
+            assert_eq!(bald, lld, "{lto} {case}");
+            assert!(bald.0 >= 16, "both initializers stay: {lto} {case}");
+        }
+    }
+}
+
+/// An export is looked up with the entry point, before the entry point's
+/// member shows that it has a weak definition of the name.
+#[test]
+fn exports_find_a_strong_definition_beside_the_entry_points_weak_one() {
+    let Some(f) = Fixture::with_tools(&[]) else { return };
+    for arch in ARCHES {
+        let c = |name: &str, source: &str| object(&f, name, source, arch, &[]);
+        let main = c("main", "int unrelated(void) { return 1; }\n");
+        let entry = "int start(void) { return 0; } __attribute__((weak)) int hook(void) { return 7; }\n";
+        let entry = library(&f, c("entry", entry));
+        let hook = library(&f, c("hook", "int hook(void) { return 42; }\n"));
+        for linker in LINKERS {
+            let flags = ["/entry:start", "/subsystem:console", "/export:hook", "/opt:noref"];
+            let output = lld_link(&f, linker, &[&main, &hook, &entry], &flags);
+            assert!(output.status.success(), "{linker:?}: {}", String::from_utf8_lossy(&output.stderr));
+            let image = Image::read(&f.path("out.exe"));
+            assert_eq!(image.exported_code(strong(arch).len()), strong(arch), "{linker:?} {arch:?}");
         }
     }
 }

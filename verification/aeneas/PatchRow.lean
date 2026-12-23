@@ -25,14 +25,7 @@ private def bytes : RelocEncoding → Std.Usize
   | .Leb64 => 10#usize
 
 private theorem measure (e : RelocEncoding) : RelocEncoding.width e = ok (bytes e) := by
-  unfold RelocEncoding.width
-  apply congrArg ok
-  apply UScalar.eq_of_val_eq
-  have h := UScalar.cast_inBounds_spec (src_ty := .U8) (tgt_ty := .Usize)
-    (Discriminant.read_discriminant e) (by scalar_tac)
-  simp only [lift,WP.spec_ok] at h
-  rw [h]
-  cases e <;> simp [Discriminant.read_discriminant,RelocEncoding.read_discriminant,bytes]
+  cases e <;> rfl
 
 theorem select (k : Std.U8) : Reloc.width_for k = ok (width k) := by
   unfold Reloc.width_for RelocEncoding.for_kind width

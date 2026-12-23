@@ -45,6 +45,15 @@ void uses(void) { printf("%d\\n", 1); puts(""); }
 int step(int x) { return other(x); }
 int (*table[3])(int) = {grow, other, step};
 """
+REPORT = "int report(void) { return 0; }\n"
+# A distance from the start of a table, as for `switch`. With its addend, the field leads to
+# four bytes before `other`. That is no operand, so it says nothing about the address of `other`.
+SPOTS = """
+static __attribute__((used, alias("other"))) int near(int);
+extern const int spots[] __attribute__((visibility("hidden")));
+asm(".pushsection .rodata.spots,\\"a\\"\\n.balign 4\\nspots: .long 1, near-spots-8\\n.popsection");
+int report(void) { return spots[0] != 1; }
+"""
 
 # What the first version leaves in a file, although nothing in the second one leads to it.
 STAY = """
@@ -151,14 +160,14 @@ def damages(check, out, args, bad, shared):
     # Pointers to one function have to agree. In a library the loader has the only one.
     if shared:
         return 1
-    for p in range(0, len(good)-7):
-        if good[p:p+8] == struct.pack("<Q", old):
-            data = bytearray(good)
-            struct.pack_into("<Q", data, p, grow)
-            bad.write_bytes(data)
-            message = subprocess.run([check.tool, bad, *args], text=True, capture_output=True).stderr
-            if "two addresses for one function" in message:
-                return 1
+    p = -1
+    while (p := good.find(struct.pack("<Q", old), p+1)) >= 0:
+        data = bytearray(good)
+        struct.pack_into("<Q", data, p, grow)
+        bad.write_bytes(data)
+        message = subprocess.run([check.tool, bad, *args], text=True, capture_output=True).stderr
+        if "two addresses for one function" in message:
+            return 1
     raise AssertionError((out, "no pointer with the old address"))
 
 
@@ -183,9 +192,10 @@ def history(bench, check, where, name, compile_flags, driver, shared):
     out = where/"out"
     inputs = [edit] if shared else [main, edit]
     args = [a for a in bench.argv("gcc", *driver, *inputs, "-Wl,--incremental", "-o", str(out))]
+    report = REPORT if "-ffunction-sections" in compile_flags else SPOTS
     files, objects, moves, damaged = [], [], 0, 0
     for n, (grow, other, extra) in enumerate(EDITS):
-        code = "#include <stdio.h>\nint grow(int);\n" + extra + grow + other + TAIL + "int report(void) { return 0; }\n"
+        code = "#include <stdio.h>\nint grow(int);\n" + extra + grow + other + TAIL + report
         run("gcc", *compile_flags, "-xc", "-c", "-", "-o", edit, source=code)
         p = subprocess.run([linker, "--stats", "--no-fork", *args], env=env, text=True, capture_output=True)
         require(p.returncode == 0, (name, n, p.stderr))
@@ -220,6 +230,8 @@ def main():
              for kind, flags, driver in [
                  ("pie", ["-fPIE"], ["-pie"]), ("no-pie", ["-fno-pie"], ["-no-pie"]),
                  ("exports", ["-fPIE"], ["-pie", "-rdynamic"]), ("shared", ["-fPIC"], ["-shared"]),
+                 ("static", ["-fno-pie"], ["-static"]), ("static-lld", ["-fno-pie", "-ffunction-sections"], ["-static"]),
+                 ("static-pie", ["-fPIE"], ["-static-pie"]),
                  ("lld", ["-fPIE", "-ffunction-sections"], ["-pie", "-Wl,--gc-sections"])]
              for tag, more in [("", []), ("-ibt", protect)]]
     with tempfile.TemporaryDirectory(prefix="link-moved-") as root, ThreadPoolExecutor(4) as pool:

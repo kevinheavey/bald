@@ -68,6 +68,8 @@ pub struct LinkRun {
     pub(crate) log: String,
     /// One verdict per linker run.
     pub(crate) verdicts: Vec<Verdict>,
+    /// The program and arguments of each linker run, one per line, and its directory.
+    commands: Vec<(String, Option<PathBuf>)>,
     /// Outputs to compare, as file names inside the output directory.
     pub outputs: Vec<String>,
     /// Wall time of the linker runs, driver included.
@@ -82,6 +84,11 @@ impl LinkRun {
         if !self.ok && !self.log.is_empty() {
             return;
         }
+        let words: Vec<_> = std::iter::once(command.get_program())
+            .chain(command.get_args())
+            .map(|word| word.to_string_lossy())
+            .collect();
+        self.commands.push((words.join("\n"), command.get_current_dir().map(Path::to_path_buf)));
         let start = Instant::now();
         let result = crate::exec::output(command, 300);
         self.wall_ms += start.elapsed().as_secs_f64() * 1e3;
@@ -558,13 +565,23 @@ impl<'f> Session<'f> {
         self.diverged |= behaviour;
         let checkers = std::env::var_os("BALD_RELINK_FUZZ_CHECKER").unwrap_or_default();
         for checker in std::env::split_paths(&checkers).filter(|path| !path.as_os_str().is_empty()) {
-            for image in live.outputs.iter().take(self.format.images()) {
-                let check = |dir: &Path| crate::exec::checked(Command::new(&checker).arg(dir.join(image)), 300);
-                if let Err(e) = check(&live_dir) {
+            for (at, image) in live.outputs.iter().take(self.format.images()).enumerate() {
+                let check = |dir: &Path, link: &LinkRun| {
+                    let mut command = Command::new(&checker);
+                    // A linker run makes one output, but some also list side files.
+                    if let Some((words, directory)) = link.commands.get(at) {
+                        command.env("BALD_RELINK_FUZZ_COMMAND", words);
+                        if let Some(directory) = directory {
+                            command.current_dir(directory);
+                        }
+                    }
+                    crate::exec::checked(command.arg(dir.join(image)), 300)
+                };
+                if let Err(e) = check(&live_dir, &live) {
                     // The scratch link's answer tells a patch's fault from
                     // one of every link, or of the checker.
-                    let scratch =
-                        check(&scratch_dir).map_or_else(|e| format!("refused too: {e}"), |_| "accepted".to_owned());
+                    let scratch = check(&scratch_dir, &scratch)
+                        .map_or_else(|e| format!("refused too: {e}"), |_| "accepted".to_owned());
                     return Err(format!(
                         "the checker refused the live output: {e}\nscratch output {scratch}\nverdicts {:?}\n{notes}",
                         live.verdicts
@@ -689,7 +706,8 @@ fn env_number(name: &str) -> Option<u64> {
 ///   seed up to the step before a failure.
 /// * `BALD_RELINK_FUZZ_SKIP`: edit kinds and link flags never to use.
 /// * `BALD_RELINK_FUZZ_CHECKER`: commands, separated as in `PATH`, that must
-///   accept, by their exit status, the images each cached link leaves.
+///   accept, by their exit status, the images each cached link leaves. Each
+///   finds the image's link in `BALD_RELINK_FUZZ_COMMAND`, a word per line.
 /// * `BALD_RELINK_FUZZ_MINIMIZE`: shrink each failing seed's edits to those
 ///   it needs to fail so, printed as a scenario.
 ///

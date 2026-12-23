@@ -448,8 +448,8 @@ def State.finish (s : State) : ResultOf State := do
     return s
   if s.job.kind == .pie && !s.dynamicLinker then return s.kind .staticPie
   if s.job.kind == .executable && s.dynamicLinker && s.job.loading.interpreter.isSome then
-    if s.job.given.contains "--static" then invalid "-static conflicts with --dynamic-linker"
-    return s.kind .dynamic
+    -- musl-gcc names a loader even for -static, which wins.
+    return if s.job.given.contains "--static" then s else s.kind .dynamic
   if s.job.kind == .pie && s.job.loading.interpreter.isNone then
     invalid "a PIE needs --dynamic-linker PATH or --no-dynamic-linker"
   return s

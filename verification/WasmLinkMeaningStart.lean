@@ -5,10 +5,10 @@ namespace WasmLink.Meaning
 open CoreLink
 
 /-- What the start function does. It runs before the loader knows where other modules are, so
-it can only use the module's own bases. With shared memory, `boot?` has the details,
-and nothing that it changes has a value here. -/
+it can only use the module's own bases. With shared memory, `boot?` has the details, and this
+has the globals that are the same in every thread. -/
 def startEffects? (m : Module) : Option Effects :=
-  if sharedMemory m then (boot? m).map fun _ => {} else
+  if sharedMemory m then (boot? m).map fun b => {globals := .ofList b.others.sets.reverse} else
   match m.start with
   | none => some {}
   | some n => do
@@ -72,7 +72,7 @@ structure Write where
 def Write.byte? (w : Write) (a : Nat) : Option UInt8 :=
   if w.start ≤ a ∧ a-w.start < w.size then some ((w.bytes.data[a-w.start]?).getD 0) else none
 
-def Store.write (s : Store) : Write := ⟨s.start.n, s.size, s.bytes⟩
+def Store.write (s : Store) : Write := ⟨s.start.offset, s.size, s.bytes⟩
 
 /-- What active segments write. The last comes first. -/
 def actives (m : Module) : List Write :=
@@ -91,9 +91,8 @@ counts from the start of the module's memory if a loader places it. -/
 def byteAt (m : Module) (a : Nat) : UInt8 := ((writes m).findSome? (·.byte? a)).getD 0
 
 /-- The value of a global before any export runs, in the thread that initializes shared memory. -/
-def firstValue? (m : Module) (n : Nat) : Option Nat :=
-  match (boot? m).bind (·.first.sets.lookup n) with
-  | some v => if v.relative then none else some v.n
-  | none => (defined? m isGlobal m.globals n).bind (constant? ·.init)
+def firstValue? (m : Module) (n : Nat) : Option Address :=
+  (boot? m).bind (·.first.sets.lookup n) <|>
+    (defined? m isGlobal m.globals n).bind fun g => (constant? g.init).map (⟨.fixed, ·⟩)
 
 end WasmLink.Meaning
