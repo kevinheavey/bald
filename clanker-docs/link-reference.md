@@ -139,6 +139,10 @@ The first version asked for more, and Bald, GNU ld and LLD all broke it:
   a section only if every entry is used.
 * Bald and LLD store zero-filled sections in the file if an output section
   also has initialized data (`Named.store`).
+* Sections with one name share an output section, so read-only data can
+  become writable or executable (`Named.join`). All three linkers make a
+  segment with both permissions if a name has writable and executable
+  sections. The reference never does, so `Asks` leaves such names out.
 
 It also asked for too little: any [order](../verification/LinkReferenceOrder.lean)
 of constructors and `.init` fragments met it. The audit checks the order while

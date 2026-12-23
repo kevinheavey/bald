@@ -49,7 +49,7 @@ structure Pooled (x : Input) (b : ByteArray) (index : Bool) (regular : Nat) wher
   divided : entries = [] ∨ Entities.Divides (Named.store x.job backed) entries
   implements :
     let j := cut (Named.store x.job backed) entries
-    Implements (Tls.Audit.code j block) layout b ∨ ∃ xs, Sharing.Verified (adjusted j block) xs layout b
+    Implements (Tls.Audit.code j block) layout b ∨ Named.Holds (adjusted j block) layout b
   contained : Contained (Tls.Audit.withParts x.job x.tls block)
   follows : entries = [] ∨ Follows x (Named.store x.job backed) entries
   fields : ValidAt (Tls.Audit.withParts (cut (Named.store x.job backed) entries)

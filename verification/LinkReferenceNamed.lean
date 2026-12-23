@@ -159,4 +159,24 @@ def store (j : Job) (ids : List Nat) : Job :=
     parts := j.parts.map (stored ids)
     source := {j.source with blocks := j.source.blocks.map fun b => (filled.find? (·.id == b.id)).getD b}}
 
+/-- Sections of one name share an output section, so read-only data gets the
+permissions of its writable or executable namesakes. The linker chooses
+which sections it joins. -/
+def joined (ps : List Part) (ids : List Nat) (p : Part) : Part :=
+  if ids.contains p.block.id then
+    {p with flags := (ps.filter (·.name == p.name)).foldl (fun f q => f ||| (q.flags &&& 5)) p.flags}
+  else p
+
+def join (j : Job) (ids : List Nat) : Job :=
+  if ids.isEmpty then j else {j with parts := j.parts.map (joined j.parts ids)}
+
+/-- The file holds these parts. Pooling still depends on the flags of the
+input sections. -/
+def Holds (j : Job) (l : Layout) (b : ByteArray) : Prop :=
+  Implements j l b ∨ ∃ ids xs, Sharing.Preserves j xs l ∧ Sharing.Housed (join j ids) l (loads b) ∧
+    Implements (Sharing.physical (join j ids) xs) l b
+
+theorem Holds.loaded {j l b} (ok : SectionBounds.Loaded j l b) : Holds j l b :=
+  ok.imp id fun ⟨xs,file⟩ => ⟨[],xs,file⟩
+
 end LinkReference.Named

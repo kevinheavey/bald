@@ -41,7 +41,7 @@ BSS, suitable permissions and the requested entry point. Equal bytes may
 share storage only in mergeable sections. Constructors and startup code
 keep their order. -/
 def Realizes (r : Request) (b : ByteArray) : Prop :=
-  Entities.link r = .ok b ∨ ∃ j l, Source r b l j ∧ SectionBounds.Loaded j l b ∧
+  Entities.link r = .ok b ∨ ∃ j l, Source r b l j ∧ Named.Holds j l b ∧
     Order.Kept r.regular.length j l b
 
 /-- With thread-local storage or a compacted unwind index, the image
@@ -70,6 +70,11 @@ def levels (words : List String) : Prop :=
 /-- Only GNU ld defines __etext. -/
 def etext : Nat := key (LinkReserved.ascii "__etext")
 
+/-- Linkers give a name with both kinds of sections one segment that is
+writable and executable. The reference never makes such a segment. -/
+def Separate (ps : List Part) : Prop :=
+  ∀ p ∈ ps, ∀ q ∈ ps, p.name = q.name → p.flags &&& 1 ≠ 0 → q.flags &&& 4 = 0
+
 /-- What one command asks for. -/
 structure Demand where
   mode : LinkDelta.Frontend.Mode
@@ -96,7 +101,7 @@ inductive Asks (files : Files) (args : List String) : Demand → Prop
       (s.job.prepare : Snapshot Planned).run files = .ok p →
       p.image = .static (.image (.regular r mode)) → r.options.script = none →
       (∀ ms rm i ps a, decodeWith r.regular ms r.options rm = .ok (i,ps,a) →
-        ∀ o ∈ LinkResolve.select i, ∀ x ∈ o.refs, x.key ≠ etext) →
+        (∀ o ∈ LinkResolve.select i, ∀ x ∈ o.refs, x.key ≠ etext) ∧ Separate ps) →
       Asks files args ⟨mode,r,s.job.frameHeader⟩
 
 /-- The last stage can move the section headers, add symbols and debug
@@ -223,7 +228,7 @@ theorem audited {r b stripped l} (ok : Entities.audit r b stripped = .ok l)
     (ordered : ∀ j, Source r b l j → Order.Kept r.regular.length j l b) :
     Realizes r b := by
   have done {j} (src : Source r b l j) (file : SectionBounds.Loaded j l b) : Realizes r b :=
-    .inr ⟨j,l,src,file,ordered j src⟩
+    .inr ⟨j,l,src,.loaded file,ordered j src⟩
   rcases Entities.audited ok with plain | ⟨p,found,safe,file⟩
   · rcases SectionBounds.audited plain with ⟨p,found,file⟩ | ⟨p,found,file⟩
     · exact done (.mapped found) file
