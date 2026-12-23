@@ -548,9 +548,6 @@ pub fn replace_placed_records(snapshot: &mut Snapshot, mini: &Mini) {
     }
 }
 
-#[cfg(kani)]
-mod proofs;
-
 #[test]
 fn unchanged_selectors_emit_no_edits() {
     use bald_macho_incr_slots_state::selector_refs::{Runs, SelectorRefs};

@@ -7,6 +7,7 @@
 # Rust's order of slices: the first two elements that differ, then the lengths.
 "Slice.Insts.CoreCmpPartialOrdSlice.lt" = "fun a b => do let first ← (a.val.zip b.val).foldlM (fun (known : Option Bool) (p : T × T) => if known.isSome then ok known else do let less ← cmpPartialOrdInst.lt p.1 p.2; if less then ok (some true) else do let more ← cmpPartialOrdInst.lt p.2 p.1; if more then ok (some false) else ok none) none; ok (first.getD (decide (a.val.length < b.val.length)))"
 "Slice.Insts.CoreCmpPartialOrdSlice.partial_cmp" = "fail"
+"U64.Insts.CoreOpsArithDivNonZeroU64NonZeroU64InnerU64.div" = "fun x y => do let d ← core.num.nonzero.NonZero.get core.num.nonzero.ZeroablePrimitiveU64 y; x / d"
 
 [binary-write]
 roots = ["crate::write_uleb128", "crate::write_sleb128"]
@@ -25,12 +26,12 @@ cases = "MachoBranchCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], MachoBranch = ["retarget", "read", "pc", "imported", "veneer"] }
 
 [macho-chain-encoding]
-roots = ["crate::pack", "crate::pack_arm64e", "crate::split_link", "crate::join_link", "crate::Stride::checked", "crate::inline_bind_addend_fits", "crate::imports::put_import", "crate::imports::ImportFormat::widen", "crate::table::write_table", "crate::imports::read_import", "crate::imports::set_weak", "crate::relink::link_page", "crate::table::replace_imports"]
+roots = ["crate::pack", "crate::pack_arm64e", "crate::split_link", "crate::join_link", "crate::Stride::checked", "crate::inline_bind_addend_fits", "crate::imports::put_import", "crate::imports::ImportFormat::widen", "crate::table::write_table", "crate::imports::read_import", "crate::imports::set_weak", "crate::relink::link_page", "crate::table::replace_imports", "crate::decode_auth"]
 cases = "MachoChainCases"
-modules = { Straight = [], OrFields = [], MachoOctets = [], MachoChainWords = ["plain", "arm64e"], MachoChainLinks = ["kept", "stride", "relinked", "linked"], MachoChainImports = ["put"], MachoChainFormat = ["widen"], MachoChainRecord = ["put_segment"], MachoChainTable = ["segments_table"], MachoChainWhole = ["write_table"], MachoChainRead = ["laid_reads"], MachoChainPatchRows = ["read", "strength"], MachoChainRelink = ["link_page"], MachoChainReplace = ["replace_imports"] }
+modules = { Straight = [], OrFields = [], MachoOctets = [], MachoChainWords = ["plain", "arm64e"], MachoChainLinks = ["kept", "stride", "relinked", "linked"], MachoChainImports = ["put"], MachoChainFormat = ["widen"], MachoChainRecord = ["put_segment"], MachoChainTable = ["segments_table"], MachoChainWhole = ["write_table"], MachoChainRead = ["laid_reads"], MachoChainPatchRows = ["read", "strength"], MachoChainRelink = ["link_page"], MachoChainReplace = ["replace_imports"], MachoChainAuth = ["decoded"] }
 
 [macho-unwind-table]
-roots = ["crate::regular", "crate::compressed", "crate::regular_size"]
+roots = ["crate::regular", "crate::compressed", "crate::regular_size", "crate::UnwindEntry::with_end"]
 include = ["bald_macho_types::_"]
 cases = "UnwindTableCases"
 
@@ -43,6 +44,7 @@ UnwindTable = ["table_written"]
 UnwindRegular = ["regular_written", "regular_reads", "regular_sized"]
 UnwindPlan = ["pages_divide"]
 UnwindCompressed = ["compressed_written", "compressed_reads"]
+UnwindEnd = ["ended"]
 
 [macho-unwind-write]
 roots = ["crate::merge_prefix", "crate::keep", "crate::entry_key", "crate::compact", "crate::linked", "crate::deferred"]
@@ -56,10 +58,10 @@ UnwindFinish = ["compacted"]
 UnwindEncoding = ["linked_loads", "deferred_finds"]
 
 [macho-unwind]
-roots = ["crate::pad_contribution_gaps"]
-include = ["bald_binary_read::_"]
+roots = ["crate::pad_contribution_gaps", "crate::encoded_size", "crate::read_encoded", "crate::symbol_offset"]
+include = ["bald_binary_read::_", "bald_macho_types::_"]
 cases = "UnwindPadCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], UnwindPad = ["padded"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], UnwindPad = ["padded"], LinkBytes = [], LinkFields = [], FrameValue = ["value_read", "size_read", "symbol_placed"] }
 
 [macho-thunks]
 roots = ["crate::encode", "crate::direct"]
@@ -123,3 +125,35 @@ roots = ["crate::implicit::Ordinal::section", "crate::implicit::Field::decode", 
 include = ["bald_macho_types::_"]
 cases = "FramePairCases"
 modules = { Straight = [], FramePair = ["check_ordinals_iff", "section_ordinal", "containing_exact", "decode_exact", "pair_exact", "subtractor_kind"] }
+
+[binary-read]
+roots = ["crate::leb128::read_uleb128"]
+cases = "LebReferenceCases"
+modules = { Straight = [], LebDigits = [], LebRead = [], LebUnsigned = ["read_uleb128_decodes"], LinkBytes = [], LebReference = ["uleb_reference"] }
+
+[macho-incr-exports]
+uses = ["binary-read"]
+include = ["bald_binary_read::_"]
+roots = ["crate::lookup"]
+cases = "MachoExportCases"
+modules = { StubBytes = [], LeFields = [], LinkFields = [], MachoExportNumber = ["number_read"], MachoExportEdges = ["edges_read"], MachoExportNode = ["decode_read"], MachoExportFind = ["lookup_seeks", "lookup_reads"] }
+
+[macho-incr-slots-state]
+roots = ["crate::local_slots::LocalSlots::push", "crate::local_slots::LocalSlots::retain_owners", "crate::objc_slots::Slots::table", "crate::objc_slots::Slots::get", "crate::objc_slots::Slots::count", "crate::objc_slots::Users::packed", "crate::objc_slots::Users::unpack", "crate::selector_refs::SelectorRefs::from_values", "crate::selector_refs::SelectorRefs::values", "crate::selector_refs::Runs::parse", "crate::selector_refs::Runs::values", "{impl core::iter::traits::iterator::Iterator for crate::selector_refs::Values<_>}::next"]
+cases = "MachoSlotCases"
+
+[macho-incr-slots-state.modules]
+Straight = []
+StubBytes = []
+LeFields = []
+MachoSlotRuns = []
+MachoLocalSlots = ["push_exact", "push_owned", "retain_exact"]
+MachoSelectorSlots = ["table_exact", "get_exact", "count_exact", "packed_back"]
+MachoSelectorRuns = ["from_values_exact", "parse_exact", "values_exact"]
+
+[macho-incr-next]
+uses = ["macho-incr-slots-state"]
+include = ["bald_macho_incr_slots_state::selector_refs::_", "{impl core::iter::traits::iterator::Iterator for bald_macho_incr_slots_state::selector_refs::Values<_>}::next"]
+roots = ["crate::selector_edits"]
+cases = "MachoDeltaCases"
+modules = { MachoSelectorDelta = ["edits_exact"] }

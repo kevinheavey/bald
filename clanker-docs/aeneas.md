@@ -752,6 +752,8 @@ and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations
   stays in the word when the reference keeps it there, a stride is accepted
   when it fits, and a patch that takes a word apart and joins it with another
   stride gives the reference's word for the same pointer and that stride.
+  [MachoChainAuth](../verification/aeneas/MachoChainAuth.lean): `decode_auth` reads the
+  signing scheme that the reference reads. Together these replace two Kani harnesses.
 - [MachoChainImports](../verification/aeneas/MachoChainImports.lean): an import
   record has the reference's bytes.
   [MachoChainFormat](../verification/aeneas/MachoChainFormat.lean): the table's
@@ -800,6 +802,27 @@ and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations
 - `bald-macho-trie-splice` writes a changed node with the proved `append_node`. The code
   that finds the changed nodes and moves their children is not translated: it recurses
   through boxed nodes in vectors, with closures and iterator chains.
+- A patch looks up single names with `lookup` in `bald-macho-incr-exports`.
+  [MachoExportFind](../verification/aeneas/MachoExportFind.lean): for any bytes and any name, it
+  answers what a walk with the reference's readers answers, and only the nodes on the way matter.
+  If the reference can read the whole trie, that is the export listed under the name. This needs
+  a 64-bit host, exports without re-exports or resolvers, and edges of one node that start with
+  different bytes. [LebReference](../verification/aeneas/LebReference.lean) shows for any crate that Bald's
+  unsigned LEB128 reader finds the reference's numbers. They replace two Kani harnesses, which had
+  checked two small tries.
+- What a patch remembers of slots and stubs, from `bald-macho-incr-slots-state`.
+  [MachoLocalSlots](../verification/aeneas/MachoLocalSlots.lean): a slot joins the last run of its
+  owner exactly if it comes next and the count has room, and removing owners keeps the other runs
+  in order. [MachoSelectorSlots](../verification/aeneas/MachoSelectorSlots.lean): a lookup finds
+  exactly the stub that starts at an address, and counting references succeeds exactly if each is
+  to a stub and no counter overflows. [MachoSelectorRuns](../verification/aeneas/MachoSelectorRuns.lean):
+  the runs list any addresses once each in increasing order, the iterator gives them back, and
+  `parse` accepts exactly the tables of complete runs. The fork's models of `sort_unstable` and
+  `dedup` are assumed. These replace five Kani harnesses, which had checked two or three rows.
+  [MachoSelectorDelta](../verification/aeneas/MachoSelectorDelta.lean): for any number of changed, new
+  and removed objects, `selector_edits` in `bald-macho-incr-next` changes each stub's count by its uses
+  in the new objects less its uses in the old ones (Kani checked one of each). The hash map that
+  collects the changes is outside the theorem.
 - `bald-macho-opcodes` writes the opcodes for releases before chained fixups.
   [MachoOpcodeRebase](../verification/aeneas/MachoOpcodeRebase.lean),
   [MachoOpcodeBinds](../verification/aeneas/MachoOpcodeBinds.lean) and
@@ -1009,6 +1032,15 @@ The gaps between the objects' parts of `__eh_frame`, from `bald-macho-unwind`:
   finds the frame that it had, up to added `DW_CFA_nop`s. The first part that takes
   any space must have a record or 13 bytes, which is room for a CIE. The proof
   found that a part with only a terminator hid all the later ones.
+
+The frames themselves, also from `bald-macho-unwind`:
+
+- [FrameValue](../verification/aeneas/FrameValue.lean): for every encoding, section and
+  offset, `read_encoded` gives the pointer that the reference's `Frames.value` gives, or
+  both refuse. `symbol_offset` asks for a placement only if the symbol is in a section, and a
+  symbol whose section was dropped has no offset, even in an image based at zero.
+  [UnwindEnd](../verification/aeneas/UnwindEnd.lean): a function gets a second, empty row at its
+  end, unless that needs more than 32 bits. These replace two Kani harnesses.
 
 These functions of the same part have no theorem yet. Tests cover them:
 

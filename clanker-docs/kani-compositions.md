@@ -12,7 +12,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 25 harnesses with 125 goals. Native
+goals. The current Kani catalog covers 24 harnesses with 120 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -1028,12 +1028,11 @@ than one bucket, a later first row and the order of name lookups.
   single-entry lookups. A current body write must override a negative observation. It
   excludes input resolution and PROVIDE selection.
 
-* [X151](../crates/bald-macho-unwind/src/proofs.rs) runs the external UNSIGNED
-  resolver's `symbol_offset` and `UnwindEntry::with_end` for one defined symbol or
-  import, an optional placement, arbitrary 64-bit addresses, little-endian addend
-  and image base, 32-bit length and encoding and optional LSDA. Widened arithmetic
-  checks offset eligibility, function row and zero-encoding boundary for
-  representable pairs.
+* X151, now the [FrameValue](../verification/aeneas/FrameValue.lean) proof, runs the external
+  UNSIGNED resolver's `symbol_offset` for any symbol, section bytes, image base and
+  placement. `symbol_placed` shows that the placement is asked for only if the symbol is in
+  a section, and that a missing one gives no offset, even at image base zero.
+  [UnwindEnd](../verification/aeneas/UnwindEnd.lean) covers `UnwindEntry::with_end`.
 
 * [X152](../crates/bald-pe-incr-pdb/src/proofs.rs) runs `alias_edits` and
   `AliasEdits::apply` with one alias, one ledger entry, two patched objects and
@@ -1405,7 +1404,6 @@ to replay X145 along with X83–X85, X95–X96 and WAS6.
 ```sh
 scripts/check-wasm-aeneas.sh /path/to/aeneas
 scripts/check-spans-aeneas.sh /path/to/aeneas
-python3 scripts/kani-mutations.py --exact X151
 scripts/check-crates-aeneas.py --format args /path/to/aeneas native-argv
 ```
 

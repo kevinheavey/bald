@@ -13672,7 +13672,6 @@ dependencies = [
  "bald-binary-read",
  "bald-eh-frame-read",
  "bald-macho-types",
- "bald-macho-unwind-table",
 ]
 
 [[package]]

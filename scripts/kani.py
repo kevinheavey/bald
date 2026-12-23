@@ -81,7 +81,6 @@ SHARED_RUN = {
     "bald-codeview-reindex", "bald-elf-replace-first",
     "bald-elf-replace-reloc-aarch64", "bald-elf-replace-reloc-riscv64", "bald-gc-edges",
     "bald-layout-bin-chunks", "bald-lld-lto-options",
-    "bald-macho-chain-encoding",
     "bald-validate-slots",
 }
 

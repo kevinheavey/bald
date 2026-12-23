@@ -86,4 +86,9 @@ def RelinkOverlap : Option (List (Nat × Nat)) :=
 def TablePatch := part (table.replace_imports (list (List.replicate 32 0#u8) (by scalar_tac)) 32#usize 32#usize .Plain
   (list [⟨1#i64,false,1#u32,0#i64⟩] (by scalar_tac)) (list [0#u8] (by scalar_tac))) 12 4
 
+/-- The key in bit 49 of a stored pointer. -/
+def ChainSigner : Option Nat := match (decode_auth 0x2000000000000#u64).match with
+  | .ok (a,_) => some a.key.val
+  | _ => none
+
 end MachoChainCases
