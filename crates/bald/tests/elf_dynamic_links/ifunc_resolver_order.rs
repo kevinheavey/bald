@@ -52,12 +52,11 @@ fn ifunc_binding_aliases_and_slot_order() {
         let exe = dir.path().join("protected.so");
         output(Command::new(bald_bfd_executable()).args(["--no-fork", "-shared", "-o"]).arg(&exe).arg(protected));
         let syms = output(Command::new("readelf").args(["--dyn-syms", "-W"]).arg(&exe));
-        // RISC-V's PC-relative `addr` takes the local stub, so the exported
+        // The PC-relative `addr` takes the local stub, so the exported
         // symbol must be that same plain address (GNU ld PR 34256).
-        let kind = if target.starts_with("riscv") { "FUNC" } else { "IFUNC" };
-        assert!(syms.lines().any(|l| l.contains(kind) && l.ends_with(" p")), "{syms}");
-        // A protected IFUNC binds locally (GNU ld PR 33260): its GOT slot
-        // and word take the resolver's result, not a record naming `p`.
+        assert!(syms.lines().any(|l| l.contains(" FUNC ") && l.ends_with(" p")), "{syms}");
+        // A protected IFUNC binds locally (GNU ld PR 33260): its word
+        // names the stub, whose slot takes the resolver's result.
         let relocs = output(Command::new("readelf").args(["-rW"]).arg(&exe));
         assert!(!relocs.lines().any(|l| l.contains(" p ")), "{relocs}");
         assert!(relocs.contains("IRELATIVE"), "{relocs}");
