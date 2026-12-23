@@ -387,13 +387,18 @@ class Mode:
         )
         self.env.pop("CARGO_ENCODED_RUSTFLAGS", None)
         self.unused = {}
+        # The crates that need a Lean process for each file.
+        self.alone = {}
         # How Cargo compiled each crate, and the edited copies that are still being compiled.
         self.commands, self.compiling = {}, []
 
-    def run(self, cwd, *cmd, **env):
+    def execute(self, cwd, *cmd, **env):
         with self.shared.slots:
-            done = subprocess.run([str(part) for part in cmd], cwd=cwd, env={**self.env, **env}, text=True,
+            return subprocess.run([str(part) for part in cmd], cwd=cwd, env={**self.env, **env}, text=True,
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+    def run(self, cwd, *cmd, **env):
+        done = self.execute(cwd, *cmd, **env)
         if done.returncode:
             raise ValueError(f"{Path(cmd[0]).name} failed in {cwd}\n{done.stdout}")
         return done.stdout
@@ -484,16 +489,32 @@ class Mode:
         (self.shared.modules / "AeneasChain.lean").write_text(CHAIN.read_text())
         self.lean(self.shared.modules, {"uses": []}, "AeneasChain")
 
-    def chain(self, cwd, crate, files, theorems=None):
-        """The command that checks these files of `cwd` in one process, which imports Aeneas once."""
+    def together(self, cwd, crate, files, theorems=None):
+        """Check these files of `cwd` in one process, which imports Aeneas once."""
         self.shared.verdict("AeneasChain", self.compile_chain)[0].result()
         names = [file.rstrip("?~") for file in files]
-        needed = dict.fromkeys(name for file in names for name in header(cwd / f"{file}.lean") if name not in names)
+        needed = dict.fromkeys(name for file in names if not file.endswith("!")
+                               for name in header(cwd / f"{file}.lean") if name not in names)
+        needed.update(dict.fromkeys(file[:-1] for file in names if file.endswith("!")))
         quoted = lambda words: "".join(f' "{word}"' for word in words)
         report = "" if theorems is None else f" unused{quoted(theorems)}"
         (cwd / "Chain.lean").write_text("".join(f"import {name}\n" for name in ["AeneasChain", *needed])
                                         + f"#check_files{quoted(files)}{report}\n")
-        return [self.tools["lean"], "Chain.lean"]
+        done = self.execute(cwd, self.tools["lean"], "Chain.lean", LEAN_PATH=self.path(cwd, crate))
+        return done.returncode, done.stdout
+
+    def apart(self, cwd, crate, files):
+        """The same with a process for each file, which also leaves the compiled modules."""
+        report = ""
+        for file in files:
+            name = file.rstrip("?~")
+            done = self.execute(cwd, self.tools["lean"], f"-DwarningAsError={str(not file.endswith('~')).lower()}",
+                                *([] if file.endswith("?") else ["-o", f"{name}.olean"]), f"{name}.lean",
+                                LEAN_PATH=self.path(cwd, crate))
+            report += done.stdout
+            if done.returncode:
+                return done.returncode, f"{report}error: stopped at {name}\n"
+        return 0, report
 
     def skip_unused(self, cwd, module, unused):
         """Write a proof module without the proofs of unused theorems. Return the lines of the latter."""
@@ -527,18 +548,20 @@ class Mode:
         start = time.monotonic()
         code = self.translate(name, crate, cwd)
         verdict, ran = self.shared.verdict((name, None, code), lambda: self.accept(name, crate, rows, edited, cwd))
-        proved, self.unused[name] = verdict.result()
+        proved, self.unused[name], self.alone[name] = verdict.result()
         if not ran:
             # Crates that use this one import its modules from here.
             for path in proved.iterdir():
                 if not (cwd / path.name).exists():
                     os.link(path, cwd / path.name)
-        print(f"Proved {name} {self.summary(start, ran)}", flush=True)
+        apart = ", one process for each file" if self.alone[name] else ""
+        print(f"Proved {name} {self.summary(start, ran)}{apart}", flush=True)
         return code
 
     def accept(self, name, crate, rows, edited, cwd):
         """Check the proofs of a crate as shipped. Return the directory of its compiled
-        modules and, if it is also edited, the theorems that each edited one does not use."""
+        modules, the theorems that each edited one does not use, and whether its files
+        need a Lean process each."""
         generated = generated_name(name)
         self.observe(cwd, crate, "".join(f"#guard {row['case']} == {row['clean']}\n" for row in rows))
         own = [module for module in crate["modules"] if self.shared.reads_code(module)]
@@ -546,21 +569,29 @@ class Mode:
         for module in own:
             self.copy(cwd, module)
         unused = {f"{row['module']}:{row['theorem']}": {} for row in rows if edited}
-        # An edit is judged by the same command, which must accept the crate as shipped.
-        report += self.run(cwd, *self.chain(cwd, crate, [generated, "Observe?", *own], unused), LEAN_PATH=self.path(cwd, crate))
+        files = [generated, "Observe?", *own]
+        # A few proofs fail next to files that they do not import, or need them compiled.
+        # Edits are only judged in one process if that accepts the crate as shipped.
+        code, found = self.together(cwd, crate, files, unused)
+        alone = code != 0
+        if code or name in self.shared.compiled:
+            # The proofs of another crate import these modules, or the user keeps them.
+            code, separate = self.apart(cwd, crate, files)
+            if not code and alone:
+                code, lines = self.together(cwd, crate, [f"{file}!" for file in [generated, *own]], unused)
+                found = separate + lines
+            if code:
+                raise ValueError(f"the proofs of {name} failed\n{separate}")
+        report += found
         for theorem, module, first, last in re.findall(r"^unused (\S+) (\S+) (\d+) (\d+)$", report, re.M):
             unused[theorem].setdefault(module, []).append((int(first), int(last)))
-        if name in self.shared.compiled:
-            # The proofs of another crate import these, or the user keeps them.
-            self.lean(cwd, crate, generated)
-            self.prove(cwd, crate, own)
         for module, theorems in crate["modules"].items():
             for theorem in theorems:
                 # Reports carry the namespace. Names are unique in a crate.
                 lines = re.findall(rf"^'(?:[\w.]+\.)?{re.escape(theorem)}' (.*)$", report, re.M)
                 if len(lines) != 1 or not AXIOMS.fullmatch(lines[0]):
                     raise ValueError(f"missing or unexpected axiom report for {module}.{theorem}: {lines}")
-        return cwd, unused
+        return cwd, unused, alone
 
     def finish_compiling(self, name):
         """Wait for the edited copies that read the compiled `name`, which Cargo is about to replace."""
@@ -626,19 +657,17 @@ class Mode:
         skipped = self.skip_unused(cwd, module, unused)
         # A skipped proof leaves hypotheses, tactics and `termination_by` unused. The
         # proofs of the crate as shipped were already checked without warnings.
-        command = self.chain(cwd, crate, [generated_name(name), "Observe?", *(f"{file}~" for file in [*used, module])])
-        with self.shared.slots:
-            done = subprocess.run(command, cwd=cwd, text=True, stdout=subprocess.PIPE,
-                                  stderr=subprocess.STDOUT, env={**self.env, "LEAN_PATH": self.path(cwd, crate)})
+        check = self.apart if self.alone[name] else self.together
+        code, report = check(cwd, crate, [generated_name(name), "Observe?", *(f"{file}~" for file in [*used, module])])
         # Lean fills a failed step with sorryAx and lists a lemma that it
         # gave up on by name, so this also covers a failure in a lemma that
         # the theorem rests on.
-        report = re.search(rf"^'(?:[\w.]+\.)?{re.escape(theorem)}' depends on axioms: \[([^\]]*)\]", done.stdout, re.M)
-        lost = report and set(re.split(r",\s*", report[1])) - {"propext", "Classical.choice", "Quot.sound"}
+        axioms = re.search(rf"^'(?:[\w.]+\.)?{re.escape(theorem)}' depends on axioms: \[([^\]]*)\]", report, re.M)
+        lost = axioms and set(re.split(r",\s*", axioms[1])) - {"propext", "Classical.choice", "Quot.sound"}
         # An edited proof can also find a skipped theorem, which is no failure.
-        errors = {int(line) for line in re.findall(rf"^{module}\.lean:(\d+):\d+: error", done.stdout, re.M)}
-        if done.returncode <= 0 or f"error: stopped at {module}\n" not in done.stdout or not lost or errors <= skipped:
-            raise ValueError(f"expected {case} to invalidate {module}.{theorem}\n{done.stdout}")
+        errors = {int(line) for line in re.findall(rf"^{module}\.lean:(\d+):\d+: error", report, re.M)}
+        if code <= 0 or f"error: stopped at {module}\n" not in report or not lost or errors <= skipped:
+            raise ValueError(f"expected {case} to invalidate {module}.{theorem}\n{report}")
 
 
 def attempt(found, out, name, crate):

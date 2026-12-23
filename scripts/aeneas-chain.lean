@@ -7,7 +7,7 @@ Importing Aeneas takes about a second, which this spends once.
 
 `#check_files "A" "B?" "C~" unused "C:theorem"` checks `A.lean`, `B.lean` and
 `C.lean`. Each has its own options, namespaces and local attributes, but not
-its own private names. `?` keeps the declarations of a file from the ones after
+its own private names. `A!` is instead an imported module. `?` keeps the declarations of a file from the ones after
 it, and `~` lets a file have warnings. Checking stops at the first file with
 an error, with the message `stopped at NAME`.
 
@@ -61,6 +61,13 @@ def elabCheckFiles : CommandElab := fun stx => do
   let mut own : Array (Name × Name) := #[]
   let mut visible : NameMap NameSet := {}
   for arg in strings stx[1] do
+    if arg.endsWith "!" then
+      let name := (arg.dropEnd 1).toName
+      let some i := env.getModuleIdx? name | throwError "{name} is not imported"
+      for n in env.header.moduleData[i]!.constNames do
+        home := home.insert n name
+        own := own.push (n, name)
+      continue
     let name := (arg.dropEndWhile fun c => c == '?' || c == '~').toString
     let path := s!"{name}.lean"
     let input := Parser.mkInputContext (← IO.FS.readFile path) path
@@ -82,6 +89,7 @@ def elabCheckFiles : CommandElab := fun stx => do
       home := home.insert n name.toName
       own := own.push (n, name.toName)
   for (n, file) in own do
+    unless visible.contains file do continue
     let some info := env.find? n | continue
     for used in mentioned info do
       -- Lean keeps lemmas such as `_simp_2` for whoever needs the same one next.
