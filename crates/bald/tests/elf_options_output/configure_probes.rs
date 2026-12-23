@@ -267,3 +267,19 @@ fn an_elf_link_refuses_the_options_only_other_formats_have() {
     }
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// libtool's `libtool.m4` gives up shared libraries when `$LD --help 2>&1 |
+/// grep ': supported targets:.* elf'` fails, for an `LD` it does not know as
+/// GNU ld by other means. `bald` run by its own name failed it.
+#[test]
+fn help_under_every_elf_name_passes_libtools_supported_targets_probe() {
+    let dir = tempfile_dir();
+    for name in ["bald", "ld", "ld.lld"] {
+        let help = help(&bald_test_support_base::bald_as(&dir, name));
+        let probed = help
+            .lines()
+            .any(|line| line.split_once(": supported targets:").is_some_and(|(_, targets)| targets.contains(" elf")));
+        assert!(probed, "{name}: {help}");
+        assert!(help.contains("no-whole-archive"), "{name}: {help}");
+    }
+}
