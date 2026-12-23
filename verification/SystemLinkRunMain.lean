@@ -1,6 +1,7 @@
 import LinkReferenceUnfold
 import SystemLinkBoth
 import SystemLinkPltFrames
+import SystemLinkPrograms
 import SystemLinkTlsProvider
 
 /-! Run a freestanding program from another linker beside our own link of the same command,
@@ -127,6 +128,15 @@ def checkSupply (path : String) (args : List String) : IO Unit := do
   let _ ← IO.ofExcept (sameSupply x (← IO.ofExcept x.emit) (← IO.FS.readBinFile path) ⟨s.job.folding,false⟩)
   IO.println s!"Both supply the same {(threadExports x).length} thread-local variables."
 
+/-- Compare a program with our link of the same command, where each has its own files of the same libraries. -/
+def checkPrograms (path : String) (args : List String) : IO Unit := do
+  let named := fun (key : String) => args.filterMap fun a => (a.dropPrefix? key).map fun (r : String.Slice) => r.toString
+  let s ← interpret (args.filter fun a => !["--with=","--against="].any (a.startsWith ·))
+  let (x,_) ← System.plan s.job.unfolded
+  let p ← IO.ofExcept (SystemLink.Compare.programs x (← IO.ofExcept x.emit) (← IO.FS.readBinFile path) ⟨s.job.folding,false⟩
+    (← (named "--with=").mapM fun (f : String) => IO.FS.readBinFile f) (← (named "--against=").mapM fun (f : String) => IO.FS.readBinFile f))
+  IO.println s!"Both load {p.left.libs.length} libraries and find the same {p.left.imports.length} definitions, with {p.left.copies.length} copies."
+
 end LinkReference.Command
 
 def main (args : List String) : IO UInt32 := do
@@ -141,9 +151,10 @@ def main (args : List String) : IO UInt32 := do
     | "both"::path::rest => LinkReference.Command.checkBoth path rest; return 0
     | "plt"::path::rest => LinkReference.Command.checkPlt path rest; return 0
     | "supply"::path::rest => LinkReference.Command.checkSupply path rest; return 0
+    | "programs"::path::rest => LinkReference.Command.checkPrograms path rest; return 0
     | "loads"::path::rest => LinkReference.Command.loadBoth path rest; return 0
     | _ => pure ()
-    let status::path::rest := args | throw (IO.userError "usage: SystemLinkRunMain STATUS FILE [--with=LIBRARY]... [--against=LIBRARY]... [--leaf] [--max-steps=N] [LINKER ARGUMENT]..., SystemLinkRunMain names LINKER ARGUMENT..., SystemLinkRunMain supply FILE LINKER ARGUMENT..., SystemLinkRunMain plt FILE LINKER ARGUMENT..., SystemLinkRunMain both FILE [--with=LIBRARY]... [--libc] [--resolvers=LIMIT] LINKER ARGUMENT..., SystemLinkRunMain copies [--with=LIBRARY]... [--libc] LINKER ARGUMENT..., SystemLinkRunMain resolves LIMIT [--with=LIBRARY]... [--call=SITE]... [--uncached] [--libc] LINKER ARGUMENT..., SystemLinkRunMain opens [--indirect] [--host=FILE] [--with=LIBRARY]... LINKER ARGUMENT... or SystemLinkRunMain loads FILE [--with=LIBRARY]... LINKER ARGUMENT...")
+    let status::path::rest := args | throw (IO.userError "usage: SystemLinkRunMain STATUS FILE [--with=LIBRARY]... [--against=LIBRARY]... [--leaf] [--max-steps=N] [LINKER ARGUMENT]..., SystemLinkRunMain names LINKER ARGUMENT..., SystemLinkRunMain supply FILE LINKER ARGUMENT..., SystemLinkRunMain programs FILE [--with=LIBRARY]... [--against=LIBRARY]... LINKER ARGUMENT..., SystemLinkRunMain plt FILE LINKER ARGUMENT..., SystemLinkRunMain both FILE [--with=LIBRARY]... [--libc] [--resolvers=LIMIT] LINKER ARGUMENT..., SystemLinkRunMain copies [--with=LIBRARY]... [--libc] LINKER ARGUMENT..., SystemLinkRunMain resolves LIMIT [--with=LIBRARY]... [--call=SITE]... [--uncached] [--libc] LINKER ARGUMENT..., SystemLinkRunMain opens [--indirect] [--host=FILE] [--with=LIBRARY]... LINKER ARGUMENT... or SystemLinkRunMain loads FILE [--with=LIBRARY]... LINKER ARGUMENT...")
     let some status := status.toNat? | throw (IO.userError "expected an exit status")
     unless status < 256 do throw (IO.userError "exit status must fit in one byte")
     LinkReference.Command.runBoth status path rest

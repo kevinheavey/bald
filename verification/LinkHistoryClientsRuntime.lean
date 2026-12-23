@@ -3,6 +3,7 @@ import LinkHistoryClientsElf
 import LinkReferenceDynamicRuntimeReplacementProofs
 import LinkReferenceDynamicRuntimeInitializerProofs
 import LinkReferenceDynamicRuntimeRoutineProofs
+import LinkReferenceDynamicRuntimeAgreed
 import LinkReferenceDynamicRuntimeLibraryTlsProofs
 
 /-! Recover the two *current* closures, their application certificates

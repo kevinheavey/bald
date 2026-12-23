@@ -1,4 +1,4 @@
-import LinkReferenceDynamicRuntimeEntry
+import LinkReferenceDynamicRuntimeFields
 import LinkReferenceDynamicTlsCrt
 
 /-! GNU x86-64 startup objects can add one initializer and one
@@ -15,8 +15,6 @@ open TlsCompare (initial)
 structure View where
   obj : Relr.Dynamic.Mixed.Image
   rows : List Record
-
-def view {x : Subject} {b : ByteArray} (s : Scan x b) : View := ⟨s.obj,s.rows⟩
 
 def skip (s : View) (p : Nat) :=
   if peek 4 (initial s.obj) p == 0xfa1e0ff3 then p+4 else p

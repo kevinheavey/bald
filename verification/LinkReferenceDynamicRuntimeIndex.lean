@@ -1,4 +1,6 @@
-import LinkReferenceDynamicSharedLanguage
+import LinkReferenceDynamicRuntimeMapping
+import RelrObjects
+import LinkUnwind
 
 /-! Read the GNU unwind search table through its program header.
 Recover the FDE pointer and PC range independently and require the
@@ -50,5 +52,18 @@ def directory (o : Image) : Except String Directory := do
     return Row.mk ⟨start,size⟩ fde
   need (decide (rows.Pairwise Before)) "unsorted or overlapping runtime frames"
   return ⟨h.vaddr,frame,rows⟩
+
+/-- Read either a static or a dynamic definition. Stripped images can
+supply public symbols through the hash-checked dynamic table. -/
+def symbols (o : Image) : List Objects.Symbol :=
+  let dynamic := o.raw.indexed.map fun (i,s) =>
+    Objects.Symbol.mk s.name s.shndx s.info s.visibility s.value (o.size i)
+  match Objects.readInfoAs 8 3 o.src.bytes with
+  | .ok f => f.symbols.toList ++ dynamic
+  | .error _ => dynamic
+
+def frameAddresses (o : Image) (size : Nat) :=
+  (directory o).toOption.toList.flatMap fun h =>
+    (h.rows.filter (·.span.size == size)).map (·.span.start)
 
 end LinkReference.Dynamic.RuntimeCompare

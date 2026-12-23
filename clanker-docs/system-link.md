@@ -178,6 +178,16 @@ command. With `--libc`, libc stays outside of the model, so this also covers ord
 - with `--resolvers=LIMIT`, both run the same resolvers and get the same functions (`SameResolvers`). Each linker
   sorts relocations in its own way, so the order can differ.
 
+**Two programs with libraries of their own.** `SystemLinkRunMain programs FILE --with=OURS... --against=THEIRS... ARGUMENT...` compares a program
+and all of its libraries with our link of the same command, where the other linker may have made its libraries too. A library that is not
+named belongs to the system. [Then](../verification/SystemLinkPrograms.lean) both load libraries of the same names in the same order, and:
+- each import of the program or of a library finds the same definition (`same_import`, `library_imports`);
+- imported and copied variables have the same contents, in each new thread too (`same_bytes`, `same_copy`, `same_thread`);
+- the libraries run the same functions at startup and exit, and their array words lead to them (`library_callbacks`, `library_routines`, `library_words`);
+- their GNU properties and thread-local variables of their own are the same (`library_properties`, `library_threads`).
+
+This does not compare the code of the libraries. Compare each of them with its own command for that.
+
 **Unwinding out of the PLT.** GNU ld and Bald describe their PLT to unwinders. LLD and our linker don't. `SystemLinkRunMain plt FILE ARGUMENT...` checks
 these records in another linker's file. [Then](../verification/SystemLinkPltFrames.lean) an unwinder that stops at any instruction of the PLT finds the
 caller, before and after the entry has pushed its number (`late_caller`, `first_caller`, `plain_caller`).

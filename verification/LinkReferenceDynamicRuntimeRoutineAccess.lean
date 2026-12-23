@@ -1,4 +1,5 @@
 import LinkReferenceDynamicRuntimeCrt
+import LinkReferenceDynamicTlsUse
 
 /-! Decode the straight-line prefix of a private startup function.
 Only a complete instruction sequence backed by checked relocations can

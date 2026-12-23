@@ -908,10 +908,13 @@ been dropped.
 - The older command only links and checks its own output now: `LinkReferenceCompare` and `SystemLinkRunMain` have
   replaced its `--compare` modes.
 - Find a planned counterpart for what is not in the table below: stack guards (`Guard*`), registration of frames
-  (`RuntimeRegistration*`), references between libraries (`RuntimeLibrary*`, `RuntimeInitializer*`, `RuntimeRoutine*`),
-  and the captured commands of `Capture*`, `Program*` and `Publication*`.
-- Move the audit of [clients of an incremental library](link-dynamic-history.md) in
-  `LinkHistoryClientsElf.lean` off the old comparison of thread-local accesses, handlers and frames.
+  (`RuntimeRegistration*`), and the captured commands of `Capture*`, `Program*` and `Publication*`.
+- Move the incremental audits off `LinkDelta.Dynamic.Target`: `LinkHistoryClients*` ([clients of an incremental
+  library](link-dynamic-history.md)), `LinkHistoryDynamic*`, `LinkHistoryTls*`, `LinkHistoryStartup*` and `LinkGuardDynamic*`.
+  `Command.interpret` and `System.plan` run on a `CoreLink.Snapshot`, so an audit can link a recorded command itself.
+  `Compare.programs` compares the results with the libraries of each side, and `LinkDelta.System.repair` updates a planned file.
+- The comparison of libraries no longer depends on a profile. What still does is in `RuntimeAgreed`, `RuntimeBindings`,
+  `RuntimeScope` and `RuntimeProviders`.
 - Once stream 112 is finished, port what is left and remove each profile. For vtables, `RuntimeVtable*`, start from
   `Points` in [`SystemLinkSight`](../verification/SystemLinkSight.lean), which says what a pointer in any compared file holds.
   With the last startup audit, remove the synthesized glibc stub and the fixed import list in `LinkReferenceDynamicLibcInput.lean`.
@@ -961,6 +964,9 @@ This is what replaces each old theorem. The old names are in `LinkReference.Dyna
 | `RuntimeCompare.Leaf.equivalent` | `Compare.SameSupply.same_variable` |
 | `Compare.Unwind.Scan.pltCfa`, `pltCaller`, `splitRule`, `RuntimeCompare.Unwind.splitCaller`, `headerCaller`, `boundCaller`, `protectedFrame` | `Unwinding.PltAt.late_caller`, `first_caller`, `plain_caller`, `loadedHead` |
 | `RuntimeCompare.coldSlot` | `first_call` |
+| `RuntimeCompare.Application.Library.sameImports`, `accounted` | `Compare.Programs.library_imports`, the same `accounted` |
+| `RuntimeCompare.Application.Initializers.sameCallbacks`, `Routines.sameProvider`, `loadedPair` | `Compare.Programs.library_callbacks`, `library_routines`, `library_words` |
+| `RuntimeCompare.Application.PrivateTls.both`, `sameProperties`, `runtimeReplaced` | `Compare.Programs.library_threads`, `library_properties`, `same_order` |
 | `Publication.MixedPair.copies`, `executions`, `bindings` | `Compare.Both.same_copy`, `Compare.SameResolvers`, `Compare.Both.same_lookup` |
 
 **Done when** no profile remains and each of its theorems holds for planned images.

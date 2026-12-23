@@ -297,6 +297,72 @@ def pairs(ref, tools):
     run(tool, "both", "program", "--with=shared.so", "--with=extra.so", "--libc", *args, failure="librar")
 
 
+# Startup functions, an imported one among them, variables and thread-local variables, some of them local.
+OUTER = """
+int inner(int);
+int data[3] = {1, 2, 3};
+int zeros[5];
+__thread int counter = 4;
+static __thread int state = START;
+static __thread int other = 5;
+void hook(void);
+__attribute__((section(".init_array"), used)) static void (*const entry)(void) = hook;
+__attribute__((constructor(101))) static void add(void) { state += 6; }
+__attribute__((constructor(102))) static void twice(void) { state *= 6; }
+__attribute__((destructor)) static void last(void) { other += 1; }
+int outer(void) { return inner(state); }
+int spare(void) { return other; }
+"""
+INNER = "int calls; void hook(void) { calls++; } int inner(int n) { return n+calls-1; }"
+CLIENT = """
+extern int data[3], zeros[5];
+extern __thread int counter;
+int outer(void), spare(void);
+int main(void) { return outer()+data[1]+zeros[4]+counter+spare()-11; }
+"""
+
+
+def replacements(ref, tools):
+    """Programs that each linker makes with libraries of its own, beside the Lean linker's."""
+    tool = ref.with_name("SystemLinkRunMain")
+    compile_c("inner", INNER)
+    compile_c("outer", OUTER.replace("START", "1"))
+    # Another exit function, another order, other contents of a variable, and another first value of a thread-local variable.
+    wrong = {"callback": ("last(void) { other += 1", "final(void) { other += 2", "functions of their own"), "order": ("constructor(101)", "constructor(104)", "functions of their own"),
+             "data": ("{1, 2, 3}", "{1, 2, 4}", ""), "thread": ("counter = 4", "counter = 6", "thread-local import"),
+             "hidden": ("other = 5", "other = 6", "thread-local")}
+    for name, (old, now, _) in wrong.items():
+        compile_c("outer-"+name, OUTER.replace("START", "1").replace(old, now))
+
+    def libraries_in(folder, link, outer="outer.o"):
+        folder.mkdir(exist_ok=True)
+        run(link, "-shared", "-soname", "inner.so", "--hash-style=both", "inner.o", "-o", folder/"inner.so")
+        run(link, "-shared", "-soname", "outer.so", "--hash-style=both", "-rpath", "$ORIGIN", outer, folder/"inner.so", INTERP, "-o", folder/"outer.so")
+        return [folder/"outer.so", folder/"inner.so"]
+
+    own = libraries_in(Path("ours"), ref)
+    for pie, link, copied in [("-fPIC", "-pie", 0), ("-fno-pie", "-no-pie", 2)]:
+        run("gcc", "-O1", pie, "-x", "c", "-c", "-o", "client.o", "-", source=CLIENT)
+        for name, path in tools:
+            theirs = libraries_in(Path("of-"+name), path)
+
+            def arguments(folder):
+                command = driver_arguments("gcc", link, "-Wl,-rpath,$ORIGIN", f"-Wl,-rpath-link,{folder}", "client.o", f"{folder}/outer.so", "-o", f"{folder}/client")
+                at = command.index("-o")
+                return command, command[:at] + command[at+2:]
+
+            command, _ = arguments(f"of-{name}")
+            run(path, *command)
+            p = subprocess.run([f"of-{name}/client"], timeout=5, check=False)
+            require(p.returncode == 42, (name, p))
+            _, args = arguments("ours")
+            text = run(tool, "programs", f"of-{name}/client", *(f"--with={f}" for f in own), *(f"--against={f}" for f in theirs), *args)
+            require("load 2 libraries" in text and f" {copied} copies" in text, (name, text))
+            for bad, (_, _, reason) in wrong.items():
+                others = libraries_in(Path("bad"), path, f"outer-{bad}.o")
+                run(tool, "programs", f"of-{name}/client", *(f"--with={f}" for f in own), *(f"--against={f}" for f in others), *args, failure=reason or ("another variable" if copied else "other data"))
+
+
 def hosts(ref):
     """Shared objects that leave a function and data to the program that opens them."""
     tool = ref.with_name("SystemLinkRunMain")
@@ -375,6 +441,7 @@ def test(ref, tools):
     properties(ref)
     copies(ref, tools)
     pairs(ref, tools)
+    replacements(ref, tools)
     suppliers(ref, tools)
     hosts(ref)
     resolvers(ref, tools)
