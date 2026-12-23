@@ -55,37 +55,55 @@ pub fn ranks(
     for (index, &file) in extracted.iter().enumerate() {
         ordinal[file] = index as u32 + 1;
     }
-    let mut order: Vec<usize> = (0..live.len()).filter(|&file| live[file]).collect();
-    if let Some(frontiers) = lld {
-        // Depth-first extraction normally supplies its exact monotone stream.
-        // Merge it with eager arrivals instead of sorting the same chronology.
-        let monotone = extracted.iter().enumerate().all(|(index, &file)| ordinal[file] == index as u32 + 1)
-            && extracted.iter().copied().filter(|&file| live[file]).map(|file| frontiers[file]).is_sorted()
-            && order.iter().copied().filter(|&file| ordinal[file] == 0).map(|file| frontiers[file]).is_sorted();
-        if monotone {
-            order.clear();
-            let mut members = extracted.iter().copied().filter(|&file| live[file]).peekable();
-            for file in (0..live.len()).filter(|&file| live[file] && ordinal[file] == 0) {
-                while members.peek().is_some_and(|&member| frontiers[member] < frontiers[file]) {
-                    order.push(members.next().unwrap());
-                }
-                order.push(file);
-            }
-            order.extend(members);
-        } else {
-            order.sort_unstable_by_key(|&file| {
-                (frontiers[file] as u128) << 64 | (u128::from(ordinal[file] != 0) << 63) | u128::from(ordinal[file])
-            });
-        }
+    let order = if let Some(frontiers) = lld {
+        lld_order(live, extracted, frontiers, &ordinal)
     } else {
-        order.sort_unstable_by_key(|&file| gnu.unwrap()[file].sweep_key(ordinal[file]));
-    }
+        visit_order(live, gnu.unwrap(), &ordinal)
+    };
     // The old ordinals are dead after ordering; reuse their allocation.
     ordinal.fill(0);
     for (index, file) in order.into_iter().enumerate() {
         ordinal[file] = index as u32 + 1;
     }
     Ok(ordinal)
+}
+
+/// The live inputs in the order in which GNU ld's scan visits them.
+fn visit_order(live: &[bool], visits: &[Visit], ordinal: &[u32]) -> Vec<usize> {
+    let mut keyed = Vec::new();
+    for file in 0..live.len() {
+        if live[file] {
+            keyed.push((visits[file].sweep_key(ordinal[file]), file));
+        }
+    }
+    keyed.sort_unstable();
+    keyed.into_iter().map(|(_, file)| file).collect()
+}
+
+/// The live inputs in the order in which LLD loads them.
+fn lld_order(live: &[bool], extracted: &[usize], frontiers: &[usize], ordinal: &[u32]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..live.len()).filter(|&file| live[file]).collect();
+    // Depth-first extraction normally supplies its exact monotone stream.
+    // Merge it with eager arrivals instead of sorting the same chronology.
+    let monotone = extracted.iter().enumerate().all(|(index, &file)| ordinal[file] == index as u32 + 1)
+        && extracted.iter().copied().filter(|&file| live[file]).map(|file| frontiers[file]).is_sorted()
+        && order.iter().copied().filter(|&file| ordinal[file] == 0).map(|file| frontiers[file]).is_sorted();
+    if monotone {
+        order.clear();
+        let mut members = extracted.iter().copied().filter(|&file| live[file]).peekable();
+        for file in (0..live.len()).filter(|&file| live[file] && ordinal[file] == 0) {
+            while members.peek().is_some_and(|&member| frontiers[member] < frontiers[file]) {
+                order.push(members.next().unwrap());
+            }
+            order.push(file);
+        }
+        order.extend(members);
+    } else {
+        order.sort_unstable_by_key(|&file| {
+            (frontiers[file] as u128) << 64 | (u128::from(ordinal[file] != 0) << 63) | u128::from(ordinal[file])
+        });
+    }
+    order
 }
 
 /// Reorder only the ownership walk, retaining physical section concatenation.

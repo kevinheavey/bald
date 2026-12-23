@@ -355,3 +355,6 @@ RangePlaced	output-content-validate	src/lib.rs	job.output.start() < section_star
 FirstWeak	resolve-walk	src/lib.rs	obj.origin.loaded_before(files[previous.file.index()].origin)	files[previous.file.index()].origin.loaded_before(obj.origin)	[some (1, some 1, 0), some (1, some 1, 0)]	[some (1, some 0, 0), some (1, some 0, 0)]	SymbolStep	step_exact
 OneStrong	resolve-walk	src/lib.rs	bald_elf_types::SHF_EXCLUDE != 0	bald_elf_types::SHF_EXCLUDE == 0	[some (3, some 2, 0), some (0, none, 0)]	[some (3, some 2, 0), some (3, some 2, 0)]	SymbolStep	step_exact
 WholeShard	resolve-walk	src/lib.rs	for at in start..end {	for at in start..end - 1 {	some (some (3, some 1), [3])	some (none, [])	ShardWalk	walk_exact
+RankPlace	resolve-load-order	src/lib.rs	visits[file].sweep_key(ordinal[file])	visits[file].sweep_key(ordinal[file] & 0)	some [1, 5, 3, 4, 2]	some [1, 5, 2, 4, 3]	LoadRanks	ranks_exact
+RankClear	resolve-load-order	src/lib.rs	ordinal.fill(0);	ordinal.fill(9);	some [1, 0, 2, 3, 0]	some [1, 9, 2, 3, 9]	LoadRanks	ranks_exact
+RankPass	resolve-load-order	resolve-scan-order:src/lib.rs	(u128::from(self.pass) << 64)	(u128::from(self.pass) << 32)	some [1, 5, 3, 4, 2]	some [1, 4, 3, 5, 2]	LoadRanks	ranks_exact

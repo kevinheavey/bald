@@ -444,6 +444,9 @@ The suite replaced 377 Kani harnesses:
   file exactly when the reference linker finds no loaded definition that serves it. This
   assumes that the byte of the name records its strongest loaded definition and that no shared
   library defines it.
+  [LoadRanks](../verification/aeneas/LoadRanks.lean): `bald_resolve_load_order::ranks` gives
+  each loaded file of a GNU link a number of its own, and the smaller one to the file that GNU
+  ld's scan loads first. The visits and the order of extraction are inputs of the theorem.
 - [NameLookup](../verification/aeneas/NameLookup.lean): `c_str_hash2` returns the bytes before
   the first NUL, with the key that `name_key` gives those bytes, for any table and offset (Kani
   checked one table of six bytes). A search by bytes stands for the SIMD scan `nul_len`.
