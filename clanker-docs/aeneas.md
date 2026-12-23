@@ -1022,6 +1022,10 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   header that Bald's writer makes, and program headers for both, the reference finds exactly one correct
   entry for each live function (`Frames.Audit.Indexed`). The reader knows only one CIE, that of GNU as for `zR`,
   and refuses a CIE that is directly followed by another or by the end. `Regular` states this.
+- [FrameInputs](../verification/aeneas/FrameInputs.lean): the FDEs that the reference takes from the inputs satisfy
+  `Regular` when they all follow one shared CIE, as they do in Bald's output.
+- [FrameCovers](../verification/aeneas/FrameCovers.lean): each of these FDEs lies in one live, executable
+  section, which contains its whole range. This is `covers` in `UnwindClaim`.
 
 For Mach-O, `--format macho` reads [crates-aeneas-macho.toml](../scripts/crates-aeneas-macho.toml)
 and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations.tsv):
