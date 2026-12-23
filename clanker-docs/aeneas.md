@@ -1839,9 +1839,10 @@ the output, its kind, the entry, forced names, kept sections, stripping and the 
   library that the reference gives, for `-lNAME` and `-l:FILE`. If that is not a shared library, a search
   for archives alone gives the same file. The reference refuses a shared library in a static executable.
 
-The covered words are listed in the tables `scopes`, `sections`, `removals`, `kinds` and `operands`. `-z relro` and
-`-m elf_x86_64` are covered too, but `Run` assumes what Bald's handlers do with them. [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists what
-connects the theorems to a whole command.
+The covered words are listed in the tables `scopes`, `sections`, `removals`, `kinds` and `operands`. `keywords`
+lists those of `-z`, which the theorems follow through `Switch::parse` and `Switch::set`. For `-m elf_x86_64`, `Run`
+assumes what Bald's handler does. [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists what connects
+the theorems to a whole command.
 
 * Kernel reduction cannot compare a Rust `str` with a literal. `pick_text` moves the question to a table of Lean strings.
 * An enum's `Default` or `PartialEq` impl from another crate stays foreign unless `include` names it.

@@ -194,29 +194,57 @@ theorem read_value {w : String} {o} (h : (w,o) ∈ operands) :
   · joined "library"
   · apart "library"
 
-theorem alone : "relro".splitOn "=" = ["relro"] := by
-  have step (i k : String.Pos.Raw) (no : i.atEnd "relro" = false) (c : (i.get "relro" == String.Pos.Raw.get "=" 0) = false)
-      (e : (i.unoffsetBy 0).next "relro" = k) :
-      String.splitOnAux "relro" "=" 0 i 0 [] = String.splitOnAux "relro" "=" 0 k 0 [] := by
-    rw [String.splitOnAux,ite_eq_right (by simp [no]),ite_eq_right (by simp [c]),e]
-  rw [String.splitOn,ite_eq_right (by decide),
-    step 0 ⟨1⟩ (by decide +kernel) (by decide +kernel) (by decide +kernel),
-    step ⟨1⟩ ⟨2⟩ (by decide +kernel) (by decide +kernel) (by decide +kernel),
-    step ⟨2⟩ ⟨3⟩ (by decide +kernel) (by decide +kernel) (by decide +kernel),
-    step ⟨3⟩ ⟨4⟩ (by decide +kernel) (by decide +kernel) (by decide +kernel),
-    step ⟨4⟩ ⟨5⟩ (by decide +kernel) (by decide +kernel) (by decide +kernel),
-    String.splitOnAux,ite_eq_left (by decide +kernel)]
-  decide +kernel
+/-- No `=` from position `i` on, within `n` letters. -/
+private def whole (w : String) : Nat → String.Pos.Raw → Bool
+  | 0, _ => false
+  | n+1, i => if i.atEnd w then String.Pos.Raw.extract w 0 i == w
+    else !(i.get w == String.Pos.Raw.get "=" 0) && whole w n ((i.unoffsetBy 0).next w)
 
-/-- What the reference does for `-z relro`. -/
-def relro (s : State) : State := (s.link fun j => {j with given := j.given ++ ["-z " ++ "relro"]}).output' ({· with relro := true})
+private theorem unsplit {w : String} : ∀ {n i}, whole w n i = true → String.splitOnAux w "=" 0 i 0 [] = [w]
+  | 0, _, h => nomatch h
+  | n+1, i, h => by
+    unfold whole at h
+    rw [String.splitOnAux]
+    split at h
+    · rename_i last
+      have all : String.Pos.Raw.extract w 0 i = w := by simpa using h
+      rw [ite_eq_left last]
+      simp [all]
+    · rename_i more
+      obtain ⟨other,rest⟩ := Bool.and_eq_true_iff.mp h
+      rw [ite_eq_right more,ite_eq_right (by simpa using other)]
+      exact unsplit rest
 
-theorem read_relro (s : State) (rest : List String) :
-    parse s ("-z"::"relro"::rest) = parse (relro (noted s "z")) rest := by
+/-- What the reference does for a covered keyword. -/
+def keyed (s : State) (w : String) (k : bald_args_z_switches.Switch × Bool) : State :=
+  (s.link fun j => {j with given := j.given ++ ["-z " ++ w]}).loading (told k)
+
+theorem read_keyword {w k} (known : (w,k) ∈ keywords) (s : State) (rest : List String) :
+    parse s ("-z"::w::rest) = parse (keyed (noted s "z") w k) rest := by
+  have split_ : w.splitOn "=" = [w] := by
+    refine (ite_eq_right (by decide)).trans (unsplit (n := 16) ?_)
+    have all : ∀ r ∈ keywords, whole r.1 16 0 = true := by
+      simp only [keywords,List.forall_mem_cons]
+      decide +kernel
+    exact all _ known
   refine (read_short_valued (n := "z") _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
     rfl (by decide +kernel) rfl).trans ?_
-  simp only [apply,keyword,alone]
-  rfl
+  simp only [apply,keyword,split_]
+  simp only [keywords,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at known
+  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := known <;> rfl
+
+/-- `Switch::parse` finds each covered keyword. -/
+theorem keyword_found {a : Str} {w k} (h : Text a w) (known : (w,k) ∈ keywords) :
+    bald_args_z_switches.Switch.parse a false = ok (some k) := by
+  have short : ∀ r ∈ switches, r.1.toByteArray.size ≤ U32.max := by
+    have max : 64 ≤ U32.max := by rw [U32.max_eq]; omega
+    have : ∀ r ∈ switches, r.1.toByteArray.size ≤ 64 := by
+      simp only [switches,List.forall_mem_cons]
+      decide +kernel
+    exact fun r m => (this r m).trans max
+  rw [parse_switch,pick_text short h]
+  simp only [keywords,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at known
+  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := known <;> rfl
 
 theorem read_machine (s : State) (rest : List String) : parse s ("-m"::"elf_x86_64"::rest) =
     parse ((noted s "m").link ({· with machine := some 62})) rest := by

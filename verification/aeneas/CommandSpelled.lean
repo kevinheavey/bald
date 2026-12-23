@@ -75,7 +75,7 @@ inductive Spelled : List String → List String → Prop
   | removal {w o raw ws} : removals.lookup w = some o → Spelled raw ws → Spelled (w::raw) (w::ws)
   | kind {w m raw ws} : kinds.lookup w = some m → Spelled raw ws → Spelled (w::raw) (w::ws)
   | value {w o x raw ws} : operands.lookup w = some o → Spelled raw ws → Spelled (w::x::raw) (w::x::ws)
-  | relro {raw ws} : Spelled raw ws → Spelled ("-z"::"relro"::raw) ("-z"::"relro"::ws)
+  | keyword {w k raw ws} : (w,k) ∈ keywords → Spelled raw ws → Spelled ("-z"::w::raw) ("-z"::w::ws)
   | machine {raw ws} : Spelled raw ws → Spelled ("-m"::"elf_x86_64"::raw) ("-m"::"elf_x86_64"::ws)
   | long {w o x raw ws} : operands.lookup w = some o → w ∈ ["--undefined","--output","--entry","--library-path","--library"] →
       Spelled raw ws → Spelled ((w ++ "=" ++ x)::raw) (w::x::ws)
@@ -92,7 +92,7 @@ theorem covered {raw ws : List String} (h : Spelled raw ws) : Covered ws := by
   | removal a _ ih => exact .removal a ih
   | kind a _ ih => exact .kind a ih
   | value a _ ih => exact .value a ih
-  | relro _ ih => exact .relro ih
+  | keyword a _ ih => exact .keyword a ih
   | machine _ ih => exact .machine ih
   | long a _ _ ih => exact .value a ih
   | short a _ _ _ _ ih => exact .value a ih
@@ -119,7 +119,7 @@ theorem same_line {raw ws : List String} (h : Spelled raw ws) : ∀ s, parse s r
   | removal a _ ih => intro s; obtain ⟨n,read⟩ := read_removal (lookup_mem a); rw [read,read,ih]
   | kind a _ ih => intro s; obtain ⟨n,read⟩ := read_kind (lookup_mem a); rw [read,read,ih]
   | value a _ ih => intro s; obtain ⟨n,read⟩ := read_value (lookup_mem a); rw [read,read,funext ih]
-  | relro _ ih => intro s; rw [read_relro,read_relro,ih]
+  | keyword a _ ih => intro s; rw [read_keyword a,read_keyword a,ih]
   | machine _ ih => intro s; rw [read_machine,read_machine,ih]
   | long o a _ ih =>
     intro s
@@ -163,7 +163,7 @@ private theorem joined {j w x o raw ws} (e : j = w ++ x) (a : operands.lookup w 
 
 /-- The theorems cover it. -/
 theorem clang_spelled : ∃ words, Spelled clang words := ⟨_,
-  .relro <|
+  .keyword (k := (.Relro,true)) (by simp [keywords]) <|
   .kept rfl <|
   .kept rfl <|
   .kept rfl <|

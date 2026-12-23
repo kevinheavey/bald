@@ -273,8 +273,8 @@ start at the functions that read one option. Stream 90 should remove all of thes
 - It splits a joined value such as `-L/usr/lib` as the reference does.
   [CliJoinedRoute](../verification/aeneas/CliJoinedRoute.lean) proves this for three long options.
 - Both programs expand response files to the same words, and nothing in the environment adds options.
-- `z_option` only turns RELRO on for `-z relro`, and `emulation` changes nothing that the theorems use for
-  `-m elf_x86_64`.
+- `z_option` passes a covered keyword to `Switch::parse` and `Switch::set` and does nothing else that the theorems
+  use. `emulation` changes nothing that they use for `-m elf_x86_64`.
 - `bald-args` changes nothing between `step` and `build_elf_args` and copies `mode.shared()`. The driver starts at `_start`.
 - A path is its bytes, an `Arc` is its value, and a file exists if opening it finds one.
 
@@ -806,8 +806,8 @@ the same library for a name.
 - Prove that `parse_options` gives each covered word to `step` or `push_file`. The function is too
   large to translate, so split off the choice of a handler.
 - Cover the other options of `LinkReferenceOptions`, 107 of its 148 long names: first other values of
-  `-m`, `-z` and `--build-id=`, then `--defsym`, `--dynamic-linker` and GCC's `-plugin`. `-z` and `-m` first need
-  their handlers in `bald-args-plain`. Then state `ArgumentsClaim` for all.
+  `-m`, `-z` and `--build-id=`, then `--defsym`, `--dynamic-linker` and GCC's `-plugin`. For more keywords of `-z`,
+  extend `keywords` and `Switches` in `CommandOptions`. Then state `ArgumentsClaim` for all.
 
 ### Parts of an incremental link
 
