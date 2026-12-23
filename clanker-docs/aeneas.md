@@ -18,6 +18,9 @@ setup scripts. Only main saves them. Each job still checks the Charon
 pin and runs Lake to validate the library. When running locally, also run
 `lake build Aeneas.Control.Boolean Aeneas.Control.Branches` in the fork's `backends/lean` directory.
 
+CI caches the built tools. When the pin changes on `main`, [one job](../.github/workflows/aeneas-tools.yml)
+rebuilds them for all proof jobs.
+
 The workflow runs nightly on main and for pull requests that touch its inputs.
 Pushes to main do not run it, because main is pushed to often; dispatch it to
 check main sooner.
