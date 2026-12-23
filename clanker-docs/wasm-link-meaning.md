@@ -57,6 +57,26 @@ draws out what it means for direct calls (`call_exact`), function pointers
 is not trusted, since `check` decides whether they fit. Names in the module are never read,
 so stripped output is no different.
 
+### Modules that a loader places
+
+The code of a shared module finds addresses in globals, some of which the start function sets. Addresses in
+data are stored by `__wasm_apply_data_relocs`, called the relocator here. `startup` in
+[`WasmLinkMeaningModule`](../verification/WasmLinkMeaningModule.lean) runs both without knowing where the
+module will be. Each result is an `Address`: an offset from zero, from `__memory_base`, from
+`__table_base` or from the value that the loader puts in an imported global. If either function
+does anything else, the module is refused. The start function may also clear memory. `Preserves` then says:
+
+- A number in `Image` counts from the module's base, and all segments are placed from there.
+- A field that holds an address holds the right offset from the right base once the relocator has run.
+- The start function sets only globals that hold addresses, and clears only memory that is zero already.
+  The relocator writes only to such fields, or where nothing that is used stands.
+- A name that another module may replace is reached through an import, also from the file that defines it.
+  `Link.replaceable` says which: those that the module exports, unless `-Bsymbolic` is given.
+- A name that a shared library on the command line supplies takes the place of a weak definition.
+
+`global_exact` draws out what this means for code that reads an address from a global. That the loader puts the right
+addresses in the imports, and calls the relocator before anything else, is assumed.
+
 ## What is left free
 
 - Order, padding and the length of LEB128 fields. `Same` reads the
@@ -93,7 +113,8 @@ so stripped output is no different.
   supplies and what each needs exported in return. A weak use is enough to load and export those, but
   only a strong use imports the function.
 - For a missing function's relative table index, wasm-ld 23 writes 0, which code turns into
-  the first table entry. The checker rejects that. Bald writes the null address.
+  the first table entry. The checker rejects that. Bald writes the null address. The same goes for missing
+  hidden data in a shared module, where wasm-ld writes `__memory_base`.
 - `--export-all` exports `__wasm_call_ctors`, so exported commands no longer run the
   constructors themselves.
 - A reference to `__start_x` keeps no segment `x`. Clang marks those that are `used` to be
@@ -114,7 +135,10 @@ so stripped output is no different.
   without table symbols, table 0. LLVM's objects do.
 - The module is valid, which is stream 21's subject.
 - Debug sections are not compared.
+- If a program at a fixed address exports things but not `__wasm_call_ctors`, wasm-ld and Bald let
+  each exported function run the constructors, `__wasm_apply_data_relocs` too. Constructors then see data without its addresses.
+  The checker does not notice.
 
-Shared modules, `-r` and shared memory are errors. A module with shared memory
-fills it from a start function, as does one that imports its memory and has zeroed data, so `byteAt` would have to describe what that
-does. [Streams 42 and 43](lean-linker-roadmap.md#streams-35-to-47-features) can extend it.
+`-r` and shared memory are errors here. [Object files from `-r`](link-wasm.md#object-files-from--r) have their own
+statement. A module with shared memory fills it from a start function, so `byteAt` would have to describe what
+that does. [Stream 42](lean-linker-roadmap.md#streams-35-to-47-features) can extend it.

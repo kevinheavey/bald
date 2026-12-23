@@ -1,10 +1,10 @@
 # The Lean WebAssembly linker
 
 This linker takes the arguments of `wasm-ld` and links C, C++ and Rust programs
-for wasm32 and wasm64. It checks every file it writes, and a proof says what
+for wasm32 and wasm64, including shared libraries and position-independent programs. It checks every file it writes, and a proof says what
 [a file that passes](#what-a-successful-link-means) guarantees. It is built from the parts of the
 [WebAssembly streams](lean-linker-roadmap.md#webassembly-streams-20-to-25).
-Shared memory and shared modules are still errors.
+Shared memory is still an error.
 
 ```sh
 scripts/check-lean-formats.py --format wasm     # compile and test everything
@@ -37,7 +37,8 @@ only a hint to the checker. `Sound` says:
 - `Preserves`: code, data, exports and imports are [what the inputs say](wasm-link-meaning.md).
 - `Starts`: all data and table entries are copied to places that exist, and only
   imports that something asked for are left. The stack and heap fit in memory, whose size and limit
-  are those of the options.
+  are those of the options. For a module that a loader places, `dylink.0` asks for that much room,
+  and lists the libraries it needs and the imports that may be missing (`Described`).
 - `Joined`: each custom section holds every live input's part, with
   its relocations applied. Debug information names the places of the
   functions in this file, not just in the inputs.
@@ -60,6 +61,27 @@ A tag used with two types is an error. LLD only warns, and the module that it wr
 
 The rest of C++ needs nothing of its own: constructors, COMDAT groups and vtables are covered
 by `Preserves`, and exceptions through JavaScript, as Emscripten's `-fexceptions` does them, are ordinary imports.
+
+### Shared modules
+
+`-shared` and `-pie` make a module that a loader places. Its data starts at `__memory_base` and its
+functions at `__table_base`, and the loader fills in the `GOT.mem` and `GOT.func` globals. A program at a
+fixed address can use shared libraries too, with `-Bdynamic`. As in LLD, the module does two
+things itself before its constructors:
+
+- The start function sets the globals that hold addresses within the module.
+- `__wasm_apply_data_relocs`, which the loader calls once it has filled in the GOT, stores the
+  addresses that stand in data.
+
+[What this has to do](wasm-link-meaning.md#modules-that-a-loader-places) is part of `Preserves`. The loader
+itself is outside the theorem.
+
+These are errors:
+
+- Code that takes the offset of a thread-local variable in the module's own TLS block. Clang writes this for
+  hidden and static ones. Those that other modules can see go through the GOT and work.
+- An address within the module of something that another module supplies or that is missing.
+- The address of a function that two files declare with different types.
 
 ### Object files from `-r`
 
@@ -89,6 +111,8 @@ Segments with one name stay apart, and there is no `name` section, since the sym
   have other numbers. Merging is an optimization, so `-O2` is accepted and does nothing.
 - With `-m wasm64`, the table gets 32-bit indices if live code uses such a table, as older versions of
   Clang write it. Bald does the same, but the pinned LLD writes a module that is not valid.
+- A module imports a function only if it calls it. LLD also imports some whose address it takes from the GOT.
+- The address of a missing hidden name is null in a shared module, as in Bald. LLD 23 [writes `__memory_base`](../crates/bald-wasm/PARITY.md).
 - Names stay mangled in the `name` section and in messages.
 - An option that would change the result and is not supported is an error.
 - `--strip-debug` also drops the `name` section and `--strip-all` keeps custom sections of the
@@ -100,6 +124,9 @@ Segments with one name stay apart, and there is no `name` section, since the sym
 [One test](../verification/wasm_link_basic.py) compares over 100 sets of options, random C++ programs, `-r` and
 debug information with LLD, for wasm32 and wasm64. [Another](../verification/wasm_link_exceptions.py) does so for tags, and checks that a
 module with a wrong one is refused. [The corpus](#programs) runs whole programs.
+[Another](../verification/wasm_link_shared.py) makes programs with shared libraries with all three linkers, some
+of them random, and runs them with a small loader. It also changes bits in LLD's and Bald's modules. The
+checker must refuse every change that makes a difference. `wasm_link_shared.py 250` tries more random programs.
 
 ## Reading files
 

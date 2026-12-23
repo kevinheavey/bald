@@ -74,16 +74,20 @@ def look(paths):
     return [json.loads(line) for line in result.stdout.splitlines()]
 
 
-def wide(work, name, source, *flags, **kwargs):
+def wide(work, name, source, *flags, relocation="static", **kwargs):
     """Compile for wasm64 with the pinned Rust's LLVM. Older versions of Clang call through 32-bit tables,
     and the pinned LLD then writes a module that is not valid."""
     code = compile_(work, f"{name}-wide", source, *flags, "-S", "-emit-llvm", target="wasm64", **kwargs)
     # LLVM no longer has comparisons in constants.
-    number = itertools.count()
-    code.write_text(re.sub(r"^( *br i1) icmp (\w+) \((ptr @\w+), ptr null\)",
-                           lambda m: f"  %is.{(n := next(number))} = icmp {m[2]} {m[3]}, null\n{m[1]} %is.{n}", code.read_text(), flags=re.M))
+    number, lines = itertools.count(), []
+    for line in code.read_text().splitlines():
+        while m := re.search(r"icmp (\w+) \((ptr @\w+), ptr (null|@\w+)\)", line):
+            lines.append(f"  %is.{(n := next(number))} = icmp {m[1]} {m[2]}, {m[3]}")
+            line = line[:m.start()] + f"%is.{n}" + line[m.end():]
+        lines.append(line)
+    code.write_text("\n".join(lines) + "\n")
     out = code.with_suffix(".wide.o")
-    run(tool("llc"), "-filetype=obj", code, "-o", out)
+    run(tool("llc"), "-filetype=obj", f"-relocation-model={relocation}", code, "-o", out)
     return out
 
 

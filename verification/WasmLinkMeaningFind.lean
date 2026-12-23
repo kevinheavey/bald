@@ -7,21 +7,27 @@ namespace WasmLink.Meaning
 open CoreLink
 
 def Claim.thing? : Claim → Option Thing
-  | .thing t _ | .pointer t _ => some t
+  | .thing t _ | .pointer t _ | .loaded t _ | .stored _ t _ => some t
   | _ => none
 
 /-- The number of the thing that a claim is about, if the claim holds. -/
-def Claim.solve (out : Module) (bits value : Nat) : Claim → Option (Thing × Nat)
+def Claim.solve (out : Module) (s : Startup) (bits value : Nat) : Claim → Option (Thing × Nat)
   | .thing t offset => some (t, (((value : Int)-offset) % 2^bits).toNat)
   | .pointer t offset => do
     let g ← defined? out isGlobal out.globals value
     return (t, (← constant? g.init)-offset)
+  | .loaded t offset => do return (t, (← s.global? out value).offset-offset)
+  | .stored here t offset => do
+    let (_, a) ← s.stored? here
+    match a.base with
+    | .given n => return (t, n)
+    | _ => return (t, (((a.offset : Int)-offset) % 2^bits).toNat)
   | _ => none
 
 /-- The things that a symbol's fields lead to, without looking at the output. -/
 def Link.leads (l : Link) (live : List Nat) (t : Thing) : List Thing :=
   let through (f : Nat) (fixups : List Fixup) := fixups.filterMap fun fx =>
-    (l.claim {} f 0 fx).toOption.bind Claim.thing?
+    (l.claim {} f (some 0) fx).toOption.bind Claim.thing?
   match t with
   | .func f i => ((l.files[f]?.bind fun o => defined? o.module isFunc o.code i).map
       fun x => through f x.toList).getD []
@@ -69,14 +75,14 @@ partial def Link.reach (l : Link) (locals : Bool) (roots : List Thing) : List Na
   go {} l.direct (l.destructors.toList ++ l.direct.flatMap (fun f => run f ++ retained f) ++ roots)
 
 /-- Give numbers to the things that `t` leads to, knowing its own. -/
-def Link.expand (l : Link) (out : Module) (memory : ByteArray) (im : Image) (kept : Nat × Nat → Bool) (t : Thing)
+def Link.expand (l : Link) (out : Module) (s : Startup) (memory : ByteArray) (im : Image) (kept : Nat × Nat → Bool) (t : Thing)
     (n : Nat) : List (Thing × Nat) :=
   let through (code : Bool) (f here : Nat) (input : Bytes) (fixups : List Fixup) (output : Bytes) :=
     match same code 0 input fixups output with
     | .error _ => []
     | .ok values => values.filterMap fun (fx, v) =>
-      match field? fx.kind, l.claim im f here fx with
-      | some (format, _), .ok c => c.solve out format.bits v
+      match field? fx.kind, l.claim im f (if code then none else some here) fx with
+      | some (format, _), .ok c => c.solve out s format.bits v
       | _, _ => none
   let calls := ((functionAt out n).bind fun (_, body) => ops? body).getD [] |>.filterMap fun
     | .call i => some i
@@ -97,8 +103,8 @@ def Link.expand (l : Link) (out : Module) (memory : ByteArray) (im : Image) (kep
       let here := (same true 0 g.body.toList fixups.toList body).toBool
       let (_, body) ← functionAt out (if here then n else calls.headD n)
       return through true f 0 g.body.toList fixups.toList body).getD []
-  | .data f s p => (do
-      let (info, bytes, fixups) ← l.segment? f s
+  | .data f i p => (do
+      let (info, bytes, fixups) ← l.segment? f i
       if Segment.strings info then none
       return through false f n (bytes.toList.drop p) fixups
         (readBytes memory n (bytes.size-p))).getD []
@@ -124,27 +130,28 @@ def Link.expand (l : Link) (out : Module) (memory : ByteArray) (im : Image) (kep
     else []
   | _ => []
 
-partial def Link.follow (l : Link) (out : Module) (memory : ByteArray) (im : Image) (kept : Nat × Nat → Bool) :
+partial def Link.follow (l : Link) (out : Module) (s : Startup) (memory : ByteArray) (im : Image) (kept : Nat × Nat → Bool) :
     List (Thing × Nat) → Image
   | [] => im
   | (t, n) :: rest =>
-    if im.place.contains t then l.follow out memory im kept rest else
+    if im.place.contains t then l.follow out s memory im kept rest else
       -- Look through `im` first. Were it still in use, `insert` would copy it.
-      let more := l.expand out memory im kept t n
-      l.follow out memory {im with place := im.place.insert t n} kept (more ++ rest)
+      let more := l.expand out s memory im kept t n
+      l.follow out s memory {im with place := im.place.insert t n} kept (more ++ rest)
 
 def Link.find (l : Link) (out : Module) (locals : Bool := false) : Image := Id.run do
   let all := List.range l.files.size
+  let s := startup out
   let roots (live : List Nat) :=
     let wraps := l.wrapsCommands live
-    out.exports.toList.filterMap fun e => (l.exportClaims wraps e).findSome? fun c => c.solve out 32 e.index
+    out.exports.toList.filterMap fun e => (l.exportClaims wraps e).findSome? fun c => c.solve out s 32 e.index
   let (live, seen) := if l.options.gc then l.reach locals (l.things (l.rows.filter l.pins) ++ (roots all).map (·.1)) else (all, {})
   let kept (p : Nat × Nat) := !l.options.gc || seen.contains (.data p.1 p.2 0)
   let memory := startMemory out
   let mut im : Image := {live}
   -- Bases are found on the way, so follow everything again after a change.
   for _ in [0:4] do
-    let found := l.follow out memory {im with place := {}} kept (roots live)
+    let found := l.follow out s memory {im with place := {}} kept (roots live)
     let base (name : String) := (found.at (.made name)).bind fun n =>
       (defined? out isGlobal out.globals n).bind fun g => constant? g.init
     let next := {found with

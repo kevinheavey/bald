@@ -1,4 +1,3 @@
-import WasmLinkMeaningField
 import WasmLinkMeaningResolve
 
 /-! What a finished module must preserve of the files it was linked from.
@@ -11,20 +10,12 @@ thing that its symbol means. The same goes for data, tables and exports.
 So wherever an engine goes from an export, it finds the input program.
 
 Nothing here depends on names in the module or on the order of its contents,
-and things that the exports never reach may be missing or present. -/
+and things that the exports never reach may be missing or present.
+
+If a loader is to place the module, addresses count from the bases that it chooses. The
+loader also supplies the addresses of what other modules define. -/
 namespace WasmLink.Meaning
 open CoreLink
-
-deriving instance Hashable for ValType, FuncType, Limits, TableType, GlobalType
-
-/-- What an import supplies, with function types spelled out. -/
-inductive Shape where
-  | func (type : FuncType)
-  | table (type : TableType)
-  | memory (limits : Limits)
-  | global (type : GlobalType)
-  | tag (type : FuncType)
-  deriving DecidableEq, Hashable, Repr, Inhabited
 
 /-- Something that a relocated field can lead to. -/
 inductive Thing where
@@ -61,116 +52,6 @@ structure Image where
   deriving Inhabited
 
 def Image.at (im : Image) (t : Thing) : Option Nat := im.place[t]?
-
-/-! ## The finished module -/
-
-def isFunc : External → Bool | .func _ => true | _ => false
-def isTable : External → Bool | .table _ => true | _ => false
-def isMemory : External → Bool | .memory _ => true | _ => false
-def isGlobal : External → Bool | .global _ => true | _ => false
-def isTag : External → Bool | .tag _ => true | _ => false
-
-def importsOf (m : Module) (test : External → Bool) : Array Import := m.imports.filter (test ·.item)
-
-/-- Item `i` of an index space whose first items are imports. -/
-def defined? (m : Module) (test : External → Bool) (items : Array α) (i : Nat) : Option α :=
-  let n := (importsOf m test).size
-  if i < n then none else items[i-n]?
-
-/-- A function type. One that mentions other types by number would mean
-something else in another module, so it is not supported. -/
-def typeAt (m : Module) (i : Nat) : Option FuncType :=
-  m.types[i]?.filter fun t => (t.params ++ t.results).all fun
-    | .ref _ heap => heap < 0
-    | _ => true
-
-def shape? (m : Module) : External → Option Shape
-  | .func t => (typeAt m t).map .func
-  | .table t => some (.table t)
-  | .memory l => some (.memory l)
-  | .global g => some (.global g)
-  | .tag t => (typeAt m t).map .tag
-
-/-- The value of an `i32.const` or `i64.const` expression. -/
-def constant? (e : Expr) : Option Nat :=
-  match e.toList with
-  | 0x41 :: rest => match (Format.mk .sleb 32).read rest with
-    | some (v, [0x0b]) => some v
-    | _ => none
-  | 0x42 :: rest => match (Format.mk .sleb 64).read rest with
-    | some (v, [0x0b]) => some v
-    | _ => none
-  | _ => none
-
-/-- The function that a `ref.func` expression names. -/
-def funcRef? (e : Expr) : Option Nat :=
-  match e.toList with
-  | 0xd2 :: rest => match uleb 5 rest with
-    | some (v, [0x0b]) => some v
-    | _ => none
-  | _ => none
-
-/-- The byte at an address when the module starts. A later segment
-overwrites an earlier one, and the rest of memory is zero. -/
-def byteAt (m : Module) (a : Nat) : UInt8 :=
-  (m.data.toList.reverse.findSome? fun d =>
-    match d.placement with
-    | .active 0 e => (constant? e).bind fun p => if p ≤ a then d.bytes[a-p]? else none
-    | _ => none).getD 0
-
-/-- The function in entry `i` of a table when the module starts. -/
-def entryAt (m : Module) (table i : Nat) : Option Nat :=
-  m.elements.toList.reverse.findSome? fun s =>
-    match s.placement with
-    | .active t e => if t = table then
-        (constant? e).bind fun p => if p ≤ i then s.items[i-p]?.bind funcRef? else none
-      else none
-    | _ => none
-
-def memory? (m : Module) : Option Limits :=
-  match (m.imports.toList.filterMap fun i => match i.item with
-      | .memory l => some l
-      | _ => none) ++ m.memories.toList with
-  | [l] => some l
-  | _ => none
-
-/-- The type of an address in the module's memory. -/
-def pointerType (m : Module) : ValType :=
-  if (memory? m).any (·.wide) then .i64 else .i32
-
-/-- Bytes of memory that exist when the module starts. -/
-def memorySize (m : Module) : Nat :=
-  match memory? m with
-  | some l => l.min*2^(l.page.getD 16)
-  | none => 0
-
-/-- The few instructions that linkers use in functions of their own. -/
-inductive Op where
-  | call (index : Nat)
-  | localGet (index : Nat)
-  | drop | unreachable
-  deriving DecidableEq, Repr
-
-/-- The code of a function without locals. -/
-def ops? (body : Bytes) : Option (List Op) :=
-  match body with
-  | 0 :: code => go code.length code
-  | _ => none
-where
-  go : Nat → Bytes → Option (List Op)
-    | _, [0x0b] => some []
-    | n+1, 0x01 :: rest => go n rest
-    | n+1, 0x00 :: rest => (go n rest).map (.unreachable :: ·)
-    | n+1, 0x1a :: rest => (go n rest).map (.drop :: ·)
-    | n+1, 0x10 :: rest => (uleb 5 rest).bind fun (i, rest) => (go n rest).map (.call i :: ·)
-    | n+1, 0x20 :: rest => (uleb 5 rest).bind fun (i, rest) => (go n rest).map (.localGet i :: ·)
-    | _, _ => none
-
-/-- Function `i` as the type and code that an engine runs. -/
-def functionAt (m : Module) (i : Nat) : Option (FuncType × Bytes) := do
-  let f ← defined? m isFunc m.functions i
-  let t ← typeAt m f.type
-  return (t, f.body.toList)
 
 /-! ## What symbols mean -/
 
@@ -212,14 +93,27 @@ def madeData : List String :=
    "__stack_low", "__stack_high", "__wasm_first_page_end", "__rodata_start", "__rodata_end"]
 def tableName : String := "__indirect_function_table"
 
+def Options.madeGlobals (o : Options) : List String := if o.movable then ["__tls_base"] else Meaning.madeGlobals
+
+/-- A loader's modules have no stack or heap of their own. -/
+def Options.madeData (o : Options) : List String :=
+  match o.output with
+  | .program => Meaning.madeData
+  | .pie => ["__dso_handle", "__wasm_first_page_end", "__data_end", "__rodata_start", "__rodata_end"]
+  | .library => ["__dso_handle", "__wasm_first_page_end"]
+
+/-- Globals that a loader supplies. -/
+def loaderGlobals : List String := ["__stack_pointer", "__memory_base", "__table_base"]
+
 /-- Names that the linker always has a definition for. -/
-def madeNames : List String := madeFunctions ++ madeGlobals ++ madeData ++ [tableName]
+def Options.madeNames (o : Options) : List String :=
+  madeFunctions ++ o.madeGlobals ++ o.madeData ++ [tableName]
 
 /-- Names that the linker defines if no input does. -/
-def isMade : SymbolKind → String → Bool
+def isMade (o : Options) : SymbolKind → String → Bool
   | .func, n => madeFunctions.contains n
-  | .global, n => madeGlobals.contains n
-  | .data, n => madeData.contains n || n.startsWith "__start_" || n.startsWith "__stop_"
+  | .global, n => o.madeGlobals.contains n
+  | .data, n => o.madeData.contains n || n.startsWith "__start_" || n.startsWith "__stop_"
   | .table, n => n == tableName
   | _, _ => false
 
@@ -237,44 +131,17 @@ def Link.definition (l : Link) (f : Nat) (s : Symbol) : Result Referent :=
     .ok (.thing (.data f seg start) (offset-start))
   | _, _ => .error s!"{s.name} has no usable definition"
 
-/-- The meaning of symbol `i` in file `f`. -/
-def Link.referent (l : Link) (f i : Nat) : Result Referent := do
-  let o ← must l.files[f]? "no such file"
-  let s ← must o.symbols[i]? s!"{o.path}: no symbol {i}"
-  let name := l.options.means s.name
-  let missing : Result Referent :=
-    if isMade s.kind name then .ok (.thing (.made name) 0)
-    -- One strong reference makes the weak ones count as strong too. So does `--wrap`.
-    else match if Symbol.weak s && name == s.name then l.wanted[s.name]? else some (f, i) with
-    | none => .ok .null
-    | some r => do
-      let o ← must l.files[r.1]? "no such file"
-      let s ← must (l.symbol? r) "no such symbol"
-      match s.import_.bind (o.module.imports[·]?) with
-      | some imp =>
-        require (Symbol.explicit s || l.options.allowUndefined || l.options.stubs.contains name)
-          s!"undefined symbol {s.name} in {o.path}"
-        let shape ← must (shape? o.module imp.item) s!"unsupported type of {s.name}"
-        -- `--wrap` changes the name that a file did not spell out.
-        .ok (.thing (.outside imp.module (if Symbol.explicit s then imp.name else name) shape) 0)
-      | none => match s.definition with
-      | .index n =>
-        -- A file's own `f` under `--wrap=f`, for which nothing defines `__wrap_f`.
-        let type := do typeAt o.module (← defined? o.module isFunc o.module.functions n).type
-        require (l.options.allowUndefined && s.kind = .func) s!"undefined symbol {name} in {o.path}"
-        .ok (.thing (.outside "env" name (.func (← must type s!"unsupported type of {s.name}"))) 0)
-      | _ =>
-        require (l.options.allowUndefined && s.kind = .data) s!"undefined symbol {s.name} in {o.path}"
-        .ok .null
-  if Symbol.isLocal s then
-    require (l.defines (f, i)) s!"{o.path}: symbol {i} is in a discarded group"
-    l.definition f s
-  else match l.chosen[name]? with
-    | some r => do
-      let d ← must (l.symbol? r) "no such definition"
-      require (d.kind = s.kind) s!"{s.name} has two kinds"
-      l.definition r.1 d
-    | none => missing
+/-- The type of a global that holds an address. -/
+def Options.pointer (o : Options) (mutable : Bool) : GlobalType := ⟨if o.wide then .i64 else .i32, mutable⟩
+
+/-- A global that a loader sets to the address of a symbol. -/
+def Options.loaderAddress (o : Options) (kind : SymbolKind) (name : String) : Thing :=
+  .outside (if kind = .func then "GOT.func" else "GOT.mem") name (.global (o.pointer true))
+
+/-- The number of a loader's global is not an address. The address is what it holds. -/
+def Thing.isLoaderAddress : Thing → Bool
+  | .outside module _ (.global _) => module = "GOT.func" || module = "GOT.mem"
+  | _ => false
 
 /-- The type with which file `f` uses function symbol `i`. -/
 def Link.declared (l : Link) (f i : Nat) : Option FuncType := do
@@ -287,6 +154,60 @@ def Link.declared (l : Link) (f i : Nat) : Option FuncType := do
     | _ => none
   | _, _ => none
 
+/-- The meaning of symbol `i` in file `f`. -/
+def Link.referent (l : Link) (f i : Nat) : Result Referent := do
+  let o ← must l.files[f]? "no such file"
+  let s ← must o.symbols[i]? s!"{o.path}: no symbol {i}"
+  let name := l.options.means s.name
+  let missing : Result Referent :=
+    let load : Result Referent := do
+      if s.kind = .func then
+        return .thing (.outside "env" name (.func (← must (l.declared f i) s!"unsupported type of {s.name}"))) 0
+      return .thing (l.options.loaderAddress s.kind name) 0
+    if isMade l.options s.kind name then do
+      -- This is not an address in the module's own memory.
+      require (!l.options.movable || name != "__wasm_first_page_end") s!"{name} has no place in a module without a fixed address"
+      .ok (.thing (.made name) 0)
+    else if l.options.movable ∧ s.kind = .global ∧ loaderGlobals.contains name then
+      .ok (.thing (.outside "env" name (.global (l.options.pointer (name = "__stack_pointer")))) 0)
+    -- One strong reference makes the weak ones count as strong too. So does `--wrap`.
+    else if let some x := l.supplied[name]? then do
+      require (x.kind = s.kind) s!"{s.name} has two kinds"
+      load
+    else match if Symbol.weak s && name == s.name then l.wanted[s.name]? else some (f, i) with
+    | none =>
+      -- A program at a fixed address has no way to test whether a function came later.
+      if !Symbol.hidden s ∧ (l.options.movable ∨ l.options.dynamic ∧ s.kind = .data) then load else .ok .null
+    | some r => do
+      let o ← must l.files[r.1]? "no such file"
+      let s ← must (l.symbol? r) "no such symbol"
+      match s.import_.bind (o.module.imports[·]?) with
+      | some imp =>
+        require (Symbol.explicit s || l.options.allowUndefined || l.options.dynamic || l.options.stubs.contains name)
+          s!"undefined symbol {s.name} in {o.path}"
+        let shape ← must (shape? o.module imp.item) s!"unsupported type of {s.name}"
+        -- `--wrap` changes the name that a file did not spell out.
+        .ok (.thing (.outside imp.module (if Symbol.explicit s then imp.name else name) shape) 0)
+      | none => match s.definition with
+      | .index n =>
+        -- A file's own `f` under `--wrap=f`, for which nothing defines `__wrap_f`.
+        let type := do typeAt o.module (← defined? o.module isFunc o.module.functions n).type
+        require (l.options.allowUndefined && s.kind = .func) s!"undefined symbol {name} in {o.path}"
+        .ok (.thing (.outside "env" name (.func (← must type s!"unsupported type of {s.name}"))) 0)
+      | _ =>
+        if l.options.dynamic ∧ s.kind = .data then return ← load
+        require (l.options.allowUndefined && s.kind = .data) s!"undefined symbol {s.name} in {o.path}"
+        .ok .null
+  if Symbol.isLocal s then
+    require (l.defines (f, i)) s!"{o.path}: symbol {i} is in a discarded group"
+    l.definition f s
+  else match l.chosen[name]? with
+    | some r => do
+      let d ← must (l.symbol? r) "no such definition"
+      require (d.kind = s.kind) s!"{s.name} has two kinds"
+      l.definition r.1 d
+    | none => missing
+
 /-- The type of a function that a symbol can refer to. -/
 def Link.typeOf (l : Link) : Thing → Option FuncType
   | .func f n => do
@@ -296,12 +217,41 @@ def Link.typeOf (l : Link) : Thing → Option FuncType
   | .made _ => some ⟨[], []⟩
   | _ => none
 
+/-- Whether options or flags ask to export a definition by its symbol's name. -/
+def Options.shows (o : Options) (s : Symbol) : Bool :=
+  Symbol.exported s || o.exportAll || o.exportDynamic && !Symbol.hidden s ||
+    o.exports.contains s.name || o.exportsIfDefined.contains s.name
+
+/-- Whether another module's definition can take the place of the one chosen for `name`. A
+loader then supplies both modules with one of them. -/
+def Link.replaceable (l : Link) (name : String) : Option Symbol :=
+  if l.options.output != .library then none else
+    (l.chosen[name]?.bind l.symbol?).filter fun s => !Symbol.hidden s && l.options.shows s
+
+/-- What uses of a definition that is not data go to. As in wasm-ld, only a weak one leaves
+the choice to the loader. -/
+def Link.used (l : Link) (f i : Nat) (t : Thing) : Thing :=
+  let shape : Option Shape := match t with
+    | .func .. => (l.typeOf t).map .func
+    | .global g n => do
+      let o ← l.files[g]?
+      return .global (← defined? o.module isGlobal o.module.globals n).type
+    | .tag g n => do
+      let o ← l.files[g]?
+      return .tag (← typeAt o.module (← defined? o.module isTag o.module.tags n))
+    | _ => none
+  match (l.symbol? (f, i)).filter (!Symbol.isLocal ·), shape with
+  | some s, some shape =>
+    let name := l.options.means s.name
+    if (l.replaceable name).any Symbol.weak then .outside "env" name shape else t
+  | _, _ => t
+
 /-- The function that file `f` calls through a symbol. A missing weak
 function traps, and so does one whose type is not the declared one. -/
 def Link.callee (l : Link) (f i : Nat) : Result Referent := do
   let type ← must (l.declared f i) s!"symbol {i} of file {f} has no supported function type"
   match ← l.referent f i with
-  | .thing t _ => .ok (if l.typeOf t = some type then .thing t 0 else .trap type)
+  | .thing t _ => .ok (if l.typeOf t = some type then .thing (l.used f i t) 0 else .trap type)
   | _ => .ok (.trap type)
 
 /-- The type of a tag. -/
@@ -331,6 +281,7 @@ def Link.tag (l : Link) (f i : Nat) : Result Thing := do
   let type ← must (l.tagDeclared f i) s!"unsupported type of {s.name}"
   match ← l.referent f i with
   | .thing t _ =>
+    let t := l.used f i t
     require (l.tagType t = some type) s!"tag type mismatch: {s.name}"
     .ok t
   | _ => .error s!"{s.name} is missing"
@@ -342,9 +293,15 @@ inductive Claim where
   | number (n : Int)
   /-- The number of an equal type. -/
   | type (t : FuncType)
-  /-- The number of a constant global that holds an address. -/
+  /-- The number of a global that holds an address while the program runs. -/
+  | loaded (t : Thing) (offset : Nat)
+  /-- The same, for an address that counts from the module's base. Modules export those. -/
   | pointer (t : Thing) (offset : Nat)
   | fixedPointer (n : Nat)
+  /-- Anything, as the module stores an address here before the program runs. -/
+  | stored (here : Nat) (t : Thing) (offset : Int)
+  /-- A number, which the module may also store here before the program runs. -/
+  | storable (here : Nat) (n : Int)
   /-- The number of a function that only traps. -/
   | trap (type : FuncType)
   /-- The address of one, less a base. A weak reference may find null instead,
@@ -359,22 +316,31 @@ def Link.calls (l : Link) (f i : Nat) : Bool :=
 
 /-- What a symbol's address is. A file that only takes the address of a
 function need not know its type, and Clang then declares it as `void()`. So
-the type matters only if the file calls the function too. -/
-def Link.address (l : Link) (f i : Nat) : Result Referent := do
+the type matters only if the file calls the function too.
+
+A loader supplies the address of what other modules define or can replace, unless
+code counts from the module's own base with `near`. -/
+def Link.address (l : Link) (f i : Nat) (near : Bool := false) : Result Referent := do
   let s ← must (l.symbol? (f, i)) "no such symbol"
+  let name := l.options.means s.name
+  if !near ∧ !Symbol.isLocal s ∧ !l.options.symbolic ∧ (l.replaceable name).any (·.kind = s.kind) then
+    return .thing (l.options.loaderAddress s.kind name) 0
   if s.kind = .func then
     match ← l.referent f i with
+    | .thing t@(.outside ..) _ =>
+      let load := l.options.movable ∨ l.options.dynamic ∨ (l.supplied[name]?).isSome
+      .ok (.thing (if load then l.options.loaderAddress s.kind name else .slot t) 0)
     | .thing t _ => match ← l.callee f i with
-      | .trap type => .ok (if l.calls f i then .trap type else .thing (.slot t) 0)
-      | _ => .ok (.thing (.slot t) 0)
+      | .trap type => .ok (if l.calls f i then .trap type else .thing (.slot (l.used f i t)) 0)
+      | _ => .ok (.thing (.slot (l.used f i t)) 0)
     | r => .ok r
   else
     require (s.kind = .data) s!"{s.name} has no address"
     l.referent f i
 
 /-- The claim that a relocation record in file `f` makes about a field
-at address `here`. An absent weak symbol has address zero whatever the addend. -/
-def Link.claim (l : Link) (im : Image) (f here : Nat) (fx : Fixup) : Result Claim := do
+of data at address `here`, or of code. An absent weak symbol has address zero whatever the addend. -/
+def Link.claim (l : Link) (im : Image) (f : Nat) (here : Option Nat) (fx : Fixup) : Result Claim := do
   let (_, role) ← must (field? fx.kind) s!"unsupported relocation type {fx.kind}"
   match role, fx.target with
   | .type, .type n =>
@@ -389,7 +355,7 @@ def Link.claim (l : Link) (im : Image) (f here : Nat) (fx : Fixup) : Result Clai
   | .global, .symbol i =>
     let s ← must (l.symbol? (f, i)) "no such symbol"
     if s.kind = .global then named i .global else match ← l.address f i with
-      | .thing t offset => .ok (.pointer t offset)
+      | .thing t offset => .ok (if t.isLoaderAddress then .thing t 0 else .loaded t offset)
       | .number a => .ok (.fixedPointer a)
       | .null => .ok (.fixedPointer 0)
       | .trap _ =>
@@ -397,30 +363,65 @@ def Link.claim (l : Link) (im : Image) (f here : Nat) (fx : Fixup) : Result Clai
         .ok (.fixedPointer 0)
   | .table, .symbol i => named i .table
   | .tag, .symbol i => return .thing (← l.tag f i) 0
-  | .slot, .symbol i => pointer i .func 0
+  | .slot, .symbol i => pointer i .func 0 false
   | .slotFromBase, .symbol i => pointer i .func im.tableBase
-  -- This is for modules at a fixed address, where `__memory_base` is zero.
-  | .address, .symbol i | .fromBase, .symbol i => pointer i .data 0
-  | .fromThread, .symbol i => pointer i .data im.threadBase
-  | .fromHere, .symbol i => pointer i .data (here+fx.offset)
+  | .address, .symbol i => pointer i .data 0 false
+  -- A module at a fixed address has zero in `__memory_base`.
+  | .fromBase, .symbol i => pointer i .data 0
+  | .fromThread, .symbol i =>
+    require (!l.options.movable) "thread-local data in a module without a fixed address"
+    pointer i .data im.threadBase
+  | .fromHere, .symbol i => pointer i .data ((← must here "code cannot refer to its own address")+fx.offset)
 where
   named (i : Nat) (kind : SymbolKind) : Result Claim := do
     let s ← must (l.symbol? (f, i)) "no such symbol"
     require (s.kind = kind) s!"{s.name} has the wrong kind for its relocation"
     match ← l.referent f i with
-    | .thing t _ => .ok (.thing t 0)
+    | .thing t _ => .ok (.thing (l.used f i t) 0)
     | _ => .error s!"{s.name} is missing"
-  pointer (i : Nat) (kind : SymbolKind) (base : Nat) : Result Claim := do
+  constant (n : Int) : Claim := match here with
+    | some here => if l.options.movable then .storable (here+fx.offset) n else .number n
+    | none => .number n
+  pointer (i : Nat) (kind : SymbolKind) (base : Nat) (near : Bool := true) : Result Claim := do
     let s ← must (l.symbol? (f, i)) "no such symbol"
     require (s.kind = kind) s!"{s.name} has the wrong kind for its relocation"
-    match ← l.address f i with
-    | .thing t offset => .ok (.thing t (offset+fx.addend-base))
-    | .number a => .ok (.number (a+fx.addend-base))
-    | .trap type => .ok (.trapAddress type base (Symbol.weak s))
+    match ← l.address f i near with
+    | .thing t offset =>
+      if near then
+        require (!t.isLoaderAddress) s!"relative address of {s.name}, which another module supplies"
+      else if l.options.movable || t.isLoaderAddress then
+        let here ← must here s!"relocation of type {fx.kind} cannot be used against symbol `{s.name}`; recompile with -fPIC"
+        return .stored (here+fx.offset) t (offset+fx.addend)
+      .ok (.thing t (offset+fx.addend-base))
+    | .number a =>
+      require (!near || !l.options.movable) s!"relative address of {s.name}, which has a fixed one"
+      .ok (constant (a+fx.addend-base))
+    | .trap type =>
+      require (!l.options.movable) s!"address of {s.name}, which has two types"
+      .ok (.trapAddress type base (Symbol.weak s))
     | .null =>
+      -- An offset from null stays, as it does for a missing address that a loader supplies.
+      if !near then return constant (if l.options.movable then fx.addend else 0)
+      require (!l.options.movable) s!"relative address of missing {s.name}"
       -- Code adds `__table_base` to a relative slot, and must then find null.
       require (base = 0 ∨ kind = .func) s!"relative address of missing {s.name}"
       .ok (.number (-base))
+
+/-- The address `offset` after a thing with number `n`, while the program runs. -/
+def Thing.address (movable : Bool) (bits : Nat) (t : Thing) (n : Nat) (offset : Int) : Address :=
+  if t.isLoaderAddress then .from bits (.given n) offset
+  else .from bits (match movable, t with
+    | false, _ => .fixed
+    | true, .slot _ => .table
+    | true, _ => .memory) (n+offset)
+
+def addressOf (out : Module) (t : Thing) (n : Nat) (offset : Int) : Address :=
+  t.address (isMovable out) (addressBits out) n offset
+
+/-- Global `n` holds an address while the program runs. -/
+def HoldsAddress (out : Module) (n : Nat) (a : Address) : Prop :=
+  (startup out).global? out n = some a ∧
+    ∃ g, defined? out isGlobal out.globals n = some g ∧ g.type.type = pointerType out
 
 /-- Global `n` is as wide as an address, and starts with the given value. -/
 def StartsAt (out : Module) (n value : Nat) (mutable : Bool) : Prop :=
@@ -435,9 +436,15 @@ def Traps (out : Module) (n : Nat) (type : FuncType) : Prop :=
 def Claim.Holds (out : Module) (im : Image) (bits value : Nat) : Claim → Prop
   | .thing t offset => ∃ n, im.at t = some n ∧ (value : Int) = ((n : Int)+offset) % 2^bits
   | .number n => (value : Int) = n % 2^bits
+  | .storable here n => match (startup out).stored? here with
+    | some a => a = (bits/8, .from (addressBits out) .fixed n)
+    | none => (value : Int) = n % 2^bits
   | .type t => typeAt out value = some t
   | .pointer t offset => ∃ n, im.at t = some n ∧ StartsAt out value (n+offset) false
-  | .fixedPointer n => StartsAt out value n false
+  | .fixedPointer n => HoldsAddress out value ⟨.fixed, n⟩
+  | .loaded t offset => ∃ n, im.at t = some n ∧ HoldsAddress out value (addressOf out t n offset)
+  | .stored here t offset => ∃ n, im.at t = some n ∧
+      (startup out).stored? here = some (bits/8, addressOf out t n offset)
   | .trap t => Traps out value t
   | .trapAddress t base weak => weak = true ∧ (value : Int) = -(base : Int) % 2^bits ∨
       ∃ i, 0 < value+base ∧ entryAt out im.table (value+base) = some i ∧ Traps out i t
@@ -447,7 +454,7 @@ def Link.Contents (l : Link) (out : Module) (im : Image) (code : Bool) (f here :
     (input : Bytes) (fixups : List Fixup) (output : Bytes) : Prop :=
   ∃ values, Same code 0 input fixups output values ∧
     ∀ p ∈ values, ∃ c format role, field? p.1.kind = some (format, role) ∧
-      l.claim im f here p.1 = .ok c ∧ c.Holds out im format.bits p.2
+      l.claim im f (if code then none else some here) p.1 = .ok c ∧ c.Holds out im format.bits p.2
 
 /-! ## Constructors and exports -/
 
@@ -490,9 +497,10 @@ def Link.callsConstructors (l : Link) : Bool :=
   o.exportAll || (o.undefined ++ o.exports ++ o.exportsIfDefined ++ o.entry.toList).contains "__wasm_call_ctors" ||
   l.files.any fun o => o.symbols.any fun s => s.name == "__wasm_call_ctors"
 
-/-- Whether exported functions have to run constructors and destructors. -/
+/-- Whether exported functions have to run constructors and destructors. Whoever loads a
+library or a program without a fixed address calls `__wasm_call_ctors`. -/
 def Link.wrapsCommands (l : Link) (live : List Nat) : Bool :=
-  !l.callsConstructors && (!(l.running live).isEmpty || l.destructors.isSome)
+  !l.options.movable && !l.callsConstructors && (!(l.running live).isEmpty || l.destructors.isSome)
 
 /-- What an exported name can stand for. An `export_name` attribute gives a
 function another name, which its file lists as an export. -/
@@ -505,43 +513,50 @@ def Link.exported (l : Link) (name : String) : List Referent :=
     (l.definition r.1 s).toOption).toList
   let made := if l.chosen.contains name then [] else
     [SymbolKind.func, .global, .data, .table].filterMap fun k =>
-      if isMade k name then some (.thing (.made name) 0) else none
+      if isMade l.options k name then some (.thing (.made name) 0) else none
   renamed ++ defined ++ made
 
 /-- What the index of an export must be, given what its name refers to and
 whether functions are wrapped. That takes a look at every symbol to find out,
 so callers do it once for all exports. -/
-def exportClaim (wraps : Bool) (space : Space) : Referent → Option Claim
+def exportClaim (o : Options) (wraps : Bool) (space : Space) : Referent → Option Claim
   | .thing t offset => match space, t with
     | .func, .func .. => some (.thing (if wraps then .command t else t) 0)
-    | .func, .made n => if isMade .func n then some (.thing t 0) else none
+    | .func, .made n => if isMade o .func n then some (.thing t 0) else none
     | .global, .global .. => some (.thing t 0)
     | .global, .made n =>
-      if isMade .global n then some (.thing t 0) else if isMade .data n then some (.pointer t 0) else none
+      if isMade o .global n then some (.thing t 0) else if isMade o .data n then some (.pointer t 0) else none
     | .global, .data .. => some (.pointer t offset)
     | .table, .table .. => some (.thing t 0)
-    | .table, .made n => if isMade .table n then some (.thing t 0) else none
+    | .table, .made n => if isMade o .table n then some (.thing t 0) else none
     | .tag, .tag .. => some (.thing t 0)
     | _, _ => none
   | .number a => if space = .global then some (.fixedPointer a) else none
   | _ => none
 
 def Link.exportClaims (l : Link) (wraps : Bool) (e : Export) : List Claim :=
-  (l.exported e.name).filterMap (exportClaim wraps e.space)
+  (l.exported e.name).filterMap (exportClaim l.options wraps e.space)
 
 /-- Whether files only refer to a name weakly. Nothing is exported by it then. -/
 def Link.absent (l : Link) (name : String) : Bool :=
   !l.chosen.contains name && l.files.any fun o => o.symbols.any fun s =>
     s.name == name && s.definition == .undefined && Symbol.weak s
 
+/-- Whether only weak references need a name, so that a loader may find nothing for it. -/
+def Link.optional (l : Link) (name : String) : Bool :=
+  l.absent name && !l.wanted.contains name && !l.supplied.contains name
+
+/-- Whether a loader has to know something about the module. -/
+def Link.loads (l : Link) : Bool := l.options.movable || l.options.dynamic || !l.needed.isEmpty
+
 /-- Whether an input or the linker defines a name. -/
-def Link.has (l : Link) (name : String) : Bool := l.chosen.contains name || madeNames.contains name
+def Link.has (l : Link) (name : String) : Bool := l.chosen.contains name || l.options.madeNames.contains name
 
 /-- Names that must be exported. -/
 def Link.required (l : Link) : List String :=
   l.options.memoryNames ++ l.options.entry.toList ++
   (if l.options.exportAll then ["__wasm_call_ctors"] else []) ++
-  l.options.exports.filter (fun n => !l.absent n && (!l.options.allowUndefined || l.has n)) ++
+  l.options.exports.filter (fun n => !l.absent n && (!l.options.ignoreExports || l.has n)) ++
   l.options.exportsIfDefined.filter l.has ++
   l.rows.flatMap fun r => match l.symbol? r with
     | none => []
@@ -685,7 +700,8 @@ def Link.Placed (l : Link) (out : Module) (im : Image) (n : Nat) : Thing → Pro
       l.Contents out im true f 0 g.body.toList fixups.toList body
   | .data f s p => ∃ info bytes fixups, l.segment? f s = some (info, bytes, fixups) ∧
       let size := pieceSize (Segment.strings info) bytes p
-      0 < n ∧ n+size ≤ memorySize out ∧ (p = 0 → n%2^info.align = 0) ∧
+      (0 < n ∨ isMovable out = true) ∧ n+size ≤ memorySize out ∧ (p = 0 → n%2^info.align = 0) ∧
+      (isMovable out = true → info.align ≤ memoryAlign out) ∧
       (Segment.strings info = true → fixups = []) ∧
       l.Contents out im false f n (bytes.toList.drop p |>.take size) fixups
         ((List.range size).map fun i => byteAt out (n+i))
@@ -705,7 +721,7 @@ def Link.Placed (l : Link) (out : Module) (im : Image) (n : Nat) : Thing → Pro
         | .global _ => isGlobal | .tag _ => isTag
       ∃ i, (importsOf out test)[n]? = some i ∧ i.module = module ∧ i.name = name ∧
         shape? out i.item = some shape
-  | .slot t => 0 < n ∧ ∃ i, im.at t = some i ∧ entryAt out im.table n = some i
+  | .slot t => (0 < n ∨ isMovable out = true) ∧ ∃ i, im.at t = some i ∧ entryAt out im.table n = some i
   | .command t => ∃ type body code, l.typeOf t = some type ∧
       functionAt out n = some (type, body) ∧ ops? body = some code ∧ l.IsCommand im t type code
   | .made name => l.Made out im n name
@@ -727,6 +743,37 @@ def Apart (a b : Span) : Prop :=
   a.start+a.size ≤ b.start ∨ b.start+b.size ≤ a.start ∨ a.size = 0 ∨ b.size = 0 ∨
     a.shared = true ∧ b.shared = true
 
+/-- Memory and table segments go where the module's addresses count from. -/
+def Based (out : Module) : Prop :=
+  (∀ d ∈ out.data, ∀ i e, d.placement = .active i e → (value? out e).map (·.base) = some (homeBase out)) ∧
+  ∀ s ∈ out.elements, ∀ i e, s.placement = .active i e →
+    (value? out e).map (·.base) = some (if isMovable out then .table else .fixed)
+
+/-- The addresses in the output that the relocator may store to for the sake of a field. -/
+def Claim.at? : Claim → Option Nat
+  | .stored a _ _ | .storable a _ => some a
+  | _ => none
+
+/-- Whether the relocator may store to an address for the sake of a field. -/
+def Link.StoredIn (l : Link) (im : Image) (a : Nat) : Prop :=
+  ∃ f s p n info bytes fixups fx c, im.at (.data f s p) = some n ∧
+    l.segment? f s = some (info, bytes, fixups) ∧ fx ∈ fixups ∧
+    l.claim im f (some n) fx = .ok c ∧ c.at? = some a
+
+/-- Nothing that is placed has any of `size` bytes from address `a`. -/
+def Link.Free (l : Link) (im : Image) (a size : Nat) : Prop :=
+  ∀ t n x, im.at t = some n → l.span? t n = some x → a+size ≤ x.start ∨ x.start+x.size ≤ a
+
+/-- What runs before the program changes only globals and data that hold addresses. Zeros go where
+the module has nothing else. -/
+structure Loads (l : Link) (out : Module) (im : Image) : Prop where
+  start : ∃ e, (startup out).start = some e ∧ ∀ n ∈ e.globals, (importsOf out isGlobal).size ≤ n ∧
+    (∀ f i, im.at (.global f i) ≠ some n) ∧ ∀ name ∈ madeGlobals, im.at (.made name) ≠ some n
+  zeros : ∀ e, (startup out).start = some e → ∀ r ∈ e.zeros, r.1+r.2 ≤ memorySize out ∧
+    (List.range r.2).map (fun i => byteAt out (r.1+i)) = List.replicate r.2 0
+  relocator : ∀ e, (startup out).loaded = some e → ∀ a s, e.stores[a]? = some s → l.StoredIn im a ∨
+    a+s.1 ≤ memorySize out ∧ l.Free im a s.1
+
 /-- A finished module does what the loaded files say. -/
 structure Preserves (l : Link) (out : Module) (im : Image) : Prop where
   chosen : Chosen l
@@ -747,12 +794,15 @@ structure Preserves (l : Link) (out : Module) (im : Image) : Prop where
   /-- Each export is what the inputs mean by that name. -/
   exports : ∀ e ∈ out.exports,
     (e.space = .memory ∧ e.index = 0 ∧ e.name ∈ l.options.memoryNames) ∨
+    (e.space = .func ∧ e.name = relocator ∧ (startup out).loaded.isSome = true) ∨
       ∃ c ∈ l.exportClaims (l.wrapsCommands im.live) e, c.Holds out im 32 e.index
   required : ∀ name ∈ l.required, ∃ e ∈ out.exports, e.name = name
   /-- Code without a relocation for them uses memory 0 and table 0. -/
   memory : (memory? out).map (·.wide) = some l.options.wide
   table : ∀ o ∈ l.files, o.symbols.all (·.kind != .table) = true → im.table = 0
-  /-- Nothing runs before the exports. -/
-  start : out.start = none
+  movable : isMovable out = l.options.movable
+  based : Based out
+  /-- Nothing else runs before the exports. -/
+  loads : Loads l out im
 
 end WasmLink.Meaning
