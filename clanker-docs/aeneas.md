@@ -1712,7 +1712,11 @@ which have no digests.
 - **Not covered.** A function that moved to another crate counts as gone and
   new. Counts, as in `decisions "settled" fn_assign 9`, are left for Lean to
   reject. `verification/LinkTransactionSites.lean` cites rustc's MIR dump, not
-  these programs.
+  these programs. When `general` grew by five blocks, these also stayed: the
+  cases and tags of the abstract graph in `GlobalGraph`, the block numbers in the
+  `*Route` files that follow that graph, the start and first local passed to
+  `collectAt`, and the last block passed to `sensitive` (too low a limit shows
+  as fewer rejected deletions).
 
 We replayed twelve past repairs (2026-12-23). Of the lines in the control and
 patch proofs where only numbers had changed, the tool reproduced all but 14.

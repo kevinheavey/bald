@@ -32,8 +32,8 @@ def source (g : Graph) :=
     (271,"_527",.other "&_9"),(271,"_526",.other "&(*_527)"),(271,"_528",.other "&(*_3)"),
     (271,"_488",.call (context ++ "new") [.move "_489" .other,.move "_490" .other,
       .move "_492" .other,.move "_494" .other,.move "_496" .other,.move "_526" .other,.move "_528" .other]),
-    (335,"_595",.other "&(*_3).globals"),(335,"_594",vectorLength "_595")] &&
-  reaches 319 336 ["_540","_552","_562","_488","_265","_265.11"] g
+    (339,"_599",.other "&(*_3).globals"),(339,"_598",vectorLength "_599")] &&
+  reaches 319 340 ["_540","_552","_562","_488","_265","_265.11"] g
 
 private def literal (t : Table) (pc : Nat) : Option Nat := do
   let .use (.int .usize (.ofNat n)) ← at? t pc "_562" | none
@@ -79,7 +79,7 @@ private def signature (closure count : Nat) (result : String) :=
 private def implements (i closure : Nat) :=
   let name := Control_bald_layout_assign.programs[i]?.map Prod.fst
   match i with
-  | 1 => name == some (signature closure 21 "bald_layout_assign_values::FastGlobalOut<'_5>")
+  | 1 => name == some (signature closure 22 "bald_layout_assign_values::FastGlobalOut<'_5>")
   | 2 => name == some (signature closure 10 "bald_layout_assign_values::GlobalOut<'_5>")
   | 3 => name == some (signature closure 7 "()")
   | _ => false
@@ -96,7 +96,7 @@ def collectAt (g : Graph) (start base closure implIndex : Nat) (captures : List 
     (start,k 1,.other "&(*_1)"),(start,k 6,.other "&mut (*_3).globals"),
     (start,k 5,.other ("&mut (*" ++ k 6 ++ ")")),(start,k 4,.call globals [.move (k 5) .other]),
     (start+1,k 3,slice (k 4)),(start+1,k 9,.other "&two-phase-mut (*_3).values"),
-    (start+1,k 10,.use (.copy "_594" .usize)),
+    (start+1,k 10,.use (.copy "_598" .usize)),
     (start+1,k 8,.call "bald_resolve_types::{bald_resolve_types::GlobalValues}::all_mut"
       [.move (k 9) .other,.move (k 10) .usize]),
     (start+2,k 7,slice (k 8)),(start+2,k 14,.other "&(*_3).gc_dead_globals"),
@@ -111,9 +111,9 @@ def collectAt (g : Graph) (start base closure implIndex : Nat) (captures : List 
   made t pc (k 16) (stem closure) (captures.zipIdx.map (fun (_,i) => Arg.move (k (17+i)) .other)) &&
   made t pc (k hint) (stem (closure+1)) [.move (k (hint+1)) .other] && implements implIndex closure
 
-def directCall (g : Graph) := collectAt g 338 601 21 1 ["_540","_488","_576","_589"]
-def generalCall (g : Graph) := collectAt g 360 629 23 2 ["_488","_576"]
-def quietCall (g : Graph) := collectAt g 384 655 25 3 ["_488"]
+def directCall (g : Graph) := collectAt g 342 605 21 1 ["_540","_488","_576","_592"]
+def generalCall (g : Graph) := collectAt g 364 633 23 2 ["_488","_576"]
+def quietCall (g : Graph) := collectAt g 388 659 25 3 ["_488"]
 
 private def pair (t : Table) :=
   Observe.writes t [(0,"_3",.use (.move "_2.0" .usize)),(0,"_4",.use (.move "_2.1" .other))]

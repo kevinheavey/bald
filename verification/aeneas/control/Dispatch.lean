@@ -34,14 +34,14 @@ private def complete : IO Unit := do
     [(3, "::apply", .lazy), (17, "Option::Some", .success),
      (34, "::discard", .discard), (42, "::recover", .recover), (43, "Option::None", .decline),
      (60, "::run", .replace), (62, "Option::Some", .success),
-     (87, "::complete_fast_relink_mode", .mode), (89, "::and_then", .andThen),
-     (90, "Option::Some", .propagate), (101, "::recover", .recover), (102, "Option::None", .decline)]
+     (94, "::complete_fast_relink_mode", .mode), (96, "::and_then", .andThen),
+     (97, "Option::Some", .propagate), (108, "::recover", .recover), (109, "Option::None", .decline)]
     [(0, [("Some", .hasLazy), ("*", .noLazy)]), result 4 .ok .err,
-     (59, [("Some", .hasReplace), ("*", .noReplace)]), result 61 .ok .err, someNone 88]
+     (59, [("Some", .hasReplace), ("*", .noReplace)]), result 61 .ok .err, someNone 95]
   check "post" fn_post Mir.post
-    ([(34, "::context", .requireMap), (37, "::replay", .replay),
-      (72, "Result::Ok", .success)] ++ residuals [43, 54])
-    [(31, [("Some", .mapFile), ("*", .noMap)]), branch 36 .ok .err, branch 39 .ok .err]
+    ([(32, "::context", .requireMap), (37, "::replay", .replay),
+      (79, "Result::Ok", .success)] ++ residuals [43, 59])
+    [(31, [("Some", .mapFile), ("*", .noMap)]), branch 34 .ok .err, branch 39 .ok .err]
 
 open Control_bald_elf_driver
 
@@ -116,7 +116,7 @@ def main : IO Unit := do
   require fn_stagedExpand [(2, "::expand_inputs")]
   require fn_stagedCall [(2, "::link_expanded")]
   check "link" fn_outer Mir.outer
-    [(19, "::link_inner", .inner), (20, "::with_kind", .classify), (40, "_0 = move _36", .propagate)]
+    [(19, "::link_inner", .inner), (20, "::with_kind", .classify), (43, "_0 = move _36", .propagate)]
   check "fast" fn_fast Mir.fast
     [(1, "::call", .cached), (3, "::install", .cached), (7, "::complete", .complete)]
   check "inner" fn_inner Mir.inner innerSites [someNone 41]
