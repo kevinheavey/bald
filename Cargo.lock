@@ -3893,6 +3893,7 @@ dependencies = [
  "bald-elf-types",
  "bald-par",
  "bald-symbol-pattern",
+ "rustc-hash",
 ]
 
 [[package]]

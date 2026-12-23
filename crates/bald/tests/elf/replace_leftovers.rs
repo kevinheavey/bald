@@ -306,3 +306,23 @@ fn a_program_that_reads_a_moved_functions_bytes_finds_them() {
     let edits = [("main.c", whole.as_str()), ("f.c", large), ("f.c", larger)];
     compare((&compile, &["-no-pie"]), &[("main.c", &plain), ("f.c", small)], &edits, |image, _| printed(image));
 }
+
+/// Two objects define a template's function and the link keeps the first's:
+/// GNU ld has the second's debug information describe that one, which is
+/// all there is to tell its lines when the first was compiled without.
+#[test]
+fn debug_information_of_a_dropped_copy_describes_the_kept_one() {
+    let template =
+        "template<int K> struct T { __attribute__((noinline)) static int f(int x) { return x * 31 + K; } };\n";
+    let first = format!("{template} int f(int x) {{ return T<3>::f(x); }}");
+    let second = format!("{template} int g() {{ return T<3>::f(4); }}");
+    let grown = format!("{second} int more(int x) {{ for (int i = 0; i < x; i++) x ^= i * 3; return x; }}");
+    let main = "#include <stdio.h>\nint f(int), g();\nint main() { printf(\"%d %d\\n\", f(3), g()); return 0; }";
+    let files = [("main.cc", main), ("f.cc", &first), ("g.cc", &second)];
+    compare((&["-O1", "-g"], &[]), &files, &[("g.cc", &grown)], |image, _| {
+        let symbols = told("nm", &[], image);
+        let kept = symbols.lines().find_map(|line| line.strip_suffix(" W _ZN1TILi3EE1fEi")).expect("the kept copy");
+        let starts = format!("DW_AT_low_pc      : {:#x}", u64::from_str_radix(kept, 16).unwrap());
+        told("readelf", &["-wi"], image).matches(&starts).count()
+    });
+}
