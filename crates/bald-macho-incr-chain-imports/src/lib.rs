@@ -2,33 +2,12 @@
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_binary_read::{read_u32_le, read_u64_le};
-use bald_macho_chain_encoding::{DYLD_CHAINED_IMPORT, DYLD_CHAINED_IMPORT_ADDEND, DYLD_CHAINED_IMPORT_ADDEND64};
+use bald_macho_chain_encoding::imports::{ImportFormat, ImportRow, read_import, set_weak};
+use bald_macho_chain_encoding::table::replace_imports;
 use rustc_hash::FxHashMap;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[repr(u32)]
-enum Format {
-    Plain = DYLD_CHAINED_IMPORT,
-    Addend = DYLD_CHAINED_IMPORT_ADDEND,
-    Wide = DYLD_CHAINED_IMPORT_ADDEND64,
-}
-impl Format {
-    fn parse(raw: u32) -> Result<Self, &'static str> {
-        match raw {
-            DYLD_CHAINED_IMPORT => Ok(Self::Plain),
-            DYLD_CHAINED_IMPORT_ADDEND => Ok(Self::Addend),
-            DYLD_CHAINED_IMPORT_ADDEND64 => Ok(Self::Wide),
-            _ => Err("unsupported chained-import format"),
-        }
-    }
-    /// Record stride and byte containing the weak bit.
-    fn layout(self) -> (usize, usize) {
-        match self {
-            Self::Plain => (4, 1),
-            Self::Addend => (8, 1),
-            Self::Wide => (16, 2),
-        }
-    }
+fn parse(raw: u32) -> Result<ImportFormat, &'static str> {
+    ImportFormat::parse(raw).ok_or("unsupported chained-import format")
 }
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 struct Identity<'a> {
@@ -36,10 +15,6 @@ struct Identity<'a> {
     ordinal: i64,
     weak: bool,
     addend: i64,
-}
-struct Record<'a> {
-    identity: Identity<'a>,
-    name_offset: u32,
 }
 pub struct Request<'a> {
     pub name: &'a [u8],
@@ -57,25 +32,22 @@ pub fn set_strengths(blob: &mut [u8], strengths: &FxHashMap<String, bool>) -> Re
     let imports = read(8)? as usize;
     let symbols = read(12)? as usize;
     let count = read(16)? as usize;
-    let format = Format::parse(read(20)?)?;
-    let (width, byte) = format.layout();
+    let format = parse(read(20)?)?;
+    let width = format.width();
     let end = count.checked_mul(width).and_then(|n| imports.checked_add(n)).ok_or("chained import size overflows")?;
     if imports < 28 || end > symbols || symbols > blob.len() {
         return Err("chained-import ranges overlap".into());
     }
     for index in 0..count {
         let at = imports + index * width;
-        let name_offset = if format == Format::Wide {
-            (read_u64_le(blob, at).ok_or("bad chained imports")? >> 32) as usize
-        } else {
-            (read_u32_le(blob, at).ok_or("bad chained imports")? >> 9) as usize
-        };
+        let name_offset = read_record(blob, at, format)?.name_offset as usize;
         let start = symbols.checked_add(name_offset).ok_or("chained import name overflows")?;
         let rest = blob.get(start..).ok_or("bad chained import name")?;
         let end = rest.iter().position(|&b| b == 0).ok_or("unterminated chained import name")?;
         let name = std::str::from_utf8(&rest[..end]).map_err(|_| "invalid chained import name")?;
         if let Some(&weak) = strengths.get(name) {
-            blob[at + byte] = (blob[at + byte] & !1) | u8::from(weak);
+            let field = read_u32_le(blob, at).ok_or("bad chained imports")?;
+            Le::put_at::<u32>(blob, at, set_weak(format, field, weak));
         }
     }
     Ok(())
@@ -92,8 +64,8 @@ pub fn extend(blob: &mut Vec<u8>, requests: &[Request<'_>]) -> Result<Vec<u32>, 
     let imports = read(8)? as usize;
     let symbols = read(12)? as usize;
     let count = read(16)? as usize;
-    let old_format = Format::parse(read(20)?)?;
-    let width = old_format.layout().0;
+    let old_format = parse(read(20)?)?;
+    let width = old_format.width();
     let end = count.checked_mul(width).and_then(|n| imports.checked_add(n)).ok_or("chained import size overflows")?;
     if imports < 28 || end > symbols || symbols > blob.len() {
         return Err("chained-import ranges overlap".into());
@@ -102,20 +74,20 @@ pub fn extend(blob: &mut Vec<u8>, requests: &[Request<'_>]) -> Result<Vec<u32>, 
         return Ok(Vec::new());
     }
     let capacity = count.checked_add(requests.len()).ok_or("chained import capacity overflows")?;
-    let mut records = Vec::with_capacity(capacity);
+    let mut rows = Vec::with_capacity(capacity);
     let mut index = FxHashMap::default();
     let mut names = FxHashMap::default();
     for i in 0..count {
         let at = imports + i * width;
-        let (ordinal, weak, name_offset, addend) = read_record(blob, at, old_format)?;
-        let at = symbols.checked_add(name_offset as usize).ok_or("chained import name overflows")?;
+        let row = read_record(blob, at, old_format)?;
+        let at = symbols.checked_add(row.name_offset as usize).ok_or("chained import name overflows")?;
         let rest = blob.get(at..).ok_or("bad chained import name")?;
         let end = rest.iter().position(|&v| v == 0).ok_or("unterminated chained import name")?;
         let name = &rest[..end];
-        names.entry(name).or_insert(name_offset);
-        let identity = Identity { name, ordinal, weak, addend };
+        names.entry(name).or_insert(row.name_offset);
+        let identity = Identity { name, ordinal: row.ordinal, weak: row.weak, addend: row.addend };
         index.entry(identity).or_insert(i as u32);
-        records.push(Record { identity, name_offset });
+        rows.push(row);
     }
     let mut appended = Vec::new();
     let mut result = Vec::with_capacity(requests.len());
@@ -144,30 +116,23 @@ pub fn extend(blob: &mut Vec<u8>, requests: &[Request<'_>]) -> Result<Vec<u32>, 
                 names.insert(request.name, offset);
                 offset
             };
-            let record = u32::try_from(records.len()).map_err(|_| "too many chained imports")?;
+            let record = u32::try_from(rows.len()).map_err(|_| "too many chained imports")?;
             index.insert(identity, record);
-            records.push(Record { identity, name_offset });
+            rows.push(ImportRow {
+                ordinal: request.ordinal,
+                weak: request.weak,
+                name_offset,
+                addend: request.record_addend,
+            });
             record
         };
         result.push(record);
     }
-    if records.len() == count {
+    if rows.len() == count {
         return Ok(result);
     }
-    let format = record_format(&records, old_format);
-    let bytes = encode_records(&records, format);
-    let new_symbols = u32::try_from(imports.checked_add(bytes.len()).ok_or("chained imports overflow")?)
-        .map_err(|_| "chained imports exceed 4 GiB")?;
-    let new_count = u32::try_from(records.len()).map_err(|_| "too many chained imports")?;
-    drop(records);
-    drop(index);
-    drop(names);
-    blob.splice(imports..symbols, bytes);
-    blob.extend_from_slice(&appended);
-    blob.resize(blob.len().next_multiple_of(8), 0);
-    Le::put_at::<u32>(blob, 12, new_symbols);
-    Le::put_at::<u32>(blob, 16, new_count);
-    Le::put_at::<u32>(blob, 20, format as u32);
+    let format = old_format.widen(&rows);
+    *blob = replace_imports(blob, imports, symbols, format, &rows, &appended).ok_or("chained imports exceed 4 GiB")?;
     Ok(result)
 }
 
@@ -175,70 +140,14 @@ pub fn extend(blob: &mut Vec<u8>, requests: &[Request<'_>]) -> Result<Vec<u32>, 
 mod tests;
 
 #[inline(always)]
-fn read_record(blob: &[u8], at: usize, format: Format) -> Result<(i64, bool, u32, i64), &'static str> {
-    Ok(if format == Format::Wide {
-        let field = read_u64_le(blob, at).ok_or("bad chained imports")?;
-        let raw = field & 0xffff;
-        let ordinal = if raw > 65520 { raw as i64 - 65536 } else { raw as i64 };
-        (
-            ordinal,
-            field & (1 << 16) != 0,
-            (field >> 32) as u32,
-            read_u64_le(blob, at + 8).ok_or("bad chained import addend")? as i64,
-        )
-    } else {
-        let field = read_u32_le(blob, at).ok_or("bad chained imports")?;
-        let raw = field & 0xff;
-        let ordinal = if raw > 240 { i64::from(raw) - 256 } else { i64::from(raw) };
-        let addend = if format == Format::Addend {
-            i64::from(read_u32_le(blob, at + 4).ok_or("bad chained import addend")? as i32)
-        } else {
-            0
-        };
-        (ordinal, field & (1 << 8) != 0, field >> 9, addend)
-    })
-}
-
-#[inline(always)]
-fn record_format(records: &[Record<'_>], old_format: Format) -> Format {
-    let compact = records.iter().all(|r| {
-        (-15..=240).contains(&r.identity.ordinal)
-            && r.name_offset <= 0x7f_ffff
-            && i32::try_from(r.identity.addend).is_ok()
-    });
-    if old_format == Format::Wide || !compact {
-        Format::Wide
-    } else if old_format == Format::Addend || records.iter().any(|r| r.identity.addend != 0) {
-        Format::Addend
-    } else {
-        Format::Plain
-    }
-}
-
-#[inline(always)]
-fn encode_records(records: &[Record<'_>], format: Format) -> Vec<u8> {
-    // Each wire format is smaller than Record. Reserve the complete
-    // table once, including when widening the original rows.
-    let width = format.layout().0;
-    let mut bytes = Vec::with_capacity(records.len() * width);
-    for r in records {
-        if format == Format::Wide {
-            let field = u64::from(r.identity.ordinal as u16)
-                | (u64::from(r.identity.weak) << 16)
-                | (u64::from(r.name_offset) << 32);
-            bytes.extend_from_slice(&field.to_le_bytes());
-            bytes.extend_from_slice(&r.identity.addend.to_le_bytes());
-        } else {
-            let field = u32::from(r.identity.ordinal as u8) | (u32::from(r.identity.weak) << 8) | (r.name_offset << 9);
-            bytes.extend_from_slice(&field.to_le_bytes());
-            if format == Format::Addend {
-                bytes.extend_from_slice(&(r.identity.addend as i32).to_le_bytes());
-            }
+fn read_record(blob: &[u8], at: usize, format: ImportFormat) -> Result<ImportRow, &'static str> {
+    let bad = "bad chained imports";
+    let (field, addend) = match format {
+        ImportFormat::Plain => (u64::from(read_u32_le(blob, at).ok_or(bad)?), 0),
+        ImportFormat::Addend => {
+            (u64::from(read_u32_le(blob, at).ok_or(bad)?), u64::from(read_u32_le(blob, at + 4).ok_or(bad)?))
         }
-    }
-
-    bytes
+        ImportFormat::Wide => (read_u64_le(blob, at).ok_or(bad)?, read_u64_le(blob, at + 8).ok_or(bad)?),
+    };
+    Ok(read_import(format, field, addend))
 }
-
-#[cfg(kani)]
-mod proofs;

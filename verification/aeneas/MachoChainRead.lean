@@ -124,7 +124,7 @@ theorem holds_within {names : List UInt8} {b : ByteArray} {q : Nat} (a : Holds b
 /-- The reference's reader finds the pointers in a table with these parts. -/
 theorem laid_reads {image : Image} {k : Nat} {l : List (Nat × List Nat)} {ps : List (Region × List Pointer)}
     {pairs : List (Nat × Import)} {m names : List UInt8} {whole : ByteArray} (known : k = 1 ∨ k = 2 ∨ k = 3)
-    (segments : ps.map (·.1) = image.segments) (few : l.length ≤ 2 ^ 13) (small : pairs.length < 2 ^ 24)
+    (segments : ps.map (·.1) = image.segments) (few : l.length ≤ 2 ^ 13) (small : pairs.length ≤ 2 ^ 24)
     (fit : ∀ x ∈ l, Fits x)
     (cover : List.Forall₂ (fun q x => Covers image (pairs.map (·.2)).toArray whole q.1 q.2 x) ps l)
     (made : importBytes k pairs = .ok m) (named : Named names pairs) :

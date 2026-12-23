@@ -17,9 +17,9 @@ cases = "MachoBranchCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], MachoBranch = ["retarget", "read", "pc", "imported", "veneer"] }
 
 [macho-chain-encoding]
-roots = ["crate::pack", "crate::pack_arm64e", "crate::split_link", "crate::join_link", "crate::Stride::checked", "crate::inline_bind_addend_fits", "crate::imports::put_import", "crate::imports::ImportFormat::widen", "crate::table::write_table"]
+roots = ["crate::pack", "crate::pack_arm64e", "crate::split_link", "crate::join_link", "crate::Stride::checked", "crate::inline_bind_addend_fits", "crate::imports::put_import", "crate::imports::ImportFormat::widen", "crate::table::write_table", "crate::imports::read_import", "crate::imports::set_weak", "crate::relink::link_page", "crate::table::replace_imports"]
 cases = "MachoChainCases"
-modules = { Straight = [], OrFields = [], MachoOctets = [], MachoChainWords = ["plain", "arm64e"], MachoChainLinks = ["kept", "stride", "relinked"], MachoChainImports = ["put"], MachoChainFormat = ["widen"], MachoChainRecord = ["put_segment"], MachoChainTable = ["segments_table"], MachoChainWhole = ["write_table"], MachoChainRead = ["laid_reads"] }
+modules = { Straight = [], OrFields = [], MachoOctets = [], MachoChainWords = ["plain", "arm64e"], MachoChainLinks = ["kept", "stride", "relinked", "linked"], MachoChainImports = ["put"], MachoChainFormat = ["widen"], MachoChainRecord = ["put_segment"], MachoChainTable = ["segments_table"], MachoChainWhole = ["write_table"], MachoChainRead = ["laid_reads"], MachoChainPatchRows = ["read", "strength"], MachoChainRelink = ["link_page"], MachoChainReplace = ["replace_imports"] }
 
 [macho-unwind-table]
 roots = ["crate::regular", "crate::compressed", "crate::regular_size"]

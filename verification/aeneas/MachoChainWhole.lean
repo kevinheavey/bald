@@ -40,41 +40,58 @@ theorem known (f : ImportFormat) : kind f = 1 ∨ kind f = 2 ∨ kind f = 3 := b
 def places (rows : List ImportRow) (named : List Import) : List (Nat × Import) :=
   (rows.map fun r => r.name_offset.val).zip named
 
-private theorem header (n : Std.Usize) : ∀ (l : List Std.U32) (out r : Buffer),
-    table.write_table_loop0 (⟨l⟩ : core.array.iter.IntoIter Std.U32 8#usize) out = ok r →
-    octets r.val = octets out.val ++ raw (l.map fun x => (4,x.val))
-  | [], out, r, run => by
-    rw [table.write_table_loop0,loop.eq_def] at run
+private theorem next_some {α} {s : Slice α} {n : Nat} {x : α} {rest : List α} (h : s.val.drop n = x :: rest) :
+    core.slice.iter.IteratorSliceIter.next (⟨s,n⟩ : core.slice.iter.Iter α) = ok (some x,⟨s,n+1⟩) ∧ s.val.drop (n+1) = rest := by
+  have less : n < s.val.length := by
+    have := congrArg List.length h
+    simp at this; omega
+  rw [List.drop_eq_getElem_cons less,List.cons.injEq] at h
+  refine ⟨?_,h.2⟩
+  simp [core.slice.iter.IteratorSliceIter.next,less]; exact h.1
+
+private theorem next_none {α} {s : Slice α} {n : Nat} (h : s.val.drop n = []) :
+    core.slice.iter.IteratorSliceIter.next (⟨s,n⟩ : core.slice.iter.Iter α) = ok (none,⟨s,n⟩) := by
+  simp [core.slice.iter.IteratorSliceIter.next,Nat.not_lt.mpr (List.drop_eq_nil_iff.mp h)]
+
+private theorem fields_loop (s : Slice Std.U32) : ∀ (rest : List Std.U32) (n : Nat) (out r : Buffer), s.val.drop n = rest →
+    table.put_fields_loop ⟨s,n⟩ out = ok r → octets r.val = octets out.val ++ raw (rest.map fun x => (4,x.val))
+  | [], n, out, r, h, run => by
+    rw [table.put_fields_loop,loop.eq_def] at run
     obtain ⟨c,turn,run⟩ := step run
-    change table.write_table_loop0.body ⟨[]⟩ out = _ at turn
-    simp only [table.write_table_loop0.body,core.array.iter.IntoIter.next,bind_ok,uncurry_apply_pair,ok.injEq] at turn
+    change table.put_fields_loop.body ⟨s,n⟩ out = _ at turn
+    simp only [table.put_fields_loop.body,next_none h,bind_ok,uncurry_apply_pair,ok.injEq] at turn
     subst turn
     obtain rfl : out = r := by simpa using run
     simp [raw]
-  | x :: l, out, r, run => by
-    rw [table.write_table_loop0,loop.eq_def] at run
+  | x :: rest, n, out, r, h, run => by
+    obtain ⟨next,h⟩ := next_some h
+    rw [table.put_fields_loop,loop.eq_def] at run
     obtain ⟨c,turn,run⟩ := step run
-    change table.write_table_loop0.body ⟨x :: l⟩ out = _ at turn
-    simp only [table.write_table_loop0.body,core.array.iter.IntoIter.next,bind_ok,uncurry_apply_pair,lift] at turn
-    obtain ⟨o,h,turn⟩ := step turn
-    obtain rfl : .cont (⟨l⟩,o) = c := by simpa using turn
-    rw [header n l o r run,append32 h]
+    change table.put_fields_loop.body ⟨s,n⟩ out = _ at turn
+    simp only [table.put_fields_loop.body,next,bind_ok,uncurry_apply_pair,lift] at turn
+    obtain ⟨o,h1,turn⟩ := step turn
+    obtain rfl : .cont (⟨s,n+1⟩,o) = c := by simpa using turn
+    rw [fields_loop s rest (n+1) o r h run,append32 h1]
     simp [raw]
+
+theorem put_fields {s : Slice Std.U32} {out r : Buffer} (run : table.put_fields out s = ok r) :
+    octets r.val = octets out.val ++ raw (s.val.map fun x => (4,x.val)) :=
+  fields_loop s s.val 0 out r rfl (by simpa [table.put_fields,SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter] using run)
 
 private theorem rows_loop {f : ImportFormat} (rows : Slice ImportRow) :
     ∀ (rest : List ImportRow) (named : List Import) (n : Nat) (out r : Buffer), rows.val.drop n = rest →
       List.Forall₂ (fun row i => Says row i ∧ Holds (kind f) row.name_offset.val i) rest named →
       out.val.length + importSize (kind f) * rest.length ≤ Std.Usize.max →
-      table.write_table_loop1 ⟨rows,n⟩ f out = ok r →
+      table.put_imports_loop ⟨rows,n⟩ out f = ok r →
       ∃ m, importBytes (kind f) (places rest named) = .ok m ∧ octets r.val = octets out.val ++ m
   | [], _, n, out, r, h, .nil, _, run => by
     have last : rows.val.length ≤ n := List.drop_eq_nil_iff.mp h
     have next : core.slice.iter.IteratorSliceIter.next (⟨rows,n⟩ : core.slice.iter.Iter ImportRow) = ok (none,⟨rows,n⟩) := by
       simp [core.slice.iter.IteratorSliceIter.next,Nat.not_lt.mpr last]
-    rw [table.write_table_loop1,loop.eq_def] at run
+    rw [table.put_imports_loop,loop.eq_def] at run
     obtain ⟨c,turn,run⟩ := step run
-    change table.write_table_loop1.body f ⟨rows,n⟩ out = _ at turn
-    simp only [table.write_table_loop1.body,next,bind_ok,uncurry_apply_pair,ok.injEq] at turn
+    change table.put_imports_loop.body f ⟨rows,n⟩ out = _ at turn
+    simp only [table.put_imports_loop.body,next,bind_ok,uncurry_apply_pair,ok.injEq] at turn
     subst turn
     obtain rfl : out = r := by simpa using run
     exact ⟨[],rfl,by simp⟩
@@ -86,10 +103,10 @@ private theorem rows_loop {f : ImportFormat} (rows : Slice ImportRow) :
     have next : core.slice.iter.IteratorSliceIter.next (⟨rows,n⟩ : core.slice.iter.Iter ImportRow) =
         ok (some x,⟨rows,n+1⟩) := by
       simp [core.slice.iter.IteratorSliceIter.next,less]; exact h.1
-    rw [table.write_table_loop1,loop.eq_def] at run
+    rw [table.put_imports_loop,loop.eq_def] at run
     obtain ⟨c,turn,run⟩ := step run
-    change table.write_table_loop1.body f ⟨rows,n⟩ out = _ at turn
-    simp only [table.write_table_loop1.body,next,bind_ok,uncurry_apply_pair] at turn
+    change table.put_imports_loop.body f ⟨rows,n⟩ out = _ at turn
+    simp only [table.put_imports_loop.body,next,bind_ok,uncurry_apply_pair] at turn
     rw [List.length_cons,Nat.mul_succ] at room
     obtain ⟨o,here,wrote,rec,is⟩ := put out f x i same holds (by omega)
     rw [wrote,bind_ok] at turn
@@ -105,6 +122,15 @@ private theorem rows_loop {f : ImportFormat} (rows : Slice ImportRow) :
     refine ⟨here ++ m,?_,by rw [is',is,List.append_assoc]⟩
     simp only [places,List.map_cons,List.zip_cons_cons,importBytes,CoreLink.bind_ok,MachoLink.Tables.pure_ok]
     exact ⟨_,holds,_,rec,_,later,rfl⟩
+
+/-- The records that `put_imports` appends are the reference's. -/
+theorem put_imports {f : ImportFormat} {rows : Slice ImportRow} {named : List Import} {out r : Buffer}
+    (all : List.Forall₂ (fun row i => Says row i ∧ Holds (kind f) row.name_offset.val i) rows.val named)
+    (room : out.val.length + importSize (kind f) * rows.val.length ≤ Std.Usize.max)
+    (run : table.put_imports out f rows = ok r) :
+    ∃ m, importBytes (kind f) (places rows.val named) = .ok m ∧ octets r.val = octets out.val ++ m :=
+  rows_loop rows rows.val named 0 out r rfl all room
+    (by simpa [table.put_imports,SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter] using run)
 
 theorem lay_bound (size format : Nat) : ∀ (r : List (Nat × List Nat)) (at_ : Nat), (∀ x ∈ r, x.2.length < 2 ^ 16) →
     (lay size format at_ r).2.length ≤ r.length*131136
@@ -132,23 +158,23 @@ def laid (kind count : Nat) (starts imports names : List UInt8) : List UInt8 :=
   raw [(4,0),(4,32),(4,32+starts.length),(4,32+starts.length+imports.length),(4,count),(4,kind),(4,0),(4,0)] ++
     starts ++ imports ++ names ++ pad (32+starts.length+imports.length+names.length)
 
-private def size_ : ImportFormat → Std.Usize
+def size_ : ImportFormat → Std.Usize
   | .Plain => 4#usize
   | .Addend => 8#usize
   | .Wide => 16#usize
 
-private theorem width_run (g : ImportFormat) : g.width = ok (size_ g) ∧ (size_ g).val = importSize (kind g) := by
+theorem width_run (g : ImportFormat) : g.width = ok (size_ g) ∧ (size_ g).val = importSize (kind g) := by
   cases g <;> exact ⟨rfl,rfl⟩
 
-private def code : ImportFormat → Std.U32
+def code : ImportFormat → Std.U32
   | .Plain => 1#u32
   | .Addend => 2#u32
   | .Wide => 3#u32
 
-private theorem raw_run (g : ImportFormat) : g.raw = ok (code g) ∧ (code g).val = kind g := by
+theorem raw_run (g : ImportFormat) : g.raw = ok (code g) ∧ (code g).val = kind g := by
   cases g <;> simp [ImportFormat.raw,code,kind,DYLD_CHAINED_IMPORT,DYLD_CHAINED_IMPORT_ADDEND,DYLD_CHAINED_IMPORT_ADDEND64]
 
-private theorem product {a b : Std.Usize} (small : a.val * b.val < 2 ^ 32) :
+theorem product {a b : Std.Usize} (small : a.val * b.val < 2 ^ 32) :
     (∃ z, a * b = ok z ∧ z.val = a.val * b.val) ∧ (Std.Usize.wrapping_mul a b).val = a.val * b.val := by
   have big : 2 ^ 32 ≤ UScalar.size .Usize := by
     rw [UScalar.size_def]
@@ -161,10 +187,10 @@ private theorem product {a b : Std.Usize} (small : a.val * b.val < 2 ^ 32) :
 /-- What `write_table` does once it knows the positions `a` and `b`. -/
 private def finish (g : ImportFormat) (a b : Std.Usize) (s : Buffer) (rows : Slice ImportRow) (names : Slice Std.U8) :
     Result (Option Buffer) := do
-  let out1 ← table.write_table_loop0 ⟨[0#u32,32#u32,UScalar.cast .U32 a,UScalar.cast .U32 b,
-    UScalar.cast .U32 (Slice.len rows),code g,0#u32,0#u32]⟩ (alloc.vec.Vec.new Std.U8)
+  let out1 ← table.put_fields (alloc.vec.Vec.new Std.U8) (Array.to_slice (Array.make 8#usize
+    [0#u32,32#u32,UScalar.cast .U32 a,UScalar.cast .U32 b,UScalar.cast .U32 (Slice.len rows),code g,0#u32,0#u32]))
   let out2 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out1 (alloc.vec.Vec.deref s)
-  let out3 ← table.write_table_loop1 ⟨rows,0⟩ g out2
+  let out3 ← table.put_imports out2 g rows
   let out4 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out3 names
   let n ← core.num.Usize.next_multiple_of (alloc.vec.Vec.len out4) 8#usize
   let out5 ← alloc.vec.Vec.resize core.clone.CloneU8 out4 n 0#u8
@@ -174,7 +200,7 @@ private def finish (g : ImportFormat) (a b : Std.Usize) (s : Buffer) (rows : Sli
 theorem write_table {size format : Std.U16} {segs : Slice SegmentSpan} {pages1 : Slice (alloc.vec.Vec Std.U16)}
     {rows : Slice ImportRow} {names : Slice Std.U8} {out : Buffer} {named : List Import}
     (each : segs.val.length = pages1.val.length) (many : segs.val.length ≤ 2 ^ 13)
-    (few : ∀ p ∈ pages1.val, p.val.length < 2 ^ 16) (small : rows.val.length < 2 ^ 24)
+    (few : ∀ p ∈ pages1.val, p.val.length < 2 ^ 16) (small : rows.val.length ≤ 2 ^ 24)
     (same : List.Forall₂ (fun row i => Says row i ∧ Holds 3 row.name_offset.val i) rows.val named)
     (run : bald_macho_chain_encoding.table.write_table size format segs pages1 rows names = ok (some out)) :
     ∃ g m, importBytes (kind g) (places rows.val named) = .ok m ∧
@@ -220,8 +246,7 @@ theorem write_table {size format : Std.U16} {segs : Slice SegmentSpan} {pages1 :
          obtain ⟨_,_,run⟩ := step run
          obtain ⟨_,_,run⟩ := step run
          simp only [r1,bind_ok] at run
-         exact ⟨a,b,a2,by omega,by simpa [finish,table.HEADER,alloc.vec.Vec.with_capacity,core.array.iter.IntoIter.into_iter,
-           SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter] using run⟩)
+         exact ⟨a,b,a2,by omega,by simpa [finish,table.HEADER,alloc.vec.Vec.with_capacity] using run⟩)
       | (obtain ⟨_,b3⟩ := sum (a := Std.Usize.wrapping_add (UScalar.cast .Usize table.HEADER) (alloc.vec.Vec.len s))
            (b := Std.Usize.wrapping_mul (size_ g) (Slice.len rows)) (by omega)
          simp only [w1,bind_ok] at run
@@ -229,8 +254,7 @@ theorem write_table {size format : Std.U16} {segs : Slice SegmentSpan} {pages1 :
          · simp at run
          obtain ⟨_,_,run⟩ := step run
          simp only [r1,bind_ok] at run
-         exact ⟨_,_,a3,b3.trans (by rw [a3,p3]),by simpa [finish,table.HEADER,alloc.vec.Vec.with_capacity,core.array.iter.IntoIter.into_iter,
-           SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter] using run⟩)
+         exact ⟨_,_,a3,b3.trans (by rw [a3,p3]),by simpa [finish,table.HEADER,alloc.vec.Vec.with_capacity] using run⟩)
   unfold finish at run
   obtain ⟨o1,h1,run⟩ := step run
   obtain ⟨o2,h2,run⟩ := step run
@@ -239,10 +263,14 @@ theorem write_table {size format : Std.U16} {segs : Slice SegmentSpan} {pages1 :
   obtain ⟨n,h5,run⟩ := step run
   obtain ⟨o5,h6,run⟩ := step run
   obtain rfl : o5 = out := by simpa using run
-  have e1 := header 0#usize _ _ _ h1
+  have e1 := put_fields h1
   have none_ : (alloc.vec.Vec.new Std.U8).val = [] := rfl
   have cast_ {x : Std.Usize} (h : x.val < 2 ^ 32) : (UScalar.cast .U32 x).val = x.val := by
     rw [UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt h
+  have listed : (Array.to_slice (Array.make 8#usize [0#u32,32#u32,UScalar.cast .U32 a,UScalar.cast .U32 b,
+      UScalar.cast .U32 (Slice.len rows),code g,0#u32,0#u32])).val = [0#u32,32#u32,UScalar.cast .U32 a,UScalar.cast .U32 b,
+      UScalar.cast .U32 (Slice.len rows),code g,0#u32,0#u32] := rfl
+  rw [listed] at e1
   simp only [List.map_cons,List.map_nil,cast_ (x := a) (by omega),cast_ (x := b) (by omega),
     cast_ (x := Slice.len rows) (by omega),ha,hb,rows_,r2,none_] at e1
   have e2 := append h2
@@ -252,7 +280,7 @@ theorem write_table {size format : Std.U16} {segs : Slice SegmentSpan} {pages1 :
     simp only [octets,List.length_map,List.length_append,raw_length,List.map_cons,List.map_nil,List.sum_cons,List.sum_nil,
       List.length_nil] at this
     rw [e2,List.length_append,this]; omega
-  obtain ⟨m,made,e3⟩ := rows_loop rows rows.val named 0 o2 o3 rfl (by
+  obtain ⟨m,made,e3⟩ := put_imports (out := o2) (r := o3) (named := named) (by
     rw [List.forall₂_iff_get] at same fits ⊢
     exact ⟨same.1,fun i h1 h2 => ⟨(same.2 i h1 h2).1,fits.2 i h1 h2⟩⟩) (by scalar_tac) h3
   have pairs : (places rows.val named).length = rows.val.length := by simp [places,same.length_eq]

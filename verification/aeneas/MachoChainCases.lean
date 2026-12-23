@@ -67,4 +67,23 @@ def TableSize := part two 48 4
 def TableNames := part (table.write_table 4096#u16 6#u16 (list [] (by simp)) (list [] (by simp))
   (list [⟨1#i64,false,1#u32,5#i64⟩] (by scalar_tac)) (list [0#u8] (by scalar_tac))) 12 4
 
+/-- The library number of a wide record that binds to any library. -/
+def ImportRead : Option Int :=
+  match (imports.read_import .Wide 0xfffe#u64 0#u64).match with
+  | .ok x => some x.ordinal.val
+  | _ => none
+/-- A record's first word that stops being optional. -/
+def ImportStrength : Option Nat :=
+  match (imports.set_weak .Plain 769#u32 false).match with
+  | .ok x => some x.val
+  | _ => none
+/-- Two pointers that share four bytes. -/
+def RelinkOverlap : Option (List (Nat × Nat)) :=
+  match (relink.link_page (list [(0#u64,0#u64),(4#u64,0#u64)] (by scalar_tac)) false 4096#u64).match with
+  | .ok (.Ok _,x) => some (x.val.map fun w => (w.1.val,w.2.val))
+  | _ => none
+/-- The position of the names after a patch adds the first import. -/
+def TablePatch := part (table.replace_imports (list (List.replicate 32 0#u8) (by scalar_tac)) 32#usize 32#usize .Plain
+  (list [⟨1#i64,false,1#u32,0#i64⟩] (by scalar_tac)) (list [0#u8] (by scalar_tac))) 12 4
+
 end MachoChainCases

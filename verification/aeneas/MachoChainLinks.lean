@@ -139,8 +139,39 @@ theorem relinked (arm : Bool) (s : Slot) (old : Nat) (w next : Std.U64) (made : 
     refine ⟨p,l,r,split,hl,join,encodes hq inner ?_ ?_⟩ <;>
       simp only [ite_true,fits_cons,fits_nil,pack,Nat.reducePow,and_true] <;> omega
 
+/-- A word that ends its chain has nothing in the field, so it takes a
+stride as it is. -/
+theorem linked (arm : Bool) (s : Slot) (w next : Std.U64) (made : encode arm s 0 = .ok w.val)
+    (small : next.val < 2 ^ (if arm then 11 else 12)) :
+    ∃ r, @join_link arm w next = ok r ∧ encode arm s next.val = .ok r.val := by
+  obtain ⟨p,l,r,split,hl,join,is⟩ := relinked arm s 0 w next made small
+  suffices p = w by subst this; exact ⟨r,join,is⟩
+  have same : ∀ (m : BitVec 64) (n : Nat), m = BitVec.ofNat 64 (2 ^ n - 1) → 51 + n ≤ 64 →
+      ((w.bv &&& m <<< 51) >>> 51).toNat = 0 → (⟨w.bv &&& ~~~(m <<< 51)⟩ : Std.U64) = w := by
+    intro m n hm few zero
+    obtain ⟨a,b,_⟩ := link w.bv m n few hm
+    rw [← a,zero] at b
+    have cut := OrFields.cut w.bv (m <<< 51)
+    apply UScalar.eq_of_val_eq
+    change (w.bv &&& ~~~(m <<< 51)).toNat = w.bv.toNat
+    omega
+  cases arm
+  · have run : split_link w false = ok (⟨w.bv &&& ~~~(4095#64 <<< 51)⟩,⟨(w.bv &&& 4095#64 <<< 51) >>> 51⟩) := by
+      straight [split_link,next_max,NEXT_SHIFT,Bool.false_eq_true,ite_true,ite_false,Straight.shlBy,Straight.shrBy,Straight.shlU64By,OrFields.shrU64By]
+    rw [split] at run
+    simp only [ok.injEq,Prod.mk.injEq] at run
+    obtain ⟨rfl,rfl⟩ := run
+    exact same _ 12 (by decide) (by decide) hl
+  · have run : split_link w true = ok (⟨w.bv &&& ~~~(2047#64 <<< 51)⟩,⟨(w.bv &&& 2047#64 <<< 51) >>> 51⟩) := by
+      straight [split_link,next_max,NEXT_SHIFT,Bool.false_eq_true,ite_true,ite_false,Straight.shlBy,Straight.shrBy,Straight.shlU64By,OrFields.shrU64By]
+    rw [split] at run
+    simp only [ok.injEq,Prod.mk.injEq] at run
+    obtain ⟨rfl,rfl⟩ := run
+    exact same _ 11 (by decide) (by decide) hl
+
 #print axioms kept
 #print axioms stride
 #print axioms relinked
+#print axioms linked
 
 end MachoChainWords

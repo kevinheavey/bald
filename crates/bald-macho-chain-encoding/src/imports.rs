@@ -90,3 +90,30 @@ pub fn put_import(out: &mut Vec<u8>, format: ImportFormat, row: ImportRow) {
         }
     }
 }
+
+/// The record whose first word is `field`, a narrow one in the low half,
+/// and whose addend is `addend` as the format stores it.
+#[inline]
+pub fn read_import(format: ImportFormat, field: u64, addend: u64) -> ImportRow {
+    let weak = field & weak_bit(format) != 0;
+    if matches!(format, ImportFormat::Wide) {
+        let ordinal = (field & 0xffff) as i64;
+        let ordinal = if ordinal > 65520 { ordinal - 0x1_0000 } else { ordinal };
+        return ImportRow { ordinal, weak, name_offset: (field >> 32) as u32, addend: addend.cast_signed() };
+    }
+    let ordinal = (field & 0xff) as i64;
+    let ordinal = if ordinal > 240 { ordinal - 0x100 } else { ordinal };
+    let addend = if matches!(format, ImportFormat::Addend) { i64::from((addend as u32).cast_signed()) } else { 0 };
+    ImportRow { ordinal, weak, name_offset: ((field >> 9) & 0x7f_ffff) as u32, addend }
+}
+
+/// A record's first word with another strength.
+#[inline]
+pub fn set_weak(format: ImportFormat, field: u32, weak: bool) -> u32 {
+    let bit = weak_bit(format) as u32;
+    if weak { field | bit } else { field & !bit }
+}
+
+fn weak_bit(format: ImportFormat) -> u64 {
+    if matches!(format, ImportFormat::Wide) { 1 << 16 } else { 1 << 8 }
+}

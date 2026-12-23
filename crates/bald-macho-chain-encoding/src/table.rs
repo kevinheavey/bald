@@ -10,7 +10,7 @@ const HEADER: u32 = 32;
 
 /// One `dyld_chained_starts_in_segment`, up to a multiple of eight bytes as
 /// the next one's u64 `segment_offset` must stay aligned.
-fn put_segment(out: &mut Vec<u8>, page_size: u16, pointer_format: u16, offset: u64, starts: &[u16]) {
+pub fn put_segment(out: &mut Vec<u8>, page_size: u16, pointer_format: u16, offset: u64, starts: &[u16]) {
     let size = 22 + 2 * starts.len();
     out.extend_from_slice(&(size as u32).to_le_bytes());
     out.extend_from_slice(&page_size.to_le_bytes());
@@ -43,6 +43,18 @@ fn segments_table(page_size: u16, pointer_format: u16, segments: &[SegmentSpan],
     out
 }
 
+fn put_fields(out: &mut Vec<u8>, fields: &[u32]) {
+    for field in fields {
+        out.extend_from_slice(&field.to_le_bytes());
+    }
+}
+
+fn put_imports(out: &mut Vec<u8>, format: ImportFormat, rows: &[ImportRow]) {
+    for &row in rows {
+        put_import(out, format, row);
+    }
+}
+
 /// The whole table. `None` if a position in it does not fit 32 bits.
 pub fn write_table(
     page_size: u16,
@@ -61,13 +73,36 @@ pub fn write_table(
     }
     let mut out = Vec::with_capacity((symbols + names.len()).next_multiple_of(8));
     // Fixups version 0 and uncompressed names.
-    for field in [0, HEADER, imports as u32, symbols as u32, rows.len() as u32, format.raw(), 0, 0] {
-        out.extend_from_slice(&field.to_le_bytes());
-    }
+    put_fields(&mut out, &[0, HEADER, imports as u32, symbols as u32, rows.len() as u32, format.raw(), 0, 0]);
     out.extend_from_slice(&starts);
-    for &row in rows {
-        put_import(&mut out, format, row);
+    put_imports(&mut out, format, rows);
+    out.extend_from_slice(names);
+    out.resize(out.len().next_multiple_of(8), 0);
+    Some(out)
+}
+
+/// `table` with other import records, in `format`, and `names` after its
+/// strings. The records are at `imports` and the strings at `symbols`.
+/// `None` if a position does not fit 32 bits.
+pub fn replace_imports(
+    table: &[u8],
+    imports: usize,
+    symbols: usize,
+    format: ImportFormat,
+    rows: &[ImportRow],
+    names: &[u8],
+) -> Option<Vec<u8>> {
+    let new_symbols = imports + format.width() * rows.len();
+    if new_symbols > u32::MAX as usize {
+        return None;
     }
+    let size = new_symbols + (table.len() - symbols) + names.len();
+    let mut out = Vec::with_capacity(size.next_multiple_of(8));
+    out.extend_from_slice(&table[..12]);
+    put_fields(&mut out, &[new_symbols as u32, rows.len() as u32, format.raw()]);
+    out.extend_from_slice(&table[24..imports]);
+    put_imports(&mut out, format, rows);
+    out.extend_from_slice(&table[symbols..]);
     out.extend_from_slice(names);
     out.resize(out.len().next_multiple_of(8), 0);
     Some(out)

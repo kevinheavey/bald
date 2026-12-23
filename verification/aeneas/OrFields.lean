@@ -36,11 +36,11 @@ theorem nonzero (x : BitVec 64) : ((⟨x⟩ : Std.U64) != 0#u64) = decide (x.toN
     simp [this,h]
 
 /-- Values without a common bit add up. -/
-theorem apart (x y : BitVec 64) (h : x &&& y = 0#64) : (x ||| y).toNat = x.toNat + y.toNat := by
+theorem apart {n : Nat} (x y : BitVec n) (h : x &&& y = 0#n) : (x ||| y).toNat = x.toNat + y.toNat := by
   rw [← BitVec.add_eq_or_of_and_eq_zero x y h,BitVec.toNat_add_of_and_eq_zero h]
 
 /-- A mask and its complement cut a value in two. -/
-theorem cut (x m : BitVec 64) : (x &&& ~~~m).toNat + (x &&& m).toNat = x.toNat := by
+theorem cut {n : Nat} (x m : BitVec n) : (x &&& ~~~m).toNat + (x &&& m).toNat = x.toNat := by
   rw [← apart]
   · congr 1; ext i; simp only [BitVec.getElem_or,BitVec.getElem_and,BitVec.getElem_not]
     cases x[i] <;> cases m[i] <;> rfl
@@ -48,7 +48,7 @@ theorem cut (x m : BitVec 64) : (x &&& ~~~m).toNat + (x &&& m).toNat = x.toNat :
     cases x[i] <;> cases m[i] <;> rfl
 
 /-- Put a value in the field that a mask cleared. -/
-theorem refill (x m y : BitVec 64) (h : y &&& m = y) : (x &&& ~~~m ||| y).toNat = (x &&& ~~~m).toNat + y.toNat := by
+theorem refill {n : Nat} (x m y : BitVec n) (h : y &&& m = y) : (x &&& ~~~m ||| y).toNat = (x &&& ~~~m).toNat + y.toNat := by
   apply apart
   rw [← h]; ext i; simp only [BitVec.getElem_and,BitVec.getElem_not,BitVec.getElem_zero]
   cases x[i] <;> cases m[i] <;> simp

@@ -47,7 +47,11 @@ PageZero	macho-sign	src/lib.rs	if bytes.len() == 4096 {	if bytes.len() >= 4096 {
 PageLast	macho-sign	src/lib.rs	range.end.div_ceil(page)	range.end / page	some [9, 4]	some [9, 9]	MachoPageHash	rehash
 TablePlace	macho-chain-encoding	src/table.rs	(table + records.len()) as u32	records.len() as u32	some [0,0,0,0,16,0,0,0]	some [0,0,0,0,0,0,0,0]	MachoChainTable	segments_table
 TableSize	macho-chain-encoding	src/table.rs	let size = 22 + 2 * starts.len();	let size = 24 + 2 * starts.len();	some [24,0,0,0]	some [26,0,0,0]	MachoChainRecord	put_segment
-TableNames	macho-chain-encoding	src/table.rs	format.width() * rows.len()	4 * rows.len()	some [48,0,0,0]	some [44,0,0,0]	MachoChainWhole	write_table
+TableNames	macho-chain-encoding	src/table.rs	let symbols = imports + format.width() * rows.len();	let symbols = imports + 4 * rows.len();	some [48,0,0,0]	some [44,0,0,0]	MachoChainWhole	write_table
+ImportRead	macho-chain-encoding	src/imports.rs	if ordinal > 65520 {	if ordinal > 65535 {	some (-2)	some 65534	MachoChainPatchRows	read
+ImportStrength	macho-chain-encoding	src/imports.rs	field & !bit	field & bit	some 513	some 256	MachoChainPatchRows	strength
+RelinkOverlap	macho-chain-encoding	src/relink.rs	following < offset + 8	following < offset + 4	none	some [(0,2251799813685248),(4,0)]	MachoChainRelink	link_page
+TablePatch	macho-chain-encoding	src/table.rs	&[new_symbols as u32, rows.len()	&[symbols as u32, rows.len()	some [36,0,0,0]	some [32,0,0,0]	MachoChainReplace	replace_imports
 PageOverlap	macho-chained	src/pages.rs	delta < 8 ||	delta < 4 ||	none	some ([0],1,1)	MachoChainedSteps	strides
 PageStraddle	macho-chained	src/pages.rs	offset - start + 8 > left	offset - start > left	none	some ([12],1,0)	MachoChainedSteps	strides
 PageEmpty	macho-chained	src/pages.rs	starts.resize(page as usize, DYLD_CHAINED_PTR_START_NONE)	starts.resize(page as usize, DYLD_CHAINED_PTR_START_NONE - 1)	some ([0,65535,0],1,2)	some ([0,65534,0],1,2)	MachoChainedSegment	segment

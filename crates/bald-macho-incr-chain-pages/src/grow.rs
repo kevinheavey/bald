@@ -2,8 +2,10 @@
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_binary_read::{read_u16_le, read_u32_le};
+use bald_macho_chain_encoding::table::put_segment;
 use bald_macho_chain_encoding::{
     DYLD_CHAINED_PTR_64_OFFSET, DYLD_CHAINED_PTR_ARM64E_USERLAND, DYLD_CHAINED_PTR_START_MULTI,
+    DYLD_CHAINED_PTR_START_NONE,
 };
 
 struct OverflowIndex(u16);
@@ -59,16 +61,14 @@ pub(super) fn grow(
             .min()
             .unwrap_or(imports);
         end = at;
-        let size = 22 + usize::from(pages) * 2;
-        record.extend_from_slice(&(size as u32).to_le_bytes());
-        record.extend_from_slice(&(page_size as u16).to_le_bytes());
-        record.extend_from_slice(
-            &(if arm64e { DYLD_CHAINED_PTR_ARM64E_USERLAND } else { DYLD_CHAINED_PTR_64_OFFSET }).to_le_bytes(),
+        let format = if arm64e { DYLD_CHAINED_PTR_ARM64E_USERLAND } else { DYLD_CHAINED_PTR_64_OFFSET };
+        put_segment(
+            &mut record,
+            page_size as u16,
+            format,
+            offset,
+            &vec![DYLD_CHAINED_PTR_START_NONE; usize::from(pages)],
         );
-        record.extend_from_slice(&offset.to_le_bytes());
-        record.extend_from_slice(&0u32.to_le_bytes());
-        record.extend_from_slice(&pages.to_le_bytes());
-        record.resize(size, 0xff);
     } else {
         at = starts.checked_add(old).ok_or("chained segment offset overflows")?;
         let size = read_u32_le(blob, at).ok_or("bad chained segment size")? as usize;

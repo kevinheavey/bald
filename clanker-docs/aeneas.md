@@ -396,6 +396,19 @@ and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations
   reference's words, and following the chains gives back the pointers. Format 1,
   for arm64e on releases before macOS 12, is not in the reference's reader, so for
   it only the words and starts are proved.
+- [MachoChainReplace](../verification/aeneas/MachoChainReplace.lean): the table that
+  a patch makes when it adds imports is the reference's for the same segments and
+  the longer list, so the same theorem reads it back.
+  [MachoChainPatchRows](../verification/aeneas/MachoChainPatchRows.lean) reads the old
+  records and changes their strength, and
+  [MachoChainRelink](../verification/aeneas/MachoChainRelink.lean) links the pointers of
+  a patched page as the reference does.
+- `grow` in `bald-macho-incr-chain-pages`, which gives a segment more pages, writes a
+  new segment's record with the proved function. When it extends a record it also
+  moves the lists of pages with several chains. The reference has no such pages, so
+  only Kani checks this part. `extend` in `bald-macho-incr-chain-imports` and
+  `rechain` in `bald-macho-incr-tables` choose the inputs of the proved functions with
+  hash maps and B-trees, which Aeneas does not translate.
 - `build_impl` in `bald-macho-chained`, which numbers the imports, sorts the
   pointers and splits them among segments and threads, is not translated: it uses a
   hash map's entry API, a stable sort by key and Rayon. It writes no bytes itself.

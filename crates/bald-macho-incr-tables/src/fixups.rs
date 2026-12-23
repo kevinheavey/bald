@@ -3,9 +3,9 @@
 // old ones go, and their new ones join the page's chain.
 
 use crate::relocate::Fixup;
+use bald_macho_chain_encoding::relink::{Unlinkable, link_page};
 use bald_macho_chain_encoding::{
-    DYLD_CHAINED_PTR_START_NONE, ImportRecordId, PreparedFixupKind, Stride, inline_bind_addend_fits, join_link, pack,
-    pack_arm64e, split_link,
+    ImportRecordId, PreparedFixupKind, Stride, inline_bind_addend_fits, pack, pack_arm64e, split_link,
 };
 use bald_macho_incr_image::image::OutputImage;
 use bald_macho_incr_image::overlay::Overlay;
@@ -148,59 +148,15 @@ pub fn rechain(
         for (address, packed) in added {
             entries.insert(address - page_address, packed);
         }
-        let offsets: Vec<u64> = entries.keys().copied().collect();
-        let start = relink(
-            &offsets,
-            segment.arm64e,
-            segment.page_size,
-            |offset| entries[&offset],
-            |offset, value| overlay.write(file + offset, &value.to_le_bytes()),
-        )?;
+        let mut words: Vec<(u64, u64)> = entries.into_iter().collect();
+        let start = link_page(&mut words, segment.arm64e, segment.page_size).map_err(|error| match error {
+            Unlinkable::Far => "a fixup chain cannot reach its next pointer",
+            Unlinkable::Overlap => "a fixup overlaps another or straddles a page boundary",
+        })?;
+        for (offset, word) in words {
+            overlay.write(file + offset, &word.to_le_bytes()).ok_or("a fixup lies outside the file")?;
+        }
         directory.set_start(segment_index, page, start);
     }
     Ok(())
-}
-
-// Offsets are the sorted keys after dropping freed entries and inserting
-// replacements. Link each payload to its immediate successor in that order.
-#[inline(always)]
-fn relink(
-    offsets: &[u64],
-    arm64e: bool,
-    page_size: u64,
-    lookup: impl Fn(u64) -> u64,
-    mut write: impl FnMut(u64, u64) -> Option<()>,
-) -> Result<u16, &'static str> {
-    let stride = if arm64e { 8 } else { 4 };
-    for (index, &offset) in offsets.iter().enumerate() {
-        let next = offsets.get(index + 1).map_or(0, |&following| (following - offset) / stride);
-        let error = "a fixup chain cannot reach its next pointer";
-        if offset % stride != 0 {
-            return Err(error);
-        }
-        // As in a full link, which refuses these.
-        if offset + 8 > page_size || (next != 0 && next * stride < 8) {
-            return Err("a fixup overlaps another or straddles a page boundary");
-        }
-        let payload = lookup(offset);
-        let value = if arm64e {
-            join_link(payload, Stride::<true>::checked(next).ok_or(error)?)
-        } else {
-            join_link(payload, Stride::<false>::checked(next).ok_or(error)?)
-        };
-        write(offset, value).ok_or("a fixup lies outside the file")?;
-    }
-    let start = offsets.first().map_or(DYLD_CHAINED_PTR_START_NONE, |&offset| offset as u16);
-
-    Ok(start)
-}
-
-#[test]
-fn relink_refuses_overlapping_and_straddling_pointers() {
-    let link = |offsets: &[u64], arm64e| relink(offsets, arm64e, 0x1000, |_| 0, |_, _| Some(()));
-    assert_eq!(link(&[], false), Ok(DYLD_CHAINED_PTR_START_NONE));
-    assert_eq!(link(&[0xfec, 0xff8], false), Ok(0xfec));
-    assert_eq!(link(&[0xff0, 0xff8], true), Ok(0xff0));
-    assert!(link(&[0xffc], false).is_err());
-    assert!(link(&[8, 12], false).is_err());
 }
