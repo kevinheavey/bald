@@ -65,7 +65,8 @@ def elabCheckFiles : CommandElab := fun stx => do
     let path := s!"{name}.lean"
     let input := Parser.mkInputContext (← IO.FS.readFile path) path
     let (header, state, _) ← Parser.parseHeader input
-    let options := ({} : Options).setBool `warningAsError (!arg.endsWith "~")
+    -- This linter finds declarations by line, and so also those of the files before.
+    let options := ({} : Options).setBool `warningAsError (!arg.endsWith "~") |>.setBool `linter.dupNamespace false
     let start := mkState (extensions.foldl (fun env ext => ext.pushScope env) env) {} options
     let done := (← IO.processCommands input state start).commandState
     for message in done.messages.toList do
