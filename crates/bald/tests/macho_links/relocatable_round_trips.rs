@@ -119,3 +119,29 @@ fn aliases_of_private_externs_survive_and_obey_export_lists() {
         }
     }
 }
+
+/// The exception tables of twins differ in fields that relocations replace,
+/// which ICF ignores only if it finds the relocations of each table.
+#[test]
+fn functions_with_equal_handlers_still_fold() {
+    skip_unless!(have_arm64_clang());
+    let t = LldPairs::new();
+    let function = |name: &str| {
+        format!(
+            "int {name}(int x) {{ try {{ return g(x); }} catch (int e) {{ return e; }}\n\
+             catch (long e) {{ return h(x) + 1; }} catch (char *e) {{ return h(2); }} }}\n"
+        )
+    };
+    let source = ["int g(int), h(int);\n".to_string(), function("first"), function("second"), function("third")];
+    let input = t.cc("arm64", &source.concat(), &["-O2"], "cpp");
+    let stub = t.stub(
+        "exports:\n  - targets: [ arm64-macos ]\n    symbols: [ dyld_stub_binder, __Z1gi, __Z1hi, ___gxx_personality_v0,\n      \
+         ___cxa_begin_catch, ___cxa_end_catch, __Unwind_Resume, __ZTIi, __ZTIl, __ZTIPc, __ZSt9terminatev ]\n",
+    );
+    let object = merged(&t, "arm64", &[&input], &[]);
+    for input in [&input, &object] {
+        let (image, _) = t.link_ok("arm64", false, &[input, &stub], &["-dylib", "--icf=all"]);
+        let [first, second, third] = ["__Z5firsti", "__Z6secondi", "__Z5thirdi"].map(|name| image.value(name));
+        assert_eq!((second, third), (first, first), "{}", input.display());
+    }
+}
