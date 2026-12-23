@@ -5,6 +5,8 @@
 //! Sorting compact keys and then copying each record once keeps a large
 //! grouping off a single thread, which would otherwise read and write every
 //! record twice.
+use std::iter::repeat;
+
 use bald_par::Par;
 use rayon::prelude::*;
 
@@ -56,13 +58,8 @@ pub fn group<T: Copy + Send + Sync>(
     let mut keys: Vec<(u32, u32, u32)> = par
         .iter(lists)
         .enumerate()
-        .flat_map_iter(|(list, items)| {
-            let bucket = &bucket;
-            items
-                .iter()
-                .enumerate()
-                .map(move |(at, item)| (u32::try_from(bucket(item)).unwrap_or(u32::MAX), list as u32, at as u32))
-        })
+        .flat_map_iter(|(list, items)| items.iter().map(&bucket).zip(repeat(list as u32)).zip(0u32..))
+        .map(|((bucket, list), at)| (u32::try_from(bucket).unwrap_or(u32::MAX), list, at))
         .collect();
     par.sort_unstable(&mut keys);
     for &(bucket, ..) in &keys {
