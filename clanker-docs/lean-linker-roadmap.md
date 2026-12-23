@@ -496,6 +496,10 @@ inputs out of Git. Add a short run with a fixed seed to CI if it finds bugs quic
 A stream is finished when its corpus or generator covers the format's main
 features and a long run finds nothing new.
 
+**Stream 61 is finished.** [25 real projects](wasm-projects.md) for WASI, Emscripten and no
+system found one bug in Bald, C++ names left mangled in the `name` section. The checkers were too slow and
+too strict for some programs, which is fixed.
+
 ## Not planned
 
 AMDGPU, LTO compilation and PDB files are outside this roadmap. Add streams
