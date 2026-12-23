@@ -1,6 +1,8 @@
 use anyhow::Result;
 use bald_args_elf::{LinkArgs, UndefAction};
 use bald_layout::{LayoutInputs, compute as compute_layout};
+use bald_layout_control::Incremental;
+use bald_layout_options::Options;
 use bald_layout_types::Layout;
 use bald_resolve_types::{Definition, Resolution};
 const NAME: &[u8] = b"__ehdr_start";
@@ -140,4 +142,24 @@ fn rebind_missing<'link>(
         resolution.globals[id.index()].visibility = 2;
     }
     result
+}
+
+/// Takes the room an incremental link leaves for patches out of `opts`, and
+/// says whether to lay the image out again: a script's regions, assertions
+/// and addresses, or those of options, may only have space for a plain link's.
+#[cold]
+pub fn drop_patch_room(opts: &mut Options<'_>, args: &LinkArgs<'_, '_>) -> bool {
+    let image = &mut opts.image;
+    let pinned = opts.script.sections.is_some()
+        || !opts.script.section_start.is_empty()
+        || image.control.rodata_segment.is_some()
+        || image.control.ldata_segment.is_some();
+    if !pinned || !image.incremental.enabled() {
+        return false;
+    }
+    image.incremental = Incremental::Off;
+    image.spare_program_headers = args.elf.layout.spare_program_headers.unwrap_or(0);
+    // Only patches asked for an implied table.
+    opts.sections.eh_frame_hdr &= !opts.sections.eh_frame_hdr_implied;
+    true
 }

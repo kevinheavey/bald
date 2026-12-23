@@ -38,6 +38,28 @@ fn loading_proof_ignores_body_and_geometry_but_observes_forced_roots() {
 }
 
 #[test]
+fn only_classes_categories_and_swift_code_force_a_member() {
+    let mut data = object();
+    for (segment, section, forced) in [
+        ("__DATA", "__objc_imageinfo", false),
+        ("__DATA", "__cfstring", false),
+        ("__DATA", "__swift5_types", false),
+        ("__DATA", "__objc_classlist", true),
+        ("__DATA_CONST", "__objc_catlist", true),
+        ("__TEXT", "__swift5_types", true),
+    ] {
+        data[104..136].fill(0);
+        data[104..104 + section.len()].copy_from_slice(section.as_bytes());
+        data[120..120 + segment.len()].copy_from_slice(segment.as_bytes());
+        let loading = Loading::of(&data).unwrap();
+        assert_eq!(loading.forced, forced, "{segment},{section}");
+        let mut other = loading;
+        other.forced = !forced;
+        assert!(loading.same_loose(other));
+    }
+}
+
+#[test]
 fn malformed_loading_commands_do_not_certify_a_patch() {
     let data = object();
     for end in 0..184 {

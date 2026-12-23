@@ -812,6 +812,7 @@ pub fn prepare<'link>(
             }
         }
     }
+    let numbered = order.clone();
     bald_layout_segments::drop_empty_sections(
         &outsecs,
         &mut order,
@@ -826,6 +827,7 @@ pub fn prepare<'link>(
             )
         },
     );
+    bald_layout_segment_numbers::renumber_segments(&mut segments, &numbered, &order);
     let position = |id| order.iter().position(|&o| o == id);
     if arch.is_arm() {
         script.arm_exidx_spans = bald_arm_exidx::spans(files, &placements, &script_plans);

@@ -561,23 +561,30 @@ pub fn finish_link_expanded<'link>(
     let data_end = layout_prepopulate.as_ref().filter(|_| image_lower_bound).map(|p| p.data_end_hook(symbol_tail()));
     opts.image.data_end = data_end.as_deref();
     opts.dynamic.required_providers = required.providers();
-    let mut layout = bald_elf_header_symbols::compute(
-        par,
-        diagnostics,
-        input_context.cache_recorder(),
-        bald_layout::LayoutInputs {
-            storage,
-            output_transaction,
-            files: &files,
-            dsos: &dsos,
-            discarded: &discarded,
-            options: &opts,
-            folds: &icf_folds,
-        },
-        &mut resolution,
-        pre_core,
-        args,
-    )?;
+    let mut compute = |opts: &_, pre| {
+        bald_elf_header_symbols::compute(
+            par,
+            diagnostics,
+            input_context.cache_recorder(),
+            bald_layout::LayoutInputs {
+                storage,
+                output_transaction,
+                files: &files,
+                dsos: &dsos,
+                discarded: &discarded,
+                options: opts,
+                folds: &icf_folds,
+            },
+            &mut resolution,
+            pre,
+            args,
+        )
+    };
+    let mut layout = match compute(&opts, pre_core) {
+        // Room for patches may not fit the addresses the user gave.
+        Err(_) if bald_elf_header_symbols::drop_patch_room(&mut opts, args) => compute(&opts, None),
+        layout => layout,
+    }?;
     // Before any output, join every required decode through its cell.
     validate_debug(prepared.debug_inputs)?;
     if args.common.dependency_file.is_some() && !args.elf.linking.ld_lld {

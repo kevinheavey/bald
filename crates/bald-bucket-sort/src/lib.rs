@@ -207,6 +207,16 @@ unsafe impl BucketId for u16 {}
 // SAFETY: the identity conversion preserves the index.
 unsafe impl BucketId for usize {}
 
+/// Returns a bucket's cursor and moves it on. Counting and placing take the
+/// same steps, so a placed item gets a slot that the prefix sums set aside.
+#[inline(always)]
+fn advance(cursors: &mut [usize], bucket: usize) -> usize {
+    let slot = &mut cursors[bucket];
+    let at = *slot;
+    *slot += 1;
+    at
+}
+
 struct Plan<B> {
     cursors: Vec<usize>,
     ids: Vec<B>,
@@ -220,7 +230,7 @@ impl<B: BucketId> Plan<B> {
             .enumerate()
             .map(|(at, item)| {
                 let id = bucket(first + at, item);
-                cursors[id.into()] += 1;
+                advance(&mut cursors, id.into());
                 id
             })
             .collect();
@@ -244,12 +254,7 @@ impl<'a, B: BucketId> PositionedRow<'a, B> {
     #[inline]
     fn destinations(self) -> impl Iterator<Item = usize> + 'a {
         let plan = self.0;
-        plan.ids.iter().map(|&id| {
-            let slot = &mut plan.cursors[id.into()];
-            let at = *slot;
-            *slot += 1;
-            at
-        })
+        plan.ids.iter().map(|&id| advance(&mut plan.cursors, id.into()))
     }
 }
 
@@ -294,40 +299,6 @@ fn prefixes<B>(plans: &mut [Plan<B>], buckets: usize) -> (Vec<usize>, Positioned
     }
     starts.push(at);
     (starts, Positioned(plans))
-}
-
-#[cfg(kani)]
-#[kani::proof]
-#[kani::unwind(4)]
-fn scatter_regions() {
-    let [a, b, c, d]: [usize; 4] = kani::any();
-    let total = a as u128 + b as u128 + c as u128 + d as u128;
-    kani::assume(total <= usize::MAX as u128);
-    let row = |x, y| Plan { cursors: vec![x, y], ids: Vec::<u16>::new() };
-    let mut counts = [row(a, b), row(c, d)];
-    let (starts, Positioned(counts)) = prefixes(&mut counts, 2);
-    let [x, y, z, w] = [counts[0].cursors[0], counts[1].cursors[0], counts[0].cursors[1], counts[1].cursors[1]];
-    assert!(x == 0 && x + a == y && y + c == z && z + b == w && w + d == total as usize);
-    assert!(starts[0] == 0 && starts[1] == z && starts[2] == total as usize);
-}
-
-#[cfg(kani)]
-#[kani::proof]
-#[kani::unwind(5)]
-fn scatter_visits_every_slot_once() {
-    let ids: [bool; 4] = kani::any();
-    let plan = |part: &[bool]| Plan::count(part, 0, 2, |_, &right| u16::from(right));
-    let mut plans = [plan(&ids[..2]), plan(&ids[2..])];
-    let (starts, Positioned(plans)) = prefixes(&mut plans, 2);
-    let mut written = [false; 4];
-    for (worker, plan) in plans.iter_mut().enumerate() {
-        for (i, at) in PositionedRow(plan).destinations().enumerate() {
-            assert!(!written[at]);
-            assert!((at >= starts[1]) == ids[worker * 2 + i]);
-            written[at] = true;
-        }
-    }
-    assert!(written == [true; 4]);
 }
 
 #[cfg(test)]

@@ -300,7 +300,13 @@ impl Format for Macho {
         // the name dyld is to look up, that does no harm.
         let fixups = b.fixup_view();
         let mut patched_fixups = a.fixup_view();
-        patched_fixups.retain(|line| fixups.contains(line) || !a.binds_own_slot(line));
+        // Nor do those of the atoms it keeps that `-dead_strip` drops.
+        let dropped = |line: &str| {
+            let place = line.split(' ').nth(2).and_then(|place| place.rsplit_once("+0x"));
+            let defines = |image: &Image, name: &str| image.symbols.values().any(|n| n == name);
+            dead_strip && place.is_some_and(|(name, _)| defines(&a, name) && !defines(&b, name))
+        };
+        patched_fixups.retain(|line| fixups.contains(line) || !(a.binds_own_slot(line) || dropped(line)));
         for (what, x, y) in [
             ("symbols", kept(a.symbol_view(), &symbols), symbols),
             ("code", kept(a.code_view(), &code), code),

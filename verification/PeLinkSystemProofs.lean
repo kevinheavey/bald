@@ -15,18 +15,19 @@ private theorem lift_run {x : Result α} {files : Files} {y : α} :
   cases x <;> simp [Disk.lift,Disk.fail,pure,ReaderT.pure,Except.pure,throw,throwThe,MonadExceptOf.throw]
 
 /-- The definitions come from one run of symbol resolution. -/
-private theorem gather_from {files : Files} {g : Gathered} : ∀ {fuel : Nat} {j : Job} {inputs : List Input} {paths extra : List String},
-    (gatherFrom j fuel inputs paths extra : Snapshot Gathered) files = .ok g →
-      ∃ inputs roots, Resolved.run inputs roots = .ok g.resolved
-  | 0, _, _, _, _, h => by cases h
-  | fuel+1, _, _, _, _, h => by
+private theorem gather_from {files : Files} {g : Gathered} : ∀ {inputs : List Input} {paths : List String} {j : Job} {fuel : Nat}
+    {libraries : List (String × Input)} {names : List Named},
+    (gatherFrom inputs paths j fuel libraries names : Snapshot Gathered) files = .ok g →
+      ∃ q, Resolved.run q = .ok g.resolved
+  | _, _, _, 0, _, _, h => by cases h
+  | _, _, _, fuel+1, _, _, h => by
     unfold gatherFrom at h
     obtain ⟨_,_,h⟩ := bind_run.mp h
     obtain ⟨r,hr,h⟩ := bind_run.mp h
     obtain ⟨_,_,h⟩ := bind_run.mp h
     obtain ⟨_,_,h⟩ := bind_run.mp h
     split at h
-    · cases h; exact ⟨_,_,lift_run.mp hr⟩
+    · cases h; exact ⟨_,lift_run.mp hr⟩
     · obtain ⟨_,_,h⟩ := bind_run.mp h
       exact gather_from h
 
@@ -86,7 +87,7 @@ private theorem arrange_same {j : Job} {entry : String} {p : Prepared} {x : Plan
 structure Linked (gathered : Resolved) (x : Plan) (b : ByteArray) : Prop where
   /-- Files and definitions were chosen among the inputs, and none is
   missing. `Resolved.run_exact` says what that means. -/
-  chosen : ∃ inputs roots, Resolved.run inputs roots = .ok gathered
+  chosen : ∃ q, Resolved.run q = .ok gathered
   complete : gathered.table.undefined = []
   /-- The image is made with the same definitions. -/
   same : x.resolved.table = gathered.table

@@ -45,9 +45,7 @@ fn lld(c: &Case, arguments: &[String], extra: &[&str]) -> Result<Output> {
 }
 
 /// Errors of wasm-ld for links that Bald accepts on purpose (`crates/bald-wasm/PARITY.md`).
-const PARITY_REJECTIONS: [&str; 3] = [
-    // A weak reference to a wrapped function stays weak in Bald.
-    "undefined symbol: __wrap_",
+const PARITY_REJECTIONS: [&str; 2] = [
     // Code for missing hidden data gets a null address, as other code does.
     "R_WASM_MEMORY_ADDR_REL_SLEB is not supported against an undefined symbol",
     "R_WASM_MEMORY_ADDR_REL_SLEB64 is not supported against an undefined symbol",
@@ -65,6 +63,14 @@ fn agree(shape: &Shape, arguments: &[String], reference: &Output, candidate: &Ou
         (true, true) => Ok(true),
         (false, false) => Ok(false),
         (false, true) if PARITY_REJECTIONS.iter().any(|error| text(reference).contains(error)) => Ok(false),
+        // Bald does not count debug sections as uses of a missing wrapper.
+        (false, true)
+            if shape.debug
+                && arguments.iter().any(|a| a == "--no-gc-sections")
+                && first_error(reference).contains("undefined symbol: __wrap_") =>
+        {
+            Ok(false)
+        }
         (true, false) if PARITY_ERRORS.iter().any(|error| text(candidate).contains(error)) => Ok(false),
         // They look for mismatched signatures at different times.
         _ if shape.variants => Ok(false),
@@ -289,11 +295,16 @@ fn compare(c: &Case, program: &Program, links: &[Link], linked: &[usize]) -> Res
                 difference.clear();
             } else {
                 let all = difference.len();
-                let hidden = program.shape.hidden.iter().any(|name| name.starts_with('d'));
+                let hidden = program.hides_data();
                 difference.retain(|name| !link.expects(name, &theirs["results"][name], &ours["results"][name], hidden));
-                if difference.len() < all {
-                    // A test that traps leaves other values behind, too.
-                    let state = ["_seen", "_constructor", "_many", "_switch"];
+                // Its import of missing hidden data needs `__wasm_apply_data_relocs`,
+                // and calling that export runs a command's constructors again.
+                let dynamic = |a: &String| a == "--unresolved-symbols=import-dynamic";
+                let reruns = hidden && link.kind == Kind::Executable && link.arguments.iter().any(dynamic);
+                if difference.len() < all || reruns {
+                    // A test that traps leaves other values behind, too. Missing data
+                    // is at address 0, so a store to it can change `seen`.
+                    let state = ["_seen", "_constructor", "_many", "_switch", "_data_store"];
                     difference.retain(|name| !state.iter().any(|feature| name.ends_with(feature)));
                 }
                 if difference.is_empty() {
@@ -337,7 +348,9 @@ fn comparable(module: &Value, program: &Program, link: &Link) -> Value {
     let mut module = module.clone();
     if let Some(imports) = module["imports"].as_array_mut() {
         // A missing wrapper is an import only in Bald's PIC output.
-        imports.retain(|import| !import["name"].as_str().is_some_and(|name| name.starts_with("__wrap_")));
+        imports.retain(|import| {
+            link.kind == Kind::Executable || !import["name"].as_str().is_some_and(|name| name.starts_with("__wrap_"))
+        });
         // Nothing can supply a missing hidden symbol, but wasm-ld asks for it.
         imports.retain(|import| {
             let module = import["module"].as_str().unwrap_or_default();
@@ -352,6 +365,13 @@ fn comparable(module: &Value, program: &Program, link: &Link) -> Value {
         && let Some(exports) = module["exports"].as_array_mut()
     {
         exports.retain(|export| export["name"] != "__wasm_apply_data_relocs");
+    }
+    // Bald's entry for missing hidden data is internal, so this function sets it.
+    if link.kind != Kind::Executable
+        && program.hides_data()
+        && let Some(exports) = module["exports"].as_array_mut()
+    {
+        exports.retain(|export| export["name"] != "__wasm_apply_global_relocs");
     }
     // wasm-ld drops relocations between debug sections if it collects garbage.
     if link.regroups()

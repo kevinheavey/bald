@@ -74,16 +74,22 @@ fn for_target(text: &str, target: Target) -> Option<&str> {
 /// it names, returned as libraries of their own. Costs a prefix check per
 /// export when there are none.
 pub fn apply(dylib: &mut MachoDylib, target: Target) -> Vec<MachoDylib> {
-    apply_with_hidden(dylib, target).0
+    apply_with_hidden(dylib, target, &[]).0
 }
 
 /// Also retain suppressed names for re-exports loaded after the directives.
-pub fn apply_with_hidden(dylib: &mut MachoDylib, target: Target) -> (Vec<MachoDylib>, FxHashSet<Vec<u8>>) {
+/// `separate` says which inlined libraries (none beyond its end) are linked
+/// as libraries of their own: what `dylib` hides, they still export.
+pub fn apply_with_hidden(
+    dylib: &mut MachoDylib,
+    target: Target,
+    separate: &[bool],
+) -> (Vec<MachoDylib>, FxHashSet<Vec<u8>>) {
     if !dylib.exports.iter().any(|name| name.starts_with(b"$ld$")) {
         return (Vec::new(), FxHashSet::default());
     }
     // Names hidden by the library's own directives, which hide them
-    // throughout, then by each inlined document's, which hide only that
+    // in all that it exports, then by each inlined document's, which hide only that
     // document's exports.
     let mut hidden: Vec<FxHashSet<Vec<u8>>> = vec![FxHashSet::default(); dylib.inlined.len() + 1];
     let mut added: Vec<(usize, Vec<u8>)> = Vec::new();
@@ -111,6 +117,10 @@ pub fn apply_with_hidden(dylib: &mut MachoDylib, target: Target) -> (Vec<MachoDy
             continue;
         };
         let doc = document(dylib, index);
+        // A document nothing re-exports is no part of the library.
+        if doc.is_some_and(|doc| !dylib.inlined[doc].reexported) {
+            continue;
+        }
         if let Some(field) = invalid_version(action, rest, target) {
             dylib.warnings.push(format!(
                 "{}: failed to parse {field} version, symbol '$ld${directive}' ignored",
@@ -139,10 +149,12 @@ pub fn apply_with_hidden(dylib: &mut MachoDylib, target: Target) -> (Vec<MachoDy
     }
     let (own, scoped) = hidden.split_first().expect("the library's own set");
     let inlined = &dylib.inlined;
-    // Whether the inlined document listing the export at `index` of
-    // `range_of` hides `name`.
+    // Whether the library, or the inlined document listing the export at
+    // `index` of `range_of`, hides `name`.
     let hidden_by = |name: &[u8], index: usize, range_of: fn(&bald_macho_dylib::Inlined) -> &Range<usize>| {
-        scoped.iter().zip(inlined).any(|(set, inlined)| range_of(inlined).contains(&index) && set.contains(name))
+        let document = inlined.iter().position(|inlined| range_of(inlined).contains(&index));
+        let whole = !document.is_some_and(|document| separate.get(document) == Some(&true));
+        whole && own.contains(name) || document.is_some_and(|document| scoped[document].contains(name))
     };
     let add_at: Vec<usize> = added.iter().map(|(index, _)| *index).collect();
     let mut names = added.into_iter().map(|(_, name)| name);
@@ -155,7 +167,7 @@ pub fn apply_with_hidden(dylib: &mut MachoDylib, target: Target) -> (Vec<MachoDy
         if add_at.contains(&index) {
             kept.extend(names.next());
         }
-        if !name.starts_with(b"$ld$") && !own.contains(&name) && !hidden_by(&name, index, |doc| &doc.exports) {
+        if !name.starts_with(b"$ld$") && !hidden_by(&name, index, |doc| &doc.exports) {
             kept.push(name);
         }
     }
@@ -168,7 +180,7 @@ pub fn apply_with_hidden(dylib: &mut MachoDylib, target: Target) -> (Vec<MachoDy
     let mut weak_map = Vec::with_capacity(weak.len() + 1);
     for (index, name) in weak.into_iter().enumerate() {
         weak_map.push(weak_kept.len());
-        if !own.contains(&name) && !hidden_by(&name, index, |doc| &doc.weak_exports) {
+        if !hidden_by(&name, index, |doc| &doc.weak_exports) {
             weak_kept.push(name);
         }
     }

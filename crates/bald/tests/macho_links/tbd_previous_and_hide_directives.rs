@@ -248,6 +248,47 @@ fn directives_of_an_inlined_document_act_on_its_exports_only() {
     }
 }
 
+/// A public library inlined in an umbrella's stub is linked by its own name,
+/// so a name the umbrella hides or moved still binds to it.
+#[test]
+fn an_umbrella_does_not_hide_names_of_its_public_libraries() {
+    let Some(t) = DylibLinks::with_tools() else { return };
+    for arch in ARCHES {
+        let caller = t.cc(arch, ".data\n.globl _pointer\n_pointer:.quad _foo\n");
+        for directive in ["$ld$hide$os11.0$_foo", "$ld$previous$/prior$2.0$1$10.0$10.5$_foo$"] {
+            let reexports = format!(
+                "reexported-libraries:\n  - targets: [ {arch}-macos ]\n    libraries: [ /usr/lib/libsub.dylib ]\n"
+            );
+            let umbrella = exports(arch, &format!("_bar, \"{directive}\""));
+            let sub = document(arch, "usr/lib/libsub.dylib", &exports(arch, "_foo"));
+            let stub = t.stub(arch, "umbrella", &format!("{reexports}{umbrella}{sub}"));
+            let [reference, bald] = [true, false].map(|reference| {
+                binds(&t.link(arch, &[&caller, &stub], &["-no_fixup_chains"], reference, false), &["_foo"])
+            });
+            assert_eq!(bald, [["libsub", "_foo"]], "{arch} {directive}");
+            assert_eq!(bald, reference, "{arch} {directive}");
+        }
+    }
+}
+
+/// A name only an inlined library that nothing re-exports lists is not the
+/// stub's to offer, under that library's previous name or any other.
+#[test]
+fn directives_of_an_unreachable_document_add_no_library() {
+    let Some(t) = DylibLinks::with_tools() else { return };
+    for arch in ARCHES {
+        let caller = t.cc(arch, ".data\n.globl _pointer\n_pointer:.quad _foo,_bar\n");
+        let previous = "_foo, \"$ld$previous$/prior$2.0$1$10.0$14.0$_foo$\"";
+        let sibling = document(arch, "unrelated", &exports(arch, previous));
+        let stub = t.stub(arch, "plain", &format!("{}{sibling}", exports(arch, "_bar")));
+        let [reference, bald] = [true, false].map(|reference| {
+            let flags = ["-no_fixup_chains", "-undefined", "dynamic_lookup"];
+            libraries(&t.link(arch, &[&caller, &stub], &flags, reference, false))
+        });
+        assert_eq!(bald, reference, "{arch}");
+    }
+}
+
 #[test]
 fn thread_local_kinds_stay_with_the_document_listing_them() {
     let Some(t) = DylibLinks::with_tools() else { return };

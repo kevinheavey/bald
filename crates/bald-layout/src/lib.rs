@@ -253,6 +253,7 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
         if retry.arch == Arch::X86_64 && retry.optimize_bb_jumps {
             return self.relax_basic_blocks(resolution, layout, hints);
         }
+        let script = self.options.assign.sections.script;
         let deletions = if retry.arch.is_riscv() {
             let plt = bald_veneer_calls::SharedPlt::of(resolution, &layout);
             let outsecs = &layout.sections.outsecs;
@@ -262,12 +263,19 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
                 par,
                 (files, resolution),
                 &layout,
-                (retry.pinned, retry.relax),
+                (retry.pinned, retry.relax, script),
                 entry,
                 self.inputs.folds,
             )?)
         } else if let Some(relax) = retry.loongarch {
-            Some(bald_layout_relax_loongarch64::plan_layout(par, files, resolution, &layout, relax, retry.pinned)?)
+            Some(bald_layout_relax_loongarch64::plan_layout(
+                par,
+                files,
+                resolution,
+                &layout,
+                relax,
+                (retry.pinned, script),
+            )?)
         } else {
             None
         };

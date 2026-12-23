@@ -120,7 +120,8 @@ pub fn bound_references_of<'table>(
 ) {
     for (symbol, entry) in symbols.iter().zip(resolved) {
         let weak = matches!(symbol, LazySym::WeakUndef(_));
-        if let Some(entry) = entry.filter(|&entry| (weak || matches!(symbol, LazySym::StrongUndef(_))) && bound(entry)) {
+        if let Some(entry) = entry.filter(|&entry| (weak || matches!(symbol, LazySym::StrongUndef(_))) && bound(entry))
+        {
             visit(entry, weak);
         }
     }

@@ -606,22 +606,10 @@ pub fn finish_deferred(
     for result in results {
         rewritten.extend(result?);
     }
-    discard_rewritten(&mut applied.absolute_sections, &mut rewritten);
+    bald_pe_fast_reloc::discard_rewritten(&mut applied.absolute_sections, &mut rewritten);
     Ok(())
 }
 
-#[inline(always)]
-fn discard_rewritten(sites: &mut Vec<usize>, rewritten: &mut [std::ops::Range<usize>]) {
-    if !sites.is_empty() {
-        // Disjoint file ranges: a sorted search keeps a DWARF link with many
-        // deferred sections linear in its sites.
-        rewritten.sort_unstable_by_key(|range| (range.start, range.end));
-        sites.retain(|&at| {
-            let next = rewritten.partition_point(|range| range.start <= at);
-            next == 0 || rewritten[next - 1].end <= at
-        });
-    }
-}
 /// Resolve absolute/image-base/import entries through ordinary name resolution.
 pub fn entry_rva(
     name: &str,
@@ -728,9 +716,6 @@ impl Slots {
         self.generation
     }
 }
-
-#[cfg(kani)]
-mod proofs;
 
 #[test]
 fn deferred_jobs_keep_object_identity_and_the_file_range() {

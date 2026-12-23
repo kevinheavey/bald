@@ -1,7 +1,7 @@
 name: Rust to Lean proofs
 on:
   pull_request:
-    paths: &paths
+    paths:
       - 'lean-toolchain'
       - 'scripts/check-lean-version.sh'
       - '.github/workflows/aeneas.yml'
@@ -13,9 +13,9 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.cargo/**'
-  push:
-    branches: [main]
-    paths: *paths
+  # Pushes to main are too frequent to check one by one.
+  schedule:
+    - cron: '7 3 * * *' # 07:07 in Asia/Dubai
   workflow_dispatch:
 
 permissions:
@@ -144,7 +144,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        format: [pe, macho, wasm]
+        format: [pe, macho, wasm, args, elf, relink]
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     container:
@@ -169,7 +169,7 @@ jobs:
       - uses: ./.github/actions/aeneas
         with:
           check-script: scripts/check-relr-aeneas.sh
-      - name: Verify the cataloged crates of this format in both overflow modes
+      - name: Verify the crates of this catalog in both overflow modes
         run: scripts/check-crates-aeneas.py --format ${{ matrix.format }} "$RUNNER_TEMP/aeneas"
 
   wasm-inputs:

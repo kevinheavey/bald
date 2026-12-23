@@ -344,7 +344,8 @@ pub fn changed_objects(
             continue;
         };
         if !file.archive {
-            if file.members.len() != 1 || Loading::of(data) != Some(file.members[0].loading) {
+            if file.members.len() != 1 || !Loading::of(data).is_some_and(|now| now.same_loose(file.members[0].loading))
+            {
                 return Err("a changed object's loading dependencies changed".into());
             }
             let index = index_of(&file.path).ok_or("a changed object was not linked")?;
@@ -415,7 +416,7 @@ pub fn changed_objects(
                     data: bytes()?,
                     linked: None,
                     defines,
-                    selection_unknown: all_linked || loading.objc,
+                    selection_unknown: all_linked || loading.objc || loading.forced,
                     archive: archives.len(),
                     member: now_members.len(),
                 });

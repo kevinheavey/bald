@@ -130,7 +130,7 @@ def libraries(ref, bald):
                 else:
                     run(tool, "--eh-frame-hdr", "--hash-style=both", "-o", lib, *args)
                 providers = [Path("..", ref.name, x) for x in deps]
-                compare(ref, Path(lib), [*inputs, *providers], [Path("bare", x) for x in deps])
+                compare(ref, Path(lib), ["--eh-frame-hdr", *inputs, *providers])
             for env in [[], ["LD_BIND_NOW=1"]]:
                 for folder in [Path.cwd(), Path.cwd()/"bare"]:
                     run("env", f"LD_LIBRARY_PATH={folder}", *env,

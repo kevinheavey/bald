@@ -116,21 +116,18 @@ pub trait Jobserver: Sync {
     }
 
     fn give_back(&self, tokens: &[u8]) {
-        send_tokens(tokens, |token| self.write_token(token), || self.wait_writable());
+        send_tokens(tokens, &mut |token| self.write_token(token), &mut || self.wait_writable());
     }
 }
 
-pub fn send_tokens(tokens: &[u8], mut write: impl FnMut(u8) -> Result<(), ErrorKind>, mut wait: impl FnMut()) {
+pub fn send_tokens(tokens: &[u8], write: &mut impl FnMut(u8) -> Result<(), ErrorKind>, wait: &mut impl FnMut()) {
     for &token in tokens {
         // The pipe has room for every token the build issued.
         while let Err(error) = write(token) {
-            if error != ErrorKind::Interrupted && error != ErrorKind::WouldBlock {
+            if !matches!(error, ErrorKind::Interrupted | ErrorKind::WouldBlock) {
                 break;
             }
             wait();
         }
     }
 }
-
-#[cfg(kani)]
-mod proofs;

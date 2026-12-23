@@ -12,7 +12,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 34 harnesses with 175 goals. Native
+goals. The current Kani catalog covers 31 harnesses with 157 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -669,11 +669,11 @@ does not unwind the entire linker over an unbounded input.
   base, the resolved movement flag and an assigned slot for indirect
   branches. The proof checks the address of that slot, excluding its
   contents and the dynamic loader.
-* [X90–X91](../crates/bald-macho-eh-prune/src/implicit/proofs.rs)
+* X90–X91, now the [FramePair](../verification/aeneas/FramePair.lean) proof,
   compare the section count after splitting and the one-based ordinal
-  with the 24-bit field limit for all machine-sized inputs. Starting
-  with two sorted disjoint atom ranges, a frame site and a resolved
-  target, X91 checks the selected section, pair order, address, width
+  with the 24-bit field limit for all machine-sized inputs. For any number
+  of sorted disjoint atom ranges, a frame site and a resolved
+  target, it checks the selected section, pair order, address, width
   and flag bits of both relocation records for x86-64 and ARM64. Atom
   splitting and frame parsing precede the checks.
 
@@ -828,13 +828,13 @@ does not unwind the entire linker over an unbounded input.
   checks the length, section name and flag of each directive after appending
   the merged result and then an empty definition.
 
-* [X115](../crates/bald-pe-image-relocations/src/relocations/proofs.rs) checks
-  header numbering before and after appending a relocation section for arbitrary
-  section counts. At 65,535 sections the absolute SECTION sentinel wraps to
-  zero. Two unsplit SECTION fields pass through the deferred rewrite filter and
-  `finish_absolute_sections` in seven bytes. Check retained sites, final bytes
-  and padding with zero to three disjoint ranges in any order. This excludes
-  scheduling and allocation of the image.
+* X115, now the [FinalSections](../verification/aeneas/FinalSections.lean) and
+  [SectionNumbers](../verification/aeneas/SectionNumbers.lean) proofs, checks
+  header numbering for arbitrary section counts. At 65,535 sections the absolute
+  SECTION sentinel wraps to zero. Any number of unsplit SECTION fields pass through
+  the deferred rewrite filter and `finish_absolute_sections`, with any disjoint
+  ranges in any order. Each field ends with the final number and no other byte
+  changes. This excludes scheduling and allocation of the image.
 
 * [X116](../crates/bald-pe-driver-inputs/src/proofs.rs) routes one `-u` with or
   without a preceding distinct optional request through `driver_optional_includes`
@@ -1426,7 +1426,7 @@ harnesses require 47 named witnesses. Run X120 through Aeneas and the rest with
 Kani 0.68.0 from a committed revision.
 
 ```sh
-python3 scripts/kani-mutations.py --exact X106 X107 X109 X113 X114 X115
+python3 scripts/kani-mutations.py --exact X106 X107 X109 X113 X114
 python3 scripts/kani-mutations.py --exact X118 X122 X124
 scripts/check-wasm-width-aeneas.sh /path/to/aeneas
 ```
@@ -1441,8 +1441,9 @@ python3 scripts/kani-mutations.py --exact X97 X99 X101 X102 X103
 For X88–X93, run
 
 ```sh
-python3 scripts/kani.py --parallel bald-output-apply-i386 bald-macho-eh-prune bald-eh-frame-read bald-eh-frame-rewrite
-python3 scripts/kani-mutations.py --exact X89 X90 X91 X92 X93
+python3 scripts/kani.py --parallel bald-output-apply-i386 bald-eh-frame-read bald-eh-frame-rewrite
+python3 scripts/kani-mutations.py --exact X89 X92 X93
+python3 scripts/check-crates-aeneas.py --format macho /path/to/aeneas macho-eh-prune
 ```
 
 For X48–X62, run the Kani and Lean checks, replay the faults and

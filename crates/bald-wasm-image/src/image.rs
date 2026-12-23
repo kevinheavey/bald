@@ -406,8 +406,7 @@ pub fn image(
     let pic_templates = opts.pic() && opts.cooperative_threading();
     // As in wasm-ld, there is none when __wasm_init_memory clears all the
     // data there is.
-    let combined_data =
-        output_segments.iter().any(|s| s.runtime.index.is_some() && !(pic_templates && s.runtime.tls));
+    let combined_data = output_segments.iter().any(|s| s.runtime.index.is_some() && !(pic_templates && s.runtime.tls));
     if pic_templates {
         let mut next = passive_data.len() as u32 + u32::from(combined_data);
         for segment in output_segments.iter_mut().filter(|s| s.runtime.tls) {

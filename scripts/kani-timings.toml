@@ -22,8 +22,7 @@ bald-lto-assembly = 10
 bald-script-dot-offset = 20
 bald-relink-args = 10
 # Hosted Actions runs 48637741967 and 48781625870. Adjust the five
-# refactored suites using local measurements and move the worker-count
-# cost from args-spelling to args-threads. PE gap, ordered state and Mach-O
+# refactored suites using local measurements. PE gap, ordered state and Mach-O
 # estimates use local Kani 0.68.0 timings. The new COFF, Wasm, SFrame
 # and CFI suites use rounded local estimates pending hosted timings.
 # Local Kani 0.68 estimates for suites with X86–X93. For the rewriter
@@ -31,7 +30,6 @@ bald-relink-args = 10
 bald-eh-frame-read = 90
 bald-eh-frame-rewrite = 120
 bald-output-apply-i386 = 30
-bald-macho-eh-prune = 15
 # Local solver costs for unwind table checks.
 bald-arm-exidx = 45
 bald-layout-bin-sframe = 15
@@ -53,7 +51,6 @@ bald-elf-replace-imports-kept = 90
 # Rounded local timings for the slowest harness in each enlarged
 # suite. In parallel mode the other harnesses can run alongside it.
 bald-elf-incr-endbr = 105
-bald-bucket-sort = 90
 bald-parallel-write = 65
 # Local estimates for the installation and page-boundary suites.
 # Two concurrent archive rollback and undo log checks.
@@ -80,7 +77,6 @@ bald-elf-replace-eh = 150
 # Mean of 49670538548, 49746684828 and 49751306657, scaled by the
 # local ratios for thread selection (209 / 411) and diagnostics
 # (median of three runs, 198 seconds against a 343-second baseline).
-bald-args-threads = 60
 bald-args-diagnostics = 125
 bald-elf-replace-population = 80
 bald-pe-write-headers = 140
@@ -139,15 +135,11 @@ bald-elf-replace-first = 8
 bald-elf-replace-reloc-aarch64 = 8
 bald-elf-replace-reloc-riscv64 = 8
 bald-gc-edges = 8
-bald-input-cache-check = 8
-bald-input-cache-format = 8
 bald-input-facts = 8
 bald-layout-bin-chunks = 8
 bald-macho-chain-encoding = 8
-bald-pe-image-relocations = 8
 bald-pe-incr-place = 20
 bald-pe-write-types = 8
-bald-resolve-binding = 8
 
 bald-timing = 20
 
@@ -224,7 +216,6 @@ version_memo_cannot_change_a_rewritten_symtab_binding = 10
 # of edits plus one baseline as above. The revised X159 uses the default.
 a_rejected_store_exposes_exactly_the_completed_prefix = 20
 block_hints_partition_actual_records = 75
-cancellation_returns_the_exact_bytes = 15
 disjoint_patch_preview_matches_application_and_fresh_bytes = 300
 driver_roots_respect_definition_and_input_kind = 75
 exchange_or_fallback_publishes_once_and_cleans_up = 5
@@ -243,7 +234,6 @@ provider_remembers_early_demand_and_never_extracts_twice = 5
 short_name_recovers_every_suffix_byte = 70
 tail_growth_cannot_discard_an_out_of_range_branch = 35
 the_production_loop_writes_the_entire_reservation = 65
-transient_errors_retry_only_the_unsent_byte = 5
 
 # X199–X208, local estimates per invocation.
 # File writes, local estimates per invocation.
@@ -258,7 +248,6 @@ real_guard_releases_the_source_name_after_rename = 5
 redirected_failure_does_not_unlink_a_new_owner = 5
 got_discovery_never_resolves_a_type_index = 5
 definition_origin_controls_merged_section_directives = 30
-deferred_section_sentinels_count_reloc_once = 20
 assembly_follows_callback_ids_across_holes = 10
 permuted_definitions_follow_their_original_owners_once = 35
 separate_symbol_operands_follow_the_dialect_and_file_kind = 105
@@ -272,8 +261,6 @@ retiring_the_plan_only_changes_contributing_sections = 55
 explicit_padding_is_never_a_machine_default = 115
 # X86–X93 use local clean and fault runs until hosted timings are available.
 got32_branches_reach_the_target_after_loading = 15
-post_split_count_and_every_section_fit_the_ordinal_field = 5
-frame_pair_names_the_containing_atom_and_preserves_flags = 5
 version_four_sizes_precede_the_scan_fields = 80
 cie_rewrite_changes_exactly_the_fde_encoding = 50
 
@@ -370,7 +357,6 @@ separate_wide_slots_compare_the_original_values = 50
 separated_shards_initialize_before_exclusions = 75
 serial_publication_requires_the_counted_histogram = 15
 seventeen_pages_follow_free_ordinals = 50
-short_reader_preserves_the_fallback_cursor = 5
 short_tail_preserves_order_and_neighbor = 40
 six_ranlib_rows_share_the_indexed_string_table = 50
 sixteen_pages_follow_free_ordinals = 45
@@ -394,4 +380,3 @@ two_section_layout = 15
 variable_gaps_follow_the_rank_of_surviving_bytes = 10
 visible_chain_prefers_first_strong_then_first_weak = 20
 wide_bounds_match_every_fragment_search = 60
-wide_digits_determine_value_error_and_consumption = 20

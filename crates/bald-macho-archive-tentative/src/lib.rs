@@ -1,8 +1,8 @@
 //! ld64's pass for names only tentatively defined (rdar://5894163).
 use anyhow::Result;
-use rayon::prelude::*;
 use bald_macho_input as macho_input;
 use bald_macho_load_types::ArchiveMember;
+use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 
 type Extract<'f, 'link> = dyn FnMut(&mut Vec<macho_input::MachoObject<'link>>, Vec<ArchiveMember<'link>>) -> Result<Vec<ArchiveMember<'link>>>
@@ -25,7 +25,10 @@ pub fn load_overrides<'link>(
         let commons: Vec<Vec<&[u8]>> = par
             .iter(objects.as_slice())
             .map(|object| {
-                (object.symbols.iter()).filter(|symbol| symbol.is_common()).map(|symbol| object.sym_name(symbol)).collect()
+                (object.symbols.iter())
+                    .filter(|symbol| symbol.is_common())
+                    .map(|symbol| object.sym_name(symbol))
+                    .collect()
             })
             .collect();
         let commons: FxHashSet<&[u8]> = commons.into_iter().flatten().collect();

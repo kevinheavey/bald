@@ -18,54 +18,54 @@ def minimum (a b : String) := Rhs.call "core::cmp::impls::{impl core::cmp::Ord f
 
 def operands (t : Table) := Observe.writes t [
   (0,"_20",.use (.copy "_1.lld" .bool)),
-  (39,"_126",.use (.int .u64 0)),
-  (61,"_153",.use (.copy "_96" .other)),
-  (61,"_155",.use (.copy "_107" .u64)),
-  (61,"_156",.use (.copy "_95" .u64)),
-  (61,"_157",.binary (.add .panic) (.copy "_155" .u64) (.copy "_156" .u64)),
-  (61,"_154",.use (.move "_157" .u64)),
-  (61,"_152",.call "core::option::{core::option::Option<T>}::unwrap_or"
-    [.move "_153" .other,.move "_154" .u64]),
-  (78,"_187",.use (.copy "_126" .u64)),
-  (78,"_158",.call "core::cmp::impls::{impl core::cmp::Ord for u64}::max"
-    [.move "_159" .u64,.move "_187" .u64]),
-  (157,"_363",.use (.copy "_301" .usize)),
-  (157,"_362",.cast .u64 (.move "_363" .usize)),
-  (157,"_364",.use (.copy "_333" .u64)),
-  (157,"_365",.binary (.add .panic) (.copy "_362" .u64) (.copy "_364" .u64)),
-  (157,"_361",.use (.move "_365" .u64)),
-  (158,"_369",.other "&_96"),
-  (158,"_368",.call "core::option::{core::option::Option<T>}::is_none" [.move "_369" .other]),
-  (160,"_370",.use (.copy "_158" .u64)),
-  (160,"_372",.use (.copy "_361" .u64)),
-  (160,"_373",.use (.copy "_152" .u64)),
-  (160,"_371",minimum "_372" "_373"),
-  (161,"_366",.binary .lt (.move "_370" .u64) (.move "_371" .u64)),
-  (164,"_375",.use (.copy "_366" .bool)),
-  (430,"_620",.use (.copy "_361" .u64)),
-  (430,"_621",.use (.copy "_152" .u64)),
-  (430,"_619",minimum "_620" "_621"),
-  (431,"_126",.use (.move "_619" .u64))]
+  (43,"_131",.use (.int .u64 0)),
+  (65,"_158",.use (.copy "_96" .other)),
+  (65,"_160",.use (.copy "_107" .u64)),
+  (65,"_161",.use (.copy "_95" .u64)),
+  (65,"_162",.binary (.add .panic) (.copy "_160" .u64) (.copy "_161" .u64)),
+  (65,"_159",.use (.move "_162" .u64)),
+  (65,"_157",.call "core::option::{core::option::Option<T>}::unwrap_or"
+    [.move "_158" .other,.move "_159" .u64]),
+  (82,"_192",.use (.copy "_131" .u64)),
+  (82,"_163",.call "core::cmp::impls::{impl core::cmp::Ord for u64}::max"
+    [.move "_164" .u64,.move "_192" .u64]),
+  (164,"_370",.use (.copy "_306" .usize)),
+  (164,"_369",.cast .u64 (.move "_370" .usize)),
+  (164,"_371",.use (.copy "_338" .u64)),
+  (164,"_372",.binary (.add .panic) (.copy "_369" .u64) (.copy "_371" .u64)),
+  (164,"_368",.use (.move "_372" .u64)),
+  (165,"_376",.other "&_96"),
+  (165,"_375",.call "core::option::{core::option::Option<T>}::is_none" [.move "_376" .other]),
+  (167,"_377",.use (.copy "_163" .u64)),
+  (167,"_379",.use (.copy "_368" .u64)),
+  (167,"_380",.use (.copy "_157" .u64)),
+  (167,"_378",minimum "_379" "_380"),
+  (168,"_373",.binary .lt (.move "_377" .u64) (.move "_378" .u64)),
+  (171,"_382",.use (.copy "_373" .bool)),
+  (449,"_625",.use (.copy "_368" .u64)),
+  (449,"_626",.use (.copy "_157" .u64)),
+  (449,"_624",minimum "_625" "_626"),
+  (450,"_131",.use (.move "_624" .u64))]
 
 def deficit : Region where
-  entry := 157
-  stop pc := if pc == 164 then some (.place "_366") else none
+  entry := 164
+  stop pc := if pc == 171 then some (.place "_373") else none
   inputs := [("_20",.input "lld")]
   external pc w := match pc, w.place with
-    | 158, "_368" => some (.input "implicit")
-    | 161, "_366" => some (.input "below")
+    | 165, "_375" => some (.input "implicit")
+    | 168, "_373" => some (.input "below")
     | _, _ => none
 
 def update : Region where
-  entry := 429
-  stop pc := if pc == 430 then some (.value true)
-             else if pc == 432 then some (.value false) else none
-  inputs := [("_366",.input "short")]
+  entry := 448
+  stop pc := if pc == 449 then some (.value true)
+             else if pc == 451 then some (.value false) else none
+  inputs := [("_373",.input "short")]
 
 def recover (g : Graph) (r : Region) : Option Expr := do
   guard (operands g.writes)
-  guard (g.edge? 164 == some (.branch (.move "_375" .bool) 190 165))
-  guard (g.edge? 430 == some (.jump 431) && g.edge? 431 == some (.jump 432))
+  guard (g.edge? 171 == some (.branch (.move "_382" .bool) 193 172))
+  guard (g.edge? 449 == some (.jump 450) && g.edge? 450 == some (.jump 451))
   project g r
 
 private def bindInputs (lld implicitHeaders : Bool) (headers actual capacity : Nat) : String → Bool

@@ -566,15 +566,15 @@ cargo kani --tests -p bald-args-common --harness lld_multiple_definitions_pairs 
 The default and transition proofs now check the production option state, its
 effective permission, and whether a future long option can revoke that
 permission. Induction covers any finite sequence of the three options.
-The ordinary binding proof independently checks definition selection with
+The [ordinary binding proof](link-binding-mir.md) independently checks definition selection with
 either permission and either linker personality. For direct, unversioned
 strong and weak section definitions it checks the exact winning file and
 symbol index and whether a duplicate needs reporting. The CLI-to-resolver
 wiring and the emitted executable are exercised by complete links.
 
 Run `python3 scripts/verify-elf-multiple-definitions.py` on x86-64 Linux with
-Kani, GNU as, LLVM LLD and an executable temporary directory. It runs all four
-harnesses and 640 links: 40 option sequences of length zero through three,
+Kani, GNU as, LLVM LLD and an executable temporary directory. It runs the two
+option harnesses and 640 links: 40 option sequences of length zero through three,
 four pairs of strong/weak providers, both input orders, on Bald and LLD.
 Each accepted image must execute the correct provider. Rejections must name
 both providers and leave the output path absent. Use `--linker PATH` for just

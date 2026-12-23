@@ -4,6 +4,8 @@
 #![cfg(unix)]
 
 use bald_binary_read::endian::{ByteOrder, Le};
+#[cfg(unix)]
+use bald_test_support_coarse_mount::CoarseMount;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::image::{c_str, chained_imports, load_commands};
 use bald_test_support_macho::macho::{
@@ -12,8 +14,6 @@ use bald_test_support_macho::macho::{
 #[cfg(unix)]
 use bald_test_support_output_edits::coarse_times_prove_the_output;
 use bald_test_support_output_edits::flip_byte_keeping_mtime;
-#[cfg(unix)]
-use bald_test_support_coarse_mount::CoarseMount;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 

@@ -2,7 +2,7 @@ name: SIMD proofs
 
 on:
   pull_request:
-    paths: &paths
+    paths:
       - 'lean-toolchain'
       - 'scripts/check-lean-version.sh'
       - '.github/workflows/simd-aeneas.yml'
@@ -23,9 +23,9 @@ on:
       - 'crates/bald-input-copy-hash/src/avx512.rs'
       - 'crates/bald-gc-edges/src/lib.rs'
       - 'crates/bald-gc-pre/src/lib.rs'
-  push:
-    branches: [main]
-    paths: *paths
+  # Pushes to main are too frequent to check one by one.
+  schedule:
+    - cron: '27 3 * * *' # 07:27 in Asia/Dubai, after the Aeneas proofs start
   workflow_dispatch:
 
 permissions:
@@ -33,7 +33,6 @@ permissions:
 
 concurrency:
   group: simd-aeneas-${{ github.ref }}
-  # Let main finish even when unrelated lockfile updates arrive during the build.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

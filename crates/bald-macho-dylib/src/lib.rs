@@ -334,13 +334,11 @@ fn parse_tbd_text_impl<const EXPORTS: bool>(
     if tbd_v5::is_json_tbd(text.as_bytes()) {
         return tbd_v5::parse::<EXPORTS>(text, arch, keep, implicit);
     }
-    if bald_macho_tbd_syntax::properties::has_properties(text) {
-        return tbd_v5::parse_value::<EXPORTS, false>(
-            bald_macho_tbd_policy::property_json(text, arch, implicit)?,
-            arch,
-            keep,
-            implicit,
-        );
+    if !bald_macho_tbd_syntax::properties::has_properties(text)
+        && let Some(dylib) = yaml::parse_records::<EXPORTS>(text, arch, keep, implicit)?
+    {
+        return Ok(dylib);
     }
-    yaml::parse_records::<EXPORTS>(text, arch, keep, implicit)
+    let value = bald_macho_tbd_policy::property_json(text, arch, implicit)?;
+    tbd_v5::parse_value::<EXPORTS, false>(value, arch, keep, implicit)
 }

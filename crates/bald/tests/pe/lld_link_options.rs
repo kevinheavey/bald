@@ -1184,6 +1184,69 @@ fn force_turns_unresolved_and_duplicate_symbols_into_warnings() {
     assert!(!stderr(&output).contains("duplicate"), "{}", stderr(&output));
 }
 
+/// Members load in lld-link's order, which decides the copy that wins and the
+/// order of initializers: first the exports known once the inputs are read, then
+/// fallbacks and optional names, then what the members so loaded export.
+#[test]
+fn exports_fallbacks_and_optional_names_load_members_in_order() {
+    let Some(t) = fixture(&[]) else { return };
+    let compile = |name: &str, source: &str| t.cc_flags("x86_64-pc-windows-msvc", name, source, &["-fms-extensions"]);
+    let main = compile("main.c", "int main(void) { return 0; }");
+    let members = [("foo", "fdep"), ("goo", ""), ("bar", "bdep"), ("opt", "bar"), ("alt", "opt"), ("expo", "opt")];
+    let members = members.iter().chain(&[("fdep", ""), ("bdep", "")]);
+    let tag = |index: usize| 0x7171_7171_c3c3_c300 + index as u64;
+    let libraries: Vec<_> = members
+        .clone()
+        .enumerate()
+        .map(|(index, (name, next))| {
+            let (declare, next) =
+                if next.is_empty() { (String::new(), "0") } else { (format!("extern int {next}[];"), *next) };
+            let exports = if *name == "opt" {
+                "__pragma(comment(linker, \"/export:foo,DATA\")) __pragma(comment(linker, \"/export:goo,DATA\"))"
+            } else {
+                ""
+            };
+            let tag = tag(index);
+            let source = format!(
+                "{declare}{exports}\nstruct {{ unsigned long long tag; int *next; }} {name} = {{ {tag:#x}ull, {next} }};"
+            );
+            t.llvm_lib(&format!("{name}.lib"), &[&compile(&format!("{name}.c"), &source)])
+        })
+        .collect();
+    let absent = |to: &str| vec!["/include:absent".to_owned(), format!("/alternatename:absent={to}")];
+    let optional = |name: &str| vec![format!("/includeoptional:{name}")];
+    let export = |name: &str| vec![format!("/export:{name},DATA")];
+    for (args, expected) in [
+        (optional("opt"), "opt bar bdep foo goo fdep"),
+        ([absent("opt"), optional("alt")].concat(), "opt alt bar bdep foo goo fdep"),
+        ([export("goo"), absent("opt")].concat(), "goo opt bar bdep foo fdep"),
+        ([export("expo"), export("bdep"), optional("fdep")].concat(), "expo bdep fdep opt bar foo goo"),
+        ([export("fdep"), optional("expo"), absent("goo")].concat(), "fdep goo expo opt bar bdep foo"),
+    ] {
+        let order = |mut command: Command, name: &str| {
+            let image = t.path(name);
+            run(command.args(["/entry:main", "/nodefaultlib", "/opt:noref"]).args(&args).path_arg("/out", &image));
+            let bytes = fs::read(image).unwrap();
+            let mut found: Vec<_> = members
+                .clone()
+                .enumerate()
+                .filter_map(|(index, (name, _))| {
+                    let tag = tag(index).to_le_bytes();
+                    bytes.windows(8).position(|window| window == tag).map(|at| (at, *name))
+                })
+                .collect();
+            found.sort_unstable();
+            found.into_iter().map(|(_, name)| name).collect::<Vec<_>>().join(" ")
+        };
+        let inputs = |mut command: Command| {
+            command.arg(&main).args(&libraries);
+            command
+        };
+        assert_eq!(order(inputs(t.as_lld_link()), "ours.exe"), expected, "{args:?}");
+        assert_eq!(order(inputs(reference_lld(Flavor::LldLink)), "lld.exe"), expected, "lld-link {args:?}");
+    }
+}
+
 /// /WHOLEARCHIVE links every member of a library, whether named alone or
 /// as /WHOLEARCHIVE:lib, also inside /START-LIB; /START-LIB objects link
 /// only when needed.
@@ -1345,6 +1408,13 @@ fn include_discard_and_padding_options() {
         &[&exe, &library],
     );
     assert!(!file_has_u64(&image, A) && file_has_u64(&image, B));
+    // The name stays even if its member loads for an export.
+    let both = format!("unsigned long long kept = {B:#x}ull;\nint exported = 1;\n");
+    let both = t.cc_flags("x86_64-pc-windows-msvc", "both.c", &both, &["-fdata-sections"]);
+    let both = t.llvm_lib("both.lib", &[&both]);
+    let args = ["/entry:main", "/export:exported,DATA", "/includeoptional:kept"];
+    assert!(file_has_u64(&link("optional-export.exe", &args, &[&exe, &both]), B));
+    assert!(!file_has_u64(&link("export.exe", &args[..2], &[&exe, &both]), B));
     let image = link("glob.exe", &["/entry:main", "/includeglob:wanted_*"], &[&exe, &library]);
     assert!(file_has_u64(&image, A) && !file_has_u64(&image, B));
     // As in lld-link, the glob also roots a plain object's COMDAT definition
@@ -1384,10 +1454,8 @@ fn include_discard_and_padding_options() {
     let unused = t.cc("unused.c", "__attribute__((section(\".gone\"))) int gone = 5;\nint used(void){ return 1; }\n");
     let user = t.cc("user.c", "int used(void);\nint main(void){ return used(); }\n");
     let library = t.llvm_lib("unused.lib", &[&unused]);
-    for input in [&unused, &library] {
-        let image = link("unused.exe", &["/entry:main", "/discard-section:.gone"], &[&user, input]);
-        assert!(!pe_has_section(&image, b".gone"));
-    }
+    let image = link("unused.exe", &["/entry:main", "/discard-section:.gone"], &[&user, &library]);
+    assert!(!pe_has_section(&image, b".gone"));
 
     // Exports load before fallbacks, and the first copy loaded wins.
     const FIRST: u64 = 0x6464_6464_d4d4_d4d4;

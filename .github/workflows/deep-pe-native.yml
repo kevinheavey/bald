@@ -81,6 +81,9 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $wd = $PWD.Path
+          # Both cargo and the lld-link job would install the pinned toolchain.
+          rustup toolchain install
+          if ($LASTEXITCODE) { throw "rustup failed ($LASTEXITCODE)" }
           $llvmJob = Start-Job -ArgumentList $wd -ScriptBlock {
             param($dir)
             $ErrorActionPreference = 'Stop'

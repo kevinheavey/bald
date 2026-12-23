@@ -143,10 +143,24 @@ outside relocated fields. Each reference must reach
 - a GOT word, pointer or PLT entry that the loader fills with the same name,
   library and version.
 
+With `--eh-frame-hdr`, each compared function must also have its frame record in the
+search table. Its exception table and personality routine are references like any
+others. Records that a linker makes for its PLT must describe the code there.
+
+A thread-local access is compared by the address that it computes. A linker can
+keep its instructions, load the offset from the GOT instead, or put the offset
+in the code. Only the replacements that the ABI and known linkers use are
+accepted, together with the call that belongs to them. Module numbers, offsets
+and descriptors that the loader stores must be for the same symbol.
+
 A PLT entry may use its own slot or a shared GOT word. If the slot is bound
 lazily, its first value must lead to the loader with that slot's relocation.
+GNU ld's code for lazy descriptors, which older versions of glibc use, is checked
+in the same way.
 `mov` and indirect calls through the GOT may have been relaxed. The libraries,
-name, search paths, interpreter, symbolic binding and GNU properties must agree.
+name, search paths, interpreter, symbolic binding and processor features must agree.
+Each export must have its type, visibility, size and version, and the loader must find
+it in every hash table. `_init` and `_fini` must have the same pieces in the same order.
 
 The loader may only write the relocated fields of a section, and no two sections
 may overlap. This matters for private storage, whose place is known only from
@@ -155,26 +169,33 @@ the references under test. The theorems say what a successful comparison means:
 - `same_value`: a reference has the same value as our own pointer or GOT entry
   for the symbol, whatever the loader chooses, as long as both loads find one
   definition for one name, library and version.
+- `same_reference`: two files that both compare equal to one plan agree in each
+  reference, including the module and offsets of thread-local ones.
 - `loaded_byte`: the other bytes of a section are the input bytes in memory
   too, whichever functions have been bound.
 - `sections_apart`: compared sections do not share memory.
+- `frame_found`: an unwinder stopped anywhere in a function finds the function's
+  frame record. The record has the input's bytes outside relocated fields, or
+  the same instructions if GNU ld trimmed its padding.
 
 To compare a program together with its libraries, compare each file with its own
 command.
 
 Not compared:
 
-- Thread-local accesses, and up to 16 bytes after each, which linkers rewrite.
-  The output counts them.
-- Sections that nothing leads to. The output lists them, apart from unwind
-  tables and merged constants.
-- Bytes that never run, such as the padding of a PLT entry.
+- Sections that nothing leads to, and their frame records. The output lists the
+  sections, apart from merged constants.
+- Bytes that never run, such as the padding of a PLT entry, padding between
+  variables, and words that the loader overwrites.
+- GNU properties other than processor features. At most, a loader refuses a file because of them.
 - Static files, other machines, and LLD's conversion of `.ctors`.
 
 [The test](../verification/system_link_compare.py) compares GNU ld, LLD and Bald
-on the programs of `system_link.py` and on shared libraries. It then damages
-calls, code, slots, relocations, permissions and search paths, and expects each
-to be rejected.
+on the programs of `system_link.py`, on shared libraries, and on every model of
+thread-local access from GCC and Clang. It then damages
+calls, code, slots, relocations, permissions, search paths, unwind tables and
+thread-local requests, and
+expects each to be rejected.
 
 ## Language runtimes
 

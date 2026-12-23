@@ -174,7 +174,8 @@ fn encode(
     main_binary: bool,
     hashes: &[[u8; 32]],
 ) -> Result<Vec<u8>, Refusal> {
-    let limit = u32::try_from(code_limit).map_err(|e| Refusal::Wide(e, "Mach-O CodeDirectory code limit exceeds 4 GiB"))?;
+    let limit =
+        u32::try_from(code_limit).map_err(|e| Refusal::Wide(e, "Mach-O CodeDirectory code limit exceeds 4 GiB"))?;
     if code_limit > file_len as u64 {
         return Err(Refusal::Beyond);
     }

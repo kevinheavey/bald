@@ -10,10 +10,14 @@ pub struct Loading {
     pub(crate) fingerprint: u64,
     pub objc: bool,
     pub autolink: bool,
+    /// Whether `-ObjC` loads an archive member like this one that nothing
+    /// refers to: it defines a class or category, or holds Swift code. Any
+    /// Objective-C file has an `__objc_imageinfo`, so `objc` does not say.
+    pub forced: bool,
 }
 
 impl Loading {
-    pub const UNKNOWN: Self = Self { fingerprint: 0, objc: true, autolink: true };
+    pub const UNKNOWN: Self = Self { fingerprint: 0, objc: true, autolink: true, forced: true };
 
     /// Read only the bounded load commands, without parsing body bytes,
     /// relocations or symbols. Section geometry is not a loading dependency.
@@ -22,6 +26,7 @@ impl Loading {
         let mut fingerprint = probe_hash(data.get(4..12)?);
         let mut objc = false;
         let mut autolink = false;
+        let mut forced = false;
         for (_, command, bytes) in bald_macho_read::command_iter(data, &header).ok()? {
             match command.cmd {
                 LC_LINKER_OPTION => {
@@ -34,11 +39,19 @@ impl Loading {
                     for section in sections.as_chunks::<80>().0 {
                         let name = section[..16].split(|&byte| byte == 0).next()?;
                         objc |= name.starts_with(b"__objc_") || name == b"__cfstring";
+                        forced |= matches!(name, b"__objc_classlist" | b"__objc_catlist" | b"__objc_stublist")
+                            || (name.starts_with(b"__swift") && section[16..].starts_with(b"__TEXT\0"));
                     }
                 }
                 _ => {}
             }
         }
-        Some(Self { fingerprint, objc, autolink })
+        Some(Self { fingerprint, objc, autolink, forced })
+    }
+
+    /// Whether a loose object, which is linked whatever it defines, loads
+    /// the same way as `recorded`.
+    pub fn same_loose(self, recorded: Self) -> bool {
+        Self { forced: recorded.forced, ..self } == recorded
     }
 }

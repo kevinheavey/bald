@@ -65,9 +65,9 @@ rank, an old section for a weak winner and an incoming GLOBAL or WEAK
 binding. The surrounding proofs assume the Lean rules for archive extraction,
 COMDAT elimination, reference demands, GC, cache validation and revision policy.
 They do not establish how the Rust driver orders candidates, records undefined
-references or chooses its write set. The separate
-[Kani harness](../crates/bald-resolve-binding/src/binding_proofs.rs)
-also exercises undefined references. COMMON, GNU UNIQUE history and
+references or chooses its write set. A separate
+[proof](../verification/aeneas/ReferenceState.lean) covers any run of untyped
+references: they change only the demand and the TLS record. COMMON, GNU UNIQUE history and
 arbitrary DSO binding remain outside the ordinary projection.
 
 ## Reproduction

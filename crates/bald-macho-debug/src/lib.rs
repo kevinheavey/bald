@@ -184,4 +184,3 @@ mod path_tests {
         assert!(resolver.cwd.is_none());
     }
 }
-

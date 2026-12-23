@@ -410,8 +410,11 @@ impl Diagnostics {
         if lld {
             errors.sort();
         }
-        self.apply_error_limit(errors.into_iter().map(|error| error.message).collect())
-            .join(if lld { "\n\n" } else { "\n" })
+        self.apply_error_limit(errors.into_iter().map(|error| error.message).collect()).join(if lld {
+            "\n\n"
+        } else {
+            "\n"
+        })
     }
 
     /// Trim a list of diagnostics to the configured limit, adding the line

@@ -3,7 +3,7 @@
 //! beyond their symbols' places, and the bindings other inputs have.
 pub mod indices;
 use bald_wasm_object::object::Object;
-use bald_wasm_replace_facts::{adds_exports, bounded, customs, interface, link_facts, producers, used_features, uses};
+use bald_wasm_replace_facts::{adds_exports, bounded, customs, interface, link_facts, producers, uses};
 use bald_wasm_replace_selection as selection;
 use bald_wasm_replace_selection::{BindingStrength, Definers, Inputs, definitions, strengths};
 use bald_wasm_replace_state::State;
@@ -580,10 +580,9 @@ pub fn update_pull(
             let all = |n: usize| (0..n as u32).collect();
             let unplaced = (all(object.code.len()), all(object.data.len()));
             let (interface, uses, weak_uses) = link_facts(object);
-            let (features, producers) = (used_features(object), producers(object));
-            let record =
-                Record { name, unplaced, interface, uses, weak_uses, features, producers, ..Default::default() };
-            objects.push(record);
+            let ((features, disallowed), producers) = (bald_wasm_replace_facts::features(object), producers(object));
+            let record = Record { name, unplaced, interface, uses, weak_uses, ..Default::default() };
+            objects.push(Record { features, disallowed, producers, ..record });
             objects.len() - 1
         }
     };

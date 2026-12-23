@@ -55,7 +55,8 @@ pub fn hash_named(member: &[u8], name: usize) -> Option<u128> {
                 if trimmed(&bytes[section + 16..section + 32]) != b"__DWARF" {
                     continue;
                 }
-                let length = usize::try_from(u64::from_le_bytes(bytes[section + 40..section + 48].try_into().ok()?)).ok()?;
+                let length =
+                    usize::try_from(u64::from_le_bytes(bytes[section + 40..section + 48].try_into().ok()?)).ok()?;
                 let offset = usize::try_from(u32_at(section + 48)?).ok()?;
                 let kind = u32_at(section + 64)? & SECTION_TYPE;
                 let (start, stop) = if ZEROFILL.contains(&kind) || length == 0 {
@@ -387,6 +388,6 @@ mod leb_tests {
 }
 
 #[cfg(test)]
-mod unit_headers;
-#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod unit_headers;

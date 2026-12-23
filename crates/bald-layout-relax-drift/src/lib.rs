@@ -29,7 +29,10 @@
 //!   segments. A distance measured with that much held back stays in reach.
 //! * Thread-pointer offsets never move (the TLS template holds no code and
 //!   starts aligned to its whole alignment), and neither do addresses in a
-//!   data section relative to its start.
+//!   data section relative to its start. A script can break either, by
+//!   aligning the location counter inside a section or (as LLD reads one)
+//!   starting the template on less: `Drift::tls_margin` and
+//!   `Drift::realigned` tell by how much.
 //!
 //! None of this holds where something does not follow the code down: an
 //! absolute symbol, or a section a script or an address option pins. Those
@@ -46,10 +49,13 @@
 //! distance is suitably aligned does not change either.
 
 pub mod align;
+pub mod realign;
 use bald_elf_types::{SHF_ALLOC, SHF_TLS};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::Segment;
 use bald_layout_types::Layout;
+use bald_script_sections::Sections;
+use realign::Realigned;
 
 const NONE: u32 = u32::MAX;
 
@@ -58,25 +64,30 @@ const NONE: u32 = u32::MAX;
 const PINNED_SLACK: u64 = 4096;
 
 /// Distance margins for one unrelaxed layout (see the module comment).
-pub struct Drift {
+pub struct Drift<'a> {
     /// Allocated, non-empty output sections in address order:
     /// (start, end, output section). `.tbss` occupies no address space.
     spans: Vec<(u64, u64, u32)>,
     /// Each output section's segment, `NONE` outside every segment.
     segment: Vec<u32>,
-    /// Largest section alignment within each segment.
+    /// Largest section alignment within each segment, empty sections included.
     segment_align: Vec<u64>,
     /// Largest drift across segments: the page size or any alignment.
     across: u64,
     /// A script or an address option fixes where some sections go.
     pinned: bool,
     before: Vec<u64>,
+    script: Option<&'a Sections>,
+    tls_margin: u64,
 }
 
-impl Drift {
+impl<'a> Drift<'a> {
     /// The margins for relaxation planned on `layout`.
-    pub fn of(layout: &Layout<'_>, pinned: bool) -> Self {
-        Self::new(&layout.sections.outsecs, &layout.sections.order, &layout.image.segments, layout.image.page, pinned)
+    pub fn of(layout: &Layout<'_>, pinned: bool, script: Option<&'a Sections>) -> Self {
+        let outsecs = &layout.sections.outsecs;
+        let drift = Self::new(outsecs, &layout.sections.order, &layout.image.segments, layout.image.page, pinned);
+        let tls_margin = script.map_or(0, |script| tls_margin(script, outsecs, layout.target.lld));
+        Self { script, tls_margin, ..drift }
     }
 
     fn new(
@@ -96,6 +107,17 @@ impl Drift {
             }
             segment_align.push(align);
         }
+        // An empty section dropped from the order still pads what follows it.
+        for (index, dropped) in outsecs.iter().enumerate() {
+            if segment[index] != NONE || dropped.flags & SHF_ALLOC == 0 || dropped.size != 0 {
+                continue;
+            }
+            for (seg, align) in segments.iter().zip(&mut segment_align) {
+                if (seg.vaddr..=seg.vaddr.saturating_add(seg.memsz)).contains(&dropped.addr) {
+                    *align = dropped.align.max(*align);
+                }
+            }
+        }
         let mut spans: Vec<(u64, u64, u32)> = outsecs
             .iter()
             .enumerate()
@@ -113,7 +135,7 @@ impl Drift {
                 code = code.saturating_add(section.size);
             }
         }
-        Self { spans, segment, segment_align, across, pinned, before }
+        Self { spans, segment, segment_align, across, pinned, before, script: None, tls_margin: 0 }
     }
 
     /// A fixed target stays put: only deletion before the call can change its distance.
@@ -135,8 +157,23 @@ impl Drift {
         self.segment_align[segment as usize]
     }
 
+    /// The largest drift across segments: the page size or any alignment.
+    pub fn across(&self) -> u64 {
+        self.across
+    }
+
     pub fn pinned(&self) -> bool {
         self.pinned
+    }
+
+    /// How the script realigns the contents of `section`.
+    pub fn realigned(&self, section: &OutputSection) -> Realigned {
+        Realigned::of(self.script, section)
+    }
+
+    /// How much an offset from the thread pointer can change.
+    pub fn tls_margin(&self) -> u64 {
+        self.tls_margin
     }
 
     /// How much a distance measured now, from a place in output section
@@ -162,6 +199,16 @@ impl Drift {
             _ => Some(self.across - 1),
         }
     }
+}
+
+/// See `Drift::tls_margin`.
+fn tls_margin(script: &Sections, outsecs: &[OutputSection], lld: bool) -> u64 {
+    let tls = || outsecs.iter().filter(|section| section.flags & SHF_TLS != 0 && section.size != 0);
+    let Some(first) = tls().min_by_key(|section| section.addr) else { return 0 };
+    let inner = tls().map(|section| Realigned::of(Some(script), section).largest()).max().unwrap_or(0);
+    // GNU ld starts the template on its largest alignment, a script's too.
+    let start = tls().map(|section| section.align).filter(|&align| lld && align > first.align).max().unwrap_or(0);
+    inner.max(start)
 }
 
 /// Whether `d`, and every distance it may drift to within `margin`, lies
@@ -200,12 +247,13 @@ pub fn fixed_target(
     }
 }
 
-/// Whether the symbol's TLS offset fits a signed 12-bit TP-relative access.
+/// Whether the symbol's TLS offset fits a signed 12-bit TP-relative access,
+/// and still does once it changed by up to `margin` (`Drift::tls_margin`).
 #[inline]
 pub fn tp_reachable(
     values: &[bald_input_types::SymbolValue],
     flags: &[u8],
-    tp_addr: u64,
+    (tp_addr, margin): (u64, u64),
     sym: u32,
     addend: i64,
 ) -> bool {
@@ -214,7 +262,7 @@ pub fn tp_reachable(
         return false;
     };
     let tprel = (value as i64).wrapping_add(addend).wrapping_sub(tp_addr as i64);
-    (-2048..2048).contains(&tprel)
+    reaches(tprel, margin, -2048, 2048)
 }
 
 #[cfg(test)]

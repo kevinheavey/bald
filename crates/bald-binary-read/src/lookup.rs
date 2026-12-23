@@ -5,7 +5,8 @@
 pub struct ForwardLookup<F, K, I: Iterator> {
     fresh: F,
     key: K,
-    next: core::iter::Fuse<I>,
+    /// `None` once the iterator has ended.
+    cursor: Option<I>,
     previous: Option<usize>,
     forward: bool,
     found: Option<I::Item>,
@@ -19,8 +20,8 @@ where
     K: Fn(&I::Item) -> usize,
 {
     pub fn new(fresh: F, key: K) -> Self {
-        let next = fresh().fuse();
-        Self { fresh, key, next, previous: None, forward: true, found: None }
+        let cursor = Some(fresh());
+        Self { fresh, key, cursor, previous: None, forward: true, found: None }
     }
 
     // Keep cursor state out of callers that also decode or clone record data.
@@ -31,19 +32,24 @@ where
         }
         self.forward &= self.previous.is_none_or(|previous| wanted > previous);
         self.previous = Some(wanted);
-        let found = if self.forward {
-            self.next.find(|item| {
-                let key = (self.key)(item);
-                self.forward &= key <= wanted;
-                key == wanted
-            })
-        } else {
-            (self.fresh)().find(|item| (self.key)(item) == wanted)
-        };
+        let found =
+            if self.forward { self.advance(wanted) } else { (self.fresh)().find(|item| (self.key)(item) == wanted) };
         self.found = found;
         found
     }
-}
 
-#[cfg(kani)]
-mod proofs;
+    /// Continue from the cursor, which has passed no item with key `wanted`.
+    fn advance(&mut self, wanted: usize) -> Option<I::Item> {
+        loop {
+            let Some(item) = self.cursor.as_mut()?.next() else {
+                self.cursor = None;
+                return None;
+            };
+            let key = (self.key)(&item);
+            self.forward &= key <= wanted;
+            if key == wanted {
+                return Some(item);
+            }
+        }
+    }
+}

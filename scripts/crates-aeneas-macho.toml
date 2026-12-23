@@ -116,3 +116,9 @@ MachoOpcodeBinds = ["put_symbol", "put_library", "refuses_library", "put_pointer
 MachoOpcodeWeak = ["precedes", "put_strong_before", "put_weak_name", "put_weak_binds"]
 MachoOpcodeBindReads = ["binds_read", "weak_binds_read"]
 MachoOpcodeSorted = ["steps_sorted"]
+
+[macho-eh-prune]
+roots = ["crate::implicit::Ordinal::section", "crate::implicit::Field::decode", "crate::implicit::Field::pair", "crate::implicit::containing", "crate::implicit::subtractor", "crate::implicit::check_ordinals"]
+include = ["bald_macho_types::_"]
+cases = "FramePairCases"
+modules = { Straight = [], FramePair = ["check_ordinals_iff", "section_ordinal", "containing_exact", "decode_exact", "pair_exact", "subtractor_kind"] }

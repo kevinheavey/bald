@@ -72,9 +72,14 @@ rejected.
 [shared core](lean-link-core.md#names-and-files) the rules of COFF. They read no
 command line, and neither sets addresses.
 
-- All inputs form one group, as Windows linkers go back to earlier libraries.
-  The members loaded can come [in another order](lean-link-core.md#names-and-files) than
-  LLD's, which matters if COMDAT groups with one name differ.
+- Files are read and members loaded [in LLD's order](lean-link-core.md#in-the-order-of-demand),
+  which matters if COMDAT groups with one name differ. `/include:` names are asked for
+  first. A directive's `/defaultlib:` puts the library at the end of the queue. The command
+  line's come when the queue is empty, then the entry point, then alternate names in the
+  order of their spelling. Windows linkers go back to earlier libraries.
+- The first member that has a name in the symbol index of its library supplies it. The
+  linker derives this index from the members. Libraries of `lib.exe` and `llvm-lib` have
+  a second index sorted by name, and are recognized by it.
 - The leader of a COMDAT group always enters the table, so that groups are
   compared. Other symbols of a group that lost do not.
 - A weak external is an offer that every real definition beats, and stands for its
@@ -85,6 +90,8 @@ command line, and neither sets addresses.
 - `/include:` in a `.drectve` section counts. The linker reads the other directives.
 - A discardable section, such as DWARF, is kept only if the caller asks, and never
   keeps the sections that it refers to.
+- LLD refuses two weak externals for one name with different fallbacks, unless it links for
+  MinGW. Here the first one stands.
 - `newest` groups are an error.
 - With a `largest` group, a file whose section loses to a later one has
   already offered the other symbols of that section. A reference to

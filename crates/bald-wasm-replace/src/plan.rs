@@ -2,7 +2,7 @@
 //! it replaces goes, and the bytes to write.
 use crate::{BodyIndex, FunctionIndex, Old, Placement, Placing, Plan, Resolver, SegmentPlacement};
 use bald_wasm_object::object::{Chunk, Object};
-use bald_wasm_replace_facts::{producers, used_features};
+use bald_wasm_replace_facts::{features, producers};
 use bald_wasm_replace_image::{Image, append::padded, append::thunk, find_local};
 use bald_wasm_replace_state::State;
 use hashbrown::HashSet;
@@ -60,13 +60,8 @@ pub fn plan<'a>(
     let named: Vec<&str> = named.chain(opts.module.entry.as_deref()).collect();
     let objects = old.roots_keep_their_slots(placings.iter().map(|p| &p.object).collect())?;
     let dynamic = opts.export_dynamic.then_some(&image.export_names);
-    let witnesses = bald_wasm_replace_check::bindings(
-        state,
-        replaced,
-        &objects,
-        (opts.export_all, &named, dynamic),
-        pull_from,
-    )?;
+    let witnesses =
+        bald_wasm_replace_check::bindings(state, replaced, &objects, (opts.export_all, &named, dynamic), pull_from)?;
     let owned: HashSet<u32> = old.owned.values().copied().chain(old.locals.values().flatten().copied()).collect();
     // Functions keep their slots by name; global data its address.
     let mut taken = HashSet::new();
@@ -397,13 +392,8 @@ pub fn plan<'a>(
         let at = placed_at.get(&body).copied().or_else(|| image.body(BodyIndex(body)).map(|b| b.0))?;
         Some((at - code_payload) as u64)
     };
-    // A patch only adds features: a full link drops those only replaced units used.
-    let kept = (state.objects.iter()).filter(|o| !replaced.contains(o.name.as_str())).flat_map(|o| &o.features);
-    let new = placings.iter().flat_map(|p| p.object.features.iter().map(|(_, f)| f));
-    let used: HashSet<&str> = kept.chain(new).map(String::as_str).collect();
-    if let Some(gone) = (state.objects.iter()).flat_map(|o| &o.features).find(|f| !used.contains(f.as_str())) {
-        return Err(format!("feature {gone} is no longer used"));
-    }
+    let kept = state.objects.iter().filter(|o| !replaced.contains(o.name.as_str()));
+    bald_wasm_replace_old::features::check(opts, &state.objects, kept, placings.iter().map(|p| &p.object))?;
     // Nor does it merge producers: they must be those the link had.
     let kept = state.objects.iter().filter(|o| !replaced.contains(o.name.as_str())).map(|o| o.producers);
     let new = placings.iter().map(|p| producers(&p.object));
@@ -417,7 +407,7 @@ pub fn plan<'a>(
         &mut writes,
         (size, names_end),
         placings.iter().map(|p| &p.object),
-        (opts.keep_metadata("target_features") && opts.features.is_none(), opts.features.as_ref()),
+        opts.keep_metadata("target_features") && opts.features.is_none(),
     )?;
     let (customs, made) = if opts.sections.strips_debug() {
         (vec![Vec::new(); placings.len()], Vec::new())
@@ -456,8 +446,8 @@ fn updated(
         let name = bald_input_name::stable_input_name(path).into_owned();
         let (interface, uses, weak_uses) = bald_wasm_replace_facts::link_facts(&placing.object);
         let record = Record { name, functions, data, customs, interface, uses, weak_uses, ..Default::default() };
-        let (features, producers) = (used_features(&placing.object), producers(&placing.object));
-        let record = Record { features, producers, ..record };
+        let ((features, disallowed), producers) = (features(&placing.object), producers(&placing.object));
+        let record = Record { features, disallowed, producers, ..record };
         objects.push(resolver.old.leave_out_losers(record, &resolver.functions, &resolver.data));
     }
     // A pulled input's record gains what the patch placed of it.

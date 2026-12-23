@@ -14,14 +14,16 @@ use bald_elf_types::{
     R_RISCV_TPREL_LO12_I, R_RISCV_TPREL_LO12_S, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS,
 };
 use bald_input_types::{FileId, FileRef, InputSectionId, InputSymbolId, SectionFold, SymbolId, SymbolValue};
+use bald_layout_builtin_segments::in_relro_for;
 use bald_layout_merge_types::OutputSection;
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement, RebaseKind, SectionDels};
-use bald_layout_relax_drift::{Drift, reaches, tp_reachable};
+use bald_layout_relax_drift::{Drift, reaches, realign::Realigned, tp_reachable};
 use bald_layout_types::Layout;
 use bald_reloc_records::Relocations;
 use bald_resolve_types::{Definition, Resolution};
 use bald_riscv_encoding::{absolute_or_tls, padding_alignment};
 use bald_riscv_pcrel_pairs::collect_pcrel_rebases;
+use bald_script_sections::Sections;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 fn relaxable(relas: &Relocations<'_>, i: usize) -> bool {
@@ -42,6 +44,8 @@ struct GpWindow {
     /// (start, end, margin) per allocated non-executable section near gp,
     /// in address order.
     secs: Vec<(u64, u64, i64)>,
+    /// The script's own alignments in the section gp is anchored to.
+    realigned: Realigned,
 }
 /// Identify the expression's section source, not the address at gp-0x800.
 /// A default GNU anchor may follow BSS's end; script expressions retain
@@ -89,12 +93,21 @@ fn gp_owner(layout: &RelaxLayout<'_, '_>, gp: u64) -> Option<usize> {
     }
     // Without .sdata and .data GNU's anchor is __SDATA_BEGIN__, the end of
     // file-backed data: the section that starts there (.sbss, .bss) owns gp.
-    owner.or_else(|| {
+    let owner = owner.or_else(|| {
         let begin = gp.wrapping_sub(0x800);
         let starts =
             |s: &OutputSection| s.flags & SHF_ALLOC != 0 && s.flags & SHF_TLS == 0 && s.size != 0 && s.addr == begin;
         layout.outsecs.iter().position(starts)
-    })
+    })?;
+    // GNU's anchor is the least or greatest of these, and one near enough to
+    // the first takes over as they drift apart. .sdata stays past .data, so
+    // only the end's place among them can change.
+    let [sdata, data, end] = candidates;
+    let ends = end.is_some_and(|(candidate, value)| candidate == owner && value == gp);
+    let rivals = if ends { [sdata, data] } else { [end, None] };
+    let drifts =
+        |(rival, value): (usize, u64)| rival != owner && value.abs_diff(gp) < layout.drift_between(owner, rival);
+    (!rivals.into_iter().flatten().any(drifts)).then_some(owner)
 }
 impl GpWindow {
     /// Where a gp-relative access may point, and how much of the ±2 KB reach
@@ -105,7 +118,8 @@ impl GpWindow {
     /// number of bytes than it did before — so a symbol's distance to gp is
     /// only fixed if nothing realignable sits between the two. Inside the
     /// section gp is anchored to, that distance cannot move at all and the
-    /// whole window is usable, which matters: the anchor is deliberately
+    /// whole window is usable (but for a script's own alignments there,
+    /// see `Realigned`), which matters: the anchor is deliberately
     /// 2 KB past the section's start, so its own contents sit at the very
     /// edge of the reach. Across a boundary, the sections in between can each
     /// give or take up to their alignment, and that much is held back. A
@@ -118,11 +132,10 @@ impl GpWindow {
     /// is not a bounded margin at all.
     fn new(layout: &RelaxLayout<'_, '_>) -> Self {
         let Some(gp) = layout.gp_addr else {
-            return Self { gp: None, secs: Vec::new() };
+            return Self { gp: None, secs: Vec::new(), realigned: Realigned::default() };
         };
         let outsecs = layout.outsecs;
         let owner = gp_owner(layout, gp);
-        let anchor = owner.map_or(gp, |index| outsecs[index].addr);
         let mut near: Vec<usize> = (0..outsecs.len())
             .filter(|&i| {
                 let s = &outsecs[i];
@@ -145,7 +158,6 @@ impl GpWindow {
             layout.pcrel_gp && s.name.as_ref() == b".bss" && s.addr + s.size == gp + 0x800
         });
         let drift = layout.drift;
-        let segment = anchor_pos.and_then(|k| drift.segment_of(near[k]));
         let secs = near
             .iter()
             .enumerate()
@@ -162,21 +174,23 @@ impl GpWindow {
                     // Only the anchor itself follows gp wherever it is put.
                     _ if drift.pinned() => return None,
                     Some(a) => {
-                        let crosses_relro = layout.relro_end.is_some_and(|end| (s.addr < end) != (anchor < end));
-                        if segment.is_none() || drift.segment_of(i) != segment || crosses_relro {
+                        if layout.page_between(i, near[a]) {
                             return None;
                         }
                         let (lo, hi) = (k.min(a), k.max(a));
                         near[lo..=hi].iter().skip(1).map(|&j| outsecs[j].align).max().unwrap_or(0)
                     }
-                    // gp names no section start: hold back every boundary
-                    // the segment has.
+                    // gp names no section start, or any near it: hold back
+                    // every boundary the segment has, unless one of a page
+                    // is among them.
+                    None if near.iter().any(|&other| layout.page_between(i, other)) => return None,
                     None => drift.segment_of(i).map(|seg| drift.segment_align(seg))?,
                 };
                 Some((s.addr, s.addr + s.size, margin as i64))
             })
             .collect();
-        Self { gp: Some(gp as i64), secs }
+        let realigned = owner.map_or_else(Realigned::default, |index| drift.realigned(&outsecs[index]));
+        Self { gp: Some(gp as i64), secs, realigned }
     }
     /// Is `values[sym] + addend` within reach of `gp` — the whole symbol,
     /// not just its first byte, and with its section's margin held back?
@@ -201,6 +215,7 @@ impl GpWindow {
         let Some(&(start, _, margin)) = self.secs.iter().find(|&&(lo, hi, _)| addr >= lo && addr < hi) else {
             return false;
         };
+        let margin = margin.max(self.realigned.margin(gp as u64, addr) as i64);
         let size = obj.symbols.get(i).map_or(0, |s| s.st_size) as i64;
         let v = (addr as i64).wrapping_add(addend).wrapping_sub(gp);
         v.saturating_sub(margin) >= -2048
@@ -228,7 +243,7 @@ pub struct RelaxLayout<'a, 'link> {
     tp_addr: u64,
     /// Where RELRO ends, when the link has any: a page boundary.
     relro_end: Option<u64>,
-    drift: &'a Drift,
+    drift: &'a Drift<'a>,
     /// A shared library's PLT entry for (file, global offset): where a call
     /// to a preemptible export lands, as the relocation writer resolves it.
     plt: Option<&'a (dyn Fn(usize, usize) -> Option<u64> + Sync)>,
@@ -237,6 +252,54 @@ pub struct RelaxLayout<'a, 'link> {
     /// Each file's `$x<isa>` mapping symbols, built on its first compressible
     /// call: where `.option norvc` turned compression off (see `IsaMap`).
     isa: &'a [bald_par::Once<IsaMap>],
+}
+
+impl RelaxLayout<'_, '_> {
+    /// Whether a page boundary keeps sections `a` and `b` apart: another
+    /// segment, or the end of RELRO.
+    fn page_between(&self, a: usize, b: usize) -> bool {
+        let segment = self.drift.segment_of(a);
+        let relro = |index: usize| self.relro_end.is_some_and(|end| self.outsecs[index].addr < end);
+        segment.is_none() || segment != self.drift.segment_of(b) || relro(a) != relro(b)
+    }
+
+    /// Whether what starts where the empty section `empty` does still will
+    /// after relaxation: none of it is aligned to more than that section is,
+    /// and no page boundary or script comes in between.
+    fn empty_stays_at(&self, empty: usize) -> bool {
+        let section = &self.outsecs[empty];
+        // RELRO ends before the first section that is not part of it, empty
+        // or not: only one that may be part of it can stay behind.
+        let may_be_relro = [false, true].into_iter().any(|lld| in_relro_for(section, true, lld));
+        let placed = || {
+            self.outsecs
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.flags & SHF_ALLOC != 0 && !(s.flags & SHF_TLS != 0 && s.is_nobits()))
+        };
+        let before = placed()
+            .filter(|(_, s)| s.size != 0 && s.addr + s.size <= section.addr)
+            .max_by_key(|(_, s)| s.addr + s.size);
+        let Some((before, _)) = before.filter(|_| !self.drift.pinned()) else { return false };
+        let segment = self.drift.segment_of(before);
+        placed().filter(|(_, s)| s.addr == section.addr).all(|(i, s)| {
+            // Only sections with contents belong to a segment.
+            let together = if may_be_relro {
+                !self.page_between(before, i)
+            } else {
+                segment.is_some() && segment == self.drift.segment_of(i)
+            };
+            s.align <= section.align && (s.size == 0 || together)
+        })
+    }
+
+    /// By less than what the distance between sections `a` and `b` can change.
+    fn drift_between(&self, a: usize, b: usize) -> u64 {
+        match self.drift.segment_of(a).filter(|_| !self.page_between(a, b)) {
+            Some(segment) => self.drift.segment_align(segment),
+            None => self.drift.across(),
+        }
+    }
 }
 
 /// An object's ISA mapping symbols as (section, offset, has C), sorted;
@@ -313,11 +376,11 @@ pub fn plan_layout<'link>(
     par: &bald_par::Par,
     (files, resolution): (&[FileRef<'link>], &Resolution<'link>),
     layout: &Layout<'link>,
-    (pinned, relax): (bool, bool),
+    (pinned, relax, script): (bool, bool, Option<&Sections>),
     plt: Option<&(dyn Fn(usize, usize) -> Option<u64> + Sync)>,
     folds: &[SectionFold],
 ) -> anyhow::Result<Deletions> {
-    let drift = Drift::of(layout, pinned);
+    let drift = Drift::of(layout, pinned, script);
     let mut icf = vec![Vec::new(); if folds.is_empty() { 0 } else { files.len() }];
     for fold in folds {
         for id in [fold.removed(), fold.representative()] {
@@ -454,7 +517,7 @@ impl Agreement {
                         && tp_reachable(
                             values,
                             layout.symbol_flags[section.file.index()],
-                            layout.tp_addr,
+                            (layout.tp_addr, layout.drift.tls_margin()),
                             r.sym(),
                             r.r_addend,
                         )
@@ -615,7 +678,8 @@ impl Section<'_, '_, '_> {
     }
 
     /// Whether the output section `sym` is defined in starts at `start`, or
-    /// is not told by its input section alone.
+    /// is not told by its input section alone. An empty one there is not the
+    /// section whose bytes are, and has to be sure to stay with it.
     #[cold]
     #[inline(never)]
     fn lies_in_section_at(&self, sym: usize, start: u64) -> bool {
@@ -624,7 +688,10 @@ impl Section<'_, '_, '_> {
                 let section = self.layout.files[file].sym_real_section(index)?;
                 self.layout.placements[file].get(section.index())?.out_sec.output_section()
             })
-            .is_none_or(|id| self.layout.outsecs[id.index()].addr == start)
+            .is_none_or(|id| {
+                let section = &self.layout.outsecs[id.index()];
+                section.addr == start && (section.size != 0 || self.layout.empty_stays_at(id.index()))
+            })
     }
 
     /// The file and symbol table index of the section symbol `sym` names.

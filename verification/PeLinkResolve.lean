@@ -1,11 +1,11 @@
 import PeLinkInput
-import CoreLinkTable
-import CoreLinkSearch
+import CoreLinkWalk
 import CoreLinkCommand
 
 /-! Choose the files that take part and one definition for each global name.
-The core keeps the table and searches the libraries. This module says what
-COFF symbols offer and how COMDAT groups compete. -/
+The core keeps the table and loads library members when names ask for them. This
+module says what COFF symbols offer, how COMDAT groups compete and in which order
+files are read, which is LLD's. -/
 namespace PeLink
 open CoreLink
 open Std
@@ -96,29 +96,16 @@ def ObjectFile.summary (o : ObjectFile) (lost : HashSet Nat) : Summary Claim :=
   ⟨o.path,(rows.filterMap (o.offer lost)).toArray,(rows.filterMap fun k =>
     (o.symbols[k]?.filter Symbol.needs).map fun s => ⟨s.name,k,true,true⟩).toArray⟩
 
-/-- Names that the object's `.drectve` text asks for with `/include:`. -/
-def ObjectFile.includes (o : ObjectFile) : List String :=
+/-- What the object's `.drectve` text gives for an option. -/
+def ObjectFile.values (o : ObjectFile) (option : String) : List String :=
+  let size := option.length+2
   (o.directives.flatMap Command.splitWindows).filterMap fun arg =>
-    if ["/include:","-include:"].contains (arg.take 9).toString.toLower then some (arg.drop 9).toString else none
+    if [s!"/{option}:",s!"-{option}:"].contains (arg.take size).toString.toLower then some (arg.drop size).toString else none
 
 /-- Row 0 is the address slot and row 1 the function or constant itself. -/
 def ImportFile.summary (i : ImportFile) : Summary Claim :=
   let slot : Offer Claim := ⟨"__imp_" ++ i.symbol,0,.imported⟩
   ⟨i.path,if i.kind == .data then #[slot] else #[slot,⟨i.symbol,1,.imported⟩],#[]⟩
-
-inductive Candidate where
-  | object (file : ObjectFile) (always : Bool) (summary : Summary Claim)
-  | import (file : ImportFile) (always : Bool) (summary : Summary Claim)
-  | other (path reason : String) (always : Bool)
-
-def Input.candidates (always : Bool) : Input → List Candidate
-  | .object f => [.object f always (f.summary {})]
-  | .import f => [.import f always f.summary]
-  | .other path reason => [.other path reason always]
-  | .archive _ members whole => go whole members.toList
-where go (always : Bool) : List Input → List Candidate
-  | [] => []
-  | x::xs => x.candidates always ++ go always xs
 
 /-- A file of the link. -/
 inductive Loaded where
@@ -136,27 +123,136 @@ structure Resolved where
 
 namespace Resolved
 
-def wants (r : Resolved) : Candidate → Bool
-  | .object _ always s | .import _ always s => always || r.table.wants s
-  | .other _ _ always => always
-
 def ask (r : Resolved) (names : List String) : Result Resolved := do
   return {r with table := ← r.table.need (names.map fun name => ⟨name,0,true,true⟩), roots := names ++ r.roots}
 
-def load (r : Resolved) : Candidate → Result Resolved
-  | .object f _ s => do
-    let lost := f.losers r.table
-    let table ← r.table.add Claim.join (if lost.isEmpty then s else f.summary lost)
-    ask {r with table, files := r.files.push (.object f)} f.includes
-  | .import f _ s => return {r with table := ← r.table.add Claim.join s, files := r.files.push (.import f)}
-  | .other path reason _ => .error s!"{path}: {reason}"
+def load (r : Resolved) : Input → Result Resolved
+  | .object f => do
+    let table ← r.table.add Claim.join (f.summary (f.losers r.table))
+    ask {r with table, files := r.files.push (.object f)} (f.values "include")
+  | .import f => return {r with table := ← r.table.add Claim.join f.summary, files := r.files.push (.import f)}
+  | .other path reason => .error s!"{path}: {reason}"
+  | .archive path .. => .error s!"{path}: a library inside another library"
 
-def search : Search Resolved Candidate := ⟨wants,load⟩
+end Resolved
 
-/-- Resolve everything as one group, since Windows linkers go back to
-earlier libraries. `roots` are names that the command line asks for. -/
-def run (inputs : List Input) (roots : List String) : Result Resolved := do
-  search.run (← ask {} roots) [inputs.map (·.candidates true)]
+/-- `/alternatename:A=B`: `A` means `B` when no file defines it. -/
+def alternate (names : String × String) : ObjectFile :=
+  ⟨s!"</alternatename:{names.1}={names.2}>",some .x64,#[],
+    #[⟨names.1,.undefined,0,105,false,some ⟨1,3⟩⟩,⟨names.2,.undefined,0,2,false,none⟩],[],0⟩
+
+/-- What a link consists of. -/
+structure Request where
+  inputs : List Input
+  /-- Names that are asked for before any file is read. -/
+  includes : List String := []
+  /-- Libraries that files ask for with `/defaultlib:`, and the position here for
+  each spelling. A name without a position asks for nothing. -/
+  libraries : List Input := []
+  positions : HashMap String Nat := {}
+  /-- Those that the command line asks for. They come after all inputs. -/
+  defaults : List String := []
+  /-- Names that are asked for when all that has been read. -/
+  entry : List String := []
+  /-- `/alternatename:` on the command line. -/
+  alternates : List (String × String) := []
+  deriving Inhabited
+
+/-- LLD keeps a queue. Its work is done in order, and a library member goes
+to the end when a name asks for it. -/
+inductive Task where
+  | load (file : Input)
+  /-- A library is read: the names of its symbol index, each with a member. -/
+  | offer (rows : List (String × Nat))
+  | ask (names : List String)
+  | libraries (names : List String)
+  /-- Let the names that are still missing mean something else. -/
+  | alternates
+
+structure Choosing where
+  resolved : Resolved := {}
+  suppliers : Suppliers := {}
+  /-- Members of the pool that stand for a whole library. -/
+  libraries : HashMap String Nat := {}
+  alternates : List (String × String) := []
+
+namespace Choosing
+
+def load (c : Choosing) (x : Input) : Result (Choosing × List Nat) := do
+  let r ← c.resolved.load x
+  let asks := fun names => names.flatMap (r.table.supplier c.suppliers)
+  match x with
+  | .object o =>
+    let c := {c with resolved := r, alternates := c.alternates ++ (o.values "alternatename").filterMap fun v =>
+      match v.splitOn "=" with | [a,b] => some (a,b) | _ => none}
+    return (c,asks ((o.symbols.filter Symbol.needs).toList.map (·.name)) ++ asks (o.values "include") ++
+      (o.values "defaultlib").filterMap (c.libraries[·]?))
+  | _ => return ({c with resolved := r},[])
+
+/-- LLD goes through these names in order. -/
+def substitute (c : Choosing) : List (String × String) → Result (Choosing × List Nat)
+  | [] => .ok (c,[])
+  | a::as => do
+    if c.resolved.table.missing a.1 then
+      let (c,asked) ← c.load (.object (alternate a))
+      let (c,more) ← c.substitute as
+      return (c,asked ++ more)
+    else c.substitute as
+
+def step (c : Choosing) : Task → Result (Choosing × List Nat)
+  | .load x => c.load x
+  | .offer rows =>
+    let (suppliers,asked) := c.resolved.table.offer c.suppliers rows
+    .ok ({c with suppliers},asked)
+  | .ask names => do
+    let r ← c.resolved.ask names
+    return ({c with resolved := r},names.flatMap (r.table.supplier c.suppliers))
+  | .libraries names => .ok (c,names.filterMap (c.libraries[·]?))
+  | .alternates => c.substitute (c.alternates.mergeSort fun a b => !decide (b.1 < a.1))
+
+def walk : Walk Choosing Task := ⟨step,false⟩
+
+/-- A name can get its meaning from a member that brings alternates of its own. -/
+def settle : Nat → Choosing → Pool Task → Result Resolved
+  | 0, _, _ => .error "files keep adding alternate names"
+  | fuel+1, c, pool => do
+    let (d,pool) ← walk.run c pool [.alternates]
+    if d.resolved.files.size == c.resolved.files.size then return d.resolved else settle fuel d pool
+
+end Choosing
+
+/-- The names by which a library's index lists a member. -/
+def Input.names : Input → List String
+  | .object f => (f.summary {}).offers.toList.map (·.name)
+  | .import f => f.summary.offers.toList.map (·.name)
+  | _ => []
+
+/-- Put the members of a library into the pool. Gives the work of reading the input. -/
+def Input.shelve (pool : Pool Task) : Input → Pool Task × List Task
+  | .archive _ members whole sorted =>
+    if whole then (pool,members.toList.map .load) else
+    let rows := (members.toList.mapIdx fun k m => m.names.map (·,pool.size+k)).flatten
+    (pool ++ members.map fun m => some [.load m],
+      [.offer (if sorted then rows.mergeSort fun a b => !decide (b.1 < a.1) else rows)])
+  | x => (pool,[.load x])
+
+/-- Read all inputs, then what they still need. Windows linkers go back to
+earlier libraries. -/
+def Resolved.run (q : Request) : Result Resolved := do
+  let (pool,work) := q.inputs.foldl (init := (#[],[])) fun (pool,work) x =>
+    let (pool,new) := x.shelve pool
+    (pool,new::work)
+  let (pool,places) := q.libraries.foldl (init := (pool,#[])) fun (pool,places) x =>
+    let (pool,new) := x.shelve pool
+    (pool.push (some new),places.push pool.size)
+  let libraries := q.positions.fold (init := {}) fun m name i => (places[i]?).elim m (m.insert name)
+  let c : Choosing := {libraries, alternates := q.alternates}
+  let (c,pool) ← Choosing.walk.run c pool (.ask q.includes :: work.reverse.flatten)
+  let (c,pool) ← Choosing.walk.run c pool [.libraries q.defaults]
+  let (c,pool) ← Choosing.walk.run c pool [.ask q.entry]
+  c.settle 1024 pool
+
+namespace Resolved
 
 /-- Follow a symbol to its definition: a file and a row in its symbols. None
 if nothing defines it. -/

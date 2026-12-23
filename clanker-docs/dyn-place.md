@@ -58,11 +58,15 @@ the addition in range. `lazy_branch` covers conditional demand.
 The pass controller compares segment counts, section address pairs,
 symbol values, symbol owners and COMMON placement along with header and
 RELRO feedback. `stable` characterizes the Rust settlement test.
-`reserve` and `two_cycle` prove the segment floor update bounds the
-next reservation and stabilizes the request on a two-cycle. `replay`
-applies to arbitrary pass measurements and checks the returned result
-against the last measured pass and preceding snapshot. It also proves
-that success clears any required LLD header deficit. With no explicit
+The LOADs and the other headers each have a `Reserve`, which covers a
+count equal to its request, or a smaller one once it has a floor
+(`Reserve.covered`). `reserve` and `two_cycle` prove the floor update
+bounds the next reservation and stabilizes the request on a two-cycle.
+`replay` applies to arbitrary pass measurements and checks the returned
+result against the last measured pass and preceding snapshot. It also
+proves that the table has room for both counts and that success clears
+any required LLD header deficit. `ScriptPass` checks the Rust `covers`
+and `next`, and which reserve and counts the pass gives them. With no explicit
 PHDRS list, `ScriptPass.fitsTable` checks the fallback count in
 the extracted plan. It takes the smaller of the request and the count
 used to size the header table.

@@ -18,6 +18,10 @@ setup scripts. Only main saves them. Each job still checks the Charon
 pin and runs Lake to validate the library. When running locally, also run
 `lake build Aeneas.Control.Boolean Aeneas.Control.Branches` in the fork's `backends/lean` directory.
 
+The workflow runs nightly on main and for pull requests that touch its inputs.
+Pushes to main do not run it, because main is pushed to often; dispatch it to
+check main sooner.
+
 The runner creates fresh Lean modules in a temporary directory. Set
 `AENEAS_CARGO_TARGET_DIR` to an absolute directory dedicated to this
 nightly build to reuse Cargo dependencies. Target dependencies need
@@ -88,7 +92,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 139 Kani harnesses:
+The suite replaced 154 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -274,6 +278,42 @@ The suite replaced 139 Kani harnesses:
   [CompareGaps](../verification/aeneas/CompareGaps.lean): a contribution is unchanged
   exactly if the old output has the same bytes outside the windows, and the listed gaps
   are exactly those that differ. Relaxed sections, whose bytes moved, are not covered.
+- [ReferenceState](../verification/aeneas/ReferenceState.lean): after any run of
+  untyped references with GNU rules a global keeps its first strong reference, and
+  its definition, rank and other fields are as they were. `LinkBindingRefines`
+  proves the other half of the step, `select`, in the ELF suite.
+- [TokenStream](../verification/aeneas/TokenStream.lean): the jobserver client gives
+  back every byte that it read, in order, for any number of tokens (Kani checked
+  four), and after a passing failure offers the same byte again.
+- [DynamicFlags](../verification/aeneas/DynamicFlags.lean): `DT_FLAGS` and
+  `DT_FLAGS_1` for every architecture, any requested bits and a GOT of any size
+  (Kani checked two slots).
+- [LebUnsigned](../verification/aeneas/LebUnsigned.lean) and
+  [LebSigned](../verification/aeneas/LebSigned.lean): the LEB128 readers give the sum
+  of the digits, or the right error, and stop after the right byte, for any bytes (Kani
+  checked twelve). [LebShort](../verification/aeneas/LebShort.lean): the short reader
+  takes just the numbers of two or three bytes. Its generic wrapper is not extracted. A
+  unit test checks that it leaves the position to its fallback.
+- [ForwardCursor](../verification/aeneas/ForwardCursor.lean): the lookup that keeps a
+  cursor always finds the first item with a key, for any items and queries in any order
+  (Kani checked four of each).
+- [RaggedOrder](../verification/aeneas/RaggedOrder.lean): a set of table positions gives
+  each of them once in row and column order, whether it sorts or scans, for tables and
+  sets of any size (Kani checked four entries).
+- [RevisionStamp](../verification/aeneas/RevisionStamp.lean): a cache's ledger revision
+  reads back, and the reader rejects a field with any one byte changed.
+  [CommandStamp](../verification/aeneas/CommandStamp.lean): a cache is certified only for
+  the command whose hash is both hashes of the link.
+- [ScatterSlots](../verification/aeneas/ScatterSlots.lean): the stable parallel
+  scatter gives every item its own slot. The slots cover the output, buckets are in
+  order, and equal buckets keep the input order, for any number of chunks, items and
+  buckets (Kani checked two chunks of two). `Plan::count` and
+  `PositionedRow::destinations` are not extracted. The proof covers the step they
+  share, `advance`, run over each chunk's buckets.
+- [MemberTrailer](../verification/aeneas/MemberTrailer.lean): the archive members
+  saved in a replacement record read back in order, for any number and length (Kani
+  checked two short ones). The reader accepts nothing but the empty trailer and what
+  the writer makes.
 - [ScalarEdits](../verification/aeneas/ScalarEdits.lean): the edits deferred by an
   incremental link name exactly the RELA records which differ, and replaying them
   gives the new records, for tables of any size (Kani checked two records).
@@ -341,7 +381,10 @@ job. Their proofs can use the definitions of a [reference linker](lean-linker-ro
 For example, `scripts/check-crates-aeneas.py --format wasm /path/to/aeneas [CRATE...]`
 reads [crates-aeneas-wasm.toml](../scripts/crates-aeneas-wasm.toml) and
 [crates-aeneas-wasm-mutations.tsv](../scripts/crates-aeneas-wasm-mutations.tsv).
-The other formats are `pe` and `macho`.
+The other formats are `pe` and `macho`. Three more catalogs use the same option
+for parts of Bald: `args` for command lines, `elf` for fresh ELF links and `relink`
+for incremental ones. Each is a CI job, so add new crates to one of
+these rather than to `crates-aeneas.toml`, whose job is the slowest.
 
 - A proof can import any module of `verification/`. The script compiles those once
   for both overflow modes. A module name must not exist in both directories.
@@ -563,6 +606,17 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
   symbols count `.reloc` once it exists.
   [FastFields](../verification/aeneas/FastFields.lean): the writers of one RVA or
   wrapping address do the same.
+  [FinalSections](../verification/aeneas/FinalSections.lean): some debug sections are
+  written again after `.reloc` is counted. Their SECTION fields do not
+  grow twice, for any fields and any disjoint ranges in any order.
+- [StepCache](../verification/aeneas/StepCache.lean): the steps that a section's
+  relocations share are never those of another section, even after the 32-bit
+  generation wraps. A symbol keeps its first two types and refuses the
+  others, which the caller puts in a hash map outside the proof.
+  [SectionNumbers](../verification/aeneas/SectionNumbers.lean): a header number must
+  fit 16 bits, while the field of an absolute symbol wraps. With `FinalSections`
+  this replaced three Kani harnesses. The one for the count had checked two fields
+  and three ranges.
 - [GnuReach](../verification/aeneas/GnuReach.lean): GNU ld's overflow check refuses
   exactly the i386 and x64 fields that integer arithmetic puts out of reach, and
   its REL32 fast path stores the exact displacement or leaves the file alone.
@@ -598,7 +652,8 @@ These parts of PE imports, exports and base relocations have no theorem:
   choose names and ordinals, or find spans, for the writers above, and work on whole
   `Prepared` links and hash maps.
 - `bald-pe-image-relocations` runs sections in parallel through shared raw memory and
-  looks symbols up in hash maps, which the fork cannot model. Each field it stores is
+  looks symbols up in hash maps, which the fork cannot model. `StepCache` covers only
+  its cache. Each field it stores is
   written by `bald-pe-fast-reloc` or, for range thunks and
   every other relocation, `bald-pe-write-reloc`.
 - The callers in `bald-pe-write-image`, `bald-pe-image-metadata`, `bald-pe-local-imports` and
@@ -659,6 +714,10 @@ These functions of the same part have no theorem yet. Tests cover them:
   image, and `pad_frames` in `bald-macho-incr-clear` pads a patched one. Both work on an
   `Overlay` of a mapped file. `pad_frames` writes the CIE that `UnwindPad` covers, but has its
   own loop to grow a record.
+- [FramePair](../verification/aeneas/FramePair.lean) covers the relocations that
+  `bald-macho-eh-prune` adds for a resolved frame pointer: the section that holds
+  the target, for any number of sorted atoms (Kani checked two), and every bit of
+  the pair. The reference has no such relocations.
 - `prune_eh_frame` and `resolve_cie_pointers` in `bald-macho-eh-prune` rewrite an
   input's `__eh_frame`. The reference has no definition of that yet, because it
   does not link DWARF frames before stream 45. They also change whole `MachoObject`s

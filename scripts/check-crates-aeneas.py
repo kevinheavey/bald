@@ -10,6 +10,11 @@ neither. Each edit in scripts/crates-aeneas-mutations.tsv is applied to a
 copy of its crate, must change the named observation as predicted and must
 leave the named theorem without a proof. With --format, the catalog is
 scripts/crates-aeneas-F.toml and the edits are in its own mutation file.
+
+With --try, CRATE is one crate of the workspace and the other names are its
+functions. The script only translates them and lists what Aeneas rejects:
+
+  scripts/check-crates-aeneas.py --try --keep out ~/aeneas gc-closure crate::drain_pre
 """
 
 import argparse
@@ -27,7 +32,7 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "verification/aeneas"
 REFERENCE = ROOT / "verification"
-FORMATS = ["pe", "macho", "wasm"]
+FORMATS = ["pe", "macho", "wasm", "args", "elf", "relink"]
 FIELDS = ["case", "crate", "file", "before", "after", "clean", "mutant", "module", "theorem"]
 TOOLCHAIN = "nightly-2026-11-25"
 AXIOMS = re.compile(r"(?:does not depend on any axioms|depends on axioms: "
@@ -294,6 +299,28 @@ class Mode:
         print(f"Rejected {case} in {module}.{theorem} (overflow checks {self.checks})", flush=True)
 
 
+def attempt(found, out, name, roots, include):
+    """Translate functions of one crate without a catalog entry. Return whether that worked."""
+    mode, cwd = Mode(True, found, out, out), out / "attempt"
+    mode.extract(name, {"roots": roots, "include": include}, cwd)
+    stem = name.replace("-", "_")
+    done = subprocess.run([str(found["aeneas"]), "-backend", "lean", "-all-computable", "-no-progress-bar",
+                           "-sequential", "-strict-joins", "-filter-trait-methods", "-dest", ".", f"{stem}.llbc"],
+                          cwd=cwd, env=mode.env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    log = re.sub(r"\x1b\[\d*m", "", done.stdout)
+    (cwd / "aeneas.log").write_text(log)
+    errors = re.findall(r"^\[Error\] (.*(?:\n(?!Source|\[).*)*)\n(?:Source: (.*))?", log, re.M)
+    for message, source in dict.fromkeys(errors):
+        print(f"{' '.join(message.split())}\n    {source}")
+    lean = "".join(path.read_text() for path in cwd.glob("*.lean"))
+    for item in re.findall(r"^axiom\s+(\S+)", lean, re.M):
+        print(f"no body: {item}")
+    if done.returncode < 0:
+        print(f"Aeneas was killed by signal {-done.returncode}, perhaps for lack of memory")
+    print(f"{name}: Aeneas exited with {done.returncode}")
+    return done.returncode == 0
+
+
 def tools(fork):
     fork = fork.resolve()
     lean_dir = fork / "backends/lean"
@@ -327,7 +354,24 @@ def main():
     parser.add_argument("--check", action="store_true", help="validate the catalogs without running the tools")
     parser.add_argument("--clean-only", action="store_true", help="skip the mutations")
     parser.add_argument("--keep", type=Path, help="write translations to this new directory and keep them")
+    parser.add_argument("--try", dest="attempt", action="store_true", help="only translate functions of one crate")
+    parser.add_argument("--include", action="append", default=[], metavar="PATTERN",
+                        help="with --try, also translate the bodies of these items of other crates")
     args = parser.parse_args()
+    if args.attempt:
+        if not args.fork or len(args.crates) < 2:
+            parser.error("--try needs the fork, a crate and a function")
+        name, *roots = args.crates
+        out = args.keep or Path(tempfile.mkdtemp(prefix="aeneas-try-"))
+        out.mkdir(parents=True, exist_ok=not args.keep)
+        try:
+            worked = attempt(tools(args.fork), out.resolve(), name.removeprefix("bald-"), roots, args.include)
+        except ValueError as error:
+            sys.exit(str(error))
+        finally:
+            if not args.keep:
+                shutil.rmtree(out)
+        sys.exit(not worked)
     crates, rows = catalog(args.format)
     if args.check:
         return

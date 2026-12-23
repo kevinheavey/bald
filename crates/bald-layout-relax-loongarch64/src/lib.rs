@@ -53,6 +53,7 @@ use bald_reloc_scan_loongarch64::{
     TlsDescForm, pcrel_linktime_const, relaxable, relaxable_got_load, relaxable_pcala, tlsdesc_form,
 };
 use bald_resolve_types::{Definition, Resolution};
+use bald_script_sections::Sections;
 
 /// Distances a `pcalau12i` pair surely reaches whatever the page offsets
 /// of both ends: its page delta is 20 bits signed, of the target plus
@@ -79,7 +80,7 @@ pub struct RelaxInputs<'a, 'link> {
     got: &'a GotTable,
     got_addr: u64,
     tp_addr: u64,
-    drift: &'a Drift,
+    drift: &'a Drift<'a>,
     /// Inputs lie in `--incremental` growth slots.
     incremental: bool,
 }
@@ -90,7 +91,7 @@ impl<'a, 'link> RelaxInputs<'a, 'link> {
         resolution: &'a Resolution<'link>,
         layout: &'a Layout<'link>,
         relax: bool,
-        drift: &'a Drift,
+        drift: &'a Drift<'a>,
     ) -> Self {
         Self {
             files,
@@ -397,7 +398,9 @@ fn plan_section(
             R_LARCH_TLS_LE_HI20_R | R_LARCH_TLS_LE_ADD_R
                 if (rtype == R_LARCH_TLS_LE_HI20_R || tls_le.movable(relas, i))
                     && !matches!(cx.global(sym), Some(Definition::LinkerDefined))
-                    && cx.tp_offset(sym, addend).is_some_and(|v| (-2048..2048).contains(&v)) =>
+                    && cx
+                        .tp_offset(sym, addend)
+                        .is_some_and(|v| reaches(v, inputs.drift.tls_margin(), -2048, 2048)) =>
             {
                 remove(4, &mut deleted);
             }
@@ -445,7 +448,9 @@ fn plan_section(
             }
             R_LARCH_TLS_DESC_LD
                 if cx.descriptor_form(sym) == TlsDescForm::LocalExec
-                    && cx.tp_offset(sym, addend).is_some_and(|v| (0..0x1000).contains(&v)) =>
+                    && cx
+                        .tp_offset(sym, addend)
+                        .is_some_and(|v| v >= 0 && reaches(v, inputs.drift.tls_margin(), i64::MIN, 0x1000)) =>
             {
                 remove(4, &mut deleted);
             }
@@ -480,9 +485,9 @@ pub fn plan_layout<'link>(
     resolution: &Resolution<'link>,
     layout: &Layout<'link>,
     relax: bool,
-    pinned: bool,
+    (pinned, script): (bool, Option<&Sections>),
 ) -> Result<Deletions> {
-    let drift = Drift::of(layout, pinned);
+    let drift = Drift::of(layout, pinned, script);
     let inputs = RelaxInputs::from_layout(files, resolution, layout, relax, &drift);
     plan(par, inputs)
 }

@@ -84,24 +84,34 @@ structure Gathered where
   resolved : Resolved
   deriving Inhabited
 
-/-- `paths` were read already, and `extra` holds names that got an alternate. -/
-def gatherFrom [Disk m] (j : Job) : Nat → List Input → List String → List String → m Gathered
-  | 0, _, _, _ => Disk.fail "object files keep asking for more libraries"
-  | fuel+1, inputs, paths, extra => do
+/-- A library that a file asks for, by the name that it uses. `path` was read
+already if it is on the command line. -/
+structure Named where
+  name : String
+  path : String
+
+/-- `paths` are the files on the command line, `libraries` the others read so
+far, by path, and `names` the libraries asked for so far. -/
+def gatherFrom [Disk m] (inputs : List Input) (paths : List String) (j : Job) :
+    Nat → List (String × Input) → List Named → m Gathered
+  | 0, _, _ => Disk.fail "object files keep asking for more libraries"
+  | fuel+1, libraries, names => do
     let (entry,subsystem) ← Disk.lift (start j inputs)
-    let r ← Disk.lift (Resolved.run inputs (entry :: j.roots.toList))
+    let positions := names.foldl (init := {}) fun m n =>
+      (libraries.findIdx? (·.1 == n.path)).elim m (m.insert n.name)
+    let r ← Disk.lift (Resolved.run {
+      inputs, positions, libraries := libraries.map (·.2), includes := j.roots.toList, defaults := wantedDefaults j
+      entry := [entry], alternates := j.alternates.toList })
     let k ← Disk.lift (directed j r)
-    let news ← (wantedDefaults k).mapM (findDefault k)
-    let news := (news.filter (!paths.contains ·)).eraseDups
-    let undefined := r.table.undefined
-    let names := (k.alternates.toList.filter fun a => undefined.contains a.1 && !extra.contains a.1)
-    let names := names.foldl (fun done a => if done.any (·.1 == a.1) then done else done ++ [a]) []
-    if news.isEmpty && names.isEmpty && k.entry == j.entry && k.subsystem == j.subsystem then
+    let news ← ((wantedDefaults k).eraseDups.filter fun name => !names.any (·.name == name)).mapM fun name => do
+      return ({ name, path := ← findDefault k name } : Named)
+    if news.isEmpty && k.entry == j.entry && k.subsystem == j.subsystem then
       return ⟨{ k with subsystem := some subsystem },entry,r⟩
-    let more ← news.mapM fun p => do readInput p (← Disk.read p)
-    -- Options that files give are read again in the next round.
-    gatherFrom { j with entry := k.entry, subsystem := k.subsystem } fuel (names.map (.object ∘ alternate) ++ inputs ++ more)
-      (paths ++ news) (extra ++ names.map (·.1))
+    let unread := (news.map (·.path)).eraseDups.filter fun p => !paths.contains p && !libraries.any (·.1 == p)
+    let more ← unread.mapM fun p => do return (p,← readInput p (← Disk.read p))
+    -- Files that name a library are read again, now that it is there.
+    let j := { j with entry := k.entry, subsystem := k.subsystem }
+    gatherFrom inputs paths j fuel (libraries ++ more) (names ++ news)
 
 def gather [Disk m] (j : Job) : m Gathered := do
   let files ← j.inputs.toList.mapM fun o => do
@@ -115,6 +125,6 @@ def gather [Disk m] (j : Job) : m Gathered := do
     | some i => done.modify i fun f => (path,f.2 || whole)
     | none => done.push (path,whole)
   let inputs ← files.toList.mapM fun (p,whole) => do readInput p (← Disk.read p) whole
-  gatherFrom j 64 (.object (linker j.style) :: inputs) (files.toList.map (·.1)) []
+  gatherFrom (.object (linker j.style) :: inputs) (files.toList.map (·.1)) j 64 [] []
 
 end PeLink.Link

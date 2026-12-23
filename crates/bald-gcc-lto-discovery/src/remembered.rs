@@ -45,9 +45,9 @@ fn slot(driver: &str, file: &str) -> Option<(PathBuf, String)> {
         canonical.display(),
         compiler_path.to_string_lossy()
     );
-    let hash = key.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-    });
+    let hash = key
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3));
     let root = bald_default_cache::user_cache_root()?;
     Some((root.join("bald").join("discovery").join(format!("{driver}-{hash:016x}")), key))
 }

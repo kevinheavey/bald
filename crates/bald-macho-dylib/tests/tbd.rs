@@ -247,3 +247,24 @@ fn json_stubs_with_the_version_last_are_recognised() {
     assert_eq!(library.install_name, "/usr/lib/libsorted.dylib");
     assert_eq!(library.exports, [b"_f".to_vec()]);
 }
+
+/// YAML may write an entry, or the whole list, on one line in braces.
+#[test]
+fn flow_style_entries_are_read() {
+    let head = "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\ninstall-name: /lib\n";
+    let block = "exports:\n  - targets: [ arm64-macos ]\n    symbols: [ _a, _b ]\n    weak-symbols: [ _w ]\n";
+    let entry = "{ targets: [ arm64-macos ], symbols: [ _a, '_b' ], weak-symbols: [ _w ] }";
+    let names = |body: &str| {
+        let dylib = parse(&format!("{head}{body}...\n")).unwrap();
+        let mut names = [dylib.exports, dylib.weak_exports];
+        names.iter_mut().for_each(|names| names.sort());
+        names
+    };
+    let expected = names(block);
+    assert_eq!(expected, [vec![&b"_a"[..], b"_b", b"_w"], vec![b"_w"]]);
+    for flow in
+        [format!("exports: [ {entry} ]\n"), format!("exports:\n  - {entry}\n"), format!("exports:\n  [ {entry} ]\n")]
+    {
+        assert_eq!(names(&flow), expected, "{flow}");
+    }
+}

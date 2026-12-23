@@ -159,7 +159,7 @@ theorem byte_exact {x : Image} {b : ByteArray} (h : Facts x b) {p : Placed} (mem
   rw [← wipe_outside _ _ _ out,h.copied p mem stored,wipe_outside _ _ _ out]
 
 def link (base : Nat) (collect : Bool) (inputs : List Input) (roots : List String) : Result Image := do
-  let r ← Resolved.run inputs roots
+  let r ← Resolved.run {inputs, includes := roots}
   if let name::_ := r.table.undefined then throw s!"undefined symbol {name}"
   arrange base r (r.live collect)
 

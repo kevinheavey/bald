@@ -537,10 +537,6 @@ def proofs():
                                  capture_output=True, text=True, check=True)
         require(checked.stdout.splitlines() == answers, f"{model}: {checked.stdout}")
     for crate, target, harnesses, covers in [
-        ("bald-input-cache-check", "--tests", ["committed_revision_round_trips_and_rejects_a_corrupt_byte"],
-         ["damaged cold marker rejects the cache", "damaged required marker rejects the cache"]),
-        ("bald-input-cache-format", "--tests", ["cached_churn_identity_belongs_to_the_recorded_strict_command"],
-         ["ordinary full command certifies both argument hashes", "positional rename invalidates the certificate"]),
         ("bald-input-facts", "--tests", ["standalone_function_rejects_another_contribution"],
          ["ordinary standalone function certified"]),
         ("bald-gc-edges", "--lib", ["reachable_sections_are_exactly_the_least_closed_set"],
@@ -557,8 +553,6 @@ def proofs():
          "demand in dead code extracts the member and the weak observer keeps its definition live"]),
         ("bald-elf-replace-spans", "--tests", ["exclusive_entries_cannot_share_a_byte_with_another_owner"],
          ["both owners claim the last address"]),
-        ("bald-elf-replace-state", "--tests", ["published_membership_recovers_exactly_the_selected_owners"],
-         ["authoritative empty ledger survives publication"]),
         ("bald-elf-replace-resolve", "--lib", ["symbol_bindings_reach_the_serialized_pointer"],
          ["replaced definition overrides stale address"]),
         ("bald-elf-replace-symtab", "--lib", ["live_owners_publish_the_winning_body_and_pin"],

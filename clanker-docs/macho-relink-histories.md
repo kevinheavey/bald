@@ -8,9 +8,8 @@ their [runtime tables](macho-runtime.md) judging every cached file.
 
 ## What it covers
 
-Programs in C for arm64 and x86-64, and for arm64 also programs of
-rustc-like codegen units, C++ programs, and C++ dylibs with a program that uses
-them. They have
+Programs in C and C++ for arm64 and x86-64, and for arm64 also programs of
+rustc-like codegen units and C++ dylibs with a program that uses them. They have
 
 - weak and hidden definitions, overrides, COMMONs, thread-locals, archives,
   symlinked inputs and debug maps;
@@ -47,17 +46,18 @@ The image checker found the weak definition and the runtime checker the
 frames. The comparison with a fresh link found the selectors.
 
 These differences from a fresh link are allowed: with `-dead_strip`, a patch
-keeps functions a fresh link drops; and a GOT slot that nothing loads any
+keeps functions and data a fresh link drops, with their fixups; and a GOT slot that nothing loads any
 more may stay bound to a name the image defines.
 
 ## Runs
 
-Each seed is 300 edits, or fewer where the fuzzer stopped it at a difference. Both runs used four cores.
+Each seed is 300 edits, or fewer where the fuzzer stopped it at a difference. The runs used four cores.
 
 | Seeds from | Minutes | Patches | Found |
 | --- | --- | --- | --- |
 | 4000 | 45 | 4,055 | The weak lookup, and mistakes in the comparison |
 | 5000 | 45 | 4,717 | The selectors, the lease, and mistakes in the comparison |
+| 6000 | 63 | 9,508 | The fixups of kept data, which the comparison now allows |
 
 The seeds that stopped pass since the fixes. The frames were found by a shorter run before these.
-A longer run with new seeds has not finished yet.
+Another run with new seeds has not finished yet.

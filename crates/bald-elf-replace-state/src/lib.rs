@@ -293,7 +293,7 @@ impl Writer {
 
 /// The absence of the entire trailer denotes a legacy state. A known
 /// empty selection writes an explicit zero count.
-pub fn write_members(selected: Option<&[impl AsRef<[u8]>]>, mut write: impl FnMut(&[u8])) {
+pub fn write_members(selected: Option<&[impl AsRef<[u8]>]>, write: &mut impl FnMut(&[u8])) {
     if let Some(members) = selected {
         write(&(members.len() as u64).to_le_bytes());
         for key in members {
@@ -306,7 +306,7 @@ pub fn write_members(selected: Option<&[impl AsRef<[u8]>]>, mut write: impl FnMu
 
 /// Visit the exact owner keys stored in the trailing member list. A
 /// missing trailer returns false and an authoritative empty list returns true.
-pub fn read_members<'a>(trailer: &'a [u8], mut key: impl FnMut(&'a [u8]) -> Option<()>) -> Option<bool> {
+pub fn read_members<'a>(trailer: &'a [u8], key: &mut impl FnMut(&'a [u8]) -> Option<()>) -> Option<bool> {
     let mut r = Reader(trailer);
     if r.0.is_empty() {
         return Some(false);
@@ -638,7 +638,7 @@ impl State {
             w.bytes(key.as_bytes());
             w.u64(*hash);
         }
-        write_members(self.selected_members.as_deref(), |bytes| w.0.extend_from_slice(bytes));
+        write_members(self.selected_members.as_deref(), &mut |bytes| w.0.extend_from_slice(bytes));
         let (id, check) = bald_input_cache_check::blob_identity(&w.0);
         w.0.extend_from_slice(&check.to_le_bytes());
         (w.0, id)
@@ -752,7 +752,7 @@ impl State {
         }
         state.unchanged = std::sync::Arc::new(unchanged);
         let mut members = Vec::new();
-        if read_members(r.0, |key| {
+        if read_members(r.0, &mut |key| {
             members.push(std::str::from_utf8(key).ok()?.to_owned());
             Some(())
         })? {

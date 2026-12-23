@@ -74,9 +74,18 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
         return Ok(ParseAction::Handled);
     }
     let lld = state.common.mode.lld() || state.pe.lld_link;
-    Ok(if bald_args_parse_pe::handle((arg, spelling), argv, lld, state.gnu_pe_i386, &mut *state.pe, state.pe_size_errors)? {
-        ParseAction::Handled
-    } else {
-        ParseAction::Unrecognized
-    })
+    Ok(
+        if bald_args_parse_pe::handle(
+            (arg, spelling),
+            argv,
+            lld,
+            state.gnu_pe_i386,
+            &mut *state.pe,
+            state.pe_size_errors,
+        )? {
+            ParseAction::Handled
+        } else {
+            ParseAction::Unrecognized
+        },
+    )
 }

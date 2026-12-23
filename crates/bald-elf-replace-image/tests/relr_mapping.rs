@@ -70,9 +70,8 @@ fn repeated_tags_keep_the_first_destination_above_four_gib() {
         let row = |tag, value| Dyn { tag, value };
         let first = first as u64;
         let last = last as u64;
-        let d = Dynamic {
-            entries: vec![(start, row(first, 1)), (start + 16, row(first, 2)), (start + 32, row(last, 3))],
-        };
+        let d =
+            Dynamic { entries: vec![(start, row(first, 1)), (start + 16, row(first, 2)), (start + 32, row(last, 3))] };
         assert_eq!(d.get(first), Some((start, 1)));
         assert_eq!(d.get(last), Some((start + 32, 3)));
     }

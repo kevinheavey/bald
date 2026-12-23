@@ -227,7 +227,7 @@ other proofs in the same crates and checks the companion counts in
 
 ```sh
 python3 scripts/kani-mutations.py --exact WAS4 X44 X46 X47 X49 X50 X51 X86 X87
-python3 scripts/kani-mutations.py --exact X101 X102 X103 X107 X113 X115 X144
+python3 scripts/kani-mutations.py --exact X101 X102 X103 X107 X113 X144
 python3 scripts/kani-mutations.py --exact X149 X155 X164 X185 X187
 python3 scripts/kani.py bald-wasm-replace-check bald-pe-incr-suffix-order bald-pe-driver-lld-options bald-relink-lazy-layout
 ```

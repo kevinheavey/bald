@@ -59,7 +59,8 @@ that they then satisfy `Sound`. No proof assumes that the writer is right.
 exported, it is the one that dyld chooses for all images.
 
 The proofs do not cover the command line. That the options mean what `ld` documents, that the
-right files were found and that resolution follows ld64's order is only tested.
+right files were found and that resolution follows LLD's
+[order](lean-link-core.md#in-the-order-of-demand) is only tested.
 
 ## Choices
 

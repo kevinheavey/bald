@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-par.workspace = true
 memchr.workspace = true
 bald-reloc-records.workspace = true
+bald-layout-builtin-segments.workspace = true
 bald-layout-placement.workspace = true
 anyhow.workspace = true
 rayon.workspace = true
@@ -24,6 +25,7 @@ bald-layout-types.workspace = true
 bald-resolve-types.workspace = true
 bald-riscv-encoding.workspace = true
 bald-riscv-pcrel-pairs.workspace = true
+bald-script-sections.workspace = true
 
 [lints]
 workspace = true

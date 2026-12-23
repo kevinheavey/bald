@@ -319,6 +319,8 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
             let forced = std::iter::from_fn(|| unselected.pop()).find(|&(member, _)| extraction.select_member(member));
             let selected_member = match forced {
                 Some((member, id)) => {
+                    // wasm-ld has this member before it decides what to wrap.
+                    (wraps, wrappers) = (opts.wrap.resolve(), Default::default());
                     selected_for[member] = Some(id);
                     Some(member)
                 }

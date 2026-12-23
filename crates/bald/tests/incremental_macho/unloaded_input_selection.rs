@@ -80,6 +80,31 @@ fn unused_archive_members_can_become_objc_roots() {
     }
 }
 
+/// Any Objective-C file has an `__objc_imageinfo`, and a Swift one sections
+/// of its own: neither says whether `-ObjC` loaded the member before.
+#[test]
+fn unused_objc_and_swift_members_can_become_roots() {
+    skip_unless!(have_arm64_clang());
+    let info = ".section __DATA,__objc_imageinfo,regular,no_dead_strip\n.long 0,64\n";
+    let sections = ["__DATA,__objc_catlist", "__DATA,__objc_classlist", "__TEXT,__swift5_types"];
+    for (incremental, section) in [false, true].into_iter().flat_map(|i| sections.map(|section| (i, section))) {
+        for new_member in [false, true] {
+            let t = Project::new();
+            t.compile("anchor", "arm64", ".text\n.globl _anchor\n_anchor: ret\n");
+            let ordinary = format!("{info}.data\n.globl _unused\n_unused: .quad 42\n");
+            t.compile("unused", "arm64", &ordinary);
+            t.archive();
+            t.agrees(&["anchor.o", "libunused.a", "-ObjC"], incremental);
+            let name = if new_member { "extra" } else { "unused" };
+            let info = if new_member { "" } else { info };
+            t.compile(name, "arm64", &format!("{info}.section {section}\n.globl _{name}\n_{name}: .quad 42\n"));
+            let member = format!("{name}.o");
+            success(command_in("llvm-ar", t.path()).args(["rcs", "libunused.a", &member]).output().unwrap());
+            t.agrees(&["anchor.o", "libunused.a", "-ObjC"], incremental);
+        }
+    }
+}
+
 #[test]
 fn loaded_archive_members_can_change_autolink_libraries() {
     skip_unless!(have_arm64_clang());
