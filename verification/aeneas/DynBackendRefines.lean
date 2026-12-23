@@ -184,11 +184,14 @@ theorem loaderWord (a : Arch) (k : Std.U32) :
 theorem loaderSite (a : Arch) (k : Std.U32) :
     bald_reloc.loader_type_site (target a) k = ok (Mir.loader_type_site a k.val) := by
   unfold bald_reloc.loader_type_site
+  have x32 : bald_elf_types.Arch.Insts.CoreCmpPartialEqArch.eq (target a) .X32 = ok false := by
+    cases a <;> simp [target, bald_elf_types.Arch.Insts.CoreCmpPartialEqArch.eq,
+      Discriminant.read_discriminant, bald_elf_types.Arch.read_discriminant]
   have x86 : (target a).is_x86_64 = ok (a == .X86_64) := by cases a <;> rfl'
   rw [show bald_elf_types.Arch.X86 = target .X86 from rfl,
       show bald_elf_types.Arch.Ppc32 = target .Ppc32 from rfl,
       show bald_elf_types.Arch.S390x = target .S390x from rfl]
-  simp only [size, loaderWord, eqTarget, x86, bind_ok, Mir.loader_type_site, bald_elf_types.R_386_PC32]
+  simp only [size, loaderWord, eqTarget, x32, x86, bind_ok, Bool.false_eq_true, ite_false, Mir.loader_type_site, bald_elf_types.R_386_PC32]
   split
   · simp_all
   cases a <;> simp_all [UScalar.eq_equiv]
