@@ -147,3 +147,22 @@ fn a_hidden_reference_does_not_hide_the_missing_wrapper() {
         assert_eq!(bald, lld);
     }
 }
+
+/// wasm-ld decides what to wrap once it has every member. A later weak
+/// definition does not stop it from extracting `member`, the only file that
+/// mentions the wrapped function, for the reference before it.
+#[test]
+fn a_member_that_a_later_definition_replaces_is_still_wrapped() {
+    let Some(t) = W::new() else { return };
+    let start = t.obj("late_wrap_start", "int a(void); int _start(void){return a();}", &[]);
+    let member = t.obj("late_wrap_member", "int s(void); int a(void){return s() + 10;}", &[]);
+    let later = t.obj("late_wrap_later", "__attribute__((weak)) int a(void){return 1;}", &[]);
+    let wrapper = t.obj("late_wrap_wrapper", "int __wrap_s(void){return 3;}", &[]);
+    t.llvm_ar(&["rcs", "late_wrap.a", p(&member)]);
+    for linker in [BALD, LLD] {
+        let out = t.path(&format!("late_wrap_{linker:?}.wasm"));
+        let inputs = [p(&start), "late_wrap.a", p(&later), p(&wrapper)];
+        t.run_ok(linker, &[&inputs[..], &["--wrap=s", "--export=_start", "-o", p(&out)]].concat());
+        assert_eq!(execute(&out, "e._start()"), 13, "{linker:?}");
+    }
+}
