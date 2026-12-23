@@ -48,10 +48,15 @@ pub fn merge(into: &mut MachoDylib, other: MachoDylib) {
         into.thread_local_exports.retain(|name| {
             !old_weak.contains(name) || !strong.contains(name.as_slice()) || tls.contains(name.as_slice())
         });
+        let kept_weak: FxHashSet<&[u8]> = if other.weak_exports.is_empty() {
+            Default::default()
+        } else {
+            into.weak_exports.iter().map(Vec::as_slice).collect()
+        };
         let additional_weak: Vec<_> = other
             .weak_exports
             .iter()
-            .filter(|name| !existing.contains(name.as_slice()) || into.weak_exports.contains(name))
+            .filter(|name| !existing.contains(name.as_slice()) || kept_weak.contains(name.as_slice()))
             .cloned()
             .collect();
         into.weak_exports.extend(additional_weak);
