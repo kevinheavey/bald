@@ -6,6 +6,28 @@
 "alloc.vec.Vec.as_mut_slice" = "fun v => ok (v.deref, fun s => ⟨s⟩)"
 "I16.Insts.CoreConvertTryFromI64TryFromIntError.try_from" = "fun i => if h : -2^15 ≤ i.val ∧ i.val < 2^15 then ok (.Ok (.ofIntCore i.val h)) else ok (.Err ())"
 "U16.Insts.CoreConvertTryFromI64TryFromIntError.try_from" = "fun i => if h : 0 ≤ i.val ∧ i.val < 2^16 then ok (.Ok (.ofNatCore i.val.toNat (by change i.val.toNat < 2^16; omega))) else ok (.Err ())"
+# Rust reads the whole range before it writes. Only ranges with a start and an exclusive end are used.
+"core.slice.Slice.copy_within" = """
+fun s r at_ => do
+    let first ← opsrangeRangeBoundsRUsizeInst.start_bound r
+    let last ← opsrangeRangeBoundsRUsizeInst.end_bound r
+    match first, last with
+    | .Included lo, .Excluded hi =>
+      if lo ≤ hi ∧ hi ≤ s.len ∧ at_.val + (hi.val - lo.val) ≤ s.len.val then
+        ok (.from (s.val.setSlice! at_.val (s.val.slice lo.val hi.val)) (by simp))
+      else fail .panic
+    | _, _ => fail .undef"""
+"core.mem.maybe_uninit.MaybeUninit" = "Option T"
+# elf-replace-arch: only x86-64 is proved there.
+"bald_elf_replace_reloc_aarch64.code.STUB_SIZE" = "fail .undef"
+"bald_elf_replace_reloc_aarch64.code.stub" = "fail"
+"bald_elf_replace_reloc_aarch64.code.thunk_size" = "fail"
+"bald_elf_replace_reloc_aarch64.code.thunk" = "fail"
+"bald_elf_replace_reloc_riscv64.code.STUB_SIZE" = "fail .undef"
+"bald_elf_replace_reloc_riscv64.code.THUNK_SIZE" = "fail .undef"
+"bald_elf_replace_reloc_riscv64.code.stub" = "fail"
+"bald_elf_replace_reloc_riscv64.code.thunk" = "fail"
+"bald_elf_replace_reloc_riscv64.code.entry_slot" = "fail"
 
 [pe-incr-selection]
 roots = ["crate::same"]
@@ -69,3 +91,37 @@ modules = { Straight = [], TakenSpans = ["overlap_exact", "fresh_good", "push_go
 roots = ["crate::select_owner", "crate::entry::Pinned::publish"]
 cases = "CopyOwnersCases"
 modules = { Straight = [], CopyOwners = ["owner_exact", "publish_exact"] }
+
+[elf-replace-elf]
+roots = ["crate::Writes::copy", "crate::copies::within", "crate::copies::needs_original", "crate::copies::Copies::plan", "crate::copies::Copies::store"]
+cases = "CopyPlanCases"
+modules = { Straight = [], CopyPlan = ["within_exact", "needs_exact", "copied", "queued"] }
+
+[elf-replace-first]
+roots = ["crate::checked_room"]
+include = ["bald_elf_types::_", "bald_elf_replace_elf::_", "bald_elf_replace_spans::cursor::_"]
+cases = "ReservedRoomCases"
+modules = { Straight = [], IteratorStream = [], IteratorIndex = [], ReservedRoom = ["room_exact"] }
+
+[elf-replace-symtab]
+roots = ["crate::definition::locate", "crate::definition::Definition::rows"]
+include = ["bald_elf_types::_", "bald_elf_replace_elf::_"]
+cases = "DefinitionRowsCases"
+modules = { Straight = [], DefinitionRows = ["located", "rows_exact"] }
+
+[elf-replace-arch]
+roots = ["crate::Machine::stub", "crate::Machine::thunk", "crate::Machine::entry_slot", "crate::Machine::thunk_size", "crate::Machine::stub_size"]
+cases = "PatchJumpsCases"
+modules = { Straight = [], StubBytes = [], PatchJumps = ["stub_exact", "thunk_exact", "entry_slot_exact"] }
+
+[elf-incr-endbr]
+roots = ["crate::transitions::hidden_call_changed"]
+include = ["bald_elf_types::_", "bald_binary_read::_", "bald_elf_incr_endbr_codec::_"]
+cases = "HiddenCallCases"
+modules = { Straight = [], StubBytes = [], HiddenCall = ["changed_exact"] }
+
+[elf-replace-imports-kept]
+roots = ["crate::rescue::walk", "crate::record_uses", "crate::retained_uses", "crate::Uses::holds", "crate::Uses::wanted"]
+include = ["bald_elf_replace_state::Object"]
+cases = "BrokenChainCases"
+modules = { Straight = [], BrokenChain = ["next_exact", "walk_exact"], RecordedUses = ["recorded", "retained", "holds_exact"] }

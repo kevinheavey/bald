@@ -12,7 +12,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 5 harnesses with 24 goals. Native
+goals. The current Kani catalog covers 1 harness with 6 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -495,14 +495,7 @@ baseline, individual faults and remaining gaps.
   test inserts new keys in a 256-byte namespace.
   The split proof checks exemptions and every recovered byte for
   arbitrary names up to 16 bytes, including NUL.
-* [X48](../crates/bald-elf-replace-imports-kept/src/rescue/tests.rs)
-  starts after an edit breaks the recorded path to f12. The production
-  reverse walk must agree with reachability from the surviving roots
-  in two unchanged objects. The proof varies a reference from f4,
-  whether its owner is recorded and whether a live local section calls
-  f12. The caller can have section index zero or one. Kani starts with
-  one candidate object, decoded facts and intact parent chains.
-  A name match alone cannot keep f12 alive.
+* A [Lean proof](../verification/aeneas/BrokenChain.lean) of the ELF rescue walk replaced X48.
   A native test puts an unrecorded candidate before the caller and
   varies the call, root, local ancestor and return edge
   through the mapped parent table and rescue cache. Its 16 cases include
@@ -542,7 +535,7 @@ baseline, individual faults and remaining gaps.
 
 ## From bounded examples to arbitrary prefixes
 
-X48–X52 still exercise concrete combinations of stages. X53–X62 ask
+X49–X52 still exercise concrete combinations of stages. X55–X62 ask
 which results hold independently of the number of preceding items.
 Kani checks the empty state and the effect of one arbitrary step on
 a state satisfying the invariant, or checks an arbitrary item whose
@@ -550,21 +543,13 @@ result is independent of the others. Applying those results repeatedly
 uses the iteration and collection semantics described below. Kani
 does not unwind the entire linker over an unbounded input.
 
-* [X53–X54, ELF rescue](../crates/bald-elf-replace-imports-kept/src/rescue/induction.rs).
-  The initial worklist contains only the requested section. Each pending
-  caller has a path back to it. Given a real reverse edge, the next caller
-  either has an intact parent chain or goes onto the stack with its exact
-  object and section. A duplicate consumes no visit. A fresh pair consumes
-  one of the 256 visits or stops the search when none remain. Kani checks
-  the top entries, including a duplicate above a fresh caller, with two
-  representative keys, arbitrary owner and section numbers and any
-  remaining budget. Push and pop leave the lower stack untouched. This
-  argument assumes accurate edges, chain verdicts and first-visit answers.
-  The proof distinguishes an empty worklist from an exhausted budget.
-  A failed lookup or exhausted budget leaves the decision incomplete and
-  prevents re-placement. A native cyclic walk reaches a root at visit 256
-  and reports an incomplete search at 257. Executable tests also exercise
-  a renamed archive member and a caller beyond the visit limit.
+* ELF rescue (formerly X53–X54). [walk_exact](../verification/aeneas/BrokenChain.lean)
+  proves in Lean that the walk answers whether a section is kept, for any graph
+  of references. It gives up only at the 257th section or at an object that
+  cannot be read, and either prevents re-placement. A native cyclic walk
+  reaches a root at visit 256 and reports an incomplete search at 257.
+  Executable tests also exercise a renamed archive member and a caller
+  beyond the visit limit.
 * [X55–X56, RISC-V relaxation](../crates/bald-layout-relax/tests/proofs/lib.rs).
   The empty log deletes nothing. After any valid prefix, deleted bytes
   equal consumed bytes minus surviving bytes. Only the latest shortened
@@ -1363,12 +1348,12 @@ python3 scripts/check-crates-aeneas.py --format elf /path/to/aeneas eh-frame-rea
 python3 scripts/check-crates-aeneas.py --format macho /path/to/aeneas macho-eh-prune
 ```
 
-For X48–X62, run the Kani and Lean checks, replay the faults and
+For X49–X62, run the Kani and Lean checks, replay the faults and
 exercise the native paths with
 
 ```sh
 python3 scripts/kani.py --parallel bald-elf-replace-imports-kept
-python3 scripts/kani-mutations.py --exact X48 X53 X54
+scripts/check-crates-aeneas.py --format relink /path/to/aeneas elf-replace-imports-kept
 scripts/check-wasm-symbols-aeneas.sh /path/to/aeneas
 cargo test --locked -p bald-elf-replace-imports-kept -p bald-layout-relax -p bald-pe-range-thunks -p bald-wasm-load-order -p bald-wasm-signature-variants -p bald-pdb-dbi
 cargo test --locked -p bald --test incremental_relinks --test riscv64 --test pe_arm64 --test wasm_links -- \

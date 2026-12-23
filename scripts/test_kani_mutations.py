@@ -61,13 +61,13 @@ class Mutations(unittest.TestCase):
     def test_compositions_cover_distinct_harnesses_and_share_base(self):
         cases = runner["catalog"](runner["ROOT"])
         composed = [case for name, case in cases.items() if name.startswith("X")]
-        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 5)
+        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 1)
         planner = runpy.run_path(str(Path(__file__).with_name("kani-changes.py")))
         selected = {"crates": planner["crates_with_proofs"](), "mutations": sorted(cases)}
         jobs = planner["matrix"](selected, cases)["include"]
         # A full sweep can need fewer runners as Lean takes over proofs.
         self.assertLessEqual(len(jobs), 18)
-        self.assertEqual(len(jobs), 6)
+        self.assertEqual(len(jobs), 5)
         for kind, names in selected.items():
             groups = [job["targets"].split() for job in jobs if job["kind"] == kind]
             self.assertCountEqual([name for group in groups for name in group], names)
@@ -521,9 +521,9 @@ class Mutations(unittest.TestCase):
     def test_ordinary_composition_can_share_workers_while_parse_b_runs_alone(self):
         heavy = replace(self.c, proof=Path("crates/bald-args-parse-b/tests/proof.rs"))
         cases = runner["catalog"](runner["ROOT"])
-        serial, workers = runner["parallel_batches"]([self.a, cases["X53"], heavy])
+        serial, workers = runner["parallel_batches"]([self.a, cases["X113"], heavy])
         self.assertEqual(serial, [heavy])
-        self.assertCountEqual(workers, [[self.a], [cases["X53"]]])
+        self.assertCountEqual(workers, [[self.a], [cases["X113"]]])
 
     def test_replay_continues_and_restores(self):
         with tempfile.TemporaryDirectory() as directory:

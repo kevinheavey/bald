@@ -279,6 +279,21 @@ impl Writes {
 }
 
 #[test]
+fn a_symbol_has_each_field_at_its_wire_offset() {
+    let symbol = Symbol {
+        name: 0x0403_0201,
+        info: 5,
+        other: 6,
+        shndx: 0x0807,
+        value: 0x100f_0e0d_0c0b_0a09,
+        size: 0x1817_1615_1413_1211,
+    };
+    let bytes = symbol.encode();
+    assert_eq!(bytes, std::array::from_fn(|i| i as u8 + 1));
+    assert_eq!(Symbol::read(&bytes, 0), Some(symbol));
+}
+
+#[test]
 fn writes_that_meet_are_stored_in_their_order() {
     let mut writes = Writes::default();
     let big = vec![7u8; 5 << 20];

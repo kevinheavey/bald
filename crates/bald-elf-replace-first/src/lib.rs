@@ -158,11 +158,11 @@ fn checked_room(
             && (s.flags & SHF_ALLOC != 0 && overlaps(table.addr, end, s.addr, s.size)
                 || s.kind != SHT_NOBITS && overlaps(table.offset, file_end, s.offset, s.size))
     };
-    (mapped && (capacity == 0 || !sections.iter().enumerate().any(occupied))).then_some(area)
+    if !mapped || capacity != 0 && sections.iter().enumerate().any(occupied) {
+        return None;
+    }
+    Some(area)
 }
-
-#[cfg(kani)]
-mod proofs;
 
 /// The unwind records and their search table where the full link wrote
 /// them, each with the room to `capacities` that it left after. The

@@ -33,7 +33,7 @@ KANI_VERSION = "0.68.0"
 MINISAT = ("--solver", "minisat", "-Z", "unstable-options", "--cbmc-args", "--no-sat-preprocessor")
 # Use the same MiniSat settings in both full proofs and fault replays.
 MINISAT_CRATES = {
-    "bald-args-parse-a", "bald-args-parse-b", "bald-elf-incr-endbr",
+    "bald-args-parse-a", "bald-args-parse-b",
 }
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -72,7 +72,7 @@ def mutation_groups(cases):
 # These short suites leave most of Kani's workers idle on their own.
 # Keep heavy suites and crates with custom verifier flags isolated.
 SHARED_RUN = {
-    "bald-elf-replace-first", "bald-lld-lto-options",
+    "bald-lld-lto-options",
     "bald-validate-slots",
 }
 

@@ -577,6 +577,32 @@ The suite replaced 349 Kani harnesses:
 - [ScalarEdits](../verification/aeneas/ScalarEdits.lean): the edits deferred by an
   incremental link name exactly the RELA records which differ, and replaying them
   gives the new records, for tables of any size (Kani checked two records).
+- [CopyPlan](../verification/aeneas/CopyPlan.lean): copies within a relinked file leave the bytes that
+  they would if each had read the old image, for any number of overlapping copies and any change
+  of the file's length (Kani checked two copies of a four-byte image). A copy is refused exactly if
+  one of its ranges is outside its image, and every changed byte is in a recorded range. The model
+  of `copy_within` reads the whole range first.
+- [DefinitionRows](../verification/aeneas/DefinitionRows.lean): exactly a live definition with a name
+  and an address gets rows in a relinked symbol table. The ordinary row describes the body, and the
+  exported one keeps the address other objects use, with the size of the jump there if a function moved.
+- [ReservedRoom](../verification/aeneas/ReservedRoom.lean): the first patch keeps a table and the room
+  after it exactly if one LOAD maps all of it from the file and no other section has a byte there, for
+  any segments and sections (Kani checked one segment and two sections).
+- [PatchJumps](../verification/aeneas/PatchJumps.lean): x86-64 import stubs and the jumps of moved
+  functions reach their target, and are refused exactly if no 32-bit displacement does. An existing
+  PLT entry names the slot which it loads.
+- [HiddenCall](../verification/aeneas/HiddenCall.lean): whether an edited relocation changes GNU ld's
+  count of calls to hidden symbols, for a cache with any number of symbols (Kani checked two). An
+  answer holds whatever the visibility of the symbols that the cache lacks.
+- [BrokenChain](../verification/aeneas/BrokenChain.lean): when an edit breaks the recorded chain
+  that kept a section, a walk back through references says that it is kept exactly if a live section
+  uses a name defined there or some section on the way has an intact chain, for any graph (Kani
+  checked one step at a time and one candidate object). It gives up only at the 257th section or at an
+  object it cannot read. The theorem assumes that objects are told apart by their owners.
+  [RecordedUses](../verification/aeneas/RecordedUses.lean): a placed object's record keeps the last
+  uses noted for it, and they count until the object changes. What those uses keep alive follows from
+  the proofs of [binding](../verification/aeneas/LinkBindingRefines.lean) and of
+  [relocation fields](link-repair-mir.md). A native test follows such a call through a moved callee.
 - [FilteeErrors](../verification/aeneas/FilteeErrors.lean): `-F` and `-f` without
   `-shared` are reported in the order and up to the limit of each driver.
 - [RepairRows](../verification/aeneas/RepairRows.lean): code and name repairs are

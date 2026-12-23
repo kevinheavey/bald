@@ -33,11 +33,14 @@ class CompositionFaults(unittest.TestCase):
         rows.extend(f"X{i:02}\tproducer\tcrates/bald-consumer/src/proofs.rs\n" for i in range(1, 22))
         rows.append("X22\tlater\tcrates/bald-later/tests/retry.rs\n")
         catalog.write_text("".join(rows))
-        self.assertEqual(runner["original_packages"](self.root), {"bald-consumer"})
-        # A missing X case can still leave the same set of packages.
-        catalog.write_text("".join(rows).replace(rows[17], ""))
-        with self.assertRaisesRegex(ValueError, "X17"):
-            runner["original_packages"](self.root)
+        packages = runner["original_packages"]
+        # Lean now has every original case, so treat them as if it had none.
+        with patch.dict(packages.__globals__, MIGRATED=set()):
+            self.assertEqual(packages(self.root), {"bald-consumer"})
+            # A missing X case can still leave the same set of packages.
+            catalog.write_text("".join(rows).replace(rows[17], ""))
+            with self.assertRaisesRegex(ValueError, "X17"):
+                packages(self.root)
 
     def test_refuses_an_edit_outside_the_archive(self):
         source = self.root / "crates/bald-producer/src/lib.rs"

@@ -13,7 +13,6 @@ use bald_resolve_binding::{DefinitionPolicy, select};
 use bald_resolve_types::Global;
 
 const ENTRY: u32 = 1;
-#[cfg(not(kani))]
 const WEAK: u32 = 2;
 const CHANGED: u32 = 3;
 const CALL: u64 = 0x201010;
@@ -46,9 +45,7 @@ fn history(
     // entry changes again it retains only f18. Look up the two sets by
     // linear search instead of hashing their contents.
     let changed = |key: &str| key == "b" || (key == "e" && replaced_again);
-    // Only f10 is queried for rescue. Consume the production iterator
-    // once, as settle does when building its retained-name set.
-    let retained_f10 = retained_uses(objects.iter(), changed).any(|name| name == b"f10");
+    let retained_f10 = retained_uses(objects, changed).into_iter().flatten().any(|name| name == b"f10");
     let current = |name: &[u8]| replaced_again && name == b"f18";
     let retained = |name: &[u8]| {
         assert!(name == b"f10");
@@ -97,36 +94,6 @@ fn history(
     live
 }
 
-#[cfg(kani)]
-#[allow(dead_code, reason = "called through kani::stub")]
-fn unexpected_full(_: &Cursor, _: u64, _: u64) -> String {
-    panic!("one aligned contribution fits")
-}
-
-#[cfg(kani)]
-#[allow(dead_code, reason = "called through kani::stub")]
-fn unexpected_format(_: std::fmt::Arguments<'_>) -> String {
-    panic!("unexpected diagnostic")
-}
-
-#[cfg(kani)]
-#[kani::proof]
-#[kani::stub(Cursor::full, unexpected_full)]
-#[kani::stub(std::fmt::format, unexpected_format)]
-#[kani::unwind(4)]
-fn a_relaid_entry_keeps_the_weak_call_to_the_moved_callee() {
-    // The historical recorded parent no longer holds. The native test checks
-    // the actual mapped chain and that the rescue verdict propagates.
-    let (calls, strong, again, backward, prefix, changed_first) = kani::any();
-    let live = history(calls, strong, again, backward, prefix, changed_first, |rescue| rescue);
-    kani::cover!(live && !backward && prefix == 0, "observed move to 0x254000");
-    kani::cover!(live && changed_first, "entry follows a changed object");
-    kani::cover!(live && backward && prefix == 255, "backward displacement");
-    kani::cover!(!live && calls && strong && !again, "prevailing strong caller");
-    kani::cover!(!live && calls && !strong && again, "entry itself stops calling");
-}
-
-#[cfg(not(kani))]
 #[test]
 fn the_replaced_root_breaks_the_old_chain() {
     use bald_elf_replace_reach::{Reach, write};
