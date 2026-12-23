@@ -138,12 +138,13 @@ jobs:
       - name: Verify WebAssembly offsets, memory claims and patch recovery in both overflow modes
         run: scripts/check-wasm-reuse-aeneas.sh "$RUNNER_TEMP/aeneas"
 
-  # Crates proved against a reference linker's definitions.
+  # One job for each scripts/crates-aeneas-FORMAT.toml. The relr job checks
+  # scripts/crates-aeneas.toml.
   crates:
     strategy:
       fail-fast: false
       matrix:
-        format: [macho, wasm]
+        format: [pe, macho, wasm]
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     container:

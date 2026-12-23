@@ -1,4 +1,18 @@
 case	crate	file	before	after	clean	mutant	module	theorem
+UnwindTie	macho-unwind-write	src/lib.rs	entry_key(next) < entry_key(&entry)	entry_key(next) <= entry_key(&entry)	some 2	none	UnwindMerge	prefix_run
+UnwindFirst	macho-unwind-write	src/lib.rs	u64::from(is_empty(entry))	u64::from(!is_empty(entry))	some 0	none	UnwindMerge	prefix_run
+UnwindKeep	macho-unwind-write	src/lib.rs	entry.func_off < end_off ||	entry.func_off <= end_off ||	some false	some true	UnwindMerge	keep_run
+StubPages	macho-stubs	src/lib.rs	((Wrapping(target) & mask) - (self.0 & mask)).0 as i64 >> 12	((Wrapping(target) & mask).0 as i64).saturating_sub((self.0 & mask).0 as i64) >> 12	some (some 2952790032)	some none	MachoStubReach	arm64
+StubRange	macho-stubs	src/lib.rs	if !(-(1 << 20)..1 << 20).contains(&pages) {	if !(-(1 << 20)..1 << 21).contains(&pages) {	some none	some (some 2424307728)	MachoStubReach	arm64
+StubDelta	macho-stubs	src/lib.rs	(Wrapping(target) - self.0).0 as i64	(target as i64).saturating_sub(self.0.0 as i64)	some (some 2)	some none	MachoStubReach	x86_64
+StubPool	macho-stubs	src/lib.rs	Pc::at(stub_addr, 12)	Pc::at(stub_addr, 8)	some (some 20)	some (some 24)	MachoStubReach	arm
+StubDispatcher	macho-stubs	src/lib.rs	Pc::at(stub_addr, 8)	Pc(Wrapping(stub_addr.saturating_add(8)))	some 2415919120	some 2952790032	MachoStubReach	objc
+ArmTail	macho-arm	src/lib.rs	0x9000_0000 if target_thumb => Some(raw),	0x9000_0000 => Some((raw & !0x1000_0000) | (u32::from(target_thumb) << 28)),	some none	some (some 2147545088)	MachoBranch	retarget
+ArmHalf	macho-arm	src/lib.rs	((bits & 2) << 23)	((bits & 2) << 22)	some (some 4211081216)	some (some 4202692608)	MachoBranch	retarget
+ArmHalfRead	macho-arm	src/lib.rs	word & 0xfe00_0000 == 0xfa00_0000	word & 0xff00_0000 == 0xfa00_0000	some 2	some 0	MachoBranch	read
+ArmRound	macho-arm	src/lib.rs	if thumb && !target_thumb { biased & !3 }	if thumb && !target_thumb { biased & !1 }	some 4	some 6	MachoBranch	pc
+ArmImport	macho-arm	src/lib.rs	let tail = thumb && is_thumb_tail(raw);	let _ = (raw, thumb); let tail = false;	some (some 64, true)	some (some 32, false)	MachoBranch	imported
+ArmVeneer	macho-arm	src/lib.rs	i128::from(address) - 12	i128::from(address) - 8	some (some 5)	some (some 6)	MachoBranch	veneer
 ChainTag	macho-chain-encoding	src/lib.rs	(target & 0xF_FFFF_FFFF) | (high8 << 36) | (next.0 << 51)	(target & 0xF_FFFF_FFFF) | (high8 << 37) | (next.0 << 51)	some 0x80000000000	some 0x100000000000	MachoChainWords	plain
 ChainWide	macho-chain-encoding	src/lib.rs	rebase_target_fits::<43>(target)?;	let _ = rebase_target_fits::<43>;	none	some 0	MachoChainWords	arm64e
 ChainSigned	macho-chain-encoding	src/lib.rs	if target >> 32 != 0 {	if target >> 33 != 0 {	none	some 0x8000000100000000	MachoChainWords	arm64e

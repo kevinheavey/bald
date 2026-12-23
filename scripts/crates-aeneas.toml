@@ -1,9 +1,10 @@
-# Workspace crates proved by scripts/check-crates-aeneas.py. Each entry names
-# the functions to extract, any foreign items they need, a module of
-# observations for the mutation checks, and the audited theorems of each
-# proof module in import order. `types` names foreign types without a model,
-# which become arbitrary parameters of the translation. `exclude` names items
-# to leave out of it.
+# ELF crates, and crates that several formats use, proved by
+# scripts/check-crates-aeneas.py. The other formats have their own catalogs.
+# Each entry names the functions to extract, any foreign items they need, a
+# module of observations for the mutation checks, and the audited theorems of
+# each proof module in import order. `types` names foreign types without a
+# model, which become arbitrary parameters of the translation. `exclude` names
+# items to leave out of it.
 
 [bumpalloc-classes]
 roots = ["crate::class_of", "crate::bucket_size"]
@@ -135,11 +136,6 @@ roots = ["crate::write_x86_64_entry", "crate::x86_64_lazy_slot"]
 cases = "RetpolineEntryCases"
 modules = { Straight = [], StubBytes = [], RetpolineEntry = ["bound", "lazy", "unbound"] }
 
-[macho-unwind-write]
-roots = ["crate::merge_prefix", "crate::keep", "crate::entry_key"]
-cases = "UnwindMergeCases"
-modules = { Straight = [], UnwindMerge = ["keep_run", "prefix_run", "complete", "ordered", "winner"] }
-
 [icf-prefilter]
 roots = ["crate::duplicates::Counters::new", "crate::duplicates::Counters::insert", "crate::duplicates::Counters::repeated"]
 cases = "IcfCountersCases"
@@ -150,27 +146,10 @@ roots = ["crate::align::retained", "crate::align::trim_padding"]
 cases = "DriftPaddingCases"
 modules = { Straight = [], DriftPadding = ["retained_run", "trim"] }
 
-[macho-stubs]
-roots = ["crate::encode_stub", "crate::write_objc_stub"]
-include = ["bald_aarch64_encoding::_", "bald_binary_read::endian::_", "bald_macho_core::Arch"]
-cases = "MachoStubCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], MachoStubReach = ["arm64", "x86_64", "arm", "objc"] }
-
-[macho-arm]
-roots = ["crate::arm_branch_disp", "crate::arm_set_branch_disp", "crate::branch_bias", "crate::branch_opcode", "crate::branch_pc", "crate::import_entry", "crate::thumb_tail_entry"]
-cases = "MachoBranchCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], MachoBranch = ["retarget", "read", "pc", "imported", "veneer"] }
-
 [lto-session-wire]
 roots = ["crate::drain_batch"]
 cases = "SessionDrainCases"
 modules = { SessionDrain = ["rejected", "drained"] }
-
-[pe-directory-merge]
-roots = ["crate::place_alias"]
-include = ["bald_pe_write_plan::OutSec"]
-cases = "DirectoryAliasCases"
-modules = { Straight = [], DirectoryAlias = ["placed"] }
 
 [merge-radix]
 roots = [
@@ -186,24 +165,6 @@ modules = { Straight = [], RadixSlots = ["table"] }
 roots = ["crate::decode", "crate::encode", "crate::scan", "crate::thumb32"]
 cases = "PageBranchCases"
 modules = { Straight = [], PageBranch = ["encoded", "decoded"], PageScan = ["word_run", "scanned"] }
-
-[coff-tail-merge]
-roots = ["crate::reversed_cmp", "crate::compare", "crate::pack", "crate::name_key"]
-cases = "TailPackCases"
-modules = { Straight = [], StubBytes = [], TailOrder = ["reversed", "keyed", "compared"], TailPack = ["packed", "shared"] }
-
-[pe-incr-weak-frontier]
-roots = [
-    "crate::source::Candidate::encode",
-    "crate::source::Candidate::decode",
-    "crate::Policy::index_entry",
-    "crate::Policy::choose",
-    "crate::initial_choice_with_policy",
-    "crate::order",
-]
-include = ["bald_binary_read::endian::_"]
-cases = "WeakChoiceCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], WeakRecord = ["restored"], WeakChoice = ["ordered", "edited", "elected"] }
 
 [aarch64-memtag]
 roots = ["crate::encode_descriptors", "crate::encode_descriptor", "crate::uleb"]

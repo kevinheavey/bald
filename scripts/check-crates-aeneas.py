@@ -27,7 +27,7 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "verification/aeneas"
 REFERENCE = ROOT / "verification"
-FORMATS = ["macho", "wasm"]
+FORMATS = ["pe", "macho", "wasm"]
 FIELDS = ["case", "crate", "file", "before", "after", "clean", "mutant", "module", "theorem"]
 TOOLCHAIN = "nightly-2026-11-25"
 AXIOMS = re.compile(r"(?:does not depend on any axioms|depends on axioms: "

@@ -77,7 +77,9 @@ clean evaluations and all [fifteen mutation checks](../scripts/validator-aeneas-
 Run `scripts/check-crates-aeneas.py /path/to/aeneas [CRATE...]` for crates
 whose functions translate without a wrapper. Charon reads the shipped crate
 through Cargo, once with overflow checks and debug assertions and once with
-neither. To add a crate, list its roots and theorems in
+neither. ELF crates and those that several formats use are in this catalog, and
+the [other formats](#crates-against-the-reference-linkers) have their own. To
+add a crate, list its roots and theorems in
 [crates-aeneas.toml](../scripts/crates-aeneas.toml) and at least one edit in
 [crates-aeneas-mutations.tsv](../scripts/crates-aeneas-mutations.tsv). An edit
 must change the named observation to the predicted value and leave the named
@@ -235,13 +237,12 @@ Kani.
 
 ### Crates against the reference linkers
 
-Each output format has its own catalog and mutation file for proofs that use the
-definitions of a [reference linker](lean-linker-roadmap.md). For WebAssembly run
-`scripts/check-crates-aeneas.py --format wasm /path/to/aeneas [CRATE...]`, which
+PE/COFF, Mach-O and WebAssembly each have their own catalog, mutation file and CI
+job. Their proofs can use the definitions of a [reference linker](lean-linker-roadmap.md).
+For example, `scripts/check-crates-aeneas.py --format wasm /path/to/aeneas [CRATE...]`
 reads [crates-aeneas-wasm.toml](../scripts/crates-aeneas-wasm.toml) and
 [crates-aeneas-wasm-mutations.tsv](../scripts/crates-aeneas-wasm-mutations.tsv).
-To start a format, add its name to `FORMATS` in the script and to the `crates` job
-of the [workflow](../.github/workflows/aeneas.yml), and write the two files.
+The other formats are `pe` and `macho`.
 
 - A proof can import any module of `verification/`. The script compiles those once
   for both overflow modes. A module name must not exist in both directories.
@@ -948,8 +949,8 @@ It follows [the steps of CI](../.github/actions/aeneas/action.yml) and takes abo
 20 minutes on four cores. Then check one crate, or one format:
 
 ```
-scripts/check-crates-aeneas.py ~/aeneas binary-write
-scripts/check-crates-aeneas.py --format macho ~/aeneas macho-chain-encoding
+scripts/check-crates-aeneas.py ~/aeneas binary-read
+scripts/check-crates-aeneas.py --format macho ~/aeneas macho-stubs
 ```
 
 For quick work on a proof, add `--clean-only --keep DIRECTORY`. That leaves the
