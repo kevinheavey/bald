@@ -13,19 +13,39 @@ from pathlib import Path
 import re
 import shutil
 import struct
+import subprocess
 import tempfile
 
 import system_link
 from link_reference_tools import require, run
 from system_link import CLIENT, CXX, JUMPS, LOADER, PLUGIN, PROVIDER, SORT, START, UNUSED, USES, WORK
 
-# The name of the target, of QEMU, and the e_machine of the output.
+# The name of the target, of QEMU, and the e_machine of the output. QEMU's user
+# mode does not know x32, so those only run if the kernel does (Debian's does
+# with syscall.x32=y). Otherwise they are just linked and audited.
 MACHINES = {
     "aarch64": ("aarch64-linux-gnu", "qemu-aarch64", 183),
     "riscv64": ("riscv64-linux-gnu", "qemu-riscv64", 243),
     "loongarch64": ("loongarch64-linux-gnu", "qemu-loongarch64", 258),
     "ppc64le": ("powerpc64le-linux-gnu", "qemu-ppc64le", 21),
+    "i386": ("i686-linux-gnu", "qemu-i386", 3),
+    "x32": ("x86_64-linux-gnux32", None, 62),
+    "arm": ("arm-linux-gnueabihf", "qemu-arm", 40),
+    "s390x": ("s390x-linux-gnu", "qemu-s390x", 22),
+    "m68k": ("m68k-linux-gnu", "qemu-m68k", 4),
+    "sh4": ("sh4-linux-gnu", "qemu-sh4", 42),
+    "ppc32": ("powerpc-linux-gnu", "qemu-ppc", 20),
+    "sparc64": ("sparc64-linux-gnu", "qemu-sparc64", 43),
 }
+# LLD has no support for the first two, refuses an option that GCC passes for the next, and
+# lacks 32-bit relocations and thread-local storage for the last.
+NO_LLD = ("m68k", "sh4", "sparc64", "x32")
+# These have no indirect functions.
+NO_IFUNC = ("m68k", "sh4")
+# Clang 18 has no code generator for these, or looks for their libraries in the wrong place.
+NO_CLANG = ("m68k", "sh4", "ppc32")
+# The C library's startup file for a PIE has absolute addresses in its code.
+NO_PIE = ("sh4",)
 
 SELF = Path(__file__).with_name("system_link_self.c").read_text()
 SELF_PART = "__thread int other = 3; int twice(int n) { return 2*n; }\n"
@@ -98,7 +118,43 @@ CODE = {
     "loongarch64": ([["-mcmodel=medium"], ["-mcmodel=extreme", "-mexplicit-relocs=always"],
                      ["-mtls-dialect=desc", "-fPIC", "-ftls-model=global-dynamic"]], []),
     "ppc64le": ([["-mcmodel=small"], ["-mcmodel=large"], ["-mlongcall"], ["-mcpu=power10"]], []),
+    "i386": ([["-fpic"], ["-mtls-dialect=gnu2", "-fPIC", "-ftls-model=global-dynamic"], ["-fcf-protection=none"]], []),
+    "x32": ([["-fpic"], ["-maddress-mode=long"]], []),
+    "arm": ([["-marm"], ["-mthumb", "-fpic"], ["-marm", "-fPIC"], ["-mword-relocations"]], [["-mlong-calls"]]),
+    "s390x": ([["-fpic"], ["-march=z13"], ["-fPIC", "-ftls-model=initial-exec"]], []),
+    "m68k": ([["-fpic"], ["-fPIC"], ["-fPIC", "-ftls-model=initial-exec"]], []),
+    "sh4": ([["-fpic"], ["-fPIC", "-ftls-model=initial-exec"]], []),
+    "ppc32": ([["-fpic"], ["-fPIC"], ["-fPIC", "-ftls-model=initial-exec"]], [["-mlongcall"]]),
+    "sparc64": ([["-fpic"], ["-fPIC", "-ftls-model=initial-exec"]], [["-mcmodel=medlow"], ["-mcmodel=medany"]]),
 }
+# A freestanding program knows the system calls of these.
+SELF_MACHINES = ("aarch64", "riscv64", "loongarch64", "ppc64le")
+# Programs that crash or compare functions wrongly when another linker made them, by
+# the pattern of their names. The output of the others is still compared.
+WRONG = (
+    # GNU ld 2.42 gives a PIE a wrong address for its own indirect function.
+    ("gnu", r"s390x-(start|tls|code).*-pie.*|s390x-scripts/(pie|static-pie)"),
+    # LLD 23 starts static PIEs with a GOT that does not name the dynamic section, writes
+    # hash tables with four-byte words, and gives a function another address in LARL.
+    ("lld", r"s390x-(.*-static-pie.*|sysv|(stdio|lazy|noplt|relr)-no-pie.*)"),
+    ("lld", r"ppc32-code-pie-fpic"),
+    # The address of a PIE's own indirect function is code that needs the GOT register of the
+    # program, but a library calls it with its own. Bald does the same.
+    ("lld", r"i386-shared-(pie|pic)"),
+    ("bald", r"i386-shared-(pie|pic)"),
+    # The address of a library's function in x32 code needs a PLT entry, but Bald asks for a text relocation, like LLD.
+    ("bald", r"x32-(libraries|sysv|.*no-pie.*)"),
+    # Its PIEs crash here. One leaves the distance to a library's data to the loader.
+    ("bald", r"x32-shared-(pie|pic)"),
+    # LLD 23 gives a copied variable of s390x an old value.
+    ("lld", r"s390x-shared-copies"),
+)
+
+
+def wrong(name):
+    return tuple(who for who, pattern in WRONG if re.fullmatch(pattern, name))
+
+
 # What some versions of LLD cannot link, by the text of its error.
 LLD_LACKS = ("unknown relocation", ".Lla-relax-align", "undefined symbol: _savefpr_")
 
@@ -107,25 +163,39 @@ def tool(*names):
     return next(filter(None, map(shutil.which, names)), None)
 
 
+def runs(cc):
+    """Whether this computer runs what the compiler makes."""
+    with tempfile.TemporaryDirectory() as d:
+        run(cc, "-xc", "-static", "-", "-o", f"{d}/a", source="int main(void) { return 0; }")
+        try:
+            return subprocess.run([f"{d}/a"]).returncode == 0
+        except OSError:
+            return False
+
+
 class Bench(system_link.Bench):
     def __init__(self, arch, reference, bald, clang, lld=None):
         self.arch = arch
         target, qemu, self.machine = MACHINES[arch]
         self.cc = tool(f"{target}-gcc", *(f"{target}-gcc-{n}" for n in (15, 14, 13)))
         self.cxx = tool(f"{target}-g++", *(f"{target}-g++-{n}" for n in (15, 14, 13)))
-        self.qemu = tool(qemu, f"{qemu}-static")
+        self.qemu = qemu and tool(qemu, f"{qemu}-static")
         self.sysroot = Path("/usr")/target
         # Some tests use instructions of the newest processors.
         cpu = ("-cpu", "power10") if arch == "ppc64le" else ()
-        self.runner = (self.qemu, *cpu, "-L", str(self.sysroot))
+        self.runner = (self.qemu, *cpu, "-L", str(self.sysroot)) if qemu else () if runs(self.cc) else ("true",)
         gnu = tool(f"{target}-ld.bfd", f"{target}-ld")
+        self.start = START if arch not in NO_IFUNC else START.replace(
+            'static int which(void) __attribute__((ifunc("pick")));', "static int which(void) { return pick()(); }")
         lld = lld or tool("ld.lld-23", "ld.lld-22", "ld.lld")
         self.linkers = {"reference": reference, "gnu": gnu, "lld": lld, "bald": bald}
+        if arch in NO_LLD:
+            del self.linkers["lld"]
         self.clang = (clang, f"--target={target}")
 
     def missing(self):
         needed = {"gcc": self.cc, "g++": self.cxx, "qemu": self.qemu, **self.linkers}
-        return [k for k, v in needed.items() if not v]
+        return [k for k, v in needed.items() if not v and (k != "qemu" or MACHINES[self.arch][1])]
 
     def has(self, name):
         path = run(self.cc, f"-print-file-name={name}").strip()
@@ -148,23 +218,26 @@ def programs(b):
     finish = [SORT, WORK]
     gcc, gxx = (b.cc,), (b.cxx,)
     modes = [("pie", "-fPIE", "-pie"), ("no-pie", "-fno-pie", "-no-pie"), ("static", "-fno-pie", "-static")]
+    if b.arch in NO_PIE:
+        modes.pop(0)
     # Some C libraries are built without support for this.
     if b.has("rcrt1.o"):
         modes.append(("static-pie", "-fPIE", "-static-pie"))
     for tag, c, l in modes:
         for level in ("-O0", "-O2"):
             yield f"stdio-{tag}{level}", gcc, finish, [level, c], [l, "-lm", "-pthread"], [{}]
-        yield f"clang-{tag}", b.clang, finish, ["-O2", c], [l, "-lm", "-pthread"], [{}]
-        yield f"start-{tag}", gcc, [START], ["-fcommon", c], [l], [{}]
-        yield f"start-O2-{tag}", gcc, [START], ["-fcommon", "-O2", c], [l], [{}]
+        if b.arch not in NO_CLANG:
+            yield f"clang-{tag}", b.clang, finish, ["-O2", c], [l, "-lm", "-pthread"], [{}]
+        yield f"start-{tag}", gcc, [b.start], ["-fcommon", c], [l], [{}]
+        yield f"start-O2-{tag}", gcc, [b.start], ["-fcommon", "-O2", c], [l], [{}]
         yield f"jumps-{tag}", gcc, [JUMPS], ["-O2", c], [l, "-lm"], [{}]
         yield f"gc-{tag}", gcc, [USES, UNUSED], ["-ffunction-sections", "-fdata-sections", c], \
             [l, "-Wl,--gc-sections"], [{}]
         yield f"cxx-{tag}", gxx, [CXX], [c], [l], [{}]
         yield f"cxx-O2-{tag}", gxx, [CXX], ["-O2", c], [l], [{}]
         # Every access goes through a call or a descriptor.
-        yield f"tls-{tag}", gcc, [START], ["-fcommon", "-fPIC", "-O2", "-ftls-model=global-dynamic"], [l], [{}]
-        yield f"tls-local-{tag}", gcc, [START], ["-fcommon", "-fPIC", "-O2", "-ftls-model=local-dynamic"], [l], [{}]
+        yield f"tls-{tag}", gcc, [b.start], ["-fcommon", "-fPIC", "-O2", "-ftls-model=global-dynamic"], [l], [{}]
+        yield f"tls-local-{tag}", gcc, [b.start], ["-fcommon", "-fPIC", "-O2", "-ftls-model=local-dynamic"], [l], [{}]
         if "static" not in tag:
             yield f"lazy-{tag}", gcc, finish, ["-O2", c], [l, "-Wl,-z,lazy", "-lm", "-pthread"], [{}, now, never]
             yield f"noplt-{tag}", gcc, finish, ["-O2", "-fno-plt", c], [l, "-lm", "-pthread"], [{}]
@@ -172,9 +245,11 @@ def programs(b):
         yield f"registers-{tag}", gcc, [REGISTERS, "int next(int n) { return 3*n + 1; }"], ["-Os", c], [l], [{}]
         always, fixed = CODE[b.arch]
         for flags in always + (fixed if "-fno-pie" == c else []):
-            yield f"code-{tag}{''.join(flags)}", gcc, [START, "int more;"], ["-fcommon", "-O2", c, *flags], [l], [{}]
+            yield f"code-{tag}{''.join(flags)}", gcc, [b.start, "int more;"], ["-fcommon", "-O2", c, *flags], [l], [{}]
     bare = ["-O2", "-ffreestanding", "-fno-builtin", "-fno-stack-protector"]
     for tag, c, l in (("static", "-fno-pie", ["-static"]), ("static-pie", "-fPIE", ["-static-pie", "-Wl,--no-dynamic-linker"])):
+        if b.arch not in SELF_MACHINES:
+            break
         yield f"self-{tag}", gcc, [SELF, SELF_PART], [*bare, c], ["-nostdlib", *l], [{}]
     yield "sysv", gcc, finish, ["-O2"], ["-Wl,--hash-style=sysv", "-lm", "-pthread"], [{}]
 
@@ -200,24 +275,27 @@ def long(bench, where):
         require(system_link.observe(out, runner=bench.runner) == (0, b"62\n", b""), "wrong result")
 
 
-def program(bench, where, cc, sources, flags, ld, envs):
+def program(bench, name, where, cc, sources, flags, ld, envs):
     made = objects(cc, sources, flags, where)
-    skip = ()
-    try:
-        bench.link("lld", where/"trial", *cc, *made, *ld)
-    except AssertionError as e:
-        if not any(text in str(e) for text in LLD_LACKS):
-            raise
-        skip = ("lld",)
+    skip = wrong(name)
+    if "lld" in bench.linkers and "lld" not in skip:
+        try:
+            bench.link("lld", where/"trial", *cc, *made, *ld)
+        except AssertionError as e:
+            if not any(text in str(e) for text in LLD_LACKS):
+                raise
+            skip += ("lld",)
     out = system_link.compare(bench, where, lambda who, out: bench.link(who, out, *cc, *made, *ld), envs=envs, skip=skip)
     data = out.read_bytes()
-    require(int.from_bytes(data[18:20], "little") == bench.machine, "wrong machine")
+    require(int.from_bytes(data[18:20], "big" if data[5] == 2 else "little") == bench.machine, "wrong machine")
 
 
 def libraries(bench, where):
     """A library and programs that call, copy and replace its symbols."""
     provider = objects((bench.cc,), [PROVIDER], ["-fPIC", "-O2"], where)
     for tag, flags in (("pie", ["-fPIE", "-pie"]), ("no-pie", ["-fno-pie", "-no-pie"]), ("pic", ["-fPIC", "-pie"])):
+        if "-pie" in flags and bench.arch in NO_PIE:
+            continue
         here = where/tag
         here.mkdir()
         client = objects((bench.cc,), [CLIENT], ["-O2", flags[0]], here)
@@ -229,7 +307,7 @@ def libraries(bench, where):
             (libs/"libprovider.so.1").symlink_to("libprovider.so")
             bench.link(who, out, bench.cc, flags[1], *client, f"-L{libs}", "-lprovider", f"-Wl,-rpath,{libs}")
 
-        system_link.compare(bench, here, make, envs=({}, {"QEMU_SET_ENV": "LD_BIND_NOW=1"}))
+        system_link.compare(bench, here, make, envs=({}, {"QEMU_SET_ENV": "LD_BIND_NOW=1"}), skip=wrong(f"{bench.arch}-libraries"))
 
 
 def plugins(bench, where):
@@ -281,14 +359,19 @@ def erratum(bench, where):
 
 def scripts(bench, where):
     """GNU ld's own scripts, which it prints."""
+    # Its script for 32-bit PowerPC lets the linker choose between two places.
+    if bench.arch == "ppc32":
+        return
     for tag, c, link in (("no-pie", "-fno-pie", []), ("pie", "-fPIE", ["-pie"]), ("static", "-fno-pie", ["-static"])):
+        if tag == "pie" and bench.arch in NO_PIE:
+            continue
         here = where/tag
         here.mkdir()
         text = run(bench.linkers["gnu"], *[f for f in link if f == "-pie"], "--verbose").split("="*50)[1]
         (here/"default.ld").write_text(text)
-        made = objects((bench.cc,), [START], ["-fcommon", "-O2", c], here)
+        made = objects((bench.cc,), [bench.start], ["-fcommon", "-O2", c], here)
         system_link.compare(bench, here, lambda who, out: bench.link(
-            who, out, bench.cc, *(link or ["-no-pie"]), *made, f"-Wl,-T,{here/'default.ld'}"), skip=("lld", "bald"))
+            who, out, bench.cc, *(link or ["-no-pie"]), *made, f"-Wl,-T,{here/'default.ld'}"), skip=("lld", "bald", *wrong(f"{bench.arch}-scripts/{tag}")))
 
 
 def symbols(bench, where):
@@ -298,6 +381,8 @@ def symbols(bench, where):
         f"__attribute__((noinline)) int f{i}(int n) {{\n  puts(\"f{i}\");\n  return n * {i} + puts(\"-\");\n}}\n" for i in range(9))
     code += "int main(void) {" + "".join(f'printf("f{i} %p\\n", (void *)f{i}); f{i}(1);' for i in range(9)) + "return 0; }\n"
     prefix = str(bench.cc).rpartition("-gcc")[0]
+    if not bench.qemu:
+        return
     for link in ("-no-pie", "-static"):
         here = where/link
         here.mkdir()
@@ -306,7 +391,8 @@ def symbols(bench, where):
         out = here/"out"
         bench.link("reference", out, bench.cc, link, *made)
         text = system_link.observe(out, runner=bench.runner)[1].decode()
-        seen = {name: int(value, 16) for name, value in re.findall(r"^(f\d) (0x[0-9a-f]+)$", text, re.MULTILINE)}
+        # The address of a Thumb function has its lowest bit set.
+        seen = {name: int(value, 16) & (-2 if bench.arch == "arm" else -1) for name, value in re.findall(r"^(f\d) (0x[0-9a-f]+)$", text, re.MULTILINE)}
         table = {row[3]: (int(row[0], 16), int(row[1], 16)) for line in run(f"{prefix}-nm", "-S", str(out)).splitlines()
                  if len(row := line.split()) == 4}
         require(len(seen) == 9 and all(table[f][0] == a for f, a in seen.items()), (link, seen))
@@ -314,7 +400,7 @@ def symbols(bench, where):
             start, size = table[f"f{i}"]
             require(size and all(start+size <= table[f"f{j}"][0] or table[f"f{j}"][0] < start+1 for j in range(9)), "sizes overlap")
             # The last instruction is a return, on the line of the closing brace.
-            step = 4 if bench.arch != "riscv64" else 2
+            step = 2 if bench.arch in ("riscv64", "arm") else 4
             where_ = run(f"{prefix}-addr2line", "-fe", str(out), hex(start), hex(start+size-step)).split()
             require(where_[0] == where_[2] == f"f{i}" and where_[1].endswith(f":{4*i+2}"), (link, i, where_))
             if bench.arch != "ppc64le":
@@ -349,7 +435,7 @@ def main():
             continue
         cases += [(bench, f"{arch}-{f.__name__}", f) for f in (libraries, plugins, erratum, long, scripts, symbols, refusals)]
         for name, *rest in programs(bench):
-            cases.append((bench, f"{arch}-{name}", lambda b, w, rest=rest: program(b, w, *rest)))
+            cases.append((bench, f"{arch}-{name}", lambda b, w, rest=rest, full=f"{arch}-{name}": program(b, full, w, *rest)))
     if options.only:
         cases = [c for c in cases if options.only in c[1]]
     require(cases, "no matching case")

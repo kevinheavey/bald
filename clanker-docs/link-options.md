@@ -61,7 +61,7 @@ Details that differ from GNU ld or LLD:
 
 These cannot change what a program does. A few would only change its speed.
 
-The output already has this form, or the option asks for a default: `EL` `Qy` `check-sections`
+The output already has this form, or the option asks for a default: `EL` `Qy` `check-sections` `secure-plt`
 `no-check-sections` `no-omagic` `no-nmagic` `rosegment` `no-rosegment` `xosegment` `no-xosegment`
 `relax` `no-relax` `strip-discarded` `no-strip-discarded` `ctors-in-init-array`
 `no-copy-dt-needed-entries` `no-add-needed` `ld-generated-unwind-info` `no-ld-generated-unwind-info`
@@ -169,7 +169,7 @@ Other architectures: `EB` `be8` `be32` `fix-arm1176` `no-fix-arm1176` `fix-corte
 `fix-stm32l4xx-629360` `fix-v4bx` `fix-v4bx-interworking` `vfp11-denorm-fix` `use-blx` `long-plt` `no-long-plt`
 `merge-exidx-entries` `no-merge-exidx-entries` `target1-abs` `target1-rel` `target2` `thumb-entry` `pic-veneer`
 `stub-group-size` `stub-group-multi` `no-stub-group-multi` `execute-only` `mips-got-size` `embedded-relocs`
-`bss-plt` `secure-plt` `sdata-got` `got` `dotsyms` `no-dotsyms` `emit-stub-syms` `no-emit-stub-syms`
+`bss-plt` `sdata-got` `got` `dotsyms` `no-dotsyms` `emit-stub-syms` `no-emit-stub-syms`
 `plt-align` `no-plt-align` `plt-localentry` `no-plt-localentry` `plt-static-chain` `no-plt-static-chain`
 `plt-thread-safe` `no-plt-thread-safe` `power10-stubs` `no-power10-stubs` `ppc476-workaround`
 `no-ppc476-workaround` `pcrel-optimize` `no-pcrel-optimize` `save-restore-funcs` `no-save-restore-funcs`

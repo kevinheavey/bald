@@ -69,6 +69,14 @@ def State.files (s : State) : List Argument :=
 def target (name : String) : Option Nat :=
   match name with
   | "i386:x86-64" | "elf64-x86-64" => some 62
+  | "i386:x64-32" | "elf32-x86-64" => some 0x1003e
+  | "i386" | "elf32-i386" => some 3
+  | "arm" | "elf32-littlearm" => some 40
+  | "s390:64-bit" | "elf64-s390" => some 22
+  | "m68k" | "elf32-m68k" => some 4
+  | "sh" | "sh4" | "elf32-sh-linux" => some 42
+  | "powerpc" | "powerpc:common" | "elf32-powerpc" => some 20
+  | "sparc:v9" | "elf64-sparc" => some 43
   | "powerpc:common64" | "powerpc64" | "powerpc64le" | "elf64-powerpcle" => some 21
   | "loongarch" | "loongarch64" | "elf64-loongarch" => some 258
   | "aarch64" | "elf64-littleaarch64" => some 183

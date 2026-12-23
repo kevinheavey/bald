@@ -16,7 +16,7 @@ import tempfile
 from reference_lld import reference_lld_dir
 
 ROOT = Path(__file__).resolve().parent.parent
-MACHINES = ("aarch64", "riscv64", "loongarch64", "ppc64le")
+MACHINES = ("aarch64", "riscv64", "loongarch64", "ppc64le", "i386", "x32", "arm", "s390x", "m68k", "sh4", "ppc32", "sparc64")
 TESTS = ("system_link_arch.py", "system_link_arch_languages.py")
 
 

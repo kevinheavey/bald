@@ -151,11 +151,11 @@ run-time address of its symbol, wherever the loader puts the image. The exceptio
 a weak name that was absent from the link, in read-only storage. -/
 theorem pointer_exact {x : Image} {b : ByteArray} {v : View} (h : Facts x b v)
     {c : View.Choice} {address : Key → Nat} (ok : Bound x c address) {f : Image.Field}
-    (mem : f ∈ x.fields) (kind : f.rule.value = .address) (wide : f.rule.width = x.machine.word)
+    (mem : f ∈ x.fields) (whole : f.rule.pointer x.machine.word = true)
     (present : ¬x.absent f) :
     ∃ n, v.word b f.addr = some n ∧ (n.eval c : Int) % x.machine.space =
       (address (x.fieldKey f)+f.reloc.addend) % x.machine.space :=
-  denotes_exact ok ((h.words f (Array.mem_toList_iff.mpr mem) kind wide).resolve_right fun a => present a.1)
+  denotes_exact ok ((h.words f (Array.mem_toList_iff.mpr mem) whole).resolve_right fun a => present a.1)
 
 /-- After loading, each address entry of the GOT holds the run-time
 address of its symbol. -/
@@ -167,11 +167,27 @@ theorem slot_exact {x : Image} {b : ByteArray} {v : View} (h : Facts x b v)
 
 /-- Once bound, a PLT entry jumps to the loader's choice of function. -/
 theorem call_exact {x : Image} {b : ByteArray} {v : View} (h : Facts x b v)
-    {c : View.Choice} {address : Key → Nat} (ok : Bound x c address) {k : Key} {n : Nat}
+    {c : View.Choice} {address : Key → Nat} (ok : Bound x c address) {k : Key} {n : Nat} (whole : x.plan.distant k = false)
     (mem : (k,n) ∈ x.plan.calls.toList.zipIdx) :
     ∃ w, v.word b (x.jumpSlot n) = some w ∧ (w.eval c : Int) % x.machine.space = (address k+0) % x.machine.space := by
   obtain ⟨_,row,eq⟩ := h.jumps _ mem
+  simp only [Image.bound,whole,Bool.false_eq_true,ite_false] at eq
   exact ⟨_,eq,target_exact ok (fun _ => row) 0⟩
+
+/-- On SPARC some entries add the address of its second instruction to what the slot
+holds, which gives the same function. -/
+theorem call_distance {x : Image} {b : ByteArray} {v : View} (h : Facts x b v)
+    {c : View.Choice} {address : Key → Nat} (ok : Bound x c address) {k : Key} {n : Nat} (apart : x.plan.distant k = true)
+    (mem : (k,n) ∈ x.plan.calls.toList.zipIdx) :
+    ∃ w, v.word b (x.jumpSlot n) = some w ∧
+      ((w.eval c : Int) + (c.bias+x.stub n+4)) % x.machine.space = address k % x.machine.space := by
+  obtain ⟨dynamic,row,eq⟩ := h.jumps _ mem
+  simp only [Image.bound,apart,ite_true] at eq
+  refine ⟨_,eq,?_⟩
+  obtain ⟨i,hi⟩ := Option.isSome_iff_exists.mp row
+  rw [ok.found k i dynamic hi,hi]
+  simp only [Option.getD_some,View.Word.eval]
+  rcases x.machine.space_cases with s | s <;> simp only [s] <;> omega
 
 /-- A program without a loader imports nothing, and its startup code
 meets only relative and indirect-function relocations. At a fixed

@@ -51,9 +51,10 @@ the usual output name. Every other name is kept. -/
 def outputName (name : String) : String :=
   let families := [".text",".rodata",".data.rel.ro",".data",".bss.rel.ro",".bss",".tdata",".tbss",".init_array",
     ".fini_array",".preinit_array",".ctors",".dtors",".gcc_except_table",".ldata",".lbss",".lrodata",".ltext",
-    ".sdata",".sbss",".srodata"]
+    ".sdata",".sbss",".srodata",".ARM.exidx",".ARM.extab"]
   let once := [(".gnu.linkonce.t.",".text"),(".gnu.linkonce.r.",".rodata"),(".gnu.linkonce.d.rel.ro.",".data.rel.ro"),
-    (".gnu.linkonce.d.",".data"),(".gnu.linkonce.b.",".bss"),(".gnu.linkonce.td.",".tdata"),(".gnu.linkonce.tb.",".tbss")]
+    (".gnu.linkonce.d.",".data"),(".gnu.linkonce.b.",".bss"),(".gnu.linkonce.td.",".tdata"),(".gnu.linkonce.tb.",".tbss"),
+    (".gnu.linkonce.armexidx.",".ARM.exidx"),(".gnu.linkonce.armextab.",".ARM.extab")]
   let base := match families.find? fun f => name == f || name.startsWith (f++".") with
     | some f => f
     | none => ((once.find? fun (p,_) => name.startsWith p).map (·.2)).getD name
@@ -132,18 +133,29 @@ def collect (p : Plan) : Result (Array OutputSection) := do
       let order := if c.tls && zero then order+0 else order
       out := out.push {name, kind := if zero then 8 else if isArray name then
           (if name == ".init_array" then 14 else if name == ".fini_array" then 15 else 16)
-          else if c.kind == 7 then 7 else 1, flags, region, order, stride := if isArray name then w else 0}
+          else if c.kind == 7 || p.machine.unwindTable == some c.kind then c.kind else 1, flags, region, order, stride := if isArray name then w else 0}
       members := members.push #[]
       at_ := at_.insert (name,flags) n
     else if !zero && out[n]!.zero then
       let (region,order) := region p.options.relro name {c with kind := 1}
       out := out.modify n fun s => {s with kind := 1, region, order}
     members := members.modify n (·.push i)
+  -- An unwind table of ARM is searched by address, so it has the order of the code.
+  let table := out.any fun s => p.machine.unwindTable == some s.kind
+  let mut rank : HashMap (Nat × Nat) Nat := {}
+  if table then
+    for (_,ms) in (out.zip members).toList.mergeSort fun a b => decide (a.1.order ≤ b.1.order) do
+      for i in ms do
+        if p.atoms[i]!.data.code then rank := rank.insert (p.atoms[i]!.file,p.atoms[i]!.data.index) rank.size
   for n in [:out.size] do
     let s := out[n]!
     let order := if isArray s.name then
         (members[n]!.toList.mergeSort fun a b =>
           decide (priority p.atoms[a]!.data.name ≤ priority p.atoms[b]!.data.name)).toArray
+      else if p.machine.unwindTable == some s.kind then
+        (members[n]!.toList.mergeSort fun a b =>
+          let place := fun i => rank.getD (p.atoms[i]!.file,p.atoms[i]!.data.link) 0
+          decide (place a ≤ place b)).toArray
       else members[n]!
     let mut align := if s.name == ".eh_frame" then w else 1
     -- With whole pages, the place of an instruction in its page is known here.
@@ -250,7 +262,7 @@ def headerCount (o : Options) (ss : Array OutputSection) : Nat :=
   let has := fun (p : OutputSection → Bool) => if ss.any p then 1 else 0
   let loads := ([.code,.constant,.sealed,.data].filter fun r => ss.any fun s => s.region == r && s.solid).length
   -- The first load and the stack are always there.
-  2 + loads + (if o.static then 0 else 1) + (if o.interp.isSome then 2 else 0) + (ss.filter (·.kind == 7)).size +
+  2 + loads + (if o.static then 0 else 1) + (if o.interp.isSome then 2 else 0) + (ss.filter (·.kind == 7)).size + has (fun s => o.machine.unwindTable == some s.kind) +
     has (·.name == propertyName) + has (·.name == ".eh_frame_hdr") + has (·.tls) + has (fun s => s.region == .sealed && s.solid)
 
 /-- Assign addresses in one pass over the ordered sections. -/
@@ -316,6 +328,7 @@ def arrange (o : Options) (p : Plan) (input : Array OutputSection) : Result Layo
     if s.kind == 7 then segments := segments.push (seg 4 4 s.align #[s])
   for s in ss do
     if s.name == propertyName then segments := segments.push (seg 0x6474e553 4 s.align #[s])
+    if o.machine.unwindTable == some s.kind then segments := segments.push (seg 0x70000001 4 4 #[s])
     if s.name == ".eh_frame_hdr" then segments := segments.push (seg 0x6474e550 4 4 #[s])
   let tls := ss.filter (·.tls)
   if !tls.isEmpty then segments := segments.push (seg 7 4 tlsAlign tls)

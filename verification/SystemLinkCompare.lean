@@ -1416,9 +1416,9 @@ theorem slot_denotes {x : Image} {own : ByteArray} {w : View} (facts : Facts x o
 
 /-- So is a pointer in the inputs. -/
 theorem pointer_denotes {x : Image} {own : ByteArray} {w : View} (facts : Facts x own w) {f : Image.Field}
-    (field : f ∈ x.fields.toList) (value : f.rule.value = .address) (width : f.rule.width = x.machine.word) (present : ¬x.absent f) :
+    (field : f ∈ x.fields.toList) (whole : f.rule.pointer x.machine.word = true) (present : ¬x.absent f) :
     x.denotes (w.word own f.addr) (x.fieldKey f) f.reloc.addend :=
-  (facts.words f field value width).resolve_right fun h => present h.1
+  (facts.words f field whole).resolve_right fun h => present h.1
 
 /-- Two compared sections do not share memory, unless identical code folding
 has put them at one address. -/

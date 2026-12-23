@@ -90,12 +90,15 @@ def layoutNames : List String :=
    "_etext", "etext", "__etext", "_edata", "edata", "__bss_start", "_end", "end",
    "__preinit_array_start", "__preinit_array_end", "__init_array_start", "__init_array_end",
    "__fini_array_start", "__fini_array_end", "__GNU_EH_FRAME_HDR",
-   "__rela_iplt_start", "__rela_iplt_end", moduleBase]
+   "__rela_iplt_start", "__rela_iplt_end", "__rel_iplt_start", "__rel_iplt_end", moduleBase]
 
 /-- The values that the ABI gives to a base register. -/
 def registerNames : Machine → List String
   | .riscv => ["__global_pointer$"]
   | .power => [".TOC."]
+  -- Where a static program finds its unwind table.
+  | .arm => ["__exidx_start","__exidx_end"]
+  | .ppc32 => ["_SDA_BASE_"]
   | _ => []
 
 /-- The more restrictive of two ELF visibilities. -/
@@ -353,7 +356,7 @@ def identifier (s : String) : Bool :=
 /-- Names with a value even when the script does not define them. -/
 def scriptNames : List String :=
   ["_GLOBAL_OFFSET_TABLE_", "_DYNAMIC", "__ehdr_start", "__executable_start", "__GNU_EH_FRAME_HDR",
-   "__rela_iplt_start", "__rela_iplt_end", moduleBase]
+   "__rela_iplt_start", "__rela_iplt_end", "__rel_iplt_start", "__rel_iplt_end", moduleBase]
 
 def undefined (r : Resolved) (name : String) : Bool :=
   (r.index[name]?).any fun k => r.globals[k]!.owner == .undefined

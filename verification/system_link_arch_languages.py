@@ -9,23 +9,27 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
+import re
 import shutil
 import tempfile
 
 from link_reference_tools import require, run
 from system_link import observe
-from system_link_arch import LLD_LACKS, MACHINES, Bench
+from system_link_arch import LLD_LACKS, MACHINES, NO_IFUNC, NO_LLD, NO_PIE, Bench, wrong
 from system_link_languages import SOURCES, audit
 
 # rustc passes an option of LLD for LoongArch, even to GNU ld.
 LACKS = {"lld": LLD_LACKS, "gnu": ("unrecognized option '--no-rosegment'", "unrecognized option \\'--no-rosegment\\'")}
-RUST = {"aarch64": "aarch64", "riscv64": "riscv64gc", "loongarch64": "loongarch64", "ppc64le": "powerpc64le"}
+RUST = {"aarch64": "aarch64-unknown-linux-gnu", "riscv64": "riscv64gc-unknown-linux-gnu",
+        "loongarch64": "loongarch64-unknown-linux-gnu", "ppc64le": "powerpc64le-unknown-linux-gnu",
+        "i386": "i686-unknown-linux-gnu", "x32": "x86_64-unknown-linux-gnux32", "arm": "armv7-unknown-linux-gnueabihf",
+        "s390x": "s390x-unknown-linux-gnu", "ppc32": "powerpc-unknown-linux-gnu", "sparc64": "sparc64-unknown-linux-gnu"}
 
 
 def cases(b, root, sources):
     """Yield name, build, and what to run in a build's directory."""
     def tools(who):
-        flavor = "lld" if who in ("lld", "bald") else "bfd"
+        flavor = "lld" if who in ("lld", "bald") and b.arch not in NO_LLD else "bfd"
         return [f"-B{root/f'{b.arch}-{who}'}/", f"-fuse-ld={flavor}"]
 
     modes = {"default": [], "optimized": ["-O2", "-pthread"], "fixed": ["-no-pie", "-fno-pie", "-O1"],
@@ -42,6 +46,8 @@ def cases(b, root, sources):
 
     for name, compile_, link in (("pie", ["-fPIE"], ["-pie"]), ("copies", ["-fno-pie"], ["-no-pie"]),
                                  ("pic", ["-fPIC", "-O2"], ["-pie", "-Wl,-z,now"])):
+        if "-pie" in link and b.arch in NO_PIE:
+            continue
         def shared(who, where, compile_=compile_, link=link):
             run(b.cxx, "-shared", "-fPIC", *tools(who), "-Wl,-soname,libshared.so", str(sources/"library.cc"),
                 "-o", str(where/"libshared.so"))
@@ -49,7 +55,10 @@ def cases(b, root, sources):
                 "-Wl,-rpath,$ORIGIN", "-o", str(where/"out"))
         yield f"shared-{name}", shared, lambda w: [w/"out"], ()
 
-    target = f"{RUST[b.arch]}-unknown-linux-gnu"
+    # On a computer that runs x32, Rust's own runtime gives up at the first panic.
+    if b.arch not in RUST or b.arch == "x32" and not b.runner:
+        return
+    target = RUST[b.arch]
     library = Path(run("rustc", "--print", "target-libdir", "--target", target).strip())
     if not any(library.glob("libstd-*.rlib")):
         yield "rust", None, target, ()
@@ -84,6 +93,8 @@ def cases(b, root, sources):
 def compare(b, root, name, build, start, env):
     seen = {}
     for who in b.linkers:
+        if who in wrong(f"{b.arch}-{name}"):
+            continue
         where = root/f"{b.arch}-{name}-{who}"
         where.mkdir()
         try:
@@ -99,7 +110,8 @@ def compare(b, root, name, build, start, env):
             for path in (out, *where.glob("*.so")):
                 audit(path)
         shutil.rmtree(where)
-    require(seen["reference"][1] and seen["reference"][0] >= 0 and all(v == seen["reference"] for v in seen.values()), seen)
+    ran = seen["reference"][1] or b.runner == ("true",)
+    require(ran and seen["reference"][0] >= 0 and all(v == seen["reference"] for v in seen.values()), seen)
 
 
 def main():
@@ -130,7 +142,14 @@ def main():
                 tools.mkdir()
                 for called in ("ld", "ld.bfd", "ld.lld"):
                     (tools/called).symlink_to(Path(path).resolve() if who != "lld" else path)
-            for name, build, start, env in cases(b, root, sources):
+            mine = sources
+            if arch in NO_IFUNC:
+                mine = root/f"sources-{arch}"
+                mine.mkdir()
+                for path in sources.iterdir():
+                    # The resolver runs at each call instead.
+                    (mine/path.name).write_text(re.sub(r'(\w+\(\)) __attribute__\(\(ifunc\("(\w+)"\)\)\);', r"\1 { return \2()(); }", path.read_text()))
+            for name, build, start, env in cases(b, root, mine):
                 if build is None:
                     require(not options.arch, f"rustup target add {start}")
                     print(f"skipped Rust, which needs {start}")

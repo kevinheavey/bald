@@ -15,8 +15,12 @@ private def edit (o : Options) (l : Linkage) (a : Atom) : Result Atom := do
     let near := match l.place k with
       | .inside .. | .layout true => true
       | _ => false
-    ({name := file.symbols[i]!.name, near, leaves := plan.dynamic k || Thunk.forgets file.symbols[i]!.other} : Edit.Target)
-  let data ← (Edit.run o.machine o.alone (o.kind == .shared) a.data target).mapError fun e => s!"{file.path}: {e}"
+    let entry := plan.dynamic k || plan.indirect k
+    let arm : Arm.Target := ⟨if entry then some false else match l.definition k with
+      | some (_,s) => if s.kind == 2 then some (s.value%2 == 1) else none
+      | none => none,entry⟩
+    ({name := file.symbols[i]!.name, near, leaves := plan.dynamic k || Thunk.forgets file.symbols[i]!.other, arm} : Edit.Target)
+  let data ← (Edit.run o.machine o.alone (o.kind == .shared) o.kind.pic a.data target).mapError fun e => s!"{file.path}: {e}"
   return {a with data}
 
 /-- Names that the command itself refers to. -/

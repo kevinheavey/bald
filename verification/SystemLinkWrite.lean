@@ -10,7 +10,7 @@ variable (x : Image)
 
 /-- The PLT entries. -/
 private def stubs : ByteArray :=
-  join ((List.range (x.plan.calls.size+x.plan.resolvers.size)).map fun i => Plt.entry x.plt x.machine (x.stub i) (x.jumpSlot i))
+  join ((List.range (x.plan.calls.size+x.plan.resolvers.size)).map fun i => Plt.entry x.plt x.machine (x.stub i) (x.jumpSlot i) ((x.plan.calls[i]?).any x.plan.distant))
 
 /-- An address or offset as a GOT entry. -/
 private def slot (v : Int) : ByteArray := x.machine.store x.machine.slot (v % 2^(8*x.machine.slot)).toNat
@@ -19,7 +19,9 @@ private def slot (v : Int) : ByteArray := x.machine.store x.machine.slot (v % 2^
 private def got : ByteArray :=
   join (x.plan.slots.toList.flatMap fun (s,k,n) =>
     let (stored,actions) := x.plan.entry s k n
-    let held := fun (i : Nat) => if !x.machine.inPlace then none else actions.find? fun a => a.spot == .table (n+i)
+    let held := fun (i : Nat) => if !x.machine.inPlace then none else actions.find? fun a =>
+      a.spot == .table (n + i - if s == .descriptor then x.machine.descriptorAddend/x.machine.slot else 0) &&
+        (s != .descriptor || i == x.machine.descriptorAddend/x.machine.slot)
     stored.zipIdx.map fun (a,i) => x.slot (x.amount (((held i).map (·.addend)).getD a)))
 
 /-- Until a function is bound, its slot leads back to the loader. -/
@@ -110,13 +112,13 @@ def fieldOf (atom : Nat) (r : Reloc) (rule : Rule) : Field :=
   let key := x.plan.link.key a.file
   -- A call of an absent weak function continues with the next instruction. The
   -- program tests the address first, so x86-64 linkers can store any distance.
-  let absent := rule.value == .branch && x.machine != .x86 && x.plan.place (key r.symbol) == .missing &&
+  let absent := rule.value == .branch && ![.x86,.x32,.i386].contains x.machine && x.plan.place (key r.symbol) == .missing &&
     !x.callAt.contains (key r.symbol)
   let meaning := x.meaning (key r.symbol)
   let meaning := if absent then {meaning with branch := p+rule.width} else meaning
   let less := (r.less.map fun s => x.symbol (key s)).getD 0
   -- The loader adds the address of the symbol to what the field holds.
-  let bare := x.machine.inPlace && rule.value == .address && rule.width == x.machine.word && a.data.writes &&
+  let bare := x.machine.inPlace && rule.pointer x.machine.word && a.data.writes &&
     x.plan.dynamic (key r.symbol)
   let meaning := if bare then {meaning with symbol := 0} else meaning
   ⟨atom,r,rule,p,reduce rule.fit (rule.value.compute {meaning with less} r.addend

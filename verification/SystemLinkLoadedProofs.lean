@@ -23,7 +23,7 @@ theorem relocated_word (usual : v.Usual) (apart : (v.writes b).Pairwise fun s t 
     (ready : Ready v l history e.site) :
     peek 8 (v.memory b l history) (l.bias+e.site) = w.eval l.toChoice := by
   have ready := ready e mem rfl
-  simp only [word,listed] at means
+  simp only [word,listed,whole_usual usual,Bool.false_eq_true,ite_false] at means
   have value := entry_loaded (l := l) usual apart mem
   unfold written Runtime.content cell action at value
   cases h : v.machine.request e.code with
@@ -31,7 +31,7 @@ theorem relocated_word (usual : v.Usual) (apart : (v.writes b).Pairwise fun s t 
   | some r =>
     simp only [h] at means value ready
     cases r <;> simp only [Option.some.injEq,reduceCtorEq] at means <;> subst means <;>
-      simp only [Machine.written,written_eight usual] at value
+      simp only [Machine.written,slot_eight usual,written_eight usual] at value
     case jump =>
       have value := peek_word (n := l.find e.row) (by
         rw [value (by simp) history]

@@ -142,7 +142,10 @@ def decode (b : ByteArray) : ResultOf Object := do
         for i in [:s.size/row] do
           let p := s.start+row*i
           let (sym,kind) := f.info (f.address b (p+f.word))
-          rows := rows.push ⟨f.address b p,kind,sym,(f.signed (f.address b (p+2*f.word)) % 2^64).toNat⟩
+          let own := (f.signed (f.address b (p+2*f.word)) % 2^64).toNat
+          -- Objects for SH-4 have a part of the addend in the field.
+          let more := if u 18 2 == 42 then heldAddend f b target (f.address b p) else 0
+          rows := rows.push ⟨f.address b p,kind,sym,(own+more)%2^64⟩
       else if f != {} then
         let row := f.relocation false
         need (s.kind == 9 && s.stride == row && s.size%row == 0) "bad relocation table"
