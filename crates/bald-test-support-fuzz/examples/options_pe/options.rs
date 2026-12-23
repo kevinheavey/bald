@@ -294,7 +294,9 @@ fn names(
         a.push("/sectionlayout:@layout.txt".into());
         m.features.insert("sectionlayout");
     }
-    if r.chance(0.03) {
+    // With /force, LLD writes what is left of references to these.
+    if r.chance(0.03) && !m.features.contains("missing") {
+        m.features.insert("discard");
         a.push(format!("/discard-section:{}", r.choice(&[".mine", ".CRX", "plain", ".pdata", ".absent"])));
     }
     if m.features.contains("missing") {
