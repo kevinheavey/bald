@@ -14,7 +14,8 @@ open Lean
 
 unsafe def main (args : List String) : IO Unit := do
   enableInitializersExecution
-  initSearchPath (← findSysroot)
+  -- The `lean` in PATH can be another version, or lack a toolchain.
+  initSearchPath (← Lean.getBuildDir)
   let modules :: theorems := args | throw <| IO.userError "expected modules and theorems"
   let modules := (modules.splitOn ",").map String.toName
   let env ← importModules (modules.toArray.map ({ module := · })) {} (loadExts := true)
