@@ -1,0 +1,101 @@
+import Args
+
+/-! Run short command lines on the parser's first state. -/
+open Aeneas Aeneas.Std Result
+open bald_args
+namespace CommandCases
+
+instance : Foreign Unit where
+  type0 := Unit
+  type1 := Unit
+  type2 := Unit
+  type3 := Unit
+  type4 := Unit
+  type5 := Unit
+  type6 := Unit
+  type7 := Unit
+  type8 := Unit
+  type9 := Unit
+  type10 := Unit
+  type11 := Unit
+  type12 := Unit
+  type13 := Unit
+  function0 := ok ()
+
+/-- Every part of the parser's state that `step` can change. -/
+structure Parser where
+  input : bald_args_state.InputState
+  stack : alloc.vec.Vec bald_args_state.SavedInputState
+  common : bald_args_state.CommonState
+  layout : bald_args_state.ElfLayoutState (σ := Unit)
+  link : bald_args_state.ElfLinkState
+  dynamic : bald_args_state.ElfDynamicState (σ := Unit)
+  macho : bald_args_macho.MachoArgs
+
+def start : Result Parser := do
+  let input ← bald_args_state.InputState.Insts.CoreDefaultDefault.default
+  let common ← bald_args_state.CommonState.Insts.CoreDefaultDefault.default
+  let layout ← bald_args_state.ElfLayoutState.Insts.CoreDefaultDefault.default
+  let link ← bald_args_state.ElfLinkState.Insts.CoreDefaultDefault.default
+  let dynamic ← bald_args_state.ElfDynamicState.Insts.CoreDefaultDefault.default
+  let macho ← bald_args_macho.MachoArgs.Insts.CoreDefaultDefault.default
+  ok ⟨input,alloc.vec.Vec.new _,common,layout,link,dynamic,macho⟩
+
+def list : core.iter.traits.iterator.Iterator (List Std.Str) Std.Str where
+  next xs := ok (xs.head?,xs.tail)
+
+def step (a : Std.Str) (rest : List Std.Str) (p : Parser) : Result (List Std.Str × Parser) := do
+  let r ← bald_args_plain.step list ⟨false,false⟩ a rest p.input p.stack p.common p.layout p.link p.dynamic p.macho
+  match r with
+  | (.Ok .Handled,input,common,rest,stack,layout,link,dynamic,macho) =>
+    ok (rest,⟨input,stack,common,layout,link,dynamic,macho⟩)
+  | _ => fail .panic
+
+def steps : Nat → List Std.Str → Parser → Result Parser
+  | _,[],p => ok p
+  | 0,_,_ => fail .panic
+  | n+1,a::rest,p => do
+    let (rest,p) ← step a rest p
+    steps n rest p
+
+def number (v : List Std.U8) : List Nat := v.map (·.val)
+def text (s : String) : List Nat := s.toByteArray.data.toList.map UInt8.toNat
+
+/-- What one line of options leaves behind. -/
+def seen {α : Type} (words : List Std.Str) (view : Parser → α) : Option α :=
+  match (do steps 9 words (← start)).match with
+  | .ok p => some (view p)
+  | _ => none
+
+def flags (i : bald_args_common.Input) : List Bool := [i.as_needed,i.whole_archive,i.lazy,i.link_static]
+
+def input (p : Parser) : Option (List Bool) := p.input.inputs.val.head?.map flags
+def lib := toStr "-l"
+def word := toStr "c"
+
+def ArgsScopeWord := seen [toStr "--no-whole-archive",lib,word] input
+def ScopeApply := seen [toStr "--whole-archive",lib,word] input
+def SectionSwitch := seen [toStr "--no-gc-sections"] (·.layout.args.gc_sections)
+def ForcedName := seen [toStr "-u",word] fun p => p.dynamic.args.undefined.val.map fun v => number v.val
+def ArgsSearchStatic := seen [toStr "-Bstatic",toStr "-Bdynamic",lib,word] input
+def Settled := match (do bald_args_output_mode.OutputMode.resolve (← start).common.mode false).match with
+  | .ok (.Ok .Executable) => true
+  | _ => false
+
+/-- What the driver gets for one line, without an incremental link. -/
+def built (words : List Std.Str) (incremental : Bool) : Option (Bool × Bool) :=
+  match (do
+    let p ← steps 9 words (← start)
+    let diagnostics ← bald_args_state.DiagnosticsState.Insts.CoreDefaultDefault.default
+    let script ← bald_args_state.ScriptState.Insts.CoreDefaultDefault.default
+    let optimization ← bald_args_state.OptimizationState.Insts.CoreDefaultDefault.default
+    let link := {p.link with args := {p.link.args with incremental}}
+    bald_args_build_elf.build_elf_args ⟨none,false,p.layout,link,p.dynamic,diagnostics,script,optimization⟩
+      (.Executable,false) none 0#u64 (true,false) false false).match with
+  | .ok (.Ok a) => some (a.layout.gc_sections,a.layout.eh_frame_hdr)
+  | _ => none
+
+def IndexRefused := built [toStr "--no-eh-frame-hdr"] true
+
+
+end CommandCases

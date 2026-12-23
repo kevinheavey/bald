@@ -1,0 +1,154 @@
+import CommandOptions
+
+/-! How the reference reads each spelling of the options in the tables. -/
+open Aeneas Aeneas.Std Result
+open LinkReference.Command bald_args CommandWords CommandInputs CommandOptions
+namespace CommandRead
+
+/-- The record of options that the reference keeps for its warnings. -/
+def noted (s : State) (n : String) : State := s.link fun j => {j with given := j.given ++ ["--" ++ n]}
+
+/-- The options of `modes` that both sides have, without `-r` and `--dll`. -/
+def kinds : List (String × bald_args_spelling.link_mode.LinkMode) :=
+  [("-static",.Static),("--static",.Static),
+   ("-Bstatic",.Archive),("-dn",.Archive),("-non_shared",.Archive),
+   ("-Bdynamic",.Dynamic),("-dy",.Dynamic),("-call_shared",.Dynamic),
+   ("-pie",.Pie),("--pic-executable",.Pie),
+   ("-no-pie",.Executable),("--no-pie",.Executable),("-nopie",.Executable),("--nopie",.Executable),
+   ("-shared",.Shared false),("--shared",.Shared false),("-Bshareable",.Shared false)]
+
+theorem text_str {w : String} (h : w.toByteArray.size ≤ U32.max) : Text (str w) w := by
+  unfold Text str
+  simp only [h,↓reduceDIte]
+  unfold alloc.string.String.Insts.CoreConvertFromShared0Str.from toStr
+  have key (l : List Std.U8) (e : l.map (fun b => b.val.toUInt8) = w.toByteArray.data.toList) :
+      (⟨(l.map fun b => b.val.toUInt8).toArray⟩ : ByteArray) = w.toByteArray := by
+    apply ByteArray.ext
+    simp [e]
+  have valid : String.fromUTF8? w.toByteArray = some w := by
+    simp only [String.fromUTF8?,w.isValidUTF8,↓reduceDIte]
+    rfl
+  rw [key]
+  · simp only [valid]
+  · simp only [Slice.from_val,List.map_map,ByteArray.toList_eq_data]
+    refine (List.map_congr_left fun x _ => ?_).trans (List.map_id _)
+    simp only [Function.comp,id]
+    exact UInt8.ofNat_toNat
+
+theorem pick_text {α : Type} {rows : List (String × α)} (short : ∀ r ∈ rows, r.1.toByteArray.size ≤ U32.max)
+    {a : Str} {w : String} (h : Text a w) : pick rows a = rows.lookup w := by
+  induction rows with
+  | nil => rfl
+  | cons r rows ih =>
+    obtain ⟨v,x⟩ := r
+    have t := text_str (short (v,x) (by simp))
+    have : a = str v ↔ w = v := by
+      constructor
+      · rintro rfl
+        have : ok w = ok v := h.symm.trans t
+        simpa using this
+      · rintro rfl
+        exact h.unique t
+    simp only [pick,List.lookup,ih fun q m => short q (by simp [m])]
+    by_cases e : w = v
+    · simp [e,this.mpr e]
+    · simp [e,this,show (w == v) = false from by simpa using e]
+
+theorem lookup_mem {α : Type} {rows : List (String × α)} {w : String} {x : α} (h : rows.lookup w = some x) :
+    (w,x) ∈ rows := by
+  induction rows with
+  | nil => cases h
+  | cons r rows ih =>
+    obtain ⟨v,y⟩ := r
+    by_cases e : w = v
+    · simp only [e,List.lookup,beq_self_eq_true,Option.some.injEq] at h
+      simp [e,h]
+    · simp only [List.lookup,show (w == v) = false from by simpa using e] at h
+      simp [ih h]
+
+theorem short_words : (∀ r ∈ scopes, r.1.toByteArray.size ≤ 64) ∧ (∀ r ∈ sections, r.1.toByteArray.size ≤ 64) ∧
+    (∀ r ∈ modes, r.1.toByteArray.size ≤ 64) ∧ ∀ r ∈ operands, r.1.toByteArray.size ≤ 64 := by
+  refine ⟨?_,?_,?_,?_⟩ <;> simp only [scopes,sections,modes,operands,List.forall_mem_cons] <;> decide +kernel
+
+/-- The reference's name for the option in the goal. -/
+local macro "long " n:term : tactic => `(tactic| exact ⟨$n,fun _ _ => read_switch (n := $n) _ (by decide +kernel)
+  (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl⟩)
+
+/-- The same for an option with a value. -/
+local macro "apart " n:term : tactic => `(tactic| exact ⟨$n,fun _ _ _ => read_valued (n := $n) _ _ (by decide +kernel)
+  (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl⟩)
+local macro "joined " n:term : tactic => `(tactic| exact ⟨$n,fun _ _ _ => read_short_valued (n := $n) _ _ (by decide +kernel)
+  (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl (by decide +kernel) rfl⟩)
+
+theorem read_scope {w : String} {o} (h : (w,o) ∈ scopes) :
+    ∃ n, ∀ (s : State) (rest : List String), parse s (w::rest) = changed o (noted s n) >>= (parse · rest) := by
+  simp only [scopes,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
+  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
+    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
+  · long "as-needed"
+  · long "no-as-needed"
+  · long "whole-archive"
+  · long "no-whole-archive"
+  · long "push-state"
+  · long "pop-state"
+  · long "start-group"
+  · exact ⟨"start-group",fun _ _ => read_short_switch (w := "-(") _ (by decide +kernel) (by decide +kernel) rfl rfl⟩
+  · long "end-group"
+  · exact ⟨"end-group",fun _ _ => read_short_switch (w := "-)") _ (by decide +kernel) (by decide +kernel) rfl rfl⟩
+  · long "start-lib"
+  · long "end-lib"
+
+/-- What the reference does for the options in `sections`. -/
+def kept (s : State) : Bool × Bool → State
+  | (false,on) => s.link ({· with gc := on})
+  | (true,on) => s.link ({· with frameHeader := on})
+
+theorem read_section {w : String} {o} (h : (w,o) ∈ sections) :
+    ∃ n, ∀ (s : State) (rest : List String), parse s (w::rest) = parse (kept (noted s n) o) rest := by
+  simp only [sections,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
+  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
+  · long "gc-sections"
+  · long "no-gc-sections"
+  · long "eh-frame-hdr"
+  · long "no-eh-frame-hdr"
+
+theorem read_kind {w : String} {m} (h : (w,m) ∈ kinds) :
+    ∃ n, ∀ (s : State) (rest : List String), parse s (w::rest) = parse (chosen m (noted s n)) rest := by
+  simp only [kinds,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
+  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
+    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
+  · long "static"
+  · long "static"
+  · long "Bstatic"
+  · long "dn"
+  · long "non_shared"
+  · long "Bdynamic"
+  · long "dy"
+  · long "call_shared"
+  · long "pie"
+  · long "pic-executable"
+  · long "no-pie"
+  · long "no-pie"
+  · long "nopie"
+  · long "nopie"
+  · long "shared"
+  · long "shared"
+  · long "Bshareable"
+
+theorem read_value {w : String} {o} (h : (w,o) ∈ operands) :
+    ∃ n, ∀ (s : State) (x : String) (rest : List String), parse s (w::x::rest) = wanted o (noted s n) x >>= (parse · rest) := by
+  simp only [operands,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
+  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
+    ⟨rfl,rfl⟩ := h
+  · joined "undefined"
+  · apart "undefined"
+  · joined "output"
+  · apart "output"
+  · joined "entry"
+  · apart "entry"
+  · joined "library-path"
+  · apart "library-path"
+  · joined "library"
+  · apart "library"
+
+end CommandRead

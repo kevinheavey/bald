@@ -786,8 +786,8 @@ For example, `scripts/check-crates-aeneas.py --format wasm /path/to/aeneas [CRAT
 reads [crates-aeneas-wasm.toml](../scripts/crates-aeneas-wasm.toml) and
 [crates-aeneas-wasm-mutations.tsv](../scripts/crates-aeneas-wasm-mutations.tsv).
 The other formats are `pe` and `macho`. Three more catalogs use the same option
-for parts of Bald: `args` for command lines, `elf` for fresh ELF links and `relink`
-for incremental ones. Add new crates to one of these rather than to
+for parts of Bald: `args` for command lines of other formats, `elf` for fresh ELF links and
+their command lines, and `relink` for incremental ones. Add new crates to one of these rather than to
 `crates-aeneas.toml`. CI splits the larger catalogs into several jobs and checks the
 smallest ones in one.
 `--shard I/N` checks one of N parts of a catalog. To split another
@@ -1771,6 +1771,43 @@ have [native tests](../crates/bald-wasm-archive/tests/width.rs).
 [Six changes](../scripts/wasm-width-aeneas-mutations.tsv) must each
 produce a specified wrong result and invalidate the relevant theorem in
 both overflow modes.
+
+### Command lines of an ordinary ELF link
+
+The entry `args` of the `elf` catalog proves part of stream 90's
+[claim](link-reference.md#the-stages-of-bald), that Bald reads a command as the reference does.
+`parse_options` and the handlers `bald-args-parse-a` to `-c` are not translated. They reach the state of every
+format, and Charon alone writes 2 to 7 GB for each handler. The options that name inputs, search directories,
+the output, its kind, the entry, forced names and kept sections are therefore in a small crate,
+`bald-args-plain`, whose only entry point is `step`.
+
+- [CommandWords](../verification/aeneas/CommandWords.lean): each word selects the same option as in Rust, and
+  [CommandRead](../verification/aeneas/CommandRead.lean) says what the reference does with it.
+- [CommandInputs](../verification/aeneas/CommandInputs.lean): Bald's flat list of inputs, with a number for each
+  group, says the same as the reference's nested one. This covers `--push-state`, groups and `--start-lib`.
+- [CommandOptions](../verification/aeneas/CommandOptions.lean) does the same for the other options.
+- [CommandLine](../verification/aeneas/CommandLine.lean): Bald accepts every line of these words that the
+  reference accepts, of any length, and both end with the same inputs and options.
+  [CommandStart](../verification/aeneas/CommandStart.lean) computes the first state from the `Default` impls.
+- [BaldStageCommand](../verification/aeneas/BaldStageCommand.lean): `command` joins these. `settles` gives the kind
+  of output, and `builds` shows that `build_elf_args` cannot fail and hands the options on. An incremental
+  link gets a search table for unwind records that nobody asked for. `options` is the claim's `SameOptions`,
+  for a command after its response files are expanded.
+- [CommandPlain](../verification/aeneas/CommandPlain.lean): covered words leave every other option of the
+  reference at its default. `options` therefore uses constants for definitions and for the options that
+  finish a file. It does not say what Bald's code does with those.
+- [CommandSpelled](../verification/aeneas/CommandSpelled.lean): the reference reads `-L/usr/lib` and `--output=x`
+  like two words. Bald splits them before `step`.
+- [LibraryReference](../verification/aeneas/LibraryReference.lean) in the entry `input-selection`: `find` gives the
+  library that the reference gives, for `-lNAME` and `-l:FILE`.
+
+The covered words are listed in the tables `scopes`, `sections`, `kinds` and `operands`. [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists what
+connects the theorems to a whole command.
+
+* Kernel reduction cannot compare a Rust `str` with a literal. `pick_text` moves the question to a table of Lean strings.
+* An enum's `Default` or `PartialEq` impl from another crate stays foreign unless `include` names it.
+  `crate::_::default` matches only impls in the crate's root module.
+* Aeneas prints the type of a function argument without its parentheses. A model that starts with `: TYPE := ` replaces the type.
 
 ## What connects the proofs to Rust
 

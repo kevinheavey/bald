@@ -1,0 +1,107 @@
+import CommandLine
+
+/-! What covered lines leave alone in the reference's job. -/
+open LinkReference.Command CommandWords CommandInputs CommandOptions CommandLine CommandRead
+namespace CommandPlain
+
+/-- The job is the first one, up to what covered lines set. -/
+def Plain (s : State) : Prop :=
+  s.dynamicLinker = true ∧ s.job.loading = defaults.job.loading ∧ s.job.finish = defaults.job.finish ∧
+  s.job.machine = none ∧ s.job.sysroot = defaults.job.sysroot ∧ s.job.systemDirs = defaults.job.systemDirs ∧
+  s.job.options.definitions = [] ∧ (s.job.explicitEntry = false → s.job.options.start = defaults.job.options.start)
+
+theorem plain_changed {o} {s t : State} (h : Plain s) (e : changed o s = .ok t) : Plain t := by
+  cases o with
+  | Push => cases e; exact h
+  | AsNeeded | WholeArchive => cases e; exact h
+  | Pop =>
+    simp only [changed] at e
+    split at e
+    · cases e; exact h
+    · exact (invalid_not e).elim
+  | Bracket b =>
+    have add {s : State} (h : Plain s) (a) : Plain (s.addInput a) := by
+      unfold State.addInput
+      split <;> exact h
+    cases b <;> simp only [changed] at e
+    all_goals
+      repeat' split at e
+      all_goals first
+        | exact (invalid_not e).elim
+        | (cases e; exact h)
+        | (cases e; exact add (by exact h) _)
+
+theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, parse s ws = .ok t → Plain s → Plain t := by
+  have note {s : State} (h : Plain s) (n) : Plain (noted s n) := h
+  induction covered with
+  | nil =>
+    intro s t e h
+    simp only [parse] at e
+    split at e
+    · exact (invalid_not e).elim
+    · cases e; exact h
+  | file f _ ih =>
+    intro s t e h
+    rw [read_file _ f] at e
+    refine ih e ?_
+    unfold State.add State.addInput
+    split <;> exact h
+  | scope look _ ih =>
+    intro s t e h
+    obtain ⟨n,read⟩ := read_scope (lookup_mem look)
+    rw [read] at e
+    obtain ⟨u,c,e⟩ := then_ok e
+    exact ih e (plain_changed (note h n) c)
+  | @kept w o _ look _ ih =>
+    intro s t e h
+    obtain ⟨n,read⟩ := read_section (lookup_mem look)
+    rw [read] at e
+    refine ih e ?_
+    obtain ⟨_ | _,on⟩ := o <;> exact h
+  | @kind w m _ look _ ih =>
+    intro s t e h
+    obtain ⟨n,read⟩ := read_kind (lookup_mem look)
+    rw [read] at e
+    refine ih e ?_
+    cases m <;> exact h
+  | @value w o x _ look _ ih =>
+    intro s t e h
+    obtain ⟨n,read⟩ := read_value (lookup_mem look)
+    rw [read] at e
+    obtain ⟨u,c,e⟩ := then_ok e
+    refine ih e ?_
+    cases o
+    · cases c; exact h
+    · obtain ⟨y,_,c⟩ := then_ok c
+      cases c
+      exact ⟨h.1,h.2.1,h.2.2.1,h.2.2.2.1,h.2.2.2.2.1,h.2.2.2.2.2.1,h.2.2.2.2.2.2.1,nofun⟩
+    · cases c; exact h
+    · cases c
+      unfold State.add State.addInput
+      split <;> exact h
+    · obtain ⟨y,_,c⟩ := then_ok c
+      cases c
+      exact h
+
+theorem start_plain : Plain defaults := ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,fun _ => rfl⟩
+
+/-- Then the last step of the reference changes nothing. It refuses a PIE, for which a command has to
+name a dynamic linker or refuse one. -/
+theorem finish_plain {s t : State} (h : Plain s) (e : s.finish = .ok t) : t.job = s.job ∧ s.job.kind ≠ .pie := by
+  obtain ⟨link,loading,finish,_⟩ := h
+  have settled : s.job.finish.settle = .ok s.job.finish := by rw [finish]; rfl
+  have quiet : s.job.loading.missing.fatal = false ∧ s.job.loading.interpreter = none := by rw [loading]; exact ⟨rfl,rfl⟩
+  have whole : s.job.finish.relocatable = false := by rw [finish]; rfl
+  unfold State.finish at e
+  rw [settled] at e
+  simp only [Bind.bind,Except.bind,State.link] at e
+  simp [quiet,whole,link] at e
+  split at e
+  · exact (invalid_not e).elim
+  · rename_i no
+    cases e
+    exact ⟨rfl,no⟩
+
+#print axioms plain
+#print axioms finish_plain
+end CommandPlain

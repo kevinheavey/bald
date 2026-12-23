@@ -1,0 +1,416 @@
+import CommandInputs
+import IteratorStream
+
+/-! The other options of an ordinary link, one word at a time: the output and
+its kind, the entry, search directories, forced names and kept sections. -/
+open Aeneas Aeneas.Std Result
+open LinkReference.Command bald_args CommandWords CommandInputs
+open LinkReference.ScriptSource (Flags Argument Item)
+namespace CommandOptions
+variable {σ : Type} [Foreign σ]
+
+/-- The parts of the parser's state that these options change. -/
+structure Bald (σ : Type) [Foreign σ] where
+  input : bald_args_state.InputState
+  stack : alloc.vec.Vec bald_args_state.SavedInputState
+  common : bald_args_state.CommonState
+  layout : bald_args_state.ElfLayoutState
+  link : bald_args_state.ElfLinkState
+  dynamic : bald_args_state.ElfDynamicState
+  macho : bald_args_macho.MachoArgs
+
+inductive Kinds : Kind → bald_args_output_mode.Gnu → Prop
+  | executable (b : Bool) : Kinds .executable (.Executable b)
+  | pie (b : Bool) : Kinds .pie (.Pie b)
+  | shared : Kinds .shared .Shared
+
+/-- A path is the bytes of its text. -/
+def Path (p : List Std.U8) (w : String) : Prop := ∃ a, Text a w ∧ p = a.val
+
+/-- Both name the same symbol. -/
+def Symbol (v : alloc.vec.Vec Std.U8) (n : LinkObjects.SymbolName) : Prop := v.val.map (·.val) = n.bytes
+
+/-- An entry option replaces the default start on both sides. -/
+def Start (e : bald_args_common.EntryPoint) (j : Job) : Prop :=
+  if j.explicitEntry then ∃ x, e = .CommandLine x ∧ symbol x = .ok j.options.start else e = .DriverDefault
+
+/-- Bald and the reference agree after the same words, for the driver that
+follows GNU ld. -/
+structure Carries (s : State) (b : Bald σ) : Prop where
+  inputs : Inputs s b.input b.stack
+  elf : b.macho.ld64_syntax = false ∧ b.macho.output_option = none ∧ ∀ m, b.link.z.packing_format ≠ .Invalid m
+  kind : ∃ g, b.common.mode = .Gnu g ∧ Kinds s.job.kind g
+  output : Path b.common.args.output s.job.output
+  entry : Start b.common.args.entry s.job
+  dirs : List.Forall₂ Path b.input.lib_dirs.val s.job.dirs
+  forced : List.Forall₂ Symbol b.dynamic.args.undefined.val s.job.options.forced
+  gc : b.layout.args.gc_sections = s.job.gc
+  header : b.layout.args.eh_frame_hdr = s.job.frameHeader
+
+/-- Room for `k` more words. -/
+structure Spare (b : Bald σ) (k : Nat) : Prop where
+  inputs : Room b.input b.stack k
+  dirs : b.input.lib_dirs.val.length + k ≤ U32.max
+  forced : b.dynamic.args.undefined.val.length + k ≤ U32.max
+
+/-- Neither LLVM's grammar nor PE. -/
+def gnu : bald_args_plain.Grammar := ⟨false,false⟩
+
+/-- Bald's `step` accepts the word `a`, whatever iterator holds the next words
+`ws`, and leaves `ws'`. -/
+def Took (a : Str) (ws : List Str) (b : Bald σ) (ws' : List Str) (b' : Bald σ) : Prop :=
+  ∀ {I : Type} (it : core.iter.traits.iterator.Iterator I Str) (j : I), IteratorStream.Reads it.next j ws →
+    ∃ j', IteratorStream.Reads it.next j' ws' ∧
+      bald_args_plain.step it gnu a j b.input b.stack b.common b.layout b.link b.dynamic b.macho =
+        ok (.Ok .Handled,b'.input,b'.common,j',b'.stack,b'.layout,b'.link,b'.dynamic,b'.macho)
+
+theorem took_scope {a : Str} {ws : List Str} {b : Bald σ} {o i stack} (p : pick scopes a = some o)
+    (c : bald_args_state.scope.InputState.change_scope b.input b.stack o = ok (.Ok (),i,stack)) :
+    Took a ws b ws {b with input := i, stack := stack} := by
+  intro I it j reads
+  refine ⟨j,reads,?_⟩
+  simp only [bald_args_plain.step,parse_scope,p,bind_ok,c]
+  rfl
+
+/-- The options that keep or drop unused sections, and that add an index of
+the unwind records. -/
+def sections : List (String × Bool × Bool) :=
+  [("--gc-sections",false,true),("--no-gc-sections",false,false),
+   ("--eh-frame-hdr",true,true),("--no-eh-frame-hdr",true,false)]
+
+def section_ (l : bald_args_state.ElfLayoutState (σ := σ)) : Bool × Bool → bald_args_state.ElfLayoutState (σ := σ)
+  | (false,on) => {l with args := {l.args with gc_sections := on}}
+  | (true,on) => {l with args := {l.args with eh_frame_hdr := on}, eh_frame_hdr_explicit := true}
+
+theorem select_sections_eq (l : bald_args_state.ElfLayoutState (σ := σ)) (a : Str) :
+    bald_args_plain.select_sections l a =
+      ok ((pick sections a).isSome,((pick sections a).map (section_ l)).getD l) := by
+  simp only [bald_args_plain.select_sections,core.str.traits.PartialEqStr.eq,bind_ok,
+    sections,pick,decide_eq_true_eq,toStr_str]
+  by_cases h1 : a = str "--gc-sections"
+  · simp only [ite_eq_left h1]; rfl
+  by_cases h2 : a = str "--no-gc-sections"
+  · simp only [ite_eq_right h1,ite_eq_left h2]; rfl
+  by_cases h3 : a = str "--eh-frame-hdr"
+  · simp only [ite_eq_right h1,ite_eq_right h2,ite_eq_left h3,decide_eq_true h3]; rfl
+  by_cases h4 : a = str "--no-eh-frame-hdr"
+  · simp only [ite_eq_right h1,ite_eq_right h2,ite_eq_right h3,ite_eq_left h4,decide_eq_false h3]; rfl
+  · simp only [ite_eq_right h1,ite_eq_right h2,ite_eq_right h3,ite_eq_right h4]; rfl
+
+theorem took_section {a : Str} {ws : List Str} {b : Bald σ} {o} (n : pick scopes a = none)
+    (p : pick sections a = some o) : Took a ws b ws {b with layout := section_ b.layout o} := by
+  intro I it j reads
+  refine ⟨j,reads,?_⟩
+  simp only [bald_args_plain.step,parse_scope,n,select_sections_eq,p,bind_ok]
+  rfl
+
+/-- The words that none of the first three tables has. -/
+structure Later (a : Str) : Prop where
+  scope : pick scopes a = none
+  section_ : pick sections a = none
+  forced : a ≠ str "-u" ∧ a ≠ str "--undefined"
+
+theorem select_ok {g : bald_args_output_mode.Gnu} {k : Kind} (h : Kinds k g) :
+    (∃ x, bald_args_output_mode.Gnu.select g .Executable = ok (.Ok (),.Executable x)) ∧
+    (∃ x, bald_args_output_mode.Gnu.select g .Pie = ok (.Ok (),.Pie x)) ∧
+    bald_args_output_mode.Gnu.select g .Shared = ok (.Ok (),.Shared) := by
+  cases h <;> simp [bald_args_output_mode.Gnu.select,bald_args_output_mode.Gnu.was_shared,bald_args_output_mode.Gnu.kind]
+
+/-- What the reference does for the options in `modes`, apart from the last few. -/
+def chosen : bald_args_spelling.link_mode.LinkMode → State → State
+  | .Static, s | .Archive, s => {s with flags.static := true}
+  | .Dynamic, s => {s with flags.static := false}
+  | .Pie, s => s.kind .pie
+  | .Executable, s => s.kind .executable
+  | .Shared _, s => s.kind .shared
+  | .Relocatable _, s => s
+
+theorem took_mode {a : Str} {ws : List Str} {b : Bald σ} {s : State} {k : Nat} (h : Carries s b) (r : Spare b k)
+    (later : Later a) {m : bald_args_spelling.link_mode.LinkMode} (p : pick modes a = some m)
+    (plain : m ≠ .Shared true ∧ ∀ c, m ≠ .Relocatable c) :
+    ∃ b', Took a ws b ws b' ∧ Carries (chosen m s) b' ∧ Spare b' k := by
+  obtain ⟨input,stack,common,layout,link,dynamic,macho⟩ := b
+  obtain ⟨inputs,⟨ld64,out,packs⟩,⟨g,mode,kind⟩,output,entry,dirs,forced,gc,header⟩ := h
+  obtain ⟨room,r1,r2⟩ := r
+  obtain ⟨⟨x,ex⟩,⟨y,pie⟩,shared⟩ := select_ok kind
+  have quiet : Inputs {s with flags.static := true} {input with link_static := true} stack :=
+    ⟨inputs.argv,by simp [inputs.settings],inputs.plain,inputs.saved,inputs.coff,inputs.lib,inputs.matched,
+      inputs.depth,inputs.items⟩
+  have loud : Inputs {s with flags.static := false} {input with link_static := false} stack :=
+    ⟨inputs.argv,by simp [inputs.settings],inputs.plain,inputs.saved,inputs.coff,inputs.lib,inputs.matched,
+      inputs.depth,inputs.items⟩
+  have room' (t) : Room {input with link_static := t} stack k := ⟨room.inputs,room.stack,room.ordinal,room.depth⟩
+  obtain ⟨args,threads,icf,m0,hash,orders,trace,repro,version,print,grammar,cross,goldOrMold,gold,ppc,info,map⟩ := common
+  simp only at ld64 out mode output entry
+  subst mode
+  have start {b' : Bald σ} (run : ∀ {I : Type} (it : core.iter.traits.iterator.Iterator I Str) (j : I),
+      bald_args_plain.step it gnu a j input stack ⟨args,threads,icf,.Gnu g,hash,orders,trace,repro,version,print,
+        grammar,cross,goldOrMold,gold,ppc,info,map⟩ layout link dynamic macho =
+        ok (.Ok .Handled,b'.input,b'.common,j,b'.stack,b'.layout,b'.link,b'.dynamic,b'.macho)) :
+      Took a ws ⟨input,stack,⟨args,threads,icf,.Gnu g,hash,orders,trace,repro,version,print,
+        grammar,cross,goldOrMold,gold,ppc,info,map⟩,layout,link,dynamic,macho⟩ ws b' := fun it j reads => ⟨j,reads,run it j⟩
+  let common (g) : bald_args_state.CommonState := ⟨args,threads,icf,.Gnu g,hash,orders,trace,repro,version,print,
+    grammar,cross,goldOrMold,gold,ppc,info,map⟩
+  have whole : bald_args_output_mode.OutputMode.relocatable (.Gnu g) = ok false := by
+    generalize s.job.kind = q at kind
+    cases kind <;> simp [bald_args_output_mode.OutputMode.relocatable,bald_args_output_mode.OutputMode.requests,
+      bald_args_output_mode.Gnu.kind,bald_args_elf.OutputKind.is_shared,bald_args_elf.OutputKind.is_pie,
+      bald_args_elf.OutputKind.is_relocatable]
+  have same (q) : Inputs (s.kind q) input stack :=
+    ⟨inputs.argv,inputs.settings,inputs.plain,inputs.saved,inputs.coff,inputs.lib,inputs.matched,inputs.depth,
+      inputs.items⟩
+  cases m with
+  | Static =>
+    refine ⟨⟨{input with link_static := true},stack,common g,
+      {layout with static_mode := layout.static_mode || decide (input.inputs.length = 0)},link,dynamic,
+      {macho with static_executable := true}⟩,start fun it j => ?_,
+      ⟨quiet,⟨ld64,out,packs⟩,⟨g,rfl,kind⟩,output,entry,dirs,forced,gc,header⟩,⟨room' _,r1,r2⟩⟩
+    simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,bind_ok,
+      core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2,ld64,out,gnu]
+    simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,p,common,
+      core.option.Try.branch,bald_args_plain.link_mode.apply,ld64,out,whole,alloc.vec.Vec.is_empty,core.result.Result.Insts.CoreOpsTry.branch]
+  | Archive =>
+    refine ⟨⟨{input with link_static := true},stack,common g,
+      {layout with static_mode := layout.static_mode || decide (input.inputs.length = 0)},link,dynamic,macho⟩,
+      start fun it j => ?_,
+      ⟨quiet,⟨ld64,out,packs⟩,⟨g,rfl,kind⟩,output,entry,dirs,forced,gc,header⟩,⟨room' _,r1,r2⟩⟩
+    simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,bind_ok,
+      core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2,ld64,out,gnu]
+    simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,p,common,
+      core.option.Try.branch,bald_args_plain.link_mode.apply,ld64,out,core.result.Result.Insts.CoreOpsTry.branch,
+      bald_args_output_mode.OutputMode.lld,alloc.vec.Vec.is_empty]
+  | Dynamic =>
+    refine ⟨⟨{input with link_static := false},stack,common g,layout,link,dynamic,macho⟩,start fun it j => ?_,
+      ⟨loud,⟨ld64,out,packs⟩,⟨g,rfl,kind⟩,output,entry,dirs,forced,gc,header⟩,⟨room' _,r1,r2⟩⟩
+    simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,bind_ok,
+      core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2,ld64,out,gnu]
+    simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,p,common,
+      core.option.Try.branch,bald_args_plain.link_mode.apply,ld64,out,core.result.Result.Insts.CoreOpsTry.branch]
+  | Pie =>
+    refine ⟨⟨input,stack,common (.Pie y),layout,link,dynamic,
+      {macho with pie := true}⟩,start fun it j => ?_,
+      ⟨same _,⟨ld64,out,packs⟩,⟨_,rfl,.pie y⟩,output,entry,dirs,forced,gc,header⟩,⟨room,r1,r2⟩⟩
+    simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,bind_ok,
+      core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2,ld64,out,gnu]
+    simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,p,common,pie,
+      core.option.Try.branch,bald_args_plain.link_mode.apply,ld64,out,core.result.Result.Insts.CoreOpsTry.branch,
+      bald_args_output_mode.OutputMode.select]
+    split <;> simp_all
+  | Executable =>
+    refine ⟨⟨input,stack,common (.Executable x),layout,link,dynamic,macho⟩,start fun it j => ?_,
+      ⟨same _,⟨ld64,out,packs⟩,⟨_,rfl,.executable x⟩,output,entry,dirs,forced,gc,header⟩,⟨room,r1,r2⟩⟩
+    simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,bind_ok,
+      core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2,ld64,out,gnu]
+    simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,p,common,ex,
+      core.option.Try.branch,bald_args_plain.link_mode.apply,ld64,out,core.result.Result.Insts.CoreOpsTry.branch,
+      bald_args_output_mode.OutputMode.select]
+  | Shared dll =>
+    cases dll
+    · refine ⟨⟨input,stack,common .Shared,layout,link,dynamic,macho⟩,start fun it j => ?_,
+        ⟨same _,⟨ld64,out,packs⟩,⟨_,rfl,.shared⟩,output,entry,dirs,forced,gc,header⟩,⟨room,r1,r2⟩⟩
+      simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,bind_ok,
+        core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2,ld64,out,gnu]
+      simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,p,common,shared,
+        core.option.Try.branch,bald_args_plain.link_mode.apply,ld64,out,core.result.Result.Insts.CoreOpsTry.branch,
+        bald_args_output_mode.OutputMode.select]
+    · exact (plain.1 rfl).elim
+  | Relocatable c => exact (plain.2 c rfl).elim
+
+/-- What an option does with the word after it. -/
+inductive Want | output | entry | directory | library | forced
+
+def operands : List (String × Want) :=
+  [("-u",.forced),("--undefined",.forced),("-o",.output),("--output",.output),("-e",.entry),("--entry",.entry),
+   ("-L",.directory),("--library-path",.directory),("-l",.library),("--library",.library)]
+
+/-- What the reference does for them. -/
+def wanted : Want → State → String → LinkObjects.ResultOf State
+  | .output, s, x => pure (s.link ({· with output := x}))
+  | .entry, s, x => do
+    let start ← symbol x
+    return (s.options ({· with start})).link ({· with explicitEntry := true})
+  | .directory, s, x => pure (s.link fun j => {j with dirs := j.dirs ++ [x]})
+  | .library, s, x => pure (s.add ("-l" ++ x))
+  | .forced, s, x => do
+    let n ← symbol x
+    return s.options fun o => {o with forced := o.forced ++ [n]}
+
+open bald_args_state.operand (Operand)
+
+def operand (x : Str) : Want → Option Operand
+  | .output => some (.Output x true)
+  | .entry => some (.Entry x)
+  | .directory => some (.Directory x)
+  | .library => some (.Library x)
+  | .forced => none
+
+theorem take_eq {I : Type} (it : core.iter.traits.iterator.Iterator I Str) {j j' : I} {a x : Str} {w : Want} {o}
+    (p : pick operands a = some w) (e : operand x w = some o)
+    (later : a ≠ str "-u" ∧ a ≠ str "--undefined") (n : it.next j = ok (some x,j')) :
+    Operand.take it a j false false false = ok (some o,j') := by
+  simp only [operands,pick,later.1,later.2,↓reduceIte] at p
+  simp only [Operand.take,core.str.traits.PartialEqStr.eq,toStr_str,bind_ok,decide_eq_true_eq,n,
+    Bool.false_eq_true,↓reduceIte,ite_self]
+  repeat' split at p
+  all_goals first | (cases p; cases e) | cases p
+  all_goals (repeat' split) <;> first | rfl | contradiction
+
+theorem output_path {i : bald_native_argv.Parse} (h : i.active = false) (x : Str) :
+    bald_native_argv.Parse.output i x = ok (.Ok x.val,i) := by
+  simp [bald_native_argv.Parse.output,bald_native_argv.Parse.operand,
+    bald_native_argv.Parse.word_bytes,h,core.option.Option.map,core.option.OptionResult.transpose,core.result.Result.Insts.CoreOpsTry.branch,
+    core.option.Option.unwrap_or_else,
+    bald_native_argv.Parse.output.closure.Insts.CoreOpsFunctionFnOnceTuplePathBuf.call_once,
+    std.path.PathBuf.Insts.CoreConvertFromShared0T.from,Str.Insts.CoreConvertAsRefOsStr.as_ref]
+
+theorem symbol_bytes {w : String} {n : LinkObjects.SymbolName} (h : symbol w = .ok n) {x : Str} (t : Text x w) :
+    x.val.map (·.val) = n.bytes := by
+  unfold symbol at h
+  simp only at h
+  split at h
+  · cases h
+    simp only [show w.toUTF8 = w.toByteArray from rfl,t.bytes,List.map_map]
+    apply List.map_congr_left
+    intro y _
+    simp only [Function.comp,Nat.toUInt8,UInt8.toNat_ofNat']
+    scalar_tac
+  · cases h
+
+theorem route_value {I : Type} (it : core.iter.traits.iterator.Iterator I Str) {j j' : I} {a x : Str} {w : Want} {o}
+    {g : bald_args_output_mode.Gnu} (n : pick modes a = none)
+    (p : pick operands a = some w) (e : operand x w = some o)
+    (later : a ≠ str "-u" ∧ a ≠ str "--undefined") (step : it.next j = ok (some x,j')) :
+    bald_args_plain.link_mode.route it (.Gnu g) a j false false false =
+      ok (some (.Value o),.Gnu g,j') := by
+  simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,n,core.option.Try.branch,
+    core.option.FromResidual.from_residual,bald_args_output_mode.OutputMode.lld,take_eq it p e later step]
+
+theorem reads_next {I : Type} {next : I → Result (Option Str × I)} {j : I} {x : Str} {xs : List Str}
+    (h : IteratorStream.Reads next j (x::xs)) :
+    ∃ j', next j = ok (some x,j') ∧ IteratorStream.Reads next j' xs := by
+  cases h with
+  | cons step rest => exact ⟨_,step,rest⟩
+
+theorem not_forced {a : Str} {w : Want} (p : pick operands a = some w) (e : w ≠ .forced) :
+    a ≠ str "-u" ∧ a ≠ str "--undefined" := by
+  constructor <;> rintro rfl <;> simp [operands,pick] at p <;> simp_all
+
+theorem took_value {a x : Str} {w : String} {ws : List Str} {b : Bald σ} {s t : State} {k : Nat} (h : Carries s b)
+    (r : Spare b (k+1)) (n1 : pick scopes a = none) (n2 : pick sections a = none) (n3 : pick modes a = none)
+    {want : Want} (p : pick operands a = some want) (text : Text x w) (e : wanted want s w = .ok t) :
+    ∃ b', Took a (x::ws) b ws b' ∧ Carries t b' ∧ Spare b' k := by
+  obtain ⟨input,stack,common,layout,link,dynamic,macho⟩ := b
+  obtain ⟨inputs,⟨ld64,out,packs⟩,⟨g,mode,kind⟩,output,entry,dirs,forced,gc,header⟩ := h
+  obtain ⟨room,r1,r2⟩ := r
+  simp only at ld64 out mode output entry dirs forced gc header r1 r2 inputs room
+  have less : Room input stack k := by
+    refine ⟨?_,?_,?_,fun d gnu => ?_⟩
+    · have := room.inputs; omega
+    · have := room.stack; omega
+    · have := room.ordinal; omega
+    · have := room.depth d gnu; omega
+  have same : ({common with mode := .Gnu g} : bald_args_state.CommonState) = common := by rw [← mode]
+  have route {I : Type} (it : core.iter.traits.iterator.Iterator I Str) {j j' : I} {o} (e : operand x want = some o)
+      (later : a ≠ str "-u" ∧ a ≠ str "--undefined") (step : it.next j = ok (some x,j')) :=
+    route_value it (g := g) n3 p e later step
+  cases want with
+  | output =>
+    cases e
+    have later := not_forced p nofun
+    refine ⟨⟨input,stack,{common with args := {common.args with output := x.val, output_explicit := true}},layout,link,
+      dynamic,macho⟩,fun it j reads => ?_,
+      ⟨⟨inputs.argv,inputs.settings,inputs.plain,inputs.saved,inputs.coff,inputs.lib,inputs.matched,inputs.depth,
+        inputs.items⟩,⟨ld64,out,packs⟩,⟨g,mode,kind⟩,⟨x,text,rfl⟩,entry,dirs,forced,gc,header⟩,
+      ⟨less,by simp only; omega,by simp only; omega⟩⟩
+    obtain ⟨j',step,rest⟩ := reads_next reads
+    refine ⟨j',rest,?_⟩
+    simp [bald_args_plain.step,parse_scope,n1,select_sections_eq,n2,toStr_str,later.1,later.2,ld64,out,gnu,mode,
+      route it rfl later step,output_path inputs.argv,core.result.Result.map_err,
+      core.result.Result.Insts.CoreOpsTry.branch]
+  | entry =>
+    have later := not_forced p nofun
+    cases y : symbol w with
+    | error m => simp only [wanted,y] at e; cases e
+    | ok start =>
+    simp only [wanted,y] at e
+    cases e
+    refine ⟨⟨input,stack,{common with args := {common.args with entry := .CommandLine w}},layout,link,
+      dynamic,macho⟩,fun it j reads => ?_,
+      ⟨⟨inputs.argv,inputs.settings,inputs.plain,inputs.saved,inputs.coff,inputs.lib,inputs.matched,inputs.depth,
+        inputs.items⟩,⟨ld64,out,packs⟩,⟨g,mode,kind⟩,output,⟨w,rfl,y⟩,dirs,forced,gc,header⟩,
+      ⟨less,by simp only; omega,by simp only; omega⟩⟩
+    obtain ⟨j',step,rest⟩ := reads_next reads
+    refine ⟨j',rest,?_⟩
+    simp [bald_args_plain.step,parse_scope,n1,select_sections_eq,n2,toStr_str,later.1,later.2,ld64,out,gnu,mode,
+      route it rfl later step,core.str.Str.is_empty,bald_args_output_mode.OutputMode.lld,
+      bald_args_common.EntryPoint.set_cli,bald_args_common.EntryPoint.set_explicit,core.convert.IntoFrom.into,
+      show alloc.string.String.Insts.CoreConvertFromShared0Str.from x = ok w from text]
+  | directory =>
+    cases e
+    have later := not_forced p nofun
+    obtain ⟨v,pushed,val⟩ := push_ok input.lib_dirs x.val (by omega)
+    refine ⟨⟨{input with lib_dirs := v},stack,common,layout,link,dynamic,macho⟩,fun it j reads => ?_,
+      ⟨⟨inputs.argv,inputs.settings,inputs.plain,inputs.saved,inputs.coff,inputs.lib,inputs.matched,inputs.depth,
+        inputs.items⟩,⟨ld64,out,packs⟩,⟨g,mode,kind⟩,output,entry,?_,forced,gc,header⟩,
+      ⟨⟨less.inputs,less.stack,less.ordinal,less.depth⟩,?_,by simp only; omega⟩⟩
+    · obtain ⟨j',step,rest⟩ := reads_next reads
+      refine ⟨j',rest,?_⟩
+      simp [bald_args_plain.step,parse_scope,n1,select_sections_eq,n2,toStr_str,later.1,later.2,ld64,out,gnu,mode,
+        route it rfl later step,output_path inputs.argv,core.result.Result.map_err,pushed,
+        core.result.Result.Insts.CoreOpsTry.branch,same]
+    · simp only [val]
+      exact List.rel_append dirs (.cons ⟨x,text,rfl⟩ .nil)
+    · simp only [val,List.length_append,List.length_singleton]
+      omega
+  | library =>
+    cases e
+    have later := not_forced p nofun
+    obtain ⟨y,v,made,pushed,is,room⟩ := push_ok' inputs room false (.library w)
+    refine ⟨⟨{input with inputs := v},stack,common,layout,link,dynamic,macho⟩,fun it j reads => ?_,?_,
+      ⟨room,by simp only; omega,by simp only; omega⟩⟩
+    · obtain ⟨j',step,rest⟩ := reads_next reads
+      refine ⟨j',rest,?_⟩
+      simp [bald_args_plain.step,parse_scope,n1,select_sections_eq,n2,toStr_str,later.1,later.2,ld64,out,gnu,mode,
+        route it rfl later step,core.convert.IntoFrom.into,bald_args_state.InputState.push,made,pushed,same,
+        show alloc.string.String.Insts.CoreConvertFromShared0Str.from x = ok w from text]
+    · refine ⟨is,⟨ld64,out,packs⟩,⟨g,mode,?_⟩,?_,?_,?_,?_,?_,?_⟩ <;> rw [State.add,addInput_eq] <;> assumption
+  | forced =>
+    cases y : symbol w with
+    | error m => simp only [wanted,y] at e; cases e
+    | ok n =>
+    simp only [wanted,y] at e
+    cases e
+    obtain ⟨z,copied,same'⟩ := Straight.result (alloc.slice.Slice.to_vec_spec core.clone.CloneU8 x (fun _ _ => rfl))
+    obtain ⟨v,pushed,val⟩ := push_ok dynamic.args.undefined z (by omega)
+    have word : a = str "-u" ∨ a = str "--undefined" := by
+      by_contra no
+      simp only [not_or] at no
+      simp only [operands,pick,no.1,no.2,↓reduceIte] at p
+      repeat' split at p
+      all_goals cases p
+    refine ⟨⟨input,stack,common,layout,link,{dynamic with args := {dynamic.args with undefined := v}},macho⟩,
+      fun it j reads => ?_,
+      ⟨⟨inputs.argv,inputs.settings,inputs.plain,inputs.saved,inputs.coff,inputs.lib,inputs.matched,inputs.depth,
+        inputs.items⟩,⟨ld64,out,packs⟩,⟨g,mode,kind⟩,output,entry,dirs,?_,gc,header⟩,
+      ⟨less,by simp only; omega,?_⟩⟩
+    · obtain ⟨j',step,rest⟩ := reads_next reads
+      refine ⟨j',rest,?_⟩
+      have made : bald_script_name.Name.Insts.CoreConvertFromShared0Str.from x = ok z := by
+        unfold bald_script_name.Name.Insts.CoreConvertFromShared0Str.from
+        refine (bind_ok (x : Slice Std.U8) _).trans ?_
+        simp only [copied,bind_ok]
+      simp only [bald_args_plain.step,parse_scope,n1,select_sections_eq,n2,core.str.traits.PartialEqStr.eq,toStr_str,
+        bind_ok,step,core.convert.IntoFrom.into]
+      rcases word with word | word <;> by_cases first : a = str "-u" <;> simp_all
+    · simp only [val]
+      refine List.rel_append forced (.cons ?_ .nil)
+      have : z.val = x.val := by rw [same']; rfl
+      simpa only [Symbol,this] using symbol_bytes y text
+    · simp only [val,List.length_append,List.length_singleton]
+      omega
+
+#print axioms took_scope
+#print axioms took_section
+#print axioms took_mode
+#print axioms took_value
+end CommandOptions

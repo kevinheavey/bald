@@ -191,7 +191,8 @@ def bind_foreign(path, types, functions):
 
 def bind_models(path, models):
     """Define foreign items by the catalog's models. The body `fail` is for
-    a function that no proved call reaches."""
+    a function that no proved call reaches. One that starts with `: TYPE := `
+    replaces the declared type after its binders."""
     text = path.read_text()
 
     def define(match):
@@ -199,6 +200,11 @@ def bind_models(path, models):
         if name not in models:
             raise ValueError(f"no model of {name} in {path.name}")
         body = "by intros; exact fail .undef" if models[name] == "fail" else models[name]
+        if body.startswith(": "):
+            # Aeneas prints a function type before an arrow without its parentheses.
+            binders = re.match(r"(?:\s*(?:\{[^}]*\}|\([^)]*\)))*", signature)[0]
+            own, body = body[2:].split(" := ", 1)
+            signature = f"{binders} : {own}"
         kind = "abbrev" if signature.rstrip().endswith(": Type") else "def"
         return f"{kind} {name}{signature.rstrip()} :=\n  {body}\n\n"
     text = re.sub(r"^axiom\s+([\w.]+)(.*?)\n\n", define, text, flags=re.M | re.S)
@@ -582,6 +588,8 @@ def main():
                         help="with --try, also translate the bodies of these items of other crates")
     parser.add_argument("--labels", action="store_true",
                         help="with --try, share the code after nested conditions instead of copying it")
+    parser.add_argument("--opaque", action="append", default=[], metavar="PATTERN",
+                        help="with --try, leave out the definitions of these items")
     args = parser.parse_args()
     if args.attempt:
         if not args.fork or len(args.crates) < 2:
@@ -591,7 +599,8 @@ def main():
         out.mkdir(parents=True, exist_ok=not args.keep)
         try:
             worked = attempt(tools(args.fork), out.resolve(), name.removeprefix("bald-"),
-                             {"roots": roots, "include": args.include, "labels": args.labels})
+                             {"roots": roots, "include": args.include, "opaque": args.opaque,
+                              "labels": args.labels})
         except ValueError as error:
             sys.exit(str(error))
         finally:
