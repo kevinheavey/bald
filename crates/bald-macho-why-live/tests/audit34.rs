@@ -35,3 +35,59 @@ fn why_live_values_are_glob_patterns() {
     assert!(!text.contains("_other"), "{text}");
     assert_eq!(report(&objects, &live, &["_other".to_string()]).lines().count(), 1);
 }
+
+/// An atom goes by its first external name, else by its first name.
+#[test]
+fn steps_name_atoms_by_their_first_external_symbol() {
+    if !Command::new("clang").arg("--version").output().is_ok_and(|out| out.status.success()) {
+        eprintln!("skipping: no clang");
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let section = |name: &str, body: &str| format!(".section __TEXT,{name},regular,pure_instructions\n{body}: ret\n");
+    std::fs::write(
+        temp.path().join("n.s"),
+        [
+            ".globl _shown, _later, _wanted\n",
+            &section("__a", "_local: _shown: _later"),
+            &section("__b", "_one: _two"),
+            &section("__c", "_wanted"),
+        ]
+        .concat(),
+    )
+    .unwrap();
+    let status = Command::new("clang")
+        .args(["-target", "arm64-apple-macos11", "-c", "n.s", "-o", "n.o"])
+        .current_dir(temp.path())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let bytes = std::fs::read(temp.path().join("n.o")).unwrap();
+    let objects = [bald_macho_input::parse_bytes("n.o".into(), &bytes).unwrap()];
+    let atom_of = |name: &[u8]| {
+        let index = objects[0].symbols.iter().position(|symbol| objects[0].sym_name(symbol) == name).unwrap();
+        bald_macho_ids::AtomId::from_indices_unchecked(0, objects[0].sym_sect[index].index())
+    };
+    let sections = objects[0].sections.len();
+    let mut live = LiveSections::from_rows(&[vec![true; sections]]);
+    let mut parents = vec![None; sections];
+    parents[atom_of(b"_wanted").section().index()] = Some(atom_of(b"_one"));
+    parents[atom_of(b"_one").section().index()] = Some(atom_of(b"_local"));
+    live.parents = Some(bald_ragged_table::RaggedTable::from_fn([sections], |_, atom| parents[atom]));
+    // Clang adds labels of its own, so search for each expected name.
+    let known = |atom: bald_macho_ids::AtomId| {
+        let named = |external: bool| {
+            (objects[0].symbols.iter().zip(&objects[0].sym_sect)).find_map(|(symbol, section)| {
+                let wanted = symbol.is_defined_sect() && *section == atom.section() && symbol.is_ext() == external;
+                wanted.then(|| String::from_utf8_lossy(objects[0].sym_name(symbol)))
+            })
+        };
+        named(true).or_else(|| named(false)).unwrap()
+    };
+    let (middle, root) = (known(atom_of(b"_one")), known(atom_of(b"_local")));
+    assert!(["_shown", "_later"].contains(&root.as_ref()), "{root}");
+    assert_eq!(
+        report(&objects, &live, &["_wanted".to_string()]),
+        format!("_wanted from n.o\n  {middle} from n.o\n    {root} from n.o\n")
+    );
+}

@@ -13919,6 +13919,7 @@ dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-live-state",
+ "bald-ragged-table",
  "bald-symbol-pattern",
  "tempfile",
 ]
