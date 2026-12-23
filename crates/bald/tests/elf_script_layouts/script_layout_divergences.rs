@@ -439,3 +439,16 @@ fn lld_empty_section_does_not_lower_its_segments_load_address() {
     let image = link(&t, "ld.lld", script, &[&object], &[]);
     assert_eq!(phdrs(&image, "LOAD"), [(0x100000, 0x3000000, 0x24, 0x24)]);
 }
+
+/// ld.lld looks for an INSERT's anchor only to move output sections there.
+#[test]
+fn lld_insert_of_assignments_needs_no_anchor() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let object = t.object("a.s", ".text\n.globl _start\n_start: ret\n.data\n.long 1\n");
+    let insert = "SECTIONS { value = 5; ASSERT(value == 5, \"value\") } INSERT AFTER .absent;";
+    let image = link(&t, "ld.lld", insert, &[&object], &[]);
+    assert_eq!(sym_addr(&image, "value"), 5);
+    let whole = t.write("whole.ld", "SECTIONS { .text : { *(.text) } .data : { *(.data) } }");
+    let image = link(&t, "ld.lld", insert, &[&object], &["-T", whole.to_str().unwrap()]);
+    assert_eq!(sym_addr(&image, "value"), 5);
+}
