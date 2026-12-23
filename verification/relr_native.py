@@ -49,8 +49,8 @@ EMIT = [
 def dependencies():
     names = {
         "bald_elf_types", "bald_address_domains", "bald_elf_replace_elf", "bald_elf_replace_image",
-        "bald_elf_replace_spans", "bald_elf_replace_state", "bald_elf_relr", "bald_par", "rayon",
-        "bald_parallel_write",
+        "bald_elf_replace_spans", "bald_elf_replace_stage", "bald_elf_replace_state", "bald_elf_relr", "bald_par",
+        "rayon", "bald_parallel_write",
     }
     packages = ("bald-elf-replace-tables", "bald-address-domains", "bald-parallel-write")
     args = [arg for name in packages for arg in ("-p", name)]
@@ -207,6 +207,7 @@ EDIT = [
 # What the crate root gives the in-place writer.
 SPARSE_HEADER = """use bald_elf_replace_elf::{Rela, Writes};
 use bald_elf_replace_image::Image;
+use bald_elf_replace_stage::resolvers_last;
 use bald_elf_replace_state::State;
 use bald_elf_types::{DT_RELA, DT_RELASZ};
 use rayon::prelude::*;
