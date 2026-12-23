@@ -719,8 +719,19 @@ def Member.before (p q : Member) : Bool :=
   decide (p.section_.name < q.section_.name) || p.section_.name == q.section_.name && (decide (p.file < q.file) || p.file == q.file &&
     (decide (p.number < q.number) || p.section_.comdat.isSome || q.section_.comdat.isSome))
 
-/-- Lists of functions that a program calls may have null pointers in between. -/
-def spaced (name : String) : Bool := name.startsWith ".CRT"
+/-- Lists of functions that a program calls may have null pointers in between. Any table may
+have zeros in between if the command asks for an incremental link. -/
+def Link.spaced (l : Link) (name : String) : Bool := name.startsWith ".CRT" || l.options.incremental
+
+/-- Whether the members of libraries may be in any order in a table. An incremental link that loads
+them in another order than before may leave them where they are, except in lists of the C runtime. -/
+def Link.loose (l : Link) (name : String) : Bool :=
+  l.options.incremental && ![".CRT",".ctors",".dtors",".tls",".init_array",".fini_array"].any fun (p : String) => name.startsWith p
+
+/-- `p` may come before `q` in the table `name`. -/
+def Link.before (l : Link) (name : String) (p q : Member) : Bool :=
+  let library := fun (m : Member) => (l.object? m.file).any (·.path.endsWith ")")
+  p.before q || l.loose name && p.section_.name == q.section_.name && library p && library q
 
 /-- The members follow each other from `a` on. -/
 def Link.Follows (l : Link) (x : Output) (space : Bool) (a : Nat) : List (Member × Nat) → Prop
@@ -733,10 +744,10 @@ addresses, in order and next to each other. -/
 structure Link.Listed (l : Link) (x : Output) (im : Image) (name : String) (ms : List Member) (places : List (Member × Nat)) : Prop where
   known : ∀ p ∈ places, im.at (.part p.1.file p.1.number) = some p.2
   all : ∀ m ∈ ms, ∃ p ∈ places, p.1.file = m.file ∧ p.1.number = m.number ∧ im.at (.part m.file m.number) = some p.2
-  ordered : (places.map (·.1)).Pairwise fun p q => p.before q = true
+  ordered : (places.map (·.1)).Pairwise fun p q => l.before name p q = true
   follows : match places with
     | [] => True
-    | (m,a) :: rest => l.Follows x (spaced name) (a+m.section_.size) rest
+    | (m,a) :: rest => l.Follows x (l.spaced name) (a+m.section_.size) rest
 
 /-! ## Exports -/
 

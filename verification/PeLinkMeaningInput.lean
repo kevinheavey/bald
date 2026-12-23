@@ -48,6 +48,8 @@ structure Options where
   based : Bool := false
   /-- GNU ld, and not one that only takes its options. -/
   bfd : Bool := false
+  /-- Later links may patch the file, so there can be room for more between the parts of a table. -/
+  incremental : Bool := false
   deriving Inhabited
 
 /-- The machine of the output, once the inputs are read. -/
@@ -216,12 +218,13 @@ private def splitWindows (s : Split) (arg : String) : Result Split := do
 def parseOptions (style : Style) (bfd visual : Bool) (args : List String) : Result (Options × List String) := do
   -- `lld-link` folds equal functions unless it writes debug information.
   let debugs := args.any fun a => ["/debug","-debug"].contains a.toLower || (a.toLower.startsWith "/debug:" || a.toLower.startsWith "-debug:") && !a.toLower.endsWith ":none"
-  let patches := visual && args.any fun a => ["/incremental","-incremental"].contains a.toLower
+  let incremental := args.any fun a => ["/incremental","-incremental","--incremental"].contains a.toLower
+  let patches := visual && incremental
   -- Microsoft's linker folds them whenever it drops what is unused.
   let drops := args.foldl (init := !debugs && !patches) fun on a =>
     if !(a.toLower.startsWith "/opt:" || a.toLower.startsWith "-opt:") then on else
       (a.toLower.drop 5).toString.splitOn "," |>.foldl (init := on) fun on w => if w == "ref" then true else if w == "noref" then false else on
-  let start : Split := ⟨{bfd, job := style.job, folds := style == .microsoft && if visual then drops else !debugs},[],[]⟩
+  let start : Split := ⟨{bfd, incremental, job := style.job, folds := style == .microsoft && if visual then drops else !debugs},[],[]⟩
   let s ← match style with
     | .gnu => splitGnu start args
     | .microsoft => args.foldlM splitWindows start

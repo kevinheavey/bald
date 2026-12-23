@@ -433,6 +433,33 @@ def moves(root, machine):
     return f"{machine}-moved: {len(found)} functions left jumps, {count} changes rejected"
 
 
+def tables(root):
+    """Patches leave a table of a program's own with room in between and libraries in an older order."""
+    work = root / "tables"
+    work.mkdir()
+    entry = '#pragma section(".list", read)\n__declspec(allocate(".list")) const int in_%s = %d;\n'
+    sources = {"one": entry % ("one", 1) + "int one(void) { return 1; }", "two": entry % ("two", 2) + "int two(void) { return 2; }",
+               "main": entry % ("main", 3) + "int one(void), two(void); const int *volatile list; int start(void) { list = &in_main; return one() + two(); }"}
+    for name, source in sources.items():
+        (work / f"{name}.c").write_text(source)
+        run(CLANG, "--target=x86_64-pc-windows-msvc", "-O1", "-ffreestanding", "-c", f"{name}.c", "-o", f"{name}.obj", where=work)
+    run("llvm-ar", "rcs", "both.lib", "one.obj", "two.obj", where=work)
+    args = ["/nodefaultlib", "/opt:noref,noicf", "/entry:start", "/subsystem:console", "/out:app.exe", "main.obj", "both.lib"]
+    run(LINKERS["lld"], *args, where=work)
+    image = Image(work / "app.exe")
+    _, at, _, header = image.sections[".list"]
+    words = lambda *values: image.set((header + 8, 4 * len(values)), (at, b"".join(v.to_bytes(4, "little") for v in values)))
+    # What is in the table, and whether a full link and an incremental link may leave it.
+    expect(work, "the program with a table", True, "app.exe", args)
+    cases = [((3, 2, 1), False, True), ((3, 0, 1, 2), False, True), ((3, 0, 2, 0, 0, 1), False, True),
+             ((1, 3, 2), False, False), ((3, 7, 1, 2), False, False), ((3, 1), False, False), ((3, 1, 1), False, False)]
+    for values, full, patched in cases:
+        (work / "table.exe").write_bytes(words(*values))
+        expect(work, f"the table {values}", full, "table.exe", args)
+        expect(work, f"the table {values} of an incremental link", patched, "table.exe", ["/incremental", *args])
+    return f"tables: {len(cases)} tables checked for full and incremental links"
+
+
 def main():
     os.environ["PATH"] += f"{os.pathsep}{arm64_windows.llvm_mingw()}"
     needed = [CLANG, "llvm-ar", *(f"{clang}-w64-mingw32-windres" for clang in MACHINES.values())]
@@ -443,6 +470,7 @@ def main():
         jobs = [pool.submit(damages, root, m, linker) for m in MACHINES for linker in LINKERS]
         jobs += [pool.submit(edits, root, m, linker, i) for m in MACHINES for linker, i in (("lld", False), ("bald", False), ("bald", True))]
         jobs += [pool.submit(moves, root, m) for m in MACHINES]
+        jobs.append(pool.submit(tables, root))
         for job in jobs:
             print(job.result(), flush=True)
     if ERRORS:
