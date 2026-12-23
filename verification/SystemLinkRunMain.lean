@@ -135,6 +135,7 @@ def checkPrograms (path : String) (args : List String) : IO Unit := do
   let (x,_) ← System.plan s.job.unfolded
   let p ← IO.ofExcept (SystemLink.Compare.programs x (← IO.ofExcept x.emit) (← IO.FS.readBinFile path) ⟨s.job.folding,false⟩
     (← (named "--with=").mapM fun (f : String) => IO.FS.readBinFile f) (← (named "--against=").mapM fun (f : String) => IO.FS.readBinFile f))
+  let _ ← IO.ofExcept p.routines
   IO.println s!"Both load {p.left.libs.length} libraries and find the same {p.left.imports.length} definitions, with {p.left.copies.length} copies."
 
 end LinkReference.Command

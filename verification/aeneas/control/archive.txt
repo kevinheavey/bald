@@ -20,6 +20,8 @@ resolve-lazy-table +raiseState bald_resolve_lazy_table::raise_definition_state
 resolve-extract-drain +serial bald_resolve_extract_drain::serial_step
 resolve-extract-drain constClaim serial_step::{closure#3}::{promoted_const}
 resolve-extract-drain serial0Once serial_step::{impl * for *::{closure}<*>}::call_once
+resolve-extract-drain serial1Once serial_step::{impl * for *::{closure#1}<*>}::call_once
+resolve-extract-drain serial2Once serial_step::{impl * for *::{closure#2}<*>}::call_once
 resolve-extract-drain serial3Once serial_step::{impl * for *::{closure#3}<*>}::call_once
 resolve-extract-drain common serial_step::{promoted_const}
 resolve-extract-queue +merge QueueEntry<*>}::definition_state

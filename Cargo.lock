@@ -3867,10 +3867,7 @@ dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-replace-object",
  "bald-elf-types",
- "bald-input-types",
  "bald-par",
- "bald-resolve-binding",
- "bald-resolve-types",
  "rustc-hash",
 ]
 
@@ -4652,12 +4649,7 @@ name = "bald-elf-replace-reloc"
 version = "3.0.0"
 dependencies = [
  "bald-arithmetic",
- "bald-elf-replace-elf",
- "bald-elf-replace-spans",
  "bald-elf-types",
- "bald-input-types",
- "bald-resolve-binding",
- "bald-resolve-types",
  "bald-x86-got-relax",
  "rustc-hash",
 ]
@@ -7326,6 +7318,8 @@ dependencies = [
  "bald-par",
  "bald-plt-unwind",
  "bald-plt-unwind-types",
+ "bald-ppc64-toc-plan",
+ "bald-ppc64-tocs",
  "bald-rayon",
  "bald-reloc-recovery",
  "bald-relr-collect",
@@ -7428,7 +7422,7 @@ dependencies = [
  "bald-layout-segments",
  "bald-layout-shared-pages",
  "bald-layout-unloaded",
- "bald-output-patch",
+ "bald-output-program-headers",
  "bald-output-section-bits",
  "bald-resolve-types",
  "bald-script-early",
@@ -8929,6 +8923,7 @@ dependencies = [
  "bald-layout-version-checks",
  "bald-par",
  "bald-performance-policy",
+ "bald-ppc64-tocs",
  "bald-rayon",
  "bald-reloc",
  "bald-reloc-recovery",
@@ -10325,6 +10320,7 @@ dependencies = [
  "bald-layout-script-types",
  "bald-par",
  "bald-performance-policy",
+ "bald-ppc64-tocs",
  "bald-reloc-recovery-records",
  "bald-script-class-spill-types",
  "bald-sframe",
@@ -14140,8 +14136,10 @@ dependencies = [
  "bald-output-policy",
  "bald-output-prepare",
  "bald-output-prepopulate",
+ "bald-output-program-headers",
  "bald-output-record-copy",
  "bald-output-retain",
+ "bald-output-section-headers",
  "bald-output-split-map",
  "bald-output-synthetic",
  "bald-output-tail",
@@ -14610,6 +14608,7 @@ dependencies = [
  "bald-layout-types",
  "bald-par",
  "bald-parallel-write",
+ "bald-ppc64-tocs",
  "bald-reloc",
  "bald-reloc-recovery-records",
  "bald-reloc-scan",
@@ -15385,7 +15384,7 @@ version = "1.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-layout-types",
- "bald-output-patch",
+ "bald-output-program-headers",
 ]
 
 [[package]]
@@ -15500,24 +15499,17 @@ name = "bald-output-patch"
 version = "2.0.0"
 dependencies = [
  "anyhow",
- "bald-arm-exidx",
  "bald-build-id-ledger",
  "bald-code-rewrite",
  "bald-elf-abi",
- "bald-elf-arm",
- "bald-elf-byteorder",
  "bald-elf-code-fill",
  "bald-elf-incr-route",
  "bald-elf-types",
- "bald-error",
  "bald-input-cache-patch",
  "bald-input-patch-bytes",
  "bald-input-patch-relocs",
  "bald-input-patch-spans",
- "bald-layout-mbind",
- "bald-layout-merge-types",
  "bald-layout-placement",
- "bald-layout-records",
  "bald-layout-types",
  "bald-output-bytes",
  "bald-output-digest",
@@ -15722,6 +15714,27 @@ dependencies = [
  "memmap2",
  "nix",
  "tempfile",
+]
+
+[[package]]
+name = "bald-output-program-headers"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-arm-exidx",
+ "bald-elf-abi",
+ "bald-elf-arm",
+ "bald-elf-byteorder",
+ "bald-elf-types",
+ "bald-error",
+ "bald-layout-mbind",
+ "bald-layout-merge-types",
+ "bald-layout-placement",
+ "bald-layout-records",
+ "bald-layout-types",
+ "bald-par",
+ "bald-test-support-par",
+ "bytemuck",
 ]
 
 [[package]]
@@ -16087,6 +16100,23 @@ name = "bald-output-section-bits"
 version = "3.0.0"
 
 [[package]]
+name = "bald-output-section-headers"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-aarch64-pauth",
+ "bald-android-relocs",
+ "bald-elf-abi",
+ "bald-elf-types",
+ "bald-error",
+ "bald-layout-merge-types",
+ "bald-layout-placement",
+ "bald-layout-types",
+ "bald-output-section-links",
+ "bytemuck",
+]
+
+[[package]]
 name = "bald-output-section-links"
 version = "4.0.0"
 dependencies = [
@@ -16252,8 +16282,6 @@ name = "bald-output-tail"
 version = "17.0.0"
 dependencies = [
  "anyhow",
- "bald-aarch64-pauth",
- "bald-android-relocs",
  "bald-elf-abi",
  "bald-elf-byteorder",
  "bald-elf-types",
@@ -16263,7 +16291,7 @@ dependencies = [
  "bald-layout-placement",
  "bald-layout-types",
  "bald-output-digest",
- "bald-output-section-links",
+ "bald-output-section-headers",
  "bald-output-strtab",
  "bald-output-symbols64",
  "bald-output-tail-compare",
@@ -20790,6 +20818,7 @@ dependencies = [
  "bald-error",
  "bald-input-types",
  "bald-layout-types",
+ "bald-ppc64-tocs",
  "bald-reloc-records",
  "bald-reloc-scan",
  "bald-reloc-scan-ppc64",
@@ -20814,11 +20843,45 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-ppc64-toc-plan"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-elf-ppc64",
+ "bald-elf-types",
+ "bald-error",
+ "bald-got-key",
+ "bald-input-storage",
+ "bald-input-types",
+ "bald-layout-bin-types",
+ "bald-layout-merge-types",
+ "bald-layout-placement",
+ "bald-layout-types",
+ "bald-par",
+ "bald-ppc64-calls",
+ "bald-ppc64-tocs",
+ "bald-rayon",
+ "bald-reloc",
+ "bald-resolve-types",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-ppc64-toc-setup"
 version = "5.0.0"
 dependencies = [
  "bald-elf-ppc64",
  "bald-reloc-records",
+]
+
+[[package]]
+name = "bald-ppc64-tocs"
+version = "1.0.0"
+dependencies = [
+ "bald-got-key",
+ "bald-got-types",
+ "bald-input-types",
+ "rustc-hash",
 ]
 
 [[package]]

@@ -61,6 +61,7 @@ pub fn of<'view, 'link>(
                 }),
                 layout.target.arch == Arch::Ppc64V1,
             )
+            .with_tocs(layout.synthetic.ppc64_tocs.as_deref())
         }),
     }
 }

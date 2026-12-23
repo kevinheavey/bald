@@ -547,6 +547,17 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// Append a stream of `size` bytes from its `pages` in the file.
+fn gather(out: &mut Vec<u8>, bytes: &[u8], size: usize, pages: &[u32], BlockSize(block_size): BlockSize) {
+    let mut left = size;
+    for &page in pages {
+        let at = page as usize * block_size;
+        let length = left.min(block_size);
+        out.extend_from_slice(&bytes[at..at + length]);
+        left -= length;
+    }
+}
+
 const PARALLEL_BYTES: usize = 4 << 20;
 const GROUP_BYTES: usize = 128 << 10;
 impl<'a> Reader<'a> {
@@ -612,11 +623,7 @@ impl<'a> Reader<'a> {
             return Ok(Some(out));
         }
         let mut out = Vec::with_capacity(capacity);
-        for &page in pages {
-            let at = page as usize * self.block_size.0;
-            let length = (*size - out.len()).min(self.block_size.0);
-            out.extend_from_slice(&self.bytes[at..at + length]);
-        }
+        gather(&mut out, self.bytes, *size, pages, self.block_size);
         Ok(Some(out))
     }
 }

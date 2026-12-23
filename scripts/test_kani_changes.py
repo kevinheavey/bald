@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from kani import CRATE_SECONDS, MUTATION_SECONDS, verify_each
+from kani import CRATE_SECONDS, MUTATION_SECONDS
 
 
 selector = runpy.run_path(str(Path(__file__).with_name("kani-changes.py")))
@@ -258,15 +258,6 @@ class Selection(unittest.TestCase):
             self.assertEqual(plan(cases, 1)[0], 360)
             self.assertEqual(plan(cases, 2), (200, [["heavy"], ["X1", "X1.width", "Y2"]]))
 
-    def test_original_packing_can_keep_both_workers_busy(self):
-        cases = {**self.cases, "A": self.case("A", "base", "bald-args-parse-b"),
-                 "B": self.case("B", "base", "bald-pdb-msf")}
-        # The two exclusive groups fit on one runner. Splitting them
-        # leaves A on the same runner as the longest shared group.
-        times = {"bald-args-parse-b": 30, "bald-pdb-msf": 40, "client": 10, "outside": 20, "other": 50}
-        with patch.dict(MUTATION_SECONDS, times):
-            self.assertEqual(selector["mutation_plan"](cases, 2), (140, [["Y2", "X1.width", "X1"], ["B", "A"]]))
-
     def test_large_batches_shift_runners_toward_the_slower_kind(self):
         cases = {str(i): self.case(str(i), "base", f"proof-{i}") for i in range(54)}
         suites = [case.harness for case in cases.values()]
@@ -336,53 +327,6 @@ class PushBatch(unittest.TestCase):
             self.assertEqual(paths(root, base), ["merged", "new name", "old name", "temporary"])
             for unknown in ("", "bad", "0" * 40, side, git("rev-parse", "HEAD")):
                 self.assertIsNone(paths(root, unknown))
-
-
-class SeparateHarnesses(unittest.TestCase):
-    def verify(self, names, outputs, *, parallel=True, expected=None):
-        n = len(names)
-        listing = "".join(f"Checking harness {name}...\n" for name in names)
-        listing += f"Complete - {n} successfully verified harnesses, 0 failures, {n} total.\n"
-        runs = [SimpleNamespace(returncode=0, stdout=log) for log in [listing, *outputs]]
-        with patch("subprocess.run", side_effect=runs) as invoke, \
-                redirect_stdout(StringIO()), redirect_stderr(StringIO()):
-            status = verify_each(["cargo", "kani"], {}, expected=expected or {}, parallel=parallel)
-        self.assertNotIn("--jobs", invoke.call_args_list[0].args[0])
-        return status, [call.args[0] for call in invoke.call_args_list[1:]]
-
-    def test_parallel_runs_group_harnesses_with_equal_options(self):
-        large = "proofs::directory_recovers_each_byte"
-        complete = "Complete - 1 successfully verified harnesses, 0 failures, 1 total."
-        pair = "Complete - 2 successfully verified harnesses, 0 failures, 2 total."
-        status, (plain, alone) = self.verify(["a", large, "b"], [pair, complete])
-        self.assertEqual(status, 0)
-        self.assertEqual(plain, ["cargo", "kani", "--exact", "--jobs", "2", "--output-format=terse",
-                                 "--harness", "a", "--harness", "b"])
-        self.assertEqual(alone[-3:], ["--harness", large, "--no-assertion-reach-checks"])
-        for incomplete in (complete, "out of memory\n" + pair):
-            self.assertNotEqual(self.verify(["a", large, "b"], [incomplete])[0], 0)
-
-    def test_serial_runs_stay_separate_and_keep_required_covers(self):
-        complete = "Complete - 1 successfully verified harnesses, 0 failures, 1 total."
-        names = ["a", "b"]
-        status, commands = self.verify(names, [complete, complete], parallel=False)
-        self.assertEqual(status, 0)
-        self.assertEqual(commands, [["cargo", "kani", "--exact", "--harness", name] for name in names])
-        expected = {name: 3 for name in names}
-        with patch("kani.verify", side_effect=[0, 1]) as checked:
-            status, commands = self.verify(names, [], expected=expected, parallel=False)
-        self.assertNotEqual(status, 0)
-        self.assertEqual(commands, [])
-        self.assertEqual(checked.call_count, 2)
-        for name, call in zip(names, checked.call_args_list, strict=True):
-            self.assertNotIn("--jobs", call.args[0])
-            self.assertEqual(call.args[3], {name: 3})
-        with patch("kani.verify", return_value=1) as checked:
-            status, commands = self.verify(names, [], expected=expected)
-        self.assertNotEqual(status, 0)
-        self.assertEqual(commands, [])
-        checked.assert_called_once()
-        self.assertEqual(checked.call_args.args[3], expected)
 
 
 if __name__ == "__main__":

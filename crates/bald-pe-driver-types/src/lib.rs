@@ -94,6 +94,8 @@ pub struct LinkRequest<'view, 'arg> {
     pub gc_sections: bool,
     pub icf: IcfMode,
     pub incremental: bool,
+    /// Whether `incremental` was asked for, not the default.
+    pub incremental_requested: bool,
     pub options: &'view PeArgs,
     /// GNU `-Map FILE`, which a PE link writes as `/LLDMAP:FILE` would.
     pub print_map: bool,

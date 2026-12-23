@@ -1,4 +1,5 @@
 use bald_elf_abi::Sym;
+use bald_elf_ppc64::toc_switch::TocSwitch;
 use bald_elf_types::{Arch, STT_FUNC};
 use bald_got_key::GotTarget;
 use bald_input_storage::LinkStorage;
@@ -91,7 +92,10 @@ pub(super) fn symbols<'link>(
         for veneer in &layout.relocations.veneers {
             let target = if ppc32 { veneer.target } else { bald_elf_ppc64::thunk_parts(veneer.target).0 };
             let fallback = format!("0x{target:x}");
-            let name = targets.get(&target).and_then(|n| *n).unwrap_or(fallback.as_bytes());
+            let call = (!ppc32).then(|| TocSwitch::of(veneer.target)).flatten();
+            let import = call.filter(|call| call.load).and_then(|call| slot_name(layout, files, resolution, call));
+            let named = import.or_else(|| targets.get(&target).and_then(|n| *n));
+            let name = named.unwrap_or(fallback.as_bytes());
             let section = if let Some(index) = veneer.section().map(|s| s.index()).filter(|&s| s < indices.len()) {
                 index
             } else if let Some(i) =
@@ -103,6 +107,8 @@ pub(super) fn symbols<'link>(
             };
             let size = if ppc32 {
                 32
+            } else if let Some(call) = call {
+                call.len(veneer.address, layout.target.arch == Arch::Ppc64V1) as u64
             } else {
                 let (to, kind) = bald_elf_ppc64::thunk_parts(veneer.target);
                 let policy = bald_elf_ppc64::ThunkPolicy {
@@ -113,7 +119,7 @@ pub(super) fn symbols<'link>(
                 (if let Some(len) = bald_output_plt_ppc64::copied_helper_len(to, kind, policy) {
                     len
                 } else if layout.target.arch == Arch::Ppc64V1 {
-                    bald_output_plt_ppc64::v1::thunk_code(veneer.address, to, 0).1
+                    bald_output_plt_ppc64::v1::thunk_code(veneer.address, to, kind, 0).1
                 } else {
                     bald_output_plt_ppc64::thunk_code_with_policy_in::<bald_elf_ppc64::V2>(
                         veneer.address,
@@ -124,12 +130,37 @@ pub(super) fn symbols<'link>(
                     .1
                 }) as u64
             };
-            let prefix = if layout.target.lld { b"__long_branch_".as_slice() } else { b"00000000.long_branch." };
+            let prefix = if layout.target.lld {
+                b"__long_branch_".as_slice()
+            } else if call.is_some_and(|call| call.load) {
+                b"00000000.plt_call.".as_slice()
+            } else {
+                b"00000000.long_branch."
+            };
             push(section, veneer.address, size, prefix, name, STT_FUNC);
         }
     }
     let strings = storage.retain(strings);
     records.into_iter().map(|(sym, name)| (sym, &strings[name])).collect()
+}
+
+/// The function whose address the loader puts into the slot `call` loads.
+fn slot_name<'link>(
+    layout: &Layout<'link>,
+    files: &[FileRef<'link>],
+    resolution: &Resolution<'link>,
+    call: TocSwitch,
+) -> Option<&'link [u8]> {
+    let tocs = layout.synthetic.ppc64_tocs.as_ref()?;
+    let index = |(first, size): (u64, u64)| (call.address.wrapping_sub(first) / size) as usize;
+    let imports = layout.dynamic.info.as_ref().map_or(&[][..], |info| &info.metadata.plt_syms);
+    if let Some(id) = imports.get(index(tocs.plt)) {
+        return Some(resolution.globals[id.index()].name());
+    }
+    Some(match *layout.synthetic.iplt.keys.get(index(tocs.iplt))? {
+        GotTarget::Global(id) => resolution.globals[id.index()].name(),
+        GotTarget::Local(file, sym) => files[file.index()].sym_name(&files[file.index()].symbols[sym.index()]),
+    })
 }
 
 fn local_entry_names<'link>(

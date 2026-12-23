@@ -103,7 +103,8 @@ theorem written (ok : Correct s) {files args d xs raw m p sizes o a t g out}
   have size1 : b1.size = n := one.touches.1.trans (zeros_size n)
   have two := ok.unwind.sound files args d xs raw m p sizes o a t g b1 b2 h (size1 ▸ room_) second
   have three := ok.headers.sound files args d xs raw m p sizes o a t g n b2 b3 h extent (two.touches.1.trans size1) third
-  exact ⟨b3,ok.headers.identified files args d xs raw m p sizes o a t g b2 b3 out h three last,
+  exact ⟨b3,ok.headers.identified files args d xs raw m p sizes o a t g n b2 b3 out h extent
+      (two.touches.1.trans size1) third three last,
     finished h.planned.arranged h.addressed one two three⟩
 
 theorem cut_source {d : Demand} {b l j} (g : Plan) (ids : g.entries = [] ∨ Entities.Divides (Named.store j g.stored) g.entries)
@@ -177,7 +178,7 @@ theorem crowded {files args d xs raw m p sizes o a t g}
       · exact .inl (apart arranged merged h.addressed left right free)
       · exact .inr (shared arranged merged h.addressed left right (.refl p) (.refl q) same over)
     · exact .inl (apart arranged merged h.addressed left right (clear arranged merged left right ne both))
-  refine ⟨g.layout a t,a.segments.map program,a.block,g.whole t a.block,?_,h.addressed.compact,?_,?_,far⟩
+  refine ⟨g.layout a t,a.loads,a.block,g.whole t a.block,?_,h.addressed.compact,?_,?_,far⟩
   · have placed := h.addressed.placed
     have divides := merged.divides
     have none_ := h.addressed.ordinary

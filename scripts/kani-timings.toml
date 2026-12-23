@@ -18,16 +18,12 @@ bald-macho-commands = 60
 # refactored suites using local measurements. Mach-O
 # estimates use local Kani 0.68.0 timings. The new COFF, Wasm, SFrame
 # and CFI suites use rounded local estimates pending hosted timings.
-# Local Kani 0.68 estimates for suites with X86–X93. For the rewriter
-# add the new CIE check to the existing CFI suite estimate.
-bald-eh-frame-rewrite = 120
 # Mach-O signature sizing and the PE padding checks (local Kani 0.68).
 # Local suite time with two concurrent cache decoder checks.
 bald-input-format = 70
 # Scale 198 seconds in run 49757028071 by the local ratio (174 / 222)
 # with four workers and no preprocessing on the two lookups.
 # Follow-ups measured with Kani 0.68 on a shared four-core host.
-bald-pdb-msf = 80
 # X17 and X19 now exercise a preceding record and route emission, respectively.
 bald-elf-replace-imports-kept = 90
 # Includes X50 and the span and branch invariants, measured locally.
@@ -47,13 +43,10 @@ bald-args-parse-macho = 120
 # the local time ratios after excluding backtrace formatting and tuning
 # worker counts (168 / 335, 100 / 195 and 144 / 228 respectively).
 bald-args-parse-b = 70
-# Two checked map slots and a separate memcmp bound for X196.
-bald-elf-replace-eh = 150
 # Mean of 49670538548, 49746684828 and 49751306657, scaled by the
 # local ratios for thread selection (209 / 411) and diagnostics
 # (median of three runs, 198 seconds against a 343-second baseline).
 bald-elf-replace-population = 80
-bald-elf-replace-unwind = 100
 bald-macho-driver-ld64 = 72
 bald-macho-incr-state = 48
 
@@ -65,7 +58,6 @@ bald-elf-replace-symtab = 55
 # and for suites taking at least twice the default. Median individual
 # times from runs 49653928728, 49661498055 and 49670538548, rounded
 # to five seconds with a five-second minimum.
-bald-elf-replace-reach = 50
 bald-lld-lto-options = 15
 bald-macho-core = 40
 bald-macho-fat = 60
@@ -73,10 +65,7 @@ bald-section-hints = 50
 bald-validate-slots = 10
 
 # Avoid assigning half a minute to each of the shortest suites.
-bald-elf-replace-copies = 8
 bald-elf-replace-first = 8
-bald-elf-replace-reloc-aarch64 = 8
-bald-elf-replace-reloc-riscv64 = 8
 
 
 # Hosted runs 49137010382 and 49150304998, mean suite time rounded
@@ -89,7 +78,6 @@ bald-wasm-compress = 50
 
 # Full runs 49557978264 and 49577038700.
 bald-args-macho = 110
-bald-elf-replace-reloc = 135
 
 # Three PE name and placement proofs share one invocation.
 
@@ -146,7 +134,6 @@ driver_roots_respect_definition_and_input_kind = 75
 indexed_llvm_keeps_the_list_and_selects_regular_output = 30
 instruction_cuts_preserve_the_live_prefix_and_latest_call = 5
 legacy_permutation_preserves_relr_coordinates = 5
-mixed_operands_preserve_set_location_offsets = 120
 named_and_ordered_bits_match_each_module = 140
 only_the_first_demand_in_an_offer_extracts = 5
 # X196 took 56 seconds locally for the baseline and mutation together.
@@ -176,8 +163,6 @@ only_dso_references_to_nonexportable_claims_are_removed = 25
 only_mapped_nonempty_tables_reach_the_planner = 25
 retiring_the_plan_only_changes_contributing_sections = 55
 explicit_padding_is_never_a_machine_default = 115
-# X86–X93 use local clean and fault runs until hosted timings are available.
-cie_rewrite_changes_exactly_the_fde_encoding = 50
 
 a_relaid_entry_keeps_the_weak_call_to_the_moved_callee = 90
 accepted_members_follow_serial_demand = 195
@@ -205,8 +190,6 @@ decode_populated_after_empty = 40
 decode_populated_at_start = 45
 definitions_and_roots_reach_the_planner = 70
 direct_writer_initializes_the_shared_branch_route = 60
-directory_recovers_each_byte = 30
-directory_word_reads_use_the_checked_decoder = 15
 dirty_pages_observe_overlapping_writes_and_reject_overruns = 40
 disjoint_repairs_agree_with_ownership = 80
 each_archive_save_preserves_the_prior_record_and_earlier_log = 20

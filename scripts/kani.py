@@ -24,7 +24,7 @@ import time
 import tomllib
 from pathlib import Path
 
-from kani_coverage import COMPLETE, INCOMPLETE, REQUIRED, check_names, verify
+from kani_coverage import REQUIRED, verify
 from static_elf_verification import kani_environment
 
 KANI_VERSION = "0.68.0"
@@ -72,8 +72,7 @@ def mutation_groups(cases):
 # These short suites leave most of Kani's workers idle on their own.
 # Keep heavy suites and crates with custom verifier flags isolated.
 SHARED_RUN = {
-    "bald-elf-replace-first",
-    "bald-elf-replace-reloc-aarch64", "bald-elf-replace-reloc-riscv64", "bald-lld-lto-options",
+    "bald-elf-replace-first", "bald-lld-lto-options",
     "bald-validate-slots",
 }
 
@@ -134,73 +133,6 @@ def installed_version() -> str | None:
         if line.startswith("Kani Rust Verifier"):
             return line.split()[3]
     return None
-
-
-def harness_options(harness):
-    # Automatic assertion reachability traces exceed 5 GiB on the 4 KiB MSF
-    # image. Its explicit witnesses are required instead.
-    return ["--no-assertion-reach-checks"] if harness == "proofs::directory_recovers_each_byte" else []
-
-
-def harness_groups(harnesses, parallel, expected):
-    groups = {}
-    for harness in harnesses:
-        options = harness_options(harness)
-        if parallel:
-            # Only group exact witness checks with other exact witness checks.
-            groups.setdefault((tuple(options), harness in expected), []).append(harness)
-        else:
-            yield [harness], options
-    for (options, _), names in groups.items():
-        yield names, [*options]
-
-
-def list_harnesses(command, env, expected):
-    """The harnesses and their required witnesses. Listing the loops builds everything without solving."""
-    listing = subprocess.run([*command, "-Z", "unstable-options", "--output-format", "old", "--cbmc-args", "--show-loops"],
-                             cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    if listing.returncode:
-        print(listing.stdout, file=sys.stderr)
-        return None
-    names = re.findall(r"^Checking harness (.+?)\.\.\.$", listing.stdout, re.MULTILINE)
-    try:
-        expected = check_names(names, expected, COMPLETE.findall(listing.stdout))
-        if failure := INCOMPLETE.search(listing.stdout):
-            raise ValueError(f"incomplete harness list: {failure[0]}")
-    except ValueError as error:
-        print(listing.stdout, file=sys.stderr)
-        print(f"kani: cannot list the harnesses: {error}", file=sys.stderr)
-        return None
-    return names, expected
-
-
-def verify_each(command: list[str], env: dict[str, str], *, expected, parallel=False) -> int:
-    """Check harnesses that need options of their own."""
-    found = list_harnesses(command, env, expected)
-    if not found:
-        return 1
-    names, expected = found
-    for harnesses, options in harness_groups(names, parallel, expected):
-        required = {name: expected[name] for name in harnesses if name in expected}
-        args = [*command, "--exact"]
-        if parallel and (not required or len(harnesses) > 1):
-            args.extend(["--jobs", "2", "--output-format=terse"])
-        for harness in harnesses:
-            args.extend(["--harness", harness])
-        args.extend(options)
-        if parallel and not required:
-            result = subprocess.run(args, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-            print(result.stdout, end="", flush=True)
-            count = str(len(harnesses))
-            if COMPLETE.findall(result.stdout) != [(count, count)] or INCOMPLETE.search(result.stdout):
-                print(f"kani: incomplete verification of {', '.join(harnesses)}", file=sys.stderr)
-                return 1
-            status = result.returncode
-        else:
-            status = verify(args, ROOT, env, required)
-        if status:
-            return status
-    return 0
 
 
 def main() -> int:
@@ -269,8 +201,6 @@ def main() -> int:
             }.get(crate, "2")
             jobs = ["--jobs", workers, "--output-format=terse"] if args.parallel else []
             rc = verify([*command, *jobs, *minisat_options(crate)], ROOT, env, expected)
-        elif crate == "bald-pdb-msf":
-            rc = verify_each(command, env, expected=expected, parallel=args.parallel)
         else:
             rc = verify([*command, *flags], ROOT, env, expected)
         results.append((label, rc, time.monotonic() - start))

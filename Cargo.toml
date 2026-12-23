@@ -346,6 +346,8 @@ bald-lone-link = { path = "crates/bald-lone-link", version = "1.0.0" }
 bald-macho-patch-pages = { path = "crates/bald-macho-patch-pages", version = "2.0.0" }
 bald-macho-rel-strtab = { path = "crates/bald-macho-rel-strtab", version = "1.0.0" }
 bald-output-populate-write = { path = "crates/bald-output-populate-write", version = "1.0.0" }
+bald-output-program-headers = { path = "crates/bald-output-program-headers", version = "1.0.0" }
+bald-output-section-headers = { path = "crates/bald-output-section-headers", version = "1.0.0" }
 bald-output-section-links = { path = "crates/bald-output-section-links", version = "4.0.0" }
 bald-output-symbols64 = { path = "crates/bald-output-symbols64", version = "1.0.0" }
 bald-patch-ledger = { path = "crates/bald-patch-ledger", version = "1.0.0" }
@@ -1267,7 +1269,9 @@ bald-posix-glob = { path = "crates/bald-posix-glob", version = "1.0.0" }
 bald-ppc32-attributes = { path = "crates/bald-ppc32-attributes", version = "17.0.0" }
 bald-ppc64-calls = { path = "crates/bald-ppc64-calls", version = "12.0.0" }
 bald-ppc64-save-restore = { path = "crates/bald-ppc64-save-restore", version = "16.0.0" }
+bald-ppc64-toc-plan = { path = "crates/bald-ppc64-toc-plan", version = "1.0.0" }
 bald-ppc64-toc-setup = { path = "crates/bald-ppc64-toc-setup", version = "5.0.0" }
+bald-ppc64-tocs = { path = "crates/bald-ppc64-tocs", version = "1.0.0" }
 bald-process-lifetime = { path = "crates/bald-process-lifetime", version = "2.0.0" }
 bald-ragged-table = { path = "crates/bald-ragged-table", version = "2.0.0" }
 bald-range-index = { path = "crates/bald-range-index", version = "1.0.0" }

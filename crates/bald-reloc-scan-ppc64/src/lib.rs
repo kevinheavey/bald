@@ -609,6 +609,7 @@ impl<A: Abi> RelocScan for Ppc64<'_, A> {
                     return Ok(0);
                 }
                 out.toc_base |= toc_relative(rtype);
+                out.narrow_got |= matches!(rtype, R_PPC64_TOC16 | R_PPC64_TOC16_DS);
                 if !s.cx.common.lld
                     && s.cx.common.pic
                     && !image_relative(rtype)
@@ -690,6 +691,7 @@ impl<A: Abi> RelocScan for Ppc64<'_, A> {
             }
             R_PPC64_GOT16 | R_PPC64_GOT16_LO | R_PPC64_GOT16_HI | R_PPC64_GOT16_HA | R_PPC64_GOT16_DS
             | R_PPC64_GOT16_LO_DS | R_PPC64_GOT_PCREL34 => {
+                out.narrow_got |= matches!(rtype, R_PPC64_GOT16 | R_PPC64_GOT16_DS);
                 if s.rela.r_addend == 0 {
                     out.got_address(s);
                 } else {
@@ -722,6 +724,7 @@ impl<A: Abi> RelocScan for Ppc64<'_, A> {
             | R_PPC64_GOT_DTPREL16_LO_DS
             | R_PPC64_GOT_DTPREL16_HI
             | R_PPC64_GOT_DTPREL16_HA => {
+                out.narrow_got |= rtype == R_PPC64_GOT_DTPREL16_DS;
                 if s.rela.r_addend != 0 {
                     out.got.push(GotEntry::DtpOffAt(
                         s.cx.file,
@@ -737,6 +740,7 @@ impl<A: Abi> RelocScan for Ppc64<'_, A> {
             | R_PPC64_GOT_TPREL16_DS
             | R_PPC64_GOT_TPREL16_HI
             | R_PPC64_GOT_TPREL_PCREL34 => {
+                out.narrow_got |= rtype == R_PPC64_GOT_TPREL16_DS;
                 if rtype == R_PPC64_GOT_TPREL16_HI
                     || ie_form(shared, interposable, shared || interposable || s.cx.common.lld || section.ie_markers())
                         == TlsForm::Keep
@@ -761,6 +765,7 @@ impl<A: Abi> RelocScan for Ppc64<'_, A> {
             | R_PPC64_GOT_TLSGD16_HI
             | R_PPC64_GOT_TLSGD16_HA
             | R_PPC64_GOT_TLSGD_PCREL34 => {
+                out.narrow_got |= rtype == R_PPC64_GOT_TLSGD16;
                 match gd_form(shared, interposable, section.markers(s.cx.obj)) {
                     TlsForm::Keep => out.got.push(GotEntry::TlsIndex(s.got_target())),
                     TlsForm::InitialExec => out.got.push(if !s.cx.common.lld && s.rela.r_addend != 0 {
@@ -780,6 +785,7 @@ impl<A: Abi> RelocScan for Ppc64<'_, A> {
             | R_PPC64_GOT_TLSLD16_HI
             | R_PPC64_GOT_TLSLD16_HA
             | R_PPC64_GOT_TLSLD_PCREL34 => {
+                out.narrow_got |= rtype == R_PPC64_GOT_TLSLD16;
                 if ld_form(shared, section.markers(s.cx.obj)) == TlsForm::Keep {
                     out.got.push(GotEntry::TlsLdIndex);
                 }

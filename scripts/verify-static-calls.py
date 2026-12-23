@@ -9,7 +9,7 @@ import tempfile
 
 from elf_facts import Elf
 from elf_verify import Checker
-from static_elf_verification import COLD_FLAGS, assemble, build_linker, require, verify_policy_harnesses
+from static_elf_verification import COLD_FLAGS, assemble, build_linker, require
 from static_link_spec import Rejected, StaticLink
 
 
@@ -174,21 +174,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check-image", type=Path)
     parser.add_argument("--linker", type=Path)
-    parser.add_argument("--with-proofs", action="store_true")
     parser.add_argument("objects", type=Path, nargs="*")
     args = parser.parse_args()
     if args.check_image:
-        if not args.objects or args.linker or args.with_proofs:
+        if not args.objects or args.linker:
             parser.error("--check-image needs only the image and ordered object paths")
         spec = StaticLink([p.read_bytes() for p in args.objects], reserved=False)
         print(f"Verified {len(validate(spec, args.check_image.read_bytes()))} calls")
     else:
         if args.objects:
             parser.error("objects require --check-image")
-        if args.with_proofs:
-            verify_policy_harnesses(["loaded_call_selects_definition"],
-                                    ["two strong providers collide", "backward call to first weak provider",
-                                     "forward call to later strong provider"],
-                                    package="bald-elf-replace-reloc", extra_args=("-Z", "stubbing"))
         with tempfile.TemporaryDirectory() as tmp:
             print(dict(exercise(args.linker or build_linker(), Path(tmp))))

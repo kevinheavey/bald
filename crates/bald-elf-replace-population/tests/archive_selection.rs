@@ -11,15 +11,8 @@ fn archive_patch_matches_fresh_scans_after_two_edits() {
     let mut retired = false;
     for edges in kani::any::<[[u8; 3]; 2]>() {
         let mut selected = [false; 3];
-        select::<Three>(1, &mut selected, None, |i, ask| {
-            for j in 0..3 {
-                if edges[i] & (1 << j) != 0 {
-                    ask(j);
-                }
-            }
-            Some(())
-        })
-        .unwrap();
+        select::<Three>(1, &mut selected, None, |_| 3, |i, j| Some(if edges[i] & (1 << j) != 0 { j } else { i }))
+            .unwrap();
         // A fresh archive scan starts with direct input zero. The other
         // two members each supply one unique global. Two passes suffice.
         let mut fresh = [true, false, false];
@@ -59,16 +52,8 @@ fn weak_pointer_bytes_follow_archive_selection_across_edits() {
     bytes[1..9].copy_from_slice(&oracle(old));
     for (request, transitive) in kani::any::<[(bool, bool); 2]>() {
         let mut selected = [false; 3];
-        select::<Three>(1, &mut selected, None, |i, ask| {
-            if i == 0 && request {
-                ask(1);
-            }
-            if i == 1 && transitive {
-                ask(2);
-            }
-            Some(())
-        })
-        .unwrap();
+        select::<Three>(1, &mut selected, None, |i| usize::from([request, transitive, false][i]), |i, _| Some(i + 1))
+            .unwrap();
         // A weak pointer in an unchanged direct object supplies no
         // extraction edge. Its target is member two if a strong path
         // reaches that member. Fixed placement isolates binding changes.
@@ -96,15 +81,7 @@ fn selected_symbol_owners_survive_population_compaction() {
 
     let edges: [u8; 3] = kani::any();
     let mut selected = [false; 3];
-    select::<Three>(1, &mut selected, None, |i, ask| {
-        for j in 0..3 {
-            if edges[i] & (1 << j) != 0 {
-                ask(j);
-            }
-        }
-        Some(())
-    })
-    .unwrap();
+    select::<Three>(1, &mut selected, None, |_| 3, |i, j| Some(if edges[i] & (1 << j) != 0 { j } else { i })).unwrap();
     // Direct input 0 is the only initial root. Any simple path to one of the
     // other two owners is either direct or via the remaining owner.
     let fresh = [

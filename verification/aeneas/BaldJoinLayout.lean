@@ -117,7 +117,7 @@ theorem housed (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t 
     (placed : Addressed d raw m s a t g) {p q : Part} (mem : p ∈ (g.cut t).parts)
     (size : q.size = p.size) (alignment : q.alignment = p.alignment) (zero : q.zeroFill = p.zeroFill)
     (flags : partPermissions q = partPermissions (Named.joined (g.cut t).parts g.joined p))
-    {ps : List LinkReference.Program} (loaded : ∀ h ∈ a.segments, program h ∈ ps) : Placement ps q (g.base a p) := by
+    {ps : List LinkReference.Program} (loaded : ∀ h ∈ a.loads, h ∈ ps) : Placement ps q (g.base a p) := by
   obtain ⟨o,r⟩ := room arranged merged placed (List.mem_append_left _ mem)
   obtain ⟨start,low⟩ := placed.aligned p mem o r.here
   have fit := aligned start r.align r.offset
@@ -133,16 +133,16 @@ theorem housed (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t 
   obtain ⟨h,seg,carries⟩ := placed.carried p mem live o r.here
   obtain ⟨access_,kind⟩ := r.kind live
   have start := carries.start
-  refine ⟨program h,loaded h seg,rfl,?_,?_,?_,by rw [alignment]; exact fit⟩
+  refine ⟨h,loaded h seg,(List.mem_map.mp seg).elim fun _ x => x.2 ▸ rfl,?_,?_,?_,by rw [alignment]; exact fit⟩
   · rw [flags,access_]
     exact carries.flags
-  · dsimp only [program]
+  · dsimp only
     omega
   rw [zero,size]
   split
   · rename_i bss
     obtain ⟨after,room_,clean⟩ := carries.zero (kind.mp bss)
-    refine ⟨?_,?_,?_⟩ <;> dsimp only [program,LinkReference.Program.ZeroAt]
+    refine ⟨?_,?_,?_⟩ <;> dsimp only [LinkReference.Program.ZeroAt]
     · omega
     · omega
     · rcases clean with rw_ | none | far
@@ -152,9 +152,9 @@ theorem housed (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t 
   · rename_i data
     obtain ⟨back,file⟩ := carries.stored fun nobits => data (kind.mpr nobits)
     refine ⟨?_,?_⟩
-    · dsimp only [program]
+    · dsimp only
       omega
-    · simp only [coordinate,size,program]
+    · simp only [coordinate,size]
       rw [ite_eq_right (by omega),ite_eq_right (by omega)]
       omega
 

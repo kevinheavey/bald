@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-ppc64-toc-plan.workspace = true
+bald-ppc64-tocs.workspace = true
 bald-script-class-spill-types.workspace = true
 bald-script-class-spill.workspace = true
 bald-layout-script-types.workspace = true

@@ -12,7 +12,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 8 harnesses with 33 goals. Native
+goals. The current Kani catalog covers 5 harnesses with 24 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -275,16 +275,17 @@ Whole-image routing remains outside the proof.
 
 ## PDB streams through the MSF directory
 
-[The fixture](../crates/bald-pdb-msf/tests/directory.rs) uses eight real
-512-byte pages. One arbitrary 513-byte stream crosses a page boundary and
-a second has three bytes. The writer emits the image in memory. The test
-checks physical page numbers, the directory, unique ownership and the
-reader's output at an arbitrary index of the first stream and every index
-of the second. A separate proof relates the eleven permitted word reads
-to the production decoder over arbitrary input bytes. Each use checks
-the actual word before returning the fixture value. The job starts outside
-a blocking section and fails if it attempts parallel work. The native
-test compares both complete streams, swaps two distinct pages and introduces
+X20 and X21 are now two proofs in Lean that share
+[one description of the file](../verification/aeneas/MsfImage.lean). For any number of
+streams of any size and every page size, `image_written` in
+[MsfWrite](../verification/aeneas/MsfWrite.lean) shows that the writer's serial path leaves a file with
+that layout, and `read_back` in [MsfRead](../verification/aeneas/MsfRead.lean) that the reader
+accepts any such file and gathers each stream's own bytes. X20's decoder is part of the
+reader there. The writer's parallel path runs the same copy for each piece of a stream, but how it cuts
+the file into pieces is not covered, nor is the parallel path of the reader.
+
+The [native test](../crates/bald-pdb-msf/tests/directory.rs) also checks unique ownership of
+the pages, which has no proof: it swaps two distinct pages and introduces
 a second claim on one page. Swapping preserves ownership but changes byte
 order. A duplicate claim must fail the ownership check.
 
@@ -678,16 +679,14 @@ does not unwind the entire linker over an unbounded input.
   alignment factors. GNU refuses other sizes than the target's, and LLD
   refuses the version. The scanner agrees with any answer of the replacement
   reader, including one after a padded signed data alignment factor.
-* [X93](../crates/bald-eh-frame-rewrite/src/cie_proofs.rs) checks the rewriter
-  on complete 20-byte `zR` records for versions 1, 3 and 4, both byte orders, 4-
-  and 8-byte words and every encoding byte. It checks whether conversion
-  applies, the augmentation mode, the absence of insertions, the signedness and
-  width, the new encoding, every other byte and the offset mapping. The same
-  field bounds apply, with a single byte for the v1 register. A substitute for
-  the CFI scanner checks the start of the NOP suffix and returns no relocation
-  sites. Diagnostics and insertion of a missing R fail the proof if reached. A
-  separate little-endian ELF64 case checks conversion after any valid ten-byte
-  signed data alignment factor.
+* X93, now the [CieConvert](../verification/aeneas/CieConvert.lean) proof, checks
+  the rewriter on any valid record that says how its FDEs are encoded: every
+  version, letter and personality pointer, numbers of any width, both byte
+  orders and word sizes. It checks when conversion applies, the augmentation
+  mode, the absence of insertions, the signedness and width, the new encoding,
+  that no other byte changes but the length and the padding, and the addresses in
+  the instructions. [CfiWalk](../verification/aeneas/CfiWalk.lean) checks those
+  for any program. Insertion of a missing R is not covered.
 
 ### Wasm memory and ARM unwind layout
 
@@ -1357,11 +1356,10 @@ scripts/check-crates-aeneas.py --format args /path/to/aeneas relink-args
 scripts/check-wasm-width-aeneas.sh /path/to/aeneas
 ```
 
-For X88–X93, run
+For the unwind reader, the rewriter and the Mach-O unwind tables, run
 
 ```sh
-python3 scripts/kani.py --parallel bald-eh-frame-rewrite
-python3 scripts/kani-mutations.py --exact X93
+python3 scripts/check-crates-aeneas.py --format elf /path/to/aeneas eh-frame-read eh-frame-rewrite
 python3 scripts/check-crates-aeneas.py --format macho /path/to/aeneas macho-eh-prune
 ```
 
@@ -1409,7 +1407,9 @@ python3 scripts/kani.py bald-elf-incr-endbr-scalar
 cargo test --locked -p bald-macho-patch-saved --lib
 python3 scripts/kani.py bald-elf-replace-imports-kept
 cargo test --locked -p bald-gc-closure --test closure
-python3 scripts/kani.py bald-dynamic bald-layout-veneer bald-pdb-msf
+python3 scripts/kani.py bald-dynamic bald-layout-veneer
+scripts/check-crates-aeneas.py --format pe /path/to/aeneas pdb-msf-write pdb-msf
+cargo test --locked -p bald-pdb-msf --test directory
 scripts/check-validators-aeneas.sh /path/to/aeneas
 cargo test --locked -p bald-validate-history -p bald-validate-placement -p bald-validate-got -p bald-validate-elf
 python3 scripts/check-composition-faults.py --check

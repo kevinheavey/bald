@@ -118,7 +118,7 @@ theorem put_exact (l : alloc.vec.Vec FreeGap) (g : FreeGap) (sorted : Sorted l.v
   · have before : at_.val < l.val.length := by
       have : at_.val ≠ (alloc.vec.Vec.len l).val := fun e => last (UScalar.eq_of_val_eq e)
       omega
-    obtain ⟨r,put,rv⟩ := Straight.result (alloc.vec.Vec.insert_spec l at_ g before space)
+    obtain ⟨r,put,rv⟩ := Straight.result (alloc.vec.Vec.insert_spec l at_ g (by have : l.length = l.val.length := rfl; omega) space)
     refine ⟨r,by rw [ite_eq_right last]; exact put,?_⟩
     rw [rv,whole,pos,insert_after]
 

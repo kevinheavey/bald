@@ -14,16 +14,16 @@ structure Frame where
 
 def Frame.pc (f : Frame) := f.sym.addr - f.object.src.bias
 
-variable {j : Job} {b : ByteArray}
+variable {src : Relr.Dynamic.Source} {files : List Relr.Dynamic.Source}
 
-structure Loaded (g : Group j b) (f : Frame) : Prop where
+structure Present (g : Loaded src files) (f : Frame) : Prop where
   inside : f.object ∈ g.objects
   declared : ∃ i r, Code.Declared f.object f.sym i r f.fn.body.length ∧ r.value = f.pc
   identity : f.fn = Code.image f.sym f.fn.body
   text : ∀ calls, fetch f.object (g.after f.object calls).mem f.pc f.fn.body.length = .ok f.fn.body
 
-def enter (g : Group j b) (o : Dso) (s : Relr.Dynamic.Symbol) (mem : o ∈ g.objects) :
-    Except String {f : Frame // Loaded g f ∧ f.object = o ∧ f.sym = s} := do
+def enter (g : Loaded src files) (o : Dso) (s : Relr.Dynamic.Symbol) (mem : o ∈ g.objects) :
+    Except String {f : Frame // Present g f ∧ f.object = o ∧ f.sym = s} := do
   let ⟨fn,ok⟩ ← Code.locate [o] s
   return ⟨⟨o,s,fn⟩,by
     obtain ⟨obj,inside,i,r,decl,identity,body⟩ := ok
@@ -37,17 +37,17 @@ def enter (g : Group j b) (o : Dso) (s : Relr.Dynamic.Symbol) (mem : o ∈ g.obj
     rw [fetchObjectAfter g mem,← addr]
     exact body⟩
 
-def readAt (g : Group j b) (o : Dso) (e : Binding) (calls : List Relr.Dynamic.Request) :=
+def readAt (g : Loaded src files) (o : Dso) (e : Binding) (calls : List Relr.Dynamic.Request) :=
   let st := g.after o calls
   if e.jump then (Lazy.invoke policy (scopeOf g.objects) o st e.request).1
   else some (peek 8 st.mem e.site)
 
-structure Bound (g : Group j b) (o : Dso) (e : Binding) (f : Frame) : Prop where
+structure Bound (g : Loaded src files) (o : Dso) (e : Binding) (f : Frame) : Prop where
   member : e.request ∈ o.rs
   selected : Selected (scopeOf g.objects) e.sym f.sym
   address : ∀ calls, readAt g o e calls = some f.sym.addr
 
-private theorem read {g : Group j b} {o : Dso} {e : Binding} {v : Nat}
+private theorem read {g : Loaded src files} {o : Dso} {e : Binding} {v : Nat}
     (inside : o ∈ g.objects) (mem : e.request ∈ o.rs)
     (win : resolve (scopeOf g.objects) e.sym = some v) (small : v < 2^64)
     (history : List Relr.Dynamic.Request) : readAt g o e history = some v := by
@@ -70,8 +70,8 @@ private theorem read {g : Group j b} {o : Dso} {e : Binding} {v : Nat}
     rw [Nat.mod_eq_of_lt small] at word
     exact congrArg some word
 
-def imported (g : Group j b) (o : Dso) (inside : o ∈ g.objects) (e : Binding) :
-    Except String {f : Frame // Loaded g f ∧ Bound g o e f} := do
+def imported (g : Loaded src files) (o : Dso) (inside : o ∈ g.objects) (e : Binding) :
+    Except String {f : Frame // Present g f ∧ Bound g o e f} := do
   let scope := scopeOf g.objects
   match hit : search false scope e.sym with
   | none => throw "missing nested function definition"

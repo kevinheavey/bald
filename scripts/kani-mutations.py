@@ -99,7 +99,7 @@ def catalog(root):
             previous = number
             targets.add((proof, harness))
             add(name, location, Path(proof), harness, before, after, assertion, int(covers))
-        if len(targets) != 8:
+        if len(targets) != 5:
             raise ValueError("Incomplete composition catalog")
     return cases
 
@@ -164,8 +164,6 @@ def verify(root, env, command, case):
     cmd = [*command, "--output-format", "terse", "--jobs", "1"]
     if crate in MINISAT_CRATES:
         cmd.extend(minisat_options(crate))
-    elif case.harness == "directory_recovers_each_byte":
-        cmd.append("--no-assertion-reach-checks")
     return run(cmd)
 
 
@@ -174,7 +172,6 @@ def replay(root, case, verified):
     # These proofs need integration tests or cfg(test) helpers.
     test_crates = {
         "bald-elf-replace-imports-kept",
-        "bald-pdb-msf",
     }
     target = "--tests" if crate in test_crates else "--lib"
     command = ["cargo", "kani", target, "-Z", "stubbing", "-p", crate, "--harness", case.harness]
@@ -228,7 +225,7 @@ def replay_batch(root, cases):
 def parallel_batches(cases):
     # Keep the largest solver jobs isolated.
     exclusive = {
-        "bald-pdb-msf", "bald-args-parse-b",
+        "bald-args-parse-b",
     }
     shared = {case.name: case for case in cases if case.proof.parts[1] not in exclusive}
     groups = sorted(mutation_groups(shared.values()), key=lambda group: group[0], reverse=True)

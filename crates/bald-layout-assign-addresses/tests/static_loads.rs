@@ -5,7 +5,7 @@ use bald_layout_builtin_segments::{BuiltinLayout, layout};
 use bald_layout_control::{LayoutControl, SeparateCode};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::Segment;
-use bald_output_patch::{ElfHeaderLayout, write_elf_headers};
+use bald_output_program_headers::{ElfHeaderLayout, write_elf_headers};
 
 fn inputs(sizes: [u16; 4], alignments: [u8; 4]) -> [OutputSection; 4] {
     let make = |index: usize, name: &[u8], flags, kind| {

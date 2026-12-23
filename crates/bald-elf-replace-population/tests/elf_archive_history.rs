@@ -129,14 +129,17 @@ fn elf_archive_edit_selects_the_live_weak_provider() {
     }
     let mut selected = [false; 3];
     assert!(
-        select::<Three>(1, &mut selected, None, |i, ask| {
-            for request in demands[i] {
-                if let Some(key) = request {
-                    ask(providers[key]?.0);
-                }
+        // An owner's own row stands for no demand.
+        select::<Three>(
+            1,
+            &mut selected,
+            None,
+            |_| 4,
+            |i, j| match demands[i][j] {
+                Some(key) => Some(providers[key]?.0),
+                None => Some(i),
             }
-            Some(())
-        })
+        )
         .unwrap()
     );
     let expected = [true, demand[0] || demand[1] && demand[3], demand[1] || demand[0] && demand[2]];

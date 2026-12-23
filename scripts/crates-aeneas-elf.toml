@@ -104,11 +104,43 @@ fun places hash same => do
 "bald_native_argv.Parse.joined_bytes" = "fail"
 "bald_native_argv.native_path" = "fail"
 "P.Insts.CoreOpsFunctionFnOnceTupleVecU8ResultPathBufString.call_once" = ": (alloc.vec.Vec Std.U8 → Result (core.result.Result std.path.PathBuf String)) → alloc.vec.Vec Std.U8 → Result (core.result.Result std.path.PathBuf String) := fun f x => f x"
+"bald_error.implementation.integer_context" = "fun _ _ => ok ()"
+"bald_error.implementation.missing" = "fun _ => ok ()"
+"bald_error.internal" = "fun _ => ok ()"
+"bald_error.invalid_invocation" = "fun _ => ok ()"
+"U16.Insts.CoreConvertTryFromU64TryFromIntError.try_from" = "fun x => ok (if h : x.val < 2 ^ 16 then .Ok (UScalar.ofNatCore x.val h) else .Err ())"
+"bald_par.Par" = "Unit"
+"bald_elf_abi.Ehdr.Insts.CoreCloneClone.clone" = "fun x => ok x"
+# The memory of a `repr(C)` record on a little-endian machine. A Rust test checks both.
+"ehdr_bytes" = """
+fun h =>
+    let le := fun (n v : Nat) => (List.range n).map fun i => (⟨BitVec.ofNat 8 (v / 256 ^ i)⟩ : Std.U8)
+    let b := h.e_ident.val ++ le 2 h.e_type.val ++ le 2 h.e_machine.val ++ le 4 h.e_version.val ++ le 8 h.e_entry.val ++
+      le 8 h.e_phoff.val ++ le 8 h.e_shoff.val ++ le 4 h.e_flags.val ++ le 2 h.e_ehsize.val ++ le 2 h.e_phentsize.val ++
+      le 2 h.e_phnum.val ++ le 2 h.e_shentsize.val ++ le 2 h.e_shnum.val ++ le 2 h.e_shstrndx.val
+    if fits : b.length ≤ Usize.max then ok (.from b fits) else fail .panic"""
+"phdr_bytes" = """
+fun s =>
+    let le := fun (n v : Nat) => (List.range n).map fun i => (⟨BitVec.ofNat 8 (v / 256 ^ i)⟩ : Std.U8)
+    let b := s.val.flatMap fun h => le 4 h.p_type.val ++ le 4 h.p_flags.val ++ le 8 h.p_offset.val ++ le 8 h.p_vaddr.val ++
+      le 8 h.p_paddr.val ++ le 8 h.p_filesz.val ++ le 8 h.p_memsz.val ++ le 8 h.p_align.val
+    if fits : b.length ≤ Usize.max then ok (.from b fits) else fail .panic"""
+"bald_layout_placement.ehdr_size" = "fun a => do let narrow ← bald_elf_types.Arch.is_32bit a; ok (if narrow then 52#u64 else 64#u64)"
+# Only 32-bit, big-endian and ARM images reach these.
+"put_narrow" = "fail"
+"swap_headers" = "fail"
+"bald_arm_exidx.segment" = "fail"
 "anyhow.Error" = "Unit"
 "anyhow.__private.format_err" = "fun _ => ok ()"
 "core.option.Option.Insts.AnyhowContextTNever.context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())"
 "anyhow.__private.not" = "BoolInst.not"
 "Bool.Insts.Anyhow__privateNotBool.not" = "fun b => ok (!b)"
+# Adding an augmentation that says which encoding the FDEs have. The theorems are about records that say it.
+"insert_encoding" = "fun _ _ _ _ _ _ => fail .panic"
+# The positions of a byte that the iterator has not given yet, in order.
+"memchr_1.memchr.Memchr" = "List Std.Usize"
+"memchr_1.memchr.memchr_iter" = "fun x s => ok ((List.range s.val.length).filterMap fun i => if s.val[i]? = some x then some ⟨BitVec.ofNat _ i⟩ else none)"
+"memchr_1.memchr.Memchr.Insts.CoreIterTraitsIteratorIteratorUsize.next" = "fun l => ok (l.head?, l.tail)"
 # Instructions that fill a slot's slack. No theorem reaches them.
 "preview.padding" = "fun _ _ _ _ _ => fail .panic"
 # A `Vec` of borrowed pieces, which gives each back when its borrow ends.
@@ -285,6 +317,13 @@ types = ["bald_global_name.ShortBytes", "bald_input_decompress.sections.Override
 functions = ["bald_global_name.ShortBytes.get"]
 cases = "BaldStageCases"
 modules = { BaldStageTables = ["output_exact", "merge_exact"], BaldStage = [], BaldStageNames = [], BaldStageLayout = [], BaldStageOutput = [], BaldStages = [], BaldStageEntries = ["merged_of_tables"], BaldJoinInputs = [], BaldJoinLayout = [], BaldJoinImage = [], BaldJoin = ["join"] }
+
+[output-program-headers]
+roots = ["crate::write_elf_headers"]
+include = ["bald_elf_types::_", "bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::is_nobits", "bald_layout_merge_types::_::index", "bald_layout_merge_types::HostedInputs", "bald_layout_merge_types::SectionOrigin", "bald_output_section_bits::_", "bald_elf_abi::Phdr", "bald_elf_abi::Ehdr", "bald_layout_placement::Segment", "bald_layout_records::NoteSegment", "bald_layout_types::TlsInfo", "bald_layout_mbind::segment", "bald_layout_mbind::FLAG", "bald_layout_mbind::SEGMENT_BASE", "bald_elf_arm::PT_ARM_EXIDX", "bald_layout_placement::phdr_size", "bald_layout_placement::shdr_size", "bald_layout_placement::PHDR_SIZE", "bald_layout_placement::SHDR_SIZE", "bald_layout_placement::header_segment", "bald_address_domains::_", "bald_id::_"]
+opaque = ["crate::put_narrow", "crate::swap_headers", "crate::ehdr_bytes", "crate::phdr_bytes"]
+cases = "ProgramHeaderCases"
+modules = { Straight = [], HeaderRows = ["segments", "headers"], HeaderBytes = ["wrote"] }
 
 [layout-segments]
 roots = ["crate::default_segments", "crate::has_load_payload", "crate::mapped_load_count", "crate::omit_empty_loads", "crate::own_indices", "crate::next_overlap", "crate::execute_only"]
@@ -483,3 +522,17 @@ roots = ["crate::augmentation::fde_encoding", "crate::augmentation::replacement_
 include = ["bald_binary_read::_"]
 cases = "CieReadCases"
 modules = { Straight = [], IteratorStream = [], ScanOn = [], CieNumber = ["unsigned_exact", "signed_exact"], CieReader = ["alignment_exact"], CieRead = ["parse_exact", "encoding_exact", "replacement_agrees", "version_four"] }
+
+[eh-frame-rewrite]
+uses = ["binary-read"]
+roots = ["crate::convert", "crate::cfi::offsets"]
+include = ["bald_binary_read::leb128::_", "bald_eh_frame_read::augmentation::DataAlignment", "bald_eh_frame_read::augmentation::_::read"]
+opaque = ["crate::insert_encoding"]
+cases = "CieConvertCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], CfiLeb = ["leb_exact"], CfiWalk = ["instruction_exact", "offsets_exact"], ConvertNumber = [], CieFields = ["factors_at"], CieConvert = ["converted"] }
+
+[aarch64-errata]
+roots = ["crate::visit_843419", "crate::visit_835769", "crate::write", "crate::adr_fix"]
+include = ["bald_aarch64_encoding::_", "bald_binary_read::endian::_", "bald_aarch64_errata_types::_"]
+cases = "ErrataCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], ErrataWords = [], ErrataScan = ["scan_843419_exact", "scan_835769_exact"], ErrataStub = ["write_exact", "adr_fix_exact"] }

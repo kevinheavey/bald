@@ -43,7 +43,7 @@ pub fn stub(at: u64, slot: u64) -> Result<Vec<u8>, String> {
 /// caller compiled with the function may expect it to leave alone, and
 /// such a caller is bound to the body itself.
 pub fn thunk(at: u64, to: u64) -> Result<Vec<u8>, String> {
-    let distance = distance(at, to).filter(|distance| distance & 1 == 0).ok_or("a thunk is out of range")?;
+    let distance = distance(at, to).filter(|&distance| distance & 1 == 0).ok_or("a thunk is out of range")?;
     if (-(1 << 20)..(1 << 20)).contains(&distance) {
         // jal zero, body; then what never runs
         return Ok(words(&[set_jal(0x0000_006f, distance), 0]));

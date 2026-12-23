@@ -5,7 +5,7 @@ Fast calls see the direct files at the cache probe but never expand them.
 A full call also supplies the ordinary objects, DSO names and backend
 file order seen at preparation. -/
 namespace LinkHistoryDynamic
-open LinkDelta.Dynamic LinkReference.Dynamic
+open LinkReference.Dynamic
 open LinkObjects.Observed (Kind)
 
 def configuration (r : Request) : String :=

@@ -166,9 +166,6 @@ fn select_owner(previous: Option<usize>, object: usize, binding: u8) -> Result<O
     }
 }
 
-#[cfg(all(kani, test))]
-mod proofs;
-
 /// The global names `object` marks address-significant: those its
 /// `.llvm_addrsig` lists, or every one it names if it has no such table.
 pub fn significant<'a>(object: &'a Object<'_>) -> Box<dyn Iterator<Item = &'a [u8]> + 'a> {

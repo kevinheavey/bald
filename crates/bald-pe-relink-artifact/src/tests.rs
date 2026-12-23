@@ -43,6 +43,7 @@ fn request<'a>(
         gc_sections: false,
         icf: Default::default(),
         incremental: true,
+        incremental_requested: true,
         options,
         print_map: false,
         diagnostics,

@@ -21,9 +21,15 @@ resolve-extract selectLiveInputs1_0_0Once select_live_inputs::{closure#1}::{clos
 resolve-extract selectLiveInputs1_0Once select_live_inputs::{closure#1}::{impl * for *::{closure}<*>}::call_once
 resolve-extract selectLiveInputs7_0Mut select_live_inputs::{closure#7}::{impl * for *::{closure}<*>}::call_mut
 resolve-extract selectLiveInputs7_0Once select_live_inputs::{closure#7}::{impl * for *::{closure}<*>}::call_once
+resolve-extract selectLiveInputs23_0Once select_live_inputs::{closure#23}::{impl * for *::{closure}<*>}::call_once
+resolve-extract selectLiveInputs23_0_0Once select_live_inputs::{closure#23}::{closure}::{impl * for *::{closure}<*>}::call_once
+resolve-extract selectLiveInputs23_0_0_0Ref select_live_inputs::{closure#23}::{closure}::{closure}::{impl * for *::{closure}<*>}::call
+resolve-extract selectLiveInputs23_0_0_0Mut select_live_inputs::{closure#23}::{closure}::{closure}::{impl * for *::{closure}<*>}::call_mut
+resolve-extract selectLiveInputs23_0_0_0Once select_live_inputs::{closure#23}::{closure}::{closure}::{impl * for *::{closure}<*>}::call_once
 resolve-extract selectLiveInputs0_0Once select_live_inputs::{closure}::{impl * for *::{closure}<*>}::call_once
 resolve-extract gateConst0 select_live_inputs::{closure}::{promoted_const}
 resolve-extract selectLiveInputs5Ref select_live_inputs::{impl * for *::{closure#5}<*>}::call
+resolve-extract selectLiveInputs23Ref select_live_inputs::{impl * for *::{closure#23}<*>}::call
 resolve-extract selectLiveInputs24Ref select_live_inputs::{impl * for *::{closure#24}<*>}::call
 resolve-extract selectLiveInputs7Ref select_live_inputs::{impl * for *::{closure#7}<*>}::call
 resolve-extract +selectLiveInputs27Ref select_live_inputs::{impl * for *::{closure#27}<*>}::call
@@ -35,6 +41,7 @@ resolve-extract selectLiveInputs26Mut select_live_inputs::{impl * for *::{closur
 resolve-extract selectLiveInputs27Mut select_live_inputs::{impl * for *::{closure#27}<*>}::call_mut
 resolve-extract selectLiveInputs5Mut select_live_inputs::{impl * for *::{closure#5}<*>}::call_mut
 resolve-extract selectLiveInputs1Mut select_live_inputs::{impl * for *::{closure#1}<*>}::call_mut
+resolve-extract selectLiveInputs23Mut select_live_inputs::{impl * for *::{closure#23}<*>}::call_mut
 resolve-extract selectLiveInputs24Mut select_live_inputs::{impl * for *::{closure#24}<*>}::call_mut
 resolve-extract selectLiveInputs13Mut select_live_inputs::{impl * for *::{closure#13}<*>}::call_mut
 resolve-extract selectLiveInputs7Mut select_live_inputs::{impl * for *::{closure#7}<*>}::call_mut
@@ -61,6 +68,7 @@ resolve-extract selectLiveInputs26Once select_live_inputs::{impl * for *::{closu
 resolve-extract selectLiveInputs27Once select_live_inputs::{impl * for *::{closure#27}<*>}::call_once
 resolve-extract selectLiveInputs5Once select_live_inputs::{impl * for *::{closure#5}<*>}::call_once
 resolve-extract selectLiveInputs1Once select_live_inputs::{impl * for *::{closure#1}<*>}::call_once
+resolve-extract selectLiveInputs23Once select_live_inputs::{impl * for *::{closure#23}<*>}::call_once
 resolve-extract selectLiveInputs24Once select_live_inputs::{impl * for *::{closure#24}<*>}::call_once
 resolve-extract selectLiveInputs18Once select_live_inputs::{impl * for *::{closure#18}<*>}::call_once
 resolve-extract selectLiveInputs8Once select_live_inputs::{impl * for *::{closure#8}<*>}::call_once

@@ -839,12 +839,12 @@ Counts are from 2026-12-23. Count again with
 | 98 | **Finished.** [Option tables, response files and native commands](aeneas.md#option-tables-and-response-files) | `args` | 1 stays | `args-native`, `driver-options`, `native-argv`, `relink-args`, `response-bytes` |
 | 99 | ELF and Mach-O option parsing | `args` | 28 | `args-macho`, `args-parse-a`, `args-parse-b`, `args-parse-macho`, `lld-lto-options`, `macho-driver-ld64` |
 | 100 | PE option parsing | `args` | 0 | Finished |
-| 101 | PE, PDB and CodeView | `pe` | 2 | `pdb-msf` |
+| 101 | **Finished.** [PE, PDB and CodeView](aeneas.md#small-crates-from-one-catalog) | `pe` | 0 | `codeview-reindex`, `pdb-msf`, `pdb-msf-write`, `pe-incr-gaps`, `pe-incr-ordered-state`, `pe-write-headers` and others |
 | 102 | Mach-O and WebAssembly | `macho` or `wasm` | 7 | `macho-commands`, `macho-core`, `macho-dylib-plan`, `macho-fat`, `wasm-compress` |
-| 103 | ELF patches: relocations and unwind records | `relink` | 42 | `elf-replace-copies`, `elf-replace-eh`, `elf-replace-reach`, `elf-replace-reloc`, `elf-replace-reloc-aarch64`, `elf-replace-reloc-riscv64`, `elf-replace-spans`, `elf-replace-unwind` |
+| 103 | ELF patches: relocations and unwind records | `relink` | 0 | Finished |
 | 104 | ELF patches: symbols, imports and tables | `relink` | 24 | `elf-incr-endbr`, `elf-replace-arch`, `elf-replace-elf`, `elf-replace-first`, `elf-replace-imports-kept`, `elf-replace-index`, `elf-replace-population`, `elf-replace-resolve`, `elf-replace-symtab` |
 | 105 | ELF layout, scripts and dynamic tables | `elf` | 9 | `icf-refine`, `layout-bin-hinted`, `script-number` |
-| 106 | ELF relocations and unwind records | `elf` | 9 | `aarch64-errata`, `eh-frame-rewrite` |
+| 106 | **Finished.** [ELF relocations and unwind records](aeneas.md#small-crates-from-one-catalog) | `elf` | 0 | `aarch64-errata`, `android-relocs`, `arm-be8`, `arm-exidx`, `binary-write`, `eh-frame-read`, `eh-frame-rewrite`, `output-apply-i386`, `output-apply-x86-64`, `output-patch` |
 
 - **Only your own crates.** If a theorem needs a change in another stream's crate, tell that
   stream in your commit message.
@@ -903,20 +903,22 @@ work the same way, with `Caller` instances.
 [`SystemLinkCopy`](../verification/SystemLinkCopy.lean) has those of `Copy*`, and [`SystemLinkDirectory`](../verification/SystemLinkDirectory.lean)
 those of `Path*`, `Hash*`, `Weak*` and most of `Array*` and `Relr*`.
 The old modules of `Host*` and `Resolver*` take only what a link asks of the loader (`Host.Asked`, `Extended.Object`), and a `Job` converts to both.
+The audits of incremental links no longer use the older linker: [one policy](link-dynamic-history.md) links each recorded command as planned.
 
 About 670 of the 1070 theorem declarations in `LinkReferenceDynamic*` still depend on `Job`, the older description of a
-link. The others do not mention it, but some are about functions that only the older command uses. No theorem has
-been dropped.
+link, but about 170 of them are only fields of its structures. The others do not mention it, but some are about functions that only the
+older command uses. No theorem has been dropped.
 
 **Next**
 - The older command only links and checks its own output now: `LinkReferenceCompare` and `SystemLinkRunMain` have
   replaced its `--compare` modes.
-- Find a planned counterpart for what is not in the table below: stack guards (`Guard*`), registration of frames
-  (`RuntimeRegistration*`), and the captured commands of `Capture*`, `Program*` and `Publication*`.
-- Move the incremental audits off `LinkDelta.Dynamic.Target`: `LinkHistoryClients*` ([clients of an incremental
-  library](link-dynamic-history.md)), `LinkHistoryDynamic*`, `LinkHistoryTls*`, `LinkHistoryStartup*` and `LinkGuardDynamic*`.
-  `Command.interpret` and `System.plan` run on a `CoreLink.Snapshot`, so an audit can link a recorded command itself.
-  `Compare.programs` compares the results with the libraries of each side, and `LinkDelta.System.repair` updates a planned file.
+- Find a planned counterpart for the captured commands of `Capture*`, `Program*` and `Publication*`. A captured graph is a list of recorded
+  commands with two sets of outputs, which the [policy for incremental links](link-dynamic-history.md) already replays. What it lacks
+  is the origin of each relocation in an input, and the run of the Rust retention loop, whose proof (`ProgramRetention`) is stream 112's.
+- Compare these with the planned theorems, since none is in the tables yet: `Dtv.lean` (`dynamicAddress`, `firstDynamic`),
+  `descriptorStub`, `loadedName`, `sameType`, `classPointer`, `materialized`, `conditionalType`, `selectedType`, `entry`, `invokes`,
+  `startupAt`, `publishedRequest`, `bindingMode`, `guardWord`, `unsizedEntry`, `unsizedExtent`, `dispatchTls` and those of `ImportProofs`.
+  Those of `TlsScopeProofs` and `TlsCrtProofs` stay. `PieExportProofs` and `Selection.publishedTLS` are stream 112's.
 - The comparison of libraries no longer depends on a profile. What still does is in `RuntimeAgreed`, `RuntimeBindings`,
   `RuntimeScope` and `RuntimeProviders`.
 - Once stream 112 is finished, port what is left and remove each profile. For vtables, `RuntimeVtable*`, start from
@@ -971,6 +973,28 @@ This is what replaces each old theorem. The old names are in `LinkReference.Dyna
 | `RuntimeCompare.Application.Library.sameImports`, `accounted` | `Compare.Programs.library_imports`, the same `accounted` |
 | `RuntimeCompare.Application.Initializers.sameCallbacks`, `Routines.sameProvider`, `loadedPair` | `Compare.Programs.library_callbacks`, `library_routines`, `library_words` |
 | `RuntimeCompare.Application.PrivateTls.both`, `sameProperties`, `runtimeReplaced` | `Compare.Programs.library_threads`, `library_properties`, `same_order` |
+| `RuntimeCompare.Unwind.fixedSpan`, `sameGuard` | `Compare.same_code` |
+| `RuntimeCompare.Unwind.runtimeCall`, `versionedCalls` | `Thread.call_entry`, `call_lands`, `indirect_imports`; in a compared file `Compare.SameLoads.same_address` |
+| `RuntimeCompare.Unwind.separateRuntimeCalls` | `calls_apart` |
+| `RuntimeCompare.Unwind.handleWords`, `handleAccess`, `handleLoad`, `handleCompare` | `Sight.Points.loaded`, `pointer_loaded` with `field_loaded` |
+| `publishedVersion`, `importRow`, `expectedVersion`, `expectedImport` | `Facts.import_version`, `Names.import_version` |
+| `LocalBinding.certified` | `Names.public_local`, `Compare.self_first` |
+| `Host.word`, `reachable`, `valid`, `Host.Indirect.forAnswers` | the same, which take a `Host.Asked` |
+| `Copies.assignment` | `Copied.loaded`, `aliases` |
+| `Compare.readAfter`, `Compare.payload` | `Compare.SameLoads.same_address`, `Compare.Agreement.section_loaded` |
+| `Compare.Chain.certifyComplete`, `searchComplete`, `sameExitAt`, `sameWrites` | `Twin.found`, `Twin.search`, `Twin.exits`, `Twin.writes` in `Compare.Chain`, for any `Program` |
+| `Compare.Unwind.sameRules`, `Scan.rule`, `Scan.coverage` | `Unwinding.rulesAt`, `matched`, `covered` |
+| `Compare.Unwind.called`, `Independent.sameOrder` | `Compare.SameCalls.functions`, `Compare.Both.libs`, `Compare.Programs.same_order` |
+| `RuntimeCompare.relative`, `body`, `loadedCode` | `Compare.same_code`, `Sight.Leads.loaded` |
+| `RuntimeCompare.Unwind.follows`, `sameRequest`, `localField` | `Compare.SameLoads.same_address`, `Sight.Leads.loaded` |
+| `RuntimeCompare.Unwind.dataAddress`, `fixedAddress`, `loadedFunctions`, `loadedData` | `Sight.Points.loaded`, `Sight.Leads.loaded` |
+| `RuntimeCompare.Unwind.loadedAddress`, `loadedWord`, `sameWord` (vtables) | `Sight.Points.loaded` for both files |
+| `RuntimeCompare.Unwind.resolved` | `Unwinding.loadedClasses`, `sameClasses` |
+| `RuntimeCompare.Startup.invokes`, `sameCalls`, `Crt.frame` | `Compare.SameStart.same_routines`, `Compare.same_code` |
+| `RuntimeCompare.site`, `service`, `sameImport`, `observe`, `observeAt`, and the same in `Shared` | `Compare.found_finds`, `equivalent`, as in the [thread-local table](link-tls.md#the-same-results-without-a-profile) |
+| `RuntimeCompare.operand`, `supplied`, `evaluated`, `localDynamic` | the same |
+| `RuntimeCompare.Application.chosen`, `requested`, `gotField`, `gotWord`, `bothGot` | `Compare.Programs.same_import`, `Compare.same_memory` |
+| `RuntimeCompare.Application.copied`, `copyField`, `copiedBytes` | `Compare.Programs.same_copy`, `Copied.loaded` |
 | `Publication.MixedPair.copies`, `executions`, `bindings` | `Compare.Both.same_copy`, `Compare.SameResolvers`, `Compare.Both.same_lookup` |
 
 **Done when** no profile remains and each of its theorems holds for planned images.

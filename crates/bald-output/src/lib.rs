@@ -7,7 +7,7 @@ use bald_input_cache_state as cache;
 use bald_input_storage::LinkStorage;
 use bald_input_types::FileRef;
 use bald_layout_merge_types::MergeWritePlan;
-use bald_layout_placement::{ehdr_size, phdr_size, shdr_size, sym_size};
+use bald_layout_placement::{ehdr_size, phdr_size, sym_size};
 use bald_layout_types::Layout;
 use bald_output_apply_eh::{EhLayout, write_eh_frame};
 use bald_output_apply_types::{Job, JobGap, JobSpan};
@@ -17,13 +17,13 @@ use bald_output_digest::{DIGEST_CHUNK, DigestPartial, digest_chunk_partial};
 use bald_output_dyn::DynamicInputs;
 use bald_output_image_edits::ImageEdits;
 use bald_output_io::OutputTransaction;
-use bald_output_patch::write_elf_headers;
 use bald_output_policy::output::{PRODUCTION as OUTPUT_POLICY, StreamingWriteRoute};
 use bald_output_prepare::{
     MapRequest, MappedOutput, OpenPlan, OpenPlanRequest, map_output, open_and_plan, retained_merge_output_bytes,
     section_file_bytes,
 };
 use bald_output_prepopulate::LayoutPrepopulate;
+use bald_output_program_headers::write_elf_headers;
 use bald_output_unmap::digest_mapped_prefix;
 use bald_parallel_write::image::ImageMut;
 use bald_resolve_types::Resolution;
@@ -116,7 +116,7 @@ struct ContentWritePlan<'a> {
 
 struct TailWritePlan<'a, 'link> {
     symbols: bald_output_tail::SymbolTablePlan<'a, 'link>,
-    sections: bald_output_tail::SectionHeaderPlan<'a>,
+    sections: bald_output_section_headers::SectionHeaderPlan<'a>,
     shnum: u64,
 }
 
@@ -361,7 +361,7 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
             par,
             bald_output_tail::TailRequest {
                 pages: Some(pages),
-                layout: bald_output_tail::TailLayout {
+                layout: bald_output_section_headers::TailLayout {
                     plt_relocations: layout.dynamic.info.as_ref().filter(|_| layout.target.lld).and_then(|dynamic| {
                         let plt = dynamic.layout.plt.entries()?;
                         Some((dynamic.layout.rela_plt_sec?, plt.got))
@@ -594,7 +594,7 @@ fn write_inner(
     // do, unless --emit-relocs sections still link to `.symtab`.
     let symbol_tables = !strip || !layout.relocations.emit_relocs.is_empty();
     let section_names =
-        bald_output_tail::section_names(&layout.sections.outsecs, &layout.sections.order, symbol_tables);
+        bald_output_section_headers::section_names(&layout.sections.outsecs, &layout.sections.order, symbol_tables);
 
     let local_chunks = &layout.symbols.symtab.local_chunks;
     let (global_syms, local_globals) = layout.symbols.symtab.globals();
@@ -742,12 +742,8 @@ fn write_inner(
     let no_shdrs = layout.image.no_section_headers;
     let headers = section_names.headers(strtab_off + strtab_size, symbol_count, no_shdrs);
     let shoff = headers.shoff();
-    let shnum = if no_shdrs {
-        0
-    } else {
-        layout.sections.order.len() as u64 + if symbol_tables { 4 } else { 2 } + u64::from(headers.has_symtab_shndx())
-    };
-    let total_size = if no_shdrs { symtab_off } else { shoff + shnum * shdr_size(layout.target.arch) };
+    let shnum = headers.count(layout.sections.order.len());
+    let total_size = headers.file_size(layout.target.arch, symtab_off, layout.sections.order.len());
     let compare_reused = bald_output_compare_policy::for_output(total_size as usize, reused, Some(&file));
     bald_output_content_tables::input_hash::prepare(cache, files, &jobs, !compare_reused && !streaming_write);
     let unwind = bald_output_record_copy::coverage::unwind_plan(layout, compare_reused)?;

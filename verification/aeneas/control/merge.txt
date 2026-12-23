@@ -35,7 +35,7 @@ layout-section-init +compat bald_layout_section_init::compatibility
 layout-section-init +compatible bald_layout_section_init::compatible
 layout-section-init +defaultStatement bald_layout_section_init::default_statement
 layout-bin-chunks +find ChunkLookup<*>}::find
-layout-bin-chunks firstMatch ChunkLookup<*>}::first_match
+layout-bin-chunks +firstMatch ChunkLookup<*>}::first_match
 layout-bin-chunks found first_match::{impl * for *::{closure}<*>}::call_mut
 layout-bin-chunks foundOnce first_match::{impl * for *::{closure}<*>}::call_once
 layout-bin-chunks +byName ChunkLookup<*>}::find_default

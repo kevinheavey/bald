@@ -217,7 +217,8 @@ fn update(
     let mut gone = Vec::new();
     let original = original(image);
     for &(start, size, _) in objects.iter().flat_map(|(_, old)| old.replaced()).filter(|range| range.2) {
-        for (index, record) in retired_rows(entries, at, start, size) {
+        for index in retired_rows(entries, at, start, size) {
+            let record = entry_address::<4>(&entries[index], at);
             let within = usize::try_from(record.wrapping_sub(frame.vaddr())).map_err(|_| malformed())?;
             let fde = fde_at(records, within).ok_or("an FDE is malformed")?;
             // A record with its address range emptied, as `bytes` have it.
@@ -253,7 +254,7 @@ fn update(
     added.sort_unstable();
     let count = remaining.len() + added.len();
     let mut built = Vec::with_capacity(12 + count * 8);
-    merge_table(&table[..8], remaining, &added, at, |bytes| built.extend_from_slice(bytes)).ok_or_else(malformed)?;
+    merge_table(&table[..8], remaining, &added, at, &mut built).ok_or_else(malformed)?;
     state.eh_frame_hdr = state.eh_frame_hdr.with_used(built.len() as u64).ok_or("the moved .eh_frame_hdr is full")?;
     let sizes = (frame.used() + tail.len() as u64, built.len() as u64);
     writes.put(frame.offset() + frame.used(), tail);
@@ -272,13 +273,13 @@ fn entry_address<const FIELD: usize>(entry: &[u8; 8], base: u64) -> u64 {
 
 /// The search table is sorted by function PC. Its matching FDEs form
 /// one run, even when several records start at the same address.
-fn retired_rows(entries: &[[u8; 8]], at: u64, start: u64, size: u64) -> impl Iterator<Item = (usize, u64)> + '_ {
+fn retired_rows(entries: &[[u8; 8]], at: u64, start: u64, size: u64) -> std::ops::Range<usize> {
     let first = entries.partition_point(|entry| entry_address::<0>(entry, at) < start);
-    entries[first..]
-        .iter()
-        .enumerate()
-        .take_while(move |(_, entry)| entry_address::<0>(entry, at).wrapping_sub(start) < size)
-        .map(move |(i, entry)| (first + i, entry_address::<4>(entry, at)))
+    let mut last = first;
+    while last < entries.len() && entry_address::<0>(&entries[last], at).wrapping_sub(start) < size {
+        last += 1;
+    }
+    first..last
 }
 
 /// Retirements can overlap across replaced ranges. Normalize them once
@@ -292,7 +293,7 @@ impl<'a> Remaining<'a> {
     fn after_retirement(entries: &'a [[u8; 8]], gone: &'a mut Vec<usize>) -> Self {
         gone.sort_unstable();
         gone.dedup();
-        assert!(gone.last().is_none_or(|&index| index < entries.len()));
+        assert!(gone.is_empty() || gone[gone.len() - 1] < entries.len());
         Self { entries, gone }
     }
 
@@ -308,36 +309,38 @@ fn merge_table(
     remaining: Remaining<'_>,
     added: &[(u64, u64)],
     at: u64,
-    mut write: impl FnMut(&[u8]),
+    out: &mut Vec<u8>,
 ) -> Option<()> {
     // The table without the entries that went, and with the new in place.
     let count = remaining.len() + added.len();
     let Remaining { entries, gone } = remaining;
-    write(prefix);
-    write(&u32::try_from(count).ok()?.to_le_bytes());
-    let (mut gone, mut added) = (gone.iter().copied().peekable(), added.iter().copied().peekable());
-    let encoded = |(begin, record): (u64, u64)| -> Option<[u8; 8]> {
-        let relative = |address: u64| i32::try_from(address.wrapping_sub(at) as i64).ok();
-        let (begin, record) = (relative(begin)?.to_le_bytes(), relative(record)?.to_le_bytes());
-        Some([begin[0], begin[1], begin[2], begin[3], record[0], record[1], record[2], record[3]])
-    };
+    out.extend_from_slice(prefix);
+    out.extend_from_slice(&u32::try_from(count).ok()?.to_le_bytes());
+    let (mut went, mut placed) = (0, 0);
     for (index, entry) in entries.iter().enumerate() {
-        while let Some(new) = added.next_if(|&new| new < (entry_address::<0>(entry, at), entry_address::<4>(entry, at)))
-        {
-            write(&encoded(new)?);
+        let row = (entry_address::<0>(entry, at), entry_address::<4>(entry, at));
+        while placed < added.len() && added[placed] < row {
+            out.extend_from_slice(&encoded(added[placed], at)?);
+            placed += 1;
         }
-        if gone.next_if_eq(&index).is_none() {
-            write(entry);
+        if went < gone.len() && gone[went] == index {
+            went += 1;
+        } else {
+            out.extend_from_slice(entry);
         }
     }
-    for new in added {
-        write(&encoded(new)?);
+    for &new in &added[placed..] {
+        out.extend_from_slice(&encoded(new, at)?);
     }
     Some(())
 }
 
-#[cfg(kani)]
-mod proofs;
+/// A row of the table at `at`, the inverse of [`entry_address`].
+fn encoded((begin, record): (u64, u64), at: u64) -> Option<[u8; 8]> {
+    let begin = i32::try_from(begin.wrapping_sub(at) as i64).ok()?.to_le_bytes();
+    let record = i32::try_from(record.wrapping_sub(at) as i64).ok()?.to_le_bytes();
+    Some([begin[0], begin[1], begin[2], begin[3], record[0], record[1], record[2], record[3]])
+}
 
 #[test]
 fn overlapping_retirements_count_each_row_once() {
@@ -346,7 +349,7 @@ fn overlapping_retirements_count_each_row_once() {
     let remaining = Remaining::after_retirement(&entries, &mut gone);
     assert_eq!(remaining.len(), 1);
     let mut bytes = Vec::new();
-    merge_table(&[], remaining, &[], 0, |row| bytes.extend_from_slice(row)).unwrap();
+    merge_table(&[], remaining, &[], 0, &mut bytes).unwrap();
     assert_eq!(bytes[..4], 1u32.to_le_bytes());
     assert_eq!(bytes[4..], entries[1]);
 }

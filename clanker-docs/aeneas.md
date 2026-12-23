@@ -121,7 +121,7 @@ load Aeneas and Mathlib before it reads a proof.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 331 Kani harnesses:
+The suite replaced 340 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -455,6 +455,21 @@ The suite replaced 331 Kani harnesses:
   scanner's short cut for `zR` records changes nothing, and the scanner agrees with the reader
   that patches use. [CieReader](../verification/aeneas/CieReader.lean) has the reader's steps, on
   top of the [LEB128 proofs](../verification/aeneas/LebSigned.lean).
+- [CfiWalk](../verification/aeneas/CfiWalk.lean) and
+  [CieConvert](../verification/aeneas/CieConvert.lean): the rewriter that makes the pointers of
+  `.eh_frame` relative finds every address in a call frame program of any length, or what is
+  wrong with it. It changes only the FDE encoding, the length and the padding of any valid
+  common information entry (Kani checked records of 20 and 28 bytes and stubbed the walker).
+  Entries that do not say how their FDEs are encoded need bytes inserted, which is not proved.
+  Neither is the rewriting of an FDE.
+- [ErrataScan](../verification/aeneas/ErrataScan.lean): the scans for the Cortex-A53 errata call
+  their closure for exactly the sequences that a look at every offset finds, in order, for any
+  code range and closure (Kani checked 12 and 20 bytes). They skip most of each page and search
+  for one byte. [ErrataStub](../verification/aeneas/ErrataStub.lean): a stub holds the moved
+  instruction, and its two branches reach the stub and the instruction after the site. An ADR
+  that replaces an ADRP computes the same page, and one is used exactly when it reaches. The
+  theorems take the decoders of instructions as they are, `ImageMut` as a slice and `memchr_iter`
+  as the positions of a byte.
 - [SectionStep](../verification/aeneas/SectionStep.lean): `place_label` gives an
   output section the address and file offset of the [placement model](dyn-place.md),
   and refuses exactly what overflows. The words reserved in a lazy GOT end on the
@@ -506,6 +521,49 @@ The suite replaced 331 Kani harnesses:
   the writer makes.
 - [ImageSame](../verification/aeneas/ImageSame.lean): the incremental PE route's `same` says
   whether two images have equal bytes, for any division among [threads](#parallel-code).
+- [RiscvPatchCode](../verification/aeneas/RiscvPatchCode.lean) and
+  [ArmPatchCode](../verification/aeneas/ArmPatchCode.lean): the jumps and stubs that an ELF
+  patch writes, run one instruction at a time ([RISC-V](../verification/aeneas/RiscvRun.lean),
+  [AArch64](../verification/aeneas/ArmRun.lean)). A jump is made exactly if the body is in
+  reach. It ends at the body and changes no register, except `t3` for a far RISC-V body. A stub
+  ends at the address in its slot. On AArch64 it leaves the slot's address in `x16`, as lazy
+  binding needs. A RISC-V linkage entry is read as the slot that it loads.
+- [ArchiveSelect](../verification/aeneas/ArchiveSelect.lean): the archive members that a
+  relink selects are those that a scan of the command line loads, for any inputs, archives and
+  references (Kani checked three owners).
+  [ReachRows](../verification/aeneas/ReachRows.lean): the section that one relocation keeps
+  alive, and which of the loaded definitions of a name wins. The theorems do not cover how
+  `Rela::visit` cuts a table into rows, nor `walk` in `bald-gc-edges`, which has its own proof.
+- The unwind records of an ELF patch, for any number of records of any size (Kani checked two
+  records of fixed size). [EhParse](../verification/aeneas/EhParse.lean): an FDE is accepted exactly
+  if its fields fit, and each field is where its CIE's encodings place it. The theorem takes a
+  LEB128 reader as given. `LebUnsigned` proves that reader in the entry of `bald-binary-read`.
+  [EhMove](../verification/aeneas/EhMove.lean): in a moved section every PC-relative pointer names
+  what it did, or the move is refused. [EhSelect](../verification/aeneas/EhSelect.lean): the records
+  that a changed object keeps are those of its live functions, in order, each with its relocations
+  and a pointer to the one copy of its CIE. It assumes that twice the section's size,
+  times the number of FDEs, fits in a `usize`. [EhRows](../verification/aeneas/EhRows.lean): the
+  rows of the search table, and its bytes as a consumer reads them. The CIE parser, `replacement_cie`, is in `bald-eh-frame-read`.
+  Rust tests compare `fde_at`, which joins the two, with `parse`.
+- [FdeTable](../verification/aeneas/FdeTable.lean): a patched search table has the rows of the code
+  that stays and the new ones, in the order of their functions, for tables of any size (Kani checked
+  two rows and a new one). The rows of a range of code are together, and one that several ranges
+  cover goes once.
+- [TakenSpans](../verification/aeneas/TakenSpans.lean): the tree of taken ranges says that a range
+  meets one of them exactly if a look through all of them does, for any number of ranges in any order,
+  also empty ones and those that reach the last address (Kani checked one range).
+- [CopyOwners](../verification/aeneas/CopyOwners.lean): a patch finds the same strong owner of a name
+  as the full link, or the same collision, for any definitions in any order. It compares with the rule
+  that [LinkBindingRefines](../verification/aeneas/LinkBindingRefines.lean) proves of the full link's
+  `select`. It also gives every field that `Pinned::publish` returns.
+- The writer of ordinary x86-64 fields, `apply` in `bald-elf-replace-reloc`, had 14 harnesses.
+  Older theorems replace them, for all inputs. [writer](../verification/aeneas/LinkRepairRefines.lean)
+  covers the field, its range check and every other byte. [read_rela, rela_resolve and
+  patch_slot](../verification/aeneas/LinkTargetPatch.lean) run it on a RELA row and a target table.
+  [link_agrees](link-reference.md#from-translated-rust-to-loaded-bytes) starts at the definitions of a
+  name and ends at the bytes that the loader maps, and [SpanFront](../verification/aeneas/SpanFront.lean)
+  covers the cursor that places them. These run in `check-aeneas.sh` and
+  `check-spans-aeneas.sh`, not in a catalog.
 - [EhHeaderSort](../verification/aeneas/EhHeaderSort.lean): a replaced `.eh_frame_hdr` lists its
   functions by address, with the same rows for every schedule of the [sort](#parallel-code).
 - [ScalarEdits](../verification/aeneas/ScalarEdits.lean): the edits deferred by an
@@ -551,9 +609,7 @@ The suite replaced 331 Kani harnesses:
   for any number of them in any order (Kani checked three).
   [SpanLast](../verification/aeneas/SpanLast.lean) covers the search they share.
 - [SpanOverlap](../verification/aeneas/SpanOverlap.lean): the bounds of overlap
-  questions, and the sweep which finds a byte with two owners. Kani still checks
-  the insertion of the first range into the ordered trees of `Taken`, which use
-  operations that the fork does not model.
+  questions, and the sweep which finds a byte with two owners.
 - [UnresolvedPolicy](../verification/aeneas/UnresolvedPolicy.lean): which undefined
   references are checked after any options that change it, for every kind of output. A plain
   test takes every policy and kind through `build_elf_args`, which Aeneas does not translate.
@@ -1173,14 +1229,22 @@ Smaller PE rules, which replaced Kani proofs with fixed sizes or a few inputs:
 - [HeaderWidths](../verification/aeneas/HeaderWidths.lean): only i386 refuses stack and heap
   sizes, and only those over 32 bits.
 
-For PDB files, from `bald-pdb-msf-write`:
+For PDB files, mostly from `bald-pdb-msf-write`:
 
 - [PageRuns](../verification/aeneas/PageRuns.lean): a stream gets the first pages that no
   free-page map uses, for any cursor and count.
 - [PageFormat](../verification/aeneas/PageFormat.lean): the page size is the first whose
   directory fits and whose file, laid out by that allocator, is within LLVM's bound.
 - [PageMaps](../verification/aeneas/PageMaps.lean): both copies of the free-page map mark
-  exactly the file's pages as used. The parallel copying of the streams is not covered.
+  exactly the file's pages as used.
+- [MsfWrite](../verification/aeneas/MsfWrite.lean): the serial path stores any streams so that the
+  directory names each one's size and pages, those pages hold its bytes, and the maps are
+  right. [MsfCopy](../verification/aeneas/MsfCopy.lean) and
+  [MsfFront](../verification/aeneas/MsfFront.lean) have its steps. The parallel path uses the same
+  copy, but its cutting of the file into spans is not covered.
+- [MsfRead](../verification/aeneas/MsfRead.lean), from `bald-pdb-msf`: from any file with that layout, in memory or not,
+  the reader gets the same streams back. Streams of 4 MiB or more take a parallel path that is not covered, and
+  neither is the check that no page has two owners.
 
 For CodeView type records, from `bald-codeview-reindex`:
 

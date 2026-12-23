@@ -18,6 +18,7 @@
 //! a long branch: `addis r12, r2, x@toc@ha; addi r12, r12, x@toc@l; mtctr
 //! r12; bctr` from TOC code, the `pla` form from Power10 code.
 
+use bald_elf_ppc64::toc_switch::TocSwitch;
 use bald_elf_ppc64::{local_entry_offset, preserves_r2, thunk_parts, uses_toc};
 
 /// A thunk's shape, in the low bits of its key (targets are 4-byte aligned).
@@ -76,6 +77,9 @@ pub fn save_restore_len(key: u64, policy: bald_elf_ppc64::ThunkPolicy) -> Option
 /// otherwise.
 #[inline]
 pub fn thunk_slots(at: u64, key: u64, policy: bald_elf_ppc64::ThunkPolicy) -> u64 {
+    if let Some(call) = TocSwitch::of(key) {
+        return call.slots(at);
+    }
     if let Some(len) = save_restore_len(key, policy) {
         return len.div_ceil(16);
     }
@@ -103,6 +107,9 @@ pub fn thunk_slots(at: u64, key: u64, policy: bald_elf_ppc64::ThunkPolicy) -> u6
 /// distance: the islands cannot close the other half.
 #[inline]
 pub fn thunk_slots_bound(at: u64, key: u64, policy: bald_elf_ppc64::ThunkPolicy) -> u64 {
+    if let Some(call) = TocSwitch::of(key) {
+        return call.slots_bound(at);
+    }
     if let Some(len) = save_restore_len(key, policy) {
         return len.div_ceil(16);
     }
