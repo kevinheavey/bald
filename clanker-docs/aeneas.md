@@ -101,11 +101,16 @@ theorem resting on `sorryAx`, which is how Lean records a step that failed, or
 on a lemma that Lean gave up on, which its axiom report lists by name.
 The proofs of the edited copy that this theorem does not rest on are skipped:
 Lean lists its lemmas in the clean build
-([aeneas-unused-theorems.lean](../scripts/aeneas-unused-theorems.lean)) and
+([aeneas-chain.lean](../scripts/aeneas-chain.lean)) and
 `debug.byAsSorry` replaces the others. An error must come from a proof that was
-not skipped. Hence an edit can break other theorems without a report. Three
+not skipped. Hence an edit can break other theorems without a report. Four
 more things keep a catalog short:
 
+- One Lean process checks a translation, its observations and its proofs in turn,
+  and so loads Aeneas and Mathlib once, which takes about a second. The crate as
+  shipped passes through the same command, so an edit is not rejected for the way
+  that it is checked. The files share private names, so give those of one crate
+  different names. The command reports a proof that uses a module without importing it.
 - A proof module that imports no translation, directly or through another module,
   is compiled once and not again for each edit. Keep general lemmas in modules
   of their own for this reason.
@@ -118,8 +123,6 @@ more things keep a catalog short:
 - At most four processes run at once, but more jobs than that may wait for each
   other.
 
-Most of the remaining time is Lean's: each process needs about one second to
-load Aeneas and Mathlib before it reads a proof.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 

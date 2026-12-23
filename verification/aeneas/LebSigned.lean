@@ -147,7 +147,7 @@ private theorem extended_value {l : Bytes} {k : Nat} (h : k < l.length) (small :
       rw [ite_eq_right s] at fit ⊢
       exact as_signed _ 0 _ (by omega) fit.1 fit.2
 
-private theorem from_digit (bytes : Slice Std.U8) (p : Nat) (left k : Nat) (count : left + k = 9) (q : Std.Usize) (v : Std.I64)
+private theorem signed_from_digit (bytes : Slice Std.U8) (p : Nat) (left k : Nat) (count : left + k = 9) (q : Std.Usize) (v : Std.I64)
     (at_ : q.val = p + k) (o : Open (bytes.val.drop p) k) (is : v.bv = BitVec.ofNat 64 (value ((bytes.val.drop p).take k))) :
     ∃ r q', leb128.read_sleb128_loop (shifts k) bytes q v = ok (r,q') ∧ Right true bytes p (signed r) q' := by
   have len : (bytes.val.drop p).length = bytes.val.length - p := by simp
@@ -177,7 +177,7 @@ private theorem from_digit (bytes : Slice Std.U8) (p : Nat) (left k : Nat) (coun
     have more := o.next lk (by omega)
     cases left with
     | succ left =>
-      obtain ⟨r,q',run,right⟩ := from_digit bytes p left (k + 1) (by omega) (after q)
+      obtain ⟨r,q',run,right⟩ := signed_from_digit bytes p left (k + 1) (by omega) (after q)
         ⟨BitVec.ofNat 64 (value ((bytes.val.drop p).take (k + 1)))⟩ (by omega) more rfl
       refine ⟨r,q',?_,right⟩
       rw [← run]
@@ -259,7 +259,7 @@ theorem read_sleb128_decodes (bytes : Slice Std.U8) (p : Std.Usize) :
         rw [is,Nat.mod_eq_of_lt e]
         simp [value]
     · have bits := widen b
-      obtain ⟨r,q,run,right⟩ := from_digit bytes p.val 8 1 rfl (after p) ⟨BitVec.ofNat 64 (b.val % 128)⟩ step
+      obtain ⟨r,q,run,right⟩ := signed_from_digit bytes p.val 8 1 rfl (after p) ⟨BitVec.ofNat 64 (b.val % 128)⟩ step
         (start.next lk (by rw [digit]; omega)) (by rw [value_take _ 0 lk,digit]; simp [value])
       refine ⟨r,q,?_,right⟩
       unfold leb128.read_sleb128
