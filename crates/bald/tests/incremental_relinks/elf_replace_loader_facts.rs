@@ -107,3 +107,30 @@ fn patch_merges_cet_properties_again_when_the_restricting_object_changes() {
     assert_eq!(run("out"), run("reference"));
     assert_eq!(run("fresh"), run("reference"));
 }
+
+/// A loader puts a PIE at a multiple of its segments' alignment. A patch keeps
+/// that alignment, so data that asks for more is for a full link to place.
+#[test]
+fn edits_that_add_alignment_keep_pie_data_aligned() {
+    bald_test_support_host_tools::skip_unless!(available("gcc"), "skipping: gcc not available");
+    let temp = scratch(&["ld.bfd"]);
+    let dir = temp.path();
+    std::fs::write(dir.join("main.c"), "int f(void);\nint main(void) { return f(); }\n").unwrap();
+    std::fs::write(dir.join("f.c"), "int d[3] = {5};\nint f(void) { int *volatile p = d; return *p - 5; }\n").unwrap();
+    checked(dir, "gcc", "0", &["-O1", "-fPIE", "-fdata-sections", "-c", "main.c", "f.c"]);
+    let edited = "__attribute__((aligned(1 << 17))) int d[3] = {5};\n\
+                  int f(void) { int *volatile p = d; return ((unsigned long)p & 0x1ffff) != 0; }\n";
+    let bin = format!("-B{}", dir.display());
+    let stats = edit_and_relink(
+        dir,
+        |cache, args| checked(dir, "gcc", cache, args),
+        &["-O1", "-fPIE", "-fdata-sections"],
+        ("f.c", edited),
+        &["-fuse-ld=bfd", &bin, "-pie", "main.o", "f.o"],
+        &[],
+    );
+    // Address randomization can align the data by chance, 1 time in 32.
+    for image in ["fresh", "out", "out", "out", "out"] {
+        assert_eq!(Command::new(dir.join(image)).status().unwrap().code(), Some(0), "{image}\n{stats}");
+    }
+}

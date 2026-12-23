@@ -737,6 +737,13 @@ impl<'a> Elf<'a> {
         par.iter(rows).filter(of_kind).copied().map(Rela::from_le).collect()
     }
 
+    /// The alignment that every address of a position-independent image keeps:
+    /// the loader moves such an image by a multiple of it.
+    pub fn load_align(&self) -> u64 {
+        let loads = self.segments.iter().filter(|segment| segment.kind == bald_elf_types::PT_LOAD);
+        loads.map(|segment| segment.align).max().unwrap_or(1)
+    }
+
     /// The file offset of loaded address `vaddr`, if a `PT_LOAD` maps it
     /// from the file.
     pub fn offset_of(&self, vaddr: u64) -> Option<u64> {

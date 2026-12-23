@@ -826,6 +826,9 @@ fn lay_out(
             address[i] = Some(placed.unwrap_or(0));
             continue;
         }
+        if image.pie && section.align > image.elf.load_align() {
+            return Err("more alignment than the image is loaded at needs a full link".into());
+        }
         let name = object.section_name(i);
         let identifier = bald_elf_types::is_c_identifier(name);
         // What an unchanged object has in a section ordered by place is
