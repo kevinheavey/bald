@@ -101,7 +101,7 @@ def Part.isSlots (p : Part) : Bool := p.section_.name.startsWith ".idata$5"
 relocation refers to a row, so nothing else would notice that one is gone. A
 row starts with the address of its function. -/
 def RowsKept (x : Plan) (f : Nat) (o : ObjectFile) (n : Nat) (s : Section) : Prop :=
-  isRows x.job s.name = true → ∀ q ∈ s.fixups.toList, q.offset%12 = 0 → ∀ t ∈ o.symbols[q.target]?,
+  isRows x.job s.name = true → ∀ q ∈ s.fixups.toList, q.offset%x.job.target.unwindStride = 0 → ∀ t ∈ o.symbols[q.target]?,
     match t.location with
     | .inside m => (x.index[(f,m)]?).isSome → (x.index[(f,n)]?).isSome
     | _ => True

@@ -7,22 +7,28 @@ writes it, or for the GNU command line as one of the two does, since they
 differ in some defaults."""
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 from link_reference_tools import require, run
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+import arm64_windows  # noqa: E402
+
 LEAN = Path(os.environ["LEAN_PATH"], "PeLinkMain")
 LLD = Path(os.environ["LLD_DIR"])
-KERNEL = Path(__file__).resolve().parent / "pe_link_programs/kernel32.def"
-KERNEL32 = KERNEL.with_name("kernel32-i386.def")
+CASES = Path(__file__).resolve().parent / "pe_link_programs"
+KERNEL32 = CASES / "kernel32-i386.def"
 TOOLS = {name: shutil.which(name) or shutil.which(f"{name}-18") for name in
          ("clang", "x86_64-w64-mingw32-ld", "i686-w64-mingw32-ld", "llvm-ar", "llvm-dlltool", "llvm-readobj", "wine", "wineboot", "wineserver")}
 MSVC, MINGW = "x86_64-pc-windows-msvc", "x86_64-w64-mingw32"
+ARM = "aarch64-pc-windows-msvc"
 FIELDS = ("ImageBase", "SectionAlignment", "FileAlignment", "MajorOperatingSystemVersion", "MinorOperatingSystemVersion",
           "MajorImageVersion", "MinorImageVersion", "MajorSubsystemVersion", "MinorSubsystemVersion", "Subsystem",
           "SizeOfStackReserve", "SizeOfStackCommit", "SizeOfHeapReserve", "SizeOfHeapCommit")
@@ -134,6 +140,13 @@ PROGRAMS = [
     ("i386-gnu", "ld.lld", ["-m", "i386pe", "-e", "_start", "plain32.o", "-L.", "-lk32"], 7),
     ("i386-gnu-headers", "ld.lld", ["-m", "i386pe", "-e", "_start", "plain32.o", "-L.", "-lk32", "--image-base=0x1000000",
                                     "--large-address-aware", "--no-seh", "--stack=0x100000"], 7),
+    ("headers-arm64", "lld-link", ["/machine:arm64", "/entry:start", "/subsystem:console", "/base:0x180000000", "/align:8192",
+                                   "/filealign:1024", "/highentropyva:no", "/largeaddressaware:no", "plain-arm64.obj",
+                                   "kernel32-arm64.lib"], 7),
+    # An image for ARM64 can always be moved.
+    ("gnu-arm64", "ld.lld", ["-m", "arm64pe", "-e", "start", "--stack=0x500000", "--disable-dynamicbase", "--image-base=0x150000000",
+                             "plain-arm64.obj", "-L.", "-lkernel32-arm64"], 7),
+    ("far-arm64", "lld-link", ["/entry:start", "/subsystem:console", "far-arm64.obj", "kernel32-arm64.lib"], 23),
 ]
 # Only GNU ld and Lean look for a function with the size of its arguments.
 CONVENTIONS = ("i386-conventions", "ld.lld", ["-m", "i386pe", "-e", "_start", "caller32.o", "callee32.o", "-L.", "-lk32"], 5)
@@ -153,8 +166,13 @@ REFUSED = [
     ("machine32", "lld-link", ["/entry:start", "/subsystem:console", "plain32.obj", "plain.obj", "k32.lib"], "plain.obj: not an object for i386"),
     ("base32", "ld.lld", ["-m", "i386pe", "-e", "_start", "--image-base=0x140000000", "plain32.o", "-L.", "-lk32"], "unsupported image base"),
     ("handlers", "lld-link", ["/entry:start", "/subsystem:console", "plain32.obj", "unlisted32.obj", "k32.lib"], "unlisted32.obj: not compatible"),
-    ("emulation", "ld.lld", ["-m", "arm64pe", "-e", "start", "plain.o"], "unsupported machine arm64pe"),
+    ("emulation", "ld.lld", ["-m", "thumb2pe", "-e", "start", "plain.o"], "unsupported machine thumb2pe"),
     ("conventions", "ld.lld", ["--disable-stdcall-fixup", *CONVENTIONS[2]], "undefined symbol"),
+    ("mixed", "lld-link", ["/entry:start", "/subsystem:console", "plain.obj", "second-arm64.obj", "kernel32.lib"], "not an object for x64"),
+    ("mixed-arm64", "lld-link", ["/entry:start", "/subsystem:console", "/machine:arm64", "plain.obj", "kernel32.lib"], "not an object for ARM64"),
+    ("fixed-arm64", "lld-link", ["/entry:start", "/subsystem:console", "/fixed", "plain-arm64.obj", "kernel32-arm64.lib"], "cannot have a fixed base"),
+    ("static-arm64", "lld-link", ["/entry:start", "/subsystem:console", "/dynamicbase:no", "plain-arm64.obj", "kernel32-arm64.lib"],
+     "/dynamicbase:no is not possible for ARM64"),
     ("absent", "lld-link", ["/entry:start", "/subsystem:console", "nothing.obj"], "cannot open nothing.obj"),
     ("library", "ld.lld", ["-m", "i386pep", "-e", "start", "plain.o", "-lnothing"], "cannot find library nothing"),
     ("subsystem", "lld-link", ["/entry:start", "plain.obj", "kernel32.lib"], "no subsystem"),
@@ -178,11 +196,15 @@ def compile_inputs(root):
         (root / f"{name}.c").write_text(text)
         clang(name, "i686-pc-windows-msvc", f"{name}.obj")
         clang(name, "i686-w64-mingw32", f"{name}.o", "-fms-extensions")
+    for name in "plain", "second":
+        clang(name, ARM, f"{name}-arm64.obj")
+    run(TOOLS["clang"], f"--target={ARM}", "-c", CASES / "far_arm64.s", "-o", root / "far-arm64.obj")
     (root / "lib").mkdir()
     for library, member in (("lib/first.lib", "first.obj"), ("lib/second.lib", "second.obj"), ("libplain.a", "plain.o")):
         run(TOOLS["llvm-ar"], "rcs", root / library, root / member)
-    for library in ("kernel32.lib", "libkernel32.a"):
-        run(TOOLS["llvm-dlltool"], "-m", "i386:x86-64", "-d", KERNEL, "-l", root / library)
+    for suffix, machine in ("", "i386:x86-64"), ("-arm64", "arm64"):
+        for library in f"kernel32{suffix}.lib", f"libkernel32{suffix}.a":
+            run(TOOLS["llvm-dlltool"], "-m", machine, "-d", CASES / "kernel32.def", "-l", root / library)
     # Assembly files do not promise that they list their handlers.
     (root / "unlisted32.s").write_text(".globl _unlisted\n_unlisted: ret\n")
     run(TOOLS["clang"], "--target=i686-pc-windows-msvc", "-c", root / "unlisted32.s", "-o", root / "unlisted32.obj")
@@ -203,10 +225,14 @@ def headers(path):
     return {**{f: re.search(rf"^\s*{f}: (\S+)", text, re.M)[1] for f in FIELDS}, "flags": sorted(set(re.findall("|".join(FLAGS), text)))}
 
 
+def arm64(case):
+    return case[0].endswith("-arm64")
+
+
 def program(root, wine, case):
     name, style, args, status = case
     linkers = {"Lean": root / "tools" / style, "LLD": LLD / style}
-    if style == "ld.lld":
+    if style == "ld.lld" and not arm64(case):
         linkers["GNU ld"] = TOOLS["i686-w64-mingw32-ld" if "i386pe" in args else "x86_64-w64-mingw32-ld"]
     if case is CONVENTIONS:
         del linkers["LLD"]
@@ -215,7 +241,7 @@ def program(root, wine, case):
         out = f"{name}-{i}.exe"
         result = link(root, tool, style, args, out)
         require(result.returncode == 0, f"{name}: {who} failed: {result.stderr}")
-        ran = subprocess.run([TOOLS["wine"], out], cwd=root, env=wine, capture_output=True, timeout=60)
+        ran = subprocess.run(["wine", out], cwd=root, env=wine, capture_output=True, timeout=60)
         require(ran.returncode == status, f"{name}: {who}'s program exited with {ran.returncode}, not {status}: {ran.stderr}")
         outputs[who] = root / out
     ours, *others = [headers(path) for path in outputs.values()]
@@ -250,17 +276,11 @@ def main():
         for name in "ld.lld", "lld-link":
             (root / "tools" / name).symlink_to(LEAN)
         compile_inputs(root)
-        wine = {**os.environ, "WINEPREFIX": str(root / "wine"), "WINEDEBUG": "-all",
-                "WINEDLLOVERRIDES": "mscoree,mshtml,winemenubuilder.exe="}
-        wine.pop("DISPLAY", None)
-        try:
-            with ThreadPoolExecutor(os.cpu_count()) as pool:
-                early = [pool.submit(refused, root, case) for case in REFUSED]
-                subprocess.run([TOOLS["wineboot"], "-i"], env=wine, check=True, timeout=300, capture_output=True)
-                errors = [str(e) for job in early + [pool.submit(program, root, wine, c) for c in (*PROGRAMS, CONVENTIONS)] if (e := job.exception())]
-        finally:
-            subprocess.run([TOOLS["wineserver"], "-k"], env=wine)
-            subprocess.run([TOOLS["wineserver"], "-w"], env=wine, timeout=60)
+        with ExitStack() as started, ThreadPoolExecutor(os.cpu_count()) as pool:
+            early = [pool.submit(refused, root, case) for case in REFUSED]
+            wines = {arm: started.enter_context(arm64_windows.running(root / f"wine-{arm}", arm)) for arm in (False, True)}
+            jobs = early + [pool.submit(program, root, wines[arm64(case)], case) for case in (*PROGRAMS, CONVENTIONS)]
+            errors = [str(e) for job in jobs if (e := job.exception())]
     require(not errors, "\n".join(errors))
     print(f"{len(PROGRAMS) + 1} programs have the headers and results of other linkers, {len(REFUSED)} bad links were refused")
 

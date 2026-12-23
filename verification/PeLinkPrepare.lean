@@ -66,9 +66,11 @@ These become what the older form of import library holds: a row of the import
 directory for each DLL (`$2`), its lookup table (`$4`), its slots (`$5`) and
 names (`$6`, `$7`). Sections of `.idata` with one name are sorted by path. -/
 
-/-- The IMAGE_REL_* types of an RVA, and of the operand of `jmp *slot`. -/
-def addressRva (m : Machine) : Nat := if m = .i386 then 7 else 3
-def slotOperand (m : Machine) : Nat := if m = .i386 then 6 else 4
+/-- The IMAGE_REL_* type of an RVA. -/
+def addressRva : Machine → Nat
+  | .x64 => 3
+  | .i386 => 7
+  | .arm64 => 2
 
 /-- The first and the last part of one DLL's tables. -/
 private def importEnds (m : Machine) (library : String) : List ObjectFile :=
@@ -83,6 +85,16 @@ private def importEnds (m : Machine) (library : String) : List ObjectFile :=
 /-- The section of an import record that holds the slot. -/
 def slotSection : Nat := 1
 
+/-- A jump to the address in the slot, which is symbol 0. -/
+private def importThunk : Machine → Section
+  -- `jmp *slot(%rip)`
+  | .x64 => piece ".text" 0x60000020 2 ⟨#[0xff,0x25,0,0,0,0]⟩ [{ offset := 2, kind := 4, target := 0 }]
+  -- `jmp *slot`
+  | .i386 => piece ".text" 0x60000020 2 ⟨#[0xff,0x25,0,0,0,0]⟩ [{ offset := 2, kind := 6, target := 0 }]
+  -- `adrp x16, slot; ldr x16, [x16, :lo12:slot]; br x16`
+  | .arm64 => piece ".text" 0x60000020 4 (le 4 0x90000010 ++ le 4 0xf9400210 ++ le 4 0xd61f0200)
+    [{ offset := 0, kind := 4, target := 0 },{ offset := 4, kind := 7, target := 0 }]
+
 /-- Its symbols are the slot and then the function or constant, as in `ImportFile.summary`. -/
 def importObject (i : ImportFile) : ObjectFile :=
   let m := i.machine
@@ -93,10 +105,8 @@ def importObject (i : ImportFile) : ObjectFile :=
     | .named name hint =>
       ([piece ".idata$6" writable 2 (le 2 hint ++ plain name ++ le 1 0)],le w 0,[{ offset := 0, kind := addressRva m, target := 2 }])
   let tables := [piece ".idata$4" writable w entry fixups,piece ".idata$5" writable w entry fixups]
-  -- `jmp *slot(%rip)`, or `jmp *slot` on i386
-  let thunk := piece ".text" 0x60000020 2 ⟨#[0xff,0x25,0,0,0,0]⟩ [{ offset := 2, kind := slotOperand m, target := 0 }]
   let code := i.kind == .code
-  object s!"<{i.library}>(1)" (tables ++ (if code then [thunk] else []) ++ names)
+  object s!"<{i.library}>(1)" (tables ++ (if code then [importThunk m] else []) ++ names)
     ([slot,global i.symbol (.inside (if code then 2 else slotSection))] ++ (if names.isEmpty then [] else [static "name" (.inside (if code then 3 else 2))]))
 
 /-- An import record that takes part, with the number of its file. -/
@@ -123,7 +133,7 @@ def lowerImports (m : Machine) (files : Array Loaded) : Array Loaded × Array Re
 
 /-! ### Storage -/
 
-private def changeObject (files : Array Loaded) (f : Nat) (change : ObjectFile → ObjectFile) : Array Loaded :=
+def changeObject (files : Array Loaded) (f : Nat) (change : ObjectFile → ObjectFile) : Array Loaded :=
   files.modify f fun
     | .object o => .object (change o)
     | .import i => .import i
@@ -215,6 +225,14 @@ def lowerHandlers (j : Job) (r : Resolved) : Result (Job × Resolved) :=
         else if s.name == "___safe_se_handler_count" then { s with value := count } else s
       .ok (j,{ r with files := changeObject files 0 fun o => { o with symbols := o.symbols.map symbols } })
 
+/-- Windows only loads ARM64 images that can move. `ld.lld` makes one whatever
+`--disable-dynamicbase` says, and `lld-link` refuses. -/
+def movable (j : Job) : Result Job := do
+  if j.target != .arm64 then return j
+  require (!j.fixed) "an image for ARM64 cannot have a fixed base"
+  require (j.style == .gnu || j.protections.testBit 6) "/dynamicbase:no is not possible for ARM64"
+  return j.withFlag 0x40 true
+
 /-- What a link consists of once every file is an object. -/
 structure Prepared where
   job : Job
@@ -243,6 +261,7 @@ def complete (j : Job) (r : Resolved) : Result Unit := do
 
 def prepare (j : Job) (r : Resolved) : Result Prepared := do
   complete j r
+  let j ← movable j
   let (files,records) := lowerImports j.target r.files
   let files := lowerCommons j.alignments r.table files
   let r ← lowerTls j.target {r with files}

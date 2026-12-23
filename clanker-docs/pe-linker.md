@@ -1,6 +1,6 @@
 # The Lean linker for PE
 
-`PeLinkMain` links Windows programs for x64 and i386 from the command that `clang` or MinGW
+`PeLinkMain` links Windows programs for x64, i386 and ARM64 from the command that `clang` or MinGW
 `gcc` passes to its linker. It acts as `lld-link` if called by that name and as
 GNU `ld` or `ld.lld` otherwise. It joins the [readers, resolution and table writers](link-pe.md),
 the [relocations](pe-relocations.md) and the checkers of
@@ -21,6 +21,7 @@ clang --target=x86_64-w64-mingw32 -fuse-ld=lld -B"$LEAN_PATH" hello.c -o hello.e
 | `PeLinkOptions` | Both command lines and `.drectve` directives, read into one `Job` |
 | `PeLinkGather` | Find and read files, choose definitions, and repeat while files ask for more libraries |
 | `PeLinkPrepare` | Turn everything that a linker makes up into sections and symbols of ordinary objects |
+| `PeLinkReach` | Add [stubs](#arm64) for ARM64 branches that are too far from their targets |
 | `PeLinkPlan` | Choose live sections and give each an address. Compute relocated fields |
 | `PeLinkWrite` | Write headers, sections, base relocations and exception rows |
 | `PeLinkAudit` | Read the finished bytes back and check them against the plan |
@@ -71,14 +72,19 @@ from the inputs, with none missing. The rest follows from that:
 | `link_runs` | `Runs` holds after Windows loads the image at any address it allows and binds its imports. Memory then has the bytes of the inputs, fields that depend on the base have moved with it, and each import record's slot holds the imported address |
 | `Linked.defined` | Each relocation that refers to a name from another file has a definition of it |
 | `relative_exact`, `relative_wraps`, `pointer_exact` | A call or a pointer in the loaded program reaches S + A. On i386 that is modulo 4 GiB |
+| `branch_exact`, `page_exact` | The same for ARM64: a branch, and `adrp` with an `add`, load or store, reach S + A |
+| `stretch_exact` | A stub changes nothing else in its object, and a branch that goes there has a stub for its own S + A |
+| `stub_exact` | In the loaded program the three instructions of a stub jump to S + A |
 | `target_exact` | S is where the image has the section of the chosen definition |
 | `order_exact` | In an output section, a smaller name comes first, so `.CRT$XCA` is before `.CRT$XCU` |
 | `unwind_exact` | Windows finds each function's own exception row, and its record is sound |
 | `guarded_exact` | That holds for every function in the image that has a row in its object file. The row's start, end and record are S + A of its relocations |
-| `handler_exact` | The routine that a record names, such as `__C_specific_handler`, is the chosen definition |
+| `handler_exact`, `handler_exact_arm64` | The routine that a record names, such as `__C_specific_handler`, is the chosen definition |
 | `handlers_exact` | On i386, Windows accepts exactly the exception handlers that the inputs register |
 
-`guarded_exact` and `handler_exact` are in [PeLinkUnwindProofs](../verification/PeLinkUnwindProofs.lean).
+`guarded_exact` and the theorems about handlers in records are in
+[PeLinkUnwindProofs](../verification/PeLinkUnwindProofs.lean), and those about stubs in
+[PeLinkReachProofs](../verification/PeLinkReachProofs.lean).
 
 These trust the model of the loader in [PeLinkImageProofs](link-pe-image.md) and the `sectionAt`
 meaning of input files. It is tested and not proved that:
@@ -125,19 +131,40 @@ The corpus covers C++ exceptions of GCC and Clang, those of Microsoft's ABI with
 their handlers in `vcruntime140.dll`, `__try`, and unwinding through every kind of frame.
 Programs that throw across a DLL need stream 35, and shared libstdc++ needs stream 37.
 
+Clang calls the group of a weak function `F` `.weak.F.default.G`. `.pdata$F` then belongs
+to the code in `.text$F`. The audit found that `--gc-sections` dropped such rows.
+
+## ARM64
+
+The machine is that of the command, or of the first object if it does not say. Objects for another
+one are an error. These things differ from x64:
+
+- **Branches.** `b` and `bl` reach 128 MiB, `cbz` and `b.cond` 1 MiB, and `tbz` 32 KiB. One that is
+  too far goes to a stub at the end of its own section: `adrp x16`, `add x16`, `br x16`. A stub has a
+  symbol and relocations like any code of the inputs, so later steps and the audit need no
+  special case. Stubs move other sections, so this repeats until every branch reaches.
+- **Exception rows** have 8 bytes. The end of the function is in its unwind record, or in the row
+  itself if it is packed.
+- **Fixed bases.** Windows only loads images that can move. `/fixed` and `/dynamicbase:no`
+  are errors, and `--disable-dynamicbase` does nothing, as in LLD.
+
 ## Limits
 
 These are errors:
 
-- DLL output and exports (stream 35), ARM64 (38) and delayed loading.
+- DLL output and exports (stream 35), and delayed loading.
 - Data of a DLL that is used without `dllimport`. Shared libstdc++ needs this, so
   C++ programs link only with `-static` (stream 37).
 - `/debug`, since PDB files are not planned. DWARF sections are kept.
 - Exception rows that overlap, as LLVM 18 writes for `.seh_startchained`. Windows' binary
   search then misses part of the outer function. LLD and Bald copy them.
 - `/guard:cf` and `/guard:ehcont`.
+- An ARM64 section that is so large that its own end is out of a branch's reach, if the branch needs a stub.
 - A 32-bit absolute address in an x64 image that can move. LLD accepts it, but the
   program breaks if Windows loads it above 4 GiB.
+
+The directory of the load configuration is set only if an object of the link already defines
+`_load_config_used`. LLD also takes it from LLVM-MinGW's library. Programs run without it.
 
 The output has no COFF symbol table. Resources must come from one object file,
 since resource trees are not merged. The audit rejects the result otherwise.

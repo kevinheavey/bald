@@ -1,6 +1,6 @@
 import PeLinkSystem
 
-/-! A linker for Windows x64 programs. It takes the arguments that compiler
+/-! A linker for Windows programs. It takes the arguments that compiler
 drivers give to `ld`, `ld.lld` or `lld-link`, and acts as the one that it is
 called by. -/
 open CoreLink PeLink.Link
