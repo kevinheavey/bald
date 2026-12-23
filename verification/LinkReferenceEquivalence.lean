@@ -196,20 +196,24 @@ def Unmergeable (d : Demand) : Prop :=
 /-- Bald is equivalent to the reference on static x86-64 links. Files are
 fixed during a link, so files and arguments determine both outputs. Other
 linkers accept some programs that the reference refuses, such as one
-without an entry point, so acceptance is not symmetric. -/
-structure Equivalent (bald : Linker) : Prop where
+without an entry point, so acceptance is not symmetric. The claim is
+about links that meet the condition `on`. -/
+structure EquivalentIf (on : Files → List String → Prop) (bald : Linker) : Prop where
   /-- Bald links what the reference links, if every field can reach its target,
   the mergeable sections are well formed, and nothing is missing from the
   sections that only Bald and GNU ld keep. -/
-  accepts : ∀ files args d, Asks files args d →
+  accepts : ∀ files args d, on files args → Asks files args d →
     (reference files args).isSome → (bald files args).isSome ∨ Crowded d ∨ Unmergeable d ∨
       Spared.Strands d.reading d.request
   /-- Bald refuses inputs that contradict each other. -/
-  refuses : ∀ files args d, Asks files args d →
+  refuses : ∀ files args d, on files args → Asks files args d →
     Broken.Contradicts d.reading d.request → bald files args = none
   /-- Both outputs are the program that the command describes. -/
-  agrees : ∀ files args d a b, Asks files args d →
+  agrees : ∀ files args d a b, on files args → Asks files args d →
     reference files args = some a → bald files args = some b → Meets d a ∧ Meets d b
+
+/-- The same for every link. -/
+abbrev Equivalent := EquivalentIf fun _ _ => True
 
 private theorem link_steps (files : Files) (args : List String) :
     (Command.link args : Snapshot ByteArray).run files =
@@ -256,9 +260,9 @@ theorem reference_refuses {files args d} (asks : Asks files args d)
     | runtime => exact (Broken.runtime built bad).elim
 
 theorem reference_equivalent : Equivalent reference where
-  accepts _ _ _ _ ok := .inl ok
-  refuses _ _ _ := reference_refuses
-  agrees _ _ _ _ _ asks left right := ⟨reference_meets asks left,reference_meets asks right⟩
+  accepts _ _ _ _ _ ok := .inl ok
+  refuses _ _ _ _ := reference_refuses
+  agrees _ _ _ _ _ _ asks left right := ⟨reference_meets asks left,reference_meets asks right⟩
 
 /-- The audit establishes the claim for a single image, given the order,
 which it checks while it locates the sections. Checking files from any

@@ -128,7 +128,7 @@ class RequiredCovers(unittest.TestCase):
 
     def test_deleted_crate_cannot_disappear_from_selection(self):
         with TemporaryDirectory() as root, patch.object(kani, "ROOT", Path(root)), \
-                self.assertRaisesRegex(ValueError, "bald-output-patch"):
+                self.assertRaisesRegex(ValueError, "bald-pdb-msf"):
             kani.crates_with_proofs()
 
     def test_required_suite_runs_separately_from_shared_workers(self):

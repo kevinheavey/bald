@@ -12,6 +12,7 @@ use bald_resolve_extract_members::metadata::{self, try_collect_lazy_metadata};
 use bald_resolve_extract_members::{MemberResolver, ResolvedMembers, resolve_lazy_members};
 use bald_resolve_extract_pipeline::{Pipeline, drain_with_pipeline};
 use bald_resolve_extract_queue::QueueEntry;
+use bald_resolve_extract_replay::Memo;
 use bald_resolve_extract_seed_inputs::FileSeed;
 use bald_resolve_extract_seeds::{activation, collect_eager_seeds, shadows::dso_shadows};
 use bald_resolve_extract_shadows::DsoShadows;
@@ -280,6 +281,7 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
         wrap: if ld_lld { wrap } else { &[] },
         load_order,
         demand_live: None,
+        memo: None,
         late_reads: &late_reads,
         storage,
         files,
@@ -462,6 +464,7 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
         // What the selection was last extracted with; only shadows added since can change it.
         let mut replayed = activated.clone();
         let mut activation_scan = scan.clone();
+        let memo = std::cell::RefCell::new(Memo::default());
         if later_reference && !chosen.in_order() {
             forget_attempt(par, &lazy, why.as_deref_mut(), recorded);
             chosen = ordered_gnu(&group_libraries);
@@ -491,6 +494,12 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
                 continue;
             }
             replayed = activated.clone();
+            memo.borrow_mut().keep(
+                par,
+                &lazy,
+                std::mem::take(&mut chosen),
+                (&selected.live, &selected.order, &selected.load_at),
+            );
             forget_attempt(par, &lazy, why.as_deref_mut(), recorded);
             let mut rebound = resolve_lazy_members(
                 par,
@@ -507,8 +516,10 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
             if !provisional && wrap_rename.is_empty() {
                 rebound.publish(storage, lazy.name_key_bound(), &lazy_metadata);
             }
+            memo.borrow_mut().compare_rows(par, &rebound);
             let live = selected.live.clone();
             let replay = Link {
+                memo: Some(&memo),
                 demand_live: Some(&live),
                 shadows: &activated,
                 resolved: &rebound,
@@ -517,6 +528,7 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
             };
             chosen = ordered_gnu(&group_libraries);
             selected = extract(par, &replay, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
+            memo.borrow_mut().walked_rows(rebound);
             activation.reselected();
             activation_scan = activation_scan.as_ref().map(|scan| scan.after_loads(&selected.load_at));
         }
@@ -566,6 +578,8 @@ struct Link<'a, 'link, 'table, T, R> {
     late_reads: &'a [bald_script_name::Name],
     wrap: &'a [String],
     demand_live: Option<&'a [bool]>,
+    /// The last walk, where this may repeat it.
+    memo: Option<&'a std::cell::RefCell<Memo<'link, 'table>>>,
     storage: &'link bald_input_storage::LinkStorage,
     files: &'a [T],
     undefined: &'a [bald_script_name::Name],
@@ -601,6 +615,7 @@ where
         mut globs,
         load_order,
         demand_live,
+        memo,
         late_reads,
         wrap,
         storage,
@@ -715,25 +730,38 @@ where
     let mut late_reads = Some(late_reads);
     let mut real_roots = bald_resolve_extract_wrap::RealRoots::default();
     let mut scripts = expressions::globs::Scripts::defer(globs.is_some(), &mut worklist.queue, &mut worklist.causes);
+    let mut resumed = memo.is_some_and(|memo| {
+        // Releasing a library in a group dates its visit and notes its
+        // symbols: before the walk for a known later pass, or after a round.
+        let known = chosen.library_passes.iter().flatten().any(|&pass| pass != 0);
+        let grouped = !chosen.library_passes.is_empty() || chosen.group_passes.active();
+        let passes = known || !held.is_empty() && grouped;
+        let repeatable = chosen.in_order() && !passes && !chosen.map_walk.has_script() && globs.is_none();
+        memo.borrow_mut().resume(par, &mut worklist, chosen, repeatable && why.is_none())
+    });
+    let mut rounds = 0;
     loop {
-        drain_with_pipeline(
-            par,
-            storage,
-            files,
-            resolved,
-            rename,
-            want_why,
-            Pipeline {
-                pre,
-                parsed_scheduled,
-                archive_bytes,
-                on_parsed,
-                why: why.as_deref_mut(),
-                chosen: &mut *chosen,
-                definitions: definitions.get().and_then(Option::as_ref),
-            },
-            &mut worklist,
-        )?;
+        rounds += 1;
+        if !std::mem::take(&mut resumed) {
+            drain_with_pipeline(
+                par,
+                storage,
+                files,
+                resolved,
+                rename,
+                want_why,
+                Pipeline {
+                    pre,
+                    parsed_scheduled,
+                    archive_bytes,
+                    on_parsed,
+                    why: why.as_deref_mut(),
+                    chosen: &mut *chosen,
+                    definitions: definitions.get().and_then(Option::as_ref),
+                },
+                &mut worklist,
+            )?;
+        }
         let released = if chosen.needs_restart() {
             false
         } else {
@@ -822,6 +850,9 @@ where
             }
         }
         if chosen.needs_restart() || !released {
+            if let Some(memo) = memo {
+                memo.borrow_mut().ended(rounds);
+            }
             chosen.reorder_weaks(lazy.order(), &mut worklist.order);
             let load_order = if load_order {
                 Some(bald_resolve_load_order::ranks(

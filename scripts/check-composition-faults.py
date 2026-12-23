@@ -72,14 +72,14 @@ CASES = (
               "assert_eq!(read(&image, 40, big), if data && got { 5 } else { untouched });"),
     )),
     Case("bald-output-patch", "two_edits_preview_and_commit_only_the_fresh_field", "tests/fields.rs", (
-        Fault("ValidatedPatchOperation::FieldWrite(p) => p.output().as_range(),",
-              "ValidatedPatchOperation::FieldWrite(_) => return None,",
+        Fault("ValidatedPatchOperation::FieldWrite(p) => Some(p.output().as_range()),",
+              "ValidatedPatchOperation::FieldWrite(_) => None,",
               "assert_eq!(view.read(lo..hi).unwrap(), expected[lo..hi]);", "src/preview.rs"),
     )),
     Case("bald-output-patch", "disjoint::both_modes_commit_the_disjoint_tail_and_refuse_overlapping_slots",
          "tests/disjoint/mod.rs", (
-        Fault("ValidatedPatchOperation::Window(p) => p.slot().as_range(),",
-              "ValidatedPatchOperation::Window(_) => return None,",
+        Fault("ValidatedPatchOperation::Window(p) => Some(p.slot().as_range()),",
+              "ValidatedPatchOperation::Window(_) => None,",
               'assert_eq!(view.read(lo..hi).unwrap(), expected[lo..hi], "reads={reads} {lo}..{hi}");',
               "src/preview.rs"),
     ), suite="fields"),
@@ -128,11 +128,11 @@ CASES = (
 # The original native checks still run for both deleted Kani cases and
 # the RELR properties now checked in Lean.
 DELETED = {"X03", "X06", "X07", "X08", "X09", "X12", "X14", "X15", "X16", "X18", "X19"}
-MIGRATED = {"X01", "X02", "X04", "X05", "X10", "X11"}
+MIGRATED = {"X01", "X02", "X04", "X05", "X10", "X11", "X13"}
 OUTLIVED = {
     "bald-output-dyn-relocs", "bald-layout-settle", "bald-pauth-relr",
     "bald-validate-got", "bald-dynamic", "bald-elf-incr-endbr", "bald-relr-collect", "bald-elf-replace-relr",
-    "bald-veneer-islands", "bald-gc-closure",
+    "bald-veneer-islands", "bald-gc-closure", "bald-output-patch",
 }
 
 

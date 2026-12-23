@@ -19,15 +19,13 @@
 //! over several output sections gets each sorted in place, the first taking
 //! the added entries.
 
-#[cfg(kani)]
-mod proofs;
-
+mod rows;
 #[cfg(test)]
 mod tests;
 
 use anyhow::Result;
-use bald_arm_exidx_elide::reach::{code, in_prel31, in_table_reach, row_start, text_end};
-use bald_arm_exidx_walk::{Description, Entries, Entry, NO_INPUT, Walk, room, table_references, unwind_kind, walk};
+use bald_arm_exidx_elide::reach::{code, in_table_reach, row_start, text_end};
+use bald_arm_exidx_walk::{Description, Entries, Entry, NO_INPUT, room, table_references, unwind_kind, walk};
 use bald_elf_arm::{EXIDX_CANTUNWIND, SHT_ARM_EXIDX};
 use bald_elf_types::{EM_ARM, SHF_ALLOC, SHF_EXECINSTR};
 use bald_folded_sections::FoldedSections;
@@ -42,7 +40,6 @@ use rustc_hash::FxHashMap;
 
 const NAME: &[u8] = b".ARM.exidx";
 pub type RelocationOffsets = Vec<(u64, Option<u64>)>;
-type Written = Vec<(u64, u64, u32, Option<u64>)>;
 
 fn is_table(section: &OutputSection) -> bool {
     section.sh_type == SHT_ARM_EXIDX && section.flags & SHF_ALLOC != 0
@@ -542,109 +539,27 @@ fn write_table(
     out: &mut [u8],
     section: &OutputSection,
     ranges: &[(u64, u64)],
-    mut entries: Vec<(u64, u32, Option<u64>, bool)>,
+    mut entries: Vec<rows::Entry>,
     (big, merge): (bool, bool),
     sentinel: Option<u64>,
-    mut written: Option<&mut Written>,
+    written: Option<&mut rows::Written>,
 ) -> Result<()> {
     let start = section.offset.get() as usize;
     let table = out
         .get_mut(start..start + section.size as usize)
         .ok_or_else(|| bald_error::internal(".ARM.exidx is outside the output"))?;
-    let mut walk = Walk { last: None, merge };
-    let mut described = false;
-    let mut first = None;
-    let mut kept = 0;
-    let mut previous = None;
-    for (index, entry) in entries.iter_mut().enumerate() {
-        if entry.3 {
-            first.get_or_insert((index, *entry));
-        }
-        described |= entry.3;
-        // After coverage selection the ownership bit records a required entry.
-        let unique = previous != Some(entry.0);
-        previous = Some(entry.0);
-        entry.3 = described && unique && walk.keeps(unwind_kind(entry.1, entry.2.is_some()));
-        kept += usize::from(entry.3);
-    }
-    let slots =
-        if ranges.is_empty() { table.len() / 8 } else { ranges.iter().map(|&(_, size)| size as usize / 8).sum() };
-    if kept > slots {
-        return Err(bald_error::internal(".ARM.exidx outgrew its reservation"));
-    }
-    if entries.len() < slots {
-        return Err(bald_error::internal(".ARM.exidx reservation has no distinct coverage entries"));
-    }
-    // LLD reserves a terminal CANTUNWIND even if the previous description
-    // is identical. Protect its slot before filling spare rows with
-    // intermediate boundaries dropped by the merging walk.
-    if kept < slots
-        && let Some(last) = entries.last_mut()
-        && sentinel == Some(last.0)
-        && (last.1, last.2, last.3) == (EXIDX_CANTUNWIND, None, false)
-    {
-        last.3 = true;
-        kept += 1;
-    }
-    let mut spare = slots - kept;
-    // Prefer actual later coverage boundaries over repeating the first
-    // descriptor at an unused leading slot. Keep those leading slots only
-    // when the inputs' physical storage cannot otherwise be filled.
-    let leading = first.map_or(0, |(index, _)| index);
-    let mut leading_spare = spare.saturating_sub(entries.len() - leading - kept);
-    let first = first.map(|(_, entry)| entry);
-    let mut i = 0;
-    let mut range = 0;
-    let mut within = 0;
-    for (function, unwind, extab, required) in entries {
-        if first.is_some_and(|entry| function < entry.0) {
-            if leading_spare == 0 {
-                continue;
-            }
-            leading_spare -= 1;
-        }
-        // No unwind program precedes the first input/used thunk. Spare slots
-        // there repeat that real descriptor, as GNU does for zero-length code.
-        let (function, unwind, extab, _) =
-            first.filter(|entry| !required && function < entry.0).unwrap_or((function, unwind, extab, required));
-        if !required {
-            if spare == 0 {
-                continue;
-            }
-            spare -= 1;
-        }
-        let offset = if ranges.is_empty() {
-            i * 8
-        } else {
-            while within >= ranges[range].1 as usize {
-                within -= ranges[range].1 as usize;
-                range += 1;
-            }
-            ranges[range].0 as usize + within
-        };
-        let at = section.addr + offset as u64;
-        // The row can be a little farther from its code than the table's start
-        // is. Code before the lowest address it can name has no row then,
-        // which also says that nothing unwinds through it.
-        let function = if unwind == EXIDX_CANTUNWIND { bald_elf_arm::encode::in_reach(function, at) } else { function };
-        if !in_prel31(function, at) || extab.is_some_and(|address| !in_prel31(address, at + 4)) {
-            anyhow::bail!(".ARM.exidx PREL31 entry at {at:#x} is out of range");
-        }
-        if let Some(written) = written.as_deref_mut() {
-            written.push((function, at, unwind, extab));
-        }
-        let word0 = (function.wrapping_sub(at) as u32) & 0x7fff_ffff;
-        let word1 = match extab {
-            Some(extab) => (extab.wrapping_sub(at + 4) as u32) & 0x7fff_ffff,
-            None => unwind,
-        };
-        let put = |v: u32| {
-            if big { v.to_be_bytes() } else { v.to_le_bytes() }
-        };
-        table[offset..offset + 4].copy_from_slice(&put(word0));
-        table[offset + 4..offset + 8].copy_from_slice(&put(word1));
-        i += 1;
-        within += 8;
+    let whole = [(0, section.size)];
+    let slots = rows::slots(if ranges.is_empty() { &whole } else { ranges });
+    let rows = rows::choose(&mut entries, slots.len(), merge, sentinel).map_err(|misfit| {
+        bald_error::internal(match misfit {
+            rows::Misfit::Outgrown => ".ARM.exidx outgrew its reservation",
+            rows::Misfit::Unfilled => ".ARM.exidx reservation has no distinct coverage entries",
+        })
+    })?;
+    let filled = rows::fill(table, section.addr, &slots, &rows, big)
+        .map_err(|at| anyhow::anyhow!(".ARM.exidx PREL31 entry at {at:#x} is out of range"))?;
+    if let Some(written) = written {
+        written.extend(filled);
     }
     Ok(())
 }

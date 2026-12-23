@@ -31,12 +31,10 @@ KANI_VERSION = "0.68.0"
 # Variable elimination over overlapping reads and paired branch targets
 # can exhaust memory. Use the same solver for proofs and fault replays.
 MINISAT = ("--solver", "minisat", "-Z", "unstable-options", "--cbmc-args", "--no-sat-preprocessor")
-EXPLICIT_ARRAYS = (*MINISAT, "--arrays-uf-never")
 # Use the same MiniSat settings in both full proofs and fault replays.
 MINISAT_CRATES = {
     "bald-args-parse-a", "bald-args-parse-b", "bald-elf-incr-endbr",
 }
-ARRAY_CRATES = {"bald-output-patch"}
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -270,8 +268,6 @@ def main() -> int:
             }.get(crate, "2")
             jobs = ["--jobs", workers, "--output-format=terse"] if args.parallel else []
             rc = verify([*command, *jobs, *minisat_options(crate)], ROOT, env, expected)
-        elif crate in ARRAY_CRATES:
-            rc = verify([*command, *flags, *EXPLICIT_ARRAYS], ROOT, env, expected)
         elif crate == "bald-pdb-msf":
             rc = verify_each(command, env, expected=expected, parallel=args.parallel)
         else:

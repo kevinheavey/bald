@@ -191,15 +191,17 @@ other linkers check the same property on each input.
 [BaldStages.lean](../verification/aeneas/BaldStages.lean) splits `Equivalent`
 into one claim for each stage of a static x86-64 link. `Stages` has a function for
 each stage and `Stages.link` runs them in order. [join](../verification/aeneas/BaldJoin.lean)
-proves that the link is `Equivalent` if every claim holds. Streams
+proves that the link is `Equivalent` if every claim holds and no two names in
+its inputs share a length and a hash (`Clear`). Bald compares the 64-bit hash of a name, with
+random keys for each link, and never the name itself. Streams
 [79 to 90](lean-linker-roadmap.md#stages-of-a-fresh-link) prove the claims. It is
 not proved yet that the driver runs these functions, which is part of stream 10.
 
 | Stream | Claim | What it says |
 | --- | --- | --- |
-| 79 | `ParseClaim` | `Reads`: both parsers see the same sections, symbols, names and relocations |
-| 80 | `ExtractClaim` | `SameFiles`: both load the same objects |
-| 81 | `BindClaim` | `Bound`: each name has the same definition and the same COMDAT groups lose. Two definitions of a name are refused |
+| 79 | `ParseClaim` | `Reads`: both parsers see the same sections, symbols, names and relocations. The origin of the file is kept |
+| 80 | `ExtractClaim` | `SameFiles`: both load the same objects. `Ranked`: the load ranks are right where they can decide a winner |
+| 81 | `BindClaim` | `Bound`: each name has the same definition and the same COMDAT groups lose, except for definitions that the program cannot contain. Two definitions of a name are refused |
 | 82 | `LiveClaim` | `Live`: Bald keeps what the reference keeps, and otherwise only what GNU ld keeps too |
 | 83 | `ArrangeClaim.whole` | `Arranged`: each part has room of its own in an output section, in the right order |
 | 84 | `ArrangeClaim.entries` | `Merged`: each entry of a divided section has its bytes in a pool |
@@ -241,6 +243,13 @@ versions were wrong, and the same cases can come up in the proofs:
 * Three facts about an object were too strong. Bald replaces a section alignment that is not a power
   of two with its lowest set bit, and turns large COMMON symbols into ordinary ones. It also reads CREL
   tables, which the reference first expands into RELA records, so `Reads` compares the rows after that.
+* Equal weak definitions and COMDAT groups go to the file that was loaded first. The set of
+  loaded files does not decide that, so extraction also has to give their order.
+* Bald ignores a definition in an `SHF_EXCLUDE` section, and drops an associated section
+  (`SHF_LINK_ORDER`) with its owner. The reference counts both as definitions and refuses the link if live
+  code needs one (`Unplaced`).
+* Bald accepts two absolute definitions of a name with the same value, as GNU ld does. The
+  reference refuses them.
 * Every writer can write behind the loaded part, for example debug information.
 * `Merged` allowed a plan without entries, for which 83 cannot give a place to a merged section.
   It now says that every section with a table is divided (`tabled`).

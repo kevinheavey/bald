@@ -7654,6 +7654,7 @@ dependencies = [
  "bald-layout-segments",
  "bald-layout-types",
  "bald-layout-unloaded",
+ "bald-layout-unwind",
  "bald-layout-user-placement",
  "bald-par",
  "bald-resolve-types",
@@ -21862,6 +21863,7 @@ dependencies = [
  "bald-resolve-extract-members",
  "bald-resolve-extract-pipeline",
  "bald-resolve-extract-queue",
+ "bald-resolve-extract-replay",
  "bald-resolve-extract-seed-inputs",
  "bald-resolve-extract-seeds",
  "bald-resolve-extract-shadows",
@@ -22096,6 +22098,25 @@ dependencies = [
  "bald-resolve-extract-types",
  "bald-resolve-lazy-providers",
  "bald-resolve-lazy-table",
+]
+
+[[package]]
+name = "bald-resolve-extract-replay"
+version = "1.0.0"
+dependencies = [
+ "bald-input-name",
+ "bald-input-types",
+ "bald-par",
+ "bald-rayon",
+ "bald-resolve-extract-chosen",
+ "bald-resolve-extract-members",
+ "bald-resolve-extract-queue",
+ "bald-resolve-extract-shadows",
+ "bald-resolve-extract-types",
+ "bald-resolve-extract-worklist",
+ "bald-resolve-lazy-table",
+ "bald-resolve-types",
+ "bald-test-support-par",
 ]
 
 [[package]]

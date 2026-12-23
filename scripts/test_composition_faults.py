@@ -35,8 +35,8 @@ class CompositionFaults(unittest.TestCase):
         catalog.write_text("".join(rows))
         self.assertEqual(runner["original_packages"](self.root), {"bald-consumer"})
         # A missing X case can still leave the same set of packages.
-        catalog.write_text("".join(rows).replace(rows[13], ""))
-        with self.assertRaisesRegex(ValueError, "X13"):
+        catalog.write_text("".join(rows).replace(rows[17], ""))
+        with self.assertRaisesRegex(ValueError, "X17"):
             runner["original_packages"](self.root)
 
     def test_refuses_an_edit_outside_the_archive(self):

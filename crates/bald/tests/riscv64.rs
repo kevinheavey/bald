@@ -1981,17 +1981,24 @@ fn undefined_weak_references_from_high_code_resolve_to_zero() {
          call wf\n1: li a7, 93\necall\n",
         "medany",
     );
-    for relax in ["--relax", "--no-relax"] {
-        let image = t.link_ok("weak.elf", "_start", &[&object], &["-static", "-Ttext=0x90000000", relax]);
+    let lld = t.path("ld.lld");
+    make_file_link(bald_test_support_base::bald_bfd_executable(), &lld).unwrap();
+    for (linker, relax) in [("ld.bfd", "--relax"), ("ld.bfd", "--no-relax"), ("ld.lld", "--relax")] {
+        let image = t.path("weak.elf");
+        let bfd = bald_test_support_base::bald_bfd_executable();
+        let mut link = Command::new(if linker == "ld.lld" { lld.as_path() } else { bfd.as_path() });
+        link.args(["-static", "-Ttext=0x90000000", relax]).arg(&object).arg("-o").arg(&image).checked_as(linker);
         let code =
             String::from_utf8_lossy(&Command::new("llvm-objdump").arg("-d").arg(&image).output().unwrap().stdout)
                 .into_owned();
         assert!(code.contains("lui\ta0, 0x0"), "{code}");
         // LLVM 22 prints RISC-V raw instructions as words rather than bytes.
+        // LLD's form of the call, which nothing executes, stays an auipc.
         assert!(
-            code.lines().any(|line| {
-                line.contains("jalr\tzero") && (line.contains("e7 00 00 00") || line.contains("000000e7"))
-            }),
+            linker == "ld.lld"
+                || code.lines().any(|line| {
+                    line.contains("jalr\tzero") && (line.contains("e7 00 00 00") || line.contains("000000e7"))
+                }),
             "{code}"
         );
         // The `lla` yields 0, so the program skips the call and exits 0.
@@ -1999,6 +2006,23 @@ fn undefined_weak_references_from_high_code_resolve_to_zero() {
             let status = Command::new(qemu).arg(&image).status().unwrap();
             assert_eq!(status.code(), Some(0), "{status:?}");
         }
+    }
+}
+
+/// In a PIE the address of an undefined weak that nothing can bind is 0 too,
+/// not where the image was loaded, which GNU ld and LLD give.
+#[test]
+fn a_pie_takes_zero_for_the_address_of_a_hidden_undefined_weak() {
+    let Some(t) = R::with_tools() else { return };
+    let source = ".weak wv\n.hidden wv\n.globl _start\n.text\n_start:\nlla a0, wv\nlla a1, wv+8\nadd a0, a0, a1\n\
+                  addi a0, a0, 3\nli a7, 93\necall\n";
+    let object = t.cc("weak.s", source, "medany");
+    let image = t.link_ok("weak.elf", "_start", &[&object], &["-pie", "--no-dynamic-linker"]);
+    let out = Command::new("llvm-objdump").arg("-d").arg(&image).output().unwrap();
+    let code = String::from_utf8_lossy(&out.stdout);
+    assert!(code.contains("lui\ta0, 0x0") && code.contains("lui\ta1, 0x0"), "{code}");
+    if let Some((_, qemu)) = cross() {
+        assert_eq!(Command::new(qemu).arg(&image).status().unwrap().code(), Some(11));
     }
 }
 

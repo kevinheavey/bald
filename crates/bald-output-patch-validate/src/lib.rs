@@ -101,14 +101,6 @@ pub struct ValidatedWindowPatch<'a> {
     slot: ValidatedRange,
 }
 impl<'a> ValidatedWindowPatch<'a> {
-    /// Proof fixture for the writer. Its caller supplies sorted, disjoint,
-    /// in-bounds windows, the postcondition of patch-plan validation.
-    #[cfg(kani)]
-    pub fn for_copy_proof(input: &'a [u8], windows: WindowView<'a>, start: usize) -> Self {
-        let output = ValidatedRange { start, end: start.checked_add(input.len()).unwrap() };
-        Self { output, input, windows, slot: output }
-    }
-
     #[inline]
     pub const fn output(&self) -> ValidatedRange {
         self.output
@@ -746,6 +738,3 @@ fn field_repair(write: &bald_input_cache_patch::FieldWrite, limit: usize) -> Res
     let end = checked_end(start, width, limit, "field repair range")?;
     Ok(ValidatedWrite { output: ValidatedRange { start, end }, bytes: write.value.to_le_bytes() })
 }
-
-#[cfg(kani)]
-pub mod proofs;

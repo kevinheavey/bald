@@ -176,7 +176,7 @@ pub struct WhyExtract<'link> {
 }
 
 /// The origin of the undefined reference that extracted an archive member.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum WhyReferrer {
     /// A `-u NAME` option references a symbol no input does.
     CommandLine,
