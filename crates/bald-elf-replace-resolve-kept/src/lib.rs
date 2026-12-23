@@ -65,8 +65,11 @@ pub fn names<'o>(
             }
             definers.entry(name).or_insert((k, symbol.shndx as usize));
             // A section the patch adds to an unchanged object is there for
-            // what refers to it.
-            if old.present.is_none() && !unnamed.contains(name) {
+            // what refers to it, but for a COMDAT copy it takes over, which
+            // is there for all that referred to the one that went.
+            let group = object.group_of.get(symbol.shndx as usize).copied().flatten();
+            let taken = || group.is_some_and(|group| old.takes.contains(object.groups[group].signature));
+            if old.present.is_none() && !unnamed.contains(name) || old.present.is_some() && taken() {
                 own.push(symbol.shndx as usize);
             }
         }

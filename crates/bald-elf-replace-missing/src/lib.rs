@@ -228,7 +228,10 @@ impl<'a> Reach<'a> {
             self.strong.extend(strong);
             for (name, section) in absent {
                 self.definers.entry(name).or_default().push((at, section));
-                if self.references.contains_key(name) {
+                let object = &changed[at].object;
+                let taken = object.group_of[section]
+                    .is_some_and(|group| changed[at].old.takes.contains(object.groups[group].signature));
+                if taken || self.references.contains_key(name) {
                     self.root(at, section, &mut grown);
                 }
             }

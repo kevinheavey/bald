@@ -361,6 +361,7 @@ bald-elf-replace-unwind = { path = "crates/bald-elf-replace-unwind", version = "
 bald-elf-replace-valid = { path = "crates/bald-elf-replace-valid", version = "5.0.0" }
 bald-elf-replace-verified = { path = "crates/bald-elf-replace-verified", version = "1.0.0" }
 bald-elf-replace-weak = { path = "crates/bald-elf-replace-weak", version = "2.0.0" }
+bald-elf-replace-winners = { path = "crates/bald-elf-replace-winners", version = "1.0.0" }
 bald-elf-replace-writable = { path = "crates/bald-elf-replace-writable", version = "2.0.0" }
 bald-elf-replace-zeroed = { path = "crates/bald-elf-replace-zeroed", version = "3.0.0" }
 bald-elf-replan = { path = "crates/bald-elf-replan", version = "1.0.0" }

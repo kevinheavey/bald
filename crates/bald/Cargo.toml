@@ -209,6 +209,10 @@ name = "elf_relink_fuzz"
 path = "tests/elf/relink_fuzz.rs"
 
 [[test]]
+name = "elf_relink_fuzz_copies"
+path = "tests/elf/relink_fuzz_copies.rs"
+
+[[test]]
 name = "elf_gc_icf"
 path = "tests/elf/gc_icf.rs"
 

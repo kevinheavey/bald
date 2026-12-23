@@ -339,6 +339,9 @@ pub fn record(
             })
             .map(|(i, s)| (object.symbol_name(i), s.binding() == bald_elf_types::STB_WEAK)),
     );
+    // (One it took over since is its own.)
+    let ahead: Vec<Vec<u8>> =
+        changed.old.ahead.iter().filter(|name| !plan.defined[k].contains_key(*name)).cloned().collect();
     bald_elf_replace_state::Object {
         tls_shape: bald_elf_replace_tls::shape(object),
         tls_uses: plan.thread_uses.get(k).map_or_else(|| bald_elf_replace_tls::uses(Vec::new()), |uses| uses.0),
@@ -380,6 +383,8 @@ pub fn record(
             .filter(|name| !plan.defined[k].contains_key(*name))
             .map(<[u8]>::to_vec)
             .collect(),
+        behind: if ahead.is_empty() { Vec::new() } else { changed.old.behind.clone() },
+        ahead,
         gnu_calls: (!plan.gnu_calls[k].is_empty()).then(|| Box::new(plan.gnu_calls[k].clone())),
         owner: u32::MAX,
     }

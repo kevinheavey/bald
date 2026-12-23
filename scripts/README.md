@@ -731,6 +731,12 @@ BALD_RELINK_FUZZ_STEPS=40 BALD_RELINK_FUZZ_SECONDS=1800 BALD_RELINK_FUZZ_JOBS=8 
   cargo test --profile ci-test -p bald --test elf_relink_fuzz -- --nocapture
 ```
 
+`--test elf_relink_fuzz_copies` relinks C++ programs whose objects share
+inline functions, classes and variables, for x86-64, AArch64 and RISC-V. The
+copies differ, so the program prints whose the link kept. It takes the
+variables up to `SECONDS`, and `KEEP`; with `STEPS` it prints how many edits
+were patched and why the others were not.
+
 The Mach-O tests, in `crates/bald-test-support-relink-macho`, cover arm64 and
 x86-64, plain C, C++ and units linked into a dylib. The C++ programs add
 [exceptions, weak data, initializers, jump tables and tables of
