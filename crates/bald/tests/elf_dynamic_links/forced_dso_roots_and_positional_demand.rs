@@ -51,6 +51,28 @@ fn forced_dso_roots_follow_gc_and_as_needed_selection() {
 }
 
 #[test]
+fn an_earlier_object_answers_a_request_before_an_as_needed_library() {
+    // Bald kept the library though the program had its own `foo`, so the
+    // program needed a library it had no use for (GNU ld 2.44 drops it).
+    // An object after the library is too late, as for any reference.
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let source = ".globl foo\n.type foo,@function\nfoo: ret\n";
+    let a = t.object("a.s", source);
+    let lib = link(&t, "libA.so", &[&a], &["-shared", "-soname", "libA.so"]);
+    let main = t.object("main.s", ".globl _start\n_start: ret\n");
+    for definition in [source.to_owned(), source.replace(".globl", ".weak"), ".comm foo,8,8\n".to_owned()] {
+        let own = t.object("own.s", &definition);
+        for (inputs, needed) in [([&main, &own, &lib], false), ([&main, &lib, &own], true)] {
+            for kind in ["-pie", "-shared"] {
+                let out = link(&t, "out", &inputs.map(|input| input.as_path()), &[kind, "--as-needed", "-u", "foo"]);
+                let dynamic = readelf_stdout(&["-dW"], &out);
+                assert_eq!(dynamic.contains("[libA.so]"), needed, "{definition} {inputs:?} {kind}: {dynamic}");
+            }
+        }
+    }
+}
+
+#[test]
 fn earlier_script_scoped_plain_definition_stays_separate() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };
     let v = script(&t, "v.map", "VE { global: get; local: *; }; V {};");

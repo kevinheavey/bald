@@ -50,13 +50,7 @@ pub fn select_needed<'link>(
         &mut schedule,
     );
     let demands = (&mut state, &mut schedule);
-    bald_dso_selection_policy::forced::requested_demands(
-        options.undefined,
-        dsos,
-        resolution,
-        options.order.positional,
-        demands,
-    );
+    bald_dso_selection_policy::forced::requested_demands(options.undefined, dsos, resolution, options.order, demands);
     if options.order.positional && (resolution.has_common || !resolution.positional_history.is_empty()) {
         bald_layout_dyn_history::collect_history_events(par, files, dsos, resolution, options.order, &mut schedule);
         if resolution.has_common {

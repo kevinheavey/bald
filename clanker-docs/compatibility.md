@@ -409,8 +409,9 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
 - `-u SYM` (EXTERN, `--require-defined`, and GNU mode's entry symbol with
   them) is a reference: an `--as-needed` library defining SYM is needed in
   both personalities, as in GNU ld after PR 32816 (GNU ld 2.44 and LLD 23
-  drop it). No `.dynsym` import is added for it in LLD mode. Under
-  `--wrap=SYM` with a defined `__wrap_SYM` the wrapper answers it instead.
+  drop it), unless an object defines SYM (in GNU mode, an earlier one). No
+  `.dynsym` import is added for it in LLD mode. Under `--wrap=SYM` with a
+  defined `__wrap_SYM` the wrapper answers it instead.
 - GNU mode reconsiders an `--as-needed` library in a group on each of its
   passes, as GNU ld does (`elf_gnu_resolution/group_pass_shapes.rs`). Known
   gaps, each needing one name defined several times: of two such libraries
