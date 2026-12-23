@@ -1177,9 +1177,7 @@ diagnostic byte failed the corresponding assertions in separate runs.
 - Based on `352714ea47`, Kani 0.68.0. ELF2 compares authenticated RELR decoding with three sorted even
   u64 sites, including duplicates and changes of residue after a bitmap.
   It checks reserved capacity and assumes sorted input. Removing the stride
-  check changes bitmap membership. LAY1 checks every interval against the
-  surviving bytes after two disjoint representable deletions, excluding
-  malformed tables and the streaming cursor. LAY3 checks two advancing
+  check changes bitmap membership. LAY1 is now a Lean theorem. LAY3 checks two advancing
   placements, a possible shrink and deferred region checks against wide
   endpoints under GNU and LLD rules. Excludes cursor overflow, overlays
   and diagnostic text. Both layout mutations fail at the boundary.
@@ -1371,7 +1369,7 @@ the fraction of all bugs ruled out.
 
 | ID | Tier | State | Production code | Kani evidence | Claim and completion test |
 | --- | --- | --- | --- | --- | --- |
-| LAY1 | S | Partial | [layout-placement::remap_boundary](../crates/bald-layout-placement/src/lib.rs#L335) | [streaming_matches_linear](../crates/bald-layout-placement/tests/stream_proof.rs#L8) | An ALIGN endpoint inside erased code collapses to the start of the deletion. Compare both ends of any interval against the count of surviving bytes with two disjoint deletions. Check monotonicity and adjacent deletions independently of the streaming cursor. |
+| LAY1 | S | Lean | [layout-placement::remap_boundary](../crates/bald-layout-placement/src/lib.rs#L335) | [remap_boundary_exact](../verification/aeneas/DelTable.lean#L234) · [remap_boundary_mono](../verification/aeneas/DelTable.lean#L285) | For a table of any size, adjacent and empty ranges included, a boundary moves down by exactly the deleted bytes before it, so one inside a deletion collapses to its start. Boundaries keep their order. |
 | LAY2 | S | Sufficient | [layout-dyn-gnu-order::bucket_order](../crates/bald-layout-dyn-gnu-order/src/lib.rs#L157) | [stable_coarse_cursors](../crates/bald-layout-dyn-gnu-order/src/proofs.rs#L3) · [fine_scatter_is_stable](../crates/bald-layout-dyn-gnu-order/src/proofs.rs#L25) · [both_scatter_passes_preserve_stable_ranks](../crates/bald-layout-dyn-gnu-order/src/proofs.rs#L41) | Existing proofs check cursors and fine order separately. Track the actual coarse scatter through final order on four entries, two runs, two groups and both shifts. Every output slot must have exactly one writer and carry the original index at its stable rank. |
 | LAY3 | S | Open | [layout-script-regions::check_spent](../crates/bald-layout-script-regions/src/lib.rs#L89) | — | A MEMORY region can overflow before relaxation and fit afterwards. Feed final cursors from two placements through usage accounting and rejection. Compare to wide endpoints, including an exact fit, one byte over and deletion removing a provisional excess. |
 | LAY4 | A | Open | [script-expr::binary](../crates/bald-script-expr/src/eval.rs#L222) | — | For addition and subtraction across number, location and section-relative operands, check the resulting base, numeric value or diagnostic against a table derived from both dialects. Include different sections, same-section cancellation and one wrap boundary. |

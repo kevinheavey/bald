@@ -88,7 +88,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 127 Kani harnesses:
+The suite replaced 134 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -246,6 +246,23 @@ The suite replaced 127 Kani harnesses:
 - [TocSetup](../verification/aeneas/TocSetup.lean): both relocations of a ppc64 TOC
   setup agree on whether it is rewritten, in either byte order and for full and
   compact relocation tables. The rewrite changes only the first instruction.
+- [GotPairs](../verification/aeneas/GotPairs.lean): both relocations of an AArch64
+  `adrp` pair find it and name the same register, exactly for the instructions and
+  relocations that may be rewritten, anywhere in a table of any size. The `add` that
+  replaces a GOT load gives the target's offset in its page.
+- [RelocViews](../verification/aeneas/RelocViews.lean): exactly the relocation
+  records that fit 12 bytes are compacted, without loss, and lookups, subranges and
+  iteration from both ends see the same records in either form. `at_with_scratch`
+  assumes an index inside the table, since it panics outside.
+- [DelTable](../verification/aeneas/DelTable.lean): a table of deleted ranges is
+  accepted exactly if they are in order, apart and end within 32 bits, and a padding
+  boundary moves down by the deleted bytes before it.
+  [DelStream](../verification/aeneas/DelStream.lean): offsets mapped one after
+  another, forwards or back, get what a fresh lookup gives, for any number of ranges
+  and offsets (Kani checked two ranges, and one table of twelve). Nothing below the
+  first edit is erased. These assume rebased sites sorted without repeats, which
+  `SortedRebases::new` makes and Aeneas cannot translate, and vectors within Rust's
+  size limit.
 - [ScalarEdits](../verification/aeneas/ScalarEdits.lean): the edits deferred by an
   incremental link name exactly the RELA records which differ, and replaying them
   gives the new records, for tables of any size (Kani checked two records).

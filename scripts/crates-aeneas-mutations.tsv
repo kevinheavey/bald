@@ -211,3 +211,17 @@ ClearShared	macho-incr-clear	src/lib.rs	(atom.shared && !starts(atom.addr)) ||	(
 TocHalf	ppc64-toc-setup	src/lib.rs	if index > 0 => index - 1	if index > 1 => index - 1	some true	some false	TocSetup	rewritten_exact
 TocLis	ppc64-toc-setup	src/lib.rs	LIS_R2 | (one & 0xffff)	ADDIS_R2_R12 | (one & 0xffff)	some [60, 64, 18, 52]	some [60, 76, 18, 52]	TocSetup	absolute_pair_exact
 TocAddend	ppc64-toc-setup	src/lib.rs	(ha.r_addend, lo.r_addend) != (0, 4)	(ha.r_addend, 4) != (0, 4)	some false	some true	TocSetup	rewritten_exact
+AdrSecond	aarch64-got-relax	src/lib.rs	index.checked_sub(1)?	index.checked_sub(0)?	some (some (false, 3))	some none	GotPairs	adr_pair_exact
+AdrZero	aarch64-got-relax	src/lib.rs	(valid && register != 31)	(valid && register != 30)	some none	some (some (true, 31))	GotPairs	adr_pair_exact
+AdrLocal	aarch64-got-relax	src/lib.rs	None => !symbol.is_undef()	None => symbol.is_undef()	[some true, some false]	[some false, some true]	GotPairs	relaxed_exact
+AdrAdd	aarch64-got-relax	src/lib.rs	((address as u32 & 0xfff) << 10)	((address as u32 & 0xfff) << 11)	some 2433273955	some 2433851491	GotPairs	add_replacing_exact
+CompactKind	reloc-records	src/lib.rs	kind >> KIND_BITS != 0 ||	kind >> KIND_BITS > 1 ||	some false	some true	RelocViews	encode_exact
+CompactSymbol	reloc-records	src/lib.rs	u64::from(self.info >> KIND_BITS) << 32	u64::from(self.info >> KIND_BITS) << 16	some (8, 4294967303, -4)	some (8, 65543, -4)	RelocViews	decode_exact
+RelocBack	reloc-records	src/iter.rs	Self::Compact(rows) => rows.next_back()	Self::Compact(rows) => rows.next()	some 8	some 0	RelocViews	next_back_exact
+DelAdjacent	layout-placement	src/lib.rs	if start < end {	if start <= end {	true	false	DelTable	try_with_sorted_exact
+LAY1	layout-placement	src/lib.rs	u64::from(start) - u64::from(self.cum[k - 1])	u64::from(start) - u64::from(self.cum[k])	some 8	some 4	DelTable	remap_boundary_exact
+DelErased	layout-placement	src/lib.rs	off < u64::from(start) + u64::from(size)	off <= u64::from(start) + u64::from(size)	some false	some true	DelStream	erased_exact
+DelFirst	layout-placement	src/lib.rs	start.min(site)	start.max(site)	some 8	some 20	DelStream	first_edit_exact
+DelSite	layout-placement	src/lib.rs	if u64::from(start) >= off.0 {	if u64::from(start) > off.0 {	some (14, false, true)	some (14, false, false)	DelStream	relocation_exact
+DelEmpty	layout-placement	src/lib.rs	self.next.wrapping_sub(1)	self.next.wrapping_sub(2)	some (4, true, false)	some (4, false, false)	DelStream	remap_deleted_exact
+DelJump	layout-placement	src/lib.rs	self.next += GALLOP + 1 + rest	self.next += GALLOP + rest	some (88, false, false)	some (89, false, false)	DelStream	remap_exact

@@ -1,10 +1,11 @@
 import Straight
 import StubBytes
 import LeFields
+import RelocFields
 import Ppc64TocSetup
 
 /-! The words and relocation records that ppc64's TOC setup code is read from, in either byte order. -/
-open Aeneas Aeneas.Std Result bald_ppc64_toc_setup
+open Aeneas Aeneas.Std Result bald_ppc64_toc_setup RelocFields
 namespace TocWords
 set_option linter.unusedSimpArgs false
 set_option linter.unusedTactic false
@@ -141,89 +142,33 @@ theorem write_exact {A : Type} {abi : bald_elf_ppc64.Abi A} {big : Bool} (fields
   refine (Straight.pass stored _).trans ?_
   exact congrArg ok put
 
-/-- A relocation record as numbers. -/
-structure Row where
-  offset : Nat
-  sym : Nat
-  kind : Nat
-  addend : Int
-deriving DecidableEq
-
-def native (r : Rela) : Row := ⟨r.r_offset.val,r.r_info.val / 2 ^ 32,r.r_info.val % 2 ^ 32,r.r_addend.val⟩
-
-/-- A compact record keeps 20 bits of symbol above 12 bits of type. -/
-def compact (r : bald_reloc_records.CompactRela) : Row := ⟨r.offset.val,r.info.val / 2 ^ 12,r.info.val % 2 ^ 12,r.addend.val⟩
+def native (r : Rela) : Row := wide r.r_offset r.r_info r.r_addend
+def compact (r : bald_reloc_records.CompactRela) : Row := packed r.offset r.info r.addend
 
 def row : Rows → Nat → Option Row
   | .Full rows, i => rows.val[i]?.map native
   | .Compact rows, i => rows.val[i]?.map compact
 
-private theorem narrow (x : Std.U64) (h : x.val < 2 ^ 32) :
-    ∃ y : Std.U32, core.convert.num.TryFromU32U64.try_from x = ok (.Ok y) ∧ y.val = x.val := by
-  obtain ⟨r,go,fits,_⟩ := Straight.result (core.convert.num.TryFromU32U64.try_from.step_spec x)
-  obtain ⟨y,rfl,yv⟩ := fits (by scalar_tac)
-  exact ⟨y,go,yv⟩
-
 theorem sym_exact (r : Rela) : ∃ v, bald_elf_abi.Rela.sym r = ok v ∧ v.val = (native r).sym := by
-  have small := r.r_info.hmax
-  change r.r_info.val < 2 ^ 64 at small
-  have ran := Straight.shr r.r_info 32#i32 (by decide)
-  have wran := Straight.shrU64 r.r_info 32#i32 (by decide)
-  have v : (⟨r.r_info.bv >>> (32#i32 : Std.I32).toNat⟩ : Std.U64).val = r.r_info.val / 2 ^ 32 := by
-    change (r.r_info.bv >>> 32).toNat = r.r_info.bv.toNat / 2 ^ 32
-    rw [BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow]
-  obtain ⟨y,go,yv⟩ := narrow _ (by rw [v]; omega)
-  refine ⟨y,?_,yv.trans v⟩
+  obtain ⟨w,y,run,wrun,go,yv,_⟩ := symbol r.r_info
+  refine ⟨y,?_,yv⟩
   unfold bald_elf_abi.Rela.sym
-  simp only [ran,wran,lift,bind_ok,go,core.result.Result.expect]
+  simp only [run,wrun,lift,bind_ok,go,core.result.Result.expect]
 
 theorem kind_exact (r : Rela) : ∃ v, bald_elf_abi.Rela.rtype r = ok v ∧ v.val = (native r).kind := by
-  have v : (r.r_info &&& core.convert.num.FromU64U32.from core.num.U32.MAX : Std.U64).val = r.r_info.val % 2 ^ 32 := by
-    have m : (core.convert.num.FromU64U32.from core.num.U32.MAX).val = 2 ^ 32 - 1 := by
-      have : (core.convert.num.FromU64U32.from core.num.U32.MAX).val = core.num.U32.MAX.val := by simp
-      rw [this]; decide +kernel
-    rw [UScalar.val_and,m,Nat.and_two_pow_sub_one_eq_mod]
-  obtain ⟨y,go,yv⟩ := narrow _ (by rw [v]; omega)
-  refine ⟨y,?_,yv.trans v⟩
+  obtain ⟨y,go,yv⟩ := kind r.r_info
+  refine ⟨y,?_,yv⟩
   unfold bald_elf_abi.Rela.rtype
   simp only [lift,bind_ok,go,core.result.Result.expect]
 
 theorem decode_exact (c : bald_reloc_records.CompactRela) :
     ∃ r, bald_reloc_records.CompactRela.decode c = ok r ∧ native r = compact c := by
+  obtain ⟨h,u,high,whigh,up,wup,v⟩ := unpack c.info
   have bits : bald_reloc_records.KIND_BITS = 12#u32 := by simp [bald_reloc_records.KIND_BITS]
-  have one : (1#u32 <<< 12#u32 : Result Std.U32) = ok 4096#u32 := by rw [Straight.shlBy _ _ (by decide)]; rfl
-  have wone : Std.U32.wrapping_shl 1#u32 12#u32 = 4096#u32 := by decide
-  have mask : (4096#u32 - 1#u32 : Result Std.U32) = ok 4095#u32 := by rw [Straight.sub _ _ (by decide)]; rfl
-  have wmask : Std.U32.wrapping_sub 4096#u32 1#u32 = 4095#u32 := by decide
-  have high := Straight.shrBy c.info 12#u32 (by decide)
-  have whigh := Straight.shrU32By c.info 12#u32 (by decide)
-  have small := c.info.hmax
-  change c.info.val < 2 ^ 32 at small
-  have hv : (⟨c.info.bv >>> (12#u32 : Std.U32).val⟩ : Std.U32).val = c.info.val / 2 ^ 12 := by
-    change (c.info.bv >>> 12).toNat = c.info.bv.toNat / 2 ^ 12
-    rw [BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow]
-  have lv : (c.info &&& 4095#u32).val = c.info.val % 2 ^ 12 := by
-    rw [UScalar.val_and]; exact Nat.and_two_pow_sub_one_eq_mod _ 12
   unfold bald_reloc_records.CompactRela.decode
-  simp only [bits,one,wone,mask,wmask,high,whigh,lift,bind_ok]
-  generalize (⟨c.info.bv >>> (12#u32 : Std.U32).val⟩ : Std.U32) = h at hv ⊢
-  generalize c.info &&& 4095#u32 = l at lv ⊢
-  have hw : (core.convert.num.FromU64U32.from h).val = h.val := by simp
-  have lw : (core.convert.num.FromU64U32.from l).val = l.val := by simp
-  have up := Straight.shl (core.convert.num.FromU64U32.from h) 32#i32 (by decide)
-  have wup := Straight.shlU64 (core.convert.num.FromU64U32.from h) 32#i32 (by decide)
-  simp only [up,wup,bind_ok]
+  simp only [bits,one,wone,mask,wmask,high,whigh,lift,bind_ok,up,wup]
   refine ⟨_,rfl,?_⟩
-  have info : ((⟨(core.convert.num.FromU64U32.from h).bv <<< (32#i32 : Std.I32).toNat⟩ : Std.U64) |||
-      core.convert.num.FromU64U32.from l).val = 2 ^ 32 * h.val + l.val := by
-    rw [UScalar.val_or,lw]
-    have s : (⟨(core.convert.num.FromU64U32.from h).bv <<< (32#i32 : Std.I32).toNat⟩ : Std.U64).val = h.val <<< 32 := by
-      change ((core.convert.num.FromU64U32.from h).bv <<< 32).toNat = _
-      rw [BitVec.toNat_shiftLeft]
-      change (core.convert.num.FromU64U32.from h).val <<< 32 % 2 ^ 64 = _
-      rw [hw,Nat.shiftLeft_eq]; omega
-    rw [s,← Nat.shiftLeft_add_eq_or_of_lt (by omega),Nat.shiftLeft_eq,Nat.mul_comm]
-  simp only [native,compact,info,Row.mk.injEq]
+  simp only [native,compact,wide,packed,v,Row.mk.injEq]
   refine ⟨by simp,by omega,by omega,by simp⟩
 
 theorem get_exact (rows : Rows) (i : Std.Usize) :

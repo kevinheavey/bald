@@ -2,7 +2,7 @@ import TocWords
 
 /-! ppc64 code finds its TOC pointer with `addis r2,r12,ha; addi r2,r2,lo` or `lis r2,ha; addi r2,r2,lo`. For a TOC
 at an absolute address the first instruction becomes `lis r2`. Both halves' relocations see the same pair. -/
-open Aeneas Aeneas.Std Result bald_ppc64_toc_setup TocWords
+open Aeneas Aeneas.Std Result bald_ppc64_toc_setup RelocFields TocWords
 namespace TocSetup
 set_option linter.unusedSimpArgs false
 

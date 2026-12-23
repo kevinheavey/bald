@@ -9,7 +9,7 @@
 //! references whose target has no slot.
 #![forbid(unsafe_code)]
 
-use bald_elf_abi::Sym;
+use bald_elf_abi::{Rela, Sym};
 use bald_elf_types::{R_AARCH64_ADR_GOT_PAGE, R_AARCH64_LD64_GOT_LO12_NC, STT_GNU_IFUNC};
 use bald_reloc_records::Relocations;
 
@@ -26,8 +26,11 @@ pub fn relaxed(
     global: Option<bool>,
     pic: bool,
 ) -> bool {
-    global.unwrap_or_else(|| !symbol.is_undef() && (!pic || !symbol.is_abs()) && symbol.sym_type() != STT_GNU_IFUNC)
-        && adr_pair::<true>(relas, index, section).is_some()
+    let known = match global {
+        Some(global) => global,
+        None => !symbol.is_undef() && (!pic || !symbol.is_abs()) && symbol.sym_type() != STT_GNU_IFUNC,
+    };
+    known && adr_pair::<true>(relas, index, section).is_some()
 }
 
 /// Register 31 changes meaning across ADRP and ADD, so is never a rewrite target.
@@ -90,6 +93,14 @@ pub fn adr_pair<const GOT: bool>(
     } else {
         return None;
     };
+    let register = pair_register::<GOT>(page, add, section)?;
+    Some(ValidatedAdrPair { first, register })
+}
+
+/// The register of the instructions at two records of the right types, if
+/// they load one address together.
+#[inline(always)]
+fn pair_register<const GOT: bool>(page: Rela, add: Rela, section: &[u8]) -> Option<GeneralRegister> {
     if add.r_offset.checked_sub(page.r_offset) != Some(4)
         || page.sym() != add.sym()
         || page.r_addend != 0
@@ -112,7 +123,7 @@ pub fn adr_pair<const GOT: bool>(
     };
     // Register 31 discards the ADRP result, but as an LDR/ADD base
     // it denotes SP. The replacement ADD would also write SP.
-    (valid && register != 31).then_some(ValidatedAdrPair { first, register: GeneralRegister(register as u8) })
+    (valid && register != 31).then_some(GeneralRegister(register as u8))
 }
 
 /// A standard initial-exec pair at relocation `index`. The caller already
@@ -164,7 +175,6 @@ pub fn add_replacing(pair: ValidatedAdrPair<true>, address: u64) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bald_elf_abi::Rela;
 
     fn accepted(relas: &Relocations<'_>, index: usize, section: &[u8]) -> bool {
         let symbol = Sym { st_name: 0, st_info: 0, st_other: 0, st_shndx: 1, st_value: 0, st_size: 0 };

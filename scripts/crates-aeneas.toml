@@ -9,6 +9,8 @@
 # Foreign functions by what they compute.
 [models]
 "memchr_1.memchr.memchr" = "fun x s => ok (if h : s.val.findIdx (· == x) < s.val.length then some (Usize.ofNatCore (s.val.findIdx (· == x)) (by have := h.le.trans s.property; scalar_tac)) else none)"
+"core.mem.maybe_uninit.MaybeUninit" = "Option T"
+"core.mem.maybe_uninit.MaybeUninit.write" = "fun _ x => ok (x, some)"
 
 [bumpalloc-classes]
 roots = ["crate::class_of", "crate::bucket_size"]
@@ -315,4 +317,21 @@ modules = { ClearSlot = ["clear_gaps_exact", "clear_slot_exact"] }
 roots = ["crate::absolute_pair", "crate::rewritten", "{impl bald_elf_ppc64::Abi for bald_elf_ppc64::V2}", "{impl bald_elf_ppc64::Abi for bald_elf_ppc64::V2Be}"]
 include = ["bald_elf_ppc64::field::_", "bald_elf_ppc64::R_PPC64_REL16_HA", "bald_elf_ppc64::R_PPC64_REL16_LO", "bald_elf_ppc64::Abi", "bald_elf_ppc64::LD_R2_40_R1", "bald_elf_ppc64::LD_R2_24_R1", "bald_elf_ppc64::V2", "bald_elf_ppc64::V2Be", "bald_elf_ppc64::{impl core::clone::Clone for _}::clone", "bald_elf_ppc64::{impl bald_elf_ppc64::Abi for _}::V1", "bald_elf_ppc64::{impl bald_binary_read::endian::ByteOrder for _}::ENDIAN", "bald_reloc_records::_", "bald_elf_abi::Rela", "bald_elf_abi::_", "bald_binary_read::endian::_"]
 cases = "TocSetupCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], TocWords = [], TocSetup = ["rewritten_exact", "absolute_pair_exact", "still_pair", "abis"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], RelocFields = [], TocWords = [], TocSetup = ["rewritten_exact", "absolute_pair_exact", "still_pair", "abis"] }
+
+[aarch64-got-relax]
+roots = ["crate::relaxed", "crate::adr_pair", "crate::add_replacing"]
+include = ["bald_elf_types::_", "bald_reloc_records::_", "bald_elf_abi::Rela", "bald_elf_abi::Sym", "bald_elf_abi::_"]
+cases = "GotPairsCases"
+modules = { Straight = [], StubBytes = [], RelocFields = [], AdrWords = [], GotPairs = ["adr_pair_exact", "relaxed_exact", "general", "add_replacing_exact"] }
+
+[reloc-records]
+roots = ["crate::CompactRela::encode", "crate::CompactRela::decode", "crate::Relocations::get", "crate::Relocations::at_with_scratch", "crate::Relocations::iter", "{impl core::iter::traits::iterator::Iterator for crate::iter::Iter}::next", "{impl core::iter::traits::double_ended::DoubleEndedIterator for crate::iter::Iter}::next_back", "crate::Relocations::get_range"]
+include = ["bald_elf_abi::Rela", "bald_elf_abi::_"]
+cases = "RelocViewsCases"
+modules = { Straight = [], RelocFields = [], RelocViews = ["decode_exact", "encode_exact", "get_exact", "at_with_scratch_exact", "get_range_exact", "iter_exact", "next_exact", "next_back_exact"] }
+
+[layout-placement]
+roots = ["crate::SectionDels::try_with_sorted", "crate::SectionDels::remap_boundary", "crate::SectionDels::erased", "crate::SectionDels::first_edit", "crate::SectionRemapper::relocation", "crate::SectionDels::remapper"]
+cases = "DelStreamCases"
+modules = { Straight = [], DelMath = [], DelTable = ["try_with_sorted_exact", "remap_boundary_exact", "remap_boundary_mono"], DelStream = ["remapper_exact", "remap_exact", "remap_deleted_exact", "relocation_exact", "erased_exact", "first_edit_exact"] }

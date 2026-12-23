@@ -104,13 +104,11 @@ bald-macho-incr-state = 48
 # and 49751306657 for estimates off by at least 45 seconds and 20%.
 bald-args-values = 60
 bald-elf-replace-symtab = 55
-bald-layout-placement = 60
 
 # Replace the 20-second default for short suites sharing an invocation
 # and for suites taking at least twice the default. Median individual
 # times from runs 49653928728, 49661498055 and 49670538548, rounded
 # to five seconds with a five-second minimum.
-bald-aarch64-got-relax = 5
 bald-archive-providers = 65
 bald-args-build-elf = 50
 bald-args-pe-conflicts = 45
